@@ -19,13 +19,12 @@ require "./support/raw_host"
 # Port `0` throughout. A spec that names a port is a spec that fails when
 # somebody else on the machine is running one, and several worktrees run
 # `nix flake check` here at once by design.
-private def with_host(&)
+private def with_host(gate : Burl::Serve::Gate = Burl::Serve::Gate.new, &)
   with_test_db do |db|
     notes = Burl::Notes.new(db.db)
     notes.create(title: "Served", body: "one line", parent_id: nil)
     db.save
 
-    gate = Burl::Serve::Gate.new
     # No log: a spec that printed a line per request would bury the
     # example names it is there to report.
     host = Burl::Serve::Host.new(db, gate, log: nil)
@@ -39,6 +38,23 @@ private def with_host(&)
     ensure
       host.close
     end
+  end
+end
+
+# A gate that answers every request as if it arrived at `at`. The host
+# asks the gate with the time each request lands, and the gate counts
+# failures per TOTP step, so an example whose requests cross a step
+# boundary has its count start again in the new step: a slow run then got
+# 401 where it expected 429, and could meet a code the new step accepts
+# (plan 281, the throttle example). Pinned, the example stays in one step
+# however long its requests take.
+private class PinnedGate < Burl::Serve::Gate
+  def initialize(@at : Time)
+    super()
+  end
+
+  def admit(code : String?, at : Time = Time.utc) : Burl::Serve::Gate::Verdict
+    super(code, @at)
   end
 end
 
@@ -1270,8 +1286,9 @@ describe Burl::Serve do
     end
 
     it "throttles the server's own route, not only the gate" do
-      with_host do |_db, host, gate|
-        wrong = wrong_code(gate)
+      at = Time.utc
+      with_host(PinnedGate.new(at)) do |_db, host, gate|
+        wrong = wrong_code(gate, at)
         headers = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => wrong}
         Burl::Serve::Gate::MAX_ATTEMPTS.times do
           HTTP::Client.get("#{host.base_url}/roots", headers: headers).status_code.should eq(401)

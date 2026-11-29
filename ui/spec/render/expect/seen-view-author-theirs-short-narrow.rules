@@ -1,0 +1,10 @@
+# Plan 411 backlog: the take-theirs card in a 690x190 window (its card narrower than at 700x190) keeps the
+# copy's short id whole (burl-coordinator's ruling, 2026-11-29: the host
+# gives way first). Predicted before recording: the import line wraps to
+# "copy" over "3f9a2c1b", the card's last row.
+mode Tree
+seen_view true
+author_card tone grey
+author_card line 0 theirs, from Mac copy
+author_card last_row 3f9a2c1b
+region_count body.author_card 1

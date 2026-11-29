@@ -97,6 +97,8 @@
       # the same bug (no compiler in the shell falls through to the host's
       # /usr/bin/ld, which mismatches glibc against anything nix-built).
       devShells.pglite-embed = pkgs.mkShell {
+        # A per-worktree CRYSTAL_CACHE_DIR, as `just` exports (plan 281, 121).
+        shellHook = builtins.readFile ../nix/crystal-cache-hook.sh;
         packages = with pkgs; [ crystal shards wasmer wabt ];
         WASMER_DIR = pkgs.wasmer;
         LIBRARY_PATH = "${pkgs.wasmer}/lib";

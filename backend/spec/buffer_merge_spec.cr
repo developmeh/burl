@@ -503,4 +503,39 @@ describe "Notes#merge_body with a base older than the body the caller read" do
       lines.size.should eq(lines.uniq.size)
     end
   end
+
+  # #276's follow-up (note 664): a diverged caller has to find the line
+  # each of its own lines became, a newly typed one included, or its
+  # styling is lost. `buffer_ids` is parallel to the caller's lines: the
+  # id each ended up under, the minted one for a line never stored, and
+  # nil for one that adopted a foreign deletion.
+  it "says, line for line, which id each buffer line ended up under, a new line's minted one included" do
+    with_test_db do |db|
+      notes, id = note_with(db, "a\nb\nc")
+      base = notes.blocks.of(id)
+      # Another writer adds a line at the top and deletes "c".
+      notes.blocks.insert(id, "x", before: base[0].ordinal)
+      notes.blocks.delete(base[2].stable_id)
+
+      buffer = [
+        {base[0].stable_id.as(String?), "a"},
+        {nil.as(String?), "new one"},
+        {base[1].stable_id.as(String?), "b"},
+        {base[2].stable_id.as(String?), "c"}, # unchanged, so it adopts the deletion
+        {nil.as(String?), "new two"},
+      ]
+      merged = notes.blocks.merge_buffer(id, buffer, base, Burl::Blocks::Side::Mine)
+      notes.merkle.touch!(id)
+
+      merged.diverged.should be_true
+      merged.buffer_ids.size.should eq(5)
+      merged.buffer_ids[0].should eq(base[0].stable_id)
+      merged.buffer_ids[2].should eq(base[1].stable_id)
+      merged.buffer_ids[3].should be_nil
+      text_of = merged.blocks.to_h { |b| {b.stable_id, b.text} }
+      text_of[merged.buffer_ids[1].not_nil!].should eq("new one")
+      text_of[merged.buffer_ids[4].not_nil!].should eq("new two")
+      merged_and_sane(notes, id).should eq("x\na\nnew one\nb\nnew two")
+    end
+  end
 end

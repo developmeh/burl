@@ -265,3 +265,260 @@ describe "Burl::UI::App's scripted drag and a real drag" do
     end
   end
 end
+
+class Burl::UI::App
+  def crs_drag_target : String
+    @drag_target.try(&.inspect) || "none"
+  end
+
+  def crs_dragging? : Bool
+    !@drag_item_id.nil?
+  end
+end
+
+# Plan 285 backlog, the remainder of CLICKROUTE: `drag-hover:` is
+# `drag:` left held for the frame, and lifts and aims as `drag:` now
+# does (`#scripted_drag_lifts!`, `#aim_drag!`), so a held frame cannot
+# show a target no hand could aim at.
+describe "Burl::UI::App's scripted drag-hover and a real held drag" do
+  it "aims at nothing while held outside the tree pane, as a real drag does" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "One", "")
+      notes.create(nil, "Two", "")
+      last = notes.create(nil, "Three", "")
+      app = Burl::UI::App.new(notes, db)
+      app.crs_setup(last.id)
+      x1, y1 = app.crs_tree_row_point
+      x2, y2 = app.crs_body_point
+      app.crs_drag("drag-hover:#{x1}:#{y1}:#{x2}:#{y2}")
+      app.crs_dragging?.should be_true
+      app.crs_drag_target.should eq "none"
+    end
+  end
+
+  # The presence control: held over the tree, it has a target.
+  it "still aims at a slot while held inside the tree pane" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "One", "")
+      notes.create(nil, "Two", "")
+      last = notes.create(nil, "Three", "")
+      app = Burl::UI::App.new(notes, db)
+      app.crs_setup(last.id)
+      x1, y1 = app.crs_tree_row_point
+      app.crs_drag("drag-hover:#{x1}:#{y1}:#{x1}:#{y1 + 2 * 22 + 12}")
+      app.crs_drag_target.should_not eq "none"
+    end
+  end
+
+  it "refuses a pickup on a row's triangle, which a real press toggles" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      parent = notes.create(nil, "Parent", "")
+      child = notes.create(parent.id, "Child", "")
+      app = Burl::UI::App.new(notes, db)
+      app.crs_setup(child.id)
+      _, y1 = app.crs_tree_row_point
+      expect_raises(Exception, /triangle/) do
+        app.crs_drag("drag-hover:2:#{y1}:40:#{y1 + 60}")
+      end
+    end
+  end
+end
+
+class Burl::UI::App
+  def crs_caret_count : Int32
+    @body_editor.cursors.size
+  end
+
+  def crs_body_row_point(row : Int32) : {Int32, Int32}
+    {@panes.body.x + 60, body_text_top + row * ROW_HEIGHT + ROW_HEIGHT // 2}
+  end
+
+  # The middle of the rich-text toolbar's first button, as drawn.
+  def crs_toolbar_point : {Int32, Int32}
+    bounds = rich_toolbar.buttons.first.bounds
+    {bounds.x + bounds.w // 2, bounds.y + bounds.h // 2}
+  end
+end
+
+# Plan 285 backlog, CLICKROUTE's remainder: `add-cursor:` is a Ctrl+click.
+# A real one is routed twice: `PressRoute.body_gesture` decides the
+# press's arm (the toolbar, a click-away that leaves the editor, the
+# gutter...) and only its `Ignore` reaches the caret, where
+# `PressRoute.body_caret` with Ctrl held answers `AddCursor` for a press in
+# the editing pane. The step called `#add_body_cursor` directly, in any
+# mode and at any point.
+describe "Burl::UI::App's scripted add-cursor and a real Ctrl+click" do
+  it "refuses a Ctrl+click on a tree row while editing, which a real one takes as a click away" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Lines", "one\ntwo\nthree")
+      app = Burl::UI::App.new(notes, db)
+      app.crs_setup(note.id)
+      app.crs_edit!
+      app.crs_mode.should eq Burl::UI::App::Mode::EditBody # the fixture fired
+      x, y = app.crs_tree_row_point
+      expect_raises(Exception, /add-cursor/) { app.crs_drag("add-cursor:#{x}:#{y}") }
+      app.crs_caret_count.should eq 1
+    end
+  end
+
+  it "refuses a Ctrl+click while reading, where no caret is added" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Lines", "one\ntwo\nthree")
+      app = Burl::UI::App.new(notes, db)
+      app.crs_setup(note.id)
+      app.crs_mode.should eq Burl::UI::App::Mode::Tree
+      x, y = app.crs_body_row_point(2)
+      expect_raises(Exception, /add-cursor/) { app.crs_drag("add-cursor:#{x}:#{y}") }
+    end
+  end
+
+  # The presence control: in the text, it adds a caret.
+  it "adds a caret for a Ctrl+click in the body's text while editing" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Lines", "one\ntwo\nthree")
+      app = Burl::UI::App.new(notes, db)
+      app.crs_setup(note.id)
+      app.crs_edit!
+      app.crs_caret_count.should eq 1
+      x, y = app.crs_body_row_point(2)
+      app.crs_drag("add-cursor:#{x}:#{y}")
+      app.crs_caret_count.should eq 2
+    end
+  end
+
+  # Inside the editing pane but on something `PressRoute.body_gesture`
+  # takes first: a real Ctrl+click on the rich-text toolbar presses the
+  # button, and no caret is added. The tree-row example above cannot see
+  # the gesture check, because the pane check refuses that press too.
+  it "refuses a Ctrl+click on the rich-text toolbar while editing, which a real one takes as a button press" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Rich", "one\ntwo\nthree", format: "richtext")
+      app = Burl::UI::App.new(notes, db)
+      app.crs_setup(note.id)
+      app.crs_edit!
+      x, y = app.crs_toolbar_point
+      app.crs_edit_route(x, y, true, false).toolbar_button?.should be_true # the fixture: a real press is the toolbar's
+      expect_raises(Exception, /add-cursor/) { app.crs_drag("add-cursor:#{x}:#{y}") }
+      app.crs_caret_count.should eq 1
+    end
+  end
+end
+
+class Burl::UI::App
+  def crs_action!(name : String) : Nil
+    @actions[name].call
+  end
+
+  def crs_matrix? : Bool
+    matrix_view?
+  end
+end
+
+private def crs_todo_app(db, &)
+  notes = Burl::Notes.new(db.db)
+  note = notes.create(nil, "Tasks", "(A) Ship ike:do\n(B) Plan ike:schedule", format: "todotxt")
+  app = Burl::UI::App.new(notes, db)
+  app.crs_setup(note.id)
+  yield app
+end
+
+# Plan 285 backlog, CLICKROUTE's remainder: `matrix-drag:` and
+# `matrix-drag-hover:` read the pickup and the quadrant through the same
+# two lookups a real drag does, but not `#handle_matrix_mouse`'s guards:
+# the matrix view, not editing, a press in the body pane, and a move past
+# DRAG_THRESHOLD_PX, below which the release is a click.
+describe "Burl::UI::App's scripted matrix drag and a real one" do
+  it "refuses a matrix drag on a note not shown as the matrix" do
+    with_test_db do |db|
+      crs_todo_app(db) do |app|
+        app.crs_matrix?.should be_false
+        x, y = app.crs_body_row_point(0)
+        expect_raises(Exception, /matrix-drag/) { app.crs_drag("matrix-drag:#{x}:#{y}:#{x}:#{y + 200}") }
+        expect_raises(Exception, /matrix-drag-hover/) { app.crs_drag("matrix-drag-hover:#{x}:#{y}:#{x}:#{y + 200}") }
+      end
+    end
+  end
+
+  it "refuses a matrix drag while the body is being edited" do
+    with_test_db do |db|
+      crs_todo_app(db) do |app|
+        app.crs_action!("toggle-matrix-view")
+        app.crs_matrix?.should be_true # the fixture fired
+        app.crs_edit!
+        x, y = app.crs_body_row_point(0)
+        expect_raises(Exception, /matrix-drag/) { app.crs_drag("matrix-drag:#{x}:#{y}:#{x}:#{y + 200}") }
+      end
+    end
+  end
+
+  it "refuses a move no further than the threshold, which a real release takes as a click" do
+    with_test_db do |db|
+      crs_todo_app(db) do |app|
+        app.crs_action!("toggle-matrix-view")
+        x, y = app.crs_body_row_point(0)
+        expect_raises(Exception, /threshold/) { app.crs_drag("matrix-drag:#{x}:#{y}:#{x + 3}:#{y + 4}") }
+      end
+    end
+  end
+
+  # The control: a drag the guards allow goes on to the lookups, which
+  # find no task at a point a headless matrix has not laid out, and
+  # nothing happens, as for a real press there.
+  it "lets a drag past the threshold in the matrix through to the lookups" do
+    with_test_db do |db|
+      crs_todo_app(db) do |app|
+        app.crs_action!("toggle-matrix-view")
+        x, y = app.crs_body_row_point(0)
+        app.crs_drag("matrix-drag:#{x}:#{y}:#{x}:#{y + 200}")
+        app.crs_drag("matrix-drag-hover:#{x}:#{y}:#{x}:#{y + 200}")
+      end
+    end
+  end
+end
+
+class Burl::UI::App
+  # The mode a scripted click meets, set directly: this asks only how
+  # `#scripted_click` dispatches, not how each mode is opened.
+  def crs_force_mode!(mode : Mode) : Nil
+    @mode = mode
+  end
+end
+
+# Plan 285 backlog, CLICKROUTE's remainder (burl-coordinator's ruling A,
+# 2026-11-29): a scripted click in a mode whose own press handling it does
+# not take is refused, naming the mode, rather than landing on the tree or
+# the body under a panel, which no hand can do.
+describe "Burl::UI::App's scripted click in a mode it does not route" do
+  it "refuses a click while Help is open, naming the mode" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "One", "text")
+      app = Burl::UI::App.new(notes, db)
+      app.crs_setup(note.id)
+      app.crs_force_mode!(Burl::UI::App::Mode::Help)
+      x, y = app.crs_tree_row_point
+      expect_raises(Exception, /click: .*Help/) { app.crs_click(x, y) }
+    end
+  end
+
+  # The control: Find reads its press through `#handle_click`, so a
+  # scripted click there is the real route and goes through.
+  it "still clicks while Find is open, whose press is handle_click's" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "One", "text")
+      app = Burl::UI::App.new(notes, db)
+      app.crs_setup(note.id)
+      app.crs_force_mode!(Burl::UI::App::Mode::Find)
+      x, y = app.crs_tree_row_point
+      app.crs_click(x, y)
+    end
+  end
+end

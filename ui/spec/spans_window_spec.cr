@@ -227,3 +227,59 @@ describe "a richtext flush whose merge diverged keeps styling added since the la
     end
   end
 end
+
+# #276's follow-up (burl-ff's N1 on lane-spans276, ruled by burl-fb
+# 2026-10-15; note 664): a line typed since the last save has no block id
+# in the buffer, so a diverged merge's remap could not find the line the
+# merge minted for it, and its styling was dropped. AC: "type a new line
+# and bold a word on it while another writer edits the note; after the
+# save that merges both, that word is bold."
+describe "a richtext flush whose merge diverged keeps styling on a newly typed line (#276 follow-up)" do
+  it "keeps the bold on a word of a line typed since the last save" do
+    sw_app do |db, notes|
+      note = notes.create(nil, "Rich", "First line.\nSecond line.", format: "richtext")
+      db.save
+      app = Burl::UI::App.new(notes, db)
+      app.sw_select!(note.id)
+      app.sw_setup!
+      app.sw_step("edit-body")
+      app.sw_type_at_end("\nA brand new line.") # row 2, no block id yet
+      app.sw_bold!(2, 2, 7)                     # "brand", unsaved
+
+      # Another writer edits line 1 by its identity while that is unsaved.
+      lines = notes.blocks.of(note.id).map { |b| {b.stable_id.as(String?), b.text == "First line." ? "First line, theirs." : b.text} }
+      notes.set_body_lines(note.id, lines)
+
+      app.sw_flush!.should be_nil
+      text, spans = stored(db, note.id)
+      text.should eq("First line, theirs.\nSecond line.\nA brand new line.") # the premise: both edits are in
+      bold = Array(JSON::Any).from_json(spans || "[]").select { |s| s["bold"]?.try(&.as_bool?) }
+      bold.map { |s| text[s["from"].as_i...s["to"].as_i] }.should eq(["brand"])
+    end
+  end
+
+  # Two new lines, so a fix that matched id-less lines by position alone
+  # among the new ones, or the first new block for every id-less line,
+  # would put the second line's bold on the first.
+  it "keeps each new line's styling on its own line when two were typed" do
+    sw_app do |db, notes|
+      note = notes.create(nil, "Rich", "First line.\nSecond line.", format: "richtext")
+      db.save
+      app = Burl::UI::App.new(notes, db)
+      app.sw_select!(note.id)
+      app.sw_setup!
+      app.sw_step("edit-body")
+      app.sw_type_at_end("\nAlpha one.\nBeta two.")
+      app.sw_bold!(3, 0, 4) # "Beta" only
+
+      lines = notes.blocks.of(note.id).map { |b| {b.stable_id.as(String?), b.text == "Second line." ? "Second line, theirs." : b.text} }
+      notes.set_body_lines(note.id, lines)
+
+      app.sw_flush!.should be_nil
+      text, spans = stored(db, note.id)
+      text.should eq("First line.\nSecond line, theirs.\nAlpha one.\nBeta two.")
+      bold = Array(JSON::Any).from_json(spans || "[]").select { |s| s["bold"]?.try(&.as_bool?) }
+      bold.map { |s| text[s["from"].as_i...s["to"].as_i] }.should eq(["Beta"])
+    end
+  end
+end

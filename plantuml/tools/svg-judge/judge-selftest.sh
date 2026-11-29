@@ -70,11 +70,24 @@ v=$(awk '{print $3}' "$t/run/out/verdicts" 2> /dev/null | sort -u | tr '\n' ' ')
 if [ "$rc" = 0 ] && [ "$(wc -l < "$t/run/out/verdicts")" = 3 ] && ! grep -q O-REF "$t/run/out/verdicts"; then
   report "relative OUTDIR" ok
 else report "relative OUTDIR" "exit $rc, verdicts [$v]"; fi
+# Plan 281, BOXGONE: the judge says how far it has got, per oracle batch
+# and per stage, so a slow run reads as alive to a reader and to the
+# router's stall watchdog, which ends a run whose log stops for 20 min.
+if grep -qx "judge.sh: oracle batch 1 of 1 done, rc 0" "$t/r1.log" \
+  && grep -qx "judge.sh: the shards ran on 3 of 3 sources" "$t/r1.log" \
+  && grep -qx "judge.sh: judged 3 of 3 sources" "$t/r1.log"; then
+  report "progress lines" ok
+else report "progress lines" "the log says: $(grep '^judge.sh:' "$t/r1.log" | tr '\n' '|')"; fi
 
 (cd "$t/run" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$t/blind "$BASH" "$here/judge.sh" "$t/list" "$t/out2" ./shard ./shard > "$t/r2.log" 2>&1); rc=$?
 if [ "$rc" = 1 ] && grep -q "ERR the oracle failed for 3 of 3 sources" "$t/r2.log"; then
   report "blind oracle" ok
 else report "blind oracle" "exit $rc, $(tail -1 "$t/r2.log")"; fi
+# Every source here leaves the verdict loop early, with no oracle page;
+# the count must still reach the last one.
+if grep -qx "judge.sh: judged 3 of 3 sources" "$t/r2.log"; then
+  report "progress lines, every source without a page" ok
+else report "progress lines, every source without a page" "the log says: $(grep '^judge.sh:' "$t/r2.log" | tr '\n' '|')"; fi
 (cd "$t/run" && JUDGE_COMPOSITE=skip ORACLE_FONTS=/dev/null PLANTUML_JAR=x JAVA=$t/java1 "$BASH" "$here/judge.sh" "$t/list" "$t/out3" ./shard ./shard > "$t/r3.log" 2>&1); rc=$?
 if [ "$rc" = 1 ] && [ "$(awk '$3 == "ERR"' "$t/out3/verdicts" | wc -l)" = 3 ]; then
   report "partly blind oracle" ok

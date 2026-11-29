@@ -225,6 +225,10 @@ module Burl
         w = body_text_x - x
         Raylib.draw_rectangle(x, y - 2, w, ROW_HEIGHT, Palette.seen_added_band)
         record_region("body.seen_tint", x, y - 2, w, ROW_HEIGHT)
+        # The source view's author card is asked for here, on the tint only
+        # and never over the text being edited (1097's legend for
+        # j4-changes-view-authors; app_author_card.cr).
+        note_seen_row_drawn(id, x, y - 2, w, ROW_HEIGHT) # rule:sourcecardrow
       end
 
       # The removed lines' wedges, after the rows: one per place lines

@@ -2,6 +2,7 @@ require "json"
 require "./shader_feature"
 require "./app_draw"
 require "./app_manifest_recipe"
+require "./app_harness_pointer"
 
 module Burl
   module UI
@@ -105,6 +106,9 @@ module Burl
         # rebuilt copy is a second definition that can drift -- and the
         # footer alone, which is what the rule used, is not it.
         j.field "content_h", content_h
+        # Where raylib's pointer was on the photographed frame (plan 285
+        # HARNESSPOINTER), so a frame's hover can be read and asserted.
+        photographed_pointer.try { |(x, y)| j.field "pointer" { j.object { j.field "x", x; j.field "y", y } } }
         j.field "panel" do
           j.object do
             j.field "x", PANEL_X; j.field "y", PANEL_Y

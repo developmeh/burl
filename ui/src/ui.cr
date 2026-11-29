@@ -696,9 +696,10 @@ Burl::UI::ScenarioSeed.apply!(initial_db) unless hold_lock
 # opens. `person!` sets the writer and identity; it sits inside the first
 # handle's call because this file is at its line limit (burl-shape).
 app = Burl::UI::App.new(Burl::Notes.new(initial_db.db, writer: Burl::Attribution.person!("ui")), initial_db)
-# The Serve panel's list asks the network only outside the render
-# harness: a golden cannot hold a network, so a scenario draws a fake.
-app.discovery_live = harness_run.nil?
+# A harness run: the Serve panel's list asks no network (a golden cannot
+# hold one, so a scenario draws a fake), and raylib's pointer is pinned
+# (plan 285 HARNESSPOINTER). See `App#harness_run=`.
+app.harness_run = !harness_run.nil?
 # What the `at_exit` above reports state from, from this line onward.
 crash_app = app
 # #520 S3: the import link no running burl took (see where it was kept).
@@ -1471,7 +1472,7 @@ until app.leave_frame_loop?(Raylib.close_window?)
     # Written from the frame read before the swap (`FrameShot`), by basename:
     # see the chdir note above.
     shot.write!
-    app.record_photographed_body!
+    app.record_photographed!
     break
   end
 end

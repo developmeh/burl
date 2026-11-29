@@ -319,6 +319,9 @@ class Manifest
   # predates #572, and the overlay invariant has nothing honest to compare
   # against, so the parse fails rather than falling back to the footer.
   getter content_h : Int32
+  # Raylib's pointer on the photographed frame (plan 285 HARNESSPOINTER);
+  # nil from a binary that did not write it.
+  getter pointer : {Int32, Int32}?
   getter panel : Array(Int32)
   getter background : RGB, highlight : RGB
   # The selected tree row's fill: `highlight`, except while the reading
@@ -1010,6 +1013,7 @@ class Manifest
     @window_w = j["window"]["w"].as_i
     @window_h = j["window"]["h"].as_i
     @content_h = j["content_h"].as_i
+    @pointer = j["pointer"]?.try { |p| {p["x"].as_i, p["y"].as_i} }
     @panel = ["x", "y", "w", "h"].map { |k| j["panel"][k].as_i }
     @background = RGB.from_json_array(j["colors"]["background"])
     @highlight = RGB.from_json_array(j["colors"]["highlight"])
@@ -2675,6 +2679,14 @@ class Rules
         check "expected #{want} rows, got #{@manifest.rows.size}" do
           @manifest.rows.size == want
         end
+      when "pointer"
+        # `pointer X Y`: where raylib's pointer was on the photographed
+        # frame (plan 285 HARNESSPOINTER). A harness run pins it off the
+        # window (-1 -1) unless a `mouse-at:` step placed it.
+        pointer_want = {parts[1].to_i, parts[2].to_i}
+        check "expected pointer #{pointer_want}, got #{@manifest.pointer.inspect}" do
+          @manifest.pointer == pointer_want
+        end
       when "mode"
         want = parts[1]
         check "expected mode #{want}, got #{@manifest.mode}" do
@@ -3417,6 +3429,22 @@ class Rules
           ac_rows = parts[2].to_i
           check "expected the author card in #{ac_rows} drawn row(s), got #{ac_card.try(&.rows.size) || "none"}" do
             !ac_card.nil? && ac_card.rows.size == ac_rows
+          end
+        when "last_row"
+          # `author_card last_row <text>`: the last row the card drew, whole
+          # (plan 411: a card cut short keeps the copy's short id).
+          ac_want = line.split(' ', 3)[2]? || ""
+          ac_last = ac_card.try(&.rows.last?).try(&.[0]) || "none"
+          check "expected the author card's last row #{ac_want.inspect}, got #{ac_last.inspect}" do
+            ac_last == ac_want
+          end
+        when "last_row_ends"
+          # `author_card last_row_ends <text>`: the last row ends in `text`,
+          # for a width where how much of the host fits is the font's say.
+          ac_want = line.split(' ', 3)[2]? || ""
+          ac_last = ac_card.try(&.rows.last?).try(&.[0]) || "none"
+          check "expected the author card's last row to end #{ac_want.inspect}, got #{ac_last.inspect}" do
+            ac_last.ends_with?(ac_want)
           end
         when "line"
           ac_k = parts[2].to_i
@@ -4269,7 +4297,8 @@ class Rules
       when "disc_state", "disc_header", "disc_look_again", "disc_reason", "disc_detail", "disc_address",
            "disc_looking", "disc_rows", "disc_row"
         disc_expectation(parts, line)
-      when "send_title", "send_stage", "send_error", "send_note", "send_buttons", "send_lines", "send_line"
+      when "send_title", "send_stage", "send_error", "send_note", "send_buttons", "send_lines", "send_line",
+           "send_paired"
         send_expectation(parts, line)
       when "body_drawn"
         # What the read-only structural view actually laid out, one
@@ -6264,6 +6293,8 @@ class Rules
   #   send_buttons <label|label|label>   left to right; `!` greyed, `~` a label
   #   send_lines <count>                 Send's wrapped lines under the fields
   #   send_line <i> <text>
+  #   send_paired <i> <name: detail>     "Admitted without a code"'s row i
+  #                                      (plan 411 PAIR), as drawn
   private def send_expectation(parts : Array(String), line : String) : Nil
     send = @manifest.send
     unless send
@@ -6282,6 +6313,11 @@ class Rules
       want = line.split(' ', 3)[2]? || ""
       got = lines[parts[1].to_i]? || "no line #{parts[1]}"
       check "send_line #{parts[1]}: expected #{want.inspect}, got #{got.inspect}" { got == want }
+    when "send_paired"
+      want = line.split(' ', 3)[2]? || ""
+      paired = send["paired"]?.try(&.as_a.map(&.as_s)) || [] of String
+      got = paired[parts[1].to_i]? || "no row #{parts[1]}"
+      check "send_paired #{parts[1]}: expected #{want.inspect}, got #{got.inspect}" { got == want }
     else
       got = send[parts[0].lchop("send_")]?.try(&.as_s?) || "none"
       check "#{parts[0]}: expected #{rest.inspect}, got #{got.inspect}" { got == rest }

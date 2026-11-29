@@ -973,6 +973,8 @@
     in
     {
       devShells.ui = pkgs.mkShell ({
+        # A per-worktree CRYSTAL_CACHE_DIR, as `just` exports (plan 281, 121).
+        shellHook = builtins.readFile ../nix/crystal-cache-hook.sh;
         # `gnumake` is not on a bare NixOS PATH, and two separate things
         # here want it: cr-cmark-gfm's postinstall, and clay-cr's, which
         # is the one that has to actually succeed (`make -C ext` is the

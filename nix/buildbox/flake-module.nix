@@ -17,7 +17,7 @@
 # and nothing here should.
 { inputs, ... }:
 {
-  perSystem = { pkgs, lib, self', ... }:
+  perSystem = { config, pkgs, lib, self', ... }:
     let
       # The kwike the box runs (plan 1272), from the same pinned source and
       # the same expression; the box builds it with its own nixpkgs.
@@ -210,6 +210,47 @@
           grep -q '^check-commit-spec: every case holds$' log || { echo "the cases did not run"; exit 1; }
           cp log $out
         '';
+
+        # `just tmp-sweep` lists a day-old temp dir nobody holds and a
+        # Crystal cache whose worktree is gone, deletes nothing, and
+        # `just worktree-remove` takes the worktree's cache with it (plan
+        # 281, TMPLEAK and CACHEGC; tmp-sweep-spec.sh).
+        burl-tmp-sweep = pkgs.runCommand "burl-tmp-sweep"
+          { nativeBuildInputs = [ pkgs.just pkgs.git ]; } ''
+          bash ${../tmp-sweep-spec.sh} ${../tmp-sweep.sh} ${../../justfile} > log 2>&1 \
+            || { cat log; exit 1; }
+          cat log
+          grep -q '^tmp-sweep-spec: every case holds$' log || { echo "the cases did not run"; exit 1; }
+          grep -q '^ok: worktree-remove: a worktree with changes' log || { echo "the worktree-remove cases did not run"; exit 1; }
+          cp log $out
+        '';
+
+        # Every dev shell with Crystal in it runs nix/crystal-cache-hook.sh,
+        # which gives a hand-typed `crystal spec` the cache `just` uses
+        # (plan 281, 121), and the hook exports what the justfile does
+        # (crystal-cache-hook-spec.sh). The shell list is read off
+        # devShells, so a new shell without the hook fails here. db (the
+        # SQLite build) and buildbox (terraform) have no Crystal.
+        burl-devshell-crystal-cache =
+          let
+            hook = builtins.readFile ../crystal-cache-hook.sh;
+            exempt = [ "db" "buildbox" ];
+            shells = lib.filter (s: !(lib.elem s exempt)) (lib.attrNames config.devShells);
+            missing = lib.filter (s: !(lib.hasInfix hook (config.devShells.${s}.shellHook or ""))) shells;
+          in
+          pkgs.runCommand "burl-devshell-crystal-cache"
+            { nativeBuildInputs = [ pkgs.just pkgs.git ]; } ''
+            ${lib.optionalString (missing != [ ]) ''
+              echo "these dev shells do not run nix/crystal-cache-hook.sh: ${toString missing}"
+              exit 1
+            ''}
+            echo "dev shells running the hook: ${toString shells}" > log
+            bash ${../crystal-cache-hook-spec.sh} ${../crystal-cache-hook.sh} ${../../justfile} >> log 2>&1 \
+              || { cat log; exit 1; }
+            cat log
+            grep -q '^crystal-cache-hook-spec: every case holds$' log || { echo "the cases did not run"; exit 1; }
+            cp log $out
+          '';
       } // lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
         # The box's user data, rendered by nix/buildbox/userdata (the module
         # the launch template uses) with tofu, offline: under its size

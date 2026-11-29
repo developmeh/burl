@@ -1,4 +1,5 @@
 require "burl-backend/burl/attribution"
+require "./tree_tooltip"
 
 module Burl
   module UI
@@ -28,7 +29,63 @@ module Burl
       # The card's lines, the first one bold. The first line is in `tone`, and
       # so are the rest unless `detail_tone` says otherwise: j4's alias card
       # is a bold green name over grey detail lines.
-      record Card, tone : Tone, lines : Array(String), detail_tone : Tone? = nil
+      #
+      # `import` is an import card's `{home host, copy short id}`, the parts
+      # of its last line, so a card cut short can keep the id (`.rows`).
+      record Card, tone : Tone, lines : Array(String), detail_tone : Tone? = nil,
+        import : {String, String}? = nil
+
+      # The rows a card draws, each `{text, bold}`: every line wrapped to
+      # `max_w` as the tree tooltip wraps a title, at most `budget` rows,
+      # the first line bold. `measure` is the drawn width of a text in the
+      # bold face or not.
+      #
+      # An import card that cannot draw every row keeps its last line, and
+      # in it the copy's short id (plan 411 backlog, burl-support on
+      # 3f9660ee: at 700x190 the take-theirs card cut its last row to
+      # "copy..."). burl-coordinator's ruling, 2026-11-29, applying the AC's
+      # first option: the copy id is kept whole and the host gives way
+      # first. So the last rows are reserved for that line, and the lines
+      # above it share what is left. When the budget cannot hold the
+      # import line and one row above it, the card is cut as before.
+      def self.rows(card : Card, max_w : Int32, budget : Int32, &measure : String, Bool -> Int32) : Array({String, Bool})
+        rows = wrap(card.lines, max_w, budget, measure)
+        return rows unless import = card.import                                    # rule:cardkeepsid
+        return rows if wrap(card.lines, max_w, Int32::MAX, measure).size <= budget # rule:cardkeepsidfits
+        tail = import_rows(import[0], import[1], max_w, measure)
+        return rows if tail.size >= budget
+        head = wrap(card.lines[0...-1], max_w, budget - tail.size, measure)
+        head + tail.map { |text| {text, false} }
+      end
+
+      private def self.wrap(lines : Array(String), max_w : Int32, budget : Int32,
+                            measure : String, Bool -> Int32) : Array({String, Bool})
+        rows = [] of {String, Bool}
+        lines.each_with_index do |line, k|
+          left = budget - rows.size
+          break if left <= 0
+          bold = k == 0
+          TreeTooltip.wrap(line, max_w, left) { |s| measure.call(s, bold) }.each { |part| rows << {part, bold} }
+        end
+        rows
+      end
+
+      # "on <host> . copy <id>" in rows of `max_w`: one row, whole, when it
+      # fits; else one row with the host cut short; else the host dropped
+      # and "copy <id>" wrapped, the id a word of its own, so a card as
+      # narrow as a 700-wide window's (about 70 px of text) still shows it
+      # whole. Only an id wider than a row on its own is broken.
+      private def self.import_rows(host : String, copy : String, max_w : Int32,
+                                   measure : String, Bool -> Int32) : Array(String)
+        tail = " . copy #{copy}"
+        whole = "on #{host}#{tail}"
+        return [whole] if measure.call(whole, false) <= max_w
+        (host.size - 1).downto(1) do |n|
+          cut = "on #{host[0, n]}#{TreeTooltip::ELLIPSIS}#{tail}"
+          return [cut] if measure.call(cut, false) <= max_w
+        end
+        TreeTooltip.wrap("copy #{copy}", max_w, Int32::MAX) { |s| measure.call(s, false) }
+      end
 
       NO_AUTHOR = "No author recorded"
 
@@ -51,11 +108,11 @@ module Burl
         in .merged?
           Card.new(Tone::Grey, ["merged from #{author.name}",
                                 "this import joined both sides' edits to this line",
-                                import_line(author)])
+                                import_line(author)], import: import_parts(author))
         in .theirs?
           Card.new(Tone::Grey, ["theirs, from #{author.name}",
                                 "both sides changed this line; theirs was chosen",
-                                import_line(author)])
+                                import_line(author)], import: import_parts(author))
         end
       end
 
@@ -89,6 +146,11 @@ module Burl
       # "on <home host> . copy <short id>", the import cards' last line.
       private def self.import_line(author : Attribution::LineAuthor) : String
         author.copy ? "on #{author.host} . copy #{author.copy}" : "on #{author.host}"
+      end
+
+      # The import line's parts when it names a copy, for `.rows`.
+      private def self.import_parts(author : Attribution::LineAuthor) : {String, String}?
+        author.copy.try { |copy| {author.host, copy} }
       end
     end
   end

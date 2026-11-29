@@ -458,6 +458,7 @@ module Burl
             j.field "error", @send_error
             j.field "note", @send_note
             j.field "buttons" { j.array { @serve_buttons_drawn.each { |b| j.string b } } }
+            j.field "paired" { j.array { pair_admitted_drawn.each { |p| j.string p } } }
           end
         end
       end

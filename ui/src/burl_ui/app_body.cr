@@ -2314,6 +2314,11 @@ module Burl
         # thing asked, so the ordering above is unchanged.
         return if escape_editor?
 
+        # The source view's author card, on a tinted line's gutter
+        # (app_author_card.cr), ticked before any arm below returns, as
+        # `#update_tree` ticks it in the reading view.
+        tick_author_card # rule:sourcecardtick
+
         # Where this frame's mouse press goes, asked once (#235).
         #
         # The decision is `PressRoute.body_gesture`'s and its reasoning

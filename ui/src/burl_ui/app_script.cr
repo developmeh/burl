@@ -660,64 +660,6 @@ module Burl
         end
       end
 
-      # Refuses a `drag:` pickup a real press would not lift (plan 285,
-      # CLICKROUTE): off the tree pane, on the nav tree's bar, or on a row's
-      # triangle. A real press there goes to the bar, a click or nothing,
-      # never to a drag, so a scenario that scripts one would show a move
-      # no hand can make.
-      private def scripted_drag_lifts!(x : Int32, y : Int32, item_id : Int64) : Nil
-        unless @panes.tree.contains?(x, y)
-          raise "drag: the press at (#{x}, #{y}) is outside the tree pane; a real press there lifts nothing"
-        end
-        raise "drag: the press at (#{x}, #{y}) is on the tree's bar; a real press there is the bar's" if on_tree_scrollbar?(x, y)
-        top = PANEL_Y + views_band_h
-        row = @tree.visible_rows[@tree_scroll.offset + (y - top) // ROW_HEIGHT]?
-        if row && tree_toggle_zone?(row, x)
-          raise "drag: the press at (#{x}, #{y}) is on row #{item_id}'s triangle; a real press there toggles, it does not lift"
-        end
-      end
-
-      # One scripted `click:x:y`, taking the route a real press takes (plan
-      # 285, REVIEW 1698). In `Mode::Tree` that is `#tree_press_route`: a
-      # press it hands to the tree outside the tree pane is dropped by
-      # `#handle_tree_mouse`, so here it does nothing either, and a scenario
-      # that scripts such a press shows a frame where nothing happened. In
-      # `Mode::EditBody` it is `PressRoute.body_gesture`, whose click-away arms
-      # leave the editor first (`#scripted_edit_body_click`). The other modes
-      # read their own pointer in their own `#update_*`; they are not routed
-      # here yet (the plan's backlog).
-      private def scripted_click(px : Int32, py : Int32) : Nil
-        if decorating?
-          decorate_click(px, py)
-        elsif @mode == Mode::EditBody
-          scripted_edit_body_click(px, py)
-        elsif @mode == Mode::Tree && tree_press_route(px, py, true, false) == PressRoute::TreePress::TreeMouse &&
-              !@panes.tree.contains?(px, py)
-          nil
-        else
-          handle_click(px, py)
-        end
-      end
-
-      # A press while the caret is in the body, by the arms
-      # `#update_edit_body` takes for the same gesture: a click-away leaves the
-      # editor and then clicks (or opens the bell), a press on a dead strip only
-      # leaves, and the rest reach `#handle_click` as before.
-      private def scripted_edit_body_click(px : Int32, py : Int32) : Nil
-        case edit_body_press(px, py, true, false).gesture
-        when .leave_and_click?
-          leave_body_editor_then { handle_click(px, py) }
-        when .leave_and_open_bell?
-          tab = footer_bell_tab_at(px)
-          leave_body_editor_then { open_bell_on!(tab) }
-        when .leave?
-          leave_body_editor!
-        else
-          handle_click(px, py)
-        end
-        nil
-      end
-
       # The steps that are a pointer at a window coordinate, in their own
       # method so `#run_script_step` stays under ameba's complexity bound.
       private def run_pointer_step?(step : String) : Bool
@@ -755,6 +697,10 @@ module Burl
           # "identity-bang-hover:this" or ":others" -- the pointer rests on that red !
           # for every frame after (REVIEW 1692): a script cannot move the mouse.
           @identity_bang_forced = step[20..] == "others" ? :others : :this
+        elsif step.starts_with?("mouse-at:")
+          # "mouse-at:x:y" -- raylib's own pointer at (x, y) for every frame
+          # after, "mouse-at:off" back to none (plan 285 HARNESSPOINTER).
+          mouse_at_step!(step[9..])
         elsif step.starts_with?("pointer:")
           # "pointer:x:y" -- the body pane's hover at (x, y) for every frame
           # after, the coordinate twin of `body-link-hover:N` for things that
@@ -849,14 +795,20 @@ module Burl
         # insertion-line/dashed-row/highlighted-parent visual, since
         # every other scripted mutation captures the frame *after* it
         # lands, not mid-gesture.
+        #
+        # It lifts and aims as `drag:` does (plan 285 backlog, CLICKROUTE's
+        # remainder): a pickup a real press would not lift is refused, and
+        # the target is `#aim_drag!`'s, so a held frame over the body pane
+        # shows no target, as a real held drag there has none (#582).
         if step.starts_with?("drag-hover:")
-          x1_s, y1_s, x2_s, y2_s = step[11..].split(':')
-          if item_id = tree_item_at(x1_s.to_i, y1_s.to_i)
+          x1, y1, x2, y2 = step[11..].split(':').map(&.to_i)
+          if item_id = tree_item_at(x1, y1)
+            scripted_drag_lifts!(x1, y1, item_id, "drag-hover") # rule:draghoverlifts
             @drag_item_id = item_id
             @tree.select_item(item_id)
             # The raised copy's grab point and pointer (Open 365).
-            carry_from!(x1_s.to_i, y1_s.to_i, x2_s.to_i, y2_s.to_i)
-            @drag_target = @tree.drop_target(item_id, insertion_index_for(y2_s.to_i), desired_depth_for(x2_s.to_i))
+            carry_from!(x1, y1, x2, y2)
+            aim_drag!(item_id, x2, y2) # rule:draghoveraims
           end
           return
         end
@@ -885,11 +837,16 @@ module Burl
         # before the first frame exists, so a press the frame loop drops
         # is structurally invisible to it. That is why this feature
         # landed with an xdotool pass against the real binary as well.
+        #
+        # Both steps take `#handle_matrix_mouse`'s guards first
+        # (`#scripted_matrix_drag_lifts!`, plan 285 backlog, CLICKROUTE's
+        # remainder), so neither can show a drag a real press would not make.
         if step.starts_with?("matrix-drag-hover:")
-          x1_s, y1_s, x2_s, y2_s = step[18..].split(':')
-          if task = matrix_task_at(x1_s.to_i, y1_s.to_i)
+          x1, y1, x2, y2 = step[18..].split(':').map(&.to_i)
+          scripted_matrix_drag_lifts!(x1, y1, x2, y2, "matrix-drag-hover")
+          if task = matrix_task_at(x1, y1)
             @matrix_drag_task = task
-            @matrix_drag_target = matrix_quadrant_at(x2_s.to_i, y2_s.to_i)
+            @matrix_drag_target = matrix_quadrant_at(x2, y2)
           end
           return
         end
@@ -897,9 +854,10 @@ module Burl
         # released. `matrix-drag-hover:` above is tested first because
         # its prefix contains this one's.
         if step.starts_with?("matrix-drag:")
-          x1_s, y1_s, x2_s, y2_s = step[12..].split(':')
-          if task = matrix_task_at(x1_s.to_i, y1_s.to_i)
-            if target = matrix_quadrant_at(x2_s.to_i, y2_s.to_i)
+          x1, y1, x2, y2 = step[12..].split(':').map(&.to_i)
+          scripted_matrix_drag_lifts!(x1, y1, x2, y2, "matrix-drag")
+          if task = matrix_task_at(x1, y1)
+            if target = matrix_quadrant_at(x2, y2)
               assign_matrix_task!(task, target)
             end
           end
@@ -1157,14 +1115,13 @@ module Burl
         # "select:x1:y1:x2:y2" and "read-select:x1:y1:x2:y2" -- see
         # `#run_select_step`.
         return if run_select_step(step)
-        # "add-cursor:x:y" -- Ctrl+click, through the same
-        # `#add_body_cursor` a real Ctrl+click in the body pane goes
-        # through (see `#update_edit_body`). Same colon-separated
-        # shape as "click:x:y", and for the same reason: the outer
-        # script splits on comma.
+        # "add-cursor:x:y" -- Ctrl+click, routed as a real one is
+        # (`#scripted_add_cursor`). Same colon-separated shape as
+        # "click:x:y", and for the same reason: the outer script splits
+        # on comma.
         if step.starts_with?("add-cursor:")
           x_s, y_s = step[11..].split(':')
-          add_body_cursor(x_s.to_i, y_s.to_i)
+          scripted_add_cursor(x_s.to_i, y_s.to_i)
           return
         end
         # "type:hello" -- one `#type_char` per character, which is
@@ -1302,3 +1259,5 @@ module Burl
     end
   end
 end
+
+require "./app_script_routes"

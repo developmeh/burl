@@ -3,3 +3,6 @@
 mode Decorate
 region_count footer.mode 1
 footer_save unsaved - autosave in 5s
+# Plan 285 HARNESSPOINTER: the pick is what is under the pointer, so the
+# script places it where Xvfb left it when the golden was recorded.
+pointer 640 512

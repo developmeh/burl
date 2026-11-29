@@ -119,7 +119,7 @@ module Burl
         next if shadow_prefixes.any? { |p| object.name.starts_with?(p) }
         io << object.sql << ";\n"
         next if virtual_table?(object.sql)
-        write_rows(db, object.name, io)
+        write_rows(db, object.name, object.sql, io)
       end
 
       objects.each do |object|
@@ -164,9 +164,17 @@ module Burl
       objects
     end
 
-    private def self.write_rows(db : DB::Database, table : String, io : IO) : Nil
+    # Rows go out in rowid order, because a replay numbers them in the
+    # order they arrive and a reader can mean that order: the author card
+    # names the writer whose `line_attributions` row arrived last, by
+    # rowid (plan 411). A bare `SELECT *` happens to scan in rowid order,
+    # but no query plan promises it, and `reverse_unordered_selects` is
+    # enough to turn it round (sql_export_spec.cr). A `WITHOUT ROWID`
+    # table has no rowid, and so no arrival order to keep.
+    private def self.write_rows(db : DB::Database, table : String, sql : String, io : IO) : Nil
       quoted = quote_identifier(table)
-      db.query("SELECT * FROM #{quoted}") do |rs|
+      order = without_rowid?(sql) ? "" : " ORDER BY rowid" # rule:exportrowid
+      db.query("SELECT * FROM #{quoted}#{order}") do |rs|
         columns = (0...rs.column_count).map { |i| quote_identifier(rs.column_name(i)) }.join(", ")
         rs.each do
           values = (0...rs.column_count).map { literal(rs.read) }.join(", ")
@@ -180,6 +188,14 @@ module Burl
     # user's original text, not a normalised form.
     private def self.virtual_table?(sql : String) : Bool
       !!sql.match(/\A\s*CREATE\s+VIRTUAL\s+TABLE\b/i)
+    end
+
+    # A table's options follow its closing parenthesis, so only the text
+    # after the last `)` is read: a column comment or a default naming
+    # WITHOUT ROWID cannot match.
+    private def self.without_rowid?(sql : String) : Bool
+      options = sql[(sql.rindex(')') || -1) + 1..]
+      !!options.match(/\bWITHOUT\s+ROWID\b/i)
     end
 
     private def self.fts5_table?(sql : String) : Bool

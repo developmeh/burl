@@ -1003,10 +1003,16 @@
           for B in bash ${bash32}/bin/bash; do
             for t in skill/selftest/*.selftest.sh; do
               n=$(basename "$t" .selftest.sh)
-              TBASH=$B $B "$t" > "$n.log" 2>&1 || { cat "$n.log"; fail "$n's guarantees under $B"; }
+              # Each run gets a TMPDIR of its own, which must be empty when
+              # it ends: a selftest that leaves its world behind fills the
+              # /tmp of whoever runs it by hand (plan 281, TMPLEAK).
+              tmp=$TMPDIR/t-$n; mkdir -p "$tmp"
+              TMPDIR=$tmp TBASH=$B $B "$t" > "$n.log" 2>&1 || { cat "$n.log"; fail "$n's guarantees under $B"; }
               grep -q '^all guarantees hold$' "$n.log" || { cat "$n.log"; fail "$n printed no verdict under $B"; }
-              TBASH=$B $B "$t" --mutants > "$n.mut.log" 2>&1 || { cat "$n.mut.log"; fail "$n's mutants under $B"; }
+              [ -z "$(ls -A "$tmp")" ] || fail "$n left $(ls -A "$tmp" | wc -l) path(s) in its TMPDIR under $B"
+              TMPDIR=$tmp TBASH=$B $B "$t" --mutants > "$n.mut.log" 2>&1 || { cat "$n.mut.log"; fail "$n's mutants under $B"; }
               grep -q '^all [0-9]* mutants killed$' "$n.mut.log" || { cat "$n.mut.log"; fail "$n's mutants printed no verdict under $B"; }
+              [ -z "$(ls -A "$tmp")" ] || fail "$n --mutants left $(ls -A "$tmp" | wc -l) path(s) in its TMPDIR under $B"
               echo "claude-skill-fleet-helpers: $n under $B: $(grep -c '^ok   ' "$n.log") guarantees hold, $(tail -1 "$n.mut.log")"
             done
           done
