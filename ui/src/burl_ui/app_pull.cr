@@ -163,6 +163,12 @@ module Burl
       @pull_total : Int64? = nil
       @pull_done : Bool = false
       @pull_failed : String? = nil
+      # A pull by diff (plan 247 slice B, Diff sync review item 6): the
+      # roots the host listed at the check, which say what to ask for, and
+      # whether the payload is in and home's copy is being rebuilt here.
+      # The panel then reads "<size> received; rebuilding the copy here".
+      @pull_roots : Burl::Serve::Client::Roots? = nil
+      @pull_rebuilding : Bool = false
 
       # ## An import link, delivered from outside (#520 S2)
       #
@@ -294,6 +300,16 @@ module Burl
         @pull_bytes = bytes
         @pull_total = total
         @pull_done = false
+        @pull_rebuilding = false
+      end
+
+      # The same, held at a diff pull's second state: `bytes` received and
+      # home's copy being rebuilt here (Diff sync review item 6, frame
+      # pull-diff-rebuilding.svg on plan 247). The `pull-pin-rebuilding:`
+      # script step.
+      def pin_pull_rebuilding!(bytes : Int64) : Nil
+        pin_pull_fetching!(bytes, bytes)
+        @pull_rebuilding = true
       end
 
       private def pull_verdict_label(verdict : Burl::Serve::KnownHosts::Verdict) : String
@@ -344,6 +360,7 @@ module Burl
           @pull_fingerprint = identity.fingerprint
           @pull_verdict = pull_verdict_label(verdict)
           answer = Burl::Serve::Client.roots(url, code, identity)
+          @pull_roots = answer
           @pull_shared = answer.shared_with(@db.merkle.roots.map(&.hash)).size
           @pull_base = Burl::Import.shared_base(@db, answer.roots.map(&.hash))
           @pull_checked_url = @pull_url_field.text
@@ -384,22 +401,25 @@ module Burl
         @pull_total = nil
         @pull_done = false
         @pull_failed = nil
+        @pull_rebuilding = false
         @pull_stage = "fetching"
 
         Dir.mkdir_p(File.dirname(destination))
         spawn do
           begin
-            Burl::Serve::Client.fetch(url, code, destination,
-              identity: @pull_identity,
-              progress: ->(so_far : Int64, total : Int64?) do
-                @pull_bytes = so_far
-                @pull_total = total
-                # See the header: the hook is the yield point as well as
-                # the counter, or a fast link starves the frame loop the
-                # progress is being drawn into.
-                Fiber.yield
-                nil
-              end)
+            counted = ->(so_far : Int64, total : Int64?) do
+              @pull_bytes = so_far
+              @pull_total = total
+              # See the header: the hook is the yield point as well as
+              # the counter, or a fast link starves the frame loop the
+              # progress is being drawn into.
+              Fiber.yield
+              nil
+            end
+            unless pull_by_diff?(url, code, destination, counted)
+              Burl::Serve::Client.fetch(url, code, destination,
+                identity: @pull_identity, progress: counted)
+            end
             # What the Serve panel's list tries by address next time,
             # which is how it finds this host over a VPN (plan 411 D1-1).
             Burl::Serve::RecentHosts.record!(url, name)
@@ -417,6 +437,36 @@ module Burl
             @pull_done = true
           end
         end
+      end
+
+      # A pull by diff, on the fetch's fiber (plan 247 slice B; Diff sync
+      # review item 6, answered (a)): the host sends only what this notebook
+      # lacks, counted by `counted`, and home's copy is then rebuilt at
+      # `destination` from that and this notebook, so the merge preview
+      # reads it as it reads a whole snapshot. False, with nothing written,
+      # when the host has no such route, or a whole download is parked at
+      # `destination`; the caller then fetches the snapshot as before.
+      #
+      # The rebuild holds this thread for its whole length, 7.5 s and 10.4 s
+      # on a copy of burl.burl (measured 2026-11-28). The yield before it
+      # lets one frame draw "rebuilding the copy here" first, so that is
+      # what stays on screen meanwhile.
+      private def pull_by_diff?(url : String, code : Burl::Serve::Client::Credential,
+                                destination : String, counted : Proc(Int64, Int64?, Nil)) : Bool
+        roots = @pull_roots || return false
+        return false if File.exists?(destination) || Burl::Serve::Client.parked(destination)
+        rows = roots.roots.map { |r| Burl::SyncExchange::RootRow.new(r.name, r.hash, r.kind, r.created_at) }
+        plan = Burl::SyncExchange.plan_pull(@db, rows)
+        got = Burl::Serve::Client.sync_tree(url, code, plan.want, plan.held, progress: counted) || return false
+        @pull_bytes = got.bytes
+        @pull_total = got.bytes
+        @pull_rebuilding = true
+        Fiber.yield
+        Burl::SyncExchange.rebuild!(@db, got.tree, plan, destination) do |hash|
+          Burl::Serve::Client.blob?(url, code, hash, @pull_identity) ||
+            raise Burl::Serve::Client::Error.new("#{url} no longer holds attachment #{hash}; nothing was kept")
+        end
+        true
       end
 
       # `.pulls/<host>.burl` beside the notebook, or `<host>-2.burl`,
@@ -630,7 +680,9 @@ module Burl
       private def draw_pull_fetching(left : Int32, row : Int32, text_w : Int32) : Int32
         have = @pull_bytes
         total = @pull_total
-        line = if total
+        line = if @pull_rebuilding
+                 "#{Footer.human_size(have)} received; rebuilding the copy here"
+               elsif total
                  "#{Footer.human_size(have)} of #{Footer.human_size(total)}"
                else
                  Footer.human_size(have)

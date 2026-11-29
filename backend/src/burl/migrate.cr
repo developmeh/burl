@@ -309,7 +309,9 @@ module Burl
     # `key_revocations`, new and empty, one row per signed revocation of a
     # machine's key. Outside the hash, so no rehash, and structure older
     # builds do not declare, so every burl at 37 or older opens a v38 file
-    # read-only (ADR-0025). See `#to_v38`.
+    # read-only (ADR-0025). See `#to_v38`. v38 also carries `recipe_runs`,
+    # `stamps` and `stamp_removals`, and the sync record (`sync_peers`,
+    # `sync_peer_roots`, plan 247 slice B), each created when absent.
     CURRENT_VERSION = 38
 
     # The format a `.burl` is stamped with, read off its SQLite header
@@ -1269,6 +1271,10 @@ module Burl
     # Where the drop's notices go: stderr, or a spec's buffer.
     class_property notices : IO = STDERR
 
+    # Called each time `#live_tree_current?` walks the live tree, so a
+    # spec can count the walks an open makes. Nil outside specs.
+    class_property on_live_walk : Proc(Nil)? = nil
+
     private def self.delete_doomed!(conn : DB::Connection) : Nil
       # Child rows before the objects they reference, so no foreign key
       # is left pointing at a row that has gone -- `#to_v21`'s ordering,
@@ -1280,6 +1286,11 @@ module Burl
       conn.exec "DELETE FROM note_hashes WHERE hash IN (SELECT hash FROM temp.burl_doomed)"
       conn.exec "DELETE FROM object_edges WHERE parent_hash IN (SELECT hash FROM temp.burl_doomed) " \
                 "OR child_hash IN (SELECT hash FROM temp.burl_doomed)"
+      # A doomed delta's copied runs too: foreign keys are off here, so no
+      # cascade removes them (ADR-0063). Absent on a file older than v38.
+      if table?(conn, "edge_copies")
+        conn.exec "DELETE FROM edge_copies WHERE parent_hash IN (SELECT hash FROM temp.burl_doomed)"
+      end
       # Deletes objects, and edges by child, without telling
       # `Merkle#forget_garbage_memo!` (#573). Safe because migrations run
       # at open, before any handle has asked `#garbage_bytes`, so no memo
@@ -1435,6 +1446,24 @@ module Burl
       # at all, and how many of those are not in the current tag. Two
       # queries would walk it twice for no gain.
       note7, note8, note9, note10 = Merkle.tag_prefixes("note")
+      # The walk below reaches a note only through the live root's own
+      # list, which is never a delta, so this answers its `reached` alone.
+      return false unless conn.query_one?(<<-SQL, Merkle::LIVE_ROOT, as: Int32)
+        SELECT 1 FROM merkle_roots r
+          JOIN object_edges e ON e.parent_hash = r.hash
+          JOIN objects o ON o.hash = e.child_hash AND o.kind = 'note'
+         WHERE r.name = ? LIMIT 1
+        SQL
+      # A stale live note is a superseded object (its tag is none of the
+      # four, `SUPERSEDED_PREDICATE`'s note case), so with none in the
+      # store the walk could only answer current, and it is not run. It is
+      # dear on a file with list deltas (ADR-0063): it follows every edge,
+      # a delta's base row too, so it walks each note's older versions and
+      # theirs, up to 127 deep. Measured on the perf fixture: 81% of a
+      # warm burl-mcp start, 1136 ms against 294 ms without it
+      # (burl-deltaedges, 2026-11-29).
+      return names_current?(conn, note7, note8, note9, note10) unless superseded_objects?(conn)
+      on_live_walk.try(&.call)
       reached, stale = conn.query_one(<<-SQL, Merkle::LIVE_ROOT, note7, note8, note9, note10, as: {Int64, Int64})
         WITH RECURSIVE live_notes(hash) AS (
             SELECT hash FROM merkle_roots WHERE name = :name
@@ -1878,6 +1907,7 @@ module Burl
         if lost_objects
           # Every hash in all three names an object that is gone.
           conn.exec "DELETE FROM object_edges"
+          conn.exec "DELETE FROM edge_copies" if table?(conn, "edge_copies")
           conn.exec "DELETE FROM note_hashes"
           conn.exec "DELETE FROM merkle_roots"
         else
@@ -4239,6 +4269,7 @@ module Burl
       # new and empty, outside the hash, carried by a drain as identity
       # tables (`IDENTITY_KEYS`). A stamp is a spot on a note's page (`x`, `y`), not a line,
       # so nothing in `Blocks` touches these tables.
+      changed = true if stamps_to_page_spots!(conn)
       unless table?(conn, "stamps")
         conn.exec IDENTITY_DDL["stamps"]
         changed = true
@@ -4258,7 +4289,122 @@ module Burl
         conn.exec sql
         changed = true
       end
+      # Plan 247, slice B: the sync record, created empty when absent. Paul
+      # ruled it rides v38 (2026-11-28), and files a master build already
+      # stamped 38 lack it, so the guard is the table, not the number.
+      # `sync_peers` first, since `sync_peer_roots` references it.
+      SYNC_DDL.each do |name, sql|
+        next if table?(conn, name)
+        conn.exec sql
+        changed = true
+      end
+      changed = true if delta_edges!(conn)
       changed
+    end
+
+    # Plan 247, slice C (ADR-0063): `edge_copies`, created empty when absent.
+    # Every existing `object_edges` row is then a full list, so nothing is
+    # rewritten. Absent with a delta's base row (`seq = -1`) present means
+    # the table was lost, and creating it empty would make every delta's
+    # copied children vanish without an error, so the file is refused and
+    # left as it was. The probe scans `object_edges` once, on the open that
+    # creates the table; a file that has it never asks.
+    private def self.delta_edges!(conn : DB::Connection) : Bool
+      return false if table?(conn, "edge_copies")
+      if table?(conn, "object_edges") &&
+         conn.query_one?("SELECT 1 FROM object_edges WHERE seq = -1 LIMIT 1", as: Int64)
+        raise Error.new("this notebook is damaged: its object_edges table holds delta rows " \
+                        "but its edge_copies table is missing, so some versions cannot be read; " \
+                        "nothing was changed")
+      end
+      conn.exec EDGE_COPIES_DDL
+      true
+    end
+
+    # Spelled as `schema.sql` spells it, because `migrate_spec` holds a
+    # migrated file's `sqlite_schema` against a fresh one's.
+    EDGE_COPIES_DDL = <<-SQL
+      CREATE TABLE edge_copies (
+          parent_hash BLOB NOT NULL REFERENCES objects(hash) ON DELETE CASCADE,
+          seq         INTEGER NOT NULL,
+          base_seq    INTEGER NOT NULL,
+          len         INTEGER NOT NULL,
+          PRIMARY KEY (parent_hash, seq)
+      ) STRICT, WITHOUT ROWID
+      SQL
+
+    # The sync record (plan 247, slice B; schema.sql says what each column
+    # is). Local to the file: not in `IDENTITY_DDL`, so no drain unions it
+    # and no fork copies it. Spelled as `schema.sql` spells it, because
+    # `migrate_spec` holds a migrated file's `sqlite_schema` against a fresh
+    # one's. Ordered: the referenced table first.
+    SYNC_DDL = {
+      "sync_peers" => <<-SQL,
+        CREATE TABLE sync_peers (
+            peer      TEXT NOT NULL,
+            scope     TEXT NOT NULL,
+            sync_id   TEXT NOT NULL,
+            synced_at TEXT NOT NULL,
+            PRIMARY KEY (peer, scope)
+        ) STRICT, WITHOUT ROWID
+        SQL
+      "sync_peer_roots" => <<-SQL,
+        CREATE TABLE sync_peer_roots (
+            peer      TEXT NOT NULL,
+            scope     TEXT NOT NULL,
+            root_name TEXT NOT NULL,
+            PRIMARY KEY (peer, scope, root_name),
+            FOREIGN KEY (peer, scope) REFERENCES sync_peers (peer, scope) ON DELETE CASCADE
+        ) STRICT, WITHOUT ROWID
+        SQL
+    }
+
+    # `stamps` rebuilt from the line shape to the page shape. v38 first
+    # anchored a stamp to a line (`block_stable_id`, `dx_cells`, `dy_rows`,
+    # indexed by `stamps_block_idx`) and now places it at a spot on the page
+    # (`x`, `y`, in eighths of a cell), and master builds stamped files 38 in
+    # between (plan 1857 STAMPS). The old columns are structure this build
+    # does not declare, so without this every write to such a file is
+    # refused (`SchemaKnowledge`). The guard asks the schema, not the number.
+    #
+    # **The positions are approximate.** A faithful spot needs the line's
+    # drawn row, which depends on wrapping, headings and the window, and the
+    # backend has no layout. Each line is taken as one row: `x` is
+    # `dx_cells` cells, `y` is the line's index in the note plus `dy_rows`,
+    # and a stamp whose line is gone goes to the top. No build wrote a stamp
+    # in the line shape, so a real file reaches here with the table empty;
+    # the rule exists so a hand-made row is kept rather than dropped. Every
+    # other column is copied as it was.
+    #
+    # The old table is renamed aside and `stamps` is created from
+    # `IDENTITY_DDL` itself, not renamed into place: a drain compares the
+    # stored text with a fresh file's, and a rename rewrites the name in it.
+    # Nothing references `stamps` and it has no triggers; dropping the old
+    # table drops both old indexes, and `STAMPS_INDEXES` gives
+    # `stamps_note_idx` back after.
+    private def self.stamps_to_page_spots!(conn : DB::Connection) : Bool
+      return false unless table?(conn, "stamps") && column?(conn, "stamps", "block_stable_id")
+      conn.exec "PRAGMA legacy_alter_table = ON"
+      begin
+        conn.exec "ALTER TABLE stamps RENAME TO stamps_line_shape"
+      ensure
+        conn.exec "PRAGMA legacy_alter_table = OFF"
+      end
+      conn.exec IDENTITY_DDL["stamps"]
+      conn.exec <<-SQL
+        INSERT INTO stamps
+            (stable_id, lineage, note_stable_id, shader, animation, x, y, size_cells, image_hash, caption, at)
+        SELECT s.stable_id, s.lineage, s.note_stable_id, s.shader, s.animation, s.dx_cells * 8,
+               CASE WHEN line.ordinal IS NULL THEN 0
+                    ELSE 8 * (s.dy_rows + (SELECT count(*) FROM blocks b JOIN notes n ON n.id = b.note_id
+                                            WHERE n.stable_id = s.note_stable_id AND b.ordinal < line.ordinal))
+               END,
+               s.size_cells, s.image_hash, s.caption, s.at
+          FROM stamps_line_shape s
+          LEFT JOIN blocks line ON line.stable_id = s.block_stable_id
+        SQL
+      conn.exec "DROP TABLE stamps_line_shape"
+      true
     end
 
     # The lookups `stamps` is read through: a note's stamps when it is drawn,

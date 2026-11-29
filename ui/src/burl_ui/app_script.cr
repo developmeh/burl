@@ -1,5 +1,6 @@
 require "./app"
 require "./app_verbs"
+require "./app_script_decorations"
 
 module Burl
   module UI
@@ -577,6 +578,7 @@ module Burl
         return true if run_verb_step?(step)
         return true if run_filter_step?(step)
         return true if run_settings_step?(step)
+        return true if run_decoration_step?(step)
         if step.starts_with?(HELD_UPGRADE_FAILS_STEP)
           arm_held_upgrade_fault!(step[HELD_UPGRADE_FAILS_STEP.size..])
           return true
@@ -604,39 +606,6 @@ module Burl
           # the verb has run. A step, not an action, so no person can arm
           # it -- see `App::ActionFault`.
           arm_action_fault!(step[13..])
-        when "shader-feature-on"
-          # Plan 186 slice 13: the feature's run-time paths open for this
-          # scenario, with the file's shaders adopted and trusted, so a
-          # bound edge paints. `ShaderFeature::ENABLED` stays false for
-          # everyone (Paul, 2026-11-24). A step, not an action, so no
-          # person can arm it.
-          open_shader_feature_for_scenario!
-        when "shader-feature-untrusted"
-          # The same run-time paths, the file's shaders adopted and NOT
-          # trusted: the gate closed, for the bind panel's "preview off".
-          open_shader_feature_untrusted_for_scenario!
-        when .starts_with?("edge-shader:")
-          # "edge-shader:<name>" installs the shipped edge shader into this
-          # file's `shaders` table under that name, as the icon picker
-          # installs the diamond. Run before `shader-feature-on`, which
-          # adopts what the table holds.
-          install_edge_shader!(step[12..])
-        when .starts_with?("stamp-")
-          # Plan 1857 S1b: "stamp-place:<shader>:<line>:<dx>:<dy>:<animation>:<size>".
-          script_stamp!(step)
-        when "composition-fixture"
-          load_composition_fixture!
-        when .starts_with?("composition-mute:")
-          # "composition-mute:<region>:<shader>" -- the composition view's
-          # switch for that row turned off, without a click on a row whose
-          # place depends on what drew. A step, not an action.
-          region, _, shader = step[17..].partition(':')
-          log = @animation_gate.composition
-          log.toggle!(region, shader) unless log.muted?(region, shader)
-        when "animation-fixture"
-          load_animation_fixture!
-        when .starts_with?("frame-view-fixture:")
-          load_frame_view_fixture!(step[19..])
         when "keep-open-edits"
           # #579: what quitting keeps, without quitting -- the method
           # `#shutdown!` runs first on every way out (Ctrl+Q, File >

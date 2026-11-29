@@ -4,7 +4,7 @@ mode Serve
 send_stage ask
 send_buttons Start|Pull|Send|Pair
 send_error none
-# The byte count is the seed notebook's size on disk, read off the first
-# render (2026-11-16).
-send_note sent 456852 bytes; the host merged it (import 7c1e), 2 conflict(s) queued there for its owner
+# The byte count is a send by diff's (plan 247 item 7, (a)): 3,679, as
+# drawn, measured on serve_send_spec's fork.
+send_note sent 3679 bytes; the host merged it (import 7c1e), 2 conflict(s) queued there for its owner
 send_lines 2

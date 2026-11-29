@@ -73,3 +73,16 @@ box_log() {
   done < <(box_stores "${BURL_NEEDS-}")
   return 1
 }
+
+# nix_tail LOG DRV prints the build-log lines nix quoted in LOG, a build's
+# own output, when DRV failed: its "Last N log lines", each without its
+# `> ` prefix, read up to the next `error:` line, which starts another
+# derivation's block. An ssh-ng store has no log operation, so on the route
+# that builds in the desktop's own store box_log reads nothing, and this
+# tail is the only log there is.
+nix_tail() {
+  awk -v d="'$2'" '
+    index($0, "Cannot build " d) || index($0, "builder for " d) { on = 1; next }
+    /^error:/ { on = 0 }
+    on && /^ *>( |$)/ { sub(/^ *> ?/, ""); print }' "$1"
+}

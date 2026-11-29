@@ -213,12 +213,21 @@ if grep -qE 'local builds are disabled|Unable to start any build|timed out after
   die "the build did not run to a verdict (box gone, or a timeout); this is not a kill"
 fi
 
+# A derivation's log: the one a store keeps, or, where no store keeps one
+# (the build ran in the desktop's own store, which `nix log` cannot read),
+# the tail nix quoted in this build's output. An empty log counts as none.
+drv_log() {
+  local text
+  text=$(box_log "$1") || text=
+  if [ -n "$text" ]; then printf '%s\n' "$text"; else nix_tail "$log" "$1"; fi
+}
+
 survived=0
 killed=()
 for c in "${checks[@]}"; do
   drv=$(nix path-info --derivation "$w#$(attr_of "$c")" 2> /dev/null) || { cat "$log" >&2; die "no check $c"; }
   if grep -qF "'$drv'" "$log" && grep -qE "(Cannot build|builder for) '$drv'" "$log"; then
-    names=$(box_log "$drv" | sed -n 's/^.*\(crystal spec [^ ]*:[0-9][0-9]* # .*\)$/\1/p' | sort -u)
+    names=$(drv_log "$drv" | sed -n 's/^.*\(crystal spec [^ ]*:[0-9][0-9]* # .*\)$/\1/p' | sort -u)
     if [ -n "$names" ]; then
       killed+=("$c")
       echo "KILLED   $c, by $(grep -c . <<< "$names") example(s):"
@@ -238,12 +247,12 @@ for c in "${checks[@]}"; do
         while read -r d; do
           echo "    $d"
           # Colour codes stripped first: Crystal writes `\e[33;1mError`.
-          box_log "$d" | sed 's/\x1b\[[0-9;]*m//g' | grep -m 1 -E '(^|[^A-Za-z])Error' | sed 's/^/      /'
+          drv_log "$d" | sed 's/\x1b\[[0-9;]*m//g' | grep -m 1 -E '(^|[^A-Za-z])Error' | sed 's/^/      /'
           # A harness that is not a Crystal suite, as most PlantUML checks
           # are, names the arm that failed on a FAIL line and never writes
           # "Error": up to five of those too, so the reason is in this output
           # (burl-support's F1 on c221e219).
-          box_log "$d" | sed 's/\x1b\[[0-9;]*m//g' | grep -m 5 -wE 'FAIL' | sed 's/^/      /'
+          drv_log "$d" | sed 's/\x1b\[[0-9;]*m//g' | grep -m 5 -wE 'FAIL' | sed 's/^/      /'
         done
       kept=$(mktemp -t burl-box-mutant-build-XXXXXXXX.log) && cp "$log" "$kept" && echo "    the build's output is kept at $kept"
     fi

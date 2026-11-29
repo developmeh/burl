@@ -43,6 +43,14 @@ case "$1" in
   build) : ;;   # every dry run: nothing to build
   flake)
     cat src.txt >>"$STUB_SEEN"
+    # STUB_RED: a red run whose two failing checks have a quote in their
+    # names, in the words nix 2.34.8 used for a build failure and an
+    # evaluation failure (measured 2026-11-29 on a probe flake).
+    if [ -n "${STUB_RED:-}" ]; then
+      echo "error: failed to build attribute 'checks.x86_64-linux.it's-red', build of '/nix/store/gsb3myc7n4x3mvf89ws7z7iyda1f8bzv-itsred.drv^*' failed: Cannot build '/nix/store/gsb3myc7n4x3mvf89ws7z7iyda1f8bzv-itsred.drv'."
+      echo "       … while checking the derivation 'checks.x86_64-linux.it's-eval'"
+      exit 1
+    fi
     [ -n "${STUB_BUILT:-}" ] && echo "building '/nix/store/aaaa-burl-a-spec.drv'..."
     # --print-build-logs: nix prefixes each line of a build's log with the
     # derivation's name.
@@ -303,4 +311,13 @@ fi
 : >"$T/go"
 group_drained "$pid" || fail "S2 AC3 mutant: the run's processes were still alive 10 s after the deadline kill"
 ok "S2 AC3 mutant: a stub that absorbs SIGINT hangs the Ctrl-C case, and the 3 s deadline catches it (killed, exit $rc)"
+
+# Plan 281, CHECKQUOTE (burl-ff's checkname pass, 2026-10-14): a red run
+# names each failing check whole, even with a quote in its name. The old
+# pattern stopped at the quote and printed `checks.x86_64-linux.it`.
+rc=0; STUB_RED=1 run check || rc=$?
+[ "$rc" -ne 0 ] || fail "CHECKQUOTE: a red flake check exited 0"
+grep -qxF "    checks.x86_64-linux.it's-red" "$T/out" || fail "CHECKQUOTE: the build failure is not named whole"
+grep -qxF "    checks.x86_64-linux.it's-eval" "$T/out" || fail "CHECKQUOTE: the evaluation failure is not named whole"
+ok "CHECKQUOTE: a check with a quote in its name is named whole, for a build failure and an evaluation failure"
 echo "check-commit-spec: every case holds"

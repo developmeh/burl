@@ -254,6 +254,8 @@ describe Burl::CLI do
         objects["bytes"].as_i.should eq(
           objects["by_kind"].as_h.sum { |_, group| group["bytes"].as_i })
         records(cli("stats", path))[0]["object_edges"].as_i.should be > 0
+        # A count of rows, present even when no list is stored as a delta.
+        records(cli("stats", path))[0]["edge_copies"].as_i.should be >= 0
       end
     end
 

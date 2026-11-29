@@ -285,6 +285,24 @@ module BurlJni
   end
 end
 
+# Engine.compactAt(path): compacts the copy at `path` when home's gate says it
+# is worth it (plan 247, slice B2), and answers the outcome's sentence for
+# logcat. The open copy is compacted on the engine's own handle, since a
+# second handle would wait on its lock; any other copy, such as a notebook
+# synced earlier in a Sync all line, on a handle of its own.
+fun jni_compact_at = "Java_co_burl_droid_Engine_compactAt"(env : LibJNI::JNIEnv, this : Void*, path : Void*) : Void*
+  BurlJni.answer(env) do
+    file = BurlJni.from_jstring(env, path)
+    engine = BurlJni.engine?
+    outcome = if engine && !engine.closed? && File.expand_path(engine.db.path) == File.expand_path(file)
+                engine.compact
+              else
+                Burl::PhoneEngine.compact_at(file)
+              end
+    outcome.sentence(File.basename(file))
+  end
+end
+
 # Engine.pull(baseUrl, code, note, path, appDir, progress): the first pull, before
 # any copy is open (plan 1507, DROID-PULL). Points HOME and XDG at `appDir`
 # first, so home's pin lands in the app's own known_hosts. `path` is where

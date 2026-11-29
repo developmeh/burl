@@ -140,22 +140,21 @@ describe "Import adoption scope (plan 1509)" do
 
   # burl-support2's D1: an edge whose parent no object table holds is
   # outside the scope, so neither the missing-child check nor the
-  # adoption reads it. It is refused anyway, earlier: the source's own
-  # foreign keys are checked before a row is read (`.read_source`,
-  # `Stats.dangling_references_of`), and `parent_hash` is one.
+  # adoption reads it. It used to be refused anyway, by the source's
+  # foreign-key check, until that check left the edge tables out
+  # (burl-coordinator, 2026-11-28; `import_fk_scope_spec.cr`). It now
+  # drains, and nothing under that parent reaches home.
   {"present" => true, "missing" => false}.each do |which, present|
-    it "refuses an edge whose parent no file holds, its child #{which}" do
+    it "drains past an edge whose parent no file holds, its child #{which}, and adopts nothing under it" do
       with_fork_that_wrote do |home, copy_path|
+        parent = Random.new(11).random_bytes(32)
         DB.open("sqlite3:#{copy_path}") do |raw|
           child = present ? raw.query_one("SELECT hash FROM objects LIMIT 1", as: Bytes) : Random.new(7).random_bytes(32)
-          raw.exec "INSERT INTO object_edges (parent_hash, seq, child_hash) VALUES (?, 0, ?)",
-            Random.new(11).random_bytes(32), child
+          raw.exec "INSERT INTO object_edges (parent_hash, seq, child_hash) VALUES (?, 0, ?)", parent, child
         end
-        objects = home.db.scalar("SELECT count(*) FROM objects").as(Int64)
-        expect_raises(Burl::Import::Refused, /dangling references \(object_edges -> objects/) do
-          home.import_from!(copy_path)
-        end
-        home.db.scalar("SELECT count(*) FROM objects").as(Int64).should eq(objects)
+        home.import_from!(copy_path).nothing_to_do.should be_false
+        home.db.scalar("SELECT count(*) FROM object_edges WHERE parent_hash = ?", parent).as(Int64).should eq(0)
+        home.db.scalar("SELECT count(*) FROM objects WHERE hash = ?", parent).as(Int64).should eq(0)
       end
     end
   end

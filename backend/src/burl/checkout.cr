@@ -75,6 +75,16 @@ module Burl
     # name of the `'history'` root retained for the tree it replaced.
     def self.revert!(db : Database, name : String,
                      device : String = DeviceId.current) : String
+      revert!(db, name, device) { }
+    end
+
+    # The same, with `before_rebuild` run inside the window after the rows
+    # are rewritten and before the tree is rebuilt and compared. The diff
+    # sync's live switch (plan 247 slice B, `SyncExchange.switch!`) puts a
+    # note's attachments there, since the rebuilt hash covers them and the
+    # row pass above does not write them.
+    def self.revert!(db : Database, name : String, device : String,
+                     &before_rebuild : DB::Connection -> Nil) : String
       merkle = db.merkle
       raise Error.new("cannot revert to the live root") if name == Merkle::LIVE_ROOT
       target = merkle.root_hash_named(name) ||
@@ -101,6 +111,7 @@ module Burl
         # for that survives #480 -- see the note on `#retain!` there.
         WriteTransaction.open(db.db) do |conn|
           apply!(conn, target, device)
+          before_rebuild.call(conn)
           store = Merkle.new(conn)
           rebuilt = store.rebuild!
           unless rebuilt == target
@@ -382,6 +393,15 @@ module Burl
       # note by note: `blocks.stable_id` is UNIQUE across the file, and a
       # block that moved between two rewritten notes would collide with
       # its old row if inserts started before every delete had run.
+      #
+      # Inside the `blocks_deferred` window, and each body materialized
+      # once at the end. Outside it every block insert and delete
+      # re-materializes the whole body and `notes_fts_au` re-indexes it,
+      # so a rewritten note costs the square of its length: about 85 s for
+      # a 3,591-line note in a diff pull (measured 2026-11-28 on a
+      # `.backup` copy of burl.burl; `checkout_materialise_spec.cr`). The
+      # window's rows go with the transaction if anything here raises.
+      pass.rewrite.each { |(id, _)| conn.exec "INSERT OR IGNORE INTO blocks_deferred (note_id) VALUES (:id)", id } # rule:deferblocks
       pass.rewrite.each { |(id, _)| conn.exec "DELETE FROM blocks WHERE note_id = :id", id }
       pass.rewrite.each do |(id, note)|
         previous = nil.as(String?)
@@ -397,6 +417,11 @@ module Burl
             VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
             SQL
         end
+      end
+      blocks = Blocks.new(conn, merkle: pass.store)
+      pass.rewrite.each do |(id, _)|
+        conn.exec "DELETE FROM blocks_deferred WHERE note_id = :id", id
+        blocks.materialise!(conn, id)
       end
 
       # Guidance, the same two phases for the same reason (#525).

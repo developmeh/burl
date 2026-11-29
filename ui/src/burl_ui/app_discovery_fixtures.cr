@@ -72,6 +72,8 @@ module Burl
       # "pull-pin-fetching:<bytes>:<total>" puts the pull into its
       # fetching stage at that count with no transfer behind it, which no
       # scenario could otherwise reach without a host (frame 07).
+      # "pull-pin-rebuilding:<bytes>" holds a diff pull's second state:
+      # that many bytes received and home's copy being rebuilt here.
       # "send-pin-<state>" does the same for Send's states (`#run_send_pin`).
       private def run_disc_step(step : String) : Bool
         if step.starts_with?("disc:")
@@ -86,6 +88,8 @@ module Burl
         elsif step.starts_with?("pull-pin-fetching:")
           bytes, _, total = step[18..].partition(':')
           pin_pull_fetching!(bytes.to_i64, total.empty? ? nil : total.to_i64)
+        elsif step.starts_with?("pull-pin-rebuilding:")
+          pin_pull_rebuilding!(step[20..].to_i64)
         elsif step.starts_with?("pair-pin-")
           run_pair_pin(step[9..])
         elsif step.starts_with?("send-pin-")

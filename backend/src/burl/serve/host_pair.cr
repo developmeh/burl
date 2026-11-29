@@ -82,24 +82,35 @@ module Burl
       # first, so it is gone even when what follows refuses; then
       # `#signed_by` asks the rest. `body_sha256` is the empty body's for a
       # GET. A push goes through `#signed_head_admit` and
-      # `#signed_body_admit?` instead.
-      private def signed_admit(context : HTTP::Server::Context, body_sha256 : String) : Signed
+      # `#signed_body_admit?` instead. The verdict, and the signer when the
+      # signature verified.
+      private def signed_admit(context : HTTP::Server::Context, body_sha256 : String) : {Signed, String?}
         nonce = context.request.headers[SignedRequest::NONCE_HEADER]?
-        return Signed::Refused unless nonce && @nonces.spend?(nonce)
+        return {Signed::Refused, nil} unless nonce && @nonces.spend?(nonce)
         statement = SignedRequest.statement(context.request.method, context.request.resource,
           body_sha256, @host_key.fingerprint, nonce)
         verdict, signer = signed_by(context, statement, SignedRequest::SIGNATURE_HEADER)
         @signed_seen[signer] = Time.utc if verdict.admitted? && signer
-        verdict
+        {verdict, signer}
       end
 
       # `#admit`, answered for a route with nothing more to say: true when
       # admitted, else false once the refusal is written -- a stopped
       # machine's own, 429 for a spent code step, or the one 401.
       private def admitted?(context : HTTP::Server::Context) : Bool
-        case admit(context)
+        !admitted_holder(context).nil?
+      end
+
+      # `#admitted?` for a route that records who asked: the signer whose
+      # signature `#admit` verified, or `Fork::CODE_HOLDER` for a caller a
+      # code, a cookie or a bearer admitted; nil once the refusal is
+      # written. Never the X-Burl-Signer header itself, which a session
+      # holder can set to any phone's name (the break pass on 34d819f14, F2).
+      private def admitted_holder(context : HTTP::Server::Context) : String?
+        admission, signer = admit(context)
+        case admission
         in Admission::Admitted
-          return true
+          return signer || Fork::CODE_HOLDER # rule:verifiedholder
         in Admission::Stopped
           refuse_stopped(context)
         in Admission::Unlinked
@@ -109,7 +120,7 @@ module Burl
         in Admission::Denied
           refuse(context, 401, "a current code is required in #{CODE_HEADER}, or sign in at /")
         end
-        false
+        nil
       end
 
       # A signed push's head, answered: the signer and the nonce for

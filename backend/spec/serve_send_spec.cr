@@ -247,6 +247,33 @@ describe "burl-backend send (plan 412 F3, REVIEW note 1317 P1)" do
   # line: the host's 413 when it was read before the reset, or the
   # "nothing was merged" sentence when the reset lost it. Never the
   # reset itself.
+  # Plan 247 slice B (design note 1930, "Up by diff"): send goes by diff,
+  # the objects of PATH's live tree home's roots do not reach. Predicted:
+  # the bytes it says it sent are well under a quarter of the file's, and
+  # the note arrives; with the sync routes off, an older home, it sends
+  # the whole snapshot, and the note arrives there too.
+  it "sends by diff, and the whole snapshot to an older home" do
+    {true, false}.each do |by_diff|
+      send_config do
+        send_home do |home, host, gate, plan|
+          send_fork(home, plan) do |fork_path|
+            host.sync_enabled = by_diff
+            status, stdout, stderr = run_send(fork_path, host.base_url, gate.code)
+            stderr.should be_empty
+            status.should eq(Burl::CLI::OK)
+            send_title(home, "Made in the fork").should_not be_nil
+            bytes = (stdout.match(/sent (\d+) bytes/) || raise "no byte count in #{stdout.inspect}")[1].to_i64
+            if by_diff
+              bytes.should be < File.size(fork_path) // 4
+            else
+              bytes.should be > File.size(fork_path) // 2
+            end
+          end
+        end
+      end
+    end
+  end
+
   it "says in one line that a file too large was turned away, and home is unchanged" do
     send_config do
       send_home(max_receive_bytes: 4096_i64) do |home, host, gate, plan|

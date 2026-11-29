@@ -907,6 +907,27 @@ EOF
 expect 3 "schema: a repeated comment counts per statement" -- \
   shape_schema_comments "$work/shape/schema-dup.sql" "$work/out"
 
+# Plan 281, ENVSHEBANG: a `#!/usr/bin/env` line a .nix file writes into a
+# script is a row, wherever on the line it is written; a Nix comment that
+# only mentions one, and a shebang naming the store's bash, are not.
+cat >"$work/shape/env.nix" <<'EOF'
+{ pkgs }:
+{
+  # A stub that began `#!/usr/bin/env bash` failed: a sandbox has none.
+  a = pkgs.writeText "a.sh" ''
+    #!/usr/bin/env bash
+    echo a
+  '';
+  b = pkgs.runCommand "b" { } ''
+    printf '%s\n' '#!/usr/bin/env bash' 'echo b' > b.sh
+    printf '#!${pkgs.bash}/bin/bash\n' > c.sh
+  '';
+}
+EOF
+echo "$work/shape/env.nix" >"$work/shape/env.list"
+expect 2 "env shebang: a written shebang is a row, in a string or mid-line; a comment and the store's bash are not" -- \
+  shape_env_shebangs "$work/shape/env.list" "$work/out"
+
 # Counting by comment marker. Both fixtures have 4 code lines and 2
 # comment lines, so a limit of 4 passes them and a limit of 3 fails them.
 # The TypeScript one has a `#private` field, which is code there: counted

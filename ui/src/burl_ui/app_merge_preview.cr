@@ -129,6 +129,10 @@ module Burl
         # the tree's expansion and the caret (N3, note 1523).
         place = merge_place
         result = @db.import_from!(path, origin: @merge_preview_origin)
+        # A file the Pull panel rebuilt by diff carries home's history,
+        # which joins this notebook only once its tree is merged
+        # (`SyncExchange.keep_pulled!`); any other copy keeps nothing.
+        Burl::SyncExchange.keep_pulled!(@db, path)
 
         # Read before the tree is rebuilt, because `#reset_to!` is what
         # makes the panel go away and these are the sentences that have to

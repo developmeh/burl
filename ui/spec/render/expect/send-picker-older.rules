@@ -1,0 +1,17 @@
+# Frame send-picker-older: send-picker against a host that does not take a
+# send by diff (no X-Burl-Sync-Up on /roots, an older home). It is sent the
+# whole file, so the line names the file and its size, as before plan 247
+# Diff sync review item 7 (Paul: (a), "today's text" for such a host).
+# The size is the seed notebook's on disk at this tree (462.1 KB, read off
+# burl-ui-render at a5a477f38; it was 446.1 KB before v38's tables).
+mode Serve
+send_stage related
+send_buttons Start|Pull|Send now|Pair
+send_line 0 1 shared root: this fork came from this host
+send_line 1 host
+send_line 2 SHA256:q2Vb3sX0nYk8cF1mR7tLwZp4hJ6dUe9AiGoK5vNs2Hc
+send_line 3 (pinned)
+send_line 4 sends scenario.burl, 462.1 KB to "notes on nixos (ab12)"
+send_error none
+disc_address http://192.168.1.40:7373
+disc_row 1 look selected

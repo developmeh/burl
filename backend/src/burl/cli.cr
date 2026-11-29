@@ -711,8 +711,13 @@ module Burl
       require_notebook_file!(copy)
       with_database(path) do |db|
         result = db.import_from!(copy)
+        # A file `pull` rebuilt carries home's history, which joins PATH
+        # only now that its tree is merged (`SyncExchange.keep_pulled!`).
+        kept = SyncExchange.keep_pulled!(db, copy)
+        stdout.puts "kept #{kept} of home's root(s) as history" if kept > 0
 
         if result.nothing_to_do
+          db.save if kept > 0
           # The friendly non-event, and `OK` rather than `REFUSED`: a
           # nightly `merge` of a copy nobody touched has done exactly what
           # it was asked to, and a script that treated this as failure
@@ -1286,6 +1291,7 @@ module Burl
             end
           end
           json.field "object_edges", stats.object_edges
+          json.field "edge_copies", stats.edge_copies
           json.field "roots" do
             json.object do
               json.field "count", stats.root_count
@@ -1897,14 +1903,15 @@ module Burl
         unless resume
           stdout.puts "discarded a partial fetch of #{destination}" if Serve::Client.discard_partial(destination)
         end
-        if resume && (parked = Serve::Client.parked(destination))
-          stdout.puts "resuming at #{parked[:have]} of #{parked[:length]} bytes"
+        unless pull_by_diff(db, url, code, identity, answer, destination, stdout)
+          if resume && (parked = Serve::Client.parked(destination))
+            stdout.puts "resuming at #{parked[:have]} of #{parked[:length]} bytes"
+          end
+          fetched = Serve::Client.fetch(url, code, destination,
+            resume: resume, identity: identity)
+          stdout.puts "#{fetched.path}: #{fetched.bytes} bytes, sha256 verified"
         end
-
-        fetched = Serve::Client.fetch(url, code, destination,
-          resume: resume, identity: identity)
         Serve::RecentHosts.record!(url)
-        stdout.puts "#{fetched.path}: #{fetched.bytes} bytes, sha256 verified"
         stdout.puts
 
         refuse_fetched_non_notebook!(destination, url)
@@ -1914,6 +1921,33 @@ module Burl
         return status
       end
       OK
+    end
+
+    # A pull by diff (plan 247, slice B; design note 1930, "Pull and send
+    # by diff"): home sends only what `db` lacks, and home is rebuilt at
+    # `destination` from that and what `db` holds, so `report` and `merge`
+    # read it as they read a whole snapshot. False, with nothing written,
+    # when home has no such route or a whole download is already parked at
+    # `destination`: the caller then downloads the snapshot as before,
+    # resuming it if it can.
+    #
+    # `fetch` keeps the whole download. Its file becomes a notebook of its
+    # own, and a rebuilt one would not carry home's notebook id (ADR-0059)
+    # or the rows a drain never reads.
+    private def self.pull_by_diff(db : Database, url : String, code : String,
+                                  identity : Serve::Client::Identity, answer : Serve::Client::Roots,
+                                  destination : String, stdout : IO) : Bool
+      return false if File.exists?(destination) || Serve::Client.parked(destination)
+      rows = answer.roots.map { |r| SyncExchange::RootRow.new(r.name, r.hash, r.kind, r.created_at) }
+      plan = SyncExchange.plan_pull(db, rows)
+      got = Serve::Client.sync_tree(url, code, plan.want, plan.held) || return false
+      size = SyncExchange.rebuild!(db, got.tree, plan, destination) do |hash|
+        Serve::Client.blob?(url, code, hash, identity) ||
+          raise Serve::Client::Error.new("#{url} no longer holds attachment #{hash}; nothing was kept")
+      end
+      stdout.puts "#{destination}: #{size} bytes, rebuilt from #{got.bytes} bytes received " \
+                  "(#{plan.want.size} of home's root(s) and #{got.tree.objects.size} object(s) new here)"
+      true
     end
 
     # Send PATH to a serving host, which merges it into its own notebook
@@ -1978,12 +2012,20 @@ module Burl
           base = Import.shared_base(db, answer.roots.map(&.hash), "Nothing was sent")
           stdout.puts "related: a merge would use base #{short(base)}"
 
-          snapshot = File.tempname("burl-send", ".burl")
-          begin
-            db.publish_snapshot_to(snapshot)
-            sent = Serve::Client.send(url, code, snapshot)
-          ensure
-            File.delete(snapshot) if File.exists?(snapshot)
+          # By diff first (design note 1930, "Up by diff"): the objects of
+          # PATH's live tree that home's roots PATH holds do not reach. An
+          # older home (404) or a refused drain from objects (409) gets the
+          # whole snapshot, as before.
+          held = answer.roots.map(&.hash).uniq!.select { |hash| db.merkle.object_kind(hash) }
+          sent = Serve::Client.send_up(url, code, db, held) # rule:deskup
+          sent ||= begin
+            snapshot = File.tempname("burl-send", ".burl")
+            begin
+              db.publish_snapshot_to(snapshot)
+              Serve::Client.send(url, code, snapshot)
+            ensure
+              File.delete(snapshot) if File.exists?(snapshot)
+            end
           end
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError | Serve::Client::Unreachable
           raise Serve::Client::Unreachable.new(Serve::Client.unreachable_sentence(url, path))

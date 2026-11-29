@@ -551,20 +551,141 @@ module Burl
       # longer shared a tree with (v1.76.0, 2026-11-22). The held fork is
       # retired by the pull after this one.
       previous = PhoneEngine.replaced(path)
-      forked = Serve::Client.fork(base_url, code, stable_id, fresh,
-        retire: previous.try(&.[0]), root: previous.try(&.[1]), progress: progress, gzip: true) # rule:retireprevious
       held_root = @db.merkle.root_hash
-      @db.close
-      begin
-        PhoneEngine.replace!(fresh, path)
+      # The diff sync first (plan 247 slice B): the file stays, home's
+      # history of the note arrives, and only what this copy lacks travels.
+      # A home without the route answers 404, and the whole fork follows.
+      # The same guard and the same carry as a whole-fork pull (`.replace!`):
+      # unsent writes stop the pull, and unsent remarks survive it, since
+      # the checkout rewrites each note's remarks from home's tree.
+      waiting = PhoneEngine.pending_at(path)
+      raise Waiting.new(waiting) if waiting > 0 # rule:pullguard
+      carried = PhoneEngine.unsent_remarks(path)
+      if forked = diff_pull(base_url, code, stable_id, previous, held_root, progress)
         PhoneEngine.replaced!(path, held, held_root)
-      ensure
-        @db = Database.open(path)
+        PhoneEngine.confirm!(path, PhoneEngine.last_write(path))
+        PhoneEngine.confirm_remarks!(path, PhoneEngine.last_remark(path))
+        carry_here!(carried) unless carried.empty? # rule:remarkcarry
+      else
+        forked = Serve::Client.fork(base_url, code, stable_id, fresh,
+          retire: previous.try(&.[0]), root: previous.try(&.[1]), progress: progress, gzip: true) # rule:retireprevious
+        @db.close
+        begin
+          PhoneEngine.replace!(fresh, path)
+          PhoneEngine.replaced!(path, held, held_root)
+        ensure
+          @db = Database.open(path)
+        end
       end
       if directory = @pages_dir
         publish(directory)
       end
       Synced.new(sent, forked, answers, remarks)
+    end
+
+    # What a phone sends home: a snapshot of `db` at `dest` without the
+    # roots the diff sync brought from home (reason 'synced'), collected and
+    # vacuumed (plan 247 slice B, B1-up-lean). The diff sync keeps home's
+    # history in the phone's file, and sending it back would carry it home
+    # again for nothing. The phone's own checkpoints and history roots stay,
+    # as they were in every upload before: the drain looks for the root
+    # home consumed at the last send among them, and without it merges
+    # against the older fork root (phone_progress_spec's second sync went
+    # from "No" to "Yes" and "No").
+    #
+    # Every list is rewritten in full before the collection, as a fork's
+    # is (`Fork.keep_only_the_fork_tree`; ADR-0063, writer rule 6). The
+    # history arrives as deltas of the versions before it, and a delta's
+    # base is one of its edges, so the collection would keep home's
+    # synced versions alive under the phone's own: 19 of them in
+    # phone_diff_sync_spec's fixture, merged with slice C.
+    def self.lean_copy(db : Database, dest : String) : Nil
+      {"", "-wal", "-shm"}.each { |suffix| File.delete?("#{dest}#{suffix}") }
+      db.publish_snapshot_to(dest)
+      lean = Database.open(dest)
+      begin
+        WriteTransaction.open(lean.db) do |conn|
+          conn.exec "DELETE FROM merkle_roots WHERE reason = 'synced'"
+          EdgeLists.flatten!(conn) # rule:leanflat
+        end
+        lean.compact!
+      ensure
+        lean.close
+      end
+    end
+
+    # Compacts this copy when home's gate says it is worth it, the gate and
+    # the compaction burl-mcp's idle compactor run (`Serve::Compaction.run`).
+    # The diff sync keeps the phone's file and adds home's history to it at
+    # every sync, so without this it only grows (plan 247 slice B2, design
+    # note 1930). It thins by home's rules: home's history roots (reason
+    # 'synced') and the phone's own share them. The phone's own roots must
+    # still name the tree home consumed at the last send, or the next drain
+    # merges against an older base (phone_compact_spec).
+    #
+    # Others are not deferred to: every engine call runs on the app's one
+    # engine thread, and nothing else on the phone opens the file. A refusal
+    # (the file busy, moved or replaced) is an outcome, and the app asks
+    # again at its next idle point.
+    def compact(force : Bool = false) : Serve::Compaction::Outcome
+      Serve::Compaction.run(@db, force: force)
+    end
+
+    # `#compact` for a copy no engine holds open: a notebook a Sync all line
+    # synced before the one the app holds. It opens the file on a handle of
+    # its own, so it must not be the file this engine holds, which would wait
+    # on that handle's lock.
+    def self.compact_at(path : String) : Serve::Compaction::Outcome
+      db = Database.open(path)
+      begin
+        Serve::Compaction.run(db)
+      ensure
+        db.close
+      end
+    end
+
+    # `.carry!` on this engine's own handle: the diff sync keeps the file
+    # open, and a second `Database` on it would wait on this one's lock.
+    private def carry_here!(rows : Array(Annotations::Annotation)) : Nil
+      @db.db.transaction do |tx|
+        rows.each { |row| Annotations.write(tx.connection, row) }
+      end
+      rows.map(&.note_stable_id).uniq!.each do |sid|
+        note_id = @db.db.query_one?("SELECT id FROM notes WHERE stable_id = ?", sid, as: Int64)
+        @db.merkle.touch!(note_id) if note_id
+      end
+      @db.save
+    end
+
+    # Pulls `stable_id` through home's `/sync` and applies it in place: home's
+    # history of the note, then the new live tree (`SyncExchange.switch!`),
+    # with any attachment this copy lacks fetched by its hash. Then tells
+    # home it is applied. Nil when home has no such route (an older home),
+    # so the caller pulls the whole fork as before.
+    private def diff_pull(base_url : String, code : Serve::Client::Credential, stable_id : String,
+                          previous : {String, String}?, held_root : String,
+                          progress : Proc(Int64, Int64, Bool)?) : Serve::Client::Forked?
+      payload_path = "#{@db.path}.sync"
+      forked = begin
+        Serve::Client.fork(base_url, code, stable_id, payload_path,
+          retire: previous.try(&.[0]), root: previous.try(&.[1]), progress: progress, gzip: true,
+          route: Serve::Host::SYNC_ROUTE, have: held_root)
+      rescue ex : Serve::Client::Refused
+        return nil if ex.status == 404 # rule:syncfallback
+        raise ex
+      end
+      payload = begin
+        SyncExchange::Payload.from_json(File.read(payload_path))
+      ensure
+        File.delete?(payload_path)
+      end
+      live = payload.live || raise Refused.new("home's sync carried no live tree")
+      SyncExchange.apply!(@db, payload)
+      SyncExchange.switch!(@db, live) do |hash|
+        Serve::Client.blob?(base_url, code, hash) || raise Refused.new("home no longer holds attachment #{hash[0, 12]}...")
+      end
+      Serve::Client.sync_ack(base_url, code, stable_id, forked.copy_id)
+      forked
     end
 
     # ADR-0034 §2, asked locally of home's `/roots`, before anything is
@@ -594,10 +715,29 @@ module Burl
           nil
         end
       end
-      sent = Serve::Client.send(base_url, code, path, progress: watch)
+      # By diff first (design note 1930, "Up by diff"): the objects of this
+      # file's live tree home's fork for it does not reach. An older home
+      # (404) or a refused drain from objects (409) gets the lean copy, as
+      # before.
+      sent = Serve::Client.send_up(base_url, code, @db, fork_held, whole_identity: true, progress: watch) # rule:phoneup
+      sent ||= begin
+        lean = "#{path}.lean"
+        begin
+          PhoneEngine.lean_copy(@db, lean)
+          Serve::Client.send(base_url, code, lean, progress: watch)
+        ensure
+          {"", "-wal", "-shm"}.each { |suffix| File.delete?("#{lean}#{suffix}") }
+        end
+      end
       PhoneEngine.confirm!(path, covered)
       PhoneEngine.confirm_remarks!(path, covered_remarks)
       sent
+    end
+
+    # The fork home pinned for this file, which home holds whole: what an
+    # upload by diff leaves out.
+    private def fork_held : Array(String)
+      @db.db.query_all("SELECT fork_root FROM published_copies WHERE is_copy = 1", as: Bytes).map { |root| Merkle.hex(root) }
     end
 
     # Closes the copy. Calling it twice is harmless: the app closes on

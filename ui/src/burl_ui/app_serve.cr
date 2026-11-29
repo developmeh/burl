@@ -853,7 +853,7 @@ module Burl
         # actions sharing a control.
         case @pull_stage
         when "fetching"
-          serve_button_label(pull_btn, "fetching...")
+          serve_button_label(pull_btn, @pull_rebuilding ? "rebuilding..." : "fetching...")
         when "related"
           serve_button(pull_btn, "Fetch", "pull-fetch", !sending)
         else

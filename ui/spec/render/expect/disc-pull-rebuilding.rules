@@ -1,0 +1,27 @@
+# Plan 247 slice B, Diff sync review item 6 (Paul, 2026-11-28: "(a) Two
+# states"), frame pull-diff-rebuilding.svg: a pull by diff whose payload is
+# in, while home's copy is rebuilt here. The row reads "pulling: rebuilding
+# the copy", its bar is full, and the word beside Start is "rebuilding...".
+# The panel's own line, "824.7 KB received; rebuilding the copy here", is
+# not in the manifest; the golden carries it.
+#
+# The scenario pins 844,493 bytes so the line draws the frame's "824.7 KB".
+# The frame took that figure from a measured pull of 824,665 bytes, counted
+# in thousands; the panel counts in 1,024s (`Footer.human_size`), so the
+# measured pull would draw "805.3 KB". The size is only an example, and
+# the frame's text is what was approved (burl-coordinator, 2026-11-28).
+#
+# The scenario clicks the third row while the copy is rebuilt. The address
+# still naming the first row is what says the click was refused; without
+# that click this line could not fail.
+mode Serve
+disc_address http://192.168.1.23:7373
+disc_row 0 look pulling
+disc_row 0 tags pulling
+disc_row 0 detail 192.168.1.23:7373 · pulling: rebuilding the copy
+disc_row 1 look dim
+disc_row 2 look dim
+# The whole of the row's 418px: the payload is all in.
+region panel.serve.disc.bar 431 471 418 3
+region_count panel.serve.disc.bar 1
+send_buttons Start|~rebuilding...|!Send|!Pair

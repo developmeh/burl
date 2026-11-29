@@ -175,3 +175,31 @@ shape_schema_comments() {
     }
   ' "$schema" | sort -u >"$out"
 }
+
+# Plan 281, ENVSHEBANG: `<file>: <line>` for each line of each listed .nix
+# file that writes `#!/usr/bin/env` into a script, whether as a script's
+# first line inside a string or through a `printf` mid-line. A build
+# sandbox has no /usr/bin/env, so a script a check writes and runs with
+# that shebang fails there with "No such file or directory" (exit 127),
+# which reads like a missing command, and passes on any NixOS host, which
+# has one (lane-macdist, 2026-11-20). Write the interpreter's store path
+# instead, `#!${pkgs.bash}/bin/bash`, or `printf '#!%s\n' "$BASH"`.
+#
+# A Nix comment line (a `#` then anything but `!`) that only mentions the
+# shebang is not a row. Which way it fails: a shebang written at the start
+# of a line and followed by text a comment would have reads as a row
+# (toward red); a `#!/usr/bin/env` assembled from pieces reads as nothing
+# (toward green).
+shape_env_shebangs() {
+  local list="$1" out="$2" f
+  while IFS= read -r f; do
+    awk -v F="$f" '
+      /^[[:space:]]*#([^!]|$)/ { next }
+      index($0, "#!/usr/bin/env") {
+        line = $0
+        sub(/^[[:space:]]+/, "", line)
+        sub(/[[:space:]]+$/, "", line)
+        print F ": " line
+      }' "$f"
+  done <"$list" | sort -u >"$out"
+}

@@ -49,6 +49,12 @@ module Burl
                                       x : Int32, y : Int32, side : Int32) : {Bool, Bool}
         picture = picture_texture(hash) || return {false, false}
         @pictures_on_screen << hash
+        # The composition view's switch for pictures: off, the sticker and
+        # its caption are not drawn, as for a muted shader sticker (Paul,
+        # plan 1857, muted picture stickers item 1 A). Asked after the
+        # picture is marked on screen, so the budget keeps its texture and
+        # "all on" draws it again without a reload.
+        return {false, false} if @animation_gate.composition.muted?("stamp", StampPanel::PICTURE)
         started = Time.instant
         frame = 0
         running = false

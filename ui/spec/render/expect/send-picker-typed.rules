@@ -9,5 +9,5 @@ disc_row 0 look plain
 disc_row 1 look plain
 disc_row 2 look plain
 # Read off the first render (2026-11-16): the size is the seed's on disk.
-send_line 5 sends scenario.burl, 446.1 KB
+send_line 5 sends scenario.burl's changes
 send_lines 6

@@ -1,0 +1,1 @@
+nix/claude-skill/flake-module.nix: printf '%s\n' '#!/usr/bin/env bash' 'rm -rf $1/x' > unquoted.sh

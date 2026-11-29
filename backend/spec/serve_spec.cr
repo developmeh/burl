@@ -302,8 +302,13 @@ describe Burl::Serve do
       # GET that compares two digests and writes nothing, so a phone keeps
       # a copy home says is current instead of pulling a fork it does not
       # need. It drains, resolves and merges nothing.
+      #
+      # `/sync/up` (plan 247 slice B, design note 1930, "Up by diff") drains,
+      # as `/receive` does: a sender's live tree as objects, merged by the
+      # same drain. Named here in full for `/receive`'s reason, with
+      # `/sync/up/file`, which stores the bytes that upload names.
       Burl::Serve::Host::ROUTES.should eq(
-        ["/", "/host", "/roots", "/burl", "/file/:hash", "/session", "/receive", "/import-link", "/fork", "/titles", "/fresh", "/nonce", "/pair", "/pair/:id"])
+        ["/", "/host", "/roots", "/burl", "/file/:hash", "/session", "/receive", "/import-link", "/fork", "/titles", "/fresh", "/sync", "/sync/ack", "/sync/tree", "/sync/up", "/sync/up/file", "/nonce", "/pair", "/pair/:id"])
       (Burl::Serve::Host::ROUTES - ["/import-link"]).each do |route|
         route.should_not match(/resolve|import|drain|upload|merge|conflict/i)
       end
@@ -321,7 +326,7 @@ describe Burl::Serve do
       Burl::Serve::Web::SESSION_ROUTE.should eq("/session")
       Burl::Serve::Host::RECEIVE_ROUTE.should eq("/receive")
       Burl::Serve::Host::FORK_ROUTE.should eq("/fork")
-      Burl::Serve::Host::NON_GET_ROUTES.should eq(["/session", "/receive", "/fork", "/pair"])
+      Burl::Serve::Host::NON_GET_ROUTES.should eq(["/session", "/receive", "/fork", "/pair", "/sync", "/sync/ack", "/sync/tree", "/sync/up", "/sync/up/file"])
       Burl::Serve::Host::NON_GET_ROUTES.each do |route|
         Burl::Serve::Host::ROUTES.should contain(route)
       end
@@ -2344,7 +2349,9 @@ describe "reintegrating from someone else's server" do
               stdout, stderr).should eq(Burl::CLI::OK)
 
             stdout.to_s.should contain("related: a merge would use base")
-            stdout.to_s.should contain("sha256 verified")
+            # A pull by diff (plan 247 slice B); cli_pull_diff_spec covers
+            # an older host's whole download.
+            stdout.to_s.should contain("rebuilt from")
             stdout.to_s.should contain("Only theirs")
             stdout.to_s.should contain("nothing was written")
             stdout.to_s.should contain("to apply it: burl-backend merge")

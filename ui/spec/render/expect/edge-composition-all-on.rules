@@ -1,0 +1,5 @@
+# The divider's row was switched off in the composition view, then "all on"
+# was clicked and the view closed: the divider is bound to drift and bent
+# again, as in `edge-rules-drift`. `edge-composition-muted` is the control.
+mode Tree
+edge_look divider bent

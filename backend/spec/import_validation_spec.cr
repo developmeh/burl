@@ -190,38 +190,52 @@ describe "Import source validation (#432)" do
   end
 
   # Caught by `Migrate`'s foreign-key check on the scratch, which on
-  # master escaped as a `Migrate::Error` rather than a refusal.
-  it "refuses an edge with no object behind it" do
+  # master escaped as a `Migrate::Error` rather than a refusal. This was
+  # an edge with no object behind it, until the check left the edge
+  # tables out (`import_fk_scope_spec.cr`); a `note_hashes` row naming
+  # no object is the same refusal from a table still checked.
+  it "refuses a row with no object behind it" do
     with_tampered_fork do |home, copy_path|
       tamper(copy_path) do |raw|
-        raw.exec "INSERT INTO object_edges (parent_hash, seq, child_hash) VALUES (randomblob(32), 0, ?)",
-          planted_block(raw)
+        raw.exec "UPDATE note_hashes SET hash = randomblob(32) WHERE note_id = (SELECT min(note_id) FROM note_hashes)"
       end
-      expect_refused_untouched(home, copy_path, /cannot be opened.*dangling references/)
+      expect_refused_untouched(home, copy_path, /cannot be opened.*dangling references \(note_hashes -> objects/)
     end
   end
 
-  it "refuses an edge added under a root home already holds" do
+  # Two files can store one hash in different forms (ADR-0063), so the
+  # source's rows under an object home holds are never compared with
+  # home's and never copied: home keeps its own. An extra edge there
+  # cannot reach home, and the drain carries the copy's real change.
+  it "ignores an edge added under a root home already holds, and home's root keeps its rows" do
     with_tampered_fork do |home, copy_path|
       held = hash_bin(home.merkle.root_hash)
+      rows = edges_of(home.db, held)
       tamper(copy_path) do |raw|
         raw.exec "INSERT INTO object_edges (parent_hash, seq, child_hash) VALUES (?, 99, ?)",
           held, planted_block(raw)
       end
-      expect_refused_untouched(home, copy_path, /edge [0-9a-f]{12}\S*#99 is not one this database's copy of that object has/)
+      home.import_from!(copy_path)
+      # The fixture fired: the drain carried the copy's note.
+      home.db.scalar("SELECT count(*) FROM notes WHERE title = 'Planted'").as(Int64).should eq(1)
+      edges_of(home.db, held).should eq(rows)
     end
   end
 
-  # The worst of the set on master: the drain succeeded, and home's own
-  # note object had an edge more than its body counts.
-  it "refuses an edge added under a note home already holds, and home's note still parses" do
+  # The worst of this set before the drain checked held objects: home's
+  # own note object gained an edge its body does not count, and stopped
+  # parsing. Now home never takes the source's rows for it.
+  it "ignores an edge added under a note home already holds, and home's note still parses" do
     with_tampered_fork do |home, copy_path|
       alpha = hash_hex(home.db.scalar("SELECT h.hash FROM note_hashes h JOIN notes n ON n.id = h.note_id WHERE n.title = 'Alpha'").as(Bytes))
+      rows = edges_of(home.db, hash_bin(alpha))
       tamper(copy_path) do |raw|
         raw.exec "INSERT INTO object_edges (parent_hash, seq, child_hash) VALUES (?, 99, ?)",
           hash_bin(alpha), planted_block(raw)
       end
-      expect_refused_untouched(home, copy_path, /edge [0-9a-f]{12}\S*#99 is not one/)
+      home.import_from!(copy_path)
+      home.db.scalar("SELECT count(*) FROM notes WHERE title = 'Planted'").as(Int64).should eq(1)
+      edges_of(home.db, hash_bin(alpha)).should eq(rows)
       home.merkle.note_object(alpha).title.should eq("Alpha")
     end
   end
