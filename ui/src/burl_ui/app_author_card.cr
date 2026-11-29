@@ -6,7 +6,8 @@ module Burl
     class App
       # The changes view's author card (plan 411, ID1-NAMES; 1104's "The
       # hover hook in the changes view"): resting the pointer on a changed
-      # line's tint shows who wrote it. What the card says is
+      # line's tint shows who wrote it. The source view's gutter tint shows
+      # the same card (1097's legend; plan 411 backlog). What the card says is
       # `AuthorCard`'s, and who wrote it is `Attribution.line_author`'s;
       # this file finds the line under the pointer and draws the card.
       #
@@ -81,7 +82,7 @@ module Burl
       # 369's '← Updates', which floats over a first line and is hit-tested
       # first (burl-coordinator, 2026-11-06).
       private def author_card_line_at(mx : Int32, my : Int32) : String?
-        return nil unless changes_view?
+        return nil unless author_card_view?
         return nil unless @panes.body.contains?(mx, my)
         return nil if updates_back_at?(mx, my)
         @drawn_seen_rows.find(&.contains?(mx, my)).try(&.stable_id)
@@ -125,6 +126,7 @@ module Burl
       # `#adopt_external_change_work!` for any other.
       def forget_author_card! : Nil
         @author_card_for = nil
+        @author_card_source_block = nil
       end
 
       private def wait_author_card(seconds : Float64) : Nil
@@ -135,9 +137,34 @@ module Burl
         @author_tip_changed
       end
 
+      # Where a card can be asked for: the changes view, and the source
+      # view of a note whose lines are marked, on a tinted line's gutter
+      # (1097's legend for j4-changes-view-authors: *"hovering a tinted
+      # line there shows the same card"*; plan 411 backlog). The source
+      # view's rows are the tints `#draw_seen_tint` drew.
+      private def author_card_view? : Bool
+        changes_view? || (editing_body? && seen_line_marks?)
+      end
+
+      # The stored line the card reads. The changes view laid its lines
+      # out from the stored blocks (`@seen_view_blocks`); the source view
+      # draws the editor's buffer, so the card reads the stored line, as
+      # the changes view does, looked up once per line shown and
+      # forgotten with the card's memo.
+      @author_card_source_block : Burl::Blocks::Block? = nil
+
+      private def author_card_block(stable_id : String) : Burl::Blocks::Block?
+        return @seen_view_blocks[stable_id]? if changes_view?
+        if (held = @author_card_source_block) && held.stable_id == stable_id
+          return held
+        end
+        found = @body_note_id.try { |id| @notes.blocks.of(id).find(&.stable_id.==(stable_id)) }
+        @author_card_source_block = found
+      end
+
       # What the shown line's card says, for its text as it reads now.
       private def author_card_for(stable_id : String) : AuthorCard::Card?
-        return nil unless block = @seen_view_blocks[stable_id]?
+        return nil unless block = author_card_block(stable_id)
         if (memo = @author_card_for) && memo[0] == stable_id && memo[1] == block.text && memo[2] == block.rich_spans
           return memo[3]
         end
@@ -154,7 +181,7 @@ module Burl
       end
 
       private def author_card_layout_for : AuthorCardLayout?
-        return nil unless changes_view?
+        return nil unless author_card_view?
         return nil unless id = @author_tip.shown
         rows = @drawn_seen_rows.select { |r| r.stable_id == id }
         return nil if rows.empty?
@@ -176,19 +203,13 @@ module Burl
       # The card's rows: each line wrapped to `max_w` as the tree tooltip
       # wraps a title (Paul, 2026-11-06: *"Wrap the text"*), at most
       # `budget` rows in all, so the card fits above the footer; the last
-      # row that fits ends in "..." when a line is cut.
+      # row that fits ends in "..." when a line is cut, except that an
+      # import card keeps the copy's short id (`AuthorCard.rows`).
       private def author_card_rows(card : AuthorCard::Card, max_w : Int32, budget : Int32) : Array(AuthorCardRow)
-        rows = [] of AuthorCardRow
-        card.lines.each_with_index do |line, k|
-          left = budget - rows.size
-          break if left <= 0
-          bold = k == 0
-          size, face = author_card_size(bold), author_card_face(bold)
-          TreeTooltip.wrap(line, max_w, left) { |s| measure_text(s, size, face) }.each do |part|
-            rows << AuthorCardRow.new(part, bold, measure_text(part, size, face))
-          end
+        measure = ->(s : String, bold : Bool) { measure_text(s, author_card_size(bold), author_card_face(bold)) }
+        AuthorCard.rows(card, max_w, budget) { |s, bold| measure.call(s, bold) }.map do |(text, bold)|
+          AuthorCardRow.new(text, bold, measure.call(text, bold))
         end
-        rows
       end
 
       private def author_card_size(bold : Bool) : Int32

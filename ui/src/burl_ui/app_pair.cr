@@ -1,6 +1,7 @@
 require "raylib-cr/raygui"
 require "./app"
 require "./footer"
+require "./synced_label"
 
 module Burl
   module UI
@@ -71,8 +72,9 @@ module Burl
         Burl::Identity::Root.new(fingerprint, hex.hexbytes, name, "")
       end
 
-      # `pair-pin-waiting`, `pair-pin-request`, `pair-pin-paired`, and
-      # PAIRCHECK's `pair-pin-locked` and `pair-pin-unlock` (c5).
+      # `pair-pin-waiting`, `pair-pin-request`, `pair-pin-paired`,
+      # PAIRCHECK's `pair-pin-locked` and `pair-pin-unlock` (c5), and plan
+      # 411 PAIR's `pair-pin-paired-yesterday` and `pair-pin-paired-older`.
       private def run_pair_pin(state : String) : Nil
         nixos = pair_fixture_root("SHA256:ULCz3UE/fEp7TGpz4a12G4d2wAGE67wpbU4B1TYBzZI",
           "aa2576b91bdcae039f8e07765485e43e4e66ff963ada4ec39d497f07c7696492", "nixos")
@@ -96,13 +98,31 @@ module Burl
             @pair_unlock_id = "fixture"
             @pair_unlock_field.set("correct horse")
           end
-        when "paired"
+        when "paired", "paired-yesterday", "paired-older"
           @pair_pinned_serving = true
-          # pauls-mbp, linked both ways in seed/link-dialog.sql.
-          @pair_pinned_seen["SHA256:SeKIS6KEFs84iQ+oJ8sHMpMskZButMoCpgvD9+5ZrAM"] = Time.utc(2026, 10, 16, 14, 22, 0)
+          # pauls-mbp, linked both ways in seed/link-dialog.sql, last synced
+          # ten minutes before the pinned now (14:22 under the harness's
+          # 14:32), on the day before at 23:50, or three days back at 09:05.
+          now = pair_now
+          day = now.at_beginning_of_day
+          seen = case state
+                 when "paired-yesterday" then day - 1.day + 23.hours + 50.minutes
+                 when "paired-older"     then day - 3.days + 9.hours + 5.minutes
+                 else                         now - 10.minutes
+                 end
+          @pair_pinned_seen["SHA256:SeKIS6KEFs84iQ+oJ8sHMpMskZButMoCpgvD9+5ZrAM"] = seen
         else
           raise "no pair pin #{state.inspect}"
         end
+      end
+
+      # Now, for the "last synced" words: the pinned day and clock under
+      # `BURL_UI_CLOCK` (and `BURL_UI_TODAY`), as the bell's labels pin
+      # theirs, so a golden never depends on the hour it was rendered.
+      private def pair_now : Time
+        return Time.local unless clock = CLOCK_OVERRIDE
+        day = TODAY_OVERRIDE || Time.local.to_s("%Y-%m-%d")
+        Time.parse("#{day} #{clock}", "%Y-%m-%d %H:%M", Time::Location.local)
       end
 
       def serve_stopped_list : Burl::Serve::Stopped
@@ -539,7 +559,16 @@ module Burl
 
       # pair-host-paired: every machine linked with home, which Serve
       # admits by its signature, each with Stop or, once stopped, Start.
+      # Each admitted row's detail line as drawn this frame, for the
+      # manifest's `send` key (`send_paired` in a scenario's rules).
+      @pair_admitted_drawn = [] of String
+
+      def pair_admitted_drawn : Array(String)
+        @pair_admitted_drawn
+      end
+
       private def draw_pair_admitted(left : Int32, row : Int32, text_w : Int32, start : Int32) : Int32
+        @pair_admitted_drawn = [] of String
         machines = link_machines.select(&.state.linked?)
         return row if machines.empty?
         row += PAIR_TOP_GAP if row == start
@@ -557,11 +586,12 @@ module Burl
           detail = if stopped
                      "stopped"
                    elsif seen = @pair_pinned_seen[machine.fingerprint]? || @serve_host.try(&.signed_seen(machine.fingerprint))
-                     "linked . last synced #{seen.to_local.to_s("%H:%M")} today"
+                     "linked . last synced #{SyncedLabel.text(seen, pair_now)}" # rule:pairsyncedday
                    else
                      "linked . never synced by signature"
                    end
           draw_text(detail, left + 10, top + 26, LINK_SMALL_SIZE, Palette.muted)
+          @pair_admitted_drawn << "#{machine.name}: #{detail}"
           button = Raylib::Rectangle.new(x: (left + text_w - PAIR_BUTTON_W - 10).to_f32, y: (top + 10).to_f32,
             width: PAIR_BUTTON_W.to_f32, height: LINK_BUTTON_H.to_f32)
           if stopped

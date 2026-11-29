@@ -6,3 +6,6 @@ send_buttons Start|Pull|Send|Pair
 region_count panel.serve.paired 1
 region_count panel.serve.pair-request 0
 disc_rows 3
+# The row's detail (plan 411 PAIR): pinned ten minutes before the
+# harness's 14:32, on its own day.
+send_paired 0 pauls-mbp: linked . last synced 14:22 today

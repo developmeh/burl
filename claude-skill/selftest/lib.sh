@@ -20,8 +20,13 @@ finish() {
 }
 
 # world_new <dir>: stubs, fake /proc, socket folder, an installed burl-mcp.
+# The world is removed when the selftest exits, however it exits: each
+# selftest makes its world with `mktemp -d`, and one left per run, and
+# one more per mutant, is how /tmp came to hold over a thousand of them
+# (plan 281, TMPLEAK, 2026-11-29).
 world_new() {
   W=$1; rm -rf "$W"; mkdir -p "$W/bin" "$W/proc" "$W/socks" "$W/store" "$W/profile/bin"
+  trap 'rm -rf "$W"' EXIT
   : >"$W/zellij.log"; : >"$W/panes.txt"; : >"$W/sqlite.log"
   # zellij: logs every call. It answers the listing, and models one prompt
   # for the typing tests: dump-screen prints screen.txt with its PROMPT line
@@ -110,7 +115,7 @@ mutants_run() {
     [ -n "$script" ] || continue
     m=$(mktemp -d); cp "$src"/*.sh "$m"/
     sed "$expr" "$src/$script" >"$m/$script"
-    if cmp -s "$src/$script" "$m/$script"; then echo "FAIL mutant '$expr' on $script changed nothing"; miss=$((miss + 1)); continue; fi
+    if cmp -s "$src/$script" "$m/$script"; then echo "FAIL mutant '$expr' on $script changed nothing"; miss=$((miss + 1)); rm -rf "$m"; continue; fi
     out=$(FLEET_SCRIPT_DIR=$m bash "$self" 2>&1); rc=$?
     if [ $rc -ne 0 ] && printf '%s\n' "$out" | grep -q "^FAIL $want:"; then echo "ok   mutant killed: $want ($script)"
     else echo "FAIL mutant '$expr' on $script was not killed by '$want' (rc=$rc)"; printf '%s\n' "$out" | sed 's/^/     | /' | head -8; miss=$((miss + 1)); fi

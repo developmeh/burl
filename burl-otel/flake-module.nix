@@ -32,6 +32,8 @@
     in
     {
       devShells.burl-otel = pkgs.mkShell {
+        # A per-worktree CRYSTAL_CACHE_DIR, as `just` exports (plan 281, 121).
+        shellHook = builtins.readFile ../nix/crystal-cache-hook.sh;
         packages = with pkgs; [ crystal shards ];
       };
 

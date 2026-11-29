@@ -29,6 +29,8 @@
       packages.crystalline = pkgs.callPackage ./package.nix { };
 
       devShells.crystalline = pkgs.mkShell {
+        # A per-worktree CRYSTAL_CACHE_DIR, as `just` exports (plan 281, 121).
+        shellHook = builtins.readFile ../crystal-cache-hook.sh;
         packages = [ (pkgs.callPackage ./package.nix { }) ];
       };
     };

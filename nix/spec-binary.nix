@@ -75,10 +75,20 @@ rec {
       inherit name buildInputs;
       inherit (bin) src;
       nativeBuildInputs = [ pkgs.crystal ] ++ nativeBuildInputs;
+      # The suite's scratch files go on the sandbox's /dev/shm, a tmpfs,
+      # where there is one: the backend suite spends most of an ext4 run
+      # waiting on fsync (#379: 19:17 on ext4, 4:05 on tmpfs, recalled
+      # off the ticket). The log says which branch ran (plan 281, slice 3).
       buildPhase = ''
         export HOME=$TMPDIR
         cd ${dir}
         ${preBuild}
+        if [ -d /dev/shm ] && spec_tmp=$(mktemp -d /dev/shm/burl-spec.XXXXXX 2>/dev/null); then
+          export TMPDIR=$spec_tmp
+          echo "spec TMPDIR: $TMPDIR ($(stat -f -c %T "$TMPDIR"))"
+        else
+          echo "spec TMPDIR: $TMPDIR ($(stat -f -c %T "$TMPDIR"); no writable /dev/shm)"
+        fi
       '' + (if pkgs.stdenv.hostPlatform.isLinux then ''
         ${enterCompiledDir bin}
         ${bin}/bin/spec-binary --no-color

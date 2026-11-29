@@ -284,6 +284,58 @@ describe Burl::SqlExport do
       end
     end
   end
+
+  # The author card names the writer whose `line_attributions` row arrived
+  # last, by rowid (Paul, 2026-11-06: "You first, else last arrived"). That
+  # table has no rowid column for the dump to carry, so a replay numbers
+  # its rows in the order the dump wrote them, and the dump has to write
+  # them in rowid order. A bare `SELECT *` scans in rowid order today, but
+  # no query plan promises it (plan 411's backlog). With SQLite's
+  # `reverse_unordered_selects` on, a query with no ORDER BY runs
+  # backwards: the switch exists to catch code that leans on an order it
+  # never asked for. It is set per connection, so the export is handed a
+  # handle with exactly one.
+  it "keeps which writer a line's card names, whatever order an unordered scan returns" do
+    with_scratch_path do |path|
+      source = Burl::Database.create(path)
+      begin
+        note = Burl::Notes.new(source.db, writer: nil).create(nil, "Alpha", body: "alpha")
+        line = Burl::Blocks.new(source.db).of(note.id).first
+        hash = Burl::Attribution.content_hash(line.stable_id, line.text, line.rich_spans)
+        # "w-z" arrives first and "w-a" last, so arrival order and the
+        # key's order disagree (attribution_spec's "arrival order" plants
+        # the same pair).
+        {"w-z" => "pauls-air", "w-a" => "pauls-mbp"}.each do |write_id, machine|
+          source.db.exec("INSERT INTO attribution_writes (write_id, author, client, host) VALUES (?, ?, 'ui', ?)",
+            write_id, machine, machine)
+          source.db.exec("INSERT INTO line_attributions (line_stable_id, content_hash, seq, write_id) VALUES (?, ?, 0, ?)",
+            line.stable_id, hash, write_id)
+        end
+        Burl::Attribution.line_author(source.db, line.stable_id, line.text, line.rich_spans).not_nil!.name.should eq("pauls-mbp")
+
+        one = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}?max_pool_size=1")
+        sql = begin
+          one.exec("PRAGMA reverse_unordered_selects = ON")
+          String.build { |io| Burl::SqlExport.write(one, io) }
+        ensure
+          one.close
+        end
+
+        with_scratch_path do |scratch|
+          replay_sql_script(sql, into: scratch)
+          replayed = Burl::Database.open(scratch)
+          begin
+            back = Burl::Blocks.new(replayed.db).of(note.id).first
+            Burl::Attribution.line_author(replayed.db, back.stable_id, back.text, back.rich_spans).not_nil!.name.should eq("pauls-mbp")
+          ensure
+            replayed.close
+          end
+        end
+      ensure
+        source.close
+      end
+    end
+  end
 end
 
 # The stamp a stock `sqlite3` would read off `path`, opened raw so that

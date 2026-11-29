@@ -1,0 +1,7 @@
+# Plan 411 backlog, the control: the same line's text in the source view
+# shows no card. The card is asked for on the tint only.
+mode EditBody
+seen_on true
+region_count body.seen_tint 2
+author_card none
+region_count body.author_card 0

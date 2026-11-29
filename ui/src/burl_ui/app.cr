@@ -3738,9 +3738,16 @@ module Burl
       # on the same lines they were on -- the other writer's added text
       # styled exactly as typing it there would be (burl-fb, AC 3), a run
       # over a line they removed shrunk or dropped.
+      #
+      # A line typed since the last save has no id in the buffer; it is
+      # named by the id the merge minted for it (`BufferMerge#buffer_ids`),
+      # so its styling is carried to it (#276's follow-up, note 664: it was
+      # matched to nothing and dropped).
       private def merged_spans(json : String?, merge : Blocks::BufferMerge) : String?
         return json unless merge.diverged
-        buffer = @body_editor.line_ids.map_with_index { |line_id, row| {line_id || "", @body_editor.line(row)} }
+        buffer = @body_editor.line_ids.map_with_index do |line_id, row|
+          {line_id || merge.buffer_ids[row]? || "", @body_editor.line(row)} # rule:newlinespans
+        end
         Burl::RichSpans.through_lines(json, buffer, merge.blocks.map { |b| {b.stable_id, b.text} })
       end
 
@@ -5488,6 +5495,10 @@ module Burl
       # subtle for the smallest of three wins was the wrong trade, and
       # `ui.cr` now decides after this returns.
       def update : Nil
+        # Plan 285 HARNESSPOINTER: a harness frame reads the pointer the
+        # script put there, or none, never Xvfb's (app_harness_pointer.cr).
+        # First, before anything in the frame reads the mouse.
+        pin_harness_pointer! if @harness_run
         # Plan 369 slice 2: the bell is counted by `#refresh_seen!`, which a
         # note loading runs. A notebook with no note open -- empty, or just
         # created -- loads none, so the first frame counts it here, once.

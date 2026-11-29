@@ -14,11 +14,12 @@
 # 174 - 162 = 12, where it ends on the drawer. The hex field and
 # Ctrl+arrows still edit every slot.
 #
-# `Reset all` is drawn in raygui's hover state, and that is the harness
-# rather than the panel: no pointer moves in a scripted run, raylib
-# starts it at the window's centre, (250, 150), and the slide put the
-# button (y 144..166) under it -- the same artefact as the blue `50` in
-# `settings-small-window`, whose spinner sits there. Nothing is pressed.
+# `Reset all` used to be drawn in raygui's hover state: the harness left
+# the pointer where Xvfb put it, the window's centre (250, 150), and the
+# slide put the button (y 144..166) under it, as it did the blue `50` in
+# `settings-small-window`. Since plan 285 HARNESSPOINTER a harness run
+# pins the pointer off the window, so neither is hovered. Nothing is
+# pressed.
 mode ThemeEditor
 
 # The drawer, from the top of which the content area is measured.

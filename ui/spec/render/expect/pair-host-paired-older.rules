@@ -1,0 +1,9 @@
+# Plan 411 backlog, PAIR: the pair-host-paired row when its last signed
+# sync was three days back. Words by burl-coordinator's ruling,
+# 2026-11-29: the date, then the clock. Pinned at 09:05 on 2026-08-20.
+mode Serve
+send_buttons Start|Pull|Send|Pair
+region_count panel.serve.paired 1
+region_count panel.serve.pair-request 0
+disc_rows 3
+send_paired 0 pauls-mbp: linked . last synced Aug 20 09:05

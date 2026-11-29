@@ -121,7 +121,7 @@ archive-arm-abandoned	archive,down
 # only frame that can assert the sentence rather than a prefix of it.
 # At the default window the tree pane truncates it, and a `.rules` that
 # asserted the truncation would be asserting the pane width.
-archive-armed-wide	archive	2	1440x900
+archive-armed-wide	archive	3	1440x900
 
 # D3 tree editing.
 #
@@ -1974,7 +1974,10 @@ richtext-view-after-bold	expand-all,down,down,down,down,edit-body,select:400:62:
 # the frames column is for here: both frame 1 and frame 2 draw the
 # indicator, so whichever of the two the buffer swap hands the
 # screenshot, the state photographed is the one this scenario is named
-# for.
+# for. Being photographed at frame 2, it is the one scenario the harness
+# pointer never reaches (plan 285 HARNESSPOINTER: the first pin lands on
+# frame 3, and a third frame here would photograph the save done), so it
+# reads Xvfb's pointer, 400,225 when measured on 2026-11-29.
 footer-writing	expand-all,down,create-sibling,escape,wait:5	2
 
 # CONTEXT column (this item) -- the third pane, and specifically the one
@@ -7522,7 +7525,7 @@ decorate-hint-control	expand-all,down,pointer:507:520	4	1280x800
 decorate-shader-deleted	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-down,remote-shader-delete:grain,bind-commit	4	1280x800
 # Entry (coordinator, 2026-10-07): `decorate` is accepted from Tree,
 # EditBody and Search. From the editor it leaves through leave_body_editor!...
-decorate-from-editor	expand-all,down,edit-body,decorate	4	1280x800
+decorate-from-editor	expand-all,down,edit-body,mouse-at:640:512,decorate	4	1280x800
 # ...and is ignored from Rename, EditGuidance and EditRemark, whose
 # drafts it would otherwise strand.
 decorate-refused-rename	expand-all,down,rename,type:Draft,decorate	4	1280x800
@@ -7583,7 +7586,7 @@ decorate-frozen-off	expand-all,down,decorate,decorate-panels,decorate-panels-dow
 # and only the script step's copy of it can answer the second, because a
 # script runs every step before the first `#update`.
 decorate-left-by-link	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-choose,follow-link:burl://note/0de00000000000000000000000000006#L3	4	1280x800
-decorate-left-reenter	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-choose,follow-link:burl://note/0de00000000000000000000000000006#L3,escape,decorate	4	1280x800
+decorate-left-reenter	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-choose,follow-link:burl://note/0de00000000000000000000000000006#L3,escape,mouse-at:640:512,decorate	4	1280x800
 
 # burl-3a's re-review of D1: the invariant released a frozen file browser
 # by closing it -- including the REAL one a scripted `open-database` had
@@ -7665,12 +7668,26 @@ seen-view-author-drain	expand-all,edit-body,select-all,clipboard:# Release check
 # below, which scrolls this narrow view to the bottom and off the card. The trip
 # to another note clears it (Q3), so this frame stays about the card.
 seen-view-author-narrow	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,down,up,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,attribute-all:import:Mac copy:lenovo:3f9a2c1b77e0d4a5,pointer:400:102,wait:1	4	700x450
+# Plan 411 backlog: the take-theirs card in a short window (burl-support on
+# 3f9660ee: at 700x190 its last row was cut to "copy..."). burl-coordinator's
+# ruling, 2026-11-29: the copy's short id is kept whole, the host giving way
+# first. At these widths a row holds about 64-70 px, so the import line is "copy"
+# over the id, on the card's last two rows.
+seen-view-author-theirs-short	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,down,up,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,attribute-all:import:Mac copy:lenovo:3f9a2c1b77e0d4a5:theirs,pointer:400:102,wait:1	4	700x190
+seen-view-author-theirs-short-narrow	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,down,up,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,attribute-all:import:Mac copy:lenovo:3f9a2c1b77e0d4a5:theirs,pointer:400:102,wait:1	4	690x190
 seen-view-author-removed	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,pointer:520:172,wait:1	4	1280x800
 seen-view-author-old-version	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,pointer:520:107,wait:1	4	1280x800
 seen-view-author-unchanged	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,pointer:520:107,wait:1	4	1280x800
 seen-view-author-off-tint	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,pointer:520:300,wait:1	4	1280x800
 seen-view-author-before-delay	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,pointer:520:128,wait:0.9	4	1280x800
 seen-source	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,edit-body	4	1280x800
+# Plan 411 backlog: the source view's author card. 1097's legend for
+# j4-changes-view-authors: "hovering a tinted line there shows the same card".
+# The pointer rests on the changelog line's tinted gutter; the control rests on
+# the same line's text, where no card shows, so the card never covers the text
+# being edited.
+seen-source-author	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,edit-body,attribute-all:import:Mac copy:lenovo:3f9a2c1b77e0d4a5,pointer:405:107,wait:1	4	1280x800
+seen-source-author-on-text	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,edit-body,attribute-all:import:Mac copy:lenovo:3f9a2c1b77e0d4a5,pointer:600:107,wait:1	4	1280x800
 seen-left	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,wait:3,down	4	1280x800
 seen-left-saved	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,save,wait:3,down	4	1280x800
 seen-back	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,wait:3,down,up	4	1280x800
@@ -8639,6 +8656,11 @@ pair-host-request	file-menu,serve,disc:lan,disc-hover:none,pair-pin-request	4	12
 pair-host-locked	file-menu,serve,disc:lan,disc-hover:none,pair-pin-locked	4	1280x800
 pair-host-unlock	file-menu,serve,disc:lan,disc-hover:none,pair-pin-unlock	4	1280x800
 pair-host-paired	file-menu,serve,disc:lan,disc-hover:none,pair-pin-paired	4	1280x800
+# Plan 411 backlog, PAIR: the same row when its last signed sync was the
+# day before (23:50) or three days back (09:05), against the harness's
+# pinned 2026-08-23 14:32 (burl-coordinator's ruling, 2026-11-29).
+pair-host-paired-yesterday	file-menu,serve,disc:lan,disc-hover:none,pair-pin-paired-yesterday	4	1280x800
+pair-host-paired-older	file-menu,serve,disc:lan,disc-hover:none,pair-pin-paired-older	4	1280x800
 
 # Plan 430 slice 4b: stepping through a call to a verb note (REVIEW 1528
 # item 3: step, step into, step out; frames vn-step-at-verb, vn-step-into,

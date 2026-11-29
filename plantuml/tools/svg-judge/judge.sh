@@ -192,15 +192,30 @@ for b in "$o"/batch.*; do
   HOME=$o/home LANG=C.UTF-8 ~/.claude/burl-heavyslot.sh "$JAVA" -jar "$PLANTUML_JAR" -tsvg -o "$o/8" $(cat "$b") > /dev/null 2>&1 &
   pids+=($!) names+=("$(basename "$b")")
 done
+# The judge says how far it has got on stderr: once per oracle batch, and
+# every 100 sources and at the last in each per-source stage. A full
+# corpus takes over an hour and otherwise prints nothing until it ends, so
+# slow could not be told from hung (plan 281, BOXGONE), and the router's
+# stall watchdog ends a run whose log is silent for 20 min.
+total_src=$(wc -l < "$o/map")
+progress() { # done what
+  [ "$1" -gt 0 ] || return 0
+  [ $(($1 % 100)) = 0 ] || [ "$1" = "$total_src" ] || return 0
+  echo "judge.sh: $2 $1 of $total_src sources" >&2
+}
 : > "$o/oracle.rc"
 for j in "${!pids[@]}"; do
-  wait "${pids[$j]}"; echo "batch ${names[$j]} rc $?" >> "$o/oracle.rc"
+  wait "${pids[$j]}"; brc=$?
+  echo "batch ${names[$j]} rc $brc" >> "$o/oracle.rc"
+  echo "judge.sh: oracle batch $((j + 1)) of ${#pids[@]} done, rc $brc" >&2
 done
+ran=0
 for f in "$o"/src/*.puml; do
   [ -f "$f" ] || continue
   k=$(basename "$f" .puml)
   "$old" -tsvg -o "$o/a" "$f" > /dev/null 2>&1; echo $? > "$o/a/$k.rc"
   "$new" -tsvg -o "$o/b" "$f" > /dev/null 2>&1; echo $? > "$o/b/$k.rc"
+  ran=$((ran + 1)); progress "$ran" "the shards ran on"
 done
 
 # A shard that exited $3 on source $2, on side $1: REF only when it refused
@@ -296,7 +311,12 @@ batch_of() {
 }
 
 : > "$o/verdicts"
+judged=0
 while read -r k p; do
+  # Counted here, for the source before this one, because three paths
+  # below leave the loop early.
+  progress "$judged" judged
+  judged=$((judged + 1))
   if [ ! -f "$o/src/$k.puml" ]; then echo "$p - ERR ERR" >> "$o/verdicts"; continue; fi
   pages=$(pages_of "$o/8" "$k")
   b=$(batch_of "$k"); brc=${b##* }
@@ -352,6 +372,7 @@ while read -r k p; do
     echo "$p $(label "$sv" "$k")$vs" >> "$o/verdicts"
   done
 done < "$o/map"
+progress "$judged" judged
 
 # A source with no oracle page, or from a batch that died, is the
 # instrument failing there (a wrong jar, a broken JVM, pages written

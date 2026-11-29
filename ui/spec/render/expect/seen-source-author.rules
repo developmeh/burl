@@ -1,0 +1,11 @@
+# Plan 411 backlog: in the source view, resting on a tinted line's gutter
+# shows the card the changes view shows for that line (1097's legend). The
+# changelog line, attributed to an import from "Mac copy".
+mode EditBody
+seen_on true
+region_count body.seen_tint 2
+author_card tone grey
+author_card lines 3
+author_card line 0 merged from Mac copy
+author_card last_row on lenovo . copy 3f9a2c1b
+region_count body.author_card 1

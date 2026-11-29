@@ -97,4 +97,54 @@ describe Burl::UI::AuthorCard do
   it "leaves the copy out of an import's last line when there is none" do
     card(author(Burl::Attribution::Kind::Merged, "copy abcdef01")).[1].last.should eq("on lenovo")
   end
+
+  # Plan 411 backlog (burl-support, on 3f9660ee): at 700x190 the
+  # take-theirs card cut its last row to "copy...". burl-coordinator's
+  # ruling, 2026-11-29: keep "copy <short id>" whole, cutting the host
+  # first. A fixed 7 px per character stands in for the font.
+  describe ".rows" do
+    measure = ->(s : String, _bold : Bool) { s.size * 7 }
+    theirs = Burl::UI::AuthorCard.card(author(Burl::Attribution::Kind::Theirs, "Mac copy", copy: "3f9a2c1b"))
+
+    it "keeps the import line whole as the last row when the card cannot draw every row" do
+      # 40 characters a row: the middle line takes two, so four rows want
+      # three.
+      rows = Burl::UI::AuthorCard.rows(theirs, 280, 3) { |s, b| measure.call(s, b) }
+      rows.size.should eq(3)
+      rows.first.should eq({"theirs, from Mac copy", true})
+      rows.last.should eq({"on lenovo . copy 3f9a2c1b", false})
+    end
+
+    it "cuts the host before the copy id in a narrower card" do
+      long = Burl::UI::AuthorCard.card(author(Burl::Attribution::Kind::Theirs, "Mac copy",
+        host: "nixos-desktop-lab", copy: "3f9a2c1b"))
+      # 25 characters a row: "on nixos-desktop-lab . copy 3f9a2c1b" is 36.
+      rows = Burl::UI::AuthorCard.rows(long, 175, 3) { |s, b| measure.call(s, b) }
+      rows.size.should eq(3)
+      rows.last.should eq({"on nix... . copy 3f9a2c1b", false})
+      # Narrower still, the host goes and the id stays.
+      narrow = Burl::UI::AuthorCard.rows(long, 112, 3) { |s, b| measure.call(s, b) }
+      narrow.last.should eq({"copy 3f9a2c1b", false})
+      # As narrow as a 700-wide window's card, about 70 px: "copy" and the
+      # id each take a row, and the id is whole.
+      narrowest = Burl::UI::AuthorCard.rows(long, 63, 3) { |s, b| measure.call(s, b) }
+      narrowest.size.should eq(3)
+      narrowest.last(2).should eq([{"copy", false}, {"3f9a2c1b", false}])
+      narrowest.first[1].should be_true
+    end
+
+    it "draws a card that fits exactly as it is written" do
+      rows = Burl::UI::AuthorCard.rows(theirs, 280, 10) { |s, b| measure.call(s, b) }
+      rows.map(&.[0]).should eq(["theirs, from Mac copy", "both sides changed this line; theirs was",
+                                 "chosen", "on lenovo . copy 3f9a2c1b"])
+    end
+
+    # Control: a card with no copy keeps the tree tooltip's cut.
+    it "cuts a card with no copy as the tree tooltip cuts a title" do
+      plain = Burl::UI::AuthorCard.card(author(Burl::Attribution::Kind::Merged, "Mac copy"))
+      rows = Burl::UI::AuthorCard.rows(plain, 280, 2) { |s, b| measure.call(s, b) }
+      rows.size.should eq(2)
+      rows.last[0].should end_with("...")
+    end
+  end
 end

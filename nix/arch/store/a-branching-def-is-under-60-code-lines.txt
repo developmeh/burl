@@ -1,4 +1,4 @@
-backend/src/burl/blocks.cr merge_buffer def-lines over-60
+backend/src/burl/blocks_buffer_merge.cr merge_buffer def-lines over-60
 backend/src/burl/cli.cr self.render_stats def-lines over-60
 backend/src/burl/import.cr self.drain! def-lines over-60
 backend/src/burl/import.cr self.report_on def-lines over-60

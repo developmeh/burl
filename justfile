@@ -85,7 +85,9 @@ set shell := ["bash", "-uo", "pipefail", "-c"]
 # **What it does not reach:** a bare `crystal spec` typed in a plain
 # shell, which is how #541 was found. Nothing the repo ships can set a
 # variable in a shell it was never asked about; `just spec` is the
-# covered loop and is the reason it exists.
+# covered loop and is the reason it exists. A `nix develop` shell is
+# asked: every dev shell with Crystal in it sets this same value
+# (nix/crystal-cache-hook.sh, checks.burl-devshell-crystal-cache).
 export CRYSTAL_CACHE_DIR := env_var_or_default("XDG_CACHE_HOME", home_directory() / ".cache") / "burl-crystal" / replace(justfile_directory(), "/", "%")
 
 # The environment the render entry points are given, rather than the one
@@ -692,6 +694,19 @@ spec *ARGS:
           echo "unknown shard ${1:?}; expected ${expected%, } or ${all_shards[-1]}" >&2; exit 2
         fi ;;
     esac
+
+    # The suites' scratch files go on /dev/shm, a tmpfs, where there is one,
+    # as in their nix checks (nix/spec-binary.nix): an ext4 run of the
+    # backend suite is mostly fsync waits. It is removed on exit, with the
+    # nix develop scratch made inside it. Darwin has no /dev/shm; the line
+    # says which branch ran (plan 281, slice 3).
+    if [ -d /dev/shm ] && spec_tmp="$(mktemp -d /dev/shm/burl-spec.XXXXXX 2>/dev/null)"; then
+      trap 'rm -rf "$spec_tmp"' EXIT
+      export TMPDIR="$spec_tmp"
+      echo "spec TMPDIR: $TMPDIR ($(stat -f -c %T "$TMPDIR" 2>/dev/null || echo unknown))"
+    else
+      echo "spec TMPDIR: ${TMPDIR:-/tmp} (no writable /dev/shm)"
+    fi
 
     rc=0
     for shard in "${shards[@]}"; do
@@ -2126,6 +2141,26 @@ shape:
     set -uo pipefail
     cd "{{ justfile_directory() }}"
     bash nix/arch/shape-check.sh "$PWD"
+
+# What the dev loop has left behind, listed and never deleted: temp dirs a
+# day old that no process of yours holds, and Crystal caches whose worktree
+# is gone (plan 281, TMPLEAK and CACHEGC). nix/tmp-sweep.sh says how each
+# is decided.
+tmp-sweep:
+    #!/usr/bin/env bash
+    exec bash "{{ justfile_directory() }}/nix/tmp-sweep.sh"
+
+# Removes a worktree and the Crystal cache this justfile made for it, which
+# `git worktree remove` alone leaves behind, about 90 MB each (plan 281,
+# CACHEGC). A worktree git will not remove (changes in it, or the main
+# checkout) keeps its cache too.
+worktree-remove path:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    p="$(cd "{{ invocation_directory() }}" && realpath -m "{{ path }}")"
+    git -C "{{ justfile_directory() }}" worktree remove "$p"
+    c="${XDG_CACHE_HOME:-$HOME/.cache}/burl-crystal/$(printf '%s' "$p" | tr '/' '%')"
+    if [ -d "$c" ]; then rm -rf "$c"; echo "removed $p and its Crystal cache $c"; else echo "removed $p (it had no Crystal cache)"; fi
 
 # Defs nothing reaches: not the three binaries, and not the spec suites
 # either. Five whole-program type-checks, about twenty seconds cold.

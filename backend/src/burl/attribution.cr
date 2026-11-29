@@ -319,7 +319,7 @@ module Burl
     # one, and a row for a text the line no longer holds never counts.
     #
     # Among that text's rows (Paul, 2026-11-06: *"You first, else last
-    # arrived"*): a person's write from this machine, burl-ui or the CLI,
+    # arrived"*): a person's write that is yours, from burl-ui or the CLI,
     # names you whatever else wrote the text. Otherwise the row that
     # arrived in this file last names the writer. `line_attributions`'
     # rowid is that order: a write appends its rows, and a drain or a fork
@@ -328,24 +328,39 @@ module Burl
     # machine only, so after a drain it says which machine wrote the text
     # most often, not last; and `at` is the writer's clock. Neither is
     # read. The rest of the key only makes the answer stable.
+    #
+    # Which write is yours is decided here, row by row, and not in the
+    # query, because in a file this machine signs it takes a signature
+    # that verifies (`.person_yours?`). A query that preferred any row
+    # naming this host would let a forged row hide your own signed one.
     def self.line_author(db : DB::Database | DB::Connection, stable_id : String, text : String,
                          rich_spans : String?) : LineAuthor?
-      row = db.query_one?(<<-SQL, stable_id, content_hash(stable_id, text, rich_spans), host,
+      rows = db.query_all(<<-SQL, stable_id, content_hash(stable_id, text, rich_spans),
         SELECT w.write_id, w.author, w.client, w.host, w.key_fingerprint, w.signature, w.at, i.copy_id, i.theirs_root,
                EXISTS (SELECT 1 FROM merge_conflicts c WHERE c.import_id = i.import_id
                        AND c.block_stable_id = l.line_stable_id AND c.resolution = 'theirs')
         FROM line_attributions l JOIN attribution_writes w USING (write_id)
         LEFT JOIN imports i ON w.client = 'import' AND i.import_id = w.write_id
         WHERE l.line_stable_id = ? AND l.content_hash = ?
-        ORDER BY (w.client IN ('ui', 'cli') AND w.host = ?) DESC, l.rowid DESC, w.author, w.client, w.host
-        LIMIT 1
+        ORDER BY l.rowid DESC, w.author, w.client, w.host
         SQL
         as: {String, String, String, String, String?, Bytes?, String, String?, Bytes?, Bool})
-      return nil unless row
-      write_id, author, client, host, fingerprint, signature, at, copy_id, theirs_root, kept_theirs = row
+      return nil if rows.empty?
       # Signed means proven (1105's reader obligation): a signature that
       # does not verify, or whose key has not arrived, reads as unsigned.
-      signed = verified?(db, write_id, author, client, host, fingerprint, signature)
+      # Each row's verdict is worked out at most once.
+      signs = home_root(db)
+      row = rows.first
+      known : Bool? = nil
+      rows.each do |candidate|
+        next unless SIGNED_CLIENTS.includes?(candidate[2])
+        verdict = verified?(db, candidate[0], candidate[1], candidate[2], candidate[3], candidate[4], candidate[5])
+        next unless person_yours?(db, signs, candidate[3], candidate[4], verdict) # rule:hostyoursfirst
+        row, known = candidate, verdict
+        break
+      end
+      write_id, author, client, host, fingerprint, signature, at, copy_id, theirs_root, kept_theirs = row
+      signed = known.is_a?(Bool) ? known : verified?(db, write_id, author, client, host, fingerprint, signature)
       case client
       when "import"
         copy = (copy_id || theirs_root.try(&.hexstring)).try(&.[0, 8])
@@ -367,8 +382,32 @@ module Burl
           root_name: certifier.try { |root| Identity.root_name(db, root) },
           root_fingerprint: certifier, broken_chain: signed && roots.empty?)
       else
-        mine = host == self.host || (signed && fingerprint && yours?(db, fingerprint))
+        mine = person_yours?(db, signs, host, fingerprint, signed)
         LineAuthor.new(mine ? Kind::You : Kind::OtherHost, host, host, signed, nil, at)
+      end
+    end
+
+    # Whether a person's write is yours (plan 411 backlog, burl-support2,
+    # 2026-11-18). A host name is a claim anyone can write: a drained copy
+    # can record any host string, and host names are easy to guess. So in
+    # a file this machine signs, a write is yours only when its signature
+    # verifies under this machine's root for the file or one linked with
+    # it (`.yours?`). The host match is kept for a file this machine
+    # signs nothing in, where it is the only evidence there is.
+    private def self.person_yours?(db : DB::Database | DB::Connection, signs : Identity::Root?,
+                                   host : String, fingerprint : String?, signed : Bool) : Bool
+      return host == self.host unless signs # rule:hostonlyunsigned
+      signed && !fingerprint.nil? && yours?(db, fingerprint)
+    end
+
+    # The root this machine signs this file with, or nil when it signs
+    # nothing here: no identity store (burl-mcp, most specs), or none
+    # chosen for this file.
+    private def self.home_root(db : DB::Database | DB::Connection) : Identity::Root?
+      return nil unless store = identity
+      case db
+      in DB::Connection then store.for_file(file_of(db))
+      in DB::Database   then db.using_connection { |conn| store.for_file(file_of(conn)) }
       end
     end
 
@@ -380,12 +419,7 @@ module Burl
     # identity store, as in burl-mcp and in specs that set none, nothing is
     # yours this way.
     def self.yours?(db : DB::Database | DB::Connection, fingerprint : String) : Bool
-      return false unless store = identity
-      home = case db
-             in DB::Connection then store.for_file(file_of(db))
-             in DB::Database   then db.using_connection { |conn| store.for_file(file_of(conn)) }
-             end
-      return false unless home
+      return false unless home = home_root(db)
       fingerprint == home.fingerprint || Identity::Link.linked?(db, home.fingerprint, fingerprint)
     end
 

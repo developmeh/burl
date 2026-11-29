@@ -1,0 +1,10 @@
+# Plan 411 backlog, PAIR: the pair-host-paired row when its last signed
+# sync was before local midnight. Words by burl-coordinator's ruling,
+# 2026-11-29 (the AC's "yesterday HH:MM" option). Pinned at 23:50 on the
+# day before the harness's 2026-08-23.
+mode Serve
+send_buttons Start|Pull|Send|Pair
+region_count panel.serve.paired 1
+region_count panel.serve.pair-request 0
+disc_rows 3
+send_paired 0 pauls-mbp: linked . last synced yesterday 23:50
