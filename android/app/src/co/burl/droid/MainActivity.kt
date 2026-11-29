@@ -34,6 +34,9 @@ object Engine {
     external fun sync(baseUrl: String, code: String, note: String, progress: PullProgress?): String
     external fun offer(baseUrl: String, code: String, appDir: String): String
     external fun pending(path: String): String
+    // Plan 247 slice B2: compacts the copy at `path` when home's gate says
+    // it is worth it, and answers what it did.
+    external fun compactAt(path: String): String
     external fun holds(path: String, noteSid: String): String
     external fun held(): String
     external fun tree(): String
@@ -1073,7 +1076,37 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // M8: then the next sync in line runs.
     override fun syncDone(outcome: SyncRunner.Outcome) {
         finishSync(outcome)
+        (outcome.context as? SyncCtx)?.let { ctx ->
+            (ctx.id ?: nb)?.let { compaction.synced(it, outcome.answer.startsWith("ok:")) }
+        }
         if (!SyncRunner.running) nextQueued()
+        // Plan 247 slice B2: the line has ended (nextQueued started nothing),
+        // so the copies it grew are compacted, never ahead of a waiting sync.
+        if (!SyncRunner.running && queue.running == null) runOnUiThread {
+            compactEach(compaction.lineEnded(syncing = SyncRunner.running, inFront = pagesInFront()))
+        }
+    }
+
+    private val compaction get() = ReaderMemory.compaction
+
+    // The notebook whose pages the person is looking at, or null on
+    // Notebooks or with the app off the screen. On the UI thread.
+    private fun pagesInFront(): String? =
+        if (SyncRunner.visible && root.getChildAt(0).let { it != null && it === notebookFrame }) nb else null
+
+    // Compacts each copy in `ids`, one engine task each, so that a sync asked
+    // for meanwhile runs before the rest; those it overtook stay due. Each
+    // logs its outcome and wall time, which the device run reads.
+    private fun compactEach(ids: List<String>) {
+        for (id in ids) engine.execute {
+            if (SyncRunner.running || queue.running != null) { compaction.again(id); return@execute }
+            val file = copyFile(id)
+            if (!file.exists()) return@execute
+            val started = System.nanoTime()
+            val said = Engine.compactAt(file.path)
+            Log.i(TAG, "compact $id: $said (${(System.nanoTime() - started) / 1_000_000} ms)")
+            if (said.startsWith("ok:") && said.contains("not compacted")) compaction.again(id)
+        }
     }
 
     private fun finishSync(outcome: SyncRunner.Outcome) {
@@ -2775,6 +2808,12 @@ class MainActivity : Activity(), SyncRunner.Viewer {
 
     override fun onStop() {
         SyncRunner.visible = false
+        // Plan 247 slice B2: leaving the screen is an idle point, so the copies
+        // due and the open one are compacted. A rotation stops this Activity
+        // too, and the next one's first draw would wait behind the compaction.
+        if (!isChangingConfigurations) {
+            compactEach(compaction.leaving(syncing = SyncRunner.running || queue.running != null, open = nb))
+        }
         super.onStop()
     }
 
@@ -2930,4 +2969,7 @@ internal object ReaderMemory {
     @Volatile var readOnlyFor: String? = null
     // M8: the syncs asked for, one running and the rest in line.
     val queue = SyncQueue()
+    // Plan 247 slice B2: the notebooks whose copies a sync grew, waiting for
+    // an idle point to be compacted.
+    val compaction = CompactionDue()
 }

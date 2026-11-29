@@ -138,7 +138,9 @@ module Burl
 
       # `receive`: home's `Host::RECEIVE_HEADER`, true for "on", false for
       # "off", nil when home sent none (an older home: unknown, not off).
-      record Roots, live : String, roots : Array(Root), receive : Bool? = nil do
+      # `sync_up`: the host drains a send by diff (`POST /sync/up`). An
+      # older host says nothing, and is sent the whole file.
+      record Roots, live : String, roots : Array(Root), receive : Bool? = nil, sync_up : Bool = false do
         # ADR-0034 §2, evaluated locally: the trees this side also names.
         # The **caller** intersects rather than the host, which is the
         # whole point of the rule being derived -- neither end has to be
@@ -340,7 +342,8 @@ module Burl
           receive: case response.headers[Host::RECEIVE_HEADER]?
           when "on"  then true
           when "off" then false
-          end)
+          end,
+          sync_up: response.headers[Host::SYNC_UP_HEADER]? == "on")
       end
 
       # One attachment's bytes by content hash, or nil if the host holds
@@ -970,3 +973,5 @@ require "./client_signed"
 require "./client_refused"
 require "./client_wire"
 require "./client_keepalive"
+require "./client_tree"
+require "./client_up"

@@ -117,10 +117,13 @@ module Burl::Support::Counted
   # `objects.kind` that `Merkle` mints, plus the `object_edges` rows the
   # new objects' children needed.
   #
-  # `edges` is the field #306 is really about. A `burl-note-v2` object
-  # names one block hash per *line*, so every whole-note write pays one
+  # `edges` is the field #306 is really about. A note object names one
+  # block hash per *line*, so a write that stored the whole list paid one
   # edge row per line however small the edit was -- and `merkle.cr` says
-  # `object_edges` plus its index is the biggest thing in the file.
+  # `object_edges` plus its index is the biggest thing in the file. Since
+  # ADR-0063 a version can be stored as a delta, whose rows are split
+  # between `object_edges` and `edge_copies`, so `edges` counts the rows
+  # of both: what the write stored, not the length of the lists.
   record StoreWrites,
     blocks : Int32,
     notes : Int32,
@@ -150,7 +153,7 @@ module Burl::Support::Counted
       SELECT (SELECT COUNT(*) FROM objects WHERE kind = 'block'),
              (SELECT COUNT(*) FROM objects WHERE kind = 'note'),
              (SELECT COUNT(*) FROM objects WHERE kind = 'root'),
-             (SELECT COUNT(*) FROM object_edges)
+             (SELECT COUNT(*) FROM object_edges) + (SELECT COUNT(*) FROM edge_copies)
       SQL
   end
 

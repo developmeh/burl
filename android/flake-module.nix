@@ -287,6 +287,9 @@
           # M8 (REVIEW 1908 item 4): syncs wait their turn, and Sync all walks the list.
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/SyncQueue.kt test/SyncQueueTest.kt -d syncqueue-test.jar
           java -cp syncqueue-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar SyncQueueTestKt
+          # Plan 247 slice B2: a copy is compacted when a line of syncs ends and when the app leaves the screen.
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/CompactionDue.kt test/CompactionDueTest.kt -d compaction-test.jar
+          java -cp compaction-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar CompactionDueTestKt
           # REMARKS (REVIEW 1908 items 5-8): which lines are marked, a line's remarks, their words.
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/RemarkModel.kt test/RemarkModelTest.kt -d remark-test.jar
           java -cp remark-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar RemarkModelTestKt

@@ -9,7 +9,7 @@ module Burl
       private def drain_received(context : HTTP::Server::Context, spool_path : String) : Import::Result?
         begin
           merged = @database.import_from!(spool_path)
-        rescue ex : Import::Refused | Merkle::Error | UnknownSchemaRefused | NewerFileRefused | HeldElsewhereRefused
+        rescue ex : Import::Refused | Merkle::Error | UnknownSchemaRefused | NewerFileRefused | HeldElsewhereRefused | SortKey::Error
           # A notebook here that this build may not write -- its schema has
           # objects this build does not know, a newer burl wrote it, or
           # another process holds it -- refuses the drain before anything is

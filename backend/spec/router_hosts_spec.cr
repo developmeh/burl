@@ -249,6 +249,42 @@ describe Burl::Router::Run do
     end
   end
 
+  # READTIMEOUT: the router's own server bounds each read of every
+  # accepted socket, as a single host's does. Predicted: a request whose
+  # headers stall is closed once its 1 s limit passes.
+  it "closes a connection whose headers stall" do
+    with_dir do |dir|
+      settings = Burl::Router::Settings.new(File.join(dir, "config"))
+      settings.attach(make_notebook(dir, "alpha.burl", "Alpha"))
+      hosts = Burl::Router::Hosts.new(
+        host_key: Burl::Serve::HostKey.generate,
+        identity: Burl::Identity::Store.new(File.join(dir, "identity")),
+        stopped: Burl::Serve::Stopped.new(File.join(dir, "stopped")),
+        log: nil)
+      service = Burl::Router::Service.new(settings, hosts, File.join(dir, "r.sock"), log: nil)
+      running = Burl::Router::Run.start("127.0.0.1", 0, IO::Memory.new, hosts, service, read_timeout: 1.second)
+      begin
+        socket = TCPSocket.new("127.0.0.1", running.address.port)
+        socket.read_timeout = 3.seconds
+        begin
+          socket << "GET /n/alpha/roots HTTP/1.1\r\nHost: localhost\r\n"
+          socket.flush
+          ended = begin
+            socket.gets_to_end
+            true
+          rescue IO::TimeoutError
+            false
+          end
+          ended.should be_true
+        ensure
+          socket.close
+        end
+      ensure
+        running.close
+      end
+    end
+  end
+
   it "gives the control socket back when the port is taken" do
     with_dir do |dir|
       taken = TCPServer.new("127.0.0.1", 0)

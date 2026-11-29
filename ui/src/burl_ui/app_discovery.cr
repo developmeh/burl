@@ -659,6 +659,8 @@ module Burl
         base = "#{r.address}:#{r.port}"
         if moving == "sending"
           "#{base} · #{send_row_detail}"
+        elsif moving && @pull_rebuilding
+          "#{base} · pulling: rebuilding the copy"
         elsif moving
           have = Footer.human_size(@pull_bytes)
           got = (total = @pull_total) ? "#{have} of #{Footer.human_size(total)}" : have

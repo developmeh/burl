@@ -176,13 +176,14 @@ describe "counted work" do
   end
 
   describe "objects minted" do
-    # The headline of #306: object cost scales with note **length**, not
-    # with edit size. One line retyped mints the same three objects at
-    # every size, and pays one `object_edges` row per line of the note --
-    # which is why `burl.burl` grew 10.6 MB to 18.8 MB in one session on
-    # a note that had reached 268 blocks.
+    # The headline of #306 was that object cost scaled with note
+    # **length**, not with edit size: one line retyped paid one
+    # `object_edges` row per line of the note, which is why `burl.burl`
+    # grew 10.6 MB to 18.8 MB in one session on a note that had reached
+    # 268 blocks. Since ADR-0063 the version is stored as a delta of the
+    # one it replaced, so the rows are the edit's, at every size.
     {10, 100, 268}.each do |size|
-      it "mints three objects and #{size + 1} edges for one retyped line of a #{size}-line note" do
+      it "mints three objects and 5 edge rows for one retyped line of a #{size}-line note" do
         with_test_db do |db|
           notes = Burl::Notes.new(db.db)
           note = notes.create(nil, "N", body: line_body.call(size))
@@ -197,17 +198,18 @@ describe "counted work" do
           counted.notes.should eq 1
           counted.roots.should eq 1
           counted.objects.should eq 3
-          # The note's own blocks, plus the one edge the root needs to
-          # name this note. Nothing about the edit is in that sum.
-          counted.edges.should eq size + 1
+          # The note's delta: its base, a copy of the lines above, the
+          # retyped line, a copy of the lines below. Then the one edge the
+          # root needs to name this note, which a root stores in full.
+          counted.edges.should eq 4 + 1
         end
       end
     end
 
-    # Not one block changed, and every edge was written again anyway. The
-    # cleanest statement of the same scaling, because here the edit does
-    # not touch the body at all.
-    it "rewrites every edge for a rename that touches no block" do
+    # Not one block changed. Before ADR-0063 every edge was written again
+    # anyway; now the new version is one copy of the old list, so the
+    # rename stores its base row and that copy, and the root its one edge.
+    it "stores one copy of the list for a rename that touches no block" do
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
         note = notes.create(nil, "Rename me", body: line_body.call(100))
@@ -217,7 +219,7 @@ describe "counted work" do
         counted.blocks.should eq 0
         counted.notes.should eq 1
         counted.roots.should eq 1
-        counted.edges.should eq 101
+        counted.edges.should eq 2 + 1
       end
     end
 
@@ -274,7 +276,9 @@ describe "counted work" do
 
         by_body.blocks.should eq 1
         by_body.notes.should eq 1
-        by_body.edges.should eq 21
+        # A delta of the changed version (base, copy, the re-minted line,
+        # copy) and the root's one edge (ADR-0063).
+        by_body.edges.should eq 4 + 1
 
         by_lines.objects.should eq 0
         by_lines.edges.should eq 0
@@ -371,9 +375,11 @@ describe "counted work" do
           counted.blocks.should eq 1
           counted.notes.should eq depth
           counted.roots.should eq 1
-          # The leaf's ten blocks, then ten blocks plus one child note for
-          # every ancestor, then the root naming its single top-level note.
-          counted.edges.should eq 10 + 11 * (depth - 1) + 1
+          # The leaf's delta (base, copy, the retyped line, copy), then for
+          # every ancestor a delta of its ten blocks and one child (base,
+          # a copy of the blocks, the new child), then the root naming its
+          # single top-level note, in full (ADR-0063).
+          counted.edges.should eq 4 + 3 * (depth - 1) + 1
         end
       end
     end
@@ -388,10 +394,10 @@ describe "counted work" do
           set_body.call(notes, edited.id, ->(lines : Array(String)) { lines[5] = "retyped"; nil })
         end
 
-        # Ten edges for A's blocks and two for the root's two children.
+        # A's delta, four rows, and two for the root's two children.
         # B's hundred lines are not in the sum, which is the property that
         # keeps a big note from taxing every other note's save.
-        counted.edges.should eq 12
+        counted.edges.should eq 4 + 2
         counted.notes.should eq 1
       end
     end

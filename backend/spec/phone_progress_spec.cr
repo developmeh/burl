@@ -152,4 +152,40 @@ describe "Burl::PhoneEngine pull progress and cancel (plan 1507, PROGRESS)" do
       end
     end
   end
+
+  # Plan 247 slice B (design note 1930, "Up by diff"): the answers go
+  # home as the objects of the phone's tree home's fork for it lacks.
+  # Predicted: the upload is well under a quarter of the lean copy the
+  # phone would have sent, and the answer lands; an older home (no sync
+  # routes) gets that lean copy, and the answer lands there too.
+  it "sends its answers home by diff, and as its lean copy to an older home" do
+    {true, false}.each do |by_diff|
+      with_scratch_env do |app|
+        with_home_serving do |home, host, gate, active|
+          path = File.join(app, "phone.burl")
+          Burl::PhoneEngine.pull_first(host.base_url, gate.code, active.stable_id, path)
+          engine = Burl::PhoneEngine.open(path, "SM-S921U", app)
+          begin
+            engine.publish(File.join(app, "pages"))
+            engine.answer(question_id(engine.db), 0, 1, true)
+            lean_size = with_scratch_path do |lean|
+              Burl::PhoneEngine.lean_copy(engine.db, lean)
+              File.size(lean)
+            end
+            host.sync_enabled = by_diff
+            sent = engine.sync(host.base_url, gate.code, active.stable_id).sent.not_nil!
+            answers_at(home).should eq(["No"])
+            engine.pending.should eq(0)
+            if by_diff
+              sent.bytes.should be < lean_size // 4
+            else
+              sent.bytes.should be > lean_size // 2
+            end
+          ensure
+            engine.close
+          end
+        end
+      end
+    end
+  end
 end

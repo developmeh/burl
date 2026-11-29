@@ -128,4 +128,14 @@ arch_population "CREATE statements in backend/db/schema.sql" "$work/creates"
 shape_schema_comments backend/db/schema.sql "$work/schemacomments"
 arch_rule "schema.sql keeps no comment inside a CREATE statement" "$work/schemacomments"
 
+# Plan 281, ENVSHEBANG: no .nix file writes a `#!/usr/bin/env` shebang
+# into a script, because the build sandbox has no /usr/bin/env (see
+# `shape_env_shebangs`). The baseline's one row,
+# nix/claude-skill/flake-module.nix's `unquoted.sh`, is a file handed to
+# shellcheck, which reads its shebang and never runs it.
+find . -name '*.nix' -not -path './.git/*' | sed 's|^\./||' | sort >"$work/nixfiles"
+arch_population "Nix files" "$work/nixfiles"
+shape_env_shebangs "$work/nixfiles" "$work/envshebangs"
+arch_rule "no nix file writes a usr-bin-env shebang into a script" "$work/envshebangs"
+
 exit "$arch_rc"

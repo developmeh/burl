@@ -2,6 +2,8 @@ require "uuid"
 require "./database"
 require "./notes"
 require "./merkle"
+require "./edge_lists"
+require "./fork_rows"
 require "./sort_key"
 require "./write_transaction"
 require "./device_id"
@@ -242,6 +244,12 @@ module Burl
     # two is what lets burl-ui's frame run.
     ADOPT_CHUNK = 1000
 
+    # For specs only: called with the new fork file's one connection as
+    # soon as the build creates it, before any note is copied, so a spec
+    # can watch the build's writes (`fork_materialise_spec.cr` counts body
+    # writes). Nil, and never set, outside specs.
+    class_property on_create : Proc(DB::Connection, Nil)? = nil
+
     # Home's record of a fork that `.build_only!` made elsewhere: what
     # `.stamp_home!` does, reading the objects from the fork file instead
     # of from memory, and `ADOPT_CHUNK` rows to a transaction with a
@@ -268,11 +276,7 @@ module Burl
           "INSERT OR IGNORE INTO objects (hash, kind, size, body) VALUES (?, ?, ?, ?)", chunk) do |rs|
           [rs.read(Bytes), rs.read(String), rs.read(Int64), rs.read(String)] of DB::Any
         end
-        copy_rows(home, fork,
-          "SELECT parent_hash, seq, child_hash FROM object_edges",
-          "INSERT OR IGNORE INTO object_edges (parent_hash, seq, child_hash) VALUES (?, ?, ?)", chunk) do |rs|
-          [rs.read(Bytes), rs.read(Int64), rs.read(Bytes)] of DB::Any
-        end
+        copy_lists(home, fork, chunk)
         hex = Merkle.hex(root)
         WriteTransaction.open(home.db) do |conn|
           conn.exec("INSERT INTO published_copies (copy_id, fork_root, is_copy, holder) VALUES (?, ?, 0, ?)", copy_id, root, holder)
@@ -282,29 +286,6 @@ module Burl
       ensure
         fork.close
       end
-    end
-
-    private def self.copy_rows(home : Database, fork : Database, select_sql : String, insert_sql : String, chunk : Int32,
-                               & : DB::ResultSet -> Array(DB::Any)) : Nil
-      batch = [] of Array(DB::Any)
-      fork.db.query(select_sql) do |rs|
-        rs.each do
-          batch << (yield rs)
-          if batch.size >= chunk
-            insert_batch(home, insert_sql, batch)
-            Fiber.yield
-          end
-        end
-      end
-      insert_batch(home, insert_sql, batch)
-    end
-
-    private def self.insert_batch(home : Database, sql : String, batch : Array(Array(DB::Any))) : Nil
-      return if batch.empty?
-      WriteTransaction.open(home.db) do |conn|
-        batch.each { |row| conn.exec(sql, args: row) }
-      end
-      batch.clear
     end
 
     # Put the built file at `destination` without replacing anything that
@@ -353,6 +334,7 @@ module Burl
                            collect : Bool = true) : {String, Array(ObjectRow), Array(EdgeRow)}
       fork = Database.create(temp)
       begin
+        on_create.try { |hook| fork.db.using_connection { |conn| hook.call(conn) } }
         ids = {} of Int64 => Int64 # home's note id => the fork's
         WriteTransaction.open(fork.db) do |conn|
           selection.top.each do |note|
@@ -451,8 +433,15 @@ module Burl
     # One note's row, its lines and its live remarks, with every stable id
     # as home has it. A remark somebody removed stays home: it is not
     # shown, and a fork is read by people the remover may not have meant
-    # it for. Writes through `conn` directly, as `Checkout` does: the
-    # body is materialised by the block triggers as the lines land.
+    # it for. Writes through `conn` directly, as `Checkout` does.
+    #
+    # The lines land inside the `blocks_deferred` window, and the body is
+    # materialized once after them, as `Checkout` and `Import` do.
+    # Outside it every block insert re-materializes the whole body and
+    # `notes_fts_au` re-indexes it, so a note costs the square of its
+    # length: a fork of a home with two 2.65 MB notes ran over 12 minutes,
+    # 93% of it here (measured 2026-11-28 with perf on a copy;
+    # `fork_materialise_spec.cr`). A fork is every phone's first sync.
     private def self.copy_note(home : Database, conn : DB::Connection, note : Note,
                                parent_id : Int64?, sort_key : String,
                                own_guidance : Bool) : Int64
@@ -463,6 +452,7 @@ module Burl
         SQL
       id = conn.scalar("SELECT last_insert_rowid()").as(Int64)
 
+      conn.exec "INSERT OR IGNORE INTO blocks_deferred (note_id) VALUES (:id)", id # rule:deferblocks
       home.db.query_all(<<-SQL, note.id, as: {String, String, String?, String}).each do |(ordinal, text, spans, sid)|
         SELECT ordinal, text, rich_spans, stable_id FROM blocks WHERE note_id = :id ORDER BY ordinal
         SQL
@@ -471,6 +461,8 @@ module Burl
           VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
           SQL
       end
+      conn.exec "DELETE FROM blocks_deferred WHERE note_id = :id", id
+      Blocks.new(conn, merkle: Merkle.new(conn)).materialise!(conn, id)
 
       if own_guidance
         home.db.query_all(<<-SQL, note.id, as: {String, String, String?, String}).each do |(ordinal, text, spans, sid)|
@@ -528,9 +520,19 @@ module Burl
     # can use as a base. Their objects would ride the fork to the phone
     # and come home again on the drain. So the checkpoints go, and what
     # only they reached is collected, before home stamps the store.
+    #
+    # Every list is rewritten in full first (ADR-0063, writer rule 6). The
+    # build makes ordinary writes before its rebuild, and a note written
+    # twice there would get a delta of a version nobody will see, which
+    # the rebuild cannot undo: `Merkle#store` keeps an object it already
+    # holds. A delta's base is one of its edges, so the collection would
+    # keep that version alive and send it with the fork. No build path
+    # writes a note twice today (measured 2026-11-28: 0 delta rows in a
+    # 47-note fork without this line), so this guards the next one.
     private def self.keep_only_the_fork_tree(fork : Database) : Nil
       WriteTransaction.open(fork.db) do |conn|
         conn.exec("DELETE FROM merkle_roots WHERE kind = 'checkpoint'")
+        EdgeLists.flatten!(conn)
       end
       fork.merkle.gc!
     end
@@ -617,16 +619,29 @@ module Burl
     # `fork:<copy_id>` pin Save As writes, naming the fork's tree rather
     # than home's, plus that tree's objects so the pin has something to
     # keep. One window, so home never holds the row without the pin.
+    #
+    # A list is written only for a hash home stores no rows for: home may
+    # store it as a delta, and the fork's full list beside it would make it
+    # read as a broken one (ADR-0063). Asked before the objects land,
+    # inside the same window.
     private def self.stamp_home!(home : Database, copy_id : String, root : String,
                                  objects : Array(ObjectRow), edges : Array(EdgeRow),
                                  reason : String? = nil,
                                  holder : String? = nil) : Nil
       WriteTransaction.open(home.db) do |conn|
+        held = Set(String).new
+        edges.each do |(parent, _, _)|
+          key = parent.hexstring
+          next if held.includes?(key)
+          held << key if conn.query_one?("SELECT 1 FROM object_edges WHERE parent_hash = ? LIMIT 1", parent, as: Int64) ||
+                         conn.query_one?("SELECT 1 FROM edge_copies WHERE parent_hash = ? LIMIT 1", parent, as: Int64)
+        end
         objects.each do |(hash, kind, size, body)|
           conn.exec("INSERT OR IGNORE INTO objects (hash, kind, size, body) VALUES (:h, :k, :s, :b)",
             hash, kind, size, body)
         end
         edges.each do |(parent, seq, child)|
+          next if held.includes?(parent.hexstring)
           conn.exec("INSERT OR IGNORE INTO object_edges (parent_hash, seq, child_hash) VALUES (:p, :s, :c)",
             parent, seq, child)
         end

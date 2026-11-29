@@ -57,6 +57,10 @@ private def garbage_v1!(db : Burl::Database) : {String, String}
   blocks.set_text(blocks.of(note.id).first.stable_id, "changed")
   db.save
   db.db.exec("DELETE FROM merkle_roots WHERE kind IN ('checkpoint', 'history')")
+  # Version 2 is stored as a delta of version 1, which keeps version 1
+  # alive as its base (ADR-0063). Stored in full, it leaves version 1 the
+  # garbage these examples collect.
+  db.db.using_connection { |conn| Burl::EdgeLists.flatten!(conn) }
   {v1_note, v1_root}
 end
 

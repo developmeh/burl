@@ -409,16 +409,19 @@ check *COMPONENTS:
       # below reads as a check that does not exist, and a check whose
       # derivation is named unlike its attribute is only named right this
       # way. The quoted builder output nix interleaves starts `<drv>> ` or
-      # `       > `, so the `^` keeps it out, as above.
-      attrs="$(grep -oE "^error: failed to build attribute '[^']+'" "$log" \
-        | sed -E "s|^error: failed to build attribute '||; s|'$||; s|^|    |" | sort -u)"
+      # `       > `, so the `^` keeps it out, as above. The name ends at
+      # the `', build of '` that follows it, not at the next quote, since
+      # a check's name may hold one (`it's` would otherwise print as `it`).
+      attrs="$(grep -E "^error: failed to build attribute '.+', build of '" "$log" \
+        | sed -E "s|^error: failed to build attribute '(.*)', build of '.*$|\1|; s|^|    |" | sort -u)"
       # A check that fails to *evaluate* is never built (the others still
       # are: measured, the four build failures were named beside it); its
       # trace's first frame names it, indented:
       #   … while checking the derivation 'checks.<system>.<name>'
       # `[^ >]+` stands for the ellipsis, so the locale grep runs under
       # cannot change what matches, and is never a quoted builder line's `>`.
-      evals="$(grep -oE "^ +[^ >]+ while checking the derivation '[^']+'" "$log" \
+      # The frame's closing quote ends the line, so the name runs to it.
+      evals="$(grep -oE "^ +[^ >]+ while checking the derivation '.+'$" "$log" \
         | sed -E "s|^.* while checking the derivation '||; s|'$||; s|^|    |" | sort -u)"
       failed="$(grep -oE "^(error: )?(builder for|Cannot build) ./nix/store/[a-z0-9]+-[^']+\.drv" "$log" \
         | sed -E "s|.*/nix/store/[a-z0-9]+-||; s|\.drv$||; s|^|    |" | sort -u)"

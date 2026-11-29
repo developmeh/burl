@@ -1,4 +1,5 @@
 require "http/server"
+require "./timed_server"
 require "http/params"
 require "http/formdata"
 require "json"
@@ -158,8 +159,8 @@ module Burl
       # `/receive` drains, and it is named here in full rather than as a
       # shape, which is the decision #448 is.
       ROUTES = ["/", "/host", "/roots", "/burl", "/file/:hash",
-                Web::SESSION_ROUTE, RECEIVE_ROUTE, Web::IMPORT_LINK_ROUTE, FORK_ROUTE, TITLES_ROUTE, FRESH_ROUTE,
-                SIGNED_NONCE_ROUTE, PAIR_ROUTE, "/pair/:id"]
+                Web::SESSION_ROUTE, RECEIVE_ROUTE, Web::IMPORT_LINK_ROUTE, FORK_ROUTE, TITLES_ROUTE, FRESH_ROUTE, SYNC_ROUTE, SYNC_ACK_ROUTE,
+                SYNC_TREE_ROUTE, SYNC_UP_ROUTE, SYNC_UP_FILE_ROUTE, SIGNED_NONCE_ROUTE, PAIR_ROUTE, "/pair/:id"]
 
       # The 409's body when the notebook being served was replaced on disk
       # and a request was refused for it (`ReplacedRefused`), in the
@@ -197,7 +198,8 @@ module Burl
       # sentence #448's own scoping found could be true of the comment
       # and false of the dispatch at the same time, which a `.size` a
       # spec reads cannot be.
-      NON_GET_ROUTES = [Web::SESSION_ROUTE, RECEIVE_ROUTE, FORK_ROUTE, PAIR_ROUTE]
+      NON_GET_ROUTES = [Web::SESSION_ROUTE, RECEIVE_ROUTE, FORK_ROUTE, PAIR_ROUTE, SYNC_ROUTE, SYNC_ACK_ROUTE, SYNC_TREE_ROUTE,
+                        SYNC_UP_ROUTE, SYNC_UP_FILE_ROUTE]
 
       # What a by-hash request's path starts with. Split out because
       # `/file/<hash>` is matched by prefix where the whole-path routes
@@ -223,6 +225,16 @@ module Burl
       # on a LAN could otherwise be asked to hold: a write route with no
       # cap is a trivial way to fill somebody's disk.
       MAX_RECEIVE_BYTES = 1_073_741_824_i64
+
+      # How long a read on an accepted socket may wait for any bytes before
+      # the host closes the connection (READTIMEOUT, plan 247): twice
+      # `Client::IDLE_TIMEOUT`, the 30 s after which every burl client gives
+      # up on a silent connection itself, per read and per write. So a
+      # client still inside its own limit is never cut off by the host,
+      # and anything silent this long has already been given up by its
+      # sender, or is not a burl client. Per read, so a slow upload that
+      # keeps moving completes (`TimedServer`).
+      READ_TIMEOUT = 60.seconds
 
       # The cookie a browser holds after trading a code for one at
       # `POST /session` -- accepted anywhere `CODE_HEADER`
@@ -370,7 +382,10 @@ module Burl
                      # that shares a scheduler with a window (burl-ui)
                      # passes one; the build holds that thread for as long
                      # as it runs otherwise (plan 1507, BUG syncfreeze).
-                     @fork_exe : String? = nil)
+                     @fork_exe : String? = nil,
+                     # Each accepted socket's per-read limit (`TimedServer`);
+                     # a spec shortens it.
+                     @read_timeout : Time::Span = READ_TIMEOUT)
         raise ArgumentError.new("a mount is empty or looks like /n/name, not #{@mount.inspect}") unless @mount.empty? || @mount.matches?(MOUNT)
         @address = nil
         # One per server, because its tier-1 index is what stops a
@@ -383,7 +398,7 @@ module Burl
         # signature, for home's "Admitted without a code" rows. In memory:
         # "never" after a restart means never since this serve began.
         @signed_seen = {} of String => Time
-        @server = HTTP::Server.new { |context| handle(context) }
+        @server = TimedServer.new(@read_timeout, ->(context : HTTP::Server::Context) { handle(context); nil })
       end
 
       getter mount : String
@@ -496,10 +511,11 @@ module Burl
         # not once per verb.
         if request.method == "POST"
           case path
-          when Web::SESSION_ROUTE then return serve_session_exchange(context)
-          when RECEIVE_ROUTE      then return serve_receive(context)
-          when FORK_ROUTE         then return serve_fork(context)
-          when PAIR_ROUTE         then return serve_pair_request(context)
+          when Web::SESSION_ROUTE                                                             then return serve_session_exchange(context)
+          when RECEIVE_ROUTE                                                                  then return serve_receive(context)
+          when FORK_ROUTE                                                                     then return serve_fork(context)
+          when SYNC_ROUTE, SYNC_ACK_ROUTE, SYNC_TREE_ROUTE, SYNC_UP_ROUTE, SYNC_UP_FILE_ROUTE then return serve_sync_post(context, path)
+          when PAIR_ROUTE                                                                     then return serve_pair_request(context)
           end
         end
 
@@ -524,7 +540,7 @@ module Burl
         return serve_pair_poll(context, path[PAIR_PREFIX.size..]) if path.starts_with?(PAIR_PREFIX)
         return serve_pair_root(context) if path == PAIR_ROUTE
 
-        case admit(context)
+        case admit(context)[0]
         in Admission::Stopped
           return refuse_stopped(context)
         in Admission::Unlinked
@@ -651,7 +667,10 @@ module Burl
       # that the FETCH spends it: a pull that breaks halfway cannot
       # resume on the same link, and getting another one is a click on
       # the serve page.
-      private def admit(context : HTTP::Server::Context) : Admission
+      #
+      # The second value is the signer whose signature verified, and nil
+      # for every other credential; `#admitted_holder` reads it.
+      private def admit(context : HTTP::Server::Context) : {Admission, String?}
         if bearer = bearer_token(context)
           # The two arms are `BEARER_ROUTES`, spelled out per route.
           admitted = case route_of(context.request.path)
@@ -659,25 +678,27 @@ module Burl
                      when "/burl" then @import_tokens.spend?(bearer)
                      else              false
                      end
-          return admitted ? Admission::Admitted : Admission::Denied
+          return {admitted ? Admission::Admitted : Admission::Denied, nil}
         end
-        return Admission::Admitted if session_valid?(context)
+        return {Admission::Admitted, nil} if session_valid?(context)
         if context.request.headers.has_key?(SignedRequest::SIGNER_HEADER)
           # Outside a push this arm covers the empty body only, so a signed
           # request that carries one is refused rather than its body taken
           # unsigned (a POST /fork reads only its query, which is signed).
-          return Admission::Denied if signed_carries_body?(context)
-          case signed_admit(context, SignedRequest::EMPTY_BODY)
-          in Signed::Admitted then return Admission::Admitted
-          in Signed::Refused  then return Admission::Unlinked
-          in Signed::Stopped  then return Admission::Stopped
+          return {Admission::Denied, nil} if signed_carries_body?(context)
+          verdict, signer = signed_admit(context, SignedRequest::EMPTY_BODY)
+          case verdict
+          in Signed::Admitted then return {Admission::Admitted, signer}
+          in Signed::Refused  then return {Admission::Unlinked, nil}
+          in Signed::Stopped  then return {Admission::Stopped, nil}
           end
         end
-        case @gate.admit(context.request.headers[CODE_HEADER]?)
-        in Gate::Verdict::Admitted  then Admission::Admitted
-        in Gate::Verdict::Denied    then Admission::Denied
-        in Gate::Verdict::Throttled then Admission::Throttled
-        end
+        verdict = case @gate.admit(context.request.headers[CODE_HEADER]?)
+                  in Gate::Verdict::Admitted  then Admission::Admitted
+                  in Gate::Verdict::Denied    then Admission::Denied
+                  in Gate::Verdict::Throttled then Admission::Throttled
+                  end
+        {verdict, nil}
       end
 
       # `GET /` (#437): the one route with something to say to a client
@@ -1018,6 +1039,9 @@ module Burl
         context.response.content_type = "application/json"
         context.response.headers[ROOT_HEADER] = @database.merkle.root_hash
         context.response.headers[RECEIVE_HEADER] = @receive_enabled ? "on" : "off"
+        # A home that drains sends by diff says so, so a sender can say what
+        # it will send before it sends it (the Send panel, plan 247 item 7).
+        context.response.headers[SYNC_UP_HEADER] = "on" if @sync_enabled # rule:syncupheader
         JSON.build(context.response) do |json|
           json.object do
             json.field "live", @database.merkle.root_hash
@@ -1205,3 +1229,5 @@ require "./host_pair"
 require "./host_range"
 require "./host_keepalive"
 require "./host_drain"
+require "./host_sync"
+require "./host_sync_up"

@@ -72,6 +72,14 @@
         fileset = ../../claude-mod/hooks;
       };
 
+      # Every .nix file, which only `checks.burl-shape` reads, for its
+      # usr-bin-env shebang rule (plan 281, ENVSHEBANG). Kept out of
+      # `archSrc` for modSrc's reason: a .nix edit moves burl-shape alone.
+      nixSrc = lib.fileset.toSource {
+        root = ../..;
+        fileset = lib.fileset.fileFilter (f: f.hasExt "nix") ../..;
+      };
+
       # `checks.burl-spec-clash`'s producer, built from its one file so
       # that editing a spec reruns the check and not the compile.
       specClashProducer = pkgs.stdenv.mkDerivation {
@@ -151,6 +159,7 @@
         chmod -R u+w src
         cp -r ${modSrc}/claude-mod src/
         chmod -R u+w src
+        cp -r --no-preserve=mode ${nixSrc}/. src/
         bash src/nix/arch/shape-check.sh src
         touch $out
       '';

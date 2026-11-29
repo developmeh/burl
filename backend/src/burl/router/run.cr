@@ -42,9 +42,12 @@ module Burl
       # kernel for one), serves the attached notebooks, says where and
       # with which code, and returns. A bind that fails gives the socket
       # back first.
-      def self.start(bind : String, port : Int32, stdout : IO, hosts : Hosts, service : Service) : Running
+      def self.start(bind : String, port : Int32, stdout : IO, hosts : Hosts, service : Service,
+                     read_timeout : Time::Span = Serve::Host::READ_TIMEOUT) : Running
         service.start
-        server = HTTP::Server.new { |context| hosts.call(context) }
+        # Every accepted socket's reads are bound, as a single host's are
+        # (`Serve::TimedServer`, READTIMEOUT).
+        server = Serve::TimedServer.new(read_timeout, ->(context : HTTP::Server::Context) { hosts.call(context); nil })
         address = begin
           server.bind_tcp(bind, port)
         rescue ex : Socket::BindError

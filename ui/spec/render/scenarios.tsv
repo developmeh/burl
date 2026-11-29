@@ -4740,6 +4740,12 @@ disc-filtered-listed-narrow	file-menu,serve,disc:filtered-listed,disc-hover:none
 # The click during the fetch is the absence control for "rows are inert
 # while a fetch runs": the address must still name the first row.
 disc-pulling	file-menu,serve,disc:lan,disc-hover:none,disc-click:0,type:482913,pull-pin-fetching:13002342:66060288,disc-click:2	4	1280x800
+# A pull by diff, its second state (plan 247, Diff sync review item 6,
+# frame pull-diff-rebuilding.svg): the payload is in, 824.7 KB, and home's
+# copy is being rebuilt here. The row and the button say so, and the bar
+# is full. The click on the third row is the same absence control as
+# disc-pulling's: rows stay inert while the copy is rebuilt.
+disc-pull-rebuilding	file-menu,serve,disc:lan,disc-hover:none,disc-click:0,type:482913,pull-pin-rebuilding:844493,disc-click:2	4	1280x800
 # Plan 412 F3-P2, the send-* frames of REVIEW note 1317 Revision 1, and
 # the as-built states note 1321 ruled on 2026-11-16. Send's check and
 # upload need a host, so `send-pin-<state>` holds each state with none
@@ -4748,14 +4754,15 @@ send-button	file-menu,serve,disc:lan,disc-hover:none	4	1280x800
 send-picker	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,send-pin-related:fork	4	1280x800
 send-picker-plain	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,send-pin-related:plain	4	1280x800
 send-picker-typed	file-menu,serve,disc:lan,disc-hover:none,type:http://10.0.4.12:7373,pull-focus-next,type:482913,send-pin-related:plain	4	1280x800
+send-picker-older	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,send-pin-related:fork-whole	4	1280x800
 # The click on the first row during the upload is the absence control for
 # "rows are inert while a send runs": the address must still name row 1.
-send-sending	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,send-pin-sending:41984:98509,disc-click:0	4	1280x800
+send-sending	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,send-pin-sending:1843:3679,disc-click:0	4	1280x800
 send-merging	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,send-pin-sending:98509:98509	4	1280x800
 send-refused	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,send-pin-refused:403	4	1280x800
 send-refused-code	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,send-pin-refused:401	4	1280x800
 send-offline	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,send-pin-unreachable	4	1280x800
-send-sent	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,send-pin-sent:2	4	1280x800
+send-sent	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,send-pin-sent:2:3679	4	1280x800
 # One transfer at a time: a pull in flight greys Send.
 send-while-pulling	file-menu,serve,disc:lan,disc-hover:none,disc-click:0,type:482913,pull-pin-fetching:13002342:66060288	4	1280x800
 # At 500x300 (frame 08e, Revision 2): the panel opens as master's does,
@@ -8747,6 +8754,10 @@ edge-rules-drift	edge-shader:drift,shader-feature-on,expand-all,down	30	1280x800
 # off here, so its band is gone and today's 1 px line is back. The seed binds the divider alone.
 # No unmuted twin with a golden: that panel draws a live timing, which no golden can hold.
 edge-composition-muted	edge-shader:drift,shader-feature-on,expand-all,down,frame-view-fixture:idle,frame-view-toggle,composition-view,composition-mute:divider:drift	30	1280x800
+# ...and "all on" brings it back (plan 1857's AC for the switch): the same muted divider, then the
+# view's "all on" box clicked, then Escape, so the panel and its live timing are gone and the
+# divider is bent again. `edge-composition-muted` is the control: there it stays straight.
+edge-composition-all-on	edge-shader:drift,shader-feature-on,expand-all,down,frame-view-fixture:idle,frame-view-toggle,composition-view,composition-mute:divider:drift,composition-all-on-click,escape	30	1280x800
 # A panel's border (the help panel's), bound. Its own scenario because the panel covers half
 # the divider, and a covered edge cannot be read for straightness.
 edge-border-drift	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
@@ -8950,6 +8961,11 @@ stamp-picture-gif-added	stamp-stickers,shader-feature-on,expand-all,down,down,do
 stamp-picture-gif-playing	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-place:fire:160:16:perpetual:3,stamp-place-picture:sideeye.gif:112:136:once:3:me_reading_the_diff	22	1280x800
 stamp-picture-gif-rested	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-place:fire:160:16:perpetual:3,stamp-place-picture:sideeye.gif:112:136:once:3:me_reading_the_diff	90	1280x800
 stamp-picture-unenabled	stamp-stickers,shader-feature-untrusted,expand-all,down,down,down,frame:2,stamp-place:fire:160:16:perpetual:3:on_fire,stamp-place-picture:sideeye.gif:112:136:once:3:side_eye	90	1280x800
+# Plan 1857, "Muted picture stickers review for Paul (2026-11-29)", item 1 A: a picture sticker whose
+# composition row is switched off is hidden, caption too, as a muted shader sticker is. The fire
+# beside it stays drawn; stamp-picture-gif-playing is the control, where the picture is drawn. The
+# view is closed with Escape, since its live timing is something no golden can hold.
+stamp-picture-muted	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-place:fire:160:16:perpetual:3,stamp-place-picture:sideeye.gif:112:136:perpetual:3:me_reading_the_diff,frame-view-fixture:idle,frame-view-toggle,composition-view,composition-mute:stamp:picture,escape	22	1280x800
 stamp-caption-shader	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-open,stamp-tile:1,stamp-caption:on_fire,stamp-place-now	30	1280x800
 stamp-picture-name-reserved	edge-shader:picture,stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-place:fire:160:16:perpetual:3,stamp-place-picture:sideeye.gif:112:136:once:3	30	1280x800
 stamp-replay-rested	shader-feature-on,down,frame:2,stamp-place-picture:done.gif:112:80:once:3	70	1280x800

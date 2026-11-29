@@ -1,0 +1,7 @@
+# Plan 1857, muted picture stickers item 1 A: the picture's composition row
+# is off, so the side-eye sticker and its caption are not drawn and it does
+# not play; the fire beside it, still on, is drawn.
+# stamp-picture-gif-playing is the control: there the picture is drawn.
+mode Tree
+stamps fire drawn, picture waiting
+stamp_plays fire playing

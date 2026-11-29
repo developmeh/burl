@@ -118,5 +118,39 @@ export STUB_OUT=/nix/store/res-absent STUB_PIN=ssh-ng://box
 run box-goldens.sh
 is "absent: the run fails" 2 "$rc"
 is "absent: no golden is copied" "" "$(ls "$repo/ui/spec/render/golden")"
+
+# Plan 281, MUTANTNAMES: on the pinned route `nix log` reads nothing, so
+# box-mutant names a kill's examples from the tail nix quotes in the
+# build's own output. The fixture is that block as nix 2.34.8 wrote it for
+# a killed burl-backend-spec (a kept box-mutant log, 2026-11-27), with a
+# second derivation's block after it, whose lines must not be read as the
+# first's.
+cat >"$T/build.log" <<'EOF'
+building '/nix/store/cnfjp4hzjb6kbibz5p01i8wn0ivwiz56-burl-backend-spec.drv'...
+error: Cannot build '/nix/store/cnfjp4hzjb6kbibz5p01i8wn0ivwiz56-burl-backend-spec.drv'.
+       Reason: builder failed with exit code 1.
+       Output paths:
+         /nix/store/4fm1sg5cm7llbk1yflsjrj8jgdaramj4-burl-backend-spec
+       Last 25 log lines:
+       >      # spec/sync_up_spec.cr:462
+       >
+       > 4992 examples, 1 failures, 0 errors, 3 pending
+       >
+       > crystal spec spec/sync_up_spec.cr:447 # the up direction by diff refuses a hash sent twice
+       For full logs, run:
+         nix-store -l /nix/store/cnfjp4hzjb6kbibz5p01i8wn0ivwiz56-burl-backend-spec.drv
+error: Cannot build '/nix/store/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz-burl-other-spec.drv'.
+       Reason: builder failed with exit code 1.
+       Last 25 log lines:
+       > crystal spec spec/other_spec.cr:1 # belongs to the other derivation
+EOF
+tail_of() { (. "$fetch" && nix_tail "$T/build.log" "$1") 2>&1; }
+is "nix_tail: a killed check's quoted lines, unprefixed" \
+  "4992 examples, 1 failures, 0 errors, 3 pending|crystal spec spec/sync_up_spec.cr:447 # the up direction by diff refuses a hash sent twice" \
+  "$(tail_of /nix/store/cnfjp4hzjb6kbibz5p01i8wn0ivwiz56-burl-backend-spec.drv | grep -E 'examples,|crystal spec' | paste -sd '|')"
+is "nix_tail: the next derivation's lines are not read as this one's" "" \
+  "$(tail_of /nix/store/cnfjp4hzjb6kbibz5p01i8wn0ivwiz56-burl-backend-spec.drv | grep other_spec)"
+is "nix_tail: a derivation the log never names reads nothing" "" \
+  "$(tail_of /nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-absent.drv)"
 echo "$ok ok, $notok not ok"
 [ "$notok" = 0 ]

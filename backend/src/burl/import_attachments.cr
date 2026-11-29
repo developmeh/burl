@@ -247,6 +247,72 @@ module Burl
       out
     end
 
+    # Where a drain's arriving attachment bytes come from. A drain from a
+    # copy file reads them out of theirs' attached scratch (`TheirsFile`).
+    # A drain from objects reads them from what the sender sent beside its
+    # objects. Either way they are copied in inside the apply's window.
+    abstract class AttachmentBytes
+      # Theirs' `sqlar` row for `t`, inserted under `note_id`.
+      abstract def copy_sqlar(conn : DB::Connection, note_id : Int64, t : AttachmentRow) : Nil
+
+      # Theirs' shortcut `t`, inserted under `note_id` and naming `origin`.
+      abstract def copy_shortcut(conn : DB::Connection, note_id : Int64, origin : String?, t : AttachmentRow) : Nil
+
+      # Theirs' `files` row for `t` and its chunks, inserted; the new id.
+      abstract def copy_file(conn : DB::Connection, t : AttachmentRow) : Int64
+
+      # Theirs' `sqlar` bytes for `t`, decoded.
+      abstract def sqlar_bytes(conn : DB::Connection, t : AttachmentRow) : Bytes
+
+      # Gives the existing `files` row `file_id`, an absent handle, the
+      # bytes of `t` when this source has them. A file drain leaves the
+      # handle as it is.
+      def fill(conn : DB::Connection, file_id : Int64, t : AttachmentRow) : Nil
+      end
+    end
+
+    # The bytes in theirs' scratch, attached as `theirs`, by theirs' own
+    # row ids (`AttachmentRow#key`).
+    class TheirsFile < AttachmentBytes
+      def copy_sqlar(conn : DB::Connection, note_id : Int64, t : AttachmentRow) : Nil
+        # Copied row to row out of the attached scratch, so the bytes
+        # never pass through this process.
+        conn.exec(<<-SQL, note_id, note_id, t.key)
+          INSERT INTO sqlar (name, note_id, filename, mime_type, mode, mtime, sz, data, content_hash)
+          SELECT 'notes/' || :id || '/' || filename, :note_id, filename, mime_type, mode, mtime,
+                 sz, data, content_hash
+            FROM theirs.sqlar WHERE name = :name
+          SQL
+      end
+
+      def copy_shortcut(conn : DB::Connection, note_id : Int64, origin : String?, t : AttachmentRow) : Nil
+        conn.exec(<<-SQL, note_id, origin, t.key.to_i64)
+          INSERT INTO shortcuts (note_id, filename, external_path, origin)
+          SELECT :note_id, filename, external_path, :origin FROM theirs.shortcuts WHERE id = :id
+          SQL
+      end
+
+      def copy_file(conn : DB::Connection, t : AttachmentRow) : Int64
+        id = conn.scalar(<<-SQL, t.key.to_i64).as(Int64)
+          INSERT INTO files (content_hash, name_hint, mime, size_raw, size_stored, codec)
+          SELECT content_hash, name_hint, mime, size_raw, size_stored, codec
+            FROM theirs.files WHERE id = :id
+          RETURNING id
+          SQL
+        conn.exec(<<-SQL, id, t.key.to_i64)
+          INSERT INTO file_chunks (file_id, seq, data, size_raw)
+          SELECT :file_id, seq, data, size_raw FROM theirs.file_chunks WHERE file_id = :id
+          SQL
+        id
+      end
+
+      def sqlar_bytes(conn : DB::Connection, t : AttachmentRow) : Bytes
+        data, sz = conn.query_one("SELECT data, sz FROM theirs.sqlar WHERE name = :name",
+          t.key, as: {Bytes, Int64})
+        data.size == sz ? data : Attachments.inflate(data)
+      end
+    end
+
     private class Pass
       # What this drain did to attachments, for the preview's count line
       # (ruling 5): every attachment added, replaced, removed or linked, and
@@ -258,6 +324,9 @@ module Burl
 
       # Set by the caller after planning.
       property attachment_origin : String? = nil
+
+      # Where arriving bytes come from; set by the caller from `Prepared`.
+      property byte_source : AttachmentBytes = TheirsFile.new
 
       # The attachments, by note stable id and filename, an older drain
       # skipped. Only these are kept from moving by their absence on one
@@ -478,14 +547,7 @@ module Burl
         @attachment_count += 1
         case t.kind
         in .sqlar?
-          # Copied row to row out of the attached scratch, so the bytes
-          # never pass through this process.
-          @conn.exec(<<-SQL, note_id, note_id, t.key)
-            INSERT INTO sqlar (name, note_id, filename, mime_type, mode, mtime, sz, data, content_hash)
-            SELECT 'notes/' || :id || '/' || filename, :note_id, filename, mime_type, mode, mtime,
-                   sz, data, content_hash
-              FROM theirs.sqlar WHERE name = :name
-            SQL
+          @byte_source.copy_sqlar(@conn, note_id, t)
           @attachment_bytes += t.size
         in .chunked?
           file_id = import_file(t)
@@ -493,10 +555,7 @@ module Burl
             note_id, file_id, t.role
         in .shortcut?
           # Ruling 3: the path, and the machine it points into. No bytes.
-          @conn.exec(<<-SQL, note_id, @attachment_origin, t.key.to_i64)
-            INSERT INTO shortcuts (note_id, filename, external_path, origin)
-            SELECT :note_id, filename, external_path, :origin FROM theirs.shortcuts WHERE id = :id
-            SQL
+          @byte_source.copy_shortcut(@conn, note_id, @attachment_origin, t)
         end
       end
 
@@ -506,18 +565,10 @@ module Burl
       # fill it later (ADR-0038).
       private def import_file(t : AttachmentRow, counted : Bool = true) : Int64
         if id = @conn.query_one?("SELECT id FROM files WHERE content_hash = :h", t.digest, as: Int64)
+          @byte_source.fill(@conn, id, t) if t.present
           return id
         end
-        id = @conn.scalar(<<-SQL, t.key.to_i64).as(Int64)
-          INSERT INTO files (content_hash, name_hint, mime, size_raw, size_stored, codec)
-          SELECT content_hash, name_hint, mime, size_raw, size_stored, codec
-            FROM theirs.files WHERE id = :id
-          RETURNING id
-          SQL
-        @conn.exec(<<-SQL, id, t.key.to_i64)
-          INSERT INTO file_chunks (file_id, seq, data, size_raw)
-          SELECT :file_id, seq, data, size_raw FROM theirs.file_chunks WHERE file_id = :id
-          SQL
+        id = @byte_source.copy_file(@conn, t)
         @attachment_bytes += t.size if counted && t.present
         id
       end
@@ -531,10 +582,7 @@ module Burl
           import_file(t, counted: false)
           return
         end
-        data, sz = @conn.query_one("SELECT data, sz FROM theirs.sqlar WHERE name = :name",
-          t.key, as: {Bytes, Int64})
-        bytes = data.size == sz ? data : Attachments.inflate(data)
-        Attachments.store_file(@conn, t.filename, bytes, t.mime)
+        Attachments.store_file(@conn, t.filename, @byte_source.sqlar_bytes(@conn, t), t.mime)
       end
     end
   end

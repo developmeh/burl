@@ -296,7 +296,7 @@
           bash ${./box-store-spec.sh} ${./box-goldens.sh} ${./box-render.sh} ${./box-fetch.sh} > $TMPDIR/spec.log 2>&1 || rc=$?
           cat $TMPDIR/spec.log
           [ "$rc" = 0 ] || exit 1
-          grep -q '^12 ok, 0 not ok$' $TMPDIR/spec.log
+          grep -q '^15 ok, 0 not ok$' $TMPDIR/spec.log
           touch $out
         '';
 

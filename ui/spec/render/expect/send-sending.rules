@@ -1,4 +1,6 @@
-# Frame send-sending: 41.0 KB of 96.2 KB gone to the second row. The row
+# Frame send-sending: 1.8 KB of 3.6 KB gone to the second row, the counts
+# a send by diff moves (plan 247 item 7, (a); 3,679 bytes, measured on
+# serve_send_spec's fork). The row
 # is tagged "sending" with the count and a bar; the others are greyed;
 # Start and Pull are greyed and "sending..." stands where Send was.
 #
@@ -8,13 +10,13 @@ mode Serve
 send_stage sending
 send_buttons !Start|!Pull|~sending...|!Pair
 send_lines 2
-send_line 0 sending 41.0 KB of 96.2 KB
+send_line 0 sending 1.8 KB of 3.6 KB
 send_line 1 to notes on nixos (ab12), 192.168.1.40:7373
 disc_address http://192.168.1.40:7373
 disc_row 0 look dim
 disc_row 1 look sending
 disc_row 1 tags sending
-disc_row 1 detail 192.168.1.40:7373 · sending: 41.0 KB of 96.2 KB
+disc_row 1 detail 192.168.1.40:7373 · sending: 1.8 KB of 3.6 KB
 disc_row 2 look dim
 region_count panel.serve.disc.bar 1
 region_count panel.serve.caret 0

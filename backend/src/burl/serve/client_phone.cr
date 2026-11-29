@@ -40,16 +40,17 @@ module Burl
       def self.fork(base_url : String, code : Credential, stable_id : String,
                     destination : String, retire : String? = nil,
                     progress : Proc(Int64, Int64, Bool)? = nil, root : String? = nil,
-                    gzip : Bool = false) : Forked
+                    gzip : Bool = false, route : String = Host::FORK_ROUTE, have : String? = nil) : Forked
         query = URI::Params.build do |params|
           params.add "note", stable_id
           retire.try { |copy_id| params.add "retire", copy_id }
           root.try { |hash| params.add "root", hash }
+          have.try { |hash| params.add "have", hash }
         end
         uri = URI.parse(base_url)
         temp = "#{destination}.part"
         File.delete?(temp)
-        target = "#{at(base_url, Host::FORK_ROUTE)}?#{query}"
+        target = "#{at(base_url, route)}?#{query}"
         host = uri.host || raise Error.new("#{base_url} names no host")
         port = uri.port || 80
         request_headers = ask_keepalive(ask_gzip(headers(base_url, code, "POST", target), gzip))
@@ -142,6 +143,27 @@ module Burl
           Title.new(id: row["id"].as_s, parent: row["parent"].as_s?,
             title: row["title"].as_s, count: row["count"].as_i)
         end
+      end
+
+      # Tells home the diff sync payload sent with `copy_id` is applied
+      # (plan 247 slice B, `Host::SYNC_ACK_ROUTE`), so home records what
+      # this phone now holds. A refusal is not an error worth stopping for:
+      # an unrecorded payload is only sent again.
+      def self.sync_ack(base_url : String, code : Credential, stable_id : String, copy_id : String) : Bool
+        query = URI::Params.build do |params|
+          params.add "note", stable_id
+          params.add "copy", copy_id
+        end
+        uri = URI.parse(base_url)
+        target = "#{at(base_url, Host::SYNC_ACK_ROUTE)}?#{query}"
+        response = silent_is_unreachable(base_url) do
+          HTTP::Client.new(uri) do |http|
+            http.connect_timeout = CONNECT_TIMEOUT
+            bound(http)
+            http.post(target, headers: headers(base_url, code, "POST", target))
+          end
+        end
+        response.success?
       end
     end
   end

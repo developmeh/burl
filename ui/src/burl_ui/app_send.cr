@@ -60,6 +60,14 @@ module Burl
       # known only once it is taken, at Send now, and replaces this as the
       # progress total.
       @send_size : Int64 = 0
+      # Whether the host drains a send by diff (`Roots#sync_up`), learned at
+      # the check, and the roots it names that this notebook holds, which
+      # the diff leaves out. Paul's answer to Diff sync review item 7 on
+      # plan 247, (a): such a send says it sends the notebook's changes,
+      # with no size until it sends, and counts the changes while it does.
+      # An older host is sent the whole file, with today's words.
+      @send_by_diff : Bool = false
+      @send_held = [] of String
       # The transfer in flight. `@send_done` is set last by the fiber, so
       # a frame that sees it can trust the fields above it.
       @send_url : String = ""
@@ -123,6 +131,8 @@ module Burl
           @send_from_here = send_from_here?(answer)
           @send_target = disc_send_target(url)
           @send_size = File.size(@db.path)
+          @send_by_diff = answer.sync_up
+          @send_held = answer.roots.map(&.hash).uniq!.select { |hash| @db.merkle.object_kind(hash) }
           @send_checked_url = @pull_url_field.text
           @send_checked_code = @pull_code_field.text
           @send_checked_db = @db.path
@@ -163,6 +173,8 @@ module Burl
         flush_body! if @body_autosaver.dirty?
         db = @db
         name = disc_pull_name
+        by_diff = @send_by_diff
+        held = @send_held
         @send_url = url
         @send_bytes = 0
         @send_total = @send_size
@@ -174,23 +186,30 @@ module Burl
         @send_stage = "sending"
         spawn do
           snapshot = File.tempname("burl-send", ".burl")
+          progress = ->(so_far : Int64, total : Int64) do
+            @send_bytes = so_far
+            @send_total = total
+            # The hook is the yield point, for `app_pull.cr`'s reason:
+            # a socket that never blocks would starve the frame loop.
+            Fiber.yield
+            nil
+          end
           begin
             # VACUUM INTO is one blocking call, so the window stops drawing
             # while it runs: about 1.1 s for this repo's 260 MB burl.burl
             # (burl-support, measured 2026-11-16). Sleeping first lets a
             # frame show the send started before that pause.
             sleep SEND_FRAME_FIRST
-            db.publish_snapshot_to(snapshot)
-            @send_total = File.size(snapshot)
-            @send_sent = Burl::Serve::Client.send(url, code, snapshot,
-              progress: ->(so_far : Int64, total : Int64) do
-                @send_bytes = so_far
-                @send_total = total
-                # The hook is the yield point, for `app_pull.cr`'s reason:
-                # a socket that never blocks would starve the frame loop.
-                Fiber.yield
-                nil
-              end)
+            # By diff when the host said it takes one: the counts are the
+            # changes'. Nil (a refused drain, say) sends the whole file.
+            sent = by_diff ? Burl::Serve::Client.send_up(url, code, db, held, progress: progress) : nil # rule:panelup
+            unless sent
+              @send_bytes = 0
+              db.publish_snapshot_to(snapshot)
+              @send_total = File.size(snapshot)
+              sent = Burl::Serve::Client.send(url, code, snapshot, progress: progress)
+            end
+            @send_sent = sent
             Burl::Serve::RecentHosts.record!(url, name)
             # A signed send home answered and merged: green for that host
             # key here.
@@ -290,7 +309,12 @@ module Burl
         if fingerprint = @send_fingerprint
           row = draw_send_wrapped("host #{fingerprint} (#{@send_verdict})", left, row, text_w, Palette.muted)
         end
-        what = "sends #{File.basename(@db.path)}, #{Footer.human_size(@send_size)}"
+        # Item 7 (a): no size for a send by diff until it sends.
+        what = if @send_by_diff # rule:panelchanges
+                 "sends #{File.basename(@db.path)}'s changes"
+               else
+                 "sends #{File.basename(@db.path)}, #{Footer.human_size(@send_size)}"
+               end
         what += " to \"#{@send_target}\"" if @send_target
         draw_send_wrapped(what, left, row, text_w, Palette.muted)
       end
@@ -345,20 +369,24 @@ module Burl
       private def run_send_pin(rest : String) : Nil
         kind, _, arg = rest.partition(':')
         case kind
-        when "related" then pin_send_related!(arg == "fork")
+        when "related" then pin_send_related!(arg.starts_with?("fork"), by_diff: !arg.ends_with?("-whole"))
         when "sending"
           bytes, _, total = arg.partition(':')
           pin_send_sending!(bytes.to_i64, total.to_i64)
         when "refused"     then pin_send_refused!(arg.to_i)
         when "unreachable" then pin_send_unreachable!
-        when "sent"        then pin_send_sent!(arg.to_i)
-        else                    raise "no send pin #{rest.inspect}"
+        when "sent"
+          conflicts, _, bytes = arg.partition(':')
+          pin_send_sent!(conflicts.to_i, bytes.empty? ? nil : bytes.to_i64)
+        else raise "no send pin #{rest.inspect}"
         end
       end
 
       # `send-pin-related:<fork|plain>`: the check's answer, as a real host
       # would give it for this notebook.
-      def pin_send_related!(fork : Bool) : Nil
+      # `:fork-whole` is an older host, which takes the whole file (item 7).
+      def pin_send_related!(fork : Bool, by_diff : Bool = true) : Nil
+        @send_by_diff = by_diff
         retire_pull_check!
         @send_shared = 1
         @send_base = "9f3c1a7be20d44"
@@ -407,9 +435,11 @@ module Burl
       end
 
       # `send-pin-sent:<conflicts>`: the host's answer to a send that landed.
-      def pin_send_sent!(conflicts : Int32) : Nil
+      # `:<conflicts>:<bytes>` gives the bytes a send by diff moved; without
+      # them, the notebook's size on disk, as the whole file's.
+      def pin_send_sent!(conflicts : Int32, bytes : Int64? = nil) : Nil
         @send_stage = "ask"
-        @send_note = Burl::Serve::Client::Sent.new(bytes: File.size(@db.path), nothing_to_do: false,
+        @send_note = Burl::Serve::Client::Sent.new(bytes: bytes || File.size(@db.path), nothing_to_do: false,
           detail: nil, import_id: "7c1e", conflict_count: conflicts, reorders_declined: 0).line
       end
 

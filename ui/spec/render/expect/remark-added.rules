@@ -9,5 +9,5 @@ remarked_lines 2
 region body.remark_add 432 250 608 22
 region_count body.remark_editor 0
 region body.caret 555 294 2 22
-footer_file scenario.burl - 446.1 KB - 6 notes - 2 remarked lines
+footer_file scenario.burl - 462.1 KB - 6 notes - 2 remarked lines
 footer_save unsaved - autosave in 5s

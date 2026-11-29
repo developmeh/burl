@@ -59,7 +59,10 @@ module Burl
       # with `Fork::SERVED_REASON`, and streamed back with its copy id and
       # digest. The file is unlinked once open, as `/burl`'s snapshot is.
       private def serve_fork(context : HTTP::Server::Context) : Nil
-        return unless admitted?(context)
+        # Who this fork is for (ADR-0059 section 6): the signer whose signature
+        # admitted the request, and `code` for any other credential -- never
+        # the X-Burl-Signer header itself (the break pass on 34d819f14, F2).
+        holder = admitted_holder(context) || return
         return refuse(context, 403, "forking is disabled on this host") unless @forks_enabled
 
         params = context.request.query_params
@@ -68,10 +71,6 @@ module Burl
         note_id = Notes.new(@database.db).resolve_stable_id(stable_id)
         return refuse(context, 404, "no note #{stable_id} on this host") unless note_id
 
-        # Who this fork is for (ADR-0059 section 6): the signer, when the request
-        # was admitted by its signature (an admitted request carrying the
-        # header was), and `code` for a caller a code admitted.
-        holder = context.request.headers[SignedRequest::SIGNER_HEADER]? || Fork::CODE_HOLDER
         # `root=` (F5-A): the root of the copy being retired, from a phone
         # that sent nothing because nothing waited; `Fork.retire!` checks it
         # against home's own record of that fork's base.
@@ -90,54 +89,68 @@ module Burl
             return refuse(context, 409, ex.message || "the fork could not be written")
           end
 
-          opened = File.open(path, "rb")
-          begin
-            File.delete(path)
-            sum = Digest::SHA256.new
-            buffer = Bytes.new(64 * 1024)
-            hashed = 0_i64
-            while (read = opened.read(buffer)) > 0
-              sum.update(buffer[0, read])
-              # A file read does not yield, and hashing 80 MB is a few
-              # tenths of a second on burl-ui's frame thread.
-              hashed += read
-              Fiber.yield if (hashed // buffer.size) % 64 == 0
-            end
-            opened.rewind
-          rescue ex
-            opened.close
-            raise ex
-          end
+          opened, sum = spooled(path)
           {made, opened, sum}
         end
+        deliver_spooled(context, FORK_ROUTE, stable_id, result, file, digest, retired)
+      end
+
+      # Opens the file at `path`, unlinks it (the open handle keeps it), and
+      # hashes it, yielding the fiber as it goes: a file read does not
+      # yield, and hashing 80 MB is a few tenths of a second on burl-ui's
+      # frame thread. The handle comes back rewound.
+      private def spooled(path : String) : {File, Digest::SHA256}
+        opened = File.open(path, "rb")
         begin
-          response = context.response
-          response.headers[COPY_HEADER] = result.copy_id
-          response.headers[DIGEST_HEADER] = digest.final.hexstring
-          if pair = retired
-            response.headers[RETIRED_HEADER] = "#{pair[0]} #{pair[1].message}"
+          File.delete(path)
+          sum = Digest::SHA256.new
+          buffer = Bytes.new(64 * 1024)
+          hashed = 0_i64
+          while (read = opened.read(buffer)) > 0
+            sum.update(buffer[0, read])
+            hashed += read
+            Fiber.yield if (hashed // buffer.size) % 64 == 0
           end
-          response.content_type = "application/octet-stream"
-          begin
-            # Gzipped for a client that accepts it (plan 247, WIRECOMPRESS).
-            # The digest above names the raw fork either way.
-            encoded_body(context, file.size, gzip_accepted?(context.request)) do |sink|
-              ForkDelivery.copy(file, sink)
-            end
-          rescue ex : ForkDelivery::Short
-            forget_undelivered(result.copy_id, ex.written, file.size)
-            raise ex.cause || ex
-          rescue ex : IO::Error | HTTP::Server::ClientError
-            # Every raw byte was read but the gzip trailer did not leave,
-            # so the body is not whole and no device has the fork.
-            forget_undelivered(result.copy_id, file.size - 1, file.size)
-            raise ex
-          end
-          log("200 #{FORK_ROUTE} #{stable_id} -> #{result.copy_id}" +
-              (retired ? ", retire #{retired[0]}: #{retired[1].message}" : ""))
-        ensure
-          file.close
+          opened.rewind
+        rescue ex
+          opened.close
+          raise ex
         end
+        {opened, sum}
+      end
+
+      # Streams a spooled file to the client with the fork's copy id, the
+      # file's digest and what `retire=` did, and forgets the fork when the
+      # download breaks short (`/fork`, and `/sync`'s payload).
+      private def deliver_spooled(context : HTTP::Server::Context, route : String, stable_id : String,
+                                  result : Fork::Result, file : File, digest : Digest::SHA256,
+                                  retired : {String, Fork::Retired}?) : Nil
+        response = context.response
+        response.headers[COPY_HEADER] = result.copy_id
+        response.headers[DIGEST_HEADER] = digest.final.hexstring
+        if pair = retired
+          response.headers[RETIRED_HEADER] = "#{pair[0]} #{pair[1].message}"
+        end
+        response.content_type = "application/octet-stream"
+        begin
+          # Gzipped for a client that accepts it (plan 247, WIRECOMPRESS).
+          # The digest above names the raw file either way.
+          encoded_body(context, file.size, gzip_accepted?(context.request)) do |sink|
+            ForkDelivery.copy(file, sink)
+          end
+        rescue ex : ForkDelivery::Short
+          forget_undelivered(result.copy_id, ex.written, file.size)
+          raise ex.cause || ex
+        rescue ex : IO::Error | HTTP::Server::ClientError
+          # Every raw byte was read but the gzip trailer did not leave,
+          # so the body is not whole and no device has the fork.
+          forget_undelivered(result.copy_id, file.size - 1, file.size)
+          raise ex
+        end
+        log("200 #{route} #{stable_id} -> #{result.copy_id}" +
+            (retired ? ", retire #{retired[0]}: #{retired[1].message}" : ""))
+      ensure
+        file.close
       end
 
       # A fork whose body the phone hung up on, part-way (plan 1507,

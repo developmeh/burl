@@ -72,6 +72,9 @@ private def with_host_serving(served : Bytes, &)
         gate = Burl::Serve::Gate.new
         host = NonNotebookHost.new(theirs, gate, log: nil)
         host.served = served
+        # Answers `/sync/tree` as an older host does, so `pull` downloads
+        # the `/burl` this host serves instead of pulling by diff.
+        host.sync_enabled = false
         host.bind("127.0.0.1", 0)
         spawn { host.listen }
         Fiber.yield

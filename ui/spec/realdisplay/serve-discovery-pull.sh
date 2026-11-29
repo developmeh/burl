@@ -204,10 +204,12 @@ WIN_W="$(mf '$j->{window}{w}')"; WIN_H="$(mf '$j->{window}{h}')"
 read -r rx ry rw rh <<<"$ROW"
 CLICK_X=$((rx + rw / 2)); CLICK_Y=$((ry + rh / 2))
 read -r px py pw ph <<<"$PANEL"
-# `draw_serve_buttons`: two halves under the band, padded 10, 28 high,
-# Pull on the right.
-half=$(((pw - 20 - 10) / 2))
-PULL_X=$((px + 10 + half + 10 + half / 2)); PULL_Y=$((py + ph - 10 - 14))
+# `draw_serve_buttons`: four equal parts under the band (Start, Pull,
+# Send, Pair), padded 10, 28 high, Pull the second. Measured off the
+# disc-pulling golden: Pull's label spans x 538-636 in a panel at x 419,
+# 442 wide.
+quarter=$(((pw - 20 - 3 * 10) / 4))
+PULL_X=$((px + 10 + quarter + 10 + quarter / 2)); PULL_Y=$((py + ph - 10 - 14))
 rd_note "row at $ROW, clicked at ($CLICK_X,$CLICK_Y); panel at $PANEL, Pull at ($PULL_X,$PULL_Y); window ${WIN_W}x${WIN_H}"
 
 # Asserted before the first click of every later launch: the window is
@@ -290,9 +292,14 @@ sleep 2
 rd_shot after_fetch
 rd_check "4 and the fetch ended without a refusal" no "$(rd_count_red after_fetch)"
 quit_app
-sent="$(sed -n 's/^burl-serve: 200 \/burl (\([0-9]*\) bytes)$/\1/p' "$OUT/b/serve.log" | tail -n 1)"
-rd_check_eq "4 B answered the fetch, and the copy is every byte of it" "${sent:-<no 200 /burl>}" \
-  "$(stat -c %s "${pulled:-/nonexistent}" 2>/dev/null)"
+# A pull by diff (plan 247 slice B, Diff sync review item 6): B sends only
+# what A lacks, over /sync/tree, never its whole /burl, and A rebuilds B's
+# copy under .pulls. A rebuilt copy names the B roots it brings in
+# `sync_peer_roots` under the scope `pulled:*` (`SyncExchange::PULLED_SCOPE`).
+rd_check_eq "4 B answered the fetch by diff" 1 "$(command grep -c '^burl-serve: 200 /sync/tree ' "$OUT/b/serve.log")"
+rd_check_eq "4 and never sent its whole snapshot" 0 "$(command grep -c '^burl-serve: 200 /burl' "$OUT/b/serve.log")"
+marked="$(sqlite3 "file:${pulled:-/nonexistent}?mode=ro" "SELECT COUNT(*) > 0 FROM sync_peer_roots WHERE scope = 'pulled:*'" 2>&1)"
+rd_check_eq "4 the copy is a rebuilt one" 1 "$marked"
 # The merge preview opens only when the copy brings something, and this
 # one is the same notebook: `preview_copy!` says "no changes" and the
 # panel stays up. So the mode is Serve, and the preview is not this

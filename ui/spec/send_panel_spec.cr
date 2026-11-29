@@ -29,6 +29,10 @@ class Burl::UI::App
     @send_from_here
   end
 
+  def usp_send_by_diff : Bool
+    @send_by_diff
+  end
+
   def usp_pull_stage : String
     @pull_stage
   end
@@ -131,6 +135,34 @@ private def usp_fork_app(home : Burl::Database, plan : Burl::Note, &)
 end
 
 describe "the Serve panel's Send (plan 412 F3-P2)" do
+  # Plan 247, Diff sync review item 7 (Paul: (a)). Predicted: a host that
+  # takes a send by diff says so on /roots, and the panel sends it the
+  # changes, a fraction of the file, and the note arrives; a host that
+  # does not is sent the whole file, and the note arrives there too.
+  it "sends by diff to a host that takes one, and the whole file to one that does not" do
+    {true, false}.each do |by_diff|
+      usp_home do |home, host, gate, plan|
+        host.sync_enabled = by_diff
+        usp_fork_app(home, plan) do |app, fork, _made|
+          app.usp_fields!(host.base_url, gate.code)
+          app.send_check!
+          app.usp_send_error.should be_nil
+          app.usp_send_by_diff.should eq(by_diff)
+          app.send_now!
+          app.usp_finish_send!
+          app.usp_send_error.should be_nil
+          usp_title(home, "Made in the fork").should_not be_nil
+          sent = app.usp_send_note.not_nil!.match(/sent (\d+) bytes/).not_nil![1].to_i64
+          if by_diff
+            sent.should be < File.size(fork.path) // 4
+          else
+            sent.should be > File.size(fork.path) // 2
+          end
+        end
+      end
+    end
+  end
+
   it "checks, then sends a fork home, and says what the host did" do
     usp_home do |home, host, gate, plan|
       usp_fork_app(home, plan) do |app, _fork, _made|

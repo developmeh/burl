@@ -95,7 +95,13 @@ module Burl
     # proportional to object *bodies* on a block-heavy file — they
     # outweighed them by 4.6x, and a report that hid them would hide the
     # thing that kept the compaction gate from firing for months.
+    #
+    # A count of rows, not of list entries: a list stored as a delta has
+    # a base row and its added children here, and its copied runs in
+    # `edge_copies` (ADR-0063). Neither figure sums the lists.
     getter object_edges : Int64
+    # `edge_copies` rows: the copied runs of lists stored as deltas.
+    getter edge_copies : Int64
     # Pages SQLite has freed and kept: `Database#reclaimable_bytes`.
     getter freelist_bytes : Int64
     # Unreachable Merkle objects and their edges: `Database#garbage_bytes`.
@@ -208,7 +214,8 @@ module Burl
                    @dangling_references = [] of DanglingReference,
                    @dangling_rows = 0_i64,
                    @compact_size_bytes = Database::COMPACT_SIZE_BYTES,
-                   @compaction_rule : String? = nil)
+                   @compaction_rule : String? = nil,
+                   @edge_copies = 0_i64)
     end
 
     # The SQLite database proper: what `Database#save` truncates the file
@@ -264,6 +271,7 @@ module Burl
         objects: objects_by_kind(db),
         roots: roots_by_kind(db),
         object_edges: db.scalar("SELECT count(*) FROM object_edges").as(Int64),
+        edge_copies: edge_copies_of(db),
         freelist_bytes: database.reclaimable_bytes,
         garbage_bytes: database.garbage_bytes,
         needs_compaction: database.needs_compaction?,
@@ -286,21 +294,37 @@ module Burl
     # has none to give, and each of its lines counts. With them, the
     # number of rows (`#dangling_rows`), from the same one pass: the
     # check is a walk of the whole file.
-    def self.dangling_references_of(db : DB::Database) : {Array(DanglingReference), Int64}
+    #
+    # `except` names tables to leave out: the check then runs table by
+    # table over the rest, which is the same answer for them. `Import`
+    # leaves out the edge tables, for the reason written at its call.
+    def self.dangling_references_of(db : DB::Database,
+                                    except : Array(String) = [] of String) : {Array(DanglingReference), Int64}
       rowids = Hash({String, String}, Set(Int64)).new { |h, k| h[k] = Set(Int64).new }
       keyless = Hash({String, String}, Int64).new(0_i64)
       rows = Set({String, Int64}).new
-      db.query("PRAGMA foreign_key_check") do |rs|
-        rs.each do
-          table = rs.read(String)
-          rowid = rs.read(Int64?)
-          parent = rs.read(String)
-          rs.read # which of the table's foreign keys
-          if rowid
-            rowids[{table, parent}] << rowid
-            rows << {table, rowid}
-          else
-            keyless[{table, parent}] += 1
+      checks =
+        if except.empty?
+          ["PRAGMA foreign_key_check"]
+        else
+          db.query_all("SELECT DISTINCT m.name FROM sqlite_schema m, pragma_foreign_key_list(m.name) f " \
+                       "WHERE m.type = 'table' ORDER BY m.name", as: String)
+            .reject { |table| except.includes?(table) }
+            .map { |table| %(PRAGMA foreign_key_check("#{table.gsub('"', "\"\"")}")) }
+        end
+      checks.each do |check|
+        db.query(check) do |rs|
+          rs.each do
+            table = rs.read(String)
+            rowid = rs.read(Int64?)
+            parent = rs.read(String)
+            rs.read # which of the table's foreign keys
+            if rowid
+              rowids[{table, parent}] << rowid
+              rows << {table, rowid}
+            else
+              keyless[{table, parent}] += 1
+            end
           end
         end
       end
@@ -318,6 +342,13 @@ module Burl
         title = database.db.query_one?("SELECT title FROM notes WHERE id = ?", row.note_id, as: String) || next
         UnreadableNote.new(row.note_id, title, Merkle.unreadable_note_sentence(row.note_id, title, form), reason, form)
       end
+    end
+
+    # Zero when the table is absent, as on a v37 file read without being
+    # migrated.
+    private def self.edge_copies_of(db : DB::Database) : Int64
+      return 0_i64 unless db.query_one?("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'edge_copies'", as: Int64)
+      db.scalar("SELECT count(*) FROM edge_copies").as(Int64)
     end
 
     # `COALESCE`, because `SUM` over a group SQLite found no rows for is

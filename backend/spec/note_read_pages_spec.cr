@@ -148,6 +148,10 @@ describe "burl_note_read in pages while a person writes (PAGESTITCH)" do
       began = first["hash"].as_s
       ps_person_inserts!(notes, id)
       db.save
+      # The person's version is stored as a delta of the one page 1 came
+      # from, which keeps that one alive as its base (ADR-0063). Stored in
+      # full, it leaves nothing holding it, as a later full list would.
+      db.db.using_connection { |conn| Burl::EdgeLists.flatten!(conn) }
       db.compact!(history_keep: 0, history_max_age_days: 0, checkpoint_dense_hours: 0,
         checkpoint_daily_keep_days: 0, checkpoint_monthly_keep_days: 0, consumed_keep_days: 0)
       # The fixture fired: the version page 1 came from is gone.
