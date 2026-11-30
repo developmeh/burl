@@ -1005,6 +1005,20 @@ module Burl
       end
     end
 
+    # The bytes of any attachment in this file whose content hash is
+    # `hash`, wherever it is attached: a tier-1 row first, then a chunked
+    # file. Nil when no row holds them. Both the diff sync's switch and a
+    # revert's attachments pass look for bytes this way.
+    def self.local_bytes(conn, hash : String) : Bytes?
+      if name = conn.query_one?("SELECT name FROM sqlar WHERE content_hash = ? LIMIT 1", hash, as: String)
+        return Attachments.new(conn).sqlar_bytes?(name)
+      end
+      if file_id = conn.query_one?("SELECT id FROM files WHERE content_hash = ? LIMIT 1", hash, as: Int64)
+        return Attachments.file_bytes?(conn, file_id)
+      end
+      nil
+    end
+
     # A tier-1 blob by name, whole, or nil if the row has since gone.
     def sqlar_bytes?(name : String) : Bytes?
       row = sqlar_row?(name)
@@ -1258,3 +1272,4 @@ module Burl
 end
 
 require "./attachment_names"
+require "./attachments_keep"

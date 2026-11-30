@@ -108,6 +108,27 @@ module Burl
       of(note_id).map(&.text).join("\n")
     end
 
+    # Puts `lines` back exactly as they were, `stable_id` and `ordinal`
+    # included -- what `Notes#restore` needs so that undoing a delete
+    # gives back guidance that hashes to what it hashed to before.
+    # `guidance_acceptance` is keyed by that hash and has no foreign key,
+    # so it survived the delete, and a byte-identical restore is accepted
+    # again without anyone being asked. `#set` is the wrong call here: it
+    # mints ids.
+    #
+    # Rows only, no rehash: the caller holds the window and touches the
+    # note once, which hashes the guidance with the body.
+    def restore_all(note_id : Int64, lines : Array(Line)) : Nil
+      WriteTransaction.open(@db) do |conn|
+        lines.each do |line|
+          conn.exec(<<-SQL, note_id, line.ordinal, line.text, line.rich_spans, line.stable_id)
+            INSERT INTO guidance_blocks (note_id, ordinal, text, rich_spans, stable_id)
+            VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
+            SQL
+        end
+      end
+    end
+
     # Replace a note's guidance with `lines`, keeping the identity of
     # every line it keeps. Both writers a person or agent can reach call
     # this: `burl_guidance_write` and the guidance editor.

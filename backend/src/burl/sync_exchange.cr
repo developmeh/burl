@@ -320,19 +320,13 @@ module Burl
 
     # The bytes of any attachment on this side whose content hash is `hash`.
     private def self.local_bytes(db : Database, hash : String) : Bytes?
-      if name = db.db.query_one?("SELECT name FROM sqlar WHERE content_hash = ? LIMIT 1", hash, as: String)
-        return Attachments.new(db.db).sqlar_bytes?(name)
-      end
-      if file_id = db.db.query_one?("SELECT id FROM files WHERE content_hash = ? LIMIT 1", hash, as: Int64)
-        return Attachments.file_bytes?(db.db, file_id)
-      end
-      nil
+      Attachments.local_bytes(db.db, hash)
     end
 
     # An attachment's content hash as stored: `sqlar.content_hash` for a
     # tier-1 row, `files.content_hash` for a chunked one. Both are the
     # SHA-256 of the bytes, which is what a note's hash covers.
-    private def self.stored_hash(db, a : Attachment) : String
+    def self.stored_hash(db, a : Attachment) : String
       hash = if a.kind.sqlar?
                db.query_one?("SELECT content_hash FROM sqlar WHERE name = ?", a.sqlar_name, as: String)
              elsif file_id = a.file_id

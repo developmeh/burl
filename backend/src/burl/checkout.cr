@@ -75,15 +75,19 @@ module Burl
     # name of the `'history'` root retained for the tree it replaced.
     def self.revert!(db : Database, name : String,
                      device : String = DeviceId.current) : String
-      revert!(db, name, device) { }
+      revert!(db, name, device, attachments: true) { }
     end
 
     # The same, with `before_rebuild` run inside the window after the rows
     # are rewritten and before the tree is rebuilt and compared. The diff
     # sync's live switch (plan 247 slice B, `SyncExchange.switch!`) puts a
     # note's attachments there, since the rebuilt hash covers them and the
-    # row pass above does not write them.
+    # row pass above does not write them. Such a caller leaves `attachments`
+    # false, because its own hook runs after the rows and would meet a
+    # refusal here for bytes it is about to bring; `Checkout.revert!(db, name)`
+    # passes true, and then the checkout restores them itself.
     def self.revert!(db : Database, name : String, device : String,
+                     attachments : Bool = false,
                      &before_rebuild : DB::Connection -> Nil) : String
       merkle = db.merkle
       raise Error.new("cannot revert to the live root") if name == Merkle::LIVE_ROOT
@@ -110,7 +114,7 @@ module Burl
         # retention above stays outside this window, and #438's argument
         # for that survives #480 -- see the note on `#retain!` there.
         WriteTransaction.open(db.db) do |conn|
-          apply!(conn, target, device)
+          apply!(conn, target, device, attachments)
           before_rebuild.call(conn)
           store = Merkle.new(conn)
           rebuilt = store.rebuild!
@@ -371,7 +375,7 @@ module Burl
     end
 
     private def self.apply!(conn : DB::Connection, target : String,
-                            device : String) : Nil
+                            device : String, attachments : Bool = false) : Nil
       pass = Pass.new(conn, device)
 
       # Upsert the whole target tree, parents before children so a fresh
@@ -380,6 +384,13 @@ module Burl
       # has to be re-parented *before* that parent's cascade could take
       # it along.
       pass.store.root_children(target).each { |child| upsert(pass, child, nil) }
+
+      # What each rewritten note's attachments have to become, and the
+      # bytes it takes to get there, read now: the extinct notes below
+      # still hold rows the bytes may live in, and their cascade takes
+      # them. A file whose bytes are nowhere in this file refuses the
+      # whole checkout here, naming it, rather than at the hash gate.
+      attach = attachments ? plan_attachments(pass) : [] of AttachPlan
 
       # Only now are the extinct notes safe to drop: every survivor's
       # parent_id points into the target tree, so a cascade can only
@@ -473,6 +484,11 @@ module Burl
         end
       end
 
+      # Attachments, over the same population for the same reason: they
+      # are inside the note hash, and a re-created note's rows went with
+      # the cascade. Modelled on `SyncExchange.match_attachments!`.
+      write_attachments!(conn, attach)
+
       # Correct only while `apply!` has exactly one caller, `revert!`,
       # whose whole job is to make the file *be* the target: the DELETE
       # inside has no WHERE. A second caller -- a drain, a partial
@@ -480,6 +496,113 @@ module Burl
       # and should not; measured 2026-09-08, `import.cr` names this
       # method only in comments.
       restore_settings(conn, pass, target)
+    end
+
+    # One note's attachments, set against what its rows hold now.
+    private record AttachPlan,
+      id : Int64,
+      drop_sqlar : Array(String),
+      drop_files : Array(Int64),
+      drop_shortcuts : Array(Int64),
+      add : Array({String, String?, Bytes}),
+      add_shortcuts : Array({String, String, String?})
+
+    # The attachments pass's plan for every note in `pass.rewrite`, or a
+    # `Checkout::Error` naming each file the target lists whose bytes (or,
+    # for a shortcut, whose row to copy) are not in this file. Writes
+    # nothing. A note whose rows already match plans nothing.
+    private def self.plan_attachments(pass : Pass) : Array(AttachPlan)
+      found = {} of String => Bytes?
+      missing = [] of String
+      plans = [] of AttachPlan
+      pass.rewrite.each do |(id, note)|
+        if plan = plan_note_attachments(pass.conn, id, note, found, missing)
+          plans << plan
+        end
+      end
+      unless missing.empty?
+        raise Error.new("attachments the checkout cannot restore, their bytes are not in this file -- rolled back:\n" +
+                        missing.join("\n"))
+      end
+      plans
+    end
+
+    # One note's plan, nil when its rows already match. `found` caches the
+    # bytes looked up by content hash; `missing` collects what is gone.
+    private def self.plan_note_attachments(conn : DB::Connection, id : Int64, note : Merkle::NoteObject,
+                                           found : Hash(String, Bytes?), missing : Array(String)) : AttachPlan?
+      attachments = Attachments.new(conn)
+      sqlar_keys = Set({String, String?, String}).new
+      linked_keys = Set(String).new
+      drop_sqlar = [] of String
+      drop_files = [] of Int64
+      drop_shortcuts = [] of Int64
+      add = [] of {String, String?, Bytes}
+      add_shortcuts = [] of {String, String, String?}
+
+      wanted_files = note.attached.files.map { |f| {f.filename, f.mime, f.content_hash} }
+      wanted_linked = note.attached.linked.map(&.content_hash).to_set
+      wanted_shortcuts = note.attached.shortcuts.map(&.filename)
+      have_shortcuts = Set(String).new
+
+      attachments.list(id).each do |a|
+        if a.kind.shortcut?
+          sid = a.shortcut_id.not_nil!
+          if wanted_shortcuts.includes?(a.filename) && have_shortcuts.add?(a.filename)
+            next
+          end
+          drop_shortcuts << sid
+        elsif a.kind.sqlar?
+          key = {a.filename, a.mime, SyncExchange.stored_hash(conn, a)}
+          next if wanted_files.includes?(key) && sqlar_keys.add?(key)
+          drop_sqlar << a.sqlar_name
+        else
+          hash = SyncExchange.stored_hash(conn, a)
+          next if wanted_linked.includes?(hash) && linked_keys.add?(hash)
+          drop_files << a.file_id.not_nil!
+        end
+      end
+
+      need = ->(filename : String, mime : String?, hash : String) do
+        bytes = found.fetch(hash) { found[hash] = Attachments.local_bytes(conn, hash) }
+        if bytes
+          add << {filename, mime, bytes}
+        else
+          missing << "#{note.title}: #{filename} (#{hash[0, 8]})"
+        end
+      end
+      wanted_files.each do |(filename, mime, hash)|
+        need.call(filename, mime, hash) unless sqlar_keys.includes?({filename, mime, hash})
+      end
+      note.attached.linked.each do |l|
+        need.call(l.name || l.content_hash, l.mime, l.content_hash) unless linked_keys.includes?(l.content_hash)
+      end
+      wanted_shortcuts.each do |filename|
+        next if have_shortcuts.includes?(filename)
+        row = conn.query_one?("SELECT external_path, origin FROM shortcuts WHERE filename = ? LIMIT 1",
+          filename, as: {String, String?})
+        if row
+          add_shortcuts << {filename, row[0], row[1]}
+        else
+          missing << "#{note.title}: #{filename} (shortcut)"
+        end
+      end
+      return nil if drop_sqlar.empty? && drop_files.empty? && drop_shortcuts.empty? && add.empty? && add_shortcuts.empty?
+      AttachPlan.new(id, drop_sqlar, drop_files, drop_shortcuts, add, add_shortcuts)
+    end
+
+    private def self.write_attachments!(conn : DB::Connection, plans : Array(AttachPlan)) : Nil
+      attachments = Attachments.new(conn)
+      plans.each do |plan|
+        plan.drop_sqlar.each { |name| conn.exec "DELETE FROM sqlar WHERE name = ?", name }
+        plan.drop_files.each { |fid| conn.exec "DELETE FROM note_files WHERE note_id = ? AND file_id = ?", plan.id, fid }
+        plan.drop_shortcuts.each { |sid| conn.exec "DELETE FROM shortcuts WHERE id = ?", sid }
+        plan.add.each { |(filename, mime, bytes)| attachments.insert_unhashed(conn, plan.id, filename, bytes, mime) }
+        plan.add_shortcuts.each do |(filename, path, origin)|
+          conn.exec "INSERT INTO shortcuts (note_id, filename, external_path, origin) VALUES (?, ?, ?, ?)",
+            plan.id, filename, path, origin
+        end
+      end
     end
 
     # The target root's pins become the file's pins (ADR-0040 §7).

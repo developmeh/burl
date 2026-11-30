@@ -803,7 +803,9 @@ module Burl
     # replay and is not asked. `entering: false` says the row's parent
     # comes back in the same batch, which `#restore_subtree` passes.
     def restore(note : Note, format : String = note.format,
-                blocks : Array(Blocks::Block)? = nil, entering : Bool = true) : Note
+                blocks : Array(Blocks::Block)? = nil, entering : Bool = true,
+                guidance : Array(Guidance::Line)? = nil,
+                attachments : Array(Attachments::Kept)? = nil) : Note
       structural_span("restore") do |span|
         if span.recording?
           span.attributes["burl.note.stable_id"] = note.stable_id
@@ -839,7 +841,12 @@ module Burl
             # remembering is what makes this correct without `delete` having
             # had to capture anything -- ticket #10.
             sync_links!(restored.id, restored.body)
-            resync_referrers!(restored.title)
+            # Edges only. `resync_referrers!` also binds every referrer's
+            # unbound `[[Title]]` to `[[Title::id]]`, which rewrote the
+            # bodies of notes nobody had touched (140 in the 2026-11-30
+            # incident, code spans included). Binding belongs to create and
+            # rename; an undo only gives the cascaded edges back.
+            each_referrer(restored.title) { |id, body| sync_links!(id, body) }
             # #576: the title scan above cannot find a link bound by id
             # whose text half no longer matches -- `[[Old::<id>]]` after a
             # rename, or any embed of one of this note's lines -- and the
@@ -859,11 +866,35 @@ module Burl
             # to be about. Passing the ids either way would be harmless and
             # would also be a claim this method cannot make.
             WriteConflicts.revive!(conn, blocks.map(&.stable_id)) if blocks
+            # Guidance and attachments cascaded away with the row as well,
+            # and neither is in `blocks`. Both go back before the one touch
+            # below, so the note hashes with them. Callers with nothing to
+            # pass (the MCP's `burl_note_restore`, a create's redo) put
+            # nothing back.
+            if guidance && !guidance.empty?
+              Guidance.new(@db, @device_id, @merkle).restore_all(restored.id, guidance)
+            end
+            if attachments && !attachments.empty?
+              store = Attachments.new(conn)
+              attachments.each do |kept|
+                if bytes = kept.bytes
+                  store.insert_unhashed(conn, restored.id, kept.filename, bytes, kept.mime)
+                else
+                  conn.exec(<<-SQL, restored.id, kept.filename, kept.external_path, kept.origin)
+                    INSERT INTO shortcuts (note_id, filename, external_path, origin)
+                    VALUES (:note_id, :filename, :external_path, :origin)
+                    SQL
+                end
+              end
+            end
           end
           # A restored note comes back with its original `stable_id` **and
           # with every column `Merkle.serialize_note` reads**, so it hashes
           # to exactly what it hashed to before the delete -- an undo puts
-          # the tree back byte for byte rather than producing a new
+          # the tree back byte for byte (the row and its blocks, its
+          # guidance and attachments when the caller captured them, and
+          # the notes that link to it, whose bodies it does not touch)
+          # rather than producing a new
           # identity, or the same identity with different content, that
           # every other peer would see as a change nobody made.
           #
@@ -896,11 +927,16 @@ module Burl
     # enter the Archive. A live row under a parent restored in the same
     # batch was there a moment ago: a folder archived before #564 has
     # live children, and undoing its delete is a replay of that state.
-    def restore_subtree(rows : Array(Note), blocks : Hash(Int64, Array(Blocks::Block))) : Array(Note)
+    def restore_subtree(rows : Array(Note), blocks : Hash(Int64, Array(Blocks::Block)),
+                        guidance : Hash(Int64, Array(Guidance::Line)) = {} of Int64 => Array(Guidance::Line),
+                        attachments : Hash(Int64, Array(Attachments::Kept)) = {} of Int64 => Array(Attachments::Kept)) : Array(Note)
       ids = rows.map(&.id).to_set
       restored = [] of Note
       atomically do
-        restored = rows.map { |n| restore(n, blocks: blocks[n.id]?, entering: !ids.includes?(n.parent_id)) }
+        restored = rows.map do |n|
+          restore(n, blocks: blocks[n.id]?, entering: !ids.includes?(n.parent_id),
+            guidance: guidance[n.id]?, attachments: attachments[n.id]?)
+        end
       end
       restored
     end
@@ -2093,6 +2129,44 @@ module Burl
         end
       end
       blocks
+    end
+
+    # Every guidance line of `id` and its descendants, keyed by note: what an
+    # undo of a delete captures beside `#subtree_blocks`, because the
+    # cascade takes `guidance_blocks` with the rows.
+    def subtree_guidance(id : Int64) : Hash(Int64, Array(Guidance::Line))
+      lines = {} of Int64 => Array(Guidance::Line)
+      @db.query(<<-SQL, id) do |rs|
+        WITH RECURSIVE subtree(id) AS (
+            SELECT id FROM notes WHERE id = :id
+            UNION ALL
+            SELECT n.id FROM notes n JOIN subtree s ON n.parent_id = s.id
+        )
+        SELECT g.note_id, g.stable_id, g.ordinal, g.text, g.rich_spans
+        FROM guidance_blocks g JOIN subtree s ON s.id = g.note_id
+        ORDER BY g.note_id, g.ordinal
+        SQL
+        rs.each do
+          note_id = rs.read(Int64)
+          (lines[note_id] ||= [] of Guidance::Line) << Guidance::Line.new(
+            rs.read(String), rs.read(String), rs.read(String), rs.read(String?))
+        end
+      end
+      lines
+    end
+
+    # The attachments of `id` and its descendants, with their bytes, keyed
+    # by note: the third thing an undo of a delete captures, for the same
+    # reason as `#subtree_guidance` (`sqlar`, `note_files` and `shortcuts`
+    # all cascade with the row). The bytes are held in memory.
+    def subtree_attachments(id : Int64) : Hash(Int64, Array(Attachments::Kept))
+      store = Attachments.new(@db)
+      kept = {} of Int64 => Array(Attachments::Kept)
+      ([id] + subtree(id, 1_000_000).map(&.id)).each do |note_id|
+        found = store.keep(note_id)
+        kept[note_id] = found unless found.empty?
+      end
+      kept
     end
 
     # Every note, in no particular tree order -- callers that need tree
