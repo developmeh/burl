@@ -219,7 +219,7 @@ GL_READS = %w[all ancestors annotations attachments backlinks blocks blocks_at c
   count_with_icon create_preview find find_with_hash links_out merkle next_sort_key
   ref_links rename_preview rename_referrers resolve_embed resolve_ref resolve_stable_id
   resolve_title search search_like search_regexp search_regexp_totals search_titles_like
-  search_titles_like_totals search_totals session sort_key_between subtree subtree_blocks
+  search_titles_like_totals search_totals session sort_key_between subtree subtree_attachments subtree_blocks subtree_guidance
   tagged_with views would_cycle? writer]
 
 GL_PUBLIC = {{ Burl::Notes.methods.select { |m| m.visibility == :public }.map(&.name.stringify).uniq }}

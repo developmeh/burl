@@ -427,6 +427,10 @@ module Burl
         # and `#restore` takes one note's blocks at a time in the same
         # parent-before-child order `captured` is already in.
         captured_blocks = @notes.subtree_blocks(note.id).group_by(&.note_id)
+        # Guidance and attachments cascade away with the rows and are in
+        # neither of the above, so they are captured the same way.
+        captured_guidance = @notes.subtree_guidance(note.id)
+        captured_attachments = @notes.subtree_attachments(note.id)
         id = note.id
         @notes.delete(id)
         push_edit(Edit.new(
@@ -437,7 +441,7 @@ module Burl
           # target-types `->` literals from the expected param type) but
           # segfaulted at the call site when actually invoked: found by
           # running `redo` after this exact undo, not by reading it.
-          -> { @notes.restore_subtree(captured, captured_blocks); nil },
+          -> { @notes.restore_subtree(captured, captured_blocks, captured_guidance, captured_attachments); nil },
         ))
       end
 
@@ -528,6 +532,8 @@ module Burl
         # stays now that the picker is fixed.
         captured = [note]
         captured_blocks = @notes.subtree_blocks(id).group_by(&.note_id)
+        captured_guidance = @notes.subtree_guidance(id)
+        captured_attachments = @notes.subtree_attachments(id)
         push_edit(Edit.new(
           # Parent before child, which is the order `captured` is built
           # in and the order `#restore` needs -- `#delete_note!`'s note on
@@ -535,7 +541,8 @@ module Burl
           # are gone rather than at undo time.
           -> {
             bound.replace(@notes.recording_bindings {
-              captured.each { |n| @notes.restore(n, blocks: captured_blocks[n.id]?) }
+              captured.each { |n| @notes.restore(n, blocks: captured_blocks[n.id]?,
+                guidance: captured_guidance[n.id]?, attachments: captured_attachments[n.id]?) }
             }[1])
             nil
           },
@@ -548,6 +555,8 @@ module Burl
             if live = @notes.find(id)
               captured = [live] + @notes.subtree(id, UNBOUNDED_DEPTH)
               captured_blocks = @notes.subtree_blocks(id).group_by(&.note_id)
+              captured_guidance = @notes.subtree_guidance(id)
+              captured_attachments = @notes.subtree_attachments(id)
             end
             @notes.delete(id)
             @notes.unbind!(bound)
