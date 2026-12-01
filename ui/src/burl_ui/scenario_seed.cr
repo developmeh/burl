@@ -112,6 +112,7 @@ module Burl
         return if statements.empty?
 
         statements.each do |statement|
+          next damage_blocks!(database) if statement == DAMAGE_BLOCKS
           database.db.exec(statement)
         rescue ex
           STDERR.puts "burl: #{ENV_VAR} could not run #{statement.inspect}: #{ex.message}"
@@ -137,6 +138,27 @@ module Burl
         # hand-kept list of the kind this repo keeps being caught by, and
         # the recompute is two queries against a fixture-sized database.
         SchemaKnowledge.remember!(database.db)
+      end
+
+      # The one line that is not SQL: `damage-blocks` leaves the file as a
+      # damaged page would, so every read of a note's text raises SQLite's
+      # own "database disk image is malformed" (REVIEW 2026 item 2, the
+      # `damaged-read-only` scenario). The tree, which does not read
+      # `blocks`, still opens. Not a statement, because it is four, and
+      # `writable_schema` holds only on the connection that set it: they
+      # run together on one connection, which a line per statement through
+      # the pool would not promise.
+      DAMAGE_BLOCKS = "damage-blocks"
+
+      private def self.damage_blocks!(database : Burl::Database) : Nil
+        database.db.using_connection do |c|
+          index = c.scalar("SELECT rootpage FROM sqlite_master WHERE type = 'index' AND tbl_name = 'blocks' LIMIT 1").as(Int64)
+          version = c.scalar("PRAGMA schema_version").as(Int64)
+          c.exec("PRAGMA writable_schema = ON")
+          c.exec("UPDATE sqlite_master SET rootpage = ? WHERE name = 'blocks'", index)
+          c.exec("PRAGMA schema_version = #{version + 1}")
+          c.exec("PRAGMA writable_schema = OFF")
+        end
       end
     end
   end

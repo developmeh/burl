@@ -74,8 +74,10 @@
 # The command exits 1 when no router is running (a stopped router compacts
 # what needs it as it stops), which shows in the timer's unit status.
 #
-# **Pairing needs a person.** The router answers the code printed to the
-# journal (`journalctl --user -u burl-router -f`), and takes no new pair
+# **Pairing needs a person.** The router prints no code to the journal,
+# since anyone who can read the journal could use it (N4): the router
+# window and `burl-backend code`, run as the same user, show each
+# notebook's code. It takes no new pair
 # until a person presses Accept in the router window (plan 1629, ROUTER-3):
 # an unattended router cannot take a new pair, and a machine already linked
 # to a notebook (through burl-ui's serve) syncs signed with no code.

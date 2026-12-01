@@ -352,7 +352,9 @@ end
 
 # Engine.offer(baseUrl, code, appDir): home's titles for the picker, before
 # any copy is held (REVIEW 1578 Q4). Answers JSON:
-# {"fingerprint": "...", "name": "..." or null, "notes": [{"id", "parent", "title", "count"}]}.
+# {"fingerprint": "...", "name": "..." or null, "words": "..." or null,
+# "notes": [{"id", "parent", "title", "count"}]}. `words` is the host key's,
+# as home's Serve panel shows them (REVIEW 2026 item 4).
 # `name` is what home calls itself, for the chip only.
 fun jni_offer = "Java_co_burl_droid_Engine_offer"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, app_dir : Void*) : Void*
   BurlJni.answer(env) do
@@ -366,6 +368,7 @@ private def droidkey_offer_json(offer : Burl::PhoneEngine::Offer) : String
     json.object do
       json.field "fingerprint", offer.fingerprint
       json.field "name", offer.name
+      json.field "words", offer.words
       json.field "notes" do
         json.array do
           offer.titles.each do |t|

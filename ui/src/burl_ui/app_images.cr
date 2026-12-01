@@ -497,6 +497,10 @@ module Burl
           return nil if size && size > TextureCache::MAX_SOURCE_BYTES
           @attachment_store.open_bytes(attachment)
         else
+          # A shortcut a drain brought in names a path another machine
+          # chose, so it is never read; it draws as an unreadable picture
+          # (D2, burl-coordinator, 2026-12-01).
+          return nil if attachment.origin
           path = attachment.external_path
           return nil unless path && File.exists?(path)
           return nil if File.size(path) > TextureCache::MAX_SOURCE_BYTES

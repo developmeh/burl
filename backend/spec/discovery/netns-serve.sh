@@ -117,7 +117,7 @@ serve() {
   local side=$1 log=$2; shift 2
   local run=()
   [ "$side" = b ] && run=(nsenter --net="/proc/$bpid/ns/net" --preserve-credentials)
-  XDG_CONFIG_HOME="$OUT/$side/config" "${run[@]}" "$BACKEND" serve "$OUT/$side/notes.burl" "$@" \
+  XDG_CONFIG_HOME="$OUT/$side/config" "${run[@]}" "$BACKEND" serve "$OUT/$side/notes.burl" --print-code "$@" \
     >"$log" 2>&1 &
   last_pid=$!
   pids+=("$last_pid")
@@ -279,7 +279,7 @@ sethost='syscall('"$nr"', $ARGV[0], length $ARGV[0]) == 0 or die "sethostname: $
 # next arm served (measured: `$!` was comm `bash`, the server a separate
 # pid). Called directly, nsenter execs unshare, which execs bash, which
 # execs burl-backend, so `$!` is the server.
-nsenter --net="/proc/$bpid/ns/net" --preserve-credentials unshare --uts bash -c "perl -e '$sethost' .x && echo hostname=\$(uname -n) && XDG_CONFIG_HOME='$OUT/b/config' exec '$BACKEND' serve '$OUT/b/notes.burl' --bind=0.0.0.0" \
+nsenter --net="/proc/$bpid/ns/net" --preserve-credentials unshare --uts bash -c "perl -e '$sethost' .x && echo hostname=\$(uname -n) && XDG_CONFIG_HOME='$OUT/b/config' exec '$BACKEND' serve '$OUT/b/notes.burl' --print-code --bind=0.0.0.0" \
   >"$OUT/7-b-serve.log" 2>&1 &
 b_pid=$!
 pids+=("$b_pid")

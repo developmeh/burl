@@ -2328,6 +2328,13 @@ attachment-removed	down,remove-attachment:0
 # must *not* change what the column says.
 attachment-opened	down,open-attachment:0
 
+# D2 (REVIEW 2026 item 1, ADR-0055 section 3): a shortcut a drain brought
+# in from pauls-mbp reads (on pauls-mbp) in its row, and a click launches
+# nothing and names the machine and the path in the footer. Drawn at
+# 1280x800, as frames d2-a-on-machine-row and d2-a-on-machine-clicked are.
+shortcut-from-elsewhere	down,shortcut-origin:pauls-mbp	4	1280x800
+shortcut-from-elsewhere-clicked	down,shortcut-origin:pauls-mbp,open-attachment:1	4	1280x800
+
 # Double-click to rename (this session). Two `click:x:y` steps at the
 # same point ARE a double-click -- `App#double_click?` keys on the row's
 # identity and a 400ms monotonic window, and two scripted steps land
@@ -6924,6 +6931,21 @@ held-upgrade-failed-name-gives	hold-other:a-notebook-somebody-else-is-still-writ
 #                            and the footer names the folder
 replaced-on-disk-footer	down	4	1280x800
 replaced-on-disk-kept	down,edit-body,type:unsaved words	4	1280x800
+
+# --- REVIEW 2026 item 2 (L2): a notebook whose reads fail, kept read only ---
+#
+# Paul's answer B (2026-12-01), frame l2-b-read-only.svg on the review.
+# `seed/damaged-read-only.sql` leaves `blocks` as a damaged page would
+# (`ScenarioSeed::DAMAGE_BLOCKS`), so the tree opens and reading the
+# selected note's text raises SQLite's own error on every frame. The
+# notebook is latched after two seconds of that, so 130 frames at the
+# harness's 1/60 s; a read that fails once and then reads is not. Today
+# the first error ended the window through the crash report.
+#
+#   damaged-read-only  the notebook on screen, the note's body empty, and
+#                      "damaged - read only: database disk image is
+#                      malformed" in the save zone, in the error ink
+damaged-read-only	down	130	1280x800
 
 # --- Plan 285, BUG A1-A3 (in BUG KEEPEDITS): a notebook not at its path ---
 #

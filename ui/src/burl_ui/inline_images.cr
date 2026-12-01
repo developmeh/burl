@@ -96,6 +96,8 @@ module Burl
         private def self.shortcut_stamp(attachment : Burl::Attachment) : {Int64, Int64}
           path = attachment.external_path
           return {-1_i64, 0_i64} unless path
+          # A drained shortcut's path is never stat'ed either (D2).
+          return {-1_i64, 0_i64} if attachment.origin
           info = File.info(path)
           {info.size.to_i64, info.modification_time.to_unix_ns.to_i64}
         rescue

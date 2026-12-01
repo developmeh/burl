@@ -1,0 +1,9 @@
+# D2 after a click (REVIEW 2026 item 1, frame d2-a-on-machine-clicked):
+# nothing launches, the row is unchanged, and the footer names the machine
+# and the full path, the one fact the row does not show.
+rows 2
+selected 1
+mode Tree
+row 1 title Second root note
+attachments outline.md (1.2 KB), talk.pdf (on pauls-mbp)
+footer_file not opening "talk.pdf" - its path was chosen on pauls-mbp: /home/you/Documents/talk.pdf

@@ -443,12 +443,21 @@ module Burl
       # the bug -- but they are the same sentence and there is no reason
       # to fit them by a different rule.
       private def attachment_label(attachment : Attachment, max_w : Int32) : String
+        Footer.truncate_keeping(
+          CONTEXT_ATTACHMENT_MARKER, attachment.filename, " (#{App.attachment_detail(attachment)})", max_w
+        ) { |s| measure_text(s, CONTEXT_FONT_SIZE) }
+      end
+
+      # The parenthesis of a row: its size, `link` for a shortcut made
+      # here, or `on <machine>` for one a drain brought in (D2, ADR-0055
+      # section 3), with `absent` after a size whose bytes were left behind.
+      def self.attachment_detail(attachment : Attachment) : String
+        if origin = attachment.origin
+          return "on #{Burl::Identity::Link.display_name(origin)}"
+        end
         size = attachment.size
         detail = size ? Footer.human_size(size) : CONTEXT_ATTACHMENT_LINK
-        detail += " #{CONTEXT_ATTACHMENT_ABSENT}" if attachment.absent?
-        Footer.truncate_keeping(
-          CONTEXT_ATTACHMENT_MARKER, attachment.filename, " (#{detail})", max_w
-        ) { |s| measure_text(s, CONTEXT_FONT_SIZE) }
+        attachment.absent? ? "#{detail} #{CONTEXT_ATTACHMENT_ABSENT}" : detail
       end
 
       # The armed row's text. The verb goes *first* so that truncation --
@@ -916,6 +925,12 @@ module Burl
         open_attachment!(attachment)
       end
 
+      # The `shortcut-origin:<machine>` script step (D2): every shortcut in
+      # the file, as a drain from `machine` leaves one (ADR-0055 section 3).
+      def script_shortcut_origin!(machine : String) : Nil
+        @db.db.exec("UPDATE shortcuts SET origin = ?", machine)
+      end
+
       # The half that knows what opening *is*, addressed by value.
       #
       # Every failure here is an ordinary state rather than an error:
@@ -926,6 +941,15 @@ module Burl
       private def open_attachment!(attachment : Burl::Attachment) : Nil
         if attachment.absent?
           @link_status = Footer.attachment_absent(attachment.filename)
+          @link_status_frame = @frame
+          return
+        end
+        # A shortcut a drain brought in records a path another machine
+        # chose, so it is never launched, even when a file is there (D2,
+        # ADR-0055 section 3: "does not open it").
+        if origin = attachment.origin
+          @link_status = Footer.attachment_from_elsewhere(attachment.filename,
+            Burl::Identity::Link.display_name(origin), attachment.external_path.to_s)
           @link_status_frame = @frame
           return
         end

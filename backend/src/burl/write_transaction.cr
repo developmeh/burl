@@ -259,6 +259,28 @@ module Burl
     end
   end
 
+  # A write to a notebook whose reads have already failed with a SQLite
+  # error: a damaged page, or a crafted file. burl-ui marks the pool
+  # (`Database#damage!`) when it meets the first such error and keeps the
+  # notebook open read only (REVIEW 2026 item 2, Paul's answer B). Writing
+  # more to a damaged file can add to the damage, which is why
+  # `App::FATAL_SQLITE_CODES` used to end the window instead.
+  #
+  # A `HeldElsewhereRefused` on purpose: the frame's caption reads "read
+  # only, as a held file is", and every burl-ui place that rescues a held
+  # file's refusal ignores it silently. Being one means no list of those
+  # places has to name this class too. Only burl-ui marks a pool, so the
+  # held wording that burl-mcp and the CLI give never meets this class.
+  class DamagedRefused < HeldElsewhereRefused
+    def initialize(reason : String)
+      super()
+      @message = "this notebook could not be read (#{reason}), so it is " \
+                 "open read-only. Nothing was changed."
+      # Distinct from every refusal above, -1 to -7, and every SQLite code.
+      @code = -8
+    end
+  end
+
   # A save or compaction that had no file of its own to lock: an
   # `.in_memory` session, or a `Database` whose file was replaced on disk
   # after it opened (`Database#lock_path`). A `WriteRefused`, so the
@@ -476,6 +498,9 @@ module Burl
       if empty = Replacement.empty_path(session)
         raise PathEmptyRefused.new(empty)
       end
+      # Damaged (`DamagedRefused`) ahead of held: it lasts until a reopen,
+      # and a held file's lock can free while this one is still damaged.
+      SchemaKnowledge.damaged(session).try { |reason| raise DamagedRefused.new(reason) }
       # Open 360: held elsewhere, and first -- see `HeldElsewhereRefused`.
       raise HeldElsewhereRefused.new if SchemaKnowledge.held_elsewhere?(session)
       raise NewerFileRefused.new if SchemaKnowledge.from_the_future?(session)

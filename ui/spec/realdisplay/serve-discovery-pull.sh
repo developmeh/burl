@@ -95,7 +95,7 @@ start_b() {
   # nsenter by name, not through `inb`, so `$!` is the server and not a
   # subshell (netns-serve.sh's arm 7 says how that was measured).
   XDG_CONFIG_HOME="$OUT/b/config" nsenter --net="/proc/$bpid/ns/net" --preserve-credentials \
-    "$BURL_BACKEND" serve "$OUT/b/notes.burl" --bind=0.0.0.0 >"$OUT/b/serve.log" 2>&1 &
+    "$BURL_BACKEND" serve "$OUT/b/notes.burl" --print-code --bind=0.0.0.0 >"$OUT/b/serve.log" 2>&1 &
   serve_pid=$!
   for _ in $(seq 1 100); do grep -q '^code ' "$OUT/b/serve.log" 2>/dev/null && break; sleep 0.1; done
   fp_b="$(sed -n 's/^host \(SHA256:[^ ]*\).*/\1/p' "$OUT/b/serve.log")"

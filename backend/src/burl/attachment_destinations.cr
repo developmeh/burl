@@ -175,7 +175,7 @@ module Burl
     # refused rather than guessed at (burl-support's F4).
     def self.rewrite(body : String, before : Array(Attachment), target : Attachment, name : String) : Rewrite
       renamed = Attachment.new(target.kind, target.note_id, name, target.mime, target.size, target.created_at,
-        target.file_id, target.shortcut_id, target.external_path, target.presence, target.row_id)
+        target.file_id, target.shortcut_id, target.external_path, target.presence, target.row_id, target.origin)
       after = before.map { |a| a == target ? renamed : a }
       edits = find(body, before, target).map do |f|
         raw = body.byte_slice(f.dest[0], f.dest[1] - f.dest[0])

@@ -1145,7 +1145,7 @@ run_scripted = ->(script : String) do
   # failure and a frame failure one recovery path, and only one of them
   # has a window to flash in.
   begin
-    app.run_script(script)
+    app.run_script_guarded(script)
   rescue Burl::NewerFileRefused | Burl::UnknownSchemaRefused
     app.note_read_only_refusal!
   rescue ex : Burl::ReadOnly::Refused
@@ -1372,7 +1372,7 @@ until app.leave_frame_loop?(Raylib.close_window?)
   # rescue, those that come from an action are survived and named in the
   # footer.
   begin
-    app.update
+    app.update_guarded
   rescue Burl::NewerFileRefused | Burl::UnknownSchemaRefused
     app.note_read_only_refusal!
   rescue ex : Burl::ReadOnly::Refused

@@ -461,7 +461,16 @@ module Burl
     # answer proved to come from the key just pinned (REVIEW 1578 Q4).
     # `name` is the name home says it has, for display only (nil from a
     # home older than 2026-11-19).
-    record Offer, fingerprint : String, titles : Array(Serve::Client::Title), name : String? = nil
+    #
+    # `words` is the host key's five words, the ones home's Serve panel
+    # shows under `host`, so the phone's pick screen can show the same
+    # (REVIEW 2026 item 4, Paul: A). Nil for a fingerprint `Words` cannot
+    # read, and the phone then shows the shortened fingerprint.
+    record Offer, fingerprint : String, titles : Array(Serve::Client::Title), name : String? = nil do
+      def words : String?
+        Identity::Words.for(fingerprint)
+      end
+    end
 
     def self.offer(base_url : String, code : Serve::Client::Credential) : Offer
       identity, _ = reach(base_url) { Serve::Client.authenticate(base_url, code) }

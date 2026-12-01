@@ -30,7 +30,7 @@ module Burl
       # writes under an open editor. A frame that waits tries again next
       # frame.
       private def run_due_recipes! : Nil
-        return if read_only? || held_elsewhere? || editing_body? || @body_autosaver.dirty?
+        return if read_only? || held_elsewhere? || damaged? || editing_body? || @body_autosaver.dirty?
         now = schedule_now
         stamp = Burl::Recipe::Schedule.stamp(now)
         return if stamp == @schedule_checked

@@ -11,7 +11,10 @@
 #   3. its host key lands in the scratch home's ~/.config, and a second
 #      start presents the same key (a phone's pin survives a restart);
 #   4. after the restart the same two notebooks serve again, from the
-#      saved list, with no attach.
+#      saved list, with no attach;
+#   5. the unit's own command line prints no code into its log, which
+#      under systemd is the journal (N4). Checks 1 and 4 read the codes off
+#      the log, so they start it with --print-code added.
 # Usage: nix/router-unit/try-unit.sh   (from the repository root)
 set -euo pipefail
 root=$(pwd)
@@ -53,9 +56,23 @@ for name in alpha beta; do
   unit "$binary" router attach "$work/$name.burl" >/dev/null
 done
 
-start() {  # start once, as the unit would
+off_terminal='codes are not printed here; run burl-backend code to see the current one'
+# As the unit would. Under systemd stdout is the journal, so the unit's own
+# command line prints no code, only the line saying where it is (N4).
+start_as_unit() {
   : > "$work/router.log"
   env -i HOME="$home" "${envs[@]}" bash -c "exec $exec_start" > "$work/router.log" 2>&1 &
+  pid=$!
+  for _ in $(seq 1 100); do grep -qxF "$off_terminal" "$work/router.log" && break; sleep 0.2; done
+  grep -qxF "$off_terminal" "$work/router.log" || { echo "FAIL: the router did not say where its codes are"; cat "$work/router.log"; exit 1; }
+  if grep -q '^code ' "$work/router.log"; then echo "FAIL: the router printed a code into the unit's log"; cat "$work/router.log"; exit 1; fi
+  echo "ok: no code in the unit's log"
+}
+# The same command line with --print-code, so the checks below can read
+# each notebook's code off the log.
+start() {
+  : > "$work/router.log"
+  env -i HOME="$home" "${envs[@]}" bash -c "exec $exec_start --print-code" > "$work/router.log" 2>&1 &
   pid=$!
   for _ in $(seq 1 100); do
     [ "$(grep -c '^code ' "$work/router.log")" -ge 2 ] && return 0
@@ -78,6 +95,9 @@ check_serving() {
   [ "$(status_of "http://127.0.0.1:$port/roots")" = 404 ] || { echo "FAIL: the bare port did not answer 404"; exit 1; }
   echo "ok: alpha and beta each answer under /n/<name>/, gated (401), open with their own code (200); the bare port is 404"
 }
+
+start_as_unit
+stop
 
 start
 check_serving

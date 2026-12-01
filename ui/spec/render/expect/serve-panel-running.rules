@@ -15,3 +15,8 @@ row 1 title Second root note
 # 673827 (18s)") beside the panel's placeholder. Asserted as text, so a
 # real code in the footer fails here and not only as moved pixels.
 footer_file serving 127.0.0.1:7373 - code ###### (18s)
+
+# The host key as five words under its fingerprint (REVIEW 2026 item 4,
+# Paul: A), the words the phone's pick screen shows when it pins this
+# key. The fixture key (harness.sh's seventh pin) spells these.
+serve_host_words host words  screen . extend . isolate . wagon . blind

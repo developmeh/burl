@@ -161,10 +161,10 @@ module Burl
     # runs on a published copy and never on a live database, and which
     # empties `sqlar` rather than leaving rows in it.
     RETURNING_SQLAR = "RETURNING 'sqlar', note_id, filename, mime_type, sz, created_at, " \
-                      "NULL, NULL, NULL, 'present', rowid"
+                      "NULL, NULL, NULL, 'present', rowid, NULL"
 
     RETURNING_SHORTCUT = "RETURNING 'shortcut', note_id, filename, NULL, NULL, created_at, " \
-                         "NULL, id, external_path, 'present', NULL"
+                         "NULL, id, external_path, 'present', NULL, origin"
 
     # A connection rather than the database when the caller is inside a
     # write window already (`Notes#atomically`, through `Notes#attachments`):
@@ -530,19 +530,19 @@ module Burl
     LIST_SQL = <<-SQL
       SELECT 'sqlar' AS kind, note_id, filename, mime_type AS mime, sz AS size,
              created_at, NULL AS file_id, NULL AS shortcut_id, NULL AS external_path,
-             'present' AS presence, rowid AS row_id
+             'present' AS presence, rowid AS row_id, NULL AS origin
       FROM sqlar WHERE note_id = :note_id
       UNION ALL
       SELECT 'chunked', nf.note_id, f.name_hint, f.mime, f.size_raw,
              nf.created_at, f.id, NULL, NULL,
              CASE WHEN f.size_raw > 0
                    AND NOT EXISTS (SELECT 1 FROM file_chunks c WHERE c.file_id = f.id)
-                  THEN 'absent' ELSE 'present' END, NULL
+                  THEN 'absent' ELSE 'present' END, NULL, NULL
       FROM note_files nf JOIN files f ON f.id = nf.file_id
       WHERE nf.note_id = :note_id
       UNION ALL
       SELECT 'shortcut', note_id, filename, NULL, NULL,
-             created_at, NULL, id, external_path, 'present', NULL
+             created_at, NULL, id, external_path, 'present', NULL, origin
       FROM shortcuts WHERE note_id = :note_id
       ORDER BY filename
       SQL
@@ -567,16 +567,16 @@ module Burl
     ADDED_SINCE_SQL = <<-SQL
       SELECT 'sqlar' AS kind, note_id, filename, mime_type AS mime, sz AS size,
              created_at, NULL AS file_id, NULL AS shortcut_id, NULL AS external_path,
-             'present' AS presence, rowid AS row_id
+             'present' AS presence, rowid AS row_id, NULL AS origin
       FROM sqlar WHERE created_at >= :at
       UNION ALL
       SELECT 'chunked', nf.note_id, f.name_hint, f.mime, f.size_raw,
-             nf.created_at, f.id, NULL, NULL, 'present', NULL
+             nf.created_at, f.id, NULL, NULL, 'present', NULL, NULL
       FROM note_files nf JOIN files f ON f.id = nf.file_id
       WHERE nf.created_at >= :at
       UNION ALL
       SELECT 'shortcut', note_id, filename, NULL, NULL,
-             created_at, NULL, id, external_path, 'present', NULL
+             created_at, NULL, id, external_path, 'present', NULL, origin
       FROM shortcuts WHERE created_at >= :at
       ORDER BY note_id, filename
       SQL

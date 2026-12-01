@@ -91,3 +91,26 @@ describe "the Serve panel's code line" do
     Burl::UI::App::SERVE_CODE_PLACEHOLDER.should match(/\Acode #{"#" * 6}  \(\d+s\)\z/)
   end
 end
+
+# REVIEW 2026 item 4 (Paul: A): the running panel shows the host key as
+# the five words the phone's pick screen shows. `serve-panel-running`'s
+# rules hold the words drawn for the harness key; this holds the fallback,
+# which no golden draws.
+describe "the Serve panel's host words line" do
+  it "spells the host key as its five words, or the shortened fingerprint when Words cannot read it" do
+    previous = ENV["BURL_UI_SETTINGS"]?
+    with_test_dir do |dir|
+      ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
+      begin
+        with_test_db do |db|
+          app = Burl::UI::App.new(Burl::Notes.new(db.db), db)
+          fp = "SHA256:wYod2nshfFPrQm1RfatsNJz4Yh03zk81lmPCFT1y69w"
+          app.serve_host_words_line(fp).should eq("host words  screen . extend . isolate . wagon . blind")
+          app.serve_host_words_line("SHA256:short").should eq("host words  #{app.short_fingerprint("SHA256:short")}")
+        end
+      ensure
+        previous ? (ENV["BURL_UI_SETTINGS"] = previous) : ENV.delete("BURL_UI_SETTINGS")
+      end
+    end
+  end
+end

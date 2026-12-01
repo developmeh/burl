@@ -1,0 +1,10 @@
+# D2 (REVIEW 2026 item 1, frame d2-a-on-machine-row; ADR-0055 section 3:
+# "Home shows it as `on <machine>` and does not open it"). The demo seed's
+# shortcut, as a drain from pauls-mbp leaves it: its row names the machine
+# where `attachment-opened` reads (link). The embedded file beside it is
+# unchanged, which is the control.
+rows 2
+selected 1
+mode Tree
+row 1 title Second root note
+attachments outline.md (1.2 KB), talk.pdf (on pauls-mbp)

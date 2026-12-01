@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "../src/burl_ui/author_card"
+require "burl-backend/burl/identity_link"
 
 # What the changes view's author card reads, per state (plan 411,
 # ID1-NAMES; 1104's "The hover card's reader and its states").
@@ -96,6 +97,46 @@ describe Burl::UI::AuthorCard do
 
   it "leaves the copy out of an import's last line when there is none" do
     card(author(Burl::Attribution::Kind::Merged, "copy abcdef01")).[1].last.should eq("on lenovo")
+  end
+
+  # N1 (REVIEW 2026 item 3, Paul: "Yes, as drawn"). A drained write row's
+  # host, or an agent's author, arrives unverified, so the card draws it
+  # the way every machine name is drawn: through `display_name`.
+  describe "a name drained in from elsewhere" do
+    raw = "pauls-mbp\nverified by your root" + "x" * 80
+    shown = Burl::Identity::Link.display_name(raw)
+
+    it "is cut and cleaned to one line on every card that names it" do
+      shown.should_not eq(raw)
+      card(author(Burl::Attribution::Kind::OtherHost, raw)).should eq({Burl::UI::AuthorCard::Tone::Amber, ["#{shown} ?"]})
+      card(author(Burl::Attribution::Kind::Agent, raw)).should eq({Burl::UI::AuthorCard::Tone::Amber, ["#{shown} ?"]})
+      card(author(Burl::Attribution::Kind::You, raw)).should eq({Burl::UI::AuthorCard::Tone::Ink, ["you . #{shown}"]})
+      merged = Burl::UI::AuthorCard.card(author(Burl::Attribution::Kind::Merged, raw, raw, "3f9a2c1b"))
+      merged.lines.should eq(["merged from #{shown}", "this import joined both sides' edits to this line", "on #{shown} . copy 3f9a2c1b"])
+      merged.import.should eq({shown, "3f9a2c1b"})
+      theirs = Burl::UI::AuthorCard.card(author(Burl::Attribution::Kind::Theirs, raw, raw))
+      theirs.lines.first.should eq("theirs, from #{shown}")
+      theirs.lines.last.should eq("on #{shown}")
+    end
+
+    it "is cleaned as a proven alias's certifying root too" do
+      lines = Burl::UI::AuthorCard.card(alias_author(true, true, root_name: raw)).lines
+      lines[0].should eq("burl-44 . #{shown}")
+      lines[1].should eq("agent alias, certified by #{shown}; you trust #{shown}")
+    end
+
+    it "draws an honest name exactly as before" do
+      card(author(Burl::Attribution::Kind::OtherHost, "pauls-mbp")).should eq({Burl::UI::AuthorCard::Tone::Amber, ["pauls-mbp ?"]})
+    end
+
+    # burl-coordinator's ruling, 2026-12-01: the copy id is drained data too.
+    it "cleans an import's copy id, and leaves an honest one as it was" do
+      merged = Burl::UI::AuthorCard.card(author(Burl::Attribution::Kind::Merged, "pauls-mbp", "pauls-mbp", raw))
+      merged.lines.last.should eq("on pauls-mbp . copy #{shown}")
+      merged.import.should eq({"pauls-mbp", shown})
+      honest = Burl::UI::AuthorCard.card(author(Burl::Attribution::Kind::Theirs, "pauls-mbp", "pauls-mbp", "3f9a2c1b"))
+      honest.lines.last.should eq("on pauls-mbp . copy 3f9a2c1b")
+    end
   end
 
   # Plan 411 backlog (burl-support, on 3f9660ee): at 700x190 the

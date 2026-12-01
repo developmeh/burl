@@ -8,7 +8,9 @@
 #   2. its host key lands in the scratch home's ~/.config, where an
 #      interactive serve keeps it;
 #   3. a second start presents the same key (the phone's pin survives a
-#      restart).
+#      restart);
+#   4. it prints no code into its log, which under systemd is the journal,
+#      only the line saying where the code is (N4).
 # Usage: nix/serve-unit/try-unit.sh   (from the repository root)
 set -euo pipefail
 root=$(pwd)
@@ -41,19 +43,21 @@ printf 'Environment: %s\n' "${envs[@]}"
 nix build --no-link "$(dirname "$(dirname "$binary")")" >/dev/null
 env -i HOME="$home" "${envs[@]}" "$binary" create "$work/home.burl" >/dev/null
 
+off_terminal='codes are not printed here; run burl-backend code to see the current one'
 start() {  # start once, as the unit would: the env above and nothing else
   : > "$work/serve.log"
   env -i HOME="$home" "${envs[@]}" bash -c "exec $exec_start" > "$work/serve.log" 2>&1 &
   pid=$!
-  for _ in $(seq 1 50); do grep -q '^code ' "$work/serve.log" && return 0; sleep 0.2; done
-  echo "FAIL: serve did not print a code"; cat "$work/serve.log"; exit 1
+  for _ in $(seq 1 50); do grep -qxF "$off_terminal" "$work/serve.log" && break; sleep 0.2; done
+  grep -qxF "$off_terminal" "$work/serve.log" || { echo "FAIL: serve did not say where its codes are"; cat "$work/serve.log"; exit 1; }
+  if grep -q '^code ' "$work/serve.log"; then echo "FAIL: serve printed a code into the unit's log"; cat "$work/serve.log"; exit 1; fi
 }
 stop() { kill "$pid"; wait "$pid" 2>/dev/null || true; }
 
 start
 status=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/host")
 [ "$status" = 401 ] || { echo "FAIL: /host without a code answered $status, not 401"; exit 1; }
-echo "ok: answers on $port, gated (401)"
+echo "ok: answers on $port, gated (401); no code in its log"
 key=$home/.config/burl/serve_host_key
 [ -f "$key" ] || { echo "FAIL: no host key at $key"; ls -R "$home"; exit 1; }
 first=$(sha256sum < "$key")

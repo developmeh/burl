@@ -184,7 +184,7 @@ describe "rescue per action (plan 285)" do
     passed = refusal_text.scan(/Burl::[\w:]+/).map(&.[0]).to_set
 
     loop_text = File.read(File.join(root, "ui.cr"))
-    frame_loop = loop_text[/^  begin\n    app\.update\n(.*?)^  end\n/m, 1]
+    frame_loop = loop_text[/^  begin\n    app\.update_guarded\n(.*?)^  end\n/m, 1]
     rescued = frame_loop.lines.select(&.lstrip.starts_with?("rescue "))
       .flat_map(&.scan(/Burl::[\w:]+/).map(&.[0])).to_set
 

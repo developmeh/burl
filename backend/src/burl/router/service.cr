@@ -5,6 +5,8 @@ require "./settings"
 require "./socket_path"
 require "./control"
 require "./wire"
+require "../peer_uid"
+require "../code_words"
 
 module Burl
   module Router
@@ -180,6 +182,12 @@ module Burl
       # until then.
       property bound : Socket::IPAddress? = nil
 
+      # The only user the socket answers (N4 part D). The file's mode keeps
+      # others out only while its directory stays private and only once the
+      # mode is set; the kernel's word on who connected holds in both cases.
+      # Settable so a spec can prove the refusal.
+      property expected_uid : UInt32 = PeerUid.own
+
       def initialize(@settings : Settings, @hosting : Hosting = NullHosting.new,
                      @socket_path : String = SocketPath.default, @log : IO? = STDERR)
         @failed = {} of String => String
@@ -250,8 +258,13 @@ module Burl
       private def handle(client : UNIXSocket) : Nil
         client.read_timeout = READ_TIMEOUT
         client.write_timeout = READ_TIMEOUT
-        line = client.gets(Control::MAX_LINE + 1)
-        client << (line ? answer(line) : failure("an empty request")) << '\n'
+        reply = if PeerUid.allowed?(client, @expected_uid)
+                  line = client.gets(Control::MAX_LINE + 1)
+                  line ? answer(line) : failure("an empty request")
+                else
+                  failure(CodeWords::ROUTER_OTHER)
+                end
+        client << reply << '\n'
         client.flush
       rescue IO::Error
         # The asker went away, or was too slow to be answered.

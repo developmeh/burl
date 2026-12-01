@@ -610,6 +610,9 @@ module Burl
       # "copy the code" from one day copying `code 123456  (18s)`.
       @serve_url_target : String? = nil
       @serve_code_target : String? = nil
+      # The `host words` line as this frame drew it, for the manifest
+      # (REVIEW 2026 item 4); nil while the panel is stopped.
+      @serve_host_words_drawn : String? = nil
 
       # The bounding box of one drawn line, with a little vertical slack
       # so a target the height of a glyph is not a target the width of a
@@ -723,6 +726,7 @@ module Burl
         Raylib.begin_scissor_mode(x + 1, band_top, w - 2, band_h)
 
         row = content_top - off
+        @serve_host_words_drawn = nil
         row = if host = @serve_host
                 draw_serve_running(x, row, text_w, host)
               else
@@ -966,6 +970,13 @@ module Burl
         row
       end
 
+      # "host words  maple . river . quartz . lantern . fig": the host key
+      # as the pairing box spells people's keys, falling back to the
+      # shortened fingerprint as `link_words` does.
+      def serve_host_words_line(fingerprint : String) : String
+        "host words  #{link_words(fingerprint)}"
+      end
+
       # The serving half: address, host fingerprint, the rotating code,
       # and the network warning the CLI's own `serve` verb prints when
       # the bind reaches past loopback (ADR-0034's security section made
@@ -1008,6 +1019,16 @@ module Burl
         draw_text(Footer.truncate("host #{host.host_key.fingerprint}",
           text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
           x + SERVE_PANEL_PAD, row, MENU_FONT_SIZE, Palette.muted)
+        row += SERVE_LINE_H
+
+        # The same key as five words, the ones the phone's pick screen
+        # shows when it pins this host (REVIEW 2026 item 4, Paul: A). The
+        # fingerprint above is cut at the panel's edge, so this is the line
+        # a person can compare whole.
+        words_line = Footer.truncate(serve_host_words_line(host.host_key.fingerprint),
+          text_w) { |s| measure_text(s, MENU_FONT_SIZE) }
+        draw_text(words_line, x + SERVE_PANEL_PAD, row, MENU_FONT_SIZE, Palette.text)
+        @serve_host_words_drawn = words_line
         row += SERVE_LINE_H
 
         code_line = serve_code_line(host.gate)

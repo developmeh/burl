@@ -1,6 +1,7 @@
 require "./spec_helper"
 # Everything, for `App`, on `app_trace_spec.cr`'s precedent.
 require "../src/burl_ui/*"
+require "./support/draw_stub"
 
 # A notebook replaced on disk while it is open (plan 285, A1). Paul's
 # rulings on plan 285's replaced-notebook footer review (2026-10-17): the
@@ -209,27 +210,9 @@ end
 
 # A read during the draw, refused because the notebook was replaced on
 # disk (burl-ff's pass, F3). No spec here opens a window, so `#draw` is
-# replaced outright by a stand-in, a real read through the window's
-# database. Outright rather than falling back to the real one: a local
-# `just spec ui` on this file links no raygui (the nix check does), and
-# referencing the real `#draw` breaks that link. No other spec under
-# `ui/spec` calls `#draw` (grep, 2026-10-17).
-#
-# The draw modes are reset by raylib calls a spec cannot make without a
-# window, so `#reset_draw_modes!` is replaced by a counter: the spec shows
-# it is called, not what raylib does with it.
+# replaced by a stand-in, a real read through the window's database
+# (`support/draw_stub.cr`, which says why outright).
 class Burl::UI::App
-  class_property draw_for_spec : Proc(Nil)? = nil
-  class_property draw_mode_resets = 0
-
-  def draw : Nil
-    Burl::UI::App.draw_for_spec.try &.call
-  end
-
-  private def reset_draw_modes! : Nil
-    Burl::UI::App.draw_mode_resets += 1
-  end
-
   def rn_next_frame! : Nil
     @frame += 1
   end

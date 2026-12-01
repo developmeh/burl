@@ -80,7 +80,7 @@ module Burl
       # A pane's draw. The host computes `rect`, every frame, and hands
       # the same rectangle to `#each_kit_surface_region`.
       private def draw_kit_surface(surface : RaylibCompose::Surface, rect : RaylibCompose::Rect) : Nil
-        surface.draw(kit_canvas, rect)
+        survive_damaged_read { surface.draw(kit_canvas, rect) }
       end
 
       private def each_kit_surface_region(surface : RaylibCompose::Surface, rect : RaylibCompose::Rect,
