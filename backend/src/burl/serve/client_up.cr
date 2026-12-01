@@ -107,7 +107,7 @@ module Burl
           HTTP::Client.new(uri) do |http|
             http.connect_timeout = CONNECT_TIMEOUT
             bound(http)
-            response = http.post(target, headers: request_headers, body: bytes)
+            response = post_capped(http, target, request_headers, bytes)
             unless (200..299).includes?(response.status_code)
               raise refused(response.status_code, response.status.description, response.body.strip, response.headers)
             end

@@ -100,6 +100,13 @@ module Burl
         name = arg_s(args, "name")
         source = arg_s(args, "source")
 
+        # A byte cap, not a validation: every burl-ui that opens the
+        # notebook compiles this text (plan 1967, L3).
+        if source.bytesize > MAX_SHADER_SOURCE_BYTES
+          raise ToolFailure.new("source is #{source.bytesize} bytes; the most a shader may hold " \
+                                "is #{MAX_SHADER_SOURCE_BYTES}")
+        end
+
         # No validation of the GLSL, and that is a decision rather than an
         # omission. There is no GL context in this process and there never
         # will be — `backend/` links no GL at all — so the only judge of a

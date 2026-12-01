@@ -906,15 +906,19 @@ module Burl
     # result when the copy is already consumed at this exact state, and
     # otherwise applies the merge in one transaction and reports what it
     # did.
+    #
+    # `from_network` is a copy that arrived over `POST /receive`: it must
+    # already be at this build's format (`.refuse_unjudged_file!`).
     def self.apply!(db : Database, source_path : String,
-                    device : String = DeviceId.current, origin : String? = nil) : Result
+                    device : String = DeviceId.current, origin : String? = nil,
+                    from_network : Bool = false) : Result
       # Plan 285 (lane-busywrites; the audit, note 404): several windows
       # that must not be cut off part way, so this waits for the lock even
       # inside a caller's refuse-at-once scope (the UI's frame).
       WriteTransaction.waiting do
         Trace::Db.span("burl.import.apply", db) do |span|
           check_source_file!(db.path, source_path)
-          prepared = prepare(db, source_path)
+          prepared = prepare(db, source_path, from_network)
           # Only a stamped copy gets a consumed record written back into it:
           # there is no row to update in a file burl did not stamp, and
           # minting one would be this database writing its bookkeeping into
@@ -1602,12 +1606,12 @@ module Burl
       File.copy(source_path, scratch)
     end
 
-    private def self.prepare(db : Database, source_path : String) : Prepared
+    private def self.prepare(db : Database, source_path : String, from_network : Bool = false) : Prepared
       scratch = File.tempname("burl-import", ".burl")
       source =
         begin
           copy_source_at_rest(source_path, scratch)
-          read_source(db, scratch)
+          read_source(db, scratch, from_network)
         rescue ex
           discard_scratch(scratch)
           raise ex
@@ -2377,8 +2381,8 @@ module Burl
     # merely behind reports nothing here, which is the asymmetry
     # `SchemaKnowledge`'s header argues for at length: missing is
     # `Migrate`'s business, extra is this one's.
-    private def self.read_source(db : Database, scratch : String) : Source
-      source_checks!(scratch)
+    private def self.read_source(db : Database, scratch : String, from_network : Bool) : Source
+      source_checks!(scratch, from_network)
       db.db.using_connection do |conn|
         conn.exec "ATTACH DATABASE ? AS theirs", scratch
         begin
@@ -2428,8 +2432,11 @@ module Burl
     # declared references and attachment names. A drain from objects has
     # no file and so none of these; its objects pass `Merkle#ingest!`'s
     # hash check and the route's closure check instead.
-    private def self.source_checks!(scratch : String) : Nil
+    private def self.source_checks!(scratch : String, from_network : Bool) : Nil
       refuse_foreign_identity!(scratch)
+      # After the identity check, so a damaged identity table keeps that
+      # check's own sentence; both read the raw file before any open.
+      refuse_unjudged_file!(scratch, from_network)
       # Unconditionally, and before anything reads a row out of it.
       # `Database.open` runs the probes and caches the schema answer;
       # `#close` forgets it, so the question is asked while it is open.
@@ -2449,9 +2456,23 @@ module Burl
       # not write. Every key in it is checked before a row is read, and a
       # dangling one refuses by table, rather than reaching home, whose
       # `foreign_keys=1` would stop the copy with a bare constraint error.
+      #
+      # Defensive, because this open migrates a file another program wrote
+      # (plan 1967, REVIEW 1994 F2; `SchemaTrust`).
+      #
+      # No example can tell this flag is gone today (an equivalent mutant,
+      # kept as defense in depth, as plan 1967 keeps M44's). DEFENSIVE
+      # matters only when a write during this open fires one of the copy's
+      # own triggers, and none does: `.refuse_unjudged_file!` admits only
+      # trigger names `schema.sql` declares, and the migration's one write
+      # that fires a trigger, the superseded sweep's DELETE on `objects`,
+      # runs after `Migrate` has replaced `objects_keep_annotated` with
+      # its own text (`migrate.cr`, the ADR-0056 guard). Any new write here
+      # to a table a copy's trigger watches makes the flag live, and is
+      # where an example to kill this mutant becomes possible.
       copy =
         begin
-          Database.open(scratch)
+          Database.open(scratch, defensive: true)
         rescue ex : Migrate::Error
           raise Refused.new("the source cannot be opened, so nothing was drained -- #{ex.message}")
         end
@@ -2502,6 +2523,63 @@ module Burl
           "not recognise (#{shown}#{more}) -- draining it would apply this build's rules " \
           "to structure it was not written for; open it with a build that understands " \
           "this schema")
+      end
+    end
+
+    # The copy judged as bytes, before burl's own writer path touches it
+    # (plan 1967, REVIEW 1990 D3 and REVIEW 1994 L1). `Database.open` below
+    # migrates the copy, and a migration runs the copy's own triggers over
+    # its rows, so what it may hold is settled first, on a connection that
+    # cannot write:
+    #
+    # - SQLite's `quick_check` over the whole file. A file burl wrote
+    #   passes it; a damaged one, or one written with
+    #   `ignore_check_constraints`, is refused before anything parses its
+    #   rows. Paid once per import, on the copy.
+    # - Every view and trigger must be one this build's `schema.sql`
+    #   declares, by type and name. burl's schema has no views, and every
+    #   trigger any older format had kept its name, so an honest copy of
+    #   any format passes. A body under a known name is not compared here;
+    #   `trusted_schema=OFF` bounds what it can call (`SchemaTrust`).
+    # - A copy that came over the network (`POST /receive`) must already be
+    #   at this build's format. Every burl on a sync is upgraded together,
+    #   so an older one is not migrated on a sender's word.
+    private def self.refuse_unjudged_file!(scratch : String, from_network : Bool) : Nil
+      raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(scratch))}" \
+                    "?initial_pool_size=1&max_pool_size=1&max_idle_pool_size=1")
+      begin
+        raw.exec "PRAGMA query_only = 1"
+        verdict =
+          begin
+            raw.query_all("PRAGMA quick_check", as: String)
+          rescue ex : SQLite3::Exception
+            [ex.message || "unreadable"]
+          end
+        unless verdict == ["ok"]
+          raise Refused.new("the source failed SQLite's integrity check (#{verdict.first}), so nothing was drained")
+        end
+        if from_network
+          version = raw.scalar("PRAGMA user_version").as(Int64)
+          if version < Migrate::CURRENT_VERSION
+            raise Refused.new("the copy sent is notebook format #{version} and this burl is at " \
+                              "#{Migrate::CURRENT_VERSION}, so nothing was drained -- upgrade burl " \
+                              "on the machine that sent it")
+          end
+        end
+        stray = [] of String
+        raw.query("SELECT type, name FROM sqlite_schema WHERE type IN ('view', 'trigger') ORDER BY name") do |rs|
+          rs.each do
+            type, name = rs.read(String), rs.read(String)
+            stray << "#{type} #{name}" unless SchemaKnowledge.declares?(type, name)
+          end
+        end
+        unless stray.empty?
+          raise Refused.new("the source's schema includes #{stray.size} " \
+                            "#{stray.size == 1 ? "view or trigger" : "views or triggers"} this build " \
+                            "does not declare (#{stray.first(5).join(", ")}), so nothing was drained")
+        end
+      ensure
+        raw.close
       end
     end
 

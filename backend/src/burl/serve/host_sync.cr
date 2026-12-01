@@ -50,9 +50,6 @@ module Burl
       end
 
       private def serve_sync_tree(context : HTTP::Server::Context) : Nil
-        # Before the body, so a home with the route off reads none of it
-        # (the break pass on 8ba928a4e, low 2).
-        return refuse(context, 404, "no route #{SYNC_TREE_ROUTE} on this host") unless @sync_enabled # rule:treeoff
         body = tree_body(context) || return
         asked = begin
           parsed = JSON.parse(body)
@@ -141,6 +138,7 @@ module Burl
           end
           return tree_too_big(context) if declared > SYNC_TREE_MAX_BODY      # rule:treecap
           signer, nonce = admit_signed_push(context, declared) || return nil # rule:treehead
+          return tree_off(context) unless @sync_enabled                      # rule:treeoff
           body = tree_read(context, declared) || return nil
           unless signed_body_admit?(context, signer, nonce, SignedRequest.body_sha256(body)) # rule:treesigned
             refuse_unlinked(context)
@@ -149,6 +147,7 @@ module Burl
           return body
         end
         return nil unless admitted?(context)
+        return tree_off(context) unless @sync_enabled # rule:treeoff
         return tree_too_big(context) if declared && declared > SYNC_TREE_MAX_BODY
         tree_read(context, declared)
       end
@@ -173,6 +172,12 @@ module Burl
         IO.copy(io, buffer, SYNC_TREE_MAX_BODY + 1)
         return tree_too_big(context) if buffer.size > SYNC_TREE_MAX_BODY
         buffer.to_s
+      end
+
+      # The route-off answer, given once the caller is admitted (L2) and
+      # before any of the body is read (the break pass on 8ba928a4e, low 2).
+      private def tree_off(context : HTTP::Server::Context) : Nil
+        refuse(context, 404, "no route #{SYNC_TREE_ROUTE} on this host")
       end
 
       private def tree_too_big(context : HTTP::Server::Context) : Nil

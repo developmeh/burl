@@ -392,6 +392,14 @@ module Burl
       end.to_set
     end
 
+    # Whether this build's own `schema.sql` declares an object of this
+    # type and name, compared exactly as `#unknown_objects` compares.
+    # `Import.source_checks!` asks it of a copy's views and triggers
+    # before the copy is opened (plan 1967, REVIEW 1990 D3).
+    def self.declares?(type : String, name : String) : Bool
+      reference[0].includes?({type, name})
+    end
+
     # `(type, name)` for every schema object `conn` holds, excluding
     # SQLite's own `sqlite_`-prefixed bookkeeping (autoindexes and
     # `sqlite_sequence`) -- see this module's header for why those are

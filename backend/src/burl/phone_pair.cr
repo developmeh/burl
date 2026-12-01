@@ -86,7 +86,25 @@ module Burl
     # signer was given (a phone with no key, k9), or when this home cannot
     # pair: then `home` is nil and `problem` is home's own sentence.
     record Connected, home : Identity::Root?, notebook : String?, host_fingerprint : String,
-      kept : Paired?, asking : PairAsking?, problem : String?
+      kept : Paired?, asking : PairAsking?, problem : String?, elsewhere : Elsewhere? = nil
+
+    # The notebook a connect named is already on this phone, and came from
+    # another home than the one answering: `name` is the home it came from
+    # (its fingerprint when the phone no longer keeps that record).
+    record Elsewhere, name : String, fingerprint : String
+
+    # `bind!` was asked to point a notebook at a different home than the
+    # one it came from. Removing the notebook and pulling it again is the
+    # way to mean it.
+    class BoundToOther < Refused
+      getter was : Elsewhere
+      getter now : String
+
+      def initialize(@was : Elsewhere, @now : String)
+        super("this notebook came from #{@was.name}, and #{@now} is a different home: " \
+              "remove the notebook from this phone and pull it again to move it")
+      end
+    end
 
     # The record for exactly this (home, notebook id), or nil. A record
     # for another notebook on the same home, or at the same address, is
@@ -156,8 +174,33 @@ module Burl
       nil
     end
 
+    # The home the notebook in `dir` came from, or nil when it names none
+    # yet. A reference that does not read is nil too, as `.paired` reads it.
+    def self.bound_home(dir : String, store : String? = nil) : Elsewhere?
+      ref = File.join(dir, REF_FILE)
+      return nil unless File.exists?(ref)
+      key = Key.from_json(File.read(ref))
+      name = store.try { |s| pairing(s, key) }.try(&.home_name)
+      Elsewhere.new(name || key.home_fingerprint, key.home_fingerprint)
+    rescue JSON::ParseException | JSON::SerializableError
+      nil
+    end
+
+    # Raises `BoundToOther` when the notebook in `dir` came from a home
+    # other than `home_fingerprint`. A notebook's home is the one that
+    # first approved it; a LAN host that announces the same name and id is
+    # a different home and must not take over its next sync.
+    def self.check_bindable!(dir : String, home_fingerprint : String, home_name : String, store : String? = nil) : Nil
+      was = bound_home(dir, store) || return
+      return if was.fingerprint == home_fingerprint
+      raise BoundToOther.new(was, home_name)
+    end
+
     # Makes the notebook in `dir` use `paired`, which the store holds.
-    def self.bind!(dir : String, paired : Paired) : Nil
+    # Refused (`BoundToOther`) when `dir` already uses a different home's
+    # record.
+    def self.bind!(dir : String, paired : Paired, store : String? = nil) : Nil
+      check_bindable!(dir, paired.home_fingerprint, paired.home_name, store)
       Dir.mkdir_p(dir)
       write_atomic(File.join(dir, REF_FILE), paired.key.to_json)
     end
@@ -167,7 +210,12 @@ module Burl
     # for that notebook, or sends the pair request now, while the code is
     # good. The pick and the pull follow with the same code; home's
     # request waits 2 minutes for Accept (`PairRequests::LIFETIME`).
-    def self.connect(base_url : String, code : String, store : String, signer : Identity::Signs?) : Connected
+    #
+    # `dir` is the directory the add pulls into. When it already holds a
+    # notebook that came from another home, that is reported in
+    # `elsewhere` and no pair request is sent to this one.
+    def self.connect(base_url : String, code : String, store : String, signer : Identity::Signs?,
+                     dir : String? = nil) : Connected
       identity, _ = reach(base_url) { Serve::Client.authenticate(base_url, code) }
       home = begin
         reach(base_url) { Serve::Client.pair_home(base_url, code) }
@@ -176,6 +224,9 @@ module Burl
         # a home with identity off never can. The add goes on unpaired.
         raise ex unless ex.status == 409
         return Connected.new(nil, nil, identity.fingerprint, nil, nil, ex.detail)
+      end
+      if dir && (was = bound_home(dir, store)) && was.fingerprint != home.fingerprint
+        return Connected.new(home.root, home.notebook, identity.fingerprint, nil, nil, nil, was)
       end
       kept = pairing(store, Key.new(home.fingerprint, home.notebook))
       asking = if kept || signer.nil?
@@ -207,10 +258,11 @@ module Burl
       answer = reach(asking.address) { Serve::Client.pair_poll(asking.address, asking.ticket, signer.root.fingerprint) }
       if answer.status == "accepted"
         home = asking.ticket.home
+        check_bindable!(dir, home.fingerprint, home.name, store)
         paired = Paired.new(home.fingerprint, home.name, home.public_key, asking.host_fingerprint,
           asking.address, Time.utc, asking.ticket.notebook)
         keep!(store, paired)
-        bind!(dir, paired)
+        bind!(dir, paired, store)
       end
       answer.status
     end
@@ -282,7 +334,9 @@ module Burl
       begin
         paired = Paired.from_json(File.read(legacy))
         keep!(store, paired) unless pairing(store, paired.key)
-        bind!(dir, paired)
+        bind!(dir, paired, store)
+      rescue Refused
+        # The notebook already names another home: that reference stands.
       rescue JSON::ParseException | JSON::SerializableError
         # Not a record this app wrote: it reads as unpaired, as it did.
       end

@@ -858,7 +858,7 @@ module Burl
     # that computed one itself would be the bug `CHUNK_BYTES`' comment
     # refuses.
     def chunked_read(blob : ChunkedBlob, from_seq : Int32 = 0, & : Bytes ->) : Nil
-      read_chunks(blob.file_id, blob.codec, from_seq) { |slice| yield slice }
+      read_chunks(blob.file_id, blob.codec, ChunkBudget.new(blob.size), from_seq) { |slice| yield slice }
     end
 
     # Where original byte `offset` of `blob` lives: `{seq, the offset of
@@ -1136,7 +1136,7 @@ module Burl
     private def copy_chunked(file_id : Int64, io : IO) : Nil
       codec, size_raw, content_hash, name_hint, has_chunks = chunked_header(file_id)
       raise AbsentError.new(name_hint, content_hash) if size_raw > 0 && has_chunks.zero?
-      read_chunks(file_id, codec) { |slice| io.write(slice) } # rule:exportstream
+      read_chunks(file_id, codec, ChunkBudget.new(size_raw)) { |slice| io.write(slice) } # rule:exportstream
     end
 
     private def chunked_header(file_id : Int64) : {String, Int64, String, String, Int64}
@@ -1154,7 +1154,7 @@ module Burl
       raise AbsentError.new(name_hint, content_hash) if size_raw > 0 && has_chunks.zero?
 
       out = IO::Memory.new(size_raw)
-      read_chunks(file_id, codec) { |slice| out.write(slice) }
+      read_chunks(file_id, codec, ChunkBudget.new(size_raw)) { |slice| out.write(slice) }
       out.to_slice
     end
 
@@ -1198,17 +1198,18 @@ module Burl
       codec, size_raw = conn.query_one("SELECT codec, size_raw FROM files WHERE id = :id",
         file_id, as: {String, Int64})
       out = IO::Memory.new(size_raw)
+      budget = ChunkBudget.new(size_raw)
       conn.query("SELECT data FROM file_chunks WHERE file_id = :id ORDER BY seq", file_id) do |rs|
         rs.each do
           data = rs.read(Bytes)
-          out.write(codec == "deflate" ? Attachments.inflate(data) : data)
+          budget.take(data, codec) { |slice| out.write(slice) }
         end
       end
       return nil if size_raw > 0 && out.pos.zero?
       out.to_slice
     end
 
-    private def read_chunks(file_id : Int64, codec : String, from_seq : Int32 = 0,
+    private def read_chunks(file_id : Int64, codec : String, budget : ChunkBudget, from_seq : Int32 = 0,
                             & : Bytes ->) : Nil
       seq = from_seq
       loop do
@@ -1216,7 +1217,7 @@ module Burl
           "SELECT data FROM file_chunks WHERE file_id = :file_id AND seq = :seq",
           file_id, seq, as: Bytes)
         break unless data
-        yield(codec == "deflate" ? Attachments.inflate(data) : data)
+        budget.take(data, codec) { |slice| yield slice }
         seq += 1
       end
     end
@@ -1280,4 +1281,5 @@ module Burl
 end
 
 require "./attachment_names"
+require "./attachments_budget"
 require "./attachments_keep"

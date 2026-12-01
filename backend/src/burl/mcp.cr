@@ -5,6 +5,7 @@
 # put a JSON-RPC dispatcher and a tool table into every `packages.burl-ui`
 # build for nothing. `src/mcp.cr` (the `burl-mcp` target) requires both
 # this and `burl.cr`; nothing else needs either.
+require "./mcp/path_roots"
 require "./mcp/protocol"
 require "./mcp/tools"
 require "./mcp/server"

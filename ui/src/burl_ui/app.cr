@@ -2950,7 +2950,7 @@ module Burl
           # says save or compaction; the `needs_compaction?` check above
           # stays in the write's own time, outside both.
           if compacting
-            @frame_trace.time(:compact) { @db.compact! }
+            @frame_trace.time(:compact) { @db.compact!(identity_prune: false) }
             # A compaction can free a version some note was last looked at
             # in, and `Seen#changes` then answers nil (ADR-0053 §7) where a
             # kept diff would not.

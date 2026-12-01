@@ -33,6 +33,11 @@ object SyncJob {
     const val ACTION_CANCEL = "co.burl.droid.SYNC_CANCEL"
     const val EXTRA_SYNC_AGAIN = "co.burl.droid.sync_again"
     const val EXTRA_ENTRY = "co.burl.droid.sync_entry"
+    // The one way in for the two extras above: a non-exported alias of
+    // MainActivity (AndroidManifest.xml). The activity itself is exported, so
+    // any app can send it these extras; it acts on them only when the intent
+    // arrived through the alias, which only burl's own PendingIntents can reach.
+    const val ENTRY_ALIAS = "co.burl.droid.SyncEntry"
 
     // Ask the system to keep this process running for the sync that has just
     // begun. False when it would not: the sync then ends with the app, as
@@ -60,7 +65,7 @@ object SyncJob {
     }
 
     private fun open(context: Context, again: Boolean, entry: Long = 0L): PendingIntent {
-        val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val intent = Intent().setComponent(ComponentName(context, ENTRY_ALIAS)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         if (again) intent.putExtra(EXTRA_SYNC_AGAIN, true)
         if (entry != 0L) intent.putExtra(EXTRA_ENTRY, entry)
         return PendingIntent.getActivity(context, if (again) 2 else if (entry != 0L) 4 else 1, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

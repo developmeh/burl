@@ -61,7 +61,7 @@ object Engine {
     external fun paired(store: String, dir: String): String
     external fun pairings(store: String): String
     external fun forget(store: String, fingerprint: String, notebook: String): String
-    external fun connect(baseUrl: String, code: String, appDir: String, store: String, key: PhoneKey?, raw: ByteArray?, name: String?): String
+    external fun connect(baseUrl: String, code: String, appDir: String, store: String, dir: String, key: PhoneKey?, raw: ByteArray?, name: String?): String
     external fun bindKept(dir: String): String
     // o4 (REVIEW 1672): the pairing this phone keeps for what home serves,
     // found with a signed GET /host, and the add made with it, no code.
@@ -510,11 +510,15 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         debugPullOnly(intent)
         engine.execute { debugFrame(intent) } // after the open queued above
         // SLEEP-2: "Sync again" tapped when no Activity was alive. Queued after the load.
-        if (intent?.getBooleanExtra(SyncJob.EXTRA_SYNC_AGAIN, false) == true) {
+        // Both extras are acted on only when the intent came through the
+        // non-exported alias (SyncJob.ENTRY_ALIAS): this Activity is exported,
+        // so another app can send them to it directly.
+        val ours = intent?.component?.className == SyncJob.ENTRY_ALIAS
+        if (ours && intent?.getBooleanExtra(SyncJob.EXTRA_SYNC_AGAIN, false) == true) {
             intent.removeExtra(SyncJob.EXTRA_SYNC_AGAIN)
             engine.execute { runOnUiThread { startSync() } }
         }
-        intent?.getLongExtra(SyncJob.EXTRA_ENTRY, 0L)?.takeIf { it != 0L }?.let { at ->
+        if (ours) intent?.getLongExtra(SyncJob.EXTRA_ENTRY, 0L)?.takeIf { it != 0L }?.let { at ->
             intent.removeExtra(SyncJob.EXTRA_ENTRY)
             engine.execute { runOnUiThread { openEntry(at) } }
         }
@@ -743,7 +747,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         addPairProblem = null
         val key = if (appPrefs.getString("nokey", null) != null) null else (loadKey() as? PhoneKey.Loaded.Ok)?.key
         val name = deviceName()
-        val answer = Engine.connect(baseUrl(addr), code, applicationInfo.dataDir, store, key, key?.publicKey, key?.let { name })
+        val answer = Engine.connect(baseUrl(addr), code, applicationInfo.dataDir, store, pairDir(), key, key?.publicKey, key?.let { name })
         Log.i(TAG, "connect $addr: ${answer.take(200)}")
         if (!answer.startsWith("ok:")) return
         val o = org.json.JSONObject(answer.removePrefix("ok:"))

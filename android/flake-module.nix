@@ -190,6 +190,9 @@
       #   "dropped-keep"  the sync job's keep rule removed: its constructor goes
       #   "failing-test"  a c6 sentence changed: MobileTest fails
       #   "wrong-badging" linked with versionCode 1: the badging read back fails
+      #   "debuggable"    the release manifest sets debuggable: the badging read back fails
+      #   "backup"        allowBackup true: the manifest read back fails
+      #   "exported-alias" the PendingIntent alias exported: the manifest read back fails
       mkApkWith = { mutant ? null, dev ? false, guards ? false, fault ? null }: pkgs.stdenv.mkDerivation {
         pname = (if guards then "burl-android-guards" else "burl-android")
           + lib.optionalString (fault != null) "-fault-${fault}"
@@ -215,10 +218,19 @@
         '' + lib.optionalString dev ''
           # The label, and no burl:// handler (the only intent-filter with
           # data): two apps answering the scheme would split Paul's links.
-          substituteInPlace app/AndroidManifest.xml --replace-fail 'android:label="burl"' 'android:label="burl dev"'
+          # The dev app alone is debuggable, so `adb shell run-as` reaches
+          # its files and never the release app's (plan 1967, pass 6, L1).
+          substituteInPlace app/AndroidManifest.xml --replace-fail 'android:label="burl"' 'android:label="burl dev" android:debuggable="true"'
           xmlstarlet ed -d '//intent-filter[data]' app/AndroidManifest.xml > manifest-dev.xml
           mv manifest-dev.xml app/AndroidManifest.xml
           ! grep -q 'android:scheme' app/AndroidManifest.xml
+        '' + lib.optionalString (fault == "debuggable") ''
+          substituteInPlace app/AndroidManifest.xml --replace-fail 'android:allowBackup="false"' 'android:allowBackup="false" android:debuggable="true"'
+        '' + lib.optionalString (fault == "backup") ''
+          substituteInPlace app/AndroidManifest.xml --replace-fail 'android:allowBackup="false"' 'android:allowBackup="true"'
+        '' + lib.optionalString (fault == "exported-alias") ''
+          sed -i '/<activity-alias/,/\/>/ s/android:exported="false"/android:exported="true"/' app/AndroidManifest.xml
+          grep -A2 '<activity-alias' app/AndroidManifest.xml | grep -q 'exported="true"'
         '' + lib.optionalString (fault == "big-dex") ''
           echo '-keep class kotlin.** { *; }' >> app/proguard-rules.pro
         '' + lib.optionalString (fault == "dropped-keep") ''
@@ -427,6 +439,18 @@
           grep -q "^application: label='${if dev then "burl dev" else "burl"}' icon='res/mipmap-anydpi-v26/ic_launcher.xml'" badging.txt \
             || { echo "the APK names no adaptive launcher icon: $(grep '^application:' badging.txt)"; exit 1; }
           echo "the APK's icon is the adaptive res/mipmap-anydpi-v26/ic_launcher.xml"
+          # Plan 1967, pass 6, L1 to L3, read back off the built APK: only the
+          # dev app is debuggable, nothing is backed up, and burl's own
+          # PendingIntents come in through a non-exported alias of the
+          # exported activity.
+          ${if dev
+            then "grep -q '^application-debuggable' badging.txt || { echo 'the dev APK is not debuggable'; exit 1; }"
+            else "! grep -q '^application-debuggable' badging.txt || { echo 'the release APK is debuggable: run-as would read its notebooks'; exit 1; }"}
+          $BT/aapt2 dump xmltree --file AndroidManifest.xml burl.apk > manifest.txt
+          grep -q 'allowBackup.*=false' manifest.txt \
+            || { echo 'the APK allows backup of the notebooks and pairings'; exit 1; }
+          grep -A4 'E: activity-alias' manifest.txt | grep -q 'exported.*=false' \
+            || { echo 'the activity-alias for burl PendingIntents is missing or exported'; exit 1; }
         '';
         installPhase = if guards
           then "mkdir -p $out && { echo \"classes.dex: $dex bytes\"; grep -E '^(package|application):' badging.txt; } > $out/guards.txt"
@@ -503,7 +527,7 @@
       });
       apkDev = mkApk null true;
       guards = (mkApkWith { guards = true; }).overrideAttrs (_: {
-        passthru.faults = lib.genAttrs [ "big-dex" "dropped-keep" "failing-test" "wrong-badging" ]
+        passthru.faults = lib.genAttrs [ "big-dex" "dropped-keep" "failing-test" "wrong-badging" "debuggable" "backup" "exported-alias" ]
           (fault: mkApkWith { guards = true; inherit fault; });
       });
     in

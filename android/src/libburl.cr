@@ -643,27 +643,29 @@ fun jni_forget = "Java_co_burl_droid_Engine_forget"(env : LibJNI::JNIEnv, this :
   end
 end
 
-# Engine.connect(baseUrl, code, appDir, store, key, raw, name): an add's
+# Engine.connect(baseUrl, code, appDir, store, dir, key, raw, name): an add's
 # Connect (ONECODE, o1 on REVIEW 1672). Points HOME at `appDir`, as
 # pairAsk does, then reads home's notebook with the code and either finds
 # the pairing this phone keeps for it or sends the pair request now. A
 # null key (k9) asks nothing. Answers JSON {"home", "words", "notebook",
-# "kept", "asking", "problem"}; the request, when sent, is polled with
+# "kept", "asking", "problem", "elsewhere"}; the request, when sent, is polled with
 # Engine.pairPoll, and a kept pairing is bound with Engine.bindKept once
 # the pull has worked.
-fun jni_connect = "Java_co_burl_droid_Engine_connect"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, app_dir : Void*, store : Void*, key : Void*, raw : Void*, name : Void*) : Void*
+fun jni_connect = "Java_co_burl_droid_Engine_connect"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, app_dir : Void*, store : Void*, dir : Void*, key : Void*, raw : Void*, name : Void*) : Void*
   BurlJni.answer(env) do
     Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
     BurlJni.asking = nil
     BurlJni.kept = nil
     connected = Burl::PhoneEngine.connect(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, code),
-      BurlJni.from_jstring(env, store), BurlJni.signer?(env, key, raw, name))
+      BurlJni.from_jstring(env, store), BurlJni.signer?(env, key, raw, name),
+      BurlJni.from_jstring(env, dir))
     BurlJni.asking = connected.asking
     BurlJni.kept = connected.kept
     home = connected.home
     {home: home.try { |h| Burl::Identity::Link.display_name(h.name) }, words: home.try { |h| droidkey_words(h.fingerprint) },
      notebook: connected.notebook, kept: !connected.kept.nil?, asking: !connected.asking.nil?,
-     problem: connected.problem}.to_json
+     problem: connected.problem,
+     elsewhere: connected.elsewhere.try { |e| {name: e.name, fingerprint: e.fingerprint} }}.to_json
   end
 end
 

@@ -866,7 +866,11 @@ module Burl
     # polyglot — `unzip` on it would hand back yesterday's notes. Saving
     # here is the same three steps `#save` always does, taken at the one
     # moment we know the tail is wrong.
-    def self.open(path : String) : Database
+    #
+    # `defensive` opens every connection with `SQLITE_DBCONFIG_DEFENSIVE`
+    # (`SchemaTrust`), for a file another program wrote that is about to
+    # be migrated: the import's copy.
+    def self.open(path : String, defensive : Bool = false) : Database
       Trace.tracer.span("burl.db.open", Burl::OTel::Attributes{"burl.db.verb" => "open"}) do |span|
         # The identity goes on before anything can raise, so a refused
         # open still names which notebook was refused -- hashed, per
@@ -880,7 +884,7 @@ module Burl
         # into a crash. `connect` closes its own handle before re-raising,
         # so there is nothing to close here.
         connection = begin
-          connect(path)
+          connect(path, defensive)
         rescue exception : SQLite3::Exception
           raise OpenBusy.new(path) if exception.code == SQLITE_BUSY
           raise exception
@@ -2156,13 +2160,21 @@ module Burl
     # #195).
     #
     # `checkpoint_now` is `Merkle#prune_checkpoints!`'s `now`, for a spec.
+    #
+    # `identity_prune: false` skips `Identity::Prune`, and only burl-ui's
+    # autosave passes it. That compaction runs on the UI thread, and the
+    # prune checks a signature per identity row: about 2 ms on burl.burl,
+    # but 24 s with 100,000 junk rows (measured 2026-11-30). Every other
+    # compaction prunes, including burl-ui's on close, after the window
+    # has gone.
     def compact!(history_keep : Int32 = HISTORY_KEEP_COUNT,
                  history_max_age_days : Int32 = HISTORY_KEEP_MAX_DAYS,
                  checkpoint_dense_hours : Int32 = CHECKPOINT_DENSE_HOURS,
                  checkpoint_daily_keep_days : Int32 = CHECKPOINT_DAILY_KEEP_DAYS,
                  checkpoint_monthly_keep_days : Int32 = CHECKPOINT_MONTHLY_KEEP_DAYS,
                  consumed_keep_days : Int32 = CONSUMED_KEEP_DAYS,
-                 checkpoint_now : String = "now") : Nil
+                 checkpoint_now : String = "now",
+                 identity_prune : Bool = true) : Nil
       # `#save`'s argument, in a method whose composition is even less
       # tolerant of an insertion: the span brackets the whole body, so
       # the refusal, the counter and the six-step sequence inside the
@@ -2211,6 +2223,11 @@ module Burl
           # file is being rewritten, and a name dropped anywhere else
           # frees nothing until a `gc!`/`VACUUM` follows it.
           @merkle.prune_consumed_records!(consumed_keep_days)
+          # REVIEW 1989, I1: identity rows that verify against nothing.
+          # Here for the prunes' reason, since the VACUUM below is what turns
+          # their pages back into bytes. It checks a signature per row with
+          # no write lock held; `Identity::Prune` says why that is safe.
+          Identity::Prune.run!(@db) if identity_prune
           @merkle.gc!
           with_exclusive_file do |file|
             # Plan 247 S1: FTS5 merges its segments lazily, so the index
@@ -2259,8 +2276,12 @@ module Burl
     # `origin` names the machine a carried shortcut points into (ADR-0055):
     # a pull passes the host it fetched from, and without it the drain
     # uses the copy's file name.
-    def import_from!(source_path : String, origin : String? = nil) : Import::Result
-      Import.apply!(self, source_path, origin: origin)
+    #
+    # `from_network` is a copy that arrived over the network (`POST
+    # /receive`), which is refused unless it is at this build's format.
+    def import_from!(source_path : String, origin : String? = nil,
+                     from_network : Bool = false) : Import::Result
+      Import.apply!(self, source_path, origin: origin, from_network: from_network)
     end
 
     # What `#import_from!` *would* do, having done none of it (#149).
@@ -3825,18 +3846,19 @@ module Burl
     # Every pool on a notebook's file is built here; none of them needs
     # `CREATE`. A brand-new notebook's file is made by `.apply_schema`'s own
     # open, which keeps it, before `.create` reaches `.connect`.
-    protected def self.pool_on_existing(path : String, params : String, read_only : Bool = false) : DB::Database
+    protected def self.pool_on_existing(path : String, params : String, read_only : Bool = false,
+                                        defensive : Bool = false) : DB::Database
       uri = URI.parse("sqlite3://#{URI.encode_path(Database.expand_path(path))}?#{params}")
       query = HTTP::Params.parse(params)
       driver = SQLite3::Driver.new
       options = driver.connection_options(query)
       sqlite3_options = SQLite3::Connection::Options.from_uri(uri)
       DB::Database.new(options, driver.pool_options(query)) do
-        SQLite3::Connection.new(options, sqlite3_options, existing_file: true, read_only: read_only)
+        SQLite3::Connection.new(options, sqlite3_options, existing_file: true, read_only: read_only, defensive: defensive)
       end
     end
 
-    private def self.connect(path : String) : DB::Database
+    private def self.connect(path : String, defensive : Bool = false) : DB::Database
       # foreign_keys=1 is set via a URI query param, which
       # crystal-sqlite3's Connection applies as a PRAGMA statement on
       # every physical connection it opens (SQLite has it off by default
@@ -3866,7 +3888,8 @@ module Burl
       # parameter**: on one writer it changes nothing observable, so a
       # removal looks harmless right up until the day two writers meet.
       db = pool_on_existing(path, "foreign_keys=1" \
-                                  "&busy_timeout=#{BUSY_TIMEOUT_MS}&wal_autocheckpoint=0")
+                                  "&busy_timeout=#{BUSY_TIMEOUT_MS}&wal_autocheckpoint=0",
+        defensive: defensive)
       # A no-op unless armed (#322). Installed before `enter_wal_mode`
       # so the pragma's own connection is armed too, rather than being the
       # one physical connection the guard never sees.

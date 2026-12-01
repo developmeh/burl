@@ -478,3 +478,65 @@ describe "Burl::PhoneEngine.move_address (plan 247 change-address, REVIEW 1744)"
     end
   end
 end
+
+# Plan 1967, pass 6, F1: a notebook on the phone stays with the home it
+# came from. A host on the LAN that announces the same notebook is another
+# home (another root), and must neither be asked to pair nor take over the
+# notebook's next sync.
+describe "a notebook that came from one home is not taken by another (plan 1967, pass 6, F1)" do
+  it "reports the home a notebook came from at Connect, and sends the other home no pair request" do
+    plink_env do |app|
+      phone = plink_signer("Galaxy S24")
+      machine = Burl::Serve::HostKey.generate
+      dir = File.join(app, "notebooks", "nb1")
+      Dir.mkdir_p(dir)
+      plink_home(plink_signer("nixos"), host_key: machine) { |home| plink_add(home, app, dir, phone) }
+
+      # One machine and one host key, so the pin holds: only the root differs.
+      plink_home(plink_signer("laptop"), host_key: machine) do |other|
+        connected = Burl::PhoneEngine.connect(other.host.base_url, other.gate.code, app, phone, dir)
+        elsewhere = connected.elsewhere.not_nil!
+        elsewhere.name.should eq("nixos")
+        connected.asking.should be_nil
+        connected.kept.should be_nil
+        other.host.pair_requests.size.should eq(0)
+      end
+    end
+  end
+
+  it "does not report the home a notebook came from when that home answers" do
+    plink_env do |app|
+      phone = plink_signer("Galaxy S24")
+      dir = File.join(app, "notebooks", "nb1")
+      Dir.mkdir_p(dir)
+      plink_home(plink_signer("nixos")) do |home|
+        plink_add(home, app, dir, phone)
+        connected = Burl::PhoneEngine.connect(home.host.base_url, home.gate.code, app, phone, dir)
+        connected.elsewhere.should be_nil
+        connected.kept.should_not be_nil
+      end
+    end
+  end
+
+  it "refuses to bind an accepted pair from another home, and keeps no record for it" do
+    plink_env do |app|
+      phone = plink_signer("Galaxy S24")
+      dir = File.join(app, "notebooks", "nb1")
+      Dir.mkdir_p(dir)
+      machine = Burl::Serve::HostKey.generate
+      first = plink_signer("nixos")
+      plink_home(first, host_key: machine) { |home| plink_add(home, app, dir, phone) }
+
+      other_root = plink_signer("laptop")
+      plink_home(other_root, host_key: machine) do |other|
+        asking = Burl::PhoneEngine.connect(other.host.base_url, other.gate.code, app, phone).asking.not_nil!
+        other.host.accept_pair!(asking.ticket.id, other.signer)
+        error = expect_raises(Burl::PhoneEngine::BoundToOther) { Burl::PhoneEngine.pair_poll(app, dir, asking, phone) }
+        error.message.to_s.should contain("nixos")
+        error.message.to_s.should contain("laptop")
+        Burl::PhoneEngine.paired(dir, app).not_nil!.home_fingerprint.should eq(first.root.fingerprint)
+        Burl::PhoneEngine.pairing(app, Burl::PhoneEngine::Key.new(other_root.root.fingerprint, other.notebook)).should be_nil
+      end
+    end
+  end
+end

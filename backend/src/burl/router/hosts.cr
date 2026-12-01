@@ -117,6 +117,8 @@ module Burl
         @host_key.fingerprint
       end
 
+      # The asker names itself and the caller prints or draws the name, so it
+      # is listed in `display_name`'s cut and cleaned form (L1).
       # The pair requests waiting in any served notebook, with what the
       # caller needs to answer each: the notebook's id, and the root this
       # service reads as home for its file (nil when it reads none).
@@ -126,7 +128,7 @@ module Burl
           home = @identity.for_file(entry.database.path)
           entry.host.pair_requests.map do |request|
             left = (Serve::PairRequests::LIFETIME - (Time.utc - request.at)).total_seconds.to_i.clamp(0, Int32::MAX)
-            Pending.new(name, entry.database.path, notebook, request.id, request.root.fingerprint, request.root.name,
+            Pending.new(name, entry.database.path, notebook, request.id, request.root.fingerprint, Identity::Link.display_name(request.root.name),
               request.address, home.try(&.fingerprint), left)
           end
         end

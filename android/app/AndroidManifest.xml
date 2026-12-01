@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- burl's Android app (plan 1507). debuggable is on for now: until the
-     phone pulls its own copy (SLICE DROID-PULL), a notebook reaches the
-     app's private files with `adb shell run-as`, which needs it. -->
+<!-- burl's Android app (plan 1507). Not debuggable and not backed up: the
+     side-by-side dev app (co.burl.droid.dev, flake-module.nix `dev`) is the
+     only build that sets debuggable, so `adb shell run-as` reads its
+     files and not the release app's (plan 1967, pass 6, L1 and L2). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="co.burl.droid">
     <!-- DROID-PULL: the engine opens a socket to home over the VPN. Android
@@ -23,9 +24,9 @@
          without this the first Sync tap crashed). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <application android:label="burl" android:extractNativeLibs="false"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
-        android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar"
-        android:debuggable="true">
+        android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true"
             android:launchMode="singleTask">
             <intent-filter>
@@ -42,6 +43,11 @@
                 <data android:scheme="burl" android:host="note" />
             </intent-filter>
         </activity>
+        <!-- The way in for burl's own PendingIntents (SyncJob.ENTRY_ALIAS). MainActivity
+             is exported, so it ignores the sync_again and sync_entry extras unless
+             they arrive through this alias, which no other app can start. -->
+        <activity-alias android:name=".SyncEntry" android:targetActivity=".MainActivity"
+            android:exported="false"/>
         <service android:name=".SyncJobService" android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE"/>
         <receiver android:name=".SyncCancelReceiver" android:exported="false"/>

@@ -23,11 +23,50 @@ require "./write_transaction"
 # SQLITE_READONLY_ROLLBACK (776), which `CLI.with_source` tells apart.
 # A read-write connection keeps primary codes: `Database` compares
 # those to SQLITE_BUSY exactly.
+#
+# Both constructors, this one and the shard's own, then harden the
+# connection with `Burl::SchemaTrust.harden` before the URI's pragmas run
+# (plan 1967, REVIEW 1994 F2). That module says why.
 lib LibSQLite3
   fun extended_result_codes = sqlite3_extended_result_codes(db : SQLite3, onoff : Int32) : Int32
 end
 
 module Burl
+  # What a `.burl` written by another program can make this process do
+  # through its own schema (plan 1967, REVIEW 1994 F2). A view, trigger,
+  # CHECK constraint or expression index in the file runs inside burl when
+  # the file is opened, migrated, edited or searched. SQLite's guidance for
+  # a database from elsewhere is `trusted_schema=OFF`, and it is set on
+  # every connection, to burl's own files too: burl's schema calls only
+  # built-ins and fts5, which SQLite marks innocuous, so it works unchanged
+  # (measured on SQLite 3.53.3; `security_files_at_rest_spec.cr` holds it).
+  #
+  # `regexp` is burl's own function, backed by Crystal's PCRE2 with no
+  # match limit, so it is also registered `SQLITE_DIRECTONLY`. A top-level
+  # `REGEXP :pattern` (`Notes`, Find) works as before, and a use from
+  # inside the schema is refused whatever `trusted_schema` says.
+  #
+  # `defensive` adds `SQLITE_DBCONFIG_DEFENSIVE`, which turns off
+  # `writable_schema`, direct writes to fts5's shadow tables and the other
+  # ways ordinary SQL can damage a file. Only the import's open of a copy
+  # asks for it (`Import.source_checks!`): that is the one file from
+  # elsewhere burl migrates.
+  module SchemaTrust
+    SQLITE_UTF8               =       1
+    SQLITE_DIRECTONLY         = 0x80000
+    SQLITE_DBCONFIG_DEFENSIVE =    1010
+
+    # SQLite's result code: 0 when every step took.
+    def self.harden(handle : LibSQLite3::SQLite3, defensive : Bool) : Int32
+      code = LibSQLite3.exec(handle, "PRAGMA trusted_schema = OFF;", nil, nil, nil)
+      return code unless code == 0
+      code = LibSQLite3.create_function(handle, "regexp", 2, SQLITE_UTF8 | SQLITE_DIRECTONLY,
+        nil, SQLite3::REGEXP_FN, nil, nil)
+      return code unless code == 0 && defensive
+      LibSQLite3.db_config(handle, SQLITE_DBCONFIG_DEFENSIVE, 1, Pointer(Int32).null)
+    end
+  end
+
   # The render harness's manifest writer (ui's `App#write_manifest`) wraps
   # its write in `.watching` and each section in `.in_section`. The
   # manifest reports what the photographed frame drew, after the database
@@ -89,7 +128,7 @@ end
 
 class SQLite3::Connection
   def initialize(options : ::DB::Connection::Options, sqlite3_options : Options, *, existing_file : Bool,
-                 read_only : Bool = false)
+                 read_only : Bool = false, defensive : Bool = false)
     super(options)
     filename = sqlite3_options.filename
     Burl::ManifestGuard.check!(File.basename(filename))
@@ -105,11 +144,22 @@ class SQLite3::Connection
     end
     begin
       check LibSQLite3.extended_result_codes(@db, 1) if read_only
-      check LibSQLite3.create_function(@db, "regexp", 2, 1, nil, SQLite3::REGEXP_FN, nil, nil)
+      check Burl::SchemaTrust.harden(@db, defensive: defensive)
       if pragma_statement = sqlite3_options.pragma_statement
         check LibSQLite3.exec(@db, pragma_statement, nil, nil, nil)
       end
     rescue
+      LibSQLite3.close(@db)
+      raise DB::ConnectionRefused.new
+    end
+  end
+
+  # The shard's own constructor, kept as it is and hardened after it.
+  # Every `DB.open("sqlite3://...")` in burl reaches this one, the
+  # import's raw look at a copy (`Import.source_checks!`) among them.
+  def initialize(options : ::DB::Connection::Options, sqlite3_options : Options)
+    previous_def
+    unless Burl::SchemaTrust.harden(@db, defensive: false) == 0
       LibSQLite3.close(@db)
       raise DB::ConnectionRefused.new
     end
