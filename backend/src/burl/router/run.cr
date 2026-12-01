@@ -73,12 +73,13 @@ module Burl
       # Blocks until interrupted. A person's own act starts it, and it
       # binds `bind`, loopback by default, so reaching the LAN is a second,
       # explicit choice (ADR-0034 §6).
-      def self.call(bind : String?, port : Int32, stdout : IO, stderr : IO) : Int32
+      def self.call(bind : String?, port : Int32, stdout : IO, stderr : IO, print_code : Bool = false) : Int32
         # The persistent key, minted on first run and read back after, as
         # `serve` does: persistence belongs in what somebody typed.
         hosts = Hosts.new(host_key: Serve::HostKey.load, identity: service_identity,
           stopped: Serve::Stopped.new, log: stderr, fork_exe: Hosts.fork_exe)
-        serve(bind, port, stdout, hosts, Service.new(Settings.new, hosts, log: stderr), log: stderr)
+        serve(bind, port, stdout, hosts, Service.new(Settings.new, hosts, log: stderr), log: stderr,
+          print_code: print_code)
       end
 
       # Starts the service and blocks until something stops it: SIGINT or
@@ -88,7 +89,7 @@ module Burl
       # and compacted where needed, and both return 0: a stop somebody asked
       # for is not a crash, and launchd restarts an agent only after one.
       def self.serve(bind : String?, port : Int32, stdout : IO, hosts : Hosts, service : Service, log : IO? = STDERR,
-                     signals : Bool = true) : Int32
+                     signals : Bool = true, print_code : Bool = false) : Int32
         # An explicit bind wins; with none, the saved LAN choice picks every
         # interface, and the default is loopback (ADR-0034 §6).
         bind ||= service.lan_saved? ? "0.0.0.0" : DEFAULT_BIND
@@ -111,16 +112,27 @@ module Burl
         end
         {Signal::INT, Signal::TERM}.each { |signal| signal.trap { ask.call } } if signals
         done = false
-        spawn do
-          until done
-            print_codes(hosts, stdout)
-            sleep Math.max(hosts.codes.min_of?(&.[2]) || 30, 1).seconds
-          end
-        end
+        code_lines(hosts, stdout, print_code) { done }
         stopped.receive
         done = true
         running.close(compact: true, log: log)
         0
+      end
+
+      # Each notebook's code, every step, where codes may be printed
+      # (`Serve::CodeLines`); anywhere else, one line saying where to get them.
+      private def self.code_lines(hosts : Hosts, stdout : IO, print_code : Bool, &done : -> Bool) : Nil
+        unless Serve::CodeLines.print?(stdout, print_code)
+          stdout.puts Serve::CodeLines::OFF_TERMINAL
+          stdout.flush
+          return
+        end
+        spawn do
+          until done.call
+            print_codes(hosts, stdout)
+            sleep Math.max(hosts.codes.min_of?(&.[2]) || 30, 1).seconds
+          end
+        end
       end
 
       def self.print_codes(hosts : Hosts, stdout : IO) : Nil

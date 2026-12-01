@@ -248,6 +248,14 @@ module Burl
         # A notebook replaced on disk says so ahead of everything, the held
         # count included: it lasts until a reopen (`app_replaced.cr`).
         return replaced_save_text if replaced_on_disk?
+        # A notebook whose reads failed (`app_damaged.cr`): below a
+        # replacement, whose line says to reopen, which is the remedy for
+        # both, and above every line below, none of which is true of a file
+        # nothing will write to again. In the error ink, as drawn.
+        if reason = @db.damaged
+          @footer_save_error = true
+          return Footer.damaged(reason)
+        end
         # Nothing at the notebook's path (Paul, 2026-10-17, the review on BUG
         # A1-A3): below a replacement, which has a file there, and above
         # every `waiting N s`, which would count a wait that may never end.

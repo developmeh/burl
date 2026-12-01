@@ -63,3 +63,65 @@ describe "opening a shortcut (#420, plan 285, lane-285b)" do
     end
   end
 end
+
+# D2 (REVIEW 2026 item 1, ruled by ADR-0055 section 3: "Home shows it as
+# `on <machine>` and does not open it"). A shortcut a drain brought in
+# records a path chosen on another machine, so a click launches nothing
+# even when a file is at that path here, and the footer says why.
+describe "a shortcut another machine brought in (D2)" do
+  it "opens nothing, even with a file at its path, and names the machine and the path" do
+    so_app do |app, attachments, note_id, dir|
+      here = File.join(dir, "talk.pdf")
+      File.write(here, "%PDF")
+      shortcut = attachments.add_shortcut(note_id, here)
+      attachments.@db.exec("UPDATE shortcuts SET origin = 'pauls-mbp' WHERE id = ?", shortcut.shortcut_id)
+      drained = attachments.list(note_id).first
+      drained.origin.should eq("pauls-mbp")
+      app.so_open!(drained)
+
+      app.so_launched.should be_empty
+      app.so_status.should eq(%(not opening "talk.pdf" - its path was chosen on pauls-mbp: #{here}))
+    end
+  end
+
+  it "reads (on <machine>) in its row, and a shortcut made here still reads (link)" do
+    so_app do |_app, attachments, note_id, dir|
+      mine = attachments.add_shortcut(note_id, File.join(dir, "mine.pdf"))
+      theirs = attachments.add_shortcut(note_id, File.join(dir, "talk.pdf"))
+      attachments.@db.exec("UPDATE shortcuts SET origin = ? WHERE id = ?", "pauls\nmbp", theirs.shortcut_id)
+      rows = attachments.list(note_id).to_h { |a| {a.filename, Burl::UI::App.attachment_detail(a)} }
+      rows.should eq({"mine.pdf" => "link", "talk.pdf" => "on pauls mbp"})
+      mine.origin.should be_nil
+    end
+  end
+end
+
+class Burl::UI::App
+  def so_image_bytes(attachment : Burl::Attachment) : Bytes?
+    attachment_image_bytes(attachment)
+  end
+end
+
+# burl-coordinator's ruling on D2, 2026-12-01: a drained shortcut used as an
+# inline image is not read from its path either. It reaches the body as the
+# state an unreadable picture already draws (`ImageFailure::Unreadable`,
+# "file missing"), and its texture key does not stat the path.
+describe "a shortcut another machine brought in, as an inline image (D2)" do
+  it "is never read or stat'ed, while one made here still is" do
+    so_app do |app, attachments, note_id, dir|
+      mine_path = File.join(dir, "mine.png")
+      theirs_path = File.join(dir, "theirs.png")
+      File.write(mine_path, "PNG-ish")
+      File.write(theirs_path, "PNG-ish")
+      attachments.add_shortcut(note_id, mine_path)
+      theirs = attachments.add_shortcut(note_id, theirs_path)
+      attachments.@db.exec("UPDATE shortcuts SET origin = 'pauls-mbp' WHERE id = ?", theirs.shortcut_id)
+      listed = attachments.list(note_id).to_h { |a| {a.filename, a} }
+
+      app.so_image_bytes(listed["mine.png"]).should eq("PNG-ish".to_slice)
+      app.so_image_bytes(listed["theirs.png"]).should be_nil
+      Burl::UI::InlineImages::Key.for(listed["mine.png"]).size.should eq(7)
+      Burl::UI::InlineImages::Key.for(listed["theirs.png"]).size.should eq(-1)
+    end
+  end
+end

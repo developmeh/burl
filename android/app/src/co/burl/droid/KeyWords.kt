@@ -143,6 +143,17 @@ object KeyWords {
             "Only $home can start it again: open burl there, then Serve, and press Start beside $name.",
         )
 
+    // The pick screen's lines above the tree: home's name and its host key,
+    // as the five words home's Serve panel shows under `host` (REVIEW 2026
+    // item 4, Paul: A). `words` is libburl's Words.for, null for a
+    // fingerprint it cannot read, and then the line is the shortened
+    // fingerprint the screen showed before.
+    fun pinnedLines(home: String, words: String?, fingerprint: String): List<String> {
+        val short = if (fingerprint.length > 20) fingerprint.take(11) + "…" + fingerprint.takeLast(4) else fingerprint
+        return if (words != null) listOf("Home is $home, pinned. Its words:", words)
+        else listOf("Home is $home · $short, pinned")
+    }
+
     // Under the pair screen's code boxes: where home shows the code, by the address typed so far. With nothing typed
     // yet it cannot know, so it names both places.
     fun codeHint(address: String): String =

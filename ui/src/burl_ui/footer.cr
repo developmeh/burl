@@ -174,6 +174,13 @@ module Burl
         "replaced on disk - unsaved text kept in #{folder} - reopen to edit"
       end
 
+      # The save zone's line once a read of the notebook has failed with a
+      # SQLite error, until it is closed: SQLite's own message after the
+      # colon. Paul's words, REVIEW 2026 item 2, answer B (2026-12-01).
+      def self.damaged(reason : String) : String
+        "damaged - read only: #{reason}"
+      end
+
       # The save zone's line while nothing is at the notebook's path, moved
       # or deleted. Paul's answer to the review on BUG A1-A3 (note 666),
       # 2026-10-17: (b), true whether the file was moved or deleted, and it
@@ -606,6 +613,14 @@ module Burl
       # row does not show.
       def self.attachment_not_there(filename : String, path : String) : String
         %(could not open "#{filename}"#{SEPARATOR}#{path} is not there)
+      end
+
+      # `not opening "talk.pdf" - its path was chosen on pauls-mbp:
+      # /home/me/.local/bin/talk.pdf` (D2, ADR-0055 section 3): a shortcut
+      # a drain brought in, whose path another machine chose. `machine`
+      # arrives already through `display_name`.
+      def self.attachment_from_elsewhere(filename : String, machine : String, path : String) : String
+        %(not opening "#{filename}"#{SEPARATOR}its path was chosen on #{machine}: #{path})
       end
 
       # `wrote notes-light.burl - 2 attachments left behind - 262.1 KB ->

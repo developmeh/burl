@@ -153,6 +153,24 @@ describe "Burl::PhoneEngine pulling from home (plan 1507, DROID-PULL)" do
     end
   end
 
+  # REVIEW 2026 item 4 (Paul: A): the phone's pick screen shows the host
+  # key's five words, and home's Serve panel shows the same ones under
+  # `host`, so the two can be compared word for word.
+  it "offers the pinned host key's five words, the ones home's Serve panel shows" do
+    with_scratch_env do |_app|
+      with_home_serving do |_home, host, gate, _active|
+        offer = Burl::PhoneEngine.offer(host.base_url, gate.code)
+        words = Burl::Identity::Words.for(host.host_key.fingerprint)
+        words.should_not be_nil
+        offer.words.should eq(words)
+      end
+    end
+  end
+
+  it "offers no words for a fingerprint Words cannot read, so the phone falls back" do
+    Burl::PhoneEngine::Offer.new("SHA256:short", [] of Burl::Serve::Client::Title).words.should be_nil
+  end
+
   it "refuses titles proved by a key other than the one it pinned" do
     with_scratch_env do |_app|
       with_home_serving do |_home, host, gate, _active|

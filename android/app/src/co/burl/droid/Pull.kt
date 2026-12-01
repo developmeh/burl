@@ -49,7 +49,10 @@ data class Title(val id: String, val parent: String?, val title: String, val cou
 
 // Home's answer to Engine.offer: who it is, and what it can fork. `name` is
 // what home calls itself, for display only; null from a home that sends none.
-class Offer(val fingerprint: String, val titles: List<Title>, val name: String? = null) {
+// `words` is its host key's five words (libburl's Words.for), null when the
+// fingerprint cannot be read as words or from an engine that sends none.
+class Offer(val fingerprint: String, val titles: List<Title>, val name: String? = null,
+            val words: String? = null) {
     val byId = titles.associateBy { it.id }
     val children: Map<String?, List<Title>> = titles.groupBy { it.parent }
 
@@ -79,7 +82,8 @@ class Offer(val fingerprint: String, val titles: List<Title>, val name: String? 
                     n.getString("title"), n.getInt("count"))
             }
             return Offer(o.getString("fingerprint"), titles,
-                if (o.isNull("name")) null else o.optString("name").ifBlank { null })
+                if (o.isNull("name")) null else o.optString("name").ifBlank { null },
+                if (o.isNull("words")) null else o.optString("words").ifBlank { null })
         }
     }
 }
@@ -390,8 +394,12 @@ class Screens(private val a: Activity) {
         var choice = chosen?.takeIf { offer.byId.containsKey(it) }
         val list = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(12), 0, dp(12)) }
-        val short = offer.fingerprint.let { f -> if (f.length > 20) f.take(11) + "…" + f.takeLast(4) else f }
-        body.addView(text("Home is $home · $short, pinned", 12f, Palette.MUTED), lp())
+        // The second line, when there is one, is the words to compare with
+        // home's Serve panel, so it reads in ink and bold, as drawn.
+        KeyWords.pinnedLines(home, offer.words, offer.fingerprint).forEachIndexed { i, line ->
+            body.addView(if (i == 0) text(line, 12f, Palette.MUTED) else text(line, 13f, bold = true),
+                lp(top = if (i == 0) 0 else 2))
+        }
         body.addView(text("Pick one note. The phone carries it and every note under it, and nothing else.", 14f),
             lp(top = 10))
         body.addView(list, lp(top = 12, side = 8))

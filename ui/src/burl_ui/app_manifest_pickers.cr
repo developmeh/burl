@@ -442,6 +442,10 @@ module Burl
             end
           end
         end
+        # The running panel's `host words` line as drawn (REVIEW 2026 item
+        # 4): the words the phone's pick screen shows, so a person can
+        # compare the two. Null while the panel is stopped.
+        j.field "serve_host_words", @serve_host_words_drawn if @mode == Mode::Serve
         # Which pixels of the panel's middle the frame showed (plan 285),
         # `settings_scroll`'s three numbers for the same reason: an
         # offset alone would pass a panel that had lost its fields.

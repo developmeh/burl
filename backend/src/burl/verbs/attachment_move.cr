@@ -177,7 +177,8 @@ module Burl
           return Plan.new(nil, nil, nil, [] of String, kept)
         end
         arrived = Attachment.new(attachment.kind, to, attachment.filename, attachment.mime, attachment.size,
-          attachment.created_at, attachment.file_id, attachment.shortcut_id, attachment.external_path, attachment.presence)
+          attachment.created_at, attachment.file_id, attachment.shortcut_id, attachment.external_path, attachment.presence,
+          origin: attachment.origin)
         appended = nil.as(String?)
         line = if number = AttachmentDestinations.showing_line(target.body, notes.attachments.list(to) + [arrived], arrived)
                  notes.blocks.of(to)[number].stable_id

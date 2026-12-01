@@ -20,8 +20,7 @@ module Burl
       list(note_id).compact_map do |a|
         case a.kind
         in Attachment::Kind::Shortcut
-          origin = @db.query_one("SELECT origin FROM shortcuts WHERE id = :id", a.shortcut_id.not_nil!) { |rs| rs.read(String?) }
-          Kept.new(a.filename, nil, nil, a.external_path, origin)
+          Kept.new(a.filename, nil, nil, a.external_path, a.origin)
         in Attachment::Kind::Sqlar, Attachment::Kind::Chunked
           next if a.absent?
           Kept.new(a.filename, a.mime, open_bytes(a), nil, nil)

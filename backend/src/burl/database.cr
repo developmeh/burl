@@ -1264,6 +1264,9 @@ module Burl
         # checkpoint, the truncate and the tail below are file writes that
         # `query_only` does not see, so this is the guard, not a belt.
         raise HeldElsewhereRefused.new if held?
+        # A damaged file (`DamagedRefused`): rewriting it can add to the
+        # damage, so nothing is checkpointed or rewritten.
+        damaged.try { |reason| raise DamagedRefused.new(reason) }
         # No file of this database's own: an `.in_memory` session, or one
         # whose key was let go after a replace (`#lock_path`, which
         # refuses the same thing). Here, ahead of the prunes, because
@@ -2187,6 +2190,8 @@ module Burl
         raise ReplacedRefused.new if replaced?
         # Open 360: a held pool writes nothing -- see `#save`.
         raise HeldElsewhereRefused.new if held?
+        # A damaged pool writes nothing either -- see `#save`.
+        damaged.try { |reason| raise DamagedRefused.new(reason) }
         # #563, outside `#with_exclusive_file` for `#save`'s reason: the
         # prune/prune/prune/gc/VACUUM/rebuild sequence inside the lock is
         # one composition where each step is useless without the next, and

@@ -760,6 +760,10 @@ module Burl
         elsif step.starts_with?("attach:")
           # And the offer that confirm opens for an SVG (plan 418 slice 1b).
           attach_file!(step[7..]).try { |svg| offer_svg_pictures!(svg, step[7..]) }
+        elsif step.starts_with?("shortcut-origin:")
+          # D2: every shortcut, as a drain from that machine leaves it --
+          # see `#script_shortcut_origin!` (app_attachments.cr).
+          script_shortcut_origin!(step[16..])
         else
           return run_updates_step?(step)
         end
@@ -1224,7 +1228,7 @@ module Burl
         end
         unless action = @actions[step]?
           STDERR.puts "burl: unknown script action #{step.inspect}"
-          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / pointer:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / tree-press:x:y / tree-bar-press:x:y / tree-move:x:y:after / tree-release:after / tree-hover:x:y / tree-wheel:notches / read-scroll:row / split-drag:x / context-split-drag:width / divider-gesture:x1:y1:x2:y2 / type:text / clipboard:text / wait:seconds / hold:job / release:job / attach:path / remove-attachment:n / remote-write:row:text / remote-line:id[:text] / annotate:row:text / line-hover:row / remark-toggle:row / remark-begin:row / remark-plus:row / remark-commit / remark-cancel / remote-delete:row / attribute-all:client:author:host[:copy[:theirs]]"
+          STDERR.puts "  known actions: #{known_action_names.join(", ")}, or click:x:y / pointer:x:y / right-click:x:y / add-cursor:x:y / select:x1:y1:x2:y2 / drag:x1:y1:x2:y2 / drag-hover:x1:y1:x2:y2 / tree-press:x:y / tree-bar-press:x:y / tree-move:x:y:after / tree-release:after / tree-hover:x:y / tree-wheel:notches / read-scroll:row / split-drag:x / context-split-drag:width / divider-gesture:x1:y1:x2:y2 / type:text / clipboard:text / wait:seconds / hold:job / release:job / attach:path / remove-attachment:n / remote-write:row:text / remote-line:id[:text] / annotate:row:text / line-hover:row / remark-toggle:row / remark-begin:row / remark-plus:row / remark-commit / remark-cancel / remote-delete:row / attribute-all:client:author:host[:copy[:theirs]] / shortcut-origin:machine"
           Raylib.close_window
           @db.close
           exit 2

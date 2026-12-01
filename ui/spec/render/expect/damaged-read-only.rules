@@ -1,0 +1,9 @@
+# REVIEW 2026 item 2 (L2), Paul's answer B: a read of the notebook failed
+# with a SQLite error, and the window stays. The frame is
+# l2-b-read-only.svg. Its footer keeps nav/src (no read-only chip is
+# drawn), and the save zone carries SQLite's message after the colon.
+# Its caption: "a note that cannot be read shows an empty body".
+mode Tree
+footer_chip nav
+footer_save damaged - read only: database disk image is malformed
+body_text none

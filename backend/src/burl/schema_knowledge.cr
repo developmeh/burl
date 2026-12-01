@@ -85,6 +85,7 @@ module Burl
     # pool; nil for a file with no `objects` table when it was opened.
     @@objects_seen = {} of UInt64 => Int64?
     @@held_elsewhere = Set(UInt64).new
+    @@damaged = {} of UInt64 => String
     @@reference_objects : Set({String, String})? = nil
     @@reference_columns : Hash(String, Set(String))? = nil
     @@reference_foreign_keys : Hash(String, Set(String))? = nil
@@ -279,6 +280,20 @@ module Burl
       @@held_elsewhere.delete(db.object_id)
     end
 
+    # The SQLite message of the first read that failed on this pool, once
+    # burl-ui has marked it damaged (`DamagedRefused`), or nil. A fourth
+    # answer to *may this build write to this file*, kept here for the
+    # held answer's reason, and only ever set: a damaged file stays
+    # damaged until it is closed. The first message stays, because each
+    # further read that fails says the same thing (REVIEW 2026 item 2).
+    def self.damaged(db : DB::Database) : String?
+      @@damaged[db.object_id]?
+    end
+
+    def self.damage!(db : DB::Database, reason : String) : Nil
+      @@damaged[db.object_id] ||= reason
+    end
+
     # Drops the cached answer. `Burl::Database#close` calls this so a
     # long process opening many `.burl` files in turn -- or a spec suite
     # opening thousands -- does not grow this table forever.
@@ -288,6 +303,7 @@ module Burl
       @@format.delete(db.object_id)
       @@objects_seen.delete(db.object_id)
       @@held_elsewhere.delete(db.object_id)
+      @@damaged.delete(db.object_id)
     end
 
     # The `(type, name)` pairs and per-table column names this build's

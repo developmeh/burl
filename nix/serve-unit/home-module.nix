@@ -27,8 +27,9 @@
 # uses, so a restart, a reboot or a serve by hand all present one key.
 #
 # **The code.** Until the phone signs its requests (SLICE DROID-KEY), a
-# pull needs the six-digit code serve prints, which a service prints to its
-# journal: `journalctl --user -u burl-serve -f`.
+# pull needs the six-digit code. A service prints none to its journal,
+# since anyone who can read the journal could use it (N4); run
+# `burl-backend code` as the same user to see the current one.
 { self }:
 { config, lib, pkgs, ... }:
 let

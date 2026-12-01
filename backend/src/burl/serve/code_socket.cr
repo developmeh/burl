@@ -1,0 +1,158 @@
+require "json"
+require "socket"
+require "../paths"
+require "../peer_uid"
+require "../code_words"
+require "./gate"
+
+module Burl
+  module Serve
+    # The socket `burl-backend code` asks a running serve for its current
+    # code (N4 part D, REVIEW 2037). Off a terminal serve prints no codes,
+    # so this is how a serve under a unit is paired from.
+    #
+    # One socket per serve, named by its port, beside the router's:
+    # `$XDG_RUNTIME_DIR/burl-serve-<port>.sock`, or the config directory
+    # where there is no XDG_RUNTIME_DIR (macOS). It answers one command,
+    # `code`, with the code, its seconds left and the notebook, as one JSON
+    # line, the router's control protocol. Only the user running serve gets
+    # an answer: the file is 0600 in a 0700 directory, and each connection's
+    # user is also asked of the kernel (`PeerUid`), which still holds when
+    # the directory is shared or before the file's mode is set.
+    class CodeSocket
+      MAX_LINE     = 4096
+      READ_TIMEOUT = 5.seconds
+      LIMIT        = {% if flag?(:darwin) %} 104 {% else %} 108 {% end %}
+
+      # Something already answers at this socket: another serve on the same
+      # port, bound to a different address.
+      class Taken < Exception; end
+
+      # Nothing answers at the socket.
+      class Down < Exception; end
+
+      # The serve answered no, with its own sentence.
+      class Refused < Exception; end
+
+      getter path : String
+      # The only user given a code; settable so a spec can prove the refusal.
+      property expected_uid : UInt32 = PeerUid.own
+
+      def self.dir : String
+        ENV["XDG_RUNTIME_DIR"]?.presence || Paths.config_dir
+      end
+
+      def self.path(port : Int32, dir : String = self.dir) : String
+        File.join(dir, "burl-serve-#{port}.sock")
+      end
+
+      # Every serve's socket in `dir`, in port order.
+      def self.all(dir : String = self.dir) : Array(String)
+        Dir.glob(File.join(dir, "burl-serve-*.sock"))
+          .sort_by { |path| File.basename(path)[/\d+/]?.try(&.to_i) || 0 }
+      end
+
+      def initialize(@gate : Gate, @notebook : String, port : Int32, dir : String = CodeSocket.dir)
+        @path = CodeSocket.path(port, dir)
+        @server = nil.as(UNIXServer?)
+      end
+
+      def start : self
+        raise Taken.new("the socket path #{@path} is #{@path.bytesize} bytes, over this system's #{LIMIT - 1}") unless @path.bytesize < LIMIT
+        Dir.mkdir_p(File.dirname(@path), 0o700)
+        clear_stale!
+        server = UNIXServer.new(@path)
+        File.chmod(@path, 0o600)
+        @server = server
+        spawn(name: "serve-code-socket") { accept_loop(server) }
+        self
+      end
+
+      def close : Nil
+        if server = @server
+          @server = nil
+          server.close
+          File.delete?(@path)
+        end
+      end
+
+      # A dead socket is replaced; a live one, or a file that is not a
+      # socket, is never touched.
+      private def clear_stale! : Nil
+        info = File.info?(@path, follow_symlinks: false) || return
+        raise Taken.new("#{@path} exists and is not a socket, so serve will not replace it") unless info.type.socket?
+        begin
+          UNIXSocket.new(@path).close
+        rescue Socket::Error
+          File.delete(@path)
+          return
+        end
+        raise Taken.new("a serve is already running: it answers at #{@path}")
+      end
+
+      private def accept_loop(server : UNIXServer) : Nil
+        while client = server.accept?
+          spawn handle(client), name: "serve-code-request"
+        end
+      rescue IO::Error
+        # `#close` closed the socket under the accept.
+      end
+
+      private def handle(client : UNIXSocket) : Nil
+        client.read_timeout = READ_TIMEOUT
+        client.write_timeout = READ_TIMEOUT
+        reply = if PeerUid.allowed?(client, @expected_uid)
+                  answer(client.gets(MAX_LINE + 1))
+                else
+                  failure(CodeWords::SERVE_OTHER)
+                end
+        client << reply << '\n'
+        client.flush
+      rescue IO::Error
+        # The asker went away, or was too slow to be answered.
+      ensure
+        client.close
+      end
+
+      private def answer(line : String?) : String
+        return failure(CodeWords::ONLY_CODE) unless line && line.bytesize <= MAX_LINE
+        command = JSON.parse(line).as_h?.try(&.["cmd"]?).try(&.as_s?)
+        return failure(CodeWords::ONLY_CODE) unless command == "code"
+        result = {code: @gate.code, seconds_left: @gate.seconds_remaining, notebook: @notebook}
+        {ok: true, result: result}.to_json
+      rescue JSON::ParseException
+        failure(CodeWords::ONLY_CODE)
+      end
+
+      private def failure(message : String) : String
+        {ok: false, error: message}.to_json
+      end
+
+      # The asking half: `{code, seconds left, notebook}` from the serve at
+      # `path`. Raises `Down` when nothing answers there and `Refused` with
+      # the serve's own sentence when it says no.
+      def self.ask(path : String, timeout : Time::Span = READ_TIMEOUT) : {String, Int32, String}
+        socket = begin
+          UNIXSocket.new(path)
+        rescue Socket::Error
+          raise Down.new("nothing answers at #{path}")
+        end
+        begin
+          socket.read_timeout = timeout
+          socket.write_timeout = timeout
+          socket << %({"cmd":"code"}) << '\n'
+          socket.flush
+          line = socket.gets(MAX_LINE + 1) || raise Down.new("#{path} closed without answering")
+          reply = JSON.parse(line)
+          raise Refused.new(reply["error"]?.try(&.as_s?) || "no answer") unless reply["ok"]?.try(&.as_bool?)
+          result = reply["result"]
+          {result["code"].as_s, result["seconds_left"].as_i, result["notebook"].as_s}
+        rescue ex : IO::Error | JSON::ParseException | KeyError | TypeCastError
+          raise Down.new("#{path} did not answer: #{ex.message}")
+        ensure
+          socket.close
+        end
+      end
+    end
+  end
+end

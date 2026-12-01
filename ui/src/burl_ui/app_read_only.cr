@@ -1,4 +1,6 @@
 require "./app"
+# A notebook whose reads fail is read only too, for a different reason.
+require "./app_damaged"
 
 module Burl
   module UI
@@ -202,7 +204,7 @@ module Burl
           note_read_only_refusal!
           true
         else
-          held_elsewhere? || replaced_on_disk?
+          held_elsewhere? || replaced_on_disk? || damaged?
         end
       end
 

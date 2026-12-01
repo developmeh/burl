@@ -107,6 +107,17 @@ fun main() {
     check("k8's line, three answers", KeyWords.stoppedLine("nixos", 3).substringAfter("\n\n"),
         "3 answers wait on this phone. They go home with the first sync nixos accepts.")
 
+    // The pick screen's pin lines (REVIEW 2026 item 4, Paul: A): the host
+    // key's five words, the ones home's Serve panel shows under `host`, on
+    // a line of their own. A fingerprint libburl cannot spell as words
+    // keeps the shortened fingerprint the screen showed before.
+    val hostFp = "SHA256:wYod2nshfFPrQm1RfatsNJz4Yh03zk81lmPCFT1y6Ak"
+    check("pick, home's words under the pin line",
+        KeyWords.pinnedLines("nixos", "maple . river . quartz . lantern . fig", hostFp),
+        listOf("Home is nixos, pinned. Its words:", "maple . river . quartz . lantern . fig"))
+    check("pick, no words falls back to the shortened fingerprint",
+        KeyWords.pinnedLines("nixos", null, hostFp), listOf("Home is nixos · SHA256:wYod…y6Ak, pinned"))
+
     if (failures > 0) { println("$failures failure(s)"); System.exit(1) }
     println("key words: all passed")
 }

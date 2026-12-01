@@ -23,12 +23,13 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *publish-html* _PATH_ _DIRECTORY_ [--root=_NOTE_] [--depth=_N_|--depth=all] [--links=relative|absolute] [--base-url=_URL_]++
 *burl-backend* *snapshot* _PATH_ _DESTINATION_ [--without-attachments=true|false]++
 *burl-backend* *fork* _PATH_ _NOTE_ _DESTINATION_ [--children=true|false] [--depth=_N_|--depth=all] [--links-out=true|false] [--backlinks=true|false] [--guidance=true|false] [--stamp=true|false]++
-*burl-backend* *serve* _PATH_ [--bind=_ADDRESS_] [--port=_N_] [--receive=true|false] [--forks=true|false] [--no-migrate=true|false]++
-*burl-backend* *router* [--bind=_ADDRESS_] [--port=_N_]++
+*burl-backend* *serve* _PATH_ [--bind=_ADDRESS_] [--port=_N_] [--receive=true|false] [--forks=true|false] [--no-migrate=true|false] [--print-code[=true|false]]++
+*burl-backend* *router* [--bind=_ADDRESS_] [--port=_N_] [--print-code[=true|false]]++
 *burl-backend* *router* (attach _PATH_[=_NAME_]|detach _NAME_|pause _NAME_|resume _NAME_|receive _NAME_ (on|off)|compact [_NAME_]|list)++
 *burl-backend* *router* (pairs|accept _ID_|refuse _ID_|stop|stop _NAME_ _KEY_|start _NAME_ _KEY_|revoke-key _NAME_ _KEY_)++
 *burl-backend* *router* lan (on|off|status)++
 *burl-backend* *router* menu++
+*burl-backend* *code*++
 *burl-backend* *roots* _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
 *burl-backend* *fetch* _URL_ _DESTINATION_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._] [--resume=true|false]++
 *burl-backend* *related* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
@@ -243,7 +244,7 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	building a fork does not hold up the window that is serving. The
 	printed line carries the fork's *root*.
 
-*serve* _PATH_ [*--bind=*_ADDRESS_] [*--port=*_N_] [*--receive=*(*true*|*false*)] [*--forks=*(*true*|*false*)] [*--no-migrate=*(*true*|*false*)]
+*serve* _PATH_ [*--bind=*_ADDRESS_] [*--port=*_N_] [*--receive=*(*true*|*false*)] [*--forks=*(*true*|*false*)] [*--no-migrate=*(*true*|*false*)] [*--print-code*[*=*(*true*|*false*)]]
 	Listen until interrupted and print the six-digit code a client
 	needs to reach this database (ADR-0034). Listens on port 7373
 	unless *--port* names another, and binds 127.0.0.1 unless *--bind*
@@ -254,6 +255,13 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	FILES) and outlives the session; its fingerprint is what a client
 	pins on first use. A client holding the code also learns this
 	machine's name, which it shows and never trusts.
+
+	The code changes every 30 seconds, and *serve* prints each new one
+	only when its output is a terminal. Anywhere else, such as a
+	systemd journal, it prints one line instead, "codes are not printed
+	here; run burl-backend code to see the current one", because anyone
+	who can read that output could use the code. *--print-code* prints
+	the codes anyway, for a pipe or a file you keep to yourself.
 
 	With *--forks=true*, a device holding the code may also ask for a
 	fork of one note and the notes under it, and receives it as a
@@ -339,11 +347,12 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	guidance could lift its own constraints. An assistant with a shell
 	can still run them, so this is a speed bump and not authorization.
 
-*router* [*--bind=*_ADDRESS_] [*--port=*_N_]
+*router* [*--bind=*_ADDRESS_] [*--port=*_N_] [*--print-code*[*=*(*true*|*false*)]]
 	Serve every notebook attached to the router, each under
 	*/n/*_NAME_*/* on one port (default 7374), until interrupted. Each
 	notebook has its own rotating code, printed beside its name, so the
-	code for one opens no other. A client is given a notebook's whole
+	code for one opens no other. As with *serve*, the codes are printed
+	only to a terminal unless *--print-code* is given. A client is given a notebook's whole
 	address: *burl-backend fetch http://host:7374/n/recipes/* _DESTINATION_
 	*--code=*_NNNNNN_. Like *serve*, the router binds 127.0.0.1 unless
 	*--bind* names something else, and it does not receive changes. A
@@ -359,8 +368,8 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	and set *services.burl-router.enable*: a systemd user unit that runs
 	this command as you, with the same configuration directory, so a restart
 	serves the same notebooks under the same key. A new pairing waits for
-	*burl-backend router accept*, run as you; the codes go to
-	*journalctl --user -u burl-router*.
+	*burl-backend router accept*, run as you. The unit's journal holds no
+	codes; the router window and *burl-backend code* show each notebook's.
 
 	*burl-router* is a window over the same service: it lists the
 	attached notebooks and attaches, detaches and copies an address,
@@ -484,6 +493,24 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	VACUUM alone took 4.9 s on a 654 MB notebook, with the prune and the
 	tail on top, so run it when no phone syncs, nightly say. It exits 1
 	when no router is running.
+
+*code*
+	Print the current code of every *serve* and every router notebook
+	running as you, one line each, such as
+	"code 482913  (18s)  /home/me/notes.burl" for a serve and
+	"code 551204  (18s)  recipes" for a router notebook. The router's
+	lines come first, then each *serve* in port order; a paused notebook
+	has no code. This is how to pair with a *serve* or router whose
+	output is not a terminal, since those print no codes.
+
+	It asks each one over a socket in _$XDG_RUNTIME_DIR_ (the
+	configuration directory on macOS): the router's control socket, and
+	*burl-serve-*_PORT_*.sock* for each *serve*. Each socket answers only
+	the user running it, so a code never goes to another user. When
+	nothing is running as you it prints "no burl serve or router is
+	running as you" and exits 1. A socket that belongs to another user
+	gives "refused: this serve runs as another user", or "refused: this
+	router runs as another user".
 
 *roots* _URL_ *--code=*_NNNNNN_ [*--fingerprint=*_SHA256:..._]
 	Ask a running *serve* what it is related to, without downloading

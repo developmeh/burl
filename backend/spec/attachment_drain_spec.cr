@@ -470,6 +470,8 @@ describe "ADR-0055: a drain carries attachments" do
         end
         Burl::Import.apply!(home, copy_path, origin: "paul-mac")
         home.db.scalar("SELECT origin FROM shortcuts").should eq("paul-mac")
+        # D2: the list carries it, so burl-ui can show it and not open it.
+        attachment?(home, "Alpha", "huge.mov").not_nil!.origin.should eq("paul-mac")
       end
     end
   end

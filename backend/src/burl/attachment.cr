@@ -122,10 +122,14 @@ module Burl
     # tells two same-size pictures apart under one name (plan 418 backlog,
     # `InlineImages::Key`).
     getter row_id : Int64?
+    # The machine a drain brought a shortcut in from (ADR-0055 section 3),
+    # nil for one made here and for the other two tiers.
+    getter origin : String?
 
     def initialize(@kind, @note_id, @filename, @mime, @size, @created_at,
                    @file_id = nil, @shortcut_id = nil, @external_path = nil,
-                   @presence : Presence = Presence::Present, @row_id : Int64? = nil)
+                   @presence : Presence = Presence::Present, @row_id : Int64? = nil,
+                   @origin : String? = nil)
     end
 
     # True when this attachment's bytes are inside the `.burl` file, i.e.
@@ -165,7 +169,7 @@ module Burl
     # Reads one row in the column order `Attachments`' `#list` UNION and
     # its `RETURNING` clauses both spell out (kind, note_id, filename,
     # mime, size, created_at, file_id, shortcut_id, external_path,
-    # presence). All of those move together or none of them do -- the
+    # presence, row_id, origin). All of those move together or none of them do -- the
     # same discipline `Note.from_result_set` keeps against `notes`'
     # physical column order.
     def self.from_result_set(rs : DB::ResultSet) : Attachment
@@ -181,6 +185,7 @@ module Burl
         external_path: rs.read(String?),
         presence: Presence.from_sql(rs.read(String)),
         row_id: rs.read(Int64?),
+        origin: rs.read(String?),
       )
     end
   end

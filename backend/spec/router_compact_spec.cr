@@ -252,7 +252,7 @@ describe "burl-backend serve and SIGUSR1" do
       stdout = IO::Memory.new
       spawn { Burl::CLI.run(["serve", path, "--port=0"], stdout, IO::Memory.new) }
       waited = Time.instant
-      until stdout.to_s.includes?("code ")
+      until stdout.to_s.includes?(Burl::Serve::CodeLines::OFF_TERMINAL)
         sleep 20.milliseconds
         raise "serve did not start" if Time.instant - waited > 20.seconds
       end

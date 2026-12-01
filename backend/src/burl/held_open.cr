@@ -164,6 +164,17 @@ module Burl
       SchemaKnowledge.held_elsewhere?(@db)
     end
 
+    # The SQLite message that marked this pool damaged, or nil. See
+    # `DamagedRefused`: once marked, every write, save and compaction is
+    # refused, and reads go on.
+    def damaged : String?
+      SchemaKnowledge.damaged(@db)
+    end
+
+    def damage!(reason : String) : Nil
+      SchemaKnowledge.damage!(@db, reason)
+    end
+
     # Has this file's `user_version` not yet reached this build's? See
     # `.open_or_hold` for why that decides whether waiting read-only is safe.
     def behind_this_build? : Bool

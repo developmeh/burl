@@ -16,6 +16,7 @@ require "./guidance_repair"
 # both requires.
 require "./serve"
 require "./router"
+require "./code_cli"
 
 module Burl
   # The command surface of `burl-backend` — reintegration (#149) driven
@@ -185,6 +186,7 @@ module Burl
                                      [--guidance=true|false] [--stamp=true|false]
              burl-backend serve PATH [--bind=ADDRESS] [--port=N]
              burl-backend router [--bind=ADDRESS] [--port=N]
+             burl-backend code
              burl-backend router attach PATH[=NAME] | detach NAME | pause NAME
                                  | resume NAME | receive NAME on|off
                                  | list
@@ -428,7 +430,7 @@ module Burl
       # names it; a backtrace would bury that sentence.
 
 
-    rescue e : Import::Error | Fork::Error | Conflicts::Error | Merkle::UnreadableNote | Merkle::Diff::NoProgress | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | UnknownSchemaRefused | NewerFileRefused | HeldElsewhereRefused | ReplacedRefused | PathEmptyRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Attachments::DigestMismatch | Socket::BindError | Router::Refused | Router::Settings::Unreadable | BadArgument | HotJournal | ReadOnlyFolder | WalWithoutShm | NotANotebook | OlderNotebook
+    rescue e : Import::Error | Fork::Error | Conflicts::Error | Merkle::UnreadableNote | Merkle::Diff::NoProgress | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | UnknownSchemaRefused | NewerFileRefused | HeldElsewhereRefused | ReplacedRefused | PathEmptyRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Serve::CodeSocket::Taken | Attachments::DigestMismatch | Socket::BindError | Router::Refused | Router::Settings::Unreadable | BadArgument | HotJournal | ReadOnlyFolder | WalWithoutShm | NotANotebook | OlderNotebook
       stderr.puts "burl-backend: #{refusal_line(e)}"
       REFUSED
     end
@@ -462,6 +464,7 @@ module Burl
         # lifted out.
       when "serve"     then serve(rest, stdout, stderr)
       when "router"    then router(rest, stdout, stderr)
+      when "code"      then code(rest, stdout, stderr)
       when "roots"     then peer_roots(rest, stdout, stderr)
       when "fetch"     then fetch(rest, stdout, stderr)
       when "related"   then related(rest, stdout, stderr)
@@ -1631,7 +1634,8 @@ module Burl
     # the secret is in memory and never in the `.burl`, and stopping the
     # server ends it.
     private def self.serve(argv : Array(String), stdout : IO, stderr : IO) : Int32
-      positional, flags = options(argv, %w[bind port receive forks no-migrate])
+      argv = Serve::CodeLines.bare_flag(argv)
+      positional, flags = options(argv, %w[bind port receive forks no-migrate print-code])
       return usage(stderr) unless positional.size == 1
 
       bind = flags["bind"]? || Serve::Host::DEFAULT_BIND
@@ -1645,6 +1649,7 @@ module Burl
       # The same rule for the phone's fork-on-request route (plan 1507,
       # DROID-PULL): it writes at home, so it is off unless asked for.
       forks = boolean(flags, "forks") || false
+      print_code = boolean(flags, Serve::CodeLines::FLAG) || false
       # Refuse a notebook in any other format before anything opens it,
       # since opening is what migrates (REVIEW 1586). The phone's serve is
       # started by hand with it (`just serve-phone`).
@@ -1674,6 +1679,8 @@ module Burl
           stopped: ->(fingerprint : String) { stopped.stopped?(fingerprint, notebook) },
           pairing: false)
         address = host.bind(bind, port)
+        # What `burl-backend code` asks for the code (N4 part D).
+        code_socket = Serve::CodeSocket.new(gate, File.realpath(positional[0]), address.port).start
 
         stdout.puts "serving #{positional[0]} on http://#{address.address}:#{address.port}"
         # What a fetch hands over beyond the notes (#420, #433), the
@@ -1710,6 +1717,7 @@ module Burl
         {Signal::INT, Signal::TERM}.each do |signal|
           signal.trap do
             host.close
+            code_socket.close
             # Compacts only when the file needs it (plan 280, Paul
             # 2026-11-22: "Only when serve stops or when the CLI backend
             # says to"), as burl-ui does on close.
@@ -1732,11 +1740,7 @@ module Burl
         # it; after that a change is the client's refusal, not this
         # screen's.
         stdout.puts "host #{host_key.fingerprint}"
-        loop do
-          stdout.puts "code #{gate.code}  (#{gate.seconds_remaining}s)"
-          stdout.flush
-          sleep gate.seconds_remaining.seconds
-        end
+        Serve::CodeLines.forever(gate, stdout, print_code)
       end
       OK
     end
@@ -1749,11 +1753,19 @@ module Burl
     private def self.router(argv : Array(String), stdout : IO, stderr : IO) : Int32
       first = argv.first?
       return Router::CLI.run(argv, stdout, stderr) if first && !first.starts_with?("--")
-      positional, flags = options(argv, %w[bind port])
+      argv = Serve::CodeLines.bare_flag(argv)
+      positional, flags = options(argv, %w[bind port print-code])
       return usage(stderr) unless positional.empty?
       port = (flags["port"]? || Router::DEFAULT_PORT.to_s).to_i?
       raise BadArgument.new("--port takes a number, not #{flags["port"]?.inspect}") unless port
-      Router::Run.call(flags["bind"]?, port, stdout, stderr)
+      Router::Run.call(flags["bind"]?, port, stdout, stderr, boolean(flags, Serve::CodeLines::FLAG) || false)
+    end
+
+    # `code`: every running serve's and router notebook's current code
+    # (`CodeCLI`, N4 part D).
+    private def self.code(argv : Array(String), stdout : IO, stderr : IO) : Int32
+      return usage(stderr) unless argv.empty?
+      CodeCLI.run(stdout, stderr)
     end
 
     # What a host names, without moving the database.
