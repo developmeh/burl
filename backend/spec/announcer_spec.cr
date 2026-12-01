@@ -125,9 +125,8 @@ describe Burl::MCP::Announcer do
       rig.sent.size.should eq(1)
       rig.sent[0][0].should eq("/run/fake/42.sock")
       rig.content.should eq(
-        %(burl: question answered: "Ship it?" in note #{note.id} "Release plan"\n) +
-        %(Answer: Yes\n) +
-        %[(kind single, ask stable_id #{stable_id}; read the current state with burl_question_answers note_id #{note.id})])
+        %(burl: question answered in note #{note.id}\n) +
+        %[(ask stable_id #{stable_id}; read the answer with burl_question_answers note_id #{note.id})])
       rig.announcer.outstanding.should eq(0)
       rig.log.to_s.should contain("announce: sent, note #{note.id} #{stable_id}")
 
@@ -175,7 +174,7 @@ describe Burl::MCP::Announcer do
       rig.advance(1.second)
       rig.announcer.tick
       rig.sent.size.should eq(1)
-      rig.content.lines[1].should eq("Answer: Red; Blue")
+      rig.content.should_not contain("Red")
     end
   end
 
@@ -232,8 +231,8 @@ describe Burl::MCP::Announcer do
       rig.choose(note.id, 0)
       rig.announcer.tick
       rig.sent.size.should eq(1)
-      rig.content.should contain(%(burl: question answered: "Ship it?"))
-      rig.content.should contain("Answer: Yes")
+      rig.content.should contain("burl: question answered in note #{note.id}")
+      rig.content.should_not contain("Yes")
     end
   end
 
@@ -265,7 +264,11 @@ describe Burl::MCP::Announcer do
       rig.announcer.tick
       rig.announcer.outstanding.should eq(0)
       rig.sent.size.should eq(1)
-      rig.content.lines.first.should eq(%(burl: question closed as stale: "Ship it?" in note #{note.id} "Plan"))
+      # A pointer only, as the answered announce is (security pass 5, L2):
+      # no question title and no note title, which others can write.
+      rig.content.lines.first.should eq("burl: question closed as stale in note #{note.id}")
+      rig.content.should_not contain("Ship it?")
+      rig.content.should_not contain("Plan")
       rig.content.should contain("ask stable_id #{stable_id}")
     end
   end
@@ -298,7 +301,7 @@ describe Burl::MCP::Announcer do
       Burl::Archive.archive!(rig.theirs, note.id)
       rig.announcer.tick
       rig.sent.size.should eq(1)
-      rig.content.lines[1].should eq("Answer: Green")
+      rig.content.should_not contain("Green")
     end
   end
 
@@ -367,8 +370,8 @@ describe Burl::MCP::Announcer do
         home.import_from!(copy_path).conflict_count.should eq(0)
         rig.announcer.tick
         rig.sent.size.should eq(1)
-        rig.content.should contain(%(burl: question answered: "Ship it?" in note #{note.id}))
-        rig.content.should contain("Answer: Yes")
+        rig.content.should contain("burl: question answered in note #{note.id}")
+        rig.content.should_not contain("Yes")
         rig.content.should contain(stable_id)
       end
     end
@@ -414,7 +417,7 @@ describe Burl::MCP::Announcer do
 
       rig.announcer.tick
       rig.sent.size.should eq(1)
-      rig.content.lines[1].should eq("Answer: Yes")
+      rig.content.should_not contain("Yes")
     end
   end
 
@@ -432,21 +435,21 @@ describe Burl::MCP::Announcer do
       rig.announcer.tick
       rig.sent.size.should eq(1)
       rig.content.should contain("ask stable_id #{first};")
-      rig.content.lines[1].should eq("Answer: No")
+      rig.content.should_not contain("No")
       rig.announcer.outstanding.should eq(1)
     end
   end
 
-  it "cuts a long answer so the preview stays short" do
+  # Security pass 5, L2: the line lands in the session as a user message,
+  # so the notebook's words (an answer, a title) are not in it at all.
+  it "carries a pointer only: none of the answer's words, however long" do
     with_rig do |rig|
       note = rig.notes.create(nil, "Plan")
       rig.ask(note.id, options: [] of String, other: true)
       rig.fill(note.id, 0, "x" * 1000)
       rig.announcer.tick
-      line = rig.content.lines[1]
-      line.should start_with("Answer: " + "x" * Burl::MCP::Announcer::ANSWER_CAP + "...")
-      line.should end_with("read it whole with burl_question_answers)")
-      line.size.should be < 400
+      rig.content.should_not contain("xxx")
+      rig.content.size.should be < 200
     end
   end
 

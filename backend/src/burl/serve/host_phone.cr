@@ -82,15 +82,20 @@ module Burl
         # opt-in they run under the filler (`keeping_alive`), and the
         # answer below begins the moment they finish.
         result, file, digest = keeping_alive(context) do
-          path = File.join(@spool, "burl-fork-#{Process.pid}-#{Random::Secure.hex(6)}.burl")
-          made = begin
-            fork_file(note_id, stable_id, path, holder)
-          rescue ex : Fork::Error
-            return refuse(context, 409, ex.message || "the fork could not be written")
-          end
+          private_dir = Burl::PrivateTemp.dir(@spool) # REVIEW 1990 D6, widened
+          begin
+            path = File.join(private_dir, "burl-fork-#{Process.pid}-#{Random::Secure.hex(6)}.burl")
+            made = begin
+              fork_file(note_id, stable_id, path, holder)
+            rescue ex : Fork::Error
+              return refuse(context, 409, ex.message || "the fork could not be written")
+            end
 
-          opened, sum = spooled(path)
-          {made, opened, sum}
+            opened, sum = spooled(path)
+            {made, opened, sum}
+          ensure
+            Burl::PrivateTemp.remove_dir(private_dir)
+          end
         end
         deliver_spooled(context, FORK_ROUTE, stable_id, result, file, digest, retired)
       end

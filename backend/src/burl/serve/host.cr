@@ -7,6 +7,7 @@ require "digest/sha256"
 require "random/secure"
 require "../database"
 require "../import"
+require "../private_temp"
 require "./blobs"
 require "./gate"
 require "./host_key"
@@ -499,8 +500,11 @@ module Burl
         away_before = @database.commits_refused_away
         request = context.request
         # What follows this host's mount; outside it, no route of this
-        # host's. A request the router sends here is always inside it.
-        path = route_of(request.path) || return refuse(context, 404, "no such route; this server answers #{ROUTES.join(", ")}")
+        # host's. A request the router sends here is always inside it. The
+        # route list is not printed here, nor for a non-GET to a path this
+        # server does not name: both answer before admission, and the list
+        # is for a caller the gate has admitted (security pass 1, N1).
+        path = route_of(request.path) || return refuse(context, 404, "no such route")
 
         # `NON_GET_ROUTES`, dispatched before the method gate below
         # refuses everything else that is not `GET` -- see that array's
@@ -521,14 +525,12 @@ module Burl
 
         unless request.method == "GET"
           # A method mismatch on a path this server names is 405; a path
-          # it does not is 404, and `ROUTES.join(", ")` in the second
-          # message is only an honest sentence because a request that
-          # *is* somewhere on that list never reaches it -- the
-          # distinction #448's own scoping found `ROUTES` had stopped
-          # making. `#known_route?` is the same test the 404 sentence's
-          # truth depends on, named once rather than inlined twice.
+          # it does not is 404, decided once by `#known_route?` rather than
+          # inlined twice (the distinction #448's own scoping found
+          # `ROUTES` had stopped making). The 404 names no routes: this
+          # answer comes before admission.
           return refuse(context, 405, "only GET is served") if known_route?(path)
-          return refuse(context, 404, "no such route; this server answers #{ROUTES.join(", ")}")
+          return refuse(context, 404, "no such route")
         end
 
         # `/` is answered before authentication is checked at all --
@@ -951,7 +953,7 @@ module Burl
       private def spool_upload(source : IO, path : String, digest : OpenSSL::Digest? = nil) : Bool
         written = 0_i64
         aborted = false
-        File.open(path, "wb") do |file|
+        Burl::PrivateTemp.open_write(path) do |file|
           buffer = Bytes.new(64 * 1024)
           while (read = source.read(buffer)) > 0
             written += read

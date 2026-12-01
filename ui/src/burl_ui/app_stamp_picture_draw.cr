@@ -5,6 +5,8 @@ require "./stamp_panel"
 require "./picture_atlas"
 require "./picture_budget"
 require "./picture_caps"
+require "./picture_still"
+require "./image_decode"
 require "./gif_delays"
 require "./caption_fit"
 require "./sticker_pictures"
@@ -122,7 +124,7 @@ module Burl
         when .gif?
           load_gif_atlas(bytes)
         else
-          image = Raylib.load_image_from_memory(picture_extension(bytes), bytes.to_unsafe, bytes.size)
+          image = ImageDecode.load(picture_extension(bytes), bytes, PictureStill::MAX_PIXELS) || return
           return if image.data.null?
           texture = Raylib.load_texture_from_image(image)
           w, h = image.width, image.height
@@ -137,6 +139,10 @@ module Burl
       # out as a sliver). Each frame is viewed in place, scaled into its
       # `PictureAtlas` cell, and laid row by row.
       private def load_gif_atlas(bytes : Bytes) : PictureTexture?
+        # Every frame is held decoded at once, so the declared size counts
+        # once per frame the file may carry.
+        w, h = ImageHeader.dimensions(bytes) || return
+        return if w <= 0 || h <= 0 || w * h * PictureCaps::MAX_GIF_FRAMES > PictureStill::MAX_PIXELS
         frames = 0
         image = Raylib.load_image_anim_from_memory(".gif", bytes.to_unsafe, bytes.size, pointerof(frames))
         return if image.data.null? || frames <= 0

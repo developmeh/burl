@@ -65,6 +65,26 @@ describe Burl::Identity::FileSigner do
     end
   end
 
+  # Security pass 2, N2: the seed lives in one slice, which the signer
+  # zeroes once it has signed, instead of in a PEM string the collector
+  # keeps until it chooses.
+  it "zeroes the seed it read once it has signed" do
+    agent = IdentitySpecAgent.new
+    begin
+      path = agent.keygen("ed25519", "plain")
+      root = agent.root(path)
+      held = [] of Burl::Identity::KeyFile::Read
+      reader = ->(at : String) { Burl::Identity::KeyFile.read(at).tap { |read| held << read } }
+      signature = Burl::Identity::FileSigner.new(root, reader).sign(STATEMENT)
+      Burl::Identity.verify?(root.public_key, STATEMENT, signature).should be_true
+      held.size.should eq(1)
+      held[0].seed.not_nil!.size.should eq(32)
+      held[0].seed.not_nil!.all?(&.zero?).should be_true
+    ensure
+      agent.close
+    end
+  end
+
   it "will not sign for a key with a passphrase, or for a file that is not the key the root names" do
     agent = IdentitySpecAgent.new
     begin

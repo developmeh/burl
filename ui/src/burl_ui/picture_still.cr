@@ -1,5 +1,6 @@
 require "raylib-cr"
 require "./picture_caps"
+require "./image_decode"
 require "./picture_scale"
 
 module Burl
@@ -28,7 +29,7 @@ module Burl
       def self.prepare(bytes : Bytes) : Prepared?
         format = PictureCaps.format(bytes)
         return if format.nil? || format.gif?
-        image = Raylib.load_image_from_memory(extension(format), bytes.to_unsafe, bytes.size)
+        image = ImageDecode.load(extension(format), bytes, MAX_PIXELS) || return
         return if image.data.null?
         if image.width <= 0 || image.height <= 0 || image.width.to_i64 * image.height.to_i64 > MAX_PIXELS
           Raylib.unload_image(image)

@@ -1,4 +1,5 @@
 require "../sync_up"
+require "../private_temp"
 
 module Burl
   module Serve
@@ -174,7 +175,12 @@ module Burl
           if waiting_files + 1 > @up_files_cap # rule:upfilescap
             next refuse(context, 413, "files waiting for uploads here would pass #{@up_files_cap}")
           end
-          Dir.mkdir_p(up_bytes_dir(holder))
+          # 0700 whether made now or by an earlier release that left it 0755
+          # (a directory holding a waiting file survives the sweep).
+          {up_bytes_root, up_bytes_dir(holder)}.each do |dir|
+            Dir.mkdir(dir, Burl::PrivateTemp::MODE | 0o100) unless Dir.exists?(dir)
+            File.chmod(dir, Burl::PrivateTemp::MODE | 0o100)
+          end
           File.rename(path, File.join(up_bytes_dir(holder), digest))
           context.response.status_code = 204
           log("204 #{SYNC_UP_FILE_ROUTE} #{digest[0, 12]} #{size} bytes")
@@ -252,7 +258,7 @@ module Burl
       # past the cap.
       private def up_spool(source : IO?, path : String, digest : OpenSSL::Digest, cap : Int64) : Int64?
         written = 0_i64
-        File.open(path, "wb") do |file|
+        Burl::PrivateTemp.open_write(path) do |file|
           next unless source
           buffer = Bytes.new(64 * 1024)
           while (read = source.read(buffer)) > 0

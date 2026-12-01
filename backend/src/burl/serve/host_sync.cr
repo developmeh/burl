@@ -60,9 +60,16 @@ module Burl
         want, held = asked
         return refuse(context, 400, "held names trees by their 64 hex digits") unless held.all?(&.matches?(/\A[0-9a-f]{64}\z/))
         file, digest = keeping_alive(context) do
-          stem = File.join(@spool, "burl-sync-tree-#{Process.pid}-#{Random::Secure.hex(6)}.json")
-          File.write(stem, SyncExchange.tree_down(@database, want, held).to_json)
-          spooled(stem)
+          # In a directory of its own that only this user can enter
+          # (REVIEW 1990 D6, widened by the coordinator, 2026-12-01).
+          private_dir = Burl::PrivateTemp.dir(@spool)
+          begin
+            stem = File.join(private_dir, "burl-sync-tree-#{Process.pid}-#{Random::Secure.hex(6)}.json")
+            File.write(stem, SyncExchange.tree_down(@database, want, held).to_json)
+            spooled(stem)
+          ensure
+            Burl::PrivateTemp.remove_dir(private_dir)
+          end
         end
         begin
           response = context.response
@@ -89,30 +96,35 @@ module Burl
         retired = params["retire"]?.try { |copy_id| {copy_id, Fork.retire!(@database, copy_id, root, holder)} }
 
         result, file, digest = keeping_alive(context) do
-          stem = File.join(@spool, "burl-sync-#{Process.pid}-#{Random::Secure.hex(6)}")
-          made = begin
-            fork_file(note_id, stable_id, "#{stem}.burl", holder)
-          rescue ex : Fork::Error
-            return refuse(context, 409, ex.message || "the fork could not be written")
-          end
+          private_dir = Burl::PrivateTemp.dir(@spool) # REVIEW 1990 D6, widened
           begin
-            fork = Database.open("#{stem}.burl")
-            begin
-              # `have=`: the fork root the phone holds now. Trusted only as
-              # far as home holds it too; anything else sends more, never less.
-              have = params["have"]?
-              held = have && have.matches?(/\A[0-9a-f]{64}\z/) && @database.merkle.object_kind(have) ? [have] : [] of String
-              payload = SyncExchange.down(@database, holder, stable_id, held, fork: fork, copy_id: made.copy_id)
-              SyncExchange.pending!(@database, holder, stable_id, made.copy_id, payload.versions.map(&.name))
-              File.write("#{stem}.json", payload.to_json)
-            ensure
-              fork.close
+            stem = File.join(private_dir, "burl-sync-#{Process.pid}-#{Random::Secure.hex(6)}")
+            made = begin
+              fork_file(note_id, stable_id, "#{stem}.burl", holder)
+            rescue ex : Fork::Error
+              return refuse(context, 409, ex.message || "the fork could not be written")
             end
+            begin
+              fork = Database.open("#{stem}.burl")
+              begin
+                # `have=`: the fork root the phone holds now. Trusted only as
+                # far as home holds it too; anything else sends more, never less.
+                have = params["have"]?
+                held = have && have.matches?(/\A[0-9a-f]{64}\z/) && @database.merkle.object_kind(have) ? [have] : [] of String
+                payload = SyncExchange.down(@database, holder, stable_id, held, fork: fork, copy_id: made.copy_id)
+                SyncExchange.pending!(@database, holder, stable_id, made.copy_id, payload.versions.map(&.name))
+                File.write("#{stem}.json", payload.to_json)
+              ensure
+                fork.close
+              end
+            ensure
+              {"", "-wal", "-shm"}.each { |suffix| File.delete?("#{stem}.burl#{suffix}") }
+            end
+            opened, sum = spooled("#{stem}.json")
+            {made, opened, sum}
           ensure
-            {"", "-wal", "-shm"}.each { |suffix| File.delete?("#{stem}.burl#{suffix}") }
+            Burl::PrivateTemp.remove_dir(private_dir)
           end
-          opened, sum = spooled("#{stem}.json")
-          {made, opened, sum}
         end
         deliver_spooled(context, SYNC_ROUTE, stable_id, result, file, digest, retired)
       end

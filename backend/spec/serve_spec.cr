@@ -366,7 +366,26 @@ describe Burl::Serve do
         # anything.
         response = HTTP::Client.post("#{host.base_url}/push")
         response.status_code.should eq(404)
-        response.body.should contain("/receive")
+        # Before admission the route list is not printed (security pass 1,
+        # N1): a caller with no code learns nothing about what is served.
+        response.body.should eq("no such route\n")
+      end
+    end
+
+    it "does not print the route list to a caller outside the mount, before admission" do
+      with_test_db do |db|
+        host = Burl::Serve::Host.new(db, log: nil, mount: "/n/recipes")
+        host.bind("127.0.0.1", 0)
+        spawn { host.listen }
+        Fiber.yield
+        begin
+          [HTTP::Client.get("#{host.base_url}/elsewhere"), HTTP::Client.post("#{host.base_url}/elsewhere")].each do |response|
+            response.status_code.should eq(404)
+            response.body.should eq("no such route\n")
+          end
+        ensure
+          host.close
+        end
       end
     end
 
