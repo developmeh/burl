@@ -104,10 +104,9 @@ module Burl
       end
 
       private def serve_sync_up(context : HTTP::Server::Context) : Nil
-        return refuse(context, 404, "no route #{SYNC_UP_ROUTE} on this host") unless @sync_enabled # rule:upoff
-        sweep_up_bytes
         # Never past what this host takes by `/receive` either.
         with_up_spool(context, "json", Math.min(@sync_up_json_cap, @max_receive_bytes)) do |path, _sha, holder| # rule:upreceivecap
+          sweep_up_bytes
           up = begin
             File.open(path) { |file| SyncExchange::Up.from_json(file) }
           rescue JSON::ParseException | JSON::SerializableError
@@ -159,13 +158,12 @@ module Burl
       end
 
       private def serve_sync_up_file(context : HTTP::Server::Context) : Nil
-        return refuse(context, 404, "no route #{SYNC_UP_FILE_ROUTE} on this host") unless @sync_enabled
         digest = context.request.query_params["digest"]?
         unless digest && digest.matches?(/\A[0-9a-f]{64}\z/)
           return refuse(context, 400, "POST #{SYNC_UP_FILE_ROUTE}?digest=<64 hex digits> names the bytes it sends")
         end
-        waiting_files, waiting = sweep_up_bytes
         with_up_spool(context, "bytes", @max_receive_bytes) do |path, sha, holder|
+          waiting_files, waiting = sweep_up_bytes
           # Hashed as it streamed to disk, never read into memory (M2).
           next refuse(context, 400, "the bytes sent are not #{digest}") unless sha == digest # rule:updigest
           size = File.size(path)
@@ -228,6 +226,10 @@ module Burl
           holder = admitted_holder(context) || return
           return up_too_big(context, route, cap) if declared && declared > cap
         end
+        # After admission, so a caller with no credential learns nothing of
+        # the route and spends none of its work (L2). Before the body, so a
+        # route that is off reads none of it.
+        return refuse(context, 404, "no route #{route} on this host") unless @sync_enabled # rule:upoff
         return refuse(context, 403, "receiving is disabled on this host") unless @receive_enabled
         path = File.join(@spool, "burl-sync-up-#{Process.pid}-#{Random::Secure.hex(6)}.#{kind}")
         begin

@@ -34,9 +34,21 @@ module Burl
       # The proof is checked after `get` returns, so a host not yet proven
       # must not choose how much memory its answer takes.
       private def self.get_capped(http : HTTP::Client, target : String, headers : HTTP::Headers) : HTTP::Client::Response
-        http.get(target, headers: headers) do |answer|
-          HTTP::Client::Response.new(answer.status, answer.body_io?.try { |io| read_capped(io) }, answer.headers)
-        end
+        http.get(target, headers: headers) { |answer| capped(answer) }
+      end
+
+      # `POST target`, its body read to the cap, as `get_capped` does for a
+      # GET (L3 follow-up).
+      private def self.post_capped(http : HTTP::Client, target : String, headers : HTTP::Headers,
+                                   body : String | Bytes | IO) : HTTP::Client::Response
+        http.exec("POST", target, headers, body) { |answer| capped(answer) }
+      end
+
+      # `answer` with its body read to the cap. The pair and nonce routes
+      # and the send path all answer a host not yet proven, so none may
+      # buffer what that host chooses to send.
+      private def self.capped(answer : HTTP::Client::Response) : HTTP::Client::Response
+        HTTP::Client::Response.new(answer.status, answer.body_io?.try { |io| read_capped(io) }, answer.headers)
       end
 
       # A notebook id a host states, or nil. Home's id is 32 lowercase hex

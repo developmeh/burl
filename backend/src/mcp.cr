@@ -47,13 +47,14 @@ Log.setup do |c|
 end
 
 def usage
-  STDERR.puts "usage: burl-mcp PATH.burl [--as NAME]"
+  STDERR.puts "usage: burl-mcp PATH.burl [--as NAME] [--attach-root DIR]..."
   STDERR.puts "       burl-mcp --version"
   STDERR.puts
   STDERR.puts "Serves the Model Context Protocol over stdin/stdout against"
   STDERR.puts "an existing burl database. Launched by an MCP client, not by hand."
   STDERR.puts "--as names this agent's writes and remarks; without it they are \"burl-mcp on <host>\"."
   STDERR.puts "A name of 32 hex characters is not allowed: that is how a person's device id reads."
+  STDERR.puts "--attach-root DIR lets file tools read and create files under DIR; repeatable. By default only the notebook's own directory."
   exit 1
 end
 
@@ -66,7 +67,8 @@ if ARGV == ["--version"] || ARGV == ["-v"]
   exit 0
 end
 
-as_name, rest = Burl::Attribution.split_as(ARGV) || usage
+attach_roots, args = Burl::MCP::PathRoots.split(ARGV) || usage
+as_name, rest = Burl::Attribution.split_as(args) || usage
 path = rest[0]?
 usage unless path
 
@@ -199,7 +201,7 @@ STDERR.puts "burl-mcp: session socket: #{Burl::MCP::SessionSocket.resolve.descri
 begin
   # Plan 285, A1b: notices a replacement while no tool is being called.
   Burl::MCP::ReplacementWatch.new(database).start
-  tools = Burl::MCP::Tools.new(Burl::Notes.new(database.db), database)
+  tools = Burl::MCP::Tools.new(Burl::Notes.new(database.db), database, attach_roots: attach_roots)
   # Plan 247, COMPACTMCP: compacts once this server has written and gone
   # quiet, holding the lock every request holds.
   request_lock = Mutex.new

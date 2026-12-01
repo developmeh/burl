@@ -524,3 +524,37 @@ describe "Burl::Router::Run on the LAN (plan 1629, ROUTER-6)" do
     end
   end
 end
+
+describe "Burl::Router::Hosts#pairs display name (security pass 1, L1)" do
+  # L1 (security pass 1): the asker names itself, up to 16 KiB, control
+  # characters and all. The listing both consumers read is the cleaned,
+  # cut form the Serve pane already shows.
+  it "lists a pair request's name as `display_name` cleans it" do
+    with_dir do |dir|
+      with_router(dir) do |router|
+        router.settings.attach(make_notebook(dir, "alpha.burl", "Alpha"))
+        router.start!
+        bad = "evil\e[2J\u202Egnp.exe\n" + ("x" * 500)
+        root = Burl::Identity::Root.new("SHA256:asker", Bytes.new(32, 1_u8), bad, "")
+        router.hosts.@entries["alpha"].host.@pair_requests.add(root, Bytes.new(64), "192.168.1.9:1").should_not be_nil
+        listed = router.hosts.pairs
+        listed.size.should eq(1)
+        listed.first.asker_name.should eq(Burl::Identity::Link.display_name(bad))
+        listed.first.asker_name.should_not contain("\e")
+        listed.first.asker_name.size.should be <= Burl::Identity::Link::NAME_MAX
+      end
+    end
+  end
+
+  it "lists a plain name as it was sent (L1, control)" do
+    with_dir do |dir|
+      with_router(dir) do |router|
+        router.settings.attach(make_notebook(dir, "alpha.burl", "Alpha"))
+        router.start!
+        root = Burl::Identity::Root.new("SHA256:asker", Bytes.new(32, 1_u8), "Pat's phone", "")
+        router.hosts.@entries["alpha"].host.@pair_requests.add(root, Bytes.new(64), "192.168.1.9:1")
+        router.hosts.pairs.first.asker_name.should eq("Pat's phone")
+      end
+    end
+  end
+end

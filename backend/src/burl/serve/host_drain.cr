@@ -8,7 +8,7 @@ module Burl
       # stays under the 500-line shape limit.
       private def drain_received(context : HTTP::Server::Context, spool_path : String) : Import::Result?
         begin
-          merged = @database.import_from!(spool_path)
+          merged = @database.import_from!(spool_path, from_network: true)
         rescue ex : Import::Refused | Merkle::Error | UnknownSchemaRefused | NewerFileRefused | HeldElsewhereRefused | SortKey::Error
           # A notebook here that this build may not write -- its schema has
           # objects this build does not know, a newer burl wrote it, or

@@ -6,7 +6,7 @@ burl-mcp - Model Context Protocol server for a .burl notes database
 
 # SYNOPSIS
 
-*burl-mcp* _PATH.burl_ [*--as* _NAME_]++
+*burl-mcp* _PATH.burl_ [*--as* _NAME_] [*--attach-root* _DIR_]...++
 *burl-mcp* (*--version*|*-v*)
 
 # DESCRIPTION
@@ -32,6 +32,20 @@ create* _PATH_ or opening it in burl itself.
 are attributed to "burl-mcp on <host>".
 A name of 32 hexadecimal characters is refused, because that is how a
 person's device id reads.
+
+*--attach-root* _DIR_ lets the tools that take a file path reach _DIR_.
+Repeat it for more than one directory. *burl_attachment_add* and
+*burl_merge_report* read a file, and *burl_database_create* writes a new
+one, only when the file lies under the directory holding _PATH_ or under a
+_DIR_ given this way. A path is resolved first, so a symlink or a *..* in
+it cannot carry a file past a directory. A path outside them is refused
+with a message naming the allowed directories. For example, to let an
+assistant attach files from ~/archive:
+
+	burl-mcp /path/to/notes.burl --attach-root ~/archive
+
+An MCP client does not expand *~*; write the full path in its
+configuration.
 
 If _PATH_ was written by a newer burl than this server, the server
 opens it read-only and refuses every write, and says so on stderr. When

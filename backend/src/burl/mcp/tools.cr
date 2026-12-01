@@ -17,6 +17,7 @@ require "../search_vocabulary"
 require "../smart_view"
 require "../verbs"
 require "./announcer"
+require "./path_roots"
 
 # The nine sections (#518; `questions.cr` is plan 308's). **This is
 # the only file that requires them**, and `layering-rules.sh` is the
@@ -229,8 +230,14 @@ module Burl
       # process the client is waiting on — to reach the chunked tier the
       # UI's own attach flow cannot reach either.
       DEFAULT_LINK_THRESHOLD_MB = 50
-      MIN_LINK_THRESHOLD_MB     =  1
-      MAX_LINK_THRESHOLD_MB     = 64
+
+      # The most a `burl_shader_set` source may hold. Every burl-ui that
+      # opens the notebook compiles it, so an unbounded one is a cost
+      # laid on every reader (plan 1967, L3). 256 KiB is far above any
+      # hand-written shader.
+      MAX_SHADER_SOURCE_BYTES = 262_144
+      MIN_LINK_THRESHOLD_MB   =       1
+      MAX_LINK_THRESHOLD_MB   =      64
 
       # How a `notes.icon` string names a shader, for the one purpose of
       # counting the notes wearing one before it is deleted.
@@ -257,7 +264,13 @@ module Burl
       # default resolves the real one, from `/proc`.
       @announcer : Announcer
 
-      def initialize(@notes : Notes, @db : Database, announcer : Announcer? = nil)
+      # Where a path named by a tool call may lie: the notebook's own
+      # directory plus any `--attach-root` (see `PathRoots`).
+      @path_roots : PathRoots
+
+      def initialize(@notes : Notes, @db : Database, announcer : Announcer? = nil,
+                     attach_roots : Array(String) = [] of String)
+        @path_roots = PathRoots.new(@db.path, attach_roots)
         @announcer = announcer || Announcer.new(@notes, @db)
         # Built here rather than injected, unlike `@notes`. There is
         # nothing to choose: `Attachments` is a stateless wrapper over
@@ -1400,7 +1413,7 @@ module Burl
         Definition.new(
           name: "burl_attachment_add",
           title: "Attach a file to a note",
-          description: "Attach a file from disk to a note. The path is read on the " \
+          description: "Attach a file from disk to a note.The path is read on the " \
                        "machine running this server, which is the machine holding the " \
                        "database — not wherever the file came up in conversation. Files " \
                        "at or below link_threshold_mb (50 by default) are copied into the " \

@@ -82,10 +82,16 @@ module Burl
         # from a conversation cannot answer for itself: MCP's stdio
         # transport means the client launched this process, so the path
         # resolves on the machine holding the `.burl`.
+        #
+        # The roots rule comes first, so the answer never says whether a
+        # file exists outside them (plan 1967, F1). `path` is replaced by
+        # its resolved form, so what is read is what was checked.
         unless File.exists?(path)
+          raise ToolFailure.new(@path_roots.refusal(path)) unless @path_roots.within?(File.expand_path(path))
           raise ToolFailure.new("No file at #{path} on the machine running burl-mcp, " \
                                 "which is the machine holding this database")
         end
+        path = @path_roots.resolve_existing(path) || raise ToolFailure.new(@path_roots.refusal(path))
         if File.directory?(path)
           raise ToolFailure.new("#{path} is a directory; attach its files one at a time")
         end

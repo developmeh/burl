@@ -3766,17 +3766,20 @@ describe Burl::MCP::Tools do
     end
 
     it "says whose filesystem a missing path was looked for on" do
-      with_tools do |tools, notes|
+      with_tools do |tools, notes, db|
         note = notes.create(nil, "Note")
+        # Inside the notebook's directory: a path outside it is refused
+        # before anyone learns whether a file is there (plan 1967, F1).
+        here = File.dirname(db.path)
         # The model cannot know that the path resolves where the server
         # runs rather than where its conversation came from, so the
         # error is the one place to tell it.
         expect_raises(Burl::MCP::Tools::ToolFailure, /machine running burl-mcp/) do
-          tools.call("burl_attachment_add", args(%({"note_id":#{note.id},"path":"/no/such/file.txt"})))
+          tools.call("burl_attachment_add", args(%({"note_id":#{note.id},"path":#{File.join(here, "no-such-file.txt").to_json}})))
         end
         expect_raises(Burl::MCP::Tools::ToolFailure, /is a directory/) do
           tools.call("burl_attachment_add",
-            args(%({"note_id":#{note.id},"path":#{Dir.tempdir.to_json}})))
+            args(%({"note_id":#{note.id},"path":#{here.to_json}})))
         end
       end
     end
@@ -6134,7 +6137,7 @@ describe Burl::MCP::Tools do
           tools.call("burl_merge_report", args(%({"path":#{db.path.to_json}})))
         end
         expect_raises(Burl::MCP::Tools::ToolFailure, /does not exist/) do
-          tools.call("burl_merge_report", args(%({"path":"/nonexistent/nowhere.burl"})))
+          tools.call("burl_merge_report", args(%({"path":#{File.join(File.dirname(db.path), "nowhere.burl").to_json}})))
         end
       end
     end

@@ -45,7 +45,7 @@ module Burl
           HTTP::Client.new(uri) do |http|
             http.connect_timeout = CONNECT_TIMEOUT
             Client.bound(http)
-            http.get(at(base_url, Host::SIGNED_NONCE_ROUTE))
+            get_capped(http, at(base_url, Host::SIGNED_NONCE_ROUTE), HTTP::Headers.new)
           end
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
           raise Unreachable.new(unreachable_sentence(base_url))

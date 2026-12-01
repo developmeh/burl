@@ -42,7 +42,9 @@ module Burl
       # took whole in an unknown state, as a dropped connection does.
       private def self.read_answer(socket : TCPSocket, whole : Bool, base_url : String) : HTTP::Client::Response?
         limit_after_first_byte(socket)
-        HTTP::Client::Response.from_io?(socket)
+        # The block form hands over the answer with its body still on the
+        # socket; without a block the whole body is buffered first.
+        HTTP::Client::Response.from_io?(socket) { |answer| answer.try { |held| capped(held) } }
       rescue IO::TimeoutError
         raise Dropped.new(silent_sentence(base_url)) if whole
         nil

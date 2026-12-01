@@ -115,10 +115,16 @@ module Burl
         # Creating directories is also a capability of its own, distinct
         # from the one that was asked for.
         directory = File.dirname(path)
+        #
+        # The roots rule comes first (plan 1967, L4): the directory is
+        # resolved, so `..` and a symlinked directory cannot carry the
+        # new file out, and the file is created at the resolved path.
         unless File.directory?(directory)
+          raise ToolFailure.new(@path_roots.refusal(path)) unless @path_roots.within?(File.expand_path(directory))
           raise ToolFailure.new("No directory at #{directory} on the machine running burl-mcp; " \
                                 "create it first, or pass a path inside a directory that exists")
         end
+        path = @path_roots.resolve_new(path) || raise ToolFailure.new(@path_roots.refusal(path))
 
         # An error, not a soft "it was already there". `.create` refuses
         # to overwrite and this surfaces that refusal as a refusal: the

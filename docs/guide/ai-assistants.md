@@ -29,6 +29,21 @@ The notebook is fixed by that configuration. An assistant cannot ask the server 
 
 Add `--as NAME` after the path to name the assistant. Its writes and remarks then carry that name; without it they read "burl-mcp on <host>".
 
+## Which files an assistant can reach
+
+The assistant can attach a file to a note, and can create or inspect another notebook, only inside the folder that holds your `.burl` file. A file anywhere else, including one reached through a symlink or a `..`, is refused with a message naming the allowed folders. To let it use more folders, add `--attach-root FOLDER` after the path, once per folder. In `.mcp.json`, write the full path, because `~` is not expanded:
+
+    {
+      "mcpServers": {
+        "burl": {
+          "command": "burl-mcp",
+          "args": ["/path/to/notes.burl", "--attach-root", "/home/you/archive"]
+        }
+      }
+    }
+
+Restart the assistant's MCP server after you change its arguments.
+
 ## Use the notebook while burl has it open
 
 You can keep burl open on the same file while the assistant works. Burl shows the assistant's writes within a frame, and the footer's `saved` time moves as it saves.
