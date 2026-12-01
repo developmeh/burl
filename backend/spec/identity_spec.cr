@@ -727,6 +727,23 @@ describe Burl::Identity do
       end
     end
 
+    # I3 (security pass 2): a public key that is not base64 raised
+    # `Base64::Error` out of `Config.load`, which burl-ui reaches at its
+    # first signed write. It reads as identity off like every other
+    # unreadable shape.
+    it "reads an identity.json whose public key is not base64 as unreadable, raising nothing (I3)" do
+      with_agent do |agent|
+        Dir.mkdir_p(agent.config_dir)
+        file = File.join(agent.config_dir, Burl::Identity::FILE)
+        bad = %({"global": {"fingerprint": "SHA256:x", "public_key": "not base64", "name": "n", "key_path": "/k"}, "pins": {}}\n)
+        File.write(file, bad)
+        config = agent.store.config
+        config.global.should be_nil
+        config.unreadable.should eq(file)
+        File.read(file).should eq(bad)
+      end
+    end
+
     # F3 residual A (burl-support's re-run): a directory where the file
     # should be raised IO::Error ("Is a directory") out of `Config.load`.
     it "reads a directory named identity.json as unreadable, and moves it aside on save (residual A)" do

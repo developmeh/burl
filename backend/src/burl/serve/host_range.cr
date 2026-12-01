@@ -195,6 +195,13 @@ module Burl
         first_text, _, last_text = spec.partition('-')
         return nil if first_text.empty? && last_text.empty?
 
+        # Digits only. `to_i64?` also takes a sign and padding, and a
+        # suffix of `--64` became a span whose last byte precedes its
+        # first: a negative length, and a 500 after the 206 headers were
+        # set (security pass 1, S3). A `Range` we cannot read is ignored,
+        # which RFC 9110 allows, and the whole body is sent.
+        return nil unless {first_text, last_text}.all? { |text| text.each_char.all?(&.ascii_number?) }
+
         if first_text.empty?
           # `bytes=-N`: the last N bytes. Not what this client sends, and
           # supported because `curl -r -N` does and a half-implemented

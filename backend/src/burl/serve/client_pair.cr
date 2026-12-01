@@ -36,8 +36,8 @@ module Burl
         json = JSON.parse(response.body)
         root = parse_pair_root(json)
         raise Error.new("#{base_url} answered /pair with a key that does not have its fingerprint") unless root
-        notebook = json["notebook"]?.try(&.as_s?)
-        PairHome.new(root, notebook && notebook.matches?(/\A[0-9a-f]{32}\z/) ? notebook : nil)
+        notebook = notebook_id(json["notebook"]?.try(&.as_s?))
+        PairHome.new(root, notebook)
       end
 
       # Asks home to link with `signer`'s root, for today's code: signs

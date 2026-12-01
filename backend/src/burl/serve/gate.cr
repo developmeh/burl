@@ -79,7 +79,14 @@ module Burl
           forget_steps_before(step - Totp::SKEW_STEPS - 1)
           return Verdict::Throttled if @failures[step] >= @max_attempts
 
-          if code && Totp.valid?(@secret, code, at: at)
+          # A request that carries no code is not a guess: it can never be
+          # admitted, so counting it defends nothing, and it would let any
+          # stranger spend the step's attempts and lock the right code out
+          # (security pass 1, S1). burl's own Serve panel sends such a
+          # request to every recent host on each look.
+          return Verdict::Denied unless code
+
+          if Totp.valid?(@secret, code, at: at)
             Verdict::Admitted
           else
             @failures[step] += 1

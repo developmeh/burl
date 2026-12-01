@@ -63,7 +63,7 @@ module Burl
             sent = progress ? CountingReader.new(IO::Memory.new(body), size, progress) : body
             http.post(target, headers: request_headers, body: sent) do |response|
               status, reason = settled(response.status_code, response.status.description, response.headers)
-              text = response.body_io.gets_to_end
+              text = read_capped(response.body_io)
               next nil if status == 404 # rule:upfallback
               # Over home's cap for a diff: the whole file has its own
               # cap, and `.send` reads that answer.

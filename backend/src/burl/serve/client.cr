@@ -168,7 +168,7 @@ module Burl
         end
         verify_proof!(base_url, response.headers, key, nonce)
         name = parsed["name"]?.try(&.as_s?).try(&.strip).presence
-        notebook = parsed["notebook"]?.try(&.as_s?).presence
+        notebook = notebook_id(parsed["notebook"]?.try(&.as_s?))
         Identity.new(key, HostKey.fingerprint_of(key), name, notebook)
       end
 
@@ -436,7 +436,7 @@ module Burl
           http.get(route, headers: request_headers) do |response|
             unless response.success? || response.status_code == 404
               detail = begin
-                response.body_io.gets_to_end.strip
+                read_capped(response.body_io).strip
               rescue
                 ""
               end
@@ -638,7 +638,7 @@ module Burl
               # was, because "the host said no" is no evidence at all
               # about bytes it handed over yesterday.
               detail = begin
-                response.body_io.gets_to_end.strip
+                read_capped(response.body_io).strip
               rescue
                 ""
               end
@@ -932,7 +932,7 @@ module Burl
           HTTP::Client.new(uri) do |http|
             http.connect_timeout = CONNECT_TIMEOUT
             bound(http)
-            http.get(target, headers: headers(base_url, code, "GET", target, nonce))
+            get_capped(http, target, headers(base_url, code, "GET", target, nonce))
           end
         end
         raise refusal(response) unless response.success?

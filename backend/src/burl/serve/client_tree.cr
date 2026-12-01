@@ -39,7 +39,7 @@ module Burl
               status, reason = settled(response.status_code, response.status.description, response.headers)
               next nil if status == 404 # rule:treefallback
               unless (200..299).includes?(status)
-                raise refused(status, reason, response.body_io.gets_to_end.strip, response.headers)
+                raise refused(status, reason, read_capped(response.body_io).strip, response.headers)
               end
               {read_tree(response.body_io, raw_length(response.headers), progress), response.headers[Host::DIGEST_HEADER]?}
             end
