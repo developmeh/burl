@@ -999,7 +999,7 @@ module Burl
     # inflated copy never exists all at once.
     def sqlar_read(row : SqlarRow, & : Bytes ->) : Nil
       if row.deflated?
-        Attachments.inflate_stream(row.stored) { |slice| yield slice }
+        Attachments.inflate_stream(row.stored, row.size) { |slice| yield slice }
       else
         yield row.stored
       end
@@ -1239,9 +1239,9 @@ module Burl
       io.to_slice
     end
 
-    def self.inflate(bytes : Bytes) : Bytes
+    def self.inflate(bytes : Bytes, limit : Int64? = nil) : Bytes
       out = IO::Memory.new
-      Attachments.inflate_stream(bytes) { |slice| out.write(slice) }
+      Attachments.inflate_stream(bytes, limit) { |slice| out.write(slice) }
       out.to_slice
     end
 
@@ -1251,11 +1251,19 @@ module Burl
     # two block-frames deep still compiles, and a `break` out of the
     # caller's block through both of them is the kind of thing that is
     # true until it is not. `#copy_to`'s early exit depends on it.
-    def self.inflate_stream(bytes : Bytes, & : Bytes ->) : Nil
+    #
+    # `limit` is the most the stream may inflate to: a row's `sz`, or a
+    # chunk's size. `sz` bounds what a row declares and not what its
+    # stream holds, so a copy's row can carry a few kilobytes that
+    # inflate to gigabytes (security pass 3, D5). Past `limit` this
+    # raises `Refused` before yielding the piece that crosses it.
+    def self.inflate_stream(bytes : Bytes, limit : Int64? = nil, & : Bytes ->) : Nil
       reader = Compress::Zlib::Reader.new(IO::Memory.new(bytes))
+      total = 0_i64
       begin
         buffer = Bytes.new(STREAM_BYTES)
         while (read = reader.read(buffer)) > 0
+          raise Refused.new("an attachment's stream inflates past its declared size of #{limit} bytes") if limit && (total += read) > limit
           yield buffer[0, read]
         end
       ensure

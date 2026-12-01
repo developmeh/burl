@@ -169,7 +169,7 @@ module Burl
         # A directory or anything else that is not a file (residual A).
         return unreadable!(path) unless File.file?(path)
         from_json(File.read(path))
-      rescue JSON::ParseException | JSON::SerializableError | File::Error | IO::Error
+      rescue JSON::ParseException | JSON::SerializableError | Base64::Error | File::Error | IO::Error
         # Identity off, said on stderr, never a refused write: the person
         # turned identity on through a file, and can turn it on again
         # through the walkthrough. A newer burl's file is one of these.

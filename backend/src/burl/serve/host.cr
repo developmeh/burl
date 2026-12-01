@@ -720,8 +720,8 @@ module Burl
       # exactly as it would be against any other route (`@gate.admit`,
       # unchanged); what is new is what a success does with it.
       private def serve_session_exchange(context : HTTP::Server::Context) : Nil
-        body = context.request.body.try(&.gets_to_end) || ""
-        code = HTTP::Params.parse(body)["code"]?
+        form = read_session_form(context) || return serve_session_refusal(context, 413, "that form is too large")
+        code = HTTP::Params.parse(form)["code"]?
 
         case @gate.admit(code)
         in Gate::Verdict::Throttled
@@ -1227,6 +1227,7 @@ end
 require "./host_phone"
 require "./host_pair"
 require "./host_range"
+require "./host_session_form"
 require "./host_keepalive"
 require "./host_drain"
 require "./host_sync"

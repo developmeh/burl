@@ -560,6 +560,25 @@ describe Burl::Serve do
       end
     end
 
+    # Security pass 1, S3: a sign is not a digit. A suffix like `--64` was
+    # computed as a negative length and answered 500 with 206 headers set;
+    # RFC 9110 lets a `Range` we do not accept be ignored.
+    it "ignores a Range whose positions carry a sign, answering 200 with the whole file" do
+      with_host do |_db, host, gate|
+        headers = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}
+        whole = HTTP::Client.get("#{host.base_url}/burl", headers: headers)
+
+        ["bytes=--64", "bytes=-+64", "bytes=+10-", "bytes=10--3"].each do |range|
+          response = HTTP::Client.get("#{host.base_url}/burl",
+            headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code, "Range" => range})
+          {range, response.status_code}.should eq({range, 200})
+          response.body.to_slice.should eq(whole.body.to_slice)
+          response.headers[Burl::Serve::Host::DIGEST_HEADER]
+            .should eq(whole.headers[Burl::Serve::Host::DIGEST_HEADER])
+        end
+      end
+    end
+
     it "sends the whole file when If-Range does not match" do
       # RFC 9110 §13.1.5, and the direction this design is allowed to
       # fail in: a validator that changed when it should not have costs a
@@ -798,6 +817,31 @@ describe Burl::Serve do
         response.status_code.should eq(200)
         response.body.should contain("Enter the code")
         response.body.should contain(Burl::Serve::Web::SESSION_ROUTE)
+      end
+    end
+
+    # Security pass 1, S2: the sign-in form is open to anyone, so its body
+    # is capped before it is read; a code form is tens of bytes.
+    it "refuses a sign-in body over the cap with 413, unread and uncounted" do
+      at = Time.utc
+      with_host(PinnedGate.new(at)) do |_db, host, gate|
+        cap = Burl::Serve::Host::MAX_SESSION_FORM_BYTES
+        over = HTTP::Client.post("#{host.base_url}/session", form: "code=#{"1" * cap}")
+        over.status_code.should eq(413)
+        over.headers["Set-Cookie"]?.should be_nil
+        gate.failures(at).should eq(0)
+
+        # A body that declares nothing (chunked) is cut at the cap too.
+        chunked = HTTP::Client.post("#{host.base_url}/session",
+          headers: HTTP::Headers{"Transfer-Encoding" => "chunked", "Content-Type" => "application/x-www-form-urlencoded"},
+          body: IO::Memory.new("code=#{"1" * cap}"))
+        chunked.status_code.should eq(413)
+        gate.failures(at).should eq(0)
+
+        # An ordinary code form still signs in.
+        ok = HTTP::Client.post("#{host.base_url}/session", form: {"code" => gate.code(at)})
+        ok.status_code.should eq(303)
+        ok.headers["Set-Cookie"]?.should_not be_nil
       end
     end
 
@@ -1240,6 +1284,30 @@ describe Burl::Serve do
     it "denies a missing code without raising" do
       gate = Burl::Serve::Gate.new
       gate.admit(nil).should eq(Burl::Serve::Gate::Verdict::Denied)
+    end
+
+    # Security pass 1, S1: a request that carries no code at all is not a
+    # guess, so it must not spend one of the step's attempts. Counted, three
+    # bare GETs from a stranger lock the right code out for the step.
+    it "does not count a missing code against the step" do
+      gate = Burl::Serve::Gate.new
+      at = Time.utc
+      (Burl::Serve::Gate::MAX_ATTEMPTS + 2).times do
+        gate.admit(nil, at).should eq(Burl::Serve::Gate::Verdict::Denied)
+      end
+      gate.failures(at).should eq(0)
+      gate.admit(gate.code(at), at).should eq(Burl::Serve::Gate::Verdict::Admitted)
+    end
+
+    it "still answers the right code after code-less reads of an unknown path" do
+      at = Time.utc
+      with_host(PinnedGate.new(at)) do |_db, host, gate|
+        Burl::Serve::Gate::MAX_ATTEMPTS.times do
+          HTTP::Client.get("#{host.base_url}/no-such-route").status_code.should eq(401)
+        end
+        headers = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code(at)}
+        HTTP::Client.get("#{host.base_url}/roots", headers: headers).status_code.should eq(200)
+      end
     end
 
     it "burns the step after MAX_ATTEMPTS failures, right code included" do

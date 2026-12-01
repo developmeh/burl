@@ -46,6 +46,108 @@ module Burl
         "burl_attachment_rename tool on the copy), then drain again.")
     end
 
+    # Refuses a whole drain whose source holds an attachment row that
+    # disagrees with its own bytes (security pass 3, D1 and D5). A drain
+    # copies a row's digest, size and codec as the copy wrote them, and
+    # a note's hash covers the digest and not the bytes, so without this
+    # a row naming other bytes drains with no conflict, and later answers
+    # those bytes for a digest they do not have. Asked of the source
+    # beside `.refuse_unsafe_attachment_names!`, before anything is read
+    # out of it, so nothing is written.
+    #
+    # An embedded row's stream must inflate to exactly `sz` bytes whose
+    # SHA-256 is `content_hash`. A chunked file's chunks, each inflated
+    # to at most a chunk, must total `size_raw` bytes with that digest.
+    # A light handle (no chunks, `size_raw` above zero: the bytes are
+    # elsewhere) has nothing to measure and is left alone.
+    def self.refuse_forged_attachment_bytes!(source : DB::Database) : Nil
+      bad = [] of String
+      source.query(<<-SQL) do |rs|
+        SELECT n.id, n.title, s.filename, s.sz, s.data, s.content_hash
+          FROM sqlar s JOIN notes n ON n.id = s.note_id
+        SQL
+        rs.each do
+          id, title, name = rs.read(Int64), rs.read(String), rs.read(String)
+          sz, data, declared = rs.read(Int64), rs.read(Bytes), rs.read(String)
+          problem = begin
+            actual = verified_stored_digest(data, sz)
+            actual == declared ? nil : "its bytes hash to #{actual}, not the #{declared} it declares"
+          rescue ex : Attachments::Refused
+            ex.message
+          rescue ex : Compress::Zlib::Error | Compress::Deflate::Error | IO::Error
+            "its stream is not a valid deflate stream (#{ex.message})"
+          end
+          bad << "note #{title.inspect} (id #{id} in the copy), attachment #{name.inspect}: #{problem}" if problem
+        end
+      end
+      source.query(<<-SQL) do |rs|
+        SELECT f.id, f.name_hint, f.content_hash, f.size_raw, f.codec,
+               (SELECT n.title FROM note_files nf JOIN notes n ON n.id = nf.note_id
+                 WHERE nf.file_id = f.id ORDER BY n.id LIMIT 1)
+          FROM files f
+         WHERE NOT (f.size_raw > 0 AND NOT EXISTS (SELECT 1 FROM file_chunks c WHERE c.file_id = f.id))
+        SQL
+        rs.each do
+          file_id, name, declared, size_raw, codec = rs.read(Int64), rs.read(String), rs.read(String), rs.read(Int64), rs.read(String)
+          title = rs.read(String?)
+          problem = forged_file_problem(source, file_id, declared, size_raw, codec)
+          bad << "#{title ? "note #{title.inspect}, " : ""}attachment #{name.inspect} (file #{file_id} in the copy): #{problem}" if problem
+        end
+      end
+      return if bad.empty?
+      raise Refused.new(
+        "the sync stopped and nothing was written: the copy holds #{bad.size} attachment" \
+        "#{bad.size == 1 ? "" : "s"} whose row does not match its own bytes, so the copy " \
+        "was edited or damaged outside burl -- #{bad.join("; ")}. Drain from a copy " \
+        "burl wrote.")
+    end
+
+    # `Attachments.stored_digest` for bytes a copy supplied, which may not
+    # be believed: the stream must inflate to exactly `sz` bytes (a stored
+    # row's `sz` is its length by definition). Raises `Attachments::Refused`
+    # on a stream that runs past `sz` or stops short of it.
+    private def self.verified_stored_digest(data : Bytes, sz : Int64) : String
+      return Attachments.content_digest(data) if sz == data.size
+      digest = Digest::SHA256.new
+      total = 0_i64
+      Attachments.inflate_stream(data, sz) do |slice|
+        total += slice.size
+        digest << slice
+      end
+      raise Attachments::Refused.new("an attachment's stream inflates to #{total} bytes, not its declared #{sz}") unless total == sz
+      digest.hexfinal
+    end
+
+    # Why the chunks of `files` row `file_id` are not the bytes the row
+    # declares, or nil when they are.
+    private def self.forged_file_problem(source : DB::Database, file_id : Int64, declared : String,
+                                         size_raw : Int64, codec : String) : String?
+      digest = Digest::SHA256.new
+      total = 0_i64
+      source.query("SELECT data FROM file_chunks WHERE file_id = :id ORDER BY seq", file_id) do |rs|
+        rs.each do
+          data = rs.read(Bytes)
+          if codec == "deflate"
+            Attachments.inflate_stream(data, Attachments::CHUNK_BYTES.to_i64) do |slice|
+              total += slice.size
+              digest << slice
+            end
+          else
+            total += data.size
+            digest << data
+          end
+          return "its chunks hold more than the #{size_raw} bytes it declares" if total > size_raw
+        end
+      end
+      return "its chunks hold #{total} bytes, not the #{size_raw} it declares" unless total == size_raw
+      actual = digest.hexfinal
+      actual == declared ? nil : "its bytes hash to #{actual}, not the #{declared} it declares"
+    rescue ex : Attachments::Refused
+      ex.message
+    rescue ex : Compress::Zlib::Error | Compress::Deflate::Error | IO::Error
+      "its stream is not a valid deflate stream (#{ex.message})"
+    end
+
     # One attachment as the step compares it, on any of the three sides.
     #
     # `digest` is nil only for a shortcut, which is compared by name alone

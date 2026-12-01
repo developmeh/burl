@@ -12,6 +12,41 @@ module Burl
       # says so only after the signature verified, with `Host::REFUSAL_HEADER`.
       class Stopped < Refused; end
 
+      # The most of a host's answer this client holds in memory when the
+      # answer is a JSON document or a sentence (L3, security pass 1). A
+      # `/host`, `/roots` or refusal body is tens of bytes; a megabyte is
+      # generous, and a host that sends more is refused rather than
+      # buffered. Fork and tree bodies stream to disk and are not capped
+      # by this.
+      MAX_ANSWER_TEXT = 1_048_576
+
+      # `io` read to its end, refusing at `MAX_ANSWER_TEXT`.
+      private def self.read_capped(io : IO) : String
+        held = IO::Memory.new
+        IO.copy(io, held, MAX_ANSWER_TEXT + 1)
+        if held.bytesize > MAX_ANSWER_TEXT
+          raise Corrupt.new("the host's answer is over #{MAX_ANSWER_TEXT} bytes; it was not read further")
+        end
+        held.to_s
+      end
+
+      # `GET target`, its body read to the cap instead of to the end (L3).
+      # The proof is checked after `get` returns, so a host not yet proven
+      # must not choose how much memory its answer takes.
+      private def self.get_capped(http : HTTP::Client, target : String, headers : HTTP::Headers) : HTTP::Client::Response
+        http.get(target, headers: headers) do |answer|
+          HTTP::Client::Response.new(answer.status, answer.body_io?.try { |io| read_capped(io) }, answer.headers)
+        end
+      end
+
+      # A notebook id a host states, or nil. Home's id is 32 lowercase hex
+      # digits; anything else is not an id, and the phone builds a file
+      # name from it (I2, security pass 2), so a host cannot choose a
+      # path. `/host` and `/pair` both read it through here.
+      def self.notebook_id(stated : String?) : String?
+        stated if stated && stated.matches?(/\A[0-9a-f]{32}\z/)
+      end
+
       private def self.refusal(response : HTTP::Client::Response) : Refused
         code, reason = settled(response.status_code, response.status.description, response.headers)
         refused(code, reason, response.body?.try(&.strip) || "", response.headers)

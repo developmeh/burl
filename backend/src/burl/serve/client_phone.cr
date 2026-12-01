@@ -68,7 +68,7 @@ module Burl
               # Streamed, so the host's sentence is on body_io, not body.
               status, reason = settled(answer.status_code, answer.status.description, answer.headers)
               unless (200..299).includes?(status)
-                raise refused(status, reason, answer.body_io.gets_to_end.strip, answer.headers)
+                raise refused(status, reason, read_capped(answer.body_io).strip, answer.headers)
               end
               File.open(temp, "wb") { |file| receive(answer.body_io, file, raw_length(answer.headers) || 0_i64, progress) }
               answer

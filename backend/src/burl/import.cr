@@ -2488,6 +2488,7 @@ module Burl
                               "#{rows} row#{rows == 1 ? "" : "s"} with dangling references (#{named})")
           end
           refuse_unsafe_attachment_names!(copy.db)
+          refuse_forged_attachment_bytes!(copy.db)
           SchemaKnowledge.unknown_objects_for(copy.db)
         ensure
           copy.close
