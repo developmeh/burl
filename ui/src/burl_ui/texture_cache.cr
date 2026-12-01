@@ -2,6 +2,7 @@ require "raylib-cr"
 require "burl-backend/burl"
 require "./inline_images"
 require "./lru_budget"
+require "./image_decode"
 
 module Burl
   module UI
@@ -154,9 +155,10 @@ module Burl
       # And the largest decoded image, in texels. A texture that size
       # would be 256 MB of GPU memory on its own -- eight times the whole
       # cache budget -- so an attachment claiming it is refused rather
-      # than uploaded. Checked *after* the decode because there is no
-      # header-only probe in the binding; what it protects is the driver,
-      # not this process's memory.
+      # than uploaded. Checked on the size the header declares
+      # (`ImageDecode`) before the decoder is asked, so a small file
+      # declaring a huge image allocates nothing, and again on what
+      # decoded.
       MAX_PIXELS = 64_000_000_i64
 
       def budget : Int64
@@ -237,7 +239,7 @@ module Burl
         return ImageFailure::Unreadable unless raw
         return ImageFailure::Undecodable if raw.empty?
 
-        image = Raylib.load_image_from_memory(format_hint(filename), raw.to_unsafe, raw.size)
+        image = ImageDecode.load(format_hint(filename), raw, MAX_PIXELS) || return ImageFailure::Undecodable
         return ImageFailure::Undecodable if image.data.null?
         if image.width <= 0 || image.height <= 0 ||
            image.width.to_i64 * image.height.to_i64 > MAX_PIXELS

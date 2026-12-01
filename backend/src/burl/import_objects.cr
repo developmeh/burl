@@ -35,7 +35,7 @@ module Burl
     # ending in "0", the module's one invariant), and no two the same. The
     # merge keys new lines between theirs' (`SortKey.key_between`), which
     # raises on any of these (the third break pass on 3ac53a8a7).
-    def self.ordinal_problem(keys : Enumerable(String)) : String?
+    def self.ordinal_problem(keys : Enumerable(String), unique : Bool = true) : String?
       seen = Set(String).new
       keys.each do |key|
         return "an empty ordinal" if key.empty?
@@ -43,7 +43,7 @@ module Burl
           return "the ordinal #{key.inspect}, with a character SortKey does not write"
         end
         return "the ordinal #{key.inspect}, which ends in 0" if key.ends_with?('0')
-        return "the ordinal #{key.inspect} twice" unless seen.add?(key) # rule:ordinalunique
+        return "the ordinal #{key.inspect} twice" if !seen.add?(key) && unique # rule:ordinalunique
       end
       nil
     end
@@ -131,6 +131,12 @@ module Burl
         end
         queue.concat(note.children)
       end
+      # The whole live tree's note keys, as a file's are (REVIEW 1990 D4):
+      # the hash covers a key, so a key SortKey never writes is only
+      # caught by reading it.
+      groups = Hash(String?, Array(String)).new { |h, k| h[k] = [] of String }
+      notes.each_value { |n| groups[n.parent_stable_id] << n.sort_key }
+      refuse_bad_key_groups!(groups)
       Source.new(copy_id, nil, up.root, pin, notes, blocks, discovered, guidance, annotations,
         tree_identity(up), tree_attachments(up),
         up.settings.to_h { |s| {s.key, FileSettings::Pin.new(s.key, s.value, s.updated_at, s.device)} },

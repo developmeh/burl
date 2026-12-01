@@ -72,10 +72,6 @@ module Burl
       SETTLE   = 10.seconds
       INTERVAL = 1.second
       BACKSTOP = 15.seconds
-      # The longest the answer's line may be in the message. A short
-      # answer can be any length, and the first lines are what the
-      # receiving session previews (coordinator, 2026-10-05).
-      ANSWER_CAP = 300
 
       alias Resolver = Proc(SessionSocket)
       alias Sender = Proc(String, String, Nil)
@@ -217,7 +213,7 @@ module Burl
           # the word before it sets the flag, so this arm sees an archived
           # question first.
           if question.state.stale?
-            send_once(ask, note, Announcer.closed_text(note.id, note.title, question, ask.stable_id))
+            send_once(ask, note, Announcer.closed_text(note.id, ask.stable_id))
             next
           end
           unless question.answered?
@@ -267,7 +263,7 @@ module Burl
       end
 
       private def announce(ask : Ask, note : Note, question : BurlMd::Question) : Nil
-        send_once(ask, note, Announcer.text(note.id, note.title, question, ask.stable_id))
+        send_once(ask, note, Announcer.text(note.id, ask.stable_id))
       end
 
       # One message for *ask*, then it is dropped: never repeated, and a
@@ -288,25 +284,24 @@ module Burl
         end
       end
 
-      # What the session reads. The first line stands alone, because it
-      # is what the session shows as the message's preview.
-      def self.text(note_id : Int64, note_title : String, question : BurlMd::Question, stable_id : String) : String
-        answer = question.answers.join("; ")
-        if answer.size > ANSWER_CAP
-          answer = answer[0, ANSWER_CAP] + "... (cut; read it whole with burl_question_answers)"
-        end
-        kind = question.kind.single? ? "single" : "multi"
-        "burl: question answered: #{question.title.inspect} in note #{note_id} #{note_title.inspect}\n" \
-        "Answer: #{answer}\n" \
-        "(kind #{kind}, ask stable_id #{stable_id}; read the current state with " \
-        "burl_question_answers note_id #{note_id})"
+      # What the session reads. It lands there as a user message, so it
+      # carries a pointer and none of the notebook's words: an answer, a
+      # question or a note title is text anyone who can write to the
+      # notebook can choose (security pass 5, L2). The session reads the
+      # answer with the tool, where it is tool output. The first line
+      # stands alone, because it is what the session shows as the
+      # message's preview.
+      def self.text(note_id : Int64, stable_id : String) : String
+        "burl: question answered in note #{note_id}\n" \
+        "(ask stable_id #{stable_id}; read the answer with burl_question_answers note_id #{note_id})"
       end
 
       # What the session reads when its question is closed as stale (plan
-      # 1303). The first line stands alone, as `.text`'s does.
-      def self.closed_text(note_id : Int64, note_title : String, question : BurlMd::Question,
-                           stable_id : String) : String
-        "burl: question closed as stale: #{question.title.inspect} in note #{note_id} #{note_title.inspect}\n" \
+      # 1303). A pointer only, as `.text`'s is: no question title and no
+      # note title, which anyone who can write to the notebook chooses
+      # (security pass 5, L2). The first line stands alone, as `.text`'s does.
+      def self.closed_text(note_id : Int64, stable_id : String) : String
+        "burl: question closed as stale in note #{note_id}\n" \
         "Nobody answered it. A reopen is not announced: burl_question_answers shows it.\n" \
         "(ask stable_id #{stable_id}; read the current state with burl_question_answers note_id #{note_id})"
       end

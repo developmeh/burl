@@ -7,8 +7,18 @@ module Burl
       # `#serve_receive` runs it under the filler, and so that `host.cr`
       # stays under the 500-line shape limit.
       private def drain_received(context : HTTP::Server::Context, spool_path : String) : Import::Result?
+        replaced_before = @database.commits_refused
+        away_before = @database.commits_refused_away
         begin
           merged = @database.import_from!(spool_path, from_network: true)
+        rescue ex : SQLite3::Exception
+          # A copy whose rightly named table has the wrong shape raises out
+          # of SQLite, not out of burl's checks: refused as a drain from
+          # objects's is (`#drain_up`; REVIEW 1990 N2), not a 500. Not when
+          # the notebook here was replaced on disk or is away from its
+          # path: those keep `#handle`'s own answers, which name the reason.
+          raise ex if replaced?(ex, replaced_before) || away?(ex, away_before)
+          return refuse_drain(context, ex)
         rescue ex : Import::Refused | Merkle::Error | UnknownSchemaRefused | NewerFileRefused | HeldElsewhereRefused | SortKey::Error
           # A notebook here that this build may not write -- its schema has
           # objects this build does not know, a newer burl wrote it, or

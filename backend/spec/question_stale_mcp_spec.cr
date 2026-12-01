@@ -204,7 +204,9 @@ describe "the announcer and a stale question (plan 1303, slice 2)" do
       announcer.tick
       sent.size.should eq(1)
       content = JSON.parse(sent[0])["message"]["content"].as_s
-      content.lines.first.should eq(%(burl: question closed as stale: "Ship it?" in note #{note.id} "Release plan"))
+      content.lines.first.should eq("burl: question closed as stale in note #{note.id}")
+      content.should_not contain("Ship it?")
+      content.should_not contain("Release plan")
       content.should contain("ask stable_id #{stable_id}")
       announcer.outstanding.should eq(0)
 

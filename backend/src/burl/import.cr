@@ -1,6 +1,7 @@
 require "db"
 require "uuid"
 require "./database"
+require "./private_temp"
 require "./merkle"
 require "./edge_lists"
 require "./merkle_diff"
@@ -1241,7 +1242,7 @@ module Burl
         # has a different path, so it cannot be asked down there.
         check_source_file!(home.path, source_path)
 
-        mirror_path = File.tempname("burl-dry-run", ".burl")
+        mirror_path = PrivateTemp.create("burl-dry-run", ".burl")
         begin
           # `VACUUM INTO` rather than `File.copy`: `wal_autocheckpoint=0`
           # (see `Database.connect`) means home's WAL routinely holds
@@ -1601,13 +1602,17 @@ module Burl
       scratch : String?,
       byte_source : AttachmentBytes = TheirsFile.new
 
-    # The source's bytes, copied to `scratch`.
+    # The source's bytes, copied to `scratch` (made by `PrivateTemp`, so
+    # owner-only). Not `File.copy`, which gives the copy the source's mode
+    # and so a readable one (REVIEW 1990 D6).
     private def self.copy_source(source_path : String, scratch : String) : Nil
-      File.copy(source_path, scratch)
+      File.open(source_path, "rb") do |source|
+        PrivateTemp.open_write(scratch) { |copy| IO.copy(source, copy) }
+      end
     end
 
     private def self.prepare(db : Database, source_path : String, from_network : Bool = false) : Prepared
-      scratch = File.tempname("burl-import", ".burl")
+      scratch = PrivateTemp.create("burl-import", ".burl")
       source =
         begin
           copy_source_at_rest(source_path, scratch)
@@ -2596,6 +2601,7 @@ module Burl
     # merge then had to key between raised `SortKey::Error` out of it, a
     # 500 at `/receive`. A gap on master before lane-updiff, closed here.
     private def self.refuse_bad_ordinals!(conn : DB::Connection) : Nil
+      refuse_bad_note_keys!(conn)
       {"blocks", "guidance_blocks"}.each do |table|
         next unless conn.query_one?("SELECT 1 FROM theirs.sqlite_master WHERE type = 'table' AND name = ?", table, as: Int32)
         keys = Hash(String, Array(String)).new { |h, k| h[k] = [] of String }
@@ -2615,6 +2621,40 @@ module Burl
           problem = ordinal_problem(ordinals) || next
           raise Refused.new("the source's note #{sid} has #{problem}, which SortKey never writes, so nothing was drained")
         end
+      end
+    end
+
+    # Theirs' note sort keys, judged as its line ordinals are (REVIEW 1990
+    # D4): every key must be one `SortKey` could have written. Two siblings
+    # may share one: `SortKey` on one device writes the same first key on
+    # two copies, so honest notebooks hold twins (the playground scenarios
+    # do), unlike line ordinals, which are unique per note. `Pass#create`
+    # stores a key as sent, and the next insert
+    # at home between two siblings raises `SortKey::Error` out of
+    # `SortKey.key_between` on a key it never writes. Read through typeof,
+    # as the ordinals are, for a column holding a BLOB or a number.
+    private def self.refuse_bad_note_keys!(conn : DB::Connection) : Nil
+      groups = Hash(String?, Array(String)).new { |h, k| h[k] = [] of String }
+      conn.query("SELECT p.stable_id, n.stable_id, typeof(n.sort_key), CAST(n.sort_key AS TEXT) " \
+                 "FROM theirs.notes n LEFT JOIN theirs.notes p ON p.id = n.parent_id") do |rs|
+        rs.each do
+          parent, sid, kind, text = rs.read(String?), rs.read(String), rs.read(String), rs.read(String?)
+          unless kind == "text" && text # rule:notekeytext
+            raise Refused.new("the source's note #{sid} has a sort key of type #{kind}, which SortKey never writes, so nothing was drained")
+          end
+          groups[parent] << text
+        end
+      end
+      refuse_bad_key_groups!(groups)
+    end
+
+    # One refusal for a copy's and an upload's note keys: `groups` maps a
+    # parent's stable id (nil for the top level) to its children's keys.
+    def self.refuse_bad_key_groups!(groups : Hash(String?, Array(String))) : Nil
+      groups.each do |parent, keys|
+        problem = ordinal_problem(keys, unique: false) || next # rule:notekeycheck
+        where = parent ? "under note #{parent}" : "at the top level"
+        raise Refused.new("the source's notes #{where} have #{problem}, a sort key SortKey never writes, so nothing was drained")
       end
     end
 

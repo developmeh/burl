@@ -91,8 +91,12 @@ module Burl
             raise Refused.new("a compression pointer is cut in half") if cursor + 1 >= packet.size
             target = ((length & ~LABEL_MASK).to_i << 8) | packet[cursor + 1].to_i
             # Strictly backwards. RFC 1035 §4.1.4 says a pointer names "a
-            # prior occurrence", and holding it to that is what makes a
-            # loop unconstructible rather than merely survivable.
+            # prior occurrence", and holding it to that refuses forward
+            # pointers and a pointer to itself. It does not make a loop
+            # unconstructible: a pointer back into the name's own bytes
+            # still reads forward to itself again. `MAX_HOPS` and
+            # `MAX_WIRE` are what end that, so a loop is survivable and
+            # bounded, never infinite.
             raise Refused.new("a compression pointer at #{cursor} points forward to #{target}") if target >= cursor
             after ||= cursor + 2
             hops += 1

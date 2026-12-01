@@ -54,9 +54,10 @@ module Burl
 
       # The status and reason a response means. A host that began
       # answering before its work was done has spent its status line on
-      # `200 OK` and says the real one in `X-Burl-Status`; that wins.
+      # `200 OK` and says the real one in `X-Burl-Status`; that wins, but
+      # only over a `200`. Any other status line is the answer as it stands.
       private def self.settled(response_status : Int32, reason : String?, headers : HTTP::Headers) : {Int32, String?}
-        if said = headers[Host::STATUS_HEADER]?
+        if response_status == 200 && (said = headers[Host::STATUS_HEADER]?)
           pieces = said.split(' ', 2)
           if code = pieces[0].to_i?
             return {code, pieces[1]?}

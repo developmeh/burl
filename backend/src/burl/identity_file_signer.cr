@@ -16,10 +16,6 @@ module Burl
     module KeyFile
       MAGIC = "openssh-key-v1\0"
 
-      # PKCS#8's fixed prefix for an Ed25519 private key: the 32-byte seed
-      # follows it, which is the form OpenSSL reads.
-      PKCS8_PREFIX = Bytes[0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20]
-
       # The seed and public key of the key at `path`, or why they cannot be
       # read: a sentence for a person, never a stack trace.
       record Read, seed : Bytes?, public_key : Bytes?, why : String?
@@ -95,32 +91,38 @@ module Burl
 
       getter root : Root
 
-      def initialize(@root : Root)
+      # `read` is how the key file is read: a spec hands in a wrapper to
+      # watch what becomes of the seed.
+      def initialize(@root : Root, @read : Proc(String, KeyFile::Read) = ->KeyFile.read(String))
       end
 
       # The key file's reason it cannot sign, or nil when it can.
       def unusable : String?
-        read = KeyFile.read(@root.key_path)
+        read = @read.call(@root.key_path)
         return read.why if read.why
         return "#{File.basename(@root.key_path)} is not the key #{@root.fingerprint} names" unless read.public_key == @root.public_key
         nil
       end
 
       def sign(statement : Bytes) : Bytes
-        read = KeyFile.read(@root.key_path)
-        if why = read.why
-          raise KeyFileUnusable.new(why)
+        read = @read.call(@root.key_path)
+        seed = read.seed
+        begin
+          if why = read.why
+            raise KeyFileUnusable.new(why)
+          end
+          raise KeyFileUnusable.new("#{File.basename(@root.key_path)} is not the key #{@root.fingerprint} names") unless read.public_key == @root.public_key
+          signature = OpenSSL::PKey::Ed25519.from_raw_private_key(seed.not_nil!).sign(Identity.signed_data(statement))
+          unless Identity.verify?(@root.public_key, statement, signature)
+            raise BadSignature.new("the key file's signature does not verify against #{@root.fingerprint}; nothing was written")
+          end
+          signature
+        ensure
+          # The seed stays in this one slice, and is zeroed with the
+          # signing done, as `SshAgent::Client#add_ed25519` zeroes its
+          # buffer (security pass 2, N2).
+          seed.try(&.fill(0_u8))
         end
-        raise KeyFileUnusable.new("#{File.basename(@root.key_path)} is not the key #{@root.fingerprint} names") unless read.public_key == @root.public_key
-        der = IO::Memory.new
-        der.write(KeyFile::PKCS8_PREFIX)
-        der.write(read.seed.not_nil!)
-        pem = "-----BEGIN PRIVATE KEY-----\n#{Base64.encode(der.to_slice)}-----END PRIVATE KEY-----\n"
-        signature = OpenSSL::PKey::Ed25519.new(pem).sign(Identity.signed_data(statement))
-        unless Identity.verify?(@root.public_key, statement, signature)
-          raise BadSignature.new("the key file's signature does not verify against #{@root.fingerprint}; nothing was written")
-        end
-        signature
       end
     end
 

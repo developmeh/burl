@@ -6,7 +6,7 @@ require "../src/burl/serve"
 # state a notebook id that is not 32 hex digits or to answer with a huge
 # body, which is the point of the client reading both defensively.
 
-private def with_stand_in(notebook : String? = nil, pad : Int32 = 0, refusal_pad : Int32 = 0, &)
+private def with_stand_in(notebook : String? = nil, pad : Int32 = 0, refusal_pad : Int32 = 0, status_header : String? = nil, &)
   key = Burl::Serve::HostKey.generate
   server = HTTP::Server.new do |context|
     nonce = context.request.headers[Burl::Serve::Host::NONCE_HEADER]? || ""
@@ -23,6 +23,7 @@ private def with_stand_in(notebook : String? = nil, pad : Int32 = 0, refusal_pad
       end)
     when "/roots"
       context.response.status_code = 500
+      context.response.headers[Burl::Serve::Host::STATUS_HEADER] = status_header if status_header
       context.response.print("x" * refusal_pad)
     when Burl::Serve::Host::FRESH_ROUTE
       context.response.status_code = 204
@@ -89,6 +90,16 @@ describe "the client reads a host's answer defensively" do
       expect_raises(Burl::Serve::Client::Refused, /#{"x" * 40}/) do
         Burl::Serve::Client.roots(url, "123456")
       end
+    end
+  end
+
+  # Security pass 1, N3: the host's own status line is the answer unless
+  # it spent that line on a filler `200`. A 500 that also carries
+  # `X-Burl-Status` is read as the 500 it is.
+  it "reads X-Burl-Status only after a filler 200, never over another status (N3)" do
+    with_stand_in(status_header: "401 Unauthorized") do |url|
+      error = expect_raises(Burl::Serve::Client::Refused) { Burl::Serve::Client.roots(url, "123456") }
+      error.status.should eq(500)
     end
   end
 end
