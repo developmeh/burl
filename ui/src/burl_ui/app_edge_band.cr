@@ -1,6 +1,7 @@
 require "./app"
 require "./edge_band"
 require "./shader_pragmas"
+require "./ground"
 
 module Burl
   module UI
@@ -76,8 +77,16 @@ module Burl
       # else its binding, nearest first; nil when none, or when the
       # composition view has muted that edge's row (the edge keeps today's
       # thin rule and nothing is recorded, as for a tree icon).
+      #
+      # A panel's border paints only a shader made for edges, or one that
+      # says nothing about its use: a `for ground` shader bound to the
+      # panel paints its background and leaves the border plain (plan 1857
+      # G2, `Ground.paints_border?`).
       private def edge_shader_name(name : String) : String?
         shader_name = bind_preview_for(name) || EdgeBand.binding_for(@edge_bindings, name) || return
+        if Ground.panel_of_border(name)
+          return unless Ground.paints_border?(@shader_sources[shader_name]?)
+        end
         return if @animation_gate.composition.muted?(name, shader_name)
         shader_name
       end

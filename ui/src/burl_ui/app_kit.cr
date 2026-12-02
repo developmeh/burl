@@ -50,6 +50,13 @@ module Burl
         record_region(name, rect.x, rect.y, rect.w, rect.h)
       end
 
+      # A kit panel's border is drawn and not yet recorded: its ground goes
+      # inside it now, as `#record_thin_outline` does for the panels burl
+      # draws itself (`app_ground.cr`).
+      def kit_outlined(name : String, rect : RaylibCompose::Rect) : Nil
+        paint_panel_ground(name, rect.x, rect.y, rect.w, rect.h)
+      end
+
       # What each kit role is in burl's scheme: the reads each surface
       # made itself before it moved. The help panel's fill, lines and
       # outline (`Palette.background`, `Palette.text`, `Chrome.border`);
@@ -647,11 +654,14 @@ module Burl
           # A reaching edge band's part in the column, behind its text
           # (REVIEW 1947 B, app_edge_band.cr); nothing unless a bound shader
           # declares reach. Here rather than in each pane's draw, which
-          # this is the one dispatch of.
+          # this is the one dispatch of. The column's ground goes first, so
+          # the band lies over it (plan 1857 G2, app_ground.cr).
+          paint_ground_in("tree", reach_panes[:tree])
           paint_reach_bands_in(reach_panes[:tree])
           draw_tree_pane
         in .divider? then draw_divider
         in .body_pane?
+          paint_ground_in("body", reach_panes[:body])
           paint_reach_bands_in(reach_panes[:body])
           draw_body_surface
         in .context_pane? then draw_context_pane

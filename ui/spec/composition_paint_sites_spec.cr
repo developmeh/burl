@@ -20,6 +20,7 @@ private COMPOSITION_SRC = File.expand_path("../src/burl_ui", __DIR__)
 # that guards them.
 private COMPOSITION_PAINT_SITES = {
   "app_edge_band.cr"          => {1, "app_edge_band.cr", %q[composition.muted?(name, shader_name)]},
+  "app_ground.cr"             => {1, "app_ground.cr", %q[composition.muted?(region, shader_name)]},
   "app_stamps.cr"             => {1, "app_stamps.cr", %q[composition.muted?("stamp", name)]},
   "app_icon_paint.cr"         => {1, "app_composition.cr", %q[composition.muted?("tree", name)]},
   "app_stamp_picture_draw.cr" => {1, "app_stamp_picture_draw.cr", %q[composition.muted?("stamp", StampPanel::PICTURE)]},

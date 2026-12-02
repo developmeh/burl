@@ -12,8 +12,9 @@ module Burl
     #   than one `for` line adds to the set, and a use word this burl does
     #   not know is kept and ignored, so a shader written for a newer burl
     #   still loads. A picker offers the shaders that name its own use, and
-    #   the shaders that name none. Today's uses are `edges` and `stickers`;
-    #   a new one is added by name, beside them.
+    #   the shaders that name none. Today's uses are `edges`, `stickers`
+    #   and `ground`, a pane's background under its text (plan 1857 G2,
+    #   REVIEW 2047); a new one is added by name, beside them.
     #
     # - `// burl: reach N` -- how far, in pixels, an edge shader paints past
     #   its line on both sides (REVIEW 1947 B, Paul, 2026-11-28: "its all
@@ -27,6 +28,7 @@ module Burl
     module ShaderPragmas
       EDGES    = "edges"
       STICKERS = "stickers"
+      GROUND   = "ground"
 
       # A `for` line: everything after `for` up to the line's end, as words
       # separated by commas or blanks.

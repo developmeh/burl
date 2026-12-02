@@ -968,9 +968,10 @@ end
 #
 # The rows are the 1280x800 tree's: (780 - 10) / 22 = 35 visible rows.
 #
-# **Ground (pane fills) is NOT measured** (coordinator, 2026-10-06): it
-# is D2's second material, a few large quads rather than many thin ones,
-# and its cost is fill rate, which this section does not price.
+# **Ground (pane fills) is not measured here** (coordinator, 2026-10-06):
+# it is D2's second material, a few large quads rather than many thin
+# ones, and its cost is fill rate. The grounds section, after compile on
+# select, prices it (plan 1857 G1).
 #
 # The uniform push is ADR-0024 §2's universal set -- frame, time,
 # resolution, fg, bg, accent -- and `resolution` is each edge's OWN band,
@@ -1368,7 +1369,7 @@ CHROME_SPECS = [
 puts "=" * 100
 puts "chrome plus rows -- plan 186 slice 11, ADR-0024 §6: #{NE} edges at 1280x800 manifest geometry,"
 puts "bands #{EDGE_BAND_W} px wide (ruled 2026-11-24, REVIEW 1727 Q1), #{CHROME_ROWS} tree rows as today's text"
-puts "ground (pane fills) is NOT measured"
+puts "ground (pane fills) is measured in its own section, below"
 puts "=" * 100
 
 NE.times { |i| EDGE_SHADERS << compile_edge(i) }
@@ -1752,6 +1753,383 @@ puts "    = %.1f%% of a frame at the median; shader cache %s" % [kmed * 100.0 / 
 puts
 
 EDGE_SHADERS.each { |es| Raylib.unload_shader(es.shader) }
+
+# ---------------------------------------------------------------------
+# Grounds -- plan 1857 G1, REVIEW 2047.
+# ---------------------------------------------------------------------
+#
+# A ground is a shader painted as a pane's background, after the pane's
+# fill and before its text (REVIEW 2047, item 1 A). It is the first
+# decoration that covers a whole pane, so its cost is fill rate: one
+# quad of up to half a million pixels, not many small ones.
+#
+# The two shaders are the review's own mocks, copied byte for byte from
+# its `ground-mocks.tar.gz` into `bench/grounds/`:
+#
+#   dusk-wash     still. It declares `time` and never reads it, so GLSL
+#                 drops the uniform and its location is -1.
+#   cloud-meadow  animated. It reads `time`, with five-octave noise for
+#                 two cloud decks and a loop of six seeds.
+#
+# Each runs tree-sized (379 by 780, x 0-378) and page-sized (679 by 780,
+# x 380-1058), at the 1280x800 layout's geometry. The window is still
+# the bench's 1280x1024, as for every section above. The text is the
+# 35 tree rows plus 35 page lines in every arm, so only the ground
+# varies.
+#
+# Item 2 A ruled that a ground moves as edges and stickers do. One that
+# reads `time` or `frame` is redrawn at Settings' Animation fps (15 by
+# default) until Animation stops (60 s by default). One that reads
+# neither is drawn once. Between redraws, `Composite` presents the
+# frame it kept, which is one window-sized quad
+# (`Composite#present`, composite.cr:500). So a ground's cost has two
+# parts, and this section measures each:
+#
+#   per redraw    the frame time a ground adds to a frame that is drawn:
+#                 any frame after input, and every frame the gate forces
+#                 while an animated ground moves.
+#   redraws/s     how many frames the ground forces with no input. This
+#                 comes from the app's own `AnimationGate`, fed what the
+#                 shader's uniform locations say it is, and stepped
+#                 through 120 s of 60 fps ticks with one input at t = 0.
+#
+# A still ground's per-frame cost once it has drawn is then the
+# presented arms: the kept frame with a ground in it against the kept
+# frame without one. Both are the same quad, so this should read about
+# zero. It is measured anyway, because "the same quad" is the claim
+# under test.
+
+require "../src/burl_ui/animation_gate"
+
+GROUND_TREE = Raylib::Rectangle.new(x: 0f32, y: 0f32, width: 379f32, height: 780f32)
+GROUND_PAGE = Raylib::Rectangle.new(x: 380f32, y: 0f32, width: 679f32, height: 780f32)
+GROUND_FILL = Raylib::Color.new(r: 245, g: 245, b: 245, a: 255)
+
+# The universal uniforms a ground may read (ADR-0024 section 2, as the
+# mocks declare them). A name GLSL dropped resolves to -1, and
+# `SetShaderValue` skips it, which is the price a real push would pay.
+GROUND_UNIFORMS = %w[frame time resolution fg bg accent open phase duration]
+
+struct GroundShader
+  getter name : String
+  getter shader : Raylib::Shader
+  getter locs : Array(Int32)
+
+  def initialize(@name : String, @shader : Raylib::Shader)
+    @locs = GROUND_UNIFORMS.map { |n| Raylib.get_shader_location(@shader, n) }
+  end
+
+  def loc(uniform : String) : Int32
+    @locs[GROUND_UNIFORMS.index!(uniform)]
+  end
+
+  # The app's rule for whether a shader moves on its own
+  # (`AnimationGate::ANIMATED_UNIFORMS`): it reads `time` or `frame`,
+  # and GLSL kept the read.
+  def animated? : Bool
+    Burl::UI::AnimationGate::ANIMATED_UNIFORMS.any? { |u| loc(u) >= 0 }
+  end
+end
+
+def compile_ground(name : String, source : String) : GroundShader
+  shader = Raylib.load_shader_from_memory(Pointer(UInt8).null, source)
+  unless Raylib.shader_valid?(shader) && shader.id != RLGL.get_shader_id_default
+    Raylib.unload_shader(shader)
+    Raylib.close_window
+    abort "ground shader #{name} did not compile or did not link (id=#{shader.id})"
+  end
+  GroundShader.new(name, shader)
+end
+
+GROUND_STILL    = compile_ground("dusk-wash", {{ read_file("#{__DIR__}/grounds/dusk-wash.frag") }})
+GROUND_ANIMATED = compile_ground("cloud-meadow", {{ read_file("#{__DIR__}/grounds/cloud-meadow.frag") }})
+
+@[AlwaysInline]
+def push_ground_uniforms(g : GroundShader, pane : Raylib::Rectangle, frame : Float32, time : Float32)
+  f = frame
+  t = time
+  res = StaticArray[pane.width, pane.height]
+  fg = EDGE_FG
+  bg = EDGE_BG
+  ac = ACCENT
+  zero = 0f32
+  one = 1f32
+  l = g.locs
+  Raylib.set_shader_value(g.shader, l[0], pointerof(f), Raylib::ShaderUniformDataType::Float.to_i)
+  Raylib.set_shader_value(g.shader, l[1], pointerof(t), Raylib::ShaderUniformDataType::Float.to_i)
+  Raylib.set_shader_value(g.shader, l[2], res.to_unsafe.as(Void*), Raylib::ShaderUniformDataType::Vec2.to_i)
+  Raylib.set_shader_value(g.shader, l[3], fg.to_unsafe.as(Void*), Raylib::ShaderUniformDataType::Vec4.to_i)
+  Raylib.set_shader_value(g.shader, l[4], bg.to_unsafe.as(Void*), Raylib::ShaderUniformDataType::Vec4.to_i)
+  Raylib.set_shader_value(g.shader, l[5], ac.to_unsafe.as(Void*), Raylib::ShaderUniformDataType::Vec4.to_i)
+  Raylib.set_shader_value(g.shader, l[6], pointerof(zero), Raylib::ShaderUniformDataType::Float.to_i)
+  Raylib.set_shader_value(g.shader, l[7], pointerof(zero), Raylib::ShaderUniformDataType::Float.to_i)
+  Raylib.set_shader_value(g.shader, l[8], pointerof(one), Raylib::ShaderUniformDataType::Float.to_i)
+end
+
+# The page's text: 35 lines down the page pane, the same titles the
+# tree rows use, so the page's glyph count is in every arm.
+GROUND_PAGE_LINES = Array(String).new(CHROME_ROWS) { |i| TITLES[i % TITLES.size] + " -- " + TITLES[(i * 7) % TITLES.size] }
+
+def ground_text(font, rows : Array(Row))
+  chrome_rows_text(font, rows)
+  GROUND_PAGE_LINES.each_with_index do |line, i|
+    Raylib.draw_text_ex(font, line,
+      Raylib::Vector2.new(x: GROUND_PAGE.x + 20f32, y: (TEXT_TOP + i * ROW_HEIGHT).to_f32),
+      FONT_SIZE.to_f32, SPACING, INK)
+  end
+end
+
+# One pane in the ruled order: its fill, its ground if any, and (once
+# both panes are filled) the text over them.
+def ground_pane(tex, pane : Raylib::Rectangle, ground : GroundShader?, frame : Float32)
+  Raylib.draw_rectangle_rec(pane, GROUND_FILL)
+  return unless g = ground
+  push_ground_uniforms(g, pane, frame, pinned_time(frame))
+  Raylib.begin_shader_mode(g.shader)
+  band_quad(tex, pane)
+  Raylib.end_shader_mode
+end
+
+def ground_arm(tree : GroundShader?, page : GroundShader?) : ChromeArm
+  ChromeArm.new do |font, rows, _icon_rows, tex, frame|
+    ground_pane(tex, GROUND_TREE, tree, frame)
+    ground_pane(tex, GROUND_PAGE, page, frame)
+    ground_text(font, rows)
+    nil
+  end
+end
+
+GROUND_SPECS = [
+  ChromeSpec.new("no ground (control)", 1, ground_arm(nil, nil)),
+  ChromeSpec.new("still, tree 379x780", 3, ground_arm(GROUND_STILL, nil)),
+  ChromeSpec.new("still, page 679x780", 3, ground_arm(nil, GROUND_STILL)),
+  ChromeSpec.new("animated, tree 379x780", 3, ground_arm(GROUND_ANIMATED, nil)),
+  ChromeSpec.new("animated, page 679x780", 3, ground_arm(nil, GROUND_ANIMATED)),
+  ChromeSpec.new("animated, tree + page", 5, ground_arm(GROUND_ANIMATED, GROUND_ANIMATED)),
+]
+
+puts "=" * 100
+puts "grounds -- plan 1857 G1: a shader under a pane's text, tree 379x780 and page 679x780 (1280x800 layout),"
+puts "#{CHROME_ROWS} tree rows and #{CHROME_ROWS} page lines over them; shaders from REVIEW 2047's ground-mocks.tar.gz"
+puts "=" * 100
+
+[GROUND_STILL, GROUND_ANIMATED].each do |g|
+  puts "  %-14s time loc %3d, frame loc %3d -> the app's gate sees it as %s" % [
+    g.name, g.loc("time"), g.loc("frame"), g.animated? ? "ANIMATED" : "still",
+  ]
+end
+abort "dusk-wash must read as still and cloud-meadow as animated; the gate arithmetic below would be wrong" \
+       if GROUND_STILL.animated? || !GROUND_ANIMATED.animated?
+
+# --- pixels: each ground paints, and only inside its pane ---------------
+ground_ref = chrome_render(font, chrome_rows, chrome_icon_rows, white, GROUND_SPECS[0].fn)
+
+# Bytes that differ from the control, split by whether they are inside
+# `pane`. `chrome_render` reads a render texture back, and GL's origin is
+# bottom-left, so image row 0 is the window's bottom row: the pane's rows
+# are flipped before the test.
+def ground_split(a : Bytes, b : Bytes, pane : Raylib::Rectangle) : {Int32, Int32}
+  inside = 0
+  outside = 0
+  x0 = pane.x.to_i
+  x1 = x0 + pane.width.to_i
+  y0 = pane.y.to_i
+  y1 = y0 + pane.height.to_i
+  i = 0
+  while i < a.size
+    if a[i] != b[i]
+      px = (i // 4) % WIN_W
+      py = WIN_H - 1 - (i // 4) // WIN_W
+      if px >= x0 && px < x1 && py >= y0 && py < y1
+        inside += 1
+      else
+        outside += 1
+      end
+    end
+    i += 1
+  end
+  {inside, outside}
+end
+
+{ {1, GROUND_TREE}, {2, GROUND_PAGE}, {3, GROUND_TREE}, {4, GROUND_PAGE} }.each do |(ai, pane)|
+  ground_img = chrome_render(font, chrome_rows, chrome_icon_rows, white, GROUND_SPECS[ai].fn)
+  inside, outside = ground_split(ground_img, ground_ref, pane)
+  ok = inside >= (pane.width * pane.height).to_i && outside.zero?
+  puts "  %-36s %-4s %d bytes differ inside its pane, %d outside" % [GROUND_SPECS[ai].name, ok ? "ok" : "FAIL", inside, outside]
+  abort "a ground did not paint its pane, or painted outside it -- its timing would be for the wrong pixels" unless ok
+end
+# The animated ground must move between two pinned moments, or its
+# `time` read was optimised away and it is a still ground in disguise.
+moved = differing(
+  chrome_render(font, chrome_rows, chrome_icon_rows, white, ChromeArm.new { |f, r, ir, t, _| ground_arm(GROUND_ANIMATED, nil).call(f, r, ir, t, 60f32); nil }),
+  chrome_render(font, chrome_rows, chrome_icon_rows, white, ChromeArm.new { |f, r, ir, t, _| ground_arm(GROUND_ANIMATED, nil).call(f, r, ir, t, 270f32); nil }))
+puts "  %-36s %-4s %d bytes differ between t = 1.0 s and t = 4.5 s" % ["animated, tree: it moves", moved > 0 ? "ok" : "FAIL", moved]
+abort "cloud-meadow did not move between two moments" if moved.zero?
+puts
+
+# --- per redraw: alternated order, a null beside every arm --------------
+Raylib.begin_drawing
+GROUND_SPECS.each { |s| s.fn.call(font, chrome_rows, chrome_icon_rows, white, 1.0f32) }
+null_batch
+Raylib.end_drawing
+
+grcpu = Hash(String, Array(Float64)).new { |h, k| h[k] = [] of Float64 }
+grframe = Hash(String, Array(Float64)).new { |h, k| h[k] = [] of Float64 }
+grnull = [] of Float64
+ROUNDS.times do |round|
+  (round.odd? ? GROUND_SPECS.reverse : GROUND_SPECS).each do |s|
+    nc, _ = time_one { |_| null_batch }
+    grnull << nc
+    c, w = time_one { |fr| s.fn.call(font, chrome_rows, chrome_icon_rows, white, fr) }
+    grcpu[s.name] << c
+    grframe[s.name] << w
+  end
+end
+
+grbase = stats(grcpu[GROUND_SPECS.first.name])[1]
+grbase_frame = stats(grframe[GROUND_SPECS.first.name])[1]
+puts "  per redraw: a frame that is drawn, with the ground in it"
+puts "  %-38s %-6s %s" % ["arm", "flush", "  cpu min   med   max  | vs none | frame min   med   max | vs none | headroom"]
+GROUND_SPECS.each do |s|
+  lo, med, hi = stats(grcpu[s.name])
+  flo, fmed, fhi = stats(grframe[s.name])
+  wins = grframe[GROUND_SPECS.first.name].zip(grframe[s.name]).count { |(a, b)| a > b }
+  mark = (wins.zero? || wins == ROUNDS) ? " " : "~"
+  puts "  %-38s %-6d %6.3f %6.3f %6.3f |%+8.3f | %6.3f %6.3f %6.3f |%s%+7.3f | %5.1f%%" % [
+    s.name, s.flushes, lo, med, hi, med - grbase, flo, fmed, fhi, mark, fmed - grbase_frame,
+    (FRAME_BUDGET_MS - fmed) * 100.0 / FRAME_BUDGET_MS,
+  ]
+end
+gnlo, gnmed, gnhi = stats(grnull)
+puts "  %-38s %-6d %6.3f %6.3f %6.3f |  spread %.3f ms -- ambient noise; `~` marks a frame delta whose per-round sign flips" % [
+  "NULL #{NULL_RECTS} x draw_rectangle", 1, gnlo, gnmed, gnhi, gnhi - gnlo,
+]
+puts
+
+# --- presented: the kept frame, as `Composite#present` draws it ---------
+#
+# Each arm's frame is drawn once into a window-sized render texture, and
+# every timed frame then presents it the way composite.cr:500 does: flush,
+# blending off, one flipped quad, flush. This is a still ground's cost on
+# every frame after the one it was drawn in, until input redraws it.
+def kept_frame(font, rows, icon_rows, tex, arm : ChromeArm) : Raylib::RenderTexture2D
+  target = Raylib.load_render_texture(WIN_W, WIN_H)
+  Raylib.begin_texture_mode(target)
+  Raylib.clear_background(Raylib::RAYWHITE)
+  arm.call(font, rows, icon_rows, tex, 7.0f32)
+  Raylib.end_texture_mode
+  target
+end
+
+def present_kept(target : Raylib::RenderTexture2D) : Nil
+  t = target.texture
+  RLGL.draw_render_batch_active
+  RLGL.disable_color_blend
+  Raylib.draw_texture_pro(t,
+    Raylib::Rectangle.new(x: 0f32, y: 0f32, width: t.width.to_f32, height: -t.height.to_f32),
+    Raylib::Rectangle.new(x: 0f32, y: 0f32, width: t.width.to_f32, height: t.height.to_f32),
+    Raylib::Vector2.new(x: 0f32, y: 0f32), 0f32, Raylib::WHITE)
+  RLGL.draw_render_batch_active
+  RLGL.enable_color_blend
+end
+
+# The third arm is a control on the control: the same no-ground frame in
+# a second render texture, made after the ground's. On the desk's
+# llvmpipe the ground's kept frame first read +0.33 ms over the control
+# on a draw that is the same quad. If this arm reads the same, the gap
+# belongs to which texture is presented, not to the ground in it.
+kept_none = kept_frame(font, chrome_rows, chrome_icon_rows, white, GROUND_SPECS[0].fn)
+kept_still = kept_frame(font, chrome_rows, chrome_icon_rows, white, ground_arm(GROUND_STILL, GROUND_STILL))
+kept_none2 = kept_frame(font, chrome_rows, chrome_icon_rows, white, GROUND_SPECS[0].fn)
+kept = [
+  {"kept frame, no ground (control)", kept_none},
+  {"kept frame, still tree + page", kept_still},
+  {"kept frame, no ground, 2nd texture", kept_none2},
+]
+kcpu = Hash(String, Array(Float64)).new { |h, k| h[k] = [] of Float64 }
+kframe = Hash(String, Array(Float64)).new { |h, k| h[k] = [] of Float64 }
+ROUNDS.times do |round|
+  (round.odd? ? kept.reverse : kept).each do |(name, target)|
+    c, w = time_one { |_| present_kept(target) }
+    kcpu[name] << c
+    kframe[name] << w
+  end
+end
+kbase = stats(kcpu[kept[0][0]])[1]
+kbase_frame = stats(kframe[kept[0][0]])[1]
+puts "  presented: every frame after a still ground has drawn, with no input"
+puts "  %-38s %s" % ["arm", "  cpu min   med   max  | vs none | frame min   med   max | vs none"]
+kept.each do |(name, _)|
+  lo, med, hi = stats(kcpu[name])
+  flo, fmed, fhi = stats(kframe[name])
+  wins = kframe[kept[0][0]].zip(kframe[name]).count { |(a, b)| a > b }
+  mark = (wins.zero? || wins == ROUNDS) ? " " : "~"
+  puts "  %-38s %6.3f %6.3f %6.3f |%+8.3f | %6.3f %6.3f %6.3f |%s%+7.3f" % [
+    name, lo, med, hi, med - kbase, flo, fmed, fhi, mark, fmed - kbase_frame,
+  ]
+end
+Raylib.unload_render_texture(kept_none)
+Raylib.unload_render_texture(kept_still)
+Raylib.unload_render_texture(kept_none2)
+puts
+
+# --- redraws a ground forces, from the app's own gate --------------------
+#
+# The gate is fed what each ground is (its uniform locations, above),
+# stepped at 60 fps for 120 s with one input at t = 0, at the default
+# Animation fps and Animation stops. A redraw it answers `due?` for is
+# recorded again, as the app's draw would.
+def forced_redraws(g : GroundShader) : {Int32, Int32, Float64?}
+  gate = Burl::UI::AnimationGate.new
+  gate.fps = Burl::UI::Settings::DEFAULT_ANIMATION_FPS
+  gate.idle_stop_seconds = Burl::UI::Settings::DEFAULT_ANIMATION_STOP_SECONDS.to_f
+  gate.input!(0.0)
+  redraw = ->(at : Float64) do
+    gate.begin_draw!
+    gate.record!(g.name, "tree", 0.0, g.animated?)
+    gate.end_draw!(at)
+  end
+  redraw.call(0.0)
+  first_minute = 0
+  second_minute = 0
+  last_forced : Float64? = nil
+  (1..(120 * 60)).each do |tick|
+    at = tick / 60.0
+    next unless gate.due?(at, true)
+    redraw.call(at)
+    at < 60.0 ? (first_minute += 1) : (second_minute += 1)
+    last_forced = at
+  end
+  {first_minute, second_minute, last_forced}
+end
+
+puts "  redraws forced with no input (AnimationGate, Animation fps #{Burl::UI::Settings::DEFAULT_ANIMATION_FPS}, " \
+     "Animation stops after #{Burl::UI::Settings::DEFAULT_ANIMATION_STOP_SECONDS} s)"
+ground_forced = {} of String => Int32
+[GROUND_STILL, GROUND_ANIMATED].each do |g|
+  a, b, last = forced_redraws(g)
+  ground_forced[g.name] = a
+  puts "  %-14s %4d in the first minute (%.2f/s), %d in the second; last at %s" % [
+    g.name, a, a / 60.0, b, last ? "%.3f s" % last : "never",
+  ]
+end
+puts
+
+# The headline: what each arm costs a second of a window nobody touches,
+# the per-redraw frame delta times the redraws the gate forces.
+puts "  while it moves, idle: per-redraw frame delta x forced redraws per second"
+GROUND_SPECS.each_with_index do |s, si|
+  next if si.zero?
+  g = s.name.starts_with?("still") ? GROUND_STILL : GROUND_ANIMATED
+  per_s = ground_forced[g.name] / 60.0
+  delta = stats(grframe[s.name])[1] - grbase_frame
+  puts "  %-38s %+7.3f ms x %5.2f/s = %+7.2f ms per second (%.2f%% of one second)" % [
+    s.name, delta, per_s, delta * per_s, delta * per_s / 10.0,
+  ]
+end
+puts
+
+[GROUND_STILL, GROUND_ANIMATED].each { |g| Raylib.unload_shader(g.shader) }
 
 # ---------------------------------------------------------------------
 # The slow control.

@@ -73,7 +73,14 @@ module Burl
       # rectangles come from `ThinLines.each_outline_rect`, the one copy
       # `#draw_thin_outline` fills from too -- so what is recorded is what
       # is drawn, by construction rather than by keeping two copies alike.
+      #
+      # A floating panel's ground is painted here first, inside the ring
+      # (`app_ground.cr`). Every panel has filled itself and drawn its
+      # border by now and draws its text after, so this is the one point
+      # each passes between the two. It goes before the records because a
+      # record paints the border's band, which sits over the ground.
       def record_thin_outline(name : String, x : Int32, y : Int32, w : Int32, h : Int32) : Nil
+        paint_panel_ground(name, x, y, w, h)
         ThinLines.each_outline_rect(x, y, w, h) do |rx, ry, rw, rh|
           record_region(name, rx, ry, rw, rh)
         end
@@ -96,6 +103,7 @@ module Burl
       def clear_drawn_regions : Nil
         snapshot_composition_regions! # RV4's outlines, before this frame's go
         @drawn_regions.clear
+        forget_drawn_grounds!
       end
 
       # Every named rectangle this frame is allowed to have drawn into.

@@ -17,9 +17,16 @@ module Burl
       # in the file it is an ordinary shader and its starter row is gone.
       # The one writer of `@bind_starters` beside its declaration, so the
       # state stays in this file (burl-seams, "app state is written in one
-      # file").
+      # file"). A starter is offered only where its `for` line lets it be,
+      # so `drift`, made for edges, is not offered for a pane's ground.
       private def load_bind_starters!(names : Array(String)) : Nil
-        @bind_starters = names.empty? ? StarterShaders::ALL.keys : [] of String
+        uses = @decorate_picked.try { |r| bind_uses(r) }
+        @bind_starters =
+          if names.empty?
+            StarterShaders::ALL.select { |_, source| uses.nil? || bind_offers?(uses, source) }.keys
+          else
+            [] of String
+          end
       end
 
       # The panel's selectable rows in order: "none" and the file's shaders
@@ -84,6 +91,7 @@ module Burl
           end
           current = @decorate_picked.try { |r| bound_shader(r) } || "none"
           draw_text("current: #{current}#{bind_preview_note}", x + 16, ry + 5, 12, Palette.muted)
+          draw_bind_paints_line(x + 16, ry + 21)
         else
           Raylib.draw_rectangle(x + 8, ry, w - 16, BIND_ROW_H, HIGHLIGHT)
           draw_text(BIND_NONE, x + 16, ry + 4, 14, Chrome.ink)

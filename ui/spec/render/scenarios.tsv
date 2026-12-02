@@ -8946,6 +8946,24 @@ edge-reach-fire	shader-feature-on,expand-all,down	30	1280x800
 edge-preview-help	edge-shader:drift,shader-feature-on,expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-choose,click:640:390,bind-down	30	1280x800
 edge-preview-panel	edge-shader:drift,shader-feature-on,expand-all,down,decorate,decorate-panels,decorate-panels-choose,bind-down	30	1280x800
 edge-preview-none	edge-shader:drift,shader-feature-on,expand-all,down,decorate,decorate-panels,decorate-panels-choose	30	1280x800
+# Plan 1857 G2 (REVIEW 2047): a ground, a shader under a pane's text. dusk-wash on each pane and the help panel,
+# cloud-meadow moving on the tree and the page, and the same binding with shaders not enabled. Each is the
+# window edge-none-on draws, and each rules file holds every pixel outside its ground to ground-none's golden,
+# and ground-untrusted to ground-untrusted-none's byte for byte (`same_as`).
+ground-none	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
+ground-dusk-wash-tree	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
+ground-dusk-wash-body	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
+ground-dusk-wash-context	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
+ground-dusk-wash-footer	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
+ground-dusk-wash-help	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
+ground-cloud-meadow-tree	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
+ground-untrusted-none	edge-shader:drift,shader-feature-untrusted,expand-all,down,help	30	1280x800
+ground-untrusted	edge-shader:drift,shader-feature-untrusted,expand-all,down,help	30	1280x800
+# Plan 1857 G2: the bind panel on panel.help says what a binding paints only when the selected shader paints
+# both the border and the background (burl-coordinator, 2026-12-02); drift and cloud-meadow are the controls.
+ground-bind-line-both	edge-shader:drift,shader-feature-on,expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-choose,click:640:390,bind-down	30	1280x800
+ground-bind-line-drift	edge-shader:drift,shader-feature-on,expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-choose,click:640:390,bind-down	30	1280x800
+ground-bind-line-ground	edge-shader:drift,shader-feature-on,expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-choose,click:640:390,bind-down	30	1280x800
 # Plan 430 slice 6 (ADR-0061; frames sched-1 to sched-4): the RUN bar's schedule status for an accepted recipe
 # with a Schedule: line, on the harness's Sunday 14:32: nothing run yet, ran on time, ran late, and skipped.
 recipe-sched-new	recipe-accept	4	1280x800

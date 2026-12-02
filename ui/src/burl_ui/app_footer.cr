@@ -738,6 +738,7 @@ module Burl
       private def draw_footer : Nil
         # A reaching edge band's part in the footer, behind its text
         # (REVIEW 1947 B).
+        paint_ground_in("footer", reach_panes[:footer]) # its ground first (plan 1857 G2)
         paint_reach_bands_in(reach_panes[:footer])
         draw_kit_surface(footer_surface, footer_rect)
       end

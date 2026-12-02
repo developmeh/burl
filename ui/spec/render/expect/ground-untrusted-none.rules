@@ -1,0 +1,4 @@
+# Plan 1857 G2, the untrusted base: shaders not enabled and nothing bound.
+mode Help
+grounds none
+forced_repaints 0

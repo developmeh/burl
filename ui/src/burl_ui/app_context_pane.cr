@@ -2075,6 +2075,7 @@ module Burl
       private def draw_context_pane : Nil
         # A reaching edge band's part in this column, behind its text
         # (REVIEW 1947 B).
+        paint_ground_in("context", reach_panes[:context]) # its ground first (plan 1857 G2)
         paint_reach_bands_in(reach_panes[:context])
         @drawn_backlinks.clear
         @drawn_searches.clear
