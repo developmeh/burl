@@ -1764,7 +1764,8 @@ EDGE_SHADERS.each { |es| Raylib.unload_shader(es.shader) }
 # quad of up to half a million pixels, not many small ones.
 #
 # The two shaders are the review's own mocks, copied byte for byte from
-# its `ground-mocks.tar.gz` into `bench/grounds/`:
+# its `ground-mocks.tar.gz`. They ship as burl's ground starters, so the
+# bench reads the copies in `src/burl_ui/grounds/` that the app compiles in:
 #
 #   dusk-wash     still. It declares `time` and never reads it, so GLSL
 #                 drops the uniform and its location is -1.
@@ -1841,8 +1842,8 @@ def compile_ground(name : String, source : String) : GroundShader
   GroundShader.new(name, shader)
 end
 
-GROUND_STILL    = compile_ground("dusk-wash", {{ read_file("#{__DIR__}/grounds/dusk-wash.frag") }})
-GROUND_ANIMATED = compile_ground("cloud-meadow", {{ read_file("#{__DIR__}/grounds/cloud-meadow.frag") }})
+GROUND_STILL    = compile_ground("dusk-wash", {{ read_file("#{__DIR__}/../src/burl_ui/grounds/dusk-wash.frag") }})
+GROUND_ANIMATED = compile_ground("cloud-meadow", {{ read_file("#{__DIR__}/../src/burl_ui/grounds/cloud-meadow.frag") }})
 
 @[AlwaysInline]
 def push_ground_uniforms(g : GroundShader, pane : Raylib::Rectangle, frame : Float32, time : Float32)

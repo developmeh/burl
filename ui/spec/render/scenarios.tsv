@@ -9119,3 +9119,8 @@ verblinks-calls-row	click:1100:282	4	1280x800
 verblinks-calls-builtin	click:1100:304	4	1280x800
 verblinks-fence-inside	down,down,down,down,edit-body,select-all,clipboard:See [[Inbox]].\n\n```recipe\nArchive both [[Old]] and [[Inbox]],paste,save	4	1280x800
 verblinks-fence-outside	down,down,down,down,edit-body,select-all,clipboard:See [[Inbox]].\n\n```recipe\nArchive both [[Old]] and [[Inbox]],paste,save,click:700:40	4	1280x800
+# Plan 1857 G2b: the ground starters, each picked on the tree of a file with
+# no shaders, bound with Bind, saved, then enabled, so the ground's own pixels
+# show.
+ground-starter-dusk-wash	expand-all,down,decorate,click:100:84,bind-commit,escape,save,shader-feature-on	4	1280x800
+ground-starter-cloud-meadow	expand-all,down,decorate,click:100:84,bind-down,bind-commit,escape,save,shader-feature-on	30	1280x800

@@ -233,4 +233,50 @@ describe "installing a starter shader (plan 1857 DECOR-STARTERS)" do
       end
     end
   end
+
+  # Plan 1857 G2b (Paul, REVIEW 2047 item 6): dusk-wash and cloud-meadow ship
+  # beside drift, and each picker lists only the starters made for it.
+  describe "the ground starters" do
+    it "says each ground starter is for ground and nothing else" do
+      {"dusk-wash", "cloud-meadow"}.each do |name|
+        Burl::UI::ShaderPragmas.uses(Burl::UI::StarterShaders::ALL[name]).should eq(["ground"])
+      end
+    end
+
+    it "offers a pane the two grounds and not drift, opening on dusk-wash" do
+      with_starter_app({} of String => String, nil) do |app, _db, _notes, _key, _trust_path|
+        app.si_open_bind!("tree")
+        app.si_starters.should eq(["dusk-wash", "cloud-meadow"])
+        app.bind_selected_starter.should eq("dusk-wash")
+      end
+    end
+
+    it "still offers an edge drift alone" do
+      with_starter_app({} of String => String, nil) do |app, _db, _notes, _key, _trust_path|
+        app.si_open_bind!("divider")
+        app.si_starters.should eq(["drift"])
+      end
+    end
+
+    it "offers a floating panel all three, since it paints a border and a background" do
+      with_starter_app({} of String => String, nil) do |app, _db, _notes, _key, _trust_path|
+        app.si_open_bind!("panel.help")
+        app.si_starters.should eq(["drift", "dusk-wash", "cloud-meadow"])
+      end
+    end
+
+    it "copies cloud-meadow into the file and binds the tree on Bind, leaving the file untrusted" do
+      with_starter_app({} of String => String, nil) do |app, db, _notes, key, _trust_path|
+        meadow = Burl::UI::StarterShaders::ALL["cloud-meadow"]
+        app.si_open_bind!("tree")
+        # none, then dusk-wash, then cloud-meadow.
+        app.si_select!(2)
+        app.bind_selected_starter.should eq("cloud-meadow")
+        app.bind_commit!
+        Burl::Shaders.new(db.db).find("cloud-meadow").not_nil!.source.should eq(meadow)
+        Burl::Bindings.new(db.db).find("tree").not_nil!.shader.should eq("cloud-meadow")
+        app.si_trust_store.trusted?(key, digest_of(meadow)).should be_false
+      end
+    end
+  end
 end
