@@ -809,6 +809,8 @@ class Manifest
   # about, or `""`. A manifest that predates the field reads as "nothing
   # armed", which is what every one of those frames meant.
   getter archive_armed : String
+  # The delete guard's question, by the armed note's title, or `""`.
+  getter delete_armed : String
   # The wikilink dropdown's model side (ticket #41): whether it owns the
   # frame's keys, the query its rows were computed from (which the
   # debounce lets lag what has been typed, and is therefore the honest
@@ -1321,6 +1323,7 @@ class Manifest
     @dictionary_words = dictionary.try(&.["words"].as_a.map(&.as_s)) || [] of String
     @dictionary_armed = dictionary.try(&.["armed"].as_s) || ""
     @archive_armed = j["archive_armed"]?.try(&.as_s) || ""
+    @delete_armed = j["delete_armed"]?.try(&.as_s) || ""
     picker = j["link_picker"]?
     @link_picker_open = picker.try(&.["open"].as_bool) || false
     @link_picker_query = picker.try(&.["query"].as_s) || ""
@@ -1778,7 +1781,8 @@ class Rules
       # `same_as_outside_grounds` against the frame without it.
       over_ground = !row.selected && m.grounds.any?(&.starts_with?("tree "))
       if (row.rendered_as == "text" || row.rendered_as == "drag_outline" ||
-         row.rendered_as == "archive_armed" || row.rendered_as == "lifted") && !over_ground
+         row.rendered_as == "archive_armed" || row.rendered_as == "delete_armed" ||
+         row.rendered_as == "lifted") && !over_ground
         check "row #{row.index} ink ratio #{row_ratio.round(3)} looks like text, not a solid block" do
           row_ratio < 0.9
         end
@@ -1808,7 +1812,7 @@ class Rules
         check "row #{row.index} id is left of the tree's visible edge (#{nid_x + nid_w} <= #{nid_edge})" do
           nid_x + nid_w <= nid_edge
         end
-        if row.rendered_as == "text" || row.rendered_as == "archive_armed"
+        if row.rendered_as == "text" || row.rendered_as == "archive_armed" || row.rendered_as == "delete_armed"
           nid_bg = row_background(row)
           nid_ink = f.ink_ratio(nid_x, text_y, nid_w, text_h, nid_bg)
           check "row #{row.index} draws ink in its id's box (ratio #{nid_ink.round(3)})" do
@@ -2706,6 +2710,7 @@ class Rules
   #   dictionary_words burl, teh
   #   dictionary_armed teh
   #   archive_armed Q3 notes
+  #   delete_armed Examples
   #   link_picker_open true
   #   link_picker_query note
   #   link_picker_selected 0
@@ -5248,6 +5253,15 @@ class Rules
         check "archive_armed: expected #{archive_want.inspect}, " \
               "got #{@manifest.archive_armed.inspect}" do
           @manifest.archive_armed == archive_want
+        end
+      when "delete_armed"
+        # Which note the delete guard is asking about, or `none`
+        # (app_delete_guard.cr), on `archive_armed`'s terms.
+        delete_raw = line.split(' ', 2)[1]? || ""
+        delete_want = delete_raw == "none" ? "" : delete_raw
+        check "delete_armed: expected #{delete_want.inspect}, " \
+              "got #{@manifest.delete_armed.inspect}" do
+          @manifest.delete_armed == delete_want
         end
       when "file_browser_open"
         # The file browser's list (#78), on `link_picker`'s precedent

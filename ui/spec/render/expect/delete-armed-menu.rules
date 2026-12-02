@@ -1,0 +1,8 @@
+# The context menu's Delete row, its last, on "Examples": the menu closes
+# and the row asks, as the Delete key's does (plan 285 DELETEGUARD).
+mode Tree
+rows 6
+selected 2
+row 2 title Examples
+delete_armed Examples
+row 2 rendered_as delete_armed

@@ -62,8 +62,10 @@ module Burl
         # mention. That is `dictionary.words`' second frame ("a
         # scrolled list draws only the window") applied to the
         # state rather than to the contents, and it is the frame
-        # where the two disagree that this field exists for.
-        j.field "archive_armed", armed_archive_title
+        # where the two disagree that this field exists for. The delete
+        # guard's question, `delete_armed`, is written beside it on the
+        # same terms (`#manifest_tree_questions`).
+        manifest_tree_questions(j)
         # The wikilink dropdown's model-side ground truth (ticket
         # #41), on exactly the contract the `find` object earlier in the
         # manifest keeps, and needed more than that one is: this surface has

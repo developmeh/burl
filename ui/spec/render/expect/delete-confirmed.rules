@@ -1,0 +1,11 @@
+# Enter on the delete guard's question deletes "Examples" and the two
+# notes under it (plan 285 DELETEGUARD).
+mode Tree
+rows 3
+row 0 title Welcome
+row 1 title Getting started
+row 1 depth 1
+row 2 title Second root note
+row 2 depth 0
+delete_armed none
+footer_save unsaved - autosave in 5s

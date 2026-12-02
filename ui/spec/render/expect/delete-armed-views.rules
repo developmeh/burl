@@ -1,0 +1,7 @@
+# A saved view's x, on a view with files on it, asks rather than deletes
+# (plan 285 DELETEGUARD). The seed makes "Second root note", which
+# carries the demo's attachments, the one view, so the tree is "Welcome"
+# alone.
+mode Tree
+rows 1
+delete_armed Second root note

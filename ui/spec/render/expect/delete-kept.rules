@@ -1,0 +1,11 @@
+# Escape on the delete guard's question keeps "Examples", and the
+# `delete-confirm` after it finds no question and deletes nothing (plan
+# 285 DELETEGUARD).
+mode Tree
+rows 6
+selected 2
+row 2 title Examples
+row 2 rendered_as text
+row 3 title A nested note
+row 4 title Another one
+delete_armed none

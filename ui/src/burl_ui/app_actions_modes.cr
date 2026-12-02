@@ -200,8 +200,9 @@ module Burl
             # attachment handle, and this one arms a step that reparents
             # a note and makes it read-only. Somebody who armed it by accident and
             # reached for the key every other state answers to has to
-            # find it answered here.
-            disarm_archive!
+            # find it answered here. The delete guard's question is the
+            # same state on the same row, and goes with it.
+            disarm_tree_questions!
             # ...and an armed word removal (#252), which is the same
             # state one panel over and gets the same one line here for
             # the same reason: `forget teh?` is a question the app can
