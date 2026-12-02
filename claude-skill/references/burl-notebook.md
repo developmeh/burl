@@ -89,7 +89,7 @@ the pair and never prose:
 Worktree for this lane worktree:~/repos/myproject-lane-example branch:lane-example +SLICE-A1
 (A) Write the failing test for the AC +SLICE-A1
 (B) Make it pass, then the mutant per arm +SLICE-A1
-Full check once, in a detached verify worktree +SLICE-A1
+Targeted checks: tests, lint, format, a build of each component touched +SLICE-A1
 Hand over the sha to the coordinator +SLICE-A1
 ```
 

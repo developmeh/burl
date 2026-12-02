@@ -47,15 +47,19 @@ including the fixes its break pass finds.
 
 1. Squash to one commit on your branch point, with one message carrying
    the argument, the measurements and the caveats.
-2. Run **one** full check of that exact tree, in a detached verify
-   worktree, through the build slot:
-   `BURL_BUILD_KIND=check ~/.claude/burl-buildslot.sh <check> > log 2>&1`.
-   Only one runs machine-wide; it waits its turn.
-3. Send the coordinator the sha, `git rev-parse <sha>^{tree}`, the check's
-   own verdict line and counts from the log file, and what you
+2. Run the targeted checks for what your change touches, on that exact
+   tree: its tests, lint, the format check, and a build of each component
+   it changes, each build through `~/.claude/burl-buildslot.sh`. Gate on
+   each check's own exit code and keep its log.
+3. **Run no full check.** The coordinator runs one on the combined batch,
+   because lanes that each pass can still break each other. Run one
+   yourself only when the coordinator asks, or when your change is to the
+   build itself, where a targeted build cannot see the effect.
+4. Send the coordinator the sha, `git rev-parse <sha>^{tree}`, each check
+   you ran with its verdict line from its log file, and what you
    deliberately left undone and why. Sign it `lane-<name> (<unit>)`.
-4. Fix what the break pass finds, in this same session, and hand over
-   again.
+5. Fix what the break pass or the batch check finds, in this same
+   session, and hand over again.
 
 ## Closing, at merge
 
