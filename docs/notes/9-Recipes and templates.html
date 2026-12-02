@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recipes and templates</title>
+<style>
+:root { color-scheme: light dark; --fg: #1a1a1a; --bg: #fdfdfc;
+        --muted: #6a6a6a; --rule: #e0e0dc; --accent: #2b5f8f;
+        --code-bg: #f2f2ef; }
+@media (prefers-color-scheme: dark) {
+  :root { --fg: #e6e6e3; --bg: #1c1c1b; --muted: #9a9a95;
+          --rule: #3a3a38; --accent: #79b0e0; --code-bg: #262625; }
+}
+* { box-sizing: border-box; }
+body { margin: 0 auto; padding: 2rem 1.25rem 4rem; max-width: 44rem;
+       background: var(--bg); color: var(--fg); line-height: 1.6;
+       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+                    Roboto, "Helvetica Neue", Arial, sans-serif; }
+h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 1rem; }
+h2 { font-size: 1.2rem; margin: 2rem 0 0.5rem; }
+h3, h4, h5, h6 { font-size: 1rem; margin: 1.5rem 0 0.5rem; }
+a { color: var(--accent); }
+.burl-nav, .burl-meta { color: var(--muted); font-size: 0.85rem;
+                        margin: 0 0 1.5rem; }
+.burl-nav a { color: var(--muted); }
+.burl-body { border-top: 1px solid var(--rule); padding-top: 1.25rem; }
+.burl-children { border-top: 1px solid var(--rule); margin-top: 2.5rem; }
+.burl-children h2 { font-size: 0.85rem; text-transform: uppercase;
+                    letter-spacing: 0.08em; color: var(--muted); }
+.burl-tree { padding-left: 1.1rem; }
+.burl-tree ul { padding-left: 1.1rem; }
+.burl-tree li { margin: 0.15rem 0; }
+.burl-empty { color: var(--muted); font-style: italic; }
+.burl-error { color: #b3261e; }
+.burl-login input { font: inherit; font-size: 1.4rem; letter-spacing: 0.2em;
+                    padding: 0.4rem 0.6rem; width: 8rem; }
+.burl-login button { font: inherit; padding: 0.4rem 1rem; margin-left: 0.5rem; }
+.burl-attachments { border-top: 1px solid var(--rule); margin-top: 2.5rem; }
+.burl-attachments h2 { font-size: 0.85rem; text-transform: uppercase;
+                       letter-spacing: 0.08em; color: var(--muted); }
+pre, code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
+            "DejaVu Sans Mono", monospace; font-size: 0.9em; }
+pre { background: var(--code-bg); padding: 0.75rem 1rem; overflow-x: auto;
+      border-radius: 3px; }
+code { background: var(--code-bg); padding: 0.1em 0.3em; border-radius: 3px; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 1rem 0; padding-left: 1rem;
+             border-left: 3px solid var(--rule); color: var(--muted); }
+table { border-collapse: collapse; margin: 1rem 0; }
+th, td { border: 1px solid var(--rule); padding: 0.35rem 0.6rem;
+         text-align: left; }
+img { max-width: 100%; }
+/* A question card (BUG EXPORTKINDS, html_export_questions.cr), drawn as
+   burl-ui draws a question: .burl-question wraps it; its heading holds
+   .burl-question-kind, the grey "pick one · answered" tag; the
+   options are .burl-question-options, each led by .burl-question-mark,
+   ( ) (o) [ ] [x]; .burl-question-chosen is a ticked option in full
+   ink while the rest are muted; .burl-question-field is a short-answer
+   field, underlined, holding its answer once filled. */
+.burl-question { margin: 1.75rem 0; }
+.burl-question > h1, .burl-question > h2, .burl-question > h3,
+.burl-question > h4, .burl-question > h5, .burl-question > h6
+  { color: var(--accent); margin-bottom: 0.6rem; }
+.burl-question-kind { font-size: 0.75rem; font-weight: normal;
+                      color: var(--muted); margin-left: 0.6rem;
+                      white-space: nowrap; }
+.burl-question-options { list-style: none; padding: 0; margin: 0; }
+.burl-question-options li { margin: 0.25rem 0; padding-left: 2.1rem;
+                            text-indent: -2.1rem; color: var(--muted); }
+.burl-question-options li.burl-question-chosen { color: var(--fg); }
+.burl-question-mark { font-family: ui-monospace, monospace;
+                      color: var(--accent); margin-right: 0.5rem; }
+.burl-question-field { display: inline-block; min-width: 12rem;
+                       border-bottom: 1px solid var(--muted);
+                       text-indent: 0; }
+/* A todo.txt note (BUG EXPORTKINDS, html_export_todo.cr), drawn as
+   burl-ui's reading view draws it, in burl's own theme colours:
+   .burl-todo is the list; .burl-todo-mark the [ ] or [x];
+   .burl-todo-priority the (A); .burl-todo-project, .burl-todo-context
+   and .burl-todo-pair the tokens burl colours; .burl-todo-done a done
+   task, muted throughout; .burl-todo-gap a blank line. */
+.burl-todo { list-style: none; padding: 0; margin: 0; --todo-ink: #505050;
+             --todo-muted: #828282; --todo-marker: #0052ac;
+             --todo-strong: #be2137; --todo-link: #0079f1;
+             --todo-qualifier: #0052ac; --todo-code: #00752c; }
+@media (prefers-color-scheme: dark) {
+  .burl-todo { --todo-ink: #e6e6e3; --todo-muted: #9a9a95;
+               --todo-marker: #79b0e0; --todo-strong: #ef7d8c;
+               --todo-link: #79b0e0; --todo-qualifier: #9ec5f0;
+               --todo-code: #7fcf95; }
+}
+.burl-todo li { margin: 0.2rem 0; padding-left: 2.1rem;
+                text-indent: -2.1rem; color: var(--todo-ink); }
+.burl-todo li.burl-todo-done, .burl-todo li.burl-todo-done * { color: var(--todo-muted); }
+.burl-todo-mark { font-family: ui-monospace, monospace; color: var(--todo-marker); }
+.burl-todo-priority { color: var(--todo-strong); }
+.burl-todo-project, .burl-todo a { color: var(--todo-link); }
+.burl-todo-context { color: var(--todo-qualifier); }
+.burl-todo-pair { color: var(--todo-code); }
+</style>
+</head>
+<body>
+<nav class="burl-nav"><a href="../index.html">index</a> / <a href="2-Guide.html">Guide</a></nav>
+<h1>Recipes and templates</h1>
+<article class="burl-body">
+<p><a href="2-Guide.html">Guide</a></p>
+<p>How to write a short list of steps that burl runs for you, such as filing yesterday's tasks or making today's journal note from a template. For people who repeat the same tidying in a notebook.</p>
+<h2>Write a recipe</h2>
+<p>A recipe is a note whose lines are steps. Set a note's format to <strong>recipe</strong> (right-click it in the tree &gt; Format), start it with <code>Recipe: &lt;name&gt;</code>, and write one step per line:</p>
+<pre><code>Recipe: Start the day
+Doc: Makes today's journal note and moves the home tasks into it.
+Make note &quot;{today}&quot; under [[Journal]] from template [[Day template]] as today_note
+Move open tasks of &quot;home&quot; from [[Inbox]] to today_note
+</code></pre>
+<p>A <code>Doc:</code> line under <code>Recipe:</code> says what the recipe does. It is not a step: burl does not mark it or run it. It goes before the first step, with the recipe's schedule lines if it has any (see Run a recipe on a schedule).</p>
+<p>burl has seven built-in steps. In each pattern, a braced slot such as <code>{id: note}</code> is a value you fill in, and the word after the colon is the kind of value it takes. The last column is what a name after <code>as</code> holds when the step ends with one.</p>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>What it does</th>
+<th><code>as</code> holds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Rename {id: note} to {title: text}</code></td>
+<td>Gives a note a new title.</td>
+<td>the note</td>
+</tr>
+<tr>
+<td><code>Archive {id: note}</code></td>
+<td>Archives a note and every note under it.</td>
+<td>the note</td>
+</tr>
+<tr>
+<td><code>Move open tasks of {project: text} from {from: note} to {to: note}</code></td>
+<td>Moves the open tasks tagged with a project from one note to another.</td>
+<td>nothing</td>
+</tr>
+<tr>
+<td><code>Rename attachment {file: attachment} of {note: note} to {name: text}</code></td>
+<td>Renames a file attached to a note.</td>
+<td>the attachment</td>
+</tr>
+<tr>
+<td><code>Move attachment {file: attachment} of {note: note} to {to: note}</code></td>
+<td>Moves a file attached to one note onto another.</td>
+<td>the attachment</td>
+</tr>
+<tr>
+<td><code>Make note {title: text} under {parent: note} from template {template: note}</code></td>
+<td>Makes a note from a template (see Use a note as a template).</td>
+<td>the new note</td>
+</tr>
+<tr>
+<td><code>Clear all {list: text}</code></td>
+<td>Marks everything a list shows as new as seen, on this computer only: <code>&quot;changes&quot;</code> for notes changed since you looked, <code>&quot;remarks&quot;</code> for remarks new to you, or <code>&quot;both&quot;</code>. No note's text changes.</td>
+<td>nothing</td>
+</tr>
+</tbody>
+</table>
+<p>A value is one of three things. A <code>[[link]]</code> names a note. A <code>&quot;quoted&quot;</code> value is text, a file name, a date such as <code>&quot;{today}&quot;</code>, or a note's path such as <code>&quot;Journal &gt; {today}&quot;</code>. A bare name, such as <code>today_note</code>, is a name an earlier step gave its result, by ending with <code>as today_note</code>. Inside a quoted value, <code>{today}</code> and <code>{yesterday}</code> are typed as written, braces included, and burl fills in the date.</p>
+<p>A step may start with <code>Given</code>, <code>When</code>, <code>Then</code> or <code>And</code>; burl reads the step after the word, so <code>Then Archive [[Old]]</code> does what <code>Archive [[Old]]</code> does. The word is optional and changes nothing.</p>
+<p>While you type, burl marks every line that would not run, with its reason: a name no earlier step set, a value of the wrong kind, or a line that matches no step. It also offers the steps that fit what you have typed.</p>
+<p>A <code>```recipe</code> fence in a markdown note holds steps too. burl marks its lines the same way, but only a recipe note has the run bar.</p>
+<p>A notebook can add steps of its own, written as verb notes (next section).</p>
+<h2>Write your own step (a verb note)</h2>
+<p>A step that tidies a folder note, written once and used by any recipe in the notebook, is a recipe note that starts with <code>Verb:</code> instead of <code>Recipe:</code>:</p>
+<pre><code>Verb: Tidy {folder: note} for {project: text}
+Doc: Files the folder's open tasks of a project into the Inbox, then archives the folder.
+folder: the note to tidy
+project: the project whose tasks move
+Move open tasks of project from folder to [[Inbox]]
+Archive folder
+</code></pre>
+<p>A recipe then uses it like a built-in step: <code>Tidy [[Old projects]] for &quot;home&quot;</code>.</p>
+<ul>
+<li><strong>The pattern.</strong> The <code>Verb:</code> line starts with a word, and each slot is written <code>{name: kind}</code>. The kind is <code>note</code>, <code>attachment</code>, <code>date</code> or <code>text</code>. A slot name may not start with <code>_</code>.</li>
+<li><strong>The Doc line.</strong> The line under <code>Verb:</code> starts with <code>Doc:</code> and says what the step does. Under it, each slot gets one line, <code>&lt;slot&gt;: what it means</code>. The list of steps that opens while you type shows the Doc line.</li>
+<li><strong>Slots are names.</strong> Inside the verb note, each slot is a name the steps can use bare, as <code>folder</code> and <code>project</code> are used above.</li>
+<li><strong>Calling another verb.</strong> A step in a verb note can be a built-in or another verb note, so verbs build on each other, up to 16 deep. A call to a verb note gives nothing to name with <code>as</code>.</li>
+<li><strong>Preview.</strong> A verb note never runs on its own. It runs when a recipe calls it. Its bar reads VERB, says which recipes call it, and has only <strong>preview</strong>: VALUES asks for a value for each slot, and below them burl lists what the steps would do with those values, writing nothing.</li>
+<li><strong>Accepting.</strong> Read and accept on a recipe shows the recipe and every verb note it reaches, and accepting it accepts them for that recipe. Editing a verb note un-accepts every recipe that reaches it: each one's bar reads <code>a verb it calls changed</code> until you read and accept it again.</li>
+</ul>
+<p>burl marks the <code>Verb:</code> line of a verb note that breaks a rule:</p>
+<table>
+<thead>
+<tr>
+<th>The verb note</th>
+<th>The mark</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>has no Doc line</td>
+<td><code>A verb note needs a &quot;Doc:&quot; line under its Verb: line, saying what it does.</code></td>
+</tr>
+<tr>
+<td>has a slot with no line saying what it means</td>
+<td><code>{folder} needs a line under the Doc: line saying what it means: &quot;folder: ...&quot;.</code></td>
+</tr>
+<tr>
+<td>takes a built-in's pattern</td>
+<td><code>A verb may not take a built-in's name: Archive {id: note} is burl's own (note.archive). Rename this verb.</code></td>
+</tr>
+<tr>
+<td>reads the same as another verb note</td>
+<td><code>The verb note &quot;Sweep&quot; reads the same (Sweep {folder: note}), so a step could not tell them apart.</code></td>
+</tr>
+</tbody>
+</table>
+<p>It also marks a step that calls a verb note when the call cannot run:</p>
+<table>
+<thead>
+<tr>
+<th>The call</th>
+<th>The mark</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>closes a loop of verbs</td>
+<td><code>Cycle: Tidy calls Sweep (here), and Sweep calls Tidy (Sweep, line 2). A verb may not reach itself.</code></td>
+</tr>
+<tr>
+<td>calls a verb that reaches a loop</td>
+<td><code>Tidy reaches a cycle (Tidy -&gt; Sweep -&gt; Tidy), so this step cannot run.</code></td>
+</tr>
+<tr>
+<td>nests more than 16 verbs deep</td>
+<td><code>Verbs nest 17 deep from here (...); the limit is 16.</code></td>
+</tr>
+<tr>
+<td>calls a verb note that has marks of its own</td>
+<td><code>Tidy has 1 problem, so this step cannot run.</code></td>
+</tr>
+</tbody>
+</table>
+<p>In a recipe note, and in a recipe fence while you edit it, a step that calls a verb note draws the verb's own words, such as <code>Tidy</code> and <code>for</code> in <code>Tidy [[Inbox]] for &quot;home&quot;</code>, in their own color with a dotted underline. Built-in steps keep the usual color. To open the verb note, click those words in the reading view, or put the caret on them while editing and press Ctrl/Cmd+Enter. Alt+Left comes back.</p>
+<p>The context pane lists the calls under TASKS. <strong>CALLS</strong> lists the verb notes a note calls, then the built-in steps it uses, dimmed and marked <code>(built-in)</code>. <strong>USED BY</strong> lists the recipes and verb notes that call the open note. Click a row to open that note. In a markdown note, <strong>CALLS - this fence</strong> lists the steps and links of the recipe fence the caret is in while you edit. A step that would not run is in no list; its mark says why.</p>
+<h2>Run a recipe</h2>
+<p>A note whose format is recipe has a run bar under it.</p>
+<ul>
+<li><strong>preview</strong> lists what a run would change and writes nothing. It works before you accept the recipe.</li>
+<li><strong>read and accept</strong> has to be pressed before the first run. A recipe runs only after you accept it on this computer, and editing it asks again.</li>
+<li><strong>step through</strong> is a real run that pauses after each step and shows every name it has set.</li>
+<li><strong>run</strong> runs every step.</li>
+</ul>
+<p>A run that fails stops at the failing line and keeps what it wrote. <strong>undo this run</strong> takes the whole run back in one step. It refuses if a note the run wrote has changed since, or if you have done something else after the run.</p>
+<h2>Run a recipe on a schedule</h2>
+<p>A recipe that runs every weekday at 07:00 has this line under its <code>Recipe:</code> line, before its steps:</p>
+<pre><code>Recipe: Start the day
+Schedule: every weekday at 07:00
+Make note &quot;{today}&quot; under [[Journal]] from template [[Day template]] as today_note
+</code></pre>
+<p>The line takes <code>Schedule: a day starts</code>, <code>Schedule: every &lt;day&gt;</code> with an optional <code>at HH:MM</code> (the day is <code>day</code>, <code>weekday</code> or a day's name, as in <code>Schedule: every monday at 07:00</code>), and <code>Schedule: cron &quot;0 7 * * 1-5&quot;</code> for anything else. Add <code>Skip if missed</code> on a line of its own when a run that comes late is worse than none.</p>
+<p>A schedule written as a <code>When</code> line, such as <code>When every day at 07:30</code>, schedules nothing. burl marks it with the line to write instead: <code>Write this schedule as &quot;Schedule: every day at 07:30&quot;.</code></p>
+<p>burl runs the recipe by itself, with one condition: you have accepted it on this computer. burl-ui looks when it opens and once a minute, and runs each occurrence that is due and not yet recorded. An occurrence that was missed runs once, late, unless the recipe says <code>Skip if missed</code>. burl-ui never runs one while an editor is open or in a notebook it cannot write, and nothing runs a recipe while burl is closed. From a terminal, <code>burl-backend recipes due PATH</code> lists what is due and writes nothing, and <code>burl-backend recipes run-due PATH</code> runs it.</p>
+<p>The run bar's right-hand side says where the schedule stands: <code>next Wed 07:00 - not run yet</code>, <code>due 07:00 - not run yet</code>, <code>ran 07:00 - next Thu 07:00</code>, <code>ran 09:12, due 07:00 - next Thu 07:00</code> for a run more than five minutes late, <code>missed 07:00, skipped - next Thu 07:00</code>, or <code>failed 07:00 - see history</code>. Click it to open the schedule panel, which shows the <code>Schedule:</code> line and every run, newest first. Each run is a record in the notebook, so when two computers ran the same occurrence the panel lists both.</p>
+<p>A todo.txt line can be a schedule too. An unticked line with a <code>due:</code> date that links a recipe you have accepted runs that recipe when the date comes, then ticks the line. If the line also has <code>rec:</code>, burl adds the next line. A line that links a recipe you have not accepted gets a mark saying the recipe &quot;is not accepted on this machine, so this line will not run&quot;.</p>
+<h2>Use a note as a template</h2>
+<p>Any note is a template. Making a note from one copies it, its children and its attachments, and fills in <code>{today}</code>, <code>{yesterday}</code> and <code>{title}</code> everywhere except inside code. Links among the template's children point at the copies. In a recipe run, <code>{today}</code> is the day the run started, even if it finishes after midnight.</p>
+<p>The <code>Make note ... from template ...</code> step is how a recipe uses a template. An <a href="12-AI%20assistants.html">assistant</a> can make a note from a template too, and has tools for every other step except Clear all, which only you or a recipe can run, so an assistant cannot clear what is new to you.</p>
+<h2>Questions this page answers</h2>
+<ul>
+<li>How do I automate a routine in my notebook?</li>
+<li>What steps can a recipe run?</li>
+<li>How do I write a step of my own?</li>
+<li>Can I see what a recipe will do before it runs?</li>
+<li>How do I undo a recipe run?</li>
+<li>How do I make a note from a template?</li>
+</ul>
+</article>
+</body>
+</html>

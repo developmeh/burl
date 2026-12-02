@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings and command line</title>
+<style>
+:root { color-scheme: light dark; --fg: #1a1a1a; --bg: #fdfdfc;
+        --muted: #6a6a6a; --rule: #e0e0dc; --accent: #2b5f8f;
+        --code-bg: #f2f2ef; }
+@media (prefers-color-scheme: dark) {
+  :root { --fg: #e6e6e3; --bg: #1c1c1b; --muted: #9a9a95;
+          --rule: #3a3a38; --accent: #79b0e0; --code-bg: #262625; }
+}
+* { box-sizing: border-box; }
+body { margin: 0 auto; padding: 2rem 1.25rem 4rem; max-width: 44rem;
+       background: var(--bg); color: var(--fg); line-height: 1.6;
+       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+                    Roboto, "Helvetica Neue", Arial, sans-serif; }
+h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 1rem; }
+h2 { font-size: 1.2rem; margin: 2rem 0 0.5rem; }
+h3, h4, h5, h6 { font-size: 1rem; margin: 1.5rem 0 0.5rem; }
+a { color: var(--accent); }
+.burl-nav, .burl-meta { color: var(--muted); font-size: 0.85rem;
+                        margin: 0 0 1.5rem; }
+.burl-nav a { color: var(--muted); }
+.burl-body { border-top: 1px solid var(--rule); padding-top: 1.25rem; }
+.burl-children { border-top: 1px solid var(--rule); margin-top: 2.5rem; }
+.burl-children h2 { font-size: 0.85rem; text-transform: uppercase;
+                    letter-spacing: 0.08em; color: var(--muted); }
+.burl-tree { padding-left: 1.1rem; }
+.burl-tree ul { padding-left: 1.1rem; }
+.burl-tree li { margin: 0.15rem 0; }
+.burl-empty { color: var(--muted); font-style: italic; }
+.burl-error { color: #b3261e; }
+.burl-login input { font: inherit; font-size: 1.4rem; letter-spacing: 0.2em;
+                    padding: 0.4rem 0.6rem; width: 8rem; }
+.burl-login button { font: inherit; padding: 0.4rem 1rem; margin-left: 0.5rem; }
+.burl-attachments { border-top: 1px solid var(--rule); margin-top: 2.5rem; }
+.burl-attachments h2 { font-size: 0.85rem; text-transform: uppercase;
+                       letter-spacing: 0.08em; color: var(--muted); }
+pre, code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
+            "DejaVu Sans Mono", monospace; font-size: 0.9em; }
+pre { background: var(--code-bg); padding: 0.75rem 1rem; overflow-x: auto;
+      border-radius: 3px; }
+code { background: var(--code-bg); padding: 0.1em 0.3em; border-radius: 3px; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 1rem 0; padding-left: 1rem;
+             border-left: 3px solid var(--rule); color: var(--muted); }
+table { border-collapse: collapse; margin: 1rem 0; }
+th, td { border: 1px solid var(--rule); padding: 0.35rem 0.6rem;
+         text-align: left; }
+img { max-width: 100%; }
+/* A question card (BUG EXPORTKINDS, html_export_questions.cr), drawn as
+   burl-ui draws a question: .burl-question wraps it; its heading holds
+   .burl-question-kind, the grey "pick one · answered" tag; the
+   options are .burl-question-options, each led by .burl-question-mark,
+   ( ) (o) [ ] [x]; .burl-question-chosen is a ticked option in full
+   ink while the rest are muted; .burl-question-field is a short-answer
+   field, underlined, holding its answer once filled. */
+.burl-question { margin: 1.75rem 0; }
+.burl-question > h1, .burl-question > h2, .burl-question > h3,
+.burl-question > h4, .burl-question > h5, .burl-question > h6
+  { color: var(--accent); margin-bottom: 0.6rem; }
+.burl-question-kind { font-size: 0.75rem; font-weight: normal;
+                      color: var(--muted); margin-left: 0.6rem;
+                      white-space: nowrap; }
+.burl-question-options { list-style: none; padding: 0; margin: 0; }
+.burl-question-options li { margin: 0.25rem 0; padding-left: 2.1rem;
+                            text-indent: -2.1rem; color: var(--muted); }
+.burl-question-options li.burl-question-chosen { color: var(--fg); }
+.burl-question-mark { font-family: ui-monospace, monospace;
+                      color: var(--accent); margin-right: 0.5rem; }
+.burl-question-field { display: inline-block; min-width: 12rem;
+                       border-bottom: 1px solid var(--muted);
+                       text-indent: 0; }
+/* A todo.txt note (BUG EXPORTKINDS, html_export_todo.cr), drawn as
+   burl-ui's reading view draws it, in burl's own theme colours:
+   .burl-todo is the list; .burl-todo-mark the [ ] or [x];
+   .burl-todo-priority the (A); .burl-todo-project, .burl-todo-context
+   and .burl-todo-pair the tokens burl colours; .burl-todo-done a done
+   task, muted throughout; .burl-todo-gap a blank line. */
+.burl-todo { list-style: none; padding: 0; margin: 0; --todo-ink: #505050;
+             --todo-muted: #828282; --todo-marker: #0052ac;
+             --todo-strong: #be2137; --todo-link: #0079f1;
+             --todo-qualifier: #0052ac; --todo-code: #00752c; }
+@media (prefers-color-scheme: dark) {
+  .burl-todo { --todo-ink: #e6e6e3; --todo-muted: #9a9a95;
+               --todo-marker: #79b0e0; --todo-strong: #ef7d8c;
+               --todo-link: #79b0e0; --todo-qualifier: #9ec5f0;
+               --todo-code: #7fcf95; }
+}
+.burl-todo li { margin: 0.2rem 0; padding-left: 2.1rem;
+                text-indent: -2.1rem; color: var(--todo-ink); }
+.burl-todo li.burl-todo-done, .burl-todo li.burl-todo-done * { color: var(--todo-muted); }
+.burl-todo-mark { font-family: ui-monospace, monospace; color: var(--todo-marker); }
+.burl-todo-priority { color: var(--todo-strong); }
+.burl-todo-project, .burl-todo a { color: var(--todo-link); }
+.burl-todo-context { color: var(--todo-qualifier); }
+.burl-todo-pair { color: var(--todo-code); }
+</style>
+</head>
+<body>
+<nav class="burl-nav"><a href="../index.html">index</a> / <a href="2-Guide.html">Guide</a></nav>
+<h1>Settings and command line</h1>
+<article class="burl-body">
+<p><a href="2-Guide.html">Guide</a></p>
+<p>Where burl keeps your preferences, what the settings panel offers, how to sign your saves, and what the three command-line programs do. For people who want to change how burl looks or script it.</p>
+<h2>Change a setting</h2>
+<p>Open Settings from F10 &gt; Settings or with Ctrl/Cmd+,. Every change is saved the moment you make it; there is no Apply button. The panel offers font size, theme, text wrap, tab size, autosave interval, save on close, spellcheck, the size above which an attachment is stored as a link, image scale, and two idle-power controls (<code>Slow when idle</code>, <code>Idle fps</code>). <a href="https://git.sr.ht/~ninjapanzer/burl/tree/v1.80.2/item/docs/how-to/configure-burl.md">Configure burl</a> lists every preference, its default and its range.</p>
+<p>Four rows deserve a mention:</p>
+<ul>
+<li><strong>Edit theme...</strong> (a menu under the panel) opens a color editor for a custom theme.</li>
+<li><strong>This file</strong> pins font size, wrap, tab size or theme into the notebook, so it opens that way for everyone. Each of its rows reads <code>follows you</code> or <code>pinned</code>. It also holds the per-notebook switches for <a href="12-AI%20assistants.html">guidance</a> and the <code>changes</code> chip (see <a href="10-Remarks%20and%20questions.html">Remarks and questions</a>).</li>
+<li><strong>Rows</strong> controls how many entries each section of the <a href="3-Notebooks%20and%20the%20note%20tree.html">context column</a> shows. You can also right-click a section header to set it.</li>
+<li><strong>Keep my place</strong> keeps the tree where you left it when an assistant, a merge or a second burl adds, moves or deletes notes: the notes on screen stay put and the selected note stays selected. If that note was deleted, the nearest note left is selected and the footer says so. It starts on. Off, the tree scrolls the selection back into view after every such change.</li>
+</ul>
+<h2>Sign your saves</h2>
+<p>burl can sign every save with an SSH key, so a notebook records which person and machine wrote each line. Identity is off until you turn it on.</p>
+<p>In Settings, the identity section has two rows. <strong>This notebook:</strong> says in one line who signs this notebook's saves: &quot;nobody: its writes are not signed&quot;, a key's name followed by &quot;(your default)&quot;, or a key's name followed by &quot;(key pinned to this notebook only)&quot;; when the key file signs rather than ssh-agent, the name is followed by &quot;(key file, no passphrase)&quot;. <strong>Other notebooks:</strong> names the default key, which every notebook without a key of its own uses. The button on each row, <strong>set up...</strong>, <strong>pin a key...</strong> or <strong>change...</strong>, walks you through making a new Ed25519 key for burl alone (<code>~/.ssh/burl_ed25519</code>, with an optional passphrase) or importing one you have, and putting it in <code>ssh-agent</code> if it has a passphrase. A key chosen on <strong>This notebook:</strong> is pinned to this notebook alone, and <strong>unpin</strong>, on the &quot;Back to default:&quot; row, returns it to the default. From then on each save made by burl or <code>burl-backend</code> is signed through the agent, or from the key file when the key has no passphrase. In the walkthrough, each key says what signs for it: &quot;signs from the key file: no passphrase, no ssh-agent needed&quot;, or &quot;has a passphrase: needs ssh-agent&quot; and whether the agent is running. burl reads a private key only for that, and only a key with no passphrase. burl opens <code>~/.ssh</code> only in that walkthrough.</p>
+<p>A save is not allowed, and nothing is written, when the key has a passphrase and no <code>ssh-agent</code> is running, when the key is not in the agent, or when the agent does not answer the app within 10 seconds. The footer says which, and that your text is kept. While this notebook's key or the default key cannot sign, a red <strong>!</strong> sits between the label and the button of each row it affects. Rest the pointer on it for what is not allowed and why, and the command that fixes it; click it to copy <code>ssh-add</code> and the key's path to the clipboard. For an agent that did not answer there is no command: click the <strong>!</strong> to open the key step, and look for a passphrase prompt waiting somewhere. In that step, the key you picked says the same, with a <strong>Copy command</strong> button. Then press Ctrl/Cmd+S to save again. A key with no passphrase is the exception: when ssh-agent is not running or does not hold it, burl signs from the key file instead and the save goes through (an agent that does not answer is not treated as missing, since it may be waiting on a confirmation you set on purpose). A key with a passphrase is never read, so only the agent can sign for it. The router service never signs from a file: it holds no key, and a pairing it receives is accepted with <code>burl-backend router accept</code>, run as you.</p>
+<p>Who wrote a line shows in the changes view; see <a href="10-Remarks%20and%20questions.html">what changed</a>.</p>
+<h2>Link your machines, and end one's key</h2>
+<p>While this notebook signs, the identity section has a third row, <strong>Machines: N linked</strong>, and its <strong>manage...</strong> button opens the Identity dialog. The dialog lists each machine linked with this one, and <strong>Link a machine...</strong> lists the computers that have written to this notebook. Link one only if its five words match the words that computer shows under This machine. A link counts once the notebook holds both machines' signatures, and from then on a signed write from the linked machine reads as yours.</p>
+<p>To end a machine's key, say for a laptop you lost, press <strong>Revoke...</strong> on its row in the Identity dialog. A machine that has signed only one half of the link has no such button. A box asks &quot;Revoke <!-- raw HTML omitted -->'s key?&quot; and says what follows: this machine signs a record that the key is ended, and every machine that reads the notebook then stops counting that machine's writes as yours, old and new, and refuses its sync. <strong>Revoke key</strong> signs through <code>ssh-agent</code>, or from the key file when it has no passphrase. If signing is not allowed (no agent, the key not in it, a locked key, or the file busy), the box stays open and says why, and the same button tries again. <strong>Cancel</strong> and Escape close the box and nothing else.</p>
+<p>The row then disappears and <strong>Machines: N linked</strong> counts one fewer. Ending a key cannot be undone, and that key cannot be linked again, so the machine needs a new key to come back. The record is stored in the notebook, so it travels with every copy and takes effect on a copy whenever one carrying it arrives. Until then that copy still reads the key as linked. Any machine linked with the one you end can end it, and every copy honors it. If two linked machines end each other, both keys read as ended.</p>
+<p>On the machine whose key was ended, its own key in the dialog reads &quot;ended&quot; in red with a line naming who ended it, no machines are listed, and <strong>Link a machine...</strong> is off. It still reads its own lines as its own.</p>
+<p>A machine that is stolen but still linked can end a good machine's key as well, and nothing in the notebook marks the ending as the thief's. So press <strong>Revoke...</strong> on the stolen machine's row from a machine you trust first, then give each machine whose key was ended a new key. A burl older than v1.80.0 does not know this record, and still reads an ended key as linked.</p>
+<h2>Find the settings file</h2>
+<p>burl keeps preferences outside every notebook, in one folder per person:</p>
+<table>
+<thead>
+<tr>
+<th>Platform</th>
+<th>Folder</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Linux</td>
+<td><code>~/.config/burl</code></td>
+</tr>
+<tr>
+<td>macOS</td>
+<td><code>~/Library/Application Support/burl</code></td>
+</tr>
+</tbody>
+</table>
+<p>If <code>XDG_CONFIG_HOME</code> is set, burl uses <code>$XDG_CONFIG_HOME/burl</code> on either platform. The folder holds <code>settings.json</code>, <code>device_id</code>, and, once you use Serve or Pull, <code>serve_host_key</code>, <code>known_hosts</code> and <code>recent_hosts</code>. Locks and crash reports live in the platform's cache and log folders; the <a href="https://git.sr.ht/~ninjapanzer/burl/tree/v1.80.2/item/docs/man/burl-ui.1.scd">burl-ui manual page</a> lists them with every environment variable burl reads.</p>
+<p>A missing or unreadable <code>settings.json</code> falls back to defaults. If it isn't valid JSON, burl renames it to <code>settings.json.bad-</code> plus the date and time before its next write, so you can copy your edits back. A value burl can't use stays in the file until you change that setting: a word where a number belongs is read as the default, and a number out of range as its nearest limit. A macOS app started from Finder or the Dock does not see shell environment variables, so change settings in the panel there.</p>
+<h2>Turn on tracing</h2>
+<p>Settings &gt; Tracing... sends timing data to an OpenTelemetry collector you name. It is off until you enable it and sends no file paths unless you ask. Each trace names the computer it came from, by its hostname and by the device id burl keeps in its config folder.</p>
+<h2>Run burl from a terminal</h2>
+<p><code>burl-ui</code> opens the app. <code>burl-ui notes.burl</code> opens that notebook, creating it with a small demo tree if the file does not exist; with no argument it opens an unsaved notebook that F10 &gt; <strong>Save as...</strong> gives a file. It also accepts a <code>burl://</code> link. <code>burl-ui --version</code> and <code>--help</code> print and exit. See <code>man burl-ui</code>.</p>
+<p><code>burl-mcp notes.burl</code> is the server an assistant launches; see <a href="12-AI%20assistants.html">AI assistants</a> and <code>man burl-mcp</code>.</p>
+<p><code>burl-backend</code> works on a notebook without the window, for scripts. Its commands cover creating a notebook, merging a copy, listing tasks, exporting notes as JSON or a static HTML site, making a snapshot, serving a notebook to another machine and fetching one, and managing guidance. See <code>man burl-backend</code> and <a href="11-Export%2C%20copies%20and%20sync.html">Export and sync</a>.</p>
+<h2>Decorate a window</h2>
+<p>F10 &gt; Decorate, the row after Settings, enters Decorate mode, which binds one of a notebook's shaders to a part of the window. Point at a part of the window to name it, click to pick it, and choose a shader to bind. Esc leaves.</p>
+<p>A notebook with no shaders of its own still has something to choose. The bind panel lists burl's starter shaders under the label STARTERS, each with a few words on how it looks (today one, <code>drift</code>, a slow wandering line with grain). Bind on a starter copies it into the notebook under its own name and binds it; from then on it is an ordinary shader of that notebook, and you can edit it. Once a notebook has any shader the starters are no longer listed. Copying a starter does not trust the notebook: the strip below appears, and Enable shaders has to be pressed before the shader draws.</p>
+<p>A notebook that carries shaders you have not trusted shows a strip at the bottom of the window: they are code from whoever made it, and they run on your GPU. Enable shaders trusts that notebook; Not now hides the strip for the session.</p>
+<h2>Put a sticker on a note</h2>
+<p>A sticker is a small moving picture pinned to a spot on a note's page: a party popper on a finished task list, say, or an hourglass beside something still waiting. Point at the path row above the open note, and <strong>+ stamp</strong> appears at its right end. Click it, and the sticker panel opens at the bottom right of the note, titled with the note's name.</p>
+<p>The panel is a grid of tiles, each playing its sticker. burl brings four drawn stickers (party, fire, bin on fire and wait) and six pictures (ship it, side eye, done, coffee, zzz and all fine). The notebook's own shaders join them once its shaders are enabled, and the last tile, one scroll down, is <strong>+ picture</strong>. Under the grid, <strong>plays</strong> chooses <strong>once</strong> or <strong>keeps going</strong>, and <strong>size</strong> makes the sticker smaller or larger with <strong>-</strong> and <strong>+</strong>.</p>
+<ul>
+<li><strong>Drag a tile onto the page</strong> to pin the sticker where you let go. The panel closes. Letting go on the panel, or off the page, pins nothing and leaves the panel open.</li>
+<li><strong>Place</strong>, or Enter, pins the chosen tile in the middle of the visible page. The arrow keys choose a tile.</li>
+<li><strong>Cancel</strong>, or Escape, closes the panel without placing.</li>
+</ul>
+<p>Your own picture can be a sticker too. Choose <strong>+ picture</strong>, and a file browser titled <strong>Add a picture</strong> opens with the hint &quot;Double-click, Enter or Add to choose, Esc to cancel&quot;. A PNG, JPEG or BMP of any size is accepted, and one larger than a sticker needs is scaled down to fit when it is added. A GIF is kept as it is, so it must be 1 MiB or smaller and have at most 60 frames. When a file cannot be added, the footer says why, for example &quot;picture not added: party.gif has more than 60 frames&quot;, &quot;picture not added: party.gif is over 1 MiB&quot; or &quot;picture not added: notes.txt could not be read as an image&quot;. The label under the grid then names your picture and its size, or your GIF and its number of frames. The <strong>caption</strong> row takes an optional caption, up to 60 letters.</p>
+<p>A sticker works the same on every kind of note: markdown, todo.txt, a board, a calendar, a recipe, code and plain text. It scrolls with the text and keeps its spot when you type above it. A recipe's run bar draws over a sticker under it. Point at a pinned sticker to outline it and show an x at its corner: drag it to move it, or click the x to remove it. Undo does not bring a removed sticker back.</p>
+<p>A picture sticker, burl's or your own, draws in any notebook. burl's four drawn stickers play in the panel in any notebook too, but placing one copies it into the notebook as one of its shaders, and the notebook's shaders draw only once you press <strong>Enable shaders</strong> on the strip above. Until then, that sticker is pinned and nothing draws.</p>
+<p>Stickers are kept in the notebook. Merging a copy back brings its new, moved and removed stickers with it.</p>
+<h2>Questions this page answers</h2>
+<ul>
+<li>Where does burl store my preferences on Linux and macOS?</li>
+<li>How do I change the font size, theme or autosave interval?</li>
+<li>How do I make a notebook open with the same theme for everyone?</li>
+<li>How do I sign my saves with an SSH key?</li>
+<li>How do I open a notebook from a terminal?</li>
+<li>What are <code>burl-ui</code>, <code>burl-mcp</code> and <code>burl-backend</code> for?</li>
+<li>Why do environment variables not work on the macOS app?</li>
+<li>Where is Decorate mode?</li>
+<li>What is the strip about shaders at the bottom of the window?</li>
+<li>How do I put a sticker on a note, move it or remove it?</li>
+</ul>
+</article>
+</body>
+</html>

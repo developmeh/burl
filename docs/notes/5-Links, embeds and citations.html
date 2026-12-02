@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Links, embeds and citations</title>
+<style>
+:root { color-scheme: light dark; --fg: #1a1a1a; --bg: #fdfdfc;
+        --muted: #6a6a6a; --rule: #e0e0dc; --accent: #2b5f8f;
+        --code-bg: #f2f2ef; }
+@media (prefers-color-scheme: dark) {
+  :root { --fg: #e6e6e3; --bg: #1c1c1b; --muted: #9a9a95;
+          --rule: #3a3a38; --accent: #79b0e0; --code-bg: #262625; }
+}
+* { box-sizing: border-box; }
+body { margin: 0 auto; padding: 2rem 1.25rem 4rem; max-width: 44rem;
+       background: var(--bg); color: var(--fg); line-height: 1.6;
+       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+                    Roboto, "Helvetica Neue", Arial, sans-serif; }
+h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 1rem; }
+h2 { font-size: 1.2rem; margin: 2rem 0 0.5rem; }
+h3, h4, h5, h6 { font-size: 1rem; margin: 1.5rem 0 0.5rem; }
+a { color: var(--accent); }
+.burl-nav, .burl-meta { color: var(--muted); font-size: 0.85rem;
+                        margin: 0 0 1.5rem; }
+.burl-nav a { color: var(--muted); }
+.burl-body { border-top: 1px solid var(--rule); padding-top: 1.25rem; }
+.burl-children { border-top: 1px solid var(--rule); margin-top: 2.5rem; }
+.burl-children h2 { font-size: 0.85rem; text-transform: uppercase;
+                    letter-spacing: 0.08em; color: var(--muted); }
+.burl-tree { padding-left: 1.1rem; }
+.burl-tree ul { padding-left: 1.1rem; }
+.burl-tree li { margin: 0.15rem 0; }
+.burl-empty { color: var(--muted); font-style: italic; }
+.burl-error { color: #b3261e; }
+.burl-login input { font: inherit; font-size: 1.4rem; letter-spacing: 0.2em;
+                    padding: 0.4rem 0.6rem; width: 8rem; }
+.burl-login button { font: inherit; padding: 0.4rem 1rem; margin-left: 0.5rem; }
+.burl-attachments { border-top: 1px solid var(--rule); margin-top: 2.5rem; }
+.burl-attachments h2 { font-size: 0.85rem; text-transform: uppercase;
+                       letter-spacing: 0.08em; color: var(--muted); }
+pre, code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
+            "DejaVu Sans Mono", monospace; font-size: 0.9em; }
+pre { background: var(--code-bg); padding: 0.75rem 1rem; overflow-x: auto;
+      border-radius: 3px; }
+code { background: var(--code-bg); padding: 0.1em 0.3em; border-radius: 3px; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 1rem 0; padding-left: 1rem;
+             border-left: 3px solid var(--rule); color: var(--muted); }
+table { border-collapse: collapse; margin: 1rem 0; }
+th, td { border: 1px solid var(--rule); padding: 0.35rem 0.6rem;
+         text-align: left; }
+img { max-width: 100%; }
+/* A question card (BUG EXPORTKINDS, html_export_questions.cr), drawn as
+   burl-ui draws a question: .burl-question wraps it; its heading holds
+   .burl-question-kind, the grey "pick one · answered" tag; the
+   options are .burl-question-options, each led by .burl-question-mark,
+   ( ) (o) [ ] [x]; .burl-question-chosen is a ticked option in full
+   ink while the rest are muted; .burl-question-field is a short-answer
+   field, underlined, holding its answer once filled. */
+.burl-question { margin: 1.75rem 0; }
+.burl-question > h1, .burl-question > h2, .burl-question > h3,
+.burl-question > h4, .burl-question > h5, .burl-question > h6
+  { color: var(--accent); margin-bottom: 0.6rem; }
+.burl-question-kind { font-size: 0.75rem; font-weight: normal;
+                      color: var(--muted); margin-left: 0.6rem;
+                      white-space: nowrap; }
+.burl-question-options { list-style: none; padding: 0; margin: 0; }
+.burl-question-options li { margin: 0.25rem 0; padding-left: 2.1rem;
+                            text-indent: -2.1rem; color: var(--muted); }
+.burl-question-options li.burl-question-chosen { color: var(--fg); }
+.burl-question-mark { font-family: ui-monospace, monospace;
+                      color: var(--accent); margin-right: 0.5rem; }
+.burl-question-field { display: inline-block; min-width: 12rem;
+                       border-bottom: 1px solid var(--muted);
+                       text-indent: 0; }
+/* A todo.txt note (BUG EXPORTKINDS, html_export_todo.cr), drawn as
+   burl-ui's reading view draws it, in burl's own theme colours:
+   .burl-todo is the list; .burl-todo-mark the [ ] or [x];
+   .burl-todo-priority the (A); .burl-todo-project, .burl-todo-context
+   and .burl-todo-pair the tokens burl colours; .burl-todo-done a done
+   task, muted throughout; .burl-todo-gap a blank line. */
+.burl-todo { list-style: none; padding: 0; margin: 0; --todo-ink: #505050;
+             --todo-muted: #828282; --todo-marker: #0052ac;
+             --todo-strong: #be2137; --todo-link: #0079f1;
+             --todo-qualifier: #0052ac; --todo-code: #00752c; }
+@media (prefers-color-scheme: dark) {
+  .burl-todo { --todo-ink: #e6e6e3; --todo-muted: #9a9a95;
+               --todo-marker: #79b0e0; --todo-strong: #ef7d8c;
+               --todo-link: #79b0e0; --todo-qualifier: #9ec5f0;
+               --todo-code: #7fcf95; }
+}
+.burl-todo li { margin: 0.2rem 0; padding-left: 2.1rem;
+                text-indent: -2.1rem; color: var(--todo-ink); }
+.burl-todo li.burl-todo-done, .burl-todo li.burl-todo-done * { color: var(--todo-muted); }
+.burl-todo-mark { font-family: ui-monospace, monospace; color: var(--todo-marker); }
+.burl-todo-priority { color: var(--todo-strong); }
+.burl-todo-project, .burl-todo a { color: var(--todo-link); }
+.burl-todo-context { color: var(--todo-qualifier); }
+.burl-todo-pair { color: var(--todo-code); }
+</style>
+</head>
+<body>
+<nav class="burl-nav"><a href="../index.html">index</a> / <a href="2-Guide.html">Guide</a></nav>
+<h1>Links, embeds and citations</h1>
+<article class="burl-body">
+<p><a href="2-Guide.html">Guide</a></p>
+<p>How to link one note to another, quote a line from another note, and see what links to what. For anyone writing in the desktop app; the <a href="3-Notebooks%20and%20the%20note%20tree.html">context column</a> shows the results.</p>
+<h2>Link to a note</h2>
+<p>Type <code>[[</code>. A picker drops down listing notes ranked by your text; Up and Down move, Enter accepts and Escape dismisses. When no note has exactly that title, the picker also offers to create one. The result is a wiki link such as <code>[[Storage engine]]</code>; <code>[[Storage engine|the notes]]</code> shows &quot;the notes&quot; instead. Links work inside code too.</p>
+<p>Pick from the picker and burl writes a stable form, <code>[[Storage engine::&lt;id&gt;]]</code>, where <code>&lt;id&gt;</code> is the note's own identifier, so the link keeps pointing at the note after it is renamed. See <a href="3-Notebooks%20and%20the%20note%20tree.html">stable ids</a>.</p>
+<p>Click a link, or put the caret in it and press Ctrl/Cmd+Enter, to follow it. Alt+Left goes back. Links to web addresses open in your browser.</p>
+<h2>Who links where</h2>
+<p>The context column shows <strong>BACKLINKS</strong> (notes that link here) and <strong>LINKS OUT</strong> (where this note links). A link whose target does not exist shows &quot;(note missing)&quot;.</p>
+<h2>Embed a line from another note</h2>
+<p>A line that holds only an embed, <code>![[Title::&lt;line id&gt;|label]]</code>, draws that line of another note as a card in the reading view. Click the card's title to jump to the source. To write one, right-click a note &gt; <strong>Copy reference</strong> &gt; <strong>as embed</strong>, or press Ctrl/Cmd+Shift+C with the reading caret on a line, then paste.</p>
+<p><strong>Copy reference</strong> also has <strong>as info</strong> (a text block describing the note) and <strong>as link</strong> (a <code>burl://</code> link you can paste anywhere).</p>
+<h2>Cite a line</h2>
+<p>Put an embed inside a sentence and it becomes a numbered superscript. The cited lines list under <strong>SOURCES</strong> and in the <strong>CITATIONS</strong> section of the context column. Exports turn them into footnotes; see <a href="11-Export%2C%20copies%20and%20sync.html">export and sync</a>.</p>
+<h2>Questions this page answers</h2>
+<ul>
+<li>How do I link one note to another?</li>
+<li>What happens to a link when I rename the note?</li>
+<li>How do I see which notes link to this one?</li>
+<li>How do I show another note's line inside this one?</li>
+<li>How do I copy a link to a note?</li>
+<li>How do I footnote a source?</li>
+</ul>
+</article>
+</body>
+</html>

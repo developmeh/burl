@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Search</title>
+<style>
+:root { color-scheme: light dark; --fg: #1a1a1a; --bg: #fdfdfc;
+        --muted: #6a6a6a; --rule: #e0e0dc; --accent: #2b5f8f;
+        --code-bg: #f2f2ef; }
+@media (prefers-color-scheme: dark) {
+  :root { --fg: #e6e6e3; --bg: #1c1c1b; --muted: #9a9a95;
+          --rule: #3a3a38; --accent: #79b0e0; --code-bg: #262625; }
+}
+* { box-sizing: border-box; }
+body { margin: 0 auto; padding: 2rem 1.25rem 4rem; max-width: 44rem;
+       background: var(--bg); color: var(--fg); line-height: 1.6;
+       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+                    Roboto, "Helvetica Neue", Arial, sans-serif; }
+h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 1rem; }
+h2 { font-size: 1.2rem; margin: 2rem 0 0.5rem; }
+h3, h4, h5, h6 { font-size: 1rem; margin: 1.5rem 0 0.5rem; }
+a { color: var(--accent); }
+.burl-nav, .burl-meta { color: var(--muted); font-size: 0.85rem;
+                        margin: 0 0 1.5rem; }
+.burl-nav a { color: var(--muted); }
+.burl-body { border-top: 1px solid var(--rule); padding-top: 1.25rem; }
+.burl-children { border-top: 1px solid var(--rule); margin-top: 2.5rem; }
+.burl-children h2 { font-size: 0.85rem; text-transform: uppercase;
+                    letter-spacing: 0.08em; color: var(--muted); }
+.burl-tree { padding-left: 1.1rem; }
+.burl-tree ul { padding-left: 1.1rem; }
+.burl-tree li { margin: 0.15rem 0; }
+.burl-empty { color: var(--muted); font-style: italic; }
+.burl-error { color: #b3261e; }
+.burl-login input { font: inherit; font-size: 1.4rem; letter-spacing: 0.2em;
+                    padding: 0.4rem 0.6rem; width: 8rem; }
+.burl-login button { font: inherit; padding: 0.4rem 1rem; margin-left: 0.5rem; }
+.burl-attachments { border-top: 1px solid var(--rule); margin-top: 2.5rem; }
+.burl-attachments h2 { font-size: 0.85rem; text-transform: uppercase;
+                       letter-spacing: 0.08em; color: var(--muted); }
+pre, code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
+            "DejaVu Sans Mono", monospace; font-size: 0.9em; }
+pre { background: var(--code-bg); padding: 0.75rem 1rem; overflow-x: auto;
+      border-radius: 3px; }
+code { background: var(--code-bg); padding: 0.1em 0.3em; border-radius: 3px; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 1rem 0; padding-left: 1rem;
+             border-left: 3px solid var(--rule); color: var(--muted); }
+table { border-collapse: collapse; margin: 1rem 0; }
+th, td { border: 1px solid var(--rule); padding: 0.35rem 0.6rem;
+         text-align: left; }
+img { max-width: 100%; }
+/* A question card (BUG EXPORTKINDS, html_export_questions.cr), drawn as
+   burl-ui draws a question: .burl-question wraps it; its heading holds
+   .burl-question-kind, the grey "pick one · answered" tag; the
+   options are .burl-question-options, each led by .burl-question-mark,
+   ( ) (o) [ ] [x]; .burl-question-chosen is a ticked option in full
+   ink while the rest are muted; .burl-question-field is a short-answer
+   field, underlined, holding its answer once filled. */
+.burl-question { margin: 1.75rem 0; }
+.burl-question > h1, .burl-question > h2, .burl-question > h3,
+.burl-question > h4, .burl-question > h5, .burl-question > h6
+  { color: var(--accent); margin-bottom: 0.6rem; }
+.burl-question-kind { font-size: 0.75rem; font-weight: normal;
+                      color: var(--muted); margin-left: 0.6rem;
+                      white-space: nowrap; }
+.burl-question-options { list-style: none; padding: 0; margin: 0; }
+.burl-question-options li { margin: 0.25rem 0; padding-left: 2.1rem;
+                            text-indent: -2.1rem; color: var(--muted); }
+.burl-question-options li.burl-question-chosen { color: var(--fg); }
+.burl-question-mark { font-family: ui-monospace, monospace;
+                      color: var(--accent); margin-right: 0.5rem; }
+.burl-question-field { display: inline-block; min-width: 12rem;
+                       border-bottom: 1px solid var(--muted);
+                       text-indent: 0; }
+/* A todo.txt note (BUG EXPORTKINDS, html_export_todo.cr), drawn as
+   burl-ui's reading view draws it, in burl's own theme colours:
+   .burl-todo is the list; .burl-todo-mark the [ ] or [x];
+   .burl-todo-priority the (A); .burl-todo-project, .burl-todo-context
+   and .burl-todo-pair the tokens burl colours; .burl-todo-done a done
+   task, muted throughout; .burl-todo-gap a blank line. */
+.burl-todo { list-style: none; padding: 0; margin: 0; --todo-ink: #505050;
+             --todo-muted: #828282; --todo-marker: #0052ac;
+             --todo-strong: #be2137; --todo-link: #0079f1;
+             --todo-qualifier: #0052ac; --todo-code: #00752c; }
+@media (prefers-color-scheme: dark) {
+  .burl-todo { --todo-ink: #e6e6e3; --todo-muted: #9a9a95;
+               --todo-marker: #79b0e0; --todo-strong: #ef7d8c;
+               --todo-link: #79b0e0; --todo-qualifier: #9ec5f0;
+               --todo-code: #7fcf95; }
+}
+.burl-todo li { margin: 0.2rem 0; padding-left: 2.1rem;
+                text-indent: -2.1rem; color: var(--todo-ink); }
+.burl-todo li.burl-todo-done, .burl-todo li.burl-todo-done * { color: var(--todo-muted); }
+.burl-todo-mark { font-family: ui-monospace, monospace; color: var(--todo-marker); }
+.burl-todo-priority { color: var(--todo-strong); }
+.burl-todo-project, .burl-todo a { color: var(--todo-link); }
+.burl-todo-context { color: var(--todo-qualifier); }
+.burl-todo-pair { color: var(--todo-code); }
+</style>
+</head>
+<body>
+<nav class="burl-nav"><a href="../index.html">index</a> / <a href="2-Guide.html">Guide</a></nav>
+<h1>Search</h1>
+<article class="burl-body">
+<p><a href="2-Guide.html">Guide</a></p>
+<p>How to find a note, a line or a task in a burl notebook: jumping to a note by name, searching text across the notebook, narrowing by tag, and keeping a search for later. For people using the desktop app.</p>
+<h2>Jump to a note</h2>
+<p>Press Ctrl/Cmd+G (menu F10 &gt; <strong>Find</strong>) and type a word from the note's title. Enter opens the highlighted result. Type <code>#12</code> to open note 12, or <code>:40</code> to jump to line 40 of the open note. Tab cycles the scope chip between <code>all</code> (full text), <code>.re</code> (regular expression) and <code>tree</code> (part of a title).</p>
+<h3>Search syntax in Find</h3>
+<p>The <code>all</code> scope reads what you type as search syntax. Words match whole and in any case, and a note must hold every word: <code>pelicans cormorants</code> finds the notes that hold both.</p>
+<p>To search for text with a hyphen, colon, quote or bracket in it, put it in double quotes. <code>&quot;zero-length&quot;</code> finds that phrase; typed without the quotes, <code>zero-length</code> shows <strong>bad pattern</strong>.</p>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Finds notes holding</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pelicans OR kestrel</code></td>
+<td>either word</td>
+</tr>
+<tr>
+<td><code>pelicans NOT coast</code></td>
+<td>pelicans, and not coast</td>
+</tr>
+<tr>
+<td><code>pelicans AND coast</code></td>
+<td>both words, as with no operator</td>
+</tr>
+<tr>
+<td><code>(pelicans OR kestrel) AND field</code></td>
+<td>field, and either of the grouped words</td>
+</tr>
+<tr>
+<td><code>pelic*</code></td>
+<td>a word starting with pelic</td>
+</tr>
+<tr>
+<td><code>NEAR(pelicans coast, 4)</code></td>
+<td>both words, with at most 4 words between them</td>
+</tr>
+<tr>
+<td><code>^pelicans</code></td>
+<td>pelicans as the first word of the title or the body</td>
+</tr>
+<tr>
+<td><code>title:pelicans</code>, <code>body:pelicans</code></td>
+<td>the word in the title only, or the body only</td>
+</tr>
+</tbody>
+</table>
+<p><code>OR</code>, <code>NOT</code>, <code>AND</code> and <code>NEAR</code> are operators only in capitals; in lower case they are ordinary words. A partial word without the <code>*</code> finds nothing. An unclosed quote or bracket shows <strong>bad pattern</strong> until you close it.</p>
+<p>The <code>.re</code> scope takes a regular expression instead, and <code>tree</code> matches any part of a title.</p>
+<h2>Find in note</h2>
+<p>Press Ctrl/Cmd+F. A bar over the note shows &quot;k of n&quot;; Enter and Shift+Enter step through matches, and <code>Aa</code> (Alt+C) toggles case. The bar's &quot;all notes...&quot; button hands the query to the search drawer.</p>
+<h2>Search the whole notebook</h2>
+<p>Press Ctrl/Cmd+Shift+F (or menu F10 &gt; Search) to open the search drawer along the bottom. Type in <strong>Find</strong> and press Enter. Results appear in the main pane, grouped by note, with a line number beside each hit and a few lines of context.</p>
+<p>The drawer's controls:</p>
+<ul>
+<li><strong>titles, body, tasks, tags</strong> switch which parts of a note are searched. <strong>questions</strong> searches the headings of <a href="10-Remarks%20and%20questions.html">questions</a> and is off until you switch it on; with nothing typed, it lists every question in the notebook, grouped by note.</li>
+<li><strong>Aa</strong> matches case; <strong>(.*)</strong> reads the query as a regular expression; <strong>archived</strong> includes <a href="3-Notebooks%20and%20the%20note%20tree.html">archived notes</a>, which are otherwise left out.</li>
+<li><strong>in:</strong> limits the search to named notes and their children. Right-click a chip to exclude that note instead.</li>
+<li><strong>+ filter</strong> adds a tag filter: a <code>+project</code>, an <code>@context</code>, a priority such as <code>(A)</code>, or a <code>key:value</code> pair such as <code>due:2026-10-20</code>. <code>due:</code> alone matches any value. <code>due_before:2026-10-20</code> keeps tasks due before that day and <code>due_after:2026-10-20</code> tasks due after it; both leave out the day itself, and a pair of them gives the days between. Right-click a filter chip to exclude it.</li>
+<li><strong>+ filter</strong> also takes a question's state. <code>?open</code> keeps the questions nobody has answered. <code>?done</code> keeps the answered ones, and a question marked invalid counts as answered. <code>?stale</code> keeps the ones <a href="10-Remarks%20and%20questions.html">closed as stale</a>. Every question is in exactly one of the three, so excluding <code>?done</code> (right-click its chip) keeps the open and stale ones. Any of them leaves nothing but questions in the results, and turns <strong>questions</strong> on if it was off; switching <strong>questions</strong> off removes the chip.</li>
+<li><strong>+ group</strong> starts another set of filters. Within a group, <strong>any</strong> or <strong>all</strong> (click to flip) says how its filters combine; groups are always combined with &quot;and&quot;.</li>
+</ul>
+<p>To search one branch, right-click a note in the tree and choose <strong>Search in <!-- raw HTML omitted --></strong>.</p>
+<p>Click a result to open its note at that line, ready to edit. A question opens in the reading view instead, with its heading tinted until you press a key or click.</p>
+<h2>Keep a search</h2>
+<p>Click <strong>Save as view...</strong> in the drawer. The search becomes a saved view in a band above the tree; it is stored in the notebook and goes with it. Click a view to run it, or expand it to see its filters. Searches you have not saved are listed under SEARCHES in the <a href="3-Notebooks%20and%20the%20note%20tree.html">context column</a> until you remove them.</p>
+<h2>Walk through marked lines</h2>
+<p>When another writer has changed a line you have open, the footer chip shows &quot;N marked lines&quot;. Click it to jump to the next one. See <a href="10-Remarks%20and%20questions.html">Remarks and questions</a>.</p>
+<p>See also <a href="14-Keyboard.html">keyboard shortcuts</a> and <a href="8-Tasks.html">Tasks</a> for the notebook-wide task list.</p>
+<h2>Questions this page answers</h2>
+<ul>
+<li>How do I open a note by its title or number?</li>
+<li>How do I search for a phrase, or a word with a hyphen in it?</li>
+<li>What do OR, NOT, NEAR and <code>*</code> do in Find?</li>
+<li>How do I search inside the note I am reading?</li>
+<li>How do I search every note, or only one branch?</li>
+<li>How do I filter by project, context, priority or due date?</li>
+<li>How do I list the questions still waiting for an answer?</li>
+<li>How do I save a search?</li>
+</ul>
+</article>
+</body>
+</html>

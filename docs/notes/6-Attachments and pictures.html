@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Attachments and pictures</title>
+<style>
+:root { color-scheme: light dark; --fg: #1a1a1a; --bg: #fdfdfc;
+        --muted: #6a6a6a; --rule: #e0e0dc; --accent: #2b5f8f;
+        --code-bg: #f2f2ef; }
+@media (prefers-color-scheme: dark) {
+  :root { --fg: #e6e6e3; --bg: #1c1c1b; --muted: #9a9a95;
+          --rule: #3a3a38; --accent: #79b0e0; --code-bg: #262625; }
+}
+* { box-sizing: border-box; }
+body { margin: 0 auto; padding: 2rem 1.25rem 4rem; max-width: 44rem;
+       background: var(--bg); color: var(--fg); line-height: 1.6;
+       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+                    Roboto, "Helvetica Neue", Arial, sans-serif; }
+h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 1rem; }
+h2 { font-size: 1.2rem; margin: 2rem 0 0.5rem; }
+h3, h4, h5, h6 { font-size: 1rem; margin: 1.5rem 0 0.5rem; }
+a { color: var(--accent); }
+.burl-nav, .burl-meta { color: var(--muted); font-size: 0.85rem;
+                        margin: 0 0 1.5rem; }
+.burl-nav a { color: var(--muted); }
+.burl-body { border-top: 1px solid var(--rule); padding-top: 1.25rem; }
+.burl-children { border-top: 1px solid var(--rule); margin-top: 2.5rem; }
+.burl-children h2 { font-size: 0.85rem; text-transform: uppercase;
+                    letter-spacing: 0.08em; color: var(--muted); }
+.burl-tree { padding-left: 1.1rem; }
+.burl-tree ul { padding-left: 1.1rem; }
+.burl-tree li { margin: 0.15rem 0; }
+.burl-empty { color: var(--muted); font-style: italic; }
+.burl-error { color: #b3261e; }
+.burl-login input { font: inherit; font-size: 1.4rem; letter-spacing: 0.2em;
+                    padding: 0.4rem 0.6rem; width: 8rem; }
+.burl-login button { font: inherit; padding: 0.4rem 1rem; margin-left: 0.5rem; }
+.burl-attachments { border-top: 1px solid var(--rule); margin-top: 2.5rem; }
+.burl-attachments h2 { font-size: 0.85rem; text-transform: uppercase;
+                       letter-spacing: 0.08em; color: var(--muted); }
+pre, code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
+            "DejaVu Sans Mono", monospace; font-size: 0.9em; }
+pre { background: var(--code-bg); padding: 0.75rem 1rem; overflow-x: auto;
+      border-radius: 3px; }
+code { background: var(--code-bg); padding: 0.1em 0.3em; border-radius: 3px; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 1rem 0; padding-left: 1rem;
+             border-left: 3px solid var(--rule); color: var(--muted); }
+table { border-collapse: collapse; margin: 1rem 0; }
+th, td { border: 1px solid var(--rule); padding: 0.35rem 0.6rem;
+         text-align: left; }
+img { max-width: 100%; }
+/* A question card (BUG EXPORTKINDS, html_export_questions.cr), drawn as
+   burl-ui draws a question: .burl-question wraps it; its heading holds
+   .burl-question-kind, the grey "pick one · answered" tag; the
+   options are .burl-question-options, each led by .burl-question-mark,
+   ( ) (o) [ ] [x]; .burl-question-chosen is a ticked option in full
+   ink while the rest are muted; .burl-question-field is a short-answer
+   field, underlined, holding its answer once filled. */
+.burl-question { margin: 1.75rem 0; }
+.burl-question > h1, .burl-question > h2, .burl-question > h3,
+.burl-question > h4, .burl-question > h5, .burl-question > h6
+  { color: var(--accent); margin-bottom: 0.6rem; }
+.burl-question-kind { font-size: 0.75rem; font-weight: normal;
+                      color: var(--muted); margin-left: 0.6rem;
+                      white-space: nowrap; }
+.burl-question-options { list-style: none; padding: 0; margin: 0; }
+.burl-question-options li { margin: 0.25rem 0; padding-left: 2.1rem;
+                            text-indent: -2.1rem; color: var(--muted); }
+.burl-question-options li.burl-question-chosen { color: var(--fg); }
+.burl-question-mark { font-family: ui-monospace, monospace;
+                      color: var(--accent); margin-right: 0.5rem; }
+.burl-question-field { display: inline-block; min-width: 12rem;
+                       border-bottom: 1px solid var(--muted);
+                       text-indent: 0; }
+/* A todo.txt note (BUG EXPORTKINDS, html_export_todo.cr), drawn as
+   burl-ui's reading view draws it, in burl's own theme colours:
+   .burl-todo is the list; .burl-todo-mark the [ ] or [x];
+   .burl-todo-priority the (A); .burl-todo-project, .burl-todo-context
+   and .burl-todo-pair the tokens burl colours; .burl-todo-done a done
+   task, muted throughout; .burl-todo-gap a blank line. */
+.burl-todo { list-style: none; padding: 0; margin: 0; --todo-ink: #505050;
+             --todo-muted: #828282; --todo-marker: #0052ac;
+             --todo-strong: #be2137; --todo-link: #0079f1;
+             --todo-qualifier: #0052ac; --todo-code: #00752c; }
+@media (prefers-color-scheme: dark) {
+  .burl-todo { --todo-ink: #e6e6e3; --todo-muted: #9a9a95;
+               --todo-marker: #79b0e0; --todo-strong: #ef7d8c;
+               --todo-link: #79b0e0; --todo-qualifier: #9ec5f0;
+               --todo-code: #7fcf95; }
+}
+.burl-todo li { margin: 0.2rem 0; padding-left: 2.1rem;
+                text-indent: -2.1rem; color: var(--todo-ink); }
+.burl-todo li.burl-todo-done, .burl-todo li.burl-todo-done * { color: var(--todo-muted); }
+.burl-todo-mark { font-family: ui-monospace, monospace; color: var(--todo-marker); }
+.burl-todo-priority { color: var(--todo-strong); }
+.burl-todo-project, .burl-todo a { color: var(--todo-link); }
+.burl-todo-context { color: var(--todo-qualifier); }
+.burl-todo-pair { color: var(--todo-code); }
+</style>
+</head>
+<body>
+<nav class="burl-nav"><a href="../index.html">index</a> / <a href="2-Guide.html">Guide</a></nav>
+<h1>Attachments and pictures</h1>
+<article class="burl-body">
+<p><a href="2-Guide.html">Guide</a></p>
+<p>How to store files in a notebook and show pictures in a note. For anyone using the desktop app.</p>
+<h2>Attach a file</h2>
+<p>Drag a file onto the window, or click <strong>+ add file</strong> in the <strong>ATTACHMENTS</strong> section of the <a href="3-Notebooks%20and%20the%20note%20tree.html">context column</a>. The file is stored inside the <code>.burl</code>, so it travels with the notebook. A file over 50 MB (a setting, from 1 to 64) is kept as a link to the file on this machine instead. Its row ends in <code>(link)</code>, and it does not travel with a copy.</p>
+<p>Click an attachment row to open the file with your system's opener. Removing a row asks first.</p>
+<p>A <a href="9-Recipes%20and%20templates.html">recipe</a> step or an <a href="12-AI%20assistants.html">assistant</a> can rename an attachment or move it to another note. A rename rewrites the links that name the file, and is refused, naming the link, if one cannot be rewritten safely. Moving a picture out of a markdown note leaves an embed where it was, so it still shows in place.</p>
+<p>A copy exported <strong>Without attachments...</strong> shows <code>absent</code> after the size on rows whose bytes are missing; see <a href="11-Export%2C%20copies%20and%20sync.html">export and sync</a>.</p>
+<h2>Show a picture</h2>
+<p>Dropping an image writes <code>![name](name)</code> into the note, and the picture draws in the reading view, fitted to the pane and never enlarged. The picture scale (10 to 100 percent) is a setting; see <a href="13-Settings%20and%20command%20line.html">settings and command line</a>.</p>
+<p>SVG files draw inline too, without loading anything from the web. If an SVG names pictures on your disk, burl offers to copy them in.</p>
+<p>Video and audio attach but are not played; the note shows the alt text.</p>
+<h2>Questions this page answers</h2>
+<ul>
+<li>How do I add a file to a note?</li>
+<li>Where is the attached file stored?</li>
+<li>What happens to a very large file?</li>
+<li>How do I show an image in a note?</li>
+<li>Can I play video or audio in a note?</li>
+<li>What does <code>(link)</code> or <code>absent</code> mean on an attachment row?</li>
+</ul>
+</article>
+</body>
+</html>

@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI assistants</title>
+<style>
+:root { color-scheme: light dark; --fg: #1a1a1a; --bg: #fdfdfc;
+        --muted: #6a6a6a; --rule: #e0e0dc; --accent: #2b5f8f;
+        --code-bg: #f2f2ef; }
+@media (prefers-color-scheme: dark) {
+  :root { --fg: #e6e6e3; --bg: #1c1c1b; --muted: #9a9a95;
+          --rule: #3a3a38; --accent: #79b0e0; --code-bg: #262625; }
+}
+* { box-sizing: border-box; }
+body { margin: 0 auto; padding: 2rem 1.25rem 4rem; max-width: 44rem;
+       background: var(--bg); color: var(--fg); line-height: 1.6;
+       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+                    Roboto, "Helvetica Neue", Arial, sans-serif; }
+h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 1rem; }
+h2 { font-size: 1.2rem; margin: 2rem 0 0.5rem; }
+h3, h4, h5, h6 { font-size: 1rem; margin: 1.5rem 0 0.5rem; }
+a { color: var(--accent); }
+.burl-nav, .burl-meta { color: var(--muted); font-size: 0.85rem;
+                        margin: 0 0 1.5rem; }
+.burl-nav a { color: var(--muted); }
+.burl-body { border-top: 1px solid var(--rule); padding-top: 1.25rem; }
+.burl-children { border-top: 1px solid var(--rule); margin-top: 2.5rem; }
+.burl-children h2 { font-size: 0.85rem; text-transform: uppercase;
+                    letter-spacing: 0.08em; color: var(--muted); }
+.burl-tree { padding-left: 1.1rem; }
+.burl-tree ul { padding-left: 1.1rem; }
+.burl-tree li { margin: 0.15rem 0; }
+.burl-empty { color: var(--muted); font-style: italic; }
+.burl-error { color: #b3261e; }
+.burl-login input { font: inherit; font-size: 1.4rem; letter-spacing: 0.2em;
+                    padding: 0.4rem 0.6rem; width: 8rem; }
+.burl-login button { font: inherit; padding: 0.4rem 1rem; margin-left: 0.5rem; }
+.burl-attachments { border-top: 1px solid var(--rule); margin-top: 2.5rem; }
+.burl-attachments h2 { font-size: 0.85rem; text-transform: uppercase;
+                       letter-spacing: 0.08em; color: var(--muted); }
+pre, code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
+            "DejaVu Sans Mono", monospace; font-size: 0.9em; }
+pre { background: var(--code-bg); padding: 0.75rem 1rem; overflow-x: auto;
+      border-radius: 3px; }
+code { background: var(--code-bg); padding: 0.1em 0.3em; border-radius: 3px; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 1rem 0; padding-left: 1rem;
+             border-left: 3px solid var(--rule); color: var(--muted); }
+table { border-collapse: collapse; margin: 1rem 0; }
+th, td { border: 1px solid var(--rule); padding: 0.35rem 0.6rem;
+         text-align: left; }
+img { max-width: 100%; }
+/* A question card (BUG EXPORTKINDS, html_export_questions.cr), drawn as
+   burl-ui draws a question: .burl-question wraps it; its heading holds
+   .burl-question-kind, the grey "pick one · answered" tag; the
+   options are .burl-question-options, each led by .burl-question-mark,
+   ( ) (o) [ ] [x]; .burl-question-chosen is a ticked option in full
+   ink while the rest are muted; .burl-question-field is a short-answer
+   field, underlined, holding its answer once filled. */
+.burl-question { margin: 1.75rem 0; }
+.burl-question > h1, .burl-question > h2, .burl-question > h3,
+.burl-question > h4, .burl-question > h5, .burl-question > h6
+  { color: var(--accent); margin-bottom: 0.6rem; }
+.burl-question-kind { font-size: 0.75rem; font-weight: normal;
+                      color: var(--muted); margin-left: 0.6rem;
+                      white-space: nowrap; }
+.burl-question-options { list-style: none; padding: 0; margin: 0; }
+.burl-question-options li { margin: 0.25rem 0; padding-left: 2.1rem;
+                            text-indent: -2.1rem; color: var(--muted); }
+.burl-question-options li.burl-question-chosen { color: var(--fg); }
+.burl-question-mark { font-family: ui-monospace, monospace;
+                      color: var(--accent); margin-right: 0.5rem; }
+.burl-question-field { display: inline-block; min-width: 12rem;
+                       border-bottom: 1px solid var(--muted);
+                       text-indent: 0; }
+/* A todo.txt note (BUG EXPORTKINDS, html_export_todo.cr), drawn as
+   burl-ui's reading view draws it, in burl's own theme colours:
+   .burl-todo is the list; .burl-todo-mark the [ ] or [x];
+   .burl-todo-priority the (A); .burl-todo-project, .burl-todo-context
+   and .burl-todo-pair the tokens burl colours; .burl-todo-done a done
+   task, muted throughout; .burl-todo-gap a blank line. */
+.burl-todo { list-style: none; padding: 0; margin: 0; --todo-ink: #505050;
+             --todo-muted: #828282; --todo-marker: #0052ac;
+             --todo-strong: #be2137; --todo-link: #0079f1;
+             --todo-qualifier: #0052ac; --todo-code: #00752c; }
+@media (prefers-color-scheme: dark) {
+  .burl-todo { --todo-ink: #e6e6e3; --todo-muted: #9a9a95;
+               --todo-marker: #79b0e0; --todo-strong: #ef7d8c;
+               --todo-link: #79b0e0; --todo-qualifier: #9ec5f0;
+               --todo-code: #7fcf95; }
+}
+.burl-todo li { margin: 0.2rem 0; padding-left: 2.1rem;
+                text-indent: -2.1rem; color: var(--todo-ink); }
+.burl-todo li.burl-todo-done, .burl-todo li.burl-todo-done * { color: var(--todo-muted); }
+.burl-todo-mark { font-family: ui-monospace, monospace; color: var(--todo-marker); }
+.burl-todo-priority { color: var(--todo-strong); }
+.burl-todo-project, .burl-todo a { color: var(--todo-link); }
+.burl-todo-context { color: var(--todo-qualifier); }
+.burl-todo-pair { color: var(--todo-code); }
+</style>
+</head>
+<body>
+<nav class="burl-nav"><a href="../index.html">index</a> / <a href="2-Guide.html">Guide</a></nav>
+<h1>AI assistants</h1>
+<article class="burl-body">
+<p><a href="2-Guide.html">Guide</a></p>
+<p>How to let an AI assistant read and write a notebook through <code>burl-mcp</code>, what it can and cannot do there, and how you keep control. For people who already have a notebook and an assistant that supports MCP (the Model Context Protocol, the standard way assistants such as Claude Code call outside tools).</p>
+<h2>Connect an assistant to a notebook</h2>
+<p>You point the assistant's MCP configuration at <code>burl-mcp</code> followed by the path of one <code>.burl</code> file. With Claude Code, one command registers it for your user:</p>
+<pre><code>claude mcp add burl -s user -- burl-mcp /path/to/notes.burl
+</code></pre>
+<p>Any other MCP client takes the same two pieces, a command and an argument. In a client that reads a <code>.mcp.json</code> file the entry looks like this:</p>
+<pre><code>{
+  &quot;mcpServers&quot;: {
+    &quot;burl&quot;: {
+      &quot;command&quot;: &quot;burl-mcp&quot;,
+      &quot;args&quot;: [&quot;/path/to/notes.burl&quot;]
+    }
+  }
+}
+</code></pre>
+<p><code>burl-mcp</code> ships as its own package. The Linux installer includes it. The macOS release zip includes it too, and <code>/Applications/burl.app/Contents/MacOS/install-cli</code> links it onto your <code>PATH</code>. With Nix it is <code>nix profile install 'git+https://git.sr.ht/~ninjapanzer/burl#burl-mcp'</code>; see the README's <a href="https://git.sr.ht/~ninjapanzer/burl#install">Install</a> section. The client starts <code>burl-mcp</code> itself, so nothing listens on a port and there is nothing to start or stop by hand.</p>
+<p>The notebook is fixed by that configuration. An assistant cannot ask the server to open a different file. If the path does not exist, <code>burl-mcp</code> refuses to start and suggests <code>burl-backend create PATH</code> or creating the notebook in burl first. To work in two notebooks, register two servers under two names.</p>
+<p><code>burl-mcp --version</code> prints the installed version. After you upgrade burl, restart the assistant's MCP server so it picks up the new build.</p>
+<p>Add <code>--as NAME</code> after the path to name the assistant. Its writes and remarks then carry that name; without it they read &quot;burl-mcp on <!-- raw HTML omitted -->&quot;.</p>
+<h2>Which files an assistant can reach</h2>
+<p>The assistant can attach a file to a note, and can create or inspect another notebook, only inside the folder that holds your <code>.burl</code> file. A file anywhere else, including one reached through a symlink or a <code>..</code>, is refused with a message naming the allowed folders. To let it use more folders, add <code>--attach-root FOLDER</code> after the path, once per folder. In <code>.mcp.json</code>, write the full path, because <code>~</code> is not expanded:</p>
+<pre><code>{
+  &quot;mcpServers&quot;: {
+    &quot;burl&quot;: {
+      &quot;command&quot;: &quot;burl-mcp&quot;,
+      &quot;args&quot;: [&quot;/path/to/notes.burl&quot;, &quot;--attach-root&quot;, &quot;/home/you/archive&quot;]
+    }
+  }
+}
+</code></pre>
+<p>Restart the assistant's MCP server after you change its arguments.</p>
+<h2>Use the notebook while burl has it open</h2>
+<p>You can keep burl open on the same file while the assistant works. Burl shows the assistant's writes within a frame, and the footer's <code>saved</code> time moves as it saves.</p>
+<p>The assistant edits by line, not by replacing whole notes, so your typing and its edits merge. When it changes a line you are editing at that moment, your version stays and a mark appears in the gutter beside the line. The footer chip shows <code>N marked lines</code>. Hover the mark to see both versions and click it to keep yours or take theirs. <a href="https://git.sr.ht/~ninjapanzer/burl/tree/v1.80.2/item/docs/how-to/resolve-a-write-conflict.md">Resolve a write conflict</a> walks through it.</p>
+<p>The assistant's server also keeps the notebook small. Once it has saved and then gone two minutes without a request, it compacts the notebook if enough old versions have piled up: it clears out the earlier states burl no longer keeps and shrinks the file. It waits while burl has the notebook open for editing, or while another program is writing to it. A request that arrives during a compaction is answered when it ends, and a second assistant that writes meanwhile is told to try again in a few seconds.</p>
+<h2>What an assistant can do</h2>
+<p>The assistant gets a tool for each of these:</p>
+<ul>
+<li><strong>Read.</strong> List the tree, read a note or one heading of it, search the text, follow backlinks and outgoing links, list attachments, and read tasks.</li>
+<li><strong>Write.</strong> Create, rename, move, change the format of, and delete notes; restore deleted ones; add or change lines; add and remove attachments; create, edit, complete, move and delete tasks; keep a search as a saved view.</li>
+<li><strong>Archive.</strong> Archive a note and every note under it. An archived note refuses every other write, including new children, notes moved or restored into it, and guidance, so an assistant cannot change what you have put away.</li>
+<li><strong>Ask.</strong> Put a question in a note and read your answer later (see below). Close a question nobody will answer, so it stops counting as open, or reopen one; see <a href="10-Remarks%20and%20questions.html">closing a question</a>.</li>
+<li><strong>Read and write remarks.</strong> List the remarks you wrote in your notes; the assistant treats them as feedback addressed to it. It can also add a remark of its own, remove one, and restore one it removed. Its remarks show its name; see <a href="10-Remarks%20and%20questions.html">remarks</a>.</li>
+<li><strong>Create a new notebook.</strong> Make a separate <code>.burl</code> file at a path it names. The server keeps serving the original notebook.</li>
+</ul>
+<p>Your client lists the exact tools and their descriptions when it connects; the list changes between releases, so it is not repeated here.</p>
+<h2>Reintegrating a copy with an assistant</h2>
+<p>An assistant that can run shell commands can drain a copy back into your notebook and settle what conflicts, which is useful when you are debugging a merge together. It does that with <code>burl-backend</code>, not with the MCP tools:</p>
+<pre><code>burl-backend report notes.burl copy.burl     # what the drain would do, writing nothing
+burl-backend merge notes.burl copy.burl      # apply it; exits 2 if conflicts were queued
+burl-backend conflicts notes.burl            # base, mine and theirs for each queued conflict
+burl-backend resolve notes.burl ID theirs    # or mine
+</code></pre>
+<p>Through the MCP tools alone, an assistant only reports: it can say what a drain would do and list the conflicts a past drain left, and it cannot apply a drain or answer a conflict. So an assistant without a shell leaves the drain to you, in burl or with the same commands. The full set of commands is in <code>burl-backend</code>(1), and <a href="https://git.sr.ht/~ninjapanzer/burl/tree/v1.80.2/item/docs/how-to/reintegrate-a-copy.md">Reintegrate a copy</a> walks through the steps.</p>
+<h2>What an assistant cannot do</h2>
+<ul>
+<li><strong>Answer a write conflict.</strong> When two writers change the same line at once, the assistant can list the line and show base, mine and theirs, but only you decide, in the gutter.</li>
+<li><strong>Accept guidance.</strong> The MCP tools have no way to accept rules written for the assistant; you accept them in burl or with <code>burl-backend guidance</code> (next section). An assistant with a shell can run that command too, so accept only guidance you have read.</li>
+<li><strong>Answer your questions.</strong> It asks and reads your answers, and no tool answers one. Its line-editing tools can still tick a checkbox like any other text, so a question counts as answered by you only if you ticked it.</li>
+</ul>
+<h2>Write guidance for an assistant</h2>
+<p>Guidance is a set of rules attached to a note, for any assistant that works in that note or below it. The rules apply to every descendant, travel inside the <code>.burl</code> file, and have no effect until someone accepts them on this machine.</p>
+<p>To write guidance, open the note and find GUIDANCE in the <a href="3-Notebooks%20and%20the%20note%20tree.html">context column</a>. Press <code>[ show ]</code> to open an empty box and type the rules. <code>[ hide ]</code> closes the box. Guidance is shown on demand; nothing is remembered when you leave the note.</p>
+<p>The assistant reads the guidance that governs a note before it works there. Guidance on a note's ancestors applies too. If any of it is not yet accepted, the assistant gets none of the guidance and is told which note is blocked, because a partial set of rules would be a different set.</p>
+<p>An assistant can also write guidance, but doing so never accepts it. Every change to the text invalidates your earlier acceptance, so rules an assistant wrote for itself stay inert until you read and accept them.</p>
+<h2>Accept guidance</h2>
+<p>When a note you are viewing has guidance this machine has not accepted, a strip appears at the bottom of the window: <code>this machine has not accepted &quot;&lt;title&gt;&quot;'s guidance</code>. Press <code>Show to accept</code> to display the rules, read them, then press <code>Accept guidance</code>. <code>Not now</code> dismisses the strip for that note.</p>
+<p>Guidance on an ancestor is accepted where it lives. GUIDANCE in the context column lists the ancestors that carry their own guidance, marked accepted or not; clicking one takes you to it.</p>
+<p>Acceptance is also available from the command line, which is how you handle a note without opening burl:</p>
+<pre><code>burl-backend guidance notes.burl NOTE show
+burl-backend guidance notes.burl NOTE accept
+</code></pre>
+<p><code>NOTE</code> is a note's id or stable id. See <a href="3-Notebooks%20and%20the%20note%20tree.html">stable ids</a>. <code>show</code> prints every level of the chain, outermost first. The other verbs are <code>unaccept</code>, <code>stop</code>, <code>unstop</code>, <code>enable</code> and <code>disable</code>. <code>stop</code> makes a note the end of the chain, so its descendants inherit nothing from above it.</p>
+<h3>Turn guidance off for a file</h3>
+<p>A notebook you received from someone else can carry guidance that wants to instruct your assistant. In Settings (F10 &gt; Settings, or Ctrl/Cmd+,) a row near the middle reads <code>Guidance in force</code> or <code>Guidance not in force</code>, with a <code>Turn off</code> or <code>Turn on</code> button. With guidance off, the file's guidance is present but the assistant is not given it. The row reads <code>No guidance in this file</code> when there is none to decide about. From the command line, the same switch is <code>burl-backend guidance notes.burl NOTE disable</code> and <code>enable</code>.</p>
+<h2>Ask and answer questions</h2>
+<p>An assistant can put a question in a note. It appears as a heading with a list of choices under it, and you answer by clicking a choice or typing in the short field. Pick-one questions allow one answer; pick-any questions allow several; an <code>Other</code> field takes free text. The answer is stored as plain markdown in the note. <a href="10-Remarks%20and%20questions.html">Remarks and questions</a> covers the controls.</p>
+<p>The assistant can read the answers back at any time. When it is Claude Code, <code>burl-mcp</code> also messages the session that asked once you answer, so an idle session wakes up. It also sends one message when the question is closed as stale. That happens when you or another assistant closes it, or when its note is archived. This works only while that session and its <code>burl-mcp</code> process are still running, and <code>burl-mcp</code> prints the session it will message on its error stream when it starts.</p>
+<h2>Questions this page answers</h2>
+<ul>
+<li>How do I connect an assistant to a notebook?</li>
+<li>What does the MCP configuration entry look like?</li>
+<li>Can the assistant work while burl has the file open?</li>
+<li>What happens when the assistant and I edit the same line?</li>
+<li>Can an assistant reintegrate a copy or resolve its conflicts? Can it answer a write conflict or accept guidance?</li>
+<li>What is guidance, and how do I accept or turn it off?</li>
+<li>How does an assistant ask me a question?</li>
+</ul>
+</article>
+</body>
+</html>

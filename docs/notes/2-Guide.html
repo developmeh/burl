@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guide</title>
+<style>
+:root { color-scheme: light dark; --fg: #1a1a1a; --bg: #fdfdfc;
+        --muted: #6a6a6a; --rule: #e0e0dc; --accent: #2b5f8f;
+        --code-bg: #f2f2ef; }
+@media (prefers-color-scheme: dark) {
+  :root { --fg: #e6e6e3; --bg: #1c1c1b; --muted: #9a9a95;
+          --rule: #3a3a38; --accent: #79b0e0; --code-bg: #262625; }
+}
+* { box-sizing: border-box; }
+body { margin: 0 auto; padding: 2rem 1.25rem 4rem; max-width: 44rem;
+       background: var(--bg); color: var(--fg); line-height: 1.6;
+       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+                    Roboto, "Helvetica Neue", Arial, sans-serif; }
+h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 1rem; }
+h2 { font-size: 1.2rem; margin: 2rem 0 0.5rem; }
+h3, h4, h5, h6 { font-size: 1rem; margin: 1.5rem 0 0.5rem; }
+a { color: var(--accent); }
+.burl-nav, .burl-meta { color: var(--muted); font-size: 0.85rem;
+                        margin: 0 0 1.5rem; }
+.burl-nav a { color: var(--muted); }
+.burl-body { border-top: 1px solid var(--rule); padding-top: 1.25rem; }
+.burl-children { border-top: 1px solid var(--rule); margin-top: 2.5rem; }
+.burl-children h2 { font-size: 0.85rem; text-transform: uppercase;
+                    letter-spacing: 0.08em; color: var(--muted); }
+.burl-tree { padding-left: 1.1rem; }
+.burl-tree ul { padding-left: 1.1rem; }
+.burl-tree li { margin: 0.15rem 0; }
+.burl-empty { color: var(--muted); font-style: italic; }
+.burl-error { color: #b3261e; }
+.burl-login input { font: inherit; font-size: 1.4rem; letter-spacing: 0.2em;
+                    padding: 0.4rem 0.6rem; width: 8rem; }
+.burl-login button { font: inherit; padding: 0.4rem 1rem; margin-left: 0.5rem; }
+.burl-attachments { border-top: 1px solid var(--rule); margin-top: 2.5rem; }
+.burl-attachments h2 { font-size: 0.85rem; text-transform: uppercase;
+                       letter-spacing: 0.08em; color: var(--muted); }
+pre, code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
+            "DejaVu Sans Mono", monospace; font-size: 0.9em; }
+pre { background: var(--code-bg); padding: 0.75rem 1rem; overflow-x: auto;
+      border-radius: 3px; }
+code { background: var(--code-bg); padding: 0.1em 0.3em; border-radius: 3px; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 1rem 0; padding-left: 1rem;
+             border-left: 3px solid var(--rule); color: var(--muted); }
+table { border-collapse: collapse; margin: 1rem 0; }
+th, td { border: 1px solid var(--rule); padding: 0.35rem 0.6rem;
+         text-align: left; }
+img { max-width: 100%; }
+/* A question card (BUG EXPORTKINDS, html_export_questions.cr), drawn as
+   burl-ui draws a question: .burl-question wraps it; its heading holds
+   .burl-question-kind, the grey "pick one · answered" tag; the
+   options are .burl-question-options, each led by .burl-question-mark,
+   ( ) (o) [ ] [x]; .burl-question-chosen is a ticked option in full
+   ink while the rest are muted; .burl-question-field is a short-answer
+   field, underlined, holding its answer once filled. */
+.burl-question { margin: 1.75rem 0; }
+.burl-question > h1, .burl-question > h2, .burl-question > h3,
+.burl-question > h4, .burl-question > h5, .burl-question > h6
+  { color: var(--accent); margin-bottom: 0.6rem; }
+.burl-question-kind { font-size: 0.75rem; font-weight: normal;
+                      color: var(--muted); margin-left: 0.6rem;
+                      white-space: nowrap; }
+.burl-question-options { list-style: none; padding: 0; margin: 0; }
+.burl-question-options li { margin: 0.25rem 0; padding-left: 2.1rem;
+                            text-indent: -2.1rem; color: var(--muted); }
+.burl-question-options li.burl-question-chosen { color: var(--fg); }
+.burl-question-mark { font-family: ui-monospace, monospace;
+                      color: var(--accent); margin-right: 0.5rem; }
+.burl-question-field { display: inline-block; min-width: 12rem;
+                       border-bottom: 1px solid var(--muted);
+                       text-indent: 0; }
+/* A todo.txt note (BUG EXPORTKINDS, html_export_todo.cr), drawn as
+   burl-ui's reading view draws it, in burl's own theme colours:
+   .burl-todo is the list; .burl-todo-mark the [ ] or [x];
+   .burl-todo-priority the (A); .burl-todo-project, .burl-todo-context
+   and .burl-todo-pair the tokens burl colours; .burl-todo-done a done
+   task, muted throughout; .burl-todo-gap a blank line. */
+.burl-todo { list-style: none; padding: 0; margin: 0; --todo-ink: #505050;
+             --todo-muted: #828282; --todo-marker: #0052ac;
+             --todo-strong: #be2137; --todo-link: #0079f1;
+             --todo-qualifier: #0052ac; --todo-code: #00752c; }
+@media (prefers-color-scheme: dark) {
+  .burl-todo { --todo-ink: #e6e6e3; --todo-muted: #9a9a95;
+               --todo-marker: #79b0e0; --todo-strong: #ef7d8c;
+               --todo-link: #79b0e0; --todo-qualifier: #9ec5f0;
+               --todo-code: #7fcf95; }
+}
+.burl-todo li { margin: 0.2rem 0; padding-left: 2.1rem;
+                text-indent: -2.1rem; color: var(--todo-ink); }
+.burl-todo li.burl-todo-done, .burl-todo li.burl-todo-done * { color: var(--todo-muted); }
+.burl-todo-mark { font-family: ui-monospace, monospace; color: var(--todo-marker); }
+.burl-todo-priority { color: var(--todo-strong); }
+.burl-todo-project, .burl-todo a { color: var(--todo-link); }
+.burl-todo-context { color: var(--todo-qualifier); }
+.burl-todo-pair { color: var(--todo-code); }
+</style>
+</head>
+<body>
+<nav class="burl-nav"><a href="../index.html">index</a> / <a href="1-burl.html">burl</a></nav>
+<h1>Guide</h1>
+<article class="burl-body">
+<p>What burl can do, for people who use it. Each page is a short overview of one area, enough to know a feature exists or to search for it. Step-by-step recipes are in <a href="https://git.sr.ht/~ninjapanzer/burl/tree/v1.80.2/item/docs/how-to">docs/how-to/</a>. The window's parts (tree pane, body, context column, footer) are named in <a href="3-Notebooks%20and%20the%20note%20tree.html">Notebooks and the note tree</a>.</p>
+<ul>
+<li><a href="3-Notebooks%20and%20the%20note%20tree.html">Notebooks and the note tree</a>: the <code>.burl</code> file, the parts of the window, creating and organizing notes, undo, archive, stable ids and history.</li>
+<li><a href="4-Writing%20in%20a%20note.html">Writing in a note</a>: the body editor, markdown, rich text, tables, multiple carets.</li>
+<li><a href="5-Links%2C%20embeds%20and%20citations.html">Links, embeds and citations</a>: wiki links, backlinks, embedding one note or line in another.</li>
+<li><a href="6-Attachments%20and%20pictures.html">Attachments and pictures</a>: attaching files to notes and showing images inline.</li>
+<li><a href="7-Search.html">Search</a>: find in a note, find a note, the search drawer and its filters.</li>
+<li><a href="8-Tasks.html">Tasks</a>: todo.txt notes, the notebook-wide task list, matrix and calendar views.</li>
+<li><a href="9-Recipes%20and%20templates.html">Recipes and templates</a>: steps burl runs for you, and making a note from a template.</li>
+<li><a href="10-Remarks%20and%20questions.html">Remarks and questions</a>: comments on lines, questions and answers, and the record of edits.</li>
+<li><a href="11-Export%2C%20copies%20and%20sync.html">Export, copies and sync</a>: HTML, Markdown and SQL export, sharing a notebook, serving several at once with the router, the phone app, importing and merging a copy.</li>
+<li><a href="12-AI%20assistants.html">AI assistants</a>: letting an assistant read and write a notebook.</li>
+<li><a href="13-Settings%20and%20command%20line.html">Settings and command line</a>: fonts, themes, files burl keeps, and command-line options.</li>
+<li><a href="14-Keyboard.html">Keyboard</a>: every shortcut.</li>
+</ul>
+</article>
+<nav class="burl-children"><h2>Contains</h2>
+<ul>
+<li><a href="3-Notebooks%20and%20the%20note%20tree.html">Notebooks and the note tree</a></li>
+<li><a href="4-Writing%20in%20a%20note.html">Writing in a note</a></li>
+<li><a href="5-Links%2C%20embeds%20and%20citations.html">Links, embeds and citations</a></li>
+<li><a href="6-Attachments%20and%20pictures.html">Attachments and pictures</a></li>
+<li><a href="7-Search.html">Search</a></li>
+<li><a href="8-Tasks.html">Tasks</a></li>
+<li><a href="9-Recipes%20and%20templates.html">Recipes and templates</a></li>
+<li><a href="10-Remarks%20and%20questions.html">Remarks and questions</a></li>
+<li><a href="11-Export%2C%20copies%20and%20sync.html">Export, copies and sync</a></li>
+<li><a href="12-AI%20assistants.html">AI assistants</a></li>
+<li><a href="13-Settings%20and%20command%20line.html">Settings and command line</a></li>
+<li><a href="14-Keyboard.html">Keyboard</a></li>
+</ul>
+</nav>
+</body>
+</html>

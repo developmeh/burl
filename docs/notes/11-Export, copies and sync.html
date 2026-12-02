@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Export, copies and sync</title>
+<style>
+:root { color-scheme: light dark; --fg: #1a1a1a; --bg: #fdfdfc;
+        --muted: #6a6a6a; --rule: #e0e0dc; --accent: #2b5f8f;
+        --code-bg: #f2f2ef; }
+@media (prefers-color-scheme: dark) {
+  :root { --fg: #e6e6e3; --bg: #1c1c1b; --muted: #9a9a95;
+          --rule: #3a3a38; --accent: #79b0e0; --code-bg: #262625; }
+}
+* { box-sizing: border-box; }
+body { margin: 0 auto; padding: 2rem 1.25rem 4rem; max-width: 44rem;
+       background: var(--bg); color: var(--fg); line-height: 1.6;
+       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+                    Roboto, "Helvetica Neue", Arial, sans-serif; }
+h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 1rem; }
+h2 { font-size: 1.2rem; margin: 2rem 0 0.5rem; }
+h3, h4, h5, h6 { font-size: 1rem; margin: 1.5rem 0 0.5rem; }
+a { color: var(--accent); }
+.burl-nav, .burl-meta { color: var(--muted); font-size: 0.85rem;
+                        margin: 0 0 1.5rem; }
+.burl-nav a { color: var(--muted); }
+.burl-body { border-top: 1px solid var(--rule); padding-top: 1.25rem; }
+.burl-children { border-top: 1px solid var(--rule); margin-top: 2.5rem; }
+.burl-children h2 { font-size: 0.85rem; text-transform: uppercase;
+                    letter-spacing: 0.08em; color: var(--muted); }
+.burl-tree { padding-left: 1.1rem; }
+.burl-tree ul { padding-left: 1.1rem; }
+.burl-tree li { margin: 0.15rem 0; }
+.burl-empty { color: var(--muted); font-style: italic; }
+.burl-error { color: #b3261e; }
+.burl-login input { font: inherit; font-size: 1.4rem; letter-spacing: 0.2em;
+                    padding: 0.4rem 0.6rem; width: 8rem; }
+.burl-login button { font: inherit; padding: 0.4rem 1rem; margin-left: 0.5rem; }
+.burl-attachments { border-top: 1px solid var(--rule); margin-top: 2.5rem; }
+.burl-attachments h2 { font-size: 0.85rem; text-transform: uppercase;
+                       letter-spacing: 0.08em; color: var(--muted); }
+pre, code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
+            "DejaVu Sans Mono", monospace; font-size: 0.9em; }
+pre { background: var(--code-bg); padding: 0.75rem 1rem; overflow-x: auto;
+      border-radius: 3px; }
+code { background: var(--code-bg); padding: 0.1em 0.3em; border-radius: 3px; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 1rem 0; padding-left: 1rem;
+             border-left: 3px solid var(--rule); color: var(--muted); }
+table { border-collapse: collapse; margin: 1rem 0; }
+th, td { border: 1px solid var(--rule); padding: 0.35rem 0.6rem;
+         text-align: left; }
+img { max-width: 100%; }
+/* A question card (BUG EXPORTKINDS, html_export_questions.cr), drawn as
+   burl-ui draws a question: .burl-question wraps it; its heading holds
+   .burl-question-kind, the grey "pick one · answered" tag; the
+   options are .burl-question-options, each led by .burl-question-mark,
+   ( ) (o) [ ] [x]; .burl-question-chosen is a ticked option in full
+   ink while the rest are muted; .burl-question-field is a short-answer
+   field, underlined, holding its answer once filled. */
+.burl-question { margin: 1.75rem 0; }
+.burl-question > h1, .burl-question > h2, .burl-question > h3,
+.burl-question > h4, .burl-question > h5, .burl-question > h6
+  { color: var(--accent); margin-bottom: 0.6rem; }
+.burl-question-kind { font-size: 0.75rem; font-weight: normal;
+                      color: var(--muted); margin-left: 0.6rem;
+                      white-space: nowrap; }
+.burl-question-options { list-style: none; padding: 0; margin: 0; }
+.burl-question-options li { margin: 0.25rem 0; padding-left: 2.1rem;
+                            text-indent: -2.1rem; color: var(--muted); }
+.burl-question-options li.burl-question-chosen { color: var(--fg); }
+.burl-question-mark { font-family: ui-monospace, monospace;
+                      color: var(--accent); margin-right: 0.5rem; }
+.burl-question-field { display: inline-block; min-width: 12rem;
+                       border-bottom: 1px solid var(--muted);
+                       text-indent: 0; }
+/* A todo.txt note (BUG EXPORTKINDS, html_export_todo.cr), drawn as
+   burl-ui's reading view draws it, in burl's own theme colours:
+   .burl-todo is the list; .burl-todo-mark the [ ] or [x];
+   .burl-todo-priority the (A); .burl-todo-project, .burl-todo-context
+   and .burl-todo-pair the tokens burl colours; .burl-todo-done a done
+   task, muted throughout; .burl-todo-gap a blank line. */
+.burl-todo { list-style: none; padding: 0; margin: 0; --todo-ink: #505050;
+             --todo-muted: #828282; --todo-marker: #0052ac;
+             --todo-strong: #be2137; --todo-link: #0079f1;
+             --todo-qualifier: #0052ac; --todo-code: #00752c; }
+@media (prefers-color-scheme: dark) {
+  .burl-todo { --todo-ink: #e6e6e3; --todo-muted: #9a9a95;
+               --todo-marker: #79b0e0; --todo-strong: #ef7d8c;
+               --todo-link: #79b0e0; --todo-qualifier: #9ec5f0;
+               --todo-code: #7fcf95; }
+}
+.burl-todo li { margin: 0.2rem 0; padding-left: 2.1rem;
+                text-indent: -2.1rem; color: var(--todo-ink); }
+.burl-todo li.burl-todo-done, .burl-todo li.burl-todo-done * { color: var(--todo-muted); }
+.burl-todo-mark { font-family: ui-monospace, monospace; color: var(--todo-marker); }
+.burl-todo-priority { color: var(--todo-strong); }
+.burl-todo-project, .burl-todo a { color: var(--todo-link); }
+.burl-todo-context { color: var(--todo-qualifier); }
+.burl-todo-pair { color: var(--todo-code); }
+</style>
+</head>
+<body>
+<nav class="burl-nav"><a href="../index.html">index</a> / <a href="2-Guide.html">Guide</a></nav>
+<h1>Export, copies and sync</h1>
+<article class="burl-body">
+<p><a href="2-Guide.html">Guide</a></p>
+<p>How to get notes out of burl, hand a copy of a notebook to another machine, and bring changes back. For people using the desktop app; the command-line equivalents are noted where they exist.</p>
+<h2>Export</h2>
+<p>Menu F10 offers three exports (SQL, Markdown, and a copy without attachments) and <strong>Publish HTML...</strong>, each into a file or folder you choose. The window stays usable while it runs and the footer shows &quot;exporting...&quot;.</p>
+<ul>
+<li><strong>Export SQL...</strong> writes the whole notebook as an SQL script.</li>
+<li><strong>Export Markdown...</strong> writes every note as its own file in its own format: <code>.md</code> for markdown, <code>.txt</code> for plain and todo.txt, a code note's own extension. The tree becomes folders: a note with children or attachments is a folder holding its own file, with its attachments beside it. A <code>[[link]]</code> becomes a relative markdown link.</li>
+<li><strong>Without attachments...</strong> writes a smaller <code>.burl</code> that keeps each attachment's name and size but not its contents. The original is untouched.</li>
+<li><strong>Publish HTML...</strong> writes a static site (<code>index.html</code> plus a page per note), drawn as burl draws your notes. The chooser asks for relative or absolute links. Command line: <code>burl-backend publish-html</code>.</li>
+</ul>
+<p>Attachments missing from such a copy show as &quot;absent&quot; in the ATTACHMENTS section. <code>burl-backend rehydrate</code> fetches them back from a host that has them; there is no menu entry for that.</p>
+<h2>Hand a copy to another machine</h2>
+<p>To open your notebook on a second computer, choose menu F10 &gt; <strong>Serve</strong>, which opens the &quot;Serve, pull or send&quot; panel. <strong>Start</strong> shares a frozen copy of the open notebook. The panel shows an address, a fingerprint and a six-digit code that changes every 30 seconds. The other computer needs the address and the current code.</p>
+<ul>
+<li>By default only this computer can connect. Tick &quot;Allow connections from other devices on this network (LAN)&quot; to let others connect. Serving that way also announces the notebook's name on the network, as the next section describes.</li>
+<li>Tick &quot;Let other devices send changes back&quot; to allow upload; otherwise the host is read-only.</li>
+<li>A browser that opens the address gets a sign-in page asking for the code. After signing in it can download the notebook, hand it to its own burl with <strong>Import into my burl</strong> (burl asks before merging anything), or upload a copy back. Upload is refused unless sending changes back is ticked. Another burl can send a notebook back from its own Serve panel, as Send to a host describes.</li>
+</ul>
+<p>The fingerprint the panel shows belongs to this computer's serve key. burl creates the key the first time you serve and reuses it every time after. A computer that pulls from yours remembers the fingerprint, and refuses a later pull if it changes. The transfer is not encrypted, and anyone who sees the code can fetch the notebook. The command line equivalent is <code>burl-backend serve</code>. At a terminal it prints each new code as it changes. Run anywhere else, such as from a systemd unit, it prints no codes, because anyone who can read that output could use them. Run <code>burl-backend code</code> to see the current code, or add <code>--print-code</code> to print them anyway.</p>
+<h3>What serving on the network announces</h3>
+<p>While burl serves with the LAN box ticked, it announces itself with mDNS, the way printers are found on a network. Other burls then show it in their &quot;On this network&quot; list, described below. Anyone on the same local network can see:</p>
+<ul>
+<li>the notebook's file name and this computer's name, such as &quot;notes on nixos&quot;;</li>
+<li>the address and port it serves on;</li>
+<li>the fingerprint of this computer's serve key.</li>
+</ul>
+<p>The notes themselves and the code are never announced. Routers do not forward the announcement, and burl answers a question for it only from a computer on your local network: a computer that reaches yours across a router or over a VPN gets no answer. Two setups count as local anyway. A virtual network that behaves like a LAN, such as ZeroTier, is local to burl, and a router set to relay mDNS between networks passes on questions from every network it relays.</p>
+<p>When you click <strong>Stop</strong>, burl tells the network it has stopped, and other burls with the list open drop your notebook from it about a second later. Opening another notebook or quitting burl stops serving the same way. If burl stops without telling the network, for instance because it crashed, other lists mark it <strong>not answering</strong> within about 40 seconds instead.</p>
+<p>If your computer's address changes while burl serves, as when a laptop joins another Wi-Fi network or a dock, burl announces the new address within about 5 seconds, and other lists show your notebook at it. While your computer has no network, burl announces nothing, and starts again when the network returns.</p>
+<p>If the LAN box is unticked, or you never serve, burl announces nothing. No setting serves on the network without announcing. On a shared or public network, leave the LAN box unticked: the transfer is not encrypted, and ticking it also tells everyone on the network the notebook's name.</p>
+<h2>Pull from a host</h2>
+<p>In the same panel, type the host's address and code and click <strong>Pull</strong>, then <strong>Fetch</strong>. The copy is downloaded and the import preview opens. Instead of typing the address, you can pick the host from the list under the code field.</p>
+<h3>The &quot;On this network&quot; list</h3>
+<p><img src="11-files/serve-on-this-network.png" alt="The Serve, pull or send panel with nothing typed yet. Under the address and code fields, the On this network list reads &quot;next look in 12 s&quot; beside a Look again button, and lists three rows: &quot;burl on pauls-mbp (Qm9u)&quot;, &quot;notes on nixos (ab12)&quot; and &quot;notes on nixos (c7E0)&quot;, each with its address and port 7373 below it and the tags LAN and unverified at the right." /></p>
+<p><strong>On this network</strong> lists the burls announcing on your network. It also lists each host you have pulled from before, if the host answers when burl tries it. A row such as &quot;notes on nixos (ab12)&quot; gives the notebook's file name, the computer's name, and the first four characters of its serve key's fingerprint. The line under it is the address and port. The list asks the network over and over while it is open, and each round of asking is called a look.</p>
+<p>The tags at the right say where a row came from, and whether it still answers:</p>
+<ul>
+<li><strong>LAN</strong>: it was heard announcing on this network.</li>
+<li><strong>recent host</strong>: you have pulled from it before. burl contacts each of these directly at its address, so it finds them even over a VPN, which announcements do not cross. Unless it is also heard on the LAN, its name is the one it had at your last pull, and the line under it says when, such as &quot;name from last pull, 2 days ago&quot;. If you typed its address, the address is its name. A recent host that stops serving stays listed and turns <strong>not answering</strong>.</li>
+<li><strong>not answering</strong>: it did not answer the last two looks. This tag replaces the others.</li>
+</ul>
+<p>The other rows are also tagged <strong>unverified</strong>, except the one you are pulling from or sending to, which shows <strong>pulling</strong> or <strong>sending</strong>. A row is unverified because any computer on the network can announce any name. In the picture, the two &quot;notes on nixos&quot; rows have different fingerprints, ab12 and c7E0, so they are two different computers. A row tells you only that a burl claims that name. The code is still what lets you pull, so read it off the other computer's screen or get it from the person whose notebook it is.</p>
+<p>Click a row and burl fills in its address and moves the cursor to the code field. Type the code, then click <strong>Pull</strong> and <strong>Fetch</strong> as usual. While a fetch runs, rows ignore clicks. burl hides any row that carries this computer's own serve key, so your own server is not listed.</p>
+<p>A look lasts 3 seconds. The first starts when the panel opens, and another starts 15 seconds after each one ends. <strong>Look again</strong> starts one now, and is grayed out while one is running. While the panel is open, burl listens on UDP port 5353 for announcements and connects to each recent host to see whether it is still there. When the panel closes, it stops listening and starts no new connections.</p>
+<p>When a look finds nothing, the list shows one of three reasons:</p>
+<ul>
+<li>&quot;This machine cannot ask the network.&quot; This computer cannot send the question onto the local network, which is expected when a VPN such as WiFiman carries its traffic. Type the address instead.</li>
+<li>&quot;Inbound mDNS is filtered on this machine.&quot; Answers cannot reach this computer, usually because a firewall drops UDP port 5353. Allow that port, or type the address.</li>
+<li>&quot;Nothing is serving on this network.&quot; The question went out, and no burl answered within 3 seconds.</li>
+</ul>
+<p>Under each reason, the list says how many recent hosts it tried and that none answered, or, if you have never pulled, that there are none to try yet.</p>
+<p>burl keeps the hosts you have pulled from in a file called <code>recent_hosts</code>, in burl's settings folder (see <a href="13-Settings%20and%20command%20line.html">Settings and the command line</a>). It is updated each time a pull finishes. Delete the file to forget them.</p>
+<h2>Send to a host</h2>
+<p>To send the open notebook to a computer that is serving, use the same panel. Type the host's address and code, or pick the host from the list, and click <strong>Send</strong>. burl first asks the host what history the two notebooks share. Nothing is sent to a host that shares none. The panel then shows the host's fingerprint and what will be sent, and the button reads <strong>Send now</strong>. While the copy uploads, the panel counts what has gone, and Start and Pull wait.</p>
+<p>The host merges what arrives straight away. Changes that do not conflict land in its notebook. A line changed on both sides keeps the host's text and waits in the host's conflicts list, and the panel says how many are waiting. A fork is the usual thing to send home this way.</p>
+<p>The host must be serving with &quot;Let other devices send changes back&quot; ticked; otherwise it refuses, and the panel says what to tick on that computer. If nothing answers at the address, nothing is sent, and the panel names the route that needs no network: copy the file to that computer and use <strong>Import from a copy...</strong> there. Command line: <code>burl-backend send</code>.</p>
+<h2>Serve several notebooks from one place: the router</h2>
+<p>Serve shares the notebook that is open. To keep several notebooks available to your phone and other computers all the time, without a window open on each, attach them to the router: one background service that serves every attached notebook on one port (7374), each at its own address, <code>/n/</code> and the notebook's name, and each with its own six-digit code. The code for one notebook opens no other. The command line is <code>burl-backend router</code>; the router window and, on a Mac, the second app <strong>burl router</strong> manage it without typing.</p>
+<p><strong>Open port 7374 in the firewall</strong> of the computer that runs the router, or a phone on your network gets &quot;No answer&quot; and nothing is sent. Plain <code>serve</code> uses port 7373, so a firewall rule that lets <code>serve</code> through does not cover the router. On NixOS, add the port to <code>/etc/nixos/configuration.nix</code> and rebuild:</p>
+<pre><code>networking.firewall.allowedTCPPorts = [ 7374 ];
+</code></pre>
+<p>Other firewalls need the same rule for TCP port 7374.</p>
+<p><strong>The router window</strong> is <code>burl-router</code>. It comes in the Linux tarball and in the Nix package, beside <code>burl-ui</code>. It lists the attached notebooks and their state, and its header says where the service listens, who can reach it and for how long it has been up.</p>
+<p>On Linux the window is in your applications menu as <strong>burl router</strong>, with burl's icon: <code>install.sh</code> and <code>burl-register-desktop</code> add it beside burl's own entry, and <code>install.sh --uninstall</code> takes it out. With Nix, <code>nix run 'git+https://git.sr.ht/~ninjapanzer/burl#install-router'</code> adds only the router's entry, pointing at a link Nix keeps and does not collect; run it again after an upgrade. A new entry that appears after <code>nix profile upgrade</code> may not show in your desktop's panel or applications menu until you log out and back in, or restart the panel (on Budgie, <code>budgie-panel --replace</code>). The entry only opens the window: it does not start the service at login. For that, run the service as a systemd user unit (<code>homeManagerModules.burl-router</code> sets one up).</p>
+<ul>
+<li><strong>Attach a notebook...</strong> asks for the notebook's file and the name it goes by in the address. Type or paste the path, or press <strong>Choose...</strong> to browse for it: the list shows folders and notebook files, and picking a file fills in the path and the name. The name follows the file's name until you edit it. If the service says no, its sentence stays in the form.</li>
+<li><strong>Detach...</strong> asks first, for the row you selected. Its address stops answering at once, and the router forgets the notebook and its code. The file is not changed, and the keys of phones already paired stay in it, so attach it again, here or on another router, and those phones sign in without a code.</li>
+<li><strong>Receiving</strong> is on the page you open from a notebook's row with <strong>Pairings...</strong>, beside its code. It is a box, &quot;Let other devices send changes back&quot;, and it is off until you tick it: with it off, a phone can fetch the notebook but not send changes to it. Each notebook has its own box, and the router saves the choice and serves the notebook again with it. Command line: <code>burl-backend router receive NAME on|off</code>, which edits the saved list when no router is running. Changes that cannot merge are not decided here. They wait in the notebook until you open it in burl, and the page says how many are waiting. A phone can always ask for a fork of a note, to add a notebook, with no box for it.</li>
+<li><strong>Held forks...</strong>, on the same page, lists the forks that notebook holds for phones, newest first, each with <strong>Forget</strong>. It is the Held forks window of burl-ui, for a notebook the router serves. Forgetting asks first, because it cannot be undone.</li>
+<li><strong>Copy address</strong> puts the selected notebook's address on the clipboard: by the machine's name when the service listens on every interface, by <code>127.0.0.1</code> when it does not.</li>
+<li><strong>Start the service now</strong> appears when nothing answers. It starts <code>burl-backend router</code> and says when that did not work.</li>
+<li><strong>Who can reach this router</strong> is a box, &quot;Allow connections from other devices on this network (LAN)&quot;. Off, only this computer reaches the router and nothing is announced on the network. Ticking it saves the choice, and a running service only takes it up when it restarts, so the window says so and offers <strong>Restart the service</strong>: it stops the service, gives a supervisor (a systemd or launchd unit) two seconds to bring it back, and otherwise starts it itself, with the router's default settings. Command line: <code>burl-backend router lan on|off|status</code>.</li>
+</ul>
+<p><strong>On a Mac</strong>, the zip carries <strong>burl router.app</strong> beside burl.app, with an icon in the menu bar. Its menu opens the router window and starts or stops the service. <strong>Start at login</strong> is off until you tick it; ticking it installs two launch agents, and unticking removes them. <strong>Quit burl router</strong> stops the service too, and it stays stopped. INSTALL.txt in the zip says how to install it.</p>
+<p>A router that runs without a window cannot show a pairing request, so pair a phone from a terminal as yourself: <code>burl-backend router pairs</code> lists the requests, and <code>accept</code> and <code>refuse</code> answer them. A pairing belongs to one notebook: a phone paired with one notebook of the router is not paired with the others, and is paired again for each. The router also compacts a notebook it serves when it stops, or when <code>burl-backend router compact</code> asks. Every command is in burl-backend(1).</p>
+<p>To share one note and what belongs with it, rather than the whole notebook, right-click the note and choose <strong>Fork...</strong>. The dialog lists what goes in the fork, with a count beside each box: the note's children, the notes it links to, the notes that link to it, and this notebook's guidance for the note, including what the notes above it say. It names the notes before anything is written. <strong>Fork</strong> writes a new <code>.burl</code> holding only those notes. The window stays on this notebook, and the footer names the file and how many notes it holds.</p>
+<p>In the fork, notes that came only because they are linked sit in a folder note, <strong>Linked from home</strong>. Files attached to those notes go with them; a shortcut to a file elsewhere on this computer does not. A link to a note that was left out stays in the text and shows as missing. The guidance sits on the fork's top note, where GUIDANCE marks it &quot;from home, read-only&quot;, and it cannot be edited there. No other note is in the file, including in its history. This notebook keeps a record of the fork, so the file can come back later with <strong>Import from a copy...</strong>, below. Command line: <code>burl-backend fork</code>.</p>
+<h2>Forks held for a phone</h2>
+<p>A serve started with <code>--forks=true</code> makes a fork when a phone asks for one, and this notebook keeps it until the phone's next sync retires it. A phone that lost its copy leaves one behind. Menu F10 &gt; <strong>Held forks...</strong> lists them, newest first, with the note, when it was served, whether it came back, and how much space forgetting it would free. <strong>Forget</strong> asks first and cannot be undone; a phone that still holds the copy can still send its changes home and pull a new fork. Command line: <code>burl-backend forks</code> and <code>burl-backend forget</code>.</p>
+<h2>The phone app</h2>
+<p>The Android app reads a notebook that a computer serves, with the notebook's own copy on the phone. Install it from the release page (the release notes say how), and serve the notebook from burl's Serve panel or from the router above.</p>
+<ul>
+<li><strong>Add and pair with one code.</strong> In the app, <strong>Add a notebook</strong> lists what your network serves. Type the six digits Serve shows (they change every 30 seconds), and the app adds the notebook and asks home to pair in the same step; home shows the phone's name and five words, and you press <strong>Accept</strong> there. After that, Sync asks for no code.</li>
+<li><strong>A pairing belongs to one notebook of one home.</strong> The phone keeps each one, and removing a notebook from the phone keeps its pairing, so adding that notebook again needs no Accept. <strong>This phone</strong> lists the kept pairings, with <strong>Forget</strong> on one no notebook uses; home still lists the phone until you remove it there. A pairing made before this release is not accepted: pair again.</li>
+<li><strong>A picture opens full screen.</strong> Tap a picture or a diagram in a note. At fit size, swipe to page through the note's pictures; double-tap to zoom in on that spot and double-tap again to fit. A picture that is also a link opens the viewer, and its link moves to the long-press sheet.</li>
+<li><strong>The drawer opens on the note you are in.</strong> <strong>Collapse all</strong> folds the tree, <strong>Show current</strong> opens the notes above the open one, and a <strong>You are here</strong> strip names its whole path. A note's page shows the whole path too, each part a link.</li>
+<li><strong>A sync keeps going when you leave.</strong> Tap <strong>Sync</strong> and it carries on with the screen off or with another app in front, as a task Android keeps alive. While it runs, a notification reads &quot;Syncing&quot; and the notebook's name, says what the sync is doing, and has a bar and <strong>Cancel</strong>. The first time you sync, burl first explains on a sheet (&quot;Let burl show sync progress?&quot;, <strong>Not now</strong> or <strong>Continue</strong>), then Android asks for its notification permission. When the sync ends and burl is not in front, the notification becomes the result (&quot;Synced&quot;, then &quot;Up to date&quot; or how many answers merged, or that a conflict waits at home); tap it to see that sync's entry.</li>
+<li><strong>Cancel stops it.</strong> <strong>Cancel</strong> is on burl's own strip and on the notification, which works from the lock screen. The sync stops at its next progress report, the notification turns into &quot;Sync canceled&quot; (or goes away if burl is in front), and the chip reads &quot;canceled&quot; beside home's name until a sync gets through. Whatever home had already taken stays taken, and this copy stays as it was.</li>
+<li><strong>Android can stop a sync.</strong> If Android ends it, the notification says &quot;Sync stopped by Android&quot; with <strong>Sync again</strong>, the chip reads &quot;stopped&quot;, and nothing retries on its own. Android does not cut off a sync that keeps reporting progress, so this is rare; it was not seen in a 24-minute sync with the screen off.</li>
+<li><strong>Without the notification, the sync still runs.</strong> If you tap <strong>Not now</strong> or deny the permission, a sync still runs, with no notification, and the strip says &quot;Keeps running only while burl is open.&quot; Allow it in Android's settings for burl if you want to see a sync that runs in the background.</li>
+<li><strong>Sync history.</strong> The drawer's <strong>Sync history</strong> row, above <strong>This phone</strong>, shows the last sync; open it for this notebook's last 200 syncs, newest first, each with its time, what happened (synced, already current, no answer, canceled, stopped by Android, or why home did not take it) and, for a sync nobody watched, &quot;screen off&quot;. Tap one for its sheet: how long it took, and the notes that changed, each by its title then. The result notification and the snackbar's <strong>See what</strong> open the same sheet.</li>
+</ul>
+<p>Upgrade home before the phone: a home on the older notebook format refuses a copy from a phone that has the newer one. A Sync that is running keeps going when the screen rotates.</p>
+<h2>Bring changes back</h2>
+<p>Menu F10 &gt; <strong>Import from a copy...</strong> and choose a copy of this notebook (one made with <strong>Save as...</strong>, one pulled from a host, or a plain file copy). A preview shows what would change. Nothing merges until you click <strong>Apply</strong>. Changes that cannot be combined are queued; menu F10 &gt; <strong>Resolve conflicts (N)</strong> lets you pick <strong>Keep mine</strong>, <strong>Take theirs</strong>, or edit the text. There is no &quot;keep both&quot; option. A merge keeps the Archive whole: a note that ends up inside it, under a folder either side archived, comes in read-only with that folder, and a note one side moved out of an archived folder stays editable where it was moved. Without the window, <code>burl-backend merge</code> applies the copy and <code>burl-backend resolve</code> takes <code>mine</code> or <code>theirs</code> for each queued conflict.</p>
+<p>Attachments merge like text. A file added in one copy arrives in the other, and a file deleted in one copy is deleted in the second, unless that copy changed the file. The preview counts them, in a line such as &quot;1 attachment, 51 B&quot;. When both copies attached different files under one name, your file stays and the conflict is queued with both sides: <strong>Keep mine</strong> drops the other file and <strong>Take theirs</strong> puts it in place.</p>
+<p>When both copies of a <a href="8-Tasks.html">board</a> moved cards between its lanes, each copy's moves land. A card that both copies moved, to different lanes, stays in your lane for now and the conflict is queued: <strong>Resolve conflicts (N)</strong> names the card and its lanes, and <strong>Keep in</strong> a lane puts it at the end of that lane without changing anything else on the board. When one copy removed a table column that the other copy wrote in, the conflict panel asks before that column's text goes, row by row.</p>
+<p>The preview also lists what the copy brings about who is linked. A line such as &quot;1 link statement(s)&quot; counts the copy's halves of a machine link, and a row <code>link  studio-mac: half arrived, yours not signed</code> names each. A row <code>revoked  laptop-2: key ended by studio-mac</code> is a machine whose key the copy ends, and <code>revoked  this machine: key ended by studio-mac</code> is this machine's own key. Apply takes the whole copy, so Cancel is how to look before deciding. A half that arrives for a key already ended is listed as <code>kept  laptop-2: its half ignored, key ended here</code> and counts for nothing. &quot;N run record(s)&quot; counts the scheduled-recipe runs the copy carries. See <a href="13-Settings%20and%20command%20line.html">Link your machines, and end one's key</a> and <a href="9-Recipes%20and%20templates.html">Run a recipe on a schedule</a>.</p>
+<p>Step by step: <a href="https://git.sr.ht/~ninjapanzer/burl/tree/v1.80.2/item/docs/how-to/reintegrate-a-copy.md">Reintegrate a copy</a>.</p>
+<p>A copy is matched to your notebook by stable ids, and the merge needs a shared earlier state; see <a href="3-Notebooks%20and%20the%20note%20tree.html">stable ids and history</a>.</p>
+<h2>Questions this page answers</h2>
+<ul>
+<li>How do I export my notes to markdown, HTML or SQL?</li>
+<li>How do I make a smaller copy without attachments?</li>
+<li>How do I share one note and its children, without the rest of the notebook?</li>
+<li>How do I share a notebook with my other computer?</li>
+<li>How do I send a fork home without carrying the file?</li>
+<li>How do I serve several notebooks at once, and keep serving them?</li>
+<li>How do I let my phone reach the router, and how do I stop it?</li>
+<li>Where do the router window and the Mac menu bar item come from?</li>
+<li>Why does Send say nothing was sent?</li>
+<li>What is the six-digit code in the Serve panel?</li>
+<li>How do I find a burl on my network without typing its address?</li>
+<li>Why is every row in &quot;On this network&quot; marked unverified?</li>
+<li>What does burl announce when I serve on the network, and how do I serve without announcing?</li>
+<li>Why does the list say &quot;Nothing is serving on this network&quot;?</li>
+<li>How do I make burl forget the hosts I have pulled from?</li>
+<li>How do I merge changes from a copy back in?</li>
+<li>What does &quot;N conflicts&quot; in the footer mean?</li>
+</ul>
+</article>
+</body>
+</html>

@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tasks</title>
+<style>
+:root { color-scheme: light dark; --fg: #1a1a1a; --bg: #fdfdfc;
+        --muted: #6a6a6a; --rule: #e0e0dc; --accent: #2b5f8f;
+        --code-bg: #f2f2ef; }
+@media (prefers-color-scheme: dark) {
+  :root { --fg: #e6e6e3; --bg: #1c1c1b; --muted: #9a9a95;
+          --rule: #3a3a38; --accent: #79b0e0; --code-bg: #262625; }
+}
+* { box-sizing: border-box; }
+body { margin: 0 auto; padding: 2rem 1.25rem 4rem; max-width: 44rem;
+       background: var(--bg); color: var(--fg); line-height: 1.6;
+       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+                    Roboto, "Helvetica Neue", Arial, sans-serif; }
+h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 1rem; }
+h2 { font-size: 1.2rem; margin: 2rem 0 0.5rem; }
+h3, h4, h5, h6 { font-size: 1rem; margin: 1.5rem 0 0.5rem; }
+a { color: var(--accent); }
+.burl-nav, .burl-meta { color: var(--muted); font-size: 0.85rem;
+                        margin: 0 0 1.5rem; }
+.burl-nav a { color: var(--muted); }
+.burl-body { border-top: 1px solid var(--rule); padding-top: 1.25rem; }
+.burl-children { border-top: 1px solid var(--rule); margin-top: 2.5rem; }
+.burl-children h2 { font-size: 0.85rem; text-transform: uppercase;
+                    letter-spacing: 0.08em; color: var(--muted); }
+.burl-tree { padding-left: 1.1rem; }
+.burl-tree ul { padding-left: 1.1rem; }
+.burl-tree li { margin: 0.15rem 0; }
+.burl-empty { color: var(--muted); font-style: italic; }
+.burl-error { color: #b3261e; }
+.burl-login input { font: inherit; font-size: 1.4rem; letter-spacing: 0.2em;
+                    padding: 0.4rem 0.6rem; width: 8rem; }
+.burl-login button { font: inherit; padding: 0.4rem 1rem; margin-left: 0.5rem; }
+.burl-attachments { border-top: 1px solid var(--rule); margin-top: 2.5rem; }
+.burl-attachments h2 { font-size: 0.85rem; text-transform: uppercase;
+                       letter-spacing: 0.08em; color: var(--muted); }
+pre, code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
+            "DejaVu Sans Mono", monospace; font-size: 0.9em; }
+pre { background: var(--code-bg); padding: 0.75rem 1rem; overflow-x: auto;
+      border-radius: 3px; }
+code { background: var(--code-bg); padding: 0.1em 0.3em; border-radius: 3px; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 1rem 0; padding-left: 1rem;
+             border-left: 3px solid var(--rule); color: var(--muted); }
+table { border-collapse: collapse; margin: 1rem 0; }
+th, td { border: 1px solid var(--rule); padding: 0.35rem 0.6rem;
+         text-align: left; }
+img { max-width: 100%; }
+/* A question card (BUG EXPORTKINDS, html_export_questions.cr), drawn as
+   burl-ui draws a question: .burl-question wraps it; its heading holds
+   .burl-question-kind, the grey "pick one · answered" tag; the
+   options are .burl-question-options, each led by .burl-question-mark,
+   ( ) (o) [ ] [x]; .burl-question-chosen is a ticked option in full
+   ink while the rest are muted; .burl-question-field is a short-answer
+   field, underlined, holding its answer once filled. */
+.burl-question { margin: 1.75rem 0; }
+.burl-question > h1, .burl-question > h2, .burl-question > h3,
+.burl-question > h4, .burl-question > h5, .burl-question > h6
+  { color: var(--accent); margin-bottom: 0.6rem; }
+.burl-question-kind { font-size: 0.75rem; font-weight: normal;
+                      color: var(--muted); margin-left: 0.6rem;
+                      white-space: nowrap; }
+.burl-question-options { list-style: none; padding: 0; margin: 0; }
+.burl-question-options li { margin: 0.25rem 0; padding-left: 2.1rem;
+                            text-indent: -2.1rem; color: var(--muted); }
+.burl-question-options li.burl-question-chosen { color: var(--fg); }
+.burl-question-mark { font-family: ui-monospace, monospace;
+                      color: var(--accent); margin-right: 0.5rem; }
+.burl-question-field { display: inline-block; min-width: 12rem;
+                       border-bottom: 1px solid var(--muted);
+                       text-indent: 0; }
+/* A todo.txt note (BUG EXPORTKINDS, html_export_todo.cr), drawn as
+   burl-ui's reading view draws it, in burl's own theme colours:
+   .burl-todo is the list; .burl-todo-mark the [ ] or [x];
+   .burl-todo-priority the (A); .burl-todo-project, .burl-todo-context
+   and .burl-todo-pair the tokens burl colours; .burl-todo-done a done
+   task, muted throughout; .burl-todo-gap a blank line. */
+.burl-todo { list-style: none; padding: 0; margin: 0; --todo-ink: #505050;
+             --todo-muted: #828282; --todo-marker: #0052ac;
+             --todo-strong: #be2137; --todo-link: #0079f1;
+             --todo-qualifier: #0052ac; --todo-code: #00752c; }
+@media (prefers-color-scheme: dark) {
+  .burl-todo { --todo-ink: #e6e6e3; --todo-muted: #9a9a95;
+               --todo-marker: #79b0e0; --todo-strong: #ef7d8c;
+               --todo-link: #79b0e0; --todo-qualifier: #9ec5f0;
+               --todo-code: #7fcf95; }
+}
+.burl-todo li { margin: 0.2rem 0; padding-left: 2.1rem;
+                text-indent: -2.1rem; color: var(--todo-ink); }
+.burl-todo li.burl-todo-done, .burl-todo li.burl-todo-done * { color: var(--todo-muted); }
+.burl-todo-mark { font-family: ui-monospace, monospace; color: var(--todo-marker); }
+.burl-todo-priority { color: var(--todo-strong); }
+.burl-todo-project, .burl-todo a { color: var(--todo-link); }
+.burl-todo-context { color: var(--todo-qualifier); }
+.burl-todo-pair { color: var(--todo-code); }
+</style>
+</head>
+<body>
+<nav class="burl-nav"><a href="../index.html">index</a> / <a href="2-Guide.html">Guide</a></nav>
+<h1>Tasks</h1>
+<article class="burl-body">
+<p><a href="2-Guide.html">Guide</a></p>
+<p>How burl treats tasks: todo.txt notes, checkbox lists in markdown, kanban boards, and the views that gather them. For people who keep to-do lists in a notebook.</p>
+<h2>Write tasks</h2>
+<p>Set a note's format to <strong>todotxt</strong> (right-click it in the tree &gt; Format; the menu spells todo.txt that way). Each line is a task in the standard <a href="https://github.com/todotxt/todo.txt">todo.txt</a> format, for example <code>(A) Pay rent +home @phone due:2026-10-20</code>: <code>(A)</code> is the priority, <code>+home</code> a project, <code>@phone</code> a context, and <code>due:</code> a date. A tag runs to the next space, so <code>@desk,</code> keeps its comma. A leading <code>x</code> marks a task done. Click a task's checkbox to complete it.</p>
+<p>A todo.txt line that has a <code>due:</code> date and links a <a href="9-Recipes%20and%20templates.html">recipe</a> you have accepted runs that recipe when the date comes, and is ticked; with <code>rec:</code> as well it gets its next line. <a href="9-Recipes%20and%20templates.html">Recipes</a> says more.</p>
+<p>In any markdown note, a <code>- [ ]</code> checkbox line is a task too, and it appears in every task list. Clicking its checkbox ticks it.</p>
+<h2>Edit a todo.txt line</h2>
+<p>While you edit a line, the TODO section of the <a href="3-Notebooks%20and%20the%20note%20tree.html">context column</a> offers a priority picker, a due-date picker (a month grid, with <strong>Today</strong> and <strong>(none)</strong> buttons), project and context chips, and key:value pairs. Pressing Enter in the key:value panel commits it.</p>
+<h2>See one note as a matrix or calendar</h2>
+<p>Right-click a todo.txt note &gt; <strong>View</strong> and choose list, matrix or calendar. The context column's <strong>Matrix</strong> / <strong>List</strong> button switches too.</p>
+<ul>
+<li>The <strong>matrix</strong> is an Eisenhower grid of four quadrants. A task lands in one by its <code>ike:</code> tag: <code>ike:do</code>, <code>ike:schedule</code>, <code>ike:delegate</code> or <code>ike:drop</code>. Drag a task between quadrants to retag it.</li>
+<li>The <strong>calendar</strong> places tasks by their <code>due:</code> date.</li>
+</ul>
+<h2>Keep a board</h2>
+<p>A checklist in a markdown note can be drawn as a kanban board. Mark a heading with <code>{board}</code> and it becomes one, in either of two forms:</p>
+<ul>
+<li><strong>Columns as headings.</strong> Under the <code>{board}</code> heading, mark each sub-heading with <code>{swimlane}</code>. Each is a column, named by its words, and the checkboxes under it are its cards.</li>
+<li><strong>Columns as a list.</strong> Write <code>{board: Todo, Doing, Done}</code> on the heading. The checkboxes under it are the cards, and writing <code>col:Doing</code> on a card's line puts it in Doing.</li>
+</ul>
+<p>A bare <code>{board}</code> with no <code>{swimlane}</code> heading under it has no columns yet. burl says so under the heading, and its checkboxes stay an ordinary checklist.</p>
+<p>In the reading view, each column shows its name and how many cards it holds, and each card shows its checkbox and a count of its subtasks. Drag a card to move it within its column or into another. Drag a column by its name to reorder the columns. While a card is being dragged, a <strong>+</strong> target waits after the last column: drop the card there to name a new column with the card in it. Double-click a card to edit its line. A board wider than the pane scrolls sideways, with Shift and the wheel or its scroll bar.</p>
+<p>Every drop writes the note's text and is one undo step. Escape, or releasing off the board, changes nothing. An <a href="12-AI%20assistants.html">assistant</a> can read a board and move its cards too.</p>
+<h2>See every task in the notebook</h2>
+<p>Press Ctrl/Cmd+T (or menu F10 &gt; Tasks). The main pane lists every task from every note. Tab and Shift+Tab step through filters for a single <code>+project</code> or <code>@context</code>. Enter opens the selected task in its note. The matrix and calendar views work here too.</p>
+<p>You can also search tasks: see <a href="7-Search.html">Search</a>.</p>
+<h2>From the command line</h2>
+<p><code>burl-backend tasks FILE.burl</code> prints tasks as JSON lines. See <a href="13-Settings%20and%20command%20line.html">settings and command line</a> and <code>man burl-backend</code> for the filters.</p>
+<h2>Questions this page answers</h2>
+<ul>
+<li>Which format do I use for a to-do list?</li>
+<li>Do markdown checkboxes count as tasks?</li>
+<li>How do I set a due date or priority?</li>
+<li>How do I get a matrix or calendar of my tasks?</li>
+<li>How do I make a kanban board?</li>
+<li>How do I see all tasks across the notebook?</li>
+</ul>
+</article>
+</body>
+</html>

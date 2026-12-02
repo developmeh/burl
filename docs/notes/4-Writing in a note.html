@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Writing in a note</title>
+<style>
+:root { color-scheme: light dark; --fg: #1a1a1a; --bg: #fdfdfc;
+        --muted: #6a6a6a; --rule: #e0e0dc; --accent: #2b5f8f;
+        --code-bg: #f2f2ef; }
+@media (prefers-color-scheme: dark) {
+  :root { --fg: #e6e6e3; --bg: #1c1c1b; --muted: #9a9a95;
+          --rule: #3a3a38; --accent: #79b0e0; --code-bg: #262625; }
+}
+* { box-sizing: border-box; }
+body { margin: 0 auto; padding: 2rem 1.25rem 4rem; max-width: 44rem;
+       background: var(--bg); color: var(--fg); line-height: 1.6;
+       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+                    Roboto, "Helvetica Neue", Arial, sans-serif; }
+h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 1rem; }
+h2 { font-size: 1.2rem; margin: 2rem 0 0.5rem; }
+h3, h4, h5, h6 { font-size: 1rem; margin: 1.5rem 0 0.5rem; }
+a { color: var(--accent); }
+.burl-nav, .burl-meta { color: var(--muted); font-size: 0.85rem;
+                        margin: 0 0 1.5rem; }
+.burl-nav a { color: var(--muted); }
+.burl-body { border-top: 1px solid var(--rule); padding-top: 1.25rem; }
+.burl-children { border-top: 1px solid var(--rule); margin-top: 2.5rem; }
+.burl-children h2 { font-size: 0.85rem; text-transform: uppercase;
+                    letter-spacing: 0.08em; color: var(--muted); }
+.burl-tree { padding-left: 1.1rem; }
+.burl-tree ul { padding-left: 1.1rem; }
+.burl-tree li { margin: 0.15rem 0; }
+.burl-empty { color: var(--muted); font-style: italic; }
+.burl-error { color: #b3261e; }
+.burl-login input { font: inherit; font-size: 1.4rem; letter-spacing: 0.2em;
+                    padding: 0.4rem 0.6rem; width: 8rem; }
+.burl-login button { font: inherit; padding: 0.4rem 1rem; margin-left: 0.5rem; }
+.burl-attachments { border-top: 1px solid var(--rule); margin-top: 2.5rem; }
+.burl-attachments h2 { font-size: 0.85rem; text-transform: uppercase;
+                       letter-spacing: 0.08em; color: var(--muted); }
+pre, code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
+            "DejaVu Sans Mono", monospace; font-size: 0.9em; }
+pre { background: var(--code-bg); padding: 0.75rem 1rem; overflow-x: auto;
+      border-radius: 3px; }
+code { background: var(--code-bg); padding: 0.1em 0.3em; border-radius: 3px; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 1rem 0; padding-left: 1rem;
+             border-left: 3px solid var(--rule); color: var(--muted); }
+table { border-collapse: collapse; margin: 1rem 0; }
+th, td { border: 1px solid var(--rule); padding: 0.35rem 0.6rem;
+         text-align: left; }
+img { max-width: 100%; }
+/* A question card (BUG EXPORTKINDS, html_export_questions.cr), drawn as
+   burl-ui draws a question: .burl-question wraps it; its heading holds
+   .burl-question-kind, the grey "pick one · answered" tag; the
+   options are .burl-question-options, each led by .burl-question-mark,
+   ( ) (o) [ ] [x]; .burl-question-chosen is a ticked option in full
+   ink while the rest are muted; .burl-question-field is a short-answer
+   field, underlined, holding its answer once filled. */
+.burl-question { margin: 1.75rem 0; }
+.burl-question > h1, .burl-question > h2, .burl-question > h3,
+.burl-question > h4, .burl-question > h5, .burl-question > h6
+  { color: var(--accent); margin-bottom: 0.6rem; }
+.burl-question-kind { font-size: 0.75rem; font-weight: normal;
+                      color: var(--muted); margin-left: 0.6rem;
+                      white-space: nowrap; }
+.burl-question-options { list-style: none; padding: 0; margin: 0; }
+.burl-question-options li { margin: 0.25rem 0; padding-left: 2.1rem;
+                            text-indent: -2.1rem; color: var(--muted); }
+.burl-question-options li.burl-question-chosen { color: var(--fg); }
+.burl-question-mark { font-family: ui-monospace, monospace;
+                      color: var(--accent); margin-right: 0.5rem; }
+.burl-question-field { display: inline-block; min-width: 12rem;
+                       border-bottom: 1px solid var(--muted);
+                       text-indent: 0; }
+/* A todo.txt note (BUG EXPORTKINDS, html_export_todo.cr), drawn as
+   burl-ui's reading view draws it, in burl's own theme colours:
+   .burl-todo is the list; .burl-todo-mark the [ ] or [x];
+   .burl-todo-priority the (A); .burl-todo-project, .burl-todo-context
+   and .burl-todo-pair the tokens burl colours; .burl-todo-done a done
+   task, muted throughout; .burl-todo-gap a blank line. */
+.burl-todo { list-style: none; padding: 0; margin: 0; --todo-ink: #505050;
+             --todo-muted: #828282; --todo-marker: #0052ac;
+             --todo-strong: #be2137; --todo-link: #0079f1;
+             --todo-qualifier: #0052ac; --todo-code: #00752c; }
+@media (prefers-color-scheme: dark) {
+  .burl-todo { --todo-ink: #e6e6e3; --todo-muted: #9a9a95;
+               --todo-marker: #79b0e0; --todo-strong: #ef7d8c;
+               --todo-link: #79b0e0; --todo-qualifier: #9ec5f0;
+               --todo-code: #7fcf95; }
+}
+.burl-todo li { margin: 0.2rem 0; padding-left: 2.1rem;
+                text-indent: -2.1rem; color: var(--todo-ink); }
+.burl-todo li.burl-todo-done, .burl-todo li.burl-todo-done * { color: var(--todo-muted); }
+.burl-todo-mark { font-family: ui-monospace, monospace; color: var(--todo-marker); }
+.burl-todo-priority { color: var(--todo-strong); }
+.burl-todo-project, .burl-todo a { color: var(--todo-link); }
+.burl-todo-context { color: var(--todo-qualifier); }
+.burl-todo-pair { color: var(--todo-code); }
+</style>
+</head>
+<body>
+<nav class="burl-nav"><a href="../index.html">index</a> / <a href="2-Guide.html">Guide</a></nav>
+<h1>Writing in a note</h1>
+<article class="burl-body">
+<p><a href="2-Guide.html">Guide</a></p>
+<p>How to edit a note's body: the formats, the reading view and editor, and the helpers that work on text. The terms body, reading view, footer chip and context column are explained in <a href="3-Notebooks%20and%20the%20note%20tree.html">the parts of the window</a>. For anyone writing in the desktop app.</p>
+<h2>Formats</h2>
+<p>Each note has one format, chosen from right-click &gt; <strong>Format:</strong> (see <a href="3-Notebooks%20and%20the%20note%20tree.html">notebooks and the tree</a>).</p>
+<table>
+<thead>
+<tr>
+<th>Format</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>markdown</td>
+<td>The default: headings, lists, tables, fenced code, checkboxes, images, quotes</td>
+</tr>
+<tr>
+<td>plain</td>
+<td>Text shown as typed</td>
+</tr>
+<tr>
+<td>todotxt</td>
+<td>The menu's name for todo.txt: a task list, one task per line; see <a href="8-Tasks.html">Tasks</a></td>
+</tr>
+<tr>
+<td>richtext</td>
+<td>Bold, italic, red and blue text, set with toolbar buttons while editing</td>
+</tr>
+<tr>
+<td>code</td>
+<td>Syntax highlighted by file extension</td>
+</tr>
+<tr>
+<td>recipe</td>
+<td>A list of steps, one per line, that burl checks and can run; see <a href="9-Recipes%20and%20templates.html">Recipes and templates</a></td>
+</tr>
+</tbody>
+</table>
+<p>Fenced code blocks in markdown are highlighted too (Crystal, Python, SQL, Nix, shell, C and C++, CSS, Go, Rust, JavaScript and TypeScript, Java, HTML, XML and SVG).</p>
+<h2>Reading view and editor</h2>
+<p>A note opens in the reading view. Click in the text to place a caret there and start editing, or press Ctrl/Cmd+E. In the reading view a click gives a gray caret: arrows and Shift+arrows select, and Ctrl/Cmd+C copies the source text. Escape returns to the tree. The footer chip shows <code>nav</code> when the keys go to the tree and <code>src</code> when they go to the text.</p>
+<p>Escape from the editor keeps your place. The caret stays where you left it, drawn dimmed in the reading view, and Ctrl/Cmd+E goes back to editing from there. A click places a new caret instead, and opening another note clears the kept one. When an assistant or another copy writes the note you are in, the caret stays on your line and that line stays where it was on screen. It also holds its height when the note is laid out again, as when you resize the window, change the font size, or sort a table.</p>
+<p>The editor supports several carets: Ctrl/Cmd+D selects the current word, and each further press adds the next occurrence; Ctrl/Cmd+click adds a caret. Escape collapses to one caret. Tab and Shift+Tab indent and outdent selected lines.</p>
+<h2>Tables</h2>
+<p>A markdown table in a note is live while you read it. Above each table, a muted line shows its row count, a filter field, <strong>[ + row ]</strong> and <strong>[ + column ]</strong>. In a pane too narrow for them, the line keeps the count and drops the rest.</p>
+<ul>
+<li><strong>Edit a cell.</strong> Click it. Tab and Shift+Tab walk the cells, Enter commits, Escape abandons.</li>
+<li><strong>Sort.</strong> Each column name has a <code>^</code> and a <code>v</code> at its right edge. Click one to sort by that column. The one in use is highlighted; click it again to put the rows back in the note's order.</li>
+<li><strong>Filter.</strong> Type in the filter field to keep the rows with that text in any cell. A line under the table says how many rows are hidden.</li>
+<li><strong>Add a row.</strong> <strong>[ + row ]</strong> adds a line after the table's last row and puts the caret in its first cell.</li>
+<li><strong>Move a row.</strong> Point at a row and a handle (<code>::</code>) appears in the gutter to its left. Drag it, and a blue line shows where the row will land. Escape, or releasing away from the table, changes nothing. A sorted table has to be unsorted first; the line under the table says so.</li>
+<li><strong>Add a column.</strong> <strong>[ + column ]</strong> adds a column at the table's right end, named &quot;Column 5&quot; for a table of four, and puts the caret in its name with the name selected. Type a name, or press Escape to keep it.</li>
+<li><strong>Remove a column.</strong> While a column's name is being edited, <strong>[ remove column ]</strong> appears on the line under the table. Pressing it removes the column and its cells at once.</li>
+<li><strong>Move a column.</strong> Press a column's name and move the pointer to drag it. The column follows the pointer, a dashed outline marks where it was, and a bar shows where it will land. Release to drop, or press Escape to cancel. A press that does not move is an ordinary click. A table whose columns share a name, or whose rows have a different number of cells than the header, does not drag, and the line under the table says why. Unlike a row, a column drags in a sorted or filtered table.</li>
+<li><strong>Total a column.</strong> Under each column is a strip with a muted <code>Σ</code>. Click it to cycle that column's total: a count of its filled cells, then the sum of its numbers (skipped for a column with no numbers), then off. While the table is filtered, a total covers only the rows shown.</li>
+</ul>
+<p>Sorting and filtering change only what is drawn, never the note's text, and both reset when you select another note. Choosing a total writes one HTML comment under the table that lists which totals are on; the totals themselves are never written. Adding, removing or moving a row or a column changes the note, each as one undo step, and Ctrl/Cmd+Z in the reading view takes back a column add, remove or move. These controls appear on a table at the top level of a markdown note.</p>
+<h2>Find in note, and Find</h2>
+<p>Ctrl/Cmd+F (Find in note) opens a bar over the note showing &quot;k of n&quot; matches. Enter and Shift+Enter step through them, <strong>Aa</strong> (Alt+C) toggles case, and <strong>all notes...</strong> hands the query to <a href="7-Search.html">search</a>.</p>
+<p>Ctrl/Cmd+G opens <strong>Find</strong> (the F10 menu's name for it): type a title to jump to that note, <code>#12</code> for note number 12, or <code>:40</code> for line 40 of the open note.</p>
+<h2>Reflow</h2>
+<p>While editing a markdown note, the REFLOW section of the context column wraps the selected text, or the paragraph under the caret, to a column (72 by default) or unwraps it. Other formats have no REFLOW section.</p>
+<h2>Tab width and wrapping</h2>
+<p>Tab width (1 to 8) and wrapping (the window width, or 60, 80 or 100 columns) are settings; see <a href="13-Settings%20and%20command%20line.html">settings and command line</a>.</p>
+<h2>Spellcheck</h2>
+<p>With a dictionary available, right-click a word for suggestions or <strong>Add to dictionary</strong>. A word you add also passes with -s and -'s on the end, so adding <code>burl</code> covers <code>burls</code> and <code>burl's</code>; an irregular plural still has to be added on its own. The <strong>Dictionary (N)</strong> entry in the F10 menu lists the words you added so you can forget them. Without a dictionary, burl runs with no spellcheck.</p>
+<h2>Drop a file into a note</h2>
+<p>Drag a file onto the window. burl attaches it and writes <code>![name](name)</code> into the note; see <a href="6-Attachments%20and%20pictures.html">attachments</a>.</p>
+<h2>Questions this page answers</h2>
+<ul>
+<li>Which note formats exist, and how do I change one?</li>
+<li>How do I start editing, and how do I stop?</li>
+<li>How do I edit several places at once?</li>
+<li>How do I search inside one note?</li>
+<li>How do I jump to a note by title or number?</li>
+<li>How do I turn on or use spellcheck?</li>
+<li>How do I make text bold in a note?</li>
+<li>How do I sort, filter or reorder the rows of a table?</li>
+</ul>
+</article>
+</body>
+</html>

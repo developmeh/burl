@@ -1,0 +1,940 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keyboard</title>
+<style>
+:root { color-scheme: light dark; --fg: #1a1a1a; --bg: #fdfdfc;
+        --muted: #6a6a6a; --rule: #e0e0dc; --accent: #2b5f8f;
+        --code-bg: #f2f2ef; }
+@media (prefers-color-scheme: dark) {
+  :root { --fg: #e6e6e3; --bg: #1c1c1b; --muted: #9a9a95;
+          --rule: #3a3a38; --accent: #79b0e0; --code-bg: #262625; }
+}
+* { box-sizing: border-box; }
+body { margin: 0 auto; padding: 2rem 1.25rem 4rem; max-width: 44rem;
+       background: var(--bg); color: var(--fg); line-height: 1.6;
+       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+                    Roboto, "Helvetica Neue", Arial, sans-serif; }
+h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 1rem; }
+h2 { font-size: 1.2rem; margin: 2rem 0 0.5rem; }
+h3, h4, h5, h6 { font-size: 1rem; margin: 1.5rem 0 0.5rem; }
+a { color: var(--accent); }
+.burl-nav, .burl-meta { color: var(--muted); font-size: 0.85rem;
+                        margin: 0 0 1.5rem; }
+.burl-nav a { color: var(--muted); }
+.burl-body { border-top: 1px solid var(--rule); padding-top: 1.25rem; }
+.burl-children { border-top: 1px solid var(--rule); margin-top: 2.5rem; }
+.burl-children h2 { font-size: 0.85rem; text-transform: uppercase;
+                    letter-spacing: 0.08em; color: var(--muted); }
+.burl-tree { padding-left: 1.1rem; }
+.burl-tree ul { padding-left: 1.1rem; }
+.burl-tree li { margin: 0.15rem 0; }
+.burl-empty { color: var(--muted); font-style: italic; }
+.burl-error { color: #b3261e; }
+.burl-login input { font: inherit; font-size: 1.4rem; letter-spacing: 0.2em;
+                    padding: 0.4rem 0.6rem; width: 8rem; }
+.burl-login button { font: inherit; padding: 0.4rem 1rem; margin-left: 0.5rem; }
+.burl-attachments { border-top: 1px solid var(--rule); margin-top: 2.5rem; }
+.burl-attachments h2 { font-size: 0.85rem; text-transform: uppercase;
+                       letter-spacing: 0.08em; color: var(--muted); }
+pre, code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
+            "DejaVu Sans Mono", monospace; font-size: 0.9em; }
+pre { background: var(--code-bg); padding: 0.75rem 1rem; overflow-x: auto;
+      border-radius: 3px; }
+code { background: var(--code-bg); padding: 0.1em 0.3em; border-radius: 3px; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 1rem 0; padding-left: 1rem;
+             border-left: 3px solid var(--rule); color: var(--muted); }
+table { border-collapse: collapse; margin: 1rem 0; }
+th, td { border: 1px solid var(--rule); padding: 0.35rem 0.6rem;
+         text-align: left; }
+img { max-width: 100%; }
+/* A question card (BUG EXPORTKINDS, html_export_questions.cr), drawn as
+   burl-ui draws a question: .burl-question wraps it; its heading holds
+   .burl-question-kind, the grey "pick one · answered" tag; the
+   options are .burl-question-options, each led by .burl-question-mark,
+   ( ) (o) [ ] [x]; .burl-question-chosen is a ticked option in full
+   ink while the rest are muted; .burl-question-field is a short-answer
+   field, underlined, holding its answer once filled. */
+.burl-question { margin: 1.75rem 0; }
+.burl-question > h1, .burl-question > h2, .burl-question > h3,
+.burl-question > h4, .burl-question > h5, .burl-question > h6
+  { color: var(--accent); margin-bottom: 0.6rem; }
+.burl-question-kind { font-size: 0.75rem; font-weight: normal;
+                      color: var(--muted); margin-left: 0.6rem;
+                      white-space: nowrap; }
+.burl-question-options { list-style: none; padding: 0; margin: 0; }
+.burl-question-options li { margin: 0.25rem 0; padding-left: 2.1rem;
+                            text-indent: -2.1rem; color: var(--muted); }
+.burl-question-options li.burl-question-chosen { color: var(--fg); }
+.burl-question-mark { font-family: ui-monospace, monospace;
+                      color: var(--accent); margin-right: 0.5rem; }
+.burl-question-field { display: inline-block; min-width: 12rem;
+                       border-bottom: 1px solid var(--muted);
+                       text-indent: 0; }
+/* A todo.txt note (BUG EXPORTKINDS, html_export_todo.cr), drawn as
+   burl-ui's reading view draws it, in burl's own theme colours:
+   .burl-todo is the list; .burl-todo-mark the [ ] or [x];
+   .burl-todo-priority the (A); .burl-todo-project, .burl-todo-context
+   and .burl-todo-pair the tokens burl colours; .burl-todo-done a done
+   task, muted throughout; .burl-todo-gap a blank line. */
+.burl-todo { list-style: none; padding: 0; margin: 0; --todo-ink: #505050;
+             --todo-muted: #828282; --todo-marker: #0052ac;
+             --todo-strong: #be2137; --todo-link: #0079f1;
+             --todo-qualifier: #0052ac; --todo-code: #00752c; }
+@media (prefers-color-scheme: dark) {
+  .burl-todo { --todo-ink: #e6e6e3; --todo-muted: #9a9a95;
+               --todo-marker: #79b0e0; --todo-strong: #ef7d8c;
+               --todo-link: #79b0e0; --todo-qualifier: #9ec5f0;
+               --todo-code: #7fcf95; }
+}
+.burl-todo li { margin: 0.2rem 0; padding-left: 2.1rem;
+                text-indent: -2.1rem; color: var(--todo-ink); }
+.burl-todo li.burl-todo-done, .burl-todo li.burl-todo-done * { color: var(--todo-muted); }
+.burl-todo-mark { font-family: ui-monospace, monospace; color: var(--todo-marker); }
+.burl-todo-priority { color: var(--todo-strong); }
+.burl-todo-project, .burl-todo a { color: var(--todo-link); }
+.burl-todo-context { color: var(--todo-qualifier); }
+.burl-todo-pair { color: var(--todo-code); }
+</style>
+</head>
+<body>
+<nav class="burl-nav"><a href="../index.html">index</a> / <a href="2-Guide.html">Guide</a></nav>
+<h1>Keyboard</h1>
+<article class="burl-body">
+<p>Every shortcut in burl, grouped by where it works. Ctrl/Cmd means Cmd on macOS and Ctrl elsewhere (Ctrl also works on macOS). Which keys work depends on where the keyboard focus is: the tree pane, a note's body, the reading view or a dialog; <a href="3-Notebooks%20and%20the%20note%20tree.html">the parts of the window</a> defines these terms. F10, then Help, shows the same list inside burl. The keys below are the defaults: Settings &gt; <strong>Key bindings...</strong> lists every key and changes it.</p>
+<h2>Everywhere</h2>
+<table>
+<thead>
+<tr>
+<th>Keys</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ctrl/Cmd+Q</td>
+<td>Quits from any screen.</td>
+</tr>
+<tr>
+<td>F10</td>
+<td>Opens the menu. Works when the tree or the reading view has the keyboard.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+S</td>
+<td>Saves now. Works in the tree and in the body editor.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+F</td>
+<td>Opens Find in note, or Search when no note is open. Works in the tree and in the body editor.</td>
+</tr>
+<tr>
+<td>Escape</td>
+<td>Steps back one layer: closes the dialog, panel or bar in front, or leaves the editor.</td>
+</tr>
+</tbody>
+</table>
+<h2>The tree</h2>
+<table>
+<thead>
+<tr>
+<th>Keys</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Up, Down</td>
+<td>Move the selection to the previous or next row. Holding repeats.</td>
+</tr>
+<tr>
+<td>Left</td>
+<td>Collapses the selected note. On a note that is already collapsed, or has no children, moves to its parent.</td>
+</tr>
+<tr>
+<td>Right</td>
+<td>Expands the selected note. On a note that is already expanded, moves to its first child.</td>
+</tr>
+<tr>
+<td>Alt+Up, Alt+Down</td>
+<td>Move the selected note up or down among its siblings.</td>
+</tr>
+<tr>
+<td>Alt+Left</td>
+<td>Goes back to the note you followed a link from. There is no forward.</td>
+</tr>
+<tr>
+<td>Enter</td>
+<td>Adds a new note after the selected one and starts naming it.</td>
+</tr>
+<tr>
+<td>Shift+Enter</td>
+<td>Adds a new note inside the selected one.</td>
+</tr>
+<tr>
+<td>Delete, Backspace</td>
+<td>Deletes the selected note.</td>
+</tr>
+<tr>
+<td>Tab</td>
+<td>Indents the selected note, making it a child of the sibling above.</td>
+</tr>
+<tr>
+<td>Shift+Tab</td>
+<td>Outdents the selected note, moving it up beside its parent.</td>
+</tr>
+<tr>
+<td>F2</td>
+<td>Renames the selected note. Enter keeps the new title; Escape cancels.</td>
+</tr>
+<tr>
+<td>Escape</td>
+<td>Abandons a half-finished drag, or an attachment removal or archive waiting for confirmation. Otherwise closes the search drawer, the Updates view or an open recipe panel.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+E</td>
+<td>Edits the body of the selected note.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+Z</td>
+<td>Undoes the last change to the tree.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+Shift+Z, Ctrl/Cmd+Y</td>
+<td>Redoes it.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+I</td>
+<td>Opens the icon picker for the selected note.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+G</td>
+<td>Opens Find: a quick jump to a note by title or number.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+Shift+F</td>
+<td>Opens the search drawer.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+T</td>
+<td>Opens the task list across the whole notebook.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+J</td>
+<td>Shows or hides each note's id at the right end of its row. The menu's Show &gt; Show note ids does the same.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+Shift+M</td>
+<td>Collapses every note except the selected note's ancestors, so the note stays in view. The menu's Show &gt; Collapse all does the same.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+,</td>
+<td>Opens Settings.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+O</td>
+<td>Opens a notebook.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+N</td>
+<td>Starts a new notebook.</td>
+</tr>
+</tbody>
+</table>
+<h2>Editing a note's body</h2>
+<p>Ctrl/Cmd+E, a click on the body text, or Enter in the reading view starts editing. Escape leaves.</p>
+<p>Navigation keys:</p>
+<table>
+<thead>
+<tr>
+<th>Keys</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Left, Right</td>
+<td>Move the caret one character.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+Left, Ctrl/Cmd+Right</td>
+<td>Move the caret one word.</td>
+</tr>
+<tr>
+<td>Up, Down</td>
+<td>Move the caret one wrapped line.</td>
+</tr>
+<tr>
+<td>Home, End</td>
+<td>Move to the start or end of the wrapped line.</td>
+</tr>
+<tr>
+<td>Alt+Left</td>
+<td>Goes back to the note you followed a link from.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+], Ctrl/Cmd+[</td>
+<td>Moves the caret to the next or previous open question or task in the note, as in the reading view (the two keys right of P).</td>
+</tr>
+</tbody>
+</table>
+<p>Selection keys:</p>
+<table>
+<thead>
+<tr>
+<th>Keys</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Shift+arrows, Shift+Home, Shift+End</td>
+<td>Extend the selection from the caret.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+Shift+Left, Ctrl/Cmd+Shift+Right</td>
+<td>Extend the selection one word.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+A</td>
+<td>Selects the whole body.</td>
+</tr>
+</tbody>
+</table>
+<p>Multiple carets:</p>
+<table>
+<thead>
+<tr>
+<th>Keys</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ctrl/Cmd+D</td>
+<td>Selects the word under the caret; each further press adds a caret at the next occurrence of the selected text.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+click</td>
+<td>Adds a caret where you click.</td>
+</tr>
+<tr>
+<td>Escape</td>
+<td>With several carets, drops back to one. A second Escape leaves the editor.</td>
+</tr>
+</tbody>
+</table>
+<p>Editing keys:</p>
+<table>
+<thead>
+<tr>
+<th>Keys</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Enter</td>
+<td>Inserts a newline.</td>
+</tr>
+<tr>
+<td>Tab, Shift+Tab</td>
+<td>Indent or outdent the selected lines.</td>
+</tr>
+<tr>
+<td>Backspace, Delete</td>
+<td>Delete a character. On a link, the first press selects the whole link.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+Z</td>
+<td>Undoes.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+Shift+Z, Ctrl/Cmd+Y</td>
+<td>Redoes.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+C, Ctrl/Cmd+X, Ctrl/Cmd+V</td>
+<td>Copy, cut and paste.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+Enter</td>
+<td>In a remark box, adds the remark.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+S</td>
+<td>Saves now. In the guidance box, saves the guidance and stays in it.</td>
+</tr>
+</tbody>
+</table>
+<p>Links:</p>
+<table>
+<thead>
+<tr>
+<th>Keys</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ctrl/Cmd+Enter</td>
+<td>Follows the link under the caret, or opens the verb note whose words the caret is on in a recipe step.</td>
+</tr>
+<tr>
+<td>[[</td>
+<td>Typing two opening brackets opens a list of notes to link to.</td>
+</tr>
+<tr>
+<td>Down, Up</td>
+<td>Move through that list.</td>
+</tr>
+<tr>
+<td>Enter</td>
+<td>Inserts the highlighted link.</td>
+</tr>
+<tr>
+<td>Escape</td>
+<td>Closes the list and keeps what you typed.</td>
+</tr>
+</tbody>
+</table>
+<h2>Reading view</h2>
+<p>A click in a note's reading view (the <code>nav</code> chip in the footer) puts a gray caret under the pointer. The text now has the keyboard and the tree's highlight dims, until Escape or a click on the tree. A link, a recipe step's verb words, an image or a checkbox still acts on a single click. In a todo.txt matrix a click selects a task's whole line, and a drag still moves it.</p>
+<table>
+<thead>
+<tr>
+<th>Keys</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Left, Right, Up, Down</td>
+<td>Move the caret.</td>
+</tr>
+<tr>
+<td>Home, End</td>
+<td>Move to the start or end of the line.</td>
+</tr>
+<tr>
+<td>Shift+arrows, Shift+Home, Shift+End</td>
+<td>Select. A drag selects too.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+Left, Ctrl/Cmd+Right</td>
+<td>Step by word; add Shift to select by word.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+C</td>
+<td>Copies the selection as its source, markup included.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+Shift+C</td>
+<td>Copies the line under the caret as an embed reference.</td>
+</tr>
+<tr>
+<td>Enter, double-click</td>
+<td>Edits the note with the caret, or the selection, where it was.</td>
+</tr>
+<tr>
+<td>Escape</td>
+<td>Drops the caret and gives the keyboard back to the tree.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+], Ctrl/Cmd+[</td>
+<td>Moves the caret to the next or previous open question or task in this note: an unanswered question, an unticked box or an open todo.txt line. From the tree, with no caret, it starts from the top line on screen. Past the last item it wraps to the first, and the footer says so. A view with no caret, such as a calendar or a matrix, names the item in the footer instead (the two keys right of P).</td>
+</tr>
+</tbody>
+</table>
+<h2>Find in note, Find, Search</h2>
+<p>Find in note:</p>
+<table>
+<thead>
+<tr>
+<th>Keys</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ctrl/Cmd+F</td>
+<td>Opens a find bar over the open note. Pressed again in the bar, it selects what you typed, so typing replaces it.</td>
+</tr>
+<tr>
+<td>Enter, Shift+Enter</td>
+<td>Jump to the next or previous match.</td>
+</tr>
+<tr>
+<td>Alt+C</td>
+<td>Switches case sensitivity on or off.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+Shift+F</td>
+<td>In the bar, widens the search to every note.</td>
+</tr>
+<tr>
+<td>Escape</td>
+<td>Closes the bar.</td>
+</tr>
+</tbody>
+</table>
+<p>Find (Ctrl/Cmd+G):</p>
+<table>
+<thead>
+<tr>
+<th>Keys</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ctrl/Cmd+G</td>
+<td>Opens Find: type a title to search, #28 for note 28, or :28 for line 28 of the open note.</td>
+</tr>
+<tr>
+<td>Up, Down</td>
+<td>Move through the results.</td>
+</tr>
+<tr>
+<td>Enter</td>
+<td>Opens the highlighted result.</td>
+</tr>
+<tr>
+<td>Tab</td>
+<td>Cycles the scope chips.</td>
+</tr>
+<tr>
+<td>Escape, Ctrl/Cmd+F, Ctrl/Cmd+G</td>
+<td>Close it.</td>
+</tr>
+</tbody>
+</table>
+<p>Search:</p>
+<table>
+<thead>
+<tr>
+<th>Keys</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ctrl/Cmd+Shift+F</td>
+<td>Opens the search drawer; pressed again, closes it.</td>
+</tr>
+<tr>
+<td>Enter</td>
+<td>Runs the search.</td>
+</tr>
+<tr>
+<td>Tab</td>
+<td>Moves between the field and the filter chips.</td>
+</tr>
+<tr>
+<td>Backspace</td>
+<td>On an empty field, removes the last chip.</td>
+</tr>
+<tr>
+<td>Up, Down, Enter, Escape</td>
+<td>In an open filter list: move, accept, cancel.</td>
+</tr>
+<tr>
+<td>Escape</td>
+<td>Closes the drawer.</td>
+</tr>
+</tbody>
+</table>
+<h2>todo.txt notes</h2>
+<table>
+<thead>
+<tr>
+<th>Keys</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ctrl/Cmd+T</td>
+<td>Opens the task list; pressed again, closes it.</td>
+</tr>
+<tr>
+<td>Up, Down</td>
+<td>Move through the tasks.</td>
+</tr>
+<tr>
+<td>Enter</td>
+<td>Opens the highlighted task.</td>
+</tr>
+<tr>
+<td>Tab, Shift+Tab</td>
+<td>Move to the next or previous filter.</td>
+</tr>
+<tr>
+<td>Enter, Escape</td>
+<td>In the key:value panel or the view query field: commit or cancel.</td>
+</tr>
+<tr>
+<td>Escape</td>
+<td>Closes the task list.</td>
+</tr>
+</tbody>
+</table>
+<p>The matrix and calendar views have no keys; use the mouse.</p>
+<h2>Tables</h2>
+<table>
+<thead>
+<tr>
+<th>Keys</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Enter</td>
+<td>Keeps the edit to the cell.</td>
+</tr>
+<tr>
+<td>Escape</td>
+<td>Cancels it.</td>
+</tr>
+<tr>
+<td>Tab, Shift+Tab</td>
+<td>Move to the next or previous cell.</td>
+</tr>
+<tr>
+<td>Left, Right, Home, End</td>
+<td>Move within the cell; Shift selects.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+Left, Ctrl/Cmd+Right</td>
+<td>Move by word.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+V</td>
+<td>Pastes as a single line.</td>
+</tr>
+<tr>
+<td>Enter, Escape</td>
+<td>In a table's filter field, either one leaves the field. The filter stays as typed.</td>
+</tr>
+<tr>
+<td>Drag a column's name</td>
+<td>Moves the column. Escape cancels; a press that does not move is a click.</td>
+</tr>
+<tr>
+<td>Click a column's total (the muted <code>Σ</code> under it)</td>
+<td>Cycles its total: count, sum, off.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+Z</td>
+<td>In the reading view, takes back the newest column add, remove or move while it is still the newest edit.</td>
+</tr>
+<tr>
+<td>Enter, Escape</td>
+<td>In a question's short-answer field (<code>___</code>): Enter saves the answer and Escape cancels. Left, Right, Up, Down, Home and End move the caret and Shift selects; Ctrl/Cmd+Left and Ctrl/Cmd+Right move by word. Ctrl/Cmd+Z and Ctrl/Cmd+Y do nothing there, so the note's own undo does not run under the field.</td>
+</tr>
+</tbody>
+</table>
+<h2>Boards</h2>
+<p>A board is a kanban board drawn in a markdown note's reading view; <a href="8-Tasks.html">Tasks</a> says how to make one. It is worked with the mouse.</p>
+<table>
+<thead>
+<tr>
+<th>Keys or gesture</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Drag a card</td>
+<td>Moves it within its column or into another. Held at the edge of the pane, it scrolls a wide board. Escape, or a release off the board, cancels.</td>
+</tr>
+<tr>
+<td>Drag a column's name</td>
+<td>Reorders the columns. Escape cancels.</td>
+</tr>
+<tr>
+<td>Drop a card on <strong>+</strong></td>
+<td>Opens a name field for a new column. The <strong>+</strong> shows after the last column while a card is dragged.</td>
+</tr>
+<tr>
+<td>Enter, Escape</td>
+<td>In the new column's name field: Enter makes the column with the card in it, and Escape cancels.</td>
+</tr>
+<tr>
+<td>Double-click a card</td>
+<td>Edits the note with the caret at the start of the card's line.</td>
+</tr>
+<tr>
+<td>Shift+Wheel</td>
+<td>Scrolls a board wider than the pane sideways. Its scroll bar does too.</td>
+</tr>
+</tbody>
+</table>
+<h2>Stickers</h2>
+<p>A sticker is pinned to a spot on a note's page; <a href="13-Settings%20and%20command%20line.html">Settings and command line</a> says more. It is worked with the mouse, and its panel takes a few keys.</p>
+<table>
+<thead>
+<tr>
+<th>Keys or gesture</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Click <strong>+ stamp</strong></td>
+<td>Opens the sticker panel. The button shows at the right end of the path row while the pointer is over that row.</td>
+</tr>
+<tr>
+<td>Drag a tile onto the page</td>
+<td>Pins the sticker where you let go, and closes the panel. Letting go on the panel or off the page pins nothing.</td>
+</tr>
+<tr>
+<td>Left, Right, Up, Down</td>
+<td>In the sticker panel, choose a tile.</td>
+</tr>
+<tr>
+<td>Enter</td>
+<td>In the sticker panel, pins the chosen sticker in the middle of the visible page, as <strong>Place</strong> does. Keypad Enter does the same.</td>
+</tr>
+<tr>
+<td>Escape</td>
+<td>Closes the sticker panel without placing.</td>
+</tr>
+<tr>
+<td>Click <strong>+ picture</strong></td>
+<td>Opens <strong>Add a picture</strong>, a file browser. Double-click an image or a GIF, or choose it and press Enter or <strong>Add</strong>, to make it a sticker; Escape cancels.</td>
+</tr>
+<tr>
+<td>Drag a pinned sticker</td>
+<td>Moves it. Letting go off the page leaves it where it was.</td>
+</tr>
+<tr>
+<td>Click a sticker's x</td>
+<td>Removes the sticker. The x shows at its corner while the pointer is over it. Undo does not bring it back.</td>
+</tr>
+</tbody>
+</table>
+<h2>Dialogs and pickers</h2>
+<table>
+<thead>
+<tr>
+<th>Keys</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Escape</td>
+<td>Closes the dialog, menu or panel in front. In Settings, it closes an open dropdown first; in the tree's right-click menu, an open submenu first.</td>
+</tr>
+<tr>
+<td>Down, Up, Enter</td>
+<td>In the menu, the right-click menus and the task view menu, highlight a row and choose it. The first Down highlights the top row; the first Up, the bottom one.</td>
+</tr>
+<tr>
+<td>Right, Left</td>
+<td>In the tree's right-click menu, open the highlighted row's submenu, and close it again.</td>
+</tr>
+<tr>
+<td>Up, Down, Enter</td>
+<td>Move and choose in the file browser, icon picker and Import from a copy lists. Enter also accepts the Copy offer for an SVG attachment.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+Enter</td>
+<td>In a save or export file browser, confirms the destination.</td>
+</tr>
+<tr>
+<td>Tab, Left, Right</td>
+<td>In the export file browser, Tab moves between the name and the links choice, and Left and Right pick relative or absolute links.</td>
+</tr>
+<tr>
+<td>=, -</td>
+<td>In Settings, make the font bigger or smaller.</td>
+</tr>
+<tr>
+<td>Up, Down</td>
+<td>In Settings, scroll the form.</td>
+</tr>
+<tr>
+<td>M, T, E</td>
+<td>In the conflicts panel: keep mine, take theirs, edit by hand.</td>
+</tr>
+<tr>
+<td>Left, Up, Right, Down</td>
+<td>In the conflicts panel, move to the previous or next conflict.</td>
+</tr>
+<tr>
+<td>0, 1, 2...</td>
+<td>In a line conflict, take mine (0) or that numbered candidate.</td>
+</tr>
+<tr>
+<td>Up, Down, Delete</td>
+<td>In the spelling dictionary, Up and Down move the highlight and Delete forgets the highlighted word.</td>
+</tr>
+<tr>
+<td>Tab</td>
+<td>In the Serve and Tracing panels, moves to the next field.</td>
+</tr>
+<tr>
+<td>PageUp, PageDown</td>
+<td>Page a recipe's read and accept panel while it is open.</td>
+</tr>
+<tr>
+<td>Up, Down, PageUp, PageDown</td>
+<td>In Key bindings, move the selected row.</td>
+</tr>
+<tr>
+<td>Tab, Shift+Tab</td>
+<td>In Key bindings, step through the All, Reading, Editing and Dialogs chips.</td>
+</tr>
+<tr>
+<td>Enter, Delete</td>
+<td>In Key bindings, Enter changes the selected key, and Delete puts the row's defaults back while the filter is empty.</td>
+</tr>
+<tr>
+<td>Alt+Left, Alt+Right</td>
+<td>In Key bindings, pick a key within the row.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+Left, Ctrl/Cmd+Right</td>
+<td>In the theme editor, move to the previous or next color slot.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+Up, Ctrl/Cmd+Down</td>
+<td>In the theme editor, move to the other row of slots.</td>
+</tr>
+<tr>
+<td>Up, Down, Enter, Escape</td>
+<td>In the Convert to task picker, which opens from the right-click menu on an open question in the Updates view: typing narrows the list of todo.txt notes, Up and Down move the highlight, Enter writes the dated line into the highlighted note, and Escape closes the picker.</td>
+</tr>
+<tr>
+<td>Enter, Escape, Tab, Up, Down</td>
+<td>In a verb note's VALUES field: Enter takes the highlighted note under a <code>[[</code> or the value as typed, Escape puts the slot back, Tab moves to the next slot, and Up and Down move the highlight.</td>
+</tr>
+<tr>
+<td>Escape</td>
+<td>In Held forks (the menu's <strong>Held forks...</strong>): closes the Forget question first, then the panel.</td>
+</tr>
+<tr>
+<td>Left, Right, Home, End, Backspace, Delete</td>
+<td>In a dialog's single-line field, move the caret and delete; Shift selects. Ctrl/Cmd+Left and Ctrl/Cmd+Right move by word, except in the theme editor's hex field.</td>
+</tr>
+<tr>
+<td>Down, Up, Enter</td>
+<td>In the first step of the identity walkthrough, <strong>which key signs for this machine</strong>, Down and Up move the choice, wrapping at the ends. In any step, Enter presses the button at the right: <strong>Next</strong>, <strong>Turn off</strong>, <strong>Add</strong> or <strong>Turn on</strong>, as the step labels it.</td>
+</tr>
+<tr>
+<td>Escape</td>
+<td>Over the Revoke confirmation in the Identity dialog, closes the confirmation and does nothing else.</td>
+</tr>
+<tr>
+<td>Up, Down, Enter, Tab, Escape</td>
+<td>In the list that opens under a step you type in a recipe note or a recipe fence: Up and Down choose a verb, Enter or Tab writes it up to its first slot, and Escape closes the list. While a slot is being filled, Up and Down choose a value, Enter inserts it, and Tab moves to the next slot.</td>
+</tr>
+<tr>
+<td>Left, Right, Up, Down, Home, End</td>
+<td>In the merge editor (<strong>Edit...</strong> in the conflicts panel), move the caret in the right-hand pane, the one you edit; Shift selects. Ctrl/Cmd+Left and Ctrl/Cmd+Right move by word.</td>
+</tr>
+<tr>
+<td>Enter, Backspace, Delete</td>
+<td>In that pane, Enter always inserts a line break, Ctrl/Cmd held or not. Backspace and Delete remove text.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl/Cmd+Y</td>
+<td>In that pane, undo and redo. Ctrl/Cmd+A, Ctrl/Cmd+C, Ctrl/Cmd+X and Ctrl/Cmd+V select all, copy, cut and paste.</td>
+</tr>
+<tr>
+<td>Escape</td>
+<td>In the merge editor, does what <strong>Cancel</strong> does: back to the conflict list with nothing written.</td>
+</tr>
+<tr>
+<td>Keypad Enter</td>
+<td>Does what Enter does in the menus, the pickers, the file browser, Import from a copy, the Copy offer for an SVG attachment, the rename field, Find, Find in note (with Shift, the previous match), Search, the Tasks view and a view query field, the recipe completer, a verb note's VALUES field, the sticker panel, and the reading view. Where Enter has another job, the keypad key has no binding: adding a note in the tree, a line break in the body editor, following a link, a remark box, a todo.txt pairs field, a table cell, a question field, Key bindings and the identity walkthrough.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+A, Ctrl/Cmd+C, Ctrl/Cmd+X, Ctrl/Cmd+V</td>
+<td>In any single-line field: select all, copy, cut and paste.</td>
+</tr>
+</tbody>
+</table>
+<h2>Mouse</h2>
+<table>
+<thead>
+<tr>
+<th>Gesture</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Click a row</td>
+<td>Selects it. The disclosure triangle expands or collapses it.</td>
+</tr>
+<tr>
+<td>Double-click a row</td>
+<td>Renames the note.</td>
+</tr>
+<tr>
+<td>Click an ancestor in the path above the open note</td>
+<td>Selects that note. The note's own title, last in the path, is not a link. The path is not shown while the Find in note bar is open, in the Updates view or on a reference.</td>
+</tr>
+<tr>
+<td>Press, hold and drag a row</td>
+<td>Moves the note to a new parent or position. Escape cancels.</td>
+</tr>
+<tr>
+<td>Right-click a row</td>
+<td>Opens the row's menu.</td>
+</tr>
+<tr>
+<td>Right-click a misspelled word</td>
+<td>Opens spelling suggestions.</td>
+</tr>
+<tr>
+<td>Click the body text</td>
+<td>Puts a caret there. Double-click a word to select it, and drag to select a range.</td>
+</tr>
+<tr>
+<td>Shift+click</td>
+<td>Extends the selection to the pointer.</td>
+</tr>
+<tr>
+<td>Ctrl/Cmd+click</td>
+<td>Adds a caret in the body editor.</td>
+</tr>
+<tr>
+<td>Click a table cell</td>
+<td>Starts editing the cell.</td>
+</tr>
+<tr>
+<td>Wheel</td>
+<td>Scrolls the pane, list or panel under the pointer.</td>
+</tr>
+<tr>
+<td>Right-click an attachment in the context column</td>
+<td>Arms the row: it reads <code>remove &lt;file name&gt;?</code>. Right-click it again to remove it. Right-clicking anything else in the column puts the row back, and so does Escape.</td>
+</tr>
+<tr>
+<td>Right-click a chip in the Search strip</td>
+<td>Flips an <strong>in:</strong> chip or a <strong>+ filter</strong> chip between include and exclude.</td>
+</tr>
+<tr>
+<td>Drag the divider between the tree and the body, or between the body and the context column</td>
+<td>Resizes the pane. The tree is 200 to 700 pixels wide and the context column 170 to 700, and neither passes what the window has room for.</td>
+</tr>
+<tr>
+<td>Double-click a file</td>
+<td>Opens it in the file browser or the Import from a copy list.</td>
+</tr>
+<tr>
+<td>Drop a file on the window</td>
+<td>Attaches it to the open note. Of several files dropped at once, only the first is attached.</td>
+</tr>
+</tbody>
+</table>
+</article>
+</body>
+</html>

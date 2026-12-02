@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notebooks and the note tree</title>
+<style>
+:root { color-scheme: light dark; --fg: #1a1a1a; --bg: #fdfdfc;
+        --muted: #6a6a6a; --rule: #e0e0dc; --accent: #2b5f8f;
+        --code-bg: #f2f2ef; }
+@media (prefers-color-scheme: dark) {
+  :root { --fg: #e6e6e3; --bg: #1c1c1b; --muted: #9a9a95;
+          --rule: #3a3a38; --accent: #79b0e0; --code-bg: #262625; }
+}
+* { box-sizing: border-box; }
+body { margin: 0 auto; padding: 2rem 1.25rem 4rem; max-width: 44rem;
+       background: var(--bg); color: var(--fg); line-height: 1.6;
+       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+                    Roboto, "Helvetica Neue", Arial, sans-serif; }
+h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 1rem; }
+h2 { font-size: 1.2rem; margin: 2rem 0 0.5rem; }
+h3, h4, h5, h6 { font-size: 1rem; margin: 1.5rem 0 0.5rem; }
+a { color: var(--accent); }
+.burl-nav, .burl-meta { color: var(--muted); font-size: 0.85rem;
+                        margin: 0 0 1.5rem; }
+.burl-nav a { color: var(--muted); }
+.burl-body { border-top: 1px solid var(--rule); padding-top: 1.25rem; }
+.burl-children { border-top: 1px solid var(--rule); margin-top: 2.5rem; }
+.burl-children h2 { font-size: 0.85rem; text-transform: uppercase;
+                    letter-spacing: 0.08em; color: var(--muted); }
+.burl-tree { padding-left: 1.1rem; }
+.burl-tree ul { padding-left: 1.1rem; }
+.burl-tree li { margin: 0.15rem 0; }
+.burl-empty { color: var(--muted); font-style: italic; }
+.burl-error { color: #b3261e; }
+.burl-login input { font: inherit; font-size: 1.4rem; letter-spacing: 0.2em;
+                    padding: 0.4rem 0.6rem; width: 8rem; }
+.burl-login button { font: inherit; padding: 0.4rem 1rem; margin-left: 0.5rem; }
+.burl-attachments { border-top: 1px solid var(--rule); margin-top: 2.5rem; }
+.burl-attachments h2 { font-size: 0.85rem; text-transform: uppercase;
+                       letter-spacing: 0.08em; color: var(--muted); }
+pre, code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
+            "DejaVu Sans Mono", monospace; font-size: 0.9em; }
+pre { background: var(--code-bg); padding: 0.75rem 1rem; overflow-x: auto;
+      border-radius: 3px; }
+code { background: var(--code-bg); padding: 0.1em 0.3em; border-radius: 3px; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 1rem 0; padding-left: 1rem;
+             border-left: 3px solid var(--rule); color: var(--muted); }
+table { border-collapse: collapse; margin: 1rem 0; }
+th, td { border: 1px solid var(--rule); padding: 0.35rem 0.6rem;
+         text-align: left; }
+img { max-width: 100%; }
+/* A question card (BUG EXPORTKINDS, html_export_questions.cr), drawn as
+   burl-ui draws a question: .burl-question wraps it; its heading holds
+   .burl-question-kind, the grey "pick one · answered" tag; the
+   options are .burl-question-options, each led by .burl-question-mark,
+   ( ) (o) [ ] [x]; .burl-question-chosen is a ticked option in full
+   ink while the rest are muted; .burl-question-field is a short-answer
+   field, underlined, holding its answer once filled. */
+.burl-question { margin: 1.75rem 0; }
+.burl-question > h1, .burl-question > h2, .burl-question > h3,
+.burl-question > h4, .burl-question > h5, .burl-question > h6
+  { color: var(--accent); margin-bottom: 0.6rem; }
+.burl-question-kind { font-size: 0.75rem; font-weight: normal;
+                      color: var(--muted); margin-left: 0.6rem;
+                      white-space: nowrap; }
+.burl-question-options { list-style: none; padding: 0; margin: 0; }
+.burl-question-options li { margin: 0.25rem 0; padding-left: 2.1rem;
+                            text-indent: -2.1rem; color: var(--muted); }
+.burl-question-options li.burl-question-chosen { color: var(--fg); }
+.burl-question-mark { font-family: ui-monospace, monospace;
+                      color: var(--accent); margin-right: 0.5rem; }
+.burl-question-field { display: inline-block; min-width: 12rem;
+                       border-bottom: 1px solid var(--muted);
+                       text-indent: 0; }
+/* A todo.txt note (BUG EXPORTKINDS, html_export_todo.cr), drawn as
+   burl-ui's reading view draws it, in burl's own theme colours:
+   .burl-todo is the list; .burl-todo-mark the [ ] or [x];
+   .burl-todo-priority the (A); .burl-todo-project, .burl-todo-context
+   and .burl-todo-pair the tokens burl colours; .burl-todo-done a done
+   task, muted throughout; .burl-todo-gap a blank line. */
+.burl-todo { list-style: none; padding: 0; margin: 0; --todo-ink: #505050;
+             --todo-muted: #828282; --todo-marker: #0052ac;
+             --todo-strong: #be2137; --todo-link: #0079f1;
+             --todo-qualifier: #0052ac; --todo-code: #00752c; }
+@media (prefers-color-scheme: dark) {
+  .burl-todo { --todo-ink: #e6e6e3; --todo-muted: #9a9a95;
+               --todo-marker: #79b0e0; --todo-strong: #ef7d8c;
+               --todo-link: #79b0e0; --todo-qualifier: #9ec5f0;
+               --todo-code: #7fcf95; }
+}
+.burl-todo li { margin: 0.2rem 0; padding-left: 2.1rem;
+                text-indent: -2.1rem; color: var(--todo-ink); }
+.burl-todo li.burl-todo-done, .burl-todo li.burl-todo-done * { color: var(--todo-muted); }
+.burl-todo-mark { font-family: ui-monospace, monospace; color: var(--todo-marker); }
+.burl-todo-priority { color: var(--todo-strong); }
+.burl-todo-project, .burl-todo a { color: var(--todo-link); }
+.burl-todo-context { color: var(--todo-qualifier); }
+.burl-todo-pair { color: var(--todo-code); }
+</style>
+</head>
+<body>
+<nav class="burl-nav"><a href="../index.html">index</a> / <a href="2-Guide.html">Guide</a></nav>
+<h1>Notebooks and the note tree</h1>
+<article class="burl-body">
+<p><a href="2-Guide.html">Guide</a></p>
+<p>This page covers creating, opening and saving a burl notebook, and arranging the notes inside it. It is for anyone using the desktop app (<code>burl-ui</code>).</p>
+<p>A notebook is one <code>.burl</code> file. Inside it, notes form a tree, and every note is both a folder (it can hold child notes) and a document (it has a body).</p>
+<h2>The parts of the window</h2>
+<ul>
+<li>The <strong>tree pane</strong> is the left column: one row per note, nested by parent.</li>
+<li>The <strong>body</strong> is the selected note's text, in the main pane. It shows as the <strong>reading view</strong> (formatted text you can click) until you start editing; the <strong>editor</strong> is the same text as typed source.</li>
+<li>The <strong>gutter</strong> is the narrow strip left of the body text, where marks for remarks and changed lines appear.</li>
+<li>The <strong>context column</strong> is the right-hand column. Its sections have capitalized names, such as BACKLINKS, ATTACHMENTS, TODO, ANNOTATIONS, GUIDANCE and SEARCHES, and show only what applies to the open note.</li>
+<li>The <strong>footer</strong> is the strip along the bottom. It holds the menu button, the time of the last save, and <strong>chips</strong>: small labels such as <code>read-only</code>, <code>nav</code> or <code>src</code>, and <code>changes</code>.</li>
+</ul>
+<h2>Open, create and save</h2>
+<p>Press F10 (or click the footer's menu button) and pick <strong>New database...</strong>, <strong>Open database...</strong>, <strong>Save</strong> or <strong>Save as...</strong> (the menu says &quot;database&quot; where this guide says notebook). The keys are Ctrl/Cmd+N, Ctrl/Cmd+O and Ctrl/Cmd+S; see <a href="14-Keyboard.html">keyboard shortcuts</a>.</p>
+<ul>
+<li><code>burl-ui notes.burl</code> opens that file, and creates it with a small demo tree if it does not exist.</li>
+<li><code>burl-ui</code> with no file starts an in-memory notebook. <strong>Save as...</strong> gives it a file and you keep editing there.</li>
+<li><strong>Open recent &gt;</strong> lists the last eight notebooks.</li>
+<li>Edits autosave on an interval, and quitting saves. Both are settings; see <a href="https://git.sr.ht/~ninjapanzer/burl/tree/v1.80.2/item/docs/how-to/configure-burl.md">configure burl</a>.</li>
+</ul>
+<h2>Make, rename and move notes</h2>
+<p>Select a row in the tree on the left, then:</p>
+<table>
+<thead>
+<tr>
+<th>Do this</th>
+<th>Key</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>New sibling note</td>
+<td>Enter</td>
+</tr>
+<tr>
+<td>New child note</td>
+<td>Shift+Enter</td>
+</tr>
+<tr>
+<td>Rename</td>
+<td>F2</td>
+</tr>
+<tr>
+<td>Delete</td>
+<td>Delete or Backspace</td>
+</tr>
+<tr>
+<td>Nest under the note above / move out</td>
+<td>Tab / Shift+Tab</td>
+</tr>
+<tr>
+<td>Reorder among siblings</td>
+<td>Alt+Up / Alt+Down</td>
+</tr>
+</tbody>
+</table>
+<p>The same actions (New sibling, New child, Rename, Delete) are in the right-click menu on a row. To move a note anywhere else, press and hold on its row for about a third of a second, then drag it. Dropping outside the tree moves nothing.</p>
+<p>Arrow keys walk the tree; Alt+Left goes back through the notes you reached by following links.</p>
+<h2>Show note ids</h2>
+<p>Every note has a number, its note id. An assistant working through burl-mcp names a note by it, and Find (Ctrl/Cmd+G) opens a note when you type its number. To see each note's number at the right end of its row, choose <strong>Show &gt;</strong> and then <strong>Show note ids</strong> from the menu (F10), or press Ctrl/Cmd+J; that row then reads <strong>Hide note ids</strong>. A title too long for the row is cut short before the number. burl remembers the choice the next time it starts.</p>
+<p>The same <strong>Show &gt;</strong> menu has <strong>Show frame view</strong>, a small readout at the top right of the note of how hard burl is working to draw the window. It shows frames a second, how long a typical frame and a slow one take, pauses over 250 ms, and a strip of the last 120 frames. It starts off at every launch.</p>
+<h2>Undo</h2>
+<p>Ctrl/Cmd+Z undoes the last delete, create, rename, move or archive. Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y redoes it. The footer says &quot;nothing to undo&quot; when there is nothing to undo.</p>
+<h2>Archive a note</h2>
+<p>Right-click a row and choose <strong>Archive</strong>. burl asks first, because the note moves under a single <strong>Archive</strong> section at the top of the tree and becomes read-only, along with every note under it. Drag a note out of the Archive to restore it and everything under it. You cannot drag a note into the Archive or under an archived note; archive it instead. Searches skip archived notes unless you turn on the <code>archived</code> toggle (see <a href="7-Search.html">search</a>).</p>
+<h2>Stable ids and history</h2>
+<p>Right-click a note, choose <strong>Copy reference</strong> &gt; <strong>as link</strong>, and paste: you get <code>burl://note/&lt;id&gt;</code>, where <code>&lt;id&gt;</code> is a 32-character stable id. Rename that note and move it under another parent, and the link still opens it, because the id never changes. Every line of a note has an id too, and a copy of the notebook keeps all of them, which is how an imported copy lines up with yours. Ids also appear in <code>[[Title::&lt;id&gt;]]</code> links and <code>![[Title::&lt;line id&gt;|label]]</code> embeds (see <a href="5-Links%2C%20embeds%20and%20citations.html">links</a>), in <code>burl-backend export</code> output, and as the NOTE argument of <code>burl-backend guidance</code>.</p>
+<p>Every save that changes the notebook records a checkpoint, an earlier state of the whole notebook, and burl thins checkpoints as they age: it keeps every one from the last hour, then one per 10 minutes, and fewer still after two days. This matters when you import an old copy: a copy that split off before your oldest kept checkpoint is refused (see <a href="11-Export%2C%20copies%20and%20sync.html">bring changes back</a>). burl also takes a snapshot just before a note is deleted or a copy is imported, and archiving a note drops its older versions. burl keeps these earlier states for its own merges; the app has no command that goes back to one.</p>
+<p><a href="https://developmeh.com/merkle-merge-explainer.html">The merkle merge, as a working model</a> shows how a merge works. <a href="https://developmeh.com/how-burl-stores-a-notebook.html">How burl stores a notebook</a> gives burl's exact bytes, the numbers and the thinning schedule.</p>
+<h2>Note format and icon</h2>
+<p>Right-click a row and choose <strong>Format:</strong> to pick plain, markdown, todotxt (the menu's name for todo.txt), richtext, code or recipe. See <a href="4-Writing%20in%20a%20note.html">writing</a> for what each does.</p>
+<p>Choose <strong>Icon...</strong> (or Ctrl/Cmd+I) to give the note a marker symbol: <code>.</code>, <code>*</code>, <code>+</code>, <code>-</code>, <code>!</code>, <code>?</code>, <code>#</code> or <code>@</code>.</p>
+<h2>Read-only notebooks</h2>
+<p>A <code>read-only</code> chip in the footer means the selected note is archived, the file was written by a newer burl, or another program holds the notebook. In the last case the footer counts &quot;waiting N s&quot; and the notebook becomes writable in place when the other program lets go. If another program (such as an assistant, see <a href="12-AI%20assistants.html">AI assistants</a>) changes the notebook while it is open, the footer says &quot;changed by another program - reloaded&quot;.</p>
+<p>A notebook written by a newer burl than the one you run opens, and you can read it. Saving is not allowed: burl-ui shows the <code>read-only</code> chip, and burl-mcp and burl-backend refuse each command that writes, naming the schema they do not recognize. A burl router that is older than the notebook will not serve it, and an older burl cannot merge a copy made by a newer one, or the other way round. Nothing in the file is lost. Upgrade every burl that opens the notebook together; the first newer burl to open an older notebook converts it for good, and no older burl reads it back as before. Burl 1.80.0 is where the notebook format moved to v38.</p>
+<h2>Open a notebook from a link</h2>
+<p><code>burl-ui</code> accepts a <code>burl://</code> link as its argument. <code>burl://open/PATH</code> opens that file, or raises the window that already has it. <code>burl://note/ID</code> goes to that note, in the running burl that holds it or in a recent notebook that does. Clicking such a link works on macOS, and on Linux once burl is registered: the curl installer does that, and with Nix you run <code>burl-register-desktop</code> once (see the <a href="https://git.sr.ht/~ninjapanzer/burl#install">README</a>). See <a href="13-Settings%20and%20command%20line.html">settings and command line</a> for the command line.</p>
+<h2>Questions this page answers</h2>
+<ul>
+<li>How do I start a new notebook, or open one?</li>
+<li>How do I make a note inside another note?</li>
+<li>How do I move or reorder notes?</li>
+<li>Can I undo a delete?</li>
+<li>What does Archive do, and how do I get a note back?</li>
+<li>How do I see a note's id number in the tree?</li>
+<li>What is a stable id, and how do I copy a link to a note?</li>
+<li>How long does burl keep earlier states of my notebook?</li>
+<li>Why does the footer say <code>read-only</code>?</li>
+<li>What is the <code>.burl</code> file?</li>
+</ul>
+</article>
+</body>
+</html>

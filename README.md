@@ -10,7 +10,7 @@ The site's pages are not written here. They are notes in burl's project notebook
 
 That forks the site's notes out of the notebook, checks the fork, has burl write the pages into `docs/`, commits them and pushes. `./publish.sh` alone writes `docs/` and commits nothing, so you can open `docs/index.html` in a browser first. `./publish.sh --commit` commits without pushing.
 
-It needs `burl-backend` 1.80.2 or newer, `sqlite3` and `jq`.
+It needs `burl-backend` 1.80.2 or newer, `sqlite3` and `jq`. `sync-guide.sh` also needs `burl-mcp`, `perl` and `git`.
 
 Three settings, each an environment variable:
 
@@ -21,6 +21,19 @@ Three settings, each an environment variable:
 | `SITE_DOMAIN` | The site's own domain. When set, `docs/CNAME` is written with it | unset |
 
 Leave `SITE_DOMAIN` unset until the domain's DNS points at GitHub Pages. Until then the site is served at `https://developmeh.com/burl/`, and a `CNAME` file would send that address to a domain that does not answer yet.
+
+## The guide
+
+The guide is written in burl's repository, under `docs/guide/`, and the site carries a copy of it as notes under a note titled *Guide*.
+
+    ./sync-guide.sh --check
+    ./sync-guide.sh
+
+The first says what a sync would do and writes nothing. The second makes a note for each guide page that has none and fills it from the newest release tag (`GUIDE_REF` names another). On the way in, a link to another guide page becomes a link to that page's note, a link to the README, a how-to or a man page becomes a link to that file on sourcehut, and a picture is attached to its note. The top of `sync-guide.sh` lists every change it makes.
+
+It never overwrites. When a guide page changed in the repository after its note was filled, the sync names the note, leaves it alone and exits 3; bringing the change across is then an edit by hand in burl.
+
+It writes to the notebook through `burl-mcp`, and that must be the installed release (`BURL_MCP`, default `~/.nix-profile/bin/burl-mcp`): a newer build would move the notebook to a format the installed burl cannot write.
 
 ## What a publish checks
 

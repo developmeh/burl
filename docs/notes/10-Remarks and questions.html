@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Remarks and questions</title>
+<style>
+:root { color-scheme: light dark; --fg: #1a1a1a; --bg: #fdfdfc;
+        --muted: #6a6a6a; --rule: #e0e0dc; --accent: #2b5f8f;
+        --code-bg: #f2f2ef; }
+@media (prefers-color-scheme: dark) {
+  :root { --fg: #e6e6e3; --bg: #1c1c1b; --muted: #9a9a95;
+          --rule: #3a3a38; --accent: #79b0e0; --code-bg: #262625; }
+}
+* { box-sizing: border-box; }
+body { margin: 0 auto; padding: 2rem 1.25rem 4rem; max-width: 44rem;
+       background: var(--bg); color: var(--fg); line-height: 1.6;
+       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+                    Roboto, "Helvetica Neue", Arial, sans-serif; }
+h1 { font-size: 1.6rem; line-height: 1.25; margin: 0 0 1rem; }
+h2 { font-size: 1.2rem; margin: 2rem 0 0.5rem; }
+h3, h4, h5, h6 { font-size: 1rem; margin: 1.5rem 0 0.5rem; }
+a { color: var(--accent); }
+.burl-nav, .burl-meta { color: var(--muted); font-size: 0.85rem;
+                        margin: 0 0 1.5rem; }
+.burl-nav a { color: var(--muted); }
+.burl-body { border-top: 1px solid var(--rule); padding-top: 1.25rem; }
+.burl-children { border-top: 1px solid var(--rule); margin-top: 2.5rem; }
+.burl-children h2 { font-size: 0.85rem; text-transform: uppercase;
+                    letter-spacing: 0.08em; color: var(--muted); }
+.burl-tree { padding-left: 1.1rem; }
+.burl-tree ul { padding-left: 1.1rem; }
+.burl-tree li { margin: 0.15rem 0; }
+.burl-empty { color: var(--muted); font-style: italic; }
+.burl-error { color: #b3261e; }
+.burl-login input { font: inherit; font-size: 1.4rem; letter-spacing: 0.2em;
+                    padding: 0.4rem 0.6rem; width: 8rem; }
+.burl-login button { font: inherit; padding: 0.4rem 1rem; margin-left: 0.5rem; }
+.burl-attachments { border-top: 1px solid var(--rule); margin-top: 2.5rem; }
+.burl-attachments h2 { font-size: 0.85rem; text-transform: uppercase;
+                       letter-spacing: 0.08em; color: var(--muted); }
+pre, code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas,
+            "DejaVu Sans Mono", monospace; font-size: 0.9em; }
+pre { background: var(--code-bg); padding: 0.75rem 1rem; overflow-x: auto;
+      border-radius: 3px; }
+code { background: var(--code-bg); padding: 0.1em 0.3em; border-radius: 3px; }
+pre code { background: none; padding: 0; }
+blockquote { margin: 1rem 0; padding-left: 1rem;
+             border-left: 3px solid var(--rule); color: var(--muted); }
+table { border-collapse: collapse; margin: 1rem 0; }
+th, td { border: 1px solid var(--rule); padding: 0.35rem 0.6rem;
+         text-align: left; }
+img { max-width: 100%; }
+/* A question card (BUG EXPORTKINDS, html_export_questions.cr), drawn as
+   burl-ui draws a question: .burl-question wraps it; its heading holds
+   .burl-question-kind, the grey "pick one · answered" tag; the
+   options are .burl-question-options, each led by .burl-question-mark,
+   ( ) (o) [ ] [x]; .burl-question-chosen is a ticked option in full
+   ink while the rest are muted; .burl-question-field is a short-answer
+   field, underlined, holding its answer once filled. */
+.burl-question { margin: 1.75rem 0; }
+.burl-question > h1, .burl-question > h2, .burl-question > h3,
+.burl-question > h4, .burl-question > h5, .burl-question > h6
+  { color: var(--accent); margin-bottom: 0.6rem; }
+.burl-question-kind { font-size: 0.75rem; font-weight: normal;
+                      color: var(--muted); margin-left: 0.6rem;
+                      white-space: nowrap; }
+.burl-question-options { list-style: none; padding: 0; margin: 0; }
+.burl-question-options li { margin: 0.25rem 0; padding-left: 2.1rem;
+                            text-indent: -2.1rem; color: var(--muted); }
+.burl-question-options li.burl-question-chosen { color: var(--fg); }
+.burl-question-mark { font-family: ui-monospace, monospace;
+                      color: var(--accent); margin-right: 0.5rem; }
+.burl-question-field { display: inline-block; min-width: 12rem;
+                       border-bottom: 1px solid var(--muted);
+                       text-indent: 0; }
+/* A todo.txt note (BUG EXPORTKINDS, html_export_todo.cr), drawn as
+   burl-ui's reading view draws it, in burl's own theme colours:
+   .burl-todo is the list; .burl-todo-mark the [ ] or [x];
+   .burl-todo-priority the (A); .burl-todo-project, .burl-todo-context
+   and .burl-todo-pair the tokens burl colours; .burl-todo-done a done
+   task, muted throughout; .burl-todo-gap a blank line. */
+.burl-todo { list-style: none; padding: 0; margin: 0; --todo-ink: #505050;
+             --todo-muted: #828282; --todo-marker: #0052ac;
+             --todo-strong: #be2137; --todo-link: #0079f1;
+             --todo-qualifier: #0052ac; --todo-code: #00752c; }
+@media (prefers-color-scheme: dark) {
+  .burl-todo { --todo-ink: #e6e6e3; --todo-muted: #9a9a95;
+               --todo-marker: #79b0e0; --todo-strong: #ef7d8c;
+               --todo-link: #79b0e0; --todo-qualifier: #9ec5f0;
+               --todo-code: #7fcf95; }
+}
+.burl-todo li { margin: 0.2rem 0; padding-left: 2.1rem;
+                text-indent: -2.1rem; color: var(--todo-ink); }
+.burl-todo li.burl-todo-done, .burl-todo li.burl-todo-done * { color: var(--todo-muted); }
+.burl-todo-mark { font-family: ui-monospace, monospace; color: var(--todo-marker); }
+.burl-todo-priority { color: var(--todo-strong); }
+.burl-todo-project, .burl-todo a { color: var(--todo-link); }
+.burl-todo-context { color: var(--todo-qualifier); }
+.burl-todo-pair { color: var(--todo-code); }
+</style>
+</head>
+<body>
+<nav class="burl-nav"><a href="../index.html">index</a> / <a href="2-Guide.html">Guide</a></nav>
+<h1>Remarks and questions</h1>
+<article class="burl-body">
+<p><a href="2-Guide.html">Guide</a></p>
+<p>Four things for people who share a notebook with an assistant or a second copy: remarks on a line, questions with answer choices, a view of what changed, and marks for lines two writers changed at once. Terms such as gutter and footer chip are explained in <a href="3-Notebooks%20and%20the%20note%20tree.html">the parts of the window</a>.</p>
+<h2>Leave a remark on a line</h2>
+<p>A remark is a comment attached to one line of a markdown note. While editing, move the pointer over a line: a faint &quot;+&quot; appears in the gutter. To add one:</p>
+<ol>
+<li>Click the &quot;+&quot;, then <strong>+ add remark</strong>.</li>
+<li>Type the remark.</li>
+<li>Click <strong>add</strong> (Ctrl/Cmd+Enter), or <strong>cancel</strong> (Esc).</li>
+</ol>
+<p>A line with remarks shows an amber mark and a count; click it to open the remark cards, oldest first. Each card has a <strong>remove</strong> control, with an undo while the card stays open. Remarks are stored in the notebook, so they travel with every copy.</p>
+<p>In the reading view, a line with remarks has a blue triangle in the gutter. Click it to open the same cards, with reply, remove and undo, and click it again to close them; the note stays in the reading view while you reply.</p>
+<p>When an assistant or another copy of the notebook removes a remark whose card you have open, the remark keeps a row reading &quot;removed elsewhere - undo&quot; until the card closes. Undo puts the remark back, and your other copies get it back when they next merge. With the card closed, the footer says &quot;1 remark removed elsewhere&quot;.</p>
+<p>The ANNOTATIONS section of the context column lists the remarks in the open note; click a row to scroll to its line. The footer shows &quot;N remarked lines&quot;.</p>
+<p>A remark card shows when it was written. A remark an assistant wrote also shows the assistant's name; your own show the time only.</p>
+<h2>Answer a question</h2>
+<p>A question is a markdown heading ending in <code>{single}</code> (pick one) or <code>{multi}</code> (pick any) above a checkbox list. In the reading view, click one option for <code>{single}</code> or any number for <code>{multi}</code>. A list item written <code>___</code> (or <code>Other: ___</code>) becomes a short-answer field: click it, type, press Enter. Answers are saved in the note as ordinary checkbox lines. An unanswered question counts as one open task.</p>
+<p>An assistant can ask a question for you to answer; see <a href="12-AI%20assistants.html">AI assistants</a>.</p>
+<h2>Close a question nobody will answer</h2>
+<p>A question that no longer needs an answer can be closed as stale. Point at the line of its heading that ends in the gray words saying what kind of question it is, such as &quot;pick one&quot;: a <strong>mark stale</strong> link appears after them. Click it. The question is then drawn in gray, those words end in &quot;stale&quot;, and its choices do nothing. It no longer counts as an open question on the bell in the footer, and the note's task count lists it as done. To answer it after all, point at that line again and click <strong>reopen</strong>.</p>
+<p>In the note's text the heading ends in <code>{single stale}</code> or <code>{multi stale}</code>, so typing or deleting the word does the same. A stale question that also has a ticked choice counts as answered; that can happen when a copy where someone answered it is merged in.</p>
+<p>Archiving a note closes its unanswered questions as stale. Undo the archive with Ctrl/Cmd+Z and they are open again, unless a heading was changed in the meantime, which stays as it is. A note moved back out of the Archive keeps its questions stale; reopen each one you still need. To list stale questions, search for <code>?stale</code>; see <a href="7-Search.html">Search</a>.</p>
+<h2>See what changed since you last looked</h2>
+<p>When an assistant edits your notes, or you merge in a copy someone else worked on, burl can show which notes changed and which of their lines are new, changed or gone since you last looked at them. The setting is called <strong>What changed</strong>.</p>
+<p><img src="10-files/changes-view.png" alt="The note Release checklist open in the changes view: an added line tinted green, a changed line's old version struck through in red above its new version in green, a removed line red and struck through, and the footer reading &quot;showing 3 changes since you looked&quot;. In the tree, Release checklist and Second root note have bold titles, because both changed since they were last looked at." /></p>
+<p>The What changed setting starts off, and is turned on per notebook: open Settings (Ctrl/Cmd+,), find the <strong>This file</strong> section and press <strong>turn on</strong> beside &quot;What changed: off&quot;. Turning it on counts every note as seen at that moment, so only later changes are shown. <strong>turn off</strong> on the same row turns it off again.</p>
+<p>While What changed is on:</p>
+<ul>
+<li>A note with lines that changed since you last looked has its title in <strong>bold</strong> in the tree.</li>
+<li>In the reading view, a <code>changes</code> chip appears in the footer. Click it to open the changes view, shown above.</li>
+<li>In the changes view, new lines are tinted green and removed lines are red and struck through. A changed line shows its old version in red, struck through, above the new one in green. The view is read-only; clicking <code>src</code> or starting to edit closes it.</li>
+<li>In the changes view, rest the pointer on a changed line for a second and a card says who wrote it: you (with this computer's name), another computer, an assistant, or the copy a merged line came from. A line with no recorded author says &quot;No author recorded&quot;. With <a href="13-Settings%20and%20command%20line.html">identity</a> on, your own name is green when your signature on the line checks out.</li>
+<li>In the editor, the gutter beside an added or changed line is tinted green, and a small red wedge in the gutter points at the place where lines were removed.</li>
+<li>The footer counts the changes:
+<ul>
+<li>while reading: &quot;3 changes since you looked&quot;;</li>
+<li>while the changes view is open: &quot;showing 3 changes since you looked&quot;;</li>
+<li>in the editor: &quot;2 changed - 1 removed since you looked&quot;.</li>
+</ul>
+</li>
+</ul>
+<p>A note counts as looked at when you leave it after it has been open for about two seconds. Its highlighting stays while you read it and clears when you move to another note. Arrowing down the tree past a note does not count, so its title stays bold. A note created since you last looked counts as changed, with every line new, until you look at it.</p>
+<p>The green tint, the red wedge and the changes view are drawn for markdown notes and for todo.txt notes in their list view (see <a href="8-Tasks.html">Tasks</a>). Notes in the plain, richtext and code formats (see <a href="4-Writing%20in%20a%20note.html">Writing in a note</a>), and todo.txt's matrix and calendar views, show only the bold title and the footer count.</p>
+<p>The What changed setting is saved in the notebook, so a copy of the whole file carries it. When two copies merge, a change made in only one of them is kept, and if both changed it the later change wins. What you last looked at is kept per device, so each computer keeps its own record for the notebook. The first time a computer opens the notebook with What changed on, it counts every note as seen at that moment, and marks only the changes after it.</p>
+<h2>The bell in the footer</h2>
+<p>At the left of the footer's chips, a bell shows two numbers, such as &quot;2 | 1&quot;: the notes that changed since you last looked, then the questions waiting for an answer anywhere in the notebook. Clicking it opens a short list with two tabs:</p>
+<ul>
+<li><strong>Changes</strong>: the five notes that changed most recently, newest first. Each shows when it changed and how many lines were added, changed and removed, and a note holding an unanswered question is marked &quot;? 1 open&quot;. Click the bell or its first number to open this tab.</li>
+<li><strong>Questions</strong>: the notes holding unanswered questions, newest asked first, each with its newest question. Click the bell's second number to open this tab.</li>
+</ul>
+<p>Switch between the tabs at the top of the list. Click a note to open it. Esc, a click outside, or a second click on the same number closes the list.</p>
+<p>The bell is grey at &quot;0 | 0&quot;. In a notebook with What changed off, it shows one number, the open questions, and opens on Questions. Its Changes tab then holds a <strong>Turn it on</strong> link that opens Settings.</p>
+<h2>The Updates view</h2>
+<p><strong>Open Updates</strong> at the foot of the bell's list fills the main pane with every note that changed since you last looked, with the same line counts. With What changed on, opening it from the Questions tab lists open questions instead.</p>
+<ul>
+<li><strong>day</strong>, <strong>week</strong> and <strong>all</strong> list every note changed in the last 24 hours, the last 7 days, or ever, including notes you have already read. Each says &quot;changed&quot;, or &quot;new note&quot; if it was created in that time. burl remembers your choice for each notebook on this computer.</li>
+<li><strong>? open questions</strong> lists every note holding an unanswered question, however old.</li>
+</ul>
+<p>Each row names who wrote its changes, in the words of the hover card above (&quot;you&quot; with this computer's name, another computer, an assistant). A note two writers changed names both, the newest first, and the names are cut short before the counts are. A line with no recorded author is &quot;No author recorded&quot;, and so is a line that was only removed. Under <strong>day</strong>, <strong>week</strong> and <strong>all</strong>, a row names the writer of its note's newest line.</p>
+<p>The <strong>sort</strong> control at the right end of the header row switches the list between <strong>time</strong> and <strong>who</strong>. Under <strong>who</strong> there is a heading for each writer, the writer with the newest change first, and a row under a heading counts only that writer's lines; a note whose only news is remarks goes under the author of its newest remark. <strong>← Updates</strong> keeps the sort you chose, but burl does not save it: the list opens sorted by time again.</p>
+<p>Click a row to open the note, with its changes shown, or at its question. <strong>← Updates</strong> at the top right, or Esc, brings you back to the list as you left it. Esc in the list closes it.</p>
+<p>To turn an open question into a task, right-click its row in the <strong>? open questions</strong> list and choose <strong>Convert to task...</strong> (every other row's menu offers only <strong>Open</strong>). The picker lists your todo.txt notes, starts on the one you converted into last time in this notebook, and takes a few letters to find another; <strong>+ New todo note...</strong> makes a todo.txt note called &quot;Todo&quot; beside the question's note and uses it. Enter adds one line to that note: today's date, &quot;Answer:&quot;, the question and a link back to it. The list stays where it was, and a strip names the note with <strong>Open it</strong>.</p>
+<p>In a notebook with What changed off, the view says so and offers <strong>Turn it on</strong>. The questions filter still works.</p>
+<h2>When another writer changes a line you have open</h2>
+<p>If an assistant, a second burl window or a peer changes a line while you have it open, your text stays and a mark appears in the gutter beside the line; the footer shows &quot;N marked lines&quot;. Hover the mark to see both versions and click it to choose <strong>Keep mine</strong> or <strong>Take theirs</strong>. The mark waits until you answer, even across restarts. Steps are in <a href="https://git.sr.ht/~ninjapanzer/burl/tree/v1.80.2/item/docs/how-to/resolve-a-write-conflict.md">Resolve a write conflict</a>.</p>
+<p>Importing a copy queues a different kind of conflict; see <a href="11-Export%2C%20copies%20and%20sync.html">Export, copies and sync</a>.</p>
+<h2>Questions this page answers</h2>
+<ul>
+<li>How do I comment on a single line?</li>
+<li>How do I write a multiple-choice question in a note?</li>
+<li>How do I close a question nobody will answer, or open it again?</li>
+<li>How do I see what changed since I last looked?</li>
+<li>Why is a note's title bold in the tree?</li>
+<li>What do the green tint and the red wedge in the gutter mean?</li>
+<li>How do I see what an assistant changed in my notes?</li>
+<li>What do the numbers on the bell in the footer mean?</li>
+<li>How do I see everything that changed this week?</li>
+<li>How do I get back to the list of updates after opening a note?</li>
+<li>How do I find questions that are still waiting for an answer?</li>
+<li>What is the mark in the gutter beside a line?</li>
+<li>What do &quot;marked lines&quot; and &quot;remarked lines&quot; in the footer mean?</li>
+</ul>
+</article>
+</body>
+</html>
