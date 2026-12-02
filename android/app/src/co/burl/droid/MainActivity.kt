@@ -2501,6 +2501,10 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     private var answerStrip: Sheet? = null
     private var answerPeek: LinearLayout? = null
     private var answerNote: Long? = null
+    // The open strip's steps and its redraw (a field to focus, or null), so a
+    // tap on Other in the page can move the sheet (REVIEW 2043 item 1).
+    private var answerSteps: AnswerModel.Steps? = null
+    private var answerShow: ((Int?) -> Unit)? = null
     private var stripSpace: View? = null
     // p9b's grayed strip, while the notebook is read-only.
     private var waitingStrip: View? = null
@@ -2544,6 +2548,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         answerStrip?.takeIf { !it.closed }?.close()
         answerStrip = null
         answerNote = null
+        answerSteps = null
+        answerShow = null
         setStripSpace(0)
     }
 
@@ -2554,7 +2560,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // Reads the note's questions on the engine thread and puts the strip at
     // the foot, opened at full height when `expand`. The sheet steps
     // through them: "Save, next" writes the picks, redraws the page and the
-    // counts, and moves on; Skip moves on. Past the last it closes.
+    // counts, and moves on; Next moves on; Back steps to the one before
+    // (REVIEW 2043 item 2, B). Past the last it closes.
     private fun loadAnswerStrip(row: TreeModel.Row, open: Int, expand: Boolean) {
         val frame = notebookFrame ?: return
         engine.execute {
@@ -2568,26 +2575,44 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 if (answerStrip?.takeIf { !it.closed } != null && answerNote == row.id) return@runOnUiThread
                 val peek = views.answerPeek(open)
                 var opened: Sheet? = null
-                lateinit var show: () -> Unit
-                val onSkip = { steps.next(); show() }
-                val onSave = { writes: List<AnswerModel.Write> -> saveAnswers(row.id, steps, writes) { show() } }
-                show = {
-                    val s = opened
-                    if (steps.done) s?.close() else s?.replace(views.answerBody(steps, onSkip, onSave))
+                lateinit var show: (Int?) -> Unit
+                val onBack = { steps.back(); show(null) }
+                val onNext = { writes: List<AnswerModel.Write> ->
+                    if (writes.isEmpty()) { steps.next(); show(null) } else saveAnswers(row.id, steps, writes) { show(null) }
                 }
-                val strip = Sheet(this, screens, frame, views.answerBody(steps, onSkip, onSave),
+                show = { focus ->
+                    val s = opened
+                    if (steps.done) s?.close() else s?.replace(views.answerBody(steps, onBack, onNext, focus))
+                }
+                val strip = Sheet(this, screens, frame, views.answerBody(steps, onBack, onNext),
                     halfStop = false, startFull = expand, peek = peek) {
-                    if (answerStrip === opened) { answerStrip = null; answerNote = null; setStripSpace(0) }
+                    if (answerStrip === opened) { answerStrip = null; answerNote = null; answerSteps = null; answerShow = null; setStripSpace(0) }
                 }
                 opened = strip
                 answerStrip = strip
                 answerPeek = peek
                 answerNote = row.id
+                answerSteps = steps
+                answerShow = show
                 strip.open()
                 setStripSpace(strip.peekHeight)
                 raiseFoot()
             }
         }
+    }
+
+    // On the UI thread: a tap on Other in the page (REVIEW 2043 item 1, A).
+    // When the note's strip holds that question and the option is a field,
+    // the sheet opens at full height on it, Other picked and its field
+    // ready to type into; true then, and nothing goes to the engine.
+    private fun openOtherInSheet(note: Long, question: Int, option: Int): Boolean {
+        val strip = answerStrip?.takeIf { !it.closed } ?: return false
+        val steps = answerSteps ?: return false
+        if (answerNote != note || !steps.startAt(question, option)) return false
+        answerShow?.invoke(option)
+        strip.expand()
+        Log.i(TAG, "page Other opens the sheet: note=$note question=$question option=$option")
+        return true
     }
 
     // --- The foot: the snackbar or the banner, above the answers strip ---
@@ -2757,6 +2782,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             runOnUiThread {
                 page?.let { restoreScroll = web.scrollY; web.loadUrl("file://$it") }
                 paintCounts()
+                // Held as written, so Back shows it (REVIEW 2043 item 3).
+                steps.saved(writes)
                 steps.next()
                 then()
             }
@@ -2856,7 +2883,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         else {
             // Nothing reloads, so this page may answer again.
             taps.release(generation)
-            runOnUiThread { Toast.makeText(this, result.removePrefix("error:"), Toast.LENGTH_LONG).show() }
+            runOnUiThread { Toast.makeText(this, AnswerModel.pageRefusal(result.removePrefix("error:")), Toast.LENGTH_LONG).show() }
         }
     }
 
@@ -2917,7 +2944,13 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 Log.w(TAG, "tap dropped: page $generation already answered or replaced (note=$id option=$option want=$want)")
                 return
             }
-            engine.execute { this@MainActivity.answer(generation, id, question, option, want) }
+            // A tap on Other opens the sheet on its question instead (REVIEW
+            // 2043 item 1, A); the sheet's state is the UI thread's, so the
+            // choice is made there and only an answer goes on to the engine.
+            runOnUiThread {
+                if (openOtherInSheet(id, question, option)) taps.release(generation)
+                else engine.execute { this@MainActivity.answer(generation, id, question, option, want) }
+            }
         }
 
         // A tap on a remark mark (REMARK_JS): `first` and `last` are its

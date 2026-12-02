@@ -14,6 +14,18 @@ package co.burl.droid
 object SheetGeometry {
     enum class Stop { FULL, HALF, PEEK, CLOSED }
 
+    // The panel's parts, top to bottom: the handle, the strip's words, the
+    // scrolling content and, for a sheet that has one, its foot (the answer
+    // sheet's buttons). The foot is pinned after the scroll, outside it, so
+    // it stays on screen however long the content runs (OTHERSAVE, Paul,
+    // 2026-12-02: on 1946 item 3's long options Save sat below the screen
+    // at full height, and a pick he thought saved was never written). A
+    // foot left out of this list scrolls with the content, as it used to.
+    enum class Slot { HANDLE, PEEK, SCROLL, FOOT }
+
+    fun slots(peek: Boolean, foot: Boolean): List<Slot> =
+        listOfNotNull(Slot.HANDLE, if (peek) Slot.PEEK else null, Slot.SCROLL, if (foot) Slot.FOOT else null)
+
     fun offset(hostHeight: Int, top: Int, full: Boolean): Float =
         offset(hostHeight, top, if (full) Stop.FULL else Stop.HALF, 0)
 

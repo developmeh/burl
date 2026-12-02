@@ -49,6 +49,19 @@ fun main() {
         check("at the strip nothing is padded", SheetGeometry.bottomPad(host, top, SheetGeometry.Stop.PEEK, peek) == 0)
     }
 
+    // OTHERSAVE (Paul, 2026-12-02, review 1946 item 3): the answer sheet's
+    // Skip and Save sat at the end of its scrolling content, so a question
+    // with long options left them below the screen at full height. He
+    // picked D, tapped where Save should be, and synced; nothing had been
+    // saved. The foot is the panel's own part, after the scroll and
+    // outside it, so it is on screen whatever the content's length.
+    check("a sheet with a foot pins it below the scroll, outside it",
+        SheetGeometry.slots(peek = true, foot = true) == listOf(SheetGeometry.Slot.HANDLE, SheetGeometry.Slot.PEEK, SheetGeometry.Slot.SCROLL, SheetGeometry.Slot.FOOT))
+    check("the foot is the panel's last part with or without a strip",
+        SheetGeometry.slots(peek = false, foot = true).takeLast(2) == listOf(SheetGeometry.Slot.SCROLL, SheetGeometry.Slot.FOOT))
+    check("a sheet with no foot is the handle, its strip and the scroll",
+        SheetGeometry.slots(peek = true, foot = false) == listOf(SheetGeometry.Slot.HANDLE, SheetGeometry.Slot.PEEK, SheetGeometry.Slot.SCROLL))
+
     if (failures > 0) {
         println("$failures failure(s)")
         kotlin.system.exitProcess(1)

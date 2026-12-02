@@ -83,6 +83,79 @@ fun main() {
     steps.next()
     check("past the last question the sheet is done", steps.done && steps.current == null)
 
+    // REVIEW 2043 item 4 (A): an option's words are drawn whole. The card
+    // stopped at three lines with "…", which cut 2037 item 5's options
+    // mid-word ("and t…").
+    check("an option's words are never cut to a few lines", AnswerModel.HEAD_LINES == Int.MAX_VALUE)
+
+    // REVIEW 2043 items 2 (B) and 3 (A): Back in Skip's place; one right
+    // button that reads Next while the picks match what is saved and
+    // "Save, next" once they differ, so moving on never rewrites an answer;
+    // Back on a question saved here shows that answer, editable.
+    val q1 = Open(0, "h1", "Where?", "single", listOf(
+        Choice("A", false, false, null), Choice("B", false, false, null), Choice("Other: ___", false, true, "Other: ")))
+    val q2 = Open(1, "h2", "When?", "single", listOf(Choice("Now", false, false, null), Choice("Later", false, false, null)))
+    val q3 = Open(3, "h3", "Which?", "multi", listOf(Choice("L", false, false, null), Choice("R", false, false, null)))
+    val walk = AnswerModel.Steps(listOf(q1, q2, q3))
+    check("Back is gray on the first question", !walk.canBack)
+    eq("nothing picked: the right button moves on", walk.right(), "Next ›")
+    walk.back()
+    check("Back on the first question stays there", walk.at == 0)
+    walk.pick(1)
+    eq("a pick: the right button saves", walk.right(), "Save, next ›")
+    val made = walk.writesNow()
+    walk.saved(made)
+    walk.next()
+    check("past the first question, Back is live", walk.canBack && walk.current == q2)
+    walk.back()
+    check("Back returns to the question before", walk.at == 0)
+    check("Back shows the answer saved here", walk.pickedNow() == setOf(1))
+    eq("an answer left as saved moves on without a write", walk.right(), "Next ›")
+    check("an answer left as saved has nothing to write", walk.writesNow().isEmpty())
+    walk.pick(0)
+    eq("a changed answer saves again", walk.right(), "Save, next ›")
+    check("the change is one tap, as on a fresh question", walk.writesNow() == listOf(Write.Tap(0, true)))
+    walk.saved(walk.writesNow())
+    check("a saved change replaces the pick under single", walk.questions[0].choices.map { it.checked } == listOf(true, false, false))
+    walk.pick(2); walk.type(2, "  Juniper ")
+    walk.saved(walk.writesNow())
+    check("Other's words are kept with the question saved here",
+        walk.questions[0].choices[2].let { it.checked && it.field && it.filled == "Juniper" } && walk.questions[0].choices[0].checked.not())
+    check("Back on a saved Other shows its words", walk.typedNow(2) == "Juniper" && walk.pickedNow() == setOf(2))
+    eq("Other's words left as saved move on without a write", walk.right(), "Next ›")
+    walk.type(2, "Juniper ")
+    check("the same words, respaced, are not a change", walk.writesNow().isEmpty())
+    walk.type(2, "Cedar")
+    check("new words fill the field again", walk.writesNow() == listOf(Write.Fill(2, "Cedar")))
+    walk.next(); walk.next()
+    eq("the last question with nothing picked: Done", walk.right(), "Done")
+    walk.pick(0)
+    eq("the last question with a pick: Save", walk.right(), "Save")
+    walk.next()
+    check("Done past the last closes the sheet", walk.done)
+    walk.back()
+    check("Back from past the end is the last question", walk.at == 2)
+    val m = AnswerModel.Steps(listOf(Open(0, "h", "Which?", "multi", listOf(Choice("L", true, false, null), Choice("R", false, false, null)))))
+    m.pick(0); m.pick(1)
+    m.saved(m.writesNow())
+    check("a multi saved here keeps each tick as written", m.questions[0].choices.map { it.checked } == listOf(false, true))
+    check("and its picks read from the saved copy", m.pickedNow() == setOf(1) && m.writesNow().isEmpty())
+
+    // REVIEW 2043 item 1 (A): a tap on Other in the page opens the sheet on
+    // that question, Other picked and its field ready. The question is
+    // named by its place among the note's questions, as the page sends it.
+    val page = AnswerModel.Steps(listOf(q1, q2, q3))
+    check("an Other tap starts the sheet on its question", page.startAt(0, 2) && page.at == 0 && page.pickedNow() == setOf(2))
+    val later = AnswerModel.Steps(listOf(q2, q3, Open(4, "h4", "Who?", "single", listOf(Choice("Me", false, false, null), Choice("Other: ___", false, true, "Other: ")))))
+    check("a question later in the note is found by its place, not its step", later.startAt(4, 1) && later.at == 2 && later.pickedNow() == setOf(1))
+    check("a tap on a plain option does not open the sheet", !AnswerModel.Steps(listOf(q2)).startAt(1, 0))
+    val gone = AnswerModel.Steps(listOf(q2))
+    check("a question not open in the sheet is not found", !gone.startAt(0, 2) && gone.at == 0)
+    eq("an Other tap the sheet cannot take is said plainly",
+        AnswerModel.pageRefusal("item 2 is a short-answer field: answer it with text"),
+        "This question is answered. Other can be typed only while a question is open.")
+    eq("any other refusal passes as the engine sent it", AnswerModel.pageRefusal("a stale question"), "a stale question")
+
     // --- Sync (1588 §6 B and C) ---
     check("before the pull reports, the strip says what it sends", SyncWords.strip(2, null, 0) == "Sending 2 answers…")
     check("with nothing waiting, it asks home", SyncWords.strip(0, null, 0) == "Asking home what changed…")
