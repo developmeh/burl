@@ -602,6 +602,15 @@ class Sheet(private val a: Activity, private val s: Screens, private val host: F
         }
         if (first == SheetGeometry.Stop.PEEK) scrim.visibility = View.GONE
         host.post { settle(first) }
+        host.addOnLayoutChangeListener(resize)
+    }
+
+    // A stop's offset is a share of the host's height, so when the host
+    // changes height (the phone turned, ROTATEROOT) the sheet settles again
+    // at the stop it was at. Before the manifest kept the Activity through
+    // a rotation, the sheet was thrown away with it and this never came up.
+    private val resize = View.OnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+        if (!closed && stop != SheetGeometry.Stop.CLOSED && bottom - top != oldBottom - oldTop) host.post { if (!closed) settle(stop) }
     }
 
     // Opens it at full height, from the strip (the ? list's Answer).
@@ -649,6 +658,7 @@ class Sheet(private val a: Activity, private val s: Screens, private val host: F
         if (closed) return
         closed = true
         stop = SheetGeometry.Stop.CLOSED
+        host.removeOnLayoutChangeListener(resize)
         panel.animate().translationY(host.height.toFloat()).setDuration(160).withEndAction {
             host.removeView(panel)
             host.removeView(scrim)

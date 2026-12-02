@@ -27,8 +27,16 @@
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+        <!-- ROTATEROOT (2026-12-02): turning the phone made a new Activity,
+             which opened the notebook at its index page (Paul: "it changes
+             to the root note of my fork") and dropped an open sheet and
+             anything typed. With these the Activity is kept, so turning
+             the phone, or resizing in split screen, only lays the screen
+             out again. Other changes still make a new Activity, which
+             opens at the note saved in onSaveInstanceState. -->
         <activity android:name=".MainActivity" android:exported="true"
-            android:launchMode="singleTask">
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

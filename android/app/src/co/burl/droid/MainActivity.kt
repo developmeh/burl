@@ -252,6 +252,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // Where the reader was when an answer redrew the page; -1 for none.
     // Without it the redraw jumped back to the top (seen on the S24).
     private var restoreScroll = -1
+    // ROTATEROOT: the note and scroll the Activity before this one saved,
+    // opened once in place of the index page; null when there was none.
+    @Volatile private var resumeAt: ReadingPlace.Saved? = null
     // One answer per page, from the page showing.
     private val taps = TapGate()
     // Holds whichever screen is showing, inside the system bars' insets.
@@ -483,7 +486,16 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             }
         }
 
-        pendingLink = BurlLink.parse(intent?.dataString)
+        resumeAt = savedInstanceState?.let { b ->
+            val notebook = b.getString(ReadingPlace.NOTEBOOK)
+            val page = b.getString(ReadingPlace.PAGE)
+            if (notebook != null && page != null) ReadingPlace.Saved(notebook, page, b.getInt(ReadingPlace.SCROLL)) else null
+        }
+        // A new Activity in place of one the system ended still has the
+        // intent that started the first, link and all. That link was
+        // followed then; following it again would leave the note the
+        // reader went on to.
+        pendingLink = if (savedInstanceState == null) BurlLink.parse(intent?.dataString) else null
         // SLEEP-1: a sync the Activity before this one started may still be
         // running on the engine thread. Opening the notebook would queue
         // behind it and draw nothing until it ends (the white screen after a
@@ -1921,7 +1933,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         if (!index.startsWith("ok:")) { show(index); return }
         ReaderMemory.page = index.removePrefix("ok:"); ReaderMemory.tree = tree; ReaderMemory.pulledAt = pulledAt
         if (show) runOnUiThread { showNotebook() }
-        load(index.removePrefix("ok:"))
+        loadResuming(index.removePrefix("ok:"))
         pendingLink?.let { link -> pendingLink = null; route(link) }
     }
 
@@ -2896,12 +2908,41 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         pulledAt = ReaderMemory.pulledAt
         tree = ReaderMemory.tree
         showNotebook()
-        ReaderMemory.page?.let { load(it) }
+        ReaderMemory.page?.let { loadResuming(it) }
         // A sync that ended between the check and the attach left its outcome.
         engine.execute { SyncRunner.takePending()?.let { syncDone(it) } }
     }
 
     private fun load(path: String) = runOnUiThread { web.loadUrl("file://$path") }
+
+    // Loads the notebook's index page or, the first time after a new
+    // Activity, the note and scroll the one before it saved (ROTATEROOT).
+    // publishAndShow runs after every sync too, so the saved place is
+    // used once.
+    private fun loadResuming(index: String) {
+        val saved = resumeAt
+        resumeAt = null
+        val (page, scroll) = ReadingPlace.resume(saved, nb, pagesDir, index) { File(it).isFile }
+        if (saved != null) Log.i(TAG, "resume: ${saved.page} at ${saved.scroll} -> $page at $scroll")
+        runOnUiThread {
+            if (scroll >= 0) restoreScroll = scroll
+            web.loadUrl("file://$page")
+        }
+    }
+
+    // ROTATEROOT: the note showing and its scroll, for the Activity that
+    // replaces this one. Rotation keeps this one (the manifest's
+    // configChanges); a dark-mode switch, a font-size change, or the system
+    // ending the app in the background does not.
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (!::web.isInitialized) return
+        ReadingPlace.save(nb, pageUrl, pagesDir, web.scrollY)?.let {
+            outState.putString(ReadingPlace.NOTEBOOK, it.notebook)
+            outState.putString(ReadingPlace.PAGE, it.page)
+            outState.putInt(ReadingPlace.SCROLL, it.scroll)
+        }
+    }
 
     private fun show(message: String) = runOnUiThread {
         Log.w(TAG, message)
