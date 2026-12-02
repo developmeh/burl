@@ -26,10 +26,15 @@ module Burl
       # input, and the parent of every `burl.notes.*` span the block
       # causes. The input is a key name or a fixed word, never anything
       # typed, so ADR-0044 §3's rule against content in a span holds.
-      private def action_span(action : String, &)
+      #
+      # `armed_by` is the input that raised a question the action then
+      # answered: a guarded delete names Enter as its input and the key or
+      # menu row that asked as `burl.ui.armed_by` (`app_delete_guard.cr`).
+      private def action_span(action : String, armed_by : String? = nil, &)
         Burl::Trace.tracer.span("burl.ui.action") do |span|
           span.attributes["burl.ui.action"] = action
           span.attributes["burl.ui.input"] = @action_input || "other"
+          armed_by.try { |input| span.attributes["burl.ui.armed_by"] = input }
           Burl::Trace.with_parent(span) { yield }
         end
       end

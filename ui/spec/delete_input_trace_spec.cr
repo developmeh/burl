@@ -16,8 +16,9 @@ private def di_tracer(collected : Array(Burl::OTel::Span)) : Burl::OTel::Tracer
   Burl::OTel::Tracer.new(->(span : Burl::OTel::Span) { collected << span; nil })
 end
 
-# Two top-level parents, each with one child, and an App over them with
-# the first selected, so a delete takes a subtree. Yields the two ids.
+# Two top-level notes with nothing under them, and an App over them with
+# the first selected. A leaf deletes at once; a note with children asks
+# first (delete_guard_spec.cr). Yields the two ids.
 private def di_with_app(&)
   previous = ENV["BURL_UI_SETTINGS"]?
   with_test_dir do |dir|
@@ -25,11 +26,7 @@ private def di_with_app(&)
     begin
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
-        ids = {"First", "Second"}.map do |title|
-          parent = notes.create(nil, title, "body")
-          notes.create(parent.id, "#{title} child", "body")
-          parent.id
-        end
+        ids = {"First", "Second"}.map { |title| notes.create(nil, title, "body").id }
         app = Burl::UI::App.new(notes, db)
         app.spec_select!(ids[0])
         yield app, notes, ids[0], ids[1]

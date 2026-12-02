@@ -44,4 +44,10 @@ class Burl::UI::App
   def spec_context_menu_action!(action : String) : Nil
     dispatch_context_menu_action(action)
   end
+
+  # A view's `x`, as `#handle_views_band_click` runs it once its hit test
+  # has found the zone, which needs a window.
+  def spec_views_x!(id : Int64) : Nil
+    with_action_input("views:x") { delete_view!(id) }
+  end
 end

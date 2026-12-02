@@ -133,7 +133,7 @@ module Burl
       # question, the search drawer, the saved-view query row and the
       # pickers typing goes to.
       private def tree_filter_blocked? : Bool
-        !!(@drag_item_id || @armed_archive || @search_open || view_query_focused? || recipe_panel_open? ||
+        !!(@drag_item_id || @armed_archive || @armed_delete || @search_open || view_query_focused? || recipe_panel_open? ||
           note_find_open? || uconv_picker_open?)
       end
 

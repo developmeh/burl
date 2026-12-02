@@ -1,0 +1,6 @@
+# Enter on a view's delete question deletes the view, and the band goes
+# with it (plan 285 DELETEGUARD).
+mode Tree
+rows 1
+delete_armed none
+views none

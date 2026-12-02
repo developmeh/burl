@@ -1638,6 +1638,7 @@ module Burl
         # with a default in `app_archive_gesture.cr`. This method is the
         # one that re-enters a constructed app.
         disarm_archive!
+        disarm_delete!
         @body_autosaver.saved
         @tail_autosaver.saved
         @drawn_rows.clear
@@ -5660,6 +5661,11 @@ module Burl
         if armed = @armed_archive
           disarm_archive! if @tree.selected_row.try(&.item.id) != armed
         end
+        # ...and the delete guard's, for a tree row. A view's question is not
+        # about the selection and stays until a key or a press answers it.
+        if (armed = @armed_delete) && !@armed_delete_view
+          disarm_delete! if @tree.selected_row.try(&.item.id) != armed
+        end
         # ...and Decorate's list and frozen panel go when Decorate does, by
         # whatever door (D1; `#release_decorate_unless_decorating!`).
         release_decorate_unless_decorating!
@@ -6882,6 +6888,9 @@ module Burl
       # #115, #210, #217 and #231 all turned on.
       # ameba:disable Metrics/CyclomaticComplexity
       private def update_tree : Nil
+        # The delete guard's question takes every key while it is up
+        # (app_delete_guard.cr), ahead of a table cell or the reading caret.
+        return if answer_armed_delete_keys!
         # #213: a focused table cell owns this frame's keyboard, and
         # this line is where that is *decided* rather than left to
         # whichever handler happens to be polled first.

@@ -1,0 +1,15 @@
+# Delete on "Examples", which has two notes under it, asks rather than
+# deletes (plan 285 DELETEGUARD, REVIEW 2060).
+mode Tree
+
+# Nothing has gone: the six rows of `expanded`, "Examples" still among
+# them and still selected.
+rows 6
+selected 2
+row 2 title Examples
+row 3 title A nested note
+row 4 title Another one
+
+# The question, from the model side and as drawn.
+delete_armed Examples
+row 2 rendered_as delete_armed

@@ -62,7 +62,10 @@ module Burl
           # though they are one method with a sign underneath.
           "reorder-up"   => -> { refusing("move the note") { @tail_autosaver.edited if @ctl.reorder_selected(-1) }; nil },
           "reorder-down" => -> { refusing("move the note") { @tail_autosaver.edited if @ctl.reorder_selected(1) }; nil },
-          "delete"       => -> { refusing("delete the note") { action_span("delete") { @ctl.delete_selected }; @tail_autosaver.edited }; nil },
+          "delete"       => -> { delete_selected_guarded!; nil },
+          # Enter on a delete question (app_delete_guard.cr). Nothing unless
+          # one is up, so it is never a way round the question.
+          "delete-confirm" => -> { confirm_delete!; nil },
           # #538's archive gesture. **One entry for both halves**, not an
           # `arm`/`confirm` pair -- `"dictionary-forget"` (`app_actions_pickers.cr`) makes the
           # same choice and states the reason at length: a separate

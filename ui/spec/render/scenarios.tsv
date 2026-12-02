@@ -149,6 +149,22 @@ archive-armed-wide	archive	3	1440x900
 # testing a state no user can produce.
 sibling-created	expand-all,down,create-sibling
 row-deleted	expand-all,down,delete
+
+# The delete guard (plan 285 DELETEGUARD, REVIEW 2060): a note with
+# notes under it or files on it asks before it goes, and only Enter
+# answers yes. "Examples" has two children. `row-deleted` above deletes a
+# leaf, which still goes at once. A script cannot press Enter, so
+# `delete-confirm` is the action the armed Enter runs; it does nothing
+# with no question up (delete_guard_spec.cr). Each of the three ways in
+# is here: the Delete row, the context menu's last row (Delete) and a
+# view's `x`, whose seed makes the demo's "Second root note", which
+# carries its two attachments, a saved view.
+delete-armed	expand-all,down,down,delete
+delete-confirmed	expand-all,down,down,delete,delete-confirm
+delete-kept	expand-all,down,down,delete,escape,delete-confirm
+delete-armed-menu	expand-all,right-click:120:60,popup-up,popup-enter
+delete-armed-views	click:370:15
+delete-confirmed-views	click:370:15,delete-confirm
 indented	expand-all,down,down,indent
 edit-undone	expand-all,down,create-sibling,escape,undo
 renaming	expand-all,down,rename

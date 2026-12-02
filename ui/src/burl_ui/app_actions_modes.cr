@@ -202,6 +202,8 @@ module Burl
             # reached for the key every other state answers to has to
             # find it answered here.
             disarm_archive!
+            # ...and the delete guard's question (app_delete_guard.cr).
+            disarm_delete!
             # ...and an armed word removal (#252), which is the same
             # state one panel over and gets the same one line here for
             # the same reason: `forget teh?` is a question the app can

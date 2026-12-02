@@ -812,6 +812,11 @@ module Burl
           if armed_archive
             text = "#{indent}#{marker}#{armed_archive_label(row.item.title, armed_archive_budget(row))}"
           end
+          # The delete guard's question, on the same terms (app_delete_guard.cr).
+          armed_delete = armed_delete?(row.item.id)
+          if armed_delete
+            text = "#{indent}#{marker}#{armed_delete_label(row.item.title, armed_archive_budget(row))}"
+          end
           # A row being dragged stays `@tree`'s selection throughout (see
           # `App#handle_tree_mouse`), but the ordinary filled selection
           # band would read as "this is what's selected," not "this is
@@ -951,6 +956,11 @@ module Burl
                           # press archives a note with no
                           # question having been asked.
                           "archive_armed"
+                        elsif armed_delete
+                          # The delete guard's question: text in every
+                          # geometric sense, named for a scenario as
+                          # `archive_armed` is.
+                          "delete_armed"
                         else
                           "text"
                         end
@@ -1551,6 +1561,10 @@ module Burl
           if armed_archive?(row.item)
             draw_text_at(
               armed_archive_label(row.item.title, armed_archive_budget(row)),
+              title_x, y, font_size, CONTEXT_ATTACHMENT_ARMED_COLOR)
+          elsif armed_delete?(row.item.id)
+            draw_text_at(
+              armed_delete_label(row.item.title, armed_archive_budget(row)),
               title_x, y, font_size, CONTEXT_ATTACHMENT_ARMED_COLOR)
           else
             # Plan 409 slice 4 (F1 option b): a note with lines changed

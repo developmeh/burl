@@ -224,8 +224,17 @@ module Burl
           if !row.clause && row.view_id == shown_id
             Raylib.draw_rectangle(PANEL_X, y - 2, @panel_w, ROW_HEIGHT, HIGHLIGHT)
           end
-          draw_text(row.text, TEXT_X, y, font_size, Chrome.ink)
-          @drawn_views << row.text
+          # A view whose `x` armed the delete guard draws the question in
+          # its place, in the armed red, and the manifest records the
+          # question: what was drawn (app_delete_guard.cr).
+          if !row.clause && armed_delete?(row.view_id)
+            text = armed_delete_label(armed_delete_title, views_remove_left - TEXT_X)
+            draw_text(text, TEXT_X, y, font_size, CONTEXT_ATTACHMENT_ARMED_COLOR)
+          else
+            text = row.text
+            draw_text(text, TEXT_X, y, font_size, Chrome.ink)
+          end
+          @drawn_views << text
           next if row.clause
           draw_text(ViewsBand::REMOVE, views_remove_left + VIEWS_DIVIDER_PAD, y,
             font_size, Chrome.hint)
@@ -285,12 +294,20 @@ module Burl
       # here rather than waited for: the band is drawn from `@view_notes`
       # and the highlight from `@shown`, both of which would otherwise
       # name a row that no longer exists until the next refresh.
+      #
+      # Through the delete guard: a view with notes under it or files on
+      # it asks first (app_delete_guard.cr).
       def delete_view!(id : Int64) : Nil
         view = @view_notes.find { |v| v.id == id }
         return unless view
+        delete_guarded!(view, view: true)
+      end
+
+      private def delete_view_now!(view : Note, armed_by : String? = nil) : Nil
+        id = view.id
         hide_reference! if shown_view_id == id
         @expanded_views.delete(id)
-        action_span("delete") { @ctl.delete_note!(view) }
+        action_span("delete", armed_by) { @ctl.delete_note!(view) }
         seed_smart_views!
         @tail_autosaver.edited
       end
