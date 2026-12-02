@@ -40,8 +40,43 @@ module Burl
         @armed_delete = nil
       end
 
+      # Both questions a tree row can ask, the archive gesture's and this
+      # guard's, dropped unanswered: Escape's share (`"escape"`).
+      def disarm_tree_questions! : Nil
+        disarm_archive!
+        disarm_delete!
+      end
+
+      # The manifest's two tree-question fields, by the armed note's title
+      # or the empty string (`app_manifest_pickers.cr` says why a title).
+      private def manifest_tree_questions(j : JSON::Builder) : Nil
+        j.field "archive_armed", armed_archive_title
+        j.field "delete_armed", armed_delete_title
+      end
+
       def armed_delete?(id : Int64) : Bool
         @armed_delete == id
+      end
+
+      # The question a tree row draws in place of its title, the archive
+      # gesture's or this guard's, or nil. `app_draw.cr` asks it twice, to
+      # paint the row and to record what was painted, so the two cannot
+      # differ (`#armed_archive_budget`'s reason).
+      def armed_row_label(row) : String?
+        if armed_archive?(row.item)
+          armed_archive_label(row.item.title, armed_archive_budget(row))
+        elsif armed_delete?(row.item.id)
+          armed_delete_label(row.item.title, armed_archive_budget(row))
+        end
+      end
+
+      # An armed row's `rendered_as` in the manifest, or nil.
+      def armed_row_kind(note : Note) : String?
+        if armed_archive?(note)
+          "archive_armed"
+        elsif armed_delete?(note.id)
+          "delete_armed"
+        end
       end
 
       # The armed note's title for the manifest, or the empty string.

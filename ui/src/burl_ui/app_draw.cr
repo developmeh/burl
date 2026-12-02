@@ -808,15 +808,11 @@ module Burl
           # for. Two
           # truncations of one sentence computed two ways would drift
           # the moment either changed.
-          armed_archive = armed_archive?(row.item)
-          if armed_archive
-            text = "#{indent}#{marker}#{armed_archive_label(row.item.title, armed_archive_budget(row))}"
-          end
-          # The delete guard's question, on the same terms (app_delete_guard.cr).
-          armed_delete = armed_delete?(row.item.id)
-          if armed_delete
-            text = "#{indent}#{marker}#{armed_delete_label(row.item.title, armed_archive_budget(row))}"
-          end
+          # The delete guard's question takes the row on the same terms
+          # (`#armed_row_label`, app_delete_guard.cr).
+          armed_kind = armed_row_kind(row.item)
+          armed_label = armed_row_label(row)
+          text = "#{indent}#{marker}#{armed_label}" if armed_label
           # A row being dragged stays `@tree`'s selection throughout (see
           # `App#handle_tree_mouse`), but the ordinary filled selection
           # band would read as "this is what's selected," not "this is
@@ -936,8 +932,9 @@ module Burl
                           "lifted"
                         elsif renaming
                           "text_box"
-                        elsif armed_archive
-                          # #538: a row asking whether to archive. It is
+                        elsif armed_kind
+                          # #538: a row asking whether to archive (or, on
+                          # the same terms, to delete). It is
                           # ordinary text in every geometric sense --
                           # `rules.cr`'s "looks like text, not a solid
                           # block" check applies to it unchanged, and it
@@ -955,12 +952,7 @@ module Burl
                           # thought nothing was armed would mean the next
                           # press archives a note with no
                           # question having been asked.
-                          "archive_armed"
-                        elsif armed_delete
-                          # The delete guard's question: text in every
-                          # geometric sense, named for a scenario as
-                          # `archive_armed` is.
-                          "delete_armed"
+                          armed_kind
                         else
                           "text"
                         end
@@ -1558,14 +1550,8 @@ module Burl
         id_x = note_id_pen_x(row, font_size)
         clip_x = id_x.try { |x| x - NOTE_ID_GAP }
         with_title_clip(clip_x) do
-          if armed_archive?(row.item)
-            draw_text_at(
-              armed_archive_label(row.item.title, armed_archive_budget(row)),
-              title_x, y, font_size, CONTEXT_ATTACHMENT_ARMED_COLOR)
-          elsif armed_delete?(row.item.id)
-            draw_text_at(
-              armed_delete_label(row.item.title, armed_archive_budget(row)),
-              title_x, y, font_size, CONTEXT_ATTACHMENT_ARMED_COLOR)
+          if armed_label = armed_row_label(row)
+            draw_text_at(armed_label, title_x, y, font_size, CONTEXT_ATTACHMENT_ARMED_COLOR)
           else
             # Plan 409 slice 4 (F1 option b): a note with lines changed
             # since you looked has its title in bold, until you leave it
