@@ -208,10 +208,14 @@ module Burl
 
       # #457: go to the next marked line anywhere in the file.
       #
+      # Plan 2052 S8 took the footer's "N marked lines" away; S4's
+      # conflicts chip runs this walk until the Conflicts view (S7) is
+      # what it opens.
+      #
       # **The footer's count is a number with nowhere to go.** Paul saw
       # "2 marked lines" on `burl.burl` and had to run SQL to find out
-      # which notes they were in. `Footer.marked_line_count`'s own
-      # comment says the word "marked" is there to say *where to go* --
+      # which notes they were in. The footer field's own comment said
+      # the word "marked" was there to say *where to go* --
       # and the only "where" it could offer was "some note, somewhere in
       # this file". With 59 notes that is a search; with a real notebook
       # it is not findable at all.

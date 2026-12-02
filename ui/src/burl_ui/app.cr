@@ -4816,20 +4816,17 @@ module Burl
         # cancelling, for `#commit_table_cell_on_click!`'"'"'s reason -- a
         # person who typed a query and clicked a result meant the query.
         blur_view_query_on_click!(px, py)
-        # #457: the footer's marked-line count, checked before every
-        # pane arm because it is in none of them -- the footer is below
+        # The footer's click targets (`#footer_target_clicked!`: the
+        # conflicts chip, the changes chip, the bell), checked before every
+        # pane arm because they are in none of them -- the footer is below
         # `content_h`, so a press here would otherwise fall through to
         # whichever arm's rectangle reaches furthest down.
         #
-        # `#in_footer_marked?` is false on every frame that did not draw
-        # a count, so this costs one nil check when nothing is marked,
-        # which is almost always. It returns rather than falling
-        # through, for `#update_context_menu`'s reason: a click that
+        # Each is false on a frame that did not draw it. It returns rather
+        # than falling through, for `#update_context_menu`'s reason: a click that
         # both went somewhere *and* reselected a row underneath would
         # make the gesture do two things.
         #
-        # Plan 409 slice 4's `changes` chip is the second such target, on
-        # the same terms; `#footer_target_clicked!` asks both.
         # The footer's targets, then a recipe's RUN bar and panel (plan 430
         # slice 3), and the row above the open note (DESK-TREENAV: inside the
         # body pane's rectangle and not the body, `#in_body_pane?` starts
@@ -6874,7 +6871,7 @@ module Burl
           panes: @panes,
           in_body_pane: in_body_pane?(mx, my),
           on_search_surface: on_search_surface?(mx, my),
-          on_footer_target: in_footer_marked?(mx, my) || in_footer_changes?(mx, my) || in_footer_bell?(mx, my) || in_footer_conflicts?(mx, my) || path_row_hit?(mx, my),
+          on_footer_target: in_footer_changes?(mx, my) || in_footer_bell?(mx, my) || in_footer_conflicts?(mx, my) || path_row_hit?(mx, my),
           updates_shown: updates_shown?)
       end
 

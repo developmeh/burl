@@ -55,18 +55,13 @@ module Burl
         # failure (plan 196 S3-3), drawn in `Role::Error` as the file zone's
         # refusals are.
         abstract def footer_save_error? : Bool
-        # `Footer.marked_line_count`'s text when any line is marked,
-        # nil when none is.
-        abstract def footer_marked_text : String?
         # The trigger was clicked this frame.
         abstract def footer_menu_pressed : Nil
         # Draws Decorate mode's line in the file zone and returns what it
         # drew, or nil when the zone shows the file (plan 186 slice 9).
         abstract def footer_mode_line(x : Int32, text_y : Int32, max_w : Int32, size : Int32) : String?
-        # What reached the framebuffer, for the manifest and for the
-        # marked count's hit test.
-        abstract def footer_drawn(file_text : String, save_text : String,
-                                  marked : RaylibCompose::Rect?) : Nil
+        # What reached the framebuffer, for the manifest.
+        abstract def footer_drawn(file_text : String, save_text : String) : Nil
         # The `changes` chip as drawn, for its click, or nil on every
         # frame it was not (plan 409 slice 4). Told on every frame, before
         # the file zone, so a frame that drops the chip drops its target.
@@ -232,7 +227,7 @@ module Burl
         # frames, so a decoration bound to it never paints the mode line.
         if mode_text = @host.footer_mode_line(file_x, text_y, zone_end - PAD - file_x, @font_size)
           canvas.record("footer.mode", RaylibCompose::Rect.new(file_x, y + 2, zone_end - file_x, rect.h - 4))
-          @host.footer_drawn(mode_text, save_text, nil)
+          @host.footer_drawn(mode_text, save_text)
           return
         end
         file_text = Footer.truncate(@host.footer_file_details, zone_end - PAD - file_x) do |s|
@@ -246,23 +241,7 @@ module Burl
         canvas.record("footer.file", RaylibCompose::Rect.new(file_x, y + 2,
           canvas.measure(file_text, @font_size), rect.h - 4))
 
-        # #457: the marked-line count is a target, measured out of the
-        # string that was actually drawn -- `file_text` is truncated to
-        # whatever room the chips left, so the count may be cut or gone.
-        # `#index` on the drawn text rather than an offset into the
-        # fields, so this cannot disagree with `Footer.file_details`'
-        # composition. Absent when nothing is marked.
-        marked = @host.footer_marked_text
-        offset = marked ? file_text.index(marked) : nil
-        marked_rect =
-          if marked && offset
-            prefix_w = canvas.measure(file_text[0, offset], @font_size)
-            RaylibCompose::Rect.new(file_x + prefix_w, y + 2,
-              canvas.measure(marked, @font_size), rect.h - 4)
-          end
-        canvas.record("footer.marked", marked_rect) if marked_rect
-
-        @host.footer_drawn(file_text, save_text, marked_rect)
+        @host.footer_drawn(file_text, save_text)
       end
     end
   end

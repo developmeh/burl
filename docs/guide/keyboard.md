@@ -212,7 +212,7 @@ A sticker is pinned to a spot on a note's page; [Settings and command line](sett
 | Up, Down | In Settings, scroll the form. |
 | M, T, E | In the conflicts panel: keep mine, take theirs, edit by hand. |
 | Left, Up, Right, Down | In the conflicts panel, move to the previous or next conflict. |
-| 0, 1, 2... | In a line conflict, take mine (0) or that numbered candidate. |
+| 0, 1, 2... | On an unfolded conflict card, keep mine (0) or take that numbered version. Escape folds the card. |
 | Up, Down, Delete | In the spelling dictionary, Up and Down move the highlight and Delete forgets the highlighted word. |
 | Tab | In the Serve and Tracing panels, moves to the next field. |
 | PageUp, PageDown | Page a recipe's read and accept panel while it is open. |
