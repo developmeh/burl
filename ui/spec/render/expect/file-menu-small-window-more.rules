@@ -21,7 +21,8 @@
 # scrolling menu is a new input path, and `BURL_UI_SCRIPT` is
 # structurally blind to input paths.
 mode FileMenu
-menu Settings, Decorate, Show >, Export SQL..., Export Markdown..., Without attachments..., Publish HTML..., Notices, Help, Quit
+# Plan 2052 S1: no "Tasks" row while TasksFeature is off, so one row less.
+menu Decorate, Show >, Export SQL..., Export Markdown..., Without attachments..., Publish HTML..., Notices, Help, Quit
 
 # Unchanged underneath, as on page one.
 rows 2

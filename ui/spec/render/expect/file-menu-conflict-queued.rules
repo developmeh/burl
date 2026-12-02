@@ -25,7 +25,8 @@ mode FileMenu
 # `file-menu-open.rules` next door is the same assertion for a database
 # with an empty queue, and its fifteen rows are what says the row is
 # absent rather than present and greyed.
-menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Resolve conflicts (1), Find, Search, Tasks, Serve, Held forks..., Settings, Decorate, Show >, Export SQL..., Export Markdown..., Without attachments..., More >
+# Plan 2052 S1: no "Tasks" row while TasksFeature is off, so one row less.
+menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Resolve conflicts (1), Find, Search, Serve, Held forks..., Settings, Decorate, Show >, Export SQL..., Export Markdown..., Without attachments..., Publish HTML..., More >
 
 # The resolver's own snapshot, still holding the row this script escaped
 # out of -- `app_manifest.cr` is explicit that `queued` keeps its value

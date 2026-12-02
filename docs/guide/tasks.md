@@ -38,9 +38,7 @@ Every drop writes the note's text and is one undo step. Escape, or releasing off
 
 ## See every task in the notebook
 
-Press Ctrl/Cmd+T (or menu F10 > Tasks). The main pane lists every task from every note. Tab and Shift+Tab step through filters for a single `+project` or `@context`. Enter opens the selected task in its note. The matrix and calendar views work here too.
-
-You can also search tasks: see [Search](search.md).
+To find tasks across the notebook, search with **tasks** switched on: see [Search](search.md). The matrix and calendar views work on the results too.
 
 ## From the command line
 

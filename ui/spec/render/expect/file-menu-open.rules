@@ -38,7 +38,8 @@ mode FileMenu
 # which makes twenty-one rows. The harness window holds nineteen, so this
 # page ends at "Publish HTML..." and "More >", and "Notices", "Help" and
 # "Quit" are on the second page. A taller window shows them all.
-menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Find, Search, Tasks, Serve, Held forks..., Settings, Decorate, Show >, Export SQL..., Export Markdown..., Without attachments..., Publish HTML..., More >
+# Plan 2052 S1: no "Tasks" row while TasksFeature is off, so one row less.
+menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Find, Search, Serve, Held forks..., Settings, Decorate, Show >, Export SQL..., Export Markdown..., Without attachments..., Publish HTML..., Notices, More >
 row 0 title Welcome
 row 1 title Second root note
 

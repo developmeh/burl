@@ -122,8 +122,6 @@ key and changes it.
 	Opens Find: a quick jump to a note by title or number.
 *Ctrl/Cmd+Shift+F*
 	Opens the search drawer.
-*Ctrl/Cmd+T*
-	Opens the task list across the whole notebook.
 *Ctrl/Cmd+J*
 	Shows or hides each note's id at the right end of its row. The menu's
 	Show > Show note ids does the same.
@@ -293,18 +291,14 @@ Search:
 
 ## todo.txt notes
 
-*Ctrl/Cmd+T*
-	Opens the task list; pressed again, closes it.
 *Up*, *Down*
-	Move through the tasks.
+	In search results or a saved view, move through the tasks.
 *Enter*
 	Opens the highlighted task.
-*Tab*, *Shift+Tab*
-	Move to the next or previous filter.
 *Enter*, *Escape*
 	In the key:value panel or the view query field: commit or cancel.
 *Escape*
-	Closes the task list.
+	Closes the results.
 
 The matrix and calendar views have no keys; use the mouse.
 
@@ -491,7 +485,7 @@ mouse, and its panel takes a few keys.
 	Does what Enter does in the menus, the pickers, the file browser,
 	Import from a copy, the Copy offer for an SVG attachment, the rename
 	field, Find, Find in note (with Shift, the previous match), Search,
-	the Tasks view and a view query field, the recipe completer, a verb
+	search results and a view query field, the recipe completer, a verb
 	note's VALUES field, the sticker panel, and the reading view. Where
 	Enter has another job, the keypad key has no binding: adding a note in
 	the tree, a line break in the body editor, following a link, a remark

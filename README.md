@@ -114,7 +114,6 @@ Ctrl/Cmd means Cmd on macOS and Ctrl elsewhere. Keys depend on where focus is; F
 | Ctrl/Cmd+F | Find in note: search the open note |
 | Ctrl/Cmd+G | Find a note by title, `#28` by number, `:28` by line |
 | Ctrl/Cmd+Shift+F | Search every note |
-| Ctrl/Cmd+T | Task list across the notebook |
 | `[[` | In the body, open a list of notes to link to |
 | Ctrl/Cmd+Enter | In the body, follow the link under the caret |
 | Alt+Left | Go back to the note you followed a link from |
@@ -128,7 +127,7 @@ Ctrl/Cmd means Cmd on macOS and Ctrl elsewhere. Keys depend on where focus is; F
 - [Links, embeds and citations](docs/guide/links.md): wiki links, backlinks, embedding one note in another.
 - [Attachments and pictures](docs/guide/attachments.md): files on notes, images inline.
 - [Search](docs/guide/search.md): find, the search drawer and its filters.
-- [Tasks](docs/guide/tasks.md): todo.txt notes, the task list, matrix and calendar views.
+- [Tasks](docs/guide/tasks.md): todo.txt notes, matrix and calendar views, and boards.
 - [Recipes and templates](docs/guide/recipes.md): steps burl runs for you, and notes made from a template.
 - [Remarks and questions](docs/guide/remarks-and-questions.md): comments on lines, questions, and what changed since you last looked.
 - [Export, copies and sync](docs/guide/export-and-sync.md): HTML, Markdown and SQL export, sharing a notebook, merging two copies.

@@ -34,7 +34,6 @@ Every shortcut in burl, grouped by where it works. Ctrl/Cmd means Cmd on macOS a
 | Ctrl/Cmd+I | Opens the icon picker for the selected note. |
 | Ctrl/Cmd+G | Opens Find: a quick jump to a note by title or number. |
 | Ctrl/Cmd+Shift+F | Opens the search drawer. |
-| Ctrl/Cmd+T | Opens the task list across the whole notebook. |
 | Ctrl/Cmd+J | Shows or hides each note's id at the right end of its row. The menu's Show > Show note ids does the same. |
 | Ctrl/Cmd+Shift+M | Collapses every note except the selected note's ancestors, so the note stays in view. The menu's Show > Collapse all does the same. |
 | Ctrl/Cmd+, | Opens Settings. |
@@ -148,12 +147,10 @@ Search:
 
 | Keys | What it does |
 |------|--------------|
-| Ctrl/Cmd+T | Opens the task list; pressed again, closes it. |
-| Up, Down | Move through the tasks. |
+| Up, Down | In search results or a saved view, move through the tasks. |
 | Enter | Opens the highlighted task. |
-| Tab, Shift+Tab | Move to the next or previous filter. |
 | Enter, Escape | In the key:value panel or the view query field: commit or cancel. |
-| Escape | Closes the task list. |
+| Escape | Closes the results. |
 
 The matrix and calendar views have no keys; use the mouse.
 
@@ -236,7 +233,7 @@ A sticker is pinned to a spot on a note's page; [Settings and command line](sett
 | Enter, Backspace, Delete | In that pane, Enter always inserts a line break, Ctrl/Cmd held or not. Backspace and Delete remove text. |
 | Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl/Cmd+Y | In that pane, undo and redo. Ctrl/Cmd+A, Ctrl/Cmd+C, Ctrl/Cmd+X and Ctrl/Cmd+V select all, copy, cut and paste. |
 | Escape | In the merge editor, does what **Cancel** does: back to the conflict list with nothing written. |
-| Keypad Enter | Does what Enter does in the menus, the pickers, the file browser, Import from a copy, the Copy offer for an SVG attachment, the rename field, Find, Find in note (with Shift, the previous match), Search, the Tasks view and a view query field, the recipe completer, a verb note's VALUES field, the sticker panel, and the reading view. Where Enter has another job, the keypad key has no binding: adding a note in the tree, a line break in the body editor, following a link, a remark box, a todo.txt pairs field, a table cell, a question field, Key bindings and the identity walkthrough. |
+| Keypad Enter | Does what Enter does in the menus, the pickers, the file browser, Import from a copy, the Copy offer for an SVG attachment, the rename field, Find, Find in note (with Shift, the previous match), Search, search results and a view query field, the recipe completer, a verb note's VALUES field, the sticker panel, and the reading view. Where Enter has another job, the keypad key has no binding: adding a note in the tree, a line break in the body editor, following a link, a remark box, a todo.txt pairs field, a table cell, a question field, Key bindings and the identity walkthrough. |
 | Ctrl/Cmd+A, Ctrl/Cmd+C, Ctrl/Cmd+X, Ctrl/Cmd+V | In any single-line field: select all, copy, cut and paste. |
 
 ## Mouse

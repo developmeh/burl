@@ -1,4 +1,5 @@
 require "./keymap"
+require "./tasks_feature"
 require "./version"
 
 module Burl
@@ -405,7 +406,7 @@ module Burl
 
       private def self.rows_of(mode : Keys::Mode, live : Keys::Keymap, default : Keys::Keymap,
                                entries : Array(Keys::Layer::Entry)) : Array(Row)
-        actions = default.rows.select { |row| row.mode == mode }.map(&.action).uniq!
+        actions = default.rows.select { |row| row.mode == mode && !hidden?(row.action) }.map(&.action).uniq!
         rows = actions.group_by { |action| label(action) }.map do |text, members|
           Row.new(mode, text, members, chips_of(mode, members, live), yours?(mode, members, default, entries))
         end
@@ -415,6 +416,13 @@ module Burl
       end
 
       LABEL_ORDER = LABELS.keys.each_with_index.to_h
+
+      # An action the table binds and the view leaves out, because nothing
+      # answers it in this build: `tasks` while `TasksFeature` is off (plan
+      # 2052 S1). Its Ctrl/Cmd+T stays bound and does nothing.
+      def self.hidden?(action : String) : Bool
+        action == "tasks" && !TasksFeature.on?
+      end
 
       private def self.order_of(row : Row) : Int32
         row.actions.compact_map { |action| LABEL_ORDER[action]? }.min? || LABEL_ORDER.size

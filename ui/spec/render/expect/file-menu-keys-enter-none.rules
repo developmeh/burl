@@ -3,6 +3,7 @@
 # where Return has no row to run.
 mode FileMenu
 menu_highlight none
-menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Find, Search, Tasks, Serve, Held forks..., Settings, Decorate, Show >, Export SQL..., Export Markdown..., Without attachments..., Publish HTML..., More >
+# Plan 2052 S1: no "Tasks" row while TasksFeature is off, so one row less.
+menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Find, Search, Serve, Held forks..., Settings, Decorate, Show >, Export SQL..., Export Markdown..., Without attachments..., Publish HTML..., Notices, More >
 rows 2
 selected 0

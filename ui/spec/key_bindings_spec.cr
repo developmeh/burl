@@ -33,11 +33,26 @@ describe Burl::UI::KeyBindings do
       .should eq ["#{Burl::UI::ACCEL}+Shift+F"]
   end
 
-  it "lists every action of the table, in some row" do
+  it "lists every action of the table, in some row, except a hidden one" do
     default = KbvKeys::Keymap.default
     listed = kbv_groups.flat_map { |group| group.rows.flat_map(&.actions).map { |action| {group.mode, action} } }
     default.rows.map { |row| {row.mode, row.action} }.uniq.each do |pair|
+      next if KbvView.hidden?(pair[1])
       listed.should contain pair
+    end
+  end
+
+  # Plan 2052 S1: while `TasksFeature` is off, the view has no row for
+  # opening the task list, though Ctrl/Cmd+T stays bound to `tasks`.
+  it "leaves out the tasks action while the Tasks view is off, and lists it when forced on" do
+    default = KbvKeys::Keymap.default
+    default.rows.any?(&.action.==("tasks")).should be_true
+    kbv_groups.flat_map(&.rows).flat_map(&.actions).should_not contain "tasks"
+    Burl::UI::TasksFeature.force!
+    begin
+      kbv_groups.flat_map(&.rows).flat_map(&.actions).should contain "tasks"
+    ensure
+      Burl::UI::TasksFeature.unforce!
     end
   end
 

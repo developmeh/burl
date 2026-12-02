@@ -2,6 +2,7 @@ require "raylib-cr"
 require "raylib-widgets/chip_row"
 require "./app"
 require "./task_list"
+require "./tasks_feature"
 require "./virtual_note"
 
 module Burl
@@ -365,7 +366,17 @@ module Burl
       # external change -- never a frame. `tasks.cr` prices the scan at
       # single-digit milliseconds and says outright that anything asking
       # sixty times a second is asking wrong.
+      #
+      # While `TasksFeature` is off (plan 2052 S1) the task list's own
+      # reference is never made, because it is made here as well as in
+      # `#open_tasks!`, and SEARCHES would list it as "TASKS". The other
+      # references, searches and saved views, refresh as before.
       private def refresh_references! : Nil
+        unless TasksFeature.on?
+          @references.each(&.refresh!(@db.db))
+          seed_smart_views!
+          return
+        end
         all = Burl::Tasks.new(@db.db).all(source: Burl::Tasks::FORMAT)
         @tasks_tags = TaskList.tags(all)
         # A filter naming a tag the file no longer has would leave a chip
@@ -394,9 +405,14 @@ module Burl
         @tasks_selected = @tasks.empty? ? 0 : @tasks_selected.clamp(0, @tasks.size - 1)
       end
 
+      # Counted over the shown reference's tasks, which `#open_selected_task!`
+      # indexes, rather than `@tasks`: that is only the task list's, and is
+      # empty while `TasksFeature` is off (plan 2052 S1), which would leave
+      # the arrows dead in a search's results.
       private def move_tasks_selection(delta : Int32) : Nil
-        return if @tasks.empty?
-        @tasks_selected = stepped_selection(@tasks_selected, delta, @tasks.size)
+        count = (@shown.try(&.note.tasks) || @tasks).size
+        return if count == 0
+        @tasks_selected = stepped_selection(@tasks_selected, delta, count)
         # Keep the highlighted row on screen, on the list lens. `follow`
         # arms on a *change* of index, so a held arrow keeps handing the
         # view back to the selection (`#update_find`'s pair).
@@ -430,7 +446,11 @@ module Burl
       # *lens* is kept, because it is the reference's and a reference
       # survives being hidden -- that is note 81 §3's "something holds
       # them, rather than the pane remembering".
+      #
+      # Does nothing while `TasksFeature` is off (plan 2052 S1), so
+      # Ctrl/Cmd+T opens nothing and no "TASKS" reference is made.
       private def open_tasks! : Nil
+        return unless TasksFeature.on?
         @tasks_filter = nil
         @tasks_selected = 0
         @virtual_notice = nil
