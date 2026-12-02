@@ -24,14 +24,18 @@ Leave `SITE_DOMAIN` unset until the domain's DNS points at GitHub Pages. Until t
 
 ## The guide
 
-The guide is written in burl's repository, under `docs/guide/`, and the site carries a copy of it as notes under a note titled *Guide*.
+The guide is written in the notebook, as notes under a note titled *Guide*. Edit it there, in burl, and publish. Paul ruled on 2026-12-02 that the notes are the source and that `docs/guide/` in burl's repository is to be retired or generated from them.
+
+`sync-guide.sh` is how the notes were first filled from `docs/guide/`, on 2026-12-02 at tag `v1.80.2`. It is kept for one use: `--check` names each note that differs from the repository's page, which shows whether the repository has changed a page since.
+
+What it does:
 
     ./sync-guide.sh --check
     ./sync-guide.sh
 
 The first says what a sync would do and writes nothing. The second makes a note for each guide page that has none and fills it from the newest release tag (`GUIDE_REF` names another). On the way in, a link to another guide page becomes a link to that page's note, a link to the README, a how-to or a man page becomes a link to that file on sourcehut, and a picture is attached to its note. The top of `sync-guide.sh` lists every change it makes.
 
-It never overwrites. When a guide page changed in the repository after its note was filled, the sync names the note, leaves it alone and exits 3; bringing the change across is then an edit by hand in burl.
+It never overwrites a note that has text. A note that differs from the repository's page is named and left alone, and the script exits 3.
 
 It writes to the notebook through `burl-mcp`, and that must be the installed release (`BURL_MCP`, default `~/.nix-profile/bin/burl-mcp`): a newer build would move the notebook to a format the installed burl cannot write.
 

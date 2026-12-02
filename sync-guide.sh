@@ -4,9 +4,13 @@
 #   ./sync-guide.sh           create the guide's notes, fill the empty ones
 #   ./sync-guide.sh --check   write nothing; say what a sync would do
 #
-# The guide is written in burl's repository, docs/guide/*.md. This puts
-# each page in the notebook as a note under a note titled "Guide", itself
-# under the site's top note, so publish.sh publishes it with the rest.
+# This is how the guide's notes were first filled, on 2026-12-02, from
+# docs/guide/*.md in burl's repository at tag v1.80.2: one note per page,
+# under a note titled "Guide", itself under the site's top note.
+#
+# Since then the notes are the source (Paul, 2026-12-02) and are edited
+# in burl. What is left for this script is --check, which names each note
+# that differs from the repository's page.
 #
 # What it changes in a page on the way in:
 #   - the "# Title" line is dropped; the note's title carries it
