@@ -8948,8 +8948,8 @@ edge-preview-panel	edge-shader:drift,shader-feature-on,expand-all,down,decorate,
 edge-preview-none	edge-shader:drift,shader-feature-on,expand-all,down,decorate,decorate-panels,decorate-panels-choose	30	1280x800
 # Plan 1857 G2 (REVIEW 2047): a ground, a shader under a pane's text. dusk-wash on each pane and the help panel,
 # cloud-meadow moving on the tree and the page, and the same binding with shaders not enabled. Each is the
-# window edge-none-on draws, so ground_goldens_spec.cr can hold every pixel outside the pane to ground-none's,
-# and ground-untrusted to ground-untrusted-none byte for byte.
+# window edge-none-on draws, and each rules file holds every pixel outside its ground to ground-none's golden,
+# and ground-untrusted to ground-untrusted-none's byte for byte (`same_as`).
 ground-none	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
 ground-dusk-wash-tree	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
 ground-dusk-wash-body	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800

@@ -1,4 +1,4 @@
-# Plan 1857 G2, the base every dusk-wash and cloud-meadow scenario is compared with (ground_goldens_spec.cr):
+# Plan 1857 G2, the base every dusk-wash and cloud-meadow scenario is compared with (`same_as_outside_grounds`):
 # both grounds in the file, nothing bound, so no pane has a ground and nothing is forced.
 mode Help
 grounds none

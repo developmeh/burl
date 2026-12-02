@@ -2,3 +2,5 @@
 mode Help
 ground context dusk-wash 1060 0 220 780
 forced_repaints 0
+# Every pixel outside the ground is ground-none's, and some inside differ (plan 1857 G2 AC).
+same_as_outside_grounds ground-none

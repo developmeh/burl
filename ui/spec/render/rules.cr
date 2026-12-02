@@ -1741,7 +1741,7 @@ class Rules
       # flat, so every pixel of the box counts and a row of text reads 1.0.
       # A selected row is still asked, because its band is drawn solid over
       # the ground. What the ground does under the rows is held by
-      # ground_goldens_spec.cr against the frame without it.
+      # `same_as_outside_grounds` against the frame without it.
       over_ground = !row.selected && m.grounds.any?(&.starts_with?("tree "))
       if (row.rendered_as == "text" || row.rendered_as == "drag_outline" ||
          row.rendered_as == "archive_armed" || row.rendered_as == "lifted") && !over_ground
@@ -4197,6 +4197,59 @@ class Rules
         paints_want = line.split(' ', 2)[1]? || "none"
         check "bind_paints: expected #{paints_want.inspect}, got #{@manifest.bind_paints.inspect}" do
           @manifest.bind_paints == paints_want
+        end
+      when "same_as", "same_as_outside_grounds"
+        # `same_as <scenario>` -- this frame is that scenario's golden at
+        # every pixel. `same_as_outside_grounds <scenario>` -- at every
+        # pixel outside the grounds this frame drew (the manifest's
+        # `grounds`), and differs from it somewhere inside them, the
+        # presence control. Plan 1857 G2: "with shaders turned off, every
+        # pane is its plain fill, byte for byte the golden without the
+        # binding", and "every pixel outside a grounded pane is
+        # unchanged". The harness decodes the other golden beside this
+        # frame (harness.sh, `same-as-<scenario>.ppm`).
+        same_other = parts[1]? || ""
+        same_path = File.join(ENV["RENDER_SAME_AS_DIR"]? || "", "same-as-#{same_other}.ppm")
+        same_ref = File.exists?(same_path) ? Frame.load_ppm(same_path) : nil
+        check "#{parts[0]} #{same_other}: no golden of that scenario to compare with" do
+          !same_ref.nil?
+        end
+        if same_ref_f = same_ref
+          same_rects = [] of {Int32, Int32, Int32, Int32}
+          if parts[0] == "same_as_outside_grounds"
+            @manifest.grounds.each do |g|
+              gp = g.split
+              same_rects << {gp[2].to_i, gp[3].to_i, gp[4].to_i, gp[5].to_i} if gp.size == 6
+            end
+            check "same_as_outside_grounds #{same_other}: this frame drew no ground" do
+              !same_rects.empty?
+            end
+          end
+          same_out = same_in = 0
+          same_sized = same_ref_f.width == @frame.width && same_ref_f.height == @frame.height
+          check "#{parts[0]} #{same_other}: #{same_ref_f.width}x#{same_ref_f.height}, this frame #{@frame.width}x#{@frame.height}" do
+            same_sized
+          end
+          if same_sized
+            @frame.height.times do |y|
+              @frame.width.times do |x|
+                next if @frame.at(x, y) == same_ref_f.at(x, y)
+                if same_rects.any? { |(rx, ry, rw, rh)| x >= rx && x < rx + rw && y >= ry && y < ry + rh }
+                  same_in += 1
+                else
+                  same_out += 1
+                end
+              end
+            end
+          end
+          check "#{parts[0]} #{same_other}: #{same_out} pixel(s) differ outside the grounds" do
+            same_out == 0
+          end
+          if parts[0] == "same_as_outside_grounds"
+            check "same_as_outside_grounds #{same_other}: no pixel differs inside the grounds, so none painted" do
+              same_in > 0
+            end
+          end
         end
       when "stamp_tiles_end", "stamp_tiles_start", "stamp_tiles_still", "stamp_tiles_blank", "stamp_chosen", "stamp_line", "stamp_place"
         # About the open sticker panel (plan 1857 PICTURE-REOPEN,

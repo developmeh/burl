@@ -5,3 +5,5 @@ ground tree dusk-wash 0 0 380 780
 forced_repaints 0
 # The help panel floats over the ground and covers it, which is the ruled order (floating panels still cover it).
 covered_by_design tree panel.help 1
+# Every pixel outside the ground is ground-none's, and some inside differ (plan 1857 G2 AC).
+same_as_outside_grounds ground-none
