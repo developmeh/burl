@@ -135,11 +135,11 @@ module Burl
       # model open). Five positions, in the order `#draw` reaches them;
       # each member says what is drawn there and why it cannot move.
       enum KitLayer
-        # Inside the body scissor, before the conflict hover card: the
-        # spell menu, which the card can be up beside.
+        # Inside the body scissor, after the link picker: the spell menu.
         BodyMenu
-        # Inside the body scissor, after it: the line-conflict resolver,
-        # which suppresses the card.
+        # Inside the body scissor, after the author card. No panel is drawn
+        # here now: the conflict card is drawn inline in the body
+        # (app_conflict_card.cr), plan 2052 S2.
         BodyPanel
         # Over both panes, before the CONTEXT column.
         Floating
@@ -185,7 +185,6 @@ module Burl
         in Mode::KeyBindings  then kit_panel(HostPanel::Id::KeyBindings)
         in Mode::Conflicts    then kit_panel(HostPanel::Id::Conflicts)
         in Mode::MergeEditor  then kit_panel(HostPanel::Id::MergeEditor)
-        in Mode::LineConflict then kit_panel(HostPanel::Id::LineConflict)
         in Mode::Help         then @help_panel
         in Mode::Notices      then @notices_panel
         in Mode::Serve        then kit_panel(HostPanel::Id::Serve)
@@ -212,13 +211,13 @@ module Burl
           # "no ink outside the declared regions" rule cannot see, and
           # calls it the shape `ContextMenu`'s missing arm took once. An
           # `else` is how a *new* mode joins that shape: it returns nil,
-          # and five readers all take nil to mean no overlay is up.
+          # and its readers all take nil to mean no overlay is up.
           # `app_manifest.cr` writes no region for it,
           # `#draw_tree_column` stops reporting the rows under it as
-          # occluded, `app_body.cr`'s link cursor and
-          # `app_write_conflicts.cr`'s conflict hover both draw *through*
-          # it, and `app_shader_offer.cr` accepts presses through it.
-          # Every one of the five fails confident.
+          # occluded, `app_body.cr`'s link cursor draws *through* it (as
+          # the conflict hover card did, until plan 2052 S2), and
+          # `app_shader_offer.cr` accepts presses through it. Every one
+          # of them fails confident.
           #
           # So the modes that cover nothing say so by name. These nine open
           # no panel, and answer a `HostMode`, which only updates.
@@ -259,6 +258,7 @@ module Burl
         in Mode::Search       then host_mode(HostMode::Id::Search)
         in Mode::Dictionary   then host_mode(HostMode::Id::Dictionary)
         in Mode::Decorate     then host_mode(HostMode::Id::Decorate)
+        in Mode::LineConflict then host_mode(HostMode::Id::LineConflict)
         end
       end
 
@@ -346,6 +346,7 @@ module Burl
         in .search?        then update_search
         in .dictionary?    then update_dictionary
         in .decorate?      then update_decorate
+        in .line_conflict? then update_line_conflict
         in .edit_guidance? then update_edit_guidance
           # Never `update_edit_body`, which is the whole of plan 185 S2d's
           # invariant: the body's keys and its caret block are not asked
@@ -387,7 +388,6 @@ module Burl
       private def host_panel_layer(id : HostPanel::Id) : KitLayer
         case id
         in .spell_menu?                then KitLayer::BodyMenu
-        in .line_conflict?             then KitLayer::BodyPanel
         in .section_menu?, .view_menu? then KitLayer::AboveContext
           # Above the CONTEXT column too, so the outline it draws on
           # `context.rule` (RV4) is not painted over by the column.
@@ -431,13 +431,8 @@ module Burl
       # editor, help, serve and tracing are fixed boxes with nothing
       # overhanging them, so they need no open-list arithmetic.
       #
-      # The line-conflict resolver is the first panel that covers *body*
-      # rows rather than tree rows. It paints `Palette.background` over
-      # the lines under it, so those lines really are hidden. It
-      # intersects no tree row, so `#draw_tree_column`'s occlusion
-      # bookkeeping reads it and correctly finds nothing occluded. See
-      # `app_write_conflicts.cr` for why it is anchored rather than
-      # centred.
+      # The line-conflict resolver is no panel: the conflict card is drawn
+      # inline in the body (app_conflict_card.cr), plan 2052 S2.
       #
       # **The merge preview was missing from the overlay list for its
       # whole life (#514)**, while `#layout_regions` declared its region
@@ -487,16 +482,6 @@ module Burl
       # and it needed no edit at this line, because the bounds come from
       # the panel rather than from a number written down beside it.
       #
-      # #338's line resolver, on the same terms as every arm above --
-      # and it is the one whose *position* is the feature. The three
-      # panels before it are centred on the window, because what they
-      # are about is the file. This one is anchored under the mark it
-      # was opened from, inside the body pane, because what it is about
-      # is one line of one note and the ticket asked for it "in
-      # context, not a modal over the whole note". A region declared
-      # here is what lets a rule assert that rather than trust it: an x
-      # inside the body pane's band, not at the window's margin.
-      #
       # #394's serve panel, on exactly the same "bounds from the method
       # that actually draws it" terms as every arm above -- found
       # missing by `just goldens` refusing to record `serve-panel-open`
@@ -513,7 +498,6 @@ module Burl
         in .key_bindings?  then key_bindings_bounds
         in .conflicts?     then conflict_panel_bounds
         in .merge_editor?  then merge_editor_panel_bounds
-        in .line_conflict? then line_conflict_panel_bounds
         in .serve?         then serve_panel_bounds
         in .merge_preview? then merge_preview_bounds
         in .import_pick?   then import_pick_bounds
@@ -542,7 +526,6 @@ module Burl
         in .key_bindings?  then draw_key_bindings
         in .conflicts?     then draw_conflicts
         in .merge_editor?  then draw_merge_editor
-        in .line_conflict? then draw_line_conflict
         in .serve?         then draw_serve_panel
         in .merge_preview? then draw_merge_preview_panel
         in .import_pick?   then draw_import_pick
@@ -571,7 +554,6 @@ module Burl
         in .key_bindings?  then update_key_bindings
         in .conflicts?     then update_conflicts
         in .merge_editor?  then update_merge_editor
-        in .line_conflict? then update_line_conflict
         in .serve?         then update_serve
         in .merge_preview? then update_merge_preview
         in .import_pick?   then update_import_pick
@@ -615,7 +597,7 @@ module Burl
             # The cards are handed the body pane they are clipped to --
             # the scissor rectangle `#draw` opens around them -- and
             # place themselves inside it, as they always have.
-          in .link_picker?, .conflict_hover?, .author_card?, .body_pane?
+          in .link_picker?, .author_card?, .body_pane?
             {@body_pane_x, 0, @body_pane_width, content_h}
             # The three panes and the divider (#571 slice 5): the
             # rectangles `#layout_regions` declared them over, unchanged.
@@ -649,7 +631,6 @@ module Burl
           # The recipe completer floats where the picker does, and the two
           # are never open together (app_recipe_complete.cr).
           draw_recipe_complete
-        in .conflict_hover? then draw_body_conflict_hover
         in .tree_pane?
           # A reaching edge band's part in the column, behind its text
           # (REVIEW 1947 B, app_edge_band.cr); nothing unless a bound shader

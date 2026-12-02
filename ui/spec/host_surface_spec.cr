@@ -33,14 +33,14 @@ describe Burl::UI::HostSurface do
     got.should eq [{"panel.guidance_offer", {0, 402, 800, 28}}, {"panel", {0, 402, 800, 28}}]
   end
 
-  # The two in-body cards (#571 slice 4): the conflict hover card declares
-  # its own name only -- `body.`, a card that covers nothing -- and the link
+  # The in-body cards (#571 slice 4): the author card declares its own
+  # name only -- `body.`, a card that covers nothing -- and the link
   # picker declares nothing, having never had a region.
-  it "declares the hover card under its own name only, and nothing for the link picker" do
+  it "declares the author card under its own name only, and nothing for the link picker" do
     got = [] of {String, {Int32, Int32, Int32, Int32}}
-    Burl::UI::HostSurface.new(FakeHost.new, Burl::UI::HostSurface::Id::ConflictHover)
+    Burl::UI::HostSurface.new(FakeHost.new, Burl::UI::HostSurface::Id::AuthorCard)
       .each_region(RECT) { |n, r| got << {n, r.to_tuple} }
-    got.should eq [{"body.conflict_hover", {0, 402, 800, 28}}]
+    got.should eq [{"body.author_card", {0, 402, 800, 28}}]
     none = [] of String
     Burl::UI::HostSurface.new(FakeHost.new, Burl::UI::HostSurface::Id::LinkPicker)
       .each_region(RECT) { |n, _| none << n }

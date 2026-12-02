@@ -6250,11 +6250,6 @@ module Burl
         # does not follow. See `#update_body_link_cursor`
         # (app_body.cr).
         update_body_link_cursor
-        # Beside it and for its reason (#338): whether the pointer is on
-        # a conflict mark is a property of the pointer, not of a mode,
-        # and computing it inside one mode's arm would make the hover
-        # wink out the moment the person did anything.
-        update_body_conflict_hover
         # Plan 185 S2a's line hover, on the same terms.
         update_body_line_hover
 

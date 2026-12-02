@@ -58,7 +58,7 @@ describe "the kit's panel declarations (#571)" do
   it "answers for exactly the modes with an overlay" do
     panels.keys.map(&.to_s).sort.should eq %w[
       Bell Composition Conflicts ContextMenu DecorateBind FileBrowser FileMenu HeldForks Help IconPicker Identity ImportPick
-      KeyBindings LineConflict MergeEditor MergePreview Notices SectionMenu Serve Settings
+      KeyBindings MergeEditor MergePreview Notices SectionMenu Serve Settings
       ShaderEdit SpellMenu SvgOffer ThemeEditor Tracing ViewMenu
     ]
   end
@@ -67,7 +67,7 @@ describe "the kit's panel declarations (#571)" do
     declaring = panels.values.select(&.region?)
     declaring.map(&.name).sort.should eq %w[
       panel.bell panel.bind panel.composition panel.conflicts panel.file_browser panel.held_forks panel.help panel.identity panel.import_pick
-      panel.key_bindings panel.line_conflict panel.merge_editor panel.merge_preview panel.notices panel.serve
+      panel.key_bindings panel.merge_editor panel.merge_preview panel.notices panel.serve
       panel.settings panel.shader_editor panel.svg_offer panel.theme_editor panel.tracing
     ]
     declaring.each do |panel|
@@ -101,8 +101,10 @@ end
 # at all; this pins which side each is on.
 describe "App#mode_answer (#571 slice 5)" do
   # Nine since plan 185 S2d's `EditRemark`: a remark is typed inline in
-  # its card, inside the body's edit view, and covers nothing.
-  it "answers every mode, and the modes without a panel are exactly the ten that only update" do
+  # its card, inside the body's edit view, and covers nothing. Eleven
+  # since plan 2052 S2's `LineConflict`: the conflict card is drawn
+  # inline in the body and covers nothing either.
+  it "answers every mode, and the modes without a panel are exactly the eleven that only update" do
     host_modes = [] of String
     panel_modes = [] of String
     with_app do |app|
@@ -113,8 +115,8 @@ describe "App#mode_answer (#571 slice 5)" do
         end
       end
     end
-    host_modes.sort.should eq %w[Decorate Dictionary EditBody EditGuidance EditRemark Find Rename Search Tasks Tree]
-    panel_modes.size.should eq Burl::UI::App::Mode.values.size - 10
+    host_modes.sort.should eq %w[Decorate Dictionary EditBody EditGuidance EditRemark Find LineConflict Rename Search Tasks Tree]
+    panel_modes.size.should eq Burl::UI::App::Mode.values.size - 11
     (host_modes + panel_modes).sort.should eq Burl::UI::App::Mode.values.map(&.to_s).sort
   end
 end

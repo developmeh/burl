@@ -340,13 +340,9 @@ module Burl
       # `body-link-hover:N` -- put the pointer on the Nth drawn body
       # link, without a pointer (#514).
       #
-      # **The sibling of `App.body_conflict_hover_action`**
-      # (app_write_conflicts.cr), named so that whoever finds one finds
-      # the other. Both exist for one reason: `BURL_UI_SCRIPT` dispatches
-      # into `#build_actions` and never touches raylib's mouse pipeline,
-      # so a render scenario is structurally unable to hover anything.
-      # That file's comment carries the failure this one would otherwise
-      # have repeated, and is worth reading first.
+      # It exists because `BURL_UI_SCRIPT` dispatches into
+      # `#build_actions` and never touches raylib's mouse pipeline, so a
+      # render scenario is structurally unable to hover anything.
       #
       # This one photographs the **hand**, which is the single thing burl
       # does that leaves no mark on a frame: its whole effect is
@@ -438,12 +434,9 @@ module Burl
       #
       # It exists because a render scenario cannot hover: `BURL_UI_SCRIPT`
       # dispatches into `#build_actions` and never touches raylib's mouse
-      # pipeline. `@body_conflict_hover_pinned` (app_write_conflicts.cr)
-      # is this one's sibling and was written first; **read them
-      # together**, because that file's comment records the failure this
-      # one would otherwise have repeated -- a script runs entirely
-      # before the first frame, so anything a per-frame update recomputes
-      # is unset again before a pixel is drawn.
+      # pipeline. A pin is needed, not a plain field, because a script
+      # runs entirely before the first frame, so anything a per-frame
+      # update recomputes is unset again before a pixel is drawn.
       #
       # An *index* rather than a position, resolved against
       # `@drawn_body_links` at update time, for that same reason: at the
@@ -3148,7 +3141,7 @@ module Burl
       # picker and the scrollbar all ask this, so a slot moves all of
       # them together or none of them (see `BodyRows`).
       private def body_rows(wrapped : Array(RaylibWidgets::TextEditor::WrappedLine) = body_wrapped_lines) : BodyRows
-        BodyRows.new(wrapped, @body_card_slots + recipe_lint_slots, ROW_HEIGHT)
+        BodyRows.new(wrapped, @body_card_slots + recipe_lint_slots + conflict_card_slots, ROW_HEIGHT)
       end
 
       # The scrollbar counts visual rows, slots included, and follows the
@@ -3610,6 +3603,7 @@ module Burl
         # are slots after the cards'.
         refresh_recipe_lint!
         refresh_remark_cards!
+        refresh_conflict_card!
         rows = body_rows(wrapped)
         scroll_body_to_caret!(rows, caret_rows[0])
         # Plan 409 slice 4 (F2g (c)): the lines changed since you looked,
@@ -3952,6 +3946,7 @@ module Burl
         # Plan 185 S2c: the open remark cards, on the slot rows `rows`
         # reserved for them under their lines.
         draw_remark_cards(rows, wrapped)
+        draw_conflict_card(rows)
         # A recipe's lint reasons, on the slot rows after the cards'.
         draw_recipe_lint_reasons(rows)
         # The RUN bar, or the RUN panel over the pane's lower part, last so

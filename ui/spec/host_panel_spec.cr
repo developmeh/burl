@@ -38,7 +38,6 @@ private NAMES = {
   Burl::UI::HostPanel::Id::ThemeEditor  => "panel.theme_editor",
   Burl::UI::HostPanel::Id::Conflicts    => "panel.conflicts",
   Burl::UI::HostPanel::Id::MergeEditor  => "panel.merge_editor",
-  Burl::UI::HostPanel::Id::LineConflict => "panel.line_conflict",
   Burl::UI::HostPanel::Id::Serve        => "panel.serve",
   Burl::UI::HostPanel::Id::MergePreview => "panel.merge_preview",
   Burl::UI::HostPanel::Id::ImportPick   => "panel.import_pick",
@@ -79,7 +78,7 @@ describe Burl::UI::HostPanel do
     panel = Burl::UI::HostPanel.new(FakeHost.new, Burl::UI::HostPanel::Id::MergePreview)
     got = [] of {String, {Int32, Int32, Int32, Int32}}
     panel.each_region(panel.placement(VIEW)) { |n, r| got << {n, r.to_tuple} }
-    got.should eq [{"panel.merge_preview", {17, 19, 302, 202}}, {"panel", {17, 19, 302, 202}}]
+    got.should eq [{"panel.merge_preview", {16, 19, 302, 202}}, {"panel", {16, 19, 302, 202}}]
   end
 
   # ADR-0024 §10 left the picker out of the promise list, and `regions.cr`

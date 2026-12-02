@@ -1,4 +1,5 @@
 require "./app"
+require "./app_conflict_card"
 
 module Burl
   module UI
@@ -20,8 +21,8 @@ module Burl
     # that into a modal over the whole note would throw away the only
     # context that makes the decision easy -- what the line says, what
     # surrounds it, why they wrote what they wrote. So the mark is where
-    # the text is, hovering it shows both versions without committing to
-    # anything, and clicking it opens a panel anchored to that line.
+    # the text is, and clicking it unfolds a card under that line with
+    # every version whole (plan 2052 S2, `app_conflict_card.cr`).
     #
     # ## The gutter is only there when there is something in it
     #
@@ -57,10 +58,8 @@ module Burl
     # `#draw_rows` and `#handle_tree_click`) applied here, and it is what
     # stops a gutter from putting every click one column off.
     class App
-      # The gutter's width in pixels when it is there at all. Wide enough
-      # for the 3px mark and a single digit beside it at the default
-      # face; the digit is the number of versions the line carries, which
-      # is the one thing a mark cannot say by being present.
+      # The gutter's width in pixels when it is there at all: the 3px mark
+      # at its left edge, and the card's triangle in its right half.
       BODY_GUTTER_W = 16
       # The mark itself: a bar rather than a glyph, for the reason
       # `#draw_squiggle` gives about `draw_line` -- a filled rectangle
@@ -68,20 +67,11 @@ module Burl
       # render suite compares at `MAX_DIFF_PIXELS=0`.
       BODY_MARK_W = 3
 
-      LINE_CONFLICT_MAX_W = 420
-      LINE_CONFLICT_PAD   =   8
-      LINE_CONFLICT_ROW_H =  20
-
-      private def line_conflict_border_color : Raylib::Color
-        Chrome.border
-      end
-
-      # Versions listed in the panel before the list is cut off. Eight is
-      # far past what anybody will see -- it takes eight concurrent
-      # writers colliding on one line without the person answering once
-      # -- and it is a bound rather than a guess: the panel is anchored
-      # to a line, so an unbounded list would run off the bottom of the
-      # pane and the decision would be off screen.
+      # Incoming versions a digit key can take. The card shows every
+      # version with no cap (plan 2052 S2); only the keys stop here, at
+      # the digits there are. Eight is far past what anybody will see: it
+      # takes eight concurrent writers colliding on one line without the
+      # person answering once.
       LINE_CONFLICT_MAX_ROWS = 8
 
       # How many `line-conflict-take:N` actions exist. One more than
@@ -119,29 +109,7 @@ module Burl
       # `Blocks#of` exists to make unnecessary.
       @body_conflicts = {} of String => Array(Burl::WriteConflicts::Pending)
       @drawn_body_marks = [] of DrawnMark
-      # The block whose mark the pointer is over, or nil. A block id
-      # rather than an index into `@drawn_body_marks`, so a frame that
-      # re-lays the pane out cannot leave the hover pointing at a
-      # different line.
-      @body_conflict_hover : String? = nil
-      # The same thing, held down by a script rather than by a pointer.
-      #
-      # It exists because the obvious implementation does not work and
-      # fails in the quietest possible way. `body-conflict-hover:N` sets
-      # `@body_conflict_hover` and `BURL_UI_SCRIPT` runs entirely before
-      # the first frame -- so `#update_body_conflict_hover`, which runs
-      # every frame and asks raylib where the pointer is, unset it again
-      # before anything was drawn. The manifest reported `hover: false`,
-      # the golden showed no popup, and nothing anywhere said why. That
-      # was found by running the scenario, not by reading it.
-      #
-      # A pin rather than "skip the recompute when scripted" because the
-      # two are different claims: this says *the pointer is on this
-      # mark*, which is what the frame is a photograph of, and it leaves
-      # the real hit test running underneath for every frame of a real
-      # session. Nothing a person can do sets it.
-      @body_conflict_hover_pinned : String? = nil
-      # The line the resolver is open on, and the versions it is showing.
+      # The line whose card is unfolded, and the versions it is showing.
       # A snapshot for `app_conflicts.cr`'s reason: re-reading per frame
       # would renumber the list under the pointer the moment anything
       # landed, so "take 2" would answer a question the person never
@@ -212,12 +180,11 @@ module Burl
           end
         end
         @body_conflicts = grouped
-        # A hover or an open resolver on a line that has just been
-        # answered -- by this app or by anything else holding the file --
-        # is a panel describing nothing. Dropped here rather than left to
-        # the draw path to notice, because the draw path would have to
-        # decide what to do about a mode with no subject.
-        @body_conflict_hover = nil unless (b = @body_conflict_hover) && grouped.has_key?(b)
+        # An unfolded card on a line that has just been answered -- by
+        # this app or by anything else holding the file -- is a card
+        # describing nothing. Folded here rather than left to the draw
+        # path to notice, because the draw path would have to decide what
+        # to do about a mode with no subject.
         if (b = @line_conflict_block) && !grouped.has_key?(b)
           close_line_conflict!
         end
@@ -326,28 +293,9 @@ module Burl
         # for the next step.
       end
 
-      def body_conflict_hover : String?
-        @body_conflict_hover
-      end
-
-      # The versions this frame is **showing**, whichever surface is
-      # showing them: the resolver's line when it is open, the hovered
-      # line when only the popup is up, and nothing when the gutter is
-      # merely marked.
-      #
-      # One field rather than two because that is what the manifest is
-      # for. A reader that had to know which of two surfaces drew a
-      # version in order to find it would be describing burl's
-      # implementation rather than the frame -- and the two surfaces
-      # answer the same question here, since #338's hover exists
-      # precisely so you can see both sides *without* entering the
-      # resolver.
+      # The versions the unfolded card is showing, or none.
       def visible_conflict_versions : Array(Burl::WriteConflicts::Pending)
-        return @line_conflict_rows if @mode == Mode::LineConflict
-        if block = @body_conflict_hover
-          return @body_conflicts[block]? || [] of Burl::WriteConflicts::Pending
-        end
-        [] of Burl::WriteConflicts::Pending
+        @mode == Mode::LineConflict ? @line_conflict_rows : [] of Burl::WriteConflicts::Pending
       end
 
       # --- the mark -----------------------------------------------------
@@ -367,11 +315,11 @@ module Burl
         x = @body_pane_x
         ink = Palette.link_dangling
         Raylib.draw_rectangle(x, y - 2, BODY_MARK_W, ROW_HEIGHT, ink)
-        # The count, not a fixed glyph. One version is the common case
-        # and reads as "1"; the number is the only thing a mark cannot
-        # say by being present, and it is exactly what #338 says a line
-        # has to carry -- there can be more than one.
-        draw_text(rows.size.to_s, x + BODY_MARK_W + 2, y, @settings.font_size, ink)
+        # The card's triangle in the gutter's right half, pointing down
+        # while this line's card is unfolded (plan 2052 S2, frame cl-3a).
+        # It takes the place the version count had: the count is now the
+        # card's first words, "2 versions of this line".
+        draw_conflict_triangle(y - 2 + ROW_HEIGHT // 2, @line_conflict_block == block)
         @drawn_body_marks << DrawnMark.new(block: block, versions: rows.size,
           x: x, y: y - 2, w: BODY_GUTTER_W, h: ROW_HEIGHT)
       end
@@ -383,43 +331,14 @@ module Burl
         @drawn_body_marks.find(&.covers?(px, py)).try(&.block)
       end
 
-      # Per-frame hover, run from `App#update` beside
-      # `#update_body_link_cursor` and for the same reason it is run
-      # there: it is a property of the pointer rather than of a mode, and
-      # computing it inside one mode's arm would make it wink out
-      # whenever the person did anything.
-      #
-      # Blocked under a modal for `#update_body_link_cursor`'s reason --
-      # the pointer is over a panel, not over the line the panel covers.
-      # The resolver itself is deliberately *not* in that list: it is
-      # anchored under the mark it belongs to, and losing the hover the
-      # moment it opens would make the panel look like it replaced the
-      # thing it is about.
-      private def update_body_conflict_hover : Nil
-        if @body_conflicts.empty? || (@mode != Mode::LineConflict && !modal_overlay_bounds.nil?)
-          @body_conflict_hover = nil
-          @body_conflict_hover_pinned = nil
-          return
-        end
-        # The pin wins, and only a script can have set it. Cleared above
-        # on the same terms as the hover it stands in for, so a scenario
-        # that opens a modal after pinning does not photograph a popup
-        # underneath it.
-        if pinned = @body_conflict_hover_pinned
-          @body_conflict_hover = @body_conflicts.has_key?(pinned) ? pinned : nil
-          return
-        end
-        @body_conflict_hover = body_mark_at(Raylib.get_mouse_x, Raylib.get_mouse_y)
-      end
-
       # --- the resolver -------------------------------------------------
 
-      # Opens the three-way for one line.
+      # Unfolds one line's card (plan 2052 S2), which takes the keys.
       #
       # It re-reads the block's rows rather than using the grouped
       # snapshot, for the reason `#open_conflicts!` re-reads
       # `merge_conflicts`: the grouped map decides whether to *offer* a
-      # mark, and this decides what the panel is *showing*, and only the
+      # mark, and this decides what the card is *showing*, and only the
       # second may be stale by a frame at the moment somebody commits to
       # a decision.
       def open_line_conflict!(block : String) : Nil
@@ -434,7 +353,7 @@ module Burl
         @mode = Mode::LineConflict
       end
 
-      # Leaves the panel with the line still marked, which is the whole
+      # Folds the card with the line still marked, which is the whole
       # point of the mark being durable: Escape is not an answer, and
       # nothing here binds one to it. `app_conflicts.cr` argues that for
       # the reintegration resolver -- both answers lose something
@@ -470,7 +389,7 @@ module Burl
           end
         rescue ex : SQLite3::Exception
           # `#resolve_current!`'s split, and the top half of it: nothing
-          # landed, the row is still unanswered, so the panel holds still
+          # landed, the row is still unanswered, so the card holds still
           # with the same versions on it and pressing again *is* the
           # retry. Saying so matters here for that method's reason -- a
           # button that silently does nothing is the worst answer to a
@@ -496,30 +415,17 @@ module Burl
         refresh_body_conflicts!
       end
 
-      # Where the panel goes: under the mark it belongs to, flipped above
-      # it when there is no room below, and clamped into the body pane so
-      # it is never ink outside a declared region.
+      # While a card is unfolded it has the keys and the presses. Escape
+      # folds it; a digit takes that version, 0 for mine, only when the
+      # card has it. No Enter, and that is `app_conflicts.cr`'s refusal
+      # about its own two buttons: every answer here discards something
+      # somebody wrote, so there is no defensible default.
       #
-      # Anchored to the *drawn* mark rather than recomputed from the
-      # line's index, which is what keeps it under the line after a
-      # scroll. Falls back to the top of the pane when the marked line
-      # has scrolled out of view -- the panel still has to be somewhere,
-      # and a decision that has scrolled off screen is worse than one
-      # that has moved.
-      def line_conflict_panel_bounds : Tuple(Int32, Int32, Int32, Int32)
-        w = {LINE_CONFLICT_MAX_W, {@body_pane_width - 4, 120}.max}.min
-        rows = {@line_conflict_rows.size, LINE_CONFLICT_MAX_ROWS}.min
-        # Title, the base line, mine, the versions, and the hint.
-        h = LINE_CONFLICT_PAD * 2 + LINE_CONFLICT_ROW_H * (rows + 4)
-        h = {h, content_h - 4}.min
-        x = @body_pane_x + 2
-        mark = @drawn_body_marks.find { |m| m.block == @line_conflict_block }
-        y = mark ? mark.y + ROW_HEIGHT : TEXT_TOP
-        y = mark.y - h if mark && y + h > content_h - 2
-        y = y.clamp(2, {content_h - h - 2, 2}.max)
-        {x, y, w, h}
-      end
-
+      # A press on a choice answers; a press elsewhere on the card does
+      # nothing; a press anywhere else folds the card, the mark included,
+      # so a click on the mark both opens and folds. The wheel scrolls the
+      # body, because a long version can make the card taller than the
+      # pane.
       private def update_line_conflict : Nil
         escaped = dispatch_keys(Keys::Chain::LineConflictCommit) do |row|
           close_line_conflict!
@@ -527,174 +433,26 @@ module Burl
           true
         end
         return if escaped
-        # Digits, `0` for mine. No Enter, and that is the same refusal
-        # `app_conflicts.cr` makes about its own two buttons: every
-        # answer here discards something somebody wrote, so there is no
-        # defensible default and a resolver whose Enter key silently
-        # picks one is the shape of affordance that gets pressed on the
-        # way past. A digit takes a row only when that row exists.
         dispatch_keys(Keys::Chain::LineConflictKeys) do |row|
           next false unless row.chord.key.value - Keys::Key::Zero.value <= @line_conflict_rows.size
           fire!(row)
           true
         end
+        wheel = Raylib.get_mouse_wheel_move
+        @body_scroll.scroll(-(wheel * 3).to_i) unless wheel == 0
         return unless Raylib.mouse_button_pressed?(Raylib::MouseButton::Left)
         mx = Raylib.get_mouse_x
         my = Raylib.get_mouse_y
-        if row = line_conflict_row_at(mx, my)
-          @actions[App.line_conflict_take_action(row)].call
+        if choice = conflict_choice_at(mx, my)
+          @actions[App.line_conflict_take_action(choice.version)].call
           return
         end
-        x, y, w, h = line_conflict_panel_bounds
-        close_line_conflict! unless mx >= x && mx < x + w && my >= y && my < y + h
-      end
-
-      # Which version row the pointer is on, or nil. Shared by the click
-      # handler and the draw path's highlight, #126's rule again.
-      private def line_conflict_row_at(px : Int32, py : Int32) : Int32?
-        x, y, w, _ = line_conflict_panel_bounds
-        return nil unless px >= x && px < x + w
-        top = y + LINE_CONFLICT_PAD + LINE_CONFLICT_ROW_H * 2
-        shown = {@line_conflict_rows.size, LINE_CONFLICT_MAX_ROWS}.min
-        (shown + 1).times do |i|
-          row_y = top + LINE_CONFLICT_ROW_H * i
-          return i if py >= row_y && py < row_y + LINE_CONFLICT_ROW_H
-        end
-        nil
-      end
-
-      # --- drawing ------------------------------------------------------
-
-      # The hover panel: both versions, without entering a resolver.
-      #
-      # #338 asks for exactly this and it is worth saying why it is not
-      # just the resolver opening on hover. Reading what the other writer
-      # said is the cheap half of the decision and wanting it does not
-      # mean wanting to decide; a surface that made the two the same
-      # thing would make a person open a modal to satisfy curiosity and
-      # then have to dismiss it, every time.
-      private def draw_body_conflict_hover : Nil
-        return if @mode == Mode::LineConflict
-        return unless block = @body_conflict_hover
-        return unless rows = @body_conflicts[block]?
-        return if rows.empty?
-        mark = @drawn_body_marks.find { |m| m.block == block }
-        return unless mark
-
-        shown = {rows.size, LINE_CONFLICT_MAX_ROWS}.min
-        w = {LINE_CONFLICT_MAX_W, {@body_pane_width - 4, 120}.max}.min
-        h = LINE_CONFLICT_PAD * 2 + LINE_CONFLICT_ROW_H * (shown + 2)
-        x = @body_pane_x + 2
-        y = mark.y + ROW_HEIGHT
-        y = mark.y - h if y + h > content_h - 2
-        y = y.clamp(2, {content_h - h - 2, 2}.max)
-
-        Raylib.draw_rectangle(x, y, w, h, Palette.background)
-        draw_thin_outline(x, y, w, h, line_conflict_border_color)
-        # The hover card as a region (#250): it had none, so it could be
-        # neither asserted nor decorated. It sits inside the body pane, which
-        # is its parent. The card is not `panel.line_conflict` -- that panel
-        # draws only in `Mode::LineConflict`, and this card never does.
-        # Declared by the card's kit Surface (#571 slice 4), at the point in
-        # the draw it always was; the ring below is still recorded here, as
-        # every panel's is by its drawer.
-        each_kit_surface_region(kit_surface(HostSurface::Id::ConflictHover),
-          RaylibCompose::Rect.new(x, y, w, h)) { |name, rx, ry, rw, rh| record_region(name, rx, ry, rw, rh) }
-        record_thin_outline("body.conflict_hover.border", x, y, w, h)
-        text_w = w - 2 * LINE_CONFLICT_PAD
-        row_y = y + LINE_CONFLICT_PAD
-        draw_conflict_line(x, row_y, text_w, "mine", rows[0].mine_text, Palette.text)
-        row_y += LINE_CONFLICT_ROW_H
-        rows.first(shown).each do |row|
-          draw_conflict_line(x, row_y, text_w, "#{row.number} #{row.origin.label}",
-            row.theirs_text, Palette.link_dangling)
-          row_y += LINE_CONFLICT_ROW_H
-        end
-        draw_text("click to resolve", x + LINE_CONFLICT_PAD, row_y,
-          MENU_FONT_SIZE, Palette.muted)
-      end
-
-      # The resolver. Same list the hover shows, with mine given the
-      # number `0` so the four answers to a three-version line are four
-      # rows of one list rather than a row and three buttons -- which is
-      # the N-way part made visible. Buttons would have to be laid out
-      # per version and would run out of panel at three.
-      private def draw_line_conflict : Nil
-        return unless block = @line_conflict_block
-        rows = @line_conflict_rows
-        x, y, w, h = line_conflict_panel_bounds
-        Raylib.draw_rectangle(x, y, w, h, Palette.background)
-        draw_thin_outline(x, y, w, h, line_conflict_border_color)
-        record_thin_outline("panel.line_conflict.border", x, y, w, h)
-        text_w = w - 2 * LINE_CONFLICT_PAD
-
-        title =
-          if rows.size == 1
-            "1 incoming version"
-          else
-            "#{rows.size} incoming versions"
-          end
-        # Short, and truncated anyway. The panel is anchored to a line
-        # rather than centred on the window, so its width is the *body
-        # pane's* minus a few pixels -- about 240 at 800x450 with a tree
-        # pane open. The title this replaces read "Line conflict - 2
-        # incoming versions" and ran off the right edge in the first
-        # frame it was ever photographed in, losing the number it exists
-        # to say. What it names is obvious from where it is drawn: under
-        # the mark, on the line.
-        draw_text(
-          Footer.truncate(title, text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
-          x + LINE_CONFLICT_PAD, y + LINE_CONFLICT_PAD,
-          MENU_FONT_SIZE, Palette.text)
-        row_y = y + LINE_CONFLICT_PAD + LINE_CONFLICT_ROW_H
-        draw_conflict_line(x, row_y, text_w, "was", rows[0].base_text || "(none)",
-          Palette.muted)
-        row_y += LINE_CONFLICT_ROW_H
-
-        hovered = line_conflict_row_at(Raylib.get_mouse_x, Raylib.get_mouse_y)
-        shown = {rows.size, LINE_CONFLICT_MAX_ROWS}.min
-        (shown + 1).times do |i|
-          if hovered == i
-            Raylib.draw_rectangle(x + 1, row_y - 2, w - 2, LINE_CONFLICT_ROW_H, HIGHLIGHT)
-          end
-          if i.zero?
-            draw_conflict_line(x, row_y, text_w, "0 mine", rows[0].mine_text, Palette.text)
-          else
-            # `sent` / `saved` rather than a bare "theirs" (#338's
-            # attribution requirement): both are somebody else's, and
-            # which of the two ways it got here is most of what makes an
-            # unfamiliar line explicable instead of alarming.
-            row = rows[i - 1]
-            draw_conflict_line(x, row_y, text_w, "#{i} #{row.origin.label}",
-              row.theirs_text, Palette.link_dangling)
-          end
-          row_y += LINE_CONFLICT_ROW_H
-        end
-        draw_text("Esc leaves the mark", x + LINE_CONFLICT_PAD, row_y,
-          MENU_FONT_SIZE, Palette.muted)
-        # Named so a reader of this file can see the panel is about one
-        # block and not about the note; nothing else needs the value.
-        _ = block
-      end
-
-      # One `label  text` row, the label in the muted ramp and the text
-      # truncated to what is left. Shared by the hover and the resolver
-      # so the two cannot describe the same version differently, which
-      # would be the worst possible bug in a surface whose entire job is
-      # showing somebody two strings.
-      private def draw_conflict_line(x : Int32, y : Int32, text_w : Int32,
-                                     label : String, text : String,
-                                     ink : Raylib::Color) : Nil
-        draw_text(label, x + LINE_CONFLICT_PAD, y, MENU_FONT_SIZE, Palette.muted)
-        label_w = measure_text("0 theirs", MENU_FONT_SIZE) + 6
-        draw_text(
-          Footer.truncate(text, text_w - label_w) { |s| measure_text(s, MENU_FONT_SIZE) },
-          x + LINE_CONFLICT_PAD + label_w, y, MENU_FONT_SIZE, ink)
+        close_line_conflict! unless conflict_card_at?(mx, my)
       end
 
       # --- scripting ----------------------------------------------------
 
-      # `body-conflict:N` -- open the resolver on the Nth marked line, in
+      # `body-conflict:N` -- unfold the card of the Nth marked line, in
       # the order the marks were drawn down the pane. Indexed rather than
       # named by block id because a `stable_id` is minted at run time and
       # a scenario cannot know one.
@@ -706,19 +464,6 @@ module Burl
       # being mine.
       def self.line_conflict_take_action(index : Int32) : String
         "line-conflict-take:#{index}"
-      end
-
-      # `body-conflict-hover:N` -- put the pointer's hover on the Nth
-      # marked line without a pointer.
-      #
-      # This exists because `BURL_UI_SCRIPT` dispatches into
-      # `#build_actions` and never touches raylib's mouse pipeline, so a
-      # render scenario is structurally unable to hover anything. It is a
-      # way to *photograph* the hover, not a way to test that hovering
-      # works -- that took a real pointer, and the commit that added this
-      # says what it found.
-      def self.body_conflict_hover_action(index : Int32) : String
-        "body-conflict-hover:#{index}"
       end
 
       # The block a scripted index names: the Nth marked line of the open
@@ -770,7 +515,13 @@ module Burl
         flush_body!
         lines = base.map(&.text)
         lines[row] = text
+        before = @db.db.scalar("SELECT coalesce(max(id), 0) FROM write_conflicts").as(Int64)
         @notes.merge_body(id, Burl::Blocks.join(lines), base)
+        # The card prints when a version arrived, so a scenario pins it to
+        # the harness's clock, as `#pinned_remark_at` pins a remark's.
+        if at = pinned_remark_at
+          @db.db.exec("UPDATE write_conflicts SET created_at = ? WHERE id > ?", at, before)
+        end
         refresh_body_conflicts!
       end
     end

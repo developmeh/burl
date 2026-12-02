@@ -71,8 +71,8 @@ module Burl
 
       # The logical row the pointer rests on in the source editor, or nil.
       @body_line_hover : Int32? = nil
-      # A script cannot move the pointer, so `line-hover:N` pins it, on
-      # `@body_conflict_hover_pinned`'s pattern.
+      # A script cannot move the pointer, so `line-hover:N` pins it: while
+      # set, it stands in for the pointer's row.
       @body_line_hover_pinned : Int32? = nil
       # What this frame drew, for the manifest: marks, and whether the
       # hover showed a "+" or a count.
@@ -123,8 +123,7 @@ module Burl
 
       # --- hover ----------------------------------------------------------
 
-      # Per frame, beside `#update_body_conflict_hover` and for its
-      # reasons: a property of the pointer, not of a mode, and blocked
+      # Per frame: a property of the pointer, not of a mode, and blocked
       # under a modal because the pointer is over the panel.
       private def update_body_line_hover : Nil
         unless editing_body? && remark_gutter? && modal_overlay_bounds.nil?

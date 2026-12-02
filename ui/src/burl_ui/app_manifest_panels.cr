@@ -251,7 +251,11 @@ module Burl
           j.object do
             j.field "queued", queued_write_conflicts
             j.field "marked", body_conflict_marks
-            j.field "hover", body_conflict_hover ? true : false
+            # Plan 2052 S2: the unfolded card, its words row by row and
+            # its choices as drawn, so two views can be held to one card.
+            j.field "card", @mode == Mode::LineConflict
+            j.field "card_rows" { j.array { conflict_card_texts.each { |t| j.string t } } }
+            j.field "choices" { j.array { drawn_conflict_choices.each { |c| j.string c.label } } }
             j.field "versions" do
               j.array do
                 visible_conflict_versions.each do |row|

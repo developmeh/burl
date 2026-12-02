@@ -1,0 +1,6 @@
+# Plan 2052 S2: Escape folds the card, back to editing, with the line
+# still marked and still queued.
+mode EditBody
+write_conflicts_queued 1
+write_conflicts_marked 1
+write_conflict_card false

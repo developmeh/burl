@@ -1,0 +1,19 @@
+# Plan 2052 S2: a long version wrapped whole on the card at 1280x800.
+mode LineConflict
+write_conflicts_queued 1
+write_conflicts_marked 1
+write_conflict_card true
+write_conflict_choices Keep mine, Take this
+
+# Every word of both versions, row by row (plan 2052 S2b compares the
+# reading view against these same rows).
+write_conflict_card_row 0 2 versions of this line - choose the one to keep
+write_conflict_card_row 1 was, before both edits: base line
+write_conflict_card_row 2 mine - in the note now
+write_conflict_card_row 3 mine at the desk: the release goes out after the full check is green on the box;
+write_conflict_card_row 4 and the notes go to the list before the tag is pushed to sr.ht
+write_conflict_card_row 5 sent - 23Aug2026 14:32 UTC
+write_conflict_card_row 6 theirs on the train: the release goes out after the full check is green on the box;
+write_conflict_card_row 7 the notes go to the list before the tag is pushed to sr.ht; and the phone build
+write_conflict_card_row 8 waits for the next sync so its fork carries the same notes
+write_conflict_card_row 9 Nothing changes until you choose. Esc folds the card; the mark stays.

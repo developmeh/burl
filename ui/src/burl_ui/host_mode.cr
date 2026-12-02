@@ -21,6 +21,7 @@ module Burl
         Search
         Dictionary
         Decorate
+        LineConflict
       end
 
       module Host

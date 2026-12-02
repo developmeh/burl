@@ -718,17 +718,10 @@ module Burl
         # rectangle is what makes the "body" region a true statement
         # about where these pixels can land.
         draw_open_kit_panel(KitLayer::BodyMenu)
-        # #338's two body-pane overlays, inside the same scissor and for
-        # the link picker's reason exactly: both are anchored to a mark
-        # in the gutter, which can be on any row and near either edge, so
-        # the scissor rectangle is what keeps them ink inside the "body"
-        # region rather than ink outside every declared one.
+        # #338's line conflicts draw no overlay here: the conflict card is
+        # drawn inline with the body text (app_conflict_card.cr, plan 2052
+        # S2), so it is inside the "body" region by construction.
         #
-        # The hover first and the resolver second because they are
-        # mutually exclusive by construction (`#draw_body_conflict_hover`
-        # returns on `Mode::LineConflict`), so the order only has to be
-        # *an* order; this one reads in the sequence a person meets them.
-        draw_host_surface(HostSurface::Id::ConflictHover)
         # The changes view's author card (`app_author_card.cr`), inside the
         # scissor for the same reason: it floats under a row, near any edge.
         draw_host_surface(HostSurface::Id::AuthorCard)
