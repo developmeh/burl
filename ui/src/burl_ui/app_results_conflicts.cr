@@ -37,6 +37,7 @@ module Burl
       def arm_results_conflicts! : Nil
         @results_conflict_rows = {} of Int32 => {Int64, Int32}
         @results_card = nil
+        arm_results_questions!
       end
 
       # After a conflict hit was laid out on drawn row `row`: its mark is
@@ -66,6 +67,7 @@ module Burl
       # The marks, and the unfolded card's choices, over the results.
       def draw_results_conflicts : Nil
         return unless results_document_shown?
+        draw_results_question_marks
         @results_conflict_rows.each do |row, at|
           next unless reading_row_shown?(row)
           y = reading_row_y(row)
@@ -88,9 +90,10 @@ module Burl
           return true
         end
         return true if @results_card && conflict_card_at?(px, py)
-        return false unless px >= body_text_x && px < body_text_x + BODY_GUTTER_W
         row = @body_scroll.offset + (py - body_text_top) // ROW_HEIGHT
-        at = @results_conflict_rows[row]? || return false
+        return true if @results_question && results_option_press!(row)
+        return false unless px >= body_text_x && px < body_text_x + BODY_GUTTER_W
+        at = @results_conflict_rows[row]? || @results_question_rows[row]? || return false
         @results_card_at = @results_card_at == at ? nil : at
         true
       end
@@ -142,6 +145,115 @@ module Burl
       def open_line_conflict_at!(row : Int32) : Nil
         block = @body_editor.line_id(row) || return
         open_line_conflict!(block)
+      end
+
+      # --- questions (item 9's B, its second half) ----------------------
+      #
+      # A question hit unfolds the same way: its mark, a triangle in the
+      # link colour, puts the question's options under it, and a press on
+      # an option answers it in place. The answer is `BurlMd.answer`'s,
+      # the edits the reading view's question card makes
+      # (`#answer_question!`). In the open note it goes through that very
+      # method, and in any other note the same edits are written through
+      # `Notes#merge_body` against the note's own lines. A stale question
+      # takes no answer, as in the note. A short-answer field is drawn and
+      # inert here: it is typed in the note.
+
+      # Each question hit's drawn row and address, and the unfolded
+      # question: its note, its question, and each option's row by item.
+      @results_question_rows = {} of Int32 => {Int64, Int32}
+      @results_question : {Int64, BurlMd::Question}? = nil
+      @results_question_options = {} of Int32 => Int32
+
+      private def arm_results_questions! : Nil
+        @results_question_rows = {} of Int32 => {Int64, Int32}
+        @results_question = nil
+        @results_question_options = {} of Int32 => Int32
+      end
+
+      # After a question hit was laid out on drawn row `row`: its mark is
+      # recorded, and when it is the unfolded one its options follow it.
+      def results_question_row!(lines : Array(StyledLine), drawn : Array(SearchResults::Row),
+                                row : Int32, address : Burl::LineAddress) : Nil
+        at = {address.note_id, address.line}
+        @results_question_rows[row] = at
+        return unless @results_card_at == at
+        note = @notes.find(address.note_id) || return
+        question = BurlMd.questions(note.body).find { |q| q.line == address.line } || return
+        @results_question = {address.note_id, question}
+        multi = question.kind.multi?
+        question.items.each_with_index do |item, i|
+          box = item.field? ? "___" : (multi ? (item.checked? ? "[x]" : "[ ]") : (item.checked? ? "(o)" : "( )"))
+          ink = item.field? || question.state.stale? ? Palette.muted : Palette.text
+          @results_question_options[lines.size] = i unless item.field?
+          lines << StyledLine.new([StyledSpan.new("#{box} #{item.text}", ink, @settings.font_size)], BODY_GUTTER_W + STRUCT_INDENT_PX)
+          drawn << RESULTS_CARD_ROW
+        end
+      end
+
+      # A press on an unfolded question's option row answers it.
+      private def results_option_press!(row : Int32) : Bool
+        item = @results_question_options[row]? || return false
+        answer_results_question!(item)
+        true
+      end
+
+      # Answers option `item` of the unfolded question.
+      private def answer_results_question!(item : Int32) : Nil
+        note_id, question = @results_question || return
+        return if question.state.stale?
+        target = question.items[item]? || return
+        if note_id == @body_note_id
+          answer_question!(body_text, target.line)
+        else
+          note = @notes.find(note_id) || return
+          edits = begin
+            BurlMd.answer(note.body, question, item)
+          rescue BurlMd::Error
+            return
+          end
+          lines = Burl::Blocks.split(note.body)
+          return unless edits.all? { |e| lines[e.line]? == e.before }
+          edits.each { |e| lines[e.line] = e.after }
+          begin
+            @notes.merge_body(note_id, Burl::Blocks.join(lines), @notes.blocks.of(note_id))
+          rescue ex : SQLite3::Exception
+            refuse_write!("answer", cause: ex)
+            return
+          end
+          @tail_autosaver.edited
+        end
+        @shown.try &.refresh!(@db.db)
+      end
+
+      # `results-question:N` -- unfold the Nth question hit, by name.
+      def script_results_question!(index : Int32) : Nil
+        at = @results_question_rows.to_a.sort_by!(&.[0])[index]?.try(&.[1]) || return
+        @results_card_at = @results_card_at == at ? nil : at
+      end
+
+      # `results-option:N` -- answer option N of the unfolded question.
+      def script_results_option!(item : Int32) : Nil
+        answer_results_question!(item)
+      end
+
+      # The question marks: a triangle in the link colour, open while its
+      # options are out.
+      private def draw_results_question_marks : Nil
+        @results_question_rows.each do |row, at|
+          next unless reading_row_shown?(row)
+          yc = reading_row_y(row) - 2 + ROW_HEIGHT // 2
+          x0 = body_text_x + CONFLICT_TRIANGLE_DX
+          open = @results_card_at == at
+          READING_MARK_W.times do |k|
+            half = (READING_MARK_H // 2) * (READING_MARK_W - k) // READING_MARK_W
+            if open
+              Raylib.draw_rectangle(x0 + 1 - half, yc - 3 + k, 2 * half + 1, 1, Palette.link)
+            else
+              Raylib.draw_rectangle(x0 + k, yc - half, 1, 2 * half + 1, Palette.link)
+            end
+          end
+        end
       end
     end
   end

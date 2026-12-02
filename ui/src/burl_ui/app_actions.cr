@@ -402,6 +402,12 @@ module Burl
         MAX_LINE_CONFLICT_TAKES.times do |i|
           actions["results-take:#{i}"] = -> { script_results_take!(i); nil }
         end
+        MAX_BODY_CONFLICT_MARKS.times do |i|
+          actions["results-question:#{i}"] = -> { script_results_question!(i); nil }
+        end
+        MAX_LINE_CONFLICT_TAKES.times do |i|
+          actions["results-option:#{i}"] = -> { script_results_option!(i); nil }
+        end
 
         actions["table-cell-commit"] = -> { commit_table_cell!; nil }
         actions["table-cell-cancel"] = -> { cancel_table_cell!; nil }

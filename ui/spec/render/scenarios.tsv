@@ -9176,3 +9176,10 @@ conflicts-view-click	expand-all,edit-body,select-all,clipboard:base line,paste,e
 # A press on the hit's words still opens the note (the 2026-09-10 rule),
 # at the line, with the card unfolded there.
 conflicts-view-row-opens	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,escape,down,down,open-conflicts,frame:2,click:600:127	4	1280x800
+
+# Plan 2052 S6, item 9's B for questions: a question hit's mark unfolds its
+# options in the results, and a press on one answers it. "Ship it?" is in
+# A nested note, which is not the open note, so the answer is written
+# through Notes. An answered question is no longer ?open, so it leaves.
+search-questions-unfolded	search,search-kind-questions,search-kind-titles,search-kind-body,search-kind-tasks,search-kind-tags,search-filter,type:?open,search-filter-accept,search-submit,frame:2,results-question:1	4	1280x800
+search-questions-answered	search,search-kind-questions,search-kind-titles,search-kind-body,search-kind-tasks,search-kind-tags,search-filter,type:?open,search-filter-accept,search-submit,frame:2,results-question:1,frame:3,results-option:0	4	1280x800

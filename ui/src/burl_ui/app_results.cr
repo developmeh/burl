@@ -104,10 +104,10 @@ module Burl
         # such promise.
         gutter_w = SearchResults.gutters(rows).max_of? { |g| measure_text(g, size) } || 0
         text_x = gutter_w.zero? ? 0 : gutter_w + RESULTS_GUTTER_GAP
-        # Plan 2052 S6: a document with conflict hits leaves a gutter's
-        # width at the left for their marks; every other one is drawn as
-        # it was.
-        indent = rows.any?(&.conflict) ? BODY_GUTTER_W : 0
+        # Plan 2052 S6: a document with conflict or question hits leaves a
+        # gutter's width at the left for their marks; every other one is
+        # drawn as it was.
+        indent = rows.any? { |r| r.conflict || r.asked? } ? BODY_GUTTER_W : 0
         arm_results_conflicts!
         lines = [] of StyledLine
         # One entry per **drawn line**, not per row, because an
@@ -125,6 +125,8 @@ module Burl
           (lines.size - before).times { drawn << row }
           if row.conflict && (address = row.address)
             results_conflict_row!(lines, drawn, before, address)
+          elsif row.asked? && (address = row.address)
+            results_question_row!(lines, drawn, before, address)
           end
         end
         @results_rows = drawn
