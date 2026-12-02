@@ -108,10 +108,8 @@ module Burl
       # reason. A mouse press keeps the note and is not swallowed.
       private def answer_armed_delete_keys! : Bool
         return false unless @armed_delete
-        if Raylib::MouseButton::Left.pressed? || Raylib::MouseButton::Right.pressed?
-          disarm_delete!
-          return false
-        end
+        press_armed_delete!(Raylib::MouseButton::Left.pressed? || Raylib::MouseButton::Right.pressed?)
+        return false unless @armed_delete
         key = (1..Composite::KEY_MAX).find { |k| Raylib.key_pressed?(Raylib::KeyboardKey.new(k)) }
         return false unless key
         while Raylib.get_char_pressed != 0
@@ -120,8 +118,26 @@ module Burl
         true
       end
 
-      # One key's answer. Apart from the raylib read above so a spec can
-      # press a key with no window.
+      # A mouse press this frame keeps the note. The press goes on to
+      # whatever it landed on. Apart from the raylib read above, and from
+      # `#answer_armed_delete!` below, so a spec can drive each with no
+      # window.
+      def press_armed_delete!(pressed : Bool) : Nil
+        disarm_delete! if pressed
+      end
+
+      # A tree row's question goes when the selection leaves the row, by
+      # any gesture: a red question on a row nothing has selected is one
+      # no key answers. Called every frame from `#update_in_frame`, beside
+      # the archive question's sweep. A view's question is not about the
+      # selection, so it stays until a key or a press answers it.
+      def disarm_delete_off_selection! : Nil
+        armed = @armed_delete || return
+        return if @armed_delete_view
+        disarm_delete! if @tree.selected_row.try(&.item.id) != armed
+      end
+
+      # One key's answer, apart from the raylib read for the same reason.
       def answer_armed_delete!(key : Keys::Key) : Nil
         if key.enter? || key.kp_enter?
           with_action_input("key:#{key}") { @actions["delete-confirm"].call }

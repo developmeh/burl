@@ -5661,11 +5661,8 @@ module Burl
         if armed = @armed_archive
           disarm_archive! if @tree.selected_row.try(&.item.id) != armed
         end
-        # ...and the delete guard's, for a tree row. A view's question is not
-        # about the selection and stays until a key or a press answers it.
-        if (armed = @armed_delete) && !@armed_delete_view
-          disarm_delete! if @tree.selected_row.try(&.item.id) != armed
-        end
+        # ...and the delete guard's (app_delete_guard.cr).
+        disarm_delete_off_selection!
         # ...and Decorate's list and frozen panel go when Decorate does, by
         # whatever door (D1; `#release_decorate_unless_decorating!`).
         release_decorate_unless_decorating!

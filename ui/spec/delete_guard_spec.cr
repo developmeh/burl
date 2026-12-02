@@ -150,6 +150,47 @@ describe "the delete guard" do
     end
   end
 
+  it "keeps the note when the selection moves off the armed row" do
+    dg_with_app do |app, notes, ids|
+      app.spec_select!(ids["Parent"])
+      app.spec_fire_key!(dg_key_row(Burl::Keys::Key::Delete))
+      app.disarm_delete_off_selection!
+      app.armed_delete_title.should eq("Parent")
+
+      app.spec_select!(ids["Leaf"])
+      app.disarm_delete_off_selection!
+      app.armed_delete_title.should eq("")
+      app.spec_select!(ids["Parent"])
+      app.answer_armed_delete!(Burl::Keys::Key::Enter)
+      dg_gone?(notes, ids["Parent"]).should be_false
+      dg_gone?(notes, ids["Leaf"]).should be_false
+    end
+  end
+
+  it "keeps a view's question when the tree selection moves, since it is not about the selection" do
+    dg_with_app do |app, _notes, ids|
+      app.spec_select!(ids["Leaf"])
+      app.spec_views_x!(ids["Kept view"])
+      app.spec_select!(ids["Parent"])
+      app.disarm_delete_off_selection!
+      app.armed_delete_title.should eq("Kept view")
+    end
+  end
+
+  it "keeps the note on a mouse press, and only on a press" do
+    dg_with_app do |app, notes, ids|
+      app.spec_select!(ids["Parent"])
+      app.spec_context_menu_action!("delete")
+      app.press_armed_delete!(false)
+      app.armed_delete_title.should eq("Parent")
+
+      app.press_armed_delete!(true)
+      app.armed_delete_title.should eq("")
+      app.answer_armed_delete!(Burl::Keys::Key::Enter)
+      dg_gone?(notes, ids["Parent"]).should be_false
+    end
+  end
+
   it "takes the question down on escape, as every armed state does" do
     dg_with_app do |app, notes, ids|
       app.spec_select!(ids["Parent"])
