@@ -395,6 +395,13 @@ module Burl
         # answers nothing. In the table so a scenario can fold a card the
         # way the key does.
         actions["direct-close-line-conflict"] = -> { close_line_conflict!; nil }
+        # Plan 2052 S6: a results hit's card unfolded, and answered, by name.
+        MAX_BODY_CONFLICT_MARKS.times do |i|
+          actions["results-conflict:#{i}"] = -> { script_results_conflict!(i); nil }
+        end
+        MAX_LINE_CONFLICT_TAKES.times do |i|
+          actions["results-take:#{i}"] = -> { script_results_take!(i); nil }
+        end
 
         actions["table-cell-commit"] = -> { commit_table_cell!; nil }
         actions["table-cell-cancel"] = -> { cancel_table_cell!; nil }

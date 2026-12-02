@@ -9162,3 +9162,17 @@ conflicts-view-empty	expand-all,open-conflicts
 # Live: the view is open and empty, then a write queues a conflict and
 # changes no note. The view re-runs on the queue and shows the line.
 conflicts-view-live	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,open-conflicts,remote-write:0:theirs on the train
+
+# Plan 2052 S6 (REVIEW 2055 item 9, B): a conflict hit's card unfolds in the
+# results by itself, answered in place. After the first frame, which lays
+# the hits out.
+conflicts-view-card	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,escape,down,down,open-conflicts,frame:2,results-conflict:0	4	1280x800
+# Answered from the view: the note takes the version, and the view re-runs
+# on the queue with nothing left.
+conflicts-view-answered	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,escape,down,down,open-conflicts,frame:2,results-conflict:0,frame:3,results-take:1
+# Real presses: on the hit's mark, which unfolds its card, then on Take
+# this, which answers it.
+conflicts-view-click	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,escape,down,down,open-conflicts,frame:2,click:419:127,frame:3,click:1000:238	4	1280x800
+# A press on the hit's words still opens the note (the 2026-09-10 rule),
+# at the line, with the card unfolded there.
+conflicts-view-row-opens	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,escape,down,down,open-conflicts,frame:2,click:600:127	4	1280x800

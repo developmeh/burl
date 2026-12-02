@@ -620,7 +620,7 @@ module Burl
         key = {ref.note.object_id, ref.lens, @settings.font_size, @body_pane_width,
                Palette.generation, hide_completed_tasks?, body_visible_rows,
                matrix_scroll_offsets, calendar_month_key, calendar_agenda_offset,
-               @tasks_selected}
+               @tasks_selected, results_conflicts_key}
         if (memo = @virtual_memo) && memo[0] == key
           return memo[1]
         end
@@ -826,6 +826,8 @@ module Burl
         # no address -- a header sentence, a blank, a widening -- is
         # not a place, so nothing happens.
         if ref.document
+          # Plan 2052 S6: a conflict hit's mark, or its unfolded card.
+          return if results_conflict_press!(px, py)
           open_results_row!(hit) if hit && hit.jumpable?
           return
         end
@@ -934,6 +936,8 @@ module Burl
           end
         end
         draw_structured(lines)
+        # Plan 2052 S6: a results document's conflict marks and card.
+        draw_results_conflicts
         draw_matrix_drag
       end
 

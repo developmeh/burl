@@ -224,7 +224,10 @@ module Burl
         task_index : Int32? = nil,
         tokens : Array(Token) = NO_TOKENS,
         tag : String = "",
-        stale : Bool = false do
+        stale : Bool = false,
+        # A line with an unanswered write conflict (plan 2052 S6): its
+        # mark unfolds its card in the results.
+        conflict : Bool = false do
         # Can clicking this row take somebody somewhere?
         def jumpable? : Bool
           !address.nil?
@@ -414,7 +417,8 @@ module Burl
           address: Burl::LineAddress.new(
             note_id: section.note_id, line: line.number, text: line.text),
           task_index: found.try(&.[0]),
-          tokens: tokens_of(line.text, found.try(&.[1]).try { |t| t.adopted? ? t.sentinel_todo : nil }))
+          tokens: tokens_of(line.text, found.try(&.[1]).try { |t| t.adopted? ? t.sentinel_todo : nil }),
+          conflict: line.hit? && line.reasons.includes?(Burl::Search::Kind::Conflicts))
       end
 
       # A question hit as frame Q2-r2 draws it: `3: Keep the 16 px

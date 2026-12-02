@@ -1,0 +1,4 @@
+# Plan 2052 S6: the card unfolded under its hit in the Conflicts view.
+write_conflicts_queued 1
+write_conflict_choices Keep mine, Take this
+write_conflict_card_row 0 2 versions of this line - choose the one to keep
