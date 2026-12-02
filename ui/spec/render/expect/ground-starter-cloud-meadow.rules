@@ -1,0 +1,9 @@
+# Plan 1857 G2b: the tree's bind panel in a file with no shaders, one row
+# down to the starter cloud-meadow, then Bind. It reads `time`, so once the
+# file's shaders are enabled it redraws at the animation rate. As in
+# ground-starter-dusk-wash, the ground rule is the bind's evidence.
+mode Tree
+ground tree cloud-meadow 0 0 380 780
+# Only after the save: an unsaved file's autosave countdown repaints every
+# frame, so the gate would have nothing to force.
+forced_repaints >0

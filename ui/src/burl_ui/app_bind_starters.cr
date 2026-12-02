@@ -102,6 +102,15 @@ module Burl
         end
       end
 
+      # The hint left of Bind for a chosen starter: it names the starter when
+      # the sentence fits in `room` pixels and says "it" when not, since a
+      # longer name (dusk-wash) would run under the Bind button. The row
+      # above already highlights the name (plan 1857 G2b).
+      private def bind_starter_hint(starter : String, room : Int32) : String
+        named = "Enter adds #{starter} to this file and binds"
+        measure_text(named, 12) <= room ? named : "Enter adds it to this file and binds"
+      end
+
       # Bind, Cancel and Edit, and the hint line beside them.
       private def draw_bind_buttons(x : Int32) : Nil
         bx, by, bw, bh = bind_button_rect
@@ -124,7 +133,7 @@ module Burl
           draw_text(bind_selected_starter ? "Enter adds #{bind_selected_starter} to this file and binds" : "E edits it",
             x + 12, by + 4, 12, Palette.muted)
         elsif starter = bind_selected_starter
-          draw_text("Enter adds #{starter} to this file and binds", x + 12, by + 4, 12, Palette.muted)
+          draw_text(bind_starter_hint(starter, bx - x - 20), x + 12, by + 4, 12, Palette.muted)
         else
           draw_text("Enter binds - Esc cancels", x + 12, by + 4, 12, Palette.muted)
         end

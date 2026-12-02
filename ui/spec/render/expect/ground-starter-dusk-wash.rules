@@ -1,0 +1,14 @@
+# Plan 1857 G2b (Paul, REVIEW 2047 item 6): in a file with no shaders, the
+# tree's bind panel opens on the starter dusk-wash, and Bind copies it into
+# the file and binds the tree. With the file's shaders then enabled, the tree
+# is painted by the starter exactly as by the seeded copy in
+# ground-dusk-wash-tree: the whole column, under its rows. A ground is drawn
+# only from a binding, so this rule is the bind's evidence too; `binding`
+# cannot say it here, because the manifest lists bindings only while
+# Decorate is open.
+mode Tree
+ground tree dusk-wash 0 0 380 780
+# Still: it reads no clock, so nothing forces a redraw (REVIEW 2047 item 2 A).
+# The scenario saves after Bind: an unsaved file's autosave countdown repaints
+# every frame, and the gate never forces a frame that is already redrawn.
+forced_repaints 0
