@@ -114,6 +114,15 @@ module Burl
       # The line `#bind_paints_line` drew this frame, for the manifest.
       @drawn_bind_paints : String? = nil
 
+      # A new frame: no ground drawn and no line yet. Called with the
+      # frame's regions (`#clear_drawn_regions`), and the only writer of
+      # either beside this file's draws (burl-seams, "app state is written
+      # in one file").
+      def forget_drawn_grounds! : Nil
+        @drawn_grounds.clear
+        @drawn_bind_paints = nil
+      end
+
       private def draw_bind_paints_line(x : Int32, y : Int32) : Nil
         @drawn_bind_paints = line = bind_paints_line
         draw_text(line, x, y, 12, Palette.muted) if line

@@ -103,8 +103,7 @@ module Burl
       def clear_drawn_regions : Nil
         snapshot_composition_regions! # RV4's outlines, before this frame's go
         @drawn_regions.clear
-        @drawn_grounds.clear
-        @drawn_bind_paints = nil
+        forget_drawn_grounds!
       end
 
       # Every named rectangle this frame is allowed to have drawn into.
