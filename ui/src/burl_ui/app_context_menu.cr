@@ -683,7 +683,7 @@ module Burl
         unless act = @actions[action]?
           raise "burl: context menu entry #{action.inspect} has no matching action"
         end
-        act.call
+        with_action_input("menu:context") { act.call }
       end
 
       # The parent rows that open a submenu rather than act, each named

@@ -59,7 +59,7 @@ module Burl
       # table's observer clears a question result's tint before the action
       # runs (`#new_action_table`), so an action that sets a tint keeps it.
       private def fire!(row : Keys::Binding) : Nil
-        @actions[row.action].call
+        with_action_input("key:#{row.chord.key}") { @actions[row.action].call }
         @key_trace.try(&.<< row.action)
       end
 

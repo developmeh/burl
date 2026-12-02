@@ -35,4 +35,13 @@ class Burl::UI::App
   def spec_save_or_compact! : Nil
     save_or_compact!
   end
+
+  # A key row's action, the way a frame runs it after `Keymap#dispatch`.
+  def spec_fire_key!(row : Burl::Keys::Binding) : Nil
+    fire!(row)
+  end
+
+  def spec_context_menu_action!(action : String) : Nil
+    dispatch_context_menu_action(action)
+  end
 end

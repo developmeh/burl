@@ -249,7 +249,7 @@ module Burl
         row, zone = hit
         case zone
         in ViewsBand::Zone::Chevron then toggle_view_expanded!(row.view_id)
-        in ViewsBand::Zone::Remove  then delete_view!(row.view_id)
+        in ViewsBand::Zone::Remove  then with_action_input("views:x") { delete_view!(row.view_id) }
         in ViewsBand::Zone::Row     then select_view!(row.view_id)
         end
         true
@@ -290,7 +290,7 @@ module Burl
         return unless view
         hide_reference! if shown_view_id == id
         @expanded_views.delete(id)
-        @ctl.delete_note!(view)
+        action_span("delete") { @ctl.delete_note!(view) }
         seed_smart_views!
         @tail_autosaver.edited
       end
