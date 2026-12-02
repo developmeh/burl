@@ -7526,6 +7526,20 @@ decorate-no-shaders-commit	expand-all,down,decorate,decorate-pointer:383:300,dec
 # ...and with "none" chosen Bind is greyed: a commit there writes nothing and
 # the panel stays, as DM8 had it.
 decorate-no-shaders-none	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-up,bind-commit	4	1280x800
+# Review 2045 item 3 B (Paul, 2026-12-01): a shader says what it is for in a
+# "// burl: for" line, and each picker offers its own use plus the shaders
+# that say nothing. A file whose only shaders are burl's stickers offers an
+# edge none of them: the panel is decorate-no-shaders' (none, then the
+# starter drift, chosen).
+decorate-edge-stickers-only	stamp-stickers,shader-feature-on,expand-all,down,decorate,decorate-pointer:383:300,decorate-pick	4	1280x800
+# ...but an edge already bound to a sticker keeps it listed, so the binding
+# is shown and not read as "none" (seed: the divider bound to fire).
+decorate-edge-bound-sticker	stamp-stickers,shader-feature-on,expand-all,down,decorate,decorate-pointer:383:300,decorate-pick	4	1280x800
+# ...and a shader that says nothing is still offered to an edge (seed: a
+# copy of fire without its for line, named old-fire).
+decorate-edge-undeclared	stamp-stickers,shader-feature-on,expand-all,down,decorate,decorate-pointer:383:300,decorate-pick	4	1280x800
+# The other way: drift, which says it is for edges, is not a sticker tile.
+stamp-panel-no-edge-shaders	edge-shader:drift,stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-open	60	1280x800
 # DM9: Esc leaves; the frame must be DM0's (transclusion-embed-kinds-a).
 decorate-left	expand-all,down,decorate,decorate-pointer:383:300,decorate-climb,escape	4	1280x800
 # You pick what you see (§10): at (190,340) drawer.filter is under

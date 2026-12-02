@@ -14,6 +14,12 @@ module Burl
     # `duration` of 2 pi seconds, so the wrap is invisible; the two that rest
     # or restart (party, wait) are drawn from `time / duration`.
     #
+    # Each also says what it is for, `// burl: for stickers` (review 2045
+    # item 3 B, `ShaderPragmas`), so an edge's bind panel does not offer
+    # it as a border. A file holding a copy from before that line lists it
+    # in both panels, and as an edited copy under STARTER-VANISHES, until
+    # the copy is replaced.
+    #
     # The faces, the rocket, the mug and the tick are pictures, not math,
     # and land with plan 1857's S1d (GIF and caption stickers).
     module StickerShaders
@@ -74,6 +80,7 @@ module Burl
       FIRE = HEADER + FLAME + <<-GLSL
 
       // burl: duration 6.28319
+      // burl: for stickers
       void main() {
           vec2 p = (fragTexCoord * 2.0 - 1.0) * vec2(1.0, -1.0);
           float outer = flame(p, 0.0, -0.85, 1.7, 0.55, 0.0);
@@ -95,6 +102,7 @@ module Burl
       }
 
       // burl: duration 6.28319
+      // burl: for stickers
       void main() {
           vec2 p = (fragTexCoord * 2.0 - 1.0) * vec2(1.0, -1.0);
           float fo = max(max(flame(p, -0.16, -0.2, 1.0, 0.28, 0.0), flame(p, 0.17, -0.2, 0.85, 0.22, 2.1)),
@@ -126,6 +134,7 @@ module Burl
       }
 
       // burl: duration 1.4
+      // burl: for stickers
       void main() {
           vec2 p = (fragTexCoord * 2.0 - 1.0) * vec2(1.0, -1.0);
           float T = clamp(time / duration, 0.0, 1.0);
@@ -161,6 +170,7 @@ module Burl
       WAIT = HEADER + <<-GLSL
 
       // burl: duration 3.0
+      // burl: for stickers
       void main() {
           vec2 p = (fragTexCoord * 2.0 - 1.0) * vec2(1.0, -1.0);
           vec2 q = p - vec2(-0.2, 0.0);

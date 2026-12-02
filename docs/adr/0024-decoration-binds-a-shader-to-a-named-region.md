@@ -878,6 +878,49 @@ divider has the invariant (`rules.cr:1643`). `footer.menu`,
   path (untrusted draws the token, an unknown name draws the marker, a
   compile failure draws the text).
 
+#### What a shader says about itself: `// burl:` lines (amended 2026-12-01)
+
+A shader can say things about itself that a picker or a painter needs
+before it compiles anything. It says each in a GLSL comment on a line
+of its own, `// burl: <word> ...`, so the source compiles whether or
+not a given burl reads the line, and an older burl skips a line it does
+not know. Stickers were first, with `// burl: duration N` (ADR-0062).
+`ShaderPragmas` (`ui/src/burl_ui/shader_pragmas.cr`) reads them.
+
+**`// burl: for <use>[, <use>...]` says what the shader is made for**
+(review 2045 item 3 B, Paul, 2026-12-01: *"whatever stamps i have can
+also be used as borders whihc is odd"*). Before it, the `shaders` table
+held a name and a source and nothing else, so every picker offered
+every shader: burl's stickers as borders, `drift` as a sticker.
+
+- **It is an open vocabulary, not a choice between two.** A shader
+  names one use or several (`for edges, stickers`), by comma or blank,
+  and more than one `for` line adds to the set. Today's uses are
+  `edges` (an edge's bind panel) and `stickers` (the sticker panel).
+  **A new use is added by name**, beside these, when a new kind of
+  picker needs one: pane backgrounds and text effects are expected
+  next (review 1946), and none is added until Paul confirms its scope.
+- **A use word this burl does not know is kept and ignored.** It is not
+  an error, so a shader written for a newer burl still loads in an
+  older one, and is offered to no picker whose word it does not name.
+- **Each picker offers the shaders that name its own use, and the
+  shaders that name none.** A shader written without the line, which
+  is every shader written before it, is offered everywhere, as before.
+  That is the cost Paul accepted: such a shader still shows in both
+  panels until its author adds the line.
+- burl's own shaders carry it: the four stickers say `for stickers`,
+  `drift` and the shader editor's starter say `for edges`. A file
+  holding a copy of a sticker from before the line lists it in both
+  panels (and the sticker panel shows it as an edited copy, under
+  STARTER-VANISHES) until it is replaced.
+- An edge's bind panel keeps listing the shader the edge is bound to
+  now, whatever it declares, so a binding made before the line is
+  shown rather than read as "none". A region that is not an edge has
+  no use word yet and is offered every shader.
+- An edge in a file whose only shaders are stickers lists none of
+  them: its panel shows "none", chosen, then the starter `drift` under
+  STARTERS, then "+ new shader", as review 2045 drew it.
+
 ## Consequences
 
 **The region namespace becomes a compatibility surface.** It was test

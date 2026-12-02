@@ -92,8 +92,12 @@ module Burl
       #
       # `resolution` is the band's own size, so the shader finds its axis
       # from the shape: taller than wide is a vertical edge.
+      #
+      # It says it is for edges (`// burl: for edges`, review 2045 item 3
+      # B), so the sticker panel does not offer it as a sticker.
       DRIFT = <<-GLSL
       #version 330
+      // burl: for edges
 
       in vec2 fragTexCoord;
       in vec4 fragColor;

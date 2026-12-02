@@ -2,6 +2,7 @@ require "./app"
 require "./regions"
 require "./app_shader_editor"
 require "./app_edge_band"
+require "./shader_pragmas"
 require "./app_bind_starters"
 require "./app_bind_preview"
 
@@ -248,6 +249,7 @@ module Burl
       private def rebuild_bind_rows! : Nil
         selected = @bind_rows[@bind_selected]?
         names = bind_shader_names
+        @bind_file_has_shaders = !names.empty? || bind_file_shader_count > 0
         @bind_rows = [nil.as(String?)] + names.map(&.as(String?))
         load_bind_starters!(names)
         @bind_selected = selected.try { |s| @bind_rows.index(s) } || 0
@@ -259,8 +261,25 @@ module Burl
       # `.by_name`'s `ShaderFeature::ENABLED` gate, and the gate is the
       # point -- pre-flip, `.by_name` is empty, and the bind panel would
       # offer only "none" in a file that has shaders.
+      #
+      # An edge is offered the shaders made for edges and the ones that say
+      # nothing about what they are for (review 2045 item 3 B, Paul,
+      # 2026-12-01: "whatever stamps i have can also be used as borders
+      # whihc is odd"; `ShaderPragmas`). So burl's stickers, which declare
+      # `for stickers`, are not offered as borders, and a file whose only
+      # shaders are stickers is offered the starters and "+ new shader"
+      # (`#bind_has_shaders?`).
+      # The shader the edge is bound to now stays listed whatever it
+      # declares, so a binding made before this is shown and not silently
+      # read as "none". A region that is not an edge has no use word yet
+      # and is offered every shader, as before.
       private def bind_shader_names : Array(String)
-        ShaderInventory.inventory(@db).keys.sort!
+        inventory = ShaderInventory.inventory(@db)
+        region = @decorate_picked
+        return inventory.keys.sort! unless region && EdgeBand.edge?(region)
+        bound = bound_shader(region)
+        inventory.select { |name, source| name == bound || ShaderPragmas.offered?(source, ShaderPragmas::EDGES) }
+          .keys.sort!
       rescue SQLite3::Exception
         [] of String
       end
@@ -271,8 +290,23 @@ module Burl
         nil
       end
 
+      # Whether the FILE has shaders, which is not the same as whether this
+      # panel lists any since review 2045 item 3 B: an edge in a file whose
+      # only shaders are stickers lists none of them, and is drawn as the
+      # review's frame drew it -- "none" chosen, the starter drift, then
+      # "+ new shader", with "E edits it" -- not as a fresh file's panel.
+      @bind_file_has_shaders = false
+
+      # A panel listing a shader row is one in a file with shaders, so that
+      # half needs no reading; the flag adds the case it cannot see.
       def bind_has_shaders? : Bool
-        @bind_rows.size > 1
+        @bind_rows.size > 1 || @bind_file_has_shaders
+      end
+
+      private def bind_file_shader_count : Int32
+        ShaderInventory.inventory(@db).size
+      rescue SQLite3::Exception
+        0
       end
 
       def update_decorate_bind : Nil

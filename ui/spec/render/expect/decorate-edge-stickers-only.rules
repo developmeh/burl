@@ -1,0 +1,5 @@
+# Review 2045 item 3 B, as its frame drew it: an edge in a file whose only shaders are stickers lists none of them -- "none" chosen, the starter drift, then "+ new shader".
+mode DecorateBind
+bind_rows none (undecorated)
+bind_selected 0
+decorate_line divider - choose a shader - E edits it - Enter binds - Esc cancels
