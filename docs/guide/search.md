@@ -58,7 +58,7 @@ Click **Save as view...** in the drawer. The search becomes a saved view in a ba
 
 When another writer has changed a line you have open, the footer chip shows "N marked lines". Click it to jump to the next one. See [Remarks and questions](remarks-and-questions.md#when-another-writer-changes-a-line-you-have-open).
 
-See also [keyboard shortcuts](keyboard.md) and [Tasks](tasks.md) for the notebook-wide task list.
+See also [keyboard shortcuts](keyboard.md) and [Tasks](tasks.md).
 
 ## Questions this page answers
 

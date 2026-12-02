@@ -1020,7 +1020,7 @@ file-menu-chords-more	file-menu,alt-down,file-menu-up,file-menu-enter
 # script. F10 opens the menu with nothing highlighted, thirteen Downs reach
 # the Decorate row (the thirteenth row), and Return chooses it: the frame is
 # DC5, the mode up with the menu closed.
-file-menu-decorate	file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter
+file-menu-decorate	file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter
 
 # The File menu from the keyboard (plan 285 backlog, lane-menukeys).
 # F10 opens it, and Down, Up and Return dispatch these three actions
@@ -3574,70 +3574,70 @@ theme-editor-over-search-drawer	search,settings,theme-editor	4	500x300
 #
 # Until `body.results` is promoted these frames declare the pane as
 # `body`, off the selection the tree still holds underneath.
-tasks-overview	tasks
+tasks-overview	tasks-feature-on,tasks
 # One tag's view from the keyboard -- Tab, which is `tasks-filter-next`.
 # Per-tag views are stepping verbs rather than one named action per tag,
 # and that is forced: the action table is zero-argument and a tag
 # vocabulary is an open set that grows as people type, which is exactly
 # the case `build_actions`' `open-recent:n` comment says a named-index
 # action cannot cover.
-tasks-tag-view	tasks,tasks-filter-next
+tasks-tag-view	tasks-feature-on,tasks,tasks-filter-next
 # The aggregate actually aggregating. The demo fixture ships one todotxt
 # note, so `tasks-overview` above cannot tell "every task in the file"
 # from "one note's tasks"; this switches `Getting started` to todotxt
 # first and gets five tasks under two headers.
-tasks-two-notes	expand-all,down,set-format-todotxt,tasks
+tasks-two-notes	tasks-feature-on,expand-all,down,set-format-todotxt,tasks
 # The chip row with a mouse -- in the pane's header now. `#each_virtual_chip`
 # is the one layout both the drawing and the hit test walk, and a
 # scripted click is the only thing that can assert the second half of
 # that.
-tasks-chip-clicked	tasks,click:438:88
+tasks-chip-clicked	tasks-feature-on,tasks,click:438:88
 # ...and the third route to a tag view: the `@desk,` token *inside* a
 # task row, which is the affordance `app_todotxt.cr` argued for when it
 # called those two colours cross-references.
-tasks-tag-clicked	tasks,click:431:305
+tasks-tag-clicked	tasks-feature-on,tasks,click:431:305
 # Enter: leave the aggregate for the note that owns the line, caret on
 # it. The reference is hidden, not dropped ("results survive a jump"),
 # and this is the one frame where `Task#line` crosses into the editor.
-tasks-open	tasks,tasks-down,tasks-down,tasks-open
+tasks-open	tasks-feature-on,tasks,tasks-down,tasks-down,tasks-open
 # Escape: the reference leaves the pane and the selection's own body is
 # drawn again *without a reload* -- ADR-0041 §2's claim that a held
 # reference is a third state of the pane and not a replacement for the
 # buffer. `body_text` is the note the tree never stopped selecting.
-tasks-escaped	tasks,escape
+tasks-escaped	tasks-feature-on,tasks,escape
 # A click in the tree while the aggregate is up is a jump: the
 # reference hides and the row is selected, exactly as a jump from a
 # search result will be.
-tasks-tree-clicked	tasks,click:60:30
+tasks-tree-clicked	tasks-feature-on,tasks,click:60:30
 # The tick, on the aggregate (#442, Paul 2026-09-08): the checkbox of
 # the first listed task, written where the line lives through
 # `Burl::TaskWrite` rather than through a buffer. The selected note is
 # the one that owns the line here, so `body_text` shows the write
 # landing in the buffer the pane reloaded, and `body_drawn` shows the
 # list re-read.
-tasks-ticked	expand-all,down,down,down,down,down,tasks,click:406:172
+tasks-ticked	tasks-feature-on,expand-all,down,down,down,down,down,tasks,click:406:172
 # The matrix lens over the aggregate: `set-view-matrix` applies to the
 # shown reference (note 81 §3, "the lens control applies to it"), the
 # selected note's own `notes.view` is untouched, and the four quadrants
 # are laid out under the header from the same `#matrix_lines` a note
 # uses. The pasted `ike:` pairs are what make the frame prove the
 # aggregate is in the grid rather than an empty matrix that drew.
-tasks-matrix-lens	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,tasks,set-view-matrix
+tasks-matrix-lens	tasks-feature-on,expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,tasks,set-view-matrix
 # The quadrant drag on the aggregate (#442): `Ship the release` out of
 # DO and into DELEGATE, written through its address. The selected note
 # owns the line, so `body_text` shows the pair moving in the reloaded
 # buffer; `body_drawn` shows the grid re-read.
-tasks-matrix-dragged	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,tasks,set-view-matrix,matrix-drag:430:131:430:329
+tasks-matrix-dragged	tasks-feature-on,expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-09-04 ike:do\n(A) Write the ADR ike:schedule\n(C) Answer the survey ike:delegate\n(C) Tidy the bench dir ike:drop\nUnfiled and still in the file,paste,escape,tasks,set-view-matrix,matrix-drag:430:131:430:329
 # The calendar lens over the aggregate, through #478's surface exactly
 # as it stands (its content problem is #478's, not the aggregate's).
 # Dated tasks in the fixture, so the frame can only pass if the
 # aggregate reached the grid: an empty calendar draws too.
-tasks-calendar-lens	expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-08-25\n(B) Draft the summary due:2026-08-25\nSend the invoice due:2026-09-02\nTidy the bench dir,paste,escape,tasks,set-view-calendar	4	850x450
+tasks-calendar-lens	tasks-feature-on,expand-all,down,down,down,down,down,edit-body,select-all,clipboard:(A) Ship the release due:2026-08-25\n(B) Draft the summary due:2026-08-25\nSend the invoice due:2026-09-02\nTidy the bench dir,paste,escape,tasks,set-view-calendar	4	850x450
 # Nothing to aggregate: the one todotxt note is switched to markdown
 # first. The state the row invariants had to be taught about, on the
 # exemption `Mode::Find`'s empty result set already has -- with a
 # pixel-side ink check taking their place rather than nothing.
-tasks-none	expand-all,down,down,down,down,down,set-format-markdown,tasks
+tasks-none	tasks-feature-on,expand-all,down,down,down,down,down,set-format-markdown,tasks
 
 # --- ticket #293: the CONTEXT column's TASKS counts -------------------
 #
@@ -3667,7 +3667,7 @@ tasks-markdown-checkboxes	expand-all,down,down,down,edit-body,select-all,clipboa
 # seed's markdown note carries no checkboxes and no tags, so no
 # existing frame could produce the collision -- this one writes it,
 # reusing `tasks-markdown-checkboxes` paste with `+burl` on it.
-tasks-markdown-tag-filtered	expand-all,down,down,down,edit-body,select-all,clipboard:- [ ] write the ADR +burl\n- [x] read the ticket,paste,escape,tasks,tasks-filter-next
+tasks-markdown-tag-filtered	tasks-feature-on,expand-all,down,down,down,edit-body,select-all,clipboard:- [ ] write the ADR +burl\n- [x] read the ticket,paste,escape,tasks,tasks-filter-next
 
 # --- ticket #178: the TODO section, and the first per-line controls ---
 #
@@ -5977,13 +5977,13 @@ view-menu-clamped	expand-all,down,down,down,down,down,edit-body,context-wheel:42
 # is what a squeezed window falls back to, never a second design -- so
 # the reference row has to fit its query, its count and its `x` into
 # 158px of inside. This is the frame that says whether it does.
-searches-at-minimum	tasks,context-split-drag:100
+searches-at-minimum	tasks-feature-on,tasks,context-split-drag:100
 # ...and the `x` clicked, which removes the reference. The row is at
 # y=50 (SEARCHES' header is at 28) and the affordance is the last
 # ~20px of the row's text area, so 785:55 at the 220 default.
 # Removing the only reference takes the whole section with it, which is
 # `#searches_section_visible?` and the same rule TASKS keeps.
-searches-removed	tasks,escape,click:785:55
+searches-removed	tasks-feature-on,tasks,escape,click:785:55
 # #497: a real search reference in SEARCHES, and FILTERS under it.
 #
 # `search-in-note` off the tree's menu puts `Second root note` in the
@@ -7174,7 +7174,7 @@ transclusion-embed-cycles	expand-all,down,down,down	4	1280x800
 # the control: the host links the missing note itself.
 transclusion-card-link-colour	expand-all,down	4	1280x800
 transclusion-card-link-colour-host-links-too	expand-all,down	4	1280x800
-transclusion-embed-follows-tasks-tick	expand-all,down,tasks,click:422:194,escape	4	1280x800
+transclusion-embed-follows-tasks-tick	tasks-feature-on,expand-all,down,tasks,click:422:194,escape	4	1280x800
 transclusion-embed-tick	expand-all,down,click:435:348	4	1280x800
 transclusion-embed-tick-done-inert	expand-all,down,click:435:414	4	1280x800
 transclusion-embed-tick-source	expand-all,down,click:435:348,click:100:84	4	1280x800
@@ -7652,7 +7652,7 @@ annotations-orphan-remove-hover	expand-all,edit-body,select-all,clipboard:mine a
 annotations-orphan-remove-control-hovered	expand-all,edit-body,select-all,clipboard:mine at the desk a line that somebody remarked on while it was being edited\na plain line under it\nthird line remarked\na fourth line that goes,paste,annotate:0:is this still true after the 542 rebuild,annotate:0:yes re-measured and the rules line still holds,annotate:0:then note it in HANDOFF,annotate:2:check this against the golden,annotate:3:this line is about to go,remote-delete:3,escape,pointer:1228:327	4	1280x800
 annotations-orphan-removed	expand-all,edit-body,select-all,clipboard:mine at the desk a line that somebody remarked on while it was being edited\na plain line under it\nthird line remarked\na fourth line that goes,paste,annotate:0:is this still true after the 542 rebuild,annotate:0:yes re-measured and the rules line still holds,annotate:0:then note it in HANDOFF,annotate:2:check this against the golden,annotate:3:this line is about to go,remote-delete:3,escape,orphan-remove:0	4	1280x800
 drag-dropped-where-it-started	expand-all,drag:100:57:40:57
-note-find-not-in-tasks	expand-all,down,down,down,tasks,note-find,type:o
+note-find-not-in-tasks	tasks-feature-on,expand-all,down,down,down,tasks,note-find,type:o
 
 # #420/#433: a copy's hint says what the copy carries, before the button
 # (plan 285, frames 420-433 sheets 1-4, approved by Paul 2026-10-15). It
@@ -7879,7 +7879,7 @@ note-ids-on-selected	expand-all,down,down,note-ids-toggle
 note-ids-on-long-title	create-sibling,type:Quarterly planning notes for the distributed systems working group,rename-commit,up,note-ids-toggle
 note-ids-menu-off	file-menu,show-menu
 note-ids-menu-on	note-ids-toggle,file-menu,show-menu
-note-ids-from-menu	file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter,file-menu-down,file-menu-enter
+note-ids-from-menu	file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter,file-menu-down,file-menu-enter
 # The arms the scenarios above leave out (burl-support's break pass,
 # 2026-10-30): the armed archive question, whose width stops at the
 # cut, at the default window and at 500x300; the copy a drag carries,
@@ -8145,7 +8145,7 @@ bell-off-changes-tab	expand-all,click:1110:790,click:650:600	4	1280x800
 updates-wheel	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,click:640:42,updates-wheel:600:300:2	4	1280x800
 updates-tree-click-same	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,click:100:40	4	1280x800
 updates-live	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,remote-create:Late note:A line.	4	1280x800
-updates-tasks	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,tasks	4	1280x800
+updates-tasks	tasks-feature-on,expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,tasks	4	1280x800
 updates-tree-key	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,down	4	1280x800
 bell-off-open-action	expand-all,open-bell	4	1280x800
 updates-back-no-card	expand-all,remote-age:30,enable-changes,remote-insert:-1:An agent added this line.,down,remote-insert:0:,remote-insert:1:## Ship after the check is green? {single},remote-insert:2:,remote-insert:3:- [ ] Yes,remote-insert:4:- [ ] No,click:944:790,click:600:758,click:600:184,pointer:958:43,wait:1	4	1280x800
@@ -8509,7 +8509,7 @@ settings-keep-place-off	settings,keep-place-toggle
 # legitimate state in Tasks mode as in the tree's own: the render rules must not demand a
 # highlighted row (burl-support's read of the selection invariant). Row 10 is selected,
 # the tree wheeled 30 rows at frame 2, Tasks opened at frame 3.
-keep-place-tasks-mode	down,down,down,down,down,down,down,down,down,down,frame:2,tree-wheel:10,frame:3,tasks	6	1280x800
+keep-place-tasks-mode	tasks-feature-on,down,down,down,down,down,down,down,down,down,down,frame:2,tree-wheel:10,frame:3,tasks	6	1280x800
 composition-view	expand-all,down,frame-view-fixture:animating,frame-view-toggle,composition-fixture,composition-view	4	1280x800
 composition-view-empty	expand-all,down,frame-view-fixture:idle,frame-view-toggle,composition-view	4	1280x800
 composition-view-escape	expand-all,down,frame-view-fixture:idle,frame-view-toggle,composition-view,escape	4	1280x800
@@ -8579,10 +8579,10 @@ key-bindings-chip-editing	settings,key-bindings,key-bindings-next-chip,key-bindi
 # Plan 1501 slice 3-3: changing a key (KB4, KB5, KB6), at the frames' size,
 # on the row the frames use (Next open question or task, Ctrl+]).
 # key-bindings-press: is the press a scenario cannot otherwise make.
-key-bindings-capture-large	settings,key-bindings,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-change	4	1280x800
-key-bindings-refused-large	settings,key-bindings,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-change,key-bindings-press:accel+g	4	1280x800
-key-bindings-accepted-large	settings,key-bindings,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-change,key-bindings-press:accel+k	4	1280x800
-key-bindings-default-back-large	settings,key-bindings,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-change,key-bindings-press:accel+k,key-bindings-default	4	1280x800
+key-bindings-capture-large	settings,key-bindings,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-change	4	1280x800
+key-bindings-refused-large	settings,key-bindings,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-change,key-bindings-press:accel+g	4	1280x800
+key-bindings-accepted-large	settings,key-bindings,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-change,key-bindings-press:accel+k	4	1280x800
+key-bindings-default-back-large	settings,key-bindings,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-down,key-bindings-change,key-bindings-press:accel+k,key-bindings-default	4	1280x800
 # The selected key within a row (burl-coordinator's ruling 1): Down picked in
 # Move the selection, a state the approved frames do not draw.
 key-bindings-pick-key	settings,key-bindings,key-bindings-down,key-bindings-next-key
@@ -8748,7 +8748,7 @@ held-forks-escape-question	serve-fork:Welcome,held-forks,held-forks-ask,held-for
 # drew, which then swallowed F10. These two go in by the menu's own keys, as
 # `note-ids-from-menu` does: the first is the panel open (the presence
 # control), the second the same with Escape, which must leave the tree.
-held-forks-from-menu	serve-fork:Welcome,file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter	4	1000x700
+held-forks-from-menu	serve-fork:Welcome,file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter	4	1000x700
 held-forks-from-menu-closed	serve-fork:Welcome,file-menu,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-down,file-menu-enter,held-forks-escape	4	1000x700
 # REVIEW 1686 (Paul, 2026-11-22): the Settings identity section with a real
 # ssh-agent holding the key (`external/<name>.agent`): the presence control for
@@ -8873,7 +8873,7 @@ seen-view-author-alias	expand-all,edit-body,select-all,clipboard:# Release check
 # "More >", Enter opens page two, and Down and Enter reach "Notices", so
 # the row's own action is what is under test, with nothing said.
 notices-history	expand-all,down,copy-note-ref,copy-note-ref-link,notices
-notices-empty	file-menu,file-menu-up,file-menu-enter,file-menu-down,file-menu-enter
+notices-empty	file-menu,file-menu-up,file-menu-up,file-menu-enter
 
 # --- plan 285 DESK-TREENAV: the tree's filter box (REVIEW 1681 and 1751) ---
 #

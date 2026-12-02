@@ -1,5 +1,6 @@
 require "./app"
 require "./browser_mark"
+require "./tasks_feature"
 require "./help_text"
 require "./app_fork"
 require "./app_popup_chords"
@@ -557,6 +558,10 @@ module Burl
           # comes back from -- and after it because Find is the quick jump
           # and this is the long form.
           RaylibWidgets::PopupMenu::Entry.new("Search", "search"),
+        ])
+        # Plan 2052 S1: the row goes while `TasksFeature` is off (REVIEW
+        # 2055 item 8). Its comment below is kept for the day it returns.
+        if TasksFeature.on?
           # "Tasks" (#180), beside "Find" because it is the same kind of
           # row for the same reason that one is: both leave this menu for
           # a mode that takes over the outline column and that Escape
@@ -576,8 +581,8 @@ module Burl
           # `file-menu-small-window`/`-more` pair. A fixed-row comment
           # rather than a computed constant on purpose: the number is
           # meant to be checked by a person adding the next row.
-          RaylibWidgets::PopupMenu::Entry.new("Tasks", "tasks"),
-        ])
+          entries << RaylibWidgets::PopupMenu::Entry.new("Tasks", "tasks")
+        end
         # "Dictionary (7)" (#252) -- the personal dictionary's word list,
         # and the only place a word can be taken back out of it.
         #

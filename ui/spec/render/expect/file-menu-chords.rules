@@ -10,7 +10,8 @@
 rows 2
 selected 0
 mode FileMenu
-menu_chords New database...=Ctrl+N, Open database...=Ctrl+O, Save=Ctrl+S, Find=Ctrl+G, Search=Ctrl+Shift+F, Tasks=Ctrl+T, Settings=Ctrl+,
+# Plan 2052 S1: no "Tasks" row while TasksFeature is off, so one row less.
+menu_chords New database...=Ctrl+N, Open database...=Ctrl+O, Save=Ctrl+S, Find=Ctrl+G, Search=Ctrl+Shift+F, Settings=Ctrl+,
 #
 # With "Notices" (plan 285 SLICE 4) and "Decorate" (plan 186 slice 12) the
 # menu is twenty-one rows and the harness window holds nineteen, so page one
