@@ -1,0 +1,5 @@
+# Plan 2052 S3: v in the reading view puts the reading caret on the
+# first marked line, and the note stays read.
+write_conflicts_marked 2
+write_conflict_notice 2 write conflicts in this note
+write_conflict_notice_position 1 of 2

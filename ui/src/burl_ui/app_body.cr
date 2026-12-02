@@ -2255,7 +2255,9 @@ module Burl
         # additionally *places* the toolbar as a side effect, which is
         # not something to do sixty times a second for a frame with no
         # press in it.
-        toolbar_button = left_pressed ? rich_toolbar_button_at(mx, my) : nil
+        # Plan 2052 S3: the conflict notice's arrows answer on the toolbar's
+        # terms, which swallow the whole press and dispatch by action name.
+        toolbar_button = left_pressed ? (rich_toolbar_button_at(mx, my) || conflict_notice_button_at(mx, my)) : nil
         in_context_controls = left_pressed && in_context_controls?(mx, my)
         # #338's mark, asked on the same terms as `toolbar_button`
         # above: only for a press that could land on it, and reduced to
@@ -3365,6 +3367,7 @@ module Burl
         # The path row first: everything this pane draws starts below it
         # (`#path_row_h`, in `#guidance_section_top`).
         draw_path_row
+        draw_conflict_notice
         # CARETBOUNCE C3: a reload's reading-view keep, applied before this
         # frame lays out and draws the body (`app_caret_anchor.cr`).
         apply_deferred_caret_screen_row!

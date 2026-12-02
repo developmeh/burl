@@ -1,0 +1,4 @@
+# Plan 2052 S3: the caret on the last of two marked lines.
+write_conflicts_marked 2
+write_conflict_notice 2 write conflicts in this note
+write_conflict_notice_position 2 of 2 - v goes to 1

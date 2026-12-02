@@ -1,0 +1,4 @@
+# Plan 2052 S3: leaving the note and coming back, the answered notice
+# is gone.
+write_conflicts_queued 0
+write_conflict_notice 

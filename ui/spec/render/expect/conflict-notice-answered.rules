@@ -1,0 +1,6 @@
+# Plan 2052 S3 (REVIEW 2055 item 5): the last conflict answered, the
+# notice stays, muted, with no arrows, until the note is left.
+write_conflicts_queued 0
+write_conflicts_marked 0
+write_conflict_notice All answered in this note
+write_conflict_notice_position 

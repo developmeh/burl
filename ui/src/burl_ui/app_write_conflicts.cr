@@ -1,5 +1,6 @@
 require "./app"
 require "./app_conflict_card"
+require "./app_conflict_notice"
 
 module Burl
   module UI
@@ -180,6 +181,7 @@ module Burl
           end
         end
         @body_conflicts = grouped
+        note_conflict_notice!(!grouped.empty?)
         # An unfolded card on a line that has just been answered -- by
         # this app or by anything else holding the file -- is a card
         # describing nothing. Folded here rather than left to the draw

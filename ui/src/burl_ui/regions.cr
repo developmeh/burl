@@ -258,6 +258,8 @@ module Burl
         body.remark_mark
         body.remark_triangle
         body.remark_count
+        body.conflict_notice
+        body.conflict_notice_arrow
         body.remark_plus
         body.remark_line
         body.remark_card
