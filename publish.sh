@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publish the burl.app site from a subtree of a burl notebook.
+# Publish the burl site from a subtree of a burl notebook.
 #
 #   ./publish.sh --cut        take a new version of the site from the notebook
 #   ./publish.sh --status     say when the kept version was cut, and which

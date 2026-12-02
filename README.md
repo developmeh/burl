@@ -1,4 +1,4 @@
-# The burl.app site
+# The burl site
 
 This repository holds the website for [burl](https://git.sr.ht/~ninjapanzer/burl), a desktop notebook, and the script that publishes it. It is for whoever edits or publishes the site. burl's own source is on sourcehut, at the link above.
 
