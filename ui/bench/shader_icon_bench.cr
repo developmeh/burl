@@ -2033,9 +2033,19 @@ def present_kept(target : Raylib::RenderTexture2D) : Nil
   RLGL.enable_color_blend
 end
 
+# The third arm is a control on the control: the same no-ground frame in
+# a second render texture, made after the ground's. On the desk's
+# llvmpipe the ground's kept frame first read +0.33 ms over the control
+# on a draw that is the same quad. If this arm reads the same, the gap
+# belongs to which texture is presented, not to the ground in it.
 kept_none = kept_frame(font, chrome_rows, chrome_icon_rows, white, GROUND_SPECS[0].fn)
 kept_still = kept_frame(font, chrome_rows, chrome_icon_rows, white, ground_arm(GROUND_STILL, GROUND_STILL))
-kept = [{"kept frame, no ground (control)", kept_none}, {"kept frame, still tree + page", kept_still}]
+kept_none2 = kept_frame(font, chrome_rows, chrome_icon_rows, white, GROUND_SPECS[0].fn)
+kept = [
+  {"kept frame, no ground (control)", kept_none},
+  {"kept frame, still tree + page", kept_still},
+  {"kept frame, no ground, 2nd texture", kept_none2},
+]
 kcpu = Hash(String, Array(Float64)).new { |h, k| h[k] = [] of Float64 }
 kframe = Hash(String, Array(Float64)).new { |h, k| h[k] = [] of Float64 }
 ROUNDS.times do |round|
@@ -2060,6 +2070,7 @@ kept.each do |(name, _)|
 end
 Raylib.unload_render_texture(kept_none)
 Raylib.unload_render_texture(kept_still)
+Raylib.unload_render_texture(kept_none2)
 puts
 
 # --- redraws a ground forces, from the app's own gate --------------------
