@@ -335,8 +335,10 @@ class MobileViews(private val a: Activity, private val s: Screens) {
     // right), cost, buys and fails folded under the option, an Other field,
     // and Skip or "Save, next" at the foot. `onSave` gets the writes the
     // picks make; the caller runs them on the engine thread and steps on.
-    fun answerBody(steps: AnswerModel.Steps, onSkip: () -> Unit, onSave: (List<AnswerModel.Write>) -> Unit): View {
-        val q = steps.current ?: return View(a)
+    // The foot comes back apart from the rest, for the sheet to pin below
+    // its scroll (SheetGeometry.slots: OTHERSAVE).
+    fun answerBody(steps: AnswerModel.Steps, onSkip: () -> Unit, onSave: (List<AnswerModel.Write>) -> Unit): Sheet.Body {
+        val q = steps.current ?: return Sheet.Body(View(a), null)
         val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(s.dp(12), 0, s.dp(12), s.dp(16)) }
         body.addView(s.text(AnswerModel.counter(steps.at, steps.questions.size, q.kind), 12f, Palette.MUTED), wrap(4, 2, side = 8))
         body.addView(s.text(AnswerModel.title(q.title), 17f, bold = true), wrap(0, 12, side = 8))
@@ -399,16 +401,20 @@ class MobileViews(private val a: Activity, private val s: Screens) {
         body.addView(View(a).apply { setBackgroundColor(Palette.RULE) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(1)).apply { topMargin = s.dp(16) })
         body.addView(s.text("Saved in this phone's copy; goes home on the next sync.", 12f, Palette.MUTED), wrap(10, 12, side = 4))
-        val foot = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
+        // The buttons as drawn, padded as the body is at its sides and foot.
+        val foot = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(Palette.BG)
+            setPadding(s.dp(12), s.dp(8), s.dp(12), s.dp(16))
+        }
         foot.addView(s.text("Skip", 15f, Palette.INK, bold = true, gravity = Gravity.CENTER).apply {
             background = s.rounded(Palette.BG, 22f, Palette.RULE)
             setOnClickListener { onSkip() }
         }, LinearLayout.LayoutParams(0, s.dp(44), 1f))
         save.setOnClickListener { if (save.isEnabled) onSave(steps.writesNow()) }
         foot.addView(save, LinearLayout.LayoutParams(0, s.dp(44), 1f).apply { marginStart = s.dp(12) })
-        body.addView(foot, wrap(0, 0, side = 0))
         refresh()
-        return body
+        return Sheet.Body(body, foot)
     }
 
     // "Why it might not answer" (Paul, 2026-11-19, on note 1564: "A short
@@ -493,7 +499,14 @@ class MobileViews(private val a: Activity, private val s: Screens) {
 @SuppressLint("ClickableViewAccessibility")
 class Sheet(private val a: Activity, private val s: Screens, private val host: FrameLayout,
             content: View, private val halfStop: Boolean = true, private val startFull: Boolean = false,
-            private val peek: View? = null, private val onClosed: () -> Unit) {
+            private val peek: View? = null, foot: View? = null, private val onClosed: () -> Unit) {
+    // What a sheet shows: its content and, for some, a foot pinned below it.
+    class Body(val content: View, val foot: View?)
+
+    // The answer sheet's: its content scrolls and its foot stays put.
+    constructor(a: Activity, s: Screens, host: FrameLayout, body: Body, halfStop: Boolean = true, startFull: Boolean = false,
+                peek: View? = null, onClosed: () -> Unit) : this(a, s, host, body.content, halfStop, startFull, peek, body.foot, onClosed)
+
     private val scrim = View(a).apply {
         setBackgroundColor(Color.argb((0.32 * 255).toInt(), 0, 0, 0))
         setOnClickListener { if (peek != null) settle(SheetGeometry.Stop.PEEK) else close() }
@@ -509,6 +522,12 @@ class Sheet(private val a: Activity, private val s: Screens, private val host: F
         elevation = s.dp(8).toFloat()
     }
     private val handle = FrameLayout(a)
+    // The scroll holds `column`: the content, and the foot too when the
+    // panel's slots give it no place of its own. `footBox` holds a pinned foot.
+    private val column = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+    private val scroll = ScrollView(a).apply { addView(column) }
+    private val footBox = FrameLayout(a)
+    private val pinned = SheetGeometry.Slot.FOOT in SheetGeometry.slots(peek != null, foot != null)
     var stop = SheetGeometry.Stop.CLOSED
         private set
     var closed = false
@@ -520,10 +539,13 @@ class Sheet(private val a: Activity, private val s: Screens, private val host: F
     init {
         handle.addView(View(a).apply { background = s.rounded(Palette.RULE, 2f) },
             FrameLayout.LayoutParams(s.dp(36), s.dp(4), Gravity.CENTER))
-        panel.addView(handle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(28)))
-        peek?.let { panel.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(PEEK_DP))) }
-        panel.addView(ScrollView(a).apply { addView(content) },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        fill(content, foot)
+        for (slot in SheetGeometry.slots(peek != null, foot != null)) when (slot) {
+            SheetGeometry.Slot.HANDLE -> panel.addView(handle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(28)))
+            SheetGeometry.Slot.PEEK -> peek?.let { panel.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(PEEK_DP))) }
+            SheetGeometry.Slot.SCROLL -> panel.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            SheetGeometry.Slot.FOOT -> panel.addView(footBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
         var downY = 0f
         var base = 0f
         val drag = View.OnTouchListener { _, e ->
@@ -586,11 +608,23 @@ class Sheet(private val a: Activity, private val s: Screens, private val host: F
     }
 
     // Swaps what the sheet shows (the answer sheet's next question).
-    fun replace(content: View) {
-        val scroll = panel.getChildAt(panel.childCount - 1) as ScrollView
-        scroll.removeAllViews()
-        scroll.addView(content)
+    fun replace(content: View) = replace(Body(content, null))
+
+    fun replace(body: Body) {
+        fill(body.content, body.foot)
         scroll.scrollTo(0, 0)
+    }
+
+    // The content into the scroll; the foot into its pinned box, or under
+    // the content when the slots give it none.
+    private fun fill(content: View, foot: View?) {
+        column.removeAllViews()
+        footBox.removeAllViews()
+        column.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        foot?.let {
+            if (pinned) footBox.addView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            else column.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
     }
 
     fun close() {
