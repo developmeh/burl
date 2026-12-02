@@ -8951,6 +8951,14 @@ edge-preview-none	edge-shader:drift,shader-feature-on,expand-all,down,decorate,d
 # window edge-none-on draws, and each rules file holds every pixel outside its ground to ground-none's golden,
 # and ground-untrusted to ground-untrusted-none's byte for byte (`same_as`).
 ground-none	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
+# Plan 1857 G3 (REVIEW 2047 item 3): the contrast floor. night-sky, a dark ground, on the help panel with the floor
+# on and off; the floored frame differs from the unfloored one inside the ground only (`same_as_outside_grounds`).
+# dusk-wash and cloud-meadow with the floor off are the frames their floored scenarios equal byte for byte (`same_as`).
+# The floor-off frames come first: a recording compares a frame only with goldens recorded before it.
+ground-night-sky-help-nofloor	edge-shader:drift,shader-feature-on,ground-floor-off,expand-all,down,help	30	1280x800
+ground-dusk-wash-help-nofloor	edge-shader:drift,shader-feature-on,ground-floor-off,expand-all,down,help	30	1280x800
+ground-cloud-meadow-tree-nofloor	edge-shader:drift,shader-feature-on,ground-floor-off,expand-all,down,help	30	1280x800
+ground-night-sky-help	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
 ground-dusk-wash-tree	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
 ground-dusk-wash-body	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
 ground-dusk-wash-context	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800

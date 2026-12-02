@@ -65,4 +65,43 @@ describe Burl::UI::Ground do
     Burl::UI::Ground.inside(360, 200, 560, 380).should eq({361, 201, 558, 378})
     Burl::UI::Ground.inside(0, 0, 2, 10).should be_nil
   end
+
+  # Plan 1857 G3: the contrast floor is appended to a ground's source.
+  # Whether it lifts a dark ground and leaves a pale one byte for byte is
+  # the render scenarios' (ground-night-sky-help, ground-dusk-wash-help).
+  describe ".floored" do
+    it "renames the ground's main on the line after #version and calls it from the floor's" do
+      src = "#version 330\nin vec2 fragTexCoord;\nout vec4 finalColor;\nvoid main() { finalColor = vec4(1.0); }\n"
+      lines = Burl::UI::Ground.floored(src).not_nil!.lines
+      lines[0].should eq("#version 330")
+      lines[1].should eq("#define main #{Burl::UI::Ground::FLOOR_MAIN}")
+      lines.should contain("#undef main")
+      lines.should contain("    #{Burl::UI::Ground::FLOOR_MAIN}();")
+    end
+
+    it "lifts the colour the ground writes, whatever its out is called" do
+      src = "#version 330\nlayout(location = 0) out highp vec4 colour;\nvoid main() { colour = vec4(0.0); }\n"
+      floored = Burl::UI::Ground.floored(src).not_nil!
+      floored.should contain("burl_floor_linear(colour.rgb)")
+      floored.should_not contain("finalColor")
+    end
+
+    it "declares its own uniforms, so a ground declaring fg and bg is not declared twice" do
+      floored = Burl::UI::Ground.floored(GROUND_ONLY.sub("void", "out vec4 finalColor;\nuniform vec4 fg;\nvoid")).not_nil!
+      floored.scan(/uniform vec4 fg;/).size.should eq(1)
+      floored.should contain("uniform vec4 #{Burl::UI::Ground::FLOOR_INK};")
+      floored.should contain("uniform vec4 #{Burl::UI::Ground::FLOOR_FILL};")
+      floored.should contain("uniform float #{Burl::UI::Ground::FLOOR_RATIO};")
+    end
+
+    it "cannot floor a source with no out vec4, or with two, and answers nil" do
+      Burl::UI::Ground.floored(GROUND_ONLY).should be_nil
+      two = "#version 330\nout vec4 a;\nout vec4 b;\nvoid main() {}\n"
+      Burl::UI::Ground.floored(two).should be_nil
+    end
+
+    it "keeps the ratio a ground is held to in one constant, 4.5:1 (REVIEW 2047 item 3)" do
+      Burl::UI::Ground::CONTRAST_FLOOR.should eq(4.5f32)
+    end
+  end
 end

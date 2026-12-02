@@ -1,0 +1,11 @@
+# Plan 1857 G3, REVIEW 2047 item 3: night-sky, a deliberately dark ground, on the help panel with the
+# contrast floor on. The help text is readable: the ground's median pixel keeps 4.5:1 against the ink
+# (frame ground-guard-dark.png, right half).
+mode Help
+ground panel.help night-sky 361 201 558 378
+edge_look panel.help.border straight
+ground_floor 4.5
+ground_contrast panel.help >=4.5
+forced_repaints >0
+# The floor moved pixels inside the ground and none outside it, against the same frame with the floor off.
+same_as_outside_grounds ground-night-sky-help-nofloor

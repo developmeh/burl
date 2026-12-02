@@ -1,0 +1,8 @@
+# Plan 1857 G3: ground-dusk-wash-help with the contrast floor off. ground-dusk-wash-help equals it byte for byte.
+mode Help
+ground panel.help dusk-wash 361 201 558 378
+edge_look panel.help.border straight
+forced_repaints 0
+# Every pixel outside the ground is ground-none's, and some inside differ (plan 1857 G2 AC).
+same_as_outside_grounds ground-none
+ground_floor off

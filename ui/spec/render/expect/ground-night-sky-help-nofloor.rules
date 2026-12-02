@@ -1,0 +1,10 @@
+# Plan 1857 G3: ground-night-sky-help with the floor off, the frame the floor is measured against
+# (ground-guard-dark.png, left half). The absence control for `ground_contrast`: unfloored, night-sky
+# takes the help text below 4.5:1.
+mode Help
+ground panel.help night-sky 361 201 558 378
+edge_look panel.help.border straight
+ground_floor off
+ground_contrast panel.help <4.5
+forced_repaints >0
+same_as_outside_grounds ground-none
