@@ -3,13 +3,15 @@ package co.burl.droid
 // Plan 1507, SLICE DROID-SCREENS: answering with one hand, as REVIEW 1588
 // §4 rules it (B): a sheet over the note, the options in its lower half
 // with the radios on the thumb side, stepping through the note's open
-// questions with Skip or "Save, next". Pure, so the JVM test runs it
+// questions with Back and Next or "Save, next" (REVIEW 2043). Pure, so the JVM test runs it
 // without a phone; Engine.questions' JSON is read in EngineJson.
 object AnswerModel {
     // One option, as Engine.questions sends it. `field` is a short-answer
     // field ("Other: ___"), which takes text; `label` is its text before
-    // the blank.
-    data class Choice(val text: String, val checked: Boolean, val field: Boolean, val label: String?)
+    // the blank. `filled` is the words a field was saved with from this
+    // sheet (REVIEW 2043 item 3): the sheet keeps such a field a field,
+    // its words in it, so Back can show and change them.
+    data class Choice(val text: String, val checked: Boolean, val field: Boolean, val label: String?, val filled: String? = null)
 
     // One open question: `index` is what Engine.answer takes as its
     // question, `line` its heading's line id.
@@ -22,9 +24,14 @@ object AnswerModel {
     // written with "(Recommended)" first or "(recommended)" last, in either
     // case (burl's notes use both; S24 run 1, D6), and the cost, buys and
     // fails folded under "Cost, buys, fails" (null when the option has
-    // none). The marker leaves the words, so a long option's three-line cut
-    // cannot hide it. A field shows its label without the blank ("Other…").
+    // none). The marker leaves the words. A field shows its label without
+    // the blank ("Other…").
     data class Parts(val head: String, val recommended: Boolean, val detail: String?)
+
+    // How many lines an option's words take on its card: all of them
+    // (REVIEW 2043 item 4, A). The card used to stop at three with "…",
+    // which cut a long option mid-word; the sheet scrolls instead.
+    const val HEAD_LINES = Int.MAX_VALUE
 
     private const val RECOMMENDED = "(recommended)"
     private val DETAIL = Regex(Patterns.DETAIL)
@@ -46,6 +53,15 @@ object AnswerModel {
                else Parts(body.substring(0, at).trim(), recommended, body.substring(at).trim())
     }
 
+    // What the page says when the engine does not take a tap. A tap on
+    // Other opens the sheet (REVIEW 2043 item 1, A), so the engine sees one
+    // only on a question the sheet does not hold, an answered one; its
+    // words ("item 2 is a short-answer field: answer it with text") are
+    // the engine's grammar, so the page says it plainly. Others pass as sent.
+    fun pageRefusal(engine: String): String =
+        if (engine.contains("is a short-answer field")) "This question is answered. Other can be typed only while a question is open."
+        else engine
+
     // A question's title as the sheet and the bell show it: without its
     // `{single}` or `{multi}` marker (S24 run 1, D5), which is the note's
     // grammar and not the question's words.
@@ -65,15 +81,17 @@ object AnswerModel {
     // picked: `picked` the options ticked on the sheet, `text` what was
     // typed into a field (by option). Nothing for a pick that changes
     // nothing. A field is written only with text: ticking "Other" with
-    // nothing typed is not an answer. Under {single} only the one picked
-    // option is written: the engine unticks the others, as a tap does.
+    // nothing typed is not an answer, and a field left ticked with the
+    // words it was saved with is not a change. Under {single} only the one
+    // picked option is written: the engine unticks the others, as a tap does.
     fun writes(q: Open, picked: Set<Int>, text: Map<Int, String>): List<Write> {
         val out = mutableListOf<Write>()
         for ((i, c) in q.choices.withIndex()) {
             val want = i in picked
             if (c.field) {
-                val typed = text[i]?.trim().orEmpty()
-                if (want && typed.isNotEmpty()) out += Write.Fill(i, typed)
+                val typed = (text[i] ?: c.filled)?.trim().orEmpty()
+                val same = c.checked && typed == c.filled?.trim()
+                if (want && typed.isNotEmpty() && !same) out += Write.Fill(i, typed)
                 continue
             }
             if (q.multi) {
@@ -89,10 +107,28 @@ object AnswerModel {
     // pick (with text, for a field); a multi saves whatever changed.
     fun canSave(q: Open, picked: Set<Int>, text: Map<Int, String>): Boolean = writes(q, picked, text).isNotEmpty()
 
+    // What a question reads as once `made` is written: what the engine's
+    // Answer.choose and Answer.fill do to its lines, so the sheet can show
+    // a question saved from it without reading the note again (the engine
+    // lists only open questions, and a saved one is no longer open). Under
+    // {single} a tick or a fill unticks the rest; a fill keeps its words.
+    fun settle(q: Open, made: List<Write>): Open {
+        val cs = q.choices.toMutableList()
+        fun only(i: Int) { if (!q.multi) for (j in cs.indices) if (j != i && cs[j].checked) cs[j] = cs[j].copy(checked = false) }
+        for (w in made) when (w) {
+            is Write.Tap -> { cs[w.option] = cs[w.option].copy(checked = w.want); if (w.want) only(w.option) }
+            is Write.Fill -> { cs[w.option] = cs[w.option].copy(checked = true, filled = w.text); only(w.option) }
+        }
+        return q.copy(choices = cs)
+    }
+
     // The sheet's state: which question shows, and what the reader picked
-    // on each. Skip and Save both move on; past the last question the sheet
-    // is done.
-    class Steps(val questions: List<Open>) {
+    // on each. Back steps to the question before; the right button saves
+    // what changed and moves on, or moves on with nothing written (REVIEW
+    // 2043 item 2, B); past the last question the sheet is done.
+    class Steps(questions: List<Open>) {
+        private val held = questions.toMutableList()
+        val questions: List<Open> get() = held
         var at = 0
             private set
         val picked = mutableMapOf<Int, MutableSet<Int>>()
@@ -100,6 +136,43 @@ object AnswerModel {
 
         val current: Open? get() = questions.getOrNull(at)
         val done: Boolean get() = at >= questions.size
+        val canBack: Boolean get() = at > 0
+
+        // The right button's words: "Save, next ›" while the picks differ
+        // from what is saved, "Next ›" while they match, so moving on never
+        // rewrites an answer (burl-coordinator, 2026-12-01, on 2043 item 3).
+        // On the last question, "Save" or "Done".
+        fun right(): String {
+            val last = at >= questions.size - 1
+            return if (writesNow().isNotEmpty()) (if (last) "Save" else "Save, next ›") else (if (last) "Done" else "Next ›")
+        }
+
+        fun back() { if (at > 0) at-- }
+
+        // The question showing, after `made` was written: held as the copy
+        // now reads, its picks and typing taken from that (2043 item 3, A).
+        fun saved(made: List<Write>) {
+            val q = current ?: return
+            held[at] = settle(q, made)
+            picked.remove(at)
+            text.remove(at)
+        }
+
+        // What a field shows: what was typed into it here, else the words
+        // it was saved with.
+        fun typedNow(option: Int): String = text[at]?.get(option) ?: current?.choices?.getOrNull(option)?.filled ?: ""
+
+        // A tap on Other in the page (2043 item 1, A): the sheet starts on
+        // that question, named by its place among the note's questions,
+        // with the field picked. False, and nothing moves, when the
+        // question is not open here or the option is not a field.
+        fun startAt(question: Int, option: Int): Boolean {
+            val step = questions.indexOfFirst { it.index == question }
+            if (step < 0 || questions[step].choices.getOrNull(option)?.field != true) return false
+            at = step
+            if (option !in pickedNow()) pick(option)
+            return true
+        }
 
         fun pick(option: Int) {
             val q = current ?: return

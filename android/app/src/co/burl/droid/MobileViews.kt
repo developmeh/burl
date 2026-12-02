@@ -333,22 +333,29 @@ class MobileViews(private val a: Activity, private val s: Screens) {
     // The answer sheet (4-answer.png B): which question of how many, its
     // title, a card per option with the radio on the thumb side (the
     // right), cost, buys and fails folded under the option, an Other field,
-    // and Skip or "Save, next" at the foot. `onSave` gets the writes the
-    // picks make; the caller runs them on the engine thread and steps on.
+    // and ‹ Back with one right button at the foot (REVIEW 2043 item 2, B):
+    // "Save, next ›" while the picks differ from what is saved, "Next ›"
+    // while they match. `onNext` gets the writes the picks make, none for
+    // Next; the caller runs them on the engine thread and steps on.
+    // `focus` is a field to start in, the keyboard up (2043 item 1, A).
     // The foot comes back apart from the rest, for the sheet to pin below
     // its scroll (SheetGeometry.slots: OTHERSAVE).
-    fun answerBody(steps: AnswerModel.Steps, onSkip: () -> Unit, onSave: (List<AnswerModel.Write>) -> Unit): Sheet.Body {
+    fun answerBody(steps: AnswerModel.Steps, onBack: () -> Unit, onNext: (List<AnswerModel.Write>) -> Unit, focus: Int? = null): Sheet.Body {
         val q = steps.current ?: return Sheet.Body(View(a), null)
         val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(s.dp(12), 0, s.dp(12), s.dp(16)) }
         body.addView(s.text(AnswerModel.counter(steps.at, steps.questions.size, q.kind), 12f, Palette.MUTED), wrap(4, 2, side = 8))
         body.addView(s.text(AnswerModel.title(q.title), 17f, bold = true), wrap(0, 12, side = 8))
-        val save = s.text(if (steps.at == steps.questions.size - 1) "Save" else "Save, next ›", 15f,
-            Color.WHITE, bold = true, gravity = Gravity.CENTER)
+        val right = s.text("", 15f, Color.WHITE, bold = true, gravity = Gravity.CENTER)
         val radios = mutableListOf<Icon>()
         fun refresh() {
             val picked = steps.pickedNow()
             radios.forEachIndexed { i, r -> r.on = i in picked; r.invalidate() }
-            s.setEnabled(save, steps.writesNow().isNotEmpty())
+            // A save is the filled button, a move the outlined one, so the
+            // two read apart at a glance and not by their words alone.
+            val saving = steps.writesNow().isNotEmpty()
+            right.text = steps.right()
+            right.setTextColor(if (saving) Color.WHITE else Palette.INK)
+            right.background = if (saving) s.rounded(Palette.ACCENT, 22f) else s.rounded(Palette.BG, 22f, Palette.RULE)
         }
         for ((i, c) in q.choices.withIndex()) {
             val parts = AnswerModel.parts(c)
@@ -360,7 +367,7 @@ class MobileViews(private val a: Activity, private val s: Screens) {
                 setOnClickListener { steps.pick(i); refresh() }
             }
             val words = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-            words.addView(s.text(parts.head, 15f, bold = true).apply { maxLines = 3; ellipsize = TextUtils.TruncateAt.END })
+            words.addView(s.text(parts.head, 15f, bold = true).apply { maxLines = AnswerModel.HEAD_LINES })
             if (parts.recommended) words.addView(s.text("Recommended", 12f, Palette.OK, bold = true))
             parts.detail?.let { detail ->
                 val folded = s.text(detail, 13f, Palette.MUTED).apply { visibility = View.GONE }
@@ -384,6 +391,8 @@ class MobileViews(private val a: Activity, private val s: Screens) {
                     background = null
                     setPadding(0, s.dp(2), 0, 0)
                     setOnFocusChangeListener { _, has -> if (has && i !in steps.pickedNow()) { steps.pick(i); refresh() } }
+                    // The words it holds: typed here, or saved (2043 item 3).
+                    setText(steps.typedNow(i))
                 }
                 field.addTextChangedListener(object : TextWatcher {
                     override fun beforeTextChanged(t: CharSequence?, st: Int, c: Int, after: Int) {}
@@ -391,6 +400,12 @@ class MobileViews(private val a: Activity, private val s: Screens) {
                     override fun afterTextChanged(e: Editable?) { steps.type(i, e?.toString() ?: ""); refresh() }
                 })
                 words.addView(field)
+                if (focus == i) field.post {
+                    field.requestFocus()
+                    field.setSelection(field.text.length)
+                    (a.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                        .showSoftInput(field, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                }
             }
             card.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             val radio = Icon(a, if (q.multi) Icon.Kind.CHECK else Icon.Kind.RADIO, Palette.ACCENT)
@@ -407,12 +422,15 @@ class MobileViews(private val a: Activity, private val s: Screens) {
             setBackgroundColor(Palette.BG)
             setPadding(s.dp(12), s.dp(8), s.dp(12), s.dp(16))
         }
-        foot.addView(s.text("Skip", 15f, Palette.INK, bold = true, gravity = Gravity.CENTER).apply {
+        // Gray on the first question, where there is nothing to go back to.
+        foot.addView(s.text("‹ Back", 15f, if (steps.canBack) Palette.INK else Palette.MUTED, bold = true, gravity = Gravity.CENTER).apply {
             background = s.rounded(Palette.BG, 22f, Palette.RULE)
-            setOnClickListener { onSkip() }
+            isEnabled = steps.canBack
+            if (!steps.canBack) alpha = 0.5f
+            setOnClickListener { if (steps.canBack) onBack() }
         }, LinearLayout.LayoutParams(0, s.dp(44), 1f))
-        save.setOnClickListener { if (save.isEnabled) onSave(steps.writesNow()) }
-        foot.addView(save, LinearLayout.LayoutParams(0, s.dp(44), 1f).apply { marginStart = s.dp(12) })
+        right.setOnClickListener { onNext(steps.writesNow()) }
+        foot.addView(right, LinearLayout.LayoutParams(0, s.dp(44), 1f).apply { marginStart = s.dp(12) })
         refresh()
         return Sheet.Body(body, foot)
     }
