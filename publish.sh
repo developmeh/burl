@@ -1,15 +1,25 @@
 #!/usr/bin/env bash
 # Publish the burl.app site from a subtree of a burl notebook.
 #
-#   ./publish.sh              build docs/ from the notebook; commit nothing
+#   ./publish.sh --cut        take a new version of the site from the notebook
+#   ./publish.sh --status     say when the kept version was cut, and which
+#                             notes have changed in the notebook since
+#   ./publish.sh              build docs/ from the kept version; commit nothing
 #   ./publish.sh --commit     also commit docs/ when it changed
 #   ./publish.sh --push       commit, then push to origin
 #   ./publish.sh --selftest   prove the subtree check fails when it should
 #
 # The site's pages are notes: one note (SITE_ROOT) and its descendants in
-# the project's notebook (SITE_NOTEBOOK). A publish forks that subtree out
-# into a notebook of its own, checks the fork holds nothing else, and has
-# burl write it as static HTML into docs/, which GitHub Pages serves.
+# the project's notebook (SITE_NOTEBOOK). Those notes move ahead of the
+# site as work is done, so the site is not built from them directly.
+# --cut forks the subtree out into a notebook of its own, checks the fork
+# holds nothing else, and keeps it (SITE_PUBLISHED). Every build has burl
+# write that kept version as static HTML into docs/, which GitHub Pages
+# serves. The site changes only when someone cuts.
+#
+# The kept version is a notebook: it records who wrote each line, which
+# the pages do not. It is kept outside this repository and must never be
+# committed to it.
 #
 # Needs burl-backend (1.80.2 or newer), sqlite3 and jq on PATH.
 set -euo pipefail
@@ -19,6 +29,7 @@ notebook=${SITE_NOTEBOOK:-$HOME/repos/burl/burl.burl}
 # The note titled "burl" under the site plan. A stable id, so it survives
 # the note being moved or renamed.
 root=${SITE_ROOT:-01a2376cb5237c078b5fe944e887a958}
+kept=${SITE_PUBLISHED:-${XDG_STATE_HOME:-$HOME/.local/state}/burl-site/published.burl}
 # Set once DNS points at GitHub Pages; until then the site is served at
 # https://developmeh.com/burl/ and a CNAME file would break that.
 domain=${SITE_DOMAIN:-}
@@ -49,81 +60,134 @@ if [ "${1:-}" = "--selftest" ]; then
 fi
 
 mode=${1:-}
-case "$mode" in ""|--commit|--push) ;; *) fail "unknown argument: $mode" ;; esac
+case "$mode" in ""|--commit|--push|--cut|--status) ;; *) fail "unknown argument: $mode" ;; esac
 for tool in burl-backend sqlite3 jq; do
   command -v "$tool" >/dev/null || fail "$tool is not on PATH"
 done
-[ -f "$notebook" ] || fail "no notebook at $notebook (set SITE_NOTEBOOK)"
+case "$kept" in "$here"/*) fail "SITE_PUBLISHED ($kept) is inside this repository; keep it outside" ;; esac
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+ro() { sqlite3 -readonly "file:$1?mode=ro" "$2"; }
 
-# 1. Fork the subtree. No linked notes, no backlinks, no guidance: only
-#    the root and its descendants leave home.
-burl-backend fork "$notebook" "$root" "$work/site.burl" \
-  --children=true --links-out=false --backlinks=false --guidance=false \
-  > "$work/fork.json" 2> "$work/fork.err" \
-  || { cat "$work/fork.err" >&2; fail "the fork failed"; }
-copy_id=$(jq -r '.copy_id // empty' "$work/fork.json")
-[ -n "$copy_id" ] || fail "the fork printed no copy_id: $(cat "$work/fork.json")"
+# The site's subtree as the notebook has it now: one "stable id" per line.
+home_ids() {
+  [ -f "$notebook" ] || fail "no notebook at $notebook (set SITE_NOTEBOOK)"
+  ro "$notebook" "
+    WITH RECURSIVE sub(id) AS (
+      SELECT id FROM notes WHERE stable_id = '$root'
+      UNION ALL
+      SELECT n.id FROM notes n JOIN sub ON n.parent_id = sub.id)
+    SELECT stable_id FROM notes WHERE id IN (SELECT id FROM sub);" > "$work/home.ids"
+  [ -s "$work/home.ids" ] || fail "no note with stable id $root in $notebook"
+}
 
-# This fork is published, never merged back, so home need not remember it.
-burl-backend forget "$notebook" "$copy_id" > "$work/forget.out" 2>&1 \
-  || { cat "$work/forget.out" >&2; fail "could not forget fork $copy_id"; }
+if [ "$mode" = "--cut" ]; then
+  # 1. Fork the subtree. No linked notes, no backlinks, no guidance: only
+  #    the root and its descendants leave home.
+  burl-backend fork "$notebook" "$root" "$work/site.burl" \
+    --children=true --links-out=false --backlinks=false --guidance=false \
+    > "$work/fork.json" 2> "$work/fork.err" \
+    || { cat "$work/fork.err" >&2; fail "the fork failed"; }
+  copy_id=$(jq -r '.copy_id // empty' "$work/fork.json")
+  [ -n "$copy_id" ] || fail "the fork printed no copy_id: $(cat "$work/fork.json")"
 
-# 2. The fork holds only the subtree. Compared by stable id, which a fork
-#    keeps; the subtree is read from home, read-only.
-sqlite3 -readonly "file:$notebook?mode=ro" "
-  WITH RECURSIVE sub(id) AS (
-    SELECT id FROM notes WHERE stable_id = '$root'
-    UNION ALL
-    SELECT n.id FROM notes n JOIN sub ON n.parent_id = sub.id)
-  SELECT stable_id FROM notes WHERE id IN (SELECT id FROM sub);" > "$work/home.ids"
-[ -s "$work/home.ids" ] || fail "no note with stable id $root in $notebook"
-sqlite3 -readonly "file:$work/site.burl?mode=ro" "SELECT stable_id FROM notes;" > "$work/fork.ids"
-[ -s "$work/fork.ids" ] || fail "the fork holds no notes"
-if ! strangers=$(only_subtree "$work/fork.ids" "$work/home.ids"); then
-  fail "the fork holds notes outside the site's subtree, nothing was published: $strangers"
+  # This fork is published, never merged back, so home need not remember it.
+  burl-backend forget "$notebook" "$copy_id" > "$work/forget.out" 2>&1 \
+    || { cat "$work/forget.out" >&2; fail "could not forget fork $copy_id"; }
+
+  # 2. The fork holds only the subtree. Compared by stable id, which a fork
+  #    keeps; the subtree is read from home, read-only.
+  home_ids
+  ro "$work/site.burl" "SELECT stable_id FROM notes;" > "$work/fork.ids"
+  [ -s "$work/fork.ids" ] || fail "the fork holds no notes"
+  if ! strangers=$(only_subtree "$work/fork.ids" "$work/home.ids"); then
+    fail "the fork holds notes outside the site's subtree, nothing was kept: $strangers"
+  fi
+  guidance=$(ro "$work/site.burl" "SELECT count(*) FROM guidance_blocks;")
+  [ "$guidance" = 0 ] || fail "the fork carries $guidance line(s) of guidance, nothing was kept"
+
+  # 3. Keep it, and the one before it.
+  mkdir -p "$(dirname "$kept")"
+  [ ! -f "$kept" ] || mv -f "$kept" "${kept%.burl}.previous.burl"
+  rm -f "$kept-shm" "$kept-wal"
+  mv "$work/site.burl" "$kept"
+  date -u +%Y-%m-%dT%H:%M:%SZ > "$kept.cut"
+  echo "publish: cut a version of $(wc -l < "$work/fork.ids") note(s) from note $root, kept at $kept"
+  echo "publish: the site is unchanged until you run ./publish.sh --push"
+  exit 0
 fi
-guidance=$(sqlite3 -readonly "file:$work/site.burl?mode=ro" "SELECT count(*) FROM guidance_blocks;")
-[ "$guidance" = 0 ] || fail "the fork carries $guidance line(s) of guidance, nothing was published"
 
-# 3. burl writes the pages.
+[ -f "$kept" ] || fail "no kept version at $kept; run ./publish.sh --cut first"
+cut_at=$(cat "$kept.cut" 2>/dev/null || echo "an unrecorded time")
+
+if [ "$mode" = "--status" ]; then
+  home_ids
+  ids=$(sed "s/.*/'&'/" "$work/home.ids" | paste -sd,)
+  # One line per note: stable id, title, and a hash of title and body.
+  row="stable_id, replace(title, '|', '/'), hex(sha3(title || char(0) || body))"
+  ro "$notebook" "SELECT $row FROM notes WHERE stable_id IN ($ids) ORDER BY 1;" > "$work/now"
+  ro "$kept" "SELECT $row FROM notes ORDER BY 1;" > "$work/then"
+  echo "publish: the kept version was cut at $cut_at and holds $(wc -l < "$work/then") note(s)"
+  changed=0
+  while IFS='|' read -r sid title _; do
+    then_row=$(grep "^$sid|" "$work/then" || true)
+    now_row=$(grep "^$sid|" "$work/now")
+    if [ -z "$then_row" ]; then echo "  new in the notebook: $title"; changed=$((changed + 1))
+    elif [ "$then_row" != "$now_row" ]; then echo "  changed in the notebook: $title"; changed=$((changed + 1)); fi
+  done < "$work/now"
+  while IFS='|' read -r sid title _; do
+    grep -q "^$sid|" "$work/now" || { echo "  gone from the notebook: $title"; changed=$((changed + 1)); }
+  done < "$work/then"
+  [ "$changed" != 0 ] || echo "  the notebook's site notes are the same as the kept version"
+  [ "$changed" = 0 ] || echo "publish: $changed note(s) differ; ./publish.sh --cut takes them"
+  exit 0
+fi
+
+# 4. burl writes the pages, from the kept version. Checked again here:
+#    this file is what gets published, whenever it was cut.
+guidance=$(ro "$kept" "SELECT count(*) FROM guidance_blocks;")
+[ "$guidance" = 0 ] || fail "the kept version carries $guidance line(s) of guidance, nothing was published"
+cp "$kept" "$work/site.burl"
 burl-backend publish-html "$work/site.burl" "$work/out" > "$work/publish.out" 2>&1 \
   || { cat "$work/publish.out" >&2; fail "publish-html failed"; }
-notes=$(wc -l < "$work/fork.ids")
+notes=$(ro "$kept" "SELECT count(*) FROM notes;")
 pages=$(find "$work/out/notes" -maxdepth 1 -name '*.html' | wc -l)
-[ "$pages" = "$notes" ] || fail "$notes note(s) in the fork but $pages page(s) written"
+[ "$pages" = "$notes" ] || fail "$notes note(s) in the kept version but $pages page(s) written"
 
-# 4. The front page. publish-html writes index.html as a list of notes,
+# 5. The front page. publish-html writes index.html as a list of notes,
 #    and the root note as notes/<id>-<title>.html. Until publish-html can
 #    write a chosen note as index.html itself, the root note's page is
 #    copied over the list: its "index" link and its title line are dropped
 #    (the body opens with its own heading), and its links, which were
 #    written relative to notes/, are pointed there.
-root_id=$(sqlite3 -readonly "file:$work/site.burl?mode=ro" "SELECT id FROM notes WHERE stable_id = '$root';")
+root_id=$(ro "$kept" "SELECT id FROM notes WHERE stable_id = '$root';")
+[ -n "$root_id" ] || fail "the kept version has no note with stable id $root"
 root_page=$(find "$work/out/notes" -maxdepth 1 -name "$root_id-*.html")
 [ -f "$root_page" ] || fail "no page for the root note (id $root_id) in the published folder"
-grep -q '^<nav class="burl-nav">' "$root_page" || fail "the root page has no nav line; publish-html's output changed, read step 4"
+grep -q '^<nav class="burl-nav">' "$root_page" || fail "the root page has no nav line; publish-html's output changed, read step 5"
 sed -e '/^<nav class="burl-nav">.*<\/nav>$/d' \
     -e '0,/^<h1>.*<\/h1>$/{/^<h1>.*<\/h1>$/d}' \
     -e 's#\(src\|href\)="\([0-9][0-9]*-[^"]*\)"#\1="notes/\2"#g' \
     "$root_page" > "$work/out/index.html"
 
-# 5. Into docs/, whole: a page whose note is gone goes with it.
+# 6. Into docs/, whole: a page whose note is gone goes with it.
 rm -rf "$here/docs"
 cp -r "$work/out" "$here/docs"
 touch "$here/docs/.nojekyll"
 [ -z "$domain" ] || printf '%s\n' "$domain" > "$here/docs/CNAME"
-echo "publish: wrote $notes page(s) to $here/docs from note $root"
+echo "publish: wrote $notes page(s) to $here/docs from the version cut at $cut_at"
 
 [ -n "$mode" ] || exit 0
 cd "$here"
+if git ls-files --error-unmatch -- '*.burl' >/dev/null 2>&1; then
+  fail "a .burl file is tracked in this repository; a notebook must never be committed here"
+fi
 git add -A docs
 if git diff --cached --quiet; then
   echo "publish: docs/ is unchanged, nothing to commit"
 else
-  git commit -q -m "Publish the site from the notebook ($notes page(s))"
+  git commit -q -m "Publish the site from the version cut at $cut_at ($notes page(s))"
   echo "publish: committed $(git rev-parse --short HEAD)"
 fi
 if [ "$mode" = "--push" ]; then

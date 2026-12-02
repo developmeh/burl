@@ -6,25 +6,32 @@ The site's pages are not written here. They are notes in burl's project notebook
 
 ## Publish
 
+The site's notes move ahead of the site as work is done, so the site is not built from them directly. It is built from a kept version of them, and changes only when someone cuts a new one.
+
+    ./publish.sh --status
+    ./publish.sh --cut
     ./publish.sh --push
 
-That forks the site's notes out of the notebook, checks the fork, has burl write the pages into `docs/`, commits them and pushes. `./publish.sh` alone writes `docs/` and commits nothing, so you can open `docs/index.html` in a browser first. `./publish.sh --commit` commits without pushing.
+`--status` says when the kept version was cut and names each note that has changed in the notebook since. `--cut` forks the site's notes out of the notebook as they are now, checks the fork, and keeps it in place of the last one; the site does not change yet. `--push` has burl write the kept version into `docs/`, commits and pushes. `./publish.sh` alone writes `docs/` and commits nothing, so you can open `docs/index.html` in a browser first, and `--commit` commits without pushing.
+
+The kept version is at `~/.local/state/burl-site/published.burl`, with the one before it beside it as `published.previous.burl`. It is a notebook, so it records who wrote each line, which the pages do not. It is kept outside this repository on purpose, and `publish.sh` stops if a `.burl` file is tracked here.
 
 It needs `burl-backend` 1.80.2 or newer, `sqlite3` and `jq`. `sync-guide.sh` also needs `burl-mcp`, `perl` and `git`.
 
-Three settings, each an environment variable:
+Four settings, each an environment variable:
 
 | Variable | What it is | Default |
 |---|---|---|
 | `SITE_NOTEBOOK` | The notebook the site's notes are in | `~/repos/burl/burl.burl` |
 | `SITE_ROOT` | The stable id of the site's top note. Its page becomes the front page | the note titled *burl* under the site plan |
+| `SITE_PUBLISHED` | Where the kept version is | `~/.local/state/burl-site/published.burl` |
 | `SITE_DOMAIN` | The site's own domain. When set, `docs/CNAME` is written with it | unset |
 
 Leave `SITE_DOMAIN` unset until the domain's DNS points at GitHub Pages. Until then the site is served at `https://developmeh.com/burl/`, and a `CNAME` file would send that address to a domain that does not answer yet.
 
 ## The guide
 
-The guide is written in the notebook, as notes under a note titled *Guide*. Edit it there, in burl, and publish. Paul ruled on 2026-12-02 that the notes are the source and that `docs/guide/` in burl's repository is to be retired or generated from them.
+The guide is written in the notebook, as notes under a note titled *Guide*. Edit it there, in burl, then cut and publish. Paul ruled on 2026-12-02 that the notes are the source and that `docs/guide/` in burl's repository is generated from them (the generator is not built yet).
 
 `sync-guide.sh` is how the notes were first filled from `docs/guide/`, on 2026-12-02 at tag `v1.80.2`. It is kept for one use: `--check` names each note that differs from the repository's page, which shows whether the repository has changed a page since.
 
@@ -41,13 +48,12 @@ It writes to the notebook through `burl-mcp`, and that must be the installed rel
 
 ## What a publish checks
 
-The notebook the site comes from also holds plans and working notes that are not for publication. Before anything is written, `publish.sh` stops if:
+The notebook the site comes from also holds plans and working notes that are not for publication. A cut stops, keeping nothing, if the fork holds a note that is not the site's top note or under it, or carries any guidance. A build stops if:
 
-- the fork holds a note that is not the site's top note or under it;
-- the fork carries any guidance;
-- burl wrote a different number of pages than the fork has notes.
+- the kept version carries any guidance;
+- burl wrote a different number of pages than the kept version has notes.
 
-`./publish.sh --selftest` proves the first check: it passes a fork equal to the site's notes and stops on one with an extra note.
+`./publish.sh --selftest` proves the cut's first check: it passes a fork equal to the site's notes and stops on one with an extra note.
 
 ## The front page
 
