@@ -904,6 +904,9 @@ class Manifest
   # what the row lets you do.
   getter settings_shader_message : String
   getter settings_shader_button : String
+  # The warning line drawn under the row, "" when none was (review 2045
+  # item 2 A: Enable is offered only with it on screen).
+  getter settings_shader_warning : String
   # The Tracing panel's three settings, the exporter's state, and -- in
   # `Mode::Tracing` only -- the sentence it drew and which field has the
   # keyboard (#563 S6b, ADR-0044 §7).
@@ -1417,6 +1420,7 @@ class Manifest
     settings_row = j["shaders"]?.try(&.["settings_row"]?)
     @settings_shader_message = settings_row.try(&.["message"].as_s) || ""
     @settings_shader_button = settings_row.try(&.["button"]?).try(&.["label"].as_s) || "none"
+    @settings_shader_warning = settings_row.try(&.["warning"]?).try(&.as_s) || ""
     @settings_menu = (j["settings_menu"]?.try(&.as_a) || [] of JSON::Any).map do |e|
       "#{e["label"].as_s}=#{e["action"].as_s}"
     end
@@ -5304,15 +5308,25 @@ class Rules
           @manifest.settings_shader_message == shader_row_want
         end
       when "settings_shader_button"
-        # One token, and "none" for the two states that draw no button --
-        # which is the assertion worth having, since "there is no Enable
-        # button in the settings panel" is a security property (grants
-        # happen in front of the offer strip's warning, nowhere else)
-        # rather than a layout detail.
+        # The label, and "none" for a file with no shaders, which draws no
+        # button. Since review 2045 item 2 A an untrusted file's row says
+        # "Enable"; pair it with `settings_shader_warning`, since "Enable
+        # is only ever offered with the warning on screen" is the
+        # security property here, not a layout detail.
         shader_btn_want = line.split(' ', 2)[1]? || "none"
         check "expected settings shader button #{shader_btn_want.inspect}, " \
               "got #{@manifest.settings_shader_button.inspect}" do
           @manifest.settings_shader_button == shader_btn_want
+        end
+      when "settings_shader_warning"
+        # `settings_shader_warning <text>` or `none` -- the muted line
+        # drawn under the shader row, which is in the form only while the
+        # file has shaders that are not enabled (review 2045 item 2 A).
+        warn_want = line.split(' ', 2)[1]? || "none"
+        warn_got = @manifest.settings_shader_warning
+        warn_got = "none" if warn_got.empty?
+        check "expected settings shader warning #{warn_want.inspect}, got #{warn_got.inspect}" do
+          warn_got == warn_want
         end
       when "settings_menu"
         # The settings panel's popup strip, comma-separated and in drawn

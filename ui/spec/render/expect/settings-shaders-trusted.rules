@@ -1,0 +1,5 @@
+# Review 2045 item 2 A: enabled: Turn off, and the warning row is absent, so the rows below are where they were.
+mode Settings
+settings_shaders 4 shaders, enabled
+settings_shader_button Turn off
+settings_shader_warning none

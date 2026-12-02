@@ -1,0 +1,5 @@
+# Review 2045 item 2 A: after Not now, strip gone: still Enable with the warning line (it was Show offer).
+mode Settings
+settings_shaders 4 shaders, not enabled
+settings_shader_button Enable
+settings_shader_warning Code from the file's maker; it runs on your GPU.

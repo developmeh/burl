@@ -1,0 +1,5 @@
+# Review 2045 item 2 A: never enabled, strip up: Enable, with the warning line under it.
+mode Settings
+settings_shaders 4 shaders, not enabled
+settings_shader_button Enable
+settings_shader_warning Code from the file's maker; it runs on your GPU.

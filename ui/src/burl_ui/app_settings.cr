@@ -335,7 +335,18 @@ module Burl
       # the middle of the form. Written this way they move together by
       # construction and turning the feature on inserts its row rather
       # than colliding with one.
-      SETTINGS_SHADER_ROWS = ShaderFeature::ENABLED ? 1 : 0
+      #
+      # Two since review 2045 item 2 A (Paul, 2026-12-01): the shader row,
+      # and under it the warning line Enable is given in front of. The
+      # warning row is in the form only while the file has shaders that
+      # are not enabled (`#settings_absent_rows`), so a file with none, or
+      # with them enabled, draws the panel exactly as before.
+      SETTINGS_SHADER_ROWS        = ShaderFeature::ENABLED ? 2 : 0
+      SETTINGS_ROW_SHADER_WARNING = ShaderFeature::ENABLED ? SETTINGS_ROW_PAST_PREFS + 1 : -2
+      # The warning line: the offer strip's sentence (`#shader_offer_message`,
+      # "They are code from whoever made it, and they run on your GPU."),
+      # shortened to fit the 300 px panel. Review 2045 item 2 A's words.
+      SETTINGS_SHADER_WARNING = "Code from the file's maker; it runs on your GPU."
 
       # #525's `guidance_enable` pin, and **the second member of the
       # band past the preferences** -- the first being the shader row
@@ -920,6 +931,7 @@ module Burl
 
       getter drawn_settings_shader_button : SettingsShaderButton? = nil
       getter drawn_settings_shader_message : String = ""
+      getter drawn_settings_shader_warning : String = ""
 
       # #525's guidance row, as drawn -- the same pair the shader row
       # above keeps and for the same reason: the manifest reports the
@@ -1004,20 +1016,20 @@ module Burl
         shader_icons_enabled? ? "#{noun}, enabled" : "#{noun}, not enabled"
       end
 
-      # The row's button, or nil for the two states that have nothing to
-      # dispatch. Nil rather than a greyed-out control: raygui's disabled
-      # state is a global style, and a dead button is a worse answer than
-      # no button to "can I do something here".
+      # The row's button, or nil for a file with no shaders, which has
+      # nothing to dispatch. Nil rather than a greyed-out control:
+      # raygui's disabled state is a global style, and a dead button is a
+      # worse answer than no button to "can I do something here".
       #
-      # **There is deliberately no "Enable" here.** Granting trust has
-      # exactly one surface, the gold strip, and it keeps that monopoly
-      # because `#shader_offer_message` is the sentence a yes has to be
-      # given in front of — a 140-pixel button in a preferences form is
-      # not. So an untrusted file with the strip already up gets no
-      # button at all (the control is right there, twenty pixels below,
-      # saying what it is for), and an untrusted file whose strip has
-      # been waved away gets "Show offer", which brings the sentence
-      # back and nothing else. Revoking is the asymmetry and is meant to
+      # **Enable is here since review 2045 item 2 A** (Paul, 2026-12-01:
+      # "be able to turn shaders on in the setting and that counts as
+      # accepted"; ADR-0023 section 5, amended). Until then the gold strip
+      # was the only place trust was granted (#128), because
+      # `#shader_offer_message` is the sentence a yes has to be given in
+      # front of. That half still holds: Enable is offered only with the
+      # warning row under it (`SETTINGS_SHADER_WARNING`), in both
+      # untrusted states, strip up or waved away. It is the strip's own
+      # action, `trust-shaders`. Revoking is the asymmetry and is meant to
       # be: the safe direction needs no warning, and one click is the
       # right price for it.
       def settings_shader_button : SettingsShaderButton?
@@ -1025,10 +1037,8 @@ module Burl
         label, action =
           if shader_icons_enabled?
             {"Turn off", "untrust-shaders"}
-          elsif !shader_offer_visible?
-            {"Show offer", "reoffer-shaders"}
           else
-            return nil
+            {"Enable", "trust-shaders"}
           end
         row = settings_control_bounds(SETTINGS_ROW_SHADERS)
         w = measure_text(label, MENU_FONT_SIZE) + 2 * SETTINGS_SHADER_BTN_PAD
@@ -1074,6 +1084,7 @@ module Burl
         return @settings_absent_rows if @settings_absent_frame == @frame
         @settings_absent_frame = @frame
         absent = [] of Int32
+        absent << SETTINGS_ROW_SHADER_WARNING if ShaderFeature::ENABLED && !settings_shader_warning_shown?
         absent << SETTINGS_ROW_ID_UNPIN unless identity_pinned?
         absent << SETTINGS_ROW_MACHINES unless machines_row_shown?
         @settings_absent_rows = absent
@@ -1678,11 +1689,10 @@ module Burl
         # `SETTINGS_ROW_SHADERS` is -1 and this can never fire, while in
         # a live one it is 8 and no other arm claims 8. Written as a
         # guard rather than as a `when` so that reading it does not
-        # require holding both of those in your head at once.
-        if ShaderFeature::ENABLED && row == SETTINGS_ROW_SHADERS
-          draw_settings_shader_row
-          return
-        end
+        # require holding both of those in your head at once. The warning
+        # row under it (review 2045 item 2 A) is the same guard's, and both
+        # live in `#draw_settings_shader_rows?`.
+        return if draw_settings_shader_rows?(row)
 
         # #525's guidance row, before the `case` for the shader row's
         # reason one guard up: it is unconditional, so it always claims
@@ -1976,6 +1986,8 @@ module Burl
         # Recorded at the moment they are drawn, for `#write_manifest` --
         @drawn_settings_shader_message = message
         @drawn_settings_shader_button = button
+        # The warning row is drawn after this one, when it is drawn at all.
+        @drawn_settings_shader_warning = ""
         draw_text(message, text_x,
           row.y.to_i + (SETTINGS_CONTROL_H - MENU_FONT_SIZE) // 2,
           MENU_FONT_SIZE, Chrome.ink)
@@ -1988,6 +2000,41 @@ module Burl
           raise "burl: shader row action #{button.action.inspect} has no matching action"
         end
         act.call
+      end
+
+      # The shader row and its warning row, when `row` is one of them; true
+      # when it drew one. Both are -1 and -2 in a dormant build, which no
+      # row index is.
+      private def draw_settings_shader_rows?(row : Int32) : Bool
+        return false unless ShaderFeature::ENABLED
+        case row
+        when SETTINGS_ROW_SHADERS        then draw_settings_shader_row
+        when SETTINGS_ROW_SHADER_WARNING then draw_settings_shader_warning
+        else                                  return false
+        end
+        true
+      end
+
+      # Whether the warning row is in the form: while the file has shaders
+      # and they are not enabled, which is exactly when the row above
+      # offers Enable (review 2045 item 2 A).
+      def settings_shader_warning_shown? : Bool
+        @shader_count > 0 && !shader_icons_enabled?
+      end
+
+      # The warning under Enable, muted as the animation cost line is, and
+      # cut to the panel rather than run past it.
+      private def draw_settings_shader_warning : Nil
+        row = settings_control_bounds(SETTINGS_ROW_SHADER_WARNING)
+        text_x = SETTINGS_PANEL_X + 6
+        line = Footer.truncate(SETTINGS_SHADER_WARNING,
+          {SETTINGS_PANEL_X + SETTINGS_PANEL_W - 6 - text_x, 0}.max) do |candidate|
+          measure_text(candidate, SETTINGS_NOTE_FONT_SIZE)
+        end
+        @drawn_settings_shader_warning = line
+        draw_text(line, text_x,
+          row.y.to_i + (SETTINGS_CONTROL_H - SETTINGS_NOTE_FONT_SIZE) // 2,
+          SETTINGS_NOTE_FONT_SIZE, Chrome.hint)
       end
 
       # --- #525's guidance row ---------------------------------------

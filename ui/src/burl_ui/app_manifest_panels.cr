@@ -67,6 +67,7 @@ module Burl
               j.field "settings_row" do
                 j.object do
                   j.field "message", @drawn_settings_shader_message
+                  j.field "warning", @drawn_settings_shader_warning
                   if b = @drawn_settings_shader_button
                     j.field "button" do
                       j.object do

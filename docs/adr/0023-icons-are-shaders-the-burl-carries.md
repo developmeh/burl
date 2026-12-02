@@ -2,6 +2,24 @@
 
 ## Status
 
+**Amended -- 2026-12-01 (Paul): Settings' shader row can turn a file's
+shaders on.** Paul, 2026-12-01: *"be able to turn shaders on in the
+setting and that counts as accepted"* (review 2045, item 2 A). Until now
+the gold strip was the only place trust was granted (#128); Settings'
+row could only bring the strip back ("Show offer"). The row now says
+"N shaders, not enabled" with an Enable button and the line "Code from
+the file's maker; it runs on your GPU." under it, whether the strip is
+up or was waved away. Enable is the strip's own action, `trust-shaders`:
+it records trust for this file's path and shader digest, the strip
+closes, and it stays closed until the shaders change or Turn off revokes
+it. Nothing else in section 5 changes. Trust is still per file and keyed
+on the digest, opening a file never grants it, and Turn off still takes
+it back. **The risk this accepts:** a yes can now be given with one
+click in a preferences panel, away from the strip that names the code
+and the GPU. The strip puts "Not now" where the confirming click lands
+by reflex; the row has one button, so that ordering argument does not
+hold there.
+
 **Proposed — 2026-08-19.** Nothing is built. Filed as six landable
 units: **#120** (the marker becomes a slot — changes no pixels, and
 everything else waits on it), **#121** (schema v7 and the compile
@@ -422,6 +440,12 @@ the default text markers with a visible, dismissible offer to enable
 them. Trust is per file and explicit. This is deliberately stricter than
 "warn once", because the failure mode takes out the whole session and the
 user cannot inspect GLSL to make an informed choice anyway.
+
+The offer has a second door since 2026-12-01: Settings' shader row
+offers Enable, with a shortened form of the strip's warning on the line
+under it, in every state where the strip could offer it (see the
+amendment at the top of Status). Both doors grant the same trust, per
+file and keyed on the digest.
 
 ### 6. What syncs, when sync exists — a shader is a shared resource, not part of a note
 

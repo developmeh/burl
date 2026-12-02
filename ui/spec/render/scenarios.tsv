@@ -668,6 +668,14 @@ format-richtext-round-trip	expand-all,down,down,down,down,set-format-plain,set-f
 # through the very same App#build_actions entries these scenarios use.
 settings-open	settings
 settings-open-solarized-light	theme-next,settings
+# Review 2045 item 2 A (Paul, 2026-12-01): Settings' shader row offers
+# Enable, with the warning line under it, in both untrusted states (the
+# strip up, and after Not now); once enabled it is today's row, Turn off
+# and no warning line. Enable is the strip's own trust-shaders.
+settings-shaders-untrusted	stamp-stickers,shader-feature-untrusted,settings	4	1280x800
+settings-shaders-notnow	stamp-stickers,shader-feature-untrusted,dismiss-shader-offer,settings	4	1280x800
+settings-shaders-trusted	stamp-stickers,shader-feature-on,settings	4	1280x800
+settings-shaders-enabled-here	stamp-stickers,shader-feature-untrusted,dismiss-shader-offer,settings,trust-shaders	4	1280x800
 settings-font-increased	settings,font-increase,font-increase
 
 # Settings expansion (this item): three rows with real backing, built

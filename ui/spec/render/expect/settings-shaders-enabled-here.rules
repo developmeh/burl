@@ -1,0 +1,5 @@
+# Review 2045 item 2 A: Enable pressed in the row after Not now: enabled, Turn off, no warning line.
+mode Settings
+settings_shaders 4 shaders, enabled
+settings_shader_button Turn off
+settings_shader_warning none
