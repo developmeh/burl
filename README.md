@@ -20,7 +20,7 @@ Three settings, each an environment variable:
 | `SITE_ROOT` | The stable id of the site's top note. Its page becomes the front page | the note titled *burl* under the site plan |
 | `SITE_DOMAIN` | The site's own domain. When set, `docs/CNAME` is written with it | unset |
 
-Leave `SITE_DOMAIN` unset until the domain's DNS points at GitHub Pages. Until then the site is served at `https://developmeh.github.io/burl/`, and a `CNAME` file would send that address to a domain that does not answer yet.
+Leave `SITE_DOMAIN` unset until the domain's DNS points at GitHub Pages. Until then the site is served at `https://developmeh.com/burl/`, and a `CNAME` file would send that address to a domain that does not answer yet.
 
 ## What a publish checks
 
