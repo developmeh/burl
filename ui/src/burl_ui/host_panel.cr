@@ -32,7 +32,6 @@ module Burl
         ThemeEditor
         Conflicts
         MergeEditor
-        LineConflict
         Serve
         MergePreview
         ImportPick
@@ -78,7 +77,6 @@ module Burl
         in .key_bindings?  then "panel.key_bindings"
         in .conflicts?     then "panel.conflicts"
         in .merge_editor?  then "panel.merge_editor"
-        in .line_conflict? then "panel.line_conflict"
         in .serve?         then "panel.serve"
         in .merge_preview? then "panel.merge_preview"
         in .import_pick?   then "panel.import_pick"
@@ -132,7 +130,7 @@ module Burl
         in .icon_picker?, .file_menu?, .context_menu?, .view_menu?, .section_menu?, .spell_menu?
           false
         in .file_browser?, .settings?, .theme_editor?, .key_bindings?, .conflicts?, .merge_editor?,
-           .line_conflict?, .serve?, .merge_preview?, .import_pick?, .svg_offer?, .held_forks?, .tracing?, .identity?, .bind?, .shader_editor?, .bell?,
+           .serve?, .merge_preview?, .import_pick?, .svg_offer?, .held_forks?, .tracing?, .identity?, .bind?, .shader_editor?, .bell?,
            .composition?
           true
         end
@@ -146,7 +144,7 @@ module Burl
       # the strip's buttons still act beside it (plan 285, BUG STRIPMENU).
       def clicks_away? : Bool
         case @id
-        in .icon_picker?, .settings?, .theme_editor?, .key_bindings?, .line_conflict?, .serve?,
+        in .icon_picker?, .settings?, .theme_editor?, .key_bindings?, .serve?,
            .merge_preview?, .tracing?, .identity?, .file_menu?, .context_menu?, .view_menu?,
            .section_menu?, .spell_menu?, .bind?, .bell?, .composition?
           true

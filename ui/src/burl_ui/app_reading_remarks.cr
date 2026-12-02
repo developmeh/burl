@@ -231,18 +231,23 @@ module Burl
         open = (id = @body_note_id) ? (@remark_cards[id]? || Set(String).new) : Set(String).new
         editing = remark_editing_line
         cards = [] of String
+        conflict_card = false
         rows_of.keys.sort!.each do |index|
           line_id = @reading_line_ids[index]? || next
           next if @reading_emitted.includes?(line_id)
           rows = rows_of[index]
           whole = drawn.includes?(index) ? rows.all? { |r| whole_row.call(r) } : whole_row.call(rows.first)
           @reading_lines[line_id] = ReadingLine.new(rows, whole)
+          # Plan 2052 S2b: a conflicted line's mark, and its card after the
+          # block when it is the unfolded one (app_conflict_card.cr).
+          conflict_card = true if note_reading_conflict!(line_id, rows.first)
           carded = open.includes?(line_id) || line_id == editing
           next unless carded || (@body_remarks[line_id]? || 0) > 0
           note_reading_mark!(rows.first, line_id)
           cards << line_id if carded
         end
         cards.each { |line_id| emit_reading_card!(lines, line_id) }
+        emit_reading_conflict_card!(lines) if conflict_card
         @reading_scan_from = lines.size
       end
 

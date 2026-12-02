@@ -20,15 +20,14 @@ body_text mine at the desk
 # x=401 is inside the body pane's band (the `body` region starts at
 # 400), not at the window's margin the way `panel.merge_editor` is at
 # 15. That is the "in context" property, asserted rather than trusted.
-region panel.line_conflict 401 51 158 118
 
 # The panel's border as a region (#250, ADR-0024 §10 D2): the ring
 # `#draw_thin_outline` draws, as its four 1px edges in the order it
 # fills them -- top, bottom, left, right -- one line per rectangle, so
 # the count rule holds. Corners read as border ink on this frame, with
 # page on both sides of the edge.
-region panel.line_conflict.border 402 52 156 1
-region panel.line_conflict.border 402 167 156 1
-region panel.line_conflict.border 402 53 1 114
-region panel.line_conflict.border 557 53 1 114
 footer_save unsaved - autosave in 5s
+
+# Plan 2052 S2: the card is unfolded under the line, in place of the
+# anchored panel.
+write_conflict_card true

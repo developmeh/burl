@@ -340,13 +340,9 @@ module Burl
       # `body-link-hover:N` -- put the pointer on the Nth drawn body
       # link, without a pointer (#514).
       #
-      # **The sibling of `App.body_conflict_hover_action`**
-      # (app_write_conflicts.cr), named so that whoever finds one finds
-      # the other. Both exist for one reason: `BURL_UI_SCRIPT` dispatches
-      # into `#build_actions` and never touches raylib's mouse pipeline,
-      # so a render scenario is structurally unable to hover anything.
-      # That file's comment carries the failure this one would otherwise
-      # have repeated, and is worth reading first.
+      # It exists because `BURL_UI_SCRIPT` dispatches into
+      # `#build_actions` and never touches raylib's mouse pipeline, so a
+      # render scenario is structurally unable to hover anything.
       #
       # This one photographs the **hand**, which is the single thing burl
       # does that leaves no mark on a frame: its whole effect is
@@ -438,12 +434,9 @@ module Burl
       #
       # It exists because a render scenario cannot hover: `BURL_UI_SCRIPT`
       # dispatches into `#build_actions` and never touches raylib's mouse
-      # pipeline. `@body_conflict_hover_pinned` (app_write_conflicts.cr)
-      # is this one's sibling and was written first; **read them
-      # together**, because that file's comment records the failure this
-      # one would otherwise have repeated -- a script runs entirely
-      # before the first frame, so anything a per-frame update recomputes
-      # is unset again before a pixel is drawn.
+      # pipeline. A pin is needed, not a plain field, because a script
+      # runs entirely before the first frame, so anything a per-frame
+      # update recomputes is unset again before a pixel is drawn.
       #
       # An *index* rather than a position, resolved against
       # `@drawn_body_links` at update time, for that same reason: at the
@@ -777,7 +770,7 @@ module Burl
       #     the note with what changed put back -- and the generation
       #     moves whenever what changed does, with the buffer standing
       #     still (a flush elsewhere, a leave, the switch).
-      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), Hash(Int64, Array(DanglingLink)), UInt64, Int32?, String?, Int32?, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), String, Int32, Array(Attachment), UInt64, Array(Note?)?, {Bool, Int32?, Int32?}, Bool, Int32, Int32, TableViewsKey, BoardDragKey, String, UInt64, Bool}
+      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), Hash(Int64, Array(DanglingLink)), UInt64, Int32?, String?, Int32?, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), String, Int32, Array(Attachment), UInt64, Array(Note?)?, {Bool, Int32?, Int32?}, Bool, Int32, Int32, TableViewsKey, BoardDragKey, String, UInt64, Bool, String}
       @body_structured_memo = RaylibWidgets::BodyMemo(Array(StyledLine)?, StructuredKey).new
 
       # Which columns of each logical line are the hidden half of a
@@ -872,15 +865,10 @@ module Burl
       # *from inside* the buffer and over it: the caret has not gone
       # anywhere, so neither has the editor's rendering.
       #
-      # `LineConflict` is here for exactly that reason and was found the
-      # hard way (#338). Without it, clicking a conflict mark left
-      # `EditBody`, `#structured_body_lines` woke up, and the pane flipped
-      # to the *rendered* view underneath the panel -- which draws no
-      # marks, so `@drawn_body_marks` emptied on the same frame and the
-      # panel lost the anchor it is supposed to be attached to and jumped
-      # to the top of the pane. Two bugs from one line, and both of them
-      # invisible to a scripted scenario, which dispatches
-      # `open-line-conflict` without a mode change ever mattering.
+      # `LineConflict` is here for the same reason, when its card was
+      # unfolded from the editor (#338): leaving it out flipped the pane to
+      # the reading view under the card. A card unfolded from the reading
+      # view is that view's own (plan 2052 S2b), so the note stays read.
       # The remark editor's mode switches (plan 185 S2d), kept in this file,
       # which owns `Mode::EditBody`: `EditRemark` is editing with the
       # keyboard lent to a remark, and `burl-seams` holds that `@mode` gains
@@ -913,7 +901,8 @@ module Burl
       # NR4), and nothing that asks this may reach the body's buffer then.
       private def editing_body? : Bool
         @mode == Mode::EditBody || @mode == Mode::SpellMenu ||
-          @mode == Mode::LineConflict || (@mode == Mode::EditRemark && !remark_reading?)
+          (@mode == Mode::LineConflict && @line_conflict_return == Mode::EditBody) ||
+          (@mode == Mode::EditRemark && !remark_reading?)
       end
 
       # The caret goes back to the tree, and the note is saved now
@@ -3148,7 +3137,7 @@ module Burl
       # picker and the scrollbar all ask this, so a slot moves all of
       # them together or none of them (see `BodyRows`).
       private def body_rows(wrapped : Array(RaylibWidgets::TextEditor::WrappedLine) = body_wrapped_lines) : BodyRows
-        BodyRows.new(wrapped, @body_card_slots + recipe_lint_slots, ROW_HEIGHT)
+        BodyRows.new(wrapped, @body_card_slots + recipe_lint_slots + conflict_card_slots, ROW_HEIGHT)
       end
 
       # The scrollbar counts visual rows, slots included, and follows the
@@ -3502,6 +3491,8 @@ module Burl
           # SLICE NAVREMARKS: the remarked lines' bands and the gutter's
           # triangles, under the text (app_reading_remarks.cr).
           draw_reading_remarks_under(structured)
+          # Plan 2052 S2b: conflict marks and the unfolded card's choices.
+          draw_reading_conflicts
           # Plan 369 (frame Q6): the question a search result opened at.
           draw_asked_tint(structured)
           # Ctrl+F's matches under everything else (plan 410 slice 2, F1).
@@ -3513,6 +3504,7 @@ module Burl
           draw_page_stamps(structured.size)
           # ...and over it, each open card's controls and editor.
           draw_reading_remarks_over(structured)
+          draw_reading_conflict_choices
           draw_read_caret(structured)
           # Plan 285 D1: the position Escape kept, dimmed, while no live
           # caret is drawn.
@@ -3610,6 +3602,7 @@ module Burl
         # are slots after the cards'.
         refresh_recipe_lint!
         refresh_remark_cards!
+        refresh_conflict_card!
         rows = body_rows(wrapped)
         scroll_body_to_caret!(rows, caret_rows[0])
         # Plan 409 slice 4 (F2g (c)): the lines changed since you looked,
@@ -3952,6 +3945,7 @@ module Burl
         # Plan 185 S2c: the open remark cards, on the slot rows `rows`
         # reserved for them under their lines.
         draw_remark_cards(rows, wrapped)
+        draw_conflict_card(rows)
         # A recipe's lint reasons, on the slot rows after the cards'.
         draw_recipe_lint_reasons(rows)
         # The RUN bar, or the RUN panel over the pane's lower part, last so
@@ -4083,7 +4077,7 @@ module Burl
                calendar_month_key, calendar_agenda_offset, @attachments,
                @embed_generation, embed_writes_key, note_find_reveal_key,
                changes_view?, @seen_generation, svg_generation, table_views_key, board_drag_key,
-               reading_remarks_key, todo_marks_digest, todo_gutter?}
+               reading_remarks_key, todo_marks_digest, todo_gutter?, reading_conflicts_key}
         # `svg_generation` moves when an SVG's raster lands off the frame
         # (app_svg_jobs.cr), and nothing else here moves with it. Plan
         # 1009's `table_views_key` moves with a table's sort or filter,
@@ -4106,6 +4100,9 @@ module Burl
           # offsets count the newline the split consumed, so the
           # joined string is the coordinate system the spans live in.
           text = body_text
+          # Plan 2052 S2b: the producers mark conflicted lines and emit the
+          # unfolded card (app_conflict_card.cr).
+          arm_reading_conflicts!
           # #325 adds a fourth producer and it is deliberately *not* a
           # fifth arm of this `case`. The case switches on
           # `notes.format`, which says how the body is read; a view says

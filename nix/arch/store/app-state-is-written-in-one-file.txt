@@ -2,10 +2,6 @@
 @attachments ui/src/burl_ui/app_attachments.cr multi-writer
 @backlinks ui/src/burl_ui/app.cr multi-writer
 @backlinks ui/src/burl_ui/app_context_pane.cr multi-writer
-@body_conflict_hover ui/src/burl_ui/app_actions.cr multi-writer
-@body_conflict_hover ui/src/burl_ui/app_write_conflicts.cr multi-writer
-@body_conflict_hover_pinned ui/src/burl_ui/app_actions.cr multi-writer
-@body_conflict_hover_pinned ui/src/burl_ui/app_write_conflicts.cr multi-writer
 @body_drawn ui/src/burl_ui/app.cr multi-writer
 @body_drawn ui/src/burl_ui/app_body.cr multi-writer
 @body_drawn ui/src/burl_ui/app_structured_view.cr multi-writer

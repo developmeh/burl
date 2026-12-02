@@ -1,24 +1,20 @@
-# A write conflict's hover is not offered through the merge preview
-# (#514).
+# The merge preview over a note with a queued write conflict (#514).
+# Until plan 2052 S2 a hover popup could be drawn over the panel here;
+# the popup is gone, and this frame now asserts that no conflict card is
+# unfolded under the preview.
 #
-# `app_write_conflicts.cr` already stated this rule -- "a scenario that
-# opens a modal after pinning does not photograph a popup underneath it"
-# -- and `#update_body_conflict_hover` implements it by asking
-# `#modal_overlay_bounds`. The merge preview was simply outside the set
-# that sentence applied to, so the popup was drawn over the panel.
-#
-# The conflict is asserted alongside the hover on purpose. `hover false`
+# The conflict is asserted alongside on purpose. `card false`
 # with no conflict queued is what a fixture that silently stopped working
 # looks like, and the first version of this scenario was exactly that:
 # an `escape` before `remote-write` flushed the buffer, the remote write
-# merged cleanly, nothing was queued, and the hover was false for a
+# merged cleanly, nothing was queued, and the assertion held for a
 # reason that had nothing to do with the panel. The edit has to still be
 # uncommitted.
 mode MergePreview
 overlay panel.merge_preview 180 85 440 260
 write_conflicts_queued 1
 write_conflicts_marked 1
-write_conflict_hover false
+write_conflict_card false
 
 # #250 coverage: every distinct rectangle set these names take in the
 # corpus is asserted by at least one scenario, and this is the first

@@ -21,15 +21,14 @@ write_conflict_mine mine again
 body_text mine again
 # One row taller than the single-version panel, at the same anchor:
 # the list grows downward from the line, it does not re-centre.
-region panel.line_conflict 401 51 158 138
 
 # #250 coverage: every distinct rectangle set these names take in the
 # corpus is asserted by at least one scenario, and this is the first
 # scenario (by name) to draw these. Read off master 974b399f's manifests;
 # the frame count is how many scenarios share this exact geometry.
 # panel.line_conflict.border: 1 frame(s)
-region panel.line_conflict.border 402 52 156 1
-region panel.line_conflict.border 402 187 156 1
-region panel.line_conflict.border 402 53 1 134
-region panel.line_conflict.border 557 53 1 134
 footer_save unsaved - autosave in 5s
+
+# Plan 2052 S2: the card is unfolded under the line, in place of the
+# anchored panel.
+write_conflict_card true

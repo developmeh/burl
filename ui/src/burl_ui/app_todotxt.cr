@@ -222,6 +222,9 @@ module Burl
           # Slice 6b: the lint mark, on the unticked line that schedules an
           # unaccepted recipe (app_todo_lint.cr).
           marks[index]?.try { |issue| todo_mark_rows!(lines, first, issue) }
+          # Plan 2052 S2b: a conflicted task's mark, and its card under it
+          # when it is the unfolded one (app_conflict_card.cr).
+          reading_todo_conflict!(lines, first, index)
           note_find_record_hidden(false, index, lines, first) if hide && todo.done
         end
         lines

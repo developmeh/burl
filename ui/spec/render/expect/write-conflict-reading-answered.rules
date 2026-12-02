@@ -1,0 +1,6 @@
+# Plan 2052 S2b: answered from the reading view; back to reading, the
+# line holds the version taken and nothing is queued.
+mode Tree
+write_conflicts_queued 0
+write_conflicts_marked 0
+write_conflict_card false

@@ -22,11 +22,11 @@ module Burl
     #
     # ## Shells (Paul, 2026-10-07: DM10ii, DM10s)
     #
-    # Seven of the names have nothing to open in an ordinary file. They
+    # Six of the names have nothing to open in an ordinary file. They
     # open as a **shell**: the panel's real bounds, border and title, and
     # DM10s's grey line (the coordinator, 2026-10-14: the approved frame is
-    # the spec). conflicts, merge_editor, line_conflict, merge_preview and
-    # import_pick are panels whose state exists only inside their own mode,
+    # the spec). conflicts, merge_editor, merge_preview and import_pick
+    # are panels whose state exists only inside their own mode,
     # so in Decorate mode they are always shells. The two offer strips are
     # a property of the file: a strip that is up is already drawn and is
     # frozen as it is; one that is not up is drawn as a shell at the
@@ -57,13 +57,12 @@ module Burl
       DECORATE_SHELL_LINE        = "nothing to show in this file - drawn empty to be decorated"
       DECORATE_SHELL_PAD         = 10
 
-      # The five panels drawn as shells, and the title each shell carries
-      # (DM10s's "Merge conflicts"; the other four are F-c's, pending Paul's
+      # The four panels drawn as shells, and the title each shell carries
+      # (DM10s's "Merge conflicts"; the other three are F-c's, pending Paul's
       # answer on plan 186).
       DECORATE_SHELL_TITLES = {
         "panel.conflicts"     => "Merge conflicts",
         "panel.merge_editor"  => "Editing merge conflict",
-        "panel.line_conflict" => "Incoming versions",
         "panel.merge_preview" => "Import from a copy",
         "panel.import_pick"   => "Import into which notebook?",
         # Plan 418 slice 1b's offer, whose state exists only in its mode:
@@ -286,7 +285,6 @@ module Burl
         case name
         when "panel.conflicts"      then conflict_panel_bounds
         when "panel.merge_editor"   then merge_editor_panel_bounds
-        when "panel.line_conflict"  then line_conflict_panel_bounds
         when "panel.merge_preview"  then merge_preview_bounds
         when "panel.import_pick"    then import_pick_bounds
         when "panel.svg_offer"      then svg_offer_bounds

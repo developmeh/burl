@@ -250,8 +250,8 @@ module Burl
         tree.scrollbar
         body
         body.caret
-        body.conflict_hover
-        body.conflict_hover.border
+        body.conflict_card
+        body.conflict_choice
         body.author_card
         body.author_card.border
         body.line_hover
@@ -393,8 +393,6 @@ module Burl
         panel.conflicts.border
         panel.merge_editor
         panel.merge_editor.border
-        panel.line_conflict
-        panel.line_conflict.border
         panel.merge_preview
         panel.merge_preview.border
         panel.merge_preview.buttons

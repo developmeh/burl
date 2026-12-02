@@ -356,46 +356,28 @@ module Burl
         # to be focused would put a table's business inside the one
         # action every mode leaves by.
         # #338's gutter, on the same indexed-family pattern a fifth
-        # time. Three families rather than one because they answer three
-        # different questions and a script needs all three:
+        # time. Two families, because they answer two different questions:
         #
-        #   * `body-conflict:N` opens the resolver on the Nth marked
+        #   * `body-conflict:N` unfolds the card of the Nth marked
         #     line, in the order the marks were drawn down the pane. A
         #     clicked mark resolves this same name, so a scripted step
         #     and a real mouse press are one code path -- the rule every
         #     family above keeps.
         #   * `line-conflict-take:N` answers the open line with version
         #     N, `0` being mine. `MAX_LINE_CONFLICT_TAKES` is one more
-        #     than the versions a panel lists, because mine is not one
-        #     of them.
-        #   * `body-conflict-hover:N` puts the hover on a mark without a
-        #     pointer, which is the only way a render scenario can
-        #     photograph the hover at all -- `BURL_UI_SCRIPT` dispatches
-        #     into this table and never touches raylib's mouse pipeline.
-        #     It photographs the hover; it cannot test that hovering
-        #     works, and the commit that added it says what driving a
-        #     real pointer found instead.
+        #     than the versions a digit key reaches, because mine is not
+        #     one of them.
         MAX_BODY_CONFLICT_MARKS.times do |i|
           actions[App.body_conflict_action(i)] = -> {
             marked_block(i).try { |block| open_line_conflict!(block) }
             nil
           }
-          actions[App.body_conflict_hover_action(i)] = -> {
-            # Both, and the pin is the one that survives: the script runs
-            # before the first frame and `#update_body_conflict_hover`
-            # would clear the plain field on that frame. See the pin's
-            # own comment for how that failed silently.
-            @body_conflict_hover = marked_block(i)
-            @body_conflict_hover_pinned = marked_block(i)
-            nil
-          }
-          # #514's sibling, generated over the same range and for the
-          # same reason: a scenario cannot hover, and the hand a link
+          # #514: generated over the same range, because a scenario
+          # cannot hover, and the hand a link
           # puts up is the one piece of state that leaves no mark on a
           # frame at all.
           #
-          # One assignment where the conflict pin above needs two,
-          # because this pin holds an *index* and is resolved against
+          # The pin holds an *index* and is resolved against
           # `@drawn_body_links` at update time -- nothing has been drawn
           # while the script runs. It supplies a pointer position and
           # buys no exemption: `#update_body_link_cursor`'s `blocked`
@@ -409,6 +391,10 @@ module Burl
         MAX_LINE_CONFLICT_TAKES.times do |i|
           actions[App.line_conflict_take_action(i)] = -> { resolve_line_conflict!(i); nil }
         end
+        # Escape's action on an unfolded card (plan 2052 S2): folds it and
+        # answers nothing. In the table so a scenario can fold a card the
+        # way the key does.
+        actions["direct-close-line-conflict"] = -> { close_line_conflict!; nil }
 
         actions["table-cell-commit"] = -> { commit_table_cell!; nil }
         actions["table-cell-cancel"] = -> { cancel_table_cell!; nil }

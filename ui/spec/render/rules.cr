@@ -719,7 +719,11 @@ class Manifest
   # 800x450 three versions of one line look like three lines of grey.
   getter write_conflicts_queued : Int32
   getter write_conflicts_marked : Int32
-  getter write_conflict_hover : Bool
+  # Plan 2052 S2: whether a card is unfolded, its rows' words, and its
+  # choices' labels as drawn.
+  getter write_conflict_card : Bool
+  getter write_conflict_card_rows : Array(String)
+  getter write_conflict_choices : Array(String)
   # Plan 185 S2a's remark marks: the file-wide line count behind the
   # footer, the marks this frame drew, the hovered line, and which hover
   # ink it drew (the faint "+" or the count).
@@ -1223,7 +1227,9 @@ class Manifest
     write_conflicts = j["write_conflicts"]?
     @write_conflicts_queued = write_conflicts.try(&.["queued"].as_i) || 0
     @write_conflicts_marked = write_conflicts.try(&.["marked"].as_i) || 0
-    @write_conflict_hover = write_conflicts.try(&.["hover"]?.try(&.as_bool)) || false
+    @write_conflict_card = write_conflicts.try(&.["card"]?.try(&.as_bool)) || false
+    @write_conflict_card_rows = write_conflicts.try(&.["card_rows"]?.try(&.as_a.map(&.as_s))) || [] of String
+    @write_conflict_choices = write_conflicts.try(&.["choices"]?.try(&.as_a.map(&.as_s))) || [] of String
     # Defaulted on `write_conflicts`' terms: written by the same method,
     # so every manifest this build writes carries it, and "absent" can
     # only mean a manifest from before plan 185 S2a, which drew none.
@@ -2762,16 +2768,27 @@ class Rules
         check "#{parts[0]}: expected #{write_n_want}, got #{write_n_got}" do
           write_n_got == write_n_want
         end
-      when "write_conflict_hover"
-        # Whether the pointer is resting on a mark. A script cannot move
-        # a pointer (`BURL_UI_SCRIPT` never touches raylib's mouse
-        # pipeline), so the frame this asserts is reached through
-        # `body-conflict-hover:N` -- which photographs the hover and
-        # says nothing at all about whether hovering *works*. That took
-        # a real pointer; see the commit.
-        hover_want = parts[1] == "true"
-        check "write_conflict_hover: expected #{hover_want}, got #{@manifest.write_conflict_hover}" do
-          @manifest.write_conflict_hover == hover_want
+      when "write_conflict_card"
+        # Plan 2052 S2: whether a conflict card is unfolded.
+        wc_card_want = parts[1] == "true"
+        check "write_conflict_card: expected #{wc_card_want}, got #{@manifest.write_conflict_card}" do
+          @manifest.write_conflict_card == wc_card_want
+        end
+      when "write_conflict_card_row"
+        # "write_conflict_card_row 2 mine - in the note now": row K's words,
+        # exactly. The same lines in a reading-view and an editing scenario
+        # hold the two layouts to one card.
+        wc_row_k = parts[1].to_i
+        wc_row_text = line.split(' ', 3)[2]? || ""
+        wc_row_got = @manifest.write_conflict_card_rows[wc_row_k]?
+        check "write_conflict_card_row #{wc_row_k}: expected #{wc_row_text.inspect}, got #{wc_row_got.inspect}" do
+          wc_row_got == wc_row_text
+        end
+      when "write_conflict_choices"
+        # The choices' labels as drawn, in order, comma-separated.
+        wc_choices_want = (line.split(' ', 2)[1]? || "").split(", ")
+        check "write_conflict_choices: expected #{wc_choices_want}, got #{@manifest.write_conflict_choices}" do
+          @manifest.write_conflict_choices == wc_choices_want
         end
       when "remarked_lines", "remarks_marked", "remark_hover_row", "remark_count"
         # Plan 185 S2a. `remarked_lines` is file-wide (the footer's);
@@ -2949,7 +2966,7 @@ class Rules
         # from `App#modal_overlay`, and so the hand came up over a link
         # *behind* the merge preview.
         #
-        # As with `write_conflict_hover` above, a script cannot move a
+        # A script cannot move a
         # pointer, so the frame is reached by putting the panel over a
         # link rather than by hovering one. The `false` this asserts is
         # one the app computed, not the absence of a hover.

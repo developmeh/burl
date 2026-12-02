@@ -4135,7 +4135,7 @@ import-preview-occludes	edit-body,select-all,clipboard:hello,paste,escape,save-a
 # left UNCOMMITTED before `remote-write` -- an `escape` there flushes
 # the edit, the remote write merges cleanly, and nothing is queued.
 # That was the first version of this line and it asserted nothing.
-import-preview-conflict-hover	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,body-conflict-hover:0,import-copy,browse-down,browse-open
+import-preview-conflict-hover	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,import-copy,browse-down,browse-open
 #
 # The hand over a link behind the panel (#514). `body-link-hover:2`
 # pins the pointer on the third drawn link, and the panel then covers
@@ -5606,14 +5606,8 @@ write-conflict-other-edit	expand-all,edit-body,select-all,clipboard:base line\nk
 # renders, so a scenario aiming at it would silently stop hitting it.
 marked-line-walk	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,escape,down,down,goto-next-marked-line
 
-# The hover, which is #338's "shows both without entering a resolver".
-# Reached with `body-conflict-hover:0` because a script cannot move a
-# pointer -- see that action's comment, and the commit for what a real
-# pointer found.
-write-conflict-hover	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,body-conflict-hover:0
-
-# The resolver, opened on the marked line: one version, numbered 1,
-# anchored under the mark rather than centred over the note.
+# The card, unfolded under the marked line (plan 2052 S2): mine and the
+# one incoming version, each whole, each with its button.
 write-conflict-resolver	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,body-conflict:0
 
 # **The N-way frame, and the reason this ticket needed a numbered list
@@ -5629,6 +5623,15 @@ write-conflict-two-versions	expand-all,edit-body,select-all,clipboard:base line,
 # mark is not permanent. The pane's text goes back to the pane's left
 # edge in the same frame, because `body_gutter_w` is zero again.
 write-conflict-resolved	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,body-conflict:0,line-conflict-take:1
+
+# Plan 2052 S2: Escape folds the card. Nothing is answered, so the mark
+# stays and the queue still holds the line.
+write-conflict-card-escaped	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,body-conflict:0,direct-close-line-conflict
+
+# Plan 2052 S2 at desktop size: a version longer than the pane is wrapped
+# whole, every word of both versions on the card, and the card's rows are
+# asserted word for word.
+write-conflict-card-long	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk: the release goes out after the full check is green on the box; and the notes go to the list before the tag is pushed to sr.ht,paste,remote-write:0:theirs on the train: the release goes out after the full check is green on the box; the notes go to the list before the tag is pushed to sr.ht; and the phone build waits for the next sync so its fork carries the same notes,body-conflict:0	4	1280x800
 
 # burl-ui(1) (#352) has no golden here, on `conflict-resolved-from-menu`'s
 # own precedent a few hundred lines up: the panel is 560x380 centred in
@@ -7609,13 +7612,13 @@ decorate-frozen-theme-editor	expand-all,down,decorate,decorate-panels,decorate-p
 # burls on this network: over the address field it would name
 # panel.serve.field, and over the list panel.serve.disc.list, each a box
 # of its own (plan 285 backlog; plan 411 D1-2).
-decorate-frozen-serve	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:200	4	1280x800
+decorate-frozen-serve	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:200	4	1280x800
 # Plan 186 backlog (instrumentation regions, burl-fb's ruling): the pointer on
 # the address field's caret (433,266, read off decorate-frozen-serve's golden)
 # names the field a person sees, never panel.serve.caret, which is recorded
 # only for the rules.
-decorate-frozen-serve-caret	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:434:276	4	1280x800
-decorate-frozen-tracing	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:390	4	1280x800
+decorate-frozen-serve-caret	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:434:276	4	1280x800
+decorate-frozen-tracing	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:640:390	4	1280x800
 # Paul, 2026-10-14: with a panel frozen and the pointer off it, the mode
 # line says so and nothing is outlined.
 decorate-frozen-off	expand-all,down,decorate,decorate-panels,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-down,decorate-panels-choose,decorate-pointer:700:300	4	1280x800
@@ -9124,3 +9127,18 @@ verblinks-fence-outside	down,down,down,down,edit-body,select-all,clipboard:See [
 # show.
 ground-starter-dusk-wash	expand-all,down,decorate,click:100:84,bind-commit,escape,save,shader-feature-on	4	1280x800
 ground-starter-cloud-meadow	expand-all,down,decorate,click:100:84,bind-down,bind-commit,escape,save,shader-feature-on	30	1280x800
+
+# Plan 2052 S2b: the reading view marks a conflicted line and unfolds its
+# card as rows of its own. Before this the markdown and todo.txt reading
+# views drew no mark at all, so a conflict was invisible until the note
+# was edited.
+write-conflict-reading-mark	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,escape
+write-conflict-reading-card	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,escape,body-conflict:0
+write-conflict-reading-todo	expand-all,set-format-todotxt,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,escape,body-conflict:0
+write-conflict-reading-answered	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,escape,body-conflict:0,line-conflict-take:1
+
+# The same card as write-conflict-card-long, unfolded from the reading
+# view. Its rules repeat that scenario's write_conflict_card_row lines word
+# for word, which is what holds the two layouts to one card: a change to
+# either layout's rows fails one of the pair.
+write-conflict-card-long-reading	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk: the release goes out after the full check is green on the box; and the notes go to the list before the tag is pushed to sr.ht,paste,remote-write:0:theirs on the train: the release goes out after the full check is green on the box; the notes go to the list before the tag is pushed to sr.ht; and the phone build waits for the next sync so its fork carries the same notes,escape,body-conflict:0	4	1280x800
