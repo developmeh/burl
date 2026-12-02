@@ -1919,13 +1919,15 @@ puts "=" * 100
   ]
 end
 abort "dusk-wash must read as still and cloud-meadow as animated; the gate arithmetic below would be wrong" \
-  if GROUND_STILL.animated? || !GROUND_ANIMATED.animated?
+       if GROUND_STILL.animated? || !GROUND_ANIMATED.animated?
 
 # --- pixels: each ground paints, and only inside its pane ---------------
 ground_ref = chrome_render(font, chrome_rows, chrome_icon_rows, white, GROUND_SPECS[0].fn)
 
 # Bytes that differ from the control, split by whether they are inside
-# `pane` (rows of the window, top-left origin, matching `chrome_render`).
+# `pane`. `chrome_render` reads a render texture back, and GL's origin is
+# bottom-left, so image row 0 is the window's bottom row: the pane's rows
+# are flipped before the test.
 def ground_split(a : Bytes, b : Bytes, pane : Raylib::Rectangle) : {Int32, Int32}
   inside = 0
   outside = 0
@@ -1937,7 +1939,7 @@ def ground_split(a : Bytes, b : Bytes, pane : Raylib::Rectangle) : {Int32, Int32
   while i < a.size
     if a[i] != b[i]
       px = (i // 4) % WIN_W
-      py = (i // 4) // WIN_W
+      py = WIN_H - 1 - (i // 4) // WIN_W
       if px >= x0 && px < x1 && py >= y0 && py < y1
         inside += 1
       else
