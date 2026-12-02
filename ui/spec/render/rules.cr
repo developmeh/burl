@@ -514,6 +514,10 @@ class Manifest
   # drew none, nil while the panel is not up). See `#ground_manifest`.
   getter grounds : Array(String)
   getter bind_paints : String?
+  # Plan 1857 G3: the contrast floor's ratio (nil when off) and the ink it
+  # keeps readable. See `#ground_manifest`.
+  getter ground_floor : Float64?
+  getter ground_ink : RGB?
   # The shader editor (plan 186 slice 10): see `#shader_editor_manifest`.
   # `""` for the name and `"closed"` for compiled while it is not open.
   getter shader_editor_name : String
@@ -1117,6 +1121,8 @@ class Manifest
     @bindings = dec.try(&.["bindings"]?).try(&.as_h.transform_values(&.as_s)) || {} of String => String
     @grounds = dec.try(&.["grounds"]?).try(&.as_a.map(&.as_s)) || [] of String
     @bind_paints = dec.try(&.["bind_paints"]?).try(&.as_s?)
+    @ground_floor = dec.try(&.["ground_floor"]?).try { |v| v.raw.nil? ? nil : v.as_f }
+    @ground_ink = dec.try(&.["ground_ink"]?).try { |v| RGB.from_json_array(v) }
     se = dec.try(&.["shader_editor"]?).try { |v| v.raw.nil? ? nil : v }
     @shader_editor_name = se.try(&.["name"]?).try(&.as_s?) || ""
     @shader_compiled = se.try(&.["compiled"]?).try(&.as_s?) || "closed"
@@ -1510,6 +1516,22 @@ end
 class Rules
   getter failures = [] of String
   getter checked = 0
+
+  # The WCAG contrast ratio between two sRGB colours, as `guard.py`
+  # (REVIEW 2047) and `Ground.floored`'s GLSL compute it.
+  def self.contrast(a : RGB, b : RGB) : Float64
+    la = luminance(a)
+    lb = luminance(b)
+    (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
+  end
+
+  def self.luminance(c : RGB) : Float64
+    lin = ->(v : UInt8) do
+      s = v / 255.0
+      s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+    end
+    0.2126 * lin.call(c.r) + 0.7152 * lin.call(c.g) + 0.0722 * lin.call(c.b)
+  end
 
   # How many `region <name>` lines the expectations file stated, per
   # name, so `#region_counts` can require one line per rectangle.
@@ -4189,6 +4211,53 @@ class Rules
         # enabled, or a shader not made for grounds.
         check "grounds: expected none, got #{@manifest.grounds.inspect}" do
           parts[1]? == "none" && @manifest.grounds.empty?
+        end
+      when "ground_floor"
+        # `ground_floor <ratio>` or `ground_floor off` -- the contrast floor
+        # this frame drew its grounds under (plan 1857 G3).
+        floor_got = @manifest.ground_floor.try(&.to_s) || "off"
+        floor_want = parts[1]? || ""
+        check "ground_floor: expected #{floor_want}, got #{floor_got}" do
+          floor_want == "off" ? @manifest.ground_floor.nil? : @manifest.ground_floor == floor_want.to_f?
+        end
+      when "ground_contrast"
+        # `ground_contrast <region> >=<ratio>` or `<<ratio>` -- the median
+        # pixel of `region`'s ground keeps (or, the absence control, does
+        # not keep) that WCAG contrast ratio against the manifest's
+        # `ground_ink` (plan 1857 G3: "I can read the help text"). The
+        # median, because the text's own pixels are over the ground too,
+        # and they are a minority of it. `>=` allows 0.05 below the ratio
+        # for the 8-bit rounding of a pixel the floor lifted exactly to it.
+        gc_region = parts[1]? || ""
+        gc_want = parts[2]? || ""
+        gc_rect = @manifest.grounds.map(&.split).find { |g| g.size == 6 && g[0] == gc_region }
+        gc_ink = @manifest.ground_ink
+        check "ground_contrast #{gc_region}: no ground drawn there, or no ground_ink" do
+          !gc_rect.nil? && !gc_ink.nil?
+        end
+        if (gc_found = gc_rect) && (gc_rgb = gc_ink)
+          ratios = [] of Float64
+          gx, gy, gw, gh = gc_found[2].to_i, gc_found[3].to_i, gc_found[4].to_i, gc_found[5].to_i
+          gy.upto(gy + gh - 1) do |py|
+            gx.upto(gx + gw - 1) do |px|
+              ratios << Rules.contrast(@frame.at(px, py), gc_rgb) if @frame.in_bounds?(px, py)
+            end
+          end
+          ratios.sort!
+          median = ratios.empty? ? 0.0 : ratios[ratios.size // 2]
+          if gc_want.starts_with?(">=")
+            gc_ratio = gc_want[2..].to_f
+            check "ground_contrast #{gc_region}: median #{median.round(2)}:1 against ink #{gc_rgb}, want >= #{gc_ratio}" do
+              median >= gc_ratio - 0.05
+            end
+          elsif gc_want.starts_with?("<")
+            gc_ratio = gc_want[1..].to_f
+            check "ground_contrast #{gc_region}: median #{median.round(2)}:1 against ink #{gc_rgb}, want < #{gc_ratio}" do
+              median < gc_ratio
+            end
+          else
+            check "ground_contrast #{gc_region}: #{gc_want.inspect} is not >=<ratio> or <<ratio>" { false }
+          end
         end
       when "bind_paints"
         # `bind_paints <text>` or `bind_paints none` -- the bind panel's

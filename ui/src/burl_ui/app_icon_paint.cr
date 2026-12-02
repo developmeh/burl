@@ -471,6 +471,7 @@ module Burl
       # on a change somebody just made.
       protected def forget_icon_uniforms! : Nil
         @icon_uniforms.clear
+        @floor_locs.clear
       end
     end
   end
