@@ -193,6 +193,7 @@
       #   "debuggable"    the release manifest sets debuggable: the badging read back fails
       #   "backup"        allowBackup true: the manifest read back fails
       #   "exported-alias" the PendingIntent alias exported: the manifest read back fails
+      #   "recreate-on-rotate" no configChanges on the activity: the manifest read back fails
       mkApkWith = { mutant ? null, dev ? false, guards ? false, fault ? null }: pkgs.stdenv.mkDerivation {
         pname = (if guards then "burl-android-guards" else "burl-android")
           + lib.optionalString (fault != null) "-fault-${fault}"
@@ -231,6 +232,9 @@
         '' + lib.optionalString (fault == "exported-alias") ''
           sed -i '/<activity-alias/,/\/>/ s/android:exported="false"/android:exported="true"/' app/AndroidManifest.xml
           grep -A2 '<activity-alias' app/AndroidManifest.xml | grep -q 'exported="true"'
+        '' + lib.optionalString (fault == "recreate-on-rotate") ''
+          substituteInPlace app/AndroidManifest.xml \
+            --replace-fail 'android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"' ""
         '' + lib.optionalString (fault == "big-dex") ''
           echo '-keep class kotlin.** { *; }' >> app/proguard-rules.pro
         '' + lib.optionalString (fault == "dropped-keep") ''
@@ -325,6 +329,10 @@
           java -cp outcomesummary-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar OutcomeSummaryTestKt
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/SheetGeometry.kt test/SheetGeometryTest.kt -d sheet-test.jar
           java -cp sheet-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar SheetGeometryTestKt
+          # ROTATEROOT: a new Activity opens at the note the old one saved.
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/ReadingPlace.kt app/src/co/burl/droid/LinkPolicy.kt \
+            test/ReadingPlaceTest.kt -d readingplace-test.jar
+          java -cp readingplace-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar ReadingPlaceTestKt
           # Every regex the app compiles, compiled again with ICU4C, the
           # engine under Android's java.util.regex (D3: a `}` the JVM took
           # crashed the phone). A pattern outside Patterns.kt would escape
@@ -451,6 +459,14 @@
             || { echo 'the APK allows backup of the notebooks and pairings'; exit 1; }
           grep -A4 'E: activity-alias' manifest.txt | grep -q 'exported.*=false' \
             || { echo 'the activity-alias for burl PendingIntents is missing or exported'; exit 1; }
+          # ROTATEROOT: the activity is kept when the phone turns, so the
+          # note, its scroll, an open sheet and typed text stay. Android
+          # recreates it unless configChanges has both orientation (0x80)
+          # and screenSize (0x400).
+          changes=$(awk '/E: activity /{a=1;next} /E: /{a=0} a' manifest.txt | grep -o 'configChanges([^)]*)=.*' | grep -o '0x[0-9a-f]*$' || true)
+          (( (''${changes:-0} & 0x480) == 0x480 )) \
+            || { echo "the activity is recreated when the phone turns: configChanges is ''${changes:-unset}, not orientation|screenSize"; exit 1; }
+          echo "the activity keeps itself through a rotation (configChanges $changes)"
         '';
         installPhase = if guards
           then "mkdir -p $out && { echo \"classes.dex: $dex bytes\"; grep -E '^(package|application):' badging.txt; } > $out/guards.txt"
@@ -527,7 +543,7 @@
       });
       apkDev = mkApk null true;
       guards = (mkApkWith { guards = true; }).overrideAttrs (_: {
-        passthru.faults = lib.genAttrs [ "big-dex" "dropped-keep" "failing-test" "wrong-badging" "debuggable" "backup" "exported-alias" ]
+        passthru.faults = lib.genAttrs [ "big-dex" "dropped-keep" "failing-test" "wrong-badging" "debuggable" "backup" "exported-alias" "recreate-on-rotate" ]
           (fault: mkApkWith { guards = true; inherit fault; });
       });
     in
