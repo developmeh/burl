@@ -25,9 +25,9 @@ Four settings, each an environment variable:
 | `SITE_NOTEBOOK` | The notebook the site's notes are in | `~/repos/burl/burl.burl` |
 | `SITE_ROOT` | The stable id of the site's top note. Its page becomes the front page | the note titled *burl* under the site plan |
 | `SITE_PUBLISHED` | Where the kept version is | `~/.local/state/burl-site/published.burl` |
-| `SITE_DOMAIN` | The site's own domain. When set, `docs/CNAME` is written with it | unset |
+| `SITE_DOMAIN` | The site's own domain, written to `docs/CNAME` | `burl.developmeh.com` |
 
-Leave `SITE_DOMAIN` unset until the domain's DNS points at GitHub Pages. Until then the site is served at `https://developmeh.com/burl/`, and a `CNAME` file would send that address to a domain that does not answer yet.
+The site is served at `https://burl.developmeh.com/`. Change `SITE_DOMAIN` only after the new domain's DNS points at GitHub Pages: a `CNAME` file naming a domain that does not answer takes the site down.
 
 ## The guide
 

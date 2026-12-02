@@ -30,9 +30,9 @@ notebook=${SITE_NOTEBOOK:-$HOME/repos/burl/burl.burl}
 # the note being moved or renamed.
 root=${SITE_ROOT:-01a2376cb5237c078b5fe944e887a958}
 kept=${SITE_PUBLISHED:-${XDG_STATE_HOME:-$HOME/.local/state}/burl-site/published.burl}
-# Set once DNS points at GitHub Pages; until then the site is served at
-# https://developmeh.com/burl/ and a CNAME file would break that.
-domain=${SITE_DOMAIN:-}
+# The site's own domain, written to docs/CNAME for GitHub Pages. Its DNS
+# must point at GitHub Pages before this is changed.
+domain=${SITE_DOMAIN:-burl.developmeh.com}
 
 fail() { echo "publish: $*" >&2; exit 1; }
 
