@@ -1,0 +1,6 @@
+# Plan 2052 S2b: the card unfolded from the reading view, which stays
+# the reading view under it.
+mode LineConflict
+write_conflicts_queued 1
+write_conflict_card true
+write_conflict_choices Keep mine, Take this

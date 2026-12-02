@@ -9122,3 +9122,18 @@ verblinks-calls-row	click:1100:282	4	1280x800
 verblinks-calls-builtin	click:1100:304	4	1280x800
 verblinks-fence-inside	down,down,down,down,edit-body,select-all,clipboard:See [[Inbox]].\n\n```recipe\nArchive both [[Old]] and [[Inbox]],paste,save	4	1280x800
 verblinks-fence-outside	down,down,down,down,edit-body,select-all,clipboard:See [[Inbox]].\n\n```recipe\nArchive both [[Old]] and [[Inbox]],paste,save,click:700:40	4	1280x800
+
+# Plan 2052 S2b: the reading view marks a conflicted line and unfolds its
+# card as rows of its own. Before this the markdown and todo.txt reading
+# views drew no mark at all, so a conflict was invisible until the note
+# was edited.
+write-conflict-reading-mark	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,escape
+write-conflict-reading-card	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,escape,body-conflict:0
+write-conflict-reading-todo	expand-all,set-format-todotxt,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,escape,body-conflict:0
+write-conflict-reading-answered	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,escape,body-conflict:0,line-conflict-take:1
+
+# The same card as write-conflict-card-long, unfolded from the reading
+# view. Its rules repeat that scenario's write_conflict_card_row lines word
+# for word, which is what holds the two layouts to one card: a change to
+# either layout's rows fails one of the pair.
+write-conflict-card-long-reading	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk: the release goes out after the full check is green on the box; and the notes go to the list before the tag is pushed to sr.ht,paste,remote-write:0:theirs on the train: the release goes out after the full check is green on the box; the notes go to the list before the tag is pushed to sr.ht; and the phone build waits for the next sync so its fork carries the same notes,escape,body-conflict:0	4	1280x800

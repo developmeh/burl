@@ -1,0 +1,6 @@
+# Plan 2052 S2b: a markdown note read, not edited, marks its conflicted
+# line with the bar and the folded triangle.
+mode Tree
+write_conflicts_queued 1
+write_conflicts_marked 1
+write_conflict_card false

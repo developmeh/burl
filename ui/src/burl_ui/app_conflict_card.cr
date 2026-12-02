@@ -71,7 +71,8 @@ module Burl
       # The card's text, row by row, for the manifest: what a rule can
       # compare between two views without reading pixels.
       def conflict_card_texts : Array(String)
-        @conflict_card_lines.map { |line| line.spans.map(&.text).join }
+        lines = (card = @reading_conflict_card) && conflict_card_reading? ? card[1] : @conflict_card_lines
+        lines.map { |line| line.spans.map(&.text).join }
       end
 
       # --- the card's rows ------------------------------------------------
@@ -235,6 +236,100 @@ module Burl
             Raylib.draw_rectangle(x0 + col, yc - half, 1, 2 * half + 1, ink)
           end
         end
+      end
+
+      # --- the reading view (plan 2052 S2b) --------------------------------
+      #
+      # A markdown or todo.txt note's reading view drew no conflict mark
+      # at all before this: `#draw_body_mark` was only called from the
+      # source editor's loop, so a conflict there was invisible until the
+      # note was edited (the bug recorded under S2 on plan 2052). The
+      # reading view now marks the row each conflicted line starts on, and
+      # unfolds the same card, from `#conflict_card_lines`, as rows of its
+      # own.
+      #
+      # The rows are emitted by the producer, at the end of the block or
+      # task that holds the line, for `app_reading_remarks.cr`'s reason: a
+      # card spliced in afterwards would shift every row below it out of
+      # step with the tables other features index by row. The rows carry
+      # no `src`, so the reading caret, Ctrl+F and a selection pass over
+      # them. The choices are drawn over them per frame.
+
+      # From the last body production, kept with the memo it came from:
+      # the row each conflicted line starts on, and the unfolded card's
+      # first row, its rows and its choices.
+      @reading_conflict_rows = {} of String => Int32
+      @reading_conflict_card : {Int32, Array(StyledLine), Array(ConflictChoiceRow)}? = nil
+      # Armed for one production: each non-blank buffer line's id, in
+      # order, for the todo.txt producer, which numbers its tasks that way.
+      @reading_todo_ids = [] of String?
+
+      # Whether the unfolded card belongs to the reading view: the card was
+      # unfolded from the tree side, not from the editor.
+      def conflict_card_reading? : Bool
+        @mode == Mode::LineConflict && @line_conflict_return != Mode::EditBody
+      end
+
+      # The structural memo's entry for what the card's rows are built
+      # from that its other entries do not name.
+      def reading_conflicts_key : String
+        open = conflict_card_reading? ? (@line_conflict_block || "") : ""
+        "#{open}|#{@line_conflict_rows.map(&.id).join(',')}|#{@body_conflicts.keys.join(',')}"
+      end
+
+      # Called before the body's producer runs.
+      def arm_reading_conflicts! : Nil
+        @reading_conflict_rows = {} of String => Int32
+        @reading_conflict_card = nil
+        @reading_todo_ids = [] of String?
+        @body_editor.line_count.times do |row|
+          @reading_todo_ids << @body_editor.line_id(row) unless @body_editor.line(row).blank?
+        end
+      end
+
+      # A line the producer has just laid out, starting on row `first`:
+      # recorded when it is conflicted. Returns whether its card is the
+      # unfolded one, for the caller to emit after its block.
+      def note_reading_conflict!(line_id : String?, first : Int32) : Bool
+        return false unless line_id && @body_conflicts.has_key?(line_id)
+        @reading_conflict_rows[line_id] ||= first
+        conflict_card_reading? && @line_conflict_block == line_id
+      end
+
+      # The todo.txt producer's hook, after task `index` was laid out from
+      # row `first`: its mark, and its card when it is the unfolded one.
+      def reading_todo_conflict!(lines : Array(StyledLine), first : Int32, index : Int32) : Nil
+        emit_reading_conflict_card!(lines) if note_reading_conflict!(@reading_todo_ids[index]?, first)
+      end
+
+      # The unfolded card's rows, appended after the block that holds its
+      # line.
+      def emit_reading_conflict_card!(lines : Array(StyledLine)) : Nil
+        return if @reading_conflict_card
+        card, choices = conflict_card_lines(@line_conflict_rows)
+        @reading_conflict_card = {lines.size, card, choices}
+        lines.concat(card)
+      end
+
+      # The marks, under the reading view's text. Each is the source
+      # editor's, drawn on the row its line starts on, so a press on it
+      # unfolds the card as it does there.
+      def draw_reading_conflicts : Nil
+        return if body_gutter_w.zero?
+        @reading_conflict_rows.each do |block, row|
+          draw_body_mark(block, true, reading_row_y(row)) if reading_row_shown?(row)
+        end
+      end
+
+      # The unfolded card's choices, over the text: the producer drew the
+      # card's band, which would cover anything drawn before it.
+      def draw_reading_conflict_choices : Nil
+        @drawn_conflict_choices = [] of DrawnConflictChoice
+        @drawn_conflict_card = nil
+        first, card, choices = @reading_conflict_card || return
+        return unless conflict_card_reading?
+        draw_conflict_choices(card.size, choices, ->(k : Int32) { reading_row_y(first + k) },
+          ->(k : Int32) { reading_row_shown?(first + k) })
       end
     end
   end
