@@ -162,3 +162,49 @@ describe "Burl::UI::Composite with compositing off" do
     end
   end
 end
+
+# Plan 1857 G2 (REVIEW 2047 item 2 A): a ground moves as edges and
+# stickers do. An animated ground, cloud-meadow on the tree and the page,
+# is held to the animation rate and stops when Animation stops says so; a
+# still one, dusk-wash, forces nothing. Whether a given ground's program
+# reads `time` is the GPU's answer (`IconUniforms`); the render scenarios
+# ground-cloud-meadow-tree and ground-dusk-wash-tree assert it for the two
+# starters, as `forced_repaints`.
+private def ground_redraw(gate : Gate, at : Float64, *grounds) : Nil
+  gate.begin_draw!
+  grounds.each { |(shader, region, animated)| gate.record!(shader, region, 0.4, animated) }
+  gate.end_draw!(at)
+end
+
+describe "Burl::UI::AnimationGate with a ground (plan 1857 G2)" do
+  it "holds an animated ground to the animation rate" do
+    gate = Gate.new
+    ground_redraw(gate, 1.0, {"cloud-meadow", "tree", true}, {"cloud-meadow", "body", true})
+    gate.due?(1.0 + PERIOD * 0.5, focused: true).should be_false
+    gate.due?(1.0 + PERIOD, focused: true).should be_true
+  end
+
+  it "holds it to a configured rate, not the idle or active rate" do
+    gate = Gate.new
+    gate.fps = 5
+    ground_redraw(gate, 1.0, {"cloud-meadow", "tree", true})
+    gate.due?(1.0 + 0.17, focused: true).should be_false
+    gate.due?(1.0 + 0.2, focused: true).should be_true
+  end
+
+  it "stops an animated ground when Animation stops says so, and input resumes it" do
+    gate = Gate.new
+    gate.input!(0.0)
+    ground_redraw(gate, 1.0, {"cloud-meadow", "tree", true})
+    late = Gate::DEFAULT_IDLE_STOP_SECONDS + 1.0
+    gate.due?(late, focused: true).should be_false
+    gate.input!(late)
+    gate.due?(late, focused: true).should be_true
+  end
+
+  it "forces no redraw for a still ground, which is drawn once" do
+    gate = Gate.new
+    ground_redraw(gate, 1.0, {"dusk-wash", "tree", false}, {"dusk-wash", "panel.help", false})
+    gate.due?(60.0, focused: true).should be_false
+  end
+end

@@ -1,0 +1,1 @@
+-- Plan 1857 G2: panel.help picked, drift (for edges only) selected; the line claims nothing.

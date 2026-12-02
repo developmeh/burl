@@ -1,0 +1,3 @@
+# Plan 1857 G2, REVIEW 2047 item 4 B: panel.help picked and a shader for edges and ground selected.
+# Binding it paints the panel's border and background, and the line under current: says so.
+bind_paints paints this panel's border and background

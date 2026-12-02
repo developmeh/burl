@@ -2,6 +2,7 @@ require "./app"
 require "./regions"
 require "./app_shader_editor"
 require "./app_edge_band"
+require "./app_ground"
 require "./shader_pragmas"
 require "./app_bind_starters"
 require "./app_bind_preview"
@@ -271,17 +272,38 @@ module Burl
       # (`#bind_has_shaders?`).
       # The shader the edge is bound to now stays listed whatever it
       # declares, so a binding made before this is shown and not silently
-      # read as "none". A region that is not an edge has no use word yet
-      # and is offered every shader, as before.
+      # read as "none".
+      #
+      # A pane (the tree, body, CONTEXT or footer) is offered the shaders
+      # made for `ground`, and a floating panel those made for `edges` or
+      # `ground`, since a panel binding paints its border and its
+      # background (plan 1857 G2, REVIEW 2047 items 1 A and 4 B). Any other
+      # region has no use word yet and is offered every shader, as before.
       private def bind_shader_names : Array(String)
         inventory = ShaderInventory.inventory(@db)
         region = @decorate_picked
-        return inventory.keys.sort! unless region && EdgeBand.edge?(region)
+        uses = region.try { |r| bind_uses(r) }
+        return inventory.keys.sort! unless region && uses
         bound = bound_shader(region)
-        inventory.select { |name, source| name == bound || ShaderPragmas.offered?(source, ShaderPragmas::EDGES) }
+        inventory.select { |name, source| name == bound || bind_offers?(uses, source) }
           .keys.sort!
       rescue SQLite3::Exception
         [] of String
+      end
+
+      # The uses a picker for `region` offers, or nil for every shader.
+      private def bind_uses(region : String) : Array(String)?
+        if EdgeBand.edge?(region)
+          [ShaderPragmas::EDGES]
+        elsif Ground.panel?(region)
+          [ShaderPragmas::EDGES, ShaderPragmas::GROUND]
+        elsif Ground.region?(region)
+          [ShaderPragmas::GROUND]
+        end
+      end
+
+      private def bind_offers?(uses : Array(String), source : String?) : Bool
+        uses.any? { |use| ShaderPragmas.offered?(source, use) }
       end
 
       private def bound_shader(region : String) : String?
@@ -722,6 +744,7 @@ module Burl
             j.field "bind_preview", bind_preview_drawn
             j.field "bind_hints", bind_untrusted_hint? ? @bind_rows.count { |r| !r.nil? } : 0
             shader_editor_manifest(j)
+            ground_manifest(j)
             j.field "bindings" do
               j.object do
                 @drawn_bindings.each { |region, shader| j.field region, shader } if decorating?

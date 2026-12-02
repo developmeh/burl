@@ -1,0 +1,3 @@
+# Plan 1857 G2, burl-coordinator 2026-12-02: panel.help picked and cloud-meadow selected. It is for ground
+# only, so it would paint the background and not the border, and the line claims nothing.
+bind_paints none

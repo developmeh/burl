@@ -1,0 +1,6 @@
+# Plan 1857 G2: dusk-wash on body, the page; the help panel floats over it and still covers it.
+mode Help
+ground body dusk-wash 380 0 680 780
+forced_repaints 0
+# The help panel floats over the ground and covers it, which is the ruled order (floating panels still cover it).
+covered_by_design body panel.help 1

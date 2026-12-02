@@ -1,0 +1,9 @@
+# Plan 1857 G2, REVIEW 2047 item 2 A: cloud-meadow reads time, so it moves, and AnimationGate forces
+# redraws at the animation rate (ground-dusk-wash-tree is the still control).
+mode Help
+ground tree cloud-meadow 0 0 380 780
+ground body cloud-meadow 380 0 680 780
+forced_repaints >0
+# The help panel floats over the ground and covers it, which is the ruled order (floating panels still cover it).
+covered_by_design tree panel.help 1
+covered_by_design body panel.help 1

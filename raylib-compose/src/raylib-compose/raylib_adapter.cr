@@ -37,6 +37,13 @@ module RaylibCompose
       abstract def kit_faces : FaceSet
       abstract def kit_colour(role : Role) : Raylib::Color
       abstract def kit_record(name : String, rect : Rect) : Nil
+
+      # An outline's ring is drawn and not yet recorded. A host may paint
+      # inside the ring here, as burl paints a panel's ground: after the
+      # surface's fill and before anything it draws on top. Does nothing
+      # unless the host overrides it.
+      def kit_outlined(name : String, rect : Rect) : Nil
+      end
     end
 
     def initialize(@host : Host)
@@ -47,12 +54,15 @@ module RaylibCompose
     end
 
     # All four fills, then all four records, which is the order burl's
-    # `draw_thin_outline` followed by `record_thin_outline` produced.
+    # `draw_thin_outline` followed by `record_thin_outline` produced. The
+    # host's `kit_outlined` runs between them, where burl's
+    # `record_thin_outline` paints a panel's ground.
     def outline(name : String, rect : Rect, role : Role) : Nil
       colour = @host.kit_colour(role)
       ThinLines.each_outline_rect(rect.x, rect.y, rect.w, rect.h) do |rx, ry, rw, rh|
         Raylib.draw_rectangle(rx, ry, rw, rh, colour)
       end
+      @host.kit_outlined(name, rect)
       ThinLines.each_outline_rect(rect.x, rect.y, rect.w, rect.h) do |rx, ry, rw, rh|
         @host.kit_record(name, Rect.new(rx, ry, rw, rh))
       end

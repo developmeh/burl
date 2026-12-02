@@ -509,6 +509,11 @@ class Manifest
   getter bind_preview : String
   getter bind_hints : Int32
   getter bindings : Hash(String, String)
+  # Plan 1857 G2: each ground the frame drew, as "<region> <shader> <x> <y>
+  # <w> <h>", and the bind panel's line under "current:" ("none" when it
+  # drew none, nil while the panel is not up). See `#ground_manifest`.
+  getter grounds : Array(String)
+  getter bind_paints : String?
   # The shader editor (plan 186 slice 10): see `#shader_editor_manifest`.
   # `""` for the name and `"closed"` for compiled while it is not open.
   getter shader_editor_name : String
@@ -1110,6 +1115,8 @@ class Manifest
     @bind_preview = dec.try(&.["bind_preview"]?).try(&.as_s?) || ""
     @bind_hints = dec.try(&.["bind_hints"]?).try(&.as_i) || 0
     @bindings = dec.try(&.["bindings"]?).try(&.as_h.transform_values(&.as_s)) || {} of String => String
+    @grounds = dec.try(&.["grounds"]?).try(&.as_a.map(&.as_s)) || [] of String
+    @bind_paints = dec.try(&.["bind_paints"]?).try(&.as_s?)
     se = dec.try(&.["shader_editor"]?).try { |v| v.raw.nil? ? nil : v }
     @shader_editor_name = se.try(&.["name"]?).try(&.as_s?) || ""
     @shader_compiled = se.try(&.["compiled"]?).try(&.as_s?) || "closed"
@@ -1728,8 +1735,16 @@ class Rules
       # applies to it: a solid fill or a tofu row would be exactly as
       # wrong there as anywhere else, and the row it replaces is one
       # press from archiving a note it was not asked about.
-      if row.rendered_as == "text" || row.rendered_as == "drag_outline" ||
-         row.rendered_as == "archive_armed" || row.rendered_as == "lifted"
+      #
+      # Not asked of an unselected row over a ground (plan 1857 G2): the
+      # ratio counts pixels unlike one flat background, and a ground is not
+      # flat, so every pixel of the box counts and a row of text reads 1.0.
+      # A selected row is still asked, because its band is drawn solid over
+      # the ground. What the ground does under the rows is held by
+      # ground_goldens_spec.cr against the frame without it.
+      over_ground = !row.selected && m.grounds.any?(&.starts_with?("tree "))
+      if (row.rendered_as == "text" || row.rendered_as == "drag_outline" ||
+         row.rendered_as == "archive_armed" || row.rendered_as == "lifted") && !over_ground
         check "row #{row.index} ink ratio #{row_ratio.round(3)} looks like text, not a solid block" do
           row_ratio < 0.9
         end
@@ -4158,6 +4173,30 @@ class Rules
         hg_got = parts[0] == "stamp_hover" ? @manifest.stamp_hover : @manifest.stamp_ghost
         check "#{parts[0]}: expected #{hg_want}, got #{hg_got.inspect}" do
           hg_got == hg_want
+        end
+      when "ground"
+        # `ground <region> <shader> <x> <y> <w> <h>` -- the frame painted
+        # `shader` as `region`'s ground over exactly that rectangle (plan
+        # 1857 G2). The rectangle is the clip: the pane, or the inside of a
+        # panel's border. Several lines may be given; each must be there.
+        ground_want = parts[1..].join(' ')
+        check "ground: expected #{ground_want.inspect} among #{@manifest.grounds.inspect}" do
+          @manifest.grounds.includes?(ground_want)
+        end
+      when "grounds"
+        # `grounds none` -- the frame painted no ground at all: the absence
+        # control for `ground`, such as a file whose shaders are not
+        # enabled, or a shader not made for grounds.
+        check "grounds: expected none, got #{@manifest.grounds.inspect}" do
+          parts[1]? == "none" && @manifest.grounds.empty?
+        end
+      when "bind_paints"
+        # `bind_paints <text>` or `bind_paints none` -- the bind panel's
+        # line under "current:", which says what a panel binding paints
+        # (REVIEW 2047 item 4 B). Fails while the panel is not up.
+        paints_want = line.split(' ', 2)[1]? || "none"
+        check "bind_paints: expected #{paints_want.inspect}, got #{@manifest.bind_paints.inspect}" do
+          @manifest.bind_paints == paints_want
         end
       when "stamp_tiles_end", "stamp_tiles_start", "stamp_tiles_still", "stamp_tiles_blank", "stamp_chosen", "stamp_line", "stamp_place"
         # About the open sticker panel (plan 1857 PICTURE-REOPEN,

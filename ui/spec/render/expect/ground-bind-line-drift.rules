@@ -1,0 +1,3 @@
+# Plan 1857 G2, burl-coordinator 2026-12-02: panel.help picked and drift selected. drift is for edges only,
+# so it would paint the border and not the background, and the line claims nothing.
+bind_paints none

@@ -1,0 +1,6 @@
+# Plan 1857 G2: shaders not enabled, every pane and the help panel bound. Nothing paints, and the frame is
+# byte for byte ground-untrusted-none (ground_goldens_spec.cr).
+mode Help
+grounds none
+edge_look panel.help.border straight
+forced_repaints 0

@@ -1,0 +1,6 @@
+# Plan 1857 G2: dusk-wash on the help panel, inside its 1 px border and under its text.
+# dusk-wash is for ground only, so the border stays today's plain line (2047's frames).
+mode Help
+ground panel.help dusk-wash 361 201 558 378
+edge_look panel.help.border straight
+forced_repaints 0
