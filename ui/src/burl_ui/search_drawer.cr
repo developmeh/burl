@@ -85,6 +85,12 @@ module Burl
       # the chip says why nothing is being searched there.
       GONE_LABEL = "(gone)"
 
+      # The kinds the drawer has a toggle for: every kind but conflicts
+      # (plan 2052 S5), which a saved view and burl-mcp can ask for but
+      # no frame has drawn in the drawer. The Conflicts view (S7) is how
+      # a person reaches it.
+      TOGGLE_KINDS = Search::Query::ALL_KINDS - [Search::Kind::Conflicts]
+
       # The kind toggles, in `Query::ALL_KINDS`' order, and their words.
       def self.kind_label(kind : Search::Kind) : String
         case kind
@@ -93,6 +99,7 @@ module Burl
         in .tasks?     then "tasks"
         in .tags?      then "tags"
         in .questions? then "questions"
+        in .conflicts? then "conflicts"
         end
       end
 

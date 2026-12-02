@@ -73,7 +73,8 @@ end
 describe "Burl::Search, the questions kind" do
   describe "Kind::Questions" do
     it "comes after tags and is not on by default" do
-      Kind.values.last.should eq(Kind::Questions)
+      # Plan 2052 S5's conflicts kind is declared after it.
+      Kind.values[Kind.values.index!(Kind::Tags) + 1].should eq(Kind::Questions)
       Q.new.kinds.should_not contain(Kind::Questions)
       Q::ALL_KINDS.should eq(Kind.values)
       Q::DEFAULT_KINDS.should eq([Kind::Titles, Kind::Body, Kind::Tasks, Kind::Tags])

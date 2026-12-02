@@ -274,27 +274,14 @@ module Burl
       # Defaulted rather than required, because zero is not a special
       # case here: it is what every database that has never been drained
       # into reports, and the field's absence is the ordinary reading.
-      # ## The fifth field (#338)
+      # ## The live write's count is not a field here (plan 2052 S8)
       #
-      # `marked_lines` is the other queue, and it is a *separate* field
-      # rather than a bigger number in the fourth. The two are answered
-      # in different places by different gestures -- a drain's conflicts
-      # in a modal reached from the system menu, a live write's in the
-      # gutter of the note itself -- so a single "5 conflicts" would send
-      # somebody to a resolver that cannot answer three of them. #338 is
-      # a ticket about exactly that confusion; producing a fresh instance
-      # of it in the footer would be an unusually direct way to fail.
-      #
-      # It counts **lines**, not rows, matching the marks one-for-one:
-      # `WriteConflicts.pending_count` is a `COUNT(DISTINCT block)`
-      # because a line carrying three incoming versions is one decision.
-      #
-      # Its reason for existing at all is the half of #338's design that
-      # the gutter cannot reach. A mark is in the note it belongs to, so
-      # a conflict in a note nobody has open is invisible -- and the
-      # ticket says out loud that a queue which nags beats one that is
-      # silently permanent. This is the nag, in the zone that already
-      # says what the file *is*, on `conflicts`' reasoning above.
+      # #338 put "N marked lines" here, and #457 made it a click target.
+      # It was cut with the file details and replaced with them by any
+      # status, so Paul never saw it: "I need a way to list and find
+      # conflicts the footer was never useful". The count is the footer's
+      # conflicts chip now (`App#footer_conflict_chip`), laid out before
+      # this zone and never cut.
       #
       # ## The sixth field (plan 185 S2a)
       #
@@ -302,7 +289,7 @@ module Burl
       # remark, drawn in frames C1-C6 as "- 2 remarked lines". File-wide
       # on this zone's rule (coordinator, 2026-10-06): every field here
       # says what the database is, and one per-note number would be the
-      # only exception. Lines, not remarks, on `marked_lines`' reasoning:
+      # only exception. Lines, not remarks, as the conflicts chip counts:
       # three remarks on one line are one mark. Not a queue -- nothing is
       # owed -- so it is last, after the two that are.
       #
@@ -317,18 +304,17 @@ module Burl
       # or remarked count", and the clause carries its scope in its own
       # words. Last, after the remarks, as drawn.
       def self.file_details(name : String?, size_bytes : Int64?, notes : Int64,
-                            conflicts : Int32 = 0, marked_lines : Int32 = 0,
+                            conflicts : Int32 = 0,
                             remarked_lines : Int32 = 0, seen : String? = nil) : String
         return NO_FILE unless name && size_bytes
         text = "#{name}#{SEPARATOR}#{human_size(size_bytes)}#{SEPARATOR}#{note_count(notes)}"
         text += "#{SEPARATOR}#{conflict_count(conflicts)}" if conflicts > 0
-        text += "#{SEPARATOR}#{marked_line_count(marked_lines)}" if marked_lines > 0
         text += "#{SEPARATOR}#{remarked_line_count(remarked_lines)}" if remarked_lines > 0
         text += "#{SEPARATOR}#{seen}" if seen
         text
       end
 
-      # `1 remarked line`, `2 remarked lines` -- `.marked_line_count`'s shape.
+      # `1 remarked line`, `2 remarked lines`.
       def self.remarked_line_count(lines : Int32) : String
         lines == 1 ? "1 remarked line" : "#{lines} remarked lines"
       end
@@ -1041,17 +1027,6 @@ module Burl
       # having, and three one-line methods say the whole thing.
       def self.attachment_count(attachments : Int32) : String
         attachments == 1 ? "1 attachment" : "#{attachments} attachments"
-      end
-
-      # `2 marked lines`, `1 marked line` (#338). `.conflict_count`'s
-      # twin one field along, and deliberately not the word "conflict"
-      # again: the two fields can be up together, and two numbers with
-      # one noun between them would read as a total that has been split
-      # for no reason. "Marked" also says where to go, which is the one
-      # thing this field is for -- the mark is in the note's gutter, and
-      # a person who has not opened that note has no other way to know.
-      def self.marked_line_count(lines : Int32) : String
-        lines == 1 ? "1 marked line" : "#{lines} marked lines"
       end
 
       # `text` shortened until it measures no wider than `max_width`,

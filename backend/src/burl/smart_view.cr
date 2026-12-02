@@ -325,6 +325,7 @@ module Burl
       in .tasks?     then "tasks"
       in .tags?      then "tags"
       in .questions? then "questions"
+      in .conflicts? then "conflicts"
       end
     end
 

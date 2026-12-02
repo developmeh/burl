@@ -48,7 +48,7 @@ Restart the assistant's MCP server after you change its arguments.
 
 You can keep burl open on the same file while the assistant works. Burl shows the assistant's writes within a frame, and the footer's `saved` time moves as it saves.
 
-The assistant edits by line, not by replacing whole notes, so your typing and its edits merge. When it changes a line you are editing at that moment, your version stays and a mark appears in the gutter beside the line. The footer chip shows `N marked lines`. Hover the mark to see both versions and click it to keep yours or take theirs. [Resolve a write conflict](../how-to/resolve-a-write-conflict.md) walks through it.
+The assistant edits by line, not by replacing whole notes, so your typing and its edits merge. When it changes a line you are editing at that moment, your version stays and a mark appears in the gutter beside the line. The blue `N conflicts` chip beside the footer's bell counts it. Click the mark to unfold both versions in full, and keep yours or take theirs. [Resolve a write conflict](../how-to/resolve-a-write-conflict.md) walks through it.
 
 The assistant's server also keeps the notebook small. Once it has saved and then gone two minutes without a request, it compacts the notebook if enough old versions have piled up: it clears out the earlier states burl no longer keeps and shrinks the file. It waits while burl has the notebook open for editing, or while another program is writing to it. A request that arrives during a compaction is answered when it ends, and a second assistant that writes meanwhile is told to try again in a few seconds.
 

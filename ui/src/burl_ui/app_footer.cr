@@ -151,28 +151,8 @@ module Burl
         px >= x && px < x + w && py >= y && py < y + h
       end
 
-      # The marked-line count's rectangle (#457), or `nil` on a frame
-      # that did not draw one -- nothing marked, or the count truncated
-      # out of the file zone.
-      #
-      # Set by `#draw_footer` rather than computed here, unlike
-      # `#footer_menu_bounds` next door, and the asymmetry is the point:
-      # that button's rectangle is a pure function of the window, while
-      # this one depends on the *text that was drawn* after truncation.
-      # A version of this that recomputed it would be re-deriving
-      # `Footer.file_details`' composition and could disagree with the
-      # pixels -- which for a click target means a click that lands on
-      # nothing, or on the filename.
-      @footer_marked_bounds : Tuple(Int32, Int32, Int32, Int32)? = nil
-
-      def in_footer_marked?(px : Int32, py : Int32) : Bool
-        return false unless b = @footer_marked_bounds
-        x, y, w, h = b
-        px >= x && px < x + w && py >= y && py < y + h
-      end
-
       # The footer's click targets, asked before every pane arm in
-      # `#handle_click`: #457's marked-line count, and plan 409 slice 4's
+      # `#handle_click`: plan 2052 S4's conflicts chip, plan 409 slice 4's
       # `changes` chip (F4a -> F4b). And plan 369 slice 2's bell, which
       # opens its popup. Each is false on a frame that did not
       # draw it. True when the press was one of them and has been acted on.
@@ -183,12 +163,14 @@ module Burl
         # popup takes it.
         if @mode == Mode::Bell
           bell_click(px, py)
-        elsif in_footer_marked?(px, py)
-          @actions["goto-next-marked-line"].call
         elsif in_footer_changes?(px, py)
           @actions["toggle-changes"].call
         elsif in_footer_bell?(px, py)
           bell_footer_click!(px)
+        elsif in_footer_conflicts?(px, py)
+          # Plan 2052 S4: the conflicts chip walks to the next marked line
+          # until the Conflicts view (S7) is there to open.
+          @actions["goto-next-marked-line"].call
         else
           return false
         end
@@ -348,7 +330,7 @@ module Burl
         drag_status_text || sign_refusal_text || live_refusal_text || remark_act_hover_text || citation_hover_text || embed_follow_hover_text || unreadable_text || held_notice_text || serve_notice_text || serving_status_text || link_status_text ||
           spans_unreadable_text || tracing_notice_text || external_change_text || unreadable_note_text || Footer.file_details(
           file_zone_size ? File.basename(@db.path) : nil, file_zone_size, @note_count,
-          @queued_conflicts, @queued_write_conflicts, @remarked_lines, seen_footer_text)
+          @queued_conflicts, @remarked_lines, seen_footer_text)
       end
 
       # The size the file zone shows: the file's, or while it is not at its
@@ -763,11 +745,6 @@ module Burl
         changes_chip? ? [{Footer::CHANGES, changes_view?}] + chips : chips
       end
 
-      def footer_marked_text : String?
-        return nil unless @queued_write_conflicts > 0
-        Footer.marked_line_count(@queued_write_conflicts)
-      end
-
       # The trigger fired. It toggles rather than only opening, because
       # a menu button that cannot close its own menu is a menu button
       # people click twice; `#update_file_menu` ignores presses inside
@@ -801,9 +778,7 @@ module Burl
       # not the one that was asked for, on the same "the manifest cannot
       # disagree with the pixels" contract `@drawn_rows` keeps. The chip
       # is read now, after the draw, as it was.
-      def footer_drawn(file_text : String, save_text : String,
-                       marked : RaylibCompose::Rect?) : Nil
-        @footer_marked_bounds = marked.try(&.to_tuple)
+      def footer_drawn(file_text : String, save_text : String) : Nil
         @footer_file_text = file_text
         @footer_save_text = save_text
         @footer_chip = footer_read_only? ? Footer::READ_ONLY : mode_chip

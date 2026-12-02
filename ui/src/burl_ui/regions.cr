@@ -347,9 +347,9 @@ module Burl
         footer.file
         footer.save
         footer.chips
-        footer.marked
         footer.changes
         footer.bell
+        footer.conflicts
         footer.mode
         menu
         drawer

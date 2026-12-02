@@ -97,7 +97,7 @@ end
 
 describe "Burl::UI::SearchDrawer, the questions toggle" do
   it "is labelled questions, after tags" do
-    SQQ::ALL_KINDS.map { |k| Burl::UI::SearchDrawer.kind_label(k) }
+    Burl::UI::SearchDrawer::TOGGLE_KINDS.map { |k| Burl::UI::SearchDrawer.kind_label(k) }
       .should eq(["titles", "body", "tasks", "tags", "questions"])
   end
 

@@ -415,7 +415,8 @@ mouse, and its panel takes a few keys.
 *Left*, *Up*, *Right*, *Down*
 	In the conflicts panel, move to the previous or next conflict.
 *0*, *1*, *2*...
-	In a line conflict, take mine (0) or that numbered candidate.
+	On an unfolded conflict card, keep mine (0) or take that numbered
+	version. Escape folds the card.
 *Up*, *Down*, *Delete*
 	In the spelling dictionary, Up and Down move the highlight and Delete
 	forgets the highlighted word.

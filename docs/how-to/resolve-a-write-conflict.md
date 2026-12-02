@@ -10,9 +10,9 @@ footer on purpose:
 
 |  | reintegration conflicts | write conflicts |
 |---|---|---|
-| footer field | `N conflicts` | `N marked lines` |
+| footer | `N conflicts` in the file details | the blue `N conflicts` chip beside the bell |
 | when it arrives | draining a copy you published elsewhere ([Reintegrate a copy](reintegrate-a-copy.md)) | another writer — `burl-mcp`, a peer over the LAN, a second burl — changes a line while you have it open |
-| where you answer it | a modal reached from the menu (F10), one row at a time | a mark in the gutter of the note itself |
+| where you answer it | a modal reached from the menu (F10), one row at a time | a card that unfolds under the line, in the note itself |
 | how many sides | three: base, mine, theirs | two or more incoming versions, plus yours |
 
 If a page uses the word "conflict" for both without saying which, it will
@@ -31,19 +31,25 @@ idea why.
 ## What happens now
 
 Your note keeps **your** version of the line — nothing of yours is ever
-replaced automatically. A mark appears in the gutter beside it, and the
-footer's `N marked lines` field goes up by one. Nothing has been decided
-yet.
+replaced automatically. A mark appears in the gutter beside it: a bar and
+a small triangle. The note shows a notice at its top, "1 write conflict in
+this note", and the blue `N conflicts` chip beside the footer's bell counts
+every marked line in the file. Nothing has been decided yet.
 
-- **Hover the mark** to see both versions — yours and the one that
-  arrived — without committing to anything.
-- **Click the mark** to open a resolver anchored to that single line,
-  rather than a dialog over the whole note.
+- **Click the mark** to unfold a card under the line with every version
+  whole: yours, and each one that arrived. Unfolding decides nothing.
+- **The notice's ^ and v** move the caret to the previous or next marked
+  line in the note. On the last one, v goes back to the first, and the
+  notice says so. After the last answer it reads "All answered in this
+  note" until you leave the note.
+- **Click the footer chip** to go to the next marked line anywhere in the
+  file.
 - If more than one writer touched the same line before you got to it,
   the incoming versions are **numbered**, oldest first. Answering the
   line retires all of them at once — they were never separate decisions.
 - The mark **stays until you answer it**. It survives closing and
-  reopening the note, and closing and reopening burl.
+  reopening the note, and closing and reopening burl. It shows while you
+  read the note as well as while you edit it.
 
 In a markdown note the gutter is always there, 16 pixels wide, so every
 line has room for a mark. In a todo.txt note it is there while *What changed*
@@ -51,17 +57,19 @@ is on; in any other format it appears only when a line is marked.
 
 ## Answering one
 
-The resolver lists your version as row `0 mine` and each incoming version
-below it, numbered, each labeled `sent` or `saved`. Click a row, or press
-its digit, to choose it. `Esc` leaves the mark where it is.
+The card lists your version first, "mine - in the note now", with **Keep
+mine**. Each incoming version follows, labeled `sent` or `saved` with when
+it arrived, with **Take this** (or **Take 1**, **Take 2** when there are
+several). Click a button, or press `0` for yours or a version's digit.
+`Esc` folds the card and leaves the mark where it is.
 
-Choosing `0 mine` writes nothing — your text stands, and the incoming
-versions are discarded from burl's conflict table. Choosing a numbered
-row writes that incoming text over your line.
+Choosing **Keep mine** writes nothing — your text stands, and the incoming
+versions are discarded from burl's conflict table. Taking a version
+writes that incoming text over your line.
 
 The one thing worth knowing before you pick: **the incoming version
 lives only in burl's conflict table.** Your text is safe in the note
-either way, but if you choose `0 mine`, the other writer's version isn't filed
+either way, but if you choose **Keep mine**, the other writer's version isn't filed
 anywhere for later — it's gone, on the reasoning that the writer who sent
 it still has its own copy. Deciding between two versions is deciding
 which one to keep track of.
@@ -96,6 +104,6 @@ reintegration queue a drain leaves behind (see
 answers `count: 0` about this one, correctly and unhelpfully. That
 confusion is what #365 was filed off.
 
-Neither tool can answer a conflict, for the same reason the resolver
+Neither tool can answer a conflict, for the same reason the card
 above binds neither answer to `Enter`: both discard something somebody
 wrote. The decision stays with whoever is looking at the note.

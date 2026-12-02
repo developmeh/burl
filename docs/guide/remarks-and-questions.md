@@ -92,7 +92,7 @@ In a notebook with What changed off, the view says so and offers **Turn it on**.
 
 ## When another writer changes a line you have open
 
-If an assistant, a second burl window or a peer changes a line while you have it open, your text stays and a mark appears in the gutter beside the line; the footer shows "N marked lines". Hover the mark to see both versions and click it to choose **Keep mine** or **Take theirs**. The mark waits until you answer, even across restarts. Steps are in [Resolve a write conflict](../how-to/resolve-a-write-conflict.md).
+If an assistant, a second burl window or a peer changes a line while you have it open, your text stays and a mark appears in the gutter beside the line, in the editor and the reading view. A notice at the top of the note says how many lines in it have write conflicts, with arrows to step between them, and the blue "N conflicts" chip beside the footer's bell counts them across the notebook. Click the mark to unfold a card with every version in full, and choose **Keep mine** or **Take this**. The mark waits until you answer, even across restarts. Steps are in [Resolve a write conflict](../how-to/resolve-a-write-conflict.md).
 
 Importing a copy queues a different kind of conflict; see [Export, copies and sync](export-and-sync.md).
 
@@ -110,4 +110,4 @@ Importing a copy queues a different kind of conflict; see [Export, copies and sy
 - How do I get back to the list of updates after opening a note?
 - How do I find questions that are still waiting for an answer?
 - What is the mark in the gutter beside a line?
-- What do "marked lines" and "remarked lines" in the footer mean?
+- What do the "N conflicts" chip and "remarked lines" in the footer mean?

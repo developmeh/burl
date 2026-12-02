@@ -54,9 +54,9 @@ Click a result to open its note at that line, ready to edit. A question opens in
 
 Click **Save as view...** in the drawer. The search becomes a saved view in a band above the tree; it is stored in the notebook and goes with it. Click a view to run it, or expand it to see its filters. Searches you have not saved are listed under SEARCHES in the [context column](notebooks-and-tree.md#the-parts-of-the-window) until you remove them.
 
-## Walk through marked lines
+## Walk through write conflicts
 
-When another writer has changed a line you have open, the footer chip shows "N marked lines". Click it to jump to the next one. See [Remarks and questions](remarks-and-questions.md#when-another-writer-changes-a-line-you-have-open).
+When another writer has changed a line you have open, the blue "N conflicts" chip beside the footer's bell counts the marked lines in the notebook. Click it to jump to the next one. Inside a note, the notice at its top steps between them. See [Remarks and questions](remarks-and-questions.md#when-another-writer-changes-a-line-you-have-open).
 
 See also [keyboard shortcuts](keyboard.md) and [Tasks](tasks.md).
 

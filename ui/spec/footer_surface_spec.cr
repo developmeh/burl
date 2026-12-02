@@ -13,13 +13,12 @@ private class FakeHost
   include Burl::UI::FooterSurface::Host
 
   getter asked = [] of String
-  getter drawn : {String, String, RaylibCompose::Rect?}? = nil
+  getter drawn : {String, String}? = nil
   getter changes_rect : RaylibCompose::Rect? = nil
   getter changes_told = 0
   property save = "saved 14:32"
   property chips = [{"nav", true}, {"src", false}]
   property details = "scenario.burl - 1 KB"
-  property marked : String? = nil
   property read_only = false
   property mode_line : String? = nil
   getter mode_args : {Int32, Int32, Int32, Int32}? = nil
@@ -56,11 +55,6 @@ private class FakeHost
     @save_error
   end
 
-  def footer_marked_text : String?
-    @asked << "marked"
-    @marked
-  end
-
   def footer_mode_line(x : Int32, text_y : Int32, max_w : Int32, size : Int32) : String?
     @asked << "mode_line"
     @mode_args = {x, text_y, max_w, size}
@@ -71,10 +65,9 @@ private class FakeHost
     @asked << "menu_pressed"
   end
 
-  def footer_drawn(file_text : String, save_text : String,
-                   marked : RaylibCompose::Rect?) : Nil
+  def footer_drawn(file_text : String, save_text : String) : Nil
     @asked << "drawn"
-    @drawn = {file_text, save_text, marked}
+    @drawn = {file_text, save_text}
   end
 
   def footer_changes_drawn(rect : RaylibCompose::Rect?) : Nil
@@ -91,6 +84,14 @@ private class FakeHost
     @asked << "bell"
     @bell_args = {right, y, h}
     @bell_w.try { |w| right - w }
+  end
+
+  # Plan 2052 S4: the conflicts chip, on the bell's terms.
+  property conflict_w : Int32? = nil
+
+  def footer_conflict_chip(right : Int32, y : Int32, h : Int32) : Int32?
+    @asked << "conflicts"
+    @conflict_w.try { |w| right - w }
   end
 end
 
@@ -192,7 +193,7 @@ describe Burl::UI::FooterSurface do
     canvas = RecordingCanvas.new
     canvas.button_fires = true
     draw(host, canvas)
-    host.asked.should eq ["menu_pressed", "save", "save_error", "read_only", "chips", "bell", "mode_line", "details", "file_error", "marked", "drawn"]
+    host.asked.should eq ["menu_pressed", "save", "save_error", "read_only", "chips", "bell", "conflicts", "mode_line", "details", "file_error", "drawn"]
   end
 
   # Open 360 (note 257, R1c and A1): one grey chip replaces nav/src, and
@@ -216,31 +217,10 @@ describe Burl::UI::FooterSurface do
     host.asked.should_not contain "menu_pressed"
   end
 
-  it "reports what reached the framebuffer: the truncated text, and no marked zone when nothing is marked" do
+  it "reports what reached the framebuffer" do
     host = FakeHost.new
     draw(host)
-    host.drawn.should eq({"scenario.burl - 1 KB", "saved 14:32", nil})
-  end
-
-  it "records footer.marked over the count where it was drawn, and reports that rectangle" do
-    host = FakeHost.new
-    host.details = "a.burl - 1 marked line"
-    host.marked = "1 marked line"
-    calls = draw(host).calls
-    # "a.burl - " is 9 characters: 72 + 63.
-    calls.last.should eq "record footer.marked {135, 432, 91, 16}"
-    host.drawn.try(&.[2]).should eq RaylibCompose::Rect.new(135, 432, 91, 16)
-  end
-
-  it "records no footer.marked when truncation cut the count off" do
-    host = FakeHost.new
-    host.details = "a-very-long-file-name.burl - 1 marked line"
-    host.marked = "1 marked line"
-    # A 300px footer leaves the file zone 300-8-77-8-62-8-72 = 65px:
-    # nine characters, so the count cannot survive.
-    calls = draw(host, rect: RaylibCompose::Rect.new(0, 430, 300, 20)).calls
-    calls.none?(&.starts_with?("record footer.marked")).should be_true
-    host.drawn.try(&.[2]).should be_nil
+    host.drawn.should eq({"scenario.burl - 1 KB", "saved 14:32"})
   end
 
   # Plan 186 slice 9, ADR-0024 §10: while Decorate mode is up the host
@@ -256,7 +236,7 @@ describe Burl::UI::FooterSurface do
     # The host is handed the zone: x, the text baseline row, the room
     # before the chips less PAD, and the font size.
     host.mode_args.should eq({72, 433, 565, 14})
-    host.drawn.should eq({"Decorate   divider - click to bind it", "saved 14:32", nil})
+    host.drawn.should eq({"Decorate   divider - click to bind it", "saved 14:32"})
     host.asked.should_not contain "details"
   end
 
@@ -317,6 +297,20 @@ describe "Burl::UI::FooterSurface's changes chip" do
     host.details = "x" * 80
     draw(host)
     host.drawn.not_nil![0].size.should be <= (587 - 8 - 72) // 7
+  end
+
+  # Plan 2052 S4 (frame cl-1a-chip): the conflicts chip PAD left of the
+  # bell, recorded as footer.conflicts, and the file zone gives up its room
+  # to it, so the count is never what is cut.
+  it "asks for the conflicts chip PAD left of the bell, and the file zone stops short of it" do
+    host = FakeHost.new
+    host.bell_w = 50
+    host.conflict_w = 80
+    calls = draw(host).calls
+    calls.should contain "record footer.conflicts {499, 432, 80, 16}" # the bell at 587, less PAD
+    host.details = "x" * 80
+    draw(host)
+    host.drawn.not_nil![0].size.should be <= (499 - 8 - 72) // 7
   end
 
   # The control: no bell, no target, and the file zone keeps the chips'
