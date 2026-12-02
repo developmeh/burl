@@ -17,9 +17,11 @@
 # write that kept version as static HTML into docs/, which GitHub Pages
 # serves. The site changes only when someone cuts.
 #
-# The kept version is a notebook: it records who wrote each line, which
-# the pages do not. It is kept outside this repository and must never be
-# committed to it.
+# The kept version is site.burl in this repository, committed with the
+# pages it wrote (Paul, 2026-12-02), so the repository holds the fork the
+# site came from and its history. It is a notebook, so it shows more than
+# the pages do: the names and public keys of the machines that sign the
+# home notebook, and which program on which host wrote each line and when.
 #
 # Needs burl-backend (1.80.2 or newer), sqlite3 and jq on PATH.
 set -euo pipefail
@@ -29,7 +31,7 @@ notebook=${SITE_NOTEBOOK:-$HOME/repos/burl/burl.burl}
 # The note titled "burl" under the site plan. A stable id, so it survives
 # the note being moved or renamed.
 root=${SITE_ROOT:-01a2376cb5237c078b5fe944e887a958}
-kept=${SITE_PUBLISHED:-${XDG_STATE_HOME:-$HOME/.local/state}/burl-site/published.burl}
+kept=${SITE_PUBLISHED:-$here/site.burl}
 # The site's own domain, written to docs/CNAME for GitHub Pages. Its DNS
 # must point at GitHub Pages before this is changed.
 domain=${SITE_DOMAIN:-burl.developmeh.com}
@@ -64,7 +66,6 @@ case "$mode" in ""|--commit|--push|--cut|--status) ;; *) fail "unknown argument:
 for tool in burl-backend sqlite3 jq; do
   command -v "$tool" >/dev/null || fail "$tool is not on PATH"
 done
-case "$kept" in "$here"/*) fail "SITE_PUBLISHED ($kept) is inside this repository; keep it outside" ;; esac
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -107,11 +108,12 @@ if [ "$mode" = "--cut" ]; then
   guidance=$(ro "$work/site.burl" "SELECT count(*) FROM guidance_blocks;")
   [ "$guidance" = 0 ] || fail "the fork carries $guidance line(s) of guidance, nothing was kept"
 
-  # 3. Keep it, and the one before it.
+  # 3. Keep it, as one file with nothing left beside it. Earlier versions
+  #    are in this repository's history.
+  sqlite3 "$work/site.burl" "PRAGMA journal_mode = DELETE;" > /dev/null
   mkdir -p "$(dirname "$kept")"
-  [ ! -f "$kept" ] || mv -f "$kept" "${kept%.burl}.previous.burl"
   rm -f "$kept-shm" "$kept-wal"
-  mv "$work/site.burl" "$kept"
+  mv -f "$work/site.burl" "$kept"
   date -u +%Y-%m-%dT%H:%M:%SZ > "$kept.cut"
   echo "publish: cut a version of $(wc -l < "$work/fork.ids") note(s) from note $root, kept at $kept"
   echo "publish: the site is unchanged until you run ./publish.sh --push"
@@ -120,6 +122,8 @@ fi
 
 [ -f "$kept" ] || fail "no kept version at $kept; run ./publish.sh --cut first"
 cut_at=$(cat "$kept.cut" 2>/dev/null || echo "an unrecorded time")
+# Read from a copy, so nothing is written beside the kept file.
+cp "$kept" "$work/kept.burl"
 
 if [ "$mode" = "--status" ]; then
   home_ids
@@ -127,7 +131,7 @@ if [ "$mode" = "--status" ]; then
   # One line per note: stable id, title, and a hash of title and body.
   row="stable_id, replace(title, '|', '/'), hex(sha3(title || char(0) || body))"
   ro "$notebook" "SELECT $row FROM notes WHERE stable_id IN ($ids) ORDER BY 1;" > "$work/now"
-  ro "$kept" "SELECT $row FROM notes ORDER BY 1;" > "$work/then"
+  ro "$work/kept.burl" "SELECT $row FROM notes ORDER BY 1;" > "$work/then"
   echo "publish: the kept version was cut at $cut_at and holds $(wc -l < "$work/then") note(s)"
   changed=0
   while IFS='|' read -r sid title _; do
@@ -146,12 +150,12 @@ fi
 
 # 4. burl writes the pages, from the kept version. Checked again here:
 #    this file is what gets published, whenever it was cut.
-guidance=$(ro "$kept" "SELECT count(*) FROM guidance_blocks;")
+guidance=$(ro "$work/kept.burl" "SELECT count(*) FROM guidance_blocks;")
 [ "$guidance" = 0 ] || fail "the kept version carries $guidance line(s) of guidance, nothing was published"
-cp "$kept" "$work/site.burl"
+cp "$work/kept.burl" "$work/site.burl"
 burl-backend publish-html "$work/site.burl" "$work/out" > "$work/publish.out" 2>&1 \
   || { cat "$work/publish.out" >&2; fail "publish-html failed"; }
-notes=$(ro "$kept" "SELECT count(*) FROM notes;")
+notes=$(ro "$work/kept.burl" "SELECT count(*) FROM notes;")
 pages=$(find "$work/out/notes" -maxdepth 1 -name '*.html' | wc -l)
 [ "$pages" = "$notes" ] || fail "$notes note(s) in the kept version but $pages page(s) written"
 
@@ -161,7 +165,7 @@ pages=$(find "$work/out/notes" -maxdepth 1 -name '*.html' | wc -l)
 #    copied over the list: its "index" link and its title line are dropped
 #    (the body opens with its own heading), and its links, which were
 #    written relative to notes/, are pointed there.
-root_id=$(ro "$kept" "SELECT id FROM notes WHERE stable_id = '$root';")
+root_id=$(ro "$work/kept.burl" "SELECT id FROM notes WHERE stable_id = '$root';")
 [ -n "$root_id" ] || fail "the kept version has no note with stable id $root"
 root_page=$(find "$work/out/notes" -maxdepth 1 -name "$root_id-*.html")
 [ -f "$root_page" ] || fail "no page for the root note (id $root_id) in the published folder"
@@ -180,12 +184,10 @@ echo "publish: wrote $notes page(s) to $here/docs from the version cut at $cut_a
 
 [ -n "$mode" ] || exit 0
 cd "$here"
-if git ls-files --error-unmatch -- '*.burl' >/dev/null 2>&1; then
-  fail "a .burl file is tracked in this repository; a notebook must never be committed here"
-fi
 git add -A docs
+case "$kept" in "$here"/*) git add -- "$kept" "$kept.cut" ;; esac
 if git diff --cached --quiet; then
-  echo "publish: docs/ is unchanged, nothing to commit"
+  echo "publish: nothing changed, nothing to commit"
 else
   git commit -q -m "Publish the site from the version cut at $cut_at ($notes page(s))"
   echo "publish: committed $(git rev-parse --short HEAD)"

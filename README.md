@@ -14,7 +14,9 @@ The site's notes move ahead of the site as work is done, so the site is not buil
 
 `--status` says when the kept version was cut and names each note that has changed in the notebook since. `--cut` forks the site's notes out of the notebook as they are now, checks the fork, and keeps it in place of the last one; the site does not change yet. `--push` has burl write the kept version into `docs/`, commits and pushes. `./publish.sh` alone writes `docs/` and commits nothing, so you can open `docs/index.html` in a browser first, and `--commit` commits without pushing.
 
-The kept version is at `~/.local/state/burl-site/published.burl`, with the one before it beside it as `published.previous.burl`. It is a notebook, so it records who wrote each line, which the pages do not. It is kept outside this repository on purpose, and `publish.sh` stops if a `.burl` file is tracked here.
+The kept version is `site.burl` in this repository, committed with the pages it wrote. It is the site's release checkpoint: the repository's history has every version the site was published from, and `burl site.burl` opens the one that is live. Earlier versions come back with `git`.
+
+`site.burl` is a notebook, so it shows more than the pages do: the names and public keys of the machines that sign the home notebook, and which program on which host wrote each line and when. It holds no other note, no guidance and no private key.
 
 It needs `burl-backend` 1.80.2 or newer, `sqlite3` and `jq`. `sync-guide.sh` also needs `burl-mcp`, `perl` and `git`.
 
@@ -24,7 +26,7 @@ Four settings, each an environment variable:
 |---|---|---|
 | `SITE_NOTEBOOK` | The notebook the site's notes are in | `~/repos/burl/burl.burl` |
 | `SITE_ROOT` | The stable id of the site's top note. Its page becomes the front page | the note titled *burl* under the site plan |
-| `SITE_PUBLISHED` | Where the kept version is | `~/.local/state/burl-site/published.burl` |
+| `SITE_PUBLISHED` | Where the kept version is | `site.burl`, in this repository |
 | `SITE_DOMAIN` | The site's own domain, written to `docs/CNAME` | `burl.developmeh.com` |
 
 The site is served at `https://burl.developmeh.com/`. Change `SITE_DOMAIN` only after the new domain's DNS points at GitHub Pages: a `CNAME` file naming a domain that does not answer takes the site down.
