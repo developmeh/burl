@@ -1,5 +1,6 @@
 require "./app"
 require "./app_action_rescue"
+require "./app_action_input"
 require "./app_next_action"
 require "./app_key_input"
 require "./app_inline_field"
