@@ -36,6 +36,16 @@ module Burl
       # A scenario cannot move the mouse: `stamp-pointer:x:y` (and
       # `stamp-hover:N`) rest the pointer there for every frame after.
       @stamp_pointer_pinned : {Int32, Int32}? = nil
+      # The ghost this frame, for the render rules (`stamp_ghost`): "<shader>
+      # drawn", "<shader> waiting", or nil with no drag.
+      @stamp_ghost_drawn : String? = nil
+
+      # A new frame's draw: no ghost has drawn yet. This file is the ivar's
+      # one writer (burl-seams); `#draw_page_stamps` calls it, so a frame
+      # that never reaches `#draw_stamp_ghost` reports none.
+      protected def forget_stamp_ghost_drawn! : Nil
+        @stamp_ghost_drawn = nil
+      end
 
       # Rests a scenario's pointer at (`x`, `y`) for every frame after.
       def pin_stamp_pointer!(x : Int32, y : Int32) : Nil
@@ -161,14 +171,19 @@ module Burl
       end
 
       # The sticker following the pointer, over everything in the body.
+      # Its amber dashes go with it: a sticker whose shader is not enabled
+      # draws nothing, so its ghost draws nothing either (review 2045 item
+      # 1 A). A drag can outlive the trust it started under.
       private def draw_stamp_ghost : Nil
+        @stamp_ghost_drawn = nil
         drag = @stamp_drag || return
         mx, my = stamp_pointer
         side = drag.size_cells * ROW_HEIGHT
         x, y = mx - drag.grab_x, my - drag.grab_y
-        paint_stamp(drag.shader, drag.image_hash, drag.caption, "drag:#{drag.shader}:#{drag.image_hash}:#{drag.animation}",
+        drew = paint_stamp(drag.shader, drag.image_hash, drag.caption, "drag:#{drag.shader}:#{drag.image_hash}:#{drag.animation}",
           drag.animation, x, y, side, drag.starter)
-        draw_stamp_dashes(x, y, side)
+        @stamp_ghost_drawn = "#{drag.shader} #{drew ? "drawn" : "waiting"}"
+        draw_stamp_dashes(x, y, side) if drew
       end
 
       private def draw_stamp_dashes(x : Int32, y : Int32, side : Int32) : Nil

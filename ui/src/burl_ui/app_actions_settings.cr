@@ -69,9 +69,12 @@ module Burl
           # -- it was here because a trust boundary whose only door opens
           # one way is not a boundary, and the entry cost a line. Ticket
           # #128 gave it, and `"reoffer-shaders"` beside it, the settings
-          # panel's shader row (`app_settings.cr`); which is also why
-          # `"trust-shaders"` still has exactly one surface, the strip.
-          # See `app_shader_offer.cr`.
+          # panel's shader row (`app_settings.cr`). `"trust-shaders"` was
+          # the strip's alone until review 2045 item 2 A (Paul,
+          # 2026-12-01; ADR-0023 section 5, amended) gave it the row's
+          # Enable too, always with the warning line under it.
+          # `"reoffer-shaders"` no longer has a button there, and stays as
+          # an action. See `app_shader_offer.cr`.
           "trust-shaders"        => -> { trust_shaders! },
           "dismiss-shader-offer" => -> { dismiss_shader_offer! },
           "reoffer-shaders"      => -> { reoffer_shaders! },

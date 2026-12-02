@@ -1,0 +1,5 @@
+# Review 2045 item 3 B: the sticker the divider is bound to stays listed, and chosen.
+mode DecorateBind
+bind_rows none (undecorated), fire
+bind_selected 1
+binding divider fire

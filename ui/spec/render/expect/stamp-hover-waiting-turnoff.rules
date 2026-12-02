@@ -1,0 +1,4 @@
+# Review 2045 item 1 A (Paul, 2026-12-01): shaders off, a waiting sticker hovered shows no outline and no x.
+mode Tree
+stamps fire waiting
+stamp_hover none

@@ -40,8 +40,11 @@ module Burl
 
       # A new shader's first source: the uniforms burl hands a region
       # (ADR-0023 §3) and a fragment that draws the region as it was.
+      # It says it is for edges, since "+ new shader" is on an edge's bind
+      # panel (review 2045 item 3 B); its author can change the line.
       SHADER_STARTER = <<-GLSL
         #version 330
+        // burl: for edges
         in vec2 fragTexCoord;
         in vec4 fragColor;
         uniform vec2 resolution;   // the region's own rectangle

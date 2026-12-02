@@ -1,0 +1,11 @@
+# REVIEW 1947 B: edge-fire reaches 64 px past the divider, the footer rule and the CONTEXT rule, behind the text.
+mode Tree
+# Each edge is its line, then its band declared at its full reach, 64 px
+# either side of the line (131 px across).
+region divider 379 0 2 780
+region divider 314 0 131 780
+region context.rule 1059 0 1 780
+region context.rule 994 0 131 780
+region footer.rule 0 780 1280 1
+region footer.rule 0 715 1280 131
+forced_repaints >0

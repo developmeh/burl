@@ -22,18 +22,32 @@ module Burl
       STAMP_X_LINE  = Raylib::Color.new(r: 0x83, g: 0x83, b: 0x83, a: 0xFF)
       STAMP_X_LABEL = Raylib::Color.new(r: 0x68, g: 0x68, b: 0x68, a: 0xFF)
 
+      # The hovered sticker's shader when its outline and x drew this frame,
+      # for the render rules (`stamp_hover`); nil when none did.
+      @stamp_hover_drawn : String? = nil
+
+      # A new frame's draw: no hover has drawn yet. This file is the
+      # ivar's one writer (burl-seams); `#draw_page_stamps` calls it.
+      protected def forget_stamp_hover_drawn! : Nil
+        @stamp_hover_drawn = nil
+      end
+
       # The x's rectangle for a sticker drawn at (`x`, `y`) with side `side`.
       private def stamp_x_rect(x : Int32, y : Int32, side : Int32) : {Int32, Int32, Int32, Int32}
         {x + side - STAMP_X_SIZE // 2, y - STAMP_X_SIZE // 2, STAMP_X_SIZE, STAMP_X_SIZE}
       end
 
-      # The sticker the pointer is on, with its rectangle, or nil.
+      # The sticker the pointer is on, with its rectangle, or nil. Only a
+      # sticker that drew counts: one waiting for Enable shaders is not on
+      # screen, so it is never hovered, pressed or grabbed (review 2045
+      # item 1 A).
       private def hovered_stamp : {Burl::Stamps::Stamp, Int32, Int32, Int32}?
         return unless page_stamps_shown? && @stamp_panel.nil? && @stamp_drag.nil?
         mx, my = stamp_pointer
         return unless StampDrop.in?(stamp_page_rect, mx, my)
         found = nil.as({Burl::Stamps::Stamp, Int32, Int32, Int32}?)
         live_stamps.each do |stamp|
+          next unless @stamp_lineages_drawn.includes?(stamp.lineage)
           x, y, side = stamp_screen_rect(stamp)
           over = mx >= x && mx < x + side && my >= y && my < y + side
           over ||= StampPanelLayout.in?(stamp_x_rect(x, y, side), mx, my)
@@ -43,7 +57,8 @@ module Burl
       end
 
       private def draw_stamp_hover : Nil
-        _, x, y, side = hovered_stamp || return
+        stamp, x, y, side = hovered_stamp || return
+        @stamp_hover_drawn = stamp.shader
         draw_thin_outline(x - 1, y - 1, side + 2, side + 2, STAMP_HOVER)
         draw_thin_outline(x, y, side, side, STAMP_HOVER)
         rx, ry, w, h = stamp_x_rect(x, y, side)

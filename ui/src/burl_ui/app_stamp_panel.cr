@@ -6,6 +6,7 @@ require "./stamp_panel"
 require "./stamp_button"
 require "./stamp_panel_layout"
 require "./sticker_shaders"
+require "./shader_pragmas"
 require "./app_stamp_pictures"
 require "./caption_fit"
 require "./sticker_pictures"
@@ -111,8 +112,19 @@ module Burl
       # code and not the file's). Placing a starter copies it into the file.
       # Then burl's picture stickers, and last the pictures this file's
       # stickers have used (PICTURE-REOPEN), just before "+ picture".
+      #
+      # Of the file's shaders, only those made for stickers and those that
+      # say nothing about what they are for (review 2045 item 3 B;
+      # `ShaderPragmas`): an edge shader such as `drift`, which declares
+      # `for edges`, is not offered as a sticker. Asked before
+      # `#icon_shader`, so an edge shader is not compiled to be left out.
       private def stamp_choices : Array(StampPanel::Choice)
-        names = shader_icons_enabled? ? @shader_sources.keys.select { |name| icon_shader(name) } : [] of String
+        names = if shader_icons_enabled?
+                  @shader_sources.select { |_, source| ShaderPragmas.offered?(source, ShaderPragmas::STICKERS) }
+                    .keys.select { |name| icon_shader(name) }
+                else
+                  [] of String
+                end
         own = StickerShaders::ALL.keys.select { |name| names.includes?(name) }
         files = (own + (names - own).sort!).map { |name| stamp_choice(name, false) }
         starters = StickerShaders::ALL.compact_map { |name, source| sticker_starter_choice(name, source) }

@@ -668,6 +668,14 @@ format-richtext-round-trip	expand-all,down,down,down,down,set-format-plain,set-f
 # through the very same App#build_actions entries these scenarios use.
 settings-open	settings
 settings-open-solarized-light	theme-next,settings
+# Review 2045 item 2 A (Paul, 2026-12-01): Settings' shader row offers
+# Enable, with the warning line under it, in both untrusted states (the
+# strip up, and after Not now); once enabled it is today's row, Turn off
+# and no warning line. Enable is the strip's own trust-shaders.
+settings-shaders-untrusted	stamp-stickers,shader-feature-untrusted,settings	4	1280x800
+settings-shaders-notnow	stamp-stickers,shader-feature-untrusted,dismiss-shader-offer,settings	4	1280x800
+settings-shaders-trusted	stamp-stickers,shader-feature-on,settings	4	1280x800
+settings-shaders-enabled-here	stamp-stickers,shader-feature-untrusted,dismiss-shader-offer,settings,trust-shaders	4	1280x800
 settings-font-increased	settings,font-increase,font-increase
 
 # Settings expansion (this item): three rows with real backing, built
@@ -7518,6 +7526,20 @@ decorate-no-shaders-commit	expand-all,down,decorate,decorate-pointer:383:300,dec
 # ...and with "none" chosen Bind is greyed: a commit there writes nothing and
 # the panel stays, as DM8 had it.
 decorate-no-shaders-none	expand-all,down,decorate,decorate-pointer:383:300,decorate-pick,bind-up,bind-commit	4	1280x800
+# Review 2045 item 3 B (Paul, 2026-12-01): a shader says what it is for in a
+# "// burl: for" line, and each picker offers its own use plus the shaders
+# that say nothing. A file whose only shaders are burl's stickers offers an
+# edge none of them: the panel is decorate-no-shaders' (none, then the
+# starter drift, chosen).
+decorate-edge-stickers-only	stamp-stickers,shader-feature-on,expand-all,down,decorate,decorate-pointer:383:300,decorate-pick	4	1280x800
+# ...but an edge already bound to a sticker keeps it listed, so the binding
+# is shown and not read as "none" (seed: the divider bound to fire).
+decorate-edge-bound-sticker	stamp-stickers,shader-feature-on,expand-all,down,decorate,decorate-pointer:383:300,decorate-pick	4	1280x800
+# ...and a shader that says nothing is still offered to an edge (seed: a
+# copy of fire without its for line, named old-fire).
+decorate-edge-undeclared	stamp-stickers,shader-feature-on,expand-all,down,decorate,decorate-pointer:383:300,decorate-pick	4	1280x800
+# The other way: drift, which says it is for edges, is not a sticker tile.
+stamp-panel-no-edge-shaders	edge-shader:drift,stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-open	60	1280x800
 # DM9: Esc leaves; the frame must be DM0's (transclusion-embed-kinds-a).
 decorate-left	expand-all,down,decorate,decorate-pointer:383:300,decorate-climb,escape	4	1280x800
 # You pick what you see (§10): at (190,340) drawer.filter is under
@@ -8910,6 +8932,13 @@ edge-bind-panel	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280
 edge-bind-panel-mode	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
 edge-bind-other-panel	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
 edge-header-rule	edge-shader:drift,shader-feature-on,expand-all,down	30	1280x800
+# REVIEW 1947 B (Paul, 2026-11-28): a shader declaring "// burl: reach N"
+# paints N px past its line on both sides, behind each pane's text:
+# edge-fire (reach 64) on the divider, the footer rule and the CONTEXT rule,
+# with the tree's text, the breadcrumb and the footer's words drawn over it.
+# The competing order, the band painted over the panes as the beta did,
+# would put fire over that text, and this golden goes red.
+edge-reach-fire	shader-feature-on,expand-all,down	30	1280x800
 
 # Plan 1857 PREVIEWCASCADE: the bind panel previews on a panel border. Picking `panel` and selecting
 # drift bends the bind panel's own border (the one panel border on screen) before Bind; picking
@@ -8972,6 +9001,16 @@ stamp-hover-x	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2
 stamp-removed	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-place:fire:176:40:perpetual:4,frame:4,stamp-hover:0,frame:44,stamp-remove	90	1280x800
 stamp-moved	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-place:fire:176:40:perpetual:4,frame:4,stamp-hover:0,stamp-grab,stamp-pointer:800:400,stamp-release	30	1280x800
 stamp-move-off-page	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-place:fire:176:40:perpetual:4,frame:4,stamp-hover:0,stamp-grab,stamp-pointer:200:300,stamp-release	30	1280x800
+# Review 2045 item 1 A (Paul, 2026-12-01): with shaders off a shader sticker
+# shows nothing at all -- no hover outline or x, no press, no drag -- in each
+# state "off" can mean: never enabled, Not now, and Settings' Turn off. The
+# trusted control is stamp-hover-x. A drag that outlives its trust loses its
+# ghost and its dashes; stamp-move-ghost is that one's trusted control.
+stamp-hover-waiting-never	stamp-stickers,shader-feature-untrusted,expand-all,down,down,down,frame:2,stamp-place:fire:176:40:perpetual:4,frame:4,stamp-hover:0	30	1280x800
+stamp-hover-waiting-notnow	stamp-stickers,shader-feature-untrusted,dismiss-shader-offer,expand-all,down,down,down,frame:2,stamp-place:fire:176:40:perpetual:4,frame:4,stamp-hover:0	30	1280x800
+stamp-hover-waiting-turnoff	stamp-stickers,shader-feature-on,untrust-shaders,expand-all,down,down,down,frame:2,stamp-place:fire:176:40:perpetual:4,frame:4,stamp-hover:0	30	1280x800
+stamp-move-ghost	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-place:fire:176:40:perpetual:4,frame:4,stamp-hover:0,stamp-grab,stamp-pointer:600:300	30	1280x800
+stamp-move-ghost-untrusted	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-place:fire:176:40:perpetual:4,frame:4,stamp-hover:0,stamp-grab,untrust-shaders,stamp-pointer:600:300	30	1280x800
 # The editor view draws the same spot.
 stamp-editor	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-place:fire:176:40:perpetual:4,edit-body	40	1280x800
 # The panel: open, and cancelled after 30 frames of tiles running.
@@ -8991,6 +9030,8 @@ stamp-starters-placed	shader-feature-untrusted,expand-all,down,down,down,frame:2
 # the panel reopened keeps fire's tile, running burl's own; a second Place
 # pins a second fire. An edited fire in the file has a still tile, and
 # Place pins it, waiting.
+# Dragged, it waits too, so neither it nor its amber dashes draw (review
+# 2045 item 1 A).
 stamp-starters-reopen	shader-feature-untrusted,expand-all,down,down,down,frame:2,stamp-open,stamp-tile:1,stamp-place-now,stamp-open,stamp-tile:1	60	1280x800
 stamp-starters-twice	shader-feature-untrusted,expand-all,down,down,down,frame:2,stamp-open,stamp-tile:1,stamp-place-now,stamp-open,stamp-tile:1,stamp-place-now	30	1280x800
 stamp-starters-edited	stamp-sticker-edited:fire,shader-feature-untrusted,expand-all,down,down,down,frame:2,stamp-open,stamp-tile:1	60	1280x800

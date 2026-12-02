@@ -61,13 +61,14 @@ settings_scroll 0 13 31
 # dormant are stated again. Both halves of what that row says are
 # invisible to a golden's pixels. The sentence, because "No shaders in
 # this file" and "2 shaders, not enabled" are a few pixels apart in a
-# diff and opposite claims about the file. And the button, because
-# `none` is the security property: trust is granted in front of the offer
-# strip's warning and nowhere else, so an "Enable" button appearing in
-# this panel would be a regression a pixel comparison would happily bless
-# as an intended new golden.
+# diff and opposite claims about the file. And the button: a file with no
+# shaders has none. Since review 2045 item 2 A an untrusted file's row
+# offers Enable, and only ever with the warning line under it; the
+# settings-shaders-* frames assert that pairing. Here the warning row is
+# absent, so this panel is the same 31 rows it was.
 settings_shaders No shaders in this file
 settings_shader_button none
+settings_shader_warning none
 
 # The panel's own rectangle, on `settings-narrow-tree`'s reasoning
 # (#174): the "nothing outside the declared regions" invariant reads

@@ -1497,6 +1497,11 @@ module Burl
       # here lands inside `drawer` -- the region the manifest declares on
       # the same predicate.
       def draw_search_drawer : Nil
+        # The first of the strips between the panes and the footer, so the
+        # strips' part of a reaching footer band is painted here, open or
+        # not (REVIEW 1947 B, app_edge_band.cr). A strip that fills itself,
+        # the drawer or an offer, covers it, as a panel does.
+        paint_reach_bands_in(reach_panes[:strips])
         return unless @search_open
         x, y, w, h = search_drawer_bounds
         Raylib.draw_rectangle(x, y, w, h, Palette.background)

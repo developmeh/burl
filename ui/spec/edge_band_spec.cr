@@ -88,6 +88,45 @@ describe Burl::UI::EdgeBand do
     end
   end
 
+  # REVIEW 1947 B: `// burl: reach N` grows the band on both sides.
+  describe ".rect with reach" do
+    it "is the 3 px band exactly with no reach" do
+      Band.rect(379, 0, 1, 780, 0).should eq(Band.rect(379, 0, 1, 780))
+      Band.rect(0, 780, 1280, 1, 0).should eq(Band.rect(0, 780, 1280, 1))
+    end
+
+    it "grows the divider and the footer rule by the reach on both sides, as burl-13 measured at 64" do
+      Band.rect(379, 0, 1, 780, 64).should eq({314, 0, 131, 780})
+      Band.rect(0, 780, 1280, 1, 64).should eq({0, 715, 1280, 131})
+    end
+
+    it "keeps the line at the middle of the grown band" do
+      x, _, w, _ = Band.rect(500, 0, 1, 10, 40)
+      (x + w // 2).should eq(500)
+    end
+  end
+
+  describe ".intersect and .subtract" do
+    it "intersects two rectangles, or answers nil when they only touch" do
+      Band.intersect({0, 0, 10, 10}, {5, 5, 10, 10}).should eq({5, 5, 5, 5})
+      Band.intersect({0, 0, 10, 10}, {10, 0, 5, 5}).should be_nil
+    end
+
+    it "cuts a band's core out of a pane's piece of it, leaving pieces that do not overlap" do
+      # The divider's reach in the tree column: the core's two columns
+      # inside the column are cut off its right side.
+      Band.subtract({314, 0, 66, 752}, {378, 0, 3, 780}).should eq([{314, 0, 64, 752}])
+      # A hole in the middle leaves four pieces that cover the rest exactly.
+      pieces = Band.subtract({0, 0, 10, 10}, {4, 4, 2, 2})
+      pieces.sum { |(_, _, w, h)| w * h }.should eq(100 - 4)
+      pieces.each_combination(2) { |(a, b)| Band.intersect(a, b).should be_nil }
+    end
+
+    it "leaves a rectangle the hole misses whole" do
+      Band.subtract({0, 0, 10, 10}, {20, 20, 2, 2}).should eq([{0, 0, 10, 10}])
+    end
+  end
+
   describe "::DRIFT" do
     it "is a GLSL 330 program that reads time, so it animates" do
       Band::DRIFT.should start_with("#version 330")
