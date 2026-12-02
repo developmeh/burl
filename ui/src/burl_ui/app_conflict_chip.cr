@@ -14,9 +14,7 @@ module Burl
     # never replaces it. It is absent at 0.
     #
     # Drawn by the host, as the bell is, in the conflict blue of the
-    # gutter mark. A press walks to the next marked line in the file
-    # (`#goto_next_marked_line!`, #457) until the Conflicts view lands
-    # (S7), when it opens that view instead.
+    # gutter mark. A press opens the Conflicts view (S7, below).
     class App
       CONFLICT_CHIP_PAD = 6
 
@@ -52,6 +50,54 @@ module Burl
       def in_footer_conflicts?(px : Int32, py : Int32) : Bool
         x, y, w, h = footer_conflict_chip_bounds || return false
         px >= x && px < x + w && py >= y && py < y + h
+      end
+
+      # --- the Conflicts view (plan 2052 S7) ----------------------------
+      #
+      # The built-in view is the search `kind:conflicts` alone (REVIEW 2055
+      # item 2): one block per conflicted line with its context, notes
+      # newest first, under "24 lines in 8 notes - newest first". It is a
+      # held reference rather than a note, so it is in every file without
+      # writing one, and SEARCHES lists it while it is held. The chip opens
+      # it.
+      #
+      # It re-runs when the conflict queue moves, not only when a note does
+      # (`#refresh_conflict_views!`), so an answer or a newly queued line
+      # shows in an open view without a write to any note.
+
+      @conflicts_view : VirtualNote::Reference? = nil
+      # What the queue looked like at the last refresh: the row count, the
+      # newest row, and the latest answer. Any queue or answer moves it.
+      @write_conflicts_signature = ""
+
+      def open_conflicts_view! : Nil
+        ref = @conflicts_view
+        if ref && @references.includes?(ref)
+          ref.refresh!(@db.db)
+        else
+          query = Burl::Search::Query.new(kinds: [Burl::Search::Kind::Conflicts])
+          ref = VirtualNote::Reference.open(VirtualNote::SearchSource.new(query), @db.db)
+          @references << ref
+          @conflicts_view = ref
+        end
+        show_reference!(ref)
+      end
+
+      # Re-runs every held reference whose query asks for conflicts, when
+      # the queue has moved since the last time. Called from
+      # `#refresh_body_conflicts!`, which runs wherever the queue can move:
+      # a load, an outside write, our own flush, and our own answer.
+      def refresh_conflict_views! : Nil
+        signature = @db.db.query_one(
+          "SELECT count(*) || ':' || coalesce(max(id), 0) || ':' || coalesce(max(resolved_at), '') FROM write_conflicts",
+          as: String)
+        return if signature == @write_conflicts_signature
+        @write_conflicts_signature = signature
+        @references.each do |ref|
+          source = ref.source
+          next unless source.is_a?(VirtualNote::SearchSource) && source.query.kinds.includes?(Burl::Search::Kind::Conflicts)
+          ref.refresh!(@db.db)
+        end
       end
     end
   end

@@ -1,0 +1,4 @@
+write_conflict_card false
+# Plan 2052 S7: opened while empty, then a write queued a conflict and
+# changed no note. The view re-ran on the queue and shows the line.
+body_drawn 1 line in 1 note -\nnewest first\nWelcome\n1:mine at the desk

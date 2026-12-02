@@ -128,6 +128,11 @@ module Burl
       WriteConflicts.lines_by_note(@db)
     end
 
+    # When each note's newest unanswered write conflict arrived.
+    def write_conflict_newest : Hash(Int64, String)
+      WriteConflicts.newest_by_note(@db)
+    end
+
     private def totals_from(sql : String, arg : String,
                             include_archived : Bool) : SearchTotals
       live = 0

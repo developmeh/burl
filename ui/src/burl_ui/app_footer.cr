@@ -168,9 +168,8 @@ module Burl
         elsif in_footer_bell?(px, py)
           bell_footer_click!(px)
         elsif in_footer_conflicts?(px, py)
-          # Plan 2052 S4: the conflicts chip walks to the next marked line
-          # until the Conflicts view (S7) is there to open.
-          @actions["goto-next-marked-line"].call
+          # Plan 2052 S7: the conflicts chip opens the Conflicts view.
+          @actions["open-conflicts"].call
         else
           return false
         end

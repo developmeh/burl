@@ -990,6 +990,14 @@ module Burl
           @kinds.includes?(Kind::Conflicts)
       end
 
+      # The Conflicts view's query (plan 2052 S7): the conflicts kind and
+      # nothing else -- no text, no chips. Its document says how many lines
+      # owe an answer rather than what was searched for, lists the notes
+      # newest conflict first, and has its own empty state.
+      def conflicts_only? : Bool
+        @kinds == [Kind::Conflicts] && @text.blank? && terms.empty?
+      end
+
       # Is there a text predicate at all, or is this chips-only?
       def text? : Bool
         !@text.blank?
