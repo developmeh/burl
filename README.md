@@ -2,7 +2,7 @@
 
 This repository holds the website for [burl](https://git.sr.ht/~ninjapanzer/burl), a desktop notebook, and the script that publishes it. It is for whoever edits or publishes the site. burl's own source is on sourcehut, at the link above.
 
-The site's pages are not written here. They are notes in burl's project notebook, and burl writes them out as HTML. `docs/` is that output, and GitHub Pages serves it.
+The site's pages are not written here. They are notes in burl's project notebook. `site.burl` is a fork of those notes, `docs/` is that fork written out as HTML by burl, and GitHub Pages serves `docs/`.
 
 ## Publish
 
@@ -15,6 +15,8 @@ The site's notes move ahead of the site as work is done, so the site is not buil
 `--status` says when the kept version was cut and names each note that has changed in the notebook since. `--cut` forks the site's notes out of the notebook as they are now, checks the fork, and keeps it in place of the last one; the site does not change yet. `--push` has burl write the kept version into `docs/`, commits and pushes. `./publish.sh` alone writes `docs/` and commits nothing, so you can open `docs/index.html` in a browser first, and `--commit` commits without pushing.
 
 The kept version is `site.burl` in this repository, committed with the pages it wrote. It is the site's release checkpoint: the repository's history has every version the site was published from, and `burl site.burl` opens the one that is live. Earlier versions come back with `git`.
+
+`site.burl.cut` beside it is one line of text: the time of the cut. `--status` prints it and a publish puts it in its commit message.
 
 `site.burl` is a notebook, so it shows more than the pages do: the names and public keys of the machines that sign the home notebook, and which program on which host wrote each line and when. It holds no other note, no guidance and no private key.
 
@@ -59,4 +61,4 @@ The notebook the site comes from also holds plans and working notes that are not
 
 ## The front page
 
-burl's `publish-html` writes `index.html` as a list of the notes it published. A site wants its top note there. Until `publish-html` can do that itself, `publish.sh` copies the top note's page over the list and adjusts its links; step 4 in the script says exactly what it changes.
+burl's `publish-html` writes `index.html` as a list of the notes it published. A site wants its top note there. Until `publish-html` can do that itself, `publish.sh` copies the top note's page over the list and adjusts its links; step 5 in the script says exactly what it changes.
