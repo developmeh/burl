@@ -4969,7 +4969,7 @@ module Burl
           # work today and would stop working the day something else
           # wants the column, which is precisely how the two below came
           # to need the paragraph above.
-          if reading_remark_press!(px, py)
+          if reading_body_chrome_press!(px, py)
             # SLICE NAVREMARKS: a markdown note's reading view answers a
             # press on a remark triangle or an open card here, and the note
             # stays in the reading view (app_reading_remarks.cr). First, for

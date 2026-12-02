@@ -1,0 +1,5 @@
+# Plan 2052 S3: v from the last marked line wraps to the first.
+mode EditBody
+write_conflicts_marked 2
+write_conflict_notice 2 write conflicts in this note
+write_conflict_notice_position 1 of 2

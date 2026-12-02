@@ -157,6 +157,7 @@ module Burl
         # Plan 1009's boards (`app_board_name.cr`).
         actions.merge!(board_actions)
         actions.merge!(next_action_actions)
+        actions.merge!(conflict_notice_actions)
 
         # "Open recent" (ticket #11), one entry per row the recent menu
         # can draw. `Settings::MAX_RECENT_PATHS` of them, registered up

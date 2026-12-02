@@ -251,11 +251,7 @@ module Burl
           j.object do
             j.field "queued", queued_write_conflicts
             j.field "marked", body_conflict_marks
-            # Plan 2052 S2: the unfolded card, its words row by row and
-            # its choices as drawn, so two views can be held to one card.
-            j.field "card", @mode == Mode::LineConflict
-            j.field "card_rows" { j.array { conflict_card_texts.each { |t| j.string t } } }
-            j.field "choices" { j.array { drawn_conflict_choices.each { |c| j.string c.label } } }
+            manifest_conflict_card(j)
             j.field "versions" do
               j.array do
                 visible_conflict_versions.each do |row|
@@ -278,6 +274,19 @@ module Burl
         manifest_cleared(j)
         manifest_animation(j)
         manifest_stamps(j)
+      end
+
+      # Plan 2052's fields inside `write_conflicts`, in a method of their own
+      # so `#manifest_conflicts` stays under `burl-shape`'s 60-line limit:
+      # S3's notice at the top of the note and where the caret is among the
+      # marked lines, and S2's unfolded card, its words row by row and its
+      # choices as drawn, so two views can be held to one card.
+      private def manifest_conflict_card(j : JSON::Builder) : Nil
+        j.field "notice", conflict_notice_shown? ? conflict_notice_text : ""
+        j.field "notice_position", conflict_notice_position || ""
+        j.field "card", @mode == Mode::LineConflict
+        j.field "card_rows" { j.array { conflict_card_texts.each { |t| j.string t } } }
+        j.field "choices" { j.array { drawn_conflict_choices.each { |c| j.string c.label } } }
       end
 
       # Plan 185's remark marks, cards and hover, written beside

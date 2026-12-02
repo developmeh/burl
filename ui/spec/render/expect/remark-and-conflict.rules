@@ -8,6 +8,7 @@ write_conflicts_queued 1
 write_conflicts_marked 1
 remarks_marked 1
 remarked_lines 1
-region body.remark_mark 413 30 3 22
+# Plan 2052 S3: one row lower, under the conflict notice.
+region body.remark_mark 413 52 3 22
 footer_file scenario.burl - 462.1 KB - 6 notes - 1 marked line - 1 remarked line
 footer_save unsaved - autosave in 5s
