@@ -65,6 +65,14 @@ module Burl
           search ran on what was left. widenings appear only when nothing matched:
           each is a relaxation that WAS RUN, with the hits it would really find.
 
+          CONFLICTS ARE A SIXTH KIND, NOT A DEFAULT: kind ["conflicts"] lists every line
+          with an unanswered write conflict, reported in lines with the reason
+          conflicts and its context lines. Like questions it is a search alone, with
+          no find; with find it keeps only the conflicted lines that match. Tag, pair
+          and prio filters restrict to task lines, so a query carrying them lists no
+          conflicts. Reading a conflict is all this does: answering one stays the
+          owner's, in burl.
+
           THE LISTINGS ARE burl_task_list's, FIELD FOR FIELD: notes is an object
           {count, offset, truncated, notes}, and the matched task lines arrive as
           the same two lists that tool answers with -- open and done, each {count,

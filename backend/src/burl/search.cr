@@ -411,6 +411,7 @@ module Burl
         # and "Searching 6 notes for " with nothing after it says less
         # than the toggle did. It names the kind, as the toggle does.
         parts << "questions" if parts.empty? && query.kinds.includes?(Kind::Questions)
+        parts << "conflicts" if parts.empty? && query.kinds.includes?(Kind::Conflicts)
         parts.join(" ")
       end
 
@@ -474,9 +475,11 @@ module Burl
 
       candidates, skipped = in_scope(notes, query)
       matcher = Matcher.build(query)
+      # Plan 2052 S5: the conflicted lines, read once, only when asked.
+      conflicted = query.kinds.includes?(Kind::Conflicts) ? notes.write_conflict_lines : nil
       sections = [] of Section
       candidates.each do |note|
-        if section = scan(note, query, matcher)
+        if section = scan(note, query, matcher, conflicted.try(&.[note.id]?))
           sections << section
         end
       end
@@ -589,7 +592,7 @@ module Burl
     # `.scope` without saying how they combine. Raised as an
     # interpretation rather than settled here.
     private def self.scan(note : Burl::Note, query : Query,
-                          matcher : Matcher?) : Section?
+                          matcher : Matcher?, conflicted : Set(Int32)? = nil) : Section?
       lines = Burl::Blocks.split(note.body)
       chipped = !query.terms.empty?
 
@@ -615,6 +618,7 @@ module Burl
         scan_tasks(tasks, lines, query, matcher, hits, spans) if query.kinds.any?(&.task_line?)
         scan_questions(tasks, lines, query, matcher, hits, spans) if asks
       end
+      scan_conflicts(conflicted, lines, matcher, hits, spans) if conflicted && !chipped
 
       return nil if title_spans.empty? && hits.empty?
 
@@ -741,6 +745,25 @@ module Burl
         at = raw.index(title) || next
         found = matcher.spans(title).map { |span| Span.new(start: span.start + at, size: span.size) }
         record_hit(hits, spans, task.line, Kind::Questions, found) unless found.empty?
+      end
+    end
+
+    # The conflicts half (plan 2052 S5): each line of this note with an
+    # unanswered write conflict, under `Kind::Conflicts`. With no text
+    # every one is a hit with nothing to box, as with questions; with
+    # text, only those whose line matches it. A line past the body's end
+    # (a block the split did not produce) is skipped rather than raised.
+    private def self.scan_conflicts(conflicted : Set(Int32), lines : Array(String), matcher : Matcher?,
+                                    hits : Hash(Int32, Array(Kind)),
+                                    spans : Hash(Int32, Array(Span))) : Nil
+      conflicted.to_a.sort!.each do |index|
+        text = lines[index]? || next
+        unless matcher
+          record_hit(hits, spans, index, Kind::Conflicts, [] of Span)
+          next
+        end
+        found = matcher.spans(text)
+        record_hit(hits, spans, index, Kind::Conflicts, found) unless found.empty?
       end
     end
 

@@ -268,7 +268,7 @@ module Burl
         # one named action each, minted from the same label the chip
         # draws (`SearchDrawer.kind_label`) so a scenario names what it
         # sees.
-        Search::Query::ALL_KINDS.each do |kind|
+        SearchDrawer::TOGGLE_KINDS.each do |kind|
           actions[App.search_kind_action(kind)] = -> {
             set_search_query!(SearchDrawer.toggle_kind(@search_query, kind))
             nil

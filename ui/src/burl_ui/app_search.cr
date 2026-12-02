@@ -237,7 +237,7 @@ module Burl
         # `(.*)` read as a pair and the kinds still read as theirs.
         toggles << {"search-case-next", SearchDrawer::CASE_LABEL, q.case_sensitive, false, 0}
         toggles << {"search-match-next", SearchDrawer::REGEX_LABEL, q.match.regexp?, false, 0}
-        Search::Query::ALL_KINDS.each_with_index do |kind, i|
+        SearchDrawer::TOGGLE_KINDS.each_with_index do |kind, i|
           toggles << {App.search_kind_action(kind), SearchDrawer.kind_label(kind),
                       q.kinds.includes?(kind), false, i.zero? ? SEARCH_GAP : 0}
         end

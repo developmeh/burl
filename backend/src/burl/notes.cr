@@ -122,6 +122,12 @@ module Burl
         SQL
     end
 
+    # Each note with an unanswered write conflict, and the lines it is on
+    # (`WriteConflicts.lines_by_note`), for the search's conflicts kind.
+    def write_conflict_lines : Hash(Int64, Set(Int32))
+      WriteConflicts.lines_by_note(@db)
+    end
+
     private def totals_from(sql : String, arg : String,
                             include_archived : Bool) : SearchTotals
       live = 0

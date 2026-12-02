@@ -294,6 +294,29 @@ module Burl
       read(db, "#{SELECT_PENDING} ORDER BY b.note_id, b.ordinal, c.id", nil)
     end
 
+    # Every note with an unanswered write conflict, and the 0-based lines
+    # those conflicts are on: a block's line is how many of its note's
+    # blocks sort before it, which is how `Blocks.join` lays a body out.
+    # For the search's conflicts kind (plan 2052 S5), which scans a
+    # note's text and has no other way to know which lines owe an
+    # answer. One query for the file, run only when that kind is asked.
+    def self.lines_by_note(session : DB::Database | DB::Connection) : Hash(Int64, Set(Int32))
+      found = {} of Int64 => Set(Int32)
+      session.query(<<-SQL) do |rs|
+        SELECT DISTINCT b.note_id,
+               (SELECT COUNT(*) FROM blocks o WHERE o.note_id = b.note_id AND o.ordinal < b.ordinal)
+        FROM write_conflicts c
+        JOIN blocks b ON b.stable_id = c.block_stable_id
+        WHERE c.resolved_at IS NULL
+        SQL
+        rs.each do
+          note_id = rs.read(Int64)
+          (found[note_id] ||= Set(Int32).new) << rs.read(Int64).to_i32
+        end
+      end
+      found
+    end
+
     # The same list narrowed to one note -- what the body editor's gutter
     # asks when a note is opened or reloaded.
     def self.pending_for_note(db : Database, note_id : Int64) : Array(Pending)

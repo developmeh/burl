@@ -86,6 +86,14 @@ module Burl
       # `?done` (`Question`) say which state (Paul, 2026-10-11: *"a
       # toggle kind with a filter to constrain to ?open and ?done"*).
       Questions
+      # A line with an unanswered write conflict (plan 2052 S5, REVIEW 2055
+      # item 2): one hit per conflicted line, with its context lines. Not
+      # in `DEFAULT_KINDS`, and runnable alone as `Questions` is: the
+      # conflicts are a population small enough to list. With text, only
+      # the conflicted lines that match it. Chips restrict a search to
+      # task lines and say nothing about conflicts, so a chipped query
+      # lists none.
+      Conflicts
 
       # Does this kind only ever produce hits on task lines?
       #
@@ -978,7 +986,8 @@ module Burl
       # which a body line is not. The engine lists only questions for
       # it, however many other kinds are lit.
       def runnable? : Bool
-        !@text.blank? || !terms.empty? || @kinds.includes?(Kind::Questions)
+        !@text.blank? || !terms.empty? || @kinds.includes?(Kind::Questions) ||
+          @kinds.includes?(Kind::Conflicts)
       end
 
       # Is there a text predicate at all, or is this chips-only?
