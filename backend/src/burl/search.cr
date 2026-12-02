@@ -394,9 +394,12 @@ module Burl
         "Searching #{where} for #{Document.subject(query)}#{suffix}"
       end
 
-      # The Conflicts view's header (plan 2052 S7, REVIEW 2055 item 2):
-      # how many lines owe an answer, in how many notes, and the order.
       private def conflicts_header : String
+        # The Conflicts view's header (plan 2052 S7, REVIEW 2055 item 2):
+        # how many lines owe an answer, in how many notes, and the order.
+        # Inside the body, not above it: `crystal docs` fails to parse a
+        # comment over a `private def` inside a `record` block
+        # ("unexpected token: NEWLINE"), where the compiler takes it.
         lines = sections.sum { |section| section.hit_lines.size }
         notes = sections.size
         "#{lines} #{lines == 1 ? "line" : "lines"} in #{notes} #{notes == 1 ? "note" : "notes"} - newest first"
