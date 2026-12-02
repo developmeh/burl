@@ -2,6 +2,6 @@ Worktree for this lane worktree:~/repos/<project>-lane-example branch:lane-examp
 (A) Read the guidance (complete:true), the plan and the slice's AC +A1
 (A) Write the failing test for the AC, and see it fail +A1
 (B) Make it pass; a mutant per guarded arm goes red, then is restored +A1
-(B) Full check once, from a detached verify worktree, through burl-buildslot.sh +A1
+(B) Targeted checks: tests, lint, format, a build of each component touched, through burl-buildslot.sh +A1
 (C) Squash to one commit and hand the sha to the coordinator +A1
 (C) Fold this note: every open line into the plan, with the reason +A1

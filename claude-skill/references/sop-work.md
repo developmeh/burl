@@ -122,10 +122,17 @@ two and reads both.
   `git worktree add --detach ../<repo>-<lane>-verify <sha>`. Never inside
   a live lane worktree, never a shared verify folder. Remove it once its
   unit has merged.
-- **One full check per unit, once, before handing over** (one at a time,
-  machine-wide): `BURL_BUILD_KIND=check burl-buildslot.sh <your check> >
-  log 2>&1`. Iterate with targeted tests, lint and format checks in
-  between.
+- **One full check per change, run by the coordinator on the batch.** A
+  lane iterates and hands over on targeted checks: its tests, lint (gated
+  on its own exit code), the format check, and a build of each component
+  its change touches, each build through `burl-buildslot.sh`. Its
+  handover names each check it ran and quotes its verdict. The
+  coordinator runs the one full check on the combined batch tree, because
+  lanes that each pass can still break each other:
+  `BURL_BUILD_KIND=check burl-buildslot.sh <your check> > log 2>&1`, one
+  at a time, machine-wide. A lane runs a full check itself only when the
+  coordinator asks for one, or when its change is to the build itself,
+  where a targeted build cannot see the effect.
 - **Read a verdict off a file, never a pipe or a task notification.**
   Quote the check's own exit line and counts. Match every terminal form
   of the verdict in a watcher: if it failed right now, would your filter

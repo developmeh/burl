@@ -6,17 +6,16 @@
 
 A lane hands over when its unit is done: red first (each new test seen
 failing before the fix), a mutant per guarded arm (break the source, watch
-the named example go red, restore it), **one** full check of its own
-squashed tree through the build slot, and a squash to one commit on the
-branch point. It sends the sha, the tree hash, the check's own verdict
-line and counts, and what it deliberately left undone.
+the named example go red, restore it), the targeted checks for what it
+changed (tests, lint, format, a build of each component it touches), and a
+squash to one commit on the branch point. It sends the sha, the tree hash,
+each check it ran with its verdict line, and what it deliberately left
+undone.
 
-Read the verdict off the log file yourself:
-
-- the check's own exit line, never a pipe's or a task notification's;
-- no `No space left` in the log;
-- the log's tree is the tree handed over:
-  `git rev-parse <sha>^{tree}`.
+A lane runs no full check. You run one, on the combined batch (section 3),
+because lanes that each pass can still break each other. Ask a lane for a
+full check of its own only when its change is to the build itself, where a
+targeted build cannot see the effect.
 
 ## 2. The break pass
 
@@ -27,8 +26,9 @@ break pass on the findings.
 
 ## 3. The merge recipe
 
-Only after a clean break pass and a green check of the exact tree. The
-last line prints the merged tree, which must equal the verified tree:
+Only after a clean break pass. Merge every unit in the batch locally,
+then run one full check of the combined tree before any push. The last
+line prints the merged tree:
 
 ```
 git checkout <main>
@@ -36,14 +36,19 @@ git merge --no-ff <squashed sha> -m "Merge lane-<name>: <what a person can now d
 git rev-parse 'HEAD^{tree}'
 ```
 
-- **The squash leaves the tree byte-identical** to the one the check
-  verified. If the main branch moved since, the merge tree differs from
-  the lane's: then the verified tree is the **combined** one, and it needs
-  one check of its own. Two lanes on one base: merge both locally, check
-  the combined tree once.
-- **One full check at a time, machine-wide:**
+- **One full check per batch, of the combined tree**, in a detached verify
+  worktree at the merged commit:
   `BURL_BUILD_KIND=check ~/.claude/burl-buildslot.sh <check> > log 2>&1`.
-  It waits for the check lock, and nothing heavy runs beside it.
+  Only one runs machine-wide; it waits for the check lock, and nothing
+  heavy runs beside it.
+- **Read the verdict off the log file yourself**: the check's own exit
+  line, never a pipe's or a task notification's; no `No space left` in the
+  log; and the tree it checked is the tree you push
+  (`git rev-parse 'HEAD^{tree}'`). A merge or amend after the check
+  started makes its verdict historical: check the new tree.
+- **A red batch goes back to the lane whose unit broke it**, in its same
+  session. Drop that merge or wait for the fix, then check the new
+  combined tree.
 - **Never push a pending verdict.** Gate the push on the check's own
   verdict line in its log, not a grep that also matches a failure:
 
