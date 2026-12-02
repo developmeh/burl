@@ -43,3 +43,29 @@ describe Burl::UI::ShaderPragmas do
     pragmas.offered?("// burl: for ground\n", "stickers").should be_false
   end
 end
+
+# REVIEW 1947 B: how far an edge shader paints past its line.
+describe "Burl::UI::ShaderPragmas.reach" do
+  pragmas = Burl::UI::ShaderPragmas
+
+  it "is 0 without the line, or without a source" do
+    pragmas.reach("void main() {}\n").should eq 0
+    pragmas.reach(nil).should eq 0
+  end
+
+  it "reads the pixels a shader declares" do
+    pragmas.reach("// burl: for edges\n// burl: reach 64\n").should eq 64
+    pragmas.reach("//burl:reach 0\n").should eq 0
+  end
+
+  it "clamps to REACH_MAX, a number too long to read included" do
+    pragmas.reach("// burl: reach 200\n").should eq Burl::UI::ShaderPragmas::REACH_MAX
+    pragmas.reach("// burl: reach 99999999999999999999\n").should eq Burl::UI::ShaderPragmas::REACH_MAX
+  end
+
+  it "ignores a reach that is not a line of its own, or not a whole number" do
+    pragmas.reach("float r = 1.0; // burl: reach 64\n").should eq 0
+    pragmas.reach("// burl: reach -4\n").should eq 0
+    pragmas.reach("// burl: reach 6.5\n").should eq 0
+  end
+end

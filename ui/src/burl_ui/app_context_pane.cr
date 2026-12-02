@@ -2073,6 +2073,9 @@ module Burl
       # to match, and the two have to move together -- the render
       # harness fails any frame with ink outside a declared region.
       private def draw_context_pane : Nil
+        # A reaching edge band's part in this column, behind its text
+        # (REVIEW 1947 B).
+        paint_reach_bands_in(reach_panes[:context])
         @drawn_backlinks.clear
         @drawn_searches.clear
         @drawn_filters.clear

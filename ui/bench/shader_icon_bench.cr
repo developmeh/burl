@@ -1239,6 +1239,99 @@ def chrome_everything(font, rows, icon_rows, tex, frame : Float32)
   end
 end
 
+# Edge reach (REVIEW 1947 B, Paul 2026-11-28; the ruling asks for this
+# arm): a shader declaring `// burl: reach 64` on the divider and the
+# footer rule, the bigger quads the option costs. Every other edge keeps
+# its 3 px band, as in c2.
+REACH       = 64
+REACH_EDGES = %w[divider footer.rule]
+
+# The band grown by REACH on both sides of its thin axis.
+def reach_band(e : Edge) : Raylib::Rectangle
+  b = e.band
+  if e.vertical?
+    Raylib::Rectangle.new(x: b.x - REACH, y: b.y, width: b.width + 2 * REACH, height: b.height)
+  else
+    Raylib::Rectangle.new(x: b.x, y: b.y - REACH, width: b.width, height: b.height + 2 * REACH)
+  end
+end
+
+# The panes at this geometry, tiling the window as burl's `reach_panes`
+# do: the tree, body and CONTEXT columns, then the footer.
+REACH_PANES = [
+  {0, 0, 379, 780}, {379, 0, 680, 780}, {1059, 0, 221, 780}, {0, 780, 1280, 20},
+]
+
+def irect(r : Raylib::Rectangle) : {Int32, Int32, Int32, Int32}
+  x0 = r.x.floor.to_i
+  y0 = r.y.floor.to_i
+  {x0, y0, (r.x + r.width).ceil.to_i - x0, (r.y + r.height).ceil.to_i - y0}
+end
+
+def rect_and(a : {Int32, Int32, Int32, Int32}, b : {Int32, Int32, Int32, Int32}) : {Int32, Int32, Int32, Int32}?
+  x0 = {a[0], b[0]}.max
+  y0 = {a[1], b[1]}.max
+  x1 = {a[0] + a[2], b[0] + b[2]}.min
+  y1 = {a[1] + a[3], b[1] + b[3]}.min
+  x1 > x0 && y1 > y0 ? {x0, y0, x1 - x0, y1 - y0} : nil
+end
+
+# `a` less `hole`, as up to four rectangles, as `EdgeBand.subtract`.
+def rect_minus(a : {Int32, Int32, Int32, Int32}, hole : {Int32, Int32, Int32, Int32}) : Array({Int32, Int32, Int32, Int32})
+  cut = rect_and(a, hole) || return [a]
+  ax, ay, aw, ah = a
+  cx, cy, cw, ch = cut
+  out = [] of {Int32, Int32, Int32, Int32}
+  out << {ax, ay, aw, cy - ay} if cy > ay
+  out << {ax, cy + ch, aw, ay + ah - cy - ch} if cy + ch < ay + ah
+  out << {ax, cy, cx - ax, ch} if cx > ax
+  out << {cx + cw, cy, ax + aw - cx - cw, ch} if cx + cw < ax + aw
+  out
+end
+
+def reach_quad(es, tex, full : Raylib::Rectangle, frame : Float32)
+  push_edge_uniforms(es, full, frame, frame * 16.6f32)
+  Raylib.begin_shader_mode(es.shader)
+  band_quad(tex, full)
+  Raylib.end_shader_mode
+end
+
+# c9. Reach 64 drawn as one quad per edge, over everything: the beta's
+# order (REVIEW 1947 arm A), and the floor for what the bigger quads cost.
+def chrome_reach_one_quad(font, rows, icon_rows, tex, frame : Float32)
+  chrome_rows_text(font, rows)
+  es = EDGE_SHADERS[0]
+  EDGES.each do |e|
+    reach_quad(es, tex, REACH_EDGES.includes?(e.name) ? reach_band(e) : e.band, frame)
+  end
+end
+
+# c10. Reach 64 as burl draws it (arm B): the 3 px core where the edge is
+# drawn, and each pane's piece of the band, core cut out, each its own
+# scissored quad of the whole band. The pieces are what B adds over c9.
+def chrome_reach_per_pane(font, rows, icon_rows, tex, frame : Float32)
+  chrome_rows_text(font, rows)
+  es = EDGE_SHADERS[0]
+  EDGES.each do |e|
+    unless REACH_EDGES.includes?(e.name)
+      reach_quad(es, tex, e.band, frame)
+      next
+    end
+    full = reach_band(e)
+    core = irect(e.band)
+    pieces = [core]
+    REACH_PANES.each do |pane|
+      piece = rect_and(irect(full), pane) || next
+      pieces.concat(rect_minus(piece, core))
+    end
+    pieces.each do |(x, y, w, h)|
+      Raylib.begin_scissor_mode(x, y, w, h)
+      reach_quad(es, tex, full, frame)
+      Raylib.end_scissor_mode
+    end
+  end
+end
+
 alias ChromeArm = Proc(Raylib::Font, Array(Row), Array(Row), Raylib::Texture2D, Float32, Nil)
 record ChromeSpec, name : String, flushes : Int32, fn : ChromeArm
 
@@ -1268,6 +1361,8 @@ CHROME_SPECS = [
   ChromeSpec.new("#{NE} shaders chained", NE + 2, ChromeArm.new { |f, r, ir, t, fr| chrome_distinct_chained(f, r, ir, t, fr) }),
   ChromeSpec.new("1 shader  animated, pinned clock", 2 * NE + 1, ChromeArm.new { |f, r, ir, t, fr| chrome_animated(f, r, ir, t, fr) }),
   ChromeSpec.new("#{NE} edge + #{CHROME_ROWS} icon shaders", 2 * NE + 2 * CHROME_ROWS + 1, ChromeArm.new { |f, r, ir, t, fr| chrome_everything(f, r, ir, t, fr) }),
+  ChromeSpec.new("reach 64, one quad (arm A)", 2 * NE + 1, ChromeArm.new { |f, r, ir, t, fr| chrome_reach_one_quad(f, r, ir, t, fr) }),
+  ChromeSpec.new("reach 64, per pane (arm B)", 2 * NE + 1 + 2 * 6, ChromeArm.new { |f, r, ir, t, fr| chrome_reach_per_pane(f, r, ir, t, fr) }),
 ]
 
 puts "=" * 100
@@ -1294,6 +1389,8 @@ chrome_claims = [
   {4, 2, true, "one begin + a flush per band must be pixel-identical to interleaved"},
   {6, 5, true, "chained must match distinct interleaved"},
   {5, 2, false, "#{NE} distinct shaders must paint differently from one shared shader"},
+  {10, 9, true, "reach per pane must stitch back to the one-quad band exactly (the pieces neither gap nor overlap)"},
+  {9, 2, false, "reach 64 must paint more than the 3 px bands"},
 ]
 chrome_claims.each do |(ai, ri, must_match, why)|
   a = chrome_render(font, chrome_rows, chrome_icon_rows, white, CHROME_SPECS[ai].fn)

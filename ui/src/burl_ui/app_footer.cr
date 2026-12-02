@@ -736,6 +736,9 @@ module Burl
       # After both panes and all three overlays, and before the file
       # browser (`App#draw`'s order, unchanged).
       private def draw_footer : Nil
+        # A reaching edge band's part in the footer, behind its text
+        # (REVIEW 1947 B).
+        paint_reach_bands_in(reach_panes[:footer])
         draw_kit_surface(footer_surface, footer_rect)
       end
 

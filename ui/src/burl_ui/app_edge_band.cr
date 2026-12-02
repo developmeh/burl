@@ -1,5 +1,6 @@
 require "./app"
 require "./edge_band"
+require "./shader_pragmas"
 
 module Burl
   module UI
@@ -12,20 +13,47 @@ module Burl
     #
     # The 2026-09-25 ruling is that a band *"paints after each pane's fill
     # and before that pane's text, and floating panels still cover it"*. An
-    # edge is drawn where its pane is drawn, so painting the band at the
-    # moment the edge is drawn is that order by construction, and no second
-    # pass has to remember it. Every edge but one reaches `#record_region`
-    # right after it is filled (the kit's `hrule` and `outline`, and burl's
-    # own `record_vrule` and `record_thin_outline`), so that is the seam;
-    # the divider is drawn from `host_surface_draw` and calls `#paint_edge`
-    # itself.
+    # edge is drawn where its pane is drawn, so painting the 3 px band at
+    # the moment the edge is drawn is that order by construction, and no
+    # second pass has to remember it. Every edge but one reaches
+    # `#record_region` right after it is filled (the kit's `hrule` and
+    # `outline`, and burl's own `record_vrule` and `record_thin_outline`),
+    # so that is the seam; the divider is drawn from `host_surface_draw`
+    # and calls `#paint_edge` itself.
+    #
+    # ## Reach: a band that paints past its line, behind the text
+    #
+    # REVIEW 1947 B (Paul, 2026-11-28): a shader may declare `// burl:
+    # reach N` (`ShaderPragmas.reach`, 0..96 px), and its band grows N px
+    # on both sides of the line. A band that wide lies over the panes on
+    # both sides, and those panes are drawn before and after the edge, so
+    # "paint it when the edge is drawn" would put it over the text of
+    # every pane drawn earlier. So a reaching band is painted in pieces:
+    #
+    # - its 3 px core, where the edge is drawn, exactly as a band without
+    #   reach is (`#paint_edge`, scissored to the core);
+    # - the rest by each pane it reaches into, after that pane's fill and
+    #   before its text, clipped to the pane and with the core cut out
+    #   (`#paint_reach_bands_in`). The panes tile the window
+    #   (`#reach_panes`), so no pixel is painted twice.
+    #
+    # Every piece draws the band's whole quad under a scissor, so the
+    # pieces meet as one picture. The bands are planned once per frame,
+    # by the first pane that asks, before any pane draws its text
+    # (`#plan_reach_bands!`), from the arithmetic the edges' own draws use.
+    # Floating panels are drawn after the panes and still cover the bands.
+    # Only the four layout edges reach: a panel's
+    # border keeps its 3 px band whatever its shader declares, because a
+    # panel floats over the panes and has no pane of its own under the band
+    # (plan 1857's backlog: panel border reach is Paul's call).
     #
     # ## What costs nothing
     #
     # With `ShaderFeature` off, `#paint_edge` is one test. With it on and
     # nothing bound, it is a name check and a compare of the database's
     # version against the last read. Only a bound, trusted edge compiles or
-    # draws anything.
+    # draws anything, and with no shader declaring reach the panes' pass
+    # is one empty-list test each, so the frame is today's.
     class App
       # Every binding the open file carries, region => shader name, read
       # again only when the file has changed (`@db_data_version` and
@@ -33,24 +61,76 @@ module Burl
       @edge_bindings = {} of String => String
       @edge_bindings_key : {Int64, Int64}? = nil
 
+      # A layout edge's band that reaches past its line this frame: the
+      # whole quad the shader draws on, and the 3 px core the edge itself
+      # paints.
+      record ReachBand, name : String, shader_name : String, shader : Raylib::Shader,
+        full : EdgeBand::Rect, core : EdgeBand::Rect
+
+      @reach_bands = [] of ReachBand
+
+      # The four edges that can reach: the layout's own, not a panel's.
+      REACH_EDGES = %w[divider context.rule context.header_rule footer.rule]
+
+      # The shader `name` paints with this frame: the bind panel's preview,
+      # else its binding, nearest first; nil when none, or when the
+      # composition view has muted that edge's row (the edge keeps today's
+      # thin rule and nothing is recorded, as for a tree icon).
+      private def edge_shader_name(name : String) : String?
+        shader_name = bind_preview_for(name) || EdgeBand.binding_for(@edge_bindings, name) || return
+        return if @animation_gate.composition.muted?(name, shader_name)
+        shader_name
+      end
+
+      # How far the edge `region` reaches with `shader_name`: what the
+      # shader declares, clamped, for the four layout edges; 0 for a panel's
+      # border. **The one place reach is decided**: the plan and the edge's
+      # own paint both ask it, so a binding that overrides a shader's reach
+      # (2047 item 4, not ruled) slots in here and touches no draw pass.
+      private def reach_for(region : String, shader_name : String) : Int32
+        return 0 unless REACH_EDGES.includes?(region)
+        ShaderPragmas.reach(@shader_sources[shader_name]?)
+      end
+
       # Paints a band over the edge `name` drew into (x, y, w, h), when a
       # trusted shader is bound to it, and answers the band's rectangle so
       # the caller records it: the band is wider than the rule, and the
       # "no ink outside the declared regions" rule needs it declared.
-      # Nil, with nothing drawn, in every other case.
+      # Nil, with nothing drawn, in every other case. A band with reach
+      # paints only its core here; the panes painted, or will paint, the
+      # rest (`#paint_reach_bands_in`), and the whole band is answered.
       protected def paint_edge(name : String, x : Int32, y : Int32, w : Int32, h : Int32) : {Int32, Int32, Int32, Int32}?
         return unless ShaderFeature.on?
         return unless EdgeBand.edge?(name)
         refresh_edge_bindings!
-        shader_name = bind_preview_for(name) || EdgeBand.binding_for(@edge_bindings, name) || return
-        # The composition view's switch for this edge's row: muted, the edge
-        # keeps today's thin rule and nothing is recorded, as for a tree icon.
-        return if @animation_gate.composition.muted?(name, shader_name)
+        shader_name = edge_shader_name(name) || return
         shader = icon_shader(shader_name) || return
-        bx, by, bw, bh = EdgeBand.rect(x, y, w, h)
+        reach = reach_for(name, shader_name)
+        bx, by, bw, bh = EdgeBand.rect(x, y, w, h, reach)
         return if bw < 1 || bh < 1
 
         started = Time.instant
+        animated =
+          if reach > 0
+            cx, cy, cw, ch = EdgeBand.rect(x, y, w, h)
+            Raylib.begin_scissor_mode(cx, cy, cw, ch)
+            drew = draw_edge_quad(shader, shader_name, name, {bx, by, bw, bh})
+            Raylib.end_scissor_mode
+            drew
+          else
+            draw_edge_quad(shader, shader_name, name, {bx, by, bw, bh})
+          end
+
+        cells = @mode == Mode::Composition ? [{bx, by, bw, bh}] of AnimationGate::Rect : nil
+        @animation_gate.record!(shader_name, name,
+          (Time.instant - started).total_milliseconds, animated, cells)
+        {bx, by, bw, bh}
+      end
+
+      # One band's quad: the whole rectangle `band`, its uniforms as an
+      # icon's, flushed. True when the shader animates.
+      private def draw_edge_quad(shader : Raylib::Shader, shader_name : String, name : String, band : EdgeBand::Rect) : Bool
+        bx, by, bw, bh = band
         uniforms = (@icon_uniforms[shader.id] ||= IconUniforms.new(shader))
         pending = PendingIcon.new(shader, shader_name, bx.to_f32, by.to_f32, bw.to_f32, bh.to_f32,
           0f32, 0f32, name.ends_with?(".border") ? Chrome.border : Chrome.rule, Palette.background)
@@ -62,11 +142,74 @@ module Burl
           Raylib::Vector2.new(x: 0f32, y: 0f32), 0f32, Raylib::WHITE)
         RLGL.draw_render_batch_active
         Raylib.end_shader_mode
+        uniforms.animated?
+      end
 
-        cells = @mode == Mode::Composition ? [{bx, by, bw, bh}] of AnimationGate::Rect : nil
-        @animation_gate.record!(shader_name, name,
-          (Time.instant - started).total_milliseconds, uniforms.animated?, cells)
-        {bx, by, bw, bh}
+      # The line each layout edge draws this frame, by the arithmetic its
+      # own draw uses: `#draw_divider`, `#draw_context_pane`'s rule,
+      # `#draw_context_header`'s rule and the footer's `hrule`.
+      private def layout_edge_lines : Array({String, EdgeBand::Rect})
+        lines = [] of {String, EdgeBand::Rect}
+        cx = @context_pane_x
+        ThinLines.vrule_rect(@tree_pane_width, 0, content_h).try { |r| lines << {"divider", r} }
+        ThinLines.vrule_rect(cx, 0, content_h).try { |r| lines << {"context.rule", r} }
+        ThinLines.hrule_rect(cx, ROW_HEIGHT, @window_w - cx).try { |r| lines << {"context.header_rule", r} }
+        ThinLines.hrule_rect(0, footer_y, @window_w).try { |r| lines << {"footer.rule", r} }
+        lines
+      end
+
+      # The frame `@reach_bands` was planned in.
+      @reach_planned_frame : Int32? = nil
+
+      # This frame's reaching bands: every layout edge bound to a trusted
+      # shader that declares reach. Planned by the first pane that asks
+      # (`#paint_reach_bands_in`), which is before any of them draws text.
+      private def plan_reach_bands! : Nil
+        @reach_planned_frame = @frame
+        @reach_bands.clear
+        return unless ShaderFeature.on?
+        refresh_edge_bindings!
+        layout_edge_lines.each do |(name, line)|
+          shader_name = edge_shader_name(name) || next
+          reach = reach_for(name, shader_name)
+          next if reach <= 0
+          shader = icon_shader(shader_name) || next
+          x, y, w, h = line
+          @reach_bands << ReachBand.new(name, shader_name, shader,
+            EdgeBand.rect(x, y, w, h, reach), EdgeBand.rect(x, y, w, h))
+        end
+      end
+
+      # The panes a band can reach into, which tile the window: the tree,
+      # body and CONTEXT columns down to `#content_h`, the strips between
+      # them and the footer (the search drawer and the two offers), and the
+      # footer. Each column runs to the next one's edge, so the gutters
+      # beside the body belong to it.
+      def reach_panes : NamedTuple(tree: EdgeBand::Rect, body: EdgeBand::Rect, context: EdgeBand::Rect,
+        strips: EdgeBand::Rect, footer: EdgeBand::Rect)
+        tw = {@tree_pane_width, 0}.max
+        cx = {@context_pane_x, tw}.max
+        {tree:    {0, 0, tw, content_h},
+         body:    {tw, 0, cx - tw, content_h},
+         context: {cx, 0, {@window_w - cx, 0}.max, content_h},
+         strips:  {0, content_h, @window_w, {footer_y - content_h, 0}.max},
+         footer:  {0, footer_y, @window_w, {@window_h - footer_y, 0}.max}}
+      end
+
+      # Each reaching band's part inside `pane`, less its core, painted now:
+      # called by each pane after its fill and before its text. Its own
+      # scissor, so it is called outside the pane's.
+      def paint_reach_bands_in(pane : EdgeBand::Rect) : Nil
+        plan_reach_bands! unless @reach_planned_frame == @frame
+        return if @reach_bands.empty?
+        @reach_bands.each do |band|
+          piece = EdgeBand.intersect(band.full, pane) || next
+          EdgeBand.subtract(piece, band.core).each do |(x, y, w, h)|
+            Raylib.begin_scissor_mode(x, y, w, h)
+            draw_edge_quad(band.shader, band.shader_name, band.name, band.full)
+            Raylib.end_scissor_mode
+          end
+        end
       end
 
       # The tree/body divider: today's rule, then its band if one is bound.

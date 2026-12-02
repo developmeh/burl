@@ -69,6 +69,46 @@ module Burl
         end
       end
 
+      alias Rect = {Int32, Int32, Int32, Int32}
+
+      # The band grown by `reach` on both sides of its thin axis (REVIEW
+      # 1947 B, `// burl: reach N`), so the line stays at the middle of the
+      # shader's canvas. With no reach it is `#rect`'s 3 px band, exactly.
+      def self.rect(x : Int32, y : Int32, w : Int32, h : Int32, reach : Int32) : Rect
+        bx, by, bw, bh = rect(x, y, w, h)
+        return {bx, by, bw, bh} if reach <= 0
+        if bw < bh
+          {bx - reach, by, bw + 2 * reach, bh}
+        else
+          {bx, by - reach, bw, bh + 2 * reach}
+        end
+      end
+
+      # Where two rectangles overlap, or nil.
+      def self.intersect(a : Rect, b : Rect) : Rect?
+        x0 = {a[0], b[0]}.max
+        y0 = {a[1], b[1]}.max
+        x1 = {a[0] + a[2], b[0] + b[2]}.min
+        y1 = {a[1] + a[3], b[1] + b[3]}.min
+        x1 > x0 && y1 > y0 ? {x0, y0, x1 - x0, y1 - y0} : nil
+      end
+
+      # `a` with `hole` cut out of it, as up to four rectangles that do not
+      # overlap: above the hole, below it, then left and right of it in its
+      # own rows. How a band's reach is painted into a pane without
+      # painting its 3 px core a second time.
+      def self.subtract(a : Rect, hole : Rect) : Array(Rect)
+        cut = intersect(a, hole) || return [a]
+        ax, ay, aw, ah = a
+        cx, cy, cw, ch = cut
+        out = [] of Rect
+        out << {ax, ay, aw, cy - ay} if cy > ay
+        out << {ax, cy + ch, aw, ay + ah - cy - ch} if cy + ch < ay + ah
+        out << {ax, cy, cx - ax, ch} if cx > ax
+        out << {cx + cw, cy, ax + aw - cx - cw, ch} if cx + cw < ax + aw
+        out
+      end
+
       DRIFT_NAME = "drift"
 
       # The first edge shader, and the one Paul asked for (REVIEW 1727 Q2:

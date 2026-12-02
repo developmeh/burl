@@ -15,6 +15,13 @@ module Burl
     #   the shaders that name none. Today's uses are `edges` and `stickers`;
     #   a new one is added by name, beside them.
     #
+    # - `// burl: reach N` -- how far, in pixels, an edge shader paints past
+    #   its line on both sides (REVIEW 1947 B, Paul, 2026-11-28: "its all
+    #   too thin I need these to go outside their drawn borders"). Clamped
+    #   to 0..`REACH_MAX`; a shader without the line keeps the 3 px band.
+    #   Where the reach is painted, behind each pane's text, is
+    #   `app_edge_band.cr`'s.
+    #
     # The duration a sticker declares, `// burl: duration N`, is
     # `StampClock.duration`'s and older than this module.
     module ShaderPragmas
@@ -44,6 +51,19 @@ module Burl
       def self.offered?(source : String?, use : String) : Bool
         named = uses(source)
         named.empty? || named.includes?(use)
+      end
+
+      REACH_PRAGMA = /^[ \t]*\/\/[ \t]*burl:[ \t]*reach[ \t]+(\d+)[ \t]*$/m
+      # The ruling's proposed clamp (REVIEW 1947 B).
+      REACH_MAX = 96
+
+      # The reach the source declares, in pixels, clamped to
+      # 0..`REACH_MAX`; 0 without the line. A number too long to read is
+      # the clamp.
+      def self.reach(source : String?) : Int32
+        return 0 unless source
+        return 0 unless m = REACH_PRAGMA.match(source)
+        (m[1].to_i? || REACH_MAX).clamp(0, REACH_MAX)
       end
     end
   end

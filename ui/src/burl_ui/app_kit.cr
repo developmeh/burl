@@ -643,12 +643,20 @@ module Burl
           # are never open together (app_recipe_complete.cr).
           draw_recipe_complete
         in .conflict_hover? then draw_body_conflict_hover
-        in .tree_pane?      then draw_tree_pane
-        in .divider?        then draw_divider
-        in .body_pane?      then draw_body_surface
-        in .context_pane?   then draw_context_pane
-        in .tree_tooltip?   then draw_tree_tooltip
-        in .author_card?    then draw_author_card
+        in .tree_pane?
+          # A reaching edge band's part in the column, behind its text
+          # (REVIEW 1947 B, app_edge_band.cr); nothing unless a bound shader
+          # declares reach. Here rather than in each pane's draw, which
+          # this is the one dispatch of.
+          paint_reach_bands_in(reach_panes[:tree])
+          draw_tree_pane
+        in .divider? then draw_divider
+        in .body_pane?
+          paint_reach_bands_in(reach_panes[:body])
+          draw_body_surface
+        in .context_pane? then draw_context_pane
+        in .tree_tooltip? then draw_tree_tooltip
+        in .author_card?  then draw_author_card
         end
       end
 

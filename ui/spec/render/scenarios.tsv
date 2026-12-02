@@ -8932,6 +8932,13 @@ edge-bind-panel	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280
 edge-bind-panel-mode	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
 edge-bind-other-panel	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
 edge-header-rule	edge-shader:drift,shader-feature-on,expand-all,down	30	1280x800
+# REVIEW 1947 B (Paul, 2026-11-28): a shader declaring "// burl: reach N"
+# paints N px past its line on both sides, behind each pane's text:
+# edge-fire (reach 64) on the divider, the footer rule and the CONTEXT rule,
+# with the tree's text, the breadcrumb and the footer's words drawn over it.
+# The competing order, the band painted over the panes as the beta did,
+# would put fire over that text, and this golden goes red.
+edge-reach-fire	shader-feature-on,expand-all,down	30	1280x800
 
 # Plan 1857 PREVIEWCASCADE: the bind panel previews on a panel border. Picking `panel` and selecting
 # drift bends the bind panel's own border (the one panel border on screen) before Bind; picking

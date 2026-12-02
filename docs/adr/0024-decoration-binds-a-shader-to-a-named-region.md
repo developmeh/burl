@@ -878,7 +878,7 @@ divider has the invariant (`rules.cr:1643`). `footer.menu`,
   path (untrusted draws the token, an unknown name draws the marker, a
   compile failure draws the text).
 
-#### What a shader says about itself: `// burl:` lines (amended 2026-12-01)
+#### What a shader says about itself: `// burl:` lines, and edge reach (amended 2026-12-01)
 
 A shader can say things about itself that a picker or a painter needs
 before it compiles anything. It says each in a GLSL comment on a line
@@ -920,6 +920,38 @@ every shader: burl's stickers as borders, `drift` as a sticker.
 - An edge in a file whose only shaders are stickers lists none of
   them: its panel shows "none", chosen, then the starter `drift` under
   STARTERS, then "+ new shader", as review 2045 drew it.
+
+**`// burl: reach N` lets an edge paint past its line** (REVIEW 1947 B,
+Paul, 2026-11-28: *"its all too thin I need these to go outside their
+drawn borders"*). It supersedes REVIEW 1727 Q1's 3 px for a shader
+that declares it, and only for one that does.
+
+- N is pixels, clamped to 0..96. The band grows N px on both sides of
+  its line, so the line stays at the middle of the shader's canvas:
+  reach 64 on the divider is a 131 px wide quad, on the footer rule a
+  131 px tall one. Without the line, or at 0, the band is today's 3 px
+  and nothing about the frame changes.
+- **The order: each pane draws its fill, then every band that reaches
+  into it, clipped to that pane, then its text.** So the reach lies
+  behind the tree's rows, the breadcrumb, the CONTEXT column and the
+  footer's words, never over them. The band's own 3 px core is still
+  painted where the edge is drawn, as before. The panes tile the
+  window (the tree, body and CONTEXT columns, the strips above the
+  footer, the footer), and each piece has the core cut out, so no pixel
+  is painted twice; every piece draws the whole quad under a scissor,
+  so the pieces meet as one picture. Floating panels are drawn after
+  the panes and still cover the bands, and so does a strip that fills
+  itself, such as the shader offer.
+- Reach is for the four layout edges: the divider, the footer rule, the
+  CONTEXT rule and its header rule. A panel's border keeps its 3 px
+  band whatever its shader declares; whether a floating panel's border
+  may reach outside the panel is undecided (plan 1857's backlog).
+- Reach is decided in one place (`App#reach_for`), so a binding that
+  overrides a shader's reach, if Paul rules one, changes no draw pass.
+- What it costs is the bench's "reach 64" arms
+  (`ui/bench/shader_icon_bench.cr`): one quad per edge (the order this
+  rejects), and per pane (the order it rules), whose pieces must stitch
+  back to the one quad pixel for pixel.
 
 ## Consequences
 
