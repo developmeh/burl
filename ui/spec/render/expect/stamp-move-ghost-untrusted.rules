@@ -1,0 +1,3 @@
+# Review 2045 item 1 A: trust turned off mid-drag: the ghost waits, so neither it nor its amber dashes draw.
+mode Tree
+stamp_ghost fire waiting

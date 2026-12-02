@@ -5,3 +5,4 @@ mode Tree
 stamp_chosen fire
 stamp_tiles_still fire
 stamps none
+stamp_ghost fire waiting

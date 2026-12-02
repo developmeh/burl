@@ -8972,6 +8972,16 @@ stamp-hover-x	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2
 stamp-removed	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-place:fire:176:40:perpetual:4,frame:4,stamp-hover:0,frame:44,stamp-remove	90	1280x800
 stamp-moved	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-place:fire:176:40:perpetual:4,frame:4,stamp-hover:0,stamp-grab,stamp-pointer:800:400,stamp-release	30	1280x800
 stamp-move-off-page	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-place:fire:176:40:perpetual:4,frame:4,stamp-hover:0,stamp-grab,stamp-pointer:200:300,stamp-release	30	1280x800
+# Review 2045 item 1 A (Paul, 2026-12-01): with shaders off a shader sticker
+# shows nothing at all -- no hover outline or x, no press, no drag -- in each
+# state "off" can mean: never enabled, Not now, and Settings' Turn off. The
+# trusted control is stamp-hover-x. A drag that outlives its trust loses its
+# ghost and its dashes; stamp-move-ghost is that one's trusted control.
+stamp-hover-waiting-never	stamp-stickers,shader-feature-untrusted,expand-all,down,down,down,frame:2,stamp-place:fire:176:40:perpetual:4,frame:4,stamp-hover:0	30	1280x800
+stamp-hover-waiting-notnow	stamp-stickers,shader-feature-untrusted,dismiss-shader-offer,expand-all,down,down,down,frame:2,stamp-place:fire:176:40:perpetual:4,frame:4,stamp-hover:0	30	1280x800
+stamp-hover-waiting-turnoff	stamp-stickers,shader-feature-on,untrust-shaders,expand-all,down,down,down,frame:2,stamp-place:fire:176:40:perpetual:4,frame:4,stamp-hover:0	30	1280x800
+stamp-move-ghost	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-place:fire:176:40:perpetual:4,frame:4,stamp-hover:0,stamp-grab,stamp-pointer:600:300	30	1280x800
+stamp-move-ghost-untrusted	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-place:fire:176:40:perpetual:4,frame:4,stamp-hover:0,stamp-grab,untrust-shaders,stamp-pointer:600:300	30	1280x800
 # The editor view draws the same spot.
 stamp-editor	stamp-stickers,shader-feature-on,expand-all,down,down,down,frame:2,stamp-place:fire:176:40:perpetual:4,edit-body	40	1280x800
 # The panel: open, and cancelled after 30 frames of tiles running.
@@ -8991,6 +9001,8 @@ stamp-starters-placed	shader-feature-untrusted,expand-all,down,down,down,frame:2
 # the panel reopened keeps fire's tile, running burl's own; a second Place
 # pins a second fire. An edited fire in the file has a still tile, and
 # Place pins it, waiting.
+# Dragged, it waits too, so neither it nor its amber dashes draw (review
+# 2045 item 1 A).
 stamp-starters-reopen	shader-feature-untrusted,expand-all,down,down,down,frame:2,stamp-open,stamp-tile:1,stamp-place-now,stamp-open,stamp-tile:1	60	1280x800
 stamp-starters-twice	shader-feature-untrusted,expand-all,down,down,down,frame:2,stamp-open,stamp-tile:1,stamp-place-now,stamp-open,stamp-tile:1,stamp-place-now	30	1280x800
 stamp-starters-edited	stamp-sticker-edited:fire,shader-feature-untrusted,expand-all,down,down,down,frame:2,stamp-open,stamp-tile:1	60	1280x800

@@ -977,6 +977,11 @@ class Manifest
   # Each page sticker the frame drew, as "<shader> playing" or "<shader>
   # resting" (plan 1857 REPLAY). Nil before the field existed.
   getter stamp_plays : Array(String)?
+  # The hovered sticker whose outline and x drew, by shader, and the drag's
+  # ghost as "<shader> drawn" or "<shader> waiting" (review 2045 item 1 A).
+  # "none" when nothing drew; nil before the fields existed.
+  getter stamp_hover : String?
+  getter stamp_ghost : String?
   # The open sticker panel: its tiles by label, the chosen tile, the line
   # under the grid and Place's state (plan 1857 PICTURE-REOPEN and
   # PICTURE-KEYS). Nil while the panel is closed, and nil with
@@ -1377,6 +1382,8 @@ class Manifest
     @stamps = j["stamps"]?.try(&.as_a?).try(&.map(&.as_s))
     @stamp_shader_asks = j["stamp_shader_asks"]?.try(&.as_a?).try(&.map(&.as_s))
     @stamp_plays = j["stamp_plays"]?.try(&.as_a?).try(&.map(&.as_s))
+    @stamp_hover = j["stamp_hover"]?.try(&.as_s?)
+    @stamp_ghost = j["stamp_ghost"]?.try(&.as_s?)
     @stamp_panel_present = !j["stamp_panel"]?.nil?
     @stamp_panel = j["stamp_panel"]?.try(&.as_h?)
     @settings = {} of String => String
@@ -4136,6 +4143,17 @@ class Rules
         plays_got = "none" if plays_got == ""
         check "stamp_plays: expected #{plays_want}, got #{plays_got.inspect}" do
           plays_got == plays_want
+        end
+      when "stamp_hover", "stamp_ghost"
+        # `stamp_hover <shader>|none` -- the sticker whose hover outline and
+        # x drew this frame. `stamp_ghost <shader> drawn|<shader>
+        # waiting|none` -- the sticker a drag carries, its amber dashes
+        # drawn only with it. A sticker waiting for Enable shaders is not on
+        # screen, so it has neither (review 2045 item 1 A).
+        hg_want = line.split(' ', 2)[1]? || ""
+        hg_got = parts[0] == "stamp_hover" ? @manifest.stamp_hover : @manifest.stamp_ghost
+        check "#{parts[0]}: expected #{hg_want}, got #{hg_got.inspect}" do
+          hg_got == hg_want
         end
       when "stamp_tiles_end", "stamp_tiles_start", "stamp_tiles_still", "stamp_tiles_blank", "stamp_chosen", "stamp_line", "stamp_place"
         # About the open sticker panel (plan 1857 PICTURE-REOPEN,

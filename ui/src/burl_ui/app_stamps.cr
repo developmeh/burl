@@ -33,6 +33,13 @@ module Burl
       # Each page sticker this frame drew or left waiting, for the render
       # rules: "fire waiting", "picture drawn" (`#manifest_stamps`).
       @stamps_drawn = [] of String
+      # The lineages of the page stickers this frame actually drew. A sticker
+      # left waiting (its shader not enabled, its picture not loaded) is not
+      # on screen, so it has no hover, no press and no drag (review 2045 item
+      # 1 A; Paul, 2026-12-01: "when I disable shaders the stamps are still
+      # drawing selection boxes. I should not see those"). A press reads the
+      # set the previous frame's draw left.
+      @stamp_lineages_drawn = Set(String).new
       # Every shader name the sticker path has asked for this session: the
       # render rules' witness that a picture sticker's row is never
       # resolved as a shader (`stamp_shader_asked picture no`).
@@ -110,6 +117,9 @@ module Burl
       def draw_page_stamps(rows : Int32) : Nil
         @stamp_page_rows = rows
         @stamps_drawn.clear
+        @stamp_lineages_drawn.clear
+        forget_stamp_hover_drawn!
+        forget_stamp_ghost_drawn!
         @stamp_plays.clear
         on_screen = Set(String).new
         # A sticker being dragged is still on screen: moving it must not
@@ -129,6 +139,7 @@ module Burl
           on_screen << stamp.lineage
           drew = paint_stamp(stamp.shader, stamp.image_hash, stamp.caption, stamp.lineage, stamp.animation, x, y, side)
           captioned = @stamp_caption_drew
+          @stamp_lineages_drawn << stamp.lineage if drew
           @stamps_drawn << "#{stamp.shader} #{drew ? "drawn" : "waiting"}#{captioned ? " captioned" : ""}"
           @stamp_plays << "#{stamp.shader} #{@stamp_running ? "playing" : "resting"}" if drew
         end
@@ -234,6 +245,8 @@ module Burl
         j.field "stamps" { j.array { @stamps_drawn.each { |s| j.string s } } }
         j.field "stamp_shader_asks" { j.array { @stamp_shader_asks.to_a.sort!.each { |s| j.string s } } }
         j.field "stamp_plays" { j.array { @stamp_plays.each { |s| j.string s } } }
+        j.field "stamp_hover", @stamp_hover_drawn || "none"
+        j.field "stamp_ghost", @stamp_ghost_drawn || "none"
         manifest_stamp_panel(j)
       end
 
