@@ -92,6 +92,14 @@ private class FakeHost
     @bell_args = {right, y, h}
     @bell_w.try { |w| right - w }
   end
+
+  # Plan 2052 S4: the conflicts chip, on the bell's terms.
+  property conflict_w : Int32? = nil
+
+  def footer_conflict_chip(right : Int32, y : Int32, h : Int32) : Int32?
+    @asked << "conflicts"
+    @conflict_w.try { |w| right - w }
+  end
 end
 
 # The footer at 800x450: FOOTER_H 20 under a 430px content area.
@@ -192,7 +200,7 @@ describe Burl::UI::FooterSurface do
     canvas = RecordingCanvas.new
     canvas.button_fires = true
     draw(host, canvas)
-    host.asked.should eq ["menu_pressed", "save", "save_error", "read_only", "chips", "bell", "mode_line", "details", "file_error", "marked", "drawn"]
+    host.asked.should eq ["menu_pressed", "save", "save_error", "read_only", "chips", "bell", "conflicts", "mode_line", "details", "file_error", "marked", "drawn"]
   end
 
   # Open 360 (note 257, R1c and A1): one grey chip replaces nav/src, and
@@ -317,6 +325,20 @@ describe "Burl::UI::FooterSurface's changes chip" do
     host.details = "x" * 80
     draw(host)
     host.drawn.not_nil![0].size.should be <= (587 - 8 - 72) // 7
+  end
+
+  # Plan 2052 S4 (frame cl-1a-chip): the conflicts chip PAD left of the
+  # bell, recorded as footer.conflicts, and the file zone gives up its room
+  # to it, so the count is never what is cut.
+  it "asks for the conflicts chip PAD left of the bell, and the file zone stops short of it" do
+    host = FakeHost.new
+    host.bell_w = 50
+    host.conflict_w = 80
+    calls = draw(host).calls
+    calls.should contain "record footer.conflicts {499, 432, 80, 16}" # the bell at 587, less PAD
+    host.details = "x" * 80
+    draw(host)
+    host.drawn.not_nil![0].size.should be <= (499 - 8 - 72) // 7
   end
 
   # The control: no bell, no target, and the file zone keeps the chips'

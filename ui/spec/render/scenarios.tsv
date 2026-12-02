@@ -9153,3 +9153,11 @@ conflict-notice-left	expand-all,edit-body,select-all,clipboard:base line,paste,e
 # A press on v in the reading view, through `#handle_click`. After the
 # first frame, which places the arrows.
 conflict-notice-reading-click	expand-all,edit-body,select-all,clipboard:alpha\nbravo\ncharlie,paste,escape,edit-body,select-all,clipboard:alpha mine\nbravo\ncharlie mine,paste,remote-write:0:alpha theirs,select-all,clipboard:alpha mine\nbravo\ncharlie mine again,paste,remote-write:2:charlie theirs,escape,frame:2,click:1024:41	4	1280x800
+
+# Plan 2052 S4: the footer chip counts write conflicts left of the bell.
+# A transient status replaces the file details and leaves the chip, which
+# is the case where the old "1 marked line" count vanished.
+conflict-chip-through-status	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,escape,copy-note-ref	4	1280x800
+# A press on the chip walks to the next marked line (#457) until the
+# Conflicts view lands (S7). After the first frame, which lays the chip out.
+conflict-chip-clicked	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,escape,frame:2,click:960:790	4	1280x800

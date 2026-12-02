@@ -1,0 +1,5 @@
+# Plan 2052 S4: the chip stays through a transient status.
+write_conflicts_queued 1
+write_conflict_chip 1 conflict
+region footer.conflicts 929 782 63 16
+mode Tree

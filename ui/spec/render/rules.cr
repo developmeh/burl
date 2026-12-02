@@ -721,6 +721,7 @@ class Manifest
   getter write_conflicts_marked : Int32
   # Plan 2052 S2: whether a card is unfolded, its rows' words, and its
   # choices' labels as drawn.
+  getter write_conflict_chip : String
   getter write_conflict_notice : String
   getter write_conflict_notice_position : String
   getter write_conflict_card : Bool
@@ -1229,6 +1230,7 @@ class Manifest
     write_conflicts = j["write_conflicts"]?
     @write_conflicts_queued = write_conflicts.try(&.["queued"].as_i) || 0
     @write_conflicts_marked = write_conflicts.try(&.["marked"].as_i) || 0
+    @write_conflict_chip = write_conflicts.try(&.["chip"]?.try(&.as_s)) || ""
     @write_conflict_notice = write_conflicts.try(&.["notice"]?.try(&.as_s)) || ""
     @write_conflict_notice_position = write_conflicts.try(&.["notice_position"]?.try(&.as_s)) || ""
     @write_conflict_card = write_conflicts.try(&.["card"]?.try(&.as_bool)) || false
@@ -2772,11 +2774,15 @@ class Rules
         check "#{parts[0]}: expected #{write_n_want}, got #{write_n_got}" do
           write_n_got == write_n_want
         end
-      when "write_conflict_notice", "write_conflict_notice_position"
+      when "write_conflict_notice", "write_conflict_notice_position", "write_conflict_chip"
         # Plan 2052 S3: the notice's words, and the position beside its
         # arrows, exactly; an empty want is the notice or position absent.
         wc_notice_want = line.split(' ', 2)[1]? || ""
-        wc_notice_got = parts[0] == "write_conflict_notice" ? @manifest.write_conflict_notice : @manifest.write_conflict_notice_position
+        wc_notice_got = case parts[0]
+                        when "write_conflict_notice" then @manifest.write_conflict_notice
+                        when "write_conflict_chip"   then @manifest.write_conflict_chip
+                        else                              @manifest.write_conflict_notice_position
+                        end
         check "#{parts[0]}: expected #{wc_notice_want.inspect}, got #{wc_notice_got.inspect}" do
           wc_notice_got == wc_notice_want
         end

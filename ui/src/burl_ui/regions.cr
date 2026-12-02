@@ -350,6 +350,7 @@ module Burl
         footer.marked
         footer.changes
         footer.bell
+        footer.conflicts
         footer.mode
         menu
         drawer

@@ -78,6 +78,11 @@ module Burl
         # are bold and the questions' outline is the link colour, and the
         # kit has neither.
         abstract def footer_bell(right : Int32, y : Int32, h : Int32) : Int32?
+        # The write conflicts' chip (plan 2052 S4), drawn by the host left
+        # of the bell, with its right edge at `right`; its left edge, or nil
+        # when nothing is owed. Laid out before the file zone, so the count
+        # is never cut.
+        abstract def footer_conflict_chip(right : Int32, y : Int32, h : Int32) : Int32?
       end
 
       # The `☰ menu` trigger's width. Wide enough for the label at
@@ -147,6 +152,14 @@ module Burl
         bell_x
       end
 
+      # The conflicts chip PAD left of `right_of` (the bell, or the chips),
+      # recorded as `footer.conflicts`. Where the file zone ends now.
+      private def draw_conflict_chip(canvas : RaylibCompose::Canvas, rect : RaylibCompose::Rect, right_of : Int32) : Int32
+        x = @host.footer_conflict_chip(right_of - PAD, rect.y, rect.h) || return right_of
+        canvas.record("footer.conflicts", RaylibCompose::Rect.new(x, rect.y + 2, right_of - PAD - x, rect.h - 4))
+        x
+      end
+
       def draw(canvas : RaylibCompose::Canvas, rect : RaylibCompose::Rect) : Nil
         y = rect.y
         # A 1px rule as a *rectangle*, never `draw_line` (#324, #329):
@@ -210,6 +223,7 @@ module Burl
         @host.footer_changes_drawn(changes_rect)
 
         zone_end = draw_bell(canvas, rect, chips_x)
+        zone_end = draw_conflict_chip(canvas, rect, zone_end)
 
         file_x = menu.w + PAD
         # Decorate mode (plan 186 slice 9, ADR-0024 §10): the mode line

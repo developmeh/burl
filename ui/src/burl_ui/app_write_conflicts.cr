@@ -1,6 +1,7 @@
 require "./app"
 require "./app_conflict_card"
 require "./app_conflict_notice"
+require "./app_conflict_chip"
 
 module Burl
   module UI

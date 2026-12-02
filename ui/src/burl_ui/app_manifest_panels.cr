@@ -278,10 +278,11 @@ module Burl
 
       # Plan 2052's fields inside `write_conflicts`, in a method of their own
       # so `#manifest_conflicts` stays under `burl-shape`'s 60-line limit:
-      # S3's notice at the top of the note and where the caret is among the
+      # S4's footer chip, S3's notice at the top of the note and where the caret is among the
       # marked lines, and S2's unfolded card, its words row by row and its
       # choices as drawn, so two views can be held to one card.
       private def manifest_conflict_card(j : JSON::Builder) : Nil
+        j.field "chip", conflict_chip_text || ""
         j.field "notice", conflict_notice_shown? ? conflict_notice_text : ""
         j.field "notice_position", conflict_notice_position || ""
         j.field "card", @mode == Mode::LineConflict
