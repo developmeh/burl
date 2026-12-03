@@ -1,0 +1,7 @@
+# Plan 1857 G5 AC: "I unbind the divider, bind a different shader, and see that shader's own
+# reach, not 32." The divider starts bound to edge-fire at 32; it is unbound, then bound to
+# edge-fire-48, which draws at its own 48 (unbinding forgot decor.reach.divider).
+mode Decorate
+binding divider edge-fire-48
+region divider 379 0 2 780
+region divider 330 0 99 780

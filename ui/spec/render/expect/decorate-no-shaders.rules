@@ -1,8 +1,10 @@
 # Plan 186 slice 9, frame DM8, as amended by DECOR-STARTERS (plan 1857, Paul
 # 2026-11-26): no shaders in the file. The panel opens on drift, the one
 # starter, listed under its label after "none"; the file's own list is still
-# just "none".
+# just "none". The divider reaches, so the grayed reach row sits under the
+# list and the panel is 22 px taller (REVIEW 2053, reach slider item 1).
 mode DecorateBind
 bind_rows none (undecorated)
 decorate_line divider - choose a starter - Enter adds it to this file and binds - Esc cancels
-region panel.bind 419 249 362 204
+region panel.bind 419 249 362 226
+bind_reach 0 grayed: drift sets no reach

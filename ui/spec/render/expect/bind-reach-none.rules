@@ -1,0 +1,10 @@
+# Plan 1857 G5, the reach slider review, item 2 (Paul, 2026-12-03: hide the row): with
+# "none" selected there is no shader to reach with, and the panel shows no reach row.
+mode DecorateBind
+decorate_picked divider
+covered_by_design divider panel.bind 1
+covered_by_design decorate.outline panel.bind 2
+covered_by_design decorate panel.bind 1
+bind_reach none
+region divider 379 0 2 780
+region divider 314 0 131 780

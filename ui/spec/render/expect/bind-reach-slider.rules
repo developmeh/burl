@@ -1,0 +1,16 @@
+# Plan 1857 G5, REVIEW 2053 item 3 B (frame g5-reach-slider): the reach row under the
+# list, with edge-fire selected at its own 64. The divider previews at 64.
+mode DecorateBind
+decorate_picked divider
+covered_by_design divider panel.bind 1
+covered_by_design decorate.outline panel.bind 2
+covered_by_design decorate panel.bind 1
+bind_reach 64 own 64
+region divider 379 0 2 780
+region divider 314 0 131 780
+# The footer and CONTEXT rules are bound to edge-fire too, and keep its own 64: the
+# slider previews only on the picked edge.
+region context.rule 1059 0 1 780
+region context.rule 994 0 131 780
+region footer.rule 0 780 1280 1
+region footer.rule 0 715 1280 131

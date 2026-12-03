@@ -1,3 +1,6 @@
+require "./ground"
+require "./shader_pragmas"
+
 module Burl
   module UI
     # An edge a shader can paint (plan 186 slice 13, #250 AC 2): the
@@ -38,19 +41,41 @@ module Burl
       # overrides a general one. Nothing outside `panel` is read this way,
       # so a binding on `body` is not a binding on the author card's border.
       def self.binding_for(bindings : Hash(String, String), name : String) : String?
-        if shader = bindings[name]?
-          return shader
-        end
+        binding_region_for(bindings, name).try { |region| bindings[region] }
+      end
+
+      # The region whose binding `#binding_for` answers with, which is also
+      # the region a binding's own reach is stored under
+      # (`decor.reach.<region>`, plan 1857 G5).
+      def self.binding_region_for(bindings : Hash(String, String), name : String) : String?
+        return name if bindings.has_key?(name)
         return unless name.ends_with?(".border")
         region = name.rchop(".border")
         return unless region == "panel" || region.starts_with?("panel.")
         loop do
-          if shader = bindings[region]?
-            return shader
-          end
+          return region if bindings.has_key?(region)
           dot = region.rindex('.') || return
           region = region[0...dot]
         end
+      end
+
+      # The edges that reach (plan 1857 G5): the four layout edges, and
+      # every floating panel's border, which reaches out over the panes
+      # beneath it and in behind its own text.
+      LAYOUT_REACH_EDGES = %w[divider context.rule context.header_rule footer.rule]
+
+      def self.reaches?(name : String) : Bool
+        LAYOUT_REACH_EDGES.includes?(name) || !Ground.panel_of_border(name).nil?
+      end
+
+      # How far the edge `name` reaches, given its shader's own reach
+      # (`ShaderPragmas.reach`) and the binding's (`decor.reach.<region>`,
+      # nil when it has none). A shader that declares no reach keeps its
+      # 3 px band whatever the binding holds (REVIEW 2053 item 4), and the
+      # binding's value is clamped as the shader's is.
+      def self.reach(name : String, own : Int32, chosen : Int32?) : Int32
+        return 0 unless own > 0 && reaches?(name)
+        (chosen || own).clamp(0, ShaderPragmas::REACH_MAX)
       end
 
       # The band for a thin line: the line's rectangle grown to `WIDTH` on

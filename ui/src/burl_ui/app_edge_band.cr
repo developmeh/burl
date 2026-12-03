@@ -43,10 +43,16 @@ module Burl
     # by the first pane that asks, before any pane draws its text
     # (`#plan_reach_bands!`), from the arithmetic the edges' own draws use.
     # Floating panels are drawn after the panes and still cover the bands.
-    # Only the four layout edges reach: a panel's
-    # border keeps its 3 px band whatever its shader declares, because a
-    # panel floats over the panes and has no pane of its own under the band
-    # (plan 1857's backlog: panel border reach is Paul's call).
+    #
+    # A floating panel's border reaches too (plan 1857 G5), and needs none
+    # of this: the panel is drawn after every pane, and its border is
+    # recorded after its fill and before its text. So its whole band is
+    # painted where the border is drawn, out over the panes beneath and in
+    # behind the panel's own text.
+    #
+    # How far a band reaches is the binding's own reach when it has one
+    # (`decor.reach.<region>`), else the shader's, and nothing for a shader
+    # that declares none (`EdgeBand.reach`).
     #
     # ## What costs nothing
     #
@@ -62,6 +68,10 @@ module Burl
       @edge_bindings = {} of String => String
       @edge_bindings_key : {Int64, Int64}? = nil
 
+      # Each binding's own reach, region => px, read with `@edge_bindings`
+      # (`Burl::FileSettings.reaches`): unclamped, as the file holds it.
+      @edge_reaches = {} of String => Int32
+
       # A layout edge's band that reaches past its line this frame: the
       # whole quad the shader draws on, and the 3 px core the edge itself
       # paints.
@@ -69,9 +79,6 @@ module Burl
         full : EdgeBand::Rect, core : EdgeBand::Rect
 
       @reach_bands = [] of ReachBand
-
-      # The four edges that can reach: the layout's own, not a panel's.
-      REACH_EDGES = %w[divider context.rule context.header_rule footer.rule]
 
       # The shader `name` paints with this frame: the bind panel's preview,
       # else its binding, nearest first; nil when none, or when the
@@ -91,23 +98,30 @@ module Burl
         shader_name
       end
 
-      # How far the edge `region` reaches with `shader_name`: what the
-      # shader declares, clamped, for the four layout edges; 0 for a panel's
-      # border. **The one place reach is decided**: the plan and the edge's
-      # own paint both ask it, so a binding that overrides a shader's reach
-      # (2047 item 4, not ruled) slots in here and touches no draw pass.
+      # How far the edge `region` reaches with `shader_name` (`EdgeBand.reach`).
+      # **The one place reach is decided**: the plan and the edge's own
+      # paint both ask it. While the bind panel previews `shader_name` on
+      # this edge, the reach is the panel's slider; otherwise it is the
+      # binding's own, stored under the region the binding was found by.
       private def reach_for(region : String, shader_name : String) : Int32
-        return 0 unless REACH_EDGES.includes?(region)
-        ShaderPragmas.reach(@shader_sources[shader_name]?)
+        own = ShaderPragmas.reach(@shader_sources[shader_name]?)
+        chosen =
+          if bind_preview_for(region) == shader_name && bind_reach_previews?(region)
+            bind_reach.value
+          else
+            EdgeBand.binding_region_for(@edge_bindings, region).try { |r| @edge_reaches[r]? }
+          end
+        EdgeBand.reach(region, own, chosen)
       end
 
       # Paints a band over the edge `name` drew into (x, y, w, h), when a
       # trusted shader is bound to it, and answers the band's rectangle so
       # the caller records it: the band is wider than the rule, and the
       # "no ink outside the declared regions" rule needs it declared.
-      # Nil, with nothing drawn, in every other case. A band with reach
-      # paints only its core here; the panes painted, or will paint, the
-      # rest (`#paint_reach_bands_in`), and the whole band is answered.
+      # Nil, with nothing drawn, in every other case. A layout edge's band
+      # with reach paints only its core here; the panes painted, or will
+      # paint, the rest (`#paint_reach_bands_in`), and the whole band is
+      # answered. A panel border's paints whole, here.
       protected def paint_edge(name : String, x : Int32, y : Int32, w : Int32, h : Int32) : {Int32, Int32, Int32, Int32}?
         return unless ShaderFeature.on?
         return unless EdgeBand.edge?(name)
@@ -120,7 +134,7 @@ module Burl
 
         started = Time.instant
         animated =
-          if reach > 0
+          if reach > 0 && EdgeBand::LAYOUT_REACH_EDGES.includes?(name)
             cx, cy, cw, ch = EdgeBand.rect(x, y, w, h)
             Raylib.begin_scissor_mode(cx, cy, cw, ch)
             drew = draw_edge_quad(shader, shader_name, name, {bx, by, bw, bh})
@@ -266,9 +280,11 @@ module Burl
         key = {@db_data_version, @db.commits}
         return if key == @edge_bindings_key
         @edge_bindings = Burl::Bindings.new(@db.db).all.to_h { |b| {b.region, b.shader} }
+        @edge_reaches = Burl::FileSettings.reaches(@db.db)
         @edge_bindings_key = key
       rescue SQLite3::Exception
         @edge_bindings = {} of String => String
+        @edge_reaches = {} of String => Int32
       end
     end
   end

@@ -1,5 +1,7 @@
 require "./binding"
 require "./write_transaction"
+require "./file_settings"
+require "./merkle"
 
 module Burl
   # Store/list/read/remove over schema.sql's `bindings` table (ADR-0024,
@@ -151,15 +153,40 @@ module Burl
     # it is closed here rather than argued.
     def set_if_shader_exists(region : String, shader : String) : {Binding, Bool}?
       WriteTransaction.open(@db) do |conn|
-        present = conn.scalar(
-          "SELECT COUNT(*) FROM shaders WHERE name = :name", shader).as(Int64) > 0
-        present ? upsert(conn, region, shader) : nil
+        set_if_shader_exists_on(conn, region, shader)
       end
     end
 
+    # `set_if_shader_exists` that also sets the binding's own reach (plan
+    # 1857 G5), both in one write: `reach` is stored as
+    # `decor.reach.<region>`, and nil clears it so the shader's own
+    # `// burl: reach N` applies. Nil, with nothing written, when the
+    # shader is gone. For the bind panel's Bind.
+    def bind_at_reach(region : String, shader : String, reach : Int32?) : {Binding, Bool}?
+      WriteTransaction.open(@db) do |conn|
+        bound = set_if_shader_exists_on(conn, region, shader)
+        if bound
+          key = FileSettings.reach_key(region)
+          reach ? reach_settings.set!(key, reach.to_s, on: conn) : reach_settings.unset!(key, on: conn)
+        end
+        bound
+      end
+    end
+
+    private def set_if_shader_exists_on(conn : DB::Connection, region : String, shader : String) : {Binding, Bool}?
+      present = conn.scalar(
+        "SELECT COUNT(*) FROM shaders WHERE name = :name", shader).as(Int64) > 0
+      present ? upsert(conn, region, shader) : nil
+    end
+
+    # The region's reach belongs to the shader it was set with, so binding
+    # the region to a different shader forgets it here, in the same write,
+    # and the new shader draws at its own reach (plan 1857 G5).
     private def upsert(conn : DB::Connection, region : String, shader : String) : {Binding, Bool}
-      existed = conn.scalar(
-        "SELECT COUNT(*) FROM bindings WHERE region = :region", region).as(Int64) > 0
+      was = conn.query_one?(
+        "SELECT shader FROM bindings WHERE region = :region", region, as: String)
+      existed = !was.nil?
+      reach_settings.unset!(FileSettings.reach_key(region), on: conn) if was && was != shader
       conn.exec(<<-SQL, region, shader)
         INSERT INTO bindings (region, shader) VALUES (:region, :shader)
         ON CONFLICT (region) DO UPDATE SET shader = excluded.shader
@@ -179,10 +206,21 @@ module Burl
     # `enabled` flag. A region with no row is a region nothing paints,
     # and that is the same state the table's absence describes for every
     # region in an undecorated file.
+    #
+    # The region's reach goes with it, in the same write, so the next
+    # shader bound there draws at its own reach (plan 1857 G5). Through
+    # `FileSettings`, which republishes the root: the key is in the hash.
     def delete(region : String) : Bool
       WriteTransaction.open(@db) do |conn|
+        reach_settings.unset!(FileSettings.reach_key(region), on: conn)
         conn.exec("DELETE FROM bindings WHERE region = :region", region).rows_affected > 0
       end
+    end
+
+    # The writer of a binding's reach key, with a fresh `Merkle` over the
+    # same database, as `Annotations` and `Attachments` build theirs.
+    private def reach_settings : FileSettings
+      FileSettings.new(@db, Merkle.new(@db))
     end
 
     # Every binding that names `shader`, by region.

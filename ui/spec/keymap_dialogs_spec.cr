@@ -359,6 +359,8 @@ KD_INVENTORY = [
 
   {KdMode::DecorateBind, "Escape", "escape", nil}, {KdMode::DecorateBind, "Down", "bind-down", nil},
   {KdMode::DecorateBind, "Up", "bind-up", nil}, {KdMode::DecorateBind, "Enter", "bind-commit", nil},
+  # Plan 1857 G5: Left and Right step the reach slider; Up and Down keep the list.
+  {KdMode::DecorateBind, "Left", "bind-reach-down", nil}, {KdMode::DecorateBind, "Right", "bind-reach-up", nil},
   # Plan 186 slice 10, SE1: E opens the selected shader in the editor.
   {KdMode::DecorateBind, "E", "shader-edit", nil},
 

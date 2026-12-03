@@ -1,0 +1,13 @@
+# Plan 1857 G5: Left steps the slider, one per press. 32 presses from 64 reach 32, and
+# the divider's preview follows before anything is bound.
+mode DecorateBind
+decorate_picked divider
+bind_reach 32 own 64
+region divider 379 0 2 780
+region divider 346 0 67 780
+# The footer and CONTEXT rules are bound to edge-fire too, and keep its own 64: the
+# slider previews only on the picked edge.
+region context.rule 1059 0 1 780
+region context.rule 994 0 131 780
+region footer.rule 0 780 1280 1
+region footer.rule 0 715 1280 131

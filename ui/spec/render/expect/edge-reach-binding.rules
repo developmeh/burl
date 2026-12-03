@@ -1,0 +1,11 @@
+# Plan 1857 G5 AC: "I bind edge-fire to the divider at 32 and to the footer rule at 80, and
+# see each flame height." The file holds decor.reach.divider 32 and decor.reach.footer.rule
+# 80; the CONTEXT rule has no key and keeps edge-fire's own 64, the control.
+mode Tree
+region divider 379 0 2 780
+region divider 346 0 67 780
+region context.rule 1059 0 1 780
+region context.rule 994 0 131 780
+region footer.rule 0 780 1280 1
+region footer.rule 0 699 1280 163
+forced_repaints >0

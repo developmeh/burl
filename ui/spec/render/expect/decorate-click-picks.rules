@@ -3,3 +3,5 @@
 mode DecorateBind
 decorate_picked tree
 selected 1
+# Plan 1857 G5: a pane does not reach, so its bind panel has no reach row.
+bind_reach none

@@ -1,0 +1,16 @@
+# Plan 1857 G5: the clamp. 40 presses of Right from 64 stop at 96, and the divider's
+# preview reaches 96.
+mode DecorateBind
+decorate_picked divider
+covered_by_design divider panel.bind 1
+covered_by_design decorate.outline panel.bind 2
+covered_by_design decorate panel.bind 1
+bind_reach 96 own 64
+region divider 379 0 2 780
+region divider 282 0 195 780
+# The footer and CONTEXT rules are bound to edge-fire too, and keep its own 64: the
+# slider previews only on the picked edge.
+region context.rule 1059 0 1 780
+region context.rule 994 0 131 780
+region footer.rule 0 780 1280 1
+region footer.rule 0 715 1280 131

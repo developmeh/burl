@@ -168,7 +168,35 @@ module Burl
     end
 
     def self.portable?(key : String) : Bool
-      PORTABLE_KEYS.includes?(key)
+      PORTABLE_KEYS.includes?(key) || (key.starts_with?(REACH_PREFIX) && key.size > REACH_PREFIX.size)
+    end
+
+    # A binding's own reach, one key per bound region (plan 1857 G5): a
+    # statement about the file's decoration, so portable, and outside both
+    # `PINNABLE` and `NON_SETTINGS_KEYS` because its names are open-ended.
+    # No format bump: an older burl ignores the key and draws the shader's
+    # `// burl: reach N`. `Bindings` forgets it when its region is unbound
+    # or bound to another shader.
+    REACH_PREFIX = "decor.reach."
+
+    def self.reach_key(region : String) : String
+      "#{REACH_PREFIX}#{region}"
+    end
+
+    # Every region's reach, as the integer each key holds. A value that is
+    # not an integer is left out, so its region draws the shader's own
+    # reach. The range is the reader's to clamp, against the same limit as
+    # the shader's own line (`ShaderPragmas::REACH_MAX`, in ui/).
+    def self.reaches(db : DB::Database) : Hash(String, Int32)
+      reaches = {} of String => Int32
+      db.query("SELECT key, value FROM file_settings WHERE substr(key, 1, ?) = ?",
+        REACH_PREFIX.size, REACH_PREFIX) do |rs|
+        rs.each do
+          key, value = rs.read(String), rs.read(String)
+          value.to_i?.try { |reach| reaches[key.lchop(REACH_PREFIX)] = reach }
+        end
+      end
+      reaches
     end
 
     # The pinned value, or nil -- both for a key nobody pinned and for a
@@ -244,9 +272,9 @@ module Burl
     # Remove the pin, so the key falls back to `settings.json` or the
     # built-in default. Says whether a row went; nothing to remove is
     # not an error, for `#set!`'s reason in reverse. Any key, known or
-    # not: a person may unpin what a newer burl pinned.
-    def unset!(key : String) : Bool
-      WriteTransaction.open(@db) do |conn|
+    # not: a person may unpin what a newer burl pinned. `on:` as `#set!`.
+    def unset!(key : String, on session : DB::Database | DB::Connection = @db) : Bool
+      WriteTransaction.open(session) do |conn|
         went = conn.exec("DELETE FROM file_settings WHERE key = :key", key).rows_affected > 0
         republish(conn) if went
         went

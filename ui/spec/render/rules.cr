@@ -508,6 +508,9 @@ class Manifest
   # shader rows wear "not trusted - preview off".
   getter bind_preview : String
   getter bind_hints : Int32
+  # Plan 1857 G5: the bind panel's reach row, "64 own 64", "0 grayed: <hint>",
+  # "0 grayed", or "none" when the panel shows no row.
+  getter bind_reach : String
   getter bindings : Hash(String, String)
   # Plan 1857 G2: each ground the frame drew, as "<region> <shader> <x> <y>
   # <w> <h>", and the bind panel's line under "current:" ("none" when it
@@ -1127,6 +1130,7 @@ class Manifest
     @bind_selected = dec.try(&.["bind_selected"]?).try(&.as_i) || -1
     @bind_preview = dec.try(&.["bind_preview"]?).try(&.as_s?) || ""
     @bind_hints = dec.try(&.["bind_hints"]?).try(&.as_i) || 0
+    @bind_reach = dec.try(&.["bind_reach"]?).try(&.as_s?) || "none"
     @bindings = dec.try(&.["bindings"]?).try(&.as_h.transform_values(&.as_s)) || {} of String => String
     @grounds = dec.try(&.["grounds"]?).try(&.as_a.map(&.as_s)) || [] of String
     @bind_paints = dec.try(&.["bind_paints"]?).try(&.as_s?)
@@ -5821,6 +5825,12 @@ class Rules
         got_preview = @manifest.bind_preview.empty? ? "none" : @manifest.bind_preview
         check "bind_preview: expected #{want_preview}, got #{got_preview}" do
           got_preview == want_preview
+        end
+      when "bind_reach"
+        # `bind_reach <state>`, the manifest's words for the reach row.
+        want_reach = line.split(' ', 2)[1]? || "none"
+        check "bind_reach: expected #{want_reach.inspect}, got #{@manifest.bind_reach.inspect}" do
+          @manifest.bind_reach == want_reach
         end
       when "bind_hints"
         # `bind_hints <n>` -- shader rows wearing "not trusted - preview off".

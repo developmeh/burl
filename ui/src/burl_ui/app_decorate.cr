@@ -6,6 +6,7 @@ require "./app_ground"
 require "./shader_pragmas"
 require "./app_bind_starters"
 require "./app_bind_preview"
+require "./app_bind_reach"
 
 module Burl
   module UI
@@ -337,6 +338,7 @@ module Burl
         rebuild_bind_rows! if @db_data_version != @bind_rows_version
         return if dispatch_keys(Keys::Chain::DecorateBindCommit) { |row| fire!(row); true }
         dispatch_keys(Keys::Chain::DecorateBindKeys) { |row| fire!(row); true }
+        update_bind_reach_drag
         return unless Raylib::MouseButton::Left.pressed?
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
         handle_bind_click(mx, my)
@@ -362,6 +364,7 @@ module Burl
           @actions["escape"].call
           return
         end
+        return if bind_reach_press!(mx, my)
         row = (my - (y + 56)) // BIND_ROW_H
         if selection = bind_selection_at_slot(row)
           @bind_selected = selection
@@ -415,6 +418,10 @@ module Burl
         # grants no trust: the banner shows once it is in), and is then bound
         # as the ordinary shader it has become. A refused copy says why and
         # keeps the panel.
+        # The slider's reach, read before a starter's install moves the
+        # selection; nil when it is the shader's own (plan 1857 G5).
+        reach_row = bind_reach_row?
+        reach = reach_row ? bind_reach.chosen : nil
         if starter = bind_selected_starter
           return unless install_starter!(starter)
           rebuild_bind_rows!
@@ -426,7 +433,7 @@ module Burl
           # connection's 5 s busy_timeout inside the frame, so the window
           # keeps drawing and the refusal shows on the next frame (burl-ff,
           # note 390; the remark writes' fix, plan 185 note 379).
-          return unless Burl::WriteTransaction.with_busy_timeout(0) { bind_write(region, shader) }
+          return unless Burl::WriteTransaction.with_busy_timeout(0) { bind_write(region, shader, reach_row, reach) }
         rescue ex : Burl::NewerFileRefused | Burl::UnknownSchemaRefused | Burl::HeldElsewhereRefused
           say_refusal!("binding not saved: #{ex.message}")
           return
@@ -441,12 +448,15 @@ module Burl
         @mode = Mode::Decorate
       end
 
-      # The write itself; false when it was refused and said so.
-      private def bind_write(region : String, shader : String?) : Bool
+      # The write itself; false when it was refused and said so. Where the
+      # panel shows the reach row, the reach is written with the binding.
+      private def bind_write(region : String, shader : String?, reach_row : Bool, reach : Int32?) : Bool
         if shader
           # Checked inside the write (burl-ff's D2): the list was read
           # when the panel opened, and the shader may be gone since.
-          unless Burl::Bindings.new(@db.db).set_if_shader_exists(region, shader)
+          bindings = Burl::Bindings.new(@db.db)
+          bound = reach_row ? bindings.bind_at_reach(region, shader, reach) : bindings.set_if_shader_exists(region, shader)
+          unless bound
             say_refusal!("binding not saved: #{shader} no longer exists")
             rebuild_bind_rows!
             return false
@@ -482,10 +492,11 @@ module Burl
       # file has shaders, or the two lines saying how one arrives.
       private def bind_panel_line_count : Int32
         starters = @bind_starters.empty? ? 0 : @bind_starters.size + 1
+        reach = bind_reach_row? ? 1 : 0
         if bind_has_shaders?
-          @bind_rows.size + starters + 2
+          @bind_rows.size + starters + reach + 2
         elsif starters > 0
-          @bind_rows.size + starters + 1
+          @bind_rows.size + starters + reach + 1
         else
           1 + BIND_EMPTY_LINES.size
         end
@@ -742,6 +753,7 @@ module Burl
             j.field "bind_rows" { j.array { @bind_rows.each { |r| j.string(r || BIND_NONE) } } }
             j.field "bind_selected", @mode == Mode::DecorateBind ? @bind_selected : -1
             j.field "bind_preview", bind_preview_drawn
+            j.field "bind_reach", bind_reach_manifest
             j.field "bind_hints", bind_untrusted_hint? ? @bind_rows.count { |r| !r.nil? } : 0
             shader_editor_manifest(j)
             ground_manifest(j)
@@ -764,6 +776,8 @@ module Burl
           "bind-down"        => -> { bind_move!(1) if @mode == Mode::DecorateBind },
           "bind-up"          => -> { bind_move!(-1) if @mode == Mode::DecorateBind },
           "bind-commit"      => -> { bind_commit! },
+          "bind-reach-down"  => -> { bind_reach_step!(-1) },
+          "bind-reach-up"    => -> { bind_reach_step!(1) },
         })
       end
     end
