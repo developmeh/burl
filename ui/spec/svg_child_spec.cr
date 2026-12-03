@@ -260,6 +260,22 @@ describe Burl::UI::SvgChild::Host do
     end
   end
 
+  # A child that cannot be started at all -- its executable is not there --
+  # is not a death to count to three: no later picture would start it
+  # either, so drawing turns off at once and nothing is tried again
+  # (RESULTS 2083, svg_child.cr:199).
+  it "turns drawing off at once when the child cannot be started, and does not try again" do
+    host = Burl::UI::SvgChild::Host.new("/nonexistent/burl-svg-child", [] of String)
+    begin
+      host.draw(sc_key("first.svg"), 200, sc_svg(10, 10), FONTS, nil).failure.should eq(Burl::UI::SvgWorker::Failure::Crash)
+      host.disabled?.should be_true
+      host.draw(sc_key("second.svg"), 200, sc_svg(10, 10), FONTS, nil).failure.should eq(Burl::UI::SvgWorker::Failure::Crash)
+      host.spawned.should eq(1)
+    ensure
+      host.close
+    end
+  end
+
   # The slice's point, on the real file (burl-coordinator): the instancing
   # bomb, drawn by the real child under a short clock. The request ends as
   # a timeout, the child is killed and the bomb's key is never sent again,

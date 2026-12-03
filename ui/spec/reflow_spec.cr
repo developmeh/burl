@@ -292,6 +292,12 @@ describe Burl::UI::Reflow do
         .should eq("### a fairly long heading indeed")
     end
 
+    # Four spaces in, `#` starts no heading; inside a paragraph the line is
+    # a continuation, as cmark reads it (RESULTS 2083, reflow.cr:593).
+    it "joins a # line indented four spaces into the paragraph above it" do
+      Reflow.unwrap("first line\n    # not a heading").should eq("first line # not a heading")
+    end
+
     it "does not read a hashtag as a heading" do
       Reflow.unwrap("#nothashtag is prose\nand joins").should eq("#nothashtag is prose and joins")
     end

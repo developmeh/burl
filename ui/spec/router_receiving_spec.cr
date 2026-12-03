@@ -170,4 +170,26 @@ describe Burl::UI::RouterWindow::HeldForksPage do
     page.close_forks
     page.held.should be_nil
   end
+
+  # The page's own reading refreshes the open list, except while a Forget
+  # is being asked: a new list then would move the card the question is
+  # about out from under the person answering it (RESULTS 2083,
+  # router_pairs.cr:299).
+  it "reads the list again with the pairings page, and not while a Forget is being asked" do
+    client = client_for(forks: 2)
+    page = read_page(client)
+    page.open_forks!(client)
+    held = page.held.not_nil!
+
+    client.answers["forks"] = JSON.parse("[#{held_row("c-old", %("Second root note"), "2026-11-18T21:12:00Z", nil, 517)}]")
+    page.reload!(client)
+    held.cards.map(&.title).should eq(["Second root note"])
+
+    held.ask(0)
+    client.answers["forks"] = JSON.parse("[#{held_row("c-new", %("Welcome"), "2026-11-19T21:12:44Z", nil, 293)}," \
+                                         "#{held_row("c-old", %("Second root note"), "2026-11-18T21:12:00Z", nil, 517)}]")
+    page.reload!(client)
+    held.cards.map(&.title).should eq(["Second root note"])
+    held.question.should eq("Forget the fork of “Second root note”?")
+  end
 end
