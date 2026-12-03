@@ -307,7 +307,8 @@ module Burl
         id = view.id
         hide_reference! if shown_view_id == id
         @expanded_views.delete(id)
-        action_span("delete", armed_by) { @ctl.delete_note!(view) }
+        action_span("delete", armed_by) { @ctl.trash_note!(view) }
+        say_status!(DeletedWords.moved(view.title))
         seed_smart_views!
         @tail_autosaver.edited
       end

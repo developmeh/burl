@@ -602,11 +602,35 @@ module Burl
         row = @db.db.query_one?(
           "SELECT title, archived FROM notes WHERE id = :id", id, as: {String, Int64})
         return if row.nil? || row[1].zero?
+        # A note in Deleted is flagged as an archived one is, and is
+        # read-only the same way, but its way out is different: an agent
+        # may restore it, and only a person deletes it for good
+        # (ADR-0065). Asked of the rows, as the flag is above, so the
+        # guard adds no read through `Notes` (the spec "reads the flag off
+        # the row" counts them).
+        if in_deleted_section?(id)
+          raise ToolFailure.new(
+            "note #{id} (#{row[0].inspect}) is in Deleted: it is read-only, and only a person " \
+            "deletes it for good, in burl. burl_note_restore with its id puts back a note at " \
+            "the top of Deleted. Nothing was written.")
+        end
         raise ToolFailure.new(
           "note #{id} (#{row[0].inspect}) is archived: it is read-only, and its " \
           "history was collapsed when it was archived. Archiving is one-way from here " \
           "-- a person moves a note back out of the Archive section in burl itself. " \
           "Read it with burl_note_read; nothing was written.")
+      end
+
+      # Whether `id` sits under the Deleted section, at any depth:
+      # `Deleted.deleted?`'s question, walked up the parent ids in SQL.
+      private def in_deleted_section?(id : Int64) : Bool
+        @db.db.scalar(<<-SQL, id, Deleted::SECTION_STABLE_ID).as(Int64) > 0
+          WITH RECURSIVE up(id, parent_id, stable_id) AS (
+            SELECT id, parent_id, stable_id FROM notes WHERE id = ?1
+            UNION ALL
+            SELECT n.id, n.parent_id, n.stable_id FROM notes n JOIN up ON n.id = up.parent_id)
+          SELECT count(*) FROM up WHERE stable_id = ?2 AND id != ?1
+          SQL
       end
 
       def call(name : String, arguments : JSON::Any) : String
@@ -1365,9 +1389,10 @@ module Burl
         Definition.new(
           name: "burl_note_delete",
           title: "Delete a note and its subtree",
-          description: "Delete a note AND every note beneath it. Returns every deleted " \
-                       "row; pass that array straight to burl_note_restore to undo it. " \
-                       "That payload is the only undo — keep it if there is any doubt.",
+          description: "Move a note AND every note beneath it into Deleted, read-only " \
+                       "until the person empties it in burl. Returns restore, the " \
+                       "arguments for burl_note_restore that undo it. A note already in " \
+                       "Deleted is refused: only a person deletes for good.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{"id":{"type":"integer","description":"Note to delete, along with its descendants"}},
@@ -1377,17 +1402,15 @@ module Burl
         Definition.new(
           name: "burl_note_restore",
           title: "Undo a delete",
-          description: "Reinsert notes returned by burl_note_delete, with their original " \
-                       "ids, parents, bodies and styling. Pass the whole payload back " \
-                       "exactly as it came, both arrays, in the same order. A live note " \
-                       "whose parent has been archived since is rejected, and then nothing " \
-                       "is restored.",
+          description: "Undo burl_note_delete: pass its restore, and the note goes back " \
+                       "where it was, or to the top if its old parent is gone. A notes " \
+                       "and blocks payload from an older burl is still accepted.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
-               "notes":{"type":"array","description":"The notes array from burl_note_delete, unmodified","items":{"type":"object"}},
-               "blocks":{"type":"array","description":"The blocks array from burl_note_delete, unmodified. Leaving it out still restores the text, but the notes come back with new line identities","items":{"type":"object"}}},
-             "required":["notes"]}
+               "id":{"type":"integer","description":"From burl_note_delete's restore"},
+               "notes":{"type":"array","description":"From an older burl_note_delete, unmodified","items":{"type":"object"}},
+               "blocks":{"type":"array","description":"From an older burl_note_delete, unmodified","items":{"type":"object"}}}}
             JSON
         ),
         Definition.new(

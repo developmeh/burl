@@ -371,7 +371,7 @@ module Burl
       # row is renamed -- which is a person's business and changes
       # nothing.
       private def section_count_for(note : Burl::Note) : Int32?
-        return nil unless Burl::Archive.section?(note)
+        return nil unless Burl::Archive.section?(note) || Burl::Deleted.section?(note)
         @tree.child_count(note.id)
       end
 

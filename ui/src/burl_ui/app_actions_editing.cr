@@ -66,6 +66,9 @@ module Burl
           # Enter on a delete question (app_delete_guard.cr). Nothing unless
           # one is up, so it is never a way round the question.
           "delete-confirm" => -> { confirm_delete!; nil },
+          # The Deleted section's two menu rows (app_delete_guard.cr).
+          "restore-deleted" => -> { restore_selected!; nil },
+          "empty-deleted"   => -> { empty_deleted_guarded!; nil },
           # #538's archive gesture. **One entry for both halves**, not an
           # `arm`/`confirm` pair -- `"dictionary-forget"` (`app_actions_pickers.cr`) makes the
           # same choice and states the reason at length: a separate

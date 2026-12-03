@@ -1847,20 +1847,32 @@ module Burl
     # minted id cannot do that. It is spelled out here rather than
     # widening `#create` with a parameter, because a general
     # "create with this identity" is exactly the door ADR-0016 part 1
-    # closes and this is the one room behind it.
+    # closes. The two well-known sections, this and `#deleted_section!`,
+    # are the only rooms behind it, and `#well_known_section!` is their
+    # one way in.
     #
     # `#next_sort_key(nil)` and therefore **last among the roots at the
     # moment it is made** -- see `Burl::Archive` for why that is append
     # rather than a fixed key, and what it costs on a drain.
     def archive_section! : Note
-      if id = resolve_stable_id(Archive::SECTION_STABLE_ID)
+      well_known_section!(Archive::SECTION_STABLE_ID, Archive::SECTION_TITLE)
+    end
+
+    # The root `Deleted` section, on `#archive_section!`'s terms (plan 285
+    # DELETEGUARD, `Burl::Deleted`).
+    def deleted_section! : Note
+      well_known_section!(Deleted::SECTION_STABLE_ID, Deleted::SECTION_TITLE)
+    end
+
+    private def well_known_section!(stable_id : String, title : String) : Note
+      if id = resolve_stable_id(stable_id)
         return find(id).not_nil!
       end
       current = count
       raise TooManyNotesError.new(current.to_i32) if current >= MAX_NOTES
       key = next_sort_key(nil)
       in_write_window do |conn|
-        note = conn.query_one(<<-SQL, key, Archive::SECTION_TITLE, Archive::SECTION_STABLE_ID) { |rs| Note.from_result_set(rs) }
+        note = conn.query_one(<<-SQL, key, title, stable_id) { |rs| Note.from_result_set(rs) }
           INSERT INTO notes (parent_id, sort_key, title, body, icon, format, stable_id)
           VALUES (NULL, :sort_key, :title, '', NULL, 'markdown', :stable_id)
           #{RETURNING_NOTE}
@@ -2199,7 +2211,17 @@ module Burl
     #
     # A literal rather than a bound parameter, so the two queries carry
     # no extra argument to forget and the predicate reads on the page.
-    NOT_A_VIEW = "format != '#{Note::VIEW_FORMAT}'"
+    #
+    # **One exception: a view at the top of Deleted is a note** (plan 285
+    # DELETEGUARD D2). Every delete goes to Deleted, a view's band `x`
+    # included, and a trashed view must be restorable as a note is --
+    # from its row in Deleted, with Restore or a for-good Delete. So the
+    # predicate admits it, and `#views` (`IN_DELETED`'s complement) drops
+    # it: the two halves stay disjoint, and the band stops drawing a view
+    # in the same write that puts it on the tree. Deleted is archived, so
+    # a search finds it only where it finds other deleted notes.
+    IN_DELETED = "parent_id IN (SELECT id FROM notes WHERE stable_id = '#{Deleted::SECTION_STABLE_ID}')"
+    NOT_A_VIEW = "(format != '#{Note::VIEW_FORMAT}' OR #{IN_DELETED})"
 
     # Every note a person can select -- every row `NOT_A_VIEW` admits.
     # No tree, listing or search offers a view as a note; the *copies* of
@@ -2222,9 +2244,11 @@ module Burl
       rows("SELECT * FROM notes WHERE #{NOT_A_VIEW}")
     end
 
-    # The smart views alone (#500), for whoever lists or opens them.
+    # The smart views alone (#500), for whoever lists or opens them --
+    # less a view in Deleted, which is a note there (`NOT_A_VIEW`).
     def views : Array(Note)
-      rows("SELECT * FROM notes WHERE format = :view ORDER BY sort_key", Note::VIEW_FORMAT)
+      rows("SELECT * FROM notes WHERE format = :view AND (parent_id IS NULL OR NOT #{IN_DELETED}) ORDER BY sort_key",
+        Note::VIEW_FORMAT)
     end
 
     # How many notes the database holds.

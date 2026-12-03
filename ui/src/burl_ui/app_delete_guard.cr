@@ -1,4 +1,5 @@
 require "./app"
+require "./deleted_words"
 
 module Burl
   module UI
@@ -84,33 +85,61 @@ module Burl
         @armed_delete ? @armed_delete_title : ""
       end
 
+      # What the armed question will do on Enter: move the note into
+      # Deleted, delete a note already there for good, or empty the
+      # Deleted section (plan 285 D2; the coordinator's rulings on REVIEW
+      # 2078: the last two always ask).
+      enum DeleteKind
+        Trash
+        Purge
+        Empty
+      end
+
+      @armed_delete_kind = DeleteKind::Trash
+
       # The tree's selected note, through the guard.
       private def delete_selected_guarded! : Nil
         row = @tree.selected_row || return
         delete_guarded!(row.item, view: false)
       end
 
-      # Deletes `note` at once when it takes nothing else with it, and
-      # otherwise arms the question. Delete pressed on a note already
+      # `"empty-deleted"`, the Deleted section's menu row: asks on the
+      # section's row, as Delete on that row does.
+      private def empty_deleted_guarded! : Nil
+        row = @tree.selected_row || return
+        delete_guarded!(row.item, view: false) if Burl::Deleted.section?(row.item)
+      end
+
+      # Moves `note` into Deleted at once when it takes nothing else with
+      # it, and otherwise arms the question. A note already in Deleted, and
+      # the section itself, always ask. Delete pressed on a note already
       # armed leaves it armed: only Enter answers.
       private def delete_guarded!(note : Note, view : Bool) : Nil
         under = @notes.subtree(note.id, EditController::UNBOUNDED_DEPTH).size
         files = @notes.attachments.list(note.id).size
-        if under == 0 && files == 0
-          delete_now!(note, view)
+        kind = if Burl::Deleted.section?(note)
+                 DeleteKind::Empty
+               elsif Burl::Deleted.deleted?(@notes, note.id)
+                 DeleteKind::Purge
+               else
+                 DeleteKind::Trash
+               end
+        if kind.trash? && under == 0 && files == 0
+          delete_now!(note, view, kind)
           return
         end
         @armed_delete = note.id
         @armed_delete_view = view
+        @armed_delete_kind = kind
         @armed_delete_title = note.title
         @armed_delete_under = under
         @armed_delete_files = files
         @armed_delete_input = @action_input || "other"
       end
 
-      # `"delete-confirm"`: deletes the armed note. Looked up again by id,
-      # so a note an outside write removed while the question was up is
-      # not deleted twice.
+      # `"delete-confirm"`: does what the armed question asked. Looked up
+      # again by id, so a note an outside write removed while the question
+      # was up is not deleted twice.
       private def confirm_delete! : Nil
         id = @armed_delete || return
         view = @armed_delete_view
@@ -118,18 +147,48 @@ module Burl
         disarm_delete!
         note = view ? @view_notes.find { |v| v.id == id } : @tree.items.find { |n| n.id == id }
         return unless note
-        delete_now!(note, view, armed_by)
+        delete_now!(note, view, @armed_delete_kind, armed_by)
       end
 
-      private def delete_now!(note : Note, view : Bool, armed_by : String? = nil) : Nil
-        if view
-          delete_view_now!(note, armed_by)
-        else
-          refusing("delete the note") do
+      private def delete_now!(note : Note, view : Bool, kind : DeleteKind, armed_by : String? = nil) : Nil
+        return delete_view_now!(note, armed_by) if view
+        refusing(kind.empty? ? "empty Deleted" : "delete the note") do
+          case kind
+          in .trash?
+            action_span("delete", armed_by) { @ctl.trash_note!(note) }
+            say_status!(DeletedWords.moved(note.title))
+          in .purge?
             action_span("delete", armed_by) { @ctl.delete_note!(note) }
-            @tail_autosaver.edited
+          in .empty?
+            gone = 0
+            action_span("empty-deleted", armed_by) { gone = @ctl.empty_deleted! }
+            say_status!(DeletedWords.emptied(gone))
           end
+          @tail_autosaver.edited
         end
+      end
+
+      # `"restore-deleted"`, the menu row on a note at the top of Deleted:
+      # back to the parent it had, or the top of the tree. A saved view is
+      # back in the views band, and the footer says that instead.
+      private def restore_selected! : Nil
+        row = @tree.selected_row || return
+        return unless restorable?(row.item)
+        refusing("restore the note") do
+          restored = @ctl.restore_note!(row.item)
+          say_status!(if row.item.format == Note::VIEW_FORMAT
+            DeletedWords.restored_view(row.item.title)
+          else
+            DeletedWords.restored(row.item.title, restored.parent_title)
+          end)
+          @tail_autosaver.edited
+        end
+      end
+
+      # A note directly under the Deleted section: what Restore acts on.
+      private def restorable?(note : Note) : Bool
+        parent = note.parent_id || return false
+        @tree.items.any? { |n| n.id == parent && Burl::Deleted.section?(n) }
       end
 
       # The keyboard's answer, while a question is up. Called first in
@@ -188,16 +247,27 @@ module Burl
       # order: "deletes", then the count, then the title's end. Which note
       # is asked about matters most, then how much goes with it --
       # `#armed_archive_label`'s order.
+      #
+      # A note in Deleted and the section itself ask in `DeletedWords`'
+      # words, which wait on REVIEW 2078.
       def armed_delete_label(title : String, max_w : Int32) : String
         font = @settings.font_size
         cost = armed_delete_cost
-        sentences = [%(Delete "#{title}" and #{cost}? Enter deletes),
-                     %(Delete "#{title}" and #{cost}? Enter),
-                     %(Delete "#{title}"? Enter)]
+        sentences, suffix = case @armed_delete_kind
+                            in .trash?
+                              {[%(Delete "#{title}" and #{cost}? Enter deletes),
+                                %(Delete "#{title}" and #{cost}? Enter),
+                                %(Delete "#{title}"? Enter)], %("? Enter)}
+                            in .purge?
+                              {DeletedWords.purge_question(title, @armed_delete_under), DeletedWords::PURGE_SUFFIX}
+                            in .empty?
+                              {DeletedWords.empty_question(@armed_delete_under), nil}
+                            end
         sentences.each do |sentence|
           return sentence if measure_text(sentence, font) <= max_w
         end
-        Footer.truncate_keeping(%(Delete "), title, %("? Enter), max_w) { |s| measure_text(s, font) }
+        return sentences.last unless suffix
+        Footer.truncate_keeping(%(Delete "), title, suffix, max_w) { |s| measure_text(s, font) }
       end
 
       private def armed_delete_cost : String

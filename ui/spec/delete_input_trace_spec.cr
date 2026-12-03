@@ -4,7 +4,8 @@ require "./support/app_helpers"
 
 # DELETEINPUT (plan 285): a delete made in burl-ui leaves a
 # `burl.ui.action` span saying which input asked for it, and that span
-# is the parent of the `burl.notes.delete` it caused. Without it, a
+# is the parent of the `burl.notes.trash` it caused (the move into
+# Deleted, plan 285 D2). Without it, a
 # delete in Tempo names the note and not the key or menu row, and two
 # accidental deletes on 2026-12-02 could not be traced to either.
 #
@@ -44,7 +45,7 @@ end
 # The one action span, and the delete span it must parent.
 private def di_pair(collected : Array(Burl::OTel::Span)) : {Burl::OTel::Span, Burl::OTel::Span}
   actions = collected.select { |s| s.name == "burl.ui.action" }
-  deletes = collected.select { |s| s.name == "burl.notes.delete" }
+  deletes = collected.select { |s| s.name == "burl.notes.trash" }
   actions.size.should eq(1)
   deletes.size.should eq(1)
   {actions.first, deletes.first}
@@ -52,14 +53,14 @@ end
 
 describe "DELETEINPUT: the input that asked for a delete" do
   {% for key in %w(Delete Backspace) %}
-    it "names key:{{key.id}} when the {{key.id}} row deletes, and parents burl.notes.delete" do
+    it "names key:{{key.id}} when the {{key.id}} row deletes, and parents burl.notes.trash" do
       di_with_app do |app, notes, id, _second|
         collected = [] of Burl::OTel::Span
         Burl::Trace.with_tracer(di_tracer(collected)) do
           app.spec_fire_key!(di_key_row(Burl::Keys::Key::{{key.id}}))
         end
 
-        notes.find(id).should be_nil
+        Burl::Deleted.deleted?(notes, id).should be_true
         action, delete = di_pair(collected)
         action.attributes["burl.ui.action"].should eq("delete")
         action.attributes["burl.ui.input"].should eq("key:{{key.id}}")
@@ -76,7 +77,7 @@ describe "DELETEINPUT: the input that asked for a delete" do
         app.spec_context_menu_action!("delete")
       end
 
-      notes.find(id).should be_nil
+      Burl::Deleted.deleted?(notes, id).should be_true
       action, delete = di_pair(collected)
       action.attributes["burl.ui.input"].should eq("menu:context")
       delete.parent_span_id.should eq(action.span_id)
@@ -88,13 +89,13 @@ describe "DELETEINPUT: the input that asked for a delete" do
   it "names other for an action run outside a key or a menu, after a key delete" do
     di_with_app do |app, notes, first, second|
       app.spec_fire_key!(di_key_row(Burl::Keys::Key::Delete))
-      notes.find(first).should be_nil
+      Burl::Deleted.deleted?(notes, first).should be_true
       collected = [] of Burl::OTel::Span
       Burl::Trace.with_tracer(di_tracer(collected)) do
         app.spec_actions["delete"].call
       end
 
-      notes.find(second).should be_nil
+      Burl::Deleted.deleted?(notes, second).should be_true
       action, _ = di_pair(collected)
       action.attributes["burl.ui.input"].should eq("other")
     end

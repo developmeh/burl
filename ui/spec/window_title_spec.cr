@@ -167,9 +167,10 @@ describe "the OS window title (plan 285, BUG WINTITLE)" do
   end
 
   # Deleting the open note must not leave its number and title behind.
-  # With another note left, the title moves to the note now selected;
-  # with none, it falls back to the file's name.
-  it "drops a deleted note's title, to the next note or the file" do
+  # With another note left, the title moves to the note now selected.
+  # A delete moves the note into Deleted (plan 285 D2), so after the last
+  # one the Deleted section is the row left, and the title names it.
+  it "drops a deleted note's title, to the next note or the Deleted section" do
     with_titled_app("gone.burl") do |db, notes, _|
       first = notes.create(nil, "First", "body")
       second = notes.create(nil, "Second", "body")
@@ -185,7 +186,8 @@ describe "the OS window title (plan 285, BUG WINTITLE)" do
 
       app.wt_step("delete")
       app.wt_frame!
-      app.window_title.should eq("gone.burl")
+      section = notes.resolve_stable_id(Burl::Deleted::SECTION_STABLE_ID).not_nil!
+      app.window_title.should eq("#{section} Deleted")
     end
   end
 

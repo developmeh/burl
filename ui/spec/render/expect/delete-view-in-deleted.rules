@@ -1,0 +1,10 @@
+# A view deleted with its x is a row in Deleted, as any deleted note is,
+# so Restore and a for-good Delete can reach it (plan 285 DELETEGUARD D2).
+mode Tree
+rows 3
+row 1 title Deleted
+row 2 title Second root note
+row 2 depth 1
+selected 2
+views none
+delete_armed none

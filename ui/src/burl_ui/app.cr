@@ -1505,6 +1505,10 @@ module Burl
         load_pins!
         Palette.current = settings_theme
         @tree = RaylibWidgets::TreeView(Note).new(notes.all)
+        # The Deleted row shows only while something is in it (REVIEW 2078
+        # Q3). Emptying it leaves the section note in the file, so the
+        # tree is what hides it.
+        @tree.hide_while_empty { |note| Burl::Deleted.section?(note) }
         @ctl = EditController.new(notes, @tree)
         # As in `#initialize`: both projections, one seam.
         @ctl.on_notes_changed = -> { seed_smart_views! }

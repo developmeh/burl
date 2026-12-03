@@ -1,11 +1,15 @@
-# Enter on the delete guard's question deletes "Examples" and the two
-# notes under it (plan 285 DELETEGUARD).
+# Enter on the delete guard's question moves "Examples" and the two
+# notes under it into Deleted (plan 285 DELETEGUARD).
 mode Tree
-rows 3
+rows 4
 row 0 title Welcome
 row 1 title Getting started
 row 1 depth 1
 row 2 title Second root note
 row 2 depth 0
+# "Examples" went into Deleted, collapsed (REVIEW 2078 frame 1).
+row 3 title Deleted
+row 3 depth 0
+row 3 count 1
 delete_armed none
 footer_save unsaved - autosave in 5s

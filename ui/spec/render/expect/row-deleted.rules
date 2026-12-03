@@ -4,7 +4,7 @@
 # root note" instead of "Getting started", or the right row with the
 # wrong subtree reparented, also leaves five. So the five survivors are
 # named, with their depths, and so is where the selection lands.
-rows 5
+rows 6
 selected 1
 row 0 title Welcome
 row 0 depth 0
@@ -16,4 +16,8 @@ row 3 title Another one
 row 3 depth 2
 row 4 title Second root note
 row 4 depth 0
+# The deleted leaf is in Deleted, collapsed (plan 285 DELETEGUARD D2).
+row 5 title Deleted
+row 5 depth 0
+row 5 count 1
 footer_save unsaved - autosave in 5s

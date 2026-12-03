@@ -46,8 +46,9 @@ private def dg_with_app(&)
   end
 end
 
+# Gone from the tree: in Deleted (plan 285 D2), or deleted for good.
 private def dg_gone?(notes : Burl::Notes, id : Int64) : Bool
-  notes.find(id).nil?
+  notes.find(id).nil? || Burl::Deleted.deleted?(notes, id)
 end
 
 describe "the delete guard" do
@@ -117,7 +118,7 @@ describe "the delete guard" do
       action = collected.find! { |s| s.name == "burl.ui.action" }
       action.attributes["burl.ui.input"].should eq("key:Enter")
       action.attributes["burl.ui.armed_by"].should eq("menu:context")
-      delete = collected.find! { |s| s.name == "burl.notes.delete" }
+      delete = collected.find! { |s| s.name == "burl.notes.trash" }
       delete.parent_span_id.should eq(action.span_id)
     end
   end

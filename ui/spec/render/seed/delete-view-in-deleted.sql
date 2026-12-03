@@ -1,0 +1,1 @@
+delete-armed-views.sql

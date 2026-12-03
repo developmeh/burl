@@ -58,6 +58,7 @@ module RaylibWidgets
       @rows = nil.as(Array(Row(T))?)
       @filter = nil.as(Set(Int64)?)
       @filter_matches = Set(Int64).new
+      @hide_while_empty = nil.as(Proc(T, Bool)?)
       replace_items(all_items)
     end
 
@@ -133,6 +134,16 @@ module RaylibWidgets
     # `#items` and `#each_child_list` iterate.
     def child_count(parent_id : Int64?) : Int32
       @children[parent_id]?.try(&.size) || 0
+    end
+
+    # Leaves out of `#visible_rows` every row `block` answers true for,
+    # while that row has no children; it comes back when one arrives. The
+    # item itself is still held, so `#items` and `#child_count` see it.
+    # Burl sets it once, for the Deleted section, whose note outlives its
+    # last deleted note.
+    def hide_while_empty(&block : T -> Bool) : Nil
+      @hide_while_empty = block
+      invalidate_rows!
     end
 
     # Moves the selection to `item_id`'s row, if it is currently visible
@@ -434,7 +445,8 @@ module RaylibWidgets
     # the only two things `#visible_rows` reads are `@children` (rebuilt
     # solely by `#replace_items`) and `@expanded` (mutated solely by
     # `#expand`/`#collapse`, which `#toggle_expand` and `#reveal` both go
-    # through). `@selected` is not one of them -- the selection moves
+    # through), plus the filter and `#hide_while_empty`'s block, whose
+    # setters call this too. `@selected` is not one of them -- the selection moves
     # through the rows without changing them.
     private def invalidate_rows! : Nil
       @rows = nil
@@ -442,9 +454,11 @@ module RaylibWidgets
 
     private def build_rows(parent_id : Int64?, depth : Int32, rows : Array(Row(T))) : Nil
       shown = @filter
+      hide = @hide_while_empty
       (@children[parent_id]? || [] of T).each do |item|
         next if shown && !shown.includes?(item.id)
         kids = @children[item.id]?
+        next if hide && (kids.nil? || kids.empty?) && hide.call(item)
         # Under a filter a row has the children the filter kept, and
         # shows them open: that is how a match is seen under its ancestors.
         kids = kids.select { |kid| shown.includes?(kid.id) } if kids && shown

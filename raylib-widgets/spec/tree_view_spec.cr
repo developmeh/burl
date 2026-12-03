@@ -506,3 +506,29 @@ describe RaylibWidgets::TreeView, "filter" do
     tree.visible_rows.map(&.item.id).should eq([1_i64])
   end
 end
+
+describe "RaylibWidgets::TreeView#hide_while_empty" do
+  it "leaves a childless row it names out of the rows, and keeps the item" do
+    tree = RaylibWidgets::TreeView.new(fixture_tree + [item(7_i64, nil, 3.0, "Bin")])
+    tree.visible_rows.map(&.item.id).should eq([1_i64, 5_i64, 7_i64])
+    tree.hide_while_empty { |i| i.label == "Bin" }
+    tree.visible_rows.map(&.item.id).should eq([1_i64, 5_i64])
+    tree.items.map(&.id).should contain(7_i64)
+  end
+
+  it "shows the row again once it has a child" do
+    bin = [item(7_i64, nil, 3.0, "Bin")]
+    tree = RaylibWidgets::TreeView.new(fixture_tree + bin)
+    tree.hide_while_empty { |i| i.label == "Bin" }
+    tree.replace_items(fixture_tree + bin + [item(8_i64, 7_i64, 1.0, "gone")])
+    tree.visible_rows.map(&.item.id).should eq([1_i64, 5_i64, 7_i64])
+  end
+
+  it "never hides a row with children, nor one the block does not name" do
+    tree = RaylibWidgets::TreeView.new(fixture_tree)
+    tree.hide_while_empty { |i| i.label == "Tags" || i.label == "Grandchild" }
+    tree.expand(1_i64)
+    tree.expand(2_i64)
+    tree.visible_rows.map(&.item.id).should eq([1_i64, 2_i64, 3_i64, 5_i64])
+  end
+end

@@ -365,7 +365,10 @@ module Burl
         as: {Int64?, String, Bool})
       return [] of {Int64, Bool} unless row
       parent_id, stable_id, archived = row
-      return [] of {Int64, Bool} if stable_id == SECTION_STABLE_ID
+      # The Deleted section answers nothing either, for the same reason: it
+      # is live, and settling from it would clear the flag on every note it
+      # holds (`Burl::Deleted`).
+      return [] of {Int64, Bool} if stable_id == SECTION_STABLE_ID || stable_id == Deleted::SECTION_STABLE_ID
       inside = parent_id ? ReadOnly.inside_archive?(conn, parent_id) : false
       out = [] of {Int64, Bool}
       out << {id, inside} if archived != inside

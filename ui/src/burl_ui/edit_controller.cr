@@ -445,6 +445,49 @@ module Burl
         ))
       end
 
+      # A delete that keeps the note: into the Deleted section, whole
+      # (`Burl::Deleted.trash!`, plan 285 DELETEGUARD). `#delete_note!`
+      # above is the delete for good, for a note already in Deleted. The
+      # redo trashes again and the undo takes back whichever trash ran
+      # last, so undo and redo can alternate any number of times.
+      def trash_note!(note : Note) : Nil
+        id = note.id
+        trashed = Burl::Deleted.trash!(@notes, id)
+        push_edit(Edit.new(
+          -> { trashed = Burl::Deleted.trash!(@notes, id); nil },
+          -> { Burl::Deleted.untrash!(@notes, trashed); nil },
+        ))
+        # The row slides up into the deleted one's place, as before, but
+        # never onto the Deleted section: a second Delete there would ask
+        # to empty it.
+        @tree.move_selection(-1) if @tree.selected_row.try { |r| Burl::Deleted.section?(r.item) }
+      end
+
+      # Empty Deleted, for good, and how many notes went. There is no undo,
+      # and the history is cleared, because an earlier undo could name a
+      # note this removed. Not `#clear_history!`, whose footer blames
+      # another program.
+      def empty_deleted! : Int32
+        gone = Burl::Deleted.empty!(@notes)
+        @history_generation += 1
+        @undo.clear
+        @redo.clear
+        refresh
+        gone
+      end
+
+      # Restore from the Deleted section, to the parent the note had
+      # (`Burl::Deleted.restore!`). The undo puts it back into Deleted.
+      def restore_note!(note : Note) : Burl::Deleted::Restored
+        id = note.id
+        restored = Burl::Deleted.restore!(@notes, id)
+        push_edit(Edit.new(
+          -> { Burl::Deleted.restore!(@notes, id); nil },
+          -> { Burl::Deleted.trash!(@notes, id); nil },
+        ))
+        restored
+      end
+
       # A depth bound past which no real `.burl` tree will ever grow --
       # `subtree` needs one (ADR-0006's recursive CTE is bounded on
       # purpose), but "the whole subtree, however deep" is what `delete`
