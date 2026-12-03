@@ -2564,7 +2564,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         val current = answerStrip?.takeIf { !it.closed }
         if (row == null || (open == 0 && owed == 0)) { dropAnswerStrip(); return }
         if (current != null && answerNote == row.id && answerConflicts == (owed > 0)) {
-            answerPeek?.let { if (owed > 0) views.paintConflictPeek(it, owed, open) else views.paintPeek(it, open) }
+            val up = sheetUp(current)
+            answerPeek?.let { if (owed > 0) views.paintConflictPeek(it, owed, open, up) else views.paintPeek(it, open, up) }
             return
         }
         dropAnswerStrip()
@@ -2579,6 +2580,10 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         answerShow = null
         setStripSpace(0)
     }
+
+    // Whether an answers sheet is up rather than resting as its strip
+    // (REVIEW 2055 item 13: only the strip at rest says "drag up").
+    private fun sheetUp(sheet: Sheet) = sheet.stop != SheetGeometry.Stop.PEEK && sheet.stop != SheetGeometry.Stop.CLOSED
 
     private fun setStripSpace(px: Int) {
         stripSpace?.let { v -> v.layoutParams = v.layoutParams.apply { height = px } }
@@ -2615,6 +2620,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                     halfStop = false, startFull = expand, peek = peek) {
                     if (answerStrip === opened) { answerStrip = null; answerNote = null; answerSteps = null; answerShow = null; setStripSpace(0) }
                 }
+                strip.onStop = { views.paintPeek(peek, tree?.rows?.find { it.id == row.id }?.open ?: open, sheetUp(strip)) }
                 opened = strip
                 answerStrip = strip
                 answerPeek = peek
@@ -2672,6 +2678,10 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 }
                 val strip = Sheet(this, screens, frame, body(null), halfStop = false, startFull = expand, peek = peek) {
                     if (answerStrip === opened) { answerStrip = null; answerNote = null; answerSteps = null; answerShow = null; answerConflicts = false; setStripSpace(0) }
+                }
+                strip.onStop = {
+                    val now = tree?.rows?.find { it.id == row.id }
+                    views.paintConflictPeek(peek, now?.conflicts ?: lines.size, if (both) now?.open ?: open else 0, sheetUp(strip))
                 }
                 opened = strip
                 answerStrip = strip
