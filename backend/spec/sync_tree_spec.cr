@@ -354,4 +354,28 @@ describe "a whole-notebook pull by diff" do
       end
     end
   end
+
+  # A write travels exactly when an attribution it names travels, so a
+  # write whose lines all stay home stays home too (rule:attrscope).
+  it "sends the writes its attribution rows name, and no others" do
+    st_pair do |home, desk|
+      st_append(home, "Log", "home edit")
+      with_scratch_path do |dest|
+        tree = st_pull(home, desk, dest)
+        named = st_identity_column(tree, "line_attributions", "write_id").to_set
+        all = home.db.query_all("SELECT write_id FROM attribution_writes", as: String).to_set
+        # The fixture fired: some writes are named, and some stay home.
+        named.should_not be_empty
+        (all - named).should_not be_empty
+        st_identity_column(tree, "attribution_writes", "write_id").to_set.should eq(named)
+      end
+    end
+  end
+end
+
+# One column of one identity table in what home sent.
+private def st_identity_column(tree : Burl::SyncExchange::Tree, table : String, column : String) : Array(String)
+  found = tree.identity.find! { |t| t.table == table }
+  index = found.columns.index!(column)
+  found.rows.map { |row| row[index].as_s }
 end

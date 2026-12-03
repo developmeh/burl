@@ -356,6 +356,67 @@ describe "Burl::PhoneEngine pairings per (home, notebook id) (plan 1507, LINK-A)
       end
     end
   end
+
+  # A home that checks signatures refuses one made for another host's
+  # fingerprint, so only a host that does not check reaches `kept_at`'s
+  # own comparison: one that answers /host for the paired notebook, at the
+  # paired address, with a valid proof for a key of its own. The first
+  # call, with the key the phone pinned, is the control that the fake
+  # answers well enough to be believed.
+  it "returns no pairing when the host at the address proves a key other than the one paired, though it names the notebook (o4)" do
+    plink_env do |app|
+      machine = plink_signer("nixos")
+      host_key = Burl::Serve::HostKey.generate
+      phone = plink_signer("Galaxy S24")
+      first = File.join(app, "notebooks", "nb1")
+      Dir.mkdir_p(first)
+      port = 0
+      notebook = ""
+      plink_home(machine, host_key: host_key) do |home|
+        port = home.host.address.not_nil!.port
+        notebook = home.notebook
+        plink_add(home, app, first, phone)
+      end
+      kept = Burl::PhoneEngine.pairings(app).first
+      kept.host_fingerprint.should eq(host_key.fingerprint)
+
+      plink_impostor(port, host_key, notebook) do |base_url|
+        base_url.should eq(kept.address)
+        Burl::PhoneEngine.kept_at(base_url, app, phone).not_nil!.key.should eq(kept.key)
+      end
+      plink_impostor(port, Burl::Serve::HostKey.generate, notebook) do |base_url|
+        Burl::PhoneEngine.kept_at(base_url, app, phone).should be_nil
+      end
+    end
+  end
+end
+
+# A host on `port` that answers GET /nonce and GET /host as a home does,
+# proving `key` and naming `notebook`, and checks no signature.
+private def plink_impostor(port : Int32, key : Burl::Serve::HostKey, notebook : String, &)
+  server = HTTP::Server.new do |context|
+    request = context.request
+    if nonce = request.headers[Burl::Serve::Host::NONCE_HEADER]?
+      context.response.headers[Burl::Serve::Host::PROOF_HEADER] = key.proof(nonce)
+    end
+    case request.path
+    when Burl::Serve::Host::SIGNED_NONCE_ROUTE
+      context.response.print Random::Secure.hex(16)
+    when "/host"
+      context.response.content_type = "application/json"
+      context.response.print({"v" => 1, "key" => key.hex, "name" => "nixos", "notebook" => notebook}.to_json)
+    else
+      context.response.status_code = 404
+    end
+  end
+  bound = server.bind_tcp("127.0.0.1", port)
+  spawn { server.listen }
+  Fiber.yield
+  begin
+    yield "http://127.0.0.1:#{bound.port}"
+  ensure
+    server.close
+  end
 end
 
 # The same home answering at another address: a second Host on home's own
