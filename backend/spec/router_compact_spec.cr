@@ -178,6 +178,23 @@ describe "stopping the router" do
       hosts.close(compact: true).map(&.nothing?).should eq([true])
     end
   end
+
+  # The journal of a stop names the notebooks that gave space back. One
+  # with nothing to give back gets no line: a router serving many would
+  # otherwise log one "nothing worth compacting" per notebook every stop.
+  it "logs a line for each notebook it compacted on the way down, and none for one with nothing to give back" do
+    with_dir do |dir|
+      settings = Burl::Router::Settings.new(File.join(dir, "config"))
+      settings.attach(garbage_notebook(dir, "garbage.burl"))
+      settings.attach(clean_notebook(dir, "clean.burl"))
+      hosts = hosts_in(dir)
+      service = Burl::Router::Service.new(settings, hosts, File.join(dir, "r.sock"), log: nil)
+      running = Burl::Router::Run.start("127.0.0.1", 0, IO::Memory.new, hosts, service)
+      journal = IO::Memory.new
+      running.close(compact: true, log: journal)
+      journal.to_s.should match(/\Aburl-router: garbage: compacted, \d+ -> \d+ bytes, [\d.]+ s\n\z/)
+    end
+  end
 end
 
 # The freeze, stated as what a sync sees: serve and the router are one

@@ -21,4 +21,11 @@ describe Burl::UI::BrowsePath do
   it "keeps the end of a last folder that is wider than the room" do
     Burl::UI::BrowsePath.fit("~/a/extraordinarily-long-folder", 12, &measure).should eq("...ng-folder")
   end
+
+  # With less room than an ellipsis and one character, the line is still
+  # one character of the folder you are in, wider than the room, rather
+  # than an ellipsis naming nothing.
+  it "keeps the last character of the folder when even that does not fit" do
+    Burl::UI::BrowsePath.fit("~/a/folder", 2, &measure).should eq("...r")
+  end
 end

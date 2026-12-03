@@ -49,6 +49,17 @@ describe Burl::UI::PictureBudget do
     budget.release(Set{"c"}).should eq(["a", "b"])
   end
 
+  # Exactly at the budget is within it, so a release that lands there is
+  # the last one: the next picture scrolled back to is still loaded.
+  it "stops releasing once the total is exactly the budget" do
+    budget = Burl::UI::PictureBudget.new(32 * mib)
+    budget.use("a", 16 * mib)
+    budget.use("b", 16 * mib)
+    budget.use("c", 16 * mib)
+    budget.release(Set(String).new).should eq(["a"])
+    budget.total.should eq(32 * mib)
+  end
+
   it "releases everything on a file change" do
     budget = Burl::UI::PictureBudget.new
     budget.use("a", mib)

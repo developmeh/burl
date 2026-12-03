@@ -159,6 +159,16 @@ describe Burl::UI::BodyRows do
     rows.wrapped_at(rows.size).should be_nil
   end
 
+  # A row above the first is no slot's, even when the last row is one: a
+  # negative index into the row list would count from its end, and name
+  # the card hanging under the last line.
+  it "names no slot owner above the first row, with a card under the last line" do
+    rows = Burl::UI::BodyRows.new(rows_of(2), SLOT_UNDER_1, 22)
+    rows.slot_index_at(rows.size - 1).should eq 0
+    rows.slot_index_at(-1).should be_nil
+    rows.slot_index_at(rows.size).should be_nil
+  end
+
   it "rounds a slot's pixel height UP to whole rows, and never to zero" do
     Burl::UI::BodyRows.slot_rows(0, 22).should eq 1
     Burl::UI::BodyRows.slot_rows(1, 22).should eq 1
