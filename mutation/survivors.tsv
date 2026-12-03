@@ -1,9 +1,9 @@
 # burl mutation survivors -- #532
 #
-# commit	21ae52bc8ce30b8374651196ef39bdbce46a6f36
+# commit	9c59c456690610c7f0f53dab013061394d0c3986
 # operator-set	v1
-# population	sample 300 of 10399 sites at M (200 changed-since-04361a34 of 4638, 100 calibration of 4197), seed v1.74.0
-# recorded	2026-11-19T20:26:16Z
+# population	sample 300 of 14723 sites at 9c59c4566 (200 changed-since-21ae52bc of 4745, 100 calibration of 9978), seed v1.80.2
+# recorded	2026-12-03T11:46:12Z
 #
 # A SHORT SURVIVORS FILE IS NEVER SELF-EVIDENTLY GOOD NEWS.
 # Every known failure mode of this oracle produces FEWER survivors --
@@ -38,17 +38,17 @@
 #   rows in the results file         300   one per mutant ATTEMPTED
 #     - edit did not land              0   no result; not a weak one
 #     = applied                      300
-#       - stillborn                   33   the COMPILER caught it -- not the tests
-#       - no affine spec file         25   pays the full suite; a FLOOR term
-#       - affine file unusable         0   will not compile alone; a FLOOR term
-#       - did not finish               0   no verdict; see the row for which cause
-#       - crashed                      1   the spec binary died; no verdict, see the row
-#       = judged                     241   <- the denominator any ratio is over
-#           killed                   170
-#             by assertion           153
-#             by exception ONLY       17   died of a CRASH, not of an assertion
-#           not killed                71   = the rows below
-#             survived BOTH suites    71   the full suite ran and nothing killed it
+#       - stillborn                   53   the COMPILER caught it -- not the tests
+#       - no affine spec file         26   pays the full suite; a FLOOR term
+#       - affine file unusable         1   will not compile alone; a FLOOR term
+#       - did not finish               1   no verdict; see the row for which cause
+#       - crashed                      0   the spec binary died; no verdict, see the row
+#       = judged                     219   <- the denominator any ratio is over
+#           killed                   162
+#             by assertion           142
+#             by exception ONLY       20   died of a CRASH, not of an assertion
+#           not killed                57   = the rows below
+#             survived BOTH suites    57   the full suite ran and nothing killed it
 #             affine only              0   THE FULL SUITE NEVER RAN -- budget spent
 #
 # `affine only` is NOT a survivor. It is a mutant the cheap pass did
@@ -61,74 +61,60 @@
 # versions raise -- merkle.cr:606 is the worked instance.
 #
 # key	file	operator	token	def	line-hash	stage	last-seen-line
-backend/src/burl/attachment_destinations.cr|BOOL_CONNECTOR|||#2|inline_destination|eb04ca23	backend/src/burl/attachment_destinations.cr	BOOL_CONNECTOR	||#2	inline_destination	eb04ca23	both-suites	303
-backend/src/burl/blocks.cr|EARLY_EXIT|guard|reconcile_on|a0ef12d2	backend/src/burl/blocks.cr	EARLY_EXIT	guard	reconcile_on	a0ef12d2	both-suites	859
-backend/src/burl/cli.cr|CMP_BOUNDARY|>|merge|612817f8	backend/src/burl/cli.cr	CMP_BOUNDARY	>	merge	612817f8	both-suites	675
-backend/src/burl/cli.cr|EARLY_EXIT|guard|related|67799aba	backend/src/burl/cli.cr	EARLY_EXIT	guard	related	67799aba	both-suites	1658
-backend/src/burl/conflicts.cr|BOOL_LITERAL|false#2|attachment_pending|78058326	backend/src/burl/conflicts.cr	BOOL_LITERAL	false#2	attachment_pending	78058326	both-suites	562
-backend/src/burl/conflicts.cr|BOOL_CONNECTOR||||cell_line|d2cce1dd	backend/src/burl/conflicts.cr	BOOL_CONNECTOR	||	cell_line	d2cce1dd	both-suites	850
-backend/src/burl/database.cr|BOOL_CONNECTOR|&&|initialize|dbe9bf86	backend/src/burl/database.cr	BOOL_CONNECTOR	&&	initialize	dbe9bf86	both-suites	431
-backend/src/burl/database.cr|NUM_LITERAL|const|tail_timestamp|edd51e77	backend/src/burl/database.cr	NUM_LITERAL	const	tail_timestamp	edd51e77	both-suites	1692
-backend/src/burl/database.cr|CMP_BOUNDARY|>|sweep_stale_publish_temps|cadd230a	backend/src/burl/database.cr	CMP_BOUNDARY	>	sweep_stale_publish_temps	cadd230a	both-suites	2677
-backend/src/burl/database.cr|BOOL_LITERAL|true|snapshot|180b2bfc	backend/src/burl/database.cr	BOOL_LITERAL	true	snapshot	180b2bfc	both-suites	3570
-backend/src/burl/diff3.cr|CMP_BOUNDARY|<|hunks|301505c2	backend/src/burl/diff3.cr	CMP_BOUNDARY	<	hunks	301505c2	both-suites	135
-backend/src/burl/discovery/lister.cr|EARLY_EXIT|guard|look|64672a10	backend/src/burl/discovery/lister.cr	EARLY_EXIT	guard	look	64672a10	both-suites	328
-backend/src/burl/discovery/message.cr|BOOL_LITERAL|false|question|b331ea9a	backend/src/burl/discovery/message.cr	BOOL_LITERAL	false	question	b331ea9a	both-suites	299
-backend/src/burl/discovery/responder.cr|COND_INVERT|if|close|f47aabb7	backend/src/burl/discovery/responder.cr	COND_INVERT	if	close	f47aabb7	both-suites	105
-backend/src/burl/file_settings.cr|EARLY_EXIT|guard|merge_key|8552f70c	backend/src/burl/file_settings.cr	EARLY_EXIT	guard	merge_key	8552f70c	both-suites	297
-backend/src/burl/html_export_questions.cr|BOOL_CONNECTOR|&&|question_tag|ce24e23d	backend/src/burl/html_export_questions.cr	BOOL_CONNECTOR	&&	question_tag	ce24e23d	both-suites	132
-backend/src/burl/identity.cr|BOOL_CONNECTOR|&&|verify?|7d162924	backend/src/burl/identity.cr	BOOL_CONNECTOR	&&	verify?	7d162924	both-suites	375
-backend/src/burl/import.cr|COND_INVERT|unless|note_result|914113b4	backend/src/burl/import.cr	COND_INVERT	unless	note_result	914113b4	both-suites	1093
-backend/src/burl/import.cr|CMP_NEGATE|==|unplace|1c93730b	backend/src/burl/import.cr	CMP_NEGATE	==	unplace	1c93730b	both-suites	1787
-backend/src/burl/import.cr|BOOL_LITERAL|false|phantom_placement?|5f30b2a8	backend/src/burl/import.cr	BOOL_LITERAL	false	phantom_placement?	5f30b2a8	both-suites	3293
-backend/src/burl/import.cr|BOOL_CONNECTOR|&&|create|de0eb567	backend/src/burl/import.cr	BOOL_CONNECTOR	&&	create	de0eb567	both-suites	3931
-backend/src/burl/main_file.cr|BOOL_CONNECTOR|&&|key_of|25ddba8b	backend/src/burl/main_file.cr	BOOL_CONNECTOR	&&	key_of	25ddba8b	both-suites	58
-backend/src/burl/markdown_code.cr|EARLY_EXIT|guard|offset|6a15beb5	backend/src/burl/markdown_code.cr	EARLY_EXIT	guard	offset	6a15beb5	both-suites	109
-backend/src/burl/markdown_flush.cr|EARLY_EXIT|guard|toggle|2331c1ba	backend/src/burl/markdown_flush.cr	EARLY_EXIT	guard	toggle	2331c1ba	both-suites	275
-backend/src/burl/markdown_flush.cr|EARLY_EXIT|guard|restamp|f2499fd7	backend/src/burl/markdown_flush.cr	EARLY_EXIT	guard	restamp	f2499fd7	both-suites	417
-backend/src/burl/mcp/replacement_watch.cr|NUM_LITERAL|const|(top-level)|d6e6a4c7	backend/src/burl/mcp/replacement_watch.cr	NUM_LITERAL	const	(top-level)	d6e6a4c7	both-suites	23
-backend/src/burl/mcp/tools/reads.cr|CMP_BOUNDARY|<=#2|note_grep|8fae48c1	backend/src/burl/mcp/tools/reads.cr	CMP_BOUNDARY	<=#2	note_grep	8fae48c1	both-suites	923
-backend/src/burl/migrate.cr|BOOL_LITERAL|true|run|e0ac33ec	backend/src/burl/migrate.cr	BOOL_LITERAL	true	run	e0ac33ec	both-suites	708
-backend/src/burl/migrate.cr|EARLY_EXIT|guard|live_root_tag_current?|5e33fe8c	backend/src/burl/migrate.cr	EARLY_EXIT	guard	live_root_tag_current?	5e33fe8c	both-suites	4376
-backend/src/burl/notes.cr|EARLY_EXIT|guard|rename_referrers|89e9417b	backend/src/burl/notes.cr	EARLY_EXIT	guard	rename_referrers	89e9417b	both-suites	2533
-backend/src/burl/raw_export.cr|EARLY_EXIT|guard|labels|2eb1e866	backend/src/burl/raw_export.cr	EARLY_EXIT	guard	labels	2eb1e866	both-suites	210
-backend/src/burl/recipe/document.cr|EARLY_EXIT|guard|read_head|4ffd46ed	backend/src/burl/recipe/document.cr	EARLY_EXIT	guard	read_head	4ffd46ed	both-suites	67
-backend/src/burl/recipe/linter_calls.cr|EARLY_EXIT|guard|spell|dd228a58	backend/src/burl/recipe/linter_calls.cr	EARLY_EXIT	guard	spell	dd228a58	both-suites	31
-backend/src/burl/recipe/linter.cr|BOOL_CONNECTOR||||verb_head|00576011	backend/src/burl/recipe/linter.cr	BOOL_CONNECTOR	||	verb_head	00576011	both-suites	54
-backend/src/burl/recipe/phrase.cr|BOOL_LITERAL|true|read|4b59810e	backend/src/burl/recipe/phrase.cr	BOOL_LITERAL	true	read	4b59810e	both-suites	103
-backend/src/burl/recipe/schedule.cr|BOOL_CONNECTOR|&&|every|724368e6	backend/src/burl/recipe/schedule.cr	BOOL_CONNECTOR	&&	every	724368e6	both-suites	56
-backend/src/burl/rich_spans.cr|EARLY_EXIT|guard|point_through|18d88110	backend/src/burl/rich_spans.cr	EARLY_EXIT	guard	point_through	18d88110	both-suites	264
-backend/src/burl/runtime.cr|BOOL_CONNECTOR|&&|assert_default_context_has_one_scheduler!|19ca1b30	backend/src/burl/runtime.cr	BOOL_CONNECTOR	&&	assert_default_context_has_one_scheduler!	19ca1b30	both-suites	42
-backend/src/burl/search.cr|NUM_LITERAL|const|hit_count|8096df51	backend/src/burl/search.cr	NUM_LITERAL	const	hit_count	8096df51	both-suites	296
-backend/src/burl/search.cr|EARLY_EXIT|guard|empty_text|b854ae21	backend/src/burl/search.cr	EARLY_EXIT	guard	empty_text	b854ae21	both-suites	419
-backend/src/burl/search.cr|BOOL_LITERAL|false|bears?|6d0e3320	backend/src/burl/search.cr	BOOL_LITERAL	false	bears?	6d0e3320	both-suites	843
-backend/src/burl/seen.cr|BOOL_CONNECTOR||||adopt!|ef1b5540	backend/src/burl/seen.cr	BOOL_CONNECTOR	||	adopt!	ef1b5540	both-suites	167
-backend/src/burl/serve/address_follow.cr|EARLY_EXIT|guard|follow_addresses|669fa260	backend/src/burl/serve/address_follow.cr	EARLY_EXIT	guard	follow_addresses	669fa260	both-suites	23
-backend/src/burl/serve/recent_hosts.cr|CMP_BOUNDARY|>|locked|9e18caaf	backend/src/burl/serve/recent_hosts.cr	CMP_BOUNDARY	>	locked	9e18caaf	both-suites	122
-backend/src/burl/updates.cr|EARLY_EXIT|guard|looked|f243b87b	backend/src/burl/updates.cr	EARLY_EXIT	guard	looked	f243b87b	both-suites	94
-backend/src/burl/verbs/attachment_rename.cr|BOOL_CONNECTOR|&&|holders|35f1fa7d	backend/src/burl/verbs/attachment_rename.cr	BOOL_CONNECTOR	&&	holders	35f1fa7d	both-suites	147
-backend/src/burl/verbs/note_archive.cr|BOOL_CONNECTOR||||preview|dd2c0a60	backend/src/burl/verbs/note_archive.cr	BOOL_CONNECTOR	||	preview	dd2c0a60	both-suites	105
-ui/src/burl_ui/body_tokens.cr|BOOL_LITERAL|false|for_lines|83a6ad7c	ui/src/burl_ui/body_tokens.cr	BOOL_LITERAL	false	for_lines	83a6ad7c	both-suites	289
-ui/src/burl_ui/edit_controller.cr|BOOL_LITERAL|false|initialize|28d87c40	ui/src/burl_ui/edit_controller.cr	BOOL_LITERAL	false	initialize	28d87c40	both-suites	54
-ui/src/burl_ui/edit_controller.cr|BOOL_LITERAL|true|clear_history!|c384abd5	ui/src/burl_ui/edit_controller.cr	BOOL_LITERAL	true	clear_history!	c384abd5	both-suites	100
-ui/src/burl_ui/edit_controller.cr|BOOL_LITERAL|false|rename_selected|46649c9e	ui/src/burl_ui/edit_controller.cr	BOOL_LITERAL	false	rename_selected	46649c9e	both-suites	244
-ui/src/burl_ui/edit_controller.cr|NUM_LITERAL|const|delete_note!|8096df51	ui/src/burl_ui/edit_controller.cr	NUM_LITERAL	const	delete_note!	8096df51	both-suites	438
-ui/src/burl_ui/fonts.cr|COND_INVERT|unless|load|eee59a29	ui/src/burl_ui/fonts.cr	COND_INVERT	unless	load	eee59a29	both-suites	264
-ui/src/burl_ui/link_rule.cr|CMP_BOUNDARY|<|segments|c88bc350	ui/src/burl_ui/link_rule.cr	CMP_BOUNDARY	<	segments	c88bc350	both-suites	69
-ui/src/burl_ui/reflow.cr|EARLY_EXIT|guard|hard_break_marker|2fa780fd	ui/src/burl_ui/reflow.cr	EARLY_EXIT	guard	hard_break_marker	2fa780fd	both-suites	379
-ui/src/burl_ui/reflow.cr|EARLY_EXIT|guard|inline_link_end|b42f548e	ui/src/burl_ui/reflow.cr	EARLY_EXIT	guard	inline_link_end	b42f548e	both-suites	535
-ui/src/burl_ui/reflow.cr|CMP_BOUNDARY|<|atx_heading?|e191cb55	ui/src/burl_ui/reflow.cr	CMP_BOUNDARY	<	atx_heading?	e191cb55	both-suites	596
-ui/src/burl_ui/reflow.cr|EARLY_EXIT|guard|thematic_break?|a2295ecb	ui/src/burl_ui/reflow.cr	EARLY_EXIT	guard	thematic_break?	a2295ecb	both-suites	606
-ui/src/burl_ui/reflow.cr|BOOL_LITERAL|false|setext_underline?|a2295ecb	ui/src/burl_ui/reflow.cr	BOOL_LITERAL	false	setext_underline?	a2295ecb	both-suites	623
-ui/src/burl_ui/search_drawer.cr|CMP_BOUNDARY|>|wrap|7ca52427	ui/src/burl_ui/search_drawer.cr	CMP_BOUNDARY	>	wrap	7ca52427	both-suites	409
-ui/src/burl_ui/settings.cr|NUM_LITERAL|const|(top-level)|7dad639e	ui/src/burl_ui/settings.cr	NUM_LITERAL	const	(top-level)	7dad639e	both-suites	26
-ui/src/burl_ui/settings.cr|NUM_LITERAL|const|image_scale_step|1c05837c	ui/src/burl_ui/settings.cr	NUM_LITERAL	const	image_scale_step	1c05837c	both-suites	548
-ui/src/burl_ui/settings.cr|BOOL_CONNECTOR||||save|271b0bd8	ui/src/burl_ui/settings.cr	BOOL_CONNECTOR	||	save	271b0bd8	both-suites	1251
-ui/src/burl_ui/settings.cr|EARLY_EXIT|guard|wrap_columns|4bb8069b	ui/src/burl_ui/settings.cr	EARLY_EXIT	guard	wrap_columns	4bb8069b	both-suites	1383
-ui/src/burl_ui/shader_compile_log.cr|CMP_BOUNDARY|<|capture_fd1|919fcc85	ui/src/burl_ui/shader_compile_log.cr	CMP_BOUNDARY	<	capture_fd1	919fcc85	both-suites	79
-ui/src/burl_ui/shader_trust.cr|COND_INVERT|if|save|5bfa4817	ui/src/burl_ui/shader_trust.cr	COND_INVERT	if	save	5bfa4817	both-suites	359
-ui/src/burl_ui/svg_raster.cr|CMP_NEGATE|==#3|raster_mime|758c2508	ui/src/burl_ui/svg_raster.cr	CMP_NEGATE	==#3	raster_mime	758c2508	both-suites	651
-ui/src/burl_ui/svg_raster.cr|COND_INVERT|if|declaration_end|81961c48	ui/src/burl_ui/svg_raster.cr	COND_INVERT	if	declaration_end	81961c48	both-suites	731
-ui/src/burl_ui/svg_raster.cr|CMP_BOUNDARY|>|attribute_name|565bc8da	ui/src/burl_ui/svg_raster.cr	CMP_BOUNDARY	>	attribute_name	565bc8da	both-suites	808
-ui/src/burl_ui/svg_refs.cr|BOOL_LITERAL|true|place_allowed?|74d9a832	ui/src/burl_ui/svg_refs.cr	BOOL_LITERAL	true	place_allowed?	74d9a832	both-suites	60
-ui/src/burl_ui/theme.cr|CMP_BOUNDARY|<|illegible_slots|a9795370	ui/src/burl_ui/theme.cr	CMP_BOUNDARY	<	illegible_slots	a9795370	both-suites	813
+backend/src/burl/board_merge.cr|EARLY_EXIT|guard|arrange|56882848	backend/src/burl/board_merge.cr	EARLY_EXIT	guard	arrange	56882848	both-suites	228
+backend/src/burl/board_merge.cr|EARLY_EXIT|guard|lane_spot|d13963c9	backend/src/burl/board_merge.cr	EARLY_EXIT	guard	lane_spot	d13963c9	both-suites	339
+backend/src/burl/cli.cr|BOOL_LITERAL|false|router|17ea341b	backend/src/burl/cli.cr	BOOL_LITERAL	false	router	17ea341b	both-suites	1761
+backend/src/burl/cli.cr|BOOL_LITERAL|false|pull_by_diff|f4aeabb3	backend/src/burl/cli.cr	BOOL_LITERAL	false	pull_by_diff	f4aeabb3	both-suites	1952
+backend/src/burl/database.cr|NUM_LITERAL|const|compaction_rule|7d9ec2c1	backend/src/burl/database.cr	NUM_LITERAL	const	compaction_rule	7d9ec2c1	both-suites	1868
+backend/src/burl/file_settings_strands.cr|EARLY_EXIT|guard|repair|6fc8f87c	backend/src/burl/file_settings_strands.cr	EARLY_EXIT	guard	repair	6fc8f87c	both-suites	52
+backend/src/burl/html_export.cr|EARLY_EXIT|guard|write|95cbb889	backend/src/burl/html_export.cr	EARLY_EXIT	guard	write	95cbb889	both-suites	485
+backend/src/burl/import_attachments.cr|CMP_NEGATE|==|refuse_unsafe_attachment_names!|bb9d8bd1	backend/src/burl/import_attachments.cr	CMP_NEGATE	==	refuse_unsafe_attachment_names!	bb9d8bd1	both-suites	43
+backend/src/burl/import_attachments.cr|EARLY_EXIT|guard|forged_file_problem|68b9d5dc	backend/src/burl/import_attachments.cr	EARLY_EXIT	guard	forged_file_problem	68b9d5dc	both-suites	139
+backend/src/burl/import_attachments.cr|CMP_BOUNDARY|<|attachment_size_round|0bc9c761	backend/src/burl/import_attachments.cr	CMP_BOUNDARY	<	attachment_size_round	0bc9c761	both-suites	288
+backend/src/burl/mcp/announcer.cr|EARLY_EXIT|guard|start|b82fe1c3	backend/src/burl/mcp/announcer.cr	EARLY_EXIT	guard	start	b82fe1c3	both-suites	167
+backend/src/burl/mcp/help/reading_editing.cr|BOOL_LITERAL|true|(top-level)|2902115d	backend/src/burl/mcp/help/reading_editing.cr	BOOL_LITERAL	true	(top-level)	2902115d	both-suites	117
+backend/src/burl/mcp/help/search_notebook.cr|BOOL_LITERAL|false|(top-level)|80c55439	backend/src/burl/mcp/help/search_notebook.cr	BOOL_LITERAL	false	(top-level)	80c55439	both-suites	71
+backend/src/burl/mcp/help/search_notebook.cr|BOOL_LITERAL|true|(top-level)|c33ba291	backend/src/burl/mcp/help/search_notebook.cr	BOOL_LITERAL	true	(top-level)	c33ba291	both-suites	85
+backend/src/burl/mcp/help/task_writes_details.cr|BOOL_LITERAL|false|(top-level)|49a85ccf	backend/src/burl/mcp/help/task_writes_details.cr	BOOL_LITERAL	false	(top-level)	49a85ccf	both-suites	99
+backend/src/burl/mcp/help/task_writes_details.cr|COND_INVERT|if|(top-level)|5c48e1e2	backend/src/burl/mcp/help/task_writes_details.cr	COND_INVERT	if	(top-level)	5c48e1e2	both-suites	122
+backend/src/burl/mcp/help/task_writes_details.cr|BOOL_LITERAL|true|(top-level)|fd9c6582	backend/src/burl/mcp/help/task_writes_details.cr	BOOL_LITERAL	true	(top-level)	fd9c6582	both-suites	360
+backend/src/burl/mcp/tools/writes.cr|BOOL_LITERAL|false|note_restore|845e8bc2	backend/src/burl/mcp/tools/writes.cr	BOOL_LITERAL	false	note_restore	845e8bc2	both-suites	758
+backend/src/burl/merkle.cr|EARLY_EXIT|guard|transactional|605dcbbe	backend/src/burl/merkle.cr	EARLY_EXIT	guard	transactional	605dcbbe	both-suites	2686
+backend/src/burl/merkle.cr|EARLY_EXIT|guard|advance_garbage_memo|077d61aa	backend/src/burl/merkle.cr	EARLY_EXIT	guard	advance_garbage_memo	077d61aa	both-suites	4350
+backend/src/burl/migrate.cr|BOOL_LITERAL|true|run|8a7eb5e8	backend/src/burl/migrate.cr	BOOL_LITERAL	true	run	8a7eb5e8	both-suites	787
+backend/src/burl/phone_pair.cr|EARLY_EXIT|guard|kept_at|9f50a240	backend/src/burl/phone_pair.cr	EARLY_EXIT	guard	kept_at	9f50a240	both-suites	139
+backend/src/burl/recipe/graph.cr|EARLY_EXIT|guard|reaches_cycle?|b80f7fd6	backend/src/burl/recipe/graph.cr	EARLY_EXIT	guard	reaches_cycle?	b80f7fd6	both-suites	67
+backend/src/burl/recipe/linter.cr|EARLY_EXIT|guard|quoted|c0b654b4	backend/src/burl/recipe/linter.cr	EARLY_EXIT	guard	quoted	c0b654b4	both-suites	164
+backend/src/burl/recipe/run_frames.cr|EARLY_EXIT|guard|step_out!|d20f6302	backend/src/burl/recipe/run_frames.cr	EARLY_EXIT	guard	step_out!	d20f6302	both-suites	64
+backend/src/burl/recipe/schedule_rule.cr|NUM_LITERAL|const|times_on_day|8b401da4	backend/src/burl/recipe/schedule_rule.cr	NUM_LITERAL	const	times_on_day	8b401da4	both-suites	155
+backend/src/burl/recipe/schedule_rule.cr|CMP_BOUNDARY|<|due_occurrence|6e16b52a	backend/src/burl/recipe/schedule_rule.cr	CMP_BOUNDARY	<	due_occurrence	6e16b52a	both-suites	174
+backend/src/burl/rich_spans.cr|CMP_BOUNDARY|>|line_of|131478a3	backend/src/burl/rich_spans.cr	CMP_BOUNDARY	>	line_of	131478a3	both-suites	308
+backend/src/burl/router/run.cr|EARLY_EXIT|guard|close|4ec0cdf7	backend/src/burl/router/run.cr	EARLY_EXIT	guard	close	4ec0cdf7	both-suites	35
+backend/src/burl/router/run.cr|BOOL_LITERAL|false|serve|5ea5a2ff	backend/src/burl/router/run.cr	BOOL_LITERAL	false	serve	5ea5a2ff	both-suites	92
+backend/src/burl/search.cr|EARLY_EXIT|guard|run|0a4eb053	backend/src/burl/search.cr	EARLY_EXIT	guard	run	0a4eb053	both-suites	461
+backend/src/burl/serve/client.cr|BOOL_CONNECTOR|&&#2|parse_content_range|e9fd6ad3	backend/src/burl/serve/client.cr	BOOL_CONNECTOR	&&#2	parse_content_range	e9fd6ad3	both-suites	923
+backend/src/burl/serve/client_phone.cr|CMP_BOUNDARY|<|receive|b6aa11d3	backend/src/burl/serve/client_phone.cr	CMP_BOUNDARY	<	receive	b6aa11d3	both-suites	108
+backend/src/burl/serve/client_send.cr|COND_INVERT|if|line|41028ee1	backend/src/burl/serve/client_send.cr	COND_INVERT	if	line	41028ee1	both-suites	29
+backend/src/burl/serve/host_key.cr|BOOL_CONNECTOR|&&|from_hex|c8010b03	backend/src/burl/serve/host_key.cr	BOOL_CONNECTOR	&&	from_hex	c8010b03	both-suites	130
+backend/src/burl/serve/nonces.cr|EARLY_EXIT|guard|spend?|4dba9c5c	backend/src/burl/serve/nonces.cr	EARLY_EXIT	guard	spend?	4dba9c5c	both-suites	85
+backend/src/burl/sort_key.cr|CMP_BOUNDARY|<|between|e9caf768	backend/src/burl/sort_key.cr	CMP_BOUNDARY	<	between	e9caf768	both-suites	156
+backend/src/burl/stamps.cr|CMP_BOUNDARY|<#2|move|e7dbf4d7	backend/src/burl/stamps.cr	CMP_BOUNDARY	<#2	move	e7dbf4d7	both-suites	87
+backend/src/burl/sync_tree.cr|COND_INVERT|if|carried_identity?|0dec01fe	backend/src/burl/sync_tree.cr	COND_INVERT	if	carried_identity?	0dec01fe	both-suites	184
+backend/src/burl/sync_tree.cr|BOOL_CONNECTOR|&&|keep_pulled!|0a1bfb83	backend/src/burl/sync_tree.cr	BOOL_CONNECTOR	&&	keep_pulled!	0a1bfb83	both-suites	337
+ui/src/burl_ui/body_rows.cr|EARLY_EXIT|guard|slot_index_at|5a6ba9f9	ui/src/burl_ui/body_rows.cr	EARLY_EXIT	guard	slot_index_at	5a6ba9f9	both-suites	100
+ui/src/burl_ui/body_tokens.cr|COND_INVERT|unless|initialize|71441488	ui/src/burl_ui/body_tokens.cr	COND_INVERT	unless	initialize	71441488	both-suites	227
+ui/src/burl_ui/browse_path.cr|CMP_BOUNDARY|>|fit|9ff9d70a	ui/src/burl_ui/browse_path.cr	CMP_BOUNDARY	>	fit	9ff9d70a	both-suites	22
+ui/src/burl_ui/crash_report.cr|CMP_BOUNDARY|>|fence_for|16d4a1d6	ui/src/burl_ui/crash_report.cr	CMP_BOUNDARY	>	fence_for	16d4a1d6	both-suites	517
+ui/src/burl_ui/external_links.cr|BOOL_CONNECTOR|||#2|boundary?|91e1042d	ui/src/burl_ui/external_links.cr	BOOL_CONNECTOR	||#2	boundary?	91e1042d	both-suites	206
+ui/src/burl_ui/key_bindings.cr|EARLY_EXIT|guard|yours?|2b692c55	ui/src/burl_ui/key_bindings.cr	EARLY_EXIT	guard	yours?	2b692c55	both-suites	442
+ui/src/burl_ui/path_row.cr|CMP_BOUNDARY|<|hit|d9dd4ff8	ui/src/burl_ui/path_row.cr	CMP_BOUNDARY	<	hit	d9dd4ff8	both-suites	46
+ui/src/burl_ui/picture_budget.cr|CMP_BOUNDARY|<=|release|9c45a53a	ui/src/burl_ui/picture_budget.cr	CMP_BOUNDARY	<=	release	9c45a53a	both-suites	52
+ui/src/burl_ui/reflow.cr|BOOL_LITERAL|false|atx_heading?|a2295ecb	ui/src/burl_ui/reflow.cr	BOOL_LITERAL	false	atx_heading?	a2295ecb	both-suites	593
+ui/src/burl_ui/rich_text.cr|CMP_BOUNDARY|<=|apply|fa420ab4	ui/src/burl_ui/rich_text.cr	CMP_BOUNDARY	<=	apply	fa420ab4	both-suites	551
+ui/src/burl_ui/router_pairs.cr|COND_INVERT|if|reload!|f09bc6b9	ui/src/burl_ui/router_pairs.cr	COND_INVERT	if	reload!	f09bc6b9	both-suites	299
+ui/src/burl_ui/shader_trust.cr|NUM_LITERAL|const|(top-level)|16c26f78	ui/src/burl_ui/shader_trust.cr	NUM_LITERAL	const	(top-level)	16c26f78	both-suites	68
+ui/src/burl_ui/stamp_panel.cr|CMP_BOUNDARY|>|move!|1f2fee13	ui/src/burl_ui/stamp_panel.cr	CMP_BOUNDARY	>	move!	1f2fee13	both-suites	122
+ui/src/burl_ui/svg_child.cr|BOOL_LITERAL|true|child|9abd202c	ui/src/burl_ui/svg_child.cr	BOOL_LITERAL	true	child	9abd202c	both-suites	199
+ui/src/burl_ui/svg_child.cr|CMP_BOUNDARY|<#2|read_answer|ec4f6f97	ui/src/burl_ui/svg_child.cr	CMP_BOUNDARY	<#2	read_answer	ec4f6f97	both-suites	407
+ui/src/burl_ui/svg_child.cr|CMP_BOUNDARY|<|read_answer|ec4f6f97	ui/src/burl_ui/svg_child.cr	CMP_BOUNDARY	<	read_answer	ec4f6f97	both-suites	407
+ui/src/burl_ui/svg_raster.cr|CMP_NEGATE|==|raster_mime|758c2508	ui/src/burl_ui/svg_raster.cr	CMP_NEGATE	==	raster_mime	758c2508	both-suites	651
