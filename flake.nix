@@ -75,6 +75,9 @@
         # burl's markdown extensions (plan 308), over the cmark pin
         # in nix/cmark-gfm.nix.
         ./burl-md/flake-module.nix
+        # burl's recipe language (ADR-0064), which the backend uses and
+        # which uses burl-md for its links.
+        ./burl-recipe/flake-module.nix
         ./ui/flake-module.nix
         # burl on Android (plan 1507): the engine as libburl.so and the APK.
         # Packages only, x86_64-linux only; it adds no check.

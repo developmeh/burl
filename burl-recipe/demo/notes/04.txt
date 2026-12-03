@@ -1,0 +1,9 @@
+(A) Call the plumber about the kitchen tap +home
+Buy a birthday card for Sam +home
+Book the car in for its service +home
+Order compost and a bag of grit +plants
+Repot the basil +plants
+Pick up the dry cleaning +errand
+Return the library books +errand
+Draft the quarterly notes +work
+x 2026-11-26 Pay the water bill +home

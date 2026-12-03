@@ -60,6 +60,9 @@
           ../../raylib-compose/src
           # Plan 308: burl-md, in both of arch's lists.
           ../../burl-md/src
+          # ADR-0064: burl-recipe, in both of arch's lists, and read by
+          # `layering-check.sh`'s rule 8.
+          ../../burl-recipe/src
         ];
       };
 

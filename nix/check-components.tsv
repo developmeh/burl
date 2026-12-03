@@ -122,6 +122,7 @@ todotxt-spec	shards
 todotxt-conformance	shards
 todotxt-doc-examples	shards
 burl-md-spec	shards
+burl-recipe-spec	shards
 burl-otel-spec	shards
 burl-otel-docs	shards
 raylib-widgets-spec	shards

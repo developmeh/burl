@@ -1,0 +1,4 @@
+Recipe: Fails on purpose
+  Make note "Scratch {today}" under [[Journal]] from template [[Day template]] as scratch
+  Move open tasks of "work" from [[Inbox]] to scratch
+  Move open tasks of "home" from [[Inbox]] to [[Journal]]

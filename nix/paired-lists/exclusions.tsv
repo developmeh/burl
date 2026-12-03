@@ -31,3 +31,6 @@ gl-prim	pglite-embed	decided	cannot put a pixel on the screen: ui/gl-primitive-c
 gl-prim	burl-md	decided	cannot put a pixel on the screen: ui/gl-primitive-check.sh header ("the shards that can put a pixel on the screen"); plan 308 rules burl-md "owns grammar and model, not drawing"	
 coverage	burl-md	pending	in active construction under plan 308: CONTRIBUTING "Adding a shard" (burl-md)	revisit when plan 308 slice 4 (the MCP pair) lands
 docs	burl-md	pending	in active construction under plan 308: CONTRIBUTING "Adding a shard" (burl-md)	revisit when plan 308 slice 4 (the MCP pair) lands
+gl-prim	burl-recipe	decided	cannot put a pixel on the screen: ui/gl-primitive-check.sh header ("the shards that can put a pixel on the screen"); ADR-0064 section 9 makes burl-recipe the recipe language, which reads, checks and runs text and stores nothing	
+coverage	burl-recipe	pending	in active construction under plan 430 (ADR-0064): CONTRIBUTING "Adding a shard" (burl-recipe)	revisit when plan 430 slice RL3 (the interpreter on the IR) lands
+docs	burl-recipe	pending	in active construction under plan 430 (ADR-0064): CONTRIBUTING "Adding a shard" (burl-recipe)	revisit when plan 430 slice RL3 (the interpreter on the IR) lands

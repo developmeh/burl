@@ -1,0 +1,4 @@
+Verb: Archive {id: note}
+  Doc: Tries to take the name of burl's own Archive step.
+  id: A note.
+  Rename id to "Archived"

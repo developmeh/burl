@@ -1,0 +1,2 @@
+Write three lines in the journal for {today} +journal
+Look at the Inbox for anything due on {today} +journal

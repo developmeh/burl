@@ -49,6 +49,13 @@ dependencies:
   burl-md:
     path: ../burl-md
 
+  # burl-recipe (ADR-0064, plan 430): the recipe language -- grammar,
+  # parser, typed IR, linter and interpreter -- as a library that never
+  # names a burl module and reaches the notebook through an interface
+  # this backend implements. A `path:` dependency on burl-md's terms.
+  burl-recipe:
+    path: ../burl-recipe
+
   # openssl_ext (plan 420): Ed25519 keys, signing and verifying, for the
   # identity work in plan 411. Pinned to a commit on Paul's fork, which
   # carries upstream's unmerged PR #22 underneath the Ed25519 commit: the

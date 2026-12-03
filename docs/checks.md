@@ -236,6 +236,7 @@ The smaller Crystal libraries, called shards: `todotxt/`, `burl-md/`,
 | `todotxt-conformance` | Every spec example `todotxt/CONFORMANCE.md` cites exists. | An example was renamed or deleted and the table still cites it. |
 | `todotxt-doc-examples` | Every `# =>` example in the shard's doc comments compiles and gives the value it shows. | A doc comment is now false, or the matcher skipped some examples. |
 | `burl-md-spec` | The markdown extensions' specs. | A spec failed. |
+| `burl-recipe-spec` | The recipe language's specs, built without SQLite or the backend. | A spec failed, or the library needs a dependency it must not have. |
 | `burl-otel-spec` | The OpenTelemetry exporter's specs, and that they ran. | A spec failed, or the run reported no examples. |
 | `burl-otel-docs` | `crystal docs` builds for the exporter. | A semantic error the specs did not compile far enough to meet. |
 | `raylib-widgets-spec` | The widget library's specs. | A spec failed. |

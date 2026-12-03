@@ -1,0 +1,4 @@
+Verb: Open a page for {day: date}
+  Doc: Makes the journal note for one day from the Day template.
+  day: The day, such as "{tomorrow}" or "2026-12-01"
+  Make note "{day}" under [[Journal]] from template [[Day template]]

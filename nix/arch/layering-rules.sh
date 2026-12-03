@@ -399,15 +399,19 @@ layering_rule5_standing() {
 # known weaknesses: it is lexical, and a `#` inside a non-interpolating
 # string still reads as a comment. A red is always real; a green is
 # weaker than it looks.
+#
+# The fourth argument names the shards whose own requires are allowed, as
+# an ERE alternation; it defaults to burl-md, and rule 8 passes
+# `burl-md|burl-recipe` to hold burl-recipe to the same three arms.
 layering_rule6_violations() {
-  local lines="$1" out="$2" strip="${3:-}"
+  local lines="$1" out="$2" strip="${3:-}" allow="${4:-burl-md}"
   while IFS=: read -r path _ text; do
     [ -n "$strip" ] && path="${path#"$strip"/}"
     printf '%s\n' "$text" |
       sed -E 's/#([^{].*)?$//' |
       grep -oE 'require[[:space:]]+"(burl[-/][^"]*|[^"]*(backend|ui)/src/[^"]*|raylib[^"]*)"|(^|[^A-Za-z0-9_])(Burl|Raylib|Raygui|RaylibWidgets|RaylibCompose)(::|\.)[A-Za-z_]*' |
       sed -E 's/^[^A-Za-z]//; s/[[:space:]]+/ /g; s/ /_/g' |
-      grep -vE '^require_"burl-md(/[^"]*)?"$' |
+      grep -vE "^require_\"($allow)(/[^\"]*)?\"\$" |
       while IFS= read -r token; do
         echo "$path $token names-burl-or-raylib"
       done
@@ -435,6 +439,41 @@ layering_rule6_standing() {
   done
   return 0
 }
+
+# Lines of burl-recipe that name burl, ui or raylib (ADR-0064, plan 430).
+#
+# The recipe language is a library the backend uses, and it reaches a
+# notebook only through the host interface the backend implements
+# (ADR-0064, section 9). So, as for burl-md, the backend may require it
+# and it may name nothing of the backend's. A `Burl::Notes` named with
+# no require at all would still compile inside burl-mcp's program, which
+# is why arm B matters here too. Rule 6's three arms apply unchanged; the
+# only difference is that burl-recipe's own requires, and burl-md's,
+# which supplies its link grammar, are allowed.
+layering_rule8_violations() {
+  layering_rule6_violations "$1" "$2" "${3:-}" 'burl-md|burl-recipe'
+}
+
+# Whether rule 8's pattern can see anything here: rule 6's standing
+# check, over lines spelled as burl-recipe's, through rule 8's own
+# allowance, so a widened allowance that swallowed an arm refuses.
+layering_rule8_standing() {
+  local work="$1" arm
+  printf '%s\n' 'burl-recipe/src/burl-recipe/x.cr:1:require "burl-backend"' >"$work/rule8-probe-a"
+  printf '%s\n' 'burl-recipe/src/burl-recipe/x.cr:1:  x = Burl::Notes' >"$work/rule8-probe-b"
+  printf '%s\n' 'burl-recipe/src/burl-recipe/x.cr:1:  x = Raylib::Color' >"$work/rule8-probe-c"
+  for arm in a b c; do
+    layering_rule8_violations "$work/rule8-probe-$arm" "$work/rule8-probe-$arm.out"
+    if [ ! -s "$work/rule8-probe-$arm.out" ]; then
+      echo "layering-check: refusing -- rule 8's pattern did not match its own" \
+        "canned presence line for arm $arm, so it could not see that name in" \
+        "burl-recipe either. Check the grep in use." >&2
+      return 2
+    fi
+  done
+  return 0
+}
+
 
 # Lines of ui/src that ask the backend for the guidance cascade (plan
 # 281 item 133, from #525). Paul ruled on 2026-09-23 that "the MCP sees

@@ -1,0 +1,17 @@
+# Plan 430 slice RL1: the marks for a recipe's shape, read by
+# burl-recipe's parser and drawn as every lint mark is: underline,
+# margin bar, and the reason on its own line under the bad line. Each
+# reason says how to fix its line. recipe-lint-clean is the absence
+# control: a recipe whose lines sit under their header has no mark.
+mode Tree
+selected 0
+row 0 title Tidy the inbox
+format recipe
+# The seed fired: the body is the seed's.
+body_text Recipe: Tidy the inbox\n  Doc: Files the inbox.\n  Archive [[Second root note]]\nRename [[Second root note]] to "Old"\n  Schedule: a day starts\n    Archive [[Second root note]]
+recipe_lint_count 3
+recipe_lint 4:0-1 Indent this line under its header, like the other lines of its block
+recipe_lint 5:2-12 Move this Schedule line up, under Recipe: and above the first step
+recipe_lint 6:0-4 Indent this line to match the lines above it. Only a table or a """ text block goes deeper, under a step ending in :
+# Line 6's reason is long enough to wrap, so three marks draw four rows.
+recipe_reason_rows 4
