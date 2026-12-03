@@ -185,12 +185,12 @@ module Burl
       gone
     end
 
-    # How many deletes the section holds: its direct children, which is
-    # what `Archive (n)` counts for its own section.
+    # How many notes the section holds, at every depth: the number the
+    # Deleted row shows (REVIEW 2078 Q2), and what `.empty!` would remove.
     def self.count(notes : Notes) : Int32
       section_id = notes.resolve_stable_id(SECTION_STABLE_ID)
       return 0 unless section_id
-      notes.children(section_id).size
+      notes.subtree(section_id, Int32::MAX).size
     end
   end
 end

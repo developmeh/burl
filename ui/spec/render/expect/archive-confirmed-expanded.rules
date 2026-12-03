@@ -1,11 +1,11 @@
 # Archiving a note with descendants archives all of them, and the
-# Archive section's count stays its direct children (#564).
+# Archive section's count is every note it holds, at any depth (Paul's
+# remark on REVIEW 2078 Q2; design note 2081, recommendation 5).
 #
 # `archive-confirmed` archives `Welcome` and asserts the section
-# collapsed at count 1. This opens everything after the same archive, so
-# the four descendants are drawn under `Welcome` inside the section. The
-# count is asserted beside them: with the subtree on screen it is still
-# 1, because it counts what the section holds directly.
+# collapsed at count 5. This opens everything after the same archive, so
+# the four descendants are drawn under `Welcome` inside the section, and
+# the count is the five rows drawn under it: Welcome and its four.
 mode Tree
 
 rows 7
@@ -14,7 +14,7 @@ row 0 depth 0
 row 1 title Archive
 row 1 depth 0
 row 1 marker v
-row 1 count 1
+row 1 count 5
 # `Welcome` keeps its shape inside the section: only it moved, and its
 # descendants are where they were under it.
 row 2 title Welcome

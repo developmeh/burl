@@ -59,6 +59,7 @@ module RaylibWidgets
       @filter = nil.as(Set(Int64)?)
       @filter_matches = Set(Int64).new
       @hide_while_empty = nil.as(Proc(T, Bool)?)
+      @descendant_counts = {} of Int64 => Int32
       replace_items(all_items)
     end
 
@@ -73,6 +74,7 @@ module RaylibWidgets
       @children.clear
       all_items.each { |item| @children[item.parent_id] << item }
       @children.each_value { |list| list.sort_by!(&.sort_key) }
+      @descendant_counts.clear
       @revision += 1
       invalidate_rows!
       count = visible_rows.size
@@ -134,6 +136,24 @@ module RaylibWidgets
     # `#items` and `#each_child_list` iterate.
     def child_count(parent_id : Int64?) : Int32
       @children[parent_id]?.try(&.size) || 0
+    end
+
+    # How many items sit anywhere under `parent_id`, at every depth, not
+    # counting `parent_id` itself.
+    #
+    # Remembered per parent until the items change, because the draw loop
+    # asks on every frame and a section can hold thousands of notes. The
+    # walk keeps a set of the ids it has counted, so a parent cycle in the
+    # items ends the walk instead of hanging the frame.
+    def descendant_count(parent_id : Int64) : Int32
+      @descendant_counts[parent_id] ||= begin
+        seen = Set{parent_id}
+        stack = [parent_id]
+        while id = stack.pop?
+          @children[id]?.try &.each { |kid| stack << kid.id if seen.add?(kid.id) }
+        end
+        seen.size - 1
+      end
     end
 
     # Leaves out of `#visible_rows` every row `block` answers true for,

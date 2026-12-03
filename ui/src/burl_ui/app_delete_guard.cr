@@ -158,7 +158,7 @@ module Burl
             action_span("delete", armed_by) { @ctl.trash_note!(note) }
             say_status!(DeletedWords.moved(note.title))
           in .purge?
-            action_span("delete", armed_by) { @ctl.delete_note!(note) }
+            action_span("delete", armed_by) { @ctl.purge_note!(note) }
           in .empty?
             gone = 0
             action_span("empty-deleted", armed_by) { gone = @ctl.empty_deleted! }
