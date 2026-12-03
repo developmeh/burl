@@ -201,11 +201,13 @@ describe "Burl::UI::App's animation rows" do
     Burl::UI::App.settings_animation_rows(false, idle).should eq({-1, -1, -1, 0})
   end
 
-  it "are in this build's panel, three rows after Idle fps and ahead of Image scale" do
+  it "are in this build's panel, three rows after Idle fps and ahead of Text contrast" do
     idle = Burl::UI::App::SETTINGS_ROW_IDLE_FPS
     {Burl::UI::App::SETTINGS_ROW_ANIMATION_FPS, Burl::UI::App::SETTINGS_ROW_ANIMATION_STOP,
      Burl::UI::App::SETTINGS_ROW_ANIMATION_COST, Burl::UI::App::SETTINGS_ANIMATION_ROWS}.should eq({idle + 1, idle + 2, idle + 3, 3})
-    Burl::UI::App::SETTINGS_ROW_IMAGE_SCALE.should eq(idle + 4)
+    # Plan 1857 G4: Text contrast follows them, then Image scale.
+    Burl::UI::App::SETTINGS_ROW_GROUND_CONTRAST.should eq(idle + 4)
+    Burl::UI::App::SETTINGS_ROW_IMAGE_SCALE.should eq(idle + 5)
   end
 end
 

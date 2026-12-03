@@ -1,0 +1,6 @@
+# Plan 1857 G4 (REVIEW 2053 item 2): Text contrast stepped to 7:1 and pinned into the file. The row shows
+# the pin, and "This file" reads "Contrast: pinned [unpin]" under the theme's pin.
+mode Settings
+setting ground_contrast 7
+pinned ground_contrast 7
+pinned font_size none

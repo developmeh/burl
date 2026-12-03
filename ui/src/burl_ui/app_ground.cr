@@ -1,6 +1,7 @@
 require "./app"
 require "./edge_band"
 require "./ground"
+require "./app_ground_contrast_settings"
 
 module Burl
   module UI
@@ -32,7 +33,7 @@ module Burl
     #
     # A ground is drawn with its source's floored program
     # (`#ground_shader`, `Ground.floored`, plan 1857 G3), so no pixel of it
-    # takes the pane's ink below `@ground_floor` to 1. A pale ground keeps
+    # takes the pane's ink below `#ground_floor` to 1. A pale ground keeps
     # every byte it wrote; a dark one is lifted toward the pane's fill.
     #
     # ## What costs nothing
@@ -52,7 +53,7 @@ module Burl
         shader_name = Ground.binding_for(@edge_bindings, region) || return
         return unless Ground.paints?(@shader_sources[shader_name]?)
         return if @animation_gate.composition.muted?(region, shader_name)
-        shader = (@ground_floor ? ground_shader(shader_name) : icon_shader(shader_name)) || return
+        shader = (ground_floor ? ground_shader(shader_name) : icon_shader(shader_name)) || return
 
         started = Time.instant
         animated = draw_ground_quad(shader, shader_name, rect)
@@ -96,11 +97,15 @@ module Burl
       end
 
       # The contrast floor's ratio, or nil when it is off and a ground is
-      # drawn exactly as its source wrote it. `Ground::CONTRAST_FLOOR`
-      # until G4's Settings row sets it; off today only by the
-      # `ground-floor-off` scenario step, the floor-off half of each
-      # byte-identity scenario.
-      @ground_floor : Float32? = Ground::CONTRAST_FLOOR
+      # drawn exactly as its source wrote it: the Text contrast setting, the
+      # file's pin first (plan 1857 G4). The `ground-floor-off` scenario step
+      # turns it off for the run without touching the setting, as the
+      # floor-off half of each byte-identity scenario.
+      private def ground_floor : Float32?
+        @ground_floor_forced_off ? nil : @settings.ground_contrast_ratio
+      end
+
+      @ground_floor_forced_off = false
 
       # The floor's three uniform locations, by GL program id, for the same
       # reason and with the same lifetime as `@icon_uniforms`: cleared with
@@ -114,7 +119,7 @@ module Burl
       # program has no such uniforms, its locations are -1, and raylib
       # skips them.
       private def push_floor_uniforms(shader : Raylib::Shader, pending : PendingIcon) : Nil
-        ratio = @ground_floor || return
+        ratio = ground_floor || return
         locs = (@floor_locs[shader.id] ||= StaticArray[
           Raylib.get_shader_location(shader, Ground::FLOOR_INK),
           Raylib.get_shader_location(shader, Ground::FLOOR_FILL),
@@ -130,7 +135,7 @@ module Burl
 
       # The `ground-floor-off` step: grounds drawn without the floor.
       def ground_floor_off! : Nil
-        @ground_floor = nil
+        @ground_floor_forced_off = true
       end
 
       # Each ground this frame drew, as "<region> <shader> <x> <y> <w> <h>",
@@ -181,7 +186,7 @@ module Burl
         j.field "grounds" { j.array { @drawn_grounds.each { |g| j.string g } } }
         # The floor's ratio, or nil when it is off; and the ink it keeps
         # readable, for the `ground_contrast` rule.
-        j.field "ground_floor", @ground_floor
+        j.field "ground_floor", ground_floor
         j.field "ground_ink" { j.array { [Palette.text.r, Palette.text.g, Palette.text.b].each { |v| j.number v } } }
         j.field "bind_paints", @mode == Mode::DecorateBind ? (@drawn_bind_paints || "none") : nil
       end

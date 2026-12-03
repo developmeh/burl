@@ -5813,7 +5813,7 @@ context-rows-menu-open	expand-all,down,edit-body,right-click:650:85
 # -- one per bounded CONTEXT section, in the order the column draws
 # them. The header's right-click writes the same value; this is the
 # surface somebody looking for the setting will find.
-settings-section-rows	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down
+settings-section-rows	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down
 # #494: the menu used, not just opened. LINKS OUT overflowing at the
 # default bound of 5, then `all` picked from its header's right-click --
 # the setting written, the bound gone, all six rows drawn and no
@@ -9204,3 +9204,9 @@ conflicts-view-row-opens	expand-all,edit-body,select-all,clipboard:base line,pas
 # through Notes. An answered question is no longer ?open, so it leaves.
 search-questions-unfolded	search,search-kind-questions,search-kind-titles,search-kind-body,search-kind-tasks,search-kind-tags,search-filter,type:?open,search-filter-accept,search-submit,frame:2,results-question:1	4	1280x800
 search-questions-answered	search,search-kind-questions,search-kind-titles,search-kind-body,search-kind-tasks,search-kind-tags,search-filter,type:?open,search-filter-accept,search-submit,frame:2,results-question:1,frame:3,results-option:0	4	1280x800
+# Plan 1857 G4 (REVIEW 2053 items 1 and 2): Text contrast, after the animation rows, its list open on 4.5:1.
+settings-ground-contrast-open	enable-changes,settings,ground-contrast-dropdown-toggle	4	1280x800
+# ...pinned into the file at 7:1: the row shows the pin, and "This file" reads Contrast: pinned [unpin].
+settings-ground-contrast-pinned	settings,ground-contrast-next,pin-ground-contrast,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down	4	1280x800
+# ...and set to Off: night-sky is dark under the help text again, byte for byte the floor-off frame.
+ground-night-sky-help-contrast-off	edge-shader:drift,shader-feature-on,settings,ground-contrast-next,ground-contrast-next,escape,expand-all,down,help	30	1280x800
