@@ -1,6 +1,7 @@
 require "file_utils"
 require "burl-md"
 require "./database"
+require "./conflict_answers"
 require "./notes"
 require "./attribution"
 require "./serve"
@@ -307,11 +308,15 @@ module Burl
     def self.pending_at(path : String) : Int32
       return 0 unless File.exists?(path)
       DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |db|
-        if baseline = baseline_of(path)
-          db.query_one("SELECT count(*) FROM attribution_writes WHERE rowid > ?", baseline, as: Int64).to_i32
-        else
-          db.query_one("SELECT count(*) FROM attribution_writes WHERE host = ?", Attribution.host, as: Int64).to_i32
-        end
+        writes = if baseline = baseline_of(path)
+                   db.query_one("SELECT count(*) FROM attribution_writes WHERE rowid > ?", baseline, as: Int64).to_i32
+                 else
+                   db.query_one("SELECT count(*) FROM attribution_writes WHERE host = ?", Attribution.host, as: Int64).to_i32
+                 end
+        # A write conflict answered here and not yet home's (plan 2052
+        # PHONEQUEUE P3): a "keep mine" writes no line, so it is counted
+        # on its own, and a pull waits for it as for any write.
+        writes + WriteConflicts.unsent_count(db)
       end
     end
 
@@ -718,6 +723,7 @@ module Burl
       end
       covered = PhoneEngine.last_write(path)
       covered_remarks = PhoneEngine.last_remark(path)
+      covered_answers = WriteConflicts.last_answer(@db.db)
       watch = sending.try do |hook|
         ->(done : Int64, total : Int64) do
           raise Serve::Client::Cancelled.new(SEND_CANCELLED) unless hook.call(done, total) # rule:sendcancel
@@ -740,6 +746,7 @@ module Burl
       end
       PhoneEngine.confirm!(path, covered)
       PhoneEngine.confirm_remarks!(path, covered_remarks)
+      WriteConflicts.confirm_answers!(@db.db, covered_answers)
       sent
     end
 

@@ -485,7 +485,27 @@ module Burl
           VALUES (:sid, :note_sid, :line, :author, :at, :line_text, :text, :retired_at, :removed, :removed_seq, :removed_at)
           SQL
       end
+      copy_write_conflicts(home, conn, note.id)
       id
+    end
+
+    # The note's unanswered write conflicts (plan 2052 PHONEQUEUE P1), so
+    # a phone answers what home owes. Each row is copied as home holds it:
+    # the same line, versions, origin and time. Answered rows stay home's,
+    # since they are its record and owe nothing. The table is outside the
+    # Merkle tree (`migrate.cr`, v15), so the copy's root hash is the
+    # notes' alone, as before.
+    private def self.copy_write_conflicts(home : Database, conn : DB::Connection, note_id : Int64) : Nil
+      home.db.query_all(<<-SQL, note_id, as: {String, String, String?, String, String, String}).each do |row|
+        SELECT c.note_stable_id, c.block_stable_id, c.base_text, c.theirs_text, c.origin, c.created_at
+        FROM write_conflicts c JOIN blocks b ON b.stable_id = c.block_stable_id
+        WHERE b.note_id = :id AND c.resolved_at IS NULL ORDER BY c.id
+        SQL
+        conn.exec(<<-SQL, *row)
+          INSERT INTO write_conflicts (note_stable_id, block_stable_id, base_text, theirs_text, origin, created_at)
+          VALUES (:note_sid, :block_sid, :base, :theirs, :origin, :created_at)
+          SQL
+      end
     end
 
     # Every embedded attachment of every carried note (Paul, F1 review

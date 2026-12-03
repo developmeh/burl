@@ -232,6 +232,78 @@ describe "the up direction by diff" do
     end
   end
 
+  # rule:upheldreach. A phone's edit that brings a note back to a state
+  # home once held re-sends objects home already has, a held note with
+  # its held line under it. Home held the line's text "Some text, again"
+  # before the fork, and the phone writes it again. Predicted: the
+  # upload drains from objects like any edit. Before the rule, the held
+  # line read as a stray and the upload was refused ("is not one the
+  # sent root reaches"), so the phone fell back to its whole file.
+  it "drains an edit that brings a note back to a state home once held" do
+    with_test_db do |home|
+      notes = Burl::Notes.new(home.db)
+      review = notes.create(nil, "Review", body: "Some text.\nsecond")
+      notes.create(nil, "Elsewhere", body: "untouched")
+      line = notes.blocks.of(review.id)[0].stable_id
+      notes.blocks.set_text(line, "Some text, again")
+      home.save
+      notes.blocks.set_text(line, "Some text.")
+      home.save
+      with_scratch_path do |path|
+        Burl::Fork.write!(home, review.id, path)
+        previous_process = Burl::Attribution.process
+        previous_host = ENV[Burl::Attribution::HOST_ENV_VAR]?
+        engine = Burl::PhoneEngine.open(path, "SM-S921U")
+        begin
+          Burl::Blocks.new(engine.db.db).set_text(line, "Some text, again")
+          engine.db.save
+          up = Burl::SyncExchange.up(engine.db, su_phone_held(engine.db), true)
+          up.objects.any? { |o| home.merkle.object_kind(o.hash) }.should be_true
+          su_up!(engine.db, home, su_phone_held(engine.db), whole_identity: true)
+          su_body(home, "Review").should eq("Some text, again\nsecond")
+        ensure
+          engine.close unless engine.closed?
+          Burl::Attribution.process = previous_process
+          if previous_host
+            ENV[Burl::Attribution::HOST_ENV_VAR] = previous_host
+          else
+            ENV.delete(Burl::Attribution::HOST_ENV_VAR)
+          end
+        end
+      end
+    end
+  end
+
+  # rule:upscope, with rule:upheldreach beside it (burl-coordinator,
+  # 2026-12-02): following a held object's lists must not open an oracle.
+  # A phone scoped to one note sends a line home holds outside that scope,
+  # and then one home has never held. Predicted: both are refused alike,
+  # each named as a stray, so the answer says nothing about what home
+  # holds beyond the phone's root.
+  it "refuses a sent object outside the root alike, whether home holds it or not" do
+    su_phone do |home, engine, stable_id|
+      id = engine.db.db.query_one("SELECT id FROM notes WHERE stable_id = ?", stable_id, as: Int64)
+      Burl::Notes.new(engine.db.db).append_body(id, "phone line")
+      engine.db.save
+      outside = home.db.query_one(
+        "SELECT b.stable_id FROM blocks b JOIN notes n ON n.id = b.note_id WHERE n.title = 'Elsewhere'", as: String)
+      held = Burl::Merkle::Blob.of("block", Burl::Merkle.serialize_block(outside, "untouched", nil), [] of String)
+      unheld = Burl::Merkle::Blob.of("block", Burl::Merkle.serialize_block(outside, "never written anywhere", nil), [] of String)
+      home.merkle.object_kind(held.hash).should eq("block")
+      home.merkle.object_kind(unheld.hash).should be_nil
+      refusals = {held, unheld}.map do |blob|
+        up = Burl::SyncExchange.up(engine.db, su_phone_held(engine.db), true)
+        extra = Burl::SyncExchange::WireObject.new(blob.hash, blob.kind, blob.text, [] of String)
+        stray = Burl::SyncExchange::Up.new(up.root, up.objects + [extra], up.claims, up.roots, up.notes,
+          up.ordinals, up.retired, up.identity, up.settings, up.skips, up.drains)
+        ex = expect_raises(Burl::SyncExchange::Error) { Burl::SyncExchange.ingest_up!(home, stray) }
+        (ex.message || "").sub(blob.hash, "<sent>")
+      end
+      refusals[0].should contain("<sent> is not one the sent root")
+      refusals[0].should eq(refusals[1])
+    end
+  end
+
   # The phone's answers (design note 1930; burl-coordinator's brief):
   # the writes an answer typed on the phone makes reach home as its
   # file's drain carries them. Predicted: home holds the phone's write

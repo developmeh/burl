@@ -59,11 +59,24 @@ module Burl
       include JSON::Serializable
     end
 
+    # One unanswered write conflict on a carried line (plan 2052 PHONEQUEUE
+    # P2), as home holds it. Outside the tree, like the rows above.
+    record ConflictRow, note_stable_id : String, block_stable_id : String, base_text : String?,
+      theirs_text : String, origin : String, created_at : String do
+      include JSON::Serializable
+    end
+
     # The peer's new live tree: a fork home built, as the objects the peer
     # lacks plus the rows a checkout does not write. `root` is pinned on
     # the peer as `fork:<copy_id>` and checked out.
+    #
+    # `write_conflicts` is home's pending queue for the carried lines (plan
+    # 2052 PHONEQUEUE P2). It defaults to empty, so a payload from a home
+    # that predates it reads as "nothing owed", which is what that home
+    # could say.
     record Live, copy_id : String, root : String, objects : Array(WireObject),
-      notes : Array(NoteRow), retired : Array(RetiredRow), identity : Array(IdentityTable) do
+      notes : Array(NoteRow), retired : Array(RetiredRow), identity : Array(IdentityTable),
+      write_conflicts : Array(ConflictRow) = [] of ConflictRow do
       include JSON::Serializable
     end
 
@@ -136,7 +149,8 @@ module Burl
         root = fork.merkle.root_hash
         live_objects = [] of WireObject
         walk(fork.merkle, root, held, bases) { |object| live_objects << object }
-        live = Live.new(copy_id, root, live_objects, note_rows(fork), retired_rows(fork), identity_rows(fork))
+        live = Live.new(copy_id, root, live_objects, note_rows(fork), retired_rows(fork), identity_rows(fork),
+          conflict_rows(fork))
       end
       Payload.new(fresh, objects, live)
     end
@@ -214,6 +228,9 @@ module Burl
       retained = Checkout.revert!(db, pin, DeviceId.current) do |conn|
         match_attachments!(conn, live, bytes)
         copy_rows!(conn, live)
+        # Only here, the phone's diff pull: `SyncTree.rebuild!` shares
+        # `#copy_rows!` and must keep its snapshot's queue.
+        replace_write_conflicts!(conn, live)
       end
       return retained unless held
       db.merkle.unpin!(retained)
@@ -277,6 +294,15 @@ module Burl
         end
         NoteRow.new(sid, created, updated, view, carried)
       end
+    end
+
+    # The fork's pending write conflicts, which `Fork#copy_note` copied from
+    # home for the carried lines (P1).
+    private def self.conflict_rows(fork : Database) : Array(ConflictRow)
+      fork.db.query_all(<<-SQL, as: {String, String, String?, String, String, String}).map { |r| ConflictRow.new(*r) }
+        SELECT note_stable_id, block_stable_id, base_text, theirs_text, origin, created_at
+        FROM write_conflicts WHERE resolved_at IS NULL ORDER BY id
+        SQL
     end
 
     private def self.retired_rows(fork : Database) : Array(RetiredRow)
@@ -381,6 +407,20 @@ module Burl
         rows[t.table] = {t.columns, t.rows.map { |r| r.map { |v| from_json_any(v).as(DB::Any) } }}
       end
       Import.union_identity!(conn, rows)
+    end
+
+    # The phone takes home's pending queue for its lines (P2): its own
+    # pending rows go, and home's come in. A pull is refused while answers
+    # are unsent (`PhoneEngine#sync`, rule:pullguard), so nothing pending
+    # here is the phone's own work.
+    private def self.replace_write_conflicts!(conn : DB::Connection, live : Live) : Nil
+      conn.exec "DELETE FROM write_conflicts WHERE resolved_at IS NULL"
+      live.write_conflicts.each do |row|
+        conn.exec(<<-SQL, row.note_stable_id, row.block_stable_id, row.base_text, row.theirs_text, row.origin, row.created_at)
+          INSERT INTO write_conflicts (note_stable_id, block_stable_id, base_text, theirs_text, origin, created_at)
+          VALUES (?, ?, ?, ?, ?, ?)
+          SQL
+      end
     end
 
     # The stable ids from a top-level note down to `scope`, by today's

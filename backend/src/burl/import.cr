@@ -1,6 +1,7 @@
 require "db"
 require "uuid"
 require "./database"
+require "./conflict_answers"
 require "./private_temp"
 require "./merkle"
 require "./edge_lists"
@@ -300,7 +301,11 @@ module Burl
       # Plan 430 slice 6: the `recipe_runs` rows the drain added, as
       # `Report#runs` predicts. A drain whose only difference is these is
       # not `nothing_to_do`.
-      runs_carried : Int32 = 0
+      runs_carried : Int32 = 0,
+      # Plan 2052 PHONEQUEUE P3: home's pending write conflicts the drain
+      # stamped with theirs' answers. A drain whose only difference is
+      # these is not `nothing_to_do` either.
+      answers_stamped : Int32 = 0
 
     # One note a drain would touch, in the vocabulary of the tree rather
     # than of the merge — this is read by a person deciding whether to
@@ -699,7 +704,10 @@ module Burl
       # latest drain recorded, and its drains before ADR-0055 that recorded
       # none, each with the tree it consumed.
       skips : Array(SkipKey) = [] of SkipKey,
-      drains : Array({String, String}) = [] of {String, String}
+      drains : Array({String, String}) = [] of {String, String},
+      # Plan 2052 PHONEQUEUE P3: the write conflicts theirs answered,
+      # which `.drain!` stamps on home's rows still pending.
+      answers : Array(WriteConflicts::Answer) = [] of WriteConflicts::Answer
 
     # One link half the drain brings (plan 412 F4a): the name its signer's
     # key carries, and whether home already holds the other machine's half,
@@ -969,13 +977,21 @@ module Burl
             union_identity!(conn, source.identity)
           end
         end
-        already = Result.new(nil, nil, 0, nothing_to_do: runs.zero?, detail: detail, runs_carried: runs)
+        # A "keep mine" answered on a copy changes no line, so a copy
+        # carrying only that lands here, and its answers with it (P3).
+        stamped = 0
+        if db.db.using_connection { |conn| WriteConflicts.stampable?(conn, source.answers) }
+          WriteTransaction.open(db.db) { |conn| stamped = WriteConflicts.stamp_answers!(conn, source.answers) }
+        end
+        already = Result.new(nil, nil, 0, nothing_to_do: runs.zero? && stamped.zero?, detail: detail,
+          runs_carried: runs, answers_stamped: stamped)
         note_result(span, already)
         return already
       end
 
       import_id = UUID.random.hexstring
       conflicts = [] of Conflict
+      answers_stamped = 0
       declined = [] of String
       carried_settings = 0
       carried_runs = 0
@@ -1185,6 +1201,9 @@ module Burl
             # unconsumed, and applying again succeeds.
             linker = Notes.new(conn)
             linker.all(including_views: true).each { |note| linker.sync_links!(note.id, note.body) }
+            # After the merge: a version taken on the copy is the line's
+            # text by now, and its stamp lands in this same window (P3).
+            answers_stamped = WriteConflicts.stamp_answers!(conn, source.answers)
             conn.exec "COMMIT"
           rescue ex
             begin
@@ -1214,7 +1233,7 @@ module Burl
         reorders_declined: declined.size, settings_carried: carried_settings,
         note_count: note_count, block_count: block_count,
         attachment_count: attachment_count, attachment_bytes: attachment_bytes,
-        runs_carried: carried_runs)
+        runs_carried: carried_runs, answers_stamped: answers_stamped)
       note_result(span, result)
       result
     end
@@ -2925,7 +2944,8 @@ module Burl
         claims.discovered, guidance, annotations, read_identity(conn), Import.attachment_rows(conn, "theirs"),
         FileSettings.rows_on(conn, "theirs"),
         skips: Import.recorded_skips(conn, "theirs", ""),
-        drains: Import.unsettled_old_drains(conn, "theirs", ""))
+        drains: Import.unsettled_old_drains(conn, "theirs", ""),
+        answers: WriteConflicts.answers(conn, "theirs"))
     end
 
     # Refuses a source whose identity tables were made under any DDL but

@@ -1,5 +1,6 @@
 require "json"
 require "./sync_exchange"
+require "./conflict_answers"
 
 module Burl
   # The up direction of the diff sync (plan 247, slice B; design note 1930,
@@ -51,10 +52,16 @@ module Burl
     # line ordinals of each note whose object it sends, remarks'
     # retirement, identity rows, settings, and what its own imports
     # recorded about skipped attachments.
+    #
+    # `conflict_answers` are the write conflicts the sender answered (plan
+    # 2052 PHONEQUEUE P3, `conflict_answers.cr`). Optional: an older
+    # sender sends none, and an older home ignores the key (measured on
+    # 1.80.2, 2026-12-02).
     record Up, root : String, objects : Array(WireObject), claims : Array(ClaimRow),
       roots : Array(RootRow), notes : Array(UpNote), ordinals : Array(Ordinals),
       retired : Array(RetiredRow), identity : Array(IdentityTable), settings : Array(SettingRow),
-      skips : Array({String, String}), drains : Array({String, String}) do
+      skips : Array({String, String}), drains : Array({String, String}),
+      conflict_answers : Array(WriteConflicts::Answer) = [] of WriteConflicts::Answer do
       include JSON::Serializable
     end
 
@@ -78,7 +85,7 @@ module Burl
       end
       sent = objects.compact_map { |o| note_stable_id(o.body) if o.kind == "note" }.uniq!
       Up.new(root, objects, claim_rows(db), up_roots(db), up_notes(db), up_ordinals(db, sent),
-        retired_rows(db), identity, settings, skips, drains)
+        retired_rows(db), identity, settings, skips, drains, WriteConflicts.answers(db.db))
     end
 
     # The line ordinals of the notes `sent`, in stored order.
@@ -271,10 +278,14 @@ module Burl
         merkle = Merkle.new(conn)
         declared = up.objects.to_h { |o| {o.hash, o.kind} }
         lists = {} of String => Array(String)
+        held = Set(String).new
         up.objects.each do |object|
           # Held already: its stored list and kind stand, and the sent ones
           # are not read (the second re-run, MEDIUMs 2 and 3).
-          next if merkle.object_kind(object.hash) # rule:upheldwalk
+          if merkle.object_kind(object.hash) # rule:upheldwalk
+            held << object.hash
+            next
+          end
           children = expanded(merkle, object)
           lists[object.hash] = children
           # The stored kind first: a held child's kind is the store's, never
@@ -291,9 +302,20 @@ module Burl
         queue = [up.root]
         while hash = queue.pop?
           next unless reached.add?(hash)
-          # Nothing new lies under an object held before this upload, and a
-          # held one has no entry here: its sent list never counts.
-          lists[hash]?.try { |children| queue.concat(children) }
+          if children = lists[hash]?
+            queue.concat(children)
+          elsif held.includes?(hash)
+            # A held object's sent list never counts (rule:upheldwalk); its
+            # list is home's own. Under it, only what was sent is followed,
+            # so the walk costs no more than the upload. A sender re-sends a
+            # held note with its held lines whenever an edit brings the note
+            # back to a state home once held -- taking a write conflict's
+            # version, for one (plan 2052 PHONEQUEUE P3) -- and those lines
+            # are under its root as truly as new ones (rule:upheldreach).
+            # Nothing is excused: a sent object, held or not, that the root
+            # does not reach through these lists is still a stray.
+            queue.concat(merkle.edges_of(hash).select { |child| declared.has_key?(child) })
+          end
         end
         if stray = up.objects.find { |o| !reached.includes?(o.hash) } # rule:upscope
           raise Error.new("#{stray.hash} is not one the sent root #{up.root} reaches")
