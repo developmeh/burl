@@ -104,6 +104,11 @@ module Burl
         # such promise.
         gutter_w = SearchResults.gutters(rows).max_of? { |g| measure_text(g, size) } || 0
         text_x = gutter_w.zero? ? 0 : gutter_w + RESULTS_GUTTER_GAP
+        # Plan 2052 S6: a document with conflict or question hits leaves a
+        # gutter's width at the left for their marks; every other one is
+        # drawn as it was.
+        indent = rows.any? { |r| r.conflict || r.asked? } ? BODY_GUTTER_W : 0
+        arm_results_conflicts!
         lines = [] of StyledLine
         # One entry per **drawn line**, not per row, because an
         # unnumbered row can wrap onto several. `#results_row_at`
@@ -116,8 +121,13 @@ module Burl
         drawn = [] of SearchResults::Row
         rows.each do |row|
           before = lines.size
-          append_results_line(lines, row, size, gutter_w, text_x)
+          append_results_line(lines, row, size, gutter_w, text_x, indent)
           (lines.size - before).times { drawn << row }
+          if row.conflict && (address = row.address)
+            results_conflict_row!(lines, drawn, before, address)
+          elsif row.asked? && (address = row.address)
+            results_question_row!(lines, drawn, before, address)
+          end
         end
         @results_rows = drawn
         lines
@@ -146,16 +156,17 @@ module Burl
       # step.
       private def append_results_line(lines : Array(StyledLine),
                                       row : SearchResults::Row, size : Int32,
-                                      gutter_w : Int32, text_x : Int32) : Nil
+                                      gutter_w : Int32, text_x : Int32, indent : Int32 = 0) : Nil
         if row.kind.blank?
-          lines << StyledLine.new([] of StyledSpan, 0)
+          lines << StyledLine.new([] of StyledSpan, indent)
           return
         end
         if row.gutter.empty?
-          append_wrapped(lines, results_runs(row, results_color(row.kind), MENU_FONT_SIZE), 0)
+          append_wrapped(lines, results_runs(row, results_color(row.kind), MENU_FONT_SIZE), indent)
           return
         end
-        lines << results_line(row, size, gutter_w, text_x)
+        line = results_line(row, size, gutter_w, text_x)
+        lines << (indent.zero? ? line : StyledLine.new(line.spans, indent))
       end
 
       private def results_line(row : SearchResults::Row, size : Int32,
@@ -393,6 +404,9 @@ module Burl
         return open_results_question!(target) if row.asked?
         @mode = Mode::EditBody
         @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(target, 0))
+        # Plan 2052 S6: a conflict hit opens its line with the card
+        # unfolded, the question already in front of the person.
+        open_line_conflict_at!(target) if row.conflict
       end
 
       # The questions behind `document`'s question hits, read from each

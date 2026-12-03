@@ -317,6 +317,22 @@ module Burl
       found
     end
 
+    # When each note's newest unanswered write conflict arrived, for the
+    # Conflicts view's "newest first" (plan 2052 S7).
+    def self.newest_by_note(session : DB::Database | DB::Connection) : Hash(Int64, String)
+      found = {} of Int64 => String
+      session.query(<<-SQL) do |rs|
+        SELECT b.note_id, max(c.created_at)
+        FROM write_conflicts c
+        JOIN blocks b ON b.stable_id = c.block_stable_id
+        WHERE c.resolved_at IS NULL
+        GROUP BY b.note_id
+        SQL
+        rs.each { found[rs.read(Int64)] = rs.read(String) }
+      end
+      found
+    end
+
     # The same list narrowed to one note -- what the body editor's gutter
     # asks when a note is opened or reloaded.
     def self.pending_for_note(db : Database, note_id : Int64) : Array(Pending)

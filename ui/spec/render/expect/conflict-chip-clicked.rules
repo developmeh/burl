@@ -1,5 +1,7 @@
-# Plan 2052 S4: a press on the chip walks to the marked line, in the
-# editor. Without the press the note stays read (conflict-chip-through-status).
-mode EditBody
+# Plan 2052 S7: a press on the chip opens the Conflicts view, in the
+# results pane. Without the press the note stays read
+# (conflict-chip-through-status). The pane's own footer chip is wider than
+# the note's, so the conflicts chip sits 8px further left here.
+mode Tasks
 write_conflict_chip 1 conflict
-region footer.conflicts 929 782 63 16
+region footer.conflicts 921 782 63 16

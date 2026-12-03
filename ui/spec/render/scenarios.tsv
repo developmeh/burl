@@ -5612,15 +5612,6 @@ write-conflict-own-delete	expand-all,edit-body,select-all,clipboard:keep this\nb
 write-conflict-other-edit	expand-all,edit-body,select-all,clipboard:base line\nkeep this,paste,escape,edit-body,select-all,clipboard:mine at the desk\nkeep this,paste,remote-write:0:theirs on the train,type: too,escape
 
 # **#457: finding a marked line from somewhere else in the file.**
-# The same conflict `write-conflict-mark` sets up, then the selection
-# moved away, then the footer count clicked -- which is exactly the
-# situation Paul reported: the number was on screen and the note it
-# counted was not.
-#
-# Driven by the action name rather than by a click at the footer, on
-# #464: that rectangle's x depends on how wide the database filename
-# renders, so a scenario aiming at it would silently stop hitting it.
-marked-line-walk	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,escape,down,down,goto-next-marked-line
 
 # The card, unfolded under the marked line (plan 2052 S2): mine and the
 # one incoming version, each whole, each with its button.
@@ -9182,3 +9173,34 @@ conflict-chip-through-status	expand-all,edit-body,select-all,clipboard:base line
 # A press on the chip walks to the next marked line (#457) until the
 # Conflicts view lands (S7). After the first frame, which lays the chip out.
 conflict-chip-clicked	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,escape,frame:2,click:960:790	4	1280x800
+
+# Plan 2052 S7: the Conflicts view, the search kind:conflicts alone.
+# Opened by the footer chip's action from elsewhere in the tree: one
+# block for the marked line, under "1 line in 1 note - newest first".
+conflicts-view-open	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,escape,down,down,open-conflicts
+# Nothing owed: the view says so, and offers no widening.
+conflicts-view-empty	expand-all,open-conflicts
+# Live: the view is open and empty, then a write queues a conflict and
+# changes no note. The view re-runs on the queue and shows the line.
+conflicts-view-live	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,open-conflicts,remote-write:0:theirs on the train
+
+# Plan 2052 S6 (REVIEW 2055 item 9, B): a conflict hit's card unfolds in the
+# results by itself, answered in place. After the first frame, which lays
+# the hits out.
+conflicts-view-card	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,escape,down,down,open-conflicts,frame:2,results-conflict:0	4	1280x800
+# Answered from the view: the note takes the version, and the view re-runs
+# on the queue with nothing left.
+conflicts-view-answered	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,escape,down,down,open-conflicts,frame:2,results-conflict:0,frame:3,results-take:1
+# Real presses: on the hit's mark, which unfolds its card, then on Take
+# this, which answers it.
+conflicts-view-click	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,escape,down,down,open-conflicts,frame:2,click:419:127,frame:3,click:1000:238	4	1280x800
+# A press on the hit's words still opens the note (the 2026-09-10 rule),
+# at the line, with the card unfolded there.
+conflicts-view-row-opens	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,escape,down,down,open-conflicts,frame:2,click:600:127	4	1280x800
+
+# Plan 2052 S6, item 9's B for questions: a question hit's mark unfolds its
+# options in the results, and a press on one answers it. "Ship it?" is in
+# A nested note, which is not the open note, so the answer is written
+# through Notes. An answered question is no longer ?open, so it leaves.
+search-questions-unfolded	search,search-kind-questions,search-kind-titles,search-kind-body,search-kind-tasks,search-kind-tags,search-filter,type:?open,search-filter-accept,search-submit,frame:2,results-question:1	4	1280x800
+search-questions-answered	search,search-kind-questions,search-kind-titles,search-kind-body,search-kind-tasks,search-kind-tags,search-filter,type:?open,search-filter-accept,search-submit,frame:2,results-question:1,frame:3,results-option:0	4	1280x800

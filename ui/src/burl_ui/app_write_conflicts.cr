@@ -2,6 +2,7 @@ require "./app"
 require "./app_conflict_card"
 require "./app_conflict_notice"
 require "./app_conflict_chip"
+require "./app_results_conflicts"
 
 module Burl
   module UI
@@ -183,6 +184,7 @@ module Burl
         end
         @body_conflicts = grouped
         note_conflict_notice!(!grouped.empty?)
+        refresh_conflict_views!
         # An unfolded card on a line that has just been answered -- by
         # this app or by anything else holding the file -- is a card
         # describing nothing. Folded here rather than left to the draw
@@ -199,105 +201,6 @@ module Burl
 
       def queued_write_conflicts : Int32
         @queued_write_conflicts
-      end
-
-      # Where `#goto_next_marked_line!` has got to. A cursor through a
-      # walk rather than a selection: it is not persisted, nothing else
-      # reads it, and it wraps rather than clamping.
-      @marked_walk : Int32 = 0
-
-      # #457: go to the next marked line anywhere in the file.
-      #
-      # Plan 2052 S8 took the footer's "N marked lines" away; S4's
-      # conflicts chip runs this walk until the Conflicts view (S7) is
-      # what it opens.
-      #
-      # **The footer's count is a number with nowhere to go.** Paul saw
-      # "2 marked lines" on `burl.burl` and had to run SQL to find out
-      # which notes they were in. The footer field's own comment said
-      # the word "marked" was there to say *where to go* --
-      # and the only "where" it could offer was "some note, somewhere in
-      # this file". With 59 notes that is a search; with a real notebook
-      # it is not findable at all.
-      #
-      # **A walk rather than a listing, and that is a scope decision
-      # rather than a shortcut.** `Mode::Conflicts` is a *resolver* --
-      # "Merge conflict N of M", one at a time -- not a list, so "list
-      # them beside the merge queue" would mean building a panel that
-      # does not exist. A walk answers the same question with surfaces
-      # that are already here: each stop selects the note in the tree,
-      # puts the caret on the line, and leaves the gutter mark and its
-      # resolver one click away.
-      #
-      # **It walks the pending queue and nothing else.** A conflict
-      # whose block was deleted is not in it, because
-      # `WriteConflicts::SELECT_PENDING` inner-JOINs `blocks` and every
-      # reader inherits that -- including the count that sent the person
-      # here. That is #456, deliberately not answered: `#sweep!`'s own
-      # comment argues a stranded row "was never pending and no count,
-      # gutter or resolver has ever offered one", so surfacing one here
-      # would reverse a decision that already has a reason under it.
-      # #473 is the separate bug where a *note* deletion strands rows
-      # without even the `'stranded'` stamp.
-      #
-      # Nothing is resolved, opened or written. Both answers to a write
-      # conflict discard something somebody wrote -- which is why burl's
-      # own resolver binds neither to `Enter` -- so this is a way to
-      # *find* the decision, never a way to take it.
-      def goto_next_marked_line! : Nil
-        rows = @db.write_conflicts
-        return if rows.empty?
-
-        # One row per incoming *version*, so a line with three versions
-        # is three rows and one decision. The walk is over lines,
-        # because "2 marked lines" is what the footer counted and a walk
-        # that stopped three times on one line would not match the
-        # number that sent the person here.
-        # `uniq!` rather than `uniq`, which `checks.burl-lint` refuses
-        # (`Performance/ChainedCallWithNoBang`): `#map` has already built
-        # a fresh array that nothing else holds, so deduplicating it in
-        # place costs one allocation less and takes nothing away from
-        # anybody. `rows` itself is untouched either way.
-        blocks = rows.map(&.block_stable_id).uniq!
-        @marked_walk = 0 if @marked_walk >= blocks.size
-        block = blocks[@marked_walk]
-        @marked_walk += 1
-
-        return unless row = rows.find { |r| r.block_stable_id == block }
-        return unless note_id = Burl::Notes.new(@db.db).resolve_stable_id(row.note_stable_id)
-
-        navigate_to!(note_id)
-        # Unconditional, for `#open_selected_task!`'s reason: a walk
-        # that stays inside one note is the common case, and
-        # `#navigate_to!` returns early when the pane already shows it.
-        sync_body_to_selection!
-        return unless @tree.selected_row
-
-        @mode = Mode::EditBody
-        index = Burl::Blocks.new(@db.db).of(note_id).index { |b| b.stable_id == block }
-        if index
-          line = index.clamp(0, {@body_editor.line_count - 1, 0}.max)
-          @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(line, 0))
-        end
-        # **Deliberately no transient footer message, and this was
-        # measured rather than reasoned.** The obvious thing was to say
-        # `marked line 2 of 3 in "Getting started"` the way
-        # `.copied_note_ref` acknowledges a clipboard write -- and the
-        # first version of this method did. The manifest then showed
-        # `footer.marked` missing from the frame: that message goes
-        # through `@link_status`, which sits in `#footer_file_details`'
-        # `||` chain *ahead of* `Footer.file_details`, so it replaces
-        # the very count that was clicked. For 150 frames the target
-        # would be gone, which is fine for a one-shot acknowledgement
-        # and wrong for a **walk** -- the gesture whose whole point is
-        # doing it again.
-        #
-        # So arrival is reported by the app rather than by a sentence:
-        # the tree selects the note (which is the "which note is it in"
-        # Paul actually asked), the caret sits on the line, and the
-        # gutter mark is beside it. That is more durable than a message
-        # that expires, and it leaves the count on screen and clickable
-        # for the next step.
       end
 
       # The versions the unfolded card is showing, or none.

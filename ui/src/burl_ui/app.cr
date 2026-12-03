@@ -1038,7 +1038,7 @@ module Burl
         # opening one is what a scan costs.
         @references = [] of VirtualNote::Reference
         @shown = nil.as(VirtualNote::Reference?)
-        @virtual_memo = nil.as({Tuple(UInt64, String?, Int32, Int32, UInt64, Bool, Int32, Array(Int32), String, Int32, Int32), Array(StyledLine)}?)
+        @virtual_memo = nil.as({Tuple(UInt64, String?, Int32, Int32, UInt64, Bool, Int32, Array(Int32), String, Int32, Int32, String), Array(StyledLine)}?)
         @virtual_rows = [] of Int32?
         @virtual_notice = nil.as(String?)
         # The search drawer (`app_search.cr`, #496): whether the strip is

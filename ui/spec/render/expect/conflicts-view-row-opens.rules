@@ -1,0 +1,4 @@
+# Plan 2052 S6: a press on the words opens the note with the card unfolded.
+mode LineConflict
+write_conflict_card true
+write_conflicts_queued 1

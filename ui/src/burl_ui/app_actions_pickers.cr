@@ -248,14 +248,11 @@ module Burl
           "format-submenu" => -> { open_context_submenu!(CONTEXT_MENU_FORMAT_ACTION) },
           "view-submenu"   => -> { open_context_submenu!(CONTEXT_MENU_VIEW_ACTION) },
 
-          # #457. The footer's marked-line count is a click target now,
-          # and this is where the gesture resolves: `#handle_click`
-          # dispatches this *name* rather than calling the method, so a
-          # scenario reaches the same code without aiming at a
-          # rectangle whose x depends on how wide the filename is. That
-          # is #464's bug in the one place it would have been easiest to
-          # write.
-          "goto-next-marked-line" => -> { goto_next_marked_line! },
+          # Plan 2052 S7: the footer's conflicts chip opens the Conflicts
+          # view. A name in this table, so a scenario reaches it without
+          # aiming at a rectangle whose x depends on the footer's text
+          # (#464).
+          "open-conflicts" => -> { open_conflicts_view! },
 
           # Format switching (ticket #2). One entry per format for the
           # same reason the four above are one per button: every entry

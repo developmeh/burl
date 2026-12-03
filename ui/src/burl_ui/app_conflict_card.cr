@@ -71,7 +71,13 @@ module Burl
       # The card's text, row by row, for the manifest: what a rule can
       # compare between two views without reading pixels.
       def conflict_card_texts : Array(String)
-        lines = (card = @reading_conflict_card) && conflict_card_reading? ? card[1] : @conflict_card_lines
+        lines = if (card = @results_card) && results_document_shown?
+                  card[1]
+                elsif (card = @reading_conflict_card) && conflict_card_reading?
+                  card[1]
+                else
+                  @conflict_card_lines
+                end
         lines.map { |line| line.spans.map(&.text).join }
       end
 
@@ -207,6 +213,13 @@ module Burl
         record_region("body.conflict_card", left, top, width, count * ROW_HEIGHT)
       end
 
+      # Forgets the last frame's card and choices, for a view that draws
+      # its own card this frame (the results, S6).
+      def reset_drawn_conflict_choices! : Nil
+        @drawn_conflict_choices = [] of DrawnConflictChoice
+        @drawn_conflict_card = nil
+      end
+
       # The choice under the pointer, as drawn last frame, or nil.
       def conflict_choice_at(px : Int32, py : Int32) : DrawnConflictChoice?
         @drawn_conflict_choices.find(&.covers?(px, py))
@@ -223,7 +236,12 @@ module Burl
       # blue. 1px rectangles, for `#draw_reading_mark`'s reason: a filled
       # triangle rasterises differently between hardware GL and llvmpipe.
       private def draw_conflict_triangle(yc : Int32, open : Bool) : Nil
-        x0 = @body_pane_x + CONFLICT_TRIANGLE_DX
+        draw_conflict_triangle_at(@body_pane_x + CONFLICT_TRIANGLE_DX, yc, open)
+      end
+
+      # The triangle with its left edge at `x0`: the results draw it in the
+      # gutter they leave at the left of a conflict hit (S6).
+      private def draw_conflict_triangle_at(x0 : Int32, yc : Int32, open : Bool) : Nil
         ink = Palette.link_dangling
         if open
           READING_MARK_W.times do |r|
@@ -315,6 +333,8 @@ module Burl
       # editor's, drawn on the row its line starts on, so a press on it
       # unfolds the card as it does there.
       def draw_reading_conflicts : Nil
+        # The note's own reading view only, never a shown reference over it.
+        return unless @shown.nil?
         return if body_gutter_w.zero?
         @reading_conflict_rows.each do |block, row|
           draw_body_mark(block, true, reading_row_y(row)) if reading_row_shown?(row)
@@ -326,6 +346,7 @@ module Burl
       def draw_reading_conflict_choices : Nil
         @drawn_conflict_choices = [] of DrawnConflictChoice
         @drawn_conflict_card = nil
+        return unless @shown.nil?
         first, card, choices = @reading_conflict_card || return
         return unless conflict_card_reading?
         draw_conflict_choices(card.size, choices, ->(k : Int32) { reading_row_y(first + k) },

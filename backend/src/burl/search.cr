@@ -386,10 +386,23 @@ module Burl
       # handed. `search_spec.cr` asserts it.
       def header : String?
         return nil if failed? || !query.runnable?
+        # The Conflicts view: its own count, or none above its empty state.
+        return (sections.empty? ? nil : conflicts_header) if query.conflicts_only?
         noun = total == 1 ? "note" : "notes"
         where = query.scoped? ? "#{searched} of #{total} #{noun}" : "#{total} #{noun}"
         suffix = query.match.regexp? ? " (regex)" : ""
         "Searching #{where} for #{Document.subject(query)}#{suffix}"
+      end
+
+      private def conflicts_header : String
+        # The Conflicts view's header (plan 2052 S7, REVIEW 2055 item 2):
+        # how many lines owe an answer, in how many notes, and the order.
+        # Inside the body, not above it: `crystal docs` fails to parse a
+        # comment over a `private def` inside a `record` block
+        # ("unexpected token: NEWLINE"), where the compiler takes it.
+        lines = sections.sum { |section| section.hit_lines.size }
+        notes = sections.size
+        "#{lines} #{lines == 1 ? "line" : "lines"} in #{notes} #{notes == 1 ? "note" : "notes"} - newest first"
       end
 
       # What the header says the search is *for*: the quoted text,
@@ -428,12 +441,17 @@ module Burl
       # 11 item 7 puts it "where the scope hint sat" in a full-width
       # drawer, which has room for it -- unlike `find.cr`'s 158px
       # column, which is why that one is two words.
+      # The Conflicts view with nothing owed (frame cl-2b-empty).
+      CONFLICTS_EMPTY = "Nothing to answer. Every line in this file has one version; " \
+                        "a line two writers change at once shows up here."
+
       def empty_text : String?
         if reason = error
           return reason
         end
         return nil unless query.runnable?
         return nil unless sections.empty?
+        return CONFLICTS_EMPTY if query.conflicts_only?
         "no hits"
       end
 
@@ -459,7 +477,10 @@ module Burl
           searched: 0, total: 0)
       end
       document = search(notes, query)
+      # The Conflicts view offers no widening when nothing is owed:
+      # nothing owed is the good answer, not a search that missed.
       return document unless document.empty?
+      return document if query.conflicts_only?
       document.copy_with(widenings: widenings(notes, query))
     end
 
@@ -482,6 +503,12 @@ module Burl
         if section = scan(note, query, matcher, conflicted.try(&.[note.id]?))
           sections << section
         end
+      end
+      # The Conflicts view lists the notes newest conflict first (plan 2052
+      # S7); every other search keeps the tree's order.
+      if query.conflicts_only?
+        newest = notes.write_conflict_newest
+        sections.sort! { |a, b| (newest[b.note_id]? || "") <=> (newest[a.note_id]? || "") }
       end
       Document.new(query: query, sections: sections, skipped: skipped,
         error: nil, widenings: [] of Widening,

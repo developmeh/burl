@@ -72,9 +72,44 @@ describe "search's conflicts kind" do
 
   it "names itself in the header and in a view note" do
     with_conflicts do |notes, _, _|
-      Search.run(notes, Q.new(kinds: [Kind::Conflicts])).header.should eq("Searching 2 notes for conflicts")
+      # Alone, the kind is the Conflicts view, and its header counts lines (S7).
+      Search.run(notes, Q.new(kinds: [Kind::Conflicts])).header.should eq("2 lines in 1 note - newest first")
       SV.kind_word(Kind::Conflicts).should eq("conflicts")
       SV.kind_of("conflicts").should eq(Kind::Conflicts)
+    end
+  end
+end
+
+# Plan 2052 S7: the Conflicts view's own document -- the conflicts kind
+# alone, with no text or chips.
+describe "the Conflicts view's document" do
+  it "counts lines and notes in its header, newest conflict first" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      older = notes.create(nil, "Older", body: "one\ntwo").id
+      newer = notes.create(nil, "Newer", body: "three\nfour").id
+      collide_at!(notes, older, 0, "one, mine", "one, theirs")
+      collide_at!(notes, older, 1, "two, mine", "two, theirs")
+      collide_at!(notes, newer, 0, "three, mine", "three, theirs")
+      db.db.exec("UPDATE write_conflicts SET created_at = '2026-11-24T10:00:00.000Z'")
+      db.db.exec("UPDATE write_conflicts SET created_at = '2026-12-01T10:00:00.000Z' WHERE block_stable_id = ?",
+        notes.blocks.of(newer)[0].stable_id)
+      document = Search.run(notes, Q.new(kinds: [Kind::Conflicts]))
+      document.header.should eq("3 lines in 2 notes - newest first")
+      document.sections.map(&.note_id).should eq([newer, older])
+      # The control: the same kind with text is an ordinary search.
+      Search.run(notes, Q.new(text: "one", kinds: [Kind::Conflicts])).header.should eq("Searching 2 notes for \"one\"")
+    end
+  end
+
+  it "says there is nothing to answer, and offers no widening, when nothing is owed" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Calm", body: "nothing owed")
+      document = Search.run(notes, Q.new(kinds: [Kind::Conflicts]))
+      document.sections.should be_empty
+      document.empty_text.should eq(Burl::Search::Document::CONFLICTS_EMPTY)
+      document.widenings.should be_empty
     end
   end
 end
