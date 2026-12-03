@@ -277,7 +277,8 @@ class Drawer(private val a: Activity, private val s: Screens) {
                 val o = arr.getJSONObject(i)
                 TreeModel.Row(o.getLong("id"), o.getString("sid"), if (o.isNull("parent")) null else o.getLong("parent"),
                     o.getString("title"), o.getInt("open"), o.optString("page", ""),
-                    if (o.isNull("home")) null else o.optLong("home"), o.optString("updated", ""))
+                    if (o.isNull("home")) null else o.optLong("home"), o.optString("updated", ""),
+                    o.optInt("conflicts", 0))
             })
         }
     }

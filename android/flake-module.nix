@@ -305,6 +305,9 @@
           # REMARKS (REVIEW 1908 items 5-8): which lines are marked, a line's remarks, their words.
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/RemarkModel.kt test/RemarkModelTest.kt -d remark-test.jar
           java -cp remark-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar RemarkModelTestKt
+          # PHONEQUEUE P5 (REVIEW 2055 items 7b, 12): the conflict strip's and sheet's words and steps.
+          kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/ConflictModel.kt test/ConflictModelTest.kt -d conflict-test.jar
+          java -cp conflict-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar ConflictModelTestKt
           # Item 6: Remark stays in the page's text menu through the WebView's rebuilds (run (d)).
           kotlinc -no-reflect -jvm-target 17 app/src/co/burl/droid/RemarkMenu.kt test/RemarkMenuTest.kt -d remarkmenu-test.jar
           java -cp remarkmenu-test.jar:${pkgs.kotlin}/lib/kotlin-stdlib.jar RemarkMenuTestKt

@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "../src/burl/phone_conflicts"
+require "../src/burl/phone_views"
 
 # Plan 2052 PHONEQUEUE P4: the write conflicts libburl hands the app, in
 # the desktop card's shape and order, and the answer given on the phone.
@@ -79,6 +80,15 @@ describe "write conflicts on the phone (libburl's half)" do
       # version, line 1's, line 2's second. Taking version 2 supersedes 1.
       Burl::WriteConflicts.answers(engine.db.db).map { |a| {a.block_stable_id, a.resolution} }
         .should eq([{lines[2], "superseded"}, {lines[1], "mine"}, {lines[2], "theirs"}])
+    end
+  end
+
+  # P5: the tree row carries the count the answers strip shows.
+  it "counts each note's lines owed an answer in its tree row" do
+    pcf_phone do |engine, _path, id, lines|
+      engine.tree.find! { |r| r.id == id }.conflicts.should eq(2)
+      engine.answer_conflict(id, lines[1], 0)
+      engine.tree.find! { |r| r.id == id }.conflicts.should eq(1)
     end
   end
 
