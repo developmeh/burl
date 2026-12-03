@@ -1,5 +1,6 @@
 require "json"
 require "./sync_exchange"
+require "./conflict_answers"
 
 module Burl
   # The up direction of the diff sync (plan 247, slice B; design note 1930,
@@ -51,10 +52,16 @@ module Burl
     # line ordinals of each note whose object it sends, remarks'
     # retirement, identity rows, settings, and what its own imports
     # recorded about skipped attachments.
+    #
+    # `conflict_answers` are the write conflicts the sender answered (plan
+    # 2052 PHONEQUEUE P3, `conflict_answers.cr`). Optional: an older
+    # sender sends none, and an older home ignores the key (measured on
+    # 1.80.2, 2026-12-02).
     record Up, root : String, objects : Array(WireObject), claims : Array(ClaimRow),
       roots : Array(RootRow), notes : Array(UpNote), ordinals : Array(Ordinals),
       retired : Array(RetiredRow), identity : Array(IdentityTable), settings : Array(SettingRow),
-      skips : Array({String, String}), drains : Array({String, String}) do
+      skips : Array({String, String}), drains : Array({String, String}),
+      conflict_answers : Array(WriteConflicts::Answer) = [] of WriteConflicts::Answer do
       include JSON::Serializable
     end
 
@@ -78,7 +85,7 @@ module Burl
       end
       sent = objects.compact_map { |o| note_stable_id(o.body) if o.kind == "note" }.uniq!
       Up.new(root, objects, claim_rows(db), up_roots(db), up_notes(db), up_ordinals(db, sent),
-        retired_rows(db), identity, settings, skips, drains)
+        retired_rows(db), identity, settings, skips, drains, WriteConflicts.answers(db.db))
     end
 
     # The line ordinals of the notes `sent`, in stored order.

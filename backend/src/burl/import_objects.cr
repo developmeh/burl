@@ -140,7 +140,7 @@ module Burl
       Source.new(copy_id, nil, up.root, pin, notes, blocks, discovered, guidance, annotations,
         tree_identity(up), tree_attachments(up),
         up.settings.to_h { |s| {s.key, FileSettings::Pin.new(s.key, s.value, s.updated_at, s.device)} },
-        skips: up.skips, drains: up.drains)
+        skips: up.skips, drains: up.drains, answers: up.conflict_answers)
     end
 
     # The lines `hashes` name, with the ordinals `sent` gives them when it
