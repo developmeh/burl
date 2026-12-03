@@ -1,0 +1,7 @@
+Recipe: Lint gallery -- schedules
+  Schedule: every someday
+  Schedule: every monday at 7am
+  Schedule: every monday at
+  Schedule: cron "0 7 * *"
+  Schedule: cron "0 25 * * 1-5"
+  Schedule: the kettle boils

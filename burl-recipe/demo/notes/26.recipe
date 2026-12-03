@@ -1,0 +1,7 @@
+Verb: File screenshot {shot: attachment} from {from: note} named {name: text}
+  Doc: Gives a screenshot a real name and moves it to Screenshots.
+  shot: The file name the screenshot has now.
+  from: The note it is attached to.
+  name: The name it should have.
+  Rename attachment shot of from to name as renamed
+  Move attachment renamed of from to [[Screenshots]]

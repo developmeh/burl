@@ -1,0 +1,24 @@
+require "burl-md"
+require "./burl-recipe/ir"
+require "./burl-recipe/lexer"
+require "./burl-recipe/steps"
+require "./burl-recipe/attach"
+require "./burl-recipe/parser"
+
+# burl's recipe language (ADR-0064). A recipe note is a module of
+# blocks -- `Recipe:`, `Verb:`, `Background:` and `Example:` -- whose
+# steps pass named data sets from one to the next:
+#
+# ```
+# Recipe: File home tasks
+#   Open tasks of [[Inbox]] as inbox
+#   Tasks of inbox not in [[Filed]] as fresh
+#   File fresh into [[Today]]
+# ```
+#
+# This shard reads, checks and runs that text, and stores nothing. It
+# reaches the notebook only through an interface the backend implements,
+# and `nix/arch/layering-check.sh` holds it to naming no burl module.
+module BurlRecipe
+  VERSION = "0.1.0"
+end

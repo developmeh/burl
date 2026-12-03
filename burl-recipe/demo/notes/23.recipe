@@ -1,0 +1,4 @@
+Recipe: Friday review
+  Schedule: every friday at 16:00
+  Skip if missed
+  Make note "Review {today}" under [[Journal]] from template [[Day template]]

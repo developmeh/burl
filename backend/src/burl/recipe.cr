@@ -1,3 +1,4 @@
+require "burl-recipe"
 require "./notes"
 require "./verbs"
 
@@ -44,9 +45,26 @@ module Burl
     # The marks on a body, read as a note of `format`: the whole body for
     # a recipe note, each ```recipe fence for a markdown note, and nothing
     # for any other format.
+    #
+    # Each document's marks are the step reader's, plus the marks for its
+    # shape that burl-recipe's parser finds: a line out of place under its
+    # header, a meta line after a step, a table or text block that does not
+    # close (plan 430, slice RL1). Until slice RL2 moves the step reader
+    # onto the parser's IR, the two read the same lines separately.
     def self.lint(body : String, format : String, vocabulary : Vocabulary, note_id : Int64? = nil) : Array(Issue)
       graph = Graph.new(vocabulary)
-      documents(body, format).flat_map { |doc| Linter.new(doc, vocabulary, graph, note_id).run }
+      documents(body, format).flat_map do |doc|
+        issues = Linter.new(doc, vocabulary, graph, note_id).run
+        shape = shape_issues(doc, format, body)
+        shape.empty? ? issues : (issues + shape).sort_by! { |i| {i.line, i.start} }
+      end
+    end
+
+    # The parser reads a recipe note whole, and a fence as its own lines,
+    # numbered from the note.
+    private def self.shape_issues(doc : Document, format : String, body : String) : Array(Issue)
+      parsed = format == FORMAT ? BurlRecipe::Parser.note(body) : BurlRecipe::Parser.fence(doc.lines, doc.first)
+      parsed.problems.map { |p| Issue.new(p.line, p.start, p.stop, p.message) }
     end
   end
 end

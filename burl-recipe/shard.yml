@@ -1,0 +1,29 @@
+name: burl-recipe
+version: 0.1.0
+
+authors:
+  - Paul Scarrone <paul@scarrone.co>
+
+description: >
+  burl's recipe language: its grammar, the one parser that reads it, the
+  typed intermediate representation every reader uses, and the linter
+  and interpreter that walk it (ADR-0064). A recipe note's text goes in;
+  marks, completions, a call graph and a run come out. The notebook is
+  reached only through `BurlRecipe::Host`, which the backend implements,
+  so this shard never names a burl module and its specs need no SQLite.
+
+license: MIT
+
+# The canonical repository, which is burl's while this shard lives
+# inside it, as burl-md's and todotxt's shard.yml say.
+repository: https://git.sr.ht/~ninjapanzer/burl
+homepage: https://sr.ht/~ninjapanzer/burl
+
+# burl-md holds the `[[link]]` grammar the backend also reads, so a
+# recipe and a note agree on what a link is (ADR-0064, section 9). Its
+# own dependency, cr-cmark-gfm, comes with it.
+dependencies:
+  burl-md:
+    path: ../burl-md
+
+crystal: ">= 1.14.0"

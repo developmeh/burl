@@ -1,0 +1,4 @@
+Verb: Ping {n: note}
+  Doc: This verb exists only to show the 'calls into a loop of verbs' mark. It is not a step you would use. It calls Loop example B (calls A), which calls it back.
+  n: Any note.
+  Pong n

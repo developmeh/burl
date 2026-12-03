@@ -1,0 +1,38 @@
+id	parent	format	file	title
+1	-	markdown	01.md	RECIPES DEMO -- what to try (2026-11-27)
+2	-	markdown	02.md	Journal
+4	-	todotxt	04.txt	Inbox
+5	-	todotxt	05.txt	Garden
+6	-	todotxt	06.txt	Errands
+7	-	todotxt	07.txt	Work log
+8	-	markdown	08.md	Screenshots
+9	-	markdown	09.md	Old ideas
+10	-	markdown	10.md	Templates
+13	-	markdown	13.md	Recipes
+25	-	markdown	25.md	Verbs
+28	-	todotxt	28.txt	Routines
+29	-	markdown	29.md	Weekly notes
+30	-	markdown	30.md	Lint marks
+3	2	todotxt	03.txt	2026-11-26
+11	10	todotxt	11.txt	Day template
+12	11	markdown	12.md	Notes
+14	13	recipe	14.recipe	Start the day
+15	13	recipe	15.recipe	Tidy the inbox
+16	13	recipe	16.recipe	Plan tomorrow
+17	13	recipe	17.recipe	Tidy old ideas
+18	13	recipe	18.recipe	Catch up
+19	13	recipe	19.recipe	Fails on purpose
+20	13	recipe	20.recipe	Water the plants
+21	13	recipe	21.recipe	Spring clean
+22	13	recipe	22.recipe	Morning errands
+23	13	recipe	23.recipe	Friday review
+24	13	recipe	24.recipe	Weekday standup
+26	25	recipe	26.recipe	File screenshot
+27	25	recipe	27.recipe	Open a page for
+31	30	recipe	31.recipe	Lint gallery -- steps
+32	30	recipe	32.recipe	Lint gallery -- schedules
+33	30	recipe	33.recipe	No first line
+34	30	recipe	34.recipe	Loop example A (calls B)
+35	30	recipe	35.recipe	Loop example B (calls A)
+36	30	recipe	36.recipe	Archive, again
+37	30	recipe	37.recipe	Undocumented

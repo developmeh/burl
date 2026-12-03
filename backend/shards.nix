@@ -58,6 +58,15 @@ let
       ../burl-md/shard.yml
     ];
   };
+  # burl-recipe (ADR-0064), the fourth `path:` dependency, narrowed on
+  # `todotxtSrc`'s reasoning.
+  burlRecipeSrc = lib.fileset.toSource {
+    root = ../burl-recipe;
+    fileset = lib.fileset.unions [
+      ../burl-recipe/src
+      ../burl-recipe/shard.yml
+    ];
+  };
   crystal-db-src = pkgs.fetchFromGitHub {
     owner = "crystal-lang";
     repo = "crystal-db";
@@ -109,13 +118,14 @@ in
   # all relative for that reason -- `checks.burl-coverage` runs it
   # after a `cd backend` from a repo-rooted source.
   vendorShards = ''
-    mkdir -p lib/db lib/sqlite3 lib/cmark lib/todotxt lib/burl-otel lib/burl-md lib/openssl_ext
+    mkdir -p lib/db lib/sqlite3 lib/cmark lib/todotxt lib/burl-otel lib/burl-md lib/burl-recipe lib/openssl_ext
     cp -r ${crystal-db-src}/. lib/db/
     cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
     cp -r ${cmark-gfm-src}/. lib/cmark/
     cp -r ${todotxtSrc}/. lib/todotxt/
     cp -r ${burlOtelSrc}/. lib/burl-otel/
     cp -r ${burlMdSrc}/. lib/burl-md/
+    cp -r ${burlRecipeSrc}/. lib/burl-recipe/
     cp -r ${openssl-ext-src}/. lib/openssl_ext/
   '' + cmark.archives;
 }

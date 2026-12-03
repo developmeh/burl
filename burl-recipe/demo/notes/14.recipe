@@ -1,0 +1,3 @@
+Recipe: Start the day
+  Make note "{today}" under [[Journal]] from template [[Day template]] as today_note
+  Move open tasks of "home" from [[Inbox]] to today_note

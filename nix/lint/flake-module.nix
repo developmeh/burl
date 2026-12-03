@@ -42,6 +42,7 @@
           ../../todotxt/src
           ../../plantuml/src
           ../../burl-md/src
+          ../../burl-recipe/src
           ../../raylib-widgets/src
           ../../raylib-compose/src
           ../../ui/src

@@ -8,6 +8,10 @@ shards:
     path: ../burl-otel
     version: 0.1.0
 
+  burl-recipe:
+    path: ../burl-recipe
+    version: 0.1.0
+
   cmark:
     git: https://github.com/amauryt/cr-cmark-gfm.git
     version: 0.1.3

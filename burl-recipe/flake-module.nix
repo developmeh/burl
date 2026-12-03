@@ -1,0 +1,56 @@
+# burl-recipe: burl's recipe language as a library (ADR-0064, plan 430).
+# Its one dependency is burl-md, for the `[[link]]` grammar, and through
+# it cr-cmark-gfm. That binding's postinstall git-clones and cmake-builds
+# cmark-gfm, so, as for burl-md, this shard's specs cannot run as a bare
+# `crystal spec` in the checkout; this check is where they run, and
+# `just spec burl-recipe` builds it. It links no SQLite: the library
+# reaches a notebook only through the host interface the backend
+# implements.
+{ ... }:
+{
+  perSystem = { pkgs, lib, ... }:
+    let
+      cmark = import ../nix/cmark-gfm.nix { inherit pkgs; };
+      # src/, spec/ and shard.yml, as burl-md's module narrows its own:
+      # `${./.}` would hash this file too. Plus ADR-0064 and the recipes
+      # guide, whose examples `spec/grammar_spec.cr` parses, so neither the
+      # record nor the guide can drift from the parser.
+      src = lib.fileset.toSource {
+        root = ../.;
+        fileset = lib.fileset.unions [
+          ./src
+          ./spec
+          ./shard.yml
+          ../docs/adr/0064-a-recipe-note-is-a-module-of-steps-over-named-data-sets.md
+          ../docs/guide/recipes.md
+        ];
+      };
+      burlMdSrc = lib.fileset.toSource {
+        root = ../burl-md;
+        fileset = lib.fileset.unions [ ../burl-md/src ../burl-md/shard.yml ];
+      };
+    in
+    {
+      devShells.burl-recipe = pkgs.mkShell {
+        # A per-worktree CRYSTAL_CACHE_DIR, as `just` exports (plan 281, 121).
+        shellHook = builtins.readFile ../nix/crystal-cache-hook.sh;
+        packages = with pkgs; [ crystal shards cmark-gfm ];
+      };
+
+      checks.burl-recipe-spec = pkgs.stdenv.mkDerivation {
+        name = "burl-recipe-spec";
+        inherit src;
+        nativeBuildInputs = [ pkgs.crystal ];
+        buildPhase = ''
+          export HOME=$TMPDIR
+          cd burl-recipe
+          mkdir -p lib/cmark lib/burl-md
+          cp -r ${cmark.src}/. lib/cmark/
+          cp -r ${burlMdSrc}/. lib/burl-md/
+        '' + cmark.archives + ''
+          crystal spec --no-color
+        '';
+        installPhase = "touch $out";
+      };
+    };
+}

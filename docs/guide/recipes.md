@@ -6,14 +6,16 @@ How to write a short list of steps that burl runs for you, such as filing yester
 
 ## Write a recipe
 
-A recipe is a note whose lines are steps. Set a note's format to **recipe** (right-click it in the tree > Format), start it with `Recipe: <name>`, and write one step per line:
+A recipe is a note whose lines are steps. Set a note's format to **recipe** (right-click it in the tree > Format), start it with `Recipe: <name>`, and write one step per line, each indented under that header:
 
     Recipe: Start the day
-    Doc: Makes today's journal note and moves the home tasks into it.
-    Make note "{today}" under [[Journal]] from template [[Day template]] as today_note
-    Move open tasks of "home" from [[Inbox]] to today_note
+      Doc: Makes today's journal note and moves the home tasks into it.
+      Make note "{today}" under [[Journal]] from template [[Day template]] as today_note
+      Move open tasks of "home" from [[Inbox]] to today_note
 
 A `Doc:` line under `Recipe:` says what the recipe does. It is not a step: burl does not mark it or run it. It goes before the first step, with the recipe's schedule lines if it has any (see [Run a recipe on a schedule](#run-a-recipe-on-a-schedule)).
+
+Indentation says which header a line belongs to. Every line under `Recipe:` sits indented by the same amount, with the `Doc:` and schedule lines first and the steps after them. burl marks a line that is not indented under its header, one indented deeper or less deep than the lines around it, and a `Doc:` or `Schedule:` line that comes after a step; each mark says how to fix the line. A recipe with any mark does not run until the line is fixed.
 
 burl has seven built-in steps. In each pattern, a braced slot such as `{id: note}` is a value you fill in, and the word after the colon is the kind of value it takes. The last column is what a name after `as` holds when the step ends with one.
 
@@ -42,11 +44,11 @@ A notebook can add steps of its own, written as verb notes (next section).
 A step that tidies a folder note, written once and used by any recipe in the notebook, is a recipe note that starts with `Verb:` instead of `Recipe:`:
 
     Verb: Tidy {folder: note} for {project: text}
-    Doc: Files the folder's open tasks of a project into the Inbox, then archives the folder.
-    folder: the note to tidy
-    project: the project whose tasks move
-    Move open tasks of project from folder to [[Inbox]]
-    Archive folder
+      Doc: Files the folder's open tasks of a project into the Inbox, then archives the folder.
+      folder: the note to tidy
+      project: the project whose tasks move
+      Move open tasks of project from folder to [[Inbox]]
+      Archive folder
 
 A recipe then uses it like a built-in step: `Tidy [[Old projects]] for "home"`.
 
@@ -95,8 +97,8 @@ A run that fails stops at the failing line and keeps what it wrote. **undo this 
 A recipe that runs every weekday at 07:00 has this line under its `Recipe:` line, before its steps:
 
     Recipe: Start the day
-    Schedule: every weekday at 07:00
-    Make note "{today}" under [[Journal]] from template [[Day template]] as today_note
+      Schedule: every weekday at 07:00
+      Make note "{today}" under [[Journal]] from template [[Day template]] as today_note
 
 The line takes `Schedule: a day starts`, `Schedule: every <day>` with an optional `at HH:MM` (the day is `day`, `weekday` or a day's name, as in `Schedule: every monday at 07:00`), and `Schedule: cron "0 7 * * 1-5"` for anything else. Add `Skip if missed` on a line of its own when a run that comes late is worse than none.
 

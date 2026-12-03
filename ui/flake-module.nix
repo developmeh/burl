@@ -115,6 +115,14 @@
           ../burl-md/shard.yml
         ];
       };
+      # burl-recipe (ADR-0064), reached transitively on burl-md's terms.
+      burlRecipeSrc = lib.fileset.toSource {
+        root = ../burl-recipe;
+        fileset = lib.fileset.unions [
+          ../burl-recipe/src
+          ../burl-recipe/shard.yml
+        ];
+      };
       widgetsSrc = lib.fileset.toSource {
         root = ../raylib-widgets;
         fileset = lib.fileset.unions [
@@ -884,13 +892,14 @@
       # flattens a transitive dependency into ui/'s own lib/.
       openssl-ext-src = (import ../backend/shards.nix { inherit pkgs lib; }).openssl-ext-src;
       vendorShardsHeadless = ''
-        mkdir -p lib/burl-backend lib/raylib-widgets lib/raylib-compose lib/todotxt lib/burl-otel lib/burl-md lib/db lib/sqlite3 lib/cmark lib/clay-cr lib/openssl_ext
+        mkdir -p lib/burl-backend lib/raylib-widgets lib/raylib-compose lib/todotxt lib/burl-otel lib/burl-md lib/burl-recipe lib/db lib/sqlite3 lib/cmark lib/clay-cr lib/openssl_ext
         cp -r ${backendSrc}/. lib/burl-backend/
         cp -r ${widgetsSrc}/. lib/raylib-widgets/
         cp -r ${composeSrc}/. lib/raylib-compose/
         cp -r ${todotxtSrc}/. lib/todotxt/
         cp -r ${burlOtelSrc}/. lib/burl-otel/
         cp -r ${burlMdSrc}/. lib/burl-md/
+        cp -r ${burlRecipeSrc}/. lib/burl-recipe/
         cp -r ${crystal-db-src}/. lib/db/
         cp -r ${crystal-sqlite3-src}/. lib/sqlite3/
         cp -r ${cmark-gfm-src}/. lib/cmark/

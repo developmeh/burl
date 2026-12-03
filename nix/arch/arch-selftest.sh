@@ -342,6 +342,60 @@ expect 0 "rule 6 does not fire on a burl name in a comment" -- \
 expect_exit 0 "rule 6's canned presence lines match with this grep" -- \
   layering_rule6_standing "$work"
 
+# --- rule 8: burl-recipe names no burl, ui or raylib module (ADR-0064) --
+#
+# Rule 6's three arms through rule 8's allowance. The clean fixture holds
+# a require of burl-recipe's own, which only rule 8 allows; the last
+# fixture proves rule 6 itself still refuses it, so the allowance is
+# rule 8's alone.
+cat >"$work/rc8-clean" <<'EOF'
+burl-recipe/src/burl-recipe.cr:1:require "burl-md"
+burl-recipe/src/burl-recipe/ir.cr:1:require "burl-recipe/parser"
+burl-recipe/src/burl-recipe/ir.cr:2:  refs = BurlMd::WikiLinks.extract(line)
+burl-recipe/src/burl-recipe/ir.cr:3:  node = BurlRecipe::Step.new
+EOF
+expect 0 "rule 8 is silent on burl-recipe's own names and requires, and burl-md's" -- \
+  layering_rule8_violations "$work/rc8-clean" "$work/out"
+
+cat >"$work/rc8-shard" <<'EOF'
+burl-recipe/src/burl-recipe/run.cr:1:require "burl-backend"
+EOF
+expect 1 "rule 8 arm A: goes red on requiring a burl shard" -- \
+  layering_rule8_violations "$work/rc8-shard" "$work/out"
+
+cat >"$work/rc8-rel" <<'EOF'
+burl-recipe/src/burl-recipe/run.cr:1:require "../../../backend/src/burl/notes"
+EOF
+expect 1 "rule 8 arm A: goes red on a relative path into burl's source" -- \
+  layering_rule8_violations "$work/rc8-rel" "$work/out"
+
+cat >"$work/rc8-name" <<'EOF'
+burl-recipe/src/burl-recipe/run.cr:9:      note = Burl::Notes.new(db)
+EOF
+expect 1 "rule 8 arm B: goes red on the Burl namespace" -- \
+  layering_rule8_violations "$work/rc8-name" "$work/out"
+
+cat >"$work/rc8-raylib" <<'EOF'
+burl-recipe/src/burl-recipe/run.cr:1:require "raylib-cr"
+EOF
+expect 1 "rule 8 arm C: goes red on requiring raylib" -- \
+  layering_rule8_violations "$work/rc8-raylib" "$work/out"
+
+cat >"$work/rc8-comment" <<'EOF'
+burl-recipe/src/burl-recipe/host.cr:4:  # the backend implements this over `Burl::Notes`
+EOF
+expect 0 "rule 8 does not fire on a burl name in a comment" -- \
+  layering_rule8_violations "$work/rc8-comment" "$work/out"
+
+cat >"$work/md-recipe-req" <<'EOF'
+burl-md/src/burl-md/doc.cr:1:require "burl-recipe"
+EOF
+expect 1 "rule 6 still refuses burl-recipe: the allowance is rule 8's" -- \
+  layering_rule6_violations "$work/md-recipe-req" "$work/out"
+
+expect_exit 0 "rule 8's canned presence lines match with this grep" -- \
+  layering_rule8_standing "$work"
+
 # --- rule 7: ui never asks for the guidance cascade (plan 281, 133) ------
 #
 # Two arms, each with a fixture only it catches, and the silent cases

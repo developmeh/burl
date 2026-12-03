@@ -26,6 +26,7 @@
         todotxt = tree.checks.todotxt-spec;
         plantuml = tree.legacyPackages.plantumlChecks.plantuml-spec;
         burl-md = tree.checks.burl-md-spec;
+        burl-recipe = tree.checks.burl-recipe-spec;
         raylib-widgets = tree.checks.raylib-widgets-spec;
         raylib-compose = tree.checks.raylib-compose-spec;
         burl-otel = tree.checks.burl-otel-spec;

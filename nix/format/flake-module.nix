@@ -56,6 +56,7 @@
         "todotxt"
         "plantuml"
         "burl-md"
+        "burl-recipe"
         "raylib-widgets"
         "raylib-compose"
         "ui"

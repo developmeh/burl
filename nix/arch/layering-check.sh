@@ -9,6 +9,7 @@
 #   5. raylib-compose names no burl module (Open line 321)
 #   6. burl-md names no burl, ui or raylib module (plan 308)
 #   7. ui never asks for the guidance cascade (plan 281 item 133, #525)
+#   8. burl-recipe names no burl, ui or raylib module (ADR-0064)
 #
 # Rule 3 arrived with the `tools.cr` split, and it is the rule that makes
 # that split a layering rather than a filing system: the eight sections
@@ -239,5 +240,22 @@ layering_rule7_standing "$work" || exit 2
 
 layering_rule7_violations "$work/ui-lines" "$work/rule7" "$root"
 arch_rule "ui never asks for the guidance cascade" "$work/rule7"
+
+# --- rule 8: burl-recipe names no burl, ui or raylib module (ADR-0064) --
+#
+# Rule 6 for the recipe language: the backend uses burl-recipe, and
+# burl-recipe reaches the notebook only through the host interface the
+# backend implements. Its requires of itself and of burl-md are allowed;
+# see `layering_rule8_violations`.
+echo "rule: burl-recipe names no burl, ui or raylib module"
+
+find "$root/burl-recipe/src" -name '*.cr' -print0 |
+  xargs -0 grep -Hn '' >"$work/recipe-lines" || true
+
+arch_population "lines in burl-recipe/src" "$work/recipe-lines"
+layering_rule8_standing "$work" || exit 2
+
+layering_rule8_violations "$work/recipe-lines" "$work/rule8" "$root"
+arch_rule "burl-recipe names no burl, ui or raylib module" "$work/rule8"
 
 exit "$arch_rc"

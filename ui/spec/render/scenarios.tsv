@@ -8296,6 +8296,7 @@ transclusion-follow-archived-burl-link-caret	expand-all,down,follow-link:burl://
 # recipe-fence-reading are the absence controls.
 recipe-lint-marked	-	4	1280x800
 recipe-lint-marked-src	edit-body	4	1280x800
+recipe-lint-shape	-	4	1280x800
 # Plan 430, "Recipe header and keywords": an old When schedule line is
 # marked; a step led by Then and the recipe's Doc: line are not.
 recipe-lint-keywords	-	4	1280x800

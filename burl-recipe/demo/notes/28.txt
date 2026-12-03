@@ -1,0 +1,3 @@
+Run [[Water the plants]] due:2026-11-27 rec:1d +routine
+Run [[Spring clean]] due:2026-11-27 +routine
+Phone Gran on Sunday due:2026-11-30 +home

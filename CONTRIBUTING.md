@@ -697,6 +697,13 @@ citing where the decision is recorded. The decisions recorded here:
   good: the plan rules that it owns grammar and model, not drawing. Its
   specs run only in `checks.burl-md-spec`, because cr-cmark-gfm's
   postinstall needs cmake; `just spec burl-md` builds that check.
+- **burl-recipe** — no coverage floor and no docs yet, on burl-md's
+  reasoning: the recipe language refactor (ADR-0064) builds it slice by
+  slice, and its API settles once the interpreter runs on it. **Revisit
+  when the refactor's interpreter slice (RL3) lands.** Out of gl-prim
+  for good: it reads, checks and runs recipe text and draws nothing. It
+  depends on burl-md, so its specs run only in `checks.burl-recipe-spec`;
+  `just spec burl-recipe` builds that check.
 
 The lists the check reads, in the names its grid uses, and why each is
 separate:

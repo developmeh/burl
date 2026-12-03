@@ -1,0 +1,3 @@
+Recipe: Weekday standup
+  Schedule: cron "0 9 * * 1-5"
+  Move open tasks of "work" from [[Inbox]] to [[Work log]]
