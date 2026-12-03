@@ -45,6 +45,14 @@ describe Burl::UI::ExternalLinks do
       urls("a.https://x.test").should be_empty
     end
 
+    # `+` and `-` spell scheme names (RFC 3986 §3.1), so an allowed scheme
+    # at the tail of `svn+https` or `x-http` is inside a scheme burl
+    # refuses, not the start of one (RESULTS 2083, external_links.cr:206).
+    it "finds no allowed scheme at the end of a longer one spelled with + or -" do
+      urls("svn+https://x.test").should be_empty
+      urls("x-http://y.test").should be_empty
+    end
+
     it "accepts a URL after punctuation that legitimately precedes one" do
       urls("(https://a.test)").should eq ["https://a.test"]
       urls("<https://b.test>").should eq ["https://b.test"]

@@ -3606,6 +3606,23 @@ describe Burl::MCP::Tools do
       end
     end
 
+    # The caller already holds every body it restored -- it just sent
+    # them -- so the answer names the notes and carries none of the text
+    # back (RESULTS 2083, writes.cr:758).
+    it "answers with the restored notes and none of their bodies" do
+      with_tools do |tools, notes|
+        root = notes.create(nil, "Root", body: "root text")
+        notes.create(root.id, "Child", body: "child text")
+
+        deleted = JSON.parse(tools.call("burl_note_delete", args(%({"id":#{root.id}}))))
+        restored = JSON.parse(tools.call("burl_note_restore",
+          JSON.parse(%({"notes":#{deleted["notes"].to_json}}))))
+
+        restored["notes"].as_a.map { |n| n["title"].as_s }.sort.should eq(["Child", "Root"])
+        restored["notes"].as_a.each { |n| n.as_h.has_key?("body").should be_false }
+      end
+    end
+
     it "gives the blocks back too, so the notes come back as the same notes" do
       # Ticket #40's half of the same argument `stable_id` already makes
       # above. A note's blocks carry the identities its content hash is

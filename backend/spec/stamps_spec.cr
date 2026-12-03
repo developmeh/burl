@@ -119,6 +119,18 @@ describe Burl::Stamps do
         stamps.move(stamp.lineage, 9, 9).should be_false
       end
     end
+
+    # Zero is a spot, the body's first row and first column: only below
+    # it is refused (RESULTS 2083, stamps.cr:87).
+    it "moves to the top-left corner, where x and y are 0" do
+      with_test_db do |db|
+        _, note, stamps = st_note(db)
+        stamp = stamps.place(note.id, "drift", 5, 5, at: "2026-11-27T10:00:00.000Z")
+        stamps.move(stamp.lineage, 7, 0, "2026-11-27T10:00:01.000Z").should be_true
+        stamps.move(stamp.lineage, 0, 0, "2026-11-27T10:00:02.000Z").should be_true
+        stamps.live(note.stable_id).map { |s| {s.x, s.y} }.should eq([{0, 0}])
+      end
+    end
   end
 
   describe "#remove" do

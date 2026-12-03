@@ -142,6 +142,34 @@ describe "burl-backend router's code lines" do
     end
   end
 
+  # The examples above hand Run.serve its print_code; this one goes
+  # through the command a person types, whose default is the one that
+  # keeps codes out of a journal (RESULTS 2083, cli.cr:1761).
+  it "prints no codes off a terminal from `burl-backend router` run without --print-code" do
+    with_code_rig do |dir|
+      path = File.join(dir, "alpha.burl")
+      Burl::Database.create(path).close
+      Burl::Router::Settings.new.attach(path, "alpha")
+      ENV.delete(Burl::SshAgent::ENV_VAR)
+      printed = IO::Memory.new
+      ended = Channel(Int32).new
+      spawn { ended.send(Burl::CLI.run(["router", "--port=0"], printed, IO::Memory.new)) }
+      begin
+        wait_for(printed, "router on ")
+        sleep 300.milliseconds
+        printed.to_s.should contain(OFF_TERMINAL)
+        printed.to_s.should_not match(CODE_LINE)
+      ensure
+        Burl::Router::Control::Client.new(Burl::Router::SocketPath.default, 2.seconds).call("stop")
+        ended.receive.should eq(0)
+        # Run.call traps INT and TERM for the router's own life; give them
+        # back to the spec binary.
+        Signal::INT.reset
+        Signal::TERM.reset
+      end
+    end
+  end
+
   it "prints each notebook's code anywhere when asked" do
     with_code_rig do |dir|
       printed = IO::Memory.new
