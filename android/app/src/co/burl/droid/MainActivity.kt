@@ -2676,7 +2676,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         }
     }
 
-    // "Save, next" on a conflict: the pick goes to the engine (0 keeps
+    // "Resolve ›" on a conflict: the pick goes to the engine (0 keeps
     // mine, N takes version N), signed as an answer is; the page and the
     // counts are drawn again, and the sheet moves on.
     private fun saveConflict(note: Long, steps: ConflictModel.Steps, version: Int, then: () -> Unit) {

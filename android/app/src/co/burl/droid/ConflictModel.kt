@@ -96,11 +96,12 @@ object ConflictModel {
         // writes nothing. A line answered from here is not written again.
         fun writeNow(): Int? = if (at in answered) null else picked[at]
 
-        // "Save, next ›" while there is a pick to write, "Next ›" while not;
-        // on the last line "Save" or "Done", as the questions sheet reads.
+        // "Resolve ›" while there is a pick to write, "Next ›" while not; on
+        // the last line "Resolve" or "Done" (Paul, REVIEW 2055 item 12: A,
+        // with "resolve and an arrow" once something is picked).
         fun right(): String {
             val last = at >= lines.size - 1
-            return if (writeNow() != null) (if (last) "Save" else "Save, next ›") else (if (last) "Done" else "Next ›")
+            return if (writeNow() != null) (if (last) "Resolve" else "Resolve ›") else (if (last) "Done" else "Next ›")
         }
 
         fun back() { if (at > 0) at-- }
