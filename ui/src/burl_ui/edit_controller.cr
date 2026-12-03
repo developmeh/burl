@@ -19,7 +19,15 @@ module Burl
     # recording how to redo and undo it, then refresh `@tree`'s projection
     # of `Notes.all`. `undo`/`redo` replay one step the same way.
     class EditController
-      record Edit, do_it : Proc(Nil), undo_it : Proc(Nil), reselect_on_undo : Int64? = nil, tag : String? = nil
+      # `touches` answers every note id the step's undo or redo reads or
+      # writes, asked when a note is deleted for good (`#purge_note!`,
+      # `#empty_deleted!`): a step naming a removed note is dropped from
+      # both stacks, and every other step stays (REVIEW 2082 Q2). It is a
+      # proc because a redo replaces what a step captured, so the answer is
+      # read at the moment it is needed. A step with no `touches` cannot
+      # say what it reaches, and any delete for good drops it.
+      record Edit, do_it : Proc(Nil), undo_it : Proc(Nil), reselect_on_undo : Int64? = nil, tag : String? = nil,
+        touches : Proc(Array(Int64))? = nil
 
       getter tree : RaylibWidgets::TreeView(Note)
 
@@ -253,6 +261,7 @@ module Burl
         push_edit(Edit.new(
           -> { bound.replace(@notes.recording_bindings { @notes.rename(id, new_title, refuse_empty: false) }[1]); nil },
           -> { @notes.rename(id, old_title, refuse_empty: false); @notes.unbind!(bound); nil },
+          touches: -> { [id] + bound.map(&.note_id) },
         ))
       end
 
@@ -432,6 +441,7 @@ module Burl
         captured_guidance = @notes.subtree_guidance(note.id)
         captured_attachments = @notes.subtree_attachments(note.id)
         id = note.id
+        parent_id = note.parent_id
         @notes.delete(id)
         push_edit(Edit.new(
           -> { @notes.delete(id) },
@@ -442,6 +452,7 @@ module Burl
           # segfaulted at the call site when actually invoked: found by
           # running `redo` after this exact undo, not by reading it.
           -> { @notes.restore_subtree(captured, captured_blocks, captured_guidance, captured_attachments); nil },
+          touches: -> { [parent_id].compact + captured.map(&.id) },
         ))
       end
 
@@ -456,6 +467,9 @@ module Burl
         push_edit(Edit.new(
           -> { trashed = Burl::Deleted.trash!(@notes, id); nil },
           -> { Burl::Deleted.untrash!(@notes, trashed); nil },
+          # The old parent too: the undo moves the note back under it, and
+          # it may since have been deleted and purged itself.
+          touches: -> { [id, trashed.parent_id].compact + trashed.flagged },
         ))
         # The row slides up into the deleted one's place, as before, but
         # never onto the Deleted section: a second Delete there would ask
@@ -463,17 +477,38 @@ module Burl
         @tree.move_selection(-1) if @tree.selected_row.try { |r| Burl::Deleted.section?(r.item) }
       end
 
-      # Empty Deleted, for good, and how many notes went. There is no undo,
-      # and the history is cleared, because an earlier undo could name a
-      # note this removed. Not `#clear_history!`, whose footer blames
-      # another program.
+      # Delete for good, for a note in Deleted. There is no undo for it,
+      # and it drops only the steps that name a note it removed (REVIEW
+      # 2082 Q2); Ctrl+Z still takes back everything else.
+      def purge_note!(note : Note) : Nil
+        removed = [note.id] + @notes.subtree(note.id, UNBOUNDED_DEPTH).map(&.id)
+        Burl::Deleted.purge!(@notes, note.id)
+        drop_steps_touching(removed)
+        refresh
+      end
+
+      # Empty Deleted, for good, and how many notes went. As `#purge_note!`,
+      # no undo, and only the steps naming a removed note go.
       def empty_deleted! : Int32
+        section = @notes.resolve_stable_id(Burl::Deleted::SECTION_STABLE_ID)
+        removed = section ? @notes.subtree(section, UNBOUNDED_DEPTH).map(&.id) : [] of Int64
         gone = Burl::Deleted.empty!(@notes)
-        @history_generation += 1
-        @undo.clear
-        @redo.clear
+        drop_steps_touching(removed)
         refresh
         gone
+      end
+
+      # Not `#clear_history!`, whose footer blames another program: these
+      # removals are the person's own.
+      private def drop_steps_touching(removed : Array(Int64)) : Nil
+        @history_generation += 1
+        gone = removed.to_set
+        stale = ->(edit : Edit) do
+          touches = edit.touches
+          touches.nil? || touches.call.any? { |id| gone.includes?(id) }
+        end
+        @undo.reject!(&stale)
+        @redo.reject!(&stale)
       end
 
       # Restore from the Deleted section, to the parent the note had
@@ -481,9 +516,11 @@ module Burl
       def restore_note!(note : Note) : Burl::Deleted::Restored
         id = note.id
         restored = Burl::Deleted.restore!(@notes, id)
+        subtree = [id] + @notes.subtree(id, UNBOUNDED_DEPTH).map(&.id)
         push_edit(Edit.new(
           -> { Burl::Deleted.restore!(@notes, id); nil },
           -> { Burl::Deleted.trash!(@notes, id); nil },
+          touches: -> { [restored.parent_id].compact + subtree },
         ))
         restored
       end
@@ -606,6 +643,7 @@ module Burl
             nil
           },
           reselect_on_undo: selected_before,
+          touches: -> { [parent_id].compact + captured.map(&.id) + bound.map(&.note_id) },
         ))
         note
       end
@@ -689,6 +727,7 @@ module Burl
             flagged.each { |f| @notes.set_archived(f, true) }
           end
           nil },
+          touches: -> { [id, old_parent_id, new_parent_id].compact + flagged },
         ))
         true
       end
@@ -777,6 +816,7 @@ module Burl
             Burl::Archive.reopen_marked!(@notes, marks)
           end
           @on_archive_undone.try &.call(title) },
+          touches: -> { [id, old_parent_id].compact + flagged + marks.map(&.note_id) },
         ))
         archived.dropped
       end
@@ -787,7 +827,8 @@ module Burl
       # already expects from every other editor with undo.
       # A recipe run's one undo entry (plan 430 slice 3, review 1483 item 11),
       # tagged so the run panel's "undo this run" can tell whether it is
-      # still the next thing undo would take back.
+      # still the next thing undo would take back. It names no notes: the
+      # run's steps are its own record, so a delete for good drops it.
       def push_run(tag : String, undo_it : Proc(Nil), redo_it : Proc(Nil)) : Nil
         push_edit(Edit.new(redo_it, undo_it, tag: tag))
       end

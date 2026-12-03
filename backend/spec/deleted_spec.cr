@@ -42,7 +42,8 @@ describe Burl::Deleted do
       Burl::Deleted.deleted?(notes, parent).should be_true
       Burl::Deleted.deleted?(notes, child).should be_true
       Burl::Deleted.deleted?(notes, section.id).should be_false
-      Burl::Deleted.count(notes).should eq(1)
+      # The parent and the child under it: every note, not every delete.
+      Burl::Deleted.count(notes).should eq(2)
     end
   end
 
@@ -119,7 +120,7 @@ describe Burl::Deleted do
       other = notes.all.find { |n| n.title == "Other" }.not_nil!.id
       Burl::Deleted.trash!(notes, parent)
       Burl::Deleted.trash!(notes, other)
-      Burl::Deleted.count(notes).should eq(2)
+      Burl::Deleted.count(notes).should eq(3)
 
       Burl::Deleted.empty!(notes).should eq(3)
       notes.find(parent).should be_nil

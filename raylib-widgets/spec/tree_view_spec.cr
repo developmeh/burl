@@ -532,3 +532,29 @@ describe "RaylibWidgets::TreeView#hide_while_empty" do
     tree.visible_rows.map(&.item.id).should eq([1_i64, 2_i64, 3_i64, 5_i64])
   end
 end
+
+describe "RaylibWidgets::TreeView#descendant_count" do
+  it "counts every item under a parent, at every depth, not the parent" do
+    tree = RaylibWidgets::TreeView.new(fixture_tree)
+    tree.descendant_count(1_i64).should eq(3)
+    tree.descendant_count(2_i64).should eq(1)
+    tree.descendant_count(4_i64).should eq(0)
+    tree.child_count(1_i64).should eq(2)
+  end
+
+  it "counts again after replace_items, not the remembered number" do
+    tree = RaylibWidgets::TreeView.new(fixture_tree)
+    tree.descendant_count(1_i64).should eq(3)
+    tree.replace_items(fixture_tree + [item(7_i64, 4_i64, 1.0, "Great-grandchild")])
+    tree.descendant_count(1_i64).should eq(4)
+  end
+
+  it "ends on a parent cycle, counting each item once" do
+    tree = RaylibWidgets::TreeView.new([
+      item(1_i64, nil, 1.0, "Root"),
+      item(2_i64, 3_i64, 1.0, "A"),
+      item(3_i64, 2_i64, 1.0, "B"),
+    ])
+    tree.descendant_count(2_i64).should eq(1)
+  end
+end

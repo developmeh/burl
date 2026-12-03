@@ -6328,8 +6328,8 @@ class Rules
           end
         when "count"
           # `row N count <k>` -- how many notes the section on that row
-          # stands for (#538). Direct children, which is the number the
-          # collapsed row expands into.
+          # holds (#538): every note under it, at any depth (REVIEW 2078
+          # Q2), so a collapsed row can expand into fewer rows than this.
           #
           # **The reason this directive exists rather than asserting the
           # title.** The row draws its title and then the count after it,

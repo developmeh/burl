@@ -7,9 +7,10 @@ row 1 title Getting started
 row 1 depth 1
 row 2 title Second root note
 row 2 depth 0
-# "Examples" went into Deleted, collapsed (REVIEW 2078 frame 1).
+# "Examples" and its two notes went into Deleted, collapsed: the count is
+# every note in it, "Deleted (3)" (REVIEW 2078 Q2).
 row 3 title Deleted
 row 3 depth 0
-row 3 count 1
+row 3 count 3
 delete_armed none
 footer_save unsaved - autosave in 5s

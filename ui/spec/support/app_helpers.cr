@@ -78,6 +78,12 @@ class Burl::UI::App
     @tree.visible_rows.map(&.item.id)
   end
 
+  # The number a section row draws after its title, or nil for a note
+  # that is not a section.
+  def spec_section_count(id : Int64) : Int32?
+    section_count_for(@tree.items.find { |n| n.id == id }.not_nil!)
+  end
+
   def spec_undo! : Nil
     @ctl.undo
   end

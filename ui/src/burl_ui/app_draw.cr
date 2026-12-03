@@ -355,13 +355,13 @@ module Burl
         # dictionary row or a row being renamed.
         note_id : NoteIdLabel? = nil
 
-      # How many notes the section on this row stands for, or `nil` if
-      # the row is not the Archive section.
+      # How many notes the section on this row holds, or `nil` if the row
+      # is not the Archive or the Deleted section.
       #
-      # **Direct children**, which is the number the collapsed row
-      # expands into, so the row and its count cannot disagree. "How much
-      # is hidden underneath" is a different number and deserves a
-      # different name if anybody ever wants it.
+      # **Every note under it, at any depth**, not its direct children
+      # (Paul, REVIEW 2078 Q2): a deleted note with three notes under it
+      # is four notes gone, and the count says so. So the collapsed row
+      # expands into fewer rows than its number.
       #
       # `Burl::Archive.section?` rather than a local predicate: the
       # section is named by its `stable_id`, and the app, the MCP's
@@ -372,7 +372,7 @@ module Burl
       # nothing.
       private def section_count_for(note : Burl::Note) : Int32?
         return nil unless Burl::Archive.section?(note) || Burl::Deleted.section?(note)
-        @tree.child_count(note.id)
+        @tree.descendant_count(note.id)
       end
 
       # Draws the tree pane, the divider, and -- whenever a note is

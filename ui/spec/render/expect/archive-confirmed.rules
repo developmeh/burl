@@ -21,10 +21,10 @@ row 1 depth 0
 # Collapsed, with a count -- the shape the section has had since the
 # tree first drew it. The count is the half a `rows` assertion cannot
 # make: the row being present says nothing about how much is behind it,
-# and `1` here is `Welcome` having actually arrived rather than having
-# merely left.
+# and `5` here is `Welcome` and its four descendants having actually
+# arrived rather than having merely left.
 row 1 marker >
-row 1 count 1
+row 1 count 5
 
 # And the question is down. Not left set over a note that is now
 # archived, which would arm a second archive on a row the refusals would

@@ -62,6 +62,9 @@ describe "the Deleted section in burl-ui" do
       app.answer_armed_delete!(Burl::Keys::Key::Enter)
       Burl::Deleted.deleted?(notes, ids["Parent"]).should be_true
       Burl::Deleted.deleted?(notes, ids["Child"]).should be_true
+      # Every note in Deleted, not every delete (REVIEW 2078 Q2).
+      app.spec_section_count(ds_section(notes)).should eq(2)
+      app.spec_section_count(ids["Parent"]).should be_nil
     end
   end
 
@@ -75,6 +78,10 @@ describe "the Deleted section in burl-ui" do
       app.armed_delete_title.should eq("Leaf")
 
       app.answer_armed_delete!(Burl::Keys::Key::Enter)
+      notes.find(ids["Leaf"]).should be_nil
+
+      # For good: no undo brings it back, not even the delete's own.
+      app.spec_undo!
       notes.find(ids["Leaf"]).should be_nil
     end
   end
