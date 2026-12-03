@@ -271,10 +271,14 @@ module Burl
         merkle = Merkle.new(conn)
         declared = up.objects.to_h { |o| {o.hash, o.kind} }
         lists = {} of String => Array(String)
+        held = Set(String).new
         up.objects.each do |object|
           # Held already: its stored list and kind stand, and the sent ones
           # are not read (the second re-run, MEDIUMs 2 and 3).
-          next if merkle.object_kind(object.hash) # rule:upheldwalk
+          if merkle.object_kind(object.hash) # rule:upheldwalk
+            held << object.hash
+            next
+          end
           children = expanded(merkle, object)
           lists[object.hash] = children
           # The stored kind first: a held child's kind is the store's, never
@@ -291,9 +295,20 @@ module Burl
         queue = [up.root]
         while hash = queue.pop?
           next unless reached.add?(hash)
-          # Nothing new lies under an object held before this upload, and a
-          # held one has no entry here: its sent list never counts.
-          lists[hash]?.try { |children| queue.concat(children) }
+          if children = lists[hash]?
+            queue.concat(children)
+          elsif held.includes?(hash)
+            # A held object's sent list never counts (rule:upheldwalk); its
+            # list is home's own. Under it, only what was sent is followed,
+            # so the walk costs no more than the upload. A sender re-sends a
+            # held note with its held lines whenever an edit brings the note
+            # back to a state home once held -- taking a write conflict's
+            # version, for one (plan 2052 PHONEQUEUE P3) -- and those lines
+            # are under its root as truly as new ones (rule:upheldreach).
+            # Nothing is excused: a sent object, held or not, that the root
+            # does not reach through these lists is still a stray.
+            queue.concat(merkle.edges_of(hash).select { |child| declared.has_key?(child) })
+          end
         end
         if stray = up.objects.find { |o| !reached.includes?(o.hash) } # rule:upscope
           raise Error.new("#{stray.hash} is not one the sent root #{up.root} reaches")
