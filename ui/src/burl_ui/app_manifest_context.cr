@@ -450,6 +450,8 @@ module Burl
             # Plan 186, REVIEW 1532 Q1 and Q5.
             j.field "animation_fps", @settings.animation_fps
             j.field "animation_stop_seconds", @settings.animation_stop_seconds
+            # Plan 1857 G4: the effective level, the file's pin first.
+            j.field "ground_contrast", @settings.ground_contrast
             # Whether the tree draws note ids (#354). It has no row in
             # the panel; the File menu and a chord toggle it.
             j.field "show_note_ids", @settings.show_note_ids

@@ -85,13 +85,6 @@ module Burl
         {x + 1, y + 1, w - 2, h - 2}
       end
 
-      # The contrast floor's ratio: no ground takes a pane's ink below
-      # this against it (plan 1857 G3, REVIEW 2047 item 3, ruled A with
-      # "a but configurable"). The one place the number lives. G4's
-      # Settings row, "Text over grounds", replaces it with Off, 3:1, 4.5:1
-      # or 7:1, and 4.5:1 is that row's default.
-      CONTRAST_FLOOR = 4.5f32
-
       # The uniforms the floor reads. Prefixed so they cannot collide with
       # a name the ground's own source declares. `fg` and `bg` carry the
       # same colours but cannot be reused: a shader that does not declare

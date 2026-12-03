@@ -59,7 +59,7 @@ module Burl
     # guidance OFF for a file they received, and
     # `Guidance#cascade` then reports it present-but-disabled rather
     # than absent -- see `BlockedKind::Disabled`.
-    PORTABLE_KEYS = %w[font_size wrap_at tab_size theme guidance_enable changes_enable guidance_from_home fork_of home_ids]
+    PORTABLE_KEYS = %w[font_size wrap_at tab_size theme ground_contrast guidance_enable changes_enable guidance_from_home fork_of home_ids]
 
     # Portable keys that are NOT settings values (#525).
     #
@@ -133,6 +133,7 @@ module Burl
       "theme"           => "theme",
       "guidance_enable" => "guidance",
       "changes_enable"  => "what changed",
+      "ground_contrast" => "text contrast",
     }
 
     # Keys whose value is "true" or "false", named "on" or "off".

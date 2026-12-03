@@ -674,6 +674,9 @@ module Burl
       property animation_fps : Int32 = DEFAULT_ANIMATION_FPS
       property animation_stop_seconds : Int32 = DEFAULT_ANIMATION_STOP_SECONDS
       property show_note_ids : Bool = DEFAULT_SHOW_NOTE_IDS
+      # Plan 1857 G4: the contrast floor's level (settings_ground_contrast.cr).
+      # A file can pin it, so `#ground_contrast` below is the effective value.
+      property ground_contrast : String = DEFAULT_GROUND_CONTRAST
 
       # #563, ADR-0044 §4: the collector's address is per machine and
       # never in the `.burl`. These three live here, beside `font_size`
@@ -800,7 +803,7 @@ module Burl
       # on the same terms `THEME_OPTIONS` spells `Theme::ALL`: this file
       # has no dependencies past `json` and keeps it that way, and
       # `settings_spec.cr` asserts the two lists agree.
-      PINNABLE = %w[font_size wrap_at tab_size theme]
+      PINNABLE = %w[font_size wrap_at tab_size theme ground_contrast]
 
       # The one theme id a file cannot pin: its colours live in
       # `custom_theme` here and would not travel with the name.
@@ -866,15 +869,23 @@ module Burl
         @tab_size
       end
 
+      def ground_contrast : String
+        if pinned = @pins["ground_contrast"]?
+          return pinned if GROUND_CONTRAST_OPTIONS.includes?(pinned)
+        end
+        @ground_contrast
+      end
+
       # The effective value of a pinnable key as the text a pin stores
       # -- what "pin this" writes, and what `settings.json` would hold
       # for the same key.
       def effective(key : String) : String?
         case key
-        when "font_size" then font_size.to_s
-        when "wrap_at"   then wrap_at
-        when "theme"     then theme
-        when "tab_size"  then tab_size.to_s
+        when "font_size"       then font_size.to_s
+        when "wrap_at"         then wrap_at
+        when "theme"           then theme
+        when "tab_size"        then tab_size.to_s
+        when "ground_contrast" then ground_contrast
         end
       end
 
@@ -1139,6 +1150,7 @@ module Burl
         set_idle_fps!(@idle_fps)
         set_animation_fps!(@animation_fps)
         set_animation_stop_seconds!(@animation_stop_seconds)
+        set_ground_contrast!(@ground_contrast)
         set_image_scale_percent!(@image_scale_percent)
         set_context_pane_width!(@context_pane_width)
       end
@@ -1865,3 +1877,4 @@ end
 
 require "./settings_lock"
 require "./settings_animation"
+require "./settings_ground_contrast"

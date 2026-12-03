@@ -37,6 +37,8 @@ module Burl
           "unpin-tab-size"             => -> { unpin_for_file!("tab_size") },
           "pin-theme"                  => -> { pin_for_file!("theme") },
           "unpin-theme"                => -> { unpin_for_file!("theme") },
+          "pin-ground-contrast"        => -> { pin_for_file!("ground_contrast") },
+          "unpin-ground-contrast"      => -> { unpin_for_file!("ground_contrast") },
           "autosave-interval-increase" => -> {
             set_autosave_interval!(@settings.autosave_interval_seconds + 1)
           },
@@ -128,6 +130,9 @@ module Burl
       private def layout_actions : Hash(String, Proc(Nil))
         verb_table({
           "wrap-at-next" => -> { set_wrap_at_index!(@settings.wrap_at_index + 1) },
+          # Text contrast, stepped Off, 3:1, 4.5:1, 7:1 and round (plan 1857 G4).
+          "ground-contrast-next"            => -> { set_ground_contrast_index!(@settings.ground_contrast_index + 1) },
+          "ground-contrast-dropdown-toggle" => -> { toggle_ground_contrast_dropdown!; nil },
           # #164's scheme picker, in the same stepping-verb shape and
           # here for the same reason every other settings verb is: a
           # render scenario cannot manufacture the click that drives a

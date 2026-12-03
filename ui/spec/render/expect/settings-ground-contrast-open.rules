@@ -1,0 +1,6 @@
+# Plan 1857 G4 (REVIEW 2053 item 1): the Text contrast row after Animation stops and its cost line, its
+# list open on the default, Off, 3:1, 4.5:1 and 7:1. Its pin row is in "This file", below the fold here.
+mode Settings
+setting ground_contrast 4.5
+pinned ground_contrast none
+settings_scroll 0 26 33

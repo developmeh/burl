@@ -426,7 +426,14 @@ module Burl
       # The cost line is a sentence, not a control, set smaller than a label.
       SETTINGS_NOTE_FONT_SIZE = 12 # as RV1 and RV2 were drawn and approved
 
-      SETTINGS_ROW_IMAGE_SCALE = SETTINGS_ROW_IDLE_FPS + SETTINGS_ANIMATION_ROWS + 1
+      # Plan 1857 G4 (REVIEW 2053 items 1 and 2): Text contrast, the contrast
+      # floor's level under every ground, after the animation rows so the
+      # three settings about how shaders draw sit together. Absent, as they
+      # are, in a build with `ShaderFeature` off, where no ground draws.
+      SETTINGS_GROUND_CONTRAST_ROWS = ShaderFeature::ENABLED ? 1 : 0
+      SETTINGS_ROW_GROUND_CONTRAST  = ShaderFeature::ENABLED ? SETTINGS_ROW_IDLE_FPS + SETTINGS_ANIMATION_ROWS + 1 : -1
+
+      SETTINGS_ROW_IMAGE_SCALE = SETTINGS_ROW_IDLE_FPS + SETTINGS_ANIMATION_ROWS + SETTINGS_GROUND_CONTRAST_ROWS + 1
 
       # ## "This file" (ADR-0040 §4, ticket #49)
       #
@@ -494,6 +501,10 @@ module Burl
       SETTINGS_ROW_PIN_WRAP_AT   = SETTINGS_ROW_PIN_FONT_SIZE + 1
       SETTINGS_ROW_PIN_TAB_SIZE  = SETTINGS_ROW_PIN_WRAP_AT + 1
       SETTINGS_ROW_PIN_THEME     = SETTINGS_ROW_PIN_TAB_SIZE + 1
+      # Text contrast's pin, named "Contrast" because the row's full name
+      # does not fit the label column beside "follows you" (REVIEW 2053
+      # item 2). Present with the row it pins.
+      SETTINGS_ROW_PIN_GROUND_CONTRAST = ShaderFeature::ENABLED ? SETTINGS_ROW_PIN_THEME + 1 : -1
       # Plan 409 slice 4, frame S1: "what changed since you looked", per
       # file and off by default, as a row of this section rather than
       # appended at the bottom -- **the one row here placed rather than
@@ -501,7 +512,7 @@ module Burl
       # theme pin, with the rows below it moved down one. Every settings
       # golden that shows those rows moves with it, which the frame
       # already showed.
-      SETTINGS_ROW_CHANGES = SETTINGS_ROW_PIN_THEME + 1
+      SETTINGS_ROW_CHANGES = SETTINGS_ROW_PIN_THEME + SETTINGS_GROUND_CONTRAST_ROWS + 1
       # Plan 411 ID1-ROOT, j1-settings-identity-off mark 2: which identity
       # this file signs as, "follows you" or pinned. **Not a `Settings`
       # pin**, whatever its neighbours are: an identity pin is kept on this
@@ -1200,6 +1211,7 @@ module Burl
         @wrap_dropdown_open = false unless moved.visible?(settings_slot(SETTINGS_ROW_WRAP_AT))
         @theme_dropdown_open = false unless moved.visible?(settings_slot(SETTINGS_ROW_THEME))
         @animation_stop_dropdown_open = false unless moved.visible?(settings_slot(SETTINGS_ROW_ANIMATION_STOP))
+        close_ground_contrast_dropdown! unless moved.visible?(settings_slot(SETTINGS_ROW_GROUND_CONTRAST))
       end
 
       # This frame's scroll offset, decided before anything is drawn.
@@ -1380,6 +1392,9 @@ module Burl
         end
         if @animation_stop_dropdown_open && settings_row_visible?(SETTINGS_ROW_ANIMATION_STOP)
           h = {h, dropdown_extent(SETTINGS_ROW_ANIMATION_STOP, Settings::ANIMATION_STOP_OPTIONS.size)}.max
+        end
+        if @ground_contrast_dropdown_open && settings_row_visible?(SETTINGS_ROW_GROUND_CONTRAST)
+          h = {h, dropdown_extent(SETTINGS_ROW_GROUND_CONTRAST, Settings::GROUND_CONTRAST_OPTIONS.size)}.max
         end
         h
       end
@@ -1624,6 +1639,8 @@ module Burl
         # press only ever reaches the one already open.
         draw_wrap_dropdown
         draw_theme_dropdown
+        # Animation stops' list overhangs Text contrast, the row under it.
+        draw_ground_contrast_dropdown
         draw_animation_stop_dropdown
 
         Raygui.unlock if locked
@@ -1781,6 +1798,9 @@ module Burl
           set_idle_fps!(idle_fps)
         when SETTINGS_ROW_ANIMATION_FPS, SETTINGS_ROW_ANIMATION_STOP, SETTINGS_ROW_ANIMATION_COST
           draw_animation_settings_row(row)
+        when SETTINGS_ROW_GROUND_CONTRAST
+          # Label only; the box is `#draw_ground_contrast_dropdown`.
+          draw_settings_label("Text contrast", row)
         when SETTINGS_ROW_IMAGE_SCALE
           # #261's last missing piece: the storage, the clamp, the
           # bounds arithmetic and the stepping verbs all shipped with
@@ -1819,6 +1839,8 @@ module Burl
           else
             draw_settings_pin_row(row, "theme", "Theme", "theme")
           end
+        when SETTINGS_ROW_PIN_GROUND_CONTRAST
+          draw_settings_pin_row(row, "ground_contrast", "Contrast", "ground-contrast")
         when SETTINGS_ROW_CHANGES
           # S1, worded as drawn: the state as the label, and a button that
           # says what pressing it does, in this section's lower case. Its
@@ -1852,6 +1874,8 @@ module Burl
         else
           draw_settings_label("#{name}: follows you", row)
           value = @settings.effective(key) || return
+          # Text contrast stores "4.5" and names it "4.5:1", as its row does.
+          value = Settings.ground_contrast_label(value) if key == "ground_contrast"
           @actions["pin-#{verb}"].call if Raygui.button(settings_control_bounds(row), "pin #{value}") != 0
         end
       end
@@ -1908,19 +1932,21 @@ module Burl
 
       @animation_stop_dropdown_open = false
 
-      # Whether any of the panel's three dropdowns is open. Each one's flag
+      # Whether any of the panel's four dropdowns is open. Each one's flag
       # is the control's whole memory (see `@wrap_dropdown_open`), and an
-      # open list swallows the frame's input, so every reader asks all three.
+      # open list swallows the frame's input, so every reader asks all four.
       private def settings_dropdown_open? : Bool
-        @wrap_dropdown_open || @theme_dropdown_open || @animation_stop_dropdown_open
+        @wrap_dropdown_open || @theme_dropdown_open || @animation_stop_dropdown_open ||
+          @ground_contrast_dropdown_open
       end
 
-      # Closes all three. One place, so a fourth dropdown is one line here
+      # Closes all four. One place, so another dropdown is one line here
       # rather than a line at each of the six places that close them.
       protected def close_settings_dropdowns! : Nil
         @wrap_dropdown_open = false
         @theme_dropdown_open = false
         @animation_stop_dropdown_open = false
+        close_ground_contrast_dropdown!
       end
 
       protected def toggle_animation_stop_dropdown! : Nil

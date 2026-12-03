@@ -133,6 +133,7 @@ and the transfer is not encrypted.
 | `keep_place` | true | bool | **"Keep my place" in the panel.** The tree keeps your scroll position and open folders when another writer adds, moves or deletes notes. Off, the tree always scrolls the selection back into view |
 | `composite_frames` | true | bool | **"Slow when idle" in the panel.** Whether idle frames are reused instead of redrawn (#324/#326) — see the trap below |
 | `idle_fps` | 15 | 1–60 | the frame rate while idle. Does nothing while `composite_frames` is off |
+| `ground_contrast` | `"4.5"` | `off`, `3`, `4.5`, `7` | **"Text contrast" in the panel.** The contrast a ground shader may not take a pane's text below: burl lightens the ground toward the pane's fill where the text would fall under this ratio. `off` draws a ground exactly as its shader wrote it. A file can pin it, as it pins `font_size` |
 | `show_note_ids` | false | bool | whether each tree row shows its note id at the right end. Not in the settings panel: the menu's *Show > Show note ids* and Ctrl/Cmd+J toggle it |
 | `custom_theme` / `custom_theme_parent` | — | — | the `custom` scheme's seventeen hex colors (a file holding the older sixteen still loads), and which shipped scheme it was forked from, for attribution |
 | `custom_theme_burl01` / `custom_theme_burl02` | unset | `#rrggbb` | the `custom` scheme's chrome dark ink and error ink, which are not among the seventeen colors. Unset until the theme editor chooses them |

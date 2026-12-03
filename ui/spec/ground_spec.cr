@@ -100,8 +100,8 @@ describe Burl::UI::Ground do
       Burl::UI::Ground.floored(two).should be_nil
     end
 
-    it "keeps the ratio a ground is held to in one constant, 4.5:1 (REVIEW 2047 item 3)" do
-      Burl::UI::Ground::CONTRAST_FLOOR.should eq(4.5f32)
+    it "holds a ground to 4.5:1 by default, the Text contrast setting's default (REVIEW 2047 item 3)" do
+      Burl::UI::Settings.new.ground_contrast_ratio.should eq(4.5f32)
     end
   end
 end
