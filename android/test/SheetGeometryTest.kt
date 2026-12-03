@@ -61,6 +61,10 @@ fun main() {
         SheetGeometry.slots(peek = false, foot = true).takeLast(2) == listOf(SheetGeometry.Slot.SCROLL, SheetGeometry.Slot.FOOT))
     check("a sheet with no foot is the handle, its strip and the scroll",
         SheetGeometry.slots(peek = true, foot = false) == listOf(SheetGeometry.Slot.HANDLE, SheetGeometry.Slot.PEEK, SheetGeometry.Slot.SCROLL))
+    // PHONEQUEUE P5 (cl-7d-one-strip): the tabs stay put while the page scrolls.
+    check("a head is pinned under the strip and above the scroll",
+        SheetGeometry.slots(peek = true, foot = true, head = true) == listOf(SheetGeometry.Slot.HANDLE, SheetGeometry.Slot.PEEK,
+            SheetGeometry.Slot.HEAD, SheetGeometry.Slot.SCROLL, SheetGeometry.Slot.FOOT))
 
     if (failures > 0) {
         println("$failures failure(s)")

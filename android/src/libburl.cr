@@ -413,6 +413,7 @@ fun jni_tree = "Java_co_burl_droid_Engine_tree"(env : LibJNI::JNIEnv, this : Voi
             json.field "page", row.page
             json.field "home", row.home_id
             json.field "updated", row.updated_at
+            json.field "conflicts", row.conflicts
           end
         end
       end

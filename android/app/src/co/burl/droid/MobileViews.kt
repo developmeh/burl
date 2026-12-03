@@ -435,6 +435,134 @@ class MobileViews(private val a: Activity, private val s: Screens) {
         return Sheet.Body(body, foot)
     }
 
+    // --- PHONEQUEUE P5: write conflicts in the answers strip (REVIEW 2055
+    // items 7b and 12; frames cl-7d-one-strip and cl-6b-phone-sheet) ---
+
+    // The strip's words when the note owes write-conflict answers: the
+    // count on the left, what a drag does on the right (ConflictModel.strip).
+    fun conflictPeek(conflicts: Int, open: Int): LinearLayout {
+        val row = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(s.dp(20), 0, s.dp(20), 0)
+            contentDescription = "Answers"
+        }
+        row.addView(glyphed(Icon.Kind.CONFLICT, s.text("", 15f, bold = true)), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(s.text("", 13f, Palette.MUTED))
+        paintConflictPeek(row, conflicts, open)
+        return row
+    }
+
+    fun paintConflictPeek(row: LinearLayout, conflicts: Int, open: Int) {
+        val (left, right) = ConflictModel.strip(conflicts, open) ?: return
+        ((row.getChildAt(0) as LinearLayout).getChildAt(1) as TextView).text = left
+        (row.getChildAt(1) as TextView).text = right
+    }
+
+    // A glyph in the conflict blue (or the link blue for a question) before
+    // `words`, as cl-7d draws the strip, the tabs and the counter.
+    fun glyphed(kind: Icon.Kind, words: TextView, color: Int = Palette.ACCENT, gravity: Int = Gravity.CENTER_VERTICAL): LinearLayout {
+        val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; this.gravity = gravity }
+        row.addView(Icon(a, kind, color), LinearLayout.LayoutParams(s.dp(18), s.dp(18)).apply { marginEnd = s.dp(8) })
+        row.addView(words)
+        return row
+    }
+
+    // The two tabs at the top of a sheet that holds both (cl-7d): the one
+    // showing in ink over the accent rule, the other muted. A tap on the
+    // other switches the sheet to it.
+    fun tabs(conflicts: Int, questions: Int, onConflicts: Boolean, pick: (Boolean) -> Unit): LinearLayout {
+        val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((words, isConflicts) in listOf(ConflictModel.tabConflicts(conflicts) to true, ConflictModel.tabQuestions(questions) to false)) {
+            val on = isConflicts == onConflicts
+            val tab = LinearLayout(a).apply {
+                orientation = LinearLayout.VERTICAL
+                contentDescription = words
+                setOnClickListener { if (!on) pick(isConflicts) }
+            }
+            tab.addView(glyphed(if (isConflicts) Icon.Kind.CONFLICT else Icon.Kind.QUESTION,
+                s.text(words, 15f, if (on) Palette.INK else Palette.MUTED, bold = on), if (on) Palette.INK else Palette.MUTED, Gravity.CENTER),
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(37)))
+            tab.addView(View(a).apply { setBackgroundColor(if (on) Palette.ACCENT else Palette.RULE) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(if (on) 3 else 1)))
+            row.addView(tab, LinearLayout.LayoutParams(0, s.dp(40), 1f))
+        }
+        return row
+    }
+
+    // A sheet body with the tabs over it (cl-7d): the sheet pins them above
+    // its scrolling column (SheetGeometry.Slot.HEAD), as it pins the foot.
+    fun withTabs(tabs: View, b: Sheet.Body): Sheet.Body {
+        val head = FrameLayout(a).apply { setBackgroundColor(Palette.BG); setPadding(0, 0, 0, s.dp(8)) }
+        head.addView(tabs, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(40)))
+        return Sheet.Body(b.content, b.foot, head)
+    }
+
+    // One conflict at a time, every version whole (cl-6b): the counter, the
+    // question, mine's card, then each version's, each with its radio on the
+    // thumb side; the words under them; Back and the right button pinned.
+    // `tabbed` when the sheet has tabs over it (cl-7d; `withTabs`). The right
+    // button writes `ConflictModel.Steps.writeNow()` (REVIEW 2055 item 12).
+    fun conflictBody(steps: ConflictModel.Steps, tabbed: Boolean, onBack: () -> Unit, onNext: (Int?) -> Unit): Sheet.Body {
+        val c = steps.current ?: return Sheet.Body(View(a), null)
+        val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(s.dp(12), 0, s.dp(12), s.dp(16)) }
+        body.addView(glyphed(Icon.Kind.CONFLICT, s.text(ConflictModel.counter(steps.at, steps.lines.size, c.row, tabbed = tabbed), 12f, Palette.MUTED)),
+            wrap(4, 2, side = 8))
+        body.addView(s.text(ConflictModel.QUESTION, 17f, bold = true), wrap(0, 12, side = 8))
+        val right = s.text("", 15f, Color.WHITE, bold = true, gravity = Gravity.CENTER)
+        val radios = mutableListOf<Pair<Int, Icon>>()
+        val cards = mutableListOf<Pair<Int, LinearLayout>>()
+        fun refresh() {
+            val picked = steps.pickedNow()
+            radios.forEach { (v, r) -> r.on = v == picked; r.invalidate() }
+            cards.forEach { (v, card) -> card.background = s.rounded(Palette.BG, 10f, if (v == picked) Palette.ACCENT else Palette.RULE) }
+            val saving = steps.writeNow() != null
+            right.text = steps.right()
+            right.setTextColor(if (saving) Color.WHITE else Palette.INK)
+            right.background = if (saving) s.rounded(Palette.ACCENT, 22f) else s.rounded(Palette.BG, 22f, Palette.RULE)
+        }
+        val choices = listOf(Triple(0, ConflictModel.KEEP, ConflictModel.KEEP_NOTE) to c.mine) +
+            c.versions.map { v -> Triple(v.number, ConflictModel.take(v, c.versions.size), ConflictModel.from(v)) to v.text }
+        for ((head, text) in choices) {
+            val (version, title, note) = head
+            val card = LinearLayout(a).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.TOP
+                setPadding(s.dp(16), s.dp(12), s.dp(12), s.dp(12))
+                contentDescription = title
+                setOnClickListener { steps.pick(version); refresh() }
+            }
+            val words = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+            words.addView(s.text(title, 15f, bold = true))
+            words.addView(s.text(note, 12f, Palette.MUTED))
+            words.addView(s.text(text, 15f).apply { maxLines = Int.MAX_VALUE }, wrap(6, 0, side = 0))
+            card.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val radio = Icon(a, Icon.Kind.RADIO, Palette.ACCENT)
+            radios += version to radio
+            cards += version to card
+            card.addView(radio, LinearLayout.LayoutParams(s.dp(24), s.dp(24)).apply { marginStart = s.dp(12) })
+            body.addView(card, wrap(0, 8, side = 0))
+        }
+        body.addView(View(a).apply { setBackgroundColor(Palette.RULE) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(1)).apply { topMargin = s.dp(16) })
+        body.addView(s.text(ConflictModel.SAVED_WHERE, 12f, Palette.MUTED), wrap(10, 12, side = 4))
+        val foot = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(Palette.BG)
+            setPadding(s.dp(12), s.dp(8), s.dp(12), s.dp(16))
+        }
+        foot.addView(s.text("‹ Back", 15f, if (steps.canBack) Palette.INK else Palette.MUTED, bold = true, gravity = Gravity.CENTER).apply {
+            background = s.rounded(Palette.BG, 22f, Palette.RULE)
+            isEnabled = steps.canBack
+            if (!steps.canBack) alpha = 0.5f
+            setOnClickListener { if (steps.canBack) onBack() }
+        }, LinearLayout.LayoutParams(0, s.dp(44), 1f))
+        right.setOnClickListener { onNext(steps.writeNow()) }
+        foot.addView(right, LinearLayout.LayoutParams(0, s.dp(44), 1f).apply { marginStart = s.dp(12) })
+        refresh()
+        return Sheet.Body(body, foot)
+    }
+
     // "Why it might not answer" (Paul, 2026-11-19, on note 1564: "A short
     // help sheet"): the likely causes in plain words, and the address tried.
     fun helpBody(home: String, address: String): View {
@@ -517,13 +645,14 @@ class MobileViews(private val a: Activity, private val s: Screens) {
 @SuppressLint("ClickableViewAccessibility")
 class Sheet(private val a: Activity, private val s: Screens, private val host: FrameLayout,
             content: View, private val halfStop: Boolean = true, private val startFull: Boolean = false,
-            private val peek: View? = null, foot: View? = null, private val onClosed: () -> Unit) {
-    // What a sheet shows: its content and, for some, a foot pinned below it.
-    class Body(val content: View, val foot: View?)
+            private val peek: View? = null, foot: View? = null, head: View? = null, private val onClosed: () -> Unit) {
+    // What a sheet shows: its content and, for some, a foot pinned below it
+    // and a head pinned above it (the tabs, cl-7d-one-strip).
+    class Body(val content: View, val foot: View?, val head: View? = null)
 
     // The answer sheet's: its content scrolls and its foot stays put.
     constructor(a: Activity, s: Screens, host: FrameLayout, body: Body, halfStop: Boolean = true, startFull: Boolean = false,
-                peek: View? = null, onClosed: () -> Unit) : this(a, s, host, body.content, halfStop, startFull, peek, body.foot, onClosed)
+                peek: View? = null, onClosed: () -> Unit) : this(a, s, host, body.content, halfStop, startFull, peek, body.foot, body.head, onClosed)
 
     private val scrim = View(a).apply {
         setBackgroundColor(Color.argb((0.32 * 255).toInt(), 0, 0, 0))
@@ -545,7 +674,10 @@ class Sheet(private val a: Activity, private val s: Screens, private val host: F
     private val column = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
     private val scroll = ScrollView(a).apply { addView(column) }
     private val footBox = FrameLayout(a)
-    private val pinned = SheetGeometry.Slot.FOOT in SheetGeometry.slots(peek != null, foot != null)
+    private val headBox = FrameLayout(a)
+    private val slots = SheetGeometry.slots(peek != null, foot != null, head != null)
+    private val pinned = SheetGeometry.Slot.FOOT in slots
+    private val pinnedHead = SheetGeometry.Slot.HEAD in slots
     var stop = SheetGeometry.Stop.CLOSED
         private set
     var closed = false
@@ -557,10 +689,11 @@ class Sheet(private val a: Activity, private val s: Screens, private val host: F
     init {
         handle.addView(View(a).apply { background = s.rounded(Palette.RULE, 2f) },
             FrameLayout.LayoutParams(s.dp(36), s.dp(4), Gravity.CENTER))
-        fill(content, foot)
-        for (slot in SheetGeometry.slots(peek != null, foot != null)) when (slot) {
+        fill(content, foot, head)
+        for (slot in slots) when (slot) {
             SheetGeometry.Slot.HANDLE -> panel.addView(handle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(28)))
             SheetGeometry.Slot.PEEK -> peek?.let { panel.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.dp(PEEK_DP))) }
+            SheetGeometry.Slot.HEAD -> panel.addView(headBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             SheetGeometry.Slot.SCROLL -> panel.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
             SheetGeometry.Slot.FOOT -> panel.addView(footBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
@@ -638,15 +771,20 @@ class Sheet(private val a: Activity, private val s: Screens, private val host: F
     fun replace(content: View) = replace(Body(content, null))
 
     fun replace(body: Body) {
-        fill(body.content, body.foot)
+        fill(body.content, body.foot, body.head)
         scroll.scrollTo(0, 0)
     }
 
     // The content into the scroll; the foot into its pinned box, or under
     // the content when the slots give it none.
-    private fun fill(content: View, foot: View?) {
+    private fun fill(content: View, foot: View?, head: View? = null) {
         column.removeAllViews()
         footBox.removeAllViews()
+        headBox.removeAllViews()
+        head?.let {
+            if (pinnedHead) headBox.addView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            else column.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
         column.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         foot?.let {
             if (pinned) footBox.addView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -676,7 +814,7 @@ class Sheet(private val a: Activity, private val s: Screens, private val host: F
 // indented), the magnifier, and a radio or a box for the answer sheet. No
 // icon font or drawable resource: the APK has none.
 class Icon(c: Context, private val kind: Kind, private val color: Int) : View(c) {
-    enum class Kind { BELL, TREE, SEARCH, RADIO, CHECK, MENU, QUESTION }
+    enum class Kind { BELL, TREE, SEARCH, RADIO, CHECK, MENU, QUESTION, CONFLICT }
     var on = false
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeWidth = 2f * resources.displayMetrics.density
@@ -717,6 +855,12 @@ class Icon(c: Context, private val kind: Kind, private val color: Int) : View(c)
                     this.color = color; textAlign = Paint.Align.CENTER; textSize = size * 0.6f; isFakeBoldText = true
                 }
                 canvas.drawText("?", w / 2, h / 2 - (mark.descent() + mark.ascent()) / 2, mark)
+            }
+            // PHONEQUEUE P5 (cl-7d-one-strip): a write conflict, two bars crossed
+            // by two, as the frame draws it beside "Conflicts".
+            Kind.CONFLICT -> {
+                for (f in listOf(0.34f, 0.66f)) canvas.drawLine(x(f), y(0.14f), x(f), y(0.86f), stroke)
+                for (f in listOf(0.38f, 0.62f)) canvas.drawLine(x(0.16f), y(f), x(0.84f), y(f), stroke)
             }
             Kind.SEARCH -> {
                 val r = 0.22f * size

@@ -1,8 +1,15 @@
 package co.burl.droid
 
-// Write conflicts carried to the phone (plan 2052 PHONEQUEUE P4), as
-// Engine.conflicts and Engine.conflictCounts hand them over, read by
-// EngineJson. Plain data, so the JVM tests can build them.
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+// Write conflicts carried to the phone (plan 2052 PHONEQUEUE), as
+// Engine.conflicts and Engine.conflictCounts hand them over (P4), read by
+// EngineJson, and the sheet that answers them (P5; REVIEW 2055 items 7b
+// and 12, frames cl-7d-one-strip and cl-6b-phone-sheet). Pure, so the JVM
+// test runs it without a phone.
 object ConflictModel {
     // One version a line was sent. `number` is what Engine.answerConflict
     // takes; 0, keeping mine, is not one of these. `origin` is the
@@ -14,4 +21,99 @@ object ConflictModel {
     // then each version, oldest first. `row` is its place in the note,
     // 0-based, as Engine.lines counts.
     data class Line(val line: String, val row: Int, val before: String?, val mine: String, val versions: List<Version>)
+
+    // --- the words (cl-7d-one-strip, cl-6b-phone-sheet) ---
+
+    const val QUESTION = "Which version of this line stays?"
+    const val KEEP = "Keep mine"
+    const val KEEP_NOTE = "in the note now"
+    const val SAVED_WHERE = "Saved in this phone's copy; goes home on the next sync."
+
+    // The strip under its handle: the count on the left, what a drag does
+    // on the right. Conflicts alone: "8 write conflicts", "drag up to
+    // answer". With questions too, one strip names both (7b, B):
+    // "8 conflicts - 3 questions", "drag up". Null with no conflicts: the
+    // questions' own strip (MobileViews.answerPeek) says it.
+    fun strip(conflicts: Int, open: Int): Pair<String, String>? = when {
+        conflicts <= 0 -> null
+        open <= 0 -> Pair(if (conflicts == 1) "1 write conflict" else "$conflicts write conflicts", "drag up to answer")
+        else -> Pair("${plural(conflicts, "conflict")} - ${plural(open, "question")}", "drag up")
+    }
+
+    private fun plural(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"
+
+    // The sheet's two tabs when a note has both (cl-7d-one-strip).
+    fun tabConflicts(n: Int) = "Conflicts $n"
+    fun tabQuestions(n: Int) = "Questions $n"
+
+    // Over the question: "Conflict 3 of 8 - line 3 of this note" alone
+    // (cl-6b), "Write conflict 3 of 8 - line 3" under the tabs (cl-7d),
+    // where the tab already names the note's queue.
+    fun counter(at: Int, of: Int, row: Int, tabbed: Boolean): String =
+        if (tabbed) "Write conflict ${at + 1} of $of - line ${row + 1}"
+        else "Conflict ${at + 1} of $of - line ${row + 1} of this note"
+
+    // A version's card title: "Take the sent version" when the line was
+    // sent one, "Take version 2" among several.
+    fun take(v: Version, of: Int): String = if (of == 1) "Take the ${v.origin} version" else "Take version ${v.number}"
+
+    // Under it: where it came from and when, "sent - 24 Nov 14:51", in
+    // this phone's zone. A time that does not parse is shown as sent.
+    fun from(v: Version, zone: ZoneId = ZoneId.systemDefault()): String {
+        val at = try {
+            DateTimeFormatter.ofPattern("d MMM HH:mm", Locale.ENGLISH).format(Instant.parse(v.at).atZone(zone))
+        } catch (e: Exception) { v.at }
+        return "${v.origin} - $at"
+    }
+
+    // --- the sheet's state ---
+
+    // Which line shows, what was picked on each (0 is mine, N version N),
+    // and which were answered from here. Back steps to the line before;
+    // the right button saves the pick and moves on, or moves on with
+    // nothing written; past the last line the sheet is done.
+    class Steps(val lines: List<Line>) {
+        var at = 0
+            private set
+        private val picked = mutableMapOf<Int, Int>()
+        private val answered = mutableMapOf<Int, Int>()
+        val current: Line? get() = lines.getOrNull(at)
+        val done: Boolean get() = at >= lines.size
+        val canBack: Boolean get() = at > 0
+        val isAnswered: Boolean get() = at in answered
+
+        // What shows as picked: the answer given here, else this visit's
+        // pick. Nothing is picked when a line first shows (REVIEW 2055
+        // item 12, A).
+        fun pickedNow(): Int? = answered[at] ?: picked[at]
+
+        fun pick(version: Int) { if (at !in answered) picked[at] = version }
+
+        // THE ONE RULE (REVIEW 2055 item 12, A, built while Paul decides;
+        // any other answer is a change to this function alone): the version
+        // the right button writes, or null when it only moves on. Under A
+        // any pick is an answer, keeping mine included, and nothing picked
+        // writes nothing. A line answered from here is not written again.
+        fun writeNow(): Int? = if (at in answered) null else picked[at]
+
+        // "Resolve ›" while there is a pick to write, "Next ›" while not; on
+        // the last line "Resolve" or "Done" (Paul, REVIEW 2055 item 12: A,
+        // with "resolve and an arrow" once something is picked).
+        fun right(): String {
+            val last = at >= lines.size - 1
+            return if (writeNow() != null) (if (last) "Resolve" else "Resolve ›") else (if (last) "Done" else "Next ›")
+        }
+
+        fun back() { if (at > 0) at-- }
+        fun next() { if (at < lines.size) at++ }
+
+        // The line showing was answered with `version`: held so Back shows it.
+        fun saved(version: Int) {
+            answered[at] = version
+            picked.remove(at)
+        }
+
+        // How many lines here are still owed, for the tab's count.
+        val owed: Int get() = lines.size - answered.size
+    }
 }

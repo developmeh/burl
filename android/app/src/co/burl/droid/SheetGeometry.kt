@@ -21,10 +21,13 @@ object SheetGeometry {
     // 2026-12-02: on 1946 item 3's long options Save sat below the screen
     // at full height, and a pick he thought saved was never written). A
     // foot left out of this list scrolls with the content, as it used to.
-    enum class Slot { HANDLE, PEEK, SCROLL, FOOT }
+    // A head (PHONEQUEUE P5, cl-7d-one-strip: the Conflicts and Questions
+    // tabs) is pinned above the scroll the same way, under the strip's
+    // words, so the tabs stay at the top however far the content scrolls.
+    enum class Slot { HANDLE, PEEK, HEAD, SCROLL, FOOT }
 
-    fun slots(peek: Boolean, foot: Boolean): List<Slot> =
-        listOfNotNull(Slot.HANDLE, if (peek) Slot.PEEK else null, Slot.SCROLL, if (foot) Slot.FOOT else null)
+    fun slots(peek: Boolean, foot: Boolean, head: Boolean = false): List<Slot> =
+        listOfNotNull(Slot.HANDLE, if (peek) Slot.PEEK else null, if (head) Slot.HEAD else null, Slot.SCROLL, if (foot) Slot.FOOT else null)
 
     fun offset(hostHeight: Int, top: Int, full: Boolean): Float =
         offset(hostHeight, top, if (full) Stop.FULL else Stop.HALF, 0)

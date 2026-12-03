@@ -2523,6 +2523,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // tap on Other in the page can move the sheet (REVIEW 2043 item 1).
     private var answerSteps: AnswerModel.Steps? = null
     private var answerShow: ((Int?) -> Unit)? = null
+    // Whether the open strip is the conflicts one (PHONEQUEUE P5), whose
+    // peek is ConflictModel.strip's words rather than answerPeek's.
+    private var answerConflicts = false
     private var stripSpace: View? = null
     // p9b's grayed strip, while the notebook is read-only.
     private var waitingStrip: View? = null
@@ -2532,6 +2535,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // own strip, its questions read again.
     private fun paintAnswerStrip(row: TreeModel.Row?) {
         val open = row?.open ?: 0
+        // Lines owed a write-conflict answer (PHONEQUEUE P5): their strip,
+        // which names the questions too when there are some (7b, B).
+        val owed = row?.conflicts ?: 0
         waitingStrip?.let { (it.parent as? ViewGroup)?.removeView(it) }
         waitingStrip = null
         // p9b: drawn from its pages while another notebook syncs, the note's
@@ -2540,8 +2546,8 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         readOnlyFor?.let { label ->
             dropAnswerStrip()
             val frame = notebookFrame
-            if (row != null && open > 0 && frame != null) {
-                val peek = views.answerPeek(open).apply {
+            if (row != null && (open > 0 || owed > 0) && frame != null) {
+                val peek = (if (owed > 0) views.conflictPeek(owed, open) else views.answerPeek(open)).apply {
                     setBackgroundColor(Palette.BG)
                     getChildAt(0).alpha = 0.45f
                     (getChildAt(1) as android.widget.TextView).apply { text = MidSync.answerAfter(label); setTextColor(Palette.WARN) }
@@ -2556,10 +2562,13 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             return
         }
         val current = answerStrip?.takeIf { !it.closed }
-        if (row == null || open == 0) { dropAnswerStrip(); return }
-        if (current != null && answerNote == row.id) { answerPeek?.let { views.paintPeek(it, open) }; return }
+        if (row == null || (open == 0 && owed == 0)) { dropAnswerStrip(); return }
+        if (current != null && answerNote == row.id && answerConflicts == (owed > 0)) {
+            answerPeek?.let { if (owed > 0) views.paintConflictPeek(it, owed, open) else views.paintPeek(it, open) }
+            return
+        }
         dropAnswerStrip()
-        loadAnswerStrip(row, open, expand = false)
+        if (owed > 0) loadConflictStrip(row, open, expand = false) else loadAnswerStrip(row, open, expand = false)
     }
 
     private fun dropAnswerStrip() {
@@ -2610,11 +2619,97 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 answerStrip = strip
                 answerPeek = peek
                 answerNote = row.id
+                answerConflicts = false
                 answerSteps = steps
                 answerShow = show
                 strip.open()
                 setStripSpace(strip.peekHeight)
                 raiseFoot()
+            }
+        }
+    }
+
+    // PHONEQUEUE P5 (REVIEW 2055 items 7b and 12; cl-7d-one-strip,
+    // cl-6b-phone-sheet): on a note that owes write-conflict answers, the
+    // strip names them, and the questions too when there are some. Its
+    // sheet steps through the conflicts one line at a time; with questions
+    // as well it has two tabs and opens on Conflicts, since they block the
+    // note's text. A tab that runs out hands over to the other; past both,
+    // the sheet closes.
+    private fun loadConflictStrip(row: TreeModel.Row, open: Int, expand: Boolean) {
+        val frame = notebookFrame ?: return
+        engine.execute {
+            val answer = Engine.conflicts(row.id)
+            if (!answer.startsWith("ok:")) { runOnUiThread { Toast.makeText(this, answer.removePrefix("error:"), Toast.LENGTH_LONG).show() }; return@execute }
+            val lines = EngineJson.conflicts(answer.removePrefix("ok:"))
+            val asked = if (open > 0) Engine.questions(row.id).takeIf { it.startsWith("ok:") } else null
+            val qsteps = asked?.let { AnswerModel.Steps(EngineJson.questions(it.removePrefix("ok:"))) }?.takeIf { !it.done }
+            if (lines.isEmpty() && qsteps == null) return@execute
+            runOnUiThread {
+                if (notebookFrame !== frame || tree?.byPage(pageUrl)?.id != row.id) return@runOnUiThread
+                if (answerStrip?.takeIf { !it.closed } != null && answerNote == row.id) return@runOnUiThread
+                val csteps = ConflictModel.Steps(lines)
+                val both = lines.isNotEmpty() && qsteps != null
+                var onConflicts = lines.isNotEmpty()
+                val peek = views.conflictPeek(lines.size, if (both) open else 0)
+                var opened: Sheet? = null
+                lateinit var show: (Int?) -> Unit
+                fun questionsOpen(): Int = tree?.rows?.find { it.id == row.id }?.open ?: open
+                fun body(focus: Int?): Sheet.Body {
+                    val inner = if (onConflicts) views.conflictBody(csteps, both, { csteps.back(); show(null) }) { v ->
+                        if (v == null) { csteps.next(); show(null) } else saveConflict(row.id, csteps, v) { show(null) }
+                    } else views.answerBody(qsteps!!, { qsteps.back(); show(null) }, { writes ->
+                        if (writes.isEmpty()) { qsteps.next(); show(null) } else saveAnswers(row.id, qsteps, writes) { show(null) }
+                    }, focus)
+                    return if (!both) inner else views.withTabs(views.tabs(csteps.owed, questionsOpen(), onConflicts) { c -> onConflicts = c; show(null) }, inner)
+                }
+                show = { focus ->
+                    // A tab that ran out hands over to the other.
+                    if (onConflicts && csteps.done && qsteps?.done == false) onConflicts = false
+                    else if (!onConflicts && qsteps?.done != false && !csteps.done) onConflicts = true
+                    val s = opened
+                    if (csteps.done && qsteps?.done != false) s?.close() else s?.replace(body(focus))
+                }
+                val strip = Sheet(this, screens, frame, body(null), halfStop = false, startFull = expand, peek = peek) {
+                    if (answerStrip === opened) { answerStrip = null; answerNote = null; answerSteps = null; answerShow = null; answerConflicts = false; setStripSpace(0) }
+                }
+                opened = strip
+                answerStrip = strip
+                answerPeek = peek
+                answerNote = row.id
+                answerConflicts = true
+                // A tap on Other in the page opens the questions tab on it.
+                answerSteps = qsteps
+                answerShow = qsteps?.let { { focus: Int? -> onConflicts = false; show(focus) } }
+                strip.open()
+                setStripSpace(strip.peekHeight)
+                raiseFoot()
+            }
+        }
+    }
+
+    // "Resolve ›" on a conflict: the pick goes to the engine (0 keeps
+    // mine, N takes version N), signed as an answer is; the page and the
+    // counts are drawn again, and the sheet moves on.
+    private fun saveConflict(note: Long, steps: ConflictModel.Steps, version: Int, then: () -> Unit) {
+        val c = steps.current ?: return
+        engine.execute {
+            val result = answerSigner().let { (k, n) -> Engine.answerConflict(note, c.line, version, k, k?.publicKey, n) }
+            Log.i(TAG, "sheet conflict note=$note line=${c.line} version=$version: ${result.take(80)}")
+            if (!result.startsWith("ok:")) {
+                runOnUiThread { Toast.makeText(this, result.removePrefix("error:"), Toast.LENGTH_LONG).show() }
+                return@execute
+            }
+            val page = result.removePrefix("ok:")
+            val rows = Engine.tree()
+            if (rows.startsWith("ok:")) tree = Drawer.parse(rows.removePrefix("ok:"))
+            runOnUiThread {
+                restoreScroll = web.scrollY
+                web.loadUrl("file://$page")
+                paintCounts()
+                steps.saved(version)
+                steps.next()
+                then()
             }
         }
     }
