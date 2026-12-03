@@ -88,7 +88,8 @@ class MobileViews(private val a: Activity, private val s: Screens) {
 
     // The answers strip's words under its handle (Paul, REVIEW 1908 item 1,
     // read back: "a strip only on notes with open questions"): the count
-    // on the left, what a drag does on the right.
+    // on the left, what a drag does on the right (ConflictModel.strip,
+    // which leaves the right empty while the sheet is up).
     fun answerPeek(open: Int): LinearLayout {
         val row = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -97,13 +98,15 @@ class MobileViews(private val a: Activity, private val s: Screens) {
             contentDescription = "Answers"
         }
         row.addView(s.text("", 15f, bold = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(s.text("drag up to answer", 13f, Palette.MUTED))
-        paintPeek(row, open)
+        row.addView(s.text("", 13f, Palette.MUTED))
+        paintPeek(row, open, sheetUp = false)
         return row
     }
 
-    fun paintPeek(row: LinearLayout, open: Int) {
-        (row.getChildAt(0) as TextView).text = if (open == 1) "1 open question" else "$open open questions"
+    fun paintPeek(row: LinearLayout, open: Int, sheetUp: Boolean) {
+        val (left, right) = ConflictModel.strip(0, open, sheetUp) ?: return
+        (row.getChildAt(0) as TextView).text = left
+        (row.getChildAt(1) as TextView).text = right
     }
 
     // --- LINK-A's pairing strip under the bar (o2, o3 on REVIEW 1672) ---
@@ -449,12 +452,12 @@ class MobileViews(private val a: Activity, private val s: Screens) {
         }
         row.addView(glyphed(Icon.Kind.CONFLICT, s.text("", 15f, bold = true)), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(s.text("", 13f, Palette.MUTED))
-        paintConflictPeek(row, conflicts, open)
+        paintConflictPeek(row, conflicts, open, sheetUp = false)
         return row
     }
 
-    fun paintConflictPeek(row: LinearLayout, conflicts: Int, open: Int) {
-        val (left, right) = ConflictModel.strip(conflicts, open) ?: return
+    fun paintConflictPeek(row: LinearLayout, conflicts: Int, open: Int, sheetUp: Boolean) {
+        val (left, right) = ConflictModel.strip(conflicts, open, sheetUp) ?: return
         ((row.getChildAt(0) as LinearLayout).getChildAt(1) as TextView).text = left
         (row.getChildAt(1) as TextView).text = right
     }
@@ -686,6 +689,10 @@ class Sheet(private val a: Activity, private val s: Screens, private val host: F
     // The strip's height: the handle and the peek view.
     val peekHeight: Int get() = s.dp(28) + (peek?.let { s.dp(PEEK_DP) } ?: 0)
 
+    // Told each stop the sheet settles at, so the owner can repaint the
+    // strip's words: a sheet that is up has nothing to drag up.
+    var onStop: ((SheetGeometry.Stop) -> Unit)? = null
+
     init {
         handle.addView(View(a).apply { background = s.rounded(Palette.RULE, 2f) },
             FrameLayout.LayoutParams(s.dp(36), s.dp(4), Gravity.CENTER))
@@ -765,6 +772,7 @@ class Sheet(private val a: Activity, private val s: Screens, private val host: F
         // screen's foot rather than below it (SheetGeometry; S24 run 1, D4).
         panel.setPadding(0, 0, 0, SheetGeometry.bottomPad(host.height, top(), to, peekHeight))
         panel.animate().translationY(SheetGeometry.offset(host.height, top(), to, peekHeight)).setDuration(180).start()
+        onStop?.invoke(to)
     }
 
     // Swaps what the sheet shows (the answer sheet's next question).

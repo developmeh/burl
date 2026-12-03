@@ -17,11 +17,20 @@ fun main() {
         Line("a", 2, "(B) read", "(B) read the specs", listOf(sent)),
         Line("b", 6, null, "mine", listOf(Version(1, "one", "saved", "2026-11-25T08:00:00.000Z"), Version(2, "two", "sent", "x"))))
 
-    check("strip, conflicts alone", ConflictModel.strip(8, 0), Pair("8 write conflicts", "drag up to answer"))
-    check("strip, one conflict alone", ConflictModel.strip(1, 0), Pair("1 write conflict", "drag up to answer"))
-    check("strip, both (cl-7d)", ConflictModel.strip(8, 3), Pair("8 conflicts - 3 questions", "drag up"))
-    check("strip, one of each", ConflictModel.strip(1, 1), Pair("1 conflict - 1 question", "drag up"))
-    check("strip, no conflicts is the questions' own", ConflictModel.strip(0, 3), null)
+    // At rest as a strip, each form says what a drag does.
+    check("strip, conflicts alone", ConflictModel.strip(8, 0, sheetUp = false), Pair("8 write conflicts", "drag up to answer"))
+    check("strip, one conflict alone", ConflictModel.strip(1, 0, sheetUp = false), Pair("1 write conflict", "drag up to answer"))
+    check("strip, both (cl-7d)", ConflictModel.strip(8, 3, sheetUp = false), Pair("8 conflicts - 3 questions", "drag up"))
+    check("strip, one of each", ConflictModel.strip(1, 1, sheetUp = false), Pair("1 conflict - 1 question", "drag up"))
+    check("strip, questions alone", ConflictModel.strip(0, 3, sheetUp = false), Pair("3 open questions", "drag up to answer"))
+    check("strip, one question alone", ConflictModel.strip(0, 1, sheetUp = false), Pair("1 open question", "drag up to answer"))
+    check("strip, nothing owed is no strip", ConflictModel.strip(0, 0, sheetUp = false), null)
+    // With the sheet up, the count alone (REVIEW 2055 item 13): the strip
+    // says only what is true.
+    check("sheet up, conflicts alone", ConflictModel.strip(2, 0, sheetUp = true), Pair("2 write conflicts", ""))
+    check("sheet up, both", ConflictModel.strip(1, 1, sheetUp = true), Pair("1 conflict - 1 question", ""))
+    check("sheet up, questions alone", ConflictModel.strip(0, 2, sheetUp = true), Pair("2 open questions", ""))
+    check("sheet up, nothing owed is no strip", ConflictModel.strip(0, 0, sheetUp = true), null)
     check("tabs", listOf(ConflictModel.tabConflicts(8), ConflictModel.tabQuestions(3)), listOf("Conflicts 8", "Questions 3"))
     check("counter alone (cl-6b)", ConflictModel.counter(2, 8, 2, tabbed = false), "Conflict 3 of 8 - line 3 of this note")
     check("counter under tabs (cl-7d)", ConflictModel.counter(2, 8, 2, tabbed = true), "Write conflict 3 of 8 - line 3")

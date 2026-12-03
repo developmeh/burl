@@ -29,15 +29,21 @@ object ConflictModel {
     const val KEEP_NOTE = "in the note now"
     const val SAVED_WHERE = "Saved in this phone's copy; goes home on the next sync."
 
-    // The strip under its handle: the count on the left, what a drag does
-    // on the right. Conflicts alone: "8 write conflicts", "drag up to
-    // answer". With questions too, one strip names both (7b, B):
-    // "8 conflicts - 3 questions", "drag up". Null with no conflicts: the
-    // questions' own strip (MobileViews.answerPeek) says it.
-    fun strip(conflicts: Int, open: Int): Pair<String, String>? = when {
-        conflicts <= 0 -> null
-        open <= 0 -> Pair(if (conflicts == 1) "1 write conflict" else "$conflicts write conflicts", "drag up to answer")
-        else -> Pair("${plural(conflicts, "conflict")} - ${plural(open, "question")}", "drag up")
+    // The answers strip under its handle, for every note that has one: the
+    // count on the left, what a drag does on the right. Conflicts alone:
+    // "8 write conflicts", "drag up to answer". With questions too, one
+    // strip names both (7b, B): "8 conflicts - 3 questions", "drag up".
+    // Questions alone: "3 open questions", "drag up to answer". Null when
+    // nothing is owed. While the sheet is up, the right side is empty:
+    // there is nothing left to drag up (REVIEW 2055 item 13).
+    fun strip(conflicts: Int, open: Int, sheetUp: Boolean): Pair<String, String>? {
+        val (count, hint) = when {
+            conflicts > 0 && open > 0 -> Pair("${plural(conflicts, "conflict")} - ${plural(open, "question")}", "drag up")
+            conflicts > 0 -> Pair(if (conflicts == 1) "1 write conflict" else "$conflicts write conflicts", "drag up to answer")
+            open > 0 -> Pair(if (open == 1) "1 open question" else "$open open questions", "drag up to answer")
+            else -> return null
+        }
+        return Pair(count, if (sheetUp) "" else hint)
     }
 
     private fun plural(n: Int, word: String) = if (n == 1) "1 $word" else "$n ${word}s"
