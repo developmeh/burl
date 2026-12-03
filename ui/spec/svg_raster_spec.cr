@@ -416,6 +416,19 @@ describe "Burl::UI::SvgRaster.local_only and data: payloads" do
     out = String.new(Burl::UI::SvgRaster.local_only(in_image.call(b64.call("application/xml", inner))).not_nil!)
     out.should contain(%(href=""))
   end
+
+  # A payload with no type is a JPEG when it opens FF D8 FF, as usvg
+  # sniffs it, and is labeled so. The bytes need not decode: what is
+  # checked is the label resvg is handed. Bytes that differ only in the
+  # first are not a JPEG, and go on to be read as an SVG, which they are
+  # not, so the document is refused.
+  it "labels a payload with no type that opens FF D8 FF as a JPEG, and only that" do
+    jpeg = Bytes[0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]
+    out = Burl::UI::SvgRaster.local_only(in_image.call("data:;base64,#{Base64.strict_encode(jpeg)}")).try { |bytes| String.new(bytes) }
+    out.to_s.should contain(%(href="#{b64.call("image/jpeg", jpeg)}"))
+    near = Bytes[0x00, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]
+    Burl::UI::SvgRaster.local_only(in_image.call("data:;base64,#{Base64.strict_encode(near)}")).should be_nil
+  end
 end
 
 # burl-ff, 2026-10-14 (S3): an expensive raster is reused across widths
