@@ -15,6 +15,7 @@ require "./burl"
 require "./burl/phone_engine"
 require "./burl/phone_views"
 require "./burl/phone_pair"
+require "./burl/phone_conflicts"
 
 # **One OS thread, or no library.** A JNI call runs on the Java thread that
 # made it, and its fiber must stay there until it returns. Crystal 1.21's
@@ -813,5 +814,70 @@ fun jni_pull_kept = "Java_co_burl_droid_Engine_pullKept"(env : LibJNI::JNIEnv, t
     signed = Burl::Serve::Client::Signed.new(BurlJni.signer(env, key, raw, name), kept.host_fingerprint)
     Burl::PhoneEngine.pull_first(BurlJni.from_jstring(env, base_url), signed, BurlJni.from_jstring(env, note),
       BurlJni.from_jstring(env, path), BurlJni.progress(env, listener)).copy_id
+  end
+end
+
+# ---------------------------------------------------------------- PHONEQUEUE
+# Plan 2052 PHONEQUEUE P4: write conflicts carried to the phone and
+# answered there (`Burl::PhoneEngine#conflicts`, `phone_conflicts.cr`).
+
+# Engine.conflicts(note): note `note`'s lines owed an answer, in note
+# order, as the desktop card reads them, as JSON [{"line", "row",
+# "before", "mine", "versions": [{"number", "text", "origin", "at"}]}].
+# `before` is null when the line is new on both sides. A version's
+# `number` is what Engine.answerConflict takes; 0 keeps mine.
+fun jni_conflicts = "Java_co_burl_droid_Engine_conflicts"(env : LibJNI::JNIEnv, this : Void*, note : Int64) : Void*
+  BurlJni.answer(env) do
+    JSON.build do |json|
+      json.array do
+        BurlJni.engine.conflicts(note).each do |c|
+          json.object do
+            json.field "line", c.line
+            json.field "row", c.row
+            json.field "before", c.before
+            json.field "mine", c.mine
+            json.field "versions" do
+              json.array do
+                c.versions.each do |v|
+                  json.object do
+                    json.field "number", v.number
+                    json.field "text", v.text
+                    json.field "origin", v.origin
+                    json.field "at", v.at
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+# Engine.conflictCounts(): each note with lines owed an answer, as JSON
+# [{"note", "count"}], for the strip's "8 write conflicts".
+fun jni_conflict_counts = "Java_co_burl_droid_Engine_conflictCounts"(env : LibJNI::JNIEnv, this : Void*) : Void*
+  BurlJni.answer(env) do
+    JSON.build do |json|
+      json.array do
+        BurlJni.engine.conflict_counts.to_a.sort!.each do |(note, count)|
+          json.object do
+            json.field "note", note
+            json.field "count", count
+          end
+        end
+      end
+    end
+  end
+end
+
+# Engine.answerConflict(note, line, version): answers line stable id
+# `line` of note `note`, 0 keeping mine and N taking version N, signed by
+# the phone's key as Engine.answer is, and answers the note's page path
+# again. It waits for the next sync, counted in Engine.pending.
+fun jni_answer_conflict = "Java_co_burl_droid_Engine_answerConflict"(env : LibJNI::JNIEnv, this : Void*, note : Int64, line : Void*, version : Int32, key : Void*, raw : Void*, name : Void*) : Void*
+  BurlJni.answer(env) do
+    BurlJni.engine.answer_conflict(note, BurlJni.from_jstring(env, line), version, signer: BurlJni.signer?(env, key, raw, name))
   end
 end

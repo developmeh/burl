@@ -52,6 +52,12 @@ object Engine {
     external fun remarks(note: Long): String
     external fun remarksWaiting(path: String): String
     external fun lines(note: Long): String
+    // PHONEQUEUE (plan 2052 P4): a note's write conflicts as JSON, each
+    // note's count of lines owed an answer, and an answer: version 0 keeps
+    // mine, N takes version N. Read by EngineJson into ConflictModel.
+    external fun conflicts(note: Long): String
+    external fun conflictCounts(): String
+    external fun answerConflict(note: Long, line: String, version: Int, key: PhoneKey?, raw: ByteArray?, name: String?): String
     // DROID-KEY (REVIEW 1625): this phone's key and pairing. `key` signs
     // through the Keystore; `raw` is its public half and `name` the phone's
     // own name. syncSigned can also answer "stopped:<words>" (k8).

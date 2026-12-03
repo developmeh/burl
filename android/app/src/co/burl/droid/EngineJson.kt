@@ -40,6 +40,27 @@ object EngineJson {
         c.getString("text"), c.getBoolean("checked"), c.getBoolean("field"),
         if (c.isNull("label")) null else c.getString("label"))
 
+    // Engine.conflicts (plan 2052 PHONEQUEUE P4): the note's lines owed an
+    // answer, in note order.
+    fun conflicts(json: String): List<ConflictModel.Line> {
+        val arr = JSONArray(json)
+        return (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            val vs = o.getJSONArray("versions")
+            ConflictModel.Line(o.getString("line"), o.getInt("row"),
+                if (o.isNull("before")) null else o.getString("before"), o.getString("mine"),
+                (0 until vs.length()).map { j ->
+                    vs.getJSONObject(j).let { ConflictModel.Version(it.getInt("number"), it.getString("text"), it.getString("origin"), it.getString("at")) }
+                })
+        }
+    }
+
+    // Engine.conflictCounts (P4): lines owed an answer, by note id.
+    fun conflictCounts(json: String): Map<Long, Int> {
+        val arr = JSONArray(json)
+        return (0 until arr.length()).associate { i -> arr.getJSONObject(i).let { it.getLong("note") to it.getInt("count") } }
+    }
+
     // Engine.lines (slice REMARKS): the note's lines, in order.
     fun lines(json: String): List<RemarkModel.Line> {
         val arr = JSONArray(json)
