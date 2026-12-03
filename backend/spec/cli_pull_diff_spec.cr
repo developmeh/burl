@@ -110,4 +110,39 @@ describe "burl-backend pull by diff" do
       end
     end
   end
+
+  # A whole download parked at the destination is resumed, not replaced
+  # by a diff, and the file the pull reports on is the one it finished.
+  it "resumes a whole download parked at the destination instead of pulling by diff" do
+    cpd_pair do |home, desk, host, gate, log_id|
+      Burl::Notes.new(home.db).append_body(log_id, "home edit")
+      home.save
+      desk_path = desk.path
+      desk.close
+      whole = HTTP::Client.get("#{host.base_url}/burl",
+        headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
+      bytes = whole.body.to_slice
+      half = bytes.size // 2
+      with_scratch_path do |dest|
+        partial = Burl::Serve::Client.partial_path(dest)
+        meta = Burl::Serve::Client.meta_path_for(dest)
+        begin
+          File.write(partial, bytes[0, half])
+          File.write(meta, {"etag" => whole.headers["ETag"], "length" => bytes.size.to_i64}.to_json)
+          Burl::Serve::Client.parked(dest).should eq({have: half.to_i64, length: bytes.size.to_i64})
+
+          status, out, err = cpd_run(["pull", desk_path, host.base_url, dest, "--code=#{gate.code}"])
+          err.should eq("")
+          status.should eq(Burl::CLI::OK)
+          out.should contain("resuming at #{half} of #{bytes.size} bytes")
+          out.should contain("sha256 verified")
+          out.should_not contain("rebuilt from")
+          File.open(dest, "rb", &.gets_to_end.to_slice).should eq(bytes)
+        ensure
+          File.delete?(partial)
+          File.delete?(meta)
+        end
+      end
+    end
+  end
 end

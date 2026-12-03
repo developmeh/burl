@@ -79,8 +79,11 @@ describe Burl::SortKey do
     it "refuses bounds that are not in order" do
       a = key(nil, nil)
       b = key(a, nil)
-      expect_raises(Burl::SortKey::Error) { key(b, a) }
-      expect_raises(Burl::SortKey::Error) { key(a, a) }
+      # Equal keys are refused as out of order. Let past that check, they
+      # still raise, from `.before` of an empty rest, with a sentence
+      # about '0' digits that names the wrong problem.
+      expect_raises(Burl::SortKey::Error, "out of order") { key(b, a) }
+      expect_raises(Burl::SortKey::Error, "out of order") { key(a, a) }
     end
   end
 
