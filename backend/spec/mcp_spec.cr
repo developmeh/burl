@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "../src/burl/mcp"
+require "./support/legacy_delete"
 
 # Two layers, and the split between them is the reason both are testable
 # at all: `Protocol` turns bytes into decisions and knows nothing about
@@ -3549,16 +3550,18 @@ describe Burl::MCP::Tools do
     end
   end
 
-  describe "delete and restore" do
+  # A payload from an older `burl_note_delete`, which removed the rows
+  # (`spec_legacy_delete`): `burl_note_restore` still takes it (ADR-0065).
+  describe "restore of an older delete's payload" do
     it "brings a code note's extension back with it" do
-      # `burl_note_delete`'s payload is the only undo on this side, so
+      # That payload was the only undo on this side, so
       # every column that says what a note *is* has to survive the round
       # trip. Without this, undoing a delete would hand back a note still
       # calling itself code and having lost the one thing that says which
       # language it is in.
       with_tools do |tools, notes|
         note = notes.create(nil, "main.cr", body: "puts 1", format: "code", extension: ".cr")
-        deleted = JSON.parse(tools.call("burl_note_delete", args(%({"id":#{note.id}}))))
+        deleted = JSON.parse(tools.spec_legacy_delete(note.id))
         deleted["notes"][0]["extension"].should eq(".cr")
 
         tools.call("burl_note_restore", JSON.parse(%({"notes":#{deleted["notes"].to_json}})))
@@ -3576,7 +3579,7 @@ describe Burl::MCP::Tools do
         leaf = notes.create(child.id, "Leaf")
         outsider = notes.create(nil, "Outsider", body: "up to [[Root]]")
 
-        deleted = JSON.parse(tools.call("burl_note_delete", args(%({"id":#{root.id}}))))
+        deleted = JSON.parse(tools.spec_legacy_delete(root.id))
         deleted["deleted"].should eq(3)
         notes.all.map(&.title).should eq(["Outsider"])
 
@@ -3618,7 +3621,7 @@ describe Burl::MCP::Tools do
         before_ids = notes.blocks.of(note.id).map(&.stable_id)
         before_root = notes.merkle.root_hash
 
-        deleted = JSON.parse(tools.call("burl_note_delete", args(%({"id":#{note.id}}))))
+        deleted = JSON.parse(tools.spec_legacy_delete(note.id))
         deleted["blocks"].as_a.size.should eq(4)
 
         restore_args = JSON.parse(
@@ -3640,11 +3643,110 @@ describe Burl::MCP::Tools do
         note = notes.create(nil, "Doomed", body: "one\ntwo")
         before_ids = notes.blocks.of(note.id).map(&.stable_id)
 
-        deleted = JSON.parse(tools.call("burl_note_delete", args(%({"id":#{note.id}}))))
+        deleted = JSON.parse(tools.spec_legacy_delete(note.id))
         tools.call("burl_note_restore", JSON.parse(%({"notes":#{deleted["notes"].to_json}})))
 
         notes.find(note.id).not_nil!.body.should eq("one\ntwo")
         (notes.blocks.of(note.id).map(&.stable_id) & before_ids).should be_empty
+      end
+    end
+  end
+
+  # ADR-0065 (plan 285 DELETEGUARD D3): a delete moves the note into
+  # Deleted, an agent restores it, and only a person deletes for good.
+  describe "delete into Deleted" do
+    it "moves a note and its subtree into Deleted, and answers the undo without bodies" do
+      with_tools do |tools, notes|
+        root = notes.create(nil, "Root", body: "text")
+        child = notes.create(root.id, "Child", body: "more")
+
+        deleted = JSON.parse(tools.call("burl_note_delete", args(%({"id":#{root.id}}))))
+        deleted["deleted"].should eq(2)
+        deleted["restore"].should eq(JSON.parse(%({"id":#{root.id}})))
+        deleted["notes"].as_a.map(&.["id"].as_i64).should eq([root.id, child.id])
+        deleted["notes"][0].as_h.has_key?("body").should be_false
+        deleted.as_h.has_key?("blocks").should be_false
+
+        Burl::Deleted.deleted?(notes, root.id).should be_true
+        Burl::Deleted.deleted?(notes, child.id).should be_true
+        notes.find(child.id).not_nil!.body.should eq("more")
+      end
+    end
+
+    it "puts the note back where it was with restore's id, editable" do
+      with_tools do |tools, notes|
+        parent = notes.create(nil, "Parent")
+        note = notes.create(parent.id, "Note", body: "text")
+        deleted = JSON.parse(tools.call("burl_note_delete", args(%({"id":#{note.id}}))))
+
+        restored = JSON.parse(tools.call("burl_note_restore", deleted["restore"]))
+        restored["restored"].should eq(1)
+        restored["parent_id"].should eq(parent.id)
+        notes.find(note.id).not_nil!.parent_id.should eq(parent.id)
+        notes.find(note.id).not_nil!.archived?.should be_false
+        tools.call("burl_note_append", args(%({"id":#{note.id},"text":"again"})))
+      end
+    end
+
+    it "restores from the notes array passed straight back, as the old description said" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Note", body: "text")
+        deleted = JSON.parse(tools.call("burl_note_delete", args(%({"id":#{note.id}}))))
+
+        tools.call("burl_note_restore", JSON.parse(%({"notes":#{deleted["notes"].to_json}})))
+        Burl::Deleted.deleted?(notes, note.id).should be_false
+        notes.find(note.id).not_nil!.body.should eq("text")
+      end
+    end
+
+    it "restores nothing from a body-less payload once Deleted was emptied" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Note", body: "text")
+        deleted = JSON.parse(tools.call("burl_note_delete", args(%({"id":#{note.id}}))))
+        Burl::Deleted.empty!(notes)
+
+        expect_raises(Burl::MCP::Tools::ToolFailure, /Deleted was emptied/) do
+          tools.call("burl_note_restore", JSON.parse(%({"notes":#{deleted["notes"].to_json}})))
+        end
+        notes.find(note.id).should be_nil
+      end
+    end
+
+    it "refuses to delete a note already in Deleted, saying only a person does" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Note")
+        tools.call("burl_note_delete", args(%({"id":#{note.id}})))
+
+        expect_raises(Burl::MCP::Tools::ToolFailure, /is in Deleted.*only a person/) do
+          tools.call("burl_note_delete", args(%({"id":#{note.id}})))
+        end
+        notes.find(note.id).should_not be_nil
+      end
+    end
+
+    it "refuses to delete the Deleted section" do
+      with_tools do |tools, notes|
+        note = notes.create(nil, "Note")
+        tools.call("burl_note_delete", args(%({"id":#{note.id}})))
+        section = notes.resolve_stable_id(Burl::Deleted::SECTION_STABLE_ID).not_nil!
+
+        expect_raises(Burl::MCP::Tools::ToolFailure, /Only a person empties it/) do
+          tools.call("burl_note_delete", args(%({"id":#{section}})))
+        end
+        notes.find(section).should_not be_nil
+        notes.find(note.id).should_not be_nil
+      end
+    end
+
+    it "refuses to restore a note below the top of Deleted" do
+      with_tools do |tools, notes|
+        root = notes.create(nil, "Root")
+        child = notes.create(root.id, "Child")
+        tools.call("burl_note_delete", args(%({"id":#{root.id}})))
+
+        expect_raises(Burl::MCP::Tools::ToolFailure, /not at the top of Deleted/) do
+          tools.call("burl_note_restore", args(%({"id":#{child.id}})))
+        end
       end
     end
   end
@@ -8305,7 +8407,7 @@ describe Burl::MCP::Tools do
         Burl::Archive.archive!(notes, target.id)
         notes.find(target.id).not_nil!.archived?.should be_true
         doomed = notes.create(nil, "Doomed")
-        deleted = JSON.parse(tools.call("burl_note_delete", args(%({"id":#{doomed.id}}))))
+        deleted = JSON.parse(tools.spec_legacy_delete(doomed.id))
 
         id = target.id
         refused = [] of String

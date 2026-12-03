@@ -470,6 +470,18 @@ module Burl
       # cached list would show whichever note was selected the first time
       # the menu was ever opened.
       private def context_menu_entries : Array(RaylibWidgets::PopupMenu::Entry)
+        entries = context_menu_fixed_entries
+        note = @tree.selected_row.try(&.item)
+        return entries unless note
+        # The Deleted section's rows (app_delete_guard.cr): Restore first
+        # on a note at its top, and Empty Deleted above Delete on the
+        # section itself.
+        entries.unshift(RaylibWidgets::PopupMenu::Entry.new(DeletedWords::RESTORE, "restore-deleted")) if restorable?(note)
+        entries.insert(entries.size - 1, RaylibWidgets::PopupMenu::Entry.new(DeletedWords::EMPTY, "empty-deleted")) if Burl::Deleted.section?(note)
+        entries
+      end
+
+      private def context_menu_fixed_entries : Array(RaylibWidgets::PopupMenu::Entry)
         CONTEXT_MENU_ENTRIES.compact_map do |entry|
           # #374's `View:` row, and **only for a todotxt note**. A view
           # is a rendering of *tasks* -- `#matrix_view?` and

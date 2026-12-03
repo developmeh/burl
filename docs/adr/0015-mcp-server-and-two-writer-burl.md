@@ -139,6 +139,12 @@ so `burl_note_restore` can put them back — the same capture-then-restore
 shape `EditController#delete_selected` uses, exposed rather than
 reimplemented, because there is no undo stack on this side of the app.
 
+**Amended by [ADR-0065](0065-burl-mcp-delete-moves-a-note-into-deleted-and-only-a-person-deletes-for-good.md)
+(2026-12-02):** `burl_note_delete` now moves the note into the Deleted
+section and answers `restore: {"id": ...}`, without bodies; the payload
+described here is what an older server answers, and `burl_note_restore`
+still takes it.
+
 ### Two writers, one file
 
 Three changes in `Burl::Database`, and they stand or fall together:

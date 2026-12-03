@@ -45,6 +45,43 @@ class Burl::UI::App
     dispatch_context_menu_action(action)
   end
 
+  # Selects a note whose row may be under a collapsed parent, such as the
+  # Deleted section, by opening the parents first. `#spec_select!` alone
+  # leaves the selection where it was for a row that is not drawn.
+  def spec_reveal_select!(id : Int64) : Nil
+    @tree.reveal(id)
+    @tree.select_item(id)
+  end
+
+  # The actions of the context menu as it would open on the selection.
+  def spec_context_menu_actions : Array(String)
+    context_menu_entries.map(&.action)
+  end
+
+  # The footer's status line, or nil.
+  def spec_status : String?
+    link_status_text
+  end
+
+  # The saved views the band draws from.
+  def spec_view_note_ids : Array(Int64)
+    @view_notes.map(&.id)
+  end
+
+  # The notes the tree holds, drawn or under a collapsed parent.
+  def spec_tree_ids : Array(Int64)
+    @tree.items.map(&.id)
+  end
+
+  # The notes drawn as rows, in order: what a person can see in the tree.
+  def spec_row_ids : Array(Int64)
+    @tree.visible_rows.map(&.item.id)
+  end
+
+  def spec_undo! : Nil
+    @ctl.undo
+  end
+
   # A view's `x`, as `#handle_views_band_click` runs it once its hit test
   # has found the zone, which needs a window.
   def spec_views_x!(id : Int64) : Nil

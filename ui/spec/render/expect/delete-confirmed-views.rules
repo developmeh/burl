@@ -1,6 +1,10 @@
-# Enter on a view's delete question deletes the view, and the band goes
-# with it (plan 285 DELETEGUARD).
+# Enter on a view's delete question moves the view into Deleted, and
+# the band goes with it (plan 285 DELETEGUARD).
 mode Tree
-rows 1
+rows 2
+# The view went into Deleted, collapsed: a row there like any deleted note.
+row 0 title Welcome
+row 1 title Deleted
+row 1 count 1
 delete_armed none
 views none

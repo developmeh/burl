@@ -45,7 +45,7 @@ describe "burl_help" do
     with_tools do |tools, _notes|
       editing = tools.call("burl_help", JSON.parse(%({"topic":"editing"})))
       ["`body` with a `base` is rejected", "force: true", "keeps it", "burl_note_replace_lines", "write_conflicts",
-       "deliberately large"].each { |needle| editing.should contain(needle) }
+       "the arguments that"].each { |needle| editing.should contain(needle) }
       notebook = tools.call("burl_help", JSON.parse(%({"topic":"notebook"})))
       ["burl://note/<stable_id>#<line stable_id>", "entire subtree", "burl_attachment_delete", "plain ASCII"].each { |needle| notebook.should contain(needle) }
     end

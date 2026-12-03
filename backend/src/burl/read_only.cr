@@ -197,14 +197,19 @@ module Burl
     # ancestors rather than trusting one of the two marks, because
     # `archived = 1` does not imply "inside the section" and the section
     # itself is not archived (`Archive.archive!`'s header).
+    #
+    # The Deleted section counts as inside too (`Burl::Deleted`): its notes
+    # are flagged, a live note may not be moved or created under it, and a
+    # drain settling the flag by place (`Archive.misplaced`) keeps them
+    # flagged rather than making them editable.
     def self.inside_archive?(conn : DB::Connection | DB::Database, id : Int64) : Bool
-      conn.query_one(<<-SQL, id, Archive::SECTION_STABLE_ID, as: Int64) > 0
+      conn.query_one(<<-SQL, id, Archive::SECTION_STABLE_ID, Deleted::SECTION_STABLE_ID, as: Int64) > 0
         WITH RECURSIVE up(id, parent_id, archived, stable_id) AS (
           SELECT id, parent_id, archived, stable_id FROM notes WHERE id = ?
           UNION ALL
           SELECT n.id, n.parent_id, n.archived, n.stable_id FROM notes n JOIN up ON n.id = up.parent_id
         )
-        SELECT count(*) FROM up WHERE archived = 1 OR stable_id = ?
+        SELECT count(*) FROM up WHERE archived = 1 OR stable_id = ? OR stable_id = ?
         SQL
     end
   end

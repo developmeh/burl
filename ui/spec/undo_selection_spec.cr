@@ -49,7 +49,7 @@ describe "undoing a create (plan 285, Paul 2026-10-14)" do
 
         app.us_selected.should eq(b.id)
         app.spec_step("delete")
-        notes.find(b.id).should be_nil
+        Burl::Deleted.deleted?(notes, b.id).should be_true
         notes.find(a.id).should_not be_nil
         notes.find(c.id).should_not be_nil
       end

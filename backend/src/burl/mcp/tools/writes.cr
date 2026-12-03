@@ -668,57 +668,54 @@ module Burl
         arg_given?(args, "extension")
       end
 
+      # Moves the note and its subtree into Deleted (ADR-0065, plan 285
+      # DELETEGUARD D3), the same `Deleted.trash!` burl-ui's Delete calls.
+      # The notes stay in the file, so the answer carries no bodies and no
+      # blocks: `restore` is the whole undo, `{"id": ...}` for
+      # `burl_note_restore`. `notes` is kept, root first and without
+      # bodies, so a caller following the old description -- pass the
+      # array straight back -- still restores (`#note_restore`).
+      #
+      # An agent never deletes for good. A note already in Deleted is
+      # refused before dispatch (`#refuse_if_archived`); the section
+      # itself is refused here, by `Deleted.trash!`'s own check.
       private def note_delete(args : JSON::Any) : String
         id = arg_i64(args, "id")
         note = fetch(id)
-
-        # Captured before the delete, root first, exactly as
-        # `EditController#delete_selected` does it — and returned to the
-        # caller, because on this side of the app there is no undo stack
-        # to put it on. The payload *is* the undo, and
-        # `burl_note_restore` takes it back verbatim.
-        #
-        # Root-first order matters on the way back in: `restore`
-        # reinserts by explicit id, and a child whose parent is not there
-        # yet fails the schema's foreign key.
-        captured = [note] + @notes.subtree(id, UNBOUNDED_DEPTH)
-        # The blocks the cascade takes with them (ADR-0016 part 3, ticket
-        # #40). Same argument as `stable_id` in `#write_note`, one level
-        # down: a note's blocks carry the identities its content hash is
-        # built from, so a restore that re-split the body would give the
-        # text back under a thousand new block ids and every peer would
-        # read that as a thousand deletions and a thousand creations. The
-        # payload is the only undo on this side, so the payload has to
-        # carry them.
-        blocks = @notes.subtree_blocks(id)
-        @notes.delete(id)
+        if Deleted.section?(note)
+          raise ToolFailure.new("note #{id} is the Deleted section. Only a person empties it, " \
+                                "in burl; nothing was written.")
+        end
+        moved = [note] + @notes.subtree(id, UNBOUNDED_DEPTH)
+        Deleted.trash!(@notes, id)
 
         JSON.build do |json|
           json.object do
-            json.field "deleted", captured.size
+            json.field "deleted", moved.size
+            json.field "id", id
             json.field "notes" do
-              json.array { captured.each { |n| write_note(json, n, body: true) } }
+              json.array { moved.each { |n| write_note(json, n, body: false) } }
             end
-            json.field "blocks" do
-              json.array do
-                blocks.each do |block|
-                  json.object do
-                    json.field "note_id", block.note_id
-                    json.field "stable_id", block.stable_id
-                    json.field "ordinal", block.ordinal
-                    json.field "text", block.text
-                    json.field "rich_spans", block.rich_spans
-                  end
-                end
-              end
-            end
+            json.field "restore" { json.object { json.field "id", id } }
           end
         end
       end
 
+      # Undoes a delete. `id` names a note at the top of Deleted, which
+      # `Deleted.restore!` puts back where it was (ADR-0065). A `notes`
+      # payload whose first row is such a note is the same undo in the
+      # old shape. Any other payload is one from before Deleted, whose
+      # rows were really removed, and is reinserted as it always was.
       private def note_restore(args : JSON::Any) : String
+        if id = restore_target(args)
+          return restore_from_deleted(id)
+        end
         rows = args["notes"]?.try(&.as_a?)
-        raise ToolFailure.new("Missing required argument: notes (an array)") unless rows
+        raise ToolFailure.new("Missing required argument: id, or notes (an array)") unless rows
+        if rows.any? { |row| row.as_h?.try { |h| !h.has_key?("body") } }
+          raise ToolFailure.new("these notes were moved into Deleted and are no longer there: " \
+                                "Deleted was emptied, or they were moved out. Nothing was restored.")
+        end
 
         # Blocks are grouped by the note they belong to, and their absence
         # is tolerated for the reason `#note_from`'s fallbacks are: this
@@ -757,6 +754,35 @@ module Burl
             json.field "notes" do
               json.array { restored.each { |n| write_note(json, n, body: false) } }
             end
+          end
+        end
+      end
+
+      # The note `#note_restore` takes out of Deleted, or nil for a
+      # payload to reinsert: `id` when given, else the payload's root
+      # when that row is still in the file at the top of Deleted.
+      private def restore_target(args : JSON::Any) : Int64?
+        return arg_i64(args, "id") if arg_given?(args, "id")
+        root = args["notes"]?.try(&.as_a?).try(&.first?).try(&.as_h?) || return nil
+        id = root["id"]?.try(&.as_i64?) || return nil
+        note = @notes.find(id) || return nil
+        section = @notes.resolve_stable_id(Deleted::SECTION_STABLE_ID)
+        section && note.parent_id == section ? id : nil
+      end
+
+      private def restore_from_deleted(id : Int64) : String
+        fetch(id)
+        restored = begin
+          Deleted.restore!(@notes, id)
+        rescue ex : Deleted::Error
+          raise ToolFailure.new("#{ex.message}: burl_note_restore puts back a note at the " \
+                                "top of Deleted. Nothing was restored.")
+        end
+        JSON.build do |json|
+          json.object do
+            json.field "restored", 1 + @notes.subtree(id, UNBOUNDED_DEPTH).size
+            json.field "id", id
+            json.field "parent_id", restored.parent_id
           end
         end
       end

@@ -133,6 +133,11 @@ GL_CASES = {
     notes.archive_section!
     nil
   },
+  "deleted_section!" => ->(notes : Burl::Notes) {
+    notes.create(nil, "B", body: "Waits for [[#{Burl::Deleted::SECTION_TITLE}]].")
+    notes.deleted_section!
+    nil
+  },
   "unbind!" => ->(notes : Burl::Notes) {
     # Undo of a rename: the rename bound B's link to X, and the undo
     # renames back and unbinds, so nothing called C remains to resolve.

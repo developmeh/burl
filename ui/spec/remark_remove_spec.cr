@@ -22,10 +22,6 @@ class Burl::UI::App
     remark_undo_label(remark_id)
   end
 
-  def spec_status : String?
-    link_status_text
-  end
-
   def spec_say_status!(text : String) : Nil
     say_status!(text)
   end

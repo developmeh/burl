@@ -1,0 +1,8 @@
+# Restore on a view in Deleted puts it back in the band, and the tree no
+# longer holds it (plan 285 DELETEGUARD D2). Deleted is empty again, so its
+# row goes (REVIEW 2078 Q3), and the footer says "restored to Views" (Q5).
+mode Tree
+rows 1
+row 0 title Welcome
+delete_armed none
+views > Second root note

@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "../src/burl/mcp"
+require "./support/legacy_delete"
 
 # A live note moved or restored into the Archive is refused, as creating
 # one there is (Paul, plan 280, 2026-10-31: "Refuse it"). Archiving a
@@ -172,7 +173,7 @@ describe "plan 280: a live note restored into the Archive" do
       notes.archive_section!
       folder = notes.create(nil, "Folder")
       gone = notes.create(folder.id, "Gone", body: "gone")
-      payload = tools.call("burl_note_delete", JSON.parse(%({"id":#{gone.id}})))
+      payload = tools.spec_legacy_delete(gone.id)
       Burl::Archive.archive!(notes, folder.id)
 
       expect_raises(Exception, /restored inside the Archive/) do
@@ -192,8 +193,8 @@ describe "plan 280: a live note restored into the Archive" do
       outside = notes.create(nil, "Outside")
       folder = notes.create(nil, "Folder")
       inside = notes.create(folder.id, "Inside")
-      first = JSON.parse(tools.call("burl_note_delete", JSON.parse(%({"id":#{outside.id}}))))
-      second = JSON.parse(tools.call("burl_note_delete", JSON.parse(%({"id":#{inside.id}}))))
+      first = JSON.parse(tools.spec_legacy_delete(outside.id))
+      second = JSON.parse(tools.spec_legacy_delete(inside.id))
       Burl::Archive.archive!(notes, folder.id)
       payload = {
         "notes"  => first["notes"].as_a + second["notes"].as_a,

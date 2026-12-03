@@ -144,10 +144,9 @@ module Burl
           `hash`, so a rename does not hand you a `base` for a following
           body write — read the note again for that. The task tools carry
           `merge` but no `hash`. `burl_note_delete` and
-          `burl_note_restore` have their own shapes, and delete's is the
-          one answer here that is deliberately large: it carries the whole
-          deleted subtree because that payload is the only undo on this
-          side.
+          `burl_note_restore` have their own shapes: delete answers the
+          moved notes without bodies, and `restore`, the arguments that
+          undo it.
 
           burl_note_set_body, in full:
 

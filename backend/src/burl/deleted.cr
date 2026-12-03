@@ -1,0 +1,196 @@
+module Burl
+  # The root `Deleted` section (plan 285 DELETEGUARD; Paul's answers on
+  # REVIEW 2060): a deleted note goes here whole, children, attachments,
+  # guidance and history with it, and stays until the section is emptied.
+  #
+  # It is the Archive section's model (`Burl::Archive`): a root note found
+  # by a well-known `stable_id`, so two files' sections drain as one, and
+  # notes under it carry the `archived` flag, so search, the bell, tasks,
+  # Updates, the phone views and `ReadOnly` hide them and refuse edits to
+  # them with no change of their own. `ReadOnly.inside_archive?` counts
+  # this section as inside, which is what keeps a drain's
+  # `Archive.misplaced` from clearing the flag.
+  #
+  # Whether the flag stays shared with Archive is on REVIEW 2078. Every
+  # question "is this note deleted" goes through `.deleted?` and every
+  # flag write through `.trash!` and `.untrash!`, so a column of its own
+  # would change this file and the predicate above, not the callers.
+  module Deleted
+    # Not a value `Notes.new_stable_id` can produce (a UUIDv7 never starts
+    # with 24 zero digits), on `Archive::SECTION_STABLE_ID`'s pattern;
+    # `0de1e7ed` is "deleted" spelled in hex.
+    SECTION_STABLE_ID = "0000000000000000000000000de1e7ed"
+    SECTION_TITLE     = "Deleted"
+
+    class Error < Exception
+    end
+
+    # What `.trash!` changed, and all `.untrash!` needs to undo it: where
+    # the note was, and the notes whose flag the trash set. A note that
+    # was archived before keeps its flag through both.
+    record Trashed, id : Int64, parent_id : Int64?, sort_key : String, flagged : Array(Int64)
+
+    def self.section?(note : Note) : Bool
+      note.stable_id == SECTION_STABLE_ID
+    end
+
+    # Whether `id` is in Deleted: under the section, at any depth. The
+    # section itself is not deleted. Position decides, not the flag,
+    # because an archived note is flagged too.
+    def self.deleted?(notes : Notes, id : Int64) : Bool
+      note = notes.find(id)
+      return false unless note
+      return false if section?(note)
+      notes.ancestors(id).any? { |a| section?(a) }
+    end
+
+    # Moves `id` and its subtree into Deleted and flags them, after naming
+    # a history point for the tree as it was, as `Notes#delete` does
+    # (ADR-0026). The reason is the same `delete <stable_id>` so a restore
+    # finds the note's old place the same way for either. Nothing is
+    # squashed: the note keeps its history until it is deleted for good.
+    #
+    # A note that is already in Deleted is refused: deleting it again is
+    # for good, and that is `.purge!`, which the caller asks for by name.
+    #
+    # No `WriteTransaction.waiting`, unlike `Archive.archive!`: burl-ui's
+    # Delete refuses at once on a busy notebook, as it did when it deleted
+    # outright (`busy_writes_spec.cr`). The history point is its own
+    # window before the move, so a move refused after it leaves a named
+    # point and nothing else, as `Notes#delete` does.
+    def self.trash!(notes : Notes, id : Int64) : Trashed
+      Trace.tracer.span("burl.notes.trash", parent: Trace.parent) do |span|
+        note = notes.find(id) || raise Error.new("no note #{id} to delete")
+        span.attributes["burl.note.stable_id"] = note.stable_id
+        span.attributes["burl.note.old_parent_id"] = note.parent_id.to_s
+        raise Error.new("the Deleted section cannot be deleted into itself") if section?(note)
+        raise Error.new(%("#{note.title}" is already in Deleted)) if deleted?(notes, id)
+        section = notes.deleted_section!
+        notes.merkle.retain!("delete #{note.stable_id}")
+        flagged = [] of Int64
+        notes.atomically do
+          # An archived note is moved as a live one: `ReadOnly` refuses an
+          # archived note's move into a read-only section, and
+          # `#archive_into!` sets the flag again on arrival.
+          notes.set_archived(id, false) if note.archived?
+          notes.archive_into!(id, section.id, notes.next_sort_key(section.id))
+          flagged << id unless note.archived?
+          flagged.concat(notes.archive_descendants!(id).map(&.id))
+        end
+        Trashed.new(id, note.parent_id, note.sort_key, flagged)
+      end
+    end
+
+    # Undoes `.trash!`: the note back where it was, and the flag off the
+    # notes the trash flagged. A note that was archived goes back into the
+    # Archive flagged, the same way it left.
+    def self.untrash!(notes : Notes, trashed : Trashed) : Nil
+      notes.atomically do
+        trashed.flagged.each { |f| notes.set_archived(f, false) }
+        note = notes.find(trashed.id) || raise Error.new("no note #{trashed.id} to restore")
+        place!(notes, trashed.id, note.archived?, trashed.parent_id, trashed.sort_key)
+      end
+    end
+
+    # Where `.restore!` put a note: its parent, or nil for the top of the
+    # tree.
+    record Restored, id : Int64, parent_id : Int64?, parent_title : String?
+
+    # Restore, from a later session than the delete: a note at the top of
+    # Deleted goes back to the parent it had, read from the `delete
+    # <stable_id>` history point `.trash!` named. When that point has been
+    # pruned, or the old parent is gone or itself deleted, the note goes
+    # to the top of the tree. Its subtree is editable again, unless it is
+    # going back into the Archive, where it stays archived.
+    def self.restore!(notes : Notes, id : Int64) : Restored
+      note = notes.find(id) || raise Error.new("no note #{id} to restore")
+      section_id = notes.resolve_stable_id(SECTION_STABLE_ID)
+      raise Error.new(%("#{note.title}" is not at the top of Deleted)) unless section_id && note.parent_id == section_id
+      parent_id, sort_key = restore_place(notes, note.stable_id)
+      into_archive = parent_id ? in_archive?(notes, parent_id) : false
+      notes.atomically do
+        flagged = into_archive ? [id] : [id] + notes.subtree(id, Int32::MAX).select(&.archived?).map(&.id)
+        flagged.each { |f| notes.set_archived(f, false) }
+        place!(notes, id, into_archive, parent_id, sort_key)
+      end
+      Restored.new(id, parent_id, parent_id.try { |p| notes.find(p).try(&.title) })
+    end
+
+    # Whether `id` is the Archive section, archived, or under the section:
+    # `ReadOnly.inside_archive?`'s question, through `Notes`.
+    private def self.in_archive?(notes : Notes, id : Int64) : Bool
+      note = notes.find(id)
+      return false unless note
+      note.archived? || Archive.section?(note) || notes.ancestors(id).any? { |a| Archive.section?(a) }
+    end
+
+    # The parent and sort key a restore puts the note at. The old place
+    # when the history point still names it and its parent is live;
+    # otherwise the end of the top level.
+    private def self.restore_place(notes : Notes, stable_id : String) : {Int64?, String}
+      if old = old_place(notes, stable_id)
+        parent_sid, sort_key = old
+        return {nil, sort_key} unless parent_sid
+        parent_id = notes.resolve_stable_id(parent_sid)
+        return {parent_id, sort_key} if parent_id && !deleted?(notes, parent_id)
+      end
+      {nil, notes.next_sort_key(nil)}
+    end
+
+    # The note's parent stable_id and sort key in the newest `delete
+    # <stable_id>` history point, found by walking that point's tree, or
+    # nil when no such point is kept.
+    def self.old_place(notes : Notes, stable_id : String) : {String?, String}?
+      root = notes.merkle.roots("history").find { |r| r.reason == "delete #{stable_id}" }
+      return nil unless root
+      stack = notes.merkle.root_children(root.hash).dup
+      while hash = stack.pop?
+        object = notes.merkle.note_object?(hash) || next
+        return {object.parent_stable_id, object.sort_key} if object.stable_id == stable_id
+        stack.concat(object.children)
+      end
+      nil
+    end
+
+    # Moves `id` to `parent_id`. A note going into the Archive is moved as
+    # a live one and flagged on arrival, as `.trash!` does; the caller has
+    # cleared its flag first.
+    private def self.place!(notes : Notes, id : Int64, into_archive : Bool, parent_id : Int64?, sort_key : String) : Nil
+      if into_archive && parent_id
+        notes.set_archived(id, false)
+        notes.archive_into!(id, parent_id, sort_key)
+      else
+        notes.move(id, parent_id, sort_key)
+      end
+    end
+
+    # Deletes a note in Deleted for good, its subtree with it, through
+    # `Notes#delete`. Refused for a note outside Deleted, so no caller
+    # reaches a permanent delete without the note having been trashed.
+    def self.purge!(notes : Notes, id : Int64) : Nil
+      raise Error.new("note #{id} is not in Deleted") unless deleted?(notes, id)
+      notes.delete(id)
+    end
+
+    # Deletes everything in Deleted for good and returns how many notes
+    # went, subtrees counted. The section stays.
+    def self.empty!(notes : Notes) : Int32
+      section_id = notes.resolve_stable_id(SECTION_STABLE_ID)
+      return 0 unless section_id
+      gone = 0
+      notes.children(section_id).each do |top|
+        gone += 1 + notes.subtree(top.id, Int32::MAX).size
+        notes.delete(top.id)
+      end
+      gone
+    end
+
+    # How many deletes the section holds: its direct children, which is
+    # what `Archive (n)` counts for its own section.
+    def self.count(notes : Notes) : Int32
+      section_id = notes.resolve_stable_id(SECTION_STABLE_ID)
+      return 0 unless section_id
+      notes.children(section_id).size
+    end
+  end
+end

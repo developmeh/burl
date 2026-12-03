@@ -117,9 +117,14 @@ module Burl
           `stable_id`, never the integer `id`, which means nothing in
           another copy of the notebook.
 
-          Deleting a note deletes its entire subtree. `burl_note_delete`
-          returns every deleted row so `burl_note_restore` can put them
-          back — that returned payload is the only undo on this side.
+          Deleting a note moves it and its entire subtree into the Deleted
+          section, read-only, until the person empties it in burl.
+          `burl_note_restore` with the note's `id` puts it back where it
+          was. An agent never deletes for good. A `notes` and `blocks` payload from
+          an older burl_note_delete, whose rows were really removed, is
+          reinserted with its ids, parents, bodies and styling; without
+          `blocks` the lines come back with new identities, and a live note
+          whose parent was archived since is rejected, restoring nothing.
 
           Notes can also carry attached files, which appear in no body and
           in no other tool: `burl_attachment_list` is the only way to see

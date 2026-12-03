@@ -1,6 +1,7 @@
 require "json"
 require "./notes"
 require "./archive"
+require "./deleted"
 
 module Burl
   # burl's primitives, one declaration each (plan 430, slice 0).

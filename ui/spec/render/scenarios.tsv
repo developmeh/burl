@@ -159,12 +159,16 @@ row-deleted	expand-all,down,delete
 # is here: the Delete row, the context menu's last row (Delete) and a
 # view's `x`, whose seed makes the demo's "Second root note", which
 # carries its two attachments, a saved view.
+# The last two follow the view into Deleted, where it is a row like any
+# deleted note, and Restore puts it back in the band.
 delete-armed	expand-all,down,down,delete
 delete-confirmed	expand-all,down,down,delete,delete-confirm
 delete-kept	expand-all,down,down,delete,escape,delete-confirm
 delete-armed-menu	expand-all,right-click:120:60,popup-up,popup-enter
 delete-armed-views	click:370:15
 delete-confirmed-views	click:370:15,delete-confirm
+delete-view-in-deleted	click:370:15,delete-confirm,down,right,down
+delete-view-restored	click:370:15,delete-confirm,down,right,down,restore-deleted
 indented	expand-all,down,down,indent
 edit-undone	expand-all,down,create-sibling,escape,undo
 renaming	expand-all,down,rename

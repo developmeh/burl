@@ -321,7 +321,7 @@ module Burl
 
         To hand over a note, give `burl://note/<stable_id>` (`burl_note_read` returns it
         as `link`); for one line, `burl://note/<stable_id>#<line stable_id>`:
-        never the integer `id`. Deleting a note deletes its subtree. Write plain ASCII: no emoji,
+        never the integer `id`. Deleting moves a subtree to Deleted. Write plain ASCII: no emoji,
         and `-` or `--` for dashes.
 
         `burl_help` has the rest, by topic: editing, tasks, task-writes, search, notebook, tool-details, reading.
