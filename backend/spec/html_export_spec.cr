@@ -820,3 +820,30 @@ describe "Burl::Database#export_html" do
     end
   end
 end
+
+# The phone redraws one page after an answer without writing the whole
+# notebook again (`PhoneEngine#page`). Every other page keeps what it
+# said, even when its note changed since, until the next whole publish.
+describe "Burl::Database#republish_html_page" do
+  it "writes the one note's page again and leaves every other page as it was" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      one = notes.create(nil, "One", body: "first text")
+      two = notes.create(nil, "Two", body: "second text")
+      db.save
+      with_scratch_path(".site") do |dir|
+        db.export_html(dir, answerable: true)
+        notes.set_body(one.id, "first text, edited")
+        notes.set_body(two.id, "second text, edited")
+        db.save
+        db.republish_html_page(dir, one.id)
+        page = ->(id : Int64) do
+          File.read(File.join(dir, Burl::HtmlExport::NOTES_DIR, Burl::HtmlExport.filename_for(notes.find(id).not_nil!)))
+        end
+        page.call(one.id).should contain("first text, edited")
+        page.call(two.id).should contain("second text")
+        page.call(two.id).should_not contain("second text, edited")
+      end
+    end
+  end
+end

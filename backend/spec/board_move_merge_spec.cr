@@ -248,6 +248,30 @@ describe "a headings board rearranged on two copies (plan 1009, BOARD-MOVE-MERGE
       body.index("- [ ] hotfix").not_nil!.should be < body.index("### Doing").not_nil!
     end
   end
+
+  # The same add, with a lane dragged on the copy too, so both copies
+  # rearranged and the board tier places the copy's new card. The line
+  # above it on the copy is now in Done, so the card goes after the
+  # nearest line above it that is still in its own lane.
+  it "keeps a card added under Todo on the copy, which also dragged a lane, when home moved the card above it to Done" do
+    bmm_fork do |home, cp|
+      bmm_copy(cp) do |c, b|
+        bmm_doing_first(c, b)
+        id = bmm_id(c)
+        lines = b.of(id)
+        at = lines.index! { |x| x.text == TABLES }
+        b.insert(id, "- [ ] hotfix", after: lines[at].ordinal, before: lines[at + 1].ordinal)
+      end
+      bmm_move(home, Burl::Blocks.new(home.db), [TABLES], FORK)
+      home.save
+      home.import_from!(cp).conflict_count.should eq(0)
+      body = bmm_body(home)
+      # The fixture fired: the copy's lane drag is kept.
+      body.index("### Doing").not_nil!.should be < body.index("### Todo").not_nil!
+      body.should contain("#{CUT}\n- [ ] hotfix\n")
+      body.should contain("#{FORK}\n#{TABLES}\n")
+    end
+  end
 end
 
 # The HC5 conflict through the resolver. The row is on the card's line

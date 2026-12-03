@@ -371,6 +371,35 @@ describe "a whole-notebook pull by diff" do
       end
     end
   end
+
+  # A pin home keeps for a copy it published is carried in the pulled file
+  # when the desk holds its tree, and the pull's record names it, so the
+  # drain can find its base. The merge then adopts home's history rows the
+  # record names, and never a pin: home's pins are the bases of home's own
+  # copies.
+  it "adopts home's named history after the merge, and none of home's pins" do
+    st_pair do |home, desk|
+      with_scratch_path { |copy| home.publish_copy_to(copy) }
+      pins = home.merkle.roots.select { |r| r.kind == "pin" }.map(&.name)
+      st_append(home, "Log", "home edit")
+      with_scratch_path do |dest|
+        tree = st_pull(home, desk, dest)
+        pulled = Burl::Database.open(dest)
+        begin
+          recorded = Burl::SyncExchange.recorded_roots(pulled, Burl::SyncExchange::PULL_PEER, Burl::SyncExchange::PULLED_SCOPE)
+        ensure
+          pulled.close
+        end
+        # The fixture fired: home has a pin, and the pull's record names it.
+        pins.should_not be_empty
+        (recorded & pins.to_set).should_not be_empty
+        st_merge(desk, dest)
+        names = desk.merkle.roots.map(&.name).to_set
+        tree.roots.each { |row| names.should contain(row.name) }
+        (names & pins.to_set).should be_empty
+      end
+    end
+  end
 end
 
 # One column of one identity table in what home sent.

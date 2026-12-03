@@ -2011,6 +2011,43 @@ describe Burl::Serve do
       end
     end
 
+    # A 206 places its bytes by `bytes FIRST-LAST/TOTAL`. A `*` total is
+    # legal only on a 416, so a resume answered with one is refused. The
+    # same answer with the total is the control that the fake host is
+    # believed.
+    it "refuses a resume whose Content-Range has no total" do
+      with_host do |_db, host, gate|
+        whole = HTTP::Client.get("#{host.base_url}/burl",
+          headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code})
+        bytes = whole.body.to_slice
+        half = bytes.size // 2
+        rest = bytes[half, bytes.size - half]
+        {bytes.size.to_s, "*"}.each do |total|
+          head = String.build do |io|
+            io << "HTTP/1.1 206 Partial Content\r\nContent-Length: #{rest.size}\r\n"
+            io << "Content-Range: bytes #{half}-#{bytes.size - 1}/#{total}\r\n"
+            io << "ETag: #{whole.headers["ETag"]}\r\n"
+            io << Burl::Serve::Host::DIGEST_HEADER << ": "
+            io << whole.headers[Burl::Serve::Host::DIGEST_HEADER] << "\r\n\r\n"
+          end
+          with_fetch_path do |path|
+            partial = Burl::Serve::Client.partial_path(path)
+            File.write(partial, bytes[0, half])
+            File.write("#{partial}.meta", {"etag" => whole.headers["ETag"], "length" => bytes.size}.to_json)
+            with_raw_host(head, rest) do |url|
+              if total == "*"
+                expect_raises(Burl::Serve::Client::Corrupt, /no usable Content-Range/) do
+                  Burl::Serve::Client.fetch(url, gate.code, path)
+                end
+              else
+                Burl::Serve::Client.fetch(url, gate.code, path).resumed_from.should eq(half)
+              end
+            end
+          end
+        end
+      end
+    end
+
     it "leaves an earlier partial alone when the host simply says no" do
       # A 401 is evidence about this attempt and none at all about bytes
       # a previous one already verified the length of.
