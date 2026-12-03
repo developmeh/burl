@@ -305,7 +305,11 @@ module Burl
       # Plan 2052 PHONEQUEUE P3: home's pending write conflicts the drain
       # stamped with theirs' answers. A drain whose only difference is
       # these is not `nothing_to_do` either.
-      answers_stamped : Int32 = 0
+      answers_stamped : Int32 = 0,
+      # DESIGN 2085: theirs' answers to lines home had already answered
+      # differently, each now a pending write conflict here. Not
+      # `nothing_to_do` either.
+      answers_conflicted : Int32 = 0
 
     # One note a drain would touch, in the vocabulary of the tree rather
     # than of the merge — this is read by a person deciding whether to
@@ -978,13 +982,26 @@ module Burl
           end
         end
         # A "keep mine" answered on a copy changes no line, so a copy
-        # carrying only that lands here, and its answers with it (P3).
+        # carrying only that lands here, and its answers with it (P3). So
+        # does one whose keep-mine differs from an answer home already
+        # gave (DESIGN 2085): no text moved, so home's line is as it was.
         stamped = 0
-        if db.db.using_connection { |conn| WriteConflicts.stampable?(conn, source.answers) }
-          WriteTransaction.open(db.db) { |conn| stamped = WriteConflicts.stamp_answers!(conn, source.answers) }
+        conflicted = 0
+        # Read first, so a sync with nothing to write opens no window.
+        to_write = db.db.using_connection do |conn|
+          WriteConflicts.stampable?(conn, source.answers) ||
+            !WriteConflicts.plan_conflicts(conn, source.answers, WriteConflicts.home_texts(conn, source.answers)).empty?
         end
-        already = Result.new(nil, nil, 0, nothing_to_do: runs.zero? && stamped.zero?, detail: detail,
-          runs_carried: runs, answers_stamped: stamped)
+        if to_write
+          WriteTransaction.open(db.db) do |conn|
+            planned = WriteConflicts.plan_conflicts(conn, source.answers, WriteConflicts.home_texts(conn, source.answers))
+            queued = WriteConflicts.queue_conflicts!(conn, planned, nil)
+            conflicted = queued.size
+            stamped = WriteConflicts.stamp_answers!(conn, source.answers.reject { |a| queued.includes?(a.block_stable_id) })
+          end
+        end
+        already = Result.new(nil, nil, 0, nothing_to_do: runs.zero? && stamped.zero? && conflicted.zero?, detail: detail,
+          runs_carried: runs, answers_stamped: stamped, answers_conflicted: conflicted)
         note_result(span, already)
         return already
       end
@@ -992,6 +1009,7 @@ module Burl
       import_id = UUID.random.hexstring
       conflicts = [] of Conflict
       answers_stamped = 0
+      answers_conflicted = Set(String).new
       declined = [] of String
       carried_settings = 0
       carried_runs = 0
@@ -1033,6 +1051,9 @@ module Burl
             pass.byte_source = prepared.byte_source
             settled = mark_skips(conn, store, pass, source, import_id, home_live)
             titles_before = rename_before(conn, pass)
+            # Home's text on the lines theirs answered, before the pass
+            # lands theirs' edits over it (DESIGN 2085).
+            answered_texts = WriteConflicts.home_texts(conn, source.answers)
             pass.apply!
             described_notes, described_blocks = describe_pass(pass, before_notes,
               note_snapshot(conn), before_blocks, block_snapshot(conn, rewritten))
@@ -1052,6 +1073,14 @@ module Burl
             declined = pass.declined_reorders
             carried_settings = pass.settings_carried
             carried_runs = pass.runs_carried
+            # A line theirs answered differently from home's earlier
+            # answer keeps home's text and waits as a write conflict,
+            # which replaces any drain conflict the pass queued for it
+            # (DESIGN 2085). Before the rebuild and the link sync, so
+            # the merged root and the links have home's text.
+            answers_conflicted = WriteConflicts.queue_conflicts!(conn,
+              WriteConflicts.plan_conflicts(conn, source.answers, answered_texts), import_id)
+            conflicts = conflicts.reject { |c| answers_conflicted.includes?(c.block_stable_id) }
             # Before the rebuild, so the merged root this import records
             # includes the rebound text.
             rebind_renamed_referrers!(conn, titles_before)
@@ -1203,7 +1232,10 @@ module Burl
             linker.all(including_views: true).each { |note| linker.sync_links!(note.id, note.body) }
             # After the merge: a version taken on the copy is the line's
             # text by now, and its stamp lands in this same window (P3).
-            answers_stamped = WriteConflicts.stamp_answers!(conn, source.answers)
+            # A line that became a conflict above is not stamped: its
+            # new row would otherwise read as answered at once.
+            answers_stamped = WriteConflicts.stamp_answers!(conn,
+              source.answers.reject { |a| answers_conflicted.includes?(a.block_stable_id) })
             conn.exec "COMMIT"
           rescue ex
             begin
@@ -1233,7 +1265,8 @@ module Burl
         reorders_declined: declined.size, settings_carried: carried_settings,
         note_count: note_count, block_count: block_count,
         attachment_count: attachment_count, attachment_bytes: attachment_bytes,
-        runs_carried: carried_runs, answers_stamped: answers_stamped)
+        runs_carried: carried_runs, answers_stamped: answers_stamped,
+        answers_conflicted: answers_conflicted.size)
       note_result(span, result)
       result
     end
