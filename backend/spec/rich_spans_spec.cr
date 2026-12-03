@@ -193,6 +193,16 @@ describe "Burl::RichSpans.through_lines (#276)" do
     ranges(mapped, body_of(after)).should eq(["Bold"])
   end
 
+  # An offset exactly at a line's start is on that line, not at the end
+  # of the line above. Read as the line above, a run starting there
+  # would reach back over a line the other writer put between the two.
+  it "keeps a run that starts at its line's first character on that line when a line arrives above it" do
+    before = [{"a", "one"}, {"b", "Bold"}]
+    after = [{"a", "one"}, {"n", "new"}, {"b", "Bold"}]
+    mapped = Burl::RichSpans.through_lines(%([{"from":4,"to":8,"bold":true}]), before, after)
+    ranges(mapped, body_of(after)).should eq(["Bold"])
+  end
+
   # The case one contiguous diff gets wrong: changes above AND below the
   # styled line read as one change spanning it.
   it "keeps a run between two of the other writer's edits, where a whole-text diff drops it" do

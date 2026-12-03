@@ -651,6 +651,21 @@ describe Burl::Search do
   end
 
   describe ".run, the widenings" do
+    # Widenings are the way out of a search that found nothing, and appear
+    # only then: dropping the scope here would find a second hit, and is
+    # still not offered.
+    it "offers none on a search that found something" do
+      with_notes do |notes|
+        inside = notes.create(nil, "Inside", body: "sqlite lives here")
+        notes.create(nil, "Elsewhere", body: "sqlite lives here too")
+        document = Search.run(notes, Q.new(text: "sqlite", scope: [Place.new(inside.stable_id)]))
+        document.hit_count.should eq(1)
+        document.widenings.should be_empty
+        # The fixture fired: without the scope there is more to find.
+        Search.run(notes, Q.new(text: "sqlite")).hit_count.should eq(2)
+      end
+    end
+
     it "names dropping the scope when the hits are outside it" do
       with_notes do |notes|
         empty = notes.create(nil, "Empty corner", body: "nothing of interest")
