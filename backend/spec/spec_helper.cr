@@ -11,6 +11,30 @@ require "./support/store"
 # that wants to watch runs.
 Burl::WriteAudit.enabled = true
 
+# Puts the environment and `Burl::Attribution`'s process-wide writer,
+# identity and device signer back after every example. Every backend spec
+# file runs in one binary, so whatever one example sets is otherwise still
+# set in the files after it. `PhoneEngine.open` sets HOME, the XDG
+# directories, BURL_HOSTNAME and the writer for good, as it must on the
+# phone, and a file that called it without undoing all of that made 13
+# examples in identity_schema_spec and annotations_mcp_spec fail when they
+# ran after it (RESULTS 2083; `process_state_spec.cr`).
+Spec.around_each do |example|
+  env = ENV.to_h
+  process = Burl::Attribution.process
+  identity = Burl::Attribution.identity
+  device_signer = Burl::Attribution.device_signer
+  begin
+    example.run
+  ensure
+    ENV.keys.each { |var| ENV.delete(var) unless env.has_key?(var) }
+    env.each { |var, value| ENV[var] = value unless ENV[var]? == value }
+    Burl::Attribution.process = process
+    Burl::Attribution.identity = identity
+    Burl::Attribution.device_signer = device_signer
+  end
+end
+
 # Every spec gets its own throwaway `.burl` file rather than an in-memory
 # SQLite connection -- `Burl::Database.create` is what actually applies
 # schema.sql (via the raw sqlite3_exec bootstrapping path) and sets the
