@@ -1,3 +1,6 @@
 Recipe: Start the day
   Make note "{today}" under [[Journal]] from template [[Day template]] as today_note
   Move open tasks of "home" from [[Inbox]] to today_note
+
+Example: it makes today's journal note
+  Run Make note "{today}" under [[Journal]] from template [[Day template]]

@@ -123,7 +123,7 @@ Two `Verb:` blocks in one note with the same words and different kinds are claus
 A note whose format is recipe has a run bar under it.
 
 - **preview** lists what a run would change and writes nothing. It works before you accept the recipe.
-- **read and accept** has to be pressed before the first run. A recipe runs only after you accept it on this computer, and editing it asks again.
+- **read and accept** has to be pressed before the first run. A recipe runs only after you accept it on this computer, and editing it asks again. Accepting covers what runs: the recipe, the verbs written in its note, and the verb notes they call. An `Example:` block in the note only illustrates, so editing one does not ask again.
 - **step through** is a real run that pauses after each step and shows every name it has set.
 - **run** runs every step.
 
