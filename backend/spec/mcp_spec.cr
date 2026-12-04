@@ -3611,13 +3611,14 @@ describe Burl::MCP::Tools do
 
     # The caller already holds every body it restored -- it just sent
     # them -- so the answer names the notes and carries none of the text
-    # back (RESULTS 2083, writes.cr:758).
+    # back (RESULTS 2083, writes.cr:758). The rows are gone, as an older
+    # delete left them, so this is the payload path and not Deleted's.
     it "answers with the restored notes and none of their bodies" do
       with_tools do |tools, notes|
         root = notes.create(nil, "Root", body: "root text")
         notes.create(root.id, "Child", body: "child text")
 
-        deleted = JSON.parse(tools.call("burl_note_delete", args(%({"id":#{root.id}}))))
+        deleted = JSON.parse(tools.spec_legacy_delete(root.id))
         restored = JSON.parse(tools.call("burl_note_restore",
           JSON.parse(%({"notes":#{deleted["notes"].to_json}}))))
 
