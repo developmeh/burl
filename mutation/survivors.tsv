@@ -83,7 +83,8 @@ backend/src/burl/merkle.cr|EARLY_EXIT|guard|transactional|605dcbbe	backend/src/b
 backend/src/burl/merkle.cr|EARLY_EXIT|guard|advance_garbage_memo|077d61aa	backend/src/burl/merkle.cr	EARLY_EXIT	guard	advance_garbage_memo	077d61aa	both-suites	4350
 backend/src/burl/migrate.cr|BOOL_LITERAL|true|run|8a7eb5e8	backend/src/burl/migrate.cr	BOOL_LITERAL	true	run	8a7eb5e8	both-suites	787
 backend/src/burl/phone_pair.cr|EARLY_EXIT|guard|kept_at|9f50a240	backend/src/burl/phone_pair.cr	EARLY_EXIT	guard	kept_at	9f50a240	both-suites	139
-backend/src/burl/recipe/graph.cr|EARLY_EXIT|guard|reaches_cycle?|b80f7fd6	backend/src/burl/recipe/graph.cr	EARLY_EXIT	guard	reaches_cycle?	b80f7fd6	both-suites	67
+# Moved in RL2 (plan 430, dc5c38595): recorded at 9c59c4566 as backend/src/burl/recipe/graph.cr:67 (line-hash unchanged).
+burl-recipe/src/burl-recipe/graph.cr|EARLY_EXIT|guard|reaches_cycle?|b80f7fd6	burl-recipe/src/burl-recipe/graph.cr	EARLY_EXIT	guard	reaches_cycle?	b80f7fd6	both-suites	55
 # Moved in RL2 (plan 430, dc5c38595): recorded at 9c59c4566 as backend/src/burl/recipe/linter.cr:164 (line-hash c0b654b4).
 burl-recipe/src/burl-recipe/linter_steps.cr|EARLY_EXIT|guard|quoted|6cbf4fa9	burl-recipe/src/burl-recipe/linter_steps.cr	EARLY_EXIT	guard	quoted	6cbf4fa9	both-suites	115
 backend/src/burl/recipe/run_frames.cr|EARLY_EXIT|guard|step_out!|d20f6302	backend/src/burl/recipe/run_frames.cr	EARLY_EXIT	guard	step_out!	d20f6302	both-suites	64
