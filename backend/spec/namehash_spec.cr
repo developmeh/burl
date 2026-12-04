@@ -112,6 +112,39 @@ describe "ADR-0056: a large file's name is hashed" do
     end
   end
 
+  it "leaves a wider guard a newer build wrote as it is, schema and all (plan 285 F1b)" do
+    # Predicted: a guard listing a tag this build does not know is a newer
+    # build's. The open keeps its SQL and does not change the schema, where
+    # 1.80.2, comparing text alone, narrowed v39's guard (ADR-0066).
+    with_scratch_path do |path|
+      newer = Burl::Migrate::OBJECTS_KEEP_ANNOTATED.sub(
+        "'13:burl-note-v14,')", "'13:burl-note-v14,', '13:burl-note-v15,')")
+      newer.should_not eq(Burl::Migrate::OBJECTS_KEEP_ANNOTATED)
+      db = Burl::Database.create(path)
+      db.db.exec "DROP TRIGGER objects_keep_annotated"
+      db.db.exec newer
+      sql = db.db.query_one("SELECT sql FROM sqlite_schema WHERE name = 'objects_keep_annotated'", as: String)
+      cookie = db.db.scalar("PRAGMA schema_version").as(Int64)
+      db.close
+      reopened = Burl::Database.open(path)
+      begin
+        reopened.db.query_one("SELECT sql FROM sqlite_schema WHERE name = 'objects_keep_annotated'", as: String).should eq(sql)
+        reopened.db.scalar("PRAGMA schema_version").as(Int64).should eq(cookie)
+      ensure
+        reopened.close
+      end
+    end
+  end
+
+  it "compares guards by the kinds and tags they list, not by their text (plan 285 F1b)" do
+    current = Burl::Migrate::OBJECTS_KEEP_ANNOTATED
+    Burl::Migrate.guard_replaceable?(nil).should be_true
+    Burl::Migrate.guard_replaceable?(current).should be_false
+    Burl::Migrate.guard_replaceable?(current.sub("RAISE(ABORT, 'burl:", "RAISE(ABORT, 'reworded:")).should be_true
+    Burl::Migrate.guard_replaceable?(current.sub(", '13:burl-note-v14,'", "")).should be_true
+    Burl::Migrate.guard_replaceable?(current.sub("'annotation')", "'annotation', 'stamp')")).should be_false
+  end
+
   it "rebuilds a tree whose note is in the wrong pair of tags, in either direction, on open (decision 3)" do
     # Predicted: a -v9 note whose large file was detached without a rehash
     # goes back to -v7 on the next open; a -v7 note given a large file

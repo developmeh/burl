@@ -3936,9 +3936,14 @@ module Burl
       # file holding the older guard has it replaced, whatever its
       # `user_version`: the guard is what an older build obeys, so a stale
       # one is history lost to that build.
+      #
+      # **Never a newer one** (plan 285 F1b, ADR-0066): a guard listing a
+      # kind or a tag this build does not is a newer build's, and is left
+      # as it is. 1.80.2 compared the text alone and narrowed v39's guard
+      # on every open (`.guard_replaceable?`).
       current = conn.query_one?("SELECT sql FROM sqlite_schema WHERE type = 'trigger' AND name = 'objects_keep_annotated'",
         as: String?)
-      unless current.try(&.strip) == OBJECTS_KEEP_ANNOTATED.strip
+      if guard_replaceable?(current)
         conn.exec "DROP TRIGGER IF EXISTS objects_keep_annotated"
         conn.exec OBJECTS_KEEP_ANNOTATED
         changed = true
@@ -4880,6 +4885,30 @@ module Burl
       SQL
 
     # ADR-0052's delete guard; schema.sql argues it. Spelled as there.
+    # The object kinds and the note-tag prefixes a stored
+    # `objects_keep_annotated` protects, read off its SQL.
+    def self.guard_lists(sql : String) : {Set(String), Set(String)}
+      tags = sql.scan(/'\d+:(burl-[a-z]+-v\d+),'/).map(&.[1]).to_set
+      listed = sql.match(/OLD\.kind IN \(([^)]*)\)/).try(&.[1]) || ""
+      kinds = listed.scan(/'([a-z_]+)'/).map(&.[1]).to_set
+      {kinds, tags}
+    end
+
+    # Whether the stored guard is to be replaced by this build's: it is
+    # absent, or it differs and lists only kinds and tags this build's
+    # lists too, compared by what it lists and not by its text. A guard
+    # that lists one this build does not was written by a newer burl, and
+    # replacing it would narrow what protects that burl's history: 1.80.2
+    # did that to every v39 file it opened (ADR-0066). Equal lists with
+    # other words are replaced, as ADR-0056's rewording was.
+    def self.guard_replaceable?(stored : String?) : Bool
+      return true unless stored
+      return false if stored.strip == OBJECTS_KEEP_ANNOTATED.strip
+      kinds, tags = guard_lists(stored)
+      ours_kinds, ours_tags = guard_lists(OBJECTS_KEEP_ANNOTATED)
+      kinds.subset_of?(ours_kinds) && tags.subset_of?(ours_tags)
+    end
+
     OBJECTS_KEEP_ANNOTATED = <<-SQL
       CREATE TRIGGER objects_keep_annotated BEFORE DELETE ON objects
           WHEN (OLD.kind IN ('annotations', 'annotation')
