@@ -222,6 +222,16 @@
           mkdir -p $out/share/man/man1
           scdoc < ${../docs/man/burl-backend.1.scd} > $out/share/man/man1/burl-backend.1
         '';
+
+        # The burl package links this package's bin/burl-backend into its own
+        # bin/ (ui/flake-module.nix). `nix profile` refuses two entries that
+        # provide one path even when both resolve to the same file, unless
+        # their priorities differ, so this one yields to burl (whose priority
+        # is the default, 5). Measured with nix 2.34.8 on 2026-12-04: without
+        # it, `nix profile add` of both is a conflict; with it, both install.
+        # buildEnv, which home-manager uses, compares contents and needs none
+        # of this (checks.burl-package-overlap).
+        meta.priority = 6;
       };
 
       # The phone tool of `checks.burl-router-presses` (ui/spec/router-presses/):

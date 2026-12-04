@@ -36,6 +36,10 @@ Keep it:
 
     nix profile install git+https://git.sr.ht/~ninjapanzer/burl
 
+This puts `burl` on your `PATH`, and with it `burl-backend`, the command-line tool that reads and writes notebooks and runs the router service (`burl-backend router`). On Linux it also adds `burl-router`, the router window. `burl-mcp`, for AI assistants, is a separate package.
+
+If you installed `burl-backend` on its own before it came with burl, `nix profile upgrade` stops with a conflict over `bin/burl-backend`. Run `nix profile remove burl-backend` and upgrade again. A home-manager `home.packages` list can name both packages.
+
 On Linux, run `burl-register-desktop` once afterwards. It makes `.burl` files and `burl://` links open in burl, and puts **burl** and **burl router** in your applications menu. To put only the router window there, without `nix profile install`, run `nix run 'git+https://git.sr.ht/~ninjapanzer/burl#install-router'`.
 
 After `nix profile upgrade`, a new application entry may not appear in your desktop's panel until you log out and back in, or restart the panel (on Budgie, `budgie-panel --replace`).

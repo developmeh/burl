@@ -388,6 +388,41 @@
         # 2026-10-14).
         burl-dist-linux = config.packages.burl-dist-linux;
 
+        # The burl package carries bin/burl-backend (Paul, 2026-12-04), as a link into packages.burl-backend.
+        # A home-manager config that lists default, burl-mcp and burl-backend in home.packages (Paul's own
+        # does) gets one buildEnv over all three, which fails on two different files at one path. This builds
+        # that buildEnv and runs what it links. The control is a buildEnv over burl and a burl-backend that
+        # differs: it must fail with a collision, or the positive arm proves nothing.
+        burl-package-overlap = let
+          ui = config.packages.burl-ui;
+          be = config.packages.burl-backend;
+          home = pkgs.buildEnv { name = "burl-package-overlap-home"; paths = [ ui config.packages.burl-mcp be ]; };
+          impostor = pkgs.runCommand "burl-package-overlap-impostor" { } ''
+            mkdir -p $out/bin; printf '#!/bin/sh\necho impostor\n' > $out/bin/burl-backend; chmod 755 $out/bin/burl-backend
+          '';
+          clash = pkgs.testers.testBuildFailure (pkgs.buildEnv { name = "burl-package-overlap-clash"; paths = [ ui impostor ]; });
+        in pkgs.runCommand "burl-package-overlap" { } ''
+          set -euo pipefail
+          fail() { echo "FAIL: $*"; exit 1; }
+          echo "burl's bin/: $(ls ${ui}/bin | tr '\n' ' ')"
+          for n in burl burl-ui burl-router burl-register-desktop burl-backend; do
+            [ -x ${ui}/bin/$n ] || fail "the burl package has no bin/$n"
+          done
+          man=$(ls ${ui}/share/man/man1/burl-backend.1* 2>/dev/null | head -1 || true)
+          [ -n "$man" ] && [ -e "$man" ] || fail "the burl package has no burl-backend man page that resolves: $(ls -l ${ui}/share/man/man1)"
+          for n in burl burl-ui burl-router burl-register-desktop burl-backend burl-mcp; do
+            [ -x ${home}/bin/$n ] || fail "the home.packages buildEnv has no bin/$n"
+          done
+          [ "$(readlink -f ${home}/bin/burl-backend)" = "$(readlink -f ${be}/bin/burl-backend)" ] \
+            || fail "bin/burl-backend in the buildEnv is $(readlink -f ${home}/bin/burl-backend), not packages.burl-backend's"
+          v=$(${home}/bin/burl-backend --version) || fail "burl-backend --version exited $?"
+          echo "home.packages [default burl-mcp burl-backend]: one buildEnv, no collision; burl-backend --version: $v"
+          grep -Eq 'conflicting subpath|collision between' ${clash}/testBuildFailure.log \
+            || { cat ${clash}/testBuildFailure.log; fail "the control buildEnv failed without a collision"; }
+          echo "control: a differing bin/burl-backend collides ($(grep -Eo '(conflicting subpath|collision between).*' ${clash}/testBuildFailure.log | head -1))"
+          touch $out
+        '';
+
         # What the tarball holds, by program (plan 1629, ROUTER-9). The tree's loop over the programs was
         # written for burl-ui, burl-mcp and burl-backend (2026-10-14) and so left out burl-router, the router
         # window, which came later: a Linux user without Nix had a router service and no window for it. Each
