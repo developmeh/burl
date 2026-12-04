@@ -70,6 +70,11 @@ module Burl
         return refuse(context, 400, "POST #{FORK_ROUTE}?note=<stable id> names the note to fork") unless stable_id
         note_id = Notes.new(@database.db).resolve_stable_id(stable_id)
         return refuse(context, 404, "no note #{stable_id} on this host") unless note_id
+        # A deleted note, or the Deleted section itself, is not carried
+        # (plan 285 F1c): `/titles` leaves them out, and a stale list or a
+        # hand-made request is answered as for a note that is not here.
+        deleted = @database.db.scalar("SELECT deleted FROM notes WHERE id = ?", note_id).as(Int64) != 0
+        return refuse(context, 404, "note #{stable_id} is in Deleted on this host") if deleted # rule:forkdeleted
 
         # `root=` (F5-A): the root of the copy being retired, from a phone
         # that sent nothing because nothing waited; `Fork.retire!` checks it
@@ -221,7 +226,10 @@ module Burl
         return refuse(context, 403, "forking is disabled on this host") unless @forks_enabled # rule:titlesforks
         children = Hash(Int64?, Array(Int64)).new { |h, k| h[k] = [] of Int64 }
         by_id = {} of Int64 => {Int64?, String, String}
-        @database.db.query("SELECT id, parent_id, stable_id, title FROM notes ORDER BY sort_key, id") do |rs|
+        # Not the Deleted section or anything in it (plan 285 F1c): under
+        # B1 all of it carries `deleted = 1`, so no subtree loses a note
+        # it counts, and nothing in Deleted is offered to carry.
+        @database.db.query("SELECT id, parent_id, stable_id, title FROM notes WHERE deleted = 0 ORDER BY sort_key, id") do |rs|
           rs.each do
             id, parent, stable, title = rs.read(Int64), rs.read(Int64?), rs.read(String), rs.read(String)
             children[parent] << id

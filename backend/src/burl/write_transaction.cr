@@ -50,7 +50,7 @@ module Burl
   end
 
   # A write refused because the file's *schema* -- not its `user_version`
-  # -- holds something this build does not recognise (ticket #108,
+  # -- holds something this build does not recognize (ticket #108,
   # rebuilt per ADR-0025's amendment after the first version of this
   # guard broke three of `migrate_spec.cr`'s own examples; read that
   # amendment before touching this).
@@ -144,7 +144,7 @@ module Burl
       more = @unknown.size > 5 ? " and #{@unknown.size - 5} more" : ""
       plural = @unknown.size == 1 ? "" : "s"
       @message = "this file's schema includes #{@unknown.size} object" \
-                 "#{plural} this build does not recognise (#{shown}#{more}). " \
+                 "#{plural} this build does not recognize (#{shown}#{more}). " \
                  "Writing could silently apply this build's rules to " \
                  "structure it was not written for. Reading is unaffected " \
                  "-- open it with a build that understands this schema to " \

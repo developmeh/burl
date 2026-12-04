@@ -190,3 +190,49 @@ describe "Serve's titles route for the phone's picker (plan 1507, DROID-PULL)" d
     end
   end
 end
+
+# Plan 285 F1c (the S24 run, note 2134): Deleted and everything in it is
+# neither listed for the phone's picker nor forked on request.
+private def f1c_section(notes : Burl::Notes) : Burl::Note
+  notes.find(notes.resolve_stable_id(Burl::Deleted::SECTION_STABLE_ID).not_nil!).not_nil!
+end
+
+describe "Serve's phone routes and Deleted (plan 285 F1c)" do
+  it "leaves Deleted and everything in it out of the titles, and counts only what is left" do
+    with_forking_host do |home, host, gate, active|
+      notes = Burl::Notes.new(home.db)
+      question = notes.all.find { |n| n.title == "Question" }.not_nil!
+      notes.create(question.id, "Under the question", body: "deep")
+      Burl::Deleted.trash!(notes, question.id)
+      home.save
+      section = f1c_section(notes)
+
+      response = titles_request(host, gate)
+      response.status_code.should eq(200)
+      rows = JSON.parse(response.body)["notes"].as_a
+      rows.map { |r| {r["title"].as_s, r["parent"].as_s?, r["count"].as_i} }.should eq([
+        {"Active", nil, 1},
+        {"Outside", nil, 1},
+      ])
+      rows.map(&.["id"].as_s).should_not contain(section.stable_id)
+      rows.map(&.["id"].as_s).should_not contain(question.stable_id)
+      rows[0]["id"].as_s.should eq(active.stable_id)
+    end
+  end
+
+  it "will not fork a deleted note, or the Deleted section, and writes no fork" do
+    with_forking_host do |home, host, gate, _active|
+      notes = Burl::Notes.new(home.db)
+      question = notes.all.find { |n| n.title == "Question" }.not_nil!
+      Burl::Deleted.trash!(notes, question.id)
+      home.save
+
+      [notes.find(question.id).not_nil!, f1c_section(notes)].each do |note|
+        response = fork_request(host, gate, note)
+        response.status_code.should eq(404)
+        response.body.should contain("is in Deleted")
+      end
+      home.db.scalar("SELECT count(*) FROM published_copies").as(Int64).should eq(0)
+    end
+  end
+end

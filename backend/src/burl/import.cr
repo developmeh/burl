@@ -2580,7 +2580,7 @@ module Burl
         plural = unknown.size == 1 ? "" : "s"
         raise Refused.new(
           "the source's schema includes #{unknown.size} object#{plural} this build does " \
-          "not recognise (#{shown}#{more}) -- draining it would apply this build's rules " \
+          "not recognize (#{shown}#{more}) -- draining it would apply this build's rules " \
           "to structure it was not written for; open it with a build that understands " \
           "this schema")
       end

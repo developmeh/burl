@@ -1642,7 +1642,7 @@ private def expect_unknown_schema_line(run) : Nil
   run.status.should eq(Burl::CLI::REFUSED)
   run.stdout.should be_empty
   run.stderr.lines.size.should eq(1)
-  run.stderr.should start_with("burl-backend: this file's schema includes 2 objects this build does not recognise")
+  run.stderr.should start_with("burl-backend: this file's schema includes 2 objects this build does not recognize")
 end
 
 describe "write verbs on a notebook whose schema this build does not know (UNKNOWNSCHEMA)" do
