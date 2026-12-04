@@ -61,8 +61,8 @@ module Burl
         end
         return "Esc closes" if @rc_offers.empty?
         if @rc_offers.size > LINK_PICKER_VISIBLE_ROWS
-          return "#{LINK_PICKER_VISIBLE_ROWS} of #{@rc_offers.size} shown; this notebook's verbs first, " \
-                 "then built-ins  .  Up and Down scroll"
+          order = @rc_offers.any?(&.local_line) ? "this note's verbs first, then this notebook's, then built-ins" : "this notebook's verbs first, then built-ins"
+          return "#{LINK_PICKER_VISIBLE_ROWS} of #{@rc_offers.size} shown; #{order}  .  Up and Down scroll"
         end
         "Enter or Tab inserts it  .  Up and Down choose  .  Esc closes"
       end
@@ -73,10 +73,16 @@ module Burl
           return @rc_values.map { |v| {v.text, v.detail} }
         end
         return [{"No verb or built-in matches \"#{@rc_query}\"", ""}] if @rc_offers.empty?
-        @rc_offers.map { |o| {recipe_phrase_text(o.phrase.pattern), recipe_detail(o.phrase)} }
+        @rc_offers.map { |o| {recipe_phrase_text(o.phrase.pattern), recipe_detail(o)} }
       end
 
-      private def recipe_detail(phrase : Burl::Recipe::Phrase) : String
+      # Where a row's verb comes from, on its right: a built-in's name, a
+      # verb note's parent, or this note and the line of its own verb. A
+      # verb note this note shadows says it is not used here (REVIEW 2127).
+      private def recipe_detail(offer : Burl::Recipe::Complete::Offer) : String
+        return "this note  line #{offer.local_line}" if offer.local_line
+        return "not used in this note" if offer.shadowed
+        phrase = offer.phrase
         if spec = phrase.spec
           return "built-in  #{spec.name}"
         end
@@ -123,7 +129,11 @@ module Burl
             next
           end
           Raylib.draw_rectangle(x + 1, row_y - 2, w - 2, ROW_HEIGHT, HIGHLIGHT) if i == @rc_selected
-          if @rc_stage.step?
+          if @rc_stage.step? && recipe_offer_shadowed?(i)
+            # Dimmed whole, slots too: listed so the public verb is seen, and
+            # never picked (REVIEW 2127 item 2, frame rc-04).
+            draw_text(row[0], x + LINK_PICKER_PAD, row_y, @settings.font_size, link_picker_detail_color)
+          elsif @rc_stage.step?
             draw_recipe_phrase(row[0], x + LINK_PICKER_PAD, row_y, nil)
             draw_hrule(x, row_y - 2, w) if first_built && first_built > 0 && i == first_built
           else

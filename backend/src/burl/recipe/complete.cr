@@ -6,35 +6,70 @@ module Burl
     module Complete
       # One verb offered at a step: the phrase, and the doc lines drawn
       # under the rows, each a `{label, text}` pair (the label muted).
-      record Offer, phrase : Phrase, doc : Array({String, String})
+      # `local_line` is the `Verb:` line of one of this note's own verbs;
+      # `shadowed` marks a public verb note one of them shadows, which is
+      # listed but never inserted (REVIEW 2127, frames rc-02 and rc-04).
+      record Offer, phrase : Phrase, doc : Array({String, String}), local_line : Int32? = nil,
+        shadowed : Bool = false
 
       # The verbs a step starting with `query` can be, in the order the
-      # completer lists them: this notebook's verbs first, then the
-      # built-ins (Paul, review 1483 item 4: "This notebook's verbs
-      # first, then built-ins"). Each group is in the registry search's
+      # completer lists them: this note's own verbs first, then this
+      # notebook's, then the built-ins (Paul, review 1483 item 4 and
+      # REVIEW 2127 item 1). Each group is in the registry search's
       # own order -- prefix, contains, letters in order, doc words, then
       # name -- and the built-ins are exactly `Verbs.matching`'s, so the
       # completer and `burl_verb_search` agree on them. A verb note's
       # rank is computed here the same way, because `Verbs.matching`
       # reads only the registry.
-      def self.steps(query : String, vocabulary : Vocabulary) : Array(Offer)
+      #
+      # `body` is the recipe note's text, with the caret on 0-based `row`:
+      # its own verbs are offered, except the one whose block holds the
+      # caret, where a call would loop. Without it (a fence) none are.
+      def self.steps(query : String, vocabulary : Vocabulary, body : String? = nil, row : Int32? = nil,
+                     note_id : Int64? = nil) : Array(Offer)
         q = query.strip.downcase
+        own = body ? own_offers(body, row, note_id, q) : [] of Offer
+        hidden = own.map(&.phrase.skeleton).to_set
         notebook = vocabulary.phrases.select(&.source.notebook?)
-          .compact_map { |p| rank(p, vocabulary, q).try { |r| {r, p} } }
-          .sort_by! { |r, p| {r, p.name} }.map(&.[1])
+          .compact_map { |p| d = doc(p, vocabulary); rank(p, d, q).try { |r| {r, p, d} } }
+          .sort_by! { |r, p, _| {r, p.name} }
+          .map { |_, p, d| Offer.new(p, d, shadowed: hidden.includes?(p.skeleton)) }
         built = Verbs.matching(query, Verbs::SearchMode::Loose).compact_map do |match|
           vocabulary.phrases.find { |p| p.spec.try(&.name) == match.verb.verb_spec.name }
         end
-        (notebook + built).map { |p| Offer.new(p, doc(p, vocabulary)) }
+        own + notebook + built.map { |p| Offer.new(p, doc(p, vocabulary)) }
       end
 
-      private def self.rank(phrase : Phrase, vocabulary : Vocabulary, q : String) : Int32?
+      # This note's own verbs that fit `q`, ranked as the notebook's are.
+      private def self.own_offers(body : String, row : Int32?, note_id : Int64?, q : String) : Array(Offer)
+        parsed = BurlRecipe::Parser.note(body)
+        inside = row.try { |r| parsed.blocks.reverse.find { |b| b.line <= r + 1 }.try(&.line) }
+        BurlRecipe::Vocabulary.private_clauses(parsed, "", note_id).compact_map do |sig|
+          next if sig.line == inside
+          block = parsed.blocks.find(&.line.== sig.line) || next
+          phrase = Phrase.new(sig.pattern, sig.label, nil, Verbs::Source::Notebook)
+          lines = own_doc(sig, block)
+          rank(phrase, lines, q).try { |r| {r, Offer.new(phrase, lines, local_line: sig.line)} }
+        end.sort_by! { |r, o| {r, o.phrase.name} }.map(&.[1])
+      end
+
+      # A note's own verb's doc lines, read from its block as a verb note's
+      # are from its note, and where they were read.
+      private def self.own_doc(sig : BurlRecipe::Signature, block : BurlRecipe::Block) : Array({String, String})
+        text = block.lines.compact_map(&.as?(BurlRecipe::Meta)).to_h { |m| {m.key, m.value} }
+        lines = [{"", text["Doc"]? || "(no Doc: line)"}]
+        sig.slots.each { |slot| lines << {slot.name, "#{slot.kind.to_s.downcase}. #{text[slot.name]? || ""}".strip} }
+        lines << {"Doc from", "the Doc: line of this note's #{sig.label} (line #{sig.line})."}
+        lines
+      end
+
+      private def self.rank(phrase : Phrase, doc : Array({String, String}), q : String) : Int32?
         keys = {phrase.name.downcase, phrase.pattern.downcase}
         return 0 if keys.any?(&.starts_with?(q))
         return 1 if keys.any?(&.includes?(q))
         return 2 if keys.any? { |key| in_order?(q, key) }
         words = q.split
-        text = doc(phrase, vocabulary).map { |l, t| "#{l} #{t}" }.join(' ').downcase
+        text = doc.map { |l, t| "#{l} #{t}" }.join(' ').downcase
         return 3 if !words.empty? && words.all? { |word| text.includes?(word) }
         nil
       end

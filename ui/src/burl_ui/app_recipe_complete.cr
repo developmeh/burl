@@ -127,7 +127,12 @@ module Burl
         @rc_note = @body_note_id
         @rc_stage = RecipeCompleteStage::Step
         @rc_row, @rc_start, @rc_step, @rc_query = cursor.row, start, start, typed
-        @rc_offers = Burl::Recipe::Complete.steps(typed, vocabulary)
+        # A recipe note offers its own verbs too (REVIEW 2127); a fence has none.
+        @rc_offers = if format == Burl::Recipe::FORMAT
+                       Burl::Recipe::Complete.steps(typed, vocabulary, text, cursor.row, id)
+                     else
+                       Burl::Recipe::Complete.steps(typed, vocabulary)
+                     end
         reset_recipe_selection!
       end
 
@@ -144,7 +149,7 @@ module Burl
       end
 
       private def reset_recipe_selection! : Nil
-        @rc_selected = 0
+        @rc_selected = @rc_stage.step? ? (@rc_offers.index { |o| !o.shadowed } || 0) : 0
         @rc_scroll.scroll_to(0)
       end
 
@@ -228,10 +233,18 @@ module Burl
         # A click on a row chooses it, as the link picker's do, against the
         # box as last drawn.
         if Raylib::MouseButton::Left.pressed? && (index = recipe_row_at(Raylib.get_mouse_x, Raylib.get_mouse_y))
-          @rc_selected = index
-          return @actions["recipe-complete-accept"].call
+          return recipe_click_row!(index)
         end
         update_edit_body
+      end
+
+      # A click on row `index`: it is chosen and inserted, as Enter does. A
+      # shadowed verb note is listed, never inserted (REVIEW 2127 item 2),
+      # so a click on it does nothing.
+      def recipe_click_row!(index : Int32) : Nil
+        return if recipe_offer_shadowed?(index)
+        @rc_selected = index
+        @actions["recipe-complete-accept"].call
       end
 
       # The box's rows as last drawn: left, the first row's top, width and
@@ -266,7 +279,21 @@ module Burl
         return unless recipe_complete_open? && recipe_complete_row_in_range?
         @rc_scroll.follow!
         count = @rc_stage.step? ? @rc_offers.size : @rc_values.size
-        @rc_selected = stepped_selection(@rc_selected, delta, count)
+        target = stepped_selection(@rc_selected, delta, count)
+        # Up and Down step over a shadowed verb note. When only shadowed rows
+        # lie that way, the selection stays where it was.
+        while recipe_offer_shadowed?(target)
+          further = stepped_selection(target, delta, count)
+          target = further == target ? @rc_selected : further
+          break if target == @rc_selected
+        end
+        @rc_selected = target
+      end
+
+      # Whether row `index` of the step list is a public verb note this note
+      # shadows: drawn dimmed, and nothing picks it.
+      private def recipe_offer_shadowed?(index : Int32) : Bool
+        @rc_stage.step? && !!@rc_offers[index]?.try(&.shadowed)
       end
 
       # Enter: at a step, the selected verb's words up to its first slot,
@@ -276,6 +303,7 @@ module Burl
         return unless recipe_complete_open? && recipe_complete_row_in_range?
         if @rc_stage.step?
           offer = @rc_offers[@rc_selected]? || return close_and_newline!
+          return if offer.shadowed
           replace_recipe_text!(@rc_start, offer.phrase.elements.take_while(&.is_a?(String)).join(" "))
           enter_recipe_slot!(offer.phrase, 0)
         else
