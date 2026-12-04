@@ -1240,6 +1240,15 @@
           # one file that is not Crystal source.
           mkdir -p $out/share/man/man1
           scdoc < ${../docs/man/burl-ui.1.scd} > $out/share/man/man1/burl-ui.1
+
+          # The storage CLI comes with burl (Paul, 2026-12-04): a router is
+          # `burl-backend router`, and an install with nothing else should be
+          # able to run one. These are links to packages.burl-backend, not
+          # copies, so a profile that also lists burl-backend gets the same
+          # file twice, which buildEnv accepts (checks.burl-package-overlap).
+          ln -s ${config.packages.burl-backend}/bin/burl-backend $out/bin/burl-backend
+          # stdenv gzips man pages, so the file is burl-backend.1.gz there; the glob takes whichever name it has.
+          ln -s ${config.packages.burl-backend}/share/man/man1/burl-backend.1* $out/share/man/man1/
         '' + lib.optionalString isLinux ''
           cp burl-ui $out/bin/
           wrapProgram $out/bin/burl-ui \
@@ -1432,9 +1441,9 @@
       });
 
       # `nix run`/`nix profile install`/`home.packages` with no attribute
-      # named. The UI is the thing a person installs; `burl-backend` is a
-      # library with a stub binary and `burl-render-rules` is test
-      # tooling, so neither is a plausible default.
+      # named. The UI is the thing a person installs, and it carries
+      # bin/burl-backend, the storage CLI, with it. `burl-mcp` stays its own
+      # package, and `burl-render-rules` is test tooling.
       packages.default = config.packages.burl-ui;
       apps.default = {
         type = "app";
