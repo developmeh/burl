@@ -133,8 +133,8 @@ module Burl
       private def read(notes : Notes, args : Args) : {Int64, Attachment, String}
         note = args.note(notes, "note")
         archived = notes.find(note).not_nil!
-        if archived.archived?
-          raise Refused.new("note #{note} (#{archived.title.inspect}) is archived, so it is read-only; nothing was renamed")
+        if archived.read_only?
+          raise Refused.new("note #{note} (#{archived.title.inspect}) is #{archived.read_only_word}, so it is read-only; nothing was renamed")
         end
         {note, args.attachment(notes, note, "file"), args.text("name")}
       end

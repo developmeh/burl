@@ -51,8 +51,12 @@ module Burl
     # predicate below is wrapped and `archive_search_spec.cr` carries a
     # title-only fixture that no body-matching example can stand in
     # for.
+    # A deleted note is never a search result, archived or not: it is in
+    # Deleted to be restored or emptied, not found (ADR-0066). Under D1 it
+    # was archived, and "include archived" showed it.
     private def archived_clause(include_archived : Bool, column : String = "archived") : String
-      include_archived ? "" : "AND #{column} = 0"
+      deleted = column.sub("archived", "deleted")
+      include_archived ? "AND #{deleted} = 0" : "AND #{column} = 0 AND #{deleted} = 0"
     end
 
     # How many notes a search **would** match, split live and archived,
@@ -701,7 +705,7 @@ module Burl
     # reads one straight back out of `RETURNING` to say so.
     RETURNING_NOTE = "RETURNING id, parent_id, sort_key, " \
                      "title, body, icon, created_at, updated_at, format, rich_spans, " \
-                     "stable_id, extension, view, archived"
+                     "stable_id, extension, view, archived, deleted"
 
     # Creates a note under `parent_id` (nil for a root note). `sort_key`
     # defaults to appending as the last child -- callers doing an
@@ -826,9 +830,9 @@ module Burl
           if guarded? && entering && !note.archived?
             ReadOnly.check_enter!(conn, note.parent_id, ReadOnly::Entry::Restore)
           end
-          restored = conn.query_one(<<-SQL, note.id, note.parent_id, note.sort_key, Notes.fold_title(note.title), note.body, note.icon, format, note.rich_spans, note.stable_id, note.extension, note.view, note.archived? ? 1 : 0) { |rs| Note.from_result_set(rs) }
-            INSERT INTO notes (id, parent_id, sort_key, title, body, icon, format, rich_spans, stable_id, extension, view, archived)
-            VALUES (:id, :parent_id, :sort_key, :title, :body, :icon, :format, :rich_spans, :stable_id, :extension, :view, :archived)
+          restored = conn.query_one(<<-SQL, note.id, note.parent_id, note.sort_key, Notes.fold_title(note.title), note.body, note.icon, format, note.rich_spans, note.stable_id, note.extension, note.view, note.archived? ? 1 : 0, note.deleted? ? 1 : 0) { |rs| Note.from_result_set(rs) }
+            INSERT INTO notes (id, parent_id, sort_key, title, body, icon, format, rich_spans, stable_id, extension, view, archived, deleted)
+            VALUES (:id, :parent_id, :sort_key, :title, :body, :icon, :format, :rich_spans, :stable_id, :extension, :view, :archived, :deleted)
             #{RETURNING_NOTE}
             SQL
           # The window runs to the end of `#resync_referrers!`, which is the
@@ -1860,8 +1864,18 @@ module Burl
 
     # The root `Deleted` section, on `#archive_section!`'s terms (plan 285
     # DELETEGUARD, `Burl::Deleted`).
+    # The section itself reads `deleted = 1` (ADR-0066, option B1): its
+    # object is then in a deleted twin tag, live for as long as the
+    # notebook has had a delete, which is what keeps an older build
+    # read-only rather than sweeping history.
     def deleted_section! : Note
-      well_known_section!(Deleted::SECTION_STABLE_ID, Deleted::SECTION_TITLE)
+      section = well_known_section!(Deleted::SECTION_STABLE_ID, Deleted::SECTION_TITLE)
+      return section if section.deleted?
+      in_write_window do |conn|
+        conn.exec "UPDATE notes SET deleted = 1 WHERE id = :id", section.id
+        @merkle.touch!(section.id)
+      end
+      find(section.id).not_nil!
     end
 
     private def well_known_section!(stable_id : String, title : String) : Note
@@ -1998,7 +2012,45 @@ module Burl
       reparent(id, parent_id, sort_key, archiving: true)
     end
 
-    private def reparent(id : Int64, new_parent_id : Int64?, sort_key : String, archiving : Bool) : Nil
+    # Moves a note, archived or not, under the Deleted section, without
+    # asking `ReadOnly`: a delete is a transition (`ReadOnly::Bypass`), as
+    # an archive is, and the section counts as inside. Leaves `archived`
+    # as it was, so a note archived before it was deleted comes back
+    # archived (ADR-0066). `Deleted.trash!` is the one caller.
+    def delete_into!(id : Int64, section_id : Int64, sort_key : String) : Nil
+      reparent(id, section_id, sort_key, archiving: false, deleting: true)
+    end
+
+    # Sets `deleted` on `id` and every note under it, and answers the ids
+    # it changed (ADR-0066).
+    def mark_deleted!(id : Int64) : Array(Int64)
+      structural_span("mark_deleted") do
+        in_write_window do |conn|
+          ids = [id] + subtree(id, Int32::MAX).map(&.id)
+          changed = ids.select do |note_id|
+            conn.exec("UPDATE notes SET deleted = 1 WHERE id = :id AND deleted = 0", note_id).rows_affected > 0
+          end
+          changed.each { |note_id| @merkle.touch!(note_id) }
+          changed
+        end
+      end
+    end
+
+    # Clears `deleted` on each of `ids`: the restore and the undo of a
+    # delete (ADR-0066).
+    def clear_deleted!(ids : Array(Int64)) : Nil
+      structural_span("clear_deleted") do
+        in_write_window do |conn|
+          ids.each do |note_id|
+            next unless conn.exec("UPDATE notes SET deleted = 0 WHERE id = :id AND deleted = 1", note_id).rows_affected > 0
+            @merkle.touch!(note_id)
+          end
+        end
+      end
+    end
+
+    private def reparent(id : Int64, new_parent_id : Int64?, sort_key : String, archiving : Bool,
+                         deleting : Bool = false) : Nil
       structural_span("move") do |span|
         if span.recording?
           span.attributes["burl.note.stable_id"] = trace_stable_id(id)
@@ -2013,7 +2065,7 @@ module Burl
           # anywhere inside it (plan 285): `MoveOut` is allowed, `MoveWithin`
           # is not. A live note may not be moved in either, unless this
           # move archives it.
-          if guarded?
+          if guarded? && !deleting
             inside = new_parent_id && ReadOnly.inside_archive?(conn, new_parent_id)
             guard!(conn, id, inside ? ReadOnly::Write::MoveWithin : ReadOnly::Write::MoveOut)
             # Only a live note gets here when `inside`: `guard!` has just
@@ -2218,9 +2270,11 @@ module Burl
     # from its row in Deleted, with Restore or a for-good Delete. So the
     # predicate admits it, and `#views` (`IN_DELETED`'s complement) drops
     # it: the two halves stay disjoint, and the band stops drawing a view
-    # in the same write that puts it on the tree. Deleted is archived, so
-    # a search finds it only where it finds other deleted notes.
-    IN_DELETED = "parent_id IN (SELECT id FROM notes WHERE stable_id = '#{Deleted::SECTION_STABLE_ID}')"
+    # in the same write that puts it on the tree. A search never finds it,
+    # as it finds no deleted note.
+    #
+    # The field, not the place (ADR-0066): a view anywhere in Deleted.
+    IN_DELETED = "deleted = 1"
     NOT_A_VIEW = "(format != '#{Note::VIEW_FORMAT}' OR #{IN_DELETED})"
 
     # Every note a person can select -- every row `NOT_A_VIEW` admits.
@@ -2247,7 +2301,7 @@ module Burl
     # The smart views alone (#500), for whoever lists or opens them --
     # less a view in Deleted, which is a note there (`NOT_A_VIEW`).
     def views : Array(Note)
-      rows("SELECT * FROM notes WHERE format = :view AND (parent_id IS NULL OR NOT #{IN_DELETED}) ORDER BY sort_key",
+      rows("SELECT * FROM notes WHERE format = :view AND NOT #{IN_DELETED} ORDER BY sort_key",
         Note::VIEW_FORMAT)
     end
 

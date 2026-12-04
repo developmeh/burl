@@ -125,10 +125,12 @@ module Burl
 
     # The live notes and their hashes, by `notes_archived_idx` (v36),
     # covering, so no note row is read: the spec reads this constant's
-    # query plan, so it cannot drift from what runs.
+    # query plan, so it cannot drift from what runs. Deleted notes are left
+    # out through `notes_deleted_idx` (ADR-0066), not by `n.deleted = 0`,
+    # which would read every row to ask.
     OPEN_QUESTIONS_SQL = <<-SQL
       SELECT n.id, h.hash FROM notes n JOIN note_hashes h ON h.note_id = n.id
-      WHERE n.archived = 0 ORDER BY n.id
+      WHERE n.archived = 0 AND n.id NOT IN (SELECT id FROM notes WHERE deleted = 1) ORDER BY n.id
       SQL
 
     # Every live note holding an open question, by note id, with the lines
@@ -236,7 +238,7 @@ module Burl
     def self.live(db : DB::Database, ids : Array(Int64)) : Array(Int64)
       return ids if ids.empty?
       archived = db.query_all(
-        "SELECT id FROM notes WHERE archived = 1 AND id IN (#{Array.new(ids.size, "?").join(", ")})",
+        "SELECT id FROM notes WHERE (archived = 1 OR deleted = 1) AND id IN (#{Array.new(ids.size, "?").join(", ")})",
         args: ids.map(&.as(DB::Any)), as: Int64).to_set
       ids.reject { |id| archived.includes?(id) }
     end

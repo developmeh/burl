@@ -118,7 +118,7 @@ module Burl
         sid = note.stable_id
         notes[sid] = TheirNote.new(stable_id: sid, parent_stable_id: note.parent_stable_id,
           sort_key: note.sort_key, title: note.title, format: note.format, extension: note.extension,
-          icon: note.icon, rich_spans: note.rich_spans, archived: note.archived)
+          icon: note.icon, rich_spans: note.rich_spans, archived: note.archived, deleted: note.deleted)
         tree_lines(store, note.blocks, sent[sid]?.try(&.lines), device).each { |line| blocks[sid] << line }
         note.guidance.try do |g|
           tree_lines(store, store.guidance_object(g).blocks, sent[sid]?.try(&.guidance), device).each { |line| guidance[sid] << line }

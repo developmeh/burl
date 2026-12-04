@@ -44,7 +44,7 @@ describe "Burl::Migrate v38 recipe_runs (plan 430 slice 6)" do
       db = Burl::Database.open(path)
       begin
         db.db.scalar("SELECT count(*) FROM recipe_runs").as(Int64).should eq(0)
-        db.db.scalar("PRAGMA user_version").as(Int64).should eq(38)
+        db.db.scalar("PRAGMA user_version").as(Int64).should eq(Burl::Migrate::CURRENT_VERSION)
         with_scratch_path do |fresh_path|
           fresh = Burl::Database.create(fresh_path)
           begin

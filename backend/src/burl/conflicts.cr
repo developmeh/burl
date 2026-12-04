@@ -446,6 +446,9 @@ module Burl
           # note's place puts it (`#apply_scalars!`), so it is not a
           # choice this row can offer (plan 280, slice 2).
           asked -= ["archived"] unless fields.includes?("parent")
+          # `deleted` likewise follows the note's place: taking theirs' parent
+          # takes it into or out of Deleted (ADR-0066).
+          asked -= ["deleted"] unless fields.includes?("parent")
           Pending.new(id, import_id, note_sid, title, block_sid, true, false,
             base_o.try { |o| render_fields(o, asked) },
             mine_o.try { |o| render_fields(live_o || o, asked) },
@@ -1184,6 +1187,7 @@ module Burl
       when "icon"       then note.icon
       when "rich_spans" then note.rich_spans
       when "archived"   then note.archived ? "1" : "0"
+      when "deleted"    then note.deleted ? "1" : "0"
       else                   raise Error.new("unknown scalar field #{field.inspect}")
       end
     end
@@ -1351,7 +1355,18 @@ module Burl
       # this ticket's bug wearing the one pair of fields that travel
       # together.
       if fields.includes?("parent")
-        notes.move(note_id, parent_id, theirs.sort_key)
+        # Theirs deleted the note, or restored it (ADR-0066): it goes into
+        # or out of Deleted the way a delete or a restore takes it, with
+        # `deleted` on the note and its subtree. Out of Deleted, the field
+        # comes off first, so the move is a live note's.
+        live_deleted = notes.find(note_id).try(&.deleted?) || false
+        if theirs.deleted && !live_deleted && (into = parent_id)
+          notes.delete_into!(note_id, into, theirs.sort_key)
+          notes.mark_deleted!(note_id)
+        else
+          notes.clear_deleted!([note_id] + notes.subtree(note_id, Int32::MAX).map(&.id)) if live_deleted && !theirs.deleted
+          notes.move(note_id, parent_id, theirs.sort_key)
+        end
         # The note and everything under it take the flag their new place
         # says (plan 280, CASCADEDRAIN R): taken under a folder archived
         # here since, it is flagged rather than refused, and taken out of

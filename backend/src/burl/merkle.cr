@@ -82,6 +82,22 @@ module Burl
         "long-running burl-mcp so it picks up the current build.")
     end
 
+    # `#ingest!`'s refusal of a received body in a later version of
+    # `kind`'s own tag than this build reads. Returns for any other body,
+    # and the caller raises its plain `Error`.
+    def self.refuse_received_from_the_future!(hash : String, kind : String, body : String) : Nil
+      colon = body.index(':') || return
+      comma = body.index(',') || return
+      tag = body[(colon + 1)...comma]
+      theirs = split_tag(tag) || return
+      ours = expected_tag(kind).try { |t| split_tag(t) } || return
+      return unless theirs[0] == ours[0] && tag_from_the_future?(tag)
+      raise FromTheFuture.new(
+        "#{hash}: a received #{kind} object is in tag #{tag.inspect}, so it was written by a NEWER burl " \
+        "than this one, and nothing was stored. Your notes are fine; this build is old. Upgrade burl, " \
+        "or restart a long-running burl-mcp so it picks up the current build.")
+    end
+
     # An object written by a **newer** burl than this one (#563).
     #
     # A subclass of `Error` rather than a sibling, deliberately: every
@@ -388,14 +404,34 @@ module Burl
     # `Migrate.drop_superseded_objects!` is a DELETE.
     ANNOTATION_TAG_V2 = "burl-annotation-v2"
 
-    NOTE_TAGS       = {NOTE_TAG, ANNOTATED_NOTE_TAG, NAMED_NOTE_TAG, NAMED_ANNOTATED_NOTE_TAG}
+    # ADR-0066: a deleted note, and the Deleted section itself, serialise
+    # in the deleted twin of the tag they would otherwise have. `-v11` to
+    # `-v14` are `-v7` to `-v10` byte for byte apart from the tag, which
+    # is the marker: no body field says "deleted", as no body field says
+    # "annotated" (ADR-0052). A note that is not deleted keeps its tag and
+    # its bytes, so only Deleted rehashes.
+    #
+    # The section's own twin is what keeps an older build read-only: it
+    # sweeps every object in a tag it does not read unless a LIVE one is
+    # in a newer tag, and the section is never removed (measured with
+    # 1.80.2, note 2110).
+    DELETED_NOTE_TAG                 = "burl-note-v11"
+    DELETED_ANNOTATED_NOTE_TAG       = "burl-note-v12"
+    DELETED_NAMED_NOTE_TAG           = "burl-note-v13"
+    DELETED_NAMED_ANNOTATED_NOTE_TAG = "burl-note-v14"
+    DELETED_NOTE_TAGS                = {DELETED_NOTE_TAG, DELETED_ANNOTATED_NOTE_TAG,
+                                        DELETED_NAMED_NOTE_TAG, DELETED_NAMED_ANNOTATED_NOTE_TAG}
+
+    NOTE_TAGS = {NOTE_TAG, ANNOTATED_NOTE_TAG, NAMED_NOTE_TAG, NAMED_ANNOTATED_NOTE_TAG,
+                 DELETED_NOTE_TAG, DELETED_ANNOTATED_NOTE_TAG, DELETED_NAMED_NOTE_TAG,
+                 DELETED_NAMED_ANNOTATED_NOTE_TAG}
     ANNOTATION_TAGS = {ANNOTATION_TAG, ANNOTATION_TAG_V2}
 
     def self.annotation_tags : Tuple(String, String)
       ANNOTATION_TAGS
     end
 
-    def self.note_tags : Tuple(String, String, String, String)
+    def self.note_tags : Tuple(String, String, String, String, String, String, String, String)
       NOTE_TAGS
     end
 
@@ -450,7 +486,10 @@ module Burl
       extension : String?,
       icon : String?,
       rich_spans : String?,
-      archived : Bool
+      archived : Bool,
+      # ADR-0066: `notes.deleted`. Defaulted so a row built by hand for a
+      # note outside Deleted need not spell it.
+      deleted : Bool = false
 
     # A parsed note object: what `#note_object` gets back out of the store.
     # `blocks` are block-object hashes in ordinal order, `children` are
@@ -562,7 +601,10 @@ module Burl
       # ADR-0052. The annotations object's hash -- the edge after the
       # guidance edge -- for a `burl-note-v8` note, and nil for a v7 one.
       # Nil is a state: the tag says there is no edge.
-      annotations : String? = nil
+      annotations : String? = nil,
+      # ADR-0066: true for a note in a deleted twin tag. The tag is the
+      # marker; no body field says it.
+      deleted : Bool = false
 
     # A parsed annotations object (ADR-0052): one note's remarks, in
     # `(at, stable_id)` order, as `ANNOTATION_TAG` hashes off its edges.
@@ -729,7 +771,7 @@ module Burl
         # ADR-0056: named when every large file it holds has its name.
         # An object restated from `-v7`/`-v8` has none, and stays there.
         named = !attached.linked.empty? && attached.linked.all?(&.name)
-        net(io, Merkle.note_tag_for(has_annotations, named))
+        net(io, Merkle.note_tag_for(has_annotations, named, row.deleted))
         net(io, row.stable_id)
         opt(io, parent_stable_id)
         net(io, row.sort_key)
@@ -1131,8 +1173,11 @@ module Burl
       unless NOTE_TAGS.includes?(tag)
         refuse_tag(hash, NOTE_TAG, tag)
       end
-      has_annotations = tag == ANNOTATED_NOTE_TAG || tag == NAMED_ANNOTATED_NOTE_TAG
-      named = tag == NAMED_NOTE_TAG || tag == NAMED_ANNOTATED_NOTE_TAG
+      deleted = DELETED_NOTE_TAGS.includes?(tag)
+      has_annotations = {ANNOTATED_NOTE_TAG, NAMED_ANNOTATED_NOTE_TAG,
+                         DELETED_ANNOTATED_NOTE_TAG, DELETED_NAMED_ANNOTATED_NOTE_TAG}.includes?(tag)
+      named = {NAMED_NOTE_TAG, NAMED_ANNOTATED_NOTE_TAG,
+               DELETED_NAMED_NOTE_TAG, DELETED_NAMED_ANNOTATED_NOTE_TAG}.includes?(tag)
       stable_id = reader.net
       parent_stable_id = reader.opt
       sort_key = reader.net
@@ -1196,7 +1241,7 @@ module Burl
         edges[head, block_count],
         edges[head + block_count, child_count],
         attached, has_guidance ? edges[0] : nil,
-        has_annotations ? edges[guidance_count] : nil)
+        has_annotations ? edges[guidance_count] : nil, deleted)
     end
 
     # ADR-0052. Strict for `.parse_guidance`'s reason, with its failure
@@ -1419,10 +1464,18 @@ module Burl
     # Every caller is held to it, the phone's down path included; checking
     # the body's structure and its children's kinds stays the job of a
     # caller taking untrusted input (`/sync/up`, `Import.check_adopted!`).
+    #
+    # A body in a later version of the declared kind's own tag than this
+    # build reads raises `FromTheFuture`, not `Error` (plan 285
+    # DELETEGUARD F1): the sender is a newer burl, not a damaged one.
+    # Measured on 1.80.2 against a v39 home, the plain `Error` crashed
+    # `pull` with a backtrace and gave the phone "which is not a note tag",
+    # both of which read as damage. A tag of another kind stays an `Error`.
     def ingest!(hash : String, kind : String, body : String, children : Array(String),
                 base : String? = nil) : Bool
       unless Merkle.tag_prefixes(kind).any? { |prefix| body.starts_with?(prefix) }
         opens = body[0, (body.index(',') || 40) + 1].inspect
+        Merkle.refuse_received_from_the_future!(hash, kind, body)
         raise Error.new("#{hash}: a received object declared #{kind} opens with #{opens}, which is not a #{kind} tag")
       end
       blob = Blob.of(kind, body, children)
@@ -1567,7 +1620,8 @@ module Burl
     # version per stem from this list, so without v8 here a build that
     # writes v8 would call its own annotated notes "from the future".
     ALL_TAGS = {NOTE_TAG, ANNOTATED_NOTE_TAG, NAMED_NOTE_TAG, NAMED_ANNOTATED_NOTE_TAG, ROOT_TAG, BLOCK_TAG, SETTINGS_TAG, GUIDANCE_TAG,
-                ANNOTATIONS_TAG, ANNOTATION_TAG, ANNOTATION_TAG_V2}
+                ANNOTATIONS_TAG, ANNOTATION_TAG, ANNOTATION_TAG_V2, DELETED_NOTE_TAG, DELETED_ANNOTATED_NOTE_TAG,
+                DELETED_NAMED_NOTE_TAG, DELETED_NAMED_ANNOTATED_NOTE_TAG}
 
     # A tag split into its stem and its version -- `burl-note-v7` into
     # `{"burl-note", 7}` -- or nil for anything not of that shape.
@@ -1577,9 +1631,15 @@ module Burl
     # `burl-tree-v3`. Any mapping from one to the other would be a sixth
     # place the kind/tag correspondence is written down, and
     # `.expected_tag` is already the fifth.
-    # The note tag a note serialises under (ADR-0052, ADR-0056).
-    def self.note_tag_for(annotated : Bool, named : Bool) : String
-      if annotated
+    # The note tag a note serialises under (ADR-0052, ADR-0056, ADR-0066).
+    def self.note_tag_for(annotated : Bool, named : Bool, deleted : Bool = false) : String
+      if deleted
+        if annotated
+          named ? DELETED_NAMED_ANNOTATED_NOTE_TAG : DELETED_ANNOTATED_NOTE_TAG
+        else
+          named ? DELETED_NAMED_NOTE_TAG : DELETED_NOTE_TAG
+        end
+      elsif annotated
         named ? NAMED_ANNOTATED_NOTE_TAG : ANNOTATED_NOTE_TAG
       else
         named ? NAMED_NOTE_TAG : NOTE_TAG
@@ -1928,7 +1988,8 @@ module Burl
       # its `ELSE ''` is load-bearing: a NULL there would make `NOT IN`
       # NULL for every other kind and report nothing at all.
       tags = {NOTE_TAG, ROOT_TAG, BLOCK_TAG, SETTINGS_TAG, GUIDANCE_TAG, ANNOTATIONS_TAG, ANNOTATION_TAG, ANNOTATED_NOTE_TAG,
-              ANNOTATION_TAG_V2, NAMED_NOTE_TAG, NAMED_ANNOTATED_NOTE_TAG}
+              ANNOTATION_TAG_V2, NAMED_NOTE_TAG, NAMED_ANNOTATED_NOTE_TAG, DELETED_NOTE_TAG,
+              DELETED_ANNOTATED_NOTE_TAG, DELETED_NAMED_NOTE_TAG, DELETED_NAMED_ANNOTATED_NOTE_TAG}
       @db.query(<<-SQL, *tags) do |rs|
         SELECT hash, kind, substr(body, 1, instr(body, ',')) AS head
         FROM objects
@@ -1951,7 +2012,12 @@ module Burl
           -- ADR-0056's two named note tags, one CASE each: a CASE yields one
           -- value per kind, so a third and a fourth note tag need their own.
           CASE kind WHEN 'note' THEN length(:note9) || ':' || :note9 ELSE '' END,
-          CASE kind WHEN 'note' THEN length(:note10) || ':' || :note10 ELSE '' END)
+          CASE kind WHEN 'note' THEN length(:note10) || ':' || :note10 ELSE '' END,
+          -- ADR-0066's four deleted twins, one CASE each for the same reason.
+          CASE kind WHEN 'note' THEN length(:note11) || ':' || :note11 ELSE '' END,
+          CASE kind WHEN 'note' THEN length(:note12) || ':' || :note12 ELSE '' END,
+          CASE kind WHEN 'note' THEN length(:note13) || ':' || :note13 ELSE '' END,
+          CASE kind WHEN 'note' THEN length(:note14) || ':' || :note14 ELSE '' END)
           OR instr(body, ',') = 0
         SQL
         rs.each do
@@ -2532,7 +2598,7 @@ module Burl
         row = Row.new(id: 0_i64, parent_id: nil, stable_id: note.stable_id,
           sort_key: note.sort_key, title: note.title, format: note.format,
           extension: note.extension, icon: note.icon, rich_spans: note.rich_spans,
-          archived: note.archived)
+          archived: note.archived, deleted: note.deleted)
         # `id` and `parent_id` are placeholders and cannot leak into the
         # answer: `.serialize_note` excludes every rowid by design, and
         # takes the parent's *stable* id as its own argument. See its
@@ -3609,7 +3675,7 @@ module Burl
       end
     end
 
-    ROW_COLUMNS = "id, parent_id, stable_id, sort_key, title, format, extension, icon, rich_spans, archived"
+    ROW_COLUMNS = "id, parent_id, stable_id, sort_key, title, format, extension, icon, rich_spans, archived, deleted"
 
     private def note_row(note_id : Int64) : Row?
       @db.query_one?(<<-SQL, note_id) { |rs| read_row(rs) }
@@ -3629,6 +3695,7 @@ module Burl
         icon: rs.read(String?),
         rich_spans: rs.read(String?),
         archived: rs.read(Int64) != 0,
+        deleted: rs.read(Int64) != 0,
       )
     end
 

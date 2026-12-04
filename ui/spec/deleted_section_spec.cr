@@ -54,6 +54,27 @@ describe "the Deleted section in burl-ui" do
     end
   end
 
+  # F1 (ADR-0066): a delete sets `deleted` and leaves `archived` alone, and
+  # the footer and the editor ask the field, as D2's frame
+  # delete-view-in-deleted draws it. The section is in Deleted too.
+  it "shows a note in Deleted, and the section, read-only, and the note editable again once restored" do
+    ds_with_app do |app, notes, ids|
+      app.spec_select!(ids["Leaf"])
+      app.footer_read_only?.should be_false
+      app.spec_fire_key!(ds_key_row(Burl::Keys::Key::Delete))
+      notes.find(ids["Leaf"]).not_nil!.archived?.should be_false
+
+      app.spec_reveal_select!(ids["Leaf"])
+      app.footer_read_only?.should be_true
+      app.spec_select!(ds_section(notes))
+      app.footer_read_only?.should be_true
+
+      app.spec_undo!
+      app.spec_select!(ids["Leaf"])
+      app.footer_read_only?.should be_false
+    end
+  end
+
   it "moves a note with a child into Deleted on Enter, after asking" do
     ds_with_app do |app, notes, ids|
       app.spec_select!(ids["Parent"])

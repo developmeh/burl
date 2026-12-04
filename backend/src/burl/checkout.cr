@@ -658,13 +658,16 @@ module Burl
       pass.wanted << note.stable_id
       id = pass.ids[note.stable_id]?
       archived = note.archived ? 1 : 0
+      # ADR-0066: a revert across a delete or a restore rebuilds the
+      # target's `deleted` as it does `archived`.
+      deleted = note.deleted ? 1 : 0
       if id
         unless pass.hashes[id]? == hash
-          pass.conn.exec(<<-SQL, parent_id, note.sort_key, note.title, note.icon, note.format, note.extension, note.rich_spans, archived, id)
+          pass.conn.exec(<<-SQL, parent_id, note.sort_key, note.title, note.icon, note.format, note.extension, note.rich_spans, archived, deleted, id)
             UPDATE notes
             SET parent_id = :parent_id, sort_key = :sort_key, title = :title,
                 icon = :icon, format = :format, extension = :extension,
-                rich_spans = :rich_spans, archived = :archived
+                rich_spans = :rich_spans, archived = :archived, deleted = :deleted
             WHERE id = :id
             SQL
           pass.rewrite << {id, note}
@@ -672,9 +675,9 @@ module Burl
       else
         # Body starts empty and is materialised by the block triggers as
         # the blocks land — the same path every ordinary writer takes.
-        pass.conn.exec(<<-SQL, parent_id, note.sort_key, note.title, note.icon, note.format, note.extension, note.rich_spans, archived, note.stable_id)
-          INSERT INTO notes (parent_id, sort_key, title, body, icon, format, extension, rich_spans, archived, stable_id)
-          VALUES (:parent_id, :sort_key, :title, '', :icon, :format, :extension, :rich_spans, :archived, :stable_id)
+        pass.conn.exec(<<-SQL, parent_id, note.sort_key, note.title, note.icon, note.format, note.extension, note.rich_spans, archived, deleted, note.stable_id)
+          INSERT INTO notes (parent_id, sort_key, title, body, icon, format, extension, rich_spans, archived, deleted, stable_id)
+          VALUES (:parent_id, :sort_key, :title, '', :icon, :format, :extension, :rich_spans, :archived, :deleted, :stable_id)
           SQL
         id = pass.conn.scalar("SELECT last_insert_rowid()").as(Int64)
         pass.ids[note.stable_id] = id

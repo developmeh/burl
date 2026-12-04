@@ -126,6 +126,24 @@ module Burl
     # is the other question and answers it by identity.
     getter? archived : Bool
 
+    # Whether the note is in Deleted (ADR-0066): set on a deleted note,
+    # everything under it, and the Deleted section itself. Separate from
+    # `archived?`, so a note archived before it was deleted keeps that.
+    getter? deleted : Bool
+
+    # Whether nothing may write to the note: archived, or in Deleted.
+    # Lists that leave out archived notes leave these out, for the same
+    # reason.
+    def read_only? : Bool
+      archived? || deleted?
+    end
+
+    # Why `#read_only?` holds, for a refusal to say: "in Deleted" or
+    # "archived".
+    def read_only_word : String
+      deleted? ? "in Deleted" : "archived"
+    end
+
     # `stable_id` is required and sits before the two defaulted
     # parameters, which is a deliberate difference from the column order
     # below: a `Note` with no identity is exactly the bug ADR-0016 part 1
@@ -134,7 +152,7 @@ module Burl
     # is free to say that while `#from_result_set` keeps the column order.
     def initialize(@id, @parent_id, @sort_key, @title, @body, @icon, @created_at, @updated_at,
                    @stable_id : String, @format = "markdown", @rich_spans = nil,
-                   @extension = nil, @view = nil, @archived = false)
+                   @extension = nil, @view = nil, @archived = false, @deleted = false)
     end
 
     # Reads one row in `notes`' own column order (`id, parent_id,
@@ -168,6 +186,7 @@ module Burl
       # the 0/1 schema.sql's CHECK admits and this is where it stops
       # being one.
       archived = rs.read(Int64) != 0
+      deleted = rs.read(Int64) != 0
       Note.new(
         id: id,
         parent_id: parent_id,
@@ -183,6 +202,7 @@ module Burl
         extension: extension,
         view: view,
         archived: archived,
+        deleted: deleted,
       )
     end
   end

@@ -59,7 +59,7 @@ module Burl
       # Keyed by the real parent, archived or not, so a live note under an
       # archived one is never reached: the walk starts at the roots and
       # never enters an archived note.
-      kids = every.reject(&.archived?).group_by { |n| n.parent_id.try { |p| ids.includes?(p) ? p : nil } }
+      kids = every.reject(&.read_only?).group_by { |n| n.parent_id.try { |p| ids.includes?(p) ? p : nil } }
       kids.each_value(&.sort_by!(&.sort_key))
       home_ids = Fork.home_ids(@db)
       rows = [] of TreeRow

@@ -209,7 +209,19 @@ row 1 marker none
 # being *larger*.
 # Whoever next moves this number should expect the two to drift apart
 # again rather than read equality as an invariant.
-footer_file scenario.burl - 462.1 KB - 6 notes
+#
+# 462.1 -> 466.1 KB with schema v39 (ADR-0066, plan 285 DELETEGUARD
+# F1), and every golden moved again. **One page, and it is the partial
+# index `notes_deleted_idx`, not the column.** Measured on the seeded
+# fixture through `seed_demo` and `PRAGMA page_count`: 473,236 bytes
+# before and 477,332 after, +4,096 (+0.87%). The `deleted` column adds
+# no page here: SQLite stores a 0 as a header byte with no payload, and
+# that crossed no page boundary. The index's root page is allocated
+# even though no note is deleted, so the vacuumed copies pay it too:
+# `scenario-2.burl`
+# and `scenario-light.burl` moved by the same 4.0 KB as the fixture,
+# and so did `untitled.burl` and `a-other.burl`.
+footer_file scenario.burl - 466.1 KB - 6 notes
 footer_save saved 14:32
 footer_chip nav
 

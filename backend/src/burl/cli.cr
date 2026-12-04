@@ -428,9 +428,14 @@ module Burl
       # another process holds, or that was replaced or moved away. Each is a
       # fact about the file rather than a bug in burl, and each message
       # names it; a backtrace would bury that sentence.
+      #
+      # `Merkle::FromTheFuture` is an object in a tag this build is too old
+      # to read, met by `pull` as home sends it (`Merkle#ingest!`, plan 285
+      # DELETEGUARD F1) or by any verb reading a newer file. Its message
+      # says "written by a NEWER burl"; before, `pull` printed a backtrace.
 
 
-    rescue e : Import::Error | Fork::Error | Conflicts::Error | Merkle::UnreadableNote | Merkle::Diff::NoProgress | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | UnknownSchemaRefused | NewerFileRefused | HeldElsewhereRefused | ReplacedRefused | PathEmptyRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Serve::CodeSocket::Taken | Attachments::DigestMismatch | Socket::BindError | Router::Refused | Router::Settings::Unreadable | BadArgument | HotJournal | ReadOnlyFolder | WalWithoutShm | NotANotebook | OlderNotebook
+    rescue e : Import::Error | Fork::Error | Conflicts::Error | Merkle::UnreadableNote | Merkle::FromTheFuture | Merkle::Diff::NoProgress | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | UnknownSchemaRefused | NewerFileRefused | HeldElsewhereRefused | ReplacedRefused | PathEmptyRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Serve::CodeSocket::Taken | Attachments::DigestMismatch | Socket::BindError | Router::Refused | Router::Settings::Unreadable | BadArgument | HotJournal | ReadOnlyFolder | WalWithoutShm | NotANotebook | OlderNotebook
       stderr.puts "burl-backend: #{refusal_line(e)}"
       REFUSED
     end

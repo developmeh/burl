@@ -289,6 +289,9 @@ module Burl
         # or a note arrives under the Archive section still editable --
         # which is the fixture that decided it.
         fields << "archived" if base.archived != other.archived
+        # ADR-0066, for the same reason: deleting is a state a drain carries,
+        # or a note deleted on one machine arrives on the other editable.
+        fields << "deleted" if base.deleted != other.deleted
         # Since `burl-note-v7` (#525), and it is listed rather than
         # overruled -- which is the opposite call to attachments below,
         # for the one reason that separates the two cases: attachments

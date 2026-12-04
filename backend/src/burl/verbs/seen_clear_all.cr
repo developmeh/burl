@@ -69,7 +69,7 @@ module Burl
           seen.unseen_ids.each do |id|
             note, hash = notes.find_with_hash(id) || next
             # Only what the list shows: no archived note (REVIEW 1522).
-            next if note.archived? || hash.nil?
+            next if note.read_only? || hash.nil?
             before = seen.raw_mark(note.stable_id)
             cleared << {"note" => note.stable_id, "mark" => before.try { |m| Merkle.hex(m) }}
             due << {note.stable_id, hash}

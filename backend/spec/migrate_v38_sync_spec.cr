@@ -70,7 +70,7 @@ describe "Burl::Migrate v38 sync record (plan 247, slice B)" do
       v38y_raw(path) do |raw|
         raw.exec "DROP TABLE sync_peer_roots"
         raw.exec "DROP TABLE sync_peers"
-        raw.scalar("PRAGMA user_version").as(Int64).should eq(38)
+        raw.scalar("PRAGMA user_version").as(Int64).should eq(Burl::Migrate::CURRENT_VERSION)
         V38Y_TABLES.each { |t| v38y_sql(raw, t).should be_nil }
         before = v38y_rows(raw)
       end
@@ -80,7 +80,7 @@ describe "Burl::Migrate v38 sync record (plan 247, slice B)" do
       db = Burl::Database.open(path)
       begin
         Burl::Migrate::SYNC_DDL.each { |name, sql| v38y_sql(db.db, name).should eq(sql) }
-        db.db.scalar("PRAGMA user_version").as(Int64).should eq(38)
+        db.db.scalar("PRAGMA user_version").as(Int64).should eq(Burl::Migrate::CURRENT_VERSION)
       ensure
         db.close
       end

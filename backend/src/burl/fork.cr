@@ -446,9 +446,10 @@ module Burl
                                parent_id : Int64?, sort_key : String,
                                own_guidance : Bool) : Int64
       archived = note.archived? ? 1 : 0
-      conn.exec(<<-SQL, parent_id, sort_key, note.title, note.icon, note.format, note.extension, note.rich_spans, note.view, archived, note.stable_id)
-        INSERT INTO notes (parent_id, sort_key, title, body, icon, format, extension, rich_spans, view, archived, stable_id)
-        VALUES (:parent_id, :sort_key, :title, '', :icon, :format, :extension, :rich_spans, :view, :archived, :stable_id)
+      deleted = note.deleted? ? 1 : 0
+      conn.exec(<<-SQL, parent_id, sort_key, note.title, note.icon, note.format, note.extension, note.rich_spans, note.view, archived, deleted, note.stable_id)
+        INSERT INTO notes (parent_id, sort_key, title, body, icon, format, extension, rich_spans, view, archived, deleted, stable_id)
+        VALUES (:parent_id, :sort_key, :title, '', :icon, :format, :extension, :rich_spans, :view, :archived, :deleted, :stable_id)
         SQL
       id = conn.scalar("SELECT last_insert_rowid()").as(Int64)
 

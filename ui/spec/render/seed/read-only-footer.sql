@@ -2,7 +2,7 @@
 -- check cannot see -- a pure tag bump, with no new table and no new
 -- column, which is what `Merkle::NOTE_TAG`'s header says a bump is.
 --
--- It plants a `burl-note-v11` twin of the demo fixture's first note
+-- It plants a `burl-note-v99` twin of the demo fixture's first note
 -- object and points that note's `note_hashes` row at it. That is where
 -- `Merkle#live_tree_from_the_future?` looks and all it needs: one row
 -- of the live tree spelled in a tag this build cannot read means the
@@ -15,10 +15,10 @@
 --
 -- `randomblob(32)` for the hash because nothing reads it back: this
 -- object exists to be refused, and it is refused on its tag.
-INSERT INTO objects (hash, kind, size, body) SELECT randomblob(32), 'note', length(b), b FROM (SELECT '13:burl-note-v11,' || substr(body, instr(body, ',') + 1) AS b FROM objects WHERE kind = 'note' ORDER BY rowid LIMIT 1);
-UPDATE note_hashes SET hash = (SELECT hash FROM objects WHERE body LIKE '13:burl-note-v11,%' LIMIT 1) WHERE note_id = (SELECT MIN(note_id) FROM note_hashes);
+INSERT INTO objects (hash, kind, size, body) SELECT randomblob(32), 'note', length(b), b FROM (SELECT '13:burl-note-v99,' || substr(body, instr(body, ',') + 1) AS b FROM objects WHERE kind = 'note' ORDER BY rowid LIMIT 1);
+UPDATE note_hashes SET hash = (SELECT hash FROM objects WHERE body LIKE '13:burl-note-v99,%' LIMIT 1) WHERE note_id = (SELECT MIN(note_id) FROM note_hashes);
 --
--- **The `13:` is the byte length of `burl-note-v11` and must match it.**
+-- **The `13:` is the byte length of `burl-note-v99` and must match it.**
 -- A first draft said `16:` and the frame died with
 -- `netstring is not terminated`: the reader takes the declared number
 -- of bytes and then demands a comma, so a wrong length walks off the

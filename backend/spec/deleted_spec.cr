@@ -26,7 +26,7 @@ private def dl_titled(db : Burl::Database, title : String) : Burl::Note
 end
 
 describe Burl::Deleted do
-  it "moves a note and its subtree into Deleted, flagged, with its attachment" do
+  it "moves a note and its subtree into Deleted, marked deleted, with its attachment" do
     dl_world do |_db, notes, parent, child|
       Burl::Deleted.trash!(notes, parent)
 
@@ -34,9 +34,14 @@ describe Burl::Deleted do
       section.title.should eq("Deleted")
       section.parent_id.should be_nil
       section.archived?.should be_false
+      # The section carries the field too (ADR-0066 B1), and is not deleted.
+      section.deleted?.should be_true
       notes.find(parent).not_nil!.parent_id.should eq(section.id)
-      notes.find(parent).not_nil!.archived?.should be_true
-      notes.find(child).not_nil!.archived?.should be_true
+      notes.find(parent).not_nil!.deleted?.should be_true
+      notes.find(child).not_nil!.deleted?.should be_true
+      # Deleted no longer shares the archived flag (ADR-0066).
+      notes.find(parent).not_nil!.archived?.should be_false
+      notes.find(child).not_nil!.archived?.should be_false
       notes.attachments.list(parent).map(&.filename).should eq(["a.txt"])
 
       Burl::Deleted.deleted?(notes, parent).should be_true
@@ -92,12 +97,49 @@ describe Burl::Deleted do
       archive_id = notes.archive_section!.id
       trashed = Burl::Deleted.trash!(notes, parent)
       Burl::Deleted.deleted?(notes, parent).should be_true
-      trashed.flagged.should be_empty
+      trashed.flagged.sort.should eq([parent, child].sort)
+      # Still archived while in Deleted: the delete leaves the flag alone.
+      notes.find(parent).not_nil!.archived?.should be_true
+      notes.find(child).not_nil!.archived?.should be_true
 
       Burl::Deleted.untrash!(notes, trashed)
       notes.find(parent).not_nil!.parent_id.should eq(archive_id)
       notes.find(parent).not_nil!.archived?.should be_true
       notes.find(child).not_nil!.archived?.should be_true
+    end
+  end
+
+  # ADR-0066's two-tag shape: a note in Deleted serialises in the deleted
+  # twin of its tag, and only there. Its undo puts every object back byte
+  # for byte, so history from before the delete stays the same objects.
+  it "retags a deleted note and the section, and its undo restores every hash" do
+    dl_world do |db, notes, parent, child|
+      db.save
+      hashes = -> do
+        db.db.query_all("SELECT note_id, hash FROM note_hashes", as: {Int64, Bytes})
+          .to_h { |(id, hash)| {id, Burl::Merkle.hex(hash)} }
+      end
+      tag = ->(id : Int64) do
+        db.db.scalar(<<-SQL, id).as(String)
+          SELECT substr(o.body, 1, instr(o.body, ',')) FROM note_hashes h JOIN objects o ON o.hash = h.hash
+           WHERE h.note_id = ?
+          SQL
+      end
+      before = hashes.call
+
+      trashed = Burl::Deleted.trash!(notes, parent)
+      db.save
+      section = notes.resolve_stable_id(Burl::Deleted::SECTION_STABLE_ID).not_nil!
+      tag.call(parent).should eq("13:burl-note-v11,")
+      tag.call(child).should eq("13:burl-note-v11,")
+      tag.call(section).should eq("13:burl-note-v11,")
+      other = notes.all.find { |n| n.title == "Other" }.not_nil!.id
+      hashes.call[other].should eq(before[other])
+
+      Burl::Deleted.untrash!(notes, trashed)
+      db.save
+      after = hashes.call
+      [parent, child, other].each { |id| after[id].should eq(before[id]) }
     end
   end
 
@@ -214,11 +256,12 @@ describe "a view in Deleted" do
   end
 end
 
-# A drain sets each note's archived flag from where it sits
-# (`Archive.misplaced`). A deleted note must arrive flagged, and stay
-# flagged when the section itself is what the drain touched.
+# A drain carries `deleted` as a field (ADR-0066), and settles
+# `archived` by place only outside Deleted (`Archive.misplaced`). A
+# deleted note must arrive deleted and not archived, and stay so when the
+# section itself is what the drain touched.
 describe "Burl::Deleted across a drain" do
-  it "carries a trash home: under Deleted, flagged" do
+  it "carries a trash home: under Deleted, deleted, not archived" do
     with_test_db do |home|
       with_scratch_path do |copy_path|
         notes = Burl::Notes.new(home.db)
@@ -238,7 +281,7 @@ describe "Burl::Deleted across a drain" do
         home.import_from!(copy_path).conflict_count.should eq(0)
         alpha = dl_titled(home, "Alpha")
         Burl::Deleted.deleted?(notes, alpha.id).should be_true
-        alpha.archived?.should be_true
+        alpha.archived?.should be_false
       end
     end
   end
@@ -246,7 +289,7 @@ describe "Burl::Deleted across a drain" do
   # A drain settles the flag only for the notes it created or reparented,
   # so the copy moves the section itself and nothing in it: only the
   # section is settled, and it must answer nothing for its notes.
-  it "keeps a deleted note flagged when a drain moves only the section" do
+  it "keeps a deleted note deleted and not archived when a drain moves only the section" do
     with_test_db do |home|
       with_scratch_path do |copy_path|
         notes = Burl::Notes.new(home.db)
@@ -270,7 +313,8 @@ describe "Burl::Deleted across a drain" do
         home.import_from!(copy_path).conflict_count.should eq(0)
         section = notes.resolve_stable_id(Burl::Deleted::SECTION_STABLE_ID).not_nil!
         notes.find(section).not_nil!.parent_id.should eq(dl_titled(home, "Holder").id)
-        dl_titled(home, "Alpha").archived?.should be_true
+        dl_titled(home, "Alpha").deleted?.should be_true
+        dl_titled(home, "Alpha").archived?.should be_false
       end
     end
   end

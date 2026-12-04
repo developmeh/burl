@@ -243,7 +243,7 @@ private def ua_retag!(db : Burl::Database, note_id : Int64, tag : String) : Stri
 end
 
 describe "burl-backend stats over a note in a note tag this build does not read" do
-  {"burl-note-v6" => {"older", "an older form"}, "burl-note-v11" => {"newer", "a newer form"}}.each do |tag, (form, phrase)|
+  {"burl-note-v6" => {"older", "an older form"}, "burl-note-v99" => {"newer", "a newer form"}}.each do |tag, (form, phrase)|
     it "reports #{tag} as stored in #{phrase}, and exits 0" do
       with_test_db do |db|
         parent = Burl::Notes.new(db.db).create(nil, "Parent", "line one")

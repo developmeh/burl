@@ -130,7 +130,7 @@ module Burl
         title = db.query_one?("SELECT title FROM notes WHERE stable_id = ?", top, as: String)
         return title if title && !title.strip.empty?
       end
-      roots = db.query_all("SELECT title FROM notes WHERE parent_id IS NULL AND archived = 0 LIMIT 2", as: String)
+      roots = db.query_all("SELECT title FROM notes WHERE parent_id IS NULL AND archived = 0 AND deleted = 0 LIMIT 2", as: String)
       roots.size == 1 && !roots[0].strip.empty? ? roots[0] : nil
     end
 

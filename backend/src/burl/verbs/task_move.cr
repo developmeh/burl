@@ -116,7 +116,7 @@ module Burl
         raise Refused.new("from and to are both note #{from}; name two notes") if from == to
         {from, to}.each do |id|
           note = notes.find(id).not_nil!
-          if note.archived?
+          if note.read_only?
             raise Refused.new("note #{id} (#{note.title.inspect}) is archived, so it is read-only; nothing was moved")
           end
           unless note.format == Tasks::FORMAT

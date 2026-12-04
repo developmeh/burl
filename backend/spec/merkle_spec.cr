@@ -2072,7 +2072,7 @@ describe "Burl::Merkle.tag_from_the_future?" do
     # v11: since ADR-0052 v8 and since ADR-0056 v9 and v10 are CURRENT
     # note tags, so the first note version from the future is the one
     # after them.
-    Burl::Merkle.tag_from_the_future?("burl-note-v11").should be_true
+    Burl::Merkle.tag_from_the_future?("burl-note-v99").should be_true
     {"burl-note-v8", "burl-note-v9", "burl-note-v10"}.each { |t| Burl::Merkle.tag_from_the_future?(t).should be_false }
     Burl::Merkle.tag_from_the_future?("burl-block-v2").should be_true
   end
@@ -2088,9 +2088,9 @@ describe "Burl::Merkle.tag_from_the_future?" do
   end
 
   it "compares numerically, not as text" do
-    # `"12" < "9"` as strings. v10 is current since ADR-0056, so the
-    # example is the first two-digit version after it.
-    Burl::Merkle.split_tag("burl-note-v12").should eq({"burl-note", 12})
-    Burl::Merkle.tag_from_the_future?("burl-note-v12").should be_true
+    # `"15" < "9"` as strings. v14 is current since ADR-0066, so the
+    # example is the first version after it.
+    Burl::Merkle.split_tag("burl-note-v15").should eq({"burl-note", 15})
+    Burl::Merkle.tag_from_the_future?("burl-note-v15").should be_true
   end
 end

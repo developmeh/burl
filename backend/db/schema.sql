@@ -231,8 +231,20 @@ CREATE TABLE notes (
     --
     -- Appended last for the sixth time, for the sixth time for the same
     -- reason: this table is read positionally.
-    archived      INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))
+    archived      INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
+    deleted       INTEGER NOT NULL DEFAULT 0 CHECK (deleted IN (0, 1))
 ) STRICT;
+
+-- `notes.deleted` (ADR-0066): whether the note is in Deleted. Set on a
+-- deleted note, every note under it, and the Deleted section itself. Inside
+-- the hash through the tag, not a body field: a note with it set serialises
+-- in the deleted twin of its tag (`burl-note-v11` to `-v14`). A column
+-- rather than "is it under the Deleted section" for `archived`'s reasons
+-- above, and so that a drain carries it as a state: by position, each burl
+-- derived it, and an older one left a deleted note editable. Separate from
+-- `archived`, so an archived note that is deleted and restored comes back
+-- archived. Appended last, after `archived`, because the table is read
+-- positionally.
 
 CREATE INDEX notes_parent_id_idx ON notes (parent_id);
 
@@ -246,6 +258,10 @@ CREATE INDEX notes_updated_at_idx ON notes (updated_at);
 -- is the table's last column, after `body`. About 5 ms to under 1 and 6
 -- to 2 on 5,000 notes, measured by burl-droid (v36, plan 1509 item (i)).
 CREATE INDEX notes_archived_idx ON notes (archived, id, stable_id);
+
+-- `RemarkNews::LIVE_SQL`'s second read, the deleted notes (ADR-0066).
+-- Partial, because deleted notes are few and the rest never need it.
+CREATE INDEX notes_deleted_idx ON notes (id, stable_id) WHERE deleted = 1;
 
 -- Title lookup, for `Notes#resolve_title` and everything built on it
 -- (ticket #41's `[[` dropdown asks it once per query; `#bind_link_ids!`
@@ -284,7 +300,7 @@ CREATE INDEX notes_title_nocase_idx ON notes (title COLLATE NOCASE);
 -- self-updating trigger ran to its own depth limit, with it OFF it ran
 -- exactly one level.
 CREATE TRIGGER notes_set_updated_at
-    AFTER UPDATE OF parent_id, sort_key, title, body, icon, format, rich_spans, extension, archived ON notes
+    AFTER UPDATE OF parent_id, sort_key, title, body, icon, format, rich_spans, extension, archived, deleted ON notes
     FOR EACH ROW
     BEGIN
         UPDATE notes SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
@@ -2225,7 +2241,8 @@ CREATE TABLE object_delete_allowed (
 CREATE TRIGGER objects_keep_annotated BEFORE DELETE ON objects
     WHEN (OLD.kind IN ('annotations', 'annotation')
           OR substr(OLD.body, 1, 16) IN ('12:burl-note-v8,', '12:burl-note-v9,')
-          OR substr(OLD.body, 1, 17) = '13:burl-note-v10,')
+          OR substr(OLD.body, 1, 17) IN ('13:burl-note-v10,', '13:burl-note-v11,', '13:burl-note-v12,',
+                                         '13:burl-note-v13,', '13:burl-note-v14,'))
      AND NOT EXISTS (SELECT 1 FROM object_delete_allowed)
     BEGIN
         SELECT RAISE(ABORT, 'burl: this file holds history written by a NEWER burl than this one; upgrade burl to open it');
@@ -2504,4 +2521,4 @@ CREATE TRIGGER objects_keep_annotated BEFORE DELETE ON objects
 -- list, so nothing is rewritten and nothing rehashes. A file with a
 -- `seq = -1` row in `object_edges` and no `edge_copies` has lost the table,
 -- and opening it refuses (`Migrate#to_v38`).
-PRAGMA user_version = 38;
+PRAGMA user_version = 39;

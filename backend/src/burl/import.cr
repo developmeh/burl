@@ -608,7 +608,10 @@ module Burl
       # whose archived state this struct did not carry would arrive at
       # home editable, which is the same two-halves-of-one-decision
       # split the propagation fixture found in the hash.
-      archived : Bool
+      archived : Bool,
+      # ADR-0066, for the same reason: a deleted note from a peer arrives
+      # deleted.
+      deleted : Bool
 
     record TheirBlock,
       stable_id : String,
@@ -766,7 +769,7 @@ module Burl
     #
     # `attachments` is absent the same way (ADR-0055): the attachment step
     # merges them per file, in `import_attachments.cr`.
-    SCALAR_FIELDS = %w[parent sort_key title format extension icon rich_spans archived]
+    SCALAR_FIELDS = %w[parent sort_key title format extension icon rich_spans archived deleted]
 
     # Two copies of one remark agree on everything burl never changes
     # (ADR-0052 decision 6): all but the anchor, the local `retired_at`,
@@ -1966,7 +1969,7 @@ module Burl
       shape = fork_shape(store, home.db, source, base, theirs_pins(store, source.theirs_root))
       sid = shape.forked || return nil
       at_home = {} of String => String
-      home.db.query("SELECT stable_id, title FROM notes WHERE #{Notes::NOT_A_VIEW} AND archived = 0") do |rs|
+      home.db.query("SELECT stable_id, title FROM notes WHERE #{Notes::NOT_A_VIEW} AND archived = 0 AND deleted = 0") do |rs|
         rs.each { at_home[rs.read(String)] = rs.read(String) }
       end
       carried = tree_sids(store, base).count { |each| at_home.has_key?(each) }
@@ -2897,7 +2900,7 @@ module Burl
       notes = {} of String => TheirNote
       conn.query(<<-SQL) do |rs|
         SELECT n.stable_id, p.stable_id, n.sort_key, n.title, n.format,
-               n.extension, n.icon, n.rich_spans, n.archived
+               n.extension, n.icon, n.rich_spans, n.archived, n.deleted
         FROM theirs.notes n LEFT JOIN theirs.notes p ON p.id = n.parent_id
         SQL
         rs.each do
@@ -2906,7 +2909,7 @@ module Burl
             sort_key: rs.read(String), title: rs.read(String),
             format: rs.read(String), extension: rs.read(String?),
             icon: rs.read(String?), rich_spans: rs.read(String?),
-            archived: rs.read(Int64) != 0)
+            archived: rs.read(Int64) != 0, deleted: rs.read(Int64) != 0)
           notes[note.stable_id] = note
         end
       end
@@ -4927,9 +4930,9 @@ module Burl
         note = @source.notes[sid]? ||
                raise Error.new("theirs' tree names #{sid} but its rows do not carry it")
         parent_id = resolve_parent(note.parent_stable_id)
-        @conn.exec(<<-SQL, parent_id, note.sort_key, Notes.fold_title(note.title), note.icon, note.format, note.extension, note.rich_spans, sid, note.archived ? 1 : 0)
-          INSERT INTO notes (parent_id, sort_key, title, body, icon, format, extension, rich_spans, stable_id, archived)
-          VALUES (:parent_id, :sort_key, :title, '', :icon, :format, :extension, :rich_spans, :stable_id, :archived)
+        @conn.exec(<<-SQL, parent_id, note.sort_key, Notes.fold_title(note.title), note.icon, note.format, note.extension, note.rich_spans, sid, note.archived ? 1 : 0, note.deleted ? 1 : 0)
+          INSERT INTO notes (parent_id, sort_key, title, body, icon, format, extension, rich_spans, stable_id, archived, deleted)
+          VALUES (:parent_id, :sort_key, :title, '', :icon, :format, :extension, :rich_spans, :stable_id, :archived, :deleted)
           SQL
         id = @conn.scalar("SELECT last_insert_rowid()").as(Int64)
         @ids[sid] = id
@@ -5245,6 +5248,7 @@ module Burl
           # is the shape this method already is; the conversion belongs at
           # the one place that knows the column is INTEGER.
         when "archived" then note.archived ? "1" : "0"
+        when "deleted"  then note.deleted ? "1" : "0"
         else                 raise Error.new("unknown scalar field #{field.inspect}")
         end
       end

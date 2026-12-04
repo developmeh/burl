@@ -125,7 +125,7 @@ module Burl
       archived = [] of String
       sharers(attachment).each do |id|
         refuse_taken!(id, name)
-        @db.query_one?("SELECT title FROM notes WHERE id = :id AND archived = 1", id, as: String)
+        @db.query_one?("SELECT title FROM notes WHERE id = :id AND (archived = 1 OR deleted = 1)", id, as: String)
           .try { |title| archived << "#{title.inspect} (note #{id})" }
       end
       refuse_archived_sharers!(attachment, archived) unless archived.empty?

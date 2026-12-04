@@ -48,7 +48,7 @@ describe "Burl::Migrate v38 stamps (plan 1857, ADR-0062)" do
       begin
         db.db.scalar("SELECT count(*) FROM stamps").as(Int64).should eq(0)
         db.db.scalar("SELECT count(*) FROM stamp_removals").as(Int64).should eq(0)
-        db.db.scalar("PRAGMA user_version").as(Int64).should eq(38)
+        db.db.scalar("PRAGMA user_version").as(Int64).should eq(Burl::Migrate::CURRENT_VERSION)
         with_scratch_path do |fresh_path|
           fresh = Burl::Database.create(fresh_path)
           begin
@@ -186,7 +186,7 @@ describe "Burl::Migrate v38 stamps indexes (plan 1857)" do
         Burl::Migrate::STAMPS_INDEXES.each do |name, sql|
           db.db.scalar("SELECT sql FROM sqlite_schema WHERE type = 'index' AND name = ?", name).as(String).should eq(sql)
         end
-        db.db.scalar("PRAGMA user_version").as(Int64).should eq(38)
+        db.db.scalar("PRAGMA user_version").as(Int64).should eq(Burl::Migrate::CURRENT_VERSION)
       ensure
         db.close
       end

@@ -192,7 +192,8 @@ describe Burl::Database do
           # `sync_peer_roots`, both WITHOUT ROWID, so no autoindex for either.
           # 116 -> 117 with v38 (plan 247, slice C, ADR-0063): `edge_copies`,
           # WITHOUT ROWID.
-          objects.should eq(117)
+          # 117 -> 118 with v39 (ADR-0066): `notes_deleted_idx`.
+          objects.should eq(118)
         ensure
           db.close
         end
@@ -308,13 +309,13 @@ describe Burl::Database do
           DB.open("sqlite3://#{created}?mode=ro") do |db|
             db.scalar("SELECT count(*) FROM sqlite_schema WHERE sql LIKE '%--%'").as(Int64).should eq(0)
           end
-          # The commented source is 116 pages and the stripped one 110
-          # (measured with sqlite3 on schema.sql at v38, with the sync
-          # record's two tables and `edge_copies`, plan 247 slices B and C;
-          # 112 and 106 before them);
+          # The commented source is 117 pages at v39, with `notes_deleted_idx`
+          # (measured by this example's first run); it was 116, and the
+          # stripped one 110, at v38 with the sync record's two tables and
+          # `edge_copies`, plan 247 slices B and C; 112 and 106 before them;
           # what `.create` adds beyond the script is the same either way, so
           # the difference is the stripped comments and nothing else.
-          sqlite_image_bytes(commented).should eq(116_i64 * 4096)
+          sqlite_image_bytes(commented).should eq(117_i64 * 4096)
           (sqlite_image_bytes(commented) - sqlite_image_bytes(created)).should eq(6_i64 * 4096)
         end
       end
