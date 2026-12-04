@@ -779,7 +779,7 @@ module Burl
         # backend would also make -- `Archive.archive!` raises on the
         # section -- and neither should reach a raise from a gesture a
         # person can perform by accident with the wrong row selected.
-        return nil if note.archived?
+        return nil if note.read_only?
         return nil if Burl::Archive.section?(note)
         id = note.id
         title = note.title

@@ -64,7 +64,7 @@ describe "Burl::Migrate v38 edge_copies (plan 247, slice C)" do
       v38d_without_table(path)
       before = {} of String => Array(String)
       v38d_raw(path) do |raw|
-        raw.scalar("PRAGMA user_version").as(Int64).should eq(38)
+        raw.scalar("PRAGMA user_version").as(Int64).should eq(Burl::Migrate::CURRENT_VERSION)
         v38d_sql(raw).should be_nil
         before = v38d_rows(raw)
       end
@@ -74,7 +74,7 @@ describe "Burl::Migrate v38 edge_copies (plan 247, slice C)" do
       db = Burl::Database.open(path)
       begin
         v38d_sql(db.db).should eq(Burl::Migrate::EDGE_COPIES_DDL)
-        db.db.scalar("PRAGMA user_version").as(Int64).should eq(38)
+        db.db.scalar("PRAGMA user_version").as(Int64).should eq(Burl::Migrate::CURRENT_VERSION)
         db.merkle.consistent?.should be_true
       ensure
         db.close

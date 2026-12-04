@@ -139,7 +139,7 @@ describe "Burl::Migrate v38 stamps reshape (plan 1857)" do
       v38r_raw(path) do |raw|
         v38r_columns(raw).should contain("block_stable_id")
         v38r_sql(raw, "stamps_block_idx").should_not be_nil
-        raw.scalar("PRAGMA user_version").as(Int64).should eq(38)
+        raw.scalar("PRAGMA user_version").as(Int64).should eq(Burl::Migrate::CURRENT_VERSION)
         # The comparison below can fail on this file: before the open its
         # schema is not a fresh one's.
         v38r_schema_of(raw).should_not eq(v38r_fresh_schema)
@@ -153,7 +153,7 @@ describe "Burl::Migrate v38 stamps reshape (plan 1857)" do
         v38r_sql(raw, "stamps_block_idx").should be_nil
         v38r_sql(raw, "stamps_line_shape").should be_nil
         raw.scalar("SELECT count(*) FROM stamps").as(Int64).should eq(0)
-        raw.scalar("PRAGMA user_version").as(Int64).should eq(38)
+        raw.scalar("PRAGMA user_version").as(Int64).should eq(Burl::Migrate::CURRENT_VERSION)
       end
     end
   end

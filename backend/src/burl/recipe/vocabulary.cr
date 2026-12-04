@@ -73,7 +73,7 @@ module Burl
         all = notes.all
         bodies = all.compact_map do |n|
           body = editing && editing[0] == n.id ? editing[1] : n.body
-          {n.id, n.title, body} if n.format == FORMAT && !n.archived? && Recipe.verb_body?(body)
+          {n.id, n.title, body} if n.format == FORMAT && !n.read_only? && Recipe.verb_body?(body)
         end
         titles = all.to_h { |n| {n.id, n.title} }
         places = {} of Int64 => String

@@ -107,10 +107,11 @@ module Burl
       # How it would have arrived, when `write` is nil.
       getter entry : Entry
 
-      def initialize(@note_id : Int64, @title : String, @write : Write?, @entry : Entry = Entry::Create)
+      def initialize(@note_id : Int64, @title : String, @write : Write?, @entry : Entry = Entry::Create,
+                     deleted : Bool = false)
         @message =
           if write = @write
-            %(note #{@note_id} ("#{@title}") is archived and read-only: #{write.to_s.underscore.tr("_", " ")} rejected. Nothing was changed.)
+            %(note #{@note_id} ("#{@title}") is #{deleted ? "in Deleted" : "archived"} and read-only: #{write.to_s.underscore.tr("_", " ")} rejected. Nothing was changed.)
           elsif @entry.create?
             %(no new note can be made inside the Archive ("#{@title}", note #{@note_id}); archive a note to put it there. Nothing was changed.)
           else
@@ -126,10 +127,11 @@ module Burl
     def self.check!(conn : DB::Connection | DB::Database, note_id : Int64, write : Write) : Nil
       check_from_home!(conn, note_id) if write.guidance?
       return if allowed_on_archived?(write)
-      row = conn.query_one?("SELECT archived, title FROM notes WHERE id = :id", note_id,
-        as: {Bool, String})
-      return unless row && row[0]
-      raise Refused.new(note_id, row[1], write)
+      # A note in Deleted is read-only as an archived one is (ADR-0066).
+      row = conn.query_one?("SELECT archived, deleted, title FROM notes WHERE id = :id", note_id,
+        as: {Bool, Bool, String})
+      return unless row && (row[0] || row[1])
+      raise Refused.new(note_id, row[2], write, deleted: row[1])
     end
 
     # A guidance edit refused because the guidance came from home with a
@@ -204,12 +206,12 @@ module Burl
     # flagged rather than making them editable.
     def self.inside_archive?(conn : DB::Connection | DB::Database, id : Int64) : Bool
       conn.query_one(<<-SQL, id, Archive::SECTION_STABLE_ID, Deleted::SECTION_STABLE_ID, as: Int64) > 0
-        WITH RECURSIVE up(id, parent_id, archived, stable_id) AS (
-          SELECT id, parent_id, archived, stable_id FROM notes WHERE id = ?
+        WITH RECURSIVE up(id, parent_id, archived, deleted, stable_id) AS (
+          SELECT id, parent_id, archived, deleted, stable_id FROM notes WHERE id = ?
           UNION ALL
-          SELECT n.id, n.parent_id, n.archived, n.stable_id FROM notes n JOIN up ON n.id = up.parent_id
+          SELECT n.id, n.parent_id, n.archived, n.deleted, n.stable_id FROM notes n JOIN up ON n.id = up.parent_id
         )
-        SELECT count(*) FROM up WHERE archived = 1 OR stable_id = ? OR stable_id = ?
+        SELECT count(*) FROM up WHERE archived = 1 OR deleted = 1 OR stable_id = ? OR stable_id = ?
         SQL
     end
   end

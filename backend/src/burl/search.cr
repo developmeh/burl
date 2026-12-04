@@ -579,6 +579,8 @@ module Burl
       # pickers and every selection surface, and an archived note is
       # still in the notebook. This is a statement about what a *query*
       # answers.
+      # A deleted note is never a result, archived or not (ADR-0066).
+      candidates = candidates.reject(&.deleted?)
       if query.include_archived?
         live, archived = candidates.partition { |note| !note.archived? }
         candidates = live + archived

@@ -93,7 +93,7 @@ describe "schema 34 (plan 430 slice 2)" do
         names = [] of String
         raw.query("SELECT name FROM sqlite_schema WHERE tbl_name = 'notes' AND type IN ('index', 'trigger') " \
                   "AND name NOT LIKE 'sqlite_%' ORDER BY name") { |rs| rs.each { names << rs.read(String) } }
-        names.should eq(%w[notes_archived_idx notes_fts_ad notes_fts_ai notes_fts_au notes_parent_id_idx
+        names.should eq(%w[notes_archived_idx notes_deleted_idx notes_fts_ad notes_fts_ai notes_fts_au notes_parent_id_idx
           notes_set_updated_at notes_title_nocase_idx notes_updated_at_idx])
         raw.exec "UPDATE notes SET updated_at = 'old' WHERE title = 'Parent'"
         raw.exec "UPDATE notes SET archived = 1 WHERE title = 'Parent'"

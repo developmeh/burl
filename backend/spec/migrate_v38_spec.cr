@@ -28,11 +28,7 @@ private def v38_stored_ddl(db : DB::Database) : String
 end
 
 describe "Burl::Migrate to v38 (plan 411, F4b)" do
-  it "is the current version" do
-    Burl::Migrate::CURRENT_VERSION.should eq(38)
-  end
-
-  it "creates key_revocations on a v37 file, empty, and stamps 38" do
+  it "creates key_revocations on a v37 file, empty, and stamps the current version" do
     with_scratch_path do |path|
       Burl::Database.create(path).close
       v38_downgrade!(path)
@@ -42,7 +38,7 @@ describe "Burl::Migrate to v38 (plan 411, F4b)" do
       db = Burl::Database.open(path)
       begin
         db.db.scalar("SELECT count(*) FROM key_revocations").as(Int64).should eq(0)
-        db.db.scalar("PRAGMA user_version").as(Int64).should eq(38)
+        db.db.scalar("PRAGMA user_version").as(Int64).should eq(Burl::Migrate::CURRENT_VERSION)
       ensure
         db.close
       end

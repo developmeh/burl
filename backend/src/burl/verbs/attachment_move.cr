@@ -109,8 +109,8 @@ module Burl
         Verbs.check!(notes, undo)
         data = undo["data"]
         from, to, file = data["from"].as_i64, data["to"].as_i64, data["file"].as_s
-        if notes.find(from).try(&.archived?)
-          raise Refused.new("note #{from} is archived, so the attachment cannot go back to it; nothing was undone")
+        if (source = notes.find(from)) && source.read_only?
+          raise Refused.new("note #{from} is #{source.read_only_word}, so the attachment cannot go back to it; nothing was undone")
         end
         moved = notes.attachments.list(to).find { |a| a.filename == file } ||
                 raise Refused.new("note #{to} has no attachment named #{file.inspect} to move back")
@@ -155,8 +155,8 @@ module Burl
         attachment = args.attachment(notes, from, "file")
         to = args.note(notes, "to")
         target = notes.find(to).not_nil!
-        if target.archived?
-          raise Refused.new("note #{to} (#{target.title.inspect}) is archived, so it is read-only; nothing was moved")
+        if target.read_only?
+          raise Refused.new("note #{to} (#{target.title.inspect}) is #{target.read_only_word}, so it is read-only; nothing was moved")
         end
         {from, attachment, to}
       end
@@ -171,8 +171,8 @@ module Burl
         before = notes.attachments.list(from)
         return Plan.new(nil, nil, nil, [] of String, [] of String) unless source.format == "markdown"
         return Plan.new(nil, nil, nil, [] of String, [] of String) unless AttachmentDestinations.names?(source.body, before, attachment)
-        if target.format != "markdown" || source.archived?
-          why = source.archived? ? "note #{from} is archived" : "note #{to} is not markdown, so its line could not draw it"
+        if target.format != "markdown" || source.read_only?
+          why = source.read_only? ? "note #{from} is #{source.read_only_word}" : "note #{to} is not markdown, so its line could not draw it"
           kept = AttachmentMove.naming(notes, from, attachment.filename).map { |line| "#{line} (#{why})" }
           return Plan.new(nil, nil, nil, [] of String, kept)
         end

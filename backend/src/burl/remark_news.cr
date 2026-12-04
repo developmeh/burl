@@ -94,9 +94,13 @@ module Burl
       rows.reject { |a| held.has_key?(a.stable_id) }
     end
 
-    # The archived notes, by `notes_archived_idx` (v36): the spec reads this
-    # constant's query plan, so it cannot drift from what runs.
-    LIVE_SQL = "SELECT stable_id FROM notes WHERE archived = 1"
+    # The archived notes, by `notes_archived_idx` (v36), and the deleted ones
+    # not already among them, by `notes_deleted_idx` (ADR-0066): the spec
+    # reads this constant's query plan, so it cannot drift from what runs.
+    # Two reads rather than one OR, because SQLite scans the table for the
+    # OR on a small file instead of using both indexes.
+    LIVE_SQL = "SELECT stable_id FROM notes WHERE archived = 1 " \
+               "UNION ALL SELECT stable_id FROM notes WHERE deleted = 1 AND archived = 0"
 
     # Live remarks: neither retired nor removed, and not on an archived
     # note. Paul, 2026-11-18 (REVIEW 1522): archived notes are left out of

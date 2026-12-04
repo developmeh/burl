@@ -140,11 +140,11 @@ module Burl
       # where it sits (parent, sort key, children), which a fork changes
       # for the forked and linked notes.
       private def self.content(d : Feed, db : DB::Database, note_id : Int64, own_guidance : Bool) : Nil
-        db.query_one?(<<-SQL, note_id, as: {String, String, String, String?, String?, String?, String?, Int64}).try do |row|
-          SELECT stable_id, title, format, extension, icon, rich_spans, view, archived FROM notes WHERE id = :id
+        db.query_one?(<<-SQL, note_id, as: {String, String, String, String?, String?, String?, String?, Int64, Int64}).try do |row|
+          SELECT stable_id, title, format, extension, icon, rich_spans, view, archived, deleted FROM notes WHERE id = :id
           SQL
-          sid, title, format, extension, icon, spans, view, archived = row
-          {sid, title, format, extension, icon, spans, view, archived.to_s}.each { |v| d.put(v) }
+          sid, title, format, extension, icon, spans, view, archived, deleted = row
+          {sid, title, format, extension, icon, spans, view, archived.to_s, deleted.to_s}.each { |v| d.put(v) }
           db.query_all("SELECT stable_id, text, rich_spans FROM blocks WHERE note_id = :id ORDER BY ordinal", note_id,
             as: {String, String, String?}).each { |(s, t, r)| d.put(s); d.put(t); d.put(r) }
           if own_guidance

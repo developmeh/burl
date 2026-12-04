@@ -10,7 +10,7 @@ require "./spec_helper"
 # not its comments, so the next bump fails here by name.
 #
 # Predicted before the first run: two seeds plant a literal,
-# read-only-footer and read-only-edit-refused, each `13:burl-note-v11,`,
+# read-only-footer and read-only-edit-refused, each `13:burl-note-v99,`,
 # which is from the future and whose length prefix is its byte length.
 
 private RST_SEEDS = File.join(__DIR__, "render", "seed")

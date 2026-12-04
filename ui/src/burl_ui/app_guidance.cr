@@ -943,8 +943,9 @@ module Burl
         # or to anything else, and the text is kept as an archived body's
         # is (`#keep_refused_buffer!`). The leave goes, since no retry can
         # write it; it used to be refused as "could not be written" on
-        # every leave, so the box could not be left.
-        if note.nil? || note.archived?
+        # every leave, so the box could not be left. A note moved into
+        # Deleted is read-only the same way (ADR-0066).
+        if note.nil? || note.read_only?
           keep_unwritable_guidance!(note.nil? ? Recovered::Why::Deleted : Recovered::Why::Archived, close: !at_quit)
           return true
         end

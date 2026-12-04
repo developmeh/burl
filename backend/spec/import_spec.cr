@@ -542,6 +542,11 @@ describe Burl::Import do
             # Archive, so it comes home live whatever the copy's flag
             # said. Its place is the `parent` arm above.
             created.archived?.should be_false
+          when "deleted"
+            # Carried as the copy holds it (ADR-0066). This note is not in
+            # Deleted there, so it arrives live; a trash carried home is
+            # `deleted_spec`'s "carries a trash home".
+            created.deleted?.should be_false
           else
             raise "SCALAR_FIELDS grew #{field.inspect} -- teach this spec how a peer-created note should carry it"
           end

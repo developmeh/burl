@@ -43,7 +43,7 @@ module Burl
     # USED BY (frame VL-03).
     def self.callers(notes : Notes, vocabulary : Vocabulary, id : Int64) : Array({Note, Bool})
       found = notes.all.select do |note|
-        note.format == FORMAT && !note.archived? && note.id != id &&
+        note.format == FORMAT && !note.read_only? && note.id != id &&
           step_reads(note.body, FORMAT, vocabulary, note.id).any? { |read| read.signature.note_id == id }
       end
       found.sort_by! { |note| {note.title.downcase, note.id} }

@@ -312,7 +312,14 @@ module Burl
     # read-only (ADR-0025). See `#to_v38`. v38 also carries `recipe_runs`,
     # `stamps` and `stamp_removals`, and the sync record (`sync_peers`,
     # `sync_peer_roots`, plan 247 slice B), each created when absent.
-    CURRENT_VERSION = 38
+    #
+    # **39 is a deleted note** (ADR-0066, plan 285 DELETEGUARD F1): the
+    # column `notes.deleted`, and notes deleted by position before it
+    # converted once. Inside the hash through the note tag, so the notes in
+    # Deleted rehash into `burl-note-v11` to `-v14` and no other note
+    # moves. A column older builds do not declare, so every burl at 38 or
+    # older opens a v39 file read-only. See `#to_v39`.
+    CURRENT_VERSION = 39
 
     # The format a `.burl` is stamped with, read off its SQLite header
     # (`PRAGMA user_version` is the four big-endian bytes at offset 60),
@@ -798,6 +805,14 @@ module Burl
               # v38 (plan 411, F4b): `key_revocations`. A new table outside
               # the hash, so anywhere relative to the rehash.
               migrated = true if step(span, "v38") { to_v38(conn) }
+              # v39 (ADR-0066): `notes.deleted`, and notes deleted by position
+              # converted to it. Last before the rehash, because
+              # `Merkle.serialize_note` reads the column and `notes` was rebuilt
+              # by earlier steps (`#rebuild_notes_v34!`), which would drop a column added
+              # above them.
+              migrated = true if step(span, "v39") { to_v39(conn) }
+              migrated = true if step(span, "v39_trigger") { to_v39_trigger(conn) }
+              migrated = true if step(span, "v39_index") { to_v39_index(conn) }
               # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
               # and **it has no version number at all** -- not even a
               # skipped one. See `#live_tree_current?` for why the tag on
@@ -1235,7 +1250,7 @@ module Burl
       return false unless superseded_objects?(conn)
 
       conn.exec "DROP TABLE IF EXISTS temp.burl_doomed"
-      conn.exec <<-SQL, *current_tag_prefixes
+      conn.exec <<-SQL, args: current_tag_prefixes
         CREATE TEMP TABLE burl_doomed AS
         WITH RECURSIVE doomed(hash) AS (
             SELECT hash FROM objects WHERE #{SUPERSEDED_PREDICATE}
@@ -1309,7 +1324,7 @@ module Burl
     # caller does not need the number to decide.
     private def self.superseded_objects?(conn : DB::Connection) : Bool
       !conn.query_one?("SELECT 1 FROM objects WHERE #{SUPERSEDED_PREDICATE} LIMIT 1",
-        *current_tag_prefixes, as: Int32).nil?
+        args: current_tag_prefixes, as: Int32).nil?
     end
 
     # The netstring prefix each kind's object must open with today, in
@@ -1323,16 +1338,16 @@ module Burl
     #
     # **Eight, not seven, since ADR-0052**: a note has two current tags,
     # and the second is the last value bound. Leaving `burl-note-v8` out
-    # of this tuple is not a missed report, it is a DELETE of every
+    # of this list is not a missed report, it is a DELETE of every
     # annotated note and, through the recursive CTE, of every ancestor
     # naming one.
-    private def self.current_tag_prefixes : Tuple(String, String, String, String, String, String, String, String, String, String, String)
-      # All four note tags by name, never two (ADR-0056, burl-support's T2):
-      # a prefix left unbound here is every object in that tag DELETED at
-      # the next open.
-      note, note8, note9, note10 = Merkle.tag_prefixes("note")
+    private def self.current_tag_prefixes : Array(DB::Any)
+      # All eight note tags by name, never fewer (ADR-0056, burl-support's
+      # T2; ADR-0066's four deleted twins): a prefix left unbound here is
+      # every object in that tag DELETED at the next open.
+      note, note8, note9, note10, note11, note12, note13, note14 = Merkle.tag_prefixes("note")
       remark, remark2 = Merkle.tag_prefixes("annotation")
-      {note,
+      [note,
        Merkle.tag_prefix("root").not_nil!,
        Merkle.tag_prefix("block").not_nil!,
        Merkle.tag_prefix("settings").not_nil!,
@@ -1342,7 +1357,11 @@ module Burl
        note8,
        remark2,
        note9,
-       note10}
+       note10,
+       note11,
+       note12,
+       note13,
+       note14] of DB::Any
     end
 
     # `Merkle#tag_mismatches`' predicate, which is the same question
@@ -1375,6 +1394,10 @@ module Burl
           WHEN 'annotation' THEN ?
           ELSE ''
         END,
+        CASE kind WHEN 'note' THEN ? ELSE '' END,
+        CASE kind WHEN 'note' THEN ? ELSE '' END,
+        CASE kind WHEN 'note' THEN ? ELSE '' END,
+        CASE kind WHEN 'note' THEN ? ELSE '' END,
         CASE kind WHEN 'note' THEN ? ELSE '' END,
         CASE kind WHEN 'note' THEN ? ELSE '' END)
       OR instr(body, ',') = 0
@@ -1445,7 +1468,7 @@ module Burl
       # One walk, two facts: how many note objects the live tree reaches
       # at all, and how many of those are not in the current tag. Two
       # queries would walk it twice for no gain.
-      note7, note8, note9, note10 = Merkle.tag_prefixes("note")
+      tags = Merkle.tag_prefixes("note")
       # The walk below reaches a note only through the live root's own
       # list, which is never a delta, so this answers its `reached` alone.
       return false unless conn.query_one?(<<-SQL, Merkle::LIVE_ROOT, as: Int32)
@@ -1462,9 +1485,11 @@ module Burl
       # theirs, up to 127 deep. Measured on the perf fixture: 81% of a
       # warm burl-mcp start, 1136 ms against 294 ms without it
       # (burl-deltaedges, 2026-11-29).
-      return names_current?(conn, note7, note8, note9, note10) unless superseded_objects?(conn)
+      return names_current?(conn, tags) unless superseded_objects?(conn)
       on_live_walk.try(&.call)
-      reached, stale = conn.query_one(<<-SQL, Merkle::LIVE_ROOT, note7, note8, note9, note10, as: {Int64, Int64})
+      walk_args = [Merkle::LIVE_ROOT] of DB::Any
+      walk_args.concat(tags)
+      reached, stale = conn.query_one(<<-SQL, args: walk_args, as: {Int64, Int64})
         WITH RECURSIVE live_notes(hash) AS (
             SELECT hash FROM merkle_roots WHERE name = :name
             UNION
@@ -1474,33 +1499,53 @@ module Burl
               JOIN objects o ON o.hash = e.child_hash AND o.kind = 'note'
         )
         SELECT count(*),
-               -- Either current note tag is current (ADR-0052).
-               COALESCE(SUM(CASE WHEN substr(o.body, 1, instr(o.body, ',')) NOT IN (:note7, :note8, :note9, :note10)
+               -- Any current note tag is current (ADR-0052, ADR-0066).
+               COALESCE(SUM(CASE WHEN substr(o.body, 1, instr(o.body, ',')) NOT IN (:note7, :note8, :note9, :note10,
+                                                                                    :note11, :note12, :note13, :note14)
                                  THEN 1 ELSE 0 END), 0)
           FROM live_notes ln
           JOIN objects o ON o.hash = ln.hash AND o.kind = 'note'
         SQL
       return false if reached.zero?
       return false unless stale.zero?
-      names_current?(conn, note7, note8, note9, note10)
+      names_current?(conn, tags)
     end
 
-    # ADR-0056's second question, symmetric (burl-support's Q1): a live note
-    # in the wrong pair of tags for whether it holds a large file. That is
-    # `-v7`/`-v8` with a `note_files` row (its large files' names are not
-    # hashed), or `-v9`/`-v10` with none. Either means the tree is rebuilt.
-    # It catches the first open of a file from before ADR-0056, a large
-    # file attached by an older build, and any path that changes
+    # Whether every live note is in the tag its row calls for, on the two
+    # questions a tag answers beyond its version. Either mismatch means the
+    # tree is rebuilt.
+    #
+    # ADR-0056's (burl-support's Q1): a note in a named tag (`-v9`, `-v10`,
+    # `-v13`, `-v14`) with no `note_files` row, or in an unnamed one with
+    # a row. It catches the first open of a file from before ADR-0056, a
+    # large file attached by an older build, and any path that changes
     # `note_files` without rehashing the note.
-    private def self.names_current?(conn : DB::Connection, note7 : String, note8 : String,
-                                    note9 : String, note10 : String) : Bool
-      return true unless table?(conn, "note_files") && table?(conn, "note_hashes")
-      conn.query_one?(<<-SQL, note7, note8, note9, note10, as: Int32).nil?
-        SELECT 1 FROM note_hashes h JOIN objects o ON o.hash = h.hash
-         WHERE (substr(o.body, 1, instr(o.body, ',')) IN (?, ?)
-                AND EXISTS (SELECT 1 FROM note_files f WHERE f.note_id = h.note_id))
-            OR (substr(o.body, 1, instr(o.body, ',')) IN (?, ?)
-                AND NOT EXISTS (SELECT 1 FROM note_files f WHERE f.note_id = h.note_id))
+    #
+    # ADR-0066's: a note whose `notes.deleted` disagrees with whether its
+    # tag is a deleted twin (`-v11` to `-v14`). It catches `#to_v39`'s
+    # conversion of notes deleted by position, which sets the column and
+    # leaves the rehash to this, and any path that changes `deleted`
+    # without rehashing the note. Asked only once the column exists.
+    private def self.names_current?(conn : DB::Connection, tags : Array(String)) : Bool
+      return true unless table?(conn, "note_hashes")
+      note7, note8, note9, note10, note11, note12, note13, note14 = tags
+      if table?(conn, "note_files")
+        named_wrong = conn.query_one?(<<-SQL, note7, note8, note11, note12, note9, note10, note13, note14, as: Int32)
+          SELECT 1 FROM note_hashes h JOIN objects o ON o.hash = h.hash
+           WHERE (substr(o.body, 1, instr(o.body, ',')) IN (?, ?, ?, ?)
+                  AND EXISTS (SELECT 1 FROM note_files f WHERE f.note_id = h.note_id))
+              OR (substr(o.body, 1, instr(o.body, ',')) IN (?, ?, ?, ?)
+                  AND NOT EXISTS (SELECT 1 FROM note_files f WHERE f.note_id = h.note_id))
+           LIMIT 1
+          SQL
+        return false if named_wrong
+      end
+      return true unless column?(conn, "notes", "deleted")
+      conn.query_one?(<<-SQL, note11, note12, note13, note14, as: Int32).nil?
+        SELECT 1 FROM note_hashes h
+          JOIN objects o ON o.hash = h.hash
+          JOIN notes n ON n.id = h.note_id
+         WHERE (substr(o.body, 1, instr(o.body, ',')) IN (?, ?, ?, ?)) != (n.deleted = 1)
          LIMIT 1
         SQL
     end
@@ -4302,6 +4347,70 @@ module Burl
       changed
     end
 
+    # 38 -> 39 (ADR-0066): `notes.deleted`, the field a note in Deleted
+    # carries, and the conversion of every note deleted by position before
+    # it existed. Runs once, in the step that adds the column: afterwards
+    # a note in Deleted may be archived as well, and nothing may clear it.
+    #
+    # D1 marked a deleted note by `archived` and its place under the
+    # Deleted section. So the section and every note under it get
+    # `deleted = 1`, and every note under it gets `archived = 0`. A note
+    # that was archived before D1 deleted it cannot be told apart: D1 kept
+    # that only in the session's undo step. It comes back un-archived on
+    # Restore, which is the loss D1's own Restore already has.
+    #
+    # It rehashes nothing itself. `#names_current?` then finds those rows
+    # out of step with their tags, and `#settle_object_store!` rebuilds
+    # the tree, which changes the bytes of the notes in Deleted only.
+    private def self.to_v39(conn : DB::Connection) : Bool
+      return false if column?(conn, "notes", "deleted")
+      conn.exec "ALTER TABLE notes ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0 " \
+                "CHECK (deleted IN (0, 1))"
+      conn.exec <<-SQL, Deleted::SECTION_STABLE_ID
+        WITH RECURSIVE under(id, depth) AS (
+            SELECT id, 0 FROM notes WHERE stable_id = :section
+            UNION ALL
+            SELECT n.id, u.depth + 1 FROM notes n JOIN under u ON n.parent_id = u.id
+        )
+        UPDATE notes
+           SET deleted = 1,
+               archived = CASE WHEN (SELECT depth FROM under WHERE under.id = notes.id) = 0
+                               THEN archived ELSE 0 END
+         WHERE id IN (SELECT id FROM under)
+        SQL
+      true
+    end
+
+    # The index half of v39, probed on its own (`#to_v27`'s rule: a column's
+    # presence is not proof of its index): `notes_deleted_idx`, which
+    # `RemarkNews::LIVE_SQL`'s second read uses.
+    private def self.to_v39_index(conn : DB::Connection) : Bool
+      return false if index?(conn, "notes_deleted_idx")
+      conn.exec "CREATE INDEX notes_deleted_idx ON notes (id, stable_id) WHERE deleted = 1"
+      true
+    end
+
+    # The trigger half of v39, with a probe of its own, on `#to_v22_trigger`'s
+    # reasoning: `notes_set_updated_at` lists every column a note's hash
+    # covers, and `deleted` joins it.
+    private def self.to_v39_trigger(conn : DB::Connection) : Bool
+      sql = conn.query_one?(
+        "SELECT sql FROM sqlite_schema WHERE type = 'trigger' AND name = 'notes_set_updated_at'",
+        as: String?)
+      return false if sql.nil? || sql.includes?("deleted")
+      conn.exec "DROP TRIGGER notes_set_updated_at"
+      conn.exec <<-SQL
+        CREATE TRIGGER notes_set_updated_at
+            AFTER UPDATE OF parent_id, sort_key, title, body, icon, format, rich_spans, extension, archived, deleted ON notes
+            FOR EACH ROW
+            BEGIN
+                UPDATE notes SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                WHERE id = NEW.id;
+            END
+        SQL
+      true
+    end
+
     # Plan 247, slice C (ADR-0063): `edge_copies`, created empty when absent.
     # Every existing `object_edges` row is then a full list, so nothing is
     # rewritten. Absent with a delta's base row (`seq = -1`) present means
@@ -4775,7 +4884,8 @@ module Burl
       CREATE TRIGGER objects_keep_annotated BEFORE DELETE ON objects
           WHEN (OLD.kind IN ('annotations', 'annotation')
                 OR substr(OLD.body, 1, 16) IN ('12:burl-note-v8,', '12:burl-note-v9,')
-                OR substr(OLD.body, 1, 17) = '13:burl-note-v10,')
+                OR substr(OLD.body, 1, 17) IN ('13:burl-note-v10,', '13:burl-note-v11,', '13:burl-note-v12,',
+                                               '13:burl-note-v13,', '13:burl-note-v14,'))
            AND NOT EXISTS (SELECT 1 FROM object_delete_allowed)
           BEGIN
               SELECT RAISE(ABORT, 'burl: this file holds history written by a NEWER burl than this one; upgrade burl to open it');

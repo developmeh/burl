@@ -5681,9 +5681,16 @@ module Burl
       # not ancestry: where a note sits is an organisational fact a person
       # may change, and whether it is archived decides what may be written
       # to it.
+      #
+      # A note in Deleted answers `true` as well (ADR-0066): since F1 a
+      # delete sets `deleted` and leaves `archived` alone, and the backend's
+      # `ReadOnly` refuses both. The Deleted section is in Deleted too
+      # (B1), so it is read-only here as it is there. Asking `archived?`
+      # alone opened the editor on a deleted note, and the D2 frame
+      # delete-view-in-deleted lost its read-only chip.
       private def archived_selection? : Bool
         return false unless row = @tree.selected_row
-        row.item.archived?
+        row.item.read_only?
       end
 
       # Whether the editor may not open on the selected note: it is
@@ -6535,8 +6542,10 @@ module Burl
         # out of asking `archived?` rather than "is this in the Archive":
         # the section is a container a person made room in and never
         # carries the flag, so `SECTION_TITLE` is a default rather than
-        # an identity and renaming the row changes nothing.
-        return if row.item.archived?
+        # an identity and renaming the row changes nothing. A note in
+        # Deleted, and the section, are read-only as the backend refuses
+        # them (ADR-0066).
+        return if row.item.read_only?
         # Open 360: and the whole file is, while another process holds its
         # lock or once it was replaced on disk. Refused here for the archived arm's reason -- the rename
         # would be typed in memory before any write was asked for.

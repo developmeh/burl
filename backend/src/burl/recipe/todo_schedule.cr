@@ -27,7 +27,7 @@ module Burl
       def self.entries(notes : Notes, acceptance : Acceptance, today : String) : Array(Entry)
         found = [] of Entry
         notes.all.each do |note|
-          next if note.format != "todotxt" || note.archived?
+          next if note.format != "todotxt" || note.read_only?
           Blocks.split(note.body).each_with_index do |text, i|
             next if text.starts_with?("x ")
             due = text.match(DUE).try(&.[1]) || next

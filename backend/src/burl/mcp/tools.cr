@@ -600,15 +600,17 @@ module Burl
         id = archived_target(name, args)
         return if id.nil?
         row = @db.db.query_one?(
-          "SELECT title, archived FROM notes WHERE id = :id", id, as: {String, Int64})
-        return if row.nil? || row[1].zero?
-        # A note in Deleted is flagged as an archived one is, and is
-        # read-only the same way, but its way out is different: an agent
-        # may restore it, and only a person deletes it for good
-        # (ADR-0065). Asked of the rows, as the flag is above, so the
-        # guard adds no read through `Notes` (the spec "reads the flag off
-        # the row" counts them).
-        if in_deleted_section?(id)
+          "SELECT title, archived, deleted, stable_id FROM notes WHERE id = :id", id, as: {String, Int64, Int64, String})
+        return if row.nil? || (row[1].zero? && row[2].zero?)
+        # The section carries `deleted` too (ADR-0066); each tool answers for
+        # it by name, as `burl_note_delete` does with "Only a person empties it".
+        return if row[3] == Deleted::SECTION_STABLE_ID
+        # A note in Deleted is read-only as an archived one is, but its way
+        # out is different: an agent may restore it, and only a person
+        # deletes it for good (ADR-0065). Asked of the row's `deleted`
+        # (ADR-0066), so the guard adds no read through `Notes` (the spec
+        # "reads the flag off the row" counts them).
+        unless row[2].zero?
           raise ToolFailure.new(
             "note #{id} (#{row[0].inspect}) is in Deleted: it is read-only, and only a person " \
             "deletes it for good, in burl. burl_note_restore with its id puts back a note at " \
@@ -619,18 +621,6 @@ module Burl
           "history was collapsed when it was archived. Archiving is one-way from here " \
           "-- a person moves a note back out of the Archive section in burl itself. " \
           "Read it with burl_note_read; nothing was written.")
-      end
-
-      # Whether `id` sits under the Deleted section, at any depth:
-      # `Deleted.deleted?`'s question, walked up the parent ids in SQL.
-      private def in_deleted_section?(id : Int64) : Bool
-        @db.db.scalar(<<-SQL, id, Deleted::SECTION_STABLE_ID).as(Int64) > 0
-          WITH RECURSIVE up(id, parent_id, stable_id) AS (
-            SELECT id, parent_id, stable_id FROM notes WHERE id = ?1
-            UNION ALL
-            SELECT n.id, n.parent_id, n.stable_id FROM notes n JOIN up ON n.id = up.parent_id)
-          SELECT count(*) FROM up WHERE stable_id = ?2 AND id != ?1
-          SQL
       end
 
       def call(name : String, arguments : JSON::Any) : String

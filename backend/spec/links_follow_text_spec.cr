@@ -192,7 +192,17 @@ GL_CASES = {
     notes.archive_into!(a, section.id, notes.next_sort_key(section.id))
     nil
   },
-  "annotate" => ->(notes : Burl::Notes) {
+  # ADR-0066's three: a move into Deleted and the field on and off. None
+  # changes text or what a title resolves by.
+  "delete_into!" => ->(notes : Burl::Notes) {
+    a, _ = gl_pair(notes)
+    section = notes.deleted_section!
+    notes.delete_into!(a, section.id, notes.next_sort_key(section.id))
+    nil
+  },
+  "mark_deleted!"  => ->(notes : Burl::Notes) { _, b = gl_pair(notes); notes.mark_deleted!(b); nil },
+  "clear_deleted!" => ->(notes : Burl::Notes) { _, b = gl_pair(notes); notes.clear_deleted!([b]); nil },
+  "annotate"       => ->(notes : Burl::Notes) {
     a, _ = gl_pair(notes)
     notes.annotate(a, notes.blocks.of(a).first.stable_id, "A remark naming [[C]].")
     nil

@@ -361,14 +361,15 @@ module Burl
     # pass rehashes the whole tree after) and `Conflicts.resolve!`
     # through `Notes#set_archived`.
     def self.misplaced(conn : DB::Connection | DB::Database, id : Int64) : Array({Int64, Bool})
-      row = conn.query_one?("SELECT parent_id, stable_id, archived FROM notes WHERE id = :id", id,
-        as: {Int64?, String, Bool})
+      row = conn.query_one?("SELECT parent_id, stable_id, archived, deleted FROM notes WHERE id = :id", id,
+        as: {Int64?, String, Bool, Bool})
       return [] of {Int64, Bool} unless row
-      parent_id, stable_id, archived = row
-      # The Deleted section answers nothing either, for the same reason: it
-      # is live, and settling from it would clear the flag on every note it
-      # holds (`Burl::Deleted`).
-      return [] of {Int64, Bool} if stable_id == SECTION_STABLE_ID || stable_id == Deleted::SECTION_STABLE_ID
+      parent_id, stable_id, archived, deleted = row
+      # A note in Deleted, and the section, answer nothing: `deleted` is
+      # their state, carried by the drain itself, and their `archived` is
+      # what it was before the delete (ADR-0066). Settling by place here
+      # would archive every note in Deleted.
+      return [] of {Int64, Bool} if deleted || stable_id == SECTION_STABLE_ID
       inside = parent_id ? ReadOnly.inside_archive?(conn, parent_id) : false
       out = [] of {Int64, Bool}
       out << {id, inside} if archived != inside
@@ -378,7 +379,7 @@ module Burl
           UNION ALL
           SELECT n.id FROM notes n JOIN down ON n.parent_id = down.id
         )
-        SELECT notes.id FROM notes JOIN down ON notes.id = down.id WHERE notes.archived != ?
+        SELECT notes.id FROM notes JOIN down ON notes.id = down.id WHERE notes.archived != ? AND notes.deleted = 0
         SQL
         rs.each { out << {rs.read(Int64), inside} }
       end

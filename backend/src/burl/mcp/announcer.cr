@@ -196,7 +196,7 @@ module Burl
         # (burl-ff, 2026-10-05), so it is dropped. One answered before the
         # archive is still announced, and with no settle, since its ticks
         # cannot move again.
-        frozen = note.archived?
+        frozen = note.read_only?
         questions = BurlMd.questions(note.body)
         blocks = @notes.blocks.of(note_id)
         lines = blocks.map(&.stable_id)

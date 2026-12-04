@@ -2570,6 +2570,10 @@ private NO_VIEW_WOUND = [
   "DROP INDEX notes_archived_idx",
   "ALTER TABLE notes DROP COLUMN view",
   "ALTER TABLE notes DROP COLUMN archived",
+  # v39 (ADR-0066) appended `deleted` after `archived`, so it goes too,
+  # after the partial index that names it.
+  "DROP INDEX notes_deleted_idx",
+  "ALTER TABLE notes DROP COLUMN deleted",
 ]
 
 describe "Burl::Migrate, notes.view (ticket #325)" do

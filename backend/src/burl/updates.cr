@@ -159,7 +159,7 @@ module Burl
       stamped = db.query_all(
         # Archived notes are left out (Paul, 2026-11-18, REVIEW 1522), as
         # the other windows leave them out.
-        "SELECT id, title, updated_at FROM notes WHERE archived = 0 AND id IN (#{Array.new(ids.size, "?").join(", ")})",
+        "SELECT id, title, updated_at FROM notes WHERE archived = 0 AND deleted = 0 AND id IN (#{Array.new(ids.size, "?").join(", ")})",
         args: ids.map(&.as(DB::Any)), as: {Int64, String, String})
       stamped.sort_by { |(id, _, at)| {at, id} }.reverse!.compact_map do |(id, title, at)|
         changes = seen.changes(id) || next
@@ -177,7 +177,7 @@ module Burl
       since = window.since(now).try { |at| stamp(at) }
       rows = db.query_all(<<-SQL, since, since, as: {Int64, String, String, String})
         SELECT id, title, updated_at, created_at FROM notes
-        WHERE archived = 0 AND (? IS NULL OR updated_at >= ?)
+        WHERE archived = 0 AND deleted = 0 AND (? IS NULL OR updated_at >= ?)
         ORDER BY updated_at DESC, id DESC
         SQL
       rows.map do |(id, title, updated, created)|
