@@ -72,6 +72,31 @@ describe Burl::NoteLog do
     end
   end
 
+  it "reads one note's rows back oldest first, with who made each (the history view's read)" do
+    nl_world do |db, notes, parent, child, other|
+      notes.rename(parent.id, "First")
+      notes.move(other.id, parent.id, "m")
+      Burl::NoteLog.by = "mcp:spec"
+      begin
+        notes.rename(parent.id, "Second")
+      ensure
+        Burl::NoteLog.by = nil
+      end
+      second = nl_hash(db, parent.id)
+      notes.move(child.id, nil, "n")
+      entries = Burl::NoteLog.entries(db.db, parent.stable_id)
+      entries.map { |e| {e.note, e.kind, e.by} }.should eq([
+        {parent.stable_id, "rename", nil},
+        {parent.stable_id, "rename", "mcp:spec"},
+      ])
+      entries[0].seq.should be < entries[1].seq
+      entries[1].version.should eq(second)
+      entries[1].version.should_not eq(nl_hash(db, parent.id)) # moving the child out changed it since
+      entries[1].at.should match(/\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z\z/)
+      Burl::NoteLog.entries(db.db, other.stable_id).map(&.from_sort_key).should eq([other.sort_key])
+    end
+  end
+
   it "logs a delete with its old place and its deleted twin, and a restore once" do
     nl_world do |db, notes, parent, child, _other|
       Burl::Deleted.trash!(notes, child.id)
