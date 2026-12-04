@@ -221,7 +221,15 @@ row 1 marker none
 # `scenario-2.burl`
 # and `scenario-light.burl` moved by the same 4.0 KB as the fixture,
 # and so did `untitled.burl` and `a-other.burl`.
-footer_file scenario.burl - 466.1 KB - 6 notes
+#
+# 466.1 -> 474.1 KB with the note log (ADR-0067, plan 285 DELETEGUARD
+# F2), and every golden moved once more. **Two pages: `note_log`'s
+# root and `note_log_note_idx`'s.** A rowid table has no autoindex,
+# and its DDL fits on the `sqlite_schema` page that already exists.
+# Both roots are allocated with no row in the log, so every copy pays
+# them: `scenario-2.burl`, `scenario-light.burl`, `untitled.burl` and
+# `a-other.burl` all moved by the same 8.0 KB.
+footer_file scenario.burl - 474.1 KB - 6 notes
 footer_save saved 14:32
 footer_chip nav
 

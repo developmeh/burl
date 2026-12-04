@@ -1,0 +1,202 @@
+require "./spec_helper"
+
+# The note log (ADR-0067, plan 285 DELETEGUARD F2): one row per change
+# this machine's own writers make, outside the hash, a root for garbage
+# collection, read by Restore, and left out of every copy of the file.
+
+# "Parent" with a child, and "Other", in a fresh notebook.
+private def nl_world(&)
+  with_test_db do |db|
+    notes = Burl::Notes.new(db.db)
+    parent = notes.create(nil, "Parent", "body")
+    child = notes.create(parent.id, "Child", "body")
+    other = notes.create(nil, "Other", "body")
+    yield db, notes, parent, child, other
+  end
+end
+
+private def nl_rows(db : Burl::Database) : Array({String, String, String?, String?, String?})
+  db.db.query_all(<<-SQL, as: {String, String, Bytes?, String?, String?})
+    SELECT note, kind, version, from_parent, from_sort_key FROM note_log ORDER BY seq
+    SQL
+    .map { |(note, kind, version, parent, key)| {note, kind, version.try { |v| Burl::Merkle.hex(v) }, parent, key} }
+end
+
+private def nl_hash(db : Burl::Database, id : Int64) : String
+  Burl::Merkle.hex(db.db.scalar("SELECT hash FROM note_hashes WHERE note_id = ?", id).as(Bytes))
+end
+
+private def nl_object?(db : Burl::Database, hash : String) : Bool
+  db.db.scalar("SELECT count(*) FROM objects WHERE hash = ?", Burl::Merkle.bin(hash)).as(Int64) > 0
+end
+
+describe Burl::NoteLog do
+  it "is in a fresh notebook, and a file stamped 39 without it gains it with its index" do
+    with_scratch_path do |path|
+      Burl::Database.create(path).close
+      raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+      begin
+        raw.scalar("SELECT count(*) FROM sqlite_schema WHERE name IN ('note_log', 'note_log_note_idx')").should eq(2)
+        raw.exec "DROP TABLE note_log"
+        raw.scalar("PRAGMA user_version").should eq(39)
+      ensure
+        raw.close
+      end
+      Burl::Database.open(path).close
+      raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}")
+      begin
+        raw.scalar("SELECT count(*) FROM sqlite_schema WHERE name IN ('note_log', 'note_log_note_idx')").should eq(2)
+      ensure
+        raw.close
+      end
+    end
+  end
+
+  it "logs a rename with the version it left, and a rename to the same title not at all" do
+    nl_world do |db, notes, parent, _child, _other|
+      notes.rename(parent.id, "Parent")
+      nl_rows(db).should be_empty
+      notes.rename(parent.id, "Renamed")
+      nl_rows(db).should eq([{parent.stable_id, "rename", nl_hash(db, parent.id), nil, nil}])
+    end
+  end
+
+  it "logs a move with where it came from, the top of the tree as a nil parent" do
+    nl_world do |db, notes, parent, child, other|
+      notes.move(other.id, parent.id, "m")
+      notes.move(child.id, nil, "n")
+      nl_rows(db).should eq([
+        {other.stable_id, "move", nl_hash(db, other.id), nil, other.sort_key},
+        {child.stable_id, "move", nl_hash(db, child.id), parent.stable_id, child.sort_key},
+      ])
+    end
+  end
+
+  it "logs a delete with its old place and its deleted twin, and a restore once" do
+    nl_world do |db, notes, parent, child, _other|
+      Burl::Deleted.trash!(notes, child.id)
+      twin = nl_hash(db, child.id)
+      Burl::Deleted.restore!(notes, child.id)
+      nl_rows(db).should eq([
+        {child.stable_id, "delete", twin, parent.stable_id, child.sort_key},
+        {child.stable_id, "restore", nl_hash(db, child.id), nil, nil},
+      ])
+    end
+  end
+
+  it "logs the undo of a delete as a restore" do
+    nl_world do |db, notes, _parent, child, _other|
+      trashed = Burl::Deleted.trash!(notes, child.id)
+      Burl::Deleted.untrash!(notes, trashed)
+      nl_rows(db).map { |r| r[1] }.should eq(["delete", "restore"])
+    end
+  end
+
+  it "restores a note to its old place from the log once the history point is gone" do
+    nl_world do |db, notes, parent, child, _other|
+      Burl::Deleted.trash!(notes, child.id)
+      db.db.exec "DELETE FROM merkle_roots WHERE kind = 'history'"
+      Burl::Deleted.old_place(notes, child.stable_id).should be_nil
+
+      restored = Burl::Deleted.restore!(notes, child.id)
+      restored.parent_id.should eq(parent.id)
+      notes.find(child.id).not_nil!.sort_key.should eq(child.sort_key)
+    end
+  end
+
+  it "logs a purge for the note and its subtree, and clears their versions" do
+    nl_world do |db, notes, parent, child, _other|
+      notes.rename(child.id, "Child renamed")
+      Burl::Deleted.trash!(notes, parent.id)
+      Burl::Deleted.purge!(notes, parent.id)
+      rows = nl_rows(db)
+      rows.map { |r| {r[0], r[1]} }.should eq([
+        {child.stable_id, "rename"},
+        {parent.stable_id, "delete"},
+        {parent.stable_id, "purge"},
+        {child.stable_id, "purge"},
+      ])
+      rows.map { |r| r[2] }.should eq([nil, nil, nil, nil])
+    end
+  end
+
+  it "logs a purge for everything Empty Deleted removes" do
+    nl_world do |db, notes, parent, child, other|
+      Burl::Deleted.trash!(notes, parent.id)
+      Burl::Deleted.trash!(notes, other.id)
+      Burl::Deleted.empty!(notes).should eq(3)
+      nl_rows(db).select { |r| r[1] == "purge" }.map(&.[0]).sort.should eq(
+        [parent.stable_id, child.stable_id, other.stable_id].sort)
+      nl_rows(db).all? { |r| r[2].nil? }.should be_true
+    end
+  end
+
+  it "keeps a version only the log names through garbage collection" do
+    nl_world do |db, notes, parent, _child, _other|
+      notes.rename(parent.id, "First")
+      first = nl_hash(db, parent.id)
+      notes.rename(parent.id, "Second")
+      db.db.exec "DELETE FROM merkle_roots WHERE name <> ?", Burl::Merkle::LIVE_ROOT
+      db.merkle.gc!
+      nl_object?(db, first).should be_true
+
+      db.db.exec "UPDATE note_log SET version = NULL"
+      db.merkle.gc!
+      nl_object?(db, first).should be_false
+    end
+  end
+
+  it "leaves the log out of a Save As copy, whose first compaction frees what only the log kept" do
+    nl_world do |db, notes, parent, _child, _other|
+      notes.rename(parent.id, "First")
+      first = nl_hash(db, parent.id)
+      notes.rename(parent.id, "Second")
+      db.db.exec "DELETE FROM merkle_roots WHERE name <> ?", Burl::Merkle::LIVE_ROOT
+      with_scratch_path do |copy_path|
+        db.save_copy_to(copy_path)
+        copy = Burl::Database.open(copy_path)
+        begin
+          copy.db.scalar("SELECT count(*) FROM note_log").should eq(0)
+          copy.db.scalar("SELECT count(*) FROM objects WHERE hash = ?", Burl::Merkle.bin(first)).should eq(1)
+          copy.compact!
+          copy.db.scalar("SELECT count(*) FROM objects WHERE hash = ?", Burl::Merkle.bin(first)).should eq(0)
+          copy.db.scalar("SELECT count(*) FROM notes").should eq(db.db.scalar("SELECT count(*) FROM notes"))
+        ensure
+          copy.close
+        end
+      end
+      nl_rows(db).size.should eq(2)
+    end
+  end
+
+  it "keeps a row and clears its version when an open drops the object as superseded" do
+    nl_world do |db, notes, parent, _child, _other|
+      notes.rename(parent.id, "Renamed")
+      old = Bytes.new(32, 7_u8)
+      db.db.exec "INSERT INTO objects (hash, kind, size, body) VALUES (?, 'note', 16, 'burl-note-v5,x,')", old
+      db.db.exec "UPDATE note_log SET version = ?", old
+      notices = IO::Memory.new
+      Burl::Migrate.notices = notices
+      begin
+        Burl::Migrate.run(db.db)
+      ensure
+        Burl::Migrate.notices = STDERR
+      end
+      db.db.query_one?("SELECT 1 FROM objects WHERE hash = ?", old, as: Int32).should be_nil
+      nl_rows(db).should eq([{parent.stable_id, "rename", nil, nil, nil}])
+    end
+  end
+
+  it "writes the log's table and none of its rows into the SQL export" do
+    nl_world do |db, notes, parent, _child, _other|
+      notes.rename(parent.id, "Renamed")
+      with_scratch_path(".sql") do |sql_path|
+        db.export_sql(sql_path)
+        dump = File.read(sql_path)
+        dump.should contain("CREATE TABLE note_log")
+        dump.should_not contain("INSERT INTO note_log")
+        dump.should_not contain(%(INSERT INTO "note_log"))
+      end
+    end
+  end
+end

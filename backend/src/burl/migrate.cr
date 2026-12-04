@@ -319,6 +319,8 @@ module Burl
     # Deleted rehash into `burl-note-v11` to `-v14` and no other note
     # moves. A column older builds do not declare, so every burl at 38 or
     # older opens a v39 file read-only. See `#to_v39`.
+    # v39 also carries `note_log` (ADR-0067, plan 285 F2), a table outside the
+    # hash. See `#to_v39_note_log`.
     CURRENT_VERSION = 39
 
     # The format a `.burl` is stamped with, read off its SQLite header
@@ -813,6 +815,11 @@ module Burl
               migrated = true if step(span, "v39") { to_v39(conn) }
               migrated = true if step(span, "v39_trigger") { to_v39_trigger(conn) }
               migrated = true if step(span, "v39_index") { to_v39_index(conn) }
+              # v39 also carries the note log (ADR-0067, plan 285 F2): a table
+              # outside the hash, so anywhere relative to the rehash. Probed
+              # on the table and the index, not the number: a master build
+              # stamped files 39 before it existed.
+              migrated = true if step(span, "v39_note_log") { to_v39_note_log(conn) }
               # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
               # and **it has no version number at all** -- not even a
               # skipped one. See `#live_tree_current?` for why the tag on
@@ -1305,6 +1312,11 @@ module Burl
       # cascade removes them (ADR-0063). Absent on a file older than v38.
       if table?(conn, "edge_copies")
         conn.exec "DELETE FROM edge_copies WHERE parent_hash IN (SELECT hash FROM temp.burl_doomed)"
+      end
+      # A log row keeps its entry and loses the version (ADR-0067), so a
+      # non-NULL `note_log.version` always names an object in the file.
+      if table?(conn, "note_log")
+        conn.exec "UPDATE note_log SET version = NULL WHERE version IN (SELECT hash FROM temp.burl_doomed)"
       end
       # Deletes objects, and edges by child, without telling
       # `Merkle#forget_garbage_memo!` (#573). Safe because migrations run
@@ -4415,6 +4427,41 @@ module Burl
         SQL
       true
     end
+
+    # The note log (ADR-0067, plan 285 DELETEGUARD F2): `note_log` and its
+    # index, created empty when absent, each probed on its own (`#to_v27`'s
+    # rule). Rides v39 because no release carries v39 yet, so a file a
+    # master build already stamped 39 gains it here.
+    private def self.to_v39_note_log(conn : DB::Connection) : Bool
+      changed = false
+      unless table?(conn, "note_log")
+        conn.exec NOTE_LOG_DDL["note_log"]
+        changed = true
+      end
+      unless index?(conn, "note_log_note_idx")
+        conn.exec NOTE_LOG_DDL["note_log_note_idx"]
+        changed = true
+      end
+      changed
+    end
+
+    # `note_log` as `schema.sql` declares it, for `#to_v39_note_log`.
+    NOTE_LOG_DDL = {
+      "note_log" => <<-SQL,
+        CREATE TABLE note_log (
+            seq           INTEGER PRIMARY KEY,
+            at            TEXT    NOT NULL,
+            note          TEXT    NOT NULL,
+            kind          TEXT    NOT NULL CHECK (kind IN
+                            ('save', 'create', 'rename', 'move', 'delete', 'restore', 'purge', 'rollback')),
+            version       BLOB,
+            from_parent   TEXT,
+            from_sort_key TEXT,
+            by            TEXT
+        ) STRICT
+        SQL
+      "note_log_note_idx" => "CREATE INDEX note_log_note_idx ON note_log (note, seq)",
+    }
 
     # Plan 247, slice C (ADR-0063): `edge_copies`, created empty when absent.
     # Every existing `object_edges` row is then a full list, so nothing is

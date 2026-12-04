@@ -2247,6 +2247,42 @@ CREATE TRIGGER objects_keep_annotated BEFORE DELETE ON objects
     BEGIN
         SELECT RAISE(ABORT, 'burl: this file holds history written by a NEWER burl than this one; upgrade burl to open it');
     END;
+-- ------------------------------------------- note log (ADR-0067, plan 285)
+--
+-- A note's history on this machine: one row per change this machine's own
+-- writers made, read by Restore (a deleted note's old place) and by the
+-- history view. Outside the hash, never drained or synced, and every copy
+-- of the file starts without it (`Database#write_polyglot_copy`,
+-- `SqlExport`). A change a drain, a sync, a checkout or a fork applied is
+-- not logged.
+--
+-- `seq` is the rowid. Retention removes the oldest rows, so the newest
+-- `seq` stays and a number is not reused; no AUTOINCREMENT, whose
+-- `sqlite_sequence` would cost every notebook a page.
+-- `note` is a `stable_id`, so a row outlives the note's row. `version` is
+-- the note object's hash after the change, NULL for `purge` and on every
+-- row of a note purged since; it is a root for garbage collection
+-- (`Merkle::REACHABLE_CTE`). `from_parent` (a `stable_id`, NULL for the
+-- top) and `from_sort_key` are where a `move` or a `delete` took the note
+-- from. `by` is NULL for the person at this machine, and
+-- `mcp:<client name>` for burl-mcp.
+--
+-- All eight kinds are declared at v39 so the history view's slices (HV1,
+-- HV2) add rows and readers and no schema.
+CREATE TABLE note_log (
+    seq           INTEGER PRIMARY KEY,
+    at            TEXT    NOT NULL,
+    note          TEXT    NOT NULL,
+    kind          TEXT    NOT NULL CHECK (kind IN
+                    ('save', 'create', 'rename', 'move', 'delete', 'restore', 'purge', 'rollback')),
+    version       BLOB,
+    from_parent   TEXT,
+    from_sort_key TEXT,
+    by            TEXT
+) STRICT;
+
+CREATE INDEX note_log_note_idx ON note_log (note, seq);
+
 -- ------------------------------------------------------------- version
 --
 -- The schema version this file *is*, stamped into the database header so
@@ -2521,4 +2557,9 @@ CREATE TRIGGER objects_keep_annotated BEFORE DELETE ON objects
 -- list, so nothing is rewritten and nothing rehashes. A file with a
 -- `seq = -1` row in `object_edges` and no `edge_copies` has lost the table,
 -- and opening it refuses (`Migrate#to_v38`).
+--
+-- **39 also carries the note log** (plan 285 DELETEGUARD F2, ADR-0067):
+-- `note_log` and its index, new and empty, outside the hash and local to
+-- this machine. The coordinator ruled it rides v39 because no release
+-- carries v39 yet. Nothing hashed moves, so nothing rehashes.
 PRAGMA user_version = 39;

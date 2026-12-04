@@ -547,6 +547,24 @@ module Burl
       in_write_window { yield }
     end
 
+    # A `note_log` row for `id` (ADR-0067), in a window of its own, or in
+    # the caller's `#atomically` so it commits with the change it records.
+    def log!(id : Int64, kind : String, from_parent_id : Int64? = nil, from_sort_key : String? = nil) : Nil
+      in_write_window { |conn| NoteLog.append!(conn, id, kind, from_parent_id, from_sort_key) }
+    end
+
+    # `purge` rows for notes already removed, and their earlier rows'
+    # versions cleared (ADR-0067, `NoteLog.purged!`).
+    def log_purged!(stable_ids : Array(String)) : Nil
+      in_write_window { |conn| NoteLog.purged!(conn, stable_ids) }
+    end
+
+    # Where the log's newest `delete` row says `stable_id` was
+    # (`NoteLog.deleted_from`).
+    def deleted_from(stable_id : String) : {String?, String}?
+      NoteLog.deleted_from(@db, stable_id)
+    end
+
     # Structural changes, traced (Open 351, plan note 253's S-struct).
     # Paul, 2026-09-26: every structural change is traced in burl-ui
     # **and** burl-mcp, "just structure" -- so `#create`, `#restore`,
@@ -1035,6 +1053,8 @@ module Burl
           resync_referrers!(previous) if previous && previous != title
           resync_referrers!(title)
           @merkle.touch!(id)
+          # ADR-0067: in this window, so the rename and its row commit together.
+          NoteLog.append!(conn, id, "rename") if previous && previous != title
         end
       end
       title
@@ -1998,8 +2018,11 @@ module Burl
     # loser waits and re-reads a tree the winner has already changed.
     # Everything inside goes through `conn` -- `@db` would check out a
     # second connection that is not in this transaction.
-    def move(id : Int64, new_parent_id : Int64?, sort_key : String) : Nil
-      reparent(id, new_parent_id, sort_key, archiving: false)
+    #
+    # Logs a `move` row (ADR-0067) when the note changed place, unless `log`
+    # is false: `Deleted` places a restored note itself and logs `restore`.
+    def move(id : Int64, new_parent_id : Int64?, sort_key : String, log : Bool = true) : Nil
+      reparent(id, new_parent_id, sort_key, archiving: false, log_move: log)
     end
 
     # Moves a live note into the Archive and flags it archived, in one
@@ -2050,7 +2073,7 @@ module Burl
     end
 
     private def reparent(id : Int64, new_parent_id : Int64?, sort_key : String, archiving : Bool,
-                         deleting : Bool = false) : Nil
+                         deleting : Bool = false, log_move : Bool = false) : Nil
       structural_span("move") do |span|
         if span.recording?
           span.attributes["burl.note.stable_id"] = trace_stable_id(id)
@@ -2077,12 +2100,17 @@ module Burl
           # changes. Touching only the new path would leave every former
           # ancestor claiming a subtree it no longer has -- and it would be
           # invisible, since the note's own hash and the root's both moved.
-          previous_parent_id = conn.query_one?("SELECT parent_id FROM notes WHERE id = :id", id, as: Int64?)
+          previous = conn.query_one?(
+            "SELECT parent_id, sort_key FROM notes WHERE id = :id", id, as: {Int64?, String})
+          previous_parent_id = previous.try(&.[0])
           conn.exec "UPDATE notes SET parent_id = :parent_id, sort_key = :sort_key WHERE id = :id",
             new_parent_id, sort_key, id
           @merkle.touch!(id)
           @merkle.touch!(previous_parent_id) if previous_parent_id != new_parent_id
           set_archived(id, true) if archiving
+          if log_move && previous && (previous[0] != new_parent_id || previous[1] != sort_key)
+            NoteLog.append!(conn, id, "move", previous[0], previous[1])
+          end
         end
       end
     end

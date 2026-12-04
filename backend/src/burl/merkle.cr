@@ -4096,8 +4096,12 @@ module Burl
     # `burl-note-v1` to free a `burl-note-v1` object would not.
     #
     # The recursive term stays last, which is SQLite's requirement: the
-    # four selects above it are one compound initial-select, and only the
+    # five selects above it are one compound initial-select, and only the
     # term that names `reachable` may follow them.
+    #
+    # The fifth is the note log (ADR-0067): a version a `note_log` row names
+    # is a root, as a history point's tree is, so `#gc!` and `#squash_note!`
+    # keep it. `#root_hashes` lists the same roots for the garbage memo.
 
     REACHABLE_CTE = <<-SQL
       WITH RECURSIVE reachable(hash) AS (
@@ -4111,6 +4115,8 @@ module Burl
           UNION
           SELECT theirs_hash FROM merge_conflicts
           WHERE resolved_at IS NULL
+          UNION
+          SELECT version FROM note_log WHERE version IS NOT NULL
           UNION
           SELECT e.child_hash
           FROM object_edges e
@@ -4352,6 +4358,7 @@ module Burl
         UNION SELECT base_hash FROM merge_conflicts WHERE resolved_at IS NULL
         UNION SELECT mine_hash FROM merge_conflicts WHERE resolved_at IS NULL
         UNION SELECT theirs_hash FROM merge_conflicts WHERE resolved_at IS NULL
+        UNION SELECT version FROM note_log WHERE version IS NOT NULL
         SQL
       roots
     end

@@ -5,7 +5,7 @@
 # waiting, the footer still counting it.
 mode MergeEditor
 conflicts_queued 1
-footer_file scenario.burl - 466.1 KB - 6 notes - 1 conflict
+footer_file scenario.burl - 474.1 KB - 6 notes - 1 conflict
 
 # The merge editor panel is a modal drawn over the panes, so it covers part of
 # both of the context column's rules (`App#host_panel_bounds`, app_kit.cr).

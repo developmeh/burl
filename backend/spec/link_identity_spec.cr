@@ -221,8 +221,8 @@ describe "Burl::Migrate to v37 (ADR-0059)" do
       raw(path) do |db|
         # A new table is one object to the guard, not its columns; a new column
         # of a table it knows is one object.
-        # v38's `key_revocations`, `recipe_runs`, `stamps`, `stamp_removals`, the sync record (`sync_peers`, `sync_peer_roots`) and `edge_copies` and v39's `notes.deleted` are later than the step under test.
-        extra = (declared(db) - v36_declared).reject { |name| name.starts_with?("column notebook_identity.") || name.includes?("key_revocations") || name.includes?("recipe_runs") || name.includes?("stamps") || name.includes?("stamp_removals") || name.includes?("sqlar_content_hash_idx") || name.includes?("sync_peer") || name.includes?("edge_copies") || name == "column notes.deleted" || name == "index notes_deleted_idx" }
+        # v38's `key_revocations`, `recipe_runs`, `stamps`, `stamp_removals`, the sync record (`sync_peers`, `sync_peer_roots`) and `edge_copies`, v39's `notes.deleted` and `note_log` (ADR-0067) are later than the step under test.
+        extra = (declared(db) - v36_declared).reject { |name| name.starts_with?("column notebook_identity.") || name.includes?("key_revocations") || name.includes?("recipe_runs") || name.includes?("stamps") || name.includes?("stamp_removals") || name.includes?("sqlar_content_hash_idx") || name.includes?("sync_peer") || name.includes?("edge_copies") || name == "column notes.deleted" || name == "index notes_deleted_idx" || name.includes?("note_log") }
         extra.to_a.sort.should eq(["column published_copies.holder", "table notebook_identity"])
       end
     end

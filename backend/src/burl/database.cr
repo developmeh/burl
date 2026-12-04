@@ -3185,6 +3185,10 @@ module Burl
       Database.at_window("copy.after_image")
 
       begin
+        # ADR-0067: the copy starts with an empty note log. The versions
+        # only the log kept stay as garbage until the copy's first
+        # compaction, as any other garbage it is copied with does.
+        NoteLog.strip_copy!(path)
         report = strip_attachments ? Strip.apply!(path) : nil
         Database.mark_as_copy(path, mark_copy) if mark_copy
         # The tail is read from the COPY, not from this handle: off the

@@ -63,6 +63,8 @@ module Burl
         notes.atomically do
           notes.delete_into!(id, section.id, notes.next_sort_key(section.id))
           flagged = notes.mark_deleted!(id)
+          # ADR-0067: where it was, and its deleted twin, with the delete.
+          notes.log!(id, "delete", note.parent_id, note.sort_key)
         end
         Trashed.new(id, note.parent_id, note.sort_key, flagged)
       end
@@ -76,6 +78,7 @@ module Burl
         notes.clear_deleted!(trashed.flagged)
         note = notes.find(trashed.id) || raise Error.new("no note #{trashed.id} to restore")
         place!(notes, trashed.id, note.archived?, trashed.parent_id, trashed.sort_key)
+        notes.log!(trashed.id, "restore")
       end
     end
 
@@ -84,9 +87,10 @@ module Burl
     record Restored, id : Int64, parent_id : Int64?, parent_title : String?
 
     # Restore, from a later session than the delete: a note at the top of
-    # Deleted goes back to the parent it had, read from the `delete
-    # <stable_id>` history point `.trash!` named. When that point has been
-    # pruned, or the old parent is gone or itself deleted, the note goes
+    # Deleted goes back to the parent it had, read from the note log's
+    # `delete` row (ADR-0067), or from the `delete <stable_id>` history
+    # point `.trash!` named. When neither has it, or the old parent is
+    # gone or itself deleted, the note goes
     # to the top of the tree. `deleted` comes off it and its subtree, and
     # `archived` is as it was before the delete (ADR-0066).
     def self.restore!(notes : Notes, id : Int64) : Restored
@@ -98,6 +102,7 @@ module Burl
       notes.atomically do
         notes.clear_deleted!([id] + notes.subtree(id, Int32::MAX).map(&.id))
         place!(notes, id, into_archive, parent_id, sort_key)
+        notes.log!(id, "restore")
       end
       Restored.new(id, parent_id, parent_id.try { |p| notes.find(p).try(&.title) })
     end
@@ -111,10 +116,11 @@ module Burl
     end
 
     # The parent and sort key a restore puts the note at. The old place
-    # when the history point still names it and its parent is live;
-    # otherwise the end of the top level.
+    # when the log's newest `delete` row names it (ADR-0067), or, for a
+    # delete from before the log, when the history point still does, and
+    # its parent is live; otherwise the end of the top level.
     private def self.restore_place(notes : Notes, stable_id : String) : {Int64?, String}
-      if old = old_place(notes, stable_id)
+      if old = notes.deleted_from(stable_id) || old_place(notes, stable_id)
         parent_sid, sort_key = old
         return {nil, sort_key} unless parent_sid
         parent_id = notes.resolve_stable_id(parent_sid)
@@ -147,16 +153,26 @@ module Burl
         notes.set_archived(id, false)
         notes.archive_into!(id, parent_id, sort_key)
       else
-        notes.move(id, parent_id, sort_key)
+        notes.move(id, parent_id, sort_key, log: false)
       end
     end
 
     # Deletes a note in Deleted for good, its subtree with it, through
     # `Notes#delete`. Refused for a note outside Deleted, so no caller
     # reaches a permanent delete without the note having been trashed.
+    #
+    # Its log rows lose their versions and gain a `purge` row, after the
+    # delete commits (ADR-0067), so the log keeps none of its bytes.
     def self.purge!(notes : Notes, id : Int64) : Nil
       raise Error.new("note #{id} is not in Deleted") unless deleted?(notes, id)
+      gone = stable_ids_of(notes, id)
       notes.delete(id)
+      notes.log_purged!(gone)
+    end
+
+    # `id`'s `stable_id` and its whole subtree's, read before a delete.
+    private def self.stable_ids_of(notes : Notes, id : Int64) : Array(String)
+      ([notes.find(id)] + notes.subtree(id, Int32::MAX)).compact_map(&.try(&.stable_id))
     end
 
     # Deletes everything in Deleted for good and returns how many notes
@@ -166,8 +182,10 @@ module Burl
       return 0 unless section_id
       gone = 0
       notes.children(section_id).each do |top|
-        gone += 1 + notes.subtree(top.id, Int32::MAX).size
+        removed = stable_ids_of(notes, top.id)
+        gone += removed.size
         notes.delete(top.id)
+        notes.log_purged!(removed)
       end
       gone
     end
