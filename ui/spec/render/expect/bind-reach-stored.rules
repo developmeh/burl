@@ -1,0 +1,13 @@
+# Plan 1857 G5: the slider opens at the binding's own reach. The divider is bound to
+# edge-fire at 32 (decor.reach.divider), so the row reads 32 with the tick at 64.
+mode DecorateBind
+decorate_picked divider
+bind_reach 32 own 64
+region divider 379 0 2 780
+region divider 346 0 67 780
+# The footer and CONTEXT rules are bound to edge-fire too, and keep their own reach (the
+# file holds the footer at 80; CONTEXT has no key, 64): the slider previews only the pick.
+region context.rule 1059 0 1 780
+region context.rule 994 0 131 780
+region footer.rule 0 780 1280 1
+region footer.rule 0 699 1280 163

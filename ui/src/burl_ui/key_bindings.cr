@@ -181,6 +181,8 @@ module Burl
         "bind-up"                      => "Move the selection",
         "bind-down"                    => "Move the selection",
         "bind-commit"                  => "Bind the selected shader",
+        "bind-reach-down"              => "Reach less far",
+        "bind-reach-up"                => "Reach further",
         "shader-edit"                  => "Edit the selected shader",
         "shader-escape"                => "Close, or step back",
         "shader-compile"               => "Compile the shader",

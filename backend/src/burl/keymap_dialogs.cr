@@ -322,6 +322,10 @@ module Burl
         # SE1 (plan 186 slice 10): E edits the selected shader. Accel is
         # not ignored, so Ctrl+E stays free.
         row rows, c, 3, Key::E, "shader-edit", N, S | L
+        # Plan 1857 G5: Left and Right step the reach slider, and Up and
+        # Down keep moving the list (REVIEW 2053 item 3).
+        row rows, c, 4, Key::Left, "bind-reach-down", N, ANY
+        row rows, c, 5, Key::Right, "bind-reach-up", N, ANY
 
         # update_shader_editor (plan 186 slice 10), from its polls as they
         # read: Escape with no modifier test; Accel+Enter, Accel+KpEnter and

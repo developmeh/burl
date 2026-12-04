@@ -1,0 +1,19 @@
+# Plan 1857 G5 AC: "I bind it to the Settings panel and see fire around and inside the
+# panel, with the panel's labels and controls on top." edge-fire (reach 64) is bound to
+# panel.settings: each of the border's four lines is a band 64 px either side of it,
+# painted after the panel's fill and before its text.
+mode Settings
+region panel.settings 39 15 302 766
+region panel.settings.border 40 16 300 1
+region panel.settings.border 40 -49 300 131
+region panel.settings.border 40 779 300 1
+region panel.settings.border 40 714 300 131
+region panel.settings.border 40 17 1 762
+region panel.settings.border -25 17 131 762
+region panel.settings.border 339 17 1 762
+region panel.settings.border 274 17 131 762
+# The bands reach out over the panes beneath the panel, by design.
+covered_by_design tree panel.settings 1
+covered_by_design divider panel.settings 1
+covered_by_design body.path panel.settings 1
+forced_repaints >0

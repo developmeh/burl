@@ -258,3 +258,101 @@ describe Burl::Bindings do
     end
   end
 end
+
+# Per-binding reach (plan 1857 G5, mechanics ruled by burl-coordinator on
+# 2026-12-02 and 2026-12-03): a binding's own reach is the portable
+# `file_settings` key `decor.reach.<region>`, with no format bump, and it
+# belongs to the binding it was set with. Unbinding a region, or binding
+# it to a different shader, forgets it in the same transaction, so a
+# person who binds another shader there sees that shader's own reach.
+describe "a binding's reach" do
+  it "is a portable file setting named for its region" do
+    with_test_db do |db|
+      key = Burl::FileSettings.reach_key("divider")
+      key.should eq("decor.reach.divider")
+      Burl::FileSettings.portable?(key).should be_true
+      Burl::FileSettings.portable?("decor.reach.").should be_false
+      Burl::FileSettings.portable?("decor.width.divider").should be_false
+      settings = Burl::FileSettings.new(db.db, db.merkle)
+      settings.set!(key, "32").should be_true
+      settings.get(key).should eq("32")
+      db.merkle.consistent?.should be_true
+    end
+  end
+
+  it "reads every region's reach, skipping a value that is not a number" do
+    with_test_db do |db|
+      settings = Burl::FileSettings.new(db.db, db.merkle)
+      settings.set!(Burl::FileSettings.reach_key("divider"), "32")
+      settings.set!(Burl::FileSettings.reach_key("panel.settings"), "80")
+      settings.set!(Burl::FileSettings.reach_key("footer.rule"), "tall")
+      settings.set!("font_size", "14")
+      Burl::FileSettings.reaches(db.db).should eq({"divider" => 32, "panel.settings" => 80})
+    end
+  end
+
+  it "is forgotten when its region is unbound, in the unbind's own write" do
+    with_test_db do |db|
+      Burl::Notes.new(db.db).create(nil, "A note", body: "so the root has a child")
+      bindings = Burl::Bindings.new(db.db)
+      bindings.set("divider", "edge-fire")
+      bindings.set("footer.rule", "edge-fire")
+      before = db.merkle.root_hash
+      settings = Burl::FileSettings.new(db.db, db.merkle)
+      settings.set!(Burl::FileSettings.reach_key("divider"), "32")
+      settings.set!(Burl::FileSettings.reach_key("footer.rule"), "80")
+
+      bindings.delete("divider").should be_true
+      settings.get(Burl::FileSettings.reach_key("divider")).should be_nil
+      # Another region's reach is its own.
+      settings.get(Burl::FileSettings.reach_key("footer.rule")).should eq("80")
+      settings.unset!(Burl::FileSettings.reach_key("footer.rule"))
+      # The root is republished with the row gone, so it is back where it was.
+      db.merkle.root_hash.should eq(before)
+      db.merkle.consistent?.should be_true
+    end
+  end
+
+  it "is forgotten when its region is bound to a different shader, and kept on a rebind to the same one" do
+    with_test_db do |db|
+      bindings = Burl::Bindings.new(db.db)
+      settings = Burl::FileSettings.new(db.db, db.merkle)
+      key = Burl::FileSettings.reach_key("divider")
+      bindings.set("divider", "edge-fire")
+      settings.set!(key, "32")
+
+      bindings.set("divider", "edge-fire")
+      settings.get(key).should eq("32")
+
+      bindings.set("divider", "drift")
+      settings.get(key).should be_nil
+      db.merkle.consistent?.should be_true
+    end
+  end
+
+  it "is set with its binding in one write, and a reach of nil leaves the shader's own" do
+    with_test_db do |db|
+      Burl::Shaders.new(db.db).create("edge-fire", "void main() {}")
+      bindings = Burl::Bindings.new(db.db)
+      settings = Burl::FileSettings.new(db.db, db.merkle)
+      key = Burl::FileSettings.reach_key("divider")
+
+      bindings.bind_at_reach("divider", "edge-fire", 32).should_not be_nil
+      bindings.find("divider").not_nil!.shader.should eq("edge-fire")
+      settings.get(key).should eq("32")
+
+      bindings.bind_at_reach("divider", "edge-fire", nil).should_not be_nil
+      settings.get(key).should be_nil
+      db.merkle.consistent?.should be_true
+    end
+  end
+
+  it "is not written when the shader is gone, and nor is the binding" do
+    with_test_db do |db|
+      bindings = Burl::Bindings.new(db.db)
+      bindings.bind_at_reach("divider", "edge-fire", 32).should be_nil
+      bindings.find("divider").should be_nil
+      Burl::FileSettings.new(db.db, db.merkle).get(Burl::FileSettings.reach_key("divider")).should be_nil
+    end
+  end
+end

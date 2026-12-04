@@ -1,0 +1,9 @@
+# Plan 1857 G5, REVIEW 2053 item 4 and the reach slider review, item 1 (Paul, 2026-12-03:
+# along the track): drift has no reach line, so the slider is grayed at 0 with the hint
+# in place of the number. drift previews its 3 px line.
+mode DecorateBind
+decorate_picked divider
+bind_preview drift
+bind_reach 0 grayed: drift sets no reach
+region divider 379 0 2 780
+region divider 378 0 3 780

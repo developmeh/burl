@@ -89,6 +89,10 @@ module Burl
             draw_text(BIND_NEW_SHADER, x + 16, ry + 4, 14, bind_new_row_selected? ? Chrome.ink : Palette.link)
             ry += BIND_ROW_H
           end
+          if bind_reach_row?
+            draw_bind_reach_row(x, ry)
+            ry += BIND_ROW_H
+          end
           current = @decorate_picked.try { |r| bound_shader(r) } || "none"
           draw_text("current: #{current}#{bind_preview_note}", x + 16, ry + 5, 12, Palette.muted)
           draw_bind_paints_line(x + 16, ry + 21)
