@@ -28,10 +28,14 @@ module Burl
       def initialize(@db : Merkle::Session, @notes : Notes, @device_id : String = DeviceId.current)
       end
 
-      # The hash `body` is accepted under: SHA-256 over the text with
-      # every link written as the stable id of the note it resolves to,
-      # or its own text when it resolves to nothing.
+      # The hash `body` is accepted under: SHA-256 over the text an
+      # acceptance covers (`BurlRecipe::Accept.text`: the body without its
+      # Example: and Background: blocks, ruling 11), with every link written
+      # as the stable id of the note it resolves to, or its own text when it
+      # resolves to nothing. A body with no example is hashed as written, as
+      # 1.80.2 hashed it.
       def hash_of(body : String) : String
+        body = BurlRecipe::Accept.text(body)
         resolved = String.build do |io|
           at = 0
           WikiLinks.extract(body).each do |ref|
@@ -76,9 +80,9 @@ module Burl
         recipe_hash, reach = stored(note) || return nil
         return nil unless recipe_hash == hash_of(note.body)
         accepted_reach = reach || {} of String => String
-        vocabulary = Vocabulary.of(@notes)
-        vocabulary.calls_in(Document.new(note.body.split('\n'))).each do |call|
-          reached(vocabulary, call.callee).each do |verb|
+        library = Vocabulary.of(@notes).library
+        BurlRecipe::Accept.calls(note.body, library).each do |call|
+          reached(library, call.callee).each do |verb|
             found = @notes.find(verb) || next
             return {verb, call.line} unless accepted_reach[found.stable_id]? == hash_of(found.body)
           end
@@ -118,12 +122,13 @@ module Burl
       end
 
       # The verb notes `body` reaches at any depth, each stable id to its
-      # hash now.
+      # hash now: through the recipe's steps and its own verbs', never an
+      # example's (`BurlRecipe::Accept.calls`).
       def reach_of(body : String) : Hash(String, String)
-        vocabulary = Vocabulary.of(@notes)
+        library = Vocabulary.of(@notes).library
         reach = {} of String => String
-        vocabulary.calls_in(Document.new(body.split('\n'))).each do |call|
-          reached(vocabulary, call.callee).each do |verb|
+        BurlRecipe::Accept.calls(body, library).each do |call|
+          reached(library, call.callee).each do |verb|
             found = @notes.find(verb) || next
             reach[found.stable_id] = hash_of(found.body)
           end
@@ -142,16 +147,16 @@ module Burl
         note = @notes.find(note_id) || return [] of {Int64, Int32, Bool}
         row = stored(note)
         accepted_reach = row ? (row[1] || {} of String => String) : nil
-        vocabulary = Vocabulary.of(@notes)
+        library = Vocabulary.of(@notes).library
         report = [] of {Int64, Int32, Bool}
         seen = Set(Int64).new
-        vocabulary.calls_in(Document.new(note.body.split('\n'))).each do |call|
-          report_walk(vocabulary, accepted_reach, call.callee, 1, seen, report)
+        BurlRecipe::Accept.calls(note.body, library).each do |call|
+          report_walk(library, accepted_reach, call.callee, 1, seen, report)
         end
         report
       end
 
-      private def report_walk(vocabulary : Vocabulary, accepted : Hash(String, String)?, verb : Int64,
+      private def report_walk(vocabulary : BurlRecipe::Vocabulary, accepted : Hash(String, String)?, verb : Int64,
                               depth : Int32, seen : Set(Int64), report : Array({Int64, Int32, Bool})) : Nil
         return if seen.includes?(verb)
         seen << verb
@@ -161,7 +166,7 @@ module Burl
       end
 
       # `verb` and every verb note it calls, at any depth, each once.
-      private def reached(vocabulary : Vocabulary, verb : Int64) : Array(Int64)
+      private def reached(vocabulary : BurlRecipe::Vocabulary, verb : Int64) : Array(Int64)
         seen = [] of Int64
         queue = [verb]
         while at = queue.shift?

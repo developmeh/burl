@@ -1,0 +1,10 @@
+# Plan 430 RLC, REVIEW 2127 item 1 (frame rc-02): typing Arch on line 3 of a
+# recipe whose own Archive both is at line 5. The note's own verb is offered
+# first, labeled with its line, with its Doc and slot lines under it.
+mode EditBody
+recipe_complete_open true
+recipe_complete_rows 2
+recipe_complete_row 0 Archive both {a: note} and {b: note}  this note  line 5
+recipe_complete_row 1 Archive {id: note}  built-in  note.archive
+recipe_complete_doc a note. The first.
+recipe_complete_doc Doc from the Doc: line of this note's Archive both (line 5).

@@ -98,6 +98,8 @@ A private verb needs a Doc line and a line per slot, as a verb note does. Inside
 
 A step that calls a private verb draws its words in the verb color, as a call to a verb note does. **CALLS** lists the call as `=> Retire (this note)`. Clicking the row, or the step's verb words, puts the caret on the verb's `Verb:` line in the same note. In step-through, the call reads `this note's verb, line 4` under its line.
 
+While you type a step, the list of steps offers the note's own verbs first, labeled `this note  line 4`, then the notebook's verb notes, then the built-ins. A verb note that one of the note's own verbs shadows stays in the list, dimmed and labeled `not used in this note`, and cannot be picked.
+
 ## One verb, several clauses
 
 Two `Verb:` blocks in one note with the same words and different kinds are clauses of one verb. A step runs the clause its values fit:
@@ -121,7 +123,7 @@ Two `Verb:` blocks in one note with the same words and different kinds are claus
 A note whose format is recipe has a run bar under it.
 
 - **preview** lists what a run would change and writes nothing. It works before you accept the recipe.
-- **read and accept** has to be pressed before the first run. A recipe runs only after you accept it on this computer, and editing it asks again.
+- **read and accept** has to be pressed before the first run. A recipe runs only after you accept it on this computer, and editing it asks again. Accepting covers what runs: the recipe, the verbs written in its note, and the verb notes they call. An `Example:` block in the note only illustrates, so editing one does not ask again.
 - **step through** is a real run that pauses after each step and shows every name it has set.
 - **run** runs every step.
 

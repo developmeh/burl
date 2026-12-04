@@ -1,0 +1,6 @@
+# Plan 430 RLC, REVIEW 2127 item 2: Down from the note's own verb steps over
+# the dimmed public one to the built-in Archive, whose doc shows.
+mode EditBody
+recipe_complete_open true
+recipe_complete_rows 3
+recipe_complete_doc id note. The note to archive
