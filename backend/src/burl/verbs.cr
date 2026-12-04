@@ -94,32 +94,12 @@ module Burl
       # a `verb:` step and the verb search find it.
       mcp : Bool = true
 
-    # A refusal a caller can act on: a missing argument, a note that does
-    # not exist, a note already archived. The MCP turns it into a tool
-    # failure with this message; the app shows it in the footer.
-    class Refused < Exception
-    end
-
-    # One change a preview predicts: `field` of note `note_id` goes from
-    # `before` to `after`. Fields are `title`, `body`, `parent`,
-    # `archived` and `attachment` (a filename leaving, arriving or
-    # renamed), and `line`: one line of a body change given whole beside
-    # it, `line` being its 0-based number, so a preview can show each
-    # line a rewrite touches (plan 430, S1-1) and not only both bodies.
-    # `created` and `created attachment` are a note a verb makes, which has
-    # no id yet: `note_id` is the existing note it is made under, `before`
-    # its path of titles from there, and `after` its body, or the
-    # attachment's filename (plan 430, slice 1c).
-    record Change, note_id : Int64, field : String, before : String?, after : String?,
-      line : Int32? = nil
-
-    # What running a verb would change. `unpredicted` names, in words,
-    # what the run also changes that the preview cannot say in advance,
-    # so a preview never reads as complete when it is not. `kept` names
-    # what the run looks at and deliberately leaves as it is, and why: a
-    # done task task.move does not carry, say.
-    record Preview, changes : Array(Change), unpredicted : Array(String),
-      kept : Array(String) = [] of String
+    # A refusal a verb raises, one change a preview predicts, and what
+    # running a verb would change: burl-recipe's since RL3c1 (plan 430),
+    # where a recipe run carries them. The comments live there.
+    alias Refused = BurlRecipe::Refused
+    alias Change = BurlRecipe::Change
+    alias Preview = BurlRecipe::Preview
 
     # A verb's arguments, read by kind.
     #
@@ -170,19 +150,9 @@ module Burl
       end
     end
 
-    # What a verb's `#run` did: the note it acted on, and how to take it
-    # back, as JSON a recipe run can keep (plan 430, slice 3).
-    #
-    # `undo` is `{"wrote": {"<note id>": "<its Merkle hash after the
-    # write>"}, "data": {...}}`. `wrote` is how an undo knows nothing has
-    # changed since (`Verbs.check!`); `data` is the verb's own and nobody
-    # else reads it.
-    record Done, note : Int64, undo : JSON::Any do
-      # Each note the run wrote, with its hash right after.
-      def wrote : Hash(Int64, String)
-        undo["wrote"].as_h.to_h { |id, hash| {id.to_i64, hash.as_s} }
-      end
-    end
+    # What a verb's `#run` did, and how to take it back: burl-recipe's
+    # (plan 430, RL3c1), so a recipe run in the library can keep it.
+    alias Done = BurlRecipe::Done
 
     # A `Done` for a run that acted on `note` and wrote each of `wrote`,
     # with `data` for its undo. **Called inside the run's own write
