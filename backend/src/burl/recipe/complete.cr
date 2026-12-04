@@ -71,32 +71,43 @@ module Burl
       # `format`, with their kinds and lines: what a slot offers first.
       # A fence is read from its own first line.
       def self.bindings(body : String, format : String, row : Int32, vocabulary : Vocabulary,
-                        note_id : Int64? = nil) : Hash(String, Linter::Binding)
-        lines = body.split('\n')
-        doc = if format == FORMAT
-                Document.new(lines[0...row])
-              else
-                fence = Recipe.fences(body).find { |d| d.first <= row + 1 <= d.first + d.lines.size }
-                return {} of String => Linter::Binding unless fence
-                Document.new(fence.lines[0...(row + 1 - fence.first)], fence.first, Mode::Fence)
-              end
-        linter = Linter.new(doc, vocabulary, Graph.new(vocabulary), note_id)
+                        note_id : Int64? = nil) : Hash(String, BurlRecipe::Linter::Binding)
+        library = vocabulary.library
+        graph = BurlRecipe::Graph.new(library)
+        linter = if format == FORMAT
+                   BurlRecipe::Linter.new(body.split('\n')[0...row].join('\n'), library, graph, note_id)
+                 else
+                   fence = Recipe.fences(body).find { |d| d.first <= row + 1 <= d.first + d.lines.size }
+                   return {} of String => BurlRecipe::Linter::Binding unless fence
+                   above = fence.lines[0...(row + 1 - fence.first)].join('\n')
+                   BurlRecipe::Linter.new(above, library, graph, note_id, fence: true, first: fence.first)
+                 end
         linter.run
         linter.bindings
       end
 
       # Whether line `row` of `body` is a place a step is written: a line
-      # of a recipe note after its header and doc lines, or a line inside
-      # a ```recipe fence of a markdown note.
+      # of a recipe note that is neither a header nor a meta line, as
+      # burl-recipe's parser reads it, or a line inside a ```recipe fence
+      # of a markdown note.
       def self.step_line?(body : String, format : String, row : Int32) : Bool
-        lines = body.split('\n')
         if format == FORMAT
           return false if row.zero?
-          doc = Document.new(lines)
-          !doc.doc_lines.values.includes?(row + 1)
+          number = row + 1
+          BurlRecipe::Parser.note(body).blocks.none? do |block|
+            block.line == number || block.lines.any? { |l| l.is_a?(BurlRecipe::Meta) && l.line == number }
+          end
         else
           Recipe.fences(body).any? { |d| d.first <= row + 1 < d.first + d.lines.size }
         end
+      end
+
+      # Whether `typed`, a step being written, already reads as a verb, so
+      # the completer has nothing to offer.
+      def self.reads_as_step?(typed : String, vocabulary : Vocabulary) : Bool
+        step = BurlRecipe::Parser.fence([typed], 1).blocks.first?.try(&.lines.first?.as?(BurlRecipe::Step))
+        return false if step.nil? || step.tokens.empty?
+        !vocabulary.library.best(step.tokens).empty?
       end
     end
   end

@@ -121,8 +121,7 @@ module Burl
         end
         return if @rc_dismissed == {cursor.row, start}
         vocabulary = recipe_vocabulary(id, text)
-        tokens, _ = Burl::Recipe::Vocabulary.split_binding(typed)
-        return close_recipe_complete! unless vocabulary.best(tokens).empty?
+        return close_recipe_complete! if Burl::Recipe::Complete.reads_as_step?(typed, vocabulary)
         return if @rc_open && @rc_stage.step? && @rc_row == cursor.row && @rc_query == typed
         @rc_open = true
         @rc_note = @body_note_id
@@ -214,7 +213,7 @@ module Burl
             rows << RecipeValueRow.new(%(Create note "#{title}"), "", "", title)
           end
         when .date?
-          Burl::Recipe::Linter::DATE_WORDS.each do |word|
+          BurlRecipe::Linter::DATE_WORDS.each do |word|
             rows << RecipeValueRow.new("{#{word}}", "date", %("{#{word}}")) if word.starts_with?(query.lchop('{'))
           end
         end

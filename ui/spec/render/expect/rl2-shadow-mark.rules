@@ -1,0 +1,12 @@
+# Plan 430 RL2, REVIEW 2114 item 2 (frame rl2-03): Verbs holds a public
+# Archive both, and the note's own verb wins inside it. Line 6 carries an
+# information mark, drawn gray: a bar and a reason row, and no underline.
+# It is no problem, so the recipe is not refused: CALLS still lists the
+# call, and the run bar's right side reads as an unaccepted recipe's.
+mode Tree
+selected 0
+row 0 title Tidy the inbox
+recipe_lint_count 1
+recipe_lint 6:6-18 This note's own Archive both is used here, in place of Archive both under Verbs
+recipe_reason_rows 1
+context_calls v CALLS (1) | => Archive both (this note) | = Rename (built-in)

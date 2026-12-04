@@ -1,0 +1,72 @@
+module BurlRecipe
+  # What kind of value a slot takes. The kinds are Paul's (2026-10-15):
+  # note, attachment, date and text. ADR-0064's ruling 6 adds item and set
+  # kinds in a later slice.
+  enum Kind
+    Note
+    Attachment
+    Date
+    Text
+
+    # How a value of this kind travels as JSON. A note goes by its id. An
+    # attachment has no id of its own: it is named by its filename, on the
+    # note a sibling note slot names, so it goes as a string, as dates and
+    # text do.
+    def json_type : String
+      note? ? "integer" : "string"
+    end
+  end
+
+  # One typed slot of a pattern: `{title: text}`.
+  record Slot, name : String, kind : Kind
+
+  # A pattern that does not read: a `{` with no `}`, a slot with no
+  # `name: kind`, or a kind that is not one of `Kind`'s.
+  class BadPattern < Exception
+  end
+
+  # A verb's pattern: literal words and typed slots, as in
+  # `Rename {id: note} to {title: text}` (ADR-0064, section 5).
+  module Pattern
+    SLOT = /\{([^{}]*)\}/
+
+    # The typed slots of `pattern`, in order. Raises `BadPattern` on a
+    # pattern that does not read.
+    def self.slots(pattern : String) : Array(Slot)
+      if pattern.gsub(SLOT, "").matches?(/[{}]/)
+        raise BadPattern.new("#{pattern.inspect}: an unmatched brace")
+      end
+      pattern.scan(SLOT).map { |match| slot(pattern, match) }
+    end
+
+    # The pattern's words and slots, in order, the way a step is matched
+    # against it.
+    def self.elements(pattern : String) : Array(String | Slot)
+      slots = slots(pattern)
+      out = [] of String | Slot
+      pattern.split(SLOT).each_with_index do |piece, i|
+        if i.odd?
+          out << slots[i // 2]
+        else
+          piece.split.each { |word| out << word }
+        end
+      end
+      out
+    end
+
+    private def self.slot(pattern : String, match : Regex::MatchData) : Slot
+      name, colon, kind = match[1].partition(':')
+      raise BadPattern.new("#{pattern.inspect}: #{match[0]} is not {name: kind}") if colon.empty?
+      name = name.strip
+      raise BadPattern.new("#{pattern.inspect}: #{match[0]} has no name") if name.empty?
+      # A leading `_` is burl's: the runner passes context such as
+      # `_run_today` beside a verb's own arguments, so no slot may be named
+      # that way and collide with it (plan 430, slice 6).
+      if name.starts_with?('_')
+        raise BadPattern.new("#{pattern.inspect}: #{match[0]} starts with _, and names starting with _ are burl's")
+      end
+      Slot.new(name, Kind.parse?(kind.strip) ||
+                     raise BadPattern.new("#{pattern.inspect}: #{kind.strip.inspect} is not a kind"))
+    end
+  end
+end

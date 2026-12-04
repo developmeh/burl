@@ -25,9 +25,9 @@ describe "Burl::Recipe.step_reads" do
       notes.create(nil, "Old")
       reads = Burl::Recipe.step_reads(RC_RECIPE, "recipe", rc_vocab(notes))
       reads.map(&.line).should eq([2, 3])
-      reads[0].phrase.spec.try(&.name).should eq("note.retitle")
+      reads[0].signature.name.should eq("note.retitle")
       reads[0].words.should eq([{2, 8}, {19, 21}])
-      reads[1].phrase.note_id.should eq(verb.id)
+      reads[1].signature.note_id.should eq(verb.id)
       reads[1].words.should eq([{2, 9}, {10, 14}, {19, 22}])
     end
   end

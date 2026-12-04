@@ -100,7 +100,7 @@ module Burl
             issues = if todo_lint_shown?
                        Burl::Recipe::TodoLint.check(text, @notes, Burl::Recipe::Acceptance.new(@db.db, @notes))
                      else
-                       Burl::Recipe.lint(text, @body_format || "", recipe_vocabulary(id, text), id)
+                       recipe_marks(text, @body_format || "", recipe_vocabulary(id, text), id)
                      end
             @recipe_lint_all = issues.group_by { |issue| issue.line - 1 }
             @recipe_lint_key = key
@@ -200,8 +200,9 @@ module Burl
       private def draw_recipe_lint_segment(wl : RaylibWidgets::TextEditor::WrappedLine, y : Int32,
                                            faces : Array({Int32, Int32, Fonts::Face})) : Nil
         issues = @recipe_lint_rows[wl.logical_row]? || return
-        draw_recipe_lint_bar(y) if wl.start_col.zero?
+        draw_recipe_lint_bar(y, recipe_row_ink(wl.logical_row)) if wl.start_col.zero?
         issues.each do |issue|
+          next if issue.info
           a = display_pos(RaylibWidgets::TextEditor::Pos.new(wl.logical_row, issue.start)).col
           b = display_pos(RaylibWidgets::TextEditor::Pos.new(wl.logical_row, issue.stop)).col
           from = (a - wl.start_col).clamp(0, wl.text.size)
@@ -218,8 +219,23 @@ module Burl
       # which is outside the body pane's scissor and its declared region:
       # drawn there it was clipped away. The gutter is where the conflict
       # mark already sits, for the same reason.
-      private def draw_recipe_lint_bar(y : Int32) : Nil
-        Raylib.draw_rectangle(@body_pane_x + 1, y - 1, LINT_BAR_W, ROW_HEIGHT - 2, LINT_INK)
+      private def draw_recipe_lint_bar(y : Int32, ink : Raylib::Color = LINT_INK) : Nil
+        Raylib.draw_rectangle(@body_pane_x + 1, y - 1, LINT_BAR_W, ROW_HEIGHT - 2, ink)
+      end
+
+      # A recipe's problems and its information marks together, as the
+      # editor draws them.
+      private def recipe_marks(text : String, format : String, vocabulary : Burl::Recipe::Vocabulary,
+                               id : Int64) : Array(Burl::Recipe::Issue)
+        Burl::Recipe.marks(text, format, vocabulary, id)
+      end
+
+      # A row whose marks are all information (a note's own verb shadowing a
+      # public one) draws its bar and reason in the muted gray, not the red
+      # of a problem (Paul, REVIEW 2114 item 2, frame rl2-03).
+      private def recipe_row_ink(row : Int32) : Raylib::Color
+        issues = @recipe_lint_rows[row]? || return LINT_INK
+        issues.all?(&.info) ? Palette.muted : LINT_INK
       end
 
       # `#draw_squiggle`'s wave in the lint's red.
@@ -278,8 +294,9 @@ module Burl
           end
           text = lines[k]? || next
           y = rows.y_of(v, @body_scroll.offset, body_text_top)
-          draw_recipe_lint_bar(y)
-          draw_text(text, recipe_reason_x(row), y + 2, MENU_FONT_SIZE, LINT_INK)
+          ink = recipe_row_ink(row)
+          draw_recipe_lint_bar(y, ink)
+          draw_text(text, recipe_reason_x(row), y + 2, MENU_FONT_SIZE, ink)
         end
       end
     end

@@ -28,43 +28,44 @@ module Burl
     # The note format a recipe is (`Note::FORMATS`).
     FORMAT = "recipe"
 
+    # How deep verb notes may call one another before a step is marked:
+    # burl-recipe's limit, named here for the backend's specs and messages.
+    MAX_DEPTH = BurlRecipe::MAX_DEPTH
+
     # One lint mark: the 1-based note line, the columns it underlines
-    # (half-open, in characters), and the reason, written for a person.
-    record Issue, line : Int32, start : Int32, stop : Int32, message : String
+    # (half-open, in characters), and the reason, written for a person. An
+    # `info` mark is drawn gray and is no problem (REVIEW 2114 item 2).
+    record Issue, line : Int32, start : Int32, stop : Int32, message : String, info : Bool = false
 
-    # "a note", "an attachment", "a date", "text".
-    def self.a(kind : Verbs::Kind) : String
-      case kind
-      in Verbs::Kind::Note       then "a note"
-      in Verbs::Kind::Attachment then "an attachment"
-      in Verbs::Kind::Date       then "a date"
-      in Verbs::Kind::Text       then "text"
-      end
-    end
-
-    # The marks on a body, read as a note of `format`: the whole body for
-    # a recipe note, each ```recipe fence for a markdown note, and nothing
-    # for any other format.
+    # The problems on a body, read as a note of `format`: the whole body
+    # for a recipe note, each ```recipe fence for a markdown note, and
+    # nothing for any other format. A recipe with any of them does not
+    # run, and every count of a recipe's problems counts these.
     #
-    # Each document's marks are the step reader's, plus the marks for its
-    # shape that burl-recipe's parser finds: a line out of place under its
-    # header, a meta line after a step, a table or text block that does not
-    # close (plan 430, slice RL1). Until slice RL2 moves the step reader
-    # onto the parser's IR, the two read the same lines separately.
+    # burl-recipe's linter reads each document once, through its parser:
+    # the note's shape, each block's header and meta lines, and which verb
+    # or clause each step calls (plan 430, slices RL1 and RL2). A fence is
+    # read as its own lines, numbered from the note.
     def self.lint(body : String, format : String, vocabulary : Vocabulary, note_id : Int64? = nil) : Array(Issue)
-      graph = Graph.new(vocabulary)
-      documents(body, format).flat_map do |doc|
-        issues = Linter.new(doc, vocabulary, graph, note_id).run
-        shape = shape_issues(doc, format, body)
-        shape.empty? ? issues : (issues + shape).sort_by! { |i| {i.line, i.start} }
-      end
+      marks(body, format, vocabulary, note_id).reject(&.info)
     end
 
-    # The parser reads a recipe note whole, and a fence as its own lines,
-    # numbered from the note.
-    private def self.shape_issues(doc : Document, format : String, body : String) : Array(Issue)
-      parsed = format == FORMAT ? BurlRecipe::Parser.note(body) : BurlRecipe::Parser.fence(doc.lines, doc.first)
-      parsed.problems.map { |p| Issue.new(p.line, p.start, p.stop, p.message) }
+    # The problems and the information marks together, read once: what the
+    # editor draws. An information mark (`Issue#info`) is no problem.
+    def self.marks(body : String, format : String, vocabulary : Vocabulary, note_id : Int64? = nil) : Array(Issue)
+      library = vocabulary.library
+      graph = BurlRecipe::Graph.new(library)
+      problems = case format
+                 when FORMAT     then BurlRecipe::Linter.new(body, library, graph, note_id).run
+                 when "markdown" then fences(body).flat_map { |doc| fence_problems(doc, library, graph, note_id) }
+                 else                 [] of BurlRecipe::Problem
+                 end
+      problems.map { |p| Issue.new(p.line, p.start, p.stop, p.message, p.info) }
+    end
+
+    private def self.fence_problems(doc : Document, library : BurlRecipe::Vocabulary, graph : BurlRecipe::Graph,
+                                    note_id : Int64?) : Array(BurlRecipe::Problem)
+      BurlRecipe::Linter.new(doc.lines.join('\n'), library, graph, note_id, fence: true, first: doc.first).run
     end
   end
 end
@@ -79,9 +80,6 @@ require "./recipe/todo_schedule"
 require "./recipe/document"
 require "./recipe/vocabulary"
 require "./recipe/calls"
-require "./recipe/graph"
-require "./recipe/linter"
-require "./recipe/linter_calls"
 require "./recipe/complete"
 require "./recipe/run"
 require "./recipe/acceptance"

@@ -48,7 +48,8 @@ module Burl
       # carries that note's id and title and the note's own steps, planned
       # the same way (`inner`); a built-in's step has none.
       record Step, line : Int32, phrase : Phrase, slots : Array({Verbs::Slot, Token}), bind : String?,
-        verb_note : Int64? = nil, verb_title : String = "", inner : Array(Step) = [] of Step
+        verb_note : Int64? = nil, verb_title : String = "", inner : Array(Step) = [] of Step,
+        local_line : Int32? = nil
 
       # What one step did: its outcome, the reason when it failed, the
       # changes its preview named, what it could not predict, the
@@ -102,29 +103,77 @@ module Burl
       # cannot run at all. A recipe with any lint mark runs nothing:
       # preview, step-through and run are all off (item 8). A verb note on
       # its own does not run: it runs when a recipe calls it.
+      #
+      # The steps come from burl-recipe's linter, which chose each step's
+      # verb or clause, so the runner runs exactly what the marks read
+      # (plan 430, RL2). The Step shape below is the runner's own until
+      # RL3 moves the interpreter onto the IR.
       def self.plan(body : String, format : String, vocabulary : Vocabulary, note_id : Int64?) : Array(Step) | String
         issues = Recipe.lint(body, format, vocabulary, note_id)
         return problems(issues.size) unless issues.empty?
-        docs = format == FORMAT ? [Document.new(body.split('\n'))] : Recipe.fences(body)
-        return "A verb note runs when a recipe calls it." if docs.any?(&.head.verb?)
-        docs.flat_map { |doc| steps_of(doc, vocabulary) }
+        reads = Recipe.step_reads(body, format, vocabulary, note_id)
+        return planned(reads, reads, vocabulary, note_id) unless format == FORMAT
+        export = BurlRecipe::Parser.note(body).export
+        return "A verb note runs when a recipe calls it." if export.try(&.kind.verb?)
+        top = export.try(&.line) || 0
+        planned(reads.select(&.block.== top), reads, vocabulary, note_id)
       end
 
-      # `doc`'s steps, each call to a verb note planned with that note's
-      # own steps under it. The linter has already refused a cycle and a
-      # chain deeper than `MAX_DEPTH`, so this terminates.
-      def self.steps_of(doc : Document, vocabulary : Vocabulary) : Array(Step)
-        doc.body_lines.compact_map do |i|
-          tokens, name = Vocabulary.split_binding(doc.text(i))
-          next if tokens.empty? || Schedule.line?(tokens)
-          phrase, slots = vocabulary.best(tokens).first
-          bind = name.try(&.text)
-          if verb = phrase.note_id.try { |id| vocabulary.verb_notes[id]? }
-            Step.new(doc.number(i), phrase, slots, bind, verb.note_id, verb.title, steps_of(verb.doc, vocabulary))
-          else
-            Step.new(doc.number(i), phrase, slots, bind)
+      # Verb note `id`'s steps: those of the clause written at `block`, or
+      # of its first block, each call planned with its own steps under it.
+      def self.verb_steps(vocabulary : Vocabulary, id : Int64, block : Int32? = nil) : Array(Step)
+        verb = vocabulary.verb_notes[id]? || return [] of Step
+        body = verb.doc.lines.join('\n')
+        reads = Recipe.step_reads(body, FORMAT, vocabulary, id)
+        at = block || BurlRecipe::Parser.note(body).export.try(&.line) || 0
+        planned(reads.select(&.block.== at), reads, vocabulary, id)
+      end
+
+      # Steps from `reads`, each call planned with the steps it runs under
+      # it: a private verb's from its own block in the note (`all`), a verb
+      # note's from the clause the linter chose. The linter has already
+      # refused a cycle and a chain deeper than `MAX_DEPTH`, so this ends.
+      private def self.planned(reads : Array(StepRead), all : Array(StepRead), vocabulary : Vocabulary,
+                               own : Int64?) : Array(Step)
+        reads.map do |read|
+          sig = read.signature
+          phrase = runner_phrase(sig)
+          slots = read.slots.map { |slot, token| {slot, runner_token(token)} }
+          bind = read.binding.try(&.text)
+          case sig.origin
+          in .local?
+            inner = planned(all.select(&.block.== sig.line), all, vocabulary, own)
+            Step.new(read.line, phrase, slots, bind, own || 0_i64, sig.label, inner, local_line: sig.line)
+          in .notebook?
+            id = sig.note_id || 0_i64
+            title = vocabulary.verb_notes[id]?.try(&.title) || sig.name
+            Step.new(read.line, phrase, slots, bind, id, title, verb_steps(vocabulary, id, sig.line))
+          in .built_in?
+            Step.new(read.line, phrase, slots, bind)
           end
         end
+      end
+
+      # The runner's own view of a signature: a built-in carries its
+      # registry spec, which finds the verb to call.
+      private def self.runner_phrase(sig : BurlRecipe::Signature) : Phrase
+        if sig.origin.built_in? && (verb = Verbs.find(sig.name))
+          Phrase.built_in(verb.verb_spec)
+        else
+          Phrase.new(sig.pattern, sig.name, sig.result, Verbs::Source::Notebook, sig.note_id)
+        end
+      end
+
+      # The runner's token for a library token. A JSON value never reaches
+      # here: no slot takes one yet, so the linter marks it and nothing runs.
+      private def self.runner_token(token : BurlRecipe::Token) : Token
+        kind = case token.kind
+               in BurlRecipe::TokenKind::Link   then TokenKind::Link
+               in BurlRecipe::TokenKind::Quoted then TokenKind::Quoted
+               in BurlRecipe::TokenKind::Word, BurlRecipe::TokenKind::Json
+                 TokenKind::Word
+               end
+        Token.new(kind, token.text, token.start, token.stop, token.ref, token.closed)
       end
 
       def self.problems(count : Int32) : String
@@ -182,7 +231,7 @@ module Burl
         count = vocabulary.verb_problems(verb_id)
         return problems(count) if count > 0
         slots = verb.phrase.try(&.slots) || [] of Verbs::Slot
-        new(notes, steps_of(verb.doc, vocabulary), vocabulary, today).preview_given(slots, values)
+        new(notes, verb_steps(vocabulary, verb_id), vocabulary, today).preview_given(slots, values)
       end
 
       protected def preview_given(slots : Array(Verbs::Slot), values : Hash(String, Value)) : Array(Foresight)

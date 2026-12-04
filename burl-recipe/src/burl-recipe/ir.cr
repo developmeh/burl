@@ -64,8 +64,11 @@ module BurlRecipe
   record Block, kind : BlockKind, line : Int32, head : String, head_at : Int32, lines : Array(Line)
 
   # A line the parser could not read, or read in the wrong place, with the
-  # reason a person is shown. Columns as a token's.
-  record Problem, line : Int32, start : Int32, stop : Int32, message : String
+  # reason a person is shown. Columns as a token's. An `info` mark is not
+  # a problem: it says something worth seeing, such as a note's own verb
+  # shadowing a public one, is not counted, and stops nothing (Paul,
+  # REVIEW 2114 item 2).
+  record Problem, line : Int32, start : Int32, stop : Int32, message : String, info : Bool = false
 
   # A recipe note, or one fence, as the parser read it.
   record NoteModule, blocks : Array(Block), problems : Array(Problem) do
