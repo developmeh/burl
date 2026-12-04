@@ -78,13 +78,14 @@ backend/src/burl/mcp/help/search_notebook.cr|BOOL_LITERAL|true|(top-level)|c33ba
 backend/src/burl/mcp/help/task_writes_details.cr|BOOL_LITERAL|false|(top-level)|49a85ccf	backend/src/burl/mcp/help/task_writes_details.cr	BOOL_LITERAL	false	(top-level)	49a85ccf	both-suites	99
 backend/src/burl/mcp/help/task_writes_details.cr|COND_INVERT|if|(top-level)|5c48e1e2	backend/src/burl/mcp/help/task_writes_details.cr	COND_INVERT	if	(top-level)	5c48e1e2	both-suites	122
 backend/src/burl/mcp/help/task_writes_details.cr|BOOL_LITERAL|true|(top-level)|fd9c6582	backend/src/burl/mcp/help/task_writes_details.cr	BOOL_LITERAL	true	(top-level)	fd9c6582	both-suites	360
-backend/src/burl/mcp/tools/writes.cr|BOOL_LITERAL|false|note_restore|845e8bc2	backend/src/burl/mcp/tools/writes.cr	BOOL_LITERAL	false	note_restore	845e8bc2	both-suites	758
+backend/src/burl/mcp/tools/writes.cr|BOOL_LITERAL|false|note_restore|845e8bc2	backend/src/burl/mcp/tools/writes.cr	BOOL_LITERAL	false	note_restore	845e8bc2	both-suites	755
 backend/src/burl/merkle.cr|EARLY_EXIT|guard|transactional|605dcbbe	backend/src/burl/merkle.cr	EARLY_EXIT	guard	transactional	605dcbbe	both-suites	2686
 backend/src/burl/merkle.cr|EARLY_EXIT|guard|advance_garbage_memo|077d61aa	backend/src/burl/merkle.cr	EARLY_EXIT	guard	advance_garbage_memo	077d61aa	both-suites	4350
 backend/src/burl/migrate.cr|BOOL_LITERAL|true|run|8a7eb5e8	backend/src/burl/migrate.cr	BOOL_LITERAL	true	run	8a7eb5e8	both-suites	787
 backend/src/burl/phone_pair.cr|EARLY_EXIT|guard|kept_at|9f50a240	backend/src/burl/phone_pair.cr	EARLY_EXIT	guard	kept_at	9f50a240	both-suites	139
 backend/src/burl/recipe/graph.cr|EARLY_EXIT|guard|reaches_cycle?|b80f7fd6	backend/src/burl/recipe/graph.cr	EARLY_EXIT	guard	reaches_cycle?	b80f7fd6	both-suites	67
-backend/src/burl/recipe/linter.cr|EARLY_EXIT|guard|quoted|c0b654b4	backend/src/burl/recipe/linter.cr	EARLY_EXIT	guard	quoted	c0b654b4	both-suites	164
+# Moved in RL2 (plan 430, dc5c38595): recorded at 9c59c4566 as backend/src/burl/recipe/linter.cr:164 (line-hash c0b654b4).
+burl-recipe/src/burl-recipe/linter_steps.cr|EARLY_EXIT|guard|quoted|6cbf4fa9	burl-recipe/src/burl-recipe/linter_steps.cr	EARLY_EXIT	guard	quoted	6cbf4fa9	both-suites	115
 backend/src/burl/recipe/run_frames.cr|EARLY_EXIT|guard|step_out!|d20f6302	backend/src/burl/recipe/run_frames.cr	EARLY_EXIT	guard	step_out!	d20f6302	both-suites	64
 backend/src/burl/recipe/schedule_rule.cr|NUM_LITERAL|const|times_on_day|8b401da4	backend/src/burl/recipe/schedule_rule.cr	NUM_LITERAL	const	times_on_day	8b401da4	both-suites	155
 backend/src/burl/recipe/schedule_rule.cr|CMP_BOUNDARY|<|due_occurrence|6e16b52a	backend/src/burl/recipe/schedule_rule.cr	CMP_BOUNDARY	<	due_occurrence	6e16b52a	both-suites	174

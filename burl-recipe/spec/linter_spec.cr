@@ -93,6 +93,12 @@ describe BurlRecipe::Linter do
     ]
   end
 
+  # The line ends inside the quote, so the step's last value has no end
+  # and the mark says so (RESULTS 2083, linter_steps.cr:115).
+  it "marks a quote with no closing quote" do
+    lint("Recipe: R\n  Rename [[Inbox]] to \"Inbox").should eq [{2, "This quote has no closing \"."}]
+  end
+
   it "checks a Schedule: line, and a Skip if missed with no schedule" do
     lint("Recipe: R\n  Schedule: every weekdy at 07:00\n  Archive [[Inbox]]").map(&.[1]).should eq ["\"weekdy\" is not a schedule word: did you mean weekday?"]
     lint("Recipe: R\n  Skip if missed\n  Archive [[Inbox]]").map(&.[1]).should eq ["Skip if missed needs a Schedule: line: there is no schedule to miss."]
