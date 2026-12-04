@@ -199,6 +199,9 @@ end
 STDERR.puts "burl-mcp: session socket: #{Burl::MCP::SessionSocket.resolve.describe}"
 
 begin
+  # ADR-0067: this process's `note_log` rows say an agent made them.
+  # `initialize` adds the client's name.
+  Burl::NoteLog.by = "mcp"
   # Plan 285, A1b: notices a replacement while no tool is being called.
   Burl::MCP::ReplacementWatch.new(database).start
   tools = Burl::MCP::Tools.new(Burl::Notes.new(database.db), database, attach_roots: attach_roots)

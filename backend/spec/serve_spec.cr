@@ -2976,7 +2976,7 @@ describe "POST /receive into a notebook whose schema this build does not know (U
         headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code},
         body: upload)
       response.status_code.should eq(409)
-      response.body.should contain("this build does not recognise")
+      response.body.should contain("this build does not recognize")
 
       home.merkle.root_hash.should eq(root_before)
       home.db.scalar("SELECT count(*) FROM imports").as(Int64).should eq(imports_before)

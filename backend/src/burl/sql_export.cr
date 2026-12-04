@@ -91,6 +91,12 @@ module Burl
 
     private record SchemaObject, type : String, name : String, sql : String
 
+    # Tables written with their schema and no rows: `note_log` is this
+    # machine's history, and an export is a new notebook (ADR-0067). The
+    # versions it named stay in the dump as unreachable objects, as other
+    # garbage does, and the replayed file's first compaction frees them.
+    ROWS_LEFT_OUT = %w[note_log]
+
     def self.write(db : DB::Database, io : IO) : Nil
       objects = schema_objects(db)
       virtual = objects.select { |o| o.type == "table" && virtual_table?(o.sql) }
@@ -119,6 +125,7 @@ module Burl
         next if shadow_prefixes.any? { |p| object.name.starts_with?(p) }
         io << object.sql << ";\n"
         next if virtual_table?(object.sql)
+        next if ROWS_LEFT_OUT.includes?(object.name)
         write_rows(db, object.name, object.sql, io)
       end
 

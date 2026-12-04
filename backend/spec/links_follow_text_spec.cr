@@ -181,6 +181,17 @@ GL_CASES = {
     notes.archive_descendants!(b)
     nil
   },
+  # The note log (ADR-0067) writes no text; its cases prove that.
+  "log!" => ->(notes : Burl::Notes) {
+    a, _ = gl_pair(notes)
+    notes.log!(a, "rename")
+    nil
+  },
+  "log_purged!" => ->(notes : Burl::Notes) {
+    gl_pair(notes)
+    notes.log_purged!(["0000000000000000000000000000beef"])
+    nil
+  },
   "move" => ->(notes : Burl::Notes) {
     a, b = gl_pair(notes)
     notes.move(a, b, notes.next_sort_key(b))
@@ -231,7 +242,7 @@ GL_STEPS = %w[bind_link_ids! bind_referrers! bind_after_drain! recording_binding
 
 # Reads.
 GL_READS = %w[all ancestors annotations attachments backlinks blocks blocks_at children count
-  count_with_icon create_preview find find_with_hash links_out merkle next_sort_key
+  count_with_icon create_preview deleted_from find find_with_hash links_out merkle next_sort_key
   ref_links rename_preview rename_referrers resolve_embed resolve_ref resolve_stable_id
   resolve_title search search_like search_regexp search_regexp_totals search_titles_like
   search_titles_like_totals search_totals session sort_key_between subtree subtree_attachments subtree_blocks subtree_guidance

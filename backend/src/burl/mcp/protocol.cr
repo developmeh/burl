@@ -218,9 +218,20 @@ module Burl
         end
       end
 
+      # `mcp:<client name>` for this process's `note_log` rows (ADR-0067),
+      # once burl-mcp's main has said it is an agent. Left alone otherwise,
+      # so a spec that speaks the protocol does not name every later
+      # spec's rows.
+      private def name_client_in_note_log(params : JSON::Any?) : Nil
+        return unless Burl::NoteLog.by
+        client = params.try(&.as_h?).try(&.["clientInfo"]?).try(&.as_h?).try(&.["name"]?).try(&.as_s?)
+        Burl::NoteLog.by = "mcp:#{client}" if client && !client.empty?
+      end
+
       private def initialize_response(id : JSON::Any, params : JSON::Any?) : String
         requested = params.try(&.as_h?).try(&.["protocolVersion"]?).try(&.as_s?)
         version = SUPPORTED_VERSIONS.includes?(requested) ? requested.not_nil! : VERSION
+        name_client_in_note_log(params)
 
         result_response(id) do |json|
           json.object do
