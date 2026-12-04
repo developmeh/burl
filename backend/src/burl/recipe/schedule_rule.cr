@@ -10,7 +10,7 @@ module Burl
       # A `Schedule:` line read as a rule, to say when its latest occurrence was.
       # Times are wall-clock: a `Time` is only a carrier for the fields, and
       # the caller passes the machine's local clock as `Time.utc(y, mo, d,
-      # h, mi)`. A line `Schedule.check` would mark reads as no rule.
+      # h, mi)`. A line `BurlRecipe::Schedule.check` would mark reads as no rule.
       class Rule
         # How far back a search goes. A cron that matches nothing in a year
         # (31 February) is no schedule worth running.

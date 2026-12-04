@@ -1,0 +1,10 @@
+# Plan 430 RL2, REVIEW 2114 item 1 (frame rl2-02): a recipe calling Archive
+# both, a verb written in its own note. CALLS lists the call as "(this
+# note)" in the verb ink, before the built-ins; the step's verb words take
+# the verb ink, as a call to a verb note's do. No mark: the recipe reads.
+mode Tree
+selected 0
+row 0 title Tidy the inbox
+recipe_lint_count 0
+context_calls v CALLS (1) | => Archive both (this note) | = Rename (built-in)
+body_verbs Archive both (this note), Archive both (this note)

@@ -1,0 +1,8 @@
+# Plan 430 RL2, REVIEW 2114 item 1: clicking CALLS' "(this note)" row moves
+# the caret to the verb's Verb: line, line 6, and stays in the note. A
+# recipe note has no reading caret, so the editor opens there, as following
+# a link to a line does.
+mode EditBody
+selected 0
+row 0 title Tidy the inbox
+body_caret before Verb: Archive both

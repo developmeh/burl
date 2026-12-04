@@ -1,0 +1,13 @@
+# Plan 430 RL2, REVIEW 2114 item 3 (frame rl2-04): step-through paused at
+# line 3, which calls the note's own Archive both. STEPS names it as this
+# note's verb, with its line.
+mode Tree
+selected 0
+row 0 title Tidy the inbox
+recipe_run_panel steps
+recipe_run_bar step through | step, step into, continue, stop | step 1 of 3  .  real run, paused
+recipe_run_step 0 ok  line 2  Rename  written
+recipe_run_step 1 >  line 3  Archive both
+recipe_run_step 2       this note's verb, line 6, 2 steps
+recipe_run_step 3     line 4  Rename  not run
+recipe_run_line step runs all of it and pauses at line 4.

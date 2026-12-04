@@ -81,6 +81,41 @@ In a recipe note, and in a recipe fence while you edit it, a step that calls a v
 
 The context pane lists the calls under TASKS. **CALLS** lists the verb notes a note calls, then the built-in steps it uses, dimmed and marked `(built-in)`. **USED BY** lists the recipes and verb notes that call the open note. Click a row to open that note. In a markdown note, **CALLS - this fence** lists the steps and links of the recipe fence the caret is in while you edit. A step that would not run is in no list; its mark says why.
 
+## Keep a verb inside one recipe
+
+A verb that only one recipe needs can be written in that recipe's own note, after the recipe, as another `Verb:` block. It is private: steps in that note can call it, and no other note can.
+
+    Recipe: Tidy the inbox
+      Retire [[Old ideas]]
+
+    Verb: Retire {x: note}
+      Doc: Renames a note Done and archives it.
+      x: the note to retire
+      Rename x to "Done"
+      Archive x
+
+A private verb needs a Doc line and a line per slot, as a verb note does. Inside its note it wins over a verb note elsewhere with the same words, and its `Verb:` line says so in gray: `This note's own Archive both is used here, in place of Archive both under Verbs`. The gray mark is not a problem, and the recipe still runs. It may not take a built-in's pattern. Two private verbs in one note with the same words and the same kinds are marked: `This verb reads the same as line 4's, with the same kinds. Give one of them other words or other kinds.` A private verb whose steps lead back to itself is marked too: `Cycle: this step calls this note's Spin (line 4), which leads back here. Remove one of the calls in the loop.`
+
+A step that calls a private verb draws its words in the verb color, as a call to a verb note does. **CALLS** lists the call as `=> Retire (this note)`. Clicking the row, or the step's verb words, puts the caret on the verb's `Verb:` line in the same note. In step-through, the call reads `this note's verb, line 4` under its line.
+
+## One verb, several clauses
+
+Two `Verb:` blocks in one note with the same words and different kinds are clauses of one verb. A step runs the clause its values fit:
+
+    Verb: File {x: note} into {to: note}
+      Doc: Files a note by renaming it.
+      x: the note
+      to: where it goes
+      Rename x to "Filed"
+
+    Verb: File {x: text} into {to: note}
+      Doc: Gives the target a new title.
+      x: the new title
+      to: the note to rename
+      Rename to to x
+
+`File [[Inbox]] into [[Box]]` runs the first clause, and `File "Hello" into [[Box]]` runs the second. A value's kind comes from how it is written: a `[[link]]` is a note; a quoted date such as `"{today}"` or `"2026-12-03"` is a date; a quoted path such as `"Journal > {today}"` is a note; any other quote is text, and fills an attachment slot only when no clause takes text; a name has the kind it was bound with. A step that two clauses still fit equally well is marked `This step reads as "..." and "...". Say it so only one fits.`
+
 ## Run a recipe
 
 A note whose format is recipe has a run bar under it.

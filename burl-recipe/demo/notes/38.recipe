@@ -1,0 +1,9 @@
+Recipe: Retire old ideas
+  Doc: Renames Old ideas to Done and archives it, through a verb kept in this note.
+  Retire [[Old ideas]]
+
+Verb: Retire {x: note}
+  Doc: Renames a note Done and archives it.
+  x: the note to retire
+  Rename x to "Done"
+  Archive x

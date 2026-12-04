@@ -1,0 +1,7 @@
+# Plan 430 RL2, REVIEW 2114 item 1: clicking the step's verb words on line 3
+# follows them to the verb's Verb: line in the same note, in the editor, as
+# clicking a verb note's words opens that note (VERBLINKS item 2).
+mode EditBody
+selected 0
+row 0 title Tidy the inbox
+body_caret before Verb: Archive both

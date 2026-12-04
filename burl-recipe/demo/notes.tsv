@@ -36,3 +36,5 @@ id	parent	format	file	title
 35	30	recipe	35.recipe	Loop example B (calls A)
 36	30	recipe	36.recipe	Archive, again
 37	30	recipe	37.recipe	Undocumented
+38	13	recipe	38.recipe	Retire old ideas
+39	25	recipe	39.recipe	File

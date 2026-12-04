@@ -166,15 +166,22 @@ module Burl
         # line and moving the caret are two moments, and a note that
         # lost lines in between should land at the end rather than
         # raise.
+        edit_at_line!(line)
+        true
+      end
+
+      # The open note's editor, its caret at the start of 0-based `line`;
+      # for a note the editor refuses, the reading caret there instead. A
+      # burl link with a line lands here, and so does following one of a
+      # recipe's own verbs (`#follow_verb!`, REVIEW 2114 item 1).
+      def edit_at_line!(line : Int32) : Nil
         line = line.clamp(0, {@body_editor.line_count - 1, 0}.max)
         if editor_refused?
           jump_to_line!(line + 1)
-          return true
+          return
         end
-
         @mode = Mode::EditBody
         @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(line, 0))
-        true
       end
 
       # The note half. `nil` when this database does not hold it, which

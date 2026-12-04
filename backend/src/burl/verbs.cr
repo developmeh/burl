@@ -1,4 +1,5 @@
 require "json"
+require "burl-recipe"
 require "./notes"
 require "./archive"
 require "./deleted"
@@ -20,22 +21,11 @@ module Burl
   # Plan 430's "Slice 0's shape" records why discovery by annotation and
   # macro was tried and not adopted.
   module Verbs
-    # What kind of value a parameter takes. The kinds are Paul's
-    # (2026-10-15): note, attachment, date and text. A kind decides how a
-    # value is read (`Args`) and what JSON type the MCP schema gives it.
-    enum Kind
-      Note
-      Attachment
-      Date
-      Text
-
-      # An attachment has no id: it is named by its filename, on the note
-      # a sibling note slot names (`Attachments`, and a drain, name it the
-      # same way), so its value is a string.
-      def json_type : String
-        note? ? "integer" : "string"
-      end
-    end
+    # What kind of value a parameter takes. A kind decides how a value is
+    # read (`Args`) and what JSON type the MCP schema gives it. The kinds
+    # belong to the recipe language, so they live in burl-recipe, which
+    # reads the patterns that name them (ADR-0064, section 9).
+    alias Kind = BurlRecipe::Kind
 
     # One parameter. `description` is what the MCP schema shows beside
     # it, and is the parameter's doc.
@@ -300,38 +290,15 @@ module Burl
       true
     end
 
-    # One typed slot of a pattern: `{title: text}`.
-    record Slot, name : String, kind : Kind
+    # A pattern's slots, its refusal and its reader are burl-recipe's
+    # (`BurlRecipe::Pattern`); the names stay here for the verbs that use
+    # them. A verb whose pattern does not read cannot pass `verbs_spec`.
+    alias Slot = BurlRecipe::Slot
+    alias BadPattern = BurlRecipe::BadPattern
+    SLOT = BurlRecipe::Pattern::SLOT
 
-    # A pattern that does not read: a `{` with no `}`, a slot with no
-    # `name: kind`, or a kind that is not one of `Kind`'s.
-    class BadPattern < Exception
-    end
-
-    SLOT = /\{([^{}]*)\}/
-
-    # The typed slots of `pattern`, in order. Raises `BadPattern` on a
-    # pattern that does not read, so a verb with one cannot pass
-    # `verbs_spec`. There is no step parser here: matching a written step
-    # against a pattern is slice 2's.
     def self.slots(pattern : String) : Array(Slot)
-      if pattern.gsub(SLOT, "").matches?(/[{}]/)
-        raise BadPattern.new("#{pattern.inspect}: an unmatched brace")
-      end
-      pattern.scan(SLOT).map do |match|
-        name, colon, kind = match[1].partition(':')
-        raise BadPattern.new("#{pattern.inspect}: #{match[0]} is not {name: kind}") if colon.empty?
-        name = name.strip
-        raise BadPattern.new("#{pattern.inspect}: #{match[0]} has no name") if name.empty?
-        # A leading `_` is burl's: the runner passes context such as
-        # `_run_today` beside a verb's own arguments, so no slot may be
-        # named that way and collide with it (plan 430, slice 6).
-        if name.starts_with?('_')
-          raise BadPattern.new("#{pattern.inspect}: #{match[0]} starts with _, and names starting with _ are burl's")
-        end
-        Slot.new(name, Kind.parse?(kind.strip) ||
-                       raise BadPattern.new("#{pattern.inspect}: #{kind.strip.inspect} is not a kind"))
-      end
+      BurlRecipe::Pattern.slots(pattern)
     end
 
     # Every word a verb's doc search looks in.

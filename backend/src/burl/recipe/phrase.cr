@@ -109,19 +109,10 @@ module Burl
       end
     end
 
-    # A pattern's literal words and slots, in order. The pattern must
-    # already have passed `Verbs.slots`.
+    # A pattern's literal words and slots, in order, as burl-recipe reads
+    # them. The pattern must already have passed `Verbs.slots`.
     def self.elements(pattern : String) : Array(String | Verbs::Slot)
-      slots = Verbs.slots(pattern)
-      out = [] of String | Verbs::Slot
-      pattern.split(Verbs::SLOT).each_with_index do |piece, i|
-        if i.odd?
-          out << slots[i // 2]
-        else
-          piece.split.each { |word| out << word }
-        end
-      end
-      out
+      BurlRecipe::Pattern.elements(pattern)
     end
   end
 end

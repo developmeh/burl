@@ -171,7 +171,7 @@ module Burl
         in .pending?
           if record.same?(upcoming)
             lines << {"#{pad}>  #{head}", :next}
-            lines << {"#{pad}      a verb note, #{recipe_steps_word(record.children.size)}", :hint} if record.call?
+            lines << {"#{pad}      #{recipe_call_kind(record.step)}, #{recipe_steps_word(record.children.size)}", :hint} if record.call?
           else
             lines << {"#{pad}    #{head}  not run", :hint}
           end
@@ -180,6 +180,19 @@ module Burl
 
       private def recipe_steps_word(count : Int32) : String
         count == 1 ? "1 step" : "#{count} steps"
+      end
+
+      # What a call runs, under its line in STEPS: a verb note, or a verb
+      # written in this same note, with its line (Paul, REVIEW 2114 item 3,
+      # frame rl2-04).
+      private def recipe_call_kind(step : Burl::Recipe::Run::Step) : String
+        (line = step.local_line) ? "this note's verb, line #{line}" : "a verb note"
+      end
+
+      # What a call calls, in NEXT's sentence.
+      private def recipe_callee(step : Burl::Recipe::Run::Step) : String
+        return "the verb note #{step.verb_title}" unless line = step.local_line
+        "this note's own #{step.verb_title} (line #{line})"
       end
 
       # The step the right column is about: the failed one, else the last
@@ -240,7 +253,7 @@ module Burl
         sibling = run.frames.last.records.skip_while { |r| !r.same?(call) }[1]?
         pause = sibling ? "pauses at #{run.frames.size > 1 ? "its " : ""}line #{sibling.step.line}" : "pauses after it"
         [{"NEXT", :hint},
-         {"line #{call.step.line} calls the verb note #{call.step.verb_title}#{given}.", :ink},
+         {"line #{call.step.line} calls #{recipe_callee(call.step)}#{given}.", :ink},
          {"step runs all of it and #{pause}.", :hint},
          {"step into pauses before its first line, with step out to finish it.", :hint}]
       end

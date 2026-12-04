@@ -20,7 +20,7 @@ module Burl
       @verb_vocab : Burl::Recipe::Vocabulary? = nil
       # The verb-note words of each body row, in buffer columns: row =>
       # [{from, to, verb note id}], one entry per underline run.
-      @verb_runs = {} of Int32 => Array({Int32, Int32, Int64})
+      @verb_runs = {} of Int32 => Array({Int32, Int32, VerbTarget})
 
       # What the frame drew, for the manifest: each verb run's target
       # title and box, and each new section's header and rows.
@@ -40,6 +40,7 @@ module Burl
       USED_BY_MARKER    = "<= "
       FENCE_LINK_MARKER = "-> "
       BUILT_IN_SUFFIX   = " (built-in)"
+      LOCAL_SUFFIX      = " (this note)"
 
       # The steps of the open body that read as one verb, for a recipe
       # note or a markdown note's fences; empty for any other note. Kept
@@ -59,20 +60,20 @@ module Burl
         return @verb_reads if key == @verb_reads_key
         vocabulary = recipe_vocabulary(id, text)
         @verb_vocab = vocabulary
-        @verb_reads = Burl::Recipe.step_reads(text, format, vocabulary)
+        @verb_reads = Burl::Recipe.step_reads(text, format, vocabulary, id)
         @verb_runs = verb_runs_of(@verb_reads)
         @verb_reads_key = key
         @verb_reads
       end
 
-      private def verb_runs_of(reads : Array(Burl::Recipe::StepRead)) : Hash(Int32, Array({Int32, Int32, Int64}))
-        runs = {} of Int32 => Array({Int32, Int32, Int64})
+      private def verb_runs_of(reads : Array(Burl::Recipe::StepRead)) : Hash(Int32, Array({Int32, Int32, VerbTarget}))
+        runs = {} of Int32 => Array({Int32, Int32, VerbTarget})
         reads.each do |read|
-          next unless note = read.phrase.note_id
+          next unless note = verb_target(read.signature)
           row = read.line - 1
           line = @body_editor.line(row)
           Burl::Recipe.word_runs(line, read.words).each do |(from, to)|
-            (runs[row] ||= [] of {Int32, Int32, Int64}) << {from, to, note}
+            (runs[row] ||= [] of {Int32, Int32, VerbTarget}) << {from, to, note}
           end
         end
         runs
@@ -139,11 +140,11 @@ module Burl
         end
         at = buffer_pos(RaylibWidgets::TextEditor::Pos.new(wl.logical_row, wl.start_col + from))
         return unless verb = verb_note_at(at.row, at.col)
-        @drawn_body_verbs << DrawnLink.new(target: verb_title(verb), x: x, y: y, w: w, h: ROW_HEIGHT)
+        @drawn_body_verbs << DrawnLink.new(target: verb_label(verb), x: x, y: y, w: w, h: ROW_HEIGHT)
       end
 
       # The verb note whose words cover buffer column `col` of `row`.
-      def verb_note_at(row : Int32, col : Int32) : Int64?
+      def verb_note_at(row : Int32, col : Int32) : VerbTarget?
         return nil unless verb_runs_shown?
         verb_step_reads
         @verb_runs[row]?.try(&.find { |(from, to, _)| col >= from && col < to }).try(&.[2])
@@ -152,15 +153,50 @@ module Burl
       # Item 2 (Paul: "Yes"): the verb's words follow to its note, as a
       # link does. `#navigate_to!` pushes the Alt+Left history.
       def follow_verb_at?(row : Int32, col : Int32) : Bool
-        return false unless note = verb_note_at(row, col)
-        navigate_to!(note)
+        return false unless target = verb_note_at(row, col)
+        follow_verb!(target)
         true
+      end
+
+      # A verb written in this note, after its recipe: its `Verb:` line and
+      # the words a step calls it by (ADR-0064, section 1).
+      record LocalVerb, line : Int32, label : String
+
+      # Where a step's verb words lead: a verb note, by id, or a verb in
+      # this note, by its line.
+      alias VerbTarget = Int64 | LocalVerb
+
+      private def verb_target(sig : BurlRecipe::Signature) : VerbTarget?
+        case sig.origin
+        in .local?    then LocalVerb.new(sig.line, sig.label)
+        in .notebook? then sig.note_id
+        in .built_in? then nil
+        end
+      end
+
+      # Following a verb note opens it; following one of this note's own
+      # verbs moves the caret to its `Verb:` line, so it never leaves the
+      # note (Paul, REVIEW 2114 item 1). A recipe note has no reading caret,
+      # so the caret is the editor's, opened there as following a link to a
+      # line opens it (`#edit_at_line!`).
+      def follow_verb!(target : VerbTarget) : Nil
+        case target
+        in Int64     then navigate_to!(target)
+        in LocalVerb then edit_at_line!(target.line - 1)
+        end
+      end
+
+      def verb_label(target : VerbTarget) : String
+        case target
+        in Int64     then verb_title(target)
+        in LocalVerb then target.label + LOCAL_SUFFIX
+        end
       end
 
       # The verb note under the pointer in the source-drawn body, or nil.
       # A body drawn by the structured renderer (a markdown note's reading
       # view) draws no verb words, so there is none to find.
-      def verb_note_at_point(px : Int32, py : Int32) : Int64?
+      def verb_note_at_point(px : Int32, py : Int32) : VerbTarget?
         return nil if structured_body_lines
         return nil unless in_body_pane?(px, py)
         return nil unless pos = body_position_at(px, py)
@@ -168,8 +204,8 @@ module Burl
       end
 
       def follow_verb_at_point?(px : Int32, py : Int32) : Bool
-        return false unless note = verb_note_at_point(px, py)
-        navigate_to!(note)
+        return false unless target = verb_note_at_point(px, py)
+        follow_verb!(target)
         true
       end
 
@@ -203,19 +239,35 @@ module Burl
         !caret_fence_rows.nil?
       end
 
-      # CALLS' rows: each verb note it calls, then each built-in, in
-      # first-use order (frame VL-02). The verb rows come first and are
-      # the ones a click opens, so `dimmed_from` is their count.
+      # CALLS' rows: each verb note it calls, then each of this note's own
+      # verbs it calls, then each built-in, in first-use order (frame VL-02;
+      # rl2-02, REVIEW 2114 item 1). The verb rows come first, in the verb
+      # ink, and are the ones a click follows, so their count is returned.
       def calls_rows : {Array(String), Array(String), Int32}
-        list = Burl::Recipe.call_list(verb_step_reads)
+        list = Burl::Recipe.call_list(own_step_reads)
         titles = list.verbs.map { |id| CALLS_MARKER + verb_title(id) } +
+                 list.locals.map { |s| CALLS_MARKER + s.label + LOCAL_SUFFIX } +
                  list.built_ins.map { |p| BUILT_IN_MARKER + p.label }
-        suffixes = list.verbs.map { "" } + list.built_ins.map { BUILT_IN_SUFFIX }
-        {titles, suffixes, list.verbs.size}
+        suffixes = (list.verbs.size + list.locals.size).times.map { "" }.to_a + list.built_ins.map { BUILT_IN_SUFFIX }
+        {titles, suffixes, list.verbs.size + list.locals.size}
       end
 
-      def calls_verb_ids : Array(Int64)
-        Burl::Recipe.call_list(verb_step_reads).verbs
+      # Where each of CALLS' verb rows leads, in row order.
+      def calls_targets : Array(VerbTarget)
+        list = Burl::Recipe.call_list(own_step_reads)
+        list.verbs.map(&.as(VerbTarget)) + list.locals.map { |s| LocalVerb.new(s.line, s.label).as(VerbTarget) }
+      end
+
+      # The steps the note itself runs: every step but those inside one of
+      # its private verbs, whose own calls are that verb's business. So a
+      # recipe's CALLS lists what its steps call, and a private verb it
+      # calls appears once, as "(this note)" (frame rl2-02).
+      private def own_step_reads : Array(Burl::Recipe::StepRead)
+        reads = verb_step_reads
+        parsed = BurlRecipe::Parser.note(@body_editor.text)
+        private_blocks = BurlRecipe::Vocabulary.private_clauses(parsed, "", @body_note_id).map(&.line).to_set
+        return reads if private_blocks.empty?
+        reads.reject { |read| private_blocks.includes?(read.block) }
       end
 
       @used_by_key : {Int64, String}? = nil
@@ -361,11 +413,11 @@ module Burl
       # nothing (ruling A).
       def handle_calls_click?(px : Int32, py : Int32) : Bool
         if calls_sections_visible?
-          ids = calls_verb_ids
+          targets = calls_targets
           if index = context_list_row_at(context_calls_top, calls_rows[0].size, px, py)
             return true if calls_section.collapsed?
-            if id = ids[index]?
-              navigate_to!(id)
+            if target = targets[index]?
+              follow_verb!(target)
             end
             return true
           end

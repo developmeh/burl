@@ -1,0 +1,11 @@
+Verb: File {x: note} into {to: note}
+  Doc: Files a note by renaming it Filed.
+  x: the note
+  to: where it goes
+  Rename x to "Filed"
+
+Verb: File {x: text} into {to: note}
+  Doc: Gives the target a new title.
+  x: the new title
+  to: the note to rename
+  Rename to to x
