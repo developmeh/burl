@@ -9,6 +9,7 @@ require "./burl-recipe/signature"
 require "./burl-recipe/vocabulary"
 require "./burl-recipe/graph"
 require "./burl-recipe/schedule"
+require "./burl-recipe/schedule_rule"
 require "./burl-recipe/linter"
 require "./burl-recipe/calls"
 

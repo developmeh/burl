@@ -49,7 +49,7 @@ module Burl
       def recipe_schedule_status : String?
         id = @body_note_id || return nil
         note = @notes.find(id) || return nil
-        rule = Burl::Recipe::Schedule.rule_of(Burl::Recipe::Document.new(@body_editor.text.split('\n'))) || return nil
+        rule = BurlRecipe::Schedule.rule_of(BurlRecipe::Parser.note(@body_editor.text)) || return nil
         acceptance = Burl::Recipe::Acceptance.new(@db.db, @notes)
         Burl::Recipe::Schedule.status(rule, Burl::Recipe::Schedule::TableRunLog.new(@db.db), note.stable_id,
           Burl::DeviceId.current, schedule_now, acceptance.accepted_at(id))

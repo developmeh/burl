@@ -3,8 +3,7 @@ require "levenshtein"
 module BurlRecipe
   # The schedule grammar of a recipe's `Schedule:` line, and the marks for
   # a line that does not read (plan 430, slice 6; SCHEDULEHDR). Which
-  # occurrence is due is still the backend's (`Recipe::Schedule`), until
-  # the interpreter moves here.
+  # occurrence is due is `schedule_rule.cr`'s (RL3a).
   module Schedule
     WORD = "Schedule:"
 

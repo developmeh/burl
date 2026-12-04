@@ -223,12 +223,12 @@ describe Burl::Recipe do
     recipe_messages("Verb: V\n  Doc: d\n  Skip if missed", [{30_i64, "V", "x"}], 30_i64).should eq([
       {3, "A verb runs when it is called; a schedule belongs in a recipe note."},
     ])
-    doc = Burl::Recipe::Document.new("Recipe: r\n  Schedule: every monday at 07:00\n  Skip if missed".split('\n'))
-    Burl::Recipe::Schedule.skip_if_missed?(doc).should be_true
-    Burl::Recipe::Schedule.rule_of(doc).not_nil!.latest(Time.utc(2026, 11, 26, 9)).should eq(Time.utc(2026, 11, 23, 7))
-    plain = Burl::Recipe::Document.new("Recipe: r\n  Schedule: every monday".split('\n'))
-    Burl::Recipe::Schedule.skip_if_missed?(plain).should be_false
-    Burl::Recipe::Schedule.rule_of(Burl::Recipe::Document.new("Recipe: r\n  Archive x".split('\n'))).should be_nil
+    doc = BurlRecipe::Parser.note("Recipe: r\n  Schedule: every monday at 07:00\n  Skip if missed")
+    BurlRecipe::Schedule.skip_if_missed?(doc).should be_true
+    BurlRecipe::Schedule.rule_of(doc).not_nil!.latest(Time.utc(2026, 11, 26, 9)).should eq(Time.utc(2026, 11, 23, 7))
+    plain = BurlRecipe::Parser.note("Recipe: r\n  Schedule: every monday")
+    BurlRecipe::Schedule.skip_if_missed?(plain).should be_false
+    BurlRecipe::Schedule.rule_of(BurlRecipe::Parser.note("Recipe: r\n  Archive x")).should be_nil
   end
 
   # Plan 430, "Recipe header and keywords" (Paul, 2026-11-28): `Schedule:`
@@ -245,18 +245,18 @@ describe Burl::Recipe do
     recipe_messages(%(Recipe: r\n  When cron "0 9 * * 1-5")).should eq([
       {2, %(Write this schedule as "Schedule: cron "0 9 * * 1-5"".)},
     ])
-    old = Burl::Recipe::Document.new("Recipe: r\n  When every day at 07:30\n  Archive [[Inbox]]".split('\n'))
-    Burl::Recipe::Schedule.rule_of(old).should be_nil
+    old = BurlRecipe::Parser.note("Recipe: r\n  When every day at 07:30\n  Archive [[Inbox]]")
+    BurlRecipe::Schedule.rule_of(old).should be_nil
     # Its Skip if missed has nothing to skip.
     recipe_messages("Recipe: r\n  When every day\n  Skip if missed").map(&.[1]).should contain(
       "Skip if missed needs a Schedule: line: there is no schedule to miss.")
   end
 
   it "reads a Schedule: line as the rule, words and cron alike" do
-    doc = Burl::Recipe::Document.new("Recipe: r\n  Schedule: every weekday at 07:00\n  Archive [[Inbox]]".split('\n'))
-    Burl::Recipe::Schedule.rule_of(doc).not_nil!.latest(Time.utc(2026, 11, 28, 9)).should eq(Time.utc(2026, 11, 27, 7))
-    cron = Burl::Recipe::Document.new(%(Recipe: r\n  Schedule: cron "0 9 * * 1-5").split('\n'))
-    Burl::Recipe::Schedule.rule_of(cron).not_nil!.latest(Time.utc(2026, 11, 28, 9)).should eq(Time.utc(2026, 11, 27, 9))
+    doc = BurlRecipe::Parser.note("Recipe: r\n  Schedule: every weekday at 07:00\n  Archive [[Inbox]]")
+    BurlRecipe::Schedule.rule_of(doc).not_nil!.latest(Time.utc(2026, 11, 28, 9)).should eq(Time.utc(2026, 11, 27, 7))
+    cron = BurlRecipe::Parser.note(%(Recipe: r\n  Schedule: cron "0 9 * * 1-5"))
+    BurlRecipe::Schedule.rule_of(cron).not_nil!.latest(Time.utc(2026, 11, 28, 9)).should eq(Time.utc(2026, 11, 27, 9))
     recipe_messages("Recipe: r\n  Schedule:").should eq([
       {2, %(A schedule says when: "Schedule: a day starts", "Schedule: every weekday at 07:00" or "Schedule: cron \\"0 7 * * 1-5\\"".)},
     ])

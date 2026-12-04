@@ -51,9 +51,9 @@ module Burl
         notes.all.each do |note|
           next unless note.format == FORMAT
           next unless acceptance.accepted?(note.id)
-          doc = Document.new(note.body.split('\n'))
-          rule = rule_of(doc) || next
-          due = due_occurrence(rule, skip_if_missed?(doc), now,
+          parsed = BurlRecipe::Parser.note(note.body)
+          rule = BurlRecipe::Schedule.rule_of(parsed) || next
+          due = due_occurrence(rule, BurlRecipe::Schedule.skip_if_missed?(parsed), now,
             ->(stamp : String) { log.recorded?(note.stable_id, stamp) }, acceptance.accepted_at(note.id))
           found << Pending.new(note, due) if due
         end
