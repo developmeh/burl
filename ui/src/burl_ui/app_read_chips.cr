@@ -15,9 +15,12 @@ module Burl
       # its neighbours: it starts where the text before it ended and ends where
       # the text after it begins. It is selected when the selection reaches into
       # that interval, and not when the selection only touches an edge of it.
-      private def read_selection_chip_rects(lines : Array(StyledLine), from : Int32,
-                                            to : Int32) : Array({Int32, Int32, Int32})
-        rects = [] of {Int32, Int32, Int32}
+      #
+      # The interval depends on the lines and not on the selection, so it is
+      # worked out once per lines here, and `App.read_bands` tests each range
+      # against it (plan 285, BUG READSEL).
+      private def compute_read_chips(lines : Array(StyledLine)) : Array(ReadChip)
+        chips = [] of ReadChip
         stops = read_stops(lines)
         prev_end = 0
         lines.each_with_index do |line, row|
@@ -28,15 +31,14 @@ module Burl
             end
             width = span_width(span)
             if span.chip && span.box
-              next_start = read_next_text_offset(stops, row, x + width)
-              rects << {row, x, width} if from < next_start && to > prev_end
+              chips << ReadChip.new(row, x, width, prev_end, read_next_text_offset(stops, row, x + width))
             elsif last = stops[row].select { |s| s.x >= x && s.x <= x + width }.max_of?(&.offset)
               prev_end = last
             end
             x += width
           end
         end
-        rects
+        chips
       end
 
       # The source offset of the first text stop after pixel `x` on `row`, in
@@ -49,22 +51,6 @@ module Burl
           end
         end
         Int32::MAX
-      end
-
-      # `rects` (one per row, as `#read_selection_rows` builds them) with the
-      # chips' rectangles folded in: a row's band runs over the chips in it, and
-      # a row with only a chip gets a band of its own.
-      private def with_selected_chips(rects : Array({Int32, Int32, Int32}),
-                                      chips : Array({Int32, Int32, Int32})) : Array({Int32, Int32, Int32})
-        return rects if chips.empty?
-        spans = {} of Int32 => {Int32, Int32}
-        (rects + chips).each do |(row, x, w)|
-          left, right = spans[row]? || {x, x + w}
-          spans[row] = {Math.min(left, x), Math.max(right, x + w)}
-        end
-        rows = spans.keys
-        rows.sort!
-        rows.map { |row| {row, spans[row][0], spans[row][1] - spans[row][0]} }
       end
     end
   end

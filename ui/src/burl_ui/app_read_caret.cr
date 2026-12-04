@@ -2,6 +2,7 @@ require "./app"
 require "./app_structured_view"
 require "./app_read_kept"
 require "./app_read_chips"
+require "./app_read_bands"
 
 module Burl
   module UI
@@ -140,20 +141,13 @@ module Burl
       end
 
       # The drawn rectangles a selection of source offsets `from...to`
-      # covers, one per laid-out row that has any of it, as
-      # {row, x, w} in the same coordinates as `ReadStop`.
+      # covers on every row of the note, one per laid-out row that has any
+      # of it, as {row, x, w} in the same coordinates as `ReadStop`. For a
+      # one-off question about the whole note; drawing asks
+      # `#read_bands_in_view`, which looks at the rows on screen only.
       private def read_selection_rows(lines : Array(StyledLine), from : Int32,
                                       to : Int32) : Array({Int32, Int32, Int32})
-        rects = [] of {Int32, Int32, Int32}
-        return rects if to <= from
-        read_stops(lines).each_with_index do |row_stops, row|
-          inside = row_stops.select { |s| s.w > 0 && s.offset >= from && s.offset < to }
-          next if inside.empty?
-          left = inside.min_of(&.x)
-          right = inside.max_of { |s| s.x + s.w }
-          rects << {row, left, right - left}
-        end
-        with_selected_chips(rects, read_selection_chip_rects(lines, from, to))
+        read_bands(lines, [{from, to}], 0...lines.size).map { |b| {b.row, b.x, b.w} }
       end
 
       # --- the caret itself ---------------------------------------------
@@ -493,10 +487,11 @@ module Burl
       private def draw_read_selection(lines : Array(StyledLine)) : Nil
         return unless range = read_selection
         return unless read_caret_lines.same?(lines)
-        read_selection_rows(lines, range[0], range[1]).each do |(row, x, w)|
-          next unless y = read_row_y(row)
-          Raylib.draw_rectangle(body_text_x + x, y, w, ROW_HEIGHT, HIGHLIGHT)
-          @drawn_body_selection << DrawnBand.new(x: body_text_x + x, y: y, w: w, h: ROW_HEIGHT)
+        read_bands_in_view(@read_selection_bands, lines, [range]).each do |band|
+          next unless y = read_row_y(band.row)
+          x = body_text_x + band.x
+          Raylib.draw_rectangle(x, y, band.w, ROW_HEIGHT, HIGHLIGHT)
+          @drawn_body_selection << DrawnBand.new(x: x, y: y, w: band.w, h: ROW_HEIGHT)
         end
       end
 

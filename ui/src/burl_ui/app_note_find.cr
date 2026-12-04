@@ -336,11 +336,12 @@ module Burl
           end
           @note_find_scroll_pending = false
         end
-        @note_find_matches.each_with_index do |(from, to), i|
-          read_selection_rows(lines, from, to).each do |(row, x, w)|
-            next unless y = read_row_y(row)
-            note_find_band(body_text_x + x, y, w, ROW_HEIGHT, i == @note_find_current)
-          end
+        # Every match's bands on the rows in view, in match order, kept
+        # while nothing moves. A walk of the whole note per match costs
+        # seconds a frame on a long note (`app_read_bands.cr`).
+        read_bands_in_view(@note_find_bands, lines, @note_find_matches).each do |band|
+          next unless y = read_row_y(band.row)
+          note_find_band(body_text_x + band.x, y, band.w, ROW_HEIGHT, band.index == @note_find_current)
         end
       end
 
