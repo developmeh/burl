@@ -113,3 +113,20 @@ describe Burl::UI::BodyTokens::LineCache do
     cache.hits.should eq(0)
   end
 end
+
+describe "Burl::UI::BodyTokens::LineCache across a change of language" do
+  # A code line's cache key is its text and the delimiter open at its
+  # start, not the language, so only the scope check at the start of a
+  # walk keeps one language's tokens out of another's. A note whose
+  # extension changes from .c to .py is walked again with the same cache.
+  it "tokenizes every line again when the same lines are walked in another language" do
+    lines = ["# x = 1", "// y", "def f(): pass"]
+    c = RaylibWidgets::SyntaxHighlighter.language("c")
+    python = RaylibWidgets::SyntaxHighlighter.language("py")
+    fresh(lines, false, c).should_not eq(fresh(lines, false, python))
+    cache = Burl::UI::BodyTokens::LineCache.new
+    walk(lines, cache, false, c)
+    walk(lines, cache, false, python).should eq(fresh(lines, false, python))
+    cache.hits.should eq(0)
+  end
+end

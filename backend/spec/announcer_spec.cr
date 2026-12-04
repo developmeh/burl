@@ -486,6 +486,51 @@ describe Burl::MCP::Announcer do
     end
   end
 
+  # One fiber however often #register is called while it runs: a second
+  # would read the asked notes as often again, for as long as the ask
+  # stands (RESULTS 2083, announcer.cr:167). The clock is read once per
+  # tick, so the fibers that read it are the fibers polling.
+  it "polls in one fiber, however many times an ask is registered while it runs" do
+    with_test_db do |db|
+      other = Burl::Database.open(db.path)
+      begin
+        notes = Burl::Notes.new(db.db)
+        tickers = Set(UInt64).new
+        ticks = 0
+        announcer = Burl::MCP::Announcer.new(notes, db,
+          resolver: -> { Burl::MCP::SessionSocket.new("/run/fake/7.sock", "7 owns it", nil) },
+          sender: ->(_path : String, _line : String) { nil },
+          interval: 5.milliseconds, log: IO::Memory.new,
+          clock: -> { tickers << Fiber.current.object_id; ticks += 1; Time.instant })
+        tools = Burl::MCP::Tools.new(notes, db, announcer)
+        note = notes.create(nil, "Plan")
+        asked = JSON.parse(tools.call("burl_question_ask",
+          JSON.parse(%({"note_id":#{note.id},"title":"Q","kind":"single","options":["A","B"]}))))
+        stable_id = asked["ask"]["stable_id"].as_s
+        2.times { announcer.register(note.id, stable_id) }
+        announcer.outstanding.should eq(1)
+
+        deadline = Time.instant + 5.seconds
+        while ticks < 20 && Time.instant < deadline
+          sleep 5.milliseconds
+        end
+        ticks.should be >= 20
+        tickers.size.should eq(1)
+
+        # Answered, so the fiber ends before the database closes.
+        theirs = Burl::Notes.new(other.db)
+        body = theirs.find(note.id).not_nil!.body
+        theirs.set_body(note.id, BurlMd.apply(body, BurlMd.answer(body, BurlMd.questions(body)[0], 0)))
+        while announcer.polling? && Time.instant < deadline + 5.seconds
+          sleep 5.milliseconds
+        end
+        announcer.polling?.should be_false
+      ensure
+        other.close
+      end
+    end
+  end
+
   describe ".deliver" do
     it "writes one newline-delimited JSON line to the socket, then closes" do
       dir = File.tempname("burl-spec-socks")

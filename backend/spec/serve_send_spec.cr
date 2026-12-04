@@ -497,3 +497,20 @@ describe "Burl::Serve::Client.send's progress and refusal detail (plan 412 F3-P2
     end
   end
 end
+
+describe "Burl::Serve::Client::Sent#line" do
+  # The host declines a reordering when both sides reordered the same
+  # note (#357), and this clause is how the sender learns their order did
+  # not land. It is there exactly when the count is above zero, and a
+  # "0 reordering(s) declined" never pads the line.
+  it "names the reorderings the host declined, and only when it declined some" do
+    merged = Burl::Serve::Client::Sent.new(bytes: 4096_i64, nothing_to_do: false, detail: nil,
+      import_id: "7c1e", conflict_count: 1, reorders_declined: 2)
+    merged.line.should eq("sent 4096 bytes; the host merged it (import 7c1e), " \
+                          "1 conflict(s) queued there for its owner, 2 reordering(s) declined")
+
+    none = merged.copy_with(reorders_declined: 0)
+    none.line.should eq("sent 4096 bytes; the host merged it (import 7c1e), " \
+                        "1 conflict(s) queued there for its owner")
+  end
+end

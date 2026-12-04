@@ -122,6 +122,25 @@ describe "Burl::Recipe::Run, calling a verb note" do
     end
   end
 
+  # Predicted: with no call entered there is nothing to step out of, so
+  # step out is one step: the call runs whole and the run pauses before
+  # the rename. Running the recipe's frame to its end instead would
+  # rename Z and finish the run.
+  it "steps out in the recipe's own frame as one step, not the rest of the recipe" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      _, x, y, z = vr_fixture(notes)
+      run = vr_run(notes, VR_RECIPE)
+      run.step_out!.should be_true
+      run.status.paused?.should be_true
+      run.frames.size.should eq(1)
+      run.next_index.should eq(1)
+      notes.find(x.id).not_nil!.archived?.should be_true
+      notes.find(y.id).not_nil!.archived?.should be_true
+      notes.find(z.id).not_nil!.title.should eq("Z")
+    end
+  end
+
   # Predicted: stepping the verb's last step closes its frame by itself,
   # so the run pauses at the recipe's next line, not inside an empty frame.
   it "leaves a call's frame when its last step runs" do

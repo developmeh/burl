@@ -71,6 +71,17 @@ describe Burl::UI::KeyBindings do
     kbv_row(kbv_groups, KbvKeys::Mode::Tree, "Go to a note by title or number").from.should eq "default"
   end
 
+  # A key of yours is yours in its own mode only. Unbinding Up in the
+  # tree leaves the note's "Move the caret", which also fires on Up,
+  # at its default.
+  it "marks only the mode your key is in as yours" do
+    groups = kbv_groups({"tree:up" => ""})
+    kbv_row(groups, KbvKeys::Mode::Tree, "Move the selection").from.should eq "yours"
+    others = groups.reject(&.mode.tree?).flat_map(&.rows)
+    others.find!(&.actions.includes?("read-up")).from.should eq "default"
+    others.map(&.from).uniq.should eq ["default"]
+  end
+
   # A row whose keys you unbound stays listed, with no keys, so it can
   # be bound again.
   it "keeps a row you unbound, with no keys, as yours" do
