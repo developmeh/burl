@@ -26,10 +26,6 @@ module Burl
     # picture (plan 1591): its key (`PumlFence.key`), the fence's text,
     # the raster width it wants, and the scheme's skinparams (slice 3).
     record PumlRequest, key : InlineImages::Key, source : String, width : Int32, skin : String do
-      def label : String
-        PumlFence::LABEL
-      end
-
       def alt : String
         ""
       end
