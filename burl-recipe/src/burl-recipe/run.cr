@@ -86,6 +86,13 @@ module BurlRecipe
       def child_count(note : Int64) : Int32?
         nil
       end
+
+      # A throwaway notebook holding exactly `samples`, and a host over it
+      # (ADR-0064, section 8). `name` says which example it is for: a
+      # second call with the same name replaces the first's notebook, so
+      # an example's output stays until that example runs again. Nothing
+      # it writes reaches this host's notebook.
+      abstract def scratch(name : String, samples : Array(SampleNote)) : Host
     end
 
     enum Status

@@ -74,6 +74,10 @@ private class RowsHost < BurlRecipe::Run::Host
   def attachment_slots(verb : String) : {String, String}?
     nil
   end
+
+  def scratch(name : String, samples : Array(BurlRecipe::SampleNote)) : BurlRecipe::Run::Host
+    raise "no throwaway notebook here"
+  end
 end
 
 private SET_TITLES = {"People" => 5_i64, "Person" => 6_i64}

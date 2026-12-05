@@ -23,6 +23,7 @@ module BurlRecipe
     @problems = [] of Problem
     @reads = [] of StepRead
     @bindings = {} of String => Binding
+    @background = {} of String => Binding
     # The fields of the rows the step being read is given (RL4).
     @fields : Array(String)? = [] of String
     @parsed : NoteModule
@@ -31,9 +32,15 @@ module BurlRecipe
     @locals : Array(Signature)
 
     # `text` is a recipe note's body, or a fence's lines joined, whose
-    # first line is note line `first`; `fence` says which.
+    # first line is note line `first`; `fence` says which. `example` is the
+    # line of one `Example:` block to read as it runs (plan 430, RL7): its
+    # steps and the `Background:` block's are read too, the background's
+    # names bound for the example. Without it, neither is read: their
+    # links name notes the example's samples make, which this notebook
+    # need not hold.
     def initialize(text : String, @vocabulary : Vocabulary, @graph : Graph,
-                   @note_id : Int64? = nil, @fence = false, @first = 1, title = "")
+                   @note_id : Int64? = nil, @fence = false, @first = 1, title = "",
+                   @example : Int32? = nil)
       @lines = text.split('\n')
       @parsed = @fence ? Parser.fence(@lines, @first) : Parser.note(text)
       @locals = @fence ? [] of Signature : Vocabulary.private_clauses(@parsed, title, @note_id)
@@ -95,19 +102,71 @@ module BurlRecipe
         add(block.line, 0, raw(block.line).size, "Name the recipe after \"Recipe:\".") if block.head.empty?
       when .verb?
         verb_head(block)
+      when .background?
+        lone_background(block)
       end
-      return if block.kind.example? || block.kind.background?
+      return samples(block) unless runs?(block)
+      @bindings = @background.dup if block.kind.example?
       lines = block.lines
       lines.each { |line| line(block, line) }
+      @background = @bindings.dup if block.kind.background?
     end
 
     private def line(block : Block, line : Line) : Nil
       case line
-      in Meta then meta(block, line)
-      in Step then step_line(block, line)
-      in Sample, RunLine, Expect
-        nil # examples are run and checked in a later slice (RL7)
+      in Meta   then meta(block, line)
+      in Step   then step_line(block, line)
+      in Sample then sample_format(line)
+      in Expect then expect(line)
+      in RunLine
+        nil # Run is planned by the backend
       end
+    end
+
+    # Whether `block`'s steps are read: every block but an example or the
+    # background, and those two when this run reads that example.
+    private def runs?(block : Block) : Bool
+      return true unless block.kind.example? || block.kind.background?
+      example = @example || return false
+      block.kind.background? || block.line == example
+    end
+
+    # A block whose steps are not read still has its samples' formats
+    # and its `Expect` lines checked, so a note marks a sample that could
+    # never be made and an expectation burl could never check.
+    private def samples(block : Block) : Nil
+      # A local of its own name: ameba reads `.lines.each` as String#lines.
+      written = block.lines
+      written.each do |line|
+        sample_format(line) if line.is_a?(Sample)
+        expect(line) if line.is_a?(Expect)
+      end
+    end
+
+    private def sample_format(sample : Sample) : Nil
+      text = sample.text || return
+      return if Examples.format(text)
+      open = raw(text.line)
+      at = open.size - open.lstrip.size
+      add(text.line, at, open.size,
+        "\"#{text.format}\" is not a note format. Name one of: #{Examples::FORMATS.keys.join(", ")}.")
+    end
+
+    # An `Expect` line that says nothing burl can check (RL7), marked with
+    # every form there is.
+    private def expect(line : Expect) : Nil
+      said = Expectations.parse(line.tokens)
+      return unless said.is_a?(String)
+      open = raw(line.line)
+      span = line.tokens.empty? ? {open.size - open.lstrip.size, open.size} : {line.tokens[0].start, line.tokens[-1].stop}
+      add(line.line, span[0], span[1], said)
+    end
+
+    # A `Background:` runs before each example, so a note with none has
+    # nothing for it to run before.
+    private def lone_background(block : Block) : Nil
+      return unless Examples.blocks(@parsed).empty?
+      add(block.line, 0, raw(block.line).size, "This note has no Example: for this background to run before.")
     end
 
     # A recipe's `Schedule:` line, and its conditions: a `Skip if` or

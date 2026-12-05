@@ -72,7 +72,20 @@ module Burl
       # its write window. A verb's own refusal (`Verbs::Refused`) is the
       # library's `Refused`, so the run catches it as it is raised.
       class VerbsHost < BurlRecipe::Run::Host
-        def initialize(@notes : Notes, @vocabulary : Vocabulary)
+        # The notes this host reads and writes.
+        getter notes : Notes
+
+        # The verbs a step here can call: this notebook's.
+        getter vocabulary : Vocabulary
+
+        # The throwaway notebook's file, for a host `#scratch` made; nil
+        # for the notebook a person has open.
+        getter path : String?
+
+        # `examples_dir` is where `#scratch` puts each example's notebook.
+        def initialize(@notes : Notes, @vocabulary : Vocabulary,
+                       @examples_dir : String = VerbsHost.examples_dir,
+                       @database : Database? = nil, @path : String? = nil)
         end
 
         def verb?(verb : String) : Bool
@@ -165,6 +178,38 @@ module Burl
 
         def child_count(note : Int64) : Int32?
           @notes.children(note).size
+        end
+
+        # Each example's throwaway notebook goes here, beside the save
+        # locks: regenerable, so the cache directory (ADR-0064, section 8).
+        def self.examples_dir : String
+          File.join(Paths.cache_dir, "examples")
+        end
+
+        # A new `.burl` named for `name` under the examples directory,
+        # holding one top-level note per sample, and a host over it. A
+        # notebook left by this example's last run is deleted first, and
+        # another example's is kept. The host owns the file's connection:
+        # `#close` it when the run is done.
+        def scratch(name : String, samples : Array(BurlRecipe::SampleNote)) : BurlRecipe::Run::Host
+          Dir.mkdir_p(@examples_dir)
+          path = File.join(@examples_dir, "#{name.gsub(/[^A-Za-z0-9_-]/, "_")}.burl")
+          {"", "-wal", "-shm", "-journal"}.each { |tail| File.delete(path + tail) if File.exists?(path + tail) }
+          database = Database.create(path)
+          begin
+            notes = Notes.new(database.db)
+            samples.each { |sample| notes.create(nil, sample.title, sample.body, format: sample.format) }
+            database.save
+            VerbsHost.new(notes, Vocabulary.of(notes), @examples_dir, database, path)
+          rescue exception
+            database.close
+            raise exception
+          end
+        end
+
+        # Closes a throwaway notebook's connection; nothing for the open one.
+        def close : Nil
+          @database.try(&.close)
         end
 
         private def forward(verb : String) : Verbs::VerbForward

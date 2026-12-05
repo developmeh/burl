@@ -47,6 +47,8 @@ module Burl
       def recipe_run_top : Int32?
         return nil unless recipe_bar?
         state = recipe_run_state
+        # An example's note covers the whole body pane (rl7-05).
+        return 0 if state.try(&.panel.example_note?)
         top = state && !state.panel.none? ? content_h - RUN_PANEL_H : content_h - RUN_BAR_H
         Math.max(0, top)
       end
@@ -88,6 +90,7 @@ module Burl
         return true if recipe_set_link_clicked!(px, py)
         return true if recipe_binding_link_clicked!(px, py)
         return true if recipe_schedule_status_clicked!(px, py, top)
+        return true if recipe_example_note_clicked!(px, py)
         recipe_verb_clicked!(px, py)
         true
       end
@@ -97,6 +100,7 @@ module Burl
       # The run mark for one wrapped segment of the recipe: a bar in the
       # gutter, and for the next and the failed step a band behind the row.
       private def draw_recipe_run_segment(wl : RaylibWidgets::TextEditor::WrappedLine, y : Int32) : Nil
+        draw_recipe_example_button(wl, y)
         ink, band = recipe_run_mark(wl.logical_row + 1) || return
         Raylib.draw_rectangle(@body_pane_x + 1, y - 1, LINT_BAR_W, ROW_HEIGHT - 2, ink)
         Raylib.draw_rectangle(body_text_x, y - 2, body_text_width, ROW_HEIGHT, band) if band
@@ -104,7 +108,7 @@ module Burl
 
       # The mark for note line `line`, as the open recipe's run has it.
       private def recipe_run_mark(line : Int32) : {Raylib::Color, Raylib::Color?}?
-        run = recipe_run_state.try(&.run) || return recipe_changed_mark(line)
+        run = recipe_run_state.try(&.run) || return recipe_example_mark(line) || recipe_changed_mark(line)
         recipe_condition_mark(run, line).try { |mark| return mark }
         at = run.records.index { |r| r.step.line == line }
         # The row a set step failed at, marked in the gutter (rl4-04).
@@ -201,9 +205,11 @@ module Burl
           else
             draw_recipe_preview(state, top + RUN_BAR_H + RUN_PAD)
           end
-        when .steps?    then draw_recipe_steps(state, top + RUN_BAR_H + RUN_PAD)
-        when .accept?   then draw_recipe_accept(top + RUN_BAR_H + RUN_PAD)
-        when .schedule? then draw_recipe_history(top + RUN_BAR_H + RUN_PAD)
+        when .steps?        then draw_recipe_steps(state, top + RUN_BAR_H + RUN_PAD)
+        when .accept?       then draw_recipe_accept(top + RUN_BAR_H + RUN_PAD)
+        when .schedule?     then draw_recipe_history(top + RUN_BAR_H + RUN_PAD)
+        when .examples?     then draw_recipe_examples(top + RUN_BAR_H + RUN_PAD)
+        when .example_note? then draw_recipe_example_note(top + RUN_BAR_H + RUN_PAD)
         end
       end
 
@@ -221,6 +227,8 @@ module Burl
                   "real run  .  #{recipe_written_lines(run)}"}
         end
         buttons = [{"preview", "recipe-preview"}, {"step through", "recipe-step"}, {"run", "recipe-run"}]
+        count = recipe_example_count
+        buttons << {"examples (#{count})", "recipe-examples"} if count > 0
         # "fix N" (RECIPEFIX, frame fix-02-offered): the marked lines a fix
         # answers, drawn on the right beside the problem count.
         fixable = recipe_fixable_lines
@@ -231,6 +239,12 @@ module Burl
       private def recipe_panel_bar(state : RecipeRunState) : {String, Array({String, String}), String}
         return recipe_accept_bar if state.panel.accept?
         return {"", [{"close", "recipe-close"}], ""} if state.panel.schedule?
+        if state.panel.example_note? && (view = recipe_example_view)
+          return recipe_example_view_bar(view)
+        end
+        if state.panel.examples? && (examples = recipe_examples_state)
+          return {"examples", [{"run again", "recipe-examples"}, {"close", "recipe-close"}], recipe_examples_summary(examples)}
+        end
         run = state.run
         unless run
           return {"preview", [{"run it", "recipe-run"}, {"step through", "recipe-step"}, {"close", "recipe-close"}],
@@ -378,7 +392,8 @@ module Burl
       # reason's fix button: the arms `#handle_click` takes before any
       # pane, joined so its router stays under the complexity limit.
       private def footer_or_run_clicked!(px : Int32, py : Int32) : Bool
-        footer_target_clicked!(px, py) || recipe_run_clicked!(px, py) || recipe_fix_clicked!(px, py)
+        footer_target_clicked!(px, py) || recipe_run_clicked!(px, py) || recipe_fix_clicked!(px, py) ||
+          recipe_example_button_clicked!(px, py)
       end
     end
   end

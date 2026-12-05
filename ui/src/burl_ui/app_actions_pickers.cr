@@ -90,6 +90,12 @@ module Burl
           "recipe-accept"            => -> { recipe_accept! },
           "recipe-accept-confirm"    => -> { recipe_accept_confirm! },
           "recipe-schedule"          => -> { recipe_schedule! },
+          # A recipe's examples (plan 430 RL7, app_recipe_examples.cr).
+          "recipe-examples"     => -> { recipe_examples! },
+          "recipe-example-down" => -> { recipe_example_select!(1) },
+          "recipe-example-up"   => -> { recipe_example_select!(-1) },
+          "recipe-example-run"  => -> { recipe_example_at_caret! },
+          "recipe-example-open" => -> { recipe_example_open!(0) },
           # PgUp and PgDn over the open accept panel (F3); nothing otherwise.
           "recipe-accept-page-up"   => -> { recipe_accept_page!(-1) },
           "recipe-accept-page-down" => -> { recipe_accept_page!(1) },

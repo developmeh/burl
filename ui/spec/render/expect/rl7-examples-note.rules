@@ -1,0 +1,9 @@
+# Plan 430 RL7, frame rl7-05 (items 2 and 5): the example's Inbox opened
+# over the body pane, read only, under a band naming the example.
+mode Tree
+row 0 title Tidy the inbox
+recipe_run_panel examplenote
+recipe_run_bar Inbox | back to recipe | Made by an example. Read only.
+recipe_run_line From the example "archives the inbox", run 14:32.
+recipe_run_line Read only. Replaced when the example runs again.
+recipe_run_line Buy stamps +home

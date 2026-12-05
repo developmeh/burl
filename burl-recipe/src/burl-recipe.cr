@@ -19,6 +19,8 @@ require "./burl-recipe/accept"
 require "./burl-recipe/effects"
 require "./burl-recipe/clause"
 require "./burl-recipe/clause_check"
+require "./burl-recipe/expectations"
+require "./burl-recipe/examples"
 require "./burl-recipe/run"
 require "./burl-recipe/fences"
 

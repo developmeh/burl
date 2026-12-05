@@ -191,11 +191,51 @@ burl marks a step given one task where it takes several, or several where it tak
 A note whose format is recipe has a run bar under it.
 
 - **preview** lists what a run would change and writes nothing. It works before you accept the recipe.
-- **read and accept** has to be pressed before the first run. A recipe runs only after you accept it on this computer, and editing it asks again. Accepting covers what runs: the recipe, the verbs written in its note, and the verb notes they call. An `Example:` block in the note only illustrates, so editing one does not ask again.
+- **read and accept** has to be pressed before the first run. A recipe runs only after you accept it on this computer, and editing it asks again. Accepting covers what runs: the recipe, the verbs written in its note, and the verb notes they call. An `Example:` block runs only on its own sample notes, so editing one does not ask again.
 - **step through** is a real run that pauses after each step and shows every name it has set.
 - **run** runs every step.
 
 A run that fails stops at the failing line and keeps what it wrote. **undo this run** takes the whole run back in one step. It refuses if a note the run wrote has changed since, or if you have done something else after the run.
+
+## Try a recipe on sample notes
+
+An `Example:` block runs the recipe on notes you write out in the block, and says whether it did what you expected. It never touches your own notes:
+
+    Example: a task already in Filed is not filed again
+      Sample [[Inbox]]:
+        """todo.txt
+        Call the plumber +home
+        Buy stamps +home
+        """
+      Sample [[Filed]]:
+        """markdown
+        | task |
+        |---|
+        | Buy stamps +home |
+        """
+      Sample [[Today]]:
+        """todo.txt
+        """
+      Run
+      Expect [[Today]] has 1 open task
+      Expect [[Filed]] has 2 rows
+
+Each `Sample [[Title]]:` makes a note with that title, its text the lines between the `"""` marks. The word after the first `"""` is the note's format: `todo.txt`, `markdown` (the default), `plain`, `recipe` or `code`. `Run` runs the recipe. Steps written in the example run in order, before or after it.
+
+A `Background:` block holds samples and steps that every example in the note starts with. An example's own sample replaces a background sample with the same title.
+
+An `Expect` line says one of these:
+
+- `[[note]] has N open tasks` (or `done tasks`, `tasks`, `rows`, `children`), where N is a number, `no`, `at least N` or `at most N`
+- `[[note]] exists`, or `[[note]] has a child "title"`
+- `line N of [[note]] reads "text"`, or `cell <column> of row N of [[note]] reads "text"`
+- `the run changed nothing`, or `the run fails at line N`
+
+burl marks an `Expect` line it cannot check, and lists these forms in the mark.
+
+**examples (N)** on the run bar runs every example in the note. **run example** on an `Example:` line runs that one. The EXAMPLES panel lists each example as passed or failed. Select one to see each `Expect` line, and under a failed one what burl found: `Filed has 2 rows, not 3`. The `Example:` line and each `Expect` line get a green or red mark in the margin.
+
+An example runs in a notebook of its own, holding its samples, the recipe and the verb notes the recipe calls. Your notebook is not changed, nothing is recorded, and the recipe does not need to be accepted. The panel lists the notes the example left; click one to read it. They stay until that example runs again. Examples run only when you press the button, so after you edit the recipe the panel says its results are from before your last edit.
 
 ## Run a recipe on a schedule
 
@@ -232,3 +272,4 @@ The `Make note ... from template ...` step is how a recipe uses a template. An [
 - How do I make a note for each row of a table?
 - How do I move each task only once?
 - Can burl fix a marked recipe line for me?
+- How do I check a recipe on sample notes before I run it?

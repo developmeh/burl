@@ -8408,6 +8408,14 @@ recipe-run-panel-click	recipe-accept,recipe-step,click:700:600	4	1280x800
 recipe-run-button-click	recipe-accept,click:578:763	4	1280x800
 recipe-run-edited	recipe-accept,recipe-step,edit-body,select-all,clipboard:Recipe: Tidy the inbox\n  Schedule: every weekday at 07:00\n  Rename [[Inbox]] to "Inbox {today}" as box\n  Archive box\n  Archive "Old > {tomorrow}",paste,escape,recipe-accept,recipe-step	4	1280x800
 
+# Plan 430 RL7, REVIEW 2152 (frames rl7-02 to rl7-05): a recipe's
+# examples. Not accepted: examples need no acceptance (ruling 11).
+rl7-examples-bar	-	4	1280x800
+rl7-examples-panel	recipe-examples	4	1280x800
+rl7-examples-passed	recipe-examples,recipe-example-up	4	1280x800
+rl7-examples-note	recipe-examples,recipe-example-up,recipe-example-open	4	1280x800
+rl7-examples-edited	recipe-examples,edit-body,select-all,clipboard:Recipe: Tidy the inbox\n  Archive [[Inbox]]\n\nExample: archives the inbox\n  Sample [[Inbox]]:\n    """todo.txt\n    Buy stamps +home\n    """\n  Run\n\nExample: needs its own inbox\n  Sample [[Today]]:\n    """todo.txt\n    """\n  Run\n  Run,paste,escape	4	1280x800
+
 # Plan 1501, NEXTACTION (app_next_action.cr): Accel+] and Accel+[ in the
 # reading view. The seed is seed/next-action-read-first.sql (next-action-none has its
 # own); the editor's half is next_action_app_spec.cr.

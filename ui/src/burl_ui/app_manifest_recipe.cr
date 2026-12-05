@@ -93,6 +93,17 @@ module Burl
           j.field "preview" do
             j.array { state.try { |s| s.panel.preview? && bar ? @drawn_run_preview.each { |t| j.string t } : nil } }
           end
+          # The `Example:` headers carrying "run example" in this frame.
+          j.field "example_buttons", bar ? recipe_example_buttons_drawn.join(",") : ""
+          # The examples panel's list as drawn (plan 430 RL7); its right
+          # column is `detail`.
+          j.field "examples" do
+            j.array { state.try { |s| s.panel.examples? && bar ? @drawn_run_examples.each { |t| j.string t } : nil } }
+          end
+          # An example's note as the view drew it.
+          j.field "example_note" do
+            j.array { bar ? recipe_example_view_drawn.each { |t| j.string t } : nil }
+          end
         end
       end
     end

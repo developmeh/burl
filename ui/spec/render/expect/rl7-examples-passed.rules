@@ -1,0 +1,10 @@
+# Plan 430 RL7, frame rl7-03: the passed example selected, with the notes
+# it left: its sample, changed, and the Archive section the run made.
+# Its Expect line holds, and gets its own green mark.
+mode Tree
+recipe_run_panel examples
+recipe_run_line Example: archives the inbox
+recipe_run_line ok  line 10  [[Inbox]] has 1 open task
+recipe_run_line Inbox  .  sample, changed by the run
+recipe_run_line Archive  .  made by the run
+recipe_run_marks 4:ok,10:ok,12:failed

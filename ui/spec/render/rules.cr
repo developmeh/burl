@@ -1359,7 +1359,9 @@ class Manifest
     @recipe_run_lines = (runj.try(&.["detail"].as_a.map(&.as_s)) || [] of String) +
                         (runj.try(&.["preview"].as_a.map(&.as_s)) || [] of String) +
                         (runj.try(&.["accept"]?.try(&.as_a.map(&.as_s))) || [] of String) +
-                        (runj.try(&.["schedule"]?.try(&.as_a.map(&.as_s))) || [] of String)
+                        (runj.try(&.["schedule"]?.try(&.as_a.map(&.as_s))) || [] of String) +
+                        (runj.try(&.["examples"]?.try(&.as_a.map(&.as_s))) || [] of String) +
+                        (runj.try(&.["example_note"]?.try(&.as_a.map(&.as_s))) || [] of String)
     browser = j["file_browser"]?
     @file_browser_open = browser.try(&.["open"].as_bool) || false
     @file_browser_selected = browser.try(&.["selected"].as_s) || ""
