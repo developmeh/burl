@@ -21,6 +21,8 @@ module BurlRecipe
     @problems = [] of Problem
     @reads = [] of StepRead
     @bindings = {} of String => Binding
+    # The fields of the rows the step being read is given (RL4).
+    @fields : Array(String)? = [] of String
     @parsed : NoteModule
     @lines : Array(String)
     @first : Int32
@@ -130,7 +132,7 @@ module BurlRecipe
       return old_schedule(block, written, step.line) if Schedule.old_line?(written)
       return if step.tokens.empty?
       return not_a_recipe(block, step.tokens, step.line) if Vocabulary.schedule_step?(step.tokens)
-      step(block, step.tokens, step.binding, step.line)
+      step(block, step.values, step.binding, step.line)
     end
 
     private def old_schedule(block : Block, tokens : Array(Token), line : Int32) : Nil

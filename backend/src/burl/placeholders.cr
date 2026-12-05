@@ -38,10 +38,11 @@ module Burl
     # does not already hold, so a template holding such glyphs is filled
     # around them, never through them (burl-support's M1).
     def self.fill(text : String, values : Hash(String, String), markdown : Bool) : String
-      return text unless text.matches?(PATTERN)
+      pattern = pattern_for(values)
+      return text unless text.matches?(pattern)
       open, close = markers_for(text)
       found = [] of String
-      marked = text.gsub(PATTERN) do |_, m|
+      marked = text.gsub(pattern) do |_, m|
         found << m[1]
         "#{open}#{found.size - 1}#{close}"
       end
@@ -53,6 +54,14 @@ module Burl
         linked.includes?(k) && !code.includes?(k) ? in_link(value) : value
       end
       marked.gsub(seen) { |_, m| found_values[m[1].to_i] }
+    end
+
+    # The `{name}`s `values` fills: the three, or with a row's fields beside
+    # them when a recipe step is given rows (plan 430, RL4). Any other
+    # `{word}` is still left as written.
+    private def self.pattern_for(values : Hash(String, String)) : Regex
+      return PATTERN if values.size == NAMES.size && NAMES.all? { |name| values.has_key?(name) }
+      Regex.new("\\{(#{values.keys.map { |name| Regex.escape(name) }.join('|')})\\}")
     end
 
     # A value as it may sit inside `[[...]]`: no bracket, bar or newline,

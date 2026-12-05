@@ -1,0 +1,131 @@
+require "json"
+require "./set_value"
+
+module BurlRecipe
+  # One row: its cells by field, in the order the fields are written. A
+  # cell is text (ADR-0064, ruling 10), filled as a quote is when the step
+  # runs.
+  record Row, cells : Hash(String, String) do
+    # The row's value in `column`, the first column by default: what tells
+    # one row from another (ruling 7), and how the run panel labels it.
+    def key(column : String? = nil) : String
+      column ? cells[column]? || "" : cells.first_value? || ""
+    end
+  end
+
+  # Rows: a Data Table under a step, or JSON on its line or in a text block
+  # under it (ruling 6's `rows`). `columns` are the field names in order.
+  record Rows, columns : Array(String), items : Array(Row) do
+    include SetValue
+
+    def item_labels : Array(String)
+      items.map(&.key)
+    end
+
+    def item_word : String
+      "row"
+    end
+  end
+
+  # Reading rows from what a step is given (plan 430, RL4).
+  module Sets
+    BAD_JSON = "Fix this JSON value: check its brackets, quotes and commas"
+
+    # A Data Table's rows: its first row names the fields. A row with too
+    # few cells is filled with blanks and one with too many is cut; the
+    # parser has marked both already, so neither runs.
+    def self.from_table(table : DataTable) : Rows
+      items = table.rows.map do |cells|
+        Row.new(table.fields.each_with_index.to_h { |field, k| {field, cells[k]? || ""} })
+      end
+      Rows.new(table.fields, items)
+    end
+
+    # JSON's rows, or the reason it is not rows: an object is one row and a
+    # list of objects is rows. A number, true, false or null in a cell is
+    # its JSON text; a list or an object in a cell is not a cell.
+    def self.from_json(text : String) : Rows | String
+      value = begin
+        JSON.parse(text)
+      rescue JSON::ParseException
+        return BAD_JSON
+      end
+      if value.as_h?
+        row = row(value) || return cell_problem(value)
+        return Rows.new(row.cells.keys, [row])
+      end
+      list = value.as_a? || return "Write rows as an object of fields, or a list of them"
+      return "Give this at least one row" if list.empty?
+      return "Write each row as an object of fields, as in {\"name\": \"Ana\"}" unless list.all?(&.as_h?)
+      rows = [] of Row
+      list.each do |item|
+        rows << (row(item) || return cell_problem(item))
+      end
+      first = rows[0].cells.keys
+      rows.each_with_index do |item, k|
+        next if item.cells.keys.sort! == first.sort
+        return "Give every row the same fields: row 1 has #{first.join(", ")}, row #{k + 1} has #{item.cells.keys.join(", ")}"
+      end
+      Rows.new(first, rows)
+    end
+
+    # Whether `text` is JSON at all.
+    def self.parses?(text : String) : Bool
+      JSON.parse(text)
+      true
+    rescue JSON::ParseException
+      false
+    end
+
+    # Every field any object in `text` names, in the order first named;
+    # none when it does not parse.
+    def self.fields(text : String) : Array(String)
+      value = begin
+        JSON.parse(text)
+      rescue JSON::ParseException
+        return [] of String
+      end
+      objects = value.as_a? || [value]
+      objects.flat_map { |item| item.as_h?.try(&.keys) || [] of String }.uniq!
+    end
+
+    # The text a step's JSON token stands for, as rows: a table under the
+    # step is written as JSON, so one path reads both.
+    def self.table_json(table : DataTable) : String
+      rows = from_table(table)
+      rows.items.map(&.cells).to_json
+    end
+
+    private def self.row(value : JSON::Any) : Row?
+      cells = {} of String => String
+      value.as_h.each do |key, cell|
+        return nil if cell.as_a? || cell.as_h?
+        cells[key] = cell.as_s? || cell.to_json
+      end
+      Row.new(cells)
+    end
+
+    private def self.cell_problem(value : JSON::Any) : String
+      key = value.as_h.find { |_, cell| cell.as_a? || cell.as_h? }.try(&.[0]) || ""
+      "Give #{key.inspect} text, a number, true, false or null; a cell cannot hold a list or an object"
+    end
+  end
+end
+
+module BurlRecipe
+  struct Step
+    # The step's values as a verb's pattern reads them: its tokens, and,
+    # when a table or a JSON text block sits under it, that too, as one
+    # JSON value after the last token (it stands where the `:` was). A
+    # text block in another format is no value here.
+    def values : Array(Token)
+      last = tokens.last? || return tokens
+      text = case block = attached
+             when DataTable then Sets.table_json(block)
+             when DocString then block.text if {nil, "json"}.includes?(block.format)
+             end
+      return tokens unless text
+      tokens + [Token.new(TokenKind::Json, text, last.stop, last.stop + 1)]
+    end
+  end
+end

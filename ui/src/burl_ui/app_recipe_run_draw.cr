@@ -74,6 +74,7 @@ module Burl
           @actions[hit[5]].call
           return true
         end
+        return true if recipe_set_link_clicked!(px, py)
         return true if recipe_schedule_status_clicked!(px, py, top)
         recipe_verb_clicked!(px, py)
         true
@@ -93,6 +94,8 @@ module Burl
       private def recipe_run_mark(line : Int32) : {Raylib::Color, Raylib::Color?}?
         run = recipe_run_state.try(&.run) || return recipe_changed_mark(line)
         at = run.records.index { |r| r.step.line == line }
+        # The row a set step failed at, marked in the gutter (rl4-04).
+        return {LINT_INK, nil} if !at && recipe_failed_row_line(run) == line
         return nil unless at
         outcome = run.records[at].outcome
         return {RUN_OK, nil} if outcome.written? || outcome.already_done?
@@ -324,6 +327,7 @@ module Burl
 end
 
 require "./app_recipe_run_panel"
+require "./app_recipe_run_sets"
 require "./app_recipe_accept_panel"
 require "./app_recipe_verb_preview"
 

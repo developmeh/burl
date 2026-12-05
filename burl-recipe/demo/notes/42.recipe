@@ -1,0 +1,6 @@
+Recipe: Add the team
+  Doc: A note under People for each new person.
+  Make note "{name}" under [[People]] from template [[Person]] with:
+    | name | due        |
+    | Ana  | 2026-12-01 |
+    | Ben  | {today}    |

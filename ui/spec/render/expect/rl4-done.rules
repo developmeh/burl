@@ -1,0 +1,10 @@
+# Plan 430 RL4 (SLICE 2096 AC 1): the People example run whole makes Ana
+# and Ben under People in one step.
+mode Tree
+recipe_run_panel steps
+recipe_run_status done
+recipe_run_step 0 ok  line 3  Make note  written
+recipe_run_line CHANGES
+recipe_run_line + create People > Ana
+recipe_run_line + create People > Ben
+recipe_run_marks 3:ok

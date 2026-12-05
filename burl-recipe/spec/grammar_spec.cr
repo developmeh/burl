@@ -61,7 +61,7 @@ GUIDE = File.join(__DIR__, "..", "..", "docs", "guide", "recipes.md")
 
 describe "the recipes guide's examples" do
   it "finds the examples it is meant to check" do
-    recipe_blocks(GUIDE).size.should eq 5
+    recipe_blocks(GUIDE).size.should eq 8
   end
 
   recipe_blocks(GUIDE).each do |start, lines|

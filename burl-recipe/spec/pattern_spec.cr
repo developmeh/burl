@@ -34,12 +34,14 @@ describe BurlRecipe::Pattern do
 end
 
 describe BurlRecipe::Kind do
-  it "says how a value of each kind travels in JSON: a note by its id, the rest as text" do
+  it "says how a value of each kind travels in JSON: a note by its id, a row as an object and rows as a list of them, the rest as text" do
     BurlRecipe::Kind.values.map { |k| {k, k.json_type} }.should eq [
       {BurlRecipe::Kind::Note, "integer"},
       {BurlRecipe::Kind::Attachment, "string"},
       {BurlRecipe::Kind::Date, "string"},
       {BurlRecipe::Kind::Text, "string"},
+      {BurlRecipe::Kind::Row, "object"},
+      {BurlRecipe::Kind::Rows, "array"},
     ]
   end
 end

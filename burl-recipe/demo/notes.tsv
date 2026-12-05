@@ -38,3 +38,6 @@ id	parent	format	file	title
 37	30	recipe	37.recipe	Undocumented
 38	13	recipe	38.recipe	Retire old ideas
 39	25	recipe	39.recipe	File
+40	-	markdown	40.md	People
+41	10	markdown	41.md	Person
+42	13	recipe	42.recipe	Add the team

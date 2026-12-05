@@ -67,6 +67,11 @@ module Burl
         # value as typed, and why the verb previews nothing when it does not.
         property verb_values = {} of String => String
         property verb_refusal : String? = nil
+        # A set step's rows, opened by show all (RL4, frame rl4-03), and
+        # the preview of the set step the run is paused before, by its
+        # line, made once rather than each frame.
+        property rows_open : Bool = false
+        property set_sight : {Int32, Burl::Recipe::Run::Foresight}? = nil
       end
 
       @recipe_runs = {} of Int64 => RecipeRunState

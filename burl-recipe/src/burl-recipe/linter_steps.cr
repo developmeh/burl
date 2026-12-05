@@ -18,9 +18,25 @@ module BurlRecipe
       end
       sig, slots = reading
       @reads << StepRead.new(line, sig, words(sig, tokens), block.line, slots, name)
+      @fields = fields(slots)
       slots.each { |slot, token| value(sig, slot, token, line) }
+      @fields = [] of String
       calls(block, sig, tokens, line)
       bind(sig, name, line) if name
+    end
+
+    # The fields of the rows a step is given: in that step, `{field}` in a
+    # quote is filled from each row (REVIEW 2153), so it names something.
+    # Rows that are marked still name their fields, so the one mark says
+    # what is wrong; JSON that does not parse names none that can be
+    # known, so nil: that step's `{word}`s are not checked until it does.
+    private def fields(slots : Array({Slot, Token})) : Array(String)?
+      slots.each do |slot, token|
+        next unless slot.kind.set? && token.kind.json?
+        return nil unless token.closed && Sets.parses?(token.text)
+        return Sets.fields(token.text)
+      end
+      [] of String
     end
 
     # The columns of a step's own words, the ones its pattern spells out
@@ -57,7 +73,7 @@ module BurlRecipe
       in TokenKind::Link   then kind.note?
       in TokenKind::Quoted then kind.text? || kind.attachment? || form_kind(token) == kind
       in TokenKind::Word   then @bindings[token.text]?.try(&.kind) == kind
-      in TokenKind::Json   then false
+      in TokenKind::Json   then kind.rows? || (kind.row? && token.text.lstrip.starts_with?('{'))
       end
     end
 
@@ -76,7 +92,7 @@ module BurlRecipe
           Kind::Text
         end
       in TokenKind::Word then @bindings[token.text]?.try(&.kind)
-      in TokenKind::Json then nil
+      in TokenKind::Json then token.text.lstrip.starts_with?('{') ? Kind::Row : Kind::Rows
       end
     end
 
@@ -96,8 +112,25 @@ module BurlRecipe
       in TokenKind::Link   then link(sig, slot, token, line)
       in TokenKind::Quoted then quoted(slot, token, line)
       in TokenKind::Word   then name(sig, slot, token, line)
-      in TokenKind::Json
-        add(line, token.start, token.stop, "#{sig.label}'s {#{slot.name}} is #{Linter.a(slot.kind)}; a JSON value is rows, which no step takes yet.")
+      in TokenKind::Json   then json(sig, slot, token, line)
+      end
+    end
+
+    # Rows given to a row or rows slot: JSON that reads as rows, and each
+    # cell's `{word}` a date word or a bound name, as in a quote (ADR-0064,
+    # ruling 10). JSON that does not parse is marked by the parser.
+    private def json(sig : Signature, slot : Slot, token : Token, line : Int32) : Nil
+      unless slot.kind.rows? || slot.kind.row?
+        return add(line, token.start, token.stop, "#{sig.label}'s {#{slot.name}} is #{Linter.a(slot.kind)}; a JSON value is rows.")
+      end
+      return unless token.closed
+      rows = Sets.from_json(token.text)
+      return add(line, token.start, token.stop, rows) if rows.is_a?(String)
+      if slot.kind.row? && rows.count > 1
+        return add(line, token.start, token.stop, "#{sig.label}'s {#{slot.name}} is a row; this is #{rows.noun}.")
+      end
+      rows.items.each do |row|
+        row.cells.each_value { |cell| names(cell, token, line, [] of String) }
       end
     end
 
@@ -117,9 +150,16 @@ module BurlRecipe
         return if date?(token.text)
         return add(line, token.start, token.stop, "A date is \"{today}\", \"{yesterday}\", \"{tomorrow}\" or \"2026-11-18\".")
       end
-      token.text.scan(/\{([^{}]*)\}/) do |m|
+      names(token.text, token, line, @fields)
+    end
+
+    # Each `{word}` in `text` that is no date word, bound name or one of
+    # `fields`, marked on `token`.
+    private def names(text : String, token : Token, line : Int32, fields : Array(String)?) : Nil
+      return unless fields
+      text.scan(/\{([^{}]*)\}/) do |m|
         word = m[1]
-        next if DATE_WORDS.includes?(word) || @bindings.has_key?(word)
+        next if DATE_WORDS.includes?(word) || @bindings.has_key?(word) || fields.includes?(word)
         add(line, token.start, token.stop, "{#{word}} is not a date word (today, yesterday, tomorrow) or a bound name.")
       end
     end
@@ -166,6 +206,8 @@ module BurlRecipe
       in Kind::Attachment then "an attachment"
       in Kind::Date       then "a date"
       in Kind::Text       then "text"
+      in Kind::Row        then "a row"
+      in Kind::Rows       then "rows"
       end
     end
   end

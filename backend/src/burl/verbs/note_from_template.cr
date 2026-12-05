@@ -27,6 +27,10 @@ module Burl
       SPEC = Spec.new(
         name: "note.from_template",
         pattern: "Make note {title: text} under {parent: note} from template {template: note}",
+        # One note per row, each row's fields filling `{field}` in the
+        # template as `{title}` is filled (plan 430, RL4; ADR-0064's People
+        # example).
+        set_pattern: "Make note {title: text} under {parent: note} from template {template: note} with {rows: rows}",
         tool: "burl_note_from_template",
         title: "Make a note from a template",
         description: "Make a new note titled title as the last child of parent, as a copy of " \
@@ -158,7 +162,7 @@ module Burl
         day = run_day(args)
         title = Placeholders.fill(args.text("title"), Placeholders.values("", day), false)
         raise Refused.new("a new note needs a title; nothing was made") if title.strip.empty?
-        values = Placeholders.values(title, day)
+        values = item(args).merge(Placeholders.values(title, day))
         planned = [] of Planned
         walk(notes, template, 0, [title], values, planned, title)
         {parent, title, planned}
@@ -199,6 +203,19 @@ module Burl
           raise Refused.new("_run_today must be a date written YYYY-MM-DD, not #{given.inspect}; nothing was made")
         end
         day
+      end
+
+      # The row a recipe's set step passes as `_item` (plan 430, RL4): its
+      # fields fill `{field}` in the template. `{today}`, `{yesterday}` and
+      # `{title}` stay the run's and the note's, whatever a row names. A
+      # hidden context argument, as `_run_today` is; a malformed one is
+      # refused.
+      private def item(args : Args) : Hash(String, String)
+        raw = args.raw["_item"]? || return {} of String => String
+        fields = raw.as_h? || raise Refused.new("_item must be an object of fields; nothing was made")
+        fields.to_h do |field, cell|
+          {field, cell.as_s? || raise Refused.new("_item's #{field} must be text; nothing was made")}
+        end
       end
 
       # Every child a person can select. A smart view under the template is
