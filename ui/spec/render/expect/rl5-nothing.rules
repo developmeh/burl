@@ -1,0 +1,9 @@
+# Plan 430 RL5, frame rl5-03 v2: Moved has both +home tasks already, so
+# none is new and the call acts on nothing. One clause (Paul's rule).
+mode Tree
+recipe_run_panel steps
+recipe_run_status done
+recipe_run_step 2 ok  line 5  Tasks of  0 tasks
+recipe_run_step 3 ok  line 6  Move and log  0 tasks
+recipe_run_line CHANGES
+recipe_run_line No new tasks.

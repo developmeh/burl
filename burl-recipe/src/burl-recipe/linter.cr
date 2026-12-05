@@ -12,7 +12,9 @@ module BurlRecipe
     # linter's own.
     getter reads : Array(StepRead)
 
-    record Binding, kind : Kind, line : Int32
+    # `slot` is true for a verb's own slot, bound by its pattern rather
+    # than by `as` on a step.
+    record Binding, kind : Kind, line : Int32, slot : Bool = false
 
     # The names bound so far in the block the run ended in, each with its
     # kind and line: what the completer offers for a slot.

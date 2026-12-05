@@ -1,7 +1,8 @@
 module BurlRecipe
   # What kind of value a slot takes. The kinds are Paul's (2026-10-15):
   # note, attachment, date and text. ADR-0064's ruling 6 adds item and set
-  # kinds: a row, and rows (plan 430, RL4).
+  # kinds: a row and rows (plan 430, RL4), and a task, tasks, notes and
+  # attachments (RL5).
   enum Kind
     Note
     Attachment
@@ -9,24 +10,42 @@ module BurlRecipe
     Text
     Row
     Rows
+    Task
+    Tasks
+    Notes
+    Attachments
 
     # How a value of this kind travels as JSON. A note goes by its id. An
     # attachment has no id of its own: it is named by its filename, on the
     # note a sibling note slot names, so it goes as a string, as dates and
-    # text do. A row is an object of fields, and rows a list of them.
+    # text do. A row or a task is an object of fields, and a set a list.
     def json_type : String
-      case self
-      when Note then "integer"
-      when Row  then "object"
-      when Rows then "array"
-      else           "string"
-      end
+      return "integer" if note?
+      return "object" if row? || task?
+      set? ? "array" : "string"
     end
 
     # Whether a value of this kind is a set, which a step runs its verb
     # over once per item (ADR-0064, ruling 8).
     def set? : Bool
-      rows?
+      rows? || tasks? || notes? || attachments?
+    end
+
+    # The set of this item kind, or the item of this set kind: row and
+    # rows, task and tasks, note and notes, attachment and attachments.
+    # Nil for a kind with no pair.
+    def pair : Kind?
+      case self
+      in .row?          then Rows
+      in .rows?         then Row
+      in .task?         then Tasks
+      in .tasks?        then Task
+      in .note?         then Notes
+      in .notes?        then Note
+      in .attachment?   then Attachments
+      in .attachments?  then Attachment
+      in .date?, .text? then nil
+      end
     end
   end
 

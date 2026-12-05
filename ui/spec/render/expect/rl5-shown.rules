@@ -1,0 +1,11 @@
+# Plan 430 RL5, frame rl5-01 v2 (REVIEW 2150 Q2): paused before line 6, a
+# click on new's show link opens its list, one task a line, and the link
+# reads hide. The other lists keep their first tasks.
+mode Tree
+recipe_run_panel steps
+recipe_run_step 3 >  line 6  Move and log
+recipe_run_line inbox         tasks   3 tasks   show
+recipe_run_line Buy stamps +home, Call plumber +home, ...
+recipe_run_line new           tasks   2 tasks   hide
+recipe_run_line Buy stamps +home
+recipe_run_line Call plumber +home

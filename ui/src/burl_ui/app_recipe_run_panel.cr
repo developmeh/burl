@@ -114,6 +114,7 @@ module Burl
         @drawn_run_detail = [] of String
         @drawn_run_preview = [] of String
         forget_set_link!
+        forget_binding_links!
       end
 
       # What a panel drawn in another file (the verb note's preview) says it
@@ -186,8 +187,9 @@ module Burl
           return
         end
         case record.outcome
-        in .written?      then lines << {"#{pad}ok  #{head}  written", :ok}
-        in .already_done? then lines << {"#{pad}ok  #{head}  already done", :ok}
+        in .read?         then lines << {"#{pad}ok  #{head}  #{recipe_read_count(record)}", :ok}
+        in .written?      then lines << {"#{pad}ok  #{head}  #{recipe_task_count(record) || "written"}", :ok}
+        in .already_done? then lines << {"#{pad}ok  #{head}  #{recipe_task_count(record) || "already done"}", :ok}
         in .failed?       then lines << {"#{pad}X  #{head}  failed", :fail}
         in .pending?
           if record.same?(upcoming)
@@ -196,6 +198,16 @@ module Burl
           else
             lines << {"#{pad}    #{head}  not run", :hint}
           end
+        end
+      end
+
+      # What a step that read tasks found: "3 tasks" (REVIEW 2150 item 4,
+      # frame rl5-01 v2).
+      private def recipe_read_count(record : Burl::Recipe::Run::Record) : String
+        name = record.step.bind
+        case value = name.try { |n| record.bindings[n]? }
+        when BurlRecipe::Tasks, BurlRecipe::Rows then value.noun
+        else                                          "read"
         end
       end
 
@@ -264,15 +276,61 @@ module Burl
       end
 
       private def recipe_binding_lines(bindings : Hash(String, Burl::Recipe::Run::Value), ink : Symbol) : Array({String, Symbol})
-        bindings.map do |name, value|
+        lines = [] of {String, Symbol}
+        bindings.each do |name, value|
           shown = case value
                   in Int64 then "note   [[#{@notes.find(value).try(&.title)}]]"
                     # An attachment says the note it is on (Paul, REVIEW 2139).
                   in Burl::Recipe::Run::Attached then "attachment   #{value.filename} on #{@notes.find(value.note).try(&.title)}"
                   in String                      then "#{name.in?("today", "yesterday", "tomorrow") ? "date" : "text"}   #{value}"
+                  in BurlRecipe::Task            then "task   #{value.text}"
+                  in BurlRecipe::Tasks           then "tasks   #{value.noun}"
+                  in BurlRecipe::Row             then "row   #{value.key}"
+                  in BurlRecipe::Rows            then "rows   #{value.noun}"
                   end
-          {"#{name.ljust(14)}#{shown}", ink}
+          # A set shows its first items under it, and show opens them all,
+          # one a line (plan 430 RL5, frame rl5-01 v2).
+          unless value.is_a?(BurlRecipe::Tasks) || value.is_a?(BurlRecipe::Rows)
+            lines << {"#{name.ljust(14)}#{shown}", ink}
+            next
+          end
+          if value.count.zero?
+            lines << {"#{name.ljust(14)}#{shown}", ink}
+            next
+          end
+          open = recipe_run_state.try(&.sets_open.includes?(name)) || false
+          lines << {"#{name.ljust(14)}#{shown}\t#{open ? "hide" : "show"}", :set_binding}
+          if open
+            value.item_labels.each { |label| lines << {"#{App::SET_INDENT}#{recipe_set_first([label], 1)}", :hint} }
+          else
+            lines << {"#{App::SET_INDENT}#{recipe_set_first(value.labels(App::SET_LABELS), value.count)}", :hint}
+          end
         end
+        lines
+      end
+
+      # A set's first labels as fit the detail column, with ", ..." when
+      # some are left out, and a label too long for the column cut short
+      # with "..." (REVIEW 2150 Q2: "cut short with ... at the panel's
+      # edge").
+      private def recipe_set_first(labels : Array(String), count : Int32) : String
+        room = @body_pane_width - @body_pane_width * 43 // 100 - RUN_PAD - 18
+        shown = ""
+        labels.each_with_index do |label, k|
+          trial = shown.empty? ? label : "#{shown}, #{label}"
+          rest = k + 1 < count ? ", ..." : ""
+          if measure_text(trial + rest, MENU_FONT_SIZE) <= room
+            shown = trial
+            next
+          end
+          return "#{shown}, ..." unless shown.empty?
+          cut = label
+          while cut.size > 1 && measure_text("#{cut}...", MENU_FONT_SIZE) > room
+            cut = cut[0...-1]
+          end
+          return "#{cut}..."
+        end
+        count > labels.size ? "#{shown}, ..." : shown
       end
 
       # NEXT, paused before `call`: the verb note it calls with the values
@@ -354,6 +412,11 @@ module Burl
         right = @body_pane_x + @body_pane_width - RUN_PAD
         detail.each do |text, ink|
           room = @body_pane_x + @body_pane_width - split - RUN_PAD
+          if ink == :set_binding
+            draw_binding_link_line(text, split, y)
+            y += RUN_DOC_ROW
+            next
+          end
           if draw_set_detail_line(text, ink, split, y, columns, right)
             y += RUN_DOC_ROW
             next

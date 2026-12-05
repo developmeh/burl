@@ -168,6 +168,9 @@ module BurlRecipe
       bound = @bindings[token.text]?
       return add(line, token.start, token.stop, unbound(token.text, slot)) unless bound
       return if bound.kind == slot.kind
+      if bound.kind.pair == slot.kind
+        return add(line, token.start, token.stop, Linter.one_or_several(sig, slot.kind, token.text, bound))
+      end
       add(line, token.start, token.stop,
         "#{sig.label}'s {#{slot.name}} is #{Linter.a(slot.kind)}; #{token.text} is #{Linter.a(bound.kind)} (line #{bound.line}).")
     end
@@ -199,15 +202,34 @@ module BurlRecipe
       @bindings[name.text] = Binding.new(kind, line)
     end
 
-    # "a note", "an attachment", "a date", "text".
+    # "a note", "an attachment", "a date", "text", "a task", "tasks".
     def self.a(kind : Kind) : String
       case kind
-      in Kind::Note       then "a note"
-      in Kind::Attachment then "an attachment"
-      in Kind::Date       then "a date"
-      in Kind::Text       then "text"
-      in Kind::Row        then "a row"
-      in Kind::Rows       then "rows"
+      in Kind::Note        then "a note"
+      in Kind::Attachment  then "an attachment"
+      in Kind::Date        then "a date"
+      in Kind::Text        then "text"
+      in Kind::Row         then "a row"
+      in Kind::Rows        then "rows"
+      in Kind::Task        then "a task"
+      in Kind::Tasks       then "tasks"
+      in Kind::Notes       then "notes"
+      in Kind::Attachments then "attachments"
+      end
+    end
+
+    # One item passed where several belong, or several where one belongs
+    # (plan 430 RL5, AC 5; REVIEW 2150 item 4): "Pin takes one task, but
+    # new is several (line 3)", "Move takes several tasks, but t is one". A
+    # verb's own slot names no line: it is bound where the verb is written.
+    def self.one_or_several(sig : Signature, kind : Kind, name : String, bound : Binding) : String
+      item = (kind.set? ? kind.pair : kind) || kind
+      word = item.to_s.downcase
+      where = bound.slot ? "" : " (line #{bound.line})"
+      if kind.set?
+        "#{sig.label} takes several #{word}s, but #{name} is one#{where}"
+      else
+        "#{sig.label} takes one #{word}, but #{name} is several#{where}"
       end
     end
   end

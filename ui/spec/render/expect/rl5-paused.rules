@@ -1,0 +1,13 @@
+# Plan 430 RL5, frame rl5-01 v2 (REVIEW 2150 item 4; SLICE 2097 AC 2):
+# paused before line 6, the three reading steps say how many tasks each
+# found, and BINDINGS shows each set's count with its first tasks under it,
+# as many as fit the column and then ", ..." (REVIEW 2150 Q2).
+mode Tree
+recipe_run_panel steps
+recipe_run_step 0 ok  line 3  Open tasks of  3 tasks
+recipe_run_step 1 ok  line 4  Tasks of  2 tasks
+recipe_run_step 2 ok  line 5  Tasks of  2 tasks
+recipe_run_step 3 >  line 6  Move and log
+recipe_run_line new           tasks   2 tasks   show
+recipe_run_line Buy stamps +home, Call plumber +home
+recipe_run_line Buy stamps +home, Call plumber +home, ...

@@ -16,6 +16,7 @@
 # row is in. `burl_table_add_row` names a table by its index among the
 # note's tables, as `burl_table_read` reports it.
 require "burl-md"
+require "../../table_rows"
 
 module Burl
   module MCP
@@ -125,16 +126,17 @@ module Burl
         which = arg_i64(args, "table").to_i
         cells = arg_strings?(args, "cells") || raise ToolFailure.new("burl_table_add_row needs cells, an array of strings, one per column.")
         edit_lines(args, note_id, "burl_table_add_row") do |blocks|
-          body = blocks.map(&.text).join('\n')
-          tables = BurlMd.tables(body)
-          table = (which >= 0 ? tables[which]? : nil) || raise ToolFailure.new(
-            "note #{note_id} has #{tables.size} table#{tables.size == 1 ? "" : "s"}, so there is no table #{which}. " \
-            "Tables are numbered from 0, in the order burl_table_read lists them.")
-          insertion = table_edit(table) { BurlMd.add_row(body, table, cells) }
-          anchor = blocks[insertion.after].stable_id
+          # The row-append core is `TableRows`, which the recipe step `Add
+          # rows to` shares (plan 430, RL5).
           lines = blocks.map { |block| {block.stable_id.as(String?), block.text} }
-          lines.insert(insertion.after + 1, {nil.as(String?), insertion.text})
-          {lines, anchor}
+          added = begin
+            table = TableRows.table(lines, which)
+            table ? table_edit(table) { TableRows.add(lines, which, cells) } : TableRows.add(lines, which, cells)
+          rescue ex : TableRows::NoTable
+            raise ToolFailure.new("note #{note_id} #{ex.message}. " \
+                                  "Tables are numbered from 0, in the order burl_table_read lists them.")
+          end
+          {added.lines, blocks[added.after].stable_id}
         end
       end
 

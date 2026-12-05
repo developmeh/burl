@@ -17,7 +17,7 @@ module BurlRecipe
       exported = block == @parsed.export
       exported ? shadow(sig, block, name_stop) : private_twin(sig, block, name_stop)
       doc_lines(sig, block, name_stop)
-      sig.slots.each { |slot| @bindings[slot.name] = Binding.new(slot.kind, block.line) }
+      sig.slots.each { |slot| @bindings[slot.name] = Binding.new(slot.kind, block.line, slot: true) }
     end
 
     # A note's exported verb reads apart from every other public verb. Its

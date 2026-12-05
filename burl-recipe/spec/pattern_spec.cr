@@ -42,6 +42,10 @@ describe BurlRecipe::Kind do
       {BurlRecipe::Kind::Text, "string"},
       {BurlRecipe::Kind::Row, "object"},
       {BurlRecipe::Kind::Rows, "array"},
+      {BurlRecipe::Kind::Task, "object"},
+      {BurlRecipe::Kind::Tasks, "array"},
+      {BurlRecipe::Kind::Notes, "array"},
+      {BurlRecipe::Kind::Attachments, "array"},
     ]
   end
 end

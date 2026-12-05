@@ -9249,3 +9249,16 @@ rl4-opened	recipe-accept,recipe-step,recipe-rows-toggle	4	1280x800
 rl4-done	recipe-accept,recipe-run	4	1280x800
 rl4-failed	recipe-accept,recipe-run	4	1280x800
 rl4-preview	recipe-preview	4	1280x800
+# Plan 430 RL5 (SLICE 2097, REVIEW 2150 item 4, frames rl5-01 to rl5-04
+# v2): ADR-0064's example, Move home tasks to Today. Paused before the
+# call, each set of tasks shows its count and first tasks (rl5-01); a run
+# moves both +home tasks and logs them, CHANGES listing each task once
+# (rl5-02, AC 1 and 2); with both already in Moved there are no new tasks
+# (rl5-03); a target that is not a todo.txt note fails the move at the
+# first task and nothing changes (rl5-04, AC 3). rl5-shown opens a list
+# with its show link.
+rl5-paused	recipe-accept,recipe-accept-confirm,recipe-step,recipe-step,recipe-step	4	1280x800
+rl5-shown	recipe-accept,recipe-accept-confirm,recipe-step,recipe-step,recipe-step,frame:2,click:875:536	4	1280x800
+rl5-done	recipe-accept,recipe-accept-confirm,recipe-run	4	1280x800
+rl5-nothing	recipe-accept,recipe-accept-confirm,recipe-run	4	1280x800
+rl5-failed	recipe-accept,recipe-accept-confirm,recipe-run	4	1280x800

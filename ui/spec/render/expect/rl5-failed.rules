@@ -1,0 +1,10 @@
+# Plan 430 RL5, frame rl5-04 v2 (SLICE 2097 AC 3): Today is a markdown
+# note, so the move fails at the first task. The steps before it only
+# read, so nothing changed.
+mode Tree
+recipe_run_panel steps
+recipe_run_status failed
+recipe_run_step 3 X  line 6  Move and log  failed
+recipe_run_line CHANGES
+recipe_run_line Today is not a todo.txt note
+recipe_run_line Nothing changed.

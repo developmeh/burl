@@ -123,6 +123,32 @@ module Burl
           ATTACHMENT_SLOTS[verb]?
         end
 
+        # A todo.txt note's tasks, every line of it that is one, or a
+        # markdown note's first table as rows, for the steps that read them
+        # (plan 430, RL5). An archived note can be read. Both are read from
+        # the note's lines (`blocks`), the ones tasks.move and rows.add
+        # write, so a task is found where it was read.
+        def collection(note : Int64, kind : BurlRecipe::Kind) : BurlRecipe::Run::Value
+          found = @notes.find(note) || raise Verbs::Refused.new("No note with id #{note}")
+          return rows(found) if kind.rows?
+          unless kind.tasks? && found.format == Tasks::FORMAT
+            raise Verbs::Refused.new("#{found.title} is not a todo.txt note, so it has no tasks to read")
+          end
+          BurlRecipe::Tasks.new(@notes.blocks.of(note).map(&.text).compact_map { |raw| BurlRecipe::TaskSets.task(note, raw) })
+        end
+
+        # The first table of a markdown note: its header as the columns,
+        # each row's cells by column. Table grammar is markdown's, so a
+        # note of another format has none.
+        private def rows(found : Note) : BurlRecipe::Rows
+          table = (found.format == "markdown" ? BurlMd.tables(@notes.blocks.text_of(found.id)).first? : nil) ||
+                  raise Verbs::Refused.new("#{found.title} has no table")
+          items = table.rows.map do |row|
+            BurlRecipe::Row.new(table.header.each_with_index.to_h { |name, i| {name, row.cell(i) || ""} })
+          end
+          BurlRecipe::Rows.new(table.header, items)
+        end
+
         private def forward(verb : String) : Verbs::VerbForward
           Verbs.find(verb) || raise Verbs::Refused.new("no verb runs this step")
         end

@@ -1,0 +1,131 @@
+require "json"
+require "./set_value"
+
+module BurlRecipe
+  # One todo.txt task as a recipe holds it (ADR-0064, ruling 6's `task`):
+  # its text with completion, priority and dates taken off, which is what
+  # tells it from another task (ruling 7) and how the run panel labels it;
+  # the note it is in; its line as written there, by which a verb finds it
+  # again; how deep it is indented; and whether it is done.
+  record Task, text : String, note : Int64, line : String, depth : Int32 = 0, done : Bool = false do
+    # The task as a verb is given it: an object of strings, the hidden
+    # argument a set step passes for each item.
+    def to_json_any : JSON::Any
+      JSON::Any.new({"text" => JSON::Any.new(text), "note" => JSON::Any.new(note.to_s),
+                     "line" => JSON::Any.new(line)} of String => JSON::Any)
+    end
+
+    # The task a verb was given, back from `#to_json_any`. Nil when the
+    # value is not one.
+    def self.from_json_any(value : JSON::Any) : Task?
+      text = value["text"]?.try(&.as_s?) || return nil
+      note = value["note"]?.try(&.as_s?).try(&.to_i64?) || return nil
+      line = value["line"]?.try(&.as_s?) || return nil
+      TaskSets.task(note, line) || Task.new(text, note, line)
+    end
+  end
+
+  # Tasks, in the order their note lists them (ruling 6's `tasks`).
+  record Tasks, items : Array(Task) do
+    include SetValue
+
+    def item_labels : Array(String)
+      items.map(&.text)
+    end
+
+    def item_word : String
+      "task"
+    end
+  end
+
+  # Reading tasks, and the three steps that read them (plan 430, RL5;
+  # REVIEW 2150 item 1, which Paul answered as written):
+  #
+  #     Open tasks of {n: note}
+  #     Tasks of {t: tasks} with project {p: text}
+  #     Tasks of {t: tasks} not in {n: note}
+  #     Tasks of {t: tasks} not in {n: note} by {c: text}
+  #     Rows of {n: note}
+  #
+  # They write nothing. Each gives tasks to bind with `as`, so a later step
+  # acts on the set.
+  module TaskSets
+    OPEN     = "tasks.open"
+    PROJECT  = "tasks.with_project"
+    NOT_IN   = "tasks.not_in"
+    NOT_BY   = "tasks.not_in_by"
+    ROWS     = "rows.of"
+    READERS  = {OPEN, PROJECT, NOT_IN, NOT_BY, ROWS}
+    DATE     = /\A\d{4}-\d\d-\d\d\s+/
+    PRIORITY = /\A\([A-Z]\)\s+/
+
+    # The steps, as the vocabulary lists them beside the host's built-ins.
+    def self.signatures : Array(Signature)
+      [
+        Signature.new("Open tasks of {n: note}", OPEN, Kind::Tasks, Origin::BuiltIn),
+        Signature.new("Tasks of {t: tasks} with project {p: text}", PROJECT, Kind::Tasks, Origin::BuiltIn),
+        Signature.new("Tasks of {t: tasks} not in {n: note}", NOT_IN, Kind::Tasks, Origin::BuiltIn),
+        Signature.new("Tasks of {t: tasks} not in {n: note} by {c: text}", NOT_BY, Kind::Tasks, Origin::BuiltIn),
+        Signature.new("Rows of {n: note}", ROWS, Kind::Rows, Origin::BuiltIn),
+      ]
+    end
+
+    def self.reader?(name : String) : Bool
+      READERS.includes?(name)
+    end
+
+    # The task on todo.txt line `raw` of note `note`, or nil for a blank
+    # line, which is no task.
+    def self.task(note : Int64, raw : String) : Task?
+      stripped = raw.lstrip
+      return nil if stripped.strip.empty?
+      done = stripped.starts_with?("x ")
+      Task.new(text(stripped), note, raw, raw.size - stripped.size, done)
+    end
+
+    # What tells one task from another (ruling 7): the line with its
+    # completion mark, its priority and its leading dates taken off, and
+    # its spaces collapsed. "x 2026-12-04 2026-12-01 Buy stamps +home" and
+    # "(A) Buy stamps +home" are both "Buy stamps +home".
+    def self.text(raw : String) : String
+      rest = raw.strip
+      rest = rest[2..].lstrip if rest.starts_with?("x ")
+      2.times do
+        rest = rest.sub(PRIORITY, "")
+        rest = rest.sub(DATE, "")
+      end
+      rest = rest.sub(PRIORITY, "")
+      rest.split.join(' ')
+    end
+
+    # The top-level open tasks of `all`, a note's tasks, each standing for
+    # the lines indented under it.
+    def self.open(all : Tasks) : Tasks
+      Tasks.new(all.items.select { |t| t.depth.zero? && !t.done })
+    end
+
+    # The tasks carrying `+project`, named with or without its +.
+    def self.with_project(tasks : Tasks, project : String) : Tasks
+      tag = "+#{project.lchop('+')}"
+      Tasks.new(tasks.items.select { |t| t.text.split.includes?(tag) })
+    end
+
+    # The tasks whose text no task of `other` has, done or not, at any
+    # depth (ruling 7).
+    def self.not_in(tasks : Tasks, other : Tasks) : Tasks
+      seen = other.items.map(&.text).to_set
+      Tasks.new(tasks.items.reject { |t| seen.includes?(t.text) })
+    end
+
+    # The tasks whose text no row of `rows` has in `column`, or in its first
+    # column (ruling 7). Raises `Refused` for a column the rows have not
+    # got, rather than comparing blanks; `title` names the note.
+    def self.not_in(tasks : Tasks, rows : Rows, column : String?, title : String) : Tasks
+      if column && !rows.columns.includes?(column)
+        raise Refused.new("#{title} has no column #{column}; its columns are #{rows.columns.join(", ")}")
+      end
+      seen = rows.items.map { |row| TaskSets.text(row.key(column)) }.to_set
+      Tasks.new(tasks.items.reject { |t| seen.includes?(t.text) })
+    end
+  end
+end

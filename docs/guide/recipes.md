@@ -17,7 +17,7 @@ A `Doc:` line under `Recipe:` says what the recipe does. It is not a step: burl 
 
 Indentation says which header a line belongs to. Every line under `Recipe:` sits indented by the same amount, with the `Doc:` and schedule lines first and the steps after them. burl marks a line that is not indented under its header, one indented deeper or less deep than the lines around it, and a `Doc:` or `Schedule:` line that comes after a step; each mark says how to fix the line. A recipe with any mark does not run until the line is fixed.
 
-burl has seven built-in steps. In each pattern, a braced slot such as `{id: note}` is a value you fill in, and the word after the colon is the kind of value it takes. The last column is what a name after `as` holds when the step ends with one.
+burl's built-in steps are in the table below. In each pattern, a braced slot such as `{id: note}` is a value you fill in, and the word after the colon is the kind of value it takes. The last column is what a name after `as` holds when the step ends with one.
 
 | Step | What it does | `as` holds |
 |---|---|---|
@@ -28,6 +28,12 @@ burl has seven built-in steps. In each pattern, a braced slot such as `{id: note
 | `Move attachment {file: attachment} of {note: note} to {to: note}` | Moves a file attached to one note onto another. | the attachment |
 | `Make note {title: text} under {parent: note} from template {template: note}` | Makes a note from a template (see [Use a note as a template](#use-a-note-as-a-template)). Add `with:` and a table to make one for each row (see [Make a note for each row of a table](#make-a-note-for-each-row-of-a-table)). | the new note, or nothing when it makes one for each row |
 | `Clear all {list: text}` | Marks everything a list shows as new as seen, on this computer only: `"changes"` for notes changed since you looked, `"remarks"` for remarks new to you, or `"both"`. No note's text changes. | nothing |
+| `Open tasks of {n: note}` | Reads the open tasks of a todo.txt note, each with the lines indented under it. Writes nothing (see [Work on a list of tasks](#work-on-a-list-of-tasks)). | the tasks |
+| `Tasks of {t: tasks} with project {p: text}` | Keeps the tasks tagged with a project. | the tasks |
+| `Tasks of {t: tasks} not in {n: note}` | Keeps the tasks a note does not have yet: a todo.txt note's tasks, or the first column of a note's table. Add `by "Column"` to look in that column instead. | the tasks |
+| `Rows of {n: note}` | Reads the rows of a note's first table. | the rows |
+| `Move {t: tasks} to {n: note}` | Moves each task, with the lines indented under it, to the end of a todo.txt note. | nothing |
+| `Add rows to {n: note} from {t: tasks}` | Adds a row for each task to a note's first table: the task in the first column and the run's day in a column named Date. | nothing |
 
 A value is one of three things. A `[[link]]` names a note. A `"quoted"` value is text, a file name, a date such as `"{today}"`, or a note's path such as `"Journal > {today}"`. A bare name, such as `today_note`, is a name an earlier step gave its result, by ending with `as today_note`. Inside a quoted value, `{today}` and `{yesterday}` are typed as written, braces included, and burl fills in the date.
 
@@ -52,7 +58,7 @@ A step that tidies a folder note, written once and used by any recipe in the not
 
 A recipe then uses it like a built-in step: `Tidy [[Old projects]] for "home"`.
 
-- **The pattern.** The `Verb:` line starts with a word, and each slot is written `{name: kind}`. The kind is `note`, `attachment`, `date` or `text`. A slot name may not start with `_`.
+- **The pattern.** The `Verb:` line starts with a word, and each slot is written `{name: kind}`. The kind is `note`, `attachment`, `date`, `text`, `task` or `tasks`, or `row` or `rows` for a table's rows. A slot name may not start with `_`.
 - **The Doc line.** The line under `Verb:` starts with `Doc:` and says what the step does. Under it, each slot gets one line, `<slot>: what it means`. The list of steps that opens while you type shows the Doc line.
 - **Slots are names.** Inside the verb note, each slot is a name the steps can use bare, as `folder` and `project` are used above.
 - **Calling another verb.** A step in a verb note can be a built-in or another verb note, so verbs build on each other, up to 16 deep. A call to a verb note gives nothing to name with `as`.
@@ -150,6 +156,34 @@ The step makes all its notes or none. If one row fails, for example because a ro
 
 burl marks a row with the wrong number of cells, and JSON that does not parse or is not rows, saying what to fix.
 
+## Work on a list of tasks
+
+A recipe can take the tasks of a todo.txt note as a list, keep the ones it wants, leave out the ones it has already handled, and act on the rest in one step:
+
+    Recipe: Move home tasks to Today
+      Doc: Moves each open +home task from the Inbox to today's note, once.
+      Open tasks of [[Inbox]] as inbox
+      Tasks of inbox with project "home" as home
+      Tasks of home not in [[Moved]] as new
+      Move and log new to [[Today]]
+
+    Verb: Move and log {items: tasks} to {dest: note}
+      Doc: Moves the tasks into a note and logs each in Moved.
+      items: the tasks to move
+      dest: where they go
+      Move items to dest
+      Add rows to [[Moved]] from items
+
+`inbox`, `home` and `new` each hold a list of tasks. The first three steps only read. `Open tasks of` takes the open tasks at the top level of Inbox, each with the lines indented under it, and `with project "home"` keeps the ones tagged `+home`. `not in [[Moved]]` leaves out every task Moved already lists, so each task moves once, however often the recipe runs. Moved is a note with a table whose first column is Task.
+
+Two tasks are the same when their text is. burl ignores the `x` and date of a done task, a priority such as `(A)`, the date a task was added, and extra spaces, so `x 2026-12-04 (A) Buy stamps +home` counts as `Buy stamps +home`.
+
+A step given tasks acts on each one. `Move` moves each task to the end of Today, and `Add rows to` adds a row for each to Moved, with the task in the first column and the run's day in its Date column. A task that is already there is left where it is.
+
+The step does all of it or none of it. If one task cannot be moved, for example because its line changed while the recipe ran, nothing changes and the run stops there. **step through** shows each list's count with its first tasks, and after the step, CHANGES lists each task with what happened to it. One undo takes every task back.
+
+burl marks a step given one task where it takes several, or several where it takes one: `Pin takes one task, but new is several (line 3)`.
+
 ## Run a recipe
 
 A note whose format is recipe has a run bar under it.
@@ -194,3 +228,4 @@ The `Make note ... from template ...` step is how a recipe uses a template. An [
 - How do I undo a recipe run?
 - How do I make a note from a template?
 - How do I make a note for each row of a table?
+- How do I move each task only once?

@@ -1,0 +1,13 @@
+Recipe: Move home tasks to Today
+  Doc: Moves each open +home task from the Inbox to today's note, once.
+  Open tasks of [[Inbox]] as inbox
+  Tasks of inbox with project "home" as home
+  Tasks of home not in [[Moved]] as new
+  Move and log new to [[Today]]
+
+Verb: Move and log {items: tasks} to {dest: note}
+  Doc: Moves the tasks into a note and logs each in Moved.
+  items: the tasks to move
+  dest: where they go
+  Move items to dest
+  Add rows to [[Moved]] from items
