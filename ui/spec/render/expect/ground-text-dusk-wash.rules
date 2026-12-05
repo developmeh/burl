@@ -1,0 +1,6 @@
+# Plan 1857 TEXT-ADAPT, frame text-adapt-lines-grounds.png (right): dusk-wash on the page under a todo
+# list. It is pale enough that few lines change, and only text changes.
+mode Tree
+ground body dusk-wash 380 0 680 780
+text_adapt 4.5
+adapted_quieter body

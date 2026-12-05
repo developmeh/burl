@@ -3,7 +3,7 @@ require "./app"
 module Burl
   module UI
     # The settings panel's Text contrast row (plan 1857 G4; REVIEW 2053 items
-    # 1 and 2): the contrast floor's level, Off, 3:1, 4.5:1 or 7:1. Its box
+    # 1 and 2): how far text over a ground changes color, Off, 3:1, 4.5:1 or 7:1. Its box
     # is a dropdown on Wrap at's raygui contract (`#draw_wrap_dropdown`),
     # drawn after every row so its open list covers the rows below it, and
     # like Wrap at it edits the file's pin while the file pins it.

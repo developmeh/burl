@@ -28,10 +28,10 @@ module Burl
           # The same run-time paths, the file's shaders adopted and NOT
           # trusted: the gate closed, for the bind panel's "preview off".
           open_shader_feature_untrusted_for_scenario!
-        when "ground-floor-off"
-          # Plan 1857 G3: grounds drawn without the contrast floor, for the
-          # scenario each floored frame is compared with byte for byte.
-          ground_floor_off!
+        when "text-adapt-off"
+          # Plan 1857 TEXT-ADAPT: text over grounds keeps its own colors, for
+          # the scenario each adapted frame is compared with.
+          text_adapt_off!
         when .starts_with?("edge-shader:")
           # "edge-shader:<name>" installs the shipped edge shader into this
           # file's `shaders` table under that name, as the icon picker

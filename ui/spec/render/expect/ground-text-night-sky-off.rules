@@ -1,0 +1,6 @@
+# Plan 1857 TEXT-ADAPT: ground-text-night-sky with text keeping its own colors (text-adapt-off), the frame
+# ground-text-night-sky is compared with.
+mode Tree
+ground body night-sky 380 0 680 780
+text_adapt off
+adapted body none

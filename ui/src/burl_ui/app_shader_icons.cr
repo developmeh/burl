@@ -70,18 +70,6 @@ module Burl
         @shader_cache.entry(name, source)
       end
 
-      # The program a ground draws with: `name`'s source with the contrast
-      # floor appended (`Ground.floored`, plan 1857 G3), or nil for the same
-      # causes as `#icon_shader`, and when the floor cannot be added. Behind
-      # the same gate. The floored source is different bytes, so it is its
-      # own cache entry beside the plain one an edge or sticker uses.
-      def ground_shader(name : String) : Raylib::Shader?
-        return nil unless shader_icons_enabled?
-        return nil unless source = @shader_sources[name]?
-        floored = Ground.floored(source) || return
-        @shader_cache.entry(name, floored).shader
-      end
-
       # Compiles this file's shaders now, rather than on the frame that
       # first draws one.
       #
@@ -136,11 +124,6 @@ module Burl
         live = Set(String).new
         @shader_sources.each_value do |source|
           live << Burl::Shader.content_hash_of(source)
-          # A ground's floored program (`#ground_shader`) lives as long as
-          # its source does.
-          if floored = Ground.floored(source)
-            live << Burl::Shader.content_hash_of(floored)
-          end
         end
         return if @shader_cache.release_except(live).zero?
         forget_icon_uniforms!
@@ -160,6 +143,8 @@ module Burl
         # rather than through a second call `ui.cr` would have to
         # remember to make in the right order.
         unload_icon_quad_texture!
+        # And the small textures grounds are measured in (TEXT-ADAPT).
+        free_measure_targets!
       end
     end
   end

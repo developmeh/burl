@@ -2,7 +2,7 @@ require "./spec_helper"
 require "../src/burl_ui/*"
 
 # Plan 1857 G4 (REVIEW 2047 item 3 read-back A; REVIEW 2053 items 1 and 2):
-# Text contrast, the contrast floor's level. It follows the person through
+# Text contrast, how far text over a ground changes color (plan 1857 TEXT-ADAPT). It follows the person through
 # settings.json, and a file can pin it as it pins font size.
 
 private alias GcApp = Burl::UI::App
@@ -22,8 +22,8 @@ class Burl::UI::App
     @settings
   end
 
-  def gc_floor : Float32?
-    ground_floor
+  def gc_ratio : Float32?
+    text_adapt_ratio
   end
 
   def gc_run(action : String) : Nil
@@ -49,13 +49,13 @@ private def with_gc_dir(&)
 end
 
 describe "Text contrast in settings.json (plan 1857 G4)" do
-  it "defaults to 4.5:1, the floor G3 shipped" do
+  it "defaults to 4.5:1" do
     s = gc_settings_from("{}")
     s.ground_contrast.should eq("4.5")
     s.ground_contrast_ratio.should eq(4.5f32)
   end
 
-  it "reads off as no floor, and each ratio as its number" do
+  it "reads off as nil, and each ratio as its number" do
     gc_settings_from(%({"ground_contrast":"off"})).ground_contrast_ratio.should be_nil
     gc_settings_from(%({"ground_contrast":"3"})).ground_contrast_ratio.should eq(3f32)
     gc_settings_from(%({"ground_contrast":"7"})).ground_contrast_ratio.should eq(7f32)
@@ -103,18 +103,18 @@ describe "Burl::UI::App's Text contrast row (plan 1857 G4)" do
     GcApp::SETTINGS_ROW_CHANGES.should eq(GcApp::SETTINGS_ROW_PIN_GROUND_CONTRAST + 1)
   end
 
-  it "steps Off, 3:1, 4.5:1, 7:1 and round, saving each, and the floor follows" do
+  it "steps Off, 3:1, 4.5:1, 7:1 and round, saving each, and text over grounds follows" do
     with_gc_dir do |dir, db|
       path = File.join(dir, "settings.json")
       app = gc_app(db, path)
-      app.gc_floor.should eq(4.5f32)
+      app.gc_ratio.should eq(4.5f32)
       app.gc_run("ground-contrast-next")
-      app.gc_floor.should eq(7f32)
+      app.gc_ratio.should eq(7f32)
       app.gc_run("ground-contrast-next")
-      app.gc_floor.should be_nil
+      app.gc_ratio.should be_nil
       JSON.parse(File.read(path))["ground_contrast"].as_s.should eq("off")
       app.gc_run("ground-contrast-next")
-      app.gc_floor.should eq(3f32)
+      app.gc_ratio.should eq(3f32)
     end
   end
 
@@ -128,7 +128,7 @@ describe "Burl::UI::App's Text contrast row (plan 1857 G4)" do
 
       there = gc_app(db, File.join(dir, "there.json"))
       there.gc_settings.pinned?("ground_contrast").should be_true
-      there.gc_floor.should eq(7f32)
+      there.gc_ratio.should eq(7f32)
       # Its own settings.json still holds the default: the 7:1 came with the file.
       there.gc_settings.@ground_contrast.should eq("4.5")
     end
@@ -143,15 +143,15 @@ describe "Burl::UI::App's Text contrast row (plan 1857 G4)" do
       app.gc_settings.pins["ground_contrast"].should eq("7")
       app.gc_settings.@ground_contrast.should eq("4.5")
       app.gc_run("unpin-ground-contrast")
-      app.gc_floor.should eq(4.5f32)
+      app.gc_ratio.should eq(4.5f32)
     end
   end
 
-  it "keeps the floor off under the ground-floor-off step whatever the setting says" do
+  it "keeps text in its own colors under the text-adapt-off step whatever the setting says" do
     with_gc_dir do |dir, db|
       app = gc_app(db, File.join(dir, "settings.json"))
-      app.ground_floor_off!
-      app.gc_floor.should be_nil
+      app.text_adapt_off!
+      app.gc_ratio.should be_nil
     end
   end
 end

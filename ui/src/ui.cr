@@ -1375,6 +1375,10 @@ until app.leave_frame_loop?(Raylib.close_window?)
   # Minimized (#577), a pass draws nothing: it polls window events -- the
   # half of `EndDrawing` a skipped draw would lose -- and naps, which
   # yields to the handoff listener. See `MinimizedFloor`.
+  # Plan 1857 TEXT-ADAPT: the grounds the last frame drew are read back
+  # here, between frames and outside any render target, for the next
+  # frame's text over them (`App#measure_grounds!`).
+  app.measure_grounds!
   Burl::UI::MinimizedFloor.pass(Raylib.window_minimized?,
     -> { app.frame_trace.time(:composite) { composite.frame(app, idle, shot.before_swap(app.frame)) { app.draw_guarded } } },
     -> { Raylib.poll_input_events },

@@ -44,6 +44,14 @@ module RaylibCompose
       # unless the host overrides it.
       def kit_outlined(name : String, rect : Rect) : Nil
       end
+
+      # The colour a piece of text is drawn in, given the role's colour. A
+      # host may change it, as burl does for text over a ground, where the
+      # letters change and the ground does not. Unchanged unless the host
+      # overrides it.
+      def kit_text_colour(text : String, x : Int32, y : Int32, size : Int32, colour : Raylib::Color) : Raylib::Color
+        colour
+      end
     end
 
     def initialize(@host : Host)
@@ -76,7 +84,7 @@ module RaylibCompose
     end
 
     def text(text : String, x : Int32, y : Int32, size : Int32, role : Role) : Nil
-      @host.kit_faces.draw(text, x.to_f32, y, size, @host.kit_colour(role))
+      @host.kit_faces.draw(text, x.to_f32, y, size, @host.kit_text_colour(text, x, y, size, @host.kit_colour(role)))
     end
 
     def measure(text : String, size : Int32) : Int32

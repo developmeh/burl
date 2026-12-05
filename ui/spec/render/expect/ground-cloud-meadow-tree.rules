@@ -9,7 +9,7 @@ covered_by_design tree panel.help 1
 covered_by_design body panel.help 1
 # Every pixel outside the ground is ground-none's, and some inside differ (plan 1857 G2 AC).
 same_as_outside_grounds ground-none
-# Plan 1857 G3 AC: the contrast floor is on and moves no pixel of a pale ground, moving or not; this frame
-# is the floor-off frame byte for byte.
-ground_floor 4.5
-same_as ground-cloud-meadow-tree-nofloor
+# Plan 1857 TEXT-ADAPT: Text contrast is on. A few lines change color over the cloud deck; everything
+# else is the text-off frame byte for byte.
+text_adapt 4.5
+same_as_outside_adapted ground-cloud-meadow-tree-text-off

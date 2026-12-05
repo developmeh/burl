@@ -2,8 +2,10 @@ require "./settings"
 
 module Burl
   module UI
-    # Text contrast: the contrast floor's level under every ground (plan 1857
-    # G4; REVIEW 2047 item 3 read-back A, REVIEW 2053 items 1 and 2). It
+    # Text contrast: how far text over a ground changes color to stay
+    # readable (plan 1857 G4, then TEXT-ADAPT, which Paul ruled on
+    # 2026-12-05: the floor went, and this row now sets the letters; see
+    # `TextAdapt`). It
     # follows the person and a file can pin it, as Wrap at does: the property
     # is the person's field, `#ground_contrast` the effective value.
     class Settings
@@ -24,7 +26,8 @@ module Burl
         GROUND_CONTRAST_OPTIONS.index(ground_contrast) || GROUND_CONTRAST_OPTIONS.index!(DEFAULT_GROUND_CONTRAST)
       end
 
-      # The ratio the floor keeps the pane's ink at, or nil for Off.
+      # The ratio body text over a ground keeps, or nil for Off, when text
+      # keeps its own colors.
       def ground_contrast_ratio : Float32?
         value = ground_contrast
         value == "off" ? nil : value.to_f32

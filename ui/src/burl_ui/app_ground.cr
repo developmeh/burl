@@ -29,12 +29,14 @@ module Burl
     # or the inside of a panel's 1 px border. There is no scissor, so a
     # caller drawing under a scissor of its own keeps it.
     #
-    # ## The contrast floor
+    # ## Text over a ground
     #
-    # A ground is drawn with its source's floored program
-    # (`#ground_shader`, `Ground.floored`, plan 1857 G3), so no pixel of it
-    # takes the pane's ink below `#ground_floor` to 1. A pale ground keeps
-    # every byte it wrote; a dark one is lifted toward the pane's fill.
+    # The ground is drawn exactly as its shader wrote it. Text over it
+    # changes color instead (`TextAdapt`, plan 1857 TEXT-ADAPT), from what
+    # `#measure_grounds!` read back of each ground after the frame. So
+    # this file records, in paint order, each ground and each floating
+    # panel it painted (`#note_ground_surface!`, `#note_panel_surface!`):
+    # text in a panel that covers a ground is not over that ground.
     #
     # ## What costs nothing
     #
@@ -53,7 +55,7 @@ module Burl
         shader_name = Ground.binding_for(@edge_bindings, region) || return
         return unless Ground.paints?(@shader_sources[shader_name]?)
         return if @animation_gate.composition.muted?(region, shader_name)
-        shader = (ground_floor ? ground_shader(shader_name) : icon_shader(shader_name)) || return
+        shader = icon_shader(shader_name) || return
 
         started = Time.instant
         animated = draw_ground_quad(shader, shader_name, rect)
@@ -61,6 +63,7 @@ module Burl
         @animation_gate.record!(shader_name, region,
           (Time.instant - started).total_milliseconds, animated, cells)
         @drawn_grounds << "#{region} #{shader_name} #{x} #{y} #{w} #{h}"
+        note_ground_surface!(region, shader_name, rect, animated)
         # A pane's rectangle runs to the next pane's edge, wider than the
         # region the pane declares (the body's gutters), so the ground is
         # declared under the pane's name, as a band is beside its rule. A
@@ -74,6 +77,7 @@ module Burl
         return if @drawing_drag_copy
         panel = Ground.panel_of_border(name) || return
         inside = Ground.inside(x, y, w, h) || return
+        note_panel_surface!(inside)
         paint_ground_in(panel, inside)
       end
 
@@ -86,7 +90,6 @@ module Burl
           0f32, 0f32, Palette.text, Palette.background)
         Raylib.begin_shader_mode(shader)
         push_icon_uniforms(pending, @frame.to_f32, @elapsed.to_f32)
-        push_floor_uniforms(shader, pending)
         Raylib.draw_texture_pro(icon_quad_texture,
           Raylib::Rectangle.new(x: 0f32, y: 0f32, width: 1f32, height: 1f32),
           Raylib::Rectangle.new(x: pending.x, y: pending.y, width: pending.w, height: pending.h),
@@ -94,48 +97,6 @@ module Burl
         RLGL.draw_render_batch_active
         Raylib.end_shader_mode
         uniforms.animated?
-      end
-
-      # The contrast floor's ratio, or nil when it is off and a ground is
-      # drawn exactly as its source wrote it: the Text contrast setting, the
-      # file's pin first (plan 1857 G4). The `ground-floor-off` scenario step
-      # turns it off for the run without touching the setting, as the
-      # floor-off half of each byte-identity scenario.
-      private def ground_floor : Float32?
-        @ground_floor_forced_off ? nil : @settings.ground_contrast_ratio
-      end
-
-      @ground_floor_forced_off = false
-
-      # The floor's three uniform locations, by GL program id, for the same
-      # reason and with the same lifetime as `@icon_uniforms`: cleared with
-      # it in `#forget_icon_uniforms!`.
-      @floor_locs : Hash(LibC::UInt, StaticArray(Int32, 3)) = {} of LibC::UInt => StaticArray(Int32, 3)
-
-      # The floor's ink, fill and ratio. The ink and fill are the pane's, as
-      # `fg` and `bg` already are: every pane and panel fills itself with
-      # `Palette.background` and writes in `Palette.text` (measured on
-      # ground-none: the help panel's inside is 245, the page's). A plain
-      # program has no such uniforms, its locations are -1, and raylib
-      # skips them.
-      private def push_floor_uniforms(shader : Raylib::Shader, pending : PendingIcon) : Nil
-        ratio = ground_floor || return
-        locs = (@floor_locs[shader.id] ||= StaticArray[
-          Raylib.get_shader_location(shader, Ground::FLOOR_INK),
-          Raylib.get_shader_location(shader, Ground::FLOOR_FILL),
-          Raylib.get_shader_location(shader, Ground::FLOOR_RATIO),
-        ])
-        ink = color_vec4(pending.fg)
-        fill = color_vec4(pending.bg)
-        vec4 = Raylib::ShaderUniformDataType::Vec4.to_i
-        Raylib.set_shader_value(shader, locs[0], ink.to_unsafe.as(Void*), vec4)
-        Raylib.set_shader_value(shader, locs[1], fill.to_unsafe.as(Void*), vec4)
-        Raylib.set_shader_value(shader, locs[2], pointerof(ratio), Raylib::ShaderUniformDataType::Float.to_i)
-      end
-
-      # The `ground-floor-off` step: grounds drawn without the floor.
-      def ground_floor_off! : Nil
-        @ground_floor_forced_off = true
       end
 
       # Each ground this frame drew, as "<region> <shader> <x> <y> <w> <h>",
@@ -172,6 +133,7 @@ module Burl
       def forget_drawn_grounds! : Nil
         @drawn_grounds.clear
         @drawn_bind_paints = nil
+        forget_ground_surfaces!
       end
 
       private def draw_bind_paints_line(x : Int32, y : Int32) : Nil
@@ -184,10 +146,7 @@ module Burl
       # drew no line, nil when the panel is not up).
       def ground_manifest(j : JSON::Builder) : Nil
         j.field "grounds" { j.array { @drawn_grounds.each { |g| j.string g } } }
-        # The floor's ratio, or nil when it is off; and the ink it keeps
-        # readable, for the `ground_contrast` rule.
-        j.field "ground_floor", ground_floor
-        j.field "ground_ink" { j.array { [Palette.text.r, Palette.text.g, Palette.text.b].each { |v| j.number v } } }
+        text_adapt_manifest(j)
         j.field "bind_paints", @mode == Mode::DecorateBind ? (@drawn_bind_paints || "none") : nil
       end
     end
