@@ -241,7 +241,11 @@ module Burl
       # It used to be dropped, with nothing said. True: there is nothing
       # left for the quit to wait on.
       private def keep_read_only_at_quit! : Bool
-        if path = keep_unwritten_edits!(Recovered::Why::Newer)
+        # Upgraded under this session rather than newer at open (BUG
+        # STALEUI, plan 284) gets its own sentence: it was not opened
+        # read-only.
+        why = Burl::SchemaKnowledge.refused_while_open?(@db.db) ? Recovered::Why::Upgraded : Recovered::Why::Newer
+        if path = keep_unwritten_edits!(why)
           @recovered_path = @read_only_recovered_path = path
         end
         true

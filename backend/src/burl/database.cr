@@ -1267,6 +1267,11 @@ module Burl
         # A damaged file (`DamagedRefused`): rewriting it can add to the
         # damage, so nothing is checkpointed or rewritten.
         damaged.try { |reason| raise DamagedRefused.new(reason) }
+        # A newer burl upgraded the file while it was open here, and a
+        # write has been refused for it (BUG STALEUI, plan 284). The file is
+        # that build's now: the checkpoint, the prunes and the tail below
+        # would rewrite it from a build that does not know its format.
+        raise NewerFileRefused.new if SchemaKnowledge.refused_while_open?(@db)
         # No file of this database's own: an `.in_memory` session, or one
         # whose key was let go after a replace (`#lock_path`, which
         # refuses the same thing). Here, ahead of the prunes, because
@@ -2192,6 +2197,8 @@ module Burl
         raise HeldElsewhereRefused.new if held?
         # A damaged pool writes nothing either -- see `#save`.
         damaged.try { |reason| raise DamagedRefused.new(reason) }
+        # Nor a pool refused because a newer burl upgraded the file -- see `#save`.
+        raise NewerFileRefused.new if SchemaKnowledge.refused_while_open?(@db)
         # #563, outside `#with_exclusive_file` for `#save`'s reason: the
         # prune/prune/prune/gc/VACUUM/rebuild sequence inside the lock is
         # one composition where each step is useless without the next, and

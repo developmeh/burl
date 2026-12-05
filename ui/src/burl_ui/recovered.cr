@@ -38,6 +38,7 @@ module Burl
         Deleted
         FromHome
         Newer
+        Upgraded
         Unsigned
       end
 
@@ -157,6 +158,11 @@ module Burl
             # read-only, as the footer says "written by a newer burl" for both.
             io << notebook << " was written by a newer burl, so burl opened it read-only "
             io << "and could not write this text to it. burl kept it here, and wrote it to no note.\n"
+          in Why::Upgraded
+            # Paul's sentence (REVIEW 2154, Q2): opened for writing, and a
+            # newer burl upgraded the file afterwards (BUG STALEUI, plan 284).
+            io << notebook << " was upgraded by a newer burl while it was open, so burl could not "
+            io << "write this text to it. burl kept it here, and wrote it to no note.\n"
           in Why::Unsigned
             # Shown to Paul by burl-coordinator (plan 411, F2 residual).
             io << notebook << ": burl was closed at " << now.to_s("%Y-%m-%d %H:%M:%S")

@@ -85,6 +85,9 @@ module Burl
     # pool; nil for a file with no `objects` table when it was opened.
     @@objects_seen = {} of UInt64 => Int64?
     @@held_elsewhere = Set(UInt64).new
+    # Pools whose writes `#recheck!` refused because another process moved
+    # the file past this build while it was open (BUG STALEUI, plan 284).
+    @@refused_while_open = Set(UInt64).new
     @@damaged = {} of UInt64 => String
     @@reference_objects : Set({String, String})? = nil
     @@reference_columns : Hash(String, Set(String))? = nil
@@ -137,11 +140,15 @@ module Burl
       unless now == remembered
         user_version, schema_version = now
         if user_version != remembered[0] && user_version > Migrate::CURRENT_VERSION
+          @@refused_while_open << db.object_id
           raise NewerFormatRefused.new(user_version)
         end
         if schema_version != remembered[1]
           unknown = unknown_objects(conn)
-          raise UnknownSchemaRefused.new(unknown) unless unknown.empty?
+          unless unknown.empty?
+            @@refused_while_open << db.object_id
+            raise UnknownSchemaRefused.new(unknown)
+          end
         end
         @@format[db.object_id] = now
       end
@@ -195,7 +202,10 @@ module Burl
         else
           tags_since(conn, seen).any? { |tag| Merkle.tag_from_the_future?(tag) }
         end
-      raise NewerTagRefused.new if future
+      if future
+        @@refused_while_open << db.object_id
+        raise NewerTagRefused.new
+      end
       @@objects_seen[db.object_id] = high
     end
 
@@ -252,6 +262,17 @@ module Burl
       @@from_the_future[db.object_id]? || false
     end
 
+    # Has `#recheck!` refused a write on this pool because another process
+    # moved the file past this build while it was open? `#from_the_future?`
+    # answers only what the open saw, so a file a newer burl upgraded
+    # mid-session still read as writable to burl-ui, which stayed editable
+    # while every write was refused (BUG STALEUI, plan 284). Kept for the
+    # life of the pool, as the refusal itself is; a reopen asks the open's
+    # questions again.
+    def self.refused_while_open?(db : DB::Database) : Bool
+      @@refused_while_open.includes?(db.object_id)
+    end
+
     # What `#remember!` found, or an empty list if `db` was never asked
     # (which is itself a bug in a caller, not a reason to refuse -- see
     # `Burl::WriteTransaction.open`, which is the one caller that matters
@@ -303,6 +324,7 @@ module Burl
       @@format.delete(db.object_id)
       @@objects_seen.delete(db.object_id)
       @@held_elsewhere.delete(db.object_id)
+      @@refused_while_open.delete(db.object_id)
       @@damaged.delete(db.object_id)
     end
 
