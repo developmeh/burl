@@ -428,7 +428,8 @@ private class SjFixedDrawer < Burl::UI::SvgDrawer
   end
 
   def draw(key : Burl::UI::InlineImages::Key, width : Int32, bytes : Bytes,
-           font_paths : Array(String), table : Hash(String, String?)?, puml : Bool = false) : Burl::UI::SvgWorker::Landed
+           font_paths : Array(String), table : Hash(String, String?)?, puml : Bool = false,
+           skin : String = "") : Burl::UI::SvgWorker::Landed
     Burl::UI::SvgWorker::Landed.new(key, width, failure: @failure)
   end
 

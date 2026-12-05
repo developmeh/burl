@@ -24,20 +24,13 @@ module Burl
 
     # A PlantUML fence the body drew while it was still waiting for its
     # picture (plan 1591): its key (`PumlFence.key`), the fence's text,
-    # the raster width it wants, and the scheme's skinparams (slice 3).
+    # the raster width it wants, and the scheme's skinparams (slice 3). The
+    # child gets the fence and the skin apart, and puts the skin in only
+    # where it belongs (`PumlDraw.svg`); a refusal comes back with its line
+    # already counted in the fence as written.
     record PumlRequest, key : InlineImages::Key, source : String, width : Int32, skin : String do
       def alt : String
         ""
-      end
-
-      # What the shard is handed: the fence with the scheme in it.
-      def text : String
-        PumlFence.skinned(skin, source)
-      end
-
-      # The shard's refusal, its line counted in the fence as written.
-      def as_written(refusal : PumlDraw::Refusal) : PumlDraw::Refusal
-        PumlDraw::Refusal.new(refusal.reason, PumlFence.fence_line(refusal.line, skin, source))
       end
     end
 
@@ -182,19 +175,20 @@ module Burl
         end
       end
 
-      # A PlantUML fence (plan 1591): its text is the whole request, and the
-      # child runs the shard and then resvg on what the shard drew. It names
-      # no attachment, so nothing is read here.
+      # A PlantUML fence (plan 1591): its text and the scheme's skin are the
+      # whole request, and the child runs the shard and then resvg on what
+      # the shard drew. It names no attachment, so nothing is read here.
       private def submit_svg_read!(request : PumlRequest, key : InlineImages::Key) : Nil
         epoch = @svg_epoch
         width = request.width
-        bytes = request.text.to_slice
+        bytes = request.source.to_slice
+        skin = request.skin
         paths = svg_font_paths
         @svg_in_flight = {key, width}
         @svg_submitted = true
         drawer = @svg_drawer
         @jobs.submit("svg") do
-          landed = drawer.draw(key, width, bytes, paths, nil, puml: true)
+          landed = drawer.draw(key, width, bytes, paths, nil, puml: true, skin: skin)
           -> { land_svg!(epoch, landed, request) }
         end
       end
@@ -222,7 +216,7 @@ module Burl
             @svg_wanted.unshift(request)
           elsif refused = landed.refused
             # A fence the shard would not draw (plan 1591): it shows as code.
-            @puml_refusals[key] = request.is_a?(PumlRequest) ? request.as_written(refused) : refused
+            @puml_refusals[key] = refused
           elsif natural = landed.natural
             @svg_sizes[key] = natural
             @svg_parsed << key

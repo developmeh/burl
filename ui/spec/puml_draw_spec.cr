@@ -15,16 +15,49 @@ describe Burl::UI::PumlDraw do
     framed.should be_a(Bytes)
   end
 
-  it "refuses a state diagram by name, until dot is packaged" do
-    refused = Burl::UI::PumlDraw.svg("[*] --> Idle\nIdle --> Busy\n")
-    refused.should be_a(Burl::UI::PumlDraw::Refusal)
-    refused.as(Burl::UI::PumlDraw::Refusal).reason.should eq("burl does not draw a state diagram yet")
+  # Plan 1591 slice 4 (REVIEW 2205): state and C4 are laid out by the
+  # `dot` this build found. The spec build pins one, as burl-ui's does.
+  it "finds the dot this build pinned" do
+    Burl::UI::PumlDot.path.should eq(PlantUML::Description::Dot::PINNED)
   end
 
-  it "refuses a C4 diagram by name, until dot is packaged" do
-    refused = Burl::UI::PumlDraw.svg(%(rectangle "a" as a\nrectangle "b" as b\na --> b\n))
+  it "draws a state diagram with dot" do
+    drawn = Burl::UI::PumlDraw.svg("[*] --> Idle\nIdle --> Busy\n")
+    drawn.should be_a(Bytes)
+    text = String.new(drawn.as(Bytes))
+    text.should start_with("<svg")
+    text.should contain("Idle")
+    text.should contain("Busy")
+  end
+
+  it "draws a C4 diagram with dot" do
+    source = "!include <C4/C4_Context>\nPerson(u, \"User\")\nSystem(s, \"Notebook\")\nRel(u, s, \"Uses\")\n"
+    drawn = Burl::UI::PumlDraw.svg(source)
+    drawn.should be_a(Bytes)
+    text = String.new(drawn.as(Bytes))
+    text.should contain("User")
+    text.should contain("Notebook")
+  end
+
+  it "refuses a state diagram, saying so, in a copy of burl with no Graphviz" do
+    refused = Burl::UI::PumlDraw.svg("[*] --> Idle\nIdle --> Busy\n", dot: nil)
     refused.should be_a(Burl::UI::PumlDraw::Refusal)
-    refused.as(Burl::UI::PumlDraw::Refusal).reason.should eq("burl does not draw a C4 or description diagram yet")
+    refused.as(Burl::UI::PumlDraw::Refusal).reason.should eq("a state diagram needs Graphviz, which this copy of burl does not have")
+  end
+
+  it "refuses a C4 diagram, saying so, in a copy of burl with no Graphviz" do
+    # A C4 source the shard parses clean, so the refusal is the missing
+    # dot's and not the parser's (a bare `rectangle` is refused before dot).
+    source = "!include <C4/C4_Context>\nPerson(u, \"User\")\nSystem(s, \"Notebook\")\nRel(u, s, \"Uses\")\n"
+    refused = Burl::UI::PumlDraw.svg(source, dot: nil)
+    refused.should be_a(Burl::UI::PumlDraw::Refusal)
+    refused.as(Burl::UI::PumlDraw::Refusal).reason.should eq("a C4 or description diagram needs Graphviz, which this copy of burl does not have")
+  end
+
+  it "refuses, never raises, when the dot it was given is gone" do
+    refused = Burl::UI::PumlDraw.svg("[*] --> Idle\nIdle --> Busy\n", dot: "/nonexistent/burl-spec/dot")
+    refused.should be_a(Burl::UI::PumlDraw::Refusal)
+    refused.as(Burl::UI::PumlDraw::Refusal).reason.should contain("no Graphviz dot that runs")
   end
 
   it "names what it would not draw and its line, counted from the fence's first line" do
@@ -85,6 +118,27 @@ describe "PumlFence's skin" do
     text = String.new(svg.as(Bytes)).downcase
     text.should contain("#ff0000")
     text.should_not contain("#fdf6e3")
+  end
+
+  it "goes into a sequence fence handed apart from it, as the child is handed it" do
+    svg = Burl::UI::PumlDraw.svg("Alice -> Bob : hi\n", skin: skin)
+    String.new(svg.as(Bytes)).downcase.should contain("#fdf6e3")
+  end
+
+  # Plan 1591 slice 4: the shard's state and description renderers refuse
+  # every one of these skinparams by name, so a state or C4 fence is drawn
+  # without the skin. The red arm: skinned, the shard refuses it.
+  it "stays out of a state fence, which the state renderer would refuse" do
+    source = "[*] --> Idle\nIdle --> Busy\n"
+    Burl::UI::PumlDraw.svg(Burl::UI::PumlFence.skinned(skin, source)).should be_a(Burl::UI::PumlDraw::Refusal)
+    drawn = Burl::UI::PumlDraw.svg(source, skin: skin)
+    drawn.should be_a(Bytes)
+    String.new(drawn.as(Bytes)).downcase.should_not contain("#fdf6e3")
+  end
+
+  it "names a sequence fence's refused line as the fence counts it" do
+    refused = Burl::UI::PumlDraw.svg("Alice -> Bob : hi\n!theme plain\n", skin: skin)
+    refused.as(Burl::UI::PumlDraw::Refusal).line.should eq(2)
   end
 
   it "keys a fence by its scheme too" do

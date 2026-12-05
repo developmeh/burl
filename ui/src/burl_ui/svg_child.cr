@@ -10,8 +10,11 @@ module Burl
     abstract class SvgDrawer
       # `bytes` at `width`, with each reference `table` answers: a `Landed`
       # with a size and a raster, or one that says it failed. Never raises.
+      # A PlantUML fence (`puml`) comes with the scheme's skinparams apart
+      # from it, as `skin` (`PumlDraw.svg` says why).
       abstract def draw(key : InlineImages::Key, width : Int32, bytes : Bytes,
-                        font_paths : Array(String), table : Hash(String, String?)?, puml : Bool = false) : SvgWorker::Landed
+                        font_paths : Array(String), table : Hash(String, String?)?, puml : Bool = false,
+                        skin : String = "") : SvgWorker::Landed
 
       # Every tree given back: the notebook changed.
       abstract def clear : Nil
@@ -24,8 +27,9 @@ module Burl
       # slow picture holds the jobs thread.
       class InProcess < SvgDrawer
         def draw(key : InlineImages::Key, width : Int32, bytes : Bytes,
-                 font_paths : Array(String), table : Hash(String, String?)?, puml : Bool = false) : SvgWorker::Landed
-          return SvgWorker.work_puml(key, width, String.new(bytes), font_paths) if puml
+                 font_paths : Array(String), table : Hash(String, String?)?, puml : Bool = false,
+                 skin : String = "") : SvgWorker::Landed
+          return SvgWorker.work_puml(key, width, String.new(bytes), skin, font_paths) if puml
           SvgWorker.work(key, width, bytes, font_paths, table, collect: false)
         end
 
@@ -133,7 +137,8 @@ module Burl
         end
 
         def draw(key : InlineImages::Key, width : Int32, bytes : Bytes,
-                 font_paths : Array(String), table : Hash(String, String?)?, puml : Bool = false) : SvgWorker::Landed
+                 font_paths : Array(String), table : Hash(String, String?)?, puml : Bool = false,
+                 skin : String = "") : SvgWorker::Landed
           crashed = SvgWorker::Landed.new(key, width, failure: SvgWorker::Failure::Crash)
           content = Digest::SHA256.hexdigest(bytes)
           return crashed if @disabled || @poisoned.includes?(key.to_s) || @poisoned_content.includes?(content)
@@ -147,7 +152,7 @@ module Burl
           spawn do
             begin
               Wire.write_clear(process.input) if clear_first
-              Wire.write_request(process.input, key.to_s, width, bytes, font_paths, table, puml)
+              Wire.write_request(process.input, key.to_s, width, bytes, font_paths, table, puml, skin)
               answer.send(Wire.read_answer(process.output))
             rescue IO::Error | Wire::Error
               answer.send(nil)
@@ -241,6 +246,10 @@ module Burl
         private def kill! : Nil
           process = @process || return
           @process = nil
+          # The child is its own process group (`serve`), so a `dot` it
+          # started goes too. A child killed before it got that far has no
+          # group yet, and the second signal still ends it.
+          LibChild.kill(-process.pid.to_i32, Signal::KILL.value)
           process.signal(Signal::KILL) rescue nil
           process.input.close rescue nil
           process.output.close rescue nil
@@ -255,6 +264,7 @@ module Burl
       # outlive burl.
       def self.serve(input : IO = STDIN, output : IO = STDOUT) : Nil
         limit_address_space!
+        own_group!
         watch_parent!
         # resvg resolves a relative href against the working directory, and
         # refuses external images anyway; nothing here should find a file.
@@ -271,7 +281,7 @@ module Burl
           # every field `InlineImages::Key` has, now and later.
           key = InlineImages::Key.new(note_id: 0_i64, filename: request.key, size: 0_i64, created_at: "")
           landed = if request.puml
-                     SvgWorker.work_puml(key, request.width, String.new(request.bytes), request.font_paths)
+                     SvgWorker.work_puml(key, request.width, String.new(request.bytes), request.skin, request.font_paths)
                    else
                      SvgWorker.work(key, request.width, request.bytes, request.font_paths, request.table, collect: false)
                    end
@@ -296,7 +306,19 @@ module Burl
         end
 
         fun setrlimit(resource : Int32, rlim : Rlimit*) : Int32
+        fun setpgid(pid : Int32, pgid : Int32) : Int32
+        fun kill(pid : Int32, sig : Int32) : Int32
       end
+
+      # The child leads a process group of its own, so the parent can end
+      # it and every `dot` it started with one signal (plan 1591 slice 4).
+      private def self.own_group! : Nil
+        @@own_group = LibChild.setpgid(0, 0) == 0
+      end
+
+      # Whether `own_group!` took. Never signal group 0 without it: that
+      # would be the parent's group, burl itself.
+      @@own_group = false
 
       private def self.limit_address_space! : Nil
         {% if flag?(:linux) %}
@@ -320,7 +342,11 @@ module Burl
         parent = Process.ppid
         Fiber::ExecutionContext::Isolated.new("svg-parent-watch") do
           loop do
-            LibC._exit(0) if Process.ppid != parent # rule:watchparent
+            if Process.ppid != parent # rule:watchparent
+              # This child and any `dot` it started, which share its group.
+              LibChild.kill(0, Signal::KILL.value) if @@own_group
+              LibC._exit(0)
+            end
             sleep PARENT_POLL
           end
         end
@@ -348,7 +374,7 @@ module Burl
 
         record Request, key : String, width : Int32, bytes : Bytes,
           font_paths : Array(String), table : Hash(String, String?)?, clear : Bool = false,
-          puml : Bool = false do
+          puml : Bool = false, skin : String = "" do
           def clear? : Bool
             clear
           end
@@ -362,13 +388,16 @@ module Burl
         MAX_REASON = 4096
 
         def self.write_request(io : IO, key : String, width : Int32, bytes : Bytes,
-                               font_paths : Array(String), table : Hash(String, String?)?, puml : Bool = false) : Nil
+                               font_paths : Array(String), table : Hash(String, String?)?, puml : Bool = false,
+                               skin : String = "") : Nil
           io.write_byte(puml ? PUML : WORK)
           write_part(io, key.to_slice)
           io.write_bytes(width, IO::ByteFormat::LittleEndian)
           write_part(io, bytes)
           write_part(io, font_paths.to_json.to_slice)
           write_part(io, table.to_json.to_slice)
+          # A fence's scheme, apart from the fence (`PumlDraw.svg`).
+          write_part(io, skin.to_slice) if puml
           io.flush
         end
 
@@ -387,7 +416,8 @@ module Burl
           bytes = read_part(io)
           fonts = Array(String).from_json(String.new(read_part(io)))
           table = Hash(String, String?)?.from_json(String.new(read_part(io)))
-          Request.new(key, width, bytes, fonts, table, puml: kind == PUML)
+          skin = kind == PUML ? String.new(read_part(io)) : ""
+          Request.new(key, width, bytes, fonts, table, puml: kind == PUML, skin: skin)
         end
 
         def self.write_answer(io : IO, landed : SvgWorker::Landed) : Nil
