@@ -3,13 +3,15 @@
 # rows show and the list scrolls. Eleven since slice 1c added
 # note.from_template to the built-ins; twelve since REVIEW 1522 S4 added
 # seen.clear_all ("Clear all"), a verb that is not an MCP tool but is
-# still one a `verb:` step can run.
+# still one a `verb:` step can run. Fourteen since plan 430 RL5 added
+# rows.add and tasks.move, which "Re" matches only loosely, so both rank
+# below the rows these rules name.
 mode EditBody
 recipe_complete_open true
-recipe_complete_rows 12
+recipe_complete_rows 14
 recipe_complete_row 0 Record weekly numbers {week: date}  verb note  Verbs
 recipe_complete_row 4 Review the week {week: date}  verb note  Verbs
 recipe_complete_row 5 Rename attachment {file: attachment} of {note: note} to {name: text}  built-in  attachment.rename
 recipe_complete_row 6 Rename {id: note} to {title: text}  built-in  note.retitle
-recipe_complete_footer 6 of 12 shown; this notebook's verbs first, then built-ins  .  Up and Down scroll
+recipe_complete_footer 6 of 14 shown; this notebook's verbs first, then built-ins  .  Up and Down scroll
 footer_save unsaved - autosave in 2s
