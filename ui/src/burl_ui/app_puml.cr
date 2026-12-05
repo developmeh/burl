@@ -164,7 +164,9 @@ module Burl
       end
 
       private def puml_view_actions : Hash(String, Proc(Nil))
-        actions = {"puml-view-close" => -> { close_puml_view!; nil }}
+        actions = verb_table({
+          "puml-view-close" => -> { close_puml_view!; nil },
+        } of String => Proc(Nil))
         MAX_PUML_OPENS.times do |i|
           actions[App.puml_open_action(i)] = -> { open_puml!(i); nil }
         end

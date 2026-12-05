@@ -4496,6 +4496,9 @@ body-puml-waiting	hold:svg,expand-all,down,down,edit-body,clipboard:```plantuml\
 # panel (REVIEW 2157 H); `puml-open:0` is that click's action. It runs at frame 3,
 # once the picture has landed (a scripted frame drains its jobs first).
 body-puml-panel	expand-all,down,down,edit-body,clipboard:```plantuml\n@startuml\nactor Paul\nparticipant "burl-ui" as UI\nparticipant "burl-mcp" as MCP\nPaul -> UI : answer the question\nUI -> UI : write the answer line\nMCP -> MCP : poll the file\nMCP --> Paul : question answered\n@enduml\n```\n\nafter the fence,paste,escape,frame:3,puml-open:0	6	1280x800
+# The panel's close action (`puml-view-close`, which Esc fires through
+# PumlViewCommit) leaves it, back to the tree with the diagram drawn.
+body-puml-panel-closed	expand-all,down,down,edit-body,clipboard:```plantuml\n@startuml\nactor Paul\nparticipant "burl-ui" as UI\nparticipant "burl-mcp" as MCP\nPaul -> UI : answer the question\nUI -> UI : write the answer line\nMCP -> MCP : poll the file\nMCP --> Paul : question answered\n@enduml\n```\n\nafter the fence,paste,escape,frame:3,puml-open:0,frame:5,puml-view-close	8	1280x800
 # A fence the shard will not draw (`!theme` is outside its preprocessor)
 # stays code, as every fence was before plan 1591, and says why on the
 # band's first row (slice 2, REVIEW 1592 C).
