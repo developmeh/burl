@@ -304,9 +304,14 @@ module Burl
     # `copy` a drain's copy in short form (nil but for `Merged` and
     # `Theirs`), and `at` when the write was recorded. `signed` is that
     # its signature verifies (`.verified?`), not merely that it has one.
+    # `trust` is the level this machine's trust records give the key behind
+    # a signed write that is not yours, "verified" or "trusted", or nil:
+    # the person's own key for `OtherHost`, the certifying root for `Agent`
+    # (plan 411, REVIEW 2187).
     record LineAuthor, kind : Kind, name : String, host : String, signed : Bool,
       copy : String?, at : String, mine : Bool = false,
-      root_name : String? = nil, root_fingerprint : String? = nil, broken_chain : Bool = false
+      root_name : String? = nil, root_fingerprint : String? = nil, broken_chain : Bool = false,
+      trust : String? = nil
 
     # The author of `stable_id` as it reads now, or nil when nothing
     # recorded one: a line written before ID1-NAMES, or one a rename's
@@ -376,14 +381,23 @@ module Burl
         # ruled 2026-11-24).
         roots = signed && fingerprint ? Identity::Alias.certified_roots(db, fingerprint, author) : [] of String
         proven = signed && !roots.empty?
-        certifier = roots.find { |root| yours?(db, root) } || roots.first?
+        # Yours first, then one you trust (trust in a root reaches the
+        # aliases it certified, note 639 Q4), then any.
+        certifier = roots.find { |root| yours?(db, root) } || roots.find { |root| trust_level(db, root) } || roots.first?
         mine = proven && !!certifier && yours?(db, certifier)
+        trust = proven && !mine ? certifier.try { |root| trust_level(db, root) } : nil
         LineAuthor.new(Kind::Agent, author, host, proven, nil, at, mine,
           root_name: certifier.try { |root| Identity.root_name(db, root) },
-          root_fingerprint: certifier, broken_chain: signed && roots.empty?)
+          root_fingerprint: certifier, broken_chain: signed && roots.empty?, trust: trust)
       else
         mine = person_yours?(db, signs, host, fingerprint, signed)
-        LineAuthor.new(mine ? Kind::You : Kind::OtherHost, host, host, signed, nil, at)
+        trust = !mine && signed && fingerprint ? trust_level(db, fingerprint) : nil
+        if trust && fingerprint
+          LineAuthor.new(Kind::OtherHost, host, host, signed, nil, at,
+            root_name: Identity.root_name(db, fingerprint), root_fingerprint: fingerprint, trust: trust)
+        else
+          LineAuthor.new(mine ? Kind::You : Kind::OtherHost, host, host, signed, nil, at)
+        end
       end
     end
 
@@ -421,6 +435,16 @@ module Burl
     def self.yours?(db : DB::Database | DB::Connection, fingerprint : String) : Bool
       return false unless home = home_root(db)
       fingerprint == home.fingerprint || Identity::Link.linked?(db, home.fingerprint, fingerprint)
+    end
+
+    # The level this machine trusts another person's key `fingerprint` at in
+    # this file, "verified" or "trusted", or nil (plan 411, REVIEW 2187).
+    # Read from the trust records your machines signed (`Identity::Trust`);
+    # with no identity store, as with `.yours?`, nobody is trusted.
+    def self.trust_level(db : DB::Database | DB::Connection, fingerprint : String) : String?
+      return nil unless home = home_root(db)
+      level = Identity::Trust.level_of(db, fingerprint, home.fingerprint)
+      level if level == "verified" || level == "trusted"
     end
 
     # One line's row. `seq` is how many times this line already held this
