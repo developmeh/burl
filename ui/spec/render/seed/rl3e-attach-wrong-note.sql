@@ -1,0 +1,5 @@
+-- Plan 430 RL3e (REVIEW 2139): a recipe renames Inbox's shot.png as shot, then line 3 names shot on Pictures.
+INSERT INTO notes (parent_id, sort_key, title, stable_id) VALUES (NULL, 'A1', 'Inbox', '0000000000000000000000000000e501')
+INSERT INTO sqlar (name, note_id, filename, mime_type, mtime, sz, data, content_hash, created_at) SELECT 'notes/' || id || '/shot.png', id, 'shot.png', 'image/png', 1757000000, 8, X'89504e470d0a1a0a', 'bd8d6f4775202fed39774c0166aa0ba4b5c48926858ff9c0b490459cd780b6f1', '2026-09-23T00:00:01.000Z' FROM notes WHERE title = 'Inbox'
+INSERT INTO notes (parent_id, sort_key, title, stable_id) VALUES (NULL, 'A2', 'Pictures', '0000000000000000000000000000e502')
+INSERT INTO notes (parent_id, sort_key, title, stable_id, format, body) VALUES (NULL, 'A0', 'File the shot', '0000000000000000000000000000e5f0', 'recipe', 'Recipe: File the shot' || char(10) || '  Rename attachment "shot.png" of [[Inbox]] to "{today}.png" as shot' || char(10) || '  Rename attachment shot of [[Pictures]] to "kept.png"')

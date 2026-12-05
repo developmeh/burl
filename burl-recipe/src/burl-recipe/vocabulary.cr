@@ -20,6 +20,12 @@ module BurlRecipe
     # names it. A verb note at the top level has none.
     getter places : Hash(Int64, String)
 
+    # Verb note `id`'s text as the vocabulary read it, or nil for a note
+    # that is not a verb note here. A run plans a call from it.
+    def body(id : Int64) : String?
+      @bodies[id]?
+    end
+
     # `verb_bodies` is each verb note's id, title and body; `resolve` turns
     # a link into the note it names; `built_ins` is burl's own steps, as
     # the host lists them.

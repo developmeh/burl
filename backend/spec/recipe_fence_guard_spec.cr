@@ -3,7 +3,7 @@ require "../src/burl/recipe"
 
 # Plan 430 backlog, the per-keystroke re-lint: `Recipe.fences` returns at
 # once for a body without "```recipe", and that shortcut must never
-# change the answer. Held to `.scan_fences`, the full scan, over random
+# change the answer. Held to `Fences.scan`, the full scan, over random
 # markdown bodies built from every line the opener rule has to tell
 # apart: the recipe opener itself (bare, indented, with trailing space),
 # each near miss (a tilde fence, a space before the info string, a longer
@@ -16,8 +16,8 @@ private FG_LINES = [
   "Archive [[X]]", "  Rename [[Y]] to \"Z\"", "Recipe: Tidy", "prose with ``` inside", "",
 ]
 
-private def fg_shape(docs : Array(Burl::Recipe::Document)) : Array({Int32, Array(String), Burl::Recipe::Mode})
-  docs.map { |doc| {doc.first, doc.lines, doc.mode} }
+private def fg_shape(docs : Array(BurlRecipe::Fence)) : Array({Int32, Array(String)})
+  docs.map { |doc| {doc.first, doc.lines} }
 end
 
 describe "Plan 430 backlog: Recipe.fences' shortcut for a body with no recipe opener" do
@@ -31,10 +31,10 @@ describe "Plan 430 backlog: Recipe.fences' shortcut for a body with no recipe op
     near_miss_only = 0
     2000.times do
       body = Array.new(rng.rand(1..14)) { FG_LINES.sample(rng) }.join('\n')
-      scanned = Burl::Recipe.scan_fences(body)
+      scanned = BurlRecipe::Fences.scan(body)
       fg_shape(Burl::Recipe.fences(body)).should eq(fg_shape(scanned))
       with_fence += 1 unless scanned.empty?
-      near_miss_only += 1 if !body.includes?(Burl::Recipe::RECIPE_OPENER) && body.includes?("recipe")
+      near_miss_only += 1 if !body.includes?(BurlRecipe::Fences::RECIPE_OPENER) && body.includes?("recipe")
     end
     with_fence.should be > 100
     near_miss_only.should be > 100
@@ -46,7 +46,7 @@ describe "Plan 430 backlog: Recipe.fences' shortcut for a body with no recipe op
     {"```recipe" => 1, "  ```recipe" => 1, "~~~recipe" => 0, "``` recipe" => 0,
      "````recipe" => 0, "```Recipe" => 0, "```recipe extra" => 0}.each do |opener, count|
       body = "#{opener}\nArchive [[X]]\n```"
-      Burl::Recipe.scan_fences(body).size.should eq(count)
+      BurlRecipe::Fences.scan(body).size.should eq(count)
       Burl::Recipe.fences(body).size.should eq(count)
     end
   end

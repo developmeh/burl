@@ -280,8 +280,8 @@ describe Burl::Recipe do
         .should eq(plain_issues.map { |i| {i.line, i.start, i.stop, i.message} })
       plan = Burl::Recipe::Run.plan("Recipe: r\n" + steps[0, 2].map { |s| "  #{word} #{s}" }.join('\n'), "recipe", recipe_vocab, nil)
         .as(Array(Burl::Recipe::Run::Step))
-      plan.map { |s| {s.line, s.phrase.pattern, s.slots.map { |slot, token| {slot.name, token.text} }, s.bind} }
-        .should eq(plain_plan.map { |s| {s.line, s.phrase.pattern, s.slots.map { |slot, token| {slot.name, token.text} }, s.bind} })
+      plan.map { |s| {s.line, s.signature.pattern, s.slots.map { |slot, token| {slot.name, token.text} }, s.bind} }
+        .should eq(plain_plan.map { |s| {s.line, s.signature.pattern, s.slots.map { |slot, token| {slot.name, token.text} }, s.bind} })
     end
     # In a fence too.
     recipe_lint("```recipe\nThen Archive [[Inbox]]\n```", format: "markdown").should be_empty
@@ -289,9 +289,9 @@ describe Burl::Recipe do
     # after it: a bare keyword is a step no verb reads.
     recipe_messages("Recipe: r\n  and Archive [[Inbox]]").map(&.[1]).should eq(["No verb reads this step."])
     recipe_messages("Recipe: r\n  When").map(&.[1]).should eq(["No verb reads this step."])
-    Burl::Recipe::Vocabulary.keyword_prefix("Then  Archive x").should eq(6)
-    Burl::Recipe::Vocabulary.keyword_prefix("Then ").should be_nil
-    Burl::Recipe::Vocabulary.keyword_prefix("Thence x").should be_nil
+    BurlRecipe::Steps.keyword_prefix("Then  Archive x").should eq(6)
+    BurlRecipe::Steps.keyword_prefix("Then ").should be_nil
+    BurlRecipe::Steps.keyword_prefix("Thence x").should be_nil
   end
 
   # Paul, 2026-11-28: "lets go with Docs as thats whate have already". A
@@ -300,9 +300,8 @@ describe Burl::Recipe do
   it "reads a recipe's Doc: line as its description, not a step" do
     body = "Recipe: Tidy\n  Doc: Clears the inbox each weekday morning.\n  Schedule: every weekday at 07:00\n  Archive [[Inbox]]"
     recipe_lint(body).should be_empty
-    doc = Burl::Recipe::Document.new(body.split('\n'))
-    doc.doc_text["Doc"]?.should eq("Clears the inbox each weekday morning.")
-    doc.body_lines.should_not contain(1)
+    meta = BurlRecipe::Parser.note(body).export.not_nil!.lines.compact_map(&.as?(BurlRecipe::Meta))
+    meta.to_h { |m| {m.key, m.value} }["Doc"]?.should eq("Clears the inbox each weekday morning.")
     # Under the Schedule: line as well: the meta lines come in any order.
     recipe_lint("Recipe: Tidy\n  Schedule: every weekday\n  Doc: d\n  Archive [[Inbox]]").should be_empty
     Burl::Recipe::Complete.step_line?(body, "recipe", 1).should be_false
@@ -409,8 +408,8 @@ describe Burl::Recipe::Complete do
   it "offers this notebook's verbs first, then built-ins in the registry search's order" do
     verbs = [{40_i64, "Review the week", "Verb: Review the week {week: date}\n  Doc: Reviews.\n  week: Any day."}]
     offers = Burl::Recipe::Complete.steps("Re", recipe_vocab(verbs))
-    offers.first.phrase.name.should eq("Review the week")
-    built = offers.reject(&.phrase.source.notebook?).map(&.phrase.name)
+    offers.first.signature.name.should eq("Review the week")
+    built = offers.select(&.signature.origin.built_in?).map(&.signature.name)
     built.should eq(Burl::Verbs.matching("Re").map(&.verb.verb_spec.name).select { |n| built.includes?(n) })
     built.should contain("note.retitle")
   end
@@ -423,7 +422,7 @@ describe Burl::Recipe::Complete do
     vocab = recipe_vocab(verbs)
     tidy = Burl::Recipe::Complete.steps("Ti", vocab).first
     tidy.doc.should eq([{"", "Tidies."}, {"folder", "note. The note."}, {"Doc from", "the Doc: line of the verb note Tidy."}])
-    archive = Burl::Recipe::Complete.steps("Archive", vocab).find!(&.phrase.spec.try(&.name).== "note.archive")
+    archive = Burl::Recipe::Complete.steps("Archive", vocab).find!(&.signature.name.== "note.archive")
     archive.doc.map(&.[0]).should eq(["", "id", "Writes", "Preview"])
   end
 

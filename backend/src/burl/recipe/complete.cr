@@ -4,12 +4,13 @@ module Burl
     # slice 2, review 1483 items 1-5). The UI draws it; this decides it,
     # so a spec can read the offers without a window.
     module Complete
-      # One verb offered at a step: the phrase, and the doc lines drawn
-      # under the rows, each a `{label, text}` pair (the label muted).
-      # `local_line` is the `Verb:` line of one of this note's own verbs;
-      # `shadowed` marks a public verb note one of them shadows, which is
-      # listed but never inserted (REVIEW 2127, frames rc-02 and rc-04).
-      record Offer, phrase : Phrase, doc : Array({String, String}), local_line : Int32? = nil,
+      # One verb offered at a step: the signature it would call, and the
+      # doc lines drawn under the rows, each a `{label, text}` pair (the
+      # label muted). `local_line` is the `Verb:` line of one of this
+      # note's own verbs; `shadowed` marks a public verb note one of them
+      # shadows, which is listed but never inserted (REVIEW 2127, frames
+      # rc-02 and rc-04).
+      record Offer, signature : BurlRecipe::Signature, doc : Array({String, String}), local_line : Int32? = nil,
         shadowed : Bool = false
 
       # The verbs a step starting with `query` can be, in the order the
@@ -20,7 +21,8 @@ module Burl
       # name -- and the built-ins are exactly `Verbs.matching`'s, so the
       # completer and `burl_verb_search` agree on them. A verb note's
       # rank is computed here the same way, because `Verbs.matching`
-      # reads only the registry.
+      # reads only the registry. A verb note is offered once, by its
+      # first clause.
       #
       # `body` is the recipe note's text, with the caret on 0-based `row`:
       # its own verbs are offered, except the one whose block holds the
@@ -28,16 +30,17 @@ module Burl
       def self.steps(query : String, vocabulary : Vocabulary, body : String? = nil, row : Int32? = nil,
                      note_id : Int64? = nil) : Array(Offer)
         q = query.strip.downcase
+        library = vocabulary.library
         own = body ? own_offers(body, row, note_id, q) : [] of Offer
-        hidden = own.map(&.phrase.skeleton).to_set
-        notebook = vocabulary.phrases.select(&.source.notebook?)
-          .compact_map { |p| d = doc(p, vocabulary); rank(p, d, q).try { |r| {r, p, d} } }
-          .sort_by! { |r, p, _| {r, p.name} }
-          .map { |_, p, d| Offer.new(p, d, shadowed: hidden.includes?(p.skeleton)) }
+        hidden = own.map(&.signature.skeleton).to_set
+        notebook = library.signatures.select(&.origin.notebook?).uniq!(&.note_id)
+          .compact_map { |s| d = doc(s, vocabulary); rank(s, d, q).try { |r| {r, s, d} } }
+          .sort_by! { |r, s, _| {r, name_of(s)} }
+          .map { |_, s, d| Offer.new(s, d, shadowed: hidden.includes?(s.skeleton)) }
         built = Verbs.matching(query, Verbs::SearchMode::Loose).compact_map do |match|
-          vocabulary.phrases.find { |p| p.spec.try(&.name) == match.verb.verb_spec.name }
+          library.signatures.find { |s| s.origin.built_in? && s.name == match.verb.verb_spec.name }
         end
-        own + notebook + built.map { |p| Offer.new(p, doc(p, vocabulary)) }
+        own + notebook + built.map { |s| Offer.new(s, doc(s, vocabulary)) }
       end
 
       # This note's own verbs that fit `q`, ranked as the notebook's are.
@@ -47,24 +50,44 @@ module Burl
         BurlRecipe::Vocabulary.private_clauses(parsed, "", note_id).compact_map do |sig|
           next if sig.line == inside
           block = parsed.blocks.find(&.line.== sig.line) || next
-          phrase = Phrase.new(sig.pattern, sig.label, nil, Verbs::Source::Notebook)
           lines = own_doc(sig, block)
-          rank(phrase, lines, q).try { |r| {r, Offer.new(phrase, lines, local_line: sig.line)} }
-        end.sort_by! { |r, o| {r, o.phrase.name} }.map(&.[1])
+          rank(sig, lines, q).try { |r| {r, Offer.new(sig, lines, local_line: sig.line)} }
+        end.sort_by! { |r, o| {r, name_of(o.signature)} }.map(&.[1])
+      end
+
+      # The name a verb is ranked and sorted by: a verb note's title, a
+      # built-in's registry name, and for one of this note's own verbs its
+      # words, since it has no title of its own.
+      private def self.name_of(sig : BurlRecipe::Signature) : String
+        sig.origin.local? ? sig.label : sig.name
+      end
+
+      # A built-in's registry spec, which says what it writes and previews;
+      # nil for a verb written in a note.
+      def self.spec_of(sig : BurlRecipe::Signature) : Verbs::Spec?
+        return nil unless sig.origin.built_in?
+        Verbs.find(sig.name).try(&.verb_spec)
       end
 
       # A note's own verb's doc lines, read from its block as a verb note's
       # are from its note, and where they were read.
       private def self.own_doc(sig : BurlRecipe::Signature, block : BurlRecipe::Block) : Array({String, String})
-        text = block.lines.compact_map(&.as?(BurlRecipe::Meta)).to_h { |m| {m.key, m.value} }
-        lines = [{"", text["Doc"]? || "(no Doc: line)"}]
-        sig.slots.each { |slot| lines << {slot.name, "#{slot.kind.to_s.downcase}. #{text[slot.name]? || ""}".strip} }
+        lines = doc_lines(sig, block)
         lines << {"Doc from", "the Doc: line of this note's #{sig.label} (line #{sig.line})."}
         lines
       end
 
-      private def self.rank(phrase : Phrase, doc : Array({String, String}), q : String) : Int32?
-        keys = {phrase.name.downcase, phrase.pattern.downcase}
+      # What a verb's block says of it: its `Doc:` line, and each slot's kind
+      # and meaning.
+      private def self.doc_lines(sig : BurlRecipe::Signature, block : BurlRecipe::Block?) : Array({String, String})
+        text = block.try(&.lines.compact_map(&.as?(BurlRecipe::Meta)).to_h { |m| {m.key, m.value} }) || {} of String => String
+        lines = [{"", text["Doc"]? || "(no Doc: line)"}]
+        sig.slots.each { |slot| lines << {slot.name, "#{slot.kind.to_s.downcase}. #{text[slot.name]? || ""}".strip} }
+        lines
+      end
+
+      private def self.rank(sig : BurlRecipe::Signature, doc : Array({String, String}), q : String) : Int32?
+        keys = {name_of(sig).downcase, sig.pattern.downcase}
         return 0 if keys.any?(&.starts_with?(q))
         return 1 if keys.any?(&.includes?(q))
         return 2 if keys.any? { |key| in_order?(q, key) }
@@ -83,22 +106,20 @@ module Burl
         true
       end
 
-      # The lines under the rows for `phrase`: what it does, each slot's
-      # kind and meaning, and for a built-in what it writes and what its
-      # preview lists; for a verb note, where the doc was read.
-      def self.doc(phrase : Phrase, vocabulary : Vocabulary) : Array({String, String})
-        if spec = phrase.spec
+      # The lines under the rows for `sig`: what it does, each slot's kind
+      # and meaning, and for a built-in what it writes and what its preview
+      # lists; for a verb note, where the doc was read.
+      def self.doc(sig : BurlRecipe::Signature, vocabulary : Vocabulary) : Array({String, String})
+        if spec = spec_of(sig)
           lines = [{"", spec.doc.summary}]
           spec.params.each { |param| lines << {param.name, "#{param.kind.to_s.downcase}. #{param.description}"} }
           lines << {"Writes", spec.doc.writes}
           lines << {"Preview", spec.doc.preview}
           return lines
         end
-        verb = phrase.note_id.try { |id| vocabulary.verb_notes[id]? }
-        text = verb.try(&.doc.doc_text) || {} of String => String
-        lines = [{"", text["Doc"]? || "(no Doc: line)"}]
-        phrase.slots.each { |slot| lines << {slot.name, "#{slot.kind.to_s.downcase}. #{text[slot.name]? || ""}".strip} }
-        lines << {"Doc from", "the Doc: line of the verb note #{phrase.name}."}
+        export = sig.note_id.try { |id| vocabulary.verb_notes[id]? }.try(&.parsed.export)
+        lines = doc_lines(sig, export)
+        lines << {"Doc from", "the Doc: line of the verb note #{sig.name}."}
         lines
       end
 

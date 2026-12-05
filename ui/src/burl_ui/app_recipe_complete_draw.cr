@@ -24,10 +24,10 @@ module Burl
         if @rc_stage.step?
           return recipe_no_match_doc if @rc_offers.empty?
           offer = @rc_offers[@rc_selected]? || return [] of {String, String}
-          offer.doc + recipe_left_out(offer.phrase)
+          offer.doc + recipe_left_out(offer.signature)
         else
           slot = recipe_current_slot || return [] of {String, String}
-          meaning = @rc_phrase.try(&.spec).try { |s| s.params.find(&.name.== slot.name).try(&.description) } || ""
+          meaning = @rc_phrase.try { |sig| Burl::Recipe::Complete.spec_of(sig) }.try { |s| s.params.find(&.name.== slot.name).try(&.description) } || ""
           meaning += "." unless meaning.empty? || meaning.ends_with?(".")
           tail = slot.kind.note? ? " A [[link]] or a binding of kind note." : ""
           [{slot.name, "#{slot.kind.to_s.downcase}. #{meaning}#{tail}".strip}]
@@ -41,8 +41,8 @@ module Burl
 
       # Item 5: at a step only verbs are offered, so a plain note sharing
       # the selected verb note's name is left out, and the doc says so.
-      private def recipe_left_out(phrase : Burl::Recipe::Phrase) : Array({String, String})
-        return [] of {String, String} unless (id = phrase.note_id) && phrase.source.notebook?
+      private def recipe_left_out(phrase : BurlRecipe::Signature) : Array({String, String})
+        return [] of {String, String} unless (id = phrase.note_id) && phrase.origin.notebook?
         others = @tree.items.select { |n| n.id != id && n.title.compare(phrase.name, case_insensitive: true) == 0 }
         others.map do |n|
           where = n.parent_id ? "the note \"#{n.title}\"" : "the top-level note \"#{n.title}\""
@@ -73,7 +73,7 @@ module Burl
           return @rc_values.map { |v| {v.text, v.detail} }
         end
         return [{"No verb or built-in matches \"#{@rc_query}\"", ""}] if @rc_offers.empty?
-        @rc_offers.map { |o| {recipe_phrase_text(o.phrase.pattern), recipe_detail(o)} }
+        @rc_offers.map { |o| {recipe_phrase_text(o.signature.pattern), recipe_detail(o)} }
       end
 
       # Where a row's verb comes from, on its right: a built-in's name, a
@@ -82,8 +82,8 @@ module Burl
       private def recipe_detail(offer : Burl::Recipe::Complete::Offer) : String
         return "this note  line #{offer.local_line}" if offer.local_line
         return "not used in this note" if offer.shadowed
-        phrase = offer.phrase
-        if spec = phrase.spec
+        phrase = offer.signature
+        if spec = Burl::Recipe::Complete.spec_of(phrase)
           return "built-in  #{spec.name}"
         end
         parent = phrase.note_id.try { |id| @tree.items.find(&.id.== id) }.try(&.parent_id)
@@ -122,7 +122,7 @@ module Burl
 
       private def draw_recipe_rows(rows : Array({String, String}), x : Int32, top : Int32, w : Int32, visible : Int32) : Int32
         muted = @rc_stage.step? && @rc_offers.empty?
-        first_built = @rc_offers.index { |o| !o.phrase.source.notebook? }
+        first_built = @rc_offers.index(&.signature.origin.built_in?)
         each_visible_list_row(rows, @rc_scroll, top, visible, @rc_selected) do |row, i, row_y|
           if muted
             draw_text(row[0], x + LINK_PICKER_PAD, row_y, @settings.font_size, link_picker_detail_color, Fonts::Face::Oblique)
@@ -155,13 +155,13 @@ module Burl
       # each slot `{name: kind}`, however the pattern spaced or cased them.
       # What is measured for a row is this, so a measure and a draw agree.
       def recipe_phrase_text(pattern : String) : String
-        Burl::Recipe.elements(pattern).map { |e| e.is_a?(String) ? e : "{#{e.name}: #{e.kind.to_s.downcase}}" }.join(" ")
+        BurlRecipe::Pattern.elements(pattern).map { |e| e.is_a?(String) ? e : "{#{e.name}: #{e.kind.to_s.downcase}}" }.join(" ")
       end
 
       # A phrase with its slots in blue; slot `shade` (an index) shaded.
       private def draw_recipe_phrase(pattern : String, x : Int32, y : Int32, shade : Int32?) : Nil
         slot = 0
-        Burl::Recipe.elements(pattern).each_with_index do |element, i|
+        BurlRecipe::Pattern.elements(pattern).each_with_index do |element, i|
           text = element.is_a?(String) ? element : "{#{element.name}: #{element.kind.to_s.downcase}}"
           text = " #{text}" unless i.zero?
           width = measure_text(text, @settings.font_size)

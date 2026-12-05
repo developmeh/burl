@@ -5,6 +5,14 @@ module BurlRecipe
     # Optional words that carry no meaning (ADR-0064, section 3).
     KEYWORDS = %w[Given When Then And]
 
+    # The length of `text`'s leading keyword and the space after it, when
+    # a step follows; nil otherwise. The completer offers the step after it
+    # (Paul, 2026-11-28).
+    def self.keyword_prefix(text : String) : Int32?
+      m = text.match(/\A(?:#{KEYWORDS.join('|')})\s+(?=\S)/) || return nil
+      m[0].size
+    end
+
     # The meta lines a `Recipe:` takes. A verb's are `Doc:` and its slots.
     RECIPE_META = %w[Doc Schedule]
     CONDITIONS  = ["Skip if", "Only if"]

@@ -29,7 +29,7 @@ class Burl::UI::App
   end
 
   def rlc_offers : Array({Int32?, Bool, String})
-    @rc_offers.map { |o| {o.local_line, o.shadowed, o.phrase.pattern} }
+    @rc_offers.map { |o| {o.local_line, o.shadowed, o.signature.pattern} }
   end
 
   def rlc_selected : Int32
