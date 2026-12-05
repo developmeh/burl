@@ -16,3 +16,7 @@ merge_preview_base diffed from a fork point, 23Aug2026 14:32 UTC
 # merged, three removed. Nothing queued: a preview writes nothing.
 merge_preview second-root-note.burl 0 4 0
 conflicts_queued 0
+
+# Plan 1857 FORKDECOR: a fork that changed no decoration draws no decoration line
+# (the absence control for import-fork-preview-decoration).
+merge_preview_decoration

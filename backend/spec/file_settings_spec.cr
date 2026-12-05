@@ -475,10 +475,13 @@ describe Burl::FileSettings do
           end
         end
       end
-      # And by source, for a key set on a path this fixture does not take.
-      source = File.read(File.join(__DIR__, "..", "src", "burl", "fork.cr"))
+      # And by source, for a key set on a path this fixture does not take:
+      # `decor_base` is set only for a home with decoration (plan 1857
+      # FORKDECOR, `fork_decoration_spec.cr`), in `fork_carry.cr`, which
+      # holds `Fork`'s copy steps that outgrew `fork.cr`.
+      source = %w[fork.cr fork_carry.cr].join { |name| File.read(File.join(__DIR__, "..", "src", "burl", name)) }
       named = source.scan(/\.set!\("([a-z_:]+)"/).map(&.[1]).uniq.sort
-      named.should eq(["fork_of", "guidance_from_home", "home_ids"])
+      named.should eq(["decor_base", "fork_of", "guidance_from_home", "home_ids"])
       (named - Burl::FileSettings::COPY_LOCAL_KEYS).should be_empty
     end
   end

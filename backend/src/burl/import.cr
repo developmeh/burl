@@ -7,6 +7,7 @@ require "./merkle"
 require "./edge_lists"
 require "./merkle_diff"
 require "./diff3"
+require "./decor_drain"
 require "./file_settings_strands"
 require "./table_remap"
 require "./board_merge"
@@ -309,7 +310,11 @@ module Burl
       # DESIGN 2085: theirs' answers to lines home had already answered
       # differently, each now a pending write conflict here. Not
       # `nothing_to_do` either.
-      answers_conflicted : Int32 = 0
+      answers_conflicted : Int32 = 0,
+      # Plan 1857 FORKDECOR: the decoration changes the drain made, as
+      # `Report#decoration` predicts. A fork that changed only its
+      # decoration has an unmoved tree, and is not `nothing_to_do`.
+      decoration_changed : Int32 = 0
 
     # One note a drain would touch, in the vocabulary of the tree rather
     # than of the merge — this is read by a person deciding whether to
@@ -492,7 +497,10 @@ module Burl
       # is ended here or in the same fork.
       identity_revocations : Array(IdentityRevocation) = [] of IdentityRevocation,
       revocations_arrived : Int32 = 0,
-      identity_kept : Array(IdentityKept) = [] of IdentityKept do
+      identity_kept : Array(IdentityKept) = [] of IdentityKept,
+      # Plan 1857 FORKDECOR: one row of words per decoration change, from
+      # `DecorDrain.plan`, the plan `Pass#apply!` applies.
+      decoration : Array(String) = [] of String do
       # Nothing would queue. Deliberately not "nothing would change":
       # most drains change a great deal and ask nothing, which is the
       # answer somebody hovering over the menu item wants.
@@ -588,6 +596,14 @@ module Burl
         named = settings_phrases.first(shown).join(", ")
         rest = settings.size - {shown, settings.size}.min
         rest > 0 ? "#{head}: #{named}, and #{rest} more" : "#{head}: #{named}"
+      end
+
+      # The decoration head, `3 decoration changes:`, with each row under
+      # it in the preview (frame `forkdecor-preview-both-changed.svg`).
+      # nil when the drain changes no decoration.
+      def decoration_line : String?
+        return nil if decoration.empty?
+        "#{decoration.size} decoration change#{decoration.size == 1 ? "" : "s"}:"
       end
     end
 
@@ -714,7 +730,11 @@ module Burl
       drains : Array({String, String}) = [] of {String, String},
       # Plan 2052 PHONEQUEUE P3: the write conflicts theirs answered,
       # which `.drain!` stamps on home's rows still pending.
-      answers : Array(WriteConflicts::Answer) = [] of WriteConflicts::Answer
+      answers : Array(WriteConflicts::Answer) = [] of WriteConflicts::Answer,
+      # Plan 1857 FORKDECOR: theirs' shaders and bindings, which no tree
+      # carries, for `DecorDrain`.
+      shaders : Array(DecorDrain::Shader) = [] of DecorDrain::Shader,
+      bindings : Array(DecorDrain::Binding) = [] of DecorDrain::Binding
 
     # One link half the drain brings (plan 412 F4a): the name its signer's
     # key carries, and whether home already holds the other machine's half,
@@ -1003,8 +1023,23 @@ module Burl
             stamped = WriteConflicts.stamp_answers!(conn, source.answers.reject { |a| queued.includes?(a.block_stable_id) })
           end
         end
-        already = Result.new(nil, nil, 0, nothing_to_do: runs.zero? && stamped.zero? && conflicted.zero?, detail: detail,
-          runs_carried: runs, answers_stamped: stamped, answers_conflicted: conflicted)
+        # Shaders and bindings are in no tree, so a fork that changed only
+        # its decoration lands here too (plan 1857 FORKDECOR). Read first,
+        # for the same reason; the base it writes is a pin, so the root is
+        # republished in the same window.
+        decorated = 0
+        unless db.db.using_connection { |conn| decoration_plan(conn, source) }.rows.empty?
+          WriteTransaction.open(db.db) do |conn|
+            plan = decoration_plan(conn, source)
+            apply_decoration!(conn, source, plan, device)
+            db.merkle.on_connection(conn) { db.merkle.update_root! }
+            decorated = plan.rows.size
+          end
+        end
+        already = Result.new(nil, nil, 0,
+          nothing_to_do: runs.zero? && stamped.zero? && conflicted.zero? && decorated.zero?, detail: detail,
+          runs_carried: runs, answers_stamped: stamped, answers_conflicted: conflicted,
+          decoration_changed: decorated)
         note_result(span, already)
         return already
       end
@@ -1016,6 +1051,7 @@ module Burl
       declined = [] of String
       carried_settings = 0
       carried_runs = 0
+      carried_decoration = 0
       merged_root = ""
       note_count = 0
       block_count = 0
@@ -1076,6 +1112,7 @@ module Burl
             declined = pass.declined_reorders
             carried_settings = pass.settings_carried
             carried_runs = pass.runs_carried
+            carried_decoration = pass.decoration.rows.size
             # A line theirs answered differently from home's earlier
             # answer keeps home's text and waits as a write conflict,
             # which replaces any drain conflict the pass queued for it
@@ -1269,7 +1306,7 @@ module Burl
         note_count: note_count, block_count: block_count,
         attachment_count: attachment_count, attachment_bytes: attachment_bytes,
         runs_carried: carried_runs, answers_stamped: answers_stamped,
-        answers_conflicted: answers_conflicted.size)
+        answers_conflicted: answers_conflicted.size, decoration_changed: carried_decoration)
       note_result(span, result)
       result
     end
@@ -1417,11 +1454,12 @@ module Burl
         # A copy whose tree has not moved can still carry run rows home
         # lacks (plan 430 slice 6), and then it is not nothing to do.
         runs = mirror.db.using_connection { |conn| runs_missing(conn, source.identity) }
+        decoration = mirror.db.using_connection { |conn| decoration_plan(conn, source) }.rows
         return Report.new(source.copy_id, prepared.base, source.theirs_root,
-          nothing_to_do: runs.zero?, detail: detail,
+          nothing_to_do: runs.zero? && decoration.empty?, detail: detail,
           notes: [] of NoteChange, blocks: [] of BlockChange, conflict_count: 0,
           base_name: chosen.try(&.name), base_kind: chosen.try(&.kind),
-          base_created_at: chosen.try(&.created_at), fork: fork, runs: runs)
+          base_created_at: chosen.try(&.created_at), fork: fork, runs: runs, decoration: decoration)
       end
 
       notes = [] of NoteChange
@@ -1435,6 +1473,7 @@ module Burl
       identity_revocations = [] of IdentityRevocation
       revocations_arrived = 0
       identity_kept = [] of IdentityKept
+      decoration = [] of String
 
       import_id = UUID.random.hexstring
 
@@ -1496,6 +1535,7 @@ module Burl
         identity_revocations = pass.identity_revocations
         revocations_arrived = pass.revocations_arrived
         identity_kept = pass.identity_kept
+        decoration = pass.decoration.rows
       end
 
       # `conflicts.size`, not the number of rows `merge_conflicts` would
@@ -1511,7 +1551,7 @@ module Burl
         base_created_at: chosen.try(&.created_at), fork: fork,
         attachment_count: attachment_count, attachment_bytes: attachment_bytes, settings: settings,
         identity_links: identity_links, runs: runs, identity_revocations: identity_revocations,
-        revocations_arrived: revocations_arrived, identity_kept: identity_kept)
+        revocations_arrived: revocations_arrived, identity_kept: identity_kept, decoration: decoration)
     ensure
       prepared.try { |p| p.scratch.try { |scratch| discard_scratch(scratch) } }
     end
@@ -2981,7 +3021,9 @@ module Burl
         FileSettings.rows_on(conn, "theirs"),
         skips: Import.recorded_skips(conn, "theirs", ""),
         drains: Import.unsettled_old_drains(conn, "theirs", ""),
-        answers: WriteConflicts.answers(conn, "theirs"))
+        answers: WriteConflicts.answers(conn, "theirs"),
+        shaders: DecorDrain.shaders_on(conn, "theirs"),
+        bindings: DecorDrain.bindings_on(conn, "theirs"))
     end
 
     # Refuses a source whose identity tables were made under any DDL but
@@ -3090,6 +3132,52 @@ module Burl
     # but the timestamp, which is each table's key.
     def self.identity_missing?(conn : DB::Connection, rows : IdentityRows) : Bool
       !identity_missing_rows(conn, rows).empty?
+    end
+
+    # What theirs' decoration does at home (plan 1857 FORKDECOR,
+    # `DecorDrain`). The base is what home consumed of this fork last time
+    # (`decor_base.<copy_id>`), else what the fork records it was written
+    # with (its `decor_base`), else none.
+    def self.decoration_plan(conn : DB::Connection, source : Source) : DecorDrain::Plan
+      consumed = source.copy_id.try do |id|
+        conn.query_one?("SELECT value FROM main.file_settings WHERE key = ?", FileSettings.decor_base_key(id), as: String)
+      end
+      base = DecorDrain::Base.parse(consumed || source.settings["decor_base"]?.try(&.value))
+      DecorDrain.plan(base, DecorDrain.shaders_on(conn), source.shaders, DecorDrain.bindings_on(conn), source.bindings)
+    end
+
+    # Applies `plan` on `conn`, then records the fork's decoration as home
+    # has now consumed it, so the next drain of this fork diffs from here.
+    # Raw writes, as the rest of a pass makes: the caller rebuilds or
+    # republishes the root. Nothing at all when the plan changes nothing.
+    def self.apply_decoration!(conn : DB::Connection, source : Source, plan : DecorDrain::Plan, device : String) : Nil
+      return if plan.rows.empty?
+      plan.writes.each do |write|
+        case write.kind
+        when :set_source
+          conn.exec("UPDATE main.shaders SET source = ? WHERE name = ?", write.value, write.key)
+        when :create
+          conn.exec("INSERT INTO main.shaders (name, source, created_at, updated_at) VALUES (?, ?, ?, ?)",
+            write.key, write.value, write.created_at, write.updated_at)
+        when :delete_shader
+          conn.exec("DELETE FROM main.shaders WHERE name = ?", write.key)
+        when :bind
+          conn.exec(<<-SQL, write.key, write.value, write.created_at, write.updated_at)
+            INSERT INTO main.bindings (region, shader, created_at, updated_at) VALUES (?, ?, ?, ?)
+            ON CONFLICT(region) DO UPDATE SET shader = excluded.shader
+            SQL
+        when :unbind
+          conn.exec("DELETE FROM main.bindings WHERE region = ?", write.key)
+        end
+      end
+      if id = source.copy_id
+        conn.exec(<<-SQL, FileSettings.decor_base_key(id), DecorDrain.base_json(source.shaders, source.bindings), device)
+          INSERT INTO main.file_settings (key, value, device) VALUES (?, ?, ?)
+          ON CONFLICT(key) DO UPDATE
+            SET value = excluded.value, device = excluded.device,
+                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+          SQL
+      end
     end
 
     # How many `recipe_runs` rows of `rows` home lacks (plan 430 slice 6).
@@ -3881,6 +3969,8 @@ module Burl
       # for an unpin).
       property settings_base = {} of String => String
       getter settings_changes = [] of {String, String?}
+      # Plan 1857 FORKDECOR: the decoration plan `#apply!` applied.
+      getter decoration = DecorDrain::Plan.new([] of DecorDrain::Write, [] of String)
       # The link halves `#apply!` unioned in (plan 412 F4a).
       getter identity_links = [] of IdentityLink
       # The `recipe_runs` rows it unioned in (plan 430 slice 6).
@@ -4882,6 +4972,10 @@ module Burl
           @identity_revocations = Import.identity_revocations(@conn, arrived_revocations)
         end
         merge_settings
+        # After the pins, so the decoration base written here is not
+        # rewritten by `FileSettings.write_all!`.
+        @decoration = Import.decoration_plan(@conn, @source)
+        Import.apply_decoration!(@conn, @source, @decoration, @device)
       end
 
       # ADR-0040 §6: the file's pins, per key against the base, after the

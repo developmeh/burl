@@ -9342,3 +9342,4 @@ recipe-complete-click	edit-body,select-all,clipboard:Recipe: Start my day\n  Sch
 recipe-archive-note	recipe-accept	4	1280x800
 # Plan 430 backlog (h), frame e2-01: a scheduled recipe run twice in a day, said in its history.
 recipe-sched-twice	recipe-accept,recipe-schedule	4	1280x800
+import-fork-preview-decoration	right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,edge-shader:drift,edit-body,select-all,clipboard:edited in the fork,paste,escape,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1000x700

@@ -704,6 +704,12 @@ module Burl
       # 5), and nothing when the drain moves no attachment.
       report.attachment_line.try { |line| stdout.puts line }
       report.settings_line.try { |line| stdout.puts line }
+      # Plan 1857 FORKDECOR: the head and one indented row per change, as
+      # the window's preview draws them.
+      report.decoration_line.try do |line|
+        stdout.puts line
+        report.decoration.each { |row| stdout.puts "  #{row}" }
+      end
       report.identity_line.try { |line| stdout.puts line }
       report.runs_line.try { |line| stdout.puts line }
       # Said outright rather than left to be inferred. The whole hazard of
