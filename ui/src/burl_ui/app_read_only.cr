@@ -65,15 +65,22 @@ module Burl
       # migration. Both refuse every write, so both are read-only here and
       # the footer says the same sentence (plan 285, UNKNOWNSCHEMA).
       #
-      # Read off `SchemaKnowledge`, which computed both once at
-      # `Database.open` -- so this is a hash lookup and is safe to call
-      # per frame. **Not cached in an ivar here on purpose**: the
+      # Or a newer burl upgraded it while it was open here, and a write
+      # has since been refused for it (BUG STALEUI, plan 284). The open's
+      # two answers cannot see that, so this one is learned from the
+      # first refusal: until then the window has no way to know, and from
+      # then on it says so, as it would had the file been newer at open.
+      #
+      # Read off `SchemaKnowledge`, which computed the open's two once at
+      # `Database.open` and records the refusal when it makes it -- so
+      # this is a hash lookup and is safe to call per frame. **Not cached in an ivar here on purpose**: the
       # database can be swapped under a running app (`Save as...`, the
       # #520 handoff), and a cached answer would then describe the file
       # that is no longer open. The lookup is keyed on the pool, so it
       # follows the swap for free.
       def read_only? : Bool
-        Burl::SchemaKnowledge.from_the_future?(@db.db) || unknown_schema?
+        Burl::SchemaKnowledge.from_the_future?(@db.db) ||
+          Burl::SchemaKnowledge.refused_while_open?(@db.db) || unknown_schema?
       end
 
       # Does this file's schema hold objects this build does not know?

@@ -2383,10 +2383,20 @@ module Burl
             return false
           end
         end
+        # A newer burl may have upgraded the file since the last frame,
+        # and a refused guidance write is swallowed rather than raised, so
+        # it is asked again here (BUG STALEUI, plan 284).
+        return keep_read_only_at_quit! if read_only?
         commit_table_cell! if table_cell_focused?
         flush_body! if @body_autosaver.dirty?
         true
-      rescue Burl::NewerFileRefused | Burl::UnknownSchemaRefused | Burl::HeldElsewhereRefused | Burl::ReadOnly::Refused | Burl::ReplacedRefused
+      rescue Burl::NewerFileRefused | Burl::UnknownSchemaRefused
+        # This quit is the first write to learn that a newer burl upgraded
+        # the file while it was open (BUG STALEUI, plan 284). Its unwritten
+        # text is kept as the read-only arm above keeps it; answered `true`
+        # alone, as before, the text was dropped.
+        keep_read_only_at_quit!
+      rescue Burl::HeldElsewhereRefused | Burl::ReadOnly::Refused | Burl::ReplacedRefused
         true
       rescue ex : Burl::Identity::SignRefused
         # Unsigned text is not waited for at quit: the agent may never
@@ -2505,6 +2515,16 @@ module Burl
             # two stops before it. The edits are committed, in the WAL at
             # the old path, which the file reads again once it is back, and
             # the quit has already kept what was unwritten.
+          rescue Burl::NewerFileRefused | Burl::UnknownSchemaRefused
+            # A newer burl upgraded the file while it was open here (BUG
+            # STALEUI, plan 284). The save refuses a file already known to
+            # be refused, and a prune inside it is a write, so it is also
+            # how a quit with nothing typed first learns of the upgrade.
+            # Raising here skipped `@db.close`, as the arm above says, and
+            # is the likeliest shape of the crash in Paul's account. Nothing
+            # was written, and the quit has already kept what was unwritten.
+            # What this session committed before the upgrade stays in the
+            # WAL, as for `CheckpointBusy` above.
           end
         end
         # #394. Before `@db.close`, on `#open_database!`'s own reasoning:
