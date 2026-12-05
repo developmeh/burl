@@ -657,11 +657,13 @@ module Burl
       # an unrelated note was the behaviour that replaced.
       def handle_context_click(px : Int32, py : Int32) : Nil
         return if py >= content_h
-        # #327: the header does not scroll and nothing in it is
-        # clickable, but a control clipped *under* it still has a
-        # rectangle up there, and `Button#hit?` answers for rectangles.
-        # One guard at the column's one click entry point, rather than a
-        # bound on each of the eight things below.
+        # #327: the header does not scroll, and its one control is the
+        # `CONTEXT | HISTORY` switch (plan 285 HV2), asked first. A
+        # control clipped *under* the header still has a rectangle up
+        # there, and `Button#hit?` answers for rectangles, so one guard
+        # at the column's one click entry point keeps the eight things
+        # below from answering for it.
+        return if handle_context_switch_click(px, py)
         return if py < context_view_top
         # The thumb takes its own press. Without this the drag would also
         # be routed as an ordinary click, and since `#context_list_row_at`
@@ -677,6 +679,11 @@ module Burl
         # action it exists to be an alternative to.
         if @armed_attachment
           disarm_attachment!
+          return
+        end
+        # The HISTORY side has its own rows, and none of the sections'.
+        if history_side?
+          handle_history_click(px, py)
           return
         end
         # #158's REFLOW buttons (`app_reflow.cr`), which are a fourth row

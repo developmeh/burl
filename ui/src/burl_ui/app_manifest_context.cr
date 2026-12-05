@@ -74,6 +74,15 @@ module Burl
         j.field "backlinks" do
           j.array { @drawn_backlinks.each { |t| j.string t } }
         end
+        # The history panel (plan 285 HV2): which side the column shows,
+        # the HISTORY side's rows as drawn (the switch, day headings, and
+        # each entry as `time title / detail [button]`), and the band's
+        # words over an old version, empty when none is shown.
+        j.field "context_side", @settings.context_side
+        j.field "history" do
+          j.array { @drawn_history.each { |t| j.string t } }
+        end
+        j.field "history_band", (history_band_shown? ? @history_view.try { |v| HistoryWords.band(v[0]) } : nil) || ""
         # #497's SEARCHES rows and the FILTERS rows under them, on
         # `backlinks`' contract exactly: the strings that were
         # actually inked, after truncation, so a rule reads what the

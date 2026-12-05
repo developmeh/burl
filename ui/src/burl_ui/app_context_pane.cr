@@ -796,6 +796,8 @@ module Burl
       # (#332 makes the same idempotency argument for calling `#update`
       # from inside a layout pass.)
       def context_content_h : Int32
+        # The HISTORY side has a height of its own (plan 285 HV2).
+        return (CONTEXT_ORIGIN_Y - context_view_top) + history_content_h if history_side?
         # From `#context_searches_top`, the column's origin, rather than
         # from BACKLINKS -- which stopped being the origin when #497 put
         # SEARCHES above it. Measuring from BACKLINKS would leave the two
@@ -2090,6 +2092,7 @@ module Burl
         # exactly the disagreement this recording exists to prevent.
         @drawn_task_counts = ""
         @drawn_task_filter = ""
+        @drawn_history.clear
         x = @context_pane_x
         # The column's own edge, drawn like the tree/body divider and
         # stopping where that one does: the footer is one bar across the
@@ -2132,6 +2135,14 @@ module Burl
         # ends the body pane's before it calls this method.
         Raylib.begin_scissor_mode(x, context_view_top,
           {@window_w - x, 0}.max, context_view_h)
+
+        # The HISTORY side instead of the sections (plan 285 HV2).
+        if history_side?
+          draw_history_side(x)
+          Raylib.end_scissor_mode
+          draw_context_scrollbar
+          return
+        end
 
         # The two sections with a real query behind them first, and the
         # one that still has nothing to ask last. The mockup puts
@@ -2460,7 +2471,9 @@ module Burl
       # `ROW_HEIGHT` this app already uses, which is the one measurement
       # of the mockup's that needed no scaling at all).
       private def draw_context_header(x : Int32) : Nil
-        draw_context_row(x, 0, CONTEXT_HEADER_LABEL, context_header_color)
+        # `CONTEXT | HISTORY`, the column's two sides (plan 285 HV2,
+        # REVIEW 2138 item 1, frame 1), `app_history_pane.cr`.
+        draw_context_switch(x)
         # A rectangle rather than `draw_line`, for the reason spelled
         # out at `App#draw_hrule` (#324, #329).
         draw_hrule(x, ROW_HEIGHT, @window_w - x, context_line_color)
@@ -2732,3 +2745,8 @@ module Burl
     end
   end
 end
+
+# The history panel, the column's other side (plan 285 HV2).
+require "./app_history_pane"
+require "./app_history_version"
+require "./app_history_script"

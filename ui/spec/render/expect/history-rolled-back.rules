@@ -1,0 +1,7 @@
+# Frame 6: Roll back on the 10:31 entry. No question; the roll back is
+# the newest entry, the 10:42 one stays, and the footer says Ctrl+Z
+# undoes it.
+context_side history
+history_band none
+footer_file Welcome rolled back to 10:31 -- Ctrl+Z undoes it
+history [x] with the notes under it ; TODAY ; 10:51 Welcome rolled back / to 10:31 today [Roll back] ; 10:42 Welcome edited / +1 line [Roll back] ; 10:31 Welcome edited /  [Roll back]

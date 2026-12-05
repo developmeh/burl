@@ -141,6 +141,8 @@ and the transfer is not encrypted.
 | `window_width` / `window_height` | 1440×900 | ≥500×300 | the window's last non-maximized size — see below. Absent from the file until a window has been seen at a size |
 | `window_maximized` | unset (read as false) | bool | whether the window was maximized when burl last closed. The size above stays the restored size |
 | `context_pane_width` | 220 | 170–700 | the width in pixels of the CONTEXT column, written when you drag its edge. A narrow window can grant less than the stored width |
+| `context_side` | `context` | `context`, `history` | which side the CONTEXT column shows, written when you click CONTEXT or HISTORY in its header. HISTORY lists the selected note's changes, newest first |
+| `history_with_children` | `true` | `true`, `false` | whether HISTORY lists the changes of the notes under the selected one too, written when you click "with the notes under it". With it on, a deleted child is listed under its old parent |
 | `context_section_rows` | `{}` | region id → 1–200, or 0 for all | how many rows each bounded CONTEXT section shows, keyed by region id such as `context.backlinks`. A section with no entry shows 5; its header's right-click menu offers 5, 10, 20 and all |
 | `svg_origins` | `{}` | — | for each SVG attached from this machine, the folder it came from, so the CONTEXT column's "copy its pictures" row can find the files again. Keyed by notebook path, note id and file name; meaningful on this machine only |
 | `key_overrides` | absent | — | your own key bindings: each entry is `"<mode>:<chord>"` and the action it runs, and an empty action unbinds the chord in that mode. Absent until you change a key |

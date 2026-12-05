@@ -1,0 +1,5 @@
+# Frame 5: the 10:31 entry clicked. The reading view shows that version,
+# read only, under the band, and the entry is highlighted.
+context_side history
+history_band Welcome at 10:31 today, read only
+history [x] with the notes under it ; TODAY ; 10:42 Welcome edited / +1 line [Roll back] ; 10:31 Welcome edited /  [Roll back]

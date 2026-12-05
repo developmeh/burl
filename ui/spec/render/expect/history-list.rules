@@ -1,0 +1,9 @@
+# Plan 285 HV2, REVIEW 2138 frame 1: HISTORY beside Welcome, with the
+# notes under it. Two days, an agent's save, a child's rename, and a
+# child moved away and back. A move has no Roll back: it changed no line.
+# The first saves and the rename have no earlier logged version to
+# count against (the seed writes no log), so their second line is empty
+# or bare.
+context_side history
+history [x] with the notes under it ; TODAY ; 10:42 Welcome edited / +2 lines -- claude [Roll back] ; 10:31 Welcome edited /  [Roll back] ; 10:05 "Get going" / renamed [Roll back] ; YESTERDAY ; 17:20 "Examples" moved here / from the top ; 17:02 "Examples" moved / from Welcome
+history_band none

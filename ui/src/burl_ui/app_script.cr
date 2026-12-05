@@ -579,6 +579,7 @@ module Burl
         return true if run_filter_step?(step)
         return true if run_settings_step?(step)
         return true if run_decoration_step?(step)
+        return true if run_history_step?(step)
         if step.starts_with?(HELD_UPGRADE_FAILS_STEP)
           arm_held_upgrade_fault!(step[HELD_UPGRADE_FAILS_STEP.size..])
           return true

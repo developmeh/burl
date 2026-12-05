@@ -1010,6 +1010,14 @@ module Burl
       # doing and writes down, not a row anybody types a number into.
       property context_pane_width : Int32 = DEFAULT_CONTEXT_PANE_W
 
+      # Which side the CONTEXT column shows, its header's `CONTEXT |
+      # HISTORY` switch (plan 285 HV2, REVIEW 2138 item 1), and whether
+      # HISTORY's list holds the notes under the selected one (item 4,
+      # on by default). Remembered for the column's width's reason. The
+      # sides are in settings_history.cr.
+      property context_side : String = CONTEXT_SIDE_CONTEXT
+      property history_with_children : Bool = true
+
       # #494's per-section row bounds, keyed by region id.
       #
       # Sparse on purpose: a section the reader has never configured has
@@ -1153,6 +1161,7 @@ module Burl
         set_ground_contrast!(@ground_contrast)
         set_image_scale_percent!(@image_scale_percent)
         set_context_pane_width!(@context_pane_width)
+        set_context_side!(@context_side)
       end
 
       protected def remember_loaded! : Nil
@@ -1878,3 +1887,4 @@ end
 require "./settings_lock"
 require "./settings_animation"
 require "./settings_ground_contrast"
+require "./settings_history"

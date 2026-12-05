@@ -158,7 +158,7 @@ module Burl
       # arrows, then the reading view's remark triangles and cards. One call
       # there, so that method's branch count does not grow.
       def reading_body_chrome_press!(px : Int32, py : Int32) : Bool
-        conflict_notice_press!(px, py) || reading_remark_press!(px, py)
+        conflict_notice_press!(px, py) || history_band_press!(px, py) || reading_remark_press!(px, py)
       end
 
       # The arrow under the pointer, as placed last frame, for the press

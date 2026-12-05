@@ -23,3 +23,4 @@ region panel.notices.border 749 17 1 396
 # panel.notices.rule: the one rule under the panel's title. Named here because
 # the edge spec found it promised and asserted by no scenario.
 region panel.notices.rule 50 54 700 1
+covered_by_design context.switch panel.notices 1
