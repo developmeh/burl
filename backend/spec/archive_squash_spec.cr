@@ -40,6 +40,7 @@ describe "#538: archiving squashes a note's unpinned history" do
         # DELETE, because "a file whose checkpoints have thinned" is a
         # state this app reaches on its own.
         db.merkle.prune_checkpoints!(0, 0, 0)
+        release_note_log!(db)
 
         db.db.exec "VACUUM"
         pages_before = db.db.scalar("PRAGMA page_count").as(Int64)

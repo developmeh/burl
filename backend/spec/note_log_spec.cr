@@ -4,13 +4,16 @@ require "./spec_helper"
 # this machine's own writers make, outside the hash, a root for garbage
 # collection, read by Restore, and left out of every copy of the file.
 
-# "Parent" with a child, and "Other", in a fresh notebook.
+# "Parent" with a child, and "Other", in a fresh notebook, with the log
+# their three `create` rows wrote emptied, so an example sees only its
+# own rows.
 private def nl_world(&)
   with_test_db do |db|
     notes = Burl::Notes.new(db.db)
     parent = notes.create(nil, "Parent", "body")
     child = notes.create(parent.id, "Child", "body")
     other = notes.create(nil, "Other", "body")
+    db.db.exec "DELETE FROM note_log"
     yield db, notes, parent, child, other
   end
 end
@@ -121,6 +124,82 @@ describe Burl::NoteLog do
     nl_world do |db, notes, parent, child, _other|
       Burl::Deleted.trash!(notes, child.id)
       db.db.exec "DELETE FROM merkle_roots WHERE kind = 'history'"
+      Burl::Deleted.old_place(notes, child.stable_id).should be_nil
+
+      restored = Burl::Deleted.restore!(notes, child.id)
+      restored.parent_id.should eq(parent.id)
+      notes.find(child.id).not_nil!.sort_key.should eq(child.sort_key)
+    end
+  end
+
+  it "logs a create, and a save for each body write that changes the note (HV1)" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Saved", "one")
+      created = nl_hash(db, note.id)
+      notes.set_body(note.id, "one")
+      notes.set_body(note.id, "two")
+      two = nl_hash(db, note.id)
+      notes.append_body(note.id, "three")
+      three = nl_hash(db, note.id)
+      notes.set_body_lines(note.id, [{nil, "four"}] of {String?, String})
+      four = nl_hash(db, note.id)
+      nl_rows(db).should eq([
+        {note.stable_id, "create", created, nil, nil},
+        {note.stable_id, "save", two, nil, nil},
+        {note.stable_id, "save", three, nil, nil},
+        {note.stable_id, "save", four, nil, nil},
+      ])
+    end
+  end
+
+  it "thins versions past 30 days to each note's last of each day, in the zone it is given (HV1)" do
+    nl_world do |db, _notes, parent, _child, other|
+      zone = Time::Location.fixed("spec", -5 * 3600)
+      now = Time.utc(2026, 12, 4, 12, 0, 0)
+      day = Time.local(2026, 10, 20, location: zone)
+      rows = [
+        {parent.stable_id, day + 9.hours, 1},               # not that day's last: cleared
+        {parent.stable_id, day + 23.hours + 30.minutes, 2}, # that day's last, 04:30 UTC the next day
+        {parent.stable_id, day + 1.day + 8.hours, 3},       # the next local day's only row
+        {other.stable_id, day + 10.hours, 4},               # another note's own day
+        {parent.stable_id, now - 2.days, 5},                # inside 30 days: every save is kept
+        {parent.stable_id, now - 2.days + 1.minute, 6},
+      ]
+      rows.each do |(note, at, n)|
+        db.db.exec "INSERT INTO note_log (at, note, kind, version) VALUES (?, ?, 'save', ?)",
+          at.to_utc.to_s("%Y-%m-%dT%H:%M:%S.%LZ"), note, Bytes.new(32, n.to_u8)
+      end
+      db.merkle.prune_history!(100, 365, now: now, location: zone)
+      kept = db.db.query_all("SELECT version FROM note_log ORDER BY seq", as: Bytes?).map { |v| v.try(&.[0].to_i) }
+      kept.should eq([nil, 2, 3, 4, 5, 6])
+      db.db.scalar("SELECT count(*) FROM note_log").should eq(6)
+    end
+  end
+
+  it "keeps no version of a note removed without a purge, such as an undone create (HV1)" do
+    nl_world do |db, notes, parent, child, other|
+      notes.set_body(parent.id, "saved")
+      notes.set_body(child.id, "saved")
+      notes.set_body(other.id, "saved")
+      notes.delete(parent.id)
+      nl_rows(db).map { |r| {r[0], r[2].nil?} }.should eq([
+        {parent.stable_id, true},
+        {child.stable_id, true},
+        {other.stable_id, false},
+      ])
+    end
+  end
+
+  it "restores a thinned delete to its old place once the history point is gone (HV1)" do
+    nl_world do |db, notes, parent, child, _other|
+      Burl::Deleted.trash!(notes, child.id)
+      noon = Time.utc.at_beginning_of_day - 40.days + 12.hours
+      db.db.exec "UPDATE note_log SET at = ?", noon.to_s("%Y-%m-%dT%H:%M:%S.%LZ")
+      db.db.exec "INSERT INTO note_log (at, note, kind, version) VALUES (?, ?, 'save', ?)",
+        (noon + 1.hour).to_s("%Y-%m-%dT%H:%M:%S.%LZ"), child.stable_id, Burl::Merkle.bin(nl_hash(db, child.id))
+      db.merkle.prune_history!(0, 0, location: Time::Location::UTC)
+      nl_rows(db).first.should eq({child.stable_id, "delete", nil, parent.stable_id, child.sort_key})
       Burl::Deleted.old_place(notes, child.stable_id).should be_nil
 
       restored = Burl::Deleted.restore!(notes, child.id)

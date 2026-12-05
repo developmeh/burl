@@ -39,6 +39,7 @@ private def bloat!(db : Burl::Database) : Nil
     db.save
   end
   db.db.exec("DELETE FROM merkle_roots WHERE kind IN ('checkpoint', 'history')")
+  release_note_log!(db)
   db.save
 end
 

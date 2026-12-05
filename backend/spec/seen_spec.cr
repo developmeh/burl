@@ -416,6 +416,7 @@ describe "Burl::Seen#changes when compaction frees the version last looked at (A
       held.call.should eq 1                   # the premise: the version is an object...
       seen.changes(note.id).should_not be_nil # ...and answers before the compaction
 
+      release_note_log!(db)
       db.compact!(history_keep: 0, history_max_age_days: 0, checkpoint_dense_hours: 0)
       held.call.should eq 0 # the premise: it really was freed
       seen.changes(note.id).should be_nil
@@ -516,6 +517,7 @@ describe "Burl::Seen::Memo" do
         SELECT strftime('%Y-%m-%dT%H:%M:%fZ', MAX(created_at), '+0.001 seconds')
         FROM merkle_roots WHERE kind = 'checkpoint'
         SQL
+      release_note_log!(db)
       db.compact!(history_keep: 0, history_max_age_days: 0, checkpoint_dense_hours: 0, checkpoint_now: after)
       db.db.scalar("SELECT COUNT(*) FROM objects WHERE hash = ?", looked).should eq 0 # the premise
       seen.changes(note.id).should_not be_nil

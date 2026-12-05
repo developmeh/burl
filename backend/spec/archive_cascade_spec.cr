@@ -89,6 +89,7 @@ describe "#564: archiving a folder archives its subtree" do
           10.times { |i| blocks.set_text(line, "#{n.title}, take #{i} " + "x" * 200) }
         end
         db.merkle.prune_checkpoints!(0, 0, 0)
+        release_note_log!(db)
 
         before = {folder, child, grandchild, sibling}.map { |n| db.merkle.note_object_hashes(n.stable_id) }
         # The positive control, per note.

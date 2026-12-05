@@ -101,6 +101,9 @@ describe Burl::Fork do
           block_sid(fork, "Plan", 0).should eq(block_sid(home, "Plan", 0))
           note_titled(fork, "Plan").body.should eq(note_titled(home, "Plan").body)
           fork.merkle.consistent?.should be_true
+          # ADR-0067: a copy starts with an empty log, the linked folder's
+          # `create` row included (HV1).
+          fork.db.scalar("SELECT count(*) FROM note_log").should eq(0)
         end
       end
     end

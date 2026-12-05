@@ -35,6 +35,7 @@ describe "Burl::Archive's squash over deltas (ADR-0063)" do
       note = notes.create(nil, "Alpha", body: (1..60).map { |i| "line #{i}" }.join('\n'))
       10.times { |i| notes.append_body(note.id, "more #{i}") }
       db.merkle.prune_checkpoints!(0, 0, 0)
+      release_note_log!(db)
       live = db.db.query_one("SELECT hash FROM note_hashes WHERE note_id = ?", note.id, as: Bytes)
       # The fixture fired: the note's live version is a delta.
       db.db.scalar("SELECT count(*) FROM object_edges WHERE parent_hash = ? AND seq = -1", live).as(Int64).should eq(1)
