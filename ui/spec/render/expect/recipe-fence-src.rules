@@ -7,9 +7,9 @@ row 0 title Inbox cleanup
 format markdown
 # The seed fired: the body is the seed's. An assertion on the marks
 # alone once passed vacuously, when an UPDATE of a body missed.
-body_text Screenshots pile up in the Inbox.\n\n```recipe\nArchive [[Nowhere]]\n```
+body_text Screenshots pile up in the Inbox.\n\n```recipe\nRename [[Nowhere]] to "Done"\n```
 recipe_lint_count 1
-recipe_lint 4:8-19 No note is titled "Nowhere".
+recipe_lint 4:7-18 No note is titled "Nowhere".
 recipe_reason_rows 1
 # Plan 430, VERBLINKS (ruling C): the fence's [[Nowhere]] is left out of
 # LINKS OUT. The editing view draws a fence's text as code, so the link is

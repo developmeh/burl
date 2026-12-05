@@ -50,6 +50,9 @@ module Burl
         property started : String = ""
         property undo_tag : String? = nil
         property undone : Bool = false
+        # Whether this run, once finished, has been recorded in its
+        # recipe's history as a run by hand (plan 430 backlog (h)).
+        property recorded : Bool = false
         # The acceptance hash of the text this run was planned from (F5),
         # and of every verb note it reaches (slice 4a): links resolved to
         # note identity, so a link the run itself bound (a rename binds the
@@ -490,6 +493,7 @@ module Burl
       private def recipe_after_steps!(state : RecipeRunState) : Nil
         reload_from_disk!
         run = state.run || return
+        record_by_hand!(state, run)
         return unless run.wrote? && state.undo_tag.nil?
         @recipe_run_serial += 1
         tag = "recipe-run-#{@recipe_run_serial}"
@@ -497,6 +501,20 @@ module Burl
         @ctl.push_run(tag,
           undo_it: -> { run.undo!; state.undone = true; reload_from_disk!; nil },
           redo_it: -> { raise Burl::Verbs::Refused.new("A run is not redone: run the recipe again."); nil })
+      end
+
+      # A finished run by hand of a recipe with a `Schedule:` line goes in
+      # its history, once, so a second run in a day that undoes the first
+      # can be told (REVIEW 2195, Paul's answer A). A recipe with no
+      # schedule records nothing.
+      private def record_by_hand!(state : RecipeRunState, run : Burl::Recipe::Run) : Nil
+        return if state.recorded || !run.finished?
+        state.recorded = true
+        id = @body_note_id || return
+        note = @notes.find(id) || return
+        acceptance = Burl::Recipe::Acceptance.new(@db.db, @notes)
+        Burl::Recipe::Schedule.record_by_hand(@notes, acceptance, Burl::Recipe::Schedule::TableRunLog.new(@db.db),
+          note, run, schedule_now)
       end
 
       # Leaving a note: an open panel over a paused run closes and the run

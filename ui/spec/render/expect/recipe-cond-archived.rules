@@ -1,0 +1,10 @@
+# Plan 430 RL6 backlog (1), frame rlc-04b (REVIEW 2192 item 2B): Old inbox
+# is archived. The condition carries an information mark, drawn gray with
+# no underline, and it is no problem: the bar reads as an unaccepted
+# recipe's, so the recipe can be accepted and run.
+mode Tree
+row 0 title Date the inbox
+recipe_lint_count 1
+recipe_lint 2:10-23 Old inbox is archived.
+recipe_reason_rows 1
+recipe_run_bar  | preview, step through (dimmed), run (dimmed), read and accept | not accepted

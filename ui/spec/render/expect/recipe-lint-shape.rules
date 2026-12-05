@@ -8,7 +8,7 @@ selected 0
 row 0 title Tidy the inbox
 format recipe
 # The seed fired: the body is the seed's.
-body_text Recipe: Tidy the inbox\n  Doc: Files the inbox.\n  Archive [[Second root note]]\nRename [[Second root note]] to "Old"\n  Schedule: a day starts\n    Archive [[Second root note]]
+body_text Recipe: Tidy the inbox\n  Doc: Files the inbox.\n  Rename [[Second root note]] to "Done"\nRename [[Second root note]] to "Old"\n  Schedule: a day starts\n    Rename [[Second root note]] to "Done"
 recipe_lint_count 3
 recipe_lint 4:0-1 Indent this line under its header, like the other lines of its block
 recipe_lint 5:2-12 Move this Schedule line up, under Recipe: and above the first step

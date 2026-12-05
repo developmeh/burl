@@ -1,0 +1,9 @@
+# Plan 430 RL6 backlog (1), frame rlc-05a (REVIEW 2192 item 3A): a link
+# names a note in its own notebook (ADR-0059), so Garden from another
+# notebook is marked as a typo is.
+mode Tree
+row 0 title Date the inbox
+recipe_lint_count 1
+recipe_lint 2:10-20 No note is titled "Garden".
+recipe_reason_rows 1
+recipe_run_bar  | preview, step through, run | 1 problem

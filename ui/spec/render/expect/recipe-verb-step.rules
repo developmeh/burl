@@ -8,5 +8,5 @@ selected 0
 row 0 title Tidy the inbox
 recipe_run_status done
 recipe_run_marks 2:ok,3:ok
-recipe_run_line + archive Inbox 2026-08-23
-recipe_run_line + archive Old
+recipe_run_line + rename Inbox 2026-08-23 to Done
+recipe_run_line + rename Old to Done

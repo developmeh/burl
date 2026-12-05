@@ -9,9 +9,9 @@ recipe_run_panel steps
 recipe_run_bar step through | step, step out, continue, stop | step 2 of 4  .  real run, paused
 recipe_run_step 0 ok  line 2  Rename  written
 recipe_run_step 1 ..  line 3  Archive both
-recipe_run_step 2     ok  its line 5  Archive  written
-recipe_run_step 3     >  its line 6  Archive
+recipe_run_step 2     ok  its line 5  Rename  written
+recipe_run_step 3     >  its line 6  Rename
 recipe_run_step 4     line 4  Rename  not run
 recipe_run_line INSIDE  Archive both, called from line 3
-recipe_run_line its line 6: Archive b
+recipe_run_line its line 6: Rename b to "Done"
 recipe_run_line BINDINGS in Archive both, after its line 5

@@ -9,8 +9,9 @@ module BurlRecipe
       getter records : Array(Record)
       getter bindings : Hash(String, Value)
       getter call : Record?
+      getter kinds : Hash(String, Kind)
 
-      def initialize(@records, @bindings, @call)
+      def initialize(@records, @bindings, @call, @kinds = {} of String => Kind)
       end
 
       def next_record : Record?
@@ -129,6 +130,7 @@ module BurlRecipe
       top = @frames.first
       @frames = [top]
       @bindings = top.bindings
+      @kinds = top.kinds
       @status = Status::Stopped
     end
 
@@ -174,8 +176,10 @@ module BurlRecipe
     # call, when a value it is given cannot be read.
     private def enter(record : Record) : Bool
       scope = frame_bindings(record.step)
-      @frames << Frame.new(record.children, scope, record)
+      kinds = frame_kinds(record.step)
+      @frames << Frame.new(record.children, scope, record, kinds)
       @bindings = scope
+      @kinds = kinds
       true
     rescue ex : Refused | PathMissing
       fail(record, ex.message || "refused")
@@ -188,10 +192,12 @@ module BurlRecipe
     private def leave : Nil
       frame = @frames.pop
       @bindings = @frames.last.bindings
+      @kinds = @frames.last.kinds
       call = frame.call || return
       call.changes = frame.records.flat_map(&.changes)
       call.unpredicted = frame.records.flat_map(&.unpredicted)
       call.bindings = @bindings.dup
+      call.kinds = @kinds.dup
       if failed = frame.records.find(&.outcome.failed?)
         call.outcome = Outcome::Failed
         call.reason = "line #{failed.step.line} of #{call.step.verb_title}: #{failed.reason}"
@@ -217,6 +223,15 @@ module BurlRecipe
         scope[slot.name] = value.is_a?(Attached) ? value.filename : value
       end
       scope
+    end
+
+    # The kinds a verb note's frame starts with: the date words, and each
+    # slot as the verb declares it, so a `{day: date}` given "2026-11-28"
+    # is a date there and not text (plan 430 backlog (v)).
+    private def frame_kinds(step : Step) : Hash(String, Kind)
+      kinds = date_kinds
+      step.slots.each { |slot, _| kinds[slot.name] = slot.kind }
+      kinds
     end
 
     private def execute_leaf(record : Record) : Nil
@@ -248,8 +263,10 @@ module BurlRecipe
       record.outcome = Outcome::Read
       if name = step.bind
         @bindings[name] = value
+        step.signature.result.try { |kind| @kinds[name] = kind }
       end
       record.bindings = @bindings.dup
+      record.kinds = @kinds.dup
     rescue ex : Refused | PathMissing
       fail(record, ex.message || "refused")
     end
@@ -258,14 +275,19 @@ module BurlRecipe
       record.outcome = Outcome::Failed
       record.reason = reason
       record.bindings = @bindings.dup
+      record.kinds = @kinds.dup
     end
 
     private def bind(record : Record, step : Step, args : JSON::Any, note : Int64?) : Nil
-      if (name = step.bind) && step.signature.result
+      if (name = step.bind) && (kind = step.signature.result)
         value = result_value(step, args, note)
-        @bindings[name] = value if value
+        if value
+          @bindings[name] = value
+          @kinds[name] = kind
+        end
       end
       record.bindings = @bindings.dup
+      record.kinds = @kinds.dup
     end
   end
 end

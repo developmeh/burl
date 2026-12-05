@@ -2,6 +2,6 @@
 mode Tree
 selected 0
 row 0 title Tidy the inbox
-body_text Recipe: Tidy the inbox\n  Schedule: every day at 07:00\n  Rename [[Inbox]] to "Inbox {today}" as box\n  Archive box\n  Archive "Old > {yesterday}"
+body_text Recipe: Tidy the inbox\n  Schedule: every day at 07:00\n  Rename [[Inbox]] to "Inbox {today}" as box\n  Rename box to "Done"\n  Rename "Old > {yesterday}" to "Done"
 recipe_run_bar  | preview, step through, run | ran 09:12, due 07:00 - next Mon 07:00
 recipe_run_panel none

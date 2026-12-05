@@ -1,0 +1,8 @@
+# Plan 430 RL6 backlog (1), frame rlc-06 (REVIEW 2192): a link with {today}
+# in it names a different note each day, so the linter leaves it to the
+# run, and nothing is marked.
+mode Tree
+row 0 title Date the inbox
+recipe_lint_count 0
+recipe_reason_rows 0
+recipe_run_bar  | preview, step through (dimmed), run (dimmed), read and accept | not accepted

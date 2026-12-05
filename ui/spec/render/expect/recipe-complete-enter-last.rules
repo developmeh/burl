@@ -2,6 +2,6 @@
 # slot with nothing offered keeps what was typed, finishes the step, and is
 # the editor's newline too, so one Enter ends the line.
 mode EditBody
-body_text Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Rename today_note to "Done"\n
+body_text Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Rename [[Second root note]] to "Done" as today_note\n  Rename today_note to "Done"\n
 recipe_complete_open false
 footer_save unsaved - autosave in 2s

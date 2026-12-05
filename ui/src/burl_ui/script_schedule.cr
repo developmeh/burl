@@ -1,3 +1,5 @@
+require "./script_steps"
+
 module Burl
   module UI
     # A step `frame:<n>` in `BURL_UI_SCRIPT` defers the rest of the script
@@ -19,7 +21,7 @@ module Burl
       def self.parse(script : String) : ScriptSchedule
         head = [] of String
         later = [] of {Int32, Array(String)}
-        script.split(',').each do |raw|
+        ScriptSteps.split(script).each do |raw|
           step = raw.strip
           if step.starts_with?("frame:")
             at = step[6..].to_i?

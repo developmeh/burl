@@ -20,6 +20,10 @@ module BurlRecipe
     # names it. A verb note at the top level has none.
     getter places : Hash(Int64, String)
 
+    # Every archived note's id. A condition that names one is marked, in
+    # gray, while its recipe still runs (REVIEW 2192 item 2).
+    getter archived : Set(Int64)
+
     # Verb note `id`'s text as the vocabulary read it, or nil for a note
     # that is not a verb note here. A run plans a call from it.
     def body(id : Int64) : String?
@@ -30,7 +34,7 @@ module BurlRecipe
     # a link into the note it names; `built_ins` is burl's own steps, as
     # the host lists them.
     def initialize(verb_bodies : Array({Int64, String, String}), @resolve, built_ins : Array(Signature),
-                   @places = {} of Int64 => String)
+                   @places = {} of Int64 => String, @archived = Set(Int64).new)
       # The steps that read tasks are the language's own, so every host has
       # them (plan 430, RL5).
       built_ins += TaskSets.signatures.reject { |s| built_ins.any?(&.name.== s.name) }

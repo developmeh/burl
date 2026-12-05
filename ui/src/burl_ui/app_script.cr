@@ -1,6 +1,7 @@
 require "./app"
 require "./app_verbs"
 require "./app_script_decorations"
+require "./script_steps"
 
 module Burl
   module UI
@@ -20,9 +21,10 @@ module Burl
     # `right-click:x:y`, `add-cursor:x:y`, `select:`, `drag:`,
     # `drag-hover:`, `tree-press:`, `tree-move:`, `tree-release:`,
     # `split-drag:`, `context-split-drag:`, `divider-gesture:`, `type:`,
-    # `clipboard:`, `wait:`, `attach:`, `remove-attachment:` -- each of
-    # which calls the same handler a real mouse or keyboard would
-    # reach.
+    # `clipboard:`, `wait:`, `attach:`, `remove-attachment:`,
+    # `recipe-complete-click:` -- each of which calls the same handler a
+    # real mouse or keyboard would reach. A comma inside a step is written
+    # `\,` (`ScriptSteps`).
     #
     # **This is file organisation, not encapsulation.** Crystal's
     # reopened classes share private methods per *type*, not per file
@@ -61,8 +63,8 @@ module Burl
       end
 
       private def run_script_steps(script : String) : Nil
-        script.split(',').each_with_index do |step, index|
-          step = step.strip
+        ScriptSteps.split(script).each_with_index do |step, index|
+          step = ScriptSteps.unescape(step.strip)
           next if step.empty?
           # D1: the frame's Decorate invariant, which `#update` asserts last,
           # asserted here for the step before -- or a scripted exit by link
@@ -679,6 +681,13 @@ module Burl
           # answers the bind panel, exactly as a real press does through
           # `#update_decorate`; it never reaches `#handle_click`'s arms.
           scripted_click(x_s.to_i, y_s.to_i)
+        elsif step.starts_with?("recipe-complete-click:")
+          # "recipe-complete-click:x:y" -- a press on the recipe completer's
+          # list, which `click:` does not reach: the list is hit-tested
+          # against the box as last drawn (plan 430 backlog (k)), so this
+          # goes after `frame:<n>`, and a press on no row raises.
+          x_s, y_s = step.lchop("recipe-complete-click:").split(':')
+          recipe_scripted_click!(x_s.to_i, y_s.to_i)
         elsif step.starts_with?("guidance-press:")
           # "guidance-press:x:y" -- a press while the guidance box is
           # being edited, through `#guidance_editor_press?` as a real

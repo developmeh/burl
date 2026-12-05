@@ -1,0 +1,10 @@
+# Plan 430 backlog (k): the list of recipe-complete-many, drawn, then a
+# press on its third row, Remind me, with the step that hit-tests it as a
+# real press does, and Enter on the slot's first offer. Predicted: Remind
+# me is written where "Re" was and its date slot filled, so the list
+# closes. Enter alone would have taken the first row, Record weekly
+# numbers. (The rules reader strips a trailing space, so the slot is
+# filled to give the line an end it can spell.)
+mode EditBody
+body_text Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Rename [[Second root note]] to "Done" as today_note\n  Remind me "{today}"
+recipe_complete_open false

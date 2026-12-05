@@ -34,19 +34,52 @@ module Burl
       # as the stable id of the note it resolves to, or its own text when it
       # resolves to nothing. A body with no example is hashed as written, as
       # 1.80.2 hashed it.
+      #
+      # A link in a `Doc:` line is written as its words, its hidden id left
+      # out (plan 430 backlog (o); Paul, 2026-12-05: "Read a Doc line's
+      # links as their words"). A Doc line does nothing, so a note it names
+      # being made, or renamed to that title and bound, does not take the
+      # acceptance back; editing its words still does. A recipe accepted
+      # before this whose Doc line linked a note asks once to be accepted
+      # again.
       def hash_of(body : String) : String
         body = BurlRecipe::Accept.text(body)
+        docs = Acceptance.doc_spans(body)
         resolved = String.build do |io|
           at = 0
           WikiLinks.extract(body).each do |ref|
             io << body[at...ref.start]
-            stable = @notes.resolve_ref(ref).try { |id| @notes.find(id).try(&.stable_id) }
-            io << (stable ? "[[##{stable}]]" : body[ref.start, ref.size])
+            if docs.any? { |span| span.includes?(ref.start) }
+              io << Acceptance.words(body, ref)
+            else
+              stable = @notes.resolve_ref(ref).try { |id| @notes.find(id).try(&.stable_id) }
+              io << (stable ? "[[##{stable}]]" : body[ref.start, ref.size])
+            end
             at = ref.start + ref.size
           end
           io << body[at..]
         end
         Digest::SHA256.hexdigest(resolved)
+      end
+
+      # Each `Doc:` line of `body`, as the range of its characters.
+      def self.doc_spans(body : String) : Array(Range(Int32, Int32))
+        spans = [] of Range(Int32, Int32)
+        at = 0
+        body.split('\n').each do |line|
+          spans << (at...(at + line.size)) if line.lstrip.starts_with?("Doc:")
+          at += line.size + 1
+        end
+        spans
+      end
+
+      # A link as its words: as written, with a bound link's `::<id>` left
+      # out, so binding it changes nothing.
+      def self.words(body : String, ref : WikiLinks::Ref) : String
+        whole = body[ref.start, ref.size]
+        return whole unless ref.id
+        from = ref.id_at - ref.start
+        whole[0, from] + whole[(from + WikiLinks::ID_SUFFIX_SIZE)..]
       end
 
       # Whether the recipe's text, and every verb note it reaches as it

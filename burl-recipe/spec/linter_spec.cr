@@ -10,10 +10,18 @@ end
 
 private TITLES = {"Inbox" => 10_i64, "Old" => 11_i64, "Shots" => 12_i64}
 
+# Every mark but the archive note, which these examples meet only because
+# Archive is a handy built-in; "notes a step that archives" below checks
+# it (plan 430 backlog (h)).
 private def lint(body : String, verbs = [] of {Int64, String, String}, id : Int64? = 1_i64) : Array({Int32, String})
+  lint_all(body, verbs, id).reject { |p| p.info && p.message.ends_with?("its version history is not kept.") }
+    .map { |p| {p.line, p.message} }
+end
+
+private def lint_all(body : String, verbs = [] of {Int64, String, String}, id : Int64? = 1_i64) : Array(BurlRecipe::Problem)
   resolve = ->(ref : BurlMd::WikiLinks::Ref) { TITLES[ref.target]? }
   vocabulary = BurlRecipe::Vocabulary.new(verbs, resolve, lint_built_ins)
-  BurlRecipe::Linter.new(body, vocabulary, BurlRecipe::Graph.new(vocabulary), id, title: "This note").run.map { |p| {p.line, p.message} }
+  BurlRecipe::Linter.new(body, vocabulary, BurlRecipe::Graph.new(vocabulary), id, title: "This note").run
 end
 
 private PUBLIC_ARCHIVE_BOTH = {
@@ -22,6 +30,18 @@ private PUBLIC_ARCHIVE_BOTH = {
 }
 
 describe BurlRecipe::Linter do
+  # Plan 430 backlog (h), REVIEW 2194 A: an information mark on a step
+  # that archives, and on a call to a verb note that does; never a
+  # problem. Predicted before the change: no marks.
+  it "notes a step that archives, and a call to a verb note that archives" do
+    lint_all("Recipe: R\n  Archive [[Inbox]]").map { |p| {p.line, p.start, p.stop, p.message, p.info} }
+      .should eq [{2, 2, 19, BurlRecipe::Linter::ARCHIVE_NOTE, true}]
+    lint_all("Recipe: R\n  Archive both [[Inbox]] and [[Old]]", [PUBLIC_ARCHIVE_BOTH])
+      .map { |p| {p.message, p.info} }
+      .should eq [{"Archive both archives a note, which cannot be fully undone: its version history is not kept.", true}]
+    lint_all("Recipe: R\n  Rename [[Inbox]] to \"x\"").should be_empty
+  end
+
   it "passes a recipe whose steps read as built-ins" do
     lint("Recipe: R\n  Rename [[Inbox]] to \"Inbox {today}\" as box\n  Archive box").should be_empty
   end
@@ -39,6 +59,7 @@ describe BurlRecipe::Linter do
     resolve = ->(ref : BurlMd::WikiLinks::Ref) { TITLES[ref.target]? }
     vocabulary = BurlRecipe::Vocabulary.new([PUBLIC_ARCHIVE_BOTH], resolve, lint_built_ins, {20_i64 => "Verbs"})
     marks = BurlRecipe::Linter.new(body, vocabulary, BurlRecipe::Graph.new(vocabulary), 1_i64).run
+      .reject { |m| m.message == BurlRecipe::Linter::ARCHIVE_NOTE }
     marks.map { |m| {m.message, m.info} }.should eq [{"This note's own Archive both is used here, in place of Archive both under Verbs", true}]
   end
 

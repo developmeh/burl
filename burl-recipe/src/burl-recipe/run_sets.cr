@@ -109,6 +109,7 @@ module BurlRecipe
       record.unpredicted = items.flat_map(&.unpredicted).uniq!
       record.outcome = items.any?(&.done) ? Outcome::Written : Outcome::AlreadyDone
       record.bindings = @bindings.dup
+      record.kinds = @kinds.dup
     end
   end
 end
