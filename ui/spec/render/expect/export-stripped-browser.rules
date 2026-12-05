@@ -39,7 +39,7 @@ hint copies the notebook without attachment bytes, not a backup; 1 shortcut stay
 # not opened, closed or written anything yet.
 rows 2
 selected 0
-footer_file scenario.burl - 474.1 KB - 6 notes
+footer_file scenario.burl - 490.1 KB - 6 notes
 
 # The file browser panel is a modal drawn over the panes, so it covers part of
 # the context column's vertical rule (`App#host_panel_bounds`, app_kit.cr).

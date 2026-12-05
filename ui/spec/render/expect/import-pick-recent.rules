@@ -5,7 +5,7 @@
 mode ImportPick
 overlay panel.import_pick 160 65 480 300
 region panel.import_pick 159 64 482 302
-footer_file scenario.burl - 474.1 KB - 6 notes
+footer_file scenario.burl - 490.1 KB - 6 notes
 footer_save saved 14:32
 
 # The panel's border as a region (#250, ADR-0024 §10 D2): the ring

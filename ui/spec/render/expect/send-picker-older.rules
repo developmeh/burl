@@ -11,7 +11,7 @@ send_line 0 1 shared root: this fork came from this host
 send_line 1 host
 send_line 2 SHA256:q2Vb3sX0nYk8cF1mR7tLwZp4hJ6dUe9AiGoK5vNs2Hc
 send_line 3 (pinned)
-send_line 4 sends scenario.burl, 474.1 KB to "notes on nixos (ab12)"
+send_line 4 sends scenario.burl, 490.1 KB to "notes on nixos (ab12)"
 send_error none
 disc_address http://192.168.1.40:7373
 disc_row 1 look selected
