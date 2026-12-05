@@ -56,6 +56,75 @@ module Burl
       end
     end
 
+    # Clears `version` on every row of note `id` and every note under it,
+    # just before `Notes#delete` removes them (HV1). Deleted.purge! adds
+    # its `purge` rows after; any other removal, such as undoing a
+    # create, writes no row, but leaves no bytes pinned either.
+    # Otherwise a removed note's `create` row would keep one version a
+    # day past thinning, for good.
+    def self.forget_subtree!(conn : DB::Connection, id : Int64) : Nil
+      conn.exec <<-SQL, id
+        UPDATE note_log SET version = NULL
+         WHERE version IS NOT NULL AND note IN (
+           WITH RECURSIVE sub(id) AS (
+             SELECT ? UNION ALL SELECT n.id FROM notes n JOIN sub ON n.parent_id = sub.id)
+           SELECT stable_id FROM notes WHERE id IN (SELECT id FROM sub))
+        SQL
+    end
+
+    # Note `id`'s current hash on `conn`, or nil for a note not hashed
+    # yet. `Notes#publishing` reads it either side of a body write, so a
+    # write that changed nothing logs no `save`.
+    def self.version_of(conn : DB::Connection, id : Int64) : Bytes?
+      conn.query_one?("SELECT hash FROM note_hashes WHERE note_id = ?", id, as: Bytes)
+    end
+
+    # How long every logged version is kept before `.thin!` keeps one a
+    # day (Paul, REVIEW 2082 Q3: "Every save for 30 days, then one a day").
+    KEEP_EVERY_DAYS = 30
+
+    # Thins the log as Paul ruled (REVIEW 2082 Q3, HV1): every row younger
+    # than `KEEP_EVERY_DAYS` keeps its version; past that, a note keeps
+    # the version of its last row of each calendar day in `location`, and
+    # its other rows of that day keep the row with `version` NULL. Every
+    # kind is thinned alike, so a day keeps the note as it stood when the
+    # day ended, whether a save, a rename, a move or a delete left it so.
+    # A row keeps `from_parent` and `from_sort_key`, so Restore still
+    # finds a thinned `delete`'s old place. Returns how many versions it
+    # cleared.
+    #
+    # The day is the machine's local calendar day at thinning time
+    # (`Time::Location.load_local` in production, read on every run), not
+    # UTC's: "one a day" is the person's day. A zone that changes between
+    # two thinnings can leave two versions on a day thinned under each,
+    # never none.
+    #
+    # Rows already cleared are not read again, so each run reads the rows
+    # that crossed the cutoff since the last one, plus each note's one
+    # survivor per day before them.
+    def self.thin!(db : DB::Database | DB::Connection, now : Time, location : Time::Location,
+                   keep_every_days : Int32 = KEEP_EVERY_DAYS) : Int64
+      cutoff = (now - keep_every_days.days).to_utc.to_s("%Y-%m-%dT%H:%M:%S.%LZ")
+      newest = {} of {String, String} => Int64
+      older = [] of Int64
+      db.query(<<-SQL, cutoff) do |rs|
+        SELECT seq, note, at FROM note_log
+         WHERE version IS NOT NULL AND at <= ?
+         ORDER BY seq
+        SQL
+        rs.each do
+          seq, note, at = rs.read(Int64), rs.read(String), rs.read(String)
+          key = {note, Time.parse_rfc3339(at).in(location).to_s("%F")}
+          newest[key]?.try { |kept| older << kept }
+          newest[key] = seq
+        end
+      end
+      older.each_slice(500) do |slice|
+        db.exec "UPDATE note_log SET version = NULL WHERE seq IN (#{slice.join(", ")})"
+      end
+      older.size.to_i64
+    end
+
     # Where the newest `delete` row says `stable_id` was: its parent's
     # `stable_id` (nil for the top of the tree) and its sort key. Nil when
     # no `delete` row names it, such as a delete from before the log.

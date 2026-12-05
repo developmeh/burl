@@ -3045,13 +3045,23 @@ module Burl
     # Drop retention snapshots past policy: keep the newest `keep`, and
     # nothing older than `max_age_days`. Returns how many rows went.
     #
-    # Only `kind = 'history'` is ever touched -- the live root and sync
-    # pins have owners with their own retirement rules. Dropping a row
-    # frees nothing by itself; it makes objects *collectable*, and
-    # `Database#compact!` calls this immediately before `#gc!` so the
-    # two compose the same way `gc!` and `VACUUM` do.
-    def prune_history!(keep : Int32, max_age_days : Int32) : Int64
+    # It also thins the note log in the same window (ADR-0067, HV1:
+    # `NoteLog.thin!`), clearing versions rather than dropping rows, so
+    # the `#gc!` after it frees what only those versions kept. `now` and
+    # `location` are the thinning's clock and calendar, for a spec;
+    # production leaves them as this instant and the zone the machine is
+    # in now, read again on every run (`Time::Location.local` is read once
+    # per process).
+    #
+    # Of `merkle_roots`, only `kind = 'history'` is ever touched -- the
+    # live root and sync pins have owners with their own retirement
+    # rules. Dropping a row frees nothing by itself; it makes objects
+    # *collectable*, and `Database#compact!` calls this immediately
+    # before `#gc!` so the two compose the same way `gc!` and `VACUUM` do.
+    def prune_history!(keep : Int32, max_age_days : Int32, now : Time = Time.utc,
+                       location : Time::Location = Time::Location.load_local) : Int64
       transactional do
+        NoteLog.thin!(@db, now, location)
         @db.exec(<<-SQL, max_age_days, keep).rows_affected
         DELETE FROM merkle_roots
         WHERE kind = 'history'

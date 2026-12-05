@@ -351,8 +351,7 @@ module Burl
         end
 
         unless selection.linked.empty?
-          fork_notes = Notes.new(fork.db)
-          folder = fork_notes.create(nil, LINKED_FOLDER)
+          folder = Notes.new(fork.db).create(nil, LINKED_FOLDER)
           WriteTransaction.open(fork.db) do |conn|
             key = nil.as(String?)
             selection.linked.each do |note|
@@ -381,6 +380,10 @@ module Burl
           end
         end
         keep_times(fork, selection, ids)
+        # ADR-0067: a copy starts with an empty log, and building this one
+        # logged a `create` for its linked folder. Before the rebuild, so
+        # the version that row named is not kept in the fork.
+        WriteTransaction.open(fork.db) { |conn| conn.exec "DELETE FROM note_log" }
 
         root = fork.merkle.rebuild!
         WriteTransaction.open(fork.db) do |conn|

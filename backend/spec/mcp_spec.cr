@@ -2618,7 +2618,7 @@ describe Burl::MCP::Tools do
       end
 
       it "refuses a base the object store no longer holds" do
-        with_tools do |tools, notes|
+        with_tools do |tools, notes, db|
           note = notes.create(nil, "Log", body: "alpha")
           read = JSON.parse(tools.call("burl_note_read", args(%({"id":#{note.id}}))))
           base = read["hash"].as_s
@@ -2630,6 +2630,7 @@ describe Burl::MCP::Tools do
           # names a checkpoint (ADR-0026), so `#gc!` on its own would
           # find the base still pinned and free nothing.
           notes.merkle.prune_checkpoints!(0, 0, 0)
+          release_note_log!(db)
           notes.merkle.gc!
 
           # A refusal, never a quiet fall back to the unmerged write. A

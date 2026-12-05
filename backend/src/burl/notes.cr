@@ -451,14 +451,22 @@ module Burl
     # **And it is where an archived note's body refuses** (plan 285):
     # every body writer comes through here, so one `Body` check covers a
     # write, a task tick and a table cell, and a body writer added later.
-    private def publishing(id : Int64, &)
+    #
+    # `save:` is the body writers' (ADR-0067, HV1): a `save` row for the
+    # note, in this window, when the write changed its hash. A write that
+    # left it as it was, such as a save of an unchanged buffer, logs
+    # nothing. The link binders come through here too and leave it off:
+    # they rewrite ids in a body whose save is already logged.
+    private def publishing(id : Int64, save : Bool = false, &)
       WriteTransaction.open(@db) do |conn|
         guard!(conn, id, ReadOnly::Write::Body)
+        before = save ? NoteLog.version_of(conn, id) : nil
         on_connection(conn) do
           @blocks.on_connection(conn) do
             @merkle.on_connection(conn) do
               result = @blocks.deferring_hash(id) { yield }
               @merkle.touch!(id)
+              NoteLog.append!(conn, id, "save") if save && NoteLog.version_of(conn, id) != before
               result
             end
           end
@@ -786,6 +794,9 @@ module Burl
             resync_referrers!(title)
           end
           @merkle.touch!(note.id)
+          # ADR-0067, HV1: in this window, so the note and its first row
+          # commit together.
+          NoteLog.append!(conn, note.id, "create")
           note
         end
       end
@@ -1196,7 +1207,7 @@ module Burl
       # query for both columns because a note that has never been styled
       # must pay nothing beyond it -- see `#remap_rich_spans!`.
       spans = rich_spans_before(id)
-      publishing(id) do
+      publishing(id, save: true) do
         attributing(id) { @blocks.replace_all(id, body) }
         sync_links!(id, body)
         # *Inside* the window, for the reason `#bind_link_ids!` spells
@@ -1235,7 +1246,7 @@ module Burl
     def append_body(id : Int64, text : String) : Array(String)
       spans = rich_spans_before(id)
       written = [] of String
-      publishing(id) do
+      publishing(id, save: true) do
         written = attributing(id) { @blocks.append_paragraph(id, text) }
         body = @db.query_one?("SELECT body FROM notes WHERE id = :id", id, as: String) ||
                raise Blocks::Error.new("no note #{id} to append to")
@@ -1311,7 +1322,7 @@ module Burl
       # out: `#reconcile` commits before it would have hashed, so a raise
       # from `#sync_links!` outside the window would skip the `touch!`
       # below and leave the note's rows ahead of its hash.
-      ids = publishing(id) do
+      ids = publishing(id, save: true) do
         require!(id, require_line)
         resupplied = [] of String
         written = attributing(id) { @blocks.reconcile(id, lines, resupplied) }
@@ -1368,7 +1379,7 @@ module Burl
                          remap_spans : Bool = false,
                          force : Bool = false) : Blocks::BufferMerge
       spans = remap_spans ? rich_spans_before(id) : nil
-      merged = publishing(id) do
+      merged = publishing(id, save: true) do
         require!(id, require_line)
         resupplied = [] of String
         result = attributing(id) { @blocks.merge_buffer(id, lines, base, side, resupplied, force: force) }
@@ -1511,7 +1522,7 @@ module Burl
       # the merge diverged the caller's body is precisely what the note
       # does not spell.
       spans = rich_spans_before(id)
-      merged = publishing(id) do
+      merged = publishing(id, save: true) do
         # `Side::Theirs`: this body arrived from a second writer, so a
         # collision leaves the line as the person at the screen last
         # saved it and files *this* body's version for them to answer
@@ -2169,6 +2180,9 @@ module Burl
         # `DELETE` that affects no rows (ticket #317).
         in_write_window do |conn|
           guard!(conn, id, ReadOnly::Write::Delete)
+          # ADR-0067, HV1: the note and its subtree leave the file, so the
+          # log keeps none of their bytes, whoever removed them.
+          NoteLog.forget_subtree!(conn, id)
           conn.exec "DELETE FROM notes WHERE id = :id", id
           # #473. `blocks.note_id` is `ON DELETE CASCADE`, so the statement
           # above takes every block of this note and its whole subtree with

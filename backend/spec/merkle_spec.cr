@@ -1162,6 +1162,7 @@ describe Burl::Merkle do
           walks = db.merkle.garbage_walks
 
           db.merkle.prune_checkpoints!(0, 0, 0)
+          release_note_log!(db)
           inside = t0 + Burl::Merkle::GARBAGE_REWALK_WINDOW - 1.second
           db.needs_compaction?(at: inside).should be_false
           db.merkle.garbage_walks.should eq(walks)
@@ -1517,6 +1518,7 @@ describe Burl::Merkle do
         # clock, and this spec is about the collector/vacuum composition,
         # not that policy's tuning.
         db.merkle.prune_checkpoints!(0, 0, 0)
+        release_note_log!(db)
         db.save
 
         db.garbage_bytes.should be > Burl::Database::COMPACT_MIN_BYTES

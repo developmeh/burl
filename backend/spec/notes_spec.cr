@@ -512,6 +512,7 @@ describe Burl::Notes do
         # is still reachable -- is a coin flip. See `spread_checkpoint_times`.
         spread_checkpoint_times(db)
         notes.merkle.prune_checkpoints!(0, 0, 0)
+        release_note_log!(db)
         notes.merkle.gc!
 
         # Nil rather than a raise, and nil rather than an empty list: the
