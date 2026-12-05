@@ -74,7 +74,7 @@ class Burl::UI::App
     in .link_picker?, .recipe_complete?
       @actions["edit-body"].call
     in .popup?, .context_menu?, .view_menu?, .section_menu?, .spell_menu?, .bell?,
-       .merge_preview?, .import_pick?, .svg_offer?, .held_forks?, .identity?, .serve?, .tracing?,
+       .merge_preview?, .import_pick?, .svg_offer?, .puml_view?, .held_forks?, .identity?, .serve?, .tracing?,
        .decorate_bind?
       nil
     in .stamp?
@@ -168,6 +168,7 @@ class Burl::UI::App
     in .dictionary?                  then update_dictionary
     in .import_pick?                 then update_import_pick
     in .svg_offer?                   then update_svg_offer
+    in .puml_view?                   then update_puml_view
     in .held_forks?                  then update_held_forks
     in .identity?                    then update_identity
     in .decorate?, .decorate_panels? then update_decorate
@@ -345,6 +346,8 @@ KD_INVENTORY = [
 
   {KdMode::SvgOffer, "Escape", "svg-offer-skip", nil}, {KdMode::SvgOffer, "Enter", "svg-offer-copy", nil},
   {KdMode::SvgOffer, "KpEnter", "svg-offer-copy", nil},
+
+  {KdMode::PumlView, "Escape", "puml-view-close", nil},
 
   {KdMode::HeldForks, "Escape", "held-forks-escape", nil},
 

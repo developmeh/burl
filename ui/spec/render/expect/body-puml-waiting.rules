@@ -1,0 +1,16 @@
+# Plan 1591 slice 1: body-puml-drawn's fence while its picture is still
+# drawing. `hold:svg` parks the jobs thread's results, so it never lands.
+#
+# REVIEW 2157 G: a box 4 rows tall at the column's width, saying
+# "[diagram drawing]", because the diagram's size is not known until the
+# shard has drawn it.
+#
+#   - `body_images plantuml:drawing` -- the waiting box, not a failure.
+#   - `body_image_size plantuml 624 88` -- the column's width at 1280x800,
+#     and 4 rows of 22 px.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+body_images plantuml:drawing
+body_image_size plantuml 624 88

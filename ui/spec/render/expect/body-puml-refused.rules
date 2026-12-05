@@ -1,0 +1,13 @@
+# Plan 1591 slices 1 and 2: a fence the shard will not draw (`!theme` is
+# outside its preprocessor subset) is laid out as code, as every fence was
+# before plan 1591, and the band's first row says why, in the error ink:
+# "not drawn: <the shard's reason> (line N)" (REVIEW 1592 C).
+#
+#   - `body_images` absent -- no picture, waiting or drawn.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+#   - `body_drawn` -- the chip's "plantuml", the reason row with the line
+#     the shard names, then the fence's own lines and the paragraph after.
+body_drawn plantuml\nnot drawn: not in burl's preprocessor subset: !theme (line 2)\nAlice -> Bob : hi\n!theme plain\n\nafter the fence

@@ -260,6 +260,9 @@ module Burl
         # and this panel offers to copy them in as attachments (frame
         # 1b-1). See `app_svg_offer.cr`.
         SvgOffer
+        # Plan 1591: a PlantUML diagram at its natural size, opened by a
+        # click on the fitted one (REVIEW 2157 H). See `app_puml.cr`.
+        PumlView
         # Plan 280, ORPHANFORKS: the forks this notebook holds for a phone,
         # from the File menu, each with a Forget (REVIEW 1589). See
         # `app_held_forks.cr`.
@@ -1445,7 +1448,7 @@ module Burl
         # `#import_pick_actions` (#520 S3) are the picker's own names,
         # kept beside the picker rather than in `#build_actions`' table --
         # the direction Paul chose for that table on 2026-09-22.
-        @actions = build_actions.merge!(import_pick_actions).merge!(svg_offer_actions).merge!(held_forks_actions).merge!(read_actions)
+        @actions = build_actions.merge!(import_pick_actions).merge!(svg_offer_actions).merge!(puml_view_actions).merge!(held_forks_actions).merge!(read_actions)
 
         reset_to!(@notes, @db)
       end

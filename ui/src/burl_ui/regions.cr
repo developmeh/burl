@@ -423,6 +423,8 @@ module Burl
         panel.import_pick.border
         panel.svg_offer
         panel.svg_offer.border
+        panel.puml_view
+        panel.puml_view.border
         panel.held_forks
         panel.held_forks.border
         panel.held_forks.question

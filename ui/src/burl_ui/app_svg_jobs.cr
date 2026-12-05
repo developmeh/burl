@@ -2,6 +2,7 @@ require "./app"
 require "./jobs"
 require "./svg_cache"
 require "./svg_size"
+require "./puml_fence"
 
 module Burl
   module UI
@@ -10,7 +11,42 @@ module Burl
     # references resolve against (the note's, or a card's source note's),
     # and its caption, which the waiting box shows.
     record SvgRequest, attachment : Burl::Attachment, width : Int32,
-      pool : Array(Burl::Attachment), alt : String
+      pool : Array(Burl::Attachment), alt : String do
+      def key : InlineImages::Key
+        InlineImages::Key.for(attachment)
+      end
+
+      # What the waiting box names it by.
+      def label : String
+        attachment.filename
+      end
+    end
+
+    # A PlantUML fence the body drew while it was still waiting for its
+    # picture (plan 1591): its key (`PumlFence.key`), the fence's text,
+    # the raster width it wants, and the scheme's skinparams (slice 3).
+    record PumlRequest, key : InlineImages::Key, source : String, width : Int32, skin : String do
+      def label : String
+        PumlFence::LABEL
+      end
+
+      def alt : String
+        ""
+      end
+
+      # What the shard is handed: the fence with the scheme in it.
+      def text : String
+        PumlFence.skinned(skin, source)
+      end
+
+      # The shard's refusal, its line counted in the fence as written.
+      def as_written(refusal : PumlDraw::Refusal) : PumlDraw::Refusal
+        PumlDraw::Refusal.new(refusal.reason, PumlFence.fence_line(refusal.line, skin, source))
+      end
+    end
+
+    # What a waiting picture asks to be drawn.
+    alias PictureRequest = SvgRequest | PumlRequest
 
     # **SVG work runs off the frame** (plan 418, lane-svgbudget; burl-fb's
     # ruling (a), 2026-10-17). Opening note 410, with 21 SVGs, used to
@@ -47,7 +83,7 @@ module Burl
       # Each SVG's references, answered on the frame, once asked.
       @svg_answers = {} of InlineImages::Key => Hash(String, String?)
       # The waiting pictures the last draw showed, in draw order.
-      @svg_wanted = [] of SvgRequest
+      @svg_wanted = [] of PictureRequest
       # The one SVG job in flight, by key and width.
       @svg_in_flight : {InlineImages::Key, Int32}? = nil
       # What draws an SVG for a job: resvg in a child process (plan 418
@@ -59,6 +95,10 @@ module Burl
       @svg_generation = 0
       # Whether a job has run, so the jobs thread may hold trees to clear.
       @svg_submitted = false
+      # Each PlantUML fence the shard would not draw, by its key, with the
+      # shard's reason (plan 1591). Kept across a reset: it depends on the
+      # fence's text alone, which the key is made from.
+      @puml_refusals = {} of InlineImages::Key => PumlDraw::Refusal
 
       getter svg_generation : Int32
       getter svg_textures : SvgTextures
@@ -80,7 +120,7 @@ module Burl
       end
 
       # From the body's draw: this waiting picture is on screen.
-      def want_svg!(request : SvgRequest) : Nil
+      def want_svg!(request : PictureRequest) : Nil
         @svg_wanted << request
       end
 
@@ -103,9 +143,10 @@ module Burl
       def pump_svgs! : Nil
         return if @svg_in_flight
         while request = @svg_wanted.shift?
-          key = InlineImages::Key.for(request.attachment)
+          key = request.key
           next if @svg_textures.includes?({key, request.width})
           next if @svg_sizes[key]?.is_a?(ImageFailure)
+          next if @puml_refusals.has_key?(key)
           submit_svg!(request, key)
           return
         end
@@ -116,7 +157,7 @@ module Burl
       #
       # `burl.ui.svg_submit` (plan 418's "trace it"): the read is the
       # frame's share of the work.
-      private def submit_svg!(request : SvgRequest, key : InlineImages::Key) : Nil
+      private def submit_svg!(request : PictureRequest, key : InlineImages::Key) : Nil
         Burl::Trace.tracer.span("burl.ui.svg_submit") do |span|
           span.attributes["burl.ui.svg.width"] = request.width
           submit_svg_read!(request, key)
@@ -145,12 +186,29 @@ module Burl
         end
       end
 
+      # A PlantUML fence (plan 1591): its text is the whole request, and the
+      # child runs the shard and then resvg on what the shard drew. It names
+      # no attachment, so nothing is read here.
+      private def submit_svg_read!(request : PumlRequest, key : InlineImages::Key) : Nil
+        epoch = @svg_epoch
+        width = request.width
+        bytes = request.text.to_slice
+        paths = svg_font_paths
+        @svg_in_flight = {key, width}
+        @svg_submitted = true
+        drawer = @svg_drawer
+        @jobs.submit("svg") do
+          landed = drawer.draw(key, width, bytes, paths, nil, puml: true)
+          -> { land_svg!(epoch, landed, request) }
+        end
+      end
+
       # A job's result, on the frame. References come back first when the
       # SVG names any: answered here, against the request's attachments,
       # and the same picture is asked for again with them.
       #
       # `burl.ui.svg_land`: the upload is the frame's other share.
-      private def land_svg!(epoch : Int32, landed : SvgWorker::Landed, request : SvgRequest) : Nil
+      private def land_svg!(epoch : Int32, landed : SvgWorker::Landed, request : PictureRequest) : Nil
         Burl::Trace.tracer.span("burl.ui.svg_land") do |span|
           span.attributes["burl.ui.svg.width"] = landed.width
           span.attributes["burl.ui.svg.stale"] = epoch != @svg_epoch
@@ -159,13 +217,16 @@ module Burl
         pump_svgs!
       end
 
-      private def apply_landed_svg!(epoch : Int32, landed : SvgWorker::Landed, request : SvgRequest) : Nil
+      private def apply_landed_svg!(epoch : Int32, landed : SvgWorker::Landed, request : PictureRequest) : Nil
         @svg_in_flight = nil
         if epoch == @svg_epoch
           key = landed.key
-          if refs = landed.refs
-            @svg_answers[key] = refs.to_h { |href| {href, svg_picture_data(request.pool, request.attachment, href)} }
+          if (refs = landed.refs) && (svg = request.as?(SvgRequest))
+            @svg_answers[key] = refs.to_h { |href| {href, svg_picture_data(svg.pool, svg.attachment, href)} }
             @svg_wanted.unshift(request)
+          elsif refused = landed.refused
+            # A fence the shard would not draw (plan 1591): it shows as code.
+            @puml_refusals[key] = request.is_a?(PumlRequest) ? request.as_written(refused) : refused
           elsif natural = landed.natural
             @svg_sizes[key] = natural
             @svg_parsed << key

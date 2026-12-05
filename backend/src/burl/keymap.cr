@@ -165,6 +165,7 @@ module Burl
       Dictionary
       ImportPick
       SvgOffer
+      PumlView
       HeldForks
       Identity
       Decorate
@@ -241,6 +242,7 @@ module Burl
       ImportPickCommit
       ImportPickKeys
       SvgOfferCommit
+      PumlViewCommit
       HeldForksCommit
       IdentityCommit
       IdentityKeys
@@ -301,6 +303,7 @@ module Burl
         in DictionaryCommit, DictionaryKeys                                      then Mode::Dictionary
         in ImportPickCommit, ImportPickKeys                                      then Mode::ImportPick
         in SvgOfferCommit                                                        then Mode::SvgOffer
+        in PumlViewCommit                                                        then Mode::PumlView
         in HeldForksCommit                                                       then Mode::HeldForks
         in IdentityCommit, IdentityKeys                                          then Mode::Identity
         in DecorateCommit, DecorateKeys                                          then Mode::Decorate

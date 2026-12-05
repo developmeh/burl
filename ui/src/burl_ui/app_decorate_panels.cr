@@ -42,7 +42,9 @@ module Burl
       # So is `panel.key_bindings` (plan 1501 slice 3-2) until plan 186 gives
       # it a frozen shell: listed with none, it would be a name that freezes
       # nothing.
-      DECORATE_PANELS = Regions::PROMISED.select { |n| n.matches?(/\Apanel(\.[a-z_]+)?\z/) } - ["panel.bind", "panel.shader_editor", "panel.composition", "panel.key_bindings"]
+      # So is `panel.puml_view` (plan 1591): with no diagram open, its shell
+      # would be an empty panel.
+      DECORATE_PANELS = Regions::PROMISED.select { |n| n.matches?(/\Apanel(\.[a-z_]+)?\z/) } - ["panel.bind", "panel.shader_editor", "panel.composition", "panel.key_bindings", "panel.puml_view"]
 
       # DM10: the list is 200 wide, its right edge 150 left of the window's,
       # its bottom on the footer; one 22 px row per name.

@@ -1,0 +1,9 @@
+# Plan 1591 slice 3: body-puml-drawn's diagram under solarized-light, colored from
+# the scheme's slots (REVIEW 1592 D). The golden shows the colors; the
+# rules hold that it drew, at the same size as under burl's own scheme.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+body_images plantuml:drawn
+body_image_size plantuml 410 349

@@ -42,6 +42,7 @@ private NAMES = {
   Burl::UI::HostPanel::Id::MergePreview => "panel.merge_preview",
   Burl::UI::HostPanel::Id::ImportPick   => "panel.import_pick",
   Burl::UI::HostPanel::Id::SvgOffer     => "panel.svg_offer",
+  Burl::UI::HostPanel::Id::PumlView     => "panel.puml_view",
   Burl::UI::HostPanel::Id::HeldForks    => "panel.held_forks",
   Burl::UI::HostPanel::Id::Tracing      => "panel.tracing",
   Burl::UI::HostPanel::Id::Identity     => "panel.identity",

@@ -1,0 +1,15 @@
+# Plan 1591 slice 1: a ```plantuml fence drawn as a diagram (REVIEW 1592
+# A), by burl's own PlantUML shard in the svg worker child, then resvg.
+# The fence is REVIEW 1592 frame A's own source.
+#
+#   - `body_images plantuml:drawn` -- the shard drew it, resvg rasterized
+#     it, and it was painted: not the waiting box, not code.
+#   - `body_image_size plantuml ...` -- the picture's natural size, since
+#     it is narrower than the 624 px column (1592 E: fit to the column,
+#     never scaled up). 410 x 349 is the shard's own size for it.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+body_images plantuml:drawn
+body_image_size plantuml 410 349
