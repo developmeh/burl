@@ -20,3 +20,4 @@ covered_by_design context.rule panel.serve 1
 covered_by_design context.header_rule panel.serve 1
 body_drawn Start\nhere.
 covered_by_design body.path panel.serve 1
+covered_by_design context.switch panel.serve 1

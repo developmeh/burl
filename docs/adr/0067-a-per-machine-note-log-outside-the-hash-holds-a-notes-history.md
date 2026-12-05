@@ -58,14 +58,21 @@ CREATE INDEX note_log_note_idx ON note_log (note, seq);
 - `seq` is the rowid. Retention clears a row's `version` and never removes the row, so a number is not reused, and an entry's `seq` stays its identity. Not `AUTOINCREMENT`: its `sqlite_sequence` table would cost every notebook a page.
 - `note` is the note's `stable_id`, so a row outlives the note's row in `notes`.
 - `version` is the note object's hash after the change, or NULL when there is none (`purge`) or retention has cleared it.
-- `from_parent` (a `stable_id`, NULL for the top of the tree) and `from_sort_key` are where the note was before a `move` or a `delete`.
+- `from_parent` and `from_sort_key` mean what the row's kind says (HV2: the coordinator ruled that a `rollback` reuses `from_sort_key` rather than open v39 for a column):
+
+  | Kind | `from_parent` | `from_sort_key` |
+  |---|---|---|
+  | `move`, `delete` | the parent before the change, a `stable_id`; NULL for the top of the tree | the sort key before the change |
+  | `rollback` | NULL | the `seq` of the entry rolled back to, as decimal text |
+  | every other kind | NULL | NULL |
+
 - `by` is NULL for the person at this machine (burl-ui, the phone, the CLI). burl-mcp writes `mcp`, and `mcp:<client name>` once the client's `initialize` names it. Only burl-mcp's own main sets it, so a spec that speaks the protocol leaves later specs' rows NULL.
 
 All eight kinds are declared now. F2 writes five of them; HV1 writes `save` and `create`, HV2 `rollback`.
 
 ### Who writes
 
-F2 and HV1 write a row when this machine's own writers change a note:
+F2, HV1 and HV2 write a row when this machine's own writers change a note:
 
 | Kind | Written by | `version` | `from_*` |
 |---|---|---|---|
@@ -76,15 +83,18 @@ F2 and HV1 write a row when this machine's own writers change a note:
 | `purge` | `Deleted.purge!`, `Deleted.empty!` | NULL | |
 | `create` | `Notes#create` (HV1) | after | |
 | `save` | `Notes#set_body`, `#append_body`, `#set_body_lines`, `#merge_body_lines`, `#merge_body` (HV1) | after | |
+| `rollback` | `Notes#roll_back!` (HV2) | after | the target's `seq` in `from_sort_key` |
 
 A change applied by a drain, a sync, a checkout or a fork is not logged: the log is what happened on this machine. `rename`, `move`, `delete`, `restore`, `create` and `save` rows are written in their change's own write window, after the change's `Merkle#touch!`, which rehashes synchronously, so the row names the hash the change left and the two commit together or not at all. A body write that leaves the note's hash as it was, such as a save of an unchanged buffer, writes no `save`. `purge` rows are written after `Notes#delete` commits, in a window of their own: a crash between the two loses the rows, and never logs a purge that did not happen.
+
+`Notes#roll_back!` sets only the note's lines back to the target's version, through `#set_body_lines` under the version's own line ids, and turns that write's `save` row into the `rollback` row in the same window. The title, icon, format and place stay as they are: a `rename` entry's Roll back puts back that version's text, and the title stays, since renaming again is how a rename is undone. With the lines already the version's, it writes nothing. Its label ("to 10:31 today") reads the target's `at` through the `seq`, so it survives any later rename or child change, which matching the version's hash would not.
 
 A fork is built by creating notes in a new file, so `Fork.build` empties that file's log before it rebuilds the tree, as a copy's log is emptied below.
 
 ### Who reads
 
 - **Restore** reads the newest `delete` row for the note. With none (a delete from before F2), it falls back to the history point, then to the top of the tree, as today.
-- HV1 and HV2 read the rows for a note and for every note under it, plus `delete` rows whose `from_parent` is in it.
+- HV1 and HV2 read the rows for a note and for every note under it, plus `delete` rows whose `from_parent` is in it (`NoteHistory.list`, with "with the notes under it" on). With it off, only the note's own rows.
 
 ### Garbage collection
 

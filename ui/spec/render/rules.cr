@@ -469,6 +469,11 @@ class Manifest
   # The CONTEXT column's backlink rows, as drawn. Empty for a manifest
   # that predates the column, which is what those frames meant.
   getter backlinks : Array(String)
+  # The history panel (plan 285 HV2): the column's side, the HISTORY
+  # side's rows as drawn, and the band over an old version.
+  getter context_side : String
+  getter history : Array(String)
+  getter history_band : String
   getter searches : Array(String)
   getter filters : Array(String)
   getter views : Array(String)
@@ -1111,6 +1116,9 @@ class Manifest
     @session_file = j["session_file"]?.try(&.as_s) || ""
     @away_keeps = j["away_keeps"]?.try(&.as_i) || 0
     @backlinks = j["backlinks"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @context_side = j["context_side"]?.try(&.as_s) || ""
+    @history = j["history"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @history_band = j["history_band"]?.try(&.as_s) || ""
     @searches = j["searches"]?.try(&.as_a.map(&.as_s)) || [] of String
     @filters = j["filters"]?.try(&.as_a.map(&.as_s)) || [] of String
     @views = j["views"]?.try(&.as_a.map(&.as_s)) || [] of String
@@ -5672,6 +5680,30 @@ class Rules
         got_backlinks = @manifest.backlinks.map { |t| t.lchop("<- ") }
         check "backlinks: expected #{expected_backlinks.inspect}, got #{got_backlinks.inspect}" do
           got_backlinks == expected_backlinks
+        end
+      when "context_side"
+        # The CONTEXT column's side (plan 285 HV2): `context_side
+        # history`, or `context_side context`.
+        want_side = line.split(' ', 2)[1]? || ""
+        check "context_side: expected #{want_side.inspect}, got #{@manifest.context_side.inspect}" do
+          @manifest.context_side == want_side
+        end
+      when "history"
+        # The HISTORY side's rows as drawn, joined by ` ; ` since a title
+        # or a detail can hold a comma: `history [x] with the notes under
+        # it ; TODAY ; 10:42 Welcome edited / +1 line [Roll back]`, or
+        # `history none` when the side is not drawn.
+        want_history = line.split(' ', 2)[1]? || ""
+        expected_history = want_history == "none" ? [] of String : want_history.split(" ; ").map(&.strip)
+        check "history: expected #{expected_history.inspect}, got #{@manifest.history.inspect}" do
+          @manifest.history == expected_history
+        end
+      when "history_band"
+        # The band over an old version, or `history_band none`.
+        want_band = line.split(' ', 2)[1]? || ""
+        want_band = "" if want_band == "none"
+        check "history_band: expected #{want_band.inspect}, got #{@manifest.history_band.inspect}" do
+          @manifest.history_band == want_band
         end
       when "searches", "filters", "views"
         # #497's SEARCHES rows and the FILTERS rows under them, as

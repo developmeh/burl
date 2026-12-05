@@ -14,3 +14,4 @@ region panel.key_bindings.border 8 8 784 1
 region panel.key_bindings.border 8 421 784 1
 region panel.key_bindings.border 8 9 1 412
 region panel.key_bindings.border 791 9 1 412
+covered_by_design context.switch panel.key_bindings 1

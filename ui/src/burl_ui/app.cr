@@ -6194,6 +6194,7 @@ module Burl
         # leaves the three lists holding last frame's rows, and clamping
         # against those is exactly right for a frame that is going to
         # draw them.
+        settle_history_view!
         update_context_scroll!
         # The thumb's own press, read here in the update pass so the
         # offset is one fact for the whole frame -- `#draw_context_pane`

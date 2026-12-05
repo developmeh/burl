@@ -9,3 +9,4 @@ covered_by_design context.header_rule panel.key_bindings 1
 # The selected row, by mode and action (app_key_bindings.cr): three downs from Quit, Collapse, expand.
 kb_selected Tree left,right
 covered_by_design body.path panel.key_bindings 1
+covered_by_design context.switch panel.key_bindings 1

@@ -1,0 +1,5 @@
+# Frame 4: past 30 days (the harness's 2026-08-23), each day keeps its
+# last save; the day's others stay listed as version not kept, without
+# Roll back.
+context_side history
+history [x] with the notes under it ; TODAY ; 10:42 Welcome edited / +1 line [Roll back] ; 10:31 Welcome edited / +1 line [Roll back] ; THU 20 AUG ; 16:12 Welcome edited / +2 lines -- claude [Roll back] ; SUN 19 JUL ; 18:05 Welcome edited / +2 lines [Roll back] ; 11:20 Welcome edited / version not kept ; 09:02 Welcome edited / version not kept ; SAT 18 JUL ; 15:30 Welcome edited /  [Roll back]

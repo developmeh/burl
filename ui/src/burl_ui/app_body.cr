@@ -770,7 +770,7 @@ module Burl
       #     the note with what changed put back -- and the generation
       #     moves whenever what changed does, with the buffer standing
       #     still (a flush elsewhere, a leave, the switch).
-      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), Hash(Int64, Array(DanglingLink)), UInt64, Int32?, String?, Int32?, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), String, Int32, Array(Attachment), UInt64, Array(Note?)?, {Bool, Int32?, Int32?}, Bool, Int32, Int32, TableViewsKey, BoardDragKey, String, UInt64, Bool, String}
+      alias StructuredKey = {String?, Int64?, Int32, Int32, Array(RichText::Span), Array(DanglingLink), Hash(Int64, Array(DanglingLink)), UInt64, Int32?, String?, Int32?, Int32?, String?, Int32?, Int32, Bool, String?, Int32, Array(Int32), String, Int32, Array(Attachment), UInt64, Array(Note?)?, {Bool, Int32?, Int32?}, Bool, Int32, Int32, TableViewsKey, BoardDragKey, String, UInt64, Bool, String, Int64?}
       @body_structured_memo = RaylibWidgets::BodyMemo(Array(StyledLine)?, StructuredKey).new
 
       # Which columns of each logical line are the hidden half of a
@@ -3368,6 +3368,7 @@ module Burl
         # (`#path_row_h`, in `#guidance_section_top`).
         draw_path_row
         draw_conflict_notice
+        draw_history_band
         # CARETBOUNCE C3: a reload's reading-view keep, applied before this
         # frame lays out and draws the body (`app_caret_anchor.cr`).
         apply_deferred_caret_screen_row!
@@ -4080,7 +4081,8 @@ module Burl
                calendar_month_key, calendar_agenda_offset, @attachments,
                @embed_generation, embed_writes_key, note_find_reveal_key,
                changes_view?, @seen_generation, svg_generation, table_views_key, board_drag_key,
-               reading_remarks_key, todo_marks_digest, todo_gutter?, reading_conflicts_key}
+               reading_remarks_key, todo_marks_digest, todo_gutter?, reading_conflicts_key,
+               history_view_key}
         # `svg_generation` moves when an SVG's raster lands off the frame
         # (app_svg_jobs.cr), and nothing else here moves with it. Plan
         # 1009's `table_views_key` moves with a table's sort or filter,
@@ -4102,7 +4104,9 @@ module Burl
           # `#richtext_lines` splits on `'\n'` again and `RichText`'s
           # offsets count the newline the split consumed, so the
           # joined string is the coordinate system the spans live in.
-          text = body_text
+          # An old version, read only, while the history shows one (plan 285
+          # HV2, `app_history_version.cr`).
+          text = history_view_text || body_text
           # Plan 2052 S2b: the producers mark conflicted lines and emit the
           # unfolded card (app_conflict_card.cr).
           arm_reading_conflicts!
@@ -4153,7 +4157,11 @@ module Burl
                       todotxt_lines(text)
                     end
                   when "richtext" then richtext_lines(text)
-                  else                 nil
+                  else
+                    # A plain or code note's old version has no producer of its
+                    # own: the reading view draws the buffer's lines, so its
+                    # text is given line by line (plan 285 HV2).
+                    history_view_text.try { |t| history_plain_lines(t) }
                   end
           # Cached as nil, not left uncached: "this note has no
           # structural rendering" is an answer worth keeping, and an

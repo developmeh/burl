@@ -260,6 +260,7 @@ module Burl
         body.remark_count
         body.conflict_notice
         body.conflict_notice_arrow
+        body.history_band
         body.remark_plus
         body.remark_line
         body.remark_card
@@ -308,6 +309,9 @@ module Burl
         context
         context.rule
         context.header_rule
+        context.switch
+        context.history
+        context.history.under
         context.searches
         context.filters
         context.filters.query

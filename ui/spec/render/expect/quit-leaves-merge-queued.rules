@@ -12,3 +12,4 @@ footer_file scenario.burl - 474.1 KB - 6 notes - 1 conflict
 covered_by_design context.rule panel.merge_editor 1
 covered_by_design context.header_rule panel.merge_editor 1
 covered_by_design body.path panel.merge_editor 1
+covered_by_design context.switch panel.merge_editor 1

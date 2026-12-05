@@ -567,6 +567,39 @@ module Burl
       in_write_window { |conn| NoteLog.purged!(conn, stable_ids) }
     end
 
+    # Raised by `#roll_back!` when the entry cannot be rolled back to.
+    class RollBackError < Exception
+    end
+
+    # Roll back (plan 285 HV2, REVIEW 2138): sets note `id`'s lines back
+    # to the version `note_log` row `seq` kept, and keeps every later
+    # entry. Only the lines: the title, icon, format and place stay as
+    # they are, so a rename entry's Roll back puts back that version's
+    # text and not its title (ADR-0067).
+    #
+    # The lines go through `#set_body_lines` under their own ids, so a
+    # line that never changed keeps its identity, and its `save` row is
+    # turned into a `rollback` row whose `from_sort_key` is `seq`, in the
+    # same window. Returns false, and writes nothing, when the lines are
+    # already the version's.
+    def roll_back!(id : Int64, seq : Int64) : Bool
+      row = @db.query_one?("SELECT note, version FROM note_log WHERE seq = ?", seq,
+        as: {String, Bytes?}) || raise RollBackError.new("no history entry #{seq}")
+      note, version = row
+      stable_id = find(id).try(&.stable_id) || raise RollBackError.new("no note #{id}")
+      raise RollBackError.new("history entry #{seq} is not note #{id}'s") unless note == stable_id
+      hash = version.try { |v| Merkle.hex(v) } || raise RollBackError.new("that version is not kept")
+      lines = blocks_at(id, hash) || raise RollBackError.new("that version is no longer in the file")
+      in_write_window do |conn|
+        last = conn.scalar("SELECT IFNULL(MAX(seq), 0) FROM note_log").as(Int64)
+        set_body_lines(id, lines.map { |b| {b.stable_id.as(String?), b.text} }, remap_spans: true)
+        conn.exec(<<-SQL, seq.to_s, stable_id, last).rows_affected > 0
+          UPDATE note_log SET kind = 'rollback', from_sort_key = ?
+           WHERE note = ? AND kind = 'save' AND seq > ?
+          SQL
+      end
+    end
+
     # Where the log's newest `delete` row says `stable_id` was
     # (`NoteLog.deleted_from`).
     def deleted_from(stable_id : String) : {String?, String}?

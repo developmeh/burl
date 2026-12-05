@@ -81,3 +81,4 @@ setting image_scale_percent 100
 covered_by_design context.rule panel.settings 1
 covered_by_design context.header_rule panel.settings 1
 covered_by_design body.path panel.settings 1
+covered_by_design context.switch panel.settings 1

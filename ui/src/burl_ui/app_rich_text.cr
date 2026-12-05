@@ -223,7 +223,7 @@ module Burl
       # three things and they are written next to each other so that
       # stays visible.
       def body_visible_rows : Int32
-        {@visible_rows - note_find_rows - path_row_rows - conflict_notice_rows - (rich_toolbar_reserved? ? 1 : 0) -
+        {@visible_rows - note_find_rows - path_row_rows - conflict_notice_rows - history_band_rows - (rich_toolbar_reserved? ? 1 : 0) -
           virtual_header_rows - guidance_section_rows - recipe_run_rows, 1}.max
       end
 

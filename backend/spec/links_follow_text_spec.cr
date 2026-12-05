@@ -103,6 +103,15 @@ GL_CASES = {
     notes.set_body_lines(a, [{nil.as(String?), "Only [[C]] now."}])
     nil
   },
+  # Back from "Only [[C]] now." to the "See [[B]]." A was created with.
+  "roll_back!" => ->(notes : Burl::Notes) {
+    a, _ = gl_pair(notes)
+    created = Burl::NoteLog.entries(notes.session, notes.find(a).not_nil!.stable_id).first.seq
+    notes.create(nil, "C")
+    notes.set_body(a, "Only [[C]] now.")
+    notes.roll_back!(a, created)
+    nil
+  },
   "merge_body_lines" => ->(notes : Burl::Notes) {
     a, _ = gl_pair(notes)
     notes.create(nil, "C")
