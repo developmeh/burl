@@ -75,7 +75,7 @@ describe Burl::Recipe::TodoSchedule do
   it "ticks a due line on a note with no block rows, and writes its next line" do
     ts_setup do |notes, _, inbox, acceptance, log, db|
       db.exec("INSERT INTO notes (parent_id, sort_key, title, body, stable_id, format) " \
-                    "VALUES (NULL, 'Z', 'Seeded', ?, 'seeded-no-blocks', 'todotxt')",
+              "VALUES (NULL, 'Z', 'Seeded', ?, 'seeded-no-blocks', 'todotxt')",
         "Call Mom\nRun [[Tidy]] due:2099-01-05 rec:1d")
       seeded = notes.all.find { |n| n.title == "Seeded" }.not_nil!
       notes.blocks.of(seeded.id).should be_empty
