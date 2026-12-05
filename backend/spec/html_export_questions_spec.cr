@@ -26,7 +26,7 @@ describe "Burl::HtmlExport question cards (BUG EXPORTKINDS)" do
     body = "Intro.\n\n## Ship it? {single}\n\n- [ ] Yes\n- [x] Not yet\n\nAfter."
     page = hq_page([hq_note(1, "Q", body)], 1)
     page.should contain(%(<section class="burl-question">))
-    page.should contain(%(<h2>Ship it?<span class="burl-question-kind">pick one · answered</span></h2>))
+    page.should contain(%(<h2 id="ship-it">Ship it?<span class="burl-question-kind">pick one · answered</span></h2>))
     page.should contain(%(<li><span class="burl-question-mark">( )</span>Yes</li>))
     page.should contain(%(<li class="burl-question-chosen"><span class="burl-question-mark">(o)</span>Not yet</li>))
     page.should_not contain("{single}")
@@ -39,11 +39,11 @@ describe "Burl::HtmlExport question cards (BUG EXPORTKINDS)" do
     body = "## Which platforms? {multi}\n\n- [x] Linux\n- [ ] macOS\n- [x] Other: FreeBSD\n\n" \
            "## And then? {multi}\n\n- [ ] More\n- [ ] Other: ___"
     page = hq_page([hq_note(1, "Q", body)], 1)
-    page.should contain(%(<h2>Which platforms?<span class="burl-question-kind">pick any · answered</span></h2>))
+    page.should contain(%(<h2 id="which-platforms">Which platforms?<span class="burl-question-kind">pick any · answered</span></h2>))
     page.should contain(%(<li class="burl-question-chosen"><span class="burl-question-mark">[x]</span>Linux</li>))
     page.should contain(%(<li><span class="burl-question-mark">[ ]</span>macOS</li>))
     page.should contain(%(<span class="burl-question-mark">[x]</span>Other: <span class="burl-question-field">FreeBSD&nbsp;</span>))
-    page.should contain(%(<h2>And then?<span class="burl-question-kind">pick any · open</span></h2>))
+    page.should contain(%(<h2 id="and-then">And then?<span class="burl-question-kind">pick any · open</span></h2>))
     page.should contain(%(<span class="burl-question-mark">[ ]</span>Other: <span class="burl-question-field">&nbsp;</span>))
     page.should_not contain("___")
   end
@@ -61,7 +61,7 @@ describe "Burl::HtmlExport question cards (BUG EXPORTKINDS)" do
   it "draws prose between the heading and the options inside the card, in place" do
     body = "## Keep it? {single}\n\nCost: one line. Buys: two.\n\n- [x] Yes\n- [ ] No\n\nRuled: yes."
     page = hq_page([hq_note(1, "Q", body)], 1)
-    head = page.index!(%(<h2>Keep it?<span class="burl-question-kind">pick one · answered</span></h2>))
+    head = page.index!(%(<h2 id="keep-it">Keep it?<span class="burl-question-kind">pick one · answered</span></h2>))
     prose = page.index!("<p>Cost: one line. Buys: two.</p>")
     list = page.index!(%(<ul class="burl-question-options">))
     close = page.index!("</section>")
@@ -75,7 +75,7 @@ describe "Burl::HtmlExport question cards (BUG EXPORTKINDS)" do
     page = hq_page([hq_note(1, "Q", body), hq_note(2, "Other note", "x")], 1)
     page.should contain(%(<span class="burl-question-mark">(o)</span>1. Leave it as today</li>))
     page.should_not contain("<ol")
-    page.should contain(%(See <a href="2-Other%20note.html">Other note</a>))
+    page.should contain(%(See <a class="burl-link burl-link--note" href="2-Other%20note.html">Other note</a>))
   end
 
   it "leaves a question quoted in a code fence as code (the control)" do

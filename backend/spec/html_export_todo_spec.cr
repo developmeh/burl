@@ -67,13 +67,13 @@ describe "Burl::HtmlExport todo.txt list (BUG EXPORTKINDS)" do
 
   it "colours a +tag only when the line lists it: not one written straight after a [[link]]" do
     page = ht_page([ht_note(1, "Todo", "see [[G]]+burl and +real"), ht_note(2, "G", "x", "markdown")], 1)
-    page.should contain(%(<a href="2-G.html">G</a>+burl and <span class="burl-todo-project">+real</span>))
+    page.should contain(%(<a class="burl-link burl-link--note" href="2-G.html">G</a>+burl and <span class="burl-todo-project">+real</span>))
   end
 
   it "resolves a [[link]] to its page with its label alone, and keeps a blank line as a gap" do
     page = ht_page([ht_note(1, "Todo", "Write it, see [[Getting started]]\n\nNext"),
                     ht_note(2, "Getting started", "x", "markdown")], 1)
-    page.should contain(%(see <a href="2-Getting%20started.html">Getting started</a></li>))
+    page.should contain(%(see <a class="burl-link burl-link--note" href="2-Getting%20started.html">Getting started</a></li>))
     page.should contain(%(<li class="burl-todo-gap">&nbsp;</li>))
   end
 

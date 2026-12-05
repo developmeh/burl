@@ -191,7 +191,7 @@ describe "Burl::Database#export_html, attachments (BUG EXPORTIMG)" do
 
       with_scratch_path(".html-export") do |dir|
         page = export_page(db, e, dir)
-        page.should contain(%(<a href="#{URI.encode_path(page_file)}">B</a>))
+        page.should contain(%(<a class="burl-link burl-link--note" href="#{URI.encode_path(page_file)}">B</a>))
         page.should_not contain("#{e.id}-files/#{URI.encode_path(page_file)}")
       end
     end

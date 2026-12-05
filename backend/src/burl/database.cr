@@ -3405,9 +3405,13 @@ module Burl
     # `title` heads the index page; nil is the file's name, as the desktop
     # has always published. The phone names its notebook instead, since
     # every copy there is called phone.burl (Paul, REVIEW 1908 item 1, M1).
+    #
+    # `stylesheet` is a CSS file of the site's own, copied in and linked
+    # from every page after burl's (`HtmlExport.write`).
     def export_html(directory : String, root_id : Int64? = nil,
                     depth : Int32 = HTML_EXPORT_MAX_DEPTH, absolute : Bool = false,
-                    base_url : String? = nil, answerable : Bool = false, title : String? = nil) : Nil
+                    base_url : String? = nil, answerable : Bool = false, title : String? = nil,
+                    stylesheet : String? = nil) : Nil
       base = if !absolute
                nil
              elsif (url = base_url) && !url.empty?
@@ -3420,7 +3424,8 @@ module Burl
       selected, lines, attachments = html_export_inputs(notes, root_id, depth)
       store = notes.attachments
       write_export_tree(directory, "html") do |temp|
-        HtmlExport.write(selected, temp, title || File.basename(@path), lines, base, attachments, answerable) do |attachment, file|
+        HtmlExport.write(selected, temp, title || File.basename(@path), lines, base, attachments, answerable,
+          stylesheet: stylesheet) do |attachment, file|
           store.copy_to(attachment, file)
         end
       end

@@ -33,7 +33,7 @@ end
 private TARGET = "2".rjust(32, '0')
 # A real link in code, so the page has an anchor to put back.
 private CODE   = "Span `[[Target::#{TARGET}]]` here."
-private ANCHOR = %(<a href="2-Target.html">[[Target]]</a>)
+private ANCHOR = %(<a class="burl-link burl-link--note" href="2-Target.html">[[Target]]</a>)
 
 describe "Burl::HtmlExport's code-link sentinels (plan 285 backlog)" do
   it "writes text shaped like a sentinel with a number past the anchors as written, and does not raise" do

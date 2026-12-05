@@ -236,7 +236,7 @@ describe "Burl::PhoneEngine pages (plan 1507, M1)" do
         begin
           engine.notebook_title.should eq("Active")
           index = File.read(engine.publish(File.join(app, "pages")))
-          index.should contain("<h1>Active</h1>")
+          index.should contain(%(<h1 class="burl-index-title">Active</h1>))
           index.should_not contain("<h1>phone.burl</h1>")
         ensure
           engine.close
