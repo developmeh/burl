@@ -1,4 +1,5 @@
 require "../task_write"
+require "digest/sha256"
 
 module Burl
   module Recipe
@@ -12,9 +13,9 @@ module Burl
     # day runs once, and two copies that both ran it leave two rows and one
     # occurrence (item 2). A tick writes a next line only when the note has
     # none for that recipe and date, so a copy that already wrote it does
-    # not get a second; two copies that each wrote one while apart still
-    # merge into two lines, which is the duplication risk the plan's
-    # Desync section named and this form does not close.
+    # not get a second. Two copies that each write one while apart give it
+    # the same line id (`.next_line_id`), so a drain sees one line: the
+    # "deterministic next-line identity" of the plan's Desync section.
     module TodoSchedule
       DUE = /(?:\A|\s)due:(\d{4}-\d{2}-\d{2})(?=\s|\z)/
       REC = /(?:\A|\s)rec:(\+?)(\d+)([dbwmy])(?=\s|\z)/
@@ -81,6 +82,22 @@ module Burl
         end
       end
 
+      # The line id of the next line written after the occurrence `due` of
+      # `recipe`, ticked on the line whose id is `source`. Every copy that
+      # ticks that occurrence derives the same id, so two copies that each
+      # wrote the next line while apart hold one line after a drain (plan
+      # 430 backlog from slice 6). It is shaped as the UUIDv7 ids
+      # `Blocks.new_stable_id` mints: its time is noon UTC on `due`, which
+      # is that date in every zone within 11 hours of UTC, so the creation
+      # date ADR-0031 reads off a line's id (`TaskDates.minted_on?`) is the
+      # occurrence's date. The rest is a hash of the three inputs.
+      def self.next_line_id(recipe : Note, due : String, source : String) : String
+        noon = Time.parse("#{due} 12:00", "%F %H:%M", Time::Location::UTC)
+        hash = Digest::SHA256.hexdigest("#{recipe.stable_id}\n#{due}\n#{source}")
+        variant = "89ab"[hash[3].to_i(16) % 4]
+        "#{noon.to_unix_ms.to_s(16).rjust(12, '0')}7#{hash[0, 3]}#{variant}#{hash[4, 15]}"
+      end
+
       # `recipes due`: the todo.txt lines that would run, one per line,
       # `2099-01-05  run   todo.txt  Tidy`, or "" when none.
       def self.render_due(notes : Notes, acceptance : Acceptance, log : Schedule::RunLog, today : String) : String
@@ -115,7 +132,9 @@ module Burl
           due = next_due(entry.text, entry.due, today) || next
           current = notes.find(entry.note.id) || next
           next if line_for?(notes, current, entry.recipe, due)
-          writer.append(entry.note.id, entry.text.sub(DUE) { |m| m.sub(entry.due, due) })
+          source = notes.blocks.of(entry.note.id)[entry.line]?.try(&.stable_id) || "#{entry.note.stable_id}:#{entry.text}"
+          writer.append(entry.note.id, entry.text.sub(DUE) { |m| m.sub(entry.due, due) },
+            next_line_id(entry.recipe, entry.due, source))
         end
         done
       end
