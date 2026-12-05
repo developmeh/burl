@@ -33,12 +33,16 @@ module Burl
     module Fresh
       # Changes whenever what a digest covers changes, so an old phone and
       # a new home never compare equal by accident.
-      TAG = "burl-fork-fresh-v2"
+      TAG = "burl-fork-fresh-v3"
 
       # The tables `copy_identity` copies whole, and the two it copies only
       # for the fork's lines. `key_revocations` joined at v38 (plan 411,
-      # F4b), which is why the tag moved.
-      IDENTITY_TABLES = {"identity_keys", "alias_certificates", "cross_signatures", "key_revocations"}
+      # F4b), and `trust_records` at v40 (REVIEW 2187), which is why the tag
+      # moved each time. A row is digested by its carried columns
+      # (`Migrate.carried_columns`): `line_attributions.arrival` is each
+      # file's own numbering, so home's and a fresh fork's differ, and
+      # digesting it would read every fork as changed.
+      IDENTITY_TABLES = {"identity_keys", "alias_certificates", "cross_signatures", "key_revocations", "trust_records"}
 
       # Home's digest for a fresh fork of `note_id` with `choices`, or nil
       # when home could not say (guidance it cannot carry, as `Fork.write!`
@@ -194,7 +198,7 @@ module Burl
       end
 
       private def self.rows(d : Feed, db : DB::Database, table : String, where : String?, args : Array(DB::Any)) : Nil
-        columns = db.query_all("SELECT name FROM pragma_table_info(?) ORDER BY cid", table, as: String)
+        columns = Migrate.carried_columns(db, table)
         d.put("table #{table}")
         return if columns.empty?
         texts = columns.map { |c| "quote(#{c})" }.join(" || char(31) || ")

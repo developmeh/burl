@@ -321,7 +321,17 @@ module Burl
     # older opens a v39 file read-only. See `#to_v39`.
     # v39 also carries `note_log` (ADR-0067, plan 285 F2), a table outside the
     # hash. See `#to_v39_note_log`.
-    CURRENT_VERSION = 39
+    #
+    # **40 is trust, and a durable arrival order** (plan 411, REVIEW 2187,
+    # Paul's item 4: "v40, all three together, after v39 ships"). The tables
+    # `trust_records` and `guidance_signatures`, new and empty, and
+    # `line_attributions` rebuilt with `arrival INTEGER PRIMARY KEY`, its
+    # rowid made a column so VACUUM keeps it. All outside the hash, so no
+    # rehash. Structure older builds do not declare, so every burl at 39 or
+    # older opens a v40 file read-only (ADR-0025). **Every v40 step lives in
+    # `#to_v40`**, so a later change that rides v40 (Paul: format bumps ship
+    # together) joins it there.
+    CURRENT_VERSION = 40
 
     # The format a `.burl` is stamped with, read off its SQLite header
     # (`PRAGMA user_version` is the four big-endian bytes at offset 60),
@@ -820,6 +830,11 @@ module Burl
               # on the table and the index, not the number: a master build
               # stamped files 39 before it existed.
               migrated = true if step(span, "v39_note_log") { to_v39_note_log(conn) }
+              # v40 (plan 411, REVIEW 2187): trust records, guidance
+              # signatures and `line_attributions`' arrival column. Nothing
+              # here is hashed, so anywhere relative to the rehash; after
+              # `#to_v32`, which creates the identity tables a file lacks.
+              migrated = true if step(span, "v40") { to_v40(conn) }
               # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
               # and **it has no version number at all** -- not even a
               # skipped one. See `#live_tree_current?` for why the tag on
@@ -4445,6 +4460,63 @@ module Burl
       changed
     end
 
+    # 39 -> 40 (plan 411, REVIEW 2187): **every v40 step, in one place.**
+    # Paul ruled that format bumps ship together, so a later change that
+    # rides v40 before it is released adds its own probe here rather than a
+    # new number. Each part is probed on its own (`#to_v27`'s rule), on the
+    # schema, not the number (ADR-0025).
+    #
+    # - `trust_records` and `guidance_signatures`, created empty when absent.
+    #   Identity tables (`IDENTITY_DDL`), so a drain carries them.
+    # - `line_attributions` gains `arrival` (`#line_attributions_arrival!`).
+    private def self.to_v40(conn : DB::Connection) : Bool
+      changed = false
+      {"trust_records", "guidance_signatures"}.each do |name|
+        next if table?(conn, name)
+        conn.exec IDENTITY_DDL[name]
+        changed = true
+      end
+      changed = true if line_attributions_arrival!(conn)
+      changed
+    end
+
+    # `line_attributions` rebuilt with `arrival INTEGER PRIMARY KEY` (plan
+    # 411's durable arrival key). The author card names the writer whose row
+    # arrived in this file last (`Attribution.line_author`, Paul 2026-11-06:
+    # "You first, else last arrived"), and that order is the rowid. A table
+    # with no INTEGER PRIMARY KEY has no promise its rowids survive VACUUM;
+    # naming the rowid as a column makes it one SQLite keeps.
+    #
+    # Each row's `arrival` is its rowid as it was, so every card names the
+    # same writer after as before. The old key becomes a UNIQUE constraint:
+    # the same index, so every read that went through the key still does,
+    # and a duplicate is still refused.
+    #
+    # `stamps_to_page_spots!`'s shape: the old table is renamed aside and the
+    # new one created from `IDENTITY_DDL` itself, never renamed into place,
+    # because a drain compares the stored text with a fresh file's and a
+    # rename rewrites the name in it. Nothing references `line_attributions`
+    # and it has no triggers or indexes of its own; dropping the old table
+    # drops its autoindex.
+    private def self.line_attributions_arrival!(conn : DB::Connection) : Bool
+      return false unless table?(conn, "line_attributions")
+      return false if column?(conn, "line_attributions", "arrival")
+      conn.exec "PRAGMA legacy_alter_table = ON"
+      begin
+        conn.exec "ALTER TABLE line_attributions RENAME TO line_attributions_v39"
+      ensure
+        conn.exec "PRAGMA legacy_alter_table = OFF"
+      end
+      conn.exec IDENTITY_DDL["line_attributions"]
+      conn.exec <<-SQL
+        INSERT INTO line_attributions (arrival, line_stable_id, content_hash, seq, write_id)
+        SELECT rowid, line_stable_id, content_hash, seq, write_id
+          FROM line_attributions_v39 ORDER BY rowid
+        SQL
+      conn.exec "DROP TABLE line_attributions_v39"
+      true
+    end
+
     # `note_log` as `schema.sql` declares it, for `#to_v39_note_log`.
     NOTE_LOG_DDL = {
       "note_log" => <<-SQL,
@@ -4727,11 +4799,12 @@ module Burl
         SQL
       "line_attributions" => <<-SQL,
         CREATE TABLE line_attributions (
+            arrival        INTEGER PRIMARY KEY,
             line_stable_id TEXT NOT NULL,
             content_hash   BLOB NOT NULL CHECK (length(content_hash) = 32),
             seq            INTEGER NOT NULL CHECK (seq >= 0),
             write_id       TEXT NOT NULL,
-            PRIMARY KEY (line_stable_id, content_hash, seq, write_id)
+            UNIQUE (line_stable_id, content_hash, seq, write_id)
         ) STRICT
         SQL
       "identity_keys" => <<-SQL,
@@ -4781,6 +4854,28 @@ module Burl
             created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
             PRIMARY KEY (revoker_fingerprint, revoked_fingerprint, signature),
             CHECK (revoker_fingerprint <> revoked_fingerprint)
+        ) STRICT
+        SQL
+      "trust_records" => <<-SQL,
+        CREATE TABLE trust_records (
+            signer_fingerprint  TEXT NOT NULL,
+            subject_fingerprint TEXT NOT NULL,
+            level               TEXT NOT NULL CHECK (level IN ('none', 'verified', 'trusted', 'guidance')),
+            counter             INTEGER NOT NULL CHECK (counter >= 1),
+            signature           BLOB NOT NULL CHECK (length(signature) = 64),
+            created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            PRIMARY KEY (signer_fingerprint, subject_fingerprint, level, counter, signature),
+            CHECK (signer_fingerprint <> subject_fingerprint)
+        ) STRICT
+        SQL
+      "guidance_signatures" => <<-SQL,
+        CREATE TABLE guidance_signatures (
+            note_stable_id     TEXT NOT NULL,
+            guidance_hash      BLOB NOT NULL CHECK (length(guidance_hash) = 32),
+            signer_fingerprint TEXT NOT NULL,
+            signature          BLOB NOT NULL CHECK (length(signature) = 64),
+            created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            PRIMARY KEY (note_stable_id, guidance_hash, signer_fingerprint, signature)
         ) STRICT
         SQL
       "recipe_runs" => <<-SQL,
@@ -4835,7 +4930,47 @@ module Burl
       # row of that stamp on the other.
       "stamps"         => %w[stable_id],
       "stamp_removals" => %w[lineage],
+      # v40: `arrival` is this file's own numbering (`LOCAL_COLUMNS`), so a
+      # row is the same row by the key it had before the column existed.
+      "line_attributions" => %w[line_stable_id content_hash seq write_id],
     }
+
+    # Identity columns that belong to one file and never travel. Every path
+    # that copies identity rows to another file (a drain, a fork, a sync, an
+    # upload) reads `.carried_columns` and so leaves these out, and
+    # `Import.union_identity!` drops them again on the way in.
+    #
+    # `line_attributions.arrival` (v40) is the order rows reached *this*
+    # file, which is what the author card means by "arrived last". The
+    # receiving file numbers what it is given as it lands. Carried, it would
+    # be worse than wrong: `INSERT OR IGNORE` with another file's number
+    # that a different row here already holds drops the row without a word.
+    LOCAL_COLUMNS = {
+      "line_attributions" => %w[arrival],
+    }
+
+    # `table`'s columns in `schema` ("main", or an attached name such as
+    # "theirs"), in declared order, less its `LOCAL_COLUMNS`.
+    def self.carried_columns(db : DB::Database | DB::Connection, table : String, schema : String = "main") : Array(String)
+      local = LOCAL_COLUMNS[table]? || [] of String
+      db.query_all("SELECT name FROM pragma_table_info(?, ?) ORDER BY cid", table, schema, as: String)
+        .reject { |c| local.includes?(c) }
+    end
+
+    # `line_attributions` as every build from v32 to v39 spells it. A drain
+    # compares a source's identity DDL with this build's before it opens the
+    # source (`Import.refuse_foreign_identity!`), and every released file up
+    # to v39 holds this text, so it is accepted beside `IDENTITY_DDL`'s; the
+    # open that follows migrates the source's copy to v40.
+    LINE_ATTRIBUTIONS_V39 = <<-SQL
+      CREATE TABLE line_attributions (
+          line_stable_id TEXT NOT NULL,
+          content_hash   BLOB NOT NULL CHECK (length(content_hash) = 32),
+          seq            INTEGER NOT NULL CHECK (seq >= 0),
+          write_id       TEXT NOT NULL,
+          PRIMARY KEY (line_stable_id, content_hash, seq, write_id)
+      ) STRICT
+      SQL
 
     # `merge_conflicts` rebuilt, because its UNIQUE has to take the cell
     # and a table constraint cannot be changed by `ALTER`. `#to_v30`'s

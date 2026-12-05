@@ -1577,12 +1577,22 @@ CREATE UNIQUE INDEX attribution_writes_one_statement
 -- and seq 1 (note 419's trap). `seq` counts on one machine only, so two
 -- machines giving one line the same text both write seq 0; the write in
 -- the key keeps both authors when they meet.
+--
+-- `arrival` (v40) is the order rows reached this file: a write appends its
+-- rows, and a drain or a fork appends theirs in the order they arrived
+-- there. The author card names the writer whose row arrived last (Paul,
+-- 2026-11-06: "You first, else last arrived"). It is the rowid, named as an
+-- INTEGER PRIMARY KEY so VACUUM keeps it, which SQLite does not promise for
+-- a table without one. It never travels (`Migrate::LOCAL_COLUMNS`): each
+-- file numbers the rows it is given as they land. The old key stays as a
+-- UNIQUE constraint, the same index.
 CREATE TABLE line_attributions (
+    arrival        INTEGER PRIMARY KEY,
     line_stable_id TEXT NOT NULL,
     content_hash   BLOB NOT NULL CHECK (length(content_hash) = 32),
     seq            INTEGER NOT NULL CHECK (seq >= 0),
     write_id       TEXT NOT NULL,
-    PRIMARY KEY (line_stable_id, content_hash, seq, write_id)
+    UNIQUE (line_stable_id, content_hash, seq, write_id)
 ) STRICT;
 
 -- The public half of each machine root and agent alias: an Ed25519 key,
@@ -1643,6 +1653,43 @@ CREATE TABLE key_revocations (
     created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     PRIMARY KEY (revoker_fingerprint, revoked_fingerprint, signature),
     CHECK (revoker_fingerprint <> revoked_fingerprint)
+) STRICT;
+
+-- One machine root's signed statement of how far it trusts another key
+-- (plan 411, REVIEW 2187). For another person's key, `level` is 'verified'
+-- (their writes show as theirs) or 'trusted' (their guidance edits count
+-- and their shaders run), and 'none' takes either back. For one of your
+-- agent aliases it is 'guidance' (the alias's guidance edits count) or
+-- 'none'. Rows are kept, never overwritten, so a drain carries every
+-- change. Among the rows that count for one subject, the highest `counter`
+-- wins, and a tie goes to the lower level; a signer writes one above the
+-- highest it has seen for that subject, so no clock is read. A row counts
+-- when its signature verifies against its signer's key, the signer is this
+-- machine or one linked with it, and the signer's key is not ended. No
+-- notebook column: the notebook id is inside what is signed.
+CREATE TABLE trust_records (
+    signer_fingerprint  TEXT NOT NULL,
+    subject_fingerprint TEXT NOT NULL,
+    level               TEXT NOT NULL CHECK (level IN ('none', 'verified', 'trusted', 'guidance')),
+    counter             INTEGER NOT NULL CHECK (counter >= 1),
+    signature           BLOB NOT NULL CHECK (length(signature) = 64),
+    created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    PRIMARY KEY (signer_fingerprint, subject_fingerprint, level, counter, signature),
+    CHECK (signer_fingerprint <> subject_fingerprint)
+) STRICT;
+
+-- A key's signature over one exact guidance text of one note (plan 411,
+-- REVIEW 2187, GUIDE-SIGN): `guidance_hash` is the text's Merkle hash, as
+-- `guidance_acceptance` keys it. Guidance whose exact text a key whose
+-- guidance counts has signed is accepted without a press. New and empty at
+-- v40; GUIDE-SIGN writes and reads it.
+CREATE TABLE guidance_signatures (
+    note_stable_id     TEXT NOT NULL,
+    guidance_hash      BLOB NOT NULL CHECK (length(guidance_hash) = 32),
+    signer_fingerprint TEXT NOT NULL,
+    signature          BLOB NOT NULL CHECK (length(signature) = 64),
+    created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    PRIMARY KEY (note_stable_id, guidance_hash, signer_fingerprint, signature)
 ) STRICT;
 
 -- One run of one occurrence of a scheduled recipe (plan 430, slice 6,
@@ -2562,4 +2609,11 @@ CREATE INDEX note_log_note_idx ON note_log (note, seq);
 -- `note_log` and its index, new and empty, outside the hash and local to
 -- this machine. The coordinator ruled it rides v39 because no release
 -- carries v39 yet. Nothing hashed moves, so nothing rehashes.
-PRAGMA user_version = 39;
+--
+-- **40 is trust, and a durable arrival order** (plan 411, REVIEW 2187):
+-- `trust_records` and `guidance_signatures`, new and empty, and
+-- `line_attributions` rebuilt with `arrival INTEGER PRIMARY KEY`, filled
+-- from each row's rowid. All outside the hash, so nothing rehashes. Paul
+-- ruled the three ship together, after v39. This line and
+-- `Migrate::CURRENT_VERSION` moved in the same edit as the tables.
+PRAGMA user_version = 40;
