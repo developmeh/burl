@@ -444,8 +444,10 @@ module Burl
       # lacks, counted by `counted`, and home's copy is then rebuilt at
       # `destination` from that and this notebook, so the merge preview
       # reads it as it reads a whole snapshot. False, with nothing written,
-      # when the host has no such route, or a whole download is parked at
-      # `destination`; the caller then fetches the snapshot as before.
+      # when the host has no such route, a whole download is parked at
+      # `destination`, or the host failed to send an attachment its tree
+      # named even after planning again (`Serve::Client.pull_by_diff`); the
+      # caller then fetches the snapshot as before.
       #
       # The rebuild holds this thread for its whole length, 7.5 s and 10.4 s
       # on a copy of burl.burl (measured 2026-11-28). The yield before it
@@ -455,18 +457,19 @@ module Burl
                                 destination : String, counted : Proc(Int64, Int64?, Nil)) : Bool
         roots = @pull_roots || return false
         return false if File.exists?(destination) || Burl::Serve::Client.parked(destination)
-        rows = roots.roots.map { |r| Burl::SyncExchange::RootRow.new(r.name, r.hash, r.kind, r.created_at) }
-        plan = Burl::SyncExchange.plan_pull(@db, rows)
-        got = Burl::Serve::Client.sync_tree(url, code, plan.want, plan.held, progress: counted) || return false
-        @pull_bytes = got.bytes
-        @pull_total = got.bytes
-        @pull_rebuilding = true
-        Fiber.yield
-        Burl::SyncExchange.rebuild!(@db, got.tree, plan, destination) do |hash|
-          Burl::Serve::Client.blob?(url, code, hash, @pull_identity) ||
-            raise Burl::Serve::Client::Error.new("#{url} no longer holds attachment #{hash}; nothing was kept")
+        rebuilding = ->(received : Int64) do
+          @pull_bytes = received
+          @pull_total = received
+          @pull_rebuilding = true
+          Fiber.yield
+          nil
         end
-        true
+        got = Burl::Serve::Client.pull_by_diff(@db, url, code, @pull_identity, roots, destination,
+          progress: counted, rebuilding: rebuilding) || return false
+        return true if got.size
+        # The whole snapshot follows, with its own progress.
+        @pull_rebuilding = false
+        false
       end
 
       # `.pulls/<host>.burl` beside the notebook, or `<host>-2.burl`,
