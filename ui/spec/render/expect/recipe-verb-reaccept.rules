@@ -14,4 +14,4 @@ recipe_run_line VERB NOTES IT REACHES
 recipe_run_line Archive both   (Verbs > Archive both)   changed since you accepted it
 recipe_run_line Verb: Archive both {a: note} and {b: note}
 recipe_run_line # tidier
-recipe_run_line note.retitle   .   note.archive
+recipe_run_line note.retitle

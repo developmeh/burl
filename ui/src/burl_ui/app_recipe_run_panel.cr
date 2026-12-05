@@ -255,7 +255,7 @@ module Burl
         return conditions if run.status.skipped?
         if run.at_gate?
           lines << {"BINDINGS before line #{run.records.first?.try(&.step.line)}", :hint}
-          recipe_binding_lines(run.bindings, :ink).each { |l| lines << l }
+          recipe_binding_lines(run.bindings, :ink, run.kinds).each { |l| lines << l }
           lines << {"", :ink}
           return lines + conditions
         end
@@ -272,13 +272,14 @@ module Burl
           lines << {"", :ink}
         end
         bindings = focus.try(&.bindings) || run.bindings
+        kinds = focus.try(&.kinds) || run.kinds
         heading = if call && run.status.paused?
                     focus ? "BINDINGS in #{call.step.verb_title}, after its line #{focus.step.line}" : "BINDINGS in #{call.step.verb_title}"
                   else
                     focus ? "BINDINGS after line #{focus.step.line}" : "BINDINGS"
                   end
         lines << {heading, :hint}
-        recipe_binding_lines(bindings, :ink).each { |l| lines << l }
+        recipe_binding_lines(bindings, :ink, kinds).each { |l| lines << l }
         lines << {"", :ink}
         if upcoming && upcoming.call?
           recipe_next_call_lines(run, upcoming).each { |l| lines << l }
@@ -293,14 +294,19 @@ module Burl
         lines
       end
 
-      private def recipe_binding_lines(bindings : Hash(String, Burl::Recipe::Run::Value), ink : Symbol) : Array({String, Symbol})
+      # `kinds` is each name's declared kind (`Record#kinds`): a text value
+      # is shown with the kind its slot declares, so a `{day: date}` reads
+      # "date" and a `{shot: attachment}` "attachment" (plan 430 backlog
+      # (v)). A name with none is a date word or text, as before.
+      private def recipe_binding_lines(bindings : Hash(String, Burl::Recipe::Run::Value), ink : Symbol,
+                                       kinds : Hash(String, BurlRecipe::Kind)? = nil) : Array({String, Symbol})
         lines = [] of {String, Symbol}
         bindings.each do |name, value|
           shown = case value
                   in Int64 then "note   [[#{@notes.find(value).try(&.title)}]]"
                     # An attachment says the note it is on (Paul, REVIEW 2139).
                   in Burl::Recipe::Run::Attached then "attachment   #{value.filename} on #{@notes.find(value.note).try(&.title)}"
-                  in String                      then "#{name.in?("today", "yesterday", "tomorrow") ? "date" : "text"}   #{value}"
+                  in String                      then "#{recipe_text_kind(name, kinds)}   #{value}"
                   in BurlRecipe::Task            then "task   #{value.text}"
                   in BurlRecipe::Tasks           then "tasks   #{value.noun}"
                   in BurlRecipe::Row             then "row   #{value.key}"
@@ -325,6 +331,15 @@ module Burl
           end
         end
         lines
+      end
+
+      # The kind a text value is shown with: the one declared for `name`,
+      # else a date word's "date", else "text".
+      private def recipe_text_kind(name : String, kinds : Hash(String, BurlRecipe::Kind)?) : String
+        if kind = kinds.try(&.[name]?)
+          return kind.to_s.downcase
+        end
+        name.in?("today", "yesterday", "tomorrow") ? "date" : "text"
       end
 
       # A set's first labels as fit the detail column, with ", ..." when
@@ -401,7 +416,8 @@ module Burl
           recipe_returned_bindings(focus).try do |own|
             out << {"", :ink}
             out << {"Its own bindings, gone when it returned:", :hint}
-            recipe_binding_lines(own, :hint).each { |l| out << l }
+            kinds = focus.children.reverse.find { |r| !r.outcome.pending? }.try(&.kinds)
+            recipe_binding_lines(own, :hint, kinds).each { |l| out << l }
           end
         end
         if (run.status.failed? || run.status.stopped?) && run.wrote?

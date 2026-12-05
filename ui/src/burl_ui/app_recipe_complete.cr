@@ -247,6 +247,19 @@ module Burl
         @actions["recipe-complete-accept"].call
       end
 
+      # A scripted press at (`px`, `py`) on the list, through the same hit
+      # test a real press takes against the box as last drawn, so a render
+      # scenario covers a row click (plan 430 backlog (k)). It needs a frame
+      # drawn first: write it after `frame:<n>`. A press that reaches no
+      # row raises, since a scenario named for a click would otherwise
+      # photograph the list unchanged.
+      def recipe_scripted_click!(px : Int32, py : Int32) : Nil
+        raise "recipe-complete-click: the list is not open" unless recipe_complete_open?
+        index = recipe_row_at(px, py) ||
+                raise "recipe-complete-click: (#{px}, #{py}) is on no row of the list as last drawn; is it after frame:<n>?"
+        recipe_click_row!(index)
+      end
+
       # The box's rows as last drawn: left, the first row's top, width and
       # how many rows show. Set by the draw (app_recipe_complete_draw.cr).
       @rc_box : {Int32, Int32, Int32, Int32} = {0, 0, 0, 0}

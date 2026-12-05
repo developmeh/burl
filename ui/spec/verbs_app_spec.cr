@@ -118,6 +118,18 @@ describe "the verb: script step (plan 430, slice 0)" do
     end
   end
 
+  it "takes a comma written \\, in a value (plan 430 backlog (b))" do
+    # Predicted before the change: Malformed, since the script split the
+    # step at the comma and the backslash went with the first half.
+    with_verb_app do |db, notes|
+      note = notes.create(nil, "Draft")
+      db.save
+      app = Burl::UI::App.new(notes, db)
+      app.vb_step("verb:note.retitle:id=#{note.id};title=Plans\\, notes;")
+      notes.find(note.id).not_nil!.title.should eq("Plans, notes")
+    end
+  end
+
   it "refuses the first half of a cut value on its own, before any step after it runs" do
     # Predicted: Malformed from the parse alone. Without the ';' check the
     # half "Plans" parses and would be written, and only the stray second

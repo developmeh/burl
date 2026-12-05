@@ -7,8 +7,8 @@ recipe_run_panel steps
 recipe_run_status paused
 recipe_run_bar step through | step, continue, stop | step 1 of 3  .  real run, paused
 recipe_run_step 0 ok  line 3  Rename  written
-recipe_run_step 1 >  line 4  Archive
-recipe_run_step 2     line 5  Archive  not run
+recipe_run_step 1 >  line 4  Rename
+recipe_run_step 2     line 5  Rename  not run
 recipe_run_line BINDINGS after line 3
 row 1 title Inbox 2026-08-23
 recipe_run_marks 3:ok,4:next

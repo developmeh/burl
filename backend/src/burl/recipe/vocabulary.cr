@@ -17,11 +17,12 @@ module Burl
 
       # `verb_bodies` is each verb note as (id, title, body).
       # `places` is each verb note's parent title, which a mark naming the
-      # note says it is under.
+      # note says it is under. `archived` is every archived note's id, which
+      # a condition naming one is marked with (REVIEW 2192 item 2).
       def initialize(verb_bodies : Array({Int64, String, String}), @resolve,
                      built_ins : Array(Verbs::Spec) = Verbs::REGISTRY.map(&.verb_spec),
-                     places = {} of Int64 => String)
-        @library = BurlRecipe::Vocabulary.new(verb_bodies, @resolve, Vocabulary.signatures(built_ins), places)
+                     places = {} of Int64 => String, archived = Set(Int64).new)
+        @library = BurlRecipe::Vocabulary.new(verb_bodies, @resolve, Vocabulary.signatures(built_ins), places, archived)
       end
 
       # Each built-in's pattern as a clause, and its set pattern beside it
@@ -64,7 +65,8 @@ module Burl
         titles = all.to_h { |n| {n.id, n.title} }
         places = {} of Int64 => String
         all.each { |n| n.parent_id.try { |p| titles[p]?.try { |t| places[n.id] = t } } }
-        new(bodies, ->(ref : WikiLinks::Ref) { notes.resolve_ref(ref) }, places: places)
+        archived = all.select(&.archived?).map(&.id).to_set
+        new(bodies, ->(ref : WikiLinks::Ref) { notes.resolve_ref(ref) }, places: places, archived: archived)
       end
 
       # A digest of everything a lint against `.of(notes, {except, ...})`

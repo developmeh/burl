@@ -143,9 +143,14 @@ module Burl
       # occurrence itself, so rows of one occurrence can be told; `written` and
       # `reason` are what the record's detail says. `skipped` is a skipped
       # occurrence's, by skip if missed or by a condition.
+      # `device`, `ran` (the stamp it ran at) and `changes` (each change's
+      # recipe line and fingerprint, `Schedule.fingerprints`) let two runs
+      # on one copy in one day be compared; `by_hand` is a run by hand
+      # (plan 430 backlog (h), REVIEW 2195 A).
       record HistoryRow, occurrence : String, outcome : String, who : String, note : String,
         day : String = "", key : String = "", written : Int32 = 0, reason : String? = nil, failed : Bool = false,
-        skipped : Bool = false
+        skipped : Bool = false, device : String = "", ran : String = "",
+        changes : Array({Int32, String}) = [] of {Int32, String}, by_hand : Bool = false
 
       # The panel's rows for one recipe, newest occurrence first, one per
       # record: a second machine's run of one occurrence is a row of its own
@@ -155,34 +160,87 @@ module Burl
       def self.history(log : RunLog, recipe_stable_id : String, device : String) : Array(HistoryRow)
         # Newest occurrence first; within one, this machine's row first, then
         # the others by device, so the order is the same on every machine.
-        ordered = log.list(recipe_stable_id).sort do |a, b|
-          by_day = b.scheduled_for <=> a.scheduled_for
+        # A run by hand sorts by the time it ran, beside its day's occurrence.
+        records = log.list(recipe_stable_id)
+        ordered = records.sort do |a, b|
+          by_day = when_of(b) <=> when_of(a)
           next by_day unless by_day.zero?
           mine = (a.device == device ? 0 : 1) <=> (b.device == device ? 0 : 1)
           mine.zero? ? a.device <=> b.device : mine
         end
         ordered.map do |r|
-          at = parse_now(r.scheduled_for)
+          hand = r.scheduled_for.starts_with?(HAND)
+          at = parse_now(hand ? r.scheduled_for.lchop(HAND) : r.scheduled_for)
           ran = parse_now(r.ran_at[0, Math.min(16, r.ran_at.size)])
           clock = r.ran_at.size >= 16 ? r.ran_at[11, 5] : "?"
-          late = at && ran && ran - at >= LATE_AFTER
+          late = !hand && at && ran && ran - at >= LATE_AFTER
           detail = (JSON.parse(r.detail) rescue JSON.parse("{}"))
           written = detail["written"]?.try(&.as_i?) || 0
           outcome = case r.outcome
                     when "skipped" then "skipped"
                     when "failed"  then "failed"
-                    else                late ? "ran late #{clock}" : "ran #{clock}"
+                    else                hand ? "by hand #{clock}" : (late ? "ran late #{clock}" : "ran #{clock}")
                     end
+          shown = hand && at ? shown_at(r, at, records) : at
           note = case r.outcome
                  when "skipped" then detail["reason"]?.try(&.as_s?) || "skip if missed"
                  when "failed"  then written.zero? ? "nothing written" : "#{written} #{written == 1 ? "change" : "changes"} kept"
                  else                written.zero? ? "already done" : "#{written} #{written == 1 ? "change" : "changes"}"
                  end
           who = r.device == device ? "this machine" : "another (#{r.device[0, 4]})"
-          HistoryRow.new(at ? at.to_s("%a %Y-%m-%d %H:%M") : r.scheduled_for, outcome, who, note,
+          HistoryRow.new(shown ? shown.to_s("%a %Y-%m-%d %H:%M") : r.scheduled_for, outcome, who, note,
             day: at ? at.to_s("%a %-d %b") : r.scheduled_for, key: r.scheduled_for, written: written,
-            reason: detail["reason"]?.try(&.as_s?), failed: r.outcome == "failed", skipped: r.outcome == "skipped")
+            reason: detail["reason"]?.try(&.as_s?), failed: r.outcome == "failed", skipped: r.outcome == "skipped",
+            device: r.device, ran: r.ran_at, changes: changes_of(detail), by_hand: hand)
         end
+      end
+
+      # A record's changes, as its detail lists them; none when it lists none.
+      private def self.changes_of(detail : JSON::Any) : Array({Int32, String})
+        list = detail["changes"]?.try(&.as_a?) || return [] of {Int32, String}
+        list.compact_map { |c| a = c.as_a?; a && {a[0].as_i, a[1].as_s} }
+      end
+
+      # Where a run by hand is shown: against its day's occurrence on the
+      # same machine, when there is one (frame e2-01), else at its own time.
+      private def self.shown_at(r : RunRecord, at : Time, records : Array(RunRecord)) : Time
+        day = at.to_s("%F")
+        same = records.find { |o| o.device == r.device && !o.scheduled_for.starts_with?(HAND) && o.scheduled_for.starts_with?(day) }
+        same.try { |o| parse_now(o.scheduled_for) } || at
+      end
+
+      # When a record's run belongs in the list: its occurrence, or for a
+      # run by hand the time it ran.
+      private def self.when_of(r : RunRecord) : String
+        r.scheduled_for.starts_with?(HAND) ? r.scheduled_for.lchop(HAND) : r.scheduled_for
+      end
+
+      # The sentence for one copy that ran a recipe twice in a day, the
+      # second run making a change the first had made (REVIEW 2195 A,
+      # frame e2-01), or nil. Runs on two machines are never compared: each
+      # copy needed the work, so both writing is no sign of anything.
+      def self.twice_note(rows : Array(HistoryRow)) : Array(String)
+        notes = [] of String
+        rows.reject { |r| r.ran.size < 10 }.group_by { |r| {r.device, r.ran[0, 10]} }.each_value do |same|
+          runs = same.sort_by(&.ran)
+          seen = Set(String).new
+          lines = [] of Int32
+          day = ""
+          runs.each do |r|
+            again = r.changes.select { |(_, fp)| seen.includes?(fp) }
+            unless again.empty?
+              lines.concat(again.map(&.[0]))
+              day = r.day
+            end
+            r.changes.each { |(_, fp)| seen << fp }
+          end
+          next if lines.empty?
+          lines = lines.uniq.sort!
+          words = lines.size == 1 ? "line #{lines[0]}" : "lines #{lines[0..-2].join(", ")} and #{lines[-1]}"
+          notes << "#{day}: run twice, and the second run changed #{words} again, which the first had changed. " \
+                   "This recipe is not safe to run twice."
+        end
+        notes
       end
 
       # The sentences under the panel's rows: an occurrence two machines ran
@@ -205,7 +263,7 @@ module Burl
             notes << "#{r.day} failed#{what}; #{kept}; no automatic retry."
           end
         end
-        notes
+        notes + twice_note(rows)
       end
     end
   end

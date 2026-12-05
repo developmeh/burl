@@ -11,4 +11,4 @@ recipe_run_step 1 ok  line 3  Archive both  written
 recipe_run_step 2 >  line 4  Rename
 recipe_run_line line 3 called Archive both, which ran 2 steps:
 recipe_run_line Its own bindings, gone when it returned:
-recipe_run_line + move Inbox 2026-08-23 under a new Archive section
+recipe_run_line + rename Inbox 2026-08-23 to Done

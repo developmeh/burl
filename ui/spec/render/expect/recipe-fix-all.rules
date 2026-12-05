@@ -7,7 +7,7 @@ mode Tree
 selected 0
 row 0 title Tidy the inbox
 format recipe
-body_text Recipe: Tidy the inbox\n  Doc: Files the inbox.\n  Schedule: a day starts\n  Archive [[Second root note]]\n  Rename [[Second root note]] to "Old"\n  Archive [[Second root note]]
+body_text Recipe: Tidy the inbox\n  Doc: Files the inbox.\n  Schedule: a day starts\n  Rename [[Second root note]] to "Done"\n  Rename [[Second root note]] to "Old"\n  Rename [[Second root note]] to "Done"
 recipe_lint_count 0
 recipe_reason_rows 0
 recipe_fix_buttons none

@@ -94,8 +94,8 @@ private def cond_vocab : BurlRecipe::Vocabulary
     BurlRecipe::Signature.new("Rename {id: note} to {title: text}", "note.retitle", BurlRecipe::Kind::Note, BurlRecipe::Origin::BuiltIn),
   ]
   verbs = [] of {Int64, String, String}
-  resolve = ->(ref : BurlMd::WikiLinks::Ref) { {"Inbox" => 1_i64}[ref.target]? }
-  BurlRecipe::Vocabulary.new(verbs, resolve, built_ins)
+  resolve = ->(ref : BurlMd::WikiLinks::Ref) { {"Inbox" => 1_i64, "Old" => 2_i64}[ref.target]? }
+  BurlRecipe::Vocabulary.new(verbs, resolve, built_ins, archived: Set{2_i64})
 end
 
 private COND_DAY = Time.utc(2026, 8, 23)
@@ -198,6 +198,21 @@ describe "BurlRecipe::Linter on conditions" do
   it "asks a schedule of Only if missed, as of Skip if missed" do
     cond_lint("Recipe: R\n  Only if missed\n  Rename [[Inbox]] to \"x\"").should eq [{2, "Only if missed needs a Schedule: line: there is no schedule to miss."}]
     cond_lint("Recipe: R\n  Schedule: every day at 07:00\n  Only if missed\n  Rename [[Inbox]] to \"x\"").should be_empty
+  end
+
+  # REVIEW 2192 (Paul, 2026-12-05: 1A, 2B, 3A). Predicted before the
+  # change: none of these is marked.
+  it "marks a condition naming no note as a problem, and an archived one as information" do
+    vocabulary = cond_vocab
+    marks = ->(body : String) do
+      BurlRecipe::Linter.new(body, vocabulary, BurlRecipe::Graph.new(vocabulary), 5_i64, title: "R").run
+        .map { |p| {p.line, p.start, p.stop, p.message, p.info} }
+    end
+    marks.call("Recipe: R\n  Only if [[Inbx]] has 1 open task\n  Rename [[Inbox]] to \"x\"")
+      .should eq [{2, 10, 18, "No note is titled \"Inbx\".", false}]
+    marks.call("Recipe: R\n  Skip if [[Old]] exists\n  Rename [[Inbox]] to \"x\"")
+      .should eq [{2, 10, 17, "Old is archived.", true}]
+    marks.call("Recipe: R\n  Only if [[Journal {today}]] exists\n  Rename [[Inbox]] to \"x\"").should be_empty
   end
 end
 

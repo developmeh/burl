@@ -1,0 +1,13 @@
+# Plan 430 backlog (h), frame e2-01 (REVIEW 2195, Paul's answer A): Friday's
+# occurrence ran at 07:00, then by hand at 09:30 on this machine, and the
+# second run made the changes the first had made, so the history says the
+# recipe is not safe to run twice. Thursday ran once: no sentence for it.
+mode Tree
+selected 0
+row 0 title Tidy the inbox
+recipe_run_panel schedule
+recipe_run_bar  | close |
+recipe_run_line Fri 2026-08-21 07:00 | by hand 09:30 | this machine | 2 changes
+recipe_run_line Fri 2026-08-21 07:00 | ran 07:00 | this machine | 2 changes
+recipe_run_line Thu 2026-08-20 07:00 | ran 07:00 | this machine | 2 changes
+recipe_run_line Fri 21 Aug: run twice, and the second run changed lines 3 and 4 again, which the first had changed. This recipe is not safe to run twice.

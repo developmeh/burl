@@ -6,6 +6,6 @@
 mode Tree
 selected 2
 row 2 title Archive both
-context_calls v CALLS | = Archive (built-in)
+context_calls v CALLS | = Rename (built-in)
 context_used_by v USED BY (2) | <= Archive four (verb) | <= Tidy the inbox (recipe)
 body_verbs none

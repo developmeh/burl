@@ -65,10 +65,61 @@ module Burl
       # each item a set step acted on, by its key (ADR-0064, ruling 9; plan
       # 430 RL5, REVIEW 2150 Q3 option A: in this column, no format change).
       # A run that acted on no item lists none, so its detail reads as before.
-      def self.detail(run : Run, written : Int32, reason : String?) : String
+      #
+      # With `notes`, it also lists each change the run made, as the recipe
+      # line that made it and a fingerprint of the change (the note's stable
+      # id, the field and the value written), so two runs can be compared
+      # without keeping what they wrote (plan 430 backlog (h); REVIEW 2195,
+      # Paul's answer A). A detail with no `changes` reads as before.
+      def self.detail(run : Run, written : Int32, reason : String?, notes : Notes? = nil) : String
         items = run.records.flat_map(&.leaves).flat_map(&.dones).compact_map(&.item).uniq!
-        return {written: written, reason: reason}.to_json if items.empty?
-        {written: written, reason: reason, items: items}.to_json
+        changes = notes ? fingerprints(run, notes) : [] of {Int32, String}
+        JSON.build do |json|
+          json.object do
+            json.field "written", written
+            json.field "reason", reason
+            json.field "items", items unless items.empty?
+            unless changes.empty?
+              json.field "changes" do
+                json.array { changes.each { |(line, fp)| json.array { json.number line; json.string fp } } }
+              end
+            end
+          end
+        end
+      end
+
+      # Each change a run made: the recipe line whose step made it, and a
+      # fingerprint of the change.
+      def self.fingerprints(run : Run, notes : Notes) : Array({Int32, String})
+        run.records.select(&.outcome.written?).flat_map do |record|
+          record.changes.map do |c|
+            stable = notes.find(c.note_id).try(&.stable_id) || c.note_id.to_s
+            {record.step.line, Digest::SHA256.hexdigest("#{stable}\n#{c.field}\n#{c.after}")[0, 16]}
+          end
+        end
+      end
+
+      # The prefix of a run by hand's record, where an occurrence has its
+      # date: `hand:2026-08-24T09:30`. No due-check reads it as an
+      # occurrence (`recorded?` and `recorded_on?` both match a date), so a
+      # run by hand never stands in for a scheduled one. A build from before
+      # this lists it as an extra row in the history.
+      HAND = "hand:"
+
+      # Records a finished run by hand of `note` when it has a `Schedule:`
+      # line, so its history can tell two runs in a day apart (REVIEW 2195,
+      # A). True when a row was written.
+      def self.record_by_hand(notes : Notes, acceptance : Acceptance, log : TableRunLog, note : Note,
+                              run : Run, at : Time, device : String = DeviceId.current) : Bool
+        # A run stopped part way, or skipped by its condition, is not one that ran.
+        return false unless run.status.done? || run.status.failed?
+        return false unless BurlRecipe::Schedule.rule_of(BurlRecipe::Parser.note(note.body))
+        written = run.records.count(&.outcome.written?)
+        failed = run.records.find(&.outcome.failed?)
+        reason = failed.try { |r| "line #{r.step.line}: #{r.reason}" }
+        # `recipe_runs` takes ran, skipped or failed; the stamp says it ran by hand.
+        log.record!(RunRecord.new(note.stable_id, "#{HAND}#{stamp(at)}", device, failed ? "failed" : "ran", stamp(at),
+          detail(run, written, reason, notes)), acceptance.hash_of(note.body))
       end
 
       # One occurrence of `note`, run (or skipped) and recorded as this
@@ -108,7 +159,7 @@ module Burl
         failed = run.records.find(&.outcome.failed?)
         outcome = failed ? "failed" : "ran"
         reason = failed.try { |r| "line #{r.step.line}: #{r.reason}" }
-        log.record!(RunRecord.new(note.stable_id, scheduled, device, outcome, ran_at, detail(run, written, reason)), hash)
+        log.record!(RunRecord.new(note.stable_id, scheduled, device, outcome, ran_at, detail(run, written, reason, notes)), hash)
         Done.new(note.title, scheduled, outcome, written, reason)
       end
     end

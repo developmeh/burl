@@ -76,9 +76,14 @@ private def lp_elsewhere(db : Burl::Database, app : Burl::UI::App, &)
   app.spec_detect_external_change!
 end
 
+# The marks a fresh read would draw: problems and information marks
+# (`Recipe.marks`), as the app keeps them. `Recipe.lint` leaves the
+# information marks out, which equalled the kept marks only while the
+# fixture made none; its verb archives, and since plan 430 backlog (h) a
+# call to a verb that archives carries one.
 private def lp_fresh(notes : Burl::Notes, id : Int64, text : String) : Hash(Int32, Array(Burl::Recipe::Issue))
   vocabulary = Burl::Recipe::Vocabulary.of(notes, {id, text})
-  Burl::Recipe.lint(text, Burl::Recipe::FORMAT, vocabulary, id).group_by { |issue| issue.line - 1 }
+  Burl::Recipe.marks(text, Burl::Recipe::FORMAT, vocabulary, id).group_by { |issue| issue.line - 1 }
 end
 
 describe "Plan 430 recipe-lint perf, the kept lint" do

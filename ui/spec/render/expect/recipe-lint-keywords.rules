@@ -8,7 +8,7 @@ selected 0
 row 0 title Start my day
 format recipe
 # The seed fired: the body is the seed's.
-body_text Recipe: Start my day\n  Doc: Archives the second root note each weekday.\n  When every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Then Archive today_note
+body_text Recipe: Start my day\n  Doc: Archives the second root note each weekday.\n  When every weekday at 07:00\n  Rename [[Second root note]] to "Done" as today_note\n  Then Rename today_note to "Done"
 recipe_lint_count 1
 recipe_lint 3:2-29 Write this schedule as "Schedule: every weekday at 07:00".
 recipe_reason_rows 1

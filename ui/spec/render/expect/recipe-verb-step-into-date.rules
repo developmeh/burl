@@ -1,0 +1,11 @@
+# Plan 430 backlog (v): step into a call whose verb declares {day: date},
+# then one step inside it. Predicted: the bindings show day as a date, as
+# its slot declares, where before this change they said text; where is a
+# note, and today is a date as before.
+mode Tree
+selected 0
+row 0 title Plan tomorrow
+recipe_run_panel steps
+recipe_run_line BINDINGS in Open a page for, after its line 5
+recipe_run_line day           date   2026-08-24
+recipe_run_line today         date   2026-08-23

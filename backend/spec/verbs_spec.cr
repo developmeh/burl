@@ -11,11 +11,17 @@ require "../src/burl/mcp"
 # `DEFINITIONS` there (name, title, description, compact schema). The
 # registry has to reproduce them byte for byte: a moved tool is not a
 # changed tool.
+#
+# One change since, made on purpose (plan 430 backlog (c)): the rename's
+# description said "no other note's text is rewritten", which was false.
+# A rename writes the note's hidden id into links elsewhere that name the
+# old or the new title (`Notes#bind_link_ids!`), and its preview lists
+# those bodies. The title and schema are still master's.
 private VERBS_MASTER_TOOLS = {
   "burl_note_rename" => {
     "Rename a note",
-    "Change a note's title. [[Wiki links]] elsewhere are re-resolved in both directions, " \
-    "but no other note's text is rewritten.",
+    "Change a note's title. Links elsewhere that name the old or the new title " \
+    "gain the note's hidden id, so they keep pointing at it; no character a reader sees changes.",
     %({"type":"object","properties":{"id":{"type":"integer","description":"Note id"},) +
     %("title":{"type":"string","description":"The new title"}},"required":["id","title"]}),
   },

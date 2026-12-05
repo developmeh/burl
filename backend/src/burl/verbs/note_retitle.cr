@@ -9,8 +9,8 @@ module Burl
         pattern: "Rename {id: note} to {title: text}",
         tool: "burl_note_rename",
         title: "Rename a note",
-        description: "Change a note's title. [[Wiki links]] elsewhere are re-resolved " \
-                     "in both directions, but no other note's text is rewritten.",
+        description: "Change a note's title. Links elsewhere that name the old or the new title " \
+                     "gain the note's hidden id, so they keep pointing at it; no character a reader sees changes.",
         params: [
           Param.new("id", Kind::Note, "Note id"),
           Param.new("title", Kind::Text, "The new title"),

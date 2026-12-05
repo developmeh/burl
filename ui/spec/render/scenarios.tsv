@@ -8330,9 +8330,9 @@ rl2-local-calls-row-click	click:1100:282	4	1280x800
 rl2-local-follow-click	click:450:84	4	1280x800
 rl2-shadow-mark	-	4	1280x800
 rl2-run-private-call	recipe-accept,recipe-accept-confirm,recipe-step	4	1280x800
-rlc-complete-own	edit-body,select-all,clipboard:Recipe: Tidy the inbox\n  Archive [[Old]]\n  Arc\n\nVerb: Archive both {a: note} and {b: note}\n  Doc: Archives two notes.\n  a: The first.\n  b: The second.\n  Archive a\n  Archive b,paste,click:600:84,type:h	4	1280x800
-rlc-complete-shadowed	edit-body,select-all,clipboard:Recipe: Tidy the inbox\n  Archive [[Old]]\n  Arc\n\nVerb: Archive both {a: note} and {b: note}\n  Doc: Archives two notes.\n  a: The first.\n  b: The second.\n  Archive a\n  Archive b,paste,click:600:84,type:h	4	1280x800
-rlc-complete-skip	edit-body,select-all,clipboard:Recipe: Tidy the inbox\n  Archive [[Old]]\n  Arc\n\nVerb: Archive both {a: note} and {b: note}\n  Doc: Archives two notes.\n  a: The first.\n  b: The second.\n  Archive a\n  Archive b,paste,click:600:84,type:h,recipe-complete-down	4	1280x800
+rlc-complete-own	edit-body,select-all,clipboard:Recipe: Tidy the inbox\n  Rename [[Old]] to "Done"\n  Arc\n\nVerb: Archive both {a: note} and {b: note}\n  Doc: Archives two notes.\n  a: The first.\n  b: The second.\n  Rename a to "Done"\n  Rename b to "Done",paste,click:600:84,type:h	4	1280x800
+rlc-complete-shadowed	edit-body,select-all,clipboard:Recipe: Tidy the inbox\n  Rename [[Old]] to "Done"\n  Arc\n\nVerb: Archive both {a: note} and {b: note}\n  Doc: Archives two notes.\n  a: The first.\n  b: The second.\n  Rename a to "Done"\n  Rename b to "Done",paste,click:600:84,type:h	4	1280x800
+rlc-complete-skip	edit-body,select-all,clipboard:Recipe: Tidy the inbox\n  Rename [[Old]] to "Done"\n  Arc\n\nVerb: Archive both {a: note} and {b: note}\n  Doc: Archives two notes.\n  a: The first.\n  b: The second.\n  Rename a to "Done"\n  Rename b to "Done",paste,click:600:84,type:h,recipe-complete-down	4	1280x800
 rl3e-attach-wrong-note	recipe-accept,recipe-run	4	1280x800
 # Plan 430, "Recipe header and keywords": an old When schedule line is
 # marked; a step led by Then and the recipe's Doc: line are not.
@@ -8359,21 +8359,21 @@ recipe-fix-line	frame:3,click:856:129	6	1280x800
 # auto-name, auto-slot, auto-no-match, auto-many-ruled, auto-same-step,
 # auto-same-slot, auto-fence). Each script writes a recipe whose last line
 # is being typed; recipe-complete-prose and -dismissed are closed controls.
-recipe-complete-name	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste	4	1280x800
-recipe-complete-slot	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste,recipe-complete-down,recipe-complete-accept	4	1280x800
-recipe-complete-slot-note	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste,recipe-complete-down,recipe-complete-accept,type:[[Sec	4	1280x800
-recipe-complete-filled	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste,recipe-complete-down,recipe-complete-accept,recipe-complete-accept,type:"Done",recipe-complete-tab	4	1280x800
-recipe-complete-no-match	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Frob,paste	4	1280x800
-recipe-complete-dismissed	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste,recipe-complete-dismiss	4	1280x800
-recipe-complete-many	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Re,paste	4	1280x800
-recipe-complete-same-step	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Weekly,paste	4	1280x800
-recipe-complete-same-slot	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Arch,paste,recipe-complete-accept,type:[[Weekly	4	1280x800
+recipe-complete-name	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Rename [[Second root note]] to "Done" as today_note\n  Ren,paste	4	1280x800
+recipe-complete-slot	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Rename [[Second root note]] to "Done" as today_note\n  Ren,paste,recipe-complete-down,recipe-complete-accept	4	1280x800
+recipe-complete-slot-note	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Rename [[Second root note]] to "Done" as today_note\n  Ren,paste,recipe-complete-down,recipe-complete-accept,type:[[Sec	4	1280x800
+recipe-complete-filled	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Rename [[Second root note]] to "Done" as today_note\n  Ren,paste,recipe-complete-down,recipe-complete-accept,recipe-complete-accept,type:"Done",recipe-complete-tab	4	1280x800
+recipe-complete-no-match	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Rename [[Second root note]] to "Done" as today_note\n  Frob,paste	4	1280x800
+recipe-complete-dismissed	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Rename [[Second root note]] to "Done" as today_note\n  Ren,paste,recipe-complete-dismiss	4	1280x800
+recipe-complete-many	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Rename [[Second root note]] to "Done" as today_note\n  Re,paste	4	1280x800
+recipe-complete-same-step	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Rename [[Second root note]] to "Done" as today_note\n  Weekly,paste	4	1280x800
+recipe-complete-same-slot	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Rename [[Second root note]] to "Done" as today_note\n  Arch,paste,recipe-complete-accept,type:[[Weekly	4	1280x800
 recipe-complete-fence	edit-body,select-all,clipboard:Screenshots pile up.\n\n```recipe\nArch,paste	4	1280x800
 recipe-complete-prose	edit-body,select-all,clipboard:Rename the screenshots.\nRen,paste	4	1280x800
-recipe-complete-slot-escape	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste,recipe-complete-down,recipe-complete-accept,recipe-complete-tab,recipe-complete-dismiss	4	1280x800
+recipe-complete-slot-escape	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Rename [[Second root note]] to "Done" as today_note\n  Ren,paste,recipe-complete-down,recipe-complete-accept,recipe-complete-tab,recipe-complete-dismiss	4	1280x800
 recipe-lint-verb-edited	edit-body,select-all,clipboard:Recipe: Start my day\n  Tidy,paste,recipe-complete-dismiss,type: [[Second root note]],escape,down,edit-body,select-all,clipboard:Verb: Sweep {folder: note}\n  Doc: Sweeps a folder.\n  folder: The note to sweep.\n  Archive folder,paste,escape,up	4	1280x800
-recipe-complete-no-match-tab	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Frob,paste,recipe-complete-tab	4	1280x800
-recipe-complete-enter-last	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren,paste,recipe-complete-down,recipe-complete-accept,recipe-complete-accept,type:"Done",recipe-complete-accept	4	1280x800
+recipe-complete-no-match-tab	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Rename [[Second root note]] to "Done" as today_note\n  Frob,paste,recipe-complete-tab	4	1280x800
+recipe-complete-enter-last	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Rename [[Second root note]] to "Done" as today_note\n  Ren,paste,recipe-complete-down,recipe-complete-accept,recipe-complete-accept,type:"Done",recipe-complete-accept	4	1280x800
 
 # Plan 430 slice 3: running a recipe (review 1483 items 8-12, frames
 # run-controls, run-preview, run-step-*-ruled, run-stopped, run-failed,
@@ -8406,7 +8406,7 @@ recipe-run-undone	recipe-accept,recipe-run,recipe-undo-run	4	1280x800
 recipe-run-escape	recipe-accept,recipe-step,escape	4	1280x800
 recipe-run-panel-click	recipe-accept,recipe-step,click:700:600	4	1280x800
 recipe-run-button-click	recipe-accept,click:578:763	4	1280x800
-recipe-run-edited	recipe-accept,recipe-step,edit-body,select-all,clipboard:Recipe: Tidy the inbox\n  Schedule: every weekday at 07:00\n  Rename [[Inbox]] to "Inbox {today}" as box\n  Archive box\n  Archive "Old > {tomorrow}",paste,escape,recipe-accept,recipe-step	4	1280x800
+recipe-run-edited	recipe-accept,recipe-step,edit-body,select-all,clipboard:Recipe: Tidy the inbox\n  Schedule: every weekday at 07:00\n  Rename [[Inbox]] to "Inbox {today}" as box\n  Rename box to "Done"\n  Rename "Old > {tomorrow}" to "Done",paste,escape,recipe-accept,recipe-step	4	1280x800
 
 # Plan 430 RL7, REVIEW 2152 (frames rl7-02 to rl7-05): a recipe's
 # examples. Not accepted: examples need no acceptance (ruling 11).
@@ -8622,7 +8622,7 @@ relayout-hide-done-read	expand-all,down,find,type::40,find-open,find,type::30,fi
 
 # Plan 430 BUG UPCRASH: leaving an edited verb note with the completer open,
 # then opening a shorter note, crashed burl-ui; now the list is not drawn.
-recipe-complete-left-open	expand-all,down,down,edit-body,select-all,clipboard:Verb: Archive both {a: note} and {b: note}\n  Doc: Archives two notes.\n  a: The first.\n  b: The second.\n  Archive a\n  Archive b\n  # tidier,paste,save,escape,up,up	4	1280x800
+recipe-complete-left-open	expand-all,down,down,edit-body,select-all,clipboard:Verb: Archive both {a: note} and {b: note}\n  Doc: Archives two notes.\n  a: The first.\n  b: The second.\n  Rename a to "Done"\n  Rename b to "Done"\n  # tidier,paste,save,escape,up,up	4	1280x800
 
 
 # Plan 285, SLICE TREEBAR (b): a theme carries three auto-hide flags (Theme::Behaviour),
@@ -8725,9 +8725,9 @@ recipe-verb-accept-panel	recipe-accept	4	1280x800
 # panel never opens and nothing in the draw is asked.
 recipe-away-accept-typed	recipe-accept,frame:6,edit-body,click:900:62,type:x,frame:8	10	1280x800
 recipe-verb-accepted	recipe-accept,recipe-accept-confirm	4	1280x800
-recipe-verb-changed	recipe-accept,recipe-accept-confirm,expand-all,down,down,edit-body,select-all,clipboard:Verb: Archive both {a: note} and {b: note}\n  Doc: Archives two notes.\n  a: The first.\n  b: The second.\n  Archive a\n  Archive b\n  # tidier,paste,save,escape,up,up	4	1280x800
+recipe-verb-changed	recipe-accept,recipe-accept-confirm,expand-all,down,down,edit-body,select-all,clipboard:Verb: Archive both {a: note} and {b: note}\n  Doc: Archives two notes.\n  a: The first.\n  b: The second.\n  Rename a to "Done"\n  Rename b to "Done"\n  # tidier,paste,save,escape,up,up	4	1280x800
 recipe-verb-step	recipe-accept,recipe-accept-confirm,recipe-step,recipe-step	4	1280x800
-recipe-verb-reaccept	recipe-accept,recipe-accept-confirm,expand-all,down,down,edit-body,select-all,clipboard:Verb: Archive both {a: note} and {b: note}\n  Doc: Archives two notes.\n  a: The first.\n  b: The second.\n  Archive a\n  Archive b\n  # tidier,paste,save,escape,up,up,recipe-accept	4	1280x800
+recipe-verb-reaccept	recipe-accept,recipe-accept-confirm,expand-all,down,down,edit-body,select-all,clipboard:Verb: Archive both {a: note} and {b: note}\n  Doc: Archives two notes.\n  a: The first.\n  b: The second.\n  Rename a to "Done"\n  Rename b to "Done"\n  # tidier,paste,save,escape,up,up,recipe-accept	4	1280x800
 
 # Plan 430 slice 4a, F3 (Paul: "Scroll it ... 'accept' is dimmed and refused
 # until the end has been drawn once"; frames f3-scroll-top, f3-scroll-end):
@@ -9330,3 +9330,15 @@ history-empty	down,click:1160:11	4	1280x800
 history-long	history-do:save:Welcome:one,history-do:save:Welcome:one|two,history-do:save:Welcome:one|two|three,history-do:save:Welcome:ONE|two|three,history-by:mcp:claude,history-do:save:Welcome:ONE|two|three|four|five,history-by:-,history-do:save:Welcome:ONE|two|three|four|five|six,history-do:save:Welcome:ONE|two|three|four|five|six|seven,history-stamp:0.10.42/0.10.31/3.16.12/35.18.05/35.11.20/35.09.02/36.15.30,history-thin,click:1160:11	4	1280x800
 history-view	history-do:save:Welcome:Start here.|A second line.,history-do:save:Welcome:Start here.|A second line.|A third line.,history-stamp:0.10.42/0.10.31,click:1160:11,click:1100:140	4	1280x800
 history-rolled-back	history-do:save:Welcome:Start here.|A second line.,history-do:save:Welcome:Start here.|A second line.|A third line.,history-stamp:0.10.42/0.10.31,click:1160:11,click:1240:150,history-stamp:0.10.51	4	1280x800
+recipe-cond-no-note	-	4	1280x800
+recipe-cond-other-notebook	-	4	1280x800
+recipe-cond-archived	-	4	1280x800
+recipe-cond-today-link	-	4	1280x800
+# Plan 430 backlog (v): a date slot inside a verb frame is shown as a date.
+recipe-verb-step-into-date	recipe-accept,recipe-accept-confirm,recipe-step-into,recipe-step	4	1280x800
+# Plan 430 backlog (k): a click on a row of the recipe completer, after the list is drawn.
+recipe-complete-click	edit-body,select-all,clipboard:Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Rename [[Second root note]] to "Done" as today_note\n  Re,paste,frame:2,recipe-complete-click:500:180,recipe-complete-accept	4	1280x800
+# Plan 430 backlog (h), frame h2-01: a gray note under each Archive step.
+recipe-archive-note	recipe-accept	4	1280x800
+# Plan 430 backlog (h), frame e2-01: a scheduled recipe run twice in a day, said in its history.
+recipe-sched-twice	recipe-accept,recipe-schedule	4	1280x800

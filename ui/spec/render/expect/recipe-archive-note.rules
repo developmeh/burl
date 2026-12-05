@@ -1,0 +1,13 @@
+# Plan 430 backlog (h), frame h2-01 (REVIEW 2194, Paul's answer A, after
+# "preview is a tool not a gate"): each Archive step has a gray note, drawn
+# as information with no underline, and the RUN bar is as today: preview,
+# step through and run all live.
+mode Tree
+selected 0
+row 0 title Tidy the inbox
+recipe_lint_count 2
+recipe_lint 4:2-13 Archive cannot be fully undone: its version history is not kept.
+recipe_lint 5:2-29 Archive cannot be fully undone: its version history is not kept.
+recipe_reason_rows 2
+recipe_run_bar  | preview, step through, run | next Mon 07:00 - not run yet
+recipe_run_panel none

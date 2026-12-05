@@ -6,6 +6,17 @@ require "../src/burl_ui/script_schedule"
 # scenario `serve-small-window-stop-carries`, whose rule is red unless
 # the segment after `frame:2` ran after a frame had drawn.
 describe Burl::UI::ScriptSchedule do
+  # Plan 430 backlog (b): a comma written \, is part of its step. Predicted
+  # before the change: the step was cut at it, and "frame:1;" after it
+  # read as a frame step of its own.
+  it "keeps a comma written \\, inside its step" do
+    schedule = Burl::UI::ScriptSchedule.parse("a,verb:x:t=one\\,frame:1;,b")
+    schedule.head.should eq("a,verb:x:t=one\\,frame:1;,b")
+    schedule.take_due(1_000).should be_nil
+    Burl::UI::ScriptSteps.split("a,b\\,c,,d").should eq(["a", "b\\,c", "", "d"])
+    Burl::UI::ScriptSteps.unescape("b\\,c").should eq("b,c")
+  end
+
   it "leaves a script with no frame step whole, to run before frame 1" do
     schedule = Burl::UI::ScriptSchedule.parse("file-menu,serve,pull-focus-next")
     schedule.head.should eq("file-menu,serve,pull-focus-next")

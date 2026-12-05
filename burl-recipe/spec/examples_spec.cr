@@ -60,19 +60,19 @@ describe BurlRecipe::Examples do
 
   it "reads neither the background's steps nor an example's unless that example runs" do
     linter = ex_linter(EX_BODY)
-    linter.run.should be_empty
+    linter.run.reject(&.info).should be_empty
     linter.reads.map(&.line).should eq [2]
   end
 
   it "reads the background's steps and the example's when it runs, the background's names bound" do
     linter = ex_linter(EX_BODY, example: 16)
-    linter.run.map(&.message).should eq ["No note is titled \"Box\"."]
+    linter.run.reject(&.info).map(&.message).should eq ["No note is titled \"Box\"."]
     linter.reads.map { |r| {r.line, r.block} }.should eq [{2, 1}, {14, 4}, {24, 16}]
   end
 
   it "marks a sample whose text names no note format, run or not" do
     body = "Recipe: R\n  Archive [[Inbox]]\n\nExample: e\n  Sample [[Inbox]]:\n    \"\"\"todo\n    a\n    \"\"\"\n  Run"
-    problems = ex_linter(body).run
+    problems = ex_linter(body).run.reject(&.info)
     problems.map { |p| {p.line, p.start, p.message} }.should eq [
       {6, 4, "\"todo\" is not a note format. Name one of: todo.txt, todotxt, markdown, md, plain, text, recipe, code."},
     ]

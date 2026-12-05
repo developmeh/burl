@@ -138,6 +138,10 @@ module BurlRecipe
       property changes = [] of Change
       property unpredicted = [] of String
       property bindings = {} of String => Value
+      # Each binding's kind as its slot or its step declares it: a verb
+      # note's slots, the date words and an `as x` (plan 430 backlog (v)).
+      # A name with no entry has no declared kind.
+      property kinds = {} of String => Kind
       property done : Done? = nil
       # A set step's items, in order, each with its own changes and Done
       # (`changes` and `unpredicted` are theirs, together). A step that
@@ -230,7 +234,18 @@ module BurlRecipe
       @records = steps.map { |step| Record.new(step) }
       @bindings = {} of String => Value
       date_words.each { |word, value| @bindings[word] = value }
-      @frames = [Frame.new(@records, @bindings, nil)]
+      @kinds = date_kinds
+      @frames = [Frame.new(@records, @bindings, nil, @kinds)]
+    end
+
+    # Each binding in scope's declared kind, beside `#bindings`.
+    def kinds : Hash(String, Kind)
+      @kinds
+    end
+
+    # The date words, each a date.
+    private def date_kinds : Hash(String, Kind)
+      date_words.keys.to_h { |word| {word, Kind::Date} }
     end
 
     # The date words and their values on this run's day, which are
@@ -277,6 +292,7 @@ module BurlRecipe
       slots.each do |slot|
         if value = values[slot.name]?
           @bindings[slot.name] = value
+          @kinds[slot.name] = slot.kind
         else
           unset << slot.name
         end

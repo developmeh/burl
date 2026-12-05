@@ -16,5 +16,5 @@ recipe_run_line Tidy the inbox   3 lines, shown above
 recipe_run_line VERB NOTES IT REACHES
 recipe_run_line Archive both   (Verbs > Archive both)
 recipe_run_line Verb: Archive both {a: note} and {b: note}
-recipe_run_line Archive b
-recipe_run_line note.retitle   .   note.archive
+recipe_run_line Rename b to "Done"
+recipe_run_line note.retitle

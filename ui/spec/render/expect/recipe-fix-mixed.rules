@@ -5,7 +5,7 @@ mode Tree
 selected 0
 row 0 title Tidy the inbox
 format recipe
-body_text Recipe: Tidy the inbox\n  Archive [[Second root note]]:\nRename [[Second root note]] to "Old"
+body_text Recipe: Tidy the inbox\n  Rename [[Second root note]] to "Done":\nRename [[Second root note]] to "Old"
 recipe_lint_count 2
 recipe_fix_buttons 3
 recipe_run_bar  | preview, step through, run, fix 1 | 2 problems

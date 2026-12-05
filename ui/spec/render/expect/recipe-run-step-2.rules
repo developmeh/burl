@@ -3,6 +3,6 @@ mode Tree
 recipe_run_panel steps
 recipe_run_status paused
 recipe_run_bar step through | step, continue, stop | step 2 of 3  .  real run, paused
-recipe_run_step 1 ok  line 4  Archive  written
-recipe_run_step 2 >  line 5  Archive
+recipe_run_step 1 ok  line 4  Rename  written
+recipe_run_step 2 >  line 5  Rename
 recipe_run_marks 3:ok,4:ok,5:next

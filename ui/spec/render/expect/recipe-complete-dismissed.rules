@@ -1,6 +1,6 @@
 # Plan 430 slice 2: recipe-complete-name dismissed (Esc). The list stays
 # shut on the same step while typing goes on; the control for the name frame.
 mode EditBody
-body_text Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Archive [[Second root note]] as today_note\n  Ren
+body_text Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Rename [[Second root note]] to "Done" as today_note\n  Ren
 recipe_complete_open false
 footer_save unsaved - autosave in 2s

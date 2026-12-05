@@ -7,4 +7,4 @@ selected 0
 row 0 title Tidy the inbox
 recipe_run_panel accept
 recipe_run_bar read and accept | accept, close | this recipe and 2 verb notes
-recipe_run_line note.retitle   .   note.archive
+recipe_run_line note.retitle

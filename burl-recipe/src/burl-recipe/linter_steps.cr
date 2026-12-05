@@ -22,7 +22,22 @@ module BurlRecipe
       slots.each { |slot, token| value(sig, slot, token, line) }
       @fields = [] of String
       calls(block, sig, tokens, line)
+      archive_note(sig, tokens, line)
       bind(sig, name, line) if name
+    end
+
+    # The gray note on a step that archives, or that calls a verb note
+    # which does (plan 430 backlog (h); REVIEW 2194, Paul's answer A). It is
+    # information: preview, step through, run and a schedule are as before
+    # ("preview is a tool not a gate", Paul, 2026-12-05).
+    private def archive_note(sig : Signature, tokens : Array(Token), line : Int32) : Nil
+      text = if sig.name == ARCHIVE && sig.origin.built_in?
+               ARCHIVE_NOTE
+             elsif (callee = sig.note_id) && !sig.origin.local? && @vocabulary.archives?(callee)
+               "#{title(callee)} archives a note, which cannot be fully undone: its version history is not kept."
+             end
+      return unless text
+      @problems << Problem.new(line, tokens[0].start, tokens[-1].stop, text, info: true)
     end
 
     # The fields of the rows a step is given: in that step, `{field}` in a

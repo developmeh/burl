@@ -9,9 +9,10 @@ module Burl
     #     verb:note.retitle:id=12;title=Weekly review;
     #
     # Each `key=value` pair ends with `;`. `BURL_UI_SCRIPT` splits steps on
-    # every comma, so a value with a comma in it arrives cut in two, and
-    # the first half then has no closing `;`: the step is refused, naming
-    # the verb, rather than run on half a value. Values are read by the
+    # every comma not written `\,` (`ScriptSteps`), so a comma in a value
+    # is written `\,`. One written bare arrives cut in two, and the first
+    # half then has no closing `;`: the step is refused, naming the verb,
+    # rather than run on half a value. Values are read by the
     # parameter's kind: a note is its id.
     #
     # There is no person-facing way in yet: a palette, or a search box,
@@ -50,8 +51,8 @@ module Burl
                raise Malformed.new("#{step.inspect}: no verb named #{name.inspect}; " \
                                    "verbs: #{Burl::Verbs::REGISTRY.map(&.verb_spec.name).join(", ")}")
         unless pairs.empty? || pairs.ends_with?(';')
-          raise Malformed.new("#{step.inspect}: #{name}'s arguments have no closing ';'. A value " \
-                              "cannot hold a comma, because BURL_UI_SCRIPT splits steps on commas")
+          raise Malformed.new("#{step.inspect}: #{name}'s arguments have no closing ';'. " \
+                              "BURL_UI_SCRIPT splits steps on commas, so write a comma in a value as \\,")
         end
         seen = Set(String).new
         args = JSON.build do |json|
