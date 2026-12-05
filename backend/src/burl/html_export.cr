@@ -11,6 +11,8 @@ require "./attachment_destinations"
 require "./html_export_questions"
 require "./html_export_todo"
 require "./html_export_page"
+require "./html_export_names"
+require "./html_export_furniture"
 
 module Burl
   # "Export HTML...": a whole `.burl` (or one subtree of it) written out
@@ -257,9 +259,22 @@ module Burl
       # publish, which therefore writes exactly the pages it always has.
       property answerable : Bool = false
 
+      # The site's name, which leads every page's path line, and the file
+      # name of the site's own stylesheet in the export's top folder, or nil
+      # when it has none (`HtmlExport.write`'s `stylesheet`).
+      property title : String = ""
+      property stylesheet : String? = nil
+
+      @page_hrefs : Set(String)? = nil
+
+      # The Header and Footer notes under each top note, which have no page
+      # here (`HtmlExport.split_furniture`).
+      property furniture = {} of Int64 => Furniture
+
       def initialize(notes : Array(Note), @lines : Hash(String, EmbeddedLine) = {} of String => EmbeddedLine,
                      @base : String? = nil,
-                     @attachments : Hash(Int64, Array(Attachment)) = {} of Int64 => Array(Attachment))
+                     @attachments : Hash(Int64, Array(Attachment)) = {} of Int64 => Array(Attachment),
+                     @keep_files : Set(Int64) = Set(Int64).new)
         @pages = {} of Int64 => Page
         @file_names = {} of Int64 => Hash(String, String)
         @by_title = {} of String => Int64
@@ -325,10 +340,12 @@ module Burl
       # line one of its pages embeds (plan 285, item 9) -- gets only the
       # files those embedded lines name, so the picture shows and nothing
       # else of a note nobody chose to export is written.
+      # A site's Header and Footer notes (`@keep_files`) have no page but
+      # keep all their files, since every page draws them.
       private def name_files : Nil
         named_by_lines = files_named_by_lines
         @attachments.each do |note_id, list|
-          unless @pages.has_key?(note_id)
+          unless @pages.has_key?(note_id) || @keep_files.includes?(note_id)
             wanted = named_by_lines[note_id]? || next
             list = list.select { |attachment| wanted.includes?(attachment.filename) }
           end
@@ -416,6 +433,20 @@ module Burl
         @pages[id]?
       end
 
+      # Whether `href`, as a page of this export writes it, is a link to
+      # another of its pages (`HtmlExport.note_link_names`).
+      def page_href?(href : String) : Bool
+        hrefs = @page_hrefs ||= @pages.each_value.flat_map { |page| [page.href, page.index_href] }.to_set
+        hrefs.includes?(href)
+      end
+
+      # The site's stylesheet as a page links it: from `index.html`, or
+      # with `nested` from a page in `notes/`.
+      def stylesheet_href(nested : Bool) : String?
+        return nil unless name = stylesheet
+        "#{base || (nested ? "../" : "")}#{URI.encode_path(name)}"
+      end
+
       # The line an embed names, or nil when it is not one or its line is
       # gone. **Not scoped to the export**, unlike `#resolve`: a subtree
       # export substitutes a line from a note outside the subtree too,
@@ -452,8 +483,8 @@ module Burl
     # says which) so a line stays a plain value here too.
     def self.write(notes : Array(Note), directory : String, title : String,
                    lines : Hash(String, EmbeddedLine) = {} of String => EmbeddedLine,
-                   base_url : String? = nil) : Nil
-      write(notes, directory, title, lines, base_url, {} of Int64 => Array(Attachment)) { }
+                   base_url : String? = nil, stylesheet : String? = nil) : Nil
+      write(notes, directory, title, lines, base_url, {} of Int64 => Array(Attachment), stylesheet: stylesheet) { }
     end
 
     # The same, with each note's attachments written beside the pages, in
@@ -472,14 +503,28 @@ module Burl
     # existing tree and nothing else, which is how the phone redraws a page
     # after an answer without writing the whole notebook again. The site is
     # still built from every note, so the page's links resolve as before.
+    #
+    # `stylesheet` is a CSS file of the site's own: it is copied into
+    # `directory` under its own name, and every page links it after burl's
+    # stylesheet, so its rules win (design note 2172). Restyling the site
+    # later is replacing that one file.
     def self.write(notes : Array(Note), directory : String, title : String,
                    lines : Hash(String, EmbeddedLine), base_url : String?,
                    attachments : Hash(Int64, Array(Attachment)),
                    answerable : Bool = false, only : Int64? = nil,
+                   stylesheet : String? = nil,
                    & : Attachment, IO ->) : Nil
-      site = Site.new(notes, lines, base_url.try { |url| url.ends_with?('/') ? url : "#{url}/" }, attachments)
+      notes, furniture = answerable ? {notes, {} of Int64 => Furniture} : split_furniture(notes)
+      furniture_ids = furniture.each_value.flat_map { |pair| [pair.header, pair.footer].compact.map(&.id) }.to_set
+      site = Site.new(notes, lines, base_url.try { |url| url.ends_with?('/') ? url : "#{url}/" }, attachments, furniture_ids)
+      site.furniture = furniture
       site.answerable = answerable
+      site.title = title
+      site.stylesheet = stylesheet.try { |path| stylesheet_name(path) }
       Dir.mkdir_p(File.join(directory, NOTES_DIR))
+      if (path = stylesheet) && (name = site.stylesheet) && !only
+        File.copy(path, File.join(directory, name))
+      end
       File.write(File.join(directory, INDEX_FILE), index_html(site, title)) unless only
       site.pages.each_value do |page|
         next if only && page.note.id != only
@@ -493,6 +538,17 @@ module Burl
           File.open(File.join(folder, name), "w") { |file| yield attachment, file }
         end
       end
+    end
+
+    # The name a site's stylesheet takes in the export's top folder: its
+    # own file name, cleaned as an attachment's is. A name the export
+    # itself uses is refused rather than written over.
+    def self.stylesheet_name(path : String) : String
+      name = clean_file_name(File.basename(path))
+      if name_key(name).in?(name_key(INDEX_FILE), name_key(NOTES_DIR))
+        raise ArgumentError.new("a stylesheet cannot be called #{name}: the export writes that name itself")
+      end
+      name
     end
 
     # The folder a note's attachments go to, beside its page in `notes/`.
@@ -583,7 +639,9 @@ module Burl
 
     private def self.index_html(site : Site, title : String) : String
       body = String.build do |io|
-        io << "<h1>" << HTML.escape(title) << "</h1>\n"
+        page_header(io, site, site.base || "", nil)
+        io << "<main class=\"burl-main\">\n"
+        io << "<h1 class=\"burl-index-title\">" << HTML.escape(title) << "</h1>\n"
         io << "<p class=\"burl-meta\">" << site.pages.size
         io << (site.pages.size == 1 ? " note" : " notes") << "</p>\n"
         if site.roots.empty?
@@ -591,14 +649,51 @@ module Burl
         else
           write_tree(io, site, site.roots)
         end
+        io << "</main>\n"
+        page_footer(io, site, nil)
       end
-      document(title, body)
+      document(title, body, site.stylesheet_href(nested: false), "index")
+    end
+
+    # The page's header: the path line, led by the site's name as a link to
+    # the index. burl writes a plain one, which a site restyles or hides,
+    # or replaces with a Header note (Paul, design note 2172, REVIEW 2189). The
+    # phone's page keeps "index" as the first link, as it always has.
+    #
+    # A site with a Header note gets that note's text here instead
+    # (`HtmlExport::Furniture`); `note` is the page's note, nil on the index.
+    private def self.page_header(io : IO, site : Site, home : String, note : Note?, & : IO ->) : Nil
+      if header = furniture_note(site, note, footer: false)
+        io << "<header class=\"burl-header\">\n" << furniture_html(header, site, !note.nil?) << "</header>\n"
+        return
+      end
+      io << "<header class=\"burl-header\">\n"
+      io << "<nav class=\"burl-nav\" aria-label=\"Path\"><a class=\"burl-nav-home\" href=\"" << home << INDEX_FILE << "\">"
+      io << (site.answerable ? "index" : HTML.escape(site.title)) << "</a>"
+      yield io
+      io << "</nav>\n</header>\n"
+    end
+
+    private def self.page_header(io : IO, site : Site, home : String, note : Note?) : Nil
+      page_header(io, site, home, note) { }
+    end
+
+    # The page's footer: one quiet line, left off the phone's page, where
+    # the screen is small and the app is the frame. A site with a Footer
+    # note gets that note's text instead.
+    private def self.page_footer(io : IO, site : Site, note : Note?) : Nil
+      return if site.answerable
+      if footer = furniture_note(site, note, footer: true)
+        io << "<footer class=\"burl-footer\">\n" << furniture_html(footer, site, !note.nil?) << "</footer>\n"
+        return
+      end
+      io << "<footer class=\"burl-footer\"><p>Published with burl</p></footer>\n"
     end
 
     private def self.write_tree(io : IO, site : Site, notes : Array(Note)) : Nil
       io << "<ul class=\"burl-tree\">\n"
       notes.each do |note|
-        io << "<li><a href=\"" << site.page(note.id).not_nil!.index_href << "\">"
+        io << "<li><a class=\"burl-link burl-link--note\" href=\"" << site.page(note.id).not_nil!.index_href << "\">"
         io << HTML.escape(note.title) << "</a>"
         children = site.children_of(note.id)
         unless children.empty?
@@ -630,38 +725,48 @@ module Burl
     private def self.note_html(page : Page, site : Site) : String
       note = page.note
       body = String.build do |io|
-        io << "<nav class=\"burl-nav\"><a href=\"" << (site.base || "../") << INDEX_FILE << "\">index</a>"
-        # The parent is a link only when it was exported too -- the top
-        # of a subtree has a `parent_id` pointing at a page that is not
-        # here.
-        #
-        # The phone's page (`answerable`) names every ancestor instead, root
-        # first, each a link (DROID-TREENAV, plan 1507, Paul 2026-11-22; the
-        # coordinator scoped it to the phone, so the desktop's export and
-        # its goldens do not move).
-        if site.answerable
-          ancestor_pages(note, site).each do |ancestor|
-            io << " / <a href=\"" << ancestor.href << "\">" << HTML.escape(ancestor.note.title) << "</a>"
+        page_header(io, site, site.base || "../", note) do
+          # The parent is a link only when it was exported too -- the top
+          # of a subtree has a `parent_id` pointing at a page that is not
+          # here.
+          #
+          # The phone's page (`answerable`) names every ancestor instead, root
+          # first, each a link (DROID-TREENAV, plan 1507, Paul 2026-11-22; the
+          # coordinator scoped it to the phone, so the desktop's export and
+          # its goldens do not move).
+          if site.answerable
+            ancestor_pages(note, site).each do |ancestor|
+              io << " / <a class=\"burl-link burl-link--note\" href=\"" << ancestor.href << "\">" << HTML.escape(ancestor.note.title) << "</a>"
+            end
+          elsif (parent_id = note.parent_id) && (parent = site.page(parent_id))
+            io << " / <a class=\"burl-link burl-link--note\" href=\"" << parent.href << "\">"
+            io << HTML.escape(parent.note.title) << "</a>"
           end
-        elsif (parent_id = note.parent_id) && (parent = site.page(parent_id))
-          io << " / <a href=\"" << parent.href << "\">"
-          io << HTML.escape(parent.note.title) << "</a>"
         end
-        io << "</nav>\n"
-        io << "<h1>" << HTML.escape(note.title) << "</h1>\n"
-        io << "<article class=\"burl-body\">\n" << render_body(note, site) << "</article>\n"
+        io << "<main class=\"burl-main\">\n"
+        io << "<article class=\"burl-note\" data-note-id=\"" << note.stable_id
+        io << "\" data-format=\"" << HTML.escape(note.format) << "\">\n"
+        # A body that opens with its own `# heading` is the page's heading;
+        # the title above it would say the same thing twice (note 2064,
+        # gap 2).
+        unless opens_with_heading?(note)
+          io << "<h1 class=\"burl-note-title\">" << HTML.escape(note.title) << "</h1>\n"
+        end
+        io << "<div class=\"burl-note-body\">\n" << note_link_names(render_body(note, site), site) << "</div>\n</article>\n"
 
         children = site.children_of(note.id)
         unless children.empty?
-          io << "<nav class=\"burl-children\"><h2>Contains</h2>\n<ul>\n"
+          io << "<nav class=\"burl-children\" aria-label=\"Contains\"><h2>Contains</h2>\n<ul>\n"
           children.each do |child|
-            io << "<li><a href=\"" << site.page(child.id).not_nil!.href << "\">"
+            io << "<li><a class=\"burl-link burl-link--note\" href=\"" << site.page(child.id).not_nil!.href << "\">"
             io << HTML.escape(child.title) << "</a></li>\n"
           end
           io << "</ul>\n</nav>\n"
         end
+        io << "</main>\n"
+        page_footer(io, site, note)
       end
-      document(note.title, body)
+      document(note.title, body, site.stylesheet_href(nested: true), "note")
     end
 
     # A note body as HTML, according to its `format`.
@@ -715,7 +820,8 @@ module Burl
         html = Cmark.gfm_to_html(markdown_with_links(body, site, anchors, links, citations), options)
         html = remap_sourcepos(html, origin) if origin && site.answerable
         html = put_question_cards(html, cards, marks) if marks
-        put_code_links(html, anchors, links)
+        html = put_code_links(html, anchors, links)
+        task_names(heading_ids(html))
       elsif note.format == "todotxt"
         todo_html(note.body, site)
       else

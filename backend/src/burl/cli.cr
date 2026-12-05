@@ -178,6 +178,7 @@ module Burl
              burl-backend export PATH NOTE [--depth=N|--depth=all]
              burl-backend publish-html PATH DIRECTORY [--root=NOTE] [--depth=N|--depth=all]
                                       [--links=relative|absolute] [--base-url=URL]
+                                      [--css=FILE]
              burl-backend snapshot PATH DESTINATION
                                      [--without-attachments=true|false]
              burl-backend fork PATH NOTE DESTINATION
@@ -219,8 +220,12 @@ module Burl
       must not exist: the whole database, or --root and its descendants
       (--depth levels, default all). Links between pages are relative (the
       default), or absolute with --links=absolute: under --base-url, or
-      without it under DIRECTORY's own absolute path. export-html is its
-      old name and still works.
+      without it under DIRECTORY's own absolute path. --css copies FILE, a
+      stylesheet of the site's own, into DIRECTORY, and every page links it
+      after burl's, so its rules win. Notes titled Header and Footer
+      directly under the top note become every page's header and footer,
+      and get no page of their own. export-html is its old name and still
+      works.
 
       snapshot writes a whole .burl to DESTINATION, which must not exist,
       and never modifies PATH. --without-attachments=true leaves every
@@ -1571,7 +1576,7 @@ module Burl
     # every link under the export directory's own absolute path (Paul,
     # 2026-09-26: "export absolute to the export location").
     private def self.export_html(argv : Array(String), stdout : IO, stderr : IO) : Int32
-      positional, opts = options(argv, %w[root depth links base-url])
+      positional, opts = options(argv, %w[root depth links base-url css])
       return usage(stderr) unless positional.size == 2
       if opts.has_key?("depth") && !opts.has_key?("root")
         raise BadArgument.new("--depth needs --root: it counts levels below a note")
@@ -1583,10 +1588,12 @@ module Burl
       base_url = opts["base-url"]?
       raise BadArgument.new("--base-url is only used with --links=absolute") if links == "relative" && base_url
       depth = opts.has_key?("depth") ? depth_of(opts) : Database::HTML_EXPORT_MAX_DEPTH
+      css = opts["css"]?
+      raise BadArgument.new("--css names no file: #{css}") if css && !File.file?(css)
 
       with_reader(positional[0]) do |db|
         root_id = opts["root"]?.try { |argument| resolve_note(Notes.new(db.db), argument).id }
-        db.export_html(positional[1], root_id, depth, links == "absolute", base_url)
+        db.export_html(positional[1], root_id, depth, links == "absolute", base_url, stylesheet: css)
         stdout.puts positional[1]
         OK
       end

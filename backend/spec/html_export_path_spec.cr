@@ -31,7 +31,7 @@ private def hp_page(notes : Array(Burl::Note), id : Int64, answerable : Bool) : 
 end
 
 private def hp_nav(page : String) : String
-  start = page.index("<nav class=\"burl-nav\">").not_nil!
+  start = page.index("<nav class=\"burl-nav\"").not_nil!
   page[start, page.index("</nav>", start).not_nil! - start + 6]
 end
 
@@ -45,15 +45,15 @@ describe "Burl::HtmlExport's path line on the phone's page (DROID-TREENAV)" do
     titles.each_with_index do |t, i|
       page = hp_notes[i]
       # A page's href is its file name percent-encoded (a space is %20).
-      nav.should contain(%(<a href="#{URI.encode_path(Burl::HtmlExport.filename_for(page))}">#{t}</a>))
+      nav.should contain(%(<a class="burl-link burl-link--note" href="#{URI.encode_path(Burl::HtmlExport.filename_for(page))}">#{t}</a>))
     end
-    nav.should contain(%(<a href="../index.html">index</a>))
+    nav.should contain(%(<a class="burl-nav-home" href="../index.html">index</a>))
   end
 
   it "does not link the note itself, and escapes a title" do
     page = hp_page(hp_notes, 5, true)
     hp_nav(page).should_not contain("&lt;read&gt;")
-    page.should contain("<h1>SLICE -- &lt;read&gt; &amp; more</h1>")
+    page.should contain(%(<h1 class="burl-note-title">SLICE -- &lt;read&gt; &amp; more</h1>))
   end
 
   it "names a long title's parent in full, never cut" do

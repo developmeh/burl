@@ -20,7 +20,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *recipes* (due|run-due) _PATH_ [--now=_YYYY-MM-DDTHH:MM_]++
 *burl-backend* *tasks* _PATH_ [--note=_ID_] [--project=_NAME_] [--context=_NAME_] [--done=true|false] [--due-before=_YYYY-MM-DD_] [--source=todotxt|markdown]++
 *burl-backend* *export* _PATH_ _NOTE_ [--depth=_N_|--depth=all]++
-*burl-backend* *publish-html* _PATH_ _DIRECTORY_ [--root=_NOTE_] [--depth=_N_|--depth=all] [--links=relative|absolute] [--base-url=_URL_]++
+*burl-backend* *publish-html* _PATH_ _DIRECTORY_ [--root=_NOTE_] [--depth=_N_|--depth=all] [--links=relative|absolute] [--base-url=_URL_] [--css=_FILE_]++
 *burl-backend* *snapshot* _PATH_ _DESTINATION_ [--without-attachments=true|false]++
 *burl-backend* *fork* _PATH_ _NOTE_ _DESTINATION_ [--children=true|false] [--depth=_N_|--depth=all] [--links-out=true|false] [--backlinks=true|false] [--guidance=true|false] [--stamp=true|false]++
 *burl-backend* *serve* _PATH_ [--bind=_ADDRESS_] [--port=_N_] [--receive=true|false] [--forks=true|false] [--no-migrate=true|false] [--print-code[=true|false]]++
@@ -200,7 +200,7 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	levels deep (or all of them), one JSON object per note, to
 	stdout.
 
-*publish-html* _PATH_ _DIRECTORY_ [*--root=*_NOTE_] [*--depth=*_N_|*--depth=all*] [*--links=*(*relative*|*absolute*)] [*--base-url=*_URL_]
+*publish-html* _PATH_ _DIRECTORY_ [*--root=*_NOTE_] [*--depth=*_N_|*--depth=all*] [*--links=*(*relative*|*absolute*)] [*--base-url=*_URL_] [*--css=*_FILE_]
 	Write the notes as a static HTML site -- *index.html* and one page
 	per note under *notes/* -- into _DIRECTORY_, which must not already
 	exist. Without *--root*, every note; with it, _NOTE_ and its
@@ -208,8 +208,12 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	link to its page, inside code too. Links between pages are relative
 	by default, so the site works from any directory; *--links=absolute*
 	writes every one under *--base-url*, or, without it, under
-	_DIRECTORY_'s own absolute path. *export-html* is the same command
-	under its old name.
+	_DIRECTORY_'s own absolute path. *--css* copies _FILE_, a stylesheet of
+	the site's own, into _DIRECTORY_, and every page links it after
+	burl's, so its rules win. Notes titled *Header* and *Footer* directly
+	under the top note are written as every page's header and footer,
+	and get no page of their own. *export-html* is the same command under
+	its old name.
 
 *snapshot* _PATH_ _DESTINATION_ [*--without-attachments=*(*true*|*false*)]
 	Write a whole *.burl* to _DESTINATION_, which must not already

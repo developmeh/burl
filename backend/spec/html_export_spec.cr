@@ -65,12 +65,12 @@ describe Burl::HtmlExport do
       ]
       export(notes) do |dir|
         index = File.read(File.join(dir, "index.html"))
-        index.should contain(%(<a href="notes/1-Root.html">Root</a>))
-        index.should contain(%(<a href="notes/3-Orphan.html">Orphan</a>))
+        index.should contain(%(<a class="burl-link burl-link--note" href="notes/1-Root.html">Root</a>))
+        index.should contain(%(<a class="burl-link burl-link--note" href="notes/3-Orphan.html">Orphan</a>))
         # The child is one list deeper than its parent, which is the
         # only structural claim the index makes.
-        root_at = index.index(%(<a href="notes/1-Root.html">Root</a>)).not_nil!
-        child_at = index.index(%(<a href="notes/2-Child.html">Child</a>)).not_nil!
+        root_at = index.index(%(<a class="burl-link burl-link--note" href="notes/1-Root.html">Root</a>)).not_nil!
+        child_at = index.index(%(<a class="burl-link burl-link--note" href="notes/2-Child.html">Child</a>)).not_nil!
         index[root_at...child_at].should contain("<ul class=\"burl-tree\">")
       end
     end
@@ -79,7 +79,7 @@ describe Burl::HtmlExport do
       export([note(1_i64, "Root")]) do |dir|
         [File.read(File.join(dir, "index.html")), read_page(dir, "1-Root.html")].each do |page|
           page.should contain("<style>")
-          page.should contain("--code-bg")
+          page.should contain("--burl-code-paper")
           # The two ways a page could reach off-disk. Neither may appear.
           page.should_not contain("<link")
           page.should_not contain("http://")
@@ -95,7 +95,7 @@ describe Burl::HtmlExport do
                note(7_i64, "Storage engine", "the engine")]
       export(notes) do |dir|
         page = read_page(dir, "1-Root.html")
-        page.should contain(%(<a href="7-Storage%20engine.html">Storage engine</a>))
+        page.should contain(%(<a class="burl-link burl-link--note" href="7-Storage%20engine.html">Storage engine</a>))
         File.exists?(File.join(dir, "notes", "7-Storage engine.html")).should be_true
       end
     end
@@ -105,7 +105,7 @@ describe Burl::HtmlExport do
                note(7_i64, "Storage engine")]
       export(notes) do |dir|
         read_page(dir, "1-Root.html")
-          .should contain(%(<a href="7-Storage%20engine.html">the notes</a>))
+          .should contain(%(<a class="burl-link burl-link--note" href="7-Storage%20engine.html">the notes</a>))
       end
     end
 
@@ -116,7 +116,7 @@ describe Burl::HtmlExport do
         # The real assertion: nothing anchored. A dangling link that
         # rendered as an `<a href>` would point at a file that does not
         # exist, which is worse than plain text.
-        page.should_not contain("<a href=\"1-Stroage")
+        page.should_not contain("<a class=\"burl-link burl-link--note\" href=\"1-Stroage")
         page.should_not contain("Stroage engine.html")
       end
     end
@@ -185,7 +185,7 @@ describe Burl::HtmlExport do
         page = read_page(dir, "1-Root.html")
         page.should contain("<pre class=\"burl-source\">")
         page.should contain("1 &lt; 2 &amp; see ")
-        page.should contain(%(<a href="4-Target.html">Target</a>))
+        page.should contain(%(<a class="burl-link burl-link--note" href="4-Target.html">Target</a>))
       end
     end
 
@@ -212,7 +212,7 @@ describe Burl::HtmlExport do
                note(7_i64, "Storage engine")]
       export(notes) do |dir|
         page = read_page(dir, "1-Root.html")
-        page.should contain(%(<a href="7-Storage%20engine.html">Old name</a>))
+        page.should contain(%(<a class="burl-link burl-link--note" href="7-Storage%20engine.html">Old name</a>))
         # The bug's signature: the link left as prose rather than
         # anchored.
         page.should_not contain("[[Old name")
@@ -228,7 +228,7 @@ describe Burl::HtmlExport do
       export([note(1_i64, "Root", "see [[Storage engine::#{fixture_stable_id(7_i64)}]]")]) do |dir|
         page = read_page(dir, "1-Root.html")
         page.should contain("[[Storage engine]]")
-        page.should_not contain("<a href=\"7-")
+        page.should_not contain("<a class=\"burl-link burl-link--note\" href=\"7-")
         page.should_not contain(fixture_stable_id(7_i64))
       end
     end
@@ -256,8 +256,8 @@ describe Burl::HtmlExport do
                note(4_i64, "Plain")]
       export(notes) do |dir|
         page = read_page(dir, "1-Root.html")
-        page.should contain(%(<a href="7-Storage%20engine.html">Old name</a>))
-        page.should contain(%(<a href="4-Plain.html">Plain</a>))
+        page.should contain(%(<a class="burl-link burl-link--note" href="7-Storage%20engine.html">Old name</a>))
+        page.should contain(%(<a class="burl-link burl-link--note" href="4-Plain.html">Plain</a>))
       end
     end
 
@@ -267,7 +267,7 @@ describe Burl::HtmlExport do
                note(7_i64, "Storage engine")]
       export(notes) do |dir|
         page = read_page(dir, "1-Root.html")
-        page.should contain(%(<a href="7-Storage%20engine.html">the notes</a>))
+        page.should contain(%(<a class="burl-link burl-link--note" href="7-Storage%20engine.html">the notes</a>))
         page.should_not contain(fixture_stable_id(7_i64))
       end
     end
@@ -312,7 +312,7 @@ describe Burl::HtmlExport do
         page.should contain("![[Deeper|deeper]]")
         page.should_not contain("NEVER DRAWN")
         # The line's own plain link is still a link.
-        page.should contain(%(<a href="2-Kid.html">Kid</a>))
+        page.should contain(%(<a class="burl-link burl-link--note" href="2-Kid.html">Kid</a>))
       end
     end
 
@@ -352,7 +352,7 @@ describe Burl::HtmlExport do
         page.should contain(%(The count moved,<sup class="footnote-ref"><a href="#fn-cite-1" id="fnref-cite-1" data-footnote-ref>1</a></sup>))
         page.should contain(%(<section class="footnotes"))
         page.should contain("A <strong>bold</strong> claim")
-        page.should contain(%(<a href="2-Source.html">Source</a>))
+        page.should contain(%(<a class="burl-link burl-link--note" href="2-Source.html">Source</a>))
         page.should_not contain("the claim")
         page.should_not contain(line_id)
       end
@@ -455,9 +455,9 @@ describe Burl::HtmlExport do
       body = "```\na = \"[[Target::#{target_id}]]\"\n```\n\n    b = [[Target::#{target_id}]]\n\nSpan `[[Target::#{target_id}]]` here."
       export([note(1_i64, "Host", body), note(2_i64, "Target")]) do |dir|
         page = read_page(dir, "1-Host.html")
-        page.scan("<a href=\"2-Target.html\">[[Target]]</a>").size.should eq(3)
-        page.should contain("<pre><code>a = &quot;<a href=\"2-Target.html\">[[Target]]</a>&quot;")
-        page.should contain("<code><a href=\"2-Target.html\">[[Target]]</a></code>")
+        page.scan("<a class=\"burl-link burl-link--note\" href=\"2-Target.html\">[[Target]]</a>").size.should eq(3)
+        page.should contain("<pre><code>a = &quot;<a class=\"burl-link burl-link--note\" href=\"2-Target.html\">[[Target]]</a>&quot;")
+        page.should contain("<code><a class=\"burl-link burl-link--note\" href=\"2-Target.html\">[[Target]]</a></code>")
         page.should_not contain("](")
         page.should_not contain(target_id)
       end
@@ -488,7 +488,7 @@ describe Burl::HtmlExport do
       with_scratch_path(".html-export") do |dir|
         Burl::HtmlExport.write([note(1_i64, "Host", body), note(2_i64, "Target")], dir, "spec.burl", lines: lines)
         page = read_page(dir, "1-Host.html")
-        page.should contain("<a href=\"2-Target.html\">![[Target]]</a>")
+        page.should contain("<a class=\"burl-link burl-link--note\" href=\"2-Target.html\">![[Target]]</a>")
         page.should_not contain("NEVER EXPANDED")
       end
     end
@@ -496,7 +496,7 @@ describe Burl::HtmlExport do
     it "still writes a link outside code as a markdown link (the control)" do
       body = "See [[Target::#{target_id}]] and `code`."
       export([note(1_i64, "Host", body), note(2_i64, "Target")]) do |dir|
-        read_page(dir, "1-Host.html").should contain("<a href=\"2-Target.html\">Target</a>")
+        read_page(dir, "1-Host.html").should contain("<a class=\"burl-link burl-link--note\" href=\"2-Target.html\">Target</a>")
       end
     end
   end
@@ -512,12 +512,12 @@ describe Burl::HtmlExport do
         root = read_page(dir, "1-Root.html")
         kid = read_page(dir, "2-Kid.html")
         index = File.read(File.join(dir, "index.html"))
-        root.should contain("<a href=\"https://example.org/site/notes/2-Kid.html\">Kid</a>")
-        root.should contain("<code><a href=\"https://example.org/site/notes/2-Kid.html\">[[Kid]]</a></code>")
-        root.should contain("<li><a href=\"https://example.org/site/notes/2-Kid.html\">Kid</a></li>")
-        kid.should contain("<a href=\"https://example.org/site/index.html\">index</a>")
-        kid.should contain("<a href=\"https://example.org/site/notes/1-Root.html\">Root</a>")
-        index.should contain("<a href=\"https://example.org/site/notes/1-Root.html\">Root</a>")
+        root.should contain("<a class=\"burl-link burl-link--note\" href=\"https://example.org/site/notes/2-Kid.html\">Kid</a>")
+        root.should contain("<code><a class=\"burl-link burl-link--note\" href=\"https://example.org/site/notes/2-Kid.html\">[[Kid]]</a></code>")
+        root.should contain("<li><a class=\"burl-link burl-link--note\" href=\"https://example.org/site/notes/2-Kid.html\">Kid</a></li>")
+        kid.should contain(%(<a class="burl-nav-home" href="https://example.org/site/index.html">spec.burl</a>))
+        kid.should contain("<a class=\"burl-link burl-link--note\" href=\"https://example.org/site/notes/1-Root.html\">Root</a>")
+        index.should contain("<a class=\"burl-link burl-link--note\" href=\"https://example.org/site/notes/1-Root.html\">Root</a>")
         (root + kid + index).should_not contain("href=\"../")
       end
     end
@@ -532,8 +532,8 @@ describe Burl::HtmlExport do
     it "is relative by default (the control)" do
       notes = [note(1_i64, "Root", "See [[Kid]]."), note(2_i64, "Kid", parent_id: 1_i64)]
       export(notes) do |dir|
-        read_page(dir, "1-Root.html").should contain("<a href=\"2-Kid.html\">Kid</a>")
-        read_page(dir, "2-Kid.html").should contain("<a href=\"../index.html\">index</a>")
+        read_page(dir, "1-Root.html").should contain("<a class=\"burl-link burl-link--note\" href=\"2-Kid.html\">Kid</a>")
+        read_page(dir, "2-Kid.html").should contain(%(<a class="burl-nav-home" href="../index.html">spec.burl</a>))
         File.read(File.join(dir, "index.html")).should contain("href=\"notes/1-Root.html\"")
       end
     end
@@ -544,7 +544,7 @@ describe Burl::HtmlExport do
       body = "# Heading\n\n- [ ] a task\n\n| a | b |\n|---|---|\n| 1 | 2 |\n"
       export([note(1_i64, "Root", body)]) do |dir|
         page = read_page(dir, "1-Root.html")
-        page.should contain("<h1>Heading</h1>")
+        page.should contain(%(<h1 id="heading">Heading</h1>))
         page.should contain("<table>")
         page.should contain("type=\"checkbox\"")
       end
@@ -612,7 +612,7 @@ describe Burl::HtmlExport do
     it "escapes a title into the page text" do
       export([note(1_i64, "a <b> & \"c\"")]) do |dir|
         page = read_page(dir, "1-a -b- & -c-.html")
-        page.should contain("<h1>a &lt;b&gt; &amp; &quot;c&quot;</h1>")
+        page.should contain(%(<h1 class="burl-note-title">a &lt;b&gt; &amp; &quot;c&quot;</h1>))
       end
     end
   end
@@ -661,7 +661,7 @@ describe "Burl::Database#export_html" do
       with_scratch_path(".html-export") do |dir|
         db.export_html(dir)
         page = File.read(File.join(dir, "notes", "#{root.id}-Root.html"))
-        page.should contain(%(<a href="#{target.id}-Persistence.html">Storage engine</a>))
+        page.should contain(%(<a class="burl-link burl-link--note" href="#{target.id}-Persistence.html">Storage engine</a>))
         page.should_not contain("[[Storage engine")
       end
     end
