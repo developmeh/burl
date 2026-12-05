@@ -20,7 +20,7 @@ export HOME="$T/home" TMPDIR="$T/tmp"
 mkdir -p "$HOME" "$TMPDIR" "$T/bin"
 export GIT_AUTHOR_NAME=spec GIT_AUTHOR_EMAIL=spec@example.invalid
 export GIT_COMMITTER_NAME=spec GIT_COMMITTER_EMAIL=spec@example.invalid
-export STUB_RECORD="$T/record" STUB_SEEN="$T/seen"
+export STUB_RECORD="$T/record" STUB_SEEN="$T/seen" STUB_BUILDS="$T/builds"
 
 fail() { echo "FAIL: $*"; echo "--- last output ---"; cat "$T/out" 2>/dev/null; exit 1; }
 ok() { echo "ok: $*"; }
@@ -40,9 +40,34 @@ case "$1" in
       *--apply*) printf 'burl-a-spec\nburl-b-spec' ;;
       *) echo "stub nix: unexpected eval: $*" >&2; exit 1 ;;
     esac ;;
-  build) : ;;   # every dry run: nothing to build
+  build)
+    # Every dry run: nothing to build.
+    case "$*" in *--dry-run*) exit 0 ;; esac
+    # CHECKALL: a store that stops at the first failure, --keep-going or
+    # not, as an ssh-ng store does (measured 2026-12-05 on the desk).
+    # STUB_FAILING is the checks that fail; each build names the first of
+    # its targets that does, in nix's words, and builds nothing more.
+    # STUB_MUTE: a build that fails and names nothing.
+    printf '%s\n' "$*" >>"$STUB_BUILDS"
+    [ -n "${STUB_MUTE:-}" ] && { echo "error: the stub fails and names nothing"; exit 1; }
+    for a in "$@"; do
+      n="${a##*.}"
+      case " ${STUB_FAILING:-} " in
+        *" $n "*)
+          case "$n" in burl-a-spec) d=aaaa ;; *) d=bbbb ;; esac
+          echo "error: Cannot build '/nix/store/$d-$n.drv'."
+          echo "       Reason: builder failed with exit code 1."
+          exit 1 ;;
+      esac
+    done ;;
   flake)
     cat src.txt >>"$STUB_SEEN"
+    if [ -n "${STUB_FAILING:-}" ]; then
+      n="${STUB_FAILING%% *}"
+      case "$n" in burl-a-spec) d=aaaa ;; *) d=bbbb ;; esac
+      echo "error: failed to build attribute 'checks.x86_64-linux.$n', build of '/nix/store/$d-$n.drv^*' failed: Cannot build '/nix/store/$d-$n.drv'."
+      exit 1
+    fi
     # STUB_RED: a red run whose two failing checks have a quote in their
     # names, in the words nix 2.34.8 used for a build failure and an
     # evaluation failure (measured 2026-11-29 on a probe flake).
@@ -320,4 +345,30 @@ rc=0; STUB_RED=1 run check || rc=$?
 grep -qxF "    checks.x86_64-linux.it's-red" "$T/out" || fail "CHECKQUOTE: the build failure is not named whole"
 grep -qxF "    checks.x86_64-linux.it's-eval" "$T/out" || fail "CHECKQUOTE: the evaluation failure is not named whole"
 ok "CHECKQUOTE: a check with a quote in its name is named whole, for a build failure and an evaluation failure"
+
+# Plan 281, CHECKALL: on a store that stops at the first failure, the flake
+# check names one; every other check is built again in rounds, and the list
+# says it is complete only when each has a verdict.
+: >"$STUB_BUILDS"
+rc=0; STUB_FAILING="burl-a-spec" run check || rc=$?
+[ "$rc" -ne 0 ] || fail "CHECKALL: a red flake check exited 0"
+grep -qF 'checks.x86_64-linux.burl-b-spec' "$STUB_BUILDS" || fail "CHECKALL: the check the flake check left unbuilt was not built again"
+grep -qF 'checks.x86_64-linux.burl-a-spec' "$STUB_BUILDS" && fail "CHECKALL: the check already named failed was built again"
+grep -qxF "    checks.x86_64-linux.burl-a-spec" "$T/out" || fail "CHECKALL: the flake check's own failure is not named"
+grep -qF "every other check built and passed, so this list is complete" "$T/out" || fail "CHECKALL: a list with every verdict in is not called complete"
+ok "CHECKALL: the check a first failure left unbuilt is built again and passes, and the list is called complete"
+
+rc=0; STUB_FAILING="burl-a-spec burl-b-spec" run check || rc=$?
+[ "$rc" -ne 0 ] || fail "CHECKALL: a red flake check exited 0"
+grep -qxF "    checks.x86_64-linux.burl-a-spec" "$T/out" || fail "CHECKALL: the first failure is not named"
+grep -qxF "    checks.x86_64-linux.burl-b-spec" "$T/out" || fail "CHECKALL: the failure found by building again is not named"
+grep -qF "so this list is complete" "$T/out" || fail "CHECKALL: two failures, both named, not called complete"
+ok "CHECKALL: a second failure the first one hid is named, and the list is called complete"
+
+rc=0; STUB_FAILING="burl-a-spec" STUB_MUTE=1 run check || rc=$?
+[ "$rc" -ne 0 ] || fail "CHECKALL: a red flake check exited 0"
+grep -qF "this list is NOT complete: 1 check(s) have no verdict" "$T/out" || fail "CHECKALL: a round that named nothing did not say the list is incomplete"
+grep -qxF "    burl-b-spec" "$T/out" || fail "CHECKALL: the check with no verdict is not named"
+grep -qF "so this list is complete" "$T/out" && fail "CHECKALL: an incomplete list was called complete"
+ok "CHECKALL: when building again names nothing, the list says it is not complete and names the check with no verdict"
 echo "check-commit-spec: every case holds"

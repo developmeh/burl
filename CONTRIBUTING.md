@@ -505,7 +505,8 @@ Each runs only its own check: `just shape` does not lint, and
 A green run prints a line that starts `nix flake check: exit 0` above
 its counts; quote that line in your patch. On a machine with no performance budgets, a
 line between it and the counts starts `perf gate: NOT JUDGED`; quote
-that one too. A red run lists every check that failed and ends `nix flake check FAILED`.
+that one too. A red run lists every check that failed, says whether that
+list is complete, and ends `nix flake check FAILED`.
 
 ## Releases, versions and MCP servers
 
