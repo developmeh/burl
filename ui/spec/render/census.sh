@@ -50,7 +50,15 @@ cd "$(dirname "${BASH_SOURCE[0]}")" || exit 1
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-awk -F'\t' '!/^#/ && $1 != "" { print $1 }' scenarios.tsv | sort > "$tmp/scenarios"
+# A name on two lines is the one mistake `merge=union` (.gitattributes)
+# makes without a conflict: two branches that edit the same row get both
+# rows back. Both would render to one golden and one output file, so
+# whichever finished last would win. The list is made unique after this,
+# so every comparison below sees each name once and its message stays
+# true.
+awk -F'\t' '!/^#/ && $1 != "" { print $1 }' scenarios.tsv | sort > "$tmp/listed"
+dups="$(uniq -d "$tmp/listed")"
+sort -u "$tmp/listed" > "$tmp/scenarios"
 ls expect | sed 's/\.rules$//' | sort > "$tmp/rules"
 ls golden | sed 's/\.png$//'   | sort > "$tmp/goldens"
 
@@ -95,6 +103,12 @@ fi
 echo "$(wc -l < "$tmp/scenarios") render scenario(s) surveyed -- $(wc -l < "$tmp/rules") .rules, $(wc -l < "$tmp/goldens") goldens"
 
 rc=0
+if [ -n "$dups" ]; then
+  echo "  scenario name(s) on more than one line of scenarios.tsv -- usually a" >&2
+  echo "  union merge that kept both sides of an edited row; keep one:" >&2
+  printf '    %s\n' $dups >&2
+  rc=1
+fi
 norules="$(comm -23 "$tmp/scenarios" "$tmp/rules")"
 if [ -n "$norules" ]; then
   echo "  $(printf '%s\n' "$norules" | wc -l) scenario(s) have no expect/*.rules and would be checked by" >&2
