@@ -725,7 +725,6 @@ module Burl
         # The changes view's author card (`app_author_card.cr`), inside the
         # scissor for the same reason: it floats under a row, near any edge.
         draw_host_surface(HostSurface::Id::AuthorCard)
-        draw_open_kit_panel(KitLayer::BodyPanel)
         Raylib.end_scissor_mode
         # Outside the scissor: both bars are in the gutter beside the pane.
         draw_body_scrollbar

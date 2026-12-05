@@ -132,15 +132,11 @@ module Burl
 
       # Where in `App#draw`'s order a panel is painted. Reproduces today's
       # order and decides nothing more (ADR-0048 leaves the kit's z-order
-      # model open). Five positions, in the order `#draw` reaches them;
+      # model open). Four positions, in the order `#draw` reaches them;
       # each member says what is drawn there and why it cannot move.
       enum KitLayer
         # Inside the body scissor, after the link picker: the spell menu.
         BodyMenu
-        # Inside the body scissor, after the author card. No panel is drawn
-        # here now: the conflict card is drawn inline in the body
-        # (app_conflict_card.cr), plan 2052 S2.
-        BodyPanel
         # Over both panes, before the CONTEXT column.
         Floating
         # After the CONTEXT column, which would otherwise paint its rows
