@@ -1,0 +1,9 @@
+# Plan 1591 slice 1: body-puml-panel's panel, closed by its close action
+# (`puml-view-close`, the one Esc fires in PumlView). Back in the mode it
+# was opened from, with the diagram still drawn in the body.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+body_images plantuml:drawn
+body_image_size plantuml 410 349
