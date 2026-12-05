@@ -67,7 +67,10 @@ module Burl
         format : String, extension : String?, icon : String?
 
       def run(notes : Notes, args : Args) : Done
-        parent, _, planned = plan(notes, args)
+        parent, title, planned = plan(notes, args)
+        if made = made_today(notes, args, parent, title)
+          return Verbs.done(notes, made, [] of Int64, {"parent" => parent, "made" => nil})
+        end
         done = nil.as(Done?)
         notes.atomically do
           made = [] of Int64
@@ -133,12 +136,16 @@ module Burl
       # The copy deleted, subtree and all, which is what it added.
       def undo(notes : Notes, undo : JSON::Any) : Nil
         Verbs.check!(notes, undo)
-        made = undo["data"]["made"].as_i64
+        # nil when the run found the note already made and wrote nothing.
+        made = undo["data"]["made"].as_i64? || return
         notes.delete(made) if notes.find(made)
       end
 
       def preview(notes : Notes, args : Args) : Preview
-        parent, _, planned = plan(notes, args)
+        parent, title, planned = plan(notes, args)
+        if made = made_today(notes, args, parent, title)
+          return Preview.new([] of Change, [] of String, existing: made)
+        end
         changes = [] of Change
         planned.each do |p|
           changes << Change.new(parent, "created", p.path.join(" > "), p.body)
@@ -148,6 +155,17 @@ module Burl
         end
         Preview.new(changes, ["each new note's id, and the copy's own ids written into links that pointed " \
                               "within the template"])
+      end
+
+      # In a recipe run, the note under parent already titled `title`, or
+      # nil (plan 430, backlog (t); slice 3's AC: "Running it twice on one
+      # day leaves one note"). A run carries `_run_today`, so a journal
+      # recipe run again that day finds the note it made and makes no
+      # second one. A call from outside a run makes a note each time, as
+      # it always has: someone asking for a copy by hand gets one.
+      private def made_today(notes : Notes, args : Args, parent : Int64, title : String) : Int64?
+        return nil unless args.raw["_run_today"]?
+        notes.children(parent).find { |n| n.title == title }.try(&.id)
       end
 
       # The parent, the new title and every note to write, read whole from

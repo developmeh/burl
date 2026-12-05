@@ -11,3 +11,22 @@ Verb: Move and log {items: tasks} to {dest: note}
   dest: where they go
   Move items to dest
   Add rows to [[Moved]] from items
+
+Example: a task already in Moved is not moved again
+  Sample [[Inbox]]:
+    """todo.txt
+    Call the plumber +home
+    Buy stamps +home
+    """
+  Sample [[Moved]]:
+    """markdown
+    | Task | Date |
+    | --- | --- |
+    | Buy stamps +home | 2026-11-27 |
+    """
+  Sample [[Today]]:
+    """todo.txt
+    """
+  Run
+  Expect [[Today]] has 1 open task
+  Expect [[Moved]] has 2 rows
