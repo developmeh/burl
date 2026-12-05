@@ -9238,3 +9238,14 @@ bind-reach-commit	shader-feature-on,expand-all,down,decorate,decorate-pointer:38
 bind-reach-drift	edge-shader:drift,shader-feature-on,expand-all,down,decorate,decorate-pointer:380:300,decorate-pick,bind-up	30	1280x800
 bind-reach-none	edge-shader:drift,shader-feature-on,expand-all,down,decorate,decorate-pointer:380:300,decorate-pick,bind-up,bind-up	30	1280x800
 bind-reach-new	shader-feature-on,expand-all,down,decorate,decorate-pointer:380:300,decorate-pick,bind-down	30	1280x800
+# Plan 430 RL4 (SLICE 2096, REVIEW 2153): a template step given a Data
+# Table makes one note per row, in one write. Paused before it, the panel
+# shows the rows it is given and what each would make (rl4-02); show all
+# opens them (rl4-03); a run makes both (AC 1); row 2 with no name fails
+# the step at that row and writes nothing (rl4-04, AC 4); preview lists
+# each row's note (rl4-05).
+rl4-paused	recipe-accept,recipe-step	4	1280x800
+rl4-opened	recipe-accept,recipe-step,recipe-rows-toggle	4	1280x800
+rl4-done	recipe-accept,recipe-run	4	1280x800
+rl4-failed	recipe-accept,recipe-run	4	1280x800
+rl4-preview	recipe-preview	4	1280x800

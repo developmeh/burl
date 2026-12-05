@@ -96,7 +96,7 @@ module BurlRecipe
         block.lines.compact_map do |line|
           step = line.as?(Step) || next
           next if step.tokens.empty? || Vocabulary.schedule_step?(step.tokens)
-          matches = best(step.tokens)
+          matches = best(step.values)
           next unless matches.size == 1 && (callee = matches[0][0].note_id)
           Call.new(step.line, callee)
         end

@@ -26,7 +26,7 @@ burl has seven built-in steps. In each pattern, a braced slot such as `{id: note
 | `Move open tasks of {project: text} from {from: note} to {to: note}` | Moves the open tasks tagged with a project from one note to another. | nothing |
 | `Rename attachment {file: attachment} of {note: note} to {name: text}` | Renames a file attached to a note. | the attachment |
 | `Move attachment {file: attachment} of {note: note} to {to: note}` | Moves a file attached to one note onto another. | the attachment |
-| `Make note {title: text} under {parent: note} from template {template: note}` | Makes a note from a template (see [Use a note as a template](#use-a-note-as-a-template)). | the new note |
+| `Make note {title: text} under {parent: note} from template {template: note}` | Makes a note from a template (see [Use a note as a template](#use-a-note-as-a-template)). Add `with:` and a table to make one for each row (see [Make a note for each row of a table](#make-a-note-for-each-row-of-a-table)). | the new note, or nothing when it makes one for each row |
 | `Clear all {list: text}` | Marks everything a list shows as new as seen, on this computer only: `"changes"` for notes changed since you looked, `"remarks"` for remarks new to you, or `"both"`. No note's text changes. | nothing |
 
 A value is one of three things. A `[[link]]` names a note. A `"quoted"` value is text, a file name, a date such as `"{today}"`, or a note's path such as `"Journal > {today}"`. A bare name, such as `today_note`, is a name an earlier step gave its result, by ending with `as today_note`. Inside a quoted value, `{today}` and `{yesterday}` are typed as written, braces included, and burl fills in the date.
@@ -118,6 +118,38 @@ Two `Verb:` blocks in one note with the same words and different kinds are claus
 
 `File [[Inbox]] into [[Box]]` runs the first clause, and `File "Hello" into [[Box]]` runs the second. A value's kind comes from how it is written: a `[[link]]` is a note; a quoted date such as `"{today}"` or `"2026-12-03"` is a date; a quoted path such as `"Journal > {today}"` is a note; any other quote is text, and fills an attachment slot only when no clause takes text; a name has the kind it was bound with. A step that two clauses still fit equally well is marked `This step reads as "..." and "...". Say it so only one fits.`
 
+## Make a note for each row of a table
+
+Add `with:` to a template step and put a table under it. The step makes one note for each row, and each row's fields fill the template's `{field}` placeholders:
+
+    Recipe: Add the team
+      Doc: A note under People for each new person.
+      Make note "{name}" under [[People]] from template [[Person]] with:
+        | name | due        |
+        | Ana  | 2026-12-01 |
+        | Ben  | {today}    |
+
+The table's first row names the fields. If the Person note's text says `Due: {due}`, this makes Ana and Ben under People, and Ben's note shows the run's date. A cell is filled in the same way as a quoted value, so `{today}` there is the day the run started. In the step's own quoted values, `{name}` is the row's field.
+
+The rows can be JSON instead, on the step's line:
+
+    Recipe: Add Ana
+      Make note "{name}" under [[People]] from template [[Person]] with {"name": "Ana", "due": "2026-12-01"}
+
+or in a `"""json` text block under it:
+
+    Recipe: Add two
+      Make note "{name}" under [[People]] from template [[Person]] with:
+        """json
+        [{"name": "Ana"}, {"name": "Ben"}]
+        """
+
+A single object makes one note, and a list of objects makes a note for each. A number, `true`, `false` or `null` in a field is used as written.
+
+The step makes all its notes or none. If one row fails, for example because a row has no name for the title, the step makes no notes and the run stops there. The run panel says which row failed. One undo removes every note the step made. **step through** shows the rows the step is given, with **show all** to see them filled in, and lists each row's change under it.
+
+burl marks a row with the wrong number of cells, and JSON that does not parse or is not rows, saying what to fix.
+
 ## Run a recipe
 
 A note whose format is recipe has a run bar under it.
@@ -161,3 +193,4 @@ The `Make note ... from template ...` step is how a recipe uses a template. An [
 - Can I see what a recipe will do before it runs?
 - How do I undo a recipe run?
 - How do I make a note from a template?
+- How do I make a note for each row of a table?

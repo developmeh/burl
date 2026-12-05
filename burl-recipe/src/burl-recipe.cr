@@ -1,6 +1,7 @@
 require "burl-md"
 require "./burl-recipe/pattern"
 require "./burl-recipe/ir"
+require "./burl-recipe/sets"
 require "./burl-recipe/lexer"
 require "./burl-recipe/steps"
 require "./burl-recipe/attach"

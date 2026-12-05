@@ -1,0 +1,13 @@
+# Plan 430 RL4, frame rl4-05 (REVIEW 2153 item 2): preview lists each row's
+# note under the row, with the template line the row fills, and says what
+# it cannot predict once.
+mode Tree
+recipe_run_panel preview
+recipe_run_line line 3   Make note   2 rows
+recipe_run_line row 1   Ana
+recipe_run_line would create People > Ana
+recipe_run_line Due: 2026-12-01
+recipe_run_line row 2   Ben
+recipe_run_line would create People > Ben
+recipe_run_line Due: 2026-08-23
+recipe_run_line Not predicted: each new note's id, and the copy's own ids written into links that pointed within the template.

@@ -105,6 +105,22 @@ describe "the verb registry (plan 430, slice 0)" do
         .should eq(spec.params.map { |p| {p.name, p.kind} })
     end
     Burl::Verbs.slots("Rename {id: note} to {title: text}").map(&.name).should eq(["id", "title"])
+  end
+
+  # Plan 430, RL4. Predicted: note.from_template's set pattern is its
+  # pattern with one rows slot after it, which no param names.
+  it "gives a set pattern the verb's slots and one set slot after them" do
+    with_set = Burl::Verbs::REGISTRY.map(&.verb_spec).select(&.set_pattern)
+    with_set.map(&.name).should eq(["note.from_template"])
+    with_set.each do |spec|
+      slots = Burl::Verbs.slots(spec.set_pattern.not_nil!)
+      slots[0...-1].map { |s| {s.name, s.kind} }.should eq(spec.params.map { |p| {p.name, p.kind} })
+      slots[-1].kind.set?.should be_true
+      spec.set_pattern.not_nil!.starts_with?(spec.pattern).should be_true
+    end
+  end
+
+  it "refuses a pattern that does not read" do
     {"Archive {id: note", "Archive {id}", "Archive {: note}", "Archive {id: colour}", "Archive id: note}"}
       .each { |bad| expect_raises(Burl::Verbs::BadPattern) { Burl::Verbs.slots(bad) } }
     # A leading _ is burl's, for run context like _run_today (plan 430

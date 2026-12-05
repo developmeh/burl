@@ -99,7 +99,9 @@ module BurlRecipe
       leaves = written_leaves
       latest = {} of String => JSON::Any
       leaves.each do |leaf|
-        leaf.done.try(&.undo["wrote"]?).try(&.as_h?).try(&.each { |id, hash| latest[id] = hash })
+        leaf.dones.each do |done|
+          done.undo["wrote"]?.try(&.as_h?).try(&.each { |id, hash| latest[id] = hash })
+        end
       end
       @host.check!(JSON::Any.new({"wrote" => JSON::Any.new(latest)}))
       # One window around every step's undo: a verb's undo can still
@@ -110,12 +112,14 @@ module BurlRecipe
       # backend's nests).
       @host.atomically do
         leaves.reverse_each do |leaf|
-          next unless done = leaf.done
           verb = verb_of(leaf.step) || next
-          begin
-            @host.undo(verb, done.undo)
-          rescue ex : Refused
-            raise Refused.new("Line #{leaf.step.line} could not be undone, so nothing was: #{ex.message}")
+          # A set step's items too go last first (ADR-0064, ruling 8).
+          leaf.dones.reverse_each do |done|
+            begin
+              @host.undo(verb, done.undo)
+            rescue ex : Refused
+              raise Refused.new("Line #{leaf.step.line} could not be undone, so nothing was: #{ex.message}")
+            end
           end
         end
       end
@@ -212,6 +216,7 @@ module BurlRecipe
     private def execute_leaf(record : Record) : Nil
       step = record.step
       verb = verb_of(step) || return fail(record, "no verb runs this step")
+      return execute_set(record, step, verb) if set_token(step)
       args = arguments(step) || return
       preview = @host.preview(verb, args)
       record.changes = preview.changes

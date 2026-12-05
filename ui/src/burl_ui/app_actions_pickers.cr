@@ -71,6 +71,8 @@ module Burl
           "recipe-step"      => -> { recipe_step! },
           "recipe-step-into" => -> { recipe_step_into! },
           "recipe-step-out"  => -> { recipe_step_out! },
+          # show all and hide on a set step's rows (RL4, frame rl4-03).
+          "recipe-rows-toggle" => -> { recipe_rows_toggle! },
           # A verb note's bar and its VALUES fields (plan 430 slice 4b,
           # app_recipe_verb_preview.cr).
           "recipe-verb-preview"      => -> { recipe_verb_preview! },

@@ -98,6 +98,12 @@ module BurlRecipe
       property unpredicted = [] of String
       property bindings = {} of String => Value
       property done : Done? = nil
+      # A set step's items, in order, each with its own changes and Done
+      # (`changes` and `unpredicted` are theirs, together). A step that
+      # failed keeps the items before the one it failed at, none kept, and
+      # `failed_item` is that one, counted from 1.
+      property items = [] of Item
+      property failed_item : Int32? = nil
 
       def initialize(@step)
         @children = [] of Record
@@ -125,8 +131,23 @@ module BurlRecipe
         return unless @outcome.written?
         @outcome = Outcome::Pending
         @done = nil
+        @items = [] of Item
+      end
+
+      # What an undo takes back for this record, in the order it was
+      # written: a set step's Done per item, or its one Done.
+      def dones : Array(Done)
+        return @items.compact_map(&.done) unless @items.empty?
+        (done = @done) ? [done] : [] of Done
       end
     end
+
+    # One item of a set step (ADR-0064, ruling 8): its place in the set,
+    # counted from 1, its label (a row's first cell), what its run changed
+    # or its preview would, what that cannot predict, and its Done, nil
+    # when nothing was written for it or nothing from the step was kept.
+    record Item, index : Int32, label : String, changes : Array(Change),
+      unpredicted : Array(String), done : Done? = nil
 
     # Steps from `reads`, each call planned with the steps it runs under
     # it: a private verb's from its own block in the note (`all`), a verb
@@ -189,8 +210,12 @@ module BurlRecipe
 
     # What a preview says of one step: what it would change, what it
     # cannot predict, and, when it cannot be previewed, why.
+    #
+    # A set step's foresight lists each item's changes under it (`items`),
+    # and one that would fail names the item it fails at (`failed_item`).
     record Foresight, step : Step, changes : Array(Change), unpredicted : Array(String),
-      reason : String? = nil, binds : String? = nil, bound : Value? = nil
+      reason : String? = nil, binds : String? = nil, bound : Value? = nil,
+      items : Array(Item) = [] of Item, failed_item : Int32? = nil
 
     # Every step's preview, in order, writing nothing (item 9: "Nothing is
     # written until run it"). A value an earlier step binds is not known
@@ -241,6 +266,7 @@ module BurlRecipe
       end
       return foresee_call(step) if step.verb_note
       verb = verb_of(step) || return Foresight.new(step, none, [] of String, "no verb runs this step")
+      return foresee_set(step, verb) if set_token(step)
       args = arguments(step) || return Foresight.new(step, none, [] of String, "a value cannot be read")
       preview = @host.preview(verb, args)
       Foresight.new(step, preview.changes, preview.unpredicted, nil, *binding_of(step, args))
@@ -279,10 +305,9 @@ module BurlRecipe
       nil
     end
 
-    # A token read as a name. A JSON value reads as one too: no slot takes
-    # one yet, so the linter marks it and nothing runs it.
+    # A token read as a name.
     private def bare?(token : Token) : Bool
-      token.kind.word? || token.kind.json?
+      token.kind.word?
     end
 
     # The built-in a step runs, by its registry name, or nil.
@@ -340,6 +365,8 @@ module BurlRecipe
     private def arguments(step : Step) : JSON::Any?
       hash = {"_run_today" => JSON::Any.new(@today.to_s("%Y-%m-%d"))}
       step.slots.each do |slot, token|
+        # A set is given one item at a time, as `_item` (`#item_args`).
+        next if slot.kind.set?
         hash[slot.name] = value(slot, token)
       end
       check_attached!(step, hash)
@@ -366,7 +393,11 @@ module BurlRecipe
         id = token.ref.try { |ref| @host.resolve(ref) } ||
              raise PathMissing.new("there is no note #{token.text}")
         JSON::Any.new(id)
-      in TokenKind::Word, TokenKind::Json
+      in TokenKind::Json
+        # A row slot: the one row, each cell filled as a quote is.
+        row = rows_of(token).items.first? || raise PathMissing.new("this has no row")
+        JSON::Any.new(row.cells.transform_values { |cell| JSON::Any.new(expand(cell)) })
+      in TokenKind::Word
         bound = @bindings[token.text]? || raise PathMissing.new("#{token.text} has no value")
         case bound
         in Int64    then JSON::Any.new(bound)
@@ -407,3 +438,4 @@ module BurlRecipe
 end
 
 require "./run_frames"
+require "./run_sets"

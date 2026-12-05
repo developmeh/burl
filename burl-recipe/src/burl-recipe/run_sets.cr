@@ -1,0 +1,106 @@
+module BurlRecipe
+  class Run
+    # A set step (plan 430, RL4; ADR-0064, ruling 8): a built-in given a
+    # set runs once per item, every item in one write window, so the step
+    # writes all of them or none. Each item is passed as the hidden
+    # argument `_item`, an object of strings: a row's cells, filled as a
+    # quote is. In the step's own quotes, `{field}` reads the item's
+    # field, which wins over a name an earlier step bound.
+
+    # The token filling `step`'s set slot, or nil for a step given no set.
+    private def set_token(step : Step) : Token?
+      step.slots.each { |slot, token| return token if slot.kind.set? }
+      nil
+    end
+
+    # The rows `token` holds. The linter has marked JSON that is not rows,
+    # so a run never meets one; this says why if it does.
+    private def rows_of(token : Token) : Rows
+      rows = Sets.from_json(token.text)
+      raise PathMissing.new(rows) if rows.is_a?(String)
+      rows
+    end
+
+    # The verb's arguments for one row: the step's own, read with the
+    # row's fields bound, and the row as `_item`.
+    private def item_args(step : Step, row : Row) : JSON::Any
+      filled = {} of String => String
+      row.cells.each { |field, cell| filled[field] = expand(cell) }
+      outer = @bindings
+      scope = outer.dup
+      filled.each { |field, cell| scope[field] = cell }
+      @bindings = scope
+      hash = begin
+        arguments(step).try(&.as_h) || {} of String => JSON::Any
+      ensure
+        @bindings = outer
+      end
+      hash["_item"] = JSON::Any.new(filled.transform_values { |cell| JSON::Any.new(cell) })
+      JSON::Any.new(hash)
+    end
+
+    # Each row's preview, in order, writing nothing. What the verb cannot
+    # predict is said once for the step, not once per row.
+    private def foresee_set(step : Step, verb : String) : Foresight
+      items = [] of Item
+      at = 0
+      begin
+        rows_of(set_token(step).not_nil!).items.each_with_index do |row, k|
+          at = k + 1
+          preview = @host.preview(verb, item_args(step, row))
+          items << Item.new(at, row.key, preview.changes, preview.unpredicted)
+        end
+      rescue ex : Refused | PathMissing
+        return Foresight.new(step, [] of Change, [] of String, "would fail: #{ex.message}",
+          items: items, failed_item: at)
+      end
+      Foresight.new(step, items.flat_map(&.changes), items.flat_map(&.unpredicted).uniq!, items: items)
+    end
+
+    # Runs every row in one write window. A row that fails rolls back the
+    # rows before it, so nothing from the step is kept; the record lists
+    # those rows, none kept, and the row it failed at.
+    private def execute_set(record : Record, step : Step, verb : String) : Nil
+      items = [] of Item
+      at = 0
+      begin
+        @host.atomically do
+          rows_of(set_token(step).not_nil!).items.each_with_index do |row, k|
+            at = k + 1
+            args = item_args(step, row)
+            preview = @host.preview(verb, args)
+            done = preview.changes.empty? ? nil : @host.run(verb, args).copy_with(item: row.key)
+            items << Item.new(at, row.key, preview.changes, preview.unpredicted, done)
+          end
+        end
+      rescue ex : Refused | PathMissing
+        record.items = items.map(&.copy_with(done: nil))
+        record.failed_item = at
+        return fail(record, ex.message || "refused")
+      end
+      record.items = items
+      record.changes = items.flat_map(&.changes)
+      record.unpredicted = items.flat_map(&.unpredicted).uniq!
+      record.outcome = items.any?(&.done) ? Outcome::Written : Outcome::AlreadyDone
+      record.bindings = @bindings.dup
+    end
+  end
+end
+
+module BurlRecipe
+  class Run
+    # One step's preview as things stand now, writing nothing: what
+    # step-through shows before a set step runs, its changes under each
+    # row (REVIEW 2153, frame rl4-02).
+    def preview_step(step : Step) : Foresight
+      foresee(step, {} of String => Int32)
+    end
+
+    # The rows a set step is given, or nil for a step given none.
+    def rows_given(step : Step) : Rows?
+      token = set_token(step) || return nil
+      rows = Sets.from_json(token.text)
+      rows.is_a?(Rows) ? rows : nil
+    end
+  end
+end

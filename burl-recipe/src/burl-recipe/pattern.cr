@@ -1,19 +1,32 @@
 module BurlRecipe
   # What kind of value a slot takes. The kinds are Paul's (2026-10-15):
   # note, attachment, date and text. ADR-0064's ruling 6 adds item and set
-  # kinds in a later slice.
+  # kinds: a row, and rows (plan 430, RL4).
   enum Kind
     Note
     Attachment
     Date
     Text
+    Row
+    Rows
 
     # How a value of this kind travels as JSON. A note goes by its id. An
     # attachment has no id of its own: it is named by its filename, on the
     # note a sibling note slot names, so it goes as a string, as dates and
-    # text do.
+    # text do. A row is an object of fields, and rows a list of them.
     def json_type : String
-      note? ? "integer" : "string"
+      case self
+      when Note then "integer"
+      when Row  then "object"
+      when Rows then "array"
+      else           "string"
+      end
+    end
+
+    # Whether a value of this kind is a set, which a step runs its verb
+    # over once per item (ADR-0064, ruling 8).
+    def set? : Bool
+      rows?
     end
   end
 

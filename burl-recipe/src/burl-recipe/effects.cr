@@ -40,7 +40,10 @@ module BurlRecipe
   # write>"}, "data": {...}}`. `wrote` is how an undo knows nothing has
   # changed since (`Verbs.check!`); `data` is the verb's own and nobody
   # else reads it.
-  record Done, note : Int64, undo : JSON::Any do
+  #
+  # `item` is the label of the item a set step ran this for (a row's first
+  # cell), and nil for any other step (plan 430, RL4; ADR-0064, ruling 8).
+  record Done, note : Int64, undo : JSON::Any, item : String? = nil do
     # Each note the run wrote, with its hash right after.
     def wrote : Hash(Int64, String)
       undo["wrote"].as_h.to_h { |id, hash| {id.to_i64, hash.as_s} }

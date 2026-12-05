@@ -1,0 +1,4 @@
+-- Plan 430 RL4 (REVIEW 2153): ADR-0064's People example, a template step given a Data Table.
+INSERT INTO notes (parent_id, sort_key, title, stable_id, format, body) VALUES (NULL, 'A0', 'Add the team', '0000000000000000000000000000b530', 'recipe', 'Recipe: Add the team' || char(10) || '  Doc: A note under People for each new person.' || char(10) || '  Make note "{name}" under [[People]] from template [[Person]] with:' || char(10) || '    | name | due        |' || char(10) || '    | Ana  | 2026-12-01 |' || char(10) || '    | Ben  | {today}    |')
+INSERT INTO notes (parent_id, sort_key, title, stable_id) VALUES (NULL, 'A1', 'People', '0000000000000000000000000000b531')
+INSERT INTO notes (parent_id, sort_key, title, stable_id, format, body) VALUES (NULL, 'A2', 'Person', '0000000000000000000000000000b532', 'markdown', '# {title}' || char(10) || '' || char(10) || 'Due: {due}' || char(10) || '' || char(10) || '## Notes')

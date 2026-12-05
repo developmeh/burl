@@ -23,9 +23,16 @@ module Burl
             lines << {0, "line #{s[0]}   #{s[1]}", :bold}
             lines << {1, "a schedule: a run you start here does not wait for it", :hint}
           end
-          all_done = false unless recipe_sight_lines(sight, lines)
+          if !sight.items.empty? || sight.failed_item
+            recipe_set_sight_lines(sight, lines)
+            all_done = false
+          else
+            all_done = false unless recipe_sight_lines(sight, lines)
+          end
         end
-        unpredicted = state.foresight.flat_map(&.unpredicted)
+        # Said once, however many steps cannot predict the same thing
+        # (RL4: two template steps said it twice, frame rl4-05).
+        unpredicted = state.foresight.flat_map(&.unpredicted).uniq!
         if all_done
           lines << {0, "Running it would change nothing.", :hint}
         else
@@ -69,7 +76,11 @@ module Burl
         when "attachment" then "would rename the attachment #{change.before} of #{title} to #{change.after}"
         when "body"       then "would rewrite the body of #{title} (#{recipe_line_delta(change)})"
         when "line"       then "would rewrite line #{(change.line || 0) + 1} of #{title}: #{change.before} -> #{change.after}"
-        else                   "would change #{change.field} of #{title}"
+          # A note a verb makes, by its path under the note it is made under
+          # (RL4: it read "would change created of People", frame rl4-05).
+        when "created"            then "would create #{title} > #{change.before}"
+        when "created attachment" then "would add #{change.after} to #{title} > #{change.before}"
+        else                           "would change #{change.field} of #{title}"
         end
       end
 
@@ -102,6 +113,7 @@ module Burl
       private def forget_drawn_run_panel! : Nil
         @drawn_run_detail = [] of String
         @drawn_run_preview = [] of String
+        forget_set_link!
       end
 
       # What a panel drawn in another file (the verb note's preview) says it
@@ -112,7 +124,7 @@ module Burl
 
       private def draw_recipe_preview(state : RecipeRunState, top : Int32) : Nil
         lines = recipe_preview_lines(state)
-        @drawn_run_preview = lines.map(&.[1])
+        @drawn_run_preview = lines.map(&.[1].gsub('\t', "   "))
         draw_recipe_lines(lines, @body_pane_x + RUN_PAD, top)
       end
 
@@ -121,6 +133,15 @@ module Burl
       private def draw_recipe_lines(lines : Array({Int32, String, Symbol}), x : Int32, y : Int32) : Nil
         lines.each do |indent, text, ink|
           room = @body_pane_x + @body_pane_width - RUN_PAD - (x + indent * 36)
+          if text.includes?('\t')
+            # A head in its ink and a hint after it, on one row (rl4-05).
+            head, tail = text.split('\t', 2)
+            face = ink == :bold ? Fonts::Face::Bold : Fonts::Face::Regular
+            draw_text(head, x + indent * 36, y, MENU_FONT_SIZE, recipe_ink(ink), face)
+            draw_text(tail, x + indent * 36 + measure_text(head, MENU_FONT_SIZE) + 24, y, MENU_FONT_SIZE, recipe_ink(:hint))
+            y += RUN_DOC_ROW
+            next
+          end
           recipe_run_wrap(text, room).each do |piece|
             draw_text(piece, x + indent * 36, y, MENU_FONT_SIZE, recipe_ink(ink),
               ink == :bold ? Fonts::Face::Bold : Fonts::Face::Regular)
@@ -233,6 +254,10 @@ module Burl
           recipe_next_call_lines(run, upcoming).each { |l| lines << l }
           return lines
         end
+        if set = recipe_set_detail_lines(state, run, focus, upcoming)
+          set.each { |l| lines << l }
+          return lines
+        end
         lines << {"THIS STEP'S CHANGE", :hint}
         recipe_change_lines(state, run, focus).each { |l| lines << l }
         lines
@@ -324,9 +349,15 @@ module Burl
         Raylib.draw_rectangle(split - RUN_PAD, top - 4, 1, content_h - top - RUN_PAD, RC_RULE)
         y = top
         detail = recipe_detail_lines(state, run)
-        @drawn_run_detail = detail.map(&.[0])
+        @drawn_run_detail = detail.map { |text, _| text.gsub('\t', "   ").strip }
+        columns = set_columns(detail, split)
+        right = @body_pane_x + @body_pane_width - RUN_PAD
         detail.each do |text, ink|
           room = @body_pane_x + @body_pane_width - split - RUN_PAD
+          if draw_set_detail_line(text, ink, split, y, columns, right)
+            y += RUN_DOC_ROW
+            next
+          end
           recipe_run_wrap(text, room).each do |piece|
             draw_text(piece, split, y, MENU_FONT_SIZE, recipe_ink(ink))
             y += RUN_DOC_ROW

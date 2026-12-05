@@ -1,0 +1,12 @@
+# Plan 430 RL4, frame rl4-03 (REVIEW 2153 item 1): show all opens the rows
+# in place, each cell as the step will write it; Ben's {today} is the
+# run's day, with where it came from beside it.
+mode Tree
+recipe_run_panel steps
+recipe_run_status paused
+recipe_run_line ROWS FOR LINE 4
+recipe_run_line with   rows   2 rows      hide
+recipe_run_line #   name   due
+recipe_run_line 1   Ana   2026-12-01
+recipe_run_line 2   Ben   2026-08-23   from {today}
+recipe_run_line CHANGES

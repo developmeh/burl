@@ -21,9 +21,18 @@ module Burl
       def initialize(verb_bodies : Array({Int64, String, String}), @resolve,
                      built_ins : Array(Verbs::Spec) = Verbs::REGISTRY.map(&.verb_spec),
                      places = {} of Int64 => String)
-        @library = BurlRecipe::Vocabulary.new(verb_bodies, @resolve,
-          built_ins.map { |spec| BurlRecipe::Signature.new(spec.pattern, spec.name, spec.result, BurlRecipe::Origin::BuiltIn) },
-          places)
+        @library = BurlRecipe::Vocabulary.new(verb_bodies, @resolve, Vocabulary.signatures(built_ins), places)
+      end
+
+      # Each built-in's pattern as a clause, and its set pattern beside it
+      # (RL4). A set step binds nothing: what it makes is a set, which no
+      # `as x` holds yet.
+      def self.signatures(built_ins : Array(Verbs::Spec)) : Array(BurlRecipe::Signature)
+        built_ins.flat_map do |spec|
+          own = BurlRecipe::Signature.new(spec.pattern, spec.name, spec.result, BurlRecipe::Origin::BuiltIn)
+          set = spec.set_pattern.try { |p| BurlRecipe::Signature.new(p, spec.name, nil, BurlRecipe::Origin::BuiltIn) }
+          set ? [own, set] : [own]
+        end
       end
 
       # Each verb note, by id: its title, its parsed text and its clauses.
