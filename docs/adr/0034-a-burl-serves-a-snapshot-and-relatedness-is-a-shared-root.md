@@ -978,6 +978,20 @@ person retypes without thinking about it. Flagged here rather than
 decided; overrule cheaply by changing `Max-Age` in
 `Host#serve_session_exchange` and this paragraph together.
 
+**Amended 2026-12-05 (Paul, note 2197): a sign-in lasts 8 hours and
+slides.** A router runs for days, and browsers that restore their tabs
+keep a session cookie across restarts, so "one serve session" turned out
+to mean "almost a day later, still signed in". Now `Gate` keeps each
+session's last-seen time and refuses a token unseen for
+`Gate::SESSION_IDLE` (8 hours); each admitted request counts as a visit
+and starts the span over. The cookie carries the same span as its
+`Max-Age`, and the host sends it again on each admitted request
+(`Host#session_cookie`), so the browser forgets the cookie when the gate
+stops honoring it. The secret still dies with the process, so a restart
+still ends every sign-in. This makes `Gate` hold state for sessions,
+which the paragraphs above and the import-link amendment describe as
+stateless: one time per sign-in, dropped once it goes idle.
+
 **What this does not do.** It does not add a second authentication
 scheme — a cookie is exactly as strong as the code that minted it, never
 stronger, and `Gate#valid_session?` proves nothing `Gate#admit` did not

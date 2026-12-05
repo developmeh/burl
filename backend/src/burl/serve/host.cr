@@ -638,15 +638,36 @@ module Burl
       # sends a `/n/name` cookie and a `/` cookie of the same name as two
       # pairs in one header, and `HTTP::Cookies#[]` keeps only the last,
       # so a stale cookie would hide a valid one.
+      #
+      # A valid cookie is sent back with its Max-Age started over, because
+      # the gate has just counted this request as a visit. Without that,
+      # the browser would drop the cookie 8 hours after sign-in while the
+      # gate still honored it. Some requests ask this more than once;
+      # `HTTP::Cookies` keeps one cookie per name, so the response still
+      # carries one Set-Cookie.
       private def session_valid?(context : HTTP::Server::Context) : Bool
         name = self.class.session_cookie_name(@mount)
         (context.request.headers.get?("Cookie") || [] of String).any? do |header|
-          found = false
+          found = nil
           HTTP::Cookie::Parser.parse_cookies(header) do |cookie|
-            found ||= cookie.name == name && @gate.valid_session?(cookie.value)
+            found ||= cookie.value if cookie.name == name && @gate.valid_session?(cookie.value)
           end
-          found
+          found.try { |token| context.response.cookies << session_cookie(token) }
+          !found.nil?
         end
+      end
+
+      # `Secure` is deliberately absent: the channel is cleartext
+      # (ADR-0034's own Security section says so and always has), and a
+      # browser refuses to *send* a `Secure` cookie back over plain HTTP --
+      # setting it here would mint a cookie that silently never returns
+      # rather than one that is any safer. Max-Age is the gate's idle limit,
+      # so the browser forgets the cookie when the gate stops honoring it.
+      private def session_cookie(token : String) : HTTP::Cookie
+        HTTP::Cookie.new(
+          name: self.class.session_cookie_name(@mount), value: token,
+          http_only: true, samesite: HTTP::Cookie::SameSite::Strict, path: @mount.empty? ? "/" : @mount,
+          max_age: @gate.session_idle)
       end
 
       # `@gate.admit` widened to accept the session cookie in place of a
@@ -731,19 +752,7 @@ module Burl
         in Gate::Verdict::Denied
           serve_session_refusal(context, 401, "wrong code")
         in Gate::Verdict::Admitted
-          # `Secure` is deliberately absent: the channel is cleartext
-          # (ADR-0034's own Security section says so and always has), and
-          # a browser refuses to *send* a `Secure` cookie back over plain
-          # HTTP -- setting it here would mint a cookie that silently
-          # never returns rather than one that is any safer. No
-          # `Max-Age`/`Expires` either: a browser-session cookie is the
-          # UX complement to `Gate#mint_session`'s own security property,
-          # not a second control -- closing the tab loses it exactly when
-          # the underlying secret dying with the process would have made
-          # it useless anyway.
-          context.response.cookies << HTTP::Cookie.new(
-            name: self.class.session_cookie_name(@mount), value: @gate.mint_session,
-            http_only: true, samesite: HTTP::Cookie::SameSite::Strict, path: @mount.empty? ? "/" : @mount)
+          context.response.cookies << session_cookie(@gate.mint_session)
           context.response.status_code = 303
           context.response.headers["Location"] = "#{@mount}/"
           log("303 /session -> cookie minted")

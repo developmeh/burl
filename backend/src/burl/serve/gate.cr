@@ -48,11 +48,24 @@ module Burl
         Throttled
       end
 
+      # How long a sign-in lasts with no visit (Paul, 2026-12-05, note 2197:
+      # 8 hours, and each visit pushes it out again). The host's cookie
+      # carries the same span as its Max-Age, so a browser drops the
+      # cookie when this gate stops honoring it.
+      SESSION_IDLE = 8.hours
+
       getter secret : Bytes
       getter max_attempts : Int32
+      getter session_idle : Time::Span
 
-      def initialize(@secret : Bytes = Totp.secret, @max_attempts : Int32 = MAX_ATTEMPTS)
+      # `clock` is read for session times only. The code's own times are
+      # the `at` arguments below, as before. A spec passes a clock it can
+      # move.
+      def initialize(@secret : Bytes = Totp.secret, @max_attempts : Int32 = MAX_ATTEMPTS,
+                     @session_idle : Time::Span = SESSION_IDLE, @clock : Proc(Time) = -> { Time.utc })
         @failures = Hash(Int64, Int32).new(0)
+        # A live session's nonce => when it was last seen.
+        @session_seen = {} of String => Time
         # `HTTP::Server` runs each connection in its own fiber, and in any
         # execution context with more than one scheduler those are not
         # serialised for us. Today they run in the default context, which
@@ -119,24 +132,30 @@ module Burl
       # process restart is a new secret and every token minted against
       # the old one stops verifying. ADR-0034 SS7's "starting the server
       # *is* the pairing; a new session is a new pairing" applies to
-      # this cookie exactly as it applies to the code, with no separate
-      # expiry to track or get wrong.
+      # this cookie exactly as it applies to the code.
       #
-      # Stateless by construction: nothing minted here is stored on this
-      # side either, so there is nothing to bound, leak or clean up on a
-      # timer. The "session store" is the secret itself -- `#valid_session?`
-      # recomputes the same HMAC and compares, rather than looking a
-      # token up anywhere.
+      # A token also ends after `@session_idle` with no visit. The MAC
+      # proves this gate minted it; the time it was last seen is kept
+      # here, by nonce, because a router runs for days and a sign-in
+      # that lasted as long as the process lasted as long as that
+      # (note 2197). Each sign-in costs a correct code, so entries arrive
+      # at a person's pace, and each new one drops every entry already
+      # past the limit.
       def mint_session : String
         nonce = Random::Secure.hex(16)
+        now = @clock.call
+        @mutex.synchronize do
+          @session_seen.reject! { |_, seen| now - seen > @session_idle }
+          @session_seen[nonce] = now
+        end
         "#{nonce}.#{session_mac(nonce)}"
       end
 
       # Whether `token` (a cookie's raw value, or nil for no cookie) was
-      # minted by this gate's own `#mint_session` and not altered in
-      # transit. No expiry check beyond the secret's own lifetime --
-      # `#mint_session`'s comment is why that is the whole design and
-      # not a gap in it.
+      # minted by this gate's own `#mint_session`, not altered in transit,
+      # and seen within `@session_idle`. A yes counts as a visit and starts
+      # the idle span over. A token past the limit is forgotten, so setting
+      # the clock back cannot revive it.
       #
       # Deliberately not routed through `#admit`: a session check costs
       # no attempt and burns no step, on the same reasoning `Totp.valid?`
@@ -146,7 +165,24 @@ module Burl
         return false unless token
         nonce, sep, mac = token.partition('.')
         return false if sep.empty? || nonce.empty? || mac.empty?
-        Crypto::Subtle.constant_time_compare(mac, session_mac(nonce))
+        return false unless Crypto::Subtle.constant_time_compare(mac, session_mac(nonce))
+        now = @clock.call
+        @mutex.synchronize do
+          seen = @session_seen[nonce]?
+          return false unless seen
+          if now - seen > @session_idle
+            @session_seen.delete(nonce)
+            return false
+          end
+          @session_seen[nonce] = now
+          true
+        end
+      end
+
+      # How many sign-ins this gate is keeping a last-seen time for. For
+      # the spec that checks idle ones are dropped.
+      def sessions_held : Int32
+        @mutex.synchronize { @session_seen.size }
       end
 
       private def session_mac(nonce : String) : String
