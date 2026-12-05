@@ -4478,6 +4478,31 @@ body-svg-inline	expand-all,down,down,attach:%FIXTURE:svg-frame.svg%,edit-body,ty
 body-svg-waiting	hold:svg,expand-all,down,down,attach:%FIXTURE:svg-frame.svg%,edit-body,type:![The frame](svg-frame.svg) after the frame,escape	4	1280x800
 body-svg-malformed	expand-all,down,down,attach:%FIXTURE:svg-broken.svg%,edit-body,type:![The outline](svg-broken.svg) and prose after it,escape
 body-svg-nested	expand-all,down,down,attach:%FIXTURE:svg-nested.svg%,edit-body,type:![The outline](svg-nested.svg) and prose after it,escape
+#
+# Plan 1591 slice 1: a ```plantuml fence drawn as a diagram by burl's own
+# PlantUML shard, in the svg worker child (REVIEW 1592 A), fitted to the
+# column and never scaled up (1592 E). The fence is frame A's own source.
+body-puml-drawn	expand-all,down,down,edit-body,clipboard:```plantuml\n@startuml\nactor Paul\nparticipant "burl-ui" as UI\nparticipant "burl-mcp" as MCP\nPaul -> UI : answer the question\nUI -> UI : write the answer line\nMCP -> MCP : poll the file\nMCP --> Paul : question answered\n@enduml\n```\n\nafter the fence,paste,escape	4	1280x800
+# Plan 1591 slice 3 (REVIEW 1592 D): the same diagram under Solarized Light
+# and One Light. The page, the text and arrows, and the lines come from the
+# scheme's base00, base05 and base03; the boxes are the page moved 12%
+# toward the text under every scheme (REVIEW 2161 K).
+body-puml-solarized-light	expand-all,down,down,edit-body,clipboard:```plantuml\n@startuml\nactor Paul\nparticipant "burl-ui" as UI\nparticipant "burl-mcp" as MCP\nPaul -> UI : answer the question\nUI -> UI : write the answer line\nMCP -> MCP : poll the file\nMCP --> Paul : question answered\n@enduml\n```\n\nafter the fence,paste,escape,theme-next	4	1280x800
+body-puml-one-light	expand-all,down,down,edit-body,clipboard:```plantuml\n@startuml\nactor Paul\nparticipant "burl-ui" as UI\nparticipant "burl-mcp" as MCP\nPaul -> UI : answer the question\nUI -> UI : write the answer line\nMCP -> MCP : poll the file\nMCP --> Paul : question answered\n@enduml\n```\n\nafter the fence,paste,escape,theme-next,theme-next	4	1280x800
+# The same fence while its picture is still drawing: a 4-row box saying
+# "[diagram drawing]" (REVIEW 2157 G). `hold:svg` parks the jobs thread.
+body-puml-waiting	hold:svg,expand-all,down,down,edit-body,clipboard:```plantuml\n@startuml\nactor Paul\nparticipant "burl-ui" as UI\nparticipant "burl-mcp" as MCP\nPaul -> UI : answer the question\nUI -> UI : write the answer line\nMCP -> MCP : poll the file\nMCP --> Paul : question answered\n@enduml\n```\n\nafter the fence,paste,escape	4	1280x800
+# A click on the drawn diagram opens it at natural size in a floating
+# panel (REVIEW 2157 H); `puml-open:0` is that click's action. It runs at frame 3,
+# once the picture has landed (a scripted frame drains its jobs first).
+body-puml-panel	expand-all,down,down,edit-body,clipboard:```plantuml\n@startuml\nactor Paul\nparticipant "burl-ui" as UI\nparticipant "burl-mcp" as MCP\nPaul -> UI : answer the question\nUI -> UI : write the answer line\nMCP -> MCP : poll the file\nMCP --> Paul : question answered\n@enduml\n```\n\nafter the fence,paste,escape,frame:3,puml-open:0	6	1280x800
+# A fence the shard will not draw (`!theme` is outside its preprocessor)
+# stays code, as every fence was before plan 1591, and says why on the
+# band's first row (slice 2, REVIEW 1592 C).
+body-puml-refused	expand-all,down,down,edit-body,clipboard:```plantuml\nAlice -> Bob : hi\n!theme plain\n```\n\nafter the fence,paste,escape	4	1280x800
+# Plan 1591 slice 2: a state diagram is refused by name until `dot` is
+# packaged (REVIEW 1592 B), and says so on the band's first row (1592 C).
+body-puml-state-refused	expand-all,down,down,edit-body,clipboard:```plantuml\n[*] --> Idle\nIdle --> Busy : work\n```\n\nafter the fence,paste,escape	4	1280x800
 svg-offer-open	expand-all,down,down,edit-body,type:![Frame](svg-pictures.svg),escape,attach:%FIXTURE:svg-pictures/frame/svg-pictures.svg%	4	1280x800
 svg-offer-copied	expand-all,down,down,edit-body,type:![Frame](svg-pictures.svg),escape,attach:%FIXTURE:svg-pictures/frame/svg-pictures.svg%,svg-offer-copy	4	1280x800
 svg-offer-skipped	expand-all,down,down,edit-body,type:![Frame](svg-pictures.svg),escape,attach:%FIXTURE:svg-pictures/frame/svg-pictures.svg%,svg-offer-skip	4	1280x800

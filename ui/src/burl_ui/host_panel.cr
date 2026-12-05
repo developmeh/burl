@@ -36,6 +36,7 @@ module Burl
         MergePreview
         ImportPick
         SvgOffer
+        PumlView
         HeldForks
         Tracing
         Identity
@@ -81,6 +82,7 @@ module Burl
         in .merge_preview? then "panel.merge_preview"
         in .import_pick?   then "panel.import_pick"
         in .svg_offer?     then "panel.svg_offer"
+        in .puml_view?     then "panel.puml_view"
         in .held_forks?    then "panel.held_forks"
         in .tracing?       then "panel.tracing"
         in .identity?      then "panel.identity"
@@ -130,7 +132,7 @@ module Burl
         in .icon_picker?, .file_menu?, .context_menu?, .view_menu?, .section_menu?, .spell_menu?
           false
         in .file_browser?, .settings?, .theme_editor?, .key_bindings?, .conflicts?, .merge_editor?,
-           .serve?, .merge_preview?, .import_pick?, .svg_offer?, .held_forks?, .tracing?, .identity?, .bind?, .shader_editor?, .bell?,
+           .serve?, .merge_preview?, .import_pick?, .svg_offer?, .puml_view?, .held_forks?, .tracing?, .identity?, .bind?, .shader_editor?, .bell?,
            .composition?
           true
         end
@@ -146,7 +148,7 @@ module Burl
         case @id
         in .icon_picker?, .settings?, .theme_editor?, .key_bindings?, .serve?,
            .merge_preview?, .tracing?, .identity?, .file_menu?, .context_menu?, .view_menu?,
-           .section_menu?, .spell_menu?, .bind?, .bell?, .composition?
+           .section_menu?, .spell_menu?, .bind?, .bell?, .composition?, .puml_view?
           true
         in .file_browser?, .conflicts?, .merge_editor?, .import_pick?, .svg_offer?, .held_forks?, .shader_editor?
           false

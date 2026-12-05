@@ -106,6 +106,15 @@ describe Burl::UI::SvgRaster do
     dark.call(bare, SvgRasterSpec.fonts([SvgRasterSpec.burl_font])).should eq(0)
   end
 
+  # Plan 1591: burl's PlantUML shard names `sans-serif` on every label.
+  # resvg's own default for it is Arial, which nothing here loads, and a
+  # family nothing matches draws no text. burl's face is the generic one.
+  it "draws text that names only sans-serif in burl's own face" do
+    body = %(<rect width="200" height="40" fill="white"/><text x="4" y="28" font-family="sans-serif" font-size="24">Hello</text>)
+    r = Burl::UI::SvgRaster.parse(SvgRasterSpec.svg(body, 200, 40), SvgRasterSpec.fonts([SvgRasterSpec.burl_font])).not_nil!.render(200).not_nil!
+    (0...r.width * r.height).count { |i| r.pixels[i * 4] < 128 }.should be > 100
+  end
+
   # Measured 2026-10-14: with no resources directory resvg still drew an
   # absolute `href` off disk, and a relative one against the working
   # directory. Each form here drew a red square before `.local_only`;

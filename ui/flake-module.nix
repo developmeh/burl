@@ -141,6 +141,17 @@
           ../raylib-compose/shard.yml
         ];
       };
+      # The PlantUML shard (plan 1591), required directly by `ui/` for
+      # fences in the reading view. `stdlib/` is read at compile time:
+      # `preproc.cr` bakes the C4 library in with `read_file`.
+      plantumlSrc = lib.fileset.toSource {
+        root = ../plantuml;
+        fileset = lib.fileset.unions [
+          ../plantuml/src
+          ../plantuml/stdlib
+          ../plantuml/shard.yml
+        ];
+      };
 
       # The UI's text font (ui/src/burl_ui/fonts.cr). A nixpkgs store
       # path rather than a .ttf committed into this repo, for the same
@@ -892,10 +903,11 @@
       # flattens a transitive dependency into ui/'s own lib/.
       openssl-ext-src = (import ../backend/shards.nix { inherit pkgs lib; }).openssl-ext-src;
       vendorShardsHeadless = ''
-        mkdir -p lib/burl-backend lib/raylib-widgets lib/raylib-compose lib/todotxt lib/burl-otel lib/burl-md lib/burl-recipe lib/db lib/sqlite3 lib/cmark lib/clay-cr lib/openssl_ext
+        mkdir -p lib/burl-backend lib/raylib-widgets lib/raylib-compose lib/plantuml lib/todotxt lib/burl-otel lib/burl-md lib/burl-recipe lib/db lib/sqlite3 lib/cmark lib/clay-cr lib/openssl_ext
         cp -r ${backendSrc}/. lib/burl-backend/
         cp -r ${widgetsSrc}/. lib/raylib-widgets/
         cp -r ${composeSrc}/. lib/raylib-compose/
+        cp -r ${plantumlSrc}/. lib/plantuml/
         cp -r ${todotxtSrc}/. lib/todotxt/
         cp -r ${burlOtelSrc}/. lib/burl-otel/
         cp -r ${burlMdSrc}/. lib/burl-md/

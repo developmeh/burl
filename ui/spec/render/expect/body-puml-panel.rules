@@ -1,0 +1,18 @@
+# Plan 1591 slice 1: a click on body-puml-drawn's diagram opens it at its
+# natural size in a floating panel (REVIEW 2157 H), titled "Diagram at
+# full size", with "Esc closes" on the right.
+#
+#   - `mode PumlView` -- the panel's mode, which Esc and a click outside
+#     it leave.
+#   - `region panel.puml_view.border` -- its outline was drawn.
+rows 6
+selected 2
+mode PumlView
+row 2 title Examples
+body_images plantuml:drawn
+# The panel is the diagram's natural 410 x 349 plus its chrome: 12 px
+# padding each side, the 26 px title row, and a 22 px size line under it.
+region panel.puml_view.border 423 179 434 1
+region panel.puml_view.border 423 599 434 1
+region panel.puml_view.border 423 180 1 419
+region panel.puml_view.border 856 180 1 419

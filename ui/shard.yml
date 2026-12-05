@@ -36,6 +36,11 @@ dependencies:
   # rather than a layer over it -- see its own shard.yml.
   raylib-compose:
     path: ../raylib-compose
+  # PlantUML fences in the reading view (plan 1591): burl's own
+  # PlantUML shard, drawn to SVG in the svg worker child. Pure Crystal,
+  # with no shards of its own.
+  plantuml:
+    path: ../plantuml
   # Markdown parsing for the note body (docs/design/0001-ui-overview.md
   # SS4). Crystal bindings to GitHub's own cmark-gfm C library -- the same
   # parser GitHub renders with -- rather than a hand-rolled or pure-Crystal

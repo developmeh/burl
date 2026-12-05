@@ -175,6 +175,7 @@ module Burl
         # counters above are armed here to avoid.
         forget_card_margin!
         forget_embed_ticks!
+        forget_puml_opens!
         # Slice 6's numbers, plan 308's questions and plan 1009's boards,
         # before any block is drawn (`#arm_markers!`, app_question.cr).
         arm_markers!(document, source)
@@ -274,6 +275,10 @@ module Burl
           append_heading(lines, node, heading_size, face, indent)
         when Markdown.list?(node)
           append_list(lines, node, indent)
+        when Markdown.code_block?(node) && append_puml(lines, node, indent)
+          # A ```plantuml fence, drawn as a diagram (plan 1591,
+          # app_puml.cr). One the shard would not draw falls to the arm
+          # below and is drawn as code.
         when Markdown.code_block?(node)
           # A code block is the one place markdown's own line breaks are
           # the layout: re-wrapping `puts "hello"` at the pane width
@@ -335,6 +340,7 @@ module Burl
           # row, and that header is where a card names its language (L11).
           header = lines.size
           lines << code_header_line(Markdown.code_language(node), indent) unless @md_embedding
+          append_puml_reason(lines, node, indent)
           language = RaylibWidgets::SyntaxHighlighter.language(Markdown.code_language(node))
           open = nil.as(RaylibWidgets::SyntaxHighlighter::Delimiter?)
           first_line = lines.size

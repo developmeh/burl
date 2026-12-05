@@ -292,6 +292,9 @@ module Burl
         row rows, c, 0, Key::Enter, "svg-offer-copy", N, ANY
         row rows, c, 0, Key::KpEnter, "svg-offer-copy", N, ANY
 
+        # update_puml_view (plan 1591): Esc closes the full-size diagram.
+        row rows, Chain::PumlViewCommit, 0, Key::Escape, "puml-view-close", N, ANY
+
         # update_held_forks. Esc closes the question first, then the panel.
         row rows, Chain::HeldForksCommit, 0, Key::Escape, "held-forks-escape", N, ANY
 

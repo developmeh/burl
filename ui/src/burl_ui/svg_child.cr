@@ -11,7 +11,7 @@ module Burl
       # `bytes` at `width`, with each reference `table` answers: a `Landed`
       # with a size and a raster, or one that says it failed. Never raises.
       abstract def draw(key : InlineImages::Key, width : Int32, bytes : Bytes,
-                        font_paths : Array(String), table : Hash(String, String?)?) : SvgWorker::Landed
+                        font_paths : Array(String), table : Hash(String, String?)?, puml : Bool = false) : SvgWorker::Landed
 
       # Every tree given back: the notebook changed.
       abstract def clear : Nil
@@ -24,7 +24,8 @@ module Burl
       # slow picture holds the jobs thread.
       class InProcess < SvgDrawer
         def draw(key : InlineImages::Key, width : Int32, bytes : Bytes,
-                 font_paths : Array(String), table : Hash(String, String?)?) : SvgWorker::Landed
+                 font_paths : Array(String), table : Hash(String, String?)?, puml : Bool = false) : SvgWorker::Landed
+          return SvgWorker.work_puml(key, width, String.new(bytes), font_paths) if puml
           SvgWorker.work(key, width, bytes, font_paths, table, collect: false)
         end
 
@@ -132,7 +133,7 @@ module Burl
         end
 
         def draw(key : InlineImages::Key, width : Int32, bytes : Bytes,
-                 font_paths : Array(String), table : Hash(String, String?)?) : SvgWorker::Landed
+                 font_paths : Array(String), table : Hash(String, String?)?, puml : Bool = false) : SvgWorker::Landed
           crashed = SvgWorker::Landed.new(key, width, failure: SvgWorker::Failure::Crash)
           content = Digest::SHA256.hexdigest(bytes)
           return crashed if @disabled || @poisoned.includes?(key.to_s) || @poisoned_content.includes?(content)
@@ -142,11 +143,11 @@ module Burl
           process = child || return crashed
           clear_first = @clear_pending
           @clear_pending = false
-          answer = Channel(Wire::Drawn | Wire::Refused | Nil).new(1)
+          answer = Channel(Wire::Drawn | Wire::Refused | Wire::NotDrawn | Nil).new(1)
           spawn do
             begin
               Wire.write_clear(process.input) if clear_first
-              Wire.write_request(process.input, key.to_s, width, bytes, font_paths, table)
+              Wire.write_request(process.input, key.to_s, width, bytes, font_paths, table, puml)
               answer.send(Wire.read_answer(process.output))
             rescue IO::Error | Wire::Error
               answer.send(nil)
@@ -161,6 +162,9 @@ module Burl
             in Wire::Refused
               @deaths = 0
               SvgWorker::Landed.new(key, width)
+            in Wire::NotDrawn
+              @deaths = 0
+              SvgWorker::Landed.new(key, width, refused: PumlDraw::Refusal.new(got.reason, got.line))
             in Nil
               crashed!(key, content)
               crashed
@@ -266,7 +270,11 @@ module Burl
           # The parent's key, whole, as this child's cache key: it carries
           # every field `InlineImages::Key` has, now and later.
           key = InlineImages::Key.new(note_id: 0_i64, filename: request.key, size: 0_i64, created_at: "")
-          landed = SvgWorker.work(key, request.width, request.bytes, request.font_paths, request.table, collect: false)
+          landed = if request.puml
+                     SvgWorker.work_puml(key, request.width, String.new(request.bytes), request.font_paths)
+                   else
+                     SvgWorker.work(key, request.width, request.bytes, request.font_paths, request.table, collect: false)
+                   end
           Wire.write_answer(output, landed)
           output.flush
         end
@@ -325,10 +333,13 @@ module Burl
         end
 
         WORK    = 'W'.ord.to_u8
+        PUML    = 'P'.ord.to_u8
         CLEAR   = 'C'.ord.to_u8
         DRAWN   = 'D'.ord.to_u8
         REFUSED = 'R'.ord.to_u8
-        READY   = 'U'.ord.to_u8
+        # A PlantUML fence the shard would not draw: its reason and line.
+        NOT_DRAWN = 'N'.ord.to_u8
+        READY     = 'U'.ord.to_u8
 
         # 64 MiB: more than any raster (`SvgRaster::MAX_PIXELS` * 4) or
         # source 1b lets through, and a bound on what a bad frame can ask
@@ -336,7 +347,8 @@ module Burl
         MAX_PART = 64_i64 * 1024 * 1024 + 16
 
         record Request, key : String, width : Int32, bytes : Bytes,
-          font_paths : Array(String), table : Hash(String, String?)?, clear : Bool = false do
+          font_paths : Array(String), table : Hash(String, String?)?, clear : Bool = false,
+          puml : Bool = false do
           def clear? : Bool
             clear
           end
@@ -344,10 +356,14 @@ module Burl
 
         record Drawn, natural : {Float64, Float64}, raster : SvgRaster::Raster?, took : Time::Span
         record Refused
+        # The shard's reason, at most `MAX_REASON` bytes, and its line or nil.
+        record NotDrawn, reason : String, line : Int32?
+
+        MAX_REASON = 4096
 
         def self.write_request(io : IO, key : String, width : Int32, bytes : Bytes,
-                               font_paths : Array(String), table : Hash(String, String?)?) : Nil
-          io.write_byte(WORK)
+                               font_paths : Array(String), table : Hash(String, String?)?, puml : Bool = false) : Nil
+          io.write_byte(puml ? PUML : WORK)
           write_part(io, key.to_slice)
           io.write_bytes(width, IO::ByteFormat::LittleEndian)
           write_part(io, bytes)
@@ -365,16 +381,22 @@ module Burl
         def self.read_request(io : IO) : Request?
           kind = io.read_byte || return nil
           return Request.new("", 0, Bytes.empty, [] of String, nil, clear: true) if kind == CLEAR
-          raise Error.new("unknown request #{kind}") unless kind == WORK
+          raise Error.new("unknown request #{kind}") unless kind == WORK || kind == PUML
           key = String.new(read_part(io))
           width = io.read_bytes(Int32, IO::ByteFormat::LittleEndian)
           bytes = read_part(io)
           fonts = Array(String).from_json(String.new(read_part(io)))
           table = Hash(String, String?)?.from_json(String.new(read_part(io)))
-          Request.new(key, width, bytes, fonts, table)
+          Request.new(key, width, bytes, fonts, table, puml: kind == PUML)
         end
 
         def self.write_answer(io : IO, landed : SvgWorker::Landed) : Nil
+          if refused = landed.refused
+            io.write_byte(NOT_DRAWN)
+            io.write_bytes(refused.line || -1, IO::ByteFormat::LittleEndian)
+            write_part(io, refused.reason.to_slice[0, Math.min(refused.reason.bytesize, MAX_REASON)])
+            return
+          end
           natural = landed.natural
           unless natural
             io.write_byte(REFUSED)
@@ -390,9 +412,10 @@ module Burl
           write_part(io, raster ? raster.pixels : Bytes.empty)
         end
 
-        def self.read_answer(io : IO) : Drawn | Refused | Nil
+        def self.read_answer(io : IO) : Drawn | Refused | NotDrawn | Nil
           kind = io.read_byte || return nil
           return Refused.new if kind == REFUSED
+          return read_not_drawn(io) if kind == NOT_DRAWN
           raise Error.new("unknown answer #{kind}") unless kind == DRAWN
           w = io.read_bytes(Float64, IO::ByteFormat::LittleEndian)
           h = io.read_bytes(Float64, IO::ByteFormat::LittleEndian)
@@ -407,6 +430,17 @@ module Burl
           raise Error.new("a natural size of #{w} x #{h}") unless w.finite? && h.finite? && w >= 0 && h >= 0 && w < 1e9 && h < 1e9
           raster = rw < 0 ? nil : checked_raster(rw, rh, pixels)
           Drawn.new({w, h}, raster, took)
+        end
+
+        # The child's reason is held to `MAX_REASON` here too: it is drawn
+        # on the frame, and a child is not trusted (support2's L2).
+        private def self.read_not_drawn(io : IO) : NotDrawn
+          line = io.read_bytes(Int32, IO::ByteFormat::LittleEndian)
+          size = io.read_bytes(Int64, IO::ByteFormat::LittleEndian)
+          raise Error.new("a reason of #{size} bytes") if size < 0 || size > MAX_REASON
+          bytes = Bytes.new(size)
+          io.read_fully(bytes)
+          NotDrawn.new(String.new(bytes).scrub, line < 1 ? nil : line)
         end
 
         private def self.checked_raster(rw : Int32, rh : Int32, pixels : Bytes) : SvgRaster::Raster

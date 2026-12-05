@@ -2738,6 +2738,16 @@ module Burl
         @mode = back
       end
 
+      # Plan 1591's full-size diagram (`app_puml.cr`): the same pair, for
+      # the same `checks.burl-seams` reason.
+      private def enter_puml_view_mode! : Nil
+        @mode = Mode::PumlView
+      end
+
+      private def leave_puml_view_mode!(back : Mode) : Nil
+        @mode = back
+      end
+
       # Plan 280, ORPHANFORKS (`app_held_forks.cr`): the same pair, for the
       # same `checks.burl-seams` reason.
       private def enter_held_forks_mode! : Nil

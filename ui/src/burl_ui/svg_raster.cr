@@ -54,6 +54,7 @@ module Burl
       fun resvg_options_create : Options
       fun resvg_options_load_font_file(opt : Options, path : LibC::Char*) : Int32
       fun resvg_options_load_system_fonts(opt : Options)
+      fun resvg_options_set_sans_serif_family(opt : Options, family : LibC::Char*)
       # Not in upstream resvg: added by `ui/resvg-refuse-external-images.patch`
       # (plan 418). Every non-`data:` href resolves to nothing, so no file is
       # read whatever spelling reaches resvg.
@@ -201,12 +202,21 @@ module Burl
           end
         end
 
+        # The family name inside burl's regular face (`Fonts.default_path`).
+        SANS_SERIF = "DejaVu Sans"
+
         private def self.options_with(font_paths : Array(String), system : Bool) : LibResvg::Options
           options = LibResvg.resvg_options_create
           font_paths.each do |path|
             LibResvg.resvg_options_load_font_file(options, path) if File.exists?(path)
           end
           LibResvg.resvg_options_load_system_fonts(options) if system
+          # A generic `sans-serif` is burl's own face. resvg's default is
+          # Arial, which a Linux host or the nix sandbox rarely has, and a
+          # family nothing matches draws no text at all: burl's PlantUML
+          # shard names `sans-serif` on every label (plan 1591), and it
+          # measures its text with DejaVu Sans's metrics.
+          LibResvg.resvg_options_set_sans_serif_family(options, SANS_SERIF)
           # The structural half of `.local_only`: whatever that scan misses,
           # resvg itself reads no file an href names. Verified against
           # usvg 0.48's two href callers, `image.rs:142` and

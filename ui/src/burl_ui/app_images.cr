@@ -69,7 +69,7 @@ module Burl
       # `raster` is a drawn SVG's key in `SvgTextures`, which drawing it
       # reports, so a raster on screen is never evicted (BUG SVGBLINK).
       record SpanImage, name : String, state : String, texture : Raylib::Texture2D? = nil,
-        svg : SvgRequest? = nil, raster : {InlineImages::Key, Int32}? = nil
+        svg : PictureRequest? = nil, raster : {InlineImages::Key, Int32}? = nil
 
       # One inline image the body pane drew this frame, at the rectangle
       # it drew it in -- `DrawnLink`'s contract (app_structured_view.cr)
@@ -578,13 +578,14 @@ module Burl
       # will take, holding the caption and then the failure line's marker
       # with the `drawing` label, both in muted grey. Each line is cut to
       # the box, and a line scrolled above the pane is not drawn.
-      private def draw_svg_waiting(request : SvgRequest, placed : PlacedSpan, box : SpanBox, size : Int32) : Nil
+      private def draw_svg_waiting(request : PictureRequest, placed : PlacedSpan, box : SpanBox, size : Int32) : Nil
         top = placed.y + box.dy
         return if top + box.h <= body_text_top
         want_svg!(request)
         shown = {top, body_text_top}.max
         draw_thin_outline(placed.x, shown, box.w, top + box.h - shown, Chrome.rule)
-        marker = "[image #{IMAGE_STATE_DRAWING}: #{request.attachment.filename}]"
+        # A fence names no file: "[diagram drawing]" (REVIEW 2157 G).
+        marker = request.is_a?(PumlRequest) ? "[diagram #{IMAGE_STATE_DRAWING}]" : "[image #{IMAGE_STATE_DRAWING}: #{request.label}]"
         lines = request.alt.empty? ? [marker] : [request.alt, marker]
         room = box.w - 2 * SVG_WAITING_PAD
         lines.each_with_index do |line, i|

@@ -32,6 +32,10 @@ shards:
     git: https://github.com/ninjapanzer/openssl_ext.git
     version: 2.8.5+git.commit.b1581ed4cd351acc76dc714e51d12df51302c3d6
 
+  plantuml:
+    path: ../plantuml
+    version: 0.1.0
+
   raylib-compose:
     path: ../raylib-compose
     version: 0.1.0

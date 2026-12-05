@@ -363,3 +363,113 @@ describe Burl::UI::SvgChild::Host do
     end
   end
 end
+
+# Plan 1591 slice 1: a PlantUML fence goes to the same child as an SVG.
+# The child runs burl's PlantUML shard, then resvg on what it drew, so a
+# fence is held to the same clock and the same poison as a hostile SVG.
+
+# A sequence of `n` messages. The shard's time grows with it: 0.25 s at
+# n = 2000 on the laptop (burl-puml, 2026-12-04), and the shard has no
+# guard of its own, so a big enough fence outlasts any clock.
+private def sc_puml_bomb(n : Int32) : Bytes
+  String.build do |io|
+    n.times { |i| io << "A" << i << " -> A" << i + 1 << " : m" << i << '\n' }
+  end.to_slice
+end
+
+describe "Burl::UI::SvgChild::Host and PlantUML" do
+  # The size and the raster's shape, not its bytes: this process keeps the
+  # first font set any example handed `SvgWorker` (`SvgWorker.fonts`), and
+  # the child starts with none, so the faces can differ while the shard's
+  # layout cannot.
+  it "draws a fence in the child at the size this process draws it" do
+    host = Burl::UI::SvgChild::Host.new
+    begin
+      fence = "Alice -> Bob : hello\n".to_slice
+      key = Burl::UI::PumlFence.key("Alice -> Bob : hello\n")
+      here = Burl::UI::SvgDrawer::InProcess.new.draw(key, 256, fence, FONTS, nil, puml: true)
+      there = host.draw(key, 256, fence, FONTS, nil, puml: true)
+      here.natural.should_not be_nil
+      there.failure.should be_nil
+      there.refused.should be_nil
+      there.natural.should eq(here.natural)
+      raster = there.raster.not_nil!
+      raster.width.should eq(here.raster.not_nil!.width)
+      raster.height.should eq(here.raster.not_nil!.height)
+      # Ink: the lifelines and arrows, drawn in the child.
+      (0...raster.width * raster.height).count { |i| raster.pixels[i * 4 + 3] > 0 && raster.pixels[i * 4] < 128 }.should be > 50
+    ensure
+      host.close
+    end
+  end
+
+  it "brings back the shard's reason and line for a fence it would not draw, and keeps the child" do
+    host = Burl::UI::SvgChild::Host.new
+    begin
+      source = "Alice -> Bob : hi\n!theme plain\n"
+      key = Burl::UI::PumlFence.key(source)
+      landed = host.draw(key, 256, source.to_slice, FONTS, nil, puml: true)
+      landed.natural.should be_nil
+      landed.failure.should be_nil
+      here = Burl::UI::PumlDraw.svg(source).as(Burl::UI::PumlDraw::Refusal)
+      landed.refused.should eq(here)
+      host.draw(sc_key("good.svg"), 200, sc_svg(10, 10), FONTS, nil).natural.should eq({10.0, 10.0})
+      host.spawned.should eq(1)
+      host.deaths.should eq(0)
+    ensure
+      host.close
+    end
+  end
+
+  it "times out a fence the shard takes too long over, poisons its text at that width, and draws the next picture through a fresh child" do
+    bomb = sc_puml_bomb(40_000)
+    key = Burl::UI::PumlFence.key(String.new(bomb))
+    # The fixture fires: in this process the shard alone takes longer than
+    # the clock below.
+    started = Time.instant
+    Burl::UI::PumlDraw.svg(String.new(bomb)).should be_a(Bytes)
+    (Time.instant - started).should be > 300.milliseconds
+    host = Burl::UI::SvgChild::Host.new(timeout: 300.milliseconds)
+    begin
+      host.draw(key, 512, bomb, FONTS, nil, puml: true).failure.should eq(Burl::UI::SvgWorker::Failure::Timeout)
+      host.poisoned?(key, 512).should be_true
+      host.spawned.should eq(1)
+      # The same text under another key is not sent again.
+      copy = host.draw(sc_key("bomb-copy"), 512, bomb, FONTS, nil, puml: true)
+      copy.failure.should eq(Burl::UI::SvgWorker::Failure::Timeout)
+      host.spawned.should eq(1)
+      host.draw(sc_key("after.svg"), 200, sc_svg(120, 60), FONTS, nil).natural.should eq({120.0, 60.0})
+      host.spawned.should eq(2)
+    ensure
+      host.close
+    end
+  end
+end
+
+describe Burl::UI::SvgChild::Wire do
+  it "carries a fence request and the shard's reason across the pipe" do
+    io = IO::Memory.new
+    Burl::UI::SvgChild::Wire.write_request(io, "k", 128, "A -> B\n".to_slice, FONTS, nil, puml: true)
+    io.rewind
+    request = Burl::UI::SvgChild::Wire.read_request(io).not_nil!
+    request.puml.should be_true
+    String.new(request.bytes).should eq("A -> B\n")
+
+    io = IO::Memory.new
+    key = Burl::UI::PumlFence.key("x")
+    refusal = Burl::UI::PumlDraw::Refusal.new("not sequence-diagram syntax: x", 3)
+    Burl::UI::SvgChild::Wire.write_answer(io, Burl::UI::SvgWorker::Landed.new(key, 128, refused: refusal))
+    io.rewind
+    Burl::UI::SvgChild::Wire.read_answer(io).should eq(Burl::UI::SvgChild::Wire::NotDrawn.new("not sequence-diagram syntax: x", 3))
+  end
+
+  it "refuses a reason longer than it allows, which the parent counts as a crash" do
+    io = IO::Memory.new
+    io.write_byte(Burl::UI::SvgChild::Wire::NOT_DRAWN)
+    io.write_bytes(1_i32, IO::ByteFormat::LittleEndian)
+    io.write_bytes((Burl::UI::SvgChild::Wire::MAX_REASON + 1).to_i64, IO::ByteFormat::LittleEndian)
+    io.write(Bytes.new(Burl::UI::SvgChild::Wire::MAX_REASON + 1, 'x'.ord.to_u8))
+    io.rewind
+    expect_raises(Burl::UI::SvgChild::Wire::Error) { Burl::UI::SvgChild::Wire.read_answer(io) }
+  end
+end

@@ -5,6 +5,7 @@ require "./lru_budget"
 require "./svg_raster"
 require "./texture_cache"
 require "./svg_refs"
+require "./puml_draw"
 
 module Burl
   module UI
@@ -61,7 +62,7 @@ module Burl
       record Landed, key : InlineImages::Key, width : Int32,
         natural : {Float64, Float64}? = nil, raster : SvgRaster::Raster? = nil,
         took : Time::Span = Time::Span.zero, refs : Array(String)? = nil,
-        failure : Failure? = nil
+        failure : Failure? = nil, refused : PumlDraw::Refusal? = nil
 
       # Why a child-drawn picture failed, beside resvg refusing it (plan 418
       # slice 2). Either draws as "could not be drawn", where resvg refusing the
@@ -108,6 +109,16 @@ module Burl
         # stderr, by class, so a bug here is not silent.
         STDERR.puts "burl: could not draw an SVG: #{ex.class}"
         Landed.new(key, width)
+      end
+
+      # A PlantUML fence's job (plan 1591), in the child: the shard draws
+      # the fence as SVG, then resvg as for any SVG. A diagram the shard
+      # refuses comes back saying why, with no size.
+      def self.work_puml(key : InlineImages::Key, width : Int32, source : String,
+                         font_paths : Array(String)) : Landed
+        drawn = PumlDraw.svg(source)
+        return Landed.new(key, width, refused: drawn) if drawn.is_a?(PumlDraw::Refusal)
+        work(key, width, drawn, font_paths, nil, collect: false)
       end
 
       # Every distinct reference `local_only` would ask about, or nil when
