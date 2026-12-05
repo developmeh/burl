@@ -59,6 +59,41 @@ fun main() {
     check("appending after damage still works", SyncLog.append(f, e1.let { SyncLog.entryFor(999_000, SyncOutcome.parse("ok:0\t\t0\t\t"), emptyList(), "h", "a", 1, true) }), true)
     check("and the damaged line is gone after it", SyncLog.read(f).first().at, 999_000L)
 
+    // PHONEMSG (REVIEW 2133 Q3, Paul 2026-12-05): when the phone itself
+    // cannot write a notebook a newer burl made, Sync history says so and
+    // names the fix. Before, it blamed home: "nixos did not take this sync
+    // -- this file's schema includes 2 objects ... Nothing was sent." (the
+    // S24's sentence below, from a 1.80.2 phone, spells "recognise").
+    val newerTitle = "Sync not sent -- update burl on this phone"
+    val newerLine = "This notebook came from a newer burl. You can read it here; your changes send once this phone is updated."
+    val phoneOwn = listOf(
+        "this file's schema includes 2 objects this build does not recognise (a, b). Writing could silently apply this build's rules to structure it was not written for. Reading is unaffected -- open it with a build that understands this schema to write.",
+        "this file's schema includes 1 object this build does not recognize (a). Writing could silently apply this build's rules to structure it was not written for.",
+        "this file was written by a NEWER burl than this one, so it is open read-only. Your notes are fine and nothing here has changed them.",
+        "this file is now format v40, and this burl writes up to v39: a newer burl upgraded it while it was open here. Nothing was written.",
+        "a newer burl rewrote this file's notes in a form this burl does not read while it was open here. Nothing was written.",
+    )
+    for (p in phoneOwn) {
+        val o = SyncOutcome.parse("error:$p", 2)
+        val banner = SyncWords.refusalBanner(o.refusal, o.problem, "nixos", "a", 3, o.pending)
+        val signed = SyncLog.entryFor(10_000, o, null, "nixos", "a", 3, true, banner)
+        check("phone too old, signed sync, title: ${p.take(30)}", signed.title, newerTitle)
+        check("phone too old, signed sync, line: ${p.take(30)}", signed.line, newerLine)
+        val plain = SyncLog.entryFor(10_000, o, null, "nixos", "a", 3, true)
+        check("phone too old, no banner, title: ${p.take(30)}", plain.title, newerTitle)
+        // Without a banner an entry's line drops its last period, as every such entry's does.
+        check("phone too old, no banner, line: ${p.take(30)}", plain.line, newerLine.trimEnd('.'))
+        check("phone too old, its line elsewhere: ${p.take(30)}", SyncWords.problemLine(p, "nixos"), newerLine)
+    }
+    // The control: home refusing for the same reason still reads as home's,
+    // with master's spelling.
+    val homeSaid = "the host answered 409: this file's schema includes 2 objects this build does not recognize (a, b)."
+    val fromHome = SyncWords.refusalBanner(null, homeSaid, "nixos", "a", 3, 0)
+    check("home refusing keeps its title", fromHome.title, "nixos did not take this sync")
+    check("home refusing keeps its line", fromHome.line,
+        "the host answered 409: this file's schema includes 2 objects this build does not recognize (a, b). Nothing was sent.")
+    check("home refusing is not the phone's", SyncWords.problemLine(homeSaid, "nixos"), homeSaid)
+
     // Words.
     val noon = java.time.ZonedDateTime.of(2026, 11, 23, 12, 0, 0, 0, zone).toInstant().toEpochMilli()
     check("today", SyncLog.day(noon - 3600_000, noon, zone), "TODAY")

@@ -112,7 +112,11 @@ object SyncLog {
         } else if (banner != null) {
             title = banner.title; line = banner.line
         } else {
-            title = if (kind == Kind.CANCELED) "Canceled" else "Sync did not finish"
+            title = when {
+                kind == Kind.CANCELED -> "Canceled"
+                SyncWords.phoneTooOld(o.problem) -> SyncWords.PHONE_TOO_OLD_TITLE // REVIEW 2133 Q3
+                else -> "Sync did not finish"
+            }
             line = SyncWords.problemLine(o.problem, home).trimEnd('.')
         }
         return Entry(at, kind, title, line, home, address, seconds, o.sentAnswers, o.conflicts, changes ?: emptyList(), watched)

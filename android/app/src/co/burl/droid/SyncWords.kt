@@ -174,6 +174,9 @@ object SyncWords {
             // open notebook's own sync cut off is not a refusal, so it does not
             // reach the fallback below; item 3's line, Sync history's title.
             cutOff(problem) -> Banner("Sync did not finish", stoppedAnswering(home) + waits(pending), Act.TRY_AGAIN, Why.NONE)
+            // REVIEW 2133 Q3: this phone refused its own write, so the
+            // fallback's "<home> did not take this sync" would blame home.
+            phoneTooOld(problem) -> Banner(PHONE_TOO_OLD_TITLE, PHONE_TOO_OLD_LINE, Act.TRY_AGAIN, Why.NONE)
             kind == "receive-off" -> Banner("$home is not taking changes",
                 (if (servedByRouter(address)) "Tick Receiving on its Pairings page in the router window."
                  else "Its Serve panel lets no device send changes back.") + waits(pending), Act.TRY_AGAIN, Why.RECEIVE_OFF)
@@ -243,10 +246,33 @@ object SyncWords {
 
     fun stoppedAnswering(home: String): String = "$home stopped answering. This copy stays as it was."
 
+    // REVIEW 2133 Q3 (Paul, 2026-12-05): this phone's own engine would not
+    // write the copy, because a newer burl made it. These are the engine's
+    // sentences for that, from backend/src/burl/write_transaction.cr:
+    // UnknownSchemaRefused, NewerFileRefused, NewerFormatRefused and
+    // NewerTagRefused. They are matched at the start only: when home refuses
+    // for the same reason, its sentence reaches the phone as "the host
+    // answered 409: ...", and that refusal is home's to explain.
+    val PHONE_TOO_OLD = listOf(
+        "this file's schema includes ",
+        "this file was written by a NEWER burl",
+        "this file is now format v",
+        "a newer burl rewrote this file's notes",
+    )
+    const val PHONE_TOO_OLD_TITLE = "Sync not sent -- update burl on this phone"
+    const val PHONE_TOO_OLD_LINE =
+        "This notebook came from a newer burl. You can read it here; your changes send once this phone is updated."
+
+    fun phoneTooOld(problem: String?): Boolean = problem != null && PHONE_TOO_OLD.any { problem.startsWith(it) }
+
     // The line a sync outcome shows for `problem`: item 3's words for a
-    // cut-off, the engine's sentence for anything else, "" for none.
-    fun problemLine(problem: String?, home: String): String =
-        if (cutOff(problem)) stoppedAnswering(home) else problem ?: ""
+    // cut-off, Q3's for a copy too new for this phone, the engine's
+    // sentence for anything else, "" for none.
+    fun problemLine(problem: String?, home: String): String = when {
+        cutOff(problem) -> stoppedAnswering(home)
+        phoneTooOld(problem) -> PHONE_TOO_OLD_LINE
+        else -> problem ?: ""
+    }
 
     // Serve::Client.unreachable_sentence's last words; connectProblem widens them.
     private const val NOT_SERVING = "The host may not be serving."
