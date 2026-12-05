@@ -63,21 +63,25 @@ module Burl
       problems.map { |p| Issue.new(p.line, p.start, p.stop, p.message, p.info) }
     end
 
-    private def self.fence_problems(doc : Document, library : BurlRecipe::Vocabulary, graph : BurlRecipe::Graph,
+    # Every ```recipe fence in a markdown body, its lines numbered as the
+    # note's (`BurlRecipe::Fences`).
+    def self.fences(body : String) : Array(BurlRecipe::Fence)
+      BurlRecipe::Fences.of(body)
+    end
+
+    private def self.fence_problems(doc : BurlRecipe::Fence, library : BurlRecipe::Vocabulary, graph : BurlRecipe::Graph,
                                     note_id : Int64?) : Array(BurlRecipe::Problem)
       BurlRecipe::Linter.new(doc.lines.join('\n'), library, graph, note_id, fence: true, first: doc.first).run
     end
   end
 end
 
-require "./recipe/phrase"
 require "./recipe/schedule"
 require "./recipe/schedule_rule"
 require "./recipe/todo_lint"
 require "./recipe/schedule_runs"
 require "./recipe/schedule_table"
 require "./recipe/todo_schedule"
-require "./recipe/document"
 require "./recipe/vocabulary"
 require "./recipe/calls"
 require "./recipe/complete"

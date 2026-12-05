@@ -222,7 +222,7 @@ module Burl
         walk = plan.dup
         while step = walk.shift?
           walk.concat(step.inner)
-          name = step.phrase.spec.try(&.name)
+          name = step.signature.name if step.signature.origin.built_in?
           names << name if name && !names.includes?(name)
         end
         names

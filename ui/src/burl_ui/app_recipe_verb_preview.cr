@@ -71,7 +71,7 @@ module Burl
         none = [] of Burl::Verbs::Slot
         id = @body_note_id || return none
         verb = recipe_vocabulary(id, @body_editor.text).verb_notes[id]? || return none
-        verb.phrase.try(&.slots) || none
+        verb.clauses.first?.try(&.slots) || none
       end
 
       # A slot's text: the field's while it has the keyboard, else what
@@ -129,12 +129,12 @@ module Burl
       end
 
       private def recipe_reaches?(vocabulary : Burl::Recipe::Vocabulary, body : String, id : Int64) : Bool
-        queue = vocabulary.calls_in(Burl::Recipe::Document.new(body.split('\n'))).map(&.callee)
+        queue = BurlRecipe::Accept.calls(body, vocabulary.library).map(&.callee)
         seen = Set(Int64).new
         while at = queue.shift?
           return true if at == id
           next unless seen.add?(at)
-          vocabulary.calls[at]?.try(&.each { |call| queue << call.callee })
+          vocabulary.library.calls[at]?.try(&.each { |call| queue << call.callee })
         end
         false
       end

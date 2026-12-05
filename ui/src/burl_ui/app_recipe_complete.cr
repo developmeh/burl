@@ -49,7 +49,7 @@ module Burl
       @rc_selected : Int32 = 0
       @rc_scroll : RaylibWidgets::Scrollbar = RaylibWidgets::Scrollbar.new
       # The phrase being filled and which of its slots, in Slot.
-      @rc_phrase : Burl::Recipe::Phrase? = nil
+      @rc_phrase : BurlRecipe::Signature? = nil
       @rc_slot : Int32 = 0
       # `{row, start}` Escape dismissed, so typing on does not reopen it.
       @rc_dismissed : {Int32, Int32}? = nil
@@ -106,7 +106,7 @@ module Burl
         typed = before.lstrip
         # A leading Given, When, Then or And is no part of the step (plan
         # 430, Paul, 2026-11-28), so what is offered is for the words after it.
-        if keyword = Burl::Recipe::Vocabulary.keyword_prefix(typed)
+        if keyword = BurlRecipe::Steps.keyword_prefix(typed)
           typed = typed[keyword..]
         end
         start = before.size - typed.size
@@ -304,8 +304,8 @@ module Burl
         if @rc_stage.step?
           offer = @rc_offers[@rc_selected]? || return close_and_newline!
           return if offer.shadowed
-          replace_recipe_text!(@rc_start, offer.phrase.elements.take_while(&.is_a?(String)).join(" "))
-          enter_recipe_slot!(offer.phrase, 0)
+          replace_recipe_text!(@rc_start, offer.signature.elements.take_while(&.is_a?(String)).join(" "))
+          enter_recipe_slot!(offer.signature, 0)
         else
           row = @rc_values[@rc_selected]? || return finish_recipe_slot!
           value = (title = row.create) ? create_recipe_note(title) : row.insert
@@ -343,7 +343,7 @@ module Burl
         @body_autosaver.edited
       end
 
-      private def enter_recipe_slot!(phrase : Burl::Recipe::Phrase, slot : Int32) : Nil
+      private def enter_recipe_slot!(phrase : BurlRecipe::Signature, slot : Int32) : Nil
         if phrase.slots.empty?
           return close_recipe_complete!
         end

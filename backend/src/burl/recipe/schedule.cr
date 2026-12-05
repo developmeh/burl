@@ -22,18 +22,6 @@ module Burl
       # The word a schedule line starts with.
       WORD = "Schedule:"
 
-      # `Skip if missed` (ADR-0061): the recipe line that opts out of a late
-      # run. A line of the recipe beside `Schedule:`, not a step.
-      def self.skip_line?(tokens : Array(Token)) : Bool
-        tokens.size == 3 && tokens.map(&.text.downcase) == %w[skip if missed]
-      end
-
-      # A schedule line, which no step reads: `Schedule: ...` or `Skip if
-      # missed`.
-      def self.line?(tokens : Array(Token)) : Bool
-        tokens[0].text == WORD || skip_line?(tokens)
-      end
-
       # `text` stripped, when it is a `Schedule:` line; nil otherwise.
       def self.line_text?(text : String) : String?
         stripped = text.strip

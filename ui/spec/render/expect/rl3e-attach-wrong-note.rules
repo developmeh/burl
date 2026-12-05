@@ -1,0 +1,10 @@
+# Plan 430 RL3e, REVIEW 2139 (Paul: re-02). shot is the file line 2 renamed
+# on Inbox. BINDINGS lists it as an attachment, with the note it is on, and
+# line 3, which names it on Pictures, fails before its verb runs, saying
+# where the file is.
+mode Tree
+recipe_run_panel steps
+recipe_run_status failed
+recipe_run_line shot          attachment   2026-08-23.png on Inbox
+recipe_run_line line 3 failed: shot is on Inbox, not Pictures
+recipe_run_marks 2:ok,3:failed

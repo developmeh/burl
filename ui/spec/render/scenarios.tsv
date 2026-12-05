@@ -8305,6 +8305,7 @@ rl2-run-private-call	recipe-accept,recipe-accept-confirm,recipe-step	4	1280x800
 rlc-complete-own	edit-body,select-all,clipboard:Recipe: Tidy the inbox\n  Archive [[Old]]\n  Arc\n\nVerb: Archive both {a: note} and {b: note}\n  Doc: Archives two notes.\n  a: The first.\n  b: The second.\n  Archive a\n  Archive b,paste,click:600:84,type:h	4	1280x800
 rlc-complete-shadowed	edit-body,select-all,clipboard:Recipe: Tidy the inbox\n  Archive [[Old]]\n  Arc\n\nVerb: Archive both {a: note} and {b: note}\n  Doc: Archives two notes.\n  a: The first.\n  b: The second.\n  Archive a\n  Archive b,paste,click:600:84,type:h	4	1280x800
 rlc-complete-skip	edit-body,select-all,clipboard:Recipe: Tidy the inbox\n  Archive [[Old]]\n  Arc\n\nVerb: Archive both {a: note} and {b: note}\n  Doc: Archives two notes.\n  a: The first.\n  b: The second.\n  Archive a\n  Archive b,paste,click:600:84,type:h,recipe-complete-down	4	1280x800
+rl3e-attach-wrong-note	recipe-accept,recipe-run	4	1280x800
 # Plan 430, "Recipe header and keywords": an old When schedule line is
 # marked; a step led by Then and the recipe's Doc: line are not.
 recipe-lint-keywords	-	4	1280x800
