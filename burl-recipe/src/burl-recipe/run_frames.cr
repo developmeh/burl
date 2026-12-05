@@ -230,7 +230,7 @@ module BurlRecipe
       record.unpredicted = preview.unpredicted
       if preview.changes.empty?
         record.outcome = Outcome::AlreadyDone
-        bind(record, step, args, nil)
+        bind(record, step, args, preview.existing)
         return
       end
       done = @host.run(verb, args)
