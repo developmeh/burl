@@ -293,6 +293,8 @@ require "./verbs/attachment_rename"
 require "./verbs/attachment_move"
 require "./verbs/note_from_template"
 require "./verbs/seen_clear_all"
+require "./verbs/tasks_move"
+require "./verbs/rows_add"
 
 module Burl
   module Verbs
@@ -307,6 +309,8 @@ module Burl
       AttachmentMove.new,
       NoteFromTemplate.new,
       SeenClearAll.new,
+      TasksMove.new,
+      RowsAdd.new,
     ] of VerbForward
   end
 end

@@ -51,9 +51,10 @@ module Burl
         reason.sub(/; nothing was made\z/, "")
       end
 
-      # Whether `step` is given a set, and so is drawn by this file.
+      # Whether `step` is given rows, and so is drawn by this file. A step
+      # given tasks is drawn by app_recipe_run_tasks.cr (plan 430, RL5).
       private def set_step?(step : Burl::Recipe::Run::Step) : Bool
-        step.slots.any? { |slot, _| slot.kind.set? }
+        step.slots.any? { |slot, _| slot.kind.rows? }
       end
 
       # The rows `step` is given, read from the step itself: a preview has
@@ -82,10 +83,13 @@ module Burl
       private def recipe_set_sight_lines(sight : Burl::Recipe::Run::Foresight,
                                          lines : Array({Int32, String, Symbol})) : Nil
         rows = step_rows(sight.step)
-        count = rows.try(&.noun) || "#{sight.items.size} rows"
+        # A step given tasks names each by its text alone (plan 430, RL5).
+        tasks = task_set_step?(sight.step)
+        n = sight.items.size
+        count = rows.try(&.noun) || (tasks ? (n == 1 ? "1 task" : "#{n} tasks") : "#{n} rows")
         lines << {0, "line #{sight.step.line}   #{sight.step.signature.label}\t#{count}", :bold}
         sight.items.each do |item|
-          lines << {1, "row #{item.index}   #{set_label(item.label, rows)}", :ink}
+          lines << {1, tasks ? item.label : "row #{item.index}   #{set_label(item.label, rows)}", :ink}
           item.changes.each { |change| lines << {2, recipe_change_text(change), :ink} }
           filled_lines(item, rows).each { |text| lines << {2, text, :hint} }
         end
@@ -125,6 +129,9 @@ module Burl
                                           focus : Burl::Recipe::Run::Record?,
                                           upcoming : Burl::Recipe::Run::Record?) : Array({String, Symbol})?
         return nil if state.undone
+        if tasks = recipe_task_detail_lines(run, focus)
+          return tasks unless upcoming && set_step?(upcoming.step)
+        end
         if upcoming && set_step?(upcoming.step) && !(focus && focus.outcome.failed?)
           return set_before_lines(state, run, upcoming)
         end

@@ -71,6 +71,9 @@ module Burl
         # the preview of the set step the run is paused before, by its
         # line, made once rather than each frame.
         property rows_open : Bool = false
+        # The set bindings opened by their show link, by name (RL5, frame
+        # rl5-01 v2).
+        property sets_open = Set(String).new
         property set_sight : {Int32, Burl::Recipe::Run::Foresight}? = nil
       end
 

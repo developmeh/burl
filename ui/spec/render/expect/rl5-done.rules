@@ -1,0 +1,13 @@
+# Plan 430 RL5, frame rl5-02 v2 (SLICE 2097 AC 1): the run moves both
+# +home tasks to Today and logs each in Moved. CHANGES lists each task
+# once, with what each step of Move and log did to it.
+mode Tree
+recipe_run_panel steps
+recipe_run_status done
+recipe_run_step 3 ok  line 6  Move and log  2 tasks
+recipe_run_line CHANGES
+recipe_run_line Buy stamps +home
+recipe_run_line moved from Inbox to Today
+recipe_run_line added to Moved
+recipe_run_line Call plumber +home
+recipe_run_line Undo puts both back.

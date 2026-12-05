@@ -75,6 +75,7 @@ module Burl
           return true
         end
         return true if recipe_set_link_clicked!(px, py)
+        return true if recipe_binding_link_clicked!(px, py)
         return true if recipe_schedule_status_clicked!(px, py, top)
         recipe_verb_clicked!(px, py)
         true
@@ -328,6 +329,7 @@ end
 
 require "./app_recipe_run_panel"
 require "./app_recipe_run_sets"
+require "./app_recipe_run_tasks"
 require "./app_recipe_accept_panel"
 require "./app_recipe_verb_preview"
 

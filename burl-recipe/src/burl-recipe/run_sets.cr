@@ -39,16 +39,42 @@ module BurlRecipe
       JSON::Any.new(hash)
     end
 
+    # The items a set step is given: the rows written on its line or under
+    # it, or the tasks or rows a name holds (plan 430, RL5).
+    private def set_items(step : Step) : Array(Row) | Array(Task)
+      token = set_token(step).not_nil!
+      return rows_of(token).items if token.kind.json?
+      bound = @bindings[token.text]? || raise PathMissing.new("#{token.text} has no value")
+      case bound
+      when Tasks then bound.items
+      when Rows  then bound.items
+      else            raise PathMissing.new("#{token.text} is not tasks or rows")
+      end
+    end
+
+    # A task's label is its text, as a row's is its key.
+    private def item_label(item : Row | Task) : String
+      item.is_a?(Row) ? item.key : item.text
+    end
+
+    # The verb's arguments for one task: the step's own, and the task as
+    # `_item` (plan 430, RL5).
+    private def item_args(step : Step, task : Task) : JSON::Any
+      hash = arguments(step).try(&.as_h) || {} of String => JSON::Any
+      hash["_item"] = task.to_json_any
+      JSON::Any.new(hash)
+    end
+
     # Each row's preview, in order, writing nothing. What the verb cannot
     # predict is said once for the step, not once per row.
     private def foresee_set(step : Step, verb : String) : Foresight
       items = [] of Item
       at = 0
       begin
-        rows_of(set_token(step).not_nil!).items.each_with_index do |row, k|
+        set_items(step).each_with_index do |row, k|
           at = k + 1
           preview = @host.preview(verb, item_args(step, row))
-          items << Item.new(at, row.key, preview.changes, preview.unpredicted)
+          items << Item.new(at, item_label(row), preview.changes, preview.unpredicted)
         end
       rescue ex : Refused | PathMissing
         return Foresight.new(step, [] of Change, [] of String, "would fail: #{ex.message}",
@@ -65,12 +91,12 @@ module BurlRecipe
       at = 0
       begin
         @host.atomically do
-          rows_of(set_token(step).not_nil!).items.each_with_index do |row, k|
+          set_items(step).each_with_index do |row, k|
             at = k + 1
             args = item_args(step, row)
             preview = @host.preview(verb, args)
-            done = preview.changes.empty? ? nil : @host.run(verb, args).copy_with(item: row.key)
-            items << Item.new(at, row.key, preview.changes, preview.unpredicted, done)
+            done = preview.changes.empty? ? nil : @host.run(verb, args).copy_with(item: item_label(row))
+            items << Item.new(at, item_label(row), preview.changes, preview.unpredicted, done)
           end
         end
       rescue ex : Refused | PathMissing

@@ -205,16 +205,21 @@ module BurlRecipe
     private def frame_bindings(step : Step) : Hash(String, Value)
       scope = {} of String => Value
       date_words.each { |word, value| scope[word] = value }
-      args = arguments(step) || return scope
-      args.as_h.each do |name, value|
-        next if name.starts_with?('_')
-        scope[name] = value.as_i64? || value.as_s? || next
+      arguments(step) || return scope
+      # A slot takes its value as the caller holds it, so tasks reach the
+      # verb note as tasks (plan 430, RL5). An attachment arrives as its
+      # file name, as it did when this went through the verb's JSON.
+      step.slots.each do |slot, token|
+        next if token.kind.json?
+        value = slot_value(slot, token)
+        scope[slot.name] = value.is_a?(Attached) ? value.filename : value
       end
       scope
     end
 
     private def execute_leaf(record : Record) : Nil
       step = record.step
+      return read_leaf(record) if reader?(step)
       verb = verb_of(step) || return fail(record, "no verb runs this step")
       return execute_set(record, step, verb) if set_token(step)
       args = arguments(step) || return
@@ -230,6 +235,19 @@ module BurlRecipe
       record.done = done
       record.outcome = Outcome::Written
       bind(record, step, args, done.note)
+    rescue ex : Refused | PathMissing
+      fail(record, ex.message || "refused")
+    end
+
+    # A step that reads tasks: it binds what it read and writes nothing.
+    private def read_leaf(record : Record) : Nil
+      step = record.step
+      value = read_set(step)
+      record.outcome = Outcome::Read
+      if name = step.bind
+        @bindings[name] = value
+      end
+      record.bindings = @bindings.dup
     rescue ex : Refused | PathMissing
       fail(record, ex.message || "refused")
     end

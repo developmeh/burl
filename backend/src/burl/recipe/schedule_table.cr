@@ -60,6 +60,16 @@ module Burl
         done
       end
 
+      # A run record's detail: what the run wrote and why it failed, and
+      # each item a set step acted on, by its key (ADR-0064, ruling 9; plan
+      # 430 RL5, REVIEW 2150 Q3 option A: in this column, no format change).
+      # A run that acted on no item lists none, so its detail reads as before.
+      def self.detail(run : Run, written : Int32, reason : String?) : String
+        items = run.records.flat_map(&.leaves).flat_map(&.dones).compact_map(&.item).uniq!
+        return {written: written, reason: reason}.to_json if items.empty?
+        {written: written, reason: reason, items: items}.to_json
+      end
+
       # One occurrence of `note`, run (or skipped) and recorded as this
       # machine's row: the work `run_due` does for a `Schedule:` line and
       # `TodoSchedule` for a todo.txt line.
@@ -83,7 +93,7 @@ module Burl
         failed = run.records.find(&.outcome.failed?)
         outcome = failed ? "failed" : "ran"
         reason = failed.try { |r| "line #{r.step.line}: #{r.reason}" }
-        log.record!(RunRecord.new(note.stable_id, scheduled, device, outcome, ran_at, {written: written, reason: reason}.to_json), hash)
+        log.record!(RunRecord.new(note.stable_id, scheduled, device, outcome, ran_at, detail(run, written, reason)), hash)
         Done.new(note.title, scheduled, outcome, written, reason)
       end
     end

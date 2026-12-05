@@ -31,9 +31,9 @@ module BurlRecipe
     # "the binding carries its note").
     record Attached, note : Int64, filename : String
 
-    # A value a name holds: a note's id, text (a date, a file name), or an
-    # attachment with its note.
-    alias Value = Int64 | String | Attached
+    # A value a name holds: a note's id, text (a date, a file name), an
+    # attachment with its note, or a task or tasks (plan 430, RL5).
+    alias Value = Int64 | String | Attached | Task | Tasks | Row | Rows
 
     # What a run asks of the notebook it runs in. `verb` is a built-in's
     # registry name. `preview` and `run` raise `Refused` for a step that
@@ -57,6 +57,15 @@ module BurlRecipe
       # the file is on before it runs, and the slot naming the note it is
       # on after; nil for one that takes none.
       abstract def attachment_slots(verb : String) : {String, String}?
+
+      # Every task of todo.txt note `note`, done or not, at every depth, in
+      # the order the note lists them, for the steps that read tasks (plan
+      # 430, RL5). `kind` is the set asked for: `Kind::Tasks`, or RL4's
+      # rows. Raises `Refused` for a note that holds no such set; a host
+      # that reads no sets refuses every one.
+      def collection(note : Int64, kind : Kind) : Value
+        raise Refused.new("#{title(note) || "note #{note}"} cannot be read as #{Linter.a(kind)} here")
+      end
     end
 
     enum Status
@@ -67,8 +76,10 @@ module BurlRecipe
       Stopped
     end
 
+    # `Read` is a step that read a set and bound it, writing nothing.
     enum Outcome
       Pending
+      Read
       Written
       AlreadyDone
       Failed
@@ -249,11 +260,25 @@ module BurlRecipe
     private def foresee_all(steps : Array(Step), unset : Array(String) = [] of String) : Array(Foresight)
       waiting = {} of String => Int32
       unset.each { |name| waiting[name] = 0 }
-      steps.map do |step|
-        if name = step.bind
-          waiting[name] = step.line
+      # A step that reads tasks writes nothing, so its preview has read
+      # them, and the steps after it preview with them bound (plan 430,
+      # RL5). Those bindings are the preview's alone.
+      outer = @bindings
+      @bindings = @bindings.dup
+      begin
+        steps.map do |step|
+          sight = foresee(step, waiting)
+          if name = step.bind
+            if reader?(step) && sight.reason.nil? && (value = sight.bound)
+              @bindings[name] = value
+            else
+              waiting[name] = step.line
+            end
+          end
+          sight
         end
-        foresee(step, waiting)
+      ensure
+        @bindings = outer
       end
     end
 
@@ -265,6 +290,7 @@ module BurlRecipe
         return Foresight.new(step, none, [] of String, "known once line #{line} has run")
       end
       return foresee_call(step) if step.verb_note
+      return foresee_read(step) if reader?(step)
       verb = verb_of(step) || return Foresight.new(step, none, [] of String, "no verb runs this step")
       return foresee_set(step, verb) if set_token(step)
       args = arguments(step) || return Foresight.new(step, none, [] of String, "a value cannot be read")
@@ -308,6 +334,68 @@ module BurlRecipe
     # A token read as a name.
     private def bare?(token : Token) : Bool
       token.kind.word?
+    end
+
+    # Whether `step` is one of the steps that read tasks, which the
+    # language runs itself rather than asking the host's verbs.
+    private def reader?(step : Step) : Bool
+      step.signature.origin.built_in? && TaskSets.reader?(step.signature.name)
+    end
+
+    # What a step that reads tasks gives: the open top-level tasks of a
+    # note, those of a set with a project, or those of a set that a note
+    # has not got (ADR-0064, rulings 6 and 7).
+    private def read_set(step : Step) : Value
+      values = {} of String => Value
+      step.slots.each { |slot, token| values[slot.name] = slot_value(slot, token) }
+      case step.signature.name
+      when TaskSets::OPEN
+        TaskSets.open(tasks_of(values["n"]))
+      when TaskSets::PROJECT
+        TaskSets.with_project(given_tasks(values["t"]), values["p"].as?(String) || "")
+      when TaskSets::ROWS
+        rows_of_note(values["n"])
+      when TaskSets::NOT_BY
+        rows_not_in(given_tasks(values["t"]), values["n"], values["c"].as?(String))
+      else
+        tasks = given_tasks(values["t"])
+        other = begin
+          tasks_of(values["n"])
+        rescue Refused
+          nil
+        end
+        other ? TaskSets.not_in(tasks, other) : rows_not_in(tasks, values["n"], nil)
+      end
+    end
+
+    # The tasks of `tasks` that table note `note` has not got in `column`,
+    # or in its first column.
+    private def rows_not_in(tasks : Tasks, note : Value, column : String?) : Tasks
+      id = note.as?(Int64) || raise PathMissing.new("a note is needed here")
+      TaskSets.not_in(tasks, rows_of_note(id), column, @host.title(id) || "note #{id}")
+    end
+
+    # A table note's rows: its first table's, by the host.
+    private def rows_of_note(note : Value) : Rows
+      id = note.as?(Int64) || raise PathMissing.new("a note is needed here")
+      @host.collection(id, Kind::Rows).as?(Rows) ||
+        raise Refused.new("#{@host.title(id) || "note #{id}"} has no table")
+    end
+
+    private def tasks_of(note : Value) : Tasks
+      id = note.as?(Int64) || raise PathMissing.new("a note is needed here")
+      @host.collection(id, Kind::Tasks).as?(Tasks) ||
+        raise Refused.new("#{@host.title(id) || "note #{id}"} has no tasks to read")
+    end
+
+    private def given_tasks(value : Value) : Tasks
+      value.as?(Tasks) || raise PathMissing.new("tasks are needed here")
+    end
+
+    # A reading step's preview: it writes nothing, so it reads now and
+    # says what it would bind.
+    private def foresee_read(step : Step) : Foresight
+      Foresight.new(step, [] of Change, [] of String, nil, step.bind, read_set(step))
     end
 
     # The built-in a step runs, by its registry name, or nil.
@@ -388,25 +476,36 @@ module BurlRecipe
     end
 
     private def value(slot : Slot, token : Token) : JSON::Any
-      case token.kind
-      in TokenKind::Link
-        id = token.ref.try { |ref| @host.resolve(ref) } ||
-             raise PathMissing.new("there is no note #{token.text}")
-        JSON::Any.new(id)
-      in TokenKind::Json
+      if token.kind.json?
         # A row slot: the one row, each cell filled as a quote is.
         row = rows_of(token).items.first? || raise PathMissing.new("this has no row")
-        JSON::Any.new(row.cells.transform_values { |cell| JSON::Any.new(expand(cell)) })
+        return JSON::Any.new(row.cells.transform_values { |cell| JSON::Any.new(expand(cell)) })
+      end
+      case bound = slot_value(slot, token)
+      in Int64    then JSON::Any.new(bound)
+      in String   then JSON::Any.new(bound)
+      in Attached then JSON::Any.new(bound.filename)
+      in Task     then bound.to_json_any
+      in Tasks    then JSON::Any.new(bound.items.map(&.to_json_any))
+      in Row      then JSON::Any.new(bound.cells.transform_values { |cell| JSON::Any.new(cell) })
+      in Rows     then JSON::Any.new(bound.items.map { |item| JSON::Any.new(item.cells.transform_values { |cell| JSON::Any.new(cell) }) })
+      end
+    end
+
+    # The value `token` gives `slot`, with the bindings in scope: a link's
+    # note, a bound name's value, or a quote with its words filled in.
+    private def slot_value(slot : Slot, token : Token) : Value
+      case token.kind
+      in TokenKind::Link
+        token.ref.try { |ref| @host.resolve(ref) } ||
+          raise PathMissing.new("there is no note #{token.text}")
       in TokenKind::Word
-        bound = @bindings[token.text]? || raise PathMissing.new("#{token.text} has no value")
-        case bound
-        in Int64    then JSON::Any.new(bound)
-        in String   then JSON::Any.new(bound)
-        in Attached then JSON::Any.new(bound.filename)
-        end
+        @bindings[token.text]? || raise PathMissing.new("#{token.text} has no value")
+      in TokenKind::Json
+        raise PathMissing.new("rows are given here, not a value a name holds")
       in TokenKind::Quoted
         text = expand(token.text)
-        slot.kind.note? ? JSON::Any.new(resolve_path(text)) : JSON::Any.new(text)
+        slot.kind.note? ? resolve_path(text) : text
       end
     end
 
@@ -418,6 +517,10 @@ module BurlRecipe
         when Int64    then @host.title(bound) || whole
         when String   then bound
         when Attached then bound.filename
+        when Task     then bound.text
+        when Tasks    then bound.item_labels.join(", ")
+        when Row      then bound.key
+        when Rows     then bound.item_labels.join(", ")
         else               whole
         end
       end

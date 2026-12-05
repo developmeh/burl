@@ -31,6 +31,9 @@ module BurlRecipe
     # the host lists them.
     def initialize(verb_bodies : Array({Int64, String, String}), @resolve, built_ins : Array(Signature),
                    @places = {} of Int64 => String)
+      # The steps that read tasks are the language's own, so every host has
+      # them (plan 430, RL5).
+      built_ins += TaskSets.signatures.reject { |s| built_ins.any?(&.name.== s.name) }
       @verb_notes = {} of Int64 => VerbNote
       @bodies = {} of Int64 => String
       verb_bodies.each do |id, title, body|
