@@ -116,8 +116,12 @@ module Burl
         return "#{upcoming || "no more occurrences"} - not run yet" unless latest.day == now.day && latest.month == now.month
         ran = record.ran_at.size >= 16 ? record.ran_at[11, 5] : "?"
         case record.outcome
-        when "skipped" then "missed #{stamp[11, 5]}, skipped#{later}"
-        when "failed"  then "failed #{ran} - see history"
+        when "skipped"
+          # A skip if missed skipped a late occurrence; a condition skips
+          # one on time (slice RL6), so nothing was missed.
+          reason = (JSON.parse(record.detail)["reason"]?.try(&.as_s?) rescue nil)
+          reason.nil? || reason == SKIP_IF_MISSED ? "missed #{stamp[11, 5]}, skipped#{later}" : "skipped #{stamp[11, 5]}#{later}"
+        when "failed" then "failed #{ran} - see history"
         else
           at = parse_now(record.ran_at[0, 16])
           late = at && at - latest >= LATE_AFTER
@@ -131,12 +135,17 @@ end
 module Burl
   module Recipe
     module Schedule
+      # The reason a skip if missed records.
+      SKIP_IF_MISSED = "skip if missed"
+
       # One row of the schedule panel (frame sched-5-history).
       # `day` is the occurrence's date as a note reads it (Wed 25 Nov); `key` is the
       # occurrence itself, so rows of one occurrence can be told; `written` and
-      # `reason` are what the record's detail says.
+      # `reason` are what the record's detail says. `skipped` is a skipped
+      # occurrence's, by skip if missed or by a condition.
       record HistoryRow, occurrence : String, outcome : String, who : String, note : String,
-        day : String = "", key : String = "", written : Int32 = 0, reason : String? = nil, failed : Bool = false
+        day : String = "", key : String = "", written : Int32 = 0, reason : String? = nil, failed : Bool = false,
+        skipped : Bool = false
 
       # The panel's rows for one recipe, newest occurrence first, one per
       # record: a second machine's run of one occurrence is a row of its own
@@ -172,7 +181,7 @@ module Burl
           who = r.device == device ? "this machine" : "another (#{r.device[0, 4]})"
           HistoryRow.new(at ? at.to_s("%a %Y-%m-%d %H:%M") : r.scheduled_for, outcome, who, note,
             day: at ? at.to_s("%a %-d %b") : r.scheduled_for, key: r.scheduled_for, written: written,
-            reason: detail["reason"]?.try(&.as_s?), failed: r.outcome == "failed")
+            reason: detail["reason"]?.try(&.as_s?), failed: r.outcome == "failed", skipped: r.outcome == "skipped")
         end
       end
 
@@ -185,6 +194,11 @@ module Burl
           first = same[0]
           notes << "#{first.day}: #{same.size == 2 ? "two" : same.size.to_s} machines ran one occurrence while apart: one occurrence, #{same.size == 2 ? "two" : same.size.to_s} records." if same.size > 1
           same.each do |r|
+            if r.skipped && (reason = r.reason) && reason != SKIP_IF_MISSED
+              # Skipped by a condition (slice RL6, rl6-07): said in plain
+              # words, and final for that occurrence (REVIEW 2149 item 4).
+              notes << "#{r.day}: skipped at #{r.key[11, 5]? || "?"} because #{reason}. Not run again that day."
+            end
             next unless r.failed
             what = r.reason.try { |text| text.starts_with?("line ") ? " at #{text.partition(':')[0]}" : ": #{text}" } || ""
             kept = r.written.zero? ? "nothing was written" : "what it wrote was kept"

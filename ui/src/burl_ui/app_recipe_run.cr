@@ -75,6 +75,9 @@ module Burl
         # rl5-01 v2).
         property sets_open = Set(String).new
         property set_sight : {Int32, Burl::Recipe::Run::Foresight}? = nil
+        # A preview's conditions as checked, the one that would skip the
+        # run last (slice RL6, frame rl6-05).
+        property conditions = [] of Burl::Recipe::Run::Checked
       end
 
       @recipe_runs = {} of Int64 => RecipeRunState
@@ -208,9 +211,13 @@ module Burl
         return say_status!("A run is paused: continue or stop it first.") if recipe_paused?(state)
         id = @body_note_id.not_nil!
         run = Burl::Recipe::Run.new(@notes, plan, recipe_vocabulary(id, @body_editor.text), recipe_run_day)
+        recipe_conditions!(run)
         state.run = nil
         state.undone = false
-        state.foresight = run.preview
+        state.conditions = run.foresee_conditions
+        # A preview whose conditions would skip the run lists no steps:
+        # running it now would change nothing (rl6-05).
+        state.foresight = state.conditions.last?.try(&.stops?) ? [] of Burl::Recipe::Run::Foresight : run.preview
         state.started = "#{run.today.to_s("%A %Y-%m-%d")} #{recipe_run_clock}"
         state.panel = RecipePanel::Preview
       end
@@ -219,8 +226,11 @@ module Burl
       def recipe_step! : Nil
         refusing("run the recipe") do
           state = recipe_runnable_state || return
+          fresh = recipe_ongoing_run(state).nil?
           run = recipe_ongoing_run(state) || recipe_start_run!(state) || return
-          run.step!
+          # Step-through stops on the conditions first, before any step
+          # runs (rl6-06).
+          fresh && !run.conditions.empty? ? run.gate! : run.step!
           recipe_after_steps!(state)
         end
       rescue RecipeRunHalt
@@ -233,8 +243,11 @@ module Burl
       def recipe_step_into! : Nil
         refusing("run the recipe") do
           state = recipe_runnable_state || return
+          fresh = recipe_ongoing_run(state).nil?
           run = recipe_ongoing_run(state) || recipe_start_run!(state) || return
-          run.step_into!
+          # Step-through stops on the conditions first, before any step
+          # runs (rl6-06).
+          fresh && !run.conditions.empty? ? run.gate! : run.step_into!
           recipe_after_steps!(state)
         end
       rescue RecipeRunHalt
@@ -437,6 +450,7 @@ module Burl
         end
         id = @body_note_id.not_nil!
         run = Burl::Recipe::Run.new(@notes, plan, recipe_vocabulary(id, @body_editor.text), recipe_run_day)
+        recipe_conditions!(run)
         state.run = run
         state.planned = recipe_plan_hash(@body_editor.text)
         state.undo_tag = nil
@@ -445,6 +459,12 @@ module Burl
         state.started = "#{run.today.to_s("%Y-%m-%d")} #{recipe_run_clock}"
         state.panel = RecipePanel::Steps
         run
+      end
+
+      # The open recipe's `Skip if` and `Only if` lines, onto `run`
+      # (slice RL6). A run you press is never late, so `missed` is false.
+      private def recipe_conditions!(run : Burl::Recipe::Run) : Nil
+        run.conditions = Burl::Recipe::Run.conditions(BurlRecipe::Parser.note(@body_editor.text))
       end
 
       private def recipe_paused?(state : RecipeRunState) : Bool

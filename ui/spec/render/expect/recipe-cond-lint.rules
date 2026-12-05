@@ -1,0 +1,8 @@
+# Plan 430 RL6, frame rl6-02 v2 (REVIEW 2149): a condition outside the
+# clause set is one mark, and its reason lists every form, one per row.
+mode Tree
+row 0 title Date the inbox
+body_text Recipe: Date the inbox\n  Only if the inbox is busy\n  Rename [[Inbox]] to "Inbox {today}"
+recipe_lint_count 1
+recipe_reason_rows 6
+recipe_run_bar  | preview, step through, run | 1 problem

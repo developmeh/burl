@@ -1,0 +1,13 @@
+# Plan 430 RL6, frame rl6-06 v2: step-through stops on the condition before
+# any step runs, and says what step will do next.
+mode Tree
+row 1 title Inbox
+recipe_run_panel steps
+recipe_run_status paused
+recipe_run_bar step through | step, continue, stop | step 0 of 1  .  real run, paused
+recipe_run_step 0 >  line 2  Only if
+recipe_run_step 1     line 3  Rename  not run
+recipe_run_line BINDINGS before line 3
+recipe_run_line True: Inbox has 1 open task.
+recipe_run_line Press step to run line 3. Nothing has changed yet.
+recipe_run_marks 2:next

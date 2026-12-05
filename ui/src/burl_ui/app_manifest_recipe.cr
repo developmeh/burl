@@ -68,7 +68,8 @@ module Burl
           j.field "bar", bar ? (@drawn_run_bar || "") : ""
           state = recipe_run_state
           j.field "panel", state.try(&.panel.to_s.downcase) || "none"
-          # Each recipe line carrying a run mark, `line:ok`, `line:next`
+          # Each recipe line carrying a run mark, `line:ok`, `line:next`,
+          # `line:skipped` (a condition that skipped the run, slice RL6)
           # or `line:failed`, as the gutter draws them.
           j.field "marks", bar ? @drawn_run_marks : ""
           run = state.try(&.run)

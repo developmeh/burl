@@ -16,6 +16,8 @@ require "./burl-recipe/linter"
 require "./burl-recipe/calls"
 require "./burl-recipe/accept"
 require "./burl-recipe/effects"
+require "./burl-recipe/clause"
+require "./burl-recipe/clause_check"
 require "./burl-recipe/run"
 require "./burl-recipe/fences"
 

@@ -22,8 +22,12 @@ module Burl
       RUN_NEXT       = Raylib::Color.new(r: 0x1D_u8, g: 0x4E_u8, b: 0x89_u8, a: 255_u8)
       RUN_NEXT_BAND  = Raylib::Color.new(r: 0xCF_u8, g: 0xE3_u8, b: 0xF5_u8, a: 255_u8)
       RUN_FAIL_BAND  = Raylib::Color.new(r: 0xF0_u8, g: 0xD3_u8, b: 0xCF_u8, a: 255_u8)
-      RUN_TRACK      = Raylib::Color.new(r: 0xE2_u8, g: 0xE2_u8, b: 0xE2_u8, a: 255_u8)
-      RUN_THUMB      = Raylib::Color.new(r: 0xA8_u8, g: 0xA8_u8, b: 0xA8_u8, a: 255_u8)
+      # A condition that skipped the run (slice RL6, rl6-04): gray, as a
+      # line that did not run.
+      RUN_SKIPPED      = Raylib::Color.new(r: 0x87_u8, g: 0x87_u8, b: 0x87_u8, a: 255_u8)
+      RUN_SKIPPED_BAND = Raylib::Color.new(r: 0xE8_u8, g: 0xE8_u8, b: 0xE8_u8, a: 255_u8)
+      RUN_TRACK        = Raylib::Color.new(r: 0xE2_u8, g: 0xE2_u8, b: 0xE2_u8, a: 255_u8)
+      RUN_THUMB        = Raylib::Color.new(r: 0xA8_u8, g: 0xA8_u8, b: 0xA8_u8, a: 255_u8)
       # A line whose call reaches a verb note changed since acceptance
       # (slice 4a), the amber vn-unaccepted-by-verb draws.
       RUN_CHANGED      = Raylib::Color.new(r: 0xB2_u8, g: 0x6A_u8, b: 0x00_u8, a: 255_u8)
@@ -94,6 +98,7 @@ module Burl
       # The mark for note line `line`, as the open recipe's run has it.
       private def recipe_run_mark(line : Int32) : {Raylib::Color, Raylib::Color?}?
         run = recipe_run_state.try(&.run) || return recipe_changed_mark(line)
+        recipe_condition_mark(run, line).try { |mark| return mark }
         at = run.records.index { |r| r.step.line == line }
         # The row a set step failed at, marked in the gutter (rl4-04).
         return {LINT_INK, nil} if !at && recipe_failed_row_line(run) == line
@@ -102,6 +107,7 @@ module Burl
         return {RUN_OK, nil} if outcome.written? || outcome.already_done?
         return {LINT_INK, RUN_FAIL_BAND} if outcome.failed?
         following = run.next_index
+        return nil if run.at_gate?
         return nil unless run.status.paused? && following && following == at
         {RUN_NEXT, RUN_NEXT_BAND}
       end
@@ -226,6 +232,8 @@ module Burl
         when .failed?
           failed = run.records.find(&.outcome.failed?).try(&.step.line)
           {"run", undo + [{"close", "recipe-close"}], "stopped at line #{failed}  .  #{state.started}"}
+        when .skipped?
+          {"run", [{"close", "recipe-close"}], "skipped  .  #{state.started}"}
         when .stopped?
           left = state.undone ? "this run was undone" : "stopped by you#{recipe_stopped_at(run)}"
           {"step through", undo + [{"close", "recipe-close"}], "#{left}  .  #{state.started}"}
@@ -330,6 +338,7 @@ end
 require "./app_recipe_run_panel"
 require "./app_recipe_run_sets"
 require "./app_recipe_run_tasks"
+require "./app_recipe_run_conditions"
 require "./app_recipe_accept_panel"
 require "./app_recipe_verb_preview"
 
@@ -343,6 +352,7 @@ module Burl
         when RUN_OK      then "ok"
         when RUN_NEXT    then "next"
         when RUN_CHANGED then "changed"
+        when RUN_SKIPPED then "skipped"
         else                  "failed"
         end
       end

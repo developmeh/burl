@@ -1,0 +1,13 @@
+# Plan 430 RL6, frame rl6-04 v2 (AC 1): Inbox has no open task, so the
+# Only if is false and the run is skipped. Nothing is written, so there is
+# no undo, and the panel says what was found in plain words.
+mode Tree
+row 1 title Inbox
+recipe_run_panel steps
+recipe_run_status skipped
+recipe_run_bar run | close | skipped  .  2026-08-23 14:32
+recipe_run_step 0 -   line 2  Only if  false
+recipe_run_step 1     line 3  Rename  not run
+recipe_run_line Skipped: Inbox has 0 open tasks, not 1.
+recipe_run_line Nothing was changed.
+recipe_run_marks 2:skipped

@@ -149,6 +149,24 @@ module Burl
           BurlRecipe::Rows.new(table.header, items)
         end
 
+        # What a recipe's conditions read (slice RL6): a note's text, its
+        # tasks counted as the task lists count them, and its children.
+        def note_text(note : Int64) : {String, String}?
+          @notes.find(note).try { |n| {n.format, n.body} }
+        end
+
+        def task_counts(note : Int64) : {Int32, Int32}?
+          found = @notes.find(note) || return nil
+          return nil unless Tasks.reads?(found.format)
+          tasks = Tasks.of_body(found.id, found.title, found.body, found.format)
+          done = tasks.count(&.done)
+          {tasks.size - done, done}
+        end
+
+        def child_count(note : Int64) : Int32?
+          @notes.children(note).size
+        end
+
         private def forward(verb : String) : Verbs::VerbForward
           Verbs.find(verb) || raise Verbs::Refused.new("no verb runs this step")
         end

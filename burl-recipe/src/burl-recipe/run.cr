@@ -66,6 +66,26 @@ module BurlRecipe
       def collection(note : Int64, kind : Kind) : Value
         raise Refused.new("#{title(note) || "note #{note}"} cannot be read as #{Linter.a(kind)} here")
       end
+
+      # Read-only lookups a condition or an `Expect` line checks (slice
+      # RL6). Each has a body, so a host that runs no conditions need not
+      # answer them; it reads as a notebook with nothing in it.
+      #
+      # A note's format and body, or nil when there is no such note.
+      def note_text(note : Int64) : {String, String}?
+        nil
+      end
+
+      # How many of a note's tasks are open, and how many done, as the
+      # notebook's task lists count them; nil when it has no tasks to read.
+      def task_counts(note : Int64) : {Int32, Int32}?
+        nil
+      end
+
+      # How many child notes a note has.
+      def child_count(note : Int64) : Int32?
+        nil
+      end
     end
 
     enum Status
@@ -74,6 +94,9 @@ module BurlRecipe
       Done
       Failed
       Stopped
+      # A condition stopped the run before its first step, and nothing
+      # was written (slice RL6).
+      Skipped
     end
 
     # `Read` is a step that read a set and bound it, writing nothing.
@@ -542,3 +565,4 @@ end
 
 require "./run_frames"
 require "./run_sets"
+require "./run_gate"

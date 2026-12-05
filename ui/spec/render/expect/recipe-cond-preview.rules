@@ -1,0 +1,9 @@
+# Plan 430 RL6, frame rl6-05 v2: a preview checks the condition first; it
+# is false, so the preview lists no steps and says the run would be skipped.
+mode Tree
+row 1 title Inbox
+recipe_run_panel preview
+recipe_run_bar preview | run it, step through, close | nothing is written
+recipe_run_line line 2   Only if
+recipe_run_line False: Inbox has 0 open tasks, not 1.
+recipe_run_line Run now, it would be skipped and nothing would change.

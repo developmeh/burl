@@ -264,8 +264,13 @@ module Burl
 
       # `text` wrapped at word breaks to `room` pixels in the chrome font:
       # one entry per row. The editing view's reasons and the todo.txt
-      # reading view's share it.
+      # reading view's share it. A reason written as several lines (the
+      # clause forms a condition can say, slice RL6) keeps its breaks.
       private def wrap_lint_reason(text : String, room : Int32) : Array(String)
+        text.split('\n').flat_map { |part| wrap_lint_line(part, room) }
+      end
+
+      private def wrap_lint_line(text : String, room : Int32) : Array(String)
         lines = [""]
         text.split(' ').each do |word|
           trial = lines[-1].empty? ? word : "#{lines[-1]} #{word}"
