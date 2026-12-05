@@ -238,8 +238,13 @@ module Burl
       # blocks are what the merge compares against, and they are also
       # where the line's identity lives. A base the object store no
       # longer holds, or a database nothing has hashed, answers nil and
-      # falls back to the plain write below.
+      # falls back to the plain write below. So does a base that does not
+      # have one row per line of the body read with it: a note put in by
+      # plain SQL has a body and no block rows, and a merge against those
+      # rows would answer Stale for every tick (plan 430 backlog, "a due
+      # todo.txt tick is skipped silently on a note with no block rows").
       blocks = base_blocks(address.note_id, base_hash)
+      blocks = nil if blocks && blocks.size != lines.size
       stable_id = blocks ? blocks[row]?.try(&.stable_id) : nil
 
       before = lines[row]
@@ -265,21 +270,30 @@ module Burl
     # read like `#rewrite` (plan 430 slice 6: the next occurrence of a
     # recurring todo.txt line). A trailing blank line is taken over rather
     # than left above it.
-    def append(note_id : Int64, text : String) : Result
+    #
+    # `stable_id` is the new line's id when the caller must choose it:
+    # `TodoSchedule` gives two copies that write the same next line the
+    # same id, so a drain sees one line. Nil mints a fresh id.
+    def append(note_id : Int64, text : String, stable_id : String? = nil) : Result
       pair = @notes.find_with_hash(note_id)
       return Result.new(Status::Missing) unless pair
       note, base_hash = pair
       return Result.new(Status::Missing) unless note.format == Tasks::FORMAT
       lines = Blocks.split(note.body)
-      lines.pop if lines.last?.try(&.blank?)
+      read = lines.size
+      blank = lines.last?.try(&.blank?) || false
+      lines.pop if blank
       lines << text
       blocks = base_blocks(note_id, base_hash)
-      merge = if blocks && blocks.size == lines.size - 1
-                # The lines already there keep their ids, and the new one has
-                # none: the body gains a line, which `#merge_body` refuses to
-                # align by index. A second writer's side, so a collision keeps
-                # the person's line (as the MCP task tools do).
-                kept = blocks.map { |b| {b.stable_id.as(String?), b.text} } << {nil.as(String?), text}
+      merge = if blocks && blocks.size == read
+                # The lines already there keep their ids, and the new one
+                # takes `stable_id`, or a fresh one: the body gains a line,
+                # which `#merge_body` refuses to align by index. A trailing
+                # blank line is left unnamed, which deletes it. A second
+                # writer's side, so a collision keeps the person's line (as
+                # the MCP task tools do).
+                kept = (blank ? blocks[0, blocks.size - 1] : blocks).map { |b| {b.stable_id.as(String?), b.text} }
+                kept << {stable_id, text}
                 @notes.merge_body_lines(note_id, kept, blocks, Blocks::Side::Theirs)
               else
                 @notes.set_body(note_id, Blocks.join(lines))

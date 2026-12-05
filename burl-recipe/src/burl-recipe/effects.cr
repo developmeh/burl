@@ -29,9 +29,11 @@ module BurlRecipe
   # what the run also changes that the preview cannot say in advance,
   # so a preview never reads as complete when it is not. `kept` names
   # what the run looks at and deliberately leaves as it is, and why: a
-  # done task task.move does not carry, say.
+  # done task task.move does not carry, say. `existing` is the note a
+  # verb would have made, when that note is already there: a step with
+  # nothing to do still binds it (plan 430, backlog (t)).
   record Preview, changes : Array(Change), unpredicted : Array(String),
-    kept : Array(String) = [] of String
+    kept : Array(String) = [] of String, existing : Int64? = nil
 
   # What a verb's `#run` did: the note it acted on, and how to take it
   # back, as JSON a recipe run can keep (plan 430, slice 3).

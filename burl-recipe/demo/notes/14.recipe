@@ -2,5 +2,20 @@ Recipe: Start the day
   Make note "{today}" under [[Journal]] from template [[Day template]] as today_note
   Move open tasks of "home" from [[Inbox]] to today_note
 
-Example: it makes today's journal note
-  Run Make note "{today}" under [[Journal]] from template [[Day template]]
+Example: run twice, it makes one journal note
+  Sample [[Journal]]:
+    """markdown
+    """
+  Sample [[Day template]]:
+    """todo.txt
+    Plan the day
+    """
+  Sample [[Inbox]]:
+    """todo.txt
+    Water the plants +home
+    Draft the notes +work
+    """
+  Run
+  Run
+  Expect [[Journal]] has 1 child
+  Expect [[Inbox]] has 1 open task
