@@ -22,9 +22,8 @@ module Burl
     # nil when there is no terminal. Specs replace it; nothing else does.
     class_property trust_tty : Proc(String, String?) = ->(prompt : String) { read_tty(prompt) }
 
-    private def self.trust(rest : Array(String), stdout : IO, stderr : IO) : Int32
-      verified = rest.includes?("--verified")
-      positional, opts = options(rest.reject("--verified"), ["name"])
+    # The work of `.trust` (cli.cr), once its options are read.
+    private def self.trust_verb(positional : Array(String), name : String?, verified : Bool, stdout : IO) : Int32
       path, verb, target = positional[0]?, positional[1]?, positional[2]?
       raise BadArgument.new(TRUST_USAGE) unless path && verb
       label = File.basename(path)
@@ -38,7 +37,7 @@ module Burl
           end
         when "add"
           raise BadArgument.new(TRUST_USAGE) unless target
-          trust_add(db, root, label, target, verified ? "verified" : "trusted", opts["name"]?, stdout)
+          trust_add(db, root, label, target, verified ? "verified" : "trusted", name, stdout)
         when "remove"
           raise BadArgument.new(TRUST_USAGE) unless target
           trust_remove(db, root, label, target, stdout)

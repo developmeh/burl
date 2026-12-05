@@ -2158,6 +2158,17 @@ module Burl
       OK
     end
 
+    # `burl-backend trust`, whose work is in cli_trust.cr (plan 411, frame
+    # cli-c1-trust). The entry and its options are here because
+    # checks.burl-man-verbs reads each verb's options off this file. The
+    # frame writes `--verified` bare, and `options` takes `--name=value`
+    # only, so the bare flag is spelled out before it is read.
+    private def self.trust(rest : Array(String), stdout : IO, stderr : IO) : Int32
+      argv = rest.map { |arg| arg == "--verified" ? "--verified=true" : arg }
+      positional, opts = options(argv, %w[name verified])
+      trust_verb(positional, opts["name"]?, boolean(opts, "verified") == true, stdout)
+    end
+
     # Fetch every absent attachment's bytes from a host that still has
     # them, verifying each against the handle before it lands
     # (ticket #337, ADR-0038).

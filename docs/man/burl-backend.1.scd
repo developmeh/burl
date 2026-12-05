@@ -11,6 +11,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *conflicts* _PATH_++
 *burl-backend* *resolve* _PATH_ _ID_ (*mine*|*theirs*)++
 *burl-backend* *guidance* _PATH_ _NOTE_ (*show*|*accept*|*unaccept*|*stop*|*unstop*|*enable*|*disable*)++
+*burl-backend* *trust* _PATH_ (*list*|*add* _KEYFILE_|*-* [--verified] [--name=_NAME_]|*remove* _NAME_)++
 *burl-backend* *copies* _PATH_++
 *burl-backend* *forks* _PATH_++
 *burl-backend* *forget* _PATH_ _COPY_ID_++
@@ -350,6 +351,22 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	MCP tools, on purpose: an assistant that could accept or stop
 	guidance could lift its own constraints. An assistant with a shell
 	can still run them, so this is a speed bump and not authorization.
+
+*trust* _PATH_ (*list*|*add* _KEYFILE_|*-* [*--verified*] [*--name=*_NAME_]|*remove* _NAME_)
+	Trust another person's key in _PATH_, so their signed writes show as
+	theirs. *list* prints each person this machine trusts in _PATH_, at
+	which level, and which of your machines added them. *add* reads one
+	public key line (*ssh-ed25519 AAAA... name*) from _KEYFILE_, or from
+	standard input when given *-*, shows the key's five words, and adds
+	the person only after you type *yes* at the terminal: have them read
+	their words to you first. With no terminal it adds no one. *add*
+	trusts the person; *--verified* adds them at the lower level, which
+	only ever shows their writes as theirs. *--name* names them;
+	otherwise the key's comment does. *remove* stops trusting _NAME_.
+	Each change is signed with this machine's key and kept in _PATH_, so
+	it reaches your linked machines with the notebook and needs identity
+	on for _PATH_. A key that has been ended cannot be added, and
+	whatever a machine whose key is ended added stops counting.
 
 *router* [*--bind=*_ADDRESS_] [*--port=*_N_] [*--print-code*[*=*(*true*|*false*)]]
 	Serve every notebook attached to the router, each under
