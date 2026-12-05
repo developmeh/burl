@@ -1,0 +1,10 @@
+# Plan 1857 TEXT-ADAPT, frame text-adapt-lines-grounds.png (middle): cloud-meadow on the page under a long
+# todo list. The lines over the green hill darken together; the hill keeps its color.
+mode Tree
+ground body cloud-meadow 380 0 680 780
+text_adapt 4.5
+adapted body >0
+adapted_contrast body >=4.5
+adapted_step body <=1.5
+adapted_quieter body
+same_as_outside_adapted ground-text-cloud-meadow-off

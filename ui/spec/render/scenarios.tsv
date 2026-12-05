@@ -9023,9 +9023,9 @@ ground-none	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
 # on and off; the floored frame differs from the unfloored one inside the ground only (`same_as_outside_grounds`).
 # dusk-wash and cloud-meadow with the floor off are the frames their floored scenarios equal byte for byte (`same_as`).
 # The floor-off frames come first: a recording compares a frame only with goldens recorded before it.
-ground-night-sky-help-nofloor	edge-shader:drift,shader-feature-on,ground-floor-off,expand-all,down,help	30	1280x800
-ground-dusk-wash-help-nofloor	edge-shader:drift,shader-feature-on,ground-floor-off,expand-all,down,help	30	1280x800
-ground-cloud-meadow-tree-nofloor	edge-shader:drift,shader-feature-on,ground-floor-off,expand-all,down,help	30	1280x800
+ground-night-sky-help-text-off	edge-shader:drift,shader-feature-on,text-adapt-off,expand-all,down,help	30	1280x800
+ground-dusk-wash-help-text-off	edge-shader:drift,shader-feature-on,text-adapt-off,expand-all,down,help	30	1280x800
+ground-cloud-meadow-tree-text-off	edge-shader:drift,shader-feature-on,text-adapt-off,expand-all,down,help	30	1280x800
 ground-night-sky-help	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
 ground-dusk-wash-tree	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
 ground-dusk-wash-body	edge-shader:drift,shader-feature-on,expand-all,down,help	30	1280x800
@@ -9331,3 +9331,9 @@ history-long	history-do:save:Welcome:one,history-do:save:Welcome:one|two,history
 history-view	history-do:save:Welcome:Start here.|A second line.,history-do:save:Welcome:Start here.|A second line.|A third line.,history-stamp:0.10.42/0.10.31,click:1160:11,click:1100:140	4	1280x800
 history-rolled-back	history-do:save:Welcome:Start here.|A second line.,history-do:save:Welcome:Start here.|A second line.|A third line.,history-stamp:0.10.42/0.10.31,click:1160:11,click:1240:150,history-stamp:0.10.51	4	1280x800
 import-fork-preview-decoration	right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,edge-shader:drift,edit-body,select-all,clipboard:edited in the fork,paste,escape,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1000x700
+ground-text-night-sky-off	edge-shader:drift,shader-feature-on,text-adapt-off,expand-all,down	30	1280x800
+ground-text-night-sky	edge-shader:drift,shader-feature-on,expand-all,down	30	1280x800
+ground-text-cloud-meadow-off	edge-shader:drift,shader-feature-on,text-adapt-off,expand-all,down	30	1280x800
+ground-text-cloud-meadow	edge-shader:drift,shader-feature-on,expand-all,down	30	1280x800
+ground-text-dusk-wash-off	edge-shader:drift,shader-feature-on,text-adapt-off,expand-all,down	30	1280x800
+ground-text-dusk-wash	edge-shader:drift,shader-feature-on,expand-all,down	30	1280x800

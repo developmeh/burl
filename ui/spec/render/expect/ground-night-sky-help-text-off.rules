@@ -1,0 +1,9 @@
+# Plan 1857 TEXT-ADAPT: ground-night-sky-help with text keeping its own colors (text-adapt-off), the frame
+# the change is measured against. The sky is drawn as its shader wrote it, as it is with the change on.
+mode Help
+ground panel.help night-sky 361 201 558 378
+edge_look panel.help.border straight
+text_adapt off
+adapted panel.help none
+forced_repaints >0
+same_as_outside_grounds ground-none

@@ -30,6 +30,11 @@ record RGB, r : UInt8, g : UInt8, b : UInt8 do
     RGB.new(a[0].as_i.to_u8, a[1].as_i.to_u8, a[2].as_i.to_u8)
   end
 
+  # `#rrggbb`, as the manifest's `adapted` lines write a color.
+  def self.hex(value : String) : RGB
+    RGB.new(value[1, 2].to_u8(16), value[3, 2].to_u8(16), value[5, 2].to_u8(16))
+  end
+
   def to_s(io)
     io << "rgb(" << r << "," << g << "," << b << ")"
   end
@@ -522,10 +527,11 @@ class Manifest
   # drew none, nil while the panel is not up). See `#ground_manifest`.
   getter grounds : Array(String)
   getter bind_paints : String?
-  # Plan 1857 G3: the contrast floor's ratio (nil when off) and the ink it
-  # keeps readable. See `#ground_manifest`.
-  getter ground_floor : Float64?
-  getter ground_ink : RGB?
+  # Plan 1857 TEXT-ADAPT: the Text contrast ratio text over grounds was
+  # drawn under (nil when off), and each line drawn in a changed color.
+  # See `App#text_adapt_manifest`.
+  getter text_adapt : Float64?
+  getter adapted : Array(String)
   # The shader editor (plan 186 slice 10): see `#shader_editor_manifest`.
   # `""` for the name and `"closed"` for compiled while it is not open.
   getter shader_editor_name : String
@@ -1145,8 +1151,8 @@ class Manifest
     @bindings = dec.try(&.["bindings"]?).try(&.as_h.transform_values(&.as_s)) || {} of String => String
     @grounds = dec.try(&.["grounds"]?).try(&.as_a.map(&.as_s)) || [] of String
     @bind_paints = dec.try(&.["bind_paints"]?).try(&.as_s?)
-    @ground_floor = dec.try(&.["ground_floor"]?).try { |v| v.raw.nil? ? nil : v.as_f }
-    @ground_ink = dec.try(&.["ground_ink"]?).try { |v| RGB.from_json_array(v) }
+    @text_adapt = dec.try(&.["text_adapt"]?).try { |v| v.raw.nil? ? nil : v.as_f }
+    @adapted = dec.try(&.["adapted"]?).try(&.as_a.map(&.as_s)) || [] of String
     se = dec.try(&.["shader_editor"]?).try { |v| v.raw.nil? ? nil : v }
     @shader_editor_name = se.try(&.["name"]?).try(&.as_s?) || ""
     @shader_compiled = se.try(&.["compiled"]?).try(&.as_s?) || "closed"
@@ -1552,11 +1558,16 @@ class Rules
   getter checked = 0
 
   # The WCAG contrast ratio between two sRGB colours, as `guard.py`
-  # (REVIEW 2047) and `Ground.floored`'s GLSL compute it.
+  # (REVIEW 2047) and `TextAdapt` compute it.
   def self.contrast(a : RGB, b : RGB) : Float64
     la = luminance(a)
     lb = luminance(b)
     (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
+  end
+
+  # The same ratio between two luminances in linear light.
+  def self.luminance_contrast(a : Float64, b : Float64) : Float64
+    (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
   end
 
   def self.luminance(c : RGB) : Float64
@@ -4271,51 +4282,72 @@ class Rules
         check "grounds: expected none, got #{@manifest.grounds.inspect}" do
           parts[1]? == "none" && @manifest.grounds.empty?
         end
-      when "ground_floor"
-        # `ground_floor <ratio>` or `ground_floor off` -- the contrast floor
-        # this frame drew its grounds under (plan 1857 G3).
-        floor_got = @manifest.ground_floor.try(&.to_s) || "off"
-        floor_want = parts[1]? || ""
-        check "ground_floor: expected #{floor_want}, got #{floor_got}" do
-          floor_want == "off" ? @manifest.ground_floor.nil? : @manifest.ground_floor == floor_want.to_f?
+      when "text_adapt"
+        # `text_adapt <ratio>` or `text_adapt off` -- the Text contrast
+        # setting text over grounds was drawn under (plan 1857 TEXT-ADAPT),
+        # off also under the `text-adapt-off` step.
+        ta_got = @manifest.text_adapt.try(&.to_s) || "off"
+        ta_want = parts[1]? || ""
+        check "text_adapt: expected #{ta_want}, got #{ta_got}" do
+          ta_want == "off" ? @manifest.text_adapt.nil? : @manifest.text_adapt == ta_want.to_f?
         end
-      when "ground_contrast"
-        # `ground_contrast <region> >=<ratio>` or `<<ratio>` -- the median
-        # pixel of `region`'s ground keeps (or, the absence control, does
-        # not keep) that WCAG contrast ratio against the manifest's
-        # `ground_ink` (plan 1857 G3: "I can read the help text"). The
-        # median, because the text's own pixels are over the ground too,
-        # and they are a minority of it. `>=` allows 0.05 below the ratio
-        # for the 8-bit rounding of a pixel the floor lifted exactly to it.
-        gc_region = parts[1]? || ""
-        gc_want = parts[2]? || ""
-        gc_rect = @manifest.grounds.map(&.split).find { |g| g.size == 6 && g[0] == gc_region }
-        gc_ink = @manifest.ground_ink
-        check "ground_contrast #{gc_region}: no ground drawn there, or no ground_ink" do
-          !gc_rect.nil? && !gc_ink.nil?
-        end
-        if (gc_found = gc_rect) && (gc_rgb = gc_ink)
-          ratios = [] of Float64
-          gx, gy, gw, gh = gc_found[2].to_i, gc_found[3].to_i, gc_found[4].to_i, gc_found[5].to_i
-          gy.upto(gy + gh - 1) do |py|
-            gx.upto(gx + gw - 1) do |px|
-              ratios << Rules.contrast(@frame.at(px, py), gc_rgb) if @frame.in_bounds?(px, py)
+      when "adapted", "adapted_contrast", "adapted_step", "adapted_quieter"
+        # About the lines of text this frame drew in a changed color over
+        # `region`'s ground (the manifest's `adapted`, plan 1857 TEXT-ADAPT):
+        # `adapted <region> >0` -- at least one line changed; `none`, none.
+        # `adapted_contrast <region> >=<ratio>` -- the changed lines keep,
+        #   against the average ground behind each, the contrast their ink
+        #   has on the plain page, capped at <ratio>: the median line in
+        #   full (0.05 allowed for 8-bit rounding), and every line to within
+        #   1.5:1 of its own, which is how far the step between neighbors
+        #   (Paul, 1.5:1) may hold a line back near a sharp change.
+        # `adapted_step <region> <=<step>` -- lines that started in the same
+        #   ink, one after another down the pane, differ by at most <step>.
+        # `adapted_quieter <region>` -- a done task's line (base03) never
+        #   reads stronger against its ground than the body line (base05)
+        #   next to it.
+        ad_region = parts[1]? || ""
+        ad_lines = @manifest.adapted.map(&.split).select { |a| a.size == 8 && a[0] == ad_region }
+        ad_lines.sort_by! { |a| a[2].to_i }
+        ad_want = parts[2]? || ""
+        case parts[0]
+        when "adapted"
+          check "adapted #{ad_region}: expected #{ad_want}, got #{ad_lines.size} line(s)" do
+            ad_want == "none" ? ad_lines.empty? : !ad_lines.empty?
+          end
+        when "adapted_contrast"
+          ad_cap = ad_want.lchop(">=").to_f? || 0.0
+          ad_scores = ad_lines.map do |a|
+            ad_need = {ad_cap, Rules.contrast(RGB.hex(a[5]), RGB.new(245, 245, 245))}.min
+            Rules.luminance_contrast(Rules.luminance(RGB.hex(a[6])), a[7].to_f) / ad_need
+          end
+          ad_median = ad_scores.sort[ad_scores.size // 2]? || 0.0
+          ad_bad = ad_lines.zip(ad_scores).select { |(_, s)| s < 1.0 / 1.5 - 0.02 }
+          check "adapted_contrast #{ad_region}: the median line keeps #{(ad_median * 100).round}% of its target, want 100%" do
+            !ad_lines.empty? && ad_median >= 0.99
+          end
+          check "adapted_contrast #{ad_region}: #{ad_bad.size} line(s) more than a step under their target: #{ad_bad.first(3).map(&.[0].join(' '))}" do
+            ad_bad.empty?
+          end
+        when "adapted_step"
+          ad_step = ad_want.lchop("<=").to_f? || 0.0
+          ad_worst = 1.0
+          ad_lines.group_by { |a| a[5] }.each_value do |same|
+            same.each_cons_pair do |a, b|
+              ad_worst = {ad_worst, Rules.luminance_contrast(Rules.luminance(RGB.hex(a[6])), Rules.luminance(RGB.hex(b[6])))}.max
             end
           end
-          ratios.sort!
-          median = ratios.empty? ? 0.0 : ratios[ratios.size // 2]
-          if gc_want.starts_with?(">=")
-            gc_ratio = gc_want[2..].to_f
-            check "ground_contrast #{gc_region}: median #{median.round(2)}:1 against ink #{gc_rgb}, want >= #{gc_ratio}" do
-              median >= gc_ratio - 0.05
-            end
-          elsif gc_want.starts_with?("<")
-            gc_ratio = gc_want[1..].to_f
-            check "ground_contrast #{gc_region}: median #{median.round(2)}:1 against ink #{gc_rgb}, want < #{gc_ratio}" do
-              median < gc_ratio
-            end
-          else
-            check "ground_contrast #{gc_region}: #{gc_want.inspect} is not >=<ratio> or <<ratio>" { false }
+          check "adapted_step #{ad_region}: the widest step between lines is #{ad_worst.round(3)}:1, want <= #{ad_step}" do
+            !ad_lines.empty? && ad_worst <= ad_step + 0.02
+          end
+        else
+          ad_loud = ad_lines.select(&.[5].==("#828282")).select do |m|
+            body = ad_lines.select(&.[5].==("#505050")).min_by? { |b| (b[2].to_i - m[2].to_i).abs }
+            body && Rules.luminance_contrast(Rules.luminance(RGB.hex(m[6])), m[7].to_f) >
+              Rules.luminance_contrast(Rules.luminance(RGB.hex(body[6])), body[7].to_f) + 0.01
+          end
+          check "adapted_quieter #{ad_region}: #{ad_loud.size} done line(s) read stronger than the body line beside them" do
+            ad_loud.empty?
           end
         end
       when "bind_paints"
@@ -4326,7 +4358,7 @@ class Rules
         check "bind_paints: expected #{paints_want.inspect}, got #{@manifest.bind_paints.inspect}" do
           @manifest.bind_paints == paints_want
         end
-      when "same_as", "same_as_outside_grounds"
+      when "same_as", "same_as_outside_grounds", "same_as_outside_adapted"
         # `same_as <scenario>` -- this frame is that scenario's golden at
         # every pixel. `same_as_outside_grounds <scenario>` -- at every
         # pixel outside the grounds this frame drew (the manifest's
@@ -4336,6 +4368,10 @@ class Rules
         # binding", and "every pixel outside a grounded pane is
         # unchanged". The harness decodes the other golden beside this
         # frame (harness.sh, `same-as-<scenario>.ppm`).
+        # `same_as_outside_adapted <scenario>` -- the same, outside the
+        # boxes of the lines this frame drew in a changed color (the
+        # manifest's `adapted`; plan 1857 TEXT-ADAPT): the ground is drawn
+        # as it was, and only text changed.
         same_other = parts[1]? || ""
         same_path = File.join(ENV["RENDER_SAME_AS_DIR"]? || "", "same-as-#{same_other}.ppm")
         same_ref = File.exists?(same_path) ? Frame.load_ppm(same_path) : nil
@@ -4350,6 +4386,15 @@ class Rules
               same_rects << {gp[2].to_i, gp[3].to_i, gp[4].to_i, gp[5].to_i} if gp.size == 6
             end
             check "same_as_outside_grounds #{same_other}: this frame drew no ground" do
+              !same_rects.empty?
+            end
+          end
+          if parts[0] == "same_as_outside_adapted"
+            @manifest.adapted.each do |a|
+              ap = a.split
+              same_rects << {ap[1].to_i, ap[2].to_i, ap[3].to_i, ap[4].to_i} if ap.size == 8
+            end
+            check "same_as_outside_adapted #{same_other}: this frame changed no line" do
               !same_rects.empty?
             end
           end
@@ -4370,11 +4415,16 @@ class Rules
               end
             end
           end
-          check "#{parts[0]} #{same_other}: #{same_out} pixel(s) differ outside the grounds" do
+          check "#{parts[0]} #{same_other}: #{same_out} pixel(s) differ outside the #{parts[0] == "same_as_outside_adapted" ? "changed lines" : "grounds"}" do
             same_out == 0
           end
           if parts[0] == "same_as_outside_grounds"
             check "same_as_outside_grounds #{same_other}: no pixel differs inside the grounds, so none painted" do
+              same_in > 0
+            end
+          end
+          if parts[0] == "same_as_outside_adapted"
+            check "same_as_outside_adapted #{same_other}: no pixel differs inside the changed lines" do
               same_in > 0
             end
           end

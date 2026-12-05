@@ -4470,6 +4470,7 @@ module Burl
       # so callers keep the integer pixels the layout math is written in.
       private def draw_text(text : String, x : Int32, y : Int32, size : Int32, color : Raylib::Color,
                             face : Fonts::Face = Fonts::Face::Regular) : Nil
+        color = adapted_ink(text, x.to_f32, y, size, color, face)
         @faces.draw(text, x.to_f32, y, size, color, face)
       end
 
@@ -4483,6 +4484,7 @@ module Burl
       # discipline it follows.
       private def draw_text_at(text : String, x : Float32, y : Int32, size : Int32, color : Raylib::Color,
                                face : Fonts::Face = Fonts::Face::Regular) : Nil
+        color = adapted_ink(text, x, y, size, color, face)
         @faces.draw(text, x, y, size, color, face)
       end
 

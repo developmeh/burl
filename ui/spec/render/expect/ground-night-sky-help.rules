@@ -1,11 +1,13 @@
-# Plan 1857 G3, REVIEW 2047 item 3: night-sky, a deliberately dark ground, on the help panel with the
-# contrast floor on. The help text is readable: the ground's median pixel keeps 4.5:1 against the ink
-# (frame ground-guard-dark.png, right half).
+# Plan 1857 TEXT-ADAPT (Paul, 2026-12-05): night-sky, a deliberately dark ground, on the help panel. The
+# sky is drawn exactly as its shader wrote it, and the help text changes color instead: each line keeps
+# 4.5:1 against the average of the sky behind it, and lines differ from their neighbors by at most 1.5:1.
 mode Help
 ground panel.help night-sky 361 201 558 378
 edge_look panel.help.border straight
-ground_floor 4.5
-ground_contrast panel.help >=4.5
+text_adapt 4.5
+adapted panel.help >0
+adapted_contrast panel.help >=4.5
+adapted_step panel.help <=1.5
 forced_repaints >0
-# The floor moved pixels inside the ground and none outside it, against the same frame with the floor off.
-same_as_outside_grounds ground-night-sky-help-nofloor
+# Only text changed: every pixel outside the changed lines is the text-off frame's.
+same_as_outside_adapted ground-night-sky-help-text-off

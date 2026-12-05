@@ -1,0 +1,11 @@
+# Plan 1857 TEXT-ADAPT, frame text-adapt-lines-grounds.png (left): night-sky on the page under a todo
+# list. The sky is drawn as its shader wrote it; every line goes light, keeps its own contrast (body at
+# 4.5:1, done tasks lower) against the sky behind it, and steps at most 1.5:1 from its neighbors.
+mode Tree
+ground body night-sky 380 0 680 780
+text_adapt 4.5
+adapted body >0
+adapted_contrast body >=4.5
+adapted_step body <=1.5
+adapted_quieter body
+same_as_outside_adapted ground-text-night-sky-off

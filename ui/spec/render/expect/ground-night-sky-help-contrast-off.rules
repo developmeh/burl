@@ -1,9 +1,8 @@
-# Plan 1857 G4 AC: "I set Off and see night-sky dark under the help text again." Text contrast set to
-# Off in Settings draws the help panel's night-sky exactly as ground-night-sky-help-nofloor, where the
-# floor is switched off by the harness instead.
+# Plan 1857 G4, then TEXT-ADAPT: Text contrast set to Off in Settings leaves the help text in its own
+# colors over night-sky, exactly as ground-night-sky-help-text-off, where the harness turns it off instead.
 mode Help
 setting ground_contrast off
 ground panel.help night-sky 361 201 558 378
-ground_floor off
-ground_contrast panel.help <4.5
-same_as ground-night-sky-help-nofloor
+text_adapt off
+adapted panel.help none
+same_as ground-night-sky-help-text-off

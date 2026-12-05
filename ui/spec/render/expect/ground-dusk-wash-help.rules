@@ -6,7 +6,8 @@ edge_look panel.help.border straight
 forced_repaints 0
 # Every pixel outside the ground is ground-none's, and some inside differ (plan 1857 G2 AC).
 same_as_outside_grounds ground-none
-# Plan 1857 G3 AC: the contrast floor is on and moves no pixel of a pale ground; this frame is the
-# floor-off frame byte for byte.
-ground_floor 4.5
-same_as ground-dusk-wash-help-nofloor
+# Plan 1857 TEXT-ADAPT: Text contrast is on, and no help line over this pale ground needs to change, so
+# the frame is the text-off frame byte for byte.
+text_adapt 4.5
+adapted panel.help none
+same_as ground-dusk-wash-help-text-off

@@ -1,4 +1,5 @@
-# Plan 1857 G3: ground-cloud-meadow-tree with the contrast floor off. ground-cloud-meadow-tree equals it byte for byte.
+# Plan 1857 TEXT-ADAPT: ground-cloud-meadow-tree with text keeping its own colors (text-adapt-off).
+# ground-cloud-meadow-tree equals it byte for byte.
 mode Help
 ground tree cloud-meadow 0 0 380 780
 ground body cloud-meadow 380 0 680 780
@@ -8,4 +9,4 @@ covered_by_design tree panel.help 1
 covered_by_design body panel.help 1
 # Every pixel outside the ground is ground-none's, and some inside differ (plan 1857 G2 AC).
 same_as_outside_grounds ground-none
-ground_floor off
+text_adapt off

@@ -1269,13 +1269,14 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
     # directory — 1MB per scenario of nothing anyone would look at.
     ppm="$scenario_tmp/$name.ppm"
     clean magick "$actual" "$ppm"
-    # `same_as <scenario>` and `same_as_outside_grounds <scenario>` compare
+    # `same_as <scenario>`, `same_as_outside_grounds` and
+    # `same_as_outside_adapted` compare
     # this frame with another scenario's golden (plan 1857 G2), so that
     # golden is decoded beside it, as `same-as-<scenario>.ppm`. A name
     # that is not a scenario's shape, or has no golden, is left undecoded,
     # and the rule fails saying so.
     if [ -f "${EXPECT_DIR:-}/$name.rules" ]; then
-      for other in $(awk '$1 == "same_as" || $1 == "same_as_outside_grounds" { print $2 }' "${EXPECT_DIR}/$name.rules"); do
+      for other in $(awk '$1 == "same_as" || $1 == "same_as_outside_grounds" || $1 == "same_as_outside_adapted" { print $2 }' "${EXPECT_DIR}/$name.rules"); do
         case "$other" in *[!a-z0-9-]*) continue ;; esac
         if [ -f "$GOLDEN_DIR/$other.png" ]; then
           clean magick "$GOLDEN_DIR/$other.png" "$scenario_tmp/same-as-$other.ppm"
