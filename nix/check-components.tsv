@@ -155,4 +155,4 @@ plantuml-box-control	plantuml
 burl-router-mac-agent	dist
 burl-install-macos-app	ui
 burl-install-router-linux	ui
-burl-router-desktop	ui
+burl-desktop-entries	ui

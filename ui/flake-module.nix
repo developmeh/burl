@@ -1274,20 +1274,32 @@
           # wrapper rather than to the unwrapped binary.
           ln -s burl-ui $out/bin/burl
 
-          # `@exec@` is substituted rather than left as a bare command
-          # name so the entry works from a profile that is not on PATH --
-          # a .desktop launched by a file manager does not necessarily
-          # inherit the interactive shell's environment.
+          # `@exec@` becomes the bare command name, never `$out/bin/burl`
+          # (plan 282, BUG DESKTOPPIN). A menu reads this entry once and
+          # keeps it, and a profile upgrade is a symlink swap it does not
+          # see, so an entry naming this build kept launching it after
+          # the profile moved on: 1.77.1 opened a notebook 1.80.2 had
+          # upgraded (2026-12-04). A bare name is looked up on PATH at
+          # launch, so it runs whatever the profile holds then.
+          #
+          # PATH has the profile wherever a menu can see this entry: the
+          # entry reaches a menu through `<profile>/share` on
+          # XDG_DATA_DIRS, and nix's own nix.sh and nix-daemon.sh export
+          # that and `<profile>/bin` on PATH together (read off nix
+          # 2.34.8); NixOS's session does the same for every profile
+          # (measured on a Budgie panel, 2026-12-05). TryExec is bare too,
+          # so a session without burl on PATH hides the entry rather than
+          # showing one that cannot start.
           install -Dm644 assets/burl.desktop $out/share/applications/burl.desktop
           substituteInPlace $out/share/applications/burl.desktop \
-            --subst-var-by exec "$out/bin/burl"
+            --subst-var-by exec burl
 
           # The router window's launcher (v1.77.1): "burl router" in the menu, with burl's icon. Autostart is
           # the systemd user unit's job (nix/router-unit), not an XDG autostart entry, so this entry only
-          # opens the window.
+          # opens the window. A bare name for the same reason as burl's, above.
           install -Dm644 assets/burl-router.desktop $out/share/applications/burl-router.desktop
           substituteInPlace $out/share/applications/burl-router.desktop \
-            --subst-var-by exec "$out/bin/burl-router"
+            --subst-var-by exec burl-router
 
           # Scalable is what a modern menu actually reads; the raster
           # sizes are the fallback for anything that still asks hicolor
@@ -2797,9 +2809,9 @@
                 ${./register-desktop.sh} > $out/bin/burl-register-desktop
             chmod 755 $out/bin/burl-register-desktop
             install -Dm644 ${./assets/burl.desktop} $out/share/applications/burl.desktop
-            sed -i "s|@exec@|$out/bin/burl|g" $out/share/applications/burl.desktop
+            sed -i "s|@exec@|burl|g" $out/share/applications/burl.desktop
             install -Dm644 ${./assets/burl-router.desktop} $out/share/applications/burl-router.desktop
-            sed -i "s|@exec@|$out/bin/burl-router|g" $out/share/applications/burl-router.desktop
+            sed -i "s|@exec@|burl-router|g" $out/share/applications/burl-router.desktop
             install -Dm644 ${./assets/burl-mime.xml} $out/share/mime/packages/burl.xml
             printf '#!/bin/sh\nexit 0\n' > $out/bin/burl-ui
             chmod 755 $out/bin/burl-ui
@@ -2869,22 +2881,34 @@
           touch $out
         '';
 
-        # The router window's desktop entry, in the real package (v1.77.1): there, valid, naming burl-router
-        # in this output and an icon this output ships, and `nix run .#burl-router` runs the same binary.
-        burl-router-desktop = pkgs.runCommand "burl-router-desktop" {
+        # The package's two desktop entries, burl's and the router window's (v1.77.1). Both run a bare
+        # command name, never a store path (plan 282, BUG DESKTOPPIN): a menu keeps the entry it read, so
+        # an entry naming this build launches this build after the profile has been upgraded past it.
+        # Each entry is valid, its program is in this output, and its icon ships here; the router's
+        # claims no file type, and `nix run .#burl-router` runs the router binary.
+        burl-desktop-entries = pkgs.runCommand "burl-desktop-entries" {
           nativeBuildInputs = [ pkgs.desktop-file-utils ];
         } ''
           fail() { echo "FAIL: $*"; exit 1; }
           p=${config.packages.burl-ui}
+          for pair in burl.desktop:burl burl-router.desktop:burl-router; do
+            f=''${pair%%:*} prog=''${pair#*:}
+            e=$p/share/applications/$f
+            [ -f $e ] || fail "burl-ui has no share/applications/$f"
+            desktop-file-validate $e || fail "desktop-file-validate rejects $f"
+            ! grep -q '${builtins.storeDir}' $e || fail "$f names a store path: $(grep '${builtins.storeDir}' $e)"
+            want_exec="Exec=$prog"
+            [ $f = burl.desktop ] && want_exec="Exec=$prog %u"
+            grep -qx "$want_exec" $e || fail "$f: $(grep '^Exec=' $e), want $want_exec"
+            grep -qx "TryExec=$prog" $e || fail "$f: $(grep '^TryExec=' $e), want TryExec=$prog"
+            [ -x $p/bin/$prog ] || fail "$f runs $prog, which the package does not have"
+            icon=$(sed -n 's/^Icon=//p' $e)
+            [ -f $p/share/icons/hicolor/scalable/apps/$icon.svg ] || fail "$f's icon $icon is not in the package"
+            echo "PASS $f: $want_exec, TryExec=$prog, valid"
+          done
           e=$p/share/applications/burl-router.desktop
-          [ -f $e ] || fail "burl-ui has no share/applications/burl-router.desktop"
-          desktop-file-validate $e || fail "desktop-file-validate rejects the entry"
-          grep -qx "Name=burl router" $e || fail "the entry is not named burl router"
-          grep -qx "Exec=$p/bin/burl-router" $e || fail "Exec reads $(grep '^Exec=' $e), want $p/bin/burl-router"
-          [ -x $p/bin/burl-router ] || fail "the Exec names a program the package does not have"
+          grep -qx "Name=burl router" $e || fail "the router's entry is not named burl router"
           ! grep -q '^MimeType=' $e || fail "the router's entry claims a file type"
-          icon=$(sed -n 's/^Icon=//p' $e)
-          [ -f $p/share/icons/hicolor/scalable/apps/$icon.svg ] || fail "the entry's icon $icon is not in the package"
           [ "${config.apps.burl-router.program}" = "$p/bin/burl-router" ] || fail "apps.burl-router runs ${config.apps.burl-router.program}"
           touch $out
         '';

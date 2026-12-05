@@ -57,11 +57,13 @@
 #
 # ## The launcher points at the PROFILE, never at a build (Open, 2026-09-26)
 #
-# The flake substitutes `Exec=` with the build's own store path, and this
-# script used to copy that line as it stood. So the launcher in
+# The flake used to substitute `Exec=` with the build's own store path,
+# and this script copied that line as it stood. So the launcher in
 # `XDG_DATA_HOME` named the build that registered it, and after
 # `nix profile upgrade` the menu kept launching the OLD version until
-# somebody re-ran this. Paul hit it on his laptop.
+# somebody re-ran this. Paul hit it on his laptop. The package's own
+# entry now names a bare `burl` (plan 282, BUG DESKTOPPIN), and only
+# the program's name is read from it below.
 #
 # Paul's ruling: `Exec=` and `TryExec=` are rewritten to the directory this
 # script was INVOKED from, which is the profile's `bin/` when it was found
