@@ -1,9 +1,0 @@
-# Plan 1591 slice 2: a state diagram stays code until `dot` is packaged
-# (REVIEW 1592 B), and the band's first row names it: "not drawn: burl
-# does not draw a state diagram yet", with no line, since no one line is
-# at fault (REVIEW 1592 C).
-rows 6
-selected 2
-mode Tree
-row 2 title Examples
-body_drawn plantuml\nnot drawn: burl does not draw a state diagram yet\n[*] --> Idle\nIdle --> Busy : work\n\nafter the fence

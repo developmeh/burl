@@ -14,6 +14,13 @@ require "../src/burl_ui/sticky_main"
 # a spec drives the real child rather than a stand-in. Before `spec`, whose
 # CLI would refuse the flag.
 require "../src/burl_ui/svg_child"
+require "../src/burl_ui/puml_dot"
+# Plan 1591 slice 4: a spec hands the child a stand-in `dot` (one that
+# never exits) through the environment the child inherits. Read only
+# here, in the spec binary; burl-ui itself never looks `dot` up this way.
+if (stand_in = ENV["BURL_SPEC_PUML_DOT"]?) && ARGV.first? == Burl::UI::SvgChild::FLAG
+  Burl::UI::PumlDot.override = stand_in
+end
 Burl::UI::SvgChild.serve_if_asked!(ARGV)
 require "spec"
 require "file_utils"

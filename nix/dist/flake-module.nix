@@ -61,6 +61,10 @@
       });
       gcPortable = tls pkgs.boehmgc;
       hunspellPortable = tls pkgs.hunspell;
+      # Graphviz for state and C4 fences (plan 1591 slice 4): the same
+      # 15.1.0 the shard is pinned to, and stock libgvc carries the same
+      # GLIBC_ABI_GNU2_TLS marker (measured 2026-12-05).
+      graphvizPortable = tls pkgs.graphviz;
 
       # nixpkgs' glfw bakes an absolute /nix/store path into every dlopen
       # (GLX, EGL, GL, Vulkan through `env`; Wayland, xkbcommon and
@@ -128,6 +132,15 @@
         done
         h=$(ldd $ui | awk '/libhunspell/{print $1}')
         [ -n "$h" ] || { echo "dist: burl-ui NEEDS no libhunspell"; exit 1; }
+        # Graphviz `dot` for state and C4 fences (plan 1591 slice 4; Paul,
+        # REVIEW 2205: "Ship it in all three"). burl-ui runs the `dot`
+        # beside it (`PumlDot`). Only what `dot -Tsvg` loads ships: the
+        # binary and the libraries it NEEDS here, and below, after the
+        # RPATH pass, its two plugins.
+        gv=${graphvizPortable}
+        cp -L $gv/bin/dot $out/libexec/burl/dot
+        chmod u+w $out/libexec/burl/dot
+        collect $gv/bin/dot
 
         for l in $out_lib/*; do patchelf --set-rpath '$ORIGIN' "$l"; done
         # Fix 4: every Mesa distro ships libGL.so.1, while libOpenGL.so.0
@@ -140,6 +153,24 @@
         # (measured), and ncursesw alone pulls the floor to GLIBC_2.42.
         patchelf --remove-needed libncursesw.so.6 $out_lib/$h
         rm -f $out_lib/libncursesw.so.6
+        # dot's plugins: `core` writes the SVG and `dot_layout` lays it out,
+        # and every SVG burl's fixtures need came out byte for byte the same
+        # with only these two (measured 2026-12-05, 432 of 432). libgvc
+        # looks for them in `graphviz/` beside itself. Here, not in
+        # $out_lib, so the RPATH pass above never meets a directory.
+        # `config8` is written by the store's dot, before any of this is
+        # patched away from the store, and lists exactly these two.
+        mkdir $out_lib/graphviz
+        for p in core dot_layout; do
+          cp -L $gv/lib/graphviz/libgvplugin_$p.so.8 $out_lib/graphviz/
+        done
+        chmod -R u+w $out_lib/graphviz
+        GVBINDIR=$out_lib/graphviz $gv/bin/dot -c
+        for p in core dot_layout; do
+          grep -q "libgvplugin_$p.so.8" $out_lib/graphviz/config8 \
+            || { echo "dist: dot -c wrote no $p plugin into config8"; cat $out_lib/graphviz/config8; exit 1; }
+        done
+        for p in $out_lib/graphviz/*.so.*; do patchelf --set-rpath '$ORIGIN/..' "$p"; done
         for b in $out/libexec/burl/*; do
           patchelf --set-interpreter /lib64/ld-linux-x86-64.so.2 \
             --set-rpath '$ORIGIN/../../lib/burl' "$b"
@@ -190,6 +221,19 @@
         chmod -R u+w $out
         # Fix 5.
         bash ${./gate.sh} ${toString glibcFloorMinor} $out/libexec/burl $out_lib
+
+        # The shipped dot runs from the tree alone: through a loader named
+        # here, since its interpreter is now the host's, it resolves no
+        # Graphviz library from the store, finds its plugins beside
+        # libgvc, and draws a two-node graph.
+        ld=${pkgs.glibc}/lib/ld-linux-x86-64.so.2
+        if $ld --list $out/libexec/burl/dot | grep -E '/nix/store/[^ ]*-graphviz'; then
+          echo "dist: the shipped dot still loads the store's Graphviz"; exit 1
+        fi
+        echo 'digraph g { a -> b }' | $ld $out/libexec/burl/dot -Tsvg > $TMPDIR/dot-smoke.svg \
+          || { echo "dist: the shipped dot did not run"; exit 1; }
+        [ "$(grep -c 'class="node"' $TMPDIR/dot-smoke.svg)" = 2 ] \
+          || { echo "dist: the shipped dot drew no two-node graph"; cat $TMPDIR/dot-smoke.svg; exit 1; }
       '';
 
       # ---- macOS (plan 282; Paul, 2026-10-14) -------------------------

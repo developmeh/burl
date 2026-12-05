@@ -543,6 +543,25 @@ describe "the dot bridge (12 S2, T9)" do
     ex.construct.should eq("a description diagram, in a build with no pinned Graphviz dot")
   end
 
+  # A shipped burl whose dot was removed, or a pin naming a store path
+  # the host lacks: refused, never raised (plan 1591 slice 4).
+  it "refuses a dot path that is not there, rather than raising" do
+    missing = "/nonexistent/burl-spec/dot"
+    ex = expect_raises(PlantUML::Render::Refused) { PlantUML::Description::Dot.run("digraph g {}", missing) }
+    ex.construct.should eq("a description diagram, with no Graphviz dot that runs at #{missing}")
+  end
+
+  it "refuses a dot path that is not executable" do
+    path = File.tempname("burl-spec-dot")
+    File.write(path, "not a program")
+    begin
+      ex = expect_raises(PlantUML::Render::Refused) { PlantUML::Description::Dot.run("digraph g {}", path) }
+      ex.construct.should eq("a description diagram, with no Graphviz dot that runs at #{path}")
+    ensure
+      File.delete(path)
+    end
+  end
+
   it "runs the dot the build pinned, not one on PATH" do
     PlantUML::Description::Dot::PINNED.should match(%r{\A/nix/store/[a-z0-9]{32}-graphviz-15\.1\.0/bin/dot\z})
   end

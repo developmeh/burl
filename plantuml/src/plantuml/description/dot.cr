@@ -248,7 +248,13 @@ module PlantUML::Description
     def self.run(text : String, dot : String = PINNED) : String
       raise Render::Refused.new("a description diagram, in a build with no pinned Graphviz dot") if dot.empty?
       svg, err = IO::Memory.new, IO::Memory.new
-      status = Process.run(dot, ["-Tsvg"], input: IO::Memory.new(text), output: svg, error: err)
+      begin
+        status = Process.run(dot, ["-Tsvg"], input: IO::Memory.new(text), output: svg, error: err)
+      rescue File::Error | IO::Error
+        # A dot path that is missing or will not run is refused like no
+        # dot at all, not raised out of the CLI.
+        raise Render::Refused.new("a description diagram, with no Graphviz dot that runs at #{dot}")
+      end
       unless status.success?
         first = err.to_s.lines.first?.try(&.strip) || ""
         how = if sig = status.exit_signal?

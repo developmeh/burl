@@ -1,0 +1,11 @@
+# Plan 1591 slice 4 (REVIEW 2205): a C4 Context fence drawn the same way,
+# with C4's own library from the shard's stdlib.
+#
+#   - `body_images plantuml:drawn` -- drawn and painted.
+#   - `body_image_size plantuml 174 305` -- the shard's own size for it.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+body_images plantuml:drawn
+body_image_size plantuml 174 305
