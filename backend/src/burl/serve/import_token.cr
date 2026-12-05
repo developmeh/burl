@@ -20,9 +20,9 @@ module Burl
     #
     # ## The first server-side state this serve has
     #
-    # `Gate#mint_session` is stateless on purpose -- its cookie is
-    # verified by recomputing an HMAC, so there is nothing stored to
-    # leak or clean up. That shape cannot be single-use: a token that
+    # A `Gate#mint_session` cookie is verified by recomputing an HMAC;
+    # the gate keeps only when each one was last seen, for its 8-hour
+    # idle limit. That shape cannot be single-use: a token that
     # verifies by recomputation answers the same way every time it is
     # presented. So this class holds a set of outstanding token ids, and
     # a token is good exactly while its id is in the set. `#spend?`
