@@ -1,0 +1,10 @@
+# Plan 1857 FORKDECOR: the fork of import-fork-preview, with a shader added in
+# the fork (edge-shader:drift, run while the fork is open). Home has no
+# decoration, so the fork has no base, and the shader comes home as added: the
+# preview draws the decoration head and its one row (frame
+# forkdecor-preview-fork-only.svg).
+mode MergePreview
+merge_preview_title Import from a fork
+merge_preview_decoration 1 decoration change: | drift added
+merge_preview second-root-note.burl 0 4 0
+conflicts_queued 0

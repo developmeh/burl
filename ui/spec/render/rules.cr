@@ -644,6 +644,7 @@ class Manifest
   getter merge_preview_attachments : String
   getter merge_preview_settings : String
   getter merge_preview_identity : String
+  getter merge_preview_decoration : String
   getter merge_preview_title : String
   getter merge_preview_fork : String
   getter merge_preview_outside : String
@@ -1200,6 +1201,7 @@ class Manifest
     @merge_preview_attachments = preview.try(&.["attachments"]?.try(&.as_s)) || ""
     @merge_preview_settings = preview.try(&.["settings"]?.try(&.as_s)) || ""
     @merge_preview_identity = preview.try(&.["identity"]?.try(&.as_s)) || ""
+    @merge_preview_decoration = preview.try(&.["decoration"]?.try(&.as_a.map(&.as_s).join(" | "))) || ""
     @merge_preview_lines = preview.try(&.["lines"]?.try(&.as_a.map(&.as_s))) || [] of String
     find = j["find"]?
     @find_query = find.try(&.["query"].as_s) || ""
@@ -6319,7 +6321,8 @@ class Rules
           @manifest.merge_preview_base == want
         end
       when "merge_preview_title", "merge_preview_fork", "merge_preview_outside", "merge_preview_linked",
-           "merge_preview_attachments", "merge_preview_settings", "merge_preview_identity"
+           "merge_preview_attachments", "merge_preview_settings", "merge_preview_identity",
+           "merge_preview_decoration"
         # `merge_preview_identity` is plan 412 F4a's link-statements line,
         # and with nothing after it asserts the panel draws none.
         # Plan 412 F2: the panel's title, and a fork's file line and the
@@ -6331,6 +6334,8 @@ class Rules
         # nothing after it asserts the panel draws none.
         # `merge_preview_settings` is the file-settings line (plan 285
         # SETTINGSCOUNT) as drawn, after fitting, the same way.
+        # `merge_preview_decoration` is plan 1857 FORKDECOR's head and rows,
+        # joined by " | ", and empty when the panel draws none.
         want = line.split(' ', 2)[1]? || ""
         got = case parts[0]
               when "merge_preview_title"       then @manifest.merge_preview_title
@@ -6339,6 +6344,7 @@ class Rules
               when "merge_preview_attachments" then @manifest.merge_preview_attachments
               when "merge_preview_settings"    then @manifest.merge_preview_settings
               when "merge_preview_identity"    then @manifest.merge_preview_identity
+              when "merge_preview_decoration"  then @manifest.merge_preview_decoration
               else                                  @manifest.merge_preview_linked
               end
         check "#{parts[0]}: expected #{want.inspect}, got #{got.inspect}" do

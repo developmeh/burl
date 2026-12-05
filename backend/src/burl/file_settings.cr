@@ -59,7 +59,7 @@ module Burl
     # guidance OFF for a file they received, and
     # `Guidance#cascade` then reports it present-but-disabled rather
     # than absent -- see `BlockedKind::Disabled`.
-    PORTABLE_KEYS = %w[font_size wrap_at tab_size theme ground_contrast guidance_enable changes_enable guidance_from_home fork_of home_ids]
+    PORTABLE_KEYS = %w[font_size wrap_at tab_size theme ground_contrast guidance_enable changes_enable guidance_from_home fork_of home_ids decor_base]
 
     # Portable keys that are NOT settings values (#525).
     #
@@ -99,7 +99,10 @@ module Burl
     # field backs it. `home_ids` (plan 1507, DROID-SCREENS) maps each note
     # a fork carries to its id at home, which the fork renumbers; the
     # phone's search by note id reads it (`Fork.home_ids`), and no
-    # `Settings` field backs it.
+    # `Settings` field backs it. `decor_base` (plan 1857 FORKDECOR) is the
+    # decoration a fork was written with, the base the drain home diffs its
+    # shaders and bindings against (`DecorDrain`); no `Settings` field
+    # backs it either.
     #
     # **The assertion is exhaustive AND disjoint by construction**, and
     # the second half is free: a key in both lists makes the
@@ -107,7 +110,7 @@ module Burl
     # for a key in neither. "Classified exactly once" comes out of the
     # same line. The instinct on a red will be to append to whichever
     # list clears it; that is what this paragraph is here to stop.
-    NON_SETTINGS_KEYS = %w[guidance_enable changes_enable guidance_from_home fork_of home_ids]
+    NON_SETTINGS_KEYS = %w[guidance_enable changes_enable guidance_from_home fork_of home_ids decor_base]
 
     # Keys a fork sets about ITSELF, which a drain never merges (ADR-0040
     # §6, burl-coordinator 2026-11-18). Only `Fork.write!` sets them, in
@@ -120,7 +123,26 @@ module Burl
     # `home_ids` would give home a map of its own ids to itself, stale the
     # moment either side renumbers (burl-coordinator, 2026-11-19).
     # A spec holds every key `Fork.write!` sets to this list.
-    COPY_LOCAL_KEYS = %w[fork_of guidance_from_home home_ids]
+    COPY_LOCAL_KEYS = %w[fork_of guidance_from_home home_ids decor_base]
+
+    # The decoration a fork was written with (plan 1857 FORKDECOR,
+    # `DecorDrain`). A fork carries it as `decor_base`, one of the keys
+    # above. Once a drain has consumed the fork, home keeps the state it
+    # consumed as `decor_base.<copy_id>`, one key per fork, which the next
+    # drain of that fork reads first. Copy-local like the others: a drain
+    # must neither carry the fork's home nor merge home's away. Paul chose
+    # settings over a new table (fork decoration review, item 5 A), so
+    # there is no format change; an older burl keeps the keys and reads
+    # nothing into them.
+    DECOR_BASE_PREFIX = "decor_base."
+
+    def self.copy_local?(key : String) : Bool
+      COPY_LOCAL_KEYS.includes?(key) || key.starts_with?(DECOR_BASE_PREFIX)
+    end
+
+    def self.decor_base_key(copy_id : String) : String
+      "#{DECOR_BASE_PREFIX}#{copy_id}"
+    end
 
     # How the import preview names each portable key (plan 285
     # SETTINGSCOUNT, REVIEW 1542). A key with no label here -- a newer
@@ -168,7 +190,9 @@ module Burl
     end
 
     def self.portable?(key : String) : Bool
-      PORTABLE_KEYS.includes?(key) || (key.starts_with?(REACH_PREFIX) && key.size > REACH_PREFIX.size)
+      PORTABLE_KEYS.includes?(key) ||
+        (key.starts_with?(REACH_PREFIX) && key.size > REACH_PREFIX.size) ||
+        (key.starts_with?(DECOR_BASE_PREFIX) && key.size > DECOR_BASE_PREFIX.size)
     end
 
     # A binding's own reach, one key per bound region (plan 1857 G5): a
@@ -317,7 +341,7 @@ module Burl
       carried = [] of String
       (base.keys + mine.keys + theirs.keys).uniq.sort!.each do |key|
         own = mine[key]?
-        won = COPY_LOCAL_KEYS.includes?(key) ? own : merge_key(base[key]?, own, theirs[key]?)
+        won = copy_local?(key) ? own : merge_key(base[key]?, own, theirs[key]?)
         rows[key] = won if won
         carried << key unless won.try(&.value) == own.try(&.value)
       end

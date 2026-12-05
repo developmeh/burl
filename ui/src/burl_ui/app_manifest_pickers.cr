@@ -96,48 +96,7 @@ module Burl
         if @mode == Mode::HeldForks
           held_forks_manifest(j)
         end
-        if report = @merge_preview
-          j.field "merge_preview" do
-            j.object do
-              j.field "source", @merge_preview_path.try { |p| File.basename(p) }
-              j.field "notes", report.notes.size
-              j.field "blocks", report.block_change_count
-              j.field "conflicts", report.conflict_count
-              # #376: the rows that say a reorder was declined, so a rule can
-              # check the fixture made one before the frame it photographs.
-              j.field "declined", report.blocks.count(&.kind.==("declined"))
-              j.field "base", base_line(report)
-              # Plan 412 F2: the panel's title, and a fork's two lines
-              # whole, or empty for any other drain.
-              j.field "title", merge_preview_title(report)
-              fork = report.fork
-              j.field "fork", fork ? fork_line(@merge_preview_path.try { |p| File.basename(p) } || "", fork) : ""
-              j.field "outside", fork ? fork_outside_line(fork.outside) : ""
-              j.field "linked", fork.try(&.linked_unidentified) ? FORK_LINKED_UNIDENTIFIED : ""
-              # ADR-0055: the count line as drawn, or empty when the panel
-              # draws none.
-              j.field "attachments", attachment_line(report) || ""
-              # Plan 285 SETTINGSCOUNT: the settings line as drawn, after
-              # fitting, or empty when the panel draws none.
-              j.field "settings", settings_line(report) || ""
-              # Plan 412 F4a: the link-statements line as drawn, or empty.
-              j.field "identity", report.identity_line || ""
-              # Each line's kind and text as the rows list draws them, notes
-              # first, before the panel cuts them to width, so a rule can name
-              # a table row's lines by cell (plan 1009, TABLE-RESOLVE, R1) or a
-              # note row's kind (plan 280, "restyled").
-              j.field "lines" do
-                j.array do
-                  report.notes.each { |change| j.string "#{change.kind}  #{change.title}" }
-                  report.blocks.each { |change| j.string "#{change.kind}  #{merge_preview_block_text(change)}" }
-                  report.identity_links.each { |link| j.string "link  #{link.name}: #{link.row_text}" }
-                  report.identity_revocations.each { |revocation| j.string "revoked  #{revocation.row_text}" }
-                  report.identity_kept.each { |kept| j.string "kept  #{kept.row_text}" }
-                end
-              end
-            end
-          end
-        end
+        merge_preview_manifest(j)
         j.field "link_picker" do
           j.object do
             j.field "open", link_picker_open?
@@ -170,6 +129,55 @@ module Burl
               j.array do
                 @link_picker_results.rows.each_with_index do |row, i|
                   j.number(i) if row.archived
+                end
+              end
+            end
+          end
+        end
+      end
+
+      # The merge preview's section of the manifest, split out of
+      # `#manifest_pickers` to keep it under the shape gate's def length.
+      private def merge_preview_manifest(j : JSON::Builder) : Nil
+        if report = @merge_preview
+          j.field "merge_preview" do
+            j.object do
+              j.field "source", @merge_preview_path.try { |p| File.basename(p) }
+              j.field "notes", report.notes.size
+              j.field "blocks", report.block_change_count
+              j.field "conflicts", report.conflict_count
+              # #376: the rows that say a reorder was declined, so a rule can
+              # check the fixture made one before the frame it photographs.
+              j.field "declined", report.blocks.count(&.kind.==("declined"))
+              j.field "base", base_line(report)
+              # Plan 412 F2: the panel's title, and a fork's two lines
+              # whole, or empty for any other drain.
+              j.field "title", merge_preview_title(report)
+              fork = report.fork
+              j.field "fork", fork ? fork_line(@merge_preview_path.try { |p| File.basename(p) } || "", fork) : ""
+              j.field "outside", fork ? fork_outside_line(fork.outside) : ""
+              j.field "linked", fork.try(&.linked_unidentified) ? FORK_LINKED_UNIDENTIFIED : ""
+              # ADR-0055: the count line as drawn, or empty when the panel
+              # draws none.
+              j.field "attachments", attachment_line(report) || ""
+              # Plan 285 SETTINGSCOUNT: the settings line as drawn, after
+              # fitting, or empty when the panel draws none.
+              j.field "settings", settings_line(report) || ""
+              # Plan 1857 FORKDECOR: the decoration head and its rows, as drawn.
+              j.field "decoration" { j.array { ([report.decoration_line].compact + report.decoration).each { |l| j.string l } } }
+              # Plan 412 F4a: the link-statements line as drawn, or empty.
+              j.field "identity", report.identity_line || ""
+              # Each line's kind and text as the rows list draws them, notes
+              # first, before the panel cuts them to width, so a rule can name
+              # a table row's lines by cell (plan 1009, TABLE-RESOLVE, R1) or a
+              # note row's kind (plan 280, "restyled").
+              j.field "lines" do
+                j.array do
+                  report.notes.each { |change| j.string "#{change.kind}  #{change.title}" }
+                  report.blocks.each { |change| j.string "#{change.kind}  #{merge_preview_block_text(change)}" }
+                  report.identity_links.each { |link| j.string "link  #{link.name}: #{link.row_text}" }
+                  report.identity_revocations.each { |revocation| j.string "revoked  #{revocation.row_text}" }
+                  report.identity_kept.each { |kept| j.string "kept  #{kept.row_text}" }
                 end
               end
             end

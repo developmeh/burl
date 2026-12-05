@@ -57,6 +57,9 @@ module Burl
       MERGE_PREVIEW_TITLE_H  =  26
       MERGE_PREVIEW_LINE_H   =  18
       MERGE_PREVIEW_BUTTON_H =  28
+      # A decoration row's indent under its head (frame
+      # `forkdecor-preview-both-changed.svg`, plan 1857 FORKDECOR).
+      MERGE_PREVIEW_INDENT = 12
 
       private def merge_preview_border_color : Raylib::Color
         Chrome.border
@@ -448,6 +451,17 @@ module Burl
         if settings
           row += MERGE_PREVIEW_LINE_H
           draw_preview_line(settings, left, row, MENU_FONT_SIZE, Palette.text)
+        end
+        # Plan 1857 FORKDECOR (frame `forkdecor-preview-both-changed.svg`):
+        # the fork's decoration changes, a head and one indented row each,
+        # left out at zero for the same reason.
+        if head = report.decoration_line
+          row += MERGE_PREVIEW_LINE_H
+          draw_preview_line(head, left, row, MENU_FONT_SIZE, Palette.text)
+          report.decoration.each do |change|
+            row += MERGE_PREVIEW_LINE_H
+            draw_preview_line(change, left + MERGE_PREVIEW_INDENT, row, MENU_FONT_SIZE, Palette.text)
+          end
         end
         # Plan 412 F4a (`f4-fork-new-link`, mark 1): the link halves the
         # fork brings, counted, on the line under the others and left out
