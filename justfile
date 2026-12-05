@@ -306,6 +306,103 @@ check *COMPONENTS:
     # `nix build`. Either way, `built` holds the checks `nix build` is run
     # on, which its verdict below names.
     comp_of() { grep -v '^#' "$tsv" | awk -F'\t' -v n="$1" '$1 == n { print $2 }'; }
+
+    # Each named check's derivation, as `name<TAB>drv` lines: one eval per
+    # attribute set, never one per check, because on the desk-pinned route
+    # every nix call opens an ssh connection (about ten seconds, measured).
+    drvs_of() {
+      local n set
+      local -A names_in=()
+      for n in "$@"; do
+        if [ "$(comp_of "$n")" = plantuml ]; then set=".#plantumlChecks"; else set=".#checks.$system"; fi
+        # As a Nix string: a check's name may hold a quote (CHECKQUOTE),
+        # and a backslash, a double quote or a dollar would end or splice it.
+        names_in[$set]+=" \"$(printf '%s' "$n" | sed -E 's/[\\"$]/\\&/g')\""
+      done
+      for set in "${!names_in[@]}"; do
+        timeout 280 nix eval --raw --apply \
+          "cs: builtins.concatStringsSep \"\\n\" (map (n: n + \"\\t\" + cs.\${n}.drvPath) [${names_in[$set]} ])" \
+          "$set" 2>/dev/null
+        echo
+      done
+    }
+
+    # Build the named checks again, round after round, until every one has
+    # a verdict (plan 281, CHECKALL). It sets r_failed (the checks that
+    # failed), r_deps (failed derivations that are no check, only a
+    # dependency of one) and r_noverdict, and returns 0 when every check
+    # it was given either passed or is in r_failed.
+    #
+    # Why rounds, when nix has --keep-going: **an ssh-ng store drops it.**
+    # nix's SSHStore::setOptions is empty (src/libstore/ssh-store.cc, nix
+    # 2.34.8: "TODO Add a way to explicitly ask for some options to be
+    # forwarded"), so no client setting reaches the remote daemon, which
+    # keeps its own `keep-going = false` and stops at the first failure.
+    # That is the desk-pinned route (store = ssh-ng://...). Measured
+    # 2026-12-05 on a scratch flake of one failing check and four passing
+    # ones, each passing check waiting on a 5 s derivation so the failure
+    # always came first: on the desk's store, `nix flake check
+    # --keep-going` and `nix build --keep-going` alike built the failure
+    # and none of the four (each probed with `nix path-info --store`); on
+    # the laptop's own store the same flake built all four. Three red
+    # batch checks that day each named one failure for this reason.
+    #
+    # So each round leaves out every check already named and builds the
+    # rest: a passing check is in the store after its first build and is
+    # not built again, and a round that fails names at least one new
+    # check, or the loop stops and says which checks have no verdict.
+    # Where --keep-going does work, the first round finds everything
+    # already built, and costs an evaluation.
+    rounds() {
+      local base="$1"; shift
+      local rest=("$@") round=0 rlog rc d n hit
+      local -a targets new
+      local -A gone
+      r_failed=(); r_deps=(); r_noverdict=()
+      while [ "${#rest[@]}" -gt 0 ]; do
+        round=$((round + 1))
+        rlog="${base%.log}-round$round.log"
+        # `logs  ->` is what the stall watchdog follows (burl-route, internal/stall).
+        echo "logs  ->  $rlog"
+        echo "round $round: building the ${#rest[@]} check(s) with no verdict yet"
+        targets=()
+        for n in "${rest[@]}"; do targets+=("$(attr_of "$n" "$(comp_of "$n")")"); done
+        nix build --no-link --keep-going --print-build-logs "${limits[@]}" "${targets[@]}" >"$rlog" 2>&1
+        rc=$?
+        if [ "$rc" -eq 0 ]; then
+          echo "round $round: exit 0, all ${#rest[@]} built"
+          return 0
+        fi
+        # `nix build` names a failed derivation, never an attribute, and it
+        # does name a check whose dependency failed (`Reason: 1 dependency
+        # failed`), which `nix flake check` on the same route did not.
+        drvs_of "${rest[@]}" >"$rlog.drvs"
+        new=()
+        while IFS= read -r d; do
+          hit="$(awk -F'\t' -v d="$d" '$2 == d { print $1 }' "$rlog.drvs")"
+          if [ -n "$hit" ]; then
+            while IFS= read -r n; do new+=("$n"); done <<<"$hit"
+          else
+            r_deps+=("$(basename "$d" | sed -E 's/^[a-z0-9]{32}-//; s/\.drv$//')")
+          fi
+        done < <(grep -oE "^error: Cannot build '/nix/store/[^']+\.drv'" "$rlog" \
+          | sed -E "s|^error: Cannot build '||; s|'$||" | sort -u)
+        if [ "${#new[@]}" -eq 0 ]; then
+          echo "round $round: nix build exited $rc and named none of them"
+          r_noverdict=("${rest[@]}")
+          return 1
+        fi
+        echo "round $round: ${#new[@]} failed"
+        r_failed+=("${new[@]}")
+        gone=()
+        for n in "${new[@]}"; do gone[$n]=1; done
+        targets=("${rest[@]}")
+        rest=()
+        for n in "${targets[@]}"; do [ -n "${gone[$n]:-}" ] || rest+=("$n"); done
+      done
+      return 0
+    }
+
     flake=0
     built=()
     if [ "${#requested[@]}" -eq 0 ]; then
@@ -329,36 +426,35 @@ check *COMPONENTS:
       status=$?
     fi
     bstatus=0
-    blog="${log%.log}-build.log"
+    # The first round's log, which the messages below name.
+    blog="${log%.log}-build-round1.log"
+    bcomplete=1
     if [ "${#built[@]}" -gt 0 ]; then
-      targets=()
-      for n in "${built[@]}"; do targets+=("$(attr_of "$n" "$(comp_of "$n")")"); done
-      nix build --no-link --keep-going --print-build-logs "${limits[@]}" "${targets[@]}" >"$blog" 2>&1
-      bstatus=$?
+      rounds "${log%.log}-build.log" "${built[@]}" || bcomplete=0
+      b_failed=("${r_failed[@]}"); b_deps=("${r_deps[@]}"); b_noverdict=("${r_noverdict[@]}")
+      [ "${#b_failed[@]}" -gt 0 ] || [ "$bcomplete" = 0 ] && bstatus=1
     fi
 
     if [ "$bstatus" -ne 0 ]; then
-      # `nix build` names derivations, never flake attributes (measured on
-      # nix 2.34.8: `error: Cannot build '<drv>'.`), so each failing
-      # derivation is matched to the check whose drvPath it is. One that
-      # matches no check is a dependency of one, and is named as that.
-      for n in "${built[@]}"; do
-        printf '%s\t%s\n' "$(nix eval --raw "$(attr_of "$n" "$(comp_of "$n")").drvPath" 2>/dev/null)" "$n"
-      done >"$blog.drvs"
-      failed_drvs="$(grep -oE "^error: Cannot build '/nix/store/[^']+\.drv'" "$blog" \
-        | sed -E "s|^error: Cannot build '||; s|'$||" | sort -u)"
-      if [ -n "$failed_drvs" ]; then
-        echo "--- every check that failed in the nix build (--keep-going, so this is all of them) ---"
-        for d in $failed_drvs; do
-          # Two checks can be one derivation, so this can name several.
-          n="$(awk -F'\t' -v d="$d" '$1 == d { print "    " $2 }' "$blog.drvs")"
-          if [ -n "$n" ]; then echo "$n"; else echo "    a dependency: $(basename "$d" | sed -E 's/^[a-z0-9]{32}-//; s/\.drv$//')"; fi
-        done
+      if [ "${#b_failed[@]}" -gt 0 ]; then
+        echo "--- every check that failed in the nix build ---"
+        printf '    %s\n' "${b_failed[@]}"
+        if [ "${#b_deps[@]}" -gt 0 ]; then
+          echo "--- dependencies that failed (no check themselves; a check above needs them) ---"
+          printf '    %s\n' "${b_deps[@]}" | sort -u
+        fi
+      fi
+      if [ "$bcomplete" = 1 ]; then
+        echo "--- every other check built and passed, so this list is complete ---"
+      elif [ "${#b_failed[@]}" -gt 0 ]; then
+        echo "--- this list is NOT complete: ${#b_noverdict[@]} check(s) have no verdict, because the last round failed without naming any of them ---"
+        printf '    %s\n' "${b_noverdict[@]}"
+        echo "    The last round's log says why:  grep -n '^error:' ${log%.log}-build-round*.log"
       else
         # As for `nix flake check` below: an empty list from a red run is
         # the pattern gone stale, never "nothing failed".
         echo "--- WHICH checks failed could NOT be determined ---"
-        echo "    nix build exited $bstatus and no line matched; the names are in the log:"
+        echo "    nix build exited non-zero and no line matched; the names are in the log:"
         echo
         echo "        grep -n '^error:' $blog"
         # The usual cause is an evaluation error. nix build evaluates every
@@ -428,20 +524,66 @@ check *COMPONENTS:
       failed="$(grep -oE "^(error: )?(builder for|Cannot build) ./nix/store/[a-z0-9]+-[^']+\.drv" "$log" \
         | sed -E "s|.*/nix/store/[a-z0-9]+-||; s|\.drv$||; s|^|    |" | sort -u)"
 
+      # nix flake check on an ssh-ng store stops at the first failure
+      # whatever --keep-going says, and names no check whose dependency
+      # failed (see rounds, above). So every check it did not name is built
+      # again in rounds, until each has a verdict, and the list below says
+      # whether it is complete rather than assuming so.
+      prefix="checks.$system."
+      fcomplete=0
+      all="$(timeout 280 nix eval --raw --apply \
+        'cs: builtins.concatStringsSep "\n" (builtins.attrNames cs)' ".#checks.$system" 2>/dev/null)"
+      r_failed=(); r_deps=(); r_noverdict=()
+      if [ -n "$all" ]; then
+        declare -A named=()
+        while IFS= read -r a; do
+          a="${a#    }"
+          [ -n "$a" ] && named[${a#"$prefix"}]=1
+        done <<<"$attrs"$'\n'"$evals"
+        rest=()
+        while IFS= read -r n; do
+          [ -n "$n" ] && [ -z "${named[$n]:-}" ] && rest+=("$n")
+        done <<<"$all"
+        rounds "$log" "${rest[@]}" && fcomplete=1
+        if [ "${#r_failed[@]}" -gt 0 ]; then
+          attrs="$( { printf '%s\n' "$attrs"; printf "    $prefix%s\n" "${r_failed[@]}"; } | grep -v '^$' | sort -u)"
+        fi
+      fi
+
       if [ -n "$attrs" ] || [ -n "$evals" ]; then
         if [ -n "$attrs" ]; then
-          echo "--- every check that failed, by flake attribute (--keep-going, so this is all of them) ---"
+          echo "--- every check that failed, by flake attribute ---"
           printf '%s\n' "$attrs"
         fi
         if [ -n "$evals" ]; then
           echo "--- every check that failed to evaluate ---"
           printf '%s\n' "$evals"
         fi
+        if [ "${#r_deps[@]}" -gt 0 ]; then
+          echo "--- dependencies that failed (no check themselves; a check above needs them) ---"
+          printf '    %s\n' "${r_deps[@]}" | sort -u
+        fi
+        if [ "$fcomplete" = 1 ]; then
+          echo "--- every other check built and passed, so this list is complete ---"
+        elif [ -n "$all" ]; then
+          echo "--- this list is NOT complete: ${#r_noverdict[@]} check(s) have no verdict, because the last round failed without naming any of them ---"
+          printf '    %s\n' "${r_noverdict[@]}"
+          echo "    The last round's log says why:  grep -n '^error:' ${log%.log}-round*.log"
+        else
+          echo "--- this list may NOT be complete: the checks' names did not evaluate, so the checks nix flake check left unbuilt were not built again ---"
+        fi
       elif [ -n "$failed" ]; then
         # A nix that names no attribute (2.31.5, #524): the derivations
         # that failed, which can include a dependency that is not a check.
         echo "--- every derivation that failed (this nix names no flake attribute) ---"
         printf '%s\n' "$failed"
+      elif [ "$fcomplete" = 1 ]; then
+        # Every check has a verdict and none failed, so what failed is
+        # another flake output: nix flake check evaluates them all.
+        echo "--- every check built and passed: what failed is not a check ---"
+        echo "    nix flake check exited $status.  The error is in the log:"
+        echo
+        echo "        grep -n '^error:' $log"
       else
         # A red run with an empty enumeration is a contradiction, and this
         # recipe is the only thing positioned to notice it. Printing the
@@ -461,6 +603,11 @@ check *COMPONENTS:
         echo "    -- never as 'nothing failed'.  The names are in the log:"
         echo
         echo "        grep -n '^error:' $log"
+        if [ "${#r_noverdict[@]}" -gt 0 ]; then
+          echo
+          echo "--- ${#r_noverdict[@]} check(s) have NO verdict: building them again failed without naming any ---"
+          printf '    %s\n' "${r_noverdict[@]}"
+        fi
       fi
       echo
       echo "--- last 40 lines of $log ---"
