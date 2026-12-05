@@ -1,0 +1,13 @@
+# Plan 1591 slice 4 (REVIEW 2205): a state fence drawn as a diagram, laid
+# out by the Graphviz dot burl-ui was built with, then resvg.
+#
+#   - `body_images plantuml:drawn` -- drawn and painted, not the waiting
+#     box and not code with "not drawn" on its band.
+#   - `body_image_size plantuml 80 280` -- the shard's own size for it,
+#     narrower than the column, so not scaled.
+rows 6
+selected 2
+mode Tree
+row 2 title Examples
+body_images plantuml:drawn
+body_image_size plantuml 80 280

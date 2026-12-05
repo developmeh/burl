@@ -4503,9 +4503,13 @@ body-puml-panel-closed	expand-all,down,down,edit-body,clipboard:```plantuml\n@st
 # stays code, as every fence was before plan 1591, and says why on the
 # band's first row (slice 2, REVIEW 1592 C).
 body-puml-refused	expand-all,down,down,edit-body,clipboard:```plantuml\nAlice -> Bob : hi\n!theme plain\n```\n\nafter the fence,paste,escape	4	1280x800
-# Plan 1591 slice 2: a state diagram is refused by name until `dot` is
-# packaged (REVIEW 1592 B), and says so on the band's first row (1592 C).
-body-puml-state-refused	expand-all,down,down,edit-body,clipboard:```plantuml\n[*] --> Idle\nIdle --> Busy : work\n```\n\nafter the fence,paste,escape	4	1280x800
+# Plan 1591 slice 4 (REVIEW 2205): a state diagram draws, laid out by the
+# Graphviz `dot` burl-ui was built with. It was refused by name until
+# `dot` shipped (body-puml-state-refused, retired here).
+body-puml-state-drawn	expand-all,down,down,edit-body,clipboard:```plantuml\n[*] --> Idle\nIdle --> Busy : work\n```\n\nafter the fence,paste,escape	4	1280x800
+# Plan 1591 slice 4: a C4 Context diagram draws the same way. Its macros'
+# commas are written `\,`, which the script reads as part of the step.
+body-puml-c4-drawn	expand-all,down,down,edit-body,clipboard:```plantuml\n!include <C4/C4_Context>\nPerson(paul\, "Paul")\nSystem(burl\, "burl"\, "Notes and diagrams")\nRel(paul\, burl\, "Writes in")\n```\n\nafter the fence,paste,escape	4	1280x800
 svg-offer-open	expand-all,down,down,edit-body,type:![Frame](svg-pictures.svg),escape,attach:%FIXTURE:svg-pictures/frame/svg-pictures.svg%	4	1280x800
 svg-offer-copied	expand-all,down,down,edit-body,type:![Frame](svg-pictures.svg),escape,attach:%FIXTURE:svg-pictures/frame/svg-pictures.svg%,svg-offer-copy	4	1280x800
 svg-offer-skipped	expand-all,down,down,edit-body,type:![Frame](svg-pictures.svg),escape,attach:%FIXTURE:svg-pictures/frame/svg-pictures.svg%,svg-offer-skip	4	1280x800

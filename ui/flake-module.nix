@@ -152,6 +152,12 @@
           ../plantuml/shard.yml
         ];
       };
+      # The Graphviz `dot` a state or C4 fence is laid out by (plan 1591
+      # slice 4): the same one `packages.plantuml` pins, baked into
+      # burl-ui as `PlantUML::Description::Dot::PINNED` by the
+      # `BURL_PLANTUML_DOT` compile-time env below. A release ships its
+      # own beside burl-ui, which `PumlDot` takes first.
+      uiPlantumlDot = "${pkgs.graphviz}/bin/dot";
 
       # The UI's text font (ui/src/burl_ui/fonts.cr). A nixpkgs store
       # path rather than a .ttf committed into this repo, for the same
@@ -1031,6 +1037,7 @@
         # which is why it is set on the shell rather than only on the
         # build.
         BURL_UI_FONT_PATH = uiFontPath;
+        BURL_PLANTUML_DOT = uiPlantumlDot;
         BURL_UI_FONT_BOLD_PATH = uiBoldFontPath;
         BURL_UI_FONT_OBLIQUE_PATH = uiObliqueFontPath;
         BURL_UI_FONT_BOLD_OBLIQUE_PATH = uiBoldObliqueFontPath;
@@ -1133,6 +1140,9 @@
           # name in the runtime environment does act as an override; see
           # `Fonts.default_path`).
           export BURL_UI_FONT_PATH=${uiFontPath}
+          # The pinned Graphviz `dot`, baked in the same way, for state
+          # and C4 fences (plan 1591 slice 4; `uiPlantumlDot` above).
+          export BURL_PLANTUML_DOT=${uiPlantumlDot}
           # The bold face, baked in the same way and for the same
           # reasons (ticket #64). Missing or unreadable degrades to the
           # regular face at load, so a build without this still runs --
@@ -2761,6 +2771,8 @@
             # no system fonts, so without this a text example has no font
             # at all, and its absence control would prove nothing.
             export BURL_UI_FONT_PATH=${uiFontPath}
+            # puml_draw_spec.cr draws state and C4 with the pinned dot.
+            export BURL_PLANTUML_DOT=${uiPlantumlDot}
             # #352: `help_text_spec.cr` requires `HelpText::TEXT` to be
             # the real embedded page, not the empty-string degradation
             # `read_file?` falls back to when this file is absent --

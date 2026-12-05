@@ -42,6 +42,15 @@ module Burl
       # (`app.cr`). Written in this file only, initializer included.
       @alt_held_by_script = false
 
+      # The script's steps, each unescaped. A comma inside one is written
+      # `\,` (plan 1591 slice 4: a C4 fence pasted by `clipboard:` needs its
+      # macros' commas). The cutting is `ScriptSteps`', shared with the run.
+      # (Merge of batch-s6: plan 430 backlog (b) and plan 1591 slice 4
+      # each added this escape; one splitter is kept.)
+      def self.script_steps(script : String) : Array(String)
+        ScriptSteps.split(script).map { |step| ScriptSteps.unescape(step) }
+      end
+
       # Replays a comma-separated action list before the first frame is
       # drawn, which is how a render scenario reaches a specific view
       # without an interactive user. Safe to call before the window even

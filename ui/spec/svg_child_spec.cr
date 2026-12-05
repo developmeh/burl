@@ -444,16 +444,57 @@ describe "Burl::UI::SvgChild::Host and PlantUML" do
       host.close
     end
   end
+
+  # Plan 1591 slice 4: a state fence is laid out by a `dot` the child
+  # starts. The child's clock kills the child's whole process group, so
+  # a `dot` that never exits is ended with it, not left running.
+  it "ends the dot a timed-out state fence started, along with the child" do
+    dir = File.tempname("burl-spec-dot")
+    Dir.mkdir(dir)
+    pid_file = File.join(dir, "pid")
+    stand_in = File.join(dir, "dot")
+    File.write(stand_in, "#!#{Process.find_executable("sh").not_nil!}\necho $$ > '#{pid_file}'\nexec sleep 30\n")
+    File.chmod(stand_in, 0o755)
+    ENV["BURL_SPEC_PUML_DOT"] = stand_in
+    host = Burl::UI::SvgChild::Host.new(timeout: 1.second)
+    begin
+      source = "[*] --> Idle\nIdle --> Busy\n"
+      landed = host.draw(Burl::UI::PumlFence.key(source), 256, source.to_slice, FONTS, nil, puml: true)
+      landed.failure.should eq(Burl::UI::SvgWorker::Failure::Timeout)
+      # The fixture fired: the child did start the stand-in.
+      File.exists?(pid_file).should be_true
+      dot_pid = File.read(pid_file).strip.to_i64
+      gone = false
+      20.times do
+        unless sc_running?(dot_pid)
+          gone = true
+          break
+        end
+        sleep 100.milliseconds
+      end
+      gone.should be_true
+    ensure
+      host.close
+      ENV.delete("BURL_SPEC_PUML_DOT")
+      if File.exists?(pid_file)
+        Process.signal(Signal::KILL, File.read(pid_file).strip.to_i64) rescue nil
+      end
+      FileUtils.rm_rf(dir)
+    end
+  end
 end
 
 describe Burl::UI::SvgChild::Wire do
   it "carries a fence request and the shard's reason across the pipe" do
     io = IO::Memory.new
-    Burl::UI::SvgChild::Wire.write_request(io, "k", 128, "A -> B\n".to_slice, FONTS, nil, puml: true)
+    Burl::UI::SvgChild::Wire.write_request(io, "k", 128, "A -> B\n".to_slice, FONTS, nil, puml: true,
+      skin: "skinparam backgroundColor #fdf6e3\n")
     io.rewind
     request = Burl::UI::SvgChild::Wire.read_request(io).not_nil!
     request.puml.should be_true
     String.new(request.bytes).should eq("A -> B\n")
+    # The scheme travels apart from the fence (plan 1591 slice 4).
+    request.skin.should eq("skinparam backgroundColor #fdf6e3\n")
 
     io = IO::Memory.new
     key = Burl::UI::PumlFence.key("x")

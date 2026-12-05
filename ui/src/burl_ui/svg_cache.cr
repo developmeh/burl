@@ -113,10 +113,11 @@ module Burl
 
       # A PlantUML fence's job (plan 1591), in the child: the shard draws
       # the fence as SVG, then resvg as for any SVG. A diagram the shard
-      # refuses comes back saying why, with no size.
+      # refuses comes back saying why, with no size, its line counted in
+      # the fence as written. `skin` is the scheme's skinparams.
       def self.work_puml(key : InlineImages::Key, width : Int32, source : String,
-                         font_paths : Array(String)) : Landed
-        drawn = PumlDraw.svg(source)
+                         skin : String, font_paths : Array(String)) : Landed
+        drawn = PumlDraw.svg(source, skin: skin)
         return Landed.new(key, width, refused: drawn) if drawn.is_a?(PumlDraw::Refusal)
         work(key, width, drawn, font_paths, nil, collect: false)
       end
