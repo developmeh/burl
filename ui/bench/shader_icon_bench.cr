@@ -1801,6 +1801,7 @@ EDGE_SHADERS.each { |es| Raylib.unload_shader(es.shader) }
 # under test.
 
 require "../src/burl_ui/animation_gate"
+require "../src/burl_ui/ground"
 
 GROUND_TREE = Raylib::Rectangle.new(x: 0f32, y: 0f32, width: 379f32, height: 780f32)
 GROUND_PAGE = Raylib::Rectangle.new(x: 380f32, y: 0f32, width: 679f32, height: 780f32)
@@ -1815,9 +1816,19 @@ struct GroundShader
   getter name : String
   getter shader : Raylib::Shader
   getter locs : Array(Int32)
+  # The contrast floor's ratio, or nil for the source as written. A
+  # floored ground is `Ground.floored` of the same source, the program
+  # the app draws when Text contrast is on (plan 1857 G3, FLOOR-BENCH).
+  getter floor : Float32?
+  getter floor_locs : StaticArray(Int32, 3)
 
-  def initialize(@name : String, @shader : Raylib::Shader)
+  def initialize(@name : String, @shader : Raylib::Shader, @floor : Float32? = nil)
     @locs = GROUND_UNIFORMS.map { |n| Raylib.get_shader_location(@shader, n) }
+    @floor_locs = StaticArray[
+      Raylib.get_shader_location(@shader, Burl::UI::Ground::FLOOR_INK),
+      Raylib.get_shader_location(@shader, Burl::UI::Ground::FLOOR_FILL),
+      Raylib.get_shader_location(@shader, Burl::UI::Ground::FLOOR_RATIO),
+    ]
   end
 
   def loc(uniform : String) : Int32
@@ -1832,18 +1843,36 @@ struct GroundShader
   end
 end
 
-def compile_ground(name : String, source : String) : GroundShader
+def compile_ground(name : String, source : String, floor : Float32? = nil) : GroundShader
+  if floor
+    source = Burl::UI::Ground.floored(source) || begin
+      Raylib.close_window
+      abort "ground shader #{name}: Ground.floored could not add the floor"
+    end
+  end
   shader = Raylib.load_shader_from_memory(Pointer(UInt8).null, source)
   unless Raylib.shader_valid?(shader) && shader.id != RLGL.get_shader_id_default
     Raylib.unload_shader(shader)
     Raylib.close_window
     abort "ground shader #{name} did not compile or did not link (id=#{shader.id})"
   end
-  GroundShader.new(name, shader)
+  GroundShader.new(name, shader, floor)
 end
 
-GROUND_STILL    = compile_ground("dusk-wash", {{ read_file("#{__DIR__}/../src/burl_ui/grounds/dusk-wash.frag") }})
-GROUND_ANIMATED = compile_ground("cloud-meadow", {{ read_file("#{__DIR__}/../src/burl_ui/grounds/cloud-meadow.frag") }})
+DUSK_WASH_SRC    = {{ read_file("#{__DIR__}/../src/burl_ui/grounds/dusk-wash.frag") }}
+CLOUD_MEADOW_SRC = {{ read_file("#{__DIR__}/../src/burl_ui/grounds/cloud-meadow.frag") }}
+
+# The default Text contrast, which is what a person who never opened the
+# setting has the floor at.
+GROUND_FLOOR_RATIO = Burl::UI::Settings::DEFAULT_GROUND_CONTRAST.to_f32
+
+GROUND_STILL            = compile_ground("dusk-wash", DUSK_WASH_SRC)
+GROUND_ANIMATED         = compile_ground("cloud-meadow", CLOUD_MEADOW_SRC)
+GROUND_STILL_FLOORED    = compile_ground("dusk-wash", DUSK_WASH_SRC, GROUND_FLOOR_RATIO)
+GROUND_ANIMATED_FLOORED = compile_ground("cloud-meadow", CLOUD_MEADOW_SRC, GROUND_FLOOR_RATIO)
+# The presence control for the floor's pixel gate below: at 7:1 the
+# floor must lift dusk-wash, which keeps 4.5:1 as written.
+GROUND_STILL_FLOORED_7 = compile_ground("dusk-wash", DUSK_WASH_SRC, 7f32)
 
 @[AlwaysInline]
 def push_ground_uniforms(g : GroundShader, pane : Raylib::Rectangle, frame : Float32, time : Float32)
@@ -1865,6 +1894,20 @@ def push_ground_uniforms(g : GroundShader, pane : Raylib::Rectangle, frame : Flo
   Raylib.set_shader_value(g.shader, l[6], pointerof(zero), Raylib::ShaderUniformDataType::Float.to_i)
   Raylib.set_shader_value(g.shader, l[7], pointerof(zero), Raylib::ShaderUniformDataType::Float.to_i)
   Raylib.set_shader_value(g.shader, l[8], pointerof(one), Raylib::ShaderUniformDataType::Float.to_i)
+  push_floor_uniforms(g)
+end
+
+# The floor's ink, fill and ratio, as `App#push_floor_uniforms` pushes
+# them on every draw: the pane's ink is `fg` and its fill is the pane's.
+@[AlwaysInline]
+def push_floor_uniforms(g : GroundShader)
+  ratio = g.floor || return
+  ink = EDGE_FG
+  fill = StaticArray[GROUND_FILL.r / 255f32, GROUND_FILL.g / 255f32, GROUND_FILL.b / 255f32, 1f32]
+  l = g.floor_locs
+  Raylib.set_shader_value(g.shader, l[0], ink.to_unsafe.as(Void*), Raylib::ShaderUniformDataType::Vec4.to_i)
+  Raylib.set_shader_value(g.shader, l[1], fill.to_unsafe.as(Void*), Raylib::ShaderUniformDataType::Vec4.to_i)
+  Raylib.set_shader_value(g.shader, l[2], pointerof(ratio), Raylib::ShaderUniformDataType::Float.to_i)
 end
 
 # The page's text: 35 lines down the page pane, the same titles the
@@ -1907,7 +1950,18 @@ GROUND_SPECS = [
   ChromeSpec.new("animated, tree 379x780", 3, ground_arm(GROUND_ANIMATED, nil)),
   ChromeSpec.new("animated, page 679x780", 3, ground_arm(nil, GROUND_ANIMATED)),
   ChromeSpec.new("animated, tree + page", 5, ground_arm(GROUND_ANIMATED, GROUND_ANIMATED)),
+  # The same five arms with the contrast floor, appended so the indices
+  # above keep naming the arms the pixel gates below test.
+  ChromeSpec.new("still, tree 379x780, floored", 3, ground_arm(GROUND_STILL_FLOORED, nil)),
+  ChromeSpec.new("still, page 679x780, floored", 3, ground_arm(nil, GROUND_STILL_FLOORED)),
+  ChromeSpec.new("animated, tree 379x780, floored", 3, ground_arm(GROUND_ANIMATED_FLOORED, nil)),
+  ChromeSpec.new("animated, page 679x780, floored", 3, ground_arm(nil, GROUND_ANIMATED_FLOORED)),
+  ChromeSpec.new("animated, tree + page, floored", 5, ground_arm(GROUND_ANIMATED_FLOORED, GROUND_ANIMATED_FLOORED)),
 ]
+
+# Each floored arm beside the unfloored arm it repeats, for the floor's
+# own cost: the floored arm's frame delta minus the unfloored one's.
+GROUND_FLOOR_PAIRS = (1..5).map { |i| {GROUND_SPECS[i], GROUND_SPECS[i + 5]} }
 
 puts "=" * 100
 puts "grounds -- plan 1857 G1: a shader under a pane's text, tree 379x780 and page 679x780 (1280x800 layout),"
@@ -1966,6 +2020,22 @@ moved = differing(
   chrome_render(font, chrome_rows, chrome_icon_rows, white, ChromeArm.new { |f, r, ir, t, _| ground_arm(GROUND_ANIMATED, nil).call(f, r, ir, t, 270f32); nil }))
 puts "  %-36s %-4s %d bytes differ between t = 1.0 s and t = 4.5 s" % ["animated, tree: it moves", moved > 0 ? "ok" : "FAIL", moved]
 abort "cloud-meadow did not move between two moments" if moved.zero?
+
+# The floored arms time the floor, not a different picture: at the
+# default ratio dusk-wash is byte for byte what it is without the floor
+# (plan 1857 G3's AC), and at 7:1 the floor must lift it, or the floored
+# program is not running its floor and its timing measures nothing.
+floored_still = chrome_render(font, chrome_rows, chrome_icon_rows, white, GROUND_SPECS[6].fn)
+unfloored_still = chrome_render(font, chrome_rows, chrome_icon_rows, white, GROUND_SPECS[1].fn)
+same = differing(floored_still, unfloored_still)
+puts "  %-36s %-4s %d bytes differ from the unfloored arm" % ["still, tree, floored at #{GROUND_FLOOR_RATIO}:1", same.zero? ? "ok" : "FAIL", same]
+abort "the floor changed dusk-wash at the default ratio; the floored arms would time a different picture" unless same.zero?
+lifted = differing(
+  chrome_render(font, chrome_rows, chrome_icon_rows, white, ground_arm(GROUND_STILL_FLOORED_7, nil)),
+  unfloored_still)
+puts "  %-36s %-4s %d bytes differ from the unfloored arm" % ["still, tree, floored at 7:1", lifted > 0 ? "ok" : "FAIL", lifted]
+abort "the floor at 7:1 did not lift dusk-wash; the floored program's floor is not running" if lifted.zero?
+Raylib.unload_shader(GROUND_STILL_FLOORED_7.shader)
 puts
 
 # --- per redraw: alternated order, a null beside every arm --------------
@@ -2005,6 +2075,18 @@ gnlo, gnmed, gnhi = stats(grnull)
 puts "  %-38s %-6d %6.3f %6.3f %6.3f |  spread %.3f ms -- ambient noise; `~` marks a frame delta whose per-round sign flips" % [
   "NULL #{NULL_RECTS} x draw_rectangle", 1, gnlo, gnmed, gnhi, gnhi - gnlo,
 ]
+puts
+
+# The floor's own cost (FLOOR-BENCH): each floored arm's frame median
+# minus its unfloored twin's, `~` where the per-round sign flips.
+puts "  the contrast floor at #{GROUND_FLOOR_RATIO}:1: floored arm minus the same arm unfloored, per redraw"
+GROUND_FLOOR_PAIRS.each do |(plain, floored)|
+  dcpu = stats(grcpu[floored.name])[1] - stats(grcpu[plain.name])[1]
+  dframe = stats(grframe[floored.name])[1] - stats(grframe[plain.name])[1]
+  wins = grframe[plain.name].zip(grframe[floored.name]).count { |(a, b)| a > b }
+  mark = (wins.zero? || wins == ROUNDS) ? " " : "~"
+  puts "  %-38s cpu %+7.3f ms | frame %s%+7.3f ms" % [floored.name, dcpu, mark, dframe]
+end
 puts
 
 # --- presented: the kept frame, as `Composite#present` draws it ---------
@@ -2130,7 +2212,7 @@ GROUND_SPECS.each_with_index do |s, si|
 end
 puts
 
-[GROUND_STILL, GROUND_ANIMATED].each { |g| Raylib.unload_shader(g.shader) }
+[GROUND_STILL, GROUND_ANIMATED, GROUND_STILL_FLOORED, GROUND_ANIMATED_FLOORED].each { |g| Raylib.unload_shader(g.shader) }
 
 # ---------------------------------------------------------------------
 # The slow control.
