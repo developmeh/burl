@@ -15,3 +15,8 @@ recipe_lint 5:2-12 Move this Schedule line up, under Recipe: and above the first
 recipe_lint 6:0-4 Indent this line to match the lines above it. Only a table or a """ text block goes deeper, under a step ending in :
 # Line 6's reason is long enough to wrap, so three marks draw four rows.
 recipe_reason_rows 4
+# RECIPEFIX (plan 430, REVIEW 2151, frame fix-02-offered): each of the
+# three marks has one right answer, so each reason ends in a fix button,
+# and the RUN bar offers fix 3 beside the problem count.
+recipe_fix_buttons 4,5,6
+recipe_run_bar  | preview, step through, run, fix 3 | 3 problems

@@ -67,8 +67,15 @@ module BurlRecipe
   # reason a person is shown. Columns as a token's. An `info` mark is not
   # a problem: it says something worth seeing, such as a note's own verb
   # shadowing a public one, is not counted, and stops nothing (Paul,
-  # REVIEW 2114 item 2).
-  record Problem, line : Int32, start : Int32, stop : Int32, message : String, info : Bool = false
+  # REVIEW 2114 item 2). `fix` is set on a mark with one right answer
+  # (`Fix`).
+  record Problem, line : Int32, start : Int32, stop : Int32, message : String, info : Bool = false,
+    fix : Edit? = nil
+
+  # A fix, as text: the note lines from `line` (1-based) on, one for each
+  # of `lines`, become `lines`. It never changes how many lines a note
+  # has, so fixes on other lines stay where they were.
+  record Edit, line : Int32, lines : Array(String)
 
   # A recipe note, or one fence, as the parser read it.
   record NoteModule, blocks : Array(Block), problems : Array(Problem) do

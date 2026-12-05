@@ -1,0 +1,12 @@
+# RECIPEFIX (plan 430, REVIEW 2151 item 1): Ctrl+Z after fix 3 takes the
+# whole fix back in one step, as it takes back a clicked answer, and the
+# three marks and their fix buttons are back.
+mode Tree
+selected 0
+row 0 title Tidy the inbox
+format recipe
+body_text Recipe: Tidy the inbox\n  Doc: Files the inbox.\n  Archive [[Second root note]]\nRename [[Second root note]] to "Old"\n  Schedule: a day starts\n    Archive [[Second root note]]
+recipe_lint_count 3
+recipe_fix_buttons 4,5,6
+recipe_run_bar  | preview, step through, run, fix 3 | 3 problems
+footer_file fix undone

@@ -56,14 +56,21 @@ module Burl
         label, buttons, right = recipe_run_bar_parts
         x = @body_pane_x + RUN_PAD + measure_text(recipe_bar_word, MENU_FONT_SIZE, Fonts::Face::Bold) + RUN_PAD
         x += measure_text(label, MENU_FONT_SIZE, Fonts::Face::Bold) + RUN_PAD unless label.empty?
-        buttons = buttons.reject { |_, a| a == "recipe-accept" }
+        fix = buttons.find { |_, a| a == "recipe-fix" }
+        buttons = buttons.reject { |_, a| a == "recipe-accept" || a == "recipe-fix" }
         buttons << {"read and accept", "recipe-accept"} if recipe_unaccepted_status?(right)
-        buttons.map do |text, action|
+        boxes = buttons.map do |text, action|
           w = measure_text(text, MENU_FONT_SIZE) + 16
           box = {x, top + 6, w, RUN_BAR_H - 12, text, action}
           x += w + 8
           box
         end
+        if fix
+          w = measure_text(fix[0], MENU_FONT_SIZE) + 16
+          fx = @body_pane_x + @body_pane_width - RUN_PAD - measure_text(right, MENU_FONT_SIZE) - 8 - w
+          boxes << {fx, top + 6, w, RUN_BAR_H - 12, fix[0], fix[1]}
+        end
+        boxes
       end
 
       # A click on the bar or panel: a button runs its action, and anywhere
@@ -213,8 +220,12 @@ module Burl
                   [{"continue", "recipe-continue"}, {"stop", "recipe-stop"}],
                   "real run  .  #{recipe_written_lines(run)}"}
         end
-        {"", [{"preview", "recipe-preview"}, {"step through", "recipe-step"}, {"run", "recipe-run"}],
-         recipe_bar_status}
+        buttons = [{"preview", "recipe-preview"}, {"step through", "recipe-step"}, {"run", "recipe-run"}]
+        # "fix N" (RECIPEFIX, frame fix-02-offered): the marked lines a fix
+        # answers, drawn on the right beside the problem count.
+        fixable = recipe_fixable_lines
+        buttons << {"fix #{fixable}", "recipe-fix"} if fixable > 0
+        {"", buttons, recipe_bar_status}
       end
 
       private def recipe_panel_bar(state : RecipeRunState) : {String, Array({String, String}), String}
@@ -363,11 +374,11 @@ end
 module Burl
   module UI
     class App
-      # The footer's click targets, then the RUN bar and panel: the two
-      # arms `#handle_click` takes before any pane, joined so its router
-      # stays under the complexity limit.
+      # The footer's click targets, then the RUN bar and panel, then a lint
+      # reason's fix button: the arms `#handle_click` takes before any
+      # pane, joined so its router stays under the complexity limit.
       private def footer_or_run_clicked!(px : Int32, py : Int32) : Bool
-        footer_target_clicked!(px, py) || recipe_run_clicked!(px, py)
+        footer_target_clicked!(px, py) || recipe_run_clicked!(px, py) || recipe_fix_clicked!(px, py)
       end
     end
   end

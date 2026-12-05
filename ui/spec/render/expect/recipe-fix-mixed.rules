@@ -1,0 +1,11 @@
+# RECIPEFIX (plan 430, REVIEW 2151, frame fix-04-mixed): two marks, one
+# with a fix. Line 2's reason has no fix button, since its mark has two
+# answers; line 3's has one, and the bar's button counts it alone.
+mode Tree
+selected 0
+row 0 title Tidy the inbox
+format recipe
+body_text Recipe: Tidy the inbox\n  Archive [[Second root note]]:\nRename [[Second root note]] to "Old"
+recipe_lint_count 2
+recipe_fix_buttons 3
+recipe_run_bar  | preview, step through, run, fix 1 | 2 problems

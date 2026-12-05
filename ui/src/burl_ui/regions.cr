@@ -277,6 +277,7 @@ module Burl
         body.asked_tint
         body.question_link
         body.recipe_run
+        body.recipe_fix
         body.results
         body.updates
         body.updates.tab

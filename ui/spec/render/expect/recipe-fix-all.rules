@@ -1,0 +1,15 @@
+# RECIPEFIX (plan 430, REVIEW 2151 item 1, frame fix-03-applied): fix 3 on
+# recipe-lint-shape's recipe. Schedule moves up under Doc, above the first
+# step, and every step sits at the block's depth; no mark is left, so the
+# problem count and the fix buttons go. A fix is an edit, so the recipe
+# is not accepted (item 4), and the footer says what changed.
+mode Tree
+selected 0
+row 0 title Tidy the inbox
+format recipe
+body_text Recipe: Tidy the inbox\n  Doc: Files the inbox.\n  Schedule: a day starts\n  Archive [[Second root note]]\n  Rename [[Second root note]] to "Old"\n  Archive [[Second root note]]
+recipe_lint_count 0
+recipe_reason_rows 0
+recipe_fix_buttons none
+recipe_run_bar  | preview, step through (dimmed), run (dimmed), read and accept | not accepted
+footer_file 3 lines fixed - Ctrl+Z undoes it

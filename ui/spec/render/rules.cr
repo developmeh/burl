@@ -830,6 +830,8 @@ class Manifest
   # and how many reason rows the last frame laid out.
   getter recipe_lint : Array(String)
   getter recipe_reason_rows : Int32
+  # The lines whose reason has a fix button (RECIPEFIX).
+  getter recipe_fix_buttons : Array(Int32)
   # The recipe completer: open, its stage, its rows as `text  detail`, the
   # doc lines under them as `label text`, and its muted line of keys.
   getter recipe_complete_open : Bool
@@ -1337,6 +1339,7 @@ class Manifest
     recipe = j["recipe"]?
     @recipe_lint = recipe.try(&.["lint"].as_a.map(&.as_s)) || [] of String
     @recipe_reason_rows = recipe.try(&.["reason_rows"].as_i) || 0
+    @recipe_fix_buttons = recipe.try(&.["fix_buttons"]?.try(&.as_a.map(&.as_i))) || [] of Int32
     complete = recipe.try(&.["complete"]?)
     @recipe_complete_open = complete.try(&.["open"].as_bool) || false
     @recipe_complete_stage = complete.try(&.["stage"].as_s) || ""
@@ -5384,6 +5387,13 @@ class Rules
         reason_rows = parts[1].to_i
         check "expected #{reason_rows} recipe reason rows, got #{@manifest.recipe_reason_rows}" do
           @manifest.recipe_reason_rows == reason_rows
+        end
+      when "recipe_fix_buttons"
+        # RECIPEFIX: the lines whose reason has a fix button, as
+        # `4,5,6`, or `none`.
+        fix_want = parts[1] == "none" ? [] of Int32 : parts[1].split(',').map(&.to_i)
+        check "expected fix buttons on lines #{fix_want}, got #{@manifest.recipe_fix_buttons}" do
+          @manifest.recipe_fix_buttons == fix_want
         end
       when "recipe_complete_open"
         rc_open_want = parts[1] == "true"

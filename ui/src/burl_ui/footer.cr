@@ -362,6 +362,15 @@ module Burl
       # view (plan 1009, TABLE-COLUMNS).
       COLUMN_UNDONE = "column change undone"
       COLUMN_REDONE = "column change redone"
+      # And a recipe's lint fix (RECIPEFIX, REVIEW 2151 item 1).
+      FIX_UNDONE = "fix undone"
+      FIX_REDONE = "fix redone"
+
+      # After a recipe's lint fix: how many marked lines it fixed, and the
+      # key that takes it back (RECIPEFIX, frame fix-03-applied).
+      def self.recipe_fixed(lines : Int32) : String
+        "#{lines} #{lines == 1 ? "line" : "lines"} fixed#{SEPARATOR}Ctrl+Z undoes it"
+      end
 
       def self.linked_notes(count : Int32, title : String) : String
         %(linked #{note_count(count.to_i64)} to "#{title}")

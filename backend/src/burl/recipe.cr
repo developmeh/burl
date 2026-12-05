@@ -35,7 +35,33 @@ module Burl
     # One lint mark: the 1-based note line, the columns it underlines
     # (half-open, in characters), and the reason, written for a person. An
     # `info` mark is drawn gray and is no problem (REVIEW 2114 item 2).
-    record Issue, line : Int32, start : Int32, stop : Int32, message : String, info : Bool = false
+    # `fix` is set on a mark with one right answer (RECIPEFIX, REVIEW 2151).
+    record Issue, line : Int32, start : Int32, stop : Int32, message : String, info : Bool = false,
+      fix : BurlRecipe::Edit? = nil
+
+    # `body` with every mark that has a fix fixed, as go fmt rewrites a
+    # file (`BurlRecipe::Fix`): a recipe note whole, a markdown note's
+    # ```recipe fences in place, any other format as it is. Only lines
+    # move and indent; no word changes.
+    def self.fixed(body : String, format : String) : String
+      case format
+      when FORMAT     then BurlRecipe::Fix.note(body)
+      when "markdown" then BurlRecipe::Fix.markdown(body)
+      else                 body
+      end
+    end
+
+    # The 1-based lines of `body` with a mark a fix answers, as `#fixed`
+    # reads them. Only the shape marks have fixes, and they are the
+    # parser's, so this needs no vocabulary.
+    def self.fixable_lines(body : String, format : String) : Array(Int32)
+      problems = case format
+                 when FORMAT     then BurlRecipe::Parser.note(body).problems
+                 when "markdown" then fences(body).flat_map { |f| BurlRecipe::Parser.fence(f.lines, f.first).problems }
+                 else                 [] of BurlRecipe::Problem
+                 end
+      problems.select(&.fix).map(&.line).uniq!.sort!
+    end
 
     # The problems on a body, read as a note of `format`: the whole body
     # for a recipe note, each ```recipe fence for a markdown note, and
@@ -60,7 +86,7 @@ module Burl
                  when "markdown" then fences(body).flat_map { |doc| fence_problems(doc, library, graph, note_id) }
                  else                 [] of BurlRecipe::Problem
                  end
-      problems.map { |p| Issue.new(p.line, p.start, p.stop, p.message, p.info) }
+      problems.map { |p| Issue.new(p.line, p.start, p.stop, p.message, p.info, p.fix) }
     end
 
     # Every ```recipe fence in a markdown body, its lines numbered as the

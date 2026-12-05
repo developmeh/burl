@@ -17,8 +17,31 @@ module BurlRecipe
       end
       n = reader.number(i)
       reader.problem(n, 0, reader.text(i).size,
-        "Put a table or a \"\"\" text block under this step, indented deeper, or remove the : at its end")
+        "Put a table or a \"\"\" text block under this step, indented deeper, or remove the : at its end",
+        j.try { |at| deepen(reader, at, indent) })
       {nil, i + 1}
+    end
+
+    # The fix for a table or text block level with, or above, the step
+    # whose `:` it follows: indented two deeper than the step. A text
+    # block keeps its own lines' indentation, moved by the same amount;
+    # one the note ends inside has no fix, since where it ends is a guess.
+    private def self.deepen(reader : Parser::Reader, j : Int32, indent : Int32) : Edit?
+      depth = indent + 2
+      stripped = reader.text(j).strip
+      if stripped.starts_with?('|')
+        stop = (j...reader.size).find { |k| !reader.text(k).strip.starts_with?('|') } || reader.size
+        rows = (j...stop).map { |k| reader.text(k) }
+        return nil if rows.any? { |row| Fix.tab?(row) }
+        Edit.new(reader.number(j), rows.map { |row| " " * depth + row.lstrip })
+      elsif stripped.starts_with?(QUOTES)
+        close = (j + 1...reader.size).find { |k| reader.text(k).strip == QUOTES } || return nil
+        lines = (j..close).map { |k| reader.text(k) }
+        return nil if lines.any? { |line| Fix.tab?(line) }
+        open = lines.first
+        shift = " " * (depth - (open.size - open.lstrip.size))
+        Edit.new(reader.number(j), lines.map { |line| line.strip.empty? ? line : shift + line })
+      end
     end
 
     private def self.next_line(reader : Parser::Reader, from : Int32) : Int32?

@@ -191,6 +191,7 @@ module Burl
       private def clear_recipe_lint_slots! : Nil
         @recipe_lint_slots = [] of BodyRows::Slot
         @recipe_reason_lines = {} of Int32 => Array(String)
+        @drawn_fix_buttons.clear
       end
 
       # One wrapped segment's marks: the margin bar on the line's first
@@ -259,7 +260,8 @@ module Burl
       # spells every verb on it) is read whole, never clipped at the edge.
       private def recipe_reason_lines(row : Int32) : Array(String)
         text = (@recipe_lint_rows[row]? || [] of Burl::Recipe::Issue).map(&.message).join(' ')
-        wrap_lint_reason(text, {body_text_x + body_text_width - recipe_reason_x(row), 80}.max)
+        button = recipe_row_fixable?(row) ? FIX_GAP + recipe_fix_button_w : 0
+        wrap_lint_reason(text, {body_text_x + body_text_width - recipe_reason_x(row) - button, 80}.max)
       end
 
       # `text` wrapped at word breaks to `room` pixels in the chrome font:
@@ -286,6 +288,7 @@ module Burl
       # The reason rows, after the text: each slot row holds one line of
       # its marked line's wrapped reasons, with the margin bar beside it.
       private def draw_recipe_lint_reasons(rows : BodyRows) : Nil
+        @drawn_fix_buttons.clear
         first = @body_card_slots.size
         (@body_scroll.offset...{@body_scroll.offset + body_visible_rows, rows.size}.min).each do |v|
           index = rows.slot_index_at(v) || next
@@ -302,8 +305,13 @@ module Burl
           ink = recipe_row_ink(row)
           draw_recipe_lint_bar(y, ink)
           draw_text(text, recipe_reason_x(row), y + 2, MENU_FONT_SIZE, ink)
+          if k == lines.size - 1 && recipe_row_fixable?(row)
+            draw_recipe_fix_button(row, recipe_reason_x(row), text, y + 1)
+          end
         end
       end
     end
   end
 end
+
+require "./app_recipe_fix"
