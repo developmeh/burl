@@ -55,6 +55,59 @@ module Burl
         raise Unreachable.new(unreachable_sentence(base_url))
       end
 
+      # A pull by diff that came back: `size` is the rebuilt file's length,
+      # or nil when home could not send an attachment its tree named, twice,
+      # and the caller should download the whole snapshot instead. `missed`
+      # names each attachment that did not arrive, in order.
+      record DiffPull, size : Int64?, received : Int64, wanted : Int32, objects : Int32,
+        missed : Array(String)
+
+      # Rebuilds home at `destination` from what `db` lacks (`.sync_tree`
+      # and `SyncExchange.rebuild!`). Nil when home has no such route.
+      #
+      # An attachment home's tree names and then fails to send was changed
+      # or deleted at home between the plan and the download, so the pull
+      # asks for home's roots again and plans once more (PULLATTACH, note
+      # 2202). A second miss means home cannot send what its own tree
+      # names (a router before v1.81.0 did this after any replace). The
+      # answer then says so and the caller fetches the whole snapshot,
+      # which carries home's real bytes, so the merge decides each
+      # attachment by ADR-0055: changed on both sides queues a conflict.
+      #
+      # `rebuilding` is called with the bytes received just before each
+      # rebuild, which holds the calling thread for seconds.
+      def self.pull_by_diff(db : Database, base_url : String, code : Credential,
+                            identity : Identity?, roots : Roots, destination : String,
+                            progress : Proc(Int64, Int64?, Nil)? = nil,
+                            rebuilding : Proc(Int64, Nil)? = nil) : DiffPull?
+        missed = [] of String
+        2.times do |attempt|
+          roots = Client.roots(base_url, code, identity) if attempt > 0
+          rows = roots.roots.map { |r| SyncExchange::RootRow.new(r.name, r.hash, r.kind, r.created_at) }
+          plan = SyncExchange.plan_pull(db, rows)
+          got = sync_tree(base_url, code, plan.want, plan.held, progress: progress) || return nil
+          rebuilding.try &.call(got.bytes)
+          begin
+            size = SyncExchange.rebuild!(db, got.tree, plan, destination) do |hash|
+              blob?(base_url, code, hash, identity) || raise MissedBlob.new(hash)
+            end
+            return DiffPull.new(size, got.bytes, plan.want.size, got.tree.objects.size, missed)
+          rescue ex : MissedBlob
+            missed << ex.content_hash
+          end
+        end
+        DiffPull.new(nil, 0_i64, 0, 0, missed)
+      end
+
+      # Raised out of `SyncExchange.rebuild!`, which then leaves no file.
+      private class MissedBlob < Exception
+        getter content_hash : String
+
+        def initialize(@content_hash : String)
+          super("home could not send attachment #{@content_hash}")
+        end
+      end
+
       private def self.read_tree(from : IO, total : Int64?, progress : Proc(Int64, Int64?, Nil)?) : String
         return from.gets_to_end unless progress
         sink = IO::Memory.new

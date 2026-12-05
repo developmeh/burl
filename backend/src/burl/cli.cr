@@ -1944,9 +1944,10 @@ module Burl
     # by diff"): home sends only what `db` lacks, and home is rebuilt at
     # `destination` from that and what `db` holds, so `report` and `merge`
     # read it as they read a whole snapshot. False, with nothing written,
-    # when home has no such route or a whole download is already parked at
-    # `destination`: the caller then downloads the snapshot as before,
-    # resuming it if it can.
+    # when home has no such route, a whole download is already parked at
+    # `destination`, or home failed to send an attachment its tree named
+    # even after planning again (`Serve::Client.pull_by_diff`): the caller
+    # then downloads the snapshot as before, resuming it if it can.
     #
     # `fetch` keeps the whole download. Its file becomes a notebook of its
     # own, and a rebuilt one would not carry home's notebook id (ADR-0059)
@@ -1955,15 +1956,13 @@ module Burl
                                   identity : Serve::Client::Identity, answer : Serve::Client::Roots,
                                   destination : String, stdout : IO) : Bool
       return false if File.exists?(destination) || Serve::Client.parked(destination)
-      rows = answer.roots.map { |r| SyncExchange::RootRow.new(r.name, r.hash, r.kind, r.created_at) }
-      plan = SyncExchange.plan_pull(db, rows)
-      got = Serve::Client.sync_tree(url, code, plan.want, plan.held) || return false
-      size = SyncExchange.rebuild!(db, got.tree, plan, destination) do |hash|
-        Serve::Client.blob?(url, code, hash, identity) ||
-          raise Serve::Client::Error.new("#{url} no longer holds attachment #{hash}; nothing was kept")
+      got = Serve::Client.pull_by_diff(db, url, code, identity, answer, destination) || return false
+      got.missed.each_with_index do |hash, i|
+        stdout.puts(i == 0 ? "home could not send attachment #{hash}; asking again" : "home still could not send attachment #{hash}; downloading the whole notebook instead")
       end
-      stdout.puts "#{destination}: #{size} bytes, rebuilt from #{got.bytes} bytes received " \
-                  "(#{plan.want.size} of home's root(s) and #{got.tree.objects.size} object(s) new here)"
+      size = got.size || return false
+      stdout.puts "#{destination}: #{size} bytes, rebuilt from #{got.received} bytes received " \
+                  "(#{got.wanted} of home's root(s) and #{got.objects} object(s) new here)"
       true
     end
 
