@@ -9287,3 +9287,15 @@ rl5-shown	recipe-accept,recipe-accept-confirm,recipe-step,recipe-step,recipe-ste
 rl5-done	recipe-accept,recipe-accept-confirm,recipe-run	4	1280x800
 rl5-nothing	recipe-accept,recipe-accept-confirm,recipe-run	4	1280x800
 rl5-failed	recipe-accept,recipe-accept-confirm,recipe-run	4	1280x800
+
+# Plan 430 RL6: a recipe runs only when its conditions let it (REVIEW
+# 2149, frames rl6-02 to rl6-07 v2). -lint is a condition outside the
+# clause set; -true runs on; -skipped writes nothing; -preview says the
+# run would be skipped; -step stops on the condition first; -history
+# records an occurrence its condition skipped.
+recipe-cond-lint	-	4	1280x800
+recipe-cond-true	recipe-accept,recipe-run	4	1280x800
+recipe-cond-skipped	recipe-accept,recipe-run	4	1280x800
+recipe-cond-preview	recipe-preview	4	1280x800
+recipe-cond-step	recipe-accept,recipe-step	4	1280x800
+recipe-cond-history	recipe-accept,recipe-schedule	4	1280x800

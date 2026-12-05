@@ -55,7 +55,8 @@ module Burl
                        device : String = DeviceId.current) : Array(Done)
         done = [] of Done
         pending(notes, acceptance, log, now).each do |p|
-          done << run_occurrence(notes, acceptance, log, p.note, p.due.scheduled_for, stamp(now), device, p.due.action.skip?)
+          done << run_occurrence(notes, acceptance, log, p.note, p.due.scheduled_for, stamp(now), device,
+            p.due.action.skip?, p.due.late)
         end
         done
       end
@@ -73,8 +74,16 @@ module Burl
       # One occurrence of `note`, run (or skipped) and recorded as this
       # machine's row: the work `run_due` does for a `Schedule:` line and
       # `TodoSchedule` for a todo.txt line.
+      #
+      # The recipe's `Skip if` and `Only if` lines are checked before its
+      # first step (slice RL6). One that stops the run records the
+      # occurrence as skipped, with what was found as its reason ("Inbox
+      # had 0 open tasks, not 1"), and the occurrence is not tried again:
+      # skipped is final for it, as skip if missed is (REVIEW 2149 item 4).
+      # `late` is what `missed` reads.
       def self.run_occurrence(notes : Notes, acceptance : Acceptance, log : TableRunLog, note : Note,
-                              scheduled : String, ran_at : String, device : String, skip : Bool) : Done
+                              scheduled : String, ran_at : String, device : String, skip : Bool,
+                              late : Bool = false) : Done
         hash = acceptance.hash_of(note.body)
         if skip
           log.record!(RunRecord.new(note.stable_id, scheduled, device, "skipped", ran_at, %({"reason": "skip if missed"})), hash)
@@ -88,7 +97,13 @@ module Burl
         end
         day = parse_now(scheduled).not_nil!
         run = Run.new(notes, plan, vocabulary, Time.utc(day.year, day.month, day.day))
+        run.conditions = Run.conditions(BurlRecipe::Parser.note(note.body))
+        run.late = late
         run.run!
+        if by = run.skipped_by
+          log.record!(RunRecord.new(note.stable_id, scheduled, device, "skipped", ran_at, {reason: by.verdict.past}.to_json), hash)
+          return Done.new(note.title, scheduled, "skipped", 0, by.verdict.past)
+        end
         written = run.records.count(&.outcome.written?)
         failed = run.records.find(&.outcome.failed?)
         outcome = failed ? "failed" : "ran"

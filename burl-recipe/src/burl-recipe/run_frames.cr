@@ -29,7 +29,7 @@ module BurlRecipe
     end
 
     def finished? : Bool
-      @status.done? || @status.failed? || @status.stopped?
+      @status.done? || @status.failed? || @status.stopped? || @status.skipped?
     end
 
     # Runs the next step for real, and pauses after it. A call to a verb
@@ -37,6 +37,7 @@ module BurlRecipe
     # when there was nothing to run.
     def step! : Bool
       return false if finished?
+      return false unless gate!
       record = @frames.last.next_record || (settle!; return false)
       execute(record)
       settle!
@@ -49,6 +50,7 @@ module BurlRecipe
     # `#step!`.
     def step_into! : Bool
       return false if finished?
+      return false unless gate!
       record = @frames.last.next_record || return step!
       return step! unless record.call?
       enter(record)

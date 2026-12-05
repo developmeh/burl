@@ -110,8 +110,9 @@ module BurlRecipe
       end
     end
 
-    # A recipe's `Schedule:` line, and its `Skip if missed`. Any other
-    # condition is read as a step until conditions are built (slice RL6).
+    # A recipe's `Schedule:` line, and its conditions: a `Skip if` or
+    # `Only if` line says a clause from the built-in set (slice RL6), and
+    # one that says none is marked with every form there is.
     private def meta(block : Block, meta : Meta) : Nil
       return unless block.kind.recipe?
       tokens = Lexer.tokens(raw(meta.line))
@@ -119,14 +120,24 @@ module BurlRecipe
       when "Schedule"
         @problems.concat(Schedule.check(tokens, meta.line))
       when "Skip if", "Only if"
-        return skip_missed(block, tokens, meta.line) if meta.key == "Skip if" && meta.value.downcase == "missed"
-        step(block, tokens, nil, meta.line)
+        condition(block, meta.key, tokens, meta.line)
       end
     end
 
-    private def skip_missed(block : Block, tokens : Array(Token), line : Int32) : Nil
+    private def condition(block : Block, key : String, tokens : Array(Token), line : Int32) : Nil
+      clause_tokens = tokens[2..]
+      case clause = Clause.parse(clause_tokens)
+      when String
+        span = clause_tokens.empty? ? tokens : clause_tokens
+        add(line, span[0].start, span[-1].stop, clause)
+      when Clause::Missed
+        skip_missed(block, key, tokens, line)
+      end
+    end
+
+    private def skip_missed(block : Block, key : String, tokens : Array(Token), line : Int32) : Nil
       return if block.lines.any? { |l| l.is_a?(Meta) && l.key == "Schedule" }
-      add(line, tokens[0].start, tokens[-1].stop, "Skip if missed needs a Schedule: line: there is no schedule to miss.")
+      add(line, tokens[0].start, tokens[-1].stop, "#{key} missed needs a Schedule: line: there is no schedule to miss.")
     end
 
     private def step_line(block : Block, step : Step) : Nil

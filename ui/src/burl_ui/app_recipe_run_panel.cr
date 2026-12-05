@@ -13,6 +13,7 @@ module Burl
         day = recipe_run_day
         lines << {0, "As if run now, #{state.started}. today = #{day.to_s("%Y-%m-%d")}, " \
                      "yesterday = #{(day - 1.day).to_s("%Y-%m-%d")}.", :hint}
+        return lines if recipe_preview_conditions(state, lines)
         all_done = true
         schedules = recipe_schedule_lines
         state.foresight.each do |sight|
@@ -169,9 +170,9 @@ module Burl
       # through is marked ".." and its own steps are listed under it as
       # "its line N", indented a level per call (vn-step-into).
       def recipe_step_lines(run : Burl::Recipe::Run) : Array({String, Symbol})
-        upcoming = run.status.paused? ? run.frames.last.next_record : nil
+        upcoming = run.status.paused? && !run.at_gate? ? run.frames.last.next_record : nil
         entered = run.frames.compact_map(&.call)
-        lines = [] of {String, Symbol}
+        lines = recipe_condition_rows(run)
         run.records.each { |record| recipe_step_line(record, upcoming, entered, 0, lines) }
         lines
       end
@@ -245,6 +246,18 @@ module Burl
         lines = [] of {String, Symbol}
         focus = recipe_focus(run)
         call = run.frames.last.call
+        conditions = recipe_condition_details(run)
+        return conditions if run.status.skipped?
+        if run.at_gate?
+          lines << {"BINDINGS before line #{run.records.first?.try(&.step.line)}", :hint}
+          recipe_binding_lines(run.bindings, :ink).each { |l| lines << l }
+          lines << {"", :ink}
+          return lines + conditions
+        end
+        unless conditions.empty?
+          lines.concat(conditions)
+          lines << {"", :ink}
+        end
         upcoming = run.status.paused? ? run.frames.last.next_record : nil
         if call && run.status.paused?
           lines << {"INSIDE  #{call.step.verb_title}, called from line #{call.step.line}", :next}

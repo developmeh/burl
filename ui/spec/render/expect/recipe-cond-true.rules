@@ -1,0 +1,12 @@
+# Plan 430 RL6, frame rl6-03 v2 (AC 2): Inbox has one open task, so the
+# Only if is true; it is the first row of STEPS and the run goes on.
+mode Tree
+recipe_run_panel steps
+recipe_run_status done
+recipe_run_bar run | undo this run, close | done  .  2026-08-23 14:32
+recipe_run_step 0 ok  line 2  Only if  true
+recipe_run_step 1 ok  line 3  Rename  written
+recipe_run_line CONDITION, line 2
+recipe_run_line Only if [[Inbox]] has 1 open task
+recipe_run_line True: Inbox has 1 open task, so the run went on.
+recipe_run_marks 2:ok,3:ok
