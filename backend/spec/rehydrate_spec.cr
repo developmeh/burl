@@ -532,21 +532,43 @@ describe Burl::Serve::Rehydrate do
     end
 
     it "finds an attachment added after the server started" do
-      # `Blobs` keys its tier-1 index on `sqlar.name`, so a miss rescans
-      # for names it has not seen. A cache taken once at startup would be
-      # wrong about the owner's own file, silently, for as long as the
-      # process lived.
+      # A cache taken once at startup would be wrong about the owner's own
+      # file, silently, for as long as the process lived.
       with_rehydration do |world|
         late = incompressible_bytes(9_000)
         hash = Digest::SHA256.hexdigest(late)
 
-        # Asked first, so the index is warm and the miss below is the
-        # thing being tested rather than a first look.
+        # Asked first, so a miss before the attach is on record.
         Burl::Serve::Client.blob?(world[:host].base_url, world[:gate].code, hash).should be_nil
 
         Burl::Attachments.new(world[:db].db).add(world[:note].id, "late.bin", late)
         Burl::Serve::Client.blob?(
           world[:host].base_url, world[:gate].code, hash).should eq(late)
+      end
+    end
+
+    it "finds an attachment replaced under the same name after the server served it" do
+      # PULLATTACH (note 2202): a replace deletes the row and inserts one
+      # under the same `sqlar.name`. A pull planned against the new hash
+      # was told "no longer holds attachment" until the router restarted.
+      with_rehydration do |world|
+        before = incompressible_bytes(9_000)
+        after = compressible_bytes(9_000)
+        attachments = Burl::Attachments.new(world[:db].db)
+        attachment = attachments.add(world[:note].id, "swap.sh", before)
+        url = world[:host].base_url
+        code = world[:gate].code
+
+        # Served once first, so the host has seen this name.
+        Burl::Serve::Client.blob?(url, code, Digest::SHA256.hexdigest(before)).should eq(before)
+
+        attachments.replace(attachment, after)
+        Burl::Serve::Client.blob?(url, code, Digest::SHA256.hexdigest(after)).should eq(after)
+
+        # And the old hash is gone, not answered with the new bytes.
+        stale = HTTP::Client.get("#{url}/file/#{Digest::SHA256.hexdigest(before)}",
+          headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => code})
+        stale.status_code.should eq(404)
       end
     end
   end

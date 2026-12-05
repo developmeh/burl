@@ -461,6 +461,12 @@ entries it was written in.
   anybody has, and writing one lazily would make an authenticated read a
   durable write on somebody else's database, which ADR-0034 §3 forbids
   and is the strongest thing burl's network surface says about itself.
+  **Superseded 2026-12-05 (PULLATTACH, note 2202):** v20 (ADR-0042)
+  added `sqlar.content_hash` after all, and the in-process index was
+  wrong about a replaced attachment: same name, new bytes, never
+  re-hashed, so the new hash missed until the host restarted. Both
+  tiers are now one index lookup and nothing is kept (ADR-0038's
+  amendment).
 
 - **A re-hydrated attachment is verified against the handle the file
   already holds, and the check lives in the write** (2026-09-05, #337).
