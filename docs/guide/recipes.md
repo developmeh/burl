@@ -17,6 +17,8 @@ A `Doc:` line under `Recipe:` says what the recipe does. It is not a step: burl 
 
 Indentation says which header a line belongs to. Every line under `Recipe:` sits indented by the same amount, with the `Doc:` and schedule lines first and the steps after them. burl marks a line that is not indented under its header, one indented deeper or less deep than the lines around it, and a `Doc:` or `Schedule:` line that comes after a step; each mark says how to fix the line. A recipe with any mark does not run until the line is fixed.
 
+When a mark has only one right fix, burl can make it for you: its reason ends in a **fix** button, and the run bar's **fix** button fixes every such line at once. A fix indents a line to match the others, moves a `Doc:` or `Schedule:` line up above the first step, removes the space before a header, or indents a table or `"""` block under the step whose `:` it follows. It moves and indents lines and never changes a word. Ctrl+Z takes it back. A mark that could be fixed more than one way, such as a step ending in `:` with nothing under it, has no fix button. Like any edit, a fix means you read and accept the recipe again before it runs.
+
 burl's built-in steps are in the table below. In each pattern, a braced slot such as `{id: note}` is a value you fill in, and the word after the colon is the kind of value it takes. The last column is what a name after `as` holds when the step ends with one.
 
 | Step | What it does | `as` holds |
@@ -229,3 +231,4 @@ The `Make note ... from template ...` step is how a recipe uses a template. An [
 - How do I make a note from a template?
 - How do I make a note for each row of a table?
 - How do I move each task only once?
+- Can burl fix a marked recipe line for me?

@@ -22,6 +22,9 @@ module Burl
               end
             end
             j.field "reason_rows", recipe_reason_row_count
+            # The 1-based lines whose reason the last frame drew a fix
+            # button after (RECIPEFIX).
+            j.field "fix_buttons", recipe_fix_button_lines
             j.field "run" { manifest_recipe_run(j) }
             # The completer: whether it is up, at a step or a slot, each
             # row as `text  detail` (the detail after two spaces, none when

@@ -75,6 +75,10 @@ module Burl
       # note's ```recipe fences are linted, its prose is not. `body`, when
       # given, is linted in place of the stored text, so an agent can lint
       # a recipe before writing it. Reads only.
+      #
+      # Each issue says whether it has a fix, and `fixed_body` is the text
+      # with every fix applied, or null when no issue has one (RECIPEFIX,
+      # REVIEW 2151 item 2). Writing it stays with the write tools.
       private def recipe_lint(args : JSON::Any) : String
         note = fetch(arg_i64(args, "id"))
         unless note.format == Burl::Recipe::FORMAT || note.format == "markdown"
@@ -84,11 +88,14 @@ module Burl
         body = arg_s?(args, "body") || note.body
         vocabulary = Burl::Recipe::Vocabulary.of(@notes, {note.id, body})
         issues = Burl::Recipe.lint(body, note.format, vocabulary, note.id)
+        fixable = issues.count(&.fix)
         JSON.build do |json|
           json.object do
             json.field "note_id", note.id
             json.field "format", note.format
             json.field "count", issues.size
+            json.field "fixable", fixable
+            json.field "fixed_body", fixable > 0 ? Burl::Recipe.fixed(body, note.format) : nil
             json.field "issues" do
               json.array do
                 issues.each do |issue|
@@ -97,6 +104,7 @@ module Burl
                     json.field "start", issue.start
                     json.field "end", issue.stop
                     json.field "message", issue.message
+                    json.field "fix", !issue.fix.nil?
                   end
                 end
               end

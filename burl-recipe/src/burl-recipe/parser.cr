@@ -49,6 +49,18 @@ module BurlRecipe
       @base : Int32? = nil
       @in_meta = true
 
+      # The note line a meta line found after a step moves up under: the
+      # block's last meta line before its first step, or its header.
+      getter meta_end = 0
+
+      # Whether the line that set the block's depth is tab-indented, so no
+      # line is indented to match it (`Fix`).
+      @tab_base = false
+
+      # The indentation marks of the open block, each with its line, to
+      # get their fix when the block closes and its depth is known.
+      @pending = [] of {Int32, Int32}
+
       def initialize(@text : Array(String), @first : Int32, @fence : Bool)
         open(BlockKind::Fence, @first, "", 0) if @fence
       end
@@ -59,11 +71,16 @@ module BurlRecipe
           i = line_at(i)
         end
         close
-        NoteModule.new(@blocks, @problems)
+        NoteModule.new(@blocks, Fix.settle_marks(@problems))
       end
 
-      def problem(line : Int32, start : Int32, stop : Int32, message : String) : Nil
-        @problems << Problem.new(line, start, stop, message)
+      def problem(line : Int32, start : Int32, stop : Int32, message : String, fix : Edit? = nil) : Nil
+        @problems << Problem.new(line, start, stop, message, fix: fix)
+      end
+
+      # The text of note line `n`.
+      def line_text(n : Int32) : String
+        @text[n - @first]
       end
 
       def number(i : Int32) : Int32
@@ -101,7 +118,8 @@ module BurlRecipe
       private def header(i : Int32, indent : Int32, word : String, raw : String) : Nil
         n = number(i)
         if indent > 0
-          problem(n, 0, indent, "Remove the space before #{word}, since a header starts at the start of its line")
+          fix = Fix.tab?(raw) ? nil : Edit.new(n, [raw.lstrip])
+          problem(n, 0, indent, "Remove the space before #{word}, since a header starts at the start of its line", fix)
         end
         block_kind = HEADERS[word]
         if block_kind.recipe? && (!@blocks.empty? || @open)
@@ -137,7 +155,11 @@ module BurlRecipe
       private def body(i : Int32, indent : Int32, stripped : String) : Int32
         placed(i, indent)
         line, takes = Steps.read(self, i, stripped, @in_meta)
-        @in_meta = false unless line.is_a?(Meta)
+        if line.is_a?(Meta)
+          @meta_end = number(i) if @in_meta
+        else
+          @in_meta = false
+        end
         attached, next_i = takes ? Attach.read(self, i, indent) : {nil, i + 1}
         @lines << Steps.attach(line, attached)
         next_i
@@ -150,22 +172,45 @@ module BurlRecipe
         n = number(i)
         if indent == 0
           problem(n, 0, 1, "Indent this line under its header, like the other lines of its block")
+          @pending << {@problems.size - 1, i}
           return
         end
-        base = @base ||= indent
+        base = @base ||= begin
+          @tab_base = Fix.tab?(@text[i])
+          indent
+        end
         return if indent == base
         message = indent > base ? "Indent this line to match the lines above it. Only a table or a \"\"\" text block goes deeper, under a step ending in :" : "Indent this line to match the lines above it in its block"
         problem(n, 0, indent, message)
+        # A table row or text block line deeper than its block belongs to a
+        # step with no `:`: adding one, or not, is the writer's choice.
+        stripped = @text[i].lstrip
+        @pending << {@problems.size - 1, i} unless stripped.starts_with?('|') || stripped.starts_with?(Attach::QUOTES)
+      end
+
+      # Gives each indentation mark of the closing block its fix: the
+      # block's depth, or two spaces when no line in it is indented.
+      private def indent_fixes : Nil
+        depth = @base || 2
+        @pending.each do |(k, i)|
+          raw = @text[i]
+          next if @tab_base || Fix.tab?(raw)
+          @problems[k] = @problems[k].copy_with(fix: Edit.new(number(i), [" " * depth + raw.lstrip]))
+        end
+        @pending.clear
       end
 
       private def open(block_kind : BlockKind, line : Int32, head : String, head_at : Int32) : Nil
         close
         @open = {block_kind, line, head, head_at}
         @base = nil
+        @tab_base = false
         @in_meta = true
+        @meta_end = block_kind.fence? ? line - 1 : line
       end
 
       private def close : Nil
+        indent_fixes
         if o = @open
           @blocks << Block.new(o[0], o[1], o[2], o[3], @lines)
         end

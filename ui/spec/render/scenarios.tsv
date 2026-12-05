@@ -8343,6 +8343,14 @@ recipe-lint-shadow	-	4	1280x800
 recipe-lint-cycle	-	4	1280x800
 recipe-fence-src	edit-body	4	1280x800
 recipe-fence-reading	-	4	1280x800
+# RECIPEFIX (plan 430, REVIEW 2151, frames fix-02 to fix-04): a lint mark
+# with one right answer gets a fix button, and the RUN bar fix N, which
+# applies them all; Ctrl+Z takes a fix back. recipe-lint-shape draws the
+# offered fixes; recipe-fix-mixed a mark with none beside one with one.
+recipe-fix-all	recipe-fix	4	1280x800
+recipe-fix-undone	recipe-fix,undo	4	1280x800
+recipe-fix-mixed	-	4	1280x800
+recipe-fix-line	frame:3,click:856:129	6	1280x800
 
 # Plan 430 slice 2: the recipe completer (review 1483 items 1-5, frames
 # auto-name, auto-slot, auto-no-match, auto-many-ruled, auto-same-step,

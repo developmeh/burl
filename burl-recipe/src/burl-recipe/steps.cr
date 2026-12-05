@@ -128,10 +128,16 @@ module BurlRecipe
     # A `Doc:`, `Schedule:` or condition line after a step. A verb's slot
     # lines are not checked here: after a step, `items: ...` is read as a
     # step, and its own mark says no verb reads it.
+    #
+    # Its fix moves it up under the block's last meta line, or its header,
+    # and the lines it passes move down one, in their order.
     private def self.misplaced(reader : Parser::Reader, meta : Meta, kind : BlockKind?) : Nil
       header = kind.try(&.verb?) ? "Verb:" : "Recipe:"
+      to = reader.meta_end + 1
+      passed = (to...meta.line).map { |n| reader.line_text(n) }
+      fix = Edit.new(to, [reader.line_text(meta.line)] + passed)
       reader.problem(meta.line, meta.at, meta.value_at,
-        "Move this #{meta.key} line up, under #{header} and above the first step")
+        "Move this #{meta.key} line up, under #{header} and above the first step", fix)
     end
 
     private def self.sample(reader : Parser::Reader, raw : String, n : Int32) : {Sample, Bool}

@@ -86,6 +86,7 @@ module Burl
           "recipe-stop"              => -> { recipe_stop! },
           "recipe-close"             => -> { recipe_close! },
           "recipe-undo-run"          => -> { recipe_undo_run! },
+          "recipe-fix"               => -> { recipe_fix_all! },
           "recipe-accept"            => -> { recipe_accept! },
           "recipe-accept-confirm"    => -> { recipe_accept_confirm! },
           "recipe-schedule"          => -> { recipe_schedule! },

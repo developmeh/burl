@@ -428,8 +428,20 @@ module Burl
         reverted = answered.edits.map { |e| BurlMd::Edit.new(e.line, e.after, e.before) }
         return false unless write_question_edits!(body_text, reverted)
         @undone_answer = LastAnswer.new(answered.note_id, answered.edits, body_text, answered.generation, answered.what)
-        say_status!(answered.what.starts_with?("column") ? Footer::COLUMN_UNDONE : Footer::ANSWER_UNDONE)
+        say_status!(undone_status(answered.what))
         true
+      end
+
+      # What the footer says after Ctrl+Z took back `what`.
+      private def undone_status(what : String) : String
+        return Footer::COLUMN_UNDONE if what.starts_with?("column")
+        what == "fix" ? Footer::FIX_UNDONE : Footer::ANSWER_UNDONE
+      end
+
+      # What the footer says after Ctrl+Shift+Z put `what` back.
+      private def redone_status(what : String) : String
+        return Footer::COLUMN_REDONE if what == "column"
+        what == "fix" ? Footer::FIX_REDONE : Footer::ANSWER_REDONE
       end
 
       # The answer `#undo_last_answer!` took back, and the body that left
@@ -446,7 +458,7 @@ module Burl
         undone = @undone_answer
         return false unless undone && answer_still_newest?(undone)
         return false unless write_question_edits!(body_text, undone.edits, answer: true, what: undone.what)
-        say_status!(undone.what == "column" ? Footer::COLUMN_REDONE : Footer::ANSWER_REDONE)
+        say_status!(redone_status(undone.what))
         true
       end
 

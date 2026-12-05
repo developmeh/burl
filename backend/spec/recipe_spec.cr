@@ -369,6 +369,47 @@ describe "burl_recipe_lint (plan 430, slice 2)" do
     end
   end
 
+  # RECIPEFIX (REVIEW 2151 item 2): each issue says whether it has a fix,
+  # and fixed_body is the text with every fix applied; nothing is written.
+  it "says which issues have a fix and answers with the fixed body, writing nothing" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Inbox")
+      body = "Recipe: Start\nArchive [[Inbox]]\n  Archive gone"
+      recipe = notes.create(nil, "Start", body: body, format: "recipe")
+      tools = Burl::MCP::Tools.new(notes, db)
+      answer = JSON.parse(tools.call("burl_recipe_lint", JSON.parse(%({"id":#{recipe.id}}))))
+      answer["issues"].as_a.map { |i| {i["line"].as_i, i["fix"].as_bool} }.should eq([{2, true}, {3, false}])
+      answer["fixable"].as_i.should eq(1)
+      answer["fixed_body"].as_s.should eq("Recipe: Start\n  Archive [[Inbox]]\n  Archive gone")
+      notes.find(recipe.id).not_nil!.body.should eq(body)
+      clean = %({"id":#{recipe.id},"body":"Recipe: Start\\n  Archive gone"})
+      JSON.parse(tools.call("burl_recipe_lint", JSON.parse(clean)))["fixed_body"].raw.should be_nil
+    end
+  end
+
+  # RECIPEFIX: the lines "fix N" counts, read from the text alone: a
+  # recipe note's, a markdown note's fences', and no other format's.
+  it "lists the lines a fix answers, per format" do
+    Burl::Recipe.fixable_lines("Recipe: R\nArchive [[A]]\n  Archive [[B]]\nArchive [[C]]", "recipe").should eq([2, 4])
+    Burl::Recipe.fixable_lines("Recipe: R\n  Archive [[A]]:", "recipe").should be_empty
+    Burl::Recipe.fixable_lines("Words\n```recipe\nMake notes from:\n| a |\n```", "markdown").should eq([3])
+    Burl::Recipe.fixable_lines("Recipe: R\nArchive [[A]]", "todotxt").should be_empty
+  end
+
+  # RECIPEFIX: a markdown note's fences are fixed in place; its prose is
+  # left as it is.
+  it "fixes a markdown note's fence in place in fixed_body" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Inbox")
+      md = notes.create(nil, "Prose", body: "| prose |\n```recipe\nMake notes under [[Inbox]] from:\n| title |\n```")
+      tools = Burl::MCP::Tools.new(notes, db)
+      answer = JSON.parse(tools.call("burl_recipe_lint", JSON.parse(%({"id":#{md.id}}))))
+      answer["fixed_body"].as_s.should eq("| prose |\n```recipe\nMake notes under [[Inbox]] from:\n  | title |\n```")
+    end
+  end
+
   # Predicted: a markdown note's fences are linted; a todotxt note is
   # refused by name.
   it "lints a markdown note's fences and refuses other formats" do
