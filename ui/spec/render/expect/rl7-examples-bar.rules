@@ -1,0 +1,7 @@
+# Plan 430 RL7, frame rl7-02 (REVIEW 2152 item 1): a recipe with two
+# examples offers "examples (2)" on its RUN bar, not dimmed though the
+# recipe is not accepted (ruling 11), and "run example" on each header.
+mode Tree
+recipe_run_bar  | preview, step through (dimmed), run (dimmed), examples (2), read and accept | not accepted
+recipe_run_panel none
+recipe_run_marks none

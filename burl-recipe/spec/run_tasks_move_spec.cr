@@ -92,6 +92,10 @@ private class MoveHost < BurlRecipe::Run::Host
   def attachment_slots(verb : String) : {String, String}?
     nil
   end
+
+  def scratch(name : String, samples : Array(BurlRecipe::SampleNote)) : BurlRecipe::Run::Host
+    raise "no throwaway notebook here"
+  end
 end
 
 private def move_host : MoveHost

@@ -124,6 +124,11 @@ module Burl
         @drawn_run_preview = lines
       end
 
+      # The same for a right column drawn in another file (the examples').
+      private def note_drawn_run_detail!(lines : Array(String)) : Nil
+        @drawn_run_detail = lines
+      end
+
       private def draw_recipe_preview(state : RecipeRunState, top : Int32) : Nil
         lines = recipe_preview_lines(state)
         @drawn_run_preview = lines.map(&.[1].gsub('\t', "   "))

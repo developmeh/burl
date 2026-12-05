@@ -1,0 +1,13 @@
+# Plan 430 RL7, frame rl7-04 (items 1 and 5): both examples ran; the
+# second failed, is selected and says why. Header marks: green and red.
+mode Tree
+recipe_run_panel examples
+recipe_run_bar examples | run again, close | 1 of 2 failed  .  14:32
+recipe_run_line ok  line 4  archives the inbox
+recipe_run_line X  line 12  needs its own inbox
+recipe_run_line Example: needs its own inbox
+recipe_run_line 1 problem
+recipe_run_line line 2: No note is titled "Inbox".
+recipe_run_line Today  .  sample
+recipe_run_line Ran on its samples only. Your notes were not changed.
+recipe_run_marks 4:ok,10:ok,12:failed

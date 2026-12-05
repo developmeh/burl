@@ -83,6 +83,10 @@ private class CondHost < BurlRecipe::Run::Host
   def child_count(note : Int64) : Int32?
     @parents.count { |_, p| p == note }
   end
+
+  def scratch(name : String, samples : Array(BurlRecipe::SampleNote)) : BurlRecipe::Run::Host
+    raise "no throwaway notebook here"
+  end
 end
 
 private def cond_vocab : BurlRecipe::Vocabulary

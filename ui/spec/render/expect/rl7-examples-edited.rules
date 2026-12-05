@@ -1,0 +1,6 @@
+# Plan 430 RL7, item 3 (A): after an edit the results say they are from
+# before it, and their marks leave the gutter.
+mode Tree
+recipe_run_panel examples
+recipe_run_bar examples | run again, close | 1 of 2 failed  .  14:32  .  before your last edit
+recipe_run_marks none

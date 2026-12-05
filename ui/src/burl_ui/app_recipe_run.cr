@@ -2,6 +2,8 @@ require "./app"
 require "./app_recipe_lint"
 require "./app_recipe_run_draw"
 require "./app_recipe_schedule"
+require "./app_recipe_examples"
+require "./app_recipe_example_note"
 
 module Burl
   module UI
@@ -32,6 +34,10 @@ module Burl
         # The schedule's history: every record of the open recipe's occurrences
         # (plan 430 slice 6, frame sched-5-history).
         Schedule
+        # The examples' results (plan 430 RL7, frame rl7-03).
+        Examples
+        # A note an example left, read only (plan 430 RL7, frame rl7-05).
+        ExampleNote
       end
 
       # One recipe's run as the app holds it: the run (nil for a preview
@@ -327,6 +333,11 @@ module Burl
       # stop"); the panel closes either way.
       def recipe_close! : Nil
         state = recipe_run_state || return
+        # Back from an example's note to the panel it was opened from.
+        if state.panel.example_note?
+          state.panel = RecipePanel::Examples
+          return
+        end
         if (run = state.run) && run.status.paused?
           run.stop!
           recipe_after_steps!(state)

@@ -54,6 +54,10 @@ private class AttachHost < BurlRecipe::Run::Host
   def attachment_slots(verb : String) : {String, String}?
     {"note", "note"}
   end
+
+  def scratch(name : String, samples : Array(BurlRecipe::SampleNote)) : BurlRecipe::Run::Host
+    raise "no throwaway notebook here"
+  end
 end
 
 private def attach_plan(body : String) : Array(BurlRecipe::Run::Step)
