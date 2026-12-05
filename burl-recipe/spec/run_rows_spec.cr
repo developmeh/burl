@@ -5,7 +5,7 @@ require "./spec_helper"
 # ruling 7; REVIEW 2150 item 1). Each example says what was predicted.
 
 # Notes of todo.txt lines, and notes holding one table, by id.
-private class RowsHost < BurlRecipe::Run::Host
+private class TableNotesHost < BurlRecipe::Run::Host
   getter todo = {} of Int64 => {String, Array(String)}
   getter tables = {} of Int64 => {String, BurlRecipe::Rows}
 
@@ -65,8 +65,8 @@ private class RowsHost < BurlRecipe::Run::Host
   end
 end
 
-private def rows_host : RowsHost
-  host = RowsHost.new
+private def rows_host : TableNotesHost
+  host = TableNotesHost.new
   host.todo[1_i64] = {"Inbox", ["Buy stamps +home", "Call plumber +home", "Read a book +fun"]}
   moved = BurlRecipe::Rows.new(["Task", "Date"], [
     BurlRecipe::Row.new({"Task" => "Buy stamps +home", "Date" => "2026-12-01"}),
@@ -76,7 +76,7 @@ private def rows_host : RowsHost
   host
 end
 
-private def rows_run(host : RowsHost, body : String) : BurlRecipe::Run
+private def rows_run(host : TableNotesHost, body : String) : BurlRecipe::Run
   resolve = ->(ref : BurlMd::WikiLinks::Ref) { host.resolve(ref) }
   vocabulary = BurlRecipe::Vocabulary.new([] of {Int64, String, String}, resolve, [] of BurlRecipe::Signature)
   reads = BurlRecipe::Calls.step_reads(body, vocabulary)
