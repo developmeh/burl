@@ -813,23 +813,9 @@ module Burl
     # The bytes this database holds under `content_hash` **in tier 2**,
     # or nil (ticket #337, ADR-0038).
     #
-    # Half of "does this host hold these bytes", and the half that costs
-    # nothing: `files.content_hash` is `UNIQUE`, so this is one index
-    # lookup. The other half is tier 1, which has no content hash at all
-    # (#60) and can only be answered by inflating every `sqlar` row and
-    # hashing it -- exactly what `Burl::Strip` did on the way out, which
-    # is why a hash a strip minted can be answered by the machine the
-    # strip ran on.
-    #
-    # **That half is deliberately not a method here.** Doing it once
-    # costs a pass over the whole archive, so the caller that asks more
-    # than once has to keep the answers, and where it keeps them is a
-    # decision with a lifetime attached: `Burl::Serve::Blobs` keeps it in
-    # the process for the life of a serve session, because writing it
-    # down would be a durable write to a database somebody else owns
-    # (ADR-0034 §3). A convenience wrapper here that scanned on every
-    # call would be the version that quietly gets used instead.
-    # `#sqlar_names` and `#sqlar_bytes?` are what it is built from.
+    # Half of "does this host hold these bytes": `files.content_hash` is
+    # `UNIQUE`, so this is one index lookup. `Serve::Blobs#open?` asks
+    # `sqlar.content_hash` for the tier-1 half.
     #
 
     # A tier-2 file whose bytes this database actually holds, named by
@@ -967,20 +953,11 @@ module Burl
       complete && !out.empty? ? out : nil
     end
 
-    # Every tier-1 row's primary key, in a stable order.
-    def sqlar_names : Array(String)
-      names = [] of String
-      @db.query("SELECT name FROM sqlar ORDER BY name") { |rs| rs.each { names << rs.read(String) } }
-      names
-    end
-
     # A tier-1 row by name, or nil if it has since gone.
     #
-    # Nilable where `#open_bytes`' path is not, because the caller this
-    # exists for holds a name it read a moment ago from a database
-    # somebody else may be editing -- a row that has been detached in
-    # between is an ordinary event there and an exception here would make
-    # it an error.
+    # Nilable where `#open_bytes`' path is not: a caller holding a name it
+    # read a moment ago from a database somebody else may be editing sees
+    # a row detached in between as an ordinary event, not an error.
     def sqlar_row?(name : String) : SqlarRow?
       row = @db.query_one?("SELECT sz, data FROM sqlar WHERE name = :name", name,
         as: {Int64, Bytes})

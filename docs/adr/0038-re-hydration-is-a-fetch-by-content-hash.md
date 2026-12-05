@@ -242,6 +242,19 @@ make that safe rather than merely fast:
   answer: `#bytes?` reads the row back by name and treats a missing one
   as a miss, dropping the stale entry as it goes.
 
+**Amended 2026-12-05 (PULLATTACH, note 2202): the in-process index is
+gone.** It was wrong about a *replaced* attachment. `Attachments#replace`
+deletes the row and inserts one under the same `sqlar.name`. The index
+had already hashed that name, so it never hashed the new bytes: every
+fetch of the new hash missed until the host restarted, and a pull by
+diff stopped with "no longer holds attachment". The old hash still
+pointed at the name, so it would have been answered with the new bytes.
+Since v20 (ADR-0042) every `sqlar` row carries `content_hash`, written
+at insert and indexed, so `Blobs#open?` now looks the hash up there,
+as it already did for tier 2. The cost this section argued about is one
+index lookup, and nothing is kept between requests. A spec replaces an
+attachment on a running host, then fetches the new hash and the old one.
+
 `shortcuts` is deliberately not consulted. A shortcut's bytes were never
 in any `.burl` — it is a path into somebody's filesystem — so answering
 from one would turn an authenticated read of a database into an

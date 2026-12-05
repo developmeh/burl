@@ -1,4 +1,3 @@
-require "digest/sha256"
 require "../database"
 require "../attachments"
 
@@ -6,66 +5,25 @@ module Burl
   module Serve
     # Answers "do you hold the bytes named by this hash", for a host that
     # is serving a database somebody else stripped a copy of (ticket
-    # #337, ADR-0038).
+    # #337, ADR-0038), and for a pull by diff asking for an attachment
+    # it lacks.
     #
-    # ## Why this is a class and not a method
+    # ## Both tiers are one index lookup, and nothing is kept
     #
-    # Tier 2 is a `UNIQUE` index lookup on `files.content_hash` and needs
-    # nothing kept. Tier 1 has **no content hash at all** (#60), and tier
-    # 1 is where every attachment the desktop app can make actually lives
-    # -- `Attachments#add` sends everything at or under 64 MiB to
-    # `sqlar`, and `Settings`' link threshold is capped at exactly 64, so
-    # `App#attach_file!`'s own comment is right that "this flow can only
-    # ever produce tier 1 or a shortcut". A stripped handle for one of
-    # those was **minted** by `Burl::Strip`, which inflated the blob and
-    # hashed it on the way out.
+    # Tier 2 looks up `files.content_hash`; tier 1 looks up
+    # `sqlar.content_hash`, which every row has carried since v20
+    # (ADR-0042), written from the bytes at insert. Each request reads
+    # the file as it is now.
     #
-    # So the only way to answer a by-hash question about tier 1 is to do
-    # the same work the strip did: inflate every `sqlar` row and hash it.
-    # That is O(bytes in the archive) per question, and the questions
-    # come one per absent attachment -- a re-hydration of forty handles
-    # against a database holding forty blobs is 1,600 inflations if
-    # nothing is kept.
-    #
-    # This keeps it, in memory, for the life of the serve session. Two
-    # properties make that safe rather than merely fast:
-    #
-    # - **It is keyed on `sqlar.name`, which is a primary key**, so a
-    #   name already hashed is a row already seen and a name that is new
-    #   is hashed on the next miss. Attachments added while the server
-    #   runs are therefore found -- a cache that answered "no" out of a
-    #   list taken at startup would be wrong about the owner's own file,
-    #   silently, for as long as the process lived.
-    # - **Nothing is written anywhere.** ADR-0034 SS3's rule is that a
-    #   fetch writes nothing to the served database, and the tempting fix
-    #   for the cost above -- storing the hash next to the row -- is
-    #   exactly that rule broken, plus a schema change (ADR-0037 SS2
-    #   already refused a `content_hash` column on `sqlar` for its own
-    #   reasons). The index lives in the process and dies with it.
-    #
-    # A row deleted while the server runs leaves a stale entry, which
-    # costs one failed lookup: `#bytes?` reads the row back by name and
-    # treats a missing one as a miss, dropping the entry on the way past.
-    #
-    # ## Two requests at once, and why there is no lock here
-    #
-    # `HTTP::Server` runs a fiber per connection, and `#index!` yields --
-    # every `sqlar` read is I/O. So two fibers can be inside it at the
-    # same time, and the worst that costs is one blob hashed twice: the
-    # `Hash` and `Set` operations themselves run between yield points, so
-    # neither can observe the other mid-write, and both write the same
-    # answer because the key is a content hash of bytes neither of them
-    # chose. A mutex would serialise two requests behind one archive
-    # scan to prevent a duplicated hash, which is the more expensive of
-    # the two outcomes.
-    #
-    # That reasoning depends on Crystal's scheduler being cooperative,
-    # so it is worth saying out loud rather than leaving to be inferred:
-    # **in an execution context with more than one scheduler it does not
-    # hold** and this wants a lock. On Crystal 1.21 that is the question,
-    # not a compiler flag: requests are served in the default context,
-    # whose single scheduler `Burl::Runtime` asserts at startup, and
-    # `ADR-0012`'s single-process rule is why nothing here needs more.
+    # Until PULLATTACH (plan 281, note 2202) this class kept its own
+    # index of tier 1 in the process, keyed on `sqlar.name`, because
+    # tier 1 once had no hash to look up. A replace keeps the name and
+    # changes the bytes (`Attachments#replace` deletes and reinserts under
+    # the same name), so that index never hashed the new bytes: every
+    # request for them was a miss until the host restarted, and a pull
+    # planned against them failed with "no longer holds attachment". The
+    # old hash still pointed at the name, so it would have been answered
+    # with the new bytes.
     #
     # ## What this deliberately does not do
     #
@@ -185,65 +143,29 @@ module Burl
 
       def initialize(@database : Database)
         @attachments = Attachments.new(@database.db)
-        # content hash -> `sqlar.name`
-        @sqlar = {} of String => String
-        # every `sqlar.name` already hashed, so a rescan only reads what
-        # arrived since.
-        @hashed = Set(String).new
       end
 
       # What this database holds under `hash`, ready to be read, or nil.
-      #
-      # Tier 2 first because it is free; then whatever tier 1 has already
-      # been indexed; and only then a rescan, which is the expensive
-      # branch and the one a *miss* always pays in full.
       def open?(hash : String) : Blob?
         if chunked = @attachments.chunked_blob_for_hash?(hash)
           return Blob.new(@attachments, chunked)
         end
-
-        if name = @sqlar[hash]?
-          if row = @attachments.sqlar_row?(name)
-            return Blob.new(@attachments, row)
-          end
-          # The row went away between one request and this one. Forget it
-          # and fall through to the rescan rather than reporting a miss
-          # off a stale entry.
-          @sqlar.delete(hash)
-          @hashed.delete(name)
-        end
-
-        index!
-        if name = @sqlar[hash]?
-          if row = @attachments.sqlar_row?(name)
-            return Blob.new(@attachments, row)
-          end
+        if row = sqlar_row_for_hash?(hash)
+          return Blob.new(@attachments, row)
         end
         nil
       end
 
-      private def index! : Nil
-        @attachments.sqlar_names.each do |name|
-          next if @hashed.includes?(name)
-          row = @attachments.sqlar_row?(name)
-          # Marked as seen either way: a row that vanished mid-scan is
-          # not a row to retry on every later miss.
-          @hashed << name
-          next unless row
-          hash_and_cache(name, row)
-        end
-      end
-
-      # Hashed as it inflates rather than after it has: indexing a
-      # 64 MiB archive should not need a 64 MiB copy of each row on the
-      # way past, and `Digest::SHA256` is happy to be fed.
-      private def hash_and_cache(name : String, row : Attachments::SqlarRow) : String
-        digest = Digest::SHA256.new
-        @attachments.sqlar_read(row) { |slice| digest.update(slice) }
-        hex = digest.final.hexstring
-        @sqlar[hex] = name
-        @hashed << name
-        hex
+      # A tier-1 row whose bytes hash to `hash`, or nil: one lookup on
+      # `sqlar_content_hash_idx` (ADR-0042). Read from the file as it is
+      # now, so a row replaced under the same name answers for its new
+      # bytes and no longer for its old ones.
+      private def sqlar_row_for_hash?(hash : String) : Attachments::SqlarRow?
+        row = @database.db.query_one?("SELECT sz, data FROM sqlar WHERE content_hash = ? LIMIT 1", hash,
+          as: {Int64, Bytes})
+        return nil unless row
+        size, data = row
+        Attachments::SqlarRow.new(size, data)
       end
     end
   end
