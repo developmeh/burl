@@ -1,0 +1,9 @@
+# Append-only registries: two branches that each add rows at the end
+# merge by keeping both sides (git's built-in union driver) instead of
+# conflicting. Union keeps both sides of an EDITED row too, so each file
+# has a check that turns a duplicate red: checks.burl-render-census
+# (ui/spec/render/census.sh) for scenario names, checks.burl-adr-status
+# (docs/adr/status-check.sh) for ADR numbers. Goldens are binary and
+# still conflict.
+ui/spec/render/scenarios.tsv merge=union
+docs/adr/README.md merge=union
