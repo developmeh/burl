@@ -238,8 +238,13 @@ module Burl
       # blocks are what the merge compares against, and they are also
       # where the line's identity lives. A base the object store no
       # longer holds, or a database nothing has hashed, answers nil and
-      # falls back to the plain write below.
+      # falls back to the plain write below. So does a base that does not
+      # have one row per line of the body read with it: a note put in by
+      # plain SQL has a body and no block rows, and a merge against those
+      # rows would answer Stale for every tick (plan 430 backlog, "a due
+      # todo.txt tick is skipped silently on a note with no block rows").
       blocks = base_blocks(address.note_id, base_hash)
+      blocks = nil if blocks && blocks.size != lines.size
       stable_id = blocks ? blocks[row]?.try(&.stable_id) : nil
 
       before = lines[row]

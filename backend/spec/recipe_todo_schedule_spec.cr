@@ -11,7 +11,7 @@ private def ts_setup(&)
     acceptance = Burl::Recipe::Acceptance.new(db.db, notes, "device-a")
     acceptance.accept!(recipe.id)
     log = Burl::Recipe::Schedule::TableRunLog.new(db.db)
-    yield notes, recipe, inbox, acceptance, log
+    yield notes, recipe, inbox, acceptance, log, db.db
   end
 end
 
@@ -64,6 +64,29 @@ describe Burl::Recipe::TodoSchedule do
         "Run [[Other]] due:2099-01-05",
         "Run [[Tidy]] sometime",
       ])
+    end
+  end
+
+  # Plan 430 backlog, "a due todo.txt tick is skipped silently on a note
+  # with no block rows". A note put in by plain SQL (a render seed, a
+  # hand-made import) has a body and no block rows. Predicted before the
+  # fix: the recipe runs, but the tick answers Stale and the line is
+  # neither ticked nor followed by a next line.
+  it "ticks a due line on a note with no block rows, and writes its next line" do
+    ts_setup do |notes, _, inbox, acceptance, log, db|
+      db.exec("INSERT INTO notes (parent_id, sort_key, title, body, stable_id, format) " \
+                    "VALUES (NULL, 'Z', 'Seeded', ?, 'seeded-no-blocks', 'todotxt')",
+        "Call Mom\nRun [[Tidy]] due:2099-01-05 rec:1d")
+      seeded = notes.all.find { |n| n.title == "Seeded" }.not_nil!
+      notes.blocks.of(seeded.id).should be_empty
+      done = Burl::Recipe::TodoSchedule.run_due!(notes, acceptance, log, Time.utc(2099, 1, 5, 9, 0), "device-a")
+      done.size.should eq(1)
+      notes.find(inbox.id).not_nil!.archived?.should be_true
+      lines = ts_body(notes, seeded).split('\n')
+      lines.size.should eq(3)
+      lines[0].should eq("Call Mom")
+      lines[1].should start_with("x 2099-01-05 ")
+      lines[2].should eq("Run [[Tidy]] due:2099-01-06 rec:1d")
     end
   end
 
