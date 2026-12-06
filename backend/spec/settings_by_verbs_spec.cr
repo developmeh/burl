@@ -124,7 +124,10 @@ describe "the file's settings and the note log reached through their modules (pl
   # back, it answers which note it forks, whether its guidance is home's,
   # and its digest. Drained home after a shader edit, home records the
   # fork's decoration as consumed (`decor_base.<copy_id>`), and a second
-  # drain of the same fork brings nothing.
+  # drain of the same fork brings nothing. The fork also edits a note, so
+  # the drain takes the full path, recording the drain and stamping the
+  # copy consumed. A decoration-only drain takes the tree-unchanged path,
+  # which writes neither (CANON-NULLS, plan 2184).
   it "round-trips a fork's pins and log, and its decoration drained home" do
     rsv_pinned do
       with_test_db do |home|
@@ -155,6 +158,7 @@ describe "the file's settings and the note log reached through their modules (pl
           rsv_open(fork_path) do |fork|
             Burl::Shaders.new(fork.db).set_source("drift", RSV_SHADER.sub("1.0", "0.25"))
             Burl::Bindings.new(fork.db).set("context.rule", "drift")
+            Burl::Notes.new(fork.db).set_body(rsv_note(fork, "Under").id, "b line, edited in the fork")
           end
           result = Burl::Import.apply!(home, fork_path, RSV_PINNED_DEVICE)
           result.decoration_changed.should eq(2)

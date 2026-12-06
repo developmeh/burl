@@ -2,6 +2,7 @@
 # the move, twice, identical: key, table (or answer), row count and digest.
 # Re-recorded on e3f58a158 (RECORDS-5) with CANON-NULLS, twice, identical: a clock column
 # is written <time> or <null>, never left out (plan 2184).
+# fork-drain re-recorded on ad5353286 with a fork note edit, so the drain takes the full path.
 revert	home.blocks	2 7874dd95b7978996
 revert	home.file_settings	2 d6eab547131caa1d
 revert	home.merkle_roots	11 882e574933bd154c
@@ -38,23 +39,24 @@ fork	fork.objects	8 e486e54bd03c7ba6
 fork	fork.published_copies	1 83187bb7198ff8f6
 fork	fork.shaders	1 124f59fb430bdb30
 fork-drain	home.bindings	2 3faa95b810f21a85
-fork-drain	home.blocks	2 9b67344eb7677289
-fork-drain	home.file_settings	2 dc3768a6f13fbf45
-fork-drain	home.guidance_acceptance	1 0e0574bd77eb5e25
-fork-drain	home.guidance_blocks	1 e266fd36758ea327
-fork-drain	home.merkle_roots	8 484bb4f705a1875a
-fork-drain	home.note_hashes	2 165d342fc201a2e2
-fork-drain	home.note_log	2 d09f0607ec72e0e2
+fork-drain	home.blocks	2 9febd52e3d979499
+fork-drain	home.file_settings	2 f6f75f45bcff4f6d
+fork-drain	home.guidance_acceptance	1 3755ca1af24c3230
+fork-drain	home.guidance_blocks	1 653979ff756d18c0
+fork-drain	home.imports	1 38cb5086c5c8ee78
+fork-drain	home.merkle_roots	9 cdd15393f812d2f8
+fork-drain	home.note_hashes	2 a0c07b05868ef99f
+fork-drain	home.note_log	2 62e14e16f93ea950
 fork-drain	home.notebook_identity	1 dd11f44fda3467f4
-fork-drain	home.notes	2 9de18e866ec11871
-fork-drain	home.notes_fts	2 61d7681f764f322a
+fork-drain	home.notes	2 12a668e55d1b0211
+fork-drain	home.notes_fts	2 51dd113bc7c887bf
 fork-drain	home.notes_fts_config	1 3d2d7e71c1568337
-fork-drain	home.notes_fts_data	6 21ce7fb79195c10c
-fork-drain	home.notes_fts_docsize	2 5c41dc040a848ad9
-fork-drain	home.notes_fts_idx	4 ecc0722517df93ce
-fork-drain	home.object_edges	21 8a0c64c03d74e618
-fork-drain	home.objects	21 dcb03550c723f260
-fork-drain	home.published_copies	1 cf86b0708febc99e
+fork-drain	home.notes_fts_data	7 3bfdeac3b0d4b4b0
+fork-drain	home.notes_fts_docsize	2 ae46bd3c68275c60
+fork-drain	home.notes_fts_idx	5 883f374585818aa6
+fork-drain	home.object_edges	30 634bc6af1aab2039
+fork-drain	home.objects	26 7cfdc3f95025fbf7
+fork-drain	home.published_copies	1 00e55b4fa7035607
 fork-drain	home.shaders	1 8393d9dc15075131
 rollback	answer.body	1 f9c4b3112b7c4fc8
 rollback	answer.guidance_enabled	1 2d577ef991de53f5
