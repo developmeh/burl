@@ -81,7 +81,8 @@ if [ -d external ]; then
   # ssh-agent): one with no scenario is a fixture nothing reads.
   # Plan 430 RECIPE-TIMERS T2's `<name>.recipe-timer` (the timer stand-in)
   # and `<name>.recipe-timer-checks` (the timer's last-check file), the same.
-  ls external | sed -E 's/\.(write|hold|untitled|identity|ssh|agent|recipe-timer|recipe-timer-checks)$//' | sort -u > "$tmp/externals"
+  # Its `<name>.recipe-timer-program` (the program the timer would run), the same.
+  ls external | sed -E 's/\.(write|hold|untitled|identity|ssh|agent|recipe-timer|recipe-timer-checks|recipe-timer-program)$//' | sort -u > "$tmp/externals"
 else
   : > "$tmp/externals"
 fi
@@ -154,7 +155,7 @@ if [ -n "$orphan_goldens" ]; then
 fi
 orphan_externals="$(comm -13 "$tmp/scenarios" "$tmp/externals")"
 if [ -n "$orphan_externals" ]; then
-  echo "  external/*.write, *.hold, *.untitled, *.identity, *.ssh, *.agent, *.recipe-timer or *.recipe-timer-checks with no scenario -- nothing will ever run these:" >&2
+  echo "  external/*.write, *.hold, *.untitled, *.identity, *.ssh, *.agent, *.recipe-timer, *.recipe-timer-checks or *.recipe-timer-program with no scenario -- nothing will ever run these:" >&2
   printf '    %s\n' $orphan_externals >&2
   rc=1
 fi

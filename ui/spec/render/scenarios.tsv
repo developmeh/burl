@@ -9366,6 +9366,9 @@ rt-settings-off	settings
 rt-settings-on	settings,recipe-timer-on
 rt-settings-off-again	settings,recipe-timer-on,recipe-timer-off
 rt-settings-cannot	settings,recipe-timer-on
+# Plan 430 RECIPE-TIMERS T3: the same press from a nix-store burl with no nix profile holding burl-backend
+# (external/rt-settings-no-profile.recipe-timer-program is empty, so burl-ui looks for the program itself).
+rt-settings-no-profile	settings,recipe-timer-on	4	1280x800
 # Plan 430 RECIPE-TIMERS T2 (REVIEW 2188 items 5 and 6): opening a notebook the timer ran recipes in while
 # burl was closed, the footer and the RUN bar; the history panel's machine column for timer runs, here and on
 # another machine; and opening one the timer could not write (its last check, external/*.recipe-timer-checks).
