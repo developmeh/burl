@@ -1,0 +1,8 @@
+# TAKEBOTH (REVIEW 2242 item 4, frame tb-5-several-v2): with two versions
+# sent the header button is "Take all", and it opens mine, then 1 and 2
+# in the order they came, one per line.
+mode EditBody
+write_conflicts_queued 1
+write_conflict_notice Merging 3 versions of this line - move out of it to keep it, Esc puts it back
+body_text mine again\ntheirs on the train\ntheirs on the bus
+region_count body.line_merge 3

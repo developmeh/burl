@@ -3,6 +3,7 @@ require "./app_conflict_card"
 require "./app_conflict_notice"
 require "./app_conflict_chip"
 require "./app_results_conflicts"
+require "./app_take_both"
 
 module Burl
   module UI
@@ -222,6 +223,8 @@ module Burl
         return unless first_segment
         return unless block
         return unless rows = @body_conflicts[block]?
+        # An open merge on this line has the band instead (app_take_both.cr).
+        return if merging_block?(block)
         x = @body_pane_x
         ink = Palette.link_dangling
         Raylib.draw_rectangle(x, y - 2, BODY_MARK_W, ROW_HEIGHT, ink)
@@ -354,7 +357,7 @@ module Burl
         mx = Raylib.get_mouse_x
         my = Raylib.get_mouse_y
         if choice = conflict_choice_at(mx, my)
-          @actions[App.line_conflict_take_action(choice.version)].call
+          @actions[App.conflict_choice_action(choice.version)].call
           return
         end
         close_line_conflict! unless conflict_card_at?(mx, my)
@@ -374,6 +377,12 @@ module Burl
       # being mine.
       def self.line_conflict_take_action(index : Int32) : String
         "line-conflict-take:#{index}"
+      end
+
+      # The action a card's choice fires: a version's take, or "Take both"
+      # (`TAKE_BOTH_VERSION`, app_take_both.cr).
+      def self.conflict_choice_action(version : Int32) : String
+        version == TAKE_BOTH_VERSION ? "line-conflict-take-both" : line_conflict_take_action(version)
       end
 
       # The block a scripted index names: the Nth marked line of the open

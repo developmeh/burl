@@ -32,16 +32,7 @@ module Burl
           # happened this frame" is true for a real keypress and not for
           # a script step -- `run_script` calls it per step for the same
           # reason, and a second call is a no-op once the ids agree.
-          "edit-body" => -> {
-            sync_body_to_selection!
-            if @tree.selected_row
-              @mode = Mode::EditBody
-              # #476: at the reading caret if there is one, else where the
-              # last Escape out of the editor left it (Paul, Q-L).
-              read_resume_in_editor!
-            end
-            nil
-          },
+          "edit-body" => -> { enter_body_editor!; nil },
 
           # "Exactly one way back from every state" (design 0003), so a
           # scenario can exercise leaving a mode and not only entering it.
@@ -86,6 +77,12 @@ module Burl
             # whole answer; the note is not left.
             if @mode == Mode::EditBody && todo_pairs_panel_open?
               close_todo_pairs_panel!
+              return
+            end
+            # ...and so is an open merge (TAKEBOTH): Escape puts the line
+            # back and stays in the editor, as the key does (`#editor_escape!`).
+            if @mode == Mode::EditBody && line_merge
+              put_back_line_merge!
               return
             end
             # `SpellMenu` alongside `EditBody`: this action is the global
@@ -280,6 +277,19 @@ module Burl
             nil
           },
         })
+      end
+
+      # The `edit-body` action: the caret to the body pane, at the reading
+      # caret if there is one, else where the last Escape out of the editor
+      # left it (#476, Paul, Q-L). A method so "Take both" on the reading
+      # view's card enters the editor the same way (app_take_both.cr)
+      # without reading the action table, which a lambda built before it
+      # cannot.
+      def enter_body_editor! : Nil
+        sync_body_to_selection!
+        return unless @tree.selected_row
+        @mode = Mode::EditBody
+        read_resume_in_editor!
       end
 
       # Plan 186 slice 9b: the panels Decorate mode freezes, set up as the

@@ -104,6 +104,7 @@ module Burl
       # (`#refresh_conflict_views!`), so the answered block leaves.
       private def answer_results_conflict!(version : Int32) : Nil
         block = @results_card_block || return
+        return results_take_both!(block) if version == TAKE_BOTH_VERSION
         return if version < 0 || version > @results_card_versions.size
         begin
           flush_body! if @body_autosaver.dirty?
@@ -135,9 +136,22 @@ module Burl
         @results_card_at = @results_card_at == at ? nil : at
       end
 
-      # `results-take:N` -- answer the unfolded card with version N.
+      # `results-take:N` -- answer the unfolded card with version N, and
+      # `results-take-both` with "Take both" (`TAKE_BOTH_VERSION`).
       def script_results_take!(version : Int32) : Nil
         answer_results_conflict!(version) if @results_card
+      end
+
+      # "Take both" on a results card (REVIEW 2242 item 5): the note opens
+      # in the editor with the merge started, as a press on the hit opens
+      # it with the card unfolded. Nothing is written until the merge is
+      # kept.
+      private def results_take_both!(block : String) : Nil
+        sent = @results_card_versions.dup
+        note_id = Burl::Blocks.new(@db.db).find(block).try(&.note_id) || return
+        @results_card_at = nil
+        return unless open_note_in_editor!(note_id)
+        start_line_merge!(block, sent)
       end
 
       # The note opened from a conflict hit: its card unfolded in the
