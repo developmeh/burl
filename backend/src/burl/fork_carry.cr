@@ -59,10 +59,17 @@ module Burl
         "SELECT DISTINCT write_id FROM line_attributions WHERE line_stable_id IN (SELECT value FROM json_each(?))",
         lines, as: String).to_json
       # The tables copied whole are `Fresh::IDENTITY_TABLES`, so a fresh
-      # fork's digest covers exactly what this copies.
+      # fork's digest covers exactly what this copies, and the filtered
+      # ones are filtered the same way there (`Fresh.identity`).
       chosen = Fresh::IDENTITY_TABLES.to_h { |table| {table, {"1", [] of DB::Any}} }
       chosen["line_attributions"] = {"line_stable_id IN (SELECT value FROM json_each(?))", [lines.as(DB::Any)]}
       chosen["attribution_writes"] = {"write_id IN (SELECT value FROM json_each(?))", [attributed.as(DB::Any)]}
+      # Who wrote each guidance text, only for the notes this fork holds:
+      # a subtree fork is not sent the rest, so it is not told who signed
+      # them (GUIDE-SIGN). Its own "Linked from home" folder is new and has
+      # no rows at home.
+      notes = fork.db.query_all("SELECT stable_id FROM notes", as: String).to_json
+      chosen["guidance_writes"] = {"note_stable_id IN (SELECT value FROM json_each(?))", [notes.as(DB::Any)]}
       rows = Import::IdentityRows.new
       chosen.each do |table, (where, args)|
         columns = Migrate.carried_columns(home.db, table)

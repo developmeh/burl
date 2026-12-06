@@ -304,4 +304,67 @@ describe "Burl::GuidanceWrites (plan 411, REVIEW 2187, GUIDE-SIGN)" do
       end
     end
   end
+
+  # burl-mcp reads the identity store with or without `--as` (GUIDE-SIGN),
+  # so a lane can tell whose signature counts. Without `--as` that store
+  # must never reach a key: no root signer asked, no alias key minted or
+  # read. Both guidance and a body are written, as an agent would.
+  it "never reaches a key for burl-mcp without --as, though it reads the store" do
+    with_gs_home do |db, lenovo, _mac, _dana|
+      with_scratch_path("") do |dir|
+        Dir.mkdir_p(dir)
+        store = GsSpyStore.new(dir)
+        root = lenovo.root
+        store.update! { |config| config.global = root }
+        before = Dir.children(dir).sort
+        saved_identity, saved_process = Burl::Attribution.identity, Burl::Attribution.process
+        Burl::Attribution.identity = store
+        Burl::Attribution.process = Burl::Attribution.agent(nil)
+        begin
+          note = Burl::Notes.new(db.db).create(nil, "Agent", body: "a line")
+          Burl::Guidance.new(db.db).set(note.id, ["Agent guidance."])
+        ensure
+          Burl::Attribution.identity, Burl::Attribution.process = saved_identity, saved_process
+        end
+        store.asked.should eq(0)
+        Dir.children(dir).sort.should eq(before)
+        db.db.scalar("SELECT count(*) FROM guidance_writes WHERE key_fingerprint <> ''").as(Int64).should eq(0)
+        db.db.scalar("SELECT count(*) FROM guidance_writes").as(Int64).should eq(1)
+      end
+    end
+  end
+
+  # A fork of a subtree carries the guidance writers of its own notes only:
+  # it was never sent the rest, so it is not told who signed them. A fork
+  # made from home as it is still reads unchanged (`Fork::Fresh`).
+  it "carries only the forked notes' guidance writers into a fork" do
+    with_gs_home do |db, lenovo, _mac, _dana|
+      plan = gs_note(db)
+      inside = Burl::Notes.new(db.db, writer: nil).create(plan.id, "Inside", body: "x")
+      outside = gs_note(db)
+      gs_person_write(db, lenovo, inside, ["Inside rule."])
+      gs_person_write(db, lenovo, outside, ["Outside rule."])
+      with_scratch_path do |path|
+        Burl::Fork.write!(db, plan.id, path)
+        fork = Burl::Database.open(path)
+        begin
+          fork.db.query_all("SELECT note_stable_id FROM guidance_writes", as: String).should eq([inside.stable_id])
+          Burl::Fork::Fresh.of_copy(fork).should eq(Burl::Fork::Fresh.of_home(db, plan.id))
+        ensure
+          fork.close
+        end
+      end
+    end
+  end
+end
+
+# A store that counts every time a key is asked for: the one way a root key
+# is reached (`Store#signer`).
+private class GsSpyStore < Burl::Identity::Store
+  getter asked = 0
+
+  def signer(root : Burl::Identity::Root) : Burl::Identity::Signs
+    @asked += 1
+    super
+  end
 end
