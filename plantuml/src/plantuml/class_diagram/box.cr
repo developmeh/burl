@@ -74,7 +74,7 @@ module PlantUML::ClassDiagram
     # A tips entity's class, and that class's corner from this one's (14 S24).
     property tips_target : {Box, {Float64, Float64}}?
 
-    def initialize(@entity, @m : Render::TextMeasure, @spot = true)
+    def initialize(@entity, @m : Render::TextMeasure, @spot = true, @skin : Skin = Skin.new)
       if entity.kind.in?("note", "tips")
         @name = [] of Render::Creole::Piece
         @blocks = [] of Block
@@ -90,10 +90,13 @@ module PlantUML::ClassDiagram
         end
         return
       end
+      # Drawn by the jar with no icon and its name 1 further right, unmeasured (14 S26).
+      raise Render::Refused.new("a class's own mark with classAttributeIconSize 0", entity.line_number) if entity.visibility && !@skin.icons?
       # Abstract classes and interfaces have their name in italic (14 S13).
       italic = entity.kind.in?("abstract", "interface")
       @name = text(entity.label, PLACE, entity.line_number).map(&.copy_with(italic: italic))
-      @stereo = entity.stereotype.try { |s| text("«#{s}»", PLACE, entity.line_number, STEREO_SIZE).map(&.copy_with(italic: true)) }
+      st_size = @skin.stereo_size(entity.stereotype) || STEREO_SIZE
+      @stereo = entity.stereotype.try { |s| text("«#{s}»", PLACE, entity.line_number, st_size).map(&.copy_with(italic: true)) }
       @generic = entity.generic.try { |g| text(g, PLACE, entity.line_number, GENERIC_SIZE).map(&.copy_with(italic: true)) }
       @blocks = blocks(entity)
       @header_w = spot_w + {stereo_w, name_w}.max + generic_w
@@ -108,6 +111,13 @@ module PlantUML::ClassDiagram
     def widen(w : Float64) : Nil
       @natural_width ||= @width
       @width = {@width, w}.max
+    end
+
+    # Its widest line of text: the name, the stereotype and each member and title. A
+    # line wider than `wrapWidth` would be cut, which is unmeasured for a class (14 S26).
+    def widest : Float64
+      lines = [@name] + [@stereo].compact + @blocks.flat_map { |b| b.rows.map(&.pieces) + [b.title].compact }
+      lines.max_of { |ps| line_w(ps) }
     end
 
     # Its width before any widening.
@@ -131,9 +141,17 @@ module PlantUML::ClassDiagram
       out
     end
 
+    # With `classAttributeIconSize 0` a member keeps its mark in its text and draws no
+    # icon (14 S26, c8-w13).
     private def row(f : Member) : Row
+      icons = @skin.icons?
       ps = text(f.text, MEMBERS, f.line_number).map(&.copy_with(underline: f.underline, italic: f.italic))
-      Row.new(ps, f.visibility, f.method?, f.text)
+      # The mark is no creole (`#field2` is no numbered list, `~method1()` no escape): it
+      # leads the first run as written.
+      if !icons && (marked = f.marked) && (first = ps.first?)
+        ps[0] = first.copy_with(text: marked[0, marked.size - f.text.size] + first.text)
+      end
+      Row.new(ps, icons ? f.visibility : nil, f.method?, f.text)
     end
 
     # `\~` is a `~` written as itself; every other creole form is the reader's.
@@ -264,8 +282,9 @@ module PlantUML::ClassDiagram
       placed = notes(x, y)
       placed.each { |(img, (nx, ny), ptr)| Notes.draw(items, img, nx, ny, ptr, @m) }
       return if !placed.empty? || @tips_imgs
-      line = Render::DL::Stroke.new(LINE, BORDER)
-      items << Render::DL::Rect.new(x, y, @width, @height, Render::DL::Paint.new(fill: FILL, stroke: line), CORNER, CORNER)
+      st = @entity.stereotype
+      line = Render::DL::Stroke.new(@skin.class_border(st) || LINE, BORDER)
+      items << Render::DL::Rect.new(x, y, @width, @height, Render::DL::Paint.new(fill: @skin.class_back(st) || FILL, stroke: line), CORNER, CORNER)
       header(items, x, y)
       at = y + header_h
       @blocks.each do |b|
@@ -292,7 +311,8 @@ module PlantUML::ClassDiagram
     private def spot(items, cx : Float64, cy : Float64) : Nil
       letter, colour = SPOTS_BY_KIND[@entity.kind]
       letter = @entity.spot || letter
-      colour = @entity.spot_colour || colour
+      # `stereotypeCBackgroundColor` is a class's spot colour, not another kind's (14 S26).
+      colour = @entity.spot_colour || (@entity.kind == "class" ? @skin.spot_back(@entity.stereotype) : nil) || colour
       items << Render::DL::Ellipse.new(cx, cy, SPOT_R, SPOT_R, Render::DL::Paint.new(fill: colour, stroke: Render::DL::Stroke.new(LINE, 1.0)))
       segs = SPOTS[letter].map do |(op, args)|
         Render::DL::Segment.new(op, args.map_with_index { |v, i| v + (i.even? ? cx : cy) })
@@ -316,7 +336,7 @@ module PlantUML::ClassDiagram
         sx = x + spot_w + (column - stereo_w) / 2 + h1 + h2 + STEREO_PAD
         sy = y + (hh - sh - nh) / 2
         Render::Creole.runs(s, sx, sy + Render::Creole.ascent(@m, s), Render::Creole.descent(@m, s), @m).each do |t|
-          Render::Draw.text(items, t, fill: INK)
+          Render::Draw.text(items, t, fill: @skin.stereo_ink(@entity.stereotype) || INK)
         end
       end
       top = y + (hh - sh - nh) / 2 + sh
@@ -353,10 +373,12 @@ module PlantUML::ClassDiagram
     # A separator's line from `x1` to `x2` at `y` (formal-spec 14 S11): `_` the plain 0.5
     # line, `-` 1 wide, `.` 1 wide dashed 1,2, `=` two lines 1 wide and 2 apart.
     private def separator(items, mark : Char, x1 : Float64, x2 : Float64, y : Float64) : Nil
+      # The class's border colour (`classBorderColor`; c8-w53).
+      ink = @skin.class_border(@entity.stereotype) || LINE
       stroke = case mark
-               when '_' then Render::DL::Stroke.new(LINE, BORDER)
-               when '.' then Render::DL::Stroke.new(LINE, 1.0, [1.0, 2.0])
-               else          Render::DL::Stroke.new(LINE, 1.0)
+               when '_' then Render::DL::Stroke.new(ink, BORDER)
+               when '.' then Render::DL::Stroke.new(ink, 1.0, [1.0, 2.0])
+               else          Render::DL::Stroke.new(ink, 1.0)
                end
       items << Render::DL::Line.new(x1, y, x2, y, Render::DL::Paint.new(stroke: stroke))
       items << Render::DL::Line.new(x1, y + 2, x2, y + 2, Render::DL::Paint.new(stroke: stroke)) if mark == '='

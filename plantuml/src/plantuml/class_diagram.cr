@@ -1,5 +1,6 @@
 require "./description"
 require "./state"
+require "./class_diagram/skin"
 require "./class_diagram/parser"
 require "./class_diagram/package_parser"
 require "./class_diagram/note_parser"

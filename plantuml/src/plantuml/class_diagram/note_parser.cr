@@ -7,11 +7,13 @@ module PlantUML::ClassDiagram
     # A note's target: a name, its words joined by anything but `::`, which starts a member.
     NOTE_TARGET = %q((?:[\p{L}\p{N}_$]+(?:(?:\.|\\\\|\\)[\p{L}\p{N}_$]+)*|"[^"]+"))
     NOTE_TEXT   = "(?:#{ClassDiagram::WS}*:#{ClassDiagram::WS}*(?<text>.*))?"
+    # A stereotype, which picks the note's `noteBackgroundColor<<name>>` (14 S26).
+    NOTE_STEREO = "(?:#{ClassDiagram::WS}*<<(?<stereo>[^<>]+)>>)?"
     # `note left of A : text` and its block form, on a class or, with `::`, on a member
     # (`CommandFactoryNoteOnEntity`, `CommandFactoryTipOnEntity`, a00eddaf).
-    NOTE_OF = /\Anote#{ClassDiagram::WS}+#{NOTE_SIDE}#{ClassDiagram::WS}+of#{ClassDiagram::WS}+(?<target>#{NOTE_TARGET})(?:::(?<member>"[^"]+"|[^\s#:"]+))?#{NOTE_FILL}#{NOTE_TEXT}\z/i
+    NOTE_OF = /\Anote#{ClassDiagram::WS}+#{NOTE_SIDE}#{ClassDiagram::WS}+of#{ClassDiagram::WS}+(?<target>#{NOTE_TARGET})(?:::(?<member>"[^"]+"|[^\s#:"<]+))?#{NOTE_STEREO}#{NOTE_FILL}#{NOTE_TEXT}\z/i
     # `note left : text`: on the class declared last.
-    NOTE_LAST = /\Anote#{ClassDiagram::WS}+#{NOTE_SIDE}#{NOTE_FILL}#{NOTE_TEXT}\z/i
+    NOTE_LAST = /\Anote#{ClassDiagram::WS}+#{NOTE_SIDE}#{NOTE_STEREO}#{NOTE_FILL}#{NOTE_TEXT}\z/i
     # `note "text" as N` and `note as N` with a block: a floating note.
     NOTE_FLOAT = /\Anote#{ClassDiagram::WS}+(?:"(?<quoted>[^"]+)"#{ClassDiagram::WS}+)?as#{ClassDiagram::WS}+(?<alias>[\p{L}\p{N}_]+)#{NOTE_FILL}\z/i
     # `note on link : text` and its block form: on the link written last.
@@ -33,6 +35,7 @@ module PlantUML::ClassDiagram
       if c = m["colour"]?
         fill = Render::Colour.parse?(c) || (gap(number, raw, "a note colour #{c}"); return index)
       end
+      fill ||= stereo_fill(m["stereo"]?)
       if m["member"]? && m["text"]?
         # The jar reads a member's note in its block form only (`CommandFactoryTipOnEntity`).
         gap(number, raw, "a one-line note on a member")
@@ -99,7 +102,7 @@ module PlantUML::ClassDiagram
       from, to = side.in?("left", "top") ? {n.name, target.name} : {target.name, n.name}
       length = side.in?("left", "right") ? 1 : 2
       # Dashed, as `CommandFactoryNoteOnEntity` makes it (`goDashed`).
-      @links << Link.new(from, to, "", "", length, nil, nil, number, ClassDiagram::LINE, 1.0, [7.0, 7.0], false, ClassDiagram::INK)
+      @links << Link.new(from, to, "", "", length, nil, nil, number, UNSET_LINE, 1.0, [7.0, 7.0], false, ClassDiagram::INK)
     end
 
     # `note right of A::m` (14 S24): the member's note joins the one tips entity of that
@@ -115,7 +118,7 @@ module PlantUML::ClassDiagram
         tips = make(key, "", target.group, number)
         tips.kind = "tips"
         from, to = side == "right" ? {target.name, key} : {key, target.name}
-        @links << Link.new(from, to, "", "", 1, nil, nil, number, ClassDiagram::LINE, 1.0, nil, false, ClassDiagram::INK, invisible: true)
+        @links << Link.new(from, to, "", "", 1, nil, nil, number, UNSET_LINE, 1.0, nil, false, ClassDiagram::INK, invisible: true)
       end
       member = unquote(m["member"])
       if i = tips.tips.index(&.[0].==(member))
@@ -134,6 +137,29 @@ module PlantUML::ClassDiagram
       # Beside a label's `<` or `>` glyph or its mark's icon is unmeasured.
       return gap(number, raw, "a note on a link with a < or > glyph") if l.glyph
       @links[last] = l.copy_with(note_on: {body, fill, side})
+    end
+  end
+end
+
+module PlantUML::ClassDiagram
+  class Parser
+    # A note's `<<name>>` colour (`Colors.applyStereotypeForNote`, a00eddaf; 14 S26): the
+    # `noteBackgroundColor<<name>>` set by the lines read so far, as the jar reads it when
+    # the note's line runs; a colour the note names wins over it.
+    private def stereo_fill(stereo : String?) : String?
+      key = "notebackgroundcolor<<#{stereo.try(&.downcase) || return nil}>>"
+      found = @elements.reverse_each.find { |e| e.is_a?(PlantUML::Skinparam) && PlantUML::Skinparam.normalize(e.key) == key }
+      found.as?(PlantUML::Skinparam).try { |p| Render::Colour.parse?(p.value.strip) }
+    end
+
+    # The plain `noteBackgroundColor`, for each note that names no colour (14 S26).
+    private def paint_notes : Nil
+      back = @skin.note_back(nil) || return
+      @entities.each do |e|
+        e.fill ||= back if e.kind == "note"
+        e.tips.map! { |(mem, body, fill)| {mem, body, fill || back} }
+      end
+      @links.map! { |l| (n = l.note_on) && n[1].nil? ? l.copy_with(note_on: {n[0], back, n[2]}) : l }
     end
   end
 end

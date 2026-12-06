@@ -30,34 +30,54 @@ module PlantUML::ClassDiagram
       ICON_W = 11.0
       ICON_H = 15.0
 
-      getter pieces : Array(Render::Creole::Piece)
       getter width : Float64
       getter height : Float64
       getter visibility : Char?
+      # Its lines: one, or as `wrapWidth` cut it (14 S26, c8-group2995).
+      @lines : Array(Array(Render::Creole::Piece))
 
-      def initialize(grp : Group, @m : Render::TextMeasure)
+      def initialize(grp : Group, @m : Render::TextMeasure, wrap : Float64? = nil)
         @visibility = grp.visibility
-        @pieces = if grp.plain?
-                    [Render::Creole::Piece.new(grp.label, bold: true, size: SIZE)]
-                  else
-                    Render::Creole.pieces(grp.label, SIZE, "package's name", grp.line_number, plain_chars: true).map(&.copy_with(bold: true))
-                  end
+        pieces = if grp.plain?
+                   [Render::Creole::Piece.new(grp.label, bold: true, size: SIZE)]
+                 else
+                   Render::Creole.pieces(grp.label, SIZE, "package's name", grp.line_number, plain_chars: true).map(&.copy_with(bold: true))
+                 end
+        @lines = [pieces]
+        if wrap && line_w(pieces) > wrap
+          raise Render::Refused.new("a package's mark on a title wrapWidth cuts", grp.line_number) if @visibility
+          @lines = Description::EntityImage.wrap(pieces, wrap, grp.line_number, @m, "package's name")
+        end
         @width = text_w + (@visibility ? ICON_W : 0.0)
         @height = {text_h, @visibility ? ICON_H : 0.0}.max
       end
 
+      private def line_w(ps : Array(Render::Creole::Piece)) : Float64
+        ps.sum { |p| Render::Creole.width(@m, p) }
+      end
+
+      private def line_h(ps : Array(Render::Creole::Piece)) : Float64
+        Render::Creole.ascent(@m, ps) + Render::Creole.descent(@m, ps)
+      end
+
       private def text_w : Float64
-        @pieces.sum { |p| Render::Creole.width(@m, p) }
+        @lines.max_of { |ps| line_w(ps) }
       end
 
       private def text_h : Float64
-        Render::Creole.ascent(@m, @pieces) + Render::Creole.descent(@m, @pieces)
+        @lines.sum { |ps| line_h(ps) }
       end
 
+      # Each line centred on the widest (`TextBlockSimple`, centred).
       def runs(x : Float64, y : Float64) : Array(Render::TextRun)
         tx = x + (@visibility ? ICON_W : 0.0)
         ty = y + (@height - text_h) / 2
-        Render::Creole.runs(@pieces, tx, ty + Render::Creole.ascent(@m, @pieces), Render::Creole.descent(@m, @pieces), @m)
+        w = text_w
+        @lines.flat_map do |ps|
+          out = Render::Creole.runs(ps, tx + (w - line_w(ps)) / 2, ty + Render::Creole.ascent(@m, ps), Render::Creole.descent(@m, ps), @m)
+          ty += line_h(ps)
+          out
+        end
       end
 
       # The icon, stroked as its shape is, and the reach of its block and shape
@@ -163,12 +183,17 @@ module PlantUML::ClassDiagram
     def self.draw(items : Array(Render::DL::Prim), grp : Group, t : Title, x : Float64, y : Float64, w : Float64, h : Float64) : Nil
       items.concat(shape(grp, t, x, y, w, h))
       tx, ty = title_at(grp.style, t, w)
-      items.concat(t.icon(x + tx, y + ty, grp.style == "folder" ? FOLDER_STROKE : 1.0)[0])
+      items.concat(t.icon(x + tx, y + ty, Packages.package_stroke?(grp) ? FOLDER_STROKE : 1.0)[0])
       t.runs(x + tx, y + ty).each { |run| Render::Draw.text(items, run, fill: INK) }
     end
 
+    # A folder, or any shape `packageStyle` gave, is stroked as a package: black, 1.5.
+    def self.package_stroke?(grp : Group) : Bool
+      grp.style == "folder" || !grp.shaped?
+    end
+
     private def self.shape(grp : Group, t : Title, x : Float64, y : Float64, w : Float64, h : Float64) : Array(Render::DL::Prim)
-      folder = grp.style == "folder"
+      folder = Packages.package_stroke?(grp)
       line = folder ? Render::DL::Stroke.new("#000000", FOLDER_STROKE) : Render::DL::Stroke.new(LINE, 1.0)
       paint = Render::DL::Paint.new(fill: grp.fill || "none", stroke: line)
       edge = Render::DL::Paint.new(stroke: line)

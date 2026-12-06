@@ -1,0 +1,4 @@
+@startuml
+/' block '/
+skinparam sequenceMessageAlign right
+@enduml

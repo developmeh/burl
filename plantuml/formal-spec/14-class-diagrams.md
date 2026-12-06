@@ -32,8 +32,10 @@ or made by qualified names, their shapes but the cloud, their colour and mark,
 `set separator`, `!pragma useIntermediatePackages false`, and a link that ends
 on a package. Since C7 (measured 2026-12-06 by burl-smalls on `eb0e8ef24`,
 the C6 commit): notes on a class, on the last class, floating, on a member
-and on a link. Everything else a class diagram may hold is refused by name;
-plan 2216 slices it.
+and on a link. Since C8a (measured 2026-12-06 by burl-smalls on `b1f176e06`,
+the C7 commit): the class skinparams of S26, and pages of skinparams alone.
+Everything else a class diagram may hold is refused by name; plan 2216 slices
+it.
 
 ## Grammar
 
@@ -119,9 +121,13 @@ link, with three limits:
   `rectangle "B" <<boundary>> as b { }` and `b -->> c : uses` are CLASS to
   1.2026.10 (measured), and so is the jar's `HideShow002_Test`, classes
   inside a `rectangle`.
-- **An empty class page needs a title or a legend.** A source whose only
-  refusal is that it has no participant is handed over only then; an empty
-  block stays the sequence subset's.
+- **An empty class page needs a title, a legend, a caption or a skinparam.**
+  A source whose only refusal is that it has no participant is handed over
+  only then (C8a added the caption and the skinparam). 1.2026.10 reads any
+  block with a line that is not a comment as a class page (probed: a header, a
+  footer, `scale`, `hide footbox`, `<style>` and an unknown skinparam each
+  draw one); those others stay the sequence subset's refusals, and a block
+  of comments alone is the welcome page.
 
 **G4.** The arrow's lexemes are `CommandLinkClass.getRegexConcat`'s
 (`CommandLinkClass.java @ a00eddaf`): a decoration from
@@ -464,7 +470,10 @@ names a package and no class is that package: the cluster gets a point,
 `zaent` and the package's number among the classes and packages made, as the
 state subset's are (plan 1355 S4), and the path is clipped at its frame
 (`DotPath.simulateCompound`). A cardinality, role or qualifier there is
-refused by name.
+refused by name. A `package a.b {` line numbers `a.b` when it runs and `a`, made on
+the way, after everything else (`gotoGroup` makes only the package it opens;
+c8-w42: `foo1.foo2` is `zaent0001`); a link that ends on such a package is
+refused by name, its number unmeasured.
 
 **G9. Notes** (`CommandFactoryNoteOnEntity`, `CommandFactoryTipOnEntity`,
 `CommandFactoryNoteOnLink`, `CommandFactoryNote @ a00eddaf`). `note SIDE of X`
@@ -504,6 +513,49 @@ right of it centred, or above or below it centred, and drawn after the text
 unless it is left or above. Its outline is at the padding, its size truncated,
 outline and fold stroked alike (as the state subset's, plan 1355 S7).
 
+**S26. Skinparams** (c8-w13, c8-w42, c8-w53, c8-w54, c8-w71,
+c8-group2936-*, c8-group2995-skinparam-wrap-width,
+c8-group2814-stereotype-colors, c8-p-arrowext, c8-p-arrownote, c8-p-seps; and
+the skinparam pages c8-include_*, c8-pop-h514, c8-pop-r1283). A class page
+draws an allowed list of keys, normalised as the shared reader does; any other
+key, and a stereotype on a key that takes none, is refused by name:
+
+- `classBackgroundColor` and `classBorderColor`, each with an optional
+  `<<name>>` read before the plain key, fill and stroke the box; the border
+  colour also strokes every separator. A `<<name>>` with spaces inside it
+  matches no stereotype (c8-w54: `stereotypeCBackgroundColor<< Foo >>` does
+  nothing).
+- `stereotypeCBackgroundColor[<<name>>]` fills a `class`'s spot, not another
+  kind's; a spot colour the class names wins.
+- `classStereotypeFontColor[<<name>>]` and `classStereotypeFontSize[<<name>>]`
+  set the stereotype line's ink and size.
+- `arrowColor` (and `classArrowColor`) strokes and fills every link that names
+  no colour of its own, note links and `extends` links among them; a named
+  colour wins, `#181818` included (probed).
+- `noteBackgroundColor` fills every note that names no colour, and with
+  `<<name>>` a note whose line names that stereotype, as the lines read so far
+  set it (`Colors.applyStereotypeForNote` at the note's line); the
+  stereotype is not drawn, and `note SIDE of X <<name>>` is read for it.
+- `classAttributeIconSize 0` draws no visibility icon: a member keeps its mark
+  in its text, as written and as no creole (`#field2`, `~method1()`). 10 is the
+  default; any other size is refused, and so is a class's own mark with 0
+  (the jar moves its name 1 further right, unmeasured).
+- `packageStyle rectangle` (or `folder`, `package`) shapes each package no
+  stereotype shapes, stroked as a package (black, 1.5); a `packageStyle`
+  written after a package is refused by name (`USymbols.fromString` reads it
+  at the `package` line).
+- `wrapWidth` cuts a package's title greedily at its spaces (the description
+  subset's `EntityImage.wrap`), each line centred on the widest. A class's
+  line wider than it, a note, and any text on a link are refused by name
+  under it, unmeasured.
+- `groupInheritance 1` is unset (c8-w71); more merges inheritance arrows,
+  refused by name for plan 2216 C8a2.
+- On a page with no class, link, package or note, 1.2026.10 draws the same 16
+  by 16 page whatever these say, so they are taken and do nothing there:
+  `defaultTextAlignment`, `packageTitleAlignment`, `maxMessageSize`,
+  `rectangleStereotypeFontSize`, `arrowFontColor`, `arrowFontSize` and
+  `sequenceMessageAlign`. On any other page they are refused by name.
+
 ## Where burl differs
 
 - A package drawn as a cloud (`<<Cloud>>`) is refused by name: its outline is
@@ -511,6 +563,12 @@ outline and fold stroked alike (as the state subset's, plan 1355 S7).
 - A note whose text uses block creole (`<b>`, `<color>`, `<s>`, `<img:...>`) is
   refused by name until the shared `Render::BlockCreole` reaches this subset
   (c7-w21).
+- Skinparams outside S26's list are refused by name; 1.2026.10 draws a key it
+  does not know as if it were absent.
+- `page NxM` (c8-w57) and `groupInheritance` above 1 (c8-w72-w74) are refused
+  by name until plan 2216 C8a2.
+- A caption, and a legend that is not a table, are refused by the shared page
+  chrome (c8-pop-h1427, h1466, h782).
 
 - An unknown color (`-[#zzz]>`, which 1.2026.10 draws `#FFF`) is refused by
   name rather than drawn.

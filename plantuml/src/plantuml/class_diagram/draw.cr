@@ -151,7 +151,8 @@ module PlantUML::ClassDiagram
     CORNER = 6.0
 
     def self.page(g : Graph, m : Render::TextMeasure = Description::SvekMeasure.new, dot : String = Description::Dot::PINNED) : Render::DL::Document
-      boxes = g.entities.map { |e| Box.new(e, m, !g.hide_circle?) }
+      boxes = g.entities.map { |e| Box.new(e, m, !g.hide_circle?, g.skin) }
+      g.skin.wrap.try { |w| Draw.unwrapped(g, boxes, w) }
       g.entities.size < 2 && g.groups.empty? ? alone(g, boxes, m) : laid_out(g, boxes, m, dot)
     end
 
@@ -185,7 +186,7 @@ module PlantUML::ClassDiagram
       links = svek_order(g.links)
       ids, group_ids = Packages.ids(g, Description::Dot::FIRST_NODE)
       next_id = Description::Dot::FIRST_NODE + g.entities.size + Description::Dot::CLUSTER_IDS * g.groups.sum { |k| 1 + k.hidden }
-      titles = g.groups.to_h { |k| {k.key, Packages::Title.new(k, m)} }
+      titles = g.groups.to_h { |k| {k.key, Packages::Title.new(k, m, g.skin.wrap)} }
       clusters = Packages.clusters(g, group_ids, titles, links)
       labels = links.map { |l| l.label || l.glyph || l.note_on ? Label.new(l, m) : nil }
       # Each link's cardinalities and roles at dot's tail and head: an inverted link's

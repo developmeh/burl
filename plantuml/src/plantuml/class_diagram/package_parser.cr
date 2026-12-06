@@ -41,20 +41,27 @@ module PlantUML::ClassDiagram
     # The package whose words are `words` below `base` (nil, the top), each made where
     # new: one per word, or, after `!pragma useIntermediatePackages false`, one for them
     # all, labelled as written (14 G8; c6-w78). Returns its key.
-    private def path(words : Array(String), base : String?, number : Int32) : String
+    # `deferred`: a `package a.b {` line, whose `a` takes no number then (`gotoGroup` makes
+    # only `a.b`; c8-w42: `foo1.foo2` is `zaent0001`). Its number is given after every
+    # other, in `read_frame`.
+    private def path(words : Array(String), base : String?, number : Int32, deferred : Bool = false) : String
       hidden = 0
       unless @intermediate
         hidden = words.size - 1
         words = [words.join(@separator || "")]
       end
       key = base
-      words.each do |w|
+      words.each_with_index do |w, i|
         parent = key
         key = parent ? "#{parent}#{KEY_SEP}#{w}" : w
         next if @groups.any?(&.key.==(key))
-        @made += 1
         grp = Group.new(key, w, parent, number)
-        grp.uid = @made
+        if deferred && i < words.size - 1
+          @deferred << grp
+        else
+          @made += 1
+          grp.uid = @made
+        end
         grp.hidden = hidden
         @groups << grp
       end
@@ -83,13 +90,14 @@ module PlantUML::ClassDiagram
         return !!gap(number, raw, "a namespace with a mark, a stereotype or a colour")
       end
       words = quoted && label ? [code] : split(code)
-      key = path(words, @group_stack.last?, number)
+      key = path(words, @group_stack.last?, number, deferred: true)
       grp = @groups.find(&.key.==(key)) || raise "a package that was not made"
       if label
         grp.label = label
         grp.plain = false
       end
       grp.style = style
+      grp.shaped = !m["stereo"]?.nil?
       grp.fill = fill
       grp.visibility = m["vis"]?.try(&.[0])
       @group_stack << key
@@ -136,6 +144,33 @@ module PlantUML::ClassDiagram
         return false
       end
       true
+    end
+  end
+end
+
+module PlantUML::ClassDiagram
+  class Parser
+    # The numbers of the packages a `package a.b {` line made on its way (`path`), after
+    # every other. A link that ends on one is refused by name: when the jar numbers it is
+    # unmeasured (14 S22).
+    private def number_deferred : Nil
+      @deferred.each do |grp|
+        @made += 1
+        grp.uid = @made
+        if l = @links.find { |k| {k.from, k.to}.includes?("#{PACKAGE_END}#{grp.key}") }
+          gap(l.line_number, "", "a link to a package made by a dotted package name")
+        end
+      end
+    end
+
+    # `packageStyle` shapes the packages made after it (`USymbols.fromString` at the
+    # `package` line); one written after a package is refused by name (14 S26).
+    private def check_package_style : Nil
+      style = @elements.reverse_each.find { |e| e.is_a?(PlantUML::Skinparam) && PlantUML::Skinparam.normalize(e.key) == "packagestyle" }
+      return unless style
+      if @groups.any? { |grp| grp.line_number < style.line_number }
+        gap(style.line_number, style.as(PlantUML::Skinparam).source, "skinparam packageStyle after a package")
+      end
     end
   end
 end

@@ -1,0 +1,6 @@
+@startuml
+skinparam arrowColor red
+class A extends B
+A -[#181818]-> C
+A -[#blue]-> D
+@enduml

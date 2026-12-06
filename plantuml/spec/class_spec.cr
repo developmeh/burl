@@ -32,11 +32,21 @@ module ClassSpec
     "c7-pop-af4e67b4" => "more than one whitespace character after `of`",
     "c7-pop-fd5bc083" => "more than one whitespace character after `of`",
     # Block creole (`<b>`, `<color>`, `<s>`, `<img:...>`): waits on Render::BlockCreole.
-    "c7-w21"      => "creole or an escape in a class diagram's note",
-    "c2-pop-1278" => "not a line of the sequence grammar",
-    "c2-pop-1279" => "not a line of the sequence grammar",
-    "c2-pop-1282" => "Illegal sequence arrow",
-    "c2-pop-0905" => "a signed start is not an autonumber line",
+    "c7-w21" => "creole or an escape in a class diagram's note",
+    # Plan 2216 C8a2: one diagram cut into pages, and inheritance arrows merged.
+    "c8-w57" => "page",
+    "c8-w72" => "skinparam groupInheritance 2",
+    "c8-w73" => "skinparam groupInheritance 3",
+    "c8-w74" => "skinparam groupInheritance 4",
+    # A caption and a legend that is no table: the shared page chrome refuses them.
+    "c8-pop-h1427"   => "caption",
+    "c8-pop-h1466"   => "caption",
+    "c8-pop-h782"    => "a legend that is not a table",
+    "c8-p-iconclass" => "a class's own mark with classAttributeIconSize 0",
+    "c2-pop-1278"    => "not a line of the sequence grammar",
+    "c2-pop-1279"    => "not a line of the sequence grammar",
+    "c2-pop-1282"    => "Illegal sequence arrow",
+    "c2-pop-0905"    => "a signed start is not an autonumber line",
   }
 
   def self.source(name : String) : String
@@ -387,6 +397,50 @@ describe "a class diagram's notes (plan 2216 C7)" do
     "class A\nnote right of A::x\n  n\nend note" => "a note on a member x the class does not have",
     "note right of 1 2 : x"                      => "a note written another way",
     "class A\nnote right of A\n  x"              => "a note that is never closed",
+  }.each do |text, why|
+    it "refuses #{text.inspect} by name" do
+      r = DescriptionSpec.refusal("@startuml\n#{text}\n@enduml\n") || raise "drawn"
+      r.should contain(why)
+    end
+  end
+end
+
+describe "a class diagram's skinparams (plan 2216 C8a)" do
+  it "takes a page of skinparams and a caption from the sequence reader" do
+    d = PlantUML.parse("@startuml\nskinparam ArrowColor red\n@enduml\n")
+    PlantUML::ClassDiagram.handoff?(d).should be_true
+    PlantUML::ClassDiagram.handoff?(PlantUML.parse("@startuml\ncaption C\n@enduml\n")).should be_true
+    PlantUML::ClassDiagram.handoff?(PlantUML.parse("@startuml\nheader H\n@enduml\n")).should be_false
+  end
+
+  it "colours every link without its own by arrowColor, note links and extends among them" do
+    g = ClassSpec.graph("@startuml\nskinparam arrowColor red\nclass A extends B\nA -[#181818]-> C\nnote left of A : n\n@enduml\n")
+    g.links.map(&.colour).should eq(["#FF0000", "#181818", "#FF0000"])
+  end
+
+  it "reads a stereotype's own value first, then the plain key's" do
+    g = ClassSpec.graph("@startuml\nskinparam classBackgroundColor PaleGreen\nskinparam classBackgroundColor<<Foo>> Wheat\nclass A\n@enduml\n")
+    g.skin.class_back("Foo").should eq("#F5DEB3")
+    g.skin.class_back("foo").should eq("#F5DEB3")
+    g.skin.class_back(nil).should eq("#98FB98")
+    g.skin.class_back("Bar").should eq("#98FB98")
+  end
+
+  it "colours a member note from its stereotype as read so far, its own colour winning" do
+    src = "@startuml\nskinparam noteBackgroundColor<<y>> yellow\nclass G {\n  a\n  b\n}\nnote right of G::a <<y>>\n  n\nend note\nnote right of G::b <<y>> #pink\n  m\nend note\n@enduml\n"
+    tips = ClassSpec.graph(src).entities.find! { |e| e.kind == "tips" }
+    tips.tips.map(&.[2]).should eq(["#FFFF00", "#FFC0CB"])
+  end
+
+  {
+    "skinparam classFontColor red\nclass A"                => "skinparam classFontColor",
+    "skinparam classAttributeIconSize 5\nclass A"          => "skinparam classAttributeIconSize 5",
+    "skinparam packageStyle frame\nclass A"                => "skinparam packageStyle frame",
+    "skinparam defaultTextAlignment center\nclass A"       => "skinparam defaultTextAlignment",
+    "skinparam classFontColor<<x>> red\nclass A"           => "skinparam classFontColor<<x>>",
+    "skinparam wrapWidth 10\nclass Abcdefghij"             => "a class's line wider than wrapWidth",
+    "skinparam wrapWidth 100\nclass A\nnote left of A : n" => "a note with wrapWidth",
+    "skinparam wrapWidth 100\nclass A\nA --> B : l"        => "a link's text with wrapWidth",
   }.each do |text, why|
     it "refuses #{text.inspect} by name" do
       r = DescriptionSpec.refusal("@startuml\n#{text}\n@enduml\n") || raise "drawn"

@@ -11,9 +11,9 @@ module PlantUML::ClassDiagram
   # its text with the modifiers removed and the visibility mark taken off, the mark
   # (`-`, `#`, `~`, `+` or nil), whether `{static}` or `{classifier}` underlines it and
   # `{abstract}` sets it in italic, and `{method}` or `{field}` (true, false) when one chose
-  # its compartment.
+  # its compartment; and its text with the mark, as drawn with no icons (14 S26).
   record Member, text : String, line_number : Int32, visibility : Char? = nil,
-    underline : Bool = false, italic : Bool = false, forced : Bool? = nil do
+    underline : Bool = false, italic : Bool = false, forced : Bool? = nil, marked : String? = nil do
     # `{method}` or `{field}` decides; otherwise a member with `(` or `)` in it is a
     # method (`BodierLikeClassOrObject.isMethod`, a00eddaf; formal-spec 14 S2).
     def method? : Bool
@@ -102,6 +102,9 @@ module PlantUML::ClassDiagram
     getter parent : String?
     getter line_number : Int32
     property style = "folder"
+    # Whether a stereotype named its shape; one drawn by `packageStyle` keeps the
+    # package's own stroke (14 S26, c8-w42).
+    property? shaped = false
     property fill : String? = nil
     property visibility : Char? = nil
     # Whether its label is its name's words as written, drawn as they are, or a label
@@ -142,13 +145,19 @@ module PlantUML::ClassDiagram
     # Whether `hide circle` took the spot off every class (formal-spec 14 S15).
     getter? hide_circle : Bool
 
-    def initialize(@diagram, @entities, @links, @class_syntax = true, @hide_circle = false)
+    # The class skinparams it draws with (14 S26).
+    getter skin : Skin
+
+    def initialize(@diagram, @entities, @links, @class_syntax = true, @hide_circle = false, @skin = Skin.new)
     end
   end
 
   # The colour every class line and outline is drawn in, and a label's ink.
   LINE = "#181818"
   INK  = "#000000"
+  # A link's colour until the page's `arrowColor` is known: every link without its own
+  # takes that, or `LINE` (14 S26; probed: note links and `extends` links too).
+  UNSET_LINE = ""
 
   # The class diagram subset's line reader (formal-spec 14 G1-G4). It is the sequence
   # `Parser` with a different `dispatch`, as the description subset's is: the frame,
@@ -223,14 +232,16 @@ module PlantUML::ClassDiagram
       @intermediate = true
       # Classes and packages made so far.
       @made = 0
+      @deferred = [] of Group
       @notes = 0
       @packages = 0
       @together = nil.as(Int32?)
       @togethers = 0
+      @skin = Skin.new
     end
 
     def graph : Graph
-      g = Graph.new(parse, @entities, @links, @class_syntax, @hide_circle)
+      g = Graph.new(parse, @entities, @links, @class_syntax, @hide_circle, @skin)
       g.groups = @groups
       g
     end
@@ -240,6 +251,15 @@ module PlantUML::ClassDiagram
     # (formal-spec 14 T3).
     private def read_frame(lines : Array(String)) : Bool
       complete = super
+      empty = @entities.empty? && @links.empty? && @groups.empty?
+      params = @elements.select(PlantUML::Skinparam)
+      @skin = Skin.new(params, empty) { |p, why| gap(p.line_number, p.source, why) }
+      paint_notes
+      arrow = @skin.arrow || ClassDiagram::LINE
+      @links.map! { |l| l.colour.empty? ? l.copy_with(colour: arrow) : l }
+      @skin.package_style.try { |ps| @groups.each { |grp| grp.style = ps unless grp.shaped? } }
+      number_deferred
+      check_package_style
       @elements.reject! { |e| e.is_a?(Unsupported) && e.construct == "empty diagram" && e.detail.try(&.starts_with?("a diagram with no participants")) }
       warned = @preproc_warnings + @elements.compact_map(&.warning)
       if first = warned.first?
@@ -291,7 +311,8 @@ module PlantUML::ClassDiagram
           return i
         end
       when SKINPARAM_OPEN.matches?(text), SKINPARAM_LINE.matches?(text)
-        gap(number, raw, "skinparam")
+        # Read by the shared reader; `read_frame` refuses the keys a class page does not
+        # draw (14 S26).
         if i = skinparam_area(text, raw, number, lines, index)
           return i
         end
@@ -365,7 +386,7 @@ module PlantUML::ClassDiagram
         interface = implements || e.kind == "interface"
         parent.kind = "interface" if made && interface
         dash = interface && e.kind != "interface" ? [7.0, 7.0] : nil
-        @links << Link.new(parent.name, e.name, "<|", "", 2, nil, nil, number, ClassDiagram::LINE, 1.0, dash, false, ClassDiagram::INK)
+        @links << Link.new(parent.name, e.name, "<|", "", 2, nil, nil, number, UNSET_LINE, 1.0, dash, false, ClassDiagram::INK)
       end
     end
 
@@ -447,6 +468,7 @@ module PlantUML::ClassDiagram
       # Each taken with the whitespace after it (`Member.REMOVE_*_PATTERN`: `\{...\}\s*`;
       # c7-w22: `void {abstract} start` is `void start`).
       s = text.gsub(/#{MODIFIER.source}\s*/, "").strip
+      marked = s
       vis = nil
       if s.size > 2 && "-#+~*".includes?(s[0]) && s[1] != s[0]
         return gap(at, raw, "a member's mark *") if s[0] == '*'
@@ -455,7 +477,7 @@ module PlantUML::ClassDiagram
       end
       forced = found.includes?("method") ? true : (found.includes?("field") ? false : nil)
       Member.new(s, at, vis, underline: found.includes?("static") || found.includes?("classifier"),
-        italic: found.includes?("abstract"), forced: forced)
+        italic: found.includes?("abstract"), forced: forced, marked: marked)
     end
 
     private def member(m, raw, number) : Nil
@@ -481,7 +503,7 @@ module PlantUML::ClassDiagram
       return gap(number, raw, "a crow's foot { at a link's far end") if d2 == "{"
       return gap(number, raw, "a link from #{from} to itself") if from == to
       body = body1 + body2
-      paint = {ClassDiagram::LINE, 1.0, body.includes?('.') ? [7.0, 7.0] : nil.as(Array(Float64)?), false, ClassDiagram::INK}
+      paint = {UNSET_LINE, 1.0, body.includes?('.') ? [7.0, 7.0] : nil.as(Array(Float64)?), false, ClassDiagram::INK}
       [style1, style2].compact.each { |s| paint = bracket(s, paint, raw, number) || return }
       if c = colour
         paint = inline(c, paint, raw, number) || return
@@ -613,7 +635,7 @@ module PlantUML::ClassDiagram
     # An empty block is no diagram at all to the jar (its welcome page): only a page with
     # a title or a legend is an empty class diagram.
     us.size == 1 && us[0].construct == "empty diagram" && us[0].detail.try(&.starts_with?("a diagram with no participants")) == true &&
-      (!d.title.nil? || !d.legend.nil?)
+      (!d.title.nil? || !d.legend.nil? || !d.caption.nil? || !d.skinparams.empty?)
   end
 
   private def self.class_line?(s : String) : Bool
