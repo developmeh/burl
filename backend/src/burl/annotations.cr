@@ -203,6 +203,76 @@ module Burl
         SQL
     end
 
+    # Writes `row` on `conn` exactly as it is, retirement included: a
+    # fork copies home's remarks verbatim (plan 2184 RECORDS-5, ADR-0069 R1).
+    def self.copy_in!(conn : DB::Connection, row : Annotation) : Nil
+      conn.exec(<<-SQL, row.stable_id, row.note_stable_id, row.line_stable_id, row.author, row.at, row.line_text, row.text, row.retired_at, row.removed? ? 1 : 0, row.removed_seq, row.removed_at)
+        INSERT INTO annotations (stable_id, note_stable_id, line_stable_id, author, at, line_text, text, retired_at, removed, removed_seq, removed_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        SQL
+    end
+
+    # Every row of note `note_sid` on `session` in table order, or only
+    # the ones not removed.
+    def self.rows_of_note(session : DB::Database | DB::Connection, note_sid : String,
+                          live_only : Bool = false) : Array(Annotation)
+      rows_where(session, "WHERE note_stable_id = ?#{live_only ? " AND removed = 0" : ""}", note_sid)
+    end
+
+    # Every row on `schema` of `conn`'s file, in table order.
+    def self.rows_on(conn : DB::Connection, schema : String = "main") : Array(Annotation)
+      rows = [] of Annotation
+      conn.query("SELECT #{COLUMNS} FROM #{schema}.annotations") { |rs| rs.each { rows << read_row(rs) } }
+      rows
+    end
+
+    # The rows written after row `id`, oldest first: a phone's remarks
+    # not yet sent home (`PhoneEngine.unsent_remarks`).
+    def self.rows_after(session : DB::Database | DB::Connection, id : Int64) : Array(Annotation)
+      rows_where(session, "WHERE id > ? ORDER BY id", id)
+    end
+
+    # The rows `author` wrote, oldest first.
+    def self.rows_by(session : DB::Database | DB::Connection, author : String) : Array(Annotation)
+      rows_where(session, "WHERE author = ? ORDER BY id", author)
+    end
+
+    # The newest row's id, 0 with none.
+    def self.last_id(session : DB::Database | DB::Connection) : Int64
+      session.query_one("SELECT coalesce(max(id), 0) FROM annotations", as: Int64)
+    end
+
+    # Every retired row's stable id and when it retired, by stable id.
+    def self.retired(session : DB::Database | DB::Connection) : Array({String, String})
+      session.query_all("SELECT stable_id, retired_at FROM annotations WHERE retired_at IS NOT NULL ORDER BY stable_id",
+        as: {String, String})
+    end
+
+    # Marks remark `stable_id` retired at `at`, as the side it came from
+    # holds it (`SyncExchange.copy_rows!`).
+    def self.retire!(conn : DB::Connection, stable_id : String, at : String) : Nil
+      conn.exec "UPDATE annotations SET retired_at = ? WHERE stable_id = ?", at, stable_id
+    end
+
+    # The id of the note remark `stable_id` is on, or nil for no such
+    # remark or note.
+    def self.note_id_of(session : DB::Database | DB::Connection, stable_id : String) : Int64?
+      session.query_one?("SELECT n.id FROM annotations a JOIN notes n ON n.stable_id = a.note_stable_id " \
+                         "WHERE a.stable_id = ?", stable_id, as: Int64)
+    end
+
+    # Deletes every row of note `note_sid`, removed or not: a revert, the
+    # one place a remark row is deleted (`Checkout`).
+    def self.drop_note!(conn : DB::Connection, note_sid : String) : Nil
+      conn.exec "DELETE FROM annotations WHERE note_stable_id = ?", note_sid
+    end
+
+    private def self.rows_where(session : DB::Database | DB::Connection, where : String, arg : String | Int64) : Array(Annotation)
+      rows = [] of Annotation
+      session.query("SELECT #{COLUMNS} FROM annotations #{where}", arg) { |rs| rs.each { rows << read_row(rs) } }
+      rows
+    end
+
     def self.new_stable_id : String
       UUID.v7.hexstring
     end

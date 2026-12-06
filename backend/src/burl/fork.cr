@@ -468,16 +468,7 @@ module Burl
         end
       end
 
-      home.db.query_all(<<-SQL, note.stable_id, as: {String, String, String, String, String, String, String?, Int64, Int64, String?}).each do |row|
-        SELECT stable_id, line_stable_id, author, at, line_text, text, retired_at, removed, removed_seq, removed_at
-        FROM annotations WHERE note_stable_id = :sid AND removed = 0
-        SQL
-        sid, line, author, at, line_text, text, retired_at, removed, removed_seq, removed_at = row
-        conn.exec(<<-SQL, sid, note.stable_id, line, author, at, line_text, text, retired_at, removed, removed_seq, removed_at)
-          INSERT INTO annotations (stable_id, note_stable_id, line_stable_id, author, at, line_text, text, retired_at, removed, removed_seq, removed_at)
-          VALUES (:sid, :note_sid, :line, :author, :at, :line_text, :text, :retired_at, :removed, :removed_seq, :removed_at)
-          SQL
-      end
+      Annotations.rows_of_note(home.db, note.stable_id, live_only: true).each { |row| Annotations.copy_in!(conn, row) }
       copy_write_conflicts(home, conn, note.id)
       id
     end

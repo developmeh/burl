@@ -461,7 +461,7 @@ module Burl
       # to *be* the target, and a row outside its tree would fail the
       # rebuilt-hash comparison `revert!` ends with.
       pass.rewrite.each do |(_, note)|
-        conn.exec "DELETE FROM annotations WHERE note_stable_id = :sid", note.stable_id
+        Annotations.drop_note!(conn, note.stable_id)
       end
       pass.rewrite.each do |(_, note)|
         pass.store.annotations_of(note).each do |a|

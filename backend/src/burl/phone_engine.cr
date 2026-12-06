@@ -401,14 +401,11 @@ module Burl
       DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |db|
         next [] of Annotations::Annotation unless db.query_one?(
                                                     "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'annotations'", as: Int32)
-        rows = [] of Annotations::Annotation
-        sql, arg = if baseline = remarks_baseline_of(path)
-                     {"SELECT #{Annotations::COLUMNS} FROM annotations WHERE id > ? ORDER BY id", baseline.as(Int64 | String)}
-                   else
-                     {"SELECT #{Annotations::COLUMNS} FROM annotations WHERE author = ? ORDER BY id", DeviceId.current.as(Int64 | String)}
-                   end
-        db.query(sql, arg) { |rs| rs.each { rows << Annotations.read_row(rs) } }
-        rows
+        if baseline = remarks_baseline_of(path)
+          Annotations.rows_after(db, baseline)
+        else
+          Annotations.rows_by(db, DeviceId.current)
+        end
       end
     end
 
@@ -431,7 +428,7 @@ module Burl
     def self.last_remark(path : String) : Int64
       DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |db|
         next 0_i64 unless db.query_one?("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'annotations'", as: Int32)
-        db.query_one("SELECT coalesce(max(id), 0) FROM annotations", as: Int64)
+        Annotations.last_id(db)
       end
     end
 

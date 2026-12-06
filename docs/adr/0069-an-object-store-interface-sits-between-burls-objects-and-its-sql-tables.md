@@ -182,6 +182,16 @@ A shortcut is an attachment that is a path on one machine. Its table already bel
 
 Two statements stay. Both are in `import_attachments.cr`, and each reads every attachment layout in one UNION (`sqlar`, `note_files` with `files`, and `shortcuts`). They move with the attachments kind, and `spec/shortcuts_by_verbs_spec.cr` holds them until then.
 
+### Fifth kind: remarks (RECORDS-5)
+
+Remarks, the `annotations` table, already belonged to `Annotations`. Its new class methods serve the callers outside it:
+- reads: `rows_of_note`, `rows_on`, `rows_after`, `rows_by`, `last_id`, `retired` and `note_id_of`;
+- writes: `copy_in!` (a fork's verbatim copy), `retire!` and `drop_note!`.
+
+All twelve statements moved, from `fork.cr`, `fork_fresh.cr`, `phone_engine.cr`, `sync_exchange.cr`, `import.cr`, `checkout.cr` and burl-mcp's `tools.cr`. None stay.
+
+The baseline spec found a blind spot in `DrainCanon`. It drops every column it takes for a clock, so `retired_at` never reaches a digest, and neither does whether a remark is retired. `spec/remarks_by_verbs_spec.cr` therefore answers each remark's retired state, and whether it carries home's time, separately.
+
 ## Out of scope
 
 - What the stable core contains, and whether it is stored in the `.burl` alongside today's tables or in tables of its own. STORE-MEASURE proposes objects, roots and the write log, under a `core_version`. That is a proposal, not a decision.

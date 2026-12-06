@@ -563,9 +563,7 @@ module Burl
           # `#refuse_if_archived` reads the flag, adding no `Notes` read.
           # An unknown remark gives nil, and the handler refuses it.
           arg_s?(args, "stable_id").try do |sid|
-            @db.db.query_one?("SELECT n.id FROM annotations a JOIN notes n " \
-                              "ON n.stable_id = a.note_stable_id WHERE a.stable_id = :sid",
-              sid, as: Int64)
+            Annotations.note_id_of(@db.db, sid)
           end
         when "burl_shader_set", "burl_shader_delete", "burl_view_create",
              "burl_binding_set", "burl_binding_delete"

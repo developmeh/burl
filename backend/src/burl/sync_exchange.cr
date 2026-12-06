@@ -299,8 +299,7 @@ module Burl
     end
 
     private def self.retired_rows(fork : Database) : Array(RetiredRow)
-      fork.db.query_all("SELECT stable_id, retired_at FROM annotations WHERE retired_at IS NOT NULL ORDER BY stable_id",
-        as: {String, String}).map { |(sid, at)| RetiredRow.new(sid, at) }
+      Annotations.retired(fork.db).map { |(sid, at)| RetiredRow.new(sid, at) }
     end
 
     private def self.identity_rows(fork : Database) : Array(IdentityTable)
@@ -393,7 +392,7 @@ module Burl
           row.created_at, row.updated_at, row.view, row.stable_id
       end
       live.retired.each do |row|
-        conn.exec "UPDATE annotations SET retired_at = ? WHERE stable_id = ?", row.retired_at, row.stable_id
+        Annotations.retire!(conn, row.stable_id, row.retired_at)
       end
       rows = Import::IdentityRows.new
       live.identity.each do |t|

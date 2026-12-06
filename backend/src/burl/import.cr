@@ -2667,9 +2667,7 @@ module Burl
       # away as if the copy had none (ADR-0052's 2026-10-07 amendment).
       annotations = Hash(String, Array(Annotations::Annotation)).new { |h, k| h[k] = [] of Annotations::Annotation }
       if conn.query_one?("SELECT 1 FROM #{schema}.sqlite_master WHERE type = 'table' AND name = 'annotations'", as: Int32)
-        conn.query("SELECT #{Annotations::COLUMNS} FROM #{schema}.annotations") do |rs|
-          rs.each { row = Annotations.read_row(rs); annotations[row.note_stable_id] << row }
-        end
+        Annotations.rows_on(conn, schema).each { |row| annotations[row.note_stable_id] << row }
       end
 
       Source.new(claims.copy_id, claims.claimed, claims.theirs_root, claims.pin, notes, blocks,
@@ -4559,8 +4557,8 @@ module Burl
       private def write_annotations : Nil
         @annotation_notes.each do |sid, base_anchors|
           mine = {} of String => Annotations::Annotation
-          @conn.query("SELECT #{Annotations::COLUMNS} FROM annotations WHERE note_stable_id = ?", sid) do |rs|
-            rs.each { row = Annotations.read_row(rs); mine[row.stable_id] = row }
+          Annotations.rows_of_note(@conn, sid).each do |row|
+            mine[row.stable_id] = row
           end
           (@source.annotations[sid]? || [] of Annotations::Annotation).each do |theirs|
             ours = mine[theirs.stable_id]?

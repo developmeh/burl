@@ -153,10 +153,9 @@ module Burl
               as: {String, String, String?}).each { |(s, t, r)| d.put(s); d.put(t); d.put(r) }
           end
           d.put("remarks")
-          db.query_all(<<-SQL, sid, as: {String, String, String, String, String, String, String?}).each { |r| r.each { |v| d.put(v) } }
-            SELECT stable_id, line_stable_id, author, at, line_text, text, retired_at
-            FROM annotations WHERE note_stable_id = :sid AND removed = 0 ORDER BY stable_id
-            SQL
+          Annotations.rows_of_note(db, sid, live_only: true).sort_by!(&.stable_id).each do |a|
+            {a.stable_id, a.line_stable_id, a.author, a.at, a.line_text, a.text, a.retired_at}.each { |v| d.put(v) }
+          end
           d.put("attachments")
           attachments(d, db, note_id)
         end
