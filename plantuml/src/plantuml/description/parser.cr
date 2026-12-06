@@ -24,6 +24,8 @@ module PlantUML::Description
   record Group, alias : String, label : String, stereotypes : Array(String), parent : String?, line_number : Int32
 
   # A relation, as `<from> -->> <to> : <label>` writes it (12 G3).
+  # A plain component diagram's link (12 G6, S33) is `plain`: its `>` head
+  # is the jar's plain arrow, not C4's `>>`, and `dotted` is `..>`.
   #
   # Its arrow (12 G3): `length` is its dashes (1 or more; `Lay_Distance`
   # writes more), `direction` its
@@ -34,7 +36,7 @@ module PlantUML::Description
   # <<t>> : x` (12 S19).
   record Link, from : String, to : String, label : String, line_number : Int32,
     length : Int32 = 2, direction : String? = nil, head_to : Bool = true, head_from : Bool = false, hidden : Bool = false,
-    tags : Array(String) = [] of String
+    tags : Array(String) = [] of String, plain : Bool = false, dotted : Bool = false
 
   # A description diagram: the elements the shared frame, preprocessor and
   # skinparam reading produced (its `Diagram`), and its entities and links
@@ -51,6 +53,12 @@ module PlantUML::Description
     getter? hide_stereotype : Bool
 
     def initialize(@diagram, @entities, @links, @groups = [] of Group, @left_to_right = false, @hide_stereotype = false)
+    end
+
+    # A plain component diagram (12 G6, plan 2290): every element a plain
+    # component. It is drawn with the jar's defaults, not C4's skinparams.
+    def plain? : Bool
+      !@entities.empty? && @entities.all?(&.shape.==("component"))
     end
   end
 
@@ -108,6 +116,20 @@ module PlantUML::Description
     # `Deployment_Node` and `Node` with a body write `<<node>>` (12 S25).
     BOUNDARY   = /\Arectangle#{WS}+"([^"]*)"#{WS}+((?:<<[^<>]*>>#{WS}*)+)as#{WS}+([\p{L}\p{N}_]+)#{WS}*\{\z/i
     BOUNDARIES = [%w(boundary), %w(system_boundary boundary), %w(container_boundary boundary), %w(enterprise_boundary boundary), %w(node)]
+    # A plain component (12 G6): `component X`, `component "L" as a`,
+    # `component [L] as a`, or the shorthand `[L]` and `[L] as a`. A
+    # `[L]` with no alias is named by its label.
+    COMPONENT = /\Acomponent#{WS}+(?:"([^"]*)"|\[([^\]]*)\]|([\p{L}\p{N}_]+))(?:#{WS}+as#{WS}+([\p{L}\p{N}_]+))?\z/i
+    # Any `component` line: the hand-off takes it (12 G6), and one outside
+    # G6 (a stereotype, a colour, a body) is refused by name.
+    COMPONENT_LINE = /\Acomponent#{WS}/i
+    SHORTHAND      = /\A\[([^\]\[*][^\]\[]*)\](?:#{WS}+as#{WS}+([\p{L}\p{N}_]+))?\z/
+    # A plain link (12 G6, S33): an end is an alias or a `[L]`.
+    PLAIN_END  = %q((\[[^\]\[*][^\]\[]*\]|[\p{L}\p{N}_]+))
+    PLAIN_LINK = /\A#{PLAIN_END}#{WS}*(-|--|->|-->|<--|\.\.>)#{WS}*#{PLAIN_END}(?:#{WS}*:#{WS}*(.*))?\z/
+    # A line shaped like a plain link whose arrow G6 does not draw (`--o`,
+    # `-[#red]->`): named by its arrow.
+    PLAIN_LINKISH = /\A#{PLAIN_END}#{WS}+(\S*[-.]\S*)#{WS}+#{PLAIN_END}/
 
     def initialize(source : String)
       super(source)
@@ -166,6 +188,16 @@ module PlantUML::Description
         boundary(m, raw, number)
       when text == "}"
         close(raw, number)
+      when m = COMPONENT.match(text)
+        component(m[1]? || m[2]? || m[3], m[4]?, raw, number)
+      when m = SHORTHAND.match(text)
+        component(m[1], m[2]?, raw, number)
+      when (m = PLAIN_LINK.match(text)) && plain_ends?(m[1], m[3])
+        plain_link(m, raw, number)
+      when (m = PLAIN_LINKISH.match(text)) && plain_ends?(m[1], m[3])
+        gap(number, raw, "a link written #{m[2]}")
+      when COMPONENT_LINE.matches?(text)
+        gap(number, raw, "a component with a stereotype, a colour or a body")
       when m = ENTITY.match(text)
         entity(m, raw, number)
       when m = LINK.match(text)
@@ -212,6 +244,44 @@ module PlantUML::Description
       return gap(number, raw, "#{shape} <<node>>") if stereo == "node" && shape != "rectangle"
       return gap(number, raw, "a second rectangle #{name}") if taken?(name)
       @entities << Entity.new(name, label, stereo, number, @open.last?, shape, stereos[0...-1])
+    end
+
+    # A plain component (12 G6, S32), named by its alias, or by its label
+    # when it has none. It carries no stereotype.
+    private def component(label : String, name : String?, raw, number)
+      name ||= label
+      return gap(number, raw, "a second component #{name}") if taken?(name)
+      @entities << Entity.new(name, label, "", number, @open.last?, "component")
+    end
+
+    # Whether both ends of a plain link are plain components, or `[L]`,
+    # which declares one (12 G6). Any other end leaves the line to C4's
+    # link reading, which names it.
+    private def plain_ends?(a : String, b : String) : Bool
+      {a, b}.all? do |e|
+        e.starts_with?('[') || @entities.any? { |x| x.alias == e && x.shape == "component" }
+      end
+    end
+
+    # A plain link (12 G6, S33): `--` and `-->` are length 2, `-` and `->`
+    # length 1; `>` heads at the far end, `<--` at the near one; `..>` is
+    # dotted.
+    private def plain_link(m, raw, number)
+      from, arrow, to, label = end_alias(m[1], raw, number), m[2], end_alias(m[3], raw, number), m[4]?
+      return if from.nil? || to.nil?
+      return gap(number, raw, "a link from #{from} to itself") if from == to
+      length = arrow.in?("-", "->") ? 1 : 2
+      @links << Link.new(from, to, label || "", number, length, nil, arrow.ends_with?('>'), arrow.starts_with?('<'),
+        plain: true, dotted: arrow.starts_with?('.'))
+    end
+
+    # A link end's alias: a `[L]` names the component labelled `L`, and
+    # declares it if it is not yet.
+    private def end_alias(e : String, raw, number) : String?
+      return e unless e.starts_with?('[')
+      label = e[1...-1]
+      component(label, nil, raw, number) unless @entities.any?(&.alias.==(label))
+      label
     end
 
     # A boundary opens a group the lines up to its `}` are declared in. A
@@ -295,7 +365,7 @@ module PlantUML::Description
     return false unless u
     return true if c4_shape?(u) || c4_person?(u)
     return false unless catch_all?(u)
-    return true if rectangle?(u)
+    return true if rectangle?(u) || plain_component?(u)
     Parser::DIRECTION.matches?(u.source.strip) && d.unsupported.any? { |x| catch_all?(x) && rectangle?(x) }
   end
 
@@ -323,6 +393,15 @@ module PlantUML::Description
   private def self.c4_person?(u : Unsupported) : Bool
     catch_all?(u) && u.construct.compare("person", case_insensitive: true) == 0 &&
       Parser::ENTITY.match(u.source.strip).try(&.[1].downcase) == "person"
+  end
+
+  # A plain component diagram's line (12 G6's hand-off, plan 2290): a
+  # `component` line, a `[L]` shorthand, or a link from a `[L]`. `[*]`
+  # is a state diagram's start and never matches; a `[->` is a sequence
+  # message, read before the catch-all.
+  private def self.plain_component?(u : Unsupported) : Bool
+    s = u.source.strip
+    Parser::COMPONENT_LINE.matches?(s) || Parser::SHORTHAND.matches?(s) || (s.starts_with?('[') && Parser::PLAIN_LINK.matches?(s))
   end
 
   private def self.catch_all?(u : Unsupported) : Bool

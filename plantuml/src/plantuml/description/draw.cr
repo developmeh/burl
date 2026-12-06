@@ -266,6 +266,11 @@ module PlantUML::Description
     # length the path is pulled back by at its head.
     HEAD_LENGTH = 8.0
     HEAD_HALF   = 3.0
+    # A plain link's head (12 S33): its length, its half width, and how
+    # far back its notch is, which is what its path is pulled back by.
+    PLAIN_LENGTH = 9.0
+    PLAIN_HALF   = 4.0
+    PLAIN_NOTCH  = 5.0
     # Where `SvekResult` moves the drawing's least corner.
     CORNER = 6.0
     # The page's margin right and below (`CucaDiagram.getDefaultMargins`:
@@ -293,7 +298,10 @@ module PlantUML::Description
       # not the source's. `g.links` is put in that order here, before any
       # of them is taken; `page` reads it after this, so its draws follow.
       g.links.replace(svek_order(g.links))
-      style = Style.new(g.diagram)
+      if !g.plain? && g.entities.any?(&.shape.==("component"))
+        raise Render::Refused.new("a plain component beside C4 elements, unmeasured,")
+      end
+      style = g.plain? ? Style.plain(g.diagram) : Style.new(g.diagram)
       sprites = Render::Sprite.declared(g.diagram)
       images = g.entities.map { |e| EntityImage.of(e, style, sprites, m, g.hide_stereotype?) }
       titles = g.groups.map do |grp|
@@ -340,7 +348,9 @@ module PlantUML::Description
       # `clusters` stays parallel to `g.groups`: siblings are in source
       # order, which is their id order, so `Dot.text` writes them as Svek
       # does.
-      labels = g.links.map { |l| l.hidden ? nil : LinkLabel.new(l, style, m) }
+      # A plain link may have no label at all (12 S33); C4 writes one on every
+      # link that is not hidden.
+      labels = g.links.map { |l| l.hidden || (l.plain && l.label.empty?) ? nil : LinkLabel.new(l, style, m) }
       edges = g.links.map_with_index do |l, j|
         inv, length = arrow(l)
         from, to = inv ? {ids[l.to], ids[l.from]} : {ids[l.from], ids[l.to]}
@@ -456,7 +466,7 @@ module PlantUML::Description
       paths = links.map { |e| placed.paths[e.id].map { |p| flip.call(p) } }
       ends = g.links.map_with_index { |l, j| heads(l, edges[j]) }
       label_at = links.map { |e| e.label_w ? flip.call(placed.labels[e.id]) : {0.0, 0.0} }
-      boxes = extent(pl, placed, flip, frames, paths, ends, label_at, m)
+      boxes = extent(pl, placed, flip, frames, paths, ends, label_at, m, g.links.map(&.plain))
       dx = CORNER - boxes.min_of(&.[0])
       dy = CORNER - boxes.min_of(&.[1])
       # Svek's own size, unrounded (`SvekResult.calculateDimension`): the
@@ -487,14 +497,22 @@ module PlantUML::Description
     # end.
     private def self.extent(pl : Plan, placed : Dot::Placement, flip : Proc(Point, Point),
                             frames : Array({Float64, Float64, Float64, Float64}), paths : Array(Array(Point)),
-                            ends : Array({Bool, Bool}), label_at : Array(Point), m : Render::TextMeasure) : Array({Float64, Float64, Float64, Float64})
+                            ends : Array({Bool, Bool}), label_at : Array(Point), m : Render::TextMeasure,
+                            plains : Array(Bool) = [] of Bool) : Array({Float64, Float64, Float64, Float64})
       boxes = [] of {Float64, Float64, Float64, Float64}
       pl.nodes.each_with_index do |n, i|
         x, y = flip.call(placed.nodes[n.id])
         img = pl.images[i]
         # An octagon is a path, and its extent its points, as a queue's is
         # (e-8: its top at 6 where a rectangle's is at 7).
-        shape = pl.style.paint(img.entity.stereotypes, img.entity.shape).diagonal ? "queue" : img.entity.shape
+        # A plain component's extent is its box's, as a rectangle's (12 S32).
+        shape = if img.entity.shape == "component"
+                  "rectangle"
+                elsif pl.style.paint(img.entity.stereotypes, img.entity.shape).diagonal
+                  "queue"
+                else
+                  img.entity.shape
+                end
         boxes.concat(img.actor? ? Actor.extent(img, x, y, m) : shape_extent(shape, x, y, img.width, img.height, img.head))
       end
       frames.each_with_index do |(x, y, w, fh), k|
@@ -509,10 +527,11 @@ module PlantUML::Description
       paths.each_with_index do |ps, j|
         ps.each { |(x, y)| boxes << {x, y, x, y} }
         at_start, at_end = ends[j]
-        hs = [] of {Point, Point, Point}
-        hs << head(ps.reverse) if at_start
-        hs << head(ps) if at_end
-        hs.each { |(tip, a, b)| [tip, a, b].each { |(x, y)| boxes << {x - 10, y, x + 10, y} } }
+        plain = plains[j]? || false
+        hs = [] of Array(Point)
+        hs << head(ps.reverse, plain) if at_start
+        hs << head(ps, plain) if at_end
+        hs.each { |pts| pts.each { |(x, y)| boxes << {x - 10, y, x + 10, y} } }
       end
       pl.labels.each_with_index do |lb, j|
         next unless lb
@@ -609,6 +628,7 @@ module PlantUML::Description
         e = g.entities[i]
         image = pl.images[i]
         x, y = move.call(flip.call(placed.nodes[pl.nodes[i].id]))
+        next component(items, image, x, y) if e.shape == "component"
         p = pl.style.paint(e.stereotypes, e.shape)
         fill = p.fill
         stroke = Render::DL::Stroke.new(p.border, p.width, p.dash)
@@ -651,15 +671,15 @@ module PlantUML::Description
             raise Render::Refused.new("a Graphviz path whose first piece is no longer than its arrowhead", l.line_number)
           end
         end
-        drawn = [] of {Point, Point, Point}
+        drawn = [] of Array(Point)
         trimmed = ps
         if at_start
-          drawn << head(trimmed.reverse)
-          trimmed = trim(trimmed.reverse).reverse
+          drawn << head(trimmed.reverse, l.plain)
+          trimmed = trim(trimmed.reverse, l.plain).reverse
         end
         if at_end
-          drawn << head(ps)
-          trimmed = trim(trimmed)
+          drawn << head(ps, l.plain)
+          trimmed = trim(trimmed, l.plain)
         end
         segs = [Render::DL::Segment.new('M', [trimmed[0][0], trimmed[0][1]])]
         trimmed[1..].each_slice(3) do |c|
@@ -667,44 +687,14 @@ module PlantUML::Description
           segs << Render::DL::Segment.new('C', c.flat_map { |(x, y)| [x, y] })
         end
         lp = style.link(l)
-        line = Render::DL::Stroke.new(lp.colour, lp.width, lp.dash)
+        # `..>` is dashed 7,7 (12 S33).
+        line = Render::DL::Stroke.new(lp.colour, lp.width, l.dotted ? [7.0, 7.0] : lp.dash)
         head_line = Render::DL::Stroke.new(lp.colour, lp.width)
         items << Render::DL::Path.new(segs, Render::DL::Paint.new(fill: "none", stroke: line))
-        drawn.each { |(tip, a, b)| items << Render::DL::Poly.new([tip, a, b, tip], Render::DL::Paint.new(fill: lp.colour, stroke: head_line)) }
+        drawn.each { |pts| items << Render::DL::Poly.new(pts, Render::DL::Paint.new(fill: lp.colour, stroke: head_line)) }
         lx, ly = move.call(label_at[j])
         pl.labels[j].try &.runs(lx, ly).each { |t| Render::Draw.text(items, t, fill: lp.text) }
       end
-    end
-
-    # The path's end tangent, unit length: from its last control point to
-    # its end (the one before, if those two meet).
-    private def self.tangent(ps : Array(Point)) : Point
-      e = ps[-1]
-      c = ps[-2][0] == e[0] && ps[-2][1] == e[1] ? ps[-3] : ps[-2]
-      vx, vy = e[0] - c[0], e[1] - c[1]
-      len = Math.sqrt(vx * vx + vy * vy)
-      raise Render::Refused.new("a Graphviz path with no direction at its end") if len == 0
-      {vx / len, vy / len}
-    end
-
-    # The arrowhead at the path's end (`ARROW_TRIANGLE`): its tip on the
-    # end, its back `HEAD_LENGTH` along the tangent, `HEAD_HALF` either
-    # side.
-    def self.head(ps : Array(Point)) : {Point, Point, Point}
-      tip = ps[-1]
-      c, s = tangent(ps)
-      back = {tip[0] - HEAD_LENGTH * c, tip[1] - HEAD_LENGTH * s}
-      {tip, {back[0] + HEAD_HALF * s, back[1] - HEAD_HALF * c}, {back[0] - HEAD_HALF * s, back[1] + HEAD_HALF * c}}
-    end
-
-    # The path pulled back `HEAD_LENGTH` at its head: its last control
-    # point and its end both moved back along the end tangent (12 S8;
-    # measured on c4-ctx1 to ctx7, every other point dot's).
-    def self.trim(ps : Array(Point)) : Array(Point)
-      c, s = tangent(ps)
-      out = ps.dup
-      {-2, -1}.each { |i| out[i] = {ps[i][0] - HEAD_LENGTH * c, ps[i][1] - HEAD_LENGTH * s} }
-      out
     end
   end
 end

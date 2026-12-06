@@ -1,0 +1,6 @@
+@startuml
+component A
+component B
+A --> B
+B --> A
+@enduml

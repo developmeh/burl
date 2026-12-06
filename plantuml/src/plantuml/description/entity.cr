@@ -54,6 +54,8 @@ module PlantUML::Description
       "queue"     => {5.0, 15.0, 5.0, 5.0},
       "person"    => {PAD, PAD, PAD, PAD},
       "actor"     => {0.0, 0.0, 0.0, 0.0},
+      # A plain component (12 S32; `USymbolComponent2.getMargin`).
+      "component" => {15.0, 25.0, 20.0, 10.0},
     }
 
     # A person's head, over its body (12 S20; `USymbolPerson`, read at
@@ -100,7 +102,7 @@ module PlantUML::Description
       check_escaped_breaks(e.label, PLACE, e.line_number)
       check_separators(e.label, PLACE, e.line_number)
       Actor.check(style, e.line_number) if e.shape == "actor"
-      unless hide
+      unless hide || e.shape == "component"
         # One line per stereotype: the tags `$tags` writes, then the kind
         # (`«t»`, then `«container»`; 12 S19).
         # Upright under `FontStyle normal`, as C4 writes it for a node (12 S25).
@@ -142,6 +144,9 @@ module PlantUML::Description
           # sprite's colours are a gradient from: unmeasured.
           raise Render::Refused.new("a C4 sprite in an actor's label", e.line_number) if e.shape == "actor"
           raise Render::Refused.new("a C4 sprite below a .. separator", e.line_number) unless sections.empty?
+          lines << line(pieces, m)
+        elsif e.shape == "component"
+          # A plain component's line is not wrapped: no wrapWidth is set (12 S32).
           lines << line(pieces, m)
         else
           wrap(pieces, style.wrap_width, e.line_number, m, PLACE).each { |ps| lines << line(ps, m) }
@@ -369,7 +374,9 @@ module PlantUML::Description
       @lines.map do |l|
         baseline += below + ascent(l)
         below = descent(l)
-        {l, Render::Creole.runs(l.pieces, cx - l.width / 2, baseline, below, @m)}
+        # A plain component's lines are left-aligned (12 S32; k06).
+        lx = @entity.shape == "component" ? x + left : cx - l.width / 2
+        {l, Render::Creole.runs(l.pieces, lx, baseline, below, @m)}
       end
     end
 

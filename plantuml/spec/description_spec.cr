@@ -354,7 +354,13 @@ describe "the hand-over from the sequence parser (12 G1)" do
   end
 
   it "keeps the sequence refusal for a source it does not take" do
-    DescriptionSpec.refusal("@startuml\ncomponent x\n@enduml\n").should eq("not sequence-diagram syntax: component (not a line of the sequence grammar)")
+    DescriptionSpec.refusal("@startuml\nnode x\n@enduml\n").should eq("not sequence-diagram syntax: node (not a line of the sequence grammar)")
+  end
+
+  # A `component` line is taken since plan 2290 P1a (12 G6), and one
+  # component alone is then refused as the layout it needs.
+  it "takes a lone component, and refuses it as a diagram of one element" do
+    DescriptionSpec.refusal("@startuml\ncomponent x\n@enduml\n").should eq("not laid out yet: a description diagram of one element, which 1.2026.8 lays out without dot")
   end
 end
 
@@ -418,7 +424,7 @@ describe "what a description diagram refuses by name (12 S11)" do
     "rectangle \"a\" <<component>> as a\nrectangle \"b\" <<system>> as b\na -->> b : x" => "not laid out yet: a description diagram with no skinparam rectanglebackgroundcolor<<component>>",
     "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, c, \"x\")"                              => "burl does not draw this yet: a link to an undeclared c in a description diagram",
     "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, a, \"x\")"                              => "burl does not draw this yet: a link from a to itself in a description diagram",
-    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")\ncomponent c"                 => "burl does not draw this yet: component in a description diagram",
+    "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")\ncomponent c"                 => "not laid out yet: a plain component beside C4 elements, unmeasured,",
     "System(a, \"A\")\nSystem(b, \"B\")\nRel_R(a, b, \"#{"W" * 40}\")"                  => "not laid out yet: a link's label large enough to widen dot's separation (line 5)",
     "System(a, \"A\")\nSystem(b, \"B\")\na -[hidden]- b : x\nRel(a, b, \"x\")"          => "burl does not draw this yet: a link written -[hidden]- in a description diagram",
     "System(a, \"A\")\nSystem(b, \"B\")\nRel(a, b, \"x\")\ncaption C"                   => "burl does not draw this yet: caption in a description diagram",

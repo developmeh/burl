@@ -104,6 +104,26 @@ element and boundary between the two is a member, so boundaries nest. A
 boundary with no member, a `}` with none open, a boundary never closed,
 and a link to a boundary are refused by name (S11).
 
+
+```
+G6  component     = "component" , ws+ , ( name | '"' , label , '"' | "[" , label , "]" ) , [ ws+ , "as" , ws+ , alias ]
+                  | "[" , label , "]" , [ ws+ , "as" , ws+ , alias ] ;
+    plain link    = end , ws* , arrow , ws* , end , [ ws* , ":" , ws* , label ] ;
+    end           = alias | "[" , label , "]" ;
+    arrow         = "-" | "--" | "->" | "-->" | "<--" | "..>" ;
+```
+Plan 2290 P1a (burl-puml, 2026-12-06, measured on 1.2026.10 on
+component-diagram-01, -17 and -23 and deployment-diagram-04 from
+plantuml.com, and probes k01-k16). A plain component diagram writes
+`component X`, `component "Long name" as L`, `component [Last\ncomponent]
+as C4`, or the shorthand `[X]` and `[X] as A`, and links them with
+`X -- Y`, `X --> Y`, `X ..> Y`, `X -> Y` and `[a] --> [b]`. A `[X]`
+names a component whose alias is its label. **The hand-off (G1's
+third):** a source whose sequence parse first refuses at its catch-all,
+on a line that begins `component` or `[` and is no sequence message, is
+handed over. A `[->`, `[o->` or `[x->` line is a sequence message from
+the left edge, read before the catch-all, so it never reaches this
+rule. `@pause`, the catch-all's other member, stays with sequence (T8).
 ## Semantics
 
 **S1. Entities and links.** Each element is an entity, in source order.
@@ -823,6 +843,40 @@ number checked against the jar.
   portrait, `-sample`), and a `StereotypeFontSize` of the actor's that
   differs from the rectangle's.
 
+
+**S32. A plain component is the jar's UML2 component** (G6; plan 2290
+P1a, measured 2026-12-06 on 1.2026.10). Its name is in the 14 pt regular
+face, one `<text>` per `\n` line, black, at the box's left + 15. The
+first baseline is 34.966 below the box's top, and each further line
+19.068 below the last. The box is the widest line + 40 wide and 30 +
+19.068 per line high (49.068 for one line, 68.136 for two), filled
+#F1F1F1, stroked #181818 at 0.5, with corners of 2.5. Its icon, in the
+same paint, is a 15 x 10 rect at the box's right - 20 and top + 5, and
+two 4 x 2 tabs at the box's right - 22, top + 7 and top + 11
+(`USymbolComponent2`'s `drawComponent2` and `getMargin`, `Margin(15, 25,
+20, 10)`, at a00eddaf: the text 15 in and 20 down, the box 40 wider and
+30 taller than it). Each node
+goes to dot as a fixed-size rect of the box's size, as C4's do (S2).
+The page's margins and the entity's `<g class="entity">` wrapper are
+C4's. Refused by name, unmeasured in P1a: a component with a stereotype
+or a colour (`component A <<svc>>`, `component [Web Server] #Yellow`), a
+diagram of one component (laid out without dot, as C4's one-element
+diagram is), and every other element keyword (`node`, `file`, `cloud`,
+and so on), each named "<keyword> in a description diagram".
+
+**S33. A plain link is drawn as C4's links are, with its own head**
+(G6; P1a). dot places it: `--` and `-->` are length 2 (one rank apart),
+`-` and `->` length 1 (the same rank, laid out side by side), as for
+C4's `_Neighbor` kinds (S15). The path is dot's own, stroked #181818 at
+1. `..>` is dashed 7,7. A `>` head is a filled #181818 polygon: its tip on the
+path's end, its base corners 9 back and 4 either side, and a notch 5
+back from the tip (k01: `31.55,115.66 35.55,106.66 31.55,110.66
+27.55,106.66`). `<--` draws the same
+head at the path's start. A label is 13 pt, at dot's label position, as
+a C4 link's label is (S7). Refused by name, unmeasured in P1a: a link
+with a colour or a style (`-[#red]->`), any other head (`--o`, `--*`,
+`-->>` outside C4's form), and a link to a component never declared
+except by `[x]`.
 ## Oracle transcripts
 
 Each source below is in `spec/fixtures/description/` with the `.dot`

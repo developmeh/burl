@@ -8,6 +8,7 @@ require "./description/entity"
 require "./description/boundary"
 require "./description/shapes"
 require "./description/draw"
+require "./description/plain"
 require "./description/frames"
 
 # PlantUML's description diagrams (plan 1277; formal-spec
