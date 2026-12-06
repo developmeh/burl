@@ -41,7 +41,9 @@ end
 
 private def ppapp_key(agent : IdentityAppSpecAgent, name : String, add : Bool = true) : Burl::Identity::Root
   path = File.join(agent.dir, ".ssh", "#{name}_ed25519")
-  agent.ssh("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", name, "-f", path])
+  # A locked key has a passphrase and is not in ssh-agent: with no
+  # passphrase burl would sign from the file itself, which is not locked.
+  agent.ssh("ssh-keygen", ["-q", "-t", "ed25519", "-N", add ? "" : "correct horse", "-C", name, "-f", path])
   agent.ssh("ssh-add", [path]) if add
   Burl::Identity::Root.from_pub("#{path}.pub", name).not_nil!
 end
