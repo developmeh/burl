@@ -853,6 +853,10 @@ module Burl
         raw = args.as_h?.try(&.[]?("blocks"))
         return BlockProjection::Ids unless raw
         return BlockProjection::None if raw.as_bool? == false
+        # The string "false" is the one exception, and it is not a guess:
+        # it can only mean false. It was all eight of the refusals
+        # fleet-post counted (plan 2270); nobody sent true.
+        return BlockProjection::None if raw.as_s? == "false" # rule:blocksfalse
         case raw.as_s?
         when "full" then BlockProjection::Full
         when "ids"  then BlockProjection::Ids

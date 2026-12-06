@@ -261,18 +261,20 @@ module Burl
         # this is a property of the request, and a caller who sent
         # both a body and a compacted base should hear the half it
         # can act on.
+        #
+        # The fix comes first, as in `#base_or_force` (plan 2270): six
+        # sessions in six read a long reason before it. And the way out
+        # without a base is force, since a write with neither is refused.
         unless lines
           raise ToolFailure.new(
-            "base was given with body, and a base-relative write has to say which line " \
-            "is which -- so this write was NOT applied. Body mode assigns block " \
-            "identities by position against the base, which is only correct when the " \
-            "base is the exact version your body came from; an older hash you still " \
-            "hold silently moves every line's identity after the first difference. " \
-            "Send lines instead of body: pair the ids in burl_note_read's blocks with " \
-            "the lines of the body it returned, in order, one entry per line, and pass " \
-            "stable_id null for a line you are adding. If you mean to replace the " \
-            "note wholesale and accept losing any concurrent writer's changes, omit " \
-            "base.")
+            "Send lines instead of body when you pass base: pair the ids in " \
+            "burl_note_read's blocks with the lines of the body it returned, in order, " \
+            "one entry per line, and pass stable_id null for a line you are adding. " \
+            "This write was NOT applied: with a base, body would give each line its id " \
+            "by position, and a base older than the version your body came from moves " \
+            "every line's id after the first difference. To replace the note wholesale " \
+            "with body, pass force: true instead of base, so a line that already has " \
+            "text keeps it and yours is filed for the owner to pick.") # rule:bodyfixfirst
         end
         base_blocks =
           begin

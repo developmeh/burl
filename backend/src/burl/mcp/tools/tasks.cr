@@ -1672,12 +1672,30 @@ module Burl
       # newline in the string is only another separator — a `kv` can
       # never smuggle a second line onto the note. An empty or blank
       # string is an empty hash, which every caller treats as "no kv".
+      # What to do with a token kv refused, said before the rule, when
+      # the token is text and not a broken pair (plan 2270): four of
+      # fleet-post's five refusals were a value with a colon in it, a
+      # burl:// link or a file:line, and one a bare word. The format
+      # cannot carry either as a pair, so there is no form to accept;
+      # both belong in the task's text. A token with an empty side is a
+      # pair with a piece missing, and the rule alone says that.
+      private def kv_token_fix(token : String) : String
+        reason =
+          case token.count(':')
+          when 0 then "it has no colon, so it is not a key:value pair" # rule:kvword
+          when 1 then return ""
+          else        "its value has a colon, and a todo.txt pair cannot hold one, so it would read back as no pair" # rule:kvcolon
+          end
+        "Put #{token.inspect} in the task's text (burl_task_edit's text), not in kv: #{reason}. "
+      end
+
       private def parse_kv(string : String) : Hash(String, String)
         pairs = {} of String => String
         string.split.each do |token|
           lexed = Todotxt.pairs(token)
           unless lexed.size == 1
             raise ToolFailure.new(
+              "#{kv_token_fix(token)}" \
               "kv must be whitespace-delimited key:value pairs, like \"estimate:3h " \
               "due:2026-09-01\" — each one a key, exactly one colon, and a value, with " \
               "nothing empty on either side. #{token.inspect} is not one")
