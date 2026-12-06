@@ -249,11 +249,21 @@ The line takes `Schedule: a day starts`, `Schedule: every <day>` with an optiona
 
 A schedule written as a `When` line, such as `When every day at 07:30`, schedules nothing. burl marks it with the line to write instead: `Write this schedule as "Schedule: every day at 07:30".`
 
-burl runs the recipe by itself, with one condition: you have accepted it on this computer. burl-ui looks when it opens and once a minute, and runs each occurrence that is due and not yet recorded. An occurrence that was missed runs once, late, unless the recipe says `Skip if missed`. burl-ui never runs one while an editor is open or in a notebook it cannot write, and nothing runs a recipe while burl is closed. From a terminal, `burl-backend recipes due PATH` lists what is due and writes nothing, and `burl-backend recipes run-due PATH` runs it.
+burl runs the recipe by itself, with one condition: you have accepted it on this computer. burl-ui looks when it opens and once a minute, and runs each occurrence that is due and not yet recorded. An occurrence that was missed runs once, late, unless the recipe says `Skip if missed`. burl-ui never runs one while an editor is open or in a notebook it cannot write. To run them while burl is closed too, see [Run recipes while burl is closed](#run-recipes-while-burl-is-closed). From a terminal, `burl-backend recipes due PATH` lists what is due and writes nothing, and `burl-backend recipes run-due PATH` runs it.
 
 The run bar's right-hand side says where the schedule stands: `next Wed 07:00 - not run yet`, `due 07:00 - not run yet`, `ran 07:00 - next Thu 07:00`, `ran 09:12, due 07:00 - next Thu 07:00` for a run more than five minutes late, `missed 07:00, skipped - next Thu 07:00`, or `failed 07:00 - see history`. Click it to open the schedule panel, which shows the `Schedule:` line and every run, newest first. Each run is a record in the notebook, so when two computers ran the same occurrence the panel lists both.
 
 A todo.txt line can be a schedule too. An unticked line with a `due:` date that links a recipe you have accepted runs that recipe when the date comes, then ticks the line. If the line also has `rec:`, burl adds the next line. A line that links a recipe you have not accepted gets a mark saying the recipe "is not accepted on this machine, so this line will not run".
+
+## Run recipes while burl is closed
+
+burl-ui runs a schedule only while it is open. To run a notebook's schedules while burl is closed, put the notebook on this computer's timer list. A timer then looks every five minutes and runs what is due, as burl-ui does, and only the recipes you have accepted on this computer. When you next open the notebook, the footer says what ran while burl was closed.
+
+- **In burl.** In Settings, the row under the guidance row says *Run recipes when closed*. Press *Turn on* to add the open notebook to the list, and *Turn off* to take it off.
+- **From a terminal.** `burl-backend recipes timer on PATH` and `burl-backend recipes timer off PATH` do the same. `burl-backend recipes timer status` lists the notebooks, when the timer last looked at each, and the timer itself.
+- **In your system's configuration.** If you use home-manager, set `services.burl-recipes.enable` to true and `services.burl-recipes.notebooks` to the notebooks' paths, each starting with `/` or `~/`. home-manager then writes the list and the timer for you. Linux only. The list belongs to that configuration: Settings and `recipes timer on` and `off` leave it as it is, and you add or remove a notebook there.
+
+On Linux the timer is a systemd user timer, and on macOS a launchd agent.
 
 ## Skip a run when there is nothing to do
 
@@ -294,6 +304,7 @@ The `Make note ... from template ...` step is how a recipe uses a template. An [
 - How do I make a note from a template?
 - How do I make a note for each row of a table?
 - How do I move each task only once?
+- How do I run recipes while burl is closed?
 - How do I skip a run when there is nothing to do?
 - Can burl fix a marked recipe line for me?
 - How do I check a recipe on sample notes before I run it?

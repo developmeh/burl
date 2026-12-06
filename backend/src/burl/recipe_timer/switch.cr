@@ -74,7 +74,7 @@ module Burl
       end
       stdout.puts "#{display(File.expand_path(only))} is not on this computer's list" if only && list.empty?
       timer = if List.declared?
-                "set in your home-manager configuration, #{service.describe}"
+                "set outside burl, #{service.describe}"
               elsif service.installed?
                 service.describe
               else
@@ -96,7 +96,7 @@ module Burl
     # (someone with both a tarball and a nix profile) is left to that one.
     def self.remove(service : Service, only_for : String?, stdout : IO) : Int32
       if List.declared?
-        stdout.puts "The recipe timer is set in your home-manager configuration, so it was left as it is."
+        stdout.puts "The recipe timer is set outside burl, so it was left as it is."
         return 0
       end
       if only_for && service.installed? && (runs = service.program) && runs != only_for
@@ -124,7 +124,7 @@ module Burl
     def self.repoint(service : Service, current : String?) : String?
       runs = service.installed? ? service.program : nil
       decision = if List.declared?
-                   "set in home-manager"
+                   "set outside burl"
                  elsif runs.nil?
                    "no timer installed"
                  elsif File.exists?(runs)

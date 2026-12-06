@@ -675,16 +675,16 @@ describe "a recipe timer set in home-manager" do
         Burl::RecipeTimer::List.read.should eq([path])
 
         on = timer_cli(["recipes", "timer", "on", path])
-        {on.status, on.stderr}.should eq({1, "burl-backend: The recipe timer is set in your home-manager configuration. Change services.burl-recipes there\n"})
+        {on.status, on.stderr}.should eq({1, "burl-backend: The recipe timer is set outside burl (services.burl-recipes). Change it there\n"})
         off = timer_cli(["recipes", "timer", "off", path])
-        {off.status, off.stderr}.should eq({1, "burl-backend: The recipe timer is set in your home-manager configuration. Change services.burl-recipes there\n"})
+        {off.status, off.stderr}.should eq({1, "burl-backend: The recipe timer is set outside burl (services.burl-recipes). Change it there\n"})
         removed = timer_cli(["recipes", "timer", "remove", "--only-for=/opt/burl/bin/burl-backend"])
-        {removed.status, removed.stdout}.should eq({0, "The recipe timer is set in your home-manager configuration, so it was left as it is.\n"})
+        {removed.status, removed.stdout}.should eq({0, "The recipe timer is set outside burl, so it was left as it is.\n"})
         Burl::RecipeTimer.repoint(service, "/new/bin/burl-backend").should be_nil
         {service.installs.size, service.removes}.should eq({0, 0})
         File.read(Burl::RecipeTimer::List.path).should eq(before)
         timer_cli(["recipes", "timer", "status"]).stdout.lines.last.should eq(
-          "timer: set in your home-manager configuration, fake timer")
+          "timer: set outside burl, fake timer")
 
         File.write(Burl::RecipeTimer::List.path, {notebooks: [path]}.to_json)
         Burl::RecipeTimer::List.declared?.should be_false

@@ -99,9 +99,10 @@ module Burl
         else
           say_refusal!(refused)
         end
-      rescue ex : Burl::RecipeTimer::List::Declared
+      rescue Burl::RecipeTimer::List::Declared
         # The actions stay reachable from the keyboard with no button drawn.
-        say_refusal!("#{ex.message}.")
+        # The CLI names the option (`List::Declared`); here, the guide says how.
+        say_refusal!("The timer is set outside burl. The guide says how to change it.")
       rescue ex : Burl::RecipeTimer::List::Unreadable | File::Error
         say_refusal!("Can't run recipes when closed: #{ex.message}")
       end

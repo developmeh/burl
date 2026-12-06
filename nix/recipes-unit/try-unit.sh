@@ -112,10 +112,10 @@ as_unit "$binary" recipes timer off "$home/notes.burl" > "$work/off.log" 2>&1; o
 as_unit "$binary" recipes timer remove --only-for="$binary" > "$work/remove.log" 2>&1; remove=$?
 as_unit "$binary" recipes timer status > "$work/status.log" 2>&1; status=$?
 set -e
-[ "$on" != 0 ] && grep -q 'set in your home-manager configuration' "$work/on.log" || { cat "$work/on.log"; fail "timer on did not leave the declared timer alone"; }
-[ "$off" != 0 ] && grep -q 'set in your home-manager configuration' "$work/off.log" || { cat "$work/off.log"; fail "timer off did not leave the declared timer alone"; }
+[ "$on" != 0 ] && grep -q 'set outside burl' "$work/on.log" || { cat "$work/on.log"; fail "timer on did not leave the declared timer alone"; }
+[ "$off" != 0 ] && grep -q 'set outside burl' "$work/off.log" || { cat "$work/off.log"; fail "timer off did not leave the declared timer alone"; }
 [ "$remove" = 0 ] && grep -q 'left as it is' "$work/remove.log" || { cat "$work/remove.log"; fail "timer remove did not leave the declared timer alone"; }
-[ "$status" = 0 ] && grep -q '^timer: set in your home-manager configuration' "$work/status.log" || { cat "$work/status.log"; fail "timer status does not say where the timer is set"; }
+[ "$status" = 0 ] && grep -q '^timer: set outside burl' "$work/status.log" || { cat "$work/status.log"; fail "timer status does not say where the timer is set"; }
 [ "$(sha256sum < "$home/.config/burl/recipe-timer.json")" = "$before" ] || fail "the declared list changed"
 [ ! -e "$home/.config/systemd" ] || fail "a CLI wrote unit files beside home-manager's"
 echo "ok: timer on and off are not allowed, remove leaves it, status says where it is set:"

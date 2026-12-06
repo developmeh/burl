@@ -25,8 +25,7 @@ module Burl
 
       class Declared < Exception
         def initialize
-          super("The recipe timer is set in your home-manager configuration. " \
-                "Change services.burl-recipes there")
+          super("The recipe timer is set outside burl (services.burl-recipes). Change it there")
         end
       end
 
