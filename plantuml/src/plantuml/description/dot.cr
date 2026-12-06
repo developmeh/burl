@@ -45,18 +45,24 @@ module PlantUML::Description
     # exit point). `port_pad`: the node is a plaintext table of a port
     # cell, padded by rows this wide (`SvekNode.appendLabelHtmlSpecialForPortHtml`).
     # `together`: the index of the top-level `together { }` block a class diagram's node
-    # is declared in (formal-spec 14 T4), or nil.
+    # is declared in (formal-spec 14 T4), or nil. `shield`: a class's margins left, right,
+    # top and bottom for its links' roles (14 S18): the node is a plaintext table whose
+    # middle cell, port `h`, is the box, and its links name that port (`SvekNode.appendHtml`).
     record Node, id : Int32, w : Float64, h : Float64, cluster : Int32? = nil, shape : Shape = Shape::Rect,
-      position : Position = Position::Normal, port_p : Bool = false, port_pad : Int32? = nil, together : Int32? = nil
+      position : Position = Position::Normal, port_p : Bool = false, port_pad : Int32? = nil, together : Int32? = nil,
+      shield : {Float64, Float64, Float64, Float64}? = nil
 
     # An edge to route: its ends' node ids, as dot gets them (an `UP` or
     # `LEFT` link's ends swapped), its color id (the label's is the next
     # one), its label's placeholder size in px, or nil for a hidden link,
     # which has none, its `minlen`, whether it is inverted, and whether it
     # is one of the invisible edges Svek adds to arrange unlinked entities
-    # (`invis`: `style=invis`, routed by dot and never drawn; 12 S14).
+    # (`invis`: `style=invis`, routed by dot and never drawn; 12 S14). `tail_w`..`head_h`:
+    # a class link's cardinalities at dot's tail and head, written as `taillabel` and
+    # `headlabel` tables in the next two color ids (`SvekEdge.appendLine`; 14 S16).
     record Edge, from : Int32, to : Int32, id : Int32, label_w : Float64?, label_h : Float64?,
-      minlen : Int32 = 1, inverted : Bool = false, invis : Bool = false
+      minlen : Int32 = 1, inverted : Bool = false, invis : Bool = false,
+      tail_w : Float64? = nil, tail_h : Float64? = nil, head_w : Float64? = nil, head_h : Float64? = nil
 
     # A boundary to draw around its members (12 S13): its color id (its
     # title table's is the next one), the cluster it is nested in, and its
@@ -105,7 +111,10 @@ module PlantUML::Description
         io << "searchsize=500;\n"
         io << "rankdir=LR;\n" if left_to_right
         firsts = members(io, nil, nodes, edges)
-        ports = nodes.select(&.port_p).map(&.id).to_set
+        # The port each edge names on a node: `P` on an entry or exit point, `h` on a
+        # shielded class (`SvekNode.appendHtml`).
+        ports = {} of Int32 => String
+        nodes.each { |n| ports[n.id] = ":P" if n.port_p; ports[n.id] = ":h" if n.shield }
         edges.each { |e| edge(io, e, ports) if e.minlen == 0 }
         nodes.each { |n| node(io, n) if n.cluster.nil? && n.together.nil? && !firsts.includes?(n.id) }
         # A class diagram's `together` blocks, after the top level's other nodes: each a
@@ -142,12 +151,20 @@ module PlantUML::Description
       id < 0 ? "zaent#{(-id).to_s.rjust(4, '0')}" : "sh#{id.to_s.rjust(4, '0')}"
     end
 
-    private def self.edge(io : IO, e : Edge, ports : Set(Int32) = Set(Int32).new) : Nil
-      io << point(e.from) << (ports.includes?(e.from) ? ":P" : "") << "->" << point(e.to) << (ports.includes?(e.to) ? ":P" : "")
+    private def self.edge(io : IO, e : Edge, ports : Hash(Int32, String) = {} of Int32 => String) : Nil
+      io << point(e.from) << ports.fetch(e.from, "") << "->" << point(e.to) << ports.fetch(e.to, "")
       io << "[arrowtail=none,arrowhead=none,minlen=" << e.minlen << ",color=\"" << colour(e.id) << "\""
       if (w = e.label_w) && (h = e.label_h)
         io << ",label="
         table(io, e.id + 1, w.to_i, h.to_i)
+      end
+      if (w = e.tail_w) && (h = e.tail_h)
+        io << ",taillabel="
+        table(io, e.id + 2, w.to_i, h.to_i)
+      end
+      if (w = e.head_w) && (h = e.head_h)
+        io << ",headlabel="
+        table(io, e.id + 3, w.to_i, h.to_i)
       end
       io << ",style=invis" if e.invis
       io << "];\n"
@@ -156,6 +173,10 @@ module PlantUML::Description
     private def self.node(io : IO, n : Node) : Nil
       if pad = n.port_pad
         port_table(io, n, pad)
+        return
+      end
+      if s = n.shield
+        shielded(io, n, s)
         return
       end
       # Its width as Java prints the double, its height truncated, two
@@ -187,6 +208,22 @@ module PlantUML::Description
       io << "sh" << n.id.to_s.rjust(4, '0') << " [shape=plaintext,label=<<TABLE BORDER=\"0\" CELLBORDER=\"0\" CELLSPACING=\"0\" CELLPADDING=\"0\">"
       io << row << "<TR><TD></TD><TD FIXEDSIZE=\"TRUE\" PORT=\"P\"  BORDER=\"1\" COLOR=\"" << colour(n.id) << "\" WIDTH=\""
       io << n.w.to_i << "\" HEIGHT=\"" << n.h.to_i << "\"></TD><TD></TD></TR>" << row << "</TABLE>>];\n"
+    end
+
+    # A class with margins for its roles (14 S18; c5-w86's capture): a 3 by 3 table of
+    # empty cells round the box's cell, port `h`, filled in the node's color, the sides
+    # and the box's size as Java prints the doubles (text widths are Java2D floats, so most
+    # print as floats widened; c5-qualified002's widened Shop does not), and a
+    # blank line after it (`SvekNode.appendHtml`, `appendLabelHtml`).
+    private def self.shielded(io : IO, n : Node, s : {Float64, Float64, Float64, Float64}) : Nil
+      x1, x2, y1, y2 = s
+      td = ->(w : Float64, h : Float64) { "<TD FIXEDSIZE=\"TRUE\" WIDTH=\"#{w}\" HEIGHT=\"#{h}\"></TD>" }
+      io << "sh" << n.id.to_s.rjust(4, '0') << " [shape=plaintext,label=<<TABLE BORDER=\"0\" CELLBORDER=\"0\" CELLSPACING=\"0\" CELLPADDING=\"0\">"
+      io << "<TR><TD></TD>" << td.call(1.0, y1) << "<TD></TD></TR>"
+      io << "<TR>" << td.call(x1, 1.0) << "<TD BGCOLOR=\"" << colour(n.id) << "\" FIXEDSIZE=\"TRUE\" WIDTH=\""
+      io << n.w << "\" HEIGHT=\"" << n.h << "\" PORT=\"h\"></TD>" << td.call(x2, 1.0) << "</TR>"
+      io << "<TR><TD></TD>" << td.call(1.0, y2) << "<TD></TD></TR>"
+      io << "</TABLE>>];\n\n"
     end
 
     private def self.table(io : IO, id : Int32, w : Int32, h : Int32) : Nil
@@ -286,6 +323,9 @@ module PlantUML::Description
       getter nodes = {} of Int32 => {Float64, Float64}
       getter paths = {} of Int32 => Array({Float64, Float64})
       getter labels = {} of Int32 => {Float64, Float64}
+      # A class link's tail and head label tables' minimum corners (14 S16).
+      getter tails = {} of Int32 => {Float64, Float64}
+      getter heads = {} of Int32 => {Float64, Float64}
       # Each cluster's frame: its minimum corner and its far one.
       getter clusters = {} of Int32 => {Float64, Float64, Float64, Float64}
       # Each cluster's title table's minimum corner (`xyTitle`), which a
@@ -311,7 +351,8 @@ module PlantUML::Description
         missing = "a node whose color id #{colour(n.id)} burl found nowhere in dot's SVG"
         pl.nodes[n.id] = case n.shape
                          in .rect?, .diamond?
-                           tag = svg[/<polygon fill="none" stroke="#{colour(n.id)}" points="[^"]*"/i]? || raise Render::Refused.new(missing)
+                           # A shielded class's box is its port cell, filled in its color.
+                           tag = (n.shield ? svg[/<polygon fill="#{colour(n.id)}" stroke="[^"]*" points="[^"]*"/i]? : svg[/<polygon fill="none" stroke="#{colour(n.id)}" points="[^"]*"/i]?) || raise Render::Refused.new(missing)
                            min_corner(points(tag[POINTS, 1]))
                          in .table?
                            tag = svg[/<polygon fill="#{colour(n.id)}" stroke="[^"]*" points="[^"]*"/i]? || raise Render::Refused.new(missing)
@@ -331,6 +372,11 @@ module PlantUML::Description
         next if e.invis # dot draws no path for it
         d = svg[/<path fill="none" stroke="#{colour(e.id)}" d="([^"]*)"/i, 1]? || raise Render::Refused.new("an edge whose color id #{colour(e.id)} burl found nowhere in dot's SVG")
         pl.paths[e.id] = d.scan(NUMBER).map(&.[0].to_f).each_slice(2).map { |p| {p[0], p[1]} }.to_a
+        {e.tail_w ? e.id + 2 : nil, e.head_w ? e.id + 3 : nil}.each_with_index do |id, k|
+          next unless id
+          tag = svg[/<polygon fill="#{colour(id)}" stroke="none" points="[^"]*"/i]? || raise Render::Refused.new("an edge's end label whose color id #{colour(id)} burl found nowhere in dot's SVG")
+          (k == 0 ? pl.tails : pl.heads)[e.id] = min_corner(points(tag[POINTS, 1]))
+        end
         next unless e.label_w
         tag = svg[/<polygon fill="#{colour(e.id + 1)}" stroke="none" points="[^"]*"/i]? || raise Render::Refused.new("an edge label whose color id #{colour(e.id + 1)} burl found nowhere in dot's SVG")
         pl.labels[e.id] = min_corner(points(tag[POINTS, 1]))

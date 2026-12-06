@@ -79,6 +79,17 @@ module PlantUML::ClassDiagram
       @height = header_h + @blocks.sum { |b| block_h(b) }
     end
 
+    # At least `w` wide: a class with qualifiers is 1.3 times as wide as the larger of
+    # its qualifiers above and below, side by side (`EntityImageClass.
+    # calculateDimensionSlow`, `getKalWidth`; formal-spec 14 S19).
+    def widen(w : Float64) : Nil
+      @natural_width ||= @width
+      @width = {@width, w}.max
+    end
+
+    # Its width before any widening.
+    @natural_width : Float64?
+
     # Two compartments, fields then methods; or, with a separator in the body, one block
     # per separator in source order, the first under the header's plain line (14 S11).
     private def blocks(e : Entity) : Array(Block)
@@ -155,10 +166,21 @@ module PlantUML::ClassDiagram
     end
 
     # Where the drawing reaches, for a page laid out by dot (formal-spec 14 S1, S12): the
-    # box from 1 above and left of its corner to its far corner, and the generic box's
-    # rect and text.
+    # box from 1 above and left of its corner to its far corner, the generic box's rect
+    # and text, and each icon that is a polygon (protected's diamond, package's
+    # triangle), 10 wider each way, as `LimitFinder` takes any polygon
+    # (`HACK_X_FOR_POLYGON`; 14 S8, measured on c5-w17: `#fff` reaches 3 left of its box).
     def extent(x : Float64, y : Float64) : Array({Float64, Float64, Float64, Float64})
-      out = [{x - 1, y - 1, x + @width, y + @height}]
+      # A widened box's rect reaches 1 short of its far side (`LimitFinder.drawRectangle`);
+      # what it draws inside reaches its own width (c5-qualified002: Shop, 151.4 wide).
+      right = @natural_width.try { |n| {x + @width - 1, x + n}.max } || x + @width
+      out = [{x - 1, y - 1, right, y + @height}]
+      prims = [] of Render::DL::Prim
+      draw(prims, x, y)
+      prims.each do |p|
+        next unless p.is_a?(Render::DL::Poly)
+        p.points.each { |(px, py)| out << {px - 10, py, px + 10, py} }
+      end
       if g = @generic
         gx, gy, gw, gh = generic_rect(x, y, g)
         out << {gx - 1, gy - 1, gx + gw + 1, gy + gh + 1}
@@ -236,7 +258,7 @@ module PlantUML::ClassDiagram
       top = y + (hh - sh - nh) / 2 + sh
       nx = x + spot_w + (column - name_w) / 2 + h1 + h2 + NAME_PAD
       if v = @entity.visibility
-        icon(items, v, true, nx, top + ({CLASS_ICON_H, nh}.max - CLASS_ICON_H) / 2 + 4)
+        Box.icon(items, v, true, nx, top + ({CLASS_ICON_H, nh}.max - CLASS_ICON_H) / 2 + 4)
         nx += ICON
       end
       Render::Creole.runs(@name, nx, top + Render::Creole.ascent(@m, @name), Render::Creole.descent(@m, @name), @m).each do |t|
@@ -256,7 +278,7 @@ module PlantUML::ClassDiagram
       tx = x + MEMBER_X + (b.icons? ? ICON_COL : 0.0)
       b.rows.each do |r|
         rh = line_h(r.pieces)
-        r.visibility.try { |v| icon(items, v, r.method, x + MEMBER_X, ty + (rh - ICON) / 2 + 2) }
+        r.visibility.try { |v| Box.icon(items, v, r.method, x + MEMBER_X, ty + (rh - ICON) / 2 + 2) }
         Render::Creole.runs(r.pieces, tx, ty + Render::Creole.ascent(@m, r.pieces), Render::Creole.descent(@m, r.pieces), @m).each do |t|
           Render::Draw.text(items, t, fill: INK)
         end
@@ -278,7 +300,7 @@ module PlantUML::ClassDiagram
 
     # A visibility icon in its 11-square block at `bx`, `by` (formal-spec 14 S8): a field's
     # unfilled, a method's filled.
-    private def icon(items, v : Char, filled : Bool, bx : Float64, by : Float64) : Nil
+    def self.icon(items, v : Char, filled : Bool, bx : Float64, by : Float64) : Nil
       stroke, fill = ICONS[v]
       paint = Render::DL::Paint.new(fill: filled ? fill : "none", stroke: Render::DL::Stroke.new(stroke, 1.0))
       case v

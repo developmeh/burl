@@ -24,8 +24,10 @@ without titles, and a class's generic parameters. Since C4 (measured
 2026-12-06 by burl-smalls on `b03d6d595`, the C3 commit): every keyword that
 draws a class box, each with its spot's letter and color; a stereotype, with
 or without a spot of its own; `$tag`s; `extends` and `implements`; `{}`; and
-`hide circle`. Everything else a class diagram may hold is refused by name;
-plan 2216 slices it.
+`hide circle`. Since C5 (measured 2026-12-06 by burl-smalls on `264f0cacf`,
+the C4 commit): a link's quoted cardinalities, its roles, its qualifiers
+`[key]`, and a visibility mark on its label. Everything else a class diagram
+may hold is refused by name; plan 2216 slices it.
 
 ## Grammar
 
@@ -58,8 +60,11 @@ G5  body line  = SEPARATOR | MEMBER ;
                  its first character is its visibility when it is one of
                  VIS, the line is longer than 2 and its second character
                  differs ;
-G4  link       = END [ DECOR1 ] BODY1 [ STYLE ] [ DIR ] [ STYLE ] BODY2
-                 [ DECOR2 ] END [ COLOR ] [ ":" LABEL ] ;
+G4  link       = END END1 [ DECOR1 ] BODY1 [ STYLE ] [ DIR ] [ STYLE ] BODY2
+                 [ DECOR2 ] END2 END [ COLOR ] [ ":" LABEL ] ;
+G7  END1       = [ " [" QUAL "] " ] [ '"' CARD '"' ] [ "/" ROLE ] ;
+    END2       = [ '"' CARD '"' ] [ "/" ROLE ] [ " [" QUAL "] " ] ;
+    ROLE       = a word with no space or quote | '"' TEXT '"' ;
     BODY       = ( "-" | "." | "=" )+ ;  DIR = up|down|left|right and
                  their prefixes ;  STYLE = "[" style ( "," style )* "]" ;
     NAME       = letters, digits, "_", "$", "-" and "." (`getClassIdentifier`)
@@ -333,6 +338,74 @@ then 0 by 0, the header is the name's line + 10 high (or the stereotype's and
 the name's + 10), and nothing is shared out round a spot. `hide` with
 anything else waits for plan 2216 C8b.
 
+**G7. A link's ends** (`CommandLinkClass @ a00eddaf`). Each end may carry a
+qualifier in brackets with a space each side, a quoted cardinality and a
+`/role`, in that order outward from the arrow on the tail's side and inward on
+the head's. An `UP` or `LEFT` link swaps its ends with its classes, so the
+tail is always dot's tail.
+
+**S16. Cardinalities** (c5-w05, c5-p-card, c5-p-card1, c5-p-card2,
+c5-p-cardlabel; `SvekEdge.appendLine`, `solveLine`, `manageCollision`). Each is
+its lines at 13 pt, centered, with no margin; dot gets an empty table its size,
+truncated, as `taillabel` (the next color id but one after the edge's) and
+`headlabel` (the one after that), after the label. A lone `*` is plain text.
+dot's placement is read back by the table's minimum corner. Then, for each
+link in order and each class in order, a cardinality that overlaps that class
+widened by 8 on every side moves away along the line from the class's center
+through its own: by the least of 0.1, 0.2, 0.4, ... times that line that
+clears it, then five halvings between it and the last that did not, and the
+midpoint of the final pair (`PositionableUtils.moveAwayFrom`). It reaches, for
+the drawing's extent, from its x to its end and from 1.5 below its baseline up
+its line's height (`LimitFinder.drawText`; no `+ 1`, unlike a label, whose
+margined block draws a `UEmpty`).
+
+**S17. A label's visibility** (c5-w17, c5-p-labelvis). A label whose first line
+is longer than 2, starts with `-`, `#`, `~` or `+` and whose second character
+differs loses that mark (the rest is trimmed) and draws that visibility's icon,
+hollow, before it: an 11 square with 1 of margin after and 2 above, centered on
+the text (`LinkArg.build`, `SvekEdge.addVisibilityModifier`). A `*` mark is
+refused by name, and so is a mark with a `<` or `>` glyph. Every class's
+polygon icon (protected's diamond, package's triangle) counts in the extent 10
+wider each way, as any polygon does (c5-w17: `#fff` reaches 3 left of its box).
+
+**S18. Roles** (c5-w86, c5-p-role, c5-p-role2; `RoleLabels`,
+`SvekEdge.marginsForRole`, `SvekNode.appendHtml`). A role is a block like a
+cardinality, with a mark's icon before it, hollow as a field's. Its class takes
+a margin of `ceil(width) + 2` on its left and right, which makes its dot node
+a plaintext table: an empty cell each side of the box's cell, port `h`, filled
+in the node's color, written as Java prints the doubles, with a blank line
+after; links to it name `:h`, and it is read back by that cell. dot gets the
+role's table where its end has no cardinality, and the role is drawn where
+the table lands, after the collision move. Beside a cardinality, the role is
+mirrored across the line where it leaves its class (the sample nearest the end
+at least 15 away gives the direction), 2 clear of the path's samples; when
+that place overlaps either class, the cardinality or the path (samples within
+2), it takes the free place on a 2-step grid within 30 of the end nearest the
+mirrored ideal, sliding along the line counted once and moving off it twice.
+The path's samples are the control points of each cubic halved until it is
+flat to 0.5 squared and its controls within 4 (`DotPath.sample`). A role at a
+decorated end is refused by name: the jar may place it against the path its
+decoration pulled back, and that is unmeasured.
+
+**S19. Qualifiers** (c5-w81, c5-qualified001, c5-qualified002, c5-p-qual,
+c5-p-qual2; `svek/Kal.java`, `SvekNode.fixOverlap`, `LineOfSegments`,
+`EntityImageClass.getKalWidth`). A qualifier is its text at 14 pt in a box 4
+wider and 2 higher, filled `#F1F1F1` and stroked 0.5 `#181818`, text at 2, 1.
+On a link of length 1 it hangs right of the tail and left of the head; on a
+longer one below the tail and above the head. Its class takes that much margin
+on that side, and is at least 1.3 times as wide as the larger of its
+qualifiers above and below, side by side. The box is placed at its end of
+dot's path: right, the box's left edge at the end, centered on it; left, its
+right edge 0.5 past it; below, its top at it, centered; above, its bottom 0.5
+past it. Those below and those above each class, each 5 wider each side, are
+spread apart where they overlap, from the right, and moved back so their mean
+is unchanged; a tail's qualifier that moves takes its path's start with it. An
+end's decoration moves past its qualifier by the box's size, and the path's end
+moves by that and the decoration's length together; an undecorated end does
+not move. A link draws its path, its decorations, its label, its cardinalities
+and roles, then its tail's qualifier and its head's. A widened box reaches, for
+the extent, 1 short of its far side or its natural width, whichever is more.
+
 ## Where burl differs
 
 - An unknown color (`-[#zzz]>`, which 1.2026.10 draws `#FFF`) is refused by
@@ -346,6 +419,9 @@ anything else waits for plan 2216 C8b.
   label and draws `«(S,#F70)»` under a plain spot.
 - More than one stereotype, a sprite in one, an icon in one, and a spot
   letter outside A-Z, 0-9 and `@` are refused by name.
+- A role at a decorated end of a link, a label or role marked `*` (the jar's
+  IE mark), and a label marked with a visibility and a `<` or `>` glyph are
+  refused by name (S17, S18).
 - A sequence diagram with a later class line, and `autonumber -1`, stay
   refused sequence diagrams by Paul's permanent rulings (G1).
 - The PNG and PDF backends draw no `Q` path command, so a class page is

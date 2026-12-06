@@ -1,0 +1,5 @@
+@startuml
+class A
+class B
+A "x"/r1 -- "y"/r2 B
+@enduml

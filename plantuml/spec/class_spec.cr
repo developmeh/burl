@@ -215,11 +215,6 @@ describe "a class's members area (plan 2216 C3)" do
     r = DescriptionSpec.refusal("@startuml\nclass Foo {\n+ field1\n}\nclass Bar {\n+ field3\n}\nFoo::field1 --> Bar::field3 : foo\n@enduml\n") || raise "drawn"
     r.should contain("a link to a class's member")
   end
-
-  it "refuses QualifiedAssoc001's qualifiers by name (plan 2216 C5)" do
-    r = DescriptionSpec.refusal("@startuml\nclass HashMap<K,V>\nHashMap [a1] <|-u-> [e] V1\n@enduml\n") || raise "drawn"
-    r.should contain("a qualifier")
-  end
 end
 
 describe "a class's keyword, stereotype and spot (plan 2216 C4)" do
@@ -267,6 +262,45 @@ describe "a class's keyword, stereotype and spot (plan 2216 C4)" do
   }.each do |line, why|
     it "refuses #{line.inspect} by name" do
       r = DescriptionSpec.refusal("@startuml\n#{line}\n@enduml\n") || raise "drawn"
+      r.should contain(why)
+    end
+  end
+end
+
+describe "a link's cardinalities, roles and qualifiers (plan 2216 C5)" do
+  it "reads each end's qualifier, cardinality and role" do
+    g = ClassSpec.graph("@startuml\nclass A\nclass B\nA [k] \"1\"/own -- \"*\"/many [j] B\n@enduml\n")
+    l = g.links.first
+    {l.qual1, l.card1, l.role1, l.card2, l.role2, l.qual2}.should eq({"k", "1", "own", "*", "many", "j"})
+  end
+
+  it "reads a quoted role" do
+    g = ClassSpec.graph("@startuml\nclass A\nclass B\nA \"1\"/\"a role\" -- B\n@enduml\n")
+    g.links.first.role1.should eq("a role")
+  end
+
+  it "moves a cardinality off a class it overlaps, as manageCollision does (c5-p-card)" do
+    out = PlantUML::ClassDiagram::Ends.collide(nil, nil, [{0.0, 0.0, 10.0, 10.0}])
+    out.should eq({nil, nil})
+  end
+
+  it "spreads overlapping qualifiers apart round their mean, as LineOfSegments does" do
+    m = PlantUML::Description::SvekMeasure.new
+    qs = %w(a b).map { |t| PlantUML::ClassDiagram::Qualifier.new(t, 1, m, :down, "A") }
+    qs.each { |q| q.place({50.0, 0.0}) }
+    moved = PlantUML::ClassDiagram::Qualifier.fix_overlaps(qs)
+    (moved[0] + moved[1]).should be_close(0.0, 1e-9)
+    (qs[1].x1 + moved[1] - (qs[0].x2 + moved[0])).should be_close(0.0, 1e-9)
+  end
+
+  {
+    "A \"1\"/r o-- B"  => "a role at a decorated end of a link",
+    "A --> B : *mark"  => "a link's label marked *",
+    "A -- \"1\"/*ro B" => "a link's role marked *",
+    "A -- \"\\n\" B"   => "an empty line in a link's cardinality",
+  }.each do |line, why|
+    it "refuses #{line.inspect} by name" do
+      r = DescriptionSpec.refusal("@startuml\nclass A\nclass B\n#{line}\n@enduml\n") || raise "drawn"
       r.should contain(why)
     end
   end

@@ -70,9 +70,13 @@ module PlantUML::ClassDiagram
   # dots and `=`s, both bodies counted; `direction` is UP, DOWN, LEFT, RIGHT or nil. The
   # paint (14 S6): `colour` of the path, `width`, `dash`, `hidden`, and the label's
   # `text_colour`. `glyph` is the label's `<` (:first) or `>` (:second), or nil.
+  # `card1` and `card2` are the quoted cardinalities at `from`'s and `to`'s ends (14 S16),
+  # `role1` and `role2` the roles (14 S18), `qual1` and `qual2` the qualifiers (14 S19).
   record Link, from : String, to : String, decor1 : String, decor2 : String, length : Int32,
     direction : String?, label : String?, line_number : Int32, colour : String, width : Float64,
-    dash : Array(Float64)?, hidden : Bool, text_colour : String, glyph : Symbol? = nil
+    dash : Array(Float64)?, hidden : Bool, text_colour : String, glyph : Symbol? = nil,
+    card1 : String? = nil, card2 : String? = nil, role1 : String? = nil, role2 : String? = nil,
+    qual1 : String? = nil, qual2 : String? = nil
 
   # A class diagram: the elements the shared frame, preprocessor and skinparam reading
   # produced (its `Diagram`), its classes in the order they were created (formal-spec 14
@@ -128,7 +132,11 @@ module PlantUML::ClassDiagram
     DECOR2  = "(\\|\\|>|:\\|>|\\|>|o\\{|o\\||\\|\\{|\\|\\||>>|_>|\\(0|\\\\\\\\|//|[>^*ox{#+0@(])"
     STYLE   = "(?:\\[([^\\]]*)\\])?"
     DIRWORD = %q((left|right|up|down|le?|ri?|up?|do?)?)
-    LINK    = /\A(#{ClassDiagram::NAME})#{ClassDiagram::WS}*#{DECOR1}?([-=.]+)#{STYLE}#{DIRWORD}#{STYLE}([-=.]*)#{DECOR2}?#{ClassDiagram::WS}*(#{ClassDiagram::NAME})#{ClassDiagram::WS}*(#\S+)?#{ClassDiagram::WS}*(?::#{ClassDiagram::WS}*(.*))?\z/i
+    # A link, with each end's optional qualifier `[key]`, quoted cardinality and `/role`
+    # (`CommandLinkClass`, a00eddaf; formal-spec 14 G4, G7).
+    END1 = %q((?:\s+\[(?<q1>[^\[\]]+)\]\s+)?\s*(?:"(?<c1>[^"]+)")?(?:/(?<r1>[^\s"]+|"[^"]+"))?)
+    END2 = %q((?:"(?<c2>[^"]+)")?(?:/(?<r2>[^\s"]+|"[^"]+"))?(?:\s+\[(?<q2>[^\[\]]+)\]\s+)?)
+    LINK = /\A(?<from>#{ClassDiagram::NAME})#{END1}#{ClassDiagram::WS}*(?<d1>#{DECOR1})?(?<b1>[-=.]+)(?<s1>#{STYLE})(?<dir>#{DIRWORD})(?<s2>#{STYLE})(?<b2>[-=.]*)(?<d2>#{DECOR2})?#{ClassDiagram::WS}*#{END2}#{ClassDiagram::WS}*(?<to>#{ClassDiagram::NAME})#{ClassDiagram::WS}*(?<colour>#\S+)?#{ClassDiagram::WS}*(?::#{ClassDiagram::WS}*(?<label>.*))?\z/i
     # The same line with a quoted cardinality, a role, a qualifier or a couple at an
     # end: named by that (plan 2216 C5, C9), not as a link written some other way.
     LINK_EXTRA = /\A(?:#{ClassDiagram::NAME}|\([^)]*\))#{ClassDiagram::WS}*(?:\[[^\]]*\]#{ClassDiagram::WS}*)?(?:"[^"]*"|\/\S+)?#{ClassDiagram::WS}*[<^*ox}#+|]*[-=.]+.*?[-=.][>^*ox{#+|]*#{ClassDiagram::WS}*(?:"[^"]*"#{ClassDiagram::WS}*)?(?:\[[^\]]*\]#{ClassDiagram::WS}*)?(?:#{ClassDiagram::NAME}|\([^)]*\))/
@@ -411,9 +419,14 @@ module PlantUML::ClassDiagram
     LINK_DECORS2 = {"|>", "^", "*", "o", "x", "{", ">", "#", "+"}
 
     private def link(m, raw, number) : Nil
-      from, d1, body1, style1, dir, style2, body2, d2, to, colour, label = unquote(m[1]), m[2]?, m[3], m[4]?, m[5]?, m[6]?, m[7], m[8]?, unquote(m[9]), m[10]?, m[11]?
-      d1 ||= ""
-      d2 ||= ""
+      from, to, colour, label = unquote(m["from"]), unquote(m["to"]), m["colour"]?, m["label"]?
+      d1, d2, body1, body2, dir = m["d1"]? || "", m["d2"]? || "", m["b1"], m["b2"], m["dir"]?
+      style1, style2 = {m["s1"]?, m["s2"]?}.map { |s| s.presence.try(&.[1...-1]) }
+      ends = {m["c1"]?, m["c2"]?, m["r1"]?, m["r2"]?, m["q1"]?, m["q2"]?}
+      # A role at a decorated end is unmeasured: the jar may place it against the path
+      # its decoration pulled back (formal-spec 14 S18).
+      return gap(number, raw, "a role at a decorated end of a link") if (ends[2] && !d1.empty?) || (ends[3] && !d2.empty?)
+      role1, role2 = {ends[2], ends[3]}.map { |r| r.try { |s| unquote(s) } }
       return gap(number, raw, "a link decoration #{d1}") unless d1.empty? || LINK_DECORS.includes?(d1)
       return gap(number, raw, "a link decoration #{d2}") unless d2.empty? || LINK_DECORS2.includes?(d2)
       return gap(number, raw, "a crow's foot { at a link's far end") if d2 == "{"
@@ -446,7 +459,7 @@ module PlantUML::ClassDiagram
       end
       entity(from, number)
       entity(to, number)
-      @links << Link.new(from, to, d1, d2, body.size, dirword, text, number, paint[0], paint[1], paint[2], paint[3], paint[4], glyph)
+      @links << Link.new(from, to, d1, d2, body.size, dirword, text, number, paint[0], paint[1], paint[2], paint[3], paint[4], glyph, ends[0], ends[1], role1, role2, ends[4], ends[5])
     end
 
     alias Paint = {String, Float64, Array(Float64)?, Bool, String}

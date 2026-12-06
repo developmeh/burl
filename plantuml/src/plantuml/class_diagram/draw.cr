@@ -1,30 +1,59 @@
 module PlantUML::ClassDiagram
   # A link's label as Svek sizes it (formal-spec 14 S7): its lines at 13 pt, with 1 of
   # margin on every side, and a `<` or `>` glyph before them as wide and as high as the
-  # font (`TextBlockArrow2`). dot is given the margined size, truncated.
+  # font (`TextBlockArrow2`). dot is given the margined size, truncated. A first line
+  # marked with a visibility, as a member is, draws that visibility's icon before the
+  # text instead (14 S17).
   class Label
     SIZE   = 13.0
     MARGIN =  1.0
     PLACE  = "link's label"
+    # The icon's block: 11 square, 1 of margin after it and 2 above (`SvekEdge.
+    # addVisibilityModifier`: `withMargin(visibility, 0, 1, 2, 0)`).
+    ICON_W = 12.0
+    ICON_H = 13.0
 
     getter lines : Array(Array(Render::Creole::Piece))
     getter width : Float64
     getter height : Float64
     getter glyph : Symbol?
+    getter visibility : Char?
 
     def initialize(link : Link, @m : Render::TextMeasure)
       @glyph = link.glyph
-      @lines = (link.label || "").split("\\n").map do |l|
+      texts = (link.label || "").split("\\n")
+      # `VisibilityModifier.isVisibilityCharacter` on the first line: longer than 2, its
+      # second character not its first, which is a mark; it is taken off, and the rest
+      # trimmed (`Display.manageGuillemet`).
+      if (f = texts.first?) && f.size > 2 && f[1] != f[0] && f[0].in?('-', '#', '~', '+', '*')
+        raise Render::Refused.new("a link's label marked *", link.line_number) if f[0] == '*'
+        raise Render::Refused.new("a link's label marked with a visibility and a < or > glyph", link.line_number) if @glyph
+        @visibility = f[0]
+        texts[0] = f[1..].strip
+      end
+      @lines = texts.map do |l|
         raise Render::Refused.new("an empty line in a link's label", link.line_number) if l.empty?
         Render::Creole.pieces(l, SIZE, PLACE, link.line_number, plain_chars: true)
       end
       text_w = @lines.max_of? { |ps| line_width(ps) } || 0.0
       @width = text_w + glyph_w + 2 * MARGIN
-      @height = {text_h, glyph_w}.max + 2 * MARGIN
+      @height = inner_h + 2 * MARGIN
     end
 
+    # The room before the text: the glyph's, or the icon's.
     def glyph_w : Float64
-      @glyph ? SIZE : 0.0
+      @glyph ? SIZE : @visibility ? ICON_W : 0.0
+    end
+
+    # The block inside the margin's height: the text's, the glyph's or the icon's.
+    private def inner_h : Float64
+      {text_h, @glyph ? SIZE : 0.0, @visibility ? ICON_H : 0.0}.max
+    end
+
+    # The icon's 11-square block for the margined block at `x`, `y`: centred on the text,
+    # 2 below its margin.
+    def icon_at(x : Float64, y : Float64) : {Float64, Float64}
+      {x + MARGIN, y + MARGIN + (inner_h - ICON_H) / 2 + 2}
     end
 
     def text_h : Float64
@@ -39,7 +68,7 @@ module PlantUML::ClassDiagram
     # the glyph's room.
     def runs(x : Float64, y : Float64) : Array(Render::TextRun)
       block = @width - 2 * MARGIN - glyph_w
-      top = y + MARGIN + ({text_h, glyph_w}.max - text_h) / 2
+      top = y + MARGIN + (inner_h - text_h) / 2
       baseline, below = top, 0.0
       @lines.flat_map do |ps|
         baseline += below + Render::Creole.ascent(@m, ps)
@@ -111,12 +140,24 @@ module PlantUML::ClassDiagram
       ids = {} of String => Int32
       g.entities.each_with_index { |e, i| ids[e.name] = Description::Dot::FIRST_NODE + i }
       next_id = Description::Dot::FIRST_NODE + g.entities.size
-      nodes = g.entities.map_with_index { |e, i| Description::Dot::Node.new(ids[e.name], boxes[i].width, boxes[i].height, together: e.together) }
       labels = links.map { |l| l.label || l.glyph ? Label.new(l, m) : nil }
+      # Each link's cardinalities and roles at dot's tail and head: an inverted link's
+      # ends swap.
+      cards = links.map { |l| at_ends(l, {l.card1, l.card2}, m, false) }
+      roles = links.map { |l| at_ends(l, {l.role1, l.role2}, m, true) }
+      quals = links.map { |l| qualifiers(l, m) }
+      widen(boxes, quals)
+      shields = shields(links, roles, quals)
+      nodes = g.entities.map_with_index do |e, i|
+        Description::Dot::Node.new(ids[e.name], boxes[i].width, boxes[i].height, together: e.together, shield: shields[e.name]?)
+      end
       edges = links.map_with_index do |l, j|
         inv, length = arrow(l)
         from, to = inv ? {ids[l.to], ids[l.from]} : {ids[l.from], ids[l.to]}
-        Description::Dot::Edge.new(from, to, next_id + 4 * j, labels[j].try(&.width), labels[j].try(&.height), length - 1, inv)
+        # dot is given the cardinality's size, or the role's where there is none.
+        tail, head = cards[j][0] || roles[j][0], cards[j][1] || roles[j][1]
+        Description::Dot::Edge.new(from, to, next_id + 4 * j, labels[j].try(&.width), labels[j].try(&.height), length - 1, inv,
+          tail_w: tail.try(&.width), tail_h: tail.try(&.height), head_w: head.try(&.width), head_h: head.try(&.height))
       end
       edges.concat(grid(g, links, ids, next_id + 4 * edges.size))
       placed = Description::Dot.read(Description::Dot.run(Description::Dot.text(nodes, edges), dot), nodes, edges)
@@ -126,15 +167,17 @@ module PlantUML::ClassDiagram
       paths = links.map_with_index { |_, j| placed.paths[edges[j].id].map { |p| flip.call(p) } }
       label_at = links.map_with_index { |_, j| edges[j].label_w ? flip.call(placed.labels[edges[j].id]) : {0.0, 0.0} }
       ends = links.map_with_index { |l, j| edges[j].inverted ? {l.decor2, l.decor1} : {l.decor1, l.decor2} }
+      slide = place(g, quals, paths)
+      shifts = quals.map { |(t, hd)| {t.try(&.shift) || {0.0, 0.0}, hd.try(&.shift) || {0.0, 0.0}} }
+      rects = corners.map_with_index { |(x, y), i| {x, y, boxes[i].width, boxes[i].height} }
+      marks = links.map_with_index { |_, j| end_marks(edges[j], cards[j], roles[j], paths[j], rects, placed, flip) }
 
+      links_drawn = links.map_with_index do |l, j|
+        LinkDrawn.new(l, paths[j], ends[j], shifts[j], slide[j], labels[j], label_at[j], marks[j], quals[j])
+      end
       extent = [] of {Float64, Float64, Float64, Float64}
       corners.each_with_index { |(x, y), i| extent.concat(boxes[i].extent(x, y)) }
-      links.each_with_index do |l, j|
-        paths[j].each { |(x, y)| extent << {x, y, x, y} }
-        next if l.hidden
-        decorations(paths[j], ends[j], l).each { |prim| extent.concat(prim_extent(prim)) }
-        labels[j].try &.runs(*label_at[j]).each { |t| extent << {t.x, t.y - m.line_height(t.size) + 1.5, t.x + t.width + 1, t.y + 1.5} }
-      end
+      links_drawn.each { |d| extent.concat(link_extent(d, m)) }
       dx = CORNER - extent.min_of(&.[0])
       dy = CORNER - extent.min_of(&.[1])
       wr = Description::Draw.wrap(g.diagram, m, extent.max_of(&.[2]) + dx - CORNER + 15, extent.max_of(&.[3]) + dy - CORNER + 15)
@@ -149,21 +192,169 @@ module PlantUML::ClassDiagram
         x, y = move.call(corners[i])
         b.draw(items, x, y)
       end
-      links.each_with_index do |l, j|
-        next if l.hidden
-        ps = paths[j].map { |p| move.call(p) }
-        draw_link(items, l, ps, ends[j])
-        lb = labels[j] || next
-        lx, ly = move.call(label_at[j])
-        if glyph = lb.glyph
-          a = angle(ps, glyph == :second)
-          pts = lb.glyph_points(lx, ly, a)
-          items << Render::DL::Poly.new(pts, Render::DL::Paint.new(fill: INK, stroke: Render::DL::Stroke.new(INK, 1.0)))
-        end
-        lb.runs(lx, ly).each { |t| Render::Draw.text(items, t, fill: l.text_colour) }
-      end
+      links_drawn.each { |d| draw_one(items, d, move, dx, dy) }
       wr.legend.try { |ld| Render::Draw.legend(items, ld, paints) unless ld.top? }
       Render::DL::Document.new(wr.width, wr.height, items, kind: "CLASS")
+    end
+
+    # One link's cardinalities and roles (14 S16, S18): where dot put its tail's and
+    # head's tables, moved off the classes, and its roles beside them.
+    private def self.end_marks(e : Description::Dot::Edge, cards : {EndText?, EndText?}, roles : {EndText?, EndText?}, path : Array(Point),
+                               rects : Array(Ends::Rect), placed : Description::Dot::Placement, flip : Point -> Point) : Array(Ends::Placed)
+      t = (cards[0] || roles[0]).try { |c| {c, flip.call(placed.tails[e.id])} }
+      hd = (cards[1] || roles[1]).try { |c| {c, flip.call(placed.heads[e.id])} }
+      t, hd = Ends.collide(t, hd, rects)
+      pair = {e.from, e.to}.map { |id| rx, ry, rw, rh = rects[id - Description::Dot::FIRST_NODE]; {rx, ry, rx + rw, ry + rh} }.to_a
+      marks(t, hd, cards, roles, path, pair)
+    end
+
+    # A link as laid out: its path from dot's tail, its decorations at that path's start and
+    # end, its qualifiers' shifts and its start's slide (14 S19), its label and where it
+    # goes, its cardinalities and roles placed, and its qualifiers.
+    record LinkDrawn, link : Link, path : Array(Point), ends : {String, String}, shift : {Point, Point},
+      slide : Float64, label : Label?, label_at : Point, marks : Array(Ends::Placed), quals : {Qualifier?, Qualifier?}
+
+    # Where a link's drawing reaches (formal-spec 14 S4-S19): its path's points, then,
+    # unless it is hidden, its decorations, qualifiers, label icon, cardinalities and roles
+    # and label text. A path a qualifier moved counts as drawn (`LimitFinder.drawDotPath`).
+    private def self.link_extent(d : LinkDrawn, m : Render::TextMeasure) : Array({Float64, Float64, Float64, Float64})
+      reach = [] of {Float64, Float64, Float64, Float64}
+      pts = d.quals[0] || d.quals[1] ? drawn(d.path, d.ends, d.shift, d.slide) : d.path
+      pts.each { |(x, y)| reach << {x, y, x, y} }
+      return reach if d.link.hidden
+      decorations(d.path, d.ends, d.link, d.shift).each { |prim| reach.concat(prim_extent(prim)) }
+      d.quals.each { |q| q.try { |k| reach.concat(k.extent) } }
+      d.label.try { |lb| label_icon(lb, *d.label_at).each { |prim| reach.concat(prim_extent(prim)) } }
+      d.marks.each { |(c, p)| reach.concat(c.extent(*p)) }
+      d.label.try(&.runs(*d.label_at)).try &.each do |t|
+        reach << {t.x, t.y - m.line_height(t.size) + 1.5, t.x + t.width + 1, t.y + 1.5}
+      end
+      reach
+    end
+
+    # A link drawn, moved by `move` (and `dx`, `dy`): its path and decorations, its label
+    # with its glyph or icon, the tail's cardinality and role then the head's
+    # (`SvekEdge.drawU`), then the tail's qualifier and the head's.
+    private def self.draw_one(items : Array(Render::DL::Prim), d : LinkDrawn, move : Point -> Point, dx : Float64, dy : Float64) : Nil
+      l = d.link
+      return if l.hidden
+      ps = d.path.map { |p| move.call(p) }
+      draw_link(items, l, ps, d.ends, d.shift, d.slide)
+      if lb = d.label
+        lx, ly = move.call(d.label_at)
+        if glyph = lb.glyph
+          pts = lb.glyph_points(lx, ly, angle(ps, glyph == :second))
+          items << Render::DL::Poly.new(pts, Render::DL::Paint.new(fill: INK, stroke: Render::DL::Stroke.new(INK, 1.0)))
+        end
+        items.concat(label_icon(lb, lx, ly))
+        lb.runs(lx, ly).each { |t| Render::Draw.text(items, t, fill: l.text_colour) }
+      end
+      d.marks.each do |(c, p)|
+        items.concat(c.icon(*move.call(p)))
+        c.runs(*move.call(p)).each { |t| Render::Draw.text(items, t, fill: l.text_colour) }
+      end
+      d.quals.each { |q| q.try &.draw(items, dx, dy) }
+    end
+
+    # A link's two texts of one kind (`card1`, `card2` or `role1`, `role2`) as dot's tail
+    # and head: swapped for an inverted link.
+    private def self.at_ends(l : Link, texts : {String?, String?}, m : Render::TextMeasure, role : Bool) : {EndText?, EndText?}
+      a, b = texts.map { |c| c.try { |t| EndText.new(t, l.line_number, m, role: role) } }
+      arrow(l)[0] ? {b, a} : {a, b}
+    end
+
+    alias Sides = {Float64, Float64, Float64, Float64}
+
+    # Each class's margins left, right, top and bottom (14 S18, S19): for each role at
+    # it, `ceil(width) + 2` on its left and right; for each qualifier, its size on its
+    # side. `Entity.ensureMargins` keeps the largest on each side.
+    private def self.shields(links : Array(Link), roles : Array({EndText?, EndText?}), quals : Array({Qualifier?, Qualifier?})) : Hash(String, Sides)
+      sides = {} of String => Sides
+      merge = ->(name : String, s : Sides) do
+        o = sides[name]? || {0.0, 0.0, 0.0, 0.0}
+        sides[name] = { {o[0], s[0]}.max, {o[1], s[1]}.max, {o[2], s[2]}.max, {o[3], s[3]}.max }
+      end
+      links.each_with_index do |l, j|
+        inv = arrow(l)[0]
+        {inv ? l.to : l.from, inv ? l.from : l.to}.each_with_index do |name, k|
+          roles[j][k].try { |r| merge.call(name, {r.margin, r.margin, 0.0, 0.0}) }
+          quals[j][k].try { |q| merge.call(name, q.margins) }
+        end
+      end
+      sides
+    end
+
+    # A link's qualifiers at dot's tail and head (14 S19): beside the class on a link of
+    # length 1, else below the tail and above the head.
+    private def self.qualifiers(l : Link, m : Render::TextMeasure) : {Qualifier?, Qualifier?}
+      inv, length = arrow(l)
+      texts = inv ? {l.qual2, l.qual1} : {l.qual1, l.qual2}
+      names = inv ? {l.to, l.from} : {l.from, l.to}
+      sides = length == 1 ? {:right, :left} : {:down, :up}
+      a, b = {0, 1}.map { |k| texts[k].try { |t| Qualifier.new(t, l.line_number, m, sides[k], names[k]) } }
+      {a, b}
+    end
+
+    # Each class with qualifiers is widened for them (14 S19).
+    private def self.widen(boxes : Array(Box), quals : Array({Qualifier?, Qualifier?})) : Nil
+      all = quals.flat_map(&.to_a).compact
+      boxes.each do |b|
+        mine = all.select(&.entity.==(b.entity.name))
+        up, down = {:up, :down}.map { |s| mine.select(&.side.==(s)).sum(&.width) }
+        b.widen({up, down}.max * 1.3) unless mine.empty?
+      end
+    end
+
+    # The qualifiers placed at their ends of dot's paths, then those below and above each
+    # class spread apart (`SvekResult.computeKal`, `SvekNode.fixOverlap`): returns how far
+    # each link's path start moves sideways with its tail's qualifier (`Kal.moveX`).
+    private def self.place(g : Graph, quals : Array({Qualifier?, Qualifier?}), paths : Array(Array(Point))) : Array(Float64)
+      quals.each_with_index do |(t, hd), j|
+        t.try &.place(paths[j].first)
+        hd.try &.place(paths[j].last)
+      end
+      slide = quals.map { 0.0 }
+      g.entities.each do |e|
+        {:down, :up}.each do |side|
+          list = [] of {Qualifier, Int32, Bool}
+          quals.each_with_index do |(t, hd), j|
+            list << {t, j, true} if t && t.entity == e.name && t.side == side
+            list << {hd, j, false} if hd && hd.entity == e.name && hd.side == side
+          end
+          moved = Qualifier.fix_overlaps(list.map(&.[0]))
+          list.each_with_index do |(q, j, tail), i|
+            next if moved[i] == 0
+            q.x += moved[i]
+            slide[j] += moved[i] if tail
+          end
+        end
+      end
+      slide
+    end
+
+    # Where a link's texts go, the tail's then the head's: each end's cardinality, or its
+    # role where it has none, where dot and the collision put it, and a role beside a
+    # cardinality placed by `Ends.role_at` against the link's two classes (`pair`, x1,
+    # y1, x2, y2), the cardinality and the path.
+    private def self.marks(t : Ends::Placed?, hd : Ends::Placed?, cards : {EndText?, EndText?}, roles : {EndText?, EndText?},
+                           path : Array(Point), pair : Array(Ends::Rect)) : Array(Ends::Placed)
+      placed = [] of Ends::Placed
+      samples = nil.as(Array(Point)?)
+      [{t, cards[0], roles[0], path.first, path.last}, {hd, cards[1], roles[1], path.last, path.first}].each do |(pl, card, role, this_end, other_end)|
+        pl || next
+        placed << pl
+        next unless card && role
+        s = samples ||= Ends.samples(path)
+        placed << {role, Ends.role_at(card, role, pl[1], this_end, other_end, s, pair)}
+      end
+      placed
+    end
+
+    # A label's visibility icon, unfilled (14 S17), or nothing.
+    private def self.label_icon(lb : Label, x : Float64, y : Float64) : Array(Render::DL::Prim)
+      prims = [] of Render::DL::Prim
+      lb.visibility.try { |v| Box.icon(prims, v, false, *lb.icon_at(x, y)) }
+      prims
     end
 
     # The order Svek hands its links to dot in, as a description diagram's (12 S23):
@@ -233,17 +424,18 @@ module PlantUML::ClassDiagram
     end
 
     # The shapes at each end of a link's path: its start's decoration, then its end's
-    # (formal-spec 14 S5), each with its tip on the path's end, turned along it.
-    private def self.decorations(ps : Array(Point), ends : {String, String}, l : Link) : Array(Render::DL::Prim)
+    # (formal-spec 14 S5), each with its tip on the path's end, turned along it, and moved
+    # past that end's qualifier by `shifts` (14 S19; `getExtremitySimplier`).
+    private def self.decorations(ps : Array(Point), ends : {String, String}, l : Link, shifts : {Point, Point} = { {0.0, 0.0}, {0.0, 0.0} }) : Array(Render::DL::Prim)
       out = [] of Render::DL::Prim
       start, stop = ends
-      out.concat(decoration(start, ps.reverse, l)) unless start.empty?
-      out.concat(decoration(stop, ps, l)) unless stop.empty?
+      out.concat(decoration(start, ps.reverse, l, shifts[0])) unless start.empty?
+      out.concat(decoration(stop, ps, l, shifts[1])) unless stop.empty?
       out
     end
 
-    private def self.decoration(d : String, ps : Array(Point), l : Link) : Array(Render::DL::Prim)
-      tip = ps[-1]
+    private def self.decoration(d : String, ps : Array(Point), l : Link, shift : Point = {0.0, 0.0}) : Array(Render::DL::Prim)
+      tip = {ps[-1][0] + shift[0], ps[-1][1] + shift[1]}
       c, s = tangent(ps)
       at = ->(back : Float64, side : Float64) { {tip[0] - back * c + side * s, tip[1] - back * s - side * c} }
       line = stroke(l)
@@ -281,16 +473,53 @@ module PlantUML::ClassDiagram
 
     # A drawn link: its path, pulled back at each end by that end's decoration, then the
     # decorations, start first.
-    private def self.draw_link(items : Array(Render::DL::Prim), l : Link, ps : Array(Point), ends : {String, String}) : Nil
-      start, stop = ends
-      cut = State::Draw.pulled(ps, PULL[start]? || 0.0, PULL[stop]? || 0.0)
+    private def self.draw_link(items : Array(Render::DL::Prim), l : Link, ps : Array(Point), ends : {String, String},
+                               shifts : {Point, Point} = { {0.0, 0.0}, {0.0, 0.0} }, slide : Float64 = 0.0) : Nil
+      cut = drawn(ps, ends, shifts, slide)
       segs = [Render::DL::Segment.new('M', [cut[0][0], cut[0][1]])]
       cut[1..].each_slice(3) do |k|
         raise Render::Refused.new("a Graphviz path that is not cubic", l.line_number) unless k.size == 3
         segs << Render::DL::Segment.new('C', k.flat_map { |(x, y)| [x, y] })
       end
       items << Render::DL::Path.new(segs, Render::DL::Paint.new(fill: "none", stroke: Render::DL::Stroke.new(l.colour, l.width, l.dash)))
-      items.concat(decorations(ps, ends, l))
+      items.concat(decorations(ps, ends, l, shifts))
+    end
+
+    # The path as drawn (14 S5, S19). With no qualifier, pulled back at each end by its
+    # decoration. A decorated end with a qualifier moves by the qualifier's shift and the
+    # decoration's length back along the path, together (`getExtremitySimplier`); an
+    # undecorated end does not move. Then the start slides sideways with its qualifier
+    # (`Kal.moveX`). A start moved at least its first curve's chord drops that curve, as
+    # `pulled` does; an end never drops one.
+    def self.drawn(ps : Array(Point), ends : {String, String}, shifts : {Point, Point}, slide : Float64) : Array(Point)
+      start, stop = ends
+      plain = shifts == { {0.0, 0.0}, {0.0, 0.0} } && slide == 0
+      return State::Draw.pulled(ps, PULL[start]? || 0.0, PULL[stop]? || 0.0) if plain
+      moved = ps.dup
+      unless stop.empty?
+        c, s = tangent(ps)
+        len = PULL[stop]? || 0.0
+        {-2, -1}.each { |i| moved[i] = {moved[i][0] + shifts[1][0] - len * c, moved[i][1] + shifts[1][1] - len * s} }
+      end
+      unless start.empty?
+        c0, s0 = tangent(ps.reverse)
+        len = PULL[start]? || 0.0
+        moved = move_start(moved, shifts[0][0] - len * c0, shifts[0][1] - len * s0)
+      end
+      slide == 0 ? moved : move_start(moved, slide, 0.0)
+    end
+
+    # `DotPath.moveStartPoint`.
+    private def self.move_start(ps : Array(Point), dx : Float64, dy : Float64) : Array(Point)
+      moved = ps
+      if moved.size > 4 && Math.hypot(dx, dy) >= Math.hypot(moved[3][0] - moved[0][0], moved[3][1] - moved[0][1])
+        dx -= moved[3][0] - moved[0][0]
+        dy -= moved[3][1] - moved[0][1]
+        moved = moved[3..]
+      end
+      moved = moved.dup
+      {0, 1}.each { |i| moved[i] = {moved[i][0] + dx, moved[i][1] + dy} }
+      moved
     end
 
     # What a decoration adds to the drawing's extent (`LimitFinder`): a polygon its
