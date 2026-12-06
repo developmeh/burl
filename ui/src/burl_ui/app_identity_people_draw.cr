@@ -228,11 +228,7 @@ module Burl
 
       # trust-t3-remove-confirm.
       private def draw_trust_remove(left : Int32, row : Int32, text_w : Int32) : Nil
-        person = trust_remove_person
-        unless person
-          @trust_remove_target = nil
-          return
-        end
+        person = trust_remove_person || return forget_trust_remove!
         home = link_home.try(&.name) || "this machine"
         draw_text(Footer.truncate("Stop trusting #{person.name}?", text_w) { |s| measure_text(s, LINK_WORDS_SIZE + 1) },
           left, row, LINK_WORDS_SIZE + 1, Palette.text, Fonts::Face::Bold)
@@ -257,21 +253,6 @@ module Burl
         if error = @identity_error
           trust_lines(error, left, row + 44, text_w, color: TRACING_ERROR)
         end
-      end
-
-      # A press inside T2 on a field or a level, for `#update_identity`:
-      # true when it took the press.
-      def trust_add_press!(mx : Int32, my : Int32) : Bool
-        return false unless @trust_add_open
-        if i = @trust_field_rects.index { |r| identity_hit?(r, mx, my) }
-          @trust_focus_name = i == 1
-          return true
-        end
-        if rects = @trust_level_rects
-          return (trust_pick_level!("trusted"); true) if identity_hit?(rects[0], mx, my)
-          return (trust_pick_level!("verified"); true) if identity_hit?(rects[1], mx, my)
-        end
-        false
       end
     end
   end

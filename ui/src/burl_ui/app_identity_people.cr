@@ -251,6 +251,27 @@ module Burl
         @trust_remove_target = nil if trust_sign!(person.fingerprint, keep_verified ? "verified" : "none")
       end
 
+      # The person T3 was about is gone (a drain landed under it): close it.
+      def forget_trust_remove! : Nil
+        @trust_remove_target = nil
+      end
+
+      # A press inside T2 on a field or a level, for `#update_identity`:
+      # true when it took the press. The rectangles are the last frame's
+      # (`app_identity_people_draw.cr`).
+      def trust_add_press!(mx : Int32, my : Int32) : Bool
+        return false unless @trust_add_open
+        if i = @trust_field_rects.index { |r| identity_hit?(r, mx, my) }
+          @trust_focus_name = i == 1
+          return true
+        end
+        if rects = @trust_level_rects
+          return (trust_pick_level!("trusted"); true) if identity_hit?(rects[0], mx, my)
+          return (trust_pick_level!("verified"); true) if identity_hit?(rects[1], mx, my)
+        end
+        false
+      end
+
       # The field that takes keys while T2 is open, for
       # `#identity_focused_field`.
       def trust_focused_field : RaylibWidgets::LineEdit?
