@@ -1,0 +1,272 @@
+module PlantUML::Activity
+  # One instruction of a new-syntax activity diagram (formal-spec 15 G2).
+  abstract class Node
+    getter line_number : Int32
+
+    def initialize(@line_number)
+    end
+  end
+
+  # `:text;` or a list form (`- text`, `* text`): its lines, read as creole
+  # when drawn, and the colour `link #c` gave the arrow into it (S3).
+  class Action < Node
+    getter lines : Array(String)
+    property link : String? = nil
+
+    def initialize(line_number, @lines)
+      super(line_number)
+    end
+  end
+
+  # `start`, `stop` and `end` (S2).
+  class Start < Node
+  end
+
+  class Stop < Node
+  end
+
+  class End < Node
+  end
+
+  # One branch of an `if` or an `elseif`: its condition, the label on the
+  # way in (`then (yes)`, or the `is`/`equals` test), the label written
+  # before an `elseif` (`(no) elseif`), its body, and the colour a
+  # `<<#colour>>` stereotype gives its hexagon (jar `*_stereo`).
+  class Branch
+    getter cond : String
+    getter label : String?
+    getter before : String?
+    getter line_number : Int32
+    getter body = [] of Node
+    property fill : String? = nil
+
+    def initialize(@cond, @label, @before, @line_number)
+    end
+  end
+
+  # `if` … `elseif` … `else` … `endif`. The diamonds are filled with the
+  # first branch's colour, where a branch has none of its own
+  # (`FtileFactoryDelegatorIf`).
+  class If < Node
+    getter branches = [] of Branch
+    getter else_body = [] of Node
+    property else_label : String? = nil
+    property? has_else : Bool = false
+
+    def fill : String?
+      branches.first?.try(&.fill)
+    end
+
+    property link : String? = nil
+  end
+
+  class Graph
+    getter nodes : Array(Node)
+    getter diagram : Diagram
+
+    def initialize(@nodes, @diagram)
+    end
+  end
+
+  # The activity subset's line reader (formal-spec 15). It is the sequence
+  # `Parser` with a different `dispatch`, as the description and state
+  # subsets' are: the frame, comments, line joining and the preprocessor
+  # are the same code. A line 1.2026.10 reads as activity syntax and this
+  # subset does not draw is refused by name, as burl's gap (S9).
+  class Parser < PlantUML::Parser
+    WS     = %q([ \t\x{00A0}])
+    LABEL  = %q{\(([^()]*)\)}
+    STEREO = %q{(?:<<([^<>]*)>>)?}
+    IF     = /\Aif#{WS}*#{LABEL}#{WS}*(?:(?:is|equals)#{WS}*#{LABEL}#{WS}*)?then(?:#{WS}*#{LABEL})?#{WS}*#{STEREO}#{WS}*\z/i
+    ELSEIF = /\A(?:#{LABEL}#{WS}*)?else#{WS}*if#{WS}*#{LABEL}#{WS}*(?:(?:is|equals)#{WS}*#{LABEL}#{WS}*)?then(?:#{WS}*#{LABEL})?#{WS}*#{STEREO}#{WS}*\z/i
+    ELSE   = /\Aelse(?:#{WS}*#{LABEL})?#{WS}*\z/i
+    ENDIF  = /\Aend#{WS}*if\z/i
+    LINK   = /\Alink#{WS}+(#[0-9A-Za-z]+)\z/i
+    LIST   = /\A[-*]#{WS}+(.+)\z/
+    PRAGMA = /\A!pragma#{WS}+(\S+)/i
+    # The first word of a line this subset refuses, named (S9).
+    KEYWORDS = %w(while endwhile repeat backward break switch case endswitch fork split end merge partition
+      group package rectangle card note floating detach kill goto label skinparam title legend header footer caption)
+
+    @root = [] of Node
+    # The bodies open at this line, innermost last, and the `if`s they
+    # belong to.
+    @stack = [] of Array(Node)
+    @ifs = [] of If
+    @link : String? = nil
+
+    def graph : Graph
+      @stack = [@root]
+      d = parse
+      @ifs.each { |i| gap(i.line_number, "", "an if with no endif") }
+      Graph.new(@root, d)
+    end
+
+    # The frame as the sequence parser reads it, less its "empty diagram"
+    # refusal (01 D4) when anything was read: an activity diagram has
+    # instructions, not participants. This is how the state subset does it.
+    private def read_frame(lines : Array(String)) : Bool
+      complete = super
+      unless @root.empty?
+        @elements.reject! { |e| e.is_a?(Unsupported) && e.construct == "empty diagram" && e.detail.try(&.starts_with?("a diagram with no participants")) }
+      end
+      complete
+    end
+
+    private def body : Array(Node)
+      @stack.last
+    end
+
+    private def add(n : Node) : Nil
+      if l = @link
+        case n
+        when Action then n.link = l
+        when If     then n.link = l
+        end
+        @link = nil
+      end
+      body << n
+    end
+
+    private def dispatch(text, raw, number, lines, index) : Int32
+      case
+      when vt_only?(text, raw, number)
+      when m = PRAGMA.match(text)
+        # A pragma may change the layout (`useVerticalIf` builds
+        # `FtileIfLongVertical`); none is measured here, so each is S9's.
+        gap(number, raw, "!pragma #{m[1]}")
+      when text.starts_with?('!')
+        preprocessor(number, raw, text)
+      when text.starts_with?(':')
+        return action(text, raw, number, lines, index)
+      when m = LIST.match(text)
+        add Action.new(number, [m[1]])
+      when text =~ /\Astart\z/i then add Start.new(number)
+      when text =~ /\Astop\z/i  then add Stop.new(number)
+      when text =~ /\Aend\z/i   then add End.new(number)
+      when m = LINK.match(text)
+        @link = m[1]
+      when m = IF.match(text)
+        open_if(m, number, raw)
+      when m = ELSEIF.match(text)
+        elseif(m, number, raw)
+      when m = ELSE.match(text)
+        else_branch(m, number, raw)
+      when ENDIF.matches?(text)
+        endif(number, raw)
+      else
+        word = text.split(/#{WS}+/).first
+        if text.starts_with?('|')
+          gap(number, raw, "a swimlane")
+        elsif text.starts_with?('-') || text.starts_with?('(')
+          gap(number, raw, "an arrow or a connector")
+        elsif text.starts_with?('#')
+          gap(number, raw, "a colour before an instruction")
+        elsif word.downcase == "floating"
+          gap(number, raw, "note")
+        else
+          gap(number, raw, word)
+        end
+      end
+      index
+    end
+
+    # `:text;`, on one line or several: the lines up to the one ending
+    # `;` (G2). An action ending in another SDL mark is S9's.
+    private def action(text, raw, number, lines, index) : Int32
+      body_text = text[1..]
+      j = index
+      until body_text.ends_with?(';')
+        if body_text.rstrip.ends_with?('|') || body_text.rstrip.ends_with?('<') || body_text.rstrip.ends_with?('>') ||
+           body_text.rstrip.ends_with?('/') || body_text.rstrip.ends_with?(']') || body_text.rstrip.ends_with?('}')
+          gap(number, raw, "an SDL shape")
+          return j
+        end
+        if j >= lines.size
+          gap(number, raw, "an action with no closing ;")
+          return j
+        end
+        body_text += "\n" + lines[j].strip
+        j += 1
+      end
+      t = body_text[0...-1]
+      if t.includes?("{{")
+        gap(number, raw, "a diagram embedded in an action")
+      elsif t =~ /<(?:math|latex)>/i
+        gap(number, raw, "a formula")
+      else
+        add Action.new(number, t.split('\n').flat_map(&.split("\\n")))
+      end
+      j
+    end
+
+    private def open_if(m, number, raw) : Nil
+      i = If.new(number)
+      i.branches << Branch.new(m[1], m[2]? || m[3]?, nil, number)
+      fill(i.branches.last, m[4]?, number, raw)
+      add i
+      @ifs << i
+      @stack << i.branches.last.body
+    end
+
+    private def elseif(m, number, raw) : Nil
+      i = @ifs.last?
+      return (gap(number, raw, "an elseif with no if"); nil) unless i
+      return (gap(number, raw, "an elseif after an else"); nil) if i.has_else?
+      @stack.pop
+      i.branches << Branch.new(m[2], m[3]? || m[4]?, m[1]?, number)
+      fill(i.branches.last, m[5]?, number, raw)
+      @stack << i.branches.last.body
+    end
+
+    private def else_branch(m, number, raw) : Nil
+      i = @ifs.last?
+      return (gap(number, raw, "an else with no if"); nil) unless i
+      return (gap(number, raw, "a second else"); nil) if i.has_else?
+      @stack.pop
+      i.has_else = true
+      i.else_label = m[1]?
+      @stack << i.else_body
+    end
+
+    private def endif(number, raw) : Nil
+      return (gap(number, raw, "an endif with no if"); nil) unless @ifs.pop?
+      @stack.pop
+    end
+
+    # A `<<#colour>>` stereotype fills the branch's hexagon (jar `*_stereo`);
+    # any other stereotype is S9's.
+    private def fill(b : Branch, stereo : String?, number, raw) : Nil
+      return unless s = stereo
+      if s =~ /\A#[0-9A-Za-z]+\z/
+        b.fill = s
+      else
+        gap(number, raw, "a stereotype on an if")
+      end
+    end
+
+    private def gap(number, raw, construct)
+      unsupported(number, raw, "#{construct} in an activity diagram", Unsupported::Reason::NotImplemented)
+    end
+  end
+
+  # A line of the new syntax, for the hand-off (G1): the forms G2 reads,
+  # and the other activity keywords S9 names.
+  MARK = /\A(?::|#[0-9A-Za-z]+[ \t]*:|start\z|stop\z|if[ \t]*\(|while[ \t]*\(|repeat\b|fork\z|split\z|switch[ \t]*\(|partition\b|\|[^|]+\||[-*][ \t]+\S)/i
+
+  # G1: the first line the sequence parse refused was refused at its
+  # catch-all and is activity syntax, and no participant or message comes
+  # before it. The first, not any: a class body's `- private` member reads
+  # as a list-form action, and a class diagram's first refusal is its
+  # `class` or `hide` line (the control, 2026-12-05: class-diagram-27,
+  # HideShow004_Test).
+  def self.handoff?(d : Diagram) : Bool
+    first = d.unsupported.first?
+    return false unless first && first.reason.out_of_scope? && first.detail == PlantUML::Parser::NOT_SEQUENCE && MARK.matches?(first.source.strip)
+    d.elements.none? { |e| (e.is_a?(Message) || e.is_a?(ParticipantDecl)) && e.line_number < first.line_number }
+  end
+
+  def self.parse(source : String) : Graph
+    Parser.new(source).graph
+  end
+end

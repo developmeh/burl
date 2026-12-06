@@ -1,0 +1,108 @@
+# 15. Activity diagrams (new syntax): a straight line of actions, and if
+
+Source: PlantUML `1.2026.10 / a00eddaf`, the picture oracle `picture-oracle.pin` names, run in file mode with `-tsvg` under the nix oracle's wrapper, offline (`unshare -rn`), through `~/.claude/burl-heavyslot.sh`. The Java is read at `a00eddaf` of plantuml/plantuml. Measured 2026-12-05 by burl-puml for plan 2220's first slice, N1+N2, against master `6f9e72f30`. The corpus and census are plan 2220's `activityplan-census-2026-12-05.tar.gz` (plantuml.burl note 34).
+
+**Scope.** The new activity syntax that `ActivityDiagramFactory3` reads:
+- `:action;` boxes, on one line or several, with creole;
+- the list forms `- action` and `* action`;
+- `start`, `stop` and `end`;
+- `link #colour` before an action;
+- `if`, `elseif`, `else` and `endif`.
+
+Everything else an activity diagram may hold is refused by name (S9); plan 2220 slices it. The old syntax (`(*) -->`) is plan 2220's slice O.
+
+**One engine, no Graphviz.** The jar lays a new-syntax diagram out with its own engine, ftile. No source in the corpus ran dot (plan 2220). gtile is compiled off (`activitydiagram3/gtile/Gtile.java:47`).
+
+## Grammar
+
+```
+G1  activity = a block whose first line the sequence parse refuses is
+               refused at its dispatch's catch-all and is new-syntax
+               activity (a line G2 reads, or one S9 names), with no
+               participant and no message before that line ;
+G2  line     = ":" TEXT ";"                (one line, or ":" … ";" over several)
+             | ( "-" | "*" ) " " TEXT      (an action, the list forms)
+             | "start" | "stop" | "end"
+             | "link" " " COLOUR
+             | "if" "(" COND ")" [ "is" | "equals" "(" TEST ")" ] "then" [ "(" LABEL ")" ] [ STEREO ]
+             | [ "(" LABEL ")" ] "elseif" "(" COND ")" [ "is" "(" TEST ")" ] "then" [ "(" LABEL ")" ] [ STEREO ]
+             | "else" [ "(" LABEL ")" ]
+             | "endif" ;
+```
+
+**G1. The hand-off.** The jar tries factories in the order sequence, class, legacy activity, description, state, then the new activity factory, and the first that accepts every line wins (`PSystemBuilder.java:131-136 @ a00eddaf`). So the new syntax is tried last. A source is handed over when the first line the shard's sequence parser refuses was refused at its catch-all and is new-syntax activity (a line G2 reads, or one S9 names: `while (`, `fork`, `|lane|`, `#colour:` and the like), unless a participant or a message comes before that line. It is the first refused line, not any: a class body's `- private` member has the list form's shape, and a class diagram's first refusal is its `class` or `hide` line (the control, 2026-12-05: class-diagram-27 and the jar's HideShow004_Test, which an earlier rule took). A sequence diagram with one stray activity line therefore stays a sequence diagram and is refused by name: Paul's quirk 2 ruling of 2026-10-12 (CONFORMANCE.md, *Refused permanently*), as the class port does.
+
+## The page
+
+**S1. The box.** `:text;` draws a rect with `rx="12.5" ry="12.5"` (RoundCorner 25), fill `#F1F1F1`, stroke `#181818` 0.5 (`skin/plantuml.skin:366-371`, `FtileBox.java:170-176`). It is as wide as its widest line plus 20, and as tall as its lines plus 20. Its text is creole at 12, in `#000`, starting 10 in from the box's left and top, each line at the left (measured: web-beta-01, g01-g08).
+
+**S2. Start, stop and end.** All three are centred on the flow's line.
+- `start` is a filled `#222` circle of radius 10, stroked `#222` 1 (`CircleStart.java:52`).
+- `stop` is a circle of radius 11, unfilled and stroked `#222` 1, with a filled one of radius 6 inside (`FtileCircleStop.java:55`).
+- `end` is a circle of radius 10, stroked `#222` 1.5, with an X of two lines, stroked 2.5, from the centre ± 6.187 (`FtileCircleEndCross.java:61, 110`; web-beta-06).
+
+**S3. Between two tiles.** The jar adds 35 below the upper tile (`FtileFactoryDelegatorAssembly.java:58`). Then it joins the upper tile's out point to the lower tile's in point with a `<line>` and a `<polygon>` arrowhead. The arrowhead's points, about its tip, are (−4, −10), (0, 0), (4, −10) and (0, −6) (`ArrowsRegular.java:43-61`), filled and stroked `#181818` 1. `link #c` before an action draws that one arrow in `#c` (web-beta-44).
+
+**S4. Compression.** After layout the jar compresses the drawing, first in x and then in y, and recentres it (`ActivityDiagram3.java:203-213`).
+- For each axis it records the interval every drawn shape covers (`SlotFinder`). It counts rects, ellipses, paths, polygons and text. It never counts a `<line>`, and skips a polygon whose own compression mode is that axis (a horizontal worm's arrowhead is ON_X, `Worm.java:160, 168`).
+- The gaps between the covered intervals are each shrunk by 5 at both ends, and a gap of 10 or less is dropped (`SlotSet.smaller(5.0)`).
+- What is left of each gap is removed (`CompressionTransform`).
+- A rect keeps its corners at the transformed coordinates. A line's two ends are transformed. Every other shape keeps its shape and moves to its transformed position (`UGraphicCompressOnXorY`).
+- So two boxes 35 apart, joined by an arrow whose 10-high head sits on the lower box, leave a gap of 25. It is shrunk to 15 and removed, and the boxes end 20 apart (web-beta-01, web-beta-02).
+
+**S5. The page.** The extent is every drawn shape as `LimitFinder` counts it (`klimt/drawable/LimitFinder.java:151-222`):
+- a rect from (x − 1, y − 1) to (x + w − 1, y + h − 1);
+- an ellipse from (x, y) to (x + w − 1, y + h − 1);
+- a polygon's bounds, widened by 10 left and right (`HACK_X_FOR_POLYGON`), so an arrowhead counts as 28 wide;
+- a line's two ends;
+- a text from its baseline less its height plus 1.5, as wide as it is measured.
+
+The drawing moves so the extent's corner is at (15, 15), which is the jar's 5 (`Recentred.java:58`) plus the document margin of 10. Each side of the page is `(int)(extent + 36)`. That is the extent enlarged by 15 (`Recentred.java:63`), the margin of 10 on each side, and 1. Measured: g01-g10, and web-beta-01 to -06 and -44.
+
+**S6. The order.** The page draws every tile's shapes first, in the order the tiles were assembled, then every connection. A tile's inner connections come before the connection that joins it to the next tile (web-beta-05, web-beta-07).
+
+## if
+
+**S7. `if` with one or two branches.** The condition is drawn in a hexagon, read at a00eddaf and measured on web-beta-07, -08, -09 and -63 and the jar's `*if*_stereo` sources (`FtileDiamondInside`, `Hexagon`).
+- The text is creole at 11, and the hexagon is the text's size, at least 24 by 24, plus 24 wide. Its points are (12, 0), (W − 12, 0), (W, H/2), (W − 12, H), (12, H), (0, H/2), (12, 0).
+- The text is centred in it.
+- A branch label is creole at 11. West labels end at the left vertex, east labels start at the right vertex, and both have their bottoms at mid-height. A south label starts 4 right of the middle, just under the hexagon.
+- `then (yes)` is the first branch's label, and `else (no)` the other's. `is (v)` and `equals (v)` make `v` the label, and the word itself is never drawn (`CommandIf4`).
+- `<<#c>>` after `then` fills the hexagon and the merge diamond with `#c`.
+
+The jar picks one of two forms (`ConditionalBuilder.create`). Call a branch **E** when it is empty or a lone `stop` or `end`.
+- **Down**, when exactly one branch is E (`FtileIfDown`).
+  - The other branch, at least 30 wide and 10 more each side, goes straight down under the hexagon, its label to the south.
+  - The E branch's label goes east. Its connection runs from the hexagon's right vertex out to 12 past it, or past the down branch's right edge if that is further. It then runs down to the merge diamond's right vertex, with a head at its end pointing left and one more halfway down the descent.
+  - The tile is the hexagon, the branch and the diamond, plus 36, plus the larger of 12 and the south label's height. It is 12 wider than they are. The branch is centred in the space between the hexagon and the diamond.
+  - When the E branch is a lone stop, the stop stands to the right of the hexagon, an arrow points right into it, and there is no diamond.
+  - An invisible 5 by 12 reserves room just above the end of the connection round the side. It counts for the compression and the page.
+- **With links**, otherwise (`FtileIfWithLinks`).
+  - Both branches, each at least 30 wide and 10 more each side, sit side by side 10 under the hexagon. The space between their lines is at least the hexagon's width plus 20.
+  - Each branch is joined from the hexagon's left or right vertex: across, then down into it. Its way out runs down, then across into the 24 by 24 merge diamond's left or right vertex, with a head pointing in. An empty branch gets no head on the way in, and a down head on its first descent.
+  - The tile is 16 taller than the hexagon, the branches and the diamond, or 10 taller when only one branch has a way out. Then there is no diamond, and that branch's path runs down and across to the middle with no head.
+  - Room is added beside the hexagon for a west or east label wider than the space there.
+
+**S8. `if` with an `elseif`** (`FtileIfLongHorizontal`; web-beta-10, the jar's `elseif_*stereo`).
+- Each branch's hexagon sits over its branch, at least 30 wide. Each hexagon is as tall as its own label below it, and is moved down to line up with the tallest, with 20 more under it.
+- Any label written before an `elseif` goes west of its hexagon and widens its column. The else's label goes east of the last hexagon.
+- The columns sit 25 down and 20 apart. The else's branch comes last, centred in the height.
+- The tile is as tall as the tallest column, or the else's branch plus half the hexagons' height, plus the larger of 100 and the tallest hexagon.
+- The connections are drawn in this order:
+  - each hexagon down into its branch, then that branch down to the bottom;
+  - each hexagon's right vertex to the next one's left vertex, with a right head;
+  - the way in, from the middle of the top, across and down into the first hexagon;
+  - the last hexagon's right vertex, across and down into the else's branch;
+  - the else's branch down to the bottom, then across to the middle when no `then` branch has a way out;
+  - a line across the bottom, from the middle to the furthest way out, with no head.
+- There is no merge diamond.
+
+**How connections join** (`UGraphicForSnake`, `Snake.merge`, `Worm`). Every connection is held until the shapes are drawn.
+- A new connection joins the first held one that it meets end to start, either way round, unless either side never merges. The bottom line of S8 never merges (`MergeStrategy.max` takes the more restrictive).
+- A joined path keeps the later connection's head, and drops zero-length and same-direction joints.
+- When drawn, a path loses its end head where a mergeable path that is not purely horizontal starts.
+- A path is drawn one `<line>` per segment, then its head.
+
+## Refused
+
+**S9. Everything else, by name.** "… in an activity diagram": `while`, `repeat`, `switch`, `fork`, `split`, notes, partitions and groups, swimlanes, SDL shapes, `detach` and `kill`, connectors, `goto` and `label`, styled arrows, colours and stereotypes on an action, skinparams, `<style>`, sprites, a title, legend, header, footer or caption, any `!pragma` (`useVerticalIf` builds another layout), formulas and an embedded `{{ }}` diagram. Each waits for its slice of plan 2220. Text art, PNG and PDF are refused too: an activity diagram is drawn as SVG only.

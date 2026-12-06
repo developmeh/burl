@@ -43,6 +43,7 @@ says `UNMEASURED` and a feature scenario for it is tagged `@unmeasured`.
 | `11-creole.md` | the creole markup inside a text, in the subset C4 uses: bold, italic, `<size>`, `\n`, `==` headings; how each run is emitted and measured, line by line, in labels, notes, participant names, multi-line displays and box titles |
 | `12-description-diagrams.md` | the description diagrams C4_Context writes (`Person`, `System`, their `_Ext` kinds, `Rel`): the hand-over from the sequence parser, the `.dot` text, the pinned `dot` and how its answer becomes the page |
 | `13-state-diagrams.md` | state diagrams, plain states and transitions (plan 1355 S1): the hand-over from the sequence parser, entity order, the `.dot` text, the state box, `[*]`, the notched head, and the jar's silent Smetana fallback with no `dot` |
+| `15-activity-diagrams.md` | new-syntax activity diagrams (plan 2220 N1+N2): the hand-over, which the jar tries last; the ftile engine with no Graphviz: boxes, start/stop/end, arrows 35 apart, the x and y compression and the page, `if` in its down, linked and `elseif` forms, and how connections join |
 
 ## The template every document follows
 

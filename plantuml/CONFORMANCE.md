@@ -384,6 +384,18 @@ explains.
 | 63 | Text art: a group edge tied between members with different margins, decided by Java's HashSet order | Refused by name | `Q63: refuses in text art a group edge tied between members with different margins` |
 | 64 | Text art: a note on an edge message inside a group, framed from a member cached before the columns moved | Refused by name | `Q64: refuses in text art a note on a message to or from the edge, in a group` |
 
+### Activity diagrams (new syntax)
+
+These are `formal-spec/15-activity-diagrams.md`. `spec/activity_spec.cr` draws every fixture in `spec/fixtures/activity/` against the oracle's own SVG (plan 2220, N1+N2, measured on 1.2026.10). PlantUML lays this syntax out with its own engine, ftile, and never calls Graphviz.
+
+| The rule | This shard | Asserted by |
+|---|---|---|
+| Tiles stack 35 apart, then the drawing is compressed in x and then y. The empty space between shapes shrinks, lines never count, and each gap keeps 5 at each end (15 S3, S4) | Ported. Two boxes joined by an arrow end 20 apart | `draws a straight line of actions 20 apart, as the compression leaves them (beta-01, beta-02)` |
+| The page is the extent `LimitFinder` counts, moved to (15, 15), plus 36 (15 S5) | Ported, with its quirks: a rect from x − 1, and every polygon 10 wider each side, so an arrowhead counts as 28 wide | `sizes the page from LimitFinder's extent, polygons widened by 10 (probe-g01, probe-g03, probe-g09)` |
+| `if` is drawn down, with links, or as an `elseif` chain, depending on which branches are empty or a lone stop. Connections are held, joined end to start, and drawn last (15 S7, S8) | Ported | `draws if in its down, linked and elseif forms as the oracle does (beta-63, beta-07, beta-10)` |
+| A sequence diagram with a stray activity line stays a sequence diagram (quirk 2, Paul 2026-10-12) | The hand-over never takes a source whose message or participant comes before its first activity line | `leaves a sequence diagram with a stray activity line to the sequence parser` |
+| Everything plan 2220's later slices draw (15 S9) | Refused by name, and every `!pragma` too | `refuses what N1 and N2 do not draw by name (while, fork, note, swimlane, pragma)` |
+
 ## Where this shard deliberately differs from the oracle
 
 | The question | The oracle | This shard | Why |

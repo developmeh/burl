@@ -1,0 +1,6 @@
+require "./activity/parser"
+require "./activity/shapes"
+require "./activity/snake"
+require "./activity/tiles"
+require "./activity/if_tiles"
+require "./activity/draw"
