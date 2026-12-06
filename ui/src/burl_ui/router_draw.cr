@@ -101,14 +101,9 @@ module Burl
             return
           end
           heading(state, width, faces)
-          y = ROWS_TOP
-          buttons.row_boxes.clear
-          state.entries.each do |entry|
-            row(entry, y, width, faces, entry.name == panels.selected,
-              state.status.try { |status| status.scope_text unless status.all_interfaces }, state.summaries[entry.name]?)
-            buttons.row_boxes << {entry.name, MARGIN, y, width - 2 * MARGIN, ROW_H}
-            y += ROW_H + ROW_GAP
-          end
+          view = ListView.new(state.entries.size * (ROW_H + ROW_GAP), height - STATUS_H - ROWS_TOP - below_list(state, panels, width, faces))
+          panels.list.update(view.content, view.height)
+          y = rows(state, panels, view, width, faces, buttons)
           if !state.running
             y = down_band(y, width, faces, buttons, attempt)
           elsif problem = state.problem
@@ -126,6 +121,89 @@ module Burl
             detach_dialog(dialog, width, height, faces, buttons)
           end
           status_bar(state, width, height, faces)
+        end
+
+        # The room the notebook list has (bug ROUTERSCROLL). Everything under the list -- the service's band,
+        # the button row or the attach form, and the LAN section -- is laid out first, from the status line up,
+        # and the list gets what is left. When the cards fit, the list is as tall as they are and the window is
+        # laid out as it always was. When they do not, the list is the room, it scrolls, and nothing under it
+        # moves up over it.
+        record ListView, content : Int32, room : Int32 do
+          def scrolls? : Bool
+            content > room
+          end
+
+          # The list's height on screen. A scrolled list keeps a card's gap under it, as a list that fits does
+          # under its last card, and is never less than one card, so a window too short for anything still
+          # shows one.
+          def height : Int32
+            scrolls? ? {room - ROW_GAP, ROW_H}.max : content
+          end
+
+          # Where what comes under the list starts.
+          def bottom : Int32
+            ROWS_TOP + (scrolls? ? height + ROW_GAP : content)
+          end
+        end
+
+        # Each card the list's view shows, scrolled by `panels.list` and cut to the view, and the bar beside them
+        # when they do not all fit. Returns where what comes under the list starts.
+        private def self.rows(state : State, panels : Panels, view : ListView, width : Int32, faces : Faces,
+                              buttons : Buttons) : Int32
+          buttons.row_boxes.clear
+          top = ROWS_TOP
+          bottom = ROWS_TOP + view.height
+          offset = panels.list.offset
+          Raylib.begin_scissor_mode(0, top, width, view.height) if view.scrolls?
+          state.entries.each_with_index do |entry, i|
+            y = ROWS_TOP + i * (ROW_H + ROW_GAP) - offset
+            next if y + ROW_H <= top || y >= bottom
+            row(entry, y, width, faces, entry.name == panels.selected,
+              state.status.try { |status| status.scope_text unless status.all_interfaces }, state.summaries[entry.name]?)
+            # Only the part of a card that is shown takes a click.
+            shown_top = {y, top}.max
+            buttons.row_boxes << {entry.name, MARGIN, shown_top, width - 2 * MARGIN, {y + ROW_H, bottom}.min - shown_top}
+          end
+          Raylib.end_scissor_mode if view.scrolls?
+          list_scrollbar(panels, view, width)
+          view.bottom
+        end
+
+        LIST_BAR_W   = 6
+        LIST_BAR_GAP = 8
+
+        # In the margin right of the cards, the height of the list's view. Drawn only while the list scrolls.
+        private def self.list_scrollbar(panels : Panels, view : ListView, width : Int32) : Nil
+          unless view.scrolls?
+            panels.list_bar.drawn(nil)
+            return
+          end
+          track = {width - MARGIN + LIST_BAR_GAP, ROWS_TOP, LIST_BAR_W, view.height}
+          panels.list_bar.drawn(track)
+          x, y, w, h = track
+          thumb_y, thumb_h = panels.list.thumb(h)
+          Raylib.draw_rectangle(x, y, w, h, Chrome.control)
+          Raylib.draw_rectangle(x, y + thumb_y, w, thumb_h, Chrome.thumb)
+          outline(x, y, w, h, Chrome.border)
+        end
+
+        # How tall everything under the list is, with the gaps `frame` leaves: the band the service's state
+        # draws, then the attach form, or the button row and the LAN section, and the 8 pixels above the
+        # status line that `attach_form` and `lan_panel` keep. A list that fits leaves the window laid out
+        # exactly as it was before the list could scroll.
+        private def self.below_list(state : State, panels : Panels, width : Int32, faces : Faces) : Int32
+          return down_band_height(width, faces, panels.attempt) + 12 unless state.running
+          band = if state.problem
+                   56
+                 elsif state.entries.empty?
+                   40
+                 else
+                   0
+                 end
+          return band + FORM_H + 8 if panels.form
+          # With no LAN section the button row may sit on the status line.
+          return band + 4 + 30 unless status = state.status
+          band + 4 + 30 + 16 + lan_height(status, panels, width, faces) + 8
         end
 
         # One notebook's pairings page, or its held forks, in place of the list, with the detach confirmation
@@ -409,9 +487,9 @@ module Burl
           choice = LanChoice.for(status)
           x = MARGIN
           w = width - 2 * MARGIN
-          help = wrap(choice.help_lines.join(" "), w - 70, faces.regular, 12)
-          error_lines = panels.lan_error ? wrap(panels.lan_error.not_nil!, w - 32, faces.regular, 13).first(2) : [] of String
-          h = 82 + help.size * 16 + error_lines.size * 17 + (choice.pending? ? 70 : 0)
+          help = lan_help(choice, width, faces)
+          error_lines = lan_errors(panels, width, faces)
+          h = lan_height(status, panels, width, faces)
           y = [y, height - STATUS_H - h - 8].min
           outline(x, y, w, h, Raylib::SKYBLUE)
           outline(x + 1, y + 1, w - 2, h - 2, Raylib::SKYBLUE)
@@ -435,11 +513,32 @@ module Burl
           restarting ? button(buttons.restart, faces, "Restarting...") : primary_button(buttons.restart, faces)
         end
 
+        private def self.lan_help(choice : LanChoice, width : Int32, faces : Faces) : Array(String)
+          wrap(choice.help_lines.join(" "), width - 2 * MARGIN - 70, faces.regular, 12)
+        end
+
+        private def self.lan_errors(panels : Panels, width : Int32, faces : Faces) : Array(String)
+          panels.lan_error.try { |error| wrap(error, width - 2 * MARGIN - 32, faces.regular, 13).first(2) } || [] of String
+        end
+
+        # The LAN section's height, which `below_list` needs before anything is drawn.
+        private def self.lan_height(status : ServiceStatus, panels : Panels, width : Int32, faces : Faces) : Int32
+          choice = LanChoice.for(status)
+          82 + lan_help(choice, width, faces).size * 16 + lan_errors(panels, width, faces).size * 17 + (choice.pending? ? 70 : 0)
+        end
+
+        private def self.down_band_failures(width : Int32, faces : Faces, attempt : StartAttempt?) : Array(String)
+          attempt.try(&.message).try { |failure| wrap(failure, width - 2 * MARGIN - 32, faces.regular, 13).first(3) } || [] of String
+        end
+
+        private def self.down_band_height(width : Int32, faces : Faces, attempt : StartAttempt?) : Int32
+          150 + down_band_failures(width, faces, attempt).size * 17
+        end
+
         private def self.down_band(y : Int32, width : Int32, faces : Faces, buttons : Buttons, attempt : StartAttempt? = nil) : Int32
           w = width - 2 * MARGIN
-          failure = attempt.try(&.message)
-          failure_lines = failure ? wrap(failure, w - 32, faces.regular, 13).first(3) : [] of String
-          h = 150 + failure_lines.size * 17
+          failure_lines = down_band_failures(width, faces, attempt)
+          h = down_band_height(width, faces, attempt)
           Raylib.draw_rectangle(MARGIN, y, w, h, Palette.embed_band)
           outline(MARGIN, y, w, h, Palette.remark)
           text(faces.bold, "Nothing is serving these notebooks.", MARGIN + 16, y + 14, 16, Palette.text)

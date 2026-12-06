@@ -167,6 +167,10 @@ module Burl
             PairsPage.from_fixture(pairs_spec, entry)
           end
           @panels = Panels.new(@form, dialog, selected, @start, nil, JSON.parse(json)["lan_error"]?.try(&.as_s?), pairs)
+          # "scroll": pixels from the top of the notebook list, or "end".
+          if scroll = JSON.parse(json)["scroll"]?
+            @panels.scroll_list_to(scroll.as_s? == "end" ? Int32::MAX : (scroll.as_i? || raise "fixture scroll is neither a number nor \"end\": #{scroll.inspect}"))
+          end
         end
 
         def state : State

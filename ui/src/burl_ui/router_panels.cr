@@ -3,6 +3,8 @@ require "./router_start"
 require "./router_detach"
 require "./router_lan"
 require "./router_pairs"
+require "raylib-widgets/scrollbar"
+require "./pane_scrollbar"
 
 module Burl
   module UI
@@ -21,6 +23,28 @@ module Burl
         property lan_error : String?
         # One notebook's pairings page, open in place of the list (plan 1629, ROUTER-5; frame router-4s).
         property pairs : PairsPage? = nil
+        # How far the notebook list is scrolled, in pixels, when its cards do not fit above the buttons and
+        # the LAN section (bug ROUTERSCROLL). `Draw.frame` gives it the list's height and room every frame,
+        # which clamps it after a resize or a detach.
+        getter list = RaylibWidgets::Scrollbar.new
+        # The list's bar: a drag on its thumb and a press on its track.
+        getter list_bar = PaneScrollbar.new
+
+        # A scenario's `"scroll"`: pixels from the top, or "end". Asked for before anything is drawn, so the
+        # list's height is not known yet; the first frame's `Scrollbar#update` clamps it.
+        def scroll_list_to(offset : Int32) : Nil
+          @list = RaylibWidgets::Scrollbar.new(Int32::MAX, 0, offset)
+        end
+
+        # One frame's wheel and Page Up / Page Down on the list: a notch moves one card (`card` pixels, a card
+        # and its gap), wheel up toward the top; a page moves the list's own height. Held by the scrollbar,
+        # which keeps it between the top and the end.
+        def scroll_list!(wheel : Float32, page_up : Bool, page_down : Bool, card : Int32) : Nil
+          step = (-wheel * card).round.to_i
+          step -= @list.visible if page_up
+          step += @list.visible if page_down
+          @list.scroll(step) unless step == 0
+        end
 
         def initialize(@form : AttachForm? = nil, @dialog : DetachDialog? = nil,
                        @selected : String? = nil, @attempt : StartAttempt? = nil,
