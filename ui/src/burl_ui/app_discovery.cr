@@ -221,6 +221,9 @@ module Burl
       # opened.
       def close_discovery_if_shut! : Nil
         up = @disc_for_freeze ? decorate_frozen == "panel.serve" : @mode == Mode::Serve
+        # Type their code (PAIR-PERSON P3) lists the same burls in the
+        # Identity dialog, so its listing stays up while that box is open.
+        up ||= @mode == Mode::Identity && person_stage.type?
         close_discovery! unless up
       end
 
