@@ -40,7 +40,7 @@ module Burl
       # `burl_tree`. Without this, the delete tool would be reachable
       # only by guessing.
       private def attachment_list(args : JSON::Any) : String
-        note_id = arg_i64(args, "note_id")
+        note_id = note_arg(args)
         fetch(note_id)
         attachments = @attachments.list(note_id)
 
@@ -63,9 +63,9 @@ module Burl
       # threshold it stats the file and records the path without ever
       # reading it, which is the whole point of that tier.
       private def attachment_add(args : JSON::Any) : String
-        note_id = arg_i64(args, "note_id")
+        note_id = note_arg(args)
         fetch(note_id)
-        path = arg_s(args, "path")
+        path = path_arg(args)
         mime = arg_s?(args, "mime")
         threshold = arg_i32?(args, "link_threshold_mb") || DEFAULT_LINK_THRESHOLD_MB
 

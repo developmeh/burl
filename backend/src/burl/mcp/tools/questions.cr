@@ -76,7 +76,7 @@ module Burl
       end
 
       private def question_answers(args : JSON::Any) : String
-        note_id = arg_i64(args, "note_id")
+        note_id = note_arg(args)
         note = fetch(note_id)
         # A question is markdown grammar: in any other format the same
         # characters mean something else (a todo.txt line, plain text),

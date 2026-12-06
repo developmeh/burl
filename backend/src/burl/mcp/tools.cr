@@ -45,6 +45,7 @@ require "./tools/vocabulary"
 require "./tools/note_read"
 require "./help_topics"
 require "./tools/writes"
+require "./tools/note_args"
 require "./tools/attachments"
 require "./tools/recipe_run"
 require "./tools/tasks"
@@ -1557,8 +1558,7 @@ module Burl
                        "whichever database it was exported from.",
           input_schema: <<-JSON
             {"type":"object",
-             "properties":{"note_id":{"type":"integer","description":"Note whose attachments to list"}},
-             "required":["note_id"]}
+             "properties":{"note_id":{"type":"integer","description":"Note whose attachments to list (or id)"},"id":{}}}
             JSON
         ),
         Definition.new(
@@ -1576,12 +1576,11 @@ module Burl
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
-               "note_id":{"type":"integer","description":"Note to attach the file to"},
-               "path":{"type":"string","description":"Path to the file, on the machine holding the database"},
+               "note_id":{"type":"integer","description":"Note to attach the file to (or id)"},"id":{},
+               "path":{"type":"string","description":"Path to the file, on the machine holding the database (or file_path)"},"file_path":{},
                "filename":{"type":"string","description":"Name to store it under; defaults to the file's own basename"},
                "mime":{"type":"string","description":"Mime type, e.g. image/png; omit if unknown"},
-               "link_threshold_mb":{"type":"integer","description":"Files larger than this many MiB are linked instead of copied in; 1-64, default 50"}},
-             "required":["note_id","path"]}
+               "link_threshold_mb":{"type":"integer","description":"Files larger than this many MiB are linked instead of copied in; 1-64, default 50"}}}
             JSON
         ),
         Definition.new(
@@ -2147,8 +2146,7 @@ module Burl
                        "burl_help topic \"tool-details\" has the rest.",
           input_schema: <<-JSON
             {"type":"object",
-             "properties":{"note_id":{"type":"integer","description":"Note whose questions to read"}},
-             "required":["note_id"]}
+             "properties":{"note_id":{"type":"integer","description":"Note whose questions to read (or id)"},"id":{}}}
             JSON
         ),
         # Plan 1303, slice 2: closing a question nobody will answer.
