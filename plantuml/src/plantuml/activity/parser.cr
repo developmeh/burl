@@ -106,8 +106,11 @@ module PlantUML::Activity
   class Graph
     getter nodes : Array(Node)
     getter diagram : Diagram
+    # The preprocessor's warnings, then the lines' in source order, each
+    # once (S14; `Diagram#warnings`).
+    getter warnings : Array(Array(String))
 
-    def initialize(@nodes, @diagram)
+    def initialize(@nodes, @diagram, @warnings = [] of Array(String))
     end
   end
 
@@ -136,6 +139,9 @@ module PlantUML::Activity
     SWITCH       = /\Aswitch#{WS}*#{LABEL}#{WS}*#{STEREO}#{WS}*\z/i
     CASE         = /\Acase#{WS}*#{LABEL}#{WS}*\z/i
     ENDSWITCH    = /\Aend#{WS}*switch\z/i
+    # `#c:` before an instruction (S14; `ColorParser.COLOR_REGEXP`, then
+    # its `:`), and the rest of the line.
+    PREFIX = /\A(#\w+[-\\|\/]?\w+):(.*)\z/
     # The first word of a line this subset refuses, named (S9).
     KEYWORDS = %w(while endwhile repeat backward break switch case endswitch fork split end merge partition
       group package rectangle card note floating detach kill goto label skinparam title legend header footer caption)
@@ -148,12 +154,13 @@ module PlantUML::Activity
     @open = [] of Node
     @link : String? = nil
     @arrow_label : String? = nil
+    @line_warnings = [] of Array(String)
 
     def graph : Graph
       @stack = [@root]
       d = parse
       @open.each { |o| gap(o.line_number, "", unclosed(o)) }
-      Graph.new(@root, d)
+      Graph.new(@root, d, (d.warnings + @line_warnings).uniq)
     end
 
     # The frame as the sequence parser reads it, less its "empty diagram"
@@ -190,6 +197,8 @@ module PlantUML::Activity
         gap(number, raw, "!pragma #{m[1]}")
       when text.starts_with?('!')
         preprocessor(number, raw, text)
+      when m = PREFIX.match(text)
+        return prefixed(m, raw, number, lines, index)
       when text.starts_with?(':')
         return action(text, raw, number, lines, index)
       when m = LIST.match(text)
@@ -240,6 +249,29 @@ module PlantUML::Activity
         end
       end
       index
+    end
+
+    # `#c:` before an instruction (S14): the colour is ignored, as 1.2026.10
+    # ignores it, and the line adds the warning its command adds. The rest
+    # of the line is read as it would be with no prefix.
+    private def prefixed(m, raw, number, lines, index) : Int32
+      c, rest = m[1], m[2]
+      if r = REPEAT.match(rest)
+        rep = r[1]? ? "repeat :#{r[1]};" : "repeat"
+        @line_warnings << ["This syntax is deprecated and the color is ignored: write '#{rep} <<#{c}>>' instead of '#{c}:#{rep}'"]
+        return dispatch(rest, raw, number, lines, index)
+      end
+      if {IF, ELSEIF, WHILE, SWITCH}.any?(&.matches?(rest))
+        @line_warnings << ["This syntax is deprecated, you must add <<#{c}>> at the end of the line"]
+        return dispatch(rest, raw, number, lines, index)
+      end
+      @line_warnings << if rest.ends_with?(';')
+        label = rest[0...-1]
+        ["This syntax is deprecated and the color is ignored: write ':#{label}; <<#{c}>>' instead of '#{c}:#{label};'"]
+      else
+        ["This syntax is deprecated, you must add <<#{c}>> at the end of the line, after the ';'"]
+      end
+      action(":" + rest, raw, number, lines, index)
     end
 
     # `:text;`, on one line or several: the lines up to the one ending

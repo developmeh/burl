@@ -410,6 +410,7 @@ These are `formal-spec/15-activity-diagrams.md`. `spec/activity_spec.cr` draws e
 | A sequence diagram with a stray activity line stays a sequence diagram (quirk 2, Paul 2026-10-12) | The hand-over never takes a source whose message or participant comes before its first activity line | `leaves a sequence diagram with a stray activity line to the sequence parser` |
 | `while` and `repeat` loop back round their right side, a stop after `endwhile` is the loop's own way out, and `->label;` grows the gap below it (15 S10-S12) | Ported (plan 2220 N3) | `draws while and repeat with their way back round the right, and an arrow label (beta-20, beta-16, beta-17)` |
 | `switch` puts its cases side by side under the condition's hexagon and joins them at a second, empty one; a case label counts its blanks (15 S13) | Ported (plan 2220 N4) | `draws switch with its cases side by side and their labels (beta-12, switch_stereo, probe-s6, probe-s7)` |
+| A colour prefix `#c:` before an action, `if`, `elseif`, `while`, `repeat` or `switch` is read and ignored, as 1.2026.10 ignores it, and the jar's warning for each form is drawn in the warnings banner (15 S14) | Ported (plan 2220 N5) | `ignores a colour prefix and draws the jar's warning in the banner (activity_color, repeat_color, if_color, probe-c1, probe-c2)` |
 | Everything plan 2220's later slices draw (15 S9) | Refused by name, and every `!pragma` too | `refuses what N1 to N4 do not draw by name (fork, note, swimlane, pragma)` |
 
 ## Where this shard deliberately differs from the oracle

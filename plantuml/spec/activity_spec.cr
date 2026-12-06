@@ -13,6 +13,7 @@ module ActivitySpec
   PAGES = %w(beta-01 beta-02 beta-03 beta-05 beta-06 beta-44 beta-07 beta-08 beta-09 beta-63 jar-if_stereo jar-if_is_stereo beta-10 jar-elseif_stereo jar-elseif_is_stereo
     beta-16 beta-17 beta-20 beta-21 beta-22 beta-65 jar-repeat_stereo jar-while_stereo
     beta-12 jar-switch_stereo probe-s6 probe-s7
+    jar-activity-color-prefix__color_before_if jar-activity-color-prefix__color_before_switch jar-activity-color-prefix__color_before_switch_three_cases jar-activity-color-prefix__color_before_while jar-activity-color-prefix__color_inside_case jar-activity-color-prefix__color_multiline_activity jar-activity-color-prefix__color_then_action jar-activity-deprecated-color__elseif_color jar-activity-deprecated-color__elseif_is_color jar-activity-deprecated-color__if_color jar-activity-deprecated-color__if_is_color jar-activity-deprecated-color__repeat_color jar-activity-deprecated-color__repeat_label_color jar-activity-deprecated-color__switch_color jar-activity-deprecated-color__while_color jar-warnings__activity_color jar-warnings__repeat_color jar-warnings__repeat_label_color probe-c1 probe-c2
     probe-g01 probe-g02 probe-g03 probe-g04 probe-g05 probe-g06 probe-g07 probe-g08 probe-g09 probe-g10)
 
   def self.source(name : String) : String
@@ -92,7 +93,7 @@ describe "what an activity diagram refuses by name (15 S9)" do
     "|Lane|\n:a;"                                                             => "burl does not draw this yet: a swimlane in an activity diagram",
     ":a|"                                                                     => "burl does not draw this yet: an SDL shape in an activity diagram",
     "title T\n:a;"                                                            => "burl does not draw this yet: title in an activity diagram",
-    "#red:a;"                                                                 => "burl does not draw this yet: a colour before an instruction in an activity diagram",
+    "#red :a;"                                                                => "burl does not draw this yet: a colour before an instruction in an activity diagram",
     "!pragma useVerticalIf on\nif (a) then\n:b;\nelseif (c) then\n:d;\nendif" => "burl does not draw this yet: !pragma useVerticalIf in an activity diagram",
     "stop\n:a;"                                                               => "not laid out yet: an action after a stop or an end in an activity diagram (line 3)",
     ":a;\ncase (b)"                                                           => "burl does not draw this yet: a case with no switch in an activity diagram",
@@ -134,9 +135,34 @@ describe "a new-syntax activity diagram, as 1.2026.10 draws it" do
     %w(beta-12 jar-switch_stereo probe-s6 probe-s7).each { |n| same.call(n).should eq({n, nil}) }
   end
 
+  it "ignores a colour prefix and draws the jar's warning in the banner (activity_color, repeat_color, if_color, probe-c1, probe-c2)" do
+    %w(jar-warnings__activity_color jar-warnings__repeat_color jar-activity-deprecated-color__if_color probe-c1 probe-c2).each { |n| same.call(n).should eq({n, nil}) }
+  end
+
   it "refuses what N1 to N4 do not draw by name (fork, note, swimlane, pragma)" do
     ActivitySpec.refusal("@startuml\n:a;\nfork\n:b;\nend fork\n@enduml\n").should eq("burl does not draw this yet: fork in an activity diagram")
     ActivitySpec.refusal("@startuml\n|L|\n:a;\n@enduml\n").should eq("burl does not draw this yet: a swimlane in an activity diagram")
     ActivitySpec.refusal("@startuml\n!pragma useVerticalIf on\n:a;\n@enduml\n").should eq("burl does not draw this yet: !pragma useVerticalIf in an activity diagram")
+  end
+end
+
+# Each form's warning, in the jar's words (15 S14): a change to any of
+# them is a change to every page that draws it.
+describe "the colour prefix's warnings (15 S14)" do
+  {
+    "#red:X;"                                                  => ["This syntax is deprecated and the color is ignored: write ':X; <<#red>>' instead of '#red:X;'"],
+    "#red:repeat\n:A;\nrepeat while (c)"                       => ["This syntax is deprecated and the color is ignored: write 'repeat <<#red>>' instead of '#red:repeat'"],
+    "#red:repeat :R;\n:A;\nrepeat while (c)"                   => ["This syntax is deprecated and the color is ignored: write 'repeat :R; <<#red>>' instead of '#red:repeat :R;'"],
+    "#F2F2F2:first\nsecond;"                                   => ["This syntax is deprecated, you must add <<#F2F2F2>> at the end of the line, after the ';'"],
+    "#red:if (c) then\n:A;\nendif"                             => ["This syntax is deprecated, you must add <<#red>> at the end of the line"],
+    "#red:while (c)\n:A;\nendwhile"                            => ["This syntax is deprecated, you must add <<#red>> at the end of the line"],
+    "#red:switch (x)\ncase (a)\n:A;\ncase (b)\n:B;\nendswitch" => ["This syntax is deprecated, you must add <<#red>> at the end of the line"],
+    "#red:X;\n#red:X;\n#blue:Y;"                               => ["This syntax is deprecated and the color is ignored: write ':X; <<#red>>' instead of '#red:X;'",
+                                     "This syntax is deprecated and the color is ignored: write ':Y; <<#blue>>' instead of '#blue:Y;'"],
+  }.each do |body, lines|
+    it "warns for #{body.lines.first}" do
+      g = PlantUML::CLI.parsed("@startuml\n#{body}\n@enduml\n").as(PlantUML::Activity::Graph)
+      g.warnings.should eq(lines.map { |l| [l] })
+    end
   end
 end

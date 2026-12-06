@@ -1,0 +1,5 @@
+@startuml
+#red:repeat
+  :a wide action a wide action a wide action a wide action a wide action a wide action a wide action a wide action a wide action a wide action and more words to pass the banner;
+repeat while (more?)
+@enduml
