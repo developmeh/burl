@@ -285,15 +285,12 @@ module Burl
           next
         end
         merkle.move_root!("fork:#{copy_id}", base) if merkle.holds?(Merkle.bin(base))
-        original = Merkle.hex?(conn.query_one?(
-          "SELECT fork_root FROM published_copies WHERE copy_id = :id", copy_id, as: Bytes?))
+        original = Copies.fork_root_of(conn, copy_id)
         next unless original
         if original == base
-          conn.exec("UPDATE published_copies SET consumed_at = NULL, consumed_root = NULL WHERE copy_id = :id",
-            copy_id)
+          Copies.unconsume!(conn, copy_id)
         else
-          conn.exec("UPDATE published_copies SET consumed_root = :root WHERE copy_id = :id",
-            Merkle.bin(base), copy_id)
+          Copies.rewind!(conn, copy_id, base)
         end
       end
     end

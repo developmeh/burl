@@ -1234,11 +1234,7 @@ module Burl
             # home's record of being somebody else's copy (#219). An
             # unscoped update here is what let one sibling drain stamp a
             # copy's own row consumed and sever it from its publisher.
-            conn.exec(<<-SQL, Merkle.bin(source.theirs_root), copy_id)
-            UPDATE published_copies
-            SET consumed_at = #{NOW_SQL}, consumed_root = :consumed_root
-            WHERE copy_id = :copy_id AND is_copy = 0
-            SQL
+            Copies.consume!(conn, copy_id, source.theirs_root, is_copy: false)
           end
           # Links last, titles all in place first: the ordering ADR-0016
           # §6 requires of any merge-shaped write, and the same
@@ -1750,12 +1746,8 @@ module Burl
       # anyway because the two queries are asked for different reasons
       # (that one chooses a lineage, this one reads the base out of it)
       # and a gate that only holds because of its caller is not a gate.
-      db.db.query_one?(<<-SQL, copy_id) do |rs|
-        SELECT fork_root, consumed_root FROM published_copies
-        WHERE copy_id = :copy_id AND is_copy = 0
-        SQL
-        home_fork_root = Merkle.hex(rs.read(Bytes))
-        consumed_root = Merkle.hex?(rs.read(Bytes?))
+      if row = Copies.lineage(db.db, copy_id)
+        home_fork_root, consumed_root = row
       end
       unless home_fork_root
         raise NoCommonRoot.new(
@@ -1839,9 +1831,7 @@ module Burl
       if named = store.root_hash_named("fork-written:#{copy_id}")
         return named
       end
-      root = db.query_one?("SELECT fork_root FROM published_copies WHERE copy_id = :c AND is_copy = 0",
-        copy_id, as: Bytes) || return nil
-      hex = Merkle.hex(root)
+      hex = Copies.published_root(db, copy_id) || return nil
       store.object(hex) ? hex : nil
     end
 
@@ -2994,10 +2984,7 @@ module Burl
     # when `consumed_root` is still null. The two must agree, and the
     # `COALESCE` here is written to be read next to that one.
     private def self.recorded_base(conn : DB::Connection, copy_id : String) : String?
-      Merkle.hex?(conn.query_one?(<<-SQL, copy_id, as: Bytes?))
-        SELECT COALESCE(consumed_root, fork_root) FROM main.published_copies
-        WHERE copy_id = :copy_id AND is_copy = 0
-        SQL
+      Copies.recorded_base(conn, copy_id)
     end
 
     # The base for a source burl never stamped: the newest tree this
@@ -3216,11 +3203,7 @@ module Burl
           # than trusting that `.read_file` picked a row that is the
           # copy's own; the row it means is the one that made this file a
           # copy in the first place.
-          conn.exec(<<-SQL, Merkle.bin(consumed_root), copy_id)
-            UPDATE published_copies
-            SET consumed_at = #{NOW_SQL}, consumed_root = :consumed_root
-            WHERE copy_id = :copy_id AND is_copy = 1
-            SQL
+          Copies.consume!(conn, copy_id, consumed_root, is_copy: true)
           # `#347`'s `on_connection`: puts the pin inside this same
           # window rather than letting `Merkle#pin!` check out a second
           # connection and ask it for the write lock this one already

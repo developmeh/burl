@@ -66,7 +66,7 @@ module Burl
         if chosen
           recorded = recorded_base(conn, chosen)
           strange = up.claims.any? do |claim|
-            conn.query_one?("SELECT 1 FROM main.published_copies WHERE copy_id = ?", claim.copy_id, as: Int64).nil?
+            !Copies.known?(conn, claim.copy_id)
           end
           chosen = nil if recorded.nil? || strange || up.roots.none? { |r| r.hash == recorded }
         end
@@ -83,10 +83,7 @@ module Burl
     # clock first, as `.file_claims` joins them.
     private def self.claimed_lineage(conn : DB::Connection, up : SyncExchange::Up) : String?
       found = up.claims.compact_map do |claim|
-        at = conn.query_one?(<<-SQL, claim.copy_id, as: String)
-          SELECT COALESCE(consumed_at, created_at) FROM main.published_copies
-          WHERE copy_id = ? AND is_copy = 0
-          SQL
+        at = Copies.claimed_at(conn, claim.copy_id)
         at.try { |time| {time, claim.copy_id} }
       end
       found.max_of?(&.itself).try(&.[1])

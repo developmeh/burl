@@ -138,11 +138,7 @@ module Burl
     end
 
     private def self.copy_rows(db : Database) : Array(CopyRow)
-      db.db.query_all(<<-SQL, as: {String, Bytes, String?, Bytes?, String, String?})
-        SELECT copy_id, fork_root, consumed_at, consumed_root, created_at, holder
-        FROM published_copies WHERE is_copy = 1
-        SQL
-        .map { |(id, fork_root, at, consumed, created, holder)| CopyRow.new(id, Merkle.hex(fork_root), at, consumed.try { |c| Merkle.hex(c) }, created, holder) }
+      Copies.own_rows(db.db).map { |(id, root, at, consumed, created, holder)| CopyRow.new(id, root, at, consumed, created, holder) }
     end
 
     # The identity tables, with the attribution rows cut to the lines this
@@ -255,7 +251,7 @@ module Burl
       WriteTransaction.open(dest.db) do |conn|
         merkle = Merkle.new(conn)
         merkle.drop_roots_except!
-        conn.exec "DELETE FROM published_copies"
+        Copies.forget_all!(conn)
         SyncPeers.forget_all!(conn)
         Attachments.drop_all_shortcuts!(conn)
         # In the order home walked them: a list delta's base and an
@@ -270,10 +266,7 @@ module Burl
         rows = plan.carried + tree.roots
         rows.each { |row| merkle.adopt_root!(row.name, row.hash, row.kind, row.created_at) }
         tree.copies.each do |c|
-          conn.exec(<<-SQL, c.copy_id, Merkle.bin(c.fork_root), c.consumed_at, c.consumed_root.try { |h| Merkle.bin(h) }, c.created_at, c.holder)
-            INSERT INTO published_copies (copy_id, fork_root, is_copy, consumed_at, consumed_root, created_at, holder)
-            VALUES (?, ?, 1, ?, ?, ?, ?)
-            SQL
+          Copies.carry_in!(conn, c.copy_id, c.fork_root, c.consumed_at, c.consumed_root, c.created_at, c.holder)
         end
         merkle.pin!(PULLED_LIVE, tree.live)
         SyncPeers.record!(conn, PULL_PEER, PULLED_SCOPE, tree.live, rows.map(&.name) + plan.held_names)

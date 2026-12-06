@@ -200,6 +200,18 @@ What this file has recorded each sync peer holding lives in `sync_peers` and `sy
 
 `sync_peer_roots` cascades its deletes from `sync_peers`, so the explicit deletes of its rows change nothing while foreign keys are on. They stay, because they are right on a connection that has foreign keys off.
 
+### Seventh kind: copies (RECORDS-7a, RECORDS-7b)
+
+`published_copies` holds two kinds of row. Home keeps one for each copy it published (`is_copy = 0`), stamped consumed when a drain takes the copy in. A copy keeps one that makes it a copy (`is_copy = 1`). The table had no module of its own, and `Copies` (`copies.cr`) is now that module. Every method that touches a row names the side it means, as the drains already did after #219.
+
+The kind moved in two commits, both on the same module:
+- 7a covers where copies are made, forgotten and read back: `Database`, `Fork`, the phone, and a sync's claims. Eighteen statements moved.
+- 7b covers the drains, a checkout and a desk's pull. Another eighteen moved.
+
+None stay in the interface's callers. `Database.mark_as_copy` runs its statement on a raw SQLite handle, before the file is opened as a notebook, so `Copies` hands it the statement's text.
+
+One statement outside those callers stays. burl-ui's `script_serve_fork!` is a step of the frame harness, not a caller. It sets a served fork's times so the Held Forks frames draw the same way on every run.
+
 ## Out of scope
 
 - What the stable core contains, and whether it is stored in the `.burl` alongside today's tables or in tables of its own. STORE-MEASURE proposes objects, roots and the write log, under a `core_version`. That is a proposal, not a decision.

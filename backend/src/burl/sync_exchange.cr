@@ -217,9 +217,8 @@ module Burl
         end
         merkle.drop_pins!("fork:", except: pin)
         merkle.pin!(pin, live.root)
-        conn.exec "DELETE FROM published_copies WHERE is_copy = 1"
-        conn.exec "INSERT INTO published_copies (copy_id, fork_root, is_copy) VALUES (?, ?, 1)",
-          live.copy_id, Merkle.bin(live.root)
+        Copies.forget_own!(conn)
+        Copies.record!(conn, live.copy_id, live.root, is_copy: true)
       end
       retained = Checkout.revert!(db, pin, DeviceId.current) do |conn|
         match_attachments!(conn, live, bytes)
