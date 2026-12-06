@@ -2305,22 +2305,30 @@ def page_inks(frame : Float32, tex : Raylib::Texture2D, ink : Burl::UI::Theme::R
 end
 
 LAG_AGES = [1, 2, 3, 4, 5, 6, 8, 10, 15]
-lag_steps = Hash(Int32, Array(Float64)).new { |h, k| h[k] = [] of Float64 }
-12.times do |s|
-  # `frame` is what the bench's grounds take time from (`pinned_time`,
-  # frame / 60); a frame at Animation fps 15 is 4 of those.
-  base = 60f32 * 60f32 * s + 37f32
-  start = page_inks(base, white, ink_body, ink_fill)
-  LAG_AGES.each do |age|
-    later = page_inks(base + 4f32 * age, white, ink_body, ink_fill)
-    start.zip(later) { |a, b| lag_steps[age] << delta_e(a, b) }
+# Body ink (80 gray) mostly keeps 4.5:1 on cloud-meadow's light sky and
+# never moves, which says nothing about lag; a muted ink (150 gray) is
+# lifted on most lines, so its steps are the ones to read.
+{ {"body 80", ink_body}, {"muted 150", Burl::UI::Theme::RGB.new(150, 150, 150)} }.each do |(ink_name, ink)|
+  lag_steps = Hash(Int32, Array(Float64)).new { |h, k| h[k] = [] of Float64 }
+  adapted = 0
+  12.times do |s|
+    # `frame` is what the bench's grounds take time from (`pinned_time`,
+    # frame / 60); a frame at Animation fps 15 is 4 of those.
+    base = 60f32 * 60f32 * s + 37f32
+    start = page_inks(base, white, ink, ink_fill)
+    adapted += start.count { |c| c != ink }
+    LAG_AGES.each do |age|
+      later = page_inks(base + 4f32 * age, white, ink, ink_fill)
+      start.zip(later) { |a, b| lag_steps[age] << delta_e(a, b) }
+    end
   end
-end
-puts "  TEXT-ADAPT-N: page ink's step after `age` frames at 15 fps, CIE76 delta E over 12 x #{CHROME_ROWS} lines"
-puts "  %-38s %s" % ["age (frames)", "    med    p95    max"]
-LAG_AGES.each do |age|
-  xs = lag_steps[age].sort
-  puts "  %-38s %6.3f %6.3f %6.3f" % [age.to_s, xs[xs.size // 2], xs[(xs.size * 95) // 100], xs.last]
+  puts "  TEXT-ADAPT-N: #{ink_name} ink's step after `age` frames at 15 fps, CIE76 delta E, " \
+       "#{adapted} of #{12 * CHROME_ROWS} lines changed color"
+  puts "  %-38s %s" % ["age (frames)", "    med    p95    max"]
+  LAG_AGES.each do |age|
+    xs = lag_steps[age].sort
+    puts "  %-38s %6.3f %6.3f %6.3f" % [age.to_s, xs[xs.size // 2], xs[(xs.size * 95) // 100], xs.last]
+  end
 end
 puts
 
