@@ -255,7 +255,8 @@ module Burl
       WriteTransaction.open(dest.db) do |conn|
         merkle = Merkle.new(conn)
         merkle.drop_roots_except!
-        {"published_copies", "sync_peer_roots", "sync_peers"}.each { |t| conn.exec "DELETE FROM #{t}" }
+        conn.exec "DELETE FROM published_copies"
+        SyncPeers.forget_all!(conn)
         Attachments.drop_all_shortcuts!(conn)
         # In the order home walked them: a list delta's base and an
         # object's children always come earlier, or are in the snapshot.
@@ -275,11 +276,7 @@ module Burl
             SQL
         end
         merkle.pin!(PULLED_LIVE, tree.live)
-        conn.exec "INSERT INTO sync_peers (peer, scope, sync_id, synced_at) VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
-          PULL_PEER, PULLED_SCOPE, tree.live
-        (rows.map(&.name) + plan.held_names).each do |name|
-          conn.exec "INSERT OR IGNORE INTO sync_peer_roots (peer, scope, root_name) VALUES (?, ?, ?)", PULL_PEER, PULLED_SCOPE, name
-        end
+        SyncPeers.record!(conn, PULL_PEER, PULLED_SCOPE, tree.live, rows.map(&.name) + plan.held_names)
       end
     end
 
@@ -320,8 +317,7 @@ module Burl
     def self.keep_pulled!(db : Database, copy : String) : Int32
       theirs = Database.open_reader(copy, query_only: false, checkpoint_on_close: false, read_only: true)
       begin
-        marked = theirs.db.query_one?("SELECT 1 FROM sync_peers WHERE peer = ? AND scope = ?", PULL_PEER, PULLED_SCOPE, as: Int64)
-        return 0 unless marked
+        return 0 unless SyncPeers.holds?(theirs.db, PULL_PEER, PULLED_SCOPE)
         names = recorded_roots(theirs, PULL_PEER, PULLED_SCOPE)
         rows = theirs.merkle.roots.select { |r| HISTORY_KINDS.includes?(r.kind) && names.includes?(r.name) }
         added = 0
@@ -331,14 +327,7 @@ module Burl
             copy_held!(merkle, theirs.merkle, row.hash)
             added += 1 if merkle.adopt_root!(row.name, row.hash, row.kind, row.created_at)
           end
-          conn.exec(<<-SQL, PULL_PEER, TREE_SCOPE, theirs.merkle.root_hash)
-            INSERT INTO sync_peers (peer, scope, sync_id, synced_at)
-            VALUES (:peer, :scope, :sync_id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-            ON CONFLICT (peer, scope) DO UPDATE SET sync_id = excluded.sync_id, synced_at = excluded.synced_at
-            SQL
-          names.each do |name|
-            conn.exec "INSERT OR IGNORE INTO sync_peer_roots (peer, scope, root_name) VALUES (?, ?, ?)", PULL_PEER, TREE_SCOPE, name # rule:recordheld
-          end
+          SyncPeers.record!(conn, PULL_PEER, TREE_SCOPE, theirs.merkle.root_hash, names) # rule:recordheld
         end
         added
       ensure

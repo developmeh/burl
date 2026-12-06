@@ -238,16 +238,7 @@ module Burl
     # them, never before.
     def self.record!(db : Database, peer : String, scope : String, sync_id : String,
                      names : Enumerable(String)) : Nil
-      WriteTransaction.open(db.db) do |conn|
-        conn.exec(<<-SQL, peer, scope, sync_id)
-          INSERT INTO sync_peers (peer, scope, sync_id, synced_at)
-          VALUES (:peer, :scope, :sync_id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-          ON CONFLICT (peer, scope) DO UPDATE SET sync_id = excluded.sync_id, synced_at = excluded.synced_at
-          SQL
-        names.each do |name|
-          conn.exec "INSERT OR IGNORE INTO sync_peer_roots (peer, scope, root_name) VALUES (?, ?, ?)", peer, scope, name
-        end
-      end
+      WriteTransaction.open(db.db) { |conn| SyncPeers.record!(conn, peer, scope, sync_id, names) }
     end
 
     # Where a sent payload's root names wait until the peer says it applied
@@ -258,8 +249,7 @@ module Burl
 
     def self.pending!(db : Database, peer : String, scope : String, sync_id : String,
                       names : Enumerable(String)) : Nil
-      db.db.exec "DELETE FROM sync_peer_roots WHERE peer = ? AND scope LIKE ?", peer, "#{PENDING}%:#{scope}"
-      db.db.exec "DELETE FROM sync_peers WHERE peer = ? AND scope LIKE ?", peer, "#{PENDING}%:#{scope}"
+      SyncPeers.forget_like!(db.db, peer, "#{PENDING}%:#{scope}")
       record!(db, peer, "#{PENDING}#{sync_id}:#{scope}", sync_id, names)
     end
 
@@ -267,17 +257,15 @@ module Burl
     # peer's record. False when no such send is waiting.
     def self.confirm!(db : Database, peer : String, scope : String, sync_id : String) : Bool
       pending = "#{PENDING}#{sync_id}:#{scope}"
-      return false unless db.db.query_one?("SELECT 1 FROM sync_peers WHERE peer = ? AND scope = ?", peer, pending, as: Int64)
+      return false unless SyncPeers.holds?(db.db, peer, pending)
       record!(db, peer, scope, sync_id, recorded_roots(db, peer, pending))
-      db.db.exec "DELETE FROM sync_peer_roots WHERE peer = ? AND scope = ?", peer, pending
-      db.db.exec "DELETE FROM sync_peers WHERE peer = ? AND scope = ?", peer, pending
+      SyncPeers.forget!(db.db, peer, pending)
       true
     end
 
     # The root names `db` has recorded `peer` holding for `scope`.
     def self.recorded_roots(db : Database, peer : String, scope : String) : Set(String)
-      db.db.query_all("SELECT root_name FROM sync_peer_roots WHERE peer = ? AND scope = ?",
-        peer, scope, as: String).to_set
+      SyncPeers.roots(db.db, peer, scope)
     end
 
     # A fork's notes, by stable id, with their times, view and attachments.

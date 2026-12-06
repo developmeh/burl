@@ -192,6 +192,14 @@ All twelve statements moved, from `fork.cr`, `fork_fresh.cr`, `phone_engine.cr`,
 
 The baseline spec found a blind spot in `DrainCanon`. It drops every column it takes for a clock, so `retired_at` never reaches a digest, and neither does whether a remark is retired. `spec/remarks_by_verbs_spec.cr` therefore answers each remark's retired state, and whether it carries home's time, separately.
 
+CANON-NULLS has since closed that blind spot for every fixture. `DrainCanon` now writes a clock column as `<time>` when it is set and `<null>` when it is not, and every by-verbs fixture was re-recorded on RECORDS-5's head.
+
+### Sixth kind: peers (RECORDS-6)
+
+What this file has recorded each sync peer holding lives in `sync_peers` and `sync_peer_roots`. The two tables had no module of their own. `SyncPeers` (`sync_peers.cr`) is now that module, with `record!`, `holds?`, `roots`, `forget!`, `forget_like!` and `forget_all!`. All thirteen statements in `sync_exchange.cr` and `sync_tree.cr` moved onto it, along with the `DELETE` that `SyncExchange.fill!` built from a list of table names. None stay.
+
+`sync_peer_roots` cascades its deletes from `sync_peers`, so the explicit deletes of its rows change nothing while foreign keys are on. They stay, because they are right on a connection that has foreign keys off.
+
 ## Out of scope
 
 - What the stable core contains, and whether it is stored in the `.burl` alongside today's tables or in tables of its own. STORE-MEASURE proposes objects, roots and the write log, under a `core_version`. That is a proposal, not a decision.
