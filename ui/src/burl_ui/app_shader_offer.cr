@@ -566,6 +566,22 @@ module Burl
         warm_shader_cache!
       end
 
+      # Records that burl died drawing shader `name` in this file, as
+      # `FirstDraw.recover!` does at start, and asks again; false when the
+      # file holds no such shader. The `shader-stopped:` script step's.
+      def stop_shader!(name : String) : Bool
+        return false unless verdict = @shader_verdicts[name]?
+        @shader_trust.stop!(shader_trust_key, verdict.hash)
+        begin
+          @shader_trust.save(@shader_trust_path)
+        rescue ex : File::Error | IO::Error
+          STDERR.puts "burl: could not record a stopped shader for #{@db.path} (#{ex.message})"
+        end
+        @shader_offer_dismissed = false
+        decide_shaders!
+        true
+      end
+
       # --- the first-draw mark (item 4 A) --------------------------------
 
       # Called with each file shader's program as a draw asks for it: the

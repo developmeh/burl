@@ -179,6 +179,15 @@ describe "Burl::ShaderWrites (plan 411, REVIEW 2247, SHADER-TRUST)" do
         Burl::Identity::Trust.record!(db.db, lenovo, bot.fingerprint, "guidance")
         ss_how(db, FIRE).should be_nil
         Burl::ShaderWrites.writer_name(db.db, FIRE).should eq("burl-coordinator (lenovo)")
+        # The dialog refuses to trust an alias at trusted, but a record that
+        # says so, validly signed by lenovo, can arrive another way. The
+        # alias still does not count (`rule:shaderalias`).
+        notebook = Burl::Identity::Link.notebook_of(db.db).not_nil!
+        statement = Burl::Identity::Trust.statement(notebook, lenovo.fingerprint, bot.fingerprint, "trusted", 2_i64)
+        db.db.exec "INSERT INTO trust_records (signer_fingerprint, subject_fingerprint, level, counter, signature) " \
+                   "VALUES (?, ?, 'trusted', 2, ?)", lenovo.fingerprint, bot.fingerprint, lenovo.sign(statement)
+        Burl::Identity::Trust.level_of(db.db, bot.fingerprint, lenovo.fingerprint).should eq("trusted")
+        ss_how(db, FIRE).should be_nil
       end
     end
   end

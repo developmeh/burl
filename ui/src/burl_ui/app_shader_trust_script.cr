@@ -21,11 +21,7 @@ module Burl
           person, _, shader = arg.partition(':')
           script_sign_shader!(person, shader)
         when "shader-stopped"
-          verdict = @shader_verdicts[arg]? || raise "shader-stopped: no shader #{arg}"
-          @shader_trust.stop!(shader_trust_key, verdict.hash)
-          @shader_trust.save(@shader_trust_path)
-          @shader_offer_dismissed = false
-          decide_shaders!
+          stop_shader!(arg) || raise "shader-stopped: no shader #{arg}"
         else
           return false
         end
