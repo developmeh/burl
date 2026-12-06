@@ -116,6 +116,7 @@ burl-route-parity	repo
 burl-route-wake-parity	repo
 burl-box-spec-narrowing	repo
 burl-box-spec-tree	repo
+burl-box-run-route	repo
 burl-box-list-src	repo
 burl-box-needs	repo
 burl-box-store	repo

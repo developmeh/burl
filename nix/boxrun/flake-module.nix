@@ -246,23 +246,40 @@
         { nativeBuildInputs = [ pkgs.bash pkgs.git pkgs.coreutils pkgs.gnugrep pkgs.gnused ]; }
         ''
           rc=0
-          bash ${./box-spec-tree-spec.sh} ${./box-run.sh} > $TMPDIR/spec.log 2>&1 || rc=$?
+          bash ${./box-spec-tree-spec.sh} ${./box-run.sh} ${./box-fetch.sh} > $TMPDIR/spec.log 2>&1 || rc=$?
           cat $TMPDIR/spec.log
           [ "$rc" = 0 ] || exit 1
           grep -q '^6 ok, 0 not ok$' $TMPDIR/spec.log
           touch $out
         '';
 
+      # `just box-judge`, `box-control` and `box-spec` build where burl-route
+      # routes a boxbuild, the desktop or the AWS box, not only when
+      # ~/.ssh/buildbox.addr exists; with no route a spec is built here and
+      # the rest are refused (plan 281 BOXRUN-DESK). box-run-route-spec.sh
+      # stubs nix, the router, the build-slot wrapper and ssh, so it builds
+      # nothing and asks no builder.
+      checks.burl-box-run-route = pkgs.runCommand "burl-box-run-route"
+        { nativeBuildInputs = [ pkgs.bash pkgs.git pkgs.coreutils pkgs.gnugrep pkgs.gnused pkgs.findutils ]; }
+        ''
+          rc=0
+          bash ${./box-run-route-spec.sh} ${./box-run.sh} ${./box-fetch.sh} > $TMPDIR/spec.log 2>&1 || rc=$?
+          cat $TMPDIR/spec.log
+          [ "$rc" = 0 ] || exit 1
+          grep -q '^9 ok, 0 not ok$' $TMPDIR/spec.log
+          touch $out
+        '';
+
       # `just box-judge` and `just box-oracle-cmp` refuse a LIST entry
       # outside SRC however it is written, `../x.puml` included, and pass
       # the rest on relative to SRC (plan 281 BOXJAVA, leftover 2).
-      # box-list-src-spec.sh stubs `nix` and `ssh`, so it builds nothing
-      # and asks no box.
+      # box-list-src-spec.sh stubs `nix`, the router and the build-slot
+      # wrapper, so it builds nothing and asks no box.
       checks.burl-box-list-src = pkgs.runCommand "burl-box-list-src"
         { nativeBuildInputs = [ pkgs.bash pkgs.git pkgs.coreutils pkgs.gnugrep pkgs.gnused ]; }
         ''
           rc=0
-          bash ${./box-list-src-spec.sh} ${./box-run.sh} > $TMPDIR/spec.log 2>&1 || rc=$?
+          bash ${./box-list-src-spec.sh} ${./box-run.sh} ${./box-fetch.sh} > $TMPDIR/spec.log 2>&1 || rc=$?
           cat $TMPDIR/spec.log
           [ "$rc" = 0 ] || exit 1
           grep -q '^8 ok, 0 not ok$' $TMPDIR/spec.log

@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# box-spec-tree-spec.sh BOX_RUN_SH: `just box-spec TREE FILE...` takes TREE
+# box-spec-tree-spec.sh BOX_RUN_SH BOX_FETCH_SH: `just box-spec TREE FILE...` takes TREE
 # as a commit of this repository, a worktree of it, or a separate clone,
 # and checks each FILE in TREE's own repository before anything builds
 # (plan 281, burl-a8: a separate clone's commit was refused as "not a file
 # of" it, the check having read box-run.sh's repository).
 #
-# Nothing is built and no builder is asked: `nix` is a stub that answers
-# "no builders" and records the build it was asked for, and HOME is a
-# scratch directory, so neither ~/.ssh/buildbox.addr nor heavyslot exist.
+# Nothing is built and no builder is asked: `nix` is a stub that records
+# the build it was asked for, and HOME is a scratch directory, so neither
+# burl-route nor heavyslot exists and the spec run is built here.
 set -uo pipefail
-box_run=$1
+box_run=$1 fetch=$2
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 export HOME=$T/home
@@ -23,6 +23,7 @@ git config --global protocol.file.allow always
 repo=$T/repo
 mkdir -p "$repo/nix/boxrun" "$repo/backend/spec"
 cp "$box_run" "$repo/nix/boxrun/box-run.sh"
+cp "$fetch" "$repo/nix/boxrun/box-fetch.sh"
 echo 'it "x" { }' > "$repo/backend/spec/base_spec.cr"
 git -C "$repo" init -q && git -C "$repo" add -A && git -C "$repo" commit -qm base
 git clone -q "$repo" "$T/clone"
