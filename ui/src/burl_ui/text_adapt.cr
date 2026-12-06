@@ -144,6 +144,37 @@ module Burl
       private def self.ratio(a : Float64, b : Float64) : Float64
         ({a, b}.max + 0.05) / ({a, b}.min + 0.05)
       end
+
+      # An animated ground is read back once in this many frames that draw
+      # it (plan 1857 TEXT-ADAPT-N). Reading back waits for the GPU, and
+      # the text's color can trail the ground by this many frames less one.
+      ANIMATED_MEASURE_EVERY = 4
+
+      # When `App#measure_grounds!` reads a ground back. A ground is
+      # measured the first frame it draws and whenever its key (its
+      # shader, rectangle and source) changes; an animated one also once
+      # in every `every` frames that draw it, a still one never again.
+      class MeasureSchedule
+        @measured_key = {} of String => String
+        # Frames that drew the region since it was last measured.
+        @drawn_since = {} of String => Int32
+
+        def initialize(@every : Int32 = ANIMATED_MEASURE_EVERY)
+        end
+
+        # A frame drew `region`'s ground: whether to measure it now.
+        def frame_drawn?(region : String, key : String, animated : Bool) : Bool
+          return true unless @measured_key[region]? == key
+          drawn = @drawn_since[region] = @drawn_since.fetch(region, 0) + 1
+          animated && drawn >= @every
+        end
+
+        # `region` was measured from `key`.
+        def measured!(region : String, key : String) : Nil
+          @measured_key[region] = key
+          @drawn_since[region] = 0
+        end
+      end
     end
   end
 end
