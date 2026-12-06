@@ -148,7 +148,15 @@ module Burl
       # An animated ground is read back once in this many frames that draw
       # it (plan 1857 TEXT-ADAPT-N). Reading back waits for the GPU, and
       # the text's color can trail the ground by this many frames less one.
-      ANIMATED_MEASURE_EVERY = 4
+      #
+      # 15 is once a second at Animation fps 15. The shader bench's lag
+      # table measured how far the page's ink moves on cloud-meadow, the
+      # one animated ground shipped: at most 0.38 CIE76 delta E after 15
+      # frames and 1.15 after 120, where about 2.3 is the least a person
+      # sees. So no N tested shows. The lag is held to a second anyway:
+      # a ground someone writes can move faster than cloud-meadow, and
+      # past 15 the read-back left to save is under a millisecond a second.
+      ANIMATED_MEASURE_EVERY = 15
 
       # When `App#measure_grounds!` reads a ground back. A ground is
       # measured the first frame it draws and whenever its key (its
