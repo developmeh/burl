@@ -112,6 +112,11 @@ type Builder struct {
 	// again, waking the waiting builder at the first answer but "free".
 	WatchPoll int `toml:"watch_poll"`
 
+	// A remote builder's last buildbox.stat, as the fleet pane's kwike
+	// reader keeps it (stat.json): its memory and load for burl-route's
+	// spans (ADR-0068 §2), read without asking the machine. Optional.
+	StatFile string `toml:"stat_file"`
+
 	// The local builder's check pool (one whole `just check` at a time).
 	CheckPool  string `toml:"check_pool"`
 	CheckSlots int    `toml:"check_slots"`

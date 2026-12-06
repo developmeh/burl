@@ -36,6 +36,7 @@ import (
 	"burl/builders/internal/config"
 	"burl/builders/internal/reserve"
 	"burl/builders/internal/route"
+	"burl/builders/internal/telemetry"
 )
 
 // World is everything a run touches, each replaceable for a test.
@@ -77,6 +78,17 @@ type World struct {
 	// in its message (BURL_BOX_REPO).
 	BoxRepo string
 
+	// Trace is this run's spans (ADR-0068), or nil for tracing off. Ship
+	// hands the finished trace to the exporter; Machine reads a builder's
+	// memory and load, SlotsHeld counts the lock files held, and MaxRSS is
+	// the local peak RSS of the command, in KiB. Any may be nil.
+	Trace     *telemetry.Trace
+	Ship      func(*telemetry.Trace)
+	Machine   func(config.Builder) telemetry.MachineStat
+	SlotsHeld func(paths []string) int
+	MaxRSS    func() int64
+	t         tel
+
 	// reservations are the builders reserved when the run began (plan 281,
 	// BOXONLY); while there are any, a box run pins its store.
 	reservations []reserve.Reservation
@@ -88,8 +100,8 @@ func (w *World) say(format string, a ...any) {
 
 func (w *World) slot(name string) string { return filepath.Join(w.Cfg.SlotDir, name) }
 
-// Run is one run. Its return is the process's exit status.
-func (w *World) Run() int {
+// run is Run without its spans.
+func (w *World) run() int {
 	if err := os.MkdirAll(w.Cfg.SlotDir, 0o755); err != nil {
 		w.say("%v", err)
 		return 2
@@ -223,6 +235,8 @@ func (w *World) local(kind string) int {
 	for i := range order {
 		order[i] = i + 1
 	}
+	cs, waitStart := w.consider(*l), w.Now()
+	var ws *telemetry.Span
 	var ck *lock
 	if kind == "check" {
 		announced := false
@@ -231,6 +245,7 @@ func (w *World) local(kind string) int {
 				ck = try(w.slot(route.LockName(l.CheckPool, c, true)))
 			}
 			if ck == nil {
+				ws = w.waitSpan(ws, *l)
 				if !announced {
 					announced = true
 					w.say("all %d check lock(s) busy, waiting. Holders:", l.CheckSlots)
@@ -259,17 +274,21 @@ func (w *World) local(kind string) int {
 			if waited > 0 {
 				w.say("waited %ds for %s", waited, name)
 			}
+			w.Trace.End(ws)
+			w.decide(cs, *l, "taken")
+			w.grant(*l, s, w.Now().Sub(waitStart))
 			keep := []*os.File{s.f}
 			if ck != nil {
 				keep = append(keep, ck.f)
 			}
-			rc := w.Exec(w.Argv, w.Environ, keep)
+			rc := w.execute(w.Argv, w.Environ, keep)
 			clear(s)
 			if ck != nil {
 				clear(ck)
 			}
 			return rc
 		}
+		ws = w.waitSpan(ws, *l)
 		if !announced {
 			announced = true
 			w.say("all %d slot(s) busy, waiting. Holders:", l.Slots)
@@ -304,6 +323,8 @@ func (w *World) boxstore() int {
 		w.say("%s", why)
 		return 2
 	}
+	cs, waitStart := w.consider(*box), w.Now()
+	var ws *telemetry.Span
 	var held *lock
 	announced := false
 	for held == nil {
@@ -311,6 +332,7 @@ func (w *World) boxstore() int {
 			held = try(w.slot(route.LockName(box.Pool, c, false)))
 		}
 		if held == nil {
+			ws = w.waitSpan(ws, *box)
 			if !announced {
 				announced = true
 				w.say("all %d box lock(s) busy (box checks and box builds share them), waiting. Holders:", box.Slots)
@@ -323,11 +345,15 @@ func (w *World) boxstore() int {
 		}
 	}
 	w.claim(held, fmt.Sprintf("check %d in %s at %s: %s", w.Pid, w.Pwd, w.date(), strings.Join(w.Argv, " ")))
+	w.Trace.End(ws)
+	w.grant(*box, held, w.Now().Sub(waitStart))
 	if !w.Answers(*box) && !w.wakeBox(*box) { // rule:runstoredown
 		w.say("the build box does not answer, and `just box up` did not bring it back (nix store ping --store ssh-ng://buildbox failed).")
+		w.decide(cs, *box, "not_answering")
 		clear(held)
 		return 2
 	}
+	w.decide(cs, *box, "taken")
 	// A reservation on the box refuses this run; one on another builder
 	// does not touch it, since the store flags keep the run on the box.
 	rs, err := reserve.Load(w.Cfg.SlotDir)
@@ -349,7 +375,7 @@ func (w *World) boxstore() int {
 	}
 	w.say("building in %s's own store (boxstore; nothing is asked of the desktop)", label(*box))
 	env := setEnv(w.Environ, "BURL_CHECK_JOBS", "0")
-	rc := w.Exec(argv, env, []*os.File{held.f})
+	rc := w.execute(argv, env, []*os.File{held.f})
 	clear(held)
 	held.f.Close()
 	return rc
@@ -384,9 +410,11 @@ func (w *World) remote(kind string) int {
 	var waiter *config.Builder
 	for _, b := range w.Cfg.Remotes() {
 		if missing(b, w.Needs) {
+			w.decide(w.consider(b), b, "missing_feature")
 			continue
 		}
 		if route.IsReserved(w.reservations, b.Name) { // rule:runreserveskip
+			w.decide(w.consider(b), b, "reserved")
 			continue
 		}
 		tried = append(tried, b)
@@ -405,7 +433,9 @@ func (w *World) remote(kind string) int {
 	var routed *config.Builder
 	for i := range tried {
 		b := tried[i]
+		cs := w.consider(b)
 		if !w.willTake(b, waiter) {
+			w.decide(cs, b, w.t.why)
 			continue
 		}
 		for c := 1; c <= b.Slots && held == nil; c++ {
@@ -413,9 +443,12 @@ func (w *World) remote(kind string) int {
 		}
 		if held == nil { // rule:runtrynowait
 			w.say("%s's %d lock(s) are busy; using %s", label(b), b.Slots, waiterLabel(waiter))
+			w.decide(cs, b, "slots_busy") // rule:telslotsbusy
 			continue
 		}
 		w.say("building on %s (nobody is logged in there)", label(b))
+		w.decide(cs, b, "taken")
+		w.grant(b, held, 0)
 		routed = &b
 		break
 	}
@@ -423,12 +456,18 @@ func (w *World) remote(kind string) int {
 		w.say("no builder took the run, and none waits for a lock")
 		return 2
 	}
+	var wcs, ws *telemetry.Span
+	if held == nil {
+		wcs = w.consider(*waiter)
+	}
+	waitStart := w.Now()
 	announced := false
 	for held == nil {
 		for c := 1; c <= waiter.Slots && held == nil; c++ {
 			held = try(w.slot(route.LockName(waiter.Pool, c, false)))
 		}
 		if held == nil {
+			ws = w.waitSpan(ws, *waiter)
 			if !announced {
 				announced = true
 				w.say("all %d box lock(s) busy (box checks and box builds share them), waiting. Holders:", waiter.Slots)
@@ -441,7 +480,12 @@ func (w *World) remote(kind string) int {
 		}
 	}
 	w.claim(held, fmt.Sprintf("check %d in %s at %s: %s", w.Pid, w.Pwd, w.date(), all))
+	w.Trace.End(ws)
+	if routed == nil {
+		w.grant(*waiter, held, w.Now().Sub(waitStart))
+	}
 	if routed == nil && !w.Answers(*waiter) && !w.wakeBox(*waiter) { // rule:runboxdown
+		w.decide(wcs, *waiter, "not_answering")
 		// The wrapper names its default answers command here even when
 		// BURL_BOX_ANSWERS replaces it; kept as it is, for parity.
 		w.say("the build box does not answer, and `just box up` did not bring it back (nix store ping --store ssh-ng://buildbox failed).")
@@ -452,6 +496,9 @@ func (w *World) remote(kind string) int {
 		}
 		clear(held)
 		return 2
+	}
+	if routed == nil {
+		w.decide(wcs, *waiter, "taken")
 	}
 	// ROUTEPIN's fail-fast: nix may hand this run's derivations to any
 	// builder in /etc/nix/machines, whatever the route says. One that is
@@ -520,6 +567,7 @@ func (w *World) remote(kind string) int {
 		return 2
 	}
 
+	w.t.root.Set("burl.route.pinned", pinned)
 	env := setEnv(w.Environ, "BURL_CHECK_JOBS", "0") // rule:runcheckjobs
 	if kind == "boxbuild" {
 		nc := lookup(env, "NIX_CONFIG")
@@ -535,7 +583,7 @@ func (w *World) remote(kind string) int {
 	if routed != nil && routed.Gate == "login" { // rule:runwatch
 		go w.watch(*routed, waiter, stop)
 	}
-	rc := w.Exec(argv, env, []*os.File{held.f})
+	rc := w.execute(argv, env, []*os.File{held.f})
 	// The lock goes as soon as the command ends, never after the watcher:
 	// a wake in flight there can take wake_timeout, and the next run on
 	// this builder must not wait for it. The watcher is not waited for;
@@ -554,9 +602,12 @@ func (w *World) remote(kind string) int {
 func (w *World) willTake(b config.Builder, waiter *config.Builder) bool {
 	other := waiterLabel(waiter)
 	if b.Gate != "login" {
+		w.t.why = "not_answering"
 		return w.Answers(b)
 	}
+	w.t.why = "no_answer"
 	if !w.Probes.Readable(b.SSHKey) { // rule:runnokey
+		w.t.why = "no_key"
 		return false
 	}
 	noanswer := w.slot(b.NoAnswerFile)
@@ -575,14 +626,17 @@ func (w *World) willTake(b config.Builder, waiter *config.Builder) bool {
 	case answer == "" && missed != 0 && age < int64(b.NoAnswerTTL): // rule:runnoanswer
 		w.say("%s was suspended and did not answer a build path within %d s after a wake %d min ago (a slow wake); not woken again for %d s; using %s", label(b), b.WakeTimeout, age/60, b.NoAnswerTTL, other)
 		answer = "noanswer-cached"
+		w.t.why = "noanswer_cached"
 	case answer == "":
 		w.say("%s does not answer; sending it a Wake-on-LAN packet", label(b))
+		woke := w.wakeSpan(b)
 		if b.Wake == "wol" {
 			if err := w.WOL(b); err != nil {
 				w.say("%v", err)
 			}
 		}
 		answer, pathOK, pathWhy = w.waitUp(b, answer)
+		woke(answer == "free" && pathOK)
 		pathChecked = answer == "free"
 		if answer == "" || (answer == "free" && !pathOK) {
 			// Nothing here clears the miss it just wrote (the free answer
@@ -601,11 +655,13 @@ func (w *World) willTake(b config.Builder, waiter *config.Builder) bool {
 			pathOK, pathWhy = w.Probes.Path(b) // rule:runpath
 		}
 		if !pathOK {
+			w.t.why = "path_fails"
 			w.say("%s is free but its build path fails (%s); using %s", label(b), pathWhy, other)
 			return false
 		}
 		return true
 	case strings.HasPrefix(answer, "busy"):
+		w.t.why = "logged_in" // rule:telloggedin
 		w.say("not using %s, someone is logged in there (%s); using %s", label(b), strings.TrimPrefix(answer, "busy "), other)
 	}
 	return false
@@ -723,6 +779,7 @@ func (w *World) wakeBoxSay(b config.Builder, say bool) bool {
 		}
 		w.Sleep(200 * time.Millisecond)
 	}
+	woke := func(bool) {}
 	if !w.Answers(b) { // rule:runboxupask
 		if say {
 			w.say("the build box does not answer; waking it (just box up, from %s)", w.BoxRepo)
@@ -735,10 +792,13 @@ func (w *World) wakeBoxSay(b config.Builder, say bool) bool {
 		// background job) would hold boxup until it ends, and each later
 		// wake would wait out its bound. box.sh starts none today; one it
 		// gains must close fd 3 (`3>&-`).
+		woke = w.wakeSpan(b)
 		_ = w.WakeCommand(b, f) // rule:runwakekeep
 	}
 	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-	return w.Answers(b)
+	ok := w.Answers(b)
+	woke(ok)
+	return ok
 }
 
 // wedged probes every remote builder but the run's own, at once, each at

@@ -54,6 +54,8 @@ wake = "aws"
 wake_timeout = 300
 wake_command = ["nix", "develop", "/home/paulscoder/repos/burl#buildbox", "-c", "bash", "/home/paulscoder/repos/burl/nix/buildbox/box.sh", "up"]
 sleep = "aws-stop"
+# Its last buildbox.stat, from the fleet pane's box-stream reader (ADR-0068).
+stat_file = "/home/paulscoder/.cache/claude-buildbox-watch/stream/stat.json"
 
 # Paul's desktop. Tried first, used only while nobody is logged in at it
 # (Paul, 2026-11-16: "I game on this too so when I am logged in don't use
@@ -88,6 +90,10 @@ noanswer_file = "desk-noanswer"
 noanswer_ttl = 600
 hold_seconds = 60
 watch_poll = 15
+# Its last buildbox.stat, as the fleet pane's kwike reader keeps it: the
+# desktop's memory and load on burl-route's spans (ADR-0068), up to 30 s
+# old, read without asking the desktop.
+stat_file = "/home/paulscoder/.cache/claude-buildbox-watch/deskbox-stream/stat.json"
 
 # This laptop: plain builds and local checks, sized for its memory.
 [[builder]]

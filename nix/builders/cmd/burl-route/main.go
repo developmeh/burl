@@ -28,6 +28,10 @@
 //	    a box slot, a wake if the box is down, no ask of any other
 //	    builder, and `--eval-store auto --store <the box>` appended
 //	    (plan 1352, BOXSTORE).
+//	burl-route export
+//	    Posts one OTLP/JSON trace from stdin, once, to the collector burl-ui's
+//	    tracing settings name (ADR-0044 §4), and exits. A traced run starts
+//	    it detached as it ends (ADR-0068); nothing else needs to.
 //	burl-route machines
 //	    The /etc/nix/machines text for the remote builders, to paste.
 //	burl-route validate
@@ -76,6 +80,11 @@ func usage() {
 func main() {
 	if len(os.Args) < 2 {
 		usage()
+	}
+	// The detached exporter a traced run starts (ADR-0068 §5). Before the
+	// builders file is read: the export needs nothing from it.
+	if os.Args[1] == "export" {
+		os.Exit(exportStdin())
 	}
 	path := config.DefaultPath()
 	cfg, err := config.Load(path)
@@ -212,6 +221,7 @@ func runOne(cfg *config.Config, argv []string) int {
 		Proc:    "/proc",
 		BoxRepo: boxRepo,
 	}
+	traced(w)
 	return w.Run()
 }
 
