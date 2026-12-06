@@ -65,6 +65,22 @@ The verdicts are a fixed vocabulary, so a query can count them:
 | `not_answering` | a gateless builder's answers check failed |
 | `missing_feature` | it lacks a feature in `BURL_NEEDS` |
 | `reserved` | it is reserved for another run |
+| `over_budget` | its reading was fresh, and one more build would leave less memory free than its floor, or its load was over its ceiling |
+
+A builder can set a budget in `builders.toml`: `mem_floor_gib`,
+`mem_per_build_gib` and `load_ceiling` (plan 281, SLOTBUDGET). Each
+`consider` span for such a builder carries `burl.route.budget`, the
+budget's own verdict: `under`, `over_mem`, `over_load`, `stale` (a reading
+60 s old or more, which skips the check) or `missing` (no reading, which
+also skips it). A builder with no budget gets `off`. Beside the verdict
+go the limits the check used, `burl.route.budget_mem_floor_bytes`,
+`burl.route.budget_mem_per_build_bytes` and
+`burl.route.budget_load_ceiling`, and the reading it compared them with,
+`burl.route.budget_mem_available_bytes`, `burl.route.budget_load1` and
+`burl.route.budget_stat_age_s`. A missing reading puts no reading
+attributes. When the builder that waits is over its budget, the run waits
+for it as it waits for a busy slot, and the `wait` span carries the same
+attributes.
 
 ### 2. Every builder considered carries what its machine looked like
 

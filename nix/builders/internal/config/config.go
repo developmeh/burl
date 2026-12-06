@@ -117,6 +117,16 @@ type Builder struct {
 	// spans (ADR-0068 §2), read without asking the machine. Optional.
 	StatFile string `toml:"stat_file"`
 
+	// The builder's memory and load budget (plan 281, SLOTBUDGET), read
+	// off stat_file just before a run takes one of its slots: a fresh
+	// reading under MemFloorGiB once MemPerBuildGiB is taken from it, or
+	// a load1 over LoadCeiling, passes the builder over as over_budget
+	// (internal/budget). Each is optional; 0 is unset. Slots stays the
+	// hard ceiling.
+	MemFloorGiB    float64 `toml:"mem_floor_gib"`
+	MemPerBuildGiB float64 `toml:"mem_per_build_gib"`
+	LoadCeiling    float64 `toml:"load_ceiling"`
+
 	// The local builder's check pool (one whole `just check` at a time).
 	CheckPool  string `toml:"check_pool"`
 	CheckSlots int    `toml:"check_slots"`
@@ -265,6 +275,20 @@ func (c *Config) Validate() error {
 		pools[b.Pool] = true
 		if b.Slots < 1 {
 			return e("slots must be at least 1")
+		}
+		for _, f := range []struct {
+			key string
+			v   float64
+		}{{"mem_floor_gib", b.MemFloorGiB}, {"mem_per_build_gib", b.MemPerBuildGiB}, {"load_ceiling", b.LoadCeiling}} {
+			if f.v < 0 {
+				return e("%s = %g, want 0 (unset) or more", f.key, f.v)
+			}
+			if f.v > 0 && b.Kind == "local" {
+				return e("%s is a remote builder's budget; a local build is held by its slots alone", f.key)
+			}
+			if f.v > 0 && b.StatFile == "" {
+				return e("%s needs a stat_file to read the machine's memory and load from", f.key)
+			}
 		}
 		if b.Kind == "local" {
 			locals++

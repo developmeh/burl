@@ -189,3 +189,10 @@ telabsent	internal/telemetry/machine.go	s/!m\.OK \|\| //
 telint64	internal/telemetry/telemetry.go	s/strconv\.FormatInt\(x, 10\)/x/
 telgate	internal/telemetry/export.go	s/gate := f\.Enabled/gate := true/
 teloff	cmd/burl-route/trace_cmd.go	s/if !s\.Enabled \{/if !s.Enabled && false {/
+# Plan 281, SLOTBUDGET: the budget gate, its freshness and its two comparisons,
+# and the waiting builder waiting while over.
+budgetgate	internal/run/run.go	s/if v\.Over\(\) \{/if false {/
+budgetstale	internal/budget/budget.go	s/case age >= Fresh:/case false:/
+budgetmem	internal/budget/budget.go	s/\) < bytes\(b\.MemFloorGiB\):/) > bytes(b.MemFloorGiB):/
+budgetload	internal/budget/budget.go	s/m\.Load1 > b\.LoadCeiling/m.Load1 < b.LoadCeiling/
+budgetwait	internal/run/run.go	s/ && !wv\.Over\(\); c\+\+/; c++/

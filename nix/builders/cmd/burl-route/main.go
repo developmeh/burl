@@ -68,6 +68,7 @@ import (
 	"burl/builders/internal/route"
 	"burl/builders/internal/run"
 	"burl/builders/internal/stall"
+	"burl/builders/internal/telemetry"
 	"burl/builders/internal/wake"
 )
 
@@ -211,6 +212,8 @@ func runOne(cfg *config.Config, argv []string) int {
 		Exec: func(argv, env []string, keep []*os.File) int {
 			return execute(argv, env, keep, time.Duration(cfg.Stall())*time.Second)
 		},
+		// The budget's reading (plan 281, SLOTBUDGET), traced or not.
+		Stat:    func(b config.Builder) telemetry.MachineStat { return telemetry.ReadStatFile(b.StatFile, time.Now()) },
 		Environ: os.Environ(),
 		Stderr:  os.Stderr,
 		Now:     time.Now,
