@@ -9373,6 +9373,9 @@ rt-settings-no-profile	settings,recipe-timer-on	4	1280x800
 # timer (external/*.recipe-timer-list): this notebook listed, and another notebook listed instead.
 rt-settings-declared	settings
 rt-settings-declared-other	settings
+# Paul's answer A on 430: Show how on each, which says in the footer where to change the list.
+rt-settings-declared-how	settings,recipe-timer-how
+rt-settings-declared-other-how	settings,recipe-timer-how
 # Plan 430 RECIPE-TIMERS T2 (REVIEW 2188 items 5 and 6): opening a notebook the timer ran recipes in while
 # burl was closed, the footer and the RUN bar; the history panel's machine column for timer runs, here and on
 # another machine; and opening one the timer could not write (its last check, external/*.recipe-timer-checks).

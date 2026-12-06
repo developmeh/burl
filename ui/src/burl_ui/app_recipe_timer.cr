@@ -54,16 +54,18 @@ module Burl
         recipe_timer_list_state[0]
       end
 
-      # Whether home-manager's services.burl-recipes set the timer: then the
-      # row says so and offers no button, since the configuration, not
-      # this row, decides which notebooks it runs.
+      # Whether the list was set outside burl (home-manager's
+      # services.burl-recipes writes it so): then that configuration, not
+      # this row, decides which notebooks the timer runs.
       def recipe_timer_declared? : Bool
         recipe_timer_list_state[1]
       end
 
       def settings_recipe_timer_message : String
         if recipe_timer_declared?
-          recipe_timer_on? ? "Set in your home-manager configuration" : "Not in your home-manager configuration"
+          # Paul on 430: most people will not use home-manager, so the row
+          # says what happens, and Show how says where to change it.
+          recipe_timer_on? ? "Recipes run when closed" : "Runs only while burl is open"
         else
           recipe_timer_on? ? "Recipes run when closed" : "Run recipes when closed"
         end
@@ -71,11 +73,17 @@ module Burl
 
       # The button names what pressing it does, as the guidance row's does.
       # None for a notebook that is not a file on disk: there is nothing
-      # for a timer to open. None when home-manager set the timer.
+      # for a timer to open. Show how when the list is set outside burl,
+      # where no press here could change it (frames rt-settings-declared*).
       def settings_recipe_timer_button : SettingsShaderButton?
         return nil unless db_on_disk?
-        return nil if recipe_timer_declared?
-        label, action = recipe_timer_on? ? {"Turn off", "recipe-timer-off"} : {"Turn on", "recipe-timer-on"}
+        label, action = if recipe_timer_declared?
+                          {"Show how", "recipe-timer-how"}
+                        elsif recipe_timer_on?
+                          {"Turn off", "recipe-timer-off"}
+                        else
+                          {"Turn on", "recipe-timer-on"}
+                        end
         row = settings_control_bounds(SETTINGS_ROW_RECIPE_TIMER)
         w = measure_text(label, MENU_FONT_SIZE) + 2 * SETTINGS_SHADER_BTN_PAD
         right = SETTINGS_PANEL_X + SETTINGS_LABEL_W + SETTINGS_CONTROL_W
@@ -105,6 +113,14 @@ module Burl
         say_refusal!("The timer is set outside burl. The guide says how to change it.")
       rescue ex : Burl::RecipeTimer::List::Unreadable | File::Error
         say_refusal!("Can't run recipes when closed: #{ex.message}")
+      end
+
+      # Show how, for a list set outside burl: where to change it, said in
+      # the footer, with the guide's *Run recipes while burl is closed*
+      # for the how (frames rt-settings-declared-how and -other-how).
+      def show_recipe_timer_how! : Nil
+        verb = recipe_timer_on? ? "remove" : "add"
+        say_status!("The timer is set outside burl. The guide says how to #{verb} this notebook.")
       end
 
       getter drawn_settings_recipe_timer_button : SettingsShaderButton? = nil

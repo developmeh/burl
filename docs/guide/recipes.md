@@ -261,7 +261,7 @@ burl-ui runs a schedule only while it is open. To run a notebook's schedules whi
 
 - **In burl.** In Settings, the row under the guidance row says *Run recipes when closed*. Press *Turn on* to add the open notebook to the list, and *Turn off* to take it off.
 - **From a terminal.** `burl-backend recipes timer on PATH` and `burl-backend recipes timer off PATH` do the same. `burl-backend recipes timer status` lists the notebooks, when the timer last looked at each, and the timer itself.
-- **In your system's configuration.** If you use home-manager, set `services.burl-recipes.enable` to true and `services.burl-recipes.notebooks` to the notebooks' paths, each starting with `/` or `~/`. home-manager then writes the list and the timer for you. Linux only. The list belongs to that configuration: Settings and `recipes timer on` and `off` leave it as it is, and you add or remove a notebook there.
+- **In your system's configuration.** If you use home-manager, set `services.burl-recipes.enable` to true and `services.burl-recipes.notebooks` to the notebooks' paths, each starting with `/` or `~/`. home-manager then writes the list and the timer for you. Linux only. The list belongs to that configuration: Settings and `recipes timer on` and `off` leave it as it is, and you add or remove a notebook there. Settings' row then says what the timer does for the open notebook, and its *Show how* button points here.
 
 On Linux the timer is a systemd user timer, and on macOS a launchd agent.
 

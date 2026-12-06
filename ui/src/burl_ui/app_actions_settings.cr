@@ -107,6 +107,8 @@ module Burl
           # `burl-backend recipes timer on|off` does.
           "recipe-timer-on"  => -> { set_recipe_timer!(true) },
           "recipe-timer-off" => -> { set_recipe_timer!(false) },
+          # RECIPE-TIMERS T4: the row's button when the list is set outside burl.
+          "recipe-timer-how" => -> { show_recipe_timer_how! },
           # Plan 409 slice 4: S1's row in "This file" turns "what changed
           # since you looked" on and off for the file, and the footer's
           # `changes` chip shows the changes view (F4a, F4b).
