@@ -496,7 +496,7 @@ module Burl
 
     # The copy id of the fork this copy is, or nil when it is not a fork.
     def held_copy_id : String?
-      @db.db.query_one?("SELECT copy_id FROM published_copies WHERE is_copy = 1 LIMIT 1", as: String)
+      Copies.own_copy_id(@db.db)
     end
 
     # One sync: send this copy home, then pull a fresh fork of `stable_id`
@@ -750,7 +750,7 @@ module Burl
     # The fork home pinned for this file, which home holds whole: what an
     # upload by diff leaves out.
     private def fork_held : Array(String)
-      @db.db.query_all("SELECT fork_root FROM published_copies WHERE is_copy = 1", as: Bytes).map { |root| Merkle.hex(root) }
+      Copies.own_roots(@db.db)
     end
 
     # Closes the copy. Calling it twice is harmless: the app closes on

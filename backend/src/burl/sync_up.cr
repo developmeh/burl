@@ -355,8 +355,7 @@ module Burl
     end
 
     private def self.claim_rows(db : Database) : Array(ClaimRow)
-      db.db.query_all("SELECT copy_id, fork_root FROM published_copies WHERE is_copy = 1 ORDER BY copy_id",
-        as: {String, Bytes}).map { |(id, root)| ClaimRow.new(id, Merkle.hex(root)) }
+      Copies.own_claims(db.db, ordered: true).map { |(id, root)| ClaimRow.new(id, root) }
     end
 
     # The sender's named roots, but not the history the diff sync brought

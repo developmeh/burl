@@ -269,12 +269,11 @@ module Burl
       end
       fork = Database.open_reader(fork_path, query_only: true, checkpoint_on_close: false, read_only: true)
       begin
-        root = fork.db.query_one?("SELECT fork_root FROM published_copies WHERE copy_id = ?", copy_id, as: Bytes)
-        raise Error.new("the fork file records no copy #{copy_id}") unless root
+        hex = Copies.fork_root_of(fork.db, copy_id)
+        raise Error.new("the fork file records no copy #{copy_id}") unless hex
         copy_store(home, fork, chunk)
-        hex = Merkle.hex(root)
         WriteTransaction.open(home.db) do |conn|
-          conn.exec("INSERT INTO published_copies (copy_id, fork_root, is_copy, holder) VALUES (?, ?, 0, ?)", copy_id, root, holder)
+          Copies.record!(conn, copy_id, hex, is_copy: false, holder: holder)
           Merkle.new(conn).pin!("fork:#{copy_id}", hex, reason)
         end
         hex
@@ -380,9 +379,7 @@ module Burl
 
         root = fork.merkle.rebuild!
         WriteTransaction.open(fork.db) do |conn|
-          conn.exec(<<-SQL, copy_id, Merkle.bin(root))
-            INSERT INTO published_copies (copy_id, fork_root, is_copy) VALUES (:copy_id, :fork_root, 1)
-            SQL
+          Copies.record!(conn, copy_id, root, is_copy: true)
           Merkle.new(conn).pin!("fork:#{copy_id}", root)
         end
         keep_only_the_fork_tree(fork)
@@ -584,9 +581,7 @@ module Burl
         merkle = Merkle.new(conn)
         objects.each { |object| merkle.adopt!(object) }
         objects.each { |object| merkle.adopt_list!(object) unless object.edges.empty? }
-        conn.exec(<<-SQL, copy_id, Merkle.bin(root), holder)
-          INSERT INTO published_copies (copy_id, fork_root, is_copy, holder) VALUES (:copy_id, :fork_root, 0, :holder)
-          SQL
+        Copies.record!(conn, copy_id, root, is_copy: false, holder: holder)
         Merkle.new(conn).pin!("fork:#{copy_id}", root, reason)
       end
     end
@@ -656,12 +651,9 @@ module Burl
     # writes nothing on a copy that has not moved (#453: a non-event is a
     # non-write).
     def self.retire!(home : Database, copy_id : String, root : String? = nil, holder : String? = nil) : Retired
-      row = home.db.query_one?(<<-SQL, copy_id, as: {Int64, Bytes, Bytes?})
-        SELECT consumed_at IS NOT NULL, fork_root, consumed_root
-        FROM published_copies WHERE copy_id = :id AND is_copy = 0
-        SQL
+      row = Copies.retire_row(home.db, copy_id)
       return Retired::Unknown if row.nil?
-      drained_flag, fork_root, consumed_root = row
+      drained, fork_root, consumed_root = row
       reason = home.merkle.root_named("fork:#{copy_id}").try(&.reason)
       return Retired::NotServed unless reason == SERVED_REASON
       # `holder` (plan 1629 LINK-1, ADR-0059 section 6): a fork with a holder
@@ -670,9 +662,8 @@ module Burl
       # build made, or a person made) keeps today's rule, so a migrated
       # file keeps every fork it holds. Asked before `NotDrained`, so a caller that
       # is not the holder learns nothing about the fork's state.
-      recorded = home.db.query_one?("SELECT holder FROM published_copies WHERE copy_id = :id AND is_copy = 0",
-        copy_id, as: String?)
-      unmoved = root == Merkle.hex(consumed_root || fork_root) # rule:retireunmoved
+      recorded = Copies.holder_of(home.db, copy_id)
+      unmoved = root == (consumed_root || fork_root) # rule:retireunmoved
       # LINK-1b: a real phone pulls its first fork by the code (holder `code`) and syncs signed from
       # then on, so its later retire of that first fork comes from its own key. It proves it holds
       # exactly that copy by the root it sends, which must be the base home recorded; a code holder
@@ -680,7 +671,7 @@ module Burl
       # by another key stays that key's, and a signed caller with no or a wrong root is refused.
       code_fork_proved = recorded == CODE_HOLDER && holder && holder != CODE_HOLDER && unmoved
       return Retired::NotYours if recorded && recorded != holder && !code_fork_proved
-      return Retired::NotDrained unless drained_flag == 1 || unmoved
+      return Retired::NotDrained unless drained || unmoved
       home.forget_copy!(copy_id) ? Retired::Forgotten : Retired::Unknown
     end
 
@@ -689,7 +680,7 @@ module Burl
     private def self.unstamp_home(home : Database, copy_id : String) : Nil
       WriteTransaction.open(home.db) do |conn|
         Merkle.new(conn).unpin!("fork:#{copy_id}")
-        conn.exec("DELETE FROM published_copies WHERE copy_id = :copy_id", copy_id)
+        Copies.forget!(conn, copy_id)
       end
     rescue ex : SQLite3::Exception
       # Swallowed for `Database#stamp_fork!`'s reason: the caller's own

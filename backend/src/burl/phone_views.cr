@@ -17,9 +17,7 @@ module Burl
     # whole file with a fresh fork, which carries a fresh row. Nil when the
     # copy is not a fork: one put on the phone by hand.
     def held : Held?
-      row = @db.db.query_one?(
-        "SELECT copy_id, created_at FROM published_copies WHERE is_copy = 1 LIMIT 1",
-        as: {String, String})
+      row = Copies.own(@db.db)
       return nil unless row
       Held.new(row[0], Time.parse_rfc3339(row[1]))
     end

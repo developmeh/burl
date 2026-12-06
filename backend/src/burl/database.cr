@@ -13,6 +13,7 @@ require "./citations"
 # copy of it here to avoid one `require` would be the wrong trade.
 require "./notes"
 require "./merkle"
+require "./copies"
 require "./write_transaction"
 require "./existing_file_connection"
 require "./main_file"
@@ -2567,9 +2568,7 @@ module Burl
       copy_id = UUID.random.hexstring
       fork_root = @merkle.root_hash
       WriteTransaction.open(@db) do |conn|
-        conn.exec(<<-SQL, copy_id, Merkle.bin(fork_root))
-          INSERT INTO published_copies (copy_id, fork_root, is_copy) VALUES (:copy_id, :fork_root, 0)
-          SQL
+        Copies.record!(conn, copy_id, fork_root, is_copy: false)
         @merkle.on_connection(conn) { @merkle.pin!("fork:#{copy_id}", fork_root) }
       end
       begin
@@ -2581,7 +2580,7 @@ module Burl
         begin
           WriteTransaction.open(@db) do |conn|
             @merkle.on_connection(conn) { @merkle.unpin!("fork:#{copy_id}") }
-            conn.exec("DELETE FROM published_copies WHERE copy_id = :copy_id", copy_id)
+            Copies.forget!(conn, copy_id)
           end
         rescue SQLite3::Exception
           # The undo was refused as well. Both rows then survive
@@ -2967,18 +2966,7 @@ module Burl
     # Every copy this database has published and not forgotten, newest
     # first. The list `#forget_copy!` is meant to be chosen from.
     def published_copies : Array(PublishedCopy)
-      rows = [] of PublishedCopy
-      @db.query(<<-SQL) do |rs|
-        SELECT copy_id, fork_root, consumed_at, created_at
-        FROM published_copies WHERE is_copy = 0
-        ORDER BY created_at DESC
-        SQL
-        rs.each do
-          rows << PublishedCopy.new(rs.read(String), Merkle.hex(rs.read(Bytes)),
-            rs.read(String?), rs.read(String))
-        end
-      end
-      rows
+      Copies.published(@db).map { |(id, root, consumed, created)| PublishedCopy.new(id, root, consumed, created) }
     end
 
     # The copy id this database carries as a fork, or nil when it is not
@@ -2989,7 +2977,7 @@ module Burl
     # only `Fork.write!` sets.
     def fork_copy_id : String?
       return nil unless FileSettings.new(@db, merkle).get("fork_of")
-      @db.query_one?("SELECT copy_id FROM published_copies WHERE is_copy = 1 LIMIT 1", as: String)
+      Copies.own_copy_id(@db)
     end
 
     # Forget a published copy: drop its fork pin and its row. Returns
@@ -3057,9 +3045,7 @@ module Burl
     # what `audit-drains` prints. Before v30 they referenced this row, and
     # the delete failed with `FOREIGN KEY constraint failed`.
     def forget_copy!(copy_id : String) : Bool
-      return false unless @db.query_one?(
-                            "SELECT 1 FROM published_copies WHERE copy_id = :copy_id AND is_copy = 0",
-                            copy_id, as: Int64)
+      return false unless Copies.published?(@db, copy_id)
       WriteTransaction.open(@db) do |conn|
         @merkle.on_connection(conn) do
           @merkle.unpin!("fork:#{copy_id}")
@@ -3067,7 +3053,7 @@ module Burl
           # Save As copy, and removing an absent name is a no-op.
           @merkle.unpin!("fork-written:#{copy_id}")
         end
-        conn.exec("DELETE FROM published_copies WHERE copy_id = :copy_id", copy_id)
+        Copies.forget!(conn, copy_id)
       end
       true
     end
@@ -3291,7 +3277,7 @@ module Burl
 
       begin
         code = LibSQLite3.exec(handle,
-          "UPDATE published_copies SET is_copy = 1 WHERE copy_id = '#{copy_id}';",
+          Copies.mark_copy_sql(copy_id),
           nil, nil, nil)
         raise SQLite3::Exception.new(handle) unless code.zero?
       rescue ex
