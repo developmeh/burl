@@ -174,14 +174,24 @@ module Burl
       # A later page's cursor, as `next` gave it: the line to resume after
       # and the version the read began from (`<line id>@<hash>`; the hash
       # is empty for a note that had none). Nil for a first page.
+      #
+      # A refusal's first sentence is what to send instead (plan 2270,
+      # MCP-SHAPES-1): agents sent line ids, line numbers, "null" and cut-off
+      # cursors (fleet-post: 36 in 29 sessions). A number is refused in the
+      # same words as a string, and so is a cursor whose hash is not hex in
+      # whole bytes (`@0` from a cut-off copy),
+      # which reached the caller as SQLite's "is not a hexstring".
       private def read_cursor(args : JSON::Any) : {String, String?}?
-        after = arg_s?(args, "after") || return nil
+        raw = args["after"]?
+        return nil if raw.nil? || raw.raw.nil?
+        after = raw.as_s? || raw.raw.to_s
         line, at, hash = after.partition('@')
-        if at.empty? || line.empty?
+        if !raw.as_s? || at.empty? || line.empty? || !hash.matches?(/\A(?:[0-9a-f]{2})*\z/)
           raise ToolFailure.new(
+            "Pass after exactly as the previous page's next gave it, unchanged, or leave it out to read from the start. " \
             "after (#{after.inspect}) is not a cursor next gave: a cursor is <line id>@<hash>, " \
             "the line to resume after and the version the read began from, so that every " \
-            "page of one read is that version. A bare line id cannot say which version its " \
+            "page of one read is that version. A line id or a line number cannot say which version its " \
             "pages came from -- read the note again from the start, and pass each page's next " \
             "back unchanged.")
         end

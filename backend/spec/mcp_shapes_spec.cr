@@ -1,0 +1,107 @@
+require "./spec_helper"
+require "../src/burl/mcp"
+
+# Plan 2270, MCP-SHAPES-1: three refusals agents met again and again
+# (fleet-post, 342 burl transcripts, 2026-10-30 to 2026-12-06), each given
+# as its first sentence the call to make instead. The inputs below are the
+# ones agents sent, from ~/.local/state/fleet-post/gl/failures.jsonl, with
+# their note and line ids replaced by this spec's.
+
+private def msh_tools(&)
+  with_test_db do |db|
+    notes = Burl::Notes.new(db.db)
+    note = notes.create(nil, "Note", body: "one\ntwo\nthree\nfour\nfive\nsix")
+    yield Burl::MCP::Tools.new(notes, db), notes, note.id
+  end
+end
+
+private def msh_refusal(tools : Burl::MCP::Tools, tool : String, args : String) : String
+  ex = expect_raises(Burl::MCP::Tools::ToolFailure) { tools.call(tool, JSON.parse(args)) }
+  ex.message.to_s
+end
+
+# The message's first sentence: up to its first full stop and space.
+private def msh_first(message : String) : String
+  message.split(". ", 2).first
+end
+
+describe "the refusals agents met most, each opening with the fix" do
+  describe "burl_note_grep without id" do
+    it "points to burl_search when no note was named, as for a notebook-wide search" do
+      msh_tools do |tools, _, _|
+        refusal = msh_refusal(tools, "burl_note_grep", %({"pattern": "v38 build plan"}))
+        msh_first(refusal).should start_with("To search the whole notebook, use burl_search")
+        refusal.should contain("needs its id")
+      end
+    end
+
+    it "says to pass the note as id when it was named note_id" do
+      msh_tools do |tools, _, id|
+        refusal = msh_refusal(tools, "burl_note_grep", %({"pattern": "sha256", "note_id": "#{id}"}))
+        msh_first(refusal).should start_with("Pass the note as id, not note_id")
+      end
+    end
+
+    it "still greps with id (the control)" do
+      msh_tools do |tools, _, id|
+        found = JSON.parse(tools.call("burl_note_grep", JSON.parse(%({"id": #{id}, "pattern": "three"}))))
+        found["hunks"].as_a.size.should eq(1)
+      end
+    end
+  end
+
+  describe "a line write with neither base nor force" do
+    it "opens burl_note_set_line's refusal with the call that gets a base, and writes nothing" do
+      msh_tools do |tools, notes, id|
+        line = notes.blocks.of(id)[1].stable_id
+        refusal = msh_refusal(tools, "burl_note_set_line", %({"id": #{id}, "stable_id": "#{line}", "text": "x"}))
+        msh_first(refusal).should eq("Pass base: the hash burl_note_read returned on its last read of this note " \
+                                     "(read it again to get one), or force: true for a blind write")
+        refusal.should contain("burl_note_set_line needs either base or force")
+        notes.find(id).not_nil!.body.should eq("one\ntwo\nthree\nfour\nfive\nsix")
+      end
+    end
+
+    it "opens burl_note_insert_lines' refusal the same way, naming the tool, and writes nothing" do
+      msh_tools do |tools, notes, id|
+        line = notes.blocks.of(id)[1].stable_id
+        refusal = msh_refusal(tools, "burl_note_insert_lines", %({"id": #{id}, "after": "#{line}", "lines": ["x"]}))
+        msh_first(refusal).should start_with("Pass base: the hash burl_note_read returned")
+        refusal.should contain("burl_note_insert_lines needs either base or force")
+        notes.find(id).not_nil!.body.should eq("one\ntwo\nthree\nfour\nfive\nsix")
+      end
+    end
+  end
+
+  describe "burl_note_read's after, given anything but next" do
+    first = "Pass after exactly as the previous page's next gave it, unchanged, or leave it out to read from the start"
+
+    it "opens with passing next unchanged, for a line id, a line number, null, a word and a cut-off cursor" do
+      msh_tools do |tools, notes, id|
+        line = notes.blocks.of(id)[2].stable_id
+        [
+          %("#{line}"),
+          %("33"),
+          %(468),
+          %("null"),
+          %("x"),
+          %("#{line}@0"),
+          %("#{line}@2efa16079bc9c2265a5e50b689d24b6f49f9f6e147eea79..."),
+        ].each do |after|
+          refusal = msh_refusal(tools, "burl_note_read", %({"id": #{id}, "limit": 3, "after": #{after}}))
+          msh_first(refusal).should eq(first)
+          refusal.should contain("is not a cursor next gave")
+        end
+      end
+    end
+
+    it "reads on with next as given (the control)" do
+      msh_tools do |tools, _, id|
+        page = JSON.parse(tools.call("burl_note_read", JSON.parse(%({"id": #{id}, "limit": 3}))))
+        cursor = page["next"].as_s
+        on = JSON.parse(tools.call("burl_note_read", JSON.parse(%({"id": #{id}, "limit": 3, "after": #{cursor.to_json}}))))
+        on["body"].as_s.should eq("four\nfive\nsix")
+      end
+    end
+  end
+end

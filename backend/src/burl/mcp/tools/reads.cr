@@ -862,7 +862,7 @@ module Burl
       # `hash` is the version these ids belong to, so a following write
       # can pass it as `base`.
       private def note_grep(args : JSON::Any) : String
-        note = fetch(arg_i64(args, "id"))
+        note = fetch(arg_i64?(args, "id") || raise ToolFailure.new(grep_without_id(args)))
         matcher = grep_matcher(args)
         context = arg_i32?(args, "context") || 2
         unless 0 <= context <= MAX_GREP_CONTEXT
@@ -880,6 +880,18 @@ module Burl
         end
         hunks, next_id = LineGrep.page(blocks, start, matches, context, MAX_PAGE_CHARS)
         grep_result(note, hash, blocks, matches.size, hunks, next_id)
+      end
+
+      # burl_note_grep's refusal with no id, whose first sentence is the call
+      # to make (plan 2270, MCP-SHAPES-1: 35 refusals in 28 sessions). Agents
+      # read it as a notebook-wide search, or named the note as note_id.
+      private def grep_without_id(args : JSON::Any) : String
+        if args["note_id"]?
+          "Pass the note as id, not note_id: burl_note_grep takes {\"id\": <note number>, \"pattern\": ...}."
+        else
+          "To search the whole notebook, use burl_search (or burl_search_query to filter); " \
+          "burl_note_grep finds lines in one note and needs its id."
+        end
       end
 
       # Plain text by default; `regex: true` compiles the pattern, and a

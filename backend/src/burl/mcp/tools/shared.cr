@@ -1020,6 +1020,18 @@ module Burl
         raise ToolFailure.new("#{key} must be 32 lowercase hex characters, as burl gave it. Nothing was restored.")
       end
 
+      # The refusal of a line write given neither base nor force (plan 2270,
+      # MCP-SHAPES-1). Its first sentence is the call to make, because
+      # fleet-post counted 107 such refusals in 30 sessions, 47 of them
+      # repeated within one session: the reason came first and the fix was
+      # read past. `ids` says what the caller read: "this line's stable_id".
+      private def base_or_force(tool : String, ids : String) : String
+        "Pass base: the hash burl_note_read returned on its last read of this note (read it again to get one), " \
+        "or force: true for a blind write. #{tool} needs either base or force: base merges this write with any " \
+        "made since the read you took #{ids} from, and force writes without one, so a line that already has " \
+        "text keeps it and yours is filed for the owner to pick."
+      end
+
       private def arg_s(args : JSON::Any, key : String) : String
         arg_s?(args, key) || raise ToolFailure.new("Missing required argument: #{key}")
       end
@@ -1762,12 +1774,7 @@ module Burl
         force = arg_b?(args, "force") || false
         if base.nil? == !force
           raise ToolFailure.new(
-            base ? "Pass exactly one of base or force, not both." : "#{tool} needs either base (the hash burl_note_read " \
-                                                                    "returned for the version you read these lines' ids from, so the " \
-                                                                    "write is merged) or force: true (no base: a line that already has text " \
-                                                                    "keeps it and yours is filed for the owner to pick). " \
-                                                                    "Read the note again with burl_note_read and send that read's hash " \
-                                                                    "as base, or pass force: true if you cannot name a version.")
+            base ? "Pass exactly one of base or force, not both." : base_or_force(tool, "these lines' ids"))
         end
 
         merge =
