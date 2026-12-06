@@ -1010,8 +1010,7 @@ module Burl
                        "different guidance rather than less of it. Say which note is " \
                        "blocked and ask the person to accept it; you cannot accept it " \
                        "yourself and no tool here can. stopped_at names the note that " \
-                       "declared the cascade stops with it, when one did. accepted_by " \
-                       "says why each level is in force: press or trust.",
+                       "declared the cascade stops with it, when one did.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
