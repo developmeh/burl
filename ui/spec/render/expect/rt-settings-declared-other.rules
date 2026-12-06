@@ -1,0 +1,6 @@
+# Plan 430 RECIPE-TIMERS T4: home-manager's services.burl-recipes is on, but
+# lists another notebook. The row says this one is not in the configuration
+# and offers no button, since the configuration decides what the timer runs.
+mode Settings
+settings_recipe_timer Not in your home-manager configuration
+settings_recipe_timer_button

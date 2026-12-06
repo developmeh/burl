@@ -32,29 +32,49 @@ module Burl
       # Whether this notebook is on this computer's list, read again only
       # when the list file changes, so an open panel does not read it every
       # frame. Keyed on the notebook's path too, for a switch of notebook.
-      @recipe_timer_listed : {String, Time?, Bool}? = nil
+      # The link's own time, not its target's: home-manager links the list
+      # from the store, where every file is dated 1970, and a switch
+      # changes the link (plan 430 RECIPE-TIMERS T4).
+      @recipe_timer_listed : {String, Time?, Bool, Bool}? = nil
 
-      def recipe_timer_on? : Bool
-        return false unless db_on_disk?
+      private def recipe_timer_list_state : {Bool, Bool}
+        return {false, false} unless db_on_disk?
         path = File.expand_path(@db.path)
-        stamp = File.info?(Burl::RecipeTimer::List.path).try(&.modification_time)
+        stamp = File.info?(Burl::RecipeTimer::List.path, follow_symlinks: false).try(&.modification_time)
         if (memo = @recipe_timer_listed) && memo[0] == path && memo[1] == stamp
-          return memo[2]
+          return {memo[2], memo[3]}
         end
         listed = (Burl::RecipeTimer::List.read.includes?(path) rescue false)
-        @recipe_timer_listed = {path, stamp, listed}
-        listed
+        declared = Burl::RecipeTimer::List.declared?
+        @recipe_timer_listed = {path, stamp, listed, declared}
+        {listed, declared}
+      end
+
+      def recipe_timer_on? : Bool
+        recipe_timer_list_state[0]
+      end
+
+      # Whether home-manager's services.burl-recipes set the timer: then the
+      # row says so and offers no button, since the configuration, not
+      # this row, decides which notebooks it runs.
+      def recipe_timer_declared? : Bool
+        recipe_timer_list_state[1]
       end
 
       def settings_recipe_timer_message : String
-        recipe_timer_on? ? "Recipes run when closed" : "Run recipes when closed"
+        if recipe_timer_declared?
+          recipe_timer_on? ? "Set in your home-manager configuration" : "Not in your home-manager configuration"
+        else
+          recipe_timer_on? ? "Recipes run when closed" : "Run recipes when closed"
+        end
       end
 
       # The button names what pressing it does, as the guidance row's does.
       # None for a notebook that is not a file on disk: there is nothing
-      # for a timer to open.
+      # for a timer to open. None when home-manager set the timer.
       def settings_recipe_timer_button : SettingsShaderButton?
         return nil unless db_on_disk?
+        return nil if recipe_timer_declared?
         label, action = recipe_timer_on? ? {"Turn off", "recipe-timer-off"} : {"Turn on", "recipe-timer-on"}
         row = settings_control_bounds(SETTINGS_ROW_RECIPE_TIMER)
         w = measure_text(label, MENU_FONT_SIZE) + 2 * SETTINGS_SHADER_BTN_PAD
@@ -79,6 +99,9 @@ module Burl
         else
           say_refusal!(refused)
         end
+      rescue ex : Burl::RecipeTimer::List::Declared
+        # The actions stay reachable from the keyboard with no button drawn.
+        say_refusal!("#{ex.message}.")
       rescue ex : Burl::RecipeTimer::List::Unreadable | File::Error
         say_refusal!("Can't run recipes when closed: #{ex.message}")
       end

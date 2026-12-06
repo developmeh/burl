@@ -19,6 +19,11 @@ module Burl
         "burl.recipes.timer.service"        => service.describe,
       }) do |span|
         Trace::Db.identify(span, path, false)
+        if List.declared?
+          span.attributes["burl.recipes.timer.installed"] = false if span.recording?
+          span.attributes["burl.recipes.timer.declared"] = true if span.recording?
+          raise List::Declared.new
+        end
         begin
           raise CannotInstall.new(chose) unless executable
           service.install!(executable, xdg_environment)
@@ -68,7 +73,14 @@ module Burl
         stdout << '\n'
       end
       stdout.puts "#{display(File.expand_path(only))} is not on this computer's list" if only && list.empty?
-      stdout.puts service.installed? ? "timer: #{service.describe}" : "timer: not installed"
+      timer = if List.declared?
+                "set in your home-manager configuration, #{service.describe}"
+              elsif service.installed?
+                service.describe
+              else
+                "not installed"
+              end
+      stdout.puts "timer: #{timer}"
       0
     end
   end
@@ -83,6 +95,10 @@ module Burl
     # burl-backend as PATH, so a timer that runs another install's burl
     # (someone with both a tarball and a nix profile) is left to that one.
     def self.remove(service : Service, only_for : String?, stdout : IO) : Int32
+      if List.declared?
+        stdout.puts "The recipe timer is set in your home-manager configuration, so it was left as it is."
+        return 0
+      end
       if only_for && service.installed? && (runs = service.program) && runs != only_for
         stdout.puts "The recipe timer runs #{runs}, not #{only_for}, so it was left as it is."
         return 0
@@ -107,7 +123,9 @@ module Burl
     # changed. Raises `CannotInstall` when the system won't take it.
     def self.repoint(service : Service, current : String?) : String?
       runs = service.installed? ? service.program : nil
-      decision = if runs.nil?
+      decision = if List.declared?
+                   "set in home-manager"
+                 elsif runs.nil?
                    "no timer installed"
                  elsif File.exists?(runs)
                    "its burl-backend is still there"

@@ -799,6 +799,14 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   if [ -n "${EXTERNAL_DIR:-}" ] && [ -f "$EXTERNAL_DIR/$name.recipe-timer" ]; then
     recipe_timer="$(cat "$EXTERNAL_DIR/$name.recipe-timer")"
   fi
+  # Plan 430 RECIPE-TIMERS T4. `external/<name>.recipe-timer-list` becomes the
+  # timer's list of notebooks (`@HOME@` as above), as `timer on` or
+  # home-manager's services.burl-recipes writes it; with `"set_by":
+  # "home-manager"` it is the declared timer.
+  if [ -n "${EXTERNAL_DIR:-}" ] && [ -f "$EXTERNAL_DIR/$name.recipe-timer-list" ]; then
+    mkdir -p "$demo_tmp/.config/burl"
+    sed "s#@HOME@#$demo_tmp#g" "$EXTERNAL_DIR/$name.recipe-timer-list" > "$demo_tmp/.config/burl/recipe-timer.json"
+  fi
   # `external/<name>.agent` (empty) is the one scenario kind that signs:
   # a throwaway ssh-agent on a socket in `$demo_tmp`, holding a key made
   # here for this run, and identity.json turned on for it. The key differs

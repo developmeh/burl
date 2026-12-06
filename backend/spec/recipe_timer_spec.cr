@@ -652,3 +652,58 @@ describe "Burl::RecipeTimer.repoint" do
     FileUtils.rm_rf(dir) if dir
   end
 end
+
+# The list as home-manager's services.burl-recipes writes it (plan 430
+# RECIPE-TIMERS T4, nix/recipes-unit/home-module.nix).
+private def declare_timer(notebooks : Array(String)) : Nil
+  path = Burl::RecipeTimer::List.path
+  Dir.mkdir_p(File.dirname(path))
+  File.write(path, {notebooks: notebooks, set_by: "home-manager"}.to_json)
+end
+
+describe "a recipe timer set in home-manager" do
+  # Predicted: with the list declared, on, off and remove change neither
+  # the list nor the units and say where the timer is set; status says so;
+  # the timer still runs the declared notebooks. The control half, the
+  # same list without set_by, is turned off as usual.
+  it "is left to home-manager by on, off, remove and re-point" do
+    with_timer_home do |service, _|
+      timer_notebook do |path|
+        declare_timer([path])
+        before = File.read(Burl::RecipeTimer::List.path)
+        Burl::RecipeTimer::List.declared?.should be_true
+        Burl::RecipeTimer::List.read.should eq([path])
+
+        on = timer_cli(["recipes", "timer", "on", path])
+        {on.status, on.stderr}.should eq({1, "burl-backend: The recipe timer is set in your home-manager configuration. Change services.burl-recipes there\n"})
+        off = timer_cli(["recipes", "timer", "off", path])
+        {off.status, off.stderr}.should eq({1, "burl-backend: The recipe timer is set in your home-manager configuration. Change services.burl-recipes there\n"})
+        removed = timer_cli(["recipes", "timer", "remove", "--only-for=/opt/burl/bin/burl-backend"])
+        {removed.status, removed.stdout}.should eq({0, "The recipe timer is set in your home-manager configuration, so it was left as it is.\n"})
+        Burl::RecipeTimer.repoint(service, "/new/bin/burl-backend").should be_nil
+        {service.installs.size, service.removes}.should eq({0, 0})
+        File.read(Burl::RecipeTimer::List.path).should eq(before)
+        timer_cli(["recipes", "timer", "status"]).stdout.lines.last.should eq(
+          "timer: set in your home-manager configuration, fake timer")
+
+        File.write(Burl::RecipeTimer::List.path, {notebooks: [path]}.to_json)
+        Burl::RecipeTimer::List.declared?.should be_false
+        timer_cli(["recipes", "timer", "off", path]).status.should eq(0)
+        File.exists?(Burl::RecipeTimer::List.path).should be_false
+      end
+    end
+  end
+
+  # Predicted: the declared list is the one `timer run` checks; the
+  # recipe due at 07:00 runs.
+  it "runs the notebooks home-manager lists" do
+    with_timer_home do |_, _|
+      timer_notebook do |path|
+        declare_timer([path])
+        run = timer_cli(["recipes", "timer", "run", "--now=2099-01-05T07:00"])
+        run.status.should eq(0)
+        Burl::RecipeTimer::Checks.read[path].outcome.should eq("ran")
+      end
+    end
+  end
+end

@@ -1,0 +1,7 @@
+# Plan 430 RECIPE-TIMERS T4 (REVIEW 2188 item 7): home-manager's
+# services.burl-recipes lists this notebook (external/rt-settings-declared.
+# recipe-timer-list, "set_by": "home-manager"). The row says where the timer
+# is set, and its button is gone.
+mode Settings
+settings_recipe_timer Set in your home-manager configuration
+settings_recipe_timer_button

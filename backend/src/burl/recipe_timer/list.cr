@@ -13,8 +13,30 @@ module Burl
     #
     # Paths are absolute, as the person spelled them, not resolved through
     # links: `timer off` with the same spelling finds them again.
+    #
+    # home-manager's `services.burl-recipes` (plan 430 RECIPE-TIMERS T4,
+    # `nix/recipes-unit/home-module.nix`) writes this file itself, read-only,
+    # with `"set_by": "home-manager"`. Then the list and the timer's units
+    # belong to that configuration: `add` and `remove` raise `Declared`, and
+    # nothing here installs, removes or re-points the timer.
     module List
-      FILE = "recipe-timer.json"
+      FILE        = "recipe-timer.json"
+      SET_BY_HOME = "home-manager"
+
+      class Declared < Exception
+        def initialize
+          super("The recipe timer is set in your home-manager configuration. " \
+                "Change services.burl-recipes there")
+        end
+      end
+
+      # Whether home-manager wrote the list (see above).
+      def self.declared? : Bool
+        return false unless File.exists?(path)
+        JSON.parse(File.read(path))["set_by"]?.try(&.as_s?) == SET_BY_HOME
+      rescue JSON::ParseException
+        false
+      end
 
       class Unreadable < Exception
         def initialize(path : String, why : String)
@@ -38,6 +60,7 @@ module Burl
 
       # Adds `notebook`; false when it was already listed.
       def self.add(notebook : String) : Bool
+        raise Declared.new if declared?
         list = read
         key = File.expand_path(notebook)
         return false if list.includes?(key)
@@ -48,6 +71,7 @@ module Burl
       # Removes `notebook`; false when it was not listed. An empty list
       # removes the file, so turning the last one off leaves nothing behind.
       def self.remove(notebook : String) : Bool
+        raise Declared.new if declared?
         list = read
         key = File.expand_path(notebook)
         return false unless list.delete(key)
