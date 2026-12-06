@@ -69,8 +69,11 @@ module Burl
       text : String,
       rich_spans : String?
 
+    # `writer` is who `#set` records the new text as written by
+    # (`GuidanceWrites`, GUIDE-SIGN): the process's writer unless a caller
+    # names another, as `Notes` does for a body. Nil records nothing.
     def initialize(@db : Merkle::Session, @device_id : String = DeviceId.current,
-                   merkle : Merkle? = nil)
+                   merkle : Merkle? = nil, @writer : Attribution::Writer? = Attribution.process)
       @merkle = merkle || Merkle.new(@db)
     end
 
@@ -195,7 +198,20 @@ module Burl
             SQL
         end
         @merkle.touch!(note_id)
+        record_writer!(conn, note_id)
       end
+    end
+
+    # Who wrote the text `#set` just saved, in the same window, so a refused
+    # signature rolls the save back. Only `#set` records: it is the one
+    # writer a person or an agent reaches. A conflict's resolution and an
+    # undo put back text somebody already wrote, and a cleared guidance
+    # has no text to sign.
+    private def record_writer!(conn : DB::Connection, note_id : Int64) : Nil
+      return unless writer = @writer
+      return unless object = object_for(note_id)
+      return unless stable_id = conn.query_one?("SELECT stable_id FROM notes WHERE id = ?", note_id, as: String)
+      GuidanceWrites.record!(conn, writer, stable_id, object.hash)
     end
 
     # Rewrite one line, keeping its identity — the edit a person makes.
@@ -299,7 +315,14 @@ module Burl
     # ------------------------------------------------------------------
 
     # One ancestor's accepted guidance, in the order it applies.
-    record Segment, note_stable_id : String, note_title : String, text : String
+    #
+    # `accepted_by` is why it is in force: "press" when this machine
+    # pressed Accept for this exact text, "trust" when a signature whose key
+    # counts here carries it (GUIDE-SIGN), in which case `signed_by` names
+    # the signer and `signed_how` why the key counts
+    # (`GuidanceWrites::HOW`).
+    record Segment, note_stable_id : String, note_title : String, text : String,
+      accepted_by : String = "press", signed_by : String? = nil, signed_how : String? = nil
 
     # Why a cascade carries no text. **Two causes, and the record keeps
     # them apart rather than collapsing them into "not available".**
@@ -396,13 +419,20 @@ module Burl
       note_stable_id : String,
       note_title : String,
       kind : BlockedKind,
-      guidance_hash : String? = nil do
+      guidance_hash : String? = nil,
+      writer : String? = nil do
       # A sentence for a person, built here so every surface says the
-      # same thing rather than each composing its own.
+      # same thing rather than each composing its own. An unaccepted text
+      # names whoever wrote it when the file records them (GUIDE-SIGN,
+      # frame mcp-m1-lane-view).
       def reason : String
         case kind
         in BlockedKind::Unaccepted
-          "this machine has not accepted #{note_title.inspect}'s guidance"
+          if name = writer
+            "#{name} changed #{note_title.inspect}'s guidance. This machine has not accepted it."
+          else
+            "this machine has not accepted #{note_title.inspect}'s guidance"
+          end
         in BlockedKind::Unreadable
           "#{note_title.inspect} carries guidance this build cannot read: its lines " \
           "are stored but the object naming them is not, so its content hash is unknown"
@@ -545,15 +575,25 @@ module Burl
           return Cascade.new([] of Segment,
             Blocked.new(note.stable_id, note.title, BlockedKind::Unreadable), stopped_at)
         end
-        unless accepted?(note.stable_id, object.hash)
+        # A press first: it is this machine's own word, and asks nothing of
+        # a key. Then a signature whose key counts here (GUIDE-SIGN).
+        signed = nil.as(GuidanceWrites::Signed?)
+        unless accepted?(note.stable_id, object.hash) ||
+               (signed = GuidanceWrites.in_force(@db, note.stable_id, object.hash))
           # **Fails closed: one unaccepted ancestor and nothing comes
           # back.** Not the levels below it, not the levels above it.
           return Cascade.new([] of Segment,
-            Blocked.new(note.stable_id, note.title, BlockedKind::Unaccepted, object.hash),
+            Blocked.new(note.stable_id, note.title, BlockedKind::Unaccepted, object.hash,
+              GuidanceWrites.writer_name(@db, note.stable_id, object.hash)),
             stopped_at)
         end
         body = accepted_text(object)
-        segments << Segment.new(note.stable_id, note.title, body) unless body.empty?
+        next if body.empty?
+        segments << if signed
+          Segment.new(note.stable_id, note.title, body, "trust", signed.name, signed.how)
+        else
+          Segment.new(note.stable_id, note.title, body)
+        end
       end
       Cascade.new(segments, nil, stopped_at)
     end

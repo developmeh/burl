@@ -174,7 +174,7 @@ module Burl
     # refusal (the root's key not in ssh-agent, a key file too wide) is
     # reported on stderr as a person's refused sign is, and raised so the
     # write rolls back.
-    private def self.alias_signer(conn : DB::Connection, store : Identity::Store, writer : Writer) : Identity::Signs?
+    def self.alias_signer(conn : DB::Connection, store : Identity::Store, writer : Writer) : Identity::Signs?
       Identity::Alias.prepare!(conn, store, file_of(conn), writer.author)
     rescue ex : Identity::SignRefused
       STDERR.puts "burl: not saved: #{ex.message}"
@@ -183,7 +183,7 @@ module Burl
 
     # The root `writer`'s write to this connection's file signs with, or
     # nil when it is not signed.
-    private def self.signing_root(conn : DB::Connection, writer : Writer) : Identity::Root?
+    def self.signing_root(conn : DB::Connection, writer : Writer) : Identity::Root?
       return nil unless SIGNED_CLIENTS.includes?(writer.client)
       if device = device_signer
         return device.root
@@ -417,7 +417,7 @@ module Burl
     # The root this machine signs this file with, or nil when it signs
     # nothing here: no identity store (burl-mcp, most specs), or none
     # chosen for this file.
-    private def self.home_root(db : DB::Database | DB::Connection) : Identity::Root?
+    def self.home_root(db : DB::Database | DB::Connection) : Identity::Root?
       return nil unless store = identity
       case db
       in DB::Connection then store.for_file(file_of(db))

@@ -86,7 +86,7 @@ module Burl
 
     # The identity tables a fork carries (`Fork.copy_identity`).
     IDENTITY_TABLES = {"identity_keys", "alias_certificates", "cross_signatures", "key_revocations",
-                       "trust_records", "line_attributions", "attribution_writes"}
+                       "trust_records", "guidance_writes", "line_attributions", "attribution_writes"}
 
     class Error < Exception
     end

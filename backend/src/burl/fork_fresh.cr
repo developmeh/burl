@@ -37,12 +37,13 @@ module Burl
 
       # The tables `copy_identity` copies whole, and the two it copies only
       # for the fork's lines. `key_revocations` joined at v38 (plan 411,
-      # F4b), and `trust_records` at v40 (REVIEW 2187), which is why the tag
+      # F4b), and `trust_records` and `guidance_writes` at v40 (REVIEW 2187), which is why the tag
       # moved each time. A row is digested by its carried columns
       # (`Migrate.carried_columns`): `line_attributions.arrival` is each
       # file's own numbering, so home's and a fresh fork's differ, and
       # digesting it would read every fork as changed.
-      IDENTITY_TABLES = {"identity_keys", "alias_certificates", "cross_signatures", "key_revocations", "trust_records"}
+      IDENTITY_TABLES = {"identity_keys", "alias_certificates", "cross_signatures", "key_revocations", "trust_records",
+                         "guidance_writes"}
 
       # Home's digest for a fresh fork of `note_id` with `choices`, or nil
       # when home could not say (guidance it cannot carry, as `Fork.write!`

@@ -1010,7 +1010,10 @@ module Burl
                        "different guidance rather than less of it. Say which note is " \
                        "blocked and ask the person to accept it; you cannot accept it " \
                        "yourself and no tool here can. stopped_at names the note that " \
-                       "declared the cascade stops with it, when one did.",
+                       "declared the cascade stops with it, when one did. Each level's " \
+                       "accepted_by says why it is in force: press (someone pressed " \
+                       "Accept on this machine) or trust (a key this machine counts " \
+                       "signed that exact text, named in signed_by).",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
@@ -1025,7 +1028,9 @@ module Burl
                        "allowed; accepting it is not. The write moves the guidance's " \
                        "content hash, so whatever this machine had accepted stops " \
                        "matching and the guidance is inert until a person accepts it " \
-                       "again -- the reply always says accepted:false for that reason. " \
+                       "again, so the reply says accepted:false and a reason naming you. " \
+                       "Only when this server signs as an agent whose guidance this " \
+                       "machine counts does it say accepted:true, accepted_by trust. " \
                        "Guidance cascades to every descendant, so writing it high in " \
                        "the tree governs a lot: say what you are adding and where.",
           input_schema: <<-JSON
