@@ -55,7 +55,7 @@ module Burl
           lines << {1, "nothing to do: it is already done", :ok}
           true
         else
-          sight.changes.each { |change| lines << {1, recipe_change_text(change), :ink} }
+          recipe_change_texts(sight.changes).each { |text| lines << {1, text, :ink} }
           false
         end
       end
@@ -67,22 +67,67 @@ module Burl
         end.to_a
       end
 
+      # A step's predicted changes, in words, one line each. A file that
+      # leaves one note and arrives at another is one move, not two
+      # renames: attachment.move predicts it as a pair (plan 430, backlog
+      # (u): it read "rename the attachment X of Inbox to" and then
+      # "rename the attachment  of Screenshots to X").
+      def recipe_change_texts(changes : Array(Burl::Verbs::Change)) : Array(String)
+        arrivals = changes.select { |c| c.field == "attachment" && c.before.nil? }
+        paired = [] of Burl::Verbs::Change
+        texts = [] of String
+        changes.each do |change|
+          next if paired.includes?(change)
+          if change.field == "attachment" && change.after.nil? &&
+             (arrival = arrivals.find { |a| a.after == change.before && !paired.includes?(a) })
+            paired << arrival
+            texts << "would move #{change.before} from #{recipe_note_title(change.note_id)} to #{recipe_note_title(arrival.note_id)}"
+          else
+            texts << recipe_change_text(change)
+          end
+        end
+        texts
+      end
+
       # One predicted change, in words.
       def recipe_change_text(change : Burl::Verbs::Change) : String
-        title = @notes.find(change.note_id).try(&.title) || "note #{change.note_id}"
+        title = recipe_note_title(change.note_id)
         case change.field
-        when "title"      then "would rename #{change.before || title} to #{change.after}"
-        when "archived"   then "would archive #{title}"
-        when "parent"     then "would move #{title} under #{recipe_parent_title(change.after)}"
-        when "attachment" then "would rename the attachment #{change.before} of #{title} to #{change.after}"
-        when "body"       then "would rewrite the body of #{title} (#{recipe_line_delta(change)})"
-        when "line"       then "would rewrite line #{(change.line || 0) + 1} of #{title}: #{change.before} -> #{change.after}"
-          # A note a verb makes, by its path under the note it is made under
-          # (RL4: it read "would change created of People", frame rl4-05).
-        when "created"            then "would create #{title} > #{change.before}"
-        when "created attachment" then "would add #{change.after} to #{title} > #{change.before}"
-        else                           "would change #{change.field} of #{title}"
+        when "title"    then "would rename #{change.before || title} to #{change.after}"
+        when "archived" then "would archive #{title}"
+        when "parent"   then "would move #{title} under #{recipe_parent_title(change.after)}"
+        when "attachment"
+          if change.before.nil?
+            "would add #{change.after} to #{title}"
+          elsif change.after.nil?
+            "would remove #{change.before} from #{title}"
+          else
+            "would rename the attachment #{change.before} of #{title} to #{change.after}"
+          end
+        when "body"                          then "would rewrite the body of #{title} (#{recipe_line_delta(change)})"
+        when "line"                          then "would rewrite line #{(change.line || 0) + 1} of #{title}: #{change.before} -> #{change.after}"
+        when "created", "created attachment" then recipe_made_text(change, title)
+        else                                      "would change #{change.field} of #{title}"
         end
+      end
+
+      private def recipe_note_title(id : Int64) : String
+        @notes.find(id).try(&.title) || "note #{id}"
+      end
+
+      # A note a verb makes, or a file it copies into one: the new note by
+      # its own title, under its parent's path, and the template note it
+      # copies (plan 430, backlog (u)). `title` is the existing note it is
+      # made under; `before` is its path of new titles from there.
+      private def recipe_made_text(change : Burl::Verbs::Change, title : String) : String
+        path = (change.before || "").split(" > ")
+        made = path.last
+        source = change.source.try { |id| recipe_note_title(id) }
+        if change.field == "created attachment"
+          return source ? "would copy #{change.after} from #{source} to #{made}" : "would add #{change.after} to #{made}"
+        end
+        under = ([title] + path[0...-1]).join(" > ")
+        source ? "would make #{made} under #{under}, a copy of #{source}" : "would make #{made} under #{under}"
       end
 
       # A parent change's `after`, in words: nil is the top level, an id
@@ -411,7 +456,7 @@ module Burl
             ran = focus.children.count { |r| !r.outcome.pending? }
             out << {"line #{focus.step.line} called #{focus.step.verb_title}, which ran #{recipe_steps_word(ran)}:", :hint}
           end
-          focus.changes.each { |c| out << {"+ #{recipe_change_text(c).sub("would ", "")}", :ok} }
+          recipe_change_texts(focus.changes).each { |text| out << {"+ #{text.sub("would ", "")}", :ok} }
           out << {"nothing to do: it was already done", :ok} if focus.changes.empty?
           recipe_returned_bindings(focus).try do |own|
             out << {"", :ink}

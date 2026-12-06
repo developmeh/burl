@@ -148,9 +148,9 @@ module Burl
         end
         changes = [] of Change
         planned.each do |p|
-          changes << Change.new(parent, "created", p.path.join(" > "), p.body)
+          changes << Change.new(parent, "created", p.path.join(" > "), p.body, source: p.source)
           notes.attachments.list(p.source).each do |a|
-            changes << Change.new(parent, "created attachment", p.path.join(" > "), a.filename)
+            changes << Change.new(parent, "created attachment", p.path.join(" > "), a.filename, source: p.source)
           end
         end
         Preview.new(changes, ["each new note's id, and the copy's own ids written into links that pointed " \

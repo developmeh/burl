@@ -215,12 +215,13 @@ module BurlRecipe
       date_words.each { |word, value| scope[word] = value }
       arguments(step) || return scope
       # A slot takes its value as the caller holds it, so tasks reach the
-      # verb note as tasks (plan 430, RL5). An attachment arrives as its
-      # file name, as it did when this went through the verb's JSON.
+      # verb note as tasks (plan 430, RL5). An attachment arrives with the
+      # note it is on, so a step in the verb that names another note fails
+      # as it would written in the recipe (plan 430, RL3 backlog; it
+      # arrived as its bare file name, which no step could check).
       step.slots.each do |slot, token|
         next if token.kind.json?
-        value = slot_value(slot, token)
-        scope[slot.name] = value.is_a?(Attached) ? value.filename : value
+        scope[slot.name] = slot_value(slot, token)
       end
       scope
     end

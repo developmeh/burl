@@ -90,7 +90,7 @@ module Burl
         lines << {0, "line #{sight.step.line}   #{sight.step.signature.label}\t#{count}", :bold}
         sight.items.each do |item|
           lines << {1, tasks ? item.label : "row #{item.index}   #{set_label(item.label, rows)}", :ink}
-          item.changes.each { |change| lines << {2, recipe_change_text(change), :ink} }
+          recipe_change_texts(item.changes).each { |text| lines << {2, text, :ink} }
           filled_lines(item, rows).each { |text| lines << {2, text, :hint} }
         end
         if (at = sight.failed_item) && (reason = sight.reason)
@@ -191,8 +191,8 @@ module Burl
           given << {"", :ink}
           focus.items.each do |item|
             given << {"row #{item.index}   #{set_label(item.label, rows)}", :hint_bold}
-            item.changes.each do |change|
-              given << {"    #{recipe_change_text(change).sub("would ", "")}\t   #{SET_NOT_KEPT}", :hint}
+            recipe_change_texts(item.changes).each do |text|
+              given << {"    #{text.sub("would ", "")}\t   #{SET_NOT_KEPT}", :hint}
             end
           end
           label = rows.try(&.items[at - 1]?).try(&.key) || ""
@@ -220,7 +220,7 @@ module Burl
         given = [] of {String, Symbol}
         items.each do |item|
           given << {"row #{item.index}   #{set_label(item.label, rows)}", :bold}
-          item.changes.each { |change| given << {"    #{mark}#{recipe_change_text(change).sub("would ", "")}", ink} }
+          recipe_change_texts(item.changes).each { |text| given << {"    #{mark}#{text.sub("would ", "")}", ink} }
         end
         given
       end

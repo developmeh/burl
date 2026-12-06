@@ -21,9 +21,11 @@ module BurlRecipe
   # `created` and `created attachment` are a note a verb makes, which has
   # no id yet: `note_id` is the existing note it is made under, `before`
   # its path of titles from there, and `after` its body, or the
-  # attachment's filename (plan 430, slice 1c).
+  # attachment's filename (plan 430, slice 1c). `source` is the note it
+  # is copied from, so a preview can say what a new note copies (plan
+  # 430, backlog (u)); nil for every other field.
   record Change, note_id : Int64, field : String, before : String?, after : String?,
-    line : Int32? = nil
+    line : Int32? = nil, source : Int64? = nil
 
   # What running a verb would change. `unpredicted` names, in words,
   # what the run also changes that the preview cannot say in advance,

@@ -9,7 +9,7 @@ recipe_run_step 0 X  line 3  Make note  failed
 recipe_run_line line 3 failed at row 2: a new note needs a title
 recipe_run_line Line 3 wrote nothing.
 recipe_run_line row 1   Ana
-recipe_run_line create People > Ana      not kept
+recipe_run_line make Ana under People, a copy of Person      not kept
 recipe_run_line row 2   (no name)
 recipe_run_line a new note needs a title
 recipe_run_line Nothing in this run was written.
