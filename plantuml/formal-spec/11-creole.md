@@ -1017,6 +1017,22 @@ is refused by name. A bracket beside a monospace run stays refused as
 "creole or an escape in a group label", as before. An else's
 label is not in this row. Examples: "S29".
 
+**S30. A multi-line participant's lifeline title is its first line**
+(plan 318 PARTTITLE, measured 2026-12-06 on 1.2026.10, probes t1-t8 and
+the seven S26 fixtures). Each lifeline's group carries a `<title>`: the
+name, or its stereotype's parts (`Page.title`), mangled as `Svg.title`
+writes it. For a name of several lines, a `\n` or a `[ ]` display, the
+jar titles it with the first line alone (`ComponentRoseLine.java:82` takes
+`Display.toTooltipText`, which is `get(0)`, `Display.java:602-606`, at
+a00eddaf): `"a\nb"` is titled `a`, an
+actor's too; `"**a**\nb"` is `..a..`; `[ =Title / ---- / x ]` is
+`.Title`; `"\nb"`, whose first line is empty, has an empty title; under
+`sequenceParticipant underline`, `"a\nb"` is `.u.a`. A stereotype's
+title is unchanged (`"a\nb" as Foo <<S>>` is `..S..`). The shard joined
+every line (`a.nb`) until this row. svgcmp and the judge don't compare
+titles, so no verdict moved; `SvgGeometry.paint_difference` does.
+Examples: `render_seqcreole_spec.cr`, "S30".
+
 ## Oracle transcripts
 
 Each transcript gives the probe's source between `@startuml` and

@@ -41,6 +41,12 @@ module SeqCreoleSpec
     SvgGeometry.difference(o, s, drop_body_frames: frames).should be_nil
     SvgGeometry.size_difference(o, s, drop_body_frames: frames).should be_nil
     texts(s).should eq(texts(o))
+    titles(s).should eq(titles(o))
+  end
+
+  # Every <title> written, in order: the lifelines' (11 S30).
+  def self.titles(svg : String) : Array(String)
+    svg.scan(/<title\/>|<title>([^<]*)<\/title>/).map { |m| m[1]? || "" }
   end
 
   def self.refuses(body : String, name : String) : Nil
@@ -167,5 +173,22 @@ describe "S29: a [ or ] in a group's bracketed label" do
 
   it "leaves an else's label as it was" do
     SeqCreoleSpec.refuses("alt x\nA -> B : m\nelse a [b]\nA -> B : n\nend", "creole or an escape in an else label")
+  end
+end
+
+describe "S30: a multi-line participant's lifeline title" do
+  it "has the fixtures it was measured on" do
+    SeqCreoleSpec.names("s30").size.should eq(8)
+  end
+
+  SeqCreoleSpec.names("s30").each do |name|
+    it "titles #{name} as the oracle does" do
+      SeqCreoleSpec.check(name)
+    end
+  end
+
+  it "titles a\\nb by its first line, a" do
+    d = PlantUML.parse("@startuml\nparticipant \"a\\nb\" as Foo\nparticipant \"\\nb\" as Bar\nFoo -> Bar\n@enduml\n")
+    d.participants.map { |q| PlantUML::Render::Svg.title(PlantUML::Render::Page.title(q)) }.should eq(["a", ""])
   end
 end
