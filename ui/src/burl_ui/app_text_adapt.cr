@@ -117,10 +117,15 @@ module Burl
       end
 
       # The color `color` is drawn in at (x, y): itself, unless it lands on
-      # a measured ground and Text contrast is on.
+      # a measured ground and Text contrast is on. Blank text draws no ink,
+      # so it keeps its color and is not recorded: its box is a pixel or two
+      # wide, and the ground under so narrow a box can jump from its
+      # neighbors' by more than the 1.5:1 step (ground-night-sky-help's
+      # empty help line over a star, once an animated ground was read back
+      # once in N frames, plan 1857 TEXT-ADAPT-N).
       private def adapted_ink(text : String, x : Float32, y : Int32, size : Int32, color : Raylib::Color,
                               face : Fonts::Face) : Raylib::Color
-        return color if @ground_surfaces.empty?
+        return color if @ground_surfaces.empty? || text.blank?
         cap = text_adapt_ratio || return color
         xi = x.to_i
         surface = @ground_surfaces.reverse_each.find { |s| xi >= s.x && xi < s.x + s.w && y >= s.y && y < s.y + s.h }
