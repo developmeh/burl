@@ -111,7 +111,10 @@ module Burl
       private def draw_trust_overlay(x : Int32, y : Int32, w : Int32, h : Int32) : Nil
         Raylib.draw_rectangle(x, y, w, h, Raylib::Color.new(r: 0, g: 0, b: 0, a: 89))
         bx, by = x + TRUST_BOX_INSET, y + TRUST_BOX_TOP
-        bw, bh = w - 2 * TRUST_BOX_INSET, h - 2 * TRUST_BOX_TOP
+        # Each box as tall as its frame draws it (T2 470, P1 360, T3 380),
+        # and never past the dialog.
+        tall = @trust_add_open ? 470 : @trust_choose_open ? 360 : 380
+        bw, bh = w - 2 * TRUST_BOX_INSET, {tall, h - 2 * TRUST_BOX_TOP}.min
         Raylib.draw_rectangle(bx, by, bw, bh, Palette.background)
         draw_thin_outline(bx, by, bw, bh, Chrome.border)
         record_thin_outline("panel.identity.trust_box", bx, by, bw, bh)
@@ -170,12 +173,12 @@ module Burl
         row = trust_lines("Ask them to read their words to you. Add it only if they match.", left, row + 28, text_w,
           color: Palette.muted)
         shaders = TrustedShaders.on? ? " and their shaders run" : ""
-        trusted = draw_identity_radio(left, row + 6, text_w, @trust_level == "trusted", "Trusted",
+        trusted, row = draw_trust_radio(left, row + 6, text_w, @trust_level == "trusted", "Trusted",
           "Their guidance edits count as accepted#{shaders}, here and on your linked machines.")
-        verified = draw_identity_radio(left, row + 6 + IDENTITY_OPTION_H, text_w, @trust_level == "verified", "Verified",
+        verified, row = draw_trust_radio(left, row + 6, text_w, @trust_level == "verified", "Verified",
           "Their writes show as theirs. Nothing more.")
         @trust_level_rects = {trusted, verified}
-        row += 12 + 2 * IDENTITY_OPTION_H
+        row += 8
         home = link_home
         name = trust_add_name.presence || "this person"
         row = trust_lines("Records, signed with #{home.try(&.name) || "this machine"}'s key, that you trust #{name} in " \
@@ -186,6 +189,16 @@ module Burl
         @actions["identity-trust-cancel"].call if trust_button("Cancel", left + TRUST_BTN_W + 10, row + 8)
         problem = @identity_error || trust_paste_problem
         trust_lines(problem, left, row + 50, text_w, color: TRACING_ERROR) if problem
+      end
+
+      # One of T2's two levels: the square radio, its label, and its line
+      # wrapped under it, as trust-t2-add-key draws it over two lines. Returns
+      # what a press hits and the row below it.
+      private def draw_trust_radio(left : Int32, row : Int32, text_w : Int32, on : Bool, label : String,
+                                   sub : String) : {Tuple(Int32, Int32, Int32, Int32), Int32}
+        hit = draw_identity_radio(left, row, text_w, on, label, "")
+        below = trust_lines(sub, left + 26, row + IDENTITY_LINE_H, text_w - 26, TRUST_TEXT_SIZE, Palette.muted)
+        { {hit[0], hit[1], hit[2], below - hit[1]}, below + 4 }
       end
 
       @trust_level_rects : Tuple(Tuple(Int32, Int32, Int32, Int32), Tuple(Int32, Int32, Int32, Int32))? = nil
