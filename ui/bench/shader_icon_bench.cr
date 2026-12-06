@@ -2304,7 +2304,7 @@ def page_inks(frame : Float32, tex : Raylib::Texture2D, ink : Burl::UI::Theme::R
   end
 end
 
-LAG_AGES = [1, 2, 3, 4, 5, 6, 8, 10, 15]
+LAG_AGES = [1, 2, 4, 6, 8, 10, 15, 30, 60, 120]
 # Body ink (80 gray) mostly keeps 4.5:1 on cloud-meadow's light sky and
 # never moves, which says nothing about lag; a muted ink (150 gray) is
 # lifted on most lines, so its steps are the ones to read.
