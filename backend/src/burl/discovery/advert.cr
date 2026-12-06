@@ -87,6 +87,11 @@ module Burl
       KEY_NAME        = "name"
       KEY_FINGERPRINT = "fp"
       KEY_PATH        = "path"
+      # Present, as `pair=person`, only while the burl shows a code to add a
+      # person (plan 411, PAIR-PERSON, frame trust-p3-type-code mark 1):
+      # the picker marks that row "code on" and lets only it be picked.
+      KEY_PAIR = "pair"
+      PAIR_PERSON = "person"
 
       # RFC 6763 §6.4 recommends 9 characters or fewer for a key and
       # ~200 bytes for the whole record. The cap here is on what is
@@ -117,6 +122,8 @@ module Burl
       # for a notebook a router serves (plan 1629, ROUTER-6); nil for a
       # `serve`, which owns the whole port.
       getter path : String?
+      # Whether this burl is showing a code to add a person right now.
+      getter? pairing : Bool
       # The PTR record's TTL. Zero only in a goodbye (RFC 6762 §10.1).
       getter ttl : UInt32
 
@@ -125,7 +132,8 @@ module Burl
                      display_name : String? = nil,
                      @fingerprint : String? = nil,
                      @path : String? = nil,
-                     @ttl : UInt32 = Responder::TTL)
+                     @ttl : UInt32 = Responder::TTL,
+                     @pairing : Bool = false)
         @display_name = self.class.legible!(display_name || @instance)
         raise Refused.new("an advert has no port") if @port.zero?
         if path = @path
@@ -157,7 +165,12 @@ module Burl
       # each interface, which names that interface's own address (RFC 6762
       # §15).
       def at(address : String) : Advert
-        Advert.new(@instance, @host, @port, [address], @display_name, @fingerprint, @path, @ttl)
+        Advert.new(@instance, @host, @port, [address], @display_name, @fingerprint, @path, @ttl, @pairing)
+      end
+
+      # The same advert, showing a code to add a person or not.
+      def with_pairing(on : Bool) : Advert
+        Advert.new(@instance, @host, @port, @addresses, @display_name, @fingerprint, @path, @ttl, on)
       end
 
       # What a served notebook publishes. The instance is
@@ -223,6 +236,7 @@ module Burl
         if path = @path
           out << "#{KEY_PATH}=#{path}".to_slice
         end
+        out << "#{KEY_PAIR}=#{PAIR_PERSON}".to_slice if @pairing
         out
       end
 
@@ -275,6 +289,7 @@ module Burl
           fingerprint: pairs[KEY_FINGERPRINT]?,
           path: pairs[KEY_PATH]?,
           ttl: ptr.ttl,
+          pairing: pairs[KEY_PAIR]? == PAIR_PERSON,
         )
       end
 

@@ -342,7 +342,7 @@ describe Burl::Serve do
       Burl::Serve::Web::SESSION_ROUTE.should eq("/session")
       Burl::Serve::Host::RECEIVE_ROUTE.should eq("/receive")
       Burl::Serve::Host::FORK_ROUTE.should eq("/fork")
-      Burl::Serve::Host::NON_GET_ROUTES.should eq(["/session", "/receive", "/fork", "/pair", "/sync", "/sync/ack", "/sync/tree", "/sync/up", "/sync/up/file"])
+      Burl::Serve::Host::NON_GET_ROUTES.should eq(["/session", "/receive", "/fork", "/pair", "/pair/:id", "/sync", "/sync/ack", "/sync/tree", "/sync/up", "/sync/up/file"])
       Burl::Serve::Host::NON_GET_ROUTES.each do |route|
         Burl::Serve::Host::ROUTES.should contain(route)
       end

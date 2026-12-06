@@ -199,7 +199,7 @@ module Burl
       # sentence #448's own scoping found could be true of the comment
       # and false of the dispatch at the same time, which a `.size` a
       # spec reads cannot be.
-      NON_GET_ROUTES = [Web::SESSION_ROUTE, RECEIVE_ROUTE, FORK_ROUTE, PAIR_ROUTE, SYNC_ROUTE, SYNC_ACK_ROUTE, SYNC_TREE_ROUTE,
+      NON_GET_ROUTES = [Web::SESSION_ROUTE, RECEIVE_ROUTE, FORK_ROUTE, PAIR_ROUTE, "/pair/:id", SYNC_ROUTE, SYNC_ACK_ROUTE, SYNC_TREE_ROUTE,
                         SYNC_UP_ROUTE, SYNC_UP_FILE_ROUTE]
 
       # What a by-hash request's path starts with. Split out because
@@ -523,6 +523,8 @@ module Burl
           when SYNC_ROUTE, SYNC_ACK_ROUTE, SYNC_TREE_ROUTE, SYNC_UP_ROUTE, SYNC_UP_FILE_ROUTE then return serve_sync_post(context, path)
           when PAIR_ROUTE                                                                     then return serve_pair_request(context)
           end
+          # A person request's asker answering it (PAIR-PERSON), by its poll secret.
+          return serve_pair_answer(context, path[PAIR_PREFIX.size..]) if path.starts_with?(PAIR_PREFIX)
         end
 
         unless request.method == "GET"
@@ -1239,6 +1241,7 @@ end
 
 require "./host_phone"
 require "./host_pair"
+require "./host_person_pair"
 require "./host_range"
 require "./host_session_form"
 require "./host_keepalive"

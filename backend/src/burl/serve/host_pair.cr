@@ -313,6 +313,9 @@ module Burl
       # only how that half is made, so none can skip the checks here.
       private def accept!(id : String, home : Identity::Root, & : Bytes -> Bytes) : Nil
         request = @pair_requests.waiting_request(id) || raise ArgumentError.new("that request is gone: it expired, or was answered")
+        # A person request never writes a link half (PAIR-PERSON): it is
+        # answered by `#allow_person!` and nothing else.
+        raise ArgumentError.new("that request asks to add a person, not to pair a machine") if request.kind.person?
         asker = request.root
         raise ArgumentError.new("a machine cannot pair with itself") if asker.fingerprint == home.fingerprint
         # Checked again against the root accepting now: identity may have
@@ -377,6 +380,7 @@ module Burl
       # `GET /pair`: home's root, so the asker can sign its half for it.
       private def serve_pair_root(context : HTTP::Server::Context) : Nil
         return if pair_refused?(context)
+        return if person_refused?(context)
         home = @home_root.call || return refuse(context, 409, PAIR_IDENTITY_OFF)
         context.response.content_type = "application/json"
         context.response.headers["Cache-Control"] = "no-store"
@@ -405,6 +409,7 @@ module Burl
         home = @home_root.call || return refuse(context, 409, PAIR_IDENTITY_OFF)
         body = context.request.body.try { |io| io.gets(MAX_PAIR_BYTES + 1) } || ""
         return refuse(context, 413, "a pair request over #{MAX_PAIR_BYTES} bytes is refused") if body.bytesize > MAX_PAIR_BYTES
+        return serve_person_request(context, body, home) if person_body?(body)
         root, half = begin
           parsed = JSON.parse(body)
           fingerprint = parsed["root"]["fingerprint"].as_s

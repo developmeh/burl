@@ -73,12 +73,15 @@ module Burl
         # Where on the port the notebook answers, `/n/recipes/` for one a
         # router serves (plan 1629), "" for a host that owns the port.
         getter path : String
+        # Whether the advert says it is showing a code to add a person
+        # (`Advert#pairing?`): the person picker marks it "code on".
+        getter? pairing : Bool
 
         def initialize(@name : String, @host : String, @address : String,
                        @port : UInt16, @sources : Sources,
                        @fingerprint : String? = nil,
                        @last_answered : Time? = nil, @misses : Int32 = 0,
-                       @name_recorded_at : Time? = nil, @path : String = "")
+                       @name_recorded_at : Time? = nil, @path : String = "", @pairing : Bool = false)
         end
 
         # What the Pull field is filled with when the row is clicked.

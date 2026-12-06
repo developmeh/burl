@@ -116,7 +116,7 @@ module Burl
           fingerprint: @host_key.fingerprint,
           port: port.to_u16,
           address: address,
-          path: @mount.empty? ? nil : "#{@mount}/")
+          path: @mount.empty? ? nil : "#{@mount}/").with_pairing(@person_pairing)
       rescue ex : Discovery::Refused
         log("not advertising: #{ex.message}")
         nil
