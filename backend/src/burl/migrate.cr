@@ -324,7 +324,7 @@ module Burl
     #
     # **40 is trust, and a durable arrival order** (plan 411, REVIEW 2187,
     # Paul's item 4: "v40, all three together, after v39 ships"). The tables
-    # `trust_records` and `guidance_signatures`, new and empty, and
+    # `trust_records` and `guidance_writes`, new and empty, and
     # `line_attributions` rebuilt with `arrival INTEGER PRIMARY KEY`, its
     # rowid made a column so VACUUM keeps it. All outside the hash, so no
     # rehash. Structure older builds do not declare, so every burl at 39 or
@@ -4466,12 +4466,12 @@ module Burl
     # new number. Each part is probed on its own (`#to_v27`'s rule), on the
     # schema, not the number (ADR-0025).
     #
-    # - `trust_records` and `guidance_signatures`, created empty when absent.
+    # - `trust_records` and `guidance_writes`, created empty when absent.
     #   Identity tables (`IDENTITY_DDL`), so a drain carries them.
     # - `line_attributions` gains `arrival` (`#line_attributions_arrival!`).
     private def self.to_v40(conn : DB::Connection) : Bool
       changed = false
-      {"trust_records", "guidance_signatures"}.each do |name|
+      {"trust_records", "guidance_writes"}.each do |name|
         next if table?(conn, name)
         conn.exec IDENTITY_DDL[name]
         changed = true
@@ -4868,14 +4868,19 @@ module Burl
             CHECK (signer_fingerprint <> subject_fingerprint)
         ) STRICT
         SQL
-      "guidance_signatures" => <<-SQL,
-        CREATE TABLE guidance_signatures (
-            note_stable_id     TEXT NOT NULL,
-            guidance_hash      BLOB NOT NULL CHECK (length(guidance_hash) = 32),
-            signer_fingerprint TEXT NOT NULL,
-            signature          BLOB NOT NULL CHECK (length(signature) = 64),
-            created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-            PRIMARY KEY (note_stable_id, guidance_hash, signer_fingerprint, signature)
+      "guidance_writes" => <<-SQL,
+        CREATE TABLE guidance_writes (
+            note_stable_id  TEXT NOT NULL,
+            guidance_hash   BLOB NOT NULL CHECK (length(guidance_hash) = 32),
+            author          TEXT NOT NULL,
+            client          TEXT NOT NULL CHECK (client IN ('ui', 'cli', 'mcp', 'import')),
+            host            TEXT NOT NULL CHECK (host <> ''),
+            key_fingerprint TEXT NOT NULL DEFAULT '',
+            signature       BLOB NOT NULL DEFAULT x'',
+            at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            PRIMARY KEY (note_stable_id, guidance_hash, author, client, host, key_fingerprint, signature),
+            CHECK ((key_fingerprint = '') = (length(signature) = 0)),
+            CHECK (key_fingerprint = '' OR length(signature) = 64)
         ) STRICT
         SQL
       "recipe_runs" => <<-SQL,

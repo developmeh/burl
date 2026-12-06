@@ -1,7 +1,7 @@
 require "./spec_helper"
 
 # Notebook format v40 (plan 411, REVIEW 2187): `trust_records` and
-# `guidance_signatures`, new and empty, and `line_attributions` rebuilt with
+# `guidance_writes`, new and empty, and `line_attributions` rebuilt with
 # `arrival INTEGER PRIMARY KEY`, the durable arrival key. The author card
 # names the writer whose row arrived last (`Attribution.line_author`), and
 # that order was the table's rowid, which SQLite does not promise to keep
@@ -70,7 +70,7 @@ private def v40_as_v39!(path : String, rows : Array({Int64, String})) : Nil
         rowid, line, v40_hash(i), "write-#{line}"
     end
     raw.exec "DROP TABLE trust_records"
-    raw.exec "DROP TABLE guidance_signatures"
+    raw.exec "DROP TABLE guidance_writes"
     raw.exec "PRAGMA user_version = 39"
   end
 end
@@ -108,7 +108,7 @@ describe "Burl::Migrate v40 (plan 411, REVIEW 2187)" do
         v40_schema_of(raw).should eq(v40_fresh_schema)
         v40_sql(raw, "line_attributions").should eq(Burl::Migrate::IDENTITY_DDL["line_attributions"])
         v40_sql(raw, "trust_records").should eq(Burl::Migrate::IDENTITY_DDL["trust_records"])
-        v40_sql(raw, "guidance_signatures").should eq(Burl::Migrate::IDENTITY_DDL["guidance_signatures"])
+        v40_sql(raw, "guidance_writes").should eq(Burl::Migrate::IDENTITY_DDL["guidance_writes"])
         v40_sql(raw, "line_attributions_v39").should be_nil
         raw.scalar("PRAGMA user_version").as(Int64).should eq(40)
       end
@@ -215,6 +215,40 @@ describe "Burl::Migrate v40 (plan 411, REVIEW 2187)" do
         Burl::Migrate.carried_columns(db.db, "cross_signatures").should contain("signature")
       ensure
         db.close
+      end
+    end
+  end
+
+  # `guidance_writes` names an unsigned writer as well as a signed one, so
+  # the accept bar can say "burl-mcp on lenovo changed ..." (REVIEW 2187,
+  # frame guidance-g2-bar-names-writer). Unsigned is the columns' defaults,
+  # `''` and `x''`, never half of a signature, and the primary key alone
+  # refuses a repeat. An unsigned writer leaves both columns out: an empty
+  # `Bytes` binds as NULL, which the table refuses.
+  #
+  # Each refused insert runs on its own connection, because a statement
+  # that failed raises again when its pool is closed, which would be after
+  # `expect_raises` had returned.
+  it "keeps an unsigned guidance writer, and refuses half a signature" do
+    with_scratch_path do |path|
+      Burl::Database.create(path).close
+      head = "INSERT INTO guidance_writes (note_stable_id, guidance_hash, author, client, host"
+      values = "VALUES ('n1', ?, 'burl-mcp on lenovo', 'mcp', 'lenovo'"
+      unsigned = "#{head}) #{values})"
+      fingerprint_only = "#{head}, key_fingerprint) #{values}, 'SHA256:abc')"
+      signature_only = "#{head}, signature) #{values}, ?)"
+      signed = "#{head}, key_fingerprint, signature) #{values}, 'SHA256:abc', ?)"
+      refused = ->(sql : String, args : Array(DB::Any)) {
+        expect_raises(SQLite3::Exception, /CHECK/) { v40_raw(path) { |own| own.exec sql, args: args } }
+      }
+      refused.call(fingerprint_only, [v40_hash(2)] of DB::Any)
+      refused.call(signature_only, [v40_hash(2), Bytes.new(64, 1_u8)] of DB::Any)
+      refused.call(signed, [v40_hash(2), Bytes.new(63, 1_u8)] of DB::Any)
+      v40_raw(path) do |raw|
+        raw.exec unsigned, v40_hash(1)
+        raw.exec(unsigned.sub("INSERT", "INSERT OR IGNORE"), v40_hash(1)).rows_affected.should eq(0)
+        raw.exec signed, v40_hash(2), Bytes.new(64, 1_u8)
+        raw.scalar("SELECT count(*) FROM guidance_writes").as(Int64).should eq(2)
       end
     end
   end

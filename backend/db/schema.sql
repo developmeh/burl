@@ -1678,18 +1678,26 @@ CREATE TABLE trust_records (
     CHECK (signer_fingerprint <> subject_fingerprint)
 ) STRICT;
 
--- A key's signature over one exact guidance text of one note (plan 411,
--- REVIEW 2187, GUIDE-SIGN): `guidance_hash` is the text's Merkle hash, as
--- `guidance_acceptance` keys it. Guidance whose exact text a key whose
--- guidance counts has signed is accepted without a press. New and empty at
--- v40; GUIDE-SIGN writes and reads it.
-CREATE TABLE guidance_signatures (
-    note_stable_id     TEXT NOT NULL,
-    guidance_hash      BLOB NOT NULL CHECK (length(guidance_hash) = 32),
-    signer_fingerprint TEXT NOT NULL,
-    signature          BLOB NOT NULL CHECK (length(signature) = 64),
-    created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    PRIMARY KEY (note_stable_id, guidance_hash, signer_fingerprint, signature)
+-- Who wrote one exact guidance text of one note (plan 411, REVIEW 2187,
+-- GUIDE-SIGN): `guidance_hash` is the text's Merkle hash, as
+-- `guidance_acceptance` keys it. Named like `attribution_writes`, so the
+-- accept bar can name an unsigned writer ("burl-mcp on lenovo changed
+-- ..."), and signed when the writer signs: guidance whose exact text a key
+-- whose guidance counts has signed is accepted without a press. Unsigned
+-- is `''` and `x''` rather than NULL, so the primary key alone refuses a
+-- duplicate. New and empty at v40; GUIDE-SIGN writes and reads it.
+CREATE TABLE guidance_writes (
+    note_stable_id  TEXT NOT NULL,
+    guidance_hash   BLOB NOT NULL CHECK (length(guidance_hash) = 32),
+    author          TEXT NOT NULL,
+    client          TEXT NOT NULL CHECK (client IN ('ui', 'cli', 'mcp', 'import')),
+    host            TEXT NOT NULL CHECK (host <> ''),
+    key_fingerprint TEXT NOT NULL DEFAULT '',
+    signature       BLOB NOT NULL DEFAULT x'',
+    at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    PRIMARY KEY (note_stable_id, guidance_hash, author, client, host, key_fingerprint, signature),
+    CHECK ((key_fingerprint = '') = (length(signature) = 0)),
+    CHECK (key_fingerprint = '' OR length(signature) = 64)
 ) STRICT;
 
 -- One run of one occurrence of a scheduled recipe (plan 430, slice 6,
@@ -2611,7 +2619,7 @@ CREATE INDEX note_log_note_idx ON note_log (note, seq);
 -- carries v39 yet. Nothing hashed moves, so nothing rehashes.
 --
 -- **40 is trust, and a durable arrival order** (plan 411, REVIEW 2187):
--- `trust_records` and `guidance_signatures`, new and empty, and
+-- `trust_records` and `guidance_writes`, new and empty, and
 -- `line_attributions` rebuilt with `arrival INTEGER PRIMARY KEY`, filled
 -- from each row's rowid. All outside the hash, so nothing rehashes. Paul
 -- ruled the three ship together, after v39. This line and

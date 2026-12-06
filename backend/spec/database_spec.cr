@@ -197,7 +197,7 @@ describe Burl::Database do
           # no autoindex, and `note_log_note_idx`. Measured with sqlite3 on
           # schema.sql at F1 and here.
           # 120 -> 124 with v40 (plan 411, REVIEW 2187): `trust_records` and
-          # `guidance_signatures`, each with the autoindex its text primary
+          # `guidance_writes`, each with the autoindex its text primary
           # key makes. `line_attributions` trades its primary key's autoindex
           # for its UNIQUE's, so it adds none. Measured by the desk's
           # burl-backend-spec on lane-trust 892149bea.
