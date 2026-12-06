@@ -261,8 +261,13 @@ begin
                                    "#{carry.asks.size} question(s) carried, #{pending.size} byte(s) of input pending" \
                                    "#{list_changed ? ", tool list changed" : ""}"
   end
-  Burl::MCP::Server.new(protocol, lock: request_lock, compactor: compactor, swap: swap,
-    pending: pending, list_changed: list_changed).run
+  server = Burl::MCP::Server.new(protocol, lock: request_lock, compactor: compactor, swap: swap,
+    pending: pending, list_changed: list_changed)
+  # Plan 411, MCPTERM-SPANS: SIGTERM ends the session the way EOF does,
+  # through this `ensure`. The trap only signals; `Server#stop` says how
+  # the request under way, and any compaction, are let finish first.
+  Signal::TERM.trap { server.stop } # rule:termtrap
+  server.run
   # No compaction at EOF, deliberately. A client that closes the pipe
   # escalates to SIGTERM and then SIGKILL if the process does not leave
   # promptly, and a kill inside `#compact!`'s tail rewrite leaves the file

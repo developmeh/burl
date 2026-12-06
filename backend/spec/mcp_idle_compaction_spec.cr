@@ -67,6 +67,21 @@ describe Burl::MCP::IdleCompactor do
     Burl::MCP::IdleCompactor::IDLE.should eq(120.seconds)
   end
 
+  # MCPTERM-SPANS: once the server is on its way out, no compaction
+  # begins, however idle and bloated the file (`Server#run`).
+  it "asks nothing once stopped, though the file is idle and needs compacting" do
+    with_test_db do |db|
+      clock = Clock.new
+      compactor = compactor_for(db, clock)
+      bloat!(db)
+      db.needs_compaction?.should be_true
+      compactor.stop
+      clock.advance(121.seconds)
+      compactor.tick.should be_nil
+      db.needs_compaction?.should be_true
+    end
+  end
+
   it "compacts once the server has written and been idle for 120 s, and the file shrinks" do
     with_test_db do |db|
       clock = Clock.new

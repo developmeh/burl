@@ -24,6 +24,22 @@ module Burl
     # build should answer it, and after a call refused as newer whether
     # one can take the notebook over (MCPSELFUPGRADE). Both happen under
     # `@lock`, so a swap never lands inside a request or a compaction.
+    #
+    # ## Two ways to end, one way out
+    #
+    # EOF on stdin is the protocol's graceful shutdown: the client closes
+    # the pipe and expects the process to leave promptly, escalating to
+    # SIGTERM and then SIGKILL if it does not. `#stop` (which `src/mcp.cr`
+    # wires to SIGTERM, plan 411 MCPTERM-SPANS) ends `#run` the same way,
+    # so `mcp.cr`'s `ensure` flushes the exporter and closes the database
+    # on either. The trap only signals: nothing is flushed or closed from
+    # inside it. A request already under way finishes first, since `#run`
+    # looks for a stop only between requests, and so does a compaction
+    # already holding the lock, which `#run` waits out before returning.
+    # No new compaction starts after a stop. That is the hazard `mcp.cr`'s
+    # EOF comment names: a kill inside `#compact!`'s tail rewrite leaves the
+    # file without its lean tail, and a compaction begun on the way out is
+    # the one most likely to meet the SIGKILL.
     class Server
       # `pending` is input an older build read and handed over: it is
       # handled before stdin is read again. `list_changed` sends
@@ -34,11 +50,24 @@ module Burl
                      @swap : Swap? = nil, pending : Bytes = Bytes.empty,
                      @list_changed : Bool = false)
         @reader = LineReader.new(@input, pending)
+        @stop = Channel(Nil).new(1)
+      end
+
+      # Asks `#run` to return at the next request boundary, as at EOF. Safe
+      # to call from a signal trap, and more than once.
+      def stop : Nil
+        select
+        when @stop.send(nil)
+        else
+        end
       end
 
       def run : Nil
         @protocol.list_changed_lines.each { |line| send(line) } if @list_changed
-        while line = @reader.gets
+        wanted = Channel(Nil).new
+        lines = Channel(String?).new
+        read_when_asked(wanted, lines)
+        while line = next_line(wanted, lines)
           @compactor.try(&.touch)
           swap_after = false
           response = @lock.synchronize do
@@ -76,10 +105,38 @@ module Burl
             end
           end
         end
-        # Falling out of the loop is EOF on stdin, which is the protocol's
-        # only graceful-shutdown signal: the client closes the pipe and
-        # expects the process to leave promptly, escalating to SIGTERM and
-        # then SIGKILL if it does not.
+        wanted.close
+        # No compaction starts from here on, and one already running is
+        # waited out: it holds the lock for its whole length (rule:stopcompact).
+        @compactor.try(&.stop)
+        @lock.synchronize { }
+      end
+
+      # Reads a line each time one is asked for, and never ahead of that: a
+      # swap hands `@reader.rest` to the next build, so a line this fiber
+      # held and `#run` had not taken would be lost.
+      private def read_when_asked(wanted : Channel(Nil), lines : Channel(String?)) : Nil
+        spawn(name: "burl-mcp stdin") do
+          while wanted.receive?
+            line = begin
+              @reader.gets
+            rescue IO::Error
+              nil
+            end
+            lines.send(line)
+          end
+        end
+      end
+
+      # The next request line, or nil at the end of input or on a stop.
+      private def next_line(wanted : Channel(Nil), lines : Channel(String?)) : String?
+        wanted.send(nil)
+        select
+        when line = lines.receive
+          line
+        when @stop.receive
+          nil
+        end
       end
 
       # `puts` plus an explicit flush, per message. The client blocks on a
