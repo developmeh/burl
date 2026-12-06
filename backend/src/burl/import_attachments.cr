@@ -298,7 +298,12 @@ module Burl
     # as its base. A record that does not parse refuses the drain rather
     # than protecting nothing (burl-coordinator's ruling, 2026-11-04):
     # read as empty, it would let the next drain delete what it named.
-    def self.recorded_skips(conn : DB::Connection, schema : String, current : String) : Array(SkipKey)
+    #
+    # `theirs` says whose record it is, for the refusal: the notebook
+    # being drained, read attached as `theirs` or through its own
+    # connection as `main`, or this one.
+    def self.recorded_skips(conn : DB::Connection, schema : String, current : String,
+                            theirs : Bool = schema != "main") : Array(SkipKey)
       row = conn.query_one?(<<-SQL, current, as: {String, String?})
         SELECT import_id, skipped_attachments FROM #{schema}.imports
          WHERE carried_attachments = 1 AND import_id != :current
@@ -306,7 +311,7 @@ module Burl
         SQL
       return [] of SkipKey unless row && (value = row[1])
       parse_skips(value) || raise Refused.new(
-        "import #{row[0]} in #{schema == "main" ? "this notebook" : "the notebook being drained"} records " \
+        "import #{row[0]} in #{theirs ? "the notebook being drained" : "this notebook"} records " \
         "skipped_attachments #{value.inspect}, which is not a list of [note, filename] " \
         "pairs. Nothing was written. Correct or clear that value, then drain again.")
     end
@@ -412,6 +417,58 @@ module Burl
         data, sz = conn.query_one("SELECT data, sz FROM theirs.sqlar WHERE name = :name",
           t.key, as: {Bytes, Int64})
         data.size == sz ? data : Attachments.inflate(data)
+      end
+    end
+
+    # The bytes in theirs' scratch, read through the copy's own open
+    # `Database` (plan 2184 STORE-1), by theirs' own row ids
+    # (`AttachmentRow#key`): `TheirsFile`'s copies, each row read on the
+    # copy's connection and written on home's, its values as stored. A
+    # file's chunks are copied one at a time.
+    class TheirsStore < AttachmentBytes
+      def initialize(@theirs : Database)
+      end
+
+      def copy_sqlar(conn : DB::Connection, note_id : Int64, t : AttachmentRow) : Nil
+        row = stored_row("SELECT filename, mime_type, mode, mtime, sz, data, content_hash FROM sqlar WHERE name = ?", t.key)
+        conn.exec(<<-SQL, args: ["notes/#{note_id}/#{row[0]}", note_id] + row)
+          INSERT INTO sqlar (name, note_id, filename, mime_type, mode, mtime, sz, data, content_hash)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          SQL
+      end
+
+      def copy_shortcut(conn : DB::Connection, note_id : Int64, origin : String?, t : AttachmentRow) : Nil
+        row = stored_row("SELECT filename, external_path FROM shortcuts WHERE id = ?", t.key.to_i64)
+        conn.exec "INSERT INTO shortcuts (note_id, filename, external_path, origin) VALUES (?, ?, ?, ?)",
+          args: [note_id.as(DB::Any)] + row + [origin.as(DB::Any)]
+      end
+
+      def copy_file(conn : DB::Connection, t : AttachmentRow) : Int64
+        row = stored_row("SELECT content_hash, name_hint, mime, size_raw, size_stored, codec FROM files WHERE id = ?", t.key.to_i64)
+        id = conn.scalar(<<-SQL, args: row).as(Int64)
+          INSERT INTO files (content_hash, name_hint, mime, size_raw, size_stored, codec)
+          VALUES (?, ?, ?, ?, ?, ?) RETURNING id
+          SQL
+        @theirs.db.query("SELECT seq, data, size_raw FROM file_chunks WHERE file_id = ? ORDER BY seq", t.key.to_i64) do |rs|
+          rs.each do
+            seq, data, size = rs.read, rs.read, rs.read
+            conn.exec "INSERT INTO file_chunks (file_id, seq, data, size_raw) VALUES (?, ?, ?, ?)",
+              args: [id.as(DB::Any), seq.as(DB::Any), data.as(DB::Any), size.as(DB::Any)]
+          end
+        end
+        id
+      end
+
+      def sqlar_bytes(conn : DB::Connection, t : AttachmentRow) : Bytes
+        data, sz = @theirs.db.query_one("SELECT data, sz FROM sqlar WHERE name = ?", t.key, as: {Bytes, Int64})
+        data.size == sz ? data : Attachments.inflate(data)
+      end
+
+      # One row of the copy's, every column as stored.
+      private def stored_row(sql : String, key : DB::Any) : Array(DB::Any)
+        @theirs.db.query_one(sql, key) do |rs|
+          Array(DB::Any).new(rs.column_count) { rs.read.as(DB::Any) }
+        end
       end
     end
 

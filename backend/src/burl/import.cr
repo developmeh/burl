@@ -945,16 +945,19 @@ module Burl
     #
     # `from_network` is a copy that arrived over `POST /receive`: it must
     # already be at this build's format (`.refuse_unjudged_file!`).
+    #
+    # `attached` reads the copy by attaching it to home, as every drain did
+    # before plan 2184 STORE-1; only `Attached.apply!` passes it.
     def self.apply!(db : Database, source_path : String,
                     device : String = DeviceId.current, origin : String? = nil,
-                    from_network : Bool = false) : Result
+                    from_network : Bool = false, attached : Bool = false) : Result
       # Plan 285 (lane-busywrites; the audit, note 404): several windows
       # that must not be cut off part way, so this waits for the lock even
       # inside a caller's refuse-at-once scope (the UI's frame).
       WriteTransaction.waiting do
         Trace::Db.span("burl.import.apply", db) do |span|
           check_source_file!(db.path, source_path)
-          prepared = prepare(db, source_path, from_network)
+          prepared = attached ? prepare(db, source_path, from_network) : prepare_file(db, source_path, from_network)
           # Only a stamped copy gets a consumed record written back into it:
           # there is no row to update in a file burl did not stamp, and
           # minting one would be this database writing its bookkeeping into
@@ -968,7 +971,7 @@ module Burl
           end
           drain!(db, span, prepared, device, origin || File.basename(source_path, ".burl"), stamp)
         ensure
-          prepared.try { |p| p.scratch.try { |scratch| discard_scratch(scratch) } }
+          prepared.try { |p| release(p) }
         end
       end
     end
@@ -1063,7 +1066,7 @@ module Burl
       # `.prepare` reached `.read_source`, which asks them before its
       # adoption, the drain's first write (plan 285, UNKNOWNSCHEMA).
       db.db.using_connection do |conn|
-        with_theirs(conn, prepared.scratch) do
+        with_theirs(conn, prepared) do
           conn.exec "BEGIN IMMEDIATE"
           begin
             store = Merkle.new(conn)
@@ -1327,7 +1330,7 @@ module Burl
     # "refused, and here is why" would be the one lie this method exists
     # to prevent.
     def self.report(home : Database, source_path : String,
-                    device : String = DeviceId.current) : Report
+                    device : String = DeviceId.current, attached : Bool = false) : Report
       Trace::Db.span("burl.import.report", home) do |span|
         # Asked of the real database before anything is copied. It is the
         # one gate that is about *which file this is*, and the mirror below
@@ -1350,7 +1353,7 @@ module Burl
           home.db.exec "VACUUM INTO :path", mirror_path
           mirror = Database.open(mirror_path)
           begin
-            report = report_on(mirror, source_path, device)
+            report = report_on(mirror, source_path, device, attached)
             note_report(span, report)
             report
           ensure
@@ -1442,8 +1445,8 @@ module Burl
     # read" for a poisoned statement to pin, because there is no file
     # left to read.
     private def self.report_on(mirror : Database, source_path : String,
-                               device : String) : Report
-      prepared = prepare(mirror, source_path)
+                               device : String, attached : Bool) : Report
+      prepared = attached ? prepare(mirror, source_path) : prepare_file(mirror, source_path)
       source = prepared.source
       # Asked of the mirror, which is home's own `merkle_roots` — the
       # base was chosen out of these rows, so this is the row that
@@ -1493,7 +1496,8 @@ module Burl
         before_blocks = block_snapshot(conn, rewritten)
 
         pass.attachment_origin = File.basename(source_path, ".burl")
-        with_theirs(conn, prepared.scratch) do
+        pass.byte_source = prepared.byte_source
+        with_theirs(conn, prepared) do
           mark_skips(conn, store, pass, source, import_id, home_live)
           conn.exec "BEGIN IMMEDIATE"
           begin
@@ -1553,7 +1557,7 @@ module Burl
         identity_links: identity_links, runs: runs, identity_revocations: identity_revocations,
         revocations_arrived: revocations_arrived, identity_kept: identity_kept, decoration: decoration)
     ensure
-      prepared.try { |p| p.scratch.try { |scratch| discard_scratch(scratch) } }
+      prepared.try { |p| release(p) }
     end
 
     # The base a drain **would** pick, computed from a *list* of the other
@@ -1690,12 +1694,19 @@ module Burl
     # `.discard_scratch`, on every path. A drain from objects has no
     # scratch: its objects are already in this store, and `byte_source`
     # is where its attachment bytes come from instead of theirs' tables.
+    #
+    # Since plan 2184 STORE-1 a copy file is read through its own open
+    # `Database`, `theirs`, which the caller closes with the scratch
+    # (`.release`). `attached` marks the drain that attaches the scratch to
+    # home instead (`Attached`), which `.with_theirs` does for its window.
     record Prepared,
       source : Source,
       base : String,
       consumed_detail : String?,
       scratch : String?,
-      byte_source : AttachmentBytes = TheirsFile.new
+      byte_source : AttachmentBytes = TheirsFile.new,
+      theirs : Database? = nil,
+      attached : Bool = false
 
     # The source's bytes, copied to `scratch` (made by `PrivateTemp`, so
     # owner-only). Not `File.copy`, which gives the copy the source's mode
@@ -1744,10 +1755,18 @@ module Burl
         # about. `nothing_to_do` is not a refusal: the import ran and
         # correctly found nothing to move, which is a success, and the
         # UI draws it as one (`App#preview_copy!`).
-        return Prepared.new(source, base, "import successful, no changes", scratch)
+        return Prepared.new(source, base, "import successful, no changes", scratch, attached: true)
       end
 
-      Prepared.new(source, base, nil, scratch)
+      Prepared.new(source, base, nil, scratch, attached: true)
+    end
+
+    # Closes the copy `prepared` holds open and deletes its scratch, on
+    # every path out of a drain or a dry run.
+    private def self.release(prepared : Prepared) : Nil
+      prepared.theirs.try(&.close)
+    ensure
+      prepared.scratch.try { |scratch| discard_scratch(scratch) }
     end
 
     def self.discard_scratch(scratch : String) : Nil
@@ -1785,9 +1804,11 @@ module Burl
     # Theirs' scratch attached as `theirs` for the length of the block, so
     # the attachment step can copy rows out of it. Outside any transaction,
     # because SQLite refuses to ATTACH inside one.
-    # No scratch, for a drain from objects, attaches nothing.
-    private def self.with_theirs(conn : DB::Connection, scratch : String?, &)
-      unless scratch
+    # Only `Attached`'s drain attaches anything: a copy read through its
+    # own `Database`, and a drain from objects, attach nothing.
+    private def self.with_theirs(conn : DB::Connection, prepared : Prepared, &)
+      scratch = prepared.scratch
+      unless prepared.attached && scratch
         yield
         return
       end
@@ -2695,15 +2716,15 @@ module Burl
     # copy's ordinal ending in "0" drained without a word, and one the
     # merge then had to key between raised `SortKey::Error` out of it, a
     # 500 at `/receive`. A gap on master before lane-updiff, closed here.
-    private def self.refuse_bad_ordinals!(conn : DB::Connection) : Nil
-      refuse_bad_note_keys!(conn)
+    private def self.refuse_bad_ordinals!(conn : DB::Connection, schema : String = "theirs") : Nil
+      refuse_bad_note_keys!(conn, schema)
       {"blocks", "guidance_blocks"}.each do |table|
-        next unless conn.query_one?("SELECT 1 FROM theirs.sqlite_master WHERE type = 'table' AND name = ?", table, as: Int32)
+        next unless conn.query_one?("SELECT 1 FROM #{schema}.sqlite_master WHERE type = 'table' AND name = ?", table, as: Int32)
         keys = Hash(String, Array(String)).new { |h, k| h[k] = [] of String }
         # Read through typeof: a crafted file's table can hold a BLOB or a
         # number where an ordinal belongs, which a typed read raised on as a
         # 500 (the fourth break pass on 6f31e75bf, NIT 4).
-        conn.query("SELECT n.stable_id, typeof(b.ordinal), CAST(b.ordinal AS TEXT) FROM theirs.#{table} b JOIN theirs.notes n ON n.id = b.note_id") do |rs|
+        conn.query("SELECT n.stable_id, typeof(b.ordinal), CAST(b.ordinal AS TEXT) FROM #{schema}.#{table} b JOIN #{schema}.notes n ON n.id = b.note_id") do |rs|
           rs.each do
             sid, kind, text = rs.read(String), rs.read(String), rs.read(String?)
             unless kind == "text" && text # rule:ordinaltext
@@ -2728,10 +2749,10 @@ module Burl
     # at home between two siblings raises `SortKey::Error` out of
     # `SortKey.key_between` on a key it never writes. Read through typeof,
     # as the ordinals are, for a column holding a BLOB or a number.
-    private def self.refuse_bad_note_keys!(conn : DB::Connection) : Nil
+    private def self.refuse_bad_note_keys!(conn : DB::Connection, schema : String = "theirs") : Nil
       groups = Hash(String?, Array(String)).new { |h, k| h[k] = [] of String }
       conn.query("SELECT p.stable_id, n.stable_id, typeof(n.sort_key), CAST(n.sort_key AS TEXT) " \
-                 "FROM theirs.notes n LEFT JOIN theirs.notes p ON p.id = n.parent_id") do |rs|
+                 "FROM #{schema}.notes n LEFT JOIN #{schema}.notes p ON p.id = n.parent_id") do |rs|
         rs.each do
           parent, sid, kind, text = rs.read(String?), rs.read(String), rs.read(String), rs.read(String?)
           unless kind == "text" && text # rule:notekeytext
@@ -2936,12 +2957,12 @@ module Burl
     end
 
     # Theirs' rows, read with theirs attached and after the adoption.
-    private def self.source_rows(conn : DB::Connection, claims : Claims) : Source
+    private def self.source_rows(conn : DB::Connection, claims : Claims, schema : String = "theirs", home : DB::Connection = conn) : Source
       notes = {} of String => TheirNote
       conn.query(<<-SQL) do |rs|
         SELECT n.stable_id, p.stable_id, n.sort_key, n.title, n.format,
                n.extension, n.icon, n.rich_spans, n.archived, n.deleted
-        FROM theirs.notes n LEFT JOIN theirs.notes p ON p.id = n.parent_id
+        FROM #{schema}.notes n LEFT JOIN #{schema}.notes p ON p.id = n.parent_id
         SQL
         rs.each do
           note = TheirNote.new(
@@ -2957,7 +2978,7 @@ module Burl
       blocks = Hash(String, Array(TheirBlock)).new { |h, k| h[k] = [] of TheirBlock }
       conn.query(<<-SQL) do |rs|
         SELECT n.stable_id, b.stable_id, b.ordinal, b.text, b.rich_spans
-        FROM theirs.blocks b JOIN theirs.notes n ON n.id = b.note_id
+        FROM #{schema}.blocks b JOIN #{schema}.notes n ON n.id = b.note_id
         ORDER BY b.note_id, b.ordinal
         SQL
         rs.each do
@@ -2988,10 +3009,10 @@ module Burl
       # home's three lines went to none, and the drain returned as if
       # nothing had happened. Every other failure now refuses the drain.
       guidance = Hash(String, Array(TheirBlock)).new { |h, k| h[k] = [] of TheirBlock }
-      if conn.query_one?("SELECT 1 FROM theirs.sqlite_master WHERE type = 'table' AND name = 'guidance_blocks'", as: Int32)
+      if conn.query_one?("SELECT 1 FROM #{schema}.sqlite_master WHERE type = 'table' AND name = 'guidance_blocks'", as: Int32)
         conn.query(<<-SQL) do |rs|
           SELECT n.stable_id, g.stable_id, g.ordinal, g.text, g.rich_spans
-          FROM theirs.guidance_blocks g JOIN theirs.notes n ON n.id = g.note_id
+          FROM #{schema}.guidance_blocks g JOIN #{schema}.notes n ON n.id = g.note_id
           ORDER BY g.note_id, g.ordinal
           SQL
           rs.each do
@@ -3010,20 +3031,20 @@ module Burl
       # a failing SELECT taken as "no table" would drain every remark
       # away as if the copy had none (ADR-0052's 2026-10-07 amendment).
       annotations = Hash(String, Array(Annotations::Annotation)).new { |h, k| h[k] = [] of Annotations::Annotation }
-      if conn.query_one?("SELECT 1 FROM theirs.sqlite_master WHERE type = 'table' AND name = 'annotations'", as: Int32)
-        conn.query("SELECT #{Annotations::COLUMNS} FROM theirs.annotations") do |rs|
+      if conn.query_one?("SELECT 1 FROM #{schema}.sqlite_master WHERE type = 'table' AND name = 'annotations'", as: Int32)
+        conn.query("SELECT #{Annotations::COLUMNS} FROM #{schema}.annotations") do |rs|
           rs.each { row = Annotations.read_row(rs); annotations[row.note_stable_id] << row }
         end
       end
 
       Source.new(claims.copy_id, claims.claimed, claims.theirs_root, claims.pin, notes, blocks,
-        claims.discovered, guidance, annotations, read_identity(conn), Import.attachment_rows(conn, "theirs"),
-        FileSettings.rows_on(conn, "theirs"),
-        skips: Import.recorded_skips(conn, "theirs", ""),
-        drains: Import.unsettled_old_drains(conn, "theirs", ""),
-        answers: WriteConflicts.answers(conn, "theirs"),
-        shaders: DecorDrain.shaders_on(conn, "theirs"),
-        bindings: DecorDrain.bindings_on(conn, "theirs"))
+        claims.discovered, guidance, annotations, read_identity(conn, schema, home), Import.attachment_rows(conn, schema),
+        FileSettings.rows_on(conn, schema),
+        skips: Import.recorded_skips(conn, schema, "", theirs: true),
+        drains: Import.unsettled_old_drains(conn, schema, ""),
+        answers: WriteConflicts.answers(conn, schema),
+        shaders: DecorDrain.shaders_on(conn, schema),
+        bindings: DecorDrain.bindings_on(conn, schema))
     end
 
     # Refuses a source whose identity tables were made under any DDL but
@@ -3093,17 +3114,17 @@ module Burl
     # home's column names. The scratch was opened through `Database.open`,
     # so it has every table; the probe is the defensive half, as the
     # guidance read's is.
-    private def self.read_identity(conn : DB::Connection) : IdentityRows
+    private def self.read_identity(conn : DB::Connection, schema : String = "theirs", home : DB::Connection = conn) : IdentityRows
       rows = IdentityRows.new
       Migrate::IDENTITY_DDL.each_key do |table|
-        next unless conn.query_one?("SELECT 1 FROM theirs.sqlite_master WHERE type = 'table' AND name = ?", table, as: Int32)
-        columns = conn.query_all("SELECT name FROM pragma_table_info(?, 'main') ORDER BY cid", table, as: String)
+        next unless conn.query_one?("SELECT 1 FROM #{schema}.sqlite_master WHERE type = 'table' AND name = ?", table, as: Int32)
+        columns = home.query_all("SELECT name FROM pragma_table_info(?, 'main') ORDER BY cid", table, as: String)
         found = [] of Array(DB::Any)
         # In the order the rows arrived there, so they arrive here in it and
         # the reader can tell which came last (`Attribution.line_author`).
         # A bare scan is rowid order today; this keeps it so if a plan ever
         # reads the key's covering index instead, as a fork's `WHERE` does.
-        conn.query("SELECT #{columns.join(", ")} FROM theirs.#{table} ORDER BY rowid") do |rs|
+        conn.query("SELECT #{columns.join(", ")} FROM #{schema}.#{table} ORDER BY rowid") do |rs|
           rs.each { found << columns.map { rs.read.as(DB::Any) } }
         end
         rows[table] = {columns, found}
@@ -5349,3 +5370,6 @@ module Burl
     end
   end
 end
+
+# The file drain reads a copy through these (plan 2184 STORE-1).
+require "./import_file"
