@@ -128,7 +128,7 @@ module PlantUML::ClassDiagram
       ends = links.map_with_index { |l, j| edges[j].inverted ? {l.decor2, l.decor1} : {l.decor1, l.decor2} }
 
       extent = [] of {Float64, Float64, Float64, Float64}
-      corners.each_with_index { |(x, y), i| extent << {x - 1, y - 1, x + boxes[i].width, y + boxes[i].height} }
+      corners.each_with_index { |(x, y), i| extent.concat(boxes[i].extent(x, y)) }
       links.each_with_index do |l, j|
         paths[j].each { |(x, y)| extent << {x, y, x, y} }
         next if l.hidden

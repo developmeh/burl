@@ -5,25 +5,49 @@ module PlantUML::ClassDiagram
   # and is refused here; so is a hyphen, which the jar reads by a rule not yet read.
   NAME = %q((?:[\p{L}\p{N}_$]+|"[^"]+"))
 
-  # One line of a class's body, or of an `A : member` line, as written.
-  record Member, text : String, line_number : Int32 do
-    # A member with `(` or `)` in it is a method (`BodierLikeClassOrObject.isMethod`,
-    # a00eddaf; formal-spec 14 S2).
+  # One member of a class, from a body line or an `A : member` line (formal-spec 14 G5):
+  # its text with the modifiers removed and the visibility mark taken off, the mark
+  # (`-`, `#`, `~`, `+` or nil), whether `{static}` or `{classifier}` underlines it and
+  # `{abstract}` sets it in italic, and `{method}` or `{field}` (true, false) when one chose
+  # its compartment.
+  record Member, text : String, line_number : Int32, visibility : Char? = nil,
+    underline : Bool = false, italic : Bool = false, forced : Bool? = nil do
+    # `{method}` or `{field}` decides; otherwise a member with `(` or `)` in it is a
+    # method (`BodierLikeClassOrObject.isMethod`, a00eddaf; formal-spec 14 S2).
     def method? : Bool
+      f = forced
+      return f unless f.nil?
       text.includes?('(') || text.includes?(')')
     end
   end
 
-  # A class: its name, the text drawn for it (its label when it has one), and its members.
+  # A separator line in a class's body: its mark's character (`-`, `=`, `.` or `_`) and
+  # its title, nil when it has none (formal-spec 14 G5, S11).
+  record Separator, mark : Char, title : String?, line_number : Int32
+
+  # A class: its name, the text drawn for it (its label when it has one), its body in
+  # source order, its visibility mark and its generic parameters.
   class Entity
     getter name : String
     property label : String
     getter line_number : Int32
-    getter members = [] of Member
+    getter body = [] of Member | Separator
+    property visibility : Char? = nil
+    property generic : String? = nil
     # The `together { }` block it was declared in, or nil (formal-spec 14 T4).
     property together : Int32? = nil
 
     def initialize(@name, @label, @line_number)
+    end
+
+    def members : Array(Member)
+      body.compact_map(&.as?(Member))
+    end
+
+    # Whether a separator cuts the body into blocks, with no fields and methods split
+    # (formal-spec 14 S11).
+    def separated? : Bool
+      body.any?(Separator)
     end
 
     def fields : Array(Member)
@@ -72,8 +96,10 @@ module PlantUML::ClassDiagram
   # draw it yet.
   class Parser < PlantUML::Parser
     # `class X`, `class "Label" as X`, `class X as "Label"`, `class "Label"`, with an
-    # optional `{` opening a body.
-    DECLARE = /\Aclass#{ClassDiagram::WS}+(?:"([^"]+)"#{ClassDiagram::WS}+as#{ClassDiagram::WS}+([\p{L}\p{N}_$]+)|([\p{L}\p{N}_$]+)#{ClassDiagram::WS}+as#{ClassDiagram::WS}+"([^"]+)"|("[^"]+"|[\p{L}\p{N}_$]+))#{ClassDiagram::WS}*(\{)?#{ClassDiagram::WS}*\z/i
+    # optional visibility mark before it (formal-spec 14 S9), generic parameters after a
+    # bare name (14 S12), and an optional `{` opening a body. Generics holding a `<` of
+    # their own are left to `OTHER_DECLARE`.
+    DECLARE = /\A(?<vis>[-#+~])?class#{ClassDiagram::WS}+(?:"(?<ql>[^"]+)"#{ClassDiagram::WS}+as#{ClassDiagram::WS}+(?<qn>[\p{L}\p{N}_$]+)|(?<n2>[\p{L}\p{N}_$]+)#{ClassDiagram::WS}+as#{ClassDiagram::WS}+"(?<l2>[^"]+)"|(?<quoted>"[^"]+")|(?<id>[\p{L}\p{N}_$]+)(?:#{ClassDiagram::WS}*<(?<generic>[^<>]+)>)?)#{ClassDiagram::WS}*(?<open>\{)?#{ClassDiagram::WS}*\z/i
     # A declaration this subset does not draw: another keyword, a visibility mark, a
     # stereotype, generics, a colour or a dotted name, named by its first word.
     OTHER_DECLARE = /\A(?:[-#+~])?(abstract#{ClassDiagram::WS}+class|static#{ClassDiagram::WS}+class|abstract|class|interface|enum|annotation|entity|record|struct|protocol|exception|metaclass|stereotype|dataclass|circle|diamond|object|map|json)\b/i
@@ -149,16 +175,22 @@ module PlantUML::ClassDiagram
         @packages -= 1
       when m = DECLARE.match(text)
         return declare(m, raw, number, lines, index)
-      when m = OTHER_DECLARE.match(text)
-        gap(number, raw, text.starts_with?(/[-#+~]/) ? "a visibility mark on a class" : m[1].downcase.gsub(/#{ClassDiagram::WS}+/, " "))
       when m = LINK.match(text)
         link(m, raw, number)
       when LINK_EXTRA.matches?(text)
         gap(number, raw, "a cardinality, a role, a qualifier or an association class on a link")
       when TITLE_OR_LEGEND.matches?(text) && (after = frame_line(text, raw, number, lines, index))
         return after
+        # `Foo::field1 --> Bar::field3`: a link between members' ports, which the member
+        # line would read as `Foo : :field1 ...` (plan 2216, a later slice).
+      when text =~ /\A#{ClassDiagram::NAME}::/
+        gap(number, raw, "a link to a class's member")
       when m = MEMBER.match(text)
         member(m, raw, number)
+        # After links and member lines: `Map --> B` and `Entity : x` start with a keyword
+        # and are a link and a member line, as the jar reads them.
+      when m = OTHER_DECLARE.match(text)
+        gap(number, raw, m[1].downcase.gsub(/#{ClassDiagram::WS}+/, " "))
       when text =~ /\A<style>/i
         # The block is read by the shared reader, which takes its lines up to `</style>`
         # (`style`); it is class syntax, refused by name until plan 2216 C8c.
@@ -201,24 +233,31 @@ module PlantUML::ClassDiagram
     end
 
     private def declare(m, raw, number, lines, index) : Int32
-      name, label = if m[2]?
-                      {m[2], m[1]}
-                    elsif m[3]?
-                      {m[3], m[4]}
+      name, label = if qn = m["qn"]?
+                      {qn, m["ql"]}
+                    elsif n2 = m["n2"]?
+                      {n2, m["l2"]}
                     else
-                      bare = m[5]
+                      bare = m["quoted"]? || m["id"]
                       {unquote(bare), unquote(bare)}
                     end
       e = entity(name, number) || return index
       e.label = label
       e.together = @together if @together
-      return index unless m[6]?
+      m["vis"]?.try { |v| e.visibility = v[0] }
+      m["generic"]?.try { |g| e.generic = g }
+      return index unless m["open"]?
       body(e, raw, number, lines, index)
     end
 
-    # A body's lines up to its `}`: each a member, as written less its blanks. The forms
-    # of plan 2216 C3 are refused by name: a visibility mark, a separator, `{static}`,
-    # `{abstract}`, `{field}` and `{method}`.
+    # A separator: two of `-`, `=`, `.` or `_`, alone or around a title closed by the
+    # same two (formal-spec 14 G5). `...` is not one.
+    SEPARATOR = /\A(--|==|\.\.|__)(?:(.*)\1)?\z/
+    # The modifiers a member line may carry anywhere on it (formal-spec 14 G5, S10).
+    MODIFIER = /\{(static|classifier|abstract|field|method)\}/
+
+    # Reads a class's body, from the line after its `{` up to the `}` that closes it,
+    # into `e.body` (formal-spec 14 G5, S11). Returns the index of the line after it.
     private def body(e : Entity, raw, number, lines, index) : Int32
       i = index
       while i < lines.size
@@ -231,30 +270,48 @@ module PlantUML::ClassDiagram
           return i - 1
         end
         next if line.empty?
-        if line.size > 2 && "-#+~".includes?(line[0]) && line[1] != line[0]
-          gap(at, lines[i - 1], "a member's visibility mark")
-        elsif line =~ /\A(?:--|==|\.\.|__)/
-          gap(at, lines[i - 1], "a separator in a class's body")
-        elsif line =~ /\{(?:static|classifier|abstract|field|method)\}/i
-          gap(at, lines[i - 1], "a member modifier #{$~[0]}")
-        else
-          e.members << Member.new(line, at)
+        if sm = SEPARATOR.match(line)
+          title = sm[2]?.try(&.strip)
+          next gap(at, lines[i - 1], "a separator with a blank title") if title && title.empty? && sm[2].size > 0
+          e.body << Separator.new(sm[1][0], title.presence, at)
+        elsif line.starts_with?('|') || line.includes?("{{")
+          gap(at, lines[i - 1], "a table, a tree or a diagram in a class's body")
+        elsif mem = read_member(line, at, lines[i - 1])
+          e.body << mem
         end
       end
       gap(number, raw, "a class body that is never closed")
       i
     end
 
+    # One member line, read as `Member`'s constructor reads it (formal-spec 14 G5): the
+    # modifiers come off wherever they are and the rest is trimmed, and then its first
+    # character is its visibility when it is a mark, the line is longer than 2 and its
+    # second character differs. Returns nil, refused by name, for what this slice does
+    # not draw.
+    private def read_member(text : String, at : Int32, raw : String) : Member?
+      found = text.scan(MODIFIER).map(&.[1])
+      if other = text.scan(/\{(?:static|classifier|abstract|field|method)\}/i).find { |x| !MODIFIER.matches?(x[0]) }
+        return gap(at, raw, "a member modifier #{other[0]}")
+      end
+      s = text.gsub(MODIFIER, "").strip
+      vis = nil
+      if s.size > 2 && "-#+~*".includes?(s[0]) && s[1] != s[0]
+        return gap(at, raw, "a member's mark *") if s[0] == '*'
+        vis = s[0]
+        s = s[1..].strip
+      end
+      forced = found.includes?("method") ? true : (found.includes?("field") ? false : nil)
+      Member.new(s, at, vis, underline: found.includes?("static") || found.includes?("classifier"),
+        italic: found.includes?("abstract"), forced: forced)
+    end
+
     private def member(m, raw, number) : Nil
       name, text = unquote(m[1]), m[2]
       return gap(number, raw, "a member line of a dotted name") if name.includes?('.')
-      text = text.rstrip
-      if text.size > 2 && "-#+~".includes?(text[0]) && text[1] != text[0]
-        return gap(number, raw, "a member's visibility mark")
-      end
-      return gap(number, raw, "a member modifier") if text =~ /\{(?:static|classifier|abstract|field|method)\}/i
+      mem = read_member(text, number, raw) || return
       e = entity(name, number) || return
-      e.members << Member.new(text, number)
+      e.body << mem
     end
 
     LINK_DECORS  = {"<|", "^", "*", "o", "x", "}", "<", "#", "+"}

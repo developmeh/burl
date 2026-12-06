@@ -173,3 +173,51 @@ describe "a page of one class or none (plan 2216 C1, formal-spec 14 T3)" do
     expect_raises(Exception) { PlantUML::ClassDiagram::Draw.page(g, dot: "/nonexistent/dot") }
   end
 end
+
+# The members area (plan 2216 C3, formal-spec 14 G5, S8-S12): how a body line is read,
+# and what is still refused by name.
+describe "a class's members area (plan 2216 C3)" do
+  it "takes the modifiers off wherever they are, then reads the visibility" do
+    g = ClassSpec.graph("@startuml\nclass A {\n  {static} -s1\n  - {static} s3\n  x {static}\n  {method} -m2\n  -- not a sep\n}\n@enduml\n")
+    ms = g.entities.first.members
+    ms.map(&.text).should eq(["s1", "s3", "x", "m2", "-- not a sep"])
+    ms.map(&.visibility).should eq(['-', '-', nil, '-', nil])
+    ms.map(&.underline).should eq([true, true, true, false, false])
+    ms.map(&.method?).should eq([false, false, false, true, false])
+  end
+
+  it "reads separators, with and without titles, and leaves ... a member" do
+    g = ClassSpec.graph("@startuml\nclass A {\n  --\n  == T ==\n  ..x..\n  __\n  ...\n}\n@enduml\n")
+    seps = g.entities.first.body.compact_map(&.as?(PlantUML::ClassDiagram::Separator))
+    seps.map { |s| {s.mark, s.title} }.should eq([{'-', nil}, {'=', "T"}, {'.', "x"}, {'_', nil}])
+    g.entities.first.members.map(&.text).should eq(["..."])
+  end
+
+  it "reads a class's visibility and its generic parameters" do
+    g = ClassSpec.graph("@startuml\n-class A\nclass B<K,V>\n@enduml\n")
+    g.entities.map { |e| {e.visibility, e.generic} }.should eq([{'-', nil}, {nil, "K,V"}])
+  end
+
+  it "reads a link from a class named by a keyword, Map --> B, as a link" do
+    g = ClassSpec.graph("@startuml\nclass Map\nclass B\nMap --> B\nEntity : x\n@enduml\n")
+    g.links.size.should eq(1)
+    g.entities.map(&.name).should eq(["Map", "B", "Entity"])
+  end
+
+  {"* x", "{Static} x", "--  --", "| a | b |", "{{ x }}"}.each do |line|
+    it "refuses #{line.inspect} in a body by name" do
+      r = DescriptionSpec.refusal("@startuml\nclass A {\n  #{line}\n}\n@enduml\n") || raise "drawn"
+      r.should contain("class diagram")
+    end
+  end
+
+  it "refuses a link between members, Foo::field1 --> Bar::field3 (class-diagram-69), by name" do
+    r = DescriptionSpec.refusal("@startuml\nclass Foo {\n+ field1\n}\nclass Bar {\n+ field3\n}\nFoo::field1 --> Bar::field3 : foo\n@enduml\n") || raise "drawn"
+    r.should contain("a link to a class's member")
+  end
+
+  it "refuses QualifiedAssoc001's qualifiers by name (plan 2216 C5)" do
+    r = DescriptionSpec.refusal("@startuml\nclass HashMap<K,V>\nHashMap [a1] <|-u-> [e] V1\n@enduml\n") || raise "drawn"
+    r.should contain("a qualifier")
+  end
+end

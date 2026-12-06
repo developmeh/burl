@@ -16,7 +16,11 @@ or from `A : member` lines, a page of one class or none, and two or more
 classes joined by links: every link body (`-`, `.`, `=`), the decorations
 `<|`, `^`, `*`, `o`, `x`, `}`, `<`, `>`, `#` and `+` at either end, a
 direction word, a bracketed style, an inline link color, a label with or
-without a `<` or `>` glyph, a hidden link, and `together`. Everything else a
+without a `<` or `>` glyph, a hidden link, and `together`. Since C3
+(measured 2026-12-06 by burl-smalls on `735de7202`, the C1+C2 commit): the
+members area, which is visibility icons on members and on a class, `{static}`,
+`{classifier}`, `{abstract}`, `{field}` and `{method}`, separators with and
+without titles, and a class's generic parameters. Everything else a
 class diagram may hold is refused by name; plan 2216 slices it.
 
 ## Grammar
@@ -27,9 +31,19 @@ G1  class      = a block whose sequence parse refuses a line as no line of
                  where that line is a class declaration, a member line or
                  a class link (G2-G4) ; or a block with no participant whose
                  only content is a title ;
-G2  declare    = "class" ( NAME | '"' LABEL '"' [ "as" NAME ]
+G2  declare    = [ VIS ] "class" ( NAME [ GENERIC ]
+                         | '"' LABEL '"' [ "as" NAME ]
                          | NAME "as" '"' LABEL '"' ) [ "{" ] ;
+    VIS        = "-" | "#" | "~" | "+" ;  GENERIC = "<" TEXT ">" ;
 G3  member     = NAME ":" TEXT   |   a line inside a declaration's { } ;
+G5  body line  = SEPARATOR | MEMBER ;
+    SEPARATOR  = K K [ TEXT K K ]  where K is one of "-" "=" "." "_",
+                 the same in all four, and "..." is not one ;
+    MEMBER     = TEXT, less every "{static}", "{classifier}",
+                 "{abstract}", "{field}" and "{method}", trimmed; then
+                 its first character is its visibility when it is one of
+                 VIS, the line is longer than 2 and its second character
+                 differs ;
 G4  link       = END [ DECOR1 ] BODY1 [ STYLE ] [ DIR ] [ STYLE ] BODY2
                  [ DECOR2 ] END [ COLOR ] [ ":" LABEL ] ;
     BODY       = ( "-" | "." | "=" )+ ;  DIR = up|down|left|right and
@@ -190,6 +204,70 @@ label block's own left, with no margin, and half the font size down from
 the top of the line. The text follows the block and its 1 of margin. The
 glyph is part of the size dot gets: `drives >` is 36.881 + 13 + 2, which
 dot gets as 51.
+
+**G5. A member line** (c3-mods). The modifiers are removed wherever they
+stand on the line and the rest is trimmed, before the visibility is read:
+`{static} -s1`, `-{static} s2`, `- {static} s3` and `x {static}` draw
+`s1`, `s2`, `s3` and `x`, the first three with a private icon. `-- not a
+sep` and `~~tilde` keep their first characters, since the second repeats the
+first (`VisibilityModifier.java:212-236 @ a00eddaf`). `{method}` and
+`{field}` choose the compartment over the `(` rule of S2: `{field} A field
+(despite parentheses)` is a field (c3-w11). `*`, the jar's mandatory mark,
+is refused by name.
+
+**S8. Member icons** (c3-w12, c3-icons-all). When any member of a
+compartment has a visibility, the compartment's text moves 14 right
+(`circledCharacterRadius + 3`), and each member with a visibility gets an icon
+block 11 square, at the compartment's left (6 in) and at (row's height -
+11) / 2 + 2 below the top of its row; a row is as high as its text. In the
+block, stroked 1:
+
+| mark | shape | at | stroke | method fill |
+|---|---|---|---|---|
+| `-` private | a 6 x 6 square | 2, 2 | `#C82930` | `#F24D5C` |
+| `#` protected | a diamond 8 wide and 8 high | 1, 0 | `#B38D22` | `#FF4` |
+| `~` package | a triangle (4, 1) (0, 7) (8, 7) | 1, 0 | `#1963A0` | `#4177AF` |
+| `+` public | a circle of radius 3 | center 5, 5 | `#038048` | `#84BE84` |
+
+A field's icon is unfilled (`fill="none"`), a method's filled. The diamond
+and the triangle are polygons with a miter join.
+
+**S9. A class's visibility** (c3-w16, c3-xmi0000_class). `-class`, `#class`,
+`~class` and `+class` draw that icon in the header, filled as a method's is, between
+the spot and the name: the name's column is the icon's 11, then the name,
+with 3 either side of the pair. The icon's block is 15 high (11 and 4 above
+it) and centered against the name's line height, so in a header 32 high
+the block's top is 12.5 below the header's: the square's top is at 14.5.
+
+**S10. Modifiers** (c3-w18, c3-mods). `{static}` and `{classifier}`
+underline a member, `text-decoration="underline"`; `{abstract}` sets it in
+italic, `font-style="italic"`, written before the underline when both
+apply.
+
+**S11. Separators** (c3-w19, c3-sep-titles, c3-sep-icons). One separator
+line in a body draws the whole body as blocks in source order, with no
+fields and methods split, cut at each separator (`BodyEnhanced1.java:122-186
+@ a00eddaf`). The first block gets the header's plain line; a body that
+opens with a separator has an empty first block, 8 high. Each block is a
+compartment of its own for S8's icon column. A block under a separator with
+no title: its line at the block's top, members from 4 below it, 4 below the
+last. With a title (the text between the marks, trimmed, when there is any):
+the line 9.534 below the block's top (half the 14 pt line height), members
+9.534 below the line, and the title's baseline 4.932 below the line,
+centered on the box; the line runs from 1 inside the left to the title and
+from the title's end to 1 inside the right. A title asks the box for its
+width + 8. Lines: `--` 1 wide, `__` 0.5, `..` 1 wide dashed 1,2, `==` two
+lines 1 wide, 2 apart, the second inside the block.
+
+**S12. Generic parameters** (c3-generic, c3-generic-link). `class Foo<T>`
+writes `T` in 12 pt italic in a white box, stroked 1 in `#181818` dashed 2,2,
+1 of margin inside and 1 outside it. The header asks for the box's width with
+its outer margin, after the name. The box stands at x + width - its
+outer width + 4 + 1 and y - 4 + 1, so it sticks out of the class's top
+right corner. On a page of one class it does not change the page's size; on
+a page laid out by dot its rect and its text count in the drawing's extent as
+any rect and text do (c3-generic-link: the class at y 10.016, the text's top
+at 6). The dot node is the class box alone.
 
 ## Where burl differs
 
