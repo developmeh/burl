@@ -27,6 +27,9 @@ module Burl
       # changed under the pointer before the release takes no answer (as
       # Serve's pair box does, burl-support2's Low on 46cc5394).
       @person_pressed : String? = nil
+      # The card the last frame drew, for the manifest: a quit stops Serve
+      # before the manifest is written, and its requests go with it.
+      @person_drawn_card : Burl::Serve::PairRequests::Request? = nil
 
       # How tall each box is, as its frame draws it (P2 600, P3 and P4 440).
       def person_box_tall : Int32
@@ -87,7 +90,8 @@ module Burl
           draw_text("Serve is on. This code also lets them pull a copy.", left, row + 18, TRUST_SMALL_SIZE - 1, Palette.muted)
           row += 40
         end
-        if request = person_card
+        @person_drawn_card = request = person_card
+        if request
           row = draw_person_card(request, left - 4, row, text_w + 8)
         end
         @actions["identity-person-close"].call if trust_button("Close", left, row + 10)

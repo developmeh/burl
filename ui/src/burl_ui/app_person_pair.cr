@@ -419,13 +419,14 @@ module Burl
       # assert that both screens show the same two rows, sides swapped.
       private def manifest_person(j : JSON::Builder) : Nil
         j.field "person_stage", @person_stage.to_s.downcase
-        j.field "person_card", person_card.try(&.root.name) || ""
+        card = @person_stage.show? ? @person_drawn_card : nil
+        j.field "person_card", card.try(&.root.name) || ""
         j.field "person_card_level", @person_card_level
-        j.field "person_card_allowed", (person_card.try(&.status.accepted?) || false).to_s
-        j.field "person_card_both", (person_card.try(&.asker_allowed?) || false).to_s
+        j.field "person_card_allowed", (card.try(&.status.accepted?) || false).to_s
+        j.field "person_card_both", (card.try(&.asker_allowed?) || false).to_s
         j.field "person_error", @person_error || @person_card_error || ""
         j.field "person_status", @person_allowed ? @person_status : ""
-        theirs = @person_stage.show? ? person_card.try(&.root.fingerprint) : @person_ticket.try(&.home.fingerprint)
+        theirs = @person_stage.show? ? card.try(&.root.fingerprint) : @person_ticket.try(&.home.fingerprint)
         j.field "person_words_theirs", theirs.try { |fp| link_words(fp) } || ""
         j.field "person_words_mine", link_home.try { |home| link_words(home.fingerprint) } || ""
       end
