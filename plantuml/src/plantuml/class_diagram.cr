@@ -1,0 +1,12 @@
+require "./description"
+require "./state"
+require "./class_diagram/parser"
+require "./class_diagram/box"
+require "./class_diagram/draw"
+
+# PlantUML's class diagrams (plan 2216): laid out by the pinned Graphviz `dot` as
+# 1.2026.10's Svek lays them out, through the description subset's bridge, and drawn
+# into the same display list a sequence page is. A page of one class or none is drawn
+# without dot (formal-spec 14 T3).
+module PlantUML::ClassDiagram
+end

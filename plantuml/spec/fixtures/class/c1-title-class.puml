@@ -1,0 +1,4 @@
+@startuml
+title Hello
+class Foo
+@enduml

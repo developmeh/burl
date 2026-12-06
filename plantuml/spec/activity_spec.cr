@@ -79,9 +79,10 @@ describe "the activity hand-off (15 G1)" do
   end
 
   # The control, 2026-12-05: a class body's `- private` has the list form's
-  # shape, and the class diagram's first refusal is its `class` line.
-  it "leaves a class diagram with a - member to the sequence parser" do
-    PlantUML::CLI.parsed("@startuml\nclass Foo {\n  - private\n}\n@enduml\n").should be_a(PlantUML::Diagram)
+  # shape. The class factory is tried before the activity one (14 G1), and
+  # takes it (plan 2216 C1+C2).
+  it "leaves a class diagram with a - member to the class subset" do
+    PlantUML::CLI.parsed("@startuml\nclass Foo {\n  - private\n}\n@enduml\n").should be_a(PlantUML::ClassDiagram::Graph)
   end
 end
 
