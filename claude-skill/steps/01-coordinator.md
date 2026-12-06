@@ -17,7 +17,7 @@ Run inside zellij, in the project's main checkout, with the mod and the
 notebook's server:
 
 ```
-BURL_MCP_SERVER=<server> BURL_OWNER=<owner's name> claude -n <project>-coordinator --plugin-dir <mod dir>
+BURL_MCP_SERVER=<server> BURL_OWNER=<owner's name> claude -n <project>-coordinator --plugin-dir <mod dir> ${FLEET_COORDINATOR_SETTINGS:+--settings} ${FLEET_COORDINATOR_SETTINGS:+"$FLEET_COORDINATOR_SETTINGS"}
 ```
 
 `<server>` is the name the notebook's MCP server has in `.mcp.json`;
@@ -28,6 +28,14 @@ on: the mod shows "waiting on <owner> (N)" and the board's
 in the coordinator's shell too, so `fleet-launch.sh` passes them to every
 session it starts; it refuses to start one without `BURL_MCP_SERVER`.
 Check that the server is connected (`/mcp`).
+
+The two expansions at the end of that line pass `FLEET_COORDINATOR_SETTINGS` to
+Claude Code as `--settings`, when it is set. Point it at a settings file
+(or a JSON string) that every coordinator should start with, such as
+hooks that trace the coordinator's decisions. Unset or empty, the line
+adds nothing. The flag and its value are expanded separately because
+zsh passes a single `${FLEET_COORDINATOR_SETTINGS:+--settings "$FLEET_COORDINATOR_SETTINGS"}`
+as one argument, where bash passes two.
 
 ## 2. Read the rules, and stop if you cannot
 

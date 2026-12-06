@@ -181,3 +181,11 @@ runwatchquiet	internal/run/run.go	s/if !failed \{/if true {/
 nixfeature	internal/config/config.go	s/, b\.NixFeatures\.\.\.\)/)/
 drvform	internal/route/route.go	s/strings\.HasSuffix\(a, "\.drv"\)/false/
 evalstore	internal/route/pin.go	s/return append\(append\(\[\]string\(nil\), argv\.\.\.\), "--eval-store", "auto"\)/return argv/
+# ROUTETEL (ADR-0068): the spans' verdicts, encoding and switches.
+telslotsbusy	internal/run/run.go	s/"slots_busy"/"taken"/
+telloggedin	internal/run/run.go	s/"logged_in"/"no_answer"/
+telship	internal/run/telemetry.go	s/w\.Ship != nil \{/w.Ship != nil \&\& false {/
+telabsent	internal/telemetry/machine.go	s/!m\.OK \|\| //
+telint64	internal/telemetry/telemetry.go	s/strconv\.FormatInt\(x, 10\)/x/
+telgate	internal/telemetry/export.go	s/gate := f\.Enabled/gate := true/
+teloff	cmd/burl-route/trace_cmd.go	s/if !s\.Enabled \{/if !s.Enabled && false {/

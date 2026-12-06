@@ -395,6 +395,9 @@ fi
 
 echo
 echo "done. Start the coordinator inside zellij with:"
-echo "  BURL_MCP_SERVER=$server BURL_OWNER=<your name> claude -n <project>-coordinator --plugin-dir \"$data/burl/claude-mod\""
+# The single-quoted part is printed for the reader to paste, unexpanded.
+# shellcheck disable=SC2016
+echo "  BURL_MCP_SERVER=$server BURL_OWNER=<your name> claude -n <project>-coordinator --plugin-dir \"$data/burl/claude-mod\"" '${FLEET_COORDINATOR_SETTINGS:+--settings} ${FLEET_COORDINATOR_SETTINGS:+"$FLEET_COORDINATOR_SETTINGS"}'
 echo "(BURL_OWNER is optional: who the fleet waits on; without it the mod says \"you\".)"
+echo "(FLEET_COORDINATOR_SETTINGS is optional: a settings file every coordinator starts with, passed as --settings.)"
 echo "then read steps/01-coordinator.md."
