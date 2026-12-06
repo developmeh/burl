@@ -1,4 +1,4 @@
-# 15. Activity diagrams (new syntax): a straight line of actions, and if
+# 15. Activity diagrams (new syntax): a straight line of actions, if, and loops
 
 Source: PlantUML `1.2026.10 / a00eddaf`, the picture oracle `picture-oracle.pin` names, run in file mode with `-tsvg` under the nix oracle's wrapper, offline (`unshare -rn`), through `~/.claude/burl-heavyslot.sh`. The Java is read at `a00eddaf` of plantuml/plantuml. Measured 2026-12-05 by burl-puml for plan 2220's first slice, N1+N2, against master `6f9e72f30`. The corpus and census are plan 2220's `activityplan-census-2026-12-05.tar.gz` (plantuml.burl note 34).
 
@@ -7,7 +7,9 @@ Source: PlantUML `1.2026.10 / a00eddaf`, the picture oracle `picture-oracle.pin`
 - the list forms `- action` and `* action`;
 - `start`, `stop` and `end`;
 - `link #colour` before an action;
-- `if`, `elseif`, `else` and `endif`.
+- `if`, `elseif`, `else` and `endif`;
+- `->label;` before an instruction;
+- `while` … `endwhile`, `repeat` … `repeat while`, and `backward:` in either (plan 2220 N3, added 2026-12-05).
 
 Everything else an activity diagram may hold is refused by name (S9); plan 2220 slices it. The old syntax (`(*) -->`) is plan 2220's slice O.
 
@@ -103,6 +105,32 @@ The jar picks one of two forms (`ConditionalBuilder.create`). Call a branch **E*
 - When drawn, a path loses its end head where a mergeable path that is not purely horizontal starts.
 - A path is drawn one `<line>` per segment, then its head.
 
+## Loops (plan 2220 N3)
+
+Measured on 1.2026.10 on web-beta-16, -17, -20, -21, -22 and -65 and the jar's `repeat_stereo` and `while_stereo`, and read at a00eddaf. Neither loop wraps its body: no margin and no 30 minimum.
+
+**S10. `->label;`.** It labels the arrow into the next instruction (`CommandArrow3`, `FtileFactoryDelegatorAssembly`).
+- The gap grows from 35 by the label's height.
+- The label is creole at 11, 4 right of the arrow and centred on it vertically (`Snake.getTextBlockPosition`).
+- A labelled connection never merges into another.
+- The tile widens to the label's right edge when it runs past.
+
+**S11. `while (c) is (in) <<#c>>` … `endwhile (out)`** (`FtileWhile`).
+- The hexagon has `in` below it, right of its middle (its north label), and `out` west of it. `<<#c>>` fills the hexagon.
+- The body hangs under it, centred between the hexagon and the bottom, and the tile is 48 taller than the two.
+- The tile is 36 wider. Its line is 24 right of the pair's.
+- The way back runs down 12 below the body, across to the tile's right edge, up, and left into the hexagon's east vertex. It has a head at its end and one halfway up the rise. An invisible 5 by 12 sits under the body's way out when the back path has a label.
+- The way out leaves the hexagon's west vertex, runs left to 12 from the tile's left, then down to the bottom. That path never takes a FULL merge. A second path runs across the bottom to the tile's line, with no head.
+- A `stop` or `end` written straight after `endwhile` is drawn left of the loop, the way out leads down into it, and the loop has no way out (`OutSpecial`; web-beta-20).
+- `backward:x;` adds a box at the tile's right edge, centred in the height. The tile widens by it. The way back runs up into the box, then out of its top, up and across into the hexagon.
+
+**S12. `repeat :R; <<#c>>` … `repeat while (c) is (yes) not (no)`** (`FtileRepeat`).
+- The loop starts at a 24 by 24 diamond, or at the action `repeat :R;` names. `<<#c>>` fills that and the end hexagon.
+- The body sits between the start and the hexagon of `c`. `yes` is east of the hexagon and `no` south of it.
+- The tile is 24 wider than the widest of the three and 96 taller than all three.
+- The way back runs from the hexagon's east vertex to 12 inside the tile's right edge, up to the start's middle, and left into the start's east side. It has a head pointing left at its end and one halfway up.
+- `repeatwhile (c)` is the same line. `backward:x;` puts its box at the right edge, and the way back runs through it.
+
 ## Refused
 
-**S9. Everything else, by name.** "… in an activity diagram": `while`, `repeat`, `switch`, `fork`, `split`, notes, partitions and groups, swimlanes, SDL shapes, `detach` and `kill`, connectors, `goto` and `label`, styled arrows, colours and stereotypes on an action, skinparams, `<style>`, sprites, a title, legend, header, footer or caption, any `!pragma` (`useVerticalIf` builds another layout), formulas and an embedded `{{ }}` diagram. Each waits for its slice of plan 2220. Text art, PNG and PDF are refused too: an activity diagram is drawn as SVG only.
+**S9. Everything else, by name.** "… in an activity diagram": `break`, `switch`, `fork`, `split`, notes, partitions and groups, swimlanes, SDL shapes, `detach` and `kill`, connectors, `goto` and `label`, styled arrows, colours and stereotypes on an action, skinparams, `<style>`, sprites, a title, legend, header, footer or caption, any `!pragma` (`useVerticalIf` builds another layout), formulas and an embedded `{{ }}` diagram. Each waits for its slice of plan 2220. Text art, PNG and PDF are refused too: an activity diagram is drawn as SVG only.

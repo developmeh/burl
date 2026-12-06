@@ -11,6 +11,7 @@ module ActivitySpec
   # Plan 2220's N1 sources (b01-b06, b44), and the page probes behind
   # S4 and S5.
   PAGES = %w(beta-01 beta-02 beta-03 beta-05 beta-06 beta-44 beta-07 beta-08 beta-09 beta-63 jar-if_stereo jar-if_is_stereo beta-10 jar-elseif_stereo jar-elseif_is_stereo
+    beta-16 beta-17 beta-20 beta-21 beta-22 beta-65 jar-repeat_stereo jar-while_stereo
     probe-g01 probe-g02 probe-g03 probe-g04 probe-g05 probe-g06 probe-g07 probe-g08 probe-g09 probe-g10)
 
   def self.source(name : String) : String
@@ -85,7 +86,7 @@ end
 
 describe "what an activity diagram refuses by name (15 S9)" do
   {
-    "while (x?)\n:a;\nendwhile"                                               => "burl does not draw this yet: while in an activity diagram",
+    "switch (x?)\ncase (a)\n:a;\nendswitch"                                   => "burl does not draw this yet: switch in an activity diagram",
     ":a;\nfork\n:b;\nend fork"                                                => "burl does not draw this yet: fork in an activity diagram",
     ":a;\nnote right: n"                                                      => "burl does not draw this yet: note in an activity diagram",
     "|Lane|\n:a;"                                                             => "burl does not draw this yet: a swimlane in an activity diagram",
@@ -120,8 +121,12 @@ describe "a new-syntax activity diagram, as 1.2026.10 draws it" do
     %w(beta-63 beta-07 beta-10).each { |n| same.call(n).should eq({n, nil}) }
   end
 
-  it "refuses what N1 and N2 do not draw by name (while, fork, note, swimlane, pragma)" do
-    ActivitySpec.refusal("@startuml\nwhile (x?)\n:a;\nendwhile\n@enduml\n").should eq("burl does not draw this yet: while in an activity diagram")
+  it "draws while and repeat with their way back round the right, and an arrow label (beta-20, beta-16, beta-17)" do
+    %w(beta-20 beta-16 beta-17 beta-22).each { |n| same.call(n).should eq({n, nil}) }
+  end
+
+  it "refuses what N1 to N3 do not draw by name (switch, fork, note, swimlane, pragma)" do
+    ActivitySpec.refusal("@startuml\nswitch (x?)\ncase (a)\n:a;\nendswitch\n@enduml\n").should eq("burl does not draw this yet: switch in an activity diagram")
     ActivitySpec.refusal("@startuml\n|L|\n:a;\n@enduml\n").should eq("burl does not draw this yet: a swimlane in an activity diagram")
     ActivitySpec.refusal("@startuml\n!pragma useVerticalIf on\n:a;\n@enduml\n").should eq("burl does not draw this yet: !pragma useVerticalIf in an activity diagram")
   end

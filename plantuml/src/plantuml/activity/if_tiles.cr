@@ -133,16 +133,23 @@ module PlantUML::Activity
     end
 
     def draw(c : Canvas, x : Float64, y : Float64) : Nil
+      c.shapes.concat(texts(x, y))
+    end
+
+    # Its runs as shapes, from its top left.
+    def texts(x : Float64, y : Float64) : Array(Shape)
+      acc = [] of Shape
       top = y
       @lines.each do |ps|
         unless ps.empty?
           base = top + Render::Creole.ascent(@m, ps)
           Render::Creole.runs(ps, x, base, Render::Creole.descent(@m, ps), @m).each do |r|
-            c.shapes << Shapes::Text.new(r, @m.line_height(r.size), "#000")
+            acc << Shapes::Text.new(r, @m.line_height(r.size), "#000")
           end
         end
         top += line_h(ps)
       end
+      acc
     end
   end
 
@@ -152,15 +159,25 @@ module PlantUML::Activity
   class Hexagon < Tile
     HALF = 12.0
     getter width : Float64
-    getter height : Float64
+    # The hexagon's own height; a north label adds to the tile's, not to
+    # where its way out is (`FtileGeometry.incHeight`).
+    getter hex_h : Float64
 
-    def initialize(@test : Label, @fill : String, @west : Label, @east : Label, @south : Label)
+    def initialize(@test : Label, @fill : String, @west : Label, @east : Label, @south : Label, @north : Label? = nil)
       if @test.w == 0 || @test.h == 0
-        @width, @height = 2 * HALF, 2 * HALF
+        @width, @hex_h = 2 * HALF, 2 * HALF
       else
         @width = Math.max(@test.w, 2 * HALF) + 2 * HALF
-        @height = Math.max(@test.h, 2 * HALF)
+        @hex_h = Math.max(@test.h, 2 * HALF)
       end
+    end
+
+    def height : Float64
+      @hex_h + (@north.try(&.h) || 0.0)
+    end
+
+    def out_y : Float64?
+      @hex_h
     end
 
     def left : Float64
@@ -176,9 +193,10 @@ module PlantUML::Activity
     end
 
     def draw(c : Canvas, x : Float64, y : Float64) : Nil
-      w, h = @width, @height
+      w, h = @width, @hex_h
       pts = [{HALF, 0.0}, {w - HALF, 0.0}, {w, h / 2}, {w - HALF, h}, {HALF, h}, {0.0, h / 2}, {HALF, 0.0}]
       c.shapes << Shapes::Poly.new(pts.map { |(px, py)| {x + px, y + py} }, {x, y}, @fill, Shapes::INK, 0.5)
+      @north.try(&.draw(c, x + 4 + w / 2, y + h))
       @south.draw(c, x + 4 + w / 2, y + h)
       @test.draw(c, x + (w - @test.w) / 2, y + (h - @test.h) / 2)
       @west.draw(c, x - @west.w, y - @west.h + h / 2)
@@ -507,7 +525,7 @@ module PlantUML::Activity
         xs = [x + @width / 2]
         @couples.each_with_index { |cp, i| xs << couple_at[i] + cp.left if cp.out_y }
         xs << t2.x + @tile2.left if @tile2.out_y
-        c.add(Snake.new([{xs.min, bottom}, {xs.max, bottom}], nil, @colour, mergeable: false))
+        c.add(Snake.new([{xs.min, bottom}, {xs.max, bottom}], nil, @colour, merge: Merge::None))
       end
     end
   end

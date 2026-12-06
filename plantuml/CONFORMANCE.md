@@ -394,7 +394,8 @@ These are `formal-spec/15-activity-diagrams.md`. `spec/activity_spec.cr` draws e
 | The page is the extent `LimitFinder` counts, moved to (15, 15), plus 36 (15 S5) | Ported, with its quirks: a rect from x − 1, and every polygon 10 wider each side, so an arrowhead counts as 28 wide | `sizes the page from LimitFinder's extent, polygons widened by 10 (probe-g01, probe-g03, probe-g09)` |
 | `if` is drawn down, with links, or as an `elseif` chain, depending on which branches are empty or a lone stop. Connections are held, joined end to start, and drawn last (15 S7, S8) | Ported | `draws if in its down, linked and elseif forms as the oracle does (beta-63, beta-07, beta-10)` |
 | A sequence diagram with a stray activity line stays a sequence diagram (quirk 2, Paul 2026-10-12) | The hand-over never takes a source whose message or participant comes before its first activity line | `leaves a sequence diagram with a stray activity line to the sequence parser` |
-| Everything plan 2220's later slices draw (15 S9) | Refused by name, and every `!pragma` too | `refuses what N1 and N2 do not draw by name (while, fork, note, swimlane, pragma)` |
+| `while` and `repeat` loop back round their right side, a stop after `endwhile` is the loop's own way out, and `->label;` grows the gap below it (15 S10-S12) | Ported (plan 2220 N3) | `draws while and repeat with their way back round the right, and an arrow label (beta-20, beta-16, beta-17)` |
+| Everything plan 2220's later slices draw (15 S9) | Refused by name, and every `!pragma` too | `refuses what N1 to N3 do not draw by name (switch, fork, note, swimlane, pragma)` |
 
 ## Where this shard deliberately differs from the oracle
 

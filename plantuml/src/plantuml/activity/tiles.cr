@@ -24,7 +24,7 @@ module PlantUML::Activity
     # where a mergeable one, not wholly horizontal, starts.
     def connections : Array(Shape)
       @snakes.each do |s|
-        s.head = nil if @snakes.any? { |o| !o.same?(s) && o.mergeable? && !o.horizontal? && Snake.same?(s.points.last, o.points.first) }
+        s.head = nil if @snakes.any? { |o| !o.same?(s) && o.merge.full? && !o.horizontal? && Snake.same?(s.points.last, o.points.first) }
       end
       @snakes.flat_map(&.shapes)
     end
@@ -59,7 +59,7 @@ module PlantUML::Activity
     getter height : Float64
     @lines : Array(Array(Render::Creole::Piece))
 
-    def initialize(action : Action, @m : Render::TextMeasure)
+    def initialize(action : Action, @m : Render::TextMeasure, @fill : String = Shapes::FILL)
       @lines = action.lines.map do |l|
         Render::Creole.pieces(Activity.creole(l), SIZE, "box in an activity diagram", action.line_number, underline: true, colours: true)
       end
@@ -76,7 +76,7 @@ module PlantUML::Activity
     end
 
     def draw(c : Canvas, x : Float64, y : Float64) : Nil
-      c.shapes << Shapes::Rect.new(x, y, @width, @height, Shapes::FILL, Shapes::INK, 0.5, R)
+      c.shapes << Shapes::Rect.new(x, y, @width, @height, @fill, Shapes::INK, 0.5, R)
       top = y + PAD
       @lines.each do |ps|
         h = line_h(ps)
@@ -139,14 +139,22 @@ module PlantUML::Activity
   # `FtileAssemblySimple`). The two share their in/out line.
   class Stack < Tile
     GAP = 35.0
+    @gap : Float64
     getter left : Float64
     getter width : Float64
     getter height : Float64
 
-    def initialize(@top : Tile, @bottom : Tile, @colour : String = Shapes::INK)
+    # `label` is `->text;` written before the lower tile (S10): the gap
+    # grows by its height, it sits 4 right of the arrow, and the tile widens
+    # to it when it runs past (`FtileMargedRight`).
+    def initialize(@top : Tile, @bottom : Tile, @colour : String = Shapes::INK, @label : Label? = nil)
       @left = Math.max(@top.left, @bottom.left)
       @width = Math.max(@left - @top.left + @top.width, @left - @bottom.left + @bottom.width)
-      @height = @top.height + GAP + @bottom.height
+      @gap = GAP + (@label.try(&.h) || 0.0)
+      @height = @top.height + @gap + @bottom.height
+      if (l = @label) && @top.out_y
+        @width = Math.max(@width, @left + 4 + l.w)
+      end
     end
 
     def in_y : Float64
@@ -154,17 +162,19 @@ module PlantUML::Activity
     end
 
     def out_y : Float64?
-      @bottom.out_y.try { |o| @top.height + GAP + o }
+      @bottom.out_y.try { |o| @top.height + @gap + o }
     end
 
     def draw(c : Canvas, x : Float64, y : Float64) : Nil
       tx, bx = x + @left - @top.left, x + @left - @bottom.left
-      by = y + @top.height + GAP
+      by = y + @top.height + @gap
       @top.draw(c, tx, y)
       @bottom.draw(c, bx, by)
       return unless o = @top.out_y
       px = x + @left
-      c.add(Snake.new([{px, y + o}, {px, by + @bottom.in_y}], Dir::Down, @colour))
+      s = Snake.new([{px, y + o}, {px, by + @bottom.in_y}], Dir::Down, @colour)
+      s.label = @label
+      c.add(s)
     end
   end
 end

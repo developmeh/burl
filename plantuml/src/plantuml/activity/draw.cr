@@ -3,21 +3,28 @@ module PlantUML::Activity
     # A tile for a list of nodes: each node's tile, stacked (S3). A node
     # after a `stop` or an `end` is S9's ("an action after a stop").
     def self.tile(nodes : Array(Node), m : Render::TextMeasure) : Tile?
-      tiles = nodes.map { |n| {n, tile_of(n, m)} }
+      tiles = [] of {Node, Tile}
+      i = 0
+      while i < nodes.size
+        n = nodes[i]
+        nx = nodes[i + 1]?
+        if n.is_a?(While) && (nx.is_a?(Stop) || nx.is_a?(End))
+          # A stop or end written right after `endwhile` is the loop's own
+          # way out, drawn beside it (S11, `OutSpecial`).
+          tiles << {n, LoopTiles.while_tile(n, tile_of(nx, m), m)}
+          i += 2
+        else
+          tiles << {n, tile_of(n, m)}
+          i += 1
+        end
+      end
       return nil if tiles.empty?
       acc = tiles.first[1]
       tiles[1..].each do |(n, t)|
         raise Render::Refused.new("an action after a stop or an end in an activity diagram", n.line_number) unless acc.out_y
-        acc = Stack.new(acc, t, link(n) || Shapes::INK)
+        acc = Stack.new(acc, t, n.link || Shapes::INK, n.arrow_label.try { |a| Label.new(a, m, n.line_number) })
       end
       acc
-    end
-
-    private def self.link(n : Node) : String?
-      case n
-      when Action then n.link
-      when If     then n.link
-      end
     end
 
     private def self.tile_of(n : Node, m : Render::TextMeasure) : Tile
@@ -27,6 +34,8 @@ module PlantUML::Activity
       when Stop   then CircleTile.new(:stop)
       when End    then CircleTile.new(:end)
       when If     then IfTiles.of(n, m)
+      when While  then LoopTiles.while_tile(n, nil, m)
+      when Repeat then LoopTiles.repeat_tile(n, m)
       else             raise Render::Refused.new("an activity instruction", n.line_number)
       end
     end

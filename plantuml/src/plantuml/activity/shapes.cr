@@ -84,8 +84,12 @@ module PlantUML::Activity
         nil
       end
 
+      # A line is written from its upper end: the compression draws one
+      # whose start is lower the other way round (`UGraphicCompressOnXorY.drawLine`),
+      # so an upward segment's `<line>` runs down (web-beta-20).
       def squeeze(ax : Axis, t : Squeeze) : Line
-        ax.x? ? copy_with(x1: t.at(x1), x2: t.at(x2)) : copy_with(y1: t.at(y1), y2: t.at(y2))
+        l = ax.x? ? copy_with(x1: t.at(x1), x2: t.at(x2)) : copy_with(y1: t.at(y1), y2: t.at(y2))
+        l.y1 > l.y2 ? Line.new(l.x2, l.y2, l.x1, l.y1, l.stroke, l.sw) : l
       end
 
       def extent : {Float64, Float64, Float64, Float64}

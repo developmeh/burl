@@ -1,21 +1,53 @@
 module PlantUML::Activity
   # One instruction of a new-syntax activity diagram (formal-spec 15 G2).
+  # Each carries what the line before it said about the arrow into it: the
+  # colour `link #c` gave it (S3), and the label `->text;` gave it (S10).
   abstract class Node
     getter line_number : Int32
+    property link : String? = nil
+    property arrow_label : String? = nil
 
     def initialize(@line_number)
     end
   end
 
   # `:text;` or a list form (`- text`, `* text`): its lines, read as creole
-  # when drawn, and the colour `link #c` gave the arrow into it (S3).
+  # when drawn.
   class Action < Node
     getter lines : Array(String)
-    property link : String? = nil
 
     def initialize(line_number, @lines)
       super(line_number)
     end
+  end
+
+  # `while (c) is (in)` … `endwhile (out)` (S11): its condition, the label
+  # on the way into its body and on the way out, its body, the colour
+  # `<<#c>>` gives its hexagon, and a `backward:` action on the way back.
+  class While < Node
+    getter cond : String
+    getter in_label : String?
+    property out_label : String? = nil
+    getter body = [] of Node
+    property fill : String? = nil
+    property backward : Action? = nil
+
+    def initialize(line_number, @cond, @in_label)
+      super(line_number)
+    end
+  end
+
+  # `repeat` … `repeat while (c) is (yes) not (no)` (S12): the action
+  # `repeat :R;` starts it with, if any, and the colour `<<#c>>` gives that;
+  # its body; its condition and labels, read at its end; and a `backward:`.
+  class Repeat < Node
+    property start : Action? = nil
+    property fill : String? = nil
+    getter body = [] of Node
+    property cond : String = ""
+    property yes : String? = nil
+    property no : String? = nil
+    property backward : Action? = nil
   end
 
   # `start`, `stop` and `end` (S2).
@@ -56,8 +88,6 @@ module PlantUML::Activity
     def fill : String?
       branches.first?.try(&.fill)
     end
-
-    property link : String? = nil
   end
 
   class Graph
@@ -74,31 +104,39 @@ module PlantUML::Activity
   # are the same code. A line 1.2026.10 reads as activity syntax and this
   # subset does not draw is refused by name, as burl's gap (S9).
   class Parser < PlantUML::Parser
-    WS     = %q([ \t\x{00A0}])
-    LABEL  = %q{\(([^()]*)\)}
-    STEREO = %q{(?:<<([^<>]*)>>)?}
-    IF     = /\Aif#{WS}*#{LABEL}#{WS}*(?:(?:is|equals)#{WS}*#{LABEL}#{WS}*)?then(?:#{WS}*#{LABEL})?#{WS}*#{STEREO}#{WS}*\z/i
-    ELSEIF = /\A(?:#{LABEL}#{WS}*)?else#{WS}*if#{WS}*#{LABEL}#{WS}*(?:(?:is|equals)#{WS}*#{LABEL}#{WS}*)?then(?:#{WS}*#{LABEL})?#{WS}*#{STEREO}#{WS}*\z/i
-    ELSE   = /\Aelse(?:#{WS}*#{LABEL})?#{WS}*\z/i
-    ENDIF  = /\Aend#{WS}*if\z/i
-    LINK   = /\Alink#{WS}+(#[0-9A-Za-z]+)\z/i
-    LIST   = /\A[-*]#{WS}+(.+)\z/
-    PRAGMA = /\A!pragma#{WS}+(\S+)/i
+    WS           = %q([ \t\x{00A0}])
+    LABEL        = %q{\(([^()]*)\)}
+    STEREO       = %q{(?:<<([^<>]*)>>)?}
+    IF           = /\Aif#{WS}*#{LABEL}#{WS}*(?:(?:is|equals)#{WS}*#{LABEL}#{WS}*)?then(?:#{WS}*#{LABEL})?#{WS}*#{STEREO}#{WS}*\z/i
+    ELSEIF       = /\A(?:#{LABEL}#{WS}*)?else#{WS}*if#{WS}*#{LABEL}#{WS}*(?:(?:is|equals)#{WS}*#{LABEL}#{WS}*)?then(?:#{WS}*#{LABEL})?#{WS}*#{STEREO}#{WS}*\z/i
+    ELSE         = /\Aelse(?:#{WS}*#{LABEL})?#{WS}*\z/i
+    ENDIF        = /\Aend#{WS}*if\z/i
+    LINK         = /\Alink#{WS}+(#[0-9A-Za-z]+)\z/i
+    LIST         = /\A[-*]#{WS}+(.+)\z/
+    PRAGMA       = /\A!pragma#{WS}+(\S+)/i
+    WHILE        = /\Awhile#{WS}*#{LABEL}#{WS}*(?:is#{WS}*#{LABEL}#{WS}*)?#{STEREO}#{WS}*\z/i
+    ENDWHILE     = /\Aend#{WS}*while(?:#{WS}*#{LABEL})?#{WS}*\z/i
+    REPEAT_WHILE = /\Arepeat#{WS}*while#{WS}*#{LABEL}#{WS}*(?:is#{WS}*#{LABEL}#{WS}*)?(?:not#{WS}*#{LABEL}#{WS}*)?\z/i
+    REPEAT       = /\Arepeat(?:#{WS}*:(.*?);)?#{WS}*#{STEREO}#{WS}*\z/i
+    BACKWARD     = /\Abackward#{WS}*:(.*);\z/i
+    ARROW_LABEL  = /\A->#{WS}*([^;]*);?\z/
     # The first word of a line this subset refuses, named (S9).
     KEYWORDS = %w(while endwhile repeat backward break switch case endswitch fork split end merge partition
       group package rectangle card note floating detach kill goto label skinparam title legend header footer caption)
 
     @root = [] of Node
-    # The bodies open at this line, innermost last, and the `if`s they
-    # belong to.
+    # The bodies open at this line, innermost last, and the block each
+    # belongs to (an `if`, a `while` or a `repeat`), so a closer can check
+    # it closes its own kind.
     @stack = [] of Array(Node)
-    @ifs = [] of If
+    @open = [] of Node
     @link : String? = nil
+    @arrow_label : String? = nil
 
     def graph : Graph
       @stack = [@root]
       d = parse
-      @ifs.each { |i| gap(i.line_number, "", "an if with no endif") }
+      @open.each { |o| gap(o.line_number, "", o.is_a?(If) ? "an if with no endif" : o.is_a?(While) ? "a while with no endwhile" : "a repeat with no repeat while") }
       Graph.new(@root, d)
     end
 
@@ -118,13 +156,8 @@ module PlantUML::Activity
     end
 
     private def add(n : Node) : Nil
-      if l = @link
-        case n
-        when Action then n.link = l
-        when If     then n.link = l
-        end
-        @link = nil
-      end
+      n.link, @link = @link, nil
+      n.arrow_label, @arrow_label = @arrow_label, nil
       body << n
     end
 
@@ -146,6 +179,18 @@ module PlantUML::Activity
       when text =~ /\Aend\z/i   then add End.new(number)
       when m = LINK.match(text)
         @link = m[1]
+      when m = ARROW_LABEL.match(text)
+        @arrow_label = m[1].strip
+      when m = REPEAT_WHILE.match(text)
+        repeat_while(m, number, raw)
+      when m = REPEAT.match(text)
+        open_repeat(m, number, raw)
+      when m = WHILE.match(text)
+        open_while(m, number, raw)
+      when m = ENDWHILE.match(text)
+        endwhile(m, number, raw)
+      when m = BACKWARD.match(text)
+        backward(m, number, raw)
       when m = IF.match(text)
         open_if(m, number, raw)
       when m = ELSEIF.match(text)
@@ -205,12 +250,12 @@ module PlantUML::Activity
       i.branches << Branch.new(m[1], m[2]? || m[3]?, nil, number)
       fill(i.branches.last, m[4]?, number, raw)
       add i
-      @ifs << i
+      @open << i
       @stack << i.branches.last.body
     end
 
     private def elseif(m, number, raw) : Nil
-      i = @ifs.last?
+      i = @open.last?.as?(If)
       return (gap(number, raw, "an elseif with no if"); nil) unless i
       return (gap(number, raw, "an elseif after an else"); nil) if i.has_else?
       @stack.pop
@@ -220,7 +265,7 @@ module PlantUML::Activity
     end
 
     private def else_branch(m, number, raw) : Nil
-      i = @ifs.last?
+      i = @open.last?.as?(If)
       return (gap(number, raw, "an else with no if"); nil) unless i
       return (gap(number, raw, "a second else"); nil) if i.has_else?
       @stack.pop
@@ -230,8 +275,63 @@ module PlantUML::Activity
     end
 
     private def endif(number, raw) : Nil
-      return (gap(number, raw, "an endif with no if"); nil) unless @ifs.pop?
+      return (gap(number, raw, "an endif with no if"); nil) unless @open.last?.is_a?(If)
+      @open.pop
       @stack.pop
+    end
+
+    # `while (c) is (in) <<#c>>` (S11).
+    private def open_while(m, number, raw) : Nil
+      w = While.new(number, m[1], m[2]?)
+      w.fill = colour(m[3]?, "a while", number, raw)
+      add w
+      @open << w
+      @stack << w.body
+    end
+
+    private def endwhile(m, number, raw) : Nil
+      w = @open.last?.as?(While)
+      return (gap(number, raw, "an endwhile with no while"); nil) unless w
+      w.out_label = m[1]?
+      @open.pop
+      @stack.pop
+    end
+
+    # `repeat`, or `repeat :R; <<#c>>`, whose action starts the loop (S12).
+    private def open_repeat(m, number, raw) : Nil
+      r = Repeat.new(number)
+      if t = m[1]?
+        r.start = Action.new(number, t.split("\\n"))
+      end
+      r.fill = colour(m[2]?, "a repeat", number, raw)
+      add r
+      @open << r
+      @stack << r.body
+    end
+
+    private def repeat_while(m, number, raw) : Nil
+      r = @open.last?.as?(Repeat)
+      return (gap(number, raw, "a repeat while with no repeat"); nil) unless r
+      r.cond, r.yes, r.no = m[1], m[2]?, m[3]?
+      @open.pop
+      @stack.pop
+    end
+
+    # `backward:text;`: the action on a loop's way back (S11, S12).
+    private def backward(m, number, raw) : Nil
+      case l = @open.last?
+      when While  then l.backward = Action.new(number, m[1].split("\\n"))
+      when Repeat then l.backward = Action.new(number, m[1].split("\\n"))
+      else             gap(number, raw, "a backward outside a loop")
+      end
+    end
+
+    # A `<<#colour>>` stereotype's colour; any other stereotype is S9's.
+    private def colour(stereo : String?, what : String, number, raw) : String?
+      return nil unless s = stereo
+      return s if s =~ /\A#[0-9A-Za-z]+\z/
+      gap(number, raw, "a stereotype on #{what}")
+      nil
     end
 
     # A `<<#colour>>` stereotype fills the branch's hexagon (jar `*_stereo`);

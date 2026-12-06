@@ -21,14 +21,24 @@ module PlantUML::Activity
   # second head at its midpoint, and its colour. Connections are held until
   # every shape is drawn, merged where one ends where another starts
   # (`UGraphicForSnake.addPendingSnake`), and drawn last.
+  enum Merge
+    Full
+    Limited
+    None
+  end
+
   class Snake
     getter points : Array(Point)
     property head : Dir?
     getter emphasis : Dir?
     getter colour : String
-    getter? mergeable : Bool
+    getter merge : Merge
+    # Its text (`Snake.withLabel`), and whether it sits at the path's
+    # lowest left (`VerticalAlignment.BOTTOM`, a loop's way back).
+    property label : Label? = nil
+    property? bottom : Bool = false
 
-    def initialize(points : Array(Point), @head, @colour, @emphasis = nil, @mergeable = true)
+    def initialize(points : Array(Point), @head, @colour, @emphasis = nil, @merge = Merge::Full)
       @points = [] of Point
       points.each { |p| add(p) }
     end
@@ -48,10 +58,18 @@ module PlantUML::Activity
     # second's head kept (or the first's, when the second has none), and
     # the result simplified (`Worm.mergeMe`, the two rules a straight `if`
     # path meets: no null vector, no two segments one way).
+    def mergeable? : Bool
+      !merge.none?
+    end
+
+    # A label on the new connection keeps it apart (`Snake.merge`: the
+    # other's texts).
     def merge(o : Snake) : Snake?
-      return nil unless mergeable? && o.mergeable?
+      strategy = Merge.new(Math.max(merge.value, o.merge.value))
+      return nil if strategy.none? || o.label
       if Snake.same?(points.last, o.points.first)
-        s = Snake.new(points + o.points, o.head || head, colour, emphasis || o.emphasis)
+        s = Snake.new(points + o.points, o.head || head, colour, emphasis || o.emphasis, strategy)
+        s.label, s.bottom = label, bottom?
         s.simplify
         s
       elsif Snake.same?(points.first, o.points.last)
@@ -101,7 +119,27 @@ module PlantUML::Activity
       if h = head
         acc << Activity.head(h, points.last, colour)
       end
+      if l = label
+        x, y = label_at(l)
+        acc.concat(l.texts(x, y))
+      end
       acc
+    end
+
+    # Where its label sits (`Snake.getTextBlockPosition`): 4 right of its
+    # first segment and centred on it; under BOTTOM, at the path's lowest
+    # left; beside the first vertical run of an RD or LD path.
+    private def label_at(l : Label) : Point
+      p1, p2 = points[0], points[1]
+      return {points.min_of(&.[0]), points.max_of(&.[1])} if bottom?
+      code = points.each_cons_pair.map { |(a, b)| Dir.of(a, b).try(&.to_s[0]) || '?' }.join
+      if code == "RD" && points.size > 2
+        {Math.max(p1[0], p2[0]), (p1[1] + points[2][1]) / 2 - l.h / 2}
+      elsif code == "LD" && points.size > 2
+        {Math.min(p1[0], p2[0]), (p1[1] + points[2][1]) / 2 - l.h / 2}
+      else
+        {Math.max(p1[0], p2[0]) + 4, (p1[1] + p2[1]) / 2 - l.h / 2}
+      end
     end
   end
 
