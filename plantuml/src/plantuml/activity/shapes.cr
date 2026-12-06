@@ -9,9 +9,21 @@ module PlantUML::Activity
     FILL   = "#F1F1F1"
     CIRCLE = "#222"
 
-    record Rect, x : Float64, y : Float64, w : Float64, h : Float64, fill : String, stroke : String, sw : Float64, r : Float64 do
+    # `skip`: an axis whose compression does not count the rect
+    # (`ignoreForCompressionOnX`, a fork's bar, S15); it is still moved
+    # and narrowed with the rest.
+    record Rect, x : Float64, y : Float64, w : Float64, h : Float64, fill : String, stroke : String, sw : Float64, r : Float64, skip : Axis? = nil do
       def cover(ax : Axis) : {Float64, Float64}?
+        return nil if skip == ax
         ax.x? ? {x, x + w} : {y, y + h}
+      end
+
+      # What it covers for the compression: all of it, or on its `skip`
+      # axis 2 at each end (`URectangle.drawWhenCompressed`).
+      def covers(ax : Axis) : Array({Float64, Float64})
+        return [cover(ax).not_nil!] unless skip == ax
+        a, b = ax.x? ? {x, x + w} : {y, y + h}
+        [{a, a + 2}, {b - 2, b}]
       end
 
       def squeeze(ax : Axis, t : Squeeze) : Rect
@@ -194,7 +206,7 @@ module PlantUML::Activity
     end
 
     def self.apply(shapes : Array(Shape), ax : Axis) : Array(Shape)
-      t = new(shapes.compact_map(&.cover(ax)))
+      t = new(shapes.flat_map { |sh| sh.is_a?(Shapes::Rect) ? sh.covers(ax) : [sh.cover(ax)].compact })
       shapes.map { |sh| sh.squeeze(ax, t).as(Shape) }
     end
   end

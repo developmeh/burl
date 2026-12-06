@@ -1,0 +1,8 @@
+@startuml
+#red:X;
+#blue:Y;
+#red:X;
+#red:if (c?) then (yes)
+  :A;
+endif
+@enduml

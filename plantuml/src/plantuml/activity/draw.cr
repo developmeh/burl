@@ -37,6 +37,7 @@ module PlantUML::Activity
       when While  then LoopTiles.while_tile(n, nil, m)
       when Repeat then LoopTiles.repeat_tile(n, m)
       when Switch then SwitchTiles.of(n, m)
+      when Fork   then ForkTiles.of(n, m)
       else             raise Render::Refused.new("an activity instruction", n.line_number)
       end
     end
@@ -53,11 +54,23 @@ module PlantUML::Activity
       ex = shapes.map(&.extent)
       min_x, min_y = ex.min_of(&.[0]), ex.min_of(&.[1])
       max_x, max_y = ex.max_of(&.[2]), ex.max_of(&.[3])
-      dx, dy = 15.0 - min_x, 15.0 - min_y
+      # The diagram's block is its extent + 25 across; a warnings banner
+      # (S14, 07 T138) widens it to the banner + 10 and moves the diagram
+      # down by its height, the banner 5 in. The page is the block + 11
+      # across.
+      block_w = max_x - min_x + 25
+      banner = g.warnings.empty? ? nil : Render::Banner.new(g.warnings, m)
+      below = 0.0
       items = [] of Render::DL::Prim
+      if banner
+        block_w, _ = banner.around(block_w, 0.0)
+        below = banner.height
+        Render::Draw.banner(items, banner.drawn(5.0, 5.0, block_w), Render::Paints.new(Render::Skin.for(g.diagram)))
+      end
+      dx, dy = 15.0 - min_x, 15.0 - min_y + below
       shapes.each { |s| emit(items, s.moved(dx, dy)) }
-      w = (max_x - min_x + 36).to_i
-      h = (max_y - min_y + 36).to_i
+      w = (block_w + 11).to_i
+      h = (max_y - min_y + 36 + below).to_i
       Render::DL::Document.new(w, h, items, kind: "ACTIVITY")
     end
 
