@@ -17,6 +17,7 @@ Source: PlantUML `1.2026.10 / a00eddaf`, the picture oracle `picture-oracle.pin`
 - `skinparam conditionStyle` and `skinparam ConditionEndStyle` (plan 2220 N8, added 2026-12-06).
 - `partition` … `}` (plan 2220 N9, added 2026-12-06).
 - a note on an action or on a repeat's `backward` action (plan 2220 N10a, added 2026-12-06).
+- block creole in a note (separators and bullets) and a note before a partition's first instruction (plan 2220 N10b, added 2026-12-06).
 
 Everything else an activity diagram may hold is refused by name (S9); plan 2220 slices it. The old syntax (`(*) -->`) is plan 2220's slice O.
 
@@ -245,8 +246,20 @@ Measured on 1.2026.10 on web-beta-37 and -73, the 2 sources of the 144 a plain n
 - The note is an Opale: its text, creole at 13 in `#000`, 6 in from the left, 15 from the right and 5 from top and bottom. It is filled `#FEFFDD` and stroked `#181818` at 0.5, with a 10 corner folded down at its top right.
 - It stands 20 from its tile, left or right, the two centred on each other's height. The tile is as wide as both + 20 and as tall as the taller. A link runs from the note's near side to the tile's side: the outline leaves the side 4 above its middle and returns 4 below. A `floating note` has none.
 - The outline is one path, with zero-radius arcs at the corners as the jar writes them, and the fold another.
-- Block creole in a note (a `----` or `====` line, a `*` or `#` list, a table) is refused by name. It is N10b's, with a partition's header note.
+- Block creole in a note is S20's, and a note before a partition's first instruction S21's.
+
+## Block creole in a note, and a partition's note (plan 2220 N10b)
+
+Measured on 1.2026.10 on web-beta-36 and -38 and four probes (probe-n1: a bullet; -n2: a `""mono""` run; -n3: `----` and `====`; -n4: two bullets and a plain line), and read at a00eddaf.
+
+**S20. A note's block creole** (`CreoleHorizontalLine`, `UHorizontalLine`, `Bullet`, `SheetBlock2`'s stencil). It is the shared piece `Render::BlockCreole`, specced on its own, and used here by activity notes. Sequence notes still refuse it (backlog).
+- A line of `-` (four or more) is a separator row, 10 high, its line 5 down. A line of `=` is the same with a second line 2 below the first. The line runs the note's whole outline, from its left to its right (the stencil's `-marginX1` to its width less it). It adds 10 to the text's width at most, never more.
+- A line starting `* ` is a bullet row, as tall as a text row: a filled 5 by 5 circle in the text's colour, its centre 5.5 in from the text's left and 7.5 above the row's bottom, and the line's text 12 in.
+- Other lines are text rows, as S19's. A `""mono""` run is drawn 0.743 lower at 13, and does not make its row taller.
+- A line of `.` or `_`, a `**` bullet, a `#` numbered item and a table row are refused by name.
+
+**S21. A note before a partition's first instruction** (`InstructionGroup.addNote`, `FtileWithNotes`): it goes on the partition's whole body, not on an action. The note is an unlinked Opale, 10 clear on every side, left or right of the body. Both are centred on each other's height, the whole as wide as the body and its notes together.
 
 ## Refused
 
-**S9. Everything else, by name.** "… in an activity diagram": `break`, `split`, a note S19 does not draw (block creole, a header note, a note on anything but an action), groups (`package`, `rectangle`, `card`, `group`), swimlanes, an action ending in an SDL mark (S16), `detach` and `kill`, connectors, `goto` and `label`, styled arrows, a colour prefix S14 does not read and a stereotype before an action's `:`, skinparams, `<style>`, sprites, a title, legend, header, footer or caption, any `!pragma` (`useVerticalIf` builds another layout), formulas and an embedded `{{ }}` diagram. Each waits for its slice of plan 2220. Text art, PNG and PDF are refused too: an activity diagram is drawn as SVG only.
+**S9. Everything else, by name.** "… in an activity diagram": `break`, `split`, a note S19 to S21 do not draw (a note on anything but an action or a partition's body), groups (`package`, `rectangle`, `card`, `group`), swimlanes, an action ending in an SDL mark (S16), `detach` and `kill`, connectors, `goto` and `label`, styled arrows, a colour prefix S14 does not read and a stereotype before an action's `:`, skinparams, `<style>`, sprites, a title, legend, header, footer or caption, any `!pragma` (`useVerticalIf` builds another layout), formulas and an embedded `{{ }}` diagram. Each waits for its slice of plan 2220. Text art, PNG and PDF are refused too: an activity diagram is drawn as SVG only.

@@ -44,8 +44,6 @@ module PlantUML::Activity
     NOTE      = /\A(floating#{WS}+)?note#{WS}*(left|right)?#{WS}*:#{WS}*(.*)\z/i
     NOTE_LONG = /\A(floating#{WS}+)?note#{WS}*(left|right)?#{WS}*\z/i
     NOTE_END  = /\Aend#{WS}*note\z/i
-    # A line of block creole: a rule, a list item, a table row (N10b's).
-    BLOCK = /\A(?:-{4}|={4}|\.{4}|_{4}|[*#]#{WS}|\|)/
     # The first word of a line this subset refuses, named (S9).
     KEYWORDS = %w(while endwhile repeat backward break switch case endswitch fork split end merge partition
       group package rectangle card note floating detach kill goto label skinparam title legend header footer caption)
@@ -398,16 +396,23 @@ module PlantUML::Activity
 
     # The jar's `addNote` (S19): to a repeat's backward action when it has
     # one, else to the last instruction of the innermost body; only an
-    # action takes one here.
+    # action takes one here. In a partition's empty body it is the
+    # partition's, beside its whole body (S21). Block creole S20 does not
+    # draw is refused by name.
     private def note(m, text : Array(String), number, raw) : Nil
-      return (gap(number, raw, "block creole in a note"); nil) if text.any? { |l| BLOCK.matches?(l) }
+      return (gap(number, raw, "block creole in a note"); nil) if Render::BlockCreole.refused(text)
       r = @open.last?
+      n = Note.new(text, m[2]?.try(&.downcase) == "right", !m[1]?.nil?)
+      if r.is_a?(Partition) && r.body.empty?
+        return (gap(number, raw, "a second note on a partition"); nil) if r.note
+        return (r.note = n; nil)
+      end
       target = r.is_a?(Repeat) && r.backward ? r.backward : body.last?
       return (gap(number, raw, "a note with nothing before it"); nil) unless target
       return (gap(number, raw, "a note on #{target.class.name.split("::").last.downcase}"); nil) unless target.is_a?(Action)
       return (gap(number, raw, "a second note on an action"); nil) if target.note
       return (gap(number, raw, "a note in a while with a backward"); nil) if r.is_a?(While) && r.backward
-      target.note = Note.new(text, m[2]?.try(&.downcase) == "right", !m[1]?.nil?)
+      target.note = n
     end
 
     # `fork` (S15): its first branch opens with it.

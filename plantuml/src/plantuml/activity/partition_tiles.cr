@@ -54,7 +54,7 @@ module PlantUML::Activity
       # neither the compression nor the page counts it.
       ghost = @width - @title.w >= 25
       @title.texts(x + 3, y + 1).each do |s|
-        c.shapes << (ghost && s.is_a?(Shapes::Text) ? s.copy_with(ghost: true, fill: INK) : s)
+        c.shapes << (ghost && s.is_a?(Shapes::Text) ? s.copy_with(ghost: true, fill: INK, anchor: {x + 3, y + 1}) : s)
       end
       @inner.draw(c, x + @supp / 2, y + @band)
     end
@@ -62,7 +62,7 @@ module PlantUML::Activity
 
   module PartitionTiles
     def self.of(p : Partition, m : Render::TextMeasure) : Tile
-      body = Draw.tile(p.body, m) || EmptyTile.new
+      body = NoteTiles.beside(Draw.tile(p.body, m) || EmptyTile.new, p.note, m, p.line_number)
       PartitionTile.new(body, Label.new(p.title, m, p.line_number, PartitionTile::TITLE), p.fill)
     end
   end

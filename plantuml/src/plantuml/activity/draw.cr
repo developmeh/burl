@@ -100,6 +100,8 @@ module PlantUML::Activity
     end
 
     private def self.paint(fill : String, stroke : String, sw : Float64) : Render::DL::Paint
+      # A width of 0 is no stroke (a bullet's dot, S20).
+      return Render::DL::Paint.new(fill: fill) if sw == 0
       Render::DL::Paint.new(fill: fill, stroke: Render::DL::Stroke.new(stroke, sw))
     end
   end

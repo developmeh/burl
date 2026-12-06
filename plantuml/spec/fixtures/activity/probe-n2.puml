@@ -1,0 +1,6 @@
+@startuml
+:a;
+note right
+a ""mono"" b
+end note
+@enduml

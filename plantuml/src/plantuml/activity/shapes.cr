@@ -118,7 +118,11 @@ module PlantUML::Activity
     # `full` give the run as measured, blanks and all: the jar counts and
     # moves the text it was given, and trims its blanks only on writing
     # it (`case ( condition A )`, web-beta-12).
-    record Text, run : Render::TextRun, h : Float64, fill : String, lead : Float64 = 0.0, full : Float64? = nil, ghost : Bool = false do
+    # A `ghost` run (`SpecialText`, S18) is counted by neither the
+    # compression nor the page, and moves with its `anchor`, the origin of
+    # the text block it is part of, not by its own x and y.
+    record Text, run : Render::TextRun, h : Float64, fill : String, lead : Float64 = 0.0, full : Float64? = nil, ghost : Bool = false,
+      anchor : Point? = nil do
       def cover(ax : Axis) : {Float64, Float64}?
         return nil if ghost
         ax.x? ? {start, start + (full || run.width)} : {run.y - h + 1.5, run.y + 1.5}
@@ -129,7 +133,8 @@ module PlantUML::Activity
       end
 
       def squeeze(ax : Axis, t : Squeeze) : Text
-        ax.x? ? moved(t.at(start) - start, 0.0) : moved(0.0, t.at(run.y) - run.y)
+        ox, oy = anchor || {start, run.y}
+        ax.x? ? moved(t.at(ox) - ox, 0.0) : moved(0.0, t.at(oy) - oy)
       end
 
       def extent : {Float64, Float64, Float64, Float64}
@@ -137,7 +142,7 @@ module PlantUML::Activity
       end
 
       def moved(dx : Float64, dy : Float64) : Text
-        copy_with(run: run.copy_with(x: run.x + dx, y: run.y + dy))
+        copy_with(run: run.copy_with(x: run.x + dx, y: run.y + dy), anchor: anchor.try { |(ax, ay)| {ax + dx, ay + dy} })
       end
     end
     # Room a connection reserves and nothing draws (`UEmpty`): counted by

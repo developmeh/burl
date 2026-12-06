@@ -135,6 +135,8 @@ module PlantUML::Activity
     getter title : String
     getter fill : String?
     getter body = [] of Node
+    # The note written before its first instruction (S21).
+    property note : Note? = nil
 
     def initialize(line_number, @title, @fill)
       super(line_number)
