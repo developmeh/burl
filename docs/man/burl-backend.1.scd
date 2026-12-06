@@ -18,6 +18,10 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *repair-guidance* _PATH_ [--keep=_HASH_]++
 *burl-backend* *stats* _PATH_++
 *burl-backend* *recipes* (due|run-due) _PATH_ [--now=_YYYY-MM-DDTHH:MM_]++
+*burl-backend* *recipes* timer (on|off) _PATH_++
+*burl-backend* *recipes* timer status [_PATH_]++
+*burl-backend* *recipes* timer run [--now=_YYYY-MM-DDTHH:MM_]++
+*burl-backend* *recipes* timer remove [--only-for=_PATH_]++
 *burl-backend* *tasks* _PATH_ [--note=_ID_] [--project=_NAME_] [--context=_NAME_] [--done=true|false] [--due-before=_YYYY-MM-DD_] [--source=todotxt|markdown]++
 *burl-backend* *export* _PATH_ _NOTE_ [--depth=_N_|--depth=all]++
 *burl-backend* *publish-html* _PATH_ _DIRECTORY_ [--root=_NOTE_] [--depth=_N_|--depth=all] [--links=relative|absolute] [--base-url=_URL_] [--css=_FILE_]++
@@ -144,6 +148,34 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	it wrote is kept, and it is not tried again). A run's *{today}* is the
 	occurrence's own date. This is the entry point for a timer you write
 	yourself; burl-ui does the same when it is open.
+
+*recipes timer on* _PATH_
+	Run _PATH_'s scheduled recipes while burl is closed too. It puts
+	_PATH_ on this computer's list of notebooks and installs the timer if
+	it is not installed: a systemd user timer on Linux, a launchd agent on
+	macOS, every 5 minutes. Settings' *Run recipes when closed* row does
+	the same. Not allowed when the list is set outside burl, as
+	home-manager's *services.burl-recipes* sets it.
+
+*recipes timer off* _PATH_
+	Take _PATH_ off the list. With no notebook left on it, the timer is
+	removed. Not allowed when the list is set outside burl.
+
+*recipes timer status* [_PATH_]
+	List the notebooks on this computer's list, each with when the timer
+	last looked at it and what it found, then the timer itself. With
+	_PATH_, only that notebook.
+
+*recipes timer run* [--now=_YYYY-MM-DDTHH:MM_]
+	What the timer runs: *recipes run-due* for each notebook on the list,
+	keeping each one's last check. A notebook that is busy is tried again
+	at the next check.
+
+*recipes timer remove* [--only-for=_PATH_]
+	Remove the timer and its list of notebooks. An uninstall runs it.
+	With *--only-for*, it does nothing unless the timer runs the
+	burl-backend at _PATH_, so removing one install of burl leaves
+	another install's timer. A list set outside burl is left as it is.
 
 *repair-guidance* _PATH_ [--keep=_HASH_]
 	Find a note whose guidance a merge doubled: two versions of it, every

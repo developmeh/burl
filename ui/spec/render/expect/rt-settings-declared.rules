@@ -1,0 +1,8 @@
+# Plan 430 RECIPE-TIMERS T4 (REVIEW 2188 item 7; Paul's answer A on 430):
+# the list is set outside burl (external/rt-settings-declared.recipe-timer-
+# list, "set_by": "home-manager") and has this notebook. The row says what
+# happens, without naming home-manager, and offers Show how in place of
+# Turn off.
+mode Settings
+settings_recipe_timer Recipes run when closed
+settings_recipe_timer_button Show how

@@ -32,30 +32,58 @@ module Burl
       # Whether this notebook is on this computer's list, read again only
       # when the list file changes, so an open panel does not read it every
       # frame. Keyed on the notebook's path too, for a switch of notebook.
-      @recipe_timer_listed : {String, Time?, Bool}? = nil
+      # The link's own time, not its target's: home-manager links the list
+      # from the store, where every file is dated 1970, and a switch
+      # changes the link (plan 430 RECIPE-TIMERS T4).
+      @recipe_timer_listed : {String, Time?, Bool, Bool}? = nil
 
-      def recipe_timer_on? : Bool
-        return false unless db_on_disk?
+      private def recipe_timer_list_state : {Bool, Bool}
+        return {false, false} unless db_on_disk?
         path = File.expand_path(@db.path)
-        stamp = File.info?(Burl::RecipeTimer::List.path).try(&.modification_time)
+        stamp = File.info?(Burl::RecipeTimer::List.path, follow_symlinks: false).try(&.modification_time)
         if (memo = @recipe_timer_listed) && memo[0] == path && memo[1] == stamp
-          return memo[2]
+          return {memo[2], memo[3]}
         end
         listed = (Burl::RecipeTimer::List.read.includes?(path) rescue false)
-        @recipe_timer_listed = {path, stamp, listed}
-        listed
+        declared = Burl::RecipeTimer::List.declared?
+        @recipe_timer_listed = {path, stamp, listed, declared}
+        {listed, declared}
+      end
+
+      def recipe_timer_on? : Bool
+        recipe_timer_list_state[0]
+      end
+
+      # Whether the list was set outside burl (home-manager's
+      # services.burl-recipes writes it so): then that configuration, not
+      # this row, decides which notebooks the timer runs.
+      def recipe_timer_declared? : Bool
+        recipe_timer_list_state[1]
       end
 
       def settings_recipe_timer_message : String
-        recipe_timer_on? ? "Recipes run when closed" : "Run recipes when closed"
+        if recipe_timer_declared?
+          # Paul on 430: most people will not use home-manager, so the row
+          # says what happens, and Show how says where to change it.
+          recipe_timer_on? ? "Recipes run when closed" : "Runs only while burl is open"
+        else
+          recipe_timer_on? ? "Recipes run when closed" : "Run recipes when closed"
+        end
       end
 
       # The button names what pressing it does, as the guidance row's does.
       # None for a notebook that is not a file on disk: there is nothing
-      # for a timer to open.
+      # for a timer to open. Show how when the list is set outside burl,
+      # where no press here could change it (frames rt-settings-declared*).
       def settings_recipe_timer_button : SettingsShaderButton?
         return nil unless db_on_disk?
-        label, action = recipe_timer_on? ? {"Turn off", "recipe-timer-off"} : {"Turn on", "recipe-timer-on"}
+        label, action = if recipe_timer_declared?
+                          {"Show how", "recipe-timer-how"}
+                        elsif recipe_timer_on?
+                          {"Turn off", "recipe-timer-off"}
+                        else
+                          {"Turn on", "recipe-timer-on"}
+                        end
         row = settings_control_bounds(SETTINGS_ROW_RECIPE_TIMER)
         w = measure_text(label, MENU_FONT_SIZE) + 2 * SETTINGS_SHADER_BTN_PAD
         right = SETTINGS_PANEL_X + SETTINGS_LABEL_W + SETTINGS_CONTROL_W
@@ -79,8 +107,20 @@ module Burl
         else
           say_refusal!(refused)
         end
+      rescue Burl::RecipeTimer::List::Declared
+        # The actions stay reachable from the keyboard with no button drawn.
+        # The CLI names the option (`List::Declared`); here, the guide says how.
+        say_refusal!("The timer is set outside burl. The guide says how to change it.")
       rescue ex : Burl::RecipeTimer::List::Unreadable | File::Error
         say_refusal!("Can't run recipes when closed: #{ex.message}")
+      end
+
+      # Show how, for a list set outside burl: where to change it, said in
+      # the footer, with the guide's *Run recipes while burl is closed*
+      # for the how (frames rt-settings-declared-how and -other-how).
+      def show_recipe_timer_how! : Nil
+        verb = recipe_timer_on? ? "remove" : "add"
+        say_status!("The timer is set outside burl. The guide says how to #{verb} this notebook.")
       end
 
       getter drawn_settings_recipe_timer_button : SettingsShaderButton? = nil
@@ -144,6 +184,23 @@ module Burl
       # couldn't run (frames rt-open-after-closed-runs, rt-open-could-not-run).
       # A busy check says nothing yet: burl runs what is due on its first
       # frame, and `#recipe_timer_ran_message` says it then.
+      # Whether this launch has asked if the timer's burl moved: once, not
+      # at every notebook switch.
+      @recipe_timer_repoint_asked = false
+
+      # The footer's line when the timer's burl-backend is gone and this
+      # burl re-pointed it (plan 430 RECIPE-TIMERS T3: a moved burl.app), or
+      # nil. A notebook's own news on opening is said instead, when it has
+      # some.
+      private def recipe_timer_repointed : {String, Bool}?
+        return nil if @recipe_timer_repoint_asked
+        @recipe_timer_repoint_asked = true
+        now = Burl::RecipeTimer.repoint(recipe_timer_service, Burl::RecipeTimer.program[0]) || return nil
+        {"burl moved, so the recipe timer now runs the burl in #{Burl::RecipeTimer.place(now)}.", false}
+      rescue ex : Burl::RecipeTimer::CannotInstall
+        {"burl moved, and the recipe timer can't follow it: #{ex.message}.", true}
+      end
+
       private def say_recipe_timer_on_open! : Nil
         @recipe_timer_busy_at = nil
         return unless db_on_disk?
@@ -160,7 +217,12 @@ module Burl
             refused = Burl::RecipeTimer::Notice.opened_not_run_text(entry.reason, entry.detail)
           end
         end
+        moved = recipe_timer_repointed
         message = refused || recipe_timer_closed_runs_message(seen)
+        if moved && !message
+          message = moved[0]
+          refused = moved[0] if moved[1]
+        end
         # Nothing checked and nothing to say: the timer has never touched
         # this notebook on this computer, and a stamp would change nothing
         # the next open says. Writing it anyway put a file in the state

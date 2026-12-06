@@ -1,0 +1,7 @@
+# Plan 430 RECIPE-TIMERS T4 (Paul's answer A on 430), frame A4: Show how on
+# a notebook the list set outside burl has. The footer says where to change
+# it, and the guide says how; the row is unchanged.
+mode Settings
+settings_recipe_timer Recipes run when closed
+settings_recipe_timer_button Show how
+footer_file The timer is set outside burl. The guide says how to remove this notebook.
