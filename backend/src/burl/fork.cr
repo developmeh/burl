@@ -489,16 +489,7 @@ module Burl
     # Merkle tree (`migrate.cr`, v15), so the copy's root hash is the
     # notes' alone, as before.
     private def self.copy_write_conflicts(home : Database, conn : DB::Connection, note_id : Int64) : Nil
-      home.db.query_all(<<-SQL, note_id, as: {String, String, String?, String, String, String}).each do |row|
-        SELECT c.note_stable_id, c.block_stable_id, c.base_text, c.theirs_text, c.origin, c.created_at
-        FROM write_conflicts c JOIN blocks b ON b.stable_id = c.block_stable_id
-        WHERE b.note_id = :id AND c.resolved_at IS NULL ORDER BY c.id
-        SQL
-        conn.exec(<<-SQL, *row)
-          INSERT INTO write_conflicts (note_stable_id, block_stable_id, base_text, theirs_text, origin, created_at)
-          VALUES (:note_sid, :block_sid, :base, :theirs, :origin, :created_at)
-          SQL
-      end
+      WriteConflicts.carry_in!(conn, WriteConflicts.carried_rows(home.db, note_id))
     end
 
     # Every embedded attachment of every carried note (Paul, F1 review
@@ -648,35 +639,9 @@ module Burl
 
     # What forgetting `copy_id` would let compaction free: the objects
     # its `fork:` pin reaches that no other root does, and their bytes
-    # (plan 280, ORPHANFORKS). "Other root" is every root
-    # `Merkle::REACHABLE_CTE` keeps (the other pins and the open conflicts'
-    # trees), so this is the same walk compaction makes, minus this pin.
-    # Read only. Two walks of the store, so it costs about what a
-    # compaction's mark does.
+    # (plan 280, ORPHANFORKS), from `Merkle#held_only_by`. Read only.
     def self.held(home : Database, copy_id : String) : {Int64, Int64}
-      pin = "fork:#{copy_id}"
-      home.db.query_one(<<-SQL, pin, pin, as: {Int64, Int64})
-        WITH RECURSIVE
-        others(hash) AS (
-            SELECT hash FROM merkle_roots WHERE name <> ?
-            UNION
-            SELECT base_hash FROM merge_conflicts WHERE resolved_at IS NULL AND base_hash IS NOT NULL
-            UNION
-            SELECT mine_hash FROM merge_conflicts WHERE resolved_at IS NULL AND mine_hash IS NOT NULL
-            UNION
-            SELECT theirs_hash FROM merge_conflicts WHERE resolved_at IS NULL
-            UNION
-            SELECT e.child_hash FROM object_edges e JOIN others r ON e.parent_hash = r.hash
-        ),
-        mine(hash) AS (
-            SELECT hash FROM merkle_roots WHERE name = ?
-            UNION
-            SELECT e.child_hash FROM object_edges e JOIN mine r ON e.parent_hash = r.hash
-        )
-        SELECT count(*), coalesce(sum(o.size), 0)
-        FROM mine m JOIN objects o ON o.hash = m.hash
-        WHERE m.hash NOT IN (SELECT hash FROM others)
-        SQL
+      home.merkle.held_only_by("fork:#{copy_id}")
     end
 
     # Forgets the fork `copy_id` at home, its pins and its row, but only

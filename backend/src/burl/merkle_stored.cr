@@ -236,5 +236,37 @@ module Burl
       raise Error.new("cannot move the live root this way") if name == LIVE_ROOT
       @db.exec("UPDATE merkle_roots SET hash = ? WHERE name = ?", Merkle.bin(hash), name)
     end
+
+    # What dropping the root `name` would let compaction free: how many
+    # objects it reaches that nothing else does, and their bytes (plan 280
+    # ORPHANFORKS, `Fork.held`; moved here with RECORDS-3, plan 2184).
+    # "Else" is every other root and the open merge conflicts' trees. Unlike
+    # `REACHABLE_CTE`, it leaves out the versions the note log keeps, as
+    # `Fork.held` always did. Read only. Two walks of the store, so it costs
+    # about what a compaction's mark does.
+    def held_only_by(name : String) : {Int64, Int64}
+      @db.query_one(<<-SQL, name, name, as: {Int64, Int64})
+        WITH RECURSIVE
+        others(hash) AS (
+            SELECT hash FROM merkle_roots WHERE name <> ?
+            UNION
+            SELECT base_hash FROM merge_conflicts WHERE resolved_at IS NULL AND base_hash IS NOT NULL
+            UNION
+            SELECT mine_hash FROM merge_conflicts WHERE resolved_at IS NULL AND mine_hash IS NOT NULL
+            UNION
+            SELECT theirs_hash FROM merge_conflicts WHERE resolved_at IS NULL
+            UNION
+            SELECT e.child_hash FROM object_edges e JOIN others r ON e.parent_hash = r.hash
+        ),
+        mine(hash) AS (
+            SELECT hash FROM merkle_roots WHERE name = ?
+            UNION
+            SELECT e.child_hash FROM object_edges e JOIN mine r ON e.parent_hash = r.hash
+        )
+        SELECT count(*), coalesce(sum(o.size), 0)
+        FROM mine m JOIN objects o ON o.hash = m.hash
+        WHERE m.hash NOT IN (SELECT hash FROM others)
+        SQL
+    end
   end
 end

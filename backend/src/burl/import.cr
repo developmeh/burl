@@ -1124,7 +1124,7 @@ module Burl
           # `state` is open while a row this drain queued is unanswered.
           # Nothing closes it yet when the last row is answered; MR-HOLD
           # does.
-          Drains.finish!(conn, import_id, merged_root)
+          Drains.finish!(conn, import_id, merged_root, open: Conflicts.unresolved_for?(conn, import_id))
 
           # The pin advance — to theirs' drained root, never the merged
           # root; the module comment carries the argument. A conflicted
@@ -4601,24 +4601,8 @@ module Burl
         !@conn.query_one?("SELECT 1 FROM blocks WHERE stable_id = ?", stable_id, as: Int64).nil?
       end
 
-      # `OR IGNORE` against `merge_conflicts_one_per_cell`: one import
-      # queues one row per block, or per cell of a table row, and a note
-      # that hit both the scalar and the cycle path must not abort the
-      # apply over saying so twice.
       private def insert_conflicts : Nil
-        sql = <<-SQL
-          INSERT OR IGNORE INTO merge_conflicts
-            (import_id, note_stable_id, block_stable_id, base_hash, mine_hash, theirs_hash,
-             block_set, kind, attachment, cell)
-          VALUES (:import_id, :note_stable_id, :block_stable_id, :base_hash, :mine_hash, :theirs_hash,
-                  :block_set, :kind, :attachment, :cell)
-          SQL
-        conflicts.each do |conflict|
-          @conn.exec(sql, @import_id, conflict.note_stable_id, conflict.block_stable_id,
-            Merkle.bin?(conflict.base_hash), Merkle.bin?(conflict.mine_hash),
-            Merkle.bin(conflict.theirs_hash), conflict.block_set, conflict.kind, conflict.attachment,
-            conflict.cell)
-        end
+        Conflicts.queue!(@conn, @import_id, conflicts)
       end
 
       private def field_of(note : Merkle::NoteObject, field : String) : String?

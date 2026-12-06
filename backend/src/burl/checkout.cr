@@ -233,7 +233,7 @@ module Burl
       rows = Drains.undone_by(conn, target)
       merkle = Merkle.new(conn)
       rows.each do |(import_id, copy_id, base)|
-        conn.exec "DELETE FROM merge_conflicts WHERE import_id = :id", import_id
+        Conflicts.drop_for_import!(conn, import_id)
         merkle.unpin!("import:#{import_id}:base")
         merkle.unpin!("import:#{import_id}:theirs")
         unless copy_id

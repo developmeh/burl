@@ -16,16 +16,10 @@ FBV_SOURCES = {
 # A table named after a SQL verb, the way STORE-MEASURE counted a touch.
 FBV_TOUCH = /\b(?:FROM|JOIN|INTO|UPDATE|DELETE\s+FROM)\s+(objects|object_edges|edge_copies|merkle_roots)\b/
 
-# The one walk left as SQL: `Fork.held` asks what compaction would free,
-# and its "other roots" include open merge conflicts' trees, a record kind
-# (ADR-0069 leaves Records open). It moves when that is decided.
-FBV_HELD = [
-  "SELECT hash FROM merkle_roots WHERE name <> ?",
-  "SELECT e.child_hash FROM object_edges e JOIN others r ON e.parent_hash = r.hash",
-  "SELECT hash FROM merkle_roots WHERE name = ?",
-  "SELECT e.child_hash FROM object_edges e JOIN mine r ON e.parent_hash = r.hash",
-  "FROM mine m JOIN objects o ON o.hash = m.hash",
-]
+# Nothing left as SQL. `Fork.held`'s walk, whose "other roots" include open
+# merge conflicts' trees, moved into `Merkle#held_only_by` with RECORDS-3,
+# once that record kind had methods (ADR-0069).
+FBV_HELD = [] of String
 
 private def fbv_with_home(&)
   with_scratch_path do |path|

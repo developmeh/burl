@@ -295,10 +295,7 @@ module Burl
     # The fork's pending write conflicts, which `Fork#copy_note` copied from
     # home for the carried lines (P1).
     private def self.conflict_rows(fork : Database) : Array(ConflictRow)
-      fork.db.query_all(<<-SQL, as: {String, String, String?, String, String, String}).map { |r| ConflictRow.new(*r) }
-        SELECT note_stable_id, block_stable_id, base_text, theirs_text, origin, created_at
-        FROM write_conflicts WHERE resolved_at IS NULL ORDER BY id
-        SQL
+      WriteConflicts.carried_rows(fork.db).map { |r| ConflictRow.new(*r) }
     end
 
     private def self.retired_rows(fork : Database) : Array(RetiredRow)
@@ -410,13 +407,9 @@ module Burl
     # are unsent (`PhoneEngine#sync`, rule:pullguard), so nothing pending
     # here is the phone's own work.
     private def self.replace_write_conflicts!(conn : DB::Connection, live : Live) : Nil
-      conn.exec "DELETE FROM write_conflicts WHERE resolved_at IS NULL"
-      live.write_conflicts.each do |row|
-        conn.exec(<<-SQL, row.note_stable_id, row.block_stable_id, row.base_text, row.theirs_text, row.origin, row.created_at)
-          INSERT INTO write_conflicts (note_stable_id, block_stable_id, base_text, theirs_text, origin, created_at)
-          VALUES (?, ?, ?, ?, ?, ?)
-          SQL
-      end
+      WriteConflicts.replace_carried!(conn, live.write_conflicts.map do |row|
+        {row.note_stable_id, row.block_stable_id, row.base_text, row.theirs_text, row.origin, row.created_at}
+      end)
     end
 
     # The stable ids from a top-level note down to `scope`, by today's

@@ -56,13 +56,11 @@ module Burl
 
     # Finishes drain `import_id` with the tree it merged. `state` by
     # `Migrate.to_v31`'s rule (ADR-0054; Paul, REVIEW 1070 Q2): open while
-    # a row this drain queued is unanswered.
-    def self.finish!(conn : DB::Connection, import_id : String, merged_root : String) : Nil
-      conn.exec(<<-SQL, Merkle.bin(merged_root), import_id)
-        UPDATE imports SET merged_root = ?, finished_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
-               state = CASE WHEN EXISTS (SELECT 1 FROM merge_conflicts m
-                                          WHERE m.import_id = imports.import_id AND m.resolved_at IS NULL)
-                            THEN 'open' ELSE 'accepted' END
+    # a row this drain queued is unanswered, which the caller asks of
+    # `Conflicts.unresolved_for?` in the same transaction.
+    def self.finish!(conn : DB::Connection, import_id : String, merged_root : String, open : Bool) : Nil
+      conn.exec(<<-SQL, Merkle.bin(merged_root), open ? "open" : "accepted", import_id)
+        UPDATE imports SET merged_root = ?, finished_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), state = ?
         WHERE import_id = ?
         SQL
     end

@@ -294,6 +294,46 @@ module Burl
       read(db, "#{SELECT_PENDING} ORDER BY b.note_id, b.ordinal, c.id", nil)
     end
 
+    # An unanswered row as it travels to a copy (plan 2052 PHONEQUEUE P1,
+    # P2): note, line, base text, theirs text, origin and created_at,
+    # exactly as the sending side holds them.
+    alias CarriedRow = {String, String, String?, String, String, String}
+
+    # The unanswered rows on `session`, in the order they were queued:
+    # every one, or only those on note `note_id`'s lines (plan 2184
+    # RECORDS-3, ADR-0069 R1).
+    def self.carried_rows(session : DB::Database | DB::Connection, note_id : Int64? = nil) : Array(CarriedRow)
+      if note_id
+        session.query_all(<<-SQL, note_id, as: {String, String, String?, String, String, String})
+          SELECT c.note_stable_id, c.block_stable_id, c.base_text, c.theirs_text, c.origin, c.created_at
+          FROM write_conflicts c JOIN blocks b ON b.stable_id = c.block_stable_id
+          WHERE b.note_id = ? AND c.resolved_at IS NULL ORDER BY c.id
+          SQL
+      else
+        session.query_all(<<-SQL, as: {String, String, String?, String, String, String})
+          SELECT note_stable_id, block_stable_id, base_text, theirs_text, origin, created_at
+          FROM write_conflicts WHERE resolved_at IS NULL ORDER BY id
+          SQL
+      end
+    end
+
+    # Queues `rows` on `conn` as they came, unanswered.
+    def self.carry_in!(conn : DB::Connection, rows : Enumerable(CarriedRow)) : Nil
+      rows.each do |row|
+        conn.exec(<<-SQL, *row)
+          INSERT INTO write_conflicts (note_stable_id, block_stable_id, base_text, theirs_text, origin, created_at)
+          VALUES (?, ?, ?, ?, ?, ?)
+          SQL
+      end
+    end
+
+    # Replaces every unanswered row on `conn` with `rows`: a phone takes
+    # home's queue for its lines (P2). Answered rows stay.
+    def self.replace_carried!(conn : DB::Connection, rows : Enumerable(CarriedRow)) : Nil
+      conn.exec "DELETE FROM write_conflicts WHERE resolved_at IS NULL"
+      carry_in!(conn, rows)
+    end
+
     # Every note with an unanswered write conflict, and the 0-based lines
     # those conflicts are on: a block's line is how many of its note's
     # blocks sort before it, which is how `Blocks.join` lays a body out.

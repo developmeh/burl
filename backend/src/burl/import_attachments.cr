@@ -629,13 +629,9 @@ module Burl
       private def asked_before?(sid : String, filename : String,
                                 m : AttachmentRow, t : AttachmentRow) : Bool
         pair = [m.digest, t.digest].sort_by!(&.to_s)
-        rows = @conn.query_all(<<-SQL, sid, filename, as: {Bytes?, Bytes})
-          SELECT mine_hash, theirs_hash FROM main.merge_conflicts
-           WHERE kind = 'attachment' AND note_stable_id = :sid AND attachment = :filename
-          SQL
-        rows.any? do |mine_hash, theirs_hash|
-          asked = [mine_hash, theirs_hash].map do |hash|
-            hash.try { |h| @store.note_object?(Merkle.hex(h)) }.try { |obj| Import.object_digest(@conn, obj, filename) }
+        Conflicts.attachment_rows(@conn, sid, filename).any? do |mine_hash, theirs_hash|
+          asked = [mine_hash, theirs_hash.as(String?)].map do |hash|
+            hash.try { |h| @store.note_object?(h) }.try { |obj| Import.object_digest(@conn, obj, filename) }
           end
           asked.sort_by!(&.to_s) == pair
         end

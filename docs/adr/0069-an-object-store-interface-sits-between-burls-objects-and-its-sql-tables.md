@@ -164,6 +164,18 @@ The `imports` table had no module of its own. `Drains` (`drains.cr`) is now that
 
 One statement stays: `Attribution.line_author`'s join, which reads a line's author together with its drain and its conflicts. It moves with the identity kind, which waits for v40. `spec/drains_by_verbs_spec.cr` holds that one line as the only exception.
 
+### Third kind: conflicts (RECORDS-3)
+
+The two queues already had owners: `Conflicts` holds a drain's `merge_conflicts`, and `WriteConflicts` holds `write_conflicts`. Each owner gained the methods its callers needed.
+- `Conflicts`: `queue!`, `unresolved_for?`, `drop_for_import!` and `attachment_rows`.
+- `WriteConflicts`: `carried_rows`, `carry_in!` and `replace_carried!`, which carry unanswered rows to a fork and onto a phone.
+
+Ten statements moved onto them, from `fork.cr`, `sync_exchange.cr`, `import.cr`, `import_attachments.cr`, `checkout.cr` and `drains.cr`. `Drains.finish!` now takes `open`, which its caller asks of `Conflicts.unresolved_for?`, so a drain's record no longer reads the conflict queue itself.
+
+`Fork.held` read the open conflicts' trees beside the object tables. Once that kind had methods, it moved, as this ADR said it would. It is now `Merkle#held_only_by`, and `fork.cr` names no object, root or conflict table. The move kept its behavior exactly. Unlike `REACHABLE_CTE`, it leaves out the versions the note log keeps (ADR-0067). Its "other roots" were written before the log existed. Whether to count them is a separate change.
+
+The identity kind's join in `Attribution.line_author` still names `merge_conflicts`, and `spec/conflicts_by_verbs_spec.cr` holds it as its only exception.
+
 ## Out of scope
 
 - What the stable core contains, and whether it is stored in the `.burl` alongside today's tables or in tables of its own. STORE-MEASURE proposes objects, roots and the write log, under a `core_version`. That is a proposal, not a decision.
