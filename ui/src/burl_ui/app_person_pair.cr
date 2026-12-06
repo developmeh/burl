@@ -1,0 +1,418 @@
+require "burl-backend/burl/identity_trust"
+require "burl-backend/burl/serve/client"
+require "./app"
+require "./person_pairing"
+
+module Burl
+  module UI
+    # Adding a person by pairing (plan 411, PAIR-PERSON; REVIEW 2187 frames
+    # trust-p2-show-code, trust-p3-type-code and trust-p4-typer-allow, as
+    # Paul approved them with items 12 to 14). This file holds the state
+    # and the verbs; the drawing is `app_person_pair_draw.cr`, and the
+    # routes are `Serve::Host`'s and `Serve::Client`'s person halves.
+    #
+    # One burl shows a code (P2): Serve's own code, with Serve started on
+    # the network if it was not running. The other types it (P3), sends
+    # this machine's key, and both screens show the same two rows of
+    # words (P2, P4). Each side picks its own level and presses its own
+    # Allow, which writes that side's trust record only, signed with its
+    # own key. Nothing here ever writes a link half.
+    class App
+      enum PersonStage
+        None
+        # P2: this burl shows a code, and a request's card when one comes.
+        Show
+        # P3: picking the other burl and typing its code.
+        Type
+        # P4: the request sent; comparing words, picking a level, Allow.
+        Typer
+      end
+
+      @person_stage : PersonStage = PersonStage::None
+
+      # P2. Whether Show a code started Serve, so Close stops it (item 12),
+      # the level picked on the card, and the card's own line when Allow
+      # was refused.
+      @person_started_serve : Bool = false
+      @person_card_level : String = "trusted"
+      @person_card_error : String? = nil
+
+      # P3: the two fields, which one takes keys, the row picked.
+      @person_code_field : RaylibWidgets::LineEdit = RaylibWidgets::LineEdit.new
+      @person_addr_field : RaylibWidgets::LineEdit = RaylibWidgets::LineEdit.new
+      @person_focus_addr : Bool = false
+      @person_pick : Int32? = nil
+
+      # P3's red line, and P4's when Allow was refused.
+      @person_error : String? = nil
+
+      # P4: the request sent, where to, the level, whether this side
+      # allowed, and the other side's answer as the last poll read it
+      # ("waiting", "accepted", "refused" or "expired").
+      @person_ticket : Burl::Serve::Client::PersonTicket? = nil
+      @person_url : String? = nil
+      @person_level : String = "trusted"
+      @person_allowed : Bool = false
+      @person_status : String = "waiting"
+      @person_generation = 0
+      @person_answer : String? = nil
+
+      # Render fixtures (`person-pin:<state>`): a live serve cannot hold a
+      # golden still, so P2 draws pinned requests and a pinned address.
+      @person_pinned_requests : Array(Burl::Serve::PairRequests::Request)? = nil
+      @person_pinned_address : String? = nil
+
+      PERSON_NOT_SHOWING = "%s is not showing a code."
+      PERSON_WRONG_CODE  = "That code is wrong or has expired. Ask for the new one."
+      PERSON_THIS        = "%s is this machine."
+      PERSON_NO_PICK     = "Pick a burl that is showing a code, or type its address."
+      PERSON_NO_CODE     = "Type the code it is showing."
+
+      # A refusal as P2 to P4 print it: a sentence that opens with a
+      # machine's name keeps the name as written ("lenovo is one of your
+      # linked machines."); any other is capitalized, as T2's are.
+      private def person_sentence(text : String) : String
+        text.starts_with?("that ") ? trust_sentence(text) : text
+      end
+
+      def person_stage : PersonStage
+        @person_stage
+      end
+
+      def person_open? : Bool
+        !@person_stage.none?
+      end
+
+      # ------------------------------------------------ P2: Show a code
+
+      # P1's Show a code. Starts Serve with the network on when it is not
+      # running (Paul, item 12), and opens P2.
+      def trust_pair_show! : Nil
+        identity_say!(nil)
+        close_trust_choose!
+        @person_card_error = nil
+        @person_card_level = "trusted"
+        @person_started_serve = false
+        unless @serve_host || @person_pinned_address
+          serve_lan_on!
+          start_serving!
+          @person_started_serve = !@serve_host.nil?
+        end
+        @serve_host.try(&.person_pairing=(true))
+        @person_stage = PersonStage::Show
+      end
+
+      # P2's Close, and Escape or Cancel over any of P2 to P4. Stops Serve
+      # only if Show a code started it. P4's Cancel withdraws its request.
+      def person_close! : Nil
+        case @person_stage
+        when .show?
+          @serve_host.try(&.person_pairing=(false))
+          stop_serving! if @person_started_serve
+        when .typer?
+          withdraw_person_request! unless @person_allowed
+        end
+        close_discovery! if (@person_stage.type? || @person_stage.typer?) && @mode != Mode::Serve
+        @person_started_serve = false
+        @person_generation += 1
+        @person_stage = PersonStage::None
+        @person_ticket = nil
+        @person_error = nil
+        @person_pinned_requests = nil
+        @person_pinned_address = nil
+      end
+
+      # The person requests the card shows: pinned, or the live host's.
+      def person_requests : Array(Burl::Serve::PairRequests::Request)
+        @person_pinned_requests || @serve_host.try(&.person_requests) || [] of Burl::Serve::PairRequests::Request
+      end
+
+      # The request on the card: the oldest still there.
+      def person_card : Burl::Serve::PairRequests::Request?
+        person_requests.first?
+      end
+
+      # The address P2 names ("lenovo on 192.168.1.40"): pinned, the
+      # advert's, or the bound one.
+      def person_show_address : String?
+        return @person_pinned_address if @person_pinned_address
+        host = @serve_host || return nil
+        host.advert.try(&.addresses.first?) || URI.parse(host.base_url).host
+      rescue
+        nil
+      end
+
+      def person_card_pick!(level : String) : Nil
+        @person_card_level = level
+      end
+
+      # P2's Allow: this side's record for the asker, signed with this
+      # machine's key. A refusal stays on the card and writes nothing; a
+      # locked key gives the T3 locked-key line and Allow stays live.
+      def person_card_allow! : Nil
+        @person_card_error = nil
+        request = person_card || return
+        host = @serve_host || return
+        home = link_home || return (@person_card_error = PAIR_NEEDS_IDENTITY)
+        Burl::WriteTransaction.with_busy_timeout(0) do
+          host.allow_person!(request.id, identity_store.signer(home), @person_card_level)
+        end
+        trust_forget!
+      rescue ex : Burl::Identity::SignRefused
+        @person_card_error = sign_refusal_line(ex) || ex.message
+      rescue ex : Burl::Identity::Trust::Refused
+        @person_card_error = person_sentence(ex.message.to_s)
+      rescue ex : ArgumentError
+        @person_card_error = ex.message
+      rescue SQLite3::Exception
+        @person_card_error = "Not saved: the file is busy. Press it again."
+      end
+
+      # P2's Reject: the request goes, nothing is written, and the asker
+      # reads that it was rejected.
+      def person_card_reject! : Nil
+        request = person_card || return
+        @serve_host.try(&.reject_person!(request.id))
+        @person_card_error = nil
+      end
+
+      # ------------------------------------------------ P3: Type their code
+
+      # P1's Type their code: the network list, the code and the address.
+      def trust_pair_type! : Nil
+        identity_say!(nil)
+        close_trust_choose!
+        @person_code_field.set("")
+        @person_addr_field.set("")
+        @person_focus_addr = false
+        @person_pick = nil
+        @person_error = nil
+        open_discovery!
+        @person_stage = PersonStage::Type
+      end
+
+      # The rows of On this network, as the Serve panel lists them.
+      def person_rows : Array(Burl::Discovery::Listing::Row)
+        disc_source.try(&.snapshot.rows) || [] of Burl::Discovery::Listing::Row
+      end
+
+      # A row is picked only when it shows "code on" (P3 mark 1).
+      def person_pick_row!(index : Int32) : Nil
+        row = person_rows[index]? || return
+        return unless row.pairing?
+        @person_pick = index
+        @person_focus_addr = false
+        @person_error = nil
+      end
+
+      def person_picked : Burl::Discovery::Listing::Row?
+        @person_pick.try { |i| person_rows[i]? }
+      end
+
+      # Where Pair sends: the typed address when there is one, else the
+      # picked row's.
+      def person_target : {String, String}?
+        typed = @person_addr_field.text.strip
+        unless typed.empty?
+          url = typed.includes?("://") ? typed : "http://#{typed}"
+          url = "#{url}:#{Burl::Serve::Host::DEFAULT_PORT}" unless URI.parse(url).port
+          return {url, URI.parse(url).host || typed}
+        end
+        row = person_picked || return nil
+        {row.base_url, row.host}
+      end
+
+      # P3's Pair: the other burl's root for the code, this side's
+      # refusals (this machine, a linked key, an ended key), then the
+      # request, signed to prove this machine holds its key. A locked key
+      # is refused before anything is sent. Then P4.
+      def person_pair! : Nil
+        @person_error = nil
+        home = link_home || return (@person_error = PAIR_NEEDS_IDENTITY)
+        target = person_target || return (@person_error = PERSON_NO_PICK)
+        url, name = target
+        code = @person_code_field.text.strip.delete(' ')
+        return (@person_error = PERSON_NO_CODE) if code.empty?
+        other = Burl::Serve::Client.person_home(url, code)
+        return (@person_error = PERSON_THIS % other.name) if other.fingerprint == home.fingerprint
+        Burl::Identity::Trust.check!(@db.db, home, other.fingerprint, "trusted", other.public_key)
+        ticket = Burl::Serve::Client.person_request(url, code, identity_store.signer(home), other)
+        start_person_typer!(url, ticket)
+      rescue ex : Burl::Serve::Client::Refused
+        @person_error =
+          if ex.refusal == Burl::Serve::Host::REFUSED_NOT_SHOWING
+            PERSON_NOT_SHOWING % (target.try(&.[1]) || "That burl")
+          elsif ex.status == 401 || ex.status == 429
+            PERSON_WRONG_CODE
+          else
+            trust_sentence(ex.detail || ex.message.to_s)
+          end
+      rescue ex : Burl::Serve::Client::Error
+        @person_error = ex.message
+      rescue ex : Burl::Identity::SignRefused
+        @person_error = sign_refusal_line(ex) || ex.message
+      rescue ex : Burl::Identity::Trust::Refused
+        @person_error = person_sentence(ex.message.to_s)
+      rescue ex : ArgumentError | SQLite3::Exception
+        @person_error = ex.message
+      end
+
+      def person_focused_field : RaylibWidgets::LineEdit?
+        return nil unless @person_stage.type?
+        @person_focus_addr ? @person_addr_field : @person_code_field
+      end
+
+      def person_type_char(ch : Char) : Bool
+        field = person_focused_field || return false
+        field.insert_char(ch)
+        true
+      end
+
+      def person_focus_addr!(on : Bool) : Nil
+        @person_focus_addr = on
+      end
+
+      # ------------------------------------------------ P4: the typing side
+
+      private def start_person_typer!(url : String, ticket : Burl::Serve::Client::PersonTicket) : Nil
+        @person_url = url
+        @person_ticket = ticket
+        @person_level = "trusted"
+        @person_allowed = false
+        @person_status = "waiting"
+        @person_answer = nil
+        @person_error = nil
+        @person_stage = PersonStage::Typer
+        @person_generation += 1
+        spawn_person_poll(@person_generation, url, ticket)
+      end
+
+      def person_ticket : Burl::Serve::Client::PersonTicket?
+        @person_ticket
+      end
+
+      def person_pick_level!(level : String) : Nil
+        @person_level = level
+      end
+
+      # P4's Allow: this side's record for the other burl's root, signed
+      # with this machine's key, then the other side is told. A refusal
+      # writes nothing and says why; the record stands whether or not the
+      # other side ever hears.
+      def person_typer_allow! : Nil
+        ticket = @person_ticket || return
+        @person_error = nil
+        home = link_home || return (@person_error = PAIR_NEEDS_IDENTITY)
+        other = ticket.home
+        Burl::WriteTransaction.with_busy_timeout(0) do
+          Burl::Identity::Trust.record!(@db.db, identity_store.signer(home), other.fingerprint, @person_level,
+            other.public_key, other.name)
+        end
+        trust_forget!
+        @person_allowed = true
+        begin
+          @person_url.try { |url| Burl::Serve::Client.person_answer(url, ticket, allowed: true) }
+        rescue Burl::Serve::Client::Error
+          # The other side no longer holds the request (it expired, or was
+          # rejected): this side's record stands on its own, as a pasted
+          # key's would (P4 mark 4).
+        end
+      rescue ex : Burl::Identity::SignRefused
+        @person_error = sign_refusal_line(ex) || ex.message
+      rescue ex : Burl::Identity::Trust::Refused
+        @person_error = person_sentence(ex.message.to_s)
+      rescue SQLite3::Exception
+        @person_error = "Not saved: the file is busy. Press it again."
+      end
+
+      private def withdraw_person_request! : Nil
+        ticket = @person_ticket || return
+        url = @person_url || return
+        Burl::Serve::Client.person_answer(url, ticket, allowed: false)
+      rescue Burl::Serve::Client::Error
+      end
+
+      def person_allowed? : Bool
+        @person_allowed
+      end
+
+      def person_status : String
+        @person_status
+      end
+
+      private def spawn_person_poll(generation : Int32, url : String, ticket : Burl::Serve::Client::PersonTicket) : Nil
+        spawn do
+          deadline = Time.instant + Burl::Serve::PairRequests::LIFETIME * 2
+          loop do
+            sleep PAIR_POLL_EVERY
+            break unless generation == @person_generation
+            status = begin
+              Burl::Serve::Client.person_poll(url, ticket)
+            rescue Burl::Serve::Client::Refused
+              "expired"
+            rescue
+              nil
+            end
+            status = "expired" if status.nil? && Time.instant > deadline
+            next unless status
+            @person_answer = status if generation == @person_generation
+            break unless status == "waiting"
+          end
+        end
+      end
+
+      # The frame's half of the poll: what the fiber handed over, applied.
+      def update_person_pair! : Nil
+        status = @person_answer || return
+        @person_answer = nil
+        @person_status = status if @person_stage.typer?
+      end
+
+      # ------------------------------------------------ for a script
+
+      # `person-pin:<state>`, for the P2 to P4 goldens: `show`,
+      # `show-request`, `show-allowed`, `show-both`, `type`, `type-wrong`,
+      # `typer`, `typer-waiting` and `typer-both`. The other person is
+      # dana-mbp, made from `App.scenario_person_key`.
+      def run_person_pin(state : String) : Nil
+        key = App.scenario_person_key("dana-mbp").raw_public_key
+        dana = Burl::Identity::Root.new(Burl::Identity.fingerprint(key), key, "dana-mbp", "")
+        case state
+        when "show", "show-request", "show-allowed", "show-both"
+          @person_pinned_address = "192.168.1.40"
+          trust_pair_show!
+          unless state == "show"
+            request = Burl::Serve::PairRequests::Request.new("fixture", dana, Bytes.new(64), "192.168.1.61:51234",
+              PAIR_FIXTURE_AT, Burl::Serve::PairRequests::Kind::Person)
+            request.status = Burl::Serve::PairRequests::Status::Accepted unless state == "show-request"
+            request.asker_allowed = state == "show-both"
+            @person_pinned_requests = [request]
+          end
+        when "type", "type-wrong"
+          trust_pair_type!
+          @person_pick = 0
+          @person_code_field.set("418207")
+          @person_error = PERSON_WRONG_CODE if state == "type-wrong"
+        when "typer", "typer-waiting", "typer-both"
+          close_trust_choose!
+          @person_stage = PersonStage::Typer
+          @person_ticket = Burl::Serve::Client::PersonTicket.new("fixture", "fixture", dana)
+          @person_level = "trusted"
+          @person_allowed = state != "typer"
+          @person_status = state == "typer-both" ? "accepted" : "waiting"
+        else
+          raise "no person pin #{state.inspect}"
+        end
+      end
+
+      # What a rule reads while a pairing box is open.
+      private def manifest_person(j : JSON::Builder) : Nil
+        j.field "person_stage", @person_stage.to_s.downcase
+        j.field "person_card", person_card.try(&.root.name) || ""
+        j.field "person_card_level", @person_card_level
+        j.field "person_error", @person_error || @person_card_error || ""
+        j.field "person_status", @person_allowed ? @person_status : ""
+      end
+    end
+  end
+end

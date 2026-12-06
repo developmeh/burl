@@ -55,7 +55,12 @@ module Burl
         # the card on this side reports (P2 mark 7).
         property? asker_allowed : Bool = false
 
+        # When it was asked, which an answer never moves: what the card says
+        # ("It typed the code at 14:31").
+        getter asked : Time
+
         def initialize(@id, @root, @half, @address, @at, @kind = Kind::Machine)
+          @asked = @at
         end
       end
 
