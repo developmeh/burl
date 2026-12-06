@@ -231,10 +231,14 @@ if [ "$mode" != record ] && [ "${#names[@]}" -ge 1 ]; then
   }
   if run_tex tex-twice 2 && [ -s "$tpng" ]; then
     tc="$(bash "$diff_pixels" "$spec/golden/$bname.png" "$tpng" "$FUZZ" || echo ERR)"
-    if [ "$tc" = 0 ] && [ "$(grep -c "reopening the window" "$tlog")" = 2 ]; then
-      echo "ok control: $bname started after two lost textures is reopened twice and matches its golden"
+    # At least twice, not exactly: a real loss under load adds a reopening after the knob's two
+    # (plan 283, TEXTUREFLAKE; see texture-trail.sh).
+    if [ "$tc" = 0 ] && bash "$spec/texture-trail.sh" "$tlog" >/dev/null; then
+      echo "ok control: $bname started after two lost textures is reopened at least twice and matches its golden"
     else
-      echo "FAIL texture: $bname with two lost textures differs from its golden ($tc pixels) or the log does not say it reopened twice"
+      echo "FAIL texture: $bname with two lost textures differs from its golden ($tc pixels) or the log does not say it reopened for starts 1 and 2"
+      { bash "$spec/texture-trail.sh" "$tlog" | sed 's/^/    /'; } || true
+      { grep -F "Failed to load texture" "$tlog" | sed 's/^/    /'; } || true
       sed 's/^/    /' "$tlog" | grep -v '^    INFO' | tail -5
       failed=$((failed + 1))
     fi

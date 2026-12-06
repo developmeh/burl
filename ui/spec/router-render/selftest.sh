@@ -96,3 +96,32 @@ if grep -qF "window log, last 40 lines" "$t/log-cmp"; then
 fi
 [ "$bad" = 0 ] || { echo "--- run.sh output:"; sed 's/^/    /' "$t/log-segv" | head -30; exit 1; }
 echo "router render selftest: a window killed by SIGSEGV is reported as died, with the signal, the driver lines and its own log; a clean run prints none"
+
+# The two-lost-textures control (plan 283, TEXTUREFLAKE). It required exactly two reopen lines, and
+# failed once under load when GL really lost a texture on start 3 as well; the router reopened a
+# third time and matched its golden. texture-trail.sh asks for starts 1 and 2 and allows more. These
+# canned logs prove it both ways: the knob's two with or without a real loss after them pass, and a
+# router that ignored the knob, or reopened for start 1 alone, fails with its trail printed.
+reopen() { echo "burl-router: GL could not create a texture (start $1 of 5), reopening the window"; }
+lost() { echo "WARNING: TEXTURE: Failed to load texture"; }
+{ reopen 1; reopen 2; lost; lost; lost; reopen 3; } > "$t/tex-three.log"
+{ reopen 1; reopen 2; } > "$t/tex-two.log"
+{ reopen 1; } > "$t/tex-one.log"
+{ echo "INFO: GL: OpenGL device information:"; } > "$t/tex-none.log"
+{ lost; reopen 3; } > "$t/tex-late.log"
+trail="$spec/texture-trail.sh"
+for ok in three two; do
+  if ! bash "$trail" "$t/tex-$ok.log" > "$t/tex-$ok.out"; then
+    echo "FAIL selftest: texture-trail.sh refused a log with the knob's two reopenings ($ok)"; sed 's/^/    /' "$t/tex-$ok.out"; bad=$((bad + 1))
+  fi
+done
+for no in one none late; do
+  if bash "$trail" "$t/tex-$no.log" > "$t/tex-$no.out"; then
+    echo "FAIL selftest: texture-trail.sh passed a log without starts 1 and 2 ($no)"; bad=$((bad + 1))
+  fi
+done
+grep -qF "(start 1 of 5)" "$t/tex-one.out" || { echo "FAIL selftest: a failed texture trail does not print its reopen lines"; bad=$((bad + 1)); }
+grep -qF "(none)" "$t/tex-none.out" || { echo "FAIL selftest: a texture trail with no reopening does not say so"; bad=$((bad + 1)); }
+grep -qF "(start 3 of 5)" "$t/tex-three.out" || { echo "FAIL selftest: a texture trail drops a reopening after the knob's two"; bad=$((bad + 1)); }
+[ "$bad" = 0 ] || exit 1
+echo "router render selftest: the texture control asks for starts 1 and 2 and allows a real loss after them"
