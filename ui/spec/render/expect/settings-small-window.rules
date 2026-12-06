@@ -63,7 +63,7 @@
 # (This used to say "a tenth row", which was never the number.)
 mode Settings
 region panel.settings 39 9 302 272
-settings_scroll 0 7 33
+settings_scroll 0 7 34
 
 # The rows themselves, at their shipped defaults, exactly as
 # `settings-open.rules` pins them at the larger window. Restated rather

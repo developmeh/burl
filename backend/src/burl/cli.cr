@@ -7,6 +7,10 @@ require "./tasks"
 require "./stats"
 require "./drain_audit"
 require "./guidance_repair"
+require "./recipe_timer"
+require "./instance"
+require "./recipe_timer/check"
+require "./recipe_timer/run"
 # One of two places the serve tree is pulled in -- `ui/src/burl_ui/
 # app_serve.cr` is the other, since #394 -- and `src/burl.cr`, what
 # `ui/`'s shard depends on, still deliberately does not: the listening
@@ -172,6 +176,9 @@ module Burl
              burl-backend repair-guidance PATH [--keep=HASH]
              burl-backend stats PATH
              burl-backend recipes (due|run-due) PATH [--now=YYYY-MM-DDTHH:MM]
+             burl-backend recipes timer (on|off) PATH
+             burl-backend recipes timer status [PATH]
+             burl-backend recipes timer run [--now=YYYY-MM-DDTHH:MM]
              burl-backend tasks PATH [--note=ID] [--project=NAME] [--context=NAME]
                                      [--done=true|false] [--due-before=YYYY-MM-DD]
                                      [--source=todotxt|markdown]
@@ -435,7 +442,7 @@ module Burl
       # says "written by a NEWER burl"; before, `pull` printed a backtrace.
 
 
-    rescue e : Import::Error | Fork::Error | Conflicts::Error | Merkle::UnreadableNote | Merkle::FromTheFuture | Merkle::Diff::NoProgress | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | UnknownSchemaRefused | NewerFileRefused | HeldElsewhereRefused | ReplacedRefused | PathEmptyRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Serve::CodeSocket::Taken | Attachments::DigestMismatch | Socket::BindError | Router::Refused | Router::Settings::Unreadable | BadArgument | HotJournal | ReadOnlyFolder | WalWithoutShm | NotANotebook | OlderNotebook
+    rescue e : Import::Error | Fork::Error | Conflicts::Error | Merkle::UnreadableNote | Merkle::FromTheFuture | Merkle::Diff::NoProgress | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | UnknownSchemaRefused | NewerFileRefused | HeldElsewhereRefused | ReplacedRefused | PathEmptyRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Serve::CodeSocket::Taken | Attachments::DigestMismatch | Socket::BindError | Router::Refused | Router::Settings::Unreadable | BadArgument | HotJournal | ReadOnlyFolder | WalWithoutShm | NotANotebook | OlderNotebook | NewerNotebook | RecipeTimer::List::Unreadable
       stderr.puts "burl-backend: #{refusal_line(e)}"
       REFUSED
     end
@@ -540,6 +547,19 @@ module Burl
         super("#{path} is an older notebook (format v#{stamped}; this burl-backend reads " \
               "v#{Migrate::CURRENT_VERSION}), and reading it would migrate it, so nothing was read " \
               "or written: open it in burl once, then try again")
+      end
+    end
+
+    # PATH is stamped with a newer format than this build, met by a verb
+    # that would write it (`recipes run-due`). Refused by the stamp before
+    # anything opens it for writing, as `.with_reader` refuses an older one,
+    # rather than left to the write guard, which reads the schema and so
+    # lets through a file whose stamp moved and whose tables did not (plan
+    # 430 RECIPE-TIMERS T1).
+    class NewerNotebook < Exception
+      def initialize(path : String, stamped : Int32)
+        super("#{path} is a newer notebook (format v#{stamped}; this burl-backend writes " \
+              "v#{Migrate::CURRENT_VERSION}), so nothing was run or written: update burl, then try again")
       end
     end
 
@@ -1224,16 +1244,21 @@ module Burl
     # them and records each (plan 430 slice 6, ADR-0061). `--now` pins the
     # clock, as a zone-less stamp, for a script or a spec; without it the
     # machine's local time. A notebook older than this burl's format is
-    # refused in one line for both: neither upgrades it.
+    # refused in one line for both: neither upgrades it. `run-due` with
+    # nothing due only reads (plan 430 RECIPE-TIMERS T1).
+    #
+    # `recipes timer on|off|status|run` is the timer that runs them while
+    # burl is closed (`Burl::RecipeTimer`, REVIEW 2188).
     private def self.recipes(argv : Array(String), stdout : IO, stderr : IO) : Int32
       positional, flags = options(argv, %w[now])
-      return usage(stderr) unless positional.size == 2 && {"due", "run-due"}.includes?(positional[0])
       now = if text = flags["now"]?
               Recipe::Schedule.parse_now(text) || raise BadArgument.new("--now is written YYYY-MM-DDTHH:MM, without a zone")
             else
               local = Time.local
               Time.utc(local.year, local.month, local.day, local.hour, local.minute)
             end
+      return recipes_timer(positional[1..], now, stdout, stderr) if positional[0]? == "timer"
+      return usage(stderr) unless positional.size == 2 && {"due", "run-due"}.includes?(positional[0])
       path = positional[1]
       if positional[0] == "due"
         with_reader(path) do |db|
@@ -1245,7 +1270,13 @@ module Burl
           stdout.print(whens.empty? && todos.empty? ? "nothing is due\n" : (whens.empty? ? "" : Recipe::Schedule.render_pending(whens)) + todos)
         end
       else
-        with_reader(path) { |_| }
+        if File.file?(path) && (stamped = Migrate.stamped_version(path)) && stamped > Migrate::CURRENT_VERSION
+          raise NewerNotebook.new(path, stamped)
+        end
+        if with_reader(path) { |db| RecipeTimer::Check.due_in(db, now) }.zero?
+          stdout.print Recipe::Schedule.render_done([] of Recipe::Schedule::Done)
+          return OK
+        end
         with_database(path) do |db|
           notes = Notes.new(db.db)
           done = Recipe::TodoSchedule.run_all!(notes, Recipe::Acceptance.new(db.db, notes), Recipe::Schedule::TableRunLog.new(db.db), now)
@@ -1254,6 +1285,21 @@ module Burl
         end
       end
       OK
+    end
+
+    private def self.recipes_timer(argv : Array(String), now : Time, stdout : IO, stderr : IO) : Int32
+      case {argv[0]?, argv.size}
+      when {"on", 2}
+        path = argv[1]
+        raise Database::NotFoundError.new(path) unless File.file?(path)
+        require_notebook_file!(path)
+        RecipeTimer.turn_on(path, RecipeTimer.service, stdout, stderr)
+      when {"off", 2}    then RecipeTimer.turn_off(argv[1], RecipeTimer.service, stdout)
+      when {"status", 1} then RecipeTimer.status(nil, RecipeTimer.service, stdout)
+      when {"status", 2} then RecipeTimer.status(argv[1], RecipeTimer.service, stdout)
+      when {"run", 1}    then RecipeTimer.run(now, stdout, stderr, RecipeTimer.desktop)
+      else                    usage(stderr)
+      end
     end
 
     private def self.stats(argv : Array(String), stdout : IO, stderr : IO) : Int32

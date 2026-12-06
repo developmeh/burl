@@ -1,0 +1,6 @@
+-- Plan 430 RECIPE-TIMERS T2 (frame rt-history-closed-runs): runs the timer made on this machine and on another, and one made with burl open.
+INSERT INTO notes (parent_id, sort_key, title, stable_id, format, body) VALUES (NULL, 'A0', 'Tidy the inbox', '0000000000000000000000000000a530', 'recipe', 'Recipe: Tidy the inbox' || char(10) || '  Schedule: every day at 07:00' || char(10) || '  Rename [[Inbox]] to "Inbox {today}" as box' || char(10) || '  Archive box')
+INSERT INTO notes (parent_id, sort_key, title, stable_id) VALUES (NULL, 'A1', 'Inbox', '0000000000000000000000000000a531')
+INSERT INTO recipe_runs (recipe_stable_id, scheduled_for, device, outcome, ran_at, recipe_hash, detail) VALUES ('0000000000000000000000000000a530', '2026-08-23T07:00', 'burl-demo-fixture', 'ran', '2026-08-23T07:00', x'00', '{"written": 2, "while_closed": true}')
+INSERT INTO recipe_runs (recipe_stable_id, scheduled_for, device, outcome, ran_at, recipe_hash, detail) VALUES ('0000000000000000000000000000a530', '2026-08-22T07:00', 'a3f9c2d17e5b4a0c8f6e2b1d9c7a5e3f', 'ran', '2026-08-22T07:00', x'00', '{"written": 1, "while_closed": true}')
+INSERT INTO recipe_runs (recipe_stable_id, scheduled_for, device, outcome, ran_at, recipe_hash, detail) VALUES ('0000000000000000000000000000a530', '2026-08-21T07:00', 'burl-demo-fixture', 'ran', '2026-08-21T07:01', x'00', '{"written": 2}')

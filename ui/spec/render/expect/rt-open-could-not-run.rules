@@ -1,0 +1,8 @@
+# Plan 430 RECIPE-TIMERS T2, frame rt-open-could-not-run (REVIEW 2188 item
+# 5): the timer's last check found this notebook in a newer format
+# (external/rt-open-could-not-run.recipe-timer-checks), so it ran nothing.
+# burl says so in the footer, in error ink, when it opens. The RUN bar half of
+# the drawn frame is not staged: the harness's notebook is not newer, so burl
+# would run the occurrence itself.
+mode Tree
+footer_file Recipes didn't run while burl was closed: this notebook is a newer format. Update burl.

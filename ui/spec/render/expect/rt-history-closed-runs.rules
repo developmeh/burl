@@ -1,0 +1,9 @@
+# Plan 430 RECIPE-TIMERS T2, frame rt-history-closed-runs: the history's
+# machine column says "burl closed" for a run the timer made, on this machine
+# and on another, and nothing more for one made with burl open.
+mode Tree
+selected 0
+recipe_run_panel schedule
+recipe_run_line Sun 2026-08-23 07:00 | ran 07:00 | this machine, burl closed | 2 changes
+recipe_run_line Sat 2026-08-22 07:00 | ran 07:00 | another (a3f9), burl closed | 1 change
+recipe_run_line Fri 2026-08-21 07:00 | ran 07:01 | this machine | 2 changes

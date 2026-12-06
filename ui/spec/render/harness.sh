@@ -776,6 +776,19 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
     mkdir -p "$demo_tmp/.config/burl"
     sed "s#@HOME@#$demo_tmp#g" "$EXTERNAL_DIR/$name.identity" > "$demo_tmp/.config/burl/identity.json"
   fi
+  # Plan 430 RECIPE-TIMERS T2. `external/<name>.recipe-timer-checks` becomes
+  # the timer's last-check file (`@HOME@` is this scenario's home, so a key
+  # can name `@HOME@/scenario.burl`), and `external/<name>.recipe-timer`
+  # names the stand-in burl-ui uses for the computer's timer: `installs`,
+  # the default, or `no-session`. No scenario reaches systemd or launchd.
+  recipe_timer=installs
+  if [ -n "${EXTERNAL_DIR:-}" ] && [ -f "$EXTERNAL_DIR/$name.recipe-timer-checks" ]; then
+    mkdir -p "$demo_tmp/.local/state/burl"
+    sed "s#@HOME@#$demo_tmp#g" "$EXTERNAL_DIR/$name.recipe-timer-checks" > "$demo_tmp/.local/state/burl/recipe-timer-checks.json"
+  fi
+  if [ -n "${EXTERNAL_DIR:-}" ] && [ -f "$EXTERNAL_DIR/$name.recipe-timer" ]; then
+    recipe_timer="$(cat "$EXTERNAL_DIR/$name.recipe-timer")"
+  fi
   # `external/<name>.agent` (empty) is the one scenario kind that signs:
   # a throwaway ssh-agent on a socket in `$demo_tmp`, holding a key made
   # here for this run, and identity.json turned on for it. The key differs
@@ -1152,6 +1165,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
        BURL_UI_SHADER_LOG="$shader_log" \
        BURL_UI_EXTERNAL_WRITE="$external_write" \
        BURL_UI_HOLD_LOCK="$hold_lock" \
+       BURL_UI_RECIPE_TIMER="$recipe_timer" \
        BURL_UI_SEED_SQL="$seed_sql" \
        BURL_UI_SCREENSHOT_FRAMES="${frames:-4}" \
        BURL_UI_WINDOW="${window:-$HARNESS_WINDOW}" \

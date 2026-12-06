@@ -1,0 +1,7 @@
+# Plan 430 RECIPE-TIMERS T2, frame rt-settings-off-again: Turn on then Turn
+# off. The row is back to off and the footer says recipes run only while
+# burl is open.
+mode Settings
+settings_recipe_timer Run recipes when closed
+settings_recipe_timer_button Turn on
+footer_file Recipes in scenario.burl run only while burl is open.

@@ -40,7 +40,8 @@ module Burl
           done = Burl::Recipe::TodoSchedule.run_all!(@notes, acceptance, Burl::Recipe::Schedule::TableRunLog.new(@db.db), now)
           next if done.empty?
           reload_from_disk!
-          say_status!(done.size == 1 ? "Ran #{done[0].title} (#{done[0].scheduled_for[11, 5]})" : "Ran #{done.size} scheduled recipes")
+          say_status!(recipe_timer_ran_message(done) ||
+                      (done.size == 1 ? "Ran #{done[0].title} (#{done[0].scheduled_for[11, 5]})" : "Ran #{done.size} scheduled recipes"))
         end
       end
 

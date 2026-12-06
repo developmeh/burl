@@ -125,6 +125,9 @@ module Burl
         else
           at = parse_now(record.ran_at[0, 16])
           late = at && at - latest >= LATE_AFTER
+          # A run the timer made while burl was closed says so (REVIEW 2188
+          # item 6, frame rt-open-after-closed-runs).
+          ran = "#{ran} while burl was closed" if while_closed?(record.detail)
           late ? "ran #{ran}, due #{stamp[11, 5]}#{later}" : "ran #{ran}#{later}"
         end
       end
@@ -137,6 +140,12 @@ module Burl
     module Schedule
       # The reason a skip if missed records.
       SKIP_IF_MISSED = "skip if missed"
+
+      # Whether a run record's detail says the timer made it while burl was
+      # closed (`TableRunLog::WHILE_CLOSED`).
+      def self.while_closed?(detail : String) : Bool
+        (JSON.parse(detail)[TableRunLog::WHILE_CLOSED]?.try(&.as_bool?) rescue nil) || false
+      end
 
       # One row of the schedule panel (frame sched-5-history).
       # `day` is the occurrence's date as a note reads it (Wed 25 Nov); `key` is the
@@ -179,6 +188,8 @@ module Burl
                  else                written.zero? ? "already done" : "#{written} #{written == 1 ? "change" : "changes"}"
                  end
           who = r.device == device ? "this machine" : "another (#{r.device[0, 4]})"
+          # Frame rt-history-closed-runs: a run the timer made, on any machine.
+          who += ", burl closed" if detail[TableRunLog::WHILE_CLOSED]?.try(&.as_bool?)
           HistoryRow.new(at ? at.to_s("%a %Y-%m-%d %H:%M") : r.scheduled_for, outcome, who, note,
             day: at ? at.to_s("%a %-d %b") : r.scheduled_for, key: r.scheduled_for, written: written,
             reason: detail["reason"]?.try(&.as_s?), failed: r.outcome == "failed", skipped: r.outcome == "skipped")

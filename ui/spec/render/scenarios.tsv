@@ -5845,7 +5845,7 @@ context-rows-menu-open	expand-all,down,edit-body,right-click:650:85
 # -- one per bounded CONTEXT section, in the order the column draws
 # them. The header's right-click writes the same value; this is the
 # surface somebody looking for the setting will find.
-settings-section-rows	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down
+settings-section-rows	settings,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down,settings-scroll-down
 # #494: the menu used, not just opened. LINKS OUT overflowing at the
 # default bound of 5, then `all` picked from its header's right-click --
 # the setting written, the bound gone, all six rows drawn and no
@@ -9330,3 +9330,16 @@ history-empty	down,click:1160:11	4	1280x800
 history-long	history-do:save:Welcome:one,history-do:save:Welcome:one|two,history-do:save:Welcome:one|two|three,history-do:save:Welcome:ONE|two|three,history-by:mcp:claude,history-do:save:Welcome:ONE|two|three|four|five,history-by:-,history-do:save:Welcome:ONE|two|three|four|five|six,history-do:save:Welcome:ONE|two|three|four|five|six|seven,history-stamp:0.10.42/0.10.31/3.16.12/35.18.05/35.11.20/35.09.02/36.15.30,history-thin,click:1160:11	4	1280x800
 history-view	history-do:save:Welcome:Start here.|A second line.,history-do:save:Welcome:Start here.|A second line.|A third line.,history-stamp:0.10.42/0.10.31,click:1160:11,click:1100:140	4	1280x800
 history-rolled-back	history-do:save:Welcome:Start here.|A second line.,history-do:save:Welcome:Start here.|A second line.|A third line.,history-stamp:0.10.42/0.10.31,click:1160:11,click:1240:150,history-stamp:0.10.51	4	1280x800
+# Plan 430 RECIPE-TIMERS T2 (REVIEW 2188 item 1, frames rt-settings-*): Settings' *Run recipes when closed*
+# row under Guidance, off; after Turn on; after Turn on then Turn off; and on a computer with no systemd
+# user session (the harness's stand-in, external/rt-settings-cannot.recipe-timer), where nothing is listed.
+rt-settings-off	settings
+rt-settings-on	settings,recipe-timer-on
+rt-settings-off-again	settings,recipe-timer-on,recipe-timer-off
+rt-settings-cannot	settings,recipe-timer-on
+# Plan 430 RECIPE-TIMERS T2 (REVIEW 2188 items 5 and 6): opening a notebook the timer ran recipes in while
+# burl was closed, the footer and the RUN bar; the history panel's machine column for timer runs, here and on
+# another machine; and opening one the timer could not write (its last check, external/*.recipe-timer-checks).
+rt-open-after-closed-runs	recipe-accept	4	1280x800
+rt-history-closed-runs	recipe-accept,recipe-schedule	4	1280x800
+rt-open-could-not-run	expand-all	4	1280x800
