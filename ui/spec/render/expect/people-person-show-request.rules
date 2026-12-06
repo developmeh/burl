@@ -1,0 +1,10 @@
+# Plan 411 PAIR-PERSON, frame trust-p2-show-code: dana-mbp's request card, its two rows of words, Trusted picked.
+mode Identity
+identity step machines
+identity pairing true
+identity person_stage show
+identity person_card dana-mbp
+identity person_card_level trusted
+region_count panel.identity.pair_card 1
+region_count panel.identity.pair_words 1
+region_count panel.identity.pair_status 0

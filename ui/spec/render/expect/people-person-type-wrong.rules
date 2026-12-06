@@ -1,0 +1,7 @@
+# Plan 411 PAIR-PERSON, frame trust-p3-type-code mark 4: the wrong-code refusal in red.
+mode Identity
+identity step machines
+identity pairing true
+identity person_stage type
+identity person_error That code is wrong or has expired. Ask for the new one.
+region_count panel.identity.pair_row 3

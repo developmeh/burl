@@ -1,0 +1,7 @@
+# Plan 411 PAIR-PERSON, frame trust-p4-typer-allow mark 4: allowed, waiting for dana-mbp.
+mode Identity
+identity step machines
+identity pairing true
+identity person_stage typer
+identity person_status waiting
+region_count panel.identity.pair_status 1
