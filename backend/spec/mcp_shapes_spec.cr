@@ -71,6 +71,16 @@ describe "the refusals agents met most, each opening with the fix" do
         notes.find(id).not_nil!.body.should eq("one\ntwo\nthree\nfour\nfive\nsix")
       end
     end
+
+    # MCP-SHAPES-2 B: set_body's refusal through the same helper.
+    it "opens burl_note_set_body's refusal the same way, naming the tool, and writes nothing" do
+      msh_tools do |tools, notes, id|
+        refusal = msh_refusal(tools, "burl_note_set_body", %({"id": #{id}, "lines": [{"stable_id": null, "text": "x"}]}))
+        msh_first(refusal).should start_with("Pass base: the hash burl_note_read returned")
+        refusal.should contain("burl_note_set_body needs either base or force")
+        notes.find(id).not_nil!.body.should eq("one\ntwo\nthree\nfour\nfive\nsix")
+      end
+    end
   end
 
   describe "burl_note_read's after, given anything but next" do

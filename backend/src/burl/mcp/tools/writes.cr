@@ -191,12 +191,7 @@ module Burl
         force = arg_b?(args, "force") || false
         if base.nil? == !force
           raise ToolFailure.new(
-            base ? "Pass exactly one of base or force, not both." : "burl_note_set_body needs either base (the hash burl_note_read " \
-                                                                    "returned for the version you edited, so the write is merged) or " \
-                                                                    "force: true (no base: a line that already has text keeps it and " \
-                                                                    "yours is filed for the owner to pick). Read the note again with " \
-                                                                    "burl_note_read and send that read's hash as base, or pass force: " \
-                                                                    "true if you cannot name a version.")
+            base ? "Pass exactly one of base or force, not both." : base_or_force("burl_note_set_body", "the lines you edited"))
         end
 
         merge =
