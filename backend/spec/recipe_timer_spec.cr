@@ -18,6 +18,7 @@ end
 # Records what it was asked, and installs or refuses as told.
 private class FakeService < Burl::RecipeTimer::Service
   getter installs = [] of {String, Hash(String, String)}
+  getter program : String? = nil
   getter removes = 0
   property refuse : String? = nil
   @installed = false
@@ -35,12 +36,14 @@ private class FakeService < Burl::RecipeTimer::Service
       raise Burl::RecipeTimer::CannotInstall.new(why)
     end
     @installs << {program, environment}
+    @program = program
     @installed = true
   end
 
   def remove! : Nil
     @removes += 1
     @installed = false
+    @program = nil
   end
 end
 
@@ -65,7 +68,9 @@ private def with_timer_home(&)
   Dir.mkdir_p(config)
   Dir.mkdir_p(state)
   Dir.mkdir_p(cache)
-  saved = {ENV["XDG_CONFIG_HOME"]?, ENV["XDG_STATE_HOME"]?, ENV["XDG_CACHE_HOME"]?}
+  saved = {ENV["XDG_CONFIG_HOME"]?, ENV["XDG_STATE_HOME"]?, ENV["XDG_CACHE_HOME"]?, ENV["BURL_RECIPE_TIMER_PROGRAM"]?}
+  # The spec binary is no burl install, so the program is named for it.
+  ENV["BURL_RECIPE_TIMER_PROGRAM"] = "/opt/burl/bin/burl-backend"
   ENV["XDG_CONFIG_HOME"] = config
   ENV["XDG_STATE_HOME"] = state
   ENV["XDG_CACHE_HOME"] = cache
@@ -82,6 +87,7 @@ private def with_timer_home(&)
     saved[0] ? (ENV["XDG_CONFIG_HOME"] = saved[0]) : ENV.delete("XDG_CONFIG_HOME")
     saved[1] ? (ENV["XDG_STATE_HOME"] = saved[1]) : ENV.delete("XDG_STATE_HOME")
     saved[2] ? (ENV["XDG_CACHE_HOME"] = saved[2]) : ENV.delete("XDG_CACHE_HOME")
+    saved[3] ? (ENV["BURL_RECIPE_TIMER_PROGRAM"] = saved[3]) : ENV.delete("BURL_RECIPE_TIMER_PROGRAM")
     FileUtils.rm_rf(cache)
     Burl::DeviceId.reset!
     FileUtils.rm_rf(config)
@@ -441,14 +447,31 @@ describe "Burl::RecipeTimer::Notice.escape" do
 end
 
 describe "Burl::RecipeTimer.program" do
-  # Predicted: a nix store build is named through the profile that points
-  # at it; anything else is named as it is.
-  it "names a nix store build by its profile" do
+  # Predicted, for each install (T3): a nix store build is named through
+  # the profile, and is refused with no profile; the tarball by its
+  # bin/ launcher, asked from burl-ui or burl-backend in libexec/burl;
+  # burl.app by the burl-backend beside burl-ui; burl-backend itself as it
+  # is; and a burl-ui with no burl-backend near it is refused.
+  it "names each install's burl-backend by a path that follows upgrades" do
     home = File.tempname("home")
     Dir.mkdir_p(File.join(home, ".nix-profile", "bin"))
     File.write(File.join(home, ".nix-profile", "bin", "burl-backend"), "")
     Burl::RecipeTimer.program("/nix/store/abc-burl/bin/burl-backend", home, nil)[0].should eq(File.join(home, ".nix-profile", "bin", "burl-backend"))
     Burl::RecipeTimer.program("/opt/burl/bin/burl-backend", home, nil)[0].should eq("/opt/burl/bin/burl-backend")
+    Burl::RecipeTimer.program("/nix/store/abc-burl-ui/bin/burl-ui", File.join(home, "nobody"), nil).should eq(
+      {nil, "burl runs from the nix store, and no nix profile has burl-backend"})
+    prefix = File.join(home, "prefix")
+    Dir.mkdir_p(File.join(prefix, "bin"))
+    Dir.mkdir_p(File.join(prefix, "libexec", "burl"))
+    File.write(File.join(prefix, "bin", "burl-backend"), "")
+    {"burl-ui", "burl-backend"}.each do |asking|
+      Burl::RecipeTimer.program(File.join(prefix, "libexec", "burl", asking), home, nil)[0].should eq(File.join(prefix, "bin", "burl-backend"))
+    end
+    macos = File.join(home, "burl.app", "Contents", "MacOS")
+    Dir.mkdir_p(macos)
+    File.write(File.join(macos, "burl-backend"), "")
+    Burl::RecipeTimer.program(File.join(macos, "burl-ui"), home, nil)[0].should eq(File.join(macos, "burl-backend"))
+    Burl::RecipeTimer.program("/somewhere/burl-ui", home, nil)[0].should be_nil
   ensure
     FileUtils.rm_rf(home) if home
   end
@@ -527,5 +550,105 @@ describe Burl::RecipeTimer::StandIn do
       refuses.install!("/x/burl-backend", {} of String => String)
     end
     refuses.installed?.should be_false
+  end
+end
+
+describe "a run claimed by another runner on this computer (backlog T1-a)" do
+  # Predicted: with the occurrence already claimed (burl-ui is running it),
+  # the timer's pass runs nothing and writes nothing over the claim. When
+  # the claimer finishes, its row becomes the real outcome. A claim never
+  # finished stays a failed run that "stopped part way". The presence half:
+  # the same pass, unclaimed, runs the recipe.
+  it "lets one runner in, and the other runs nothing" do
+    with_timer_home do |_, _|
+      timer_notebook do |path|
+        db = Burl::Database.open(path)
+        begin
+          notes = Burl::Notes.new(db.db)
+          acceptance = Burl::Recipe::Acceptance.new(db.db, notes)
+          recipe = notes.all.find { |n| n.title == "Tidy" }.not_nil!
+          now = Time.utc(2099, 1, 5, 7, 0)
+          ui = Burl::Recipe::Schedule::TableRunLog.new(db.db)
+          ui.claim!(recipe.stable_id, "2099-01-05T07:00", Burl::DeviceId.current, "2099-01-05T07:00", acceptance.hash_of(recipe.body)).should be_true
+          timer = Burl::Recipe::Schedule::TableRunLog.new(db.db, while_closed: true)
+          # Both runners found it due before either claimed it: the race's
+          # window. The timer reaches the occurrence second and runs nothing.
+          Burl::Recipe::Schedule.run_occurrence(notes, acceptance, timer, recipe, "2099-01-05T07:00",
+            "2099-01-05T07:00", Burl::DeviceId.current, false).should be_nil
+          Burl::Recipe::TodoSchedule.run_all!(notes, acceptance, timer, now).should be_empty
+          rows = db.db.query_all("SELECT outcome, detail FROM recipe_runs", as: {String, String})
+          rows.should eq([{"failed", Burl::Recipe::Schedule::TableRunLog::CLAIM_DETAIL}])
+          Burl::Recipe::Schedule.history(ui, recipe.stable_id, Burl::DeviceId.current).map(&.note).should eq(["nothing written"])
+          ui.record!(Burl::Recipe::Schedule::RunRecord.new(recipe.stable_id, "2099-01-05T07:00", Burl::DeviceId.current, "ran", "2099-01-05T07:01", %({"written": 1})), acceptance.hash_of(recipe.body)).should be_true
+          db.db.query_all("SELECT outcome, ran_at, detail FROM recipe_runs", as: {String, String, String}).should eq(
+            [{"ran", "2099-01-05T07:00", %({"written": 1})}])
+          # Finished rows are never overwritten, by either runner.
+          ui.record!(Burl::Recipe::Schedule::RunRecord.new(recipe.stable_id, "2099-01-05T07:00", Burl::DeviceId.current, "failed", "2099-01-05T07:02", %({"written": 0})), acceptance.hash_of(recipe.body)).should be_false
+          # The presence half: the next day, unclaimed, the timer runs it.
+          Burl::Recipe::TodoSchedule.run_all!(notes, acceptance, timer, Time.utc(2099, 1, 6, 7, 0)).map(&.outcome).should eq(["ran"])
+        ensure
+          db.close
+        end
+      end
+    end
+  end
+end
+
+describe "burl-backend recipes timer remove" do
+  # Predicted: an uninstall naming the burl-backend the timer runs removes
+  # the timer and the list; one naming another burl-backend leaves both;
+  # with nothing installed it says so and exits 0.
+  it "removes the timer and its list for the install that runs it" do
+    with_timer_home do |service, _|
+      timer_notebook do |path|
+        timer_cli(["recipes", "timer", "on", path]).status.should eq(0)
+        other = timer_cli(["recipes", "timer", "remove", "--only-for=/elsewhere/bin/burl-backend"])
+        {other.status, other.stdout}.should eq({0, "The recipe timer runs /opt/burl/bin/burl-backend, not /elsewhere/bin/burl-backend, so it was left as it is.\n"})
+        {service.removes, File.exists?(Burl::RecipeTimer::List.path)}.should eq({0, true})
+        mine = timer_cli(["recipes", "timer", "remove", "--only-for=/opt/burl/bin/burl-backend"])
+        {mine.status, mine.stdout}.should eq({0, "Removed the recipe timer and its list of notebooks.\n"})
+        {service.removes, File.exists?(Burl::RecipeTimer::List.path)}.should eq({1, false})
+        timer_cli(["recipes", "timer", "remove"]).stdout.should eq("No recipe timer on this computer, so nothing was removed.\n")
+      end
+    end
+  end
+
+  # Predicted: each service reads back the program its unit runs, which
+  # is what `--only-for` is compared with.
+  it "reads back the program an installed unit runs" do
+    dir = File.tempname("units")
+    ok = Burl::RecipeTimer::Runner.new { |_, _| {0, ""} }
+    systemd = Burl::RecipeTimer::Systemd.new(ok, dir)
+    systemd.program.should be_nil
+    systemd.install!("/home/me/.nix-profile/bin/burl-backend", {} of String => String)
+    systemd.program.should eq("/home/me/.nix-profile/bin/burl-backend")
+    launchd = Burl::RecipeTimer::Launchd.new(ok, dir, "501")
+    launchd.install!("/Applications/A & B/burl.app/Contents/MacOS/burl-backend", {} of String => String)
+    launchd.program.should eq("/Applications/A & B/burl.app/Contents/MacOS/burl-backend")
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
+end
+
+describe "Burl::RecipeTimer.repoint" do
+  # Predicted: a timer whose burl-backend is gone is pointed at this
+  # burl's; one whose burl-backend is still there, or no timer at all, is
+  # left alone. The presence half and the absence half differ only in
+  # whether the old program exists.
+  it "re-points a timer whose burl moved, and nothing else" do
+    dir = File.tempname("moved")
+    Dir.mkdir_p(dir)
+    still = File.join(dir, "burl-backend")
+    File.write(still, "")
+    service = FakeService.new
+    Burl::RecipeTimer.repoint(service, "/new/burl.app/Contents/MacOS/burl-backend").should be_nil
+    service.install!(still, {} of String => String)
+    Burl::RecipeTimer.repoint(service, "/new/burl.app/Contents/MacOS/burl-backend").should be_nil
+    service.install!("/old/burl.app/Contents/MacOS/burl-backend", {} of String => String)
+    Burl::RecipeTimer.repoint(service, "/new/burl.app/Contents/MacOS/burl-backend").should eq("/new/burl.app/Contents/MacOS/burl-backend")
+    service.program.should eq("/new/burl.app/Contents/MacOS/burl-backend")
+    Burl::RecipeTimer.place("/Applications/Tools/burl.app/Contents/MacOS/burl-backend").should eq("/Applications/Tools/burl.app")
+  ensure
+    FileUtils.rm_rf(dir) if dir
   end
 end

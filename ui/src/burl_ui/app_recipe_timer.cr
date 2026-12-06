@@ -144,6 +144,23 @@ module Burl
       # couldn't run (frames rt-open-after-closed-runs, rt-open-could-not-run).
       # A busy check says nothing yet: burl runs what is due on its first
       # frame, and `#recipe_timer_ran_message` says it then.
+      # Whether this launch has asked if the timer's burl moved: once, not
+      # at every notebook switch.
+      @recipe_timer_repoint_asked = false
+
+      # The footer's line when the timer's burl-backend is gone and this
+      # burl re-pointed it (plan 430 RECIPE-TIMERS T3: a moved burl.app), or
+      # nil. A notebook's own news on opening is said instead, when it has
+      # some.
+      private def recipe_timer_repointed : {String, Bool}?
+        return nil if @recipe_timer_repoint_asked
+        @recipe_timer_repoint_asked = true
+        now = Burl::RecipeTimer.repoint(recipe_timer_service, Burl::RecipeTimer.program[0]) || return nil
+        {"burl moved, so the recipe timer now runs the burl in #{Burl::RecipeTimer.place(now)}.", false}
+      rescue ex : Burl::RecipeTimer::CannotInstall
+        {"burl moved, and the recipe timer can't follow it: #{ex.message}.", true}
+      end
+
       private def say_recipe_timer_on_open! : Nil
         @recipe_timer_busy_at = nil
         return unless db_on_disk?
@@ -160,7 +177,12 @@ module Burl
             refused = Burl::RecipeTimer::Notice.opened_not_run_text(entry.reason, entry.detail)
           end
         end
+        moved = recipe_timer_repointed
         message = refused || recipe_timer_closed_runs_message(seen)
+        if moved && !message
+          message = moved[0]
+          refused = moved[0] if moved[1]
+        end
         # Nothing checked and nothing to say: the timer has never touched
         # this notebook on this computer, and a stamp would change nothing
         # the next open says. Writing it anyway put a file in the state
