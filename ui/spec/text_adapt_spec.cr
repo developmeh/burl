@@ -82,3 +82,50 @@ describe Burl::UI::TextAdapt do
     ink(profile, 7).contrast(Burl::UI::Theme::RGB.new(25, 25, 25)).should be >= 4.45
   end
 end
+
+# Plan 1857 TEXT-ADAPT-N (Paul, 2026-12-05, answer (b)): an animated
+# ground is read back once in N drawn frames, not every frame; a still
+# ground once per change.
+private def measured_frames(schedule, keys : Array(String), animated : Bool) : Array(Int32)
+  keys.each_with_index.compact_map do |(key, frame)|
+    next unless schedule.frame_drawn?("page", key, animated)
+    schedule.measured!("page", key)
+    frame
+  end.to_a
+end
+
+describe Burl::UI::TextAdapt::MeasureSchedule do
+  it "measures an animated ground once in every N drawn frames" do
+    s = Burl::UI::TextAdapt::MeasureSchedule.new(4)
+    measured_frames(s, ["a"] * 12, animated: true).should eq [0, 4, 8]
+  end
+
+  it "measures a still ground once, and again only when it changes" do
+    s = Burl::UI::TextAdapt::MeasureSchedule.new(4)
+    measured_frames(s, ["a"] * 5 + ["b"] * 7, animated: false).should eq [0, 5]
+  end
+
+  it "measures an animated ground at once when its rectangle or source changes" do
+    s = Burl::UI::TextAdapt::MeasureSchedule.new(4)
+    measured_frames(s, ["a"] * 6 + ["b"] * 6, animated: true).should eq [0, 4, 6, 10]
+  end
+
+  it "tries again next frame when a measure did not happen" do
+    s = Burl::UI::TextAdapt::MeasureSchedule.new(4)
+    s.frame_drawn?("page", "a", true).should be_true
+    s.frame_drawn?("page", "a", true).should be_true
+    s.measured!("page", "a")
+    s.frame_drawn?("page", "a", true).should be_false
+  end
+
+  it "keeps each region's count apart" do
+    s = Burl::UI::TextAdapt::MeasureSchedule.new(2)
+    s.frame_drawn?("tree", "t", true).should be_true
+    s.measured!("tree", "t")
+    s.frame_drawn?("page", "p", true).should be_true
+  end
+
+  it "is what the app measures with, at more than one frame in one" do
+    (Burl::UI::TextAdapt::ANIMATED_MEASURE_EVERY > 1).should be_true
+  end
+end

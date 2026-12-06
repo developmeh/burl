@@ -18,8 +18,9 @@ module Burl
     # `TextAdapt::MEASURE_ROW` pixels down), with the pane's own size as its
     # `resolution`, and reads it back as a `GroundProfile`. The next frame's
     # text uses it. A still ground is measured again only when its
-    # rectangle or its source changes; an animated one every frame it
-    # draws, one frame behind.
+    # rectangle or its source changes; an animated one once in every
+    # `TextAdapt::ANIMATED_MEASURE_EVERY` frames it draws
+    # (`TextAdapt::MeasureSchedule`, plan 1857 TEXT-ADAPT-N).
     #
     # Reading a texture back waits for the GPU to finish drawing it. The
     # shader bench's adapting-text arms time that.
@@ -41,9 +42,9 @@ module Burl
       @ground_surfaces = [] of GroundSurface
       @grounds_drawn = [] of GroundToMeasure
       @ground_profiles = {} of String => GroundProfile
-      # What each profile was measured from, so a still ground is not
-      # measured again: its shader, its rect and its source.
-      @ground_profile_keys = {} of String => String
+      # When each ground is measured again, from what it was measured
+      # from: its shader, its rect and its source.
+      @measure_schedule = TextAdapt::MeasureSchedule.new
       @measure_targets = {} of {Int32, Int32} => Raylib::RenderTexture2D
       # Each line this frame drew in a changed color, for the manifest:
       # "<region> <x> <y> <w> <h> <old #rrggbb> <new #rrggbb> <ground luminance>",
@@ -76,10 +77,10 @@ module Burl
         drawn.each do |g|
           source = @shader_sources[g.shader]? || next
           key = "#{g.shader} #{g.rect.join(' ')} #{source.hash}"
-          next if !g.animated && @ground_profile_keys[g.region]? == key
+          next unless @measure_schedule.frame_drawn?(g.region, key, g.animated)
           profile = measure_ground(g) || next
           @ground_profiles[g.region] = profile
-          @ground_profile_keys[g.region] = key
+          @measure_schedule.measured!(g.region, key)
         end
       end
 
@@ -116,10 +117,15 @@ module Burl
       end
 
       # The color `color` is drawn in at (x, y): itself, unless it lands on
-      # a measured ground and Text contrast is on.
+      # a measured ground and Text contrast is on. Blank text draws no ink,
+      # so it keeps its color and is not recorded: its box is a pixel or two
+      # wide, and the ground under so narrow a box can jump from its
+      # neighbors' by more than the 1.5:1 step (ground-night-sky-help's
+      # empty help line over a star, once an animated ground was read back
+      # once in N frames, plan 1857 TEXT-ADAPT-N).
       private def adapted_ink(text : String, x : Float32, y : Int32, size : Int32, color : Raylib::Color,
                               face : Fonts::Face) : Raylib::Color
-        return color if @ground_surfaces.empty?
+        return color if @ground_surfaces.empty? || text.blank?
         cap = text_adapt_ratio || return color
         xi = x.to_i
         surface = @ground_surfaces.reverse_each.find { |s| xi >= s.x && xi < s.x + s.w && y >= s.y && y < s.y + s.h }
