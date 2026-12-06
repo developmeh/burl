@@ -76,7 +76,7 @@ module PlantUML::ClassDiagram
     CORNER = 6.0
 
     def self.page(g : Graph, m : Render::TextMeasure = Description::SvekMeasure.new, dot : String = Description::Dot::PINNED) : Render::DL::Document
-      boxes = g.entities.map { |e| Box.new(e, m) }
+      boxes = g.entities.map { |e| Box.new(e, m, !g.hide_circle?) }
       g.entities.size < 2 ? alone(g, boxes, m) : laid_out(g, boxes, m, dot)
     end
 

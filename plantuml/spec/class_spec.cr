@@ -221,3 +221,53 @@ describe "a class's members area (plan 2216 C3)" do
     r.should contain("a qualifier")
   end
 end
+
+describe "a class's keyword, stereotype and spot (plan 2216 C4)" do
+  it "reads each keyword, abstract class as abstract and static class as a class" do
+    g = ClassSpec.graph("@startuml\nabstract class A\nstatic class B\ninterface I\nannotation N\nrecord R\n@enduml\n")
+    g.entities.map(&.kind).should eq(["abstract", "class", "interface", "annotation", "record"])
+  end
+
+  it "reads a stereotype's label, and a spot's letter and colour" do
+    g = ClassSpec.graph("@startuml\nclass A << (S,#FF7700) Singleton >>\nclass B << (D,orchid) >>\nclass C <<Entity>>\nclass D $t1 <<x>> $t2\n@enduml\n")
+    g.entities.map { |e| {e.stereotype, e.spot, e.spot_colour} }.should eq([
+      {"Singleton", 'S', "#FF7700"}, {nil, 'D', "#DA70D6"}, {"Entity", nil, nil}, {"x", nil, nil},
+    ])
+  end
+
+  it "makes extends and implements links, and the classes they name, in order" do
+    g = ClassSpec.graph("@startuml\nclass A extends B implements C, D\ninterface I extends J\n@enduml\n")
+    g.entities.map { |e| {e.name, e.kind} }.should eq([
+      {"A", "class"}, {"B", "class"}, {"C", "interface"}, {"D", "interface"}, {"I", "interface"}, {"J", "interface"},
+    ])
+    g.links.map { |l| {l.from, l.to, l.decor1, l.length, !l.dash.nil?} }.should eq([
+      {"B", "A", "<|", 2, false}, {"C", "A", "<|", 2, true}, {"D", "A", "<|", 2, true}, {"J", "I", "<|", 2, false},
+    ])
+  end
+
+  it "clears a class's visibility on a declaration with none, as the jar does" do
+    g = ClassSpec.graph("@startuml\n-class A\nclass A\n@enduml\n")
+    g.entities.first.visibility.should be_nil
+  end
+
+  it "reads hide circle" do
+    ClassSpec.graph("@startuml\nhide circle\nclass A\n@enduml\n").hide_circle?.should be_true
+  end
+
+  {
+    "class A <<a>><<b>>"             => "more than one stereotype",
+    "class A <<$spr>>"               => "a sprite in a stereotype",
+    "class A << (a,#ffffff) >>"      => "a spot letter a",
+    "class A << (S,#F70) >>"         => "a spot written",
+    "class A <<x <&star> >>"         => "an icon in a stereotype",
+    "class A #red"                   => "a class declaration with a colour",
+    "interface A extends b.C"        => "a dotted name b.C",
+    "circle C"                       => "circle",
+    "hide interface circle\nclass A" => "hide",
+  }.each do |line, why|
+    it "refuses #{line.inspect} by name" do
+      r = DescriptionSpec.refusal("@startuml\n#{line}\n@enduml\n") || raise "drawn"
+      r.should contain(why)
+    end
+  end
+end

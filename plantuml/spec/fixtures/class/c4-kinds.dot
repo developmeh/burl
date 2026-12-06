@@ -1,0 +1,36 @@
+digraph unix {
+nodesep=0.486111;
+ranksep=0.833333;
+remincross=true;
+searchsize=500;
+sh0006->sh0007[arrowtail=none,arrowhead=none,minlen=0,color="#000015",style=invis];
+sh0007->sh0008[arrowtail=none,arrowhead=none,minlen=0,color="#000019",style=invis];
+sh0008->sh0009[arrowtail=none,arrowhead=none,minlen=0,color="#00001D",style=invis];
+sh0010->sh0011[arrowtail=none,arrowhead=none,minlen=0,color="#000025",style=invis];
+sh0011->sh0012[arrowtail=none,arrowhead=none,minlen=0,color="#000029",style=invis];
+sh0012->sh0013[arrowtail=none,arrowhead=none,minlen=0,color="#00002D",style=invis];
+sh0014->sh0015[arrowtail=none,arrowhead=none,minlen=0,color="#000035",style=invis];
+sh0015->sh0016[arrowtail=none,arrowhead=none,minlen=0,color="#000039",style=invis];
+sh0016->sh0017[arrowtail=none,arrowhead=none,minlen=0,color="#00003D",style=invis];
+sh0018->sh0019[arrowtail=none,arrowhead=none,minlen=0,color="#000045",style=invis];
+sh0019->sh0020[arrowtail=none,arrowhead=none,minlen=0,color="#000049",style=invis];
+sh0006 [shape=rect,label="",width=0.688860,height=0.666667,color="#000006"];
+sh0007 [shape=rect,label="",width=0.666305,height=0.666667,color="#000007"];
+sh0008 [shape=rect,label="",width=0.617499,height=0.666667,color="#000008"];
+sh0009 [shape=rect,label="",width=0.620027,height=0.666667,color="#000009"];
+sh0010 [shape=rect,label="",width=0.672721,height=0.666667,color="#00000A"];
+sh0011 [shape=rect,label="",width=0.622749,height=0.666667,color="#00000B"];
+sh0012 [shape=rect,label="",width=0.642388,height=0.666667,color="#00000C"];
+sh0013 [shape=rect,label="",width=0.621388,height=0.666667,color="#00000D"];
+sh0014 [shape=rect,label="",width=0.655416,height=0.666667,color="#00000E"];
+sh0015 [shape=rect,label="",width=0.730471,height=0.666667,color="#00000F"];
+sh0016 [shape=rect,label="",width=0.631499,height=0.666667,color="#000010"];
+sh0017 [shape=rect,label="",width=0.695471,height=0.666667,color="#000011"];
+sh0018 [shape=rect,label="",width=0.675055,height=0.666667,color="#000012"];
+sh0019 [shape=rect,label="",width=0.644527,height=0.666667,color="#000013"];
+sh0020 [shape=rect,label="",width=0.773443,height=0.666667,color="#000014"];
+sh0006->sh0010[arrowtail=none,arrowhead=none,minlen=1,color="#000021",style=invis];
+sh0010->sh0014[arrowtail=none,arrowhead=none,minlen=1,color="#000031",style=invis];
+sh0014->sh0018[arrowtail=none,arrowhead=none,minlen=1,color="#000041",style=invis];
+
+}

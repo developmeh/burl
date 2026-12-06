@@ -1,43 +1,24 @@
 module PlantUML::ClassDiagram
-  # The spot's letter, as 1.2026.10 writes it in SVG: the outline of the glyph, Hack Bold
-  # at 17, as `M`, `L` and `Q` commands about the spot's centre (formal-spec 14 S3;
-  # `DriverCenteredCharacterSvg.java:78-86`, a00eddaf). Captured off the jar's page for
-  # `class Foo` (c1-one), less the circle's centre (22, 23). Each offset is a whole number of
-  # 64ths, Java2D's fixed point for an outline, so it is written exactly here, and the
-  # writer rounds the sum once as the jar does (14 S3). Only `C` is drawn in this slice.
-  SPOT_C = [
-    {'M', [-13 / 64, 431 / 64]},
-    {'Q', [-172 / 64, 431 / 64, -257 / 64, 326 / 64]},
-    {'Q', [-341 / 64, 219 / 64, -341 / 64, 20 / 64]},
-    {'Q', [-341 / 64, -180 / 64, -257 / 64, -286 / 64]},
-    {'Q', [-172 / 64, -392 / 64, -13 / 64, -392 / 64]},
-    {'Q', [33 / 64, -392 / 64, 75 / 64, -382 / 64]},
-    {'Q', [116 / 64, -372 / 64, 152 / 64, -353 / 64]},
-    {'L', [152 / 64, -179 / 64]},
-    {'Q', [129 / 64, -201 / 64, 110 / 64, -213 / 64]},
-    {'Q', [91 / 64, -226 / 64, 74 / 64, -234 / 64]},
-    {'Q', [54 / 64, -243 / 64, 34 / 64, -247 / 64]},
-    {'Q', [15 / 64, -251 / 64, -5 / 64, -251 / 64]},
-    {'Q', [-90 / 64, -251 / 64, -134 / 64, -183 / 64]},
-    {'Q', [-178 / 64, -113 / 64, -178 / 64, 20 / 64]},
-    {'Q', [-178 / 64, 154 / 64, -134 / 64, 222 / 64]},
-    {'Q', [-90 / 64, 291 / 64, -5 / 64, 291 / 64]},
-    {'Q', [36 / 64, 291 / 64, 74 / 64, 273 / 64]},
-    {'Q', [93 / 64, 265 / 64, 111 / 64, 253 / 64]},
-    {'Q', [130 / 64, 240 / 64, 152 / 64, 219 / 64]},
-    {'L', [152 / 64, 393 / 64]},
-    {'Q', [115 / 64, 412 / 64, 74 / 64, 422 / 64]},
-    {'Q', [33 / 64, 431 / 64, -13 / 64, 431 / 64]},
-    {'Z', [] of Float64},
-  ]
-
   # A class's box, measured and drawn as `EntityImageClass` draws it (formal-spec 14 S1).
   class Box
     SIZE   = 14.0
     FILL   = "#F1F1F1"
-    SPOT   = "#ADD1B2"
     BORDER = 0.5
-    CORNER = 2.5
+    # Each keyword's spot: its letter and its colour (`EntityImageClassHeader.getCircledChar`
+    # and `plantuml.skin`, a00eddaf; formal-spec 14 S13). Protocol and struct have no
+    # colour of their own and take the box's.
+    SPOTS_BY_KIND = {
+      "class" => {'C', "#ADD1B2"}, "abstract" => {'A', "#A9DCDF"}, "interface" => {'I', "#B4A7E5"},
+      "enum" => {'E', "#EB937F"}, "annotation" => {'@', "#E3664A"}, "entity" => {'E', "#ADD1B2"},
+      "protocol" => {'P', FILL}, "struct" => {'S', FILL}, "exception" => {'X', "#D94321"},
+      "metaclass" => {'M', "#CCCCCC"}, "stereotype" => {'S', "#FF77FF"}, "dataclass" => {'D', "#7E57C2"},
+      "record" => {'R', "#FF8F00"},
+    }
+    # The stereotype line's font (`classDiagram/class/stereotype`: 12, italic) and its
+    # margin, 1 left and right (14 S14).
+    STEREO_SIZE = 12.0
+    STEREO_PAD  =  1.0
+    CORNER      =  2.5
     # The spot's block (`EntityImageClassHeader`: a circle of radius 11 with margins 4,
     # 0, 5, 5) and the header's least height (`HeaderLayout`).
     SPOT_W   = 26.0
@@ -80,14 +61,19 @@ module PlantUML::ClassDiagram
     getter height : Float64
     getter header_w : Float64
     @name : Array(Render::Creole::Piece)
+    @stereo : Array(Render::Creole::Piece)?
     @generic : Array(Render::Creole::Piece)?
     @blocks : Array(Block)
 
-    def initialize(@entity, @m : Render::TextMeasure)
-      @name = text(entity.label, PLACE, entity.line_number)
+    # `spot` false when `hide circle` took the spot away (14 S15): its block is then 0 by 0.
+    def initialize(@entity, @m : Render::TextMeasure, @spot = true)
+      # Abstract classes and interfaces have their name in italic (14 S13).
+      italic = entity.kind.in?("abstract", "interface")
+      @name = text(entity.label, PLACE, entity.line_number).map(&.copy_with(italic: italic))
+      @stereo = entity.stereotype.try { |s| text("«#{s}»", PLACE, entity.line_number, STEREO_SIZE).map(&.copy_with(italic: true)) }
       @generic = entity.generic.try { |g| text(g, PLACE, entity.line_number, GENERIC_SIZE).map(&.copy_with(italic: true)) }
       @blocks = blocks(entity)
-      @header_w = SPOT_W + name_w + generic_w
+      @header_w = spot_w + {stereo_w, name_w}.max + generic_w
       body_w = @blocks.max_of { |b| block_w(b) }
       @width = {@header_w, body_w}.max
       @height = header_h + @blocks.sum { |b| block_h(b) }
@@ -138,8 +124,24 @@ module PlantUML::ClassDiagram
       @generic.try { |g| line_w(g) + 4 } || 0.0
     end
 
+    # The spot's block: 26 by 32, or nothing under `hide circle` (14 S15).
+    private def spot_w : Float64
+      @spot ? SPOT_W : 0.0
+    end
+
+    # The stereotype line's width and height with its margin, 0 when there is none.
+    private def stereo_w : Float64
+      @stereo.try { |s| line_w(s) + 2 * STEREO_PAD } || 0.0
+    end
+
+    private def stereo_h : Float64
+      @stereo.try { |s| line_h(s) } || 0.0
+    end
+
+    # `HeaderLayout`: the spot's height, the stereotype and name with 10 more, or the
+    # generic box's, whichever is the most (14 S1, S14).
     def header_h : Float64
-      {HEADER_H, line_h(@name) + 10, @generic.try { |g| line_h(g) + 4 } || 0.0}.max
+      {@spot ? HEADER_H : 0.0, stereo_h + line_h(@name) + 10, @generic.try { |g| line_h(g) + 4 } || 0.0}.max
     end
 
     private def block_w(b : Block) : Float64
@@ -178,36 +180,8 @@ module PlantUML::ClassDiagram
     def draw(items : Array(Render::DL::Prim), x : Float64, y : Float64) : Nil
       line = Render::DL::Stroke.new(LINE, BORDER)
       items << Render::DL::Rect.new(x, y, @width, @height, Render::DL::Paint.new(fill: FILL, stroke: line), CORNER, CORNER)
-      # `HeaderLayout`: the header's spare width is shared out round the spot and the name.
-      surplus = @width - @header_w
-      h2 = {SPOT_W / 4, surplus * 0.1}.min
-      h1 = (surplus - h2) / 2
-      hh = header_h
-      cx = x + h1 + 4 + SPOT_R
-      cy = y + (hh - HEADER_H) / 2 + 5 + SPOT_R
-      items << Render::DL::Ellipse.new(cx, cy, SPOT_R, SPOT_R, Render::DL::Paint.new(fill: SPOT, stroke: Render::DL::Stroke.new(LINE, 1.0)))
-      segs = SPOT_C.map do |(op, args)|
-        Render::DL::Segment.new(op, args.map_with_index { |v, i| v + (i.even? ? cx : cy) })
-      end
-      items << Render::DL::Path.new(segs, Render::DL::Paint.new(fill: INK))
-      nh = line_h(@name)
-      top = y + (hh - nh) / 2
-      nx = x + SPOT_W + h1 + h2 + NAME_PAD
-      if v = @entity.visibility
-        icon(items, v, true, nx, top + ({CLASS_ICON_H, nh}.max - CLASS_ICON_H) / 2 + 4)
-        nx += ICON
-      end
-      Render::Creole.runs(@name, nx, top + Render::Creole.ascent(@m, @name), Render::Creole.descent(@m, @name), @m).each do |t|
-        Render::Draw.text(items, t, fill: INK)
-      end
-      if g = @generic
-        gx, gy, gw, gh = generic_rect(x, y, g)
-        items << Render::DL::Rect.new(gx, gy, gw, gh, Render::DL::Paint.new(fill: "#FFFFFF", stroke: Render::DL::Stroke.new(LINE, 1.0, [2.0, 2.0])))
-        Render::Creole.runs(g, gx + 1, gy + 1 + Render::Creole.ascent(@m, g), Render::Creole.descent(@m, g), @m).each do |t|
-          Render::Draw.text(items, t, fill: INK)
-        end
-      end
-      at = y + hh
+      header(items, x, y)
+      at = y + header_h
       @blocks.each do |b|
         if title = b.title
           th = line_h(title)
@@ -225,6 +199,55 @@ module PlantUML::ClassDiagram
           rows(items, b, x, at + MEMBER_Y)
         end
         at += block_h(b)
+      end
+    end
+
+    # The spot and its letter (14 S3, S13), drawn about `cx`, `cy`.
+    private def spot(items, cx : Float64, cy : Float64) : Nil
+      letter, colour = SPOTS_BY_KIND[@entity.kind]
+      letter = @entity.spot || letter
+      colour = @entity.spot_colour || colour
+      items << Render::DL::Ellipse.new(cx, cy, SPOT_R, SPOT_R, Render::DL::Paint.new(fill: colour, stroke: Render::DL::Stroke.new(LINE, 1.0)))
+      segs = SPOTS[letter].map do |(op, args)|
+        Render::DL::Segment.new(op, args.map_with_index { |v, i| v + (i.even? ? cx : cy) })
+      end
+      items << Render::DL::Path.new(segs, Render::DL::Paint.new(fill: INK))
+    end
+
+    # The header: the spot, the stereotype, the class's icon, the name and the generic
+    # box. `HeaderLayout`: the header's spare width is shared out round the spot and the
+    # stereotype and name, each centred in their column (14 S1, S14).
+    private def header(items, x : Float64, y : Float64) : Nil
+      surplus = @width - @header_w
+      h2 = {spot_w / 4, surplus * 0.1}.min
+      h1 = (surplus - h2) / 2
+      hh = header_h
+      spot(items, x + h1 + 4 + SPOT_R, y + (hh - HEADER_H) / 2 + 5 + SPOT_R) if @spot
+      column = {stereo_w, name_w}.max
+      sh = stereo_h
+      nh = line_h(@name)
+      if s = @stereo
+        sx = x + spot_w + (column - stereo_w) / 2 + h1 + h2 + STEREO_PAD
+        sy = y + (hh - sh - nh) / 2
+        Render::Creole.runs(s, sx, sy + Render::Creole.ascent(@m, s), Render::Creole.descent(@m, s), @m).each do |t|
+          Render::Draw.text(items, t, fill: INK)
+        end
+      end
+      top = y + (hh - sh - nh) / 2 + sh
+      nx = x + spot_w + (column - name_w) / 2 + h1 + h2 + NAME_PAD
+      if v = @entity.visibility
+        icon(items, v, true, nx, top + ({CLASS_ICON_H, nh}.max - CLASS_ICON_H) / 2 + 4)
+        nx += ICON
+      end
+      Render::Creole.runs(@name, nx, top + Render::Creole.ascent(@m, @name), Render::Creole.descent(@m, @name), @m).each do |t|
+        Render::Draw.text(items, t, fill: INK)
+      end
+      if g = @generic
+        gx, gy, gw, gh = generic_rect(x, y, g)
+        items << Render::DL::Rect.new(gx, gy, gw, gh, Render::DL::Paint.new(fill: "#FFFFFF", stroke: Render::DL::Stroke.new(LINE, 1.0, [2.0, 2.0])))
+        Render::Creole.runs(g, gx + 1, gy + 1 + Render::Creole.ascent(@m, g), Render::Creole.descent(@m, g), @m).each do |t|
+          Render::Draw.text(items, t, fill: INK)
+        end
       end
     end
 

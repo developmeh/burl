@@ -1,0 +1,22 @@
+digraph unix {
+nodesep=0.486111;
+ranksep=0.833333;
+remincross=true;
+searchsize=500;
+sh0009->sh0008[arrowtail=none,arrowhead=none,minlen=0,color="#000016"];
+sh0007->sh0006[arrowtail=none,arrowhead=none,minlen=0,color="#00001A"];
+sh0011->sh0012[arrowtail=none,arrowhead=none,minlen=0,color="#000022",style=invis];
+sh0006 [shape=rect,label="",width=1.446996,height=0.666667,color="#000006"];
+sh0007 [shape=rect,label="",width=2.001161,height=0.666667,color="#000007"];
+sh0008 [shape=rect,label="",width=0.736110,height=0.666667,color="#000008"];
+sh0009 [shape=rect,label="",width=1.290275,height=0.666667,color="#000009"];
+sh0010 [shape=rect,label="",width=2.121604,height=1.196331,color="#00000A"];
+sh0011 [shape=rect,label="",width=1.276858,height=1.461163,color="#00000B"];
+sh0012 [shape=rect,label="",width=2.160216,height=0.666667,color="#00000C"];
+sh0013 [shape=rect,label="",width=2.541602,height=1.461163,color="#00000D"];
+sh0008->sh0006[arrowtail=none,arrowhead=none,minlen=1,color="#00000E"];
+sh0009->sh0007[arrowtail=none,arrowhead=none,minlen=1,color="#000012"];
+sh0006->sh0010[arrowtail=none,arrowhead=none,minlen=1,color="#00001E"];
+sh0011->sh0013[arrowtail=none,arrowhead=none,minlen=1,color="#000026",style=invis];
+
+}

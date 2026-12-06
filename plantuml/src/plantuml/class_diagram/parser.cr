@@ -26,7 +26,9 @@ module PlantUML::ClassDiagram
   record Separator, mark : Char, title : String?, line_number : Int32
 
   # A class: its name, the text drawn for it (its label when it has one), its body in
-  # source order, its visibility mark and its generic parameters.
+  # source order, its visibility mark, its generic parameters, its keyword (`class`,
+  # `interface`, ...; formal-spec 14 S13), its stereotype's label and the spot's letter
+  # and colour its stereotype names (14 S14), nil for the keyword's own.
   class Entity
     getter name : String
     property label : String
@@ -34,6 +36,10 @@ module PlantUML::ClassDiagram
     getter body = [] of Member | Separator
     property visibility : Char? = nil
     property generic : String? = nil
+    property kind : String = "class"
+    property stereotype : String? = nil
+    property spot : Char? = nil
+    property spot_colour : String? = nil
     # The `together { }` block it was declared in, or nil (formal-spec 14 T4).
     property together : Int32? = nil
 
@@ -80,8 +86,10 @@ module PlantUML::ClassDiagram
     # fails 1.2026.10's class factory, which then leaves the source to the next one
     # (formal-spec 14 G1).
     getter? class_syntax : Bool
+    # Whether `hide circle` took the spot off every class (formal-spec 14 S15).
+    getter? hide_circle : Bool
 
-    def initialize(@diagram, @entities, @links, @class_syntax = true)
+    def initialize(@diagram, @entities, @links, @class_syntax = true, @hide_circle = false)
     end
   end
 
@@ -95,13 +103,22 @@ module PlantUML::ClassDiagram
   # refused by name, as burl's gap: 1.2026.10 reads it as class syntax and burl does not
   # draw it yet.
   class Parser < PlantUML::Parser
-    # `class X`, `class "Label" as X`, `class X as "Label"`, `class "Label"`, with an
+    # The keywords that declare a class drawn as a class box (`CommandCreateClass` TYPE
+    # less `circle`, `diamond` and `map`, a00eddaf; formal-spec 14 G6).
+    KINDS = "abstract#{ClassDiagram::WS}+class|static#{ClassDiagram::WS}+class|abstract|class|interface|enum|annotation|entity|record|struct|protocol|exception|metaclass|stereotype|dataclass"
+    # `$tag` words, as `Stereotag.pattern` reads them.
+    TAGS = %q((?:\$[^\s{}"<>$]+(?:\s+\$[^\s{}"<>$]+)*))
+    # The names after `extends` and `implements`: plain names separated by commas, or one
+    # in double quotes (`CommandCreateClassMultilines.CODES`); a dotted one is refused.
+    CODES = %q((?:[\p{L}\p{N}_$.]+(?:\s*,\s*[\p{L}\p{N}_$.]+)*|"[^"]+"))
+    # A declaration: a keyword and `X`, `"Label" as X`, `X as "Label"` or `"Label"`, with an
     # optional visibility mark before it (formal-spec 14 S9), generic parameters after a
-    # bare name (14 S12), and an optional `{` opening a body. Generics holding a `<` of
-    # their own are left to `OTHER_DECLARE`.
-    DECLARE = /\A(?<vis>[-#+~])?class#{ClassDiagram::WS}+(?:"(?<ql>[^"]+)"#{ClassDiagram::WS}+as#{ClassDiagram::WS}+(?<qn>[\p{L}\p{N}_$]+)|(?<n2>[\p{L}\p{N}_$]+)#{ClassDiagram::WS}+as#{ClassDiagram::WS}+"(?<l2>[^"]+)"|(?<quoted>"[^"]+")|(?<id>[\p{L}\p{N}_$]+)(?:#{ClassDiagram::WS}*<(?<generic>[^<>]+)>)?)#{ClassDiagram::WS}*(?<open>\{)?#{ClassDiagram::WS}*\z/i
-    # A declaration this subset does not draw: another keyword, a visibility mark, a
-    # stereotype, generics, a colour or a dotted name, named by its first word.
+    # bare name (14 S12), tags and a stereotype (14 S14), `extends` and `implements`
+    # (14 G6), and an optional `{` opening a body or `{}` (`CommandCreateClass`, a00eddaf).
+    # Generics holding a `<` of their own are left to `OTHER_DECLARE`.
+    DECLARE = /\A(?<vis>[-#+~])?#{ClassDiagram::WS}*(?<kind>#{KINDS})#{ClassDiagram::WS}+(?:"(?<ql>[^"]+)"#{ClassDiagram::WS}+as#{ClassDiagram::WS}+(?<qn>[\p{L}\p{N}_$]+)|(?<n2>[\p{L}\p{N}_$]+)#{ClassDiagram::WS}+as#{ClassDiagram::WS}+"(?<l2>[^"]+)"|(?<quoted>"[^"]+")|(?<id>[\p{L}\p{N}_$]+)(?:#{ClassDiagram::WS}*<(?<generic>[^<>]+)>)?)#{ClassDiagram::WS}*(?<tags1>#{TAGS})?#{ClassDiagram::WS}*(?<stereo><<.+?>>)?#{ClassDiagram::WS}*(?<tags2>#{TAGS})?(?:#{ClassDiagram::WS}+extends#{ClassDiagram::WS}+(?<extends>#{CODES}))?(?:#{ClassDiagram::WS}+implements#{ClassDiagram::WS}+(?<implements>#{CODES}))?#{ClassDiagram::WS}*(?:(?<empty>\{#{ClassDiagram::WS}*\})|(?<open>\{))?#{ClassDiagram::WS}*\z/i
+    # A declaration this subset does not draw: a colour, a URL, a dotted name, or the
+    # `circle`, `diamond`, `object`, `map` or `json` keyword, named by its first word.
     OTHER_DECLARE = /\A(?:[-#+~])?(abstract#{ClassDiagram::WS}+class|static#{ClassDiagram::WS}+class|abstract|class|interface|enum|annotation|entity|record|struct|protocol|exception|metaclass|stereotype|dataclass|circle|diamond|object|map|json)\b/i
     # `A : text`: a member added to A.
     MEMBER = /\A(#{ClassDiagram::NAME})#{ClassDiagram::WS}*:#{ClassDiagram::WS}*(.*)\z/
@@ -129,13 +146,14 @@ module PlantUML::ClassDiagram
       @entities = [] of Entity
       @links = [] of Link
       @class_syntax = true
+      @hide_circle = false
       @packages = 0
       @together = nil.as(Int32?)
       @togethers = 0
     end
 
     def graph : Graph
-      Graph.new(parse, @entities, @links, @class_syntax)
+      Graph.new(parse, @entities, @links, @class_syntax, @hide_circle)
     end
 
     # The frame as the sequence parser reads it, less its "empty diagram" refusal: a
@@ -190,7 +208,10 @@ module PlantUML::ClassDiagram
         # After links and member lines: `Map --> B` and `Entity : x` start with a keyword
         # and are a link and a member line, as the jar reads them.
       when m = OTHER_DECLARE.match(text)
-        gap(number, raw, m[1].downcase.gsub(/#{ClassDiagram::WS}+/, " "))
+        kw = m[1].downcase.gsub(/#{ClassDiagram::WS}+/, " ")
+        # A keyword `DECLARE` reads, written with what it does not: named as that.
+        kw = "#{kw =~ /\A[aeiou]/ ? "an" : "a"} #{kw} declaration with a colour, a URL, a dotted name or nested generics" if kw =~ /\A(?:#{KINDS})\z/
+        gap(number, raw, kw)
       when text =~ /\A<style>/i
         # The block is read by the shared reader, which takes its lines up to `</style>`
         # (`style`); it is class syntax, refused by name until plan 2216 C8c.
@@ -203,6 +224,10 @@ module PlantUML::ClassDiagram
         if i = skinparam_area(text, raw, number, lines, index)
           return i
         end
+      when text =~ /\Ahide#{ClassDiagram::WS}+circle\z/i
+        # `hide circle`: every class's spot (`EntityPortion.CIRCLED_CHARACTER`, a00eddaf;
+        # formal-spec 14 S15). Every other `hide` waits for plan 2216 C8b.
+        @hide_circle = true
       when CLASS_COMMAND.matches?(text)
         gap(number, raw, text.split(/#{ClassDiagram::WS}+/).first.downcase)
       else
@@ -241,13 +266,81 @@ module PlantUML::ClassDiagram
                       bare = m["quoted"]? || m["id"]
                       {unquote(bare), unquote(bare)}
                     end
+      spot = nil.as({String?, Char?, String?}?)
+      if s = m["stereo"]?
+        spot = stereotype(s, raw, number) || return skip_body(m, raw, number, lines, index)
+      end
+      {m["extends"]?, m["implements"]?}.each do |codes|
+        if codes && codes.includes?('.')
+          gap(number, raw, "a dotted name #{codes}")
+          return skip_body(m, raw, number, lines, index)
+        end
+      end
       e = entity(name, number) || return index
       e.label = label
       e.together = @together if @together
-      m["vis"]?.try { |v| e.visibility = v[0] }
+      # `abstract class` is `abstract`, `static class` a class (`LeafType.getLeafType`).
+      kind = m["kind"].downcase.split(/#{ClassDiagram::WS}+/)
+      e.kind = kind.size > 1 && kind[0] == "static" ? "class" : kind[0]
+      # Set on every declaration, as `entity.setVisibilityModifier` does.
+      e.visibility = m["vis"]?.try(&.[0])
       m["generic"]?.try { |g| e.generic = g }
+      if sp = spot
+        e.stereotype, e.spot, e.spot_colour = sp
+      end
+      extends(e, m["extends"]?, false, number)
+      extends(e, m["implements"]?, true, number)
       return index unless m["open"]?
       body(e, raw, number, lines, index)
+    end
+
+    # `extends` and `implements` (`CommandCreateClassMultilines.manageExtends`, a00eddaf;
+    # formal-spec 14 G6): for each name, the class it names, made here when it is new (an
+    # interface after `implements`, or after `extends` on an interface), and a link from
+    # it to `e` with an extension head on its end, of length 2 and no label; dashed when
+    # an interface is implemented by something else. As `B <|-- A` and `B <|.. A` are.
+    private def extends(e : Entity, codes : String?, implements : Bool, number : Int32) : Nil
+      return unless codes
+      unquote(codes).split(',').each do |c|
+        n = c.strip
+        made = @entities.none?(&.name.==(n))
+        parent = entity(n, number) || next
+        interface = implements || e.kind == "interface"
+        parent.kind = "interface" if made && interface
+        dash = interface && e.kind != "interface" ? [7.0, 7.0] : nil
+        @links << Link.new(n, e.name, "<|", "", 2, nil, nil, number, ClassDiagram::LINE, 1.0, dash, false, ClassDiagram::INK)
+      end
+    end
+
+    # A refused declaration's body is still read past, so its members are not taken as
+    # lines of their own.
+    private def skip_body(m, raw, number, lines, index) : Int32
+      return index unless m["open"]?
+      body(Entity.new("", "", number), raw, number, lines, index)
+    end
+
+    # The stereotype `<<...>>` on a declaration (`StereotypeDecoration.buildComplex`,
+    # a00eddaf; formal-spec 14 S14): its label, nil when it has none, and the spot's letter
+    # and colour when it names them as `(L)` or `(L,colour)`. One stereotype only; a
+    # sprite, a colour neither `#RRGGBB` nor a name, and a letter with no outline in
+    # `SPOTS` are refused by name.
+    private def stereotype(s : String, raw, number) : {String?, Char?, String?}?
+      return gap(number, raw, "more than one stereotype") if s.scan(/<<\s?(?:<&\w+>|[^<>])+?\s?>>/).size != 1
+      return gap(number, raw, "a sprite in a stereotype") if s =~ /\A<<\s*\(?\$/
+      letter = colour = nil
+      if sm = s.match(/\A<<\s*\((\S)(?:\s*,\s*(#[0-9a-fA-F]{6}|\w+)\s*)?\)(?:,?(.*?))?>>\z/)
+        letter = sm[1][0]
+        return gap(number, raw, "a spot letter #{letter}") unless SPOTS.has_key?(letter)
+        if c = sm[2]?
+          colour = Render::Colour.parse?(c) || return gap(number, raw, "a spot colour #{c}")
+        end
+        s = sm[3]?.try(&.strip.presence) ? "<<#{sm[3]}>>" : ""
+      elsif s =~ /\A<<\s*\(/
+        return gap(number, raw, "a spot written #{s}")
+      end
+      label = s.match(/\A<<\s?((?:<&\w+>|[^<>])+?)\s?>>\z/).try(&.[1])
+      return gap(number, raw, "an icon in a stereotype") if label.try(&.includes?("<&"))
+      {label, letter, colour}
     end
 
     # A separator: two of `-`, `=`, `.` or `_`, alone or around a title closed by the

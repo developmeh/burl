@@ -20,8 +20,12 @@ without a `<` or `>` glyph, a hidden link, and `together`. Since C3
 (measured 2026-12-06 by burl-smalls on `735de7202`, the C1+C2 commit): the
 members area, which is visibility icons on members and on a class, `{static}`,
 `{classifier}`, `{abstract}`, `{field}` and `{method}`, separators with and
-without titles, and a class's generic parameters. Everything else a
-class diagram may hold is refused by name; plan 2216 slices it.
+without titles, and a class's generic parameters. Since C4 (measured
+2026-12-06 by burl-smalls on `b03d6d595`, the C3 commit): every keyword that
+draws a class box, each with its spot's letter and color; a stereotype, with
+or without a spot of its own; `$tag`s; `extends` and `implements`; `{}`; and
+`hide circle`. Everything else a class diagram may hold is refused by name;
+plan 2216 slices it.
 
 ## Grammar
 
@@ -31,10 +35,20 @@ G1  class      = a block whose sequence parse refuses a line as no line of
                  where that line is a class declaration, a member line or
                  a class link (G2-G4) ; or a block with no participant whose
                  only content is a title ;
-G2  declare    = [ VIS ] "class" ( NAME [ GENERIC ]
+G2  declare    = [ VIS ] KIND ( NAME [ GENERIC ]
                          | '"' LABEL '"' [ "as" NAME ]
-                         | NAME "as" '"' LABEL '"' ) [ "{" ] ;
+                         | NAME "as" '"' LABEL '"' )
+                 [ TAGS ] [ STEREO ] [ TAGS ]
+                 [ "extends" CODES ] [ "implements" CODES ]
+                 [ "{" | "{" "}" ] ;
     VIS        = "-" | "#" | "~" | "+" ;  GENERIC = "<" TEXT ">" ;
+G6  KIND       = "class" | "abstract" [ "class" ] | "static" "class"
+               | "interface" | "enum" | "annotation" | "entity"
+               | "protocol" | "struct" | "exception" | "metaclass"
+               | "stereotype" | "dataclass" | "record" ;
+    TAGS       = "$" WORD { "$" WORD } ;
+    STEREO     = "<<" [ "(" L [ "," COLOR ] ")" [ "," ] ] TEXT ">>" ;
+    CODES      = NAME { "," NAME } | '"' LABEL '"' ;
 G3  member     = NAME ":" TEXT   |   a line inside a declaration's { } ;
 G5  body line  = SEPARATOR | MEMBER ;
     SEPARATOR  = K K [ TEXT K K ]  where K is one of "-" "=" "." "_",
@@ -164,7 +178,7 @@ first point is -13/64, 431/64 from the center). The jar adds it to the
 position in doubles and rounds the sum once, so burl does the same; a table
 of offsets already rounded to 3 places is off by up to 0.001 where the
 center has a fraction. A class's spot is a `C` in a circle filled `#ADD1B2`
-and stroked 1 in `#181818`.
+and stroked 1 in `#181818`; other keywords' letters and colors are S13's.
 
 **S4. One class alone** (c1-one): the box at 7, 7, and a page 7 + the box +
 7 each way, then the margin of 5 and the `(int)(x + 1)` of every page.
@@ -269,6 +283,56 @@ a page laid out by dot its rect and its text count in the drawing's extent as
 any rect and text do (c3-generic-link: the class at y 10.016, the text's top
 at 6). The dot node is the class box alone.
 
+**G6. Keywords, tags, `extends` and `implements`** (c4-kinds, c4-w25, c4-w30,
+c4-w58, c4-w59, c4-ext; `CommandCreateClass` and
+`CommandCreateClassMultilines.manageExtends @ a00eddaf`). `abstract class` is
+`abstract`, and `static class` is a class. Every declaration sets the class's
+visibility, so one without a mark clears it. `$tag`s change nothing drawn.
+`extends B, C` and `implements B, C` each make, for each name in order, the
+class it names if it is new, then a link from it to the declared class: an
+extension head at its end, length 2, no label. The new class is an interface
+after `implements`, or after `extends` on an interface, and a class
+otherwise. The link is dashed 7,7 when an interface is implemented by
+something that is not one. So `class A extends B` draws as `class A` then
+`B <|-- A`, and `class A implements B` as `class A`, `interface B`,
+`B <|.. A` (c4-ext). A name with a dot in it is refused by name (plan 2216
+C6), and so is a declaration with a color, a URL or nested generics.
+
+**S13. Each keyword's spot and name** (c4-kinds, c4-xmi0003_class). One box
+for every keyword; they differ by the spot and the name's slant
+(`EntityImageClassHeader.java:92-106, 230-261`, `plantuml.skin:247-281`):
+
+| keyword | letter | color | keyword | letter | color |
+|---|---|---|---|---|---|
+| class, static class | C | `#ADD1B2` | protocol | P | `#F1F1F1` |
+| abstract | A | `#A9DCDF` | struct | S | `#F1F1F1` |
+| interface | I | `#B4A7E5` | exception | X | `#D94321` |
+| enum | E | `#EB937F` | metaclass | M | `#CCCCCC` |
+| annotation | @ | `#E3664A` | stereotype | S | `#FF77FF` |
+| entity | E | `#ADD1B2` | dataclass | D | `#7E57C2` |
+| record | R | `#FF8F00` | | | |
+
+Protocol and struct have no spot color in the skin and take the box's fill.
+The letter is filled `#000` on every one. An abstract class's and an
+interface's name is italic. The letters' outlines are captured off the jar's
+page for A-Z, 0-9 and `@` (c4-letters) and kept as 64ths, as S3's `C` is.
+
+**S14. A stereotype** (c4-w39, c4-stereo, c4-named;
+`StereotypeDecoration.buildComplex`, `HeaderLayout.java:68-125 @ a00eddaf`).
+`<<label>>` writes `«label»` (one space each side is dropped) in 12 pt italic
+above the name, with a margin of 1 left and right. The header is the spot's
+26 wide, then a column as wide as the wider of the stereotype and the name,
+each centered in it, then the generic box. Its height is the most of 32, the
+stereotype's line plus the name's plus 10, and the generic box's. The stereotype
+starts (height - stereotype - name) / 2 down, and the name directly under it.
+`<< (L,color) label >>` replaces the spot's letter, and its color when one is
+given, which may be `#RRGGBB` or a name. A blank label draws no line.
+
+**S15. `hide circle`** (c4-hide). Takes every class's spot away: the block is
+then 0 by 0, the header is the name's line + 10 high (or the stereotype's and
+the name's + 10), and nothing is shared out round a spot. `hide` with
+anything else waits for plan 2216 C8b.
+
 ## Where burl differs
 
 - An unknown color (`-[#zzz]>`, which 1.2026.10 draws `#FFF`) is refused by
@@ -277,6 +341,11 @@ at 6). The dot node is the class box alone.
   `Foo-Bar`, though `getClassIdentifier` has no `-`. The rule it reads the name
   by is unread, so the source is not handed over and keeps the sequence
   subset's refusal of a hyphenated name (CONFORMANCE.md, quirk 1).
+- A stereotype spot whose color is neither `#RRGGBB` nor a name
+  (`<< (S,#F70) >>`) is refused by name. 1.2026.10 reads the whole as a
+  label and draws `«(S,#F70)»` under a plain spot.
+- More than one stereotype, a sprite in one, an icon in one, and a spot
+  letter outside A-Z, 0-9 and `@` are refused by name.
 - A sequence diagram with a later class line, and `autonumber -1`, stay
   refused sequence diagrams by Paul's permanent rulings (G1).
 - The PNG and PDF backends draw no `Q` path command, so a class page is

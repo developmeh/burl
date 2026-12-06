@@ -1,6 +1,7 @@
 require "./description"
 require "./state"
 require "./class_diagram/parser"
+require "./class_diagram/spots"
 require "./class_diagram/box"
 require "./class_diagram/draw"
 
