@@ -92,6 +92,16 @@ expect_refusal 'writer: wrong commit'      'results produced at' \
   bash "$here/survivors.sh" "$fix" "$clean" 122a8889 whole
 expect_refusal 'writer: empty results'     'empty or missing' \
   bash "$here/survivors.sh" /nonexistent.tsv "$clean" "$head" whole
+# An md5sum that does not read stdin gives every row the same empty line
+# hash, which is the key's last field, and the writer exited 0 (plan 281,
+# DESKHASH: bazelisk's file-only sha256sum stood first on the desk's PATH,
+# and md5sum is the same shape of failure). The stub hashes a file as the
+# real one does and prints a usage line for stdin.
+filehash="$tmp/filehash"; mkdir -p "$filehash"
+printf '#!%s\n[ $# -gt 0 ] && exec %q "$@"\necho "Usage: md5sum <file>"\n' "$BASH" "$(command -v md5sum)" > "$filehash/md5sum"
+chmod +x "$filehash/md5sum"
+expect_refusal 'writer: md5sum reads no stdin' "$filehash/md5sum" \
+  env PATH="$filehash:$PATH" bash "$here/survivors.sh" "$fix" "$clean" "$head" whole
 
 # The two cross-checks in chain.awk, driven by doctored results. Both
 # are comparisons BETWEEN two derivations rather than within one --

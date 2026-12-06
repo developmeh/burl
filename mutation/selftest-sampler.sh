@@ -95,5 +95,17 @@ sed '1s/.*/#rev 0000000000000000000000000000000000000000/' "$X/all-sites.txt" > 
 if bash "$sampler" "$T" "$X/stale.txt" "$BASE" seedA 1 1 >/dev/null 2>&1; then fail "a stale #rev is refused" "was accepted"; else ok "a stale #rev is refused" refused; fi
 if bash "$sampler" "$T" "$X/all-sites.txt" "$BASE" seedA 500 1 >/dev/null 2>&1; then fail "more changed sites than exist is refused" "was accepted"; else ok "more changed sites than exist is refused" refused; fi
 
+# 8. A sha256sum that does not read stdin is refused, by its path. On the
+#    desk, sourcing the nix profile put bazelisk's sha256sum first on PATH:
+#    it takes only a file, so every key came back empty, the draw had no
+#    order, and the sampler still exited 0 (plan 281, DESKHASH). The stub
+#    hashes a file as the real one does and prints a usage line for stdin.
+S="$X/filehash"; mkdir -p "$S"
+printf '#!%s\n[ $# -gt 0 ] && exec %q "$@"\necho "Usage: sha256sum <file>"\n' "$BASH" "$(command -v sha256sum)" > "$S/sha256sum"
+chmod +x "$S/sha256sum"
+out="$(PATH="$S:$PATH" bash "$sampler" "$T" "$X/all-sites.txt" "$BASE" seedA 40 100 2>&1 >/dev/null)"; rc=$?
+check "a sha256sum that reads no stdin is refused" refused "$([ "$rc" -ne 0 ] && echo refused || echo "accepted (rc 0)")"
+check "the refusal names that sha256sum's path" yes "$(case "$out" in *"$S/sha256sum"*) echo yes ;; *) echo "no: $out" ;; esac)"
+
 [ "$fails" -eq 0 ] && { echo "selftest-sampler: every case went the way it must"; exit 0; }
 echo "selftest-sampler: $fails case(s) FAILED"; exit 1
