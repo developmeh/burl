@@ -141,6 +141,30 @@ module PlantUML::Activity
     end
     # Room a connection reserves and nothing draws (`UEmpty`): counted by
     # the compression and the page, written nowhere.
+    # An open path of straight runs (`UPath`; S16's `continuous` box): each
+    # run a move then lines. The compression moves it by its origin, as
+    # it moves a polygon, and counts it from its least to its greatest
+    # point; so does the page, with no polygon hack.
+    record Path, runs : Array(Array(Point)), origin : Point, fill : String, stroke : String, sw : Float64 do
+      def cover(ax : Axis) : {Float64, Float64}?
+        vs = runs.flatten.map { |p| ax.x? ? p[0] : p[1] }
+        {vs.min, vs.max}
+      end
+
+      def squeeze(ax : Axis, t : Squeeze) : Path
+        ax.x? ? moved(t.at(origin[0]) - origin[0], 0.0) : moved(0.0, t.at(origin[1]) - origin[1])
+      end
+
+      def extent : {Float64, Float64, Float64, Float64}
+        ps = runs.flatten
+        {ps.min_of(&.[0]), ps.min_of(&.[1]), ps.max_of(&.[0]), ps.max_of(&.[1])}
+      end
+
+      def moved(dx : Float64, dy : Float64) : Path
+        copy_with(runs: runs.map { |r| r.map { |(x, y)| {x + dx, y + dy} } }, origin: {origin[0] + dx, origin[1] + dy})
+      end
+    end
+
     record Empty, x : Float64, y : Float64, w : Float64, h : Float64 do
       def cover(ax : Axis) : {Float64, Float64}?
         ax.x? ? {x, x + w} : {y, y + h}
@@ -165,7 +189,7 @@ module PlantUML::Activity
     Y
   end
 
-  alias Shape = Shapes::Rect | Shapes::Ellipse | Shapes::Poly | Shapes::Line | Shapes::Text | Shapes::Empty
+  alias Shape = Shapes::Rect | Shapes::Ellipse | Shapes::Poly | Shapes::Path | Shapes::Line | Shapes::Text | Shapes::Empty
 
   # The compression of one axis (S4; `klimt/compress`): the covered
   # intervals, merged where they touch or overlap (`SlotSet.addSlot`), the

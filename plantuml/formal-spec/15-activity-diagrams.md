@@ -1,4 +1,4 @@
-# 15. Activity diagrams (new syntax): a straight line of actions, if, loops, switch and fork
+# 15. Activity diagrams (new syntax): a straight line of actions, if, loops, switch, fork and an action's stereogroup
 
 Source: PlantUML `1.2026.10 / a00eddaf`, the picture oracle `picture-oracle.pin` names, run in file mode with `-tsvg` under the nix oracle's wrapper, offline (`unshare -rn`), through `~/.claude/burl-heavyslot.sh`. The Java is read at `a00eddaf` of plantuml/plantuml. Measured 2026-12-05 by burl-puml for plan 2220's first slice, N1+N2, against master `6f9e72f30`. The corpus and census are plan 2220's `activityplan-census-2026-12-05.tar.gz` (plantuml.burl note 34).
 
@@ -13,6 +13,7 @@ Source: PlantUML `1.2026.10 / a00eddaf`, the picture oracle `picture-oracle.pin`
 - `switch` … `case` … `endswitch` (plan 2220 N4, added 2026-12-06).
 - the deprecated colour prefix `#c:` before an action, `if`, `elseif`, `while`, `repeat` or `switch`, read and drawn as 1.2026.10 does: uncoloured, under a warning banner (plan 2220 N5, added 2026-12-06).
 - `fork` … `fork again` … `end fork` or `end merge`, with an `{label}` on `end fork` (plan 2220 N6, added 2026-12-06).
+- an action's stereogroup: `:X; <<#c>>`, `<<FontColor:c;BackGroundColor:c;>>` and the box styles `<<input>>`, `<<output>>`, `<<procedure>>`, `<<load>>`, `<<save>>`, `<<continuous>>` and `<<task>>` (plan 2220 N7, added 2026-12-06).
 
 Everything else an activity diagram may hold is refused by name (S9); plan 2220 slices it. The old syntax (`(*) -->`) is plan 2220's slice O.
 
@@ -25,7 +26,7 @@ G1  activity = a block whose first line the sequence parse refuses is
                refused at its dispatch's catch-all and is new-syntax
                activity (a line G2 reads, or one S9 names), with no
                participant and no message before that line ;
-G2  line     = [ PREFIX ] ":" TEXT ";"     (one line, or ":" … ";" over several)
+G2  line     = [ PREFIX ] ":" TEXT ";" [ GROUP ]     (one line, or ":" … ";" over several)
              | ( "-" | "*" ) " " TEXT      (an action, the list forms)
              | "start" | "stop" | "end"
              | "link" " " COLOUR
@@ -41,6 +42,7 @@ G2  line     = [ PREFIX ] ":" TEXT ";"     (one line, or ":" … ";" over severa
              | "fork" [ ";" ] | "fork" "again" [ ";" ]
              | ( "end" "fork" | "fork" "end" | "end" "merge" ) [ "{" TEXT "}" ] [ ";" ]   (S15) ;
 PREFIX       = "#" WORD [ "-" | "\\" | "|" | "/" ] WORD   (`ColorParser.COLOR_REGEXP`: two word characters at least)
+GROUP        = "<<" ( "#" COLOUR | PROPS | STYLE ) ">>"   (S16; `Stereogroup`)
 ```
 
 **G1. The hand-off.** The jar tries factories in the order sequence, class, legacy activity, description, state, then the new activity factory, and the first that accepts every line wins (`PSystemBuilder.java:131-136 @ a00eddaf`). So the new syntax is tried last. A source is handed over when the first line the shard's sequence parser refuses was refused at its catch-all and is new-syntax activity (a line G2 reads, or one S9 names: `while (`, `fork`, `|lane|`, `#colour:` and the like), unless a participant or a message comes before that line. It is the first refused line, not any: a class body's `- private` member has the list form's shape, and a class diagram's first refusal is its `class` or `hide` line (the control, 2026-12-05: class-diagram-27 and the jar's HideShow004_Test, which an earlier rule took). A sequence diagram with one stray activity line therefore stays a sequence diagram and is refused by name: Paul's quirk 2 ruling of 2026-10-12 (CONFORMANCE.md, *Refused permanently*), as the class port does.
@@ -183,6 +185,24 @@ Measured on 1.2026.10 on the 8 sources of the 144 that fork alone kept from draw
 - An arrow label (`->label;`) first in a branch, or last before `fork again` or `end fork`, is not measured and is refused by name.
 - `fork again` outside a fork, `end fork` with no fork, and a fork with no `end` are refused by name, as S9 names them.
 
+## An action's stereogroup (plan 2220 N7)
+
+Measured on 1.2026.10 on the 5 sources of the 144 the stereogroup alone kept from drawing (web-beta-13, web-beta-60, the jar's stereotype_color_before_switch, deprecated_color_ignored and stereogroup inline-semicolon-property-list), and read at a00eddaf.
+
+**S16. `:X; <<...>>`** (`Stereogroup`, `BoxStyle`, `FtileBox`).
+- `<<#c>>` fills the box with `c`. Nothing else changes.
+- `<<FontColor:f;BackGroundColor:b;>>`, a property list, fills the box with `b` and draws its text in `f`. The border turns `#000` (the inline style's own LineColor), not the default `#181818`.
+- A box style changes the box's outline, not its text. The text stays 10 in from the shape's left and top, and the shape is the text + 20 wide and + 20 tall:
+  - `input`: a polygon notched on the right, `(0,0) (w+10,0) (w,h/2) (w+10,h) (0,h)`;
+  - `output`: a polygon pointed on the right, `(0,0) (w,0) (w+10,h/2) (w,h) (0,h)`;
+  - `procedure`: a square-cornered rect with a vertical line 5 in from each side;
+  - `load`: `(0,0) (w-10,0) (w,h) (10,h)`;
+  - `save`: `(10,0) (w,0) (w-10,h) (0,h)`;
+  - `continuous`: an open path, `M5,0 L0,h/2 L5,h M w-5,0 L w,h/2 L w-5,h`;
+  - `task`: a square-cornered rect.
+- `input` and `output` widen the tile by 10 (`shield`), to the right only. The way in and out stays at the middle of the shape without it.
+- Every other stereogroup on an action (`##c`, `###c`, any other key, two stereogroups, a style not listed) is refused by name. The refusal that said "an SDL shape" for every action ending in `>` now says "an action ending in an SDL mark" (`|`, `<`, `>`, `/`, `]` or `}`), and a stereogroup is read before it is checked, so `:X; <<#c>>` is not one. Only a one-line action is checked: a longer one runs to its `;` whatever its lines end in (`CommandActivityLong3`), so `{{` … `}}` and `<font:…>` inside one are refused for what they are.
+
 ## Refused
 
-**S9. Everything else, by name.** "… in an activity diagram": `break`, `split`, notes, partitions and groups, swimlanes, SDL shapes, `detach` and `kill`, connectors, `goto` and `label`, styled arrows, a colour prefix S14 does not read and a stereotype before an action's `:`, skinparams, `<style>`, sprites, a title, legend, header, footer or caption, any `!pragma` (`useVerticalIf` builds another layout), formulas and an embedded `{{ }}` diagram. Each waits for its slice of plan 2220. Text art, PNG and PDF are refused too: an activity diagram is drawn as SVG only.
+**S9. Everything else, by name.** "… in an activity diagram": `break`, `split`, notes, partitions and groups, swimlanes, an action ending in an SDL mark (S16), `detach` and `kill`, connectors, `goto` and `label`, styled arrows, a colour prefix S14 does not read and a stereotype before an action's `:`, skinparams, `<style>`, sprites, a title, legend, header, footer or caption, any `!pragma` (`useVerticalIf` builds another layout), formulas and an embedded `{{ }}` diagram. Each waits for its slice of plan 2220. Text art, PNG and PDF are refused too: an activity diagram is drawn as SVG only.

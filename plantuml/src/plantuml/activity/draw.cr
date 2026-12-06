@@ -77,11 +77,17 @@ module PlantUML::Activity
     private def self.emit(items : Array(Render::DL::Prim), s : Shape) : Nil
       case s
       when Shapes::Rect
-        items << Render::DL::Rect.new(s.x, s.y, s.w, s.h, paint(s.fill, s.stroke, s.sw), s.r, s.r)
+        r = s.r > 0 ? s.r : nil
+        items << Render::DL::Rect.new(s.x, s.y, s.w, s.h, paint(s.fill, s.stroke, s.sw), r, r)
       when Shapes::Ellipse
         items << Render::DL::Ellipse.new(s.cx, s.cy, s.rx, s.ry, paint(s.fill, s.stroke, s.sw))
       when Shapes::Poly
         items << Render::DL::Poly.new(s.points, paint(s.fill, s.stroke, s.sw))
+      when Shapes::Path
+        segs = s.runs.flat_map do |run|
+          [Render::DL::Segment.new('M', [run[0][0], run[0][1]])] + run[1..].map { |(px, py)| Render::DL::Segment.new('L', [px, py]) }
+        end
+        items << Render::DL::Path.new(segs, paint(s.fill, s.stroke, s.sw))
       when Shapes::Line
         items << Render::DL::Line.new(s.x1, s.y1, s.x2, s.y2, Render::DL::Paint.new(stroke: Render::DL::Stroke.new(s.stroke, s.sw)))
       when Shapes::Text

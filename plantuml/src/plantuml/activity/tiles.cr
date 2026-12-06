@@ -59,11 +59,25 @@ module PlantUML::Activity
     getter height : Float64
     @lines : Array(Array(Render::Creole::Piece))
 
-    def initialize(action : Action, @m : Render::TextMeasure, @fill : String = Shapes::FILL)
+    # `input` and `output` reach 10 past the box on the right (`shield`),
+    # which widens the tile there and leaves its way in where it was.
+    SHIELD = 10.0
+    @body_w : Float64
+    @style : String?
+    @line : String
+    @font : String
+    @fill : String
+
+    def initialize(action : Action, @m : Render::TextMeasure, fill : String = Shapes::FILL)
       @lines = action.lines.map do |l|
         Render::Creole.pieces(Activity.creole(l), SIZE, "box in an activity diagram", action.line_number, underline: true, colours: true)
       end
-      @width = @lines.max_of { |ps| ps.sum { |p| Render::Creole.width(@m, p) } } + 2 * PAD
+      @fill = action.fill || fill
+      @line = action.line || Shapes::INK
+      @font = action.font || "#000"
+      @style = action.style
+      @body_w = @lines.max_of { |ps| ps.sum { |p| Render::Creole.width(@m, p) } } + 2 * PAD
+      @width = @body_w + ({"input", "output"}.includes?(@style) ? SHIELD : 0.0)
       @height = @lines.sum { |ps| line_h(ps) } + 2 * PAD
     end
 
@@ -72,20 +86,47 @@ module PlantUML::Activity
     end
 
     def left : Float64
-      @width / 2
+      @body_w / 2
     end
 
     def draw(c : Canvas, x : Float64, y : Float64) : Nil
-      c.shapes << Shapes::Rect.new(x, y, @width, @height, @fill, Shapes::INK, 0.5, R)
+      outline(c, x, y)
       top = y + PAD
       @lines.each do |ps|
         h = line_h(ps)
         base = top + (ps.empty? ? @m.ascent(SIZE) : Render::Creole.ascent(@m, ps))
         below = ps.empty? ? @m.descent(SIZE) : Render::Creole.descent(@m, ps)
         Render::Creole.runs(ps, x + PAD, base, below, @m).each do |r|
-          c.shapes << Shapes::Text.new(r, @m.line_height(r.size), "#000")
+          c.shapes << Shapes::Text.new(r, @m.line_height(r.size), @font)
         end
         top += h
+      end
+    end
+
+    # The box's outline in its style (S16; `BoxStyle`), `w` by `h` from
+    # `x`, `y`: a rounded rect with none.
+    private def outline(c : Canvas, x : Float64, y : Float64) : Nil
+      w, h, d = @body_w, @height, SHIELD
+      poly = ->(pts : Array(Point)) {
+        c.shapes << Shapes::Poly.new(pts.map { |(px, py)| {x + px, y + py} }, {x, y}, @fill, @line, 0.5)
+        nil
+      }
+      case @style
+      when "input"  then poly.call([{0.0, 0.0}, {w + d, 0.0}, {w, h / 2}, {w + d, h}, {0.0, h}])
+      when "output" then poly.call([{0.0, 0.0}, {w, 0.0}, {w + d, h / 2}, {w, h}, {0.0, h}])
+      when "load"   then poly.call([{0.0, 0.0}, {w - d, 0.0}, {w, h}, {d, h}])
+      when "save"   then poly.call([{d, 0.0}, {w, 0.0}, {w - d, h}, {0.0, h}])
+      when "procedure"
+        c.shapes << Shapes::Rect.new(x, y, w, h, @fill, @line, 0.5, 0.0)
+        {x + 5, x + w - 5}.each { |lx| c.shapes << Shapes::Line.new(lx, y, lx, y + h, @line, 0.5) }
+      when "continuous"
+        e = 5.0
+        runs = [[{x + e, y}, {x, y + h / 2}, {x + e, y + h}], [{x + w - e, y}, {x + w, y + h / 2}, {x + w - e, y + h}]]
+        c.shapes << Shapes::Path.new(runs, {x, y}, @fill, @line, 0.5)
+      when "task"
+        c.shapes << Shapes::Rect.new(x, y, w, h, @fill, @line, 0.5, 0.0)
+      else
+        c.shapes << Shapes::Rect.new(x, y, w, h, @fill, @line, 0.5, R)
       end
     end
   end

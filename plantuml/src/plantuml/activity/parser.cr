@@ -15,6 +15,12 @@ module PlantUML::Activity
   # when drawn.
   class Action < Node
     getter lines : Array(String)
+    # Its stereogroup (S16): the fill, text and border colours it gives,
+    # and the box style it names.
+    property fill : String? = nil
+    property font : String? = nil
+    property line : String? = nil
+    property style : String? = nil
 
     def initialize(line_number, @lines)
       super(line_number)
@@ -149,7 +155,10 @@ module PlantUML::Activity
     ENDSWITCH    = /\Aend#{WS}*switch\z/i
     # `#c:` before an instruction (S14; `ColorParser.COLOR_REGEXP`, then
     # its `:`), and the rest of the line.
-    PREFIX     = /\A(#\w+[-\\|\/]?\w+):(.*)\z/
+    PREFIX = /\A(#\w+[-\\|\/]?\w+):(.*)\z/
+    # An action's stereogroup after its `;` (S16).
+    GROUP_END  = /\A(.*;)#{WS}*<<([^<>]+)>>#{WS}*\z/m
+    STYLES     = %w(input output procedure load save continuous task)
     FORK       = /\Afork;?\z/i
     FORK_AGAIN = /\Afork#{WS}*again;?\z/i
     END_FORK   = /\A(?:end#{WS}*fork|fork#{WS}*end|end#{WS}*(merge))#{WS}*(\{.+\})?;?\z/i
@@ -298,10 +307,17 @@ module PlantUML::Activity
     private def action(text, raw, number, lines, index) : Int32
       body_text = text[1..]
       j = index
+      group = nil
       until body_text.ends_with?(';')
-        if body_text.rstrip.ends_with?('|') || body_text.rstrip.ends_with?('<') || body_text.rstrip.ends_with?('>') ||
-           body_text.rstrip.ends_with?('/') || body_text.rstrip.ends_with?(']') || body_text.rstrip.ends_with?('}')
-          gap(number, raw, "an SDL shape")
+        if g = GROUP_END.match(body_text)
+          body_text, group = g[1], g[2]
+          break
+        end
+        # Only a one-line action can end in an SDL mark: a longer one runs to
+        # its `;` whatever its lines end in (`CommandActivityLong3`).
+        if j == index && (body_text.rstrip.ends_with?('|') || body_text.rstrip.ends_with?('<') || body_text.rstrip.ends_with?('>') ||
+           body_text.rstrip.ends_with?('/') || body_text.rstrip.ends_with?(']') || body_text.rstrip.ends_with?('}'))
+          gap(number, raw, "an action ending in an SDL mark")
           return j
         end
         if j >= lines.size
@@ -317,9 +333,39 @@ module PlantUML::Activity
       elsif t =~ /<(?:math|latex)>/i
         gap(number, raw, "a formula")
       else
-        add Action.new(number, t.split('\n').flat_map(&.split("\\n")))
+        a = Action.new(number, t.split('\n').flat_map(&.split("\\n")))
+        add a if group.nil? || stereogroup(a, group, number, raw)
       end
       j
+    end
+
+    # `<<#c>>`, a property list of FontColor and BackGroundColor, or a box
+    # style (S16); any other stereogroup on an action is refused by name.
+    private def stereogroup(a : Action, group : String, number, raw) : Bool
+      g = group.strip
+      style = g.delete('-').downcase
+      if g =~ /\A#[0-9A-Za-z]+\z/
+        a.fill = g
+      elsif STYLES.includes?(style)
+        a.style = style
+      elsif props = properties(g)
+        props.each { |(k, v)| k == "fontcolor" ? (a.font = v) : (a.fill = v) }
+        # The inline style's own LineColor (measured: `#000`).
+        a.line = "#000"
+      else
+        gap(number, raw, "a stereotype on an action")
+        return false
+      end
+      true
+    end
+
+    # `key:value;` pairs, each key FontColor or BackGroundColor; nil for
+    # anything else.
+    private def properties(g : String) : Array({String, String})?
+      return nil unless g.includes?(':') && g.includes?(';')
+      pairs = g.split(';').map(&.strip).reject(&.empty?).map(&.split(':', 2).map(&.strip))
+      return nil unless pairs.all? { |kv| kv.size == 2 && !kv[1].empty? && {"fontcolor", "backgroundcolor"}.includes?(kv[0].downcase) }
+      pairs.map { |kv| {kv[0].downcase, kv[1]} }
     end
 
     private def open_if(m, number, raw) : Nil
