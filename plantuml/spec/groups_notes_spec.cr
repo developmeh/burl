@@ -331,12 +331,10 @@ describe "area 05: groups, notes, dividers" do
 
     # Read by area 01's `frame_line` (its D9; Paul, 2026-10-04: "Read it
     # now"); kept here because it is this area's D29.
-    it "reads newpage in every spelling, and refuses ignore newpage and autonewpage as not implemented (D29, T85-T91)" do
+    it "reads newpage in every spelling, and ignore newpage and autonewpage as settings (D29, T85-T91; 01 S19)" do
       d = parse("@startuml\nA -> B : m1\nnewpage\nnewpage Second\n@newpage : Third\nNewPage\nignore newpage\nautonewpage 2\nA -> B : m2\n@enduml")
-      reasons(d).should eq [
-        {7, "ignore newpage", PlantUML::Unsupported::Reason::NotImplemented},
-        {8, "autonewpage", PlantUML::Unsupported::Reason::NotImplemented},
-      ]
+      reasons(d).should be_empty
+      d.elements.compact_map(&.as?(PlantUML::PageSetting)).map(&.line_number).should eq [7, 8]
       pages = d.elements.compact_map(&.as?(PlantUML::Newpage))
       pages.map { |p| {p.line_number, p.title} }.should eq [{3, nil}, {4, "Second"}, {5, "Third"}, {6, nil}]
       d.messages.size.should eq 2
