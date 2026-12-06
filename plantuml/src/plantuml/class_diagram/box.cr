@@ -46,7 +46,7 @@ module PlantUML::ClassDiagram
              '~' => {"#1963A0", "#4177AF"}, '+' => {"#038048", "#84BE84"}}
 
     # One member as drawn: its text, its visibility and whether it is a method.
-    record Row, pieces : Array(Render::Creole::Piece), visibility : Char?, method : Bool
+    record Row, pieces : Array(Render::Creole::Piece), visibility : Char?, method : Bool, source : String = ""
 
     # A compartment, or one block of a body cut by separators (formal-spec 14 S11): the
     # mark of the line above it (`_` for the plain line), its title, and its rows.
@@ -66,7 +66,30 @@ module PlantUML::ClassDiagram
     @blocks : Array(Block)
 
     # `spot` false when `hide circle` took the spot away (14 S15): its block is then 0 by 0.
+    # A note's image, or a tips entity's notes (14 S23, S24), instead of a class's box.
+    @note_img : Notes::Image?
+    @tips_imgs : Array(Notes::Image)?
+    # A note's pointer, when its one link is drawn as one (14 S23).
+    property pointer : State::Draw::Pointer?
+    # A tips entity's class, and that class's corner from this one's (14 S24).
+    property tips_target : {Box, {Float64, Float64}}?
+
     def initialize(@entity, @m : Render::TextMeasure, @spot = true)
+      if entity.kind.in?("note", "tips")
+        @name = [] of Render::Creole::Piece
+        @blocks = [] of Block
+        @header_w = 0.0
+        if entity.kind == "note"
+          img = Notes.image(entity.note || [] of String, entity.fill, entity.line_number, @m)
+          @note_img = img
+          @width, @height = img.w, img.h
+        else
+          imgs = Notes.tips(entity, @m)
+          @tips_imgs = imgs
+          @width, @height = Notes.tips_size(imgs)
+        end
+        return
+      end
       # Abstract classes and interfaces have their name in italic (14 S13).
       italic = entity.kind.in?("abstract", "interface")
       @name = text(entity.label, PLACE, entity.line_number).map(&.copy_with(italic: italic))
@@ -110,7 +133,7 @@ module PlantUML::ClassDiagram
 
     private def row(f : Member) : Row
       ps = text(f.text, MEMBERS, f.line_number).map(&.copy_with(underline: f.underline, italic: f.italic))
-      Row.new(ps, f.visibility, f.method?)
+      Row.new(ps, f.visibility, f.method?, f.text)
     end
 
     # `\~` is a `~` written as itself; every other creole form is the reader's.
@@ -160,6 +183,30 @@ module PlantUML::ClassDiagram
       {rows, b.title.try { |t| line_w(t) + TITLE_PAD } || 0.0}.max
     end
 
+    # The member a member note names, as `getBestMatch` and `getInnerPosition` find it
+    # (formal-spec 14 S24): the row whose text scores lowest, and that text's left and
+    # right and its row's middle, from the box's corner; nil when none matches.
+    def member_row(member : String) : {Float64, Float64, Float64}?
+      best = nil.as({Float64, Float64, Float64}?)
+      score = Int64::MAX
+      at = header_h
+      @blocks.each do |b|
+        ty = b.title.try { |t| at + line_h(t) } || at + MEMBER_Y
+        tx = MEMBER_X + (b.icons? ? ICON_COL : 0.0)
+        b.rows.each do |r|
+          rh = line_h(r.pieces)
+          s = Notes.match_score(r.source, member)
+          if s < score
+            score = s
+            best = {tx, tx + line_w(r.pieces), ty + rh / 2}
+          end
+          ty += rh
+        end
+        at += block_h(b)
+      end
+      best
+    end
+
     private def block_h(b : Block) : Float64
       rows = b.rows.sum { |r| line_h(r.pieces) }
       b.title.try { |t| line_h(t) + rows + MEMBER_Y } || 2 * MEMBER_Y + rows
@@ -170,7 +217,21 @@ module PlantUML::ClassDiagram
     # and text, and each icon that is a polygon (protected's diamond, package's
     # triangle), 10 wider each way, as `LimitFinder` takes any polygon
     # (`HACK_X_FOR_POLYGON`; 14 S8, measured on c5-w17: `#fff` reaches 3 left of its box).
+    # A note's or a tips entity's notes at `x`, `y`, each with its corner and pointer;
+    # none for a class.
+    private def notes(x : Float64, y : Float64) : Array({Notes::Image, {Float64, Float64}, State::Draw::Pointer?})
+      if img = @note_img
+        return [{img, {x, y}, @pointer}]
+      end
+      imgs = @tips_imgs || return [] of {Notes::Image, {Float64, Float64}, State::Draw::Pointer?}
+      cls, off = @tips_target || raise Render::Refused.new("member notes on no class", @entity.line_number)
+      dx, dy = off
+      Notes.tips_placed(@entity, imgs, x, y, cls, x + dx, y + dy).map { |(i, p, ptr)| {i, p, ptr.as(State::Draw::Pointer?)} }
+    end
+
     def extent(x : Float64, y : Float64) : Array({Float64, Float64, Float64, Float64})
+      placed = notes(x, y)
+      return placed.map { |(img, (nx, ny), ptr)| Notes.extent(img, nx, ny, ptr) } if placed.size > 0 || @tips_imgs
       # A widened box's rect reaches 1 short of its far side (`LimitFinder.drawRectangle`);
       # what it draws inside reaches its own width (c5-qualified002: Shop, 151.4 wide).
       right = @natural_width.try { |n| {x + @width - 1, x + n}.max } || x + @width
@@ -200,6 +261,9 @@ module PlantUML::ClassDiagram
     # The box at `x`, `y`: its rect, the spot and its letter, the class's icon, the name,
     # the generic box, then each compartment or block, in 1.2026.10's order.
     def draw(items : Array(Render::DL::Prim), x : Float64, y : Float64) : Nil
+      placed = notes(x, y)
+      placed.each { |(img, (nx, ny), ptr)| Notes.draw(items, img, nx, ny, ptr, @m) }
+      return if !placed.empty? || @tips_imgs
       line = Render::DL::Stroke.new(LINE, BORDER)
       items << Render::DL::Rect.new(x, y, @width, @height, Render::DL::Paint.new(fill: FILL, stroke: line), CORNER, CORNER)
       header(items, x, y)

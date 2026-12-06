@@ -48,6 +48,11 @@ module PlantUML::ClassDiagram
     property group : String? = nil
     # The last word of the name it was made by, which an unqualified name finds it by.
     property short : String = ""
+    # A note's lines and fill (kind `note`), and a tips entity's member notes in order,
+    # each its member, lines and fill (kind `tips`; formal-spec 14 S23, S24).
+    property note : Array(String)? = nil
+    property fill : String? = nil
+    getter tips = [] of {String, Array(String), String?}
 
     def initialize(@name, @label, @line_number)
     end
@@ -78,11 +83,14 @@ module PlantUML::ClassDiagram
   # `text_colour`. `glyph` is the label's `<` (:first) or `>` (:second), or nil.
   # `card1` and `card2` are the quoted cardinalities at `from`'s and `to`'s ends (14 S16),
   # `role1` and `role2` the roles (14 S18), `qual1` and `qual2` the qualifiers (14 S19).
+  # `invisible`: a tips entity's link, which dot routes and nothing draws (14 S24);
+  # `note_on`: a `note on link`'s lines, fill and side (14 S25).
   record Link, from : String, to : String, decor1 : String, decor2 : String, length : Int32,
     direction : String?, label : String?, line_number : Int32, colour : String, width : Float64,
     dash : Array(Float64)?, hidden : Bool, text_colour : String, glyph : Symbol? = nil,
     card1 : String? = nil, card2 : String? = nil, role1 : String? = nil, role2 : String? = nil,
-    qual1 : String? = nil, qual2 : String? = nil
+    qual1 : String? = nil, qual2 : String? = nil, invisible : Bool = false,
+    note_on : {Array(String), String?, String?}? = nil
 
   # A package or namespace (formal-spec 14 G8, S20): its key (its path from the top, each
   # segment joined by `KEY_SEP`), the label drawn for it, its parent's key or nil, its
@@ -114,6 +122,8 @@ module PlantUML::ClassDiagram
   KEY_SEP = "\u001F"
   # What marks a link's end as a package's key (14 S22).
   PACKAGE_END = "\u001E"
+  # What starts a note's or a tips entity's key (14 G9).
+  NOTE_KEY = "\u001D"
 
   # A class diagram: the elements the shared frame, preprocessor and skinparam reading
   # produced (its `Diagram`), its classes in the order they were created (formal-spec 14
@@ -213,6 +223,7 @@ module PlantUML::ClassDiagram
       @intermediate = true
       # Classes and packages made so far.
       @made = 0
+      @notes = 0
       @packages = 0
       @together = nil.as(Int32?)
       @togethers = 0
@@ -248,6 +259,8 @@ module PlantUML::ClassDiagram
       when text.starts_with?('!')
         preprocessor(number, raw, text)
       when block(text, raw, number)
+      when after = note(text, raw, number, lines, index)
+        return after
       when m = DECLARE.match(text)
         return declare(m, raw, number, lines, index)
         # `Foo::field1 --> Bar::field3`: a link between members' ports, which the member
@@ -431,7 +444,9 @@ module PlantUML::ClassDiagram
       if other = text.scan(/\{(?:static|classifier|abstract|field|method)\}/i).find { |x| !MODIFIER.matches?(x[0]) }
         return gap(at, raw, "a member modifier #{other[0]}")
       end
-      s = text.gsub(MODIFIER, "").strip
+      # Each taken with the whitespace after it (`Member.REMOVE_*_PATTERN`: `\{...\}\s*`;
+      # c7-w22: `void {abstract} start` is `void start`).
+      s = text.gsub(/#{MODIFIER.source}\s*/, "").strip
       vis = nil
       if s.size > 2 && "-#+~*".includes?(s[0]) && s[1] != s[0]
         return gap(at, raw, "a member's mark *") if s[0] == '*'
@@ -603,7 +618,8 @@ module PlantUML::ClassDiagram
 
   private def self.class_line?(s : String) : Bool
     Parser::DECLARE.matches?(s) || Parser::OTHER_DECLARE.matches?(s) || Parser::LINK.matches?(s) || Parser::MEMBER.matches?(s) ||
-      Parser::PACKAGE_SHAPE.matches?(s) || Parser::PACKAGE.matches?(s) || Parser::SET_SEPARATOR.matches?(s)
+      Parser::PACKAGE_SHAPE.matches?(s) || Parser::PACKAGE.matches?(s) || Parser::SET_SEPARATOR.matches?(s) ||
+      Parser::NOTE_ANY.matches?(s)
   end
 
   def self.parse(source : String) : Graph

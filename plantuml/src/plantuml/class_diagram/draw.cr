@@ -18,8 +18,24 @@ module PlantUML::ClassDiagram
     getter height : Float64
     getter glyph : Symbol?
     getter visibility : Char?
+    # A `note on link`'s note, drawn in the label's place or beside its text (14 S25).
+    getter note : Notes::Image?
+    # The text's block (with its margin), and where it and the note start in the whole.
+    @lw = 0.0
+    @lh = 0.0
+    @loff = {0.0, 0.0}
+    @noff = {0.0, 0.0}
+    # Whether the note is drawn before the text: alone, or left of or above it.
+    getter? note_first = true
 
     def initialize(link : Link, @m : Render::TextMeasure)
+      if (n = link.note_on) && link.label.nil?
+        img = Notes.image(n[0], n[1], link.line_number, @m)
+        @note = img
+        @lines = [] of Array(Render::Creole::Piece)
+        @width, @height = img.w + 2 * Notes::LINK_PAD, img.h + 2 * Notes::LINK_PAD
+        return
+      end
       @glyph = link.glyph
       texts = (link.label || "").split("\\n")
       # `VisibilityModifier.isVisibilityCharacter` on the first line: longer than 2, its
@@ -36,8 +52,37 @@ module PlantUML::ClassDiagram
         Render::Creole.pieces(l, SIZE, PLACE, link.line_number, plain_chars: true)
       end
       text_w = @lines.max_of? { |ps| line_width(ps) } || 0.0
-      @width = text_w + glyph_w + 2 * MARGIN
-      @height = inner_h + 2 * MARGIN
+      @width = @lw = text_w + glyph_w + 2 * MARGIN
+      @height = @lh = inner_h + 2 * MARGIN
+      link.note_on.try { |nt| beside(Notes.image(nt[0], nt[1], link.line_number, @m), nt[2]) }
+    end
+
+    # The label's text and its note merged (`SvekEdge`: `mergeLR` centred for a note left
+    # or right of it, `mergeTB` centred for one above, or below it otherwise; 14 S25).
+    private def beside(img : Notes::Image, side : String?) : Nil
+      @note = img
+      @note_first = side.in?("left", "top")
+      nw, nh = img.w + 2 * Notes::LINK_PAD, img.h + 2 * Notes::LINK_PAD
+      case side
+      when "left", "right"
+        @width, @height = @lw + nw, {@lh, nh}.max
+        @noff = {side == "left" ? 0.0 : @lw, (@height - nh) / 2}
+        @loff = {side == "left" ? nw : 0.0, (@height - @lh) / 2}
+      else
+        @width, @height = {@lw, nw}.max, @lh + nh
+        @noff = {(@width - nw) / 2, side == "top" ? 0.0 : @lh}
+        @loff = {(@width - @lw) / 2, side == "top" ? nh : 0.0}
+      end
+    end
+
+    # Its note, when it is a `note on link`, at its place in the label (14 S25).
+    def draw_note(items : Array(Render::DL::Prim), x : Float64, y : Float64) : Nil
+      @note.try { |img| Notes.draw_link_note(items, img, x + @noff[0], y + @noff[1], @m) }
+    end
+
+    # Its note's outline, for the extent.
+    def note_ink(x : Float64, y : Float64) : {Float64, Float64, Float64, Float64}?
+      @note.try { |img| Notes.link_note_ink(img, x + @noff[0], y + @noff[1]) }
     end
 
     # The room before the text: the glyph's, or the icon's.
@@ -53,7 +98,7 @@ module PlantUML::ClassDiagram
     # The icon's 11-square block for the margined block at `x`, `y`: centred on the text,
     # 2 below its margin.
     def icon_at(x : Float64, y : Float64) : {Float64, Float64}
-      {x + MARGIN, y + MARGIN + (inner_h - ICON_H) / 2 + 2}
+      {x + @loff[0] + MARGIN, y + @loff[1] + MARGIN + (inner_h - ICON_H) / 2 + 2}
     end
 
     def text_h : Float64
@@ -67,7 +112,8 @@ module PlantUML::ClassDiagram
     # The runs, for the margined block whose top-left is `x`, `y`: centred lines after
     # the glyph's room.
     def runs(x : Float64, y : Float64) : Array(Render::TextRun)
-      block = @width - 2 * MARGIN - glyph_w
+      x, y = x + @loff[0], y + @loff[1]
+      block = @lw - 2 * MARGIN - glyph_w
       top = y + MARGIN + (inner_h - text_h) / 2
       baseline, below = top, 0.0
       @lines.flat_map do |ps|
@@ -141,7 +187,7 @@ module PlantUML::ClassDiagram
       next_id = Description::Dot::FIRST_NODE + g.entities.size + Description::Dot::CLUSTER_IDS * g.groups.sum { |k| 1 + k.hidden }
       titles = g.groups.to_h { |k| {k.key, Packages::Title.new(k, m)} }
       clusters = Packages.clusters(g, group_ids, titles, links)
-      labels = links.map { |l| l.label || l.glyph ? Label.new(l, m) : nil }
+      labels = links.map { |l| l.label || l.glyph || l.note_on ? Label.new(l, m) : nil }
       # Each link's cardinalities and roles at dot's tail and head: an inverted link's
       # ends swap.
       cards = links.map { |l| at_ends(l, {l.card1, l.card2}, m, false) }
@@ -159,7 +205,7 @@ module PlantUML::ClassDiagram
       h = placed.height.to_f
       flip = ->(p : Point) { {p[0], p[1] + h} }
       corners = nodes.map { |n| flip.call(placed.nodes[n.id]) }
-      paths = links.map_with_index { |_, j| Packages.clipped(edges[j], placed.paths[edges[j].id].map { |p| flip.call(p) }, g, group_ids, placed, flip) }
+      paths = links.map_with_index { |_, j| Packages.clipped(edges[j], (placed.paths[edges[j].id]? || [] of Point).map { |p| flip.call(p) }, g, group_ids, placed, flip) }
       label_at = links.map_with_index { |_, j| edges[j].label_w ? flip.call(placed.labels[edges[j].id]) : {0.0, 0.0} }
       ends = links.map_with_index { |l, j| edges[j].inverted ? {l.decor2, l.decor1} : {l.decor1, l.decor2} }
       slide = place(g, quals, paths)
@@ -168,8 +214,10 @@ module PlantUML::ClassDiagram
       by_id = nodes.each_with_index.to_h { |(n, i)| {n.id, rects[i]} }
       marks = links.map_with_index { |_, j| end_marks(edges[j], cards[j], roles[j], paths[j], rects, by_id, placed, flip) }
 
+      # The links not drawn: a tips entity's, and a note's drawn as its pointer (14 S23, S24).
+      skipped = Notes.attach(g, boxes, corners, links, paths)
       links_drawn = links.map_with_index do |l, j|
-        LinkDrawn.new(l, paths[j], ends[j], shifts[j], slide[j], labels[j], label_at[j], marks[j], quals[j])
+        LinkDrawn.new(l, paths[j], ends[j], shifts[j], slide[j], labels[j], label_at[j], marks[j], quals[j], skipped.includes?(j))
       end
       extent = [] of {Float64, Float64, Float64, Float64}
       frames = Packages.frames(g, group_ids, placed, flip)
@@ -209,7 +257,7 @@ module PlantUML::ClassDiagram
         from, to = inv ? {end_id.call(l.to), end_id.call(l.from)} : {end_id.call(l.from), end_id.call(l.to)}
         tail, head = cards[j][0] || roles[j][0], cards[j][1] || roles[j][1]
         Description::Dot::Edge.new(from, to, next_id + 4 * j, labels[j].try(&.width), labels[j].try(&.height), length - 1, inv,
-          tail_w: tail.try(&.width), tail_h: tail.try(&.height), head_w: head.try(&.width), head_h: head.try(&.height))
+          tail_w: tail.try(&.width), tail_h: tail.try(&.height), head_w: head.try(&.width), head_h: head.try(&.height), invis: l.invisible)
       end
     end
 
@@ -228,19 +276,22 @@ module PlantUML::ClassDiagram
     # end, its qualifiers' shifts and its start's slide (14 S19), its label and where it
     # goes, its cardinalities and roles placed, and its qualifiers.
     record LinkDrawn, link : Link, path : Array(Point), ends : {String, String}, shift : {Point, Point},
-      slide : Float64, label : Label?, label_at : Point, marks : Array(Ends::Placed), quals : {Qualifier?, Qualifier?}
+      slide : Float64, label : Label?, label_at : Point, marks : Array(Ends::Placed), quals : {Qualifier?, Qualifier?},
+      skip : Bool = false
 
     # Where a link's drawing reaches (formal-spec 14 S4-S19): its path's points, then,
     # unless it is hidden, its decorations, qualifiers, label icon, cardinalities and roles
     # and label text. A path a qualifier moved counts as drawn (`LimitFinder.drawDotPath`).
     private def self.link_extent(d : LinkDrawn, m : Render::TextMeasure) : Array({Float64, Float64, Float64, Float64})
       reach = [] of {Float64, Float64, Float64, Float64}
+      return [] of {Float64, Float64, Float64, Float64} if d.skip
       pts = d.quals[0] || d.quals[1] ? drawn(d.path, d.ends, d.shift, d.slide) : d.path
       pts.each { |(x, y)| reach << {x, y, x, y} }
       return reach if d.link.hidden
       decorations(d.path, d.ends, d.link, d.shift).each { |prim| reach.concat(prim_extent(prim)) }
       d.quals.each { |q| q.try { |k| reach.concat(k.extent) } }
       d.label.try { |lb| label_icon(lb, *d.label_at).each { |prim| reach.concat(prim_extent(prim)) } }
+      d.label.try(&.note_ink(*d.label_at)).try { |(x0, y0, w, h)| reach << {x0, y0, x0 + w, y0 + h} }
       d.marks.each { |(c, p)| reach.concat(c.extent(*p)) }
       d.label.try(&.runs(*d.label_at)).try &.each do |t|
         reach << {t.x, t.y - m.line_height(t.size) + 1.5, t.x + t.width + 1, t.y + 1.5}
@@ -253,7 +304,7 @@ module PlantUML::ClassDiagram
     # (`SvekEdge.drawU`), then the tail's qualifier and the head's.
     private def self.draw_one(items : Array(Render::DL::Prim), d : LinkDrawn, move : Point -> Point, dx : Float64, dy : Float64) : Nil
       l = d.link
-      return if l.hidden
+      return if l.hidden || d.skip
       ps = d.path.map { |p| move.call(p) }
       draw_link(items, l, ps, d.ends, d.shift, d.slide)
       if lb = d.label
@@ -262,8 +313,10 @@ module PlantUML::ClassDiagram
           pts = lb.glyph_points(lx, ly, angle(ps, glyph == :second))
           items << Render::DL::Poly.new(pts, Render::DL::Paint.new(fill: INK, stroke: Render::DL::Stroke.new(INK, 1.0)))
         end
+        lb.draw_note(items, lx, ly) if lb.note_first?
         items.concat(label_icon(lb, lx, ly))
         lb.runs(lx, ly).each { |t| Render::Draw.text(items, t, fill: l.text_colour) }
+        lb.draw_note(items, lx, ly) unless lb.note_first?
       end
       d.marks.each do |(c, p)|
         items.concat(c.icon(*move.call(p)))
@@ -354,6 +407,8 @@ module PlantUML::ClassDiagram
     # y1, x2, y2), the cardinality and the path.
     private def self.marks(t : Ends::Placed?, hd : Ends::Placed?, cards : {EndText?, EndText?}, roles : {EndText?, EndText?},
                            path : Array(Point), pair : Array(Ends::Rect)) : Array(Ends::Placed)
+      # An invisible link has no path, and no texts at its ends (14 S24).
+      return [] of Ends::Placed if path.empty?
       placed = [] of Ends::Placed
       samples = nil.as(Array(Point)?)
       [{t, cards[0], roles[0], path.first, path.last}, {hd, cards[1], roles[1], path.last, path.first}].each do |(pl, card, role, this_end, other_end)|

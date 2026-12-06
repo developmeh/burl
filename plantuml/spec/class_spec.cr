@@ -27,7 +27,12 @@ module ClassSpec
     "c2-pop-1239" => "a hyphen",
     "c2-pop-0566" => "a link colour",
     # A cloud package (plan 2216 C6: re-measured at dispatch); its first refusal is `scale`.
-    "c6-w41"      => "scale",
+    "c6-w41" => "scale",
+    # Quirk 2: a message before the note (plan 2216 C7, re-measured at dispatch).
+    "c7-pop-af4e67b4" => "more than one whitespace character after `of`",
+    "c7-pop-fd5bc083" => "more than one whitespace character after `of`",
+    # Block creole (`<b>`, `<color>`, `<s>`, `<img:...>`): waits on Render::BlockCreole.
+    "c7-w21"      => "creole or an escape in a class diagram's note",
     "c2-pop-1278" => "not a line of the sequence grammar",
     "c2-pop-1279" => "not a line of the sequence grammar",
     "c2-pop-1282" => "Illegal sequence arrow",
@@ -343,6 +348,45 @@ describe "a class diagram's packages and namespaces (plan 2216 C6)" do
     "package P <<Cloud>> {\n}"      => "a package drawn as a cloud",
     "package P <<Thing>> {\n}"      => "a package's stereotype <<Thing>>",
     "package P {\n}\nP \"1\" --> X" => "a cardinality, a role or a qualifier at a package",
+  }.each do |text, why|
+    it "refuses #{text.inspect} by name" do
+      r = DescriptionSpec.refusal("@startuml\n#{text}\n@enduml\n") || raise "drawn"
+      r.should contain(why)
+    end
+  end
+end
+
+describe "a class diagram's notes (plan 2216 C7)" do
+  it "makes a note and its dashed link, from the note on the left and top, to it on the right and bottom" do
+    g = ClassSpec.graph("@startuml\nclass A\nnote left of A : l\nnote bottom of A : b\n@enduml\n")
+    notes = g.entities.select(&.kind.==("note"))
+    notes.map(&.note).should eq([["l"], ["b"]])
+    g.links.map { |l| {l.from == "A", l.length, l.dash} }.should eq([{false, 1, [7.0, 7.0]}, {true, 2, [7.0, 7.0]}])
+  end
+
+  it "puts a class's member notes on one side in one tips entity, a second note on a member replacing the first" do
+    g = ClassSpec.graph("@startuml\nclass A {\n  x\n  y()\n}\nnote right of A::x\n  one\nend note\nnote right of A::y\n  two\nend note\nnote right of A::x\n  three\nend note\n@enduml\n")
+    tips = g.entities.find! { |e| e.kind == "tips" }
+    tips.tips.map { |(member, lines, _)| {member, lines} }.should eq([{"x", ["three"]}, {"y", ["two"]}])
+    g.links.count(&.invisible).should eq(1)
+  end
+
+  it "puts a note on the link written last, beside its label" do
+    g = ClassSpec.graph("@startuml\nclass A\nA --> B : l\nnote right on link #red\n  n\nend note\n@enduml\n")
+    g.links.last.note_on.should eq({["n"], "#FF0000", "right"})
+  end
+
+  it "matches a member as BodierAbstract.matchScore does" do
+    PlantUML::ClassDiagram::Notes.match_score("int field1", "field1").should eq(3_000_000_001)
+    PlantUML::ClassDiagram::Notes.match_score("doThing()", "doThing").should eq(2_000)
+    PlantUML::ClassDiagram::Notes.match_score("x", "y").should eq(Int64::MAX)
+  end
+
+  {
+    "class A\nnote right of A::x : one"          => "a one-line note on a member",
+    "class A\nnote right of A::x\n  n\nend note" => "a note on a member x the class does not have",
+    "note right of 1 2 : x"                      => "a note written another way",
+    "class A\nnote right of A\n  x"              => "a note that is never closed",
   }.each do |text, why|
     it "refuses #{text.inspect} by name" do
       r = DescriptionSpec.refusal("@startuml\n#{text}\n@enduml\n") || raise "drawn"

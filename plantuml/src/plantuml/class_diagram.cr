@@ -2,10 +2,12 @@ require "./description"
 require "./state"
 require "./class_diagram/parser"
 require "./class_diagram/package_parser"
+require "./class_diagram/note_parser"
 require "./class_diagram/spots"
 require "./class_diagram/box"
 require "./class_diagram/ends"
 require "./class_diagram/packages"
+require "./class_diagram/notes"
 require "./class_diagram/draw"
 
 # PlantUML's class diagrams (plan 2216): laid out by the pinned Graphviz `dot` as

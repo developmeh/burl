@@ -53,7 +53,7 @@ module PlantUML::State
     # The outline's points, in the note's coordinates, as `Opale` writes
     # them with a corner of 0: each corner an arc of radius 0 to itself.
     # Without a pointer it is `getPolygonNormal`, with no arcs.
-    private def self.note_outline(w : Float64, h : Float64, ptr : Pointer?) : Array({Char, Point})
+    def self.note_outline(w : Float64, h : Float64, ptr : Pointer?) : Array({Char, Point})
       f = NOTE_FOLD
       d = NOTE_DELTA
       unless ptr

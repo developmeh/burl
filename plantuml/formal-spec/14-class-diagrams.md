@@ -30,7 +30,9 @@ the C4 commit): a link's quoted cardinalities, its roles, its qualifiers
 burl-smalls on `2756a39bf`, the C5 commit): packages and namespaces, nested
 or made by qualified names, their shapes but the cloud, their colour and mark,
 `set separator`, `!pragma useIntermediatePackages false`, and a link that ends
-on a package. Everything else a class diagram may hold is refused by name;
+on a package. Since C7 (measured 2026-12-06 by burl-smalls on `eb0e8ef24`,
+the C6 commit): notes on a class, on the last class, floating, on a member
+and on a link. Everything else a class diagram may hold is refused by name;
 plan 2216 slices it.
 
 ## Grammar
@@ -464,10 +466,51 @@ state subset's are (plan 1355 S4), and the path is clipped at its frame
 (`DotPath.simulateCompound`). A cardinality, role or qualifier there is
 refused by name.
 
+**G9. Notes** (`CommandFactoryNoteOnEntity`, `CommandFactoryTipOnEntity`,
+`CommandFactoryNoteOnLink`, `CommandFactoryNote @ a00eddaf`). `note SIDE of X`
+(top, bottom, left, right), `note SIDE` on the class declared last, `note "text"
+as N` or `note as N` with a block, `note SIDE of X::member` with a block, and
+`note [SIDE] on link` on the link written last, each with an optional `#colour`
+and either `: text` (cut at `\n`) or a block up to `end note`, its lines
+trimmed. A member's note in one line is refused by name, as the jar errors on
+it. The hand-off takes a refused `note` line as class syntax; a message or a
+participant before it still keeps the source a sequence diagram (quirk 2:
+pop25013's af4e67b4_kw_src_70 and fd5bc083 0799).
+
+**S23. A note on a class** (c7-p-right1, c7-p-sides, c7-p-float, c7-w20,
+c7-group2938-stereotype-and-note). A note is a node, made where its line is,
+its lines at 13 pt with 6 left, 15 right and 5 above and below, filled
+`#FEFFDD` (or its colour), stroked 0.5, its fold 10. Its link is dashed and
+runs from the note on the left and top, to it on the right and bottom; left
+and right are of length 1, top and bottom 2. A note whose only link joins it to
+a class, and which dot routed as one curve, draws no link: its outline points
+along it instead, as the state subset's notes do (plan 1355 S7;
+`isOpalisable`). Any other note is drawn plain with its links.
+
+**S24. Notes on members** (c7-group2814-*, c7-w22, c7-w23, c7-p-member). Every
+member note on one side of one class joins one node (`EntityImageTips`), made
+at the first with an invisible link of length 1 from the class (right) or to it
+(left); a second note on a member replaces the first in place. The node is as
+wide as its widest note and as high as its notes with 10 after each; each note,
+stacked in order, points from half-way down its side to its member's row: the
+row whose text `BodierAbstract.matchScore` scores lowest, at the text's end for
+a note on the right and its start for one on the left, at the row's middle.
+Member modifiers are taken with the whitespace after them (`{abstract}\s*`;
+a C3 fix, c7-w22).
+
+**S25. A note on a link** (c7-p-onlink, c7-w24). The note, with 5 of padding
+each way, is the link's label; beside a label it is merged with it, left or
+right of it centred, or above or below it centred, and drawn after the text
+unless it is left or above. Its outline is at the padding, its size truncated,
+outline and fold stroked alike (as the state subset's, plan 1355 S7).
+
 ## Where burl differs
 
 - A package drawn as a cloud (`<<Cloud>>`) is refused by name: its outline is
   a generated curve not yet read (c6-w41).
+- A note whose text uses block creole (`<b>`, `<color>`, `<s>`, `<img:...>`) is
+  refused by name until the shared `Render::BlockCreole` reaches this subset
+  (c7-w21).
 
 - An unknown color (`-[#zzz]>`, which 1.2026.10 draws `#FFF`) is refused by
   name rather than drawn.
