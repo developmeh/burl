@@ -38,11 +38,14 @@ export RD_WINDOW=1280x800 RD_HOLD=0.25 RD_DB_AT="$res/notes.burl"
 mark="$cfg/trust.json.drawing"
 
 STRIP_Y=766
+# Column 1, left of the text: at x 10 the first glyph of the sentence
+# reads srgb(244,194,0), which is neither gold nor not-gold.
+STRIP_X=1
 GOLD='srgb(255,203,0)'
 pixel() { magick "$RD_WORK/$1.png" -format "%[pixel:p{$2,$3}]" info: 2>/dev/null; }
 enable_x() {
   magick "$RD_WORK/$1.png" -crop "640x1+640+$STRIP_Y" +repage txt:- 2>/dev/null \
-    | awk '/^#/ { next } /srgb\(245,245,245\)/ { split($1, p, /[,:]/); print p[1] + 640; exit }'
+    | awk '/^#/ { next } / #F5F5F5 / { split($1, p, /[,:]/); print p[1] + 640; exit }'
 }
 
 # A fire that never finishes a frame in any time this case waits: two
@@ -65,7 +68,7 @@ rd_start
 rd_sql_write "UPDATE shaders SET source = '$SLOW' WHERE name = 'fire'"
 sleep 2
 rd_shot before
-[ "$(pixel before 10 $STRIP_Y)" = "$GOLD" ] || rd_die "the strip is not up before the press"
+[ "$(pixel before $STRIP_X $STRIP_Y)" = "$GOLD" ] || rd_die "the strip is not up before the press"
 sleep 1
 [ -e "$mark" ] && rd_die "a first-draw mark exists before anything was allowed to draw"
 rd_note "the strip is up and there is no mark (absence control)"
@@ -93,7 +96,7 @@ unset BURL_UI_SCRIPT
 export BURL_UI_MANIFEST="$res/second.raw.json"
 rd_start
 rd_shot reopened
-[ "$(pixel reopened 10 $STRIP_Y)" = "$GOLD" ] || rd_die "no strip on the reopen"
+[ "$(pixel reopened $STRIP_X $STRIP_Y)" = "$GOLD" ] || rd_die "no strip on the reopen"
 [ -e "$mark" ] && rd_die "the reopened burl left the mark in place"
 fire_hash="$(printf '%s' "$SLOW" | sha256sum | cut -c1-64)"
 grep -q "\"stopped\":{[^}]*$fire_hash" "$cfg/trust.json" || rd_die "fire's hash is not stopped in the store: $(cat "$cfg/trust.json")"

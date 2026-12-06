@@ -40,13 +40,16 @@ export RD_WINDOW=1280x800 RD_HOLD=0.25 RD_DB_AT="$res/notes.burl"
 # The strip at 1280x800: 28 px above the 20 px footer, so its buttons'
 # middle row is y 766. Gold is raylib's GOLD; the buttons are RAYWHITE.
 STRIP_Y=766
+# Column 1, left of the text: at x 10 the first glyph of the sentence
+# reads srgb(244,194,0), which is neither gold nor not-gold.
+STRIP_X=1
 GOLD='srgb(255,203,0)'
 pixel() { magick "$RD_WORK/$1.png" -format "%[pixel:p{$2,$3}]" info: 2>/dev/null; }
 # The first RAYWHITE pixel on the strip's middle row, right half: Enable
 # shaders' left edge, since "Not now" is the rightmost button.
 enable_x() {
   magick "$RD_WORK/$1.png" -crop "640x1+640+$STRIP_Y" +repage txt:- 2>/dev/null \
-    | awk '/^#/ { next } /srgb\(245,245,245\)/ { split($1, p, /[,:]/); print p[1] + 640; exit }'
+    | awk '/^#/ { next } / #F5F5F5 / { split($1, p, /[,:]/); print p[1] + 640; exit }'
 }
 allowed_count() { [ -f "$cfg/trust.json" ] || { echo 0; return; }; grep -o '"allowed":{[^}]*}' "$cfg/trust.json" | grep -o '[0-9a-f]\{64\}' | sort -u | wc -l; }
 
@@ -67,7 +70,7 @@ offer_up() { grep -o '"offer_visible": [a-z]*' "$res/$1.json" | head -1 | awk '{
 export BURL_UI_MANIFEST="$res/first.raw.json" BURL_UI_SCRIPT='stamp-stickers,shader-feature-untrusted'
 rd_start
 rd_shot before
-[ "$(pixel before 10 $STRIP_Y)" = "$GOLD" ] || rd_die "the strip is not up before the press (read $(pixel before 10 $STRIP_Y) at 10,$STRIP_Y)"
+[ "$(pixel before $STRIP_X $STRIP_Y)" = "$GOLD" ] || rd_die "the strip is not up before the press (read $(pixel before $STRIP_X $STRIP_Y) at $STRIP_X,$STRIP_Y)"
 sleep 1
 rd_shot idle
 [ "$(allowed_count)" = "0" ] || rd_die "a second with no input allowed $(allowed_count) shader(s)"
@@ -77,7 +80,7 @@ x="$(enable_x before)"
 [ -n "$x" ] || rd_die "no Enable shaders button found on the strip's row"
 rd_click $((x + 12)) "$STRIP_Y"
 rd_shot after
-[ "$(pixel after 10 $STRIP_Y)" != "$GOLD" ] || rd_die "the strip is still up after Enable shaders"
+[ "$(pixel after $STRIP_X $STRIP_Y)" != "$GOLD" ] || rd_die "the strip is still up after Enable shaders"
 [ "$(allowed_count)" = "4" ] || rd_die "Enable shaders allowed $(allowed_count) shader(s), expected the four stickers"
 rd_note "Enable shaders closed the strip and allowed 4 shaders by hash"
 cp "$RD_WORK"/*.png "${RD_KEEP:-/dev/null}"/ 2>/dev/null
@@ -92,7 +95,7 @@ unset BURL_UI_SCRIPT
 export BURL_UI_MANIFEST="$res/second.raw.json"
 rd_start
 rd_shot reopened
-[ "$(pixel reopened 10 $STRIP_Y)" != "$GOLD" ] || rd_die "the strip came back when the file was opened again"
+[ "$(pixel reopened $STRIP_X $STRIP_Y)" != "$GOLD" ] || rd_die "the strip came back when the file was opened again"
 cp "$RD_WORK"/*.png "${RD_KEEP:-/dev/null}"/ 2>/dev/null
 quit second
 [ "$(offer_up second)" = "false" ] || rd_die "the reopened file's manifest says the strip is up"
