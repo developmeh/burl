@@ -661,6 +661,25 @@ def differing(a : Bytes, b : Bytes) : Int32
   n
 end
 
+# Where two frames differ, as "x0..x1 x y0..y1" in screen coordinates,
+# or nil when they match. A render texture reads back bottom row first
+# (GL's origin), so image row r is screen row WIN_H - 1 - r.
+def differing_box(a : Bytes, b : Bytes) : String?
+  x0, y0, x1, y1 = WIN_W, WIN_H, -1, -1
+  WIN_H.times do |r|
+    WIN_W.times do |x|
+      i = (r * WIN_W + x) * 4
+      next if a[i] == b[i] && a[i + 1] == b[i + 1] && a[i + 2] == b[i + 2] && a[i + 3] == b[i + 3]
+      y = WIN_H - 1 - r
+      x0 = {x0, x}.min
+      x1 = {x1, x}.max
+      y0 = {y0, y}.min
+      y1 = {y1, y}.max
+    end
+  end
+  x1 < 0 ? nil : "#{x0}..#{x1} x #{y0}..#{y1}"
+end
+
 def non_background(a : Bytes) : Int32
   n = 0
   i = 0
@@ -1263,6 +1282,11 @@ REACH_PANES = [
   {0, 0, 379, 780}, {379, 0, 680, 780}, {1059, 0, 221, 780}, {0, 780, 1280, 20},
 ]
 
+# The window those panes tile: burl's 1280x800, not the bench's taller
+# render target. Below it there is no window, so nothing of a band may
+# show there in either arm (REACH-STITCH).
+REACH_WINDOW = {0, 0, 1280, 800}
+
 def irect(r : Raylib::Rectangle) : {Int32, Int32, Int32, Int32}
   x0 = r.x.floor.to_i
   y0 = r.y.floor.to_i
@@ -1299,12 +1323,21 @@ end
 
 # c9. Reach 64 drawn as one quad per edge, over everything: the beta's
 # order (REVIEW 1947 arm A), and the floor for what the bigger quads cost.
+# Clipped to the window, as burl's own window clips it: the footer rule's
+# band reaches 64 px below y 780, past the window's foot at 800, and the
+# bench's render target is 1024 tall. Unclipped, this arm painted rows
+# 800-831 there, which arm B (whose panes end at 800) rightly never
+# does, and the stitch check failed on that strip alone (REACH-STITCH,
+# plan 1857: 45188 bytes, all of them at x 0-1279, y 800-831).
 def chrome_reach_one_quad(font, rows, icon_rows, tex, frame : Float32)
   chrome_rows_text(font, rows)
   es = EDGE_SHADERS[0]
+  wx, wy, ww, wh = REACH_WINDOW
+  Raylib.begin_scissor_mode(wx, wy, ww, wh)
   EDGES.each do |e|
     reach_quad(es, tex, REACH_EDGES.includes?(e.name) ? reach_band(e) : e.band, frame)
   end
+  Raylib.end_scissor_mode
 end
 
 # c10. Reach 64 as burl draws it (arm B): the 3 px core where the edge is
@@ -1362,7 +1395,7 @@ CHROME_SPECS = [
   ChromeSpec.new("#{NE} shaders chained", NE + 2, ChromeArm.new { |f, r, ir, t, fr| chrome_distinct_chained(f, r, ir, t, fr) }),
   ChromeSpec.new("1 shader  animated, pinned clock", 2 * NE + 1, ChromeArm.new { |f, r, ir, t, fr| chrome_animated(f, r, ir, t, fr) }),
   ChromeSpec.new("#{NE} edge + #{CHROME_ROWS} icon shaders", 2 * NE + 2 * CHROME_ROWS + 1, ChromeArm.new { |f, r, ir, t, fr| chrome_everything(f, r, ir, t, fr) }),
-  ChromeSpec.new("reach 64, one quad (arm A)", 2 * NE + 1, ChromeArm.new { |f, r, ir, t, fr| chrome_reach_one_quad(f, r, ir, t, fr) }),
+  ChromeSpec.new("reach 64, one quad (arm A)", 2 * NE + 3, ChromeArm.new { |f, r, ir, t, fr| chrome_reach_one_quad(f, r, ir, t, fr) }),
   ChromeSpec.new("reach 64, per pane (arm B)", 2 * NE + 1 + 2 * 6, ChromeArm.new { |f, r, ir, t, fr| chrome_reach_per_pane(f, r, ir, t, fr) }),
 ]
 
@@ -1401,6 +1434,9 @@ chrome_claims.each do |(ai, ri, must_match, why)|
   puts "  %-36s %-4s %s" % [CHROME_SPECS[ai].name, ok ? "ok" : "FAIL",
                             d.zero? ? "identical to `#{CHROME_SPECS[ri].name}`" : "#{d} bytes differ from `#{CHROME_SPECS[ri].name}`"]
   puts "  %-36s      #{why}" % ""
+  if must_match && !ok
+    puts "  %-36s      they differ in #{differing_box(a, ri == 2 ? shared_ref : r)}" % ""
+  end
 end
 puts
 
