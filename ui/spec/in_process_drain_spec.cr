@@ -165,7 +165,7 @@ describe "a drain received on the app's own Database (plan 284)" do
   end
 
   # The refusal above stops in `check_source_file!`, before anything is
-  # written. This one gets further: `.read_source` commits the copy's
+  # written. This one gets further: `.read_file` commits the copy's
   # merkle objects on this handle's connection, and only then does
   # `.stamped_base` refuse, because the fork pin is gone here. A commit
   # happened, and the count must still not move -- it counts the merge's
@@ -183,7 +183,7 @@ describe "a drain received on the app's own Database (plan 284)" do
         db.import_from!(copy_path)
       end
 
-      # Setup control: the refusal came after `.read_source`'s commit, so
+      # Setup control: the refusal came after `.read_file`'s commit, so
       # this is the case the predicate has to tell apart from a merge.
       db.db.scalar("SELECT count(*) FROM objects").as(Int64).should be > objects
       db.drains_in_process.should eq(0)

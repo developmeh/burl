@@ -265,9 +265,9 @@ module Burl
     # body by its declared kind, which no hash covers, and checks each
     # child's kind by position (the break pass on 7c88b1e95, H2). Every
     # sent object must be one the root reaches, as only the root's closure
-    # is adopted from a file (`.scope_adoption!`). A child neither sent nor
+    # is adopted from a file (`.validate_file_objects!`). A child neither sent nor
     # held fails `check_object!` too, since it checks every edge's kind
-    # (`.refuse_missing_children!`'s work), which `ingest!` does not ask.
+    # (`.validate_file_objects!`'s edge check), which `ingest!` does not ask.
     def self.ingest_up!(db : Database, up : Up) : String
       validate_up!(db, up)
       pin = "#{UP_PIN_PREFIX}#{Random::Secure.hex(8)}"

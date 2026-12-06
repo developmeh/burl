@@ -4,54 +4,61 @@ require "./merkle_stored"
 
 module Burl
   # The file drain, reading the copy through its own `Database` (plan 2184
-  # STORE-1). Until STORE-1 a drain attached the copy's scratch to home as
+  # STORE-1). A drain used to attach the copy's scratch to home as
   # `theirs` and read its tables by name from home's connection, so every
   # change to the notebook format was a change to those reads too. Now the
-  # scratch is opened as a notebook of its own, which migrates it to this
-  # build's format, and read with the same code that reads home: its own
-  # rows through the readers `.source_rows` shares with the old drain, and
-  # its objects through `Merkle`'s store verbs (`merkle_stored.cr`). What
-  # comes out is the same `Source`, and everything after it is `.drain!`,
-  # as for a drain from objects.
+  # scratch is opened as a notebook of its own, after `.source_checks!`'s
+  # open has migrated it to this build's format, and read with the code
+  # that reads home: its rows through `.source_rows`' readers on its own
+  # connection, and its objects through `Merkle`'s store verbs
+  # (`merkle_stored.cr`). What comes out is a `Source`, and everything
+  # after it is `.drain!`, as for a drain from objects.
   #
-  # Every check the old drain made is made here, in its order and with its
-  # sentences: the file's own (`.source_checks!`), the lineage
-  # (`.file_claims`, `.source_claims`'s gates), the ordinals, and the
-  # objects home lacks (`.validate_file_objects!`, `.validate_adoption!`'s
-  # four). `drain_by_verbs_spec.cr` drains every example both ways.
+  # STORE-1 kept the attaching drain beside this one and drained every
+  # example of `drain_by_verbs_spec.cr` both ways, and nine real copies,
+  # with no difference (plan 2184, note 2235). STORE-1b deleted it; the
+  # spec now holds this drain to a baseline recorded while both ran.
   module Import
-    # The drain that attaches the copy, kept until STORE-1b with no
-    # production caller, for `drain_by_verbs_spec.cr` to drain beside the
-    # one that replaced it.
-    module Attached
-      def self.apply!(db : Database, source_path : String,
-                      device : String = DeviceId.current, origin : String? = nil,
-                      from_network : Bool = false) : Result
-        Import.apply!(db, source_path, device, origin, from_network, attached: true)
-      end
-
-      def self.report(home : Database, source_path : String,
-                      device : String = DeviceId.current) : Report
-        Import.report(home, source_path, device, attached: true)
-      end
-    end
-
-    # `.prepare` for a copy read through its own `Database`: the copy taken
-    # at rest, judged as a file, opened, its lineage proven, its objects
-    # checked and adopted, its rows read. The open copy travels in the
-    # result, for the drain's attachment bytes (`TheirsStore`), and
-    # `.release` closes it.
+    # The copy taken at rest, judged as a file, opened, its lineage proven,
+    # its objects checked and adopted, its rows read. `db` is home for
+    # `.apply!` and a mirror of it for `.report`, which is why every gate
+    # here asks the database and none of them asks the path.
+    #
+    # The open copy travels in the result, for the drain's attachment
+    # bytes (`TheirsStore`), and `.release` closes it and deletes the
+    # scratch, on every path.
+    #
+    # ## No decision reads `PRAGMA user_version` (#388)
+    #
+    # This was the last place a schema decision was made off the header
+    # integer, which is the shape ADR-0025's 2026-09-06 amendment forbids
+    # for *any* decision about a file's schema. Both halves failed, in
+    # opposite directions, on files ADR-0025's own context table names as
+    # real: **the refusal fired on a file that was not ahead** (a copy
+    # stamped above `CURRENT_VERSION` by a branch whose schema
+    # `Migrate.run`'s probes had already brought current), **and the
+    # migrate was skipped on a file that was behind** (stamped above it
+    # but genuinely missing steps, then adopted with whatever schema it
+    # had: #160/#162's silent skip).
+    #
+    # So `.source_checks!` opens the scratch unconditionally and lets
+    # `Migrate.run`'s probes decide, then asks the schema, not the number.
+    # The order is `Database.open`'s own: `Migrate.run` first,
+    # `SchemaKnowledge.remember!` after. So what it reads back is the
+    # schema *after* the probes have repaired everything they know how to
+    # repair, and anything still extra is structure this build has never
+    # seen. Missing is `Migrate`'s business, extra is this one's.
     private def self.prepare_file(db : Database, source_path : String, from_network : Bool = false) : Prepared
       scratch = PrivateTemp.create("burl-import", ".burl")
       theirs = nil.as(Database?)
       begin
         copy_source_at_rest(source_path, scratch)
         source_checks!(scratch, from_network)
-        # Read-only, as attaching it was: `.source_checks!`'s open has
-        # migrated it already, and nothing here may change it after. A
-        # writing open would not leave it as that open did: one finding no
-        # live root writes one, where the sweep had dropped it
-        # (`import_validation_spec.cr`, the block relabelled as settings).
+        # Read-only: `.source_checks!`'s open has migrated it already, and
+        # nothing here may change it after. A writing open would not leave
+        # it as that open did: one finding no live root writes one, where
+        # the sweep had dropped it (`import_validation_spec.cr`, the block
+        # relabelled as settings).
         opened = Database.open_reader(scratch, read_only: true)
         theirs = opened
         source = read_file(db, opened)
@@ -59,9 +66,19 @@ module Burl
           if copy_id = source.copy_id
             stamped_base(db, source_path, source, copy_id)
           else
+            # Discovered in `.file_claims`, before adoption and from root
+            # hashes alone. Nothing else is asked of it here: the stamped
+            # gates are all *about* the stamp, and there is no weaker
+            # version of them a shared root has not already answered.
             source.discovered_base.not_nil!
           end
-        # One sentence for both branches, as `.prepare` says it (#453).
+        # One sentence for both branches, on Paul's own correction (#453):
+        # which import consumed a stamped copy and when, or that no tree is
+        # shared, read to a person as two flavors of one outcome, and the
+        # flavor is engine business a click on Import never asked about.
+        # `nothing_to_do` is not a refusal: the import ran and correctly
+        # found nothing to move, and the UI draws it as a success
+        # (`App#preview_copy!`).
         detail = source.theirs_root == base ? "import successful, no changes" : nil
         Prepared.new(source, base, detail, scratch, TheirsStore.new(opened), theirs: opened)
       rescue ex
@@ -71,16 +88,27 @@ module Burl
       end
     end
 
-    # `.read_source`, over two connections: home's and the copy's own.
+    # The copy's lineage proven, its objects checked and adopted, its rows
+    # read: on two connections, home's (`conn`) and the copy's own
+    # (`tconn`).
     private def self.read_file(db : Database, theirs : Database) : Source
       db.db.using_connection do |conn|
         theirs.db.using_connection do |tconn|
           claims = file_claims(conn, tconn)
           refuse_bad_ordinals!(tconn, "main") # rule:fileordinals
 
-          # `WriteTransaction.open`'s refusals, before the first write on
-          # home's connection, as `.read_source` asks them (plan 285,
-          # UNKNOWNSCHEMA).
+          # `WriteTransaction.open`'s refusals, asked by hand before the
+          # first write on home's connection (plan 285, UNKNOWNSCHEMA):
+          # `.adopt_file!`'s `BEGIN IMMEDIATE`. On a replaced or moved-away
+          # home, `Replacement`'s commit hook refuses its commit as a bare
+          # `constraint failed` (`drain_write_guard_spec.cr` caught it).
+          #
+          # On a drain `db` is home. On a dry run (`report`) it is a
+          # temporary copy of home, which carries home's schema and live
+          # tree, so a preview of an import that would be refused is
+          # refused too. The copy carries no pool state: a held, replaced
+          # or moved-away home still previews, and the drain itself
+          # refuses those.
           WriteTransaction.refuse_unwritable!(db.db)
           home = Merkle.new(conn)
           store = Merkle.new(tconn)
@@ -92,13 +120,103 @@ module Burl
       end
     end
 
-    # `.source_claims` with theirs' rows read off the copy's connection,
-    # `tconn`, and home's off `conn`. Its comments carry the argument for
-    # each gate; this asks the same questions in the same order.
+    # What theirs claims, read off the copy's connection, `tconn`, against
+    # home's rows on `conn`, before a byte is adopted: the lineage home
+    # published, theirs' live root, the base discovered when there is no
+    # lineage, and theirs' fork pin.
+    #
+    # **Lineage before adoption, and the order is the whole point.**
+    #
+    # `.stamped_base` asks the stamped half of this question again and
+    # raises the same refusal, so as a *gate* that half is redundant. What
+    # it is not redundant about is when it runs. The adoption copies
+    # objects out of the source into this store, and until this check ran
+    # first, a `.burl` that is a published copy of somebody *else's*
+    # database would clear the `is_copy` gate, have its notes adopted, and
+    # only then be refused for having no common root, leaving another
+    # database's note text inside this one.
+    #
+    # It is collectable (nothing roots it, so `garbage_count` reports it
+    # and `#gc!` frees it), which is what makes this hygiene rather than a
+    # leak. But collectable is not gone: until somebody compacts, those
+    # bytes are in the file and they travel with the next
+    # `publish_copy_to` or export. **A refusal must not be a write.**
+    #
+    # #195 widened what counts as proof and did not move it: the discovery
+    # here reads theirs' root hashes and nothing else (no note, no block,
+    # no body), and it still runs before a byte is adopted.
+    # `burl_merge_report` is the surface that depends on that, and
+    # `import_spec.cr` asserts it by counting objects *and* grepping for
+    # the stranger's text.
+    #
+    # ## Which lineage, out of everything theirs claims (#218, #219)
+    #
+    # `published_copies` carries two different facts under one primary
+    # key: `is_copy = 0` is "I published this copy", `is_copy = 1` is "I
+    # *am* this copy". A `.burl` copy is a `VACUUM INTO` of its source and
+    # `Database.mark_as_copy` flips only the newly-minted id, so a copy
+    # inherits every `is_copy = 1` row its source already carried. A
+    # generation-2 copy therefore claims two lineages, its grandparent's
+    # and its parent's, and **both claims are true**.
+    #
+    # The question is home's (*which of the lineages you claim did I
+    # publish*), and the answer is the join: theirs' `is_copy = 1` rows
+    # against **home's `is_copy = 0`** ones. Scoping that second half is
+    # #219. A row home holds at `is_copy = 1` is the record of home being
+    # somebody else's copy; it is not home's to drain against, and
+    # resolving it here made a sibling's drain advance home's own
+    # `fork:<copy_id>` pin and stamp `consumed_root` on home's own
+    # copy-side row, severing home from the database that published *it*.
+    #
+    # The newest by home's `COALESCE(consumed_at, created_at)`, then by id,
+    # is totality, not policy. At most one claim can ever match: a file's
+    # `is_copy = 1` set is one id per generation of its own copy chain, so
+    # two of them being ids *home* minted would put home on two branches at
+    # once. It keys on home's clock because that is the clock beside the
+    # state that becomes the base (`consumed_root || fork_root`, see
+    # `.stamped_base`), the same reason `.discover_base` orders on home's
+    # `created_at`. There is no ancestry to order by instead:
+    # `merkle_roots` is a set of named trees with no parent links.
+    #
+    # ## Which *file*, once the lineage is settled (#224)
+    #
+    # The join answers a question about lineages. It does not answer the
+    # one the stamped fast path rests on, which is about a **file**: is
+    # this the copy home published, or merely a file that inherited that
+    # copy's row? Every descendant of the copy carries the row, the
+    # `fork:<copy_id>` pin, and after a drain the `consumed_root` home
+    # wrote back, so **home cannot prove which file it published**. Two
+    # byte-identical `.burl` files are the same file, and `cp` makes two of
+    # them.
+    #
+    # What home *can* prove is which trees a file holds, and that is
+    # enough, because the stamp only ever mattered as a claim about trees.
+    # So the fast path keeps two gates, one per claim the stamp makes, and
+    # failing either is not a refusal: it drops `copy_id` and the drain
+    # becomes a discovery, the mechanism #195 built for a file home did
+    # not stamp. A `cp` sibling has to keep draining (#195); what must stop
+    # is what it does to home's bookkeeping on the way past.
+    #
+    # **Gate one: theirs must not be provably a descendant of the copy.**
+    # Only a copy-out mints a `published_copies` row, and
+    # `Database.mark_as_copy` flips exactly the newly-minted id to
+    # `is_copy = 1`. So a file claiming to be the copy in a lineage home
+    # holds no row for at all was written by a copy-out *downstream* of
+    # home: a grandchild, not the child. Home's rows count whatever their
+    # `is_copy`, since the real copy of a home that is itself somebody's
+    # copy carries home's own `is_copy = 1` rows and must not trip this.
+    # True is proof; false is not, since `cp` mints nothing.
+    #
+    # **Gate two: theirs must *name* the tree home recorded as this
+    # lineage's base.** This is `.discover_base`'s test with a single
+    # candidate, and sound for the same reason: a tree both files name is
+    # a tree both files held. Since #218 a lineage is a *set* of files, so
+    # a root one of them drained from is not a root the others ever held,
+    # and using it as their base reads everything the first one
+    # contributed as a theirs-side deletion and reverts it, silently. That
+    # is #224. Named and not merely present in `objects`: a store holds a
+    # root for every state it passed *through*.
     private def self.file_claims(conn : DB::Connection, tconn : DB::Connection) : Claims
-      # The lineage: theirs' `is_copy = 1` claims joined against home's
-      # `is_copy = 0` rows, newest by home's clock, then by id (#218,
-      # #219).
       claims = tconn.query_all("SELECT copy_id, fork_root FROM published_copies WHERE is_copy = 1",
         as: {String, Bytes})
       joined = claims.compact_map do |(id, root)|
@@ -116,9 +234,6 @@ module Burl
       theirs_root = rows.find { |row| row[0] == "live" }.try(&.[1]) ||
                     raise Refused.new("the source has no live merkle root to drain")
 
-      # The two gates on a stamp (#224): theirs is not provably a
-      # descendant of the copy, and names the tree home recorded as this
-      # lineage's base.
       if id = copy_id
         recorded = recorded_base(conn, id)
         descendant = claims.any? do |(claim, _)|
@@ -130,22 +245,65 @@ module Burl
         end
       end
 
+      # No lineage home published, so the roots have to answer instead: a
+      # copy of a stranger's database, a copy of a copy whose only claims
+      # are lineages somebody else published, and bytes copied with `cp`
+      # are all judged the same way, as is a file carrying a lineage home
+      # *did* publish that cannot stand where home recorded it (#224).
+      # Since #195 that is the general mechanism, not a last resort.
       discovered = copy_id ? nil : discover_base(conn, theirs_root, rows.map { |(name, hash, at, _)| {name, hash, at} })
       pin = copy_id.try { |lineage| rows.find { |row| row[0] == "fork:#{lineage}" }.try(&.[1]) }
 
-      # ADR-0055: an unreadable `skipped_attachments` record refuses here,
-      # before anything is adopted.
+      # ADR-0055: an unreadable `skipped_attachments` record refuses the
+      # drain here, before anything is adopted (burl-coordinator,
+      # 2026-11-04).
       Import.recorded_skips(conn, "main", "")
       Import.recorded_skips(tconn, "main", "", theirs: true)
       Claims.new(copy_id, claimed, theirs_root, discovered, pin)
     end
 
-    # `.validate_adoption!`'s four checks over the copy's store and home's:
-    # the scope (theirs' live tree minus what home holds), every edge of a
-    # scoped object naming an object one of the two holds, every object
-    # the copy holds and home lacks well formed, and no note named twice.
-    # Returns the scope it checked, for `.adopt_file!`.
-    private def self.validate_file_objects!(home : Merkle, store : Merkle, theirs_root : String) : Set(Bytes)
+    # Everything the adoption would write, checked before it writes any of
+    # it (#432). Raises `Refused`, naming the first thing wrong; nothing is
+    # written either way. Returns the scope it checked, for `.adopt_file!`.
+    #
+    # **The scope is only the tree being drained** (plan 247,
+    # FORKCLOSURE): the objects theirs' live root reaches
+    # (`Merkle#closure`) that home lacks, not every object theirs holds. A
+    # drain copies none of theirs' `merkle_roots` into home, so an object
+    # only theirs' checkpoints, history or garbage reach would be
+    # unreachable at home the moment it landed. Adopting the whole store
+    # did exactly that: one phone drain after a compaction brought back
+    # 911,521 edge rows, every one unreachable (measured on a copy of
+    # burl.burl, 2026-11-27). The base is in home already, and a queued
+    # conflict's theirs side is in this tree. On a drain the scope is what
+    # the copy wrote since the two last met: 50 objects of 192,642 in plan
+    # 1509's measurement.
+    #
+    # Adoption never overwrites a row home holds, so what lands is exactly
+    # the objects home does not hold. Each one's hash must be the digest of
+    # its body and edges, and its kind's parser must read it whole
+    # (`Merkle.check_object!`). Every reader after this looks objects up
+    # by hash and trusts what comes back, and `Merkle::Diff.between_roots`
+    # decides the whole merge that way, so the key is checked here or
+    # nowhere. Each edge one names must be an object one of the two files
+    # holds. A list stored as a delta is resolved first
+    # (`Merkle#resolved`), so the digest is over the list the object
+    # hashes over, and a delta that breaks a writer's rule is refused as
+    # damage before it is read.
+    #
+    # Edges under an object home holds are never compared with home's: two
+    # files can store one hash in different forms, a full list in one and
+    # a delta in the other (ADR-0063). Instead home never takes the
+    # source's rows for an object home holds, which `.adopt_file!` makes
+    # true under the write lock, and `.file_object` reads home's rows for
+    # such an object.
+    #
+    # Then the tree being drained must name each note once
+    # (`.refuse_file_twice_named!`).
+    #
+    # Public for the specs that drive the scope and the adoption apart
+    # (`import_adoption_scope_spec.cr`, `import_delta_forms_spec.cr`).
+    def self.validate_file_objects!(home : Merkle, store : Merkle, theirs_root : String) : Set(Bytes)
       scope = store.closure(theirs_root).reject { |hash| home.holds?(hash) }.to_set
       scope.each do |hash|
         stored = store.stored(hash) || next
@@ -160,10 +318,14 @@ module Burl
       scope
     end
 
-    # `.check_new_objects!`: every object the copy holds and home lacks,
-    # in hash order, its edges numbered from 0 and each child's kind
-    # home's when home holds it. A delta is checked after the stream, from
-    # its resolved list.
+    # Every object the copy holds and home lacks, one at a time in hash
+    # order, its edges beside it in `seq` order, so memory holds one
+    # object rather than the copy's whole store. A child's kind is home's
+    # when home holds it: adoption keeps home's row, and the source's row
+    # for that hash is never checked. A list stored as a delta starts with
+    # its base row (`seq = -1`); its rows are not its list, so it is set
+    # aside and checked after the stream, from its resolved list
+    # (`.check_file_one!`).
     private def self.check_file_objects!(home : Merkle, store : Merkle) : Nil
       deltas = [] of Bytes
       store.each_stored do |object|
@@ -186,7 +348,9 @@ module Burl
       deltas.each { |hash| check_file_one!(home, store, hash) }
     end
 
-    # `.check_one!` for the copy's store.
+    # One object the copy holds and home lacks, checked as
+    # `.check_file_objects!` checks each: its list resolved from the copy,
+    # each child's kind home's when home holds it.
     private def self.check_file_one!(home : Merkle, store : Merkle, hash : Bytes) : Nil
       object = store.stored(hash) || damaged!("its tree names #{Merkle.hex(hash)}, which neither file holds")
       list = begin
@@ -198,9 +362,23 @@ module Burl
       check_adopted!({Merkle.hex(hash), object.kind, object.size, object.body}, list.map { |b| Merkle.hex(b) }, kinds)
     end
 
-    # `.refuse_twice_named_notes!`, reading each object as the drain will
-    # see it after adoption: home's when home holds it, the copy's
-    # otherwise.
+    # A copy's tree that names one note twice (at the top and under another
+    # note, say) with every object valid on its own. burl's writer never
+    # makes one; a damaged or forged upload can. Before this (plan 280,
+    # lane-twicenamed) such a copy drained with no error and no conflict:
+    # `Merkle::Diff` paired the first placement it met and dropped the
+    # other, so which one survived was a property of the walk (measured on
+    # 0bb3d6fe). Refused here, before adoption, naming the note by title
+    # and stable id, since a copy's note ids are not home's.
+    #
+    # It walks the whole tree, because a note can be named twice by a new
+    # object and a held one, reading each object as the drain will see it
+    # after adoption: home's when home holds it, the copy's otherwise. Run
+    # after the per-object checks, so every object it parses is either
+    # checked or home's own. A home object that does not parse is named as
+    # `Merkle#note_object` names it (`Merkle::UnreadableNote`), because
+    # this walk meets it before `Merkle::Diff` does (burl-support's break
+    # pass).
     private def self.refuse_file_twice_named!(home : Merkle, store : Merkle, theirs_root : String) : Nil
       body, edges = file_object(home, store, theirs_root)
       queue = Merkle.parse_root_object(body, edges).children
@@ -219,7 +397,9 @@ module Burl
       end
     end
 
-    # `.source_object` for two stores.
+    # An object's body and list as the drain will see them after
+    # adoption: home's when home holds it, since adoption keeps home's row,
+    # and the copy's otherwise.
     private def self.file_object(home : Merkle, store : Merkle, hash : String) : {String, Array(String)}
       key = Merkle.bin(hash)
       {home, store}.each do |side|
@@ -234,12 +414,31 @@ module Burl
       damaged!("its tree names #{hash}, which neither file holds")
     end
 
-    # `.adopt!` for two stores: in one `BEGIN IMMEDIATE` on home's
-    # connection, the scope found again under the write lock, less what
-    # home holds now, what is new to it checked, then every object's row
-    # and after them their edge rows, as the copy stored them.
-    private def self.adopt_file!(conn : DB::Connection, home : Merkle, store : Merkle,
-                                 theirs_root : String, checked : Set(Bytes)) : Nil
+    # Copies the scope into home in one `BEGIN IMMEDIATE`: every object's
+    # row, then their edge rows, as the copy stored them, so
+    # `object_edges.parent_hash`'s foreign key always has its target.
+    # Content-addressed, so `OR IGNORE` is exact.
+    #
+    # **The scope is found again first, under the write lock.** It was
+    # found before the checks, seconds earlier on a large store, and
+    # nothing serializes a drain against another process's `Merkle#gc!` or
+    # `#squash_note!` but SQLite's own lock. An object home held then,
+    # unreachable, can be collected in between, and the copy's tree may
+    # name it (a note edited back to old text). The scope has to see that
+    # home no longer holds it, or the merged tree names an object home
+    # lacks (burl-support2, read off source).
+    #
+    # **Every hash home holds now leaves the scope.** Home may have stored
+    # one in the gap, and its form can differ from the copy's: a full list
+    # at home, a delta in the copy (ADR-0063). Copying the copy's rows
+    # beside home's would leave home's object reading as a broken delta.
+    #
+    # **And what the scope gained is checked here** (`checked` is the
+    # scope `.validate_file_objects!` saw). Home held those objects during
+    # the checks, so they were never checked, and home's collection removed
+    # them since. They are checked the same way, inside the lock.
+    def self.adopt_file!(conn : DB::Connection, home : Merkle, store : Merkle,
+                         theirs_root : String, checked : Set(Bytes)) : Nil
       conn.exec "BEGIN IMMEDIATE"
       begin
         scope = store.closure(theirs_root).reject { |hash| home.holds?(hash) }

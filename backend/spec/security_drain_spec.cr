@@ -177,7 +177,7 @@ module Burl::Import
     SDR_MODES["scratch"] = File.info(scratch).permissions.value & 0o777
   end
 
-  private def self.report_on(mirror : Burl::Database, source_path : String, device : String, attached : Bool) : Report
+  private def self.report_on(mirror : Burl::Database, source_path : String, device : String) : Report
     SDR_MODES["mirror"] = File.info(mirror.path).permissions.value & 0o777
     previous_def
   end

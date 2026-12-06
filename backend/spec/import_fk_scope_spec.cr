@@ -1,6 +1,6 @@
 require "./spec_helper"
 
-# The source's foreign-key check before a drain (`Import.read_source`,
+# The source's foreign-key check before a drain (`Import.read_file`,
 # rule:importfk) leaves out `object_edges` and `edge_copies`, as
 # burl-coordinator ruled on 2026-11-28. The drain reads those rows only
 # inside the adoption scope, where other checks cover them, and checking
@@ -128,7 +128,7 @@ describe "Burl::Import's foreign-key check, scoped (rule:importfk)" do
   end
 
   # Predicted: inside the scope, an edge to a child neither file holds is
-  # refused by `.refuse_missing_children!`, before `.check_new_objects!`
+  # refused by `.validate_file_objects!`'s edge check, before `.check_file_objects!`
   # runs. The planted block is new in the copy, so deleting it leaves
   # Planted's edge to it dangling.
   it "refuses an edge inside the scope to a child neither file holds, by refuse_missing_children!" do

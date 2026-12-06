@@ -47,14 +47,18 @@ private def idf_live_root(path : String) : String
   end
 end
 
-private def idf_attached(home : Burl::Database, copy_path : String, & : DB::Connection ->) : Nil
-  home.db.using_connection do |conn|
-    conn.exec "ATTACH DATABASE ? AS theirs", copy_path
-    begin
-      yield conn
-    ensure
-      conn.exec "DETACH DATABASE theirs"
+# Home's connection and store, and the copy's store, opened read-only as
+# the drain opens it (`Import.prepare_file`).
+private def idf_stores(home : Burl::Database, copy_path : String, & : DB::Connection, Burl::Merkle, Burl::Merkle ->) : Nil
+  copy = Burl::Database.open_reader(copy_path, read_only: true)
+  begin
+    home.db.using_connection do |conn|
+      copy.db.using_connection do |tconn|
+        yield conn, Burl::Merkle.new(conn), Burl::Merkle.new(tconn)
+      end
     end
+  ensure
+    copy.close
   end
 end
 
@@ -83,16 +87,18 @@ describe "Burl::Import across list forms (ADR-0063)" do
   it "never lays the source's delta rows over a full list home stored after the checks" do
     idf_with_delta_copy do |home, copy_path, delta|
       root = idf_live_root(copy_path)
-      idf_attached(home, copy_path) do |conn|
-        Burl::Import.scope_adoption!(conn, root)
+      idf_stores(home, copy_path) do |conn, home_store, store|
+        checked = Burl::Import.validate_file_objects!(home_store, store, root)
         # The fixture fired: the delta is in the scope the checks saw.
-        conn.scalar("SELECT count(*) FROM temp.burl_adopt WHERE hash = ?", delta).as(Int64).should eq(1)
-        list = Burl::EdgeLists.resolve(conn, delta, "theirs")
-        conn.exec "INSERT INTO main.objects (hash, kind, size, body) SELECT hash, kind, size, body FROM theirs.objects WHERE hash = ?", delta
+        checked.includes?(delta).should be_true
+        list = store.resolved(delta)
+        stored = store.stored(delta).not_nil!
+        conn.exec "INSERT INTO main.objects (hash, kind, size, body) VALUES (?, ?, ?, ?)",
+          delta, stored.kind, stored.size, stored.body
         list.each_with_index do |child, i|
           conn.exec "INSERT INTO main.object_edges (parent_hash, seq, child_hash) VALUES (?, ?, ?)", delta, i.to_i64, child
         end
-        Burl::Import.adopt!(conn, root)
+        Burl::Import.adopt_file!(conn, home_store, store, root, checked)
         idf_base_rows(conn, delta).should eq(0)
         Burl::EdgeLists.resolve(conn, delta).should eq(list)
       end
@@ -113,14 +119,14 @@ describe "Burl::Import across list forms (ADR-0063)" do
         raw.exec "UPDATE object_edges SET seq = 1 WHERE parent_hash = ? AND seq = 9", beta
       end
       root = idf_live_root(copy_path)
-      idf_attached(home, copy_path) do |conn|
-        Burl::Import.scope_adoption!(conn, root)
-        conn.scalar("SELECT count(*) FROM temp.burl_adopt WHERE hash = ?", beta).as(Int64).should eq(0)
+      idf_stores(home, copy_path) do |conn, home_store, store|
+        checked = Burl::Import.validate_file_objects!(home_store, store, root)
+        checked.includes?(beta).should be_false
         conn.exec "PRAGMA foreign_keys = OFF"
         conn.exec "DELETE FROM main.object_edges WHERE parent_hash = ?", beta
         conn.exec "DELETE FROM main.objects WHERE hash = ?", beta
         conn.exec "PRAGMA foreign_keys = ON"
-        expect_raises(Burl::Import::Refused, /damaged/) { Burl::Import.adopt!(conn, root) }
+        expect_raises(Burl::Import::Refused, /damaged/) { Burl::Import.adopt_file!(conn, home_store, store, root, checked) }
         conn.scalar("SELECT count(*) FROM main.objects WHERE hash = ?", beta).as(Int64).should eq(0)
       end
     end

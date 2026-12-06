@@ -17,19 +17,24 @@ module Burl
     # stop where another store holds an object: the caller asks that per
     # hash, because the answer can change between asking and adopting.
     #
-    # `CROSS JOIN` fixes the join order, as `Import::ADOPT_SCOPE_SQL`'s
-    # does: without statistics the planner would probe the tree once per
-    # edge row in the store.
+    # **Every join starts from the tree, by `CROSS JOIN`.** SQLite treats
+    # `CROSS JOIN` as a fixed join order, and without one the planner,
+    # which has no statistics here (burl never runs `ANALYZE`), can put
+    # `object_edges` outside and probe the tree once per edge: a scan of
+    # every edge in the store, 2.37 s on 3,063,306 edges against 0.003 s
+    # (plan 1509). `import_adoption_scope_spec.cr` asks the plan.
     def closure(root : String) : Array(Bytes)
-      @db.query_all(<<-SQL, Merkle.bin(root), as: Bytes)
-        WITH RECURSIVE tree(hash) AS (
-            SELECT :root
-            UNION
-            SELECT e.child_hash FROM tree t CROSS JOIN object_edges e ON e.parent_hash = t.hash
-        )
-        SELECT o.hash FROM tree t CROSS JOIN objects o ON o.hash = t.hash
-        SQL
+      @db.query_all(CLOSURE_SQL, Merkle.bin(root), as: Bytes)
     end
+
+    CLOSURE_SQL = <<-SQL
+      WITH RECURSIVE tree(hash) AS (
+          SELECT :root
+          UNION
+          SELECT e.child_hash FROM tree t CROSS JOIN object_edges e ON e.parent_hash = t.hash
+      )
+      SELECT o.hash FROM tree t CROSS JOIN objects o ON o.hash = t.hash
+      SQL
 
     # Whether this store holds the object `hash`.
     def holds?(hash : Bytes) : Bool

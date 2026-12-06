@@ -465,7 +465,7 @@ describe Burl::Import do
     # #359, a third bug from the same gap #192 only half-closed:
     # `SCALAR_FIELDS` and `field_of` both learned `"extension"`, but
     # theirs-side note *creation* never reads through either of those --
-    # it takes a `TheirNote`, built straight off `read_source`'s own
+    # it takes a `TheirNote`, built straight off `read_file`'s own
     # `SELECT` over `theirs.notes` and a record type it fills in by hand,
     # neither of which ever named the column. A note theirs created from
     # nothing therefore lands with every other scalar field carried
@@ -691,7 +691,7 @@ describe Burl::Import do
         end
 
         # **The copy's objects DID land, and that is stated rather than
-        # asserted away.** `Import.read_source` adopts theirs' store
+        # asserted away.** `Import.read_file` adopts theirs' store
         # before `.prepare` reaches the fork pin, so a same-lineage copy
         # refused here has already been copied in -- unlike the foreign
         # lineage two examples down, which is refused before adoption
@@ -755,7 +755,7 @@ describe Burl::Import do
       end
     end
 
-    # The same property for the dry run, which reaches `#read_source`
+    # The same property for the dry run, which reaches `.read_file`
     # through a different door (a `VACUUM INTO` mirror of home).
     #
     # It has an extra reason to care. `burl_merge_report` hands this verb

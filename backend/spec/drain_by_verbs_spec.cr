@@ -1,54 +1,25 @@
 require "./spec_helper"
 require "./support/drain_canon"
 
-# Plan 2184 STORE-1: the file drain reads a copy through the store's own
-# verbs (`Import.prepare_file`), not by attaching it to home. Every
-# example drains one copy twice, into two snapshots of one home: once by
-# the drain that attaches the copy (`Import::Attached.apply!`, kept
-# until STORE-1b with no production caller) and once by `Import.apply!`.
-# The two must agree on the outcome, the live tree and every row of every
-# table, but for the columns a drain stamps with a clock or a fresh id.
-# Helpers are prefixed `dbv_`, since every backend spec shares one binary.
+# Plan 2184 STORE-1: the file drain reads a copy through its own
+# `Database` and the store's verbs (`Import.prepare_file`), not by
+# attaching it to home. Through STORE-1 every example here drained one
+# copy both ways, by the drain that attached the copy and by this one,
+# and the two agreed on the outcome, the live tree and every row. STORE-1b
+# deleted the attaching drain; what this drain left in each example was
+# recorded first, while both still ran, and each example is now held to
+# that record (`fixtures/drain_by_verbs_baseline.txt`, whose header says
+# what the record can and cannot see). Helpers are prefixed `dbv_`,
+# since every backend spec shares one binary.
 
 private DBV_DEVICE = "drain-by-verbs-device"
 
-# A column a drain fills from a clock or a random id, so two drains of
-# the same inputs never agree on it.
-private DBV_VOLATILE = /(^|_)at$|^import_id$|^mtime$/
-
-# An import id inside a root's name or reason: `history:<id>` and
-# `import:<id>:consumed` name the drain's history snapshot and its
-# consumed record, and `import <id>` is the snapshot's reason.
-private DBV_IMPORT_ID = /(history:|import:|import )[0-9a-f]{32}/
-
-# SQLite's SQLITE_LIMIT_ATTACHED, which the red example sets to 0.
+# SQLite's SQLITE_LIMIT_ATTACHED, which the first example sets to 0.
 lib LibSQLite3
   fun limit = sqlite3_limit(db : SQLite3, id : Int32, value : Int32) : Int32
 end
 
 private DBV_LIMIT_ATTACHED = 7
-
-# Every table's rows as text, sorted, without the volatile columns.
-private def dbv_tables(db : Burl::Database) : Hash(String, Array(String))
-  out = {} of String => Array(String)
-  db.db.query_all("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
-    as: String).each do |table|
-    columns = db.db.query_all("SELECT name FROM pragma_table_info(?) ORDER BY cid", table, as: String)
-      .reject(&.matches?(DBV_VOLATILE))
-    next if columns.empty?
-    rows = [] of String
-    db.db.query("SELECT #{columns.map { |c| %("#{c}") }.join(", ")} FROM \"#{table}\"") do |rs|
-      rs.each do
-        row = columns.map { (v = rs.read).is_a?(Bytes) ? v.hexstring : v.to_s }.join("|")
-        # A root a drain names after its import id, and the reason that
-        # cites it.
-        rows << row.gsub(DBV_IMPORT_ID, "\\1<import>")
-      end
-    end
-    out[table] = rows.sort!
-  end
-  out
-end
 
 # A drain's outcome as text: its result but for the import id, or what
 # it raised.
@@ -62,59 +33,30 @@ rescue ex
   "raised #{ex.class}: #{ex.message}"
 end
 
-# Drains `copy_path` into two snapshots of `home`, once each way, and
-# requires the same outcome, tree and rows; yields the drain by verbs
-# and its outcome for the example's own checks. Each way drains a copy of
-# its own, since a drain stamps the copy it read (`record_consumption_on_copy`).
-# `times` drains it that many times each way, as a second drain of a
-# consumed copy must agree too.
-private def dbv_both_ways(key : String, home : Burl::Database, copy_path : String, times : Int32 = 1,
-                          & : Burl::Database, String ->) : Nil
-  with_scratch_path do |attached_path|
-    with_scratch_path do |verbs_path|
-      with_scratch_path do |attached_copy|
-        with_scratch_path do |verbs_copy|
-          File.copy(copy_path, attached_copy)
-          File.copy(copy_path, verbs_copy)
-          home.save
-          home.publish_snapshot_to(attached_path)
-          home.publish_snapshot_to(verbs_path)
-          attached = Burl::Database.open(attached_path)
-          verbs = Burl::Database.open(verbs_path)
-          begin
-            dbv_compare(key, attached, verbs, attached_copy, verbs_copy, times) { |db, outcome| yield db, outcome }
-          ensure
-            attached.close
-            verbs.close
-          end
+# Drains a copy of `copy_path` into a snapshot of `home` `times` times,
+# as the baseline was recorded, and holds what it left to the record
+# under `key`; yields the drained snapshot and the last outcome for the
+# example's own checks. The copy is copied, since a drain stamps the copy
+# it read (`record_consumption_on_copy`).
+private def dbv_drain(key : String, home : Burl::Database, copy_path : String, times : Int32 = 1,
+                      & : Burl::Database, String ->) : Nil
+  with_scratch_path do |snapshot_path|
+    with_scratch_path do |copy|
+      File.copy(copy_path, copy)
+      home.save
+      home.publish_snapshot_to(snapshot_path)
+      drained = Burl::Database.open(snapshot_path)
+      begin
+        outcomes = Array(String).new(times) do
+          dbv_outcome { Burl::Import.apply!(drained, copy, device: DBV_DEVICE, origin: "copy") }
         end
+        dbv_baseline(key, drained, copy, outcomes)
+        yield drained, outcomes.last
+      ensure
+        drained.close
       end
     end
   end
-end
-
-private def dbv_compare(key : String, attached : Burl::Database, verbs : Burl::Database, attached_copy : String,
-                        verbs_copy : String, times : Int32, & : Burl::Database, String ->) : Nil
-  old_outcome = ""
-  new_outcome = ""
-  outcomes = [] of String
-  times.times do
-    old_outcome = dbv_outcome { Burl::Import::Attached.apply!(attached, attached_copy, device: DBV_DEVICE, origin: "copy") }
-    new_outcome = dbv_outcome { Burl::Import.apply!(verbs, verbs_copy, device: DBV_DEVICE, origin: "copy") }
-    new_outcome.should eq(old_outcome)
-    outcomes << new_outcome
-  end
-  dbv_baseline(key, verbs, verbs_copy, outcomes)
-  attached.save
-  verbs.save
-  verbs.merkle.root_hash.should eq(attached.merkle.root_hash)
-  theirs = dbv_tables(attached)
-  mine = dbv_tables(verbs)
-  mine.keys.should eq(theirs.keys)
-  theirs.each { |table, rows| {table, mine[table]}.should eq({table, rows}) }
-  # The copies each drain stamped, too.
-  dbv_tables_of(verbs_copy).should eq(dbv_tables_of(attached_copy))
-  yield verbs, new_outcome
 end
 
 # The recorded baseline (STORE-1b): what the drain by verbs left in home
@@ -149,15 +91,6 @@ private def dbv_baseline(key : String, home : Burl::Database, copy_path : String
   want.should_not be_empty
   got.keys.sort.should eq(want.keys.sort)
   want.each { |table, digest| {key, table, got[table]}.should eq({key, table, digest}) }
-end
-
-private def dbv_tables_of(path : String) : Hash(String, Array(String))
-  db = Burl::Database.open(path)
-  begin
-    dbv_tables(db)
-  ensure
-    db.close
-  end
 end
 
 # A home with a few notes, a guidance set and a remark, published as a
@@ -216,9 +149,10 @@ private def dbv_note(db : Burl::Database, title : String) : Burl::Note
 end
 
 describe "the file drain read through the store's verbs" do
-  # The red example: SQLite refuses every ATTACH on home's connection, so
-  # a drain that attaches the copy fails, and one that reads it through
-  # its own connection drains.
+  # SQLite refuses every ATTACH on home's connection, and the drain still
+  # drains: it reads the copy through the copy's own connection. Through
+  # STORE-1 the attaching drain failed here, which made this the red
+  # example; the control is now an ATTACH of the copy itself.
   it "drains a copy without attaching it to home" do
     dbv_fork do |home, copy_path, _|
       dbv_change(copy_path) { |copy| Burl::Notes.new(copy.db).append_body(dbv_note(copy, "Alpha").id, "four") }
@@ -226,7 +160,9 @@ describe "the file drain read through the store's verbs" do
         LibSQLite3.limit(conn.as(SQLite3::Connection).to_unsafe, DBV_LIMIT_ATTACHED, 0)
       end
       begin
-        expect_raises(Exception, /too many attached databases/) { Burl::Import::Attached.apply!(home, copy_path, device: DBV_DEVICE) }
+        home.db.using_connection do |conn|
+          expect_raises(Exception, /too many attached databases/) { conn.exec "ATTACH DATABASE ? AS theirs", copy_path }
+        end
         outcome = dbv_outcome { home.import_from!(copy_path) }
         outcome.should contain("nothing=false")
         dbv_note(home, "Alpha").body.should contain("four")
@@ -250,7 +186,7 @@ describe "the file drain read through the store's verbs" do
         notes.move(dbv_note(copy, "Child").id, nil, Burl::SortKey.key_between(nil, nil, DBV_DEVICE))
       end
       Burl::Notes.new(home.db).append_body(dbv_note(home, "Alpha").id, "home's line")
-      dbv_both_ways("fork-edits", home, copy_path, times: 2) do |verbs, outcome|
+      dbv_drain("fork-edits", home, copy_path, times: 2) do |verbs, outcome|
         outcome.should_not start_with("raised")
         dbv_note(verbs, "Gamma").body.should eq("new on the copy")
       end
@@ -265,7 +201,7 @@ describe "the file drain read through the store's verbs" do
       end
       block = Burl::Blocks.new(home.db).of(dbv_note(home, "Alpha").id)[1]
       Burl::Blocks.new(home.db).set_text(block.stable_id, "two, said home")
-      dbv_both_ways("conflict", home, copy_path) do |_, outcome|
+      dbv_drain("conflict", home, copy_path) do |_, outcome|
         outcome.should contain("conflicts=1")
       end
     end
@@ -282,7 +218,7 @@ describe "the file drain read through the store's verbs" do
         Burl::Shaders.new(copy.db).create("drift", "void main() {}")
         Burl::Bindings.new(copy.db).set("context.rule", "drift")
       end
-      dbv_both_ways("guidance-remarks-settings-decoration", home, copy_path) { |_, outcome| outcome.should_not start_with("raised") }
+      dbv_drain("guidance-remarks-settings-decoration", home, copy_path) { |_, outcome| outcome.should_not start_with("raised") }
     end
   end
 
@@ -295,7 +231,7 @@ describe "the file drain read through the store's verbs" do
         attachments.add_chunked(alpha.id, "big.bin", ("chunked bytes " * 4096).to_slice)
         attachments.add_shortcut(alpha.id, "/Users/paul/huge.mov")
       end
-      dbv_both_ways("attachments", home, copy_path) do |verbs, outcome|
+      dbv_drain("attachments", home, copy_path) do |verbs, outcome|
         outcome.should_not start_with("raised")
         Burl::Attachments.new(verbs.db).list(dbv_note(verbs, "Alpha").id).size.should eq(3)
       end
@@ -309,14 +245,14 @@ describe "the file drain read through the store's verbs" do
         home.publish_snapshot_to(sibling)
         dbv_change(sibling) { |copy| Burl::Notes.new(copy.db).create(nil, "Delta", body: "from a sibling") }
         Burl::Notes.new(home.db).create(nil, "Epsilon", body: "home's own")
-        dbv_both_ways("cp-sibling", home, sibling, times: 2) { |_, outcome| outcome.should_not start_with("raised") }
+        dbv_drain("cp-sibling", home, sibling, times: 2) { |_, outcome| outcome.should_not start_with("raised") }
       end
     end
   end
 
   it "agrees on a copy already drained, and one with nothing new" do
     dbv_fork do |home, copy_path, _|
-      dbv_both_ways("nothing-new", home, copy_path) { |_, outcome| outcome.should contain("nothing=true") }
+      dbv_drain("nothing-new", home, copy_path) { |_, outcome| outcome.should contain("nothing=true") }
     end
   end
 
@@ -327,7 +263,7 @@ describe "the file drain read through the store's verbs" do
         stranger.save
         with_scratch_path do |path|
           stranger.publish_snapshot_to(path)
-          dbv_both_ways("stranger", home, path) { |_, outcome| outcome.should start_with("raised Burl::Import::NoCommonRoot") }
+          dbv_drain("stranger", home, path) { |_, outcome| outcome.should start_with("raised Burl::Import::NoCommonRoot") }
         end
       end
     end
@@ -338,7 +274,7 @@ describe "the file drain read through the store's verbs" do
       dbv_change(copy_path) do |copy|
         copy.db.exec("UPDATE blocks SET ordinal = 'a0' WHERE id = (SELECT MIN(id) FROM blocks)")
       end
-      dbv_both_ways("bad-ordinal", home, copy_path) { |_, outcome| outcome.should start_with("raised Burl::Import::Refused") }
+      dbv_drain("bad-ordinal", home, copy_path) { |_, outcome| outcome.should start_with("raised Burl::Import::Refused") }
     end
   end
 
@@ -354,7 +290,7 @@ describe "the file drain read through the store's verbs" do
           copy.close
         end
         dbv_change(grandchild) { |g| Burl::Notes.new(g.db).create(nil, "Zeta", body: "two hops out") }
-        dbv_both_ways("copy-of-copy", home, grandchild) { |_, outcome| outcome.should_not start_with("raised") }
+        dbv_drain("copy-of-copy", home, grandchild) { |_, outcome| outcome.should_not start_with("raised") }
       end
     end
   end
@@ -368,7 +304,7 @@ describe "the file drain read through the store's verbs" do
         dbv_change(copy_path) { |copy| Burl::Notes.new(copy.db).create(nil, "First", body: "drained first") }
         dbv_change(sibling) { |copy| Burl::Notes.new(copy.db).create(nil, "Second", body: "drained after") }
         home.import_from!(copy_path)
-        dbv_both_ways("cp-of-stamped-copy", home, sibling) { |_, outcome| outcome.should_not start_with("raised") }
+        dbv_drain("cp-of-stamped-copy", home, sibling) { |_, outcome| outcome.should_not start_with("raised") }
       end
     end
   end
@@ -382,7 +318,7 @@ describe "the file drain read through the store's verbs" do
       ensure
         raw.close
       end
-      dbv_both_ways("damaged-store", home, copy_path) { |_, outcome| outcome.should contain("object store is damaged") }
+      dbv_drain("damaged-store", home, copy_path) { |_, outcome| outcome.should contain("object store is damaged") }
     end
   end
 
@@ -396,7 +332,6 @@ describe "the file drain read through the store's verbs" do
         Burl::Attachments.new(copy.db).add_chunked(dbv_note(copy, "Alpha").id, "big.bin", "chunked".to_slice)
       end
       report = Burl::Import.report(home, copy_path).inspect
-      report.should eq(Burl::Import::Attached.report(home, copy_path).inspect)
       dbv_baseline("dry-run", home, nil, [report])
     end
   end

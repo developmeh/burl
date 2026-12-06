@@ -468,7 +468,7 @@ module Burl
     # **Every write to a notebook asks this first**: `.open` does, and so
     # does each write that opens its own `BEGIN IMMEDIATE` -- the drain
     # (`Import.apply!`) and its adoption of the copy's objects
-    # (`Import.read_source`). A write that skips it writes into a file
+    # (`Import.read_file`). A write that skips it writes into a file
     # whose schema this build does not know, or that a newer burl wrote;
     # a drain did, until plan 285 UNKNOWNSCHEMA.
     def self.refuse_unwritable!(session : DB::Database) : Nil
