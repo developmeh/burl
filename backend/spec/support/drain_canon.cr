@@ -1,0 +1,117 @@
+# A notebook's rows as a digest that two runs of one example agree on,
+# for `drain_by_verbs_spec.cr`'s recorded baseline (plan 2184 STORE-1b).
+#
+# Every run mints fresh ids: stable ids, copy ids, import ids, and the
+# hashes over them. So each id, a 32- or 64-digit hex token in any value,
+# is replaced by a label the rows themselves decide, never by its value:
+# colour refinement (Weisfeiler-Lehman). Every id starts with one label;
+# each round, an id's next label is a digest of its label and of every
+# row it appears in, written with the other ids' labels and with its own
+# place in that row. Rounds stop when the partition stops changing, or
+# after `ROUNDS`. Equal ids keep equal labels and ids the rows tell apart
+# get different ones, so a drain that swaps which id goes where changes
+# the digest. One that swaps two ids no row tells apart does not: such
+# ids are symmetric, and no labelling can see the swap.
+#
+# Clock times and the device names are blanked, since the rows give them
+# no structure to label.
+module DrainCanon
+  ROUNDS = 6
+
+  ID   = /\b(?:[0-9a-f]{64}|[0-9a-f]{32})\b/
+  TIME = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z?/
+
+  # A column filled from a clock, which `TIME` cannot see in every form.
+  CLOCK_COLUMN = /(^|_)at$|^mtime$/
+
+  # One row of one table: its cells' text with each id cut out, and the
+  # ids in the order they appear.
+  record Row, table : String, parts : Array(String), ids : Array(String)
+
+  # Every row of every table of `db`, clock columns left out.
+  def self.rows(db : Burl::Database, prefix : String = "") : Array(Row)
+    out = [] of Row
+    db.db.query_all("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+      as: String).each do |table|
+      columns = db.db.query_all("SELECT name FROM pragma_table_info(?) ORDER BY cid", table, as: String)
+        .reject(&.matches?(CLOCK_COLUMN))
+      next if columns.empty?
+      db.db.query("SELECT #{columns.map { |c| %("#{c}") }.join(", ")} FROM \"#{table}\"") do |rs|
+        rs.each do
+          text = columns.map { (v = rs.read).is_a?(Bytes) ? v.hexstring : v.to_s }.join("|")
+          out << row("#{prefix}#{table}", text)
+        end
+      end
+    end
+    out
+  end
+
+  # `text` as a row of `table`, for a value that is not a table's: a
+  # drain's outcome, a dry run's report.
+  def self.row(table : String, text : String) : Row
+    blanked = blank(text)
+    parts = [] of String
+    ids = [] of String
+    last = 0
+    blanked.scan(ID) do |m|
+      parts << blanked[last...m.begin(0)]
+      ids << m[0]
+      last = m.end(0)
+    end
+    parts << blanked[last..]
+    Row.new(table, parts, ids)
+  end
+
+  def self.blank(text : String) : String
+    out = text.gsub(TIME, "<time>")
+    devices.each { |d| out = out.gsub(d, "<device>") }
+    out
+  end
+
+  # The names a run's device and host put in rows.
+  def self.devices : Array(String)
+    [Burl::DeviceId.current, System.hostname].reject(&.empty?).uniq!.sort_by! { |s| -s.size }
+  end
+
+  # Each table's row count and digest, the ids labelled.
+  def self.digest(rows : Array(Row)) : Hash(String, String)
+    labels = refine(rows)
+    by_table = Hash(String, Array(String)).new { |h, k| h[k] = [] of String }
+    rows.each { |r| by_table[r.table] << write(r, labels) }
+    by_table.to_h { |table, texts| {table, "#{texts.size} #{sha(texts.sort!.join("\n"))}"} }
+  end
+
+  # The labels refinement settles on.
+  def self.refine(rows : Array(Row)) : Hash(String, String)
+    labels = {} of String => String
+    rows.each { |r| r.ids.each { |id| labels[id] = "0" } }
+    classes = 1
+    ROUNDS.times do
+      seen = Hash(String, Array(String)).new { |h, k| h[k] = [] of String }
+      rows.each do |r|
+        text = write(r, labels)
+        r.ids.each_with_index { |id, at| seen[id] << "#{text}@#{at}" }
+      end
+      labels = labels.to_h { |id, label| {id, sha("#{label}\n#{seen[id].sort!.join("\n")}")} }
+      now = labels.values.uniq.size
+      break if now == classes
+      classes = now
+    end
+    labels
+  end
+
+  # A row as text, each id written as its label.
+  def self.write(r : Row, labels : Hash(String, String)) : String
+    String.build do |io|
+      io << r.table << '|'
+      r.parts.each_with_index do |part, i|
+        io << part
+        io << '#' << labels[r.ids[i]][0, 16] if i < r.ids.size
+      end
+    end
+  end
+
+  def self.sha(text : String) : String
+    Digest::SHA256.hexdigest(text)[0, 16]
+  end
+end

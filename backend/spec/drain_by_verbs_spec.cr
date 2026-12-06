@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "./support/drain_canon"
 
 # Plan 2184 STORE-1: the file drain reads a copy through the store's own
 # verbs (`Import.prepare_file`), not by attaching it to home. Every
@@ -67,7 +68,7 @@ end
 # its own, since a drain stamps the copy it read (`record_consumption_on_copy`).
 # `times` drains it that many times each way, as a second drain of a
 # consumed copy must agree too.
-private def dbv_both_ways(home : Burl::Database, copy_path : String, times : Int32 = 1,
+private def dbv_both_ways(key : String, home : Burl::Database, copy_path : String, times : Int32 = 1,
                           & : Burl::Database, String ->) : Nil
   with_scratch_path do |attached_path|
     with_scratch_path do |verbs_path|
@@ -81,7 +82,7 @@ private def dbv_both_ways(home : Burl::Database, copy_path : String, times : Int
           attached = Burl::Database.open(attached_path)
           verbs = Burl::Database.open(verbs_path)
           begin
-            dbv_compare(attached, verbs, attached_copy, verbs_copy, times) { |db, outcome| yield db, outcome }
+            dbv_compare(key, attached, verbs, attached_copy, verbs_copy, times) { |db, outcome| yield db, outcome }
           ensure
             attached.close
             verbs.close
@@ -92,15 +93,18 @@ private def dbv_both_ways(home : Burl::Database, copy_path : String, times : Int
   end
 end
 
-private def dbv_compare(attached : Burl::Database, verbs : Burl::Database, attached_copy : String,
+private def dbv_compare(key : String, attached : Burl::Database, verbs : Burl::Database, attached_copy : String,
                         verbs_copy : String, times : Int32, & : Burl::Database, String ->) : Nil
   old_outcome = ""
   new_outcome = ""
+  outcomes = [] of String
   times.times do
     old_outcome = dbv_outcome { Burl::Import::Attached.apply!(attached, attached_copy, device: DBV_DEVICE, origin: "copy") }
     new_outcome = dbv_outcome { Burl::Import.apply!(verbs, verbs_copy, device: DBV_DEVICE, origin: "copy") }
     new_outcome.should eq(old_outcome)
+    outcomes << new_outcome
   end
+  dbv_baseline(key, verbs, verbs_copy, outcomes)
   attached.save
   verbs.save
   verbs.merkle.root_hash.should eq(attached.merkle.root_hash)
@@ -111,6 +115,40 @@ private def dbv_compare(attached : Burl::Database, verbs : Burl::Database, attac
   # The copies each drain stamped, too.
   dbv_tables_of(verbs_copy).should eq(dbv_tables_of(attached_copy))
   yield verbs, new_outcome
+end
+
+# The recorded baseline (STORE-1b): what the drain by verbs left in home
+# and in the copy it stamped, and its outcomes, as `DrainCanon` digests,
+# against `fixtures/drain_by_verbs_baseline.txt`. With `DBV_RECORD` set
+# to a path, the digests are appended there instead.
+private DBV_BASELINE = "#{__DIR__}/fixtures/drain_by_verbs_baseline.txt"
+
+private def dbv_baseline(key : String, home : Burl::Database, copy_path : String?,
+                         extra : Array(String)) : Nil
+  rows = DrainCanon.rows(home, "home.")
+  if copy_path
+    copy = Burl::Database.open(copy_path)
+    begin
+      rows.concat(DrainCanon.rows(copy, "copy."))
+    ensure
+      copy.close
+    end
+  end
+  extra.each_with_index { |text, i| rows << DrainCanon.row("outcome.#{i}", text) }
+  got = DrainCanon.digest(rows)
+  if path = ENV["DBV_RECORD"]?
+    File.open(path, "a") { |f| got.keys.sort!.each { |table| f.puts "#{key}\t#{table}\t#{got[table]}" } }
+    return
+  end
+  want = {} of String => String
+  File.each_line(DBV_BASELINE) do |line|
+    next if line.starts_with?('#') || line.blank?
+    k, table, digest = line.split('\t', 3)
+    want[table] = digest if k == key
+  end
+  want.should_not be_empty
+  got.keys.sort.should eq(want.keys.sort)
+  want.each { |table, digest| {key, table, got[table]}.should eq({key, table, digest}) }
 end
 
 private def dbv_tables_of(path : String) : Hash(String, Array(String))
@@ -124,7 +162,28 @@ end
 
 # A home with a few notes, a guidance set and a remark, published as a
 # fork copy.
+#
+# Under a pinned device id, so the line ordinals `SortKey` writes, which
+# carry a suffix from the device, are the same on every machine: the
+# baseline recorded on the laptop failed every example on the desk on
+# its blocks rows alone.
+private DBV_PINNED_DEVICE = "0123456789abcdef0123456789abcdef"
+
 private def dbv_fork(&)
+  previous = ENV[Burl::DeviceId::ENV_VAR]?
+  ENV[Burl::DeviceId::ENV_VAR] = DBV_PINNED_DEVICE
+  begin
+    dbv_fork_unpinned { |home, copy_path, copy_id| yield home, copy_path, copy_id }
+  ensure
+    if previous
+      ENV[Burl::DeviceId::ENV_VAR] = previous
+    else
+      ENV.delete(Burl::DeviceId::ENV_VAR)
+    end
+  end
+end
+
+private def dbv_fork_unpinned(&)
   with_test_db do |home|
     with_scratch_path do |copy_path|
       notes = Burl::Notes.new(home.db)
@@ -168,8 +227,11 @@ describe "the file drain read through the store's verbs" do
       end
       begin
         expect_raises(Exception, /too many attached databases/) { Burl::Import::Attached.apply!(home, copy_path, device: DBV_DEVICE) }
-        home.import_from!(copy_path).nothing_to_do.should be_false
+        outcome = dbv_outcome { home.import_from!(copy_path) }
+        outcome.should contain("nothing=false")
         dbv_note(home, "Alpha").body.should contain("four")
+        home.save
+        dbv_baseline("no-attach", home, copy_path, [outcome])
       ensure
         home.db.using_connection do |conn|
           LibSQLite3.limit(conn.as(SQLite3::Connection).to_unsafe, DBV_LIMIT_ATTACHED, 10)
@@ -188,7 +250,7 @@ describe "the file drain read through the store's verbs" do
         notes.move(dbv_note(copy, "Child").id, nil, Burl::SortKey.key_between(nil, nil, DBV_DEVICE))
       end
       Burl::Notes.new(home.db).append_body(dbv_note(home, "Alpha").id, "home's line")
-      dbv_both_ways(home, copy_path, times: 2) do |verbs, outcome|
+      dbv_both_ways("fork-edits", home, copy_path, times: 2) do |verbs, outcome|
         outcome.should_not start_with("raised")
         dbv_note(verbs, "Gamma").body.should eq("new on the copy")
       end
@@ -203,7 +265,7 @@ describe "the file drain read through the store's verbs" do
       end
       block = Burl::Blocks.new(home.db).of(dbv_note(home, "Alpha").id)[1]
       Burl::Blocks.new(home.db).set_text(block.stable_id, "two, said home")
-      dbv_both_ways(home, copy_path) do |_, outcome|
+      dbv_both_ways("conflict", home, copy_path) do |_, outcome|
         outcome.should contain("conflicts=1")
       end
     end
@@ -220,7 +282,7 @@ describe "the file drain read through the store's verbs" do
         Burl::Shaders.new(copy.db).create("drift", "void main() {}")
         Burl::Bindings.new(copy.db).set("context.rule", "drift")
       end
-      dbv_both_ways(home, copy_path) { |_, outcome| outcome.should_not start_with("raised") }
+      dbv_both_ways("guidance-remarks-settings-decoration", home, copy_path) { |_, outcome| outcome.should_not start_with("raised") }
     end
   end
 
@@ -233,7 +295,7 @@ describe "the file drain read through the store's verbs" do
         attachments.add_chunked(alpha.id, "big.bin", ("chunked bytes " * 4096).to_slice)
         attachments.add_shortcut(alpha.id, "/Users/paul/huge.mov")
       end
-      dbv_both_ways(home, copy_path) do |verbs, outcome|
+      dbv_both_ways("attachments", home, copy_path) do |verbs, outcome|
         outcome.should_not start_with("raised")
         Burl::Attachments.new(verbs.db).list(dbv_note(verbs, "Alpha").id).size.should eq(3)
       end
@@ -247,14 +309,14 @@ describe "the file drain read through the store's verbs" do
         home.publish_snapshot_to(sibling)
         dbv_change(sibling) { |copy| Burl::Notes.new(copy.db).create(nil, "Delta", body: "from a sibling") }
         Burl::Notes.new(home.db).create(nil, "Epsilon", body: "home's own")
-        dbv_both_ways(home, sibling, times: 2) { |_, outcome| outcome.should_not start_with("raised") }
+        dbv_both_ways("cp-sibling", home, sibling, times: 2) { |_, outcome| outcome.should_not start_with("raised") }
       end
     end
   end
 
   it "agrees on a copy already drained, and one with nothing new" do
     dbv_fork do |home, copy_path, _|
-      dbv_both_ways(home, copy_path) { |_, outcome| outcome.should contain("nothing=true") }
+      dbv_both_ways("nothing-new", home, copy_path) { |_, outcome| outcome.should contain("nothing=true") }
     end
   end
 
@@ -265,7 +327,7 @@ describe "the file drain read through the store's verbs" do
         stranger.save
         with_scratch_path do |path|
           stranger.publish_snapshot_to(path)
-          dbv_both_ways(home, path) { |_, outcome| outcome.should start_with("raised Burl::Import::NoCommonRoot") }
+          dbv_both_ways("stranger", home, path) { |_, outcome| outcome.should start_with("raised Burl::Import::NoCommonRoot") }
         end
       end
     end
@@ -276,7 +338,7 @@ describe "the file drain read through the store's verbs" do
       dbv_change(copy_path) do |copy|
         copy.db.exec("UPDATE blocks SET ordinal = 'a0' WHERE id = (SELECT MIN(id) FROM blocks)")
       end
-      dbv_both_ways(home, copy_path) { |_, outcome| outcome.should start_with("raised Burl::Import::Refused") }
+      dbv_both_ways("bad-ordinal", home, copy_path) { |_, outcome| outcome.should start_with("raised Burl::Import::Refused") }
     end
   end
 
@@ -292,7 +354,7 @@ describe "the file drain read through the store's verbs" do
           copy.close
         end
         dbv_change(grandchild) { |g| Burl::Notes.new(g.db).create(nil, "Zeta", body: "two hops out") }
-        dbv_both_ways(home, grandchild) { |_, outcome| outcome.should_not start_with("raised") }
+        dbv_both_ways("copy-of-copy", home, grandchild) { |_, outcome| outcome.should_not start_with("raised") }
       end
     end
   end
@@ -306,7 +368,7 @@ describe "the file drain read through the store's verbs" do
         dbv_change(copy_path) { |copy| Burl::Notes.new(copy.db).create(nil, "First", body: "drained first") }
         dbv_change(sibling) { |copy| Burl::Notes.new(copy.db).create(nil, "Second", body: "drained after") }
         home.import_from!(copy_path)
-        dbv_both_ways(home, sibling) { |_, outcome| outcome.should_not start_with("raised") }
+        dbv_both_ways("cp-of-stamped-copy", home, sibling) { |_, outcome| outcome.should_not start_with("raised") }
       end
     end
   end
@@ -320,7 +382,7 @@ describe "the file drain read through the store's verbs" do
       ensure
         raw.close
       end
-      dbv_both_ways(home, copy_path) { |_, outcome| outcome.should contain("object store is damaged") }
+      dbv_both_ways("damaged-store", home, copy_path) { |_, outcome| outcome.should contain("object store is damaged") }
     end
   end
 
@@ -333,7 +395,9 @@ describe "the file drain read through the store's verbs" do
         notes.create(nil, "Gamma", body: "new on the copy")
         Burl::Attachments.new(copy.db).add_chunked(dbv_note(copy, "Alpha").id, "big.bin", "chunked".to_slice)
       end
-      Burl::Import.report(home, copy_path).inspect.should eq(Burl::Import::Attached.report(home, copy_path).inspect)
+      report = Burl::Import.report(home, copy_path).inspect
+      report.should eq(Burl::Import::Attached.report(home, copy_path).inspect)
+      dbv_baseline("dry-run", home, nil, [report])
     end
   end
 end
