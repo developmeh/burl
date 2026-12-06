@@ -26,6 +26,8 @@ module ClassSpec
     "c2-pop-0308" => "a hyphen",
     "c2-pop-1239" => "a hyphen",
     "c2-pop-0566" => "a link colour",
+    # A cloud package (plan 2216 C6: re-measured at dispatch); its first refusal is `scale`.
+    "c6-w41"      => "scale",
     "c2-pop-1278" => "not a line of the sequence grammar",
     "c2-pop-1279" => "not a line of the sequence grammar",
     "c2-pop-1282" => "Illegal sequence arrow",
@@ -256,7 +258,6 @@ describe "a class's keyword, stereotype and spot (plan 2216 C4)" do
     "class A << (S,#F70) >>"         => "a spot written",
     "class A <<x <&star> >>"         => "an icon in a stereotype",
     "class A #red"                   => "a class declaration with a colour",
-    "interface A extends b.C"        => "a dotted name b.C",
     "circle C"                       => "circle",
     "hide interface circle\nclass A" => "hide",
   }.each do |line, why|
@@ -301,6 +302,50 @@ describe "a link's cardinalities, roles and qualifiers (plan 2216 C5)" do
   }.each do |line, why|
     it "refuses #{line.inspect} by name" do
       r = DescriptionSpec.refusal("@startuml\nclass A\nclass B\n#{line}\n@enduml\n") || raise "drawn"
+      r.should contain(why)
+    end
+  end
+end
+
+describe "a class diagram's packages and namespaces (plan 2216 C6)" do
+  it "puts a class declared in a package in it, and a dotted package makes one package per word" do
+    g = ClassSpec.graph("@startuml\npackage com.acme {\n  class A\n}\nclass B\n@enduml\n")
+    g.groups.map { |k| {k.label, k.parent} }.should eq([{"com", nil}, {"acme", "com"}])
+    g.entities.map { |e| {e.label, e.group} }.should eq([{"A", "com#{PlantUML::ClassDiagram::KEY_SEP}acme"}, {"B", nil}])
+  end
+
+  it "cuts a class's name by the separator, and not with set separator none" do
+    g = ClassSpec.graph("@startuml\nset separator ::\nclass X1::X2::foo\n@enduml\n")
+    g.groups.map(&.label).should eq(["X1", "X2"])
+    g.entities.first.label.should eq("foo")
+    ClassSpec.graph("@startuml\nset separator none\nclass A.B.C\n@enduml\n").groups.should be_empty
+  end
+
+  it "makes one package of the prefix after !pragma useIntermediatePackages false" do
+    g = ClassSpec.graph("@startuml\n!pragma useIntermediatePackages false\nclass A.B.C.D.Z\n@enduml\n")
+    g.groups.map(&.label).should eq(["A.B.C.D"])
+  end
+
+  it "finds a class by its last word from another package, as w40's Object" do
+    g = ClassSpec.graph("@startuml\npackage P {\n  class Object\n}\npackage Q {\n  Object <|-- D\n}\n@enduml\n")
+    g.entities.map(&.label).should eq(["Object", "D"])
+    g.links.first.from.should eq("P#{PlantUML::ClassDiagram::KEY_SEP}Object")
+  end
+
+  it "reads a package's shape, label and mark, and a link from a package" do
+    g = ClassSpec.graph("@startuml\n+package uid as \"Hello\" <<Frame>> {\n  class W\n}\nuid --> X\n@enduml\n")
+    k = g.groups.first
+    {k.label, k.style, k.visibility}.should eq({"Hello", "frame", '+'})
+    g.links.first.from.should eq("#{PlantUML::ClassDiagram::PACKAGE_END}uid")
+  end
+
+  {
+    "package P <<Cloud>> {\n}"      => "a package drawn as a cloud",
+    "package P <<Thing>> {\n}"      => "a package's stereotype <<Thing>>",
+    "package P {\n}\nP \"1\" --> X" => "a cardinality, a role or a qualifier at a package",
+  }.each do |text, why|
+    it "refuses #{text.inspect} by name" do
+      r = DescriptionSpec.refusal("@startuml\n#{text}\n@enduml\n") || raise "drawn"
       r.should contain(why)
     end
   end

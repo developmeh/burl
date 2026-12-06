@@ -106,7 +106,7 @@ module PlantUML::ClassDiagram
 
     def self.page(g : Graph, m : Render::TextMeasure = Description::SvekMeasure.new, dot : String = Description::Dot::PINNED) : Render::DL::Document
       boxes = g.entities.map { |e| Box.new(e, m, !g.hide_circle?) }
-      g.entities.size < 2 ? alone(g, boxes, m) : laid_out(g, boxes, m, dot)
+      g.entities.size < 2 && g.groups.empty? ? alone(g, boxes, m) : laid_out(g, boxes, m, dot)
     end
 
     # A page of one class or none, drawn without dot (formal-spec 14 T3, S4).
@@ -137,9 +137,10 @@ module PlantUML::ClassDiagram
 
     private def self.laid_out(g : Graph, boxes : Array(Box), m : Render::TextMeasure, dot : String) : Render::DL::Document
       links = svek_order(g.links)
-      ids = {} of String => Int32
-      g.entities.each_with_index { |e, i| ids[e.name] = Description::Dot::FIRST_NODE + i }
-      next_id = Description::Dot::FIRST_NODE + g.entities.size
+      ids, group_ids = Packages.ids(g, Description::Dot::FIRST_NODE)
+      next_id = Description::Dot::FIRST_NODE + g.entities.size + Description::Dot::CLUSTER_IDS * g.groups.sum { |k| 1 + k.hidden }
+      titles = g.groups.to_h { |k| {k.key, Packages::Title.new(k, m)} }
+      clusters = Packages.clusters(g, group_ids, titles, links)
       labels = links.map { |l| l.label || l.glyph ? Label.new(l, m) : nil }
       # Each link's cardinalities and roles at dot's tail and head: an inverted link's
       # ends swap.
@@ -149,33 +150,30 @@ module PlantUML::ClassDiagram
       widen(boxes, quals)
       shields = shields(links, roles, quals)
       nodes = g.entities.map_with_index do |e, i|
-        Description::Dot::Node.new(ids[e.name], boxes[i].width, boxes[i].height, together: e.together, shield: shields[e.name]?)
+        Description::Dot::Node.new(ids[e.name], boxes[i].width, boxes[i].height, together: e.together, shield: shields[e.name]?,
+          cluster: e.group.try { |k| group_ids[k] })
       end
-      edges = links.map_with_index do |l, j|
-        inv, length = arrow(l)
-        from, to = inv ? {ids[l.to], ids[l.from]} : {ids[l.from], ids[l.to]}
-        # dot is given the cardinality's size, or the role's where there is none.
-        tail, head = cards[j][0] || roles[j][0], cards[j][1] || roles[j][1]
-        Description::Dot::Edge.new(from, to, next_id + 4 * j, labels[j].try(&.width), labels[j].try(&.height), length - 1, inv,
-          tail_w: tail.try(&.width), tail_h: tail.try(&.height), head_w: head.try(&.width), head_h: head.try(&.height))
-      end
-      edges.concat(grid(g, links, ids, next_id + 4 * edges.size))
-      placed = Description::Dot.read(Description::Dot.run(Description::Dot.text(nodes, edges), dot), nodes, edges)
+      edges = link_edges(g, links, ids, labels, cards, roles, next_id)
+      edges.concat(grid(g, links, ids, group_ids, next_id + 4 * edges.size))
+      placed = Description::Dot.read(Description::Dot.run(Description::Dot.text(nodes, edges, clusters), dot), nodes, edges, clusters)
       h = placed.height.to_f
       flip = ->(p : Point) { {p[0], p[1] + h} }
       corners = nodes.map { |n| flip.call(placed.nodes[n.id]) }
-      paths = links.map_with_index { |_, j| placed.paths[edges[j].id].map { |p| flip.call(p) } }
+      paths = links.map_with_index { |_, j| Packages.clipped(edges[j], placed.paths[edges[j].id].map { |p| flip.call(p) }, g, group_ids, placed, flip) }
       label_at = links.map_with_index { |_, j| edges[j].label_w ? flip.call(placed.labels[edges[j].id]) : {0.0, 0.0} }
       ends = links.map_with_index { |l, j| edges[j].inverted ? {l.decor2, l.decor1} : {l.decor1, l.decor2} }
       slide = place(g, quals, paths)
       shifts = quals.map { |(t, hd)| {t.try(&.shift) || {0.0, 0.0}, hd.try(&.shift) || {0.0, 0.0}} }
       rects = corners.map_with_index { |(x, y), i| {x, y, boxes[i].width, boxes[i].height} }
-      marks = links.map_with_index { |_, j| end_marks(edges[j], cards[j], roles[j], paths[j], rects, placed, flip) }
+      by_id = nodes.each_with_index.to_h { |(n, i)| {n.id, rects[i]} }
+      marks = links.map_with_index { |_, j| end_marks(edges[j], cards[j], roles[j], paths[j], rects, by_id, placed, flip) }
 
       links_drawn = links.map_with_index do |l, j|
         LinkDrawn.new(l, paths[j], ends[j], shifts[j], slide[j], labels[j], label_at[j], marks[j], quals[j])
       end
       extent = [] of {Float64, Float64, Float64, Float64}
+      frames = Packages.frames(g, group_ids, placed, flip)
+      frames.each { |(k, (x, y, w, h))| extent.concat(Packages.extent(k, titles[k.key], x, y, w, h, m)) }
       corners.each_with_index { |(x, y), i| extent.concat(boxes[i].extent(x, y)) }
       links_drawn.each { |d| extent.concat(link_extent(d, m)) }
       dx = CORNER - extent.min_of(&.[0])
@@ -188,7 +186,10 @@ module PlantUML::ClassDiagram
       paints = Render::Paints.new(Render::Skin.for(g.diagram))
       wr.title.each { |cd| Render::Draw.chrome(items, cd, paints) }
       wr.legend.try { |ld| Render::Draw.legend(items, ld, paints) if ld.top? }
-      boxes.each_with_index do |b, i|
+      frames.each { |(k, (x, y, w, h))| Packages.draw(items, k, titles[k.key], *move.call({x, y}), w, h) }
+      # The classes in id order, as Svek draws its nodes (14 S20; c6-p-dots).
+      (0...boxes.size).to_a.sort_by! { |i| nodes[i].id }.each do |i|
+        b = boxes[i]
         x, y = move.call(corners[i])
         b.draw(items, x, y)
       end
@@ -197,14 +198,29 @@ module PlantUML::ClassDiagram
       Render::DL::Document.new(wr.width, wr.height, items, kind: "CLASS")
     end
 
+    # Each link's dot edge (14 S16, S22): its ends, a package's by its point, swapped for
+    # an inverted link; its color id; its label's size; its minlen; and its tail's and
+    # head's tables, a cardinality's or, where there is none, a role's.
+    private def self.link_edges(g : Graph, links : Array(Link), ids : Hash(String, Int32), labels : Array(Label?),
+                                cards : Array({EndText?, EndText?}), roles : Array({EndText?, EndText?}), next_id : Int32) : Array(Description::Dot::Edge)
+      end_id = ->(name : String) { name.starts_with?(PACKAGE_END) ? -Packages.group(g, name).uid : ids[name] }
+      links.map_with_index do |l, j|
+        inv, length = arrow(l)
+        from, to = inv ? {end_id.call(l.to), end_id.call(l.from)} : {end_id.call(l.from), end_id.call(l.to)}
+        tail, head = cards[j][0] || roles[j][0], cards[j][1] || roles[j][1]
+        Description::Dot::Edge.new(from, to, next_id + 4 * j, labels[j].try(&.width), labels[j].try(&.height), length - 1, inv,
+          tail_w: tail.try(&.width), tail_h: tail.try(&.height), head_w: head.try(&.width), head_h: head.try(&.height))
+      end
+    end
+
     # One link's cardinalities and roles (14 S16, S18): where dot put its tail's and
     # head's tables, moved off the classes, and its roles beside them.
     private def self.end_marks(e : Description::Dot::Edge, cards : {EndText?, EndText?}, roles : {EndText?, EndText?}, path : Array(Point),
-                               rects : Array(Ends::Rect), placed : Description::Dot::Placement, flip : Point -> Point) : Array(Ends::Placed)
+                               rects : Array(Ends::Rect), by_id : Hash(Int32, Ends::Rect), placed : Description::Dot::Placement, flip : Point -> Point) : Array(Ends::Placed)
       t = (cards[0] || roles[0]).try { |c| {c, flip.call(placed.tails[e.id])} }
       hd = (cards[1] || roles[1]).try { |c| {c, flip.call(placed.heads[e.id])} }
       t, hd = Ends.collide(t, hd, rects)
-      pair = {e.from, e.to}.map { |id| rx, ry, rw, rh = rects[id - Description::Dot::FIRST_NODE]; {rx, ry, rx + rw, ry + rh} }.to_a
+      pair = {e.from, e.to}.to_a.compact_map { |id| by_id[id]?.try { |(rx, ry, rw, rh)| {rx, ry, rx + rw, ry + rh} } }
       marks(t, hd, cards, roles, path, pair)
     end
 
@@ -377,25 +393,30 @@ module PlantUML::ClassDiagram
     end
 
     # The invisible edges Svek adds to arrange unlinked classes, as a description
-    # diagram's (12 S14; c2-four): 3 or more classes no link touches, in id order, fill
-    # rows of ceil(sqrt n), each row a chain of `minlen=0` edges and each row's first
+    # diagram's (12 S14; c2-four, c6-w82): in each package, from the top down in id order,
+    # then at the top level, 3 or more of its own classes no link touches, in id order,
+    # fill rows of ceil(sqrt n), each row a chain of `minlen=0` edges and each row's first
     # joined to the row before's first by a `minlen=1` edge, ahead of its chain.
-    private def self.grid(g : Graph, links : Array(Link), ids : Hash(String, Int32), first_id : Int32) : Array(Description::Dot::Edge)
+    private def self.grid(g : Graph, links : Array(Link), ids : Hash(String, Int32), group_ids : Hash(String, Int32),
+                          first_id : Int32) : Array(Description::Dot::Edge)
       linked = Set(String).new
       links.each { |l| linked << l.from << l.to }
-      free = g.entities.reject { |e| linked.includes?(e.name) }.map { |e| ids[e.name] }.sort!
-      return [] of Description::Dot::Edge if free.size < 3
       out = [] of Description::Dot::Edge
       next_id = first_id
-      rows = free.each_slice(Math.sqrt(free.size).ceil.to_i).to_a
-      rows.each_with_index do |row, r|
-        if r > 0
-          out << Description::Dot::Edge.new(rows[r - 1][0], row[0], next_id, nil, nil, 1, invis: true)
-          next_id += 4
-        end
-        row.each_cons_pair do |a, b|
-          out << Description::Dot::Edge.new(a, b, next_id, nil, nil, 0, invis: true)
-          next_id += 4
+      places = g.groups.sort_by { |k| group_ids[k.key] }.map(&.key.as(String?)) + [nil.as(String?)]
+      places.each do |place|
+        free = g.entities.select { |e| e.group == place && !linked.includes?(e.name) }.map { |e| ids[e.name] }.sort!
+        next if free.size < 3
+        rows = free.each_slice(Math.sqrt(free.size).ceil.to_i).to_a
+        rows.each_with_index do |row, r|
+          if r > 0
+            out << Description::Dot::Edge.new(rows[r - 1][0], row[0], next_id, nil, nil, 1, invis: true)
+            next_id += 4
+          end
+          row.each_cons_pair do |a, b|
+            out << Description::Dot::Edge.new(a, b, next_id, nil, nil, 0, invis: true)
+            next_id += 4
+          end
         end
       end
       out

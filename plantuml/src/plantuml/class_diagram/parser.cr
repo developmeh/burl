@@ -1,9 +1,11 @@
 module PlantUML::ClassDiagram
   WS = %q([ \t\n\x0B\f\r\x{00A0}])
-  # A class's name: letters, digits, `_` and `$` (`CommandLinkClass.getClassIdentifier`,
-  # a00eddaf), or any text in double quotes. A dotted name makes packages (plan 2216 C6)
-  # and is refused here; so is a hyphen, which the jar reads by a rule not yet read.
-  NAME = %q((?:[\p{L}\p{N}_$]+|"[^"]+"))
+  # A class's name: letters, digits, `_` and `$`, its words joined by `.`, `::`, `\\` or
+  # `\` (`CommandLinkClass.getClassIdentifier` and `getSeparator`, a00eddaf), or any text
+  # in double quotes. The separator `set separator` names cuts it into packages (formal-
+  # spec 14 G8). A hyphen is refused: the jar reads it by a rule not yet read.
+  QUALIFIED = %q([\p{L}\p{N}_$]+(?:(?:\.|::|\\\\|\\)[\p{L}\p{N}_$]+)*)
+  NAME      = "(?:#{QUALIFIED}|\"[^\"]+\")"
 
   # One member of a class, from a body line or an `A : member` line (formal-spec 14 G5):
   # its text with the modifiers removed and the visibility mark taken off, the mark
@@ -42,6 +44,10 @@ module PlantUML::ClassDiagram
     property spot_colour : String? = nil
     # The `together { }` block it was declared in, or nil (formal-spec 14 T4).
     property together : Int32? = nil
+    # The package it is in, by its key, or nil at the top level (formal-spec 14 S20).
+    property group : String? = nil
+    # The last word of the name it was made by, which an unqualified name finds it by.
+    property short : String = ""
 
     def initialize(@name, @label, @line_number)
     end
@@ -78,13 +84,46 @@ module PlantUML::ClassDiagram
     card1 : String? = nil, card2 : String? = nil, role1 : String? = nil, role2 : String? = nil,
     qual1 : String? = nil, qual2 : String? = nil
 
+  # A package or namespace (formal-spec 14 G8, S20): its key (its path from the top, each
+  # segment joined by `KEY_SEP`), the label drawn for it, its parent's key or nil, its
+  # shape (`folder`, `rectangle`, `frame`, `node`, `cloud` or `database`), its fill when
+  # `#colour` gives one, and its visibility mark.
+  class Group
+    getter key : String
+    property label : String
+    getter parent : String?
+    getter line_number : Int32
+    property style = "folder"
+    property fill : String? = nil
+    property visibility : Char? = nil
+    # Whether its label is its name's words as written, drawn as they are, or a label
+    # given with `as`, read as creole (14 S20; c6-group2938-issue-example: `App\Entity`).
+    property? plain = true
+    # Its number among the classes and packages in the order they were made, which names
+    # its point when a link ends on it (`zaent0001`; 14 S22).
+    property uid = 0
+    # The packages above it that `!pragma useIntermediatePackages false` made and does not
+    # draw: each still takes its 4 ids before it (c6-w78: 3).
+    property hidden = 0
+
+    def initialize(@key, @label, @parent, @line_number)
+    end
+  end
+
+  # What joins the segments of a package's or a class's key: no name holds it.
+  KEY_SEP = "\u001F"
+  # What marks a link's end as a package's key (14 S22).
+  PACKAGE_END = "\u001E"
+
   # A class diagram: the elements the shared frame, preprocessor and skinparam reading
   # produced (its `Diagram`), its classes in the order they were created (formal-spec 14
-  # T2), and its links in source order.
+  # T2), its packages in the order they were created, and its links in source order.
   class Graph
     getter diagram : Diagram
     getter entities : Array(Entity)
     getter links : Array(Link)
+    getter groups = [] of Group
+    setter groups
     # Whether every line is class syntax: drawn, or refused as a class command this subset
     # does not draw yet. A line that is no class syntax at all (`...`, `component X`)
     # fails 1.2026.10's class factory, which then leaves the source to the next one
@@ -120,7 +159,7 @@ module PlantUML::ClassDiagram
     # bare name (14 S12), tags and a stereotype (14 S14), `extends` and `implements`
     # (14 G6), and an optional `{` opening a body or `{}` (`CommandCreateClass`, a00eddaf).
     # Generics holding a `<` of their own are left to `OTHER_DECLARE`.
-    DECLARE = /\A(?<vis>[-#+~])?#{ClassDiagram::WS}*(?<kind>#{KINDS})#{ClassDiagram::WS}+(?:"(?<ql>[^"]+)"#{ClassDiagram::WS}+as#{ClassDiagram::WS}+(?<qn>[\p{L}\p{N}_$]+)|(?<n2>[\p{L}\p{N}_$]+)#{ClassDiagram::WS}+as#{ClassDiagram::WS}+"(?<l2>[^"]+)"|(?<quoted>"[^"]+")|(?<id>[\p{L}\p{N}_$]+)(?:#{ClassDiagram::WS}*<(?<generic>[^<>]+)>)?)#{ClassDiagram::WS}*(?<tags1>#{TAGS})?#{ClassDiagram::WS}*(?<stereo><<.+?>>)?#{ClassDiagram::WS}*(?<tags2>#{TAGS})?(?:#{ClassDiagram::WS}+extends#{ClassDiagram::WS}+(?<extends>#{CODES}))?(?:#{ClassDiagram::WS}+implements#{ClassDiagram::WS}+(?<implements>#{CODES}))?#{ClassDiagram::WS}*(?:(?<empty>\{#{ClassDiagram::WS}*\})|(?<open>\{))?#{ClassDiagram::WS}*\z/i
+    DECLARE = /\A(?<vis>[-#+~])?#{ClassDiagram::WS}*(?<kind>#{KINDS})#{ClassDiagram::WS}+(?:"(?<ql>[^"]+)"#{ClassDiagram::WS}+as#{ClassDiagram::WS}+(?<qn>#{ClassDiagram::QUALIFIED})|(?<n2>#{ClassDiagram::QUALIFIED})#{ClassDiagram::WS}+as#{ClassDiagram::WS}+"(?<l2>[^"]+)"|(?<quoted>"[^"]+")|(?<id>#{ClassDiagram::QUALIFIED})(?:#{ClassDiagram::WS}*<(?<generic>[^<>]+)>)?)#{ClassDiagram::WS}*(?<tags1>#{TAGS})?#{ClassDiagram::WS}*(?<stereo><<.+?>>)?#{ClassDiagram::WS}*(?<tags2>#{TAGS})?(?:#{ClassDiagram::WS}+extends#{ClassDiagram::WS}+(?<extends>#{CODES}))?(?:#{ClassDiagram::WS}+implements#{ClassDiagram::WS}+(?<implements>#{CODES}))?#{ClassDiagram::WS}*(?:(?<empty>\{#{ClassDiagram::WS}*\})|(?<open>\{))?#{ClassDiagram::WS}*\z/i
     # A declaration this subset does not draw: a colour, a URL, a dotted name, or the
     # `circle`, `diamond`, `object`, `map` or `json` keyword, named by its first word.
     OTHER_DECLARE = /\A(?:[-#+~])?(abstract#{ClassDiagram::WS}+class|static#{ClassDiagram::WS}+class|abstract|class|interface|enum|annotation|entity|record|struct|protocol|exception|metaclass|stereotype|dataclass|circle|diamond|object|map|json)\b/i
@@ -145,6 +184,16 @@ module PlantUML::ClassDiagram
     CLASS_COMMAND = /\A(?:hide|show|remove|restore|package|namespace|note|left#{ClassDiagram::WS}+to#{ClassDiagram::WS}+right#{ClassDiagram::WS}+direction|top#{ClassDiagram::WS}+to#{ClassDiagram::WS}+bottom#{ClassDiagram::WS}+direction|allowmixing|set#{ClassDiagram::WS}+separator|scale|header|footer|caption|newpage|sprite|<style>|object|map|json|skinparam|hide#{ClassDiagram::WS}+empty|circle|diamond|<>|\(\))(?=#{ClassDiagram::WS}|\z|[{:])/i
     # A package written as another shape with a body (`CommandPackageWithUSymbol`): class
     # syntax, refused by name until packages draw (plan 2216 C6).
+    # `package` or `namespace` opening a body (`CommandPackage`, `CommandNamespace`,
+    # `CommandNamespace2`, a00eddaf; formal-spec 14 G8): a visibility mark, a name (bare
+    # or quoted) with `as "Label"`, or `"Label" as` a name, a stereotype naming its shape,
+    # and a colour.
+    PACKAGE = /\A(?<vis>[-#+~])?#{ClassDiagram::WS}*(?<kw>package|namespace)#{ClassDiagram::WS}+(?:"(?<d2>[^"]+)"#{ClassDiagram::WS}+as#{ClassDiagram::WS}+(?<c2>[\p{L}\p{N}_$.\\:]+)|(?<c1>[\p{L}\p{N}_$.\\:]+|"[^"]+")(?:#{ClassDiagram::WS}+as#{ClassDiagram::WS}+"(?<d1>[^"]+)")?)#{ClassDiagram::WS}*(?<stereo><<[^<>]*>>)?#{ClassDiagram::WS}*(?<colour>#\w+)?#{ClassDiagram::WS}*\{\z/i
+    # `set separator X` and `set namespaceSeparator X` (`CommandNamespaceSeparator`); `none`
+    # cuts nothing.
+    SET_SEPARATOR = /\Aset#{ClassDiagram::WS}+(?:separator|namespaceSeparator)#{ClassDiagram::WS}+(\S+)\z/i
+    # The package shapes a stereotype names (`USymbols`, a00eddaf; 14 S21).
+    PACKAGE_STYLES  = %w(folder rectangle frame node database)
     PACKAGE_SHAPE   = /\A(?:package|namespace|rectangle|node|folder|frame|cloud|database|card|component)#{ClassDiagram::WS}.*\{\z/i
     TOGETHER        = /\Atogether#{ClassDiagram::WS}*\{\z/i
     TITLE_OR_LEGEND = /\A(?:title|legend)(?=[ \t\x{00A0}:]|\z)/i
@@ -155,13 +204,24 @@ module PlantUML::ClassDiagram
       @links = [] of Link
       @class_syntax = true
       @hide_circle = false
+      @groups = [] of Group
+      # The open package blocks, innermost last, by key; their `}`s close them.
+      @group_stack = [] of String
+      # `set separator`: what splits a qualified name, or nil for `none` (14 G8).
+      @separator = ".".as(String?)
+      # `!pragma useIntermediatePackages false` makes one package of a whole prefix.
+      @intermediate = true
+      # Classes and packages made so far.
+      @made = 0
       @packages = 0
       @together = nil.as(Int32?)
       @togethers = 0
     end
 
     def graph : Graph
-      Graph.new(parse, @entities, @links, @class_syntax, @hide_circle)
+      g = Graph.new(parse, @entities, @links, @class_syntax, @hide_circle)
+      g.groups = @groups
+      g
     end
 
     # The frame as the sequence parser reads it, less its "empty diagram" refusal: a
@@ -180,37 +240,27 @@ module PlantUML::ClassDiagram
     private def dispatch(text, raw, number, lines, index) : Int32
       case
       when vt_only?(text, raw, number)
+      when text =~ /\A!pragma#{ClassDiagram::WS}+useIntermediatePackages#{ClassDiagram::WS}+false\z/i
+        # A qualified name's prefix makes one package, not one per word (14 G8; c6-w78).
+        @intermediate = false
       when why = Pragma.graph_refusal(text)
         gap(number, raw, why)
       when text.starts_with?('!')
         preprocessor(number, raw, text)
-      when TOGETHER.matches?(text)
-        # One block at the top level is measured (c2-w56); nesting and a second are not.
-        if @together || @togethers > 0
-          gap(number, raw, @together ? "a together block in a together block" : "a second together block")
-        else
-          @together = @togethers
-          @togethers += 1
-        end
-      when text == "}" && @together
-        @together = nil
-      when PACKAGE_SHAPE.matches?(text)
-        @packages += 1
-        gap(number, raw, "a package")
-      when text == "}" && @packages > 0
-        @packages -= 1
+      when block(text, raw, number)
       when m = DECLARE.match(text)
         return declare(m, raw, number, lines, index)
+        # `Foo::field1 --> Bar::field3`: a link between members' ports, which the member
+        # line would read as `Foo : :field1 ...` (plan 2216 C9), unless `::` is the
+        # separator, when it is a qualified name (14 G8).
+      when @separator != "::" && text =~ /\A#{ClassDiagram::NAME}::/
+        gap(number, raw, "a link to a class's member")
       when m = LINK.match(text)
         link(m, raw, number)
       when LINK_EXTRA.matches?(text)
         gap(number, raw, "a cardinality, a role, a qualifier or an association class on a link")
       when TITLE_OR_LEGEND.matches?(text) && (after = frame_line(text, raw, number, lines, index))
         return after
-        # `Foo::field1 --> Bar::field3`: a link between members' ports, which the member
-        # line would read as `Foo : :field1 ...` (plan 2216, a later slice).
-      when text =~ /\A#{ClassDiagram::NAME}::/
-        gap(number, raw, "a link to a class's member")
       when m = MEMBER.match(text)
         member(m, raw, number)
         # After links and member lines: `Map --> B` and `Entity : x` start with a keyword
@@ -255,37 +305,22 @@ module PlantUML::ClassDiagram
     end
 
     # The class named `name`, created when it is new (formal-spec 14 T2).
-    private def entity(name : String, number : Int32) : Entity?
-      if e = @entities.find(&.name.==(name))
-        return e
-      end
-      return nil if name.empty?
-      e = Entity.new(name, name, number)
-      @entities << e
-      e
-    end
-
     private def declare(m, raw, number, lines, index) : Int32
+      # A label given with `as` replaces the drawn name; a bare or quoted name is drawn as
+      # its last word (14 G8).
       name, label = if qn = m["qn"]?
                       {qn, m["ql"]}
                     elsif n2 = m["n2"]?
                       {n2, m["l2"]}
                     else
-                      bare = m["quoted"]? || m["id"]
-                      {unquote(bare), unquote(bare)}
+                      {unquote(m["quoted"]? || m["id"]), nil}
                     end
       spot = nil.as({String?, Char?, String?}?)
       if s = m["stereo"]?
         spot = stereotype(s, raw, number) || return skip_body(m, raw, number, lines, index)
       end
-      {m["extends"]?, m["implements"]?}.each do |codes|
-        if codes && codes.includes?('.')
-          gap(number, raw, "a dotted name #{codes}")
-          return skip_body(m, raw, number, lines, index)
-        end
-      end
       e = entity(name, number) || return index
-      e.label = label
+      label.try { |l| e.label = l }
       e.together = @together if @together
       # `abstract class` is `abstract`, `static class` a class (`LeafType.getLeafType`).
       kind = m["kind"].downcase.split(/#{ClassDiagram::WS}+/)
@@ -311,12 +346,13 @@ module PlantUML::ClassDiagram
       return unless codes
       unquote(codes).split(',').each do |c|
         n = c.strip
-        made = @entities.none?(&.name.==(n))
+        made_before = @entities.size
         parent = entity(n, number) || next
+        made = @entities.size > made_before
         interface = implements || e.kind == "interface"
         parent.kind = "interface" if made && interface
         dash = interface && e.kind != "interface" ? [7.0, 7.0] : nil
-        @links << Link.new(n, e.name, "<|", "", 2, nil, nil, number, ClassDiagram::LINE, 1.0, dash, false, ClassDiagram::INK)
+        @links << Link.new(parent.name, e.name, "<|", "", 2, nil, nil, number, ClassDiagram::LINE, 1.0, dash, false, ClassDiagram::INK)
       end
     end
 
@@ -409,7 +445,6 @@ module PlantUML::ClassDiagram
 
     private def member(m, raw, number) : Nil
       name, text = unquote(m[1]), m[2]
-      return gap(number, raw, "a member line of a dotted name") if name.includes?('.')
       mem = read_member(text, number, raw) || return
       e = entity(name, number) || return
       e.body << mem
@@ -419,20 +454,33 @@ module PlantUML::ClassDiagram
     LINK_DECORS2 = {"|>", "^", "*", "o", "x", "{", ">", "#", "+"}
 
     private def link(m, raw, number) : Nil
-      from, to, colour, label = unquote(m["from"]), unquote(m["to"]), m["colour"]?, m["label"]?
-      d1, d2, body1, body2, dir = m["d1"]? || "", m["d2"]? || "", m["b1"], m["b2"], m["dir"]?
+      from, to, colour = unquote(m["from"]), unquote(m["to"]), m["colour"]?
+      d1, d2, body1, body2 = m["d1"]? || "", m["d2"]? || "", m["b1"], m["b2"]
       style1, style2 = {m["s1"]?, m["s2"]?}.map { |s| s.presence.try(&.[1...-1]) }
       ends = {m["c1"]?, m["c2"]?, m["r1"]?, m["r2"]?, m["q1"]?, m["q2"]?}
       # A role at a decorated end is unmeasured: the jar may place it against the path
       # its decoration pulled back (formal-spec 14 S18).
       return gap(number, raw, "a role at a decorated end of a link") if (ends[2] && !d1.empty?) || (ends[3] && !d2.empty?)
-      role1, role2 = {ends[2], ends[3]}.map { |r| r.try { |s| unquote(s) } }
       return gap(number, raw, "a link decoration #{d1}") unless d1.empty? || LINK_DECORS.includes?(d1)
       return gap(number, raw, "a link decoration #{d2}") unless d2.empty? || LINK_DECORS2.includes?(d2)
       return gap(number, raw, "a crow's foot { at a link's far end") if d2 == "{"
       return gap(number, raw, "a link from #{from} to itself") if from == to
       body = body1 + body2
-      dirword = dir.presence.try do |w|
+      paint = {ClassDiagram::LINE, 1.0, body.includes?('.') ? [7.0, 7.0] : nil.as(Array(Float64)?), false, ClassDiagram::INK}
+      [style1, style2].compact.each { |s| paint = bracket(s, paint, raw, number) || return }
+      if c = colour
+        paint = inline(c, paint, raw, number) || return
+      end
+      glyph, text = glyph(m["label"]?)
+      a, b = link_ends(from, to, ends, raw, number) || return
+      role1, role2 = {ends[2], ends[3]}.map { |r| r.try { |s| unquote(s) } }
+      @links << Link.new(a, b, d1, d2, body.size, direction(m["dir"]?), text, number, paint[0], paint[1], paint[2], paint[3], paint[4], glyph,
+        ends[0], ends[1], role1, role2, ends[4], ends[5])
+    end
+
+    # The arrow's direction word as `UP`, `DOWN`, `LEFT` or `RIGHT`, by its first letter.
+    private def direction(dir : String?) : String?
+      dir.presence.try do |w|
         case w.downcase[0]
         when 'u' then "UP"
         when 'd' then "DOWN"
@@ -440,26 +488,30 @@ module PlantUML::ClassDiagram
         else          "RIGHT"
         end
       end
-      paint = {ClassDiagram::LINE, 1.0, body.includes?('.') ? [7.0, 7.0] : nil.as(Array(Float64)?), false, ClassDiagram::INK}
-      [style1, style2].compact.each { |s| paint = bracket(s, paint, raw, number) || return }
-      if c = colour
-        paint = inline(c, paint, raw, number) || return
-      end
-      glyph = nil
+    end
+
+    # A label's text and its glyph (14 S7): `<` at its start (:first) or `>` at its end
+    # (:second), each taken off, or nil.
+    private def glyph(label : String?) : {Symbol?, String?}
       text = label.try(&.strip).presence
-      if t = text
-        if t.starts_with?("<") && !t.starts_with?("<<")
-          glyph, text = :first, t[1..].lstrip
-        elsif t.ends_with?(">") && !t.ends_with?(">>")
-          glyph, text = :second, t[..-2].rstrip
-        end
+      return {nil, text} unless t = text
+      return {:first, t[1..].lstrip} if t.starts_with?("<") && !t.starts_with?("<<")
+      return {:second, t[..-2].rstrip} if t.ends_with?(">") && !t.ends_with?(">>")
+      {nil, text}
+    end
+
+    # A link's two ends, each a class's key or a package's end (14 S22), made where new;
+    # nil when one is refused: a cardinality, a role or a qualifier at a package, or a
+    # link from a class to itself.
+    private def link_ends(from : String, to : String, ends, raw, number) : {String, String}?
+      ga, gb = {from, to}.map { |n| package_end(n) }
+      if (ga && (ends[0] || ends[2] || ends[4])) || (gb && (ends[1] || ends[3] || ends[5]))
+        return gap(number, raw, "a cardinality, a role or a qualifier at a package")
       end
-      {from, to}.each do |n|
-        return gap(number, raw, "a dotted name #{n}") if n.includes?('.')
-      end
-      entity(from, number)
-      entity(to, number)
-      @links << Link.new(from, to, d1, d2, body.size, dirword, text, number, paint[0], paint[1], paint[2], paint[3], paint[4], glyph, ends[0], ends[1], role1, role2, ends[4], ends[5])
+      a = ga || (entity(from, number) || return).name
+      b = gb || (entity(to, number) || return).name
+      return gap(number, raw, "a link from #{from} to itself") if a == b
+      {a, b}
     end
 
     alias Paint = {String, Float64, Array(Float64)?, Bool, String}
@@ -551,7 +603,7 @@ module PlantUML::ClassDiagram
 
   private def self.class_line?(s : String) : Bool
     Parser::DECLARE.matches?(s) || Parser::OTHER_DECLARE.matches?(s) || Parser::LINK.matches?(s) || Parser::MEMBER.matches?(s) ||
-      Parser::PACKAGE_SHAPE.matches?(s)
+      Parser::PACKAGE_SHAPE.matches?(s) || Parser::PACKAGE.matches?(s) || Parser::SET_SEPARATOR.matches?(s)
   end
 
   def self.parse(source : String) : Graph

@@ -300,9 +300,9 @@ module PlantUML::ClassDiagram
 
     # A visibility icon in its 11-square block at `bx`, `by` (formal-spec 14 S8): a field's
     # unfilled, a method's filled.
-    def self.icon(items, v : Char, filled : Bool, bx : Float64, by : Float64) : Nil
+    def self.icon(items, v : Char, filled : Bool, bx : Float64, by : Float64, width : Float64 = 1.0) : Nil
       stroke, fill = ICONS[v]
-      paint = Render::DL::Paint.new(fill: filled ? fill : "none", stroke: Render::DL::Stroke.new(stroke, 1.0))
+      paint = Render::DL::Paint.new(fill: filled ? fill : "none", stroke: Render::DL::Stroke.new(stroke, width))
       case v
       when '-' then items << Render::DL::Rect.new(bx + 2, by + 2, 6.0, 6.0, paint)
       when '+' then items << Render::DL::Ellipse.new(bx + 5, by + 5, 3.0, 3.0, paint)

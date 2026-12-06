@@ -26,8 +26,12 @@ draws a class box, each with its spot's letter and color; a stereotype, with
 or without a spot of its own; `$tag`s; `extends` and `implements`; `{}`; and
 `hide circle`. Since C5 (measured 2026-12-06 by burl-smalls on `264f0cacf`,
 the C4 commit): a link's quoted cardinalities, its roles, its qualifiers
-`[key]`, and a visibility mark on its label. Everything else a class diagram
-may hold is refused by name; plan 2216 slices it.
+`[key]`, and a visibility mark on its label. Since C6 (measured 2026-12-06 by
+burl-smalls on `2756a39bf`, the C5 commit): packages and namespaces, nested
+or made by qualified names, their shapes but the cloud, their colour and mark,
+`set separator`, `!pragma useIntermediatePackages false`, and a link that ends
+on a package. Everything else a class diagram may hold is refused by name;
+plan 2216 slices it.
 
 ## Grammar
 
@@ -68,6 +72,13 @@ G7  END1       = [ " [" QUAL "] " ] [ '"' CARD '"' ] [ "/" ROLE ] ;
     BODY       = ( "-" | "." | "=" )+ ;  DIR = up|down|left|right and
                  their prefixes ;  STYLE = "[" style ( "," style )* "]" ;
     NAME       = letters, digits, "_", "$", "-" and "." (`getClassIdentifier`)
+G8  package    = [ VIS ] ( "package" | "namespace" )
+                 ( PNAME [ "as" '"' LABEL '"' ] | '"' LABEL '"' "as" PNAME )
+                 [ "<<" SHAPE ">>" ] [ "#" COLOR ] "{"  ...  "}" ;
+    SHAPE      = Folder | Rectangle | Frame | Node | Database ;
+    separator  = "set" ( "separator" | "namespaceSeparator" ) ( SEP | "none" ) ;
+    a NAME or PNAME holds words joined by ".", "::", "\\" or "\" ; the
+    separator (default ".") cuts it ;
 ```
 
 **G1.** Factories are tried in the order sequence, class, legacy activity,
@@ -406,7 +417,57 @@ not move. A link draws its path, its decorations, its label, its cardinalities
 and roles, then its tail's qualifier and its head's. A widened box reaches, for
 the extent, 1 short of its far side or its natural width, whichever is more.
 
+**G8. Packages and qualified names** (c6-w40, c6-w43, c6-w44, c6-w76-c6-w79,
+c6-w82, the group2938 sources, c6-namespaceseparatorcolon001;
+`CommandPackage`, `CommandNamespace*`, `CommandNamespaceSeparator`). A
+`package` or `namespace` block makes a package below the open one, and the
+classes declared or first named in it are its own. A name with the separator
+in it (`.` until `set separator` names another, nothing after `none`; quoted
+names too) is from the top: each word but its last is a package, made where
+new, and the class is drawn as its last word. After `!pragma
+useIntermediatePackages false` the words but the last make one package, its
+label the words as written, and the packages they would have made take their
+ids but are not drawn. A package's label is its word, or what `as` gives; a
+word-made label is drawn as written (`App\Entity`). An unqualified name is the
+class of that name in the open package, else the first of that name anywhere
+(c6-w40's `Object`), else a new class in the open package.
+
+**S20. A package's frame** (c6-p-one, c6-p-two, c6-p-ns, c6-p-dots,
+c6-w82). Each package is a dot cluster in the description's form (12 S13),
+its title table as wide as its title and as high as it less 5, both
+truncated, and its frame is dot's cluster. Ids: each package from the top
+down takes 4, then its own classes one each, then its own packages; the
+top-level classes come last. Unlinked classes are arranged in a grid (12 S14)
+per package, packages first, then the top level. A single class in a package
+is laid out by dot. Frames are drawn first, outer first, then the classes in
+id order. The title is its label in bold at 14, after a visibility's icon,
+filled as a method's, in an 11 by 15 block with 4 above (`ClusterHeader`).
+
+**S21. Package shapes** (c6-p-styles, c6-p-vis, c6-group2846-bug). Over the
+frame: the folder (the default), a tab as wide as the title and 6, as high as
+it and 6, slanting out 7 at its foot, round corners of 2.5, stroked 1.5 in
+black, title at 4, 2; the rectangle, round corners of 2.5, title centered 2
+down; the frame, a rectangle with a title corner as wide as the title and 10
+and as high as it and 3, cut 10, title at 3, 1; the node, a box 10 deep, title
+centered less 4, 13 down; the database, caps 10 high, title centered 22 down.
+All but the folder are stroked 1 in `#181818`; a colour fills any of them, and
+a mark's icon takes the shape's stroke. The node's table is 60 wider and 5
+higher, the database's 15 higher. For the extent, the database and the node
+reach 10 more right and below, the node's polygon 10 more each side, and a
+frame at least 25 wider than its title does not count its title (`BigFrame`
+draws it as a `SpecialText`, which `LimitFinder` ignores).
+
+**S22. A link to a package** (c6-group2846-dollar-sign-code). A link end that
+names a package and no class is that package: the cluster gets a point,
+`zaent` and the package's number among the classes and packages made, as the
+state subset's are (plan 1355 S4), and the path is clipped at its frame
+(`DotPath.simulateCompound`). A cardinality, role or qualifier there is
+refused by name.
+
 ## Where burl differs
+
+- A package drawn as a cloud (`<<Cloud>>`) is refused by name: its outline is
+  a generated curve not yet read (c6-w41).
 
 - An unknown color (`-[#zzz]>`, which 1.2026.10 draws `#FFF`) is refused by
   name rather than drawn.
