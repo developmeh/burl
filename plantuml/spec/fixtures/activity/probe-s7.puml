@@ -1,0 +1,12 @@
+@startuml
+switch (a long condition here)
+case (one)
+:a;
+case (two)
+:b;
+case (three)
+:c;
+case (four)
+:d;
+endswitch
+@enduml

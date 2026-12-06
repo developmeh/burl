@@ -5,6 +5,7 @@ require "./png"
 require "./source_text"
 require "./description"
 require "./state"
+require "./activity"
 
 module PlantUML
   # The `plantuml` command line (plan 318, slice 7): PlantUML's own
@@ -166,20 +167,41 @@ module PlantUML
     # A block parsed as 1.2026.8's dispatch would read it (01 G7): as a
     # sequence diagram, or, when no sequence command matched one of its
     # lines, as a description diagram (formal-spec 12 G1) or a state
-    # diagram (plan 1355 S1). The description factory comes before the
-    # state factory in 1.2026.8's order (`PSystemBuilder.java:133-140`).
-    def self.parsed(text : String, raw : String? = nil) : Diagram | Description::Graph | State::Graph
+    # diagram (plan 1355 S1), or a new-syntax activity diagram (formal-spec
+    # 15 G1). The description factory comes before the state factory, and
+    # the new activity factory comes last (`PSystemBuilder.java:131-136 @
+    # a00eddaf`).
+    def self.parsed(text : String, raw : String? = nil) : Diagram | Description::Graph | State::Graph | Activity::Graph
       d = PlantUML.parse(text)
       return Description.parse(text) if Description.handoff?(d)
-      State.handoff?(d) ? State.parse(text, raw || text) : d
+      return State.parse(text, raw || text) if State.handoff?(d)
+      Activity.handoff?(d) ? Activity.parse(text) : d
     end
 
-    def self.page_count(g : Description::Graph | State::Graph) : Int32
+    def self.page_count(g : Description::Graph | State::Graph | Activity::Graph) : Int32
       1
     end
 
-    def self.text_pages(g : Description::Graph | State::Graph) : Int32
+    def self.text_pages(g : Description::Graph | State::Graph | Activity::Graph) : Int32
       1
+    end
+
+    # An activity diagram in `format`, or its refusal (formal-spec 15). It
+    # is drawn as SVG only: text art, PNG and PDF are refused by name.
+    def self.output(g : Activity::Graph, page : Int32, format : String, source : String = "") : Bytes | Refusal
+      if r = parse_refusal(g.diagram)
+        return r
+      end
+      unless format == "svg"
+        what = "an activity diagram as #{format == "utxt" ? "text art" : format.upcase}"
+        return Refusal.new(what, nil, "burl does not draw this yet: #{what}")
+      end
+      Render::Svg.serialise(Activity::Draw.page(g)).to_slice
+    rescue e : Render::Refused
+      Refusal.new(e.construct, e.line_number, e.message || e.construct)
+    rescue e : Render::Unmeasurable
+      what = "text the measure cannot size: #{e.message}"
+      Refusal.new(what, nil, "not laid out yet: #{what}")
     end
 
     # A state diagram in `format`, or its refusal, as a description page's

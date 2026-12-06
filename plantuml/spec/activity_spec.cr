@@ -1,0 +1,142 @@
+require "./spec_helper"
+require "../src/plantuml/cli"
+require "./svg_geometry"
+
+# New-syntax activity diagrams (plan 2220, N1+N2; formal-spec 15). Each
+# fixture in `fixtures/activity/` is a source and the page 1.2026.10 drew
+# for it, recorded 2026-12-05.
+module ActivitySpec
+  DIR = Path[__DIR__, "fixtures", "activity"]
+
+  # Plan 2220's N1 sources (b01-b06, b44), and the page probes behind
+  # S4 and S5.
+  PAGES = %w(beta-01 beta-02 beta-03 beta-05 beta-06 beta-44 beta-07 beta-08 beta-09 beta-63 jar-if_stereo jar-if_is_stereo beta-10 jar-elseif_stereo jar-elseif_is_stereo
+    beta-16 beta-17 beta-20 beta-21 beta-22 beta-65 jar-repeat_stereo jar-while_stereo
+    beta-12 jar-switch_stereo probe-s6 probe-s7
+    probe-g01 probe-g02 probe-g03 probe-g04 probe-g05 probe-g06 probe-g07 probe-g08 probe-g09 probe-g10)
+
+  def self.source(name : String) : String
+    File.read(DIR / "#{name}.puml")
+  end
+
+  def self.svg(source : String) : String
+    g = PlantUML::CLI.parsed(source)
+    raise "not an activity diagram" unless g.is_a?(PlantUML::Activity::Graph)
+    PlantUML::Render::Svg.serialise(PlantUML::Activity::Draw.page(g))
+  end
+
+  def self.refusal(source : String) : String?
+    page = IO::Memory.new
+    err = IO::Memory.new
+    rc = PlantUML::CLI.pipe(source, "svg", page, err)
+    rc == 200 ? err.to_s.lines[2]? : nil
+  end
+
+  # Each drawn element's paint in document order, as svgcmp keys it, with
+  # `#abc` read as `#aabbcc`.
+  def self.paints(svg : String) : Array(String)
+    hex = ->(v : String?) { v ? short_hex(v.downcase.delete(' ')) : "-" }
+    SvgGeometry.elements(svg).map do |n|
+      style = n["style"]? || ""
+      fill = style[/fill:([^;]+)/, 1]? || n["fill"]?
+      stroke = style[/stroke:([^;]+)/, 1]? || n["stroke"]?
+      width = style[/stroke-width:([^;]+)/, 1]?
+      dash = style[/stroke-dasharray:([^;]+)/, 1]?
+      "#{n.name} f=#{hex.call(fill)} s=#{hex.call(stroke)} sw=#{width} da=#{dash} w=#{n["font-weight"]?} i=#{n["font-style"]?}"
+    end
+  end
+
+  def self.short_hex(v : String) : String
+    v.matches?(/\A#[0-9a-f]{3}\z/) ? "#" + v[1..].chars.map { |c| "#{c}#{c}" }.join : v
+  end
+end
+
+describe "a new-syntax activity diagram's page (15 S1-S6)" do
+  ActivitySpec::PAGES.each do |name|
+    it "draws #{name} as the oracle does" do
+      jar = File.read(ActivitySpec::DIR / "#{name}.svg")
+      ours = ActivitySpec.svg(ActivitySpec.source(name))
+      SvgGeometry.difference(jar, ours).should be_nil
+      ActivitySpec.paints(ours).should eq(ActivitySpec.paints(jar))
+      ActivitySpec.refusal(ActivitySpec.source(name)).should be_nil
+    end
+  end
+end
+
+describe "the activity hand-off (15 G1)" do
+  it "takes a source of activity lines" do
+    PlantUML::CLI.parsed("@startuml\nstart\n:a;\nstop\n@enduml\n").should be_a(PlantUML::Activity::Graph)
+  end
+
+  # Paul's quirk 2 ruling (2026-10-12): a sequence diagram with a stray
+  # activity line stays a sequence diagram, refused by name.
+  it "leaves a sequence diagram with a stray activity line to the sequence parser" do
+    PlantUML::CLI.parsed("@startuml\nA -> B : x\n:a;\n@enduml\n").should be_a(PlantUML::Diagram)
+  end
+
+  it "leaves a participant declared before the activity line to the sequence parser" do
+    PlantUML::CLI.parsed("@startuml\nparticipant A\nstart\n@enduml\n").should be_a(PlantUML::Diagram)
+  end
+
+  # The control, 2026-12-05: a class body's `- private` has the list form's
+  # shape, and the class diagram's first refusal is its `class` line.
+  it "leaves a class diagram with a - member to the sequence parser" do
+    PlantUML::CLI.parsed("@startuml\nclass Foo {\n  - private\n}\n@enduml\n").should be_a(PlantUML::Diagram)
+  end
+end
+
+describe "what an activity diagram refuses by name (15 S9)" do
+  {
+    ":a;\nfork\n:b;\nend fork"                                                => "burl does not draw this yet: fork in an activity diagram",
+    ":a;\nnote right: n"                                                      => "burl does not draw this yet: note in an activity diagram",
+    "|Lane|\n:a;"                                                             => "burl does not draw this yet: a swimlane in an activity diagram",
+    ":a|"                                                                     => "burl does not draw this yet: an SDL shape in an activity diagram",
+    "title T\n:a;"                                                            => "burl does not draw this yet: title in an activity diagram",
+    "#red:a;"                                                                 => "burl does not draw this yet: a colour before an instruction in an activity diagram",
+    "!pragma useVerticalIf on\nif (a) then\n:b;\nelseif (c) then\n:d;\nendif" => "burl does not draw this yet: !pragma useVerticalIf in an activity diagram",
+    "stop\n:a;"                                                               => "not laid out yet: an action after a stop or an end in an activity diagram (line 3)",
+    ":a;\ncase (b)"                                                           => "burl does not draw this yet: a case with no switch in an activity diagram",
+    "switch (x)\ncase (a)\n:a;"                                             => "burl does not draw this yet: a switch with no endswitch in an activity diagram",
+    "switch (x)\n:z;\ncase (a)\n:a;\ncase (b)\n:b;\nendswitch"             => "burl does not draw this yet: an instruction before a switch's first case in an activity diagram",
+    "switch (x)\ncase (a)\n:a;\nendswitch"                                 => "not laid out yet: a switch of one case in an activity diagram (line 2)",
+    "switch (x)\nendswitch"                                                  => "burl does not draw this yet: a switch with no case in an activity diagram",
+  }.each do |body, why|
+    it "refuses #{body.lines.first(2).join(" / ")} by name" do
+      ActivitySpec.refusal("@startuml\n#{body}\n@enduml\n").should eq(why)
+    end
+  end
+end
+
+# The rows of CONFORMANCE.md's activity section (15 S1-S9).
+describe "a new-syntax activity diagram, as 1.2026.10 draws it" do
+  same = ->(name : String) {
+    jar = File.read(ActivitySpec::DIR / "#{name}.svg")
+    {name, SvgGeometry.difference(jar, ActivitySpec.svg(ActivitySpec.source(name)))}
+  }
+
+  it "draws a straight line of actions 20 apart, as the compression leaves them (beta-01, beta-02)" do
+    %w(beta-01 beta-02 beta-05).each { |n| same.call(n).should eq({n, nil}) }
+  end
+
+  it "sizes the page from LimitFinder's extent, polygons widened by 10 (probe-g01, probe-g03, probe-g09)" do
+    %w(probe-g01 probe-g03 probe-g09).each { |n| same.call(n).should eq({n, nil}) }
+  end
+
+  it "draws if in its down, linked and elseif forms as the oracle does (beta-63, beta-07, beta-10)" do
+    %w(beta-63 beta-07 beta-10).each { |n| same.call(n).should eq({n, nil}) }
+  end
+
+  it "draws while and repeat with their way back round the right, and an arrow label (beta-20, beta-16, beta-17)" do
+    %w(beta-20 beta-16 beta-17 beta-22).each { |n| same.call(n).should eq({n, nil}) }
+  end
+
+  it "draws switch with its cases side by side and their labels (beta-12, switch_stereo, probe-s6, probe-s7)" do
+    %w(beta-12 jar-switch_stereo probe-s6 probe-s7).each { |n| same.call(n).should eq({n, nil}) }
+  end
+
+  it "refuses what N1 to N4 do not draw by name (fork, note, swimlane, pragma)" do
+    ActivitySpec.refusal("@startuml\n:a;\nfork\n:b;\nend fork\n@enduml\n").should eq("burl does not draw this yet: fork in an activity diagram")
+    ActivitySpec.refusal("@startuml\n|L|\n:a;\n@enduml\n").should eq("burl does not draw this yet: a swimlane in an activity diagram")
+    ActivitySpec.refusal("@startuml\n!pragma useVerticalIf on\n:a;\n@enduml\n").should eq("burl does not draw this yet: !pragma useVerticalIf in an activity diagram")
+  end
+end
