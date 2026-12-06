@@ -29,16 +29,17 @@ module PlantUML::Activity
 
     private def self.tile_of(n : Node, m : Render::TextMeasure) : Tile
       case n
-      when Action then BoxTile.new(n, m)
-      when Start  then CircleTile.new(:start)
-      when Stop   then CircleTile.new(:stop)
-      when End    then CircleTile.new(:end)
-      when If     then IfTiles.of(n, m)
-      when While  then LoopTiles.while_tile(n, nil, m)
-      when Repeat then LoopTiles.repeat_tile(n, m)
-      when Switch then SwitchTiles.of(n, m)
-      when Fork   then ForkTiles.of(n, m)
-      else             raise Render::Refused.new("an activity instruction", n.line_number)
+      when Action    then BoxTile.new(n, m)
+      when Start     then CircleTile.new(:start)
+      when Stop      then CircleTile.new(:stop)
+      when End       then CircleTile.new(:end)
+      when If        then IfTiles.of(n, m)
+      when While     then LoopTiles.while_tile(n, nil, m)
+      when Repeat    then LoopTiles.repeat_tile(n, m)
+      when Switch    then SwitchTiles.of(n, m)
+      when Fork      then ForkTiles.of(n, m)
+      when Partition then PartitionTiles.of(n, m)
+      else                raise Render::Refused.new("an activity instruction", n.line_number)
       end
     end
 
@@ -51,7 +52,8 @@ module PlantUML::Activity
       shapes = c.shapes + c.empties + c.connections
       shapes = Squeeze.apply(shapes, Axis::X)
       shapes = Squeeze.apply(shapes, Axis::Y)
-      ex = shapes.map(&.extent)
+      # A ghost text (`SpecialText`, S18) is no part of the page's extent.
+      ex = shapes.reject { |s| s.is_a?(Shapes::Text) && s.ghost }.map(&.extent)
       min_x, min_y = ex.min_of(&.[0]), ex.min_of(&.[1])
       max_x, max_y = ex.max_of(&.[2]), ex.max_of(&.[3])
       # The diagram's block is its extent + 25 across; a warnings banner

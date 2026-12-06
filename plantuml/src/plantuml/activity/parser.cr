@@ -1,139 +1,4 @@
 module PlantUML::Activity
-  # One instruction of a new-syntax activity diagram (formal-spec 15 G2).
-  # Each carries what the line before it said about the arrow into it: the
-  # colour `link #c` gave it (S3), and the label `->text;` gave it (S10).
-  abstract class Node
-    getter line_number : Int32
-    property link : String? = nil
-    property arrow_label : String? = nil
-
-    def initialize(@line_number)
-    end
-  end
-
-  # `:text;` or a list form (`- text`, `* text`): its lines, read as creole
-  # when drawn.
-  class Action < Node
-    getter lines : Array(String)
-    # Its stereogroup (S16): the fill, text and border colours it gives,
-    # and the box style it names.
-    property fill : String? = nil
-    property font : String? = nil
-    property line : String? = nil
-    property style : String? = nil
-
-    def initialize(line_number, @lines)
-      super(line_number)
-    end
-  end
-
-  # `while (c) is (in)` … `endwhile (out)` (S11): its condition, the label
-  # on the way into its body and on the way out, its body, the colour
-  # `<<#c>>` gives its hexagon, and a `backward:` action on the way back.
-  class While < Node
-    getter cond : String
-    getter in_label : String?
-    property out_label : String? = nil
-    getter body = [] of Node
-    property fill : String? = nil
-    property backward : Action? = nil
-
-    def initialize(line_number, @cond, @in_label)
-      super(line_number)
-    end
-  end
-
-  # `repeat` … `repeat while (c) is (yes) not (no)` (S12): the action
-  # `repeat :R;` starts it with, if any, and the colour `<<#c>>` gives that;
-  # its body; its condition and labels, read at its end; and a `backward:`.
-  class Repeat < Node
-    property start : Action? = nil
-    property fill : String? = nil
-    getter body = [] of Node
-    property cond : String = ""
-    property yes : String? = nil
-    property no : String? = nil
-    property backward : Action? = nil
-    # `skinparam conditionStyle` (S17): :hexagon, :empty_diamond or
-    # :inside_diamond.
-    property style : Symbol = :hexagon
-  end
-
-  # `start`, `stop` and `end` (S2).
-  class Start < Node
-  end
-
-  class Stop < Node
-  end
-
-  class End < Node
-  end
-
-  # One branch of an `if` or an `elseif`: its condition, the label on the
-  # way in (`then (yes)`, or the `is`/`equals` test), the label written
-  # before an `elseif` (`(no) elseif`), its body, and the colour a
-  # `<<#colour>>` stereotype gives its hexagon (jar `*_stereo`).
-  class Branch
-    getter cond : String
-    getter label : String?
-    getter before : String?
-    getter line_number : Int32
-    getter body = [] of Node
-    property fill : String? = nil
-
-    def initialize(@cond, @label, @before, @line_number)
-    end
-  end
-
-  # `if` … `elseif` … `else` … `endif`. The diamonds are filled with the
-  # first branch's colour, where a branch has none of its own
-  # (`FtileFactoryDelegatorIf`).
-  class If < Node
-    getter branches = [] of Branch
-    getter else_body = [] of Node
-    property else_label : String? = nil
-    property? has_else : Bool = false
-    # `skinparam ConditionEndStyle hline` (S17): the end is a line, not a
-    # diamond.
-    property? hline : Bool = false
-
-    def fill : String?
-      branches.first?.try(&.fill)
-    end
-  end
-
-  # `switch (c) <<#c>>` … `case (label)` … `endswitch` (S13): its
-  # condition, the colour `<<#c>>` gives both hexagons, and each case's
-  # label and body.
-  class Switch < Node
-    getter cond : String
-    property fill : String? = nil
-    getter cases = [] of {String, Array(Node)}
-
-    def initialize(line_number, @cond)
-      super(line_number)
-    end
-  end
-
-  # `fork` … `fork again` … `end fork {label}` or `end merge` (S15): its
-  # branches, how it ends and the label `end fork` gives its bar.
-  class Fork < Node
-    getter branches = [[] of Node]
-    property? merge = false
-    property label : String? = nil
-  end
-
-  class Graph
-    getter nodes : Array(Node)
-    getter diagram : Diagram
-    # The preprocessor's warnings, then the lines' in source order, each
-    # once (S14; `Diagram#warnings`).
-    getter warnings : Array(Array(String))
-
-    def initialize(@nodes, @diagram, @warnings = [] of Array(String))
-    end
-  end
-
   # The activity subset's line reader (formal-spec 15). It is the sequence
   # `Parser` with a different `dispatch`, as the description and state
   # subsets' are: the frame, comments, line joining and the preprocessor
@@ -170,6 +35,11 @@ module PlantUML::Activity
     END_FORK   = /\A(?:end#{WS}*fork|fork#{WS}*end|end#{WS}*(merge))#{WS}*(\{.+\})?;?\z/i
     # The two skinparams S17 reads, one value each.
     SKINPARAM = /\Askinparam#{WS}+(conditionStyle|ConditionEndStyle)#{WS}+(\S+)#{WS}*\z/i
+    # `partition [#c] N [#c] [<<s>>] [{]` (S18; `CommandPartition3`): the
+    # name quoted or the least that leaves the rest, a colour on either side.
+    PCOLOUR   = %q{#\w+(?:[-\\|/]\w+)?}
+    PARTITION = /\A(partition)#{WS}+(?:(#{PCOLOUR})#{WS}+)?("[^"]+"|.*?)(?:#{WS}+(#{PCOLOUR}))?#{WS}*(<<[^<>]+>>)?#{WS}*(\{?)\z/i
+    CLOSE     = /\A\}\z/
     # The first word of a line this subset refuses, named (S9).
     KEYWORDS = %w(while endwhile repeat backward break switch case endswitch fork split end merge partition
       group package rectangle card note floating detach kill goto label skinparam title legend header footer caption)
@@ -218,10 +88,11 @@ module PlantUML::Activity
         when If
           n.branches.each { |b| walk(b.body, &block) }
           walk(n.else_body, &block)
-        when While  then walk(n.body, &block)
-        when Repeat then walk(n.body, &block)
-        when Switch then n.cases.each { |(_, b)| walk(b, &block) }
-        when Fork   then n.branches.each { |b| walk(b, &block) }
+        when While     then walk(n.body, &block)
+        when Repeat    then walk(n.body, &block)
+        when Switch    then n.cases.each { |(_, b)| walk(b, &block) }
+        when Fork      then n.branches.each { |b| walk(b, &block) }
+        when Partition then walk(n.body, &block)
         end
       end
     end
@@ -304,6 +175,8 @@ module PlantUML::Activity
     # of them.
     private def block(text, raw, number) : Bool
       case
+      when m = PARTITION.match(text)    then open_partition(m, number)
+      when CLOSE.matches?(text)         then close_partition(number, raw)
       when m = END_FORK.match(text)     then end_fork(m, number, raw)
       when FORK_AGAIN.matches?(text)    then fork_again(number, raw)
       when FORK.matches?(text)          then open_fork(number)
@@ -470,12 +343,34 @@ module PlantUML::Activity
     # What a block left open at the end of the source lacks.
     private def unclosed(o : Node) : String
       case o
-      when If     then "an if with no endif"
-      when While  then "a while with no endwhile"
-      when Switch then "a switch with no endswitch"
-      when Fork   then "a fork with no end fork"
-      else             "a repeat with no repeat while"
+      when If        then "an if with no endif"
+      when While     then "a while with no endwhile"
+      when Switch    then "a switch with no endswitch"
+      when Fork      then "a fork with no end fork"
+      when Partition then "a partition with no }"
+      else                "a repeat with no repeat while"
       end
+    end
+
+    # `partition` (S18): without `{` it still opens, and warns as the jar
+    # does, naming each part as written.
+    private def open_partition(m, number) : Nil
+      name = m[3]
+      if m[6].empty?
+        parts = [m[1], m[2]?, name, m[4]?, m[5]?].compact
+        @line_warnings << ["Missing '{': write '#{parts.join(' ')} {' and close it with '}'"]
+      end
+      title = name.size >= 2 && name.starts_with?('"') && name.ends_with?('"') ? name[1...-1] : name
+      p = Partition.new(number, title, m[2]? || m[4]?)
+      add p
+      @open << p
+      @stack << p.body
+    end
+
+    private def close_partition(number, raw) : Nil
+      return (gap(number, raw, "a } with no partition"); nil) unless @open.last?.is_a?(Partition)
+      @open.pop
+      @stack.pop
     end
 
     # `fork` (S15): its first branch opens with it.

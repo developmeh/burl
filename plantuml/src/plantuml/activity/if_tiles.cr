@@ -121,15 +121,15 @@ module PlantUML::Activity
     getter h : Float64 = 0.0
     @lines = [] of Array(Render::Creole::Piece)
 
-    def initialize(text : String?, @m : Render::TextMeasure, at : Int32)
+    def initialize(text : String?, @m : Render::TextMeasure, at : Int32, @size : Float64 = SIZE)
       return if text.nil? || text.empty?
-      @lines = text.split("\\n").map { |l| Render::Creole.pieces(Activity.creole(l), SIZE, "label in an activity diagram", at, underline: true, colours: true) }
+      @lines = text.split("\\n").map { |l| Render::Creole.pieces(Activity.creole(l), @size, "label in an activity diagram", at, underline: true, colours: true) }
       @w = @lines.max_of { |ps| ps.sum { |p| Render::Creole.width(@m, p) } }
       @h = @lines.sum { |ps| line_h(ps) }
     end
 
     private def line_h(ps : Array(Render::Creole::Piece)) : Float64
-      ps.empty? ? @m.line_height(SIZE) : Render::Creole.ascent(@m, ps) + Render::Creole.descent(@m, ps)
+      ps.empty? ? @m.line_height(@size) : Render::Creole.ascent(@m, ps) + Render::Creole.descent(@m, ps)
     end
 
     def draw(c : Canvas, x : Float64, y : Float64) : Nil

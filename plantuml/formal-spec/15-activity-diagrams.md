@@ -1,4 +1,4 @@
-# 15. Activity diagrams (new syntax): a straight line of actions, if, loops, switch, fork, an action's stereogroup and the condition skinparams
+# 15. Activity diagrams (new syntax): a straight line of actions, if, loops, switch, fork, an action's stereogroup, the condition skinparams and partition
 
 Source: PlantUML `1.2026.10 / a00eddaf`, the picture oracle `picture-oracle.pin` names, run in file mode with `-tsvg` under the nix oracle's wrapper, offline (`unshare -rn`), through `~/.claude/burl-heavyslot.sh`. The Java is read at `a00eddaf` of plantuml/plantuml. Measured 2026-12-05 by burl-puml for plan 2220's first slice, N1+N2, against master `6f9e72f30`. The corpus and census are plan 2220's `activityplan-census-2026-12-05.tar.gz` (plantuml.burl note 34).
 
@@ -15,6 +15,7 @@ Source: PlantUML `1.2026.10 / a00eddaf`, the picture oracle `picture-oracle.pin`
 - `fork` … `fork again` … `end fork` or `end merge`, with an `{label}` on `end fork` (plan 2220 N6, added 2026-12-06).
 - an action's stereogroup: `:X; <<#c>>`, `<<FontColor:c;BackGroundColor:c;>>` and the box styles `<<input>>`, `<<output>>`, `<<procedure>>`, `<<load>>`, `<<save>>`, `<<continuous>>` and `<<task>>` (plan 2220 N7, added 2026-12-06).
 - `skinparam conditionStyle` and `skinparam ConditionEndStyle` (plan 2220 N8, added 2026-12-06).
+- `partition` … `}` (plan 2220 N9, added 2026-12-06).
 
 Everything else an activity diagram may hold is refused by name (S9); plan 2220 slices it. The old syntax (`(*) -->`) is plan 2220's slice O.
 
@@ -42,7 +43,8 @@ G2  line     = [ PREFIX ] ":" TEXT ";" [ GROUP ]     (one line, or ":" … ";" o
              | [ PREFIX ":" ] "repeat" [ ":" TEXT ";" ] (S12)
              | "fork" [ ";" ] | "fork" "again" [ ";" ]
              | ( "end" "fork" | "fork" "end" | "end" "merge" ) [ "{" TEXT "}" ] [ ";" ]   (S15)
-             | "skinparam" ( "conditionStyle" | "ConditionEndStyle" ) VALUE   (S17; any other skinparam is S9's) ;
+             | "skinparam" ( "conditionStyle" | "ConditionEndStyle" ) VALUE   (S17; any other skinparam is S9's)
+             | "partition" [ COLOUR ] NAME [ COLOUR ] [ STEREO ] [ "{" ] | "}"   (S18) ;
 PREFIX       = "#" WORD [ "-" | "\\" | "|" | "/" ] WORD   (`ColorParser.COLOR_REGEXP`: two word characters at least)
 GROUP        = "<<" ( "#" COLOUR | PROPS | STYLE ) ">>"   (S16; `Stereogroup`)
 ```
@@ -218,6 +220,19 @@ Measured on 1.2026.10 on the 8 sources of the 144 these two keys alone kept from
 - ConditionEndStyle `diamond`, or any value the jar does not know, is the default: today's drawing. `hline` puts, in place of an `if`'s end diamond, an empty tile 0 wide and 12 high. When both branches go on, each runs straight down, head and all, to the if's bottom, and a line with no head joins their x's there. When one ends, the other joins the way out as the default does.
 - Any other skinparam stays refused by name (S9).
 
+## partition (plan 2220 N9)
+
+Measured on 1.2026.10 on the 3 sources of the 144 partition alone kept from drawing (web-beta-50, -51 and the jar's warnings `partition_no_bracket`), and read at a00eddaf.
+
+**S18. `partition #c "N" <<s>> {` … `}`** (`CommandPartition3`, `FtileGroup`, `USymbolFrame.asBig`).
+- The name may be quoted, and the quotes are dropped. A colour may come before or after it, and fills the frame; with none the frame is not filled. A stereotype is read and draws nothing.
+- The body is drawn 10 in from each side, and wider by what it draws past its own width + 5 when it does (`getInnerDimension`, a LimitFinder pass). The frame is the body's width + 20, or the title + 20 if wider. Its height is the body's + `max(25, title + 20)` above + 20 below, and the body starts below that title band.
+- The frame is a square-cornered rect stroked `#000` at 1.5. The compression counts only 2 at each of its ends, across and down (`ignoreForCompressionOnX` and `OnY`).
+- The title is drawn at 14 in `#000`, 3 in and 1 down. A tab outlines it: from (title + 10, 0) down to the title's height + 3 less 10, a 10 corner in, and left to the frame's side. The tab is not counted across.
+- When the frame is at least 25 wider than the title, the title is drawn as `SpecialText`: neither the compression nor the page counts it. Otherwise it is counted as any text is.
+- Without `{`, the partition still opens. Its warning is `Missing '{': write 'partition [c] N [c] [<<s>>] {' and close it with '}'`, with each part as written, in the banner (S14).
+- `}` closes the innermost open partition. A `}` with none open, and a partition with no `}`, are refused by name, and so are `package`, `rectangle`, `card` and `group`, whose frames differ.
+
 ## Refused
 
-**S9. Everything else, by name.** "… in an activity diagram": `break`, `split`, notes, partitions and groups, swimlanes, an action ending in an SDL mark (S16), `detach` and `kill`, connectors, `goto` and `label`, styled arrows, a colour prefix S14 does not read and a stereotype before an action's `:`, skinparams, `<style>`, sprites, a title, legend, header, footer or caption, any `!pragma` (`useVerticalIf` builds another layout), formulas and an embedded `{{ }}` diagram. Each waits for its slice of plan 2220. Text art, PNG and PDF are refused too: an activity diagram is drawn as SVG only.
+**S9. Everything else, by name.** "… in an activity diagram": `break`, `split`, notes, groups (`package`, `rectangle`, `card`, `group`), swimlanes, an action ending in an SDL mark (S16), `detach` and `kill`, connectors, `goto` and `label`, styled arrows, a colour prefix S14 does not read and a stereotype before an action's `:`, skinparams, `<style>`, sprites, a title, legend, header, footer or caption, any `!pragma` (`useVerticalIf` builds another layout), formulas and an embedded `{{ }}` diagram. Each waits for its slice of plan 2220. Text art, PNG and PDF are refused too: an activity diagram is drawn as SVG only.

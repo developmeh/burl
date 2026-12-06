@@ -13,6 +13,7 @@ module ActivitySpec
   PAGES = %w(beta-01 beta-02 beta-03 beta-05 beta-06 beta-44 beta-07 beta-08 beta-09 beta-63 jar-if_stereo jar-if_is_stereo beta-10 jar-elseif_stereo jar-elseif_is_stereo
     beta-16 beta-17 beta-20 beta-21 beta-22 beta-65 jar-repeat_stereo jar-while_stereo
     beta-12 jar-switch_stereo probe-s6 probe-s7
+    web-beta-50 web-beta-51 jar-warnings__partition_no_bracket
     web-beta-64 web-beta-66 web-beta-67 web-beta-68 web-beta-69 web-beta-70 web-beta-71 web-beta-72
     web-beta-13 web-beta-60 jar-activity-color-prefix__stereotype_color_before_switch jar-activity-color-prefix__deprecated_color_ignored jar-stereogroup__inline-semicolon-property-list
     jar-activity-color-prefix__color_before_fork web-beta-24 web-beta-25 web-beta-26 web-beta-27 web-beta-28 web-beta-29 web-beta-30
@@ -101,6 +102,9 @@ describe "what an activity diagram refuses by name (15 S9)" do
     "#red :a;"                                                                => "burl does not draw this yet: a colour before an instruction in an activity diagram",
     "!pragma useVerticalIf on\nif (a) then\n:b;\nelseif (c) then\n:d;\nendif" => "burl does not draw this yet: !pragma useVerticalIf in an activity diagram",
     "stop\n:a;"                                                               => "not laid out yet: an action after a stop or an end in an activity diagram (line 3)",
+    ":a;\n}"                                                                  => "burl does not draw this yet: a } with no partition in an activity diagram",
+    "partition P {\n:a;"                                                      => "burl does not draw this yet: a partition with no } in an activity diagram",
+    ":a;\npackage P {\n:b;\n}"                                                => "burl does not draw this yet: package in an activity diagram",
     "skinparam ArrowColor red\n:a;"                                           => "burl does not draw this yet: skinparam in an activity diagram",
     "skinparam conditionStyle diamond\nif (a) then\n:b;\nendif"               => "burl does not draw this yet: skinparam conditionStyle with an if, a while or a switch in an activity diagram",
     ":a;\nfork again"                                                         => "burl does not draw this yet: a fork again with no fork in an activity diagram",
@@ -175,6 +179,10 @@ describe "a new-syntax activity diagram, as 1.2026.10 draws it" do
   it "draws conditionStyle foo1 as InsideDiamond, as the jar does (beta-67, beta-68)" do
     same.call("web-beta-68").should eq({"web-beta-68", nil})
     ActivitySpec.svg(ActivitySpec.source("web-beta-68")).should eq(ActivitySpec.svg(ActivitySpec.source("web-beta-67")))
+  end
+
+  it "draws partition in its frame, coloured, and without its {, with the jar's warning (beta-50, beta-51, partition_no_bracket)" do
+    %w(web-beta-50 web-beta-51 jar-warnings__partition_no_bracket).each { |n| same.call(n).should eq({n, nil}) }
   end
 
   it "refuses what N1 to N6 do not draw by name (split, note, swimlane, pragma)" do

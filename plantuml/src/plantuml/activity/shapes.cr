@@ -12,16 +12,16 @@ module PlantUML::Activity
     # `skip`: an axis whose compression does not count the rect
     # (`ignoreForCompressionOnX`, a fork's bar, S15); it is still moved
     # and narrowed with the rest.
-    record Rect, x : Float64, y : Float64, w : Float64, h : Float64, fill : String, stroke : String, sw : Float64, r : Float64, skip : Axis? = nil do
+    record Rect, x : Float64, y : Float64, w : Float64, h : Float64, fill : String, stroke : String, sw : Float64, r : Float64, skip : Axis? = nil, skip_both : Bool = false do
       def cover(ax : Axis) : {Float64, Float64}?
-        return nil if skip == ax
+        return nil if skip == ax || skip_both
         ax.x? ? {x, x + w} : {y, y + h}
       end
 
       # What it covers for the compression: all of it, or on its `skip`
       # axis 2 at each end (`URectangle.drawWhenCompressed`).
       def covers(ax : Axis) : Array({Float64, Float64})
-        return [cover(ax).not_nil!] unless skip == ax
+        return [cover(ax).not_nil!] unless skip == ax || skip_both
         a, b = ax.x? ? {x, x + w} : {y, y + h}
         [{a, a + 2}, {b - 2, b}]
       end
@@ -118,8 +118,9 @@ module PlantUML::Activity
     # `full` give the run as measured, blanks and all: the jar counts and
     # moves the text it was given, and trims its blanks only on writing
     # it (`case ( condition A )`, web-beta-12).
-    record Text, run : Render::TextRun, h : Float64, fill : String, lead : Float64 = 0.0, full : Float64? = nil do
+    record Text, run : Render::TextRun, h : Float64, fill : String, lead : Float64 = 0.0, full : Float64? = nil, ghost : Bool = false do
       def cover(ax : Axis) : {Float64, Float64}?
+        return nil if ghost
         ax.x? ? {start, start + (full || run.width)} : {run.y - h + 1.5, run.y + 1.5}
       end
 
@@ -145,8 +146,9 @@ module PlantUML::Activity
     # run a move then lines. The compression moves it by its origin, as
     # it moves a polygon, and counts it from its least to its greatest
     # point; so does the page, with no polygon hack.
-    record Path, runs : Array(Array(Point)), origin : Point, fill : String, stroke : String, sw : Float64 do
+    record Path, runs : Array(Array(Point)), origin : Point, fill : String, stroke : String, sw : Float64, skip : Axis? = nil do
       def cover(ax : Axis) : {Float64, Float64}?
+        return nil if skip == ax
         vs = runs.flatten.map { |p| ax.x? ? p[0] : p[1] }
         {vs.min, vs.max}
       end
