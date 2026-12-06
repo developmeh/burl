@@ -18,7 +18,7 @@ module Burl
       PEOPLE_BLUE_BG   = Raylib::Color.new(r: 0xe3, g: 0xef, b: 0xfa, a: 0xff)
       PEOPLE_ADD_W     = 170
       PEOPLE_COPY_W    =  96
-      PEOPLE_TICK_W    = 150
+      PEOPLE_TICK_W    = 112
       PEOPLE_CHIP_W    =  62
       TRUST_BOX_TOP    =  40
       TRUST_BOX_INSET  =  20
