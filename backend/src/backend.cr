@@ -34,43 +34,10 @@ require "./burl/cli"
 # #569: see `Burl::Runtime`.
 Burl::Runtime.assert_default_context_has_one_scheduler!
 
-# ADR-0044 §4: the machine's `settings.json`, through the identical
-# `BURL_TRACE*`/`OTEL_*`/file precedence chain `burl-mcp` and `burl-ui`
-# resolve. A refusal is a stderr line and tracing stays off — §7's *a
-# silent non-export is the failure nobody sees* — and it is never fatal:
-# `burl-backend merge` is not a command that should stop working because
-# a collector address has a typo in it.
-trace_exporter = nil
-trace_resolved = Burl::Trace::Resolution.resolve(Burl::Trace::Settings.read)
-
-if trace_resolved.enabled
-  begin
-    trace_exporter = Burl::OTel::TraceExporter.build(
-      Burl::OTel::Transport.new(
-        Burl::OTel::Transport.endpoint(
-          Burl::OTel::Transport::TRACES_SIGNAL_PATH,
-          per_signal: trace_resolved.endpoint,
-        ),
-        ca_file: trace_resolved.ca_file,
-        timeout: trace_resolved.timeout_seconds.seconds,
-      ),
-      Burl::Trace.resource("burl-backend", Burl::VERSION),
-      # ADR-0044 §7's third rendering (#563 S7). The CLI has no panel and
-      # no footer either, and a scripted `for f in *.burl` loop has
-      # nobody watching at all — so one line on each edge, on stderr,
-      # which this surface already reserves for everything that is not
-      # the answer (`cli.cr`'s "stdout is the answer" rule). A line per
-      # failed export would land in the middle of a pipeline's diagnostics
-      # every few seconds for as long as a collector stayed down.
-      on_transition: Burl::Trace.transition_sink("burl-backend"),
-    )
-    Burl::Trace.tracer = Burl::OTel::TraceExporter.tracer(trace_exporter)
-  rescue exception : Burl::OTel::ConfigurationError
-    Burl::TerminalText::ERROR.puts Burl::Trace.line("burl-backend", :not_enabled, exception.message)
-  end
-elsif refusal = trace_resolved.refusal
-  Burl::TerminalText::ERROR.puts Burl::Trace.line("burl-backend", :not_enabled, refusal)
-end
+# The tracer, from settings.json and the BURL_TRACE*/OTEL_* chain, with
+# its flush registered to run on every exit (`Burl::Trace.start_cli`,
+# plan 411 SERVESTOP-SPANS).
+Burl::Trace.start_cli("burl-backend", Burl::VERSION)
 
 # Plan 411, ID1-NAMES and ID1-ROOT: process state, for this header's reason,
 # so it is set here and not in `.run`.
@@ -83,20 +50,6 @@ rescue exception
   1
 end
 
-# `Exporter#shutdown` is flush-then-stop, and it is the whole reason
-# `#flush` exists: a CLI verb that emits three spans and exits is
-# otherwise invisible, because three spans is neither a full batch nor
-# five seconds of waiting. Bounded by its own timeout, on the export
-# fiber, so a dead collector delays the exit rather than hanging it.
-#
-# The exit status is computed before this and is not touched by it. A
-# telemetry flush that went wrong must not change what a script reads
-# out of `$?` — that is ADR-0044's fourth property at the one place in
-# this binary where it would be easiest to break.
-begin
-  trace_exporter.try(&.shutdown)
-rescue exception
-  Burl::TerminalText::ERROR.puts Burl::Trace.line("burl-backend", :not_flushed, "#{exception.class}")
-end
-
+# The flush `start_cli` registered runs on this exit, as it does on any
+# other; the status is computed first and is not touched by it.
 exit status
