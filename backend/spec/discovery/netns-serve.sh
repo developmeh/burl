@@ -38,6 +38,11 @@
 #      A lists B at the new one, one row throughout; when B has none, it
 #      stops advertising and goes on serving; when one returns, A lists B
 #      at it (plan 411 slice D2).
+#  10. B on two networks: a fourth namespace, D, on a second link that
+#      appears while B serves, lists B at B's address on that link, and A
+#      still lists B at its own. 10b puts a full-tunnel VPN on B's default
+#      route, so the group routes into the tunnel, and A and D still list
+#      B; 10c has B still list A behind it (plan 411 slice D3).
 #
 # Run by `checks.burl-discovery-netns` and by `just discovery397`. It
 # refuses rather than skips when the namespaces are unavailable, for the
@@ -419,7 +424,64 @@ check "9b with an address again, A lists B at it" grep -q 'http://10.97.0.4:7373
 check "9b B's log names the return" grep -q 'address changed from none to 10.97.0.4' "$OUT/9-b-serve.log"
 stop "$b_pid"
 
-for f in "$OUT"/[0-9]-*.txt; do echo "--- $(basename "$f")"; cat "$f"; done
+# 10. B is on two networks at once, as a laptop on Wi-Fi with a dock on
+# another network is: A's, and D's behind a second link that appears
+# while B serves. D is a fourth namespace that knows only that link. B
+# joins the group on every interface that can carry it, so each network
+# lists B at B's address on it (plan 411 slice D3).
+serve b "$OUT/10-b-serve.log" --bind=0.0.0.0 || exit 1
+b_pid=$last_pid
+"$(command -v unshare)" --net sleep 600 &
+dpid=$!
+pids+=("$dpid")
+for _ in $(seq 1 50); do [ -e "/proc/$dpid/ns/net" ] && break; sleep 0.1; done
+[ -e "/proc/$dpid/ns/net" ] || die "the fourth namespace never appeared"
+ind() { nsenter --net="/proc/$dpid/ns/net" --preserve-credentials "$@"; }
+watch_d() { ind "$DISCOVER" watch "$@" 2>>"$OUT/a/watch.err"; }
+inb ip link add veth-bd type veth peer name veth-d || exit 1
+inb ip link set veth-d netns "$dpid" || exit 1
+inb ip addr add 10.96.0.1/24 dev veth-bd && inb ip link set veth-bd up || exit 1
+ind ip addr add 10.96.0.2/24 dev veth-d && ind ip link set veth-d up && ind ip link set lo up || exit 1
+ind ip route add 224.0.0.0/4 dev veth-d || exit 1
+# The new link is joined at B's next address poll, 5 s at most.
+watch_d 12 >"$OUT/10-d.txt"
+watch_a 6 >"$OUT/10-a.txt"
+check "10 D, on B's second network, lists B at its address there" grep -q 'http://10.96.0.1:7373 sources=Lan' "$OUT/10-d.txt"
+check "10 A still lists B at its address on A's network" grep -q 'http://10.97.0.4:7373 sources=Lan' "$OUT/10-a.txt"
+check "10 and A never sees B's address on D's network" bash -c "! grep -q '10.96.0.1' '$OUT/10-a.txt'"
+check "10 B's log names the second network" grep -q 'address changed from 10.97.0.4 to 10.97.0.4, 10.96.0.1' "$OUT/10-b-serve.log"
+stop "$b_pid"
+
+# 10b. A full-tunnel VPN holds B's default route, and B has no route of
+# its own for the group, as a laptop does not: the group follows the
+# default route into the tunnel. B starts serving after the VPN is up.
+# A WireGuard interface is point-to-point and carries no multicast, so
+# it is never joined, and B stays on its two networks.
+inb ip link add wg-vpn type wireguard \
+  || die "B cannot make a wireguard interface for arm 10b. The host kernel must have the wireguard module: load it with 'modprobe wireguard'."
+inb ip addr add 10.8.0.2/24 dev wg-vpn && inb ip link set wg-vpn up || exit 1
+inb ip route del 224.0.0.0/4 dev veth-b || exit 1
+inb ip route add default dev wg-vpn || exit 1
+check "10b setup: in B the group routes into the VPN" bash -c \
+  "nsenter --net=/proc/$bpid/ns/net --preserve-credentials ip route get 224.0.0.251 | grep -q 'dev wg-vpn'"
+serve b "$OUT/10b-b-serve.log" --bind=0.0.0.0 || exit 1
+b_pid=$last_pid
+watch_a 6 >"$OUT/10b-a.txt"
+watch_d 6 >"$OUT/10b-d.txt"
+check "10b with the VPN on B's default route, A still lists B at its LAN address" grep -q 'http://10.97.0.4:7373 sources=Lan' "$OUT/10b-a.txt"
+check "10b and D still lists B at its address there" grep -q 'http://10.96.0.1:7373 sources=Lan' "$OUT/10b-d.txt"
+check "10b B never announces its VPN address" bash -c "! grep -q '10.8.0.2' '$OUT/10b-a.txt' '$OUT/10b-d.txt'"
+stop "$b_pid"
+
+# 10c. The same B, behind the same VPN, still lists what serves on its
+# LAN: its Serve panel asks and listens on every interface too.
+serve a "$OUT/10c-a-serve.log" --bind=0.0.0.0 || exit 1
+a_pid=$last_pid
+watch_b 6 >"$OUT/10c-b.txt"
+check "10c with the VPN on B's default route, B lists A at its LAN address" grep -q 'http://10.97.0.1:7373 sources=Lan' "$OUT/10c-b.txt"
+stop "$a_pid"
+
+for f in "$OUT"/[0-9]-*.txt "$OUT"/10*-*.txt; do echo "--- $(basename "$f")"; cat "$f"; done
 if [ "$fails" -eq 0 ]; then
   echo "netns-serve: ok -- every arm passed"
   exit 0

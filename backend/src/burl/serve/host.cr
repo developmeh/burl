@@ -345,9 +345,10 @@ module Burl
       # the cap actually refuses has no reason to hold a gigabyte of
       # bytes in memory to do it.
       #
-      # `source_address` is what a serve on all interfaces advertises, read
-      # again every `address_poll` (`#follow_address!`). A spec passes its
-      # own, so it can move the address without a network.
+      # `interfaces` is where a serve on all interfaces advertises, each
+      # at its own address, read again every `address_poll`
+      # (`#follow_address!`). A spec passes its own, so it can move an
+      # address without a network.
       #
       # `responder_for` builds each responder, and defaults to a real one.
       # A spec passes one that opens no socket, so it announces nothing on
@@ -361,7 +362,7 @@ module Burl
                      @receive_enabled : Bool = false,
                      @forks_enabled : Bool = false,
                      @max_receive_bytes : Int64 = MAX_RECEIVE_BYTES,
-                     @source_address : Proc(String?) = -> { Discovery.source_address },
+                     @interfaces : Proc(Discovery::Interfaces::Choice) = -> { Discovery::Interfaces.current },
                      @address_poll : Time::Span = ADDRESS_POLL,
                      @responder_for : Proc(Discovery::Advert, Discovery::Responder)? = nil,
                      @home_root : Proc(Identity::Root?) = -> { nil.as(Identity::Root?) },
@@ -459,6 +460,7 @@ module Burl
         return unless advert = @advert
         make = @responder_for
         responder = make ? make.call(advert) : Discovery::Responder.new(advert, log: @log)
+        responder.interfaces = @joined
         begin
           responder.open
           responder.start

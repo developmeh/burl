@@ -11,10 +11,13 @@ module Burl
       # its new address within this long.
       ADDRESS_POLL = 5.seconds
 
-      # The address last read for a serve on all interfaces, kept apart
-      # from the advert: a refused advert is nil too, and must not read as
-      # a change at every poll.
+      # The addresses last read for a serve on all interfaces, as one
+      # string, kept apart from the advert: a refused advert is nil too,
+      # and must not read as a change at every poll. `@joined` is the
+      # interfaces they are on, which the responder joins and announces
+      # on (plan 411 slice D3).
       @followed : String? = nil
+      @joined = [] of Discovery::Interface
 
       # For a host a router mounts, which never binds: the router tells it
       # what it bound, and it advertises as `listen` would, at its own
@@ -57,14 +60,18 @@ module Burl
         bound = @address
         return unless bound && bound.unspecified?
         was = @followed
-        now = @source_address.call
+        choice = @interfaces.call
+        now = Host.addresses_of(choice.joined)
         return if now == was
+        report(choice)
         @followed = now
+        @joined = choice.joined
         if responder = @responder
           @responder = nil
           responder.close(goodbye: now.nil?)
         end
-        @advert = now ? advert_at(now, bound.port) : nil
+        first = choice.joined.first?
+        @advert = first ? advert_at(first.address, bound.port) : nil
         if now
           log("address changed from #{was || "none"} to #{now}")
           advertise
@@ -73,10 +80,29 @@ module Burl
         end
       end
 
+      # The addresses of the interfaces in use, as the log names them, or
+      # nil for none.
+      def self.addresses_of(interfaces : Array(Discovery::Interface)) : String?
+        interfaces.empty? ? nil : interfaces.map(&.address).join(", ")
+      end
+
+      # The routed address is what announcing on one interface, as
+      # before slice D3, would have used; the span compares the two.
+      private def report(choice : Discovery::Interfaces::Choice) : Nil
+        Discovery::Interfaces.report("serve", choice, Discovery.source_address)
+      end
+
       private def advert_for(bound : Socket::IPAddress) : Discovery::Advert?
         return nil if bound.loopback?
-        address = bound.unspecified? ? (@followed = @source_address.call) : bound.address
-        return nil unless address
+        address = bound.address
+        if bound.unspecified?
+          choice = @interfaces.call
+          report(choice)
+          @joined = choice.joined
+          @followed = Host.addresses_of(@joined)
+          return nil unless first = @joined.first?
+          address = first.address
+        end
         advert_at(address, bound.port)
       end
 

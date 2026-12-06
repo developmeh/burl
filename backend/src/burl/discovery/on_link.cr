@@ -159,7 +159,7 @@ module Burl
         Subnet.new(address, mask)
       end
 
-      private def self.ipv4_of(sockaddr : LibC::Sockaddr*) : UInt32?
+      def self.ipv4_of(sockaddr : LibC::Sockaddr*) : UInt32?
         length = {% if flag?(:darwin) %} sockaddr.value.sa_len.to_i {% else %} 8 {% end %}
         ipv4_from(Slice.new(sockaddr.as(UInt8*), 8), length)
       end

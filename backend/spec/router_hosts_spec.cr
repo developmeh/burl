@@ -332,7 +332,7 @@ private def advertising_hosts(dir : String, events : Array(String)) : Burl::Rout
     identity: Burl::Identity::Store.new(File.join(dir, "identity")),
     stopped: Burl::Serve::Stopped.new(File.join(dir, "stopped")),
     log: nil,
-    source_address: -> { "10.0.0.7".as(String?) },
+    interfaces: -> { Burl::Discovery::Interfaces::Choice.new([Burl::Discovery::Interface.at("10.0.0.7")], [] of Burl::Discovery::Interfaces::Skipped) },
     responder_for: ->(advert : Burl::Discovery::Advert) {
       RouterFakeResponder.new(advert, events).as(Burl::Discovery::Responder)
     })

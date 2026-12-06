@@ -862,9 +862,18 @@ private class FakeResponder < Burl::Discovery::Responder
   end
 end
 
+# One interface at the spec's address, or none while it is nil.
+private def interfaces_at(source : Proc(String?)) : Proc(Burl::Discovery::Interfaces::Choice)
+  -> {
+    address = source.call
+    joined = address ? [Burl::Discovery::Interface.at(address)] : [] of Burl::Discovery::Interface
+    Burl::Discovery::Interfaces::Choice.new(joined, [] of Burl::Discovery::Interfaces::Skipped)
+  }
+end
+
 private def following_host(db, events : Array(String), source : Proc(String?), log : IO? = nil,
                            address_poll : Time::Span = 1.hour, on_open : Proc(Nil)? = nil)
-  Burl::Serve::Host.new(db, Burl::Serve::Gate.new, log: log, source_address: source,
+  Burl::Serve::Host.new(db, Burl::Serve::Gate.new, log: log, interfaces: interfaces_at(source),
     address_poll: address_poll,
     responder_for: ->(advert : Burl::Discovery::Advert) {
       FakeResponder.new(advert, events, on_open).as(Burl::Discovery::Responder)

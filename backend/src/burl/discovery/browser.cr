@@ -1,6 +1,7 @@
 require "socket"
 require "./advert"
 require "./message"
+require "./interfaces"
 
 module Burl
   module Discovery
@@ -54,8 +55,13 @@ module Burl
       # `group` and `socket` exist for specs: a socket bound on loopback
       # and a unicast loopback "group" let the ask and receive paths run
       # in a sandbox that has no multicast route.
+      #
+      # `interfaces` is where the group is joined and asked on, read again
+      # at every question so a network joined while the list is open is
+      # asked too (plan 411 slice D3). A spec passes its own.
       def initialize(@log : IO? = nil, @port : Int32 = PORT, *,
-                     @group : String = GROUP_V4, socket : UDPSocket? = nil)
+                     @group : String = GROUP_V4, socket : UDPSocket? = nil,
+                     @interfaces : Proc(Interfaces::Choice) = -> { Interfaces.current })
         @socket = socket
         @asked = nil.as(Bytes?)
         @heard_self = false
@@ -76,7 +82,7 @@ module Burl
           # (`discovery_d1_spec.cr`). netns-serve.sh arms 1 and 5 fail
           # without the join; arm 3 does not, because there this host's own
           # responder has joined the group on the interface.
-          socket.join_group(Socket::IPAddress.new(@group, @port)) if Browser.multicast?(@group)
+          join(socket) if Browser.multicast?(@group)
           socket.multicast_hops = 1
         rescue ex
           socket.close
@@ -91,6 +97,40 @@ module Burl
         return address.downcase.starts_with?("ff") if address.includes?(':')
         first = address.partition('.').first.to_i?
         !first.nil? && (224..239).includes?(first)
+      end
+
+      # The interfaces the group is joined on, and the addresses the last
+      # question went out from.
+      @joined = [] of Interface
+      @sources = [] of String
+      @reported = false
+
+      # Joins on every interface, or as the routing table picks when there
+      # is none, which raises ENODEV with no route, as before slice D3.
+      private def join(socket : UDPSocket) : Nil
+        @joined = [] of Interface
+        rejoin(socket)
+        socket.join_group(Socket::IPAddress.new(@group, @port)) if @joined.empty?
+      end
+
+      # Joins any interface that has appeared and leaves any that has gone.
+      private def rejoin(socket : UDPSocket) : Nil
+        choice = @interfaces.call
+        now = choice.joined
+        Interfaces.report("list", choice, Discovery.source_address(@group, @port)) unless now == @joined && @reported
+        @reported = true
+        @joined.each do |interface|
+          next if now.includes?(interface)
+          Interfaces.membership(socket, @group, interface, join: false) rescue nil
+        end
+        @joined = now.select do |interface|
+          next true if @joined.includes?(interface)
+          Interfaces.membership(socket, @group, interface, join: true)
+          true
+        rescue ex : Socket::Error
+          log("not joining on #{interface.name}: #{ex.message}")
+          false
+        end
       end
 
       def open? : Bool
@@ -110,11 +150,36 @@ module Burl
         socket = @socket
         return false unless socket
         @heard_self = false
-        source = Discovery.source_address(@group, @port)
-        @source = source
-        return false unless source
         bytes = Message.encode(Message.query([Message.question(Discovery.service_name, Message::TYPE_PTR)]))
         @asked = bytes
+        rejoin(socket) if Browser.multicast?(@group) && !@joined.empty?
+        return ask_routed(socket, bytes) if @joined.empty?
+        # Once out of each interface, so every network this computer is
+        # on hears it; each copy loops back from its own address.
+        @sources = @joined.compact_map do |interface|
+          socket.multicast_interface(Socket::IPAddress.new(interface.address, 0))
+          socket.send(bytes, to: Socket::IPAddress.new(@group, @port))
+          interface.address
+        rescue ex : Socket::Error
+          log("could not ask on #{interface.name}: #{ex.message}")
+          nil
+        end
+        @source = @sources.first?
+        !@source.nil?
+      rescue Socket::Error
+        # Also a socket `#close` shut between taking it and sending: that
+        # send fails EBADF (measured 2026-10-16, Crystal 1.21.0).
+        @source = nil
+        false
+      end
+
+      # One question as the routing table sends it, from the address it
+      # picks; false, sending nothing, when there is no route.
+      private def ask_routed(socket : UDPSocket, bytes : Bytes) : Bool
+        source = Discovery.source_address(@group, @port)
+        @source = source
+        @sources = source ? [source] : [] of String
+        return false unless source
         socket.send(bytes, to: Socket::IPAddress.new(@group, @port))
         true
       rescue Socket::Error
@@ -144,7 +209,7 @@ module Burl
         end
         @packets += 1
         bytes = buffer[0, size]
-        if (asked = @asked) && bytes == asked && from.address == @source
+        if (asked = @asked) && bytes == asked && @sources.includes?(from.address)
           @heard_self = true
           return nil
         end

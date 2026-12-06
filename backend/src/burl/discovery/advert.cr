@@ -153,6 +153,13 @@ module Burl
         @ttl.zero?
       end
 
+      # The same advert at another address: what a responder announces on
+      # each interface, which names that interface's own address (RFC 6762
+      # §15).
+      def at(address : String) : Advert
+        Advert.new(@instance, @host, @port, [address], @display_name, @fingerprint, @path, @ttl)
+      end
+
       # What a served notebook publishes. The instance is
       # `<notebook> on <host> (ab12)`, and the suffix is what keeps it
       # unique: two machines left on the NixOS default hostname `nixos`,

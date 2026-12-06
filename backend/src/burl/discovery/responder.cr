@@ -2,6 +2,7 @@ require "socket"
 require "./advert"
 require "./message"
 require "./on_link"
+require "./interfaces"
 
 module Burl
   module Discovery
@@ -41,16 +42,19 @@ module Burl
     #   - **IPv4 only.** `ff02::fb` is the other half of every real mDNS
     #     deployment and a second set of everything.
     #
-    # ## One Crystal-stdlib finding worth carrying forward
+    # ## One socket, every interface
     #
     # `UDPSocket#join_group` fills `ip_mreq.imr_interface` with
-    # `INADDR_ANY`, so the interface is chosen by the routing table and
-    # there is no public way to name one. On a laptop with wifi and a
-    # dock that is the wrong interface half the time. A permanent
-    # implementation joins **per interface**, which needs a `setsockopt`
-    # this class cannot reach without subclassing `Socket` -- so it is a
-    # small piece of real work rather than a call that exists and was
-    # not made.
+    # `INADDR_ANY`, so the routing table picks one interface, and on a
+    # full-tunnel VPN it picks the tunnel. Given `#interfaces`, the
+    # responder joins the group on each by its address
+    # (`Interfaces.membership`) and announces on each with that
+    # interface's own address. A question is answered on the interface
+    # whose subnet holds the asker, not the one it arrived on: several
+    # sockets share 5353, so a unicast question can land on any of them.
+    # With no interfaces given, it joins and announces as the routing
+    # table picks, as before plan 411 slice D3; a spec and a serve bound
+    # to one address use that.
     class Responder
       # RFC 6762 §10 recommends 75 minutes for records that name a host.
       TTL = 4500_u32
@@ -69,6 +73,9 @@ module Burl
       getter send_failures : Int32 = 0
 
       @links = OnLink::Cache.new { OnLink.subnets }
+
+      # Where the group is joined and announced; set before `#open`.
+      property interfaces : Array(Interface) = [] of Interface
 
       def initialize(@advert : Advert, @log : IO? = STDERR)
         @socket = nil.as(UDPSocket?)
@@ -89,7 +96,7 @@ module Burl
         # desktops this would run on.
         socket.reuse_port = true
         socket.bind(bind_address, port)
-        socket.join_group(Socket::IPAddress.new(GROUP_V4, port))
+        join(socket, port)
         # §11. TTL 1 is what makes this link-local in fact and not only
         # by convention -- a router that ignored the reserved group would
         # still not forward it.
@@ -120,11 +127,58 @@ module Burl
       # learns about a host that just started serving without having to
       # ask again.
       def announce : Nil
-        send(response_packet(TTL))
+        each_interface { |advert| send(response_packet(advert, TTL)) }
       end
 
       def goodbye : Nil
-        send(response_packet(GOODBYE_TTL))
+        each_interface { |advert| send(response_packet(advert, GOODBYE_TTL)) }
+      end
+
+      # Joins on every interface. One that refuses is logged and left
+      # out; only when every one refuses does the open fail, as a join
+      # with no route did before.
+      private def join(socket : UDPSocket, port : Int32) : Nil
+        if @interfaces.empty?
+          socket.join_group(Socket::IPAddress.new(GROUP_V4, port))
+          return
+        end
+        joined = @interfaces.select do |interface|
+          Interfaces.membership(socket, GROUP_V4, interface, join: true)
+          true
+        rescue ex : Socket::Error
+          log("not joining on #{interface.name}: #{ex.message}")
+          false
+        end
+        raise Socket::Error.new("could not join #{GROUP_V4} on any interface") if joined.empty?
+        @interfaces = joined
+      end
+
+      # Yields the advert to announce, with the socket set to send it out
+      # of each interface in turn; once, as the routing table picks, with
+      # none.
+      private def each_interface(&) : Nil
+        if @interfaces.empty?
+          yield @advert
+          return
+        end
+        @interfaces.each do |interface|
+          next unless out_of(interface)
+          yield @advert.at(interface.address)
+        end
+      end
+
+      # Points the socket's multicast sends at one interface. Nothing
+      # yields between this and the send that follows it, so a question
+      # answered in the other fiber cannot slip in between.
+      private def out_of(interface : Interface) : Bool
+        socket = @socket
+        return false unless socket
+        point_at(socket, interface)
+        true
+      rescue ex : Socket::Error
+        @send_failures += 1
+        log("could not send on #{interface.name}: #{ex.message}")
+        false
       end
 
       # Runs the loop in a fiber, and announces a second time a second
@@ -176,7 +230,11 @@ module Burl
           return
         end
 
-        reply = Message.encode(response_packet(TTL))
+        # The asker's own network decides the address answered with and
+        # the interface the answer leaves by.
+        interface = @interfaces.find(&.includes?(from.address))
+        reply = Message.encode(response_packet(interface ? @advert.at(interface.address) : @advert, TTL))
+        out_of(interface) if interface
         if wanted.unicast
           # §5.4's QU bit. Answering the asker directly rather than the
           # group is what lets a browser use an ephemeral port, and it is
@@ -196,8 +254,8 @@ module Burl
         log("could not answer #{from}: #{ex.message}")
       end
 
-      private def response_packet(ttl : UInt32) : Message::Packet
-        answers, additionals = @advert.records(ttl)
+      private def response_packet(advert : Advert, ttl : UInt32) : Message::Packet
+        answers, additionals = advert.records(ttl)
         Message.response(answers, additionals)
       end
 
@@ -212,6 +270,12 @@ module Burl
         # the retry.
         @send_failures += 1
         log("could not send: #{ex.message}")
+      end
+
+      # Where the next multicast send leaves; a spec overrides it to
+      # record the interface instead.
+      protected def point_at(socket : UDPSocket, interface : Interface) : Nil
+        socket.multicast_interface(Socket::IPAddress.new(interface.address, 0))
       end
 
       # The one place a datagram leaves; a spec overrides it to fail.

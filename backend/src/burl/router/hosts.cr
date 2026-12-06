@@ -38,7 +38,7 @@ module Burl
                      # How each notebook finds the address it advertises,
                      # and builds its responder: `Serve::Host`'s own two
                      # seams, which a spec replaces.
-                     @source_address : Proc(String?) = -> { Discovery.source_address },
+                     @interfaces : Proc(Discovery::Interfaces::Choice) = -> { Discovery::Interfaces.current },
                      @responder_for : Proc(Discovery::Advert, Discovery::Responder)? = nil,
                      # The `burl-backend` that builds a phone's fork in a child process, as the
                      # app's panel finds it (`Hosts.fork_exe`); nil builds it in this process.
@@ -88,7 +88,7 @@ module Burl
             # notebook's id, so `Host` itself knows nothing of it.
             stopped: ->(fingerprint : String) { @stopped.stopped?(fingerprint, notebook_id) },
             mount: "#{PREFIX}#{notebook.name}",
-            source_address: @source_address, responder_for: @responder_for)
+            interfaces: @interfaces, responder_for: @responder_for)
           @entries[notebook.name] = Entry.new(host, database, gate)
           if bound = @bound
             host.announce(bound)
