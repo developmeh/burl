@@ -40,6 +40,12 @@ module PlantUML::Activity
     PCOLOUR   = %q{#\w+(?:[-\\|/]\w+)?}
     PARTITION = /\A(partition)#{WS}+(?:(#{PCOLOUR})#{WS}+)?("[^"]+"|.*?)(?:#{WS}+(#{PCOLOUR}))?#{WS}*(<<[^<>]+>>)?#{WS}*(\{?)\z/i
     CLOSE     = /\A\}\z/
+    # A note, on one line or over several to `end note` (S19).
+    NOTE      = /\A(floating#{WS}+)?note#{WS}*(left|right)?#{WS}*:#{WS}*(.*)\z/i
+    NOTE_LONG = /\A(floating#{WS}+)?note#{WS}*(left|right)?#{WS}*\z/i
+    NOTE_END  = /\Aend#{WS}*note\z/i
+    # A line of block creole: a rule, a list item, a table row (N10b's).
+    BLOCK = /\A(?:-{4}|={4}|\.{4}|_{4}|[*#]#{WS}|\|)/
     # The first word of a line this subset refuses, named (S9).
     KEYWORDS = %w(while endwhile repeat backward break switch case endswitch fork split end merge partition
       group package rectangle card note floating detach kill goto label skinparam title legend header footer caption)
@@ -163,6 +169,10 @@ module PlantUML::Activity
         @arrow_label = m[1].strip
       when m = SKINPARAM.match(text)
         skinparam(m, number)
+      when m = NOTE.match(text)
+        note(m, m[3].split("\\n"), number, raw)
+      when m = NOTE_LONG.match(text)
+        return long_note(m, raw, number, lines, index)
       when block(text, raw, number)
       else
         refuse_by_name(text, raw, number)
@@ -371,6 +381,33 @@ module PlantUML::Activity
       return (gap(number, raw, "a } with no partition"); nil) unless @open.last?.is_a?(Partition)
       @open.pop
       @stack.pop
+    end
+
+    # `note` … `end note` (S19): its lines up to the closer.
+    private def long_note(m, raw, number, lines, index) : Int32
+      j = index
+      body = [] of String
+      while j < lines.size && !NOTE_END.matches?(lines[j].strip)
+        body << lines[j].strip
+        j += 1
+      end
+      return (gap(number, raw, "a note with no end note"); j) if j >= lines.size
+      note(m, body, number, raw)
+      j + 1
+    end
+
+    # The jar's `addNote` (S19): to a repeat's backward action when it has
+    # one, else to the last instruction of the innermost body; only an
+    # action takes one here.
+    private def note(m, text : Array(String), number, raw) : Nil
+      return (gap(number, raw, "block creole in a note"); nil) if text.any? { |l| BLOCK.matches?(l) }
+      r = @open.last?
+      target = r.is_a?(Repeat) && r.backward ? r.backward : body.last?
+      return (gap(number, raw, "a note with nothing before it"); nil) unless target
+      return (gap(number, raw, "a note on #{target.class.name.split("::").last.downcase}"); nil) unless target.is_a?(Action)
+      return (gap(number, raw, "a second note on an action"); nil) if target.note
+      return (gap(number, raw, "a note in a while with a backward"); nil) if r.is_a?(While) && r.backward
+      target.note = Note.new(text, m[2]?.try(&.downcase) == "right", !m[1]?.nil?)
     end
 
     # `fork` (S15): its first branch opens with it.

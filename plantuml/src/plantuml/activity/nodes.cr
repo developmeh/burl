@@ -21,11 +21,17 @@ module PlantUML::Activity
     property font : String? = nil
     property line : String? = nil
     property style : String? = nil
+    # The note written after it (S19).
+    property note : Note? = nil
 
     def initialize(line_number, @lines)
       super(line_number)
     end
   end
+
+  # `note left|right: text` or `note` … `end note` (S19): its lines, which
+  # side of its action, and whether it floats (no link).
+  record Note, lines : Array(String), right : Bool, floating : Bool
 
   # `while (c) is (in)` … `endwhile (out)` (S11): its condition, the label
   # on the way into its body and on the way out, its body, the colour

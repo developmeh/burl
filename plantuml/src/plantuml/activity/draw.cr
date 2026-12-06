@@ -29,7 +29,7 @@ module PlantUML::Activity
 
     private def self.tile_of(n : Node, m : Render::TextMeasure) : Tile
       case n
-      when Action    then BoxTile.new(n, m)
+      when Action    then NoteTiles.wrap(BoxTile.new(n, m), n, m)
       when Start     then CircleTile.new(:start)
       when Stop      then CircleTile.new(:stop)
       when End       then CircleTile.new(:end)
@@ -90,6 +90,8 @@ module PlantUML::Activity
           [Render::DL::Segment.new('M', [run[0][0], run[0][1]])] + run[1..].map { |(px, py)| Render::DL::Segment.new('L', [px, py]) }
         end
         items << Render::DL::Path.new(segs, paint(s.fill, s.stroke, s.sw))
+      when Shapes::Curve
+        items << Render::DL::Path.new(s.segs, paint(s.fill, s.stroke, s.sw))
       when Shapes::Line
         items << Render::DL::Line.new(s.x1, s.y1, s.x2, s.y2, Render::DL::Paint.new(stroke: Render::DL::Stroke.new(s.stroke, s.sw)))
       when Shapes::Text

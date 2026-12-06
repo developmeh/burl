@@ -167,7 +167,7 @@ module PlantUML::Activity
       none = Label.new(nil, m, at)
       d1 = Hexagon.new(Label.new(w.cond, m, at), w.fill || Shapes::FILL, Label.new(w.out_label, m, at), none, none, Label.new(w.in_label, m, at))
       body = Draw.tile(w.body, m) || EmptyTile.new
-      bw = w.backward.try { |a| BoxTile.new(a, m).as(Tile) }
+      bw = w.backward.try { |a| NoteTiles.wrap(BoxTile.new(a, m), a, m) }
       WhileTile.new(d1, body, special, bw, none, Shapes::INK)
     end
 
@@ -186,7 +186,7 @@ module PlantUML::Activity
            else                      Hexagon.new(cond, fill, none, Label.new(r.yes, m, at), Label.new(r.no, m, at))
            end
       body = Draw.tile(r.body, m) || EmptyTile.new
-      bw = r.backward.try { |a| BoxTile.new(a, m).as(Tile) }
+      bw = r.backward.try { |a| NoteTiles.wrap(BoxTile.new(a, m), a, m) }
       RepeatTile.new(d1, body, d2, bw, Shapes::INK, r.style == :empty_diamond ? cond.w : 0.0)
     end
   end

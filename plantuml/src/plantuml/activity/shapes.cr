@@ -167,6 +167,50 @@ module PlantUML::Activity
       end
     end
 
+    # A path as the jar writes it (`UPath`; S19's note outline and fold):
+    # moves, lines and its zero-radius arcs, absolute. Moved by its origin,
+    # counted from its least to its greatest point, as a path is.
+    record Curve, segs : Array(Render::DL::Segment), origin : Point, fill : String, stroke : String, sw : Float64 do
+      private def points : Array(Point)
+        segs.compact_map do |s|
+          case s.op
+          when 'M', 'L' then {s.args[0], s.args[1]}
+          when 'A'      then {s.args[5], s.args[6]}
+          end
+        end
+      end
+
+      def cover(ax : Axis) : {Float64, Float64}?
+        vs = points.map { |p| ax.x? ? p[0] : p[1] }
+        {vs.min, vs.max}
+      end
+
+      def squeeze(ax : Axis, t : Squeeze) : Curve
+        ax.x? ? moved(t.at(origin[0]) - origin[0], 0.0) : moved(0.0, t.at(origin[1]) - origin[1])
+      end
+
+      def extent : {Float64, Float64, Float64, Float64}
+        ps = points
+        {ps.min_of(&.[0]), ps.min_of(&.[1]), ps.max_of(&.[0]), ps.max_of(&.[1])}
+      end
+
+      def moved(dx : Float64, dy : Float64) : Curve
+        shifted = segs.map do |s|
+          args = s.args.dup
+          case s.op
+          when 'M', 'L'
+            args[0] += dx
+            args[1] += dy
+          when 'A'
+            args[5] += dx
+            args[6] += dy
+          end
+          Render::DL::Segment.new(s.op, args)
+        end
+        copy_with(segs: shifted, origin: {origin[0] + dx, origin[1] + dy})
+      end
+    end
+
     record Empty, x : Float64, y : Float64, w : Float64, h : Float64 do
       def cover(ax : Axis) : {Float64, Float64}?
         ax.x? ? {x, x + w} : {y, y + h}
@@ -191,7 +235,7 @@ module PlantUML::Activity
     Y
   end
 
-  alias Shape = Shapes::Rect | Shapes::Ellipse | Shapes::Poly | Shapes::Path | Shapes::Line | Shapes::Text | Shapes::Empty
+  alias Shape = Shapes::Rect | Shapes::Ellipse | Shapes::Poly | Shapes::Path | Shapes::Curve | Shapes::Line | Shapes::Text | Shapes::Empty
 
   # The compression of one axis (S4; `klimt/compress`): the covered
   # intervals, merged where they touch or overlap (`SlotSet.addSlot`), the

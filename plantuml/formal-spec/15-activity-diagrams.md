@@ -1,4 +1,4 @@
-# 15. Activity diagrams (new syntax): a straight line of actions, if, loops, switch, fork, an action's stereogroup, the condition skinparams and partition
+# 15. Activity diagrams (new syntax): a straight line of actions, if, loops, switch, fork, an action's stereogroup, the condition skinparams, partition and notes
 
 Source: PlantUML `1.2026.10 / a00eddaf`, the picture oracle `picture-oracle.pin` names, run in file mode with `-tsvg` under the nix oracle's wrapper, offline (`unshare -rn`), through `~/.claude/burl-heavyslot.sh`. The Java is read at `a00eddaf` of plantuml/plantuml. Measured 2026-12-05 by burl-puml for plan 2220's first slice, N1+N2, against master `6f9e72f30`. The corpus and census are plan 2220's `activityplan-census-2026-12-05.tar.gz` (plantuml.burl note 34).
 
@@ -16,6 +16,7 @@ Source: PlantUML `1.2026.10 / a00eddaf`, the picture oracle `picture-oracle.pin`
 - an action's stereogroup: `:X; <<#c>>`, `<<FontColor:c;BackGroundColor:c;>>` and the box styles `<<input>>`, `<<output>>`, `<<procedure>>`, `<<load>>`, `<<save>>`, `<<continuous>>` and `<<task>>` (plan 2220 N7, added 2026-12-06).
 - `skinparam conditionStyle` and `skinparam ConditionEndStyle` (plan 2220 N8, added 2026-12-06).
 - `partition` … `}` (plan 2220 N9, added 2026-12-06).
+- a note on an action or on a repeat's `backward` action (plan 2220 N10a, added 2026-12-06).
 
 Everything else an activity diagram may hold is refused by name (S9); plan 2220 slices it. The old syntax (`(*) -->`) is plan 2220's slice O.
 
@@ -44,7 +45,8 @@ G2  line     = [ PREFIX ] ":" TEXT ";" [ GROUP ]     (one line, or ":" … ";" o
              | "fork" [ ";" ] | "fork" "again" [ ";" ]
              | ( "end" "fork" | "fork" "end" | "end" "merge" ) [ "{" TEXT "}" ] [ ";" ]   (S15)
              | "skinparam" ( "conditionStyle" | "ConditionEndStyle" ) VALUE   (S17; any other skinparam is S9's)
-             | "partition" [ COLOUR ] NAME [ COLOUR ] [ STEREO ] [ "{" ] | "}"   (S18) ;
+             | "partition" [ COLOUR ] NAME [ COLOUR ] [ STEREO ] [ "{" ] | "}"   (S18)
+             | [ "floating" ] "note" [ "left" | "right" ] ( ":" TEXT | NEWLINE TEXT… NEWLINE "end" "note" )   (S19) ;
 PREFIX       = "#" WORD [ "-" | "\\" | "|" | "/" ] WORD   (`ColorParser.COLOR_REGEXP`: two word characters at least)
 GROUP        = "<<" ( "#" COLOUR | PROPS | STYLE ) ">>"   (S16; `Stereogroup`)
 ```
@@ -233,6 +235,18 @@ Measured on 1.2026.10 on the 3 sources of the 144 partition alone kept from draw
 - Without `{`, the partition still opens. Its warning is `Missing '{': write 'partition [c] N [c] [<<s>>] {' and close it with '}'`, with each part as written, in the banner (S14).
 - `}` closes the innermost open partition. A `}` with none open, and a partition with no `}`, are refused by name, and so are `package`, `rectangle`, `card` and `group`, whose frames differ.
 
+## A note on an action (plan 2220 N10a)
+
+Measured on 1.2026.10 on web-beta-37 and -73, the 2 sources of the 144 a plain note alone kept from drawing, and read at a00eddaf.
+
+**S19. `note left|right: text`, and `note left|right` … `end note`** (`CommandNote3`, `CommandNoteLong3`, `InstructionList.addNote`, `InstructionRepeat.addNote`, `FtileWithNoteOpale`, `Opale`).
+- A note goes to the last instruction of the innermost open body; in a `repeat` with a `backward:`, to that backward action. A side not given is left.
+- Here only an action and a backward action take one. A note on anything else, a second note on the same action, and a note in an empty body (a partition's first line is its header) are refused by name.
+- The note is an Opale: its text, creole at 13 in `#000`, 6 in from the left, 15 from the right and 5 from top and bottom. It is filled `#FEFFDD` and stroked `#181818` at 0.5, with a 10 corner folded down at its top right.
+- It stands 20 from its tile, left or right, the two centred on each other's height. The tile is as wide as both + 20 and as tall as the taller. A link runs from the note's near side to the tile's side: the outline leaves the side 4 above its middle and returns 4 below. A `floating note` has none.
+- The outline is one path, with zero-radius arcs at the corners as the jar writes them, and the fold another.
+- Block creole in a note (a `----` or `====` line, a `*` or `#` list, a table) is refused by name. It is N10b's, with a partition's header note.
+
 ## Refused
 
-**S9. Everything else, by name.** "… in an activity diagram": `break`, `split`, notes, groups (`package`, `rectangle`, `card`, `group`), swimlanes, an action ending in an SDL mark (S16), `detach` and `kill`, connectors, `goto` and `label`, styled arrows, a colour prefix S14 does not read and a stereotype before an action's `:`, skinparams, `<style>`, sprites, a title, legend, header, footer or caption, any `!pragma` (`useVerticalIf` builds another layout), formulas and an embedded `{{ }}` diagram. Each waits for its slice of plan 2220. Text art, PNG and PDF are refused too: an activity diagram is drawn as SVG only.
+**S9. Everything else, by name.** "… in an activity diagram": `break`, `split`, a note S19 does not draw (block creole, a header note, a note on anything but an action), groups (`package`, `rectangle`, `card`, `group`), swimlanes, an action ending in an SDL mark (S16), `detach` and `kill`, connectors, `goto` and `label`, styled arrows, a colour prefix S14 does not read and a stereotype before an action's `:`, skinparams, `<style>`, sprites, a title, legend, header, footer or caption, any `!pragma` (`useVerticalIf` builds another layout), formulas and an embedded `{{ }}` diagram. Each waits for its slice of plan 2220. Text art, PNG and PDF are refused too: an activity diagram is drawn as SVG only.

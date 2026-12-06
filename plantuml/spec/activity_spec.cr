@@ -13,6 +13,7 @@ module ActivitySpec
   PAGES = %w(beta-01 beta-02 beta-03 beta-05 beta-06 beta-44 beta-07 beta-08 beta-09 beta-63 jar-if_stereo jar-if_is_stereo beta-10 jar-elseif_stereo jar-elseif_is_stereo
     beta-16 beta-17 beta-20 beta-21 beta-22 beta-65 jar-repeat_stereo jar-while_stereo
     beta-12 jar-switch_stereo probe-s6 probe-s7
+    web-beta-37 web-beta-73
     web-beta-50 web-beta-51 jar-warnings__partition_no_bracket
     web-beta-64 web-beta-66 web-beta-67 web-beta-68 web-beta-69 web-beta-70 web-beta-71 web-beta-72
     web-beta-13 web-beta-60 jar-activity-color-prefix__stereotype_color_before_switch jar-activity-color-prefix__deprecated_color_ignored jar-stereogroup__inline-semicolon-property-list
@@ -93,7 +94,10 @@ end
 describe "what an activity diagram refuses by name (15 S9)" do
   {
     ":a;\nsplit\n:b;\nend split"                                              => "burl does not draw this yet: split in an activity diagram",
-    ":a;\nnote right: n"                                                      => "burl does not draw this yet: note in an activity diagram",
+    ":a;\nnote right\n----\nend note"                                         => "burl does not draw this yet: block creole in a note in an activity diagram",
+    "start\nnote right: n"                                                    => "burl does not draw this yet: a note on start in an activity diagram",
+    ":a;\nif (c) then\n:b;\nendif\nnote right: n"                             => "burl does not draw this yet: a note on if in an activity diagram",
+    ":a;\nnote right: n\nnote left: m"                                        => "burl does not draw this yet: a second note on an action in an activity diagram",
     "|Lane|\n:a;"                                                             => "burl does not draw this yet: a swimlane in an activity diagram",
     ":a|"                                                                     => "burl does not draw this yet: an action ending in an SDL mark in an activity diagram",
     ":a; <<##red>>"                                                           => "burl does not draw this yet: a stereotype on an action in an activity diagram",
@@ -183,6 +187,10 @@ describe "a new-syntax activity diagram, as 1.2026.10 draws it" do
 
   it "draws partition in its frame, coloured, and without its {, with the jar's warning (beta-50, beta-51, partition_no_bracket)" do
     %w(web-beta-50 web-beta-51 jar-warnings__partition_no_bracket).each { |n| same.call(n).should eq({n, nil}) }
+  end
+
+  it "draws a note beside an action and beside a repeat's backward action, linked, as the jar does (beta-37, beta-73)" do
+    %w(web-beta-37 web-beta-73).each { |n| same.call(n).should eq({n, nil}) }
   end
 
   it "refuses what N1 to N6 do not draw by name (split, note, swimlane, pragma)" do
