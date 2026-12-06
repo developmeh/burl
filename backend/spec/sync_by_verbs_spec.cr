@@ -85,9 +85,20 @@ private def sbv_rows(db : Burl::Database) : Array(Burl::SyncExchange::RootRow)
 end
 
 private def sbv_append(db : Burl::Database, title : String, line : String) : Nil
+  sbv_tick
   id = db.db.query_one("SELECT id FROM notes WHERE title = ?", title, as: Int64)
   Burl::Notes.new(db.db).append_body(id, line)
   db.save
+end
+
+# Each write that names a checkpoint waits for the next millisecond first.
+# A pull carries every shared row whose `created_at` is at or after the
+# newest shared one (`SyncTree.carried_rows`), and `created_at` counts
+# milliseconds. So two checkpoints written in one millisecond carry one row
+# more, and the recorded digests would hold only on a machine slow enough
+# never to tie. The build box tied, and this laptop did not.
+private def sbv_tick : Nil
+  sleep 2.milliseconds
 end
 
 # A home saved several times, so it names several checkpoints, and a
@@ -97,10 +108,15 @@ private def sbv_desk(&)
     with_test_db do |home|
       notes = Burl::Notes.new(home.db)
       work = notes.create(nil, "Work", body: "w1")
+      sbv_tick
       notes.create(work.id, "Log", body: (1..30).map { |i| "line #{i}" }.join('\n'))
+      sbv_tick
       notes.create(nil, "Other", body: "o1")
+      sbv_tick
       home.save
+      sbv_tick
       notes.set_body(work.id, "w1\nw2")
+      sbv_tick
       home.save
       with_scratch_path do |desk_path|
         home.publish_snapshot_to(desk_path)
