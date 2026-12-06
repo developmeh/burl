@@ -161,6 +161,12 @@ module Burl
           end
         end
         message = refused || recipe_timer_closed_runs_message(seen)
+        # Nothing checked and nothing to say: the timer has never touched
+        # this notebook on this computer, and a stamp would change nothing
+        # the next open says. Writing it anyway put a file in the state
+        # folder on every open of every notebook, which burl-crash-artifact
+        # refuses: a run that only opens a notebook leaves nothing there.
+        return unless entry || message
         seen_all[path] = Burl::Recipe::Schedule.stamp(schedule_now)
         Burl::RecipeTimer::Store.write_atomically(seen_file, seen_all.to_json)
         return unless message
