@@ -1,0 +1,145 @@
+# 0069. An object-store interface sits between burl's objects and its SQL tables
+
+## Status
+
+**Proposed** (2026-12-06, burl-history; plan 2184, step three, todo 2244). Step one is the measurement in note 2207 (STORE-MEASURE, read on `fa7aba286`). Step two is the method sketch in that same note. The first code built on it is STORE-1 and STORE-1b, merged in batch s8 (`ca8e16fd5`). Every method and line cited below was read on master `cddad2b78`. This record is for whoever moves fork, sync or the write log (plan 2165) onto the interface. It decides the interface's object, root and format methods. It leaves the record methods open (see *Open question: Records*).
+
+## Context and Problem Statement
+
+Every time the notebook format changes, an older reader breaks: an older burl, the phone, or an outside tool that opens a newer file. STALEUI is the case Paul saw. Part of this is unavoidable, because a newer file can hold something an older burl cannot show. Most of it is not. A reader breaks because it names SQL tables and columns directly, and a format bump renames, splits or adds them.
+
+STORE-MEASURE counted 314 direct table touches across sync, fork, the phone and burl-mcp, in 24 files (note 2207, attachment `store-measure-fa7aba286.tsv`). Two kinds of touch break on a format bump:
+
+1. **The file drain read another file's tables.** `Import` ATTACHed the incoming copy as `theirs` and ran 37 statements against its schema, plus 6 more in helpers. STORE-1 and STORE-1b removed all of them. The drain now opens the copy as a notebook of its own and reads its objects through the methods below. See *First user*.
+2. **Identity rows are copied table by table.** `IDENTITY_TABLES` lists them at `sync_exchange.cr:88` and `fork_fresh.cr:41`. The copies read `pragma_table_info` at run time, so a new column travels with them, but a renamed or split table does not.
+
+Paul ruled on 2184 (2026-12-05) that the interface comes first and the write log is its first user. His three steps were: measure, sketch the methods, write the ADR. This is the third.
+
+## Decision Drivers
+
+- A reader outside the core code (sync, fork, the phone, burl-mcp, the drain) asks for objects and roots, never for tables.
+- Nothing about the notebook format changes: no new object tag, and no schema bump.
+- The methods are the ones already in use. Diff sync was built on a seam: `sync_exchange.cr`'s header says it does not run SQL on `object_edges` itself, and it reads and writes through `Merkle#edges_of` and `Merkle#ingest!`. The interface names that seam. It does not replace it.
+- The write log (2165) needs a second place for writes to go when SQLite refuses them, without its own copy of each caller.
+
+## Considered Options
+
+- **A. Name the seam that exists, and move callers onto it one area at a time.** The object and root methods are `Merkle`'s public methods, listed below. Each area moves in its own slice with a differential spec, as the drain did.
+- **B. A new `Store` class first, wrapping `Merkle`, `Notes` and every record table, with all callers moved in one change.** Rejected: one refactor across sync, fork, the phone and burl-mcp, too large to verify against a baseline in one slice. It would also have to settle the record methods, which are not decided.
+- **C. No interface; version every reader against `user_version` instead.** Rejected: this is how it works today, and STALEUI shows the result. Every bump still breaks every reader that names a changed table.
+
+## Decision Outcome
+
+Chosen: **A**.
+
+### Objects
+
+Content-addressed, and never changed in place. This is git's object database.
+
+| Method | Today | Notes |
+|---|---|---|
+| `get(hash)` | `Merkle#object` (`merkle.cr:1417`), `Merkle#stored` (`merkle_stored.cr:50`) | `stored` returns the `Stored` record: hash, kind, size, body, edges and copies |
+| `has?(hash)` | `Merkle#holds?` (`merkle_stored.cr:40`) | |
+| `kind(hash)` | `Merkle#object_kind` (`merkle.cr:1531`), `Merkle#kind_of` (`merkle_stored.cr:45`) | the first takes a hex string, the second raw bytes |
+| `children(hash)` | `Merkle#edges_of` (`merkle.cr:1437`), `Merkle#resolved` (`merkle_stored.cr:90`) | delta edge lists (ADR-0063) stay hidden behind both |
+| `closure(root)` | `Merkle#closure` (`merkle_stored.cr:26`) | |
+| `each` | `Merkle#each_stored` (`merkle_stored.cr:64`) | |
+| `put!(...)` | `Merkle#ingest!` (`merkle.cr:1474`), `Merkle#adopt!` and `#adopt_edges!` (`merkle_stored.cr:97`, `:104`) | `ingest!` checks the hash and refuses a child it does not hold; `adopt!` takes objects another store has already validated |
+
+`Merkle#note_object?` (`merkle.cr:2253`) is a typed read built on `get`, and it stays above the interface.
+
+### Roots
+
+Named pointers to a tree, like git's refs (ADR-0026).
+
+| Method | Today |
+|---|---|
+| `live` | `Merkle#root_hash` (`merkle.cr:2647`) |
+| `root(name)` | `Merkle#root_hash_named` (`merkle.cr:2657`) |
+| `roots(kind)` | `Merkle#roots` (`merkle.cr:3397`), `Merkle#named_rows` (`merkle_stored.cr:116`) |
+| `move_live!` | `Merkle#touch!` (`merkle.cr:2694`), `Merkle#rebuild!` (`merkle.cr:3970`) |
+| `pin!(name, hash, reason)` | `Merkle#pin!` (`merkle.cr:2977`) |
+| `unpin!(name)` | `Merkle#unpin!` (`merkle.cr:2992`) |
+| `collect!` | `Merkle#gc!` (`merkle.cr:4539`) |
+
+### Format
+
+- `core_version` and `can_read?(file)`. A reader checks whether it can read the file's objects and roots, not whether it knows the whole schema. Today the only number is `Migrate::CURRENT_VERSION` (`migrate.cr:324`, 39), read from `PRAGMA user_version`. There is no core version yet.
+- The core version moves only when objects or roots change shape. A schema bump that changes only record tables leaves it alone.
+
+This ADR does not decide where the core version is stored, or exactly what the core contains (see *Out of scope*).
+
+### Which callers use the interface
+
+The callers are the drain, fork, sync, the phone and burl-mcp. For objects and roots they call only the methods above. The code behind the interface may keep using SQL: `merkle.cr`, `merkle_stored.cr`, `migrate.cr`, `notes.cr`, `blocks.cr`, `attachments.cr` and `seen.cr`. STORE-MEASURE counted 816 touches in those files. Those files are the interface's implementation, not its callers.
+
+`Notes` stays the layer above the interface. burl-mcp and the phone already go through `Notes` and `Blocks`, so they change least. Moving `Notes` itself onto the interface is a separate slice.
+
+### First user: the file drain (STORE-1, STORE-1b)
+
+The drain no longer ATTACHes the copy. `Import.prepare_file` (`import_file.cr:51`) lets `.source_checks!` migrate the scratch copy. Then it opens the copy read-only, as a notebook of its own, with `Database.open_reader(scratch, read_only: true)` (`import_file.cr:62`). Next it checks the copy's objects with `Import.validate_file_objects!` (`import_file.cr:306`) and stores them with `Import.adopt_file!` (`import_file.cr:440`). Both use only the object and root methods above, across two `Merkle`s. The drain that does the same work from a peer's objects, `ImportObjects`, was already built this way.
+
+STORE-1 kept the old drain alive next to the new one and found no differences on 9 real copies (note 2235). STORE-1b deleted the old drain and held the new one to a baseline recorded while both ran (note 2240).
+
+What the drain still reads by table name is the copy's **records**: claims (`Import.file_claims`, `import_file.cr:219`), attachment rows (`TheirsStore`, `import_attachments.cr:387`), and what the copy has recorded skipping. Those statements now run on the copy's own connection, after it has been migrated, rather than through ATTACH. They are the first callers the record methods would replace, once those methods are decided.
+
+### Second user: the write log (plan 2165)
+
+The write log is a second backend for the write methods (`put!`, `move_live!`, and the record writes once they exist). When SQLite refuses a write, the same call appends an entry to the log instead of writing the tables. A burl that can write replays the log by calling the same methods again, and any clash goes to the write-conflict path, as 2165 rules. Each entry has the shape of a `note_log` row (ADR-0067). This ADR decides only that the log goes behind these methods. The log's own format belongs in its own ADR.
+
+## Open question: Records
+
+Records are the rows outside the hashed tree:
+- `published_copies`, `sync_peers` and `sync_peer_roots`, and `file_settings`;
+- the identity tables (`IDENTITY_TABLES`);
+- the four attachment layouts: `sqlar`, `note_files` with `files` and `file_chunks`, and `shortcuts`;
+- `annotations`, `write_conflicts` and `merge_conflicts`, `imports`, and `note_log`.
+
+How callers reach them is **not decided**. This ADR records the choices and does not pick one.
+
+- **R1. Typed methods per kind.** Each record kind gets its own methods, for example `copies.each`, `peers.put!` and `attachments.each`. Each kind keeps its own refusal rules next to its methods, as it does today next to its SQL.
+  - Good: each kind's reads and writes are checked by the compiler.
+  - Good: refusal rules stay close to the data they protect.
+  - Bad: the interface grows by one set of methods per kind, about ten sets.
+  - Bad: the write log needs one entry kind per record kind.
+- **R2. Generic methods.** One method set covers every kind: `each(kind, where)`, `put!(kind, row)` and `drop!(kind, key)`. A row is a map of column to value, and each kind declares its key.
+  - Good: the interface is small.
+  - Good: the write log has one entry shape for every record write.
+  - Good: identity copies, which already go column by column through `pragma_table_info`, fit it as they are.
+  - Bad: a kind's refusal rules move out of the method and into a per-kind check that the generic method looks up.
+  - Bad: the compiler no longer checks rows.
+- **R3. No record methods.** Record tables stay as SQL in the modules that own them (`Attachments`, `FileSettings`, the identity code, and so on). Only objects, roots and the format check go through the interface.
+  - Good: nothing more to build.
+  - Bad: a reader that reads another file's records still names that file's tables. The drain does this today on the copy's own connection.
+  - Bad: the write log would have to replay record writes some other way, or not log them.
+- **R4. Defer.** Move fork and sync onto the object and root methods first, then decide from how many record touches are left.
+  - Good: the decision is made with more measurement behind it.
+  - Bad: the slices in the meantime either leave their record SQL in place or invent methods that may have to be redone.
+
+Whichever is chosen will amend this ADR.
+
+## Out of scope
+
+- What the stable core contains, and whether it is stored in the `.burl` alongside today's tables or in tables of its own. STORE-MEASURE proposes objects, roots and the write log, under a `core_version`. That is a proposal, not a decision.
+- When `Notes` moves onto the interface.
+- The phone. It opens its own copy using the migrations compiled into `libburl`, so a newer file is refused when it is opened. An interface over the tables does not change that on its own. Only a core that holds still between formats would.
+- How long the refactor takes. STORE-MEASURE counted touches, not effort.
+
+## Consequences
+
+- Good: the file drain, the code that had to know every older shape of another file, no longer names that file's tables for objects or roots. That part is merged and checked (STORE-1, STORE-1b).
+- Good: no format change, and nothing new to build for the object and root methods. They are `Merkle`'s existing methods, now named as an interface.
+- Good: the write log gets one place to sit, behind the write methods, instead of in each caller.
+- Bad: until the record question is settled, every caller that moves still has SQL for its records. Fork alone has 71 touches, most of them row writes into a fresh `Database.create`.
+- Bad: two spellings of several methods exist side by side. `object_kind` and `kind_of` take a hex string and raw bytes respectively, and `edges_of` and `resolved` differ the same way. A later slice picks one form per method.
+- Neutral: until a core version exists, `can_read?` is `user_version` under another name. The interface alone does not yet let an older reader open a newer file.
+
+## References
+
+- Plan 2184: burl://note/01a24651bb6375c9854f25ceed4e1cfc
+- STORE-MEASURE (note 2207): burl://note/01a247fe0d1072838b83720423ef12b1
+- STORE-1b measurement (note 2240): burl://note/01a24a26c2b8703886e6ad0af54e7010
+- The write log design (note 2165): burl://note/01a24623e1317f308b051e42c8cf170f
+- [ADR-0026](0026-merkle-roots-are-named-roots-with-lifecycles.md), merkle roots are named roots with lifecycles
+- [ADR-0063](0063-a-note-version-stores-the-edges-that-changed-with-a-full-list-every-n-versions.md), delta edges
+- [ADR-0067](0067-a-per-machine-note-log-outside-the-hash-holds-a-notes-history.md), the note log
