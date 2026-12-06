@@ -277,6 +277,32 @@
         install -m755 ${./macos/uninstall.sh} $app/Contents/MacOS/uninstall
         chmod u+w $app/Contents/MacOS/*
 
+        # Graphviz `dot` for state and C4 fences (plan 1591 slice 4 (B);
+        # REVIEW 2205, "Ship it in all three"). burl runs the `dot` beside
+        # it (`PumlDot`). Its plugins, `core` and `dot_layout`, go in
+        # Frameworks/graphviz, beside where relocate.sh puts libgvc, which
+        # walks them too (it is told nothing: it walks what is placed
+        # there). On Apple Silicon this is the pinned 15.1.0; the Intel app
+        # takes nixpkgs-intel's 12.2.1, untested against the oracle (Paul,
+        # 2026-12-05: "we ship them 12 and 15 for everyone else"). The
+        # plugins' file names carry Graphviz's plugin ABI number (8 on
+        # 15.1.0, 6 on 12.2.1), so they are matched, not spelled.
+        gv=${pkgs.graphviz}
+        cp -L $gv/bin/dot $app/Contents/MacOS/dot
+        chmod u+w $app/Contents/MacOS/dot
+        mkdir -p $app/Contents/Frameworks/graphviz
+        for p in core dot_layout; do
+          found=$(ls $gv/lib/graphviz/libgvplugin_$p.[0-9]*.dylib 2>/dev/null | head -1)
+          [ -n "$found" ] || { echo "dist: graphviz ${pkgs.graphviz.version} has no $p plugin"; ls $gv/lib/graphviz; exit 1; }
+          cp -L "$found" $app/Contents/Frameworks/graphviz/
+        done
+        chmod -R u+w $app/Contents/Frameworks/graphviz
+        # dot -c writes its config (config8, or config6 on 12.2.1) for
+        # exactly these two, run here while they still load from the store.
+        GVBINDIR=$app/Contents/Frameworks/graphviz $gv/bin/dot -c
+        ls $app/Contents/Frameworks/graphviz/config[0-9]* >/dev/null \
+          || { echo "dist: dot -c wrote no config"; exit 1; }
+
         # The same data the Linux tree ships in share/burl, and checked
         # against Fonts::FALLBACKS the same way.
         res=$app/Contents/Resources
@@ -323,6 +349,23 @@
         done
 
         for a in "$app" "$rapp"; do bash ${./macos/gate.sh} "$a"; done
+
+        # The shipped dot, relocated and signed, draws from the app alone.
+        # This builder has the store's Graphviz too, so a dot that fell
+        # back to its compiled-in plugin directory would draw just as well
+        # here and fail on a Mac with no /nix. `dot -v` prints the plugin
+        # directory it loaded from as `libdir = "<dir>"` (and names each
+        # plugin by file name only): it must be the app's.
+        echo 'digraph g { a -> b }' | $app/Contents/MacOS/dot -v -Tsvg > $TMPDIR/dot-smoke.svg 2> $TMPDIR/dot-smoke.err \
+          || { cat $TMPDIR/dot-smoke.err; echo "dist: the shipped dot did not run"; exit 1; }
+        libdir=$(sed -n 's/^libdir = "\(.*\)"$/\1/p' $TMPDIR/dot-smoke.err)
+        want=$(cd $app/Contents/Frameworks/graphviz && pwd -P)
+        got=$(cd "$libdir" 2>/dev/null && pwd -P || echo "$libdir")
+        echo "dist: the shipped dot's plugin directory is $got"
+        [ "$got" = "$want" ] \
+          || { cat $TMPDIR/dot-smoke.err; echo "dist: the shipped dot loads plugins from $got, not the app's $want"; exit 1; }
+        [ "$(grep -c 'class="node"' $TMPDIR/dot-smoke.svg)" = 2 ] \
+          || { cat $TMPDIR/dot-smoke.svg; echo "dist: the shipped dot drew no two-node graph"; exit 1; }
 
         substitute ${./macos/INSTALL.txt} $stage/INSTALL.txt \
           --subst-var-by version ${burlVersion} --subst-var-by minos "$minos" \
@@ -699,6 +742,29 @@
           mkapp clash.app; cp exe2 clash.app/Contents/MacOS/burl-mcp
           rc=0; bash ${./macos/relocate.sh} clash.app 2> e || rc=$?
           [ $rc = 1 ] && grep -q 'two libraries named libb.dylib' e || { cat e; fail "relocate did not refuse two libb.dylib (exit $rc)"; }
+
+          # A plugin the caller placed in Contents/Frameworks (plan 1591
+          # slice 4: Graphviz's, which dot opens at run time and no load
+          # command names). It loads a store library and carries a store
+          # id. The gate refuses it as placed; relocate.sh walks it,
+          # copies what it loads, and renames it to where it sits.
+          P=$st/hhhh-plug/lib
+          mkdir -p $P
+          echo 'int b(void); int plug(void){return b();}' > plug.c
+          clang $T -shared -Wl,-install_name,$P/libplug.dylib -o $P/libplug.dylib plug.c $st/aaaa-b/lib/libb.dylib
+          mkapp plug.app
+          mkdir -p plug.app/Contents/Frameworks/graphviz
+          cp $P/libplug.dylib plug.app/Contents/Frameworks/graphviz/; chmod u+w plug.app/Contents/Frameworks/graphviz/libplug.dylib
+          rc=0; bash ${./macos/gate.sh} plug.app 2> e || rc=$?
+          [ $rc = 1 ] && grep -q "Contents/Frameworks/graphviz/libplug.dylib: loads $st/aaaa-b/lib/libb.dylib" e \
+            || { cat e; fail "gate passed a placed plugin that loads the store (exit $rc)"; }
+          bash ${./macos/relocate.sh} plug.app
+          bash ${./macos/gate.sh} plug.app
+          [ "$(llvm-otool -D plug.app/Contents/Frameworks/graphviz/libplug.dylib | sed -n 2p)" = @executable_path/../Frameworks/graphviz/libplug.dylib ] \
+            || fail "the placed plugin was not renamed to its place"
+          llvm-otool -L plug.app/Contents/Frameworks/graphviz/libplug.dylib | grep -q '@executable_path/../Frameworks/libb.dylib' \
+            || fail "the placed plugin's store load was not rewritten"
+          [ -f plug.app/Contents/Frameworks/libb.dylib ] || fail "what the placed plugin loads was not copied"
 
           # Apple's libiconv, as nixpkgs ships it on darwin (Paul's first
           # package-macos-app run, 2026-10-15): libiconv.2.dylib re-exports

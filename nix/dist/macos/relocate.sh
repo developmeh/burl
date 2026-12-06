@@ -27,6 +27,10 @@
 # read share/i18n/esdb -- paths a copy in Frameworks would still look
 # in, on a Mac with no /nix, and which no load command shows the gate.
 #
+# A Mach-O the caller placed in Contents/Frameworks beforehand (a
+# plugin, opened at run time) is walked as well, and renamed to its
+# place there.
+#
 # Every executable lives in Contents/MacOS, so @executable_path means
 # the same directory for each of them, and for every library they load.
 # A reference by @loader_path, or by @rpath through an rpath that uses
@@ -75,6 +79,15 @@ rpaths() {
 queue=()
 while IFS= read -r f; do is_macho "$f" && queue+=("$f"); done < <(find "$app/Contents/MacOS" -type f | sort)
 [ "${#queue[@]}" -gt 0 ] || die "no Mach-O executables in $app/Contents/MacOS"
+# Mach-O files the caller put in Contents/Frameworks before this run are
+# walked too: Graphviz's plugins (plan 1591 slice 4), which dot opens at
+# run time, so no load command names them. Each is renamed to where it
+# sits, as a library copied here is.
+while IFS= read -r f; do
+  is_macho "$f" || continue
+  "$INT" -id "@executable_path/../Frameworks/${f#"$fw"/}" "$f"
+  queue+=("$f")
+done < <(find "$fw" -type f | sort)
 
 realapp=$(cd "$app" && pwd -P)
 declare -A origin # Frameworks name -> the store path it was copied from
