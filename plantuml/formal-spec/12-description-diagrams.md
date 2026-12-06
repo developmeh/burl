@@ -124,6 +124,20 @@ on a line that begins `component` or `[` and is no sequence message, is
 handed over. A `[->`, `[o->` or `[x->` line is a sequence message from
 the left edge, read before the catch-all, so it never reaches this
 rule. `@pause`, the catch-all's other member, stays with sequence (T8).
+
+```
+G7  tagged        = component , { ws+ , "$" , tag } ;
+    filter        = ( "remove" | "hide" | "restore" ) , ws+ , target ;
+    target        = "$" , tag | name | "*" | "@unlinked" ;
+```
+Plan 2290 P1b (burl-puml, 2026-12-06, measured on 1.2026.10 on
+component-diagram-02 and -24 to -30 and probes). A component may carry
+`$tags` after its name (`component C1 $tag13 $tag1`); they draw nothing.
+`remove`, `hide` and `restore` name a target: `$tag` (every element
+carrying it), an element's name (its alias), `*` (every element) or
+`@unlinked` (every element no link reaches). `$C1` is always a tag:
+`remove $C1` does not remove a component named `$C1` (`component [$C1]`
+in -02 stays drawn).
 ## Semantics
 
 **S1. Entities and links.** Each element is an entity, in source order.
@@ -877,6 +891,25 @@ a C4 link's label is (S7). Refused by name, unmeasured in P1a: a link
 with a colour or a style (`-[#red]->`), any other head (`--o`, `--*`,
 `-->>` outside C4's form), and a link to a component never declared
 except by `[x]`.
+
+**S34. `remove`, `hide` and `restore`** (G7; plan 2290 P1b, measured
+2026-12-06 on 1.2026.10, with the jar's `.dot` captured through the
+shim). The filters are read at the end, over the whole diagram, in source
+order: `remove *` then `restore $tag1` leaves only the elements tagged
+`$tag1` (-30), and `remove C1` before a link `C1 -- C2` still drops C1
+and the link (q7). A **removed** element is not in the diagram at all: no
+dot node, and no link to or from it, so the rest is laid out as if it
+were never written (-25, -28: two components and one become one node).
+A **hidden** element is laid out as before, its node and its links in
+dot, and nothing of it is drawn: not its box, not its links, though the
+page keeps its room (-24 and -27 are 169 wide, as with it drawn). A
+**restored** element is as if never removed or hidden. `@unlinked` is
+read when the filter is written, over the links written so far. A
+diagram left with one element after a `remove` is still laid out by dot
+(-28 draws 77 x 70), unlike one with one element written. Refused by
+name, unmeasured in P1b: a filter on a link, a `hide` or `remove` of a
+stereotype (`<<s>>`), and every other `hide`/`show` form
+(`hide stereotype` keeps its C4 meaning).
 ## Oracle transcripts
 
 Each source below is in `spec/fixtures/description/` with the `.dot`

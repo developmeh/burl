@@ -1,0 +1,6 @@
+@startuml
+component C1 $t
+component C2
+C1 -- C2
+remove $nosuch
+@enduml

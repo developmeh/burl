@@ -293,7 +293,9 @@ module PlantUML::Description
       titles : Array(GroupTitle), order : Array({Symbol, Int32})
 
     def self.plan(g : Graph, m : Render::TextMeasure = SvekMeasure.new) : Plan
-      raise Render::Refused.new("a description diagram of one element, which 1.2026.8 lays out without dot") if g.entities.size < 2
+      raise Render::Refused.new("a description diagram of one element, which 1.2026.8 lays out without dot") if g.written < 2
+      # Every element removed (12 S34): unmeasured.
+      raise Render::Refused.new("a component diagram whose every element is removed") if g.entities.empty?
       # Every link's color id, `.dot` line and draw follow Svek's order,
       # not the source's. `g.links` is put in that order here, before any
       # of them is taken; `page` reads it after this, so its draws follow.
@@ -628,6 +630,8 @@ module PlantUML::Description
         e = g.entities[i]
         image = pl.images[i]
         x, y = move.call(flip.call(placed.nodes[pl.nodes[i].id]))
+        # A hidden element is laid out and not drawn (12 S34).
+        next if g.hidden.includes?(e.alias)
         next component(items, image, x, y) if e.shape == "component"
         p = pl.style.paint(e.stereotypes, e.shape)
         fill = p.fill
@@ -662,6 +666,8 @@ module PlantUML::Description
       style = pl.style
       g.links.each_with_index do |l, j|
         next if l.hidden
+        # A link to or from a hidden element is not drawn either (12 S34).
+        next if g.hidden.includes?(l.from) || g.hidden.includes?(l.to)
         ps = paths[j].map { |p| move.call(p) }
         at_start, at_end = ends[j]
         # A head at the start is the end's rule on the reversed path: the

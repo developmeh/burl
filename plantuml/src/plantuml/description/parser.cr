@@ -52,7 +52,15 @@ module PlantUML::Description
     # `SHOW_LEGEND`): no element or boundary measures or draws one (12 T17).
     getter? hide_stereotype : Bool
 
-    def initialize(@diagram, @entities, @links, @groups = [] of Group, @left_to_right = false, @hide_stereotype = false)
+    # The aliases `hide` leaves laid out and undrawn (12 S34), and how many
+    # elements were written before any `remove`: one written is laid out
+    # without dot, one left by a `remove` is not.
+    getter hidden : Set(String)
+    getter written : Int32
+
+    def initialize(@diagram, @entities, @links, @groups = [] of Group, @left_to_right = false, @hide_stereotype = false,
+                   @hidden = Set(String).new, written : Int32? = nil)
+      @written = written || @entities.size
     end
 
     # A plain component diagram (12 G6, plan 2290): every element a plain
@@ -119,7 +127,11 @@ module PlantUML::Description
     # A plain component (12 G6): `component X`, `component "L" as a`,
     # `component [L] as a`, or the shorthand `[L]` and `[L] as a`. A
     # `[L]` with no alias is named by its label.
-    COMPONENT = /\Acomponent#{WS}+(?:"([^"]*)"|\[([^\]]*)\]|([\p{L}\p{N}_]+))(?:#{WS}+as#{WS}+([\p{L}\p{N}_]+))?\z/i
+    # Its `$tags` follow (12 G7).
+    COMPONENT = /\Acomponent#{WS}+(?:"([^"]*)"|\[([^\]]*)\]|([\p{L}\p{N}_]+))(?:#{WS}+as#{WS}+([\p{L}\p{N}_]+))?((?:#{WS}+\$[\p{L}\p{N}_]+)*)\z/i
+    # `remove`, `hide` and `restore` (12 G7, S34): a `$tag`, a name, `*`
+    # or `@unlinked`. `hide stereotype` is read before this, as C4's.
+    FILTER = /\A(remove|hide|restore)#{WS}+(\$[\p{L}\p{N}_]+|\*|@unlinked|[\p{L}\p{N}_]+)\z/i
     # Any `component` line: the hand-off takes it (12 G6), and one outside
     # G6 (a stereotype, a colour, a body) is refused by name.
     COMPONENT_LINE = /\Acomponent#{WS}/i
@@ -139,10 +151,44 @@ module PlantUML::Description
       @open = [] of String
       @left_to_right = false
       @hide_stereotype = false
+      @filters = [] of {String, String, Int32}
     end
 
     def graph : Graph
-      Graph.new(parse, @entities, @links, @groups, @left_to_right, @hide_stereotype)
+      d = parse
+      written = @entities.size
+      if (f = @filters.first?) && @entities.any? { |e| e.shape != "component" }
+        # Unmeasured beside C4's elements.
+        gap(f[2], "", "#{f[0]} #{f[1]} beside C4 elements")
+      end
+      hidden = filtered
+      Graph.new(d, @entities, @links, @groups, @left_to_right, @hide_stereotype, hidden, written)
+    end
+
+    # The filters, read at the end over the whole diagram in source order
+    # (12 S34): `remove` and `restore` set whether an element is in the
+    # diagram, `hide` whether it is drawn. A removed element and every link
+    # to or from it leave the graph. Returns the hidden aliases left.
+    private def filtered : Set(String)
+      removed, hidden = Set(String).new, Set(String).new
+      linked = @links.flat_map { |l| [l.from, l.to] }.to_set
+      @filters.each do |(verb, target, _)|
+        hit = @entities.select do |e|
+          case target
+          when "*"         then true
+          when "@unlinked" then !linked.includes?(e.alias)
+          else                  target.starts_with?('$') ? e.tags.includes?(target[1..]) : e.alias == target
+          end
+        end.map(&.alias)
+        case verb
+        when "remove"  then removed.concat(hit)
+        when "restore" then hit.each { |a| removed.delete(a) }
+        else                hidden.concat(hit)
+        end
+      end
+      @entities.reject! { |e| removed.includes?(e.alias) }
+      @links.reject! { |l| removed.includes?(l.from) || removed.includes?(l.to) }
+      hidden - removed
     end
 
     # The frame as the sequence parser reads it, less its "empty diagram"
@@ -189,7 +235,7 @@ module PlantUML::Description
       when text == "}"
         close(raw, number)
       when m = COMPONENT.match(text)
-        component(m[1]? || m[2]? || m[3], m[4]?, raw, number)
+        component(m[1]? || m[2]? || m[3], m[4]?, raw, number, m[5].scan(/\$([\p{L}\p{N}_]+)/).map(&.[1]))
       when m = SHORTHAND.match(text)
         component(m[1], m[2]?, raw, number)
       when (m = PLAIN_LINK.match(text)) && plain_ends?(m[1], m[3])
@@ -212,6 +258,8 @@ module PlantUML::Description
         return after
       when HIDE_STEREOTYPE.matches?(text)
         @hide_stereotype = true
+      when m = FILTER.match(text)
+        @filters << {m[1].downcase, m[2], number}
       when DIRECTION.matches?(text)
         # The last direction written wins; `top to bottom` is dot's default
         # and writes nothing (12 T15).
@@ -248,10 +296,10 @@ module PlantUML::Description
 
     # A plain component (12 G6, S32), named by its alias, or by its label
     # when it has none. It carries no stereotype.
-    private def component(label : String, name : String?, raw, number)
+    private def component(label : String, name : String?, raw, number, tags = [] of String)
       name ||= label
       return gap(number, raw, "a second component #{name}") if taken?(name)
-      @entities << Entity.new(name, label, "", number, @open.last?, "component")
+      @entities << Entity.new(name, label, "", number, @open.last?, "component", tags)
     end
 
     # Whether both ends of a plain link are plain components, or `[L]`,
