@@ -505,10 +505,15 @@ module Burl
         end
       end
       # The Conflicts view lists the notes newest conflict first (plan 2052
-      # S7); every other search keeps the tree's order.
+      # S7); every other search keeps the tree's order. Archived notes stay
+      # after the live ones, newest first among themselves, so the archived
+      # band still follows the live results (CONFLICTLIST).
       if query.conflicts_only?
         newest = notes.write_conflict_newest
-        sections.sort! { |a, b| (newest[b.note_id]? || "") <=> (newest[a.note_id]? || "") }
+        sections.sort! do |a, b|
+          by_band = (a.archived ? 1 : 0) <=> (b.archived ? 1 : 0)
+          by_band.zero? ? (newest[b.note_id]? || "") <=> (newest[a.note_id]? || "") : by_band
+        end
       end
       Document.new(query: query, sections: sections, skipped: skipped,
         error: nil, widenings: [] of Widening,

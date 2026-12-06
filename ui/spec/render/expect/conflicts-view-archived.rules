@@ -1,0 +1,7 @@
+# Plan 2052 CONFLICTLIST: a conflict on an archived note. The chip counts
+# its line, and the Conflicts view it opens lists that line, after the live
+# results under the archived band, rather than its empty state.
+write_conflict_chip 1 conflict
+write_conflict_card false
+# The header counts what the chip counts, and the line sits under the band.
+body_drawn 1 line in 1 note -\nnewest first\n\nArchived (1)\nWelcome\n1:mine at the desk
