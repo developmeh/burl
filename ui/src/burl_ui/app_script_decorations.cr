@@ -2,6 +2,7 @@ require "./app"
 require "./tasks_feature"
 require "./person_pairing"
 require "./trusted_shaders"
+require "./app_shader_trust_script"
 
 module Burl
   module UI
@@ -38,6 +39,10 @@ module Burl
           # The same run-time paths, the file's shaders adopted and NOT
           # trusted: the gate closed, for the bind panel's "preview off".
           open_shader_feature_untrusted_for_scenario!
+        when .starts_with?("shader-signed:"), .starts_with?("shader-stopped:")
+          # SHADER-TRUST (plan 411, REVIEW 2247): a shader signed by a
+          # scenario person, or stopped as after a crash.
+          run_shader_trust_step?(step)
         when "text-adapt-off"
           # Plan 1857 TEXT-ADAPT: text over grounds keeps its own colors, for
           # the scenario each adapted frame is compared with.

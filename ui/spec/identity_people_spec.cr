@@ -156,12 +156,11 @@ describe "Other people in Settings > Identity (plan 411, TRUST-DIALOG)" do
     end
   end
 
-  # "their shaders run" is said only once SHADER-TRUST turns it on.
-  it "leaves the shader words out until SHADER-TRUST turns them on" do
-    Burl::UI::TrustedShaders::ENABLED.should be_false
+  # SHADER-TRUST (plan 411, REVIEW 2247) made the words true and turned
+  # them on.
+  it "says a trusted person's shaders run, now that SHADER-TRUST makes it so" do
+    Burl::UI::TrustedShaders::ENABLED.should be_true
     with_people_app do |app, _db, _root|
-      app.people_row_line("trusted").should eq("their guidance edits count as accepted")
-      Burl::UI::TrustedShaders.force!
       app.people_row_line("trusted").should eq("their guidance edits count as accepted; their shaders run")
     end
   end

@@ -77,9 +77,10 @@ Settings > Tracing... sends timing data to an OpenTelemetry collector you name. 
 
 F10 > Decorate, the row after Settings, enters Decorate mode, which binds one of a notebook's shaders to a part of the window. Point at a part of the window to name it, click to pick it, and choose a shader to bind. Esc leaves.
 
-A notebook with no shaders of its own still has something to choose. The bind panel lists burl's starter shaders under the label STARTERS, each with a few words on how it looks (today one, `drift`, a slow wandering line with grain). Bind on a starter copies it into the notebook under its own name and binds it; from then on it is an ordinary shader of that notebook, and you can edit it. Once a notebook has any shader the starters are no longer listed. Copying a starter does not trust the notebook: the strip below appears, and Enable shaders has to be pressed before the shader draws.
+A notebook with no shaders of its own still has something to choose. The bind panel lists burl's starter shaders under the label STARTERS, each with a few words on how it looks (today one, `drift`, a slow wandering line with grain). Bind on a starter copies it into the notebook under its own name and binds it; from then on it is an ordinary shader of that notebook, and you can edit it. Once a notebook has any shader the starters are no longer listed. With identity on, the copy is signed by your machine and draws at once. With identity off, the strip below appears, and Enable shaders has to be pressed before the shader draws.
 
-A notebook that carries shaders you have not trusted shows a strip at the bottom of the window: they are code from whoever made it, and they run on your GPU. Enable shaders trusts that notebook; Not now hides the strip for the session.
+A notebook that carries shaders you have not trusted shows a strip at the bottom of the window. It names who changed them when a signature shows who did ("jo-laptop changed 1 shader icon in this file"), or says they are from someone you have not trusted, and that they are code that runs on your GPU. Enable shaders allows those shaders; Not now hides the strip for the session. A shader signed by you, by one of your linked machines, or by a person you trust at *trusted* draws without the strip.
+
 
 ## Put a sticker on a note
 
@@ -95,7 +96,8 @@ Your own picture can be a sticker too. Choose **+ picture**, and a file browser 
 
 A sticker works the same on every kind of note: markdown, todo.txt, a board, a calendar, a recipe, code and plain text. It scrolls with the text and keeps its spot when you type above it. A recipe's run bar draws over a sticker under it. Point at a pinned sticker to outline it and show an x at its corner: drag it to move it, or click the x to remove it. Undo does not bring a removed sticker back.
 
-A picture sticker, burl's or your own, draws in any notebook. burl's four drawn stickers play in the panel in any notebook too, but placing one copies it into the notebook as one of its shaders, and the notebook's shaders draw only once you press **Enable shaders** on the strip above. Until then, that sticker is pinned and nothing draws.
+A picture sticker, burl's or your own, draws in any notebook. burl's four drawn stickers play in the panel in any notebook too, but placing one copies it into the notebook as one of its shaders. With identity on, the copy is signed by your machine and draws at once. With identity off, it draws only once you press **Enable shaders** on the strip above; until then, that sticker is pinned and nothing draws.
+
 
 Stickers are kept in the notebook. Merging a copy back brings its new, moved and removed stickers with it.
 

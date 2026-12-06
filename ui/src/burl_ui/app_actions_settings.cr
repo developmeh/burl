@@ -81,6 +81,9 @@ module Burl
           "dismiss-shader-offer" => -> { dismiss_shader_offer! },
           "reoffer-shaders"      => -> { reoffer_shaders! },
           "untrust-shaders"      => -> { revoke_shaders! },
+          # The strip's "Turn it on" after a crash (plan 411, REVIEW 2247
+          # item 4 A); its OK is `dismiss-shader-offer`.
+          "turn-on-stopped-shaders" => -> { turn_on_stopped_shaders! },
           # #525's three. Registered unconditionally like every other
           # entry; what is gated is which surface offers them.
           #

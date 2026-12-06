@@ -1700,6 +1700,26 @@ CREATE TABLE guidance_writes (
     CHECK (key_fingerprint = '' OR length(signature) = 64)
 ) STRICT;
 
+-- Who wrote one exact shader source (plan 411, REVIEW 2247, SHADER-TRUST):
+-- `source_hash` is `Shader#content_hash`, the SHA-256 of the source, so the
+-- row names the code and not the name: a fork's `<name>-fork` copy (plan
+-- 1857 FORKDECOR) keeps its signature. Shaped like `guidance_writes`.
+-- Signed when the writer signs ("burl shader v1"): a source whose exact
+-- bytes are signed by a key whose shaders count here draws without the
+-- offer. Unsigned is `''` and `x''`, never NULL. New and empty at v41.
+CREATE TABLE shader_writes (
+    source_hash     BLOB NOT NULL CHECK (length(source_hash) = 32),
+    author          TEXT NOT NULL,
+    client          TEXT NOT NULL CHECK (client IN ('ui', 'cli', 'mcp', 'import')),
+    host            TEXT NOT NULL CHECK (host <> ''),
+    key_fingerprint TEXT NOT NULL DEFAULT '',
+    signature       BLOB NOT NULL DEFAULT x'',
+    at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    PRIMARY KEY (source_hash, author, client, host, key_fingerprint, signature),
+    CHECK ((key_fingerprint = '') = (length(signature) = 0)),
+    CHECK (key_fingerprint = '' OR length(signature) = 64)
+) STRICT;
+
 -- One run of one occurrence of a scheduled recipe (plan 430, slice 6,
 -- ADR-0061). The occurrence is (`recipe_stable_id`, `scheduled_for`), the
 -- scheduled local time written without a zone, `2026-11-26T07:00`; a run is
@@ -2624,4 +2644,8 @@ CREATE INDEX note_log_note_idx ON note_log (note, seq);
 -- from each row's rowid. All outside the hash, so nothing rehashes. Paul
 -- ruled the three ship together, after v39. This line and
 -- `Migrate::CURRENT_VERSION` moved in the same edit as the tables.
-PRAGMA user_version = 40;
+--
+-- **41 is shader signatures** (plan 411, REVIEW 2247, SHADER-TRUST):
+-- `shader_writes`, new and empty, outside the hash. Its own number because
+-- v40 had already run on notebooks; a step that has run is frozen.
+PRAGMA user_version = 41;

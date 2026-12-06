@@ -60,6 +60,8 @@ module Burl
       def link_forget! : Nil
         @link_machines_cache = nil
         @link_aliases_cache = nil
+        # A machine linked or ended changes whose shaders draw (SHADER-TRUST).
+        redecide_shaders!
       end
 
       # The root this file signs as: its pin, else the global choice, else

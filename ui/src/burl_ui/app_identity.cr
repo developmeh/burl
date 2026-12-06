@@ -56,7 +56,11 @@ module Burl
         # the old key's agent (burl-fable item 3).
         clear_sign_refusal!
         begin
-          moved = identity_store.update!(&block) || return
+          moved = identity_store.update!(&block)
+          # Which key is this machine's for the file decides which shaders
+          # are "yours" (SHADER-TRUST), so the answer is asked again.
+          redecide_shaders!
+          return unless moved
         rescue IO::TimeoutError
           return say_refusal!("identity not saved: #{Burl::Identity::FILE} is busy")
         rescue ex : IO::Error

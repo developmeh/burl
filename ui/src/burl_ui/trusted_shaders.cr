@@ -1,17 +1,15 @@
 module Burl
   module UI
-    # **"Their shaders run" is not said yet.** Trusting a person is meant to
-    # let their shaders run without asking (Paul, REVIEW 2187 question 15),
-    # and slice SHADER-TRUST builds that. Until it lands, a trusted person's
-    # shaders still wait for this file's allow (ADR-0023 section 5), so the
-    # Identity dialog must not say otherwise. This constant gates the words,
-    # in `ShaderFeature::ENABLED`'s style; SHADER-TRUST sets it to true in
-    # the change that makes them true.
+    # **"Their shaders run."** Trusting a person lets their shaders run
+    # without asking (Paul, REVIEW 2187 question 15; built by slice
+    # SHADER-TRUST, REVIEW 2247, `ShaderGate`). This constant gated the
+    # words, in `ShaderFeature::ENABLED`'s style, until the change that made
+    # them true, which turned it on.
     #
     # It gates text only: the trusted row's line, the Trusted choice in Add
     # a person's key, and the remove confirmation's line about shaders.
     module TrustedShaders
-      ENABLED = false
+      ENABLED = true
 
       @@forced = false
 

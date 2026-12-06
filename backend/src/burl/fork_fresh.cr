@@ -33,12 +33,13 @@ module Burl
     module Fresh
       # Changes whenever what a digest covers changes, so an old phone and
       # a new home never compare equal by accident.
-      TAG = "burl-fork-fresh-v3"
+      TAG = "burl-fork-fresh-v4"
 
       # The tables `copy_identity` copies whole, and the two it copies only
       # for the fork's lines. `key_revocations` joined at v38 (plan 411,
       # F4b), and `trust_records` at v40 (REVIEW 2187), which is why the tag
-      # moved each time. A row is digested by its carried columns
+      # moved each time; v4 is `shader_writes` (v41, SHADER-TRUST), which
+      # `.identity` digests for the file's shaders only. A row is digested by its carried columns
       # (`Migrate.carried_columns`): `line_attributions.arrival` is each
       # file's own numbering, so home's and a fresh fork's differ, and
       # digesting it would read every fork as changed.
@@ -199,6 +200,7 @@ module Burl
           args: line_args, as: String)
         rows(d, db, "attribution_writes", "write_id IN (SELECT value FROM json_each(?))", [writes.to_json.as(DB::Any)])
         rows(d, db, "guidance_writes", "note_stable_id IN (SELECT value FROM json_each(?))", [notes.to_json.as(DB::Any)])
+        rows(d, db, "shader_writes", ShaderWrites::HELD, ShaderWrites.held_args(db))
       end
 
       private def self.rows(d : Feed, db : DB::Database, table : String, where : String?, args : Array(DB::Any)) : Nil

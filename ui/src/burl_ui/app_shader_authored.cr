@@ -62,6 +62,9 @@ module Burl
         @authored_last_refusal = nil
         before = nil.as(String?)
         after = nil.as(String?)
+        # The replaced source's hash, for the per-shader allow
+        # (`Store#reauthor!`); nil for a new shader.
+        before_hash = nil.as(String?)
         taken = false
         @authored_save_seam.try &.call(:before_window)
         begin
@@ -74,6 +77,7 @@ module Burl
                 next
               end
               before = ShaderTrust.digest(ShaderInventory.sources_of(rows))
+              before_hash = rows[name]?.try { |old| Burl::Shader.content_hash_of(old) }
               if create_only
                 shaders.create(name, source)
               else
@@ -92,7 +96,7 @@ module Burl
           return authored_refuse!("shader not saved: this file already has a shader named #{name}")
         end
         @authored_save_seam.try &.call(:after_commit)
-        if @shader_trust.reauthor!(shader_trust_key, before, after)
+        if @shader_trust.reauthor!(shader_trust_key, before, after, before_hash, Burl::Shader.content_hash_of(source))
           begin
             @shader_trust.save(@shader_trust_path)
           rescue ex : File::Error | IO::Error

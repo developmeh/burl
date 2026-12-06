@@ -696,6 +696,14 @@ settings-shaders-untrusted	stamp-stickers,shader-feature-untrusted,settings	4	12
 settings-shaders-notnow	stamp-stickers,shader-feature-untrusted,dismiss-shader-offer,settings	4	1280x800
 settings-shaders-trusted	stamp-stickers,shader-feature-on,settings	4	1280x800
 settings-shaders-enabled-here	stamp-stickers,shader-feature-untrusted,dismiss-shader-offer,settings,trust-shaders	4	1280x800
+# SHADER-TRUST (plan 411, REVIEW 2247): a shader signed by someone you trust draws without the strip. Each runs with lenovo's identity on (external/<name>.identity) and dana-mbp trusted at trusted; jo-laptop and sam-pc are people this file holds keys for and does not trust.
+shader-trust-signed-runs	stamp-stickers,shader-feature-untrusted,trust-person:dana-mbp:trusted,shader-signed:dana-mbp:fire,shader-signed:dana-mbp:party,shader-signed:dana-mbp:wait,shader-signed:dana-mbp:bin-on-fire	4	1280x800
+shader-trust-names-writer	stamp-stickers,shader-feature-untrusted,trust-person:dana-mbp:trusted,shader-signed:dana-mbp:fire,shader-signed:dana-mbp:party,shader-signed:dana-mbp:wait,shader-signed:jo-laptop:bin-on-fire	4	1280x800
+shader-trust-names-writers	stamp-stickers,shader-feature-untrusted,trust-person:dana-mbp:trusted,shader-signed:dana-mbp:fire,shader-signed:dana-mbp:party,shader-signed:jo-laptop:wait,shader-signed:sam-pc:bin-on-fire	4	1280x800
+shader-trust-stopped	stamp-stickers,shader-feature-untrusted,trust-person:dana-mbp:trusted,shader-signed:dana-mbp:fire,shader-signed:dana-mbp:party,shader-signed:dana-mbp:wait,shader-signed:dana-mbp:bin-on-fire,shader-stopped:fire	4	1280x800
+settings-shaders-signed	stamp-stickers,shader-feature-untrusted,trust-person:dana-mbp:trusted,shader-signed:dana-mbp:fire,shader-signed:dana-mbp:party,shader-signed:dana-mbp:wait,shader-signed:dana-mbp:bin-on-fire,settings	4	1280x800
+settings-shaders-mixed	stamp-stickers,shader-feature-untrusted,trust-person:dana-mbp:trusted,shader-signed:dana-mbp:fire,shader-signed:dana-mbp:party,shader-signed:dana-mbp:wait,shader-signed:jo-laptop:bin-on-fire,settings	4	1280x800
+settings-shaders-turned-off	stamp-stickers,shader-feature-untrusted,trust-person:dana-mbp:trusted,shader-signed:dana-mbp:fire,shader-signed:dana-mbp:party,shader-signed:dana-mbp:wait,shader-signed:dana-mbp:bin-on-fire,settings,untrust-shaders	4	1280x800
 settings-font-increased	settings,font-increase,font-increase
 
 # Settings expansion (this item): three rows with real backing, built

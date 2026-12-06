@@ -110,7 +110,7 @@ describe "Burl::Migrate v40 (plan 411, REVIEW 2187)" do
         v40_sql(raw, "trust_records").should eq(Burl::Migrate::IDENTITY_DDL["trust_records"])
         v40_sql(raw, "guidance_writes").should eq(Burl::Migrate::IDENTITY_DDL["guidance_writes"])
         v40_sql(raw, "line_attributions_v39").should be_nil
-        raw.scalar("PRAGMA user_version").as(Int64).should eq(40)
+        raw.scalar("PRAGMA user_version").as(Int64).should eq(Burl::Migrate::CURRENT_VERSION)
       end
     end
   end

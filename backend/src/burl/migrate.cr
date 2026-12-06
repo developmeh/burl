@@ -331,7 +331,15 @@ module Burl
     # older opens a v40 file read-only (ADR-0025). **Every v40 step lives in
     # `#to_v40`**, so a later change that rides v40 (Paul: format bumps ship
     # together) joins it there.
-    CURRENT_VERSION = 40
+    #
+    # **41 is shader signatures** (plan 411, REVIEW 2247, SHADER-TRUST). The
+    # table `shader_writes`, new and empty: who wrote each shader source, and
+    # the signature that lets it draw without asking. Outside the hash, so no
+    # rehash. A table older builds do not declare, so every burl at 40 or
+    # older opens a v41 file read-only (ADR-0025). Its own number rather than
+    # a part of v40: v40 had run on notebooks before this landed, and a step
+    # that has run is frozen. See `#to_v41`.
+    CURRENT_VERSION = 41
 
     # The format a `.burl` is stamped with, read off its SQLite header
     # (`PRAGMA user_version` is the four big-endian bytes at offset 60),
@@ -835,6 +843,10 @@ module Burl
               # here is hashed, so anywhere relative to the rehash; after
               # `#to_v32`, which creates the identity tables a file lacks.
               migrated = true if step(span, "v40") { to_v40(conn) }
+              # v41 (plan 411, REVIEW 2247): shader signatures, outside the
+              # hash, so anywhere relative to the rehash; after v40 so its
+              # identity neighbors are there.
+              migrated = true if step(span, "v41") { to_v41(conn) }
               # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
               # and **it has no version number at all** -- not even a
               # skipped one. See `#live_tree_current?` for why the tag on
@@ -4480,6 +4492,16 @@ module Burl
       changed
     end
 
+    # 40 -> 41 (plan 411, REVIEW 2247, SHADER-TRUST): `shader_writes`,
+    # created empty when absent. An identity table (`IDENTITY_DDL`), so a
+    # drain carries it and a fork copies it; LAN sync does not, as it does
+    # not carry shaders. Probed on the schema, not the number (ADR-0025).
+    private def self.to_v41(conn : DB::Connection) : Bool
+      return false if table?(conn, "shader_writes")
+      conn.exec IDENTITY_DDL["shader_writes"]
+      true
+    end
+
     # `line_attributions` rebuilt with `arrival INTEGER PRIMARY KEY` (plan
     # 411's durable arrival key). The author card names the writer whose row
     # arrived in this file last (`Attribution.line_author`, Paul 2026-11-06:
@@ -4879,6 +4901,20 @@ module Burl
             signature       BLOB NOT NULL DEFAULT x'',
             at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
             PRIMARY KEY (note_stable_id, guidance_hash, author, client, host, key_fingerprint, signature),
+            CHECK ((key_fingerprint = '') = (length(signature) = 0)),
+            CHECK (key_fingerprint = '' OR length(signature) = 64)
+        ) STRICT
+        SQL
+      "shader_writes" => <<-SQL,
+        CREATE TABLE shader_writes (
+            source_hash     BLOB NOT NULL CHECK (length(source_hash) = 32),
+            author          TEXT NOT NULL,
+            client          TEXT NOT NULL CHECK (client IN ('ui', 'cli', 'mcp', 'import')),
+            host            TEXT NOT NULL CHECK (host <> ''),
+            key_fingerprint TEXT NOT NULL DEFAULT '',
+            signature       BLOB NOT NULL DEFAULT x'',
+            at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            PRIMARY KEY (source_hash, author, client, host, key_fingerprint, signature),
             CHECK ((key_fingerprint = '') = (length(signature) = 0)),
             CHECK (key_fingerprint = '' OR length(signature) = 64)
         ) STRICT

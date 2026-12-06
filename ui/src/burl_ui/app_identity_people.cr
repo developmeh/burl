@@ -79,6 +79,9 @@ module Burl
       private def trust_forget! : Nil
         @people_cache = nil
         @alias_ticks_cache = nil
+        # A person raised or lowered changes whose shaders draw, at once
+        # (SHADER-TRUST).
+        redecide_shaders!
       end
 
       # ------------------------------------------------ the verbs

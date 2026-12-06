@@ -70,6 +70,11 @@ module Burl
       # no rows at home.
       notes = fork.db.query_all("SELECT stable_id FROM notes", as: String).to_json
       chosen["guidance_writes"] = {"note_stable_id IN (SELECT value FROM json_each(?))", [notes.as(DB::Any)]}
+      # Who wrote each shader source the fork is given, so a signed sticker
+      # draws there without asking (SHADER-TRUST). `#copy_decoration` copies
+      # every shader home holds, so this picks home's rows for home's
+      # shaders; it runs first, so it cannot ask the fork.
+      chosen["shader_writes"] = {ShaderWrites::HELD, ShaderWrites.held_args(home.db)}
       rows = Import::IdentityRows.new
       chosen.each do |table, (where, args)|
         columns = Migrate.carried_columns(home.db, table)

@@ -49,7 +49,11 @@ module Burl
     # and writes the table in one window): every write here then joins
     # that window, since `WriteTransaction.open` yields a connection
     # straight through. `Attachments` takes the same pair.
-    def initialize(@db : DB::Database | DB::Connection)
+    #
+    # `writer` is who `#create` and `#set_source` record the source as
+    # written by (`ShaderWrites`, SHADER-TRUST): the process's writer unless
+    # a caller names another, as `Guidance` does. Nil records nothing.
+    def initialize(@db : DB::Database | DB::Connection, @writer : Attribution::Writer? = Attribution.process)
     end
 
     # Every shader in the file, by name.
@@ -101,10 +105,12 @@ module Burl
     # methods look like writers.
     def create(name : String, source : String) : Shader
       WriteTransaction.open(@db) do |conn|
-        conn.query_one(<<-SQL, name, source) { |rs| Shader.from_result_set(rs) }
+        shader = conn.query_one(<<-SQL, name, source) { |rs| Shader.from_result_set(rs) }
           INSERT INTO shaders (name, source) VALUES (:name, :source)
           #{RETURNING_SHADER}
           SQL
+        record_writer!(conn, source)
+        shader
       end
     end
 
@@ -135,6 +141,7 @@ module Burl
       WriteTransaction.open(@db) do |conn|
         updated = conn.exec("UPDATE shaders SET source = :source WHERE name = :name", source, name)
         next nil if updated.rows_affected == 0
+        record_writer!(conn, source)
         conn.query_one?("SELECT #{COLUMNS} FROM shaders WHERE name = :name", name) do |rs|
           Shader.from_result_set(rs)
         end
@@ -154,6 +161,13 @@ module Burl
       WriteTransaction.open(@db) do |conn|
         conn.exec("DELETE FROM shaders WHERE name = :name", name).rows_affected > 0
       end
+    end
+
+    # Who wrote `source`, in the save's window, so a refused signature rolls
+    # the save back.
+    private def record_writer!(conn : DB::Connection, source : String) : Nil
+      return unless writer = @writer
+      ShaderWrites.record!(conn, writer, source)
     end
 
     def exists?(name : String) : Bool
