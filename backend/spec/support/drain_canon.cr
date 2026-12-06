@@ -4,7 +4,7 @@
 # Every run mints fresh ids: stable ids, copy ids, import ids, and the
 # hashes over them. So each id, a 32- or 64-digit hex token in any value,
 # is replaced by a label the rows themselves decide, never by its value:
-# colour refinement (Weisfeiler-Lehman). Every id starts with one label;
+# color refinement (Weisfeiler-Lehman). Every id starts with one label;
 # each round, an id's next label is a digest of its label and of every
 # row it appears in, written with the other ids' labels and with its own
 # place in that row. Rounds stop when the partition stops changing, or
@@ -14,7 +14,10 @@
 # ids are symmetric, and no labelling can see the swap.
 #
 # Clock times and the device names are blanked, since the rows give them
-# no structure to label.
+# no structure to label. A clock column is written as `<time>` when it is
+# set and `<null>` when it is not, and never left out (plan 2184
+# CANON-NULLS): whether a remark is retired, a conflict answered or a drain
+# finished is the column being set at all.
 module DrainCanon
   ROUNDS = 6
 
@@ -28,15 +31,18 @@ module DrainCanon
   # ids in the order they appear.
   record Row, table : String, parts : Array(String), ids : Array(String)
 
-  # Every row of every table of `db`, clock columns left out.
+  # Every row of every table of `db`, each clock column as `<time>` or
+  # `<null>`.
   def self.rows(db : Burl::Database, prefix : String = "") : Array(Row)
     out = [] of Row
     db.db.query_all("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
       as: String).each do |table|
       columns = db.db.query_all("SELECT name FROM pragma_table_info(?) ORDER BY cid", table, as: String)
-        .reject(&.matches?(CLOCK_COLUMN))
       next if columns.empty?
-      db.db.query("SELECT #{columns.map { |c| %("#{c}") }.join(", ")} FROM \"#{table}\"") do |rs|
+      selected = columns.map do |c|
+        c.matches?(CLOCK_COLUMN) ? %(CASE WHEN "#{c}" IS NULL THEN '<null>' ELSE '<time>' END) : %("#{c}")
+      end
+      db.db.query("SELECT #{selected.join(", ")} FROM \"#{table}\"") do |rs|
         rs.each do
           text = columns.map { (v = rs.read).is_a?(Bytes) ? v.hexstring : v.to_s }.join("|")
           out << row("#{prefix}#{table}", text)
