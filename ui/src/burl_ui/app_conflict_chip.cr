@@ -75,7 +75,8 @@ module Burl
         if ref && @references.includes?(ref)
           ref.refresh!(@db.db)
         else
-          query = Burl::Search::Query.new(kinds: [Burl::Search::Kind::Conflicts])
+          # With archived notes: the chip counts their lines too (CONFLICTLIST).
+          query = Burl::Search::Query.conflicts_view
           ref = VirtualNote::Reference.open(VirtualNote::SearchSource.new(query), @db.db)
           @references << ref
           @conflicts_view = ref

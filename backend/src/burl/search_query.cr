@@ -998,6 +998,16 @@ module Burl
         @kinds == [Kind::Conflicts] && @text.blank? && terms.empty?
       end
 
+      # The query the footer's conflict chip opens (plan 2052 CONFLICTLIST).
+      # It asks for archived notes too, because the chip counts every
+      # unanswered line wherever it is: Paul's three were all on an
+      # archived note, and a search that leaves archived notes out listed
+      # none of them under a chip reading "3 conflicts". They come after
+      # the live ones, in the archived band.
+      def self.conflicts_view : Query
+        new(kinds: [Kind::Conflicts], include_archived: true)
+      end
+
       # Is there a text predicate at all, or is this chips-only?
       def text? : Bool
         !@text.blank?

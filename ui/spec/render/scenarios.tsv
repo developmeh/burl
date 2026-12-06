@@ -9259,6 +9259,12 @@ conflicts-view-click	expand-all,edit-body,select-all,clipboard:base line,paste,e
 # A press on the hit's words still opens the note (the 2026-09-10 rule),
 # at the line, with the card unfolded there.
 conflicts-view-row-opens	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,escape,down,down,open-conflicts,frame:2,click:600:127	4	1280x800
+# Plan 2052 CONFLICTLIST (Paul, 2026-12-05: "the search doesn't list those conflicts using
+# the chip"). The conflicted note is archived after the conflict queued, as
+# note 1814 was in his file. The chip still counts its line, and the view
+# it opens lists it under the archived band, with the header saying the
+# same number. Before the fix the view drew its empty state here.
+conflicts-view-archived	expand-all,edit-body,select-all,clipboard:base line,paste,escape,edit-body,select-all,clipboard:mine at the desk,paste,remote-write:0:theirs on the train,escape,archive,archive,open-conflicts
 
 # Plan 2052 S6, item 9's B for questions: a question hit's mark unfolds its
 # options in the results, and a press on one answers it. "Ship it?" is in

@@ -113,3 +113,54 @@ describe "the Conflicts view's document" do
     end
   end
 end
+
+# Plan 2052 CONFLICTLIST (Paul, 2026-12-05: "the search doesn't list those
+# conflicts using the chip"). The chip counts every unanswered line, and
+# all three in Paul's file were on an archived note, which a search leaves
+# out unless it asks. The view the chip opens lists them after the live
+# ones, in the archived band, and its header counts what the chip counts.
+describe "the Conflicts view the chip opens" do
+  it "lists a conflict on an archived note, and its header matches the chip" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      live = notes.create(nil, "Live", body: "one\ntwo").id
+      settled = notes.create(nil, "Settled", body: "three\nfour").id
+      collide_at!(notes, live, 0, "one, mine", "one, theirs")
+      collide_at!(notes, settled, 1, "four, mine", "four, theirs")
+      # The archived note's conflict is the newer one, so newest first
+      # alone would put it ahead of the live note.
+      db.db.exec("UPDATE write_conflicts SET created_at = '2026-11-24T10:00:00.000Z'")
+      db.db.exec("UPDATE write_conflicts SET created_at = '2026-12-01T10:00:00.000Z' WHERE block_stable_id = ?",
+        notes.blocks.of(settled)[1].stable_id)
+      Burl::Archive.archive!(notes, settled)
+      Burl::WriteConflicts.pending_count(db).should eq(2)
+
+      document = Search.run(notes, Q.conflicts_view)
+      document.sections.map(&.note_id).should eq([live, settled])
+      document.sections.map(&.archived).should eq([false, true])
+      document.archived_band?.should be_true
+      document.header.should eq("2 lines in 2 notes - newest first")
+    end
+  end
+
+  it "lists an archived note's conflict when it is the only one, rather than the empty state" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      settled = notes.create(nil, "Settled", body: "three\nfour").id
+      collide_at!(notes, settled, 0, "three, mine", "three, theirs")
+      Burl::Archive.archive!(notes, settled)
+      document = Search.run(notes, Q.conflicts_view)
+      document.sections.map(&.note_id).should eq([settled])
+      document.header.should eq("1 line in 1 note - newest first")
+      document.empty_text.should be_nil
+    end
+  end
+
+  it "is still the Conflicts view: its own header and empty state" do
+    Q.conflicts_view.conflicts_only?.should be_true
+    with_test_db do |db|
+      document = Search.run(Burl::Notes.new(db.db), Q.conflicts_view)
+      document.empty_text.should eq(Burl::Search::Document::CONFLICTS_EMPTY)
+    end
+  end
+end
