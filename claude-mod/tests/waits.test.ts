@@ -143,14 +143,29 @@ describe('wait_on links', () => {
     expect(parseLink('burl://note/1135')).toEqual({ noteId: 1135, stableId: null })
   })
 
-  test('a note named by its stable id is refused, naming the numeric form', () => {
-    const parsed = parseLink('burl://note/01a1aafdbc857572853b65113916d887#01a1ab018ca5782a819dc99bed915afb')
-
-    expect('refusal' in parsed && parsed.refusal).toContain('burl://note/<note_id>#<stable_id>')
+  // Plan 2270, SEAT-WAITS: the form burl_question_ask and burl_note_read give.
+  test('a question and a whole note named by the note stable id', () => {
+    expect(parseLink('burl://note/01a1aafdbc857572853b65113916d887#01a1ab018ca5782a819dc99bed915afb')).toEqual({
+      noteStableId: '01a1aafdbc857572853b65113916d887',
+      stableId: '01a1ab018ca5782a819dc99bed915afb',
+    })
+    expect(parseLink('burl://note/01a1aafdbc857572853b65113916d887')).toEqual({
+      noteStableId: '01a1aafdbc857572853b65113916d887',
+      stableId: null,
+    })
   })
 
-  test('a line number, a path or another scheme is refused', () => {
-    for (const link of ['burl://note/1135#L4', 'burl://note/1135/line/4', 'https://example.com', 'burl://note/0']) {
+  test('a line number, a path or another scheme is refused, by number or by stable id', () => {
+    for (const link of [
+      'burl://note/1135#L4',
+      'burl://note/1135/line/4',
+      'https://example.com',
+      'burl://note/0',
+      'burl://note/01a1aafdbc857572853b65113916d887#L4',
+      'burl://note/01a1aafdbc857572853b65113916d887/line/4',
+      'burl://note/01A1AAFDBC857572853B65113916D887',
+      'burl://note/01a1aafdbc857572853b65113916d88',
+    ]) {
       expect('refusal' in parseLink(link)).toBe(true)
     }
   })

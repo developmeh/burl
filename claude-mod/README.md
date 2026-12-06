@@ -185,7 +185,10 @@ hands back:
     wait_on {"question": "burl://note/1135#01a1aaf232787e6b8d517a3169f2932a"}
 
 A link to a whole note, `burl://note/1135`, waits on every question in it
-that is unanswered at that moment. A wait on something that is not a burl
+that is unanswered at that moment. The note can also be named by its
+stable id, as in the `link` that `burl_question_ask` and `burl_note_read`
+give: `burl://note/01a24b663fca747483efeb590c9c0c1c`, with or without
+`#` and the question's id. A wait on something that is not a burl
 question takes a few words instead:
 
     wait_on {"reason": "the release sign-off"}
@@ -197,7 +200,8 @@ closed as stale, or its note is deleted, at the end of the session's next
 turn.
 
 **`wait_off`** removes a wait by the id `wait_on` answered with
-(`wait_off {"wait": "w3"}`), by a question's link, or `"all"`. Waits last
+(`wait_off {"wait": "w3"}`), by a question's link, or `"all"`, which also
+answers plainly when nothing is waiting. Waits last
 as long as the session: a `/clear` or a restart drops them, as it drops
 the binding.
 

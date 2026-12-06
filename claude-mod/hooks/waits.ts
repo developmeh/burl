@@ -21,11 +21,17 @@ export const NO_WAITS: Waits = { waits: [], nextId: 1 }
 
 export const linkOf = (wait: QuestionWait) => `burl://note/${wait.noteId}#${wait.stableId}`
 
-// A question link as wait_on takes it: `burl://note/<id>` or
-// `burl://note/<id>#<heading id>`, the note by its number. A note named by
-// its 32-character stable id is refused rather than looked up, because
-// burl_question_answers takes the number (burl-coordinator, 2026-11-05).
-export type ParsedLink = { noteId: number; stableId: string | null } | { refusal: string }
+// A question link as wait_on takes it: `burl://note/<note>` or
+// `burl://note/<note>#<heading id>`, the note by its number or by its
+// 32-character stable id. The stable-id form is the one burl_question_ask
+// and burl_note_read give as `link`, so it is the one agents copy (plan 2270,
+// SEAT-WAITS: 44 refusals in 34 sessions when it was refused). It comes back
+// as `noteStableId`, for the caller to look the number up from burl, since
+// burl_question_answers takes the number.
+export type ParsedLink =
+  | { noteId: number; stableId: string | null }
+  | { noteStableId: string; stableId: string | null }
+  | { refusal: string }
 
 const HEX32 = /^[0-9a-f]{32}$/
 const SAFE = String(Number.MAX_SAFE_INTEGER)
@@ -34,13 +40,10 @@ export function parseLink(link: string): ParsedLink {
   const match = /^burl:\/\/note\/([^#/]+)(?:#(.*))?$/.exec(link)
   if (match === null) return { refusal: `${JSON.stringify(link)} is not a burl://note/ link.` }
   const [, note, line] = match
-  if (HEX32.test(note ?? '')) {
-    return {
-      refusal:
-        'That link names its note by stable id. wait_on takes the note number: ' +
-        'burl://note/<note_id>#<stable_id>, from burl_question_ask\'s ask.note_id and ask.stable_id.',
-    }
+  if (line !== undefined && !HEX32.test(line)) {
+    return { refusal: `${JSON.stringify(link)} names a line that is not a question's heading id.` }
   }
+  if (HEX32.test(note ?? '')) return { noteStableId: note as string, stableId: line ?? null }
   if (!/^\d+$/.test(note ?? '') || Number(note) <= 0) {
     return { refusal: `${JSON.stringify(link)} does not name a note by its number.` }
   }
@@ -50,9 +53,6 @@ export function parseLink(link: string): ParsedLink {
   const digits = (note ?? '').replace(/^0+/, '')
   if (digits.length > SAFE.length || (digits.length === SAFE.length && digits > SAFE)) {
     return { refusal: `${JSON.stringify(link)} names a note number too large to be one.` }
-  }
-  if (line !== undefined && !HEX32.test(line)) {
-    return { refusal: `${JSON.stringify(link)} names a line that is not a question's heading id.` }
   }
 
   return { noteId: Number(note), stableId: line ?? null }

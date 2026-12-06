@@ -56,15 +56,19 @@ export async function registerWaitTools($: EngineInterface) {
     name: WAIT_ON,
     description:
       'Says this lane is waiting on someone (BURL_OWNER, or the person using this session), so its status line, band, /burl-work and the fleet board show it. ' +
-      'question: a burl question as burl://note/<note_id>#<stable_id> (burl_question_ask\'s ask.note_id and ' +
-      'ask.stable_id), or burl://note/<note_id> for every question in that note still open now. ' +
+      'question: a burl question as burl://note/<note>#<heading stable_id> (burl_question_ask\'s ask.stable_id), ' +
+      'or burl://note/<note> for every question in that note still open now. <note> is the note\'s number ' +
+      '(ask.note_id) or its stable id, as in the `link` burl_question_ask and burl_note_read give. ' +
       `An answered question, one closed as stale, or one whose note is deleted, drops by itself; it is read from ${server}. ` +
       'reason: free text instead, such as "your Mac upload"; it stays until wait_off removes it. ' +
       'Waits last until a /clear or a restart: list them in your handoff. Needs a todo note bound with bind_todo.',
     inputSchema: {
       type: 'object',
       properties: {
-        question: { type: 'string', description: 'burl://note/<note_id>#<stable_id>, or burl://note/<note_id>' },
+        question: {
+          type: 'string',
+          description: 'burl://note/<note>#<heading stable_id>, or burl://note/<note>; <note> is a number or a stable id',
+        },
         reason: { type: 'string', description: 'What else the lane waits for, in a few words' },
       },
     },
@@ -112,6 +116,35 @@ export async function readAnswer($: EngineInterface, noteId: number): Promise<No
   return got.kind === 'list' ? got.list : got.kind === 'gone' || got.kind === 'archived' ? 'gone' : null
 }
 
+// A note named by its stable id, looked up as its number, which
+// burl_question_answers takes (plan 2270, SEAT-WAITS). No burl tool takes a
+// note's stable id for its number, so two reads find it: a search under that
+// note for any question heading, whose first hit is the note or one below it,
+// then that hit's ancestors, which carry each note's stable id. A note with no
+// question under it has nothing to wait on, so its number is not needed.
+// `missing` when burl says no note has that stable id. Only inside the gate.
+type Resolved = { noteId: number } | { kind: 'missing' | 'none' | 'failed' } | { kind: 'unreachable'; text: string }
+
+async function noteNumberOf($: EngineInterface, noteStableId: string): Promise<Resolved> {
+  const failed = (answer: { text: string; isUnreachable?: boolean }): Resolved =>
+    answer.isUnreachable ? { kind: 'unreachable', text: answer.text } : { kind: 'failed' }
+  const search = await callBurl($, 'burl_search_query', {
+    in: [`+${noteStableId}`],
+    group: [{ join: 'any', terms: ['?open', '?done', '?stale'] }],
+    limit: 1,
+  })
+  if (!search.ok) return failed(search)
+  const found = search.json as { notes?: { notes?: { id?: unknown }[] }; skipped?: { stable_id?: unknown; reason?: unknown }[] }
+  if ((found.skipped ?? []).some(skip => skip.stable_id === noteStableId && skip.reason === 'missing')) return { kind: 'missing' }
+  const hit = found.notes?.notes?.[0]?.id
+  if (typeof hit !== 'number') return { kind: 'none' }
+  const path = await callBurl($, 'burl_ancestors', { id: hit })
+  if (!path.ok) return failed(path)
+  const own = (path.json as { notes?: { id?: unknown; stable_id?: unknown }[] }).notes?.find(note => note.stable_id === noteStableId)
+
+  return typeof own?.id === 'number' ? { noteId: own.id } : { kind: 'failed' }
+}
+
 // The waits wait_on's answer lists, each with its id.
 function said(waits: readonly Wait[], owner: string): string {
   if (waits.length === 0) return 'Nothing is waiting now.'
@@ -148,26 +181,38 @@ export async function waitOn(
   const server = await serverOf($)
   const started = await $.clock.now()
   const late = `${server} did not answer within ${WAIT_MS / 1000} s. Nothing is waiting; try again shortly.`
-  const reading = gate.run(started, () => readNote($, parsed.noteId))
+  // A note named by its stable id is looked up first, inside the same gate and
+  // the same wait as the read.
+  const reading = gate.run(started, async (): Promise<{ noteId: number; got: NoteRead } | { noteId: null; got: Exclude<Resolved, { noteId: number }> }> => {
+    if ('noteId' in parsed) return { noteId: parsed.noteId, got: await readNote($, parsed.noteId) }
+    const resolved = await noteNumberOf($, parsed.noteStableId)
+    if (!('noteId' in resolved)) return { noteId: null, got: resolved }
+    return { noteId: resolved.noteId, got: await readNote($, resolved.noteId) }
+  })
   const answer = await Promise.race([reading, $.clock.sleep(WAIT_MS).then(() => 'late' as const)])
   if (answer === 'late') return { deny: late }
   if ('busy' in answer) {
     return { deny: `${server} is still answering an earlier call from this mod since ${formatClock(answer.busy)}. Nothing is waiting; try again shortly.` }
   }
-  const got = answer.value
+  const { noteId, got } = answer.value
   if (got.kind === 'unreachable') {
     return { deny: `${server} could not be reached (${got.text}). Nothing is waiting; try again once it is connected.` }
   }
-  if (got.kind === 'archived') return { deny: `Note ${parsed.noteId} has no question that can still be answered; nothing is waiting.` }
-  if (got.kind !== 'list') return { deny: `Note ${parsed.noteId} has no question that link names; nothing is waiting.` }
+  if (noteId === null) {
+    if (got.kind === 'missing') return { deny: 'No note has that stable id; nothing is waiting.' }
+    if (got.kind === 'none') return { deny: 'That note has no question that can still be answered; nothing is waiting.' }
+    return { deny: 'That note has no question that link names; nothing is waiting.' }
+  }
+  if (got.kind === 'archived') return { deny: `Note ${noteId} has no question that can still be answered; nothing is waiting.` }
+  if (got.kind !== 'list') return { deny: `Note ${noteId} has no question that link names; nothing is waiting.` }
   const list = got.list
   const bound = new Set((await currentWaits($)).flatMap(wait => (wait.kind === 'question' ? [wait.stableId] : [])))
   const named = list.questions.filter(q => q.stable_id && (parsed.stableId === null || q.stable_id === parsed.stableId))
-  if (named.length === 0) return { deny: `Note ${parsed.noteId} has no question that link names; nothing is waiting.` }
+  if (named.length === 0) return { deny: `Note ${noteId} has no question that link names; nothing is waiting.` }
   const open = named.filter(q => !closed(q))
   if (open.length === 0) {
     if (parsed.stableId === null) {
-      return { deny: `Every question in note ${parsed.noteId} is answered or closed as stale; nothing is waiting.` }
+      return { deny: `Every question in note ${noteId} is answered or closed as stale; nothing is waiting.` }
     }
     return {
       deny: named.some(q => q.state === 'stale')
@@ -185,7 +230,7 @@ export async function waitOn(
         (q, at): QuestionWait => ({
           kind: 'question',
           id: `w${nextId + at}`,
-          noteId: parsed.noteId,
+          noteId,
           stableId: q.stable_id as string,
           title: q.title,
           noteTitle: list.title,
@@ -201,20 +246,45 @@ export async function waitOn(
 }
 
 // Removes the waits wait_off names: an id, a link (a note's link removes
-// every question of that note), or all of them.
+// every question of that note), or all of them. "all" with nothing waiting
+// is not a refusal: there is nothing left to remove either way (plan 2270,
+// SEAT-WAITS: 12 calls in 10 sessions were refused with `No wait is named
+// "all"`). A link whose note is named by its stable id matches a question
+// by its heading id, which no other note's heading has; a whole note named
+// that way is looked up as its number from burl, as wait_on does.
 export async function waitOff($: EngineInterface, args: { wait?: unknown }, afterChange: () => Promise<void>): Promise<Change> {
   const name = typeof args.wait === 'string' ? args.wait.trim() : ''
   const { waits } = await read($, waitsAtom)
   let keep: (wait: Wait) => boolean
   if (name === 'all') {
+    if (waits.length === 0) return { result: `Removed 0. ${said(waits, await waitOwnerOf($))}` }
     keep = () => false
   } else if (/^w\d+$/.test(name)) {
     keep = wait => wait.id !== name
   } else {
     const parsed = parseLink(name)
     if ('refusal' in parsed) return { deny: `wait takes a w<n> id, a question link or "all", not ${JSON.stringify(args.wait)}. Nothing removed.` }
+    let noteId: number | null = 'noteId' in parsed ? parsed.noteId : null
+    if ('noteStableId' in parsed && parsed.stableId === null) {
+      const server = await serverOf($)
+      const started = await $.clock.now()
+      const looking = gate.run(started, () => noteNumberOf($, parsed.noteStableId))
+      const answer = await Promise.race([looking, $.clock.sleep(WAIT_MS).then(() => 'late' as const)])
+      if (answer === 'late') return { deny: `${server} did not answer within ${WAIT_MS / 1000} s. Nothing removed; try again shortly.` }
+      if ('busy' in answer) {
+        return { deny: `${server} is still answering an earlier call from this mod since ${formatClock(answer.busy)}. Nothing removed; try again shortly.` }
+      }
+      const got = answer.value
+      if (!('noteId' in got)) {
+        if (got.kind === 'unreachable') return { deny: `${server} could not be reached (${got.text}). Nothing removed; try again once it is connected.` }
+        return { deny: `No wait is named ${JSON.stringify(name)}. ${said(waits, await waitOwnerOf($))}` }
+      }
+      noteId = got.noteId
+    }
     keep = wait =>
-      wait.kind !== 'question' || wait.noteId !== parsed.noteId || (parsed.stableId !== null && wait.stableId !== parsed.stableId)
+      wait.kind !== 'question' ||
+      (noteId !== null && wait.noteId !== noteId) ||
+      (parsed.stableId !== null && wait.stableId !== parsed.stableId)
   }
   const left = waits.filter(keep)
   if (left.length === waits.length) return { deny: `No wait is named ${JSON.stringify(name)}. ${said(waits, await waitOwnerOf($))}` }

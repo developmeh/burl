@@ -14,9 +14,19 @@ const FLEET_ENV = { BURL_MCP_SERVER: 'burl-burl', BURL_OWNER: 'Paul' }
 const PID = 4242
 const SEATS = `${HOME}/.claude/burl-mod/seats`
 const Q = (n: number) => `${String(n).padStart(2, '0')}a1aaf232787e6b8d517a3169f2932a`.slice(0, 32)
+// A note's own stable id, as burl_note_read's `link` names it.
+const SID = (n: number) => `${String(n).padStart(4, '0')}b1aaf232787e6b8d517a3169f2932a`.slice(0, 32)
 
 type Question = { stable_id: string; title: string; answered: boolean; state?: string }
-type Burl = { questions: Record<number, { title: string; questions: Question[] }>; gone: Set<number>; archived: Set<number> }
+// `parents` puts a note under another, so a search under the parent finds the
+// child first; `empty` notes exist and hold no question.
+type Burl = {
+  questions: Record<number, { title: string; questions: Question[] }>
+  gone: Set<number>
+  archived: Set<number>
+  parents?: Record<number, number>
+  empty?: Set<number>
+}
 
 // burl-mcp as the lane's mod sees it: note 50 is its todo note (two open
 // lines, one done), and `questions` the markdown notes it can wait on. A
@@ -51,7 +61,28 @@ function stubBurl(on: On, burl: Burl) {
       return answer({ note_id: id, title: note.title, questions: note.questions })
     }
     if (e.tool === 'burl_tree') return answer({ count: 1, notes: [{ id, title: 'TODO lane-scratch (2026-11-05)', format: 'todotxt' }] })
+    if (e.tool === 'burl_ancestors' && burl.questions[id] !== undefined) {
+      const path = [id]
+      while (burl.parents?.[path[0]!] !== undefined) path.unshift(burl.parents[path[0]!]!)
+      return answer({ notes: [{ id: 836, title: 'PLAN -- a burl mod', stable_id: SID(836) }, ...path.map(at => ({ id: at, title: burl.questions[at]!.title, stable_id: SID(at) }))] })
+    }
     if (e.tool === 'burl_ancestors') return answer({ notes: [{ id: 836, title: 'PLAN -- a burl mod' }, { id, title: 'TODO lane-scratch (2026-11-05)' }] })
+    // A search under one note for question headings, as the mod's lookup of
+    // a note's number by its stable id asks it: the note's children first,
+    // then the note, each only while it holds a question and is not archived
+    // or deleted. A stable id no note has is skipped as missing, as burl does.
+    if (e.tool === 'burl_search_query') {
+      const sid = String((e.args.in as string[])[0]).slice(1)
+      const known = [...Object.keys(burl.questions).map(Number), ...(burl.empty ?? [])]
+      const root = known.find(at => SID(at) === sid)
+      if (root === undefined) return answer({ notes: { count: 0, notes: [] }, skipped: [{ stable_id: sid, exclude: false, reason: 'missing' }] })
+      const under = (at: number): number[] => [
+        ...Object.entries(burl.parents ?? {}).filter(([, parent]) => parent === at).flatMap(([child]) => under(Number(child))),
+        at,
+      ]
+      const hits = under(root).filter(at => burl.questions[at] !== undefined && !burl.gone.has(at) && !burl.archived.has(at))
+      return answer({ notes: { count: hits.length, notes: hits.slice(0, Number(e.args.limit ?? 25)).map(at => ({ id: at })) }, skipped: [] })
+    }
 
     return answer({ open: { count: 2, tasks: [{ text: 'Line two', line: 1 }] }, done: { count: 1, tasks: [] } })
   })
@@ -202,14 +233,82 @@ test('a free-text reason binds and counts', async ($, on) => {
   expect(engine.last()).toBe('lane-scratch 1/3 0s | waiting on Paul (1)')
 })
 
-test('a note named by its stable id is refused with the numeric form, and burl is not asked', async ($, on) => {
-  const { burl, engine } = await bound($, on)
+// Plan 2270, SEAT-WAITS: the stable-id link, as burl_question_ask and
+// burl_note_read give it, binds what the numeric link binds.
+test('a question link that names its note by stable id binds it, under the note number', async ($, on) => {
+  const { engine } = await bound($, on)
+
+  const answer = await waitOn($, { question: `burl://note/${SID(1135)}#${Q(1)}` })
+
+  expect(answer.deny).toBeUndefined()
+  expect(String(answer.result)).toBe('Waiting on Paul (1): w1 Item 9b: with tracking off, what happens?')
+  expect(engine.seat().waits).toEqual([
+    { kind: 'question', id: 'w1', noteId: 1135, stableId: Q(1), title: 'Item 9b: with tracking off, what happens?', noteTitle: REVIEW },
+  ])
+})
+
+test('a whole note named by stable id binds its open questions, and not a question of a note below it', async ($, on) => {
+  const { engine, notes } = await bound($, on)
+  // A note below 1142 with a question of its own, which a search under 1142
+  // finds first: the number is still 1142's.
+  notes.questions[1143] = { title: 'REVIEW 2026-11-06 -- below', questions: [{ stable_id: Q(5), title: 'Item 1: below', answered: false }] }
+  notes.parents = { 1143: 1142 }
+
+  await waitOn($, { question: `burl://note/${SID(1135)}` })
+  await waitOn($, { question: `burl://note/${SID(1142)}` })
+
+  expect(engine.seat().waits.map((wait: { id: string; noteId: number; stableId: string }) => [wait.id, wait.noteId, wait.stableId])).toEqual([
+    ['w1', 1135, Q(1)],
+    ['w2', 1135, Q(3)],
+    ['w3', 1142, Q(4)],
+  ])
+})
+
+test('a stable id no note has, and a note with no question, are refused, and nothing waits', async ($, on) => {
+  const { engine, notes } = await bound($, on)
+  notes.empty = new Set([1144])
+
+  const missing = await waitOn($, { question: `burl://note/${SID(9999)}#${Q(1)}` })
+  const empty = await waitOn($, { question: `burl://note/${SID(1144)}` })
+  const answered = await waitOn($, { question: `burl://note/${SID(1135)}#${Q(2)}` })
+
+  expect(missing.deny).toBe('No note has that stable id; nothing is waiting.')
+  expect(empty.deny).toBe('That note has no question that can still be answered; nothing is waiting.')
+  expect(answered.deny).toBe('That question is answered already; nothing is waiting.')
+  expect(engine.seat()?.waits ?? []).toEqual([])
+  expect(engine.last()).toBe('lane-scratch 1/3 0s')
+})
+
+test('a stable-id link whose line is not a heading id is refused, and burl is not asked', async ($, on) => {
+  const { burl } = await bound($, on)
   const before = burl.sent.length
 
-  const refused = await waitOn($, { question: `burl://note/01a1aafdbc857572853b65113916d887#${Q(1)}` })
+  const refused = await waitOn($, { question: `burl://note/${SID(1135)}#L4` })
 
-  expect(refused.deny).toContain('burl://note/<note_id>#<stable_id>')
+  expect(refused.deny).toContain('names a line that is not a question\'s heading id')
   expect(burl.sent.length).toBe(before)
+})
+
+test('wait_off takes the stable-id links too: one question by its heading, a whole note by its number', async ($, on) => {
+  const { engine } = await bound($, on)
+  await waitOn($, { question: 'burl://note/1135' })
+  await waitOn($, { question: 'burl://note/1142' })
+
+  const one = await waitOff($, `burl://note/${SID(1135)}#${Q(1)}`)
+  expect(String(one.result)).toContain('Removed 1.')
+  expect(engine.seat().waits.map((wait: { id: string }) => wait.id)).toEqual(['w2', 'w3'])
+  const note = await waitOff($, `burl://note/${SID(1135)}`)
+
+  expect(String(note.result)).toBe('Removed 1. Waiting on Paul (1): w3 Item 3: where does the list live?')
+})
+
+test('wait_off "all" with nothing waiting says so, and is not refused', async ($, on) => {
+  const { engine } = await bound($, on)
+
+  const all = await waitOff($, 'all')
+
+  expect(all.deny).toBeUndefined()
+  expect(String(all.result)).toBe('Removed 0. Nothing is waiting now.')
   expect(engine.last()).toBe('lane-scratch 1/3 0s')
 })
 
