@@ -176,6 +176,12 @@ Ten statements moved onto them, from `fork.cr`, `sync_exchange.cr`, `import.cr`,
 
 The identity kind's join in `Attribution.line_author` still names `merge_conflicts`, and `spec/conflicts_by_verbs_spec.cr` holds it as its only exception.
 
+### Fourth kind: shortcuts (RECORDS-4)
+
+A shortcut is an attachment that is a path on one machine. Its table already belonged to `Attachments`. The methods the other code needed are in `attachment_shortcuts.cr`: `shortcut_rows`, `shortcut_at`, `shortcut_named`, `shortcut_count`, `insert_shortcut!`, `drop_shortcut!` and `drop_all_shortcuts!`. Twelve statements moved onto them, from `import_attachments.cr`, `import_objects.cr`, `sync_tree.cr`, `checkout.cr` and `strip.cr`. One of them is a `DELETE` that `SyncTree.fill!` built from a list of table names.
+
+Two statements stay. Both are in `import_attachments.cr`, and each reads every attachment layout in one UNION (`sqlar`, `note_files` with `files`, and `shortcuts`). They move with the attachments kind, and `spec/shortcuts_by_verbs_spec.cr` holds them until then.
+
 ## Out of scope
 
 - What the stable core contains, and whether it is stored in the `.burl` alongside today's tables or in tables of its own. STORE-MEASURE proposes objects, roots and the write log, under a `core_version`. That is a proposal, not a decision.

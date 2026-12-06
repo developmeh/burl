@@ -215,8 +215,7 @@ module Burl
       end
 
       def copy_shortcut(conn : DB::Connection, note_id : Int64, origin : String?, t : AttachmentRow) : Nil
-        conn.exec "INSERT INTO shortcuts (note_id, filename, external_path, origin) VALUES (?, ?, ?, ?)",
-          note_id, t.filename, t.external_path, origin
+        Attachments.insert_shortcut!(conn, note_id, t.filename, t.external_path, origin)
       end
 
       # An absent handle arrives as one: the row and no chunks, for a

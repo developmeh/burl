@@ -134,11 +134,7 @@ module Burl
     end
 
     private def self.shortcut_rows(db : Database) : Array(ShortcutRow)
-      db.db.query_all(<<-SQL, as: {String, String, String, String?})
-        SELECT n.stable_id, s.filename, s.external_path, s.origin
-        FROM shortcuts s JOIN notes n ON n.id = s.note_id ORDER BY s.id
-        SQL
-        .map { |(sid, filename, path, origin)| ShortcutRow.new(sid, filename, path, origin) }
+      Attachments.shortcut_rows(db.db).map { |(sid, filename, path, origin)| ShortcutRow.new(sid, filename, path, origin) }
     end
 
     private def self.copy_rows(db : Database) : Array(CopyRow)
@@ -259,7 +255,8 @@ module Burl
       WriteTransaction.open(dest.db) do |conn|
         merkle = Merkle.new(conn)
         merkle.drop_roots_except!
-        {"published_copies", "sync_peer_roots", "sync_peers", "shortcuts"}.each { |t| conn.exec "DELETE FROM #{t}" }
+        {"published_copies", "sync_peer_roots", "sync_peers"}.each { |t| conn.exec "DELETE FROM #{t}" }
+        Attachments.drop_all_shortcuts!(conn)
         # In the order home walked them: a list delta's base and an
         # object's children always come earlier, or are in the snapshot.
         tree.objects.each do |object|
@@ -290,11 +287,10 @@ module Burl
     # inside the checkout, before the rebuilt tree is hashed, since a
     # note's hash covers its shortcuts' filenames.
     private def self.place_shortcuts!(conn : DB::Connection, shortcuts : Array(ShortcutRow)) : Nil
-      conn.exec "DELETE FROM shortcuts"
+      Attachments.drop_all_shortcuts!(conn)
       shortcuts.each do |s|
         id = conn.query_one?("SELECT id FROM notes WHERE stable_id = ?", s.stable_id, as: Int64) || next
-        conn.exec "INSERT INTO shortcuts (note_id, filename, external_path, origin) VALUES (?, ?, ?, ?)", # rule:shortcuts
-          id, s.filename, s.external_path, s.origin
+        Attachments.insert_shortcut!(conn, id, s.filename, s.external_path, s.origin) # rule:shortcuts
       end
     end
 

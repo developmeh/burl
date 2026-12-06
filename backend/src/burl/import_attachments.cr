@@ -390,9 +390,8 @@ module Burl
       end
 
       def copy_shortcut(conn : DB::Connection, note_id : Int64, origin : String?, t : AttachmentRow) : Nil
-        row = stored_row("SELECT filename, external_path FROM shortcuts WHERE id = ?", t.key.to_i64)
-        conn.exec "INSERT INTO shortcuts (note_id, filename, external_path, origin) VALUES (?, ?, ?, ?)",
-          args: [note_id.as(DB::Any)] + row + [origin.as(DB::Any)]
+        filename, path = Attachments.shortcut_at(@theirs.db, t.key.to_i64)
+        Attachments.insert_shortcut!(conn, note_id, filename, path, origin)
       end
 
       def copy_file(conn : DB::Connection, t : AttachmentRow) : Int64
@@ -645,7 +644,7 @@ module Burl
           @conn.exec "DELETE FROM note_files WHERE note_id = :n AND file_id = :f AND role = :r",
             note_id, m.key.to_i64, m.role
         in .shortcut?
-          @conn.exec "DELETE FROM shortcuts WHERE id = :id", m.key.to_i64
+          Attachments.drop_shortcut!(@conn, m.key.to_i64)
         end
         @attachment_count += 1 if counted
       end

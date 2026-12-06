@@ -146,7 +146,7 @@ module Burl
 
     # How many shortcuts a database holds: a path each, on this machine.
     def self.shortcut_count(db : DB::Database | DB::Connection) : Int32
-      db.scalar("SELECT count(*) FROM shortcuts").as(Int64).to_i32
+      Attachments.shortcut_count(db)
     end
 
     # Strips `path` in place and says what it did.

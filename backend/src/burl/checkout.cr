@@ -566,8 +566,7 @@ module Burl
       end
       wanted_shortcuts.each do |filename|
         next if have_shortcuts.includes?(filename)
-        row = conn.query_one?("SELECT external_path, origin FROM shortcuts WHERE filename = ? LIMIT 1",
-          filename, as: {String, String?})
+        row = Attachments.shortcut_named(conn, filename)
         if row
           add_shortcuts << {filename, row[0], row[1]}
         else
@@ -583,11 +582,10 @@ module Burl
       plans.each do |plan|
         plan.drop_sqlar.each { |name| conn.exec "DELETE FROM sqlar WHERE name = ?", name }
         plan.drop_files.each { |fid| conn.exec "DELETE FROM note_files WHERE note_id = ? AND file_id = ?", plan.id, fid }
-        plan.drop_shortcuts.each { |sid| conn.exec "DELETE FROM shortcuts WHERE id = ?", sid }
+        plan.drop_shortcuts.each { |sid| Attachments.drop_shortcut!(conn, sid) }
         plan.add.each { |(filename, mime, bytes)| attachments.insert_unhashed(conn, plan.id, filename, bytes, mime) }
         plan.add_shortcuts.each do |(filename, path, origin)|
-          conn.exec "INSERT INTO shortcuts (note_id, filename, external_path, origin) VALUES (?, ?, ?, ?)",
-            plan.id, filename, path, origin
+          Attachments.insert_shortcut!(conn, plan.id, filename, path, origin)
         end
       end
     end
