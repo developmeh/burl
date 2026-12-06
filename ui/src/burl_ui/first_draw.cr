@@ -36,11 +36,6 @@ module Burl
         @pending = [] of Mark
       end
 
-      # Whether a mark is waiting to be cleared this frame.
-      def pending? : Bool
-        !@pending.empty?
-      end
-
       # Called as a shader's program is handed to a draw. Writes the mark
       # unless this source has finished a frame here before, or is
       # already marked this frame. Written through and synced, so it is on

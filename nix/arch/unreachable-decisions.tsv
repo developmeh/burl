@@ -48,14 +48,14 @@
 # the measurement -- unreachable to the binaries and to the specs, and
 # the type-check confirms it.
 #
-# 2026-10-17 (burl-p8, at burl-fb's request, plan 411 BUG ONLINK): four
+# 2026-10-17 (burl-p8, at burl-fb's request, plan 411 BUG ONLINK): three
 # keeps, all from one C struct. `LibIfaddrs::Ifaddrs` is getifaddrs(3)'s
 # `struct ifaddrs`, which the C library allocates and fills; Crystal only
-# reads it through those pointers. `ifa_name` sets the offset of fields
-# that are read. `ifa_dstaddr` and `ifa_data` come after the last field
+# reads it through those pointers. (`ifa_name` was kept here too until
+# DISC6 D3 read it in interfaces.cr; its line was removed 2026-12-06.)
+# `ifa_dstaddr` and `ifa_data` come after the last field
 # read, so dropping them would only shorten each copy; they are kept so
 # the binding is the whole C struct, and its size is the C size.
-keep	src/burl/discovery/on_link.cr LibIfaddrs::Ifaddrs#ifa_name	A field of the C struct getifaddrs(3) fills. It sets the offset of ifa_flags, ifa_addr and ifa_netmask, which are read.
 keep	src/burl/discovery/on_link.cr LibIfaddrs::Ifaddrs#ifa_dstaddr	A field of the C struct getifaddrs(3) fills, after the last one read. Kept so the binding is the whole struct and its size is the C size.
 keep	src/burl/discovery/on_link.cr LibIfaddrs::Ifaddrs#ifa_data	The last field of the C struct getifaddrs(3) fills. Kept so the binding is the whole struct and its size is the C size.
 keep	src/burl/discovery/on_link.cr LibIfaddrs::Ifaddrs#initialize	Generated for every lib struct. This one is never built in Crystal, only read through the pointers getifaddrs(3) returns.
