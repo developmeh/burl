@@ -558,6 +558,77 @@ and now answers as 1.2026.8 does (measured on the jar's `-preproc`,
   a name with a space, `#`, `#ff`, `#GGG`) makes the jar exit 200, and is
   refused here by name too.
 
+**S30. A label's line breaks and its backslashes** (T32; plan 1277,
+C4GAPS). The preprocessor hands a label over with its backslashes as
+written, and 1.2026.10 cuts it into lines as `Display.getWithNewlines`
+does. `\n`, `\l` and `\r` each end a line. `\\` is one `\`. Any other
+`\` is kept with the character after it, and so is a `\` at the end.
+So `x\\nmore` is the one line `x\nmore`, and `\\\\` is `\\`. This holds
+in an element's description and its name, in a boundary's or a node's
+title, and in a link's label and technology. Measured on the jar with
+the pinned dot, 2026-12-05: `x\\nmore`, `x\\lmore` and `x\\rmore` as a
+description draw one line each (`c4-esc-desc-n`, `-l`, `-r`); 4
+backslashes at a line's end draw 2 (`-pair`), and 6 and 8 before an `n`
+draw 3 and 4 (`-three`, `-four`); `x\\ymore` draws `x\ymore` (`-y`). An
+escaped `\\l` is no break, so it aligns nothing under S26.
+
+C4's macros join a name's lines with `\n== ` (and `\l== ` in a
+`Node_L`), so a name or title written `x\\nmore` reaches the renderer as
+`== x\\n== more`. That is one bold line, `x\n== more`, and the jar draws
+it so (`c4-esc-label-n`, `c4-esc-boundary-n`, `c4-esc-node-l`). A link's
+label goes through C4's own handling first: `Rel(a, b, "x\\\\nmore")`
+draws `x\\` and `more` on two lines (`c4-esc-rel-four-n`), and the
+shard's preprocessor hands the renderer the same break. Why C4 breaks
+there is not read. Creole reads a `\t` that the cut leaves as a tab,
+after any number of `\` (`x\\tmore` draws `x`, a gap, `more`;
+`c4-esc-desc-tab`, `-pair-t`), and a `\~` loses a `\` by a rule not
+read (`x\\\\~more` draws `x\\\~more`; `-tilde`, `-pair-tilde`). Both are
+refused by name, as creole or an escape.
+
+Before 2026-12-05 burl split at every `\n`, `\l` and `\r` it found,
+`\\n` included, and refused a `\\` before n, l or r by name, so all six
+`c4-esc-*` fixtures were refused. A `\\` before anything else, and a `\`
+before a letter it does not read, were refused by name too, as creole or
+an escape: on master `79b0d3993` all 19 sources of T32 were refused, and
+none was drawn wrong (the base-against-lane control, 2026-12-05).
+
+**S31. A `..title..` separator in an element** (T33; plan 1277,
+C4GAPS). A line of an element's description that starts and ends `..`
+and is 4 or more long is creole's separator. Its title is what lies
+between, trimmed (`.. a ..` titles `a`, `.....` titles `.`), and is read
+as creole without headings (`..<b>x</b>..` draws `x` bold). A title is
+never wrapped, and is one `<text>`, spaces and all (`c4-sep-long`). The
+jar cuts the element's body into sections at each separator, as a note's
+body is cut at `--title--` (`BodyEnhanced2`). Measured on 1.2026.10 with
+the pinned dot, 2026-12-05, on 21 pages:
+
+- The lines above the first separator are stacked as before (S3-S5).
+- A section starts where the line above it ends, at `top`. Its title,
+  th high and tw wide, is centered on the box with its top 0.5 above
+  `top`. Its rule is th / 2 below `top`, 1 wide, dotted `1,2`, in the
+  element's border colour, and runs from the box's left + 1 to its
+  right - 1, as two lines either side of the title.
+- The section's lines start th below `top`. They are a block as wide as
+  the widest, placed at the section's left, each line centered in it.
+- A section is th / 2 + max(th, th / 2 + its lines' height + 4) high,
+  and max(tw + 8, its lines' width + 6) wide. It is centered on the
+  box, and the box is as wide as the widest line or section
+  (`c4-sep-wide-after`: a line 137.983 wide below a rule makes a box
+  163.983 wide; the same line above it, 157.983).
+- Each section draws its lines, then the rule left of its title, the
+  title, and the rule right of it.
+
+Refused by name, as unmeasured or drawn otherwise: a separator with an
+empty title (`....` draws its rule at the top of a section 8 high,
+`c4-sep-untitled`); one in a database, which draws its title on a box of
+its own (`c4-sep-db`), in a queue or an actor; one in an element with a
+diagonal corner; and a sprite below one. A name, a boundary's title and
+a link's label written `..x..` are drawn as text, in bold, by the jar
+and here (`c4-sep-name`, `c4-sep-boundary-title`, `c4-sep-rel-label`): a
+heading is one stripe, so its `..x..` is no separator.
+Before 2026-12-05 every separator in an element was refused by name
+(`c4-desc-dots`, `c4-desc-dots-wrapped`).
+
 **S23. Link order** (`CucaDiagramFileMakerSvek.java:90-114`, `addLinkNew`;
 T25). Read at 149874a by a blind Sonnet read and confirmed on the code
 and the captures. Before any link takes a color id, Svek reorders them:
@@ -692,7 +763,9 @@ cell sizes are unmeasured. Only a line that is a row, `|` at both ends,
 is refused there: `|x` and `|=` as a description are text, and draw
 (x15D, x69D).
 
-A line of a description, a title or a link's label that starts and ends
+*Superseded for an element's description by S31 (2026-12-05), which
+draws it; still so for a line of a title or a link's label.* A line of a
+description, a title or a link's label that starts and ends
 `..` and is 4 or more long is refused by name: 1.2026.8 reads it as
 creole's `..title..` separator and draws a rule (burl-support's qd-g08, 31
 dots; `.....`, `...x...`, `....x....`). Before 2026-11-09 burl drew the
@@ -1272,6 +1345,52 @@ The probes also cover:
 - C4-PlantUML's own SHOW_PERSON_PORTRAIT sample (`-sample`).
 burl draws the 14 sources EQ, each `.dot` equal to its capture, and
 writes each page in the jar's order.
+
+### T32. A label's escapes (`c4-esc-*`)
+
+`Person(u, "User", "x\\nmore")`, `System(s, "S")`, `Rel(u, s, "uses")`
+(`c4-esc-desc-n`). The jar draws `<text … textLength="56.504">x\nmore</text>`
+at 17, 140.862: one line, its box 115.522 wide where a broken line's
+would not be. Recorded 2026-12-05 on 1.2026.10 with the pinned dot, each
+`.dot` through a logging shim on `GRAPHVIZ_DOT` (a control re-captured
+`c4-desc-pipe`'s `.dot` and SVG byte for byte). The probes also cover:
+- `\\l` and `\\r` in a description (`-desc-l`, `-desc-r`), and two
+  escaped breaks in one line (`-desc-twice`);
+- 4, 6 and 8 backslashes (`-desc-pair`, `-desc-three`, `-desc-four`),
+  and a pair before a blank (`-desc-space`);
+- `\\y`, which keeps its `\` (`-desc-y`), and a real break beside an
+  escaped one (`-desc-mixed`);
+- a name, a boundary's title and a `Node_L` title (`-label-n`,
+  `-name-l`, `-boundary-n`, `-boundary-l`, `-node-l`);
+- a link's label and technology (`-rel-pair`, `-techn-pair`, `-rel-y`,
+  `-rel-four-n`).
+burl draws the 19 sources EQ, each `.dot` equal to its capture. Four are
+refused by name: `-desc-tab`, `-desc-pair-t`, `-desc-tilde` and
+`-desc-pair-tilde` (S30).
+
+### T33. Separators (`c4-desc-dots*`, `c4-sep-*`)
+
+`System(s0, "N", "...............................")`, `System(s1, "N",
+"x")`, `Rel(s0, s1, "r")` (`c4-desc-dots`). The title is 27 dots, 101.304
+wide, so the box is 129.304 wide. The rule is drawn as
+`<line x1="8" y1="83.738" x2="21" …>` and `<line x1="122.304" … x2="135.304" …>`,
+`stroke-dasharray:1,2`, around the title at 21, 88.67. The section is
+28.602 high, 1.5 times the title's 19.068, so the box is 105.806 high.
+The probes also cover:
+- a trimmed title, a bold one, one past `wrapWidth` and `.....`
+  (`-trim`, `-bold`, `-long`, `-title-wrapwidth`, `-five-dots`);
+- a rule between two lines, two rules, a rule with two lines, a blank
+  line, a wrapped line, or a wide line below it, and a wide line above
+  it (`-mid`, `-two`, `-two-lines`, `-blank`, `-wrap`, `-wide-after`,
+  `-wide-before`);
+- a Container, a person, and a rule in both elements (`-container`,
+  `-person`, `-both`);
+- `...x...` (`c4-desc-dots-wrapped`), and `..x.. y`, which is text
+  (`-not-end`);
+- `..x..` as a name, a boundary's title and a link's label (`-name`,
+  `-boundary-title`, `-rel-label`).
+burl draws the 21 sources EQ, each `.dot` equal to its capture. Four are
+refused by name: `-untitled`, `-untitled-line`, `-db` and `-queue` (S31).
 
 ## Where burl differs
 

@@ -324,6 +324,20 @@ takes the whole diagram down.
 | `!pragma name [value]` sets a pragma | A `Pragma` element: `teoz`, with any value, is a no-op (burl draws that engine); `sequence_message_span` is layout; the rest are recorded and read by nobody, as on the oracle. `graphviz_dot`, a malformed name, and `layout`/`svgsize` with no value are refused, as the oracle refuses them | `records !pragma teoz, with any value or none, as a no-op the diagram can be drawn with (T115-T117)`, `records other pragmas like skinparams: sequence_message_span is layout, an unknown one is not (T118, T120)`, `refuses the pragmas the oracle rejects, naming !pragma (T97, T98, T128)` |
 | What each layout skinparam *does* to geometry | Nothing in the parser: the list says which ones a renderer must not ignore, and `formal-spec/07-skinparam-and-style.md`'s parameter table says what they mean. The renderer (plan 318 slice 6) draws each of that table's 22 geometric rows as the oracle does, or refuses it by name | `draws or refuses by name each of 07's 22 geometric rows` |
 
+### Description diagrams' labels (C4)
+
+C4's description diagrams are `formal-spec/12-description-diagrams.md`,
+and `spec/description_spec.cr` draws every fixture in
+`spec/fixtures/description/` against the oracle's own `.dot` text and
+SVG. These rows are the two label rules that page-for-page comparison
+does not name on its own (plan 1277, C4GAPS, measured on 1.2026.10 with
+the pinned Graphviz 15.1.0).
+
+| The rule | This shard | Asserted by |
+|---|---|---|
+| A label is cut into lines at `\n`, `\l` and `\r`; `\\` is one `\`; any other `\` is kept with what follows it (12 S30) | Cut so, in an element, a boundary's or a node's title and a link's label: an escaped break is text on one line, and C4's own joining of a name's lines then draws as one bold line. A `\t` or a `\~` left by the cut is refused by name, as creole reads the first as a tab after any number of `\`, and drops a `\` before the second by a rule not read. Until 2026-12-05 every `\\` before n, l or r was refused | `draws a doubled backslash before n, l or r as text on one line (c4-esc-desc-n, c4-esc-desc-l, c4-esc-desc-r)`, `joins a name's lines into one bold line when the break is escaped (c4-esc-label-n, c4-esc-node-l)`, `draws each doubled backslash as one (c4-esc-desc-pair, c4-esc-desc-four, c4-esc-rel-pair)`, `refuses a tab or a backslash before a tilde that the cut leaves (c4-esc-desc-tab, c4-esc-desc-tilde)` |
+| A description line that starts and ends `..`, 4 or more long, is creole's `..title..` separator (12 S31) | Drawn in a rectangle or a person: the body is cut into sections, each a dotted rule broken around its trimmed title, with the lines below it centered as a block. An empty title, a database, a queue, an actor, a diagonal corner and a sprite below a rule are refused by name. Until 2026-12-05 every separator was refused | `draws a dots-titled separator as a dotted rule broken around its title (c4-desc-dots, c4-desc-dots-wrapped)`, `stacks the lines below a separator as a section of its own (c4-sep-mid, c4-sep-wide-after, c4-sep-two)`, `draws a separator in a person in the person's border colour (c4-sep-person)`, `refuses an untitled separator, and one in a database or a queue (c4-sep-untitled, c4-sep-db, c4-sep-queue)` |
+
 ### What it refuses, and how
 
 The rule ticket #339 asks for: a note using something unsupported must

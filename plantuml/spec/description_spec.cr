@@ -50,6 +50,12 @@ module DescriptionSpec
     c4-dep-thick c4-desc-pipe c4-desc-pipe-eq
     c4-desc-dots3 c4-desc-dots-x c4-desc-dots-more c4-desc-dots-second c4-desc-dots4-x c4-desc-dots5-x c4-desc-dots-x-dot
     c4-esc-rel-n c4-esc-techn-n
+    c4-desc-dots c4-desc-dots-wrapped c4-sep-trim c4-sep-bold c4-sep-long c4-sep-mid c4-sep-two c4-sep-rel-label c4-sep-boundary-title
+    c4-sep-name c4-sep-not-end c4-sep-five-dots c4-sep-person c4-sep-both c4-sep-wide-after c4-sep-wide-before c4-sep-wrap
+    c4-sep-two-lines c4-sep-blank c4-sep-container c4-sep-title-wrapwidth
+    c4-esc-desc-n c4-esc-desc-l c4-esc-desc-r c4-esc-label-n c4-esc-node-l c4-esc-boundary-n c4-esc-desc-four
+    c4-esc-desc-y c4-esc-desc-pair c4-esc-desc-mixed c4-esc-name-l c4-esc-boundary-l c4-esc-desc-three c4-esc-desc-twice
+    c4-esc-desc-space c4-esc-rel-pair c4-esc-techn-pair c4-esc-rel-y c4-esc-rel-four-n
     c4-person-portrait c4-person-portrait-ext c4-person-portrait-sample c4-person-portrait-wrap c4-person-portrait-below c4-person-portrait-legend
     c4-person-portrait-hide c4-person-portrait-lr c4-person-portrait-first c4-person-portrait-tiny c4-person-portrait-narrow
     c4-person-portrait-stereo-right c4-person-portrait-stereo-left c4-person-portrait-label-right)
@@ -107,6 +113,29 @@ module DescriptionSpec
 
   def self.c4(body : String) : String
     "#{C4}#{body}\n@enduml\n"
+  end
+end
+
+# As 1.2026.10 cuts a label (12 S30, T32): `\n`, `\l` and `\r` break, `\\`
+# is one `\`, and any other `\` stays with what follows it.
+describe "a label's lines (12 S30)" do
+  {
+    "x\\nmore"       => ["x", "more"],
+    "x\\\\nmore"     => ["x\\nmore"],
+    "x\\\\\\nmore"   => ["x\\", "more"],
+    "x\\\\\\\\nmore" => ["x\\\\nmore"],
+    "x\\ymore"       => ["x\\ymore"],
+    "x\\\\tmore"     => ["x\\tmore"],
+    "x\\"            => ["x\\"],
+    "a\\lb\\rc\\n"   => ["a", "b", "c", ""],
+  }.each do |label, lines|
+    it "cuts #{label.inspect} into #{lines.inspect}" do
+      PlantUML::Description::EntityImage.split_lines(label).should eq(lines)
+    end
+  end
+
+  it "names only the breaks it cut at" do
+    PlantUML::Description::EntityImage.breaks("a\\\\lb\\rc\\nd").should eq(['r', 'n'])
   end
 end
 
@@ -329,6 +358,61 @@ describe "the hand-over from the sequence parser (12 G1)" do
   end
 end
 
+# The rows of CONFORMANCE.md's description section (12 S30, S31). Each
+# fixture is also a page above; these say which rule it carries.
+describe "a description label's escapes and separators, as 1.2026.10 draws them (12 S30, S31)" do
+  texts = ->(name : String) { SvgGeometry.elements(DescriptionSpec.svg(DescriptionSpec.source(name))).select { |n| n.name == "text" }.map(&.text) }
+  rules = ->(name : String) { SvgGeometry.elements(DescriptionSpec.svg(DescriptionSpec.source(name))).count { |n| n.name == "line" && (n["style"]? || "").includes?("stroke-dasharray:1,2") } }
+
+  it "draws a doubled backslash before n, l or r as text on one line (c4-esc-desc-n, c4-esc-desc-l, c4-esc-desc-r)" do
+    {"c4-esc-desc-n" => "x\\nmore", "c4-esc-desc-l" => "x\\lmore", "c4-esc-desc-r" => "x\\rmore"}.each do |name, line|
+      {name, texts.call(name).includes?(line)}.should eq({name, true})
+    end
+  end
+
+  it "joins a name's lines into one bold line when the break is escaped (c4-esc-label-n, c4-esc-node-l)" do
+    texts.call("c4-esc-label-n").should contain("x\\n==")
+    texts.call("c4-esc-node-l").should contain("x\\l==")
+  end
+
+  it "draws each doubled backslash as one (c4-esc-desc-pair, c4-esc-desc-four, c4-esc-rel-pair)" do
+    texts.call("c4-esc-desc-pair").should contain("x\\\\")
+    texts.call("c4-esc-desc-four").should contain("x\\\\\\\\nmore")
+    texts.call("c4-esc-rel-pair").should contain("x\\\\")
+  end
+
+  it "refuses a tab or a backslash before a tilde that the cut leaves (c4-esc-desc-tab, c4-esc-desc-tilde)" do
+    %w(c4-esc-desc-tab c4-esc-desc-tilde).each do |name|
+      {name, DescriptionSpec.refusal(DescriptionSpec.source(name))}.should eq({name, "not laid out yet: creole or an escape in a description element (line 3)"})
+    end
+  end
+
+  it "draws a dots-titled separator as a dotted rule broken around its title (c4-desc-dots, c4-desc-dots-wrapped)" do
+    rules.call("c4-desc-dots").should eq(2)
+    texts.call("c4-desc-dots").should contain("." * 27)
+    texts.call("c4-desc-dots-wrapped").should contain(".x.")
+  end
+
+  it "stacks the lines below a separator as a section of its own (c4-sep-mid, c4-sep-wide-after, c4-sep-two)" do
+    %w(c4-sep-mid c4-sep-wide-after c4-sep-two).each do |name|
+      jar = OracleExpected.read(DescriptionSpec::DIR / "#{name}.svg")
+      {name, SvgGeometry.difference(jar, DescriptionSpec.svg(DescriptionSpec.source(name)))}.should eq({name, nil})
+    end
+    rules.call("c4-sep-two").should eq(4)
+  end
+
+  it "draws a separator in a person in the person's border colour (c4-sep-person)" do
+    lines = SvgGeometry.elements(DescriptionSpec.svg(DescriptionSpec.source("c4-sep-person"))).select { |n| n.name == "line" }
+    lines.map { |n| (n["style"]? || "")[/stroke:([^;]+)/, 1]?.try(&.upcase) }.uniq.should eq(["#073B6F"])
+  end
+
+  it "refuses an untitled separator, and one in a database or a queue (c4-sep-untitled, c4-sep-db, c4-sep-queue)" do
+    DescriptionSpec.refusal(DescriptionSpec.source("c4-sep-untitled")).should eq("not laid out yet: an untitled .. separator in a description element (line 3)")
+    DescriptionSpec.refusal(DescriptionSpec.source("c4-sep-db")).should eq("not laid out yet: a .. separator in a database (line 3)")
+    DescriptionSpec.refusal(DescriptionSpec.source("c4-sep-queue")).should eq("not laid out yet: a .. separator in a queue (line 3)")
+  end
+end
+
 describe "what a description diagram refuses by name (12 S11)" do
   {
     "rectangle \"a\" <<component>> as a\nrectangle \"b\" <<system>> as b\na -->> b : x" => "not laid out yet: a description diagram with no skinparam rectanglebackgroundcolor<<component>>",
@@ -422,31 +506,35 @@ describe "what a description diagram refuses by name (12 S11)" do
     DescriptionSpec.refusal(DescriptionSpec.c4("System(a, \"A\")")).should eq("not laid out yet: a description diagram of one element, which 1.2026.8 lays out without dot")
   end
 
-  # burl-support's qd-g08 (2026-11-09): 31 dots, which 1.2026.8 reads as
-  # creole's `..` separator and draws as a rule. burl drew the dots.
-  it "refuses a description line of dots, which the jar reads as a separator" do
-    DescriptionSpec.refusal(DescriptionSpec.source("c4-desc-dots")).should eq(
-      "not laid out yet: a line that 1.2026.8 reads as a .. separator, in a description element (line 3)")
-  end
-
-  # A doubled backslash before n, l or r, as the preprocessor hands it over:
-  # 1.2026.8 draws `\n` as text, and burl broke the line after the first
-  # `\` (burl-support-2's e01, e03, e04, e10, e14, e15; 2026-11-09). C4's
-  # Rel label and technology split it themselves and draw (c4-esc-rel-n,
-  # c4-esc-techn-n, pages above).
-  {"c4-esc-desc-n" => "a description element", "c4-esc-desc-l" => "a description element",
-   "c4-esc-desc-r" => "a description element", "c4-esc-label-n" => "a description element",
-   "c4-esc-node-l" => "a boundary's title", "c4-esc-boundary-n" => "a boundary's title"}.each do |name, place|
-    it "refuses #{name}'s escaped line break by name" do
-      DescriptionSpec.refusal(DescriptionSpec.source(name)).should eq(
-        "not laid out yet: a \\\\ before n, l or r (an escaped line break) in #{place} (line 3)")
+  # A separator the jar draws otherwise, or that is unmeasured (12 S31):
+  # `....` puts its rule at the top of a section 8 high, and a database
+  # draws the title on a box of its own (c4-sep-untitled, c4-sep-db).
+  {"c4-sep-untitled"      => "an untitled .. separator in a description element",
+   "c4-sep-untitled-line" => "an untitled .. separator in a description element",
+   "c4-sep-db"            => "a .. separator in a database",
+   "c4-sep-queue"         => "a .. separator in a queue"}.each do |name, construct|
+    it "refuses #{name} by name" do
+      DescriptionSpec.refusal(DescriptionSpec.source(name)).should eq("not laid out yet: #{construct} (line 3)")
     end
   end
 
-  # `...x...` starts and ends `..`, so the jar reads it as `..title..` (burl-support).
-  it "refuses ...x..., which the jar reads as a titled separator" do
-    DescriptionSpec.refusal(DescriptionSpec.source("c4-desc-dots-wrapped")).should eq(
-      "not laid out yet: a line that 1.2026.8 reads as a .. separator, in a description element (line 3)")
+  it "refuses a separator in an element with a diagonal corner" do
+    src = DescriptionSpec.c4("AddElementTag(\"t\", $shape=EightSidedShape())\nSystem(a, \"A\", \"..x..\", $tags=\"t\")\nSystem(b, \"B\")\nRel(a, b, \"r\")")
+    DescriptionSpec.refusal(src).should eq("not laid out yet: a .. separator in an element with a diagonal corner (line 4)")
+  end
+
+  # Creole reads a `\t` left by the cut as a tab, after any number of `\`,
+  # and a `\~` loses a `\` by a rule not read (12 S30; 1.2026.10 draws
+  # `x`, a gap, `more`; `x\\\`, a gap, `more`; `x\\\~more` for `\\\\~`).
+  %w(c4-esc-desc-tab c4-esc-desc-pair-t c4-esc-desc-tilde c4-esc-desc-pair-tilde).each do |name|
+    it "refuses #{name}'s escape by name" do
+      DescriptionSpec.refusal(DescriptionSpec.source(name)).should eq("not laid out yet: creole or an escape in a description element (line 3)")
+    end
+  end
+
+  it "refuses a sprite below a separator" do
+    src = DescriptionSpec.c4("Person(a, \"A\", \"..x..\\n<$person>\")\nSystem(b, \"B\")\nRel(a, b, \"r\")")
+    DescriptionSpec.refusal(src).should eq("not laid out yet: a C4 sprite below a .. separator (line 3)")
   end
 
   it "refuses a skinparam it does not know" do

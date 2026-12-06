@@ -25,9 +25,25 @@ module PlantUML::Description
     # the box title's narrower rule rather than `DiagramChecks.creole?`:
     # C4's technology lines carry `C#`, `|` and `[x]`, which 1.2026.8 draws
     # as written in an element's line and a link's label (12 S12).
-    ESCAPE = ->(t : String) { Render::DiagramChecks.box_title_creole?(t) }
+    #
+    # A line here is already cut (`split_lines`), so `\n`, `\l`, `\r` and
+    # `\\` left in it are text, and are drawn as written (12 S30). Creole
+    # still reads a `\t` as a tab, after any number of `\` (`x\\\\tmore`
+    # draws `x\\\`, a gap, `more`), and a `\~` loses a `\` by a rule not
+    # read: both stay refused.
+    ESCAPE = ->(t : String) do
+      t.includes?("\\t") || t.includes?("\\~") || Render::DiagramChecks.box_title_creole?(t.gsub(/\\[nlr\\]/, ""))
+    end
 
     record Line, pieces : Array(Render::Creole::Piece), width : Float64, room : Float64, stereotype : Bool
+
+    # A `..title..` separator and the lines below it, to the next one
+    # (12 S31): the jar cuts an element's body into sections at each, as a
+    # note's body is cut at `--title--` (`BodyEnhanced2`).
+    record Section, title : Line, body : Array(Line)
+
+    # A separator's rule, one of the two pieces either side of its title.
+    record Rule, x1 : Float64, x2 : Float64, y : Float64
 
     # The text block's margins in each shape, left, right, top and bottom
     # (12 S17; measured on c4-db-*, c4-queue-*, 2026-11-08): a `database`
@@ -46,7 +62,9 @@ module PlantUML::Description
     HEAD = 0.42
 
     getter entity : Entity
+    # The lines above the first separator, the stereotype lines first.
     getter lines : Array(Line)
+    getter sections : Array(Section)
     getter width : Float64
     getter height : Float64
     getter block : Float64
@@ -59,11 +77,11 @@ module PlantUML::Description
       @lines.count(&.stereotype)
     end
 
-    def initialize(@entity, @lines, @m : Render::TextMeasure)
-      @block = @lines.max_of { |l| l.width + 2 * l.room }
+    def initialize(@entity, @lines, @m : Render::TextMeasure, @sections = [] of Section)
+      @block = (@lines.map { |l| l.width + 2 * l.room } + @sections.map { |s| section_width(s) }).max
       left, right, top, bottom = MARGINS[@entity.shape]
       @width = @block + left + right
-      @height = @lines.sum { |l| line_height(l) } + top + bottom
+      @height = @lines.sum { |l| line_height(l) } + @sections.sum { |s| section_height(s) } + top + bottom
       if @entity.shape == "person"
         @head = HEAD * Math.sqrt(@width * @height)
         @height += @head
@@ -78,7 +96,7 @@ module PlantUML::Description
     # With `hide`, the stereotype line is neither measured nor drawn
     # (`hide stereotype`; 12 T17).
     def self.of(e : Entity, style : Style, sprites : Hash(String, String), m : Render::TextMeasure, hide : Bool = false) : EntityImage
-      lines = [] of Line
+      head_lines = [] of Line
       check_escaped_breaks(e.label, PLACE, e.line_number)
       check_separators(e.label, PLACE, e.line_number)
       Actor.check(style, e.line_number) if e.shape == "actor"
@@ -89,13 +107,26 @@ module PlantUML::Description
         italic = !style.plain?(e.stereotypes, e.shape)
         e.stereotypes.each do |s|
           stereo = "«#{s}»"
-          lines << Line.new([Render::Creole::Piece.new(stereo, italic: italic, size: style.stereotype_size)],
+          head_lines << Line.new([Render::Creole::Piece.new(stereo, italic: italic, size: style.stereotype_size)],
             m.width(stereo, style.stereotype_size, italic: italic), STEREO_ROOM, true)
         end
       end
+      sections = [] of Section
       # `\l` and `\r` (C4's `Node_L`, `Node_R`) break a line as `\n` does, and
       # an element's lines stay centered (12 S26; b11, b13).
-      e.label.split(LINE_BREAK).each do |l|
+      split_lines(e.label).each do |l|
+        if title = separator_title(l, e.line_number)
+          unless e.shape.in?("rectangle", "person")
+            # A database draws the title on a box of its own, and a queue
+            # and an actor are unmeasured (c4-sep-db, c4-sep-queue).
+            raise Render::Refused.new("a .. separator in a #{e.shape}", e.line_number)
+          end
+          pieces = Render::Creole.pieces(title, SIZE, PLACE, e.line_number, escape: ESCAPE)
+          raise Render::Refused.new("a C4 sprite in a .. separator's title", e.line_number) if pieces.any?(&.sprite)
+          sections << Section.new(line(pieces, m), [] of Line)
+          next
+        end
+        lines = sections.last?.try(&.body) || head_lines
         if l.empty?
           lines << line([Render::Creole::Piece.new(" ", size: SIZE)], m)
           next
@@ -110,12 +141,68 @@ module PlantUML::Description
           # An actor's label is drawn on the page, not on a fill, which a
           # sprite's colours are a gradient from: unmeasured.
           raise Render::Refused.new("a C4 sprite in an actor's label", e.line_number) if e.shape == "actor"
+          raise Render::Refused.new("a C4 sprite below a .. separator", e.line_number) unless sections.empty?
           lines << line(pieces, m)
         else
           wrap(pieces, style.wrap_width, e.line_number, m, PLACE).each { |ps| lines << line(ps, m) }
         end
       end
-      new(e, lines, m)
+      new(e, head_lines, m, sections)
+    end
+
+    # A label cut into lines as 1.2026.10's `Display.getWithNewlines` cuts
+    # it (12 S30): `\n`, `\l` and `\r` end a line, `\\` is one `\`, and any
+    # other `\` is kept with what follows it, `\t` included, which creole
+    # reads as a tab later. So `x\\nmore` is the one line `x\nmore`
+    # (c4-esc-desc-n), and `x\\\\` is `x\\` (c4-esc-desc-pair).
+    def self.split_lines(label : String) : Array(String)
+      lines = [] of String
+      line = String::Builder.new
+      reader = Char::Reader.new(label)
+      while reader.has_next?
+        c = reader.current_char
+        n = reader.next_char
+        if c == '\\' && n.in?('n', 'l', 'r', '\\')
+          if n == '\\'
+            line << '\\'
+          else
+            lines << line.to_s
+            line = String::Builder.new
+          end
+          reader.next_char
+        else
+          line << c
+        end
+      end
+      lines << line.to_s
+    end
+
+    # The letters of a label's line breaks, in order: `n`, `l` or `r`, as
+    # `split_lines` reads them, so an escaped `\\l` is none.
+    def self.breaks(label : String) : Array(Char)
+      found = [] of Char
+      reader = Char::Reader.new(label)
+      while reader.has_next?
+        c = reader.current_char
+        n = reader.next_char
+        if c == '\\' && n.in?('n', 'l', 'r', '\\')
+          found << n unless n == '\\'
+          reader.next_char
+        end
+      end
+      found
+    end
+
+    # A separator's title: a line that starts and ends `..`, 4 or more
+    # long, less those and trimmed (12 S31; `.....` titles `.`, `.. a ..`
+    # titles `a`). `....`, whose title is empty, draws its rule at the
+    # top of a section 8 high (c4-sep-untitled), unread, and is refused.
+    def self.separator_title(line : String, at : Int32) : String?
+      return nil unless line.size >= 4 && SEPARATOR.matches?(line)
+      title = line[2...-2].strip
+      raise Render::Refused.new("an untitled .. separator in a #{PLACE}", at) if title.empty?
+      check_marks(title, PLACE, at, separator: false)
+      title
     end
 
     private def self.line(pieces : Array(Render::Creole::Piece), m : Render::TextMeasure) : Line
@@ -136,17 +223,24 @@ module PlantUML::Description
     # A line's creole that `Creole.pieces` reads as text and 1.2026.8 draws
     # styled: `--struck--`, a rule, a heading anywhere but a line's start.
     # Refused by name, as a sequence head's name is (`DiagramChecks`).
-    def self.check_marks(line : String, place : String, at : Int32) : Nil
-      text = (h = Render::Creole::HEADING.match(line)) ? h[2] : line
-      if Render::DiagramChecks.creole_marks?(text, Render::DiagramChecks::LineMarks::Block) || SHORT_RULE.matches?(line.strip)
+    def self.check_marks(line : String, place : String, at : Int32, separator : Bool = true) : Nil
+      h = Render::Creole::HEADING.match(line)
+      text = h ? h[2] : line
+      # A heading is one stripe, so `== ..x..` is drawn as written
+      # (c4-sep-name, c4-sep-boundary-title; 12 S31).
+      marks = h && text.strip.matches?(Render::DiagramChecks::DOTTED) ? Render::DiagramChecks::LineMarks::None : Render::DiagramChecks::LineMarks::Block
+      # The line is already cut (`split_lines`), so a `\n` left in it is text.
+      if Render::DiagramChecks.creole_marks?(text, marks, split: false) || SHORT_RULE.matches?(line.strip)
         raise Render::Refused.new("creole strike-through, a heading or a separator in a #{place}", at)
       end
       # A line that starts and ends `..`, 4 or more long: 1.2026.8 reads it as
       # creole's `..title..` separator and draws a rule (burl-support's
       # qd-g08, 31 dots, where burl drew dots; 2026-11-09). `...`, `..x`,
       # `....x` and `..x.` are text, and are drawn, and so is any line with a
-      # `<size>` in front (25 dot lines measured on the jar).
-      if line.size >= 4 && SEPARATOR.matches?(line)
+      # `<size>` in front (25 dot lines measured on the jar). An element
+      # draws it (`separator_title`; 12 S31); a title and a link's label
+      # refuse it, and a separator's own title is text.
+      if separator && line.size >= 4 && SEPARATOR.matches?(line)
         raise Render::Refused.new("a line that 1.2026.8 reads as a .. separator, in a #{place}", at)
       end
     end
@@ -160,14 +254,10 @@ module PlantUML::Description
     # Creole's `..` separator line, as 1.2026.8 reads it (`check_marks`).
     SEPARATOR = /\A\.\..*\.\.\z/
 
-    # A line break: `\n`, or `\l` and `\r`, which C4's `Node_L`, `Node_R` and
-    # their `Deployment_Node_` forms write (12 S26).
-    LINE_BREAK = /\\[nlr]/
-
     # A `\l` or `\r` where they are not read: in a link's label, which C4
-    # never writes them in. Refused by name.
+    # never writes them in. Refused by name. An escaped `\\l` is text.
     def self.check_aligned_breaks(label : String, place : String, at : Int32) : Nil
-      if label.includes?("\\l") || label.includes?("\\r")
+      if breaks(label).any? { |b| b != 'n' }
         raise Render::Refused.new("a \\l or \\r line break in a #{place}", at)
       end
     end
@@ -175,14 +265,6 @@ module PlantUML::Description
     # A `~` before a `\l` or a `\r`, unmeasured: refused by name, as one
     # before a `\n` is (`check_separators`).
     def self.check_escaped_breaks(label : String, place : String, at : Int32) : Nil
-      # `\\n` (and `\\l`, `\\r`) as the preprocessor hands it over: 1.2026.8
-      # draws `\n` as text, where LINE_BREAK would break after the first `\`
-      # (burl-support-2, 2026-11-09: `Person(u, "User", "x\\nmore")`). C4's
-      # macros split it themselves in a Rel's label and a technology, so it
-      # never reaches here from those (e4, e5 draw EQ).
-      if label.matches?(/\\\\[nlr]/)
-        raise Render::Refused.new("a \\\\ before n, l or r (an escaped line break) in a #{place}", at)
-      end
       if label.includes?("~\\l") || label.includes?("~\\r")
         raise Render::Refused.new("a ~ escaping a \\l or \\r line break in a #{place}", at)
       end
@@ -289,6 +371,81 @@ module PlantUML::Description
         below = descent(l)
         {l, Render::Creole.runs(l.pieces, cx - l.width / 2, baseline, below, @m)}
       end
+    end
+
+    # Everything the text block draws, in the jar's order (12 S31): the
+    # lines above the first separator, then each section's lines, the rule
+    # left of its title, the title, and the rule right of it
+    # (`TextBlockLineBefore.drawU` draws its block before its line).
+    #
+    # A section starts where the line above it ends, at `top`. Its rule is
+    # half its title's height th below that; the title's top is 0.5 above
+    # `top`, centered on the box, and the rule runs from the box's left + 1
+    # to its right - 1, broken around the title. The section's lines start
+    # th below `top`, as a block placed at the section's left and each line
+    # centered in it.
+    def drawn(x : Float64, y : Float64) : Array(Render::TextRun | Rule)
+      acc = [] of Render::TextRun | Rule
+      line_runs(x, y).each { |(_, ts)| acc.concat(ts) }
+      return acc if @sections.empty?
+      left, _, top, _ = MARGINS[@entity.shape]
+      cx = x + left + @block / 2
+      at = y + @head + top + @lines.sum { |l| line_height(l) }
+      @sections.each do |s|
+        th, tw = line_height(s.title), s.title.width
+        lw = s.body.max_of?(&.width) || 0.0
+        x0 = cx - section_width(s) / 2
+        baseline, below = at + th, 0.0
+        s.body.each do |l|
+          baseline += below + ascent(l)
+          below = descent(l)
+          acc.concat(Render::Creole.runs(l.pieces, x0 + (lw - l.width) / 2, baseline, below, @m))
+        end
+        tx, rule = cx - tw / 2, at + th / 2
+        acc << Rule.new(x + 1, tx, rule)
+        acc.concat(Render::Creole.runs(s.title.pieces, tx, at - 0.5 + ascent(s.title), descent(s.title), @m))
+        acc << Rule.new(tx + tw, x + @width - 1, rule)
+        at += section_height(s)
+      end
+      acc
+    end
+
+    # The text block onto `items`, for the box whose top-left is `x`, `y`
+    # in paint `p`: the stereotype lines in its stereotype font, the rest
+    # in its font, a sprite in its fill and font, and each separator's
+    # rule dotted 1,2 and 1 wide in its border colour (c4-desc-dots,
+    # c4-sep-person; 12 S31).
+    def draw_text(items : Array(Render::DL::Prim), x : Float64, y : Float64, p : Style::Paint) : Nil
+      if !@sections.empty? && p.diagonal
+        raise Render::Refused.new("a .. separator in an element with a diagonal corner", @entity.line_number)
+      end
+      k = -1
+      drawn(x, y).each do |t|
+        if t.is_a?(Rule)
+          items << Render::DL::Line.new(t.x1, t.y, t.x2, t.y, Render::DL::Paint.new(stroke: Render::DL::Stroke.new(p.border, 1.0, [1.0, 2.0])))
+          next
+        end
+        k += 1
+        if name = t.sprite
+          items << Render::Sprite.prim(name, t.x, t.y, t.size, Render::DL::Colour.new(p.fill), Render::DL::Colour.new(p.font), t.scale)
+        else
+          Render::Draw.text(items, t, fill: k < stereotype_lines ? p.stereo_font : p.font)
+        end
+      end
+    end
+
+    # A section's width: its title's and 4 each side, or its lines' and 3
+    # each side, whichever is wider (`TextBlockLineBefore`; w1, w2).
+    def section_width(s : Section) : Float64
+      {s.title.width + 8, (s.body.max_of?(&.width) || 0.0) + 6}.max
+    end
+
+    # A section's height: half its title's height above the rule, then the
+    # title's height or its lines' and 4 more after half the title's,
+    # whichever is taller (s05, s06, w5).
+    def section_height(s : Section) : Float64
+      th = line_height(s.title)
+      th / 2 + {th, th / 2 + s.body.sum { |l| line_height(l) } + 4}.max
     end
 
     def actor? : Bool

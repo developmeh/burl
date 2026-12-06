@@ -135,13 +135,13 @@ module PlantUML::Description
       EntityImage.check_escaped_breaks(group.label, PLACE, group.line_number)
       # The last `\l` or `\r` aligns every line of the label, `\n` ones too (12
       # S26; readD, `Display.getWithNewlines`; n4, n5).
-      @align = case group.label.scan(/\\[lr]/).last?.try(&.[0])
-               when "\\l" then :left
-               when "\\r" then :right
-               else            :center
+      @align = case EntityImage.breaks(group.label).reject('n').last?
+               when 'l' then :left
+               when 'r' then :right
+               else          :center
                end
       EntityImage.check_separators(group.label, PLACE, group.line_number)
-      raw = group.label.split(EntityImage::LINE_BREAK)
+      raw = EntityImage.split_lines(group.label)
       @table = GroupTitle.table(raw, plain, @m, group.line_number)
       raw = raw.reject { |l| Render::LabelTable.row?(l) } if @table
       @segments = raw.flat_map do |l|
