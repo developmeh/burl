@@ -1154,8 +1154,7 @@ module Burl
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
-               "id":{"type":"integer","description":"Note id"}},
-             "required":["id"]}
+               "id":{"type":"integer","description":"Note id (or note_id, note)"}}}
             JSON
         ),
         Definition.new(
@@ -1193,12 +1192,11 @@ module Burl
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
-               "id":{"type":"integer","description":"Note id"},
+               "id":{"type":"integer","description":"Note id (or note_id, note)"},
                "blocks":{"type":["string","boolean"],"enum":["full","ids",false],"description":"\\"ids\\" (default) is the line ids, \\"full\\" adds each line's text, false omits blocks"},
                "after":{"type":"string","description":"The next from the previous page, unchanged; omit for the first page"},
                "limit":{"type":"integer","description":"At most this many lines per page, 1-#{MAX_CHANGE_LIMIT}; a page may be shorter"},
-               "section":{"type":"string","description":"Markdown only: read one heading's section, named by its text, with its #s, or by its stable_id"}},
-             "required":["id"]}
+               "section":{"type":"string","description":"Markdown only: read one heading's section, named by its text, with its #s, or by its stable_id"}}}
             JSON
         ),
         Definition.new(
@@ -1393,12 +1391,12 @@ module Burl
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
-               "id":{"type":"integer","description":"Note id"},
-               "stable_id":{"type":"string","description":"The id of the line to replace, from burl_note_read's blocks field for this note"},
+               "id":{"type":"integer","description":"Note id (or note_id, note)"},
+               "stable_id":{"type":"string","description":"The id of the line to replace, from burl_note_read's blocks field for this note (or line_id, line)"},
                "text":{"type":"string","description":"This line's new text. One line — no newlines."},
                "base":{"type":"string","description":"The hash burl_note_read returned for the version this edit was made against — the write is merged with concurrent writes. Exactly one of base or force is required."},
                "force":{"type":"boolean","description":"true writes with no base: a line that has text keeps it and your version is filed as a proposal for the owner. Exactly one of base or force is required."}},
-             "required":["id","stable_id","text"]}
+             "required":["text"]}
             JSON
         ),
         Definition.new(
@@ -1475,9 +1473,8 @@ module Burl
           input_schema: <<-JSON
             {"type":"object",
              "properties":{
-               "id":{"type":"integer","description":"Note id"},
-               "text":{"type":"string","description":"Text to add at the end of the body"}},
-             "required":["id","text"]}
+               "id":{"type":"integer","description":"Note id (or note_id, note)"},
+               "text":{"type":"string","description":"Text to add at the end of the body (or body)"}}}
             JSON
         ),
         Definition.new(

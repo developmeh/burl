@@ -332,9 +332,9 @@ module Burl
       # so an id this note does not carry is the whole thing being
       # wrong, and guessing which line was meant is not available.
       private def note_set_line(args : JSON::Any) : String
-        id = arg_i64(args, "id")
+        id = id_arg(args)
         fetch(id)
-        stable_id = arg_s(args, "stable_id")
+        stable_id = stable_id_arg(args)
         text = arg_s(args, "text")
 
         # `#task_edit`'s rule, for the same reason it gives: one line is
@@ -595,9 +595,9 @@ module Burl
       # `Blocks#append_paragraph` now, together with the argument for
       # why it is the same rule and not merely a similar one.
       private def note_append(args : JSON::Any) : String
-        id = arg_i64(args, "id")
+        id = id_arg(args)
         fetch(id)
-        @notes.append_body(id, arg_s(args, "text"))
+        @notes.append_body(id, text_arg(args))
         write_result(fetch(id))
       end
 

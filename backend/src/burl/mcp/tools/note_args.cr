@@ -22,11 +22,56 @@ module Burl
       end
 
       # `key` as a whole number, taking an integer or a string of digits,
-      # which is how agents sent `id`. Nil when it is absent.
-      private def whole_number_arg(args : JSON::Any, key : String) : Int64?
+      # which is how agents sent `id`. Nil when it is absent. `canonical`
+      # is the name the refusal gives the argument.
+      private def whole_number_arg(args : JSON::Any, key : String, canonical : String = "note_id") : Int64?
         value = args[key]?
         return nil if value.nil? || value.raw.nil?
-        value.as_i64? || value.as_s?.try(&.to_i64?) || raise ToolFailure.new("note_id must be an integer: #{key} was #{value.to_json}")
+        value.as_i64? || value.as_s?.try(&.to_i64?) || raise ToolFailure.new("#{canonical} must be an integer: #{key} was #{value.to_json}")
+      end
+
+      # The note a tool names `id`, also taken as `note_id` or `note`
+      # (MCP-SHAPES-3, plan 2270): burl_note_append, burl_note_read,
+      # burl_guidance_read and burl_note_set_line were called with those 23
+      # times, the names the attachment and task tools use.
+      ID_REQUIRED = "id is required: the note's integer id, as burl_tree or burl_search gives it. " \
+                    "note_id and note are taken as the same thing."
+
+      private def id_arg(args : JSON::Any) : Int64
+        given = {"id", "note_id", "note"}.compact_map do |key| # rule:idalias
+          whole_number_arg(args, key, "id").try { |value| {key, value} }
+        end
+        if given.map(&.[1]).uniq!.size > 1
+          first, second = given[0], given[1]
+          raise ToolFailure.new("#{first[0]} and #{second[0]} name different notes (#{first[1]} and #{second[1]}); pass one of them")
+        end
+        given.first?.try(&.[1]) || raise ToolFailure.new(ID_REQUIRED)
+      end
+
+      # The text a write adds, also taken as `body` (burl_note_append was
+      # called with `body`, burl_note_set_body's name, 10 times).
+      private def text_arg(args : JSON::Any) : String
+        arg_s?(args, "text") || arg_s?(args, "body") || # rule:bodyalias
+          raise ToolFailure.new("text is required: the text to write. body is taken as the same thing.")
+      end
+
+      # The line a write names, also taken as `line_id` or `line` when it is
+      # a stable id (burl_note_set_line was called with those 7 times). A
+      # line NUMBER is refused, naming where stable ids come from: a number
+      # names a different line after any insert above it.
+      STABLE_ID_SOURCES = "get it from burl_note_read's blocks, or burl_note_grep's stable_id for a line that matches"
+
+      private def stable_id_arg(args : JSON::Any) : String
+        {"stable_id", "line_id", "line"}.each do |key| # rule:linealias
+          value = args[key]?
+          next if value.nil? || value.raw.nil?
+          if value.as_i64? || value.as_s?.try { |s| s.size < 10 && s.to_i64? }
+            raise ToolFailure.new("stable_id takes a line's stable_id, not its number: #{STABLE_ID_SOURCES}.")
+          end
+          return value.as_s? || raise ToolFailure.new("stable_id must be a string: #{key} was #{value.to_json}")
+        end
+        raise ToolFailure.new("stable_id is required: the line's id; #{STABLE_ID_SOURCES}. " \
+                              "line_id is taken as the same thing.")
       end
 
       # burl_attachment_add's file, from `path` or `file_path`, the name

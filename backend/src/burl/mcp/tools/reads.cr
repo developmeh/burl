@@ -609,7 +609,7 @@ module Burl
       # carrying no guidance at any level returns an empty cascade
       # rather than an error, which a model can act on.
       private def guidance_read(args : JSON::Any) : String
-        note = fetch(arg_i64(args, "id"))
+        note = fetch(id_arg(args))
         result = Guidance.new(@db.db).cascade(note.id)
         JSON.build do |json|
           json.object do

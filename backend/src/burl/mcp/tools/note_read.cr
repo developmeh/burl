@@ -38,7 +38,7 @@ module Burl
   module MCP
     class Tools
       private def note_read(args : JSON::Any) : String
-        note = fetch(arg_i64(args, "id"))
+        note = fetch(id_arg(args))
         # The hash first, then every line from the version it names, so
         # the answer's `hash` is the version its text and ids came from.
         # Taken the other way round (plan 409's backlog, measured by
