@@ -37,6 +37,17 @@ On the machine whose key was ended, its own key in the dialog reads "ended" in r
 
 A machine that is stolen but still linked can end a good machine's key as well, and nothing in the notebook marks the ending as the thief's. So press **Revoke...** on the stolen machine's row from a machine you trust first, then give each machine whose key was ended a new key. A burl older than v1.80.0 does not know this record, and still reads an ended key as linked.
 
+## Trust other people's keys
+
+The Identity dialog's **Other people** section lists the people whose keys this notebook trusts. **Add a person's key...** takes their public key, which they copy with **Copy key** on their own This machine row and send to you. Paste it, check that the five words under it match the words they read to you, and pick a level:
+
+- **Trusted**: their guidance edits count as accepted, here and on your linked machines.
+- **Verified**: their writes show as theirs, and nothing more.
+
+**Add** signs a record with this machine's key, so it travels with every copy of the notebook. On a verified row, **Trust...** raises them to trusted. On a trusted row, **Remove...** opens a box that can stop trusting them, or keep them as verified.
+
+Each agent alias under This machine has an **its guidance counts** box. Ticked, guidance that agent changes counts as accepted, here and on your linked machines, without anyone pressing Accept.
+
 ## Find the settings file
 
 burl keeps preferences outside every notebook, in one folder per person:
