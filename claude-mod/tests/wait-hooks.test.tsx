@@ -279,6 +279,25 @@ test('a stable id no note has, and a note with no question, are refused, and not
   expect(engine.last()).toBe('lane-scratch 1/3 0s')
 })
 
+// Plan 2270 SEAT-BIND: with the burl MCP not connected, wait_on and
+// wait_off say how to fix it first, once, and nothing changes.
+test('wait_on and wait_off with the burl MCP not connected say to reconnect it with /mcp', async ($, on) => {
+  const { burl, engine } = await bound($, on)
+  await waitOn($, { question: `burl://note/1135#${Q(1)}` })
+  burl.refuse('no connected MCP tool "burl_note_read" on a server named "burl-burl"')
+
+  const on2 = await waitOn($, { question: `burl://note/1142#${Q(4)}` })
+  const off = await waitOff($, `burl://note/${SID(1135)}`)
+
+  expect(on2.deny).toBe(
+    'The burl MCP server is not connected in this session: reconnect it with /mcp, then retry. /mcp lists it as burl-burl. Nothing is waiting.',
+  )
+  expect(off.deny).toBe(
+    'The burl MCP server is not connected in this session: reconnect it with /mcp, then retry. /mcp lists it as burl-burl. Nothing removed.',
+  )
+  expect(engine.seat().waits.map((wait: { id: string }) => wait.id)).toEqual(['w1'])
+})
+
 test('a stable-id link whose line is not a heading id is refused, and burl is not asked', async ($, on) => {
   const { burl } = await bound($, on)
   const before = burl.sent.length

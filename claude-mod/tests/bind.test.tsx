@@ -414,7 +414,10 @@ test('bind_todo says the server was not reached, rather than that the note is mi
 
   const refused = await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 853 })
 
-  expect(refused.deny).toContain('burl-burl could not be reached')
+  // Plan 2270 SEAT-BIND: the fix first, said once, and no blind "try again".
+  expect(refused.deny).toBe(
+    'The burl MCP server is not connected in this session: reconnect it with /mcp, then retry. /mcp lists it as burl-burl. Nothing is bound.',
+  )
   expect(refused.deny).not.toContain('There is no note')
 })
 

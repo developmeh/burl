@@ -10,7 +10,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 
-import { callBurl, gate, isInTime, serverOf, waitOwnerOf } from './call'
+import { callBurl, gate, isInTime, notConnected, serverOf, waitOwnerOf } from './call'
 import { cut } from './band'
 import { formatClock } from './todo'
 import {
@@ -196,7 +196,7 @@ export async function waitOn(
   }
   const { noteId, got } = answer.value
   if (got.kind === 'unreachable') {
-    return { deny: `${server} could not be reached (${got.text}). Nothing is waiting; try again once it is connected.` }
+    return { deny: notConnected(server, 'Nothing is waiting.') }
   }
   if (noteId === null) {
     if (got.kind === 'missing') return { deny: 'No note has that stable id; nothing is waiting.' }
@@ -276,7 +276,7 @@ export async function waitOff($: EngineInterface, args: { wait?: unknown }, afte
       }
       const got = answer.value
       if (!('noteId' in got)) {
-        if (got.kind === 'unreachable') return { deny: `${server} could not be reached (${got.text}). Nothing removed; try again once it is connected.` }
+        if (got.kind === 'unreachable') return { deny: notConnected(server, 'Nothing removed.') }
         return { deny: `No wait is named ${JSON.stringify(name)}. ${said(waits, await waitOwnerOf($))}` }
       }
       noteId = got.noteId

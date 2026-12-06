@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Binding } from '../types'
 import { bandRows, type Tone } from './band'
 import { boardStart, boardTurnEnd, registerBoard } from './board-hooks'
-import { callBurl, gate, isInTime, isOwnTool, onAnyServer, READS, serverOf, waitOwnerOf, WRITES } from './call'
+import { callBurl, gate, isInTime, isOwnTool, notConnected, onAnyServer, READS, serverOf, waitOwnerOf, WRITES } from './call'
 import { homeDir, type SeatFile, seatsDir, sessionsDir, startTimeOf } from './seats'
 import { notebookPathOf, notebookTailOf, sayIfBothSet, unservedRowsOf, unservedStatusOf } from './notebook'
 import { type OwnSlot, ownSlot, readSlots, slotsDirOf } from './slots'
@@ -417,7 +417,7 @@ async function bind($: EngineInterface, args: BindArgs): Promise<{ result: strin
     generation = ++bindGeneration
     const tree = await callBurl($, 'burl_tree', { id: noteId, depth: 0 })
     if (!tree.ok && tree.isUnreachable) {
-      return { refusal: `${server} could not be reached (${tree.text}). Nothing is bound; try again once it is connected.` }
+      return { refusal: notConnected(server, 'Nothing is bound.') }
     }
     const note = tree.ok ? (tree.json as { notes: { title: string; format: string }[] }).notes[0] : undefined
     if (note === undefined || note.format !== 'todotxt') return { refusal: notTodo }

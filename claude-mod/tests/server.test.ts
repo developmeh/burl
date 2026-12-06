@@ -98,7 +98,7 @@ describe('the server the mod calls', () => {
 
     const refused = await $.tool.call({ tool: 'mcp__burl__bind_todo', note: 50 })
 
-    expect(refused.deny).toContain('burl-aperture could not be reached')
+    expect(refused.deny).toContain('/mcp lists it as burl-aperture.')
   })
 
   test('is the one bind_todo tells the model it binds in', async ($, on) => {

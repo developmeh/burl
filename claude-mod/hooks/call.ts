@@ -59,6 +59,17 @@ export function isOwnTool(server: string, name: string, tools: readonly string[]
 
 export const gate = new OneInFlight()
 
+// What a seat tool says when the seat's burl MCP is not connected (plan
+// 2270, SEAT-BIND). Its first sentence is the fix, said once: 46 bind_todo
+// calls in fleet transcripts met the engine's own error and "try again
+// once it is connected", and 13 of them were the same call again, which no
+// retry fixes. Only reconnecting the server in /mcp does, so the refusal
+// names the server as /mcp lists it, and leaves the engine's text out.
+// `nothing` says what did not happen.
+export function notConnected(server: string, nothing: string): string {
+  return `The burl MCP server is not connected in this session: reconnect it with /mcp, then retry. /mcp lists it as ${server}. ${nothing}`
+}
+
 export type Answer =
   | { ok: true; json: unknown }
   | { ok: false; text: string; isUnreachable?: true }

@@ -101,7 +101,9 @@ shows every id. Then ask Claude to bind the session to the note:
 
 The status line shows the note's count from then on, and the work pane, a
 panel listing the note's lines, opens beside the chat. Until a notebook is
-found, `bind_todo` cannot reach one and says so.
+found, `bind_todo` cannot reach one and says so: "The burl MCP server is not
+connected in this session: reconnect it with /mcp, then retry." `wait_on` and
+`wait_off` say the same.
 
 ## How the mod finds your notebook
 
