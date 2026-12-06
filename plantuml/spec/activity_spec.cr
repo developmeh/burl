@@ -13,6 +13,7 @@ module ActivitySpec
   PAGES = %w(beta-01 beta-02 beta-03 beta-05 beta-06 beta-44 beta-07 beta-08 beta-09 beta-63 jar-if_stereo jar-if_is_stereo beta-10 jar-elseif_stereo jar-elseif_is_stereo
     beta-16 beta-17 beta-20 beta-21 beta-22 beta-65 jar-repeat_stereo jar-while_stereo
     beta-12 jar-switch_stereo probe-s6 probe-s7
+    jar-activity-color-prefix__color_before_fork web-beta-24 web-beta-25 web-beta-26 web-beta-27 web-beta-28 web-beta-29 web-beta-30
     jar-activity-color-prefix__color_before_if jar-activity-color-prefix__color_before_switch jar-activity-color-prefix__color_before_switch_three_cases jar-activity-color-prefix__color_before_while jar-activity-color-prefix__color_inside_case jar-activity-color-prefix__color_multiline_activity jar-activity-color-prefix__color_then_action jar-activity-deprecated-color__elseif_color jar-activity-deprecated-color__elseif_is_color jar-activity-deprecated-color__if_color jar-activity-deprecated-color__if_is_color jar-activity-deprecated-color__repeat_color jar-activity-deprecated-color__repeat_label_color jar-activity-deprecated-color__switch_color jar-activity-deprecated-color__while_color jar-warnings__activity_color jar-warnings__repeat_color jar-warnings__repeat_label_color probe-c1 probe-c2
     probe-g01 probe-g02 probe-g03 probe-g04 probe-g05 probe-g06 probe-g07 probe-g08 probe-g09 probe-g10)
 
@@ -88,7 +89,7 @@ end
 
 describe "what an activity diagram refuses by name (15 S9)" do
   {
-    ":a;\nfork\n:b;\nend fork"                                                => "burl does not draw this yet: fork in an activity diagram",
+    ":a;\nsplit\n:b;\nend split"                                              => "burl does not draw this yet: split in an activity diagram",
     ":a;\nnote right: n"                                                      => "burl does not draw this yet: note in an activity diagram",
     "|Lane|\n:a;"                                                             => "burl does not draw this yet: a swimlane in an activity diagram",
     ":a|"                                                                     => "burl does not draw this yet: an SDL shape in an activity diagram",
@@ -96,6 +97,11 @@ describe "what an activity diagram refuses by name (15 S9)" do
     "#red :a;"                                                                => "burl does not draw this yet: a colour before an instruction in an activity diagram",
     "!pragma useVerticalIf on\nif (a) then\n:b;\nelseif (c) then\n:d;\nendif" => "burl does not draw this yet: !pragma useVerticalIf in an activity diagram",
     "stop\n:a;"                                                               => "not laid out yet: an action after a stop or an end in an activity diagram (line 3)",
+    ":a;\nfork again"                                                         => "burl does not draw this yet: a fork again with no fork in an activity diagram",
+    ":a;\nend fork"                                                           => "burl does not draw this yet: an end fork with no fork in an activity diagram",
+    "fork\n:a;\nfork again\n:b;"                                              => "burl does not draw this yet: a fork with no end fork in an activity diagram",
+    "fork\n:a;\n->x;\nfork again\n:b;\nend fork"                              => "burl does not draw this yet: an arrow label at the end of a fork branch in an activity diagram",
+    "fork\n->x;\n:a;\nfork again\n:b;\nend fork"                              => "not laid out yet: an arrow label first in a fork branch in an activity diagram (line 2)",
     ":a;\ncase (b)"                                                           => "burl does not draw this yet: a case with no switch in an activity diagram",
     "switch (x)\ncase (a)\n:a;"                                               => "burl does not draw this yet: a switch with no endswitch in an activity diagram",
     "switch (x)\n:z;\ncase (a)\n:a;\ncase (b)\n:b;\nendswitch"                => "burl does not draw this yet: an instruction before a switch's first case in an activity diagram",
@@ -139,8 +145,12 @@ describe "a new-syntax activity diagram, as 1.2026.10 draws it" do
     %w(jar-warnings__activity_color jar-warnings__repeat_color jar-activity-deprecated-color__if_color probe-c1 probe-c2).each { |n| same.call(n).should eq({n, nil}) }
   end
 
-  it "refuses what N1 to N4 do not draw by name (fork, note, swimlane, pragma)" do
-    ActivitySpec.refusal("@startuml\n:a;\nfork\n:b;\nend fork\n@enduml\n").should eq("burl does not draw this yet: fork in an activity diagram")
+  it "draws fork with its bars, end merge with its diamond, and an end fork label (beta-24, beta-25, beta-28, beta-30)" do
+    %w(web-beta-24 web-beta-25 web-beta-28 web-beta-30).each { |n| same.call(n).should eq({n, nil}) }
+  end
+
+  it "refuses what N1 to N6 do not draw by name (split, note, swimlane, pragma)" do
+    ActivitySpec.refusal("@startuml\n:a;\nsplit\n:b;\nend split\n@enduml\n").should eq("burl does not draw this yet: split in an activity diagram")
     ActivitySpec.refusal("@startuml\n|L|\n:a;\n@enduml\n").should eq("burl does not draw this yet: a swimlane in an activity diagram")
     ActivitySpec.refusal("@startuml\n!pragma useVerticalIf on\n:a;\n@enduml\n").should eq("burl does not draw this yet: !pragma useVerticalIf in an activity diagram")
   end

@@ -37,6 +37,7 @@ module PlantUML::Activity
       when While  then LoopTiles.while_tile(n, nil, m)
       when Repeat then LoopTiles.repeat_tile(n, m)
       when Switch then SwitchTiles.of(n, m)
+      when Fork   then ForkTiles.of(n, m)
       else             raise Render::Refused.new("an activity instruction", n.line_number)
       end
     end

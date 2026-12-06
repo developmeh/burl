@@ -1,4 +1,4 @@
-# 15. Activity diagrams (new syntax): a straight line of actions, if, loops and switch
+# 15. Activity diagrams (new syntax): a straight line of actions, if, loops, switch and fork
 
 Source: PlantUML `1.2026.10 / a00eddaf`, the picture oracle `picture-oracle.pin` names, run in file mode with `-tsvg` under the nix oracle's wrapper, offline (`unshare -rn`), through `~/.claude/burl-heavyslot.sh`. The Java is read at `a00eddaf` of plantuml/plantuml. Measured 2026-12-05 by burl-puml for plan 2220's first slice, N1+N2, against master `6f9e72f30`. The corpus and census are plan 2220's `activityplan-census-2026-12-05.tar.gz` (plantuml.burl note 34).
 
@@ -12,6 +12,7 @@ Source: PlantUML `1.2026.10 / a00eddaf`, the picture oracle `picture-oracle.pin`
 - `while` … `endwhile`, `repeat` … `repeat while`, and `backward:` in either (plan 2220 N3, added 2026-12-05).
 - `switch` … `case` … `endswitch` (plan 2220 N4, added 2026-12-06).
 - the deprecated colour prefix `#c:` before an action, `if`, `elseif`, `while`, `repeat` or `switch`, read and drawn as 1.2026.10 does: uncoloured, under a warning banner (plan 2220 N5, added 2026-12-06).
+- `fork` … `fork again` … `end fork` or `end merge`, with an `{label}` on `end fork` (plan 2220 N6, added 2026-12-06).
 
 Everything else an activity diagram may hold is refused by name (S9); plan 2220 slices it. The old syntax (`(*) -->`) is plan 2220's slice O.
 
@@ -36,7 +37,9 @@ G2  line     = [ PREFIX ] ":" TEXT ";"     (one line, or ":" … ";" over severa
              | "case" "(" LABEL ")"
              | "endswitch"
              | [ PREFIX ":" ] "while" "(" COND ")" …   (S11)
-             | [ PREFIX ":" ] "repeat" [ ":" TEXT ";" ] (S12) ;
+             | [ PREFIX ":" ] "repeat" [ ":" TEXT ";" ] (S12)
+             | "fork" [ ";" ] | "fork" "again" [ ";" ]
+             | ( "end" "fork" | "fork" "end" | "end" "merge" ) [ "{" TEXT "}" ] [ ";" ]   (S15) ;
 PREFIX       = "#" WORD [ "-" | "\\" | "|" | "/" ] WORD   (`ColorParser.COLOR_REGEXP`: two word characters at least)
 ```
 
@@ -167,6 +170,19 @@ Measured on 1.2026.10 on the 18 sources of the 144 refused first on it that need
 - The page draws them in 07 T138's banner, at the top. The diagram's block is its extent + 25 across (with no banner the page is that + 11, so `(int)(span + 36)` as S5 has it). The banner block is as wide as the wider of that block and the banner + 10, its top left 5 in. The diagram moves down by the banner's height, at the same x. The page is `(int)` of the block across + 11 and of the extent + 36 + the banner's height down. Measured: activity_color 600 by 93 against 63 by 72 with no prefix; probe-c1's rect stretches to the diagram, span + 5.
 - An instruction with a blank between the colour and its `:` or keyword, a stereotype before the `:` (`deprecated_color_ignored`), and a prefix before any other keyword are refused by name, as S9 names them.
 
+## fork (plan 2220 N6)
+
+Measured on 1.2026.10 on the 8 sources of the 144 that fork alone kept from drawing (web-beta-24 to -30 and the jar's `color_before_fork`), and read at a00eddaf.
+
+**S15. `fork` … `fork again` … `end fork {label}` or `end merge`** (`FtileFactoryDelegatorCreateParallel`, `AbstractParallelFtilesBuilder`, `ParallelBuilderFork`, `ParallelBuilderMerge`, `FtileForkInner`, `FtileBlackBlock`).
+- Each branch is its body, 14 wider on each side, centred in a height of the tallest body + 40. The branches stand side by side with no gap between them, and the whole is centred under the fork.
+- A bar sits on top: a rect 6 high and as wide as the branches, `#555` filled and stroked, rounded 5 (`rx="2.5"`). It joins the bar above it and the branches below with no gap. The X compression counts only 2 at each of its ends (`ignoreForCompressionOnX`, `URectangle.drawWhenCompressed`), so the empty 12 between its end and the nearest box shrinks to 10: the jar's 181.161-wide bar on web-beta-24, 4 under the branches' 185.161.
+- From the bar's bottom an arrow runs straight down into each branch's way in, at that branch's left.
+- `end fork` puts the same bar below. From each branch that goes on, an arrow runs from its way out straight down to the bar's top. A branch that ends (`end`, `stop`) draws none. `{label}` is drawn as written, braces and all, at 11, 5 right of the bar and centred on its top. It widens the bar's tile by its width + 5, to the right.
+- `end merge` puts the 24 by 24 diamond below instead of a bar. Each branch that goes on runs down to the diamond's middle height, then across into its left or right vertex, or straight down into its top when it starts above the diamond.
+- An arrow label (`->label;`) first in a branch, or last before `fork again` or `end fork`, is not measured and is refused by name.
+- `fork again` outside a fork, `end fork` with no fork, and a fork with no `end` are refused by name, as S9 names them.
+
 ## Refused
 
-**S9. Everything else, by name.** "… in an activity diagram": `break`, `fork`, `split`, notes, partitions and groups, swimlanes, SDL shapes, `detach` and `kill`, connectors, `goto` and `label`, styled arrows, a colour prefix S14 does not read and a stereotype before an action's `:`, skinparams, `<style>`, sprites, a title, legend, header, footer or caption, any `!pragma` (`useVerticalIf` builds another layout), formulas and an embedded `{{ }}` diagram. Each waits for its slice of plan 2220. Text art, PNG and PDF are refused too: an activity diagram is drawn as SVG only.
+**S9. Everything else, by name.** "… in an activity diagram": `break`, `split`, notes, partitions and groups, swimlanes, SDL shapes, `detach` and `kill`, connectors, `goto` and `label`, styled arrows, a colour prefix S14 does not read and a stereotype before an action's `:`, skinparams, `<style>`, sprites, a title, legend, header, footer or caption, any `!pragma` (`useVerticalIf` builds another layout), formulas and an embedded `{{ }}` diagram. Each waits for its slice of plan 2220. Text art, PNG and PDF are refused too: an activity diagram is drawn as SVG only.

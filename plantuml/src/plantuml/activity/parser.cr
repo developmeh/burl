@@ -103,6 +103,14 @@ module PlantUML::Activity
     end
   end
 
+  # `fork` … `fork again` … `end fork {label}` or `end merge` (S15): its
+  # branches, how it ends and the label `end fork` gives its bar.
+  class Fork < Node
+    getter branches = [[] of Node]
+    property? merge = false
+    property label : String? = nil
+  end
+
   class Graph
     getter nodes : Array(Node)
     getter diagram : Diagram
@@ -141,7 +149,10 @@ module PlantUML::Activity
     ENDSWITCH    = /\Aend#{WS}*switch\z/i
     # `#c:` before an instruction (S14; `ColorParser.COLOR_REGEXP`, then
     # its `:`), and the rest of the line.
-    PREFIX = /\A(#\w+[-\\|\/]?\w+):(.*)\z/
+    PREFIX     = /\A(#\w+[-\\|\/]?\w+):(.*)\z/
+    FORK       = /\Afork;?\z/i
+    FORK_AGAIN = /\Afork#{WS}*again;?\z/i
+    END_FORK   = /\A(?:end#{WS}*fork|fork#{WS}*end|end#{WS}*(merge))#{WS}*(\{.+\})?;?\z/i
     # The first word of a line this subset refuses, named (S9).
     KEYWORDS = %w(while endwhile repeat backward break switch case endswitch fork split end merge partition
       group package rectangle card note floating detach kill goto label skinparam title legend header footer caption)
@@ -210,45 +221,53 @@ module PlantUML::Activity
         @link = m[1]
       when m = ARROW_LABEL.match(text)
         @arrow_label = m[1].strip
-      when m = SWITCH.match(text)
-        open_switch(m, number, raw)
-      when m = CASE.match(text)
-        case_branch(m, number, raw)
-      when ENDSWITCH.matches?(text)
-        endswitch(number, raw)
-      when m = REPEAT_WHILE.match(text)
-        repeat_while(m, number, raw)
-      when m = REPEAT.match(text)
-        open_repeat(m, number, raw)
-      when m = WHILE.match(text)
-        open_while(m, number, raw)
-      when m = ENDWHILE.match(text)
-        endwhile(m, number, raw)
-      when m = BACKWARD.match(text)
-        backward(m, number, raw)
-      when m = IF.match(text)
-        open_if(m, number, raw)
-      when m = ELSEIF.match(text)
-        elseif(m, number, raw)
-      when m = ELSE.match(text)
-        else_branch(m, number, raw)
-      when ENDIF.matches?(text)
-        endif(number, raw)
+      when block(text, raw, number)
       else
-        word = text.split(/#{WS}+/).first
-        if text.starts_with?('|')
-          gap(number, raw, "a swimlane")
-        elsif text.starts_with?('-') || text.starts_with?('(')
-          gap(number, raw, "an arrow or a connector")
-        elsif text.starts_with?('#')
-          gap(number, raw, "a colour before an instruction")
-        elsif word.downcase == "floating"
-          gap(number, raw, "note")
-        else
-          gap(number, raw, word)
-        end
+        refuse_by_name(text, raw, number)
       end
       index
+    end
+
+    # The block instructions -- fork, switch, the loops and if -- each with
+    # its opener, its middles and its closer. False when the line is none
+    # of them.
+    private def block(text, raw, number) : Bool
+      case
+      when m = END_FORK.match(text)     then end_fork(m, number, raw)
+      when FORK_AGAIN.matches?(text)    then fork_again(number, raw)
+      when FORK.matches?(text)          then open_fork(number)
+      when m = SWITCH.match(text)       then open_switch(m, number, raw)
+      when m = CASE.match(text)         then case_branch(m, number, raw)
+      when ENDSWITCH.matches?(text)     then endswitch(number, raw)
+      when m = REPEAT_WHILE.match(text) then repeat_while(m, number, raw)
+      when m = REPEAT.match(text)       then open_repeat(m, number, raw)
+      when m = WHILE.match(text)        then open_while(m, number, raw)
+      when m = ENDWHILE.match(text)     then endwhile(m, number, raw)
+      when m = BACKWARD.match(text)     then backward(m, number, raw)
+      when m = IF.match(text)           then open_if(m, number, raw)
+      when m = ELSEIF.match(text)       then elseif(m, number, raw)
+      when m = ELSE.match(text)         then else_branch(m, number, raw)
+      when ENDIF.matches?(text)         then endif(number, raw)
+      else                                   return false
+      end
+      true
+    end
+
+    # A line this subset does not read, refused by its first word or its
+    # shape (S9).
+    private def refuse_by_name(text, raw, number) : Nil
+      word = text.split(/#{WS}+/).first
+      if text.starts_with?('|')
+        gap(number, raw, "a swimlane")
+      elsif text.starts_with?('-') || text.starts_with?('(')
+        gap(number, raw, "an arrow or a connector")
+      elsif text.starts_with?('#')
+        gap(number, raw, "a colour before an instruction")
+      elsif word.downcase == "floating"
+        gap(number, raw, "note")
+      else
+        gap(number, raw, word)
+      end
     end
 
     # `#c:` before an instruction (S14): the colour is ignored, as 1.2026.10
@@ -346,8 +365,36 @@ module PlantUML::Activity
       when If     then "an if with no endif"
       when While  then "a while with no endwhile"
       when Switch then "a switch with no endswitch"
+      when Fork   then "a fork with no end fork"
       else             "a repeat with no repeat while"
       end
+    end
+
+    # `fork` (S15): its first branch opens with it.
+    private def open_fork(number) : Nil
+      f = Fork.new(number)
+      add f
+      @open << f
+      @stack << f.branches.last
+    end
+
+    private def fork_again(number, raw) : Nil
+      f = @open.last?.as?(Fork)
+      return (gap(number, raw, "a fork again with no fork"); nil) unless f
+      return (gap(number, raw, "an arrow label at the end of a fork branch"); nil) if @arrow_label
+      @stack.pop
+      f.branches << [] of Node
+      @stack << f.branches.last
+    end
+
+    private def end_fork(m, number, raw) : Nil
+      f = @open.last?.as?(Fork)
+      return (gap(number, raw, "an end fork with no fork"); nil) unless f
+      return (gap(number, raw, "an arrow label at the end of a fork branch"); nil) if @arrow_label
+      f.merge = !m[1]?.nil?
+      f.label = m[2]?
+      @open.pop
+      @stack.pop
     end
 
     private def open_switch(m, number, raw) : Nil
