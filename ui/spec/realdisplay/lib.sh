@@ -109,6 +109,12 @@ rd_start() {
   # `RD_SEED=<file>` opens a copy of that notebook instead of the demo,
   # for a case whose other side has to share its history.
   #
+  # `RD_RUN_IN=<command>` runs burl under that command, which must exec it
+  # (so `$!` stays burl's pid): `nsenter --net=/proc/<pid>/ns/net` puts a
+  # second burl on another network namespace's address, for a case with two
+  # burls on one network (PAIR-PERSON's person-pair-gesture.sh). Split on
+  # spaces, so it names no path with one.
+  #
   # `RD_DB_AT=<path>` opens that path itself, outside `$RD_WORK`, so a
   # second `rd_start` after an `rd_cleanup` opens the same file: what
   # burl remembers about a file is keyed on its real path (SHADER-TRUST's
@@ -120,7 +126,8 @@ rd_start() {
   if [ -n "${RD_NO_PATH:-}" ]; then
     (cd "$RD_WORK" && BURL_UI_WINDOW="${RD_WINDOW:-800x450}" DISPLAY="$RD_DISP" exec "$BURL_UI") >"$RD_WORK/app.log" 2>&1 &
   else
-    BURL_UI_WINDOW="${RD_WINDOW:-800x450}" DISPLAY="$RD_DISP" "$BURL_UI" "$RD_DB" >"$RD_WORK/app.log" 2>&1 &
+    # shellcheck disable=SC2086 # RD_RUN_IN is a command prefix, split on purpose
+    BURL_UI_WINDOW="${RD_WINDOW:-800x450}" DISPLAY="$RD_DISP" ${RD_RUN_IN:-} "$BURL_UI" "$RD_DB" >"$RD_WORK/app.log" 2>&1 &
   fi
   RD_APP_PID=$!
 

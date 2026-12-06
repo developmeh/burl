@@ -330,6 +330,8 @@ module Burl
           script_link_with!(arg)
         when "person-pin"
           run_person_pin(arg)
+        when "person-copy-code"
+          person_copy_code!
         else
           return false
         end

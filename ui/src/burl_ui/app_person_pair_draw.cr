@@ -135,6 +135,7 @@ module Burl
           x, row + 2, w, TRUST_SMALL_SIZE - 1, Palette.muted)
         allowed = request.status.accepted?
         Raygui.lock if allowed
+        record_region("panel.identity.pair_allow", x, row + 6, TRUST_BTN_W, TRUST_BTN_H)
         allow = trust_button("Allow", x, row + 6)
         reject = trust_button("Reject", x + TRUST_BTN_W + 10, row + 6)
         Raygui.unlock if allowed
@@ -191,6 +192,7 @@ module Burl
         verified = draw_identity_radio(x, row + 24, w, level == "verified", "Verified", "")
         draw_text("their writes show as theirs; nothing more", x + 90, row + 26, TRUST_SMALL_SIZE - 1, Palette.muted)
         @person_level_rects = {trusted, verified}
+        {trusted, verified}.each { |r| record_region("panel.identity.pair_level", r[0], r[1], r[2], r[3]) }
         row + 54
       end
 
@@ -235,6 +237,7 @@ module Burl
         addr_x = left + 118
         draw_person_field(@person_addr_field, addr_x, row, text_w - 118, @person_focus_addr, "panel.identity.pair_addr_field")
         row += IDENTITY_FIELD_H + 16
+        record_region("panel.identity.pair_go", left, row, TRUST_BTN_W, TRUST_BTN_H)
         @actions["identity-person-pair"].call if trust_button("Pair", left, row)
         @actions["identity-trust-cancel"].call if trust_button("Cancel", left + TRUST_BTN_W + 10, row)
         if error = @person_error
@@ -291,6 +294,7 @@ module Burl
           left, row + 4, text_w, TRUST_SMALL_SIZE - 1, Palette.muted)
         allowed = person_allowed?
         Raygui.lock if allowed
+        record_region("panel.identity.pair_allow", left, row + 6, TRUST_BTN_W, TRUST_BTN_H)
         @actions["identity-person-allow"].call if trust_button("Allow", left, row + 6)
         Raygui.unlock if allowed
         # Cancel withdraws the request until this side allows; after, the

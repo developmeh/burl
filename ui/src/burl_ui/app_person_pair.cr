@@ -405,13 +405,29 @@ module Burl
         end
       end
 
-      # What a rule reads while a pairing box is open.
+      # `person-copy-code`, for the real-display case only: P2's live code
+      # onto this display's clipboard, where the case reads what a person
+      # would read off the screen. A step and not an action, as
+      # `person-pairing-on` is, so no person can arm it.
+      def person_copy_code! : Nil
+        code = @serve_host.try(&.gate.code) || return
+        Raylib.set_clipboard_text(code)
+      end
+
+      # What a rule reads while a pairing box is open. The two rows of
+      # words are the other side's then this machine's, so a case can
+      # assert that both screens show the same two rows, sides swapped.
       private def manifest_person(j : JSON::Builder) : Nil
         j.field "person_stage", @person_stage.to_s.downcase
         j.field "person_card", person_card.try(&.root.name) || ""
         j.field "person_card_level", @person_card_level
+        j.field "person_card_allowed", (person_card.try(&.status.accepted?) || false).to_s
+        j.field "person_card_both", (person_card.try(&.asker_allowed?) || false).to_s
         j.field "person_error", @person_error || @person_card_error || ""
         j.field "person_status", @person_allowed ? @person_status : ""
+        theirs = @person_stage.show? ? person_card.try(&.root.fingerprint) : @person_ticket.try(&.home.fingerprint)
+        j.field "person_words_theirs", theirs.try { |fp| link_words(fp) } || ""
+        j.field "person_words_mine", link_home.try { |home| link_words(home.fingerprint) } || ""
       end
     end
   end

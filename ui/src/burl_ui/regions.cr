@@ -470,6 +470,9 @@ module Burl
         panel.identity.pair_code_field
         panel.identity.pair_addr_field
         panel.identity.pair_status
+        panel.identity.pair_go
+        panel.identity.pair_allow
+        panel.identity.pair_level
         panel.bind
         panel.bind.border
         panel.shader_editor
