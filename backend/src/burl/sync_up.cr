@@ -273,9 +273,8 @@ module Burl
       pin = "#{UP_PIN_PREFIX}#{Random::Secure.hex(8)}"
       WriteTransaction.open(db.db) do |conn|
         stale = (Time.utc - UP_PIN_MAX_AGE).to_rfc3339(fraction_digits: 3)
-        conn.exec "DELETE FROM merkle_roots WHERE kind = 'pin' AND name LIKE ? AND created_at < ?",
-          "#{UP_PIN_PREFIX}%", stale
         merkle = Merkle.new(conn)
+        merkle.drop_pins!(UP_PIN_PREFIX, older_than: stale)
         declared = up.objects.to_h { |o| {o.hash, o.kind} }
         lists = {} of String => Array(String)
         held = Set(String).new
@@ -339,7 +338,7 @@ module Burl
     # pinned theirs' root under its own record) or refused.
     def self.release_up!(db : Database, pin : String) : Nil
       WriteTransaction.open(db.db) do |conn|
-        conn.exec "DELETE FROM merkle_roots WHERE name = ? AND kind = 'pin'", pin
+        Merkle.new(conn).drop_pin!(pin)
       end
     end
 
@@ -364,11 +363,8 @@ module Burl
     # from home ('synced'), which names home's versions under wrappers
     # home never held.
     private def self.up_roots(db : Database) : Array(RootRow)
-      db.db.query_all(<<-SQL, as: {String, Bytes, String, String})
-        SELECT name, hash, kind, created_at FROM merkle_roots
-        WHERE reason IS NULL OR reason <> 'synced' ORDER BY rowid
-        SQL
-        .map { |(name, hash, kind, at)| RootRow.new(name, Merkle.hex(hash), kind, at) }
+      db.merkle.roots_written.reject { |r| r.reason == "synced" }
+        .map { |r| RootRow.new(r.name, r.hash, r.kind, r.created_at) }
     end
 
     private def self.up_notes(db : Database) : Array(UpNote)

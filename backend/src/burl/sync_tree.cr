@@ -245,9 +245,7 @@ module Burl
     private def self.only_home_rows!(dest : Database, rows : Array(RootRow)) : Nil
       keep = rows.map(&.name).to_set
       WriteTransaction.open(dest.db) do |conn|
-        conn.query_all("SELECT name FROM merkle_roots WHERE name <> ?", Merkle::LIVE_ROOT, as: String).each do |name|
-          conn.exec "DELETE FROM merkle_roots WHERE name = ?", name unless keep.includes?(name) # rule:onlyhome
-        end
+        Merkle.new(conn).drop_roots_except!(keep) # rule:onlyhome
       end
     end
 
@@ -259,9 +257,9 @@ module Burl
     # come back as duplicates.
     private def self.fill!(dest : Database, tree : Tree, plan : PullPlan) : Nil
       WriteTransaction.open(dest.db) do |conn|
-        conn.exec "DELETE FROM merkle_roots WHERE name <> ?", Merkle::LIVE_ROOT
-        {"published_copies", "sync_peer_roots", "sync_peers", "shortcuts"}.each { |t| conn.exec "DELETE FROM #{t}" }
         merkle = Merkle.new(conn)
+        merkle.drop_roots_except!
+        {"published_copies", "sync_peer_roots", "sync_peers", "shortcuts"}.each { |t| conn.exec "DELETE FROM #{t}" }
         # In the order home walked them: a list delta's base and an
         # object's children always come earlier, or are in the snapshot.
         tree.objects.each do |object|
@@ -272,12 +270,7 @@ module Burl
           merkle.ingest!(object.hash, object.kind, object.body, children, base: object.base)
         end
         rows = plan.carried + tree.roots
-        rows.each do |row|
-          conn.exec(<<-SQL, row.name, Merkle.bin(row.hash), row.kind, row.created_at)
-            INSERT OR IGNORE INTO merkle_roots (name, hash, kind, reason, created_at)
-            VALUES (:name, :hash, :kind, 'synced', :created_at)
-            SQL
-        end
+        rows.each { |row| merkle.adopt_root!(row.name, row.hash, row.kind, row.created_at) }
         tree.copies.each do |c|
           conn.exec(<<-SQL, c.copy_id, Merkle.bin(c.fork_root), c.consumed_at, c.consumed_root.try { |h| Merkle.bin(h) }, c.created_at, c.holder)
             INSERT INTO published_copies (copy_id, fork_root, is_copy, consumed_at, consumed_root, created_at, holder)
@@ -340,10 +333,7 @@ module Burl
           merkle = Merkle.new(conn)
           rows.each do |row|
             copy_held!(merkle, theirs.merkle, row.hash)
-            added += conn.exec(<<-SQL, row.name, Merkle.bin(row.hash), row.kind, row.created_at).rows_affected.to_i
-              INSERT OR IGNORE INTO merkle_roots (name, hash, kind, reason, created_at)
-              VALUES (:name, :hash, :kind, 'synced', :created_at)
-              SQL
+            added += 1 if merkle.adopt_root!(row.name, row.hash, row.kind, row.created_at)
           end
           conn.exec(<<-SQL, PULL_PEER, TREE_SCOPE, theirs.merkle.root_hash)
             INSERT INTO sync_peers (peer, scope, sync_id, synced_at)

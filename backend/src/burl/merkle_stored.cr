@@ -168,5 +168,64 @@ module Burl
         read_root(rs)
       end
     end
+
+    # Every named root in the order its row was written, oldest first:
+    # a root another side sends keeps that order (`SyncExchange.up`).
+    # Plan 2184 SYNC-ROOTS.
+    def roots_written : Array(Root)
+      rows = [] of Root
+      @db.query("SELECT name, hash, kind, reason, created_at FROM merkle_roots ORDER BY rowid") do |rs|
+        rs.each { rows << read_root(rs) }
+      end
+      rows
+    end
+
+    # Names the tree at `hash` as another side named it: its name, kind and
+    # time kept, and `reason` saying how it came. A name this store already
+    # has keeps its own row. Answers whether it wrote. Plan 2184 SYNC-ROOTS.
+    def adopt_root!(name : String, hash : String, kind : String, created_at : String,
+                    reason : String = "synced") : Bool
+      @db.exec(<<-SQL, name, Merkle.bin(hash), kind, reason, created_at).rows_affected > 0
+        INSERT OR IGNORE INTO merkle_roots (name, hash, kind, reason, created_at)
+        VALUES (:name, :hash, :kind, :reason, :created_at)
+        SQL
+    end
+
+    # Drops every root but the live one and those named in `keep`.
+    def drop_roots_except!(keep : Enumerable(String) = [] of String) : Nil
+      @db.exec("DELETE FROM merkle_roots WHERE name <> ? AND name NOT IN (SELECT value FROM json_each(?))",
+        LIVE_ROOT, keep.to_a.to_json)
+    end
+
+    # Drops every root whose reason is `reason`.
+    def drop_roots_with_reason!(reason : String) : Nil
+      @db.exec("DELETE FROM merkle_roots WHERE reason = ?", reason)
+    end
+
+    # Drops every pin whose name starts with `prefix`, but `except`, and
+    # with `older_than` (a time as `created_at` is written) only those
+    # made before it.
+    def drop_pins!(prefix : String, except : String? = nil, older_than : String? = nil) : Nil
+      pattern = prefix.gsub(/[\\%_]/) { |c| "\\#{c}" } + "%"
+      sql = String.build do |io|
+        io << "DELETE FROM merkle_roots WHERE kind = 'pin' AND name LIKE ? ESCAPE '\\'"
+        io << " AND name <> ?" if except
+        io << " AND created_at < ?" if older_than
+      end
+      args = [pattern] of DB::Any
+      except.try { |e| args << e }
+      older_than.try { |t| args << t }
+      @db.exec(sql, args: args)
+    end
+
+    # Drops the pin `name`, and no root of another kind by that name.
+    def drop_pin!(name : String) : Nil
+      @db.exec("DELETE FROM merkle_roots WHERE name = ? AND kind = 'pin'", name)
+    end
+
+    # The names of every root but the live one that name the tree `hash`.
+    def root_names_for(hash : String) : Array(String)
+      @db.query_all("SELECT name FROM merkle_roots WHERE hash = ? AND name <> ?", Merkle.bin(hash), LIVE_ROOT, as: String)
+    end
   end
 end

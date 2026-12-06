@@ -619,7 +619,7 @@ module Burl
       lean = Database.open(dest)
       begin
         WriteTransaction.open(lean.db) do |conn|
-          conn.exec "DELETE FROM merkle_roots WHERE reason = 'synced'"
+          Merkle.new(conn).drop_roots_with_reason!("synced")
           EdgeLists.flatten!(conn) # rule:leanflat
         end
         lean.compact!
