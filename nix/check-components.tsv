@@ -72,6 +72,7 @@ burl-install-purge	dist
 burl-mac-dist-selftest	dist
 burl-cache-darwin-selftest	dist
 burl-macos-relocate	dist
+burl-recipes-unit	dist
 burl-mime-claims	dist
 burl-versym-guard	dist
 burl-android-engine	dist
