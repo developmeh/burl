@@ -1759,6 +1759,8 @@ module Burl
         warm_shader_cache!
         record_recent_database!
         end_notebook_swap!
+        # Plan 430 RECIPE-TIMERS T2: what the timer ran while burl was closed.
+        say_recipe_timer_on_open!
       end
 
       # A spellchecker holding exactly the words `@dictionary` holds, or

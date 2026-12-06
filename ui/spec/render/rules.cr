@@ -441,6 +441,8 @@ class Manifest
   getter context_scroll : Int32
   getter settings_guidance_message : String
   getter settings_guidance_button : String
+  getter settings_recipe_timer_message : String
+  getter settings_recipe_timer_button : String
   getter guidance_scroll_offset : Int32
   getter guidance_scroll_total : Int32
   getter guidance_scroll_visible : Int32
@@ -1109,6 +1111,9 @@ class Manifest
     gr = j["settings_guidance_row"]?
     @settings_guidance_message = gr.try(&.["message"].as_s) || ""
     @settings_guidance_button = gr.try { |r| r["button"]?.try(&.["label"].as_s) } || ""
+    rt = j["settings_recipe_timer_row"]?
+    @settings_recipe_timer_message = rt.try(&.["message"].as_s) || ""
+    @settings_recipe_timer_button = rt.try { |r| r["button"]?.try(&.["label"].as_s) } || ""
     gs = j["guidance_scroll"]?
     @guidance_scroll_offset = gs.try(&.["offset"].as_i) || -1
     @guidance_scroll_total = gs.try(&.["total"].as_i) || -1
@@ -4153,6 +4158,23 @@ class Rules
         check "expected settings_guidance_button #{want_btn.inspect}, " \
               "got #{@manifest.settings_guidance_button.inspect}" do
           @manifest.settings_guidance_button == want_btn
+        end
+      when "settings_recipe_timer"
+        # `settings_recipe_timer <message...>` and
+        # `settings_recipe_timer_button <label>` -- plan 430 RECIPE-TIMERS
+        # T2's row, under the guidance row and for its reason: the message
+        # is this notebook's state on this computer, the button what
+        # pressing it would do (empty: no button, a notebook not on disk).
+        want_msg = parts[1..].join(' ')
+        check "expected settings_recipe_timer #{want_msg.inspect}, " \
+              "got #{@manifest.settings_recipe_timer_message.inspect}" do
+          @manifest.settings_recipe_timer_message == want_msg
+        end
+      when "settings_recipe_timer_button"
+        want_btn = parts[1..].join(' ')
+        check "expected settings_recipe_timer_button #{want_btn.inspect}, " \
+              "got #{@manifest.settings_recipe_timer_button.inspect}" do
+          @manifest.settings_recipe_timer_button == want_btn
         end
       when "context_scroll"
         # `context_scroll <pixels>` -- how far #327's CONTEXT column is

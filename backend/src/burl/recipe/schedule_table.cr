@@ -5,7 +5,15 @@ module Burl
       # machine's rows, because a drain unions them in; a write is this
       # machine's own row, `INSERT OR IGNORE` on (recipe, occurrence, device).
       class TableRunLog < RunLog
-        def initialize(@db : Merkle::Session)
+        # The `detail` key that says the timer made the run.
+        WHILE_CLOSED = "while_closed"
+
+        # `while_closed` marks every row this log writes as made by the
+        # timer while burl was closed (plan 430 RECIPE-TIMERS, REVIEW 2188
+        # item 6). The mark is a key in `detail`, which is already JSON and
+        # travels with the row, so a copy that receives it shows the same
+        # words and the notebook's format does not change.
+        def initialize(@db : Merkle::Session, @while_closed : Bool = false)
         end
 
         def recorded?(recipe_stable_id : String, scheduled_for : String) : Bool
@@ -35,9 +43,20 @@ module Burl
             hash = recipe_hash.empty? ? Bytes.empty : Merkle.bin(recipe_hash)
             wrote = conn.exec("INSERT INTO recipe_runs (recipe_stable_id, scheduled_for, device, outcome, ran_at, recipe_hash, detail) " \
                               "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (recipe_stable_id, scheduled_for, device) DO NOTHING", record.recipe_stable_id, record.scheduled_for, record.device,
-              record.outcome, record.ran_at, hash, record.detail).rows_affected > 0
+              record.outcome, record.ran_at, hash, marked(record.detail)).rows_affected > 0
           end
           wrote
+        end
+
+        # The detail as written: unchanged, or with `"while_closed": true`
+        # added when this log is the timer's. A detail that is not a JSON
+        # object is written as it came rather than guessed at.
+        private def marked(detail : String) : String
+          return detail unless @while_closed
+          parsed = JSON.parse(detail).as_h? rescue nil
+          return detail unless parsed
+          parsed[WHILE_CLOSED] = JSON::Any.new(true)
+          parsed.to_json
         end
       end
 

@@ -1,0 +1,9 @@
+# Plan 430 RECIPE-TIMERS T2, frame rt-open-after-closed-runs (REVIEW 2188
+# item 6): the timer ran two recipes while burl was closed. The footer says
+# both when burl opens, in the order they ran, and the RUN bar says the
+# open recipe ran while burl was closed.
+mode Tree
+selected 0
+row 0 title Tidy the inbox
+recipe_run_bar  | preview, step through, run | ran 07:00 while burl was closed - next Mon 07:00
+footer_file While burl was closed: ran Daily journal at 00:00 and Tidy the inbox at 07:00.

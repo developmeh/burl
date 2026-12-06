@@ -1,0 +1,8 @@
+# Plan 430 RECIPE-TIMERS T2, frame rt-settings-on: after Turn on (the
+# harness's stand-in for the computer's timer takes it), the row says it is
+# on, offers Turn off, and the footer says what happened in
+# `burl-backend recipes timer on`'s own words.
+mode Settings
+settings_recipe_timer Recipes run when closed
+settings_recipe_timer_button Turn off
+footer_file Recipes in scenario.burl now run while burl is closed.

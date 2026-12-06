@@ -167,6 +167,7 @@ module Burl
         # in the wrong file by the project's own rule, and moving
         # it puts `app_manifest.cr` back at 491.
         write_settings_guidance_manifest(j)
+        write_settings_recipe_timer_manifest(j)
       end
 
       private def manifest_tree(j : JSON::Builder) : Nil

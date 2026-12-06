@@ -54,7 +54,7 @@ setting image_scale_percent 100
 # are read as deltas from, and "nine of ten, offset one" only means
 # something against a frame that says ten of ten, offset zero.
 # 23 since plan 411 ID1-ROOT added the two identity rows (it was 21).
-settings_scroll 0 13 33
+settings_scroll 0 13 34
 
 # **The shader-trust row is back** (plan 186 slice 12 turned the feature
 # on), so the two directives this file carried before ADR-0023 shipped
@@ -65,7 +65,8 @@ settings_scroll 0 13 33
 # shaders has none. Since review 2045 item 2 A an untrusted file's row
 # offers Enable, and only ever with the warning line under it; the
 # settings-shaders-* frames assert that pairing. Here the warning row is
-# absent, so this panel is the same 33 rows it was.
+# absent, so this panel is the same 34 rows it was (33 until plan 430
+# RECIPE-TIMERS T2 inserted *Run recipes when closed*).
 settings_shaders No shaders in this file
 settings_shader_button none
 settings_shader_warning none

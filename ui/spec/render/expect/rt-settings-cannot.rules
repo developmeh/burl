@@ -1,0 +1,7 @@
+# Plan 430 RECIPE-TIMERS T2, frame rt-settings-cannot: a computer with no
+# systemd user session (external/rt-settings-cannot.recipe-timer). Nothing
+# is listed, so the row stays off, and the footer says why in error ink.
+mode Settings
+settings_recipe_timer Run recipes when closed
+settings_recipe_timer_button Turn on
+footer_file Can't run recipes when closed: this computer has no systemd user session.

@@ -102,6 +102,11 @@ module Burl
           # file-setting conflict, resolved by hand.
           "enable-guidance"  => -> { set_guidance_enabled!(true) },
           "disable-guidance" => -> { set_guidance_enabled!(false) },
+          # Plan 430 RECIPE-TIMERS T2: the Settings row that runs this
+          # notebook's recipes while burl is closed, as
+          # `burl-backend recipes timer on|off` does.
+          "recipe-timer-on"  => -> { set_recipe_timer!(true) },
+          "recipe-timer-off" => -> { set_recipe_timer!(false) },
           # Plan 409 slice 4: S1's row in "This file" turns "what changed
           # since you looked" on and off for the file, and the footer's
           # `changes` chip shows the changes view (F4a, F4b).

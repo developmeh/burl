@@ -384,9 +384,23 @@ module Burl
       # wants to be able to make BEFORE they are sent one that tries,
       # so a row that appeared only once guidance existed would be
       # missing exactly when it was first wanted.
-      SETTINGS_ROW_GUIDANCE  = SETTINGS_ROW_PAST_PREFS + SETTINGS_SHADER_ROWS
-      SETTINGS_ROW_COMPOSITE = SETTINGS_ROW_GUIDANCE + 1
-      SETTINGS_ROW_IDLE_FPS  = SETTINGS_ROW_COMPOSITE + 1
+      SETTINGS_ROW_GUIDANCE = SETTINGS_ROW_PAST_PREFS + SETTINGS_SHADER_ROWS
+
+      # Plan 430 RECIPE-TIMERS T2: *Run recipes when closed*, a question
+      # about this notebook on this computer, drawn as the guidance row is.
+      #
+      # **Inserted, not appended, and that breaks this panel's habit on
+      # purpose.** Since #261 a new row goes at the end, because every row
+      # below an insertion moves in every settings golden (see
+      # `SETTINGS_ROW_IMAGE_SCALE`). Paul approved this row directly under
+      # the guidance row (REVIEW 2188, frames rt-settings-*), beside the
+      # other answer about the file rather than among the tastes below, and
+      # burl-coordinator ruled the approved frame beats the habit
+      # (2026-12-05). Its cost was paid once, as its own golden re-record:
+      # every row from `SETTINGS_ROW_COMPOSITE` down moved one row.
+      SETTINGS_ROW_RECIPE_TIMER = SETTINGS_ROW_GUIDANCE + 1
+      SETTINGS_ROW_COMPOSITE    = SETTINGS_ROW_RECIPE_TIMER + 1
+      SETTINGS_ROW_IDLE_FPS     = SETTINGS_ROW_COMPOSITE + 1
 
       # #261's thumbnail scale, and **appended rather than placed beside
       # `SETTINGS_ROW_TAB_SIZE` where it belongs by subject.** Every row
@@ -1701,6 +1715,19 @@ module Burl
         end
       end
 
+      # The two rows that answer a question about this notebook, words then
+      # a button: #525's guidance row and plan 430 RECIPE-TIMERS' row under
+      # it. One guard for both keeps `#draw_settings_row` under ameba's
+      # complexity limit, which the second `if` crossed. True when it drew.
+      private def draw_settings_notebook_row?(row : Int32) : Bool
+        case row
+        when SETTINGS_ROW_GUIDANCE     then draw_settings_guidance_row
+        when SETTINGS_ROW_RECIPE_TIMER then draw_settings_recipe_timer_row
+        else                                return false
+        end
+        true
+      end
+
       private def draw_settings_row(row : Int32) : Nil
         # Before the `case`, because in a dormant build
         # `SETTINGS_ROW_SHADERS` is -1 and this can never fire, while in
@@ -1711,14 +1738,12 @@ module Burl
         # live in `#draw_settings_shader_rows?`.
         return if draw_settings_shader_rows?(row)
 
-        # #525's guidance row, before the `case` for the shader row's
-        # reason one guard up: it is unconditional, so it always claims
+        # #525's guidance row and the recipe-timer row under it, before the
+        # `case` for the shader row's reason one guard up: each is
+        # unconditional, so it always claims
         # its index, and a `when` would put two names for one number in
         # the same `case` the day the shader row wakes up.
-        if row == SETTINGS_ROW_GUIDANCE
-          draw_settings_guidance_row
-          return
-        end
+        return if draw_settings_notebook_row?(row)
         case row
         when SETTINGS_ROW_FONT_SIZE
           draw_settings_label("Font size", row)

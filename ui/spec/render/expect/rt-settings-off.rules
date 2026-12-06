@@ -1,0 +1,5 @@
+# Plan 430 RECIPE-TIMERS T2, frame rt-settings-off (REVIEW 2188 item 1): the
+# row under Guidance, off on this computer, with the button that turns it on.
+mode Settings
+settings_recipe_timer Run recipes when closed
+settings_recipe_timer_button Turn on
