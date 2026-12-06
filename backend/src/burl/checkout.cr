@@ -264,7 +264,7 @@ module Burl
           #
           # `imports` is the right table to ask, and only because of
           # what is being asked. #375's warning is that
-          # `imports.theirs_root` cannot *find* a base -- `.prepare`
+          # `imports.theirs_root` cannot *find* a base -- `.prepare_file`
           # only reaches the row once `discover_base` has already
           # matched a name. Deciding whether a rewind has a target is a
           # different question with the name in hand, and the row is

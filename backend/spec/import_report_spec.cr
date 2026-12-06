@@ -354,7 +354,7 @@ describe Burl::Import do
       end
     end
 
-    # #388, on the dry run. `.report` reaches the same `read_source`, so
+    # #388, on the dry run. `.report` reaches the same `read_file`, so
     # both directions have to hold here too -- a preview that refuses a
     # file the drain would accept is worse than no preview, because it
     # is the screen somebody decides from.

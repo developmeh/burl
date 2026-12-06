@@ -1,7 +1,9 @@
 require "./spec_helper"
 
 # Plan 1509 (2026-11-19): a drain adopts only the objects the copy holds
-# and home lacks, and their edges, through `temp.burl_adopt`. It used to
+# and home lacks, and their edges (since plan 2184 STORE-1b,
+# `Import.validate_file_objects!` and `.adopt_file!`, over the copy's own
+# connection and `Merkle#closure`). It used to
 # copy the whole store with `INSERT OR IGNORE` and check every edge for
 # a missing child, which on a 3M-edge notebook cost about 3.5 s to land
 # 50 objects. Since plan 247's FORKCLOSURE (2026-11-27) the scope is
@@ -12,8 +14,8 @@ require "./spec_helper"
 # be too narrow, and a drain then leaves home without objects the merge
 # reads. And a statement can be scoped in its SQL and still read the
 # whole store, because the planner, with no statistics, scans the large
-# table outside and probes the temp table per row: the CROSS JOIN that
-# prevents it is one word, so the plans are asked here.
+# table outside and probes the tree per row: the CROSS JOIN that prevents
+# it is one word, so the plan is asked here.
 
 private def with_fork_that_wrote(&)
   with_test_db do |home|
@@ -84,6 +86,21 @@ private def missing_from_home(home : Burl::Database, copy_path : String) : {Int6
   end
 end
 
+# Home's connection and store, and the copy's store, opened read-only as
+# the drain opens it (`Import.prepare_file`).
+private def asc_stores(home : Burl::Database, copy_path : String, & : DB::Connection, Burl::Merkle, Burl::Merkle ->) : Nil
+  copy = Burl::Database.open_reader(copy_path, read_only: true)
+  begin
+    home.db.using_connection do |conn|
+      copy.db.using_connection do |tconn|
+        yield conn, Burl::Merkle.new(conn), Burl::Merkle.new(tconn)
+      end
+    end
+  ensure
+    copy.close
+  end
+end
+
 describe "Import adoption scope (plan 1509)" do
   it "leaves home holding every object and edge of the copy's live tree" do
     with_fork_that_wrote do |home, copy_path|
@@ -113,28 +130,12 @@ describe "Import adoption scope (plan 1509)" do
       objects.should be > 0
       edges.should be > 0
       root = live_root_of(copy_path)
-      home.db.using_connection do |conn|
-        conn.exec "ATTACH DATABASE ? AS theirs", copy_path
-        begin
-          Burl::Import.scope_adoption!(conn, root)
-          conn.query_one("SELECT count(*) FROM temp.burl_adopt", as: Int64).should eq(objects)
-          conn.exec "BEGIN IMMEDIATE"
-          begin
-            conn.exec Burl::Import::ADOPT_OBJECTS_SQL
-            conn.exec Burl::Import::ADOPT_EDGES_SQL
-            bin = Burl::Merkle.bin(root)
-            missing = conn.query_one("#{LIVE_TREE} #{MISSING_OBJECTS}", bin, as: Int64) +
-                      conn.query_one("#{LIVE_TREE} #{MISSING_EDGES}", bin, as: Int64)
-            missing.should eq(0)
-          ensure
-            conn.exec "ROLLBACK"
-          end
-        ensure
-          conn.exec "DROP TABLE IF EXISTS temp.burl_adopt"
-          conn.exec "DETACH theirs"
-        end
+      asc_stores(home, copy_path) do |conn, home_store, store|
+        checked = Burl::Import.validate_file_objects!(home_store, store, root)
+        checked.size.should eq(objects)
+        Burl::Import.adopt_file!(conn, home_store, store, root, checked)
       end
-      missing_from_home(home, copy_path).should eq({objects, edges})
+      missing_from_home(home, copy_path).should eq({0_i64, 0_i64})
     end
   end
 
@@ -197,51 +198,41 @@ describe "Import adoption scope (plan 1509)" do
   # `Merkle#gc!`) has to be adopted, as adopting the whole store did.
   it "adopts an object home lost between the scope and the adoption" do
     with_fork_that_wrote do |home, copy_path|
-      home.db.using_connection do |conn|
-        conn.exec "ATTACH DATABASE ? AS theirs", copy_path
-        begin
-          Burl::Import.scope_adoption!(conn, live_root_of(copy_path))
-          lost = conn.query_one(<<-SQL, as: Bytes)
-            SELECT o.hash FROM theirs.objects o JOIN main.objects m ON m.hash = o.hash
-             WHERE o.kind = 'block' LIMIT 1
-            SQL
-          conn.query_one("SELECT count(*) FROM temp.burl_adopt WHERE hash = ?", lost, as: Int64).should eq(0)
-          conn.exec "DELETE FROM main.objects WHERE hash = ?", lost
-          Burl::Import.adopt!(conn, live_root_of(copy_path))
-          conn.query_one("SELECT count(*) FROM main.objects WHERE hash = ?", lost, as: Int64).should eq(1)
-        ensure
-          conn.exec "DROP TABLE IF EXISTS temp.burl_adopt"
-          conn.exec "DETACH theirs"
-        end
+      root = live_root_of(copy_path)
+      asc_stores(home, copy_path) do |conn, home_store, store|
+        checked = Burl::Import.validate_file_objects!(home_store, store, root)
+        lost = store.closure(root).find! { |hash| home_store.holds?(hash) && store.kind_of(hash) == "block" }
+        checked.includes?(lost).should be_false
+        conn.exec "DELETE FROM main.objects WHERE hash = ?", lost
+        Burl::Import.adopt_file!(conn, home_store, store, root, checked)
+        conn.query_one("SELECT count(*) FROM main.objects WHERE hash = ?", lost, as: Int64).should eq(1)
       end
     end
   end
 
-  it "starts every statement that reads the scope from it, never from the store" do
-    with_fork_that_wrote do |home, copy_path|
-      home.db.using_connection do |conn|
-        conn.exec "ATTACH DATABASE ? AS theirs", copy_path
-        begin
-          Burl::Import.scope_adoption!(conn, live_root_of(copy_path))
-          conn.query_one("SELECT count(*) FROM temp.burl_adopt", as: Int64).should be > 0
-          Burl::Import::ADOPTION_SCOPED_SQL.each do |name, sql|
-            plan = [] of {Int64, String}
-            conn.query("EXPLAIN QUERY PLAN #{sql}") do |rs|
-              rs.each do
-                rs.read(Int64)
-                parent = rs.read(Int64)
-                rs.read
-                plan << {parent, rs.read(String)}
-              end
-            end
-            loops = plan.select { |(parent, detail)| parent == 0 && detail =~ /^(SCAN|SEARCH) / }.map(&.[1])
-            {name, loops.first?}.should eq({name, "SCAN a"})
-            {name, loops.any?(&.=~(/^SCAN (e|o)\b/))}.should eq({name, false})
+  # The scope's one statement, `Merkle#closure`, run on the copy's own
+  # connection as the drain runs it: every edge and object is found by key
+  # from the tree, never by scanning the store's tables. The `SEARCH`
+  # lines are the control: a plan that named neither table would pass the
+  # `SCAN` test without proving anything.
+  it "walks the scope from the root by key, never by scanning the store" do
+    with_fork_that_wrote do |_home, copy_path|
+      copy = Burl::Database.open_reader(copy_path, read_only: true)
+      begin
+        details = [] of String
+        copy.db.query("EXPLAIN QUERY PLAN #{Burl::Merkle::CLOSURE_SQL}", Burl::Merkle.bin(live_root_of(copy_path))) do |rs|
+          rs.each do
+            rs.read
+            rs.read
+            rs.read
+            details << rs.read(String)
           end
-        ensure
-          conn.exec "DROP TABLE IF EXISTS temp.burl_adopt"
-          conn.exec "DETACH theirs"
         end
+        details.any?(&.=~(/^SCAN (e|o)\b/)).should be_false
+        details.any?(&.=~(/^SEARCH e\b/)).should be_true
+        details.any?(&.=~(/^SEARCH o\b/)).should be_true
+      ensure
+        copy.close
       end
     end
   end

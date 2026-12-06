@@ -8,7 +8,7 @@ module Burl
   # drain's own `.drain!`, unchanged.
   #
   # It runs none of the file's refusals or adoption checks
-  # (`.source_checks!`, `.validate_adoption!`): there is no file, and the
+  # (`.source_checks!`, `.validate_file_objects!`): there is no file, and the
   # objects did not arrive by adoption. Their cover is two checks made as
   # they were stored. `Merkle#ingest!` hashes each object over its body
   # and full child list, and `SyncExchange.ingest_up!` refuses a child
@@ -48,7 +48,7 @@ module Burl
       nil
     end
 
-    # `.prepare` for a drain from objects: the lineage, the base and the
+    # `.prepare_file` for a drain from objects: the lineage, the base and the
     # `Source`, read off the tree and `up`'s rows. The lineage is the file
     # drain's: theirs' claims joined against home's own published copies,
     # kept only when home's recorded base is a root theirs names and theirs
@@ -80,7 +80,7 @@ module Burl
     end
 
     # The lineage of theirs' claims that home published, newest by home's
-    # clock first, as `.source_claims` joins them.
+    # clock first, as `.file_claims` joins them.
     private def self.claimed_lineage(conn : DB::Connection, up : SyncExchange::Up) : String?
       found = up.claims.compact_map do |claim|
         at = conn.query_one?(<<-SQL, claim.copy_id, as: String)

@@ -288,7 +288,7 @@ module Burl
     # notes, blocks or roots, and nothing earlier.
     #
     # **Not "a drain that wrote nothing" -- a refused or `nothing_to_do`
-    # drain can have committed.** `Import.read_source` runs on this
+    # drain can have committed.** `Import.read_file` runs on this
     # handle's connection and commits theirs' merkle objects and edges
     # (`INSERT OR IGNORE`) before `stamped_base` can refuse and before the
     # `nothing_to_do` decision. What those commit is nothing a view reads,
@@ -2703,7 +2703,7 @@ module Burl
     # therefore, since ADR-0034, a networking parameter.
     #
     # A stamp would only have bought the *fast path* through
-    # `Import.read_source`, and ADR-0026 says what that is worth in its
+    # `Import.read_file`, and ADR-0026 says what that is worth in its
     # own words: an older base "costs a bigger diff and more conflicts,
     # never a wrong merge", and the ordering is "a *quality* choice, not a
     # correctness one". A permanent GC root per fetch is the wrong price

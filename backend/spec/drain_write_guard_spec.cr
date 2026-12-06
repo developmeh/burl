@@ -1,7 +1,7 @@
 require "./spec_helper"
 
 # UNKNOWNSCHEMA (plan 285). A drain opens its own `BEGIN IMMEDIATE`, and
-# its adoption of the copy's objects (`Import.read_source`) another, so
+# its adoption of the copy's objects (`Import.read_file`) another, so
 # neither passed `WriteTransaction.open`'s refusals: on v1.69.0 a drain
 # into a notebook whose schema this build does not know merged and exited
 # 0. Both now ask `WriteTransaction.refuse_unwritable!` first, which is

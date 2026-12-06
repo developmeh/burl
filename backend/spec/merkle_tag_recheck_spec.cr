@@ -120,7 +120,7 @@ describe "a merkle tag bump under a running writer (plan 284's backlog)" do
 
   # The flow a sync takes: a drain from a copy a newer build wrote. The
   # drain refuses it before adopting anything (the scratch's open sweeps
-  # or refuses future tags, and `Import.check_new_objects!` refuses one),
+  # or refuses future tags, and `Import.check_file_objects!` refuses one),
   # so no future-tagged row reaches home and home's writes go on.
   it "lets a drain refuse a copy a newer burl wrote, and home keeps writing" do
     with_tools do |_, notes, db|

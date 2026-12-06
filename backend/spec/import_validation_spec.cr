@@ -156,7 +156,7 @@ describe "Import source validation (#432)" do
     end
   end
 
-  # Kind against tag is not checked by `.validate_adoption!`, and these two say why
+  # Kind against tag is not checked by `.validate_file_objects!`, and these two say why
   # rather than assert it away. Opening the scratch runs `Migrate`, whose
   # superseded-tag sweep drops every object not in the current tag for
   # its kind, and every object above it, from the *scratch*, so neither
