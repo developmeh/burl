@@ -1,5 +1,6 @@
 require "./database"
 require "./merkle"
+require "./drains"
 
 module Burl
   # Finds notes past drains deleted that neither side had deleted (BUG
@@ -62,22 +63,13 @@ module Burl
         rs.each { at_home << rs.read(String) }
       end
 
-      rows = [] of {String, String, String?, Bytes, Bytes?, Bytes?}
-      db.db.query(<<-SQL) do |rs|
-        SELECT import_id, started_at, copy_id, theirs_root, pre_import_root, merged_root
-        FROM imports ORDER BY started_at
-        SQL
-        rs.each do
-          rows << {rs.read(String), rs.read(String), rs.read(String?), rs.read(Bytes),
-                   rs.read(Bytes?), rs.read(Bytes?)}
-        end
-      end
-
-      rows.map do |(import_id, started_at, copy_id, theirs, pre, merged)|
-        unless pre && merged
+      Drains.all(db.db).map do |drain|
+        import_id, started_at, copy_id = drain.import_id, drain.started_at, drain.copy_id
+        merged = drain.merged_root
+        unless merged
           next Finding.new(import_id, started_at, copy_id, State::Unfinished, [] of Lost, [] of String)
         end
-        trees = {"pre-import" => Merkle.hex(pre), "copy" => Merkle.hex(theirs), "merged" => Merkle.hex(merged)}
+        trees = {"pre-import" => drain.pre_import_root, "copy" => drain.theirs_root, "merged" => merged}
         read = trees.transform_values { |root| notes_of(store, root) }
         notes = read.transform_values(&.as?(Hash(String, Merkle::NoteObject)))
         before = notes["pre-import"]

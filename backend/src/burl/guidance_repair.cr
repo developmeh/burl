@@ -1,5 +1,6 @@
 require "./database"
 require "./merkle"
+require "./drains"
 require "./guidance"
 require "./import"
 
@@ -64,9 +65,7 @@ module Burl
     # it was.
     def self.scan(db : Database) : Scan
       guidance = Guidance.new(db.db)
-      drains = db.db.query_all(<<-SQL, as: {String, Bytes, Bytes, Bytes}).map { |(at, f, t, p)| Drain.new(at, Merkle.hex(f), Merkle.hex(t), Merkle.hex(p)) }
-        SELECT started_at, fork_root, theirs_root, pre_import_root FROM imports ORDER BY started_at DESC
-        SQL
+      drains = Drains.all(db.db, newest_first: true).map { |d| Drain.new(d.started_at, d.fork_root, d.theirs_root, d.pre_import_root) }
       found = Scan.new([] of Doubled, [] of Ambiguous, [] of Unconfirmed, [] of Hint, 0)
       carriers = 0
       each_carrier(db) do |id, stable_id, title|

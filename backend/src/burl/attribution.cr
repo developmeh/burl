@@ -1,5 +1,6 @@
 require "./discovery/machine"
 require "./merkle"
+require "./drains"
 require "./blocks"
 require "./device_id"
 
@@ -275,14 +276,12 @@ module Burl
     # copy's sender's alias, else "copy " and the copy's short id. A drain
     # with no copy id names the root it drained instead.
     def self.import_author(conn : DB::Connection, import_id : String) : String
-      copy_id, theirs_root = conn.query_one(<<-SQL, import_id, as: {String?, Bytes})
-        SELECT copy_id, theirs_root FROM imports WHERE import_id = ?
-        SQL
+      copy_id, theirs_root = Drains.source_of(conn, import_id)
       if copy_id
         name = conn.query_one?("SELECT alias FROM senders WHERE token = ?", copy_id, as: String?)
         return name if name && !name.strip.empty?
       end
-      "copy #{(copy_id || theirs_root.hexstring)[0, 8]}"
+      "copy #{(copy_id || theirs_root)[0, 8]}"
     end
 
     # Who a line's card names (plan 411, ID1-NAMES; 1104's "The hover

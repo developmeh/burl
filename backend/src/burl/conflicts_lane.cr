@@ -29,24 +29,22 @@ module Burl
     private def self.lane_sides(db : Database, import_id : String, note_sid : String, card_sid : String,
                                 base_h : String?, mine_h : String?, theirs_h : String) : LaneSides?
       return nil unless base_h && mine_h && base_h == mine_h && mine_h == theirs_h
-      theirs = lane_of(import_lines(db, import_id, note_sid, "theirs_root"), card_sid) || return nil
+      theirs = lane_of(import_lines(db, import_id, note_sid, :theirs), card_sid) || return nil
       # What home held right after the import: the card stays in home's
       # lane until the row is answered, and a move home makes later is not
       # this conflict's to undo (`#lane_move`).
-      mine = lane_of(import_lines(db, import_id, note_sid, "merged_root"), card_sid)
-      base = lane_of(import_lines(db, import_id, note_sid, "fork_root"), card_sid)
+      mine = lane_of(import_lines(db, import_id, note_sid, :merged), card_sid)
+      base = lane_of(import_lines(db, import_id, note_sid, :fork), card_sid)
       LaneSides.new(base.try(&.[1]), mine.try(&.[1]), theirs[1], theirs[0], mine.try(&.[0]))
     end
 
-    # The lines of the note as the tree in *column* of the import held
-    # them, nil when that tree or an object on the way to the note is no
-    # longer kept.
+    # The lines of the note as the import's tree *tree* held them, nil
+    # when that tree or an object on the way to the note is no longer
+    # kept.
     private def self.import_lines(db : Database, import_id : String, note_sid : String,
-                                  column : String) : Array({String, String})?
-      root = db.db.query_one?("SELECT #{column} FROM imports WHERE import_id = :id", import_id, as: Bytes?)
-      return nil unless root
+                                  tree : Drains::Tree) : Array({String, String})?
+      hex = Drains.tree(db.db, import_id, tree) || return nil
       store = db.merkle
-      hex = Merkle.hex(root)
       return nil unless store.object(hex)
       queue = store.root_children(hex)
       while hash = queue.pop?

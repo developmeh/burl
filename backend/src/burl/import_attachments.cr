@@ -304,11 +304,7 @@ module Burl
     # are `main` on their own connection, so the schema cannot say.
     def self.recorded_skips(conn : DB::Connection, schema : String, current : String,
                             theirs : Bool = false) : Array(SkipKey)
-      row = conn.query_one?(<<-SQL, current, as: {String, String?})
-        SELECT import_id, skipped_attachments FROM #{schema}.imports
-         WHERE carried_attachments = 1 AND import_id != :current
-         ORDER BY rowid DESC LIMIT 1
-        SQL
+      row = Drains.latest_skips(conn, schema, current)
       return [] of SkipKey unless row && (value = row[1])
       parse_skips(value) || raise Refused.new(
         "import #{row[0]} in #{theirs ? "the notebook being drained" : "this notebook"} records " \
@@ -327,10 +323,7 @@ module Burl
     # tree it consumed.
     def self.unsettled_old_drains(conn : DB::Connection, schema : String,
                                   current : String) : Array({String, String})
-      conn.query_all(<<-SQL, current, as: {String, Bytes}).map { |id, root| {id, Merkle.hex(root)} }
-        SELECT import_id, theirs_root FROM #{schema}.imports
-         WHERE carried_attachments = 0 AND skipped_attachments IS NULL AND import_id != :current
-        SQL
+      Drains.unsettled_old(conn, schema, current)
     end
 
     # What an old drain skipped, read off the trees: what the tree it

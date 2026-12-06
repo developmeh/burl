@@ -28,10 +28,8 @@ module Burl
     # three line objects and the history roots, which are pruned), so
     # after a compaction this is nil, and `#cell_line` refuses.
     private def self.drain_table_rows(db : Database, import_id : String, note_sid : String) : Hash(String, TableCells::Row)?
-      root = db.db.query_one?("SELECT merged_root FROM imports WHERE import_id = :id", import_id, as: Bytes?)
-      return nil unless root
+      hex = Drains.tree(db.db, import_id, :merged) || return nil
       store = db.merkle
-      hex = Merkle.hex(root)
       return nil unless store.object(hex)
       queue = store.root_children(hex)
       while hash = queue.pop?

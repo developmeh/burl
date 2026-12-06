@@ -1,5 +1,6 @@
 require "db"
 require "./merkle"
+require "./drains"
 require "./write_transaction"
 require "./sort_key"
 require "./device_id"
@@ -229,13 +230,7 @@ module Burl
     # honest "this lineage needs re-publishing" rather than a broken
     # reference.
     private def self.unwind_imports(conn : DB::Connection, target : String) : Nil
-      rows = [] of {String, String?, String}
-      conn.query(<<-SQL, Merkle.bin(target)) do |rs|
-        SELECT import_id, copy_id, fork_root FROM imports
-        WHERE pre_import_root = :target AND merged_root IS NOT NULL
-        SQL
-        rs.each { rows << {rs.read(String), rs.read(String?), Merkle.hex(rs.read(Bytes))} }
-      end
+      rows = Drains.undone_by(conn, target)
       rows.each do |(import_id, copy_id, base)|
         conn.exec "DELETE FROM merge_conflicts WHERE import_id = :id", import_id
         conn.exec("DELETE FROM merkle_roots WHERE name IN (:base, :theirs)",
@@ -280,11 +275,7 @@ module Burl
           # undone.
           rewindable =
             conn.query_one?("SELECT 1 FROM objects WHERE hash = :hash", Merkle.bin(base), as: Int64) &&
-              conn.query_one?(<<-SQL, Merkle.bin(base), import_id, as: Int64)
-                SELECT 1 FROM imports
-                WHERE copy_id IS NULL AND theirs_root = :base AND import_id <> :self
-                LIMIT 1
-                SQL
+              Drains.consumed_by_other?(conn, base, import_id)
           if rewindable
             conn.exec("UPDATE merkle_roots SET hash = :hash WHERE name = :name",
               Merkle.bin(base), "import:#{import_id}:consumed")

@@ -158,6 +158,12 @@ Twelve settings statements moved onto them: the seven above, plus `guidance.cr`,
 
 `merkle.cr` (hashing the settings object, and collecting the log's versions), `migrate.cr` and `seen.cr` keep their SQL. They are the interface's implementation, as listed under *Which callers use the interface*.
 
+### Second kind: drains (RECORDS-2)
+
+The `imports` table had no module of its own. `Drains` (`drains.cr`) is now that module: `start!`, `record_skips!`, `finish!`, `all`, `tree`, `source_of`, `undone_by`, `consumed_by_other?`, `latest_skips` and `unsettled_old`. Fourteen statements moved onto it, from `import.cr`, `import_attachments.cr`, `checkout.cr`, `attribution.cr`, `drain_audit.cr`, `guidance_repair.cr`, `conflicts_lane.cr` and `conflicts_cell_column.cr`. The table above counts 10, because only the first three files are callers. The others were moved too, so `Drains` is the table's only owner.
+
+One statement stays: `Attribution.line_author`'s join, which reads a line's author together with its drain and its conflicts. It moves with the identity kind, which waits for v40. `spec/drains_by_verbs_spec.cr` holds that one line as the only exception.
+
 ## Out of scope
 
 - What the stable core contains, and whether it is stored in the `.burl` alongside today's tables or in tables of its own. STORE-MEASURE proposes objects, roots and the write log, under a `core_version`. That is a proposal, not a decision.

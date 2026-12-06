@@ -1,6 +1,7 @@
 require "db"
 require "uuid"
 require "./database"
+require "./drains"
 require "./conflict_answers"
 require "./private_temp"
 require "./merkle"
@@ -1070,10 +1071,7 @@ module Burl
 
           home_live = store.root_hash
           store.retain!("import #{import_id}", home_live)
-          conn.exec(<<-SQL, import_id, source.copy_id, Merkle.bin(base), Merkle.bin(source.theirs_root), Merkle.bin(home_live))
-          INSERT INTO imports (import_id, source_kind, copy_id, fork_root, theirs_root, pre_import_root, carried_attachments)
-          VALUES (:import_id, 'copy', :copy_id, :fork_root, :theirs_root, :pre_import_root, 1)
-          SQL
+          Drains.start!(conn, import_id, source.copy_id, base, source.theirs_root, home_live, carries_attachments: true)
 
           pass = plan(conn, store, source, base, home_live, device, import_id)
           # The preview's snapshots, at the preview's points (#450):
@@ -1099,14 +1097,8 @@ module Burl
           block_count = block_change_count(described_blocks)
           attachment_count = pass.attachment_count
           attachment_bytes = pass.attachment_bytes
-          unless pass.skipped.empty?
-            conn.exec "UPDATE imports SET skipped_attachments = :skipped WHERE import_id = :id",
-              pass.skipped.to_json, import_id
-          end
-          settled.each do |old, keys|
-            conn.exec "UPDATE imports SET skipped_attachments = :skipped WHERE import_id = :id",
-              keys.to_json, old
-          end
+          Drains.record_skips!(conn, import_id, pass.skipped) unless pass.skipped.empty?
+          settled.each { |old, keys| Drains.record_skips!(conn, old, keys) }
           conflicts = pass.conflicts
           declined = pass.declined_reorders
           carried_settings = pass.settings_carried
@@ -1125,16 +1117,10 @@ module Burl
           rebind_renamed_referrers!(conn, titles_before)
 
           merged_root = store.rebuild!
-          # `state` by `Migrate.to_v31`'s rule (ADR-0054; Paul, REVIEW 1070
-          # Q2): open while a row this drain queued is unanswered. Nothing
-          # closes it yet when the last row is answered; MR-HOLD does.
-          conn.exec(<<-SQL, Merkle.bin(merged_root), import_id)
-          UPDATE imports SET merged_root = :merged_root, finished_at = #{NOW_SQL},
-                 state = CASE WHEN EXISTS (SELECT 1 FROM merge_conflicts m
-                                            WHERE m.import_id = imports.import_id AND m.resolved_at IS NULL)
-                              THEN 'open' ELSE 'accepted' END
-          WHERE import_id = :import_id
-          SQL
+          # `state` is open while a row this drain queued is unanswered.
+          # Nothing closes it yet when the last row is answered; MR-HOLD
+          # does.
+          Drains.finish!(conn, import_id, merged_root)
 
           # The pin advance — to theirs' drained root, never the merged
           # root; the module comment carries the argument. A conflicted
@@ -1504,10 +1490,7 @@ module Burl
           # around the pass — the retained history root, the pin
           # advance, the rebuild, the consumed records — is left out,
           # because none of it changes what the pass does.
-          conn.exec(<<-SQL, import_id, source.copy_id, Merkle.bin(prepared.base), Merkle.bin(source.theirs_root), Merkle.bin(home_live))
-          INSERT INTO imports (import_id, source_kind, copy_id, fork_root, theirs_root, pre_import_root)
-          VALUES (:import_id, 'copy', :copy_id, :fork_root, :theirs_root, :pre_import_root)
-          SQL
+          Drains.start!(conn, import_id, source.copy_id, prepared.base, source.theirs_root, home_live, carries_attachments: false)
           pass.apply!
           conn.exec "COMMIT"
         rescue ex
