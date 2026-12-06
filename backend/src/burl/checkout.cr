@@ -231,10 +231,11 @@ module Burl
     # reference.
     private def self.unwind_imports(conn : DB::Connection, target : String) : Nil
       rows = Drains.undone_by(conn, target)
+      merkle = Merkle.new(conn)
       rows.each do |(import_id, copy_id, base)|
         conn.exec "DELETE FROM merge_conflicts WHERE import_id = :id", import_id
-        conn.exec("DELETE FROM merkle_roots WHERE name IN (:base, :theirs)",
-          "import:#{import_id}:base", "import:#{import_id}:theirs")
+        merkle.unpin!("import:#{import_id}:base")
+        merkle.unpin!("import:#{import_id}:theirs")
         unless copy_id
           # The discovered half of the rewind, and it is the same shape
           # as the stamped one below rather than a deletion (#392).
@@ -274,21 +275,16 @@ module Burl
           # import's tree, which would claim a drain that has just been
           # undone.
           rewindable =
-            conn.query_one?("SELECT 1 FROM objects WHERE hash = :hash", Merkle.bin(base), as: Int64) &&
+            merkle.holds?(Merkle.bin(base)) &&
               Drains.consumed_by_other?(conn, base, import_id)
           if rewindable
-            conn.exec("UPDATE merkle_roots SET hash = :hash WHERE name = :name",
-              Merkle.bin(base), "import:#{import_id}:consumed")
+            merkle.move_root!("import:#{import_id}:consumed", base)
           else
-            conn.exec("DELETE FROM merkle_roots WHERE name = :name",
-              "import:#{import_id}:consumed")
+            merkle.unpin!("import:#{import_id}:consumed")
           end
           next
         end
-        if conn.query_one?("SELECT 1 FROM objects WHERE hash = :hash", Merkle.bin(base), as: Int64)
-          conn.exec("UPDATE merkle_roots SET hash = :hash WHERE name = :name",
-            Merkle.bin(base), "fork:#{copy_id}")
-        end
+        merkle.move_root!("fork:#{copy_id}", base) if merkle.holds?(Merkle.bin(base))
         original = Merkle.hex?(conn.query_one?(
           "SELECT fork_root FROM published_copies WHERE copy_id = :id", copy_id, as: Bytes?))
         next unless original

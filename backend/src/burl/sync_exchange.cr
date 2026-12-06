@@ -170,10 +170,7 @@ module Burl
           raise Error.new("version #{version.name} names #{version.note}, which did not arrive") unless merkle.object_kind(version.note)
           wrapper = Merkle::Blob.of("root", Merkle.serialize_root(1, false), [version.note])
           merkle.ingest!(wrapper.hash, wrapper.kind, wrapper.text, wrapper.children)
-          conn.exec(<<-SQL, version.name, Merkle.bin(wrapper.hash), version.kind, version.created_at)
-            INSERT OR IGNORE INTO merkle_roots (name, hash, kind, reason, created_at)
-            VALUES (:name, :hash, :kind, 'synced', :created_at)
-            SQL
+          merkle.adopt_root!(version.name, wrapper.hash, version.kind, version.created_at)
         end
       end
     end
@@ -200,8 +197,7 @@ module Burl
     # Returns the retained root's name, or nil when another root held it.
     def self.switch!(db : Database, live : Live, & : String -> Bytes) : String?
       replaced = db.merkle.root_hash
-      held = db.db.query_one("SELECT count(*) FROM merkle_roots WHERE hash = ? AND name <> ?",
-        Merkle.bin(replaced), Merkle::LIVE_ROOT, as: Int64) > 0 # rule:switchheld
+      held = !db.merkle.root_names_for(replaced).empty? # rule:switchheld
       wanted = live.notes.flat_map(&.attachments).map(&.content_hash).to_set
       bytes = {} of String => Bytes
       wanted.each do |hash|
@@ -219,7 +215,7 @@ module Burl
         live.objects.each do |object|
           merkle.ingest!(object.hash, object.kind, object.body, expand(merkle, object), base: object.base)
         end
-        conn.exec "DELETE FROM merkle_roots WHERE kind = 'pin' AND name LIKE 'fork:%' AND name <> ?", pin
+        merkle.drop_pins!("fork:", except: pin)
         merkle.pin!(pin, live.root)
         conn.exec "DELETE FROM published_copies WHERE is_copy = 1"
         conn.exec "INSERT INTO published_copies (copy_id, fork_root, is_copy) VALUES (?, ?, 1)",
