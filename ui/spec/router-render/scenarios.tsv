@@ -48,3 +48,11 @@ router-9f-held-forks-empty	840x560
 # ROUTER-4b-1 (frame router-2): "Choose..." opens the file browser over the attach form, on a folder of
 # notebooks with a file selected. The browse/ folder beside the fixtures is what it lists.
 router-2-choose	840x560
+# Bug ROUTERSCROLL (2026-12-05): more notebooks than fit. Paul's five at the default size, where the fifth card
+# ran under "Who can reach this router" and the buttons; eight at the top and scrolled to the end, with the bar;
+# and eight scrolled to the end in a window tall enough for all of them, where the scroll clamps back to the top
+# and no bar is drawn.
+router-10-five-notebooks	840x560
+router-10-eight-top	840x560
+router-10-eight-end-tall	840x960
+router-10-eight-end	840x560

@@ -1,0 +1,9 @@
+{"running": true, "entries": [
+  {"name": "recipes", "path": "~/notes/recipes.burl", "address": "/n/recipes/", "state": "serving"},
+  {"name": "work", "path": "~/notes/work.burl", "address": "/n/work/", "state": "serving"},
+  {"name": "garden", "path": "~/notes/garden.burl", "address": "/n/garden/", "state": "serving"},
+  {"name": "reading", "path": "~/notes/reading.burl", "address": "/n/reading/", "state": "serving"},
+  {"name": "travel", "path": "~/notes/travel.burl", "address": "/n/travel/", "state": "serving"}
+],
+ "status": {"host": "nixos", "bind": "0.0.0.0", "port": 7374, "all_interfaces": true, "up_seconds": 16000, "notebooks": 5, "serving": 5, "lan_saved": true},
+ "summaries": {"recipes": {"keys": 1, "waiting": 0}, "work": {"keys": 1, "waiting": 0}, "garden": {"keys": 1, "waiting": 0}, "reading": {"keys": 1, "waiting": 0}, "travel": {"keys": 0, "waiting": 0}}}

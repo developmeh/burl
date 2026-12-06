@@ -227,6 +227,12 @@ module Burl
         if page = panels.pairs
           return interact_pairs(panels, page, state, buttons, client, mx, my, clicked)
         end
+        # The list scrolls when its cards do not fit (bug ROUTERSCROLL): the wheel, Page Up and Page Down, and
+        # the bar, whose press is its own and selects no row.
+        panels.scroll_list!(Raylib.get_mouse_wheel_move, key_or_repeat?(Raylib::KeyboardKey::PageUp),
+          key_or_repeat?(Raylib::KeyboardKey::PageDown), Draw::ROW_H + Draw::ROW_GAP)
+        panels.list_bar.update(panels.list, mx, my, clicked, Raylib.mouse_button_down?(Raylib::MouseButton::Left.to_i))
+        return false if panels.list_bar.dragging?
         return false unless clicked
         if buttons.attach.enabled? && buttons.attach.hit?(mx, my)
           panels.form = AttachForm.new
@@ -377,6 +383,11 @@ module Burl
         return false unless form.submit! { |args| client.call("attach", args) }
         panels.form = nil
         true
+      end
+
+      # A key pressed this frame, or held long enough to repeat.
+      private def self.key_or_repeat?(key : Raylib::KeyboardKey) : Bool
+        key.pressed? || Raylib.key_pressed_repeat?(key.to_i)
       end
 
       private def self.inside?(box : {Int32, Int32, Int32, Int32}, px : Int32, py : Int32) : Bool
