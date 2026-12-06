@@ -227,5 +227,14 @@ module Burl
     def root_names_for(hash : String) : Array(String)
       @db.query_all("SELECT name FROM merkle_roots WHERE hash = ? AND name <> ?", Merkle.bin(hash), LIVE_ROOT, as: String)
     end
+
+    # Points the root `name` at the tree `hash`, keeping its kind, reason,
+    # time and row: a revert rewinds a pin or a consumed record to the
+    # tree it named before the drain it undoes (`Checkout`). The caller
+    # checks this store holds `hash`. Plan 2184 CHECKOUT-ROOTS.
+    def move_root!(name : String, hash : String) : Nil
+      raise Error.new("cannot move the live root this way") if name == LIVE_ROOT
+      @db.exec("UPDATE merkle_roots SET hash = ? WHERE name = ?", Merkle.bin(hash), name)
+    end
   end
 end

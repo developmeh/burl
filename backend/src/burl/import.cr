@@ -973,6 +973,10 @@ module Burl
       end
     end
 
+    # A discovered source's consumed record, `import:<id>:consumed`, as
+    # SQLite's `LIKE 'import:%:consumed'` matched it: ASCII case folded.
+    CONSUMED_RECORD = /\Aimport:.*:consumed\z/im
+
     # The drain itself, once `prepared` holds theirs and the base: from a
     # copy file (`.apply!`, with the copy open as its own `Database` for
     # the window) or from objects already ingested (`.apply_objects!`, with
@@ -1230,12 +1234,10 @@ module Burl
             # statement that deletes the row it just wrote would be a
             # very quiet bug.
             store.pin!("import:#{import_id}:consumed", source.theirs_root)
-            conn.exec(<<-SQL, Merkle.bin(base), "import:#{import_id}:consumed")
-            DELETE FROM merkle_roots
-            WHERE name LIKE 'import:%:consumed'
-              AND hash = :base
-              AND name <> :self
-            SQL
+            store.root_names_for(base).each do |name|
+              next unless name.matches?(CONSUMED_RECORD) && name != "import:#{import_id}:consumed"
+              store.unpin!(name)
+            end
           end
           unless conflicts.empty?
             store.pin!("import:#{import_id}:base", base)
@@ -1802,7 +1804,7 @@ module Burl
     # reachable since the publish, so a miss means a damaged store, never
     # a gate to skip.
     private def self.require_base!(conn : DB::Connection, base : String) : Nil
-      unless conn.query_one?("SELECT 1 FROM objects WHERE hash = :hash", Merkle.bin(base), as: Int64)
+      unless Merkle.new(conn).holds?(Merkle.bin(base))
         raise Refused.new("the base #{base[0, 12]}... is not in this store -- no common root to merge from")
       end
     end
@@ -3145,7 +3147,7 @@ module Burl
       store = Merkle.new(conn)
       # By hash, not by `named_trees`' name: it keeps one root per tree,
       # and a tree a real row names too stays shared.
-      home_with_rowid = named_rows(conn, "main").reject { |row| row[0].starts_with?(SyncExchange::UP_PIN_PREFIX) } # rule:uppinbase
+      home_with_rowid = store.named_rows.reject { |row| row[0].starts_with?(SyncExchange::UP_PIN_PREFIX) } # rule:uppinbase
       kept = home_with_rowid.map(&.[1]).to_set
       shared = store.named_trees.map(&.hash).select { |hash| named.includes?(hash) && kept.includes?(hash) }
       home_rows = home_with_rowid.map { |(name, hash, at, _)| {name, hash, at} }
@@ -3201,16 +3203,6 @@ module Burl
       raise NoCommonRoot.new(
         "no common root: this database names no tree that file also " \
         "names, so there is nothing to merge from")
-    end
-
-    # Every `merkle_roots` row of `schema` ("main" or "theirs") as
-    # {name, tree, created_at, rowid}.
-    private def self.named_rows(conn : DB::Connection, schema : String) : Array({String, String, String, Int64})
-      rows = [] of {String, String, String, Int64}
-      conn.query("SELECT name, hash, created_at, rowid FROM #{schema}.merkle_roots") do |rs|
-        rs.each { rows << {rs.read(String), Merkle.hex(rs.read(Bytes)), rs.read(String), rs.read(Int64)} }
-      end
-      rows
     end
 
     # The copy-side consumed record, strictly best-effort and strictly

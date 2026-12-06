@@ -236,10 +236,11 @@ module Burl
         SQL
         rs.each { rows << {rs.read(String), rs.read(String?), Merkle.hex(rs.read(Bytes))} }
       end
+      merkle = Merkle.new(conn)
       rows.each do |(import_id, copy_id, base)|
         conn.exec "DELETE FROM merge_conflicts WHERE import_id = :id", import_id
-        conn.exec("DELETE FROM merkle_roots WHERE name IN (:base, :theirs)",
-          "import:#{import_id}:base", "import:#{import_id}:theirs")
+        merkle.unpin!("import:#{import_id}:base")
+        merkle.unpin!("import:#{import_id}:theirs")
         unless copy_id
           # The discovered half of the rewind, and it is the same shape
           # as the stamped one below rather than a deletion (#392).
@@ -279,25 +280,20 @@ module Burl
           # import's tree, which would claim a drain that has just been
           # undone.
           rewindable =
-            conn.query_one?("SELECT 1 FROM objects WHERE hash = :hash", Merkle.bin(base), as: Int64) &&
+            merkle.holds?(Merkle.bin(base)) &&
               conn.query_one?(<<-SQL, Merkle.bin(base), import_id, as: Int64)
                 SELECT 1 FROM imports
                 WHERE copy_id IS NULL AND theirs_root = :base AND import_id <> :self
                 LIMIT 1
                 SQL
           if rewindable
-            conn.exec("UPDATE merkle_roots SET hash = :hash WHERE name = :name",
-              Merkle.bin(base), "import:#{import_id}:consumed")
+            merkle.move_root!("import:#{import_id}:consumed", base)
           else
-            conn.exec("DELETE FROM merkle_roots WHERE name = :name",
-              "import:#{import_id}:consumed")
+            merkle.unpin!("import:#{import_id}:consumed")
           end
           next
         end
-        if conn.query_one?("SELECT 1 FROM objects WHERE hash = :hash", Merkle.bin(base), as: Int64)
-          conn.exec("UPDATE merkle_roots SET hash = :hash WHERE name = :name",
-            Merkle.bin(base), "fork:#{copy_id}")
-        end
+        merkle.move_root!("fork:#{copy_id}", base) if merkle.holds?(Merkle.bin(base))
         original = Merkle.hex?(conn.query_one?(
           "SELECT fork_root FROM published_copies WHERE copy_id = :id", copy_id, as: Bytes?))
         next unless original
