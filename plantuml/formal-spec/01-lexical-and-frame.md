@@ -303,7 +303,8 @@ G25 pause = "@pause" ... ; unpause = "@unpause" ... ; exit = "!exit" ; append = 
 ```
 `BlockUmlBuilder.java:106-126`, `utils/StartUtils.java:123-162`.
 Lines after `@pause` or `!exit` are not collected, except `@append`
-lines, until `@unpause`. Only `!exit` was measured (T76).
+lines, until `@unpause`. Only `!exit` was measured (T76), and with it, by plan 318
+SEQEXIT (S27), `@unpause` and `@append` after an `!exit`.
 
 ## Semantics
 
@@ -455,6 +456,27 @@ writes it, is 11 S18 and T18.
 
 **S27. `!exit` ends the diagram.** Lines after it are not read (T76;
 `BlockUmlBuilder.java:110-113`).
+
+Drawn so since plan 318 SEQEXIT ( measured 2026-12-06 on 1.2026.10, corpus c0086 and c0891 and
+probes x1-x14; `BlockUmlBuilder`'s loop and `StartUtils.isExit` at
+a00eddaf). The jar frames each block from the preprocessor's output. A
+line that is `!exit` once its whitespace is trimmed at both ends
+(`Character.isWhitespace`), lowercase, pauses the block: the lines after
+it are not read, up to the end directive, which still closes it.
+`A -> B : one`, `!exit`, `C -> D : two` draws `A`, `B` and `one`, and a
+line after the `!exit` that is no syntax at all draws nothing and
+refuses nothing. While paused, an `@unpause` line resumes the reading
+(the `@unpause` itself is not read), and a line matching
+`^\W*[@\\](append|a)\b` is read as what follows that word, trimmed
+(`@append E -> F : three` draws `three`). `!EXIT` and `!exit now` are not
+`!exit`: the oracle answers both with a syntax error, and the shard
+refuses them by name as before. Still refused by name, as unmeasured or
+as what the jar does not draw as a sequence diagram: an `!exit` inside a
+block comment (the jar draws its welcome screen), and an `!exit` before
+any participant (the welcome screen; the shard's empty-diagram refusal,
+D4). The preprocessor runs on the whole source first, as before, so a
+directive outside its subset after an `!exit` still refuses the diagram,
+where the jar reads past it. `@pause` is not this row's.
 
 ## Oracle transcripts
 

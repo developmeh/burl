@@ -104,6 +104,7 @@ Out of scope, stated here rather than discovered:
 | Several diagrams may share one file | Refused: one fence is one picture | `refuses a second @startuml in one source` |
 | `'` starts a line comment; `/'` ... `'/` is a block comment | Both dropped before anything else looks at the line. A block comment ends only at a line whose text *ends* in `'/`; an inline `/' ... '/` is removed only at the start or the end of a line, and is text in the middle (`formal-spec/01-lexical-and-frame.md`, G9-G11) | `drops a ' line comment and a /' block '/ comment` |
 | A trailing `'` on a content line is **not** a comment | Left in the label, as the oracle leaves it | `drops a ' line comment and a /' block '/ comment` |
+| `!exit` stops a diagram's reading at its line (added 2026-12-06) | Read by 01 S27 (plan 318 SEQEXIT; `BlockUmlBuilder`, `StartUtils.isExit`): a line that is `!exit` once Java's whitespace is trimmed pauses the frame loop (`Parser#exit_pause`) until the end directive; `@unpause` resumes and an `@append` line is read. A source whose only preprocessor lines are `!exit`s is read unexpanded. An `!exit` beside other preprocessor lines or inside a block comment is refused by name, as are `!EXIT` and `!exit now` | `render_seqexit_spec.cr`: `S27: ...` (8 oracle fixtures, c0086 and c0891 among them, and 5 refusals) |
 
 ### Participants
 

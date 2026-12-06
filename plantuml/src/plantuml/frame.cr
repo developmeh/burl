@@ -79,6 +79,54 @@ module PlantUML
     @start_number = nil.as(Int32?)
     @start_raw = nil.as(String?)
 
+    # Set by `!exit` (01 S27): the lines after it are not read.
+    @exit_paused = false
+
+    private EXIT_LINE = "!exit"
+    private UNPAUSE   = /\A[\t\n\x0B\f\r\x1C-\x1F ]*[@\\]unpause/
+    private APPEND    = /\A\W*[@\\](?:append|a)\b/
+
+    # 01 S27, as `BlockUmlBuilder`'s loop frames a block: a line that is
+    # `!exit` once Java's whitespace is trimmed pauses the reading; while
+    # paused a line is not read, except that a start or end directive is
+    # read as always, `@unpause` resumes (and is not read itself), and an
+    # `@append` line is read as what follows the word. Nil for a line this
+    # leaves to the loop, else the index to go on from.
+    private def exit_pause(lines, index, number) : Int32?
+      raw = lines[index]
+      if @exit_paused
+        if START_DIRECTIVE.matches?(raw.strip) || END_DIRECTIVE.matches?(raw.strip)
+          @exit_paused = false
+          return nil
+        end
+        if UNPAUSE.matches?(raw)
+          @exit_paused = false
+        elsif m = APPEND.match(raw)
+          text = raw[m[0].size..].strip { |c| Parser.trimmable?(c) }
+          return dispatch(text, raw, number, lines, index + 1) unless text.empty?
+        end
+        return index + 1
+      end
+      # One in a block comment is a comment, and refused by `exits_alone?`.
+      return nil if @in_comment || !Parser.exit_line?(raw)
+      @exit_paused = true
+      index + 1
+    end
+
+    # Whether a line is `!exit` once Java's whitespace is trimmed
+    # (`StartUtils.isExit`).
+    def self.exit_line?(raw : String) : Bool
+      raw.strip { |c| java_whitespace?(c) } == EXIT_LINE
+    end
+
+    # Java's `Character.isWhitespace`: the ASCII controls it names and the
+    # Unicode separators but the three no-break spaces.
+    def self.java_whitespace?(c : Char) : Bool
+      return true if c.in?('\t', '\n', '\u000B', '\f', '\r', ' ') || ('\u001C'..'\u001F').includes?(c)
+      return false if c.ord < 0x80 || c.in?(' ', ' ', ' ', '\u0085')
+      c.whitespace?
+    end
+
     # The frame loop (G1-G4). Returns whether the diagram is complete.
     #
     # Lines before the first start directive and after an end directive
@@ -104,6 +152,10 @@ module PlantUML
             start_directive(text, raw, number)
             outside = false
           end
+          next
+        end
+        if skip = exit_pause(lines, index, number)
+          index = skip
           next
         end
 
