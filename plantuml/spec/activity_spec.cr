@@ -96,10 +96,10 @@ describe "what an activity diagram refuses by name (15 S9)" do
     "!pragma useVerticalIf on\nif (a) then\n:b;\nelseif (c) then\n:d;\nendif" => "burl does not draw this yet: !pragma useVerticalIf in an activity diagram",
     "stop\n:a;"                                                               => "not laid out yet: an action after a stop or an end in an activity diagram (line 3)",
     ":a;\ncase (b)"                                                           => "burl does not draw this yet: a case with no switch in an activity diagram",
-    "switch (x)\ncase (a)\n:a;"                                             => "burl does not draw this yet: a switch with no endswitch in an activity diagram",
-    "switch (x)\n:z;\ncase (a)\n:a;\ncase (b)\n:b;\nendswitch"             => "burl does not draw this yet: an instruction before a switch's first case in an activity diagram",
-    "switch (x)\ncase (a)\n:a;\nendswitch"                                 => "not laid out yet: a switch of one case in an activity diagram (line 2)",
-    "switch (x)\nendswitch"                                                  => "burl does not draw this yet: a switch with no case in an activity diagram",
+    "switch (x)\ncase (a)\n:a;"                                               => "burl does not draw this yet: a switch with no endswitch in an activity diagram",
+    "switch (x)\n:z;\ncase (a)\n:a;\ncase (b)\n:b;\nendswitch"                => "burl does not draw this yet: an instruction before a switch's first case in an activity diagram",
+    "switch (x)\ncase (a)\n:a;\nendswitch"                                    => "not laid out yet: a switch of one case in an activity diagram (line 2)",
+    "switch (x)\nendswitch"                                                   => "burl does not draw this yet: a switch with no case in an activity diagram",
   }.each do |body, why|
     it "refuses #{body.lines.first(2).join(" / ")} by name" do
       ActivitySpec.refusal("@startuml\n#{body}\n@enduml\n").should eq(why)
