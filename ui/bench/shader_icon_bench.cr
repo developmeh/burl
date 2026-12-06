@@ -661,6 +661,25 @@ def differing(a : Bytes, b : Bytes) : Int32
   n
 end
 
+# Where two frames differ, as "x0..x1 x y0..y1" in screen coordinates,
+# or nil when they match. A render texture reads back bottom row first
+# (GL's origin), so image row r is screen row WIN_H - 1 - r.
+def differing_box(a : Bytes, b : Bytes) : String?
+  x0, y0, x1, y1 = WIN_W, WIN_H, -1, -1
+  WIN_H.times do |r|
+    WIN_W.times do |x|
+      i = (r * WIN_W + x) * 4
+      next if a[i] == b[i] && a[i + 1] == b[i + 1] && a[i + 2] == b[i + 2] && a[i + 3] == b[i + 3]
+      y = WIN_H - 1 - r
+      x0 = {x0, x}.min
+      x1 = {x1, x}.max
+      y0 = {y0, y}.min
+      y1 = {y1, y}.max
+    end
+  end
+  x1 < 0 ? nil : "#{x0}..#{x1} x #{y0}..#{y1}"
+end
+
 def non_background(a : Bytes) : Int32
   n = 0
   i = 0
@@ -1401,6 +1420,9 @@ chrome_claims.each do |(ai, ri, must_match, why)|
   puts "  %-36s %-4s %s" % [CHROME_SPECS[ai].name, ok ? "ok" : "FAIL",
                             d.zero? ? "identical to `#{CHROME_SPECS[ri].name}`" : "#{d} bytes differ from `#{CHROME_SPECS[ri].name}`"]
   puts "  %-36s      #{why}" % ""
+  if must_match && !ok
+    puts "  %-36s      they differ in #{differing_box(a, ri == 2 ? shared_ref : r)}" % ""
+  end
 end
 puts
 
