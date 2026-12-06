@@ -12,6 +12,7 @@ module ActivitySpec
   # S4 and S5.
   PAGES = %w(beta-01 beta-02 beta-03 beta-05 beta-06 beta-44 beta-07 beta-08 beta-09 beta-63 jar-if_stereo jar-if_is_stereo beta-10 jar-elseif_stereo jar-elseif_is_stereo
     beta-16 beta-17 beta-20 beta-21 beta-22 beta-65 jar-repeat_stereo jar-while_stereo
+    beta-12 jar-switch_stereo probe-s6 probe-s7
     probe-g01 probe-g02 probe-g03 probe-g04 probe-g05 probe-g06 probe-g07 probe-g08 probe-g09 probe-g10)
 
   def self.source(name : String) : String
@@ -86,7 +87,6 @@ end
 
 describe "what an activity diagram refuses by name (15 S9)" do
   {
-    "switch (x?)\ncase (a)\n:a;\nendswitch"                                   => "burl does not draw this yet: switch in an activity diagram",
     ":a;\nfork\n:b;\nend fork"                                                => "burl does not draw this yet: fork in an activity diagram",
     ":a;\nnote right: n"                                                      => "burl does not draw this yet: note in an activity diagram",
     "|Lane|\n:a;"                                                             => "burl does not draw this yet: a swimlane in an activity diagram",
@@ -95,6 +95,11 @@ describe "what an activity diagram refuses by name (15 S9)" do
     "#red:a;"                                                                 => "burl does not draw this yet: a colour before an instruction in an activity diagram",
     "!pragma useVerticalIf on\nif (a) then\n:b;\nelseif (c) then\n:d;\nendif" => "burl does not draw this yet: !pragma useVerticalIf in an activity diagram",
     "stop\n:a;"                                                               => "not laid out yet: an action after a stop or an end in an activity diagram (line 3)",
+    ":a;\ncase (b)"                                                           => "burl does not draw this yet: a case with no switch in an activity diagram",
+    "switch (x)\ncase (a)\n:a;"                                             => "burl does not draw this yet: a switch with no endswitch in an activity diagram",
+    "switch (x)\n:z;\ncase (a)\n:a;\ncase (b)\n:b;\nendswitch"             => "burl does not draw this yet: an instruction before a switch's first case in an activity diagram",
+    "switch (x)\ncase (a)\n:a;\nendswitch"                                 => "not laid out yet: a switch of one case in an activity diagram (line 2)",
+    "switch (x)\nendswitch"                                                  => "burl does not draw this yet: a switch with no case in an activity diagram",
   }.each do |body, why|
     it "refuses #{body.lines.first(2).join(" / ")} by name" do
       ActivitySpec.refusal("@startuml\n#{body}\n@enduml\n").should eq(why)
@@ -125,8 +130,12 @@ describe "a new-syntax activity diagram, as 1.2026.10 draws it" do
     %w(beta-20 beta-16 beta-17 beta-22).each { |n| same.call(n).should eq({n, nil}) }
   end
 
-  it "refuses what N1 to N3 do not draw by name (switch, fork, note, swimlane, pragma)" do
-    ActivitySpec.refusal("@startuml\nswitch (x?)\ncase (a)\n:a;\nendswitch\n@enduml\n").should eq("burl does not draw this yet: switch in an activity diagram")
+  it "draws switch with its cases side by side and their labels (beta-12, switch_stereo, probe-s6, probe-s7)" do
+    %w(beta-12 jar-switch_stereo probe-s6 probe-s7).each { |n| same.call(n).should eq({n, nil}) }
+  end
+
+  it "refuses what N1 to N4 do not draw by name (fork, note, swimlane, pragma)" do
+    ActivitySpec.refusal("@startuml\n:a;\nfork\n:b;\nend fork\n@enduml\n").should eq("burl does not draw this yet: fork in an activity diagram")
     ActivitySpec.refusal("@startuml\n|L|\n:a;\n@enduml\n").should eq("burl does not draw this yet: a swimlane in an activity diagram")
     ActivitySpec.refusal("@startuml\n!pragma useVerticalIf on\n:a;\n@enduml\n").should eq("burl does not draw this yet: !pragma useVerticalIf in an activity diagram")
   end

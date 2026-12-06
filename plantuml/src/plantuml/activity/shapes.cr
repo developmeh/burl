@@ -102,18 +102,25 @@ module PlantUML::Activity
     end
 
     # One run of text, drawn from its baseline; `h` is its line's height,
-    # as `LimitFinder` and `TextLimitFinder` count it (S5).
-    record Text, run : Render::TextRun, h : Float64, fill : String do
+    # as `LimitFinder` and `TextLimitFinder` count it (S5). `lead` and
+    # `full` give the run as measured, blanks and all: the jar counts and
+    # moves the text it was given, and trims its blanks only on writing
+    # it (`case ( condition A )`, web-beta-12).
+    record Text, run : Render::TextRun, h : Float64, fill : String, lead : Float64 = 0.0, full : Float64? = nil do
       def cover(ax : Axis) : {Float64, Float64}?
-        ax.x? ? {run.x, run.x + run.width} : {run.y - h + 1.5, run.y + 1.5}
+        ax.x? ? {start, start + (full || run.width)} : {run.y - h + 1.5, run.y + 1.5}
+      end
+
+      private def start : Float64
+        run.x - lead
       end
 
       def squeeze(ax : Axis, t : Squeeze) : Text
-        ax.x? ? moved(t.at(run.x) - run.x, 0.0) : moved(0.0, t.at(run.y) - run.y)
+        ax.x? ? moved(t.at(start) - start, 0.0) : moved(0.0, t.at(run.y) - run.y)
       end
 
       def extent : {Float64, Float64, Float64, Float64}
-        {run.x, run.y - h + 1.5, run.x + run.width, run.y + 1.5}
+        {start, run.y - h + 1.5, start + (full || run.width), run.y + 1.5}
       end
 
       def moved(dx : Float64, dy : Float64) : Text

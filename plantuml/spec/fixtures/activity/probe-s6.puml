@@ -1,0 +1,14 @@
+@startuml
+start
+switch (x)
+case (a)
+:a;
+stop
+case (b)
+:b;
+case (c)
+:c;
+endswitch
+:after;
+stop
+@enduml

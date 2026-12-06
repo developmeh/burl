@@ -1,4 +1,4 @@
-# 15. Activity diagrams (new syntax): a straight line of actions, if, and loops
+# 15. Activity diagrams (new syntax): a straight line of actions, if, loops and switch
 
 Source: PlantUML `1.2026.10 / a00eddaf`, the picture oracle `picture-oracle.pin` names, run in file mode with `-tsvg` under the nix oracle's wrapper, offline (`unshare -rn`), through `~/.claude/burl-heavyslot.sh`. The Java is read at `a00eddaf` of plantuml/plantuml. Measured 2026-12-05 by burl-puml for plan 2220's first slice, N1+N2, against master `6f9e72f30`. The corpus and census are plan 2220's `activityplan-census-2026-12-05.tar.gz` (plantuml.burl note 34).
 
@@ -10,6 +10,7 @@ Source: PlantUML `1.2026.10 / a00eddaf`, the picture oracle `picture-oracle.pin`
 - `if`, `elseif`, `else` and `endif`;
 - `->label;` before an instruction;
 - `while` … `endwhile`, `repeat` … `repeat while`, and `backward:` in either (plan 2220 N3, added 2026-12-05).
+- `switch` … `case` … `endswitch` (plan 2220 N4, added 2026-12-06).
 
 Everything else an activity diagram may hold is refused by name (S9); plan 2220 slices it. The old syntax (`(*) -->`) is plan 2220's slice O.
 
@@ -29,7 +30,10 @@ G2  line     = ":" TEXT ";"                (one line, or ":" … ";" over severa
              | "if" "(" COND ")" [ "is" | "equals" "(" TEST ")" ] "then" [ "(" LABEL ")" ] [ STEREO ]
              | [ "(" LABEL ")" ] "elseif" "(" COND ")" [ "is" "(" TEST ")" ] "then" [ "(" LABEL ")" ] [ STEREO ]
              | "else" [ "(" LABEL ")" ]
-             | "endif" ;
+             | "endif"
+             | "switch" "(" COND ")" [ STEREO ]
+             | "case" "(" LABEL ")"
+             | "endswitch" ;
 ```
 
 **G1. The hand-off.** The jar tries factories in the order sequence, class, legacy activity, description, state, then the new activity factory, and the first that accepts every line wins (`PSystemBuilder.java:131-136 @ a00eddaf`). So the new syntax is tried last. A source is handed over when the first line the shard's sequence parser refuses was refused at its catch-all and is new-syntax activity (a line G2 reads, or one S9 names: `while (`, `fork`, `|lane|`, `#colour:` and the like), unless a participant or a message comes before that line. It is the first refused line, not any: a class body's `- private` member has the list form's shape, and a class diagram's first refusal is its `class` or `hide` line (the control, 2026-12-05: class-diagram-27 and the jar's HideShow004_Test, which an earlier rule took). A sequence diagram with one stray activity line therefore stays a sequence diagram and is refused by name: Paul's quirk 2 ruling of 2026-10-12 (CONFORMANCE.md, *Refused permanently*), as the class port does.
@@ -131,6 +135,19 @@ Measured on 1.2026.10 on web-beta-16, -17, -20, -21, -22 and -65 and the jar's `
 - The way back runs from the hexagon's east vertex to 12 inside the tile's right edge, up to the start's middle, and left into the start's east side. It has a head pointing left at its end and one halfway up.
 - `repeatwhile (c)` is the same line. `backward:x;` puts its box at the right edge, and the way back runs through it.
 
+## switch (plan 2220 N4)
+
+Measured on 1.2026.10 on web-beta-12, the jar's `switch_stereo` and two probes (a case that stops; four cases under a wide condition), and read at a00eddaf.
+
+**S13. `switch (c) <<#c>>` … `case (label)` … `endswitch`** (`FtileFactoryDelegatorSwitch.createWithLinks`, `FtileSwitchWithManyLinks`).
+- The condition's hexagon is S7's, with no side labels. The end hexagon is 24 by 24 and empty. `<<#c>>` fills both.
+- Each case is its body, with its label's height above it and as wide as the label reaches right of its way in (`FtileDecorateInLabel`). The cases stand 20 apart. They are 100 taller than the tallest.
+- Below the hexagon is the tallest case label (at least 10) plus 10, and half the hexagon more when the hexagon is wider than the cases between the first and the last. Then the first and last cases stand out under its ends (`BIG_DIAMOND`); otherwise hexagon, cases and end hexagon stack, centred (`SMALL_DIAMOND`). 10 more sits below the cases.
+- The first and last cases are reached from the hexagon's west and east vertices, across and down. A middle case is reached straight down if it is more than 10 clear of the hexagon, otherwise from its bottom, jogging a third of the way down. Each case's label sits beside its arrow, at the arrow's left: below the hexagon for the first and last, halfway down less 5 for the others.
+- The first and last cases that go on join the end hexagon at its west or east vertex, or its top when under it. A middle case goes straight down when clear of the hexagon, otherwise jogs halfway. A case that stops joins nothing, and when none goes on there is no end hexagon.
+- A label is measured with its blanks (`case ( condition A )`), and the compression and the page count them, though the SVG writes the text trimmed.
+- A switch of one case (`FtileSwitchWithOneLink`), an instruction before the first case, and a switch with no case are refused.
+
 ## Refused
 
-**S9. Everything else, by name.** "… in an activity diagram": `break`, `switch`, `fork`, `split`, notes, partitions and groups, swimlanes, SDL shapes, `detach` and `kill`, connectors, `goto` and `label`, styled arrows, colours and stereotypes on an action, skinparams, `<style>`, sprites, a title, legend, header, footer or caption, any `!pragma` (`useVerticalIf` builds another layout), formulas and an embedded `{{ }}` diagram. Each waits for its slice of plan 2220. Text art, PNG and PDF are refused too: an activity diagram is drawn as SVG only.
+**S9. Everything else, by name.** "… in an activity diagram": `break`, `fork`, `split`, notes, partitions and groups, swimlanes, SDL shapes, `detach` and `kill`, connectors, `goto` and `label`, styled arrows, colours and stereotypes on an action, skinparams, `<style>`, sprites, a title, legend, header, footer or caption, any `!pragma` (`useVerticalIf` builds another layout), formulas and an embedded `{{ }}` diagram. Each waits for its slice of plan 2220. Text art, PNG and PDF are refused too: an activity diagram is drawn as SVG only.

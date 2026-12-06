@@ -90,6 +90,19 @@ module PlantUML::Activity
     end
   end
 
+  # `switch (c) <<#c>>` … `case (label)` … `endswitch` (S13): its
+  # condition, the colour `<<#c>>` gives both hexagons, and each case's
+  # label and body.
+  class Switch < Node
+    getter cond : String
+    property fill : String? = nil
+    getter cases = [] of {String, Array(Node)}
+
+    def initialize(line_number, @cond)
+      super(line_number)
+    end
+  end
+
   class Graph
     getter nodes : Array(Node)
     getter diagram : Diagram
@@ -120,6 +133,9 @@ module PlantUML::Activity
     REPEAT       = /\Arepeat(?:#{WS}*:(.*?);)?#{WS}*#{STEREO}#{WS}*\z/i
     BACKWARD     = /\Abackward#{WS}*:(.*);\z/i
     ARROW_LABEL  = /\A->#{WS}*([^;]*);?\z/
+    SWITCH       = /\Aswitch#{WS}*#{LABEL}#{WS}*#{STEREO}#{WS}*\z/i
+    CASE         = /\Acase#{WS}*#{LABEL}#{WS}*\z/i
+    ENDSWITCH    = /\Aend#{WS}*switch\z/i
     # The first word of a line this subset refuses, named (S9).
     KEYWORDS = %w(while endwhile repeat backward break switch case endswitch fork split end merge partition
       group package rectangle card note floating detach kill goto label skinparam title legend header footer caption)
@@ -136,7 +152,7 @@ module PlantUML::Activity
     def graph : Graph
       @stack = [@root]
       d = parse
-      @open.each { |o| gap(o.line_number, "", o.is_a?(If) ? "an if with no endif" : o.is_a?(While) ? "a while with no endwhile" : "a repeat with no repeat while") }
+      @open.each { |o| gap(o.line_number, "", unclosed(o)) }
       Graph.new(@root, d)
     end
 
@@ -156,6 +172,10 @@ module PlantUML::Activity
     end
 
     private def add(n : Node) : Nil
+      if (s = @open.last?.as?(Switch)) && s.cases.empty?
+        # Read nowhere and drawn nowhere: refused rather than dropped.
+        return (gap(n.line_number, "", "an instruction before a switch's first case"); nil)
+      end
       n.link, @link = @link, nil
       n.arrow_label, @arrow_label = @arrow_label, nil
       body << n
@@ -181,6 +201,12 @@ module PlantUML::Activity
         @link = m[1]
       when m = ARROW_LABEL.match(text)
         @arrow_label = m[1].strip
+      when m = SWITCH.match(text)
+        open_switch(m, number, raw)
+      when m = CASE.match(text)
+        case_branch(m, number, raw)
+      when ENDSWITCH.matches?(text)
+        endswitch(number, raw)
       when m = REPEAT_WHILE.match(text)
         repeat_while(m, number, raw)
       when m = REPEAT.match(text)
@@ -276,6 +302,42 @@ module PlantUML::Activity
 
     private def endif(number, raw) : Nil
       return (gap(number, raw, "an endif with no if"); nil) unless @open.last?.is_a?(If)
+      @open.pop
+      @stack.pop
+    end
+
+    # `switch (c) <<#c>>` (S13): its cases come with each `case`, so the
+    # switch holds no body of its own until the first.
+    # What a block left open at the end of the source lacks.
+    private def unclosed(o : Node) : String
+      case o
+      when If     then "an if with no endif"
+      when While  then "a while with no endwhile"
+      when Switch then "a switch with no endswitch"
+      else             "a repeat with no repeat while"
+      end
+    end
+
+    private def open_switch(m, number, raw) : Nil
+      s = Switch.new(number, m[1])
+      s.fill = colour(m[2]?, "a switch", number, raw)
+      add s
+      @open << s
+      @stack << [] of Node
+    end
+
+    private def case_branch(m, number, raw) : Nil
+      s = @open.last?.as?(Switch)
+      return (gap(number, raw, "a case with no switch"); nil) unless s
+      @stack.pop
+      s.cases << {m[1], [] of Node}
+      @stack << s.cases.last[1]
+    end
+
+    private def endswitch(number, raw) : Nil
+      s = @open.last?.as?(Switch)
+      return (gap(number, raw, "an endswitch with no switch"); nil) unless s
+      return (gap(number, raw, "a switch with no case"); nil) if s.cases.empty?
       @open.pop
       @stack.pop
     end

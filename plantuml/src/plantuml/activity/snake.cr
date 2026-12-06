@@ -37,6 +37,8 @@ module PlantUML::Activity
     # lowest left (`VerticalAlignment.BOTTOM`, a loop's way back).
     property label : Label? = nil
     property? bottom : Bool = false
+    # `VerticalAlignment.CENTER`: at the path's left, halfway down less 5.
+    property? centre : Bool = false
 
     def initialize(points : Array(Point), @head, @colour, @emphasis = nil, @merge = Merge::Full)
       @points = [] of Point
@@ -69,7 +71,7 @@ module PlantUML::Activity
       return nil if strategy.none? || o.label
       if Snake.same?(points.last, o.points.first)
         s = Snake.new(points + o.points, o.head || head, colour, emphasis || o.emphasis, strategy)
-        s.label, s.bottom = label, bottom?
+        s.label, s.bottom, s.centre = label, bottom?, centre?
         s.simplify
         s
       elsif Snake.same?(points.first, o.points.last)
@@ -132,6 +134,7 @@ module PlantUML::Activity
     private def label_at(l : Label) : Point
       p1, p2 = points[0], points[1]
       return {points.min_of(&.[0]), points.max_of(&.[1])} if bottom?
+      return {points.min_of(&.[0]), (points.first[1] + points.last[1] - 10) / 2 - l.h / 2} if centre?
       code = points.each_cons_pair.map { |(a, b)| Dir.of(a, b).try(&.to_s[0]) || '?' }.join
       if code == "RD" && points.size > 2
         {Math.max(p1[0], p2[0]), (p1[1] + points[2][1]) / 2 - l.h / 2}

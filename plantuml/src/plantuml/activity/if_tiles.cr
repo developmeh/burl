@@ -143,8 +143,11 @@ module PlantUML::Activity
       @lines.each do |ps|
         unless ps.empty?
           base = top + Render::Creole.ascent(@m, ps)
-          Render::Creole.runs(ps, x, base, Render::Creole.descent(@m, ps), @m).each do |r|
-            acc << Shapes::Text.new(r, @m.line_height(r.size), "#000")
+          at = x
+          Render::Creole.runs(ps, x, base, Render::Creole.descent(@m, ps), @m).zip(ps).each do |(r, p)|
+            w = Render::Creole.width(@m, p)
+            acc << Shapes::Text.new(r, @m.line_height(r.size), "#000", r.x - at, w)
+            at += w
           end
         end
         top += line_h(ps)
