@@ -74,7 +74,7 @@ module Burl
       # can read (no `fork_of`, or its note missing): nil reads as changed.
       def self.of_copy(copy : Database) : String?
         db = copy.db
-        top_sid = db.query_one?("SELECT value FROM file_settings WHERE key = 'fork_of'", as: String)
+        top_sid = FileSettings.value_on(db, "fork_of")
         return nil unless top_sid
         top_id = db.query_one?("SELECT id FROM notes WHERE stable_id = :sid", top_sid, as: Int64)
         return nil unless top_id

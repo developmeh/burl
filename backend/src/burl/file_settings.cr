@@ -318,6 +318,47 @@ module Burl
       rows
     end
 
+    # The value `key` holds on `session`, or nil when no row holds it
+    # (plan 2184 RECORDS-1, ADR-0069 R1). Unlike `#get` it reads any key:
+    # the copy-local keys (`fork_of`, `guidance_from_home`,
+    # `decor_base.<copy_id>`) are read here by the code that keeps them,
+    # and `guidance_enable`'s reader applies `.portable?` itself. For a
+    # caller that holds a connection and no `Merkle`: a fork read back, a
+    # drain's pass, the phone.
+    def self.value_on(session : DB::Database | DB::Connection, key : String) : String?
+      session.query_one?("SELECT value FROM file_settings WHERE key = ?", key, as: String)
+    end
+
+    # Whether `key` holds exactly `value` on `session`.
+    def self.holds_on?(session : DB::Database | DB::Connection, key : String, value : String) : Bool
+      !session.query_one?("SELECT 1 FROM file_settings WHERE key = ? AND value = ?", key, value, as: Int64).nil?
+    end
+
+    # Pins `key` to `value` on `conn`, stamped `device` and now, even when
+    # the value is unchanged. Nothing else: no `PORTABLE_KEYS` check and
+    # no republish, for a pass that writes raw rows and then rebuilds or
+    # republishes the root itself. The drain records the decoration it
+    # consumed this way (`Import.apply_decoration!`).
+    def self.put_on!(conn : DB::Connection, key : String, value : String, device : String) : Nil
+      conn.exec(<<-SQL, key, value, device)
+        INSERT INTO file_settings (key, value, device) VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE
+          SET value = excluded.value, device = excluded.device,
+              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+        SQL
+    end
+
+    # Replaces every row on `conn` with `pairs`, each stamped `device` and
+    # now (ADR-0040 §7, `Checkout.restore_settings`). Known and unknown
+    # keys alike, since every row was in the hash. No republish: the
+    # revert rebuilds the tree after.
+    def self.restore_on!(conn : DB::Connection, pairs : Array({String, String}), device : String) : Nil
+      conn.exec "DELETE FROM file_settings"
+      pairs.each do |(key, value)|
+        conn.exec "INSERT INTO file_settings (key, value, device) VALUES (?, ?, ?)", key, value, device
+      end
+    end
+
     # What a drain's settings merge produced: every row home will hold,
     # and the keys whose value or presence differs from mine's -- the
     # pins the drain carries, which `Import.report` counts.

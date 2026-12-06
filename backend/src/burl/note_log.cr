@@ -151,8 +151,35 @@ module Burl
         # `cli_spec`), has no log to strip.
         next unless db.scalar("SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = 'note_log'").as(Int64) > 0
         next if db.scalar("SELECT count(*) FROM note_log").as(Int64).zero?
-        db.exec "DELETE FROM note_log"
+        clear!(db)
       end
+    end
+
+    # Empties the log on `session`: a copy starts with none (ADR-0067).
+    # `Fork.write!` calls it on the fork it has just built, whose linked
+    # folder logged a `create` (plan 2184 RECORDS-1).
+    def self.clear!(session : DB::Database | DB::Connection) : Nil
+      session.exec "DELETE FROM note_log"
+    end
+
+    # Entry `seq`'s note and the version it kept, or nil for no such entry.
+    def self.kept_at(db : DB::Database | DB::Connection, seq : Int64) : {String, Bytes?}?
+      db.query_one?("SELECT note, version FROM note_log WHERE seq = ?", seq, as: {String, Bytes?})
+    end
+
+    # The newest entry's `seq`, or 0 for an empty log.
+    def self.last_seq(conn : DB::Connection) : Int64
+      conn.scalar("SELECT IFNULL(MAX(seq), 0) FROM note_log").as(Int64)
+    end
+
+    # Turns note `stable_id`'s `save` rows after entry `after` into
+    # `rollback` rows naming entry `seq` in `from_sort_key` (plan 285 HV2,
+    # `Notes#roll_back!`). Whether any row was turned.
+    def self.mark_rollback!(conn : DB::Connection, stable_id : String, seq : Int64, after : Int64) : Bool
+      conn.exec(<<-SQL, seq.to_s, stable_id, after).rows_affected > 0
+        UPDATE note_log SET kind = 'rollback', from_sort_key = ?
+         WHERE note = ? AND kind = 'save' AND seq > ?
+        SQL
     end
 
     # Every row for `stable_id`, oldest first.

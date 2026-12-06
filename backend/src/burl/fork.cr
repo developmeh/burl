@@ -384,7 +384,7 @@ module Burl
         # ADR-0067: a copy starts with an empty log, and building this one
         # logged a `create` for its linked folder. Before the rebuild, so
         # the version that row named is not kept in the fork.
-        WriteTransaction.open(fork.db) { |conn| conn.exec "DELETE FROM note_log" }
+        WriteTransaction.open(fork.db) { |conn| NoteLog.clear!(conn) }
 
         root = fork.merkle.rebuild!
         WriteTransaction.open(fork.db) do |conn|

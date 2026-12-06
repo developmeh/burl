@@ -2,7 +2,9 @@
 
 ## Status
 
-**Proposed** (2026-12-06, burl-history; plan 2184, step three, todo 2244). Step one is the measurement in note 2207 (STORE-MEASURE, read on `fa7aba286`). Step two is the method sketch in that same note. The first code built on it is STORE-1 and STORE-1b, merged in batch s8 (`ca8e16fd5`). Every method and line cited below was read on master `cddad2b78`. This record is for whoever moves fork, sync or the write log (plan 2165) onto the interface. It decides the interface's object, root and format methods. It leaves the record methods open (see *Open question: Records*).
+**Proposed** (2026-12-06, burl-history; plan 2184, step three, todo 2244). Step one is the measurement in note 2207 (STORE-MEASURE, read on `fa7aba286`). Step two is the method sketch in that same note. The first code built on it is STORE-1 and STORE-1b, merged in batch s8 (`ca8e16fd5`). Every method and line cited below was read on master `cddad2b78`. This record is for whoever moves fork, sync or the write log (plan 2165) onto the interface. It decides the interface's object, root and format methods.
+
+**Amended 2026-12-06** (RECORDS-1, todo 2280): Paul decided the record question, R1. See *Records: decided R1*. The status stays Proposed.
 
 ## Context and Problem Statement
 
@@ -25,7 +27,7 @@ Paul ruled on 2184 (2026-12-05) that the interface comes first and the write log
 ## Considered Options
 
 - **A. Name the seam that exists, and move callers onto it one area at a time.** The object and root methods are `Merkle`'s public methods, listed below. Each area moves in its own slice with a differential spec, as the drain did.
-- **B. A new `Store` class first, wrapping `Merkle`, `Notes` and every record table, with all callers moved in one change.** Rejected: one refactor across sync, fork, the phone and burl-mcp, too large to verify against a baseline in one slice. It would also have to settle the record methods, which are not decided.
+- **B. A new `Store` class first, wrapping `Merkle`, `Notes` and every record table, with all callers moved in one change.** Rejected: one refactor across sync, fork, the phone and burl-mcp, too large to verify against a baseline in one slice. It would also have had to settle the record methods, which were not decided when this was written.
 - **C. No interface; version every reader against `user_version` instead.** Rejected: this is how it works today, and STALEUI shows the result. Every bump still breaks every reader that names a changed table.
 
 ## Decision Outcome
@@ -81,13 +83,13 @@ The drain no longer ATTACHes the copy. `Import.prepare_file` (`import_file.cr:51
 
 STORE-1 kept the old drain alive next to the new one and found no differences on 9 real copies (note 2235). STORE-1b deleted the old drain and held the new one to a baseline recorded while both ran (note 2240).
 
-What the drain still reads by table name is the copy's **records**: claims (`Import.file_claims`, `import_file.cr:219`), attachment rows (`TheirsStore`, `import_attachments.cr:387`), and what the copy has recorded skipping. Those statements now run on the copy's own connection, after it has been migrated, rather than through ATTACH. They are the first callers the record methods would replace, once those methods are decided.
+What the drain still reads by table name is the copy's **records**: claims (`Import.file_claims`, `import_file.cr:219`), attachment rows (`TheirsStore`, `import_attachments.cr:387`), and what the copy has recorded skipping. Those statements now run on the copy's own connection, after it has been migrated, rather than through ATTACH. They are among the callers the record methods replace, kind by kind (see *Records: decided R1*).
 
 ### Second user: the write log (plan 2165)
 
 The write log is a second backend for the write methods (`put!`, `move_live!`, and the record writes once they exist). When SQLite refuses a write, the same call appends an entry to the log instead of writing the tables. A burl that can write replays the log by calling the same methods again, and any clash goes to the write-conflict path, as 2165 rules. Each entry has the shape of a `note_log` row (ADR-0067). This ADR decides only that the log goes behind these methods. The log's own format belongs in its own ADR.
 
-## Open question: Records
+## Records: decided R1
 
 Records are the rows outside the hashed tree:
 - `published_copies`, `sync_peers` and `sync_peer_roots`, and `file_settings`;
@@ -95,7 +97,7 @@ Records are the rows outside the hashed tree:
 - the four attachment layouts: `sqlar`, `note_files` with `files` and `file_chunks`, and `shortcuts`;
 - `annotations`, `write_conflicts` and `merge_conflicts`, `imports`, and `note_log`.
 
-How callers reach them is **not decided**. This ADR records the choices and does not pick one.
+These were the choices for how callers reach them:
 
 - **R1. Typed methods per kind.** Each record kind gets its own methods, for example `copies.each`, `peers.put!` and `attachments.each`. Each kind keeps its own refusal rules next to its methods, as it does today next to its SQL.
   - Good: each kind's reads and writes are checked by the compiler.
@@ -116,7 +118,45 @@ How callers reach them is **not decided**. This ADR records the choices and does
   - Good: the decision is made with more measurement behind it.
   - Bad: the slices in the meantime either leave their record SQL in place or invent methods that may have to be redone.
 
-Whichever is chosen will amend this ADR.
+### Decision: R1
+
+Chosen: **R1, typed methods per kind**. Paul answered REVIEW 2257 on 2026-12-06 by ticking: *"Methods of their own for each kind (copies, peers, attachments, ...): about ten sets. Cost: the most code, and the write log needs one entry type per kind. Gain: the compiler checks every row, and each kind's refusal rules stay beside it."* He ticked it over the recommended option, R2.
+
+Each kind's methods live on the module that already owns its table, next to its refusal rules. The kinds move one at a time, each in its own slice with a recorded baseline and a guard spec, as the object and root moves did.
+
+**The write log takes one entry type per record kind.** When SQLite refuses a record write, the log entry names the kind and carries that kind's typed arguments. Replay calls the same method again. This is the cost Paul accepted with R1. The log's own format still belongs in its own ADR.
+
+### Kinds, and the order they move
+
+Counted on master `cd743bef6`: the statements naming each kind's tables in the interface's callers (the drain, fork, sync, the phone and burl-mcp).
+
+| Order | Kind | Tables | Statements |
+|---|---|---|---|
+| 1 | settings, with history | `file_settings`; `note_log` | 7; 1 |
+| 2 | drains | `imports` | 10 |
+| 3 | conflicts | `merge_conflicts`, `write_conflicts` | 12 |
+| 4 | shortcuts | `shortcuts` | 12 |
+| 5 | remarks | `annotations` | 12 |
+| 6 | peers | `sync_peers`, `sync_peer_roots` | 13 |
+| 7 | identity | `IDENTITY_TABLES` | about 13 |
+| 8 | decoration | `shaders`, `bindings` | 7 |
+| 9 | copies | `published_copies` | 29 |
+| 10 | attachments | `sqlar`, `note_files`, `files`, `file_chunks` | 50 |
+| 11 | notes layer | `notes`, `blocks` and the rows beside them | 111 |
+
+The small kinds go first, so the pattern is settled on a few statements before it meets the large ones. History is folded into settings because it has one caller statement.
+
+Identity and decoration wait for burl-trust's v40 format and SHADER-TRUST to land. v40 rebuilds an identity table (`line_attributions`) and adds columns local to the file. SHADER-TRUST changes how shaders and guidance are trusted. Both change those tables now, and methods written over today's columns would be rewritten when they land.
+
+`Fork.held` (`fork.cr`) still reads records by table name. It moves only once every kind it reads has methods, so it is never half moved.
+
+### First kind: settings, with history (RECORDS-1)
+
+`FileSettings` gained `value_on`, `holds_on?`, `put_on!` and `restore_on!`. These are for a caller that holds a connection and no `Merkle`, and that writes raw rows before a rebuild or a republish. `NoteLog` gained `clear!`, `kept_at`, `last_seq` and `mark_rollback!`.
+
+Twelve settings statements moved onto them: the seven above, plus `guidance.cr`, `read_only.cr` and `import.cr`'s guidance check. Four history statements moved: `fork.cr`'s, and `Notes#roll_back!`'s three. `spec/settings_by_verbs_spec.cr` holds each round trip to a baseline recorded before the move. Its guard names neither table in the eight files that named one.
+
+`merkle.cr` (hashing the settings object, and collecting the log's versions), `migrate.cr` and `seen.cr` keep their SQL. They are the interface's implementation, as listed under *Which callers use the interface*.
 
 ## Out of scope
 
@@ -130,7 +170,8 @@ Whichever is chosen will amend this ADR.
 - Good: the file drain, the code that had to know every older shape of another file, no longer names that file's tables for objects or roots. That part is merged and checked (STORE-1, STORE-1b).
 - Good: no format change, and nothing new to build for the object and root methods. They are `Merkle`'s existing methods, now named as an interface.
 - Good: the write log gets one place to sit, behind the write methods, instead of in each caller.
-- Bad: until the record question is settled, every caller that moves still has SQL for its records. Fork alone has 71 touches, most of them row writes into a fresh `Database.create`.
+- Bad: until every record kind has its methods, a caller that moves still has SQL for the kinds not yet done. Fork alone had 71 touches, most of them row writes into a fresh `Database.create`.
+- Bad (R1): the interface grows by about ten sets of methods, and the write log needs one entry type per record kind.
 - Bad: two spellings of several methods exist side by side. `object_kind` and `kind_of` take a hex string and raw bytes respectively, and `edges_of` and `resolved` differ the same way. A later slice picks one form per method.
 - Neutral: until a core version exists, `can_read?` is `user_version` under another name. The interface alone does not yet let an older reader open a newer file.
 

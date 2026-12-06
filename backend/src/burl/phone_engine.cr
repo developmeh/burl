@@ -126,7 +126,7 @@ module Burl
     # is neither.
     def notebook_title : String?
       db = @db.db
-      if top = db.query_one?("SELECT value FROM file_settings WHERE key = 'fork_of'", as: String)
+      if top = FileSettings.value_on(db, "fork_of")
         title = db.query_one?("SELECT title FROM notes WHERE stable_id = ?", top, as: String)
         return title if title && !title.strip.empty?
       end

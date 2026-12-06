@@ -622,14 +622,8 @@ module Burl
     # person reverting is the writer, and a drain reading that evidence
     # later is reading a true statement about who last set the value.
     private def self.restore_settings(conn : DB::Connection, pass : Pass, target : String) : Nil
-      settings = pass.store.root_settings(target)
-      conn.exec "DELETE FROM file_settings"
-      return unless settings
-      settings.pairs.each do |(key, value)|
-        conn.exec(<<-SQL, key, value, pass.device)
-          INSERT INTO file_settings (key, value, device) VALUES (:key, :value, :device)
-          SQL
-      end
+      pairs = pass.store.root_settings(target).try(&.pairs) || [] of {String, String}
+      FileSettings.restore_on!(conn, pairs, pass.device)
     end
 
     # One note of the target tree: write its row if it differs, recurse

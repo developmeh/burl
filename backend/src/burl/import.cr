@@ -2811,7 +2811,7 @@ module Burl
     # with (its `decor_base`), else none.
     def self.decoration_plan(conn : DB::Connection, source : Source) : DecorDrain::Plan
       consumed = source.copy_id.try do |id|
-        conn.query_one?("SELECT value FROM main.file_settings WHERE key = ?", FileSettings.decor_base_key(id), as: String)
+        FileSettings.value_on(conn, FileSettings.decor_base_key(id))
       end
       base = DecorDrain::Base.parse(consumed || source.settings["decor_base"]?.try(&.value))
       DecorDrain.plan(base, DecorDrain.shaders_on(conn), source.shaders, DecorDrain.bindings_on(conn), source.bindings)
@@ -2842,12 +2842,7 @@ module Burl
         end
       end
       if id = source.copy_id
-        conn.exec(<<-SQL, FileSettings.decor_base_key(id), DecorDrain.base_json(source.shaders, source.bindings), device)
-          INSERT INTO main.file_settings (key, value, device) VALUES (?, ?, ?)
-          ON CONFLICT(key) DO UPDATE
-            SET value = excluded.value, device = excluded.device,
-                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-          SQL
+        FileSettings.put_on!(conn, FileSettings.decor_base_key(id), DecorDrain.base_json(source.shaders, source.bindings), device)
       end
     end
 
@@ -3772,9 +3767,7 @@ module Burl
       # let it be edited in the fork. Home's guidance there stays home's.
       private def guidance_writable?(sid : String) : Bool
         return false if sid == @theirs_from_home
-        @conn.query_one?(<<-SQL, sid, as: Int64).nil?
-          SELECT 1 FROM file_settings WHERE key = 'guidance_from_home' AND value = :sid
-          SQL
+        !FileSettings.holds_on?(@conn, "guidance_from_home", sid)
       end
 
       private def merge_guidance(sid : String, base_obj : Merkle::NoteObject?) : Nil
