@@ -906,6 +906,7 @@ module Burl
           # `Burl::SchemaKnowledge`'s header for why the schema is asked
           # instead of `PRAGMA user_version`.
           SchemaKnowledge.remember!(database.db)
+          settle_write_conflicts(database) unless defensive
           # #563: recorded whether or not the save below succeeds. What a
           # report wants to know is that the ladder wrote to this file under
           # this binary; a busy checkpoint afterwards leaves that true.
@@ -945,6 +946,18 @@ module Burl
           raise exception
         end
       end
+    end
+
+    # Closes the write conflicts an older build left open after their
+    # line came to say the incoming text (`WriteConflicts.settle!`, plan
+    # 2052 CONFLICTSAME). Reads first, so an open with nothing to close
+    # writes nothing. A busy file is left for the next open: this is
+    # housekeeping, and it must not stop a notebook from opening.
+    private def self.settle_write_conflicts(database : Database) : Nil
+      return unless WriteConflicts.settleable?(database.db)
+      WriteConflicts.settle!(database.db)
+    rescue exception : SQLite3::Exception
+      raise exception unless exception.code == SQLITE_BUSY
     end
 
     # Creates a brand-new `.burl`: a fresh SQLite database with

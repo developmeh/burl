@@ -47,11 +47,14 @@ describe "a forced whole-body write and who each line names" do
         %({"id":#{note.id},"body":"inserted\\nalpha\\nbeta\\ngamma\\ndelta","force":true}))
 
       # Every line the person wrote keeps its id and its text...
-      Burl::Blocks.new(db.db).of(note.id).first(4).map(&.stable_id).should eq(ids)
-      Burl::Notes.new(db.db).find(note.id).not_nil!.body.should start_with("alpha\nbeta\ngamma\ndelta")
-      # ...and the agent names one line: the forced text's last line,
-      # which had no line to pair with, is appended (its other four lines
-      # are filed as proposals). Before 785ee6733 it named all five.
+      Burl::Blocks.new(db.db).of(note.id).last(4).map(&.stable_id).should eq(ids)
+      Burl::Notes.new(db.db).find(note.id).not_nil!.body.should eq("inserted\nalpha\nbeta\ngamma\ndelta")
+      # ...and the agent names one line: the one it inserted, which since
+      # FORCEALIGN (plan 2052) lines up as new at the top, with nothing
+      # filed. Before it, the four lines paired by position were filed as
+      # proposals and the last was appended; before 785ee6733 the agent
+      # was named on all five.
+      Burl::WriteConflicts.pending_for_note(db, note.id).should be_empty
       agent_lines(db, note.id).should eq(1)
     end
   end

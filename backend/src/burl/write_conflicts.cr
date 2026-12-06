@@ -479,6 +479,41 @@ module Burl
         SQL
     end
 
+    # Close every unanswered row whose incoming version is what its line
+    # now says (plan 2052, CONFLICTSAME). Nothing is left to choose, yet
+    # a person shown two identical versions still had to click one.
+    #
+    # Each is stamped `'mine'`: the line already holds the text, and
+    # `Mine` is the answer that writes nothing. Being an answer, it goes
+    # home as any answer does (`ConflictAnswers`).
+    #
+    # No row is filed equal to its line: every path that files one skips
+    # an equal line. What this closes is a row whose line came to match
+    # it later. On burl.burl that was rows 11-13 on note 1814 (measured
+    # 2026-12-05): a forced write filed them, and 5-11 s later the same
+    # lane wrote the same text with a base.
+    #
+    # Called inside each local write that changes a block's text, after
+    # the change, and by `Database.open` for rows older builds left.
+    # Returns how many it closed.
+    def self.settle!(session : DB::Database | DB::Connection) : Int32
+      session.exec(<<-SQL).rows_affected.to_i
+        UPDATE write_conflicts
+        SET resolved_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), resolution = 'mine'
+        WHERE resolved_at IS NULL
+          AND theirs_text = (SELECT b.text FROM blocks b WHERE b.stable_id = write_conflicts.block_stable_id)
+        SQL
+    end
+
+    # Whether `#settle!` would close anything, so an open that finds
+    # nothing writes nothing.
+    def self.settleable?(session : DB::Database | DB::Connection) : Bool
+      !session.query_one?(<<-SQL, as: Int64).nil?
+        SELECT 1 FROM write_conflicts c JOIN blocks b ON b.stable_id = c.block_stable_id
+        WHERE c.resolved_at IS NULL AND c.theirs_text = b.text LIMIT 1
+        SQL
+    end
+
     # `#sweep!`'s inverse, for a block that has come back (#473).
     #
     # **Undo is the only caller and the only reason this exists.**
