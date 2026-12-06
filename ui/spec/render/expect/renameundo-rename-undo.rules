@@ -7,5 +7,5 @@ links_out Ghost (new)
 # Plan 285 backlog (lane-footertruth): after an undo the footer never
 # repeats the undone action's claim. It says nothing of its own: the
 # file line.
-footer_file scenario.burl - 490.1 KB - 6 notes
+footer_file scenario.burl - 498.1 KB - 6 notes
 footer_save unsaved - autosave in 5s

@@ -13,7 +13,7 @@ region_count panel.identity.alias_tick 3
 region_count panel.identity.copy_key 1
 identity trust_overlay ""
 identity pairing false
-identity shader_words false
+identity shader_words true
 region_count panel.identity.person 2
 region_count panel.identity.person_button 2
 region_count panel.identity.add_person 1

@@ -12,5 +12,5 @@ remarked_lines 1
 region body.remark_mark 413 52 3 22
 # Plan 2052 S8: "1 marked line" is gone from the file details, which fit
 # again beside the conflicts chip.
-footer_file scenario.burl - 490.1 KB - 6 notes - 1 remarked line
+footer_file scenario.burl - 498.1 KB - 6 notes - 1 remarked line
 footer_save unsaved - autosave in 5s
