@@ -154,7 +154,7 @@ module Burl
         merge = @line_merge || return
         rows = line_merge_rows
         @line_merge = nil
-        return unless rows && @body_note_id == merge.note_id && !rows.empty?
+        return if rows.nil? || rows.empty? || @body_note_id != merge.note_id
         last = rows.end - 1
         @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(rows.begin, 0))
         @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(last, @body_editor.line(last).size), extending: true)
