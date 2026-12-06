@@ -199,6 +199,7 @@ module Burl
       note_id = WriteTransaction.open(@db) do |conn|
         id = note_id_of(conn, stable_id)
         conn.exec "UPDATE blocks SET text = :text WHERE stable_id = :stable_id", text, stable_id
+        WriteConflicts.settle!(conn)
         id
       end
       touch_or_defer!(note_id)
@@ -216,6 +217,7 @@ module Burl
         id = note_id_of(conn, stable_id)
         conn.exec "UPDATE blocks SET text = :text, rich_spans = :rich_spans WHERE stable_id = :stable_id",
           text, rich_spans, stable_id
+        WriteConflicts.settle!(conn)
         id
       end
       touch_or_defer!(note_id)
@@ -703,6 +705,8 @@ module Burl
           previous = SortKey.key_between(previous, nil, @device_id)
           insert_row(conn, note_id, previous.not_nil!, wanted[i])
         end
+        # After `#retarget!` has moved each row onto its re-minted line.
+        WriteConflicts.settle!(conn)
       end
       # After the transaction, not inside it: `Merkle#touch!` opens its
       # own, and nesting one inside `#deferring`'s would put a second
@@ -935,6 +939,10 @@ module Burl
       # because a flush that deleted nothing cannot have stranded
       # anything.
       WriteConflicts.sweep!(conn) unless doomed.empty?
+      # After the inserts, for the same reason: a demoted line is back.
+      # `#merge_buffer` files its rows before calling this, and a filed
+      # row never equals its line, so none of those closes here.
+      WriteConflicts.settle!(conn)
       # The rows as this transaction leaves them (#417), on its own
       # connection and before it commits, so nothing can have landed
       # between the write and the read. The method comment argues why
