@@ -1,0 +1,212 @@
+# 14. Class diagrams: one class alone, and classes joined by links
+
+Source: PlantUML `1.2026.10 / a00eddaf`, the pinned picture oracle
+(`picture-oracle.pin`), run as `plantuml-1.2026.10.jar` in file mode with
+`-tsvg -nbthread 1`, under the oracle wrapper's JRE, `fonts.conf` and
+locale, with `GRAPHVIZ_DOT` set to the flake lock's Graphviz 15.1.0 through
+a logging shim, offline (`unshare -rn`), one JVM at a time through
+`~/.claude/burl-heavyslot.sh`. The Java is read at `a00eddaf` of
+plantuml/plantuml (tag `v1.2026.10`). Measured 2026-12-05 by burl-smalls
+for plan 2216's first slice, C1+C2, against master `fa7aba286`. The census
+behind it is plan 2216's, `classplan-census-2026-12-05.tar.gz` on
+plantuml.burl note 34.
+
+**Scope.** A class declared with `class`, its fields and methods from a body
+or from `A : member` lines, a page of one class or none, and two or more
+classes joined by links: every link body (`-`, `.`, `=`), the decorations
+`<|`, `^`, `*`, `o`, `x`, `}`, `<`, `>`, `#` and `+` at either end, a
+direction word, a bracketed style, an inline link color, a label with or
+without a `<` or `>` glyph, a hidden link, and `together`. Everything else a
+class diagram may hold is refused by name; plan 2216 slices it.
+
+## Grammar
+
+```
+G1  class      = a block whose sequence parse refuses a line as no line of
+                 the sequence grammar, or an arrow as no sequence arrow,
+                 where that line is a class declaration, a member line or
+                 a class link (G2-G4) ; or a block with no participant whose
+                 only content is a title ;
+G2  declare    = "class" ( NAME | '"' LABEL '"' [ "as" NAME ]
+                         | NAME "as" '"' LABEL '"' ) [ "{" ] ;
+G3  member     = NAME ":" TEXT   |   a line inside a declaration's { } ;
+G4  link       = END [ DECOR1 ] BODY1 [ STYLE ] [ DIR ] [ STYLE ] BODY2
+                 [ DECOR2 ] END [ COLOR ] [ ":" LABEL ] ;
+    BODY       = ( "-" | "." | "=" )+ ;  DIR = up|down|left|right and
+                 their prefixes ;  STYLE = "[" style ( "," style )* "]" ;
+    NAME       = letters, digits, "_", "$", "-" and "." (`getClassIdentifier`)
+```
+
+**G1.** Factories are tried in the order sequence, class, legacy activity,
+description, state, and the first that accepts every line wins
+(`PSystemBuilder.java:131-135 @ a00eddaf`). So the class hand-over is tried
+before the description and state ones. Measured over plan 2216's corpus: the
+jar reads `title Only` alone as CLASS, an empty block as no diagram (the
+welcome page), and `autonumber -1` beside `A -> B : one` as CLASS, the first
+line being a link from a class `autonumber` to a class `1`.
+
+burl hands a source over when the sequence parse refused, as no line the jar
+reads as sequence syntax, a `class` declaration, a member line or a class
+link, with three limits:
+
+- **Paul's permanent refusals stand** (CONFORMANCE.md, *Refused permanently*,
+  2026-10-12). Quirk 2, a sequence diagram that a later class line would
+  turn into a class diagram, stays a refused sequence diagram, and so does
+  quirk 4, `autonumber -1`. So a source is not handed over when a message or
+  a participant comes before its first class line (pop25013's 1278, 1279
+  and 1282), or when it holds `autonumber -1` (0905). Examples: `leaves
+  quirk 2 a refused sequence diagram`, `leaves quirk 4 ...`.
+- **Every line has to be class syntax**, as the class factory requires. The
+  source is parsed as a class diagram, and a line that is no class syntax at
+  all (`...`, `component X`, `[A]`) leaves it to the other hand-overs. A class
+  command this slice does not draw yet (`skinparam`, `hide`, `note`, a
+  `package` or a `rectangle` with a body, `left to right direction`...) is
+  still class syntax and is refused by name. So is a bracketed link style the
+  class grammar's `LINE_STYLE` does not take (`[red]`, `[#red;#blue]`): pop25013's
+  0443, 0539 and c0312 are DESCRIPTION to 1.2026.10. Measured: 50 sources of
+  the C4 and description controls that an earlier hand-off took, 38 of them
+  DESCRIPTION to 1.2026.10; this rule keeps all 50 on master's path, byte for
+  byte. It is also what leaves C4 and state sources to their own subsets: an
+  element `rectangle "A" <<system>> as a`, a `[*]` or a `state` line is no
+  class syntax, though C4's `a -->> b` and a state's `A : text` are. Where
+  every line is class syntax the source is CLASS, even C4-shaped: two
+  `rectangle "B" <<boundary>> as b { }` and `b -->> c : uses` are CLASS to
+  1.2026.10 (measured), and so is the jar's `HideShow002_Test`, classes
+  inside a `rectangle`.
+- **An empty class page needs a title or a legend.** A source whose only
+  refusal is that it has no participant is handed over only then; an empty
+  block stays the sequence subset's.
+
+**G4.** The arrow's lexemes are `CommandLinkClass.getRegexConcat`'s
+(`CommandLinkClass.java @ a00eddaf`): a decoration from
+`LinkDecor.getRegexDecors1`, a body, an optional bracketed style, a
+direction, an optional second style, a second body and a decoration from
+`getRegexDecors2`. A `.` in either body draws the link dashed 7,7; `-` and
+`=` draw it solid, 1 wide (`A => B : x`, measured). The decorations of this
+slice and their `LinkDecor`: `<|` and `^` EXTENDS, `*` COMPOSITION, `o`
+AGGREGATION, `x` NOT_NAVIGABLE, `}` CROWFOOT, `<` and `>` ARROW, `#` SQUARE,
+`+` PLUS (`LinkDecor.java @ a00eddaf`).
+
+## The .dot text
+
+**T1.** The graph text is the description diagrams' (12 T2): the same
+header, `nodesep=0.486111;ranksep=0.833333;` (35 and 60 px), fixed-size
+`shape=rect` nodes with empty labels, `minlen=0` edges first, color ids
+from 6, 4 per link, and each label an empty fixed-size table. Every
+decoration is drawn after layout: each edge is `arrowtail=none,arrowhead=none`
+(c2-w02, c2-w03, c2-w04).
+
+**T2. Entity order.** Classes are numbered in the order they are created:
+declared classes first, then each class a link names for the first time,
+its left end before its right (c2-w06: `class Car` takes 6, then `Driver`,
+`Wheel`, `Person`).
+
+**T3. One class or none: no dot.** A page whose only entity is one class at
+the top level is drawn without a dot run, and a page with none is drawn
+empty (`GraphvizImageBuilder.buildImage`, `:210-221 @ a00eddaf`;
+`EntityImageDegenerated`). Measured: 82 of the census's 301 class sources
+make no `-Tsvg` call, every one of them with zero or one entity.
+
+**T4. `together`.** A top-level `together { }` block writes its classes,
+after the top level's other nodes, inside `subgraph cluster2t0 { }`: the root
+cluster, whose id is 2, then `t` and the block's count (`Cluster.printTogether
+@ a00eddaf`; c2-w56). One block at the top level is measured; a nested or a
+second block is refused by name. A `[hidden]` class link is an ordinary edge
+that is never drawn, not `style=invis` (c2-w56).
+
+**T5. Unlinked classes.** Three or more classes no link touches are joined
+by Svek's invisible edges, as a description diagram's are (12 S14; c2-four).
+
+## The page
+
+**S1. The class box** (c1-one, c2-w14). A rect with corner radius 2.5,
+stroked 0.5 in `#181818` and filled `#F1F1F1`. Its header is 32 high:
+the spot, 26 wide (a circle of radius 11 at 4 from the left and 5 from the
+top), then the name, 3 in from each side, centered in the 32 at the 14 pt
+line height. Then two compartments, fields and then methods, each a line
+from 1 inside the box's left to 1 inside its right, then its members, each
+one line high, 6 in from the left, with 4 above and 4 below. Both
+compartments are drawn when empty, so an empty class is 32 + 8 + 8 = 48
+high. The box is as wide as the widest of the header and the members with
+their 6 a side. When the members make it wider than the header, the spare
+width is shared as `HeaderLayout` shares it: h2 = min(26 / 4, spare * 0.1)
+and h1 = (spare - h2) / 2, the spot moved h1 right and the name h1 + h2
+(c1-wide-member). On a page laid out by dot, a box reaches the drawing's
+extent from 1 above and left of its corner to its far corner, 1 further than
+a description rectangle's (every c2 page's size).
+
+**S2. Fields and methods.** A member containing `(` or `)` is a method;
+any other is a field (`BodierLikeClassOrObject.isMethod @ a00eddaf`).
+Fields go in the first compartment and methods in the second, each in
+source order. `A : member` adds to A, creating it if it is new.
+
+**S3. The spot's letter** is the outline of the glyph, written as a `<path>`
+of `M`, `L` and `Q` commands filled `#000`, not as `<text>`
+(`DriverCenteredCharacterSvg.java:78-86 @ a00eddaf`). Over the census's
+665 spots, a letter's path less its circle's center is the same glyph to
+within 0.001 wherever it is drawn: rounding to 3 places. Each offset is a
+whole number of 64ths, Java2D's fixed point for an outline (c1-one: the `C`'s
+first point is -13/64, 431/64 from the center). The jar adds it to the
+position in doubles and rounds the sum once, so burl does the same; a table
+of offsets already rounded to 3 places is off by up to 0.001 where the
+center has a fraction. A class's spot is a `C` in a circle filled `#ADD1B2`
+and stroked 1 in `#181818`.
+
+**S4. One class alone** (c1-one): the box at 7, 7, and a page 7 + the box +
+7 each way, then the margin of 5 and the `(int)(x + 1)` of every page.
+
+**S5. Decorations** (c2-w02, c2-w03, c2-w04, c2-w46, c2-w47). Each is drawn
+with its tip on the path's end, turned along the path's end tangent, and
+pulls that end of the path back by its length (`SvekEdge.getExtremitySimplier`,
+`Extremity*.java @ a00eddaf`). Every outline is stroked 1 in `#181818`
+with a miter join, except the square's 1.5.
+
+| lexeme | drawn | length |
+|---|---|---|
+| `<|`, `|>`, `^` | a triangle, 18 long and 6 either side, unfilled | 18 |
+| `*` | a diamond, 12 long and 4 either side, filled `#181818` | 12 |
+| `o` | the same diamond, unfilled | 12 |
+| `<`, `>` | an arrowhead: tip, 9 back 4 either side, a notch 5 back; filled | 5 |
+| `x` | two lines, a cross 4 either side, centered 9 back | 8 |
+| `}` | three lines from 8 back: to the tip and 8 either side of it | 8 |
+| `+` | a circle of radius 8, centered 8 back, filled white, and a plus through it | 16 |
+| `#` | a square, 10 a side, centered on the tip, filled white, stroked 1.5 | 5 |
+
+**S6. A link's paint.** Solid and 1 wide in `#181818`; a `.` body dashes it
+7,7. `[bold]` makes it 2 wide, `[dashed]` dashes it 7,7, `[dotted]` 1,3,
+`[thickness=N]` makes it N wide, `[#c]` colors it, `[plain]` changes
+nothing, and `[hidden]` leaves it undrawn (c2-w60 to c2-w64). An inline
+color after the far end, `#line:red;line.bold;text:red`, colors the path,
+widens it and colors the label (c2-w65).
+
+**S7. A label's glyph.** A label beginning `<` or ending `>` is drawn with a
+filled triangle before its text, pointing along the link toward its first
+end for `<` and its second for `>` (c2-w06). It is `TextBlockArrow2`
+(`klimt/shape/TextBlockArrow2.java @ a00eddaf`): a block as wide and as high
+as the font size, so 13 at a label's 13 pt, holding a triangle whose corners
+are (int)(size * 0.8) / 2 = 5 from its center, its tip along the link's
+direction and the others 4/5 of pi either side. The center is 5 in from the
+label block's own left, with no margin, and half the font size down from
+the top of the line. The text follows the block and its 1 of margin. The
+glyph is part of the size dot gets: `drives >` is 36.881 + 13 + 2, which
+dot gets as 51.
+
+## Where burl differs
+
+- An unknown color (`-[#zzz]>`, which 1.2026.10 draws `#FFF`) is refused by
+  name rather than drawn.
+- A hyphen in a class's name (`Foo-Bar -> Baz`): 1.2026.10 draws a class
+  `Foo-Bar`, though `getClassIdentifier` has no `-`. The rule it reads the name
+  by is unread, so the source is not handed over and keeps the sequence
+  subset's refusal of a hyphenated name (CONFORMANCE.md, quirk 1).
+- A sequence diagram with a later class line, and `autonumber -1`, stay
+  refused sequence diagrams by Paul's permanent rulings (G1).
+- The PNG and PDF backends draw no `Q` path command, so a class page is
+  refused there by name; the SVG is the measured output.
+
+## Open questions
+
+- UNMEASURED: the glyph's size at a label font size other than 13.
+- UNMEASURED: a decoration's rotation when its tangent is within 0.05° of a
+  right angle but not on it (`Extremity.manageround`); none of this slice's
+  fixtures has one.

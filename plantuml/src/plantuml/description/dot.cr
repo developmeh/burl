@@ -44,8 +44,10 @@ module PlantUML::Description
     # `port_p`: an edge names the node's port `P` (`usePortP`: an entry or
     # exit point). `port_pad`: the node is a plaintext table of a port
     # cell, padded by rows this wide (`SvekNode.appendLabelHtmlSpecialForPortHtml`).
+    # `together`: the index of the top-level `together { }` block a class diagram's node
+    # is declared in (formal-spec 14 T4), or nil.
     record Node, id : Int32, w : Float64, h : Float64, cluster : Int32? = nil, shape : Shape = Shape::Rect,
-      position : Position = Position::Normal, port_p : Bool = false, port_pad : Int32? = nil
+      position : Position = Position::Normal, port_p : Bool = false, port_pad : Int32? = nil, together : Int32? = nil
 
     # An edge to route: its ends' node ids, as dot gets them (an `UP` or
     # `LEFT` link's ends swapped), its color id (the label's is the next
@@ -105,7 +107,15 @@ module PlantUML::Description
         firsts = members(io, nil, nodes, edges)
         ports = nodes.select(&.port_p).map(&.id).to_set
         edges.each { |e| edge(io, e, ports) if e.minlen == 0 }
-        nodes.each { |n| node(io, n) if n.cluster.nil? && !firsts.includes?(n.id) }
+        nodes.each { |n| node(io, n) if n.cluster.nil? && n.together.nil? && !firsts.includes?(n.id) }
+        # A class diagram's `together` blocks, after the top level's other nodes: each a
+        # subgraph of the root cluster, whose id is 2 (`Cluster.printTogether`, a00eddaf;
+        # c2-w56's capture).
+        nodes.compact_map(&.together).uniq!.sort!.each do |k|
+          io << "subgraph cluster2t" << k << " {\n"
+          nodes.each { |n| node(io, n) if n.cluster.nil? && n.together == k && !firsts.includes?(n.id) }
+          io << "}\n"
+        end
         clusters.each { |c| cluster(io, c, nodes, edges, clusters) if c.parent.nil? }
         edges.each { |e| edge(io, e, ports) unless e.minlen == 0 }
         io << "\n}"

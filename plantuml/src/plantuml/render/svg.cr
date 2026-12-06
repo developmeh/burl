@@ -234,6 +234,7 @@ module PlantUML::Render
       case s.op
       when 'M', 'L' then "#{s.op}#{pair.call(0)}"
       when 'C'      then "C#{pair.call(0)} #{pair.call(2)} #{pair.call(4)}"
+      when 'Q'      then "Q#{pair.call(0)} #{pair.call(2)}"
       when 'A'      then "A#{pair.call(0)} #{num(a[2])} #{num(a[3])} #{num(a[4])} #{pair.call(5)}"
       when 'Z'      then "Z"
       else               raise ArgumentError.new("no SVG path command #{s.op}")

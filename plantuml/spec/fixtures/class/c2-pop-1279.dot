@@ -1,0 +1,11 @@
+digraph unix {
+nodesep=0.486111;
+ranksep=0.833333;
+remincross=true;
+searchsize=500;
+sh0006->sh0007[arrowtail=none,arrowhead=none,minlen=0,color="#000009",label=<<TABLE BGCOLOR="#00000A" FIXEDSIZE="TRUE" WIDTH="13" HEIGHT="19"><TR><TD></TD></TR></TABLE>>];
+sh0006 [shape=rect,label="",width=0.872026,height=0.666667,color="#000006"];
+sh0007 [shape=rect,label="",width=0.808054,height=0.666667,color="#000007"];
+sh0008 [shape=rect,label="",width=0.780638,height=0.666667,color="#000008"];
+
+}
