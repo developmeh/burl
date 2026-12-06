@@ -8,6 +8,7 @@ require "./sort_key"
 require "./device_id"
 require "./attribution"
 require "./write_transaction"
+require "./force_align"
 require "./blocks"
 require "./merkle"
 require "./attachments"
@@ -1437,15 +1438,16 @@ module Burl
         require_line: require_line, remap_spans: remap_spans, force: true)
     end
 
-    # `#force_body_lines` for a whole body, whose lines carry no ids: line
-    # i is the note's current block i, which is `Blocks#replace_all`'s
-    # own rule and the one a forced `burl_note_set_body` always had. Lines
-    # past the note's end are new; blocks past the body's end are not
-    # named, so they stay when they hold text.
+    # `#force_body_lines` for a whole body, whose lines carry no ids.
+    # `ForceAlign.pair` says which note line each sent line replaces (plan
+    # 2052, FORCEALIGN). A sent line it pairs with nothing is new. A note
+    # line nothing pairs with is not named, so it stays when it holds text.
     def force_body(id : Int64, body : String, remap_spans : Bool = false) : Blocks::BufferMerge
       current = @blocks.of(id)
-      lines = Blocks.split(body).map_with_index do |text, i|
-        {current[i]?.try(&.stable_id).as(String?), text}
+      texts = Blocks.split(body)
+      paired = ForceAlign.pair(current.map(&.text), texts)
+      lines = texts.map_with_index do |text, i|
+        {paired[i].try { |at| current[at].stable_id }.as(String?), text}
       end
       force_body_lines(id, lines, remap_spans: remap_spans)
     end
