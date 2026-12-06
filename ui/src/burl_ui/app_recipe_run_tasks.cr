@@ -86,7 +86,7 @@ module Burl
         case leaf.step.signature.name
         when "tasks.move" then "moved from #{titles.first} to #{titles.last}"
         when "rows.add"   then "added to #{titles.first}"
-        else                   recipe_change_text(item.changes.first).sub("would ", "")
+        else                   recipe_change_texts(item.changes).first.sub("would ", "")
         end
       end
 

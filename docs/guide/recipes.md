@@ -245,7 +245,7 @@ A recipe that runs every weekday at 07:00 has this line under its `Recipe:` line
       Schedule: every weekday at 07:00
       Make note "{today}" under [[Journal]] from template [[Day template]] as today_note
 
-The line takes `Schedule: a day starts`, `Schedule: every <day>` with an optional `at HH:MM` (the day is `day`, `weekday` or a day's name, as in `Schedule: every monday at 07:00`), and `Schedule: cron "0 7 * * 1-5"` for anything else. Add `Skip if missed` on a line of its own when a run that comes late is worse than none.
+The line takes `Schedule: a day starts`, `Schedule: every <day>` with an optional `at HH:MM` (the day is `day`, `weekday` or a day's name, as in `Schedule: every monday at 07:00`), and `Schedule: cron "0 7 * * 1-5"` for anything else. Add `Skip if missed` on a line of its own when a run that comes late is worse than none. [Skip a run when there is nothing to do](#skip-a-run-when-there-is-nothing-to-do) has the other conditions.
 
 A schedule written as a `When` line, such as `When every day at 07:30`, schedules nothing. burl marks it with the line to write instead: `Write this schedule as "Schedule: every day at 07:30".`
 
@@ -254,6 +254,29 @@ burl runs the recipe by itself, with one condition: you have accepted it on this
 The run bar's right-hand side says where the schedule stands: `next Wed 07:00 - not run yet`, `due 07:00 - not run yet`, `ran 07:00 - next Thu 07:00`, `ran 09:12, due 07:00 - next Thu 07:00` for a run more than five minutes late, `missed 07:00, skipped - next Thu 07:00`, or `failed 07:00 - see history`. Click it to open the schedule panel, which shows the `Schedule:` line and every run, newest first. Each run is a record in the notebook, so when two computers ran the same occurrence the panel lists both.
 
 A todo.txt line can be a schedule too. An unticked line with a `due:` date that links a recipe you have accepted runs that recipe when the date comes, then ticks the line. If the line also has `rec:`, burl adds the next line. A line that links a recipe you have not accepted gets a mark saying the recipe "is not accepted on this machine, so this line will not run".
+
+## Skip a run when there is nothing to do
+
+A recipe that files the inbox has nothing to do when the inbox is empty. A condition under its `Recipe:` line, before its steps, says so:
+
+    Recipe: File the inbox
+      Only if [[Inbox]] has at least 1 open task
+      Move open tasks of "home" from [[Inbox]] to [[Home]]
+
+`Only if <clause>` runs the recipe only when the clause is true. `Skip if <clause>` skips it when the clause is true. A recipe can have several of either. burl checks them in order before the first step, and the first one that stops the run skips all of it. A condition always covers the whole run, never one step.
+
+A clause is one of these:
+
+- `[[note]] has N open tasks` (or `done tasks`, `tasks`, `rows`, `children`), where N is a number, `no`, `at least N` or `at most N`. A plain number means exactly that many.
+- `[[note]] exists`, or `[[note]] has a child "title"`
+- `line N of [[note]] reads "text"`, or `cell <column> of row N of [[note]] reads "text"`
+- `missed`, which is true when a scheduled run comes late
+
+burl marks a condition it cannot read, and lists these forms in the mark.
+
+A skipped run writes nothing, and there is no button to run it anyway. To run it, change the note the condition reads, or the condition. The preview says `Run now, it would be skipped and nothing would change.`, and the run panel names the condition and what burl found: `Skipped: Inbox has 0 open tasks, not 1.`
+
+When a condition skips a scheduled run, that day's run is done. burl records it as skipped and does not try it again that day, even if the note changes. The schedule panel says why: `skipped at 07:00 because Inbox had 0 open tasks, not 1. Not run again that day.`
 
 ## Use a note as a template
 
@@ -271,5 +294,6 @@ The `Make note ... from template ...` step is how a recipe uses a template. An [
 - How do I make a note from a template?
 - How do I make a note for each row of a table?
 - How do I move each task only once?
+- How do I skip a run when there is nothing to do?
 - Can burl fix a marked recipe line for me?
 - How do I check a recipe on sample notes before I run it?

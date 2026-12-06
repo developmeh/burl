@@ -1,0 +1,73 @@
+require "./spec_helper"
+require "./support/app_helpers"
+
+# The run panel's words for a note a step makes and a file a step moves
+# (plan 430, backlog (u)). Before: a Make note step read "would create
+# Journal > 2026-11-27" and never named its template, and a move read as
+# two renames, the second with no old name. Every `cw_` helper is this
+# file's own: every ui spec compiles into one binary.
+class Burl::UI::App
+  def cw_preview!(id : Int64) : Array(String)
+    @tree.select_item(id)
+    reload_body_from_tree!
+    recipe_preview!
+    recipe_preview_lines(recipe_run_state.not_nil!).map(&.[1])
+  end
+end
+
+describe "the run panel's words for a made note and a moved file" do
+  # Predicted: the made note by its own title, under its parent, and the
+  # template it copies; its child under the new note; the template's
+  # file copied into it. No line keeps the "create Journal > ..." form.
+  it "says which note a Make note step makes, under which parent, and what it copies" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Journal")
+      template = notes.create(nil, "Day template", body: "Plan")
+      notes.create(template.id, "Evening", body: "Review")
+      notes.attachments.add(template.id, "map.png", "png".to_slice)
+      recipe = notes.create(nil, "Start", %(Recipe: Start\n  Make note "Day 1" under [[Journal]] from template [[Day template]]),
+        format: "recipe")
+      db.save
+      lines = Burl::UI::App.new(notes, db).cw_preview!(recipe.id)
+      lines.should contain("would make Day 1 under Journal, a copy of Day template")
+      lines.should contain("would copy map.png from Day template to Day 1")
+      lines.should contain("would make Evening under Journal > Day 1, a copy of Evening")
+      lines.none?(&.includes?("would create")).should be_true
+    end
+  end
+
+  # Predicted: one line naming the file, where it leaves and where it
+  # goes; no rename line with a blank name.
+  it "says a Move attachment step moves the file from one note to another" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      inbox = notes.create(nil, "Inbox")
+      notes.create(nil, "Screenshots")
+      notes.attachments.add(inbox.id, "shelf.png", "png".to_slice)
+      recipe = notes.create(nil, "File", %(Recipe: File\n  Move attachment "shelf.png" of [[Inbox]] to [[Screenshots]]),
+        format: "recipe")
+      db.save
+      lines = Burl::UI::App.new(notes, db).cw_preview!(recipe.id)
+      lines.should contain("would move shelf.png from Inbox to Screenshots")
+      lines.none?(&.includes?("rename the attachment")).should be_true
+    end
+  end
+
+  # Predicted: a lone leaving or arriving file, and a real rename, keep
+  # their own words; only a pair with the same name is a move.
+  it "keeps a rename a rename, and a lone file's coming or going as itself" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      a = notes.create(nil, "A")
+      b = notes.create(nil, "B")
+      app = Burl::UI::App.new(notes, db)
+      change = ->(id : Int64, before : String?, after : String?) { Burl::Verbs::Change.new(id, "attachment", before, after) }
+      app.recipe_change_texts([change.call(a.id, "x.png", "y.png")]).should eq(["would rename the attachment x.png of A to y.png"])
+      app.recipe_change_texts([change.call(a.id, "x.png", nil), change.call(b.id, nil, "z.png")])
+        .should eq(["would remove x.png from A", "would add z.png to B"])
+      app.recipe_change_texts([change.call(a.id, "x.png", nil), change.call(b.id, nil, "x.png")])
+        .should eq(["would move x.png from A to B"])
+    end
+  end
+end

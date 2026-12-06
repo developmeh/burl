@@ -67,8 +67,15 @@ private def attach_plan(body : String) : Array(BurlRecipe::Run::Step)
     "attachment.rename", BurlRecipe::Kind::Attachment, BurlRecipe::Origin::BuiltIn)
   vocab = BurlRecipe::Vocabulary.new(none, resolve, [rename])
   reads = BurlRecipe::Calls.step_reads(body, vocab)
-  BurlRecipe::Run.planned(reads, reads, vocab, nil)
+  # The recipe's own steps; a verb note's run when it is called.
+  top = BurlRecipe::Parser.note(body).export.not_nil!.line
+  BurlRecipe::Run.planned(reads.select(&.block.== top), reads, vocab, nil)
 end
+
+# A recipe that renames shot.png on Inbox `as shot`, then hands shot to a
+# verb note whose one step renames it on the note the call names.
+private ATTACH_VERB = "\n\nVerb: Keep {shot: attachment} of {from: note}\n  Doc: d\n  shot: the file\n  from: its note\n" \
+                      "  Rename attachment shot of from to \"kept.png\""
 
 describe "RL3e: an attachment binding carries its note" do
   # Predicted: shot binds the new name on Inbox, the note line 2 named.
@@ -99,6 +106,32 @@ describe "RL3e: an attachment binding carries its note" do
     host = AttachHost.new
     body = "Recipe: R\n  Rename attachment \"shot.png\" of [[Inbox]] to \"{today}.png\" as shot\n" \
            "  Rename attachment shot of [[Inbox]] to \"kept.png\""
+    run = BurlRecipe::Run.new(host, attach_plan(body), Time.utc(2026, 8, 23))
+    run.run!
+    run.status.done?.should be_true
+    host.files[1_i64].should eq ["kept.png"]
+  end
+
+  # Predicted (RL3 backlog): passed into a verb, shot keeps its note, so
+  # the verb's step on Pictures fails as line 3 above does, under the
+  # call's "line N of <verb>:". Before, shot arrived as the bare name
+  # "2026-08-23.png" and the verb failed with "Note 2 has no attachments".
+  it "fails a step inside a verb that names the binding on another note" do
+    host = AttachHost.new
+    body = "Recipe: R\n  Rename attachment \"shot.png\" of [[Inbox]] to \"{today}.png\" as shot\n" \
+           "  Keep shot of [[Pictures]]" + ATTACH_VERB
+    run = BurlRecipe::Run.new(host, attach_plan(body), Time.utc(2026, 8, 23))
+    run.run!
+    run.records[1].outcome.failed?.should be_true
+    run.records[1].reason.should eq "line 9 of Keep: shot is on Inbox, not Pictures"
+    host.files[2_i64].should be_empty
+  end
+
+  # Predicted: the control. Passed with the note it is on, the verb runs.
+  it "runs a verb given the binding with the note it is on" do
+    host = AttachHost.new
+    body = "Recipe: R\n  Rename attachment \"shot.png\" of [[Inbox]] to \"{today}.png\" as shot\n" \
+           "  Keep shot of [[Inbox]]" + ATTACH_VERB
     run = BurlRecipe::Run.new(host, attach_plan(body), Time.utc(2026, 8, 23))
     run.run!
     run.status.done?.should be_true
