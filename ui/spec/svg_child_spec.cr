@@ -368,9 +368,11 @@ end
 # The child runs burl's PlantUML shard, then resvg on what it drew, so a
 # fence is held to the same clock and the same poison as a hostile SVG.
 
-# A sequence of `n` messages. The shard's time grows with it: 0.25 s at
-# n = 2000 on the laptop (burl-puml, 2026-12-04), and the shard has no
-# guard of its own, so a big enough fence outlasts any clock.
+# A sequence of `n` messages. The shard's time grows with the square of
+# it, and the shard has no guard of its own, so a big enough fence
+# outlasts any clock. Measured on the laptop in a spec (non-release)
+# build: 1.5 s at n = 2000, 2.9 s at 3000, 81 s at 16000 (release builds
+# are about 5 times faster; burl-puml, 2026-12-06).
 private def sc_puml_bomb(n : Int32) : Bytes
   String.build do |io|
     n.times { |i| io << "A" << i << " -> A" << i + 1 << " : m" << i << '\n' }
@@ -422,10 +424,15 @@ describe "Burl::UI::SvgChild::Host and PlantUML" do
   end
 
   it "times out a fence the shard takes too long over, poisons its text at that width, and draws the next picture through a fresh child" do
-    bomb = sc_puml_bomb(40_000)
+    # 3000 participants, not more: the shard's time grows with the square of
+    # them, and this example draws the bomb once in this process. 40_000
+    # cost about 500 s in a spec build and stalled ui-spec under load; 3000
+    # costs about 3 s, ten times the clock (FLAKY-SVGCHILD, 2026-12-06).
+    bomb = sc_puml_bomb(3_000)
     key = Burl::UI::PumlFence.key(String.new(bomb))
     # The fixture fires: in this process the shard alone takes longer than
-    # the clock below.
+    # the clock below. A shard fast enough to beat it fails here, not by
+    # quietly drawing the bomb before the clock.
     started = Time.instant
     Burl::UI::PumlDraw.svg(String.new(bomb)).should be_a(Bytes)
     (Time.instant - started).should be > 300.milliseconds
