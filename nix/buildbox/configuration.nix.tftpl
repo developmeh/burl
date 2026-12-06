@@ -101,6 +101,51 @@ in
   # 145->30 with Nice and IOWeight too, and the same with CPUWeight alone).
   systemd.services.nix-daemon.serviceConfig.CPUWeight = 20;
 
+  # Swap at half the RAM (BOXSWAP, plan 281; Paul, 2026-12-06: the box is
+  # sized for bursts). `just box up TYPE` picks the type per box, so the
+  # size is read from /proc/meminfo at every boot, not fixed here. Capped
+  # so the root disk keeps nix's max-free (${max_free_bytes} bytes) free,
+  # and made again only when its size changes. A oneshot that
+  # amazon-init's switch waits for: fallocate and mkswap take seconds.
+  systemd.services.buildbox-swap = {
+    description = "Swap at half of RAM";
+    wantedBy = [ "multi-user.target" ];
+    path = [ pkgs.coreutils pkgs.gawk pkgs.gnugrep pkgs.util-linux ];
+    environment = {
+      SWAPFILE = "/var/swapfile";
+      MEMINFO = "/proc/meminfo";
+      SWAP_KEEP_MIB = "${max_free_bytes / 1048576}";
+    };
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    script = ''
+      f=$SWAPFILE
+      want=$(($(awk '/^MemTotal:/ { print $2 }' "$MEMINFO") / 2048))
+      have=0
+      [ -f "$f" ] && have=$(($(stat -c %s "$f") / 1048576))
+      room=$(($(df --output=avail -m "$(dirname "$f")" | tail -1) + have - SWAP_KEEP_MIB))
+      if [ "$want" -gt "$room" ]; then
+        echo "buildbox-swap: half of RAM is $want MiB; $room MiB keeps $SWAP_KEEP_MIB MiB free"
+        want=$room
+      fi
+      if [ "$want" -le 0 ]; then
+        echo "buildbox-swap: no room for swap"
+        exit 0
+      fi
+      if [ "$have" != "$want" ]; then
+        swapoff "$f" 2>/dev/null || true
+        rm -f "$f"
+        fallocate -l "$want"MiB "$f"
+        chmod 600 "$f"
+        mkswap "$f"
+      fi
+      swapon --show=NAME --noheadings | grep -qxF "$f" || swapon "$f"
+      echo "buildbox-swap: $want MiB at $f"
+    '';
+  };
+
   services.openssh.settings.PasswordAuthentication = false;
 
   # A session counts as busy for the idle auto-down, so a client that went

@@ -155,7 +155,7 @@ fi
 nix-instantiate --store dummy:// --eval --strict --json -E "
   let s = (import $box_nixpkgs/nixos { configuration = import $work/rendered.nix; system = \"x86_64-linux\"; }).config.systemd.services;
       u = n: { script = s.\${n}.script; preStart = s.\${n}.preStart; env = s.\${n}.environment; wd = s.\${n}.serviceConfig.WorkingDirectory or \"\"; };
-  in { daemon = u \"kwike-daemon\"; up = u \"kwike-buildbox-up\"; stat = u \"kwike-buildbox-stat\"; fp = u \"kwike-console-fingerprint\"; idle = u \"buildbox-idle\"; fetch = u \"boxd-fetch\"; }" \
+  in { daemon = u \"kwike-daemon\"; up = u \"kwike-buildbox-up\"; stat = u \"kwike-buildbox-stat\"; fp = u \"kwike-console-fingerprint\"; idle = u \"buildbox-idle\"; fetch = u \"boxd-fetch\"; swap = u \"buildbox-swap\" // { wanted = s.buildbox-swap.wantedBy; type = s.buildbox-swap.serviceConfig.Type; }; }" \
   >"$work/units.json" 2>"$work/units.err" || bad "the kwike units" "$(tail -5 "$work/units.err")"
 kh="$work/kwikehome"
 mkdir -p "$kh" "$work/etc/kwike"
@@ -337,6 +337,67 @@ for c in none:"no burl-boxd: the embedded idle.sh runs, and says why" \
   if idle_case "$work/units.json" "${c%%:*}"; then ok "buildbox-idle, ${c#*:}"; else bad "buildbox-idle, ${c#*:}" "$(idle_run "$work/units.json" "$work/boxd-${c%%:*}" | tail -4 | tr '\n' '|')"; fi
 done
 
+# The swap unit (BOXSWAP), its script run as the box runs it, with its own
+# PATH but stubs for swapon, swapoff and mkswap, which need root: each
+# logs its call, and the stub swapon keeps the "active" list a boot would.
+# MemTotal is 64 MiB, so half is 32 MiB and the swapfile is real but
+# small. fallocate, stat and df are the unit's own.
+mkdir -p "$work/swapstubs"
+for t in swapon swapoff mkswap; do
+  printf '#!%s\necho "%s $*" >>"$SWAP_LOG"\n' "$BASH" "$t" >"$work/swapstubs/$t"
+done
+cat >>"$work/swapstubs/swapon" <<'EOF'
+if [ "$1" = --show=NAME ]; then cat "$SWAP_ACTIVE" 2>/dev/null; else echo "$1" >>"$SWAP_ACTIVE"; fi
+EOF
+chmod +x "$work/swapstubs/"*
+printf 'MemTotal:          65536 kB\nMemFree:           1024 kB\n' >"$work/meminfo"
+swap_run() { # units.json keep_mib -> output, then "rc=N"; a new boot each time
+  local rc
+  rm -f "$work/swap-active"
+  : >"$work/swap-log"
+  env -i PATH="$work/swapstubs:$(jq -r .swap.env.PATH "$1")" SWAPFILE="$work/swapfile" MEMINFO="$work/meminfo" \
+    SWAP_KEEP_MIB="$2" SWAP_LOG="$work/swap-log" SWAP_ACTIVE="$work/swap-active" \
+    "$BASH" -e -c "$(jq -r .swap.script "$1")" 2>&1
+  rc=$?
+  echo "rc=$rc"
+}
+swap_size() { [ -f "$work/swapfile" ] && echo $(($(stat -c %s "$work/swapfile") / 1048576)) || echo none; }
+swap_case() { # units.json, case -> 0 when the case holds
+  local out avail size
+  case $2 in
+    half)
+      rm -f "$work/swapfile"
+      out="$(swap_run "$1" 0)"
+      [ "$(swap_size)" = 32 ] && grep -qx "mkswap $work/swapfile" "$work/swap-log" \
+        && grep -qx "$work/swapfile" "$work/swap-active" && echo "$out" | grep -qx 'rc=0' ;;
+    reboot)
+      rm -f "$work/swapfile"
+      swap_run "$1" 0 >/dev/null
+      out="$(swap_run "$1" 0)"
+      [ "$(swap_size)" = 32 ] && ! grep -q '^mkswap' "$work/swap-log" \
+        && grep -qx "$work/swapfile" "$work/swap-active" && echo "$out" | grep -qx 'rc=0' ;;
+    capped)
+      rm -f "$work/swapfile"
+      avail=$(df --output=avail -m "$work" | tail -1)
+      out="$(swap_run "$1" $((avail - 8)))"
+      size=$(swap_size)
+      [ "$size" != none ] && [ "$size" -ge 7 ] && [ "$size" -le 9 ] && echo "$out" | grep -q 'half of RAM is 32 MiB' \
+        && echo "$out" | grep -qx 'rc=0' ;;
+  esac
+}
+for c in half:"64 MiB of RAM gives a 32 MiB swapfile, made and swapped on" \
+  reboot:"a second boot keeps the swapfile as it is and swaps it on again" \
+  capped:"a disk with too little room takes what keeps max-free free, and says so"; do
+  if swap_case "$work/units.json" "${c%%:*}"; then ok "buildbox-swap, ${c#*:}"; else bad "buildbox-swap, ${c#*:}" "$(swap_run "$work/units.json" 0 | tail -4 | tr '\n' '|') size $(swap_size) log $(tr '\n' '|' <"$work/swap-log")"; fi
+done
+if [ "$(jq -r '.swap.wanted | index("multi-user.target") != null' "$work/units.json")" = true ] \
+  && [ "$(jq -r .swap.type "$work/units.json")" = oneshot ] && [ "$(jq -r .swap.env.SWAP_KEEP_MIB "$work/units.json")" = 61440 ]; then
+  ok "buildbox-swap runs at every boot (multi-user.target), once, keeping 61440 MiB (max-free) free"
+else
+  bad "buildbox-swap's unit" "$(jq -c '{w: .swap.wanted, t: .swap.type, k: .swap.env.SWAP_KEEP_MIB}' "$work/units.json")"
+fi
+rm -f "$work/swapfile"
+
 # --- The limit refuses: random bytes do not compress, so these push the
 # sent size past 14336 however well the rest compresses.
 pad="$(head -c 4000 /dev/urandom | base64 -w0)"
@@ -397,6 +458,33 @@ mutant() { # name case sed-expression
 mutant nofallback none '/^\${idle_script}$/d'
 mutant fallon1 rc1 's/case \$rc in 0 | 1) exit \$rc ;; esac/case $rc in 0) exit $rc ;; esac/'
 mutant nofallon3 rc3 's/case \$rc in 0 | 1) exit \$rc ;; esac/case $rc in *) exit $rc ;; esac/'
+
+# The swap unit's size: all of RAM rather than half must fail the half
+# case, rendered and evaluated as the real template was.
+cp "$work/tftpl.orig" "$tftpl"
+sed -i 's|/ 2048))$|/ 1024))|' "$tftpl"
+if cmp -s "$tftpl" "$work/tftpl.orig"; then
+  bad "mutant swapall" "did not land"
+else
+  render m-swapall -var "client_cert_file=$work/cert.pem"
+  output m-swapall rendered >"$work/m-swapall.nix"
+  nix-instantiate --store dummy:// --eval --strict --json -E "
+    let s = (import $box_nixpkgs/nixos { configuration = import $work/m-swapall.nix; system = \"x86_64-linux\"; }).config.systemd.services;
+    in { swap = { script = s.buildbox-swap.script; env = s.buildbox-swap.environment; }; }" \
+    >"$work/m-swapall.json" 2>"$work/m-swapall.err"
+  if [ "$(cat "$work/m-swapall.rc")" != 0 ] || [ ! -s "$work/m-swapall.json" ]; then
+    bad "mutant swapall" "did not render or evaluate: $(tail -3 "$work/m-swapall.log" "$work/m-swapall.err" | tr '\n' ' ')"
+  elif swap_case "$work/m-swapall.json" half; then
+    bad "mutant swapall" "SURVIVED: the half case still holds"
+  elif [ "$(swap_size)" != 64 ]; then
+    # Red, but not for its size: a run that could not make a file at all
+    # would read red here too.
+    bad "mutant swapall" "red for another reason: swapfile $(swap_size) MiB, log $(tr '\n' '|' <"$work/swap-log")"
+  else
+    ok "mutant swapall: red at the half case, with a 64 MiB swapfile for 64 MiB of RAM"
+  fi
+  rm -f "$work/swapfile"
+fi
 cp "$work/tftpl.orig" "$tftpl"
 
 exit "$failed"
