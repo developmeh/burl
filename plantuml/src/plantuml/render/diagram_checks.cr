@@ -170,8 +170,8 @@ module PlantUML::Render
     # `..x.y..` are text). Each is drawn styled or as a rule by the
     # oracle, and by no slice yet; as written, it would be a wrong
     # picture.
-    def self.creole_marks?(text : String, marks : LineMarks) : Bool
-      text.split(/\\n|\n/).any? do |line|
+    def self.creole_marks?(text : String, marks : LineMarks, split : Bool = true) : Bool
+      (split ? text.split(/\\n|\n/) : [text]).any? do |line|
         next true if line.matches?(STRIKE)
         # Leading blanks are dropped, except from a delay's text.
         h = marks.delay? ? line : line.lstrip

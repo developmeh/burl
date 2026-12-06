@@ -1,0 +1,6 @@
+@startuml
+!include <C4/C4_Container>
+System(s, "S", "..<b>x</b>..")
+System(t, "T")
+Rel(s, t, "r")
+@enduml

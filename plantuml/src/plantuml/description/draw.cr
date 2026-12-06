@@ -232,7 +232,7 @@ module PlantUML::Description
       EntityImage.check_aligned_breaks(link.label, PLACE, link.line_number)
       EntityImage.check_escaped_breaks(link.label, PLACE, link.line_number)
       EntityImage.check_separators(link.label, PLACE, link.line_number)
-      link.label.split("\\n").each do |l|
+      EntityImage.split_lines(link.label).each do |l|
         raise Render::Refused.new("an empty line in a link's label", link.line_number) if l.empty?
         EntityImage.check_marks(l, PLACE, link.line_number)
         pieces = Render::Creole.pieces(l, style.arrow_size, PLACE, link.line_number, escape: EntityImage::ESCAPE)
@@ -610,7 +610,7 @@ module PlantUML::Description
         image = pl.images[i]
         x, y = move.call(flip.call(placed.nodes[pl.nodes[i].id]))
         p = pl.style.paint(e.stereotypes, e.shape)
-        fill, font, stereo_font = p.fill, p.font, p.stereo_font
+        fill = p.fill
         stroke = Render::DL::Stroke.new(p.border, p.width, p.dash)
         next Actor.draw(items, image, x, y, p, e.line_number) if image.actor?
         if d = p.diagonal
@@ -633,13 +633,7 @@ module PlantUML::Description
           items << Render::DL::Path.new(body, Render::DL::Paint.new(fill: fill, stroke: stroke))
           items << Render::DL::Path.new(rim, Render::DL::Paint.new(fill: "none", stroke: stroke))
         end
-        image.runs(x, y).each_with_index do |t, k|
-          if name = t.sprite
-            items << Render::Sprite.prim(name, t.x, t.y, t.size, Render::DL::Colour.new(fill), Render::DL::Colour.new(font), t.scale)
-          else
-            Render::Draw.text(items, t, fill: k < image.stereotype_lines ? stereo_font : font)
-          end
-        end
+        image.draw_text(items, x, y, p)
       end
     end
 
