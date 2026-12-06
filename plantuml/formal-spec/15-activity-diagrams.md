@@ -1,4 +1,4 @@
-# 15. Activity diagrams (new syntax): a straight line of actions, if, loops, switch, fork and an action's stereogroup
+# 15. Activity diagrams (new syntax): a straight line of actions, if, loops, switch, fork, an action's stereogroup and the condition skinparams
 
 Source: PlantUML `1.2026.10 / a00eddaf`, the picture oracle `picture-oracle.pin` names, run in file mode with `-tsvg` under the nix oracle's wrapper, offline (`unshare -rn`), through `~/.claude/burl-heavyslot.sh`. The Java is read at `a00eddaf` of plantuml/plantuml. Measured 2026-12-05 by burl-puml for plan 2220's first slice, N1+N2, against master `6f9e72f30`. The corpus and census are plan 2220's `activityplan-census-2026-12-05.tar.gz` (plantuml.burl note 34).
 
@@ -14,6 +14,7 @@ Source: PlantUML `1.2026.10 / a00eddaf`, the picture oracle `picture-oracle.pin`
 - the deprecated colour prefix `#c:` before an action, `if`, `elseif`, `while`, `repeat` or `switch`, read and drawn as 1.2026.10 does: uncoloured, under a warning banner (plan 2220 N5, added 2026-12-06).
 - `fork` … `fork again` … `end fork` or `end merge`, with an `{label}` on `end fork` (plan 2220 N6, added 2026-12-06).
 - an action's stereogroup: `:X; <<#c>>`, `<<FontColor:c;BackGroundColor:c;>>` and the box styles `<<input>>`, `<<output>>`, `<<procedure>>`, `<<load>>`, `<<save>>`, `<<continuous>>` and `<<task>>` (plan 2220 N7, added 2026-12-06).
+- `skinparam conditionStyle` and `skinparam ConditionEndStyle` (plan 2220 N8, added 2026-12-06).
 
 Everything else an activity diagram may hold is refused by name (S9); plan 2220 slices it. The old syntax (`(*) -->`) is plan 2220's slice O.
 
@@ -40,7 +41,8 @@ G2  line     = [ PREFIX ] ":" TEXT ";" [ GROUP ]     (one line, or ":" … ";" o
              | [ PREFIX ":" ] "while" "(" COND ")" …   (S11)
              | [ PREFIX ":" ] "repeat" [ ":" TEXT ";" ] (S12)
              | "fork" [ ";" ] | "fork" "again" [ ";" ]
-             | ( "end" "fork" | "fork" "end" | "end" "merge" ) [ "{" TEXT "}" ] [ ";" ]   (S15) ;
+             | ( "end" "fork" | "fork" "end" | "end" "merge" ) [ "{" TEXT "}" ] [ ";" ]   (S15)
+             | "skinparam" ( "conditionStyle" | "ConditionEndStyle" ) VALUE   (S17; any other skinparam is S9's) ;
 PREFIX       = "#" WORD [ "-" | "\\" | "|" | "/" ] WORD   (`ColorParser.COLOR_REGEXP`: two word characters at least)
 GROUP        = "<<" ( "#" COLOUR | PROPS | STYLE ) ">>"   (S16; `Stereogroup`)
 ```
@@ -202,6 +204,19 @@ Measured on 1.2026.10 on the 5 sources of the 144 the stereogroup alone kept fro
   - `task`: a square-cornered rect.
 - `input` and `output` widen the tile by 10 (`shield`), to the right only. The way in and out stays at the middle of the shape without it.
 - Every other stereogroup on an action (`##c`, `###c`, any other key, two stereogroups, a style not listed) is refused by name. The refusal that said "an SDL shape" for every action ending in `>` now says "an action ending in an SDL mark" (`|`, `<`, `>`, `/`, `]` or `}`), and a stereogroup is read before it is checked, so `:X; <<#c>>` is not one. Only a one-line action is checked: a longer one runs to its `;` whatever its lines end in (`CommandActivityLong3`), so `{{` … `}}` and `<font:…>` inside one are refused for what they are.
+
+## conditionStyle and ConditionEndStyle (plan 2220 N8)
+
+Measured on 1.2026.10 on the 8 sources of the 144 these two keys alone kept from drawing (web-beta-64, -66, -67, -68 for conditionStyle; -69 to -72 for ConditionEndStyle), and read at a00eddaf.
+
+**S17. `skinparam conditionStyle V` and `skinparam ConditionEndStyle V`** (`ConditionStyle.fromString`, `ConditionEndStyle.fromString`, `SkinParam.getConditionStyle`, `FtileRepeat.create`, `ConditionalBuilder.getShape2`, `FtileIfWithLinks`). The key is matched in any case; the last one written wins.
+- conditionStyle `inside`, or any value the jar does not know, is the default, INSIDE_HEXAGON: today's drawing. `InsideDiamond`, and `foo1` (which the jar maps to the same style by name), is INSIDE_DIAMOND. `diamond` is EMPTY_DIAMOND.
+- On a `repeat`'s condition:
+  - EMPTY_DIAMOND: the 24 by 24 diamond, with the condition east of it, in the arrow's font. Inside its 12 each side, the tile is at least as wide as the condition + 24 (`max(left + right, condition + 24) + 24`; web-beta-66's way back stands 1.11 further out for it). `is` and `not` labels are not drawn.
+  - INSIDE_DIAMOND: a four-point diamond, the condition's size + 24 each way (24 by 24 with none), with the condition centred in it, in the arrow's font, `is` east and `not` south.
+- A conditionStyle other than the default on a diagram that also has an `if`, a `while` or a `switch` is refused by name: the jar changes those too, and only the repeat is measured.
+- ConditionEndStyle `diamond`, or any value the jar does not know, is the default: today's drawing. `hline` puts, in place of an `if`'s end diamond, an empty tile 0 wide and 12 high. When both branches go on, each runs straight down, head and all, to the if's bottom, and a line with no head joins their x's there. When one ends, the other joins the way out as the default does.
+- Any other skinparam stays refused by name (S9).
 
 ## Refused
 

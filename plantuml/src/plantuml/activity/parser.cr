@@ -54,6 +54,9 @@ module PlantUML::Activity
     property yes : String? = nil
     property no : String? = nil
     property backward : Action? = nil
+    # `skinparam conditionStyle` (S17): :hexagon, :empty_diamond or
+    # :inside_diamond.
+    property style : Symbol = :hexagon
   end
 
   # `start`, `stop` and `end` (S2).
@@ -90,6 +93,9 @@ module PlantUML::Activity
     getter else_body = [] of Node
     property else_label : String? = nil
     property? has_else : Bool = false
+    # `skinparam ConditionEndStyle hline` (S17): the end is a line, not a
+    # diamond.
+    property? hline : Bool = false
 
     def fill : String?
       branches.first?.try(&.fill)
@@ -162,6 +168,8 @@ module PlantUML::Activity
     FORK       = /\Afork;?\z/i
     FORK_AGAIN = /\Afork#{WS}*again;?\z/i
     END_FORK   = /\A(?:end#{WS}*fork|fork#{WS}*end|end#{WS}*(merge))#{WS}*(\{.+\})?;?\z/i
+    # The two skinparams S17 reads, one value each.
+    SKINPARAM = /\Askinparam#{WS}+(conditionStyle|ConditionEndStyle)#{WS}+(\S+)#{WS}*\z/i
     # The first word of a line this subset refuses, named (S9).
     KEYWORDS = %w(while endwhile repeat backward break switch case endswitch fork split end merge partition
       group package rectangle card note floating detach kill goto label skinparam title legend header footer caption)
@@ -175,12 +183,64 @@ module PlantUML::Activity
     @link : String? = nil
     @arrow_label : String? = nil
     @line_warnings = [] of Array(String)
+    @cond_style : Symbol = :hexagon
+    @cond_line = 0
+    @end_style : Symbol = :diamond
 
     def graph : Graph
       @stack = [@root]
       d = parse
       @open.each { |o| gap(o.line_number, "", unclosed(o)) }
+      styles
       Graph.new(@root, d, (d.warnings + @line_warnings).uniq)
+    end
+
+    # The two condition skinparams (S17) reach every repeat and if, the
+    # last one written winning wherever it stands. A condition style other
+    # than the default also changes an if's, a while's and a switch's,
+    # which are not measured: refused by name.
+    private def styles : Nil
+      nodes = [] of Node
+      walk(@root) { |n| nodes << n }
+      if @cond_style != :hexagon && nodes.any? { |x| x.is_a?(If) || x.is_a?(While) || x.is_a?(Switch) }
+        gap(@cond_line, "", "skinparam conditionStyle with an if, a while or a switch")
+      end
+      nodes.each do |n|
+        n.style = @cond_style if n.is_a?(Repeat)
+        n.hline = @end_style == :hline if n.is_a?(If)
+      end
+    end
+
+    private def walk(body : Array(Node), &block : Node ->) : Nil
+      body.each do |n|
+        block.call(n)
+        case n
+        when If
+          n.branches.each { |b| walk(b.body, &block) }
+          walk(n.else_body, &block)
+        when While  then walk(n.body, &block)
+        when Repeat then walk(n.body, &block)
+        when Switch then n.cases.each { |(_, b)| walk(b, &block) }
+        when Fork   then n.branches.each { |b| walk(b, &block) }
+        end
+      end
+    end
+
+    # `skinparam conditionStyle V` / `ConditionEndStyle V` (S17): an unknown
+    # value is the default, and `foo1` is `InsideDiamond` by the jar's own
+    # name (`ConditionStyle.fromString`).
+    private def skinparam(m, number) : Nil
+      v = m[2].downcase
+      if m[1].downcase == "conditionstyle"
+        @cond_line = number
+        @cond_style = case v
+                      when "insidediamond", "foo1", "inside_diamond" then :inside_diamond
+                      when "diamond", "empty_diamond"                then :empty_diamond
+                      else                                                :hexagon
+                      end
+      else
+        @end_style = v == "hline" ? :hline : :diamond
+      end
     end
 
     # The frame as the sequence parser reads it, less its "empty diagram"
@@ -230,6 +290,8 @@ module PlantUML::Activity
         @link = m[1]
       when m = ARROW_LABEL.match(text)
         @arrow_label = m[1].strip
+      when m = SKINPARAM.match(text)
+        skinparam(m, number)
       when block(text, raw, number)
       else
         refuse_by_name(text, raw, number)
