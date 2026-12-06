@@ -189,3 +189,7 @@ telabsent	internal/telemetry/machine.go	s/!m\.OK \|\| //
 telint64	internal/telemetry/telemetry.go	s/strconv\.FormatInt\(x, 10\)/x/
 telgate	internal/telemetry/export.go	s/gate := f\.Enabled/gate := true/
 teloff	cmd/burl-route/trace_cmd.go	s/if !s\.Enabled \{/if !s.Enabled && false {/
+# Plan 281, FLEETGPU: the gpu fields. A machine with no nvidia-smi gets
+# zeros, as an idle GPU would read; a GPU name JSON needs escaped is kept.
+gpuabsent	internal/boxd/stat.go	s/fields := ""/fields := `,"gpu_util_pct":0,"gpu_mem_used_mib":0,"gpu_mem_total_mib":0`/	boxd
+gpuname	internal/boxd/stat.go	s/if !gpuName\.MatchString\(name\) \{/if false {/	boxd

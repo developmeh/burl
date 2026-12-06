@@ -2,7 +2,9 @@ package boxd
 
 import (
 	"bufio"
+	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/user"
@@ -12,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // StatInputs are stat.sh's inputs, under its names. Empty means stat.sh's
@@ -19,12 +22,14 @@ import (
 // here (statfs, /proc), since a box unit's PATH need not hold either
 // (burl-coordinator's ruling (b), 2026-11-17).
 type StatInputs struct {
-	LoadAvg string // LOADAVG, /proc/loadavg
-	MemInfo string // MEMINFO, /proc/meminfo
-	Store   string // STORE, /nix/store
-	PS      string // PS: a command printing `user args...` lines; unset reads /proc
-	Socket  string // KWIKE_SOCKET, .kwike/daemon.sock
-	Proc    string // /proc, for the native process list
+	LoadAvg string    // LOADAVG, /proc/loadavg
+	MemInfo string    // MEMINFO, /proc/meminfo
+	Store   string    // STORE, /nix/store
+	PS      string    // PS: a command printing `user args...` lines; unset reads /proc
+	Socket  string    // KWIKE_SOCKET, .kwike/daemon.sock
+	Proc    string    // /proc, for the native process list
+	SMI     string    // NVIDIA_SMI: nvidia-smi; unset, the one on PATH, else /usr/bin/nvidia-smi
+	Stderr  io.Writer // where a GPU reading that failed is reported; nil drops it
 }
 
 func or(v, def string) string {
@@ -91,8 +96,61 @@ func Stat(in StatInputs) (string, error) {
 	for i, j := range jobs {
 		quoted[i] = `"` + j + `"`
 	}
-	return fmt.Sprintf(`{"load1":%s,"load5":%s,"load15":%s,"mem_available_kb":%s,"mem_total_kb":%s,"store_free_kb":%d,"store_free_h":"%s","store_used_pct":%s,"builds":%d,"jobs":[%s]}`,
-		l[0], l[1], l[2], mem, total, freeKB, freeH, pct, len(jobs), strings.Join(quoted, ",")), nil
+	gpu, warn := GPU(in.SMI)
+	if warn != "" && in.Stderr != nil {
+		fmt.Fprintln(in.Stderr, warn)
+	}
+	return fmt.Sprintf(`{"load1":%s,"load5":%s,"load15":%s,"mem_available_kb":%s,"mem_total_kb":%s,"store_free_kb":%d,"store_free_h":"%s","store_used_pct":%s,"builds":%d,"jobs":[%s]%s}`,
+		l[0], l[1], l[2], mem, total, freeKB, freeH, pct, len(jobs), strings.Join(quoted, ","), gpu), nil
+}
+
+var (
+	digits  = regexp.MustCompile(`^[0-9]+$`)
+	gpuName = regexp.MustCompile(`^[A-Za-z0-9 ._+/()-]+$`)
+)
+
+// GPU is stat.sh's gpu fields, each with its leading comma, for the first
+// GPU nvidia-smi lists (plan 281, FLEETGPU). With no nvidia-smi it is
+// empty: a machine with no GPU has no gpu fields, never zeros. An
+// nvidia-smi that fails, hangs past 5 s or prints anything but four
+// fields of the expected shape gives no fields either, and a warning, as
+// stat.sh prints it on stderr. Neither fails the stat: a wedged driver
+// should not hide the machine's load.
+func GPU(smi string) (string, string) {
+	fields := "" // rule:gpuabsent
+	if smi == "" {
+		if p, err := exec.LookPath("nvidia-smi"); err == nil {
+			smi = p
+		} else {
+			smi = "/usr/bin/nvidia-smi"
+		}
+	}
+	if st, err := os.Stat(smi); err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0o111 == 0 {
+		return fields, ""
+	}
+	warn := "buildbox-stat: " + smi + " gave no reading; no gpu fields"
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, smi, "--query-gpu=name,utilization.gpu,memory.used,memory.total", "--format=csv,noheader,nounits").Output()
+	if err != nil {
+		return "", warn
+	}
+	first, _, _ := strings.Cut(string(out), "\n")
+	f := strings.Split(first, ",")
+	if len(f) != 4 {
+		return "", warn
+	}
+	for i := range f {
+		f[i] = strings.Trim(f[i], " ")
+	}
+	name, util, used, total := f[0], f[1], f[2], f[3]
+	if !digits.MatchString(util) || !digits.MatchString(used) || !digits.MatchString(total) || name == "" {
+		return "", warn
+	}
+	if !gpuName.MatchString(name) { // rule:gpuname
+		name = "unknown"
+	}
+	return fmt.Sprintf(`,"gpu_name":"%s","gpu_util_pct":%s,"gpu_mem_used_mib":%s,"gpu_mem_total_mib":%s`, name, util, used, total), ""
 }
 
 // meminfo is the value after a key, as `awk '$1 == "MemAvailable:" { print $2 }'`.

@@ -79,8 +79,11 @@ printf '0.52 1.25 3.00 4/321 9999\n' >"$T/loadavg"
 printf 'MemTotal:       65000000 kB\nMemAvailable:   48123456 kB\n' >"$T/meminfo"
 h=0123456789abcdfghijklmnpqrsvwxyz
 printf 'nixbld2        /nix/store/%s-burl-ui-1.0/bin/x\n' "$h" >"$T/ps"
-sh_stat() { env LOADAVG="$T/loadavg" MEMINFO="$T/meminfo" KWIKE_SOCKET="$T/sock" "$@" bash -e nix/buildbox/stat.sh 2>&1; }
-go_stat() { env LOADAVG="$T/loadavg" MEMINFO="$T/meminfo" KWIKE_SOCKET="$T/sock" "$@" "$BOXD" stat 2>&1; }
+# A fixed GPU reading, so a machine with a real nvidia-smi on PATH cannot
+# move the gpu fields between the two reads below.
+printf '#!%s\necho "NVIDIA GeForce RTX 3060, 37, 2150, 12288"\n' "$BASH" >"$T/smi"; chmod +x "$T/smi"
+sh_stat() { env LOADAVG="$T/loadavg" MEMINFO="$T/meminfo" KWIKE_SOCKET="$T/sock" NVIDIA_SMI="$T/smi" "$@" bash -e nix/buildbox/stat.sh 2>&1; }
+go_stat() { env LOADAVG="$T/loadavg" MEMINFO="$T/meminfo" KWIKE_SOCKET="$T/sock" NVIDIA_SMI="$T/smi" "$@" "$BOXD" stat 2>&1; }
 disk() { sed -n 's/.*"store_free_kb":\([0-9]*\),"store_free_h":"\([^"]*\)","store_used_pct":\([0-9]*\),.*/\1 \2 \3/p' <<<"$1"; }
 rest() { sed 's/"store_free_kb":[0-9]*,"store_free_h":"[^"]*","store_used_pct":[0-9]*,//' <<<"$1"; }
 # C: a live disk moves between any two reads (another lane building here

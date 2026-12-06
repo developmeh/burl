@@ -224,7 +224,7 @@ poll_box_stat() {
         return 0
     fi
     age="$(printf '%s\n' "$raw" | sed -n 's/^age //p')"
-    BOX_STAT="$(printf '%s\n' "$raw" | grep -E '^(load|mem|disk) ')"
+    BOX_STAT="$(printf '%s\n' "$raw" | grep -E '^(load|mem|disk|gpu) ')"
     if [ -n "$age" ] && [ "$age" -gt 90 ]; then
         BOX_STAT="$(printf '%s\n' "$BOX_STAT" | sed "1s/\$/ $(dim "(stale ${age}s)")/")"
     fi
@@ -310,7 +310,7 @@ poll_desk() {
             DESK_STATE=unknown; DESK_LINE="$(yel awake) $(dim "no login field")"
         fi
         if [ "$DESK_STATE" != asleep ]; then
-            DESK_STAT="$(printf '%s\n' "$raw" | grep -E '^(load|mem|disk) ')"
+            DESK_STAT="$(printf '%s\n' "$raw" | grep -E '^(load|mem|disk|gpu) ')"
             DESK_JOBS="$(printf '%s\n' "$raw" | sed -n 's/^job //p')"
         fi
     fi
@@ -426,7 +426,7 @@ poll_xb() { # every plain builder: XB_LINE, XB_STAT, XB_JOBS, XB_UP by name
             else
                 XB_UP[$name]=1
                 XB_LINE[$name]="$(grn up) $(dim 'taking work')"
-                XB_STAT[$name]="$(printf '%s\n' "$raw" | grep -E '^(load|mem|disk) ')"
+                XB_STAT[$name]="$(printf '%s\n' "$raw" | grep -E '^(load|mem|disk|gpu) ')"
                 XB_JOBS[$name]="$(printf '%s\n' "$raw" | sed -n 's/^job //p')"
             fi
         fi
@@ -548,8 +548,8 @@ left_col() {
     job_lines "$(local_jobs)"
 }
 
-stat_lines() { # load/mem/disk lines, their names dimmed
-    [ -n "$1" ] && printf '%s\n' "$1" | sed -E "s/^(load|mem|disk) /$(printf '\033[90m')\1$(printf '\033[0m') /"
+stat_lines() { # load/mem/disk/gpu lines, their names dimmed
+    [ -n "$1" ] && printf '%s\n' "$1" | sed -E "s/^(load|mem|disk|gpu) /$(printf '\033[90m')\1$(printf '\033[0m') /"
 }
 
 # One section per remote builder, in builders.toml's order, a blank line

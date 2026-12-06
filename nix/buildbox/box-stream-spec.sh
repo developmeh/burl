@@ -110,6 +110,34 @@ if ! BOX_STREAM_DIR="$s" box-stream show | grep -q '^login'; then
 else
   bad "show login maybe" "printed a login line"
 fi
+# The desk's GPU (plan 281, FLEETGPU): a gpu line after disk, its memory
+# in GiB to one place. The box's stat above has no gpu fields, as a
+# machine with no nvidia-smi, or one whose nvidia-smi failed, sends
+# (stat.sh), and printed no gpu line.
+gpu=',"gpu_name":"NVIDIA GeForce RTX 3060","gpu_util_pct":37,"gpu_mem_used_mib":2150,"gpu_mem_total_mib":12288,"login":"free"}'
+printf '{"id":"x","type":"buildbox.stat","payload":%s,"timestamp":"%s"}\n' "${payload%\}}$gpu" "$ts" >"$s/stat.json"
+got="$(BOX_STREAM_DIR="$s" box-stream show)"
+gpu_want=$'load 0.52 1.25 3.00\nmem 45G avail of 61G\ndisk 107G free (75% used)\ngpu 37% 2.1/12.0 GiB\njob building\njob burl-spec-0.1 x2\njob crystal-1.17.1\nlogin free'
+if [ "$(printf '%s\n' "$got" | sed 1d)" = "$gpu_want" ]; then
+  ok "show prints 'gpu 37% 2.1/12.0 GiB' after disk for a stat with gpu fields"
+else
+  bad "show gpu" "got: $got"
+fi
+# An idle GPU is a line too: zero is a reading, not an absence.
+printf '{"id":"x","type":"buildbox.stat","payload":%s,"timestamp":"%s"}\n' "${payload%\}},\"gpu_util_pct\":0,\"gpu_mem_used_mib\":0,\"gpu_mem_total_mib\":12288}" "$ts" >"$s/stat.json"
+if [ "$(BOX_STREAM_DIR="$s" box-stream show | grep '^gpu')" = "gpu 0% 0.0/12.0 GiB" ]; then
+  ok "an idle GPU prints 'gpu 0% 0.0/12.0 GiB'"
+else
+  bad "show idle gpu" "got: $(BOX_STREAM_DIR="$s" box-stream show | grep '^gpu')"
+fi
+# A gpu field that is not a number (an older or broken writer) is no line.
+printf '{"id":"x","type":"buildbox.stat","payload":%s,"timestamp":"%s"}\n' "${payload%\}},\"gpu_util_pct\":null,\"gpu_mem_used_mib\":2150,\"gpu_mem_total_mib\":12288}" "$ts" >"$s/stat.json"
+got="$(BOX_STREAM_DIR="$s" box-stream show)"
+if [ "$(printf '%s\n' "$got" | sed 1d)" = "$want" ]; then
+  ok "show prints no gpu line when a gpu field is not a number"
+else
+  bad "show gpu null" "got: $got"
+fi
 if ! BOX_STREAM_DIR="$work/empty" box-stream show >/dev/null 2>&1; then
   ok "show with no stat exits non-zero"
 else
