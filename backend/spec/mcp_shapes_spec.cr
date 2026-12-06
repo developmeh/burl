@@ -104,4 +104,56 @@ describe "the refusals agents met most, each opening with the fix" do
       end
     end
   end
+
+  # MCP-SHAPES-2 B: burl_note_set_line's own two.
+  describe "burl_note_set_line's text and line" do
+    it "opens a newline's refusal with the two tools that write several lines, and writes nothing" do
+      msh_tools do |tools, notes, id|
+        page = JSON.parse(tools.call("burl_note_read", JSON.parse(%({"id": #{id}}))))
+        line = notes.blocks.of(id)[1].stable_id
+        text = "burl install: SHA-256 verified\nburl install: minisign signature verified"
+        refusal = msh_refusal(tools, "burl_note_set_line",
+          %({"id": #{id}, "stable_id": "#{line}", "text": #{text.to_json}, "base": #{page["hash"].as_s.to_json}}))
+        msh_first(refusal).should eq("Send text as one line, or use burl_note_insert_lines to add lines or " \
+                                     "burl_note_replace_lines to replace several")
+        refusal.should contain("must be one line")
+        notes.find(id).not_nil!.body.should eq("one\ntwo\nthree\nfour\nfive\nsix")
+      end
+    end
+
+    it "names the note another note's line belongs to, and what to pass, and writes neither note" do
+      msh_tools do |tools, notes, id|
+        other = notes.create(nil, "TODO lane-other (2026-11-17)", body: "x 2026-11-17 done\nopen")
+        stranger = notes.blocks.of(other.id)[1].stable_id
+        page = JSON.parse(tools.call("burl_note_read", JSON.parse(%({"id": #{id}}))))
+        refusal = msh_refusal(tools, "burl_note_set_line",
+          %({"id": #{id}, "stable_id": "#{stranger}", "text": "x 2026-11-17 open", "base": #{page["hash"].as_s.to_json}}))
+        msh_first(refusal).should eq("stable_id #{stranger} belongs to note #{other.id} (\"TODO lane-other (2026-11-17)\"), " \
+                                     "not note #{id}: pass id #{other.id} to write that line, or take a line id from " \
+                                     "note #{id}'s burl_note_read blocks")
+        notes.find(id).not_nil!.body.should eq("one\ntwo\nthree\nfour\nfive\nsix")
+        notes.find(other.id).not_nil!.body.should eq("x 2026-11-17 done\nopen")
+      end
+    end
+
+    it "keeps the old refusal for a line no note holds, which has no note to name" do
+      msh_tools do |tools, _, id|
+        page = JSON.parse(tools.call("burl_note_read", JSON.parse(%({"id": #{id}}))))
+        refusal = msh_refusal(tools, "burl_note_set_line",
+          %({"id": #{id}, "stable_id": "01a21435510cc7c5d8897de8d7f6feb3", "text": "x", "base": #{page["hash"].as_s.to_json}}))
+        refusal.should contain("is not a line of this note")
+        refusal.should_not contain("belongs to note")
+      end
+    end
+
+    it "writes the line when it is this note's (the control)" do
+      msh_tools do |tools, notes, id|
+        page = JSON.parse(tools.call("burl_note_read", JSON.parse(%({"id": #{id}}))))
+        line = notes.blocks.of(id)[1].stable_id
+        tools.call("burl_note_set_line",
+          JSON.parse(%({"id": #{id}, "stable_id": "#{line}", "text": "TWO", "base": #{page["hash"].as_s.to_json}})))
+        notes.find(id).not_nil!.body.should eq("one\nTWO\nthree\nfour\nfive\nsix")
+      end
+    end
+  end
 end

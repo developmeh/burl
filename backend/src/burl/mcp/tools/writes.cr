@@ -345,11 +345,27 @@ module Burl
         # `#task_edit`'s rule, for the same reason it gives: one line is
         # one line, and a newline here would make two without the caller
         # ever choosing what either of them says.
+        # The fix first (plan 2270, MCP-SHAPES-2 B: 9 refusals in 8 sessions
+        # read past a reason that came first).
         if text.includes?('\n')
           raise ToolFailure.new(
-            "text must be one line — this tool replaces a single line of the note, and " \
-            "a newline in it would create a second line without you saying what it is. " \
-            "Use burl_note_insert_lines to add lines, or burl_note_replace_lines to replace several.")
+            "Send text as one line, or use burl_note_insert_lines to add lines or " \
+            "burl_note_replace_lines to replace several. text must be one line: this tool replaces " \
+            "a single line of the note, and a newline in it would create a second line without you " \
+            "saying what it is.")
+        end
+
+        # A line of another note, named before the write begins (plan 2270,
+        # MCP-SHAPES-2 B: 6 refusals in 4 sessions, which said only that it
+        # was not this note's). A line no note holds any more falls through
+        # to the write's own refusal.
+        owner = @notes.blocks.note_id_of?(stable_id)
+        if owner && owner != id
+          title = @notes.find(owner).try(&.title)
+          raise ToolFailure.new(
+            "stable_id #{stable_id} belongs to note #{owner}#{title ? " (#{title.inspect})" : ""}, not note #{id}: " \
+            "pass id #{owner} to write that line, or take a line id from note #{id}'s burl_note_read blocks. " \
+            "Ids are globally unique, so a line id names its note.")
         end
 
         base = arg_s?(args, "base")

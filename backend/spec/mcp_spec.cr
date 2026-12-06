@@ -1854,8 +1854,9 @@ describe Burl::MCP::Tools do
             args(%({"id":#{other.id}}))))["blocks"].as_a[0].as_s
 
           # Ids are globally unique, so one from another note's read
-          # arrives here looking perfectly well-formed.
-          expect_raises(Burl::MCP::Tools::ToolFailure, /not a line of this note/) do
+          # arrives here looking perfectly well-formed, and the refusal
+          # names the note it came from (plan 2270, MCP-SHAPES-2 B).
+          expect_raises(Burl::MCP::Tools::ToolFailure, /belongs to note #{other.id} \("Other"\), not note #{note.id}/) do
             tools.call("burl_note_set_line", args(
               %({"id":#{note.id},"stable_id":#{stranger.to_json},"text":"x","base":#{read["hash"].as_s.to_json}})))
           end
