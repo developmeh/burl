@@ -1,5 +1,7 @@
 require "./app"
 require "./tasks_feature"
+require "./person_pairing"
+require "./trusted_shaders"
 
 module Burl
   module UI
@@ -24,6 +26,14 @@ module Burl
           # Plan 2052 S1: the Tasks view, off for everyone, opened for a
           # scenario that photographs it, so its frames keep running.
           TasksFeature.force!
+        when "person-pairing-on"
+          # Plan 411 TRUST-DIALOG: Add a person... offers pairing, off until
+          # PAIR-PERSON, opened for the scenario that photographs P1.
+          PersonPairing.force!
+        when "trusted-shaders-on"
+          # Plan 411 TRUST-DIALOG: the "their shaders run" wording, off until
+          # SHADER-TRUST, opened for the scenarios that photograph it.
+          TrustedShaders.force!
         when "shader-feature-untrusted"
           # The same run-time paths, the file's shaders adopted and NOT
           # trusted: the gate closed, for the bind panel's "preview off".

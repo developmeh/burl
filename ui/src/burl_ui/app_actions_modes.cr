@@ -71,7 +71,7 @@ module Burl
             # back to it from a note a row opened (U11), and does nothing
             # else. Never from a panel over it: Esc there closes the panel,
             # and the bell's popup is one. The guards are in the method.
-            return if decorate_escape! || updates_escape! || recipe_run_escape! || tree_filter_escape! || identity_revoke_escape! || history_escape!
+            return if decorate_escape! || updates_escape! || recipe_run_escape! || tree_filter_escape! || identity_revoke_escape! || identity_trust_escape! || history_escape!
             # #476: a reading caret with the keys is the innermost layer in
             # `Tree`, so Escape gives the keys back to the tree first and
             # does nothing else.

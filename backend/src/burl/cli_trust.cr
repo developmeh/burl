@@ -58,7 +58,7 @@ module Burl
     private def self.trust_add(db : Database, root : Identity::Root, label : String, source : String,
                                level : String, name : String?, stdout : IO) : Nil
       line = source == "-" ? STDIN.gets_to_end : File.read(source)
-      key, comment = parse_key_line(line)
+      key, comment = Identity::Trust.parse_key_line(line)
       fingerprint = Identity.fingerprint(key)
       name = name.presence || comment.presence || short_key(fingerprint)
       Identity::Trust.check!(db.db, root, fingerprint, level, key)
@@ -91,19 +91,6 @@ module Burl
       raise Identity::Trust::Refused.new("#{root.name}'s key is locked in ssh-agent. Run ssh-add, then retry.")
     rescue ex : Identity::SignRefused
       raise Identity::Trust::Refused.new(ex.message.to_s)
-    end
-
-    # `ssh-ed25519 AAAA... comment`, as Copy key puts it on the clipboard and
-    # as a `.pub` file holds it: the raw key and the comment.
-    private def self.parse_key_line(line : String) : {Bytes, String}
-      fields = line.strip.split
-      unless fields[0]? == SshAgent::ED25519 && (encoded = fields[1]?)
-        raise Identity::Trust::Refused.new("that is not an ssh-ed25519 public key.")
-      end
-      identity = SshAgent::Identity.new(Base64.decode(encoded), fields[2..].join(" "))
-      {identity.public_key, identity.comment}
-    rescue Base64::Error | SshAgent::Error | IndexError
-      raise Identity::Trust::Refused.new("that is not an ssh-ed25519 public key.")
     end
 
     # `SHA256:Rk2v...p0Q`, as the frames draw a key.

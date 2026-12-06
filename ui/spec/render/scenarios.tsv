@@ -8935,6 +8935,25 @@ link-dialog-aliases	expand-all,edit-body,type:one,escape,save,attribute-alias:bu
 # not the frame's EQgC...Ib8.
 link-revoke-confirm	settings,identity-machines,revoke-machine:0	4	1280x800
 link-ended	settings,identity-machines,ended-by:studio-pi	4	1280x800
+# Plan 411 TRUST-DIALOG (REVIEW 2187, frames trust-t1-identity-people,
+# trust-t2-add-key, trust-t3-remove-confirm and trust-p1-add-person, approved
+# as drawn): Other people in the Identity dialog. Each is link-dialog-aliases'
+# file and throwaway key, with pauls-mbp linked (link-with), dana-mbp trusted
+# and jo-laptop verified (trust-person, each a record this machine signs), and
+# the first alias's box ticked (alias-guidance:0). Keys made by those steps
+# come from the name, so fingerprints and words hold between runs.
+# people-add-key pastes sam-xps's key line (trust-paste), people-remove-confirm
+# presses Remove... on dana-mbp (trust-remove:0), and people-add-person is
+# Add a person... with pairing forced on (PersonPairing is off until
+# PAIR-PERSON). The -shaders variants force the "their shaders run" wording
+# on (TrustedShaders is off until SHADER-TRUST); the plain ones are what ships.
+people-dialog	expand-all,edit-body,type:one,escape,save,attribute-alias:burl-44:lenovo:1012,edit-body,type:two,escape,save,attribute-alias:lane-identity:lenovo:1148,edit-body,type:three,escape,save,attribute-alias:burl-coordinator:lenovo:0802,link-with:pauls-mbp,trust-person:dana-mbp:trusted,trust-person:jo-laptop:verified,alias-guidance:0,settings,identity-machines	4	1280x800
+people-dialog-shaders	trusted-shaders-on,expand-all,edit-body,type:one,escape,save,attribute-alias:burl-44:lenovo:1012,edit-body,type:two,escape,save,attribute-alias:lane-identity:lenovo:1148,edit-body,type:three,escape,save,attribute-alias:burl-coordinator:lenovo:0802,link-with:pauls-mbp,trust-person:dana-mbp:trusted,trust-person:jo-laptop:verified,alias-guidance:0,settings,identity-machines	4	1280x800
+people-add-key	expand-all,edit-body,type:one,escape,save,attribute-alias:burl-44:lenovo:1012,edit-body,type:two,escape,save,attribute-alias:lane-identity:lenovo:1148,edit-body,type:three,escape,save,attribute-alias:burl-coordinator:lenovo:0802,link-with:pauls-mbp,trust-person:dana-mbp:trusted,trust-person:jo-laptop:verified,alias-guidance:0,settings,identity-machines,trust-paste:sam-xps	4	1280x800
+people-add-key-shaders	trusted-shaders-on,expand-all,edit-body,type:one,escape,save,attribute-alias:burl-44:lenovo:1012,edit-body,type:two,escape,save,attribute-alias:lane-identity:lenovo:1148,edit-body,type:three,escape,save,attribute-alias:burl-coordinator:lenovo:0802,link-with:pauls-mbp,trust-person:dana-mbp:trusted,trust-person:jo-laptop:verified,alias-guidance:0,settings,identity-machines,trust-paste:sam-xps	4	1280x800
+people-remove-confirm	expand-all,edit-body,type:one,escape,save,attribute-alias:burl-44:lenovo:1012,edit-body,type:two,escape,save,attribute-alias:lane-identity:lenovo:1148,edit-body,type:three,escape,save,attribute-alias:burl-coordinator:lenovo:0802,link-with:pauls-mbp,trust-person:dana-mbp:trusted,trust-person:jo-laptop:verified,alias-guidance:0,settings,identity-machines,trust-remove:0	4	1280x800
+people-remove-confirm-shaders	trusted-shaders-on,expand-all,edit-body,type:one,escape,save,attribute-alias:burl-44:lenovo:1012,edit-body,type:two,escape,save,attribute-alias:lane-identity:lenovo:1148,edit-body,type:three,escape,save,attribute-alias:burl-coordinator:lenovo:0802,link-with:pauls-mbp,trust-person:dana-mbp:trusted,trust-person:jo-laptop:verified,alias-guidance:0,settings,identity-machines,trust-remove:0	4	1280x800
+people-add-person	person-pairing-on,expand-all,edit-body,type:one,escape,save,attribute-alias:burl-44:lenovo:1012,edit-body,type:two,escape,save,attribute-alias:lane-identity:lenovo:1148,edit-body,type:three,escape,save,attribute-alias:burl-coordinator:lenovo:0802,link-with:pauls-mbp,trust-person:dana-mbp:trusted,trust-person:jo-laptop:verified,alias-guidance:0,settings,identity-machines,identity-trust-add	4	1280x800
 seen-view-author-alias	expand-all,edit-body,select-all,clipboard:# Release checklist\n- [ ] Tag v1.64.0\n- [ ] Write the changelog\n- [ ] Push to sr.ht\n\nShip after the check is green.,paste,escape,save,enable-changes,remote-remove:3,remote-set:2:- [ ] Write the changelog from the merge bodies,remote-insert:0:- [ ] Run just check,toggle-changes,attribute-alias:burl-44:lenovo:1012,pointer:520:150,wait:1	4	1280x800
 
 # --- plan 285 SLICE 4: the history of notices (REVIEW 1751, ruled 2026-11-24) ---

@@ -1,3 +1,4 @@
+require "base64"
 require "./identity"
 require "./identity_alias"
 require "./identity_link"
@@ -47,6 +48,27 @@ module Burl
       # A refusal, in the words the frames give it (trust-t2-add-key mark 5,
       # cli-c1-trust). Nothing is written when one is raised.
       class Refused < Exception
+      end
+
+      NOT_A_KEY = "that is not an ssh-ed25519 public key."
+
+      # `ssh-ed25519 AAAA... comment`, as Copy key puts it on the clipboard
+      # and as a `.pub` file holds it: the raw key and the comment. Shared
+      # by `burl-backend trust add` and Add a person's key (TRUST-DIALOG).
+      def self.parse_key_line(line : String) : {Bytes, String}
+        fields = line.strip.split
+        raise Refused.new(NOT_A_KEY) unless fields[0]? == SshAgent::ED25519 && (encoded = fields[1]?)
+        identity = SshAgent::Identity.new(Base64.decode(encoded), fields[2..].join(" "))
+        {identity.public_key, identity.comment}
+      rescue Base64::Error | SshAgent::Error | IndexError
+        raise Refused.new(NOT_A_KEY)
+      end
+
+      # The one line Copy key puts on the clipboard for `root`, which
+      # `.parse_key_line` reads back: the key and the machine's name.
+      def self.key_line(public_key : Bytes, name : String) : String
+        blob = SshAgent::Identity.ed25519(public_key).blob
+        "#{SshAgent::ED25519} #{Base64.strict_encode(blob)} #{name}"
       end
 
       # What a record signs: the notebook (`notebook_identity`'s id), the

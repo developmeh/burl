@@ -1,0 +1,15 @@
+# Plan 411 TRUST-DIALOG, frame trust-p1-add-person (approved), drawn only
+# while PersonPairing is forced on: Show a code, Type their code, Paste a key....
+# Its two pairing buttons do nothing until PAIR-PERSON.
+mode Identity
+identity step machines
+identity linked 1
+identity machines pauls-mbp:linked
+identity people dana-mbp:trusted | jo-laptop:verified
+identity alias_ticks 1
+region_count panel.identity.alias 3
+region_count panel.identity.alias_tick 3
+region_count panel.identity.copy_key 1
+identity trust_overlay choose
+identity pairing true
+region_count panel.identity.trust_box 1
