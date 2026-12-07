@@ -153,4 +153,4 @@ See [LICENSE](LICENSE) and [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).
 
 ## Issues
 
-Bugs and requests go to the [burl-devel list](https://lists.sr.ht/~ninjapanzer/burl-devel), [~ninjapanzer/burl-devel@lists.sr.ht](mailto:~ninjapanzer/burl-devel@lists.sr.ht).
+Bugs and requests go to the [burl-devel list](https://lists.sr.ht/~ninjapanzer/burl-devel), [~ninjapanzer/burl-devel@lists.sr.ht](mailto:~ninjapanzer/burl-devel@lists.sr.ht), or to [GitHub issues](https://github.com/developmeh/burl/issues).
