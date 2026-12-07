@@ -102,7 +102,10 @@ module Burl
         acc = [] of Array(StyledSpan)
         choices = [] of ConflictChoiceRow
         header = "#{rows.size + 1} versions of this line - choose the one to keep"
-        acc.concat(wrap_rows([StyledSpan.new(header, Palette.link_dangling, small)], inner))
+        # TAKEBOTH (REVIEW 2242 items 1 and 4): the merge's choice on this
+        # first row, "Take all" when more than one version was sent.
+        append_conflict_label(acc, choices, header, TAKE_BOTH_VERSION,
+          rows.size > 1 ? "Take all" : "Take both", inner, Palette.link_dangling)
         was = "was, before both edits: #{rows.first?.try(&.base_text) || "not recorded"}"
         acc.concat(wrap_rows([StyledSpan.new(was, Palette.muted, small)], inner))
         append_conflict_label(acc, choices, "mine - in the note now", 0, "Keep mine", inner)
@@ -125,9 +128,10 @@ module Burl
       # open), the label takes the whole width and the button has a row of
       # its own under it, as a remark's "remove" does.
       private def append_conflict_label(acc : Array(Array(StyledSpan)), choices : Array(ConflictChoiceRow),
-                                        label : String, version : Int32, choice : String, inner : Int32) : Nil
+                                        label : String, version : Int32, choice : String, inner : Int32,
+                                        ink : Raylib::Color = Palette.muted) : Nil
         room = inner - measure_text(choice, EMBED_HEADER_SIZE) - 3 * CONFLICT_CHOICE_PAD
-        span = StyledSpan.new(label, Palette.muted, EMBED_HEADER_SIZE)
+        span = StyledSpan.new(label, ink, EMBED_HEADER_SIZE)
         if room >= CONFLICT_LABEL_MIN_W
           choices << ConflictChoiceRow.new(acc.size, version, choice)
           acc.concat(wrap_rows([span], room))

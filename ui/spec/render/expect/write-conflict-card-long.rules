@@ -3,7 +3,7 @@ mode LineConflict
 write_conflicts_queued 1
 write_conflicts_marked 1
 write_conflict_card true
-write_conflict_choices Keep mine, Take this
+write_conflict_choices Take both, Keep mine, Take this
 
 # Every word of both versions, row by row (plan 2052 S2b compares the
 # reading view against these same rows).

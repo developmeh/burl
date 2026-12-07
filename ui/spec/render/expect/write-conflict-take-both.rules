@@ -1,0 +1,13 @@
+# TAKEBOTH (plan 2052, REVIEW 2242, frame tb-2-editing-v2): "Take both"
+# on write-conflict-card-long's card. The card folds, and the line opens
+# in the editor with mine and then the version sent, each on its own
+# line, under a band, the caret at the end of mine. Nothing is answered
+# yet: the conflict is still queued, and the strip says how to finish.
+mode EditBody
+write_conflict_card false
+write_conflicts_queued 1
+write_conflicts_marked 1
+write_conflict_notice Merging 2 versions of this line - move out of it to keep it, Esc puts it back
+body_text mine at the desk: the release goes out after the full check is green on the box; and the notes go to the list before the tag is pushed to sr.ht\ntheirs on the train: the release goes out after the full check is green on the box; the notes go to the list before the tag is pushed to sr.ht; and the phone build waits for the next sync so its fork carries the same notes
+# The band, one rectangle per wrapped row: mine wraps to 2, theirs to 3.
+region_count body.line_merge 5

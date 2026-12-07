@@ -397,6 +397,10 @@ module Burl
         # answers nothing. In the table so a scenario can fold a card the
         # way the key does.
         actions["direct-close-line-conflict"] = -> { close_line_conflict!; nil }
+        # TAKEBOTH (app_take_both.cr): the card's "Take both", in the editor
+        # or the reading view, and on a results card.
+        actions["line-conflict-take-both"] = -> { take_both!; nil }
+        actions["results-take-both"] = -> { script_results_take!(TAKE_BOTH_VERSION); nil }
         # Plan 2052 S6: a results hit's card unfolded, and answered, by name.
         MAX_BODY_CONFLICT_MARKS.times do |i|
           actions["results-conflict:#{i}"] = -> { script_results_conflict!(i); nil }

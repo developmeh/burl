@@ -260,6 +260,7 @@ module Burl
         body.remark_count
         body.conflict_notice
         body.conflict_notice_arrow
+        body.line_merge
         body.history_band
         body.remark_plus
         body.remark_line

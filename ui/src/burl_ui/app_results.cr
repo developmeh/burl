@@ -409,6 +409,19 @@ module Burl
         open_line_conflict_at!(target) if row.conflict
       end
 
+      # A note from the results opened in the editor, as `#open_results_row!`
+      # opens one, for a merge started from a results card (TAKEBOTH,
+      # app_take_both.cr). False when no note could be selected.
+      def open_note_in_editor!(note_id : Int64) : Bool
+        @virtual_notice = nil
+        hide_reference!
+        navigate_to!(note_id)
+        sync_body_to_selection!
+        return false unless @tree.selected_row
+        @mode = Mode::EditBody
+        true
+      end
+
       # The questions behind `document`'s question hits, read from each
       # note as it stands now: its body for the title and state, its
       # line ids for when it was asked. Only notes that have a question

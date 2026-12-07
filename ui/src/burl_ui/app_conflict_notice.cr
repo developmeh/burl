@@ -96,6 +96,10 @@ module Burl
 
       # The words on the left.
       def conflict_notice_text : String
+        # An open merge says how to finish it (TAKEBOTH, frame tb-2-editing-v2).
+        if merge = line_merge
+          return App.line_merge_notice(merge.sent)
+        end
         n = @body_conflicts.size
         return CONFLICT_NOTICE_ANSWERED if n.zero?
         n == 1 ? "1 write conflict in this note" : "#{n} write conflicts in this note"
@@ -167,6 +171,7 @@ module Burl
       def conflict_notice_button_at(px : Int32, py : Int32) : RaylibWidgets::Button?
         return nil unless conflict_notice_shown?
         return nil if @body_conflicts.empty?
+        return nil if line_merge # no arrows are drawn while merging
         [@conflict_notice_prev, @conflict_notice_next].find(&.hit?(px, py))
       end
 
@@ -184,6 +189,13 @@ module Burl
         record_region("body.conflict_notice", x, y, w, ROW_HEIGHT)
         ty = y + (ROW_HEIGHT - CONFLICT_NOTICE_TEXT_SIZE) // 2
         words = conflict_notice_text
+        # While merging, the words alone, in the conflict blue: the arrows
+        # would move the caret out of the band, which keeps the merge.
+        if line_merge
+          draw_text(Footer.truncate(words, w - 24) { |s| measure_text(s, CONFLICT_NOTICE_TEXT_SIZE) },
+            x + 12, ty, CONFLICT_NOTICE_TEXT_SIZE, Palette.link_dangling)
+          return
+        end
         unless owed
           draw_text(words, x + 12, ty, CONFLICT_NOTICE_TEXT_SIZE, Palette.muted)
           return

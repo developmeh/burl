@@ -145,6 +145,9 @@ module Burl
           recipe_runs_follow_selection!
           sync_recipe_complete! if @mode == Mode::EditBody
           sync_link_picker! if @mode == Mode::EditBody
+          # ...and an open merge, kept when the step moved the caret out of
+          # it, as the frame's own tick does (app_take_both.cr).
+          tick_line_merge!
           # ...and the rich-text spans, which is the last thing a real
           # frame does *after* a keystroke that a script step did not
           # (ticket #62).

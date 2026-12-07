@@ -1,0 +1,10 @@
+# TAKEBOTH (frame tb-4-escaped): Esc during the merge puts mine back and
+# stays in the editor. The conflict is still open: its mark and the
+# strip's count are back, and nothing was written.
+mode EditBody
+write_conflict_card false
+write_conflicts_queued 1
+write_conflicts_marked 1
+write_conflict_notice 1 write conflict in this note
+body_text mine at the desk: the release goes out after the full check is green on the box; and the notes go to the list before the tag is pushed to sr.ht
+region_count body.line_merge 0

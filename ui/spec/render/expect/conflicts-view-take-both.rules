@@ -1,0 +1,8 @@
+# TAKEBOTH (REVIEW 2242 item 5): "Take both" on a Conflicts view card
+# opens the note in the editor with the merge started. Nothing is
+# answered yet.
+mode EditBody
+write_conflicts_queued 1
+write_conflict_notice Merging 2 versions of this line - move out of it to keep it, Esc puts it back
+body_text mine at the desk\ntheirs on the train
+region_count body.line_merge 2

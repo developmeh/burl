@@ -4,7 +4,7 @@
 mode LineConflict
 write_conflicts_queued 1
 write_conflict_card true
-write_conflict_choices Keep mine, Take this
+write_conflict_choices Take both, Keep mine, Take this
 write_conflict_card_row 0 2 versions of this line - choose the one to keep
 write_conflict_card_row 1 was, before both edits: base line
 write_conflict_card_row 2 mine - in the note now

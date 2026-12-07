@@ -5633,6 +5633,8 @@ module Burl
         # `#recompute_layout!`.
         recompute_layout!
         update_after_layout
+        # An open merge is kept once the caret has left it (TAKEBOTH).
+        tick_line_merge!
         # An archived note is read-only (#538), and this is the one place
         # that is enforced for the body.
         #

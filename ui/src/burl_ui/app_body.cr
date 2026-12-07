@@ -2152,6 +2152,12 @@ module Burl
             @body_editor.collapse_to_primary
             return
           end
+          # A merge open from "Take both" (app_take_both.cr): Escape puts
+          # the line back and stays in the editor, the conflict still open.
+          if line_merge
+            put_back_line_merge!
+            return
+          end
           leave_body_editor!
         when Mode::EditGuidance
           if @guidance_editor.cursors.size > 1
@@ -3625,6 +3631,8 @@ module Burl
           draw_body_line_tint(wl, y)
           # A recipe run's mark for this line, its band under the text.
           draw_recipe_run_segment(wl, y)
+          # ...and an open merge's band (TAKEBOTH, app_take_both.cr).
+          draw_line_merge_segment(wl.logical_row, y)
           # ...and the changed-since-you-looked tint, in the gutter only,
           # before the marks it sits behind (app_seen.cr).
           draw_seen_tint(wl, y, seen_tinted)

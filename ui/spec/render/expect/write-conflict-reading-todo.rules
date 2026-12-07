@@ -2,4 +2,4 @@
 mode LineConflict
 write_conflicts_queued 1
 write_conflict_card true
-write_conflict_choices Keep mine, Take this
+write_conflict_choices Take both, Keep mine, Take this
