@@ -42,6 +42,24 @@ private class PersonPairKey
   end
 end
 
+# Claims one machine's root and signs with another's key.
+private class PersonPairImpostor
+  include Burl::Identity::Signs
+
+  getter root : Burl::Identity::Root
+
+  def initialize(@root : Burl::Identity::Root, @signer : PersonPairKey)
+  end
+
+  def fingerprint : String
+    @root.fingerprint
+  end
+
+  def sign(statement : Bytes) : Bytes
+    @signer.sign(statement)
+  end
+end
+
 # lenovo's file, served on loopback with Show a code open, and dana-mbp's
 # own file. Both hold their own roots.
 private def with_person_pair(showing : Bool = true, &)
@@ -83,7 +101,7 @@ private def person_halves(db : Burl::Database) : Int64
 end
 
 # dana-mbp's side up to P4: the code typed, lenovo's root read, the request sent.
-private def person_ask(host : Burl::Serve::Host, gate : Burl::Serve::Gate, dana : PersonPairKey) : Burl::Serve::Client::PersonTicket
+private def person_ask(host : Burl::Serve::Host, gate : Burl::Serve::Gate, dana : Burl::Identity::Signs) : Burl::Serve::Client::PersonTicket
   home = Burl::Serve::Client.person_home(host.base_url, gate.code)
   Burl::Serve::Client.person_request(host.base_url, gate.code, dana, home)
 end
@@ -217,6 +235,22 @@ describe "Serve person pairing (plan 411, PAIR-PERSON)" do
       Burl::Serve::Client.person_answer(host.base_url, ticket, allowed: false)
       host.person_requests.should be_empty
       person_records(home).should be_empty
+    end
+  end
+
+  it "refuses a proof made for another burl, or signed by another key, and holds no request" do
+    with_person_pair do |host, gate, home, theirs, _lenovo, dana|
+      elsewhere = PersonPairKey.new("lenovo").root
+      ex = expect_raises(Burl::Serve::Client::Refused) do
+        Burl::Serve::Client.person_request(host.base_url, gate.code, dana, elsewhere)
+      end
+      ex.status.should eq(400)
+      impostor = PersonPairImpostor.new(dana.root, PersonPairKey.new("mallory"))
+      ex = expect_raises(Burl::Serve::Client::Refused) { person_ask(host, gate, impostor) }
+      ex.status.should eq(400)
+      host.person_requests.should be_empty
+      person_records(home).should be_empty
+      person_records(theirs).should be_empty
     end
   end
 
