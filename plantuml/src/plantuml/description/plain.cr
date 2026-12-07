@@ -313,3 +313,44 @@ module PlantUML::Description
     end
   end
 end
+
+module PlantUML::Description
+  module Draw
+    # A card (12 S46; `USymbolCard`): a rect with corners of 2.5, filled
+    # #F1F1F1 and stroked #181818 at 0.5, then its name.
+    private def self.card(items : Array(Render::DL::Prim), image : EntityImage, x : Float64, y : Float64) : Nil
+      paint = Render::DL::Paint.new(fill: "#F1F1F1", stroke: Render::DL::Stroke.new("#181818", Style::BORDER))
+      items << Render::DL::Rect.new(x, y, image.width, image.height, paint, FILE_CORNER, FILE_CORNER)
+      image.draw_text(items, x, y, COMPONENT_PAINT)
+    end
+
+    # The tab's top corner, its slope's run, and how far it reaches past
+    # the name, each side of it (12 S46).
+    PACKAGE_TAB_CORNER = 3.75
+    PACKAGE_TAB_SLOPE  =  7.0
+    PACKAGE_TAB_ROOM   =  6.0
+    PACKAGE_NAME_IN    =  4.0
+    PACKAGE_STROKE     =  1.5
+
+    # A package's folder on dot's cluster box (12 S46): its outline, the
+    # line under its tab, then its name, bold, 4 in.
+    private def self.package(items : Array(Render::DL::Prim), pl : Plan, k : Int32, x : Float64, y : Float64, w : Float64, h : Float64) : Nil
+      title = pl.titles[k]
+      t = title.block + PACKAGE_TAB_ROOM
+      th = title.text_height + PACKAGE_TAB_ROOM
+      c, r = FILE_CORNER, PACKAGE_TAB_CORNER
+      arc = ->(rad : Float64, ex : Float64, ey : Float64) { Render::DL::Segment.new('A', [rad, rad, 0.0, 0.0, 1.0, ex, ey]) }
+      line = ->(ex : Float64, ey : Float64) { Render::DL::Segment.new('L', [ex, ey]) }
+      outline = [
+        Render::DL::Segment.new('M', [x + c, y]), line.call(x + t - c, y), arc.call(r, x + t, y + c),
+        line.call(x + t + PACKAGE_TAB_SLOPE, y + th), line.call(x + w - c, y + th), arc.call(c, x + w, y + th + c),
+        line.call(x + w, y + h - c), arc.call(c, x + w - c, y + h), line.call(x + c, y + h), arc.call(c, x, y + h - c),
+        line.call(x, y + c), arc.call(c, x + c, y),
+      ]
+      stroke = Render::DL::Stroke.new("#000000", PACKAGE_STROKE)
+      items << Render::DL::Path.new(outline, Render::DL::Paint.new(fill: "none", stroke: stroke))
+      items << Render::DL::Line.new(x, y + th, x + t + PACKAGE_TAB_SLOPE, y + th, Render::DL::Paint.new(stroke: stroke))
+      title.left_runs(x + PACKAGE_NAME_IN, y).each { |tr| Render::Draw.text(items, tr, fill: "#000000") }
+    end
+  end
+end

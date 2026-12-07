@@ -1,0 +1,5 @@
+@startuml
+card a
+card "two\nlines" as b
+a --> b
+@enduml

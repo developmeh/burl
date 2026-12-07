@@ -1,0 +1,7 @@
+@startuml
+package P {
+  card a
+}
+[c]
+c --> a
+@enduml

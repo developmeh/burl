@@ -1,0 +1,9 @@
+@startuml
+package "Long Package Name" {
+  package Q {
+    card a
+  }
+}
+card b
+b --> a
+@enduml

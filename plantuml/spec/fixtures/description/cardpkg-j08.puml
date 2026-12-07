@@ -1,0 +1,4 @@
+@startuml
+card a
+card b
+@enduml

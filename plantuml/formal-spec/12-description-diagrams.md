@@ -161,12 +161,17 @@ and `USymbolInterface` read at a00eddaf). `() X`, `() "L" as a` and
 other end is a component or a node (`A --> bar`). The hand-off (G1)
 takes a source whose first catch-all is an interface line when another
 catch-all is a plain element's line: a `component`, `node` or `file`
-line, a `[L]`, or a link from a `[L]` (since P2e: component-diagram-13
-and -15, and probes h01 to h03, whose only other lines are such links).
+line, a `card` line (S46), a `[L]`, or a link from a `[L]`
+(since P2e: component-diagram-13 and -15, and probes h01 to h03, whose
+only other lines are such links).
 A source of interfaces alone is a CLASS diagram to the jar (i8), the
 class path's (14 S28). A direction line first (`left to right
 direction`, T15) hands over on the same terms as a rectangle after it
 (h04).
+A `package` line first hands over on the same terms as an interface line
+(S46): a class diagram has packages too, and C4's c4m_code, CLASS to the
+jar, opens with a direction and goes on with packages and no plain
+element.
 ## Semantics
 
 **S1. Entities and links.** Each element is an entity, in source order.
@@ -1182,6 +1187,31 @@ Refused by name, unmeasured: a node body with no member, a `file` with
 a body, a stereotype or a colour, a file named alias-first (`file f1 as
 "File 1"`), and a node body under
 `componentStyle rectangle` or the component skinparams (S36, S44).
+
+**S46. `card` and `package`** (plan 2290 P3a, measured 2026-12-07 on
+1.2026.10: deployment-diagram-49 and -51, and probes j01 to j08).
+- **`card X`** (`card "L" as a` too) is the jar's `USymbolCard`: its
+  name, 14 pt, left-aligned as a component's (S32), with margins of 10
+  left and right and 3 above and below, goes to dot as a fixed-size rect
+  of the box's size, and is drawn as a rect with corners of 2.5, filled
+  #F1F1F1 and stroked #181818 at 0.5, then its name.
+- **`package P {`** with members is a dot cluster written as a composite
+  component's is (S35): its title table is its bold name's width, 14
+  high. It is drawn as the jar's folder on dot's cluster box, a path
+  stroked #000 at 1.5 and unfilled: from (2.5, 0) to the tab's end
+  (t - 2.5, 0), where t is the name's width plus 6, round a corner of
+  3.75 to (t, 2.5), down the tab's slope to (t + 7, h_t), where h_t is
+  the name's line height plus 6, across to (w - 2.5, h_t), round a
+  corner of 2.5 to (w, h_t + 2.5), down to (w, h - 2.5), and round the
+  other three corners of 2.5 back to the start; then the line under the
+  tab, from (0, h_t) to (t + 7, h_t), as stroked; then the name, bold,
+  4 in, its baseline 2 below the top plus its ascent. Packages nest.
+
+Refused by name, unmeasured: a package with no member, a package name
+of more than one line, a card named by a quoted label alone (`card
+"L"`), a port in a package, a card or package with a
+stereotype or a colour, and a package under `componentStyle rectangle`
+or the component skinparams (S36, S44).
 
 ## Oracle transcripts
 
