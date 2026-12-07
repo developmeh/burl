@@ -198,7 +198,7 @@ describe "Burl::Migrate v40 (plan 411, REVIEW 2187)" do
         carried = [here, "there", v40_hash(2), 0_i64, "w-there"] of DB::Any
         columns = %w[arrival line_stable_id content_hash seq write_id]
         rows["line_attributions"] = {columns, [carried]}
-        Burl::WriteTransaction.open(db.db) { |conn| Burl::Import.union_identity!(conn, rows) }
+        Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity::Rows.union!(conn, rows) }
         v40_arrivals(db.db).map(&.[1]).should eq(%w[here there])
         db.db.scalar("SELECT arrival FROM line_attributions WHERE line_stable_id = 'there'").as(Int64).should be > here
       ensure

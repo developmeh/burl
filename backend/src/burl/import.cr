@@ -1,6 +1,7 @@
 require "db"
 require "uuid"
 require "./database"
+require "./drains"
 require "./conflict_answers"
 require "./private_temp"
 require "./merkle"
@@ -716,7 +717,7 @@ module Burl
       # one shape for the planner to merge.
       annotations : Hash(String, Array(Annotations::Annotation)) = Hash(String, Array(Annotations::Annotation)).new,
       # Plan 411 ID1-SCHEMA: theirs' rows in v32's identity tables, which
-      # `.union_identity!` adds to home's.
+      # `Identity::Rows.union!` adds to home's.
       identity : IdentityRows = IdentityRows.new,
       # ADR-0055: theirs' attachments, keyed by note stable id.
       attachments : Hash(String, Array(AttachmentRow)) = Hash(String, Array(AttachmentRow)).new,
@@ -776,7 +777,7 @@ module Burl
     alias HalfRows = {Array(String), Array(Array(DB::Any))}
 
     # Each identity table's column names, with theirs' rows in that order.
-    alias IdentityRows = Hash(String, {Array(String), Array(Array(DB::Any))})
+    alias IdentityRows = Identity::Rows::Tables
 
     # The scalar note fields the tree pass merges per field. `body` is
     # deliberately absent — bodies merge as blocks — and the vocabulary
@@ -973,6 +974,10 @@ module Burl
       end
     end
 
+    # A discovered source's consumed record, `import:<id>:consumed`, as
+    # SQLite's `LIKE 'import:%:consumed'` matched it: ASCII case folded.
+    CONSUMED_RECORD = /\Aimport:.*:consumed\z/im
+
     # The drain itself, once `prepared` holds theirs and the base: from a
     # copy file (`.apply!`, with the copy open as its own `Database` for
     # the window) or from objects already ingested (`.apply_objects!`, with
@@ -998,10 +1003,10 @@ module Burl
         # result counts it and is not `nothing_to_do`, which the host
         # reads as "no need to save".
         runs = 0
-        if db.db.using_connection { |conn| identity_missing?(conn, source.identity) }
+        if db.db.using_connection { |conn| Identity::Rows.missing?(conn, source.identity) }
           WriteTransaction.open(db.db) do |conn|
             runs = runs_missing(conn, source.identity)
-            union_identity!(conn, source.identity)
+            Identity::Rows.union!(conn, source.identity)
           end
         end
         # A "keep mine" answered on a copy changes no line, so a copy
@@ -1070,10 +1075,7 @@ module Burl
 
           home_live = store.root_hash
           store.retain!("import #{import_id}", home_live)
-          conn.exec(<<-SQL, import_id, source.copy_id, Merkle.bin(base), Merkle.bin(source.theirs_root), Merkle.bin(home_live))
-          INSERT INTO imports (import_id, source_kind, copy_id, fork_root, theirs_root, pre_import_root, carried_attachments)
-          VALUES (:import_id, 'copy', :copy_id, :fork_root, :theirs_root, :pre_import_root, 1)
-          SQL
+          Drains.start!(conn, import_id, source.copy_id, base, source.theirs_root, home_live, carries_attachments: true)
 
           pass = plan(conn, store, source, base, home_live, device, import_id)
           # The preview's snapshots, at the preview's points (#450):
@@ -1099,14 +1101,8 @@ module Burl
           block_count = block_change_count(described_blocks)
           attachment_count = pass.attachment_count
           attachment_bytes = pass.attachment_bytes
-          unless pass.skipped.empty?
-            conn.exec "UPDATE imports SET skipped_attachments = :skipped WHERE import_id = :id",
-              pass.skipped.to_json, import_id
-          end
-          settled.each do |old, keys|
-            conn.exec "UPDATE imports SET skipped_attachments = :skipped WHERE import_id = :id",
-              keys.to_json, old
-          end
+          Drains.record_skips!(conn, import_id, pass.skipped) unless pass.skipped.empty?
+          settled.each { |old, keys| Drains.record_skips!(conn, old, keys) }
           conflicts = pass.conflicts
           declined = pass.declined_reorders
           carried_settings = pass.settings_carried
@@ -1125,16 +1121,10 @@ module Burl
           rebind_renamed_referrers!(conn, titles_before)
 
           merged_root = store.rebuild!
-          # `state` by `Migrate.to_v31`'s rule (ADR-0054; Paul, REVIEW 1070
-          # Q2): open while a row this drain queued is unanswered. Nothing
-          # closes it yet when the last row is answered; MR-HOLD does.
-          conn.exec(<<-SQL, Merkle.bin(merged_root), import_id)
-          UPDATE imports SET merged_root = :merged_root, finished_at = #{NOW_SQL},
-                 state = CASE WHEN EXISTS (SELECT 1 FROM merge_conflicts m
-                                            WHERE m.import_id = imports.import_id AND m.resolved_at IS NULL)
-                              THEN 'open' ELSE 'accepted' END
-          WHERE import_id = :import_id
-          SQL
+          # `state` is open while a row this drain queued is unanswered.
+          # Nothing closes it yet when the last row is answered; MR-HOLD
+          # does.
+          Drains.finish!(conn, import_id, merged_root, open: Conflicts.unresolved_for?(conn, import_id))
 
           # The pin advance — to theirs' drained root, never the merged
           # root; the module comment carries the argument. A conflicted
@@ -1230,12 +1220,10 @@ module Burl
             # statement that deletes the row it just wrote would be a
             # very quiet bug.
             store.pin!("import:#{import_id}:consumed", source.theirs_root)
-            conn.exec(<<-SQL, Merkle.bin(base), "import:#{import_id}:consumed")
-            DELETE FROM merkle_roots
-            WHERE name LIKE 'import:%:consumed'
-              AND hash = :base
-              AND name <> :self
-            SQL
+            store.root_names_for(base).each do |name|
+              next unless name.matches?(CONSUMED_RECORD) && name != "import:#{import_id}:consumed"
+              store.unpin!(name)
+            end
           end
           unless conflicts.empty?
             store.pin!("import:#{import_id}:base", base)
@@ -1246,11 +1234,7 @@ module Burl
             # home's record of being somebody else's copy (#219). An
             # unscoped update here is what let one sibling drain stamp a
             # copy's own row consumed and sever it from its publisher.
-            conn.exec(<<-SQL, Merkle.bin(source.theirs_root), copy_id)
-            UPDATE published_copies
-            SET consumed_at = #{NOW_SQL}, consumed_root = :consumed_root
-            WHERE copy_id = :copy_id AND is_copy = 0
-            SQL
+            Copies.consume!(conn, copy_id, source.theirs_root, is_copy: false)
           end
           # Links last, titles all in place first: the ordering ADR-0016
           # §6 requires of any merge-shaped write, and the same
@@ -1504,10 +1488,7 @@ module Burl
           # around the pass — the retained history root, the pin
           # advance, the rebuild, the consumed records — is left out,
           # because none of it changes what the pass does.
-          conn.exec(<<-SQL, import_id, source.copy_id, Merkle.bin(prepared.base), Merkle.bin(source.theirs_root), Merkle.bin(home_live))
-          INSERT INTO imports (import_id, source_kind, copy_id, fork_root, theirs_root, pre_import_root)
-          VALUES (:import_id, 'copy', :copy_id, :fork_root, :theirs_root, :pre_import_root)
-          SQL
+          Drains.start!(conn, import_id, source.copy_id, prepared.base, source.theirs_root, home_live, carries_attachments: false)
           pass.apply!
           conn.exec "COMMIT"
         rescue ex
@@ -1765,12 +1746,8 @@ module Burl
       # anyway because the two queries are asked for different reasons
       # (that one chooses a lineage, this one reads the base out of it)
       # and a gate that only holds because of its caller is not a gate.
-      db.db.query_one?(<<-SQL, copy_id) do |rs|
-        SELECT fork_root, consumed_root FROM published_copies
-        WHERE copy_id = :copy_id AND is_copy = 0
-        SQL
-        home_fork_root = Merkle.hex(rs.read(Bytes))
-        consumed_root = Merkle.hex?(rs.read(Bytes?))
+      if row = Copies.lineage(db.db, copy_id)
+        home_fork_root, consumed_root = row
       end
       unless home_fork_root
         raise NoCommonRoot.new(
@@ -1802,7 +1779,7 @@ module Burl
     # reachable since the publish, so a miss means a damaged store, never
     # a gate to skip.
     private def self.require_base!(conn : DB::Connection, base : String) : Nil
-      unless conn.query_one?("SELECT 1 FROM objects WHERE hash = :hash", Merkle.bin(base), as: Int64)
+      unless Merkle.new(conn).holds?(Merkle.bin(base))
         raise Refused.new("the base #{base[0, 12]}... is not in this store -- no common root to merge from")
       end
     end
@@ -1854,9 +1831,7 @@ module Burl
       if named = store.root_hash_named("fork-written:#{copy_id}")
         return named
       end
-      root = db.query_one?("SELECT fork_root FROM published_copies WHERE copy_id = :c AND is_copy = 0",
-        copy_id, as: Bytes) || return nil
-      hex = Merkle.hex(root)
+      hex = Copies.published_root(db, copy_id) || return nil
       store.object(hex) ? hex : nil
     end
 
@@ -1878,8 +1853,7 @@ module Burl
     # linked and no guidance -- is not recognised, and drains as on master.
     private def self.fork_shape(store : Merkle, db : DB::Connection | DB::Database, source : Source,
                                 base : String, pins : Hash(String, String)) : ForkShape
-      at_home = Set(String).new
-      db.query("SELECT stable_id FROM notes") { |rs| rs.each { at_home << rs.read(String) } }
+      at_home = Notes.all_stable_ids(db).to_set
       original = original_tree(store, db, source.copy_id)
       forked = pins["fork_of"]? || pins["guidance_from_home"]?
       folder = nil.as(String?)
@@ -1948,10 +1922,7 @@ module Burl
       store = home.merkle
       shape = fork_shape(store, home.db, source, base, theirs_pins(store, source.theirs_root))
       sid = shape.forked || return nil
-      at_home = {} of String => String
-      home.db.query("SELECT stable_id, title FROM notes WHERE #{Notes::NOT_A_VIEW} AND archived = 0 AND deleted = 0") do |rs|
-        rs.each { at_home[rs.read(String)] = rs.read(String) }
-      end
+      at_home = Notes.live_titles(home.db)
       carried = tree_sids(store, base).count { |each| at_home.has_key?(each) }
       title = at_home[sid]? || source.notes[sid]?.try(&.title) || return nil
       ForkSummary.new(title, carried, at_home.size - carried, shape.unidentified)
@@ -2059,7 +2030,7 @@ module Burl
     private def self.rename_before(conn : DB::Connection, pass : Pass) : RenameBefore
       titles = {} of String => String
       pass.retitled.each do |sid|
-        conn.query_one?("SELECT title FROM notes WHERE stable_id = :sid", sid, as: String).try { |t| titles[sid] = t }
+        Notes.title_by_stable_id(conn, sid).try { |t| titles[sid] = t }
       end
       RenameBefore.new(titles, Notes.new(conn).rename_referrers(titles.values))
     end
@@ -2153,20 +2124,12 @@ module Burl
     # that is a change somebody previewing a drain should be told about.
     private def self.note_snapshot(conn : DB::Connection) : Hash(String, NoteState)
       snapshot = {} of String => NoteState
-      conn.query(<<-SQL) do |rs|
-        SELECT n.stable_id, p.stable_id, n.sort_key, n.title, n.format,
-               n.extension, n.icon, n.rich_spans
-        FROM notes n LEFT JOIN notes p ON p.id = n.parent_id
-        ORDER BY n.id
-        SQL
-        rs.each do
-          state = NoteState.new(
-            stable_id: rs.read(String), parent_stable_id: rs.read(String?),
-            sort_key: rs.read(String), title: rs.read(String),
-            format: rs.read(String), extension: rs.read(String?),
-            icon: rs.read(String?), rich_spans: rs.read(String?))
-          snapshot[state.stable_id] = state
-        end
+      Notes.placements(conn).each do |(sid, parent, sort_key, title, format, extension, icon, spans)|
+        snapshot[sid] = NoteState.new(
+          stable_id: sid, parent_stable_id: parent,
+          sort_key: sort_key, title: title,
+          format: format, extension: extension,
+          icon: icon, rich_spans: spans)
       end
       snapshot
     end
@@ -2178,18 +2141,7 @@ module Burl
                                     note_sids : Array(String)) : Hash(String, Array(BlockRow))
       snapshot = {} of String => Array(BlockRow)
       note_sids.each do |sid|
-        rows = [] of BlockRow
-        conn.query(<<-SQL, sid) do |rs|
-          SELECT b.stable_id, b.ordinal, b.text, b.rich_spans
-          FROM blocks b JOIN notes n ON n.id = b.note_id
-          WHERE n.stable_id = :sid ORDER BY b.ordinal
-          SQL
-          rs.each do
-            rows << BlockRow.new(rs.read(String), rs.read(String),
-              rs.read(String), rs.read(String?))
-          end
-        end
-        snapshot[sid] = rows
+        snapshot[sid] = Blocks.merge_lines_of(conn, sid).map { |(s, o, t, r)| BlockRow.new(s, o, t, r) }
       end
       snapshot
     end
@@ -2554,14 +2506,11 @@ module Burl
         # Read through typeof: a crafted file's table can hold a BLOB or a
         # number where an ordinal belongs, which a typed read raised on as a
         # 500 (the fourth break pass on 6f31e75bf, NIT 4).
-        conn.query("SELECT n.stable_id, typeof(b.ordinal), CAST(b.ordinal AS TEXT) FROM #{schema}.#{table} b JOIN #{schema}.notes n ON n.id = b.note_id") do |rs|
-          rs.each do
-            sid, kind, text = rs.read(String), rs.read(String), rs.read(String?)
-            unless kind == "text" && text # rule:ordinaltext
-              raise Refused.new("the source's note #{sid} has an ordinal of type #{kind}, which SortKey never writes, so nothing was drained")
-            end
-            keys[sid] << text
+        Blocks.each_ordinal(conn, schema, table) do |sid, kind, text|
+          unless kind == "text" && text # rule:ordinaltext
+            raise Refused.new("the source's note #{sid} has an ordinal of type #{kind}, which SortKey never writes, so nothing was drained")
           end
+          keys[sid] << text
         end
         keys.each do |sid, ordinals|
           problem = ordinal_problem(ordinals) || next
@@ -2581,15 +2530,11 @@ module Burl
     # as the ordinals are, for a column holding a BLOB or a number.
     private def self.refuse_bad_note_keys!(conn : DB::Connection, schema : String) : Nil
       groups = Hash(String?, Array(String)).new { |h, k| h[k] = [] of String }
-      conn.query("SELECT p.stable_id, n.stable_id, typeof(n.sort_key), CAST(n.sort_key AS TEXT) " \
-                 "FROM #{schema}.notes n LEFT JOIN #{schema}.notes p ON p.id = n.parent_id") do |rs|
-        rs.each do
-          parent, sid, kind, text = rs.read(String?), rs.read(String), rs.read(String), rs.read(String?)
-          unless kind == "text" && text # rule:notekeytext
-            raise Refused.new("the source's note #{sid} has a sort key of type #{kind}, which SortKey never writes, so nothing was drained")
-          end
-          groups[parent] << text
+      Notes.each_sort_key(conn, schema) do |parent, sid, kind, text|
+        unless kind == "text" && text # rule:notekeytext
+          raise Refused.new("the source's note #{sid} has a sort key of type #{kind}, which SortKey never writes, so nothing was drained")
         end
+        groups[parent] << text
       end
       refuse_bad_key_groups!(groups)
     end
@@ -2609,34 +2554,18 @@ module Burl
     # identity tables come from `home`.
     private def self.source_rows(conn : DB::Connection, claims : Claims, schema : String, home : DB::Connection) : Source
       notes = {} of String => TheirNote
-      conn.query(<<-SQL) do |rs|
-        SELECT n.stable_id, p.stable_id, n.sort_key, n.title, n.format,
-               n.extension, n.icon, n.rich_spans, n.archived, n.deleted
-        FROM #{schema}.notes n LEFT JOIN #{schema}.notes p ON p.id = n.parent_id
-        SQL
-        rs.each do
-          note = TheirNote.new(
-            stable_id: rs.read(String), parent_stable_id: rs.read(String?),
-            sort_key: rs.read(String), title: rs.read(String),
-            format: rs.read(String), extension: rs.read(String?),
-            icon: rs.read(String?), rich_spans: rs.read(String?),
-            archived: rs.read(Int64) != 0, deleted: rs.read(Int64) != 0)
-          notes[note.stable_id] = note
-        end
+      Notes.source_notes(conn, schema).each do |(sid, parent, sort_key, title, format, extension, icon, spans, archived, deleted)|
+        notes[sid] = TheirNote.new(
+          stable_id: sid, parent_stable_id: parent,
+          sort_key: sort_key, title: title,
+          format: format, extension: extension,
+          icon: icon, rich_spans: spans,
+          archived: archived, deleted: deleted)
       end
 
       blocks = Hash(String, Array(TheirBlock)).new { |h, k| h[k] = [] of TheirBlock }
-      conn.query(<<-SQL) do |rs|
-        SELECT n.stable_id, b.stable_id, b.ordinal, b.text, b.rich_spans
-        FROM #{schema}.blocks b JOIN #{schema}.notes n ON n.id = b.note_id
-        ORDER BY b.note_id, b.ordinal
-        SQL
-        rs.each do
-          note_sid = rs.read(String)
-          blocks[note_sid] << TheirBlock.new(
-            stable_id: rs.read(String), ordinal: rs.read(String),
-            text: rs.read(String), rich_spans: rs.read(String?))
-        end
+      Blocks.source_lines(conn, schema).each do |(note_sid, sid, ordinal, text, spans)|
+        blocks[note_sid] << TheirBlock.new(stable_id: sid, ordinal: ordinal, text: text, rich_spans: spans)
       end
 
       # #525. The blocks query directly above, against the
@@ -2660,17 +2589,8 @@ module Burl
       # nothing had happened. Every other failure now refuses the drain.
       guidance = Hash(String, Array(TheirBlock)).new { |h, k| h[k] = [] of TheirBlock }
       if conn.query_one?("SELECT 1 FROM #{schema}.sqlite_master WHERE type = 'table' AND name = 'guidance_blocks'", as: Int32)
-        conn.query(<<-SQL) do |rs|
-          SELECT n.stable_id, g.stable_id, g.ordinal, g.text, g.rich_spans
-          FROM #{schema}.guidance_blocks g JOIN #{schema}.notes n ON n.id = g.note_id
-          ORDER BY g.note_id, g.ordinal
-          SQL
-          rs.each do
-            note_sid = rs.read(String)
-            guidance[note_sid] << TheirBlock.new(
-              stable_id: rs.read(String), ordinal: rs.read(String),
-              text: rs.read(String), rich_spans: rs.read(String?))
-          end
+        Guidance.source_lines(conn, schema).each do |(note_sid, sid, ordinal, text, spans)|
+          guidance[note_sid] << TheirBlock.new(stable_id: sid, ordinal: ordinal, text: text, rich_spans: spans)
         end
       end
 
@@ -2682,9 +2602,7 @@ module Burl
       # away as if the copy had none (ADR-0052's 2026-10-07 amendment).
       annotations = Hash(String, Array(Annotations::Annotation)).new { |h, k| h[k] = [] of Annotations::Annotation }
       if conn.query_one?("SELECT 1 FROM #{schema}.sqlite_master WHERE type = 'table' AND name = 'annotations'", as: Int32)
-        conn.query("SELECT #{Annotations::COLUMNS} FROM #{schema}.annotations") do |rs|
-          rs.each { row = Annotations.read_row(rs); annotations[row.note_stable_id] << row }
-        end
+        Annotations.rows_on(conn, schema).each { |row| annotations[row.note_stable_id] << row }
       end
 
       Source.new(claims.copy_id, claims.claimed, claims.theirs_root, claims.pin, notes, blocks,
@@ -2693,15 +2611,15 @@ module Burl
         skips: Import.recorded_skips(conn, schema, "", theirs: true),
         drains: Import.unsettled_old_drains(conn, schema, ""),
         answers: WriteConflicts.answers(conn, schema),
-        shaders: DecorDrain.shaders_on(conn, schema),
-        bindings: DecorDrain.bindings_on(conn, schema))
+        shaders: Shaders.rows_on(conn, schema),
+        bindings: Bindings.rows_on(conn, schema))
     end
 
     # Refuses a source whose identity tables were made under any DDL but
     # this build's (plan 411, ID1-SCHEMA-GUARD). `Migrate#to_v32` creates
     # a table only when it is absent, so a table the source already has
     # keeps whatever DDL made it. A weaker one can hold rows home's CHECKs
-    # refuse: the union skips them, `.identity_missing?` counts them
+    # refuse: the union skips them, `Identity::Rows.missing?` counts them
     # missing, and every later drain opens a write window for nothing. An
     # older one lacks columns home reads, and the drain fails on "no such
     # column" (burl-support's Z2 and L1).
@@ -2777,47 +2695,13 @@ module Burl
       rows = IdentityRows.new
       Migrate::IDENTITY_DDL.each_key do |table|
         next unless conn.query_one?("SELECT 1 FROM #{schema}.sqlite_master WHERE type = 'table' AND name = ?", table, as: Int32)
-        columns = Migrate.carried_columns(home, table)
-        found = [] of Array(DB::Any)
         # In the order the rows arrived there, so they arrive here in it and
         # the reader can tell which came last (`Attribution.line_author`).
         # A bare scan is rowid order today; this keeps it so if a plan ever
         # reads the key's covering index instead, as a fork's `WHERE` does.
-        conn.query("SELECT #{columns.join(", ")} FROM #{schema}.#{table} ORDER BY rowid") do |rs|
-          rs.each { found << columns.map { rs.read.as(DB::Any) } }
-        end
-        rows[table] = {columns, found}
+        rows[table] = Identity::Rows.read(conn, table, columns: Migrate.carried_columns(home, table), schema: schema)
       end
       rows
-    end
-
-    # Adds the identity rows home lacks. `INSERT OR IGNORE` against each
-    # table's key, which is the whole statement (schema.sql), so a row
-    # both files hold stays one row, and a row that differs from home's in
-    # anything but its timestamp lands beside it. Nothing is verified
-    # here: a reader checks a signature when it uses the row. Returns how
-    # many landed.
-    #
-    # A column local to the file it came from (`Migrate::LOCAL_COLUMNS`) is
-    # dropped, whoever read the rows: this file gives `arrival` its own
-    # number, in the order the rows land.
-    def self.union_identity!(conn : DB::Connection, rows : IdentityRows) : Int64
-      added = 0_i64
-      rows.each do |table, (columns, found)|
-        local = Migrate::LOCAL_COLUMNS[table]? || [] of String
-        kept = columns.each_index.reject { |i| local.includes?(columns[i]) }.to_a
-        sql = "INSERT OR IGNORE INTO #{table} (#{kept.map { |i| columns[i] }.join(", ")}) " \
-              "VALUES (#{Array.new(kept.size, "?").join(", ")})"
-        found.each { |row| added += conn.exec(sql, args: kept.map { |i| row[i] }).rows_affected }
-      end
-      added
-    end
-
-    # Whether home lacks any of `rows`, asked before a write window is
-    # opened for them. A row is held when one matches it in every column
-    # but the timestamp, which is each table's key.
-    def self.identity_missing?(conn : DB::Connection, rows : IdentityRows) : Bool
-      !identity_missing_rows(conn, rows).empty?
     end
 
     # What theirs' decoration does at home (plan 1857 FORKDECOR,
@@ -2826,10 +2710,10 @@ module Burl
     # with (its `decor_base`), else none.
     def self.decoration_plan(conn : DB::Connection, source : Source) : DecorDrain::Plan
       consumed = source.copy_id.try do |id|
-        conn.query_one?("SELECT value FROM main.file_settings WHERE key = ?", FileSettings.decor_base_key(id), as: String)
+        FileSettings.value_on(conn, FileSettings.decor_base_key(id))
       end
       base = DecorDrain::Base.parse(consumed || source.settings["decor_base"]?.try(&.value))
-      DecorDrain.plan(base, DecorDrain.shaders_on(conn), source.shaders, DecorDrain.bindings_on(conn), source.bindings)
+      DecorDrain.plan(base, Shaders.rows_on(conn), source.shaders, Bindings.rows_on(conn), source.bindings)
     end
 
     # Applies `plan` on `conn`, then records the fork's decoration as home
@@ -2840,59 +2724,21 @@ module Burl
       return if plan.rows.empty?
       plan.writes.each do |write|
         case write.kind
-        when :set_source
-          conn.exec("UPDATE main.shaders SET source = ? WHERE name = ?", write.value, write.key)
-        when :create
-          conn.exec("INSERT INTO main.shaders (name, source, created_at, updated_at) VALUES (?, ?, ?, ?)",
-            write.key, write.value, write.created_at, write.updated_at)
-        when :delete_shader
-          conn.exec("DELETE FROM main.shaders WHERE name = ?", write.key)
-        when :bind
-          conn.exec(<<-SQL, write.key, write.value, write.created_at, write.updated_at)
-            INSERT INTO main.bindings (region, shader, created_at, updated_at) VALUES (?, ?, ?, ?)
-            ON CONFLICT(region) DO UPDATE SET shader = excluded.shader
-            SQL
-        when :unbind
-          conn.exec("DELETE FROM main.bindings WHERE region = ?", write.key)
+        when :set_source    then Shaders.set_source_on!(conn, write.key, write.value)
+        when :create        then Shaders.insert_on!(conn, write.key, write.value, write.created_at, write.updated_at)
+        when :delete_shader then Shaders.delete_on!(conn, write.key)
+        when :bind          then Bindings.bind_on!(conn, write.key, write.value, write.created_at, write.updated_at)
+        when :unbind        then Bindings.unbind_on!(conn, write.key)
         end
       end
       if id = source.copy_id
-        conn.exec(<<-SQL, FileSettings.decor_base_key(id), DecorDrain.base_json(source.shaders, source.bindings), device)
-          INSERT INTO main.file_settings (key, value, device) VALUES (?, ?, ?)
-          ON CONFLICT(key) DO UPDATE
-            SET value = excluded.value, device = excluded.device,
-                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-          SQL
+        FileSettings.put_on!(conn, FileSettings.decor_base_key(id), DecorDrain.base_json(source.shaders, source.bindings), device)
       end
     end
 
     # How many `recipe_runs` rows of `rows` home lacks (plan 430 slice 6).
     def self.runs_missing(conn : DB::Connection, rows : IdentityRows) : Int32
-      identity_missing_rows(conn, rows)["recipe_runs"]?.try { |(_, found)| found.size } || 0
-    end
-
-    # `rows` less the ones home holds, per table, in the order given, and
-    # no entry for a table with none missing. The one definition of "home
-    # lacks it": `.identity_missing?` asks it before a write window opens,
-    # and the pass asks it before the union, so what the preview names is
-    # what lands.
-    def self.identity_missing_rows(conn : DB::Connection, rows : IdentityRows,
-                                   keys : Hash(String, Array(String)) = Migrate::IDENTITY_KEYS) : IdentityRows
-      missing = IdentityRows.new
-      rows.each do |table, (columns, found)|
-        # A table that names its key is asked by that key alone (so a
-        # `detail` or a clock that differs is the same row); every other
-        # table by all its columns but the time ones, as before.
-        keyed = if named = keys[table]?
-                  named.map { |c| columns.index(c) || raise "#{table} has no key column #{c}" }
-                else
-                  columns.each_index.reject { |i| columns[i].in?("at", "created_at") }.to_a
-                end
-        sql = "SELECT 1 FROM #{table} WHERE #{keyed.map { |i| "#{columns[i]} IS ?" }.join(" AND ")}"
-        lacking = found.select { |row| conn.query_one?(sql, args: keyed.map { |i| row[i] }, as: Int64).nil? }
-        missing[table] = {columns, lacking} unless lacking.empty?
-      end
-      missing
+      Identity::Rows.missing(conn, rows)["recipe_runs"]?.try { |(_, found)| found.size } || 0
     end
 
     # The preview's row for each of `halves` (cross_signatures rows as
@@ -2905,11 +2751,8 @@ module Burl
       signer = columns.index!("signer_fingerprint")
       signed = columns.index!("signed_fingerprint")
       found.map do |row|
-        name = conn.query_one?("SELECT name FROM identity_keys WHERE fingerprint = ? AND kind = 'root' ORDER BY name LIMIT 1",
-          row[signer].as(String), as: String)
-        completes = !conn.query_one?(
-          "SELECT 1 FROM cross_signatures WHERE signer_fingerprint = ? AND signed_fingerprint = ? LIMIT 1",
-          row[signed].as(String), row[signer].as(String), as: Int64).nil?
+        name = Identity::Link.root_name_held(conn, row[signer].as(String))
+        completes = Identity::Link.half_held?(conn, row[signed].as(String), row[signer].as(String))
         IdentityLink.new(Identity::Link.display_name(name || ""), completes)
       end
     end
@@ -3031,10 +2874,7 @@ module Burl
     # when `consumed_root` is still null. The two must agree, and the
     # `COALESCE` here is written to be read next to that one.
     private def self.recorded_base(conn : DB::Connection, copy_id : String) : String?
-      Merkle.hex?(conn.query_one?(<<-SQL, copy_id, as: Bytes?))
-        SELECT COALESCE(consumed_root, fork_root) FROM main.published_copies
-        WHERE copy_id = :copy_id AND is_copy = 0
-        SQL
+      Copies.recorded_base(conn, copy_id)
     end
 
     # The base for a source burl never stamped: the newest tree this
@@ -3160,7 +3000,7 @@ module Burl
       store = Merkle.new(conn)
       # By hash, not by `named_trees`' name: it keeps one root per tree,
       # and a tree a real row names too stays shared.
-      home_with_rowid = named_rows(conn, "main").reject { |row| row[0].starts_with?(SyncExchange::UP_PIN_PREFIX) } # rule:uppinbase
+      home_with_rowid = store.named_rows.reject { |row| row[0].starts_with?(SyncExchange::UP_PIN_PREFIX) } # rule:uppinbase
       kept = home_with_rowid.map(&.[1]).to_set
       shared = store.named_trees.map(&.hash).select { |hash| named.includes?(hash) && kept.includes?(hash) }
       home_rows = home_with_rowid.map { |(name, hash, at, _)| {name, hash, at} }
@@ -3218,16 +3058,6 @@ module Burl
         "names, so there is nothing to merge from")
     end
 
-    # Every `merkle_roots` row of `schema` ("main" or "theirs") as
-    # {name, tree, created_at, rowid}.
-    private def self.named_rows(conn : DB::Connection, schema : String) : Array({String, String, String, Int64})
-      rows = [] of {String, String, String, Int64}
-      conn.query("SELECT name, hash, created_at, rowid FROM #{schema}.merkle_roots") do |rs|
-        rs.each { rows << {rs.read(String), Merkle.hex(rs.read(Bytes)), rs.read(String), rs.read(Int64)} }
-      end
-      rows
-    end
-
     # The copy-side consumed record, strictly best-effort and strictly
     # after the home side committed: the home record is authoritative
     # (ADR-0026), and a source on read-only media simply keeps its old
@@ -3263,11 +3093,7 @@ module Burl
           # than trusting that `.read_file` picked a row that is the
           # copy's own; the row it means is the one that made this file a
           # copy in the first place.
-          conn.exec(<<-SQL, Merkle.bin(consumed_root), copy_id)
-            UPDATE published_copies
-            SET consumed_at = #{NOW_SQL}, consumed_root = :consumed_root
-            WHERE copy_id = :copy_id AND is_copy = 1
-            SQL
+          Copies.consume!(conn, copy_id, consumed_root, is_copy: true)
           # `#347`'s `on_connection`: puts the pin inside this same
           # window rather than letting `Merkle#pin!` check out a second
           # connection and ask it for the write lock this one already
@@ -3383,9 +3209,7 @@ module Burl
                      @device : String, @import_id : String,
                      @mine_by_sid : Hash(String, Merkle::Diff::Change),
                      @theirs_from_home : String? = nil, @shape : ForkShape = ForkShape.none)
-        @conn.query("SELECT stable_id, id FROM notes") do |rs|
-          rs.each { @ids[rs.read(String)] = rs.read(Int64) }
-        end
+        @ids.merge!(Notes.ids_by_stable_id(@conn))
       end
 
       # The fork this plan identified, for the apply's `fork-written:` pin.
@@ -3499,12 +3323,9 @@ module Burl
         return if @theirs_removed.empty?
         parents = {} of String => String?
         children = Hash(String, Array(String)).new { |h, k| h[k] = [] of String }
-        @conn.query("SELECT n.stable_id, p.stable_id FROM notes n LEFT JOIN notes p ON p.id = n.parent_id") do |rs|
-          rs.each do
-            sid, parent = rs.read(String), rs.read(String?)
-            parents[sid] = parent
-            parent.try { |p| children[p] << sid }
-          end
+        Notes.parent_pairs(@conn).each do |(sid, parent)|
+          parents[sid] = parent
+          parent.try { |p| children[p] << sid }
         end
         saved = Set(String).new
         reasons = {} of String => String
@@ -3610,11 +3431,8 @@ module Burl
         return false unless @shape.linked.includes?(sid)
         id = @ids[sid]? || return false
         uncarried = false
-        @conn.query("SELECT stable_id FROM notes WHERE parent_id = :id", id) do |rs|
-          rs.each do
-            child = rs.read(String)
-            uncarried ||= !@shape.carried.includes?(child)
-          end
+        Notes.child_stable_ids(@conn, id).each do |child|
+          uncarried ||= !@shape.carried.includes?(child)
         end
         uncarried
       end
@@ -3744,16 +3562,8 @@ module Burl
         # can produce the right clause, so it is not attempted.
         clauses = false
         if id = @ids[sid]?
-          clauses = @conn.query_one?("SELECT format FROM notes WHERE id = :id", id, as: String) == Note::VIEW_FORMAT
-          @conn.query(<<-SQL, id) do |rs|
-            SELECT stable_id, ordinal, text, rich_spans FROM blocks
-            WHERE note_id = :id ORDER BY ordinal
-            SQL
-            rs.each do
-              mine_rows << BlockRow.new(rs.read(String), rs.read(String),
-                rs.read(String), rs.read(String?))
-            end
-          end
+          clauses = Notes.format_of(@conn, id) == Note::VIEW_FORMAT
+          Blocks.merge_lines(@conn, id).each { |(s, o, t, r)| mine_rows << BlockRow.new(s, o, t, r) }
         end
         @rewrites[sid] = merge_rows(sid, base_by, base_order, mine_rows,
           @source.blocks[sid]? || [] of TheirBlock, clauses, GUIDANCE_SET_BODY)
@@ -3787,9 +3597,7 @@ module Burl
       # let it be edited in the fork. Home's guidance there stays home's.
       private def guidance_writable?(sid : String) : Bool
         return false if sid == @theirs_from_home
-        @conn.query_one?(<<-SQL, sid, as: Int64).nil?
-          SELECT 1 FROM file_settings WHERE key = 'guidance_from_home' AND value = :sid
-          SQL
+        !FileSettings.holds_on?(@conn, "guidance_from_home", sid)
       end
 
       private def merge_guidance(sid : String, base_obj : Merkle::NoteObject?) : Nil
@@ -3805,15 +3613,7 @@ module Burl
         end
         mine_rows = [] of BlockRow
         if id = @ids[sid]?
-          @conn.query(<<-SQL, id) do |rs|
-            SELECT stable_id, ordinal, text, rich_spans FROM guidance_blocks
-            WHERE note_id = :id ORDER BY ordinal
-            SQL
-            rs.each do
-              mine_rows << BlockRow.new(rs.read(String), rs.read(String),
-                rs.read(String), rs.read(String?))
-            end
-          end
+          Guidance.merge_lines(@conn, id).each { |(s, o, t, r)| mine_rows << BlockRow.new(s, o, t, r) }
         end
         @guidance_rewrites[sid] = merge_rows(sid, base_by, base_order, mine_rows,
           @source.guidance[sid]? || [] of TheirBlock, false, GUIDANCE_SET_GUIDANCE)
@@ -4286,7 +4086,7 @@ module Burl
         survivors = reparent_survivors
         @delete_set.each do |sid|
           if id = @ids[sid]?
-            @conn.exec "DELETE FROM notes WHERE id = :id", id
+            Notes.delete_row!(@conn, id)
           end
         end
         settle_archive(survivors)
@@ -4297,11 +4097,11 @@ module Burl
         # The halves home lacks are read before the union lands them, and
         # named after it, so a signer is found whether its key came in
         # this drain or was already here.
-        missing = Import.identity_missing_rows(@conn, @source.identity)
+        missing = Identity::Rows.missing(@conn, @source.identity)
         arrived = missing["cross_signatures"]?
         arrived_revocations = missing["key_revocations"]?
         @runs_carried = Import.runs_missing(@conn, @source.identity)
-        Import.union_identity!(@conn, @source.identity)
+        Identity::Rows.union!(@conn, @source.identity)
         if arrived
           links, kept = Import.split_ended_halves(@conn, arrived)
           @identity_links = Import.identity_links(@conn, links)
@@ -4349,7 +4149,7 @@ module Burl
           next if @delete_set.includes?(sid)
           id = @ids[sid]? || next
           Archive.misplaced(@conn, id).each do |(note_id, archived)|
-            @conn.exec "UPDATE notes SET archived = :archived WHERE id = :id", archived ? 1 : 0, note_id
+            Notes.set_archived_flag!(@conn, note_id, archived)
           end
         end
       end
@@ -4364,11 +4164,8 @@ module Burl
         note = @source.notes[sid]? ||
                raise Error.new("theirs' tree names #{sid} but its rows do not carry it")
         parent_id = resolve_parent(note.parent_stable_id)
-        @conn.exec(<<-SQL, parent_id, note.sort_key, Notes.fold_title(note.title), note.icon, note.format, note.extension, note.rich_spans, sid, note.archived ? 1 : 0, note.deleted ? 1 : 0)
-          INSERT INTO notes (parent_id, sort_key, title, body, icon, format, extension, rich_spans, stable_id, archived, deleted)
-          VALUES (:parent_id, :sort_key, :title, '', :icon, :format, :extension, :rich_spans, :stable_id, :archived, :deleted)
-          SQL
-        id = @conn.scalar("SELECT last_insert_rowid()").as(Int64)
+        id = Notes.insert_drained!(@conn, parent_id, note.sort_key, Notes.fold_title(note.title), note.icon, note.format,
+          note.extension, note.rich_spans, sid, note.archived, note.deleted)
         @ids[sid] = id
         @rewrites[sid] = theirs_rows(sid) unless @rewrites.has_key?(sid)
         # #525, and the line above's argument applied to the other
@@ -4447,7 +4244,7 @@ module Burl
                                        raise Error.new("no planned note objects for #{sid}")
               queue(sid, sid, base_hash, mine_hash, theirs_hash, "parent")
             else
-              @conn.exec "UPDATE notes SET parent_id = :parent_id WHERE id = :id", parent_id, id
+              Notes.set_parent!(@conn, id, parent_id)
             end
           else
             column = SCALAR_FIELDS.includes?(field) ? field : raise Error.new("unknown field #{field.inspect}")
@@ -4455,7 +4252,7 @@ module Burl
             # by theirs can conflict over a change ours never made (rare: only a
             # peer that writes control characters).
             value = value.try { |v| Notes.fold_title(v) } if field == "title"
-            @conn.exec "UPDATE notes SET #{column} = :value WHERE id = :id", value, id
+            Notes.set_column!(@conn, id, column, value)
           end
         end
       end
@@ -4467,7 +4264,7 @@ module Burl
         current = parent_id
         while current
           return true if current == id
-          current = @conn.query_one?("SELECT parent_id FROM notes WHERE id = :id", current, as: Int64?)
+          current = Notes.parent_of(@conn, current)
         end
         false
       end
@@ -4482,14 +4279,9 @@ module Burl
         moved = [] of String
         @delete_set.each do |sid|
           doomed_id = @ids[sid]? || next
-          children = [] of {Int64, String}
-          @conn.query("SELECT id, stable_id FROM notes WHERE parent_id = :id", doomed_id) do |rs|
-            rs.each { children << {rs.read(Int64), rs.read(String)} }
-          end
-          children.each do |(child_id, child_sid)|
+          Notes.child_ids(@conn, doomed_id).each do |(child_id, child_sid)|
             next if @delete_set.includes?(child_sid)
-            @conn.exec("UPDATE notes SET parent_id = :parent_id WHERE id = :id",
-              surviving_ancestor(sid), child_id)
+            Notes.set_parent!(@conn, child_id, surviving_ancestor(sid))
             moved << child_sid
           end
         end
@@ -4503,10 +4295,7 @@ module Burl
             return id
           end
           id = @ids[current]? || return nil
-          current = @conn.query_one?(<<-SQL, id, as: String?)
-            SELECT p.stable_id FROM notes n LEFT JOIN notes p ON p.id = n.parent_id
-            WHERE n.id = :id
-            SQL
+          current = Notes.parent_stable_id(@conn, id)
         end
         nil
       end
@@ -4536,25 +4325,20 @@ module Burl
         # The window's rows go with the transaction if anything raises.
         @rewrites.each_key do |sid|
           next unless id = @ids[sid]?
-          @conn.exec "INSERT OR IGNORE INTO blocks_deferred (note_id) VALUES (:id)", id # rule:deferblocks
+          Blocks.defer!(@conn, id) # rule:deferblocks
         end
         @rewrites.each_key do |sid|
           next unless id = @ids[sid]?
-          @conn.exec "DELETE FROM blocks WHERE note_id = :id", id
+          Blocks.clear_note!(@conn, id)
         end
         @rewrites.each do |sid, rows|
           next unless id = @ids[sid]?
-          rows.each do |row|
-            @conn.exec(<<-SQL, id, row.ordinal, row.text, row.rich_spans, row.stable_id)
-              INSERT INTO blocks (note_id, ordinal, text, rich_spans, stable_id)
-              VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
-              SQL
-          end
+          rows.each { |row| Blocks.insert_raw!(@conn, id, {row.ordinal, row.text, row.rich_spans, row.stable_id}) }
         end
         materializer = Blocks.new(@conn, merkle: @store)
         @rewrites.each_key do |sid|
           next unless id = @ids[sid]?
-          @conn.exec "DELETE FROM blocks_deferred WHERE note_id = :id", id
+          Blocks.undefer!(@conn, id)
           materializer.materialise!(@conn, id)
         end
         attribute_merged_lines
@@ -4566,16 +4350,11 @@ module Burl
         # other.
         @guidance_rewrites.each_key do |sid|
           next unless id = @ids[sid]?
-          @conn.exec "DELETE FROM guidance_blocks WHERE note_id = :id", id
+          Guidance.clear_note!(@conn, id)
         end
         @guidance_rewrites.each do |sid, rows|
           next unless id = @ids[sid]?
-          rows.each do |row|
-            @conn.exec(<<-SQL, id, row.ordinal, row.text, row.rich_spans, row.stable_id)
-              INSERT INTO guidance_blocks (note_id, ordinal, text, rich_spans, stable_id)
-              VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
-              SQL
-          end
+          rows.each { |row| Guidance.insert_raw!(@conn, id, {row.ordinal, row.text, row.rich_spans, row.stable_id}) }
         end
       end
 
@@ -4606,8 +4385,8 @@ module Burl
       private def write_annotations : Nil
         @annotation_notes.each do |sid, base_anchors|
           mine = {} of String => Annotations::Annotation
-          @conn.query("SELECT #{Annotations::COLUMNS} FROM annotations WHERE note_stable_id = ?", sid) do |rs|
-            rs.each { row = Annotations.read_row(rs); mine[row.stable_id] = row }
+          Annotations.rows_of_note(@conn, sid).each do |row|
+            mine[row.stable_id] = row
           end
           (@source.annotations[sid]? || [] of Annotations::Annotation).each do |theirs|
             ours = mine[theirs.stable_id]?
@@ -4645,27 +4424,11 @@ module Burl
       end
 
       private def line?(stable_id : String) : Bool
-        !@conn.query_one?("SELECT 1 FROM blocks WHERE stable_id = ?", stable_id, as: Int64).nil?
+        Blocks.line?(@conn, stable_id)
       end
 
-      # `OR IGNORE` against `merge_conflicts_one_per_cell`: one import
-      # queues one row per block, or per cell of a table row, and a note
-      # that hit both the scalar and the cycle path must not abort the
-      # apply over saying so twice.
       private def insert_conflicts : Nil
-        sql = <<-SQL
-          INSERT OR IGNORE INTO merge_conflicts
-            (import_id, note_stable_id, block_stable_id, base_hash, mine_hash, theirs_hash,
-             block_set, kind, attachment, cell)
-          VALUES (:import_id, :note_stable_id, :block_stable_id, :base_hash, :mine_hash, :theirs_hash,
-                  :block_set, :kind, :attachment, :cell)
-          SQL
-        conflicts.each do |conflict|
-          @conn.exec(sql, @import_id, conflict.note_stable_id, conflict.block_stable_id,
-            Merkle.bin?(conflict.base_hash), Merkle.bin?(conflict.mine_hash),
-            Merkle.bin(conflict.theirs_hash), conflict.block_set, conflict.kind, conflict.attachment,
-            conflict.cell)
-        end
+        Conflicts.queue!(@conn, @import_id, conflicts)
       end
 
       private def field_of(note : Merkle::NoteObject, field : String) : String?

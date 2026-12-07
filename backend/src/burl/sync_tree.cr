@@ -134,19 +134,11 @@ module Burl
     end
 
     private def self.shortcut_rows(db : Database) : Array(ShortcutRow)
-      db.db.query_all(<<-SQL, as: {String, String, String, String?})
-        SELECT n.stable_id, s.filename, s.external_path, s.origin
-        FROM shortcuts s JOIN notes n ON n.id = s.note_id ORDER BY s.id
-        SQL
-        .map { |(sid, filename, path, origin)| ShortcutRow.new(sid, filename, path, origin) }
+      Attachments.shortcut_rows(db.db).map { |(sid, filename, path, origin)| ShortcutRow.new(sid, filename, path, origin) }
     end
 
     private def self.copy_rows(db : Database) : Array(CopyRow)
-      db.db.query_all(<<-SQL, as: {String, Bytes, String?, Bytes?, String, String?})
-        SELECT copy_id, fork_root, consumed_at, consumed_root, created_at, holder
-        FROM published_copies WHERE is_copy = 1
-        SQL
-        .map { |(id, fork_root, at, consumed, created, holder)| CopyRow.new(id, Merkle.hex(fork_root), at, consumed.try { |c| Merkle.hex(c) }, created, holder) }
+      Copies.own_rows(db.db).map { |(id, root, at, consumed, created, holder)| CopyRow.new(id, root, at, consumed, created, holder) }
     end
 
     # The identity tables, with the attribution rows cut to the lines this
@@ -158,22 +150,19 @@ module Burl
     private def self.tree_identity(db : Database, objects : Array(WireObject)) : Array(IdentityTable)
       blocks = objects.compact_map { |o| o.hash if o.kind == "block" }.to_set
       writes = Set(String).new
-      IDENTITY_TABLES.to_a.map do |table|
+      Identity::Rows::CARRIED.to_a.map do |table|
         columns = Migrate.carried_columns(db.db, table)
         rows = [] of Array(JSON::Any)
-        db.db.query("SELECT #{columns.join(", ")} FROM #{table} ORDER BY rowid") do |rs|
-          rs.each do
-            cells = columns.map { rs.read.as(DB::Any) }
-            next unless carried_identity?(table, columns, cells, blocks, writes)
-            rows << cells.map { |cell| to_json_any(cell) }
-          end
+        Identity::Rows.each(db.db, table, columns) do |cells|
+          next unless carried_identity?(table, columns, cells, blocks, writes)
+          rows << cells.map { |cell| to_json_any(cell) }
         end
         IdentityTable.new(table, columns, rows)
       end
     end
 
     # Whether one identity row travels. `writes` collects the write ids of
-    # the attributions kept, which `IDENTITY_TABLES` lists before
+    # the attributions kept, which `Identity::Rows::CARRIED` lists before
     # `attribution_writes`.
     private def self.carried_identity?(table : String, columns : Array(String), cells : Array(DB::Any),
                                        blocks : Set(String), writes : Set(String)) : Bool
@@ -245,9 +234,7 @@ module Burl
     private def self.only_home_rows!(dest : Database, rows : Array(RootRow)) : Nil
       keep = rows.map(&.name).to_set
       WriteTransaction.open(dest.db) do |conn|
-        conn.query_all("SELECT name FROM merkle_roots WHERE name <> ?", Merkle::LIVE_ROOT, as: String).each do |name|
-          conn.exec "DELETE FROM merkle_roots WHERE name = ?", name unless keep.includes?(name) # rule:onlyhome
-        end
+        Merkle.new(conn).drop_roots_except!(keep) # rule:onlyhome
       end
     end
 
@@ -259,9 +246,11 @@ module Burl
     # come back as duplicates.
     private def self.fill!(dest : Database, tree : Tree, plan : PullPlan) : Nil
       WriteTransaction.open(dest.db) do |conn|
-        conn.exec "DELETE FROM merkle_roots WHERE name <> ?", Merkle::LIVE_ROOT
-        {"published_copies", "sync_peer_roots", "sync_peers", "shortcuts"}.each { |t| conn.exec "DELETE FROM #{t}" }
         merkle = Merkle.new(conn)
+        merkle.drop_roots_except!
+        Copies.forget_all!(conn)
+        SyncPeers.forget_all!(conn)
+        Attachments.drop_all_shortcuts!(conn)
         # In the order home walked them: a list delta's base and an
         # object's children always come earlier, or are in the snapshot.
         tree.objects.each do |object|
@@ -272,24 +261,12 @@ module Burl
           merkle.ingest!(object.hash, object.kind, object.body, children, base: object.base)
         end
         rows = plan.carried + tree.roots
-        rows.each do |row|
-          conn.exec(<<-SQL, row.name, Merkle.bin(row.hash), row.kind, row.created_at)
-            INSERT OR IGNORE INTO merkle_roots (name, hash, kind, reason, created_at)
-            VALUES (:name, :hash, :kind, 'synced', :created_at)
-            SQL
-        end
+        rows.each { |row| merkle.adopt_root!(row.name, row.hash, row.kind, row.created_at) }
         tree.copies.each do |c|
-          conn.exec(<<-SQL, c.copy_id, Merkle.bin(c.fork_root), c.consumed_at, c.consumed_root.try { |h| Merkle.bin(h) }, c.created_at, c.holder)
-            INSERT INTO published_copies (copy_id, fork_root, is_copy, consumed_at, consumed_root, created_at, holder)
-            VALUES (?, ?, 1, ?, ?, ?, ?)
-            SQL
+          Copies.carry_in!(conn, c.copy_id, c.fork_root, c.consumed_at, c.consumed_root, c.created_at, c.holder)
         end
         merkle.pin!(PULLED_LIVE, tree.live)
-        conn.exec "INSERT INTO sync_peers (peer, scope, sync_id, synced_at) VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
-          PULL_PEER, PULLED_SCOPE, tree.live
-        (rows.map(&.name) + plan.held_names).each do |name|
-          conn.exec "INSERT OR IGNORE INTO sync_peer_roots (peer, scope, root_name) VALUES (?, ?, ?)", PULL_PEER, PULLED_SCOPE, name
-        end
+        SyncPeers.record!(conn, PULL_PEER, PULLED_SCOPE, tree.live, rows.map(&.name) + plan.held_names)
       end
     end
 
@@ -297,11 +274,10 @@ module Burl
     # inside the checkout, before the rebuilt tree is hashed, since a
     # note's hash covers its shortcuts' filenames.
     private def self.place_shortcuts!(conn : DB::Connection, shortcuts : Array(ShortcutRow)) : Nil
-      conn.exec "DELETE FROM shortcuts"
+      Attachments.drop_all_shortcuts!(conn)
       shortcuts.each do |s|
-        id = conn.query_one?("SELECT id FROM notes WHERE stable_id = ?", s.stable_id, as: Int64) || next
-        conn.exec "INSERT INTO shortcuts (note_id, filename, external_path, origin) VALUES (?, ?, ?, ?)", # rule:shortcuts
-          id, s.filename, s.external_path, s.origin
+        id = Notes.id_by_stable_id(conn, s.stable_id) || next
+        Attachments.insert_shortcut!(conn, id, s.filename, s.external_path, s.origin) # rule:shortcuts
       end
     end
 
@@ -331,8 +307,7 @@ module Burl
     def self.keep_pulled!(db : Database, copy : String) : Int32
       theirs = Database.open_reader(copy, query_only: false, checkpoint_on_close: false, read_only: true)
       begin
-        marked = theirs.db.query_one?("SELECT 1 FROM sync_peers WHERE peer = ? AND scope = ?", PULL_PEER, PULLED_SCOPE, as: Int64)
-        return 0 unless marked
+        return 0 unless SyncPeers.holds?(theirs.db, PULL_PEER, PULLED_SCOPE)
         names = recorded_roots(theirs, PULL_PEER, PULLED_SCOPE)
         rows = theirs.merkle.roots.select { |r| HISTORY_KINDS.includes?(r.kind) && names.includes?(r.name) }
         added = 0
@@ -340,19 +315,9 @@ module Burl
           merkle = Merkle.new(conn)
           rows.each do |row|
             copy_held!(merkle, theirs.merkle, row.hash)
-            added += conn.exec(<<-SQL, row.name, Merkle.bin(row.hash), row.kind, row.created_at).rows_affected.to_i
-              INSERT OR IGNORE INTO merkle_roots (name, hash, kind, reason, created_at)
-              VALUES (:name, :hash, :kind, 'synced', :created_at)
-              SQL
+            added += 1 if merkle.adopt_root!(row.name, row.hash, row.kind, row.created_at)
           end
-          conn.exec(<<-SQL, PULL_PEER, TREE_SCOPE, theirs.merkle.root_hash)
-            INSERT INTO sync_peers (peer, scope, sync_id, synced_at)
-            VALUES (:peer, :scope, :sync_id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-            ON CONFLICT (peer, scope) DO UPDATE SET sync_id = excluded.sync_id, synced_at = excluded.synced_at
-            SQL
-          names.each do |name|
-            conn.exec "INSERT OR IGNORE INTO sync_peer_roots (peer, scope, root_name) VALUES (?, ?, ?)", PULL_PEER, TREE_SCOPE, name # rule:recordheld
-          end
+          SyncPeers.record!(conn, PULL_PEER, TREE_SCOPE, theirs.merkle.root_hash, names) # rule:recordheld
         end
         added
       ensure

@@ -547,15 +547,12 @@ module Burl
           queued_d.try { |d| rows.find { |r| r.digest == d && !r.kind.shortcut? } }
       end.try { |r| AttachmentSide.new(r.filename, r.digest.not_nil!, r.size, r.present) }
       theirs = theirs_d.try do |d|
-        parked = conn.query_one?(<<-SQL, d, as: {Int64, Int64})
-          SELECT size_raw, size_raw = 0 OR EXISTS (SELECT 1 FROM file_chunks c WHERE c.file_id = files.id)
-            FROM files WHERE content_hash = :h
-          SQL
+        parked = Attachments.parked(conn, d)
         # Theirs' OWN name for those bytes when its note object carries
         # one (ADR-0056): a row NH-1 queued for the same large file under
         # two names would otherwise show theirs under mine's name.
         named = theirs_obj.attached.linked.find { |e| e.content_hash == d }.try(&.name)
-        AttachmentSide.new(named || filename, d, parked.try(&.[0]), parked.try(&.[1]) == 1)
+        AttachmentSide.new(named || filename, d, parked.try(&.[0]), parked.try(&.[1]) == true)
       end
       describe = ->(side : AttachmentSide?) { side.try { |s| "#{s.filename} #{s.digest[0, 8]}" } }
       Pending.new(id, import_id, note_sid, title, block_sid, false, false,
@@ -580,7 +577,7 @@ module Burl
     # `files` row holding them.
     private def self.parked_file(db : Database, conn : DB::Connection, row : Pending) : Int64?
       digest = row.attachment_theirs.try(&.digest) || return nil
-      conn.query_one?("SELECT id FROM files WHERE content_hash = :h", digest, as: Int64)
+      Attachments.file_id_for(conn, digest)
     end
 
     # Drops a parked row nothing else attaches, so a resolved conflict
@@ -591,10 +588,9 @@ module Burl
     # review's F2, 2026-11-04). This row's claim has already closed it.
     private def self.drop_parked!(db : Database, conn : DB::Connection, file_id : Int64?) : Nil
       return unless file_id
-      digest = conn.query_one?("SELECT content_hash FROM files WHERE id = :id", file_id, as: String) || return
+      digest = Attachments.digest_of_file(conn, file_id) || return
       return if parked_for_another_row?(db, conn, digest)
-      conn.exec "DELETE FROM files WHERE id = :id AND NOT EXISTS " \
-                "(SELECT 1 FROM note_files WHERE file_id = :id)", file_id
+      Attachments.drop_unlinked_file!(conn, file_id)
     end
 
     private def self.parked_for_another_row?(db : Database, conn : DB::Connection, digest : String) : Bool
@@ -632,15 +628,13 @@ module Burl
       end
       note_id = Notes.new(conn, bypass: ReadOnly::Bypass::ConflictResolver)
         .resolve_stable_id(row.note_stable_id) || raise Error.new("no note #{row.note_stable_id}")
-      mime = conn.query_one?("SELECT mime FROM files WHERE id = :id", file_id, as: String?)
-      conn.exec "DELETE FROM sqlar WHERE note_id = :n AND filename = :f", note_id, filename
-      conn.exec "DELETE FROM note_files WHERE note_id = :n AND file_id IN " \
-                "(SELECT id FROM files WHERE name_hint = :f)", note_id, filename
+      mime = file_id.try { |fid| Attachments.mime_of_file(conn, fid) }
+      Attachments.drop_named!(conn, note_id, filename)
       if bytes.size <= Attachments::SQLAR_MAX_BYTES
         Attachments.insert_sqlar(conn, note_id, filename, bytes, mime)
         drop_parked!(db, conn, file_id)
       else
-        conn.exec "INSERT INTO note_files (note_id, file_id) VALUES (:n, :f)", note_id, file_id
+        Attachments.attach_file!(conn, note_id, file_id)
       end
       Merkle.new(conn).touch!(note_id)
     end

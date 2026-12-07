@@ -619,8 +619,7 @@ module Burl
     # working.
     def guidance_enabled? : Bool
       return true unless FileSettings.portable?("guidance_enable")
-      raw = @db.query_one?(
-        "SELECT value FROM file_settings WHERE key = 'guidance_enable'", as: String)
+      raw = FileSettings.value_on(@db, "guidance_enable")
       return true if raw.nil?
       !(raw == "false" || raw == "0")
     end

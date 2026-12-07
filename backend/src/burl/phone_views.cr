@@ -17,9 +17,7 @@ module Burl
     # whole file with a fresh fork, which carries a fresh row. Nil when the
     # copy is not a fork: one put on the phone by hand.
     def held : Held?
-      row = @db.db.query_one?(
-        "SELECT copy_id, created_at FROM published_copies WHERE is_copy = 1 LIMIT 1",
-        as: {String, String})
+      row = Copies.own(@db.db)
       return nil unless row
       Held.new(row[0], Time.parse_rfc3339(row[1]))
     end
@@ -87,7 +85,7 @@ module Burl
     def self.holds_at(path : String, note_sid : String) : Bool
       return false unless File.exists?(path)
       DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |db|
-        !db.query_one?("SELECT 1 FROM notes WHERE stable_id = ?", note_sid, as: Int64).nil?
+        Notes.exists?(db, note_sid)
       end
     rescue DB::Error
       false

@@ -313,7 +313,7 @@ module Burl
       NAME_MAX = 64
 
       # A machine's name as it may be drawn. Names arrive unchecked, from
-      # any copy this file drained (`Import.union_identity!` verifies
+      # any copy this file drained (`Identity::Rows.union!` verifies
       # nothing), so a hostile one could be 64 KB long, which the picker's
       # truncation measures again every frame, or could hold a newline that
       # draws over the line below (burl-support2's M2 on the LINK break
@@ -360,10 +360,7 @@ module Burl
         signature = signer.sign(statement(notebook, home.fingerprint, other))
         WriteTransaction.open(db) do |conn|
           Identity.record_root!(conn, home)
-          conn.exec(<<-SQL, home.fingerprint, other, signature)
-            INSERT OR IGNORE INTO cross_signatures (signer_fingerprint, signed_fingerprint, signature)
-            VALUES (?, ?, ?)
-            SQL
+          store_half!(conn, home.fingerprint, other, signature)
         end
       end
 
@@ -392,11 +389,45 @@ module Burl
         signature = signer.sign(revocation_statement(notebook, home.fingerprint, revoked))
         WriteTransaction.open(db) do |conn|
           Identity.record_root!(conn, home)
-          conn.exec(<<-SQL, home.fingerprint, revoked, signature)
-            INSERT OR IGNORE INTO key_revocations (revoker_fingerprint, revoked_fingerprint, signature)
-            VALUES (?, ?, ?)
-            SQL
+          store_revocation!(conn, home.fingerprint, revoked, signature)
         end
+      end
+
+      # Writes `signer`'s half over `signed`, as signed elsewhere: this
+      # machine's (`.sign_half!`), or one a pairing brought (the server's
+      # accept, the client's record). Checks nothing. A half already here
+      # is one row. Answers the rows written.
+      def self.store_half!(conn : DB::Connection, signer : String, signed : String, signature : Bytes) : Int64
+        conn.exec(<<-SQL, signer, signed, signature).rows_affected
+          INSERT OR IGNORE INTO cross_signatures (signer_fingerprint, signed_fingerprint, signature)
+          VALUES (?, ?, ?)
+          SQL
+      end
+
+      # Writes `revoker`'s revocation of `revoked`, as signed elsewhere
+      # (`.revoke_key!`, or the server's revoke). Checks nothing. Answers
+      # the rows written.
+      def self.store_revocation!(conn : DB::Connection, revoker : String, revoked : String, signature : Bytes) : Int64
+        conn.exec(<<-SQL, revoker, revoked, signature).rows_affected
+          INSERT OR IGNORE INTO key_revocations (revoker_fingerprint, revoked_fingerprint, signature)
+          VALUES (?, ?, ?)
+          SQL
+      end
+
+      # The name a root key under `fingerprint` is held by, the first by
+      # name, verified or not: a drain's preview names a half's signer by
+      # it (`Import.identity_links`).
+      def self.root_name_held(db : DB::Database | DB::Connection, fingerprint : String) : String?
+        db.query_one?("SELECT name FROM identity_keys WHERE fingerprint = ? AND kind = 'root' ORDER BY name LIMIT 1",
+          fingerprint, as: String)
+      end
+
+      # Whether a half by `signer` over `signed` is held, verified or not:
+      # a drain's preview asks it of the reciprocal half.
+      def self.half_held?(db : DB::Database | DB::Connection, signer : String, signed : String) : Bool
+        !db.query_one?(
+          "SELECT 1 FROM cross_signatures WHERE signer_fingerprint = ? AND signed_fingerprint = ? LIMIT 1",
+          signer, signed, as: Int64).nil?
       end
     end
   end

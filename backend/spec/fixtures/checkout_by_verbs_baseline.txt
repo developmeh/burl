@@ -1,0 +1,89 @@
+# checkout_by_verbs_spec.cr's record (plan 2184 CHECKOUT-ROOTS): home's
+# rows after each step of a drain and its revert, as DrainCanon digests,
+# recorded on 3df2690c8 before checkout.cr and import.cr moved onto
+# Merkle's methods. Tab separated: example key, table, "<rows> <sha256>".
+#
+# What it can see: every row of every table in home, ids labelled by the
+# rows they sit in (DrainCanon's header): which pins and consumed records
+# exist, the tree each names, and its kind and reason.
+# What it cannot see: clock times (blanked), the device and host names
+# (blanked; the device is pinned to CBV_PINNED_DEVICE so line ordinals
+# agree across machines), and any swap of two ids no row tells apart.
+#
+# Re-record, only for a change meant to move these rows:
+#   CBV_RECORD=/tmp/cbv.txt just spec backend spec/checkout_by_verbs_spec.cr
+# then replace the lines below with that file's.
+# Re-recorded on e3f58a158 (RECORDS-5) with CANON-NULLS, twice, identical: a clock column
+# is written <time> or <null>, never left out (plan 2184).
+stamped-drain	home.blocks	5 c16820059710ee92
+stamped-drain	home.imports	1 07aaa9cb3545d345
+stamped-drain	home.merkle_roots	9 8403fa74e1d32b4d
+stamped-drain	home.note_hashes	3 e51093f2227a1a5c
+stamped-drain	home.note_log	4 963e8d7590343983
+stamped-drain	home.notebook_identity	1 e952df9aca5f865d
+stamped-drain	home.notes	3 202378955e5d47e6
+stamped-drain	home.notes_fts	3 3a4a11674521dc82
+stamped-drain	home.notes_fts_config	1 3d2d7e71c1568337
+stamped-drain	home.notes_fts_data	12 4f7b4efe95a71998
+stamped-drain	home.notes_fts_docsize	3 c6945e3b9d3a694f
+stamped-drain	home.notes_fts_idx	10 71ca824f11b5d025
+stamped-drain	home.object_edges	24 4cf902a542e5443f
+stamped-drain	home.objects	20 70e6b033878a619d
+stamped-drain	home.published_copies	1 35463fd0f414881a
+stamped-revert	home.blocks	6 edead374b7e71789
+stamped-revert	home.imports	1 7048b8744c492918
+stamped-revert	home.merkle_roots	10 64f9015f36440ee7
+stamped-revert	home.note_hashes	4 34c40971be0d83e0
+stamped-revert	home.note_log	4 54739a2e3000331f
+stamped-revert	home.notebook_identity	1 e952df9aca5f865d
+stamped-revert	home.notes	4 395ebefe04c03828
+stamped-revert	home.notes_fts	4 6533b9dd288a0d29
+stamped-revert	home.notes_fts_config	1 3d2d7e71c1568337
+stamped-revert	home.notes_fts_data	16 da0bf6cfbef3740c
+stamped-revert	home.notes_fts_docsize	4 01ad4f93f0b7902a
+stamped-revert	home.notes_fts_idx	14 3c8a037e32281da8
+stamped-revert	home.object_edges	24 961ef5f0d17160e0
+stamped-revert	home.objects	20 9c396dee5dfdf8d5
+stamped-revert	home.published_copies	1 220770e2b9df5834
+discovered-drains	home.blocks	6 fd0cc87b6bece894
+discovered-drains	home.imports	2 e6f4f15ec3ae96c7
+discovered-drains	home.merkle_roots	11 6b617ba771ed2c13
+discovered-drains	home.note_hashes	4 d1e93a6f92f64a05
+discovered-drains	home.note_log	4 29f26d90b4c45478
+discovered-drains	home.notebook_identity	1 dd11f44fda3467f4
+discovered-drains	home.notes	4 eda6bcbcdb951cbe
+discovered-drains	home.notes_fts	4 b8957435860bce99
+discovered-drains	home.notes_fts_config	1 3d2d7e71c1568337
+discovered-drains	home.notes_fts_data	14 377f503a589c55f2
+discovered-drains	home.notes_fts_docsize	4 6f0641ca7289bf68
+discovered-drains	home.notes_fts_idx	12 f34c9bdb36c7afa8
+discovered-drains	home.object_edges	43 0e0e2555ac7e82f8
+discovered-drains	home.objects	30 e97f685a3107094d
+discovered-revert-second	home.blocks	6 6261da466aec83b6
+discovered-revert-second	home.imports	2 76598bdd0a7de4e0
+discovered-revert-second	home.merkle_roots	12 e97f207642d3f27d
+discovered-revert-second	home.note_hashes	4 8737066cff63991a
+discovered-revert-second	home.note_log	4 1295cbcd8150ec24
+discovered-revert-second	home.notebook_identity	1 e952df9aca5f865d
+discovered-revert-second	home.notes	4 d326f7fb909a92f2
+discovered-revert-second	home.notes_fts	4 4be593380c5ce9bb
+discovered-revert-second	home.notes_fts_config	1 3d2d7e71c1568337
+discovered-revert-second	home.notes_fts_data	16 2273ca43f47e229a
+discovered-revert-second	home.notes_fts_docsize	4 6f0641ca7289bf68
+discovered-revert-second	home.notes_fts_idx	14 3c8a037e32281da8
+discovered-revert-second	home.object_edges	43 af1ae11d2a744886
+discovered-revert-second	home.objects	30 345777b4c039964f
+discovered-revert-first	home.blocks	6 8ac2904982f35978
+discovered-revert-first	home.imports	2 dac01bc8ba2fcb43
+discovered-revert-first	home.merkle_roots	13 c96e1d49a5de6f42
+discovered-revert-first	home.note_hashes	4 8aa47d19a9c220ae
+discovered-revert-first	home.note_log	4 43a697c7a42c699c
+discovered-revert-first	home.notebook_identity	1 e952df9aca5f865d
+discovered-revert-first	home.notes	4 bbe66739f2c3b2ba
+discovered-revert-first	home.notes_fts	4 0fb952c01ee7c79f
+discovered-revert-first	home.notes_fts_config	1 3d2d7e71c1568337
+discovered-revert-first	home.notes_fts_data	5 24521c86ff647edf
+discovered-revert-first	home.notes_fts_docsize	4 53f3fa5cf975f4af
+discovered-revert-first	home.notes_fts_idx	3 117a18949561d22b
+discovered-revert-first	home.object_edges	43 62df4e060a792a7f
+discovered-revert-first	home.objects	30 a9648485d43a6862

@@ -2,7 +2,7 @@ require "./spec_helper"
 
 # REVIEW 1989, I1, as Paul ruled on review 2000 item 1: compaction drops the
 # identity rows that verify against nothing, and nothing else. A drain copies
-# every identity row home lacks without checking it (`Import.union_identity!`),
+# every identity row home lacks without checking it (`Identity::Rows.union!`),
 # so an admitted device could pad home with junk; these rows were already
 # inert when read, and the prune is what makes them go away.
 #

@@ -584,20 +584,16 @@ module Burl
     # same window. Returns false, and writes nothing, when the lines are
     # already the version's.
     def roll_back!(id : Int64, seq : Int64) : Bool
-      row = @db.query_one?("SELECT note, version FROM note_log WHERE seq = ?", seq,
-        as: {String, Bytes?}) || raise RollBackError.new("no history entry #{seq}")
+      row = NoteLog.kept_at(@db, seq) || raise RollBackError.new("no history entry #{seq}")
       note, version = row
       stable_id = find(id).try(&.stable_id) || raise RollBackError.new("no note #{id}")
       raise RollBackError.new("history entry #{seq} is not note #{id}'s") unless note == stable_id
       hash = version.try { |v| Merkle.hex(v) } || raise RollBackError.new("that version is not kept")
       lines = blocks_at(id, hash) || raise RollBackError.new("that version is no longer in the file")
       in_write_window do |conn|
-        last = conn.scalar("SELECT IFNULL(MAX(seq), 0) FROM note_log").as(Int64)
+        last = NoteLog.last_seq(conn)
         set_body_lines(id, lines.map { |b| {b.stable_id.as(String?), b.text} }, remap_spans: true)
-        conn.exec(<<-SQL, seq.to_s, stable_id, last).rows_affected > 0
-          UPDATE note_log SET kind = 'rollback', from_sort_key = ?
-           WHERE note = ? AND kind = 'save' AND seq > ?
-          SQL
+        NoteLog.mark_rollback!(conn, stable_id, seq, last)
       end
     end
 

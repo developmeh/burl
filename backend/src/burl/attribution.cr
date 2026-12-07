@@ -1,5 +1,6 @@
 require "./discovery/machine"
 require "./merkle"
+require "./drains"
 require "./blocks"
 require "./device_id"
 
@@ -57,6 +58,22 @@ module Burl
         return trimmed unless trimmed.empty?
       end
       Machine.name(System.hostname) || "localhost"
+    end
+
+    # How many writes `db` holds after the one at `rowid`: a phone's
+    # answers home has not confirmed (`PhoneEngine.pending_at`).
+    def self.writes_after(db : DB::Database | DB::Connection, rowid : Int64) : Int64
+      db.query_one("SELECT count(*) FROM attribution_writes WHERE rowid > ?", rowid, as: Int64)
+    end
+
+    # How many writes `db` holds that `host` made.
+    def self.writes_from(db : DB::Database | DB::Connection, host : String) : Int64
+      db.query_one("SELECT count(*) FROM attribution_writes WHERE host = ?", host, as: Int64)
+    end
+
+    # The rowid of the last write `db` holds, or 0.
+    def self.last_write(db : DB::Database | DB::Connection) : Int64
+      db.query_one("SELECT coalesce(max(rowid), 0) FROM attribution_writes", as: Int64)
     end
 
     # A person's write from burl-ui or the CLI. The author is the machine
@@ -275,14 +292,12 @@ module Burl
     # copy's sender's alias, else "copy " and the copy's short id. A drain
     # with no copy id names the root it drained instead.
     def self.import_author(conn : DB::Connection, import_id : String) : String
-      copy_id, theirs_root = conn.query_one(<<-SQL, import_id, as: {String?, Bytes})
-        SELECT copy_id, theirs_root FROM imports WHERE import_id = ?
-        SQL
+      copy_id, theirs_root = Drains.source_of(conn, import_id)
       if copy_id
         name = conn.query_one?("SELECT alias FROM senders WHERE token = ?", copy_id, as: String?)
         return name if name && !name.strip.empty?
       end
-      "copy #{(copy_id || theirs_root.hexstring)[0, 8]}"
+      "copy #{(copy_id || theirs_root)[0, 8]}"
     end
 
     # Who a line's card names (plan 411, ID1-NAMES; 1104's "The hover
@@ -341,15 +356,12 @@ module Burl
     def self.line_author(db : DB::Database | DB::Connection, stable_id : String, text : String,
                          rich_spans : String?) : LineAuthor?
       rows = db.query_all(<<-SQL, stable_id, content_hash(stable_id, text, rich_spans),
-        SELECT w.write_id, w.author, w.client, w.host, w.key_fingerprint, w.signature, w.at, i.copy_id, i.theirs_root,
-               EXISTS (SELECT 1 FROM merge_conflicts c WHERE c.import_id = i.import_id
-                       AND c.block_stable_id = l.line_stable_id AND c.resolution = 'theirs')
+        SELECT w.write_id, w.author, w.client, w.host, w.key_fingerprint, w.signature, w.at
         FROM line_attributions l JOIN attribution_writes w USING (write_id)
-        LEFT JOIN imports i ON w.client = 'import' AND i.import_id = w.write_id
         WHERE l.line_stable_id = ? AND l.content_hash = ?
         ORDER BY l.rowid DESC, w.author, w.client, w.host
         SQL
-        as: {String, String, String, String, String?, Bytes?, String, String?, Bytes?, Bool})
+        as: {String, String, String, String, String?, Bytes?, String})
       return nil if rows.empty?
       # Signed means proven (1105's reader obligation): a signature that
       # does not verify, or whose key has not arrived, reads as unsigned.
@@ -364,11 +376,16 @@ module Burl
         row, known = candidate, verdict
         break
       end
-      write_id, author, client, host, fingerprint, signature, at, copy_id, theirs_root, kept_theirs = row
+      write_id, author, client, host, fingerprint, signature, at = row
       signed = known.is_a?(Bool) ? known : verified?(db, write_id, author, client, host, fingerprint, signature)
       case client
       when "import"
-        copy = (copy_id || theirs_root.try(&.hexstring)).try(&.[0, 8])
+        # The drain that wrote it, as `Drains` holds it (none in a fork,
+        # which carries no drains), and whether a conflict on this line
+        # kept theirs in that drain, as the queue's owner answers.
+        origin = Drains.origin_of(db, write_id)
+        copy = origin.try { |(copy_id, theirs_root)| (copy_id || theirs_root.try(&.hexstring)).try(&.[0, 8]) }
+        kept_theirs = origin ? Conflicts.kept_theirs?(db, write_id, stable_id) : false
         LineAuthor.new(kept_theirs ? Kind::Theirs : Kind::Merged, author, host, signed, copy, at)
       when "mcp"
         # An alias's write is signed only when the root that certified the

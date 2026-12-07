@@ -168,5 +168,109 @@ module Burl
         read_root(rs)
       end
     end
+
+    # Every named root in the order its row was written, oldest first:
+    # a root another side sends keeps that order (`SyncExchange.up`).
+    # Plan 2184 SYNC-ROOTS.
+    def roots_written : Array(Root)
+      rows = [] of Root
+      @db.query("SELECT name, hash, kind, reason, created_at FROM merkle_roots ORDER BY rowid") do |rs|
+        rs.each { rows << read_root(rs) }
+      end
+      rows
+    end
+
+    # Names the tree at `hash` as another side named it: its name, kind and
+    # time kept, and `reason` saying how it came. A name this store already
+    # has keeps its own row. Answers whether it wrote. Plan 2184 SYNC-ROOTS.
+    def adopt_root!(name : String, hash : String, kind : String, created_at : String,
+                    reason : String = "synced") : Bool
+      @db.exec(<<-SQL, name, Merkle.bin(hash), kind, reason, created_at).rows_affected > 0
+        INSERT OR IGNORE INTO merkle_roots (name, hash, kind, reason, created_at)
+        VALUES (:name, :hash, :kind, :reason, :created_at)
+        SQL
+    end
+
+    # Drops every root but the live one and those named in `keep`.
+    def drop_roots_except!(keep : Enumerable(String) = [] of String) : Nil
+      @db.exec("DELETE FROM merkle_roots WHERE name <> ? AND name NOT IN (SELECT value FROM json_each(?))",
+        LIVE_ROOT, keep.to_a.to_json)
+    end
+
+    # Drops every root whose reason is `reason`.
+    def drop_roots_with_reason!(reason : String) : Nil
+      @db.exec("DELETE FROM merkle_roots WHERE reason = ?", reason)
+    end
+
+    # Drops every pin whose name starts with `prefix`, but `except`, and
+    # with `older_than` (a time as `created_at` is written) only those
+    # made before it.
+    def drop_pins!(prefix : String, except : String? = nil, older_than : String? = nil) : Nil
+      pattern = prefix.gsub(/[\\%_]/) { |c| "\\#{c}" } + "%"
+      sql = String.build do |io|
+        io << "DELETE FROM merkle_roots WHERE kind = 'pin' AND name LIKE ? ESCAPE '\\'"
+        io << " AND name <> ?" if except
+        io << " AND created_at < ?" if older_than
+      end
+      args = [pattern] of DB::Any
+      except.try { |e| args << e }
+      older_than.try { |t| args << t }
+      @db.exec(sql, args: args)
+    end
+
+    # Drops the pin `name`, and no root of another kind by that name.
+    def drop_pin!(name : String) : Nil
+      @db.exec("DELETE FROM merkle_roots WHERE name = ? AND kind = 'pin'", name)
+    end
+
+    # The names of every root but the live one that name the tree `hash`.
+    def root_names_for(hash : String) : Array(String)
+      @db.query_all("SELECT name FROM merkle_roots WHERE hash = ? AND name <> ?", Merkle.bin(hash), LIVE_ROOT, as: String)
+    end
+
+    # Points the root `name` at the tree `hash`, keeping its kind, reason,
+    # time and row: a revert rewinds a pin or a consumed record to the
+    # tree it named before the drain it undoes (`Checkout`). The caller
+    # checks this store holds `hash`. Plan 2184 CHECKOUT-ROOTS.
+    def move_root!(name : String, hash : String) : Nil
+      raise Error.new("cannot move the live root this way") if name == LIVE_ROOT
+      @db.exec("UPDATE merkle_roots SET hash = ? WHERE name = ?", Merkle.bin(hash), name)
+    end
+
+    # What dropping the root `name` would let compaction free: how many
+    # objects it reaches that nothing else does, and their bytes (plan 280
+    # ORPHANFORKS, `Fork.held`; moved here with RECORDS-3, plan 2184).
+    # "Else" is what `REACHABLE_CTE` starts from, less `name`: every other
+    # root, the open merge conflicts' trees and the versions the note log
+    # keeps (ADR-0067). Until FORK-HELD-PARITY (plan 2184) it left the
+    # note log out, so a fork whose note had since been edited counted the
+    # old version as freed, and compaction kept it. Read only. Two walks of
+    # the store, so it costs about what a compaction's mark does.
+    def held_only_by(name : String) : {Int64, Int64}
+      @db.query_one(<<-SQL, name, name, as: {Int64, Int64})
+        WITH RECURSIVE
+        others(hash) AS (
+            SELECT hash FROM merkle_roots WHERE name <> ?
+            UNION
+            SELECT base_hash FROM merge_conflicts WHERE resolved_at IS NULL AND base_hash IS NOT NULL
+            UNION
+            SELECT mine_hash FROM merge_conflicts WHERE resolved_at IS NULL AND mine_hash IS NOT NULL
+            UNION
+            SELECT theirs_hash FROM merge_conflicts WHERE resolved_at IS NULL
+            UNION
+            SELECT version FROM note_log WHERE version IS NOT NULL
+            UNION
+            SELECT e.child_hash FROM object_edges e JOIN others r ON e.parent_hash = r.hash
+        ),
+        mine(hash) AS (
+            SELECT hash FROM merkle_roots WHERE name = ?
+            UNION
+            SELECT e.child_hash FROM object_edges e JOIN mine r ON e.parent_hash = r.hash
+        )
+        SELECT count(*), coalesce(sum(o.size), 0)
+        FROM mine m JOIN objects o ON o.hash = m.hash
+        WHERE m.hash NOT IN (SELECT hash FROM others)
+        SQL
+    end
   end
 end

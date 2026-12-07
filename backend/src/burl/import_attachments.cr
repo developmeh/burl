@@ -20,21 +20,11 @@ module Burl
     # or from an edit outside burl.
     def self.refuse_unsafe_attachment_names!(source : DB::Database) : Nil
       bad = [] of String
-      source.query(<<-SQL) do |rs|
-        SELECT n.id, n.title, s.filename FROM sqlar s JOIN notes n ON n.id = s.note_id
-        UNION ALL
-        SELECT n.id, n.title, f.name_hint FROM note_files nf
-          JOIN files f ON f.id = nf.file_id JOIN notes n ON n.id = nf.note_id
-        UNION ALL
-        SELECT n.id, n.title, sc.filename FROM shortcuts sc JOIN notes n ON n.id = sc.note_id
-        SQL
-        rs.each do
-          id, title, name = rs.read(Int64), rs.read(String), rs.read(String)
-          begin
-            Attachments.check_filename!(name)
-          rescue Attachments::Refused
-            bad << "note #{title.inspect} (id #{id} in the copy) has an attachment named #{name.inspect}"
-          end
+      Attachments.each_name(source) do |id, title, name|
+        begin
+          Attachments.check_filename!(name)
+        rescue Attachments::Refused
+          bad << "note #{title.inspect} (id #{id} in the copy) has an attachment named #{name.inspect}"
         end
       end
       return if bad.empty?
@@ -62,37 +52,20 @@ module Burl
     # elsewhere) has nothing to measure and is left alone.
     def self.refuse_forged_attachment_bytes!(source : DB::Database) : Nil
       bad = [] of String
-      source.query(<<-SQL) do |rs|
-        SELECT n.id, n.title, s.filename, s.sz, s.data, s.content_hash
-          FROM sqlar s JOIN notes n ON n.id = s.note_id
-        SQL
-        rs.each do
-          id, title, name = rs.read(Int64), rs.read(String), rs.read(String)
-          sz, data, declared = rs.read(Int64), rs.read(Bytes), rs.read(String)
-          problem = begin
-            actual = verified_stored_digest(data, sz)
-            actual == declared ? nil : "its bytes hash to #{actual}, not the #{declared} it declares"
-          rescue ex : Attachments::Refused
-            ex.message
-          rescue ex : Compress::Zlib::Error | Compress::Deflate::Error | IO::Error
-            "its stream is not a valid deflate stream (#{ex.message})"
-          end
-          bad << "note #{title.inspect} (id #{id} in the copy), attachment #{name.inspect}: #{problem}" if problem
+      Attachments.each_embedded(source) do |id, title, name, sz, data, declared|
+        problem = begin
+          actual = verified_stored_digest(data, sz)
+          actual == declared ? nil : "its bytes hash to #{actual}, not the #{declared} it declares"
+        rescue ex : Attachments::Refused
+          ex.message
+        rescue ex : Compress::Zlib::Error | Compress::Deflate::Error | IO::Error
+          "its stream is not a valid deflate stream (#{ex.message})"
         end
+        bad << "note #{title.inspect} (id #{id} in the copy), attachment #{name.inspect}: #{problem}" if problem
       end
-      source.query(<<-SQL) do |rs|
-        SELECT f.id, f.name_hint, f.content_hash, f.size_raw, f.codec,
-               (SELECT n.title FROM note_files nf JOIN notes n ON n.id = nf.note_id
-                 WHERE nf.file_id = f.id ORDER BY n.id LIMIT 1)
-          FROM files f
-         WHERE NOT (f.size_raw > 0 AND NOT EXISTS (SELECT 1 FROM file_chunks c WHERE c.file_id = f.id))
-        SQL
-        rs.each do
-          file_id, name, declared, size_raw, codec = rs.read(Int64), rs.read(String), rs.read(String), rs.read(Int64), rs.read(String)
-          title = rs.read(String?)
-          problem = forged_file_problem(source, file_id, declared, size_raw, codec)
-          bad << "#{title ? "note #{title.inspect}, " : ""}attachment #{name.inspect} (file #{file_id} in the copy): #{problem}" if problem
-        end
+      Attachments.each_stored_file(source) do |file_id, name, declared, size_raw, codec, title|
+        problem = forged_file_problem(source, file_id, declared, size_raw, codec)
+        bad << "#{title ? "note #{title.inspect}, " : ""}attachment #{name.inspect} (file #{file_id} in the copy): #{problem}" if problem
       end
       return if bad.empty?
       raise Refused.new(
@@ -124,20 +97,17 @@ module Burl
                                          size_raw : Int64, codec : String) : String?
       digest = Digest::SHA256.new
       total = 0_i64
-      source.query("SELECT data FROM file_chunks WHERE file_id = :id ORDER BY seq", file_id) do |rs|
-        rs.each do
-          data = rs.read(Bytes)
-          if codec == "deflate"
-            Attachments.inflate_stream(data, Attachments::CHUNK_BYTES.to_i64) do |slice|
-              total += slice.size
-              digest << slice
-            end
-          else
-            total += data.size
-            digest << data
+      Attachments.each_chunk_data(source, file_id) do |data|
+        if codec == "deflate"
+          Attachments.inflate_stream(data, Attachments::CHUNK_BYTES.to_i64) do |slice|
+            total += slice.size
+            digest << slice
           end
-          return "its chunks hold more than the #{size_raw} bytes it declares" if total > size_raw
+        else
+          total += data.size
+          digest << data
         end
+        return "its chunks hold more than the #{size_raw} bytes it declares" if total > size_raw
       end
       return "its chunks hold #{total} bytes, not the #{size_raw} it declares" unless total == size_raw
       actual = digest.hexfinal
@@ -184,34 +154,12 @@ module Burl
     def self.attachment_rows(conn : DB::Connection, schema : String,
                              note_sid : String? = nil) : Hash(String, Array(AttachmentRow))
       out = Hash(String, Array(AttachmentRow)).new { |h, k| h[k] = [] of AttachmentRow }
-      only = note_sid ? "WHERE n.stable_id = :sid" : ""
-      sql = <<-SQL
-        SELECT n.stable_id, 'sqlar', s.filename, s.content_hash, s.sz, s.mime_type, 1,
-               'embedded', NULL, s.name
-          FROM #{schema}.sqlar s JOIN #{schema}.notes n ON n.id = s.note_id #{only}
-        UNION ALL
-        SELECT n.stable_id, 'chunked', f.name_hint, f.content_hash, f.size_raw, f.mime,
-               CASE WHEN f.size_raw > 0 AND NOT EXISTS
-                      (SELECT 1 FROM #{schema}.file_chunks c WHERE c.file_id = f.id)
-                    THEN 0 ELSE 1 END,
-               nf.role, NULL, CAST(f.id AS TEXT)
-          FROM #{schema}.note_files nf JOIN #{schema}.files f ON f.id = nf.file_id
-          JOIN #{schema}.notes n ON n.id = nf.note_id #{only}
-        UNION ALL
-        SELECT n.stable_id, 'shortcut', sc.filename, NULL, 0, NULL, 1, 'embedded',
-               sc.external_path, CAST(sc.id AS TEXT)
-          FROM #{schema}.shortcuts sc JOIN #{schema}.notes n ON n.id = sc.note_id #{only}
-        SQL
-      args = note_sid ? [note_sid] : [] of String
-      conn.query(sql, args: args) do |rs|
-        rs.each do
-          sid = rs.read(String)
-          out[sid] << AttachmentRow.new(
-            kind: Attachment::Kind.from_sql(rs.read(String)), filename: rs.read(String),
-            digest: rs.read(String?), size: rs.read(Int64), mime: rs.read(String?),
-            present: rs.read(Int64) == 1, role: rs.read(String),
-            external_path: rs.read(String?), key: rs.read(String))
-        end
+      Attachments.drain_rows(conn, schema, note_sid).each do |(sid, kind, filename, digest, size, mime, present, role, path, key)|
+        out[sid] << AttachmentRow.new(
+          kind: Attachment::Kind.from_sql(kind), filename: filename,
+          digest: digest, size: size, mime: mime,
+          present: present, role: role,
+          external_path: path, key: key)
       end
       out
     end
@@ -251,8 +199,7 @@ module Burl
         return entry.content_hash
       end
       note.attached.linked.each do |e|
-        hint = conn.query_one?("SELECT name_hint FROM files WHERE content_hash = :h",
-          e.content_hash, as: String)
+        hint = Attachments.name_hint_for(conn, e.content_hash)
         return e.content_hash if hint == filename
       end
       nil
@@ -304,11 +251,7 @@ module Burl
     # are `main` on their own connection, so the schema cannot say.
     def self.recorded_skips(conn : DB::Connection, schema : String, current : String,
                             theirs : Bool = false) : Array(SkipKey)
-      row = conn.query_one?(<<-SQL, current, as: {String, String?})
-        SELECT import_id, skipped_attachments FROM #{schema}.imports
-         WHERE carried_attachments = 1 AND import_id != :current
-         ORDER BY rowid DESC LIMIT 1
-        SQL
+      row = Drains.latest_skips(conn, schema, current)
       return [] of SkipKey unless row && (value = row[1])
       parse_skips(value) || raise Refused.new(
         "import #{row[0]} in #{theirs ? "the notebook being drained" : "this notebook"} records " \
@@ -327,10 +270,7 @@ module Burl
     # tree it consumed.
     def self.unsettled_old_drains(conn : DB::Connection, schema : String,
                                   current : String) : Array({String, String})
-      conn.query_all(<<-SQL, current, as: {String, Bytes}).map { |id, root| {id, Merkle.hex(root)} }
-        SELECT import_id, theirs_root FROM #{schema}.imports
-         WHERE carried_attachments = 0 AND skipped_attachments IS NULL AND import_id != :current
-        SQL
+      Drains.unsettled_old(conn, schema, current)
     end
 
     # What an old drain skipped, read off the trees: what the tree it
@@ -389,45 +329,21 @@ module Burl
       end
 
       def copy_sqlar(conn : DB::Connection, note_id : Int64, t : AttachmentRow) : Nil
-        row = stored_row("SELECT filename, mime_type, mode, mtime, sz, data, content_hash FROM sqlar WHERE name = ?", t.key)
-        conn.exec(<<-SQL, args: ["notes/#{note_id}/#{row[0]}", note_id] + row)
-          INSERT INTO sqlar (name, note_id, filename, mime_type, mode, mtime, sz, data, content_hash)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-          SQL
+        Attachments.copy_sqlar!(@theirs.db, conn, t.key, note_id)
       end
 
       def copy_shortcut(conn : DB::Connection, note_id : Int64, origin : String?, t : AttachmentRow) : Nil
-        row = stored_row("SELECT filename, external_path FROM shortcuts WHERE id = ?", t.key.to_i64)
-        conn.exec "INSERT INTO shortcuts (note_id, filename, external_path, origin) VALUES (?, ?, ?, ?)",
-          args: [note_id.as(DB::Any)] + row + [origin.as(DB::Any)]
+        filename, path = Attachments.shortcut_at(@theirs.db, t.key.to_i64)
+        Attachments.insert_shortcut!(conn, note_id, filename, path, origin)
       end
 
       def copy_file(conn : DB::Connection, t : AttachmentRow) : Int64
-        row = stored_row("SELECT content_hash, name_hint, mime, size_raw, size_stored, codec FROM files WHERE id = ?", t.key.to_i64)
-        id = conn.scalar(<<-SQL, args: row).as(Int64)
-          INSERT INTO files (content_hash, name_hint, mime, size_raw, size_stored, codec)
-          VALUES (?, ?, ?, ?, ?, ?) RETURNING id
-          SQL
-        @theirs.db.query("SELECT seq, data, size_raw FROM file_chunks WHERE file_id = ? ORDER BY seq", t.key.to_i64) do |rs|
-          rs.each do
-            seq, data, size = rs.read, rs.read, rs.read
-            conn.exec "INSERT INTO file_chunks (file_id, seq, data, size_raw) VALUES (?, ?, ?, ?)",
-              args: [id.as(DB::Any), seq.as(DB::Any), data.as(DB::Any), size.as(DB::Any)]
-          end
-        end
-        id
+        Attachments.copy_file!(@theirs.db, conn, t.key.to_i64)
       end
 
       def sqlar_bytes(conn : DB::Connection, t : AttachmentRow) : Bytes
-        data, sz = @theirs.db.query_one("SELECT data, sz FROM sqlar WHERE name = ?", t.key, as: {Bytes, Int64})
+        data, sz = Attachments.sqlar_data(@theirs.db, t.key)
         data.size == sz ? data : Attachments.inflate(data)
-      end
-
-      # One row of the copy's, every column as stored.
-      private def stored_row(sql : String, key : DB::Any) : Array(DB::Any)
-        @theirs.db.query_one(sql, key) do |rs|
-          Array(DB::Any).new(rs.column_count) { rs.read.as(DB::Any) }
-        end
       end
     end
 
@@ -516,7 +432,7 @@ module Burl
           next if t.filename == m.filename || renamed.has_key?(digest) || queued.includes?(digest)
           base_name = base_obj.try(&.attached.linked.find { |e| e.content_hash == digest }).try(&.name)
           if base_name == m.filename && rename_reaches_every_holder?(digest, t.filename)
-            @conn.exec "UPDATE files SET name_hint = :name WHERE content_hash = :digest", t.filename, digest
+            Attachments.rename_file_hint!(@conn, digest, t.filename)
             @attachment_count += 1
             renamed[digest] = t.filename
           elsif base_name == t.filename
@@ -549,11 +465,7 @@ module Burl
       # `new`, in any tier, since a note's attachments are named apart.
       # Otherwise the pair is queued and mine's name stands.
       private def rename_reaches_every_holder?(digest : String, new : String) : Bool
-        holders = @conn.query_all(<<-SQL, digest, as: String)
-          SELECT DISTINCT n.stable_id FROM note_files nf
-            JOIN files f ON f.id = nf.file_id JOIN notes n ON n.id = nf.note_id
-           WHERE f.content_hash = :digest
-          SQL
+        holders = Attachments.file_holders(@conn, digest)
         holders.all? do |holder|
           theirs = @source.attachments[holder]? || [] of AttachmentRow
           next false unless theirs.any? { |r| r.kind.chunked? && r.digest == digest && r.filename == new }
@@ -636,13 +548,9 @@ module Burl
       private def asked_before?(sid : String, filename : String,
                                 m : AttachmentRow, t : AttachmentRow) : Bool
         pair = [m.digest, t.digest].sort_by!(&.to_s)
-        rows = @conn.query_all(<<-SQL, sid, filename, as: {Bytes?, Bytes})
-          SELECT mine_hash, theirs_hash FROM main.merge_conflicts
-           WHERE kind = 'attachment' AND note_stable_id = :sid AND attachment = :filename
-          SQL
-        rows.any? do |mine_hash, theirs_hash|
-          asked = [mine_hash, theirs_hash].map do |hash|
-            hash.try { |h| @store.note_object?(Merkle.hex(h)) }.try { |obj| Import.object_digest(@conn, obj, filename) }
+        Conflicts.attachment_rows(@conn, sid, filename).any? do |mine_hash, theirs_hash|
+          asked = [mine_hash, theirs_hash.as(String?)].map do |hash|
+            hash.try { |h| @store.note_object?(h) }.try { |obj| Import.object_digest(@conn, obj, filename) }
           end
           asked.sort_by!(&.to_s) == pair
         end
@@ -651,12 +559,11 @@ module Burl
       private def remove_attachment(note_id : Int64, m : AttachmentRow, counted : Bool = true) : Nil
         case m.kind
         in .sqlar?
-          @conn.exec "DELETE FROM sqlar WHERE name = :name", m.key
+          Attachments.drop_sqlar!(@conn, m.key)
         in .chunked?
-          @conn.exec "DELETE FROM note_files WHERE note_id = :n AND file_id = :f AND role = :r",
-            note_id, m.key.to_i64, m.role
+          Attachments.unlink_file!(@conn, note_id, m.key.to_i64, m.role)
         in .shortcut?
-          @conn.exec "DELETE FROM shortcuts WHERE id = :id", m.key.to_i64
+          Attachments.drop_shortcut!(@conn, m.key.to_i64)
         end
         @attachment_count += 1 if counted
       end
@@ -669,8 +576,7 @@ module Burl
           @attachment_bytes += t.size
         in .chunked?
           file_id = import_file(t)
-          @conn.exec "INSERT OR IGNORE INTO note_files (note_id, file_id, role) VALUES (:n, :f, :r)",
-            note_id, file_id, t.role
+          Attachments.link_file!(@conn, note_id, file_id, t.role)
         in .shortcut?
           # Ruling 3: the path, and the machine it points into. No bytes.
           byte_source.copy_shortcut(@conn, note_id, @attachment_origin, t)
@@ -682,7 +588,7 @@ module Burl
       # handle copies with none, so it arrives absent and a rehydrate can
       # fill it later (ADR-0038).
       private def import_file(t : AttachmentRow, counted : Bool = true) : Int64
-        if id = @conn.query_one?("SELECT id FROM files WHERE content_hash = :h", t.digest, as: Int64)
+        if id = Attachments.file_id_for(@conn, t.digest)
           byte_source.fill(@conn, id, t) if t.present
           return id
         end

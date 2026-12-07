@@ -296,10 +296,7 @@ module Burl
         written = 0
         WriteTransaction.open(@database.db) do |conn|
           Identity.record_root!(conn, home)
-          written = conn.exec(<<-SQL, home.fingerprint, key, signature).rows_affected.to_i
-            INSERT OR IGNORE INTO key_revocations (revoker_fingerprint, revoked_fingerprint, signature)
-            VALUES (?, ?, ?)
-            SQL
+          written = Identity::Link.store_revocation!(conn, home.fingerprint, key, signature).to_i
         end
         if written > 0
           @database.save
@@ -331,10 +328,7 @@ module Burl
             {asker.fingerprint, home.fingerprint, request.half},
             {home.fingerprint, asker.fingerprint, half},
           }.each do |(signer_fp, signed_fp, signature)|
-            conn.exec(<<-SQL, signer_fp, signed_fp, signature)
-              INSERT OR IGNORE INTO cross_signatures (signer_fingerprint, signed_fingerprint, signature)
-              VALUES (?, ?, ?)
-              SQL
+            Identity::Link.store_half!(conn, signer_fp, signed_fp, signature)
           end
         end
         @database.save

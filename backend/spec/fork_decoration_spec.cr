@@ -124,10 +124,10 @@ describe "Burl::Import of a fork's decoration (plan 1857 FORKDECOR)" do
     with_decorated_home(true) do |home, fork_path|
       Burl::Fork.write!(home, decor_note(home).id, fork_path)
       Burl::Shaders.new(home.db).set_source("grain", GRAIN.sub("0.5", "0.6"))
-      before = Burl::DecorDrain.shaders_on(home.db).map(&.source)
+      before = Burl::Shaders.rows_on(home.db).map(&.source)
       Burl::Import.report(home, fork_path, DEVICE).decoration.should be_empty
       Burl::Import.apply!(home, fork_path, DEVICE)
-      Burl::DecorDrain.shaders_on(home.db).map(&.source).should eq(before)
+      Burl::Shaders.rows_on(home.db).map(&.source).should eq(before)
     end
   end
 

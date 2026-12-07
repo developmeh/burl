@@ -84,10 +84,6 @@ module Burl
       include JSON::Serializable
     end
 
-    # The identity tables a fork carries (`Fork.copy_identity`).
-    IDENTITY_TABLES = {"identity_keys", "alias_certificates", "cross_signatures", "key_revocations",
-                       "trust_records", "guidance_writes", "line_attributions", "attribution_writes"}
-
     class Error < Exception
     end
 
@@ -170,10 +166,7 @@ module Burl
           raise Error.new("version #{version.name} names #{version.note}, which did not arrive") unless merkle.object_kind(version.note)
           wrapper = Merkle::Blob.of("root", Merkle.serialize_root(1, false), [version.note])
           merkle.ingest!(wrapper.hash, wrapper.kind, wrapper.text, wrapper.children)
-          conn.exec(<<-SQL, version.name, Merkle.bin(wrapper.hash), version.kind, version.created_at)
-            INSERT OR IGNORE INTO merkle_roots (name, hash, kind, reason, created_at)
-            VALUES (:name, :hash, :kind, 'synced', :created_at)
-            SQL
+          merkle.adopt_root!(version.name, wrapper.hash, version.kind, version.created_at)
         end
       end
     end
@@ -200,8 +193,7 @@ module Burl
     # Returns the retained root's name, or nil when another root held it.
     def self.switch!(db : Database, live : Live, & : String -> Bytes) : String?
       replaced = db.merkle.root_hash
-      held = db.db.query_one("SELECT count(*) FROM merkle_roots WHERE hash = ? AND name <> ?",
-        Merkle.bin(replaced), Merkle::LIVE_ROOT, as: Int64) > 0 # rule:switchheld
+      held = !db.merkle.root_names_for(replaced).empty? # rule:switchheld
       wanted = live.notes.flat_map(&.attachments).map(&.content_hash).to_set
       bytes = {} of String => Bytes
       wanted.each do |hash|
@@ -219,11 +211,10 @@ module Burl
         live.objects.each do |object|
           merkle.ingest!(object.hash, object.kind, object.body, expand(merkle, object), base: object.base)
         end
-        conn.exec "DELETE FROM merkle_roots WHERE kind = 'pin' AND name LIKE 'fork:%' AND name <> ?", pin
+        merkle.drop_pins!("fork:", except: pin)
         merkle.pin!(pin, live.root)
-        conn.exec "DELETE FROM published_copies WHERE is_copy = 1"
-        conn.exec "INSERT INTO published_copies (copy_id, fork_root, is_copy) VALUES (?, ?, 1)",
-          live.copy_id, Merkle.bin(live.root)
+        Copies.forget_own!(conn)
+        Copies.record!(conn, live.copy_id, live.root, is_copy: true)
       end
       retained = Checkout.revert!(db, pin, DeviceId.current) do |conn|
         match_attachments!(conn, live, bytes)
@@ -242,16 +233,7 @@ module Burl
     # them, never before.
     def self.record!(db : Database, peer : String, scope : String, sync_id : String,
                      names : Enumerable(String)) : Nil
-      WriteTransaction.open(db.db) do |conn|
-        conn.exec(<<-SQL, peer, scope, sync_id)
-          INSERT INTO sync_peers (peer, scope, sync_id, synced_at)
-          VALUES (:peer, :scope, :sync_id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-          ON CONFLICT (peer, scope) DO UPDATE SET sync_id = excluded.sync_id, synced_at = excluded.synced_at
-          SQL
-        names.each do |name|
-          conn.exec "INSERT OR IGNORE INTO sync_peer_roots (peer, scope, root_name) VALUES (?, ?, ?)", peer, scope, name
-        end
-      end
+      WriteTransaction.open(db.db) { |conn| SyncPeers.record!(conn, peer, scope, sync_id, names) }
     end
 
     # Where a sent payload's root names wait until the peer says it applied
@@ -262,8 +244,7 @@ module Burl
 
     def self.pending!(db : Database, peer : String, scope : String, sync_id : String,
                       names : Enumerable(String)) : Nil
-      db.db.exec "DELETE FROM sync_peer_roots WHERE peer = ? AND scope LIKE ?", peer, "#{PENDING}%:#{scope}"
-      db.db.exec "DELETE FROM sync_peers WHERE peer = ? AND scope LIKE ?", peer, "#{PENDING}%:#{scope}"
+      SyncPeers.forget_like!(db.db, peer, "#{PENDING}%:#{scope}")
       record!(db, peer, "#{PENDING}#{sync_id}:#{scope}", sync_id, names)
     end
 
@@ -271,24 +252,21 @@ module Burl
     # peer's record. False when no such send is waiting.
     def self.confirm!(db : Database, peer : String, scope : String, sync_id : String) : Bool
       pending = "#{PENDING}#{sync_id}:#{scope}"
-      return false unless db.db.query_one?("SELECT 1 FROM sync_peers WHERE peer = ? AND scope = ?", peer, pending, as: Int64)
+      return false unless SyncPeers.holds?(db.db, peer, pending)
       record!(db, peer, scope, sync_id, recorded_roots(db, peer, pending))
-      db.db.exec "DELETE FROM sync_peer_roots WHERE peer = ? AND scope = ?", peer, pending
-      db.db.exec "DELETE FROM sync_peers WHERE peer = ? AND scope = ?", peer, pending
+      SyncPeers.forget!(db.db, peer, pending)
       true
     end
 
     # The root names `db` has recorded `peer` holding for `scope`.
     def self.recorded_roots(db : Database, peer : String, scope : String) : Set(String)
-      db.db.query_all("SELECT root_name FROM sync_peer_roots WHERE peer = ? AND scope = ?",
-        peer, scope, as: String).to_set
+      SyncPeers.roots(db.db, peer, scope)
     end
 
     # A fork's notes, by stable id, with their times, view and attachments.
     private def self.note_rows(fork : Database) : Array(NoteRow)
       attachments = Attachments.new(fork.db)
-      fork.db.query_all("SELECT id, stable_id, created_at, updated_at, view FROM notes ORDER BY stable_id",
-        as: {Int64, String, String, String, String?}).map do |(id, sid, created, updated, view)|
+      Notes.time_rows(fork.db).map do |(id, sid, created, updated, view)|
         carried = attachments.list(id).reject { |a| a.kind.shortcut? || a.absent? }.map do |a|
           AttachmentRow.new(a.filename, a.mime, stored_hash(fork.db, a))
         end
@@ -299,24 +277,18 @@ module Burl
     # The fork's pending write conflicts, which `Fork#copy_note` copied from
     # home for the carried lines (P1).
     private def self.conflict_rows(fork : Database) : Array(ConflictRow)
-      fork.db.query_all(<<-SQL, as: {String, String, String?, String, String, String}).map { |r| ConflictRow.new(*r) }
-        SELECT note_stable_id, block_stable_id, base_text, theirs_text, origin, created_at
-        FROM write_conflicts WHERE resolved_at IS NULL ORDER BY id
-        SQL
+      WriteConflicts.carried_rows(fork.db).map { |r| ConflictRow.new(*r) }
     end
 
     private def self.retired_rows(fork : Database) : Array(RetiredRow)
-      fork.db.query_all("SELECT stable_id, retired_at FROM annotations WHERE retired_at IS NOT NULL ORDER BY stable_id",
-        as: {String, String}).map { |(sid, at)| RetiredRow.new(sid, at) }
+      Annotations.retired(fork.db).map { |(sid, at)| RetiredRow.new(sid, at) }
     end
 
     private def self.identity_rows(fork : Database) : Array(IdentityTable)
-      IDENTITY_TABLES.to_a.map do |table|
+      Identity::Rows::CARRIED.to_a.map do |table|
         columns = Migrate.carried_columns(fork.db, table)
         rows = [] of Array(JSON::Any)
-        fork.db.query("SELECT #{columns.join(", ")} FROM #{table} ORDER BY rowid") do |rs|
-          rs.each { rows << columns.map { to_json_any(rs.read) } }
-        end
+        Identity::Rows.each(fork.db, table, columns) { |cells| rows << cells.map { |cell| to_json_any(cell) } }
         IdentityTable.new(table, columns, rows)
       end
     end
@@ -354,9 +326,9 @@ module Burl
     # SHA-256 of the bytes, which is what a note's hash covers.
     def self.stored_hash(db, a : Attachment) : String
       hash = if a.kind.sqlar?
-               db.query_one?("SELECT content_hash FROM sqlar WHERE name = ?", a.sqlar_name, as: String)
+               a.sqlar_name.try { |name| Attachments.sqlar_digest(db, name) }
              elsif file_id = a.file_id
-               db.query_one?("SELECT content_hash FROM files WHERE id = ?", file_id, as: String)
+               Attachments.digest_of_file(db, file_id)
              end
       hash || raise Error.new("no content hash for #{a.filename} on note #{a.note_id}")
     end
@@ -367,7 +339,7 @@ module Burl
     private def self.match_attachments!(conn : DB::Connection, live : Live, bytes : Hash(String, Bytes)) : Nil
       attachments = Attachments.new(conn)
       live.notes.each do |row|
-        id = conn.query_one?("SELECT id FROM notes WHERE stable_id = ?", row.stable_id, as: Int64)
+        id = Notes.id_by_stable_id(conn, row.stable_id)
         next unless id
         wanted = row.attachments.map { |a| {a.filename, a.mime, a.content_hash} }
         have = attachments.list(id).reject(&.kind.shortcut?)
@@ -378,9 +350,9 @@ module Burl
             next
           end
           if a.kind.sqlar?
-            conn.exec "DELETE FROM sqlar WHERE name = ?", a.sqlar_name
+            a.sqlar_name.try { |name| Attachments.drop_sqlar!(conn, name) }
           else
-            conn.exec "DELETE FROM note_files WHERE note_id = ? AND file_id = ?", id, a.file_id
+            a.file_id.try { |file_id| Attachments.unlink_file_any_role!(conn, id, file_id) }
           end
         end
         row.attachments.each do |a|
@@ -396,17 +368,16 @@ module Burl
     # retirement, and the identity rows, unioned as a drain unions them.
     private def self.copy_rows!(conn : DB::Connection, live : Live) : Nil
       live.notes.each do |row|
-        conn.exec "UPDATE notes SET created_at = ?, updated_at = ?, view = ? WHERE stable_id = ?",
-          row.created_at, row.updated_at, row.view, row.stable_id
+        Notes.set_times_and_view!(conn, row.stable_id, row.created_at, row.updated_at, row.view)
       end
       live.retired.each do |row|
-        conn.exec "UPDATE annotations SET retired_at = ? WHERE stable_id = ?", row.retired_at, row.stable_id
+        Annotations.retire!(conn, row.stable_id, row.retired_at)
       end
       rows = Import::IdentityRows.new
       live.identity.each do |t|
         rows[t.table] = {t.columns, t.rows.map { |r| r.map { |v| from_json_any(v).as(DB::Any) } }}
       end
-      Import.union_identity!(conn, rows)
+      Identity::Rows.union!(conn, rows)
     end
 
     # The phone takes home's pending queue for its lines (P2): its own
@@ -414,25 +385,15 @@ module Burl
     # are unsent (`PhoneEngine#sync`, rule:pullguard), so nothing pending
     # here is the phone's own work.
     private def self.replace_write_conflicts!(conn : DB::Connection, live : Live) : Nil
-      conn.exec "DELETE FROM write_conflicts WHERE resolved_at IS NULL"
-      live.write_conflicts.each do |row|
-        conn.exec(<<-SQL, row.note_stable_id, row.block_stable_id, row.base_text, row.theirs_text, row.origin, row.created_at)
-          INSERT INTO write_conflicts (note_stable_id, block_stable_id, base_text, theirs_text, origin, created_at)
-          VALUES (?, ?, ?, ?, ?, ?)
-          SQL
-      end
+      WriteConflicts.replace_carried!(conn, live.write_conflicts.map do |row|
+        {row.note_stable_id, row.block_stable_id, row.base_text, row.theirs_text, row.origin, row.created_at}
+      end)
     end
 
     # The stable ids from a top-level note down to `scope`, by today's
     # parents.
     private def self.scope_path(db : Database, scope : String) : Array(String)
-      path = db.db.query_all(<<-SQL, scope, as: String)
-        WITH RECURSIVE up(id, parent_id, stable_id, depth) AS (
-          SELECT id, parent_id, stable_id, 0 FROM notes WHERE stable_id = :scope
-          UNION ALL
-          SELECT n.id, n.parent_id, n.stable_id, up.depth + 1 FROM notes n JOIN up ON n.id = up.parent_id)
-        SELECT stable_id FROM up ORDER BY depth DESC
-        SQL
+      path = Notes.path_to(db.db, scope)
       raise Error.new("no note #{scope}") if path.empty?
       path
     end

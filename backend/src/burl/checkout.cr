@@ -1,5 +1,6 @@
 require "db"
 require "./merkle"
+require "./drains"
 require "./write_transaction"
 require "./sort_key"
 require "./device_id"
@@ -229,17 +230,12 @@ module Burl
     # honest "this lineage needs re-publishing" rather than a broken
     # reference.
     private def self.unwind_imports(conn : DB::Connection, target : String) : Nil
-      rows = [] of {String, String?, String}
-      conn.query(<<-SQL, Merkle.bin(target)) do |rs|
-        SELECT import_id, copy_id, fork_root FROM imports
-        WHERE pre_import_root = :target AND merged_root IS NOT NULL
-        SQL
-        rs.each { rows << {rs.read(String), rs.read(String?), Merkle.hex(rs.read(Bytes))} }
-      end
+      rows = Drains.undone_by(conn, target)
+      merkle = Merkle.new(conn)
       rows.each do |(import_id, copy_id, base)|
-        conn.exec "DELETE FROM merge_conflicts WHERE import_id = :id", import_id
-        conn.exec("DELETE FROM merkle_roots WHERE name IN (:base, :theirs)",
-          "import:#{import_id}:base", "import:#{import_id}:theirs")
+        Conflicts.drop_for_import!(conn, import_id)
+        merkle.unpin!("import:#{import_id}:base")
+        merkle.unpin!("import:#{import_id}:theirs")
         unless copy_id
           # The discovered half of the rewind, and it is the same shape
           # as the stamped one below rather than a deletion (#392).
@@ -279,34 +275,22 @@ module Burl
           # import's tree, which would claim a drain that has just been
           # undone.
           rewindable =
-            conn.query_one?("SELECT 1 FROM objects WHERE hash = :hash", Merkle.bin(base), as: Int64) &&
-              conn.query_one?(<<-SQL, Merkle.bin(base), import_id, as: Int64)
-                SELECT 1 FROM imports
-                WHERE copy_id IS NULL AND theirs_root = :base AND import_id <> :self
-                LIMIT 1
-                SQL
+            merkle.holds?(Merkle.bin(base)) &&
+              Drains.consumed_by_other?(conn, base, import_id)
           if rewindable
-            conn.exec("UPDATE merkle_roots SET hash = :hash WHERE name = :name",
-              Merkle.bin(base), "import:#{import_id}:consumed")
+            merkle.move_root!("import:#{import_id}:consumed", base)
           else
-            conn.exec("DELETE FROM merkle_roots WHERE name = :name",
-              "import:#{import_id}:consumed")
+            merkle.unpin!("import:#{import_id}:consumed")
           end
           next
         end
-        if conn.query_one?("SELECT 1 FROM objects WHERE hash = :hash", Merkle.bin(base), as: Int64)
-          conn.exec("UPDATE merkle_roots SET hash = :hash WHERE name = :name",
-            Merkle.bin(base), "fork:#{copy_id}")
-        end
-        original = Merkle.hex?(conn.query_one?(
-          "SELECT fork_root FROM published_copies WHERE copy_id = :id", copy_id, as: Bytes?))
+        merkle.move_root!("fork:#{copy_id}", base) if merkle.holds?(Merkle.bin(base))
+        original = Copies.fork_root_of(conn, copy_id)
         next unless original
         if original == base
-          conn.exec("UPDATE published_copies SET consumed_at = NULL, consumed_root = NULL WHERE copy_id = :id",
-            copy_id)
+          Copies.unconsume!(conn, copy_id)
         else
-          conn.exec("UPDATE published_copies SET consumed_root = :root WHERE copy_id = :id",
-            Merkle.bin(base), copy_id)
+          Copies.rewind!(conn, copy_id, base)
         end
       end
     end
@@ -326,16 +310,13 @@ module Burl
     # fold should see the whole title the store held.
     private def self.fold_titles!(conn : DB::Connection, store : Merkle) : Nil
       folds = [] of {Int64, String}
-      conn.query("SELECT id, CAST(title AS BLOB) FROM notes") do |rs|
-        rs.each do
-          id = rs.read(Int64)
-          title = String.new(rs.read(Bytes))
-          folded = Notes.fold_title(title)
-          folds << {id, folded} unless folded == title
-        end
+      Notes.each_raw_title(conn) do |id, bytes|
+        title = String.new(bytes)
+        folded = Notes.fold_title(title)
+        folds << {id, folded} unless folded == title
       end
       folds.each do |id, folded|
-        conn.exec "UPDATE notes SET title = :title WHERE id = :id", folded, id
+        Notes.set_title!(conn, id, folded)
         store.touch!(id)
       end
     end
@@ -359,17 +340,9 @@ module Burl
 
       def initialize(@conn, @device)
         @store = Merkle.new(@conn)
-        @conn.query(<<-SQL) do |rs|
-          SELECT n.id, n.stable_id, h.hash
-          FROM notes n LEFT JOIN note_hashes h ON h.note_id = n.id
-          SQL
-          rs.each do
-            id = rs.read(Int64)
-            stable_id = rs.read(String)
-            hash = Merkle.hex?(rs.read(Bytes?))
-            @ids[stable_id] = id
-            @hashes[id] = hash if hash
-          end
+        Notes.ids_and_hashes(@conn).each do |(id, stable_id, hash)|
+          @ids[stable_id] = id
+          @hashes[id] = hash if hash
         end
       end
     end
@@ -397,7 +370,7 @@ module Burl
       # reach other extinct notes. Attachments and links follow their
       # rows out, per the header comment.
       pass.ids.each do |stable_id, id|
-        conn.exec "DELETE FROM notes WHERE id = :id", id unless pass.wanted.includes?(stable_id)
+        Notes.delete_row!(conn, id) unless pass.wanted.includes?(stable_id)
       end
 
       # Blocks, in two phases across all rewritten notes rather than
@@ -412,8 +385,8 @@ module Burl
       # a 3,591-line note in a diff pull (measured 2026-11-28 on a
       # `.backup` copy of burl.burl; `checkout_materialise_spec.cr`). The
       # window's rows go with the transaction if anything here raises.
-      pass.rewrite.each { |(id, _)| conn.exec "INSERT OR IGNORE INTO blocks_deferred (note_id) VALUES (:id)", id } # rule:deferblocks
-      pass.rewrite.each { |(id, _)| conn.exec "DELETE FROM blocks WHERE note_id = :id", id }
+      pass.rewrite.each { |(id, _)| Blocks.defer!(conn, id) } # rule:deferblocks
+      pass.rewrite.each { |(id, _)| Blocks.clear_note!(conn, id) }
       pass.rewrite.each do |(id, note)|
         previous = nil.as(String?)
         note.blocks.each do |block_hash|
@@ -422,16 +395,14 @@ module Burl
           # of any hash — only the order they sort into is — so a fresh,
           # evenly-spread sequence reproduces the note exactly, the same
           # argument `Migrate.seed_blocks` makes.
-          previous = SortKey.key_between(previous, nil, pass.device)
-          conn.exec(<<-SQL, id, previous, block.text, block.rich_spans, block.stable_id)
-            INSERT INTO blocks (note_id, ordinal, text, rich_spans, stable_id)
-            VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
-            SQL
+          ordinal = SortKey.key_between(previous, nil, pass.device)
+          previous = ordinal
+          Blocks.insert_raw!(conn, id, {ordinal, block.text, block.rich_spans, block.stable_id})
         end
       end
       blocks = Blocks.new(conn, merkle: pass.store)
       pass.rewrite.each do |(id, _)|
-        conn.exec "DELETE FROM blocks_deferred WHERE note_id = :id", id
+        Blocks.undefer!(conn, id)
         blocks.materialise!(conn, id)
       end
 
@@ -447,7 +418,7 @@ module Burl
       #
       # A note that left the tree needs nothing here: its row is gone by
       # now and `ON DELETE CASCADE` took its guidance with it.
-      pass.rewrite.each { |(id, _)| conn.exec "DELETE FROM guidance_blocks WHERE note_id = :id", id }
+      pass.rewrite.each { |(id, _)| Guidance.clear_note!(conn, id) }
       pass.rewrite.each do |(id, note)|
         guidance_hash = note.guidance
         next unless guidance_hash
@@ -457,11 +428,9 @@ module Burl
           # Fresh ordinals in stored order, for the blocks loop's reason
           # directly above: the values are outside every hash and only
           # the order they sort into is in one.
-          previous = SortKey.key_between(previous, nil, pass.device)
-          conn.exec(<<-SQL, id, previous, block.text, block.rich_spans, block.stable_id)
-            INSERT INTO guidance_blocks (note_id, ordinal, text, rich_spans, stable_id)
-            VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
-            SQL
+          ordinal = SortKey.key_between(previous, nil, pass.device)
+          previous = ordinal
+          Guidance.insert_raw!(conn, id, {ordinal, block.text, block.rich_spans, block.stable_id})
         end
       end
 
@@ -474,7 +443,7 @@ module Burl
       # to *be* the target, and a row outside its tree would fail the
       # rebuilt-hash comparison `revert!` ends with.
       pass.rewrite.each do |(_, note)|
-        conn.exec "DELETE FROM annotations WHERE note_stable_id = :sid", note.stable_id
+        Annotations.drop_note!(conn, note.stable_id)
       end
       pass.rewrite.each do |(_, note)|
         pass.store.annotations_of(note).each do |a|
@@ -579,8 +548,7 @@ module Burl
       end
       wanted_shortcuts.each do |filename|
         next if have_shortcuts.includes?(filename)
-        row = conn.query_one?("SELECT external_path, origin FROM shortcuts WHERE filename = ? LIMIT 1",
-          filename, as: {String, String?})
+        row = Attachments.shortcut_named(conn, filename)
         if row
           add_shortcuts << {filename, row[0], row[1]}
         else
@@ -594,13 +562,12 @@ module Burl
     private def self.write_attachments!(conn : DB::Connection, plans : Array(AttachPlan)) : Nil
       attachments = Attachments.new(conn)
       plans.each do |plan|
-        plan.drop_sqlar.each { |name| conn.exec "DELETE FROM sqlar WHERE name = ?", name }
-        plan.drop_files.each { |fid| conn.exec "DELETE FROM note_files WHERE note_id = ? AND file_id = ?", plan.id, fid }
-        plan.drop_shortcuts.each { |sid| conn.exec "DELETE FROM shortcuts WHERE id = ?", sid }
+        plan.drop_sqlar.each { |name| Attachments.drop_sqlar!(conn, name) }
+        plan.drop_files.each { |fid| Attachments.unlink_file_any_role!(conn, plan.id, fid) }
+        plan.drop_shortcuts.each { |sid| Attachments.drop_shortcut!(conn, sid) }
         plan.add.each { |(filename, mime, bytes)| attachments.insert_unhashed(conn, plan.id, filename, bytes, mime) }
         plan.add_shortcuts.each do |(filename, path, origin)|
-          conn.exec "INSERT INTO shortcuts (note_id, filename, external_path, origin) VALUES (?, ?, ?, ?)",
-            plan.id, filename, path, origin
+          Attachments.insert_shortcut!(conn, plan.id, filename, path, origin)
         end
       end
     end
@@ -622,14 +589,8 @@ module Burl
     # person reverting is the writer, and a drain reading that evidence
     # later is reading a true statement about who last set the value.
     private def self.restore_settings(conn : DB::Connection, pass : Pass, target : String) : Nil
-      settings = pass.store.root_settings(target)
-      conn.exec "DELETE FROM file_settings"
-      return unless settings
-      settings.pairs.each do |(key, value)|
-        conn.exec(<<-SQL, key, value, pass.device)
-          INSERT INTO file_settings (key, value, device) VALUES (:key, :value, :device)
-          SQL
-      end
+      pairs = pass.store.root_settings(target).try(&.pairs) || [] of {String, String}
+      FileSettings.restore_on!(conn, pairs, pass.device)
     end
 
     # One note of the target tree: write its row if it differs, recurse
@@ -657,29 +618,19 @@ module Burl
       note = pass.store.note_object(hash)
       pass.wanted << note.stable_id
       id = pass.ids[note.stable_id]?
-      archived = note.archived ? 1 : 0
       # ADR-0066: a revert across a delete or a restore rebuilds the
       # target's `deleted` as it does `archived`.
-      deleted = note.deleted ? 1 : 0
       if id
         unless pass.hashes[id]? == hash
-          pass.conn.exec(<<-SQL, parent_id, note.sort_key, note.title, note.icon, note.format, note.extension, note.rich_spans, archived, deleted, id)
-            UPDATE notes
-            SET parent_id = :parent_id, sort_key = :sort_key, title = :title,
-                icon = :icon, format = :format, extension = :extension,
-                rich_spans = :rich_spans, archived = :archived, deleted = :deleted
-            WHERE id = :id
-            SQL
+          Notes.update_from_tree!(pass.conn, id, parent_id, note.sort_key, note.title, note.icon, note.format,
+            note.extension, note.rich_spans, note.archived, note.deleted)
           pass.rewrite << {id, note}
         end
       else
         # Body starts empty and is materialised by the block triggers as
         # the blocks land — the same path every ordinary writer takes.
-        pass.conn.exec(<<-SQL, parent_id, note.sort_key, note.title, note.icon, note.format, note.extension, note.rich_spans, archived, deleted, note.stable_id)
-          INSERT INTO notes (parent_id, sort_key, title, body, icon, format, extension, rich_spans, archived, deleted, stable_id)
-          VALUES (:parent_id, :sort_key, :title, '', :icon, :format, :extension, :rich_spans, :archived, :deleted, :stable_id)
-          SQL
-        id = pass.conn.scalar("SELECT last_insert_rowid()").as(Int64)
+        id = Notes.insert_drained!(pass.conn, parent_id, note.sort_key, note.title, note.icon, note.format,
+          note.extension, note.rich_spans, note.stable_id, note.archived, note.deleted)
         pass.ids[note.stable_id] = id
         pass.rewrite << {id, note}
       end

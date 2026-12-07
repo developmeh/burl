@@ -2,6 +2,7 @@ require "./spec_helper"
 require "digest/sha256"
 require "../src/burl/cli"
 require "../src/burl/fork"
+require "./support/fork_held_rig"
 
 # Plan 280, ORPHANFORKS (Paul, 2026-11-19: "List only, I'll forget by
 # hand"): `burl-backend forks PATH` lists the forks a serve made for a
@@ -110,6 +111,26 @@ describe "burl-backend forks (plan 280, ORPHANFORKS)" do
     end
   end
 
+  # FORK-HELD-PARITY (plan 2184): a note edited since its fork keeps the
+  # fork's version in the note log, which compaction keeps. The old count
+  # took that version as freed; this one leaves it out, and matches what
+  # forgetting and compacting actually free.
+  it "counts as held only what forgetting frees: a version the note log keeps is not held" do
+    with_scratch_path do |home|
+      with_scratch_path do |fork_path|
+        copy, now = ForkHeldRig.edited_after_fork(home, fork_path)
+        _code, out, _err = run_forks(home)
+        line = out.lines.find(&.starts_with?(copy)).not_nil!
+        said = line.match(/holds (\d+) object\(s\), (\d+) bytes/).not_nil!
+        held = {said[1].to_i64, said[2].to_i64}
+        old = ForkHeldRig.old_held(home, copy)
+        ForkHeldRig.freed_by_forget(home, copy, now).should eq(held)
+        old[0].should be > held[0]
+        old[1].should be > held[1]
+      end
+    end
+  end
+
   it "writes nothing: the notebook's bytes are the same after listing" do
     with_forked_home do |home, _served, _person|
       before = digest(home)
@@ -151,6 +172,26 @@ describe "Burl::Fork.held_forks" do
         Burl::Fork.held_forks(db).should be_empty
       ensure
         db.close
+      end
+    end
+  end
+
+  # FORK-HELD-PARITY (plan 2184): the bytes File > Held forks shows
+  # beside Forget are the bytes forgetting frees, a version the note log
+  # keeps left out.
+  it "shows as held only the bytes forgetting frees: a version the note log keeps is not held" do
+    with_scratch_path do |home|
+      with_scratch_path do |fork_path|
+        copy, now = ForkHeldRig.edited_after_fork(home, fork_path)
+        db = Burl::Database.open(home)
+        bytes = begin
+          Burl::Fork.held_forks(db).find! { |row| row.copy_id == copy }.bytes
+        ensure
+          db.close
+        end
+        old = ForkHeldRig.old_held(home, copy)[1]
+        ForkHeldRig.freed_by_forget(home, copy, now)[1].should eq(bytes)
+        old.should be > bytes
       end
     end
   end

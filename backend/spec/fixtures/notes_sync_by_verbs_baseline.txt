@@ -1,0 +1,44 @@
+# notes_sync_by_verbs_spec.cr baseline (plan 2184 RECORDS-9d), recorded on e5f1ddce1 before
+# the move, twice, identical: key, table (or answer), row count and digest.
+# The full-text index (notes_fts*) is left out: it is derived from notes and blocks, which are here.
+# Clocks digest as <time>, so the switch answers whether the phone took home's times and view (answer.times).
+switch	answer.holds	1 b8999360815a8ee5
+switch	answer.times	1 f98511cc81d59c4e
+switch	answer.title	1 9abe2b2bc2b68a5b
+switch	phone.blocks	3 05f245409c2a4f48
+switch	phone.edge_copies	3 0f06bfd5ca60959a
+switch	phone.file_settings	3 028fa0abd1d0ed74
+switch	phone.guidance_blocks	1 dc11900e4b477061
+switch	phone.merkle_roots	6 deb943fdebdc0396
+switch	phone.note_hashes	1 ee46a651b8d4c727
+switch	phone.notebook_identity	1 f830c7657f306468
+switch	phone.notes	1 1f076f3d7f2a6872
+switch	phone.object_edges	23 b3add7ebcda8e004
+switch	phone.objects	21 11429544edb9fe92
+switch	phone.published_copies	1 d2756c0ec2d1e211
+send	answer.notes	1 0126d06fd9d1ea99
+send	answer.ordinals	1 507b36b736b9045e
+send	home.blocks	5 1f451bf9ba182303
+send	home.edge_copies	1 0805d9550819d75f
+send	home.guidance_acceptance	1 af4b6d2fda744c02
+send	home.guidance_blocks	1 eb0e71921b7a1413
+send	home.merkle_roots	6 7eb897af82499e38
+send	home.note_hashes	3 c718a920f729a883
+send	home.note_log	3 8f210d34d63799cd
+send	home.notebook_identity	1 dd11f44fda3467f4
+send	home.notes	3 86aaf561c7df6d65
+send	home.object_edges	18 e5dca83d06b3bdd1
+send	home.objects	18 a39f70e3bbbce712
+pull	rebuilt.blocks	5 cb9bb36c4396846f
+pull	rebuilt.edge_copies	2 912533b621d5acd5
+pull	rebuilt.guidance_acceptance	1 91c8a18a4f33a7dc
+pull	rebuilt.guidance_blocks	1 f925fecef2edc04a
+pull	rebuilt.merkle_roots	3 badc64dc0074db67
+pull	rebuilt.note_hashes	3 efbe08efad45ddb3
+pull	rebuilt.notebook_identity	1 2cf927a1c1f3c4f1
+pull	rebuilt.notes	3 9a6d96ca7566d6ed
+pull	rebuilt.object_edges	26 1b06a8c24dd8539e
+pull	rebuilt.objects	24 e1b60e15d6454779
+pull	rebuilt.shortcuts	1 16bda4d8afadd09b
+pull	rebuilt.sync_peer_roots	7 996e1673161171b1
+pull	rebuilt.sync_peers	1 4e2b0c95215b68b1

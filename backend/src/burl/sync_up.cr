@@ -91,14 +91,8 @@ module Burl
     # The line ordinals of the notes `sent`, in stored order.
     private def self.up_ordinals(db : Database, sent : Array(String)) : Array(Ordinals)
       sent.map do |sid|
-        lines = db.db.query_all(<<-SQL, sid, as: {String, String})
-          SELECT b.stable_id, b.ordinal FROM blocks b JOIN notes n ON n.id = b.note_id
-          WHERE n.stable_id = ? ORDER BY b.ordinal
-          SQL
-        guidance = db.db.query_all(<<-SQL, sid, as: {String, String})
-          SELECT g.stable_id, g.ordinal FROM guidance_blocks g JOIN notes n ON n.id = g.note_id
-          WHERE n.stable_id = ? ORDER BY g.ordinal
-          SQL
+        lines = Blocks.ordinals_of(db.db, sid)
+        guidance = Guidance.ordinals_of(db.db, sid)
         Ordinals.new(sid, lines, guidance)
       end
     end
@@ -122,13 +116,7 @@ module Burl
     # pass on 7c88b1e95, L1), and counting it would leave an honest
     # upload's bytes unsent.
     def self.held_bytes?(db : Database, digest : String) : Bool
-      return true if db.db.query_one?("SELECT 1 FROM sqlar WHERE content_hash = ? LIMIT 1", digest, as: Int64)
-      db.db.query_one?(<<-SQL, digest, EMPTY_DIGEST, as: Int64) ? true : false
-        SELECT 1 FROM files f
-        WHERE f.content_hash = ?1
-          AND ((f.size_raw = 0 AND f.content_hash = ?2) OR EXISTS (SELECT 1 FROM file_chunks c WHERE c.file_id = f.id))
-        LIMIT 1
-        SQL
+      Attachments.held_bytes?(db.db, digest, EMPTY_DIGEST)
     end
 
     # Every check the file drain makes over a copy file's rows, made over
@@ -138,7 +126,7 @@ module Burl
     #
     # - Identity rows go into home's own tables by name, so the name must
     #   be one of the format's identity tables and every column one home's
-    #   table has (C1): `.union_identity!` writes both into its SQL.
+    #   table has (C1): `Identity::Rows.union!` writes both into its SQL.
     # - Every attachment filename passes `Attachments.check_filename!`, as
     #   `.refuse_unsafe_attachment_names!` makes a file's pass (H1).
     # - An absent handle names bytes of some size above 0 (L1), and an
@@ -273,9 +261,8 @@ module Burl
       pin = "#{UP_PIN_PREFIX}#{Random::Secure.hex(8)}"
       WriteTransaction.open(db.db) do |conn|
         stale = (Time.utc - UP_PIN_MAX_AGE).to_rfc3339(fraction_digits: 3)
-        conn.exec "DELETE FROM merkle_roots WHERE kind = 'pin' AND name LIKE ? AND created_at < ?",
-          "#{UP_PIN_PREFIX}%", stale
         merkle = Merkle.new(conn)
+        merkle.drop_pins!(UP_PIN_PREFIX, older_than: stale)
         declared = up.objects.to_h { |o| {o.hash, o.kind} }
         lists = {} of String => Array(String)
         held = Set(String).new
@@ -339,7 +326,7 @@ module Burl
     # pinned theirs' root under its own record) or refused.
     def self.release_up!(db : Database, pin : String) : Nil
       WriteTransaction.open(db.db) do |conn|
-        conn.exec "DELETE FROM merkle_roots WHERE name = ? AND kind = 'pin'", pin
+        Merkle.new(conn).drop_pin!(pin)
       end
     end
 
@@ -356,29 +343,22 @@ module Burl
     end
 
     private def self.claim_rows(db : Database) : Array(ClaimRow)
-      db.db.query_all("SELECT copy_id, fork_root FROM published_copies WHERE is_copy = 1 ORDER BY copy_id",
-        as: {String, Bytes}).map { |(id, root)| ClaimRow.new(id, Merkle.hex(root)) }
+      Copies.own_claims(db.db, ordered: true).map { |(id, root)| ClaimRow.new(id, root) }
     end
 
     # The sender's named roots, but not the history the diff sync brought
     # from home ('synced'), which names home's versions under wrappers
     # home never held.
     private def self.up_roots(db : Database) : Array(RootRow)
-      db.db.query_all(<<-SQL, as: {String, Bytes, String, String})
-        SELECT name, hash, kind, created_at FROM merkle_roots
-        WHERE reason IS NULL OR reason <> 'synced' ORDER BY rowid
-        SQL
-        .map { |(name, hash, kind, at)| RootRow.new(name, Merkle.hex(hash), kind, at) }
+      db.merkle.roots_written.reject { |r| r.reason == "synced" }
+        .map { |r| RootRow.new(r.name, r.hash, r.kind, r.created_at) }
     end
 
     private def self.up_notes(db : Database) : Array(UpNote)
       db.db.using_connection do |conn|
         rows = Import.attachment_rows(conn, "main")
-        modes = {} of String => {Int64, Int64}
-        conn.query("SELECT name, mode, mtime FROM sqlar") do |rs|
-          rs.each { modes[rs.read(String)] = {rs.read(Int64), rs.read(Int64)} }
-        end
-        conn.query_all("SELECT stable_id FROM notes ORDER BY stable_id", as: String).map do |sid|
+        modes = Attachments.sqlar_modes(conn)
+        Notes.all_stable_ids(conn, ordered: true).map do |sid|
           attachments = (rows[sid]? || [] of Import::AttachmentRow).map do |a|
             mode, mtime = a.kind.sqlar? ? (modes[a.key]? || {nil, nil}) : {nil, nil}
             UpAttachment.new(a.filename, a.kind.to_s.downcase, a.digest, a.size, a.mime, a.present, a.role,

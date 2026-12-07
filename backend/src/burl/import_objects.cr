@@ -66,7 +66,7 @@ module Burl
         if chosen
           recorded = recorded_base(conn, chosen)
           strange = up.claims.any? do |claim|
-            conn.query_one?("SELECT 1 FROM main.published_copies WHERE copy_id = ?", claim.copy_id, as: Int64).nil?
+            !Copies.known?(conn, claim.copy_id)
           end
           chosen = nil if recorded.nil? || strange || up.roots.none? { |r| r.hash == recorded }
         end
@@ -83,10 +83,7 @@ module Burl
     # clock first, as `.file_claims` joins them.
     private def self.claimed_lineage(conn : DB::Connection, up : SyncExchange::Up) : String?
       found = up.claims.compact_map do |claim|
-        at = conn.query_one?(<<-SQL, claim.copy_id, as: String)
-          SELECT COALESCE(consumed_at, created_at) FROM main.published_copies
-          WHERE copy_id = ? AND is_copy = 0
-          SQL
+        at = Copies.claimed_at(conn, claim.copy_id)
         at.try { |time| {time, claim.copy_id} }
       end
       found.max_of?(&.itself).try(&.[1])
@@ -208,15 +205,11 @@ module Burl
       def copy_sqlar(conn : DB::Connection, note_id : Int64, t : AttachmentRow) : Nil
         bytes = bytes!(conn, t)
         mode, mtime = @modes[{t.filename, t.digest}]? || {33188_i64, Time.utc.to_unix}
-        conn.exec(<<-SQL, "notes/#{note_id}/#{t.filename}", note_id, t.filename, t.mime, mode, mtime, bytes.size.to_i64, bytes, t.digest)
-          INSERT INTO sqlar (name, note_id, filename, mime_type, mode, mtime, sz, data, content_hash)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-          SQL
+        Attachments.insert_sqlar_row!(conn, note_id, t.filename, t.mime, mode, mtime, bytes, t.digest)
       end
 
       def copy_shortcut(conn : DB::Connection, note_id : Int64, origin : String?, t : AttachmentRow) : Nil
-        conn.exec "INSERT INTO shortcuts (note_id, filename, external_path, origin) VALUES (?, ?, ?, ?)",
-          note_id, t.filename, t.external_path, origin
+        Attachments.insert_shortcut!(conn, note_id, t.filename, t.external_path, origin)
       end
 
       # An absent handle arrives as one: the row and no chunks, for a
@@ -225,16 +218,10 @@ module Burl
       # bytes this store already holds.
       def copy_file(conn : DB::Connection, t : AttachmentRow) : Int64
         unless t.present
-          return conn.scalar(<<-SQL, t.digest, t.filename, t.mime, t.size).as(Int64)
-            INSERT INTO files (content_hash, name_hint, mime, size_raw, size_stored, codec)
-            VALUES (?, ?, ?, ?, 0, 'stored') RETURNING id
-            SQL
+          return Attachments.insert_file_row!(conn, t.digest, t.filename, t.mime, t.size)
         end
         if path = spooled(t)
-          id = conn.scalar(<<-SQL, t.digest, t.filename, t.mime).as(Int64)
-            INSERT INTO files (content_hash, name_hint, mime, size_raw, size_stored, codec)
-            VALUES (?, ?, ?, 0, 0, 'stored') RETURNING id
-            SQL
+          id = Attachments.insert_file_row!(conn, t.digest, t.filename, t.mime, 0_i64)
           chunks_from!(conn, id, path, t)
           return id
         end
@@ -252,7 +239,7 @@ module Burl
       # `Attachments#fill!` would write, on the drain's own connection,
       # which already holds the write lock `#fill!` would open.
       def fill(conn : DB::Connection, file_id : Int64, t : AttachmentRow) : Nil
-        return if conn.query_one?("SELECT 1 FROM file_chunks WHERE file_id = ? LIMIT 1", file_id, as: Int64)
+        return if Attachments.chunks?(conn, file_id)
         return if t.digest == SyncExchange::EMPTY_DIGEST
         if path = spooled(t)
           chunks_from!(conn, file_id, path, t) # rule:upfill
@@ -283,12 +270,10 @@ module Burl
         use_deflate = deflated < raw
         seq = 0
         each_chunk(source) do |chunk|
-          conn.exec "INSERT INTO file_chunks (file_id, seq, data, size_raw) VALUES (?, ?, ?, ?)",
-            file_id, seq, use_deflate ? Attachments.deflate(chunk) : chunk.dup, chunk.size
+          Attachments.insert_chunk!(conn, file_id, seq, use_deflate ? Attachments.deflate(chunk) : chunk.dup, chunk.size)
           seq += 1
         end
-        conn.exec "UPDATE files SET size_raw = ?, size_stored = ?, codec = ? WHERE id = ?",
-          raw, use_deflate ? deflated : raw, use_deflate ? "deflate" : "stored", file_id
+        Attachments.set_file_sizes!(conn, file_id, raw, use_deflate ? deflated : raw, use_deflate ? "deflate" : "stored")
       end
 
       private def each_chunk(source : String | IO, & : Bytes ->) : Nil
@@ -323,11 +308,11 @@ module Burl
       # holds, since they are read whole.
       private def bytes!(conn : DB::Connection, t : AttachmentRow) : Bytes
         digest = t.digest || raise Refused.new("#{t.filename} arrived with no digest, so nothing was drained")
-        if row = conn.query_one?("SELECT data, sz FROM sqlar WHERE content_hash = ? LIMIT 1", digest, as: {Bytes, Int64})
+        if row = Attachments.sqlar_data_by_digest(conn, digest)
           data, sz = row
           return data.size == sz ? data : Attachments.inflate(data)
         end
-        if found = conn.query_one?("SELECT id, size_raw FROM files WHERE content_hash = ? LIMIT 1", digest, as: {Int64, Int64})
+        if found = Attachments.file_by_digest(conn, digest)
           file_id, size = found
           if size <= Attachments::SQLAR_MAX_BYTES
             Attachments.file_bytes?(conn, file_id).try { |bytes| return bytes unless bytes.empty? && digest != SyncExchange::EMPTY_DIGEST }

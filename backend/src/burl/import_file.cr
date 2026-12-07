@@ -217,14 +217,10 @@ module Burl
     # is #224. Named and not merely present in `objects`: a store holds a
     # root for every state it passed *through*.
     private def self.file_claims(conn : DB::Connection, tconn : DB::Connection) : Claims
-      claims = tconn.query_all("SELECT copy_id, fork_root FROM published_copies WHERE is_copy = 1",
-        as: {String, Bytes})
+      claims = Copies.own_claims(tconn)
       joined = claims.compact_map do |(id, root)|
-        at = conn.query_one?(<<-SQL, id, as: String?)
-          SELECT COALESCE(consumed_at, created_at) FROM main.published_copies
-          WHERE copy_id = ? AND is_copy = 0
-          SQL
-        at.nil? ? nil : { {at, id}, Merkle.hex(root) }
+        at = Copies.claimed_at(conn, id)
+        at.nil? ? nil : { {at, id}, root }
       end
       chosen = joined.max_by?(&.[0])
       copy_id = chosen.try(&.[0][1])
@@ -237,7 +233,7 @@ module Burl
       if id = copy_id
         recorded = recorded_base(conn, id)
         descendant = claims.any? do |(claim, _)|
-          conn.query_one?("SELECT 1 FROM main.published_copies WHERE copy_id = ?", claim, as: Int64).nil?
+          !Copies.known?(conn, claim)
         end
         if recorded.nil? || descendant || rows.none? { |row| row[1] == recorded }
           copy_id = nil

@@ -161,8 +161,7 @@ module Burl
       # now, so a row replaced under the same name answers for its new
       # bytes and no longer for its old ones.
       private def sqlar_row_for_hash?(hash : String) : Attachments::SqlarRow?
-        row = @database.db.query_one?("SELECT sz, data FROM sqlar WHERE content_hash = ? LIMIT 1", hash,
-          as: {Int64, Bytes})
+        row = Attachments.sqlar_by_digest(@database.db, hash)
         return nil unless row
         size, data = row
         Attachments::SqlarRow.new(size, data)

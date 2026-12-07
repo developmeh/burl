@@ -166,11 +166,8 @@ module Burl
     end
 
     private def self.from_home_title(conn : DB::Connection | DB::Database, note_id : Int64) : String?
-      conn.query_one?(<<-SQL, note_id, as: String)
-        SELECT n.title FROM notes n
-        JOIN file_settings s ON s.key = 'guidance_from_home' AND s.value = n.stable_id
-        WHERE n.id = :id
-        SQL
+      from_home = FileSettings.value_on(conn, "guidance_from_home") || return nil
+      conn.query_one?("SELECT title FROM notes WHERE id = ? AND stable_id = ?", note_id, from_home, as: String)
     end
 
     # Refuses a new note under `parent_id` when the parent is the Archive

@@ -59,19 +59,6 @@ module Burl
       end
     end
 
-    # Every shader and binding in `session`'s `schema`, with their times:
-    # what a fork copies, what home fingerprints, and what a drain reads
-    # off each side.
-    def self.shaders_on(session : DB::Database | DB::Connection, schema : String = "main") : Array(Shader)
-      session.query_all("SELECT name, source, created_at, updated_at FROM #{schema}.shaders ORDER BY name",
-        as: {String, String, String, String}).map { |r| Shader.new(*r) }
-    end
-
-    def self.bindings_on(session : DB::Database | DB::Connection, schema : String = "main") : Array(Binding)
-      session.query_all("SELECT region, shader, created_at, updated_at FROM #{schema}.bindings ORDER BY region",
-        as: {String, String, String, String}).map { |r| Binding.new(*r) }
-    end
-
     def self.fingerprint(source : String) : String
       Digest::SHA256.hexdigest(source)
     end

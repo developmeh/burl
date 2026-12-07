@@ -1,0 +1,35 @@
+# notes_fork_by_verbs_spec.cr baseline (plan 2184 RECORDS-9a), recorded on e10b4a50f before
+# the move, twice, identical: key, table (or answer), row count and digest.
+# The full-text index (notes_fts*) is left out: it is derived from notes and blocks, which are
+# here, and its segments hold a bound link's stable id in a blob the canon cannot label.
+# Re-recorded on f9421887f (v40, before the s11 merge), twice, identical, with this branch's DrainCanon:
+# v40's guidance_writes and its attribution columns move every label that reaches an author.
+fork	answer.held	1 a8996b53798a1db9
+fork	answer.matches-home	1 35727316e66a2e0b
+fork	fork.attribution_writes	4 f880903c24196246
+fork	fork.blocks	7 a1239df42bb7d0eb
+fork	fork.file_settings	3 c06627851d5ec4cc
+fork	fork.guidance_blocks	3 65a75ab27ddb38ac
+fork	fork.guidance_writes	1 4839cf1777046957
+fork	fork.line_attributions	7 f4c8ed22751f5630
+fork	fork.links	1 20a977cbcc2b4180
+fork	fork.merkle_roots	2 2c5fc714288d3366
+fork	fork.note_hashes	4 da63dff4a12f4f0c
+fork	fork.notebook_identity	1 3b6ecf7f54ff2cbc
+fork	fork.notes	4 8323b32838a0a720
+fork	fork.object_edges	16 975e5eed9a0f9c27
+fork	fork.objects	17 419a6f357de8d791
+fork	fork.published_copies	1 0deb8a2b19f0ffc0
+bare	answer.matches-home	1 35727316e66a2e0b
+bare	fork.attribution_writes	1 77223f306fba2d34
+bare	fork.blocks	3 8d8d66d582f9d3d0
+bare	fork.file_settings	2 662720b3a78bf95d
+bare	fork.guidance_writes	1 0766b19b23ad290f
+bare	fork.line_attributions	3 a6f5245bbc494dba
+bare	fork.merkle_roots	2 213dfea4b7bb41ef
+bare	fork.note_hashes	1 8ce70283c1827b79
+bare	fork.notebook_identity	1 3b6ecf7f54ff2cbc
+bare	fork.notes	1 58949c19c5ae8ee8
+bare	fork.object_edges	5 43235314e24ecce3
+bare	fork.objects	6 6e57f99d9d913198
+bare	fork.published_copies	1 8c1a67ba4d2a3eb2

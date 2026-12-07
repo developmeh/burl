@@ -269,12 +269,11 @@ module Burl
       end
       fork = Database.open_reader(fork_path, query_only: true, checkpoint_on_close: false, read_only: true)
       begin
-        root = fork.db.query_one?("SELECT fork_root FROM published_copies WHERE copy_id = ?", copy_id, as: Bytes)
-        raise Error.new("the fork file records no copy #{copy_id}") unless root
+        hex = Copies.fork_root_of(fork.db, copy_id)
+        raise Error.new("the fork file records no copy #{copy_id}") unless hex
         copy_store(home, fork, chunk)
-        hex = Merkle.hex(root)
         WriteTransaction.open(home.db) do |conn|
-          conn.exec("INSERT INTO published_copies (copy_id, fork_root, is_copy, holder) VALUES (?, ?, 0, ?)", copy_id, root, holder)
+          Copies.record!(conn, copy_id, hex, is_copy: false, holder: holder)
           Merkle.new(conn).pin!("fork:#{copy_id}", hex, reason)
         end
         hex
@@ -368,7 +367,7 @@ module Burl
 
         fork_notes = Notes.new(fork.db)
         ids.each_value do |id|
-          if body = fork.db.query_one?("SELECT body FROM notes WHERE id = :id", id, as: String)
+          if body = Notes.body_of(fork.db, id)
             fork_notes.sync_links!(id, body)
           end
         end
@@ -376,13 +375,11 @@ module Burl
         # ADR-0067: a copy starts with an empty log, and building this one
         # logged a `create` for its linked folder. Before the rebuild, so
         # the version that row named is not kept in the fork.
-        WriteTransaction.open(fork.db) { |conn| conn.exec "DELETE FROM note_log" }
+        WriteTransaction.open(fork.db) { |conn| NoteLog.clear!(conn) }
 
         root = fork.merkle.rebuild!
         WriteTransaction.open(fork.db) do |conn|
-          conn.exec(<<-SQL, copy_id, Merkle.bin(root))
-            INSERT INTO published_copies (copy_id, fork_root, is_copy) VALUES (:copy_id, :fork_root, 1)
-            SQL
+          Copies.record!(conn, copy_id, root, is_copy: true)
           Merkle.new(conn).pin!("fork:#{copy_id}", root)
         end
         keep_only_the_fork_tree(fork)
@@ -416,8 +413,7 @@ module Burl
       WriteTransaction.open(fork.db) do |conn|
         selection.notes.each do |note|
           next unless id = ids[note.id]?
-          conn.exec("UPDATE notes SET created_at = :created, updated_at = :updated WHERE id = :id", # rule:keeptimes
-            note.created_at, note.updated_at, id)
+          Notes.set_times!(conn, id, note.created_at, note.updated_at) # rule:keeptimes
         end
       end
     end
@@ -437,47 +433,19 @@ module Burl
     private def self.copy_note(home : Database, conn : DB::Connection, note : Note,
                                parent_id : Int64?, sort_key : String,
                                own_guidance : Bool) : Int64
-      archived = note.archived? ? 1 : 0
-      deleted = note.deleted? ? 1 : 0
-      conn.exec(<<-SQL, parent_id, sort_key, note.title, note.icon, note.format, note.extension, note.rich_spans, note.view, archived, deleted, note.stable_id)
-        INSERT INTO notes (parent_id, sort_key, title, body, icon, format, extension, rich_spans, view, archived, deleted, stable_id)
-        VALUES (:parent_id, :sort_key, :title, '', :icon, :format, :extension, :rich_spans, :view, :archived, :deleted, :stable_id)
-        SQL
-      id = conn.scalar("SELECT last_insert_rowid()").as(Int64)
+      id = Notes.insert_copy!(conn, parent_id, sort_key, note.title, note.icon, note.format, note.extension,
+        note.rich_spans, note.view, note.archived?, note.deleted?, note.stable_id)
 
-      conn.exec "INSERT OR IGNORE INTO blocks_deferred (note_id) VALUES (:id)", id # rule:deferblocks
-      home.db.query_all(<<-SQL, note.id, as: {String, String, String?, String}).each do |(ordinal, text, spans, sid)|
-        SELECT ordinal, text, rich_spans, stable_id FROM blocks WHERE note_id = :id ORDER BY ordinal
-        SQL
-        conn.exec(<<-SQL, id, ordinal, text, spans, sid)
-          INSERT INTO blocks (note_id, ordinal, text, rich_spans, stable_id)
-          VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
-          SQL
-      end
-      conn.exec "DELETE FROM blocks_deferred WHERE note_id = :id", id
+      Blocks.defer!(conn, id) # rule:deferblocks
+      Blocks.raw_lines(home.db, note.id).each { |line| Blocks.insert_raw!(conn, id, line) }
+      Blocks.undefer!(conn, id)
       Blocks.new(conn, merkle: Merkle.new(conn)).materialise!(conn, id)
 
       if own_guidance
-        home.db.query_all(<<-SQL, note.id, as: {String, String, String?, String}).each do |(ordinal, text, spans, sid)|
-          SELECT ordinal, text, rich_spans, stable_id FROM guidance_blocks WHERE note_id = :id ORDER BY ordinal
-          SQL
-          conn.exec(<<-SQL, id, ordinal, text, spans, sid)
-            INSERT INTO guidance_blocks (note_id, ordinal, text, rich_spans, stable_id)
-            VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
-            SQL
-        end
+        Guidance.raw_lines(home.db, note.id).each { |line| Guidance.insert_raw!(conn, id, line) }
       end
 
-      home.db.query_all(<<-SQL, note.stable_id, as: {String, String, String, String, String, String, String?, Int64, Int64, String?}).each do |row|
-        SELECT stable_id, line_stable_id, author, at, line_text, text, retired_at, removed, removed_seq, removed_at
-        FROM annotations WHERE note_stable_id = :sid AND removed = 0
-        SQL
-        sid, line, author, at, line_text, text, retired_at, removed, removed_seq, removed_at = row
-        conn.exec(<<-SQL, sid, note.stable_id, line, author, at, line_text, text, retired_at, removed, removed_seq, removed_at)
-          INSERT INTO annotations (stable_id, note_stable_id, line_stable_id, author, at, line_text, text, retired_at, removed, removed_seq, removed_at)
-          VALUES (:sid, :note_sid, :line, :author, :at, :line_text, :text, :retired_at, :removed, :removed_seq, :removed_at)
-          SQL
-      end
+      Annotations.rows_of_note(home.db, note.stable_id, live_only: true).each { |row| Annotations.copy_in!(conn, row) }
       copy_write_conflicts(home, conn, note.id)
       id
     end
@@ -489,16 +457,7 @@ module Burl
     # Merkle tree (`migrate.cr`, v15), so the copy's root hash is the
     # notes' alone, as before.
     private def self.copy_write_conflicts(home : Database, conn : DB::Connection, note_id : Int64) : Nil
-      home.db.query_all(<<-SQL, note_id, as: {String, String, String?, String, String, String}).each do |row|
-        SELECT c.note_stable_id, c.block_stable_id, c.base_text, c.theirs_text, c.origin, c.created_at
-        FROM write_conflicts c JOIN blocks b ON b.stable_id = c.block_stable_id
-        WHERE b.note_id = :id AND c.resolved_at IS NULL ORDER BY c.id
-        SQL
-        conn.exec(<<-SQL, *row)
-          INSERT INTO write_conflicts (note_stable_id, block_stable_id, base_text, theirs_text, origin, created_at)
-          VALUES (:note_sid, :block_sid, :base, :theirs, :origin, :created_at)
-          SQL
-      end
+      WriteConflicts.carry_in!(conn, WriteConflicts.carried_rows(home.db, note_id))
     end
 
     # Every embedded attachment of every carried note (Paul, F1 review
@@ -574,11 +533,9 @@ module Burl
       WriteTransaction.open(fork.db) do |conn|
         previous = nil.as(String?)
         text.split('\n').each do |line|
-          previous = SortKey.key_between(previous, nil, DeviceId.current)
-          conn.exec(<<-SQL, note_id, previous, line, UUID.random.hexstring)
-            INSERT INTO guidance_blocks (note_id, ordinal, text, stable_id)
-            VALUES (:note_id, :ordinal, :text, :stable_id)
-            SQL
+          ordinal = SortKey.key_between(previous, nil, DeviceId.current)
+          previous = ordinal
+          Guidance.insert_plain!(conn, note_id, ordinal, line, UUID.random.hexstring)
         end
         FileSettings.new(fork.db, Merkle.new(conn)).set!("guidance_from_home", stable_id, on: conn)
       end
@@ -602,9 +559,7 @@ module Burl
         merkle = Merkle.new(conn)
         objects.each { |object| merkle.adopt!(object) }
         objects.each { |object| merkle.adopt_list!(object) unless object.edges.empty? }
-        conn.exec(<<-SQL, copy_id, Merkle.bin(root), holder)
-          INSERT INTO published_copies (copy_id, fork_root, is_copy, holder) VALUES (:copy_id, :fork_root, 0, :holder)
-          SQL
+        Copies.record!(conn, copy_id, root, is_copy: false, holder: holder)
         Merkle.new(conn).pin!("fork:#{copy_id}", root, reason)
       end
     end
@@ -648,35 +603,9 @@ module Burl
 
     # What forgetting `copy_id` would let compaction free: the objects
     # its `fork:` pin reaches that no other root does, and their bytes
-    # (plan 280, ORPHANFORKS). "Other root" is every root
-    # `Merkle::REACHABLE_CTE` keeps (the other pins and the open conflicts'
-    # trees), so this is the same walk compaction makes, minus this pin.
-    # Read only. Two walks of the store, so it costs about what a
-    # compaction's mark does.
+    # (plan 280, ORPHANFORKS), from `Merkle#held_only_by`. Read only.
     def self.held(home : Database, copy_id : String) : {Int64, Int64}
-      pin = "fork:#{copy_id}"
-      home.db.query_one(<<-SQL, pin, pin, as: {Int64, Int64})
-        WITH RECURSIVE
-        others(hash) AS (
-            SELECT hash FROM merkle_roots WHERE name <> ?
-            UNION
-            SELECT base_hash FROM merge_conflicts WHERE resolved_at IS NULL AND base_hash IS NOT NULL
-            UNION
-            SELECT mine_hash FROM merge_conflicts WHERE resolved_at IS NULL AND mine_hash IS NOT NULL
-            UNION
-            SELECT theirs_hash FROM merge_conflicts WHERE resolved_at IS NULL
-            UNION
-            SELECT e.child_hash FROM object_edges e JOIN others r ON e.parent_hash = r.hash
-        ),
-        mine(hash) AS (
-            SELECT hash FROM merkle_roots WHERE name = ?
-            UNION
-            SELECT e.child_hash FROM object_edges e JOIN mine r ON e.parent_hash = r.hash
-        )
-        SELECT count(*), coalesce(sum(o.size), 0)
-        FROM mine m JOIN objects o ON o.hash = m.hash
-        WHERE m.hash NOT IN (SELECT hash FROM others)
-        SQL
+      home.merkle.held_only_by("fork:#{copy_id}")
     end
 
     # Forgets the fork `copy_id` at home, its pins and its row, but only
@@ -700,12 +629,9 @@ module Burl
     # writes nothing on a copy that has not moved (#453: a non-event is a
     # non-write).
     def self.retire!(home : Database, copy_id : String, root : String? = nil, holder : String? = nil) : Retired
-      row = home.db.query_one?(<<-SQL, copy_id, as: {Int64, Bytes, Bytes?})
-        SELECT consumed_at IS NOT NULL, fork_root, consumed_root
-        FROM published_copies WHERE copy_id = :id AND is_copy = 0
-        SQL
+      row = Copies.retire_row(home.db, copy_id)
       return Retired::Unknown if row.nil?
-      drained_flag, fork_root, consumed_root = row
+      drained, fork_root, consumed_root = row
       reason = home.merkle.root_named("fork:#{copy_id}").try(&.reason)
       return Retired::NotServed unless reason == SERVED_REASON
       # `holder` (plan 1629 LINK-1, ADR-0059 section 6): a fork with a holder
@@ -714,9 +640,8 @@ module Burl
       # build made, or a person made) keeps today's rule, so a migrated
       # file keeps every fork it holds. Asked before `NotDrained`, so a caller that
       # is not the holder learns nothing about the fork's state.
-      recorded = home.db.query_one?("SELECT holder FROM published_copies WHERE copy_id = :id AND is_copy = 0",
-        copy_id, as: String?)
-      unmoved = root == Merkle.hex(consumed_root || fork_root) # rule:retireunmoved
+      recorded = Copies.holder_of(home.db, copy_id)
+      unmoved = root == (consumed_root || fork_root) # rule:retireunmoved
       # LINK-1b: a real phone pulls its first fork by the code (holder `code`) and syncs signed from
       # then on, so its later retire of that first fork comes from its own key. It proves it holds
       # exactly that copy by the root it sends, which must be the base home recorded; a code holder
@@ -724,7 +649,7 @@ module Burl
       # by another key stays that key's, and a signed caller with no or a wrong root is refused.
       code_fork_proved = recorded == CODE_HOLDER && holder && holder != CODE_HOLDER && unmoved
       return Retired::NotYours if recorded && recorded != holder && !code_fork_proved
-      return Retired::NotDrained unless drained_flag == 1 || unmoved
+      return Retired::NotDrained unless drained || unmoved
       home.forget_copy!(copy_id) ? Retired::Forgotten : Retired::Unknown
     end
 
@@ -733,7 +658,7 @@ module Burl
     private def self.unstamp_home(home : Database, copy_id : String) : Nil
       WriteTransaction.open(home.db) do |conn|
         Merkle.new(conn).unpin!("fork:#{copy_id}")
-        conn.exec("DELETE FROM published_copies WHERE copy_id = :copy_id", copy_id)
+        Copies.forget!(conn, copy_id)
       end
     rescue ex : SQLite3::Exception
       # Swallowed for `Database#stamp_fork!`'s reason: the caller's own

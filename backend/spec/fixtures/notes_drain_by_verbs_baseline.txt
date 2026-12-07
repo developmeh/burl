@@ -1,0 +1,31 @@
+# notes_drain_by_verbs_spec.cr baseline (plan 2184 RECORDS-9b), recorded on e429369f7 before
+# the move, twice, identical: key, table (or answer), row count and digest.
+# The full-text index (notes_fts*) is left out: it is derived from notes and blocks, which are here.
+file-drain	answer.report	1 3f4875bd7d1f4e83
+file-drain	answer.titles	1 af6d85c75dc362b1
+file-drain	home.blocks	10 b2a6bebe5f9d8716
+file-drain	home.edge_copies	10 10319a1a99db4d51
+file-drain	home.guidance_acceptance	1 5be74040f9fd9bf2
+file-drain	home.guidance_blocks	2 4c3bc9a32e205ddb
+file-drain	home.imports	1 7e023ebe9066ee06
+file-drain	home.merkle_roots	13 22396c67ab10e84b
+file-drain	home.note_hashes	6 180103496654cb83
+file-drain	home.note_log	8 74af6893e57406b6
+file-drain	home.notebook_identity	1 dd11f44fda3467f4
+file-drain	home.notes	6 37f3bd584f2d512c
+file-drain	home.object_edges	74 451e6a7e9f724348
+file-drain	home.objects	52 d597169d6568c566
+file-drain	home.published_copies	1 60cd89ae2ad459d9
+objects-drain	answer.titles	1 af6d85c75dc362b1
+objects-drain	home.blocks	10 3b2705709d906140
+objects-drain	home.edge_copies	2 702b3b0cf22b602e
+objects-drain	home.guidance_acceptance	1 bb01da684aeaad6f
+objects-drain	home.guidance_blocks	2 c2bef6472280a1ee
+objects-drain	home.imports	1 9eb9da7e6e6b9548
+objects-drain	home.merkle_roots	12 9186d70eb264d447
+objects-drain	home.note_hashes	6 f97bb0587121d286
+objects-drain	home.note_log	7 fac0bed8721c98d2
+objects-drain	home.notebook_identity	1 dd11f44fda3467f4
+objects-drain	home.notes	6 b65d1de9ef33222d
+objects-drain	home.object_edges	64 a631d006c752f974
+objects-drain	home.objects	44 a1db7073bc93ed72

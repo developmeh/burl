@@ -126,11 +126,11 @@ module Burl
     # is neither.
     def notebook_title : String?
       db = @db.db
-      if top = db.query_one?("SELECT value FROM file_settings WHERE key = 'fork_of'", as: String)
-        title = db.query_one?("SELECT title FROM notes WHERE stable_id = ?", top, as: String)
+      if top = FileSettings.value_on(db, "fork_of")
+        title = Notes.title_by_stable_id(db, top)
         return title if title && !title.strip.empty?
       end
-      roots = db.query_all("SELECT title FROM notes WHERE parent_id IS NULL AND archived = 0 AND deleted = 0 LIMIT 2", as: String)
+      roots = Notes.live_root_titles(db)
       roots.size == 1 && !roots[0].strip.empty? ? roots[0] : nil
     end
 
@@ -309,9 +309,9 @@ module Burl
       return 0 unless File.exists?(path)
       DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |db|
         writes = if baseline = baseline_of(path)
-                   db.query_one("SELECT count(*) FROM attribution_writes WHERE rowid > ?", baseline, as: Int64).to_i32
+                   Attribution.writes_after(db, baseline).to_i32
                  else
-                   db.query_one("SELECT count(*) FROM attribution_writes WHERE host = ?", Attribution.host, as: Int64).to_i32
+                   Attribution.writes_from(db, Attribution.host).to_i32
                  end
         # A write conflict answered here and not yet home's (plan 2052
         # PHONEQUEUE P3): a "keep mine" writes no line, so it is counted
@@ -356,7 +356,7 @@ module Burl
     # The highest write rowid in the database at `path`.
     def self.last_write(path : String) : Int64
       DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |db|
-        db.query_one("SELECT coalesce(max(rowid), 0) FROM attribution_writes", as: Int64)
+        Attribution.last_write(db)
       end
     end
 
@@ -401,14 +401,11 @@ module Burl
       DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |db|
         next [] of Annotations::Annotation unless db.query_one?(
                                                     "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'annotations'", as: Int32)
-        rows = [] of Annotations::Annotation
-        sql, arg = if baseline = remarks_baseline_of(path)
-                     {"SELECT #{Annotations::COLUMNS} FROM annotations WHERE id > ? ORDER BY id", baseline.as(Int64 | String)}
-                   else
-                     {"SELECT #{Annotations::COLUMNS} FROM annotations WHERE author = ? ORDER BY id", DeviceId.current.as(Int64 | String)}
-                   end
-        db.query(sql, arg) { |rs| rs.each { rows << Annotations.read_row(rs) } }
-        rows
+        if baseline = remarks_baseline_of(path)
+          Annotations.rows_after(db, baseline)
+        else
+          Annotations.rows_by(db, DeviceId.current)
+        end
       end
     end
 
@@ -431,7 +428,7 @@ module Burl
     def self.last_remark(path : String) : Int64
       DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |db|
         next 0_i64 unless db.query_one?("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'annotations'", as: Int32)
-        db.query_one("SELECT coalesce(max(id), 0) FROM annotations", as: Int64)
+        Annotations.last_id(db)
       end
     end
 
@@ -447,7 +444,7 @@ module Burl
           rows.each { |row| Annotations.write(tx.connection, row) }
         end
         rows.map(&.note_stable_id).uniq!.each do |sid|
-          note_id = db.db.query_one?("SELECT id FROM notes WHERE stable_id = ?", sid, as: Int64)
+          note_id = Notes.id_by_stable_id(db.db, sid)
           db.merkle.touch!(note_id) if note_id
         end
         db.save
@@ -499,7 +496,7 @@ module Burl
 
     # The copy id of the fork this copy is, or nil when it is not a fork.
     def held_copy_id : String?
-      @db.db.query_one?("SELECT copy_id FROM published_copies WHERE is_copy = 1 LIMIT 1", as: String)
+      Copies.own_copy_id(@db.db)
     end
 
     # One sync: send this copy home, then pull a fresh fork of `stable_id`
@@ -619,7 +616,7 @@ module Burl
       lean = Database.open(dest)
       begin
         WriteTransaction.open(lean.db) do |conn|
-          conn.exec "DELETE FROM merkle_roots WHERE reason = 'synced'"
+          Merkle.new(conn).drop_roots_with_reason!("synced")
           EdgeLists.flatten!(conn) # rule:leanflat
         end
         lean.compact!
@@ -665,7 +662,7 @@ module Burl
         rows.each { |row| Annotations.write(tx.connection, row) }
       end
       rows.map(&.note_stable_id).uniq!.each do |sid|
-        note_id = @db.db.query_one?("SELECT id FROM notes WHERE stable_id = ?", sid, as: Int64)
+        note_id = Notes.id_by_stable_id(@db.db, sid)
         @db.merkle.touch!(note_id) if note_id
       end
       @db.save
@@ -753,7 +750,7 @@ module Burl
     # The fork home pinned for this file, which home holds whole: what an
     # upload by diff leaves out.
     private def fork_held : Array(String)
-      @db.db.query_all("SELECT fork_root FROM published_copies WHERE is_copy = 1", as: Bytes).map { |root| Merkle.hex(root) }
+      Copies.own_roots(@db.db)
     end
 
     # Closes the copy. Calling it twice is harmless: the app closes on

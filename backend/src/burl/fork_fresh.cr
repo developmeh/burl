@@ -35,15 +35,14 @@ module Burl
       # a new home never compare equal by accident.
       TAG = "burl-fork-fresh-v4"
 
-      # The tables `copy_identity` copies whole, and the two it copies only
-      # for the fork's lines. `key_revocations` joined at v38 (plan 411,
-      # F4b), and `trust_records` at v40 (REVIEW 2187), which is why the tag
-      # moved each time; v4 is `shader_writes` (v41, SHADER-TRUST), which
-      # `.identity` digests for the file's shaders only. A row is digested by its carried columns
+      # The identity rows `copy_identity` copies are `Identity::Rows.for_fork`'s.
+      # `key_revocations` joined at v38 (plan 411, F4b), and `trust_records`
+      # at v40 (REVIEW 2187), which is why the tag moved each time; v4 is
+      # `shader_writes` (v41, SHADER-TRUST), which `.identity` digests for
+      # the file's shaders only. A row is digested by its carried columns
       # (`Migrate.carried_columns`): `line_attributions.arrival` is each
       # file's own numbering, so home's and a fresh fork's differ, and
       # digesting it would read every fork as changed.
-      IDENTITY_TABLES = {"identity_keys", "alias_certificates", "cross_signatures", "key_revocations", "trust_records"}
 
       # Home's digest for a fresh fork of `note_id` with `choices`, or nil
       # when home could not say (guidance it cannot carry, as `Fork.write!`
@@ -56,11 +55,9 @@ module Burl
         below = selection.top.reject { |n| n.id == note_id }
         lines = [] of String
         (selection.top + selection.linked).each do |note|
-          db.query_all("SELECT stable_id FROM blocks WHERE note_id = :id", note.id, as: String).each { |s| lines << s }
+          lines.concat(Blocks.line_ids(db, note.id))
           own = choices.guidance && note.id != note_id
-          if own
-            db.query_all("SELECT stable_id FROM guidance_blocks WHERE note_id = :id", note.id, as: String).each { |s| lines << s }
-          end
+          lines.concat(Guidance.line_ids(db, note.id)) if own
         end
         build do |d|
           section(d, "below") do
@@ -80,23 +77,20 @@ module Burl
       # can read (no `fork_of`, or its note missing): nil reads as changed.
       def self.of_copy(copy : Database) : String?
         db = copy.db
-        top_sid = db.query_one?("SELECT value FROM file_settings WHERE key = 'fork_of'", as: String)
+        top_sid = FileSettings.value_on(db, "fork_of")
         return nil unless top_sid
-        top_id = db.query_one?("SELECT id FROM notes WHERE stable_id = :sid", top_sid, as: Int64)
+        top_id = Notes.id_by_stable_id(db, top_sid)
         return nil unless top_id
         notes = Notes.new(db)
         below = notes.subtree(top_id, Int32::MAX).reject { |n| n.id == top_id }
-        folder = db.query_one?("SELECT id FROM notes WHERE parent_id IS NULL AND title = :t", LINKED_FOLDER, as: Int64)
-        linked = folder ? db.query_all("SELECT id, stable_id FROM notes WHERE parent_id = :f", folder, as: {Int64, String}) : [] of {Int64, String}
-        guidance = db.query_all("SELECT text FROM guidance_blocks WHERE note_id = :id ORDER BY ordinal", top_id, as: String)
+        folder = Notes.root_titled(db, LINKED_FOLDER)
+        linked = folder ? Notes.child_ids(db, folder) : [] of {Int64, String}
+        guidance = Guidance.texts(db, top_id)
         # The fork's lines, as `copy_identity` read them, less the "Linked
         # from home" folder's own: the fork wrote that note itself, with
         # attribution of its own that home does not hold (`Notes#create`).
-        lines = db.query_all(<<-SQL, folder || 0_i64, as: String)
-          SELECT stable_id FROM blocks WHERE note_id <> :f
-          UNION SELECT stable_id FROM guidance_blocks WHERE note_id <> :f
-          SQL
-        notes = db.query_all("SELECT stable_id FROM notes WHERE id <> :f", folder || 0_i64, as: String)
+        lines = Blocks.all_line_ids(db, except: folder || 0_i64)
+        notes = Notes.all_stable_ids(db, except: folder || 0_i64)
         build do |d|
           section(d, "below") do
             below.map { |n| {n.stable_id, below_hash(db, n.id)} }.sort!.each { |(sid, hash)| d.put(sid); d.put(hash) }
@@ -147,23 +141,18 @@ module Burl
       # where it sits (parent, sort key, children), which a fork changes
       # for the forked and linked notes.
       private def self.content(d : Feed, db : DB::Database, note_id : Int64, own_guidance : Bool) : Nil
-        db.query_one?(<<-SQL, note_id, as: {String, String, String, String?, String?, String?, String?, Int64, Int64}).try do |row|
-          SELECT stable_id, title, format, extension, icon, rich_spans, view, archived, deleted FROM notes WHERE id = :id
-          SQL
+        Notes.digest_row(db, note_id).try do |row|
           sid, title, format, extension, icon, spans, view, archived, deleted = row
           {sid, title, format, extension, icon, spans, view, archived.to_s, deleted.to_s}.each { |v| d.put(v) }
-          db.query_all("SELECT stable_id, text, rich_spans FROM blocks WHERE note_id = :id ORDER BY ordinal", note_id,
-            as: {String, String, String?}).each { |(s, t, r)| d.put(s); d.put(t); d.put(r) }
+          Blocks.text_rows(db, note_id).each { |(s, t, r)| d.put(s); d.put(t); d.put(r) }
           if own_guidance
             d.put("guidance")
-            db.query_all("SELECT stable_id, text, rich_spans FROM guidance_blocks WHERE note_id = :id ORDER BY ordinal", note_id,
-              as: {String, String, String?}).each { |(s, t, r)| d.put(s); d.put(t); d.put(r) }
+            Guidance.text_rows(db, note_id).each { |(s, t, r)| d.put(s); d.put(t); d.put(r) }
           end
           d.put("remarks")
-          db.query_all(<<-SQL, sid, as: {String, String, String, String, String, String, String?}).each { |r| r.each { |v| d.put(v) } }
-            SELECT stable_id, line_stable_id, author, at, line_text, text, retired_at
-            FROM annotations WHERE note_stable_id = :sid AND removed = 0 ORDER BY stable_id
-            SQL
+          Annotations.rows_of_note(db, sid, live_only: true).sort_by!(&.stable_id).each do |a|
+            {a.stable_id, a.line_stable_id, a.author, a.at, a.line_text, a.text, a.retired_at}.each { |v| d.put(v) }
+          end
           d.put("attachments")
           attachments(d, db, note_id)
         end
@@ -179,9 +168,9 @@ module Burl
           d.put(a.mime)
           d.put(a.size.to_s)
           content = if file_id = a.file_id
-                      db.query_one?("SELECT content_hash FROM files WHERE id = :id", file_id, as: String)
+                      Attachments.digest_of_file(db, file_id)
                     elsif row_id = a.row_id
-                      db.query_one?("SELECT data FROM sqlar WHERE rowid = :r", row_id, as: Bytes?).try { |b| Digest::SHA256.hexdigest(b) }
+                      Attachments.sqlar_data_by_rowid(db, row_id).try { |b| Digest::SHA256.hexdigest(b) }
                     end
           d.put(content)
         end
@@ -192,24 +181,13 @@ module Burl
       # each table's rows in one order both sides agree on (all columns,
       # as text).
       private def self.identity(d : Feed, db : DB::Database, lines : Array(String), notes : Array(String)) : Nil
-        IDENTITY_TABLES.each { |table| rows(d, db, table, nil, [] of DB::Any) }
-        line_args = [lines.to_json.as(DB::Any)]
-        rows(d, db, "line_attributions", "line_stable_id IN (SELECT value FROM json_each(?))", line_args)
-        writes = db.query_all(
-          "SELECT DISTINCT write_id FROM line_attributions WHERE line_stable_id IN (SELECT value FROM json_each(?))",
-          args: line_args, as: String)
-        rows(d, db, "attribution_writes", "write_id IN (SELECT value FROM json_each(?))", [writes.to_json.as(DB::Any)])
-        rows(d, db, "guidance_writes", "note_stable_id IN (SELECT value FROM json_each(?))", [notes.to_json.as(DB::Any)])
-        rows(d, db, "shader_writes", ShaderWrites::HELD, ShaderWrites.held_args(db))
+        Identity::Rows.for_fork(db, lines.to_json, notes.to_json).each { |(table, where, args)| rows(d, db, table, where, args) }
+        rows(d, db, *ShaderWrites.for_fork(db))
       end
 
       private def self.rows(d : Feed, db : DB::Database, table : String, where : String?, args : Array(DB::Any)) : Nil
-        columns = Migrate.carried_columns(db, table)
         d.put("table #{table}")
-        return if columns.empty?
-        texts = columns.map { |c| "quote(#{c})" }.join(" || char(31) || ")
-        sql = "SELECT #{texts} FROM #{table}#{where ? " WHERE #{where}" : ""} ORDER BY 1"
-        db.query_all(sql, args: args, as: String).each { |row| d.put(row) }
+        Identity::Rows.texts(db, table, where, args).each { |row| d.put(row) }
       end
 
       private def self.flattened(home : Database, note_id : Int64) : String?
