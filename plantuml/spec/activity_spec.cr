@@ -13,6 +13,11 @@ module ActivitySpec
   PAGES = %w(beta-01 beta-02 beta-03 beta-05 beta-06 beta-44 beta-07 beta-08 beta-09 beta-63 jar-if_stereo jar-if_is_stereo beta-10 jar-elseif_stereo jar-elseif_is_stereo
     beta-16 beta-17 beta-20 beta-21 beta-22 beta-65 jar-repeat_stereo jar-while_stereo
     beta-12 jar-switch_stereo probe-s6 probe-s7
+    web-beta-36 web-beta-38 probe-n1 probe-n2 probe-n3 probe-n4
+    web-beta-37 web-beta-73
+    web-beta-50 web-beta-51 jar-warnings__partition_no_bracket
+    web-beta-64 web-beta-66 web-beta-67 web-beta-68 web-beta-69 web-beta-70 web-beta-71 web-beta-72
+    web-beta-13 web-beta-60 jar-activity-color-prefix__stereotype_color_before_switch jar-activity-color-prefix__deprecated_color_ignored jar-stereogroup__inline-semicolon-property-list
     jar-activity-color-prefix__color_before_fork web-beta-24 web-beta-25 web-beta-26 web-beta-27 web-beta-28 web-beta-29 web-beta-30
     jar-activity-color-prefix__color_before_if jar-activity-color-prefix__color_before_switch jar-activity-color-prefix__color_before_switch_three_cases jar-activity-color-prefix__color_before_while jar-activity-color-prefix__color_inside_case jar-activity-color-prefix__color_multiline_activity jar-activity-color-prefix__color_then_action jar-activity-deprecated-color__elseif_color jar-activity-deprecated-color__elseif_is_color jar-activity-deprecated-color__if_color jar-activity-deprecated-color__if_is_color jar-activity-deprecated-color__repeat_color jar-activity-deprecated-color__repeat_label_color jar-activity-deprecated-color__switch_color jar-activity-deprecated-color__while_color jar-warnings__activity_color jar-warnings__repeat_color jar-warnings__repeat_label_color probe-c1 probe-c2
     probe-g01 probe-g02 probe-g03 probe-g04 probe-g05 probe-g06 probe-g07 probe-g08 probe-g09 probe-g10)
@@ -91,13 +96,24 @@ end
 describe "what an activity diagram refuses by name (15 S9)" do
   {
     ":a;\nsplit\n:b;\nend split"                                              => "burl does not draw this yet: split in an activity diagram",
-    ":a;\nnote right: n"                                                      => "burl does not draw this yet: note in an activity diagram",
+    ":a;\nnote right\n....\nend note"                                         => "burl does not draw this yet: block creole in a note in an activity diagram",
+    "start\nnote right: n"                                                    => "burl does not draw this yet: a note on start in an activity diagram",
+    ":a;\nif (c) then\n:b;\nendif\nnote right: n"                             => "burl does not draw this yet: a note on if in an activity diagram",
+    ":a;\nnote right: n\nnote left: m"                                        => "burl does not draw this yet: a second note on an action in an activity diagram",
+    ":a;\npartition P {\nnote: n\nnote: m\n:b;\n}"                            => "burl does not draw this yet: a second note on a partition in an activity diagram",
     "|Lane|\n:a;"                                                             => "burl does not draw this yet: a swimlane in an activity diagram",
-    ":a|"                                                                     => "burl does not draw this yet: an SDL shape in an activity diagram",
+    ":a|"                                                                     => "burl does not draw this yet: an action ending in an SDL mark in an activity diagram",
+    ":a; <<##red>>"                                                           => "burl does not draw this yet: a stereotype on an action in an activity diagram",
+    ":a; <<#red>> <<input>>"                                                  => "burl does not draw this yet: an action ending in an SDL mark in an activity diagram",
     "title T\n:a;"                                                            => "burl does not draw this yet: title in an activity diagram",
     "#red :a;"                                                                => "burl does not draw this yet: a colour before an instruction in an activity diagram",
     "!pragma useVerticalIf on\nif (a) then\n:b;\nelseif (c) then\n:d;\nendif" => "burl does not draw this yet: !pragma useVerticalIf in an activity diagram",
     "stop\n:a;"                                                               => "not laid out yet: an action after a stop or an end in an activity diagram (line 3)",
+    ":a;\n}"                                                                  => "burl does not draw this yet: a } with no partition in an activity diagram",
+    "partition P {\n:a;"                                                      => "burl does not draw this yet: a partition with no } in an activity diagram",
+    ":a;\npackage P {\n:b;\n}"                                                => "burl does not draw this yet: package in an activity diagram",
+    "skinparam ArrowColor red\n:a;"                                           => "burl does not draw this yet: skinparam in an activity diagram",
+    "skinparam conditionStyle diamond\nif (a) then\n:b;\nendif"               => "burl does not draw this yet: skinparam conditionStyle with an if, a while or a switch in an activity diagram",
     ":a;\nfork again"                                                         => "burl does not draw this yet: a fork again with no fork in an activity diagram",
     ":a;\nend fork"                                                           => "burl does not draw this yet: an end fork with no fork in an activity diagram",
     "fork\n:a;\nfork again\n:b;"                                              => "burl does not draw this yet: a fork with no end fork in an activity diagram",
@@ -148,6 +164,40 @@ describe "a new-syntax activity diagram, as 1.2026.10 draws it" do
 
   it "draws fork with its bars, end merge with its diamond, and an end fork label (beta-24, beta-25, beta-28, beta-30)" do
     %w(web-beta-24 web-beta-25 web-beta-28 web-beta-30).each { |n| same.call(n).should eq({n, nil}) }
+  end
+
+  it "draws an action's stereogroup: a fill, a property list and the seven box styles (beta-13, beta-60, inline-semicolon-property-list)" do
+    %w(web-beta-13 web-beta-60 jar-stereogroup__inline-semicolon-property-list).each { |n| same.call(n).should eq({n, nil}) }
+  end
+
+  # A longer action runs to its `;` whatever its lines end in
+  # (`CommandActivityLong3`): only a one-line action ends in an SDL mark.
+  it "reads an action over several lines whose inner line ends in ] to its ; (15 S16)" do
+    ActivitySpec.refusal("@startuml\n:first\nsecond ]\nthird;\n@enduml\n").should be_nil
+    ActivitySpec.refusal("@startuml\n:first >\n@enduml\n").should eq("burl does not draw this yet: an action ending in an SDL mark in an activity diagram")
+  end
+
+  it "draws conditionStyle on a repeat and ConditionEndStyle on an if as the jar does (beta-64, beta-66, beta-67, beta-71, beta-72)" do
+    %w(web-beta-64 web-beta-66 web-beta-67 web-beta-71 web-beta-72).each { |n| same.call(n).should eq({n, nil}) }
+  end
+
+  # The jar maps the unknown value `foo1` to InsideDiamond by name
+  # (`ConditionStyle.fromString`): the two sources differ only in it.
+  it "draws conditionStyle foo1 as InsideDiamond, as the jar does (beta-67, beta-68)" do
+    same.call("web-beta-68").should eq({"web-beta-68", nil})
+    ActivitySpec.svg(ActivitySpec.source("web-beta-68")).should eq(ActivitySpec.svg(ActivitySpec.source("web-beta-67")))
+  end
+
+  it "draws partition in its frame, coloured, and without its {, with the jar's warning (beta-50, beta-51, partition_no_bracket)" do
+    %w(web-beta-50 web-beta-51 jar-warnings__partition_no_bracket).each { |n| same.call(n).should eq({n, nil}) }
+  end
+
+  it "draws a note beside an action and beside a repeat's backward action, linked, as the jar does (beta-37, beta-73)" do
+    %w(web-beta-37 web-beta-73).each { |n| same.call(n).should eq({n, nil}) }
+  end
+
+  it "draws block creole in a note and a note beside a partition's body, as the jar does (beta-36, beta-38, probe-n1 to -n4)" do
+    %w(web-beta-36 web-beta-38 probe-n1 probe-n2 probe-n3 probe-n4).each { |n| same.call(n).should eq({n, nil}) }
   end
 
   it "refuses what N1 to N6 do not draw by name (split, note, swimlane, pragma)" do

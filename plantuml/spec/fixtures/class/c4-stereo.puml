@@ -1,0 +1,15 @@
+@startuml
+class A <<Entity>>
+class LongerName << (L,#AAFFAA) >>
+class W <<AVeryVeryLongStereotypeLabel>> {
+  id : int
+}
+interface I<T> <<Gen>>
+-interface Hidden << (H,red) secret >>
+enum Color {
+  RED
+  GREEN
+}
+class E {}
+abstract class "Long label" as L <<S>>
+@enduml

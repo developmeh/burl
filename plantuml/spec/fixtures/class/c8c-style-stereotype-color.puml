@@ -1,0 +1,9 @@
+@startuml
+<style>
+stereotype {
+  FontColor red
+}
+</style>
+class class_stereo <<stereotype>>
+stereotype stereotype
+@enduml

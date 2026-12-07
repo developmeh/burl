@@ -1,0 +1,5 @@
+@startuml
+node foo
+foo --> bar
+foo -[hidden]-> baz : a hidden link whose label is long enough to reach past every other thing
+@enduml

@@ -73,12 +73,15 @@ module PlantUML::Render
     # `sequenceParticipant underline` a name carries `<u>` in front
     # (`.u.Alice`) and a stereotype does not (`..X..`), as the stereotype
     # line is not underlined (measured 2026-10-11, 1.2026.3 and 1.2026.8).
-    # `Svg.title` writes it as the oracle mangles it.
+    # `Svg.title` writes it as the oracle mangles it. A name of several
+    # lines is titled with its first line alone, empty if that is
+    # (`Display.toTooltipText`; 11 S30).
     def self.title(p : Participant, hide_stereotype : Bool = false, underline : String? = nil) : String
       if (s = p.stereotype) && !hide_stereotype
         Heads.stereotype_parts(s).join
       else
-        underline ? "<u>#{p.name}" : p.name
+        first = p.name.split(/\\n|\n/).first? || ""
+        underline ? "<u>#{first}" : first
       end
     end
 

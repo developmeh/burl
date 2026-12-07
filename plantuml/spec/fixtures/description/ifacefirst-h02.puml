@@ -1,0 +1,5 @@
+@startuml
+() "Some Name" as I
+I - [a]
+[a] ..> [b] : x
+@enduml

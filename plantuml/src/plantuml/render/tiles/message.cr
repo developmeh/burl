@@ -318,9 +318,9 @@ module PlantUML::Render
       # Each `\n` line on its own, so `//` either side of one is not a pair:
       # the subset of formal-spec 11 is drawn, and the rest is refused by
       # the names `Creole.pieces` gives it.
-      label.split("\\n").each do |l|
+      Creole.label_lines(label).each do |l|
         next LabelTable.cells(l, MessageLabel::SIZE, line) if LabelTable.row?(l)
-        Creole.pieces(l, MessageLabel::SIZE, "label", line, icons: true, underline: true, tilde: true, stars: true, unicode: true, links: true, plain_chars: true)
+        Creole.pieces(l, MessageLabel::SIZE, "label", line, icons: true, underline: true, tilde: true, stars: true, unicode: true, links: true, plain_chars: true, backslashes: true)
       end
       raise Refused.new("creole strike-through, a heading or a separator in a label", line) if DiagramChecks.creole_marks?(label, DiagramChecks::LineMarks::Block)
     end

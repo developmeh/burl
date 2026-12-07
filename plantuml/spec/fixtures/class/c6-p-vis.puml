@@ -1,0 +1,11 @@
+@startuml
+-package P <<Rectangle>> {
+  class A
+}
+#package Q {
+  class B
+}
+~package R <<Node>> {
+  class C
+}
+@enduml

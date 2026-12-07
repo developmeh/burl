@@ -1,0 +1,13 @@
+@startuml
+[c]
+[d]
+component C {
+  portin p1
+  portin p2
+  component "a wide inner component" as c1
+  component c2
+}
+c --> p1
+d --> p2
+p1 --> c2
+@enduml

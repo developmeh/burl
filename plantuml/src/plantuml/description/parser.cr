@@ -9,21 +9,53 @@ module PlantUML::Description
   # 12 S21).
   # `tags` are the stereotypes C4's `$tags` writes ahead of the kind,
   # `<<t1>><<t2>><<container>>`, in source order (12 S19).
+  # `stereos` are a plain component's `<<s>>`s, drawn above its name (12 S44).
   record Entity, alias : String, label : String, stereotype : String, line_number : Int32, group : String? = nil,
-    shape : String = "rectangle", tags : Array(String) = [] of String do
+    shape : String = "rectangle", tags : Array(String) = [] of String, flattened : Bool = false,
+    stereos : Array(String) = [] of String do
     # Every stereotype, tags first, in the order they are drawn. A lookup
     # takes the key written last over all of them (`Style#first`).
     def stereotypes : Array(String)
       tags + [stereotype]
+    end
+
+    # A plain diagram's element (12 G6, G8, G9, S43): a component, a node,
+    # an interface or a port.
+    def plain? : Bool
+      shape.in?("component", "node", "interface", "file") || port?
+    end
+
+    # A composite component's port (12 S43): `port` and `portin` are
+    # inputs, `portout` an output.
+    def port? : Bool
+      shape.in?("port", "portin", "portout")
     end
   end
 
   # A boundary, as `rectangle "<label>" <<kind>><<boundary>> as <alias> {`
   # opens it and `}` closes it (12 G5): a dot cluster. `parent` is the
   # boundary it is nested in, or nil.
-  record Group, alias : String, label : String, stereotypes : Array(String), parent : String?, line_number : Int32
+  record Group, alias : String, label : String, stereotypes : Array(String), parent : String?, line_number : Int32 do
+    # A plain component with a body (12 S35), or a node with one (12 S45),
+    # not a C4 boundary.
+    def composite? : Bool
+      stereotypes == COMPOSITE || node_body?
+    end
+
+    # A node with a body (12 S45).
+    def node_body? : Bool
+      stereotypes == NODE_BODY
+    end
+  end
+
+  # A composite component's mark among a group's stereotypes (12 S35).
+  COMPOSITE = ["component {"]
+  # A node body's mark (12 S45).
+  NODE_BODY = ["node {"]
 
   # A relation, as `<from> -->> <to> : <label>` writes it (12 G3).
+  # A plain component diagram's link (12 G6, S33) is `plain`: its `>` head
+  # is the jar's plain arrow, not C4's `>>`, and `dotted` is `..>`.
   #
   # Its arrow (12 G3): `length` is its dashes (1 or more; `Lay_Distance`
   # writes more), `direction` its
@@ -34,7 +66,12 @@ module PlantUML::Description
   # <<t>> : x` (12 S19).
   record Link, from : String, to : String, label : String, line_number : Int32,
     length : Int32 = 2, direction : String? = nil, head_to : Bool = true, head_from : Bool = false, hidden : Bool = false,
-    tags : Array(String) = [] of String
+    tags : Array(String) = [] of String, plain : Bool = false, dotted : Bool = false, body : Char = '-',
+    paint : PlainPaint? = nil
+
+  # A plain link's own style (12 S41): its colours, one path each, its
+  # width, its dash and its label's colour, each nil where unwritten.
+  record PlainPaint, colours : Array(String), width : Float64?, dash : Array(Float64)?, text : String?
 
   # A description diagram: the elements the shared frame, preprocessor and
   # skinparam reading produced (its `Diagram`), and its entities and links
@@ -50,7 +87,21 @@ module PlantUML::Description
     # `SHOW_LEGEND`): no element or boundary measures or draws one (12 T17).
     getter? hide_stereotype : Bool
 
-    def initialize(@diagram, @entities, @links, @groups = [] of Group, @left_to_right = false, @hide_stereotype = false)
+    # The aliases `hide` leaves laid out and undrawn (12 S34), and how many
+    # elements were written before any `remove`: one written is laid out
+    # without dot, one left by a `remove` is not.
+    getter hidden : Set(String)
+    getter written : Int32
+
+    def initialize(@diagram, @entities, @links, @groups = [] of Group, @left_to_right = false, @hide_stereotype = false,
+                   @hidden = Set(String).new, written : Int32? = nil)
+      @written = written || @entities.size
+    end
+
+    # A plain component diagram (12 G6, plan 2290): every element a plain
+    # component. It is drawn with the jar's defaults, not C4's skinparams.
+    def plain? : Bool
+      !@entities.empty? && @entities.all?(&.plain?) && @groups.all?(&.composite?)
     end
   end
 
@@ -100,14 +151,54 @@ module PlantUML::Description
     HIDE_STEREOTYPE = /\Ahide#{WS}+stereotypes?\z/i
     # A title or a legend: read by the shared frame (`frame_line`, 01), and
     # drawn round the page by the sequence page's chrome and legend (12
-    # S16). Header, footer and caption are not measured here.
-    TITLE_OR_LEGEND = /\A(?:title|legend)(?=[ \t\x{00A0}:]|\z)/i
+    # S16), and since PAGECHROME a caption, a header and a footer (12 S42).
+    TITLE_OR_LEGEND = /\A(?:(?:left|right|center)[ \t]+(?=header|footer))?(?:title|legend|caption|header|footer)(?=[ \t\x{00A0}:]|\z)/i
     # A boundary's opening line, as C4's `System_Boundary`,
     # `Container_Boundary`, `Enterprise_Boundary` and `Boundary` write it,
     # and the stereotype lists this subset draws (12 G5); C4_Deployment's
     # `Deployment_Node` and `Node` with a body write `<<node>>` (12 S25).
     BOUNDARY   = /\Arectangle#{WS}+"([^"]*)"#{WS}+((?:<<[^<>]*>>#{WS}*)+)as#{WS}+([\p{L}\p{N}_]+)#{WS}*\{\z/i
     BOUNDARIES = [%w(boundary), %w(system_boundary boundary), %w(container_boundary boundary), %w(enterprise_boundary boundary), %w(node)]
+    # A plain component (12 G6): `component X`, `component "L" as a`,
+    # `component [L] as a`, or the shorthand `[L]` and `[L] as a`. A
+    # `[L]` with no alias is named by its label.
+    # Its stereotypes follow (12 S44), then its `$tags` (12 G7).
+    PLAIN_STEREOS = %q(((?:[ \t]*<<[^<>]*[^<>\s][^<>]*>>)*))
+    COMPONENT     = /\Acomponent#{WS}+(?:"([^"]*)"|\[([^\]]*)\]|([\p{L}\p{N}_.]+))(?:#{WS}+as#{WS}+([\p{L}\p{N}_]+))?#{PLAIN_STEREOS}((?:#{WS}+\$[\p{L}\p{N}_]+)*)\z/i
+    # A composite component's opening line, `component A {` (12 S35).
+    COMPOSITE_OPEN = /\Acomponent#{WS}+(?:"([^"]*)"|([\p{L}\p{N}_.]+))#{WS}*\{\z/i
+    # A node's opening line, `node N {` (12 S45).
+    NODE_OPEN = /\Anode#{WS}+(?:"([^"]*)"|([\p{L}\p{N}_.]+))#{WS}*\{\z/i
+    # A file (12 S45): `file f` or `file "L" as f`, and any `file` line.
+    FILE      = /\Afile#{WS}+(?:"([^"]*)"#{WS}+as#{WS}+([\p{L}\p{N}_]+)|([\p{L}\p{N}_.]+))\z/i
+    FILE_LINE = /\Afile#{WS}/i
+    # A file named alias-first, `file f1 as "File 1"`: unmeasured (12 S45).
+    FILE_ALIAS_FIRST = /\Afile#{WS}+[\p{L}\p{N}_.]+#{WS}+as#{WS}+"/i
+    # A component whose label is the lines up to a `]` (12 S35):
+    # `component A.5 [` then `A.5]`.
+    BODY_OPEN = /\Acomponent#{WS}+(?:"([^"]*)"|([\p{L}\p{N}_.]+))#{WS}+\[(.*)\z/i
+    # `remove`, `hide` and `restore` (12 G7, S34): a `$tag`, a name, `*`
+    # or `@unlinked`. `hide stereotype` is read before this, as C4's.
+    FILTER = /\A(remove|hide|restore)#{WS}+(\$[\p{L}\p{N}_]+|\*|@unlinked|[\p{L}\p{N}_]+)\z/i
+    # Any `component` line: the hand-off takes it (12 G6), and one outside
+    # G6 (a stereotype, a colour, a body) is refused by name.
+    COMPONENT_LINE = /\Acomponent#{WS}/i
+    # A node (12 G8), and any `node` line, as `component` above.
+    NODE      = /\Anode#{WS}+(?:"([^"]*)"|([\p{L}\p{N}_.]+))(?:#{WS}+as#{WS}+([\p{L}\p{N}_]+))?\z/i
+    NODE_LINE = /\Anode#{WS}/i
+    # An interface (12 G9): `() X`, `() "L" as a`, `interface X`.
+    INTERFACE      = /\A(?:\(\)|interface)#{WS}+(?:"([^"]*)"#{WS}+as#{WS}+([\p{L}\p{N}_.]+)|([\p{L}\p{N}_.]+))\z/i
+    INTERFACE_LINE = /\A(?:\(\)|interface#{WS})/i
+    # A port in a composite component's body (12 S43).
+    PORT      = /\A(portin|portout|port)#{WS}+([\p{L}\p{N}_.]+)\z/i
+    SHORTHAND = /\A\[([^\]\[*][^\]\[]*)\](?:#{WS}+as#{WS}+([\p{L}\p{N}_]+))?#{PLAIN_STEREOS}\z/
+    # A plain link (12 G6, S33): an end is an alias or a `[L]`; its arrow may
+    # be `-[...]->`, and an inline style may follow its far end (12 S41).
+    PLAIN_END  = %q((\[[^\]\[*][^\]\[]*\]|\(\)[ \t]*[\p{L}\p{N}_.]+|[\p{L}\p{N}_.]+))
+    PLAIN_LINK = /\A#{PLAIN_END}#{WS}*(-|--|->|-->|<--|\.\.>|\.\.|~~|==|-\[[^\]\[]*\]->)#{WS}*#{PLAIN_END}(?:#{WS}+(#\S+))?(?:#{WS}*:#{WS}*(.*))?\z/
+    # A line shaped like a plain link whose arrow G6 does not draw (`--o`,
+    # `-[#red]->`): named by its arrow.
+    PLAIN_LINKISH = /\A#{PLAIN_END}#{WS}+(\S*[-.]\S*)#{WS}+#{PLAIN_END}/
 
     def initialize(source : String)
       super(source)
@@ -117,10 +208,44 @@ module PlantUML::Description
       @open = [] of String
       @left_to_right = false
       @hide_stereotype = false
+      @filters = [] of {String, String, Int32}
     end
 
     def graph : Graph
-      Graph.new(parse, @entities, @links, @groups, @left_to_right, @hide_stereotype)
+      d = parse
+      flatten_empty_composites
+      written = @entities.size
+      if (f = @filters.first?) && @entities.any? { |e| !e.plain? }
+        # Unmeasured beside C4's elements.
+        gap(f[2], "", "#{f[0]} #{f[1]} beside C4 elements")
+      end
+      hidden = filtered
+      Graph.new(d, @entities, @links, @groups, @left_to_right, @hide_stereotype, hidden, written)
+    end
+
+    # The filters, read at the end over the whole diagram in source order
+    # (12 S34), by the class path's rule (`ElementFilter`, the jar's
+    # `HideOrShow`): over `remove` and `restore`, the last that applies to
+    # an element says whether it is in the diagram; over `hide`, whether it
+    # is drawn. An element is `@unlinked` when no link joins it to one that
+    # a rule other than `@unlinked` leaves in (`isAloneAndUnlinked`). A
+    # removed element and every link to or from it leave the graph. Returns
+    # the hidden aliases left.
+    private def filtered : Set(String)
+      rule = ->(verb : String, what : String) { ElementFilter::Rule.new(what, verb == "restore") }
+      keep = @filters.select { |f| f[0] != "hide" }.map { |f| rule.call(f[0], f[1]) }
+      hide = @filters.select { |f| f[0] == "hide" }.map { |f| rule.call(f[0], f[1]) }
+      subject = ->(e : Entity, unlinked : Bool) { ElementFilter::Subject.new(e.alias, [] of String, e.tags, unlinked) }
+      named = keep.reject { |r| ElementFilter.unlinked?(r) }
+      out = @entities.select { |e| ElementFilter.filtered?(named, subject.call(e, false)) }.map(&.alias).to_set
+      unlinked = ->(e : Entity) do
+        @links.none? { |l| (l.from == e.alias && !out.includes?(l.to)) || (l.to == e.alias && !out.includes?(l.from)) }
+      end
+      removed = @entities.select { |e| ElementFilter.filtered?(keep, subject.call(e, unlinked.call(e))) }.map(&.alias).to_set
+      hidden = @entities.select { |e| ElementFilter.filtered?(hide, subject.call(e, unlinked.call(e))) }.map(&.alias).to_set
+      @entities.reject! { |e| removed.includes?(e.alias) }
+      @links.reject! { |l| removed.includes?(l.from) || removed.includes?(l.to) }
+      hidden - removed
     end
 
     # The frame as the sequence parser reads it, less its "empty diagram"
@@ -166,6 +291,8 @@ module PlantUML::Description
         boundary(m, raw, number)
       when text == "}"
         close(raw, number)
+      when after = plain_line(text, raw, number, lines, index)
+        return after
       when m = ENTITY.match(text)
         entity(m, raw, number)
       when m = LINK.match(text)
@@ -180,12 +307,59 @@ module PlantUML::Description
         return after
       when HIDE_STEREOTYPE.matches?(text)
         @hide_stereotype = true
+      when m = FILTER.match(text)
+        @filters << {m[1].downcase, m[2], number}
       when DIRECTION.matches?(text)
         # The last direction written wins; `top to bottom` is dot's default
         # and writes nothing (12 T15).
         @left_to_right = text.downcase.starts_with?("left")
       else
         gap(number, raw, text.split(/#{WS}+/).first)
+      end
+      index
+    end
+
+    # A plain component diagram's line (12 G6, G7, S35): read, and the
+    # index to go on from; nil when the line is none of its forms.
+    private def plain_line(text, raw, number, lines, index) : Int32?
+      case
+      when m = COMPOSITE_OPEN.match(text) || NODE_OPEN.match(text)
+        name = m[1]? || m[2]
+        kind = text[0, 4].downcase == "node" ? "node" : "component"
+        return index.tap { gap(number, raw, "a second #{kind} #{name}") } if taken?(name)
+        @groups << Group.new(name, name, kind == "node" ? NODE_BODY : COMPOSITE, @open.last?, number)
+        @open << name
+      when m = BODY_OPEN.match(text)
+        return body(m[1]? || m[2], m[3], raw, number, lines, index)
+      when m = COMPONENT.match(text)
+        component(m[1]? || m[2]? || m[3], m[4]?, raw, number, m[6].scan(/\$([\p{L}\p{N}_]+)/).map(&.[1]), stereos: plain_stereos(m[5]))
+      when m = SHORTHAND.match(text)
+        component(m[1], m[2]?, raw, number, stereos: plain_stereos(m[3]))
+      when m = FILE.match(text)
+        component(m[1]? || m[3], m[2]?, raw, number, shape: "file")
+      when m = NODE.match(text)
+        component(m[1]? || m[2], m[3]?, raw, number, shape: "node")
+      when m = INTERFACE.match(text)
+        component(m[1]? || m[3], m[2]?, raw, number, shape: "interface")
+      when m = PORT.match(text)
+        unless @open.last?.try { |o| @groups.find(&.alias.==(o)).try(&.composite?) }
+          return index.tap { gap(number, raw, "a #{m[1].downcase} outside a composite component") }
+        end
+        component(m[2], nil, raw, number, shape: m[1].downcase)
+      when (m = PLAIN_LINK.match(text)) && plain_ends?(m[1], m[3])
+        plain_link(m, raw, number)
+      when (m = PLAIN_LINKISH.match(text)) && plain_ends?(m[1], m[3])
+        gap(number, raw, "a link written #{m[2]}")
+      when COMPONENT_LINE.matches?(text)
+        gap(number, raw, "a component with a stereotype, a colour or a body")
+      when NODE_LINE.matches?(text)
+        gap(number, raw, "a node with a stereotype, a colour or a body")
+      when FILE_ALIAS_FIRST.matches?(text)
+        gap(number, raw, "a file named alias-first")
+      when FILE_LINE.matches?(text)
+        gap(number, raw, "a file with a stereotype, a colour or a body")
+      else
+        return nil
       end
       index
     end
@@ -214,6 +388,59 @@ module PlantUML::Description
       @entities << Entity.new(name, label, stereo, number, @open.last?, shape, stereos[0...-1])
     end
 
+    # A plain component (12 G6, S32), named by its alias, or by its label
+    # when it has none. It carries no stereotype.
+    private def component(label : String, name : String?, raw, number, tags = [] of String, shape = "component", stereos = [] of String)
+      name ||= label
+      return gap(number, raw, "a second #{shape} #{name}") if taken?(name)
+      @entities << Entity.new(name, label, "", number, @open.last?, shape, tags, stereos: stereos)
+    end
+
+    # A plain component's stereotypes, `<<s>>` each, trimmed (12 S44).
+    private def plain_stereos(s : String) : Array(String)
+      s.scan(/<<([^<>]*)>>/).map(&.[1].strip)
+    end
+
+    # Whether a link is a plain one (12 G6, G9): each end a plain element,
+    # a `[L]` or a `() X`, which declare one, or a name nothing declares,
+    # which becomes an interface, and at least one end not that last kind.
+    # Any other line is left to C4's link reading, which names it.
+    private def plain_ends?(a : String, b : String) : Bool
+      plain = ->(e : String) { e.starts_with?('[') || e.starts_with?("()") || @entities.any? { |x| x.alias == e && x.plain? } }
+      {a, b}.all? { |e| plain.call(e) || !taken?(e) } && {a, b}.any? { |e| plain.call(e) }
+    end
+
+    # A plain link (12 G6, S33): `--` and `-->` are length 2, `-` and `->`
+    # length 1; `>` heads at the far end, `<--` at the near one; `..>` is
+    # dotted. `-[...]->` is `-->` with a bracket (12 S41).
+    private def plain_link(m, raw, number)
+      arrow, bracket = m[2], nil
+      arrow, bracket = "-->", arrow[2...-3] if arrow.starts_with?("-[")
+      style = LinkStyle.read(bracket, m[4]?)
+      return gap(number, raw, style) if style.is_a?(String)
+      return gap(number, raw, "a link written #{arrow} with an inline style") if m[4]? && !arrow.lchop('<').starts_with?('-')
+      from, to, label = end_alias(m[1], raw, number), end_alias(m[3], raw, number), m[5]?
+      return if from.nil? || to.nil?
+      return gap(number, raw, "a link from #{from} to itself") if from == to
+      length = arrow.in?("-", "->") ? 1 : 2
+      @links << Link.new(from, to, label || "", number, length, nil, arrow.ends_with?('>'), arrow.starts_with?('<'), style.hidden,
+        plain: true, dotted: arrow.starts_with?('.'), body: arrow.lchop('<')[0], paint: style.paint)
+    end
+
+    # A link end's alias: a `[L]` names the component labelled `L`, a
+    # `() X` the interface `X`, and either declares it if it is not yet; a
+    # name nothing declares becomes an interface (12 G9, S39).
+    private def end_alias(e : String, raw, number) : String?
+      if e.starts_with?('[')
+        label = e[1...-1]
+        component(label, nil, raw, number) unless @entities.any?(&.alias.==(label))
+        return label
+      end
+      name = e.starts_with?("()") ? e[2..].strip : e
+      component(name, nil, raw, number, shape: "interface") unless taken?(name)
+      name
+    end
+
     # A boundary opens a group the lines up to its `}` are declared in. A
     # group with no entity in it is a leaf to 1.2026.8 (`EMPTY_PACKAGE`,
     # GraphvizImageBuilder.java:416-418, read at 149874a), refused here.
@@ -238,8 +465,43 @@ module PlantUML::Description
 
     private def close(raw, number)
       name = @open.pop? || return gap(number, raw, "a } with no boundary open")
+      # An empty composite is a plain component (12 S35), made so at the end.
+      grp = @groups.find(&.alias.==(name))
+      if grp && grp.node_body? && @entities.none?(&.group.==(name)) && @groups.none?(&.parent.==(name))
+        return gap(number, raw, "a node body with no member")
+      end
+      return if grp.try(&.composite?)
       unless @entities.any?(&.group.==(name)) || @groups.any?(&.parent.==(name))
         gap(number, raw, "an empty boundary #{name}")
+      end
+    end
+
+    # A component whose label runs to a `]` (12 S35): the lines are its
+    # label's, joined by `\n`; none at all is an empty box. Returns the
+    # index after the `]` line.
+    private def body(name : String, first : String, raw, number, lines, index) : Int32
+      parts = [first]
+      i = index
+      until parts.last.rstrip.ends_with?(']')
+        return index.tap { gap(number, raw, "a component body never closed") } if i >= lines.size
+        parts << lines[i].strip
+        i += 1
+      end
+      parts[-1] = parts.last.rstrip.rchop(']')
+      label = parts.map(&.strip).reject(&.empty?).join("\\n")
+      component(label, name, raw, number)
+      i
+    end
+
+    # Every composite left with no member becomes a plain component of its
+    # name, after the components written (12 S35; -21's `A.1`, drawn last
+    # of its parent's, as the jar's ids show).
+    private def flatten_empty_composites : Nil
+      loop do
+        empty = @groups.find { |g| g.composite? && @entities.none?(&.group.==(g.alias)) && @groups.none?(&.parent.==(g.alias)) }
+        break unless empty
+        @groups.delete(empty)
+        @entities << Entity.new(empty.alias, empty.label, "", empty.line_number, empty.parent, "component", flattened: true)
       end
     end
 
@@ -295,8 +557,9 @@ module PlantUML::Description
     return false unless u
     return true if c4_shape?(u) || c4_person?(u)
     return false unless catch_all?(u)
-    return true if rectangle?(u)
-    Parser::DIRECTION.matches?(u.source.strip) && d.unsupported.any? { |x| catch_all?(x) && rectangle?(x) }
+    return true if rectangle?(u) || plain_component?(u) || plain_interface?(u, d)
+    # A direction first, then a rectangle (12 T15) or a plain element (P2e).
+    Parser::DIRECTION.matches?(u.source.strip) && (d.unsupported.any? { |x| catch_all?(x) && rectangle?(x) } || plain_after?(d))
   end
 
   #
@@ -323,6 +586,30 @@ module PlantUML::Description
   private def self.c4_person?(u : Unsupported) : Bool
     catch_all?(u) && u.construct.compare("person", case_insensitive: true) == 0 &&
       Parser::ENTITY.match(u.source.strip).try(&.[1].downcase) == "person"
+  end
+
+  # A plain component diagram's line (12 G6's hand-off, plan 2290): a
+  # `component` line, a `[L]` shorthand, or a link from a `[L]`. `[*]`
+  # is a state diagram's start and never matches; a `[->` is a sequence
+  # message, read before the catch-all.
+  # An interface line first (12 G9), with a plain element's line after it: a
+  # `component`, `node` or `file` line, a `[L]`, or a link from one (12
+  # G9; P2e, component-diagram-13). A source of interfaces alone is the
+  # class path's (14 S28), which the CLI tries first.
+  private def self.plain_interface?(u : Unsupported, d : Diagram) : Bool
+    return false unless Parser::INTERFACE.matches?(u.source.strip)
+    plain_after?(d)
+  end
+
+  # Whether the sequence parse refuses a plain element's line at its
+  # catch-all.
+  private def self.plain_after?(d : Diagram) : Bool
+    d.unsupported.any? { |x| catch_all?(x) && plain_component?(x) }
+  end
+
+  private def self.plain_component?(u : Unsupported) : Bool
+    s = u.source.strip
+    Parser::COMPONENT_LINE.matches?(s) || Parser::NODE_LINE.matches?(s) || Parser::FILE_LINE.matches?(s) || Parser::SHORTHAND.matches?(s) || (s.starts_with?('[') && Parser::PLAIN_LINK.matches?(s))
   end
 
   private def self.catch_all?(u : Unsupported) : Bool

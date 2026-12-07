@@ -1,0 +1,9 @@
+@startuml
+class A
+class B
+class C
+<> d
+A -- d
+B -- d
+d -- C
+@enduml

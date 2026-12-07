@@ -1,0 +1,10 @@
+@startuml
+:a;
+note right
+x
+----
+y
+====
+z
+end note
+@enduml

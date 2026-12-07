@@ -1,0 +1,4 @@
+@startuml
+Alice -> Bob : ends in two \\\\
+Carol -> Dave : next
+@enduml

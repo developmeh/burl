@@ -1,0 +1,6 @@
+@startuml
+component A {
+[x]
+}
+[y]
+@enduml

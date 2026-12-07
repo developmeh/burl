@@ -106,6 +106,10 @@ module PlantUML::Description
     # Svek writes the title's table this much shorter than the block
     # (`ClusterDotString.java:124`).
     TABLE_SHORT = 5.0
+    # A node body's title table beyond its text (12 S45): `node` is 35.378
+    # of text in a table 95 x 19, a composite component's 14 high.
+    NODE_ROOM_W = 60.0
+    NODE_ROOM_H =  5.0
     # How far below the frame's top the block starts (`ClusterDecoration`).
     TOP = 2.0
 
@@ -119,6 +123,8 @@ module PlantUML::Description
     getter stereos : Array(String)
     getter stereo_size : Float64
     getter? plain : Bool
+    # Whether it is a node body's title (12 S45).
+    getter? node : Bool = false
     # The label's alignment, `:center`, `:left` or `:right`, and its widest
     # line, which a left or right one aligns to.
     getter align : Symbol
@@ -129,6 +135,7 @@ module PlantUML::Description
     getter text_height : Float64
 
     def initialize(group : Group, style : Style, @stereo_size : Float64, @m : Render::TextMeasure, hide : Bool = false, @plain : Bool = false)
+      @node = node = group.node_body?
       @stereos = stereos = hide ? [] of String : group.stereotypes
       widths = stereos.map { |s| @m.width("«#{s}»", stereo_size, italic: !plain) }
       @stereo_height = stereos.size * @m.line_height(stereo_size)
@@ -163,6 +170,9 @@ module PlantUML::Description
         raise Render::Refused.new("an empty boundary title", group.line_number) if l.matches?(/\A=+[ \t]*\z/)
         EntityImage.check_marks(l, PLACE, group.line_number)
         pieces = Render::Creole.pieces(l, SIZE, PLACE, group.line_number, headings: true, bold: !plain, escape: EntityImage::ESCAPE)
+        # A plain composite's title line is one text, not wrapped, as a plain
+        # component's name is (12 S32, S45; f07).
+        next [[pieces]] if group.composite?
         EntityImage.wrap(pieces, style.wrap_width, group.line_number, @m, PLACE).map { |ps| [ps] }
       end
       @lines = @segments.map(&.flatten)
@@ -181,6 +191,11 @@ module PlantUML::Description
       @width = (widths + @segments.map { |segs| segments_width(segs) } + [@table.try(&.width) || 0.0]).max
       @text_height = @lines.sum { |ps| Render::Creole.ascent(@m, ps) + Render::Creole.descent(@m, ps) }
       @height = @stereo_height + @text_height + (@table.try(&.height(@m)) || 0.0)
+      # A node body's title has the node's room about it (12 S45).
+      if node
+        @width += NODE_ROOM_W
+        @height += NODE_ROOM_H
+      end
     end
 
     def line_width(ps : Array(Render::Creole::Piece)) : Float64

@@ -22,7 +22,7 @@ module PlantUML::Render
     # less its `IMPLEMENTED`, the 17 the C4 chain calls. The expander runs
     # on any source with a registered call (`Preproc.wanted?`). It evaluates
     # the 17 before the parser reads the line (`%true()` draws `1`,
-    # `%version()` `1.2026.8`, as 1.2026.8 does). For the other 57 it
+    # `%version()` `1.2026.10`, as the picture oracle does). For the other 57 it
     # refuses the diagram at that line ("the preprocessor builtin %upper"),
     # then reads the source unexpanded. So this predicate meets such a call
     # only in a diagram already refused. It is the layout's guard, so that
@@ -146,8 +146,8 @@ module PlantUML::Render
       # A note's text, which also takes `--`, `---`, `..` and any line
       # between `..` and `..`.
       Note
-      # A divider's label, which takes headings, a lone `=` among them,
-      # and no separator.
+      # A divider's label: its headings are drawn (11 S27) and a lone `=`
+      # is text, so only a strike-through is refused.
       Divider
     end
 
@@ -182,7 +182,7 @@ module PlantUML::Render
         in .delay?   then heading || line.matches?(DOTTED)
         in .block?   then heading || s == "----" || s.matches?(DOTTED)
         in .note?    then heading || s.matches?(/\A(?:-{2,}|\.\.|\.\..*\.\.)\z/)
-        in .divider? then h.starts_with?('=')
+        in .divider? then false
         end
       end
     end
@@ -236,6 +236,13 @@ module PlantUML::Render
       # not hold is refused by `Creole.pieces` and, for a line that is not
       # a heading, by `creole_marks?` (strike-through, a rule) as before.
       p.name.split(/\\n|\n/).each do |l|
+        # A `----` or `====` line is a separator row (11 S26), measured in
+        # a `participant`'s box alone. In another kind's name, and in a
+        # name of one line, it stays refused.
+        if Heads.separator(l)
+          next if p.kind.participant? && p.name.matches?(/\\n|\n/)
+          raise Refused.new("creole strike-through, a heading or a separator in a participant name", p.line_number)
+        end
         Creole.pieces(l, Constants::PARTICIPANT_SIZE, "participant name", p.line_number, headings: true, sprites: sprites, plain_chars: true)
         text = (m = Creole::HEADING.match(l)) ? m[2] : l
         raise Refused.new("creole strike-through, a heading or a separator in a participant name", p.line_number) if DiagramChecks.creole_marks?(text, DiagramChecks::LineMarks::Block)

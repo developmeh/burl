@@ -1,0 +1,9 @@
+@startuml
+skinparam component {
+  BackgroundColor<<Apache>> Pink
+  BorderColor<<Apache>> #FF6655
+}
+component A <<Apache>>
+component B
+A --> B
+@enduml

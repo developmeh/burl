@@ -164,7 +164,7 @@ describe "the preprocessor in the parser" do
   end
 end
 
-# Text art's oracle is 1.2026.3; the expansion answers as 1.2026.8.
+# Text art's oracle is 1.2026.3; the expansion answers as 1.2026.10 (the picture oracle).
 describe "the preprocessor and the text art" do
   it "refuses a version-dependent builtin the expansion called, and draws one that is not" do
     d = PlantUML.parse("@startuml\nA -> B : %version() %true()\n@enduml")

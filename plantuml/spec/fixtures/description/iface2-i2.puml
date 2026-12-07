@@ -1,0 +1,5 @@
+@startuml
+() I
+component C
+C --> I
+@enduml

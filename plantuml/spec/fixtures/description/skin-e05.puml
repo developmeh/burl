@@ -1,0 +1,6 @@
+@startuml
+hide stereotype
+component A <<s>>
+component B
+A --> B
+@enduml

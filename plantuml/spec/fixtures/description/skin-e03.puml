@@ -1,0 +1,6 @@
+@startuml
+skinparam ArrowColor #FF6655
+component A
+component B
+A --> B : use
+@enduml

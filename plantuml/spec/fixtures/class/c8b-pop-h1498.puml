@@ -1,0 +1,5 @@
+@startuml
+skinparam maxMessageSize 50
+hide unlinked
+header H
+@enduml

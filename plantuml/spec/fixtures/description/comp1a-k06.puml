@@ -1,0 +1,5 @@
+@startuml
+[One\nTwo] as T
+component B
+T --> B
+@enduml

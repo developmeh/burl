@@ -1,0 +1,9 @@
+@startuml
+node N {
+  portin p1
+  [x]
+}
+[c]
+c --> p1
+p1 --> x
+@enduml

@@ -31,6 +31,7 @@ module PlantUML::Render
       ParticipantKind::Database => {36.0, 46.0},
     }
     NAME_ROOM   =  6.0 # a glyph kind's name plus this
+    RULE_ROW    = 10.0 # a separator row in a name: its height, and its least width
     BOX_PAD     =  7.0 # a participant's or collections' name inside
     STACK       =  4.0 # collections' back box, up and right
     QUEUE_PAD   =  5.0 # queue's name inside, and its ends' curve
@@ -186,9 +187,23 @@ module PlantUML::Render
       kind.participant? || kind.collections? ? Rect.new(left, top, w, pref - Constants::HEAD_EXTRA) : Rect.new(left, top, w, pref)
     end
 
+    # A separator's line in a head, across the whole box at `y` (11 S26).
+    record HeadRule, y : Float64
+
+    # The strokes of a separator row in a participant's name (11 S26):
+    # 1 for `----`, 2 for a line of four or more `=`; nil for any other
+    # line. A titled rule (`--s--`, `==s==`) and a dotted one are not
+    # separators here, and stay refused.
+    def self.separator(line : String) : Int32?
+      case line.strip
+      when "----"      then 1
+      when /\A={4,}\z/ then 2
+      end
+    end
+
     # One line of a head's text: its creole pieces (formal-spec 11), its
     # width, and whether it is a stereotype line (italic, drawn as it is).
-    record Line, pieces : Array(Creole::Piece), width : Float64, stereotype : Bool = false do
+    record Line, pieces : Array(Creole::Piece), width : Float64, stereotype : Bool = false, rule : Int32 = 0 do
       def self.stereotype(text : String, size : Float64, m : TextMeasure) : Line
         new([Creole::Piece.new(text, italic: true, size: size)], m.width(text, size, italic: true), true)
       end
@@ -197,13 +212,19 @@ module PlantUML::Render
         new(pieces, pieces.sum { |p| Creole.width(m, p) })
       end
 
-      # Its largest ascent and descent over its pieces' sizes (11 S5).
+      # A separator row (11 S26): `strokes` lines, 10 tall and 10 wide.
+      def self.separator(strokes : Int32) : Line
+        new(Array(Creole::Piece).new, RULE_ROW, false, strokes)
+      end
+
+      # Its largest ascent and descent over its pieces' sizes (11 S5); a
+      # separator row's line is half its height down.
       def ascent(m : TextMeasure) : Float64
-        Creole.ascent(m, pieces)
+        rule > 0 ? RULE_ROW / 2 : Creole.ascent(m, pieces)
       end
 
       def descent(m : TextMeasure) : Float64
-        Creole.descent(m, pieces)
+        rule > 0 ? RULE_ROW / 2 : Creole.descent(m, pieces)
       end
 
       def height(m : TextMeasure) : Float64
@@ -245,7 +266,11 @@ module PlantUML::Render
     # alike, and an actor's, a database's, a queue's and a collections'
     # lines too (probes lefthead-*, measured 2026-11-17 on 1.2026.8 and
     # 1.2026.10, which agree; until then the shard centred them).
-    def self.texts(kind : ParticipantKind, box : Rect, foot : Bool, lines : Array(Line), m : TextMeasure, style : ActorStyle = ActorStyle::Stickman, pad : Float64 = 0.0, centre_in : Float64 = 0.0, left_aligned : Bool = false) : Array(TextRun)
+    #
+    # A separator row (11 S26) is a `HeadRule` in the runs, in its place
+    # among them: its line at the row's middle, a second 2 below it for
+    # `====`, each across the whole box.
+    def self.texts(kind : ParticipantKind, box : Rect, foot : Bool, lines : Array(Line), m : TextMeasure, style : ActorStyle = ActorStyle::Stickman, pad : Float64 = 0.0, centre_in : Float64 = 0.0, left_aligned : Bool = false) : Array(TextRun | HeadRule)
       block = lines.max_of(&.width)
       room = kind.participant? || kind.collections? ? {centre_in - block, 0.0}.max / 2 : 0.0
       left, top = case
@@ -259,14 +284,16 @@ module PlantUML::Render
                     {box.x + BOX_PAD, box.y + BOX_PAD}
                   end
       left, top = left.try(&.+(pad + room)), top + pad
-      runs = [] of TextRun
+      runs = [] of TextRun | HeadRule
       baseline, below = top, 0.0
       lines.each do |line|
         baseline += below + line.ascent(m)
         below = line.descent(m)
         w = left_aligned ? block : line.width
         x = left ? left + (block - w) / 2 : box.x + box.w / 2 - (w + NAME_ROOM) / 2
-        if line.stereotype
+        if line.rule > 0
+          line.rule.times { |i| runs << HeadRule.new(baseline + 2 * i) }
+        elsif line.stereotype
           runs.concat(line.pieces.map { |p| TextRun.new(p.text, x, baseline, line.width, p.size, italic: true) })
         else
           runs.concat(Creole.runs(line.pieces, x, baseline, below, m))
@@ -280,11 +307,17 @@ module PlantUML::Render
     # stereotype line takes its own colour and is never underlined:
     # `sequenceParticipant underline` underlines the name alone (measured
     # 2026-10-11, 1.2026.3 and 1.2026.8).
-    def self.draw(l : Draw::Prims, participant : Participant, box : Rect, texts : Array(TextRun), foot : Bool, p : Paints, style : ActorStyle = ActorStyle::Stickman) : Nil
+    def self.draw(l : Draw::Prims, participant : Participant, box : Rect, texts : Array(TextRun | HeadRule), foot : Bool, p : Paints, style : ActorStyle = ActorStyle::Stickman) : Nil
       kind, st = participant.kind, participant.stereotype
       head = p.head(kind, st, participant.color)
       text = -> do
         texts.each do |run|
+          if run.is_a?(HeadRule)
+            # In the head's border colour, 1 wide (11 S26).
+            ink = head.stroke.try(&.colour) || "#181818"
+            l << DL::Line.new(box.x, run.y, box.x + box.w, run.y, DL::Paint.new(stroke: DL::Stroke.new(ink, 1.0)))
+            next
+          end
           if name = run.sprite
             # Coloured from the head's fill to the name's colour (T15).
             l << Sprite.prim(name, run.x, run.y, run.size, head.fill, p.head_font(kind, st))

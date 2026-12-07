@@ -121,15 +121,15 @@ module PlantUML::Activity
     getter h : Float64 = 0.0
     @lines = [] of Array(Render::Creole::Piece)
 
-    def initialize(text : String?, @m : Render::TextMeasure, at : Int32)
+    def initialize(text : String?, @m : Render::TextMeasure, at : Int32, @size : Float64 = SIZE)
       return if text.nil? || text.empty?
-      @lines = text.split("\\n").map { |l| Render::Creole.pieces(Activity.creole(l), SIZE, "label in an activity diagram", at, underline: true, colours: true) }
+      @lines = text.split("\\n").map { |l| Render::Creole.pieces(Activity.creole(l), @size, "label in an activity diagram", at, underline: true, colours: true) }
       @w = @lines.max_of { |ps| ps.sum { |p| Render::Creole.width(@m, p) } }
       @h = @lines.sum { |ps| line_h(ps) }
     end
 
     private def line_h(ps : Array(Render::Creole::Piece)) : Float64
-      ps.empty? ? @m.line_height(SIZE) : Render::Creole.ascent(@m, ps) + Render::Creole.descent(@m, ps)
+      ps.empty? ? @m.line_height(@size) : Render::Creole.ascent(@m, ps) + Render::Creole.descent(@m, ps)
     end
 
     def draw(c : Canvas, x : Float64, y : Float64) : Nil
@@ -207,48 +207,6 @@ module PlantUML::Activity
     end
   end
 
-  # The merge's diamond, 24 by 24 (`FtileDiamond`); `north` labels above
-  # it push it down.
-  class Diamond < Tile
-    HALF = 12.0
-
-    def initialize(@fill : String, @north : Label, @west : Label, @east : Label)
-    end
-
-    def width : Float64
-      2 * HALF
-    end
-
-    def height : Float64
-      2 * HALF + @north.h
-    end
-
-    def left : Float64
-      HALF
-    end
-
-    def in_y : Float64
-      @north.h
-    end
-
-    def out_y : Float64?
-      2 * HALF + @north.h
-    end
-
-    def label_h : Float64
-      Math.max(@east.h, @west.h)
-    end
-
-    def draw(c : Canvas, x : Float64, y : Float64) : Nil
-      top = y + @north.h
-      pts = [{HALF, 0.0}, {2 * HALF, HALF}, {HALF, 2 * HALF}, {0.0, HALF}, {HALF, 0.0}]
-      c.shapes << Shapes::Poly.new(pts.map { |(px, py)| {x + px, top + py} }, {x, top}, @fill, Shapes::INK, 0.5)
-      @north.draw(c, x + 1.5 * HALF, y)
-      @west.draw(c, x - @west.w, top - @west.h + HALF)
-      @east.draw(c, x + 2 * HALF, top - @east.h + HALF)
-    end
-  end
-
   # A tile where it is drawn, and its points (`FtileGeometry`): in, out,
   # and `pointD` and `pointB`, the middle of its left and right sides.
   record At, x : Float64, y : Float64, tile : Tile do
@@ -277,7 +235,7 @@ module PlantUML::Activity
     getter left : Float64
     @out : Float64?
 
-    def initialize(@d1 : Hexagon, @t1 : Tile, @t2 : Tile, @d2 : Tile, @empty1 : Bool, @empty2 : Bool, @colour : String)
+    def initialize(@d1 : Hexagon, @t1 : Tile, @t2 : Tile, @d2 : Tile, @empty1 : Bool, @empty2 : Bool, @colour : String, @hline : Bool = false)
       inner = Math.max((@t1.width - @t1.left) + @t2.left, @d1.width + 20)
       nude_w = @t1.left + inner + (@t2.width - @t2.left)
       nude_h = Math.max(@t1.height, @t2.height)
@@ -312,7 +270,17 @@ module PlantUML::Activity
       c.add(Snake.new([d, {i1[0], d[1]}, i1], @empty1 ? nil : Dir::Down, @colour))
       c.add(Snake.new([b, {i2[0], b[1]}, i2], @empty2 ? nil : Dir::Down, @colour))
       o1, o2 = a1.out_pt, a2.out_pt
-      if o1 && o2
+      if o1 && o2 && @hline
+        # ConditionEndStyle `hline` (S17; `ConnectionVerticalOut`,
+        # `ConnectionHline`): each branch straight down to the bottom, head
+        # and all, and a line with no head and no merging across them, from
+        # the middle at the least.
+        y2 = y + @height
+        c.add(Snake.new([o1, {o1[0], y2}], Dir::Down, @colour))
+        c.add(Snake.new([o2, {o2[0], y2}], Dir::Down, @colour))
+        mid = x + @width / 2
+        c.add(Snake.new([{Math.min(mid, Math.min(o1[0], o2[0])), y2}, {Math.max(mid, Math.max(o1[0], o2[0])), y2}], nil, @colour, merge: Merge::None))
+      elsif o1 && o2
         e1, e2 = h2.west_pt, h2.east_pt
         c.add(Snake.new([o1, {o1[0], e1[1]}, e1], e1[0] > o1[0] ? Dir::Right : Dir::Left, @colour, @empty1 ? Dir::Down : nil))
         c.add(Snake.new([o2, {o2[0], e2[1]}, e2], e2[0] > o2[0] ? Dir::Right : Dir::Left, @colour, @empty2 ? Dir::Down : nil))
@@ -334,7 +302,7 @@ module PlantUML::Activity
     getter height : Float64
     getter left : Float64
 
-    def initialize(@d1 : Hexagon, @then : Tile, @d2 : Tile, @stop : Tile?, @colour : String)
+    def initialize(@d1 : Hexagon, @then : Tile, @d2 : Tile, @stop : Tile?, @colour : String, @hline : Bool = false)
       l1 = Math.max(@d1.left, @then.left)
       w1 = Math.max(@d1.width + l1 - @d1.left, @then.width + l1 - @then.left)
       @left = Math.max(l1, @d2.left)
@@ -374,6 +342,17 @@ module PlantUML::Activity
       if st
         p = h1.east_pt
         c.add(Snake.new([p, {st.x, st.y + st.tile.height / 2}], Dir::Right, @colour))
+      elsif @hline && @then.out_y
+        # ConditionEndStyle `hline` (S17; `ConnectionElseHline`,
+        # `ConnectionHline`): the else runs down to the end's middle, head
+        # down, and a line with no head and no merging goes across to the
+        # end and down through it.
+        p1 = h1.east_pt
+        p2 = h2.east_pt
+        xmax = Math.max(p1[0] + Hexagon::HALF, at.x + @then.width)
+        c.empties << Shapes::Empty.new(xmax, p2[1] - Hexagon::HALF, 5.0, Hexagon::HALF)
+        c.add(Snake.new([p1, {xmax, p1[1]}, {xmax, p2[1]}], Dir::Down, @colour))
+        c.add(Snake.new([{xmax, p2[1]}, p2, {p2[0], h2.y + (@d2.out_y || @d2.height)}], nil, @colour, merge: Merge::None))
       else
         p1 = h1.east_pt
         p2 = @then.out_y ? h2.east_pt : {x + @left, y + @height}
@@ -382,7 +361,10 @@ module PlantUML::Activity
         c.add(Snake.new([p1, {xmax, p1[1]}, {xmax, p2[1]}, p2], Dir::Left, @colour, Dir::Down))
       end
       if o = at.out_pt
-        c.add(Snake.new([o, h2.in_pt], Dir::Down, @colour))
+        # With `hline` it ends at the end's middle, where the line runs
+        # (`ConnectionOut.getP2hline`).
+        to = @hline ? h2.east_pt : h2.in_pt
+        c.add(Snake.new([o, to], Dir::Down, @colour))
       end
     end
   end
@@ -578,6 +560,14 @@ module PlantUML::Activity
       IfChain.new(diams, tiles, tile2, inlabels, max_out, Shapes::INK)
     end
 
+    # The if's end (`ConditionalBuilder.getShape2`): with ConditionEndStyle
+    # `hline` an empty tile 12 high (S17), else the 24 by 24 diamond when
+    # both branches go on, or an empty tile 6 high.
+    private def self.end_tile(i : If, two, back : String, none : Label) : Tile
+      return EmptyTile.new(0.0, 12.0) if i.hline?
+      two ? Diamond.new(back, none, none, none) : EmptyTile.new(0.0, 6.0)
+    end
+
     def self.single_stop?(b : Array(Node)) : Bool
       b.size == 1 && (b.first.is_a?(Stop) || b.first.is_a?(End))
     end
@@ -595,8 +585,8 @@ module PlantUML::Activity
       t2 = MinWidth.new(branch(i.else_body, m))
       yes, no = Label.new(b1.label, m, at), Label.new(i.else_label, m, at)
       d1 = Hexagon.new(Label.new(b1.cond, m, at), back, yes, no, none)
-      d2 = t1.out_y && t2.out_y ? Diamond.new(back, none, none, none).as(Tile) : EmptyTile.new(0.0, 6.0).as(Tile)
-      tile = IfLinks.new(d1, Marged.new(t1, 10.0, 10.0), Marged.new(t2, 10.0, 10.0), d2, b1.body.empty?, i.else_body.empty?, Shapes::INK)
+      d2 = end_tile(i, t1.out_y && t2.out_y, back, none)
+      tile = IfLinks.new(d1, Marged.new(t1, 10.0, 10.0), Marged.new(t2, 10.0, 10.0), d2, b1.body.empty?, i.else_body.empty?, Shapes::INK, i.hline?)
       d1x = tile.left - d1.left
       diff1 = Math.max(0.0, yes.w - d1x)
       diff2 = Math.max(0.0, d1x + d1.width + no.w - tile.width)
@@ -614,15 +604,15 @@ module PlantUML::Activity
       tile1 = MinWidth.new(branch(first, m))
       tile2 = MinWidth.new(branch(second, m))
       d1 = Hexagon.new(Label.new(b1.cond, m, at), back, none, Label.new(second_label, m, at), Label.new(first_label, m, at))
-      d2 = tile1.out_y && tile2.out_y ? Diamond.new(back, none, none, none).as(Tile) : EmptyTile.new(0.0, 6.0).as(Tile)
+      d2 = end_tile(i, tile1.out_y && tile2.out_y, back, none)
       if single_stop?(second)
         IfDown.new(d1, Marged.new(tile1, 10.0, 10.0), EmptyTile.new, branch(second, m), Shapes::INK)
       elsif single_stop?(first)
         IfDown.new(d1, Marged.new(tile2, 10.0, 10.0), EmptyTile.new, branch(first, m), Shapes::INK)
       elsif first.empty?
-        IfDown.new(d1, Marged.new(tile2, 10.0, 10.0), d2, nil, Shapes::INK)
+        IfDown.new(d1, Marged.new(tile2, 10.0, 10.0), d2, nil, Shapes::INK, i.hline?)
       else
-        IfDown.new(d1, Marged.new(tile1, 10.0, 10.0), d2, nil, Shapes::INK)
+        IfDown.new(d1, Marged.new(tile1, 10.0, 10.0), d2, nil, Shapes::INK, i.hline?)
       end
     end
   end

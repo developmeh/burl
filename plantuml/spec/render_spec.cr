@@ -702,7 +702,7 @@ describe PlantUML::Render::Layout do
     "@startuml\nA -> B : m\ngroup = h\nA -> B : n\nend\n@enduml"                                                                               => "creole strike-through, a heading or a separator in a group label",
     "@startuml\nA -> B : m\nalt a --s-- b\nA -> B : n\nend\n@enduml"                                                                           => "creole strike-through, a heading or a separator in a group label",
     "@startuml\nalt a\nA -> B : m\nelse a --s-- b\nA -> B : n\nend\n@enduml"                                                                   => "creole strike-through in an else label",
-    "@startuml\nA -> B : m\n== = ==\n@enduml"                                                                                                  => "creole strike-through or a heading in a divider",
+    "@startuml\nA -> B : m\n== = ==\n@enduml"                                                                                                  => "a lone = before a blank in a divider",
     "@startuml\nA -> B : m\n...= h...\nA -> B : n\n@enduml"                                                                                    => "creole strike-through, a heading or a separator in a delay",
     "@startuml\nA -> B : m\n... a --s-- b ...\nA -> B : n\n@enduml"                                                                            => "creole strike-through, a heading or a separator in a delay",
     "@startuml\nA -> B : hi\nlegend\n--s--\nendlegend\n@enduml"                                                                                => "creole strike-through, a heading or a separator in a legend",
@@ -853,7 +853,7 @@ describe PlantUML::Render::Layout do
   # This covers a stereotype too: `<<%true()>>` draws «1», which burl-ff
   # found master drawing as written.
   {
-    {"A -> B : v %version()", "v 1.2026.8"},
+    {"A -> B : v %version()", "v 1.2026.10"},
     {"alt a\nA -> B\nelse %true()\nA -> B\nend", "[1]"},
     {"ref over A : %true()", "1"},
     {"participant C <<%true()>>\nA -> C : x", "&#171;1&#187;"},
@@ -862,11 +862,11 @@ describe PlantUML::Render::Layout do
     # expander must too, or the joined text reaches the layout unanswered
     # (burl-ff's final creolegap pass). The one-line call is the control.
     {"A -> B : %true\\\n()", "1"},
-    {"A -> B : %version\\\n()", "1.2026.8"},
+    {"A -> B : %version\\\n()", "1.2026.10"},
     {"A -> B : %true\\\n' between\n()", "1"},
     {"A -> B : %true()", "1"},
   }.each do |(body, drawn)|
-    it "draws #{body.gsub("\n", " / ")} with the builtin answered, as 1.2026.8 does" do
+    it "draws #{body.gsub("\n", " / ")} with the builtin answered, as the picture oracle does" do
       svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nparticipant A\nparticipant B\n#{body}\n@enduml")))
       svg.should contain(">#{drawn}<")
     end
@@ -1634,5 +1634,19 @@ describe "a tab after a divider's label (T142)" do
     expect_raises(PlantUML::Render::Refused, "no glyph for U+0009") do
       PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\n!pragma teoz true\nA -> B : m1\n== se\tct ==\nA -> B : m3\n@enduml\n"))
     end
+  end
+end
+
+# PAGECHROME: `skinparam defaultTextAlignment center` centres a header on every page
+# (probed on 1.2026.10: sequence, description and class pages).
+describe "a sequence page's header under defaultTextAlignment center" do
+  it "is centred, not on the right" do
+    svg = PlantUML::Render::Svg.render(PlantUML::Render::Layout.compute(PlantUML.parse("@startuml\nskinparam defaultTextAlignment center\nheader H\nAlice -> Bob : hi\n@enduml")))
+    svg.should contain(%(x="53.2779"))
+  end
+
+  it "refuses a header of more than one line there, by name" do
+    d = PlantUML.parse("@startuml\nskinparam defaultTextAlignment center\nheader\nH\nI\nendheader\nAlice -> Bob : hi\n@enduml")
+    expect_raises(PlantUML::Render::Refused, /a header of more than one line under defaultTextAlignment center/) { PlantUML::Render::Layout.compute(d) }
   end
 end

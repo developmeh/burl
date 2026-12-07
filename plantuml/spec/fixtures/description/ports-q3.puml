@@ -1,0 +1,10 @@
+@startuml
+[c]
+component C {
+  portin a_long_port_name
+  portin p2
+  component c1
+}
+c --> a_long_port_name
+p2 --> c1
+@enduml

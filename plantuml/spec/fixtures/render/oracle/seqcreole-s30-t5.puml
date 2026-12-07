@@ -1,0 +1,4 @@
+@startuml
+participant "\nb" as Foo
+Foo -> X
+@enduml

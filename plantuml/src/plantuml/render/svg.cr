@@ -184,9 +184,10 @@ module PlantUML::Render
     # A monospace text's spaces written as NBSP, as the oracle's SVG
     # writer writes them (`SvgGraphics.java:729-730` at `149874a`; the
     # warnings banner, 07 T138). The text is measured and drawn with its
-    # spaces: Hack's NBSP is as wide as its space.
+    # spaces: Hack's NBSP is as wide as its space. A plain component's
+    # `FontName Courier` text is written so too (12 S44, c02).
     private def self.monospaced(p : DL::Text) : String
-      p.family == "monospace" ? p.text.tr(" ", " ") : p.text
+      p.family.in?("monospace", "Courier") ? p.text.tr(" ", " ") : p.text
     end
 
     private def self.write(io : IO, p : DL::Prim) : Nil

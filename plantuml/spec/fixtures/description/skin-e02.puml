@@ -1,0 +1,11 @@
+@startuml
+skinparam component {
+  FontSize 13
+  FontName Courier
+  BorderColor black
+  BackgroundColor gold
+}
+node N
+component C
+C --> N
+@enduml

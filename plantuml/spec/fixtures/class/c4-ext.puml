@@ -1,0 +1,7 @@
+@startuml
+class A extends B implements C, D
+interface I extends J
+class K $t1 $t2 <<s>> $t3
+record R implements I
+exception X extends "Quoted"
+@enduml

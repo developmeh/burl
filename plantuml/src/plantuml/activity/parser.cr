@@ -1,127 +1,4 @@
 module PlantUML::Activity
-  # One instruction of a new-syntax activity diagram (formal-spec 15 G2).
-  # Each carries what the line before it said about the arrow into it: the
-  # colour `link #c` gave it (S3), and the label `->text;` gave it (S10).
-  abstract class Node
-    getter line_number : Int32
-    property link : String? = nil
-    property arrow_label : String? = nil
-
-    def initialize(@line_number)
-    end
-  end
-
-  # `:text;` or a list form (`- text`, `* text`): its lines, read as creole
-  # when drawn.
-  class Action < Node
-    getter lines : Array(String)
-
-    def initialize(line_number, @lines)
-      super(line_number)
-    end
-  end
-
-  # `while (c) is (in)` … `endwhile (out)` (S11): its condition, the label
-  # on the way into its body and on the way out, its body, the colour
-  # `<<#c>>` gives its hexagon, and a `backward:` action on the way back.
-  class While < Node
-    getter cond : String
-    getter in_label : String?
-    property out_label : String? = nil
-    getter body = [] of Node
-    property fill : String? = nil
-    property backward : Action? = nil
-
-    def initialize(line_number, @cond, @in_label)
-      super(line_number)
-    end
-  end
-
-  # `repeat` … `repeat while (c) is (yes) not (no)` (S12): the action
-  # `repeat :R;` starts it with, if any, and the colour `<<#c>>` gives that;
-  # its body; its condition and labels, read at its end; and a `backward:`.
-  class Repeat < Node
-    property start : Action? = nil
-    property fill : String? = nil
-    getter body = [] of Node
-    property cond : String = ""
-    property yes : String? = nil
-    property no : String? = nil
-    property backward : Action? = nil
-  end
-
-  # `start`, `stop` and `end` (S2).
-  class Start < Node
-  end
-
-  class Stop < Node
-  end
-
-  class End < Node
-  end
-
-  # One branch of an `if` or an `elseif`: its condition, the label on the
-  # way in (`then (yes)`, or the `is`/`equals` test), the label written
-  # before an `elseif` (`(no) elseif`), its body, and the colour a
-  # `<<#colour>>` stereotype gives its hexagon (jar `*_stereo`).
-  class Branch
-    getter cond : String
-    getter label : String?
-    getter before : String?
-    getter line_number : Int32
-    getter body = [] of Node
-    property fill : String? = nil
-
-    def initialize(@cond, @label, @before, @line_number)
-    end
-  end
-
-  # `if` … `elseif` … `else` … `endif`. The diamonds are filled with the
-  # first branch's colour, where a branch has none of its own
-  # (`FtileFactoryDelegatorIf`).
-  class If < Node
-    getter branches = [] of Branch
-    getter else_body = [] of Node
-    property else_label : String? = nil
-    property? has_else : Bool = false
-
-    def fill : String?
-      branches.first?.try(&.fill)
-    end
-  end
-
-  # `switch (c) <<#c>>` … `case (label)` … `endswitch` (S13): its
-  # condition, the colour `<<#c>>` gives both hexagons, and each case's
-  # label and body.
-  class Switch < Node
-    getter cond : String
-    property fill : String? = nil
-    getter cases = [] of {String, Array(Node)}
-
-    def initialize(line_number, @cond)
-      super(line_number)
-    end
-  end
-
-  # `fork` … `fork again` … `end fork {label}` or `end merge` (S15): its
-  # branches, how it ends and the label `end fork` gives its bar.
-  class Fork < Node
-    getter branches = [[] of Node]
-    property? merge = false
-    property label : String? = nil
-  end
-
-  class Graph
-    getter nodes : Array(Node)
-    getter diagram : Diagram
-    # The preprocessor's warnings, then the lines' in source order, each
-    # once (S14; `Diagram#warnings`).
-    getter warnings : Array(Array(String))
-
-    def initialize(@nodes, @diagram, @warnings = [] of Array(String))
-    end
-  end
-
   # The activity subset's line reader (formal-spec 15). It is the sequence
   # `Parser` with a different `dispatch`, as the description and state
   # subsets' are: the frame, comments, line joining and the preprocessor
@@ -149,10 +26,24 @@ module PlantUML::Activity
     ENDSWITCH    = /\Aend#{WS}*switch\z/i
     # `#c:` before an instruction (S14; `ColorParser.COLOR_REGEXP`, then
     # its `:`), and the rest of the line.
-    PREFIX     = /\A(#\w+[-\\|\/]?\w+):(.*)\z/
+    PREFIX = /\A(#\w+[-\\|\/]?\w+):(.*)\z/
+    # An action's stereogroup after its `;` (S16).
+    GROUP_END  = /\A(.*;)#{WS}*<<([^<>]+)>>#{WS}*\z/m
+    STYLES     = %w(input output procedure load save continuous task)
     FORK       = /\Afork;?\z/i
     FORK_AGAIN = /\Afork#{WS}*again;?\z/i
     END_FORK   = /\A(?:end#{WS}*fork|fork#{WS}*end|end#{WS}*(merge))#{WS}*(\{.+\})?;?\z/i
+    # The two skinparams S17 reads, one value each.
+    SKINPARAM = /\Askinparam#{WS}+(conditionStyle|ConditionEndStyle)#{WS}+(\S+)#{WS}*\z/i
+    # `partition [#c] N [#c] [<<s>>] [{]` (S18; `CommandPartition3`): the
+    # name quoted or the least that leaves the rest, a colour on either side.
+    PCOLOUR   = %q{#\w+(?:[-\\|/]\w+)?}
+    PARTITION = /\A(partition)#{WS}+(?:(#{PCOLOUR})#{WS}+)?("[^"]+"|.*?)(?:#{WS}+(#{PCOLOUR}))?#{WS}*(<<[^<>]+>>)?#{WS}*(\{?)\z/i
+    CLOSE     = /\A\}\z/
+    # A note, on one line or over several to `end note` (S19).
+    NOTE      = /\A(floating#{WS}+)?note#{WS}*(left|right)?#{WS}*:#{WS}*(.*)\z/i
+    NOTE_LONG = /\A(floating#{WS}+)?note#{WS}*(left|right)?#{WS}*\z/i
+    NOTE_END  = /\Aend#{WS}*note\z/i
     # The first word of a line this subset refuses, named (S9).
     KEYWORDS = %w(while endwhile repeat backward break switch case endswitch fork split end merge partition
       group package rectangle card note floating detach kill goto label skinparam title legend header footer caption)
@@ -166,12 +57,65 @@ module PlantUML::Activity
     @link : String? = nil
     @arrow_label : String? = nil
     @line_warnings = [] of Array(String)
+    @cond_style : Symbol = :hexagon
+    @cond_line = 0
+    @end_style : Symbol = :diamond
 
     def graph : Graph
       @stack = [@root]
       d = parse
       @open.each { |o| gap(o.line_number, "", unclosed(o)) }
+      styles
       Graph.new(@root, d, (d.warnings + @line_warnings).uniq)
+    end
+
+    # The two condition skinparams (S17) reach every repeat and if, the
+    # last one written winning wherever it stands. A condition style other
+    # than the default also changes an if's, a while's and a switch's,
+    # which are not measured: refused by name.
+    private def styles : Nil
+      nodes = [] of Node
+      walk(@root) { |n| nodes << n }
+      if @cond_style != :hexagon && nodes.any? { |x| x.is_a?(If) || x.is_a?(While) || x.is_a?(Switch) }
+        gap(@cond_line, "", "skinparam conditionStyle with an if, a while or a switch")
+      end
+      nodes.each do |n|
+        n.style = @cond_style if n.is_a?(Repeat)
+        n.hline = @end_style == :hline if n.is_a?(If)
+      end
+    end
+
+    private def walk(body : Array(Node), &block : Node ->) : Nil
+      body.each do |n|
+        block.call(n)
+        case n
+        when If
+          n.branches.each { |b| walk(b.body, &block) }
+          walk(n.else_body, &block)
+        when While     then walk(n.body, &block)
+        when Repeat    then walk(n.body, &block)
+        when Switch    then n.cases.each { |(_, b)| walk(b, &block) }
+        when Fork      then n.branches.each { |b| walk(b, &block) }
+        when Partition then walk(n.body, &block)
+        end
+      end
+    end
+
+    # `skinparam conditionStyle V` / `ConditionEndStyle V` (S17): an unknown
+    # value is the default, and `foo1` is `InsideDiamond` by the jar's own
+    # name (`ConditionStyle.fromString`).
+    private def skinparam(m, number) : Nil
+      v = m[2].downcase
+      if m[1].downcase == "conditionstyle"
+        @cond_line = number
+        @cond_style = case v
+                      when "insidediamond", "foo1", "inside_diamond" then :inside_diamond
+                      when "diamond", "empty_diamond"                then :empty_diamond
+                      else                                                :hexagon
+                      end
+      else
+        @end_style = v == "hline" ? :hline : :diamond
+      end
     end
 
     # The frame as the sequence parser reads it, less its "empty diagram"
@@ -221,6 +165,12 @@ module PlantUML::Activity
         @link = m[1]
       when m = ARROW_LABEL.match(text)
         @arrow_label = m[1].strip
+      when m = SKINPARAM.match(text)
+        skinparam(m, number)
+      when m = NOTE.match(text)
+        note(m, m[3].split("\\n"), number, raw)
+      when m = NOTE_LONG.match(text)
+        return long_note(m, raw, number, lines, index)
       when block(text, raw, number)
       else
         refuse_by_name(text, raw, number)
@@ -233,6 +183,8 @@ module PlantUML::Activity
     # of them.
     private def block(text, raw, number) : Bool
       case
+      when m = PARTITION.match(text)    then open_partition(m, number)
+      when CLOSE.matches?(text)         then close_partition(number, raw)
       when m = END_FORK.match(text)     then end_fork(m, number, raw)
       when FORK_AGAIN.matches?(text)    then fork_again(number, raw)
       when FORK.matches?(text)          then open_fork(number)
@@ -298,10 +250,17 @@ module PlantUML::Activity
     private def action(text, raw, number, lines, index) : Int32
       body_text = text[1..]
       j = index
+      group = nil
       until body_text.ends_with?(';')
-        if body_text.rstrip.ends_with?('|') || body_text.rstrip.ends_with?('<') || body_text.rstrip.ends_with?('>') ||
-           body_text.rstrip.ends_with?('/') || body_text.rstrip.ends_with?(']') || body_text.rstrip.ends_with?('}')
-          gap(number, raw, "an SDL shape")
+        if g = GROUP_END.match(body_text)
+          body_text, group = g[1], g[2]
+          break
+        end
+        # Only a one-line action can end in an SDL mark: a longer one runs to
+        # its `;` whatever its lines end in (`CommandActivityLong3`).
+        if j == index && (body_text.rstrip.ends_with?('|') || body_text.rstrip.ends_with?('<') || body_text.rstrip.ends_with?('>') ||
+           body_text.rstrip.ends_with?('/') || body_text.rstrip.ends_with?(']') || body_text.rstrip.ends_with?('}'))
+          gap(number, raw, "an action ending in an SDL mark")
           return j
         end
         if j >= lines.size
@@ -317,9 +276,39 @@ module PlantUML::Activity
       elsif t =~ /<(?:math|latex)>/i
         gap(number, raw, "a formula")
       else
-        add Action.new(number, t.split('\n').flat_map(&.split("\\n")))
+        a = Action.new(number, t.split('\n').flat_map(&.split("\\n")))
+        add a if group.nil? || stereogroup(a, group, number, raw)
       end
       j
+    end
+
+    # `<<#c>>`, a property list of FontColor and BackGroundColor, or a box
+    # style (S16); any other stereogroup on an action is refused by name.
+    private def stereogroup(a : Action, group : String, number, raw) : Bool
+      g = group.strip
+      style = g.delete('-').downcase
+      if g =~ /\A#[0-9A-Za-z]+\z/
+        a.fill = g
+      elsif STYLES.includes?(style)
+        a.style = style
+      elsif props = properties(g)
+        props.each { |(k, v)| k == "fontcolor" ? (a.font = v) : (a.fill = v) }
+        # The inline style's own LineColor (measured: `#000`).
+        a.line = "#000"
+      else
+        gap(number, raw, "a stereotype on an action")
+        return false
+      end
+      true
+    end
+
+    # `key:value;` pairs, each key FontColor or BackGroundColor; nil for
+    # anything else.
+    private def properties(g : String) : Array({String, String})?
+      return nil unless g.includes?(':') && g.includes?(';')
+      pairs = g.split(';').map(&.strip).reject(&.empty?).map(&.split(':', 2).map(&.strip))
+      return nil unless pairs.all? { |kv| kv.size == 2 && !kv[1].empty? && {"fontcolor", "backgroundcolor"}.includes?(kv[0].downcase) }
+      pairs.map { |kv| {kv[0].downcase, kv[1]} }
     end
 
     private def open_if(m, number, raw) : Nil
@@ -362,12 +351,68 @@ module PlantUML::Activity
     # What a block left open at the end of the source lacks.
     private def unclosed(o : Node) : String
       case o
-      when If     then "an if with no endif"
-      when While  then "a while with no endwhile"
-      when Switch then "a switch with no endswitch"
-      when Fork   then "a fork with no end fork"
-      else             "a repeat with no repeat while"
+      when If        then "an if with no endif"
+      when While     then "a while with no endwhile"
+      when Switch    then "a switch with no endswitch"
+      when Fork      then "a fork with no end fork"
+      when Partition then "a partition with no }"
+      else                "a repeat with no repeat while"
       end
+    end
+
+    # `partition` (S18): without `{` it still opens, and warns as the jar
+    # does, naming each part as written.
+    private def open_partition(m, number) : Nil
+      name = m[3]
+      if m[6].empty?
+        parts = [m[1], m[2]?, name, m[4]?, m[5]?].compact
+        @line_warnings << ["Missing '{': write '#{parts.join(' ')} {' and close it with '}'"]
+      end
+      title = name.size >= 2 && name.starts_with?('"') && name.ends_with?('"') ? name[1...-1] : name
+      p = Partition.new(number, title, m[2]? || m[4]?)
+      add p
+      @open << p
+      @stack << p.body
+    end
+
+    private def close_partition(number, raw) : Nil
+      return (gap(number, raw, "a } with no partition"); nil) unless @open.last?.is_a?(Partition)
+      @open.pop
+      @stack.pop
+    end
+
+    # `note` … `end note` (S19): its lines up to the closer.
+    private def long_note(m, raw, number, lines, index) : Int32
+      j = index
+      body = [] of String
+      while j < lines.size && !NOTE_END.matches?(lines[j].strip)
+        body << lines[j].strip
+        j += 1
+      end
+      return (gap(number, raw, "a note with no end note"); j) if j >= lines.size
+      note(m, body, number, raw)
+      j + 1
+    end
+
+    # The jar's `addNote` (S19): to a repeat's backward action when it has
+    # one, else to the last instruction of the innermost body; only an
+    # action takes one here. In a partition's empty body it is the
+    # partition's, beside its whole body (S21). Block creole S20 does not
+    # draw is refused by name.
+    private def note(m, text : Array(String), number, raw) : Nil
+      return (gap(number, raw, "block creole in a note"); nil) if Render::BlockCreole.refused(text)
+      r = @open.last?
+      n = Note.new(text, m[2]?.try(&.downcase) == "right", !m[1]?.nil?)
+      if r.is_a?(Partition) && r.body.empty?
+        return (gap(number, raw, "a second note on a partition"); nil) if r.note
+        return (r.note = n; nil)
+      end
+      target = r.is_a?(Repeat) && r.backward ? r.backward : body.last?
+      return (gap(number, raw, "a note with nothing before it"); nil) unless target
+      return (gap(number, raw, "a note on #{target.class.name.split("::").last.downcase}"); nil) unless target.is_a?(Action)
+      return (gap(number, raw, "a second note on an action"); nil) if target.note
+      return (gap(number, raw, "a note in a while with a backward"); nil) if r.is_a?(While) && r.backward
+      target.note = n
     end
 
     # `fork` (S15): its first branch opens with it.

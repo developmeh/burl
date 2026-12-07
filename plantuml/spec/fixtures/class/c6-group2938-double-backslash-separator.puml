@@ -1,0 +1,7 @@
+@startuml
+set separator \\
+
+class App\\Entity\\A
+class App\\Entity\\B
+
+@enduml

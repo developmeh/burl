@@ -1,0 +1,11 @@
+@startuml
+skinparam interface {
+  borderColor orange
+}
+() "Data Access" as DA
+Component "Web Server" as WS
+
+DA - [First Component]
+[First Component] ..> () HTTP : use
+HTTP - WS
+@enduml

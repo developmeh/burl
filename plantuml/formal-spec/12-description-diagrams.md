@@ -104,6 +104,69 @@ element and boundary between the two is a member, so boundaries nest. A
 boundary with no member, a `}` with none open, a boundary never closed,
 and a link to a boundary are refused by name (S11).
 
+
+```
+G6  component     = "component" , ws+ , ( name | '"' , label , '"' | "[" , label , "]" ) , [ ws+ , "as" , ws+ , alias ]
+                  | "[" , label , "]" , [ ws+ , "as" , ws+ , alias ] ;
+    plain link    = end , ws* , arrow , ws* , end , [ ws* , ":" , ws* , label ] ;
+    end           = alias | "[" , label , "]" ;
+    arrow         = "-" | "--" | "->" | "-->" | "<--" | "..>" ;
+```
+Plan 2290 P1a (burl-puml, 2026-12-06, measured on 1.2026.10 on
+component-diagram-01, -17 and -23 and deployment-diagram-04 from
+plantuml.com, and probes k01-k16). A plain component diagram writes
+`component X`, `component "Long name" as L`, `component [Last\ncomponent]
+as C4`, or the shorthand `[X]` and `[X] as A`, and links them with
+`X -- Y`, `X --> Y`, `X ..> Y`, `X -> Y` and `[a] --> [b]`. A `[X]`
+names a component whose alias is its label. **The hand-off (G1's
+third):** a source whose sequence parse first refuses at its catch-all,
+on a line that begins `component` or `[` and is no sequence message, is
+handed over. A `[->`, `[o->` or `[x->` line is a sequence message from
+the left edge, read before the catch-all, so it never reaches this
+rule. `@pause`, the catch-all's other member, stays with sequence (T8).
+
+```
+G7  tagged        = component , { ws+ , "$" , tag } ;
+    filter        = ( "remove" | "hide" | "restore" ) , ws+ , target ;
+    target        = "$" , tag | name | "*" | "@unlinked" ;
+```
+Plan 2290 P1b (burl-puml, 2026-12-06, measured on 1.2026.10 on
+component-diagram-02 and -24 to -30 and probes). A component may carry
+`$tags` after its name (`component C1 $tag13 $tag1`); they draw nothing.
+`remove`, `hide` and `restore` name a target: `$tag` (every element
+carrying it), an element's name (its alias), `*` (every element) or
+`@unlinked` (every element no link reaches). `$C1` is always a tag:
+`remove $C1` does not remove a component named `$C1` (`component [$C1]`
+in -02 stays drawn).
+
+```
+G8  node          = "node" , ws+ , ( name | '"' , label , '"' ) , [ ws+ , "as" , ws+ , alias ] ;
+    plain arrow   += ".." | "~~" | "==" ;
+```
+Plan 2290 P2a (burl-puml, 2026-12-06, measured on 1.2026.10 on
+deployment-diagram-07 and probes n1-n7). A plain diagram's elements may
+be nodes as well as components, and its links may also be `..`, `~~`
+or `==`. The hand-off takes a `node` line as it takes a `component`
+one (G6).
+
+```
+G9  interface     = ( "()" | "interface" ) , ws+ , ( name | '"' , label , '"' , ws+ , "as" , ws+ , alias ) ;
+    end           += "()" , ws* , name ;
+```
+Plan 2290 P2b (burl-puml, 2026-12-07, measured on 1.2026.10 on probes
+i1-i8 with the jar's `.dot` through the shim; `EntityImageDescription`
+and `USymbolInterface` read at a00eddaf). `() X`, `() "L" as a` and
+`interface X` declare an interface. So does a link end written
+`() X`, and so does any link end that names no element, in a link whose
+other end is a component or a node (`A --> bar`). The hand-off (G1)
+takes a source whose first catch-all is an interface line when another
+catch-all is a plain element's line: a `component`, `node` or `file`
+line, a `[L]`, or a link from a `[L]` (since P2e: component-diagram-13
+and -15, and probes h01 to h03, whose only other lines are such links).
+A source of interfaces alone is a CLASS diagram to the jar (i8), the
+class path's (14 S28). A direction line first (`left to right
+direction`, T15) hands over on the same terms as a rectangle after it
+(h04).
 ## Semantics
 
 **S1. Entities and links.** Each element is an entity, in source order.
@@ -822,6 +885,303 @@ number checked against the jar.
   no fill (C4's own Person with a sprite writes a rectangle under the
   portrait, `-sample`), and a `StereotypeFontSize` of the actor's that
   differs from the rectangle's.
+
+
+**S32. A plain component is the jar's UML2 component** (G6; plan 2290
+P1a, measured 2026-12-06 on 1.2026.10). Its name is in the 14 pt regular
+face, one `<text>` per `\n` line, black, at the box's left + 15. The
+first baseline is 34.966 below the box's top, and each further line
+19.068 below the last. The box is the widest line + 40 wide and 30 +
+19.068 per line high (49.068 for one line, 68.136 for two), filled
+#F1F1F1, stroked #181818 at 0.5, with corners of 2.5. Its icon, in the
+same paint, is a 15 x 10 rect at the box's right - 20 and top + 5, and
+two 4 x 2 tabs at the box's right - 22, top + 7 and top + 11
+(`USymbolComponent2`'s `drawComponent2` and `getMargin`, `Margin(15, 25,
+20, 10)`, at a00eddaf: the text 15 in and 20 down, the box 40 wider and
+30 taller than it). Each node
+goes to dot as a fixed-size rect of the box's size, as C4's do (S2).
+The page's margins and the entity's `<g class="entity">` wrapper are
+C4's. Refused by name, unmeasured in P1a: a component with a stereotype
+or a colour (`component A <<svc>>`, `component [Web Server] #Yellow`), a
+diagram of one component (laid out without dot, as C4's one-element
+diagram is), and every other element keyword (`node`, `file`, `cloud`,
+and so on), each named "<keyword> in a description diagram".
+
+**S33. A plain link is drawn as C4's links are, with its own head**
+(G6; P1a). dot places it: `--` and `-->` are length 2 (one rank apart),
+`-` and `->` length 1 (the same rank, laid out side by side), as for
+C4's `_Neighbor` kinds (S15). The path is dot's own, stroked #181818 at
+1. `..>` is dashed 7,7. A `>` head is a filled #181818 polygon: its tip on the
+path's end, its base corners 9 back and 4 either side, and a notch 5
+back from the tip (k01: `31.55,115.66 35.55,106.66 31.55,110.66
+27.55,106.66`). `<--` draws the same
+head at the path's start. A label is 13 pt, at dot's label position, as
+a C4 link's label is (S7). Refused by name, unmeasured in P1a: a link
+with a colour or a style (`-[#red]->`), any other head (`--o`, `--*`,
+`-->>` outside C4's form), and a link to a component never declared
+except by `[x]`.
+
+**S34. `remove`, `hide` and `restore`** (G7; plan 2290 P1b, measured
+2026-12-06 on 1.2026.10, with the jar's `.dot` captured through the
+shim). The filters are read at the end, over the whole diagram, in source
+order: `remove *` then `restore $tag1` leaves only the elements tagged
+`$tag1` (-30), and `remove C1` before a link `C1 -- C2` still drops C1
+and the link (q7). A **removed** element is not in the diagram at all: no
+dot node, and no link to or from it, so the rest is laid out as if it
+were never written (-25, -28: two components and one become one node).
+A **hidden** element is laid out as before, its node and its links in
+dot, and nothing of it is drawn: not its box, not its links, though the
+page keeps its room (-24 and -27 are 169 wide, as with it drawn). A
+**restored** element is as if never removed; `restore` undoes `remove`
+only, and a hidden element stays hidden (q5: `hide $t` then `restore C2`
+draws only C3). `@unlinked` is read over every link in the diagram,
+those written after the filter included (q1), and a link whose far end
+another rule removes does not count (q9: `A -- B`, `remove B`, `remove
+@unlinked` removes A too; the jar's `isAloneAndUnlinked`). A target that
+matches nothing does nothing (q8), and `hide *` draws an empty page of
+the full size (q6). Since P2b the rule is the class path's too,
+`ElementFilter` (14 S31): over the removes and restores, then over the
+hides, the last rule that applies decides. A
+diagram left with one element after a `remove` is still laid out by dot
+(-28 draws 77 x 70), unlike one with one element written. Refused by
+name, unmeasured in P1b: a filter on a link, a `hide` or `remove` of a
+stereotype (`<<s>>`), and every other `hide`/`show` form
+(`hide stereotype` keeps its C4 meaning).
+
+**S35. A component with a body is a composite** (G6 with `{`; plan 2290
+P1c, measured 2026-12-06 on 1.2026.10 on component-diagram-21 and -22
+and probes r1-r5, with the jar's `.dot` through the shim).
+`component A { ... }` opens a composite, and the components declared
+before its `}` are its members, nested to any depth. A composite with at
+least one member is a dot cluster, written as C4's boundaries are
+(`cluster<N>p0`, `cluster<N>`, `cluster<N>p1`), with a fixed-size title
+table as its label. It is drawn as a frame on dot's cluster box, stroked
+#181818 at 1 and unfilled, with corners of 2.5. Under the default
+`componentStyle uml2` the frame carries the component icon in the same
+stroke, unfilled (its 15 x 10 rect at the right - 20 and top + 5, and
+the two 4 x 2 tabs at the right - 22, top + 7 and + 11), and the
+composite's name is bold 14, centred on the frame, its baseline 27.966
+below the frame's top. A name wider than the frame overhangs it, still
+centred (r4: `LongTitle`, 64.963 wide, in a frame 80 wide). A composite
+with no member (`component "A.1" {` then `}`) is not a cluster: it is a
+plain component, laid out and drawn as one. A component written
+`component X [` with lines and then `]` takes those lines as its label
+(-21's `A.5`), and one whose brackets hold nothing is a box of the
+margins alone, 40 x 30, with no text (-21's `A.6`).
+
+**S36. `componentStyle rectangle` and `BackgroundColor transparent`**
+(P1c, -22, r2). Under `skinparam componentStyle rectangle` a component
+is its box alone, with no icon and margins of 10 on every side (the text
+10 in and 10 + its ascent down; the box 20 wider and 20 taller than the
+text, 20 x 20 when empty). A composite's frame has no icon, and its name's
+baseline is 16.966 below the frame's top. An interface keeps its circle
+(-15, h03: P2e). `componentStyle uml2` is the default and changes
+nothing. `skinparam BackgroundColor transparent`
+writes no background on the page. Every other skinparam stays refused
+by name in a component diagram (`componentStyle uml1` draws another
+shape, unmeasured); -19's stereotypes and its component and
+interface skinparams are S44's.
+
+**S37. A node is the jar's `USymbolNode`** (G8; P2a). Its text block
+has a component's margins, 15, 25, 20 and 10, so the box is 40 wider
+and 30 taller than its left-aligned name (14 pt, regular). It is drawn
+as a polygon from (0, 10) to (10, 0), (w, 0), (w, h - 10), (w - 10, h)
+and (0, h), then three lines: (w - 10, 10) to (w, 0), (0, 10) to
+(w - 10, 10), and (w - 10, 10) to (w - 10, h). All are filled #F1F1F1
+(the polygon) and stroked #181818 at 0.5 (`USymbolNode.drawNode`,
+`getMargin`, at a00eddaf). The jar adds a `UEmpty(10, 10)` below the
+box, which counts in the page's extent; the page's size is otherwise
+taken as it is for a component. A node goes to dot as a fixed-size rect
+of the box's size. Nodes and components mix freely in one diagram. A
+node with a stereotype or a colour, and every other element keyword
+but `file` (S45), stay refused by name; a node with a body is S45's.
+
+**S38. `..`, `~~` and `==`** (G8; P2a). As `--` (length 2, no head), with
+the path dashed 7,7 (`..`), dashed 1,3 (`~~`), or stroked at 2 (`==`).
+A label is drawn as on any plain link. A link to an element never
+declared declares it an interface, a circle, since P2b (G9, S39).
+
+**S39. An interface is the jar's circle** (G9; P2b). It is the class
+path's circle (14 S28), one drawing shared by both paths
+(`Render::InterfaceCircle`): an 18 x 18 node, a circle of radius 8 about
+its middle, filled #F1F1F1 and stroked #181818 at 0.5, and its name at
+14 pt, centred on the node, its top 8 below the node. Its extent is the
+circle to its centre ± 8, less 1 at the far side, and the name's text.
+In dot the node is a fixed-size 18 x 18 rect, unless its name is
+**shielded** (`EntityImageDescription.getShield`). It is shielded when
+no other element is joined to it by two links and no visible link of
+length 1 touches it. Then dot gets a plaintext table whose middle
+cell, port `h`, is the 18 x 18 node, with margins of `(w - 18) / 2` left
+and right (w the name's width, the margin at least 0.5) and the name's
+height, 19.068, above and below. Its links name the port (`sh0007:h`).
+i1 and i4 are shielded; i3 and i6, with a link of length 1, are not.
+**S40.** The class path draws a shielded circle since C8b (14 S28, measured
+on c8b-w01), and both paths draw the circle through the shared piece,
+the class pages byte for byte as before. Refused by name, unmeasured: an
+interface with a stereotype, a colour or a body, a double-decorated link
+of length 1 to one, and the lollipop forms (`-(`, `)-`).
+
+**S41. A plain link's style** (plan 2290 P2c, measured 2026-12-07 on
+1.2026.10 on deployment-diagram-11 to -16, with the jar's `.dot` through
+the shim). A plain link's arrow may carry a bracket after its first
+dash, `-[...]->`, of comma-separated items: one colour `#c`, or several
+`#a;#b;#c`; `bold`; `dashed`; `dotted`; `hidden`; `plain`; and
+`thickness=N`. After its far end it may carry an inline style,
+`#c;line.bold;text:c`, of `;`-separated items: `#c` or `line:c` (the
+line's colour), `line.bold`, `line.dashed`, `line.dotted`, and `text:c`
+(the label's colour). None of it reaches dot: the edge is written as an
+unstyled one's. It is drawn so:
+- **Colour** strokes the path and fills and strokes the head. Several
+  colours draw the path once per colour, the k-th moved (2k, 2k), and
+  the head once in the first (-13's `#blue;#yellow;#green`). A bracket
+  colour leaves the label black; `text:c` colours the label.
+- **Width:** `bold` is 2 and `thickness=N` is N, for the path and the
+  head's stroke both (the head's points are unchanged). Unstyled is 1.
+- **Dash:** `dashed` is 7,7 and `dotted` 1,3, on the path; the head is
+  solid. `plain` is solid.
+- **`hidden`**: laid out as any link, its edge and its label's table in
+  dot, and nothing of it drawn, not even its `<g class="link">`. Its
+  path and its label still reach the page's extent, as if drawn (probe h1:
+  a long label on a hidden link widens the page to 542 from 132).
+- Each colour's copy reaches the page's extent (probe h2, three colours).
+
+Items combine (-15: `#green,dashed,thickness=4`). The colour copies are
+drawn in order: the first colour's path, its head, then the rest. A plain
+link's label is one text per line, not wrapped, as a plain component's
+name is (S32). Refused by name, unmeasured: any other item, a colour
+without `#` or naming none, an inline style on a link with a bracket, and
+an inline style on a `..`, `~~` or `==` link.
+
+**S42. The page's chrome** (PAGECHROME, burl-smalls, measured 2026-12-07 on
+1.2026.10: pc-c4-header, pc-legend, pc-footer, pc-caption,
+pc-c4-footer-version; the class page's too, 14 S4). A Svek page is wrapped
+as `DiagramChromeFactory.create` wraps any diagram, the same jar code the
+sequence page's chrome follows (08 T159-T165), so the shard shares it: the
+legend first, then the title above, the caption below, and the header and
+footer on top and at the bottom together (`Render::Chrome.canvas`), each
+layer centring what it wraps, with the image margins taken off again (a
+Svek page has only its own 5 right and below). A legend that is no table
+sits where a table legend does (its style's margin 12 round the bordered
+block), its lines set inside its rect as the sequence page sets them. The
+header and title are drawn before the diagram and the caption and footer
+after it (`DecorateEntityImage` draws its top block, the original, then its
+bottom one). Under `skinparam defaultTextAlignment center` a header is
+centred, not on the right, on every page (probed on sequence, description
+and class pages); a header of more than one line there is refused by name,
+its lines' alignment unmeasured. `%version()` answers `1.2026.10`, the
+picture oracle's (C4's footer writes it; 09).
+
+**S43. Ports on a composite component** (plan 2290 P1d, read at a00edda
+with `javap` and measured 2026-12-07 on 1.2026.10: component-diagram-32
+to -35, and probes q1 to q6, r1 to r3, m1 to m7 and u1 to u9). Inside a
+composite's body (S35), `port X` and `portin X` declare an input port
+and `portout X` an output port, each an element links may end on.
+1.2026.10 lays them out as a state composite's entry and exit points
+(plan 1355 S9), with three differences that `ClusterDotString.hasPort`
+makes:
+- **dot.** The cluster has no `p0`/`p1` protections. Its inputs are ranked
+  `source` and its outputs `sink`, each rank's nodes written after it,
+  then a blank line, then the rank chained, `a->b->c [arrowhead=none];`
+  (one port: `a [arrowhead=none];`), and its last port linked to the
+  title's point, `c->zaent<uid>;`, where `uid` is the composite's number
+  among the elements and composites in source order. The `ee` cluster has
+  `label=""`, its members and nested clusters, and then that point as a
+  node carrying the title's table, `zaent<uid>
+  [shape=rect,width=.01,height=.01,label=<table>];`. A port is a 12 x 12
+  rect, or a padded table when its name is wider than 40 (as an entry
+  point's, plan 1355 S9), and a link to it names its port, `sh0010:P`.
+- **The frame** is `FrontierCalculator`'s, as a state composite's is: the
+  union of its normal members and nested frames, stretched to each port's
+  centre; a side no port lies on goes back to dot's; a side pushed out 18
+  when a port on an edge across it lies within 18 of it, unless a port
+  sits in that corner; at least the title's width plus 10 wide, centred,
+  and not left of the frame it started from. It is computed once to
+  measure the page and again to draw it, from the measured frame; when
+  the two differ (a title wider than the ports' frame, u1 to u9) the page
+  reaches past both frames, unmeasured. The title is centred on the new
+  frame, its table's top 5 below the frame's top; the component icon
+  keeps its place at the frame's top right.
+- **A port** (`EntityImagePort`) is drawn among the entities, in source
+  order, after every frame (r3, a port written after its members): its
+  name, 14pt, centred on it, ending 12 above its top when its top is above
+  the frame's centre, otherwise starting 12 below its top; then a 12 x 12
+  rect at dot's node corner, filled `#F1F1F1`, stroked `#181818` 1.5 wide.
+
+Refused by name, unmeasured: a port outside a composite component, a
+link between two ports of one composite, a composite whose ports' frame
+does not settle (its two passes differ), a port in a C4 boundary (a
+node's body takes ports since S45), and a port with a stereotype, a
+colour or a label of its own. A link to a composite with ports is
+refused at the link, as any link to a
+composite is (S35).
+
+**S44. A plain component's stereotypes, and the component and interface
+skinparams** (plan 2290 P1c2, measured 2026-12-07 on 1.2026.10:
+component-diagram-19, and probes a01 to a05, b01 to b09, c01 to c09, d01
+to d07 and e01 to e07).
+- **Stereotypes.** A plain component may carry `<<s>>` after its name or
+  alias, several in a row, `[x] <<s>>` too, spaces inside the brackets
+  dropped (`<< Apache >>` is `«Apache»`). Each is one line `«s»` above
+  the name, italic, in the component's font and size, counted 2 wider
+  than its text, as S19's are (d01 to d04, d07). They reach dot only
+  through the node's size. `hide stereotype` drops them (e05).
+- **`skinparam component`**, as a block or as `componentX`, reaches
+  plain components alone: a node keeps its paint (e02), and an
+  interface its font (-19's `Data Access`). `FontSize N` sizes the name
+  and the stereotype lines. `FontName Courier` writes
+  `font-family="Courier"` on them, their spaces as NBSP as a monospace
+  text's are, and is measured as Hack, upright and italic alike: the
+  oracle's fontconfig resolves Courier to its monospace (`Web Server`
+  at 14 is 84.287, ten of Hack's 8.429).
+  `BackgroundColor` fills and `BorderColor` strokes the box and its icon,
+  the width kept; `BackgroundColor<<s>>` and `BorderColor<<s>>` do so
+  for a component carrying `s`, over the unqualified key (d05).
+- **Arrows.** `ArrowColor`, in the component block or alone (e03),
+  strokes every link's path and fills and strokes its head.
+  `ArrowFontColor` colours every link's label. `ArrowFontName Impact`
+  writes `font-family="Impact"` on the labels, measured as the default
+  sans: the oracle has no Impact, and its widths are sans's (c05).
+- **`skinparam interface`** `BackgroundColor` fills and `BorderColor`
+  strokes every interface's circle (c08, c09).
+
+Refused by name, unmeasured: any other font name, and a font name on a
+key other than these two; any other key of these blocks, and any
+other qualified key; a stereotype on a composite (d06), a node, an
+interface or a port; a component two of whose stereotypes a qualified
+key colours; and the component skinparams above when the diagram has a
+composite component, whose frame they fill and whose title they set in
+bold (e01).
+
+**S45. A node with a body, its ports, and `file`** (plan 2290 P2d,
+measured 2026-12-07 on 1.2026.10: deployment-diagram-45 to -48, and
+probes f01 to f11).
+- **`file X`** (`file "L" as f` too) is the jar's `USymbolFile`: its
+  name, 14 pt, left-aligned as a component's (S32), with margins of 10
+  on every side, goes to dot as a fixed-size rect of the box's size. It
+  is drawn as a path from (0, 2.5) down to (0, h - 2.5), round a 2.5
+  corner to (2.5, h), across to (w - 2.5, h), round to (w, h - 2.5), up
+  to (w, 10), to (w - 10, 0), and back to (2.5, 0) round the first
+  corner; then the fold, from (w - 10, 0) down to (w - 10, 7.5), round
+  a 2.5 corner to (w - 7.5, 10) and across to (w, 10). Both are filled
+  #F1F1F1 and stroked #181818 at 0.5.
+- **`node X {`** with members is a dot cluster written as a composite
+  component's is (S35), and ports in it as in one (S43): the composite
+  rules hold for a node's body, with two differences. Its title table is
+  the bold name's width plus 60 wide and 5 taller than a composite
+  component's (`node`: 35.378 of text, 95 x 19). Its frame is drawn as
+  a node is (S37), stroked at 1 and unfilled: the polygon and its three
+  lines on dot's cluster box (or the ports' frame, S43); and its name,
+  bold, its baseline 27.966 below the frame's top, as a uml2 composite
+  component's (S35), centred 4 left of the frame's centre (26 of the
+  table's 60 on its left).
+- **A composite's title line is one text**, a node body's or a composite
+  component's, not cut into words, as a plain component's name is not
+  (S32; f07, f11).
+
+Refused by name, unmeasured: a node body with no member, a `file` with
+a body, a stereotype or a colour, a file named alias-first (`file f1 as
+"File 1"`), and a node body under
+`componentStyle rectangle` or the component skinparams (S36, S44).
 
 ## Oracle transcripts
 

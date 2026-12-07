@@ -1,0 +1,4 @@
+@startuml
+title T
+hide <<S>> stereotype
+@enduml

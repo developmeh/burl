@@ -86,6 +86,7 @@ module PlantUML
     # a fence in a note has no folder to resolve it against.
     private def preprocess(lines : Array(String)) : Array(String)
       return lines unless Preproc.wanted?(lines)
+      return lines if exits_alone?(lines)
       expanded = Preproc.expand(lines, called: @preproc_called, warnings: @preproc_warnings)
       @origins = expanded.map(&.origin)
       expanded.map(&.text)
@@ -94,6 +95,43 @@ module PlantUML
       @preproc_refused = line
       unsupported(line, lines[line - 1]? || "", e.construct, Unsupported::Reason::Preprocessor)
       lines
+    end
+
+    # A source whose only preprocessor lines are `!exit`s (01 S27) is read
+    # unexpanded, the frame loop pausing at each. An `!exit` beside any
+    # other preprocessor line, or inside a block comment, is refused by
+    # name: 1.2026.10 draws its welcome screen for `!exit` in a comment
+    # and in a false `!if`, which nothing here explains. False for a
+    # source with no `!exit`, which the preprocessor reads as before.
+    private def exits_alone?(lines : Array(String)) : Bool
+      exits = lines.each_index.select { |i| Parser.exit_line?(lines[i]) }.to_a
+      return false if exits.empty?
+      others = lines.any? do |l|
+        t = Preproc.java_trim(l)
+        (t.starts_with?('!') && !Parser.exit_line?(l) && !Preproc::PRAGMA.matches?(t)) || Preproc::BUILTIN_CALL.matches?(l)
+      end
+      at = exits.first
+      if others
+        unsupported(at + 1, lines[at], "!exit", Unsupported::Reason::NotImplemented, "an !exit beside other preprocessor lines")
+      elsif c = exits.find { |i| in_block_comment?(lines, i) }
+        unsupported(c + 1, lines[c], "!exit", Unsupported::Reason::NotImplemented, "an !exit inside a block comment")
+      end
+      true
+    end
+
+    # Whether line `at` lies inside a `/' ... '/` block opened on a line
+    # before it (G9, G10), read as the frame loop reads comments.
+    private def in_block_comment?(lines : Array(String), at : Int32) : Bool
+      inside = false
+      lines[0...at].each do |l|
+        t = l.strip { |c| Parser.trimmable?(c) }
+        if inside
+          inside = false if t.ends_with?("'/")
+        elsif t.starts_with?("/'") && !t.includes?("'/")
+          inside = true
+        end
+      end
+      inside
     end
 
     # The source line of the line at `index` of what the parser reads.

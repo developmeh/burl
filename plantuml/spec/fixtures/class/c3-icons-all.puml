@@ -1,0 +1,12 @@
+@startuml
+class A {
+  -fa
+  #fb
+  ~fc
+  +fd
+  -ma()
+  #mb()
+  ~mc()
+  +md()
+}
+@enduml

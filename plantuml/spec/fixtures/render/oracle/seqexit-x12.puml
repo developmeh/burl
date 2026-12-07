@@ -1,0 +1,5 @@
+@startuml
+A -> B : one
+!exit
+this is not syntax at all
+@enduml

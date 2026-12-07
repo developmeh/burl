@@ -47,7 +47,7 @@ module PlantUML::Preproc
     ]
 
     # `Version.versionString()` of the jar the shard's pictures target.
-    VERSION = "1.2026.8"
+    VERSION = "1.2026.10"
 
     # `Jaws.BLOCK_E1_NEWLINE` and `Jaws.BLOCK_E1_BREAKLINE`.
     NEWLINE   = '\u{E100}'

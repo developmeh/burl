@@ -1,0 +1,7 @@
+@startuml
+legend right
+R
+end legend
+skinparam sequenceMessageAlign right
+skinparam sequenceMessageAlign right
+@enduml

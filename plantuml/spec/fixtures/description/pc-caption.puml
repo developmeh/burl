@@ -1,0 +1,7 @@
+@startuml
+!include <C4/C4_Container>
+caption C
+Person(u, "User")
+System(s, "S")
+Rel(u, s, "Uses")
+@enduml

@@ -1,0 +1,5 @@
+@startuml
+[A] ..> () HTTP : use
+component B
+HTTP - B
+@enduml

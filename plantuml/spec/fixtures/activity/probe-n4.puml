@@ -1,0 +1,8 @@
+@startuml
+:a;
+note right
+* one
+* two
+plain
+end note
+@enduml

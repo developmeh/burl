@@ -1,0 +1,5 @@
+@startuml
+[First] <<s>>
+component B
+[First] --> B
+@enduml

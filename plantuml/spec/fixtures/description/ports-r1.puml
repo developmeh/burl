@@ -1,0 +1,13 @@
+@startuml
+[c]
+[d]
+component AVeryLongCompositeComponentName {
+  portin p1
+  portin p2
+  portin p3
+  component c1
+}
+c --> p1
+d --> p3
+p2 --> c1
+@enduml

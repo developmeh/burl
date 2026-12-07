@@ -1,0 +1,14 @@
+@startuml
+class A {
+  x
+  y()
+}
+class B
+A --> B
+note right of A::y
+  m
+end note
+note left of A::x #lightblue
+  left one
+end note
+@enduml

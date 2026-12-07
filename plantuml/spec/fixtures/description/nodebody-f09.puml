@@ -1,0 +1,5 @@
+@startuml
+file f
+file g
+f --> g : label
+@enduml

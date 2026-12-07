@@ -1,0 +1,5 @@
+@startuml
+component A << Apache >>
+component B <<x>> <<y>>
+A --> B
+@enduml

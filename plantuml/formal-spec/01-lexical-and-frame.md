@@ -303,7 +303,8 @@ G25 pause = "@pause" ... ; unpause = "@unpause" ... ; exit = "!exit" ; append = 
 ```
 `BlockUmlBuilder.java:106-126`, `utils/StartUtils.java:123-162`.
 Lines after `@pause` or `!exit` are not collected, except `@append`
-lines, until `@unpause`. Only `!exit` was measured (T76).
+lines, until `@unpause`. Only `!exit` was measured (T76), and with it, by plan 318
+SEQEXIT (S27), `@unpause` and `@append` after an `!exit`.
 
 ## Semantics
 
@@ -407,7 +408,7 @@ it (`SequenceDiagram.java:247`); 1.2026.3 did **not** draw it on page 2
 **S19. `@newpage` is `newpage`** (G16's `@?`; T46). **`ignore newpage`
 turns every later `newpage` into a no-op** (`SequenceDiagram.java:244-245`;
 T45). **`autonewpage N` parses and does nothing**
-(`SequenceDiagram.java:265-267`; T48).
+(`SequenceDiagram.java:265-267`; T48). Both are drawn so since plan 318 SEQPAGE (2026-12-06), measured on 1.2026.10 on the corpus's c0047, c0048, c0510, c0511 and c0512, one page each (`SequenceDiagram.newpage` returns at once under `ignoreNewpage`, and `setAutonewpage` has its body commented out at a00eddaf). `ignore newpage` and `autonewpage N` are each a `PageSetting` element, which draws nothing. A `newpage` after `ignore newpage`, a title and all, is an `IgnoredNewpage` element: no page break, no separator, no title. A `newpage` before it still breaks the page.
 
 **S20. `title` sets the diagram title**, drawn centred above the
 diagram. It is the only one of the five that the utxt backend draws
@@ -455,6 +456,27 @@ writes it, is 11 S18 and T18.
 
 **S27. `!exit` ends the diagram.** Lines after it are not read (T76;
 `BlockUmlBuilder.java:110-113`).
+
+Drawn so since plan 318 SEQEXIT ( measured 2026-12-06 on 1.2026.10, corpus c0086 and c0891 and
+probes x1-x14; `BlockUmlBuilder`'s loop and `StartUtils.isExit` at
+a00eddaf). The jar frames each block from the preprocessor's output. A
+line that is `!exit` once its whitespace is trimmed at both ends
+(`Character.isWhitespace`), lowercase, pauses the block: the lines after
+it are not read, up to the end directive, which still closes it.
+`A -> B : one`, `!exit`, `C -> D : two` draws `A`, `B` and `one`, and a
+line after the `!exit` that is no syntax at all draws nothing and
+refuses nothing. While paused, an `@unpause` line resumes the reading
+(the `@unpause` itself is not read), and a line matching
+`^\W*[@\\](append|a)\b` is read as what follows that word, trimmed
+(`@append E -> F : three` draws `three`). `!EXIT` and `!exit now` are not
+`!exit`: the oracle answers both with a syntax error, and the shard
+refuses them by name as before. Still refused by name, as unmeasured or
+as what the jar does not draw as a sequence diagram: an `!exit` inside a
+block comment (the jar draws its welcome screen), and an `!exit` before
+any participant (the welcome screen; the shard's empty-diagram refusal,
+D4). The preprocessor runs on the whole source first, as before, so a
+directive outside its subset after an `!exit` still refuses the diagram,
+where the jar reads past it. `@pause` is not this row's.
 
 ## Oracle transcripts
 
@@ -1612,7 +1634,7 @@ feature file a fixed row's scenario is `@parser`, a deliberate one's is
 | D6 | `Alice -> Bob : hi /' tail '/` | label `hi` (T31) | label `"hi /' tail '/"` | **FIXED** (`71ea4af6`) |
 | D7 | A block comment whose `'/` is not at the end of its line | does not close; eats the rest, exit 200 (T33) | closes at any line *containing* `'/`, drops that line, parses on: t21 gives one message, renderable | **FIXED** (`71ea4af6`) |
 | D8 | Trailing `\` joins lines | joined (T36, T37, T39) | not joined: t25 gives label `"one \\"` and `Unsupported construct="two"`; t26 gives two `Unsupported` lines | **FIXED** (`71ea4af6`); it joins into `@enduml` too (T79) |
-| D9 | `newpage`, `@newpage`, `ignore newpage`, `autonewpage N` | in the sequence grammar (G16-G18; T43-T48) | refused with **`Reason::OutOfScope`, "not a line of the sequence grammar"** -- the wrong reason: they are in the grammar and not implemented, which is `NotImplemented` | **FIXED** (`71ea4af6`): `NotImplemented`, constructs `newpage` (also for `@newpage`), `ignore newpage`, `autonewpage`. *2026-10-04, lane-puml-06b, on Paul's ruling "Read it now":* `newpage`, `@newpage` and a titled `newpage` are read as a `Newpage` element, title kept; `ignore newpage` and `autonewpage` stay refused, `NotImplemented` |
+| D9 | `newpage`, `@newpage`, `ignore newpage`, `autonewpage N` | in the sequence grammar (G16-G18; T43-T48) | refused with **`Reason::OutOfScope`, "not a line of the sequence grammar"** -- the wrong reason: they are in the grammar and not implemented, which is `NotImplemented` | **FIXED** (`71ea4af6`): `NotImplemented`, constructs `newpage` (also for `@newpage`), `ignore newpage`, `autonewpage`. *2026-10-04, lane-puml-06b, on Paul's ruling "Read it now":* `newpage`, `@newpage` and a titled `newpage` are read as a `Newpage` element, title kept; `ignore newpage` and `autonewpage` stay refused, `NotImplemented`. *2026-12-06, plan 318 SEQPAGE:* both are read and drawn as S19 says, `PageSetting` and `IgnoredNewpage` elements |
 | D10 | `title: X`, `header: X`, `footer: X`, `caption: X` | text is `X` (T50, T67) | text keeps the colon: `title=": Colon Title"`, `header=": Colon Head"`, etc. | **FIXED** (`71ea4af6`) |
 | D11 | `title "X"` | text is `X` (T51) | `title="\"Quoted Title\""` | **FIXED** (`71ea4af6`) |
 | D12 | `end  title` (two spaces) | not a terminator; exit 200 (T55) | accepted (`\Aend\s*title\z`): `title="One"`, renderable | **FIXED** (`71ea4af6`): the block does not close, and is refused on its `title` line (`OutOfScope`, "a title block with no end title") |

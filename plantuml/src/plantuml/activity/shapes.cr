@@ -12,16 +12,16 @@ module PlantUML::Activity
     # `skip`: an axis whose compression does not count the rect
     # (`ignoreForCompressionOnX`, a fork's bar, S15); it is still moved
     # and narrowed with the rest.
-    record Rect, x : Float64, y : Float64, w : Float64, h : Float64, fill : String, stroke : String, sw : Float64, r : Float64, skip : Axis? = nil do
+    record Rect, x : Float64, y : Float64, w : Float64, h : Float64, fill : String, stroke : String, sw : Float64, r : Float64, skip : Axis? = nil, skip_both : Bool = false do
       def cover(ax : Axis) : {Float64, Float64}?
-        return nil if skip == ax
+        return nil if skip == ax || skip_both
         ax.x? ? {x, x + w} : {y, y + h}
       end
 
       # What it covers for the compression: all of it, or on its `skip`
       # axis 2 at each end (`URectangle.drawWhenCompressed`).
       def covers(ax : Axis) : Array({Float64, Float64})
-        return [cover(ax).not_nil!] unless skip == ax
+        return [cover(ax).not_nil!] unless skip == ax || skip_both
         a, b = ax.x? ? {x, x + w} : {y, y + h}
         [{a, a + 2}, {b - 2, b}]
       end
@@ -118,8 +118,13 @@ module PlantUML::Activity
     # `full` give the run as measured, blanks and all: the jar counts and
     # moves the text it was given, and trims its blanks only on writing
     # it (`case ( condition A )`, web-beta-12).
-    record Text, run : Render::TextRun, h : Float64, fill : String, lead : Float64 = 0.0, full : Float64? = nil do
+    # A `ghost` run (`SpecialText`, S18) is counted by neither the
+    # compression nor the page, and moves with its `anchor`, the origin of
+    # the text block it is part of, not by its own x and y.
+    record Text, run : Render::TextRun, h : Float64, fill : String, lead : Float64 = 0.0, full : Float64? = nil, ghost : Bool = false,
+      anchor : Point? = nil do
       def cover(ax : Axis) : {Float64, Float64}?
+        return nil if ghost
         ax.x? ? {start, start + (full || run.width)} : {run.y - h + 1.5, run.y + 1.5}
       end
 
@@ -128,7 +133,8 @@ module PlantUML::Activity
       end
 
       def squeeze(ax : Axis, t : Squeeze) : Text
-        ax.x? ? moved(t.at(start) - start, 0.0) : moved(0.0, t.at(run.y) - run.y)
+        ox, oy = anchor || {start, run.y}
+        ax.x? ? moved(t.at(ox) - ox, 0.0) : moved(0.0, t.at(oy) - oy)
       end
 
       def extent : {Float64, Float64, Float64, Float64}
@@ -136,11 +142,80 @@ module PlantUML::Activity
       end
 
       def moved(dx : Float64, dy : Float64) : Text
-        copy_with(run: run.copy_with(x: run.x + dx, y: run.y + dy))
+        copy_with(run: run.copy_with(x: run.x + dx, y: run.y + dy), anchor: anchor.try { |(ax, ay)| {ax + dx, ay + dy} })
       end
     end
     # Room a connection reserves and nothing draws (`UEmpty`): counted by
     # the compression and the page, written nowhere.
+    # An open path of straight runs (`UPath`; S16's `continuous` box): each
+    # run a move then lines. The compression moves it by its origin, as
+    # it moves a polygon, and counts it from its least to its greatest
+    # point; so does the page, with no polygon hack.
+    record Path, runs : Array(Array(Point)), origin : Point, fill : String, stroke : String, sw : Float64, skip : Axis? = nil do
+      def cover(ax : Axis) : {Float64, Float64}?
+        return nil if skip == ax
+        vs = runs.flatten.map { |p| ax.x? ? p[0] : p[1] }
+        {vs.min, vs.max}
+      end
+
+      def squeeze(ax : Axis, t : Squeeze) : Path
+        ax.x? ? moved(t.at(origin[0]) - origin[0], 0.0) : moved(0.0, t.at(origin[1]) - origin[1])
+      end
+
+      def extent : {Float64, Float64, Float64, Float64}
+        ps = runs.flatten
+        {ps.min_of(&.[0]), ps.min_of(&.[1]), ps.max_of(&.[0]), ps.max_of(&.[1])}
+      end
+
+      def moved(dx : Float64, dy : Float64) : Path
+        copy_with(runs: runs.map { |r| r.map { |(x, y)| {x + dx, y + dy} } }, origin: {origin[0] + dx, origin[1] + dy})
+      end
+    end
+
+    # A path as the jar writes it (`UPath`; S19's note outline and fold):
+    # moves, lines and its zero-radius arcs, absolute. Moved by its origin,
+    # counted from its least to its greatest point, as a path is.
+    record Curve, segs : Array(Render::DL::Segment), origin : Point, fill : String, stroke : String, sw : Float64 do
+      private def points : Array(Point)
+        segs.compact_map do |s|
+          case s.op
+          when 'M', 'L' then {s.args[0], s.args[1]}
+          when 'A'      then {s.args[5], s.args[6]}
+          end
+        end
+      end
+
+      def cover(ax : Axis) : {Float64, Float64}?
+        vs = points.map { |p| ax.x? ? p[0] : p[1] }
+        {vs.min, vs.max}
+      end
+
+      def squeeze(ax : Axis, t : Squeeze) : Curve
+        ax.x? ? moved(t.at(origin[0]) - origin[0], 0.0) : moved(0.0, t.at(origin[1]) - origin[1])
+      end
+
+      def extent : {Float64, Float64, Float64, Float64}
+        ps = points
+        {ps.min_of(&.[0]), ps.min_of(&.[1]), ps.max_of(&.[0]), ps.max_of(&.[1])}
+      end
+
+      def moved(dx : Float64, dy : Float64) : Curve
+        shifted = segs.map do |s|
+          args = s.args.dup
+          case s.op
+          when 'M', 'L'
+            args[0] += dx
+            args[1] += dy
+          when 'A'
+            args[5] += dx
+            args[6] += dy
+          end
+          Render::DL::Segment.new(s.op, args)
+        end
+        copy_with(segs: shifted, origin: {origin[0] + dx, origin[1] + dy})
+      end
+    end
+
     record Empty, x : Float64, y : Float64, w : Float64, h : Float64 do
       def cover(ax : Axis) : {Float64, Float64}?
         ax.x? ? {x, x + w} : {y, y + h}
@@ -165,7 +240,7 @@ module PlantUML::Activity
     Y
   end
 
-  alias Shape = Shapes::Rect | Shapes::Ellipse | Shapes::Poly | Shapes::Line | Shapes::Text | Shapes::Empty
+  alias Shape = Shapes::Rect | Shapes::Ellipse | Shapes::Poly | Shapes::Path | Shapes::Curve | Shapes::Line | Shapes::Text | Shapes::Empty
 
   # The compression of one axis (S4; `klimt/compress`): the covered
   # intervals, merged where they touch or overlap (`SlotSet.addSlot`), the

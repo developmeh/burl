@@ -158,9 +158,9 @@ describe PlantUML::Unsupported do
         end
       end
       wrong.should eq [] of String
-      # Both arms reached: 16 lines of T107-T139 run (S12), the rest
-      # refused or pragmas.
-      {checked, ran}.should eq({51, 16})
+      # Both arms reached: 17 lines of T107-T139 run (S12, and T110's
+      # `!exit` since plan 318 SEQEXIT, 01 S27), the rest refused or pragmas.
+      {checked, ran}.should eq({51, 17})
     end
 
     it "does not take a ! inside a label for a directive" do

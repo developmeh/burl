@@ -1,0 +1,5 @@
+@startuml
+class A
+diamond d
+A -- d
+@enduml

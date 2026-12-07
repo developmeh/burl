@@ -1,221 +1,4 @@
 module PlantUML::Description
-  # What the description subset paints, read from the skinparams C4 writes
-  # (formal-spec 12 S6). Every key C4_Context writes is known (`KNOWN`).
-  # The ones that reach a drawn element are read, and a value this does
-  # not draw is refused by name. A key outside `KNOWN` is refused too,
-  # rather than drawn as if absent.
-  class Style
-    ELEMENTS = %w(actor database queue participant person sequencebox package rectangle)
-    PROPS    = %w(backgroundcolor bordercolor borderstyle fontcolor stereotypefontcolor stereotypefontsize
-      roundcorner diagonalcorner fontstyle style borderthickness)
-    ROOT = %w(arrowcolor arrowfontcolor arrowfontsize defaulttextalignment legendbackgroundcolor legendbordercolor
-      legendfontcolor maxmessagesize wrapwidth)
-    # `arrowthickness` only under a tag: C4's `AddRelTag($lineThickness=…)`
-    # writes `arrow<<t>> { thickness N }` (12 S19).
-    KNOWN = /\A(?:(?:(?:#{ELEMENTS.join('|')})(?:#{PROPS.join('|')})|#{ROOT.join('|')})(?:<<[^<>]*>>)?|arrowthickness<<[^<>]*>>)\z/
-
-    # A rectangle's border width, which C4 does not set: 1.2026.8's
-    # default for a description rectangle (12 T1).
-    BORDER = 0.5
-
-    getter stereotype_size : Float64
-    getter wrap_width : Float64
-    getter arrow : String
-    getter arrow_font : String
-    getter arrow_size : Float64
-
-    def initialize(@d : Diagram)
-      skinparams.each do |el|
-        raise Render::Refused.new("skinparam #{el.key} in a description diagram", el.line_number) unless KNOWN.matches?(el.normalized_key)
-        # `<<&>>` alone qualifies every stereotype to 1.2026.8, the untagged
-        # ones too (burl-support's a6, a8; `Parser::WILDCARD`).
-        if el.normalized_key =~ /<<\s*&\s*>>\z/
-          raise Render::Refused.new("skinparam #{el.key}, whose <<&>> 1.2026.8 reads as every stereotype", el.line_number)
-        end
-      end
-      if (a = last("defaulttextalignment")) && a.value.strip.downcase != "center"
-        raise Render::Refused.new("skinparam defaultTextAlignment #{a.value.strip} in a description diagram", a.line_number)
-      end
-      ww = last("wrapwidth") || raise Render::Refused.new("a description diagram with no wrapWidth")
-      @wrap_width = number(ww)
-      @stereotype_size = number(last("rectanglestereotypefontsize") || raise Render::Refused.new("a description diagram with no rectangle StereotypeFontSize"))
-      # A person's stereotype line is measured at the rectangle's size, which
-      # C4 writes equal (12 each).
-      {"personstereotypefontsize", "actorstereotypefontsize"}.each do |k|
-        if (p = last(k)) && number(p) != @stereotype_size
-          raise Render::Refused.new("skinparam #{p.key} #{p.value.strip}, not the rectangle's", p.line_number)
-        end
-      end
-      @arrow = colour("arrowcolor")
-      @arrow_font = colour("arrowfontcolor")
-      @arrow_size = number(last("arrowfontsize") || raise Render::Refused.new("a description diagram with no arrow FontSize"))
-    end
-
-    private def skinparams : Array(Skinparam)
-      @d.elements.compact_map(&.as?(Skinparam))
-    end
-
-    # The last write of `key`, unqualified, or qualified by `stereo`
-    # (normalized as `Render::Skin.labels` does), the qualified one first.
-    def last(key : String, stereo : String? = nil) : Skinparam?
-      ps = skinparams
-      if stereo
-        label = Render::Skin.labels(stereo).first
-        ps.reverse_each { |el| return el if el.normalized_key == "#{key}<<#{label}>>" }
-      end
-      ps.reverse_each { |el| return el if el.normalized_key == key }
-      nil
-    end
-
-    private def number(el : Skinparam) : Float64
-      n = el.value.strip.to_f?
-      raise Render::Refused.new("skinparam #{el.key} #{el.value.strip}", el.line_number) unless n && n > 0
-      n
-    end
-
-    private def colour(key : String, stereo : String? = nil) : String
-      el = last(key, stereo) || raise Render::Refused.new("a description diagram with no skinparam #{key}#{stereo ? "<<#{stereo}>>" : ""}")
-      Render::Colour.parse(el.value, "skinparam #{el.key}", el.line_number)
-    end
-
-    # A description rectangle's corner radius when no `RoundCorner` reaches
-    # it: 1.2026.8 draws `rx="2.5" ry="2.5"` (12 T6, `rect-default-corner`).
-    # C4 writes `RoundCorner 0` for each kind it styles, which draws square.
-    DEFAULT_CORNER = 2.5
-
-    # A rectangle's paints under its stereotype: fill, border, its label's
-    # color, its stereotype line's, and its corner radius (nil for square).
-    # A `RoundCorner` other than 0, a diagonal corner, a border style or a
-    # font style is not drawn.
-    # `element` is the entity's shape, whose skinparams C4 writes as it
-    # writes a rectangle's (`database<<container>>`, `queue<<system>>`).
-    def rectangle(stereo : String, at : Int32, element : String = "rectangle") : {String, String, String, String, Float64?}
-      p = paint([stereo], element)
-      if p.diagonal || p.dash || p.width != BORDER
-        raise Render::Refused.new("a diagonal corner, a border style or a border thickness on a drawn #{element}", at)
-      end
-      {p.fill, p.border, p.font, p.stereo_font, p.corner}
-    end
-
-    # An element's paints (12 S6, S19): `fill`, `border`, its label's
-    # `font`, its stereotype lines' `stereo_font`, its `corner` radius (nil
-    # for square), its `diagonal` cut (an octagon, C4's `EightSidedShape`),
-    # its border's `dash` and `width`.
-    record Paint, fill : String, border : String, font : String, stereo_font : String, corner : Float64?,
-      diagonal : Float64?, dash : Array(Float64)?, width : Float64
-
-    # The paints of an element whose stereotypes are `stereos`, the tags
-    # `$tags` writes and then the kind. Each key is the last write qualified
-    # by any of them, else the unqualified one (`Style#first`): with x's tag
-    # written before y's, `<<x>><<y>>` and `<<y>><<x>>` both take y's fill,
-    # and the kind's border when no tag sets one (1.2026.10, plan 1354 M8,
-    # 2026-11-17). `RoundCorner N` draws corners of
-    # radius N / 2, `DiagonalCorner N` cuts each corner N along both sides,
-    # and `BorderStyle dashed` dashes the border 7,7. A diagonal and a round
-    # corner together, a diagonal on a database or a queue, any other border
-    # style, and a font style are not drawn.
-    def paint(stereos : Array(String), element : String = "rectangle") : Paint
-      round = first("#{element}roundcorner", stereos).try { |el| corner_size(el) }
-      diagonal = first("#{element}diagonalcorner", stereos).try { |el| corner_size(el) }
-      if diagonal && diagonal > 0 && round && round > 0
-        raise Render::Refused.new("a round and a diagonal corner on one #{element}")
-      end
-      if diagonal && diagonal > 0 && element != "rectangle"
-        raise Render::Refused.new("skinparam #{element}DiagonalCorner on a drawn #{element}")
-      end
-      corner = round.nil? ? DEFAULT_CORNER : (round > 0 ? round / 2 : nil)
-      first("#{element}fontstyle", stereos).try do |el|
-        raise Render::Refused.new("skinparam #{el.key} #{el.value.strip} on a drawn #{element}", el.line_number) unless plain_value?(el)
-      end
-      # A stereotype's own StereotypeFontSize: 1.2026.8 draws the lines at it
-      # and grows the box (burl-support's s1, s2), and this measures every
-      # element's at the one size. Refused unless it is that size.
-      if (sfs = first("#{element}stereotypefontsize", stereos)) && Style.qualifier(sfs, "#{element}stereotypefontsize") &&
-         number(sfs) != @stereotype_size
-        raise Render::Refused.new("skinparam #{sfs.key} #{sfs.value.strip} on a drawn #{element}", sfs.line_number)
-      end
-      dash = nil
-      if el = first("#{element}borderstyle", stereos)
-        raise Render::Refused.new("skinparam #{el.key} #{el.value.strip} on a drawn #{element}", el.line_number) unless el.value.strip.downcase == "dashed"
-        dash = DASHED
-      end
-      width = first("#{element}borderthickness", stereos).try { |thick| number(thick) } || BORDER
-      late_font_colour(element, stereos)
-      Paint.new(first_colour("#{element}backgroundcolor", stereos), first_colour("#{element}bordercolor", stereos),
-        first_colour("#{element}fontcolor", stereos), first_colour("#{element}stereotypefontcolor", stereos),
-        corner, diagonal.try { |d| d > 0 ? d : nil }, dash, width)
-    end
-
-    # A qualified FontColor written after the StereotypeFontColor that draws
-    # the stereotype lines, in another colour: 1.2026.8 then draws the lines
-    # in the FontColor (burl-support-3's q01, q02 on master; q06 with a tag).
-    # With the StereotypeFontColor written last (q04), or an unqualified
-    # FontColor (q05), it does not, and this draws both. How the two
-    # combine across different stereotypes is unmeasured, so the case is
-    # refused rather than drawn. C4 writes both keys in one block with the
-    # same colour, which this leaves alone.
-    private def late_font_colour(element : String, stereos : Array(String)) : Nil
-      fc = first("#{element}fontcolor", stereos) || return
-      sfc = first("#{element}stereotypefontcolor", stereos) || return
-      return unless Style.qualifier(fc, "#{element}fontcolor")
-      ps = skinparams
-      return unless (ps.index(&.same?(fc)) || -1) > (ps.index(&.same?(sfc)) || -1)
-      return if Render::Colour.parse(fc.value, "skinparam #{fc.key}", fc.line_number) ==
-                  Render::Colour.parse(sfc.value, "skinparam #{sfc.key}", sfc.line_number)
-      raise Render::Refused.new("skinparam #{fc.key} #{fc.value.strip} after the stereotype's StereotypeFontColor, " \
-                                "which 1.2026.8 then draws the stereotype in", fc.line_number)
-    end
-
-    # A link's paints under its tags (12 S19): its path's and head's
-    # colour, its label's colour, its path's dash, and the width of both
-    # its path and its head. `arrow<<t>>Color` is read as a sequence
-    # message's tag is (`Render::ArrowTag`, 07 T146), each part from the
-    # last key, over all its tags, that sets it. Unlike a sequence message's head, which stays
-    # 1 wide (07 T146), a description link's head takes `line.bold`'s 2
-    # and `thickness`'s N, as its path does (r-bold, r-thick, 2026-11-08):
-    # the two diagrams draw a tagged arrow differently, and neither is the
-    # other's bug. `line.bold` and a `thickness` together are unmeasured.
-    record LinkPaint, colour : String, text : String, dash : Array(Float64)?, width : Float64
-
-    def link(l : Link) : LinkPaint
-      # A tag with a `&` matches no key (`first`).
-      tags = l.tags.reject(&.includes?('&'))
-      return LinkPaint.new(@arrow, @arrow_font, nil, 1.0) if tags.empty?
-      tag = Render::ArrowTag.for(@d, tags.map { |t| "<<#{t}>>" }.join, @d.elements.size)
-      thick = first("arrowthickness", tags).try { |el| el.normalized_key == "arrowthickness" ? nil : number(el) }
-      bold = tag.try(&.bold) || false
-      raise Render::Refused.new("a link's tag with both line.bold and a thickness", l.line_number) if bold && thick
-      LinkPaint.new(tag.try(&.colour) || @arrow, tag.try(&.text) || @arrow_font, tag.try(&.dash),
-        bold ? 2.0 : (thick || 1.0))
-    end
-
-    # Whether `FontStyle normal` reaches an element or a group whose
-    # stereotypes are `stereos`, as C4 writes it for `rectangle<<node>>`
-    # (12 S25). 1.2026.8 then draws the stereotype lines upright, where they
-    # are otherwise italic, and a group's title lines regular, where they are
-    # otherwise bold; a heading stays bold (k1 to k3, 2026-11-08: with
-    # `FontStyle italic`, every line is italic). Any other value is refused
-    # where it is read.
-    def plain?(stereos : Array(String), element : String = "rectangle") : Bool
-      first("#{element}fontstyle", stereos).try { |el| plain_value?(el) } || false
-    end
-
-    private def plain_value?(el : Skinparam) : Bool
-      el.value.strip.downcase == "normal"
-    end
-
-    private def corner_size(el : Skinparam) : Float64
-      n = el.value.strip.to_f?
-      raise Render::Refused.new("skinparam #{el.key} #{el.value.strip}", el.line_number) unless n && n >= 0
-      n
-    end
-
-    private def first_colour(key : String, stereos : Array(String)) : String
-      el = first(key, stereos) || raise Render::Refused.new("a description diagram with no skinparam #{key}<<#{stereos.last}>>")
-      Render::Colour.parse(el.value, "skinparam #{el.key}", el.line_number)
-    end
-  end
-
   # A link's label as Svek sizes it (12 S7): its creole lines wrapped to
   # `wrapWidth` and centered in a block, with 1 of margin on every side
   # (`TextBlockMarged`). dot is given the margined size, truncated.
@@ -236,6 +19,9 @@ module PlantUML::Description
         raise Render::Refused.new("an empty line in a link's label", link.line_number) if l.empty?
         EntityImage.check_marks(l, PLACE, link.line_number)
         pieces = Render::Creole.pieces(l, style.arrow_size, PLACE, link.line_number, escape: EntityImage::ESCAPE)
+        # A plain link's line is not wrapped, as a plain component's is not:
+        # no wrapWidth is set, and the jar draws it as one text (12 S32, S41).
+        next @lines << pieces if link.plain
         @lines.concat(EntityImage.wrap(pieces, style.wrap_width, link.line_number, @m, PLACE))
       end
       @width = @lines.max_of { |ps| line_width(ps) } + 2 * MARGIN
@@ -266,6 +52,11 @@ module PlantUML::Description
     # length the path is pulled back by at its head.
     HEAD_LENGTH = 8.0
     HEAD_HALF   = 3.0
+    # A plain link's head (12 S33): its length, its half width, and how
+    # far back its notch is, which is what its path is pulled back by.
+    PLAIN_LENGTH = 9.0
+    PLAIN_HALF   = 4.0
+    PLAIN_NOTCH  = 5.0
     # Where `SvekResult` moves the drawing's least corner.
     CORNER = 6.0
     # The page's margin right and below (`CucaDiagram.getDefaultMargins`:
@@ -288,15 +79,23 @@ module PlantUML::Description
       titles : Array(GroupTitle), order : Array({Symbol, Int32})
 
     def self.plan(g : Graph, m : Render::TextMeasure = SvekMeasure.new) : Plan
-      raise Render::Refused.new("a description diagram of one element, which 1.2026.8 lays out without dot") if g.entities.size < 2
+      raise Render::Refused.new("a description diagram of one element, which 1.2026.8 lays out without dot") if g.written < 2
+      # Every element removed (12 S34): unmeasured.
+      raise Render::Refused.new("a component diagram whose every element is removed") if g.entities.empty?
       # Every link's color id, `.dot` line and draw follow Svek's order,
       # not the source's. `g.links` is put in that order here, before any
       # of them is taken; `page` reads it after this, so its draws follow.
       g.links.replace(svek_order(g.links))
-      style = Style.new(g.diagram)
+      check_ports(g)
+      if !g.plain? && g.entities.any?(&.plain?)
+        raise Render::Refused.new("a plain component beside C4 elements, unmeasured,")
+      end
+      style = g.plain? ? plain_style(g) : Style.new(g.diagram)
       sprites = Render::Sprite.declared(g.diagram)
       images = g.entities.map { |e| EntityImage.of(e, style, sprites, m, g.hide_stereotype?) }
       titles = g.groups.map do |grp|
+        # A composite's title is its name, bold, with no stereotype (12 S35).
+        next GroupTitle.new(grp, style, GroupTitle::SIZE, m, true) if grp.composite?
         gp = style.boundary(grp.stereotypes)
         GroupTitle.new(grp, style, gp.size, m, g.hide_stereotype?, gp.plain)
       end
@@ -332,15 +131,21 @@ module PlantUML::Description
       end
 
       nodes = g.entities.map_with_index do |e, i|
-        Dot::Node.new(ids[e.alias], images[i].width, images[i].height, e.group.try { |a| ids[a] })
+        next port_node(e, ids[e.alias], ids[e.group.not_nil!], m) if e.port?
+        shield = e.shape == "interface" ? interface_shield(g, e, m) : nil
+        Dot::Node.new(ids[e.alias], images[i].width, images[i].height, e.group.try { |a| ids[a] }, shield: shield)
       end
       clusters = g.groups.map_with_index do |grp, k|
-        Dot::Cluster.new(ids[grp.alias], grp.parent.try { |a| ids[a] }, titles[k].table_w, titles[k].table_h)
+        ported = g.entities.any? { |e| e.port? && e.group == grp.alias }
+        Dot::Cluster.new(ids[grp.alias], grp.parent.try { |a| ids[a] }, titles[k].table_w, titles[k].table_h,
+          uid: ported ? uid(g, grp) : 0, ported: ported)
       end
       # `clusters` stays parallel to `g.groups`: siblings are in source
       # order, which is their id order, so `Dot.text` writes them as Svek
       # does.
-      labels = g.links.map { |l| l.hidden ? nil : LinkLabel.new(l, style, m) }
+      # A plain link may have no label at all (12 S33), and a hidden one keeps
+      # it in dot (12 S41); C4 writes one on every link that is not hidden.
+      labels = g.links.map { |l| (l.hidden && !l.plain) || (l.plain && l.label.empty?) ? nil : LinkLabel.new(l, style, m) }
       edges = g.links.map_with_index do |l, j|
         inv, length = arrow(l)
         from, to = inv ? {ids[l.to], ids[l.from]} : {ids[l.from], ids[l.to]}
@@ -359,6 +164,18 @@ module PlantUML::Description
     # each row's first entity joins the row before's first by a `minlen=1`
     # edge, ahead of its chain. They take ids after the links, 4 each. The
     # top level's come first, then each boundary's in id order (z1, z2).
+    # A plain diagram's style. A composite's frame and title under the
+    # component skinparams are unmeasured (12 S44, e01).
+    private def self.plain_style(g : Graph) : Style
+      style = Style.plain(g.diagram)
+      if style.component_rect?
+        g.groups.find(&.node_body?).try { |grp| raise Render::Refused.new("a node body under componentStyle rectangle", grp.line_number) }
+      end
+      return style unless style.component_skinned?
+      g.groups.find(&.composite?).try { |grp| raise Render::Refused.new("a composite component under skinparam component", grp.line_number) }
+      style
+    end
+
     def self.grid(g : Graph, ids : Hash(String, Int32), first_id : Int32) : Array(Dot::Edge)
       linked = Set(String).new
       g.links.each { |l| linked << l.from << l.to }
@@ -371,7 +188,9 @@ module PlantUML::Description
       end
       groups = [nil.as(String?)] + g.groups.map(&.alias.as(String?))
       groups.each do |grp|
-        free = g.entities.select { |e| e.group == grp && !linked.includes?(e.alias) }.map { |e| ids[e.alias] }.sort!
+        # A composite flattened to a component (12 S35) is a group to the
+        # jar, and not in its grid (-21's `A.1`).
+        free = g.entities.select { |e| e.group == grp && !e.flattened && !linked.includes?(e.alias) }.map { |e| ids[e.alias] }.sort!
         next if free.size < 3
         rows = free.each_slice(Math.sqrt(free.size).ceil.to_i).to_a
         rows.each_with_index do |row, r|
@@ -456,7 +275,12 @@ module PlantUML::Description
       paths = links.map { |e| placed.paths[e.id].map { |p| flip.call(p) } }
       ends = g.links.map_with_index { |l, j| heads(l, edges[j]) }
       label_at = links.map { |e| e.label_w ? flip.call(placed.labels[e.id]) : {0.0, 0.0} }
-      boxes = extent(pl, placed, flip, frames, paths, ends, label_at, m)
+      # A uml2 composite's title sits 11 lower, under its icon (12 S35).
+      dys = g.groups.map { |grp| grp.composite? && !pl.style.component_rect? ? COMPOSITE_ICON_DROP : 0.0 }
+      # A composite with ports is framed round them (12 S43).
+      at = nodes.map { |n| flip.call(placed.nodes[n.id]) }
+      frames = port_frames(g, pl, at, frames)
+      boxes = extent(pl, placed, flip, frames, paths, ends, label_at, m, g.links, dys) + port_label_boxes(g, pl, at, frames, m)
       dx = CORNER - boxes.min_of(&.[0])
       dy = CORNER - boxes.min_of(&.[1])
       # Svek's own size, unrounded (`SvekResult.calculateDimension`): the
@@ -467,17 +291,20 @@ module PlantUML::Description
 
       items = [] of Render::DL::Prim
       paints = Render::Paints.new(Render::Skin.for(g.diagram))
-      wr.title.each { |cd| Render::Draw.chrome(items, cd, paints) }
+      # The header and title before the drawing, the caption and footer after it
+      # (`DecorateEntityImage` draws its top block, the original, then its bottom one).
+      wr.title.select(&.before?).each { |cd| Render::Draw.chrome(items, cd, paints) }
       # A legend above the drawing is written before it, one below after
       # the links (1.2026.8, `legend top`: burl-support's c4legend break).
       wr.legend.try { |ld| Render::Draw.legend(items, ld, paints) if ld.top? }
       # Every boundary, then every entity, each in color-id order, then the
       # links: 1.2026.8's order (c4-bound-nested, -deep, -siblings).
       draw_frames(items, g, pl, frames, move)
-      draw_entities(items, g, pl, placed, flip, move)
+      draw_entities(items, g, pl, placed, flip, move, at, frames, m)
       draw_links(items, g, pl, paths, ends, label_at, move)
       wr.legend.try { |ld| Render::Draw.legend(items, ld, paints) unless ld.top? }
-      Render::DL::Document.new(wr.width, wr.height, items, kind: "DESCRIPTION")
+      wr.title.reject(&.before?).each { |cd| Render::Draw.chrome(items, cd, paints) }
+      Render::DL::Document.new(wr.width, wr.height, items, kind: "DESCRIPTION", background: pl.style.transparent? ? nil : "#FFFFFF")
     end
 
     # The drawing's extent, as `LimitFinder` takes it (12 S9): a rect from
@@ -487,32 +314,42 @@ module PlantUML::Description
     # end.
     private def self.extent(pl : Plan, placed : Dot::Placement, flip : Proc(Point, Point),
                             frames : Array({Float64, Float64, Float64, Float64}), paths : Array(Array(Point)),
-                            ends : Array({Bool, Bool}), label_at : Array(Point), m : Render::TextMeasure) : Array({Float64, Float64, Float64, Float64})
+                            ends : Array({Bool, Bool}), label_at : Array(Point), m : Render::TextMeasure,
+                            links : Array(Link) = [] of Link, dys : Array(Float64) = [] of Float64) : Array({Float64, Float64, Float64, Float64})
       boxes = [] of {Float64, Float64, Float64, Float64}
       pl.nodes.each_with_index do |n, i|
         x, y = flip.call(placed.nodes[n.id])
         img = pl.images[i]
+        # A plain diagram's element (12 S32, S37, S39): `plain_extent`.
+        next boxes.concat(plain_extent(img, x, y, m)) if img.entity.plain?
         # An octagon is a path, and its extent its points, as a queue's is
         # (e-8: its top at 6 where a rectangle's is at 7).
         shape = pl.style.paint(img.entity.stereotypes, img.entity.shape).diagonal ? "queue" : img.entity.shape
         boxes.concat(img.actor? ? Actor.extent(img, x, y, m) : shape_extent(shape, x, y, img.width, img.height, img.head))
       end
       frames.each_with_index do |(x, y, w, fh), k|
-        boxes << {x - 1, y - 1, x + w - 1, y + fh - 1}
+        # A node body's frame reaches as a node does (12 S37, S45).
+        node = pl.titles[k].node?
+        boxes.concat(node ? node_extent(x, y, w, fh) : [{x - 1, y - 1, x + w - 1, y + fh - 1}])
         # A boundary's title counts as a link's label does: with its
         # stereotypes hidden it starts 2 below the frame and reaches 0.188
         # above its extent (c4-hide-stereo-boundary-top).
-        pl.titles[k].runs(x, y, w).each do |t|
+        # A node body's title sits 26 or more inside a frame reaching 10
+        # beyond it (12 S45), so its 4 shift never reaches the extent.
+        pl.titles[k].runs(x, y + (dys[k]? || 0.0), w).each do |t|
           boxes << {t.x, t.y - m.line_height(t.size) + 1.5, t.x + t.width + 1, t.y + 1.5}
         end
       end
       paths.each_with_index do |ps, j|
-        ps.each { |(x, y)| boxes << {x, y, x, y} }
+        # A link of several colours reaches its last copy too (12 S41).
+        shift = 2.0 * {(links[j]?.try(&.paint).try(&.colours.size) || 0) - 1, 0}.max
+        ps.each { |(x, y)| boxes << {x, y, x + shift, y + shift} }
         at_start, at_end = ends[j]
-        hs = [] of {Point, Point, Point}
-        hs << head(ps.reverse) if at_start
-        hs << head(ps) if at_end
-        hs.each { |(tip, a, b)| [tip, a, b].each { |(x, y)| boxes << {x - 10, y, x + 10, y} } }
+        plain = links[j]?.try(&.plain) || false
+        hs = [] of Array(Point)
+        hs << head(ps.reverse, plain) if at_start
+        hs << head(ps, plain) if at_end
+        hs.each { |pts| pts.each { |(x, y)| boxes << {x - 10, y, x + 10, y} } }
       end
       pl.labels.each_with_index do |lb, j|
         next unless lb
@@ -558,14 +395,12 @@ module PlantUML::Description
     def self.wrap(diagram : Diagram, m : Render::TextMeasure, total_w : Float64, total_h : Float64) : Wrapped
       ctx = Render::Context.new(diagram, m, [] of Render::Column)
       chrome = Render::Chrome.of(ctx, 0)
-      if chrome && (chrome.caption || chrome.header || chrome.footer)
-        raise Render::Refused.new("a caption, header or footer in a description diagram")
-      end
       sx = sy = 0.0
       legend = Render::LegendBox.of(ctx)
       legend_at = nil
+      # A legend, a table or lines (`EntityImageLegend` in `DiagramChromeFactory.
+      # addLegend`, its style's margin 12 on a Svek page; 12 S42).
       if legend
-        raise Render::Refused.new("a legend that is not a table, in a description diagram", legend.line) unless legend.table
         # `TextBlockMarged(TextBlockBordered(table, padding 5), 12)`: the
         # rect, 1 more for the border, 12 round it; above or below the
         # drawing, which is centred over it.
@@ -587,19 +422,29 @@ module PlantUML::Description
         total_w, total_h = new_w, total_h + bh
       end
       title = [] of Render::ChromeDraw
-      if chrome && (t = chrome.title)
-        # Its block is its text and 21 (padding and margin 5, and 1),
-        # centred above everything, with no margin of the page's own.
-        new_w = {total_w, t.width}.max
-        tx = (new_w - total_w) / 2
-        sx += tx
-        sy += t.height
-        legend_at = legend_at.try { |(x, y)| {x + tx, y + t.height} }
-        title = chrome.drawn(ctx, {"title" => {t.x_in(new_w), 0.0}})
-        total_w, total_h = new_w, total_h + t.height
+      cx = cy = 0.0
+      if chrome
+        # The title above, the caption below, then the header and footer, each
+        # centring what it wraps (`DiagramChromeFactory`, the sequence page's
+        # `Chrome.canvas`; 12 S42), with no margin of the page's own: the
+        # canvas's image margins are taken off again.
+        cw, ch, cx, cy, at = chrome.canvas(total_w + 2 * Render::Chrome::IMAGE_MARGIN, total_h + 2 * Render::Chrome::IMAGE_MARGIN)
+        sx += cx
+        sy += cy
+        legend_at = legend_at.try { |(x, y)| {x + cx, y + cy} }
+        at.each { |k, (x, y)| at[k] = {x - Render::Chrome::IMAGE_MARGIN, y - Render::Chrome::IMAGE_MARGIN} }
+        title = chrome.drawn(ctx, at)
+        total_w, total_h = cw - 2 * Render::Chrome::IMAGE_MARGIN, ch - 2 * Render::Chrome::IMAGE_MARGIN
       end
       drawn = legend.try do |lb|
         x, y = legend_at.not_nil!
+        unless lb.table
+          # Its lines as the sequence page sets them in the rect (08 T159), moved to
+          # this page's rect.
+          seq = lb.drawn(ctx, lb.width, 0.0)
+          dx, dy = x - seq.rect.x, y - seq.rect.y
+          next Render::LegendDraw.new(Render::Rect.new(x, y, lb.width, lb.height), seq.runs.map { |t| t.copy_with(x: t.x + dx, y: t.y + dy) }, lb.top?, lb.line)
+        end
         Render::LegendDraw.new(Render::Rect.new(x, y, lb.width, lb.height), [] of Render::TextRun, lb.top?, lb.line,
           lb.table.not_nil!.drawn(x + Render::LegendBox::PAD, y + Render::LegendBox::PAD, m))
       end
@@ -609,12 +454,20 @@ module PlantUML::Description
     end
 
     private def self.draw_entities(items : Array(Render::DL::Prim), g : Graph, pl : Plan, placed : Dot::Placement,
-                                   flip : Proc(Point, Point), move : Proc(Point, Point)) : Nil
+                                   flip : Proc(Point, Point), move : Proc(Point, Point),
+                                   at : Array(Point), frames : Array(Frame), m : Render::TextMeasure) : Nil
       pl.order.each do |(kind, i)|
         next unless kind == :entity
         e = g.entities[i]
         image = pl.images[i]
         x, y = move.call(flip.call(placed.nodes[pl.nodes[i].id]))
+        # A hidden element is laid out and not drawn (12 S34).
+        next if g.hidden.includes?(e.alias)
+        next port(items, e, at[i], frames[g.groups.index!(&.alias.==(e.group))], move, m) if e.port?
+        next component(items, image, x, y, pl.style.component_paint(e.stereos)) if e.shape == "component"
+        next node(items, image, x, y) if e.shape == "node"
+        next file(items, image, x, y) if e.shape == "file"
+        next interface(items, image, x, y, pl.style) if e.shape == "interface"
         p = pl.style.paint(e.stereotypes, e.shape)
         fill = p.fill
         stroke = Render::DL::Stroke.new(p.border, p.width, p.dash)
@@ -648,6 +501,8 @@ module PlantUML::Description
       style = pl.style
       g.links.each_with_index do |l, j|
         next if l.hidden
+        # A link to or from a hidden element is not drawn either (12 S34).
+        next if g.hidden.includes?(l.from) || g.hidden.includes?(l.to)
         ps = paths[j].map { |p| move.call(p) }
         at_start, at_end = ends[j]
         # A head at the start is the end's rule on the reversed path: the
@@ -657,60 +512,28 @@ module PlantUML::Description
             raise Render::Refused.new("a Graphviz path whose first piece is no longer than its arrowhead", l.line_number)
           end
         end
-        drawn = [] of {Point, Point, Point}
+        drawn = [] of Array(Point)
         trimmed = ps
         if at_start
-          drawn << head(trimmed.reverse)
-          trimmed = trim(trimmed.reverse).reverse
+          drawn << head(trimmed.reverse, l.plain)
+          trimmed = trim(trimmed.reverse, l.plain).reverse
         end
         if at_end
-          drawn << head(ps)
-          trimmed = trim(trimmed)
+          drawn << head(ps, l.plain)
+          trimmed = trim(trimmed, l.plain)
         end
-        segs = [Render::DL::Segment.new('M', [trimmed[0][0], trimmed[0][1]])]
-        trimmed[1..].each_slice(3) do |c|
-          raise Render::Refused.new("a Graphviz path that is not cubic", l.line_number) unless c.size == 3
-          segs << Render::DL::Segment.new('C', c.flat_map { |(x, y)| [x, y] })
-        end
-        lp = style.link(l)
-        line = Render::DL::Stroke.new(lp.colour, lp.width, lp.dash)
+        lp, colours = link_paint(style, l)
+        # `..` and `..>` are dashed 7,7, `~~` 1,3, and `==` is 2 wide (12 S33, S38).
+        width, dash = l.body == '=' ? 2.0 : lp.width, l.dotted ? [7.0, 7.0] : l.body == '~' ? [1.0, 3.0] : lp.dash
         head_line = Render::DL::Stroke.new(lp.colour, lp.width)
-        items << Render::DL::Path.new(segs, Render::DL::Paint.new(fill: "none", stroke: line))
-        drawn.each { |(tip, a, b)| items << Render::DL::Poly.new([tip, a, b, tip], Render::DL::Paint.new(fill: lp.colour, stroke: head_line)) }
+        path = ->(k : Int32) { Render::DL::Path.new(cubic(trimmed, 2.0 * k, l.line_number), Render::DL::Paint.new(fill: "none", stroke: Render::DL::Stroke.new(colours[k], width, dash))) }
+        # The first colour's path, its heads, then the other colours' (12 S41).
+        items << path.call(0)
+        drawn.each { |pts| items << Render::DL::Poly.new(pts, Render::DL::Paint.new(fill: lp.colour, stroke: head_line)) }
+        (1...colours.size).each { |k| items << path.call(k) }
         lx, ly = move.call(label_at[j])
-        pl.labels[j].try &.runs(lx, ly).each { |t| Render::Draw.text(items, t, fill: lp.text) }
+        pl.labels[j].try &.runs(lx, ly).each { |t| Render::Draw.text(items, t, fill: lp.text, family: pl.style.arrow_family.try(&.[0])) }
       end
-    end
-
-    # The path's end tangent, unit length: from its last control point to
-    # its end (the one before, if those two meet).
-    private def self.tangent(ps : Array(Point)) : Point
-      e = ps[-1]
-      c = ps[-2][0] == e[0] && ps[-2][1] == e[1] ? ps[-3] : ps[-2]
-      vx, vy = e[0] - c[0], e[1] - c[1]
-      len = Math.sqrt(vx * vx + vy * vy)
-      raise Render::Refused.new("a Graphviz path with no direction at its end") if len == 0
-      {vx / len, vy / len}
-    end
-
-    # The arrowhead at the path's end (`ARROW_TRIANGLE`): its tip on the
-    # end, its back `HEAD_LENGTH` along the tangent, `HEAD_HALF` either
-    # side.
-    def self.head(ps : Array(Point)) : {Point, Point, Point}
-      tip = ps[-1]
-      c, s = tangent(ps)
-      back = {tip[0] - HEAD_LENGTH * c, tip[1] - HEAD_LENGTH * s}
-      {tip, {back[0] + HEAD_HALF * s, back[1] - HEAD_HALF * c}, {back[0] - HEAD_HALF * s, back[1] + HEAD_HALF * c}}
-    end
-
-    # The path pulled back `HEAD_LENGTH` at its head: its last control
-    # point and its end both moved back along the end tangent (12 S8;
-    # measured on c4-ctx1 to ctx7, every other point dot's).
-    def self.trim(ps : Array(Point)) : Array(Point)
-      c, s = tangent(ps)
-      out = ps.dup
-      {-2, -1}.each { |i| out[i] = {ps[i][0] - HEAD_LENGTH * c, ps[i][1] - HEAD_LENGTH * s} }
-      out
     end
   end
 end

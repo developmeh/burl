@@ -1,0 +1,9 @@
+@startuml
+[c]
+component C {
+  portin p1
+  component c1
+}
+c --> p1
+p1 --> c1
+@enduml

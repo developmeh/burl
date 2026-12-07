@@ -1,0 +1,8 @@
+@startuml
+participant Foo [
+  =Title
+  ----
+  second line
+]
+Foo -> X
+@enduml

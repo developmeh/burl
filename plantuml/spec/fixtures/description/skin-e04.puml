@@ -1,0 +1,6 @@
+@startuml
+skinparam componentFontSize 13
+component A
+component B
+A --> B
+@enduml

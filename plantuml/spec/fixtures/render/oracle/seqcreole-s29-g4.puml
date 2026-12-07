@@ -1,0 +1,5 @@
+@startuml
+loop a [b] c
+A -> B : m
+end
+@enduml

@@ -1,0 +1,9 @@
+@startuml
+component C1 $t
+component C2 $t
+component C3
+C1 --> C2
+C2 --> C3
+hide $t
+restore C2
+@enduml
