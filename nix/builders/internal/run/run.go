@@ -33,6 +33,7 @@ import (
 	"syscall"
 	"time"
 
+	"burl/builders/internal/budget"
 	"burl/builders/internal/config"
 	"burl/builders/internal/reserve"
 	"burl/builders/internal/route"
@@ -86,8 +87,12 @@ type World struct {
 	Ship      func(*telemetry.Trace)
 	Machine   func(config.Builder) telemetry.MachineStat
 	SlotsHeld func(paths []string) int
-	MaxRSS    func() int64
-	t         tel
+	// Stat reads a remote builder's stat_file for its budget (plan 281,
+	// SLOTBUDGET), whether or not tracing is on. Nil reads nothing, which
+	// skips the budget.
+	Stat   func(config.Builder) telemetry.MachineStat
+	MaxRSS func() int64
+	t      tel
 
 	// reservations are the builders reserved when the run began (plan 281,
 	// BOXONLY); while there are any, a box run pins its store.
@@ -438,6 +443,13 @@ func (w *World) remote(kind string) int {
 			w.decide(cs, b, w.t.why)
 			continue
 		}
+		v := w.budget(b)
+		v.Put(cs)
+		if v.Over() { // rule:budgetgate
+			w.say("%s; using %s", v.Why(label(b)), waiterLabel(waiter))
+			w.decide(cs, b, "over_budget")
+			continue
+		}
 		for c := 1; c <= b.Slots && held == nil; c++ {
 			held = try(w.slot(route.LockName(b.Pool, c, false)))
 		}
@@ -461,14 +473,24 @@ func (w *World) remote(kind string) int {
 		wcs = w.consider(*waiter)
 	}
 	waitStart := w.Now()
-	announced := false
+	announced, overSaid := false, false
+	var wv budget.Verdict
 	for held == nil {
-		for c := 1; c <= waiter.Slots && held == nil; c++ {
+		// The waiting builder over its budget waits as it does for a
+		// busy slot, and is read again at each try.
+		wv = w.budget(*waiter)
+		for c := 1; c <= waiter.Slots && held == nil && !wv.Over(); c++ { // rule:budgetwait
 			held = try(w.slot(route.LockName(waiter.Pool, c, false)))
 		}
 		if held == nil {
 			ws = w.waitSpan(ws, *waiter)
-			if !announced {
+			if wv.Over() {
+				wv.Put(ws)
+				if !overSaid {
+					overSaid = true
+					w.say("%s, so it is over its budget; waiting, and reading it again every 10 s", wv.Why(label(*waiter)))
+				}
+			} else if !announced {
 				announced = true
 				w.say("all %d box lock(s) busy (box checks and box builds share them), waiting. Holders:", waiter.Slots)
 				for c := 1; c <= waiter.Slots; c++ {
@@ -482,6 +504,7 @@ func (w *World) remote(kind string) int {
 	w.claim(held, fmt.Sprintf("check %d in %s at %s: %s", w.Pid, w.Pwd, w.date(), all))
 	w.Trace.End(ws)
 	if routed == nil {
+		wv.Put(wcs)
 		w.grant(*waiter, held, w.Now().Sub(waitStart))
 	}
 	if routed == nil && !w.Answers(*waiter) && !w.wakeBox(*waiter) { // rule:runboxdown
@@ -934,4 +957,14 @@ func (w *World) heldLabels() string {
 		parts = append(parts, fmt.Sprintf("%s is reserved by %s (%s)", route.BuilderLabel(w.Cfg, r.Builder), r.Owner, r.Reason))
 	}
 	return strings.Join(parts, "; ")
+}
+
+// budget is a builder's budget verdict (plan 281, SLOTBUDGET), its
+// stat_file read only when it sets a budget.
+func (w *World) budget(b config.Builder) budget.Verdict {
+	var m telemetry.MachineStat
+	if w.Stat != nil && budget.Budgeted(b) {
+		m = w.Stat(b)
+	}
+	return budget.Check(b, m)
 }

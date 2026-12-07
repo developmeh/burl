@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"burl/builders/internal/config"
+	"burl/builders/internal/telemetry"
 )
 
 // Live backs Probes with the real world, read-only. Each command is the
@@ -222,4 +223,13 @@ func JustEval(attr string) []string {
 	return []string{"nix", "eval", "--option", "allow-import-from-derivation", "false", // rule:justnoifd
 		"--raw", attr, "--apply",
 		`xs: toString (map (p: p.outPath) (builtins.filter (p: (p.pname or "") == "just") xs))`}
+}
+
+// Stat reads the builder's stat_file, as burl-route run's budget does.
+func (l Live) Stat(b config.Builder) telemetry.MachineStat {
+	now := time.Now
+	if l.Now != nil {
+		now = l.Now
+	}
+	return telemetry.ReadStatFile(b.StatFile, now())
 }

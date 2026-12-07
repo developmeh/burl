@@ -193,3 +193,15 @@ teloff	cmd/burl-route/trace_cmd.go	s/if !s\.Enabled \{/if !s.Enabled && false {/
 # zeros, as an idle GPU would read; a GPU name JSON needs escaped is kept.
 gpuabsent	internal/boxd/stat.go	s/fields := ""/fields := `,"gpu_util_pct":0,"gpu_mem_used_mib":0,"gpu_mem_total_mib":0`/	boxd
 gpuname	internal/boxd/stat.go	s/if !gpuName\.MatchString\(name\) \{/if false {/	boxd
+# Plan 281, SLOTBUDGET: the budget gate, its freshness and its two comparisons,
+# and the waiting builder waiting while over.
+budgetgate	internal/run/run.go	s/if v\.Over\(\) \{/if false {/
+budgetstale	internal/budget/budget.go	s/case age >= Fresh:/case false:/
+budgetmem	internal/budget/budget.go	s/\) < bytes\(b\.MemFloorGiB\):/) > bytes(b.MemFloorGiB):/
+budgetload	internal/budget/budget.go	s/m\.Load1 > b\.LoadCeiling/m.Load1 < b.LoadCeiling/
+budgetwait	internal/run/run.go	s/ && !wv\.Over\(\); c\+\+/; c++/
+# Plan 281, SLOTPLAN: burl-route plan reads the budget where run does, for a
+# try builder (the harness must go red: plan then disagrees with run) and for
+# the waiting builder.
+planbudget	internal/route/route.go	s/; v\.Over\(\) \{/; false \&\& v.Over() {/	parity
+planbudgetwait	internal/route/route.go	s/; v\.Over\(\) \{/; false \&\& v.Over() {/

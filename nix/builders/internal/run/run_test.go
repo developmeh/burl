@@ -12,6 +12,7 @@ import (
 
 	"burl/builders/internal/config"
 	"burl/builders/internal/route"
+	"burl/builders/internal/telemetry"
 )
 
 // fakeProc is a /proc with one live process, pid 4242, started at 777.
@@ -164,6 +165,9 @@ func (fakeProbes) JustOf(string) (string, string)     { return "/nix/store/x-jus
 func (fakeProbes) Spill(bs []config.Builder) []route.SpillResult {
 	return make([]route.SpillResult, len(bs))
 }
+
+// Stat has no reading: run reads the budget through World.Stat.
+func (fakeProbes) Stat(config.Builder) telemetry.MachineStat { return telemetry.MachineStat{} }
 
 // The run lets its lock go as soon as the command ends, even while its
 // watcher is in the middle of waking the AWS box: the next run on the

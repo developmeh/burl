@@ -163,3 +163,47 @@ func TestTheDesktopCarriesGpuAndTheBoxDoesNot(t *testing.T) {
 		}
 	}
 }
+
+// Plan 281, SLOTBUDGET: the desktop's starting budget is in the example as
+// comments, and uncommented it reads as given. A budget needs a stat_file
+// to read and takes no negative number.
+func TestBudget(t *testing.T) {
+	text, c := example(t)
+	for _, b := range c.Builders {
+		if b.MemFloorGiB != 0 || b.MemPerBuildGiB != 0 || b.LoadCeiling != 0 {
+			t.Fatalf("%s has a budget in the example; it is only commented there", b.Name)
+		}
+	}
+	on := text
+	for _, k := range []string{"mem_floor_gib = 8", "mem_per_build_gib = 4", "load_ceiling = 24"} {
+		if !strings.Contains(on, "# "+k+"\n") {
+			t.Fatalf("the example lacks %q", "# "+k)
+		}
+		on = strings.Replace(on, "# "+k+"\n", k+"\n", 1)
+	}
+	set, err := Parse(on)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := set.Remotes()[0]
+	if d.Name != "desktop" || d.MemFloorGiB != 8 || d.MemPerBuildGiB != 4 || d.LoadCeiling != 24 {
+		t.Fatalf("desktop budget = %v %v %v", d.MemFloorGiB, d.MemPerBuildGiB, d.LoadCeiling)
+	}
+	for _, tc := range []struct{ name, from, to, want string }{
+		{"on the local builder", "check_slots = 1\n", "check_slots = 1\nload_ceiling = 24\n", "a remote builder's budget"},
+		{"no stat_file", "stat_file = \"/home/paulscoder/.cache/claude-buildbox-watch/stream/stat.json\"\n", "load_ceiling = 24\n", "needs a stat_file"},
+		{"negative floor", "# mem_floor_gib = 8\n", "mem_floor_gib = -1\n", "mem_floor_gib = -1"},
+		{"negative per build", "# mem_per_build_gib = 4\n", "mem_per_build_gib = -4\n", "mem_per_build_gib = -4"},
+		{"negative load", "# load_ceiling = 24\n", "load_ceiling = -2\n", "load_ceiling = -2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mutated := strings.Replace(text, tc.from, tc.to, 1)
+			if mutated == text {
+				t.Fatalf("%q not found", tc.from)
+			}
+			if _, err := Parse(mutated); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}

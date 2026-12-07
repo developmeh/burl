@@ -340,6 +340,47 @@ PATHHANG=1 failfast "AWS route, the desktop wedged at its build path: refused, n
 failfast "desktop route, the AWS box stopped (fails at once): runs" 0 10 - free "" just check
 AWSHANG=1 failfast "AWS route, the AWS box itself wedged: refused, not hung" 2 40 "the build box does not answer" "busy session 3" "" just check
 
+# --- SLOTBUDGET and SLOTPLAN (plan 281): burl-route run and plan, which
+# must agree. The wrapper has no budget. The example's desktop budget,
+# uncommented (an 8 GiB floor, 4 GiB per build, a load ceiling of 24),
+# reads a stat file each case writes.
+# <name> <want: desktop or aws> <free GiB, or - for no file> <load1> <age s>
+# [text the run must print]
+sed -e 's/^# \(mem_floor_gib = 8\)$/\1/; s/^# \(mem_per_build_gib = 4\)$/\1/; s/^# \(load_ceiling = 24\)$/\1/' \
+  -e "s|^stat_file = \".*/deskbox-stream/stat.json\"\$|stat_file = \"$H/deskstat.json\"|" "$CFG" >"$H/budget.toml"
+if [ "$(grep -cE '^(mem_floor_gib = 8|mem_per_build_gib = 4|load_ceiling = 24|stat_file = "'"$H"'/deskstat.json")$' "$H/budget.toml")" != 4 ]; then
+  echo "FAIL: budget: the example's desktop budget or stat_file was not found to switch on"; failed=1
+fi
+budget() {
+  local name=$1 want=$2 free=$3 load=$4 age=$5 msg=${6:-} rc got=aws
+  cases=$((cases + 1))
+  setup free up
+  rm -f "$H/deskstat.json"
+  if [ "$free" != - ]; then
+    printf '{"payload":{"load1":%s,"mem_available_kb":%d,"mem_total_kb":49283072},"timestamp":"%s"}\n' \
+      "$load" "$((free * 1048576))" "$(date -u -d "@$(($(date +%s) - age))" +%Y-%m-%dT%H:%M:%SZ)" >"$H/deskstat.json"
+  fi
+  CFG=$H/budget.toml wenv timeout 20 "$B" "$H/gowrap" just check >"$H/out" 2>&1; rc=$?
+  grep -q 'building on the desktop' "$H/out" && got=desktop
+  # SLOTPLAN: burl-route plan reads the same budget and names the same
+  # builder, with its budget: line.
+  local prc pt
+  CFG=$H/budget.toml wenv "$R" plan boxcheck just check >"$H/plan" 2>"$H/plan.err"; prc=$?
+  pt=$(plan_tuple "$prc" | sed -n 's/^route=\([^ ]*\) .*/\1/p')
+  if [ "$rc" != 0 ] || [ "$got" != "$want" ] || ! grep -q '^run just check' "$H/calls" 2>/dev/null || { [ -n "$msg" ] && ! grep -qF "$msg" "$H/out"; }; then
+    echo "FAIL: budget: $name: rc $rc, route $got (want $want)"; sed 's/^/    /' "$H/out"; failed=1
+  elif [ "$pt" != "$got" ] || ! grep -q '^budget: desktop: ' "$H/plan"; then
+    echo "FAIL: budget: $name: burl-route plan says $pt, run $got"; sed 's/^/    /' "$H/plan" "$H/plan.err"; failed=1
+  else
+    echo "ok: budget: $name: $got, and plan agrees"
+  fi
+}
+budget "fresh, a build would leave 7 GiB of 11: the AWS box" aws 11 2 5 "the desktop has 11.0 GiB free"
+budget "fresh, 30 GiB free: the desktop" desktop 30 2 5
+budget "fresh, load 30 over the ceiling of 24: the AWS box" aws 30 30 5 "the desktop's load is 30.0, over its ceiling of 24"
+budget "stale, 1 GiB free 120 s ago: skipped, the desktop" desktop 1 80 120
+budget "no stat file: skipped, the desktop" desktop - 0 0
+
 if [ -s "$H/ssh.calls" ]; then
   echo "FAIL: a real ssh was reached (an unstubbed default): $(head -3 "$H/ssh.calls" | tr '\n' ';')"; failed=1
 fi

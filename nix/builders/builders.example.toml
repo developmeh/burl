@@ -94,6 +94,18 @@ watch_poll = 15
 # desktop's memory and load on burl-route's spans (ADR-0068), up to 30 s
 # old, read without asking the desktop.
 stat_file = "/home/paulscoder/.cache/claude-buildbox-watch/deskbox-stream/stat.json"
+# Its memory and load budget (plan 281, SLOTBUDGET), off until set. Just
+# before a run takes one of its slots, burl-route reads stat_file. When
+# the reading is under 60 s old, and one more build would leave less than
+# mem_floor_gib free (MemAvailable minus mem_per_build_gib), or load1 is
+# over load_ceiling, the desktop is passed over as a busy slot is. A
+# missing or older reading skips the check, and `slots` stays the
+# ceiling. These starting values come from the desktop's spans on
+# 2026-12-06 (fleet-post note 14): a slot is taken only with 12 GiB free.
+# `burl-route plan` shows the verdict and its reading on a budget: line.
+# mem_floor_gib = 8
+# mem_per_build_gib = 4
+# load_ceiling = 24
 
 # This laptop: plain builds and local checks, sized for its memory.
 [[builder]]
