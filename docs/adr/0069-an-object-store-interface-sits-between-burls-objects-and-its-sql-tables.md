@@ -6,6 +6,8 @@
 
 **Amended 2026-12-06** (RECORDS-1, todo 2280): Paul decided the record question, R1. See *Records: decided R1*. The status stays Proposed.
 
+**Accepted 2026-12-07: R1 per Paul; all eleven record kinds through the verbs (s11, 6a01ac419).**
+
 ## Context and Problem Statement
 
 Every time the notebook format changes, an older reader breaks: an older burl, the phone, or an outside tool that opens a newer file. STALEUI is the case Paul saw. Part of this is unavoidable, because a newer file can hold something an older burl cannot show. Most of it is not. A reader breaks because it names SQL tables and columns directly, and a format bump renames, splits or adds them.
