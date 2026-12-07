@@ -62,9 +62,9 @@ module Burl
 
     # RECORDS-9b: what a drain reads and writes.
 
-    # Every note's stable id.
-    def self.all_stable_ids(session : DB::Database | DB::Connection) : Array(String)
-      session.query_all("SELECT stable_id FROM notes", as: String)
+    # Every note's stable id, in table order or by stable id.
+    def self.all_stable_ids(session : DB::Database | DB::Connection, ordered : Bool = false) : Array(String)
+      session.query_all("SELECT stable_id FROM notes#{ordered ? " ORDER BY stable_id" : ""}", as: String)
     end
 
     # Every note's id, by stable id.
@@ -188,6 +188,78 @@ module Burl
       conn.exec "UPDATE notes SET #{column} = :value WHERE id = :id", value, id
     end
 
+    # RECORDS-9d: what the sync, the phone, the server, burl-mcp,
+    # `Database` and the CLI read and write.
+
+    # The newest `updated_at` in the file, by `notes_updated_at_idx`
+    # (v36); `Database`'s tail entries carry it, and a spec reads this
+    # query's plan.
+    TAIL_TIMESTAMP_SQL = "SELECT MAX(updated_at) FROM notes"
+
+    # How many notes the file holds.
+    def self.count(session : DB::Database | DB::Connection) : Int64
+      session.scalar("SELECT count(*) FROM notes").as(Int64)
+    end
+
+    # Whether a note with stable id `stable_id` exists.
+    def self.exists?(session : DB::Database | DB::Connection, stable_id : String) : Bool
+      !session.query_one?("SELECT 1 FROM notes WHERE stable_id = ?", stable_id, as: Int64).nil?
+    end
+
+    # Whether note `id` is deleted. Raises for no such note.
+    def self.deleted?(session : DB::Database | DB::Connection, id : Int64) : Bool
+      session.scalar("SELECT deleted FROM notes WHERE id = ?", id).as(Int64) != 0
+    end
+
+    # Note `id`'s title, archived and deleted flags and stable id, or nil.
+    def self.brief(session : DB::Database | DB::Connection, id : Int64) : {String, Int64, Int64, String}?
+      session.query_one?("SELECT title, archived, deleted, stable_id FROM notes WHERE id = :id", id,
+        as: {String, Int64, Int64, String})
+    end
+
+    # The titles of at most `limit` live top-level notes.
+    def self.live_root_titles(session : DB::Database | DB::Connection, limit : Int32 = 2) : Array(String)
+      session.query_all("SELECT title FROM notes WHERE parent_id IS NULL AND archived = 0 AND deleted = 0 LIMIT #{limit.to_i}",
+        as: String)
+    end
+
+    # Every note not deleted, in sort order: id, parent's id, stable id,
+    # title.
+    def self.outline(session : DB::Database | DB::Connection) : Array({Int64, Int64?, String, String})
+      session.query_all("SELECT id, parent_id, stable_id, title FROM notes WHERE deleted = 0 ORDER BY sort_key, id",
+        as: {Int64, Int64?, String, String})
+    end
+
+    # Every note's id, title, body and format, in id order.
+    def self.markdown_rows(session : DB::Database | DB::Connection) : Array({Int64, String, String, String})
+      session.query_all("SELECT id, title, body, format FROM notes ORDER BY id", as: {Int64, String, String, String})
+    end
+
+    # Every note's id, stable id, times and view, by stable id.
+    def self.time_rows(session : DB::Database | DB::Connection) : Array({Int64, String, String, String, String?})
+      session.query_all("SELECT id, stable_id, created_at, updated_at, view FROM notes ORDER BY stable_id",
+        as: {Int64, String, String, String, String?})
+    end
+
+    # Sets the times and view of the note with stable id `stable_id`.
+    def self.set_times_and_view!(conn : DB::Connection, stable_id : String, created_at : String,
+                                 updated_at : String, view : String?) : Nil
+      conn.exec "UPDATE notes SET created_at = ?, updated_at = ?, view = ? WHERE stable_id = ?",
+        created_at, updated_at, view, stable_id
+    end
+
+    # The stable ids from a top-level note down to `stable_id`, by
+    # today's parents; empty when there is no such note.
+    def self.path_to(session : DB::Database | DB::Connection, stable_id : String) : Array(String)
+      session.query_all(<<-SQL, stable_id, as: String)
+        WITH RECURSIVE up(id, parent_id, stable_id, depth) AS (
+          SELECT id, parent_id, stable_id, 0 FROM notes WHERE stable_id = :scope
+          UNION ALL
+          SELECT n.id, n.parent_id, n.stable_id, up.depth + 1 FROM notes n JOIN up ON n.id = up.parent_id)
+        SELECT stable_id FROM up ORDER BY depth DESC
+        SQL
+    end
+
     # RECORDS-9c: what a checkout and the drain's helpers read and write.
 
     # Every note's id and its title's stored bytes, read as a blob so a
@@ -291,6 +363,15 @@ module Burl
     # Deletes every line of note `id`.
     def self.clear_note!(conn : DB::Connection, id : Int64) : Nil
       conn.exec "DELETE FROM blocks WHERE note_id = :id", id
+    end
+
+    # The note with stable id `sid`'s lines' stable ids and ordinals, in
+    # order: what a send carries of them (RECORDS-9d).
+    def self.ordinals_of(session : DB::Database | DB::Connection, sid : String) : Array({String, String})
+      session.query_all(<<-SQL, sid, as: {String, String})
+        SELECT b.stable_id, b.ordinal FROM blocks b JOIN notes n ON n.id = b.note_id
+        WHERE n.stable_id = ? ORDER BY b.ordinal
+        SQL
     end
 
     # Whether a line with stable id `stable_id` exists.

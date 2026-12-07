@@ -597,8 +597,7 @@ module Burl
         return unless MUTATING.includes?(name)
         id = archived_target(name, args)
         return if id.nil?
-        row = @db.db.query_one?(
-          "SELECT title, archived, deleted, stable_id FROM notes WHERE id = :id", id, as: {String, Int64, Int64, String})
+        row = Notes.brief(@db.db, id)
         return if row.nil? || (row[1].zero? && row[2].zero?)
         # The section carries `deleted` too (ADR-0066); each tool answers for
         # it by name, as `burl_note_delete` does with "Only a person empties it".

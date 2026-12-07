@@ -85,7 +85,7 @@ module Burl
     def self.holds_at(path : String, note_sid : String) : Bool
       return false unless File.exists?(path)
       DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |db|
-        !db.query_one?("SELECT 1 FROM notes WHERE stable_id = ?", note_sid, as: Int64).nil?
+        Notes.exists?(db, note_sid)
       end
     rescue DB::Error
       false

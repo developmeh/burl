@@ -270,8 +270,7 @@ module Burl
     # A fork's notes, by stable id, with their times, view and attachments.
     private def self.note_rows(fork : Database) : Array(NoteRow)
       attachments = Attachments.new(fork.db)
-      fork.db.query_all("SELECT id, stable_id, created_at, updated_at, view FROM notes ORDER BY stable_id",
-        as: {Int64, String, String, String, String?}).map do |(id, sid, created, updated, view)|
+      Notes.time_rows(fork.db).map do |(id, sid, created, updated, view)|
         carried = attachments.list(id).reject { |a| a.kind.shortcut? || a.absent? }.map do |a|
           AttachmentRow.new(a.filename, a.mime, stored_hash(fork.db, a))
         end
@@ -346,7 +345,7 @@ module Burl
     private def self.match_attachments!(conn : DB::Connection, live : Live, bytes : Hash(String, Bytes)) : Nil
       attachments = Attachments.new(conn)
       live.notes.each do |row|
-        id = conn.query_one?("SELECT id FROM notes WHERE stable_id = ?", row.stable_id, as: Int64)
+        id = Notes.id_by_stable_id(conn, row.stable_id)
         next unless id
         wanted = row.attachments.map { |a| {a.filename, a.mime, a.content_hash} }
         have = attachments.list(id).reject(&.kind.shortcut?)
@@ -375,8 +374,7 @@ module Burl
     # retirement, and the identity rows, unioned as a drain unions them.
     private def self.copy_rows!(conn : DB::Connection, live : Live) : Nil
       live.notes.each do |row|
-        conn.exec "UPDATE notes SET created_at = ?, updated_at = ?, view = ? WHERE stable_id = ?",
-          row.created_at, row.updated_at, row.view, row.stable_id
+        Notes.set_times_and_view!(conn, row.stable_id, row.created_at, row.updated_at, row.view)
       end
       live.retired.each do |row|
         Annotations.retire!(conn, row.stable_id, row.retired_at)
@@ -401,13 +399,7 @@ module Burl
     # The stable ids from a top-level note down to `scope`, by today's
     # parents.
     private def self.scope_path(db : Database, scope : String) : Array(String)
-      path = db.db.query_all(<<-SQL, scope, as: String)
-        WITH RECURSIVE up(id, parent_id, stable_id, depth) AS (
-          SELECT id, parent_id, stable_id, 0 FROM notes WHERE stable_id = :scope
-          UNION ALL
-          SELECT n.id, n.parent_id, n.stable_id, up.depth + 1 FROM notes n JOIN up ON n.id = up.parent_id)
-        SELECT stable_id FROM up ORDER BY depth DESC
-        SQL
+      path = Notes.path_to(db.db, scope)
       raise Error.new("no note #{scope}") if path.empty?
       path
     end

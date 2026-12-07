@@ -237,6 +237,10 @@ The notes layer is the tables `notes`, `blocks`, `blocks_deferred`, `links` and 
 
 Of (A), three lines stay. `Conflicts.pending` reads the conflict queue joined to the notes, lines and guidance lines each row names, in one statement. The queue belongs to `Conflicts`, so the join stays with it, as `Attribution.line_author`'s join stays with the identity kind. `spec/notes_checkout_by_verbs_spec.cr` holds those three lines as its only exception.
 
+Two of 9c's paths are guarded by burl's integrity checks, not by the digest alone. These are `Blocks.text_of`, which a conflict card reads as a cell's live row, and `Notes.update_from_tree!`, which a revert writes. A mutant of either is refused before any row is written: the cell answer finds the live row moved, and the revert's rebuilt tree does not hash to its target. Both mutants were caught that way. A change that got past those checks would still have to match the digest.
+
+`DrainCanon` writes every clock as `<time>`, so a digest cannot tell which time landed in which column. 9d's switch therefore also answers whether each of the phone's notes carries home's times and view. A mutant that wrote `created_at` into `updated_at` passed the digest and failed that answer.
+
 
 ## Out of scope
 

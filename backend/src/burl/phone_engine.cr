@@ -127,10 +127,10 @@ module Burl
     def notebook_title : String?
       db = @db.db
       if top = FileSettings.value_on(db, "fork_of")
-        title = db.query_one?("SELECT title FROM notes WHERE stable_id = ?", top, as: String)
+        title = Notes.title_by_stable_id(db, top)
         return title if title && !title.strip.empty?
       end
-      roots = db.query_all("SELECT title FROM notes WHERE parent_id IS NULL AND archived = 0 AND deleted = 0 LIMIT 2", as: String)
+      roots = Notes.live_root_titles(db)
       roots.size == 1 && !roots[0].strip.empty? ? roots[0] : nil
     end
 
@@ -444,7 +444,7 @@ module Burl
           rows.each { |row| Annotations.write(tx.connection, row) }
         end
         rows.map(&.note_stable_id).uniq!.each do |sid|
-          note_id = db.db.query_one?("SELECT id FROM notes WHERE stable_id = ?", sid, as: Int64)
+          note_id = Notes.id_by_stable_id(db.db, sid)
           db.merkle.touch!(note_id) if note_id
         end
         db.save
@@ -662,7 +662,7 @@ module Burl
         rows.each { |row| Annotations.write(tx.connection, row) }
       end
       rows.map(&.note_stable_id).uniq!.each do |sid|
-        note_id = @db.db.query_one?("SELECT id FROM notes WHERE stable_id = ?", sid, as: Int64)
+        note_id = Notes.id_by_stable_id(@db.db, sid)
         @db.merkle.touch!(note_id) if note_id
       end
       @db.save

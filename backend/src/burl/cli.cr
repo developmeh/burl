@@ -631,7 +631,7 @@ module Burl
     end
 
     private def self.count_line(db : Database, path : String, stdout : IO) : Int32
-      stdout.puts "#{path}: #{db.db.scalar("SELECT count(*) FROM notes").as(Int64)} note(s)"
+      stdout.puts "#{path}: #{Notes.count(db.db)} note(s)"
       OK
     end
 

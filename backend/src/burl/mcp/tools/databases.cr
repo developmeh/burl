@@ -163,7 +163,7 @@ module Burl
           # all — a `.burl` at version 0 is a file with a name, not a
           # database.
           version = created.db.scalar("PRAGMA user_version").as(Int64)
-          notes = created.db.scalar("SELECT count(*) FROM notes").as(Int64)
+          notes = Notes.count(created.db)
 
           JSON.build do |json|
             json.object do

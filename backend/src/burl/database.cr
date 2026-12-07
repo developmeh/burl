@@ -1798,8 +1798,9 @@ module Burl
     ZIP_LAST_DAY = Time.utc(2107, 12, 31)
 
     # By `notes_updated_at_idx` (v36): without it, a scan of every note on
-    # every save. The spec reads this constant's query plan.
-    TAIL_TIMESTAMP_SQL = "SELECT MAX(updated_at) FROM notes"
+    # every save. The spec reads this constant's query plan; `Notes` owns
+    # the statement (plan 2184 RECORDS-9d).
+    TAIL_TIMESTAMP_SQL = Notes::TAIL_TIMESTAMP_SQL
 
     # The timestamp every tail entry carries: the newest `updated_at` in
     # the database, not the wall clock.
@@ -3618,12 +3619,7 @@ module Burl
     # line is looked up only once the whole result set has been read, so no
     # query runs inside another.
     private def notes_as_markdown(db : Merkle::Session = @db) : Hash(String, String)
-      rows = [] of {Int64, String, String, String}
-      db.query "SELECT id, title, body, format FROM notes ORDER BY id" do |rs|
-        rs.each do
-          rows << {rs.read(Int64), rs.read(String), rs.read(String), rs.read(String)}
-        end
-      end
+      rows = Notes.markdown_rows(db)
       notes = Notes.new(db)
       out = {} of String => String
       rows.each do |(id, title, body, format)|

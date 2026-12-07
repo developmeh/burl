@@ -73,6 +73,15 @@ module Burl
       conn.exec "DELETE FROM guidance_blocks WHERE note_id = :id", id
     end
 
+    # The note with stable id `sid`'s guidance lines' stable ids and
+    # ordinals, in order: what a send carries of them (RECORDS-9d).
+    def self.ordinals_of(session : DB::Database | DB::Connection, sid : String) : Array({String, String})
+      session.query_all(<<-SQL, sid, as: {String, String})
+        SELECT g.stable_id, g.ordinal FROM guidance_blocks g JOIN notes n ON n.id = g.note_id
+        WHERE n.stable_id = ? ORDER BY g.ordinal
+        SQL
+    end
+
     # RECORDS-9c: what the guidance repair reads and writes.
 
     # Deletes the guidance line with stable id `stable_id`.

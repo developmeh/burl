@@ -73,7 +73,7 @@ module Burl
         # A deleted note, or the Deleted section itself, is not carried
         # (plan 285 F1c): `/titles` leaves them out, and a stale list or a
         # hand-made request is answered as for a note that is not here.
-        deleted = @database.db.scalar("SELECT deleted FROM notes WHERE id = ?", note_id).as(Int64) != 0
+        deleted = Notes.deleted?(@database.db, note_id)
         return refuse(context, 404, "note #{stable_id} is in Deleted on this host") if deleted # rule:forkdeleted
 
         # `root=` (F5-A): the root of the copy being retired, from a phone
@@ -229,12 +229,9 @@ module Burl
         # Not the Deleted section or anything in it (plan 285 F1c): under
         # B1 all of it carries `deleted = 1`, so no subtree loses a note
         # it counts, and nothing in Deleted is offered to carry.
-        @database.db.query("SELECT id, parent_id, stable_id, title FROM notes WHERE deleted = 0 ORDER BY sort_key, id") do |rs|
-          rs.each do
-            id, parent, stable, title = rs.read(Int64), rs.read(Int64?), rs.read(String), rs.read(String)
-            children[parent] << id
-            by_id[id] = {parent, stable, title}
-          end
+        Notes.outline(@database.db).each do |(id, parent, stable, title)|
+          children[parent] << id
+          by_id[id] = {parent, stable, title}
         end
         order = [] of Int64
         stack = children[nil].reverse

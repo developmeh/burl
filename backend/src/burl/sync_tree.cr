@@ -279,7 +279,7 @@ module Burl
     private def self.place_shortcuts!(conn : DB::Connection, shortcuts : Array(ShortcutRow)) : Nil
       Attachments.drop_all_shortcuts!(conn)
       shortcuts.each do |s|
-        id = conn.query_one?("SELECT id FROM notes WHERE stable_id = ?", s.stable_id, as: Int64) || next
+        id = Notes.id_by_stable_id(conn, s.stable_id) || next
         Attachments.insert_shortcut!(conn, id, s.filename, s.external_path, s.origin) # rule:shortcuts
       end
     end

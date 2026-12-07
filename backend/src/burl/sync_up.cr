@@ -91,14 +91,8 @@ module Burl
     # The line ordinals of the notes `sent`, in stored order.
     private def self.up_ordinals(db : Database, sent : Array(String)) : Array(Ordinals)
       sent.map do |sid|
-        lines = db.db.query_all(<<-SQL, sid, as: {String, String})
-          SELECT b.stable_id, b.ordinal FROM blocks b JOIN notes n ON n.id = b.note_id
-          WHERE n.stable_id = ? ORDER BY b.ordinal
-          SQL
-        guidance = db.db.query_all(<<-SQL, sid, as: {String, String})
-          SELECT g.stable_id, g.ordinal FROM guidance_blocks g JOIN notes n ON n.id = g.note_id
-          WHERE n.stable_id = ? ORDER BY g.ordinal
-          SQL
+        lines = Blocks.ordinals_of(db.db, sid)
+        guidance = Guidance.ordinals_of(db.db, sid)
         Ordinals.new(sid, lines, guidance)
       end
     end
@@ -364,7 +358,7 @@ module Burl
       db.db.using_connection do |conn|
         rows = Import.attachment_rows(conn, "main")
         modes = Attachments.sqlar_modes(conn)
-        conn.query_all("SELECT stable_id FROM notes ORDER BY stable_id", as: String).map do |sid|
+        Notes.all_stable_ids(conn, ordered: true).map do |sid|
           attachments = (rows[sid]? || [] of Import::AttachmentRow).map do |a|
             mode, mtime = a.kind.sqlar? ? (modes[a.key]? || {nil, nil}) : {nil, nil}
             UpAttachment.new(a.filename, a.kind.to_s.downcase, a.digest, a.size, a.mime, a.present, a.role,
