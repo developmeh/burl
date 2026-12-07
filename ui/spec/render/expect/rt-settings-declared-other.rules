@@ -1,0 +1,6 @@
+# Plan 430 RECIPE-TIMERS T4 (Paul's answer A on 430): the list is set
+# outside burl and has another notebook. The row says what happens to this
+# one and offers Show how in place of Turn on.
+mode Settings
+settings_recipe_timer Runs only while burl is open
+settings_recipe_timer_button Show how

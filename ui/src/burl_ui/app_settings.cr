@@ -1035,10 +1035,29 @@ module Burl
       # second complaint, that the trust *state* of a file is a question
       # the UI cannot be asked, is not answered by a row that is only
       # there for files that have some.
+      #
+      # Per shader since SHADER-TRUST (Paul, REVIEW 2247 item 3 A):
+      # "turned off" for a file this person turned off, and "3 enabled"
+      # when some draw and some wait.
       def settings_shader_message : String
         return "No shaders in this file" if @shader_count == 0
         noun = @shader_count == 1 ? "1 shader" : "#{@shader_count} shaders"
-        shader_icons_enabled? ? "#{noun}, enabled" : "#{noun}, not enabled"
+        return "#{noun}, turned off" if @shader_trust.off?(shader_trust_key)
+        return "#{noun}, enabled" if shader_icons_enabled?
+        drawing = shader_verdicts.count(&.draws?)
+        drawing == 0 ? "#{noun}, not enabled" : "#{noun}, #{drawing} enabled"
+      end
+
+      # The muted line under the row, or nil for none: the warning beside
+      # Enable when nothing draws, who signed them when one person's
+      # signature lets them all draw, and who changed what waits when some
+      # draw and some do not (`ShaderGate.settings_note`, item 3 A's frame).
+      def settings_shader_note : String?
+        return nil if @shader_count == 0
+        return SETTINGS_SHADER_WARNING if @shader_trust.off?(shader_trust_key)
+        verdicts = shader_verdicts
+        return SETTINGS_SHADER_WARNING if verdicts.none?(&.draws?)
+        ShaderGate.settings_note(verdicts)
       end
 
       # The row's button, or nil for a file with no shaders, which has
@@ -2066,11 +2085,12 @@ module Burl
         true
       end
 
-      # Whether the warning row is in the form: while the file has shaders
-      # and they are not enabled, which is exactly when the row above
-      # offers Enable (review 2045 item 2 A).
+      # Whether the note row is in the form: whenever `#settings_shader_note`
+      # has something to say. That includes every state in which the row
+      # above offers Enable (review 2045 item 2 A), and, since SHADER-TRUST,
+      # the line naming who signed a file's shaders.
       def settings_shader_warning_shown? : Bool
-        @shader_count > 0 && !shader_icons_enabled?
+        !settings_shader_note.nil?
       end
 
       # The warning under Enable, muted as the animation cost line is, and
@@ -2078,7 +2098,7 @@ module Burl
       private def draw_settings_shader_warning : Nil
         row = settings_control_bounds(SETTINGS_ROW_SHADER_WARNING)
         text_x = SETTINGS_PANEL_X + 6
-        line = Footer.truncate(SETTINGS_SHADER_WARNING,
+        line = Footer.truncate(settings_shader_note || "",
           {SETTINGS_PANEL_X + SETTINGS_PANEL_W - 6 - text_x, 0}.max) do |candidate|
           measure_text(candidate, SETTINGS_NOTE_FONT_SIZE)
         end

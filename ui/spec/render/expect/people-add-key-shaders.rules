@@ -1,0 +1,14 @@
+# people-add-key with TrustedShaders forced on: Trusted's line adds that
+# their shaders run.
+mode Identity
+identity step machines
+identity linked 1
+identity machines pauls-mbp:linked
+identity people dana-mbp:trusted | jo-laptop:verified
+identity alias_ticks 1
+region_count panel.identity.alias 3
+region_count panel.identity.alias_tick 3
+region_count panel.identity.copy_key 1
+identity trust_overlay add
+identity shader_words true
+region_count panel.identity.trust_box 4

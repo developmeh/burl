@@ -1,0 +1,6 @@
+# SHADER-TRUST item 3 A, row 4: three signed by dana-mbp draw, jo-laptop's waits: "3 enabled", who changed the rest, and Enable.
+mode Settings
+settings_shaders 4 shaders, 3 enabled
+settings_shader_button Enable
+settings_shader_warning jo-laptop changed 1. It waits for Enable.
+shader_states bin-on-fire:waiting fire:signed party:signed wait:signed

@@ -23,8 +23,16 @@ module Burl
         j.field "shaders" do
           j.object do
             j.field "count", @shader_count
-            j.field "trusted", @shaders_trusted
+            j.field "trusted", shader_icons_enabled?
             j.field "enabled", shader_icons_enabled?
+            # Each shader's answer (`ShaderGate`, SHADER-TRUST), by name:
+            # off, stopped, signed, allowed or waiting.
+            j.field "states" do
+              j.object do
+                @shader_verdicts.each { |name, v| j.field name, v.why.to_s.downcase }
+              end
+            end
+            j.field "offer_message", shader_offer_visible? ? shader_offer_message : ""
             j.field "offer_visible", shader_offer_visible?
             # The buttons as drawn, with the rectangles a click has
             # to land in -- the same "the manifest cannot disagree

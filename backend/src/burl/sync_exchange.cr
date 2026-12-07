@@ -86,7 +86,7 @@ module Burl
 
     # The identity tables a fork carries (`Fork.copy_identity`).
     IDENTITY_TABLES = {"identity_keys", "alias_certificates", "cross_signatures", "key_revocations",
-                       "line_attributions", "attribution_writes"}
+                       "trust_records", "guidance_writes", "line_attributions", "attribution_writes"}
 
     class Error < Exception
     end
@@ -290,7 +290,7 @@ module Burl
 
     private def self.identity_rows(fork : Database) : Array(IdentityTable)
       IDENTITY_TABLES.to_a.map do |table|
-        columns = fork.db.query_all("SELECT name FROM pragma_table_info(?) ORDER BY cid", table, as: String)
+        columns = Migrate.carried_columns(fork.db, table)
         rows = [] of Array(JSON::Any)
         fork.db.query("SELECT #{columns.join(", ")} FROM #{table} ORDER BY rowid") do |rs|
           rs.each { rows << columns.map { to_json_any(rs.read) } }

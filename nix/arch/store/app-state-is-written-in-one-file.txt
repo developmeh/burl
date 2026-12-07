@@ -166,8 +166,8 @@
 @shader_offer_dismissed ui/src/burl_ui/app_shader_offer.cr multi-writer
 @shader_offer_shown ui/src/burl_ui/app.cr multi-writer
 @shader_offer_shown ui/src/burl_ui/app_shader_offer.cr multi-writer
-@shaders_trusted ui/src/burl_ui/app.cr multi-writer
-@shaders_trusted ui/src/burl_ui/app_shader_offer.cr multi-writer
+@shader_verdicts ui/src/burl_ui/app.cr multi-writer
+@shader_verdicts ui/src/burl_ui/app_shader_offer.cr multi-writer
 @shown ui/src/burl_ui/app.cr multi-writer
 @shown ui/src/burl_ui/app_tasks.cr multi-writer
 @table_cell_line ui/src/burl_ui/app_markdown.cr multi-writer

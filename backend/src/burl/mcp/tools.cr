@@ -1022,7 +1022,7 @@ module Burl
                        "allowed; accepting it is not. The write moves the guidance's " \
                        "content hash, so whatever this machine had accepted stops " \
                        "matching and the guidance is inert until a person accepts it " \
-                       "again -- the reply always says accepted:false for that reason. " \
+                       "again; accepted says whether it is in force. " \
                        "Guidance cascades to every descendant, so writing it high in " \
                        "the tree governs a lot: say what you are adding and where.",
           input_schema: <<-JSON

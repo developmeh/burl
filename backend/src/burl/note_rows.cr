@@ -62,9 +62,14 @@ module Burl
 
     # RECORDS-9b: what a drain reads and writes.
 
-    # Every note's stable id, in table order or by stable id.
-    def self.all_stable_ids(session : DB::Database | DB::Connection, ordered : Bool = false) : Array(String)
-      session.query_all("SELECT stable_id FROM notes#{ordered ? " ORDER BY stable_id" : ""}", as: String)
+    # Every note's stable id, in table order or by stable id, but note
+    # `except`'s when given.
+    def self.all_stable_ids(session : DB::Database | DB::Connection, ordered : Bool = false, except : Int64? = nil) : Array(String)
+      if except
+        session.query_all("SELECT stable_id FROM notes WHERE id <> ?#{ordered ? " ORDER BY stable_id" : ""}", except, as: String)
+      else
+        session.query_all("SELECT stable_id FROM notes#{ordered ? " ORDER BY stable_id" : ""}", as: String)
+      end
     end
 
     # Every note's id, by stable id.

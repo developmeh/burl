@@ -81,6 +81,9 @@ module Burl
           "dismiss-shader-offer" => -> { dismiss_shader_offer! },
           "reoffer-shaders"      => -> { reoffer_shaders! },
           "untrust-shaders"      => -> { revoke_shaders! },
+          # The strip's "Turn it on" after a crash (plan 411, REVIEW 2247
+          # item 4 A); its OK is `dismiss-shader-offer`.
+          "turn-on-stopped-shaders" => -> { turn_on_stopped_shaders! },
           # #525's three. Registered unconditionally like every other
           # entry; what is gated is which surface offers them.
           #
@@ -107,6 +110,8 @@ module Burl
           # `burl-backend recipes timer on|off` does.
           "recipe-timer-on"  => -> { set_recipe_timer!(true) },
           "recipe-timer-off" => -> { set_recipe_timer!(false) },
+          # RECIPE-TIMERS T4: the row's button when the list is set outside burl.
+          "recipe-timer-how" => -> { show_recipe_timer_how! },
           # Plan 409 slice 4: S1's row in "This file" turns "what changed
           # since you looked" on and off for the file, and the footer's
           # `changes` chip shows the changes view (F4a, F4b).

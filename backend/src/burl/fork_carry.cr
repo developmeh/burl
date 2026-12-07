@@ -2,6 +2,8 @@ require "./decor_drain"
 require "./file_settings"
 require "./write_transaction"
 require "./import"
+# `Fresh::IDENTITY_TABLES` names the tables `.copy_identity` copies whole.
+require "./fork_fresh"
 
 # Two of `Fork`'s copy steps, the rows a fork carries beside its notes:
 # home's identity rows and the file's decoration. Here because `fork.cr`
@@ -55,17 +57,26 @@ module Burl
       attributed = home.db.query_all(
         "SELECT DISTINCT write_id FROM line_attributions WHERE line_stable_id IN (SELECT value FROM json_each(?))",
         lines, as: String).to_json
-      chosen = {
-        "identity_keys"      => {"1", [] of DB::Any},
-        "alias_certificates" => {"1", [] of DB::Any},
-        "cross_signatures"   => {"1", [] of DB::Any},
-        "key_revocations"    => {"1", [] of DB::Any},
-        "line_attributions"  => {"line_stable_id IN (SELECT value FROM json_each(?))", [lines.as(DB::Any)]},
-        "attribution_writes" => {"write_id IN (SELECT value FROM json_each(?))", [attributed.as(DB::Any)]},
-      }
+      # The tables copied whole are `Fresh::IDENTITY_TABLES`, so a fresh
+      # fork's digest covers exactly what this copies, and the filtered
+      # ones are filtered the same way there (`Fresh.identity`).
+      chosen = Fresh::IDENTITY_TABLES.to_h { |table| {table, {"1", [] of DB::Any}} }
+      chosen["line_attributions"] = {"line_stable_id IN (SELECT value FROM json_each(?))", [lines.as(DB::Any)]}
+      chosen["attribution_writes"] = {"write_id IN (SELECT value FROM json_each(?))", [attributed.as(DB::Any)]}
+      # Who wrote each guidance text, only for the notes this fork holds:
+      # a subtree fork is not sent the rest, so it is not told who signed
+      # them (GUIDE-SIGN). Its own "Linked from home" folder is new and has
+      # no rows at home.
+      notes = Notes.all_stable_ids(fork.db).to_json
+      chosen["guidance_writes"] = {"note_stable_id IN (SELECT value FROM json_each(?))", [notes.as(DB::Any)]}
+      # Who wrote each shader source the fork is given, so a signed sticker
+      # draws there without asking (SHADER-TRUST). `#copy_decoration` copies
+      # every shader home holds, so this picks home's rows for home's
+      # shaders; it runs first, so it cannot ask the fork.
+      chosen["shader_writes"] = {ShaderWrites::HELD, ShaderWrites.held_args(home.db)}
       rows = Import::IdentityRows.new
       chosen.each do |table, (where, args)|
-        columns = home.db.query_all("SELECT name FROM pragma_table_info(?) ORDER BY cid", table, as: String)
+        columns = Migrate.carried_columns(home.db, table)
         found = [] of Array(DB::Any)
         # In the order the rows arrived here, so the fork's reader can tell
         # which arrived last (`Attribution.line_author`). A `WHERE` on the

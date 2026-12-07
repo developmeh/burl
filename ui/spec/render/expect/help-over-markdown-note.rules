@@ -47,7 +47,7 @@ format markdown
 body_lines 18
 body_drawn A nested note\n\nDepth 2, with a\nbold claim, an italic\naside, and some\ninline code. It also\npoints at [[Getting\nstarted]], which is\nwhat gives D7 a\nlink to draw, to list\nand to follow.\n\n- first item\n- second item\n- a nested one\n\ncrystal\nputs "hello"
 selected 3
-footer_file scenario.burl - 474.1 KB - 6 notes
+footer_file scenario.burl - 498.1 KB - 6 notes
 
 # The panel's border as a region (#250, ADR-0024 §10 D2): the ring
 # `#draw_thin_outline` draws, as its four 1px edges in the order it

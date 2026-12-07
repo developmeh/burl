@@ -944,6 +944,11 @@ class Manifest
   # The warning line drawn under the row, "" when none was (review 2045
   # item 2 A: Enable is offered only with it on screen).
   getter settings_shader_warning : String
+  # The offer strip's sentence, "" when the strip is down, and each
+  # shader's answer as `name:why` in the file's order (SHADER-TRUST, plan
+  # 411, REVIEW 2247).
+  getter shader_offer_message : String
+  getter shader_states : String
   # The Tracing panel's three settings, the exporter's state, and -- in
   # `Mode::Tracing` only -- the sentence it drew and which field has the
   # keyboard (#563 S6b, ADR-0044 §7).
@@ -1479,6 +1484,9 @@ class Manifest
     @settings_shader_message = settings_row.try(&.["message"].as_s) || ""
     @settings_shader_button = settings_row.try(&.["button"]?).try(&.["label"].as_s) || "none"
     @settings_shader_warning = settings_row.try(&.["warning"]?).try(&.as_s) || ""
+    shaders_obj = j["shaders"]?
+    @shader_offer_message = shaders_obj.try(&.["offer_message"]?).try(&.as_s) || ""
+    @shader_states = (shaders_obj.try(&.["states"]?).try(&.as_h) || {} of String => JSON::Any).map { |k, v| "#{k}:#{v.as_s}" }.join(" ")
     @settings_menu = (j["settings_menu"]?.try(&.as_a) || [] of JSON::Any).map do |e|
       "#{e["label"].as_s}=#{e["action"].as_s}"
     end
@@ -5635,6 +5643,23 @@ class Rules
         warn_got = "none" if warn_got.empty?
         check "expected settings shader warning #{warn_want.inspect}, got #{warn_got.inspect}" do
           warn_got == warn_want
+        end
+      when "shader_offer"
+        # `shader_offer <sentence>` or `none`: the gold strip's words as
+        # drawn, and none when the strip is down (SHADER-TRUST, REVIEW
+        # 2247 items 2 and 4).
+        offer_want = line.split(' ', 2)[1]? || "none"
+        offer_got = @manifest.shader_offer_message
+        offer_got = "none" if offer_got.empty?
+        check "expected shader offer #{offer_want.inspect}, got #{offer_got.inspect}" do
+          offer_got == offer_want
+        end
+      when "shader_states"
+        # `shader_states <name:why> ...`, every shader's answer in the
+        # file's order: off, stopped, signed, allowed or waiting.
+        states_want = line.split(' ', 2)[1]? || ""
+        check "expected shader states #{states_want.inspect}, got #{@manifest.shader_states.inspect}" do
+          @manifest.shader_states == states_want
         end
       when "settings_menu"
         # The settings panel's popup strip, comma-separated and in drawn

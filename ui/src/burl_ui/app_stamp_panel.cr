@@ -119,12 +119,10 @@ module Burl
       # `for edges`, is not offered as a sticker. Asked before
       # `#icon_shader`, so an edge shader is not compiled to be left out.
       private def stamp_choices : Array(StampPanel::Choice)
-        names = if shader_icons_enabled?
-                  @shader_sources.select { |_, source| ShaderPragmas.offered?(source, ShaderPragmas::STICKERS) }
-                    .keys.select { |name| icon_shader(name) }
-                else
-                  [] of String
-                end
+        # Per shader since SHADER-TRUST: `#icon_shader` answers nil for one
+        # that may not draw, so only those that may are listed.
+        names = @shader_sources.select { |_, source| ShaderPragmas.offered?(source, ShaderPragmas::STICKERS) }
+          .keys.select { |name| icon_shader(name) }
         own = StickerShaders::ALL.keys.select { |name| names.includes?(name) }
         files = (own + (names - own).sort!).map { |name| stamp_choice(name, false) }
         starters = StickerShaders::ALL.compact_map { |name, source| sticker_starter_choice(name, source) }
@@ -142,7 +140,7 @@ module Burl
       private def sticker_starter_choice(name : String, source : String) : StampPanel::Choice?
         held = @shader_sources[name]?
         return stamp_choice(name, true) unless held
-        return nil if shader_icons_enabled?
+        return nil if shader_enabled?(name)
         held == source ? stamp_choice(name, true, in_file: true) : stamp_choice(name, false, still: true)
       end
 
@@ -507,8 +505,11 @@ module Burl
       # The `stamp-stickers` step: burl's four stickers into this file's
       # `shaders` table, as `edge-shader:` does for the drift edge. Run before
       # `shader-feature-on`, which adopts what the table holds.
+      #
+      # Written as nobody: a scenario's file stands for one received, so
+      # nothing signs it (SHADER-TRUST; `shader-signed:` signs one).
       def install_stickers_for_scenario! : Nil
-        shaders = Burl::Shaders.new(@db.db)
+        shaders = Burl::Shaders.new(@db.db, nil)
         StickerShaders::ALL.each { |name, source| shaders.create(name, source) unless shaders.find(name) }
       end
 
@@ -519,7 +520,7 @@ module Burl
       # the table.
       def install_edited_sticker_for_scenario!(name : String) : Nil
         source = StickerShaders::ALL[name]? || raise ArgumentError.new("stamp-sticker-edited: no sticker #{name}")
-        Burl::Shaders.new(@db.db).create(name, "#{source}\n// edited in this file\n")
+        Burl::Shaders.new(@db.db, nil).create(name, "#{source}\n// edited in this file\n")
       end
 
       # The `stamp-*` scenario steps, which drive the panel and the drags by

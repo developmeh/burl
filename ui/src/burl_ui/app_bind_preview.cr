@@ -56,7 +56,7 @@ module Burl
       # past the trust test.
       def bind_preview_shader : String?
         return unless @mode == Mode::DecorateBind && ShaderFeature.on?
-        return unless shader_icons_enabled?
+        # `#icon_shader` answers nil for a shader that may not draw.
         region = @decorate_picked || return
         return unless EdgeBand.edge?(region)
         name = bind_selected_shader || return
@@ -87,7 +87,6 @@ module Burl
         return unless EdgeBand.edge?(region)
         name = bind_selected_shader || return
         return unless EdgeBand.binding_for(@edge_bindings.merge({picked => name}), region) == name
-        return unless shader_icons_enabled?
         icon_shader(name) ? name : nil
       end
 

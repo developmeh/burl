@@ -196,7 +196,14 @@ describe Burl::Database do
           # 118 -> 120 with v39 (ADR-0067): `note_log`, a rowid table and so
           # no autoindex, and `note_log_note_idx`. Measured with sqlite3 on
           # schema.sql at F1 and here.
-          objects.should eq(120)
+          # 120 -> 124 with v40 (plan 411, REVIEW 2187): `trust_records` and
+          # `guidance_writes`, each with the autoindex its text primary
+          # key makes. `line_attributions` trades its primary key's autoindex
+          # for its UNIQUE's, so it adds none. Measured by the desk's
+          # burl-backend-spec on lane-trust 892149bea.
+          # 124 -> 126 with v41 (plan 411, REVIEW 2247): `shader_writes` and
+          # the autoindex its primary key makes.
+          objects.should eq(126)
         ensure
           db.close
         end
@@ -312,7 +319,11 @@ describe Burl::Database do
           DB.open("sqlite3://#{created}?mode=ro") do |db|
             db.scalar("SELECT count(*) FROM sqlite_schema WHERE sql LIKE '%--%'").as(Int64).should eq(0)
           end
-          # The commented source is 119 pages at v39 with `note_log` and its
+          # The commented source is 125 pages at v41, with `shader_writes` and
+          # its autoindex (plan 411, REVIEW 2247). It was 123 at v40, with v40's two trust
+          # tables and their autoindexes (plan 411, measured by the desk's
+          # burl-backend-spec on lane-trust 892149bea: 503808 bytes).
+          # It was 119 at v39 with `note_log` and its
           # index (ADR-0067; 117 and 111 before them, measured with sqlite3
           # and `burl-backend create` at F1 and here). It was 117 with
           # `notes_deleted_idx` (measured by this example's first run), 116, and the
@@ -320,7 +331,7 @@ describe Burl::Database do
           # `edge_copies`, plan 247 slices B and C; 112 and 106 before them;
           # what `.create` adds beyond the script is the same either way, so
           # the difference is the stripped comments and nothing else.
-          sqlite_image_bytes(commented).should eq(119_i64 * 4096)
+          sqlite_image_bytes(commented).should eq(125_i64 * 4096)
           (sqlite_image_bytes(commented) - sqlite_image_bytes(created)).should eq(6_i64 * 4096)
         end
       end

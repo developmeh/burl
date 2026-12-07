@@ -2,6 +2,45 @@
 
 ## Status
 
+**Amended -- 2026-12-06 (Paul, REVIEW 2247): a signature from a key this
+machine chose to trust is a second way in, and trust is per shader.**
+Section 5 argued that "a file that certifies itself is not a trust
+decision", and that still holds. A signature from a key *this machine*
+chose to trust is not a file vouching for itself: the decision was made
+here, in the Identity dialog, about a person, and the file only carries
+proof of who wrote the code. So a shader whose exact source is signed
+("burl shader v1", over the source's hash, in the `shader_writes` table,
+notebook format 41) by this machine, a machine linked with it, or a
+person trusted at *trusted* draws without the strip (slice SHADER-TRUST,
+plan 411). A person at *verified* is named and does not count, an agent
+alias never counts, and an ended key never counts. Paul's answers:
+
+- **Per shader (item 1 A).** Each shader is decided alone. A shader signed
+  by someone you trust draws, and the strip asks only about the others;
+  Enable allows each waiting source by its own hash, so a later edit by
+  someone else stops only the shader it changed. The whole-set digest is
+  still written, so an older burl reads the same answer, and a digest
+  trusted before this change still counts.
+- **The strip names the writer (item 2 A)** when a signature checks out
+  against a key the file holds, and names no one otherwise.
+- **Turn off beats trust (item 3 A).** Settings' Turn off stops a file's
+  shaders whoever signed them, with a per-file mark in this machine's
+  config directory, never the file; Enable is the way back.
+- **A first-draw mark (item 4 A).** Skipping the question is what makes a
+  repeated freeze possible, so before a source draws for the first time
+  on this machine burl writes a mark, and clears it once the frame is
+  done. A mark left at the next start means burl died drawing that
+  shader: it stays off, and the strip says which one. It cannot catch a
+  shader that hangs only after it has drawn once.
+- **Agents ask (item 5 A).** An agent's shader always asks, whatever its
+  "its guidance counts" tick says.
+
+Everything else in section 5 stands: opening a file never grants
+anything, and what this person decided lives in the config directory,
+not the file. **The risk this accepts:** a person you trust at *trusted*
+can now put GPU code on your screen without a question, once per source;
+the first-draw mark bounds a broken one to one crash.
+
 **Amended -- 2026-12-01 (Paul): Settings' shader row can turn a file's
 shaders on.** Paul, 2026-12-01: *"be able to turn shaders on in the
 setting and that counts as accepted"* (review 2045, item 2 A). Until now
@@ -446,6 +485,10 @@ offers Enable, with a shortened form of the strip's warning on the line
 under it, in every state where the strip could offer it (see the
 amendment at the top of Status). Both doors grant the same trust, per
 file and keyed on the digest.
+
+Since 2026-12-06 there is a third way in, a signature from a key this
+machine trusts, and trust is per shader; see the 2026-12-06 amendment at
+the top of Status.
 
 ### 6. What syncs, when sync exists — a shader is a shared resource, not part of a note
 

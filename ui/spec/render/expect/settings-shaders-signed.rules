@@ -1,0 +1,5 @@
+# SHADER-TRUST item 3 A, row 2: every shader signed by dana-mbp, whom this machine trusts: enabled, who signed them, and Turn off.
+mode Settings
+settings_shaders 4 shaders, enabled
+settings_shader_button Turn off
+settings_shader_warning dana-mbp signed them. You trust dana-mbp.

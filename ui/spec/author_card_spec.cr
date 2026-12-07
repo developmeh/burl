@@ -34,9 +34,31 @@ describe Burl::UI::AuthorCard do
     card(signed).should eq({Burl::UI::AuthorCard::Tone::Green, ["you . lenovo"]})
   end
 
-  it "keeps another machine's signed write amber, since nothing here trusts its key yet" do
+  it "keeps another machine's signed write amber when nothing here trusts its key" do
     signed = Burl::Attribution::LineAuthor.new(Burl::Attribution::Kind::OtherHost, "pauls-mbp", "pauls-mbp", true, nil, "2026-11-06T10:00:00.000Z")
     card(signed).should eq({Burl::UI::AuthorCard::Tone::Amber, ["pauls-mbp ?"]})
+  end
+
+  # REVIEW 2187, trust-t1 marks 4 and 5: a trusted or verified person's
+  # writes show as theirs, in green, under the name you gave their key.
+  it "reads a trusted person's signed write in green, under the name you gave their key" do
+    trusted = Burl::Attribution::LineAuthor.new(Burl::Attribution::Kind::OtherHost, "dana-laptop", "dana-laptop", true, nil,
+      "2026-11-06T10:00:00.000Z", root_name: "dana-mbp", root_fingerprint: "SHA256:Rk2vAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAp0Q", trust: "trusted")
+    c = Burl::UI::AuthorCard.card(trusted)
+    {c.tone, c.detail_tone, c.lines}.should eq({Burl::UI::AuthorCard::Tone::Green, Burl::UI::AuthorCard::Tone::Grey,
+                                                ["dana-mbp", "a person you trust", "SHA256:Rk2v...p0Q"]})
+    Burl::UI::AuthorCard.card(trusted.copy_with(trust: "verified")).lines[1].should eq("a person you verified")
+    # Unsigned, the level proves nothing: the reader never sets one, and the
+    # card does not believe one.
+    card(trusted.copy_with(signed: false)).should eq({Burl::UI::AuthorCard::Tone::Amber, ["dana-laptop ?"]})
+  end
+
+  it "reads a proven alias of a person you trust in green, saying how far" do
+    trusted = alias_author(true, false, root_name: "dana-mbp").copy_with(trust: "trusted")
+    Burl::UI::AuthorCard.card(trusted).tone.should eq(Burl::UI::AuthorCard::Tone::Green)
+    Burl::UI::AuthorCard.card(trusted).lines[1].should eq("agent alias, certified by dana-mbp; you trust dana-mbp")
+    Burl::UI::AuthorCard.card(trusted.copy_with(trust: "verified")).lines[1].should eq(
+      "agent alias, certified by dana-mbp; you verified dana-mbp")
   end
 
   it "reads an agent's name in amber with a ?" do
