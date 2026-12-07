@@ -1192,6 +1192,42 @@
           { tail -n 1 real.log; echo "control, a mac-dist with no refusals: $(tail -n 1 control.log)"; } > $out
         '';
 
+        # `just release`'s models gate (release-models.sh), tested on
+        # throwaway repositories by release-models-selftest.sh. Each
+        # mutant removes one refusal in a copy, and the selftest must go
+        # red on the example that names it; a selftest that stays green
+        # over a removed refusal is not testing it.
+        burl-release-models-selftest = pkgs.runCommand "burl-release-models-selftest" {
+          nativeBuildInputs = [ pkgs.git ];
+        } ''
+          set -euo pipefail
+          export HOME=$TMPDIR
+
+          BURL_RELEASE_MODELS_SCRIPT=${./release-models.sh} bash ${./release-models-selftest.sh} > real.log 2>&1 \
+            || { cat real.log; echo "FAIL: the selftest is red against the real release-models.sh"; exit 1; }
+          cat real.log
+
+          mutant() { # mutant NAME SED EXAMPLE
+            sed "$2" ${./release-models.sh} > m-$1.sh
+            if cmp -s ${./release-models.sh} m-$1.sh; then
+              echo "FAIL: mutant $1 changed nothing; its sed no longer matches the script"; exit 1
+            fi
+            rc=0
+            BURL_RELEASE_MODELS_SCRIPT=$PWD/m-$1.sh bash ${./release-models-selftest.sh} > m-$1.log 2>&1 || rc=$?
+            if [ "$rc" -eq 0 ] || ! grep -qxF "FAIL  $3" m-$1.log; then
+              cat m-$1.log
+              echo "FAIL: mutant $1 survived: the example '$3' did not go red"; exit 1
+            fi
+            echo "mutant $1: killed by '$3'"
+          }
+          mutant since   's/then=\$(git -C "\$repo" show/then=$(: git -C "$repo" show/' "the tag's own Sonnet row is left out"
+          mutant table   's/grep -qF "| \$m |" "\$repo\/CONTRIBUTING.md" ||/true ||/'    "a model missing from CONTRIBUTING's table: refuses"
+          mutant compare 's/if \[ "\$want" != "\$have" \]; then/if false; then/'        "notes with a wrong count: refuses"
+          mutant empty   's/if \[ -z "\$rows" \]; then/if false; then/'                 "no ledger rows since the tag: refuses"
+
+          echo "release-models: every example passed, and 4 of 4 mutants were killed" > $out
+        '';
+
         # `just release`'s darwin push (cache-darwin.sh), tested with no Mac, no network and no cachix: the
         # script is copied with its nix, cachix and curl renamed, and stubs exist under the new names only
         # (cache-darwin-selftest.sh says why). Four mutants of the script, each of which the selftest must catch

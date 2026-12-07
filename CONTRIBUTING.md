@@ -61,6 +61,11 @@ notebook, `burl.burl`. It is gitignored, so a clone does not contain it,
 and its plans are the maintainers' worklist rather than something to
 claim from outside.
 
+Bugs and requests can be opened as issues on GitHub, at
+<https://github.com/developmeh/burl/issues>, as well as sent to the
+mailing list. The maintainer reads each issue and picks which ones become
+work; the work itself is planned in the notebook, not on the issue.
+
 The sr.ht tracker holds the tickets filed before work moved into the
 notebook. No new tickets are filed there; the open ones stay, and they
 remain the place to read what is known to be wrong:
@@ -518,11 +523,21 @@ release <version> <notes-file>`, which refuses on a dirty tree and
 verifies that the tag message survived git's `#`-stripping. Pushing the
 tag is the maintainer's call.
 
-Before cutting a release, check that
-[Models that built burl](#models-that-built-burl) lists every model
-the sessions since the previous release ran on, and add a row for any
-that is missing. Commits no longer name their model, so nothing else in
-the repository records it.
+The release notes carry a block that names the models that built the
+release, one line per model with the number of changes it wrote:
+
+    MODELS THAT BUILT THIS RELEASE
+
+    - Claude Opus 5.5 -- 14 changes
+
+`just release-models` prints the block, ready to paste into the notes.
+Its lines come from the rows added to
+[`docs/release/models.tsv`](docs/release/models.tsv) since the previous
+tag. `just release` refuses to tag in three cases: the notes' block is
+missing or differs from what `just release-models` prints; the file
+gained no rows since the previous tag; or the file names a model that
+[Models that built burl](#models-that-built-burl) has no row for. A row
+whose model is `none`, for a change no model wrote, needs no table row.
 
 `just release` also refuses to tag a tree that no mutation run was
 recorded against. It passes when [`mutation/survivors.tsv`](mutation/survivors.tsv)
@@ -788,11 +803,15 @@ any other patch.
 - **Claims are things that were run.** "The check passes" in a commit
   message means the check was run on that commit and its exit code
   read. A model's statement that it would pass is not a result.
-- **Please say which tool wrote it, in the email.** Name the assistant
-  and the model in the patch email, under the `---` line, or in the
-  cover letter of a series. Leave attribution trailers such as
-  `Co-Authored-By:` out of the commit message. A patch that names no
-  tool is still reviewed.
+- **Answer the template's questions.** Two templates ask the same three
+  questions: which models and tools wrote the change, what the AI did
+  and what you did, and how you verified it. An emailed patch uses
+  [`docs/patch-cover-letter.txt`](docs/patch-cover-letter.txt). A GitHub
+  pull request opens with the questions already in its description.
+  "None" is a fine answer to the first two. Leave attribution trailers
+  such as `Co-Authored-By:` out of the commit message. A patch that
+  leaves the questions unanswered is still reviewed, and the review will
+  ask them.
 - **An agent may send the patch, when the email names its person.** If
   an agent mails the patch to the list, the email says who answers for
   it, by name and address. Review questions go to that person.
@@ -816,20 +835,22 @@ and the dates of the first and last of them.
 
 Until 2026-12-07, each commit named its model in a `Co-Authored-By:`
 trailer, and the counts are those trailers, counted on that day across
-every branch. Dates are author dates. A commit that named two models
-counts in both rows, which 28 commits did, so the rows add up to more
-than the 4,550 commits that named a model. Of all 5,285 commits, 735
+every branch. Dates are author dates. 28 commits named two models
+and count in both rows, so the rows add up to more than the 4,550
+commits that named a model. Of all 5,285 commits, 735
 named none: 361 merges and 374 commits that left the trailer out. So the
 counts are a floor. A model that only reviewed a change, measured it or
 ran a check made no commit, and it has a row only if it also wrote one.
 
-Commits no longer name their model, so new work is counted nowhere and
-the counts and Last dates stay as they were on 2026-12-07. A model the
-table does not list gets a row when it is first used: the date goes in
-First, and Commits and Last read "--". The maintainer adds that row in
-the same change, including for an outside patch, whose email names the
-model. Before a release, the maintainer checks the table against the
-models the sessions since the last release ran on; see
+Commits no longer name their model, so the counts and Last dates above
+stay as they were on 2026-12-07. Each change merged since then adds a row
+to [`docs/release/models.tsv`](docs/release/models.tsv) for every model
+that wrote it, with the change's name and the merge date; an outside
+change's rows come from its cover letter or pull request. When a model this
+table does not list is first used, the maintainer adds its row, with that
+date in First and "--" in Commits and Last; a contributor only names the
+model in the template. `just release` refuses to tag
+while that file names a model this table lacks; see
 [Releases, versions and MCP servers](#releases-versions-and-mcp-servers).
 
 ## Sending a patch
@@ -857,6 +878,15 @@ provider. Then a change is:
 That sends every commit on `my-fix` that `master` lacks, one email each.
 The subject reads `[PATCH burl] <your commit subject>`, and the prefix is
 how the list recognizes a patch.
+
+**Say which models wrote it.** Each patch, or each series, answers the
+questions in [`docs/patch-cover-letter.txt`](docs/patch-cover-letter.txt)
+once. For a series, `git send-email --cover-letter --annotate master`
+opens a cover letter in your editor: write the series' subject on its
+`*** SUBJECT HERE ***` line, and replace `*** BLURB HERE ***` with the
+file's text and your answers. For a single patch, `--annotate` alone
+opens the email; write the answers under the `---` line, where they stay
+out of the commit message.
 
 **What happens next.** The patch appears in the
 [list's archive](https://lists.sr.ht/~ninjapanzer/burl-devel), as a
@@ -888,11 +918,18 @@ Notes on form:
 - Expect review as replies on the list. This is a small project;
   response times are human-scale.
 
+**Pull requests on GitHub.** Email is the main way in, and pull requests
+to [developmeh/burl](https://github.com/developmeh/burl) are accepted
+too. GitHub fills a new pull request with a template that asks the same
+questions as the cover letter. sr.ht stays the code's home and keeps the
+releases, so an accepted pull request is merged there.
+
 **Reporting a bug.** Send a plain-text email to
-`~ninjapanzer/burl-devel@lists.sr.ht`. Say what you did, what you
+`~ninjapanzer/burl-devel@lists.sr.ht`, or open an issue at
+<https://github.com/developmeh/burl/issues>. Say what you did, what you
 expected, what happened, and the output of `burl-ui --version`. New bugs go
-to the list and not to the tracker: the maintainers track work in a
-notebook of their own, and they record a confirmed bug there.
+to the list or to GitHub, not to the sr.ht tracker: the maintainers
+track work in a notebook of their own, and record a confirmed bug in it.
 
 **Tickets and trailers.** The
 [tracker](https://todo.sr.ht/~ninjapanzer/burl) holds only the tickets

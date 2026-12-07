@@ -1,0 +1,5 @@
+merged	unit	model
+# One row per model that wrote a merged unit, added in the merge itself; model is `none` for a unit no model wrote.
+# The rows added since the previous v* tag are that release's models (nix/dist/release-models.sh, `just release-models`).
+2026-12-07	AI-CREDIT	Claude Opus 5.5
+2026-12-07	MRMODELS	Claude Opus 5.5

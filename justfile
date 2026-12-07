@@ -1952,6 +1952,11 @@ release version notes:
       echo "    Mutation: unmeasured -- #532 run follows on <box> against <full sha>" >&2
       exit 1
     fi
+    # The notes name the models that built this release, read from
+    # docs/release/models.tsv: the rows added since the previous tag.
+    # Commits no longer name their model, so the ledger is the only
+    # source; nix/dist/release-models.sh says what it refuses.
+    bash nix/dist/release-models.sh check "$notes" . || { echo "Not tagged." >&2; exit 1; }
     if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
       echo "$tag already exists. Moving a published tag is a forced push; delete it deliberately if that is what you mean." >&2
       exit 1
@@ -2049,6 +2054,14 @@ release version notes:
     echo "told before a long build. If the builder is down, on the Mac at the tag instead (arm64 only: this makes no Intel zip):"
     echo "  git fetch --tags && git checkout $tag && nix run .#package-macos-app"
     echo "  hut git artifact upload -r ~ninjapanzer/burl --rev $tag burl-{{ version }}-macos-arm64.zip burl-{{ version }}-macos-arm64.zip.sha256"
+
+
+# `just release-models` prints the MODELS THAT BUILT THIS RELEASE block that
+# `just release` requires in the notes: one line per model in the rows
+# docs/release/models.tsv gained since the previous v* tag.
+# Print the models section the next release's notes must carry.
+release-models:
+    bash nix/dist/release-models.sh print .
 
 # `just mac-dist all v1.79.0` builds both zips of a release, arm64 then x86_64, and
 # prints ONE upload line naming all four files, or none if either fails. `just
