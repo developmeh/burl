@@ -1,4 +1,4 @@
-# 15. Activity diagrams (new syntax): a straight line of actions, if, loops, switch and fork
+# 15. Activity diagrams (new syntax): a straight line of actions, if, loops, switch, fork, an action's stereogroup, the condition skinparams, partition and notes
 
 Source: PlantUML `1.2026.10 / a00eddaf`, the picture oracle `picture-oracle.pin` names, run in file mode with `-tsvg` under the nix oracle's wrapper, offline (`unshare -rn`), through `~/.claude/burl-heavyslot.sh`. The Java is read at `a00eddaf` of plantuml/plantuml. Measured 2026-12-05 by burl-puml for plan 2220's first slice, N1+N2, against master `6f9e72f30`. The corpus and census are plan 2220's `activityplan-census-2026-12-05.tar.gz` (plantuml.burl note 34).
 
@@ -13,6 +13,11 @@ Source: PlantUML `1.2026.10 / a00eddaf`, the picture oracle `picture-oracle.pin`
 - `switch` … `case` … `endswitch` (plan 2220 N4, added 2026-12-06).
 - the deprecated colour prefix `#c:` before an action, `if`, `elseif`, `while`, `repeat` or `switch`, read and drawn as 1.2026.10 does: uncoloured, under a warning banner (plan 2220 N5, added 2026-12-06).
 - `fork` … `fork again` … `end fork` or `end merge`, with an `{label}` on `end fork` (plan 2220 N6, added 2026-12-06).
+- an action's stereogroup: `:X; <<#c>>`, `<<FontColor:c;BackGroundColor:c;>>` and the box styles `<<input>>`, `<<output>>`, `<<procedure>>`, `<<load>>`, `<<save>>`, `<<continuous>>` and `<<task>>` (plan 2220 N7, added 2026-12-06).
+- `skinparam conditionStyle` and `skinparam ConditionEndStyle` (plan 2220 N8, added 2026-12-06).
+- `partition` … `}` (plan 2220 N9, added 2026-12-06).
+- a note on an action or on a repeat's `backward` action (plan 2220 N10a, added 2026-12-06).
+- block creole in a note (separators and bullets) and a note before a partition's first instruction (plan 2220 N10b, added 2026-12-06).
 
 Everything else an activity diagram may hold is refused by name (S9); plan 2220 slices it. The old syntax (`(*) -->`) is plan 2220's slice O.
 
@@ -25,7 +30,7 @@ G1  activity = a block whose first line the sequence parse refuses is
                refused at its dispatch's catch-all and is new-syntax
                activity (a line G2 reads, or one S9 names), with no
                participant and no message before that line ;
-G2  line     = [ PREFIX ] ":" TEXT ";"     (one line, or ":" … ";" over several)
+G2  line     = [ PREFIX ] ":" TEXT ";" [ GROUP ]     (one line, or ":" … ";" over several)
              | ( "-" | "*" ) " " TEXT      (an action, the list forms)
              | "start" | "stop" | "end"
              | "link" " " COLOUR
@@ -39,8 +44,12 @@ G2  line     = [ PREFIX ] ":" TEXT ";"     (one line, or ":" … ";" over severa
              | [ PREFIX ":" ] "while" "(" COND ")" …   (S11)
              | [ PREFIX ":" ] "repeat" [ ":" TEXT ";" ] (S12)
              | "fork" [ ";" ] | "fork" "again" [ ";" ]
-             | ( "end" "fork" | "fork" "end" | "end" "merge" ) [ "{" TEXT "}" ] [ ";" ]   (S15) ;
+             | ( "end" "fork" | "fork" "end" | "end" "merge" ) [ "{" TEXT "}" ] [ ";" ]   (S15)
+             | "skinparam" ( "conditionStyle" | "ConditionEndStyle" ) VALUE   (S17; any other skinparam is S9's)
+             | "partition" [ COLOUR ] NAME [ COLOUR ] [ STEREO ] [ "{" ] | "}"   (S18)
+             | [ "floating" ] "note" [ "left" | "right" ] ( ":" TEXT | NEWLINE TEXT… NEWLINE "end" "note" )   (S19) ;
 PREFIX       = "#" WORD [ "-" | "\\" | "|" | "/" ] WORD   (`ColorParser.COLOR_REGEXP`: two word characters at least)
+GROUP        = "<<" ( "#" COLOUR | PROPS | STYLE ) ">>"   (S16; `Stereogroup`)
 ```
 
 **G1. The hand-off.** The jar tries factories in the order sequence, class, legacy activity, description, state, then the new activity factory, and the first that accepts every line wins (`PSystemBuilder.java:131-136 @ a00eddaf`). So the new syntax is tried last. A source is handed over when the first line the shard's sequence parser refuses was refused at its catch-all and is new-syntax activity (a line G2 reads, or one S9 names: `while (`, `fork`, `|lane|`, `#colour:` and the like), unless a participant or a message comes before that line. It is the first refused line, not any: a class body's `- private` member has the list form's shape, and a class diagram's first refusal is its `class` or `hide` line (the control, 2026-12-05: class-diagram-27 and the jar's HideShow004_Test, which an earlier rule took). A sequence diagram with one stray activity line therefore stays a sequence diagram and is refused by name: Paul's quirk 2 ruling of 2026-10-12 (CONFORMANCE.md, *Refused permanently*), as the class port does.
@@ -183,6 +192,74 @@ Measured on 1.2026.10 on the 8 sources of the 144 that fork alone kept from draw
 - An arrow label (`->label;`) first in a branch, or last before `fork again` or `end fork`, is not measured and is refused by name.
 - `fork again` outside a fork, `end fork` with no fork, and a fork with no `end` are refused by name, as S9 names them.
 
+## An action's stereogroup (plan 2220 N7)
+
+Measured on 1.2026.10 on the 5 sources of the 144 the stereogroup alone kept from drawing (web-beta-13, web-beta-60, the jar's stereotype_color_before_switch, deprecated_color_ignored and stereogroup inline-semicolon-property-list), and read at a00eddaf.
+
+**S16. `:X; <<...>>`** (`Stereogroup`, `BoxStyle`, `FtileBox`).
+- `<<#c>>` fills the box with `c`. Nothing else changes.
+- `<<FontColor:f;BackGroundColor:b;>>`, a property list, fills the box with `b` and draws its text in `f`. The border turns `#000` (the inline style's own LineColor), not the default `#181818`.
+- A box style changes the box's outline, not its text. The text stays 10 in from the shape's left and top, and the shape is the text + 20 wide and + 20 tall:
+  - `input`: a polygon notched on the right, `(0,0) (w+10,0) (w,h/2) (w+10,h) (0,h)`;
+  - `output`: a polygon pointed on the right, `(0,0) (w,0) (w+10,h/2) (w,h) (0,h)`;
+  - `procedure`: a square-cornered rect with a vertical line 5 in from each side;
+  - `load`: `(0,0) (w-10,0) (w,h) (10,h)`;
+  - `save`: `(10,0) (w,0) (w-10,h) (0,h)`;
+  - `continuous`: an open path, `M5,0 L0,h/2 L5,h M w-5,0 L w,h/2 L w-5,h`;
+  - `task`: a square-cornered rect.
+- `input` and `output` widen the tile by 10 (`shield`), to the right only. The way in and out stays at the middle of the shape without it.
+- Every other stereogroup on an action (`##c`, `###c`, any other key, two stereogroups, a style not listed) is refused by name. The refusal that said "an SDL shape" for every action ending in `>` now says "an action ending in an SDL mark" (`|`, `<`, `>`, `/`, `]` or `}`), and a stereogroup is read before it is checked, so `:X; <<#c>>` is not one. Only a one-line action is checked: a longer one runs to its `;` whatever its lines end in (`CommandActivityLong3`), so `{{` … `}}` and `<font:…>` inside one are refused for what they are.
+
+## conditionStyle and ConditionEndStyle (plan 2220 N8)
+
+Measured on 1.2026.10 on the 8 sources of the 144 these two keys alone kept from drawing (web-beta-64, -66, -67, -68 for conditionStyle; -69 to -72 for ConditionEndStyle), and read at a00eddaf.
+
+**S17. `skinparam conditionStyle V` and `skinparam ConditionEndStyle V`** (`ConditionStyle.fromString`, `ConditionEndStyle.fromString`, `SkinParam.getConditionStyle`, `FtileRepeat.create`, `ConditionalBuilder.getShape2`, `FtileIfWithLinks`). The key is matched in any case; the last one written wins.
+- conditionStyle `inside`, or any value the jar does not know, is the default, INSIDE_HEXAGON: today's drawing. `InsideDiamond`, and `foo1` (which the jar maps to the same style by name), is INSIDE_DIAMOND. `diamond` is EMPTY_DIAMOND.
+- On a `repeat`'s condition:
+  - EMPTY_DIAMOND: the 24 by 24 diamond, with the condition east of it, in the arrow's font. Inside its 12 each side, the tile is at least as wide as the condition + 24 (`max(left + right, condition + 24) + 24`; web-beta-66's way back stands 1.11 further out for it). `is` and `not` labels are not drawn.
+  - INSIDE_DIAMOND: a four-point diamond, the condition's size + 24 each way (24 by 24 with none), with the condition centred in it, in the arrow's font, `is` east and `not` south.
+- A conditionStyle other than the default on a diagram that also has an `if`, a `while` or a `switch` is refused by name: the jar changes those too, and only the repeat is measured.
+- ConditionEndStyle `diamond`, or any value the jar does not know, is the default: today's drawing. `hline` puts, in place of an `if`'s end diamond, an empty tile 0 wide and 12 high. When both branches go on, each runs straight down, head and all, to the if's bottom, and a line with no head joins their x's there. When one ends, the other joins the way out as the default does.
+- Any other skinparam stays refused by name (S9).
+
+## partition (plan 2220 N9)
+
+Measured on 1.2026.10 on the 3 sources of the 144 partition alone kept from drawing (web-beta-50, -51 and the jar's warnings `partition_no_bracket`), and read at a00eddaf.
+
+**S18. `partition #c "N" <<s>> {` … `}`** (`CommandPartition3`, `FtileGroup`, `USymbolFrame.asBig`).
+- The name may be quoted, and the quotes are dropped. A colour may come before or after it, and fills the frame; with none the frame is not filled. A stereotype is read and draws nothing.
+- The body is drawn 10 in from each side, and wider by what it draws past its own width + 5 when it does (`getInnerDimension`, a LimitFinder pass). The frame is the body's width + 20, or the title + 20 if wider. Its height is the body's + `max(25, title + 20)` above + 20 below, and the body starts below that title band.
+- The frame is a square-cornered rect stroked `#000` at 1.5. The compression counts only 2 at each of its ends, across and down (`ignoreForCompressionOnX` and `OnY`).
+- The title is drawn at 14 in `#000`, 3 in and 1 down. A tab outlines it: from (title + 10, 0) down to the title's height + 3 less 10, a 10 corner in, and left to the frame's side. The tab is not counted across.
+- When the frame is at least 25 wider than the title, the title is drawn as `SpecialText`: neither the compression nor the page counts it. Otherwise it is counted as any text is.
+- Without `{`, the partition still opens. Its warning is `Missing '{': write 'partition [c] N [c] [<<s>>] {' and close it with '}'`, with each part as written, in the banner (S14).
+- `}` closes the innermost open partition. A `}` with none open, and a partition with no `}`, are refused by name, and so are `package`, `rectangle`, `card` and `group`, whose frames differ.
+
+## A note on an action (plan 2220 N10a)
+
+Measured on 1.2026.10 on web-beta-37 and -73, the 2 sources of the 144 a plain note alone kept from drawing, and read at a00eddaf.
+
+**S19. `note left|right: text`, and `note left|right` … `end note`** (`CommandNote3`, `CommandNoteLong3`, `InstructionList.addNote`, `InstructionRepeat.addNote`, `FtileWithNoteOpale`, `Opale`).
+- A note goes to the last instruction of the innermost open body; in a `repeat` with a `backward:`, to that backward action. A side not given is left.
+- Here only an action and a backward action take one. A note on anything else, a second note on the same action, and a note in an empty body (a partition's first line is its header) are refused by name.
+- The note is an Opale: its text, creole at 13 in `#000`, 6 in from the left, 15 from the right and 5 from top and bottom. It is filled `#FEFFDD` and stroked `#181818` at 0.5, with a 10 corner folded down at its top right.
+- It stands 20 from its tile, left or right, the two centred on each other's height. The tile is as wide as both + 20 and as tall as the taller. A link runs from the note's near side to the tile's side: the outline leaves the side 4 above its middle and returns 4 below. A `floating note` has none.
+- The outline is one path, with zero-radius arcs at the corners as the jar writes them, and the fold another.
+- Block creole in a note is S20's, and a note before a partition's first instruction S21's.
+
+## Block creole in a note, and a partition's note (plan 2220 N10b)
+
+Measured on 1.2026.10 on web-beta-36 and -38 and four probes (probe-n1: a bullet; -n2: a `""mono""` run; -n3: `----` and `====`; -n4: two bullets and a plain line), and read at a00eddaf.
+
+**S20. A note's block creole** (`CreoleHorizontalLine`, `UHorizontalLine`, `Bullet`, `SheetBlock2`'s stencil). It is the shared piece `Render::BlockCreole`, specced on its own, and used here by activity notes. Sequence notes still refuse it (backlog).
+- A line of `-` (four or more) is a separator row, 10 high, its line 5 down. A line of `=` is the same with a second line 2 below the first. The line runs the note's whole outline, from its left to its right (the stencil's `-marginX1` to its width less it). It adds 10 to the text's width at most, never more.
+- A line starting `* ` is a bullet row, as tall as a text row: a filled 5 by 5 circle in the text's colour, its centre 5.5 in from the text's left and 7.5 above the row's bottom, and the line's text 12 in.
+- Other lines are text rows, as S19's. A `""mono""` run is drawn 0.743 lower at 13, and does not make its row taller.
+- A line of `.` or `_`, a `**` bullet, a `#` numbered item and a table row are refused by name.
+
+**S21. A note before a partition's first instruction** (`InstructionGroup.addNote`, `FtileWithNotes`): it goes on the partition's whole body, not on an action. The note is an unlinked Opale, 10 clear on every side, left or right of the body. Both are centred on each other's height, the whole as wide as the body and its notes together.
+
 ## Refused
 
-**S9. Everything else, by name.** "… in an activity diagram": `break`, `split`, notes, partitions and groups, swimlanes, SDL shapes, `detach` and `kill`, connectors, `goto` and `label`, styled arrows, a colour prefix S14 does not read and a stereotype before an action's `:`, skinparams, `<style>`, sprites, a title, legend, header, footer or caption, any `!pragma` (`useVerticalIf` builds another layout), formulas and an embedded `{{ }}` diagram. Each waits for its slice of plan 2220. Text art, PNG and PDF are refused too: an activity diagram is drawn as SVG only.
+**S9. Everything else, by name.** "… in an activity diagram": `break`, `split`, a note S19 to S21 do not draw (a note on anything but an action or a partition's body), groups (`package`, `rectangle`, `card`, `group`), swimlanes, an action ending in an SDL mark (S16), `detach` and `kill`, connectors, `goto` and `label`, styled arrows, a colour prefix S14 does not read and a stereotype before an action's `:`, skinparams, `<style>`, sprites, a title, legend, header, footer or caption, any `!pragma` (`useVerticalIf` builds another layout), formulas and an embedded `{{ }}` diagram. Each waits for its slice of plan 2220. Text art, PNG and PDF are refused too: an activity diagram is drawn as SVG only.

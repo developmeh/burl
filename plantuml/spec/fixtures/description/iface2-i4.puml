@@ -1,0 +1,5 @@
+@startuml
+interface I2
+component C
+C ..> I2 : use
+@enduml

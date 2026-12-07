@@ -19,6 +19,9 @@ module PlantUML::Description
         raise Render::Refused.new("an empty line in a link's label", link.line_number) if l.empty?
         EntityImage.check_marks(l, PLACE, link.line_number)
         pieces = Render::Creole.pieces(l, style.arrow_size, PLACE, link.line_number, escape: EntityImage::ESCAPE)
+        # A plain link's line is not wrapped, as a plain component's is not:
+        # no wrapWidth is set, and the jar draws it as one text (12 S32, S41).
+        next @lines << pieces if link.plain
         @lines.concat(EntityImage.wrap(pieces, style.wrap_width, link.line_number, @m, PLACE))
       end
       @width = @lines.max_of { |ps| line_width(ps) } + 2 * MARGIN
@@ -49,6 +52,11 @@ module PlantUML::Description
     # length the path is pulled back by at its head.
     HEAD_LENGTH = 8.0
     HEAD_HALF   = 3.0
+    # A plain link's head (12 S33): its length, its half width, and how
+    # far back its notch is, which is what its path is pulled back by.
+    PLAIN_LENGTH = 9.0
+    PLAIN_HALF   = 4.0
+    PLAIN_NOTCH  = 5.0
     # Where `SvekResult` moves the drawing's least corner.
     CORNER = 6.0
     # The page's margin right and below (`CucaDiagram.getDefaultMargins`:
@@ -71,15 +79,22 @@ module PlantUML::Description
       titles : Array(GroupTitle), order : Array({Symbol, Int32})
 
     def self.plan(g : Graph, m : Render::TextMeasure = SvekMeasure.new) : Plan
-      raise Render::Refused.new("a description diagram of one element, which 1.2026.8 lays out without dot") if g.entities.size < 2
+      raise Render::Refused.new("a description diagram of one element, which 1.2026.8 lays out without dot") if g.written < 2
+      # Every element removed (12 S34): unmeasured.
+      raise Render::Refused.new("a component diagram whose every element is removed") if g.entities.empty?
       # Every link's color id, `.dot` line and draw follow Svek's order,
       # not the source's. `g.links` is put in that order here, before any
       # of them is taken; `page` reads it after this, so its draws follow.
       g.links.replace(svek_order(g.links))
-      style = Style.new(g.diagram)
+      if !g.plain? && g.entities.any?(&.plain?)
+        raise Render::Refused.new("a plain component beside C4 elements, unmeasured,")
+      end
+      style = g.plain? ? Style.plain(g.diagram) : Style.new(g.diagram)
       sprites = Render::Sprite.declared(g.diagram)
       images = g.entities.map { |e| EntityImage.of(e, style, sprites, m, g.hide_stereotype?) }
       titles = g.groups.map do |grp|
+        # A composite's title is its name, bold, with no stereotype (12 S35).
+        next GroupTitle.new(grp, style, GroupTitle::SIZE, m, true) if grp.composite?
         gp = style.boundary(grp.stereotypes)
         GroupTitle.new(grp, style, gp.size, m, g.hide_stereotype?, gp.plain)
       end
@@ -115,7 +130,8 @@ module PlantUML::Description
       end
 
       nodes = g.entities.map_with_index do |e, i|
-        Dot::Node.new(ids[e.alias], images[i].width, images[i].height, e.group.try { |a| ids[a] })
+        shield = e.shape == "interface" ? interface_shield(g, e, m) : nil
+        Dot::Node.new(ids[e.alias], images[i].width, images[i].height, e.group.try { |a| ids[a] }, shield: shield)
       end
       clusters = g.groups.map_with_index do |grp, k|
         Dot::Cluster.new(ids[grp.alias], grp.parent.try { |a| ids[a] }, titles[k].table_w, titles[k].table_h)
@@ -123,7 +139,9 @@ module PlantUML::Description
       # `clusters` stays parallel to `g.groups`: siblings are in source
       # order, which is their id order, so `Dot.text` writes them as Svek
       # does.
-      labels = g.links.map { |l| l.hidden ? nil : LinkLabel.new(l, style, m) }
+      # A plain link may have no label at all (12 S33), and a hidden one keeps
+      # it in dot (12 S41); C4 writes one on every link that is not hidden.
+      labels = g.links.map { |l| (l.hidden && !l.plain) || (l.plain && l.label.empty?) ? nil : LinkLabel.new(l, style, m) }
       edges = g.links.map_with_index do |l, j|
         inv, length = arrow(l)
         from, to = inv ? {ids[l.to], ids[l.from]} : {ids[l.from], ids[l.to]}
@@ -154,7 +172,9 @@ module PlantUML::Description
       end
       groups = [nil.as(String?)] + g.groups.map(&.alias.as(String?))
       groups.each do |grp|
-        free = g.entities.select { |e| e.group == grp && !linked.includes?(e.alias) }.map { |e| ids[e.alias] }.sort!
+        # A composite flattened to a component (12 S35) is a group to the
+        # jar, and not in its grid (-21's `A.1`).
+        free = g.entities.select { |e| e.group == grp && !e.flattened && !linked.includes?(e.alias) }.map { |e| ids[e.alias] }.sort!
         next if free.size < 3
         rows = free.each_slice(Math.sqrt(free.size).ceil.to_i).to_a
         rows.each_with_index do |row, r|
@@ -239,7 +259,9 @@ module PlantUML::Description
       paths = links.map { |e| placed.paths[e.id].map { |p| flip.call(p) } }
       ends = g.links.map_with_index { |l, j| heads(l, edges[j]) }
       label_at = links.map { |e| e.label_w ? flip.call(placed.labels[e.id]) : {0.0, 0.0} }
-      boxes = extent(pl, placed, flip, frames, paths, ends, label_at, m)
+      # A uml2 composite's title sits 11 lower, under its icon (12 S35).
+      dys = g.groups.map { |grp| grp.composite? && !pl.style.component_rect? ? COMPOSITE_ICON_DROP : 0.0 }
+      boxes = extent(pl, placed, flip, frames, paths, ends, label_at, m, g.links, dys)
       dx = CORNER - boxes.min_of(&.[0])
       dy = CORNER - boxes.min_of(&.[1])
       # Svek's own size, unrounded (`SvekResult.calculateDimension`): the
@@ -263,7 +285,7 @@ module PlantUML::Description
       draw_links(items, g, pl, paths, ends, label_at, move)
       wr.legend.try { |ld| Render::Draw.legend(items, ld, paints) unless ld.top? }
       wr.title.reject(&.before?).each { |cd| Render::Draw.chrome(items, cd, paints) }
-      Render::DL::Document.new(wr.width, wr.height, items, kind: "DESCRIPTION")
+      Render::DL::Document.new(wr.width, wr.height, items, kind: "DESCRIPTION", background: pl.style.transparent? ? nil : "#FFFFFF")
     end
 
     # The drawing's extent, as `LimitFinder` takes it (12 S9): a rect from
@@ -273,11 +295,14 @@ module PlantUML::Description
     # end.
     private def self.extent(pl : Plan, placed : Dot::Placement, flip : Proc(Point, Point),
                             frames : Array({Float64, Float64, Float64, Float64}), paths : Array(Array(Point)),
-                            ends : Array({Bool, Bool}), label_at : Array(Point), m : Render::TextMeasure) : Array({Float64, Float64, Float64, Float64})
+                            ends : Array({Bool, Bool}), label_at : Array(Point), m : Render::TextMeasure,
+                            links : Array(Link) = [] of Link, dys : Array(Float64) = [] of Float64) : Array({Float64, Float64, Float64, Float64})
       boxes = [] of {Float64, Float64, Float64, Float64}
       pl.nodes.each_with_index do |n, i|
         x, y = flip.call(placed.nodes[n.id])
         img = pl.images[i]
+        # A plain diagram's element (12 S32, S37, S39): `plain_extent`.
+        next boxes.concat(plain_extent(img, x, y, m)) if img.entity.plain?
         # An octagon is a path, and its extent its points, as a queue's is
         # (e-8: its top at 6 where a rectangle's is at 7).
         shape = pl.style.paint(img.entity.stereotypes, img.entity.shape).diagonal ? "queue" : img.entity.shape
@@ -288,17 +313,20 @@ module PlantUML::Description
         # A boundary's title counts as a link's label does: with its
         # stereotypes hidden it starts 2 below the frame and reaches 0.188
         # above its extent (c4-hide-stereo-boundary-top).
-        pl.titles[k].runs(x, y, w).each do |t|
+        pl.titles[k].runs(x, y + (dys[k]? || 0.0), w).each do |t|
           boxes << {t.x, t.y - m.line_height(t.size) + 1.5, t.x + t.width + 1, t.y + 1.5}
         end
       end
       paths.each_with_index do |ps, j|
-        ps.each { |(x, y)| boxes << {x, y, x, y} }
+        # A link of several colours reaches its last copy too (12 S41).
+        shift = 2.0 * {(links[j]?.try(&.paint).try(&.colours.size) || 0) - 1, 0}.max
+        ps.each { |(x, y)| boxes << {x, y, x + shift, y + shift} }
         at_start, at_end = ends[j]
-        hs = [] of {Point, Point, Point}
-        hs << head(ps.reverse) if at_start
-        hs << head(ps) if at_end
-        hs.each { |(tip, a, b)| [tip, a, b].each { |(x, y)| boxes << {x - 10, y, x + 10, y} } }
+        plain = links[j]?.try(&.plain) || false
+        hs = [] of Array(Point)
+        hs << head(ps.reverse, plain) if at_start
+        hs << head(ps, plain) if at_end
+        hs.each { |pts| pts.each { |(x, y)| boxes << {x - 10, y, x + 10, y} } }
       end
       pl.labels.each_with_index do |lb, j|
         next unless lb
@@ -348,7 +376,7 @@ module PlantUML::Description
       legend = Render::LegendBox.of(ctx)
       legend_at = nil
       # A legend, a table or lines (`EntityImageLegend` in `DiagramChromeFactory.
-      # addLegend`, its style's margin 12 on a Svek page; 12 S35).
+      # addLegend`, its style's margin 12 on a Svek page; 12 S42).
       if legend
         # `TextBlockMarged(TextBlockBordered(table, padding 5), 12)`: the
         # rect, 1 more for the border, 12 round it; above or below the
@@ -375,7 +403,7 @@ module PlantUML::Description
       if chrome
         # The title above, the caption below, then the header and footer, each
         # centring what it wraps (`DiagramChromeFactory`, the sequence page's
-        # `Chrome.canvas`; 12 S35), with no margin of the page's own: the
+        # `Chrome.canvas`; 12 S42), with no margin of the page's own: the
         # canvas's image margins are taken off again.
         cw, ch, cx, cy, at = chrome.canvas(total_w + 2 * Render::Chrome::IMAGE_MARGIN, total_h + 2 * Render::Chrome::IMAGE_MARGIN)
         sx += cx
@@ -409,6 +437,11 @@ module PlantUML::Description
         e = g.entities[i]
         image = pl.images[i]
         x, y = move.call(flip.call(placed.nodes[pl.nodes[i].id]))
+        # A hidden element is laid out and not drawn (12 S34).
+        next if g.hidden.includes?(e.alias)
+        next component(items, image, x, y) if e.shape == "component"
+        next node(items, image, x, y) if e.shape == "node"
+        next interface(items, image, x, y) if e.shape == "interface"
         p = pl.style.paint(e.stereotypes, e.shape)
         fill = p.fill
         stroke = Render::DL::Stroke.new(p.border, p.width, p.dash)
@@ -442,6 +475,8 @@ module PlantUML::Description
       style = pl.style
       g.links.each_with_index do |l, j|
         next if l.hidden
+        # A link to or from a hidden element is not drawn either (12 S34).
+        next if g.hidden.includes?(l.from) || g.hidden.includes?(l.to)
         ps = paths[j].map { |p| move.call(p) }
         at_start, at_end = ends[j]
         # A head at the start is the end's rule on the reversed path: the
@@ -451,60 +486,28 @@ module PlantUML::Description
             raise Render::Refused.new("a Graphviz path whose first piece is no longer than its arrowhead", l.line_number)
           end
         end
-        drawn = [] of {Point, Point, Point}
+        drawn = [] of Array(Point)
         trimmed = ps
         if at_start
-          drawn << head(trimmed.reverse)
-          trimmed = trim(trimmed.reverse).reverse
+          drawn << head(trimmed.reverse, l.plain)
+          trimmed = trim(trimmed.reverse, l.plain).reverse
         end
         if at_end
-          drawn << head(ps)
-          trimmed = trim(trimmed)
+          drawn << head(ps, l.plain)
+          trimmed = trim(trimmed, l.plain)
         end
-        segs = [Render::DL::Segment.new('M', [trimmed[0][0], trimmed[0][1]])]
-        trimmed[1..].each_slice(3) do |c|
-          raise Render::Refused.new("a Graphviz path that is not cubic", l.line_number) unless c.size == 3
-          segs << Render::DL::Segment.new('C', c.flat_map { |(x, y)| [x, y] })
-        end
-        lp = style.link(l)
-        line = Render::DL::Stroke.new(lp.colour, lp.width, lp.dash)
+        lp, colours = link_paint(style, l)
+        # `..` and `..>` are dashed 7,7, `~~` 1,3, and `==` is 2 wide (12 S33, S38).
+        width, dash = l.body == '=' ? 2.0 : lp.width, l.dotted ? [7.0, 7.0] : l.body == '~' ? [1.0, 3.0] : lp.dash
         head_line = Render::DL::Stroke.new(lp.colour, lp.width)
-        items << Render::DL::Path.new(segs, Render::DL::Paint.new(fill: "none", stroke: line))
-        drawn.each { |(tip, a, b)| items << Render::DL::Poly.new([tip, a, b, tip], Render::DL::Paint.new(fill: lp.colour, stroke: head_line)) }
+        path = ->(k : Int32) { Render::DL::Path.new(cubic(trimmed, 2.0 * k, l.line_number), Render::DL::Paint.new(fill: "none", stroke: Render::DL::Stroke.new(colours[k], width, dash))) }
+        # The first colour's path, its heads, then the other colours' (12 S41).
+        items << path.call(0)
+        drawn.each { |pts| items << Render::DL::Poly.new(pts, Render::DL::Paint.new(fill: lp.colour, stroke: head_line)) }
+        (1...colours.size).each { |k| items << path.call(k) }
         lx, ly = move.call(label_at[j])
         pl.labels[j].try &.runs(lx, ly).each { |t| Render::Draw.text(items, t, fill: lp.text) }
       end
-    end
-
-    # The path's end tangent, unit length: from its last control point to
-    # its end (the one before, if those two meet).
-    private def self.tangent(ps : Array(Point)) : Point
-      e = ps[-1]
-      c = ps[-2][0] == e[0] && ps[-2][1] == e[1] ? ps[-3] : ps[-2]
-      vx, vy = e[0] - c[0], e[1] - c[1]
-      len = Math.sqrt(vx * vx + vy * vy)
-      raise Render::Refused.new("a Graphviz path with no direction at its end") if len == 0
-      {vx / len, vy / len}
-    end
-
-    # The arrowhead at the path's end (`ARROW_TRIANGLE`): its tip on the
-    # end, its back `HEAD_LENGTH` along the tangent, `HEAD_HALF` either
-    # side.
-    def self.head(ps : Array(Point)) : {Point, Point, Point}
-      tip = ps[-1]
-      c, s = tangent(ps)
-      back = {tip[0] - HEAD_LENGTH * c, tip[1] - HEAD_LENGTH * s}
-      {tip, {back[0] + HEAD_HALF * s, back[1] - HEAD_HALF * c}, {back[0] - HEAD_HALF * s, back[1] + HEAD_HALF * c}}
-    end
-
-    # The path pulled back `HEAD_LENGTH` at its head: its last control
-    # point and its end both moved back along the end tangent (12 S8;
-    # measured on c4-ctx1 to ctx7, every other point dot's).
-    def self.trim(ps : Array(Point)) : Array(Point)
-      c, s = tangent(ps)
-      out = ps.dup
-      {-2, -1}.each { |i| out[i] = {ps[i][0] - HEAD_LENGTH * c, ps[i][1] - HEAD_LENGTH * s} }
-      out
     end
   end
 end

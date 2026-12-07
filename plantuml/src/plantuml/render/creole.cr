@@ -115,6 +115,49 @@ module PlantUML::Render
     RULE    = /\A(?:--[^-]*--|==[^=]*==|===*==|\.\.[^.]*\.\.)\z/
     HEADING = /\A(=+)(.+)\z/
 
+    # A `\\` in a message's label is one `\` (11 S28): `two \\\\` draws
+    # `two \\`, `a\\b` draws `a\b`, `\\**b**` draws `\` and a bold `b`, and
+    # `a\\nb` draws `a\nb` on one line (1.2026.10, 2026-12-06, plan 318
+    # SEQCREOLE). While the line is read, each pair stands as `BACKSLASH`,
+    # a private-use character no creole rule reads; the runs get their `\`
+    # back after. A `\\` before `t`, `l`, `r` or `~` goes on to be read
+    # again (`a\\t` draws `a` and a tab, `a\\~b` draws `a~b`), and a `\`
+    # left unpaired, a `~`, a monospace run or a `<U+…>` beside a `\\` is
+    # unmeasured, so each is refused by name. A line holding a `[[…]]` link
+    # keeps its old reading: links have their own rules (S22).
+    BACKSLASH = '\u{E000}'
+
+    # Splits a label at its `\n`s, but not at a `\` that a `\\` before it
+    # takes (`a\\nb` is one line).
+    def self.label_lines(text : String) : Array(String)
+      return text.split("\\n") if text.includes?("[[") || !text.includes?("\\\\")
+      lines, cur, i = [] of String, String::Builder.new, 0
+      while i < text.size
+        if text[i] == '\\' && text[i + 1]? == '\\'
+          cur << "\\\\"
+          i += 2
+        elsif text[i] == '\\' && text[i + 1]? == 'n'
+          lines << cur.to_s
+          cur = String::Builder.new
+          i += 2
+        else
+          cur << text[i]
+          i += 1
+        end
+      end
+      lines << cur.to_s
+    end
+
+    private def self.collapsed(line : String, place : String, at : Int32) : String
+      if line.includes?('~') || line.matches?(MONOSPACED) || line.matches?(UNICODE_IN) || line.includes?(BACKSLASH)
+        raise Refused.new("a \\\\ beside a ~, a monospace run or a <U+…> in a #{place}", at)
+      end
+      out = line.gsub("\\\\", BACKSLASH)
+      raise Refused.new("a \\ left unpaired beside a \\\\ in a #{place}", at) if out.includes?('\\')
+      raise Refused.new("a \\\\ before t, l or r in a #{place}", at) if out.matches?(/#{BACKSLASH}[tlr]/)
+      out
+    end
+
     # The pieces of `line`, one line of a label or a name after its `\n`
     # split, at the place's base `size`. Raises `Refused` for what the
     # subset does not draw, named for `place` ("label") at source line
@@ -153,7 +196,11 @@ module PlantUML::Render
     def self.pieces(line : String, size : Float64, place : String, at : Int32, headings : Bool = false, bold : Bool = false, icons : Bool = false,
                     underline : Bool = false, tilde : Bool = false, stars : Bool = false, colours : Bool = false, unicode : Bool = false,
                     sprites : Hash(String, String)? = nil, scaled : Bool = false, links : Bool = false, plain_chars : Bool = false,
-                    escape : String -> Bool = ->(t : String) { DiagramChecks.creole?(t.gsub(LONE_BRACKET, "")) }) : Array(Piece)
+                    escape : String -> Bool = ->(t : String) { DiagramChecks.creole?(t.gsub(LONE_BRACKET, "")) }, backslashes : Bool = false) : Array(Piece)
+      if backslashes && line.includes?("\\\\") && !line.includes?("[[")
+        read = pieces(collapsed(line, place, at), size, place, at, headings, bold, icons, underline, tilde, stars, colours, unicode, sprites, scaled, links, plain_chars, escape)
+        return read.map { |p| p.copy_with(text: p.text.gsub(BACKSLASH, '\\')) }
+      end
       raise Refused.new("a creole bullet in a #{place}", at) if BULLET.matches?(line) || BULLET_HEADER.matches?(line)
       raise Refused.new("creole or an escape in a #{place}", at) if plain_chars && DiagramChecks.plain_line_markup?(line)
       link_line(line, place, at) if links

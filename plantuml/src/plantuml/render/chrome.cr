@@ -129,7 +129,7 @@ module PlantUML::Render
       m = ctx.measure
       # A header is on the right unless `skinparam defaultTextAlignment center`
       # moves it to the middle (probed on 1.2026.10 on sequence, description and
-      # class pages alike: PAGECHROME, 12 S35); its lines' own alignment under it
+      # class pages alike: PAGECHROME, 12 S42); its lines' own alignment under it
       # is unmeasured.
       centred = style.key == "header" && TextAlignment.default(ctx) == "center"
       if centred && !d.heading_aligns["header"]? && lines.size > 1

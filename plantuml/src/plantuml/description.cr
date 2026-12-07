@@ -1,7 +1,10 @@
 require "../plantuml"
 require "./render"
 require "./pdf"
+# The filter shared with the class path (12 S34, P2b).
+require "./element_filter"
 require "./description/parser"
+require "./description/link_style"
 require "./description/measure"
 require "./description/dot"
 require "./description/entity"
@@ -9,6 +12,7 @@ require "./description/boundary"
 require "./description/shapes"
 require "./description/style"
 require "./description/draw"
+require "./description/plain"
 require "./description/frames"
 
 # PlantUML's description diagrams (plan 1277; formal-spec

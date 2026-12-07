@@ -102,7 +102,7 @@ module PlantUML::Render
         raise Refused.new("an unlabelled message under SequenceMessageMargin", line) unless outer
         return new([] of Array(Creole::Piece), nil)
       end
-      raw = text ? text.split("\\n") : [""]
+      raw = text ? Creole.label_lines(text) : [""]
       base = size(ctx)
       table, table_at = table(raw, number, base, ctx, line)
       wrap = wrap_width(ctx, line)
@@ -130,13 +130,15 @@ module PlantUML::Render
     private def self.line_pieces(l : String, wrap : Float64?, base : Float64, ctx : Context, line : Int32) : Array(Array(Creole::Piece))
       # A `<U+…>` is drawn as its character, and a `[[…]]` as its link's
       # label, so a line holding either is cut as creole is, never as the
-      # written text (11 S19, T22).
+      # written text (11 S19, T22). Where a wrap cuts a `\\` (11 S28) is
+      # unmeasured.
+      raise Refused.new("a \\\\ in a wrapped label", line) if wrap && l.includes?("\\\\")
       if wrap && (Creole.markup?(l) || l.matches?(Creole::UNICODE_IN) || l.includes?("[["))
         wrapped_creole(l, wrap, base, ctx, line)
       elsif wrap
         wrapped(l, wrap, ctx, line).map { |ws| ws.map { |w| Creole::Piece.new(w, size: base) } }
       else
-        [l.empty? ? [Creole::Piece.new(NBSP, size: base)] : Creole.pieces(l, base, "label", line, icons: true, underline: true, tilde: true, stars: true, unicode: true, links: true, plain_chars: true)]
+        [l.empty? ? [Creole::Piece.new(NBSP, size: base)] : Creole.pieces(l, base, "label", line, icons: true, underline: true, tilde: true, stars: true, unicode: true, links: true, plain_chars: true, backslashes: true)]
       end
     end
 

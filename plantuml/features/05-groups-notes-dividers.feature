@@ -2376,8 +2376,8 @@ Feature: Groups, notes, dividers, delays, gaps and references
     Then the oracle's output matches transcript 88 of 05-groups-notes-dividers.md
 
   @parser
-  Scenario: burl refuses autonewpage by name
-    # T88; D29
+  Scenario: burl reads autonewpage as a setting that draws nothing
+    # T88; D29, read since plan 318 SEQPAGE (01 S19)
     Given the diagram:
       """
       @startuml
@@ -2386,7 +2386,8 @@ Feature: Groups, notes, dividers, delays, gaps and references
       @enduml
       """
     When it is parsed
-    Then line 2 is unsupported as "autonewpage"
+    Then element 1 is a PageSetting
+    And it is renderable
 
   # ------------------------------------------------------------------
   # The note keyword glued to its position word (G25, D33), and the

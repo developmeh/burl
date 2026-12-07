@@ -1,0 +1,6 @@
+@startuml
+title My title
+node A
+node B
+A --> B
+@enduml

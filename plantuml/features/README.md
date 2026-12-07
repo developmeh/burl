@@ -94,7 +94,8 @@ Then message <n> is a self-message
 Then message <n> starts at the <left|right> edge
 Then message <n> ends at the <left|right> edge
 Then message <n> activates | deactivates | creates | destroys the target   # the `++`/`--`/`**`/`!!` flag; `--` acts on the SENDER (04)
-Then element <n> is a <Note|Ref|GroupStart|GroupElse|GroupEnd|Divider|Spacer|Autonumber|Return|Lifeline|Skinparam|ParticipantDecl|Unsupported>
+Then element <n> is a <Note|Ref|GroupStart|GroupElse|GroupEnd|Divider|Spacer|Autonumber|Return|Lifeline|Skinparam|ParticipantDecl|Unsupported|Newpage|PageSetting>
+Then element <n> is an <IgnoredNewpage>
 Then the lifeline at element <n> <activates|deactivates|destroys|creates> "<id>"   # Lifeline#action and #target
 Then the lifeline at element <n> has colour "<colour>"   # Lifeline#color, verbatim
 Then the lifeline at element <n> has no colour

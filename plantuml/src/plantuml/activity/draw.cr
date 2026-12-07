@@ -29,16 +29,17 @@ module PlantUML::Activity
 
     private def self.tile_of(n : Node, m : Render::TextMeasure) : Tile
       case n
-      when Action then BoxTile.new(n, m)
-      when Start  then CircleTile.new(:start)
-      when Stop   then CircleTile.new(:stop)
-      when End    then CircleTile.new(:end)
-      when If     then IfTiles.of(n, m)
-      when While  then LoopTiles.while_tile(n, nil, m)
-      when Repeat then LoopTiles.repeat_tile(n, m)
-      when Switch then SwitchTiles.of(n, m)
-      when Fork   then ForkTiles.of(n, m)
-      else             raise Render::Refused.new("an activity instruction", n.line_number)
+      when Action    then NoteTiles.wrap(BoxTile.new(n, m), n, m)
+      when Start     then CircleTile.new(:start)
+      when Stop      then CircleTile.new(:stop)
+      when End       then CircleTile.new(:end)
+      when If        then IfTiles.of(n, m)
+      when While     then LoopTiles.while_tile(n, nil, m)
+      when Repeat    then LoopTiles.repeat_tile(n, m)
+      when Switch    then SwitchTiles.of(n, m)
+      when Fork      then ForkTiles.of(n, m)
+      when Partition then PartitionTiles.of(n, m)
+      else                raise Render::Refused.new("an activity instruction", n.line_number)
       end
     end
 
@@ -51,7 +52,8 @@ module PlantUML::Activity
       shapes = c.shapes + c.empties + c.connections
       shapes = Squeeze.apply(shapes, Axis::X)
       shapes = Squeeze.apply(shapes, Axis::Y)
-      ex = shapes.map(&.extent)
+      # A ghost text (`SpecialText`, S18) is no part of the page's extent.
+      ex = shapes.reject { |s| s.is_a?(Shapes::Text) && s.ghost }.map(&.extent)
       min_x, min_y = ex.min_of(&.[0]), ex.min_of(&.[1])
       max_x, max_y = ex.max_of(&.[2]), ex.max_of(&.[3])
       # The diagram's block is its extent + 25 across; a warnings banner
@@ -77,11 +79,19 @@ module PlantUML::Activity
     private def self.emit(items : Array(Render::DL::Prim), s : Shape) : Nil
       case s
       when Shapes::Rect
-        items << Render::DL::Rect.new(s.x, s.y, s.w, s.h, paint(s.fill, s.stroke, s.sw), s.r, s.r)
+        r = s.r > 0 ? s.r : nil
+        items << Render::DL::Rect.new(s.x, s.y, s.w, s.h, paint(s.fill, s.stroke, s.sw), r, r)
       when Shapes::Ellipse
         items << Render::DL::Ellipse.new(s.cx, s.cy, s.rx, s.ry, paint(s.fill, s.stroke, s.sw))
       when Shapes::Poly
         items << Render::DL::Poly.new(s.points, paint(s.fill, s.stroke, s.sw))
+      when Shapes::Path
+        segs = s.runs.flat_map do |run|
+          [Render::DL::Segment.new('M', [run[0][0], run[0][1]])] + run[1..].map { |(px, py)| Render::DL::Segment.new('L', [px, py]) }
+        end
+        items << Render::DL::Path.new(segs, paint(s.fill, s.stroke, s.sw))
+      when Shapes::Curve
+        items << Render::DL::Path.new(s.segs, paint(s.fill, s.stroke, s.sw))
       when Shapes::Line
         items << Render::DL::Line.new(s.x1, s.y1, s.x2, s.y2, Render::DL::Paint.new(stroke: Render::DL::Stroke.new(s.stroke, s.sw)))
       when Shapes::Text
@@ -90,6 +100,8 @@ module PlantUML::Activity
     end
 
     private def self.paint(fill : String, stroke : String, sw : Float64) : Render::DL::Paint
+      # A width of 0 is no stroke (a bullet's dot, S20).
+      return Render::DL::Paint.new(fill: fill) if sw == 0
       Render::DL::Paint.new(fill: fill, stroke: Render::DL::Stroke.new(stroke, sw))
     end
   end

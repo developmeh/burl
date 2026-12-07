@@ -544,6 +544,20 @@ module PlantUML::Render
       end
     end
 
+    # The bracketed label's text with its `[`s and `]`s dropped, for the
+    # creole check (11 S29): drawn inside the brackets the tab adds, they
+    # are text, `alt label [b]` drawing `[label [b]]` and `alt a]b`
+    # drawing `[a]b]` (1.2026.10, 2026-12-06, plan 318 SEQCREOLE). Where
+    # the drawn text holds a `[[…]]` the jar reads a link (`alt [b]`
+    # draws `b` underlined), and that is refused by name; so is a bracket
+    # beside a monospace run, which is unmeasured.
+    def self.unbracketed(l : String, ln : Int32) : String
+      return l unless l.includes?('[') || l.includes?(']')
+      raise Refused.new("a link made by a group label's brackets", ln) if "[#{l}]".matches?(DiagramChecks::LINK_SPAN)
+      raise Refused.new("creole or an escape in a group label", ln) if l.matches?(Creole::MONOSPACED)
+      l.delete("[]")
+    end
+
     def self.check(g : GroupStart) : Nil
       ln = g.line_number
       raise Refused.new("a par2 group", ln) if g.kind.par2?
@@ -559,9 +573,10 @@ module PlantUML::Render
           raise Refused.new("a group's monospace label followed by whitespace other than spaces", ln)
         end
       end
+      second = g.kind.group? ? g.secondary_label : g.label
       {g.label, g.secondary_label}.each do |l|
         raise Refused.new("an OpenIconic icon in a group label", ln) if l && OpenIconic.in?(l)
-        raise Refused.new("creole or an escape in a group label", ln) if l && DiagramChecks.plain_or_run_creole?(l)
+        raise Refused.new("creole or an escape in a group label", ln) if l && DiagramChecks.plain_or_run_creole?(l == second ? GroupTile.unbracketed(l, ln) : l)
         raise Refused.new("creole strike-through, a heading or a separator in a group label", ln) if l && DiagramChecks.creole_marks?(MonoLine.unwrapped(l), g.kind.group? && l == g.label ? DiagramChecks::LineMarks::Block : DiagramChecks::LineMarks::None)
       end
     end

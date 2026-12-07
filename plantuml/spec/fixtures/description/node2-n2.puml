@@ -1,0 +1,5 @@
+@startuml
+node "Long Node" as L
+node B
+L -- B
+@enduml

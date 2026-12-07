@@ -56,7 +56,7 @@ module PlantUML
             el.text.try { |t| text_blockers(t, found) }
           when Divider
             text_blockers(el.text, found)
-          when Newpage
+          when Newpage, PageSetting, IgnoredNewpage
           when GroupStart
             # `par2` and `&` groups run on parallel frontiers (frontier.cr).
             el.label.try { |t| text_blockers(t, found) }

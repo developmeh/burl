@@ -102,11 +102,24 @@ module PlantUML::Activity
     getter height : Float64
     getter left : Float64
 
-    def initialize(@d1 : Tile, @body : Tile, @d2 : Hexagon, @backward : Tile?, @colour : String)
+    # `cond_w`: the condition beside an EMPTY_DIAMOND (S17), which the tile
+    # is at least as wide as, + 24 (`FtileRepeat.calculateDimensionFtile`).
+    def initialize(@d1 : Tile, @body : Tile, @d2 : Tile, @backward : Tile?, @colour : String, cond_w : Float64 = 0.0)
       @left = {@body.left, @d1.width / 2, @d2.width / 2}.max
       right = {@body.width - @body.left, @d1.width / 2, @d2.width / 2}.max
-      @width = @left + right + (@backward.try(&.width) || 0.0) + 2 * H
+      @width = {@left + right, cond_w + 2 * H}.max + (@backward.try(&.width) || 0.0) + 2 * H
       @height = @d1.height + @body.height + @d2.height + 8 * H
+    end
+
+    # The condition shape's own height, its middle the way back leaves from:
+    # a hexagon's without its north label, else the shape's (S17).
+    private def cond_h : Float64
+      case d = @d2
+      when Hexagon       then d.hex_h
+      when Diamond       then d.hex_h
+      when DiamondSquare then d.hex_h
+      else                    d.height
+      end
     end
 
     def draw(c : Canvas, x : Float64, y : Float64) : Nil
@@ -129,7 +142,7 @@ module PlantUML::Activity
       end
       c.add(Snake.new(pts << p2, Dir::Down, @colour))
       d1mid = a1.y + @d1.height / 2
-      d2mid = a2.y + @d2.hex_h / 2
+      d2mid = a2.y + cond_h / 2
       if b = bw
         bx = b.x + b.tile.left
         x1 = bx < a2.x + @d2.width / 2 ? a2.x : a2.x + @d2.width
@@ -154,7 +167,7 @@ module PlantUML::Activity
       none = Label.new(nil, m, at)
       d1 = Hexagon.new(Label.new(w.cond, m, at), w.fill || Shapes::FILL, Label.new(w.out_label, m, at), none, none, Label.new(w.in_label, m, at))
       body = Draw.tile(w.body, m) || EmptyTile.new
-      bw = w.backward.try { |a| BoxTile.new(a, m).as(Tile) }
+      bw = w.backward.try { |a| NoteTiles.wrap(BoxTile.new(a, m), a, m) }
       WhileTile.new(d1, body, special, bw, none, Shapes::INK)
     end
 
@@ -166,10 +179,15 @@ module PlantUML::Activity
       none = Label.new(nil, m, at)
       fill = r.fill || Shapes::FILL
       d1 = r.start.try { |a| BoxTile.new(a, m, fill).as(Tile) } || Diamond.new(fill, none, none, none).as(Tile)
-      d2 = Hexagon.new(Label.new(r.cond, m, at), fill, none, Label.new(r.yes, m, at), Label.new(r.no, m, at))
+      cond = Label.new(r.cond, m, at)
+      d2 = case r.style
+           when :empty_diamond  then Diamond.new(fill, none, none, cond)
+           when :inside_diamond then DiamondSquare.new(cond, fill, Label.new(r.yes, m, at), Label.new(r.no, m, at))
+           else                      Hexagon.new(cond, fill, none, Label.new(r.yes, m, at), Label.new(r.no, m, at))
+           end
       body = Draw.tile(r.body, m) || EmptyTile.new
-      bw = r.backward.try { |a| BoxTile.new(a, m).as(Tile) }
-      RepeatTile.new(d1, body, d2, bw, Shapes::INK)
+      bw = r.backward.try { |a| NoteTiles.wrap(BoxTile.new(a, m), a, m) }
+      RepeatTile.new(d1, body, d2, bw, Shapes::INK, r.style == :empty_diamond ? cond.w : 0.0)
     end
   end
 end

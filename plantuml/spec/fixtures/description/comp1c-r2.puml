@@ -1,0 +1,7 @@
+@startuml
+skinparam componentStyle rectangle
+component A {
+[x]
+}
+[y]
+@enduml

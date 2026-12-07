@@ -1,0 +1,5 @@
+@startuml
+node A
+component C
+A --> C
+@enduml

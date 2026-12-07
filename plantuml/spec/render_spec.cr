@@ -702,7 +702,7 @@ describe PlantUML::Render::Layout do
     "@startuml\nA -> B : m\ngroup = h\nA -> B : n\nend\n@enduml"                                                                               => "creole strike-through, a heading or a separator in a group label",
     "@startuml\nA -> B : m\nalt a --s-- b\nA -> B : n\nend\n@enduml"                                                                           => "creole strike-through, a heading or a separator in a group label",
     "@startuml\nalt a\nA -> B : m\nelse a --s-- b\nA -> B : n\nend\n@enduml"                                                                   => "creole strike-through in an else label",
-    "@startuml\nA -> B : m\n== = ==\n@enduml"                                                                                                  => "creole strike-through or a heading in a divider",
+    "@startuml\nA -> B : m\n== = ==\n@enduml"                                                                                                  => "a lone = before a blank in a divider",
     "@startuml\nA -> B : m\n...= h...\nA -> B : n\n@enduml"                                                                                    => "creole strike-through, a heading or a separator in a delay",
     "@startuml\nA -> B : m\n... a --s-- b ...\nA -> B : n\n@enduml"                                                                            => "creole strike-through, a heading or a separator in a delay",
     "@startuml\nA -> B : hi\nlegend\n--s--\nendlegend\n@enduml"                                                                                => "creole strike-through, a heading or a separator in a legend",

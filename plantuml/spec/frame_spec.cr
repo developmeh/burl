@@ -225,11 +225,9 @@ describe "01 lexical structure and the frame" do
   end
 
   describe "newpage" do
-    it "D9/T43-T48: reads newpage, @newpage and a titled newpage, and refuses ignore newpage and autonewpage as not implemented" do
+    it "D9/T43-T48: reads newpage, @newpage and a titled newpage" do
       d = parse(<<-PUML)
         @startuml
-        ignore newpage
-        autonewpage 1
         Alice -> Bob : one
         newpage
         @newpage
@@ -237,11 +235,29 @@ describe "01 lexical structure and the frame" do
         Alice -> Bob : two
         @enduml
         PUML
-      constructs(d).should eq ["ignore newpage", "autonewpage"]
-      d.unsupported.map(&.reason).uniq.should eq [PlantUML::Unsupported::Reason::NotImplemented]
+      d.unsupported.should be_empty
       pages = d.elements.compact_map(&.as?(PlantUML::Newpage))
-      pages.map { |p| {p.line_number, p.title} }.should eq [{5, nil}, {6, nil}, {7, "Second Page"}]
+      pages.map { |p| {p.line_number, p.title} }.should eq [{3, nil}, {4, nil}, {5, "Second Page"}]
       d.messages.size.should eq 2
+    end
+
+    it "S19: reads ignore newpage and autonewpage as settings, and every newpage after ignore newpage as ignored" do
+      d = parse(<<-PUML)
+        @startuml
+        Alice -> Bob : one
+        newpage
+        autonewpage 1
+        ignore newpage
+        newpage: Second Page
+        @newpage
+        Alice -> Bob : two
+        @enduml
+        PUML
+      d.unsupported.should be_empty
+      d.renderable?.should be_true
+      d.elements.compact_map(&.as?(PlantUML::PageSetting)).map(&.line_number).should eq [4, 5]
+      d.elements.compact_map(&.as?(PlantUML::Newpage)).map(&.line_number).should eq [3]
+      d.elements.compact_map(&.as?(PlantUML::IgnoredNewpage)).map(&.line_number).should eq [6, 7]
     end
   end
 

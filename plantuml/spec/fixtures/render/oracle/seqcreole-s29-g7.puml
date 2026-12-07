@@ -1,0 +1,5 @@
+@startuml
+opt a[b
+A -> B : m
+end
+@enduml

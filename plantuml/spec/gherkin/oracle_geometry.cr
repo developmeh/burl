@@ -253,7 +253,8 @@ class OracleGeometry < GeometrySteps::Geometry
     text = if (s = p.stereotype) && !hide_stereotype
              "<<#{s}>>".scan(/<<.*?>>/).join(&.[0])
            else
-             underline ? "<u>#{p.name}" : p.name
+             first = p.name.split(/\\n|\n/).first? || ""
+             underline ? "<u>#{first}" : first
            end
     text.gsub { |ch| ch.ascii_alphanumeric? || ch.in?(' ', '-', '_', '.') ? ch : '.' }
   end

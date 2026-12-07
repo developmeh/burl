@@ -54,6 +54,12 @@ module PlantUML::Description
       "queue"     => {5.0, 15.0, 5.0, 5.0},
       "person"    => {PAD, PAD, PAD, PAD},
       "actor"     => {0.0, 0.0, 0.0, 0.0},
+      # A plain component (12 S32; `USymbolComponent2.getMargin`).
+      "component" => {15.0, 25.0, 20.0, 10.0},
+      # A node takes a component's margins (12 S37; `USymbolNode.getMargin`).
+      "node" => {15.0, 25.0, 20.0, 10.0},
+      # An interface is its 18 x 18 node; its name is drawn below it (12 S39).
+      "interface" => {9.0, 9.0, 9.0, 9.0},
     }
 
     # A person's head, over its body (12 S20; `USymbolPerson`, read at
@@ -77,9 +83,25 @@ module PlantUML::Description
       @lines.count(&.stereotype)
     end
 
-    def initialize(@entity, @lines, @m : Render::TextMeasure, @sections = [] of Section)
-      @block = (@lines.map { |l| l.width + 2 * l.room } + @sections.map { |s| section_width(s) }).max
-      left, right, top, bottom = MARGINS[@entity.shape]
+    # The margins this image's text block takes: its shape's, or 10 all
+    # round for a component under `componentStyle rectangle` (12 S36).
+    def margins : {Float64, Float64, Float64, Float64}
+      @rect ? {10.0, 10.0, 10.0, 10.0} : MARGINS[@entity.shape]
+    end
+
+    # Whether a component is drawn as its box alone (12 S36).
+    def rect? : Bool
+      @rect
+    end
+
+    # The measure its text was read with.
+    def measure : Render::TextMeasure
+      @m
+    end
+
+    def initialize(@entity, @lines, @m : Render::TextMeasure, @sections = [] of Section, @rect : Bool = false)
+      @block = (@lines.map { |l| l.width + 2 * l.room } + @sections.map { |s| section_width(s) }).max? || 0.0
+      left, right, top, bottom = margins
       @width = @block + left + right
       @height = @lines.sum { |l| line_height(l) } + @sections.sum { |s| section_height(s) } + top + bottom
       if @entity.shape == "person"
@@ -100,7 +122,7 @@ module PlantUML::Description
       check_escaped_breaks(e.label, PLACE, e.line_number)
       check_separators(e.label, PLACE, e.line_number)
       Actor.check(style, e.line_number) if e.shape == "actor"
-      unless hide
+      unless hide || e.plain?
         # One line per stereotype: the tags `$tags` writes, then the kind
         # (`«t»`, then `«container»`; 12 S19).
         # Upright under `FontStyle normal`, as C4 writes it for a node (12 S25).
@@ -114,7 +136,9 @@ module PlantUML::Description
       sections = [] of Section
       # `\l` and `\r` (C4's `Node_L`, `Node_R`) break a line as `\n` does, and
       # an element's lines stay centered (12 S26; b11, b13).
-      split_lines(e.label).each do |l|
+      # A component whose brackets hold nothing has no line (12 S35).
+      labels = (e.plain? && e.label.empty?) || e.shape == "interface" ? [] of String : split_lines(e.label)
+      labels.each do |l|
         if title = separator_title(l, e.line_number)
           unless e.shape.in?("rectangle", "person")
             # A database draws the title on a box of its own, and a queue
@@ -143,11 +167,14 @@ module PlantUML::Description
           raise Render::Refused.new("a C4 sprite in an actor's label", e.line_number) if e.shape == "actor"
           raise Render::Refused.new("a C4 sprite below a .. separator", e.line_number) unless sections.empty?
           lines << line(pieces, m)
+        elsif e.plain?
+          # A plain component's line is not wrapped: no wrapWidth is set (12 S32).
+          lines << line(pieces, m)
         else
           wrap(pieces, style.wrap_width, e.line_number, m, PLACE).each { |ps| lines << line(ps, m) }
         end
       end
-      new(e, head_lines, m, sections)
+      new(e, head_lines, m, sections, e.shape == "component" && style.component_rect?)
     end
 
     # A label cut into lines as 1.2026.10's `Display.getWithNewlines` cuts
@@ -363,13 +390,15 @@ module PlantUML::Description
           {l, Render::Creole.runs(l.pieces, cx - l.width / 2, baseline, below, @m)}
         end
       end
-      left, _, top, _ = MARGINS[@entity.shape]
+      left, _, top, _ = margins
       cx = x + left + @block / 2
       baseline, below = y + @head + top, 0.0
       @lines.map do |l|
         baseline += below + ascent(l)
         below = descent(l)
-        {l, Render::Creole.runs(l.pieces, cx - l.width / 2, baseline, below, @m)}
+        # A plain component's lines are left-aligned (12 S32; k06).
+        lx = @entity.plain? ? x + left : cx - l.width / 2
+        {l, Render::Creole.runs(l.pieces, lx, baseline, below, @m)}
       end
     end
 
@@ -388,7 +417,7 @@ module PlantUML::Description
       acc = [] of Render::TextRun | Rule
       line_runs(x, y).each { |(_, ts)| acc.concat(ts) }
       return acc if @sections.empty?
-      left, _, top, _ = MARGINS[@entity.shape]
+      left, _, top, _ = margins
       cx = x + left + @block / 2
       at = y + @head + top + @lines.sum { |l| line_height(l) }
       @sections.each do |s|

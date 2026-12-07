@@ -74,8 +74,58 @@ module PlantUML
 
     @in_comment = false
     @comment_from = 0
+    # Set by `ignore newpage`: every later `newpage` is an `IgnoredNewpage`.
+    @ignore_newpage = false
     @start_number = nil.as(Int32?)
     @start_raw = nil.as(String?)
+
+    # Set by `!exit` (01 S27): the lines after it are not read.
+    @exit_paused = false
+
+    private EXIT_LINE = "!exit"
+    private UNPAUSE   = /\A[\t\n\x0B\f\r\x1C-\x1F ]*[@\\]unpause/
+    private APPEND    = /\A\W*[@\\](?:append|a)\b/
+
+    # 01 S27, as `BlockUmlBuilder`'s loop frames a block: a line that is
+    # `!exit` once Java's whitespace is trimmed pauses the reading; while
+    # paused a line is not read, except that a start or end directive is
+    # read as always, `@unpause` resumes (and is not read itself), and an
+    # `@append` line is read as what follows the word. Nil for a line this
+    # leaves to the loop, else the index to go on from.
+    private def exit_pause(lines, index, number) : Int32?
+      raw = lines[index]
+      if @exit_paused
+        if START_DIRECTIVE.matches?(raw.strip) || END_DIRECTIVE.matches?(raw.strip)
+          @exit_paused = false
+          return nil
+        end
+        if UNPAUSE.matches?(raw)
+          @exit_paused = false
+        elsif m = APPEND.match(raw)
+          text = raw[m[0].size..].strip { |c| Parser.trimmable?(c) }
+          return dispatch(text, raw, number, lines, index + 1) unless text.empty?
+        end
+        return index + 1
+      end
+      # One in a block comment is a comment, and refused by `exits_alone?`.
+      return nil if @in_comment || !Parser.exit_line?(raw)
+      @exit_paused = true
+      index + 1
+    end
+
+    # Whether a line is `!exit` once Java's whitespace is trimmed
+    # (`StartUtils.isExit`).
+    def self.exit_line?(raw : String) : Bool
+      raw.strip { |c| java_whitespace?(c) } == EXIT_LINE
+    end
+
+    # Java's `Character.isWhitespace`: the ASCII controls it names and the
+    # Unicode separators but the three no-break spaces.
+    def self.java_whitespace?(c : Char) : Bool
+      return true if c.in?('\t', '\n', '\u000B', '\f', '\r', ' ') || ('\u001C'..'\u001F').includes?(c)
+      return false if c.ord < 0x80 || c.in?(' ', ' ', ' ', '\u0085')
+      c.whitespace?
+    end
 
     # The frame loop (G1-G4). Returns whether the diagram is complete.
     #
@@ -102,6 +152,10 @@ module PlantUML
             start_directive(text, raw, number)
             outside = false
           end
+          next
+        end
+        if skip = exit_pause(lines, index, number)
+          index = skip
           next
         end
 
@@ -449,24 +503,21 @@ module PlantUML
     end
 
     # G16-G18. `newpage`, with or without a title, is a `Newpage`
-    # element (Paul, 2026-10-04: "Read it now"); `ignore newpage` and
-    # `autonewpage` are still refused, not implemented (D9). False when
-    # the line is not one of them after all.
+    # element (Paul, 2026-10-04: "Read it now"). `ignore newpage` and
+    # `autonewpage N` are each a `PageSetting`, and a `newpage` after
+    # `ignore newpage` an `IgnoredNewpage` (S19, plan 318 SEQPAGE). False
+    # when the line is not one of them after all.
     private def newpage(text, raw, number) : Bool
-      construct = if IGNORE_PAGE.matches?(text)
-                    "ignore newpage"
-                  elsif AUTONEWPAGE.matches?(text)
-                    "autonewpage"
-                  end
-      if construct
-        unsupported(number, raw, construct, Unsupported::Reason::NotImplemented)
+      if IGNORE_PAGE.matches?(text) || AUTONEWPAGE.matches?(text)
+        @ignore_newpage = true if IGNORE_PAGE.matches?(text)
+        @elements << PageSetting.new(number, raw)
         return true
       end
       return true if java_line_break?(raw, number, "a newpage")
       title = NEWPAGE.match!(text)[1]?
       # G16's page title needs a letter, digit, `_` or `.`.
       return false if title && !TEXT_CHAR.matches?(title)
-      @elements << Newpage.new(number, raw, title)
+      @elements << (@ignore_newpage ? IgnoredNewpage.new(number, raw) : Newpage.new(number, raw, title))
       true
     end
 
@@ -494,6 +545,22 @@ module PlantUML
     getter title : String?
 
     def initialize(@line_number, @source, @title = nil)
+    end
+  end
+
+  # `ignore newpage` or `autonewpage N` (01 S19). Neither draws anything
+  # at 1.2026.10: `ignore newpage` makes every later `newpage` an
+  # `IgnoredNewpage`, and `autonewpage`'s setter has its body commented
+  # out (`SequenceDiagram.java:268-270`, a00eddaf).
+  class PageSetting < Element
+    def initialize(@line_number, @source)
+    end
+  end
+
+  # A `newpage` after `ignore newpage` (`SequenceDiagram.newpage` returns
+  # at once): no page break, no separator, and its title is dropped.
+  class IgnoredNewpage < Element
+    def initialize(@line_number, @source)
     end
   end
 end

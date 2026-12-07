@@ -59,10 +59,10 @@ module PlantUML::Render
     property left : Float64 = 0.0
     property head : Rect = Rect.new(0, 0, 0, 0)
     # The head's lines, top first: its stereotype's, then its name.
-    property head_texts = [] of TextRun
+    property head_texts = [] of TextRun | Heads::HeadRule
     # nil under `hide footbox` (T47).
     property foot : Rect? = nil
-    property foot_texts = [] of TextRun
+    property foot_texts = [] of TextRun | Heads::HeadRule
     property x : Float64 = 0.0
     property top : Float64 = 0.0
     property bottom : Float64 = 0.0
@@ -394,6 +394,10 @@ module PlantUML::Render
       # sprite is measured in a participant's box alone, on its fill.
       sprites = Sprite.declared(@d)
       p.name.split(/\\n|\n/).each do |l|
+        # A separator row (11 S26), checked by `DiagramChecks`.
+        if strokes = Heads.separator(l)
+          next lines << Heads::Line.separator(strokes)
+        end
         pieces = l.empty? ? [Creole::Piece.new(" ", size: ps)] : Creole.pieces(l, ps, "participant name", p.line_number, headings: true, sprites: sprites, plain_chars: true)
         if pieces.any?(&.sprite) && !p.kind.participant?
           kind = p.kind.keyword

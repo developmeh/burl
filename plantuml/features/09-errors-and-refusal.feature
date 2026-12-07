@@ -1526,9 +1526,9 @@ Feature: Errors and refusal
     Then it is renderable
     And there are 2 participants
 
-  # T110 -- D7
-  @parser @differs
-  Scenario: An exit is refused by name
+  # T110 -- D7, read since plan 318 SEQEXIT (01 S27)
+  @parser
+  Scenario: An exit is read as the oracle reads it
     Given the diagram:
       """
       @startuml
@@ -1538,7 +1538,8 @@ Feature: Errors and refusal
       @enduml
       """
     When it is parsed
-    Then line 3 is unsupported as "!exit"
+    Then there are 1 messages
+    And it is renderable
 
   # T120 -- D7
   @parser @differs

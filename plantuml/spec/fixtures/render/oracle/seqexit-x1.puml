@@ -1,0 +1,5 @@
+@startuml
+A -> B : one
+!exit
+C -> D : two
+@enduml

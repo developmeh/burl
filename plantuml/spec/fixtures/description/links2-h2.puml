@@ -1,0 +1,6 @@
+@startuml
+node foo
+foo --> bar
+foo -[hidden]-> baz
+foo -[#red;#green;#blue]-> qux
+@enduml

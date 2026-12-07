@@ -42,3 +42,16 @@ module PlantUML::Render
   FontSizes.honours(StyleBlock)
   TextAlignment.honours(StyleBlock)
 end
+
+module PlantUML::Render
+  # `ignore newpage` and `autonewpage N` place nothing, and neither does a
+  # `newpage` that `ignore newpage` turned off (01 S19): 1.2026.10 draws
+  # c0047 and c0510 as one page, and c0048, c0511 and c0512 as if the
+  # line were not there.
+  Tiles.register(PageSetting) { |_el, _index, _ctx| nil }
+  Tiles.register(IgnoredNewpage) { |_el, _index, _ctx| nil }
+  FontSizes.honours(PageSetting)
+  TextAlignment.honours(PageSetting)
+  FontSizes.honours(IgnoredNewpage)
+  TextAlignment.honours(IgnoredNewpage)
+end

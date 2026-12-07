@@ -1,0 +1,8 @@
+@startuml
+node A
+node B
+node C
+A .. B
+A ~~ C : x
+A == B
+@enduml

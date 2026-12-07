@@ -212,7 +212,7 @@ and stroked 1 in `#181818`; other keywords' letters and colors are S13's.
 
 **S4. One class alone** (c1-one): the box at 7, 7, and a page 7 + the box +
 7 each way, then the margin of 5 and the `(int)(x + 1)` of every page. Every
-class page is wrapped in its chrome as a description page is (12 S35, since
+class page is wrapped in its chrome as a description page is (12 S42, since
 PAGECHROME: a legend that is no table, a header, a footer and a caption).
 
 **S5. Decorations** (c2-w02, c2-w03, c2-w04, c2-w46, c2-w47). Each is drawn

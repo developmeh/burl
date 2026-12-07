@@ -1254,9 +1254,9 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
     Then the oracle exits 0
     And the oracle's output contains "═"
 
-  # D9, fixed.
+  # D9, fixed; S19, read since plan 318 SEQPAGE.
   @parser
-  Scenario: ignore newpage is refused
+  Scenario: ignore newpage is read, and turns the later newpage off
     Given the diagram:
       """
       @startuml
@@ -1267,8 +1267,9 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
       @enduml
       """
     When it is parsed
-    Then line 2 is unsupported as "ignore newpage"
-    And element 3 is a Newpage
+    Then element 1 is a PageSetting
+    And element 3 is an IgnoredNewpage
+    And it is renderable
 
   # T45
   @oracle
@@ -1286,9 +1287,9 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
     Then the oracle exits 0
     And the oracle's output does not contain "═"
 
-  # D9, fixed.
+  # D9, fixed; S19, read since plan 318 SEQPAGE.
   @parser
-  Scenario: autonewpage is refused
+  Scenario: autonewpage is read and does nothing
     Given the diagram:
       """
       @startuml
@@ -1298,7 +1299,9 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
       @enduml
       """
     When it is parsed
-    Then line 2 is unsupported as "autonewpage"
+    Then element 1 is a PageSetting
+    And there are 2 messages
+    And it is renderable
 
   # T48
   @oracle
@@ -2218,9 +2221,9 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
 
   # ---------------------------------------------------------------- pausing
 
-  # Agrees with the out-of-scope rule for ! lines.
+  # S27, read since plan 318 SEQEXIT.
   @parser
-  Scenario: !exit is refused by name
+  Scenario: !exit stops the reading, and the diagram draws what came before it
     Given the diagram:
       """
       @startuml
@@ -2230,7 +2233,9 @@ Feature: The lexical layer and the frame of a PlantUML sequence diagram
       @enduml
       """
     When it is parsed
-    Then line 3 is unsupported as "!exit"
+    Then there are 2 participants
+    And there are 1 messages
+    And it is renderable
 
   # T76
   @oracle

@@ -963,6 +963,76 @@ colour, a syntax error in 1.2026.10. A stereotype is not one of these:
 it has its own rule (`Heads`), which drew all four before.
 Examples: `render_plain_places_spec.cr`.
 
+Rows S26-S29 were measured 2026-12-06 on 1.2026.10 by plan 318's
+SEQCREOLE unit, on the corpus's c0157, c0495, c0496, c0035 and c0428
+and 33 probes (four families, each with its own examples and mutant).
+
+**S26. A `----` or `====` line in a participant's name is a separator
+row** (c0157; probes p1-p4, p6, p7). In a `participant` whose name has
+more than one line (a `[ ]` display, or `\n`s), 1.2026.10 draws that
+line as a row 10 tall: one line, 1 wide in the head's border colour,
+across the whole box at the row's middle (`----`), or two, the second 2
+below (a line of four or more `=`). The row is at least 10 wide; the
+text rows around it are laid out as S1-S7 say, a heading included.
+`participant Foo [ =Title / ---- / second line ]` is 88.466 x 67.584,
+its rule at 46.516. Still refused, as "creole strike-through, a heading
+or a separator in a participant name": a titled rule (`--s--` draws the
+title between two short lines), `------` and other lengths of `-`, a
+dotted rule, the line in another kind's name, and a name of that line
+alone. Examples: `render_seqcreole_spec.cr`, "S26".
+
+**S27. A divider whose label is a creole heading draws the heading**
+(c0495, c0496; probes d0-d6, d8). The label is what the divider's `==`
+leave: `===x===` is `=x=`, a level-1 heading of `x=`, drawn bold at 17
+(13 + 4) in a box sized from it, 33.779 x 31.154; `== =h ==` draws `h`
+at 17; `== ==h ==` draws `h` at 15. A lone `=` with nothing after it
+(`=====`) draws `=` as written. Still refused: a strike-through (`--x--`
+draws it struck and a blank run after it), a lone `=` before a blank
+(`== = ==` draws 5.448 taller, an empty heading), a level-4 heading
+(bold italic, refused everywhere), and creole inside a heading. Examples:
+"S27".
+
+**S28. A `\\` in a message's label is one `\`** (c0035; probes e1-e4,
+x1-x6, e6-e8). The jar reads the pair before anything else and leaves
+one `\`: `two \\\\` draws `two \\`, `a\\b` draws `a\b`, `\\` draws `\`,
+`\\**b**` draws `\` and a bold `b`, `**a\\**` a bold `a\`, and in a
+return's or a self-message's label the same. The pair also keeps a `\n`
+after it from breaking the line: `a\\nb` draws `a\nb` on one line, and
+`a\\\\nb` draws `a\\nb`. A `\\` before `t`, `l` or `r` goes on to be
+read again (`a\\t` draws `a` and a tab), and so does one before `~`
+(`a\\~b` draws `a~b`); both are refused by name, as are a `\` left
+unpaired, a `\\` under a wrap width, and a `\\` beside a `~`, a
+monospace run or a `<U+…>`, which are unmeasured. A line holding a
+`[[…]]` link is read as before, by the link's own rules (S22).
+Examples: "S28".
+
+**S29. A `[` or `]` in a group's bracketed label is text** (c0428;
+probes g1, g3-g5, g7, g8). The label an `alt`, `loop`, `opt` or other
+keyword shows in brackets, or a `group`'s second label, is drawn inside
+the `[` and `]` the tab adds, brackets and all: `alt label [bracket]`
+draws `[label [bracket]]`, `alt a]b` draws `[a]b]`, `loop [a] b` draws
+`[[a] b]`. Where the drawn text holds a `[[…]]`, the jar reads a link:
+`alt [bracket]` draws `bracket` underlined, a link to `bracket`, and that
+is refused by name. A bracket beside a monospace run stays refused as
+"creole or an escape in a group label", as before. An else's
+label is not in this row. Examples: "S29".
+
+**S30. A multi-line participant's lifeline title is its first line**
+(plan 318 PARTTITLE, measured 2026-12-06 on 1.2026.10, probes t1-t8 and
+the seven S26 fixtures). Each lifeline's group carries a `<title>`: the
+name, or its stereotype's parts (`Page.title`), mangled as `Svg.title`
+writes it. For a name of several lines, a `\n` or a `[ ]` display, the
+jar titles it with the first line alone (`ComponentRoseLine.java:82` takes
+`Display.toTooltipText`, which is `get(0)`, `Display.java:602-606`, at
+a00eddaf): `"a\nb"` is titled `a`, an
+actor's too; `"**a**\nb"` is `..a..`; `[ =Title / ---- / x ]` is
+`.Title`; `"\nb"`, whose first line is empty, has an empty title; under
+`sequenceParticipant underline`, `"a\nb"` is `.u.a`. A stereotype's
+title is unchanged (`"a\nb" as Foo <<S>>` is `..S..`). The shard joined
+every line (`a.nb`) until this row. svgcmp and the judge don't compare
+titles, so no verdict moved; `SvgGeometry.paint_difference` does.
+Examples: `render_seqcreole_spec.cr`, "S30".
+
 ## Oracle transcripts
 
 Each transcript gives the probe's source between `@startuml` and

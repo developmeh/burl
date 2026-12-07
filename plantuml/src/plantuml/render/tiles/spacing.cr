@@ -45,7 +45,21 @@ module PlantUML::Render
     # bold U+00A0 run of its own, where `== mono ==` draws none (measured
     # 2026-11-18, lane-pumlmono2). Nil for a label drawn as written.
     private def mono_line(ctx : Context) : Heads::Line?
-      MonoLine.line(@divider.text + @divider.tail, ctx.font_size(nil, DIVIDER_SIZE), true, "divider", @divider.line_number, ctx.measure)
+      MonoLine.line(@divider.text + @divider.tail, ctx.font_size(nil, DIVIDER_SIZE), true, "divider", @divider.line_number, ctx.measure) || heading_line(ctx)
+    end
+
+    # A label that is a creole heading, `=` and text (11 S27): its text
+    # alone, at the heading's size, bold. `===x===` draws `x=` at 17 and
+    # `== =h ==` draws `h` at 17 (1.2026.10, 2026-12-06, plan 318
+    # SEQCREOLE). A lone `=` is not one, and draws as written.
+    private def heading_line(ctx : Context) : Heads::Line?
+      return nil unless DividerTile.heading?(@divider.text)
+      pieces = Creole.pieces(@divider.text, ctx.font_size(nil, DIVIDER_SIZE), "divider", @divider.line_number, headings: true, bold: true)
+      Heads::Line.name(pieces, ctx.measure)
+    end
+
+    def self.heading?(text : String) : Bool
+      !text.matches?(Creole::MONOSPACED) && text.size > 1 && text.starts_with?('=')
     end
 
     private def line_height(ctx : Context) : Float64
@@ -118,7 +132,11 @@ module PlantUML::Render
     # A lone `_`, a `#` inside the label, a lone `"` and a `>` draw as
     # written (11 S25), except beside a monospace run.
     raise Refused.new("creole or an escape in a divider", d.line_number) if DiagramChecks.plain_or_run_creole?(d.text)
-    raise Refused.new("creole strike-through or a heading in a divider", d.line_number) if DiagramChecks.creole_marks?(MonoLine.unwrapped(d.text), DiagramChecks::LineMarks::Divider)
+    raise Refused.new("creole strike-through in a divider", d.line_number) if DiagramChecks.creole_marks?(MonoLine.unwrapped(d.text), DiagramChecks::LineMarks::Divider)
+    # `=====` draws a lone `=` as written, but `== = ==` draws 5.448
+    # taller: the jar reads the `=` and the blank after it as an empty
+    # heading (1.2026.10, 2026-12-06), which is unmeasured beyond that.
+    raise Refused.new("a lone = before a blank in a divider", d.line_number) if d.text == "=" && !d.tail.empty?
     # A run's divider draws its tail (`DividerTile#mono_line`); a tail of
     # anything but spaces there is unmeasured.
     if d.text.matches?(Creole::MONOSPACED) && !d.tail.each_char.all?(' ')
