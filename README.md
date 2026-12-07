@@ -145,6 +145,8 @@ Step-by-step recipes are in [docs/how-to/](docs/how-to/).
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 
+burl is developed with Claude, Anthropic's model: a maintainer directs Claude Code sessions that write the code, tests and docs. CONTRIBUTING lists [the models that built burl](CONTRIBUTING.md#models-that-built-burl), and says how a patch written with an AI tool is reviewed.
+
 ## License
 
 See [LICENSE](LICENSE) and [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).

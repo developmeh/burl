@@ -518,6 +518,12 @@ release <version> <notes-file>`, which refuses on a dirty tree and
 verifies that the tag message survived git's `#`-stripping. Pushing the
 tag is the maintainer's call.
 
+Before cutting a release, check that
+[Models that built burl](#models-that-built-burl) lists every model
+the sessions since the previous release ran on, and add a row for any
+that is missing. Commits no longer name their model, so nothing else in
+the repository records it.
+
 `just release` also refuses to tag a tree that no mutation run was
 recorded against. It passes when [`mutation/survivors.tsv`](mutation/survivors.tsv)
 records a run against the commit the release was cut from. It also
@@ -762,9 +768,14 @@ both times, with a deliberate `unused = 42` sitting in the tree.
 
 ## Patches written with AI tools
 
+burl is built with Claude, Anthropic's model. A maintainer directs Claude
+Code sessions, and those sessions write the code, the tests and these
+documents; the table under [Models that built burl](#models-that-built-burl)
+names each model. That credit is kept here and in the README rather than
+in each commit, so a commit carries no attribution trailer.
+
 A patch written with an AI assistant is welcome, on the same terms as
-any other patch. burl's own commits are written this way: a maintainer
-directs Claude sessions, and each commit names the model that wrote it.
+any other patch.
 
 - **A person answers for the patch.** That person has read every line,
   can explain any of it in review, and has the right to license it
@@ -777,15 +788,49 @@ directs Claude sessions, and each commit names the model that wrote it.
 - **Claims are things that were run.** "The check passes" in a commit
   message means the check was run on that commit and its exit code
   read. A model's statement that it would pass is not a result.
-- **Please say which tool wrote it.** End the commit message with a
-  `Co-Authored-By:` trailer that names the model, such as
-  `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>`. Git reads
-  a trailer only from the message's last paragraph, so it sits there
-  with no blank line under it. `git log -1 --format='%(trailers)'`
-  prints what git read. A patch without the trailer is still reviewed.
+- **Please say which tool wrote it, in the email.** Name the assistant
+  and the model in the patch email, under the `---` line, or in the
+  cover letter of a series. Leave attribution trailers such as
+  `Co-Authored-By:` out of the commit message. A patch that names no
+  tool is still reviewed.
 - **An agent may send the patch, when the email names its person.** If
   an agent mails the patch to the list, the email says who answers for
   it, by name and address. Review questions go to that person.
+
+### Models that built burl
+
+Each row is one model, with the number of burl commits that named it
+and the dates of the first and last of them.
+
+| Model | Commits naming it | First | Last |
+|-------|------------------:|-------|------|
+| Claude Opus 5.5 | 2,240 | 2026-10-15 | 2026-12-07 |
+| Claude Opus 5 (1M context) | 886 | 2026-08-08 | 2026-09-26 |
+| Claude Opus 5.5 (1M context) | 814 | 2026-09-23 | 2026-10-18 |
+| Claude Sonnet 5.5 | 411 | 2026-11-08 | 2026-12-05 |
+| Claude Sonnet 5 | 100 | 2026-08-08 | 2026-09-07 |
+| Claude Fable 5.1 | 83 | 2026-08-30 | 2026-11-30 |
+| Claude Fable 5.2 | 28 | 2026-11-20 | 2026-12-02 |
+| Claude Fable 5 | 15 | 2026-08-08 | 2026-08-31 |
+| Claude Opus 4.8 | 1 | 2026-09-14 | 2026-09-14 |
+
+Until 2026-12-07, each commit named its model in a `Co-Authored-By:`
+trailer, and the counts are those trailers, counted on that day across
+every branch. Dates are author dates. A commit that named two models
+counts in both rows, which 28 commits did, so the rows add up to more
+than the 4,550 commits that named a model. Of all 5,285 commits, 735
+named none: 361 merges and 374 commits that left the trailer out. So the
+counts are a floor. A model that only reviewed a change, measured it or
+ran a check made no commit, and it has a row only if it also wrote one.
+
+Commits no longer name their model, so new work is counted nowhere and
+the counts and Last dates stay as they were on 2026-12-07. A model the
+table does not list gets a row when it is first used: the date goes in
+First, and Commits and Last read "--". The maintainer adds that row in
+the same change, including for an outside patch, whose email names the
+model. Before a release, the maintainer checks the table against the
+models the sessions since the last release ran on; see
+[Releases, versions and MCP servers](#releases-versions-and-mcp-servers).
 
 ## Sending a patch
 
