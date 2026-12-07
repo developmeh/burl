@@ -80,7 +80,16 @@ module Burl
       # follows the swap for free.
       def read_only? : Bool
         Burl::SchemaKnowledge.from_the_future?(@db.db) ||
-          Burl::SchemaKnowledge.refused_while_open?(@db.db) || unknown_schema?
+          Burl::SchemaKnowledge.refused_while_open?(@db.db) || unknown_schema? || unwritable_on_disk?
+      end
+
+      # Was this file not writable on disk when it was opened (`chmod 444`,
+      # say)? Every write is refused as a held file's is
+      # (`Burl::UnwritableRefused`), and the editor does not open, so
+      # nothing is typed that could never be saved (RO-CRASH, plan 2320).
+      # Read off `SchemaKnowledge` for `#read_only?`'s reason.
+      def unwritable_on_disk? : Bool
+        Burl::SchemaKnowledge.unwritable?(@db.db)
       end
 
       # Does this file's schema hold objects this build does not know?
@@ -154,6 +163,7 @@ module Burl
       # looked cheap in a picture and was a ~30-site change to the app's
       # coordinate system once measured. The footer costs one string.
       def read_only_message : String
+        return Footer::NOT_WRITABLE if unwritable_on_disk?
         if read_only_flashing?
           "! older burl -- nothing was changed"
         else
@@ -211,7 +221,7 @@ module Burl
           note_read_only_refusal!
           true
         else
-          held_elsewhere? || replaced_on_disk? || damaged?
+          held_elsewhere? || replaced_on_disk? || damaged? || unwritable_on_disk?
         end
       end
 

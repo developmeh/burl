@@ -113,6 +113,7 @@ module Burl
 
         statements.each do |statement|
           next damage_blocks!(database) if statement == DAMAGE_BLOCKS
+          next File.chmod(database.path, 0o444) if statement == READ_ONLY_FILE
           database.db.exec(statement)
         rescue ex
           STDERR.puts "burl: #{ENV_VAR} could not run #{statement.inspect}: #{ex.message}"
@@ -149,6 +150,12 @@ module Burl
       # run together on one connection, which a line per statement through
       # the pool would not promise.
       DAMAGE_BLOCKS = "damage-blocks"
+
+      # The other line that is not SQL: `read-only-file` takes write
+      # permission off the notebook's file, as `chmod 444` does (RO-CRASH,
+      # the `read-only-on-disk` scenario). Its folder stays writable. The
+      # `SchemaKnowledge.remember!` below then finds it as an open would.
+      READ_ONLY_FILE = "read-only-file"
 
       private def self.damage_blocks!(database : Burl::Database) : Nil
         database.db.using_connection do |c|

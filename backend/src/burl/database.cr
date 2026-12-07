@@ -1281,6 +1281,9 @@ module Burl
         # A damaged file (`DamagedRefused`): rewriting it can add to the
         # damage, so nothing is checkpointed or rewritten.
         damaged.try { |reason| raise DamagedRefused.new(reason) }
+        # A file not writable on disk (`UnwritableRefused`): the checkpoint
+        # and the tail below would meet SQLite's own refusal part-way.
+        raise UnwritableRefused.new if SchemaKnowledge.unwritable?(@db)
         # A newer burl upgraded the file while it was open here, and a
         # write has been refused for it (BUG STALEUI, plan 284). The file is
         # that build's now: the checkpoint, the prunes and the tail below
@@ -2212,6 +2215,8 @@ module Burl
         raise HeldElsewhereRefused.new if held?
         # A damaged pool writes nothing either -- see `#save`.
         damaged.try { |reason| raise DamagedRefused.new(reason) }
+        # Nor a file not writable on disk -- see `#save`.
+        raise UnwritableRefused.new if SchemaKnowledge.unwritable?(@db)
         # Nor a pool refused because a newer burl upgraded the file -- see `#save`.
         raise NewerFileRefused.new if SchemaKnowledge.refused_while_open?(@db)
         # #563, outside `#with_exclusive_file` for `#save`'s reason: the
