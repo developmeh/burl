@@ -105,6 +105,11 @@ expect "none, two models on one unit, a repeated row: passes" 0 "names 3 model(s
 # 7. With no ledger at the previous tag, every row is this release's.
 expect "no ledger at the previous tag: every row counts" 0 "- Claude Opus 5.5 -- 2 changes" -- bash "$script" print "$r"
 
+# 8. A ledger that lost its header line refuses; the same ledger with it
+#    passed in 7.
+sed -i 1d "$r/docs/release/models.tsv"
+expect "a ledger without its header line: refuses" 1 "does not start with its header line" -- bash "$script" print "$r"
+
 echo
 if [ "$failures" -gt 0 ]; then
   echo "release-models selftest: $failures example(s) failed"

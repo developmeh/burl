@@ -45,6 +45,10 @@ previous_tag() {
 new_rows() {
   local repo=$1 tag
   [ -f "$repo/$ledger_path" ] || die "no $ledger_path in $repo."
+  # Line 1 is skipped as the header, so a file that lost it would drop
+  # its first row without a word.
+  [ "$(head -n 1 "$repo/$ledger_path")" = "$(printf 'merged\tunit\tmodel')" ] \
+    || die "$ledger_path does not start with its header line, merged<TAB>unit<TAB>model; its first row would not be counted."
   tag=$(previous_tag "$repo")
   local now; now=$(rows_of < "$repo/$ledger_path" | sort -u)
   local then=""

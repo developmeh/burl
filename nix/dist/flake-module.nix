@@ -1224,8 +1224,9 @@
           mutant table   's/grep -qF "| \$m |" "\$repo\/CONTRIBUTING.md" ||/true ||/'    "a model missing from CONTRIBUTING's table: refuses"
           mutant compare 's/if \[ "\$want" != "\$have" \]; then/if false; then/'        "notes with a wrong count: refuses"
           mutant empty   's/if \[ -z "\$rows" \]; then/if false; then/'                 "no ledger rows since the tag: refuses"
+          mutant header  's/    || die "\$ledger_path does not start/    || true "$ledger_path does not start/' "a ledger without its header line: refuses"
 
-          echo "release-models: every example passed, and 4 of 4 mutants were killed" > $out
+          echo "release-models: every example passed, and 5 of 5 mutants were killed" > $out
         '';
 
         # `just release`'s darwin push (cache-darwin.sh), tested with no Mac, no network and no cachix: the
