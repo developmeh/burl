@@ -103,14 +103,26 @@ module Burl
     # lineage: every shared pin, since the drain checks that theirs names
     # the tree the lineage stands at. `sync_tree_spec.cr` compares the base
     # this gives with a whole snapshot's.
+    #
+    # `created_at` counts milliseconds, so two checkpoints can share one.
+    # A checkpoint tied with the newest one but named before it is left
+    # out, as it would be on a machine slow enough not to tie: checkpoint
+    # names order as they were made (`Merkle.checkpoint_name`), so it is
+    # the older, and the drain, which breaks a tie by the order rows were
+    # written, never picks it over the newest (SYNC-TIE, plan 2184). Other
+    # kinds' names say nothing about order, so a tie with one is carried.
     private def self.carried_rows(mine : Array(Merkle::Root), shared : Array(RootRow)) : Array(RootRow)
       verbatim = mine.map { |r| {r.name, r.hash, r.created_at} }.to_set
       both = shared.select { |r| verbatim.includes?({r.name, r.hash, r.created_at}) }
       voters = both.reject { |r| Merkle.merge_base_pin?(r.name) }
       voters = both if voters.empty?
       return shared if voters.empty?
-      since = voters.max_of(&.created_at)
-      shared.select { |r| r.created_at >= since || r.kind == "pin" } # rule:carrypins
+      newest = voters.max_by { |r| {r.created_at, r.name} }
+      shared.select do |r|
+        next true if r.kind == "pin" # rule:carrypins
+        next r.created_at > newest.created_at unless r.created_at == newest.created_at
+        !(r.kind == "checkpoint" && newest.kind == "checkpoint" && r.name < newest.name) # rule:checkpointtie
+      end
     end
 
     # Home's side of a pull: the rows named in `want`, oldest first, and

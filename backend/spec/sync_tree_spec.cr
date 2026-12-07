@@ -400,6 +400,78 @@ describe "a whole-notebook pull by diff" do
       end
     end
   end
+
+  # SYNC-TIE (plan 2184). `created_at` counts milliseconds, so a fast
+  # machine can write two checkpoints in one. The pull carries the newest
+  # row both files hold and every row after it, and a tie made the older
+  # checkpoint count as "at or after" too: one row more than a slower
+  # machine carries. Checkpoint names order as they were made
+  # (`Merkle.checkpoint_name`), so the name breaks the tie as the order of
+  # writing would. Predicted: the tied pull carries the rows the spaced
+  # pull carries, the newer checkpoint and not the older.
+  it "carries the same rows when home's last two checkpoints share a millisecond" do
+    spaced = st_carried(tied: false)
+    tied = st_carried(tied: true)
+    tied[:carried].size.should eq(spaced[:carried].size)
+    tied[:carried].should contain(tied[:newer])
+    tied[:carried].should_not contain(tied[:older])
+  end
+
+  # Predicted: with the tie, the rows carried still give the drain the
+  # base a whole snapshot gives.
+  it "merges to the same tree as a whole snapshot when two checkpoints share a millisecond" do
+    st_pair do |home, desk|
+      st_tie_checkpoints(home, desk, tied: true)
+      st_append(home, "Log", "home edit")
+      st_append(desk, "Other", "desk edit")
+      with_scratch_path do |twin_path|
+        desk.publish_snapshot_to(twin_path)
+        twin = Burl::Database.open(twin_path)
+        begin
+          with_scratch_path do |whole|
+            home.publish_snapshot_to(whole)
+            twin.import_from!(whole)
+          end
+          with_scratch_path { |dest| st_pull(home, desk, dest); st_merge(desk, dest) }
+          desk.merkle.root_hash.should eq(twin.merkle.root_hash)
+          st_body(desk, "Log").should contain("home edit")
+        ensure
+          twin.close
+        end
+      end
+    end
+  end
+end
+
+private ST_AT_FORMAT = "%Y-%m-%dT%H:%M:%S.%LZ"
+
+# Moves the older of home's two newest checkpoints, in both files, to the
+# newer one's millisecond (`tied`) or to the millisecond before it, and
+# returns their names, older first. Neither moves later, so every row
+# written after the pair still comes after it. The desk is a snapshot, so
+# it holds both rows verbatim.
+private def st_tie_checkpoints(home : Burl::Database, desk : Burl::Database, tied : Bool) : {String, String}
+  newest = home.merkle.roots("checkpoint").first(2)
+  newest.size.should eq(2)
+  newer, older = newest[0], newest[1]
+  newer_at = Time.parse_utc(newer.created_at, ST_AT_FORMAT)
+  older_at = (tied ? newer_at : newer_at - 1.millisecond).to_s(ST_AT_FORMAT)
+  {home, desk}.each do |db|
+    db.db.exec("UPDATE merkle_roots SET created_at = ? WHERE name = ?", older_at, older.name)
+  end
+  {older.name, newer.name}
+end
+
+# The names a pull from a fresh pair carries, with home's last two
+# checkpoints tied or a millisecond apart.
+private def st_carried(tied : Bool)
+  result = nil
+  st_pair do |home, desk|
+    older, newer = st_tie_checkpoints(home, desk, tied)
+    carried = Burl::SyncExchange.plan_pull(desk, st_rows(home)).carried.map(&.name)
+    result = {carried: carried, older: older, newer: newer}
+  end
+  result.not_nil!
 end
 
 # One column of one identity table in what home sent.
