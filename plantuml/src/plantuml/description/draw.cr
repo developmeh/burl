@@ -236,6 +236,9 @@ module PlantUML::Description
         raise Render::Refused.new("an empty line in a link's label", link.line_number) if l.empty?
         EntityImage.check_marks(l, PLACE, link.line_number)
         pieces = Render::Creole.pieces(l, style.arrow_size, PLACE, link.line_number, escape: EntityImage::ESCAPE)
+        # A plain link's line is not wrapped, as a plain component's is not:
+        # no wrapWidth is set, and the jar draws it as one text (12 S32, S41).
+        next @lines << pieces if link.plain
         @lines.concat(EntityImage.wrap(pieces, style.wrap_width, link.line_number, @m, PLACE))
       end
       @width = @lines.max_of { |ps| line_width(ps) } + 2 * MARGIN
@@ -353,9 +356,9 @@ module PlantUML::Description
       # `clusters` stays parallel to `g.groups`: siblings are in source
       # order, which is their id order, so `Dot.text` writes them as Svek
       # does.
-      # A plain link may have no label at all (12 S33); C4 writes one on every
-      # link that is not hidden.
-      labels = g.links.map { |l| l.hidden || (l.plain && l.label.empty?) ? nil : LinkLabel.new(l, style, m) }
+      # A plain link may have no label at all (12 S33), and a hidden one keeps
+      # it in dot (12 S41); C4 writes one on every link that is not hidden.
+      labels = g.links.map { |l| (l.hidden && !l.plain) || (l.plain && l.label.empty?) ? nil : LinkLabel.new(l, style, m) }
       edges = g.links.map_with_index do |l, j|
         inv, length = arrow(l)
         from, to = inv ? {ids[l.to], ids[l.from]} : {ids[l.from], ids[l.to]}
@@ -475,7 +478,7 @@ module PlantUML::Description
       label_at = links.map { |e| e.label_w ? flip.call(placed.labels[e.id]) : {0.0, 0.0} }
       # A uml2 composite's title sits 11 lower, under its icon (12 S35).
       dys = g.groups.map { |grp| grp.composite? && !pl.style.component_rect? ? COMPOSITE_ICON_DROP : 0.0 }
-      boxes = extent(pl, placed, flip, frames, paths, ends, label_at, m, g.links.map(&.plain), dys)
+      boxes = extent(pl, placed, flip, frames, paths, ends, label_at, m, g.links, dys)
       dx = CORNER - boxes.min_of(&.[0])
       dy = CORNER - boxes.min_of(&.[1])
       # Svek's own size, unrounded (`SvekResult.calculateDimension`): the
@@ -507,7 +510,7 @@ module PlantUML::Description
     private def self.extent(pl : Plan, placed : Dot::Placement, flip : Proc(Point, Point),
                             frames : Array({Float64, Float64, Float64, Float64}), paths : Array(Array(Point)),
                             ends : Array({Bool, Bool}), label_at : Array(Point), m : Render::TextMeasure,
-                            plains : Array(Bool) = [] of Bool, dys : Array(Float64) = [] of Float64) : Array({Float64, Float64, Float64, Float64})
+                            links : Array(Link) = [] of Link, dys : Array(Float64) = [] of Float64) : Array({Float64, Float64, Float64, Float64})
       boxes = [] of {Float64, Float64, Float64, Float64}
       pl.nodes.each_with_index do |n, i|
         x, y = flip.call(placed.nodes[n.id])
@@ -529,9 +532,11 @@ module PlantUML::Description
         end
       end
       paths.each_with_index do |ps, j|
-        ps.each { |(x, y)| boxes << {x, y, x, y} }
+        # A link of several colours reaches its last copy too (12 S41).
+        shift = 2.0 * {(links[j]?.try(&.paint).try(&.colours.size) || 0) - 1, 0}.max
+        ps.each { |(x, y)| boxes << {x, y, x + shift, y + shift} }
         at_start, at_end = ends[j]
-        plain = plains[j]? || false
+        plain = links[j]?.try(&.plain) || false
         hs = [] of Array(Point)
         hs << head(ps.reverse, plain) if at_start
         hs << head(ps, plain) if at_end
@@ -697,17 +702,15 @@ module PlantUML::Description
           drawn << head(ps, l.plain)
           trimmed = trim(trimmed, l.plain)
         end
-        segs = [Render::DL::Segment.new('M', [trimmed[0][0], trimmed[0][1]])]
-        trimmed[1..].each_slice(3) do |c|
-          raise Render::Refused.new("a Graphviz path that is not cubic", l.line_number) unless c.size == 3
-          segs << Render::DL::Segment.new('C', c.flat_map { |(x, y)| [x, y] })
-        end
-        lp = style.link(l)
+        lp, colours = link_paint(style, l)
         # `..` and `..>` are dashed 7,7, `~~` 1,3, and `==` is 2 wide (12 S33, S38).
-        line = Render::DL::Stroke.new(lp.colour, l.body == '=' ? 2.0 : lp.width, l.dotted ? [7.0, 7.0] : l.body == '~' ? [1.0, 3.0] : lp.dash)
+        width, dash = l.body == '=' ? 2.0 : lp.width, l.dotted ? [7.0, 7.0] : l.body == '~' ? [1.0, 3.0] : lp.dash
         head_line = Render::DL::Stroke.new(lp.colour, lp.width)
-        items << Render::DL::Path.new(segs, Render::DL::Paint.new(fill: "none", stroke: line))
+        path = ->(k : Int32) { Render::DL::Path.new(cubic(trimmed, 2.0 * k, l.line_number), Render::DL::Paint.new(fill: "none", stroke: Render::DL::Stroke.new(colours[k], width, dash))) }
+        # The first colour's path, its heads, then the other colours' (12 S41).
+        items << path.call(0)
         drawn.each { |pts| items << Render::DL::Poly.new(pts, Render::DL::Paint.new(fill: lp.colour, stroke: head_line)) }
+        (1...colours.size).each { |k| items << path.call(k) }
         lx, ly = move.call(label_at[j])
         pl.labels[j].try &.runs(lx, ly).each { |t| Render::Draw.text(items, t, fill: lp.text) }
       end

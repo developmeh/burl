@@ -1014,6 +1014,37 @@ i1 and i4 are shielded; i3 and i6, with a link of length 1, are not.
 the class pages byte for byte as before. Refused by name, unmeasured: an
 interface with a stereotype, a colour or a body, a double-decorated link
 of length 1 to one, and the lollipop forms (`-(`, `)-`).
+
+**S41. A plain link's style** (plan 2290 P2c, measured 2026-12-07 on
+1.2026.10 on deployment-diagram-11 to -16, with the jar's `.dot` through
+the shim). A plain link's arrow may carry a bracket after its first
+dash, `-[...]->`, of comma-separated items: one colour `#c`, or several
+`#a;#b;#c`; `bold`; `dashed`; `dotted`; `hidden`; `plain`; and
+`thickness=N`. After its far end it may carry an inline style,
+`#c;line.bold;text:c`, of `;`-separated items: `#c` or `line:c` (the
+line's colour), `line.bold`, `line.dashed`, `line.dotted`, and `text:c`
+(the label's colour). None of it reaches dot: the edge is written as an
+unstyled one's. It is drawn so:
+- **Colour** strokes the path and fills and strokes the head. Several
+  colours draw the path once per colour, the k-th moved (2k, 2k), and
+  the head once in the first (-13's `#blue;#yellow;#green`). A bracket
+  colour leaves the label black; `text:c` colours the label.
+- **Width:** `bold` is 2 and `thickness=N` is N, for the path and the
+  head's stroke both (the head's points are unchanged). Unstyled is 1.
+- **Dash:** `dashed` is 7,7 and `dotted` 1,3, on the path; the head is
+  solid. `plain` is solid.
+- **`hidden`**: laid out as any link, its edge and its label's table in
+  dot, and nothing of it drawn, not even its `<g class="link">`. Its
+  path and its label still reach the page's extent, as if drawn (probe h1:
+  a long label on a hidden link widens the page to 542 from 132).
+- Each colour's copy reaches the page's extent (probe h2, three colours).
+
+Items combine (-15: `#green,dashed,thickness=4`). The colour copies are
+drawn in order: the first colour's path, its head, then the rest. A plain
+link's label is one text per line, not wrapped, as a plain component's
+name is (S32). Refused by name, unmeasured: any other item, a colour
+without `#` or naming none, an inline style on a link with a bracket, and
+an inline style on a `..`, `~~` or `==` link.
 ## Oracle transcripts
 
 Each source below is in `spec/fixtures/description/` with the `.dot`

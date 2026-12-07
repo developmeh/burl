@@ -84,7 +84,7 @@ describe "plain component diagrams (12 G6, S32, S33)" do
   {
     {"component A <<svc>>\ncomponent B\nA --> B", "a component with a stereotype, a colour or a body"},
     {"component [Web Server] #Yellow\ncomponent B\nA --> B", "a component with a stereotype, a colour or a body"},
-    {"component A\ncomponent B\nA -[#red]-> B", "a link written -[#red]->"},
+    {"component A\ncomponent B\nA -[norank]-> B", "a link style [norank]"},
     {"component A\ncomponent B\nA --o B", "a link written --o"},
     {"component A\ncloud N\nA --> N", "cloud in a description diagram"},
     {"component A", "a description diagram of one element"},

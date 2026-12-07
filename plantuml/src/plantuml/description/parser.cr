@@ -49,7 +49,12 @@ module PlantUML::Description
   # <<t>> : x` (12 S19).
   record Link, from : String, to : String, label : String, line_number : Int32,
     length : Int32 = 2, direction : String? = nil, head_to : Bool = true, head_from : Bool = false, hidden : Bool = false,
-    tags : Array(String) = [] of String, plain : Bool = false, dotted : Bool = false, body : Char = '-'
+    tags : Array(String) = [] of String, plain : Bool = false, dotted : Bool = false, body : Char = '-',
+    paint : PlainPaint? = nil
+
+  # A plain link's own style (12 S41): its colours, one path each, its
+  # width, its dash and its label's colour, each nil where unwritten.
+  record PlainPaint, colours : Array(String), width : Float64?, dash : Array(Float64)?, text : String?
 
   # A description diagram: the elements the shared frame, preprocessor and
   # skinparam reading produced (its `Diagram`), and its entities and links
@@ -160,9 +165,10 @@ module PlantUML::Description
     INTERFACE      = /\A(?:\(\)|interface)#{WS}+(?:"([^"]*)"#{WS}+as#{WS}+([\p{L}\p{N}_.]+)|([\p{L}\p{N}_.]+))\z/i
     INTERFACE_LINE = /\A(?:\(\)|interface#{WS})/i
     SHORTHAND      = /\A\[([^\]\[*][^\]\[]*)\](?:#{WS}+as#{WS}+([\p{L}\p{N}_]+))?\z/
-    # A plain link (12 G6, S33): an end is an alias or a `[L]`.
+    # A plain link (12 G6, S33): an end is an alias or a `[L]`; its arrow may
+    # be `-[...]->`, and an inline style may follow its far end (12 S41).
     PLAIN_END  = %q((\[[^\]\[*][^\]\[]*\]|\(\)[ \t]*[\p{L}\p{N}_.]+|[\p{L}\p{N}_.]+))
-    PLAIN_LINK = /\A#{PLAIN_END}#{WS}*(-|--|->|-->|<--|\.\.>|\.\.|~~|==)#{WS}*#{PLAIN_END}(?:#{WS}*:#{WS}*(.*))?\z/
+    PLAIN_LINK = /\A#{PLAIN_END}#{WS}*(-|--|->|-->|<--|\.\.>|\.\.|~~|==|-\[[^\]\[]*\]->)#{WS}*#{PLAIN_END}(?:#{WS}+(#\S+))?(?:#{WS}*:#{WS}*(.*))?\z/
     # A line shaped like a plain link whose arrow G6 does not draw (`--o`,
     # `-[#red]->`): named by its arrow.
     PLAIN_LINKISH = /\A#{PLAIN_END}#{WS}+(\S*[-.]\S*)#{WS}+#{PLAIN_END}/
@@ -362,14 +368,19 @@ module PlantUML::Description
 
     # A plain link (12 G6, S33): `--` and `-->` are length 2, `-` and `->`
     # length 1; `>` heads at the far end, `<--` at the near one; `..>` is
-    # dotted.
+    # dotted. `-[...]->` is `-->` with a bracket (12 S41).
     private def plain_link(m, raw, number)
-      from, arrow, to, label = end_alias(m[1], raw, number), m[2], end_alias(m[3], raw, number), m[4]?
+      arrow, bracket = m[2], nil
+      arrow, bracket = "-->", arrow[2...-3] if arrow.starts_with?("-[")
+      style = LinkStyle.read(bracket, m[4]?)
+      return gap(number, raw, style) if style.is_a?(String)
+      return gap(number, raw, "a link written #{arrow} with an inline style") if m[4]? && !arrow.lchop('<').starts_with?('-')
+      from, to, label = end_alias(m[1], raw, number), end_alias(m[3], raw, number), m[5]?
       return if from.nil? || to.nil?
       return gap(number, raw, "a link from #{from} to itself") if from == to
       length = arrow.in?("-", "->") ? 1 : 2
-      @links << Link.new(from, to, label || "", number, length, nil, arrow.ends_with?('>'), arrow.starts_with?('<'),
-        plain: true, dotted: arrow.starts_with?('.'), body: arrow.lchop('<')[0])
+      @links << Link.new(from, to, label || "", number, length, nil, arrow.ends_with?('>'), arrow.starts_with?('<'), style.hidden,
+        plain: true, dotted: arrow.starts_with?('.'), body: arrow.lchop('<')[0], paint: style.paint)
     end
 
     # A link end's alias: a `[L]` names the component labelled `L`, a

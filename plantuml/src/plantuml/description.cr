@@ -4,6 +4,7 @@ require "./pdf"
 # The filter shared with the class path (12 S34, P2b).
 require "./element_filter"
 require "./description/parser"
+require "./description/link_style"
 require "./description/measure"
 require "./description/dot"
 require "./description/entity"

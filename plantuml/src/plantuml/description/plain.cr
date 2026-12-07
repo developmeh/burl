@@ -169,3 +169,28 @@ module PlantUML::Description
     end
   end
 end
+
+module PlantUML::Description
+  module Draw
+    # A link's paint and the colours its path is drawn in, once each: a
+    # plain link's own style over the skin's (12 S41). Its head takes the
+    # first colour.
+    def self.link_paint(style : Style, l : Link) : {Style::LinkPaint, Array(String)}
+      lp = style.link(l)
+      return {lp, [lp.colour]} unless p = l.paint
+      colours = p.colours.empty? ? [lp.colour] : p.colours
+      {Style::LinkPaint.new(colours.first, p.text || lp.text, p.dash || lp.dash, p.width || lp.width), colours}
+    end
+
+    # A dot path as cubic pieces, moved `d` right and down: a link drawn
+    # in its k-th colour is moved 2k (12 S41).
+    def self.cubic(ps : Array(Point), d : Float64, line : Int32) : Array(Render::DL::Segment)
+      segs = [Render::DL::Segment.new('M', [ps[0][0] + d, ps[0][1] + d])]
+      ps[1..].each_slice(3) do |c|
+        raise Render::Refused.new("a Graphviz path that is not cubic", line) unless c.size == 3
+        segs << Render::DL::Segment.new('C', c.flat_map { |(x, y)| [x + d, y + d] })
+      end
+      segs
+    end
+  end
+end
