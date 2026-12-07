@@ -281,6 +281,27 @@ module Burl
     end
   end
 
+  # A write to a notebook whose file was not writable on disk when it was
+  # opened (`SchemaKnowledge.unwritable?`): `chmod 444`, say. Without this,
+  # SQLite answered the first write with "attempt to write a readonly
+  # database", and burl-ui, which had opened the file as writable, took
+  # typing it could never save and died on that error at quit (RO-CRASH,
+  # plan 2320, measured in WLOG-0, note 2324).
+  #
+  # A `HeldElsewhereRefused` for `DamagedRefused`'s reason: burl-ui ignores
+  # a held file's refusal silently wherever it rescues one. Unlike a
+  # damaged file, this one is marked at every open, so burl-mcp and the
+  # CLI meet it too, and its message is what they answer.
+  class UnwritableRefused < HeldElsewhereRefused
+    def initialize
+      super()
+      @message = "this file is not writable on disk, so it is open " \
+                 "read-only. Nothing was changed."
+      # Distinct from every refusal above, -1 to -8, and every SQLite code.
+      @code = -9
+    end
+  end
+
   # A save or compaction that had no file of its own to lock: an
   # `.in_memory` session, or a `Database` whose file was replaced on disk
   # after it opened (`Database#lock_path`). A `WriteRefused`, so the
@@ -501,6 +522,8 @@ module Burl
       # Damaged (`DamagedRefused`) ahead of held: it lasts until a reopen,
       # and a held file's lock can free while this one is still damaged.
       SchemaKnowledge.damaged(session).try { |reason| raise DamagedRefused.new(reason) }
+      # Not writable on disk at open: lasts until a reopen, as damage does.
+      raise UnwritableRefused.new if SchemaKnowledge.unwritable?(session)
       # Open 360: held elsewhere, and first -- see `HeldElsewhereRefused`.
       raise HeldElsewhereRefused.new if SchemaKnowledge.held_elsewhere?(session)
       raise NewerFileRefused.new if SchemaKnowledge.from_the_future?(session)

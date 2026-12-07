@@ -89,6 +89,10 @@ module Burl
     # the file past this build while it was open (BUG STALEUI, plan 284).
     @@refused_while_open = Set(UInt64).new
     @@damaged = {} of UInt64 => String
+    # Pools whose file could not be written on disk when they were opened
+    # (RO-CRASH, plan 2320): `chmod 444`, say. Every write is refused the
+    # way a held file's is (`UnwritableRefused`).
+    @@unwritable = Set(UInt64).new
     @@reference_objects : Set({String, String})? = nil
     @@reference_columns : Hash(String, Set(String))? = nil
     @@reference_foreign_keys : Hash(String, Set(String))? = nil
@@ -106,7 +110,30 @@ module Burl
         @@from_the_future[db.object_id] = Merkle.new(conn).live_tree_from_the_future?
         @@format[db.object_id] = format_of(conn)
         @@objects_seen[db.object_id] = objects_high_water(conn)
+        if unwritable_on_disk?(conn)
+          @@unwritable << db.object_id
+        else
+          @@unwritable.delete(db.object_id)
+        end
       end
+    end
+
+    # Was this pool's file not writable on disk when it was opened? A fifth
+    # answer to *may this build write to this file*, and one SQLite would
+    # otherwise give only at the first write, as "attempt to write a
+    # readonly database", which burl-ui met at quit and died on (RO-CRASH,
+    # measured in WLOG-0, note 2324). Asked at open only: a file whose mode
+    # changes while it is open still meets SQLite's own error.
+    def self.unwritable?(db : DB::Database) : Bool
+      @@unwritable.includes?(db.object_id)
+    end
+
+    # The main database's file, as SQLite names it, is not writable by
+    # this process. An in-memory database has no file and is writable.
+    private def self.unwritable_on_disk?(conn : DB::Connection) : Bool
+      file = conn.query_one?("SELECT file FROM pragma_database_list WHERE name = 'main'", as: String)
+      return false if file.nil? || file.empty?
+      File.exists?(file) && !File::Info.writable?(file)
     end
 
     # The two cached answers above are taken once, at open, and another
@@ -326,6 +353,7 @@ module Burl
       @@held_elsewhere.delete(db.object_id)
       @@refused_while_open.delete(db.object_id)
       @@damaged.delete(db.object_id)
+      @@unwritable.delete(db.object_id)
     end
 
     # The `(type, name)` pairs and per-table column names this build's

@@ -1,0 +1,14 @@
+# RO-CRASH (plan 2320, measured in WLOG-0, note 2324): a notebook whose
+# file is not writable on disk opens read-only, the way a newer or a held
+# file does, instead of taking typing it could never save and dying on
+# SQLite's "attempt to write a readonly database" at quit.
+#
+# The newer-file frame's shape (`read-only-footer`): the one `read-only`
+# chip in place of nav/src, and a `read-only: <why>` sentence in the save
+# zone. The why is the thing a person changes to edit again; not "not
+# writable", which Paul ruled duplicative beside the chip.
+mode Tree
+read_only yes
+read_only_message read-only: this file's permissions do not allow saving
+footer_save read-only: this file's permissions do not allow saving
+footer_chip read-only
