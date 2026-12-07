@@ -1,0 +1,4 @@
+@startuml
+x <-left- [A]
+[A] <-right- y
+@enduml

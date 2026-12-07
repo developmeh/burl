@@ -1,0 +1,4 @@
+@startuml
+[A] -LEFT-> x
+[A] -Up-> y
+@enduml

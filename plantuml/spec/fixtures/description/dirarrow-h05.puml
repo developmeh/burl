@@ -1,0 +1,4 @@
+@startuml
+component A
+A -left-> x
+@enduml

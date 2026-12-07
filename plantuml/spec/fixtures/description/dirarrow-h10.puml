@@ -1,0 +1,5 @@
+@startuml
+interface I
+[A] -up-> I
+[B] -right-> I
+@enduml

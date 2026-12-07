@@ -110,7 +110,7 @@ G6  component     = "component" , ws+ , ( name | '"' , label , '"' | "[" , label
                   | "[" , label , "]" , [ ws+ , "as" , ws+ , alias ] ;
     plain link    = end , ws* , arrow , ws* , end , [ ws* , ":" , ws* , label ] ;
     end           = alias | "[" , label , "]" ;
-    arrow         = "-" | "--" | "->" | "-->" | "<--" | "..>" ;
+    arrow         = "-" | "--" | "->" | "-->" | "<--" | "<-" | "..>" ;
 ```
 Plan 2290 P1a (burl-puml, 2026-12-06, measured on 1.2026.10 on
 component-diagram-01, -17 and -23 and deployment-diagram-04 from
@@ -1212,6 +1212,39 @@ of more than one line, a card named by a quoted label alone (`card
 "L"`), a port in a package, a card or package with a
 stereotype or a color, and a package under `componentStyle rectangle`
 or the component skinparams (S36, S44).
+
+**S47. A link first from a name nothing declares** (plan 2290 P2f,
+measured 2026-12-07 on 1.2026.10: component-diagram-04 and -10, and
+probes h01, h02 and h09). A link whose ends are a `[L]` and a name
+nothing declares (`DataAccess - [First Component]`, `Interface1 <--
+[Component]`) makes that name an interface, as G9 says, whichever end
+it is written at. `<-` is `<--` of length 1 (component-diagram-10). The hand-off (G1) takes a source whose first
+catch-all is such a link, as it takes one from a `[L]`. A link between
+two names nothing declares is not one (`A -> B` stays the sequence
+path's).
+
+**S48. Direction arrows on a plain link** (plan 2290 P2f, measured
+2026-12-07 on 1.2026.10: component-diagram-11 and -12, and probes h03,
+h04, h05, h07, h08 and h10 to h14).
+```
+    arrow        += [ "<" ] , body , dir , body , [ ">" ] ;
+    body          = "-" , { "-" } | "." , { "." } ;
+    dir           = "left" | "le" | "l" | "right" | "ri" | "r"
+                  | "up" | "u" | "down" | "do" | "d" ;    (* any case *)
+```
+A plain link's arrow may name a direction between its dashes or dots,
+one body each side, `<` and `>` heading the near or the far end as
+without one: `-left->`, `-u->`, `.up.>`, `<-down-`, `-LEFT->`. Its
+length is its dashes or dots on both sides, and the direction works as
+C4's (S15): `left` and `right` force the length to 1 (minlen 0),
+`up` and `left` swap the ends in the `.dot` text with their heads, so
+`[A] -left-> x` is `sh_x->sh_A` with its head still on x; `-up-->` is
+minlen 2. An interface touched by a link of length 1 has no shield
+(S39). `left to right direction` turns the page as it turns any (T15);
+the arrows' `.dot` text is unchanged (component-diagram-12). The jar
+refuses any other word there (`-lef->`, h15), and so does the shard,
+as an arrow it does not draw. Refused by name: an arrow headed at both
+ends (`<-left->`), as without a direction (G6).
 
 ## Oracle transcripts
 

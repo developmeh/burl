@@ -1,0 +1,5 @@
+@startuml
+[A] -left- B
+[A] .up.> C
+[A] <-down- D
+@enduml
