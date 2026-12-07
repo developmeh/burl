@@ -32,22 +32,22 @@ module PlantUML::Description
             s.component_size = value.to_f? || raise Render::Refused.new("skinparam #{el.key} #{value} in a component diagram", el.line_number)
           when "componentfontname"
             s.component_family = plain_font(el, value, "courier")
-          when "componentbackgroundcolor"                  then s.component_fills[""] = paint.call("a component colour")
-          when "componentbordercolor"                      then s.component_borders[""] = paint.call("a component colour")
-          when /\Acomponentbackgroundcolor<<([^<>&]+)>>\z/ then s.component_fills[$1.strip] = paint.call("a component colour")
-          when /\Acomponentbordercolor<<([^<>&]+)>>\z/     then s.component_borders[$1.strip] = paint.call("a component colour")
-          when "arrowcolor"                                then arrow = paint.call("an arrow colour")
-          when "arrowfontcolor"                            then arrow_font = paint.call("an arrow colour")
+          when "componentbackgroundcolor"                  then s.component_fills[""] = paint.call("a component color")
+          when "componentbordercolor"                      then s.component_borders[""] = paint.call("a component color")
+          when /\Acomponentbackgroundcolor<<([^<>&]+)>>\z/ then s.component_fills[$1.strip] = paint.call("a component color")
+          when /\Acomponentbordercolor<<([^<>&]+)>>\z/     then s.component_borders[$1.strip] = paint.call("a component color")
+          when "arrowcolor"                                then arrow = paint.call("an arrow color")
+          when "arrowfontcolor"                            then arrow_font = paint.call("an arrow color")
           when "arrowfontname"                             then s.arrow_family = plain_font(el, value, "impact")
-          when "interfacebackgroundcolor"                  then s.interface_fill = paint.call("an interface colour")
-          when "interfacebordercolor"                      then s.interface_border = paint.call("an interface colour")
+          when "interfacebackgroundcolor"                  then s.interface_fill = paint.call("an interface color")
+          when "interfacebordercolor"                      then s.interface_border = paint.call("an interface color")
           else
             raise Render::Refused.new("skinparam #{el.key} #{value} in a component diagram", el.line_number)
           end
         end
       end
-      s.arrow = Render::Colour.parse(arrow, "an arrow colour")
-      s.arrow_font = Render::Colour.parse(arrow_font, "an arrow colour")
+      s.arrow = Render::Colour.parse(arrow, "an arrow color")
+      s.arrow_font = Render::Colour.parse(arrow_font, "an arrow color")
       s.component_rect = rect
       s.transparent = transparent
       s
@@ -93,7 +93,7 @@ module PlantUML::Description
     def component_paint(stereos : Array(String)) : Paint
       pick = ->(h : Hash(String, String), default : String) do
         hits = stereos.compact_map { |t| h[t.downcase]? }.uniq!
-        raise Render::Refused.new("a component two of whose stereotypes a skinparam colours") if hits.size > 1
+        raise Render::Refused.new("a component two of whose stereotypes a skinparam colors") if hits.size > 1
         hits.first? || h[""]? || default
       end
       Paint.new(pick.call(@component_fills, "#F1F1F1"), pick.call(@component_borders, "#181818"), "#000000", "#000000", 2.5, nil, nil, BORDER)

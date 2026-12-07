@@ -227,7 +227,7 @@ module PlantUML
       end
       if m["c1"]?
         unsupported(number, raw, kw, Unsupported::Reason::OutOfScope,
-          "a colour glued to `#{kw}` is not in the sequence grammar; the reference implementation rejects this line")
+          "a color glued to `#{kw}` is not in the sequence grammar; the reference implementation rejects this line")
       elsif @group_depth == 0
         unsupported(number, raw, kw, Unsupported::Reason::OutOfScope,
           "Cannot create group -- no group is open here, and the reference implementation rejects the diagram")

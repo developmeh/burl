@@ -69,7 +69,7 @@ module PlantUML::State
     # `dotted` (burl-support's break pass on 3060c3c4: `-[#red,#blue]->`
     # draws blue, `-[dashed,dotted]->` dotted).
     def self.style(l : Description::Link) : LinkStyle
-      colour = l.tags.reverse.find(&.starts_with?("colour:")).try { |t| Render::Colour.parse(t.lchop("colour:"), "a transition's colour", l.line_number) } || BORDER
+      colour = l.tags.reverse.find(&.starts_with?("colour:")).try { |t| Render::Colour.parse(t.lchop("colour:"), "a transition's color", l.line_number) } || BORDER
       width = l.tags.includes?("line:bold") ? 2.0 : 1.0
       dash = case l.tags.reverse.find { |t| t == "line:dashed" || t == "line:dotted" }
              when "line:dashed" then [7.0, 7.0]

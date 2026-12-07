@@ -180,7 +180,7 @@ describe "slice 4's notes, against the oracle's SVG" do
     "A -> A : x\nhnote top : n"                                                                                                                                                  => "an hnote or rnote above or below a message",
     "A -> B : x\nnote over A #red-blue : n"                                                                                                                                      => "a note's gradient #red-blue",
     "A -> B : x\nnote over A #red|blue : n"                                                                                                                                      => "a note's gradient #red|blue",
-    "A -> B : x\nnote over A #FF000080 : n"                                                                                                                                      => "a note's colour with alpha #FF000080",
+    "A -> B : x\nnote over A #FF000080 : n"                                                                                                                                      => "a note's color with alpha #FF000080",
     "A -> B : x\nnote over A <<s>> : n"                                                                                                                                          => "a note's stereotype",
     "A -> B : x\nnote over A [[http://x]] : n"                                                                                                                                   => "a note's link",
     "A -> B : x\nnote over A : ~~b~~"                                                                                                                                            => "creole or an escape in a note",

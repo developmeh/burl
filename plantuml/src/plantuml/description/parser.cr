@@ -351,13 +351,13 @@ module PlantUML::Description
       when (m = PLAIN_LINKISH.match(text)) && plain_ends?(m[1], m[3])
         gap(number, raw, "a link written #{m[2]}")
       when COMPONENT_LINE.matches?(text)
-        gap(number, raw, "a component with a stereotype, a colour or a body")
+        gap(number, raw, "a component with a stereotype, a color or a body")
       when NODE_LINE.matches?(text)
-        gap(number, raw, "a node with a stereotype, a colour or a body")
+        gap(number, raw, "a node with a stereotype, a color or a body")
       when FILE_ALIAS_FIRST.matches?(text)
         gap(number, raw, "a file named alias-first")
       when FILE_LINE.matches?(text)
-        gap(number, raw, "a file with a stereotype, a colour or a body")
+        gap(number, raw, "a file with a stereotype, a color or a body")
       else
         return nil
       end

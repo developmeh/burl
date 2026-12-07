@@ -33,7 +33,7 @@ module PlantUML::Render
       getter value : String
 
       def initialize(written : String)
-        @value = Render::Colour.parse?(written) || raise Refused.new("a colour #{written.inspect}")
+        @value = Render::Colour.parse?(written) || raise Refused.new("a color #{written.inspect}")
       end
 
       def none? : Bool

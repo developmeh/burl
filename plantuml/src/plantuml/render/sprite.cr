@@ -86,7 +86,7 @@ module PlantUML::Render
     # `back` with its name in `fore`. A name whose colour is `none` is
     # unmeasured with a sprite in it.
     def self.prim(sprite : String, x : Float64, y : Float64, size : Float64, back : DL::Colour?, fore : DL::Colour, scale : Float64 = 1.0) : DL::Image
-      raise Refused.new("a C4 sprite in a name whose font colour is none") if fore.none?
+      raise Refused.new("a C4 sprite in a name whose font color is none") if fore.none?
       px, w, h = pixels(sprite, size, back || DL::Colour.new("none"), fore, scale)
       DL::Image.new(sprite, x, y, w, h, px)
     end

@@ -86,7 +86,7 @@ describe "slice 4's refs, against the oracle's SVG" do
   end
 
   {
-    "ref#pink over A : x"         => "a ref's colour",
+    "ref#pink over A : x"         => "a ref's color",
     "ref over A [[http://x]] : x" => "a ref's link",
     "ref over A : **x**"          => "creole or an escape in a ref",
   }.each do |body, construct|

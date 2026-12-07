@@ -84,7 +84,7 @@ describe "a participant's own colour (08 §8.2, T178)" do
   end
 
   it "refuses a gradient by name, as quirk 42 does (T178 c22)" do
-    expect_raises(PlantUML::Render::Refused, /a participant's colour #red-blue/) do
+    expect_raises(PlantUML::Render::Refused, /a participant's color #red-blue/) do
       PartColourSpec.svg(PartColourSpec.body("participant A #red-blue\nA -> A : m"))
     end
   end

@@ -310,7 +310,7 @@ module PlantUML::Render
     # colour of the arrow it reuses (`CommandReturn.java:121-123`).
     def self.colour(m : Message) : String?
       token = (m.arrow.color || "").split(',').reverse!.find(&.strip.starts_with?('#'))
-      token.try { |t| Colour.parse(t, "an arrow colour", m.line_number) }
+      token.try { |t| Colour.parse(t, "an arrow color", m.line_number) }
     end
 
     def self.label(label : String?, line : Int32) : Nil

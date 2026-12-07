@@ -52,10 +52,10 @@ describe "stereotypes and the component skinparams, refused where unmeasured (12
     {"skinparam ArrowFontName Courier\ncomponent A\ncomponent B\nA --> B : x", "skinparam ArrowFontName Courier in a component diagram"},
     {"skinparam component {\nFontColor red\n}\ncomponent A\ncomponent B\nA --> B", "skinparam componentFontColor red in a component diagram"},
     {"skinparam component {\nFontColor<<s>> red\n}\ncomponent A <<s>>\ncomponent B\nA --> B", "in a component diagram"},
-    {"component A <<s>> {\ncomponent B\n}\ncomponent C\nC --> B", "a component with a stereotype, a colour or a body"},
-    {"node A <<s>>\ncomponent B\nB --> A", "a node with a stereotype, a colour or a body"},
+    {"component A <<s>> {\ncomponent B\n}\ncomponent C\nC --> B", "a component with a stereotype, a color or a body"},
+    {"node A <<s>>\ncomponent B\nB --> A", "a node with a stereotype, a color or a body"},
     {"skinparam component {\nBackgroundColor gold\n}\ncomponent A {\ncomponent B\n}\ncomponent C\nC --> B", "a composite component under skinparam component"},
-    {"skinparam component {\nBackgroundColor<<x>> red\nBackgroundColor<<y>> blue\n}\ncomponent A <<x>> <<y>>\ncomponent B\nA --> B", "a component two of whose stereotypes a skinparam colours"},
+    {"skinparam component {\nBackgroundColor<<x>> red\nBackgroundColor<<y>> blue\n}\ncomponent A <<x>> <<y>>\ncomponent B\nA --> B", "a component two of whose stereotypes a skinparam colors"},
   }.each do |(body, name)|
     it "refuses #{name} by name" do
       Comp1aSpec.refusal(body).to_s.should contain(name)

@@ -292,7 +292,7 @@ module PlantUML
         when "hidden" then hidden = true
         else
           unless token.starts_with?('#')
-            return {"`#{token}` is not a colour, and the oracle stops reading the diagram as a sequence diagram", false}
+            return {"`#{token}` is not a color, and the oracle stops reading the diagram as a sequence diagram", false}
           end
         end
       end
@@ -519,7 +519,7 @@ module PlantUML
       bad = tokens.find { |c| !valid_color?(c) }
       return false unless bad
       unsupported(number, raw, bad, Unsupported::Reason::OutOfScope,
-        "no such colour; the reference implementation stops reading the diagram as a sequence diagram")
+        "no such color; the reference implementation stops reading the diagram as a sequence diagram")
       true
     end
 

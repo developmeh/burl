@@ -134,7 +134,7 @@ module PlantUML::Render
     end
 
     private def self.verb(key : String) : String
-      return "colour" if key.ends_with?("color")
+      return "color" if key.ends_with?("color")
       return "size" if key.ends_with?("fontsize")
       "draw"
     end

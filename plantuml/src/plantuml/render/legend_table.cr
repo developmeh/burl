@@ -60,12 +60,12 @@ module PlantUML::Render
     # The table `lines` write, at source line `at`, or nil when none of
     # them is a table's row.
     def self.of(ctx : Context, lines : Array(String), at : Int32) : LegendTable?
-      raise Refused.new("a table-wide colour after a legend table's first row", at) if lines.skip(1).any?(&.matches?(WIDE))
+      raise Refused.new("a table-wide color after a legend table's first row", at) if lines.skip(1).any?(&.matches?(WIDE))
       wide, grid = nil, nil
       if lines.first?.try(&.matches?(WIDE))
-        f = FIRST.match(lines.first) || raise Refused.new("a table-wide colour in a legend table", at)
-        wide = Colour.parse(f[1], "a legend table's row colour", at)
-        grid = f[2]?.try { |g| Colour.parse(g, "a legend table's grid colour", at) }
+        f = FIRST.match(lines.first) || raise Refused.new("a table-wide color in a legend table", at)
+        wide = Colour.parse(f[1], "a legend table's row color", at)
+        grid = f[2]?.try { |g| Colour.parse(g, "a legend table's grid color", at) }
         lines = [f[3]] + lines.skip(1)
       end
       return nil unless lines.any?(&.starts_with?('|'))
@@ -85,8 +85,8 @@ module PlantUML::Render
       raise Refused.new("a header cell in a legend table", at) if cell.starts_with?('=')
       fill = wide
       if f = FILL.match(cell)
-        raise Refused.new("a row colour beside a table-wide colour in a legend table", at) if wide
-        fill = Colour.parse(f[1], "a legend table's row colour", at)
+        raise Refused.new("a row color beside a table-wide color in a legend table", at) if wide
+        fill = Colour.parse(f[1], "a legend table's row color", at)
         cell = cell[f[0].size..]
       end
       raise Refused.new("an empty cell in a legend table", at) if cell.empty?

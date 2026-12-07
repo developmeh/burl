@@ -256,8 +256,8 @@ describe "slice 4's groups, against the oracle's SVG" do
   {
     "A -> B\npar2\nA -> B\nend"                                                                                                                     => "a par2 group",
     "A -> B\npartition p\nA -> B\nend"                                                                                                              => "a partition",
-    "A -> B\nalt#gold x\nA -> B\nend"                                                                                                               => "a group's colour",
-    "A -> B\nalt #pink x\nA -> B\nend"                                                                                                              => "a group's colour",
+    "A -> B\nalt#gold x\nA -> B\nend"                                                                                                               => "a group's color",
+    "A -> B\nalt #pink x\nA -> B\nend"                                                                                                              => "a group's color",
     "A -> B\ngroup [bar]\nA -> B\nend"                                                                                                              => "a group with only a second label",
     "A -> B\nalt x\nA -> B\nend\n& alt y\nA -> B\nend"                                                                                              => "parallel members that share a column",
     "A -> B\nalt x\nA -> B\nend\n& alt y\nB -> C\nend"                                                                                              => "parallel members that share a column",
@@ -266,7 +266,7 @@ describe "slice 4's groups, against the oracle's SVG" do
     "group o\nA -> B\nalt x\nA -> B\nend\n& alt y\nC -> D\nend\nend"                                                                                => "a parallel group inside a group",
     "participant A\nparticipant B\nparticipant C\nparticipant D\nparticipant E\nparticipant F\nopt\nA -> B : m\nD -> B\nend\n& loop 2\nF -> E\nend" => "a & row whose earlier member 1.2026.8 measures before its columns settle",
     "A -> B\nalt **x**\nA -> B\nend"                                                                                                                => "creole or an escape in a group label",
-    "A -> B\nalt\nA -> B\nelse #pink\nend"                                                                                                          => "an else's colour",
+    "A -> B\nalt\nA -> B\nelse #pink\nend"                                                                                                          => "an else's color",
     "A -> B\nalt\nA -> B\nelse **y**\nend"                                                                                                          => "creole or an escape in an else label",
   }.each do |body, construct|
     it "refuses what slice 4 does not draw of a group: #{construct}" do

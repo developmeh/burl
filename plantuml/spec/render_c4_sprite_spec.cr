@@ -103,9 +103,9 @@ describe "a C4 sprite in a participant's name" do
 
   d = "sprite $person #c4#c4_context:person\n"
   {
-    "participant \"<$person,scale=.25>\\nU\" as u"      => "a C4 sprite with a colour or a scale in a participant name",
-    "participant \"<$person{scale=2}>\\nU\" as u"       => "a C4 sprite with a colour or a scale in a participant name",
-    "participant \"<#red$person>\\nU\" as u"            => "a C4 sprite with a colour or a scale in a participant name",
+    "participant \"<$person,scale=.25>\\nU\" as u"      => "a C4 sprite with a color or a scale in a participant name",
+    "participant \"<$person{scale=2}>\\nU\" as u"       => "a C4 sprite with a color or a scale in a participant name",
+    "participant \"<#red$person>\\nU\" as u"            => "a C4 sprite with a color or a scale in a participant name",
     "participant \"<$person> U\" as u"                  => "a C4 sprite beside text or inside creole in a participant name",
     "participant \"<b><$person></b>\\nU\" as u"         => "a C4 sprite beside text or inside creole in a participant name",
     "participant \"== <$person>\" as u"                 => "creole inside a heading in a participant name",

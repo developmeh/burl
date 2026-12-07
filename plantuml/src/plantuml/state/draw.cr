@@ -483,7 +483,7 @@ module PlantUML::State
         line_h = text_h(m, name_size)
         name_h = names.size * line_h
         if img.empty
-          raise Render::Refused.new("a colour or a line style on a state under hide empty description", e.line_number) if st
+          raise Render::Refused.new("a color or a line style on a state under hide empty description", e.line_number) if st
           # Its name centred both ways, and no line (w02's State2).
           text(items, e.label, x + (img.w - img.name_w) / 2, y + (img.h - name_h) / 2 + m.ascent(name_size), name_size, m, e.line_number, bold: skin.bold, ink: pt.ink)
           return

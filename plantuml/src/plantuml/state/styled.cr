@@ -99,7 +99,7 @@ module PlantUML::State
         painted = true
         # An inline colour or border (S10) beside a `<style>`: which wins is
         # unmeasured.
-        raise Render::Refused.new("a <style> on a state with an inline colour or border in a state diagram", e.line_number) if g.styles[e.alias]?
+        raise Render::Refused.new("a <style> on a state with an inline color or border in a state diagram", e.line_number) if g.styles[e.alias]?
         if composite
           raise Render::Refused.new("a <style> LineThickness on a composite state in a state diagram", e.line_number) if box["LineThickness"]?
           @groups[e.alias] = Style.new(back: box["BackGroundColor"]?.try { |v| colour(v, Draw::FILL, "a composite state's BackgroundColor") },
@@ -189,8 +189,8 @@ module PlantUML::State
     # writes one on a body), and refused.
     private def colour(v : String?, default : String, what : String) : String
       return default unless v
-      c = Render::Colour.parse(v, "a <style> colour for #{what}:")
-      raise Render::Refused.new("a transparent <style> colour for #{what}") if c == Render::DL::NONE
+      c = Render::Colour.parse(v, "a <style> color for #{what}:")
+      raise Render::Refused.new("a transparent <style> color for #{what}") if c == Render::DL::NONE
       c
     end
 

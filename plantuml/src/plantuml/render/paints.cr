@@ -63,7 +63,7 @@ module PlantUML::Render
     # `Participant.getUsedStyles`: `eventuallyOverride(getColors())`).
     def head(kind : ParticipantKind, stereotype : String?, colour : String? = nil) : DL::Paint
       k = kind.to_s.downcase
-      fill = colour.try { |c| @skin.mono(Colour.parse(c, "a participant's colour")) } || @skin.colour!(k, S::FILL, stereotype)
+      fill = colour.try { |c| @skin.mono(Colour.parse(c, "a participant's color")) } || @skin.colour!(k, S::FILL, stereotype)
       DL::Paint.new(fill: fill,
         stroke: stroke(k, width(k, stereotype), dash(@skin.dash(k, stereotype)), stereotype))
     end
@@ -129,7 +129,7 @@ module PlantUML::Render
     # A bar's fill: its own `#colour` (`++ #red`, `activate B #red`), else
     # `sequenceLifeLineBackgroundColor`, else white; through monochrome.
     def bar_fill(colour : String?) : String
-      colour.try { |c| @skin.mono(Colour.parse(c, "an activation's colour")) } || @skin.colour!("activation", S::FILL)
+      colour.try { |c| @skin.mono(Colour.parse(c, "an activation's color")) } || @skin.colour!("activation", S::FILL)
     end
 
     def bar(colour : String? = nil) : DL::Paint

@@ -23,7 +23,7 @@ describe "a skinparam written after an element it would reach" do
   it "refuses noteBackgroundColor after the note (e04, e04c)" do
     {"activate B", "A -> B : y"}.each do |last|
       body = "activate B\nA -> B : x\nnote right of B : a note\nskinparam noteBackgroundColor #eeeeee\n#{last}"
-      expect_raises(PlantUML::Render::Refused, SkinPositionSpec.refusal("noteBackgroundColor", "note", "colour")) do
+      expect_raises(PlantUML::Render::Refused, SkinPositionSpec.refusal("noteBackgroundColor", "note", "color")) do
         SkinPositionSpec.svg(body)
       end
     end
@@ -33,7 +33,7 @@ describe "a skinparam written after an element it would reach" do
   # render_noteact_spec.cr's walk table had it before the refusal.
   it "refuses the late note colour after a note before an activate" do
     body = "participant A\nparticipant B\nactivate B\nA -> B : x\nnote right of B : a wider note\nskinparam noteBackgroundColor #eeeeee\nactivate B"
-    expect_raises(PlantUML::Render::Refused, SkinPositionSpec.refusal("noteBackgroundColor", "note", "colour")) do
+    expect_raises(PlantUML::Render::Refused, SkinPositionSpec.refusal("noteBackgroundColor", "note", "color")) do
       SkinPositionSpec.svg(body)
     end
   end
@@ -48,28 +48,28 @@ describe "a skinparam written after an element it would reach" do
   # after that element and before a second of the same kind: the jar
   # gives the second the key and not the first.
   {
-    {"participant P\nskinparam participantBackgroundColor #EE0001\nparticipant Q", "participantBackgroundColor", "participant", "colour"},
-    {"actor P\nskinparam actorFontColor #EE0001\nactor Q", "actorFontColor", "actor", "colour"},
-    {"A -> B : x\nskinparam participantBorderColor #EE0001\nparticipant C", "participantBorderColor", "participant", "colour"},
+    {"participant P\nskinparam participantBackgroundColor #EE0001\nparticipant Q", "participantBackgroundColor", "participant", "color"},
+    {"actor P\nskinparam actorFontColor #EE0001\nactor Q", "actorFontColor", "actor", "color"},
+    {"A -> B : x\nskinparam participantBorderColor #EE0001\nparticipant C", "participantBorderColor", "participant", "color"},
     {"A -> B : x\nskinparam participantFontSize 20\nA -> C : y", "participantFontSize", "participant", "size"},
-    {"A -> B : x\nhnote over A : h\nskinparam hnoteBorderColor #EE0001\nhnote over B : i", "hnoteBorderColor", "hnote", "colour"},
-    {"A -> B : x\nrnote over A : r\nskinparam noteFontColor #EE0001\nnote over B : n", "noteFontColor", "rnote", "colour"},
+    {"A -> B : x\nhnote over A : h\nskinparam hnoteBorderColor #EE0001\nhnote over B : i", "hnoteBorderColor", "hnote", "color"},
+    {"A -> B : x\nrnote over A : r\nskinparam noteFontColor #EE0001\nnote over B : n", "noteFontColor", "rnote", "color"},
     # A late `arrowColor` is drawn by position since lane-puml-c4rel
     # (render_arrow_colour_position_spec.cr, 08 T200); its font colour is not.
-    {"A -> B : x\nskinparam arrowFontColor #EE0001\nB -> A : y", "arrowFontColor", "message", "colour"},
+    {"A -> B : x\nskinparam arrowFontColor #EE0001\nB -> A : y", "arrowFontColor", "message", "color"},
     {"A -> B : x\nskinparam sequenceArrowThickness 3\nB -> A : y", "sequenceArrowThickness", "message", "draw"},
-    {"group g\nA -> B : x\nend\nskinparam sequenceGroupBodyBackgroundColor #EE0001", "sequenceGroupBodyBackgroundColor", "group", "colour"},
-    {"A -> B : x\n== d ==\nskinparam sequenceDividerBorderColor #EE0001", "sequenceDividerBorderColor", "divider", "colour"},
-    {"A -> B : x\nref over A, B : r\nskinparam sequenceReferenceHeaderBackgroundColor #EE0001", "sequenceReferenceHeaderBackgroundColor", "ref", "colour"},
-    {"A -> B : x\nactivate B\nskinparam sequenceLifeLineBackgroundColor #EE0001\ndeactivate B", "sequenceLifeLineBackgroundColor", "activation", "colour"},
-    {"A -> B ++ : x\nskinparam sequenceLifeLineBackgroundColor #EE0001\nB -> A -- : y", "sequenceLifeLineBackgroundColor", "activation", "colour"},
-    {"A -> B : x\n... later ...\nskinparam sequenceDelayFontColor #EE0001", "sequenceDelayFontColor", "delay", "colour"},
-    {"A -> B : x\nskinparam defaultFontColor #EE0001", "defaultFontColor", "participant", "colour"},
-    {"participant A <<T>>\nskinparam participantBackgroundColor<<T>> #EE0001", "participantBackgroundColor<<T>>", "participant", "colour"},
+    {"group g\nA -> B : x\nend\nskinparam sequenceGroupBodyBackgroundColor #EE0001", "sequenceGroupBodyBackgroundColor", "group", "color"},
+    {"A -> B : x\n== d ==\nskinparam sequenceDividerBorderColor #EE0001", "sequenceDividerBorderColor", "divider", "color"},
+    {"A -> B : x\nref over A, B : r\nskinparam sequenceReferenceHeaderBackgroundColor #EE0001", "sequenceReferenceHeaderBackgroundColor", "ref", "color"},
+    {"A -> B : x\nactivate B\nskinparam sequenceLifeLineBackgroundColor #EE0001\ndeactivate B", "sequenceLifeLineBackgroundColor", "activation", "color"},
+    {"A -> B ++ : x\nskinparam sequenceLifeLineBackgroundColor #EE0001\nB -> A -- : y", "sequenceLifeLineBackgroundColor", "activation", "color"},
+    {"A -> B : x\n... later ...\nskinparam sequenceDelayFontColor #EE0001", "sequenceDelayFontColor", "delay", "color"},
+    {"A -> B : x\nskinparam defaultFontColor #EE0001", "defaultFontColor", "participant", "color"},
+    {"participant A <<T>>\nskinparam participantBackgroundColor<<T>> #EE0001", "participantBackgroundColor<<T>>", "participant", "color"},
     # A key naming two stereotypes reaches a participant carrying both
     # (burl-support's t4, t5; plan 1354 M8, 2026-11-17).
-    {"participant A <<a>><<b>>\nskinparam participantBackgroundColor<<a&b>> #EE0001", "participantBackgroundColor<<a&b>>", "participant", "colour"},
-    {"participant A <<a>><<a>>\nskinparam participantBackgroundColor<<a&a>> #EE0001", "participantBackgroundColor<<a&a>>", "participant", "colour"},
+    {"participant A <<a>><<b>>\nskinparam participantBackgroundColor<<a&b>> #EE0001", "participantBackgroundColor<<a&b>>", "participant", "color"},
+    {"participant A <<a>><<a>>\nskinparam participantBackgroundColor<<a&a>> #EE0001", "participantBackgroundColor<<a&a>>", "participant", "color"},
   }.each do |body, key, noun, verb|
     it "refuses #{key} after a #{noun}" do
       expect_raises(PlantUML::Render::Refused, SkinPositionSpec.refusal(key, noun, verb)) do
