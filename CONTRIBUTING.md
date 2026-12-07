@@ -56,21 +56,24 @@ decision][adr-0009]).
 
 ## Where work is tracked
 
-The maintainers plan in plans and notes inside the project's own
-notebook, `burl.burl`. It is gitignored, so a clone does not contain it,
-and its plans are the maintainers' worklist rather than something to
+Open work is planned in the project's own notebook, `burl.burl`, as
+plans and notes. The notebook is gitignored, so a clone does not contain
+it, and its plans are the maintainers' worklist rather than something to
 claim from outside.
 
-Bugs and requests can be opened as issues on GitHub, at
-<https://github.com/developmeh/burl/issues>, as well as sent to the
-mailing list. The maintainer reads each issue and picks which ones become
-work; the work itself is planned in the notebook, not on the issue.
+Public reports go to GitHub issues, at
+<https://github.com/developmeh/burl/issues>, or to the
+[burl-devel](https://lists.sr.ht/~ninjapanzer/burl-devel) mailing list.
+The maintainer reads each report and picks which ones become work; that
+work is then planned in the notebook, not on the issue or the thread. To
+see whether a problem has already been reported, search the issues and
+the list archive.
 
-The sr.ht tracker holds the tickets filed before work moved into the
-notebook. No new tickets are filed there; the open ones stay, and they
-remain the place to read what is known to be wrong:
+The [sr.ht tracker](https://todo.sr.ht/~ninjapanzer/burl) holds only the
+tickets opened before tracking moved into the notebook, and takes no new
+ones. Its open tickets stay open until their work lands:
 
-    hut todo ticket list -t burl              # what's open
+    hut todo ticket list -t burl              # the tickets still open
     hut todo ticket show -t burl 3            # one ticket
 
 Four documents divide the rest, so nothing is recorded twice:
@@ -125,9 +128,10 @@ To build and run:
 Before you write code, read [`HANDOFF.md`](HANDOFF.md). It is short, and
 it lists the things that have already cost somebody an afternoon. For
 anything larger than a bugfix, say what you intend on
-[burl-devel](https://lists.sr.ht/~ninjapanzer/burl-devel) first, or check
-the tracker for an existing ticket. Design discussion up front is cheap;
-a finished patch built on a rejected premise is not.
+[burl-devel](https://lists.sr.ht/~ninjapanzer/burl-devel) first, or search
+GitHub issues and the list archive for an existing report. Design
+discussion up front is cheap; a finished patch built on a rejected
+premise is not.
 
 ## Verifying a change
 
