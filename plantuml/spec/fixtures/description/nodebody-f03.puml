@@ -1,0 +1,7 @@
+@startuml
+node N {
+  file f1
+}
+[c]
+c --> f1
+@enduml

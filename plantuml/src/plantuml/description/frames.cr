@@ -10,7 +10,7 @@ module PlantUML::Description
         next unless kind == :group
         grp = g.groups[i]
         fx, fy = move.call({frames[i][0], frames[i][1]})
-        next composite(items, pl, i, fx, fy, frames[i][2], frames[i][3]) if grp.composite?
+        next composite(items, pl, i, fx, fy, frames[i][2], frames[i][3], grp.node_body?) if grp.composite?
         gp = pl.style.boundary(grp.stereotypes)
         items << Render::DL::Rect.new(fx, fy, frames[i][2], frames[i][3],
           Render::DL::Paint.new(fill: gp.fill, stroke: Render::DL::Stroke.new(gp.border, gp.width, gp.dash)), gp.corner, gp.corner)

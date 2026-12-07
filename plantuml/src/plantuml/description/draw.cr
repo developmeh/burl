@@ -168,6 +168,9 @@ module PlantUML::Description
     # component skinparams are unmeasured (12 S44, e01).
     private def self.plain_style(g : Graph) : Style
       style = Style.plain(g.diagram)
+      if style.component_rect?
+        g.groups.find(&.node_body?).try { |grp| raise Render::Refused.new("a node body under componentStyle rectangle", grp.line_number) }
+      end
       return style unless style.component_skinned?
       g.groups.find(&.composite?).try { |grp| raise Render::Refused.new("a composite component under skinparam component", grp.line_number) }
       style
@@ -325,10 +328,14 @@ module PlantUML::Description
         boxes.concat(img.actor? ? Actor.extent(img, x, y, m) : shape_extent(shape, x, y, img.width, img.height, img.head))
       end
       frames.each_with_index do |(x, y, w, fh), k|
-        boxes << {x - 1, y - 1, x + w - 1, y + fh - 1}
+        # A node body's frame reaches as a node does (12 S37, S45).
+        node = pl.titles[k].node?
+        boxes.concat(node ? node_extent(x, y, w, fh) : [{x - 1, y - 1, x + w - 1, y + fh - 1}])
         # A boundary's title counts as a link's label does: with its
         # stereotypes hidden it starts 2 below the frame and reaches 0.188
         # above its extent (c4-hide-stereo-boundary-top).
+        # A node body's title sits 26 or more inside a frame reaching 10
+        # beyond it (12 S45), so its 4 shift never reaches the extent.
         pl.titles[k].runs(x, y + (dys[k]? || 0.0), w).each do |t|
           boxes << {t.x, t.y - m.line_height(t.size) + 1.5, t.x + t.width + 1, t.y + 1.5}
         end
@@ -459,6 +466,7 @@ module PlantUML::Description
         next port(items, e, at[i], frames[g.groups.index!(&.alias.==(e.group))], move, m) if e.port?
         next component(items, image, x, y, pl.style.component_paint(e.stereos)) if e.shape == "component"
         next node(items, image, x, y) if e.shape == "node"
+        next file(items, image, x, y) if e.shape == "file"
         next interface(items, image, x, y, pl.style) if e.shape == "interface"
         p = pl.style.paint(e.stereotypes, e.shape)
         fill = p.fill

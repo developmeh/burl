@@ -22,7 +22,7 @@ module PlantUML::Description
     # A plain diagram's element (12 G6, G8, G9, S43): a component, a node,
     # an interface or a port.
     def plain? : Bool
-      shape.in?("component", "node", "interface") || port?
+      shape.in?("component", "node", "interface", "file") || port?
     end
 
     # A composite component's port (12 S43): `port` and `portin` are
@@ -36,14 +36,22 @@ module PlantUML::Description
   # opens it and `}` closes it (12 G5): a dot cluster. `parent` is the
   # boundary it is nested in, or nil.
   record Group, alias : String, label : String, stereotypes : Array(String), parent : String?, line_number : Int32 do
-    # A plain component with a body (12 S35), not a C4 boundary.
+    # A plain component with a body (12 S35), or a node with one (12 S45),
+    # not a C4 boundary.
     def composite? : Bool
-      stereotypes == COMPOSITE
+      stereotypes == COMPOSITE || node_body?
+    end
+
+    # A node with a body (12 S45).
+    def node_body? : Bool
+      stereotypes == NODE_BODY
     end
   end
 
   # A composite component's mark among a group's stereotypes (12 S35).
   COMPOSITE = ["component {"]
+  # A node body's mark (12 S45).
+  NODE_BODY = ["node {"]
 
   # A relation, as `<from> -->> <to> : <label>` writes it (12 G3).
   # A plain component diagram's link (12 G6, S33) is `plain`: its `>` head
@@ -159,6 +167,11 @@ module PlantUML::Description
     COMPONENT     = /\Acomponent#{WS}+(?:"([^"]*)"|\[([^\]]*)\]|([\p{L}\p{N}_.]+))(?:#{WS}+as#{WS}+([\p{L}\p{N}_]+))?#{PLAIN_STEREOS}((?:#{WS}+\$[\p{L}\p{N}_]+)*)\z/i
     # A composite component's opening line, `component A {` (12 S35).
     COMPOSITE_OPEN = /\Acomponent#{WS}+(?:"([^"]*)"|([\p{L}\p{N}_.]+))#{WS}*\{\z/i
+    # A node's opening line, `node N {` (12 S45).
+    NODE_OPEN = /\Anode#{WS}+(?:"([^"]*)"|([\p{L}\p{N}_.]+))#{WS}*\{\z/i
+    # A file (12 S45): `file f` or `file "L" as f`, and any `file` line.
+    FILE      = /\Afile#{WS}+(?:"([^"]*)"#{WS}+as#{WS}+([\p{L}\p{N}_]+)|([\p{L}\p{N}_.]+))\z/i
+    FILE_LINE = /\Afile#{WS}/i
     # A component whose label is the lines up to a `]` (12 S35):
     # `component A.5 [` then `A.5]`.
     BODY_OPEN = /\Acomponent#{WS}+(?:"([^"]*)"|([\p{L}\p{N}_.]+))#{WS}+\[(.*)\z/i
@@ -308,10 +321,11 @@ module PlantUML::Description
     # index to go on from; nil when the line is none of its forms.
     private def plain_line(text, raw, number, lines, index) : Int32?
       case
-      when m = COMPOSITE_OPEN.match(text)
+      when m = COMPOSITE_OPEN.match(text) || NODE_OPEN.match(text)
         name = m[1]? || m[2]
-        return index.tap { gap(number, raw, "a second component #{name}") } if taken?(name)
-        @groups << Group.new(name, name, COMPOSITE, @open.last?, number)
+        kind = text[0, 4].downcase == "node" ? "node" : "component"
+        return index.tap { gap(number, raw, "a second #{kind} #{name}") } if taken?(name)
+        @groups << Group.new(name, name, kind == "node" ? NODE_BODY : COMPOSITE, @open.last?, number)
         @open << name
       when m = BODY_OPEN.match(text)
         return body(m[1]? || m[2], m[3], raw, number, lines, index)
@@ -319,6 +333,8 @@ module PlantUML::Description
         component(m[1]? || m[2]? || m[3], m[4]?, raw, number, m[6].scan(/\$([\p{L}\p{N}_]+)/).map(&.[1]), stereos: plain_stereos(m[5]))
       when m = SHORTHAND.match(text)
         component(m[1], m[2]?, raw, number, stereos: plain_stereos(m[3]))
+      when m = FILE.match(text)
+        component(m[1]? || m[3], m[2]?, raw, number, shape: "file")
       when m = NODE.match(text)
         component(m[1]? || m[2], m[3]?, raw, number, shape: "node")
       when m = INTERFACE.match(text)
@@ -336,6 +352,8 @@ module PlantUML::Description
         gap(number, raw, "a component with a stereotype, a colour or a body")
       when NODE_LINE.matches?(text)
         gap(number, raw, "a node with a stereotype, a colour or a body")
+      when FILE_LINE.matches?(text)
+        gap(number, raw, "a file with a stereotype, a colour or a body")
       else
         return nil
       end
@@ -444,7 +462,11 @@ module PlantUML::Description
     private def close(raw, number)
       name = @open.pop? || return gap(number, raw, "a } with no boundary open")
       # An empty composite is a plain component (12 S35), made so at the end.
-      return if @groups.find(&.alias.==(name)).try(&.composite?)
+      grp = @groups.find(&.alias.==(name))
+      if grp && grp.node_body? && @entities.none?(&.group.==(name)) && @groups.none?(&.parent.==(name))
+        return gap(number, raw, "a node body with no member")
+      end
+      return if grp.try(&.composite?)
       unless @entities.any?(&.group.==(name)) || @groups.any?(&.parent.==(name))
         gap(number, raw, "an empty boundary #{name}")
       end
@@ -575,7 +597,7 @@ module PlantUML::Description
 
   private def self.plain_component?(u : Unsupported) : Bool
     s = u.source.strip
-    Parser::COMPONENT_LINE.matches?(s) || Parser::NODE_LINE.matches?(s) || Parser::SHORTHAND.matches?(s) || (s.starts_with?('[') && Parser::PLAIN_LINK.matches?(s))
+    Parser::COMPONENT_LINE.matches?(s) || Parser::NODE_LINE.matches?(s) || Parser::FILE_LINE.matches?(s) || Parser::SHORTHAND.matches?(s) || (s.starts_with?('[') && Parser::PLAIN_LINK.matches?(s))
   end
 
   private def self.catch_all?(u : Unsupported) : Bool

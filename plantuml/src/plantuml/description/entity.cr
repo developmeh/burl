@@ -58,6 +58,8 @@ module PlantUML::Description
       "component" => {15.0, 25.0, 20.0, 10.0},
       # A node takes a component's margins (12 S37; `USymbolNode.getMargin`).
       "node" => {15.0, 25.0, 20.0, 10.0},
+      # A file's are 10 all round (12 S45; `USymbolFile`).
+      "file" => {PAD, PAD, PAD, PAD},
       # An interface is its 18 x 18 node; its name is drawn below it (12 S39).
       "interface" => {9.0, 9.0, 9.0, 9.0},
       # A port is its 12 x 12 node; its name is drawn beside it (12 S43).

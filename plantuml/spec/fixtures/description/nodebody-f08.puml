@@ -1,0 +1,7 @@
+@startuml
+node N {
+  [x]
+  [y]
+}
+x --> y
+@enduml

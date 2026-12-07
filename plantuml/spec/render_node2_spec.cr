@@ -32,7 +32,7 @@ describe "nodes and the .., ~~ and == links (12 G8, S37, S38)" do
 
   {
     {"node A <<s>>\nnode B\nA --> B", "a node with a stereotype, a colour or a body"},
-    {"node A {\nnode B\n}\nnode C\nA --> C", "a node with a stereotype, a colour or a body"},
+    {"node A {\nnode B\n}\nnode C\nA --> C", "a link written --> in a description diagram"},
     {"node A\ncloud B\nA --> B", "cloud in a description diagram"},
   }.each do |(body, name)|
     it "refuses #{name} by name" do

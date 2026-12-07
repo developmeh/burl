@@ -1,0 +1,5 @@
+@startuml
+file "A longer file name" as f
+[c]
+c --> f
+@enduml

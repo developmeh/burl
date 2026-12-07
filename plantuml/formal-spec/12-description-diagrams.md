@@ -987,8 +987,8 @@ and (0, h), then three lines: (w - 10, 10) to (w, 0), (0, 10) to
 box, which counts in the page's extent; the page's size is otherwise
 taken as it is for a component. A node goes to dot as a fixed-size rect
 of the box's size. Nodes and components mix freely in one diagram. A
-node with a body (`node X {`), a stereotype or a colour, and every
-other element keyword, stay refused by name.
+node with a stereotype or a colour, and every other element keyword
+but `file` (S45), stay refused by name; a node with a body is S45's.
 
 **S38. `..`, `~~` and `==`** (G8; P2a). As `--` (length 2, no head), with
 the path dashed 7,7 (`..`), dashed 1,3 (`~~`), or stroked at 2 (`==`).
@@ -1103,9 +1103,10 @@ makes:
 
 Refused by name, unmeasured: a port outside a composite component, a
 link between two ports of one composite, a composite whose ports' frame
-does not settle (its two passes differ), a port in a `node` or other
-boundary, and a port with a stereotype, a colour or a label of its own. A
-link to a composite with ports is refused at the link, as any link to a
+does not settle (its two passes differ), a port in a C4 boundary (a
+node's body takes ports since S45), and a port with a stereotype, a
+colour or a label of its own. A link to a composite with ports is
+refused at the link, as any link to a
 composite is (S35).
 
 **S44. A plain component's stereotypes, and the component and interface
@@ -1144,6 +1145,36 @@ interface or a port; a component two of whose stereotypes a qualified
 key colours; and the component skinparams above when the diagram has a
 composite component, whose frame they fill and whose title they set in
 bold (e01).
+
+**S45. A node with a body, its ports, and `file`** (plan 2290 P2d,
+measured 2026-12-07 on 1.2026.10: deployment-diagram-45 to -48, and
+probes f01 to f11).
+- **`file X`** (`file "L" as f` too) is the jar's `USymbolFile`: its
+  name, 14 pt, left-aligned as a component's (S32), with margins of 10
+  on every side, goes to dot as a fixed-size rect of the box's size. It
+  is drawn as a path from (0, 2.5) down to (0, h - 2.5), round a 2.5
+  corner to (2.5, h), across to (w - 2.5, h), round to (w, h - 2.5), up
+  to (w, 10), to (w - 10, 0), and back to (2.5, 0) round the first
+  corner; then the fold, from (w - 10, 0) down to (w - 10, 7.5), round
+  a 2.5 corner to (w - 7.5, 10) and across to (w, 10). Both are filled
+  #F1F1F1 and stroked #181818 at 0.5.
+- **`node X {`** with members is a dot cluster written as a composite
+  component's is (S35), and ports in it as in one (S43): the composite
+  rules hold for a node's body, with two differences. Its title table is
+  the bold name's width plus 60 wide and 5 taller than a composite
+  component's (`node`: 35.378 of text, 95 x 19). Its frame is drawn as
+  a node is (S37), stroked at 1 and unfilled: the polygon and its three
+  lines on dot's cluster box (or the ports' frame, S43); and its name,
+  bold, its baseline 27.966 below the frame's top, as a uml2 composite
+  component's (S35), centred 4 left of the frame's centre (26 of the
+  table's 60 on its left).
+- **A composite's title line is one text**, a node body's or a composite
+  component's, not cut into words, as a plain component's name is not
+  (S32; f07, f11).
+
+Refused by name, unmeasured: a node body with no member, a `file` with
+a body, a stereotype or a colour, and a node body under
+`componentStyle rectangle` or the component skinparams (S36, S44).
 
 ## Oracle transcripts
 

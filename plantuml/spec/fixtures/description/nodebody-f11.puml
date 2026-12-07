@@ -1,0 +1,7 @@
+@startuml
+component "Two Words Here" {
+  [x]
+}
+[c]
+c --> x
+@enduml

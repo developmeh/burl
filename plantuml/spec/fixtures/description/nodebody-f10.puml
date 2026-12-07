@@ -1,0 +1,9 @@
+@startuml
+node N {
+  portout p1
+  file f1
+}
+[o]
+f1 --> p1
+p1 --> o
+@enduml

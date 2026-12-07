@@ -129,24 +129,39 @@ module PlantUML::Description
     # top left and the bottom right, then the top's back edge, the top's
     # front edge and the side's, all stroked #181818 at 0.5; then its name.
     private def self.node(items : Array(Render::DL::Prim), image : EntityImage, x : Float64, y : Float64) : Nil
-      w, h = image.width, image.height
-      paint = Render::DL::Paint.new(fill: "#F1F1F1", stroke: Render::DL::Stroke.new("#181818", Style::BORDER))
+      node_shape(items, x, y, image.width, image.height, "#F1F1F1", Style::BORDER)
+      image.draw_text(items, x, y, COMPONENT_PAINT)
+    end
+
+    # The node's polygon and its three lines, in `fill`, stroked #181818
+    # `width` wide: an element's (12 S37), or a node body's frame (S45).
+    private def self.node_shape(items : Array(Render::DL::Prim), x : Float64, y : Float64, w : Float64, h : Float64, fill : String, width : Float64) : Nil
+      paint = Render::DL::Paint.new(fill: fill, stroke: Render::DL::Stroke.new("#181818", width))
       items << Render::DL::Poly.new([{x, y + 10}, {x + 10, y}, {x + w, y}, {x + w, y + h - 10}, {x + w - 10, y + h}, {x, y + h}, {x, y + 10}], paint)
-      line = Render::DL::Paint.new(stroke: Render::DL::Stroke.new("#181818", Style::BORDER))
+      line = Render::DL::Paint.new(stroke: Render::DL::Stroke.new("#181818", width))
       items << Render::DL::Line.new(x + w - 10, y + 10, x + w, y, line)
       items << Render::DL::Line.new(x, y + 10, x + w - 10, y + 10, line)
       items << Render::DL::Line.new(x + w - 10, y + 10, x + w - 10, y + h, line)
-      image.draw_text(items, x, y, COMPONENT_PAINT)
     end
 
     # How much lower a uml2 composite's title sits than the rectangle
     # style's, under its icon (12 S35: 27.966 against 16.966).
     COMPOSITE_ICON_DROP = 11.0
+    # How far left of its frame's middle a node body's name is centred
+    # (12 S45: 26 of its title table's 60 on the left).
+    NODE_TITLE_SHIFT = 4.0
 
     # A composite component's frame on dot's cluster box (12 S35): stroked
     # #181818 at 1, unfilled, corners of 2.5; the icon under uml2; then its
     # name, bold and centered.
-    private def self.composite(items : Array(Render::DL::Prim), pl : Plan, k : Int32, x : Float64, y : Float64, w : Float64, h : Float64) : Nil
+    # A node body's frame is a node's shape, unfilled and 1 wide, its name
+    # centred 4 left of the frame's middle (12 S45).
+    private def self.composite(items : Array(Render::DL::Prim), pl : Plan, k : Int32, x : Float64, y : Float64, w : Float64, h : Float64, node : Bool) : Nil
+      if node
+        node_shape(items, x, y, w, h, "none", 1.0)
+        pl.titles[k].runs(x - NODE_TITLE_SHIFT, y + COMPOSITE_ICON_DROP, w).each { |t| Render::Draw.text(items, t, fill: "#000000") }
+        return
+      end
       paint = Render::DL::Paint.new(fill: "none", stroke: Render::DL::Stroke.new("#181818", 1.0))
       items << Render::DL::Rect.new(x, y, w, h, paint, 2.5, 2.5)
       uml2 = !pl.style.component_rect?
@@ -228,10 +243,17 @@ module PlantUML::Description
     # component's box, as a rectangle's (12 S32); a node's polygon widened
     # by 10 each side and its `UEmpty(10, 10)` below (12 S37); an
     # interface's circle and name (12 S39).
+    # A node's polygon widened by 10 each side, and its `UEmpty(10, 10)`
+    # below (12 S37): an element's, or a node body's frame (S45).
+    def self.node_extent(x : Float64, y : Float64, w : Float64, h : Float64) : Array({Float64, Float64, Float64, Float64})
+      [{x - 10, y, x + w + 10, y + h}, {x, y + h, x + 10, y + h + 10}]
+    end
+
     def self.plain_extent(img : EntityImage, x : Float64, y : Float64, m : Render::TextMeasure) : Array({Float64, Float64, Float64, Float64})
       case img.entity.shape
       when "interface" then Render::InterfaceCircle.extent(interface_name(img.entity), x, y, m)
-      when "node"      then [{x - 10, y, x + img.width + 10, y + img.height}, {x, y + img.height, x + 10, y + img.height + 10}]
+      when "node"      then node_extent(x, y, img.width, img.height)
+      when "file"      then [{x, y, x + img.width, y + img.height}]
       else                  shape_extent("rectangle", x, y, img.width, img.height)
       end
     end
@@ -259,6 +281,35 @@ module PlantUML::Description
         segs << Render::DL::Segment.new('C', c.flat_map { |(x, y)| [x + d, y + d] })
       end
       segs
+    end
+  end
+end
+
+module PlantUML::Description
+  module Draw
+    FILE_FOLD   = 10.0
+    FILE_CORNER =  2.5
+
+    # A file (12 S45; `USymbolFile`): its outline, corners of 2.5 but the
+    # folded one, then the fold, both filled #F1F1F1 and stroked #181818 at
+    # 0.5; then its name.
+    private def self.file(items : Array(Render::DL::Prim), image : EntityImage, x : Float64, y : Float64) : Nil
+      w, h, c, f = image.width, image.height, FILE_CORNER, FILE_FOLD
+      paint = Render::DL::Paint.new(fill: "#F1F1F1", stroke: Render::DL::Stroke.new("#181818", Style::BORDER))
+      arc = ->(ex : Float64, ey : Float64) { Render::DL::Segment.new('A', [c, c, 0.0, 0.0, 0.0, ex, ey]) }
+      outline = [
+        Render::DL::Segment.new('M', [x, y + c]), Render::DL::Segment.new('L', [x, y + h - c]), arc.call(x + c, y + h),
+        Render::DL::Segment.new('L', [x + w - c, y + h]), arc.call(x + w, y + h - c),
+        Render::DL::Segment.new('L', [x + w, y + f]), Render::DL::Segment.new('L', [x + w - f, y]),
+        Render::DL::Segment.new('L', [x + c, y]), arc.call(x, y + c),
+      ]
+      items << Render::DL::Path.new(outline, paint)
+      fold = [
+        Render::DL::Segment.new('M', [x + w - f, y]), Render::DL::Segment.new('L', [x + w - f, y + f - c]),
+        arc.call(x + w - f + c, y + f), Render::DL::Segment.new('L', [x + w, y + f]),
+      ]
+      items << Render::DL::Path.new(fold, paint)
+      image.draw_text(items, x, y, COMPONENT_PAINT)
     end
   end
 end

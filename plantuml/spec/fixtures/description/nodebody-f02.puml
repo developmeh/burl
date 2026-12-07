@@ -1,0 +1,5 @@
+@startuml
+file f
+[c]
+c --> f
+@enduml

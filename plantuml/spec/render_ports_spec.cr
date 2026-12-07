@@ -40,7 +40,7 @@ end
 describe "ports, refused where unmeasured (12 S43)" do
   {
     {"component A\nportin p1\nA --> p1", "a portin outside a composite component"},
-    {"node N {\nportout p1\n}\ncomponent A\nA --> N", "a node with a stereotype, a colour or a body"},
+    {"node N {\nportout p1\n}\ncomponent A\nA --> N", "a link written --> in a description diagram"},
     {"component C {\nportin p1\ncomponent c1\n}\ncomponent A\nA --> C", "a link written --> in a description diagram"},
     {"component C {\nportin p1\nportout p2\ncomponent c1\n}\np1 --> p2", "a link between two ports of one composite component"},
     # Probes u1 to u9 of 2026-12-07: a title wider than its

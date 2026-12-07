@@ -1,0 +1,7 @@
+@startuml
+node "Long Node Name Here" {
+  [x]
+}
+[c]
+c --> x
+@enduml
