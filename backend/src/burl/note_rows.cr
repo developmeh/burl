@@ -59,11 +59,191 @@ module Burl
         SQL
       conn.scalar("SELECT last_insert_rowid()").as(Int64)
     end
+
+    # RECORDS-9b: what a drain reads and writes.
+
+    # Every note's stable id.
+    def self.all_stable_ids(session : DB::Database | DB::Connection) : Array(String)
+      session.query_all("SELECT stable_id FROM notes", as: String)
+    end
+
+    # Every note's id, by stable id.
+    def self.ids_by_stable_id(session : DB::Database | DB::Connection) : Hash(String, Int64)
+      ids = {} of String => Int64
+      session.query("SELECT stable_id, id FROM notes") { |rs| rs.each { ids[rs.read(String)] = rs.read(Int64) } }
+      ids
+    end
+
+    # Every live note's stable id and title: not a view, not archived,
+    # not deleted.
+    def self.live_titles(session : DB::Database | DB::Connection) : Hash(String, String)
+      titles = {} of String => String
+      session.query("SELECT stable_id, title FROM notes WHERE #{NOT_A_VIEW} AND archived = 0 AND deleted = 0") do |rs|
+        rs.each { titles[rs.read(String)] = rs.read(String) }
+      end
+      titles
+    end
+
+    # Where each note sits and what it shows, in id order: stable id,
+    # parent's stable id, sort key, title, format, extension, icon, spans.
+    alias Placement = {String, String?, String, String, String, String?, String?, String?}
+
+    def self.placements(session : DB::Database | DB::Connection) : Array(Placement)
+      session.query_all(<<-SQL, as: {String, String?, String, String, String, String?, String?, String?})
+        SELECT n.stable_id, p.stable_id, n.sort_key, n.title, n.format,
+               n.extension, n.icon, n.rich_spans
+        FROM notes n LEFT JOIN notes p ON p.id = n.parent_id
+        ORDER BY n.id
+        SQL
+    end
+
+    # A copy's notes on `schema` of `conn`'s file: `Placement` and then
+    # archived and deleted.
+    alias SourceNote = {String, String?, String, String, String, String?, String?, String?, Bool, Bool}
+
+    def self.source_notes(conn : DB::Connection, schema : String) : Array(SourceNote)
+      rows = [] of SourceNote
+      conn.query(<<-SQL) do |rs|
+        SELECT n.stable_id, p.stable_id, n.sort_key, n.title, n.format,
+               n.extension, n.icon, n.rich_spans, n.archived, n.deleted
+        FROM #{schema}.notes n LEFT JOIN #{schema}.notes p ON p.id = n.parent_id
+        SQL
+        rs.each do
+          rows << {rs.read(String), rs.read(String?), rs.read(String), rs.read(String), rs.read(String),
+                   rs.read(String?), rs.read(String?), rs.read(String?), rs.read(Int64) != 0, rs.read(Int64) != 0}
+        end
+      end
+      rows
+    end
+
+    # Every note's sort key on `schema`, read through `typeof` as a copy
+    # may hold a key of another type: parent's stable id, stable id, the
+    # key's type and its text.
+    def self.each_sort_key(conn : DB::Connection, schema : String, & : String?, String, String, String? ->) : Nil
+      conn.query("SELECT p.stable_id, n.stable_id, typeof(n.sort_key), CAST(n.sort_key AS TEXT) " \
+                 "FROM #{schema}.notes n LEFT JOIN #{schema}.notes p ON p.id = n.parent_id") do |rs|
+        rs.each { yield rs.read(String?), rs.read(String), rs.read(String), rs.read(String?) }
+      end
+    end
+
+    # Every note's stable id and its parent's.
+    def self.parent_pairs(session : DB::Database | DB::Connection) : Array({String, String?})
+      session.query_all("SELECT n.stable_id, p.stable_id FROM notes n LEFT JOIN notes p ON p.id = n.parent_id",
+        as: {String, String?})
+    end
+
+    # The stable ids of note `id`'s children.
+    def self.child_stable_ids(session : DB::Database | DB::Connection, id : Int64) : Array(String)
+      session.query_all("SELECT stable_id FROM notes WHERE parent_id = :id", id, as: String)
+    end
+
+    # Note `id`'s format, or nil.
+    def self.format_of(session : DB::Database | DB::Connection, id : Int64) : String?
+      session.query_one?("SELECT format FROM notes WHERE id = :id", id, as: String)
+    end
+
+    # Note `id`'s parent's id, or nil for a top-level note or none.
+    def self.parent_of(session : DB::Database | DB::Connection, id : Int64) : Int64?
+      session.query_one?("SELECT parent_id FROM notes WHERE id = :id", id, as: Int64?)
+    end
+
+    # Note `id`'s parent's stable id, or nil.
+    def self.parent_stable_id(session : DB::Database | DB::Connection, id : Int64) : String?
+      session.query_one?(<<-SQL, id, as: String?)
+        SELECT p.stable_id FROM notes n LEFT JOIN notes p ON p.id = n.parent_id
+        WHERE n.id = :id
+        SQL
+    end
+
+    # Writes a note a drain brings, with an empty body (its lines follow),
+    # and answers its id.
+    def self.insert_drained!(conn : DB::Connection, parent_id : Int64?, sort_key : String, title : String,
+                             icon : String?, format : String, extension : String?, rich_spans : String?,
+                             stable_id : String, archived : Bool, deleted : Bool) : Int64
+      conn.exec(<<-SQL, parent_id, sort_key, title, icon, format, extension, rich_spans, stable_id, archived ? 1 : 0, deleted ? 1 : 0)
+        INSERT INTO notes (parent_id, sort_key, title, body, icon, format, extension, rich_spans, stable_id, archived, deleted)
+        VALUES (:parent_id, :sort_key, :title, '', :icon, :format, :extension, :rich_spans, :stable_id, :archived, :deleted)
+        SQL
+      conn.scalar("SELECT last_insert_rowid()").as(Int64)
+    end
+
+    # Deletes note `id`'s row; its children go by the cascade.
+    def self.delete_row!(conn : DB::Connection, id : Int64) : Nil
+      conn.exec "DELETE FROM notes WHERE id = :id", id
+    end
+
+    # Puts note `id` under `parent_id`.
+    def self.set_parent!(conn : DB::Connection, id : Int64, parent_id : Int64?) : Nil
+      conn.exec "UPDATE notes SET parent_id = :parent_id WHERE id = :id", parent_id, id
+    end
+
+    # Sets note `id`'s archived flag.
+    def self.set_archived_flag!(conn : DB::Connection, id : Int64, archived : Bool) : Nil
+      conn.exec "UPDATE notes SET archived = :archived WHERE id = :id", archived ? 1 : 0, id
+    end
+
+    # Sets one of note `id`'s scalar columns. `column` is the caller's to
+    # check against the fields it may write.
+    def self.set_column!(conn : DB::Connection, id : Int64, column : String, value : DB::Any) : Nil
+      conn.exec "UPDATE notes SET #{column} = :value WHERE id = :id", value, id
+    end
   end
 
   class Blocks
     # One line as stored: ordinal, text, rich spans and stable id.
     alias RawLine = {String, String, String?, String}
+
+    # A line as a drain merges it: stable id, ordinal, text, rich spans.
+    alias MergeLine = {String, String, String, String?}
+
+    # Note `id`'s lines as a drain merges them, in order.
+    def self.merge_lines(session : DB::Database | DB::Connection, id : Int64) : Array(MergeLine)
+      session.query_all(<<-SQL, id, as: {String, String, String, String?})
+        SELECT stable_id, ordinal, text, rich_spans FROM blocks
+        WHERE note_id = :id ORDER BY ordinal
+        SQL
+    end
+
+    # The note with stable id `sid`'s lines as a drain merges them, in
+    # order.
+    def self.merge_lines_of(session : DB::Database | DB::Connection, sid : String) : Array(MergeLine)
+      session.query_all(<<-SQL, sid, as: {String, String, String, String?})
+        SELECT b.stable_id, b.ordinal, b.text, b.rich_spans
+        FROM blocks b JOIN notes n ON n.id = b.note_id
+        WHERE n.stable_id = :sid ORDER BY b.ordinal
+        SQL
+    end
+
+    # A copy's lines on `schema`: note's stable id, then `MergeLine`, by
+    # note and ordinal.
+    def self.source_lines(conn : DB::Connection, schema : String) : Array({String, String, String, String, String?})
+      conn.query_all(<<-SQL, as: {String, String, String, String, String?})
+        SELECT n.stable_id, b.stable_id, b.ordinal, b.text, b.rich_spans
+        FROM #{schema}.blocks b JOIN #{schema}.notes n ON n.id = b.note_id
+        ORDER BY b.note_id, b.ordinal
+        SQL
+    end
+
+    # Every ordinal of `table` (`blocks` or `guidance_blocks`) on
+    # `schema`, read through `typeof` as a copy may hold one of another
+    # type: note's stable id, the ordinal's type and its text.
+    def self.each_ordinal(conn : DB::Connection, schema : String, table : String,
+                          & : String, String, String? ->) : Nil
+      raise ArgumentError.new("no line table #{table}") unless {"blocks", "guidance_blocks"}.includes?(table)
+      conn.query("SELECT n.stable_id, typeof(b.ordinal), CAST(b.ordinal AS TEXT) FROM #{schema}.#{table} b JOIN #{schema}.notes n ON n.id = b.note_id") do |rs|
+        rs.each { yield rs.read(String), rs.read(String), rs.read(String?) }
+      end
+    end
+
+    # Deletes every line of note `id`.
+    def self.clear_note!(conn : DB::Connection, id : Int64) : Nil
+      conn.exec "DELETE FROM blocks WHERE note_id = :id", id
+    end
+
+    # Whether a line with stable id `stable_id` exists.
+    def self.line?(session : DB::Database | DB::Connection, stable_id : String) : Bool
+      !session.query_one?("SELECT 1 FROM blocks WHERE stable_id = ?", stable_id, as: Int64).nil?
+    end
 
     # Note `note_id`'s lines as stored, in order.
     def self.raw_lines(session : DB::Database | DB::Connection, note_id : Int64) : Array(RawLine)

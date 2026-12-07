@@ -46,5 +46,31 @@ module Burl
     def self.line_ids(session : DB::Database | DB::Connection, note_id : Int64) : Array(String)
       session.query_all("SELECT stable_id FROM guidance_blocks WHERE note_id = :id", note_id, as: String)
     end
+
+    # RECORDS-9b: what a drain reads and writes.
+
+    # Note `id`'s guidance lines as a drain merges them: stable id,
+    # ordinal, text, rich spans, in order.
+    def self.merge_lines(session : DB::Database | DB::Connection, id : Int64) : Array(Blocks::MergeLine)
+      session.query_all(<<-SQL, id, as: {String, String, String, String?})
+        SELECT stable_id, ordinal, text, rich_spans FROM guidance_blocks
+        WHERE note_id = :id ORDER BY ordinal
+        SQL
+    end
+
+    # A copy's guidance lines on `schema`: note's stable id, then the
+    # line as a drain merges it, by note and ordinal.
+    def self.source_lines(conn : DB::Connection, schema : String) : Array({String, String, String, String, String?})
+      conn.query_all(<<-SQL, as: {String, String, String, String, String?})
+        SELECT n.stable_id, g.stable_id, g.ordinal, g.text, g.rich_spans
+        FROM #{schema}.guidance_blocks g JOIN #{schema}.notes n ON n.id = g.note_id
+        ORDER BY g.note_id, g.ordinal
+        SQL
+    end
+
+    # Deletes every guidance line of note `id`.
+    def self.clear_note!(conn : DB::Connection, id : Int64) : Nil
+      conn.exec "DELETE FROM guidance_blocks WHERE note_id = :id", id
+    end
   end
 end

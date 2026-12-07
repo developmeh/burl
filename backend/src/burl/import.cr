@@ -1853,8 +1853,7 @@ module Burl
     # linked and no guidance -- is not recognised, and drains as on master.
     private def self.fork_shape(store : Merkle, db : DB::Connection | DB::Database, source : Source,
                                 base : String, pins : Hash(String, String)) : ForkShape
-      at_home = Set(String).new
-      db.query("SELECT stable_id FROM notes") { |rs| rs.each { at_home << rs.read(String) } }
+      at_home = Notes.all_stable_ids(db).to_set
       original = original_tree(store, db, source.copy_id)
       forked = pins["fork_of"]? || pins["guidance_from_home"]?
       folder = nil.as(String?)
@@ -1923,10 +1922,7 @@ module Burl
       store = home.merkle
       shape = fork_shape(store, home.db, source, base, theirs_pins(store, source.theirs_root))
       sid = shape.forked || return nil
-      at_home = {} of String => String
-      home.db.query("SELECT stable_id, title FROM notes WHERE #{Notes::NOT_A_VIEW} AND archived = 0 AND deleted = 0") do |rs|
-        rs.each { at_home[rs.read(String)] = rs.read(String) }
-      end
+      at_home = Notes.live_titles(home.db)
       carried = tree_sids(store, base).count { |each| at_home.has_key?(each) }
       title = at_home[sid]? || source.notes[sid]?.try(&.title) || return nil
       ForkSummary.new(title, carried, at_home.size - carried, shape.unidentified)
@@ -2034,7 +2030,7 @@ module Burl
     private def self.rename_before(conn : DB::Connection, pass : Pass) : RenameBefore
       titles = {} of String => String
       pass.retitled.each do |sid|
-        conn.query_one?("SELECT title FROM notes WHERE stable_id = :sid", sid, as: String).try { |t| titles[sid] = t }
+        Notes.title_by_stable_id(conn, sid).try { |t| titles[sid] = t }
       end
       RenameBefore.new(titles, Notes.new(conn).rename_referrers(titles.values))
     end
@@ -2128,20 +2124,12 @@ module Burl
     # that is a change somebody previewing a drain should be told about.
     private def self.note_snapshot(conn : DB::Connection) : Hash(String, NoteState)
       snapshot = {} of String => NoteState
-      conn.query(<<-SQL) do |rs|
-        SELECT n.stable_id, p.stable_id, n.sort_key, n.title, n.format,
-               n.extension, n.icon, n.rich_spans
-        FROM notes n LEFT JOIN notes p ON p.id = n.parent_id
-        ORDER BY n.id
-        SQL
-        rs.each do
-          state = NoteState.new(
-            stable_id: rs.read(String), parent_stable_id: rs.read(String?),
-            sort_key: rs.read(String), title: rs.read(String),
-            format: rs.read(String), extension: rs.read(String?),
-            icon: rs.read(String?), rich_spans: rs.read(String?))
-          snapshot[state.stable_id] = state
-        end
+      Notes.placements(conn).each do |(sid, parent, sort_key, title, format, extension, icon, spans)|
+        snapshot[sid] = NoteState.new(
+          stable_id: sid, parent_stable_id: parent,
+          sort_key: sort_key, title: title,
+          format: format, extension: extension,
+          icon: icon, rich_spans: spans)
       end
       snapshot
     end
@@ -2153,18 +2141,7 @@ module Burl
                                     note_sids : Array(String)) : Hash(String, Array(BlockRow))
       snapshot = {} of String => Array(BlockRow)
       note_sids.each do |sid|
-        rows = [] of BlockRow
-        conn.query(<<-SQL, sid) do |rs|
-          SELECT b.stable_id, b.ordinal, b.text, b.rich_spans
-          FROM blocks b JOIN notes n ON n.id = b.note_id
-          WHERE n.stable_id = :sid ORDER BY b.ordinal
-          SQL
-          rs.each do
-            rows << BlockRow.new(rs.read(String), rs.read(String),
-              rs.read(String), rs.read(String?))
-          end
-        end
-        snapshot[sid] = rows
+        snapshot[sid] = Blocks.merge_lines_of(conn, sid).map { |(s, o, t, r)| BlockRow.new(s, o, t, r) }
       end
       snapshot
     end
@@ -2529,14 +2506,11 @@ module Burl
         # Read through typeof: a crafted file's table can hold a BLOB or a
         # number where an ordinal belongs, which a typed read raised on as a
         # 500 (the fourth break pass on 6f31e75bf, NIT 4).
-        conn.query("SELECT n.stable_id, typeof(b.ordinal), CAST(b.ordinal AS TEXT) FROM #{schema}.#{table} b JOIN #{schema}.notes n ON n.id = b.note_id") do |rs|
-          rs.each do
-            sid, kind, text = rs.read(String), rs.read(String), rs.read(String?)
-            unless kind == "text" && text # rule:ordinaltext
-              raise Refused.new("the source's note #{sid} has an ordinal of type #{kind}, which SortKey never writes, so nothing was drained")
-            end
-            keys[sid] << text
+        Blocks.each_ordinal(conn, schema, table) do |sid, kind, text|
+          unless kind == "text" && text # rule:ordinaltext
+            raise Refused.new("the source's note #{sid} has an ordinal of type #{kind}, which SortKey never writes, so nothing was drained")
           end
+          keys[sid] << text
         end
         keys.each do |sid, ordinals|
           problem = ordinal_problem(ordinals) || next
@@ -2556,15 +2530,11 @@ module Burl
     # as the ordinals are, for a column holding a BLOB or a number.
     private def self.refuse_bad_note_keys!(conn : DB::Connection, schema : String) : Nil
       groups = Hash(String?, Array(String)).new { |h, k| h[k] = [] of String }
-      conn.query("SELECT p.stable_id, n.stable_id, typeof(n.sort_key), CAST(n.sort_key AS TEXT) " \
-                 "FROM #{schema}.notes n LEFT JOIN #{schema}.notes p ON p.id = n.parent_id") do |rs|
-        rs.each do
-          parent, sid, kind, text = rs.read(String?), rs.read(String), rs.read(String), rs.read(String?)
-          unless kind == "text" && text # rule:notekeytext
-            raise Refused.new("the source's note #{sid} has a sort key of type #{kind}, which SortKey never writes, so nothing was drained")
-          end
-          groups[parent] << text
+      Notes.each_sort_key(conn, schema) do |parent, sid, kind, text|
+        unless kind == "text" && text # rule:notekeytext
+          raise Refused.new("the source's note #{sid} has a sort key of type #{kind}, which SortKey never writes, so nothing was drained")
         end
+        groups[parent] << text
       end
       refuse_bad_key_groups!(groups)
     end
@@ -2584,34 +2554,18 @@ module Burl
     # identity tables come from `home`.
     private def self.source_rows(conn : DB::Connection, claims : Claims, schema : String, home : DB::Connection) : Source
       notes = {} of String => TheirNote
-      conn.query(<<-SQL) do |rs|
-        SELECT n.stable_id, p.stable_id, n.sort_key, n.title, n.format,
-               n.extension, n.icon, n.rich_spans, n.archived, n.deleted
-        FROM #{schema}.notes n LEFT JOIN #{schema}.notes p ON p.id = n.parent_id
-        SQL
-        rs.each do
-          note = TheirNote.new(
-            stable_id: rs.read(String), parent_stable_id: rs.read(String?),
-            sort_key: rs.read(String), title: rs.read(String),
-            format: rs.read(String), extension: rs.read(String?),
-            icon: rs.read(String?), rich_spans: rs.read(String?),
-            archived: rs.read(Int64) != 0, deleted: rs.read(Int64) != 0)
-          notes[note.stable_id] = note
-        end
+      Notes.source_notes(conn, schema).each do |(sid, parent, sort_key, title, format, extension, icon, spans, archived, deleted)|
+        notes[sid] = TheirNote.new(
+          stable_id: sid, parent_stable_id: parent,
+          sort_key: sort_key, title: title,
+          format: format, extension: extension,
+          icon: icon, rich_spans: spans,
+          archived: archived, deleted: deleted)
       end
 
       blocks = Hash(String, Array(TheirBlock)).new { |h, k| h[k] = [] of TheirBlock }
-      conn.query(<<-SQL) do |rs|
-        SELECT n.stable_id, b.stable_id, b.ordinal, b.text, b.rich_spans
-        FROM #{schema}.blocks b JOIN #{schema}.notes n ON n.id = b.note_id
-        ORDER BY b.note_id, b.ordinal
-        SQL
-        rs.each do
-          note_sid = rs.read(String)
-          blocks[note_sid] << TheirBlock.new(
-            stable_id: rs.read(String), ordinal: rs.read(String),
-            text: rs.read(String), rich_spans: rs.read(String?))
-        end
+      Blocks.source_lines(conn, schema).each do |(note_sid, sid, ordinal, text, spans)|
+        blocks[note_sid] << TheirBlock.new(stable_id: sid, ordinal: ordinal, text: text, rich_spans: spans)
       end
 
       # #525. The blocks query directly above, against the
@@ -2635,17 +2589,8 @@ module Burl
       # nothing had happened. Every other failure now refuses the drain.
       guidance = Hash(String, Array(TheirBlock)).new { |h, k| h[k] = [] of TheirBlock }
       if conn.query_one?("SELECT 1 FROM #{schema}.sqlite_master WHERE type = 'table' AND name = 'guidance_blocks'", as: Int32)
-        conn.query(<<-SQL) do |rs|
-          SELECT n.stable_id, g.stable_id, g.ordinal, g.text, g.rich_spans
-          FROM #{schema}.guidance_blocks g JOIN #{schema}.notes n ON n.id = g.note_id
-          ORDER BY g.note_id, g.ordinal
-          SQL
-          rs.each do
-            note_sid = rs.read(String)
-            guidance[note_sid] << TheirBlock.new(
-              stable_id: rs.read(String), ordinal: rs.read(String),
-              text: rs.read(String), rich_spans: rs.read(String?))
-          end
+        Guidance.source_lines(conn, schema).each do |(note_sid, sid, ordinal, text, spans)|
+          guidance[note_sid] << TheirBlock.new(stable_id: sid, ordinal: ordinal, text: text, rich_spans: spans)
         end
       end
 
@@ -3319,9 +3264,7 @@ module Burl
                      @device : String, @import_id : String,
                      @mine_by_sid : Hash(String, Merkle::Diff::Change),
                      @theirs_from_home : String? = nil, @shape : ForkShape = ForkShape.none)
-        @conn.query("SELECT stable_id, id FROM notes") do |rs|
-          rs.each { @ids[rs.read(String)] = rs.read(Int64) }
-        end
+        @ids.merge!(Notes.ids_by_stable_id(@conn))
       end
 
       # The fork this plan identified, for the apply's `fork-written:` pin.
@@ -3435,12 +3378,9 @@ module Burl
         return if @theirs_removed.empty?
         parents = {} of String => String?
         children = Hash(String, Array(String)).new { |h, k| h[k] = [] of String }
-        @conn.query("SELECT n.stable_id, p.stable_id FROM notes n LEFT JOIN notes p ON p.id = n.parent_id") do |rs|
-          rs.each do
-            sid, parent = rs.read(String), rs.read(String?)
-            parents[sid] = parent
-            parent.try { |p| children[p] << sid }
-          end
+        Notes.parent_pairs(@conn).each do |(sid, parent)|
+          parents[sid] = parent
+          parent.try { |p| children[p] << sid }
         end
         saved = Set(String).new
         reasons = {} of String => String
@@ -3546,11 +3486,8 @@ module Burl
         return false unless @shape.linked.includes?(sid)
         id = @ids[sid]? || return false
         uncarried = false
-        @conn.query("SELECT stable_id FROM notes WHERE parent_id = :id", id) do |rs|
-          rs.each do
-            child = rs.read(String)
-            uncarried ||= !@shape.carried.includes?(child)
-          end
+        Notes.child_stable_ids(@conn, id).each do |child|
+          uncarried ||= !@shape.carried.includes?(child)
         end
         uncarried
       end
@@ -3680,16 +3617,8 @@ module Burl
         # can produce the right clause, so it is not attempted.
         clauses = false
         if id = @ids[sid]?
-          clauses = @conn.query_one?("SELECT format FROM notes WHERE id = :id", id, as: String) == Note::VIEW_FORMAT
-          @conn.query(<<-SQL, id) do |rs|
-            SELECT stable_id, ordinal, text, rich_spans FROM blocks
-            WHERE note_id = :id ORDER BY ordinal
-            SQL
-            rs.each do
-              mine_rows << BlockRow.new(rs.read(String), rs.read(String),
-                rs.read(String), rs.read(String?))
-            end
-          end
+          clauses = Notes.format_of(@conn, id) == Note::VIEW_FORMAT
+          Blocks.merge_lines(@conn, id).each { |(s, o, t, r)| mine_rows << BlockRow.new(s, o, t, r) }
         end
         @rewrites[sid] = merge_rows(sid, base_by, base_order, mine_rows,
           @source.blocks[sid]? || [] of TheirBlock, clauses, GUIDANCE_SET_BODY)
@@ -3739,15 +3668,7 @@ module Burl
         end
         mine_rows = [] of BlockRow
         if id = @ids[sid]?
-          @conn.query(<<-SQL, id) do |rs|
-            SELECT stable_id, ordinal, text, rich_spans FROM guidance_blocks
-            WHERE note_id = :id ORDER BY ordinal
-            SQL
-            rs.each do
-              mine_rows << BlockRow.new(rs.read(String), rs.read(String),
-                rs.read(String), rs.read(String?))
-            end
-          end
+          Guidance.merge_lines(@conn, id).each { |(s, o, t, r)| mine_rows << BlockRow.new(s, o, t, r) }
         end
         @guidance_rewrites[sid] = merge_rows(sid, base_by, base_order, mine_rows,
           @source.guidance[sid]? || [] of TheirBlock, false, GUIDANCE_SET_GUIDANCE)
@@ -4220,7 +4141,7 @@ module Burl
         survivors = reparent_survivors
         @delete_set.each do |sid|
           if id = @ids[sid]?
-            @conn.exec "DELETE FROM notes WHERE id = :id", id
+            Notes.delete_row!(@conn, id)
           end
         end
         settle_archive(survivors)
@@ -4283,7 +4204,7 @@ module Burl
           next if @delete_set.includes?(sid)
           id = @ids[sid]? || next
           Archive.misplaced(@conn, id).each do |(note_id, archived)|
-            @conn.exec "UPDATE notes SET archived = :archived WHERE id = :id", archived ? 1 : 0, note_id
+            Notes.set_archived_flag!(@conn, note_id, archived)
           end
         end
       end
@@ -4298,11 +4219,8 @@ module Burl
         note = @source.notes[sid]? ||
                raise Error.new("theirs' tree names #{sid} but its rows do not carry it")
         parent_id = resolve_parent(note.parent_stable_id)
-        @conn.exec(<<-SQL, parent_id, note.sort_key, Notes.fold_title(note.title), note.icon, note.format, note.extension, note.rich_spans, sid, note.archived ? 1 : 0, note.deleted ? 1 : 0)
-          INSERT INTO notes (parent_id, sort_key, title, body, icon, format, extension, rich_spans, stable_id, archived, deleted)
-          VALUES (:parent_id, :sort_key, :title, '', :icon, :format, :extension, :rich_spans, :stable_id, :archived, :deleted)
-          SQL
-        id = @conn.scalar("SELECT last_insert_rowid()").as(Int64)
+        id = Notes.insert_drained!(@conn, parent_id, note.sort_key, Notes.fold_title(note.title), note.icon, note.format,
+          note.extension, note.rich_spans, sid, note.archived, note.deleted)
         @ids[sid] = id
         @rewrites[sid] = theirs_rows(sid) unless @rewrites.has_key?(sid)
         # #525, and the line above's argument applied to the other
@@ -4381,7 +4299,7 @@ module Burl
                                        raise Error.new("no planned note objects for #{sid}")
               queue(sid, sid, base_hash, mine_hash, theirs_hash, "parent")
             else
-              @conn.exec "UPDATE notes SET parent_id = :parent_id WHERE id = :id", parent_id, id
+              Notes.set_parent!(@conn, id, parent_id)
             end
           else
             column = SCALAR_FIELDS.includes?(field) ? field : raise Error.new("unknown field #{field.inspect}")
@@ -4389,7 +4307,7 @@ module Burl
             # by theirs can conflict over a change ours never made (rare: only a
             # peer that writes control characters).
             value = value.try { |v| Notes.fold_title(v) } if field == "title"
-            @conn.exec "UPDATE notes SET #{column} = :value WHERE id = :id", value, id
+            Notes.set_column!(@conn, id, column, value)
           end
         end
       end
@@ -4401,7 +4319,7 @@ module Burl
         current = parent_id
         while current
           return true if current == id
-          current = @conn.query_one?("SELECT parent_id FROM notes WHERE id = :id", current, as: Int64?)
+          current = Notes.parent_of(@conn, current)
         end
         false
       end
@@ -4416,14 +4334,9 @@ module Burl
         moved = [] of String
         @delete_set.each do |sid|
           doomed_id = @ids[sid]? || next
-          children = [] of {Int64, String}
-          @conn.query("SELECT id, stable_id FROM notes WHERE parent_id = :id", doomed_id) do |rs|
-            rs.each { children << {rs.read(Int64), rs.read(String)} }
-          end
-          children.each do |(child_id, child_sid)|
+          Notes.child_ids(@conn, doomed_id).each do |(child_id, child_sid)|
             next if @delete_set.includes?(child_sid)
-            @conn.exec("UPDATE notes SET parent_id = :parent_id WHERE id = :id",
-              surviving_ancestor(sid), child_id)
+            Notes.set_parent!(@conn, child_id, surviving_ancestor(sid))
             moved << child_sid
           end
         end
@@ -4437,10 +4350,7 @@ module Burl
             return id
           end
           id = @ids[current]? || return nil
-          current = @conn.query_one?(<<-SQL, id, as: String?)
-            SELECT p.stable_id FROM notes n LEFT JOIN notes p ON p.id = n.parent_id
-            WHERE n.id = :id
-            SQL
+          current = Notes.parent_stable_id(@conn, id)
         end
         nil
       end
@@ -4470,25 +4380,20 @@ module Burl
         # The window's rows go with the transaction if anything raises.
         @rewrites.each_key do |sid|
           next unless id = @ids[sid]?
-          @conn.exec "INSERT OR IGNORE INTO blocks_deferred (note_id) VALUES (:id)", id # rule:deferblocks
+          Blocks.defer!(@conn, id) # rule:deferblocks
         end
         @rewrites.each_key do |sid|
           next unless id = @ids[sid]?
-          @conn.exec "DELETE FROM blocks WHERE note_id = :id", id
+          Blocks.clear_note!(@conn, id)
         end
         @rewrites.each do |sid, rows|
           next unless id = @ids[sid]?
-          rows.each do |row|
-            @conn.exec(<<-SQL, id, row.ordinal, row.text, row.rich_spans, row.stable_id)
-              INSERT INTO blocks (note_id, ordinal, text, rich_spans, stable_id)
-              VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
-              SQL
-          end
+          rows.each { |row| Blocks.insert_raw!(@conn, id, {row.ordinal, row.text, row.rich_spans, row.stable_id}) }
         end
         materializer = Blocks.new(@conn, merkle: @store)
         @rewrites.each_key do |sid|
           next unless id = @ids[sid]?
-          @conn.exec "DELETE FROM blocks_deferred WHERE note_id = :id", id
+          Blocks.undefer!(@conn, id)
           materializer.materialise!(@conn, id)
         end
         attribute_merged_lines
@@ -4500,16 +4405,11 @@ module Burl
         # other.
         @guidance_rewrites.each_key do |sid|
           next unless id = @ids[sid]?
-          @conn.exec "DELETE FROM guidance_blocks WHERE note_id = :id", id
+          Guidance.clear_note!(@conn, id)
         end
         @guidance_rewrites.each do |sid, rows|
           next unless id = @ids[sid]?
-          rows.each do |row|
-            @conn.exec(<<-SQL, id, row.ordinal, row.text, row.rich_spans, row.stable_id)
-              INSERT INTO guidance_blocks (note_id, ordinal, text, rich_spans, stable_id)
-              VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
-              SQL
-          end
+          rows.each { |row| Guidance.insert_raw!(@conn, id, {row.ordinal, row.text, row.rich_spans, row.stable_id}) }
         end
       end
 
@@ -4579,7 +4479,7 @@ module Burl
       end
 
       private def line?(stable_id : String) : Bool
-        !@conn.query_one?("SELECT 1 FROM blocks WHERE stable_id = ?", stable_id, as: Int64).nil?
+        Blocks.line?(@conn, stable_id)
       end
 
       private def insert_conflicts : Nil
