@@ -148,6 +148,20 @@ deployment-diagram-07 and probes n1-n7). A plain diagram's elements may
 be nodes as well as components, and its links may also be `..`, `~~`
 or `==`. The hand-off takes a `node` line as it takes a `component`
 one (G6).
+
+```
+G9  interface     = ( "()" | "interface" ) , ws+ , ( name | '"' , label , '"' , ws+ , "as" , ws+ , alias ) ;
+    end           += "()" , ws* , name ;
+```
+Plan 2290 P2b (burl-puml, 2026-12-07, measured on 1.2026.10 on probes
+i1-i8 with the jar's `.dot` through the shim; `EntityImageDescription`
+and `USymbolInterface` read at a00eddaf). `() X`, `() "L" as a` and
+`interface X` declare an interface. So does a link end written
+`() X`, and so does any link end that names no element, in a link whose
+other end is a component or a node (`A --> bar`). The hand-off (G1)
+takes a source whose first catch-all is an interface line when another
+catch-all is a component or node line. A source of interfaces alone is a
+CLASS diagram to the jar (i8), the class path's (14 S28).
 ## Semantics
 
 **S1. Entities and links.** Each element is an entity, in source order.
@@ -913,8 +927,16 @@ were never written (-25, -28: two components and one become one node).
 A **hidden** element is laid out as before, its node and its links in
 dot, and nothing of it is drawn: not its box, not its links, though the
 page keeps its room (-24 and -27 are 169 wide, as with it drawn). A
-**restored** element is as if never removed or hidden. `@unlinked` is
-read when the filter is written, over the links written so far. A
+**restored** element is as if never removed; `restore` undoes `remove`
+only, and a hidden element stays hidden (q5: `hide $t` then `restore C2`
+draws only C3). `@unlinked` is read over every link in the diagram,
+those written after the filter included (q1), and a link whose far end
+another rule removes does not count (q9: `A -- B`, `remove B`, `remove
+@unlinked` removes A too; the jar's `isAloneAndUnlinked`). A target that
+matches nothing does nothing (q8), and `hide *` draws an empty page of
+the full size (q6). Since P2b the rule is the class path's too,
+`ElementFilter` (14 S31): over the removes and restores, then over the
+hides, the last rule that applies decides. A
 diagram left with one element after a `remove` is still laid out by dot
 (-28 draws 77 x 70), unlike one with one element written. Refused by
 name, unmeasured in P1b: a filter on a link, a `hide` or `remove` of a
@@ -971,8 +993,27 @@ other element keyword, stay refused by name.
 **S38. `..`, `~~` and `==`** (G8; P2a). As `--` (length 2, no head), with
 the path dashed 7,7 (`..`), dashed 1,3 (`~~`), or stroked at 2 (`==`).
 A label is drawn as on any plain link. A link to an element never
-declared stays refused: the jar draws it as an interface, a circle,
-which is P2b's.
+declared declares it an interface, a circle, since P2b (G9, S39).
+
+**S39. An interface is the jar's circle** (G9; P2b). It is the class
+path's circle (14 S28), one drawing shared by both paths
+(`Render::InterfaceCircle`): an 18 x 18 node, a circle of radius 8 about
+its middle, filled #F1F1F1 and stroked #181818 at 0.5, and its name at
+14 pt, centred on the node, its top 8 below the node. Its extent is the
+circle to its centre ± 8, less 1 at the far side, and the name's text.
+In dot the node is a fixed-size 18 x 18 rect, unless its name is
+**shielded** (`EntityImageDescription.getShield`). It is shielded when
+no other element is joined to it by two links and no visible link of
+length 1 touches it. Then dot gets a plaintext table whose middle
+cell, port `h`, is the 18 x 18 node, with margins of `(w - 18) / 2` left
+and right (w the name's width, the margin at least 0.5) and the name's
+height, 19.068, above and below. Its links name the port (`sh0007:h`).
+i1 and i4 are shielded; i3 and i6, with a link of length 1, are not.
+**S40.** The class path keeps its own refusal of a shielded circle, as
+14 S28 says, and both paths draw the circle through the shared piece,
+the class pages byte for byte as before. Refused by name, unmeasured: an
+interface with a stereotype, a colour or a body, a double-decorated link
+of length 1 to one, and the lollipop forms (`-(`, `)-`).
 ## Oracle transcripts
 
 Each source below is in `spec/fixtures/description/` with the `.dot`

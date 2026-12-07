@@ -46,6 +46,7 @@ require "../../src/plantuml/render/mono_line"
 require "../../src/plantuml/render/skin"
 require "../../src/plantuml/render/skin_position"
 require "../../src/plantuml/render/paints"
+require "../../src/plantuml/render/interface_circle"
 require "../../src/plantuml/pdf"
 require "../../src/plantuml/png"
 

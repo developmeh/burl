@@ -19,7 +19,7 @@ module PlantUML::Description
 
     # A plain diagram's element (12 G6, G8): a component or a node.
     def plain? : Bool
-      shape.in?("component", "node")
+      shape.in?("component", "node", "interface")
     end
   end
 
@@ -156,9 +156,12 @@ module PlantUML::Description
     # A node (12 G8), and any `node` line, as `component` above.
     NODE      = /\Anode#{WS}+(?:"([^"]*)"|([\p{L}\p{N}_.]+))(?:#{WS}+as#{WS}+([\p{L}\p{N}_]+))?\z/i
     NODE_LINE = /\Anode#{WS}/i
-    SHORTHAND = /\A\[([^\]\[*][^\]\[]*)\](?:#{WS}+as#{WS}+([\p{L}\p{N}_]+))?\z/
+    # An interface (12 G9): `() X`, `() "L" as a`, `interface X`.
+    INTERFACE      = /\A(?:\(\)|interface)#{WS}+(?:"([^"]*)"#{WS}+as#{WS}+([\p{L}\p{N}_.]+)|([\p{L}\p{N}_.]+))\z/i
+    INTERFACE_LINE = /\A(?:\(\)|interface#{WS})/i
+    SHORTHAND      = /\A\[([^\]\[*][^\]\[]*)\](?:#{WS}+as#{WS}+([\p{L}\p{N}_]+))?\z/
     # A plain link (12 G6, S33): an end is an alias or a `[L]`.
-    PLAIN_END  = %q((\[[^\]\[*][^\]\[]*\]|[\p{L}\p{N}_.]+))
+    PLAIN_END  = %q((\[[^\]\[*][^\]\[]*\]|\(\)[ \t]*[\p{L}\p{N}_.]+|[\p{L}\p{N}_.]+))
     PLAIN_LINK = /\A#{PLAIN_END}#{WS}*(-|--|->|-->|<--|\.\.>|\.\.|~~|==)#{WS}*#{PLAIN_END}(?:#{WS}*:#{WS}*(.*))?\z/
     # A line shaped like a plain link whose arrow G6 does not draw (`--o`,
     # `-[#red]->`): named by its arrow.
@@ -188,26 +191,25 @@ module PlantUML::Description
     end
 
     # The filters, read at the end over the whole diagram in source order
-    # (12 S34): `remove` and `restore` set whether an element is in the
-    # diagram, `hide` whether it is drawn. A removed element and every link
-    # to or from it leave the graph. Returns the hidden aliases left.
+    # (12 S34), by the class path's rule (`ElementFilter`, the jar's
+    # `HideOrShow`): over `remove` and `restore`, the last that applies to
+    # an element says whether it is in the diagram; over `hide`, whether it
+    # is drawn. An element is `@unlinked` when no link joins it to one that
+    # a rule other than `@unlinked` leaves in (`isAloneAndUnlinked`). A
+    # removed element and every link to or from it leave the graph. Returns
+    # the hidden aliases left.
     private def filtered : Set(String)
-      removed, hidden = Set(String).new, Set(String).new
-      linked = @links.flat_map { |l| [l.from, l.to] }.to_set
-      @filters.each do |(verb, target, _)|
-        hit = @entities.select do |e|
-          case target
-          when "*"         then true
-          when "@unlinked" then !linked.includes?(e.alias)
-          else                  target.starts_with?('$') ? e.tags.includes?(target[1..]) : e.alias == target
-          end
-        end.map(&.alias)
-        case verb
-        when "remove"  then removed.concat(hit)
-        when "restore" then hit.each { |a| removed.delete(a) }
-        else                hidden.concat(hit)
-        end
+      rule = ->(verb : String, what : String) { ElementFilter::Rule.new(what, verb == "restore") }
+      keep = @filters.select { |f| f[0] != "hide" }.map { |f| rule.call(f[0], f[1]) }
+      hide = @filters.select { |f| f[0] == "hide" }.map { |f| rule.call(f[0], f[1]) }
+      subject = ->(e : Entity, unlinked : Bool) { ElementFilter::Subject.new(e.alias, [] of String, e.tags, unlinked) }
+      named = keep.reject { |r| ElementFilter.unlinked?(r) }
+      out = @entities.select { |e| ElementFilter.filtered?(named, subject.call(e, false)) }.map(&.alias).to_set
+      unlinked = ->(e : Entity) do
+        @links.none? { |l| (l.from == e.alias && !out.includes?(l.to)) || (l.to == e.alias && !out.includes?(l.from)) }
       end
+      removed = @entities.select { |e| ElementFilter.filtered?(keep, subject.call(e, unlinked.call(e))) }.map(&.alias).to_set
+      hidden = @entities.select { |e| ElementFilter.filtered?(hide, subject.call(e, unlinked.call(e))) }.map(&.alias).to_set
       @entities.reject! { |e| removed.includes?(e.alias) }
       @links.reject! { |l| removed.includes?(l.from) || removed.includes?(l.to) }
       hidden - removed
@@ -301,10 +303,10 @@ module PlantUML::Description
         component(m[1], m[2]?, raw, number)
       when m = NODE.match(text)
         component(m[1]? || m[2], m[3]?, raw, number, shape: "node")
+      when m = INTERFACE.match(text)
+        component(m[1]? || m[3], m[2]?, raw, number, shape: "interface")
       when (m = PLAIN_LINK.match(text)) && plain_ends?(m[1], m[3])
         plain_link(m, raw, number)
-      when (m = PLAIN_LINK.match(text)) && (u = undeclared_end(m[1], m[3]))
-        gap(number, raw, "a link to the undeclared #{u}, which 1.2026.10 draws as an interface,")
       when (m = PLAIN_LINKISH.match(text)) && plain_ends?(m[1], m[3])
         gap(number, raw, "a link written #{m[2]}")
       when COMPONENT_LINE.matches?(text)
@@ -349,21 +351,13 @@ module PlantUML::Description
       @entities << Entity.new(name, label, "", number, @open.last?, shape, tags)
     end
 
-    # Whether both ends of a plain link are plain components, or `[L]`,
-    # which declares one (12 G6). Any other end leaves the line to C4's
-    # link reading, which names it.
+    # Whether a link is a plain one (12 G6, G9): each end a plain element,
+    # a `[L]` or a `() X`, which declare one, or a name nothing declares,
+    # which becomes an interface, and at least one end not that last kind.
+    # Any other line is left to C4's link reading, which names it.
     private def plain_ends?(a : String, b : String) : Bool
-      {a, b}.all? do |e|
-        e.starts_with?('[') || @entities.any? { |x| x.alias == e && x.plain? }
-      end
-    end
-
-    # The end of a plain link no element names, when the other is a plain
-    # element (12 S38): the jar draws it as an interface, P2b's.
-    private def undeclared_end(a : String, b : String) : String?
-      ends = {a, b}
-      return nil unless ends.any? { |e| @entities.any? { |x| x.alias == e && x.plain? } }
-      ends.find { |e| !e.starts_with?('[') && !taken?(e) }
+      plain = ->(e : String) { e.starts_with?('[') || e.starts_with?("()") || @entities.any? { |x| x.alias == e && x.plain? } }
+      {a, b}.all? { |e| plain.call(e) || !taken?(e) } && {a, b}.any? { |e| plain.call(e) }
     end
 
     # A plain link (12 G6, S33): `--` and `-->` are length 2, `-` and `->`
@@ -378,13 +372,18 @@ module PlantUML::Description
         plain: true, dotted: arrow.starts_with?('.'), body: arrow.lchop('<')[0])
     end
 
-    # A link end's alias: a `[L]` names the component labelled `L`, and
-    # declares it if it is not yet.
+    # A link end's alias: a `[L]` names the component labelled `L`, a
+    # `() X` the interface `X`, and either declares it if it is not yet; a
+    # name nothing declares becomes an interface (12 G9, S39).
     private def end_alias(e : String, raw, number) : String?
-      return e unless e.starts_with?('[')
-      label = e[1...-1]
-      component(label, nil, raw, number) unless @entities.any?(&.alias.==(label))
-      label
+      if e.starts_with?('[')
+        label = e[1...-1]
+        component(label, nil, raw, number) unless @entities.any?(&.alias.==(label))
+        return label
+      end
+      name = e.starts_with?("()") ? e[2..].strip : e
+      component(name, nil, raw, number, shape: "interface") unless taken?(name)
+      name
     end
 
     # A boundary opens a group the lines up to its `}` are declared in. A
@@ -499,7 +498,7 @@ module PlantUML::Description
     return false unless u
     return true if c4_shape?(u) || c4_person?(u)
     return false unless catch_all?(u)
-    return true if rectangle?(u) || plain_component?(u)
+    return true if rectangle?(u) || plain_component?(u) || plain_interface?(u, d)
     Parser::DIRECTION.matches?(u.source.strip) && d.unsupported.any? { |x| catch_all?(x) && rectangle?(x) }
   end
 
@@ -533,6 +532,14 @@ module PlantUML::Description
   # `component` line, a `[L]` shorthand, or a link from a `[L]`. `[*]`
   # is a state diagram's start and never matches; a `[->` is a sequence
   # message, read before the catch-all.
+  # An interface line first (12 G9), with a component or node line after it:
+  # a source of interfaces alone is the class path's (14 S28), which the CLI
+  # tries first.
+  private def self.plain_interface?(u : Unsupported, d : Diagram) : Bool
+    return false unless Parser::INTERFACE.matches?(u.source.strip)
+    d.unsupported.any? { |x| catch_all?(x) && (Parser::COMPONENT_LINE.matches?(x.source.strip) || Parser::NODE_LINE.matches?(x.source.strip)) }
+  end
+
   private def self.plain_component?(u : Unsupported) : Bool
     s = u.source.strip
     Parser::COMPONENT_LINE.matches?(s) || Parser::NODE_LINE.matches?(s) || Parser::SHORTHAND.matches?(s) || (s.starts_with?('[') && Parser::PLAIN_LINK.matches?(s))

@@ -1,0 +1,10 @@
+@startuml
+component A
+component B
+component C
+component D
+A -- B
+C -- D
+remove B
+remove @unlinked
+@enduml

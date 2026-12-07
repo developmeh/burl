@@ -1,0 +1,5 @@
+@startuml
+() "Data Access" as DA
+component C
+DA - C
+@enduml

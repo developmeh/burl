@@ -344,7 +344,8 @@ module PlantUML::Description
       end
 
       nodes = g.entities.map_with_index do |e, i|
-        Dot::Node.new(ids[e.alias], images[i].width, images[i].height, e.group.try { |a| ids[a] })
+        shield = e.shape == "interface" ? interface_shield(g, e, m) : nil
+        Dot::Node.new(ids[e.alias], images[i].width, images[i].height, e.group.try { |a| ids[a] }, shield: shield)
       end
       clusters = g.groups.map_with_index do |grp, k|
         Dot::Cluster.new(ids[grp.alias], grp.parent.try { |a| ids[a] }, titles[k].table_w, titles[k].table_h)
@@ -511,22 +512,11 @@ module PlantUML::Description
       pl.nodes.each_with_index do |n, i|
         x, y = flip.call(placed.nodes[n.id])
         img = pl.images[i]
+        # A plain diagram's element (12 S32, S37, S39): `plain_extent`.
+        next boxes.concat(plain_extent(img, x, y, m)) if img.entity.plain?
         # An octagon is a path, and its extent its points, as a queue's is
         # (e-8: its top at 6 where a rectangle's is at 7).
-        # A plain component's extent is its box's, as a rectangle's (12 S32).
-        # A node is its polygon, which `LimitFinder` widens by 10 each side,
-        # and its `UEmpty(10, 10)` below (12 S37).
-        if img.entity.shape == "node"
-          boxes.concat([{x - 10, y, x + img.width + 10, y + img.height}, {x, y + img.height, x + 10, y + img.height + 10}])
-          next
-        end
-        shape = if img.entity.plain?
-                  "rectangle"
-                elsif pl.style.paint(img.entity.stereotypes, img.entity.shape).diagonal
-                  "queue"
-                else
-                  img.entity.shape
-                end
+        shape = pl.style.paint(img.entity.stereotypes, img.entity.shape).diagonal ? "queue" : img.entity.shape
         boxes.concat(img.actor? ? Actor.extent(img, x, y, m) : shape_extent(shape, x, y, img.width, img.height, img.head))
       end
       frames.each_with_index do |(x, y, w, fh), k|
@@ -652,6 +642,7 @@ module PlantUML::Description
         next if g.hidden.includes?(e.alias)
         next component(items, image, x, y) if e.shape == "component"
         next node(items, image, x, y) if e.shape == "node"
+        next interface(items, image, x, y) if e.shape == "interface"
         p = pl.style.paint(e.stereotypes, e.shape)
         fill = p.fill
         stroke = Render::DL::Stroke.new(p.border, p.width, p.dash)

@@ -27,10 +27,10 @@ module PlantUML::ClassDiagram
 
     def self.draw(items : Array(Render::DL::Prim), e : Entity, name : Array(Render::Creole::Piece), x : Float64, y : Float64,
                   m : Render::TextMeasure) : Nil
+      # A circle is the description path's interface too: one shared drawing (12 S39).
+      return Render::InterfaceCircle.draw(items, name, x, y, m, INK) if e.kind == "circle"
       s = SIZES[e.kind]
       case e.kind
-      when "circle"
-        items << Render::DL::Ellipse.new(x + s / 2, y + s / 2, 8.0, 8.0, Render::DL::Paint.new(fill: FILL, stroke: Render::DL::Stroke.new(LINE, 0.5)))
       when "lollipop"
         items << Render::DL::Ellipse.new(x + s / 2, y + s / 2, s / 2, s / 2, Render::DL::Paint.new(fill: FILL, stroke: Render::DL::Stroke.new(LINE, 1.5)))
       when "point"
@@ -53,11 +53,9 @@ module PlantUML::ClassDiagram
 
     # Where it reaches (`LimitFinder`): its shape, and its name's text.
     def self.extent(e : Entity, name : Array(Render::Creole::Piece), x : Float64, y : Float64, m : Render::TextMeasure) : Array({Float64, Float64, Float64, Float64})
+      return Render::InterfaceCircle.extent(name, x, y, m) if e.kind == "circle"
       s = SIZES[e.kind]
-      out = if e.kind == "circle"
-              c = s / 2
-              [{x + c - 8, y + c - 8, x + c + 8 - 1, y + c + 8 - 1}]
-            elsif e.kind == "diamond"
+      out = if e.kind == "diamond"
               [{x - 10, y, x + s + 10, y + s}]
             else
               [{x, y, x + s - 1, y + s - 1}]

@@ -126,3 +126,46 @@ module PlantUML::Description
     end
   end
 end
+
+module PlantUML::Description
+  module Draw
+    # An interface's name, as the circle draws it below its node (12 S39).
+    def self.interface_name(e : Entity) : Array(Render::Creole::Piece)
+      Render::Creole.pieces(e.label, EntityImage::SIZE, "interface's name", e.line_number, plain_chars: true)
+    end
+
+    # An interface's shield (12 S39; `EntityImageDescription.getShield`): none
+    # when another element is joined to it by two links or a visible link of
+    # length 1 touches it; otherwise the name's overhang either side and its
+    # height above and below.
+    def self.interface_shield(g : Graph, e : Entity, m : Render::TextMeasure) : {Float64, Float64, Float64, Float64}?
+      mine = g.links.select { |l| {l.from, l.to}.includes?(e.alias) }
+      others = mine.map { |l| l.from == e.alias ? l.to : l.from }
+      return nil if others.uniq.size < others.size
+      return nil if mine.any? { |l| arrow(l)[1] == 1 && !l.hidden }
+      name = interface_name(e)
+      Render::InterfaceCircle.shield(name.sum { |p| Render::Creole.width(m, p) }, Render::Creole.ascent(m, name) + Render::Creole.descent(m, name))
+    end
+
+    # An interface: the circle shared with the class path, and its name.
+    private def self.interface(items : Array(Render::DL::Prim), image : EntityImage, x : Float64, y : Float64) : Nil
+      Render::InterfaceCircle.draw(items, interface_name(image.entity), x, y, image.measure, "#000000")
+    end
+  end
+end
+
+module PlantUML::Description
+  module Draw
+    # A plain diagram's element's extent, as `LimitFinder` takes it: a
+    # component's box, as a rectangle's (12 S32); a node's polygon widened
+    # by 10 each side and its `UEmpty(10, 10)` below (12 S37); an
+    # interface's circle and name (12 S39).
+    def self.plain_extent(img : EntityImage, x : Float64, y : Float64, m : Render::TextMeasure) : Array({Float64, Float64, Float64, Float64})
+      case img.entity.shape
+      when "interface" then Render::InterfaceCircle.extent(interface_name(img.entity), x, y, m)
+      when "node"      then [{x - 10, y, x + img.width + 10, y + img.height}, {x, y + img.height, x + 10, y + img.height + 10}]
+      else                  shape_extent("rectangle", x, y, img.width, img.height)
+      end
+    end
+  end
+end

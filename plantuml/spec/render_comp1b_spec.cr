@@ -14,7 +14,7 @@ end
 
 describe "plain component diagrams' remove, hide and restore (12 G7, S34)" do
   it "has the fixtures it was measured on" do
-    Comp1bSpec.names.size.should eq(16)
+    Comp1bSpec.names.size.should eq(17)
   end
 
   Comp1bSpec.names.each do |name|
