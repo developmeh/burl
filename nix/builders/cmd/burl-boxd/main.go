@@ -24,7 +24,7 @@
 // LOGINCTL, NIX_DAEMON, INHIBIT, HOLD_SECONDS, SLEEP, DESK_NOW, LEASE_FILE,
 // IDLE_STATE, IDLE_MINUTES, BUILDS_DIR, INHIBIT_LIST, LEASE_SECONDS,
 // SLEEP_METHOD, SUSPEND, POWEROFF,
-// LOADAVG, MEMINFO, STORE, PS, KWIKE_SOCKET, and STAT_CMD, a command
+// LOADAVG, MEMINFO, STORE, PS, KWIKE_SOCKET, NVIDIA_SMI, and STAT_CMD, a command
 // whose output replaces the native object for `stat --login`, as
 // deskbox.sh's STAT_SH does.
 package main
@@ -160,6 +160,7 @@ func stat(lc boxd.Loginctl, login bool) int {
 		obj, err = boxd.Stat(boxd.StatInputs{
 			LoadAvg: os.Getenv("LOADAVG"), MemInfo: os.Getenv("MEMINFO"), Store: os.Getenv("STORE"),
 			PS: os.Getenv("PS"), Socket: os.Getenv("KWIKE_SOCKET"),
+			SMI: os.Getenv("NVIDIA_SMI"), Stderr: os.Stderr,
 		})
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)

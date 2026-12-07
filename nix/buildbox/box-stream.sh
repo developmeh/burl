@@ -105,6 +105,8 @@ frames() {
 #   load <load1> <load5> <load15>        as /proc/loadavg spells them
 #   mem <n>G avail of <m>G               free -g's floor of kB/1048576
 #   disk <size> free (<n>% used)         df -h's own strings
+#   gpu <u>% <used>/<total> GiB          the desktop's GPU, from nvidia-smi
+#                                        (stat.sh); none with no gpu fields
 #   job <name>[ xN]                      one per job, the pane's counting
 #   login free|busy                      the desktop's only (below)
 show() {
@@ -114,6 +116,8 @@ show() {
   # kwike writes the time as Go marshals it, RFC 3339 with nanoseconds,
   # in the daemon's zone: Z on the box (UTC), an offset anywhere else.
   jq -r --argjson now "$now" '
+    # MiB as GiB to one place, the decimal always shown: 2150 is 2.1, 12288 is 12.0.
+    def gib: (. * 10 / 1024 | round) as $t | "\($t / 10 | floor).\($t % 10)";
     (.timestamp | capture("^(?<d>[0-9-]+T[0-9:]+)(\\.[0-9]+)?(?<z>.*)$")) as $c
     | (($c.d + "Z") | fromdateiso8601)
       - (if $c.z == "Z" or $c.z == "" then 0
@@ -123,7 +127,12 @@ show() {
     | "age \($now - $t)",
       "load \($p.load1) \($p.load5) \($p.load15)",
       "mem \($p.mem_available_kb / 1048576 | floor)G avail of \($p.mem_total_kb / 1048576 | floor)G",
-      "disk \($p.store_free_h) free (\($p.store_used_pct)% used)"
+      "disk \($p.store_free_h) free (\($p.store_used_pct)% used)",
+      # A machine with no GPU has no gpu fields (stat.sh), and no line.
+      (if ($p.gpu_util_pct | type) == "number" and ($p.gpu_mem_used_mib | type) == "number"
+          and ($p.gpu_mem_total_mib | type) == "number"
+       then "gpu \($p.gpu_util_pct)% \($p.gpu_mem_used_mib | gib)/\($p.gpu_mem_total_mib | gib) GiB"
+       else empty end)
   ' "$stat"
   jq -r '.payload.jobs[]' "$stat" | sort | uniq -c | awk '{ print "job " ($1 > 1 ? $2 " x" $1 : $2) }'
   # The desktop builder's stat (plan 281, DESKBOX; nix/deskbox/deskbox.sh

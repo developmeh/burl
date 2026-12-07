@@ -23,9 +23,19 @@
 #                          than stdenv's own scripts, as <name> from
 #                          /nix/store/<hash>-<name>, or "building" (the
 #                          pane's jobs_from_ps rule, unchanged)
+#   gpu_name, gpu_util_pct, gpu_mem_used_mib, gpu_mem_total_mib
+#                          the first GPU nvidia-smi lists (plan 281,
+#                          FLEETGPU). Only on a machine with nvidia-smi:
+#                          the desk has one, the AWS box has none. A
+#                          machine with no GPU has no gpu fields at all,
+#                          never zeros, so a reader cannot take "no GPU"
+#                          for "an idle GPU".
 #
 # Any probe that fails fails the script, so kwike stores no event for that
-# tick rather than one with a hole in it.
+# tick rather than one with a hole in it. The GPU is the one exception:
+# an nvidia-smi that fails or prints something unexpected leaves the gpu
+# fields out and says so on stderr, and the rest of the stat still goes.
+# A wedged GPU driver should not hide the machine's load.
 #
 # Written without a dollar-brace or two single quotes in a row: main.tf
 # puts this text into the box's NixOS configuration inside a Nix
@@ -35,7 +45,9 @@
 # Inputs, replaceable by the spec (stat-spec.sh): LOADAVG and MEMINFO
 # (files), STORE (the directory df reads), PS (a command printing one
 # `user args...` line per process, as `ps -eo user:14,args --no-headers`
-# does), and KWIKE_SOCKET (the daemon's socket, which must exist). No
+# does), KWIKE_SOCKET (the daemon's socket, which must exist), and
+# NVIDIA_SMI (the nvidia-smi binary; unset, the one on PATH, else
+# /usr/bin/nvidia-smi, where the desk's driver puts it). No
 # `set -u`, as in idle.sh: an input left unset is the normal case on the
 # box, and testing for one needs the dollar-brace form ruled out above.
 set -eo pipefail
@@ -96,5 +108,27 @@ for v in "$load1" "$load5" "$load15" "$mem" "$total" "$free" "$used_pct"; do
 done
 [[ $free_h =~ ^[0-9.,]+[A-Za-z]?$ ]] || { echo "buildbox-stat: not a size: '$free_h'" >&2; exit 1; }
 
-printf '{"load1":%s,"load5":%s,"load15":%s,"mem_available_kb":%s,"mem_total_kb":%s,"store_free_kb":%s,"store_free_h":"%s","store_used_pct":%s,"builds":%s,"jobs":%s}\n' \
-  "$load1" "$load5" "$load15" "$mem" "$total" "$free" "$free_h" "$used_pct" "$builds" "$jobs_json"
+# The GPU, when there is one. No nvidia-smi means no GPU fields; an
+# nvidia-smi that fails, or prints a reading that is not four fields of
+# the expected shape, also means none, with a line on stderr. The timeout
+# is for a driver that hangs the call: the stat goes out every 30 s.
+smi="$NVIDIA_SMI"
+[ -n "$smi" ] || smi="$(command -v nvidia-smi || true)"
+[ -n "$smi" ] || smi=/usr/bin/nvidia-smi
+gpu="" # rule:gpuabsent
+if [ -f "$smi" ] && [ -x "$smi" ]; then
+  reading="$(timeout 5 "$smi" --query-gpu=name,utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits 2>/dev/null |
+    awk -F, 'NR == 1 && NF == 4 { for (i = 1; i <= 4; i++) gsub(/^ +| +$/, "", $i); print $2, $3, $4, $1 }')" || reading=""
+  read -r gutil gused gtotal gname <<<"$reading"
+  if [[ $gutil =~ ^[0-9]+$ && $gused =~ ^[0-9]+$ && $gtotal =~ ^[0-9]+$ && -n $gname ]]; then
+    # As with a job's name, a GPU name with a character JSON would need
+    # escaped is not trusted to be one.
+    [[ $gname =~ ^[A-Za-z0-9\ ._+/()-]+$ ]] || gname=unknown
+    gpu=",\"gpu_name\":\"$gname\",\"gpu_util_pct\":$gutil,\"gpu_mem_used_mib\":$gused,\"gpu_mem_total_mib\":$gtotal"
+  else
+    echo "buildbox-stat: $smi gave no reading; no gpu fields" >&2
+  fi
+fi
+
+printf '{"load1":%s,"load5":%s,"load15":%s,"mem_available_kb":%s,"mem_total_kb":%s,"store_free_kb":%s,"store_free_h":"%s","store_used_pct":%s,"builds":%s,"jobs":%s%s}\n' \
+  "$load1" "$load5" "$load15" "$mem" "$total" "$free" "$free_h" "$used_pct" "$builds" "$jobs_json" "$gpu"

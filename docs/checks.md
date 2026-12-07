@@ -209,7 +209,7 @@ machine, because every outside service is stubbed.
 | `burl-route-wake-parity` | `burl-route wake` sends the same wake-up as the wrapper did, byte for byte. Linux only. | The log names the part that differs. |
 | `burl-boxd-parity` | `burl-boxd` behaves byte for byte like the three shell scripts it replaces. Linux only. | `FAIL: <part>`. |
 | `burl-buildbox-idle` | The build box powers itself off only after 30 idle minutes, tested with a fake clock. | The box could stop under a running build, or never stop. |
-| `burl-buildbox-stat` | The build box's status report, and that it fails when its socket is missing. | `FAIL: <case>`. |
+| `burl-buildbox-stat` | The build box's status report, and that it fails when its socket is missing. It reports a GPU only when nvidia-smi gives a reading, and never as zeros. With a mutant. | `FAIL: <case>`, or `FAIL: mutant gpuabsent SURVIVED`. |
 | `burl-buildbox-orphans` | `just box` reports a cloud instance its state file does not know about. With mutants of `box.sh` that must each go red. | `FAIL: mutant X SURVIVED`: a rule in `box.sh` has no test. |
 | `burl-buildbox-types` | `just box up` validates the instance types it is given. With mutants. | `FAIL: mutant X SURVIVED`, or a validation case failed. |
 | `burl-buildbox-terminate` | An idle build box is destroyed with its disk, not stopped: the launch template terminates on a shutdown from inside, `up` replaces a gone box, `status` says the box ended itself, and `down` terminates a box the state does not name. With mutants. | `FAIL: mutant X SURVIVED`, or a case failed (`FAIL: launch template`, `FAIL: AC7 ...`). |

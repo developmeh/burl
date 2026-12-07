@@ -190,6 +190,12 @@ func TestReadStatFile(t *testing.T) {
 	if ReadStatFile(filepath.Join(t.TempDir(), "none"), now).OK || ReadStatFile("", now).OK {
 		t.Fatal("a missing stat file read as OK")
 	}
+	// The desk's stat carries gpu fields (plan 281, FLEETGPU); they are
+	// not read here, and must not stop the rest being read.
+	os.WriteFile(p, []byte(`{"id":"x","type":"buildbox.stat","payload":{"load1":5.89,"load5":8.02,"mem_available_kb":31719524,"mem_total_kb":49203292,"builds":8,"jobs":[],"gpu_name":"NVIDIA GeForce RTX 3060","gpu_util_pct":37,"gpu_mem_used_mib":2150,"gpu_mem_total_mib":12288,"login":"free"},"timestamp":"2026-12-05T03:18:07.388635011Z"}`), 0o644)
+	if m := ReadStatFile(p, now); !m.OK || m.MemAvailable != 31719524*1024 || m.Load1 != 5.89 {
+		t.Fatalf("a stat with gpu fields: %+v", m)
+	}
 }
 
 // An unread machine puts nothing on the span, so a query cannot read a

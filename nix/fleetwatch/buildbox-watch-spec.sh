@@ -27,6 +27,8 @@
 #     down with neither, and not set up without its certificate;
 #   - its reader is started with BOX_TRUST_NAME=attic and the address
 #     `ssh -G attic` gives, and ssh is never asked anything but -G.
+#   - the desktop, and any other builder, draw a gpu line when their
+#     stat has one, and none when it has none (plan 281, FLEETGPU).
 # With --mutants: the ranking replaced by the old `head -1`, and today's
 # case must fail; builders.toml ignored (the two built-in sections
 # always), and the third-builder case must fail.
@@ -223,12 +225,37 @@ T
 
     # Its reader: started once, named by host, at the -G address; no ssh.
     echo cert >"$work/tls/trusted/attic.pem"; : >"$work/ssh.log"; rm -f "$work/readers"
+    # The address is cached beside its directory; a run before this one
+    # (the mutants reuse $work) would leave it, and ssh would not be asked.
+    rm -f "$work/cache/claude-buildbox-watch/builder-attic.addr"
     XDG_CACHE_HOME="$work/cache"; xb_ctl
     for _ in $(seq 50); do [ -s "$work/readers" ] && break; sleep 0.1; done
     xb_ctl; poll_xb
     if [ "$(cat "$work/readers" 2>/dev/null)" = "attic 10.0.0.9" ] && [ "$(cat "$work/ssh.log")" = "-G attic" ]; then ok "its reader: BOX_TRUST_NAME attic at ssh -G's address, started once; ssh asked only -G"
     else bad "its reader" "readers [$(tr '\n' '|' <"$work/readers" 2>/dev/null)], ssh [$(tr '\n' '|' <"$work/ssh.log")]"; fi
     for p in "${XB_PID[@]}"; do kill "$p" 2>/dev/null; wait "$p" 2>/dev/null; done
+
+    # --- the desktop's GPU (plan 281, FLEETGPU) --------------------------
+    # The desktop's `show`, from the same stub: a gpu line when its stat
+    # has gpu fields. With none (no nvidia-smi, or one that failed, which
+    # stat.sh sends the same way), show prints no gpu line, and neither
+    # does the pane.
+    BUILDERS_TOML="$work/three.toml"; world free
+    DESK_TRUST="$work/tls/trusted/deskbox.pem"; echo cert >"$DESK_TRUST"
+    desk_section() { right_col | plain | awk '/^desktop$/ { on = 1 } /^attic$/ { on = 0 } on'; }
+    printf 'age 12\nload 3.10 2.00 1.00\nmem 20G avail of 31G\ndisk 400G free (40%% used)\ngpu 37%% 2.1/12.0 GiB\njob burl-ui-spec\nlogin free\n' >"$work/deskbox-stream.stat"
+    poll_desk
+    want="$(printf 'desktop\nfree nobody logged in, taking work\nload 3.10 2.00 1.00\nmem 20G avail of 31G\ndisk 400G free (40%% used)\ngpu 37%% 2.1/12.0 GiB\njobs\n  burl-ui-spec\n')"
+    if [ "$(desk_section)" = "$want" ]; then ok "the desktop with a GPU: its gpu line after disk"
+    else bad "the desktop with a GPU" "[$(desk_section | tr '\n' '|')]"; fi
+    sed -i '/^gpu /d' "$work/deskbox-stream.stat"; poll_desk
+    if [ "$(desk_section)" = "$(grep -v '^gpu ' <<<"$want")" ]; then ok "the desktop with no gpu fields: no gpu line"
+    else bad "the desktop with no gpu fields" "[$(desk_section | tr '\n' '|')]"; fi
+    # A third builder with a GPU gets the line too.
+    printf 'age 12\nload 0.50 0.40 0.30\nmem 7G avail of 15G\ndisk 80G free (20%% used)\ngpu 5%% 0.3/8.0 GiB\n' >"$work/builder-attic.stat"; poll_xb
+    if grep -qx 'gpu 5% 0.3/8.0 GiB' <<<"$(attic_section)"; then ok "a third builder with a GPU: its gpu line"
+    else bad "a third builder with a GPU" "[$(attic_section | tr '\n' '|')]"; fi
+    rm -f "$work/deskbox-stream.stat" "$work/builder-attic.stat"
 
     # --- other burl boxes: the v1.75.0 mutation box (plan 281) ----------
     # poll_other_boxes answers from $work/others; the build box's line,
@@ -301,3 +328,6 @@ mutant dquote 's/|" q "\[^" q "\]\*" q ")" }/)" }/' '|\\\\.)*\")" }'
 # and the other boxes never drawn.
 mutant otherskip 's/^        \[ "\$name" != burl-buildbox \] || continue # rule:otherskipbuildbox$/        true # rule:otherskipbuildbox/' 'true # rule:otherskipbuildbox'
 mutant otherhidden 's/\[ -z "\$OTHER_LINES" \] || { echo; printf/true || { echo; printf/' 'true || { echo; printf'
+# FLEETGPU (plan 281): the stat filters drop the gpu line again, and the
+# desktop-with-a-GPU case must fail.
+mutant nogpu 's/(load|mem|disk|gpu) /(load|mem|disk) /g' "grep -E '^(load|mem|disk) ')"

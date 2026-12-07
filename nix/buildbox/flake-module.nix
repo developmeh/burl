@@ -65,7 +65,7 @@
 
       checks = {
         burl-buildbox-stat = pkgs.runCommand "burl-buildbox-stat" { } ''
-          bash ${./stat-spec.sh} ${./stat.sh} ${makeSocket}
+          bash ${./stat-spec.sh} ${./stat.sh} ${makeSocket} --mutants
           touch $out
         '';
 
