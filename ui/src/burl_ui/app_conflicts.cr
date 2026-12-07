@@ -562,7 +562,7 @@ module Burl
             # three-way diff to open, so the key does nothing rather than
             # opening a mode with nothing in it.
             c = current_conflict
-            next false if c.nil? || c.scalar? || c.attachment? || c.lane
+            next false if c.nil? || c.scalar? || c.attachment? || c.order? || c.lane
           end
           fire!(row)
           true
@@ -794,6 +794,8 @@ module Burl
             "a card in two lanes: #{conflict.theirs_text.sub(CARD_MARKER, "")}"
           elsif conflict.scalar?
             "note fields"
+          elsif conflict.order?
+            "the order of its lines"
           elsif conflict.attachment?
             "one attachment"
           elsif conflict.guidance?
@@ -885,7 +887,7 @@ module Burl
         # `Keep mine`/`Take theirs`, not a replacement of them.
         # An attachment row has two as well (ADR-0055): bytes have no
         # three-way text to edit.
-        count = conflict.scalar? || conflict.attachment? || conflict.lane ? 2 : 3
+        count = conflict.scalar? || conflict.attachment? || conflict.order? || conflict.lane ? 2 : 3
         keep, take_label = conflict_button_labels(conflict)
         @actions["conflict-keep-mine"].call if Raygui.button(conflict_button_bounds(0, count), keep) != 0
         # Disabled while theirs' bytes are absent. `GuiSetState`, not

@@ -426,6 +426,34 @@ module Burl
       touch_or_defer!(note_id)
     end
 
+    # Puts note `note_id`'s lines in the order `stable_ids` names, each
+    # given a fresh ordinal in one window. A line the list does not name
+    # keeps its place after the line it followed. An `order` row's answer
+    # (MR-HOLD, note 1065): theirs' order, taken whole.
+    def order!(note_id : Int64, stable_ids : Array(String)) : Nil
+      WriteTransaction.open(@db) do |conn|
+        live = of(conn, note_id).map(&.stable_id)
+        order = stable_ids.select { |sid| live.includes?(sid) }
+        live.each_with_index do |sid, i|
+          next if order.includes?(sid)
+          after = i.zero? ? nil : order.index(live[i - 1])
+          order.insert(after ? after + 1 : 0, sid)
+        end
+        # Two passes: `UNIQUE (note_id, ordinal)` holds after every
+        # statement, so each line first parks on a key no fresh one can
+        # equal (its own stable id), then takes its place.
+        order.each do |sid|
+          conn.exec "UPDATE blocks SET ordinal = :ordinal WHERE stable_id = :stable_id", "~#{sid}", sid
+        end
+        previous = nil
+        order.each do |sid|
+          previous = SortKey.key_between(previous, nil, @device_id)
+          conn.exec "UPDATE blocks SET ordinal = :ordinal WHERE stable_id = :stable_id", previous, sid
+        end
+      end
+      touch_or_defer!(note_id)
+    end
+
     # The largest ordinal in a note, or nil for a note with no blocks --
     # `MAX` over a TEXT column is the maximum under BINARY collation,
     # which is the same order everything else here sorts by.

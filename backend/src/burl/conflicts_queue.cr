@@ -41,6 +41,53 @@ module Burl
         SQL
     end
 
+    # How many of drain `import_id`'s rows wait.
+    def self.waiting_for(session : DB::Database | DB::Connection, import_id : String) : Int32
+      session.scalar("SELECT COUNT(*) FROM merge_conflicts WHERE import_id = ? AND resolved_at IS NULL",
+        import_id).as(Int64).to_i
+    end
+
+    # The other drains with a waiting row on a line drain `import_id` also
+    # waits on (ADR-0054, *Several open proposals*), in the order they
+    # arrived.
+    def self.overlapping(session : DB::Database | DB::Connection, import_id : String) : Array(String)
+      session.query_all(<<-SQL, import_id, import_id, as: String)
+        SELECT o.import_id FROM merge_conflicts o
+          JOIN merge_conflicts m ON m.block_stable_id = o.block_stable_id
+                                AND IFNULL(m.cell, -1) = IFNULL(o.cell, -1)
+         WHERE m.import_id = ? AND o.import_id <> ?
+           AND m.resolved_at IS NULL AND o.resolved_at IS NULL
+         GROUP BY o.import_id ORDER BY MIN(o.id)
+        SQL
+    end
+
+    # Moves drain `from`'s rows to drain `to`, which supersedes it, keyed
+    # by where each asked (block and cell). An answered row is kept, and a
+    # row `to` queued at the same place gives way to it, so nothing is
+    # asked twice. A waiting row gives way to the row `to` queued at the
+    # same place, which asks with the newer text; one `to` did not queue
+    # moves across, since a drain does not ask again about what a waiting
+    # row already asks (an attachment's pair of files).
+    def self.carry_decided!(conn : DB::Connection, from : String, to : String) : Nil
+      conn.exec(<<-SQL, to, from)
+        DELETE FROM merge_conflicts
+         WHERE import_id = ? AND resolved_at IS NULL
+           AND EXISTS (SELECT 1 FROM merge_conflicts d
+                        WHERE d.import_id = ? AND d.resolved_at IS NOT NULL
+                          AND d.block_stable_id = merge_conflicts.block_stable_id
+                          AND IFNULL(d.cell, -1) = IFNULL(merge_conflicts.cell, -1))
+        SQL
+      conn.exec(<<-SQL, from, to)
+        DELETE FROM merge_conflicts
+         WHERE import_id = ? AND resolved_at IS NULL
+           AND EXISTS (SELECT 1 FROM merge_conflicts n
+                        WHERE n.import_id = ?
+                          AND n.block_stable_id = merge_conflicts.block_stable_id
+                          AND IFNULL(n.cell, -1) = IFNULL(merge_conflicts.cell, -1))
+        SQL
+      conn.exec "UPDATE merge_conflicts SET import_id = ? WHERE import_id = ?", to, from
+    end
+
     # Drops every row drain `import_id` queued, answered or not: a revert
     # undoes the drain (`Checkout.unwind_imports`).
     def self.drop_for_import!(conn : DB::Connection, import_id : String) : Nil

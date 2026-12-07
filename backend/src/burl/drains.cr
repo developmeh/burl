@@ -65,6 +65,44 @@ module Burl
         SQL
     end
 
+    # Drain `import_id`'s proposal state (ADR-0054): `open`, `accepted`,
+    # `declined` or `superseded`, or nil for no such drain or one an older
+    # build left unfinished.
+    def self.state_of(session : DB::Database | DB::Connection, import_id : String) : String?
+      session.query_one?("SELECT state FROM imports WHERE import_id = ?", import_id, as: String?)
+    end
+
+    # The drain that superseded drain `import_id`, or nil.
+    def self.superseded_by(session : DB::Database | DB::Connection, import_id : String) : String?
+      session.query_one?("SELECT superseded_by FROM imports WHERE import_id = ?", import_id, as: String?)
+    end
+
+    # The open proposals, oldest first: each drain's id and copy id.
+    def self.open(session : DB::Database | DB::Connection) : Array({String, String?})
+      session.query_all("SELECT import_id, copy_id FROM imports WHERE state = 'open' ORDER BY started_at, rowid",
+        as: {String, String?})
+    end
+
+    # The open proposal of copy `copy_id`, if any: its id and the base it
+    # was planned from (MR-HOLD's supersede).
+    def self.open_of_copy(conn : DB::Connection, copy_id : String) : {String, String}?
+      conn.query_one?(<<-SQL, copy_id, as: {String, Bytes}).try { |(id, base)| {id, Merkle.hex(base)} }
+        SELECT import_id, fork_root FROM imports
+         WHERE state = 'open' AND copy_id = ? ORDER BY started_at DESC, rowid DESC LIMIT 1
+        SQL
+    end
+
+    # Closes open proposal `import_id` once nothing in it waits.
+    def self.close!(conn : DB::Connection, import_id : String) : Nil
+      conn.exec "UPDATE imports SET state = 'accepted' WHERE import_id = ? AND state = 'open'", import_id
+    end
+
+    # Marks open proposal `import_id` superseded by drain `by`.
+    def self.supersede!(conn : DB::Connection, import_id : String, by : String) : Nil
+      conn.exec "UPDATE imports SET state = 'superseded', superseded_by = ? WHERE import_id = ? AND state = 'open'",
+        by, import_id
+    end
+
     # Every drain, oldest first by when it started, or newest first.
     def self.all(session : DB::Database | DB::Connection, newest_first : Bool = false) : Array(Row)
       rows = [] of Row

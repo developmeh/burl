@@ -167,6 +167,7 @@ module Burl
       usage: burl-backend (create|open) PATH
              burl-backend (report|merge) PATH COPY
              burl-backend conflicts PATH
+             burl-backend proposals PATH
              burl-backend resolve PATH ID (mine|theirs)
              burl-backend guidance PATH NOTE (show|accept|unaccept|stop|unstop)
              burl-backend guidance PATH NOTE (enable|disable)
@@ -351,6 +352,9 @@ module Burl
       when "merge"
         return usage(stderr) unless rest.size == 2
         merge(rest[0], rest[1], stdout)
+      when "proposals"
+        return usage(stderr) unless rest.size == 1
+        proposals(rest[0], stdout)
       when "conflicts"
         return usage(stderr) unless rest.size == 1
         conflicts(rest[0], stdout)
@@ -802,6 +806,7 @@ module Burl
         stdout.puts "merged #{copy} into #{path}"
         stdout.puts "import #{result.import_id}"
         stdout.puts "root   #{short(result.merged_root)}"
+        stdout.puts result.reply
         # Before the conflict line and separately from it (#357). A
         # declined reordering queues nothing, so it is not a conflict and
         # must not be counted as one — but it is a change of theirs that
@@ -819,6 +824,23 @@ module Burl
                       "burl-backend conflicts #{path}"
           CONFLICTS
         end
+      end
+    end
+
+    # The open proposals (MR-HOLD, note 1065), oldest first, one line
+    # each: the drain's id, the copy it came from (`-` for a discovered
+    # source), how many of its rows wait, and the other open proposals
+    # waiting on one of the same lines. `conflicts` lists the rows.
+    private def self.proposals(path : String, stdout : IO) : Int32
+      with_database(path) do |db|
+        open = Proposals.open(db)
+        stdout.puts "no open proposals" if open.empty?
+        open.each do |p|
+          line = "#{p.import_id}  copy #{p.copy_id || "-"}  waiting #{p.waiting}"
+          line += "  overlaps #{p.overlaps.join(", ")}" unless p.overlaps.empty?
+          stdout.puts line
+        end
+        OK
       end
     end
 

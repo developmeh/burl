@@ -315,7 +315,14 @@ module Burl
       # Plan 1857 FORKDECOR: the decoration changes the drain made, as
       # `Report#decoration` predicts. A fork that changed only its
       # decoration has an unmoved tree, and is not `nothing_to_do`.
-      decoration_changed : Int32 = 0
+      decoration_changed : Int32 = 0 do
+      # What receive and `burl-backend merge` say of a drain (ADR-0054,
+      # *No window*): the notes it changed on arrival, the rows waiting,
+      # and the proposal they wait in.
+      def reply : String
+        "accepted #{note_count}, waiting #{conflict_count} (proposal #{import_id})"
+      end
+    end
 
     # One note a drain would touch, in the vocabulary of the tree rather
     # than of the merge — this is read by a person deciding whether to
@@ -1062,6 +1069,7 @@ module Burl
       block_count = 0
       attachment_count = 0
       attachment_bytes = 0_i64
+      waiting = nil.as(Int32?)
 
       # This window opens its own `BEGIN IMMEDIATE`, and
       # `WriteTransaction.open`'s refusals have already been asked:
@@ -1121,9 +1129,12 @@ module Burl
           rebind_renamed_referrers!(conn, titles_before)
 
           merged_root = store.rebuild!
-          # `state` is open while a row this drain queued is unanswered.
-          # Nothing closes it yet when the last row is answered; MR-HOLD
-          # does.
+          # MR-HOLD (note 1065, design point A): this drain supersedes its
+          # copy's open proposal, which it was planned from, keeping the
+          # rows already answered there.
+          waiting = Conflicts.waiting_for(conn, import_id) if supersede_open!(conn, store, source.copy_id, import_id)
+          # `state` is open while a row this drain queued is unanswered;
+          # the last answer closes it (`Conflicts.resolve!`).
           Drains.finish!(conn, import_id, merged_root, open: Conflicts.unresolved_for?(conn, import_id))
 
           # The pin advance — to theirs' drained root, never the merged
@@ -1283,7 +1294,7 @@ module Burl
       db.note_drain_committed!
       committed.try &.call
 
-      result = Result.new(import_id, merged_root, conflicts.size,
+      result = Result.new(import_id, merged_root, waiting || conflicts.size,
         reorders_declined: declined.size, settings_carried: carried_settings,
         note_count: note_count, block_count: block_count,
         attachment_count: attachment_count, attachment_bytes: attachment_bytes,
@@ -1772,7 +1783,32 @@ module Burl
         raise NoCommonRoot.new(
           "fork pins disagree: here #{base[0, 12]}..., in the copy #{source.pin.not_nil![0, 12]}... -- no common root")
       end
+      # MR-HOLD (note 1065, design point A): while this copy has a proposal
+      # open, its next drain is planned from that proposal's base, not the
+      # consumed root, so the items still waiting there are asked again
+      # rather than dropped. That base is pinned (`import:<id>:base`) and
+      # the copy holds it, as an older tree of its own.
+      if open = db.db.using_connection { |conn| Drains.open_of_copy(conn, copy_id) }
+        return open[1]
+      end
       base
+    end
+
+    # Supersedes copy `copy_id`'s open proposal with drain `import_id`,
+    # which was planned from its base: the rows answered there move here
+    # and are not asked again, its rows still waiting go (this drain asks
+    # again what is still contested), and its two conflict pins are
+    # dropped. False when the copy had no proposal open.
+    private def self.supersede_open!(conn : DB::Connection, store : Merkle, copy_id : String?,
+                                     import_id : String) : Bool
+      return false unless copy_id
+      old = Drains.open_of_copy(conn, copy_id) || return false
+      return false if old[0] == import_id
+      Conflicts.carry_decided!(conn, old[0], import_id)
+      Drains.supersede!(conn, old[0], import_id)
+      store.unpin!("import:#{old[0]}:base")
+      store.unpin!("import:#{old[0]}:theirs")
+      true
     end
 
     # The base tree must be producible here — the fork pin has kept it
@@ -3196,6 +3232,9 @@ module Burl
       # `Conflicts` reads a row whose two stable ids are equal by handing
       # all three to `Merkle#note_object`.
       @scalar_sides = {} of String => Tuple(String?, String)
+      # MR-HOLD (#538): whether each note is archived or in Deleted at home,
+      # asked once per note (`#theirs_unless_held`).
+      @held_notes = {} of String => Bool
       # Lines `TableRemap` put into a moved table's column order before
       # merging, whose three sides are therefore not in the store yet:
       # `#queue_block` writes them before it queues one.
@@ -3523,7 +3562,9 @@ module Burl
         theirs_body = base_obj.nil? || base_obj.blocks != theirs_obj.blocks
         return unless theirs_body
         mine_body = base_obj.nil? || base_obj.blocks != mine_obj.blocks
-        if mine_body
+        # A note held at home (#538) goes through the line merge even when
+        # home left its lines alone, so a line the copy edited can wait.
+        if mine_body || held_note?(sid)
           merge_blocks(sid, base_obj)
         else
           @rewrites[sid] = theirs_rows(sid)
@@ -3661,7 +3702,7 @@ module Burl
             if mine.text == theirs.text && mine.rich_spans == theirs.rich_spans
               kept << mine.copy_with(ordinal: here)
             elsif base && base.text == mine.text && base.rich_spans == mine.rich_spans
-              kept << BlockRow.new(mine.stable_id, here, theirs.text, theirs.rich_spans)
+              kept << theirs_unless_held(sid, set, base, mine, theirs, here)
             elsif base && base.text == theirs.text && base.rich_spans == theirs.rich_spans
               kept << mine.copy_with(ordinal: here)
             elsif mine.rich_spans || theirs.rich_spans
@@ -3705,6 +3746,23 @@ module Burl
           end
         end
         rekey_collisions(kept)
+      end
+
+      # A line only the copy changed: theirs' text, at `here`. MR-HOLD
+      # (#538, note 1065): in a note archived or in Deleted at home, which
+      # is read-only there, it waits as an `archived_edit` row and home's
+      # line stays instead.
+      private def theirs_unless_held(sid : String, set : String, base : Merkle::BlockObject,
+                                     mine : BlockRow, theirs : TheirBlock, here : String) : BlockRow
+        held = set == GUIDANCE_SET_BODY && held_note?(sid)
+        return BlockRow.new(mine.stable_id, here, theirs.text, theirs.rich_spans) unless held
+        queue_block(sid, mine.stable_id, base, mine, theirs, set, kind: Conflicts::ARCHIVED_EDIT_KIND)
+        mine.copy_with(ordinal: here)
+      end
+
+      # Whether note `sid` is archived or in Deleted at home (#538).
+      private def held_note?(sid : String) : Bool
+        @held_notes.fetch(sid) { @held_notes[sid] = !!((id = @ids[sid]?) && Notes.held_at_home?(@conn, id)) }
       end
 
       # The lines that are a body row of a table on all three sides, which
@@ -4000,7 +4058,7 @@ module Burl
       private def queue_block(note_sid : String, block_sid : String,
                               base : Merkle::BlockObject?, mine : BlockRow,
                               theirs : TheirBlock, set : String = GUIDANCE_SET_BODY,
-                              cell : Int32? = nil, preview : String? = nil) : Nil
+                              cell : Int32? = nil, preview : String? = nil, kind : String? = nil) : Nil
         # #525. A guidance line and a body block are both `BLOCK_TAG`
         # objects, so `.assert_conflict_kinds!` finds either row
         # well-formed -- it checks `objects.kind`, and the kind genuinely
@@ -4048,7 +4106,7 @@ module Burl
           # Theirs', not mine's: mine is what stays in the note and can
           # be read there, and the queued row exists to carry the side
           # that did *not* land.
-          preview || theirs.text, set, cell: cell)
+          preview || theirs.text, set, cell: cell, kind: kind)
       end
 
       # Every row this pass queues, from all three call sites: the scalar

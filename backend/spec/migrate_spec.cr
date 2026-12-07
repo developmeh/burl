@@ -3864,31 +3864,36 @@ describe "Burl::Migrate, a drain's state (v31; Paul, REVIEW 1070 Q2)" do
   end
 
   it "writes open on a drain that queues a conflict, and accepted on a clean one" do
+    # A second copy for the clean drain: a second drain of the same copy
+    # would supersede the open proposal instead (MR-HOLD, note 1065).
     with_scratch_path do |home_path|
-      with_scratch_path do |copy_path|
-        home = Burl::Database.create(home_path)
-        begin
-          alpha = Burl::Notes.new(home.db).create(nil, "Alpha", body: "one\ntwo\nthree")
-          home.save
-          home.publish_copy_to(copy_path)
-          sid = Burl::Blocks.new(home.db).of(alpha.id)[1].stable_id
-          Burl::Blocks.new(home.db).set_text(sid, "MINE")
-          home.save
-          copy = Burl::Database.open(copy_path)
-          Burl::Blocks.new(copy.db).set_text(sid, "THEIRS")
-          copy.save
-          copy.close
-          home.import_from!(copy_path)
-          home.db.query_all("SELECT state FROM imports ORDER BY rowid", as: String?).should eq(["open"])
+      with_scratch_path do |clean_path|
+        with_scratch_path do |copy_path|
+          home = Burl::Database.create(home_path)
+          begin
+            alpha = Burl::Notes.new(home.db).create(nil, "Alpha", body: "one\ntwo\nthree")
+            home.save
+            home.publish_copy_to(copy_path)
+            home.publish_copy_to(clean_path)
+            sid = Burl::Blocks.new(home.db).of(alpha.id)[1].stable_id
+            Burl::Blocks.new(home.db).set_text(sid, "MINE")
+            home.save
+            copy = Burl::Database.open(copy_path)
+            Burl::Blocks.new(copy.db).set_text(sid, "THEIRS")
+            copy.save
+            copy.close
+            home.import_from!(copy_path)
+            home.db.query_all("SELECT state FROM imports ORDER BY rowid", as: String?).should eq(["open"])
 
-          copy = Burl::Database.open(copy_path)
-          Burl::Notes.new(copy.db).create(nil, "Only on the copy")
-          copy.save
-          copy.close
-          home.import_from!(copy_path)
-          home.db.query_all("SELECT state FROM imports ORDER BY rowid", as: String?).should eq(["open", "accepted"])
-        ensure
-          home.close
+            copy = Burl::Database.open(clean_path)
+            Burl::Notes.new(copy.db).create(nil, "Only on the copy")
+            copy.save
+            copy.close
+            home.import_from!(clean_path)
+            home.db.query_all("SELECT state FROM imports ORDER BY rowid", as: String?).should eq(["open", "accepted"])
+          ensure
+            home.close
+          end
         end
       end
     end

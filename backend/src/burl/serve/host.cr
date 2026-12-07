@@ -928,7 +928,7 @@ module Burl
         # asked for it (`keeping_alive`). A refusal inside it is answered as
         # always: the head is begun, so the status travels in `X-Burl-Status`.
         result = keeping_alive(context) { drain_received(context, spool_path) } || return
-        log("200 #{RECEIVE_ROUTE} (#{result.nothing_to_do ? "nothing to do" : "#{result.conflict_count} conflict(s)"})")
+        log("200 #{RECEIVE_ROUTE} (#{result.nothing_to_do ? "nothing to do" : result.reply})")
 
         if from_browser
           context.response.content_type = "text/html; charset=utf-8"

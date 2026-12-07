@@ -147,6 +147,12 @@ module Burl
       session.query_one?("SELECT format FROM notes WHERE id = :id", id, as: String)
     end
 
+    # Whether note `id` is read-only here, archived or in Deleted: a
+    # drain holds a copy's edit to it (MR-HOLD, #538) rather than applying.
+    def self.held_at_home?(session : DB::Database | DB::Connection, id : Int64) : Bool
+      session.query_one?("SELECT archived = 1 OR deleted = 1 FROM notes WHERE id = :id", id, as: Bool) || false
+    end
+
     # Note `id`'s parent's id, or nil for a top-level note or none.
     def self.parent_of(session : DB::Database | DB::Connection, id : Int64) : Int64?
       session.query_one?("SELECT parent_id FROM notes WHERE id = :id", id, as: Int64?)
