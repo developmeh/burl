@@ -1,5 +1,49 @@
-merged	unit	model
-# One row per model that wrote a merged unit, added in the merge itself; model is `none` for a unit no model wrote.
-# The rows added since the previous v* tag are that release's models (nix/dist/release-models.sh, `just release-models`).
+2026-12-05	CHECKALL	Claude Opus 5.5
+2026-12-05	PULLATTACH-2	Claude Opus 5.5
+2026-12-05	SMALLS	Claude Opus 5.5
+2026-12-05	ROUTERSESSION	Claude Opus 5.5
+2026-12-05	RECIPEFIX2	Claude Opus 5.5
+2026-12-05	RECIPEFIX3	Claude Opus 5.5
+2026-12-05	FLOOR-BENCH	Claude Opus 5.5
+2026-12-05	FORKDECOR	Claude Opus 5.5
+2026-12-05	TEXT-ADAPT	Claude Opus 5.5
+2026-12-05	EXPORTLOOK	Claude Opus 5.5
+2026-12-05	PUML-4A	Claude Opus 5.5
+2026-12-05	PUML-4B	Claude Opus 5.5
+2026-12-05	C4GAPS	Claude Opus 5.5
+2026-12-05	ROUTETEL	Claude Opus 5.5
+2026-12-05	RECIPE-TIMERS-T1-T2	Claude Opus 5.5
+2026-12-05	ROUTERSCROLL	Claude Opus 5.5
+2026-12-05	RECIPEFIX4	Claude Opus 5.5
+2026-12-05	RECIPEFIX4	Claude Sonnet 5.5
+2026-12-05	TEXTUREFLAKE	Claude Opus 5.5
+2026-12-06	S7-FIX-RECIPES-COUNT	Claude Opus 5.5
+2026-12-06	S7-FIX-TIMER-STAMP	Claude Opus 5.5
+2026-12-06	CONFLICTLIST	Claude Opus 5.5
+2026-12-06	REACH-STITCH	Claude Opus 5.5
+2026-12-06	CONFLICTSAME+FORCEALIGN	Claude Opus 5.5
+2026-12-06	STORE-1+STORE-1b	Claude Opus 5.5
+2026-12-06	ACT1+ACT3+ACT4	Claude Opus 5.5
+2026-12-06	STORE-ADR	Claude Opus 5.5
+2026-12-06	CLASS-C1+C2	Claude Opus 5.5
+2026-12-06	TEXT-ADAPT-N	Claude Opus 5.5
+2026-12-06	FORK-OBJECTS	Claude Opus 5.5
+2026-12-06	FLAKY-SVGCHILD	Claude Opus 5.5
+2026-12-06	ACT5+ACT6	Claude Opus 5.5
+2026-12-06	RECIPE-TIMERS-T3-T4	Claude Opus 5.5
+2026-12-06	MUTATION-532-v1.81.0	Claude Opus 5.5
+2026-12-06	TRUST-v40	Claude Opus 5.5
+2026-12-07	HISTORY-s11	Claude Opus 5.5
+2026-12-07	PAIR-PERSON	Claude Opus 5.5
+2026-12-07	SYNC-TIE	Claude Opus 5.5
+2026-12-07	RO-CRASH	Claude Opus 5.5
+2026-12-07	FLEETGPU	Claude Opus 5.5
+2026-12-07	SLOTPLAN	Claude Opus 5.5
+2026-12-07	BOXRUN-DESK	Claude Opus 5.5
+2026-12-07	BOXSWAP	Claude Opus 5.5
+2026-12-07	DESKHASH	Claude Opus 5.5
 2026-12-07	AI-CREDIT	Claude Opus 5.5
+2026-12-07	MAILMAP	none
+2026-12-07	MR-HOLD	none
+2026-12-07	TAKEBOTH	none
 2026-12-07	MRMODELS	Claude Opus 5.5
