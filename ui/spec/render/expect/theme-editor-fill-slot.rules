@@ -1,0 +1,21 @@
+# `base01`: a fill the chrome reads for its rules, buttons and chips
+# (#250), as Paul ruled it (plan 1857, "Decoration review, item 5a",
+# A). The swatch is not struck, the caption reads `base01   rules,
+# fills`, and the contrast row reads `text on it 4.8:1 -- ok`: a fill
+# is measured by the body text on it, not against the page.
+#
+# As in `theme-editor-unused-slot`, selecting the slot changes no pixel
+# in the note beside the panel, so the manifest's `theme_slot` is what
+# says the editor is pointed at base01; the caption and the measure are
+# in the golden, and `theme_spec.cr` pins both strings' sources.
+mode ThemeEditor
+theme burl
+theme_slot 1 #c8c8c8
+theme_hex #c8c8c8
+
+# The theme editor sits over the tree pane on purpose, so the note beside
+# it is the live preview (`App#draw`, app_draw.cr, ticket #166), and paints
+# the background over the rows behind it and their guidance marks
+# (`App#host_panel_bounds`, app_kit.cr, ticket #174).
+covered_by_design tree.guidance_mark panel.theme_editor 2
+footer_save unsaved - autosave in 5s

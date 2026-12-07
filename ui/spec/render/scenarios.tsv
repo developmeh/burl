@@ -3460,13 +3460,21 @@ settings-theme-dropdown-open	settings,theme-dropdown-toggle
 # scheme's name and credit above them, and burl's own colours
 # everywhere because opening the editor deliberately forks nothing.
 theme-editor-open	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,settings,theme-editor
-# `base01`, one of the five slots burl draws nothing with. The swatch
-# is struck through, the caption reads `(unused)` and the contrast row
-# says so instead of quoting a ratio about nothing. This is the frame
-# with no pixels in the body pane to assert -- the note beside it is
-# identical to the one above -- so the manifest's `theme_slot` is the
-# only thing that can say the editor is pointed where it looks.
-theme-editor-unused-slot	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,settings,theme-editor,theme-slot:1
+# `base02`, one of the two slots burl draws nothing with (base06 is the
+# other; the selection band is `App::HIGHLIGHT`, plan 1857 theme item
+# 5d). The swatch is struck through, the caption reads `(unused)` and
+# the contrast row says so instead of quoting a ratio about nothing.
+# This is the frame with no pixels in the body pane to assert -- the
+# note beside it is identical to the one above -- so the manifest's
+# `theme_slot` is the only thing that can say the editor is pointed
+# where it looks. It selected base01 until THEME-5A named that slot.
+theme-editor-unused-slot	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,settings,theme-editor,theme-slot:2
+# `base01`, a fill the chrome reads (rules, buttons, chips), as Paul
+# ruled it (plan 1857, "Decoration review, item 5a", A): not struck,
+# captioned `rules, fills`, and measured by the body text on it, `text
+# on it 4.8:1 -- ok`, rather than against the page, where burl's own
+# rule color is 1.5:1.
+theme-editor-fill-slot	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,settings,theme-editor,theme-slot:1
 # The live preview, typed: `base0D` is the heading slot, and the seven
 # characters of `#c62828` land on the seventh -- the field applies when
 # it holds a whole colour rather than on a commit key. The heading in

@@ -774,7 +774,7 @@ module Burl
       # cannot appear on screen is a number about nothing.
       def theme_contrast_text : String
         theme = Palette.current
-        role = Theme::SLOT_ROLES[@theme_slot]
+        role = Theme.slot_words(@theme_slot)
         return "the page itself" if @theme_slot == 0
         return "burl draws nothing with this slot" unless role
         ratio = theme.slot_contrast(@theme_slot) || 1.0
@@ -786,13 +786,17 @@ module Burl
           else
             "ok"
           end
+        # A fill (base01, under buttons and chips) is measured by the text
+        # on it, as `Theme#slot_contrast` does, and says so (plan 1857,
+        # theme item 5a, A).
+        return "text on it #{"%.1f" % ratio}:1 -- #{verdict}" if Theme.fill_slot?(@theme_slot)
         "#{"%.1f" % ratio}:1 against base00 -- #{verdict}"
       end
 
       # The selected slot's name and the role that reads it.
       def theme_caption_text : String
         name = Theme::SLOT_NAMES[@theme_slot]
-        role = Theme::SLOT_ROLES[@theme_slot]
+        role = Theme.slot_words(@theme_slot)
         role ? "#{name}   #{role}" : "#{name}   (unused)"
       end
 
@@ -895,15 +899,16 @@ module Burl
       # A slot burl reads nothing from is drawn with a diagonal through
       # it rather than left looking like the twelve that do something.
       # `Theme::SLOT_ROLES`' own comment says why that is worth a line
-      # of drawing: five of the seventeen cannot appear on screen at
-      # all, and a swatch that does not say so is ten minutes of
-      # somebody's afternoon.
+      # of drawing: two of the seventeen (base02 and base06) cannot
+      # appear on screen at all, and a swatch that does not say so is
+      # ten minutes of somebody's afternoon. The three the chrome reads
+      # (`Theme::CHROME_SLOTS`) are not struck.
       private def draw_theme_swatches(theme : Theme) : Nil
         Theme::SLOT_COUNT.times do |i|
           x, y, w, h = theme_swatch_bounds(i)
           c = theme.slot(i)
           Raylib.draw_rectangle(x, y, w, h, Raylib::Color.new(r: c.r, g: c.g, b: c.b, a: 255_u8))
-          draw_thin_diagonal(x, y, w, h, Chrome.border_quiet) unless Theme::SLOT_ROLES[i]
+          draw_thin_diagonal(x, y, w, h, Chrome.border_quiet) unless Theme.slot_words(i)
           if i == @theme_slot
             draw_thin_outline(x - 1, y - 1, w + 2, h + 2, Chrome.ink)
             draw_thin_outline(x, y, w, h, Chrome.ink)
