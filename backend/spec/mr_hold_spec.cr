@@ -190,6 +190,39 @@ describe "MR-HOLD: a drain is a proposal (plan 280, note 1065)" do
     end
   end
 
+  # Paul, REVIEW 2332 Q3 (2026-12-07): taking the copy's edit to a held
+  # note writes the line and leaves the note where you put it. Theirs does
+  # not bring it back out of Deleted, or out of the archive.
+  it "writes Theirs into a note in Deleted and leaves it in Deleted (2332 Q3)" do
+    mrh_fork do |home, copy_path|
+      mrh_copy(copy_path) { |copy| mrh_set(copy, "Alpha", 1, "two, edited on the road") }
+      notes = Burl::Notes.new(home.db)
+      Burl::Deleted.trash!(notes, mrh_note(home, "Alpha").id)
+      section = notes.deleted_section!.id
+      home.import_from!(copy_path)
+      row = Burl::Conflicts.pending(home).first
+      row.kind.should eq("archived_edit")
+      Burl::Proposals.accept!(home, row.id)
+      mrh_lines(home, "Alpha")[1].should eq("two, edited on the road")
+      alpha = mrh_note(home, "Alpha")
+      {alpha.deleted?, alpha.archived?, alpha.parent_id}.should eq({true, false, section})
+    end
+  end
+
+  it "leaves a note archived and then deleted both, when Theirs is taken (2332 Q3)" do
+    mrh_fork do |home, copy_path|
+      mrh_copy(copy_path) { |copy| mrh_set(copy, "Alpha", 1, "two, edited on the road") }
+      notes = Burl::Notes.new(home.db)
+      Burl::Archive.archive!(notes, mrh_note(home, "Alpha").id)
+      Burl::Deleted.trash!(notes, mrh_note(home, "Alpha").id)
+      home.import_from!(copy_path)
+      Burl::Proposals.accept!(home, Burl::Conflicts.pending(home).first.id)
+      mrh_lines(home, "Alpha")[1].should eq("two, edited on the road")
+      alpha = mrh_note(home, "Alpha")
+      {alpha.deleted?, alpha.archived?}.should eq({true, true})
+    end
+  end
+
   it "names the other open proposal when two change the same line" do
     with_test_db do |home|
       with_scratch_path do |first_path|
