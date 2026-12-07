@@ -125,6 +125,8 @@ module PlantUML::Description
     getter? plain : Bool
     # Whether it is a node body's title (12 S45).
     getter? node : Bool = false
+    # Whether it is a package's title (12 S46).
+    getter? package : Bool = false
     # The label's alignment, `:center`, `:left` or `:right`, and its widest
     # line, which a left or right one aligns to.
     getter align : Symbol
@@ -136,6 +138,7 @@ module PlantUML::Description
 
     def initialize(group : Group, style : Style, @stereo_size : Float64, @m : Render::TextMeasure, hide : Bool = false, @plain : Bool = false)
       @node = node = group.node_body?
+      @package = group.package?
       @stereos = stereos = hide ? [] of String : group.stereotypes
       widths = stereos.map { |s| @m.width("«#{s}»", stereo_size, italic: !plain) }
       @stereo_height = stereos.size * @m.line_height(stereo_size)
@@ -290,6 +293,13 @@ module PlantUML::Description
 
     def table_h : Int32
       (@height - TABLE_SHORT).to_i
+    end
+
+    # The title's runs left-aligned at `x`, its first baseline `TOP` below
+    # `y` plus its ascent: a package's (12 S46).
+    def left_runs(x : Float64, y : Float64) : Array(Render::TextRun)
+      ps = @lines.first? || return [] of Render::TextRun
+      Render::Creole.runs(ps, x, y + TOP + Render::Creole.ascent(@m, ps), Render::Creole.descent(@m, ps), @m)
     end
 
     # The stereotype lines' runs in a frame whose top-left is `x`, `y` and

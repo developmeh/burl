@@ -1,0 +1,7 @@
+@startuml
+package P {
+  [x]
+  [y]
+}
+x --> y
+@enduml

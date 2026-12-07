@@ -1,0 +1,5 @@
+@startuml
+card "A long card name" as a
+[c]
+c --> a : uses
+@enduml

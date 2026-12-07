@@ -1,0 +1,9 @@
+@startuml
+package P {
+  card a
+}
+package R {
+  card b
+}
+a --> b
+@enduml

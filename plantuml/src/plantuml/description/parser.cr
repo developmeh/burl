@@ -22,7 +22,7 @@ module PlantUML::Description
     # A plain diagram's element (12 G6, G8, G9, S43): a component, a node,
     # an interface or a port.
     def plain? : Bool
-      shape.in?("component", "node", "interface", "file") || port?
+      shape.in?("component", "node", "interface", "file", "card") || port?
     end
 
     # A composite component's port (12 S43): `port` and `portin` are
@@ -39,7 +39,12 @@ module PlantUML::Description
     # A plain component with a body (12 S35), or a node with one (12 S45),
     # not a C4 boundary.
     def composite? : Bool
-      stereotypes == COMPOSITE || node_body?
+      stereotypes == COMPOSITE || node_body? || package?
+    end
+
+    # A package (12 S46).
+    def package? : Bool
+      stereotypes == PACKAGE
     end
 
     # A node with a body (12 S45).
@@ -52,6 +57,8 @@ module PlantUML::Description
   COMPOSITE = ["component {"]
   # A node body's mark (12 S45).
   NODE_BODY = ["node {"]
+  # A package's mark (12 S46).
+  PACKAGE = ["package {"]
 
   # A relation, as `<from> -->> <to> : <label>` writes it (12 G3).
   # A plain component diagram's link (12 G6, S33) is `plain`: its `>` head
@@ -172,6 +179,27 @@ module PlantUML::Description
     # A file (12 S45): `file f` or `file "L" as f`, and any `file` line.
     FILE      = /\Afile#{WS}+(?:"([^"]*)"#{WS}+as#{WS}+([\p{L}\p{N}_]+)|([\p{L}\p{N}_.]+))\z/i
     FILE_LINE = /\Afile#{WS}/i
+    # A card (12 S46): `card c` or `card "L" as c`, and any `card` line.
+    CARD      = /\Acard#{WS}+(?:"([^"]*)"#{WS}+as#{WS}+([\p{L}\p{N}_]+)|([\p{L}\p{N}_.]+))\z/i
+    CARD_LINE = /\Acard#{WS}/i
+    # A card named by a quoted label alone, `card "L"`: unmeasured (12 S46).
+    CARD_QUOTED = /\Acard#{WS}+"[^"]*"#{WS}*\z/i
+    # A package's opening line (12 S46), and any `package` line.
+    PACKAGE_OPEN = /\Apackage#{WS}+(?:"([^"]*)"|([\p{L}\p{N}_.]+))#{WS}*\{\z/i
+    PACKAGE_LINE = /\Apackage#{WS}/i
+    # The elements read alike, `x X` or `x "L" as a`, and their shapes.
+    SHAPED = [{CARD, "card"}, {FILE, "file"}, {INTERFACE, "interface"}]
+    # Any other element line, refused by name: G6's and G8's with a
+    # stereotype, a colour or a body, and S45's and S46's.
+    REFUSED_LINES = [
+      {COMPONENT_LINE, "a component with a stereotype, a color or a body"},
+      {NODE_LINE, "a node with a stereotype, a color or a body"},
+      {FILE_ALIAS_FIRST, "a file named alias-first"},
+      {FILE_LINE, "a file with a stereotype, a color or a body"},
+      {CARD_QUOTED, "a card named by a quoted label alone"},
+      {CARD_LINE, "a card with a stereotype, a color or a body"},
+      {PACKAGE_LINE, "a package with a stereotype or a color"},
+    ]
     # A file named alias-first, `file f1 as "File 1"`: unmeasured (12 S45).
     FILE_ALIAS_FIRST = /\Afile#{WS}+[\p{L}\p{N}_.]+#{WS}+as#{WS}+"/i
     # A component whose label is the lines up to a `]` (12 S35):
@@ -323,45 +351,48 @@ module PlantUML::Description
     # index to go on from; nil when the line is none of its forms.
     private def plain_line(text, raw, number, lines, index) : Int32?
       case
-      when m = COMPOSITE_OPEN.match(text) || NODE_OPEN.match(text)
-        name = m[1]? || m[2]
-        kind = text[0, 4].downcase == "node" ? "node" : "component"
-        return index.tap { gap(number, raw, "a second #{kind} #{name}") } if taken?(name)
-        @groups << Group.new(name, name, kind == "node" ? NODE_BODY : COMPOSITE, @open.last?, number)
-        @open << name
+      when m = COMPOSITE_OPEN.match(text) || NODE_OPEN.match(text) || PACKAGE_OPEN.match(text)
+        open_group(m[1]? || m[2], text.split(/#{WS}/, 2).first.downcase, raw, number)
       when m = BODY_OPEN.match(text)
         return body(m[1]? || m[2], m[3], raw, number, lines, index)
       when m = COMPONENT.match(text)
         component(m[1]? || m[2]? || m[3], m[4]?, raw, number, m[6].scan(/\$([\p{L}\p{N}_]+)/).map(&.[1]), stereos: plain_stereos(m[5]))
       when m = SHORTHAND.match(text)
         component(m[1], m[2]?, raw, number, stereos: plain_stereos(m[3]))
-      when m = FILE.match(text)
-        component(m[1]? || m[3], m[2]?, raw, number, shape: "file")
+      when (shaped = SHAPED.find { |(re, _)| re.matches?(text) })
+        m = shaped[0].match!(text)
+        component(m[1]? || m[3], m[2]?, raw, number, shape: shaped[1])
       when m = NODE.match(text)
         component(m[1]? || m[2], m[3]?, raw, number, shape: "node")
-      when m = INTERFACE.match(text)
-        component(m[1]? || m[3], m[2]?, raw, number, shape: "interface")
       when m = PORT.match(text)
-        unless @open.last?.try { |o| @groups.find(&.alias.==(o)).try(&.composite?) }
-          return index.tap { gap(number, raw, "a #{m[1].downcase} outside a composite component") }
-        end
-        component(m[2], nil, raw, number, shape: m[1].downcase)
+        port(m[1].downcase, m[2], raw, number)
       when (m = PLAIN_LINK.match(text)) && plain_ends?(m[1], m[3])
         plain_link(m, raw, number)
       when (m = PLAIN_LINKISH.match(text)) && plain_ends?(m[1], m[3])
         gap(number, raw, "a link written #{m[2]}")
-      when COMPONENT_LINE.matches?(text)
-        gap(number, raw, "a component with a stereotype, a color or a body")
-      when NODE_LINE.matches?(text)
-        gap(number, raw, "a node with a stereotype, a color or a body")
-      when FILE_ALIAS_FIRST.matches?(text)
-        gap(number, raw, "a file named alias-first")
-      when FILE_LINE.matches?(text)
-        gap(number, raw, "a file with a stereotype, a color or a body")
+      when (refused = REFUSED_LINES.find { |(re, _)| re.matches?(text) })
+        gap(number, raw, refused[1])
       else
         return nil
       end
       index
+    end
+
+    # A composite component's, a node body's or a package's opening
+    # line (12 S35, S45, S46).
+    private def open_group(name : String, kind : String, raw, number) : Nil
+      return gap(number, raw, "a second #{kind} #{name}") if taken?(name)
+      return gap(number, raw, "a package name of more than one line") if kind == "package" && name.includes?("\\n")
+      @groups << Group.new(name, name, {"node" => NODE_BODY, "package" => PACKAGE}[kind]? || COMPOSITE, @open.last?, number)
+      @open << name
+    end
+
+    # A port, in a composite component's or a node's body only (12 S43, S45).
+    private def port(kind : String, name : String, raw, number) : Nil
+      unless @open.last?.try { |o| @groups.find(&.alias.==(o)).try { |g| g.composite? && !g.package? } }
+        return gap(number, raw, "a #{kind} outside a composite component")
+      end
+      component(name, nil, raw, number, shape: kind)
     end
 
     private def gap(number, raw, construct)
@@ -467,8 +498,8 @@ module PlantUML::Description
       name = @open.pop? || return gap(number, raw, "a } with no boundary open")
       # An empty composite is a plain component (12 S35), made so at the end.
       grp = @groups.find(&.alias.==(name))
-      if grp && grp.node_body? && @entities.none?(&.group.==(name)) && @groups.none?(&.parent.==(name))
-        return gap(number, raw, "a node body with no member")
+      if grp && (grp.node_body? || grp.package?) && @entities.none?(&.group.==(name)) && @groups.none?(&.parent.==(name))
+        return gap(number, raw, grp.package? ? "a package with no member" : "a node body with no member")
       end
       return if grp.try(&.composite?)
       unless @entities.any?(&.group.==(name)) || @groups.any?(&.parent.==(name))
@@ -557,7 +588,7 @@ module PlantUML::Description
     return false unless u
     return true if c4_shape?(u) || c4_person?(u)
     return false unless catch_all?(u)
-    return true if rectangle?(u) || plain_component?(u) || plain_interface?(u, d)
+    return true if rectangle?(u) || plain_component?(u) || plain_interface?(u, d) || plain_package?(u, d)
     # A direction first, then a rectangle (12 T15) or a plain element (P2e).
     Parser::DIRECTION.matches?(u.source.strip) && (d.unsupported.any? { |x| catch_all?(x) && rectangle?(x) } || plain_after?(d))
   end
@@ -601,6 +632,13 @@ module PlantUML::Description
     plain_after?(d)
   end
 
+  # A package line first (12 S46), with a plain element's line after it, as
+  # an interface line is taken: a class diagram has packages too (C4's
+  # c4m_code, CLASS to the jar, has no plain element and stays put).
+  private def self.plain_package?(u : Unsupported, d : Diagram) : Bool
+    Parser::PACKAGE_LINE.matches?(u.source.strip) && plain_after?(d)
+  end
+
   # Whether the sequence parse refuses a plain element's line at its
   # catch-all.
   private def self.plain_after?(d : Diagram) : Bool
@@ -609,7 +647,7 @@ module PlantUML::Description
 
   private def self.plain_component?(u : Unsupported) : Bool
     s = u.source.strip
-    Parser::COMPONENT_LINE.matches?(s) || Parser::NODE_LINE.matches?(s) || Parser::FILE_LINE.matches?(s) || Parser::SHORTHAND.matches?(s) || (s.starts_with?('[') && Parser::PLAIN_LINK.matches?(s))
+    Parser::COMPONENT_LINE.matches?(s) || Parser::NODE_LINE.matches?(s) || Parser::FILE_LINE.matches?(s) || Parser::CARD_LINE.matches?(s) || Parser::SHORTHAND.matches?(s) || (s.starts_with?('[') && Parser::PLAIN_LINK.matches?(s))
   end
 
   private def self.catch_all?(u : Unsupported) : Bool
