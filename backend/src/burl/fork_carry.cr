@@ -51,8 +51,7 @@ module Burl
     # does not hold. No root signature: home's roots are not the fork's
     # tree.
     private def self.copy_identity(home : Database, fork : Database) : Nil
-      lines = fork.db.query_all("SELECT stable_id FROM blocks UNION SELECT stable_id FROM guidance_blocks",
-        as: String).to_json
+      lines = Blocks.all_line_ids(fork.db).to_json
       attributed = home.db.query_all(
         "SELECT DISTINCT write_id FROM line_attributions WHERE line_stable_id IN (SELECT value FROM json_each(?))",
         lines, as: String).to_json

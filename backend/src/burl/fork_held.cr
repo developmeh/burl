@@ -20,7 +20,7 @@ module Burl
       store = db.merkle
       root = store.root_hash_named("fork:#{row.copy_id}") || row.fork_root
       sid = store.root_settings(root).try(&.pairs.to_h["fork_of"]?) || return nil
-      if title = db.db.query_one?("SELECT title FROM notes WHERE stable_id = :sid", sid, as: String)
+      if title = Notes.title_by_stable_id(db.db, sid)
         return title.inspect
       end
       queue = store.root_children(root)

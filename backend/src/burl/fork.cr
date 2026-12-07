@@ -367,7 +367,7 @@ module Burl
 
         fork_notes = Notes.new(fork.db)
         ids.each_value do |id|
-          if body = fork.db.query_one?("SELECT body FROM notes WHERE id = :id", id, as: String)
+          if body = Notes.body_of(fork.db, id)
             fork_notes.sync_links!(id, body)
           end
         end
@@ -413,8 +413,7 @@ module Burl
       WriteTransaction.open(fork.db) do |conn|
         selection.notes.each do |note|
           next unless id = ids[note.id]?
-          conn.exec("UPDATE notes SET created_at = :created, updated_at = :updated WHERE id = :id", # rule:keeptimes
-            note.created_at, note.updated_at, id)
+          Notes.set_times!(conn, id, note.created_at, note.updated_at) # rule:keeptimes
         end
       end
     end
@@ -434,35 +433,16 @@ module Burl
     private def self.copy_note(home : Database, conn : DB::Connection, note : Note,
                                parent_id : Int64?, sort_key : String,
                                own_guidance : Bool) : Int64
-      archived = note.archived? ? 1 : 0
-      deleted = note.deleted? ? 1 : 0
-      conn.exec(<<-SQL, parent_id, sort_key, note.title, note.icon, note.format, note.extension, note.rich_spans, note.view, archived, deleted, note.stable_id)
-        INSERT INTO notes (parent_id, sort_key, title, body, icon, format, extension, rich_spans, view, archived, deleted, stable_id)
-        VALUES (:parent_id, :sort_key, :title, '', :icon, :format, :extension, :rich_spans, :view, :archived, :deleted, :stable_id)
-        SQL
-      id = conn.scalar("SELECT last_insert_rowid()").as(Int64)
+      id = Notes.insert_copy!(conn, parent_id, sort_key, note.title, note.icon, note.format, note.extension,
+        note.rich_spans, note.view, note.archived?, note.deleted?, note.stable_id)
 
-      conn.exec "INSERT OR IGNORE INTO blocks_deferred (note_id) VALUES (:id)", id # rule:deferblocks
-      home.db.query_all(<<-SQL, note.id, as: {String, String, String?, String}).each do |(ordinal, text, spans, sid)|
-        SELECT ordinal, text, rich_spans, stable_id FROM blocks WHERE note_id = :id ORDER BY ordinal
-        SQL
-        conn.exec(<<-SQL, id, ordinal, text, spans, sid)
-          INSERT INTO blocks (note_id, ordinal, text, rich_spans, stable_id)
-          VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
-          SQL
-      end
-      conn.exec "DELETE FROM blocks_deferred WHERE note_id = :id", id
+      Blocks.defer!(conn, id) # rule:deferblocks
+      Blocks.raw_lines(home.db, note.id).each { |line| Blocks.insert_raw!(conn, id, line) }
+      Blocks.undefer!(conn, id)
       Blocks.new(conn, merkle: Merkle.new(conn)).materialise!(conn, id)
 
       if own_guidance
-        home.db.query_all(<<-SQL, note.id, as: {String, String, String?, String}).each do |(ordinal, text, spans, sid)|
-          SELECT ordinal, text, rich_spans, stable_id FROM guidance_blocks WHERE note_id = :id ORDER BY ordinal
-          SQL
-          conn.exec(<<-SQL, id, ordinal, text, spans, sid)
-            INSERT INTO guidance_blocks (note_id, ordinal, text, rich_spans, stable_id)
-            VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
-            SQL
-        end
+        Guidance.raw_lines(home.db, note.id).each { |line| Guidance.insert_raw!(conn, id, line) }
       end
 
       Annotations.rows_of_note(home.db, note.stable_id, live_only: true).each { |row| Annotations.copy_in!(conn, row) }
@@ -553,11 +533,9 @@ module Burl
       WriteTransaction.open(fork.db) do |conn|
         previous = nil.as(String?)
         text.split('\n').each do |line|
-          previous = SortKey.key_between(previous, nil, DeviceId.current)
-          conn.exec(<<-SQL, note_id, previous, line, UUID.random.hexstring)
-            INSERT INTO guidance_blocks (note_id, ordinal, text, stable_id)
-            VALUES (:note_id, :ordinal, :text, :stable_id)
-            SQL
+          ordinal = SortKey.key_between(previous, nil, DeviceId.current)
+          previous = ordinal
+          Guidance.insert_plain!(conn, note_id, ordinal, line, UUID.random.hexstring)
         end
         FileSettings.new(fork.db, Merkle.new(conn)).set!("guidance_from_home", stable_id, on: conn)
       end

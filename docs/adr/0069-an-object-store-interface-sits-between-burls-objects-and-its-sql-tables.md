@@ -221,7 +221,19 @@ Attachments come in four layouts: `sqlar` for embedded files, `note_files` with 
 
 No attachment statement remains in the interface's callers.
 
-One statement outside them stays. burl-ui's `store_stamp_picture!` checks whether a note already holds a stamp's bytes before attaching them. burl-ui is not one of the callers this ADR names.
+burl-ui's `store_stamp_picture!` checks whether a note already holds a stamp's bytes before attaching them. RECORDS-8 left it in place, because burl-ui is not one of the callers this ADR names. RECORDS-9a moved it to `Attachments.embedded_on_note?`, because it is product code, and the coordinator ruled that product code belongs behind the methods.
+
+### Ninth kind: the notes layer (RECORDS-9a to 9d)
+
+The notes layer is the tables `notes`, `blocks`, `blocks_deferred`, `links` and `guidance_blocks`. A survey of `6b451947c` counted 164 statement lines on them outside the interface's implementation (`merkle*`, `migrate.cr`, `notes.cr`, `blocks*.cr`, `attachment*.cr` and `seen.cr`).
+
+**(A) 100 lines are in this ADR's callers**, and they move. By statement they are 60 `SELECT`, 13 `INSERT`, 8 `UPDATE` and 10 `DELETE`. By table they are `notes` 69, `blocks` 19, `guidance_blocks` 18 and `blocks_deferred` 6, and 22 of them are plain id, stable-id or title lookups. Each moves onto a method of the table's owner: `Notes` and `Blocks` (`note_rows.cr`), or `Guidance` (`guidance_rows.cr`). Those files are kept apart from `notes.cr`, `blocks.cr` and `guidance.cr`, the files a person's own edits go through. The move is in four parts, split by caller:
+- 9a: fork (`fork.cr`, `fork_fresh.cr`, `fork_held.cr`, `fork_carry.cr`).
+- 9b: the drain (`import.cr`).
+- 9c: a checkout and the drain's helpers (`conflicts*.cr`, `drain_audit.cr`, `guidance_repair.cr`).
+- 9d: the sync, the phone and the server (`sync_*.cr`, `phone_*.cr`, `serve/host_phone.cr`), burl-mcp, `database.cr` and `cli.cr`.
+
+**(B) 64 lines are in modules beside `Notes`**, and they stay. Those modules are `annotations.cr` (10), `write_conflicts.cr` (10), `guidance.cr` (9, as owner of `guidance_blocks` and in its own reads of `notes`), `read_only.cr` (5), `note_log.cr` (4), `conflict_answers.cr` (4), `bell.cr` (4), `archive.cr` (4), `stats.cr` (3), `note_history.cr` (3), `tasks.cr`, `updates.cr` and `remark_news.cr` (2 each), and `stamps.cr` and `recipe/vocabulary.cr` (1 each). They are not callers of the interface. They sit beside `Notes` in the layer above it. Moving them is the "When `Notes` moves onto the interface" decision under *Out of scope*, and these counts are the input to that decision.
 
 
 ## Out of scope

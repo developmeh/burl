@@ -51,11 +51,9 @@ module Burl
         below = selection.top.reject { |n| n.id == note_id }
         lines = [] of String
         (selection.top + selection.linked).each do |note|
-          db.query_all("SELECT stable_id FROM blocks WHERE note_id = :id", note.id, as: String).each { |s| lines << s }
+          lines.concat(Blocks.line_ids(db, note.id))
           own = choices.guidance && note.id != note_id
-          if own
-            db.query_all("SELECT stable_id FROM guidance_blocks WHERE note_id = :id", note.id, as: String).each { |s| lines << s }
-          end
+          lines.concat(Guidance.line_ids(db, note.id)) if own
         end
         build do |d|
           section(d, "below") do
@@ -76,20 +74,17 @@ module Burl
         db = copy.db
         top_sid = FileSettings.value_on(db, "fork_of")
         return nil unless top_sid
-        top_id = db.query_one?("SELECT id FROM notes WHERE stable_id = :sid", top_sid, as: Int64)
+        top_id = Notes.id_by_stable_id(db, top_sid)
         return nil unless top_id
         notes = Notes.new(db)
         below = notes.subtree(top_id, Int32::MAX).reject { |n| n.id == top_id }
-        folder = db.query_one?("SELECT id FROM notes WHERE parent_id IS NULL AND title = :t", LINKED_FOLDER, as: Int64)
-        linked = folder ? db.query_all("SELECT id, stable_id FROM notes WHERE parent_id = :f", folder, as: {Int64, String}) : [] of {Int64, String}
-        guidance = db.query_all("SELECT text FROM guidance_blocks WHERE note_id = :id ORDER BY ordinal", top_id, as: String)
+        folder = Notes.root_titled(db, LINKED_FOLDER)
+        linked = folder ? Notes.child_ids(db, folder) : [] of {Int64, String}
+        guidance = Guidance.texts(db, top_id)
         # The fork's lines, as `copy_identity` read them, less the "Linked
         # from home" folder's own: the fork wrote that note itself, with
         # attribution of its own that home does not hold (`Notes#create`).
-        lines = db.query_all(<<-SQL, folder || 0_i64, as: String)
-          SELECT stable_id FROM blocks WHERE note_id <> :f
-          UNION SELECT stable_id FROM guidance_blocks WHERE note_id <> :f
-          SQL
+        lines = Blocks.all_line_ids(db, except: folder || 0_i64)
         build do |d|
           section(d, "below") do
             below.map { |n| {n.stable_id, below_hash(db, n.id)} }.sort!.each { |(sid, hash)| d.put(sid); d.put(hash) }
@@ -140,17 +135,13 @@ module Burl
       # where it sits (parent, sort key, children), which a fork changes
       # for the forked and linked notes.
       private def self.content(d : Feed, db : DB::Database, note_id : Int64, own_guidance : Bool) : Nil
-        db.query_one?(<<-SQL, note_id, as: {String, String, String, String?, String?, String?, String?, Int64, Int64}).try do |row|
-          SELECT stable_id, title, format, extension, icon, rich_spans, view, archived, deleted FROM notes WHERE id = :id
-          SQL
+        Notes.digest_row(db, note_id).try do |row|
           sid, title, format, extension, icon, spans, view, archived, deleted = row
           {sid, title, format, extension, icon, spans, view, archived.to_s, deleted.to_s}.each { |v| d.put(v) }
-          db.query_all("SELECT stable_id, text, rich_spans FROM blocks WHERE note_id = :id ORDER BY ordinal", note_id,
-            as: {String, String, String?}).each { |(s, t, r)| d.put(s); d.put(t); d.put(r) }
+          Blocks.text_rows(db, note_id).each { |(s, t, r)| d.put(s); d.put(t); d.put(r) }
           if own_guidance
             d.put("guidance")
-            db.query_all("SELECT stable_id, text, rich_spans FROM guidance_blocks WHERE note_id = :id ORDER BY ordinal", note_id,
-              as: {String, String, String?}).each { |(s, t, r)| d.put(s); d.put(t); d.put(r) }
+            Guidance.text_rows(db, note_id).each { |(s, t, r)| d.put(s); d.put(t); d.put(r) }
           end
           d.put("remarks")
           Annotations.rows_of_note(db, sid, live_only: true).sort_by!(&.stable_id).each do |a|
