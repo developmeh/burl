@@ -69,26 +69,12 @@ private def people_fingerprint(name : String) : String
 end
 
 describe "Other people in Settings > Identity (plan 411, TRUST-DIALOG)" do
-  # The coordinator's condition: with pairing off, no path reaches P2 to
-  # P4. Add opens the paste dialog itself, and the P1 verbs do nothing.
-  it "opens the paste dialog directly while pairing is off, and nothing reaches P2 to P4" do
-    Burl::UI::PersonPairing::ENABLED.should be_false
+  # PAIR-PERSON turned pairing on: Add opens the P1 chooser, and its Paste
+  # a key... opens the paste dialog. (The pairing screens themselves are
+  # person_pair_app_spec.cr's.)
+  it "opens the P1 chooser, and the paste dialog from it" do
+    Burl::UI::PersonPairing::ENABLED.should be_true
     with_people_app do |app, _db, _root|
-      app.people_add_label.should eq("Add a person's key...")
-      app.people_run("identity-trust-add")
-      app.people_state.should eq({true, false, nil})
-      app.people_run("identity-trust-cancel")
-      app.people_run("identity-trust-pair-show")
-      app.people_run("identity-trust-pair-type")
-      app.people_state.should eq({false, false, nil})
-      app.trust_overlay_open?.should be_false
-    end
-  end
-
-  # Forced on, as only the render harness can, Add opens P1 instead.
-  it "opens the P1 chooser only when pairing is forced on" do
-    with_people_app do |app, _db, _root|
-      Burl::UI::PersonPairing.force!
       app.people_add_label.should eq("Add a person...")
       app.people_run("identity-trust-add")
       app.people_state.should eq({false, true, nil})
@@ -128,6 +114,7 @@ describe "Other people in Settings > Identity (plan 411, TRUST-DIALOG)" do
   it "says why a paste cannot be added, and keeps Add greyed" do
     with_people_app do |app, _db, root|
       app.people_run("identity-trust-add")
+      app.people_run("identity-trust-paste")
       app.people_paste("hello")
       app.trust_paste_problem.should eq("That is not an ssh-ed25519 public key.")
       app.trust_add_ready?.should be_false
