@@ -35,15 +35,38 @@ module Burl
           end
         end
 
+        # The detail of a claim (`#claim!`): what the row says until the run
+        # finishes, and what it keeps if the run never does. A run that stops
+        # part way is a failed run that kept what it wrote, and nothing
+        # retries it (ADR-0061), so the claim is already true about that.
+        CLAIM_DETAIL = %({"written": 0, "reason": "stopped part way", "claimed": true})
+
+        # Claims an occurrence for this machine before its steps run (plan 430
+        # RECIPE-TIMERS, backlog (T1-a)): the row, as a failed run, inserted
+        # only if this machine has none for the occurrence. Two runners on one
+        # computer (burl-ui and the timer) share a device, so the key lets
+        # exactly one of them in, and the other runs nothing. True when this
+        # call claimed it.
+        def claim!(recipe_stable_id : String, scheduled_for : String, device : String,
+                   ran_at : String, recipe_hash : String) : Bool
+          record!(RunRecord.new(recipe_stable_id, scheduled_for, device, "failed", ran_at, CLAIM_DETAIL), recipe_hash)
+        end
+
         # Writes this machine's row; false when it already had one for the
-        # occurrence (nothing changes).
+        # occurrence (nothing changes). A row that is still this log's own
+        # claim is finished instead: its outcome and detail are replaced,
+        # and its ran_at (when the run started) kept. Matched on the claim's
+        # exact detail, as this log wrote it, so a finished row, or another
+        # runner's claim, is never overwritten.
         def record!(record : RunRecord, recipe_hash : String) : Bool
           wrote = false
           WriteTransaction.open(@db) do |conn|
             hash = recipe_hash.empty? ? Bytes.empty : Merkle.bin(recipe_hash)
             wrote = conn.exec("INSERT INTO recipe_runs (recipe_stable_id, scheduled_for, device, outcome, ran_at, recipe_hash, detail) " \
-                              "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (recipe_stable_id, scheduled_for, device) DO NOTHING", record.recipe_stable_id, record.scheduled_for, record.device,
-              record.outcome, record.ran_at, hash, marked(record.detail)).rows_affected > 0
+                              "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (recipe_stable_id, scheduled_for, device) " \
+                              "DO UPDATE SET outcome = excluded.outcome, detail = excluded.detail " \
+                              "WHERE recipe_runs.detail = ? AND excluded.detail <> ?", record.recipe_stable_id, record.scheduled_for, record.device,
+              record.outcome, record.ran_at, hash, marked(record.detail), marked(CLAIM_DETAIL), marked(CLAIM_DETAIL)).rows_affected > 0
           end
           wrote
         end
@@ -74,8 +97,9 @@ module Burl
                        device : String = DeviceId.current) : Array(Done)
         done = [] of Done
         pending(notes, acceptance, log, now).each do |p|
-          done << run_occurrence(notes, acceptance, log, p.note, p.due.scheduled_for, stamp(now), device,
+          ran = run_occurrence(notes, acceptance, log, p.note, p.due.scheduled_for, stamp(now), device,
             p.due.action.skip?, p.due.late)
+          done << ran if ran
         end
         done
       end
@@ -153,12 +177,14 @@ module Burl
       # `late` is what `missed` reads.
       def self.run_occurrence(notes : Notes, acceptance : Acceptance, log : TableRunLog, note : Note,
                               scheduled : String, ran_at : String, device : String, skip : Bool,
-                              late : Bool = false) : Done
+                              late : Bool = false) : Done?
         hash = acceptance.hash_of(note.body)
         if skip
           log.record!(RunRecord.new(note.stable_id, scheduled, device, "skipped", ran_at, %({"reason": "skip if missed"})), hash)
           return Done.new(note.title, scheduled, "skipped", 0, "skip if missed")
         end
+        # Another runner on this computer has it (backlog (T1-a)): run nothing.
+        return nil unless log.claim!(note.stable_id, scheduled, device, ran_at, hash)
         vocabulary = Vocabulary.of(notes)
         plan = Run.plan(note.body, FORMAT, vocabulary, note.id)
         if plan.is_a?(String)

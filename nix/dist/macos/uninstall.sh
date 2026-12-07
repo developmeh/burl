@@ -5,6 +5,8 @@
 #   /Applications/burl.app/Contents/MacOS/uninstall [--purge] [DIR...]
 #
 # Removes the program only:
+#   - the recipe timer, when it runs this app's burl-backend, and its list
+#     of notebooks;
 #   - the burl-mcp and burl-backend links install-cli made, in
 #     /usr/local/bin, ~/.local/bin and any DIR given, and ONLY where the
 #     link points into THIS app;
@@ -78,6 +80,14 @@ echo "$dirs" | while IFS= read -r d; do
     fi
   done
 done
+
+# The recipe timer this app installed (plan 430 RECIPE-TIMERS T3), while
+# the burl-backend that knows its agent is still here. That burl-backend
+# leaves a timer that runs another burl alone.
+backend="$app/Contents/MacOS/burl-backend"
+if [ -x "$backend" ]; then
+  "$backend" recipes timer remove --only-for="$backend" || say "could not remove the recipe timer; see above"
+fi
 
 lsregister=${LSREGISTER:-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister}
 if [ -x "$lsregister" ]; then

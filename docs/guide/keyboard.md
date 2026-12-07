@@ -227,7 +227,7 @@ A sticker is pinned to a spot on a note's page; [Settings and command line](sett
 | Escape | In Held forks (the menu's **Held forks...**): closes the Forget question first, then the panel. |
 | Left, Right, Home, End, Backspace, Delete | In a dialog's single-line field, move the caret and delete; Shift selects. Ctrl/Cmd+Left and Ctrl/Cmd+Right move by word, except in the theme editor's hex field. |
 | Down, Up, Enter | In the first step of the identity walkthrough, **which key signs for this machine**, Down and Up move the choice, wrapping at the ends. In any step, Enter presses the button at the right: **Next**, **Turn off**, **Add** or **Turn on**, as the step labels it. |
-| Escape | Over the Revoke confirmation in the Identity dialog, closes the confirmation and does nothing else. |
+| Escape | Over a box in the Identity dialog (Revoke, Add a person's key, Stop trusting), closes that box and does nothing else. |
 | Up, Down, Enter, Tab, Escape | In the list that opens under a step you type in a recipe note or a recipe fence: Up and Down choose a verb, Enter or Tab writes it up to its first slot, and Escape closes the list. While a slot is being filled, Up and Down choose a value, Enter inserts it, and Tab moves to the next slot. |
 | Left, Right, Up, Down, Home, End | In the merge editor (**Edit...** in the conflicts panel), move the caret in the right-hand pane, the one you edit; Shift selects. Ctrl/Cmd+Left and Ctrl/Cmd+Right move by word. |
 | Enter, Backspace, Delete | In that pane, Enter always inserts a line break, Ctrl/Cmd held or not. Backspace and Delete remove text. |

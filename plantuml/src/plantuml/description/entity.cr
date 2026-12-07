@@ -60,7 +60,7 @@ module PlantUML::Description
       "node" => {15.0, 25.0, 20.0, 10.0},
       # An interface is its 18 x 18 node; its name is drawn below it (12 S39).
       "interface" => {9.0, 9.0, 9.0, 9.0},
-      # A port is its 12 x 12 node; its name is drawn beside it (12 S42).
+      # A port is its 12 x 12 node; its name is drawn beside it (12 S43).
       "port"    => {6.0, 6.0, 6.0, 6.0},
       "portin"  => {6.0, 6.0, 6.0, 6.0},
       "portout" => {6.0, 6.0, 6.0, 6.0},

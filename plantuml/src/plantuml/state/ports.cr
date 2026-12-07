@@ -128,7 +128,7 @@ module PlantUML::State
     # from the frame the last call left). `LimitFinder` measures the page
     # after one pass and the page is drawn after a second.
     # The frames themselves are `Description::Frontier.frames`, which the
-    # description path's ports share (12 S42).
+    # description path's ports share (12 S43).
     private def self.port_frames(pl : RunPlan, at : Array(Point), frames : Array(Area)) : Array(Area)
       min_ws = pl.headers.map { |hd| hd.table_w > 0 && hd.table_h > 0 ? hd.table_w + 10.0 : nil }
       Description::Frontier.frames(pl.nodes, pl.clusters, at, frames, min_ws)

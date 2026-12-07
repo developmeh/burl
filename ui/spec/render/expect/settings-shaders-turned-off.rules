@@ -1,0 +1,7 @@
+# SHADER-TRUST item 3 A, row 3, and the coordinator's addition: Turn off beats trust. Signed by dana-mbp, trusted here, and still off; Enable with the warning line, and no strip.
+mode Settings
+settings_shaders 4 shaders, turned off
+settings_shader_button Enable
+settings_shader_warning Code from the file's maker; it runs on your GPU.
+shader_offer none
+shader_states bin-on-fire:off fire:off party:off wait:off

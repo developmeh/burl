@@ -1,0 +1,19 @@
+# Plan 411 TRUST-DIALOG, frame trust-t1-identity-people (approved): Other
+# people under the linked machines, Copy key on this machine's row, a box on
+# each alias, and Add a person's key... beside Link a machine.... As shipped:
+# pairing off and the shader words off.
+mode Identity
+identity step machines
+identity linked 1
+identity machines pauls-mbp:linked
+identity people dana-mbp:trusted | jo-laptop:verified
+identity alias_ticks 1
+region_count panel.identity.alias 3
+region_count panel.identity.alias_tick 3
+region_count panel.identity.copy_key 1
+identity trust_overlay ""
+identity pairing false
+identity shader_words true
+region_count panel.identity.person 2
+region_count panel.identity.person_button 2
+region_count panel.identity.add_person 1

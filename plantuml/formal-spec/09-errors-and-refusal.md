@@ -848,7 +848,7 @@ Paul, 2026-10-12: *"the preprossors I care about are pulling in other schemas li
 | `%strlen`, `%strpos`, `%substr` (1 or 2 arguments), `%lower`, `%intval`, `%chr` | `tim/builtin/Strlen`, `Strpos`, `Substr`, `Lower`, `IntVal`, `Chr` | C4:311-317, :767, :1149, :1242 | T153 |
 | `%true()`, `%false()`: 1 and 0 | `tim/builtin/AlwaysTrue.java:50`, `AlwaysFalse.java:50` | C4:319, :584 | T154 |
 | `%variable_exists`, `%function_exists`, `%set_variable_value` (a computed name), `%get_variable_value` | `tim/builtin/VariableExists`, `FunctionExists`, `SetVariableValue`, `GetVariableValue` | C4:216, :298, :319, :342 | T155 |
-| `%version()`: `1.2026.8`; `%newline()`: U+E100 (`Jaws.BLOCK_E1_NEWLINE`, `tim/builtin/Newline.java:65-67`, under `JawsFlags.USE_BLOCK_E1_IN_NEWLINE_FUNCTION`), not `\n`; `%breakline()`: a real line break; `%is_dark`: 1 or 0; `!log` (to stderr, not the expansion); `!option` | `GetVersion.java:51`, `Newline.java`, `Breakline`, `IsDark`, `TLineType.java:251, 257` | C4:51, :301, :299, :589, :585, :1478 | T156 |
+| `%version()`: `1.2026.10` (the picture oracle; `1.2026.8` until PAGECHROME, 2026-12-07); `%newline()`: U+E100 (`Jaws.BLOCK_E1_NEWLINE`, `tim/builtin/Newline.java:65-67`, under `JawsFlags.USE_BLOCK_E1_IN_NEWLINE_FUNCTION`), not `\n`; `%breakline()`: a real line break; `%is_dark`: 1 or 0; `!log` (to stderr, not the expansion); `!option` | `GetVersion.java:51`, `Newline.java`, `Breakline`, `IsDark`, `TLineType.java:251, 257` | C4:51, :301, :299, :589, :585, :1478 | T156 |
 | `!pragma`: passed through, unexpanded, to the diagram | `TLineType` PLAIN (G5) | C4_Sequence:19 | T157 |
 | `!include <C4/X>`: the jar's stdlib copy, spliced in | `TLineType.java:230` (INCLUDE), `tim/TContext.java` | C4_Context:1 etc. | T158 |
 
@@ -859,7 +859,7 @@ Paul, 2026-10-12: *"the preprossors I care about are pulling in other schemas li
 **In the parser (PRE-A, 2026-10-15).** `PlantUML.parse` runs the expander only on a source that uses the preprocessor: a line whose first non-blank character is `!`, other than `!pragma`, or a call `%name(` to a builtin 1.2026.8 registers. Any other source is read as written, as before PRE-A. The expansion's lines are read in place of the source's, each charged to the source line that made it: an included line to its `!include`, a procedure's lines to the call. A form outside the subset refuses the diagram on its source line, named as `Preproc::Error` names it; the source is then read unexpanded, so every other `!` line is refused by its directive, as S9 says. Three limits are the shard's, not the oracle's:
 - a local `!include` is refused, because a fence in a note has no folder to resolve it against (T102, T136);
 - `!foreach` over JSON data is refused, though the oracle runs it (T131); C4's lists come from `%splitstr`;
-- the expansion answers as 1.2026.8, and text art's oracle is 1.2026.3, so text art refuses a diagram whose expansion called `%version`, `%newline`, `%n` or `%breakline` (by name, "preprocessor call %version("); the SVG draws 1.2026.8's answer.
+- the expansion answers as 1.2026.10 (1.2026.8 until PAGECHROME, 2026-12-07), and text art's oracle is 1.2026.3, so text art refuses a diagram whose expansion called `%version`, `%newline`, `%n` or `%breakline` (by name, "preprocessor call %version("); the SVG draws the picture oracle's answer.
 
 The builtins registered are the 74 that the 1.2026.8 jar's `TContext.addStandardFunctions` registers, read with `javap -c` (2026-10-16). The sources were first read as 71, missing `%dec2hex`, `%hex2dec` and `%str2json`, which 1.2026.8 evaluates (`%dec2hex(10)` gives `a`; burl-ff's PRE-A pass). Those three are refused by name, not implemented: their edges (non-numeric input, negatives) are unmeasured.
 
@@ -5737,7 +5737,7 @@ plantuml.burl note 36.
 | **`http://x.org/a//b`** | **`x.org/a` italic, all nine** | **drawn as written: wrong** | **refused** |
 | **`%newline()`** | **a line break, all nine** | **drawn as written: wrong** | **refused: PRE-A expands it to U+E100, which the measure refuses** |
 | `a //b// c`, `//a// //b//`, `// //`, `x // y // z`, `//W//x`, `//a//b//`, `a////b//c` | italic between each pair | drawn as written: wrong | refused |
-| `%true()`, `%version()` | `1`, `1.2026.8` | drawn as written: wrong | drawn, matches (PRE-A evaluates them) |
+| `%true()`, `%version()` | `1`, `1.2026.10` | drawn as written: wrong | drawn, matches (PRE-A evaluates them) |
 | `a%newline()b` | a break | drawn as written: wrong | refused, as `%newline()` |
 | `%strlen("ab")`, `%intval("3")` | `2`, `3` | refused (for the `"`) | drawn, matches (PRE-A evaluates them) |
 | `%dec2hex(10)`, `%hex2dec(10)`, `%str2json(1)`, `%upper("a")`: the 57 builtins PRE-A does not implement | evaluated | not probed | refused by the parser at their line, "the preprocessor builtin %x" |

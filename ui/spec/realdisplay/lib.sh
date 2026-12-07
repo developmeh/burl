@@ -108,7 +108,12 @@ rd_start() {
   #
   # `RD_SEED=<file>` opens a copy of that notebook instead of the demo,
   # for a case whose other side has to share its history.
-  RD_DB="$RD_WORK/probe.burl"
+  #
+  # `RD_DB_AT=<path>` opens that path itself, outside `$RD_WORK`, so a
+  # second `rd_start` after an `rd_cleanup` opens the same file: what
+  # burl remembers about a file is keyed on its real path (SHADER-TRUST's
+  # Enable, which has to survive a restart).
+  RD_DB="${RD_DB_AT:-$RD_WORK/probe.burl}"
   if [ -n "${RD_SEED:-}" ]; then
     cp "$RD_SEED" "$RD_DB" || rd_die "could not copy RD_SEED=$RD_SEED"
   fi

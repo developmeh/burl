@@ -151,6 +151,7 @@ module PlantUML::ClassDiagram
     CORNER = 6.0
 
     def self.page(g : Graph, m : Render::TextMeasure = Description::SvekMeasure.new, dot : String = Description::Dot::PINNED) : Render::DL::Document
+      g.skin.style = ClassStyle.new(g)
       boxes = g.entities.map { |e| Box.new(e, m, g.portions(e), g.skin, ->(f : Member) { g.shown?(f) }) }
       g.skin.wrap.try { |w| Draw.unwrapped(g, boxes, w) }
       g.entities.size < 2 && g.groups.empty? && g.written < 2 ? alone(g, boxes, m) : laid_out(g, boxes, m, dot)
@@ -162,10 +163,13 @@ module PlantUML::ClassDiagram
       wr = Description::Draw.wrap(g.diagram, m, w, h)
       items = [] of Render::DL::Prim
       paints = Render::Paints.new(Render::Skin.for(g.diagram))
-      wr.title.each { |cd| Render::Draw.chrome(items, cd, paints) }
+      # The header and title before the drawing, the caption and footer after it
+      # (`DecorateEntityImage` draws its top block, the original, then its bottom one).
+      wr.title.select(&.before?).each { |cd| Render::Draw.chrome(items, cd, paints) }
       wr.legend.try { |ld| Render::Draw.legend(items, ld, paints) if ld.top? }
       boxes.first?.try(&.draw(items, ALONE + wr.sx, ALONE + wr.sy))
       wr.legend.try { |ld| Render::Draw.legend(items, ld, paints) unless ld.top? }
+      wr.title.reject(&.before?).each { |cd| Render::Draw.chrome(items, cd, paints) }
       Render::DL::Document.new(wr.width, wr.height, items, kind: "CLASS")
     end
 
@@ -186,7 +190,7 @@ module PlantUML::ClassDiagram
       links = svek_order(g.links)
       ids, group_ids = Packages.ids(g, Description::Dot::FIRST_NODE)
       next_id = Description::Dot::FIRST_NODE + g.entities.size + Description::Dot::CLUSTER_IDS * g.groups.sum { |k| 1 + k.hidden }
-      titles = g.groups.to_h { |k| {k.key, Packages::Title.new(k, m, g.skin.wrap)} }
+      titles = g.groups.to_h { |k| {k.key, Packages::Title.new(k, m, g.skin.package_wrap)} }
       clusters = Packages.clusters(g, group_ids, titles, links)
       labels = links.map { |l| l.label || l.glyph || l.note_on ? Label.new(l, m) : nil }
       # Each link's cardinalities and roles at dot's tail and head: an inverted link's
@@ -230,7 +234,9 @@ module PlantUML::ClassDiagram
 
       items = [] of Render::DL::Prim
       paints = Render::Paints.new(Render::Skin.for(g.diagram))
-      wr.title.each { |cd| Render::Draw.chrome(items, cd, paints) }
+      # The header and title before the drawing, the caption and footer after it
+      # (`DecorateEntityImage` draws its top block, the original, then its bottom one).
+      wr.title.select(&.before?).each { |cd| Render::Draw.chrome(items, cd, paints) }
       wr.legend.try { |ld| Render::Draw.legend(items, ld, paints) if ld.top? }
       frames.each { |(k, (x, y, w, h))| Packages.draw(items, k, titles[k.key], *move.call({x, y}), w, h) }
       # The classes in id order, as Svek draws its nodes (14 S20; c6-p-dots).
@@ -244,6 +250,7 @@ module PlantUML::ClassDiagram
       # A link to or from a hidden class is not drawn either.
       links_drawn.each { |d| draw_one(items, d, move, dx, dy) unless g.hidden.includes?(d.link.from) || g.hidden.includes?(d.link.to) }
       wr.legend.try { |ld| Render::Draw.legend(items, ld, paints) unless ld.top? }
+      wr.title.reject(&.before?).each { |cd| Render::Draw.chrome(items, cd, paints) }
       Render::DL::Document.new(wr.width, wr.height, items, kind: "CLASS")
     end
 

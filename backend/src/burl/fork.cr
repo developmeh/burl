@@ -196,8 +196,8 @@ module Burl
       temp = "#{destination}.forking-#{copy_id}"
 
       begin
-        root, objects, edges = build(home, selection, temp, copy_id, choices, from_home)
-        stamp_home!(home, copy_id, root, objects, edges, reason, holder)
+        root, objects = build(home, selection, temp, copy_id, choices, from_home)
+        stamp_home!(home, copy_id, root, objects, reason, holder)
         begin
           place(temp, destination)
         rescue ex
@@ -231,7 +231,7 @@ module Burl
       temp = "#{destination}.forking-#{copy_id}"
 
       begin
-        root, _, _ = build(home, selection, temp, copy_id, choices, from_home, collect: false)
+        root, _ = build(home, selection, temp, copy_id, choices, from_home, collect: false)
         place(temp, destination)
         Result.new(destination, copy_id, root, selection.count, File.size(destination).to_i64)
       ensure
@@ -271,12 +271,7 @@ module Burl
       begin
         root = fork.db.query_one?("SELECT fork_root FROM published_copies WHERE copy_id = ?", copy_id, as: Bytes)
         raise Error.new("the fork file records no copy #{copy_id}") unless root
-        copy_rows(home, fork,
-          "SELECT hash, kind, size, body FROM objects",
-          "INSERT OR IGNORE INTO objects (hash, kind, size, body) VALUES (?, ?, ?, ?)", chunk) do |rs|
-          [rs.read(Bytes), rs.read(String), rs.read(Int64), rs.read(String)] of DB::Any
-        end
-        copy_lists(home, fork, chunk)
+        copy_store(home, fork, chunk)
         hex = Merkle.hex(root)
         WriteTransaction.open(home.db) do |conn|
           conn.exec("INSERT INTO published_copies (copy_id, fork_root, is_copy, holder) VALUES (?, ?, 0, ?)", copy_id, root, holder)
@@ -324,14 +319,11 @@ module Burl
       File.rename(temp, destination)
     end
 
-    private alias ObjectRow = {Bytes, String, Int64, String}
-    private alias EdgeRow = {Bytes, Int64, Bytes}
-
     # Builds the fork file at `temp`, stamps it as a copy, and returns
     # its tree and every object in its store, for home to adopt.
     private def self.build(home : Database, selection : Selection, temp : String,
                            copy_id : String, choices : Choices, from_home : String?,
-                           collect : Bool = true) : {String, Array(ObjectRow), Array(EdgeRow)}
+                           collect : Bool = true) : {String, Array(Merkle::Stored)}
       fork = Database.create(temp)
       begin
         on_create.try { |hook| fork.db.using_connection { |conn| hook.call(conn) } }
@@ -395,25 +387,21 @@ module Burl
         end
         keep_only_the_fork_tree(fork)
 
-        objects, edges = collect ? tree_rows(fork) : {[] of ObjectRow, [] of EdgeRow}
+        objects = collect ? tree_objects(fork) : [] of Merkle::Stored
         fork.save
-        {root, objects, edges}
+        {root, objects}
       ensure
         fork.close
       end
     end
 
-    # Every object and edge of `fork`'s store, for `.stamp_home!`.
-    private def self.tree_rows(fork : Database) : {Array(ObjectRow), Array(EdgeRow)}
-      objects = [] of ObjectRow
-      fork.db.query("SELECT hash, kind, size, body FROM objects") do |rs|
-        rs.each { objects << {rs.read(Bytes), rs.read(String), rs.read(Int64), rs.read(String)} }
-      end
-      edges = [] of EdgeRow
-      fork.db.query("SELECT parent_hash, seq, child_hash FROM object_edges") do |rs|
-        rs.each { edges << {rs.read(Bytes), rs.read(Int64), rs.read(Bytes)} }
-      end
-      {objects, edges}
+    # Every object of `fork`'s store with its list, for `.stamp_home!`.
+    # `keep_only_the_fork_tree` has just flattened every list, so none is
+    # a delta and none has copied runs.
+    private def self.tree_objects(fork : Database) : Array(Merkle::Stored)
+      objects = [] of Merkle::Stored
+      fork.merkle.each_stored { |object| objects << object }
+      objects
     end
 
     # Plan 1507, FIX F6 (desk test 1639): every carried note keeps home's
@@ -556,7 +544,7 @@ module Burl
     # 47-note fork without this line), so this guards the next one.
     private def self.keep_only_the_fork_tree(fork : Database) : Nil
       WriteTransaction.open(fork.db) do |conn|
-        conn.exec("DELETE FROM merkle_roots WHERE kind = 'checkpoint'")
+        Merkle.new(conn).drop_checkpoints!
         EdgeLists.flatten!(conn)
       end
       fork.merkle.gc!
@@ -603,29 +591,17 @@ module Burl
     #
     # A list is written only for a hash home stores no rows for: home may
     # store it as a delta, and the fork's full list beside it would make it
-    # read as a broken one (ADR-0063). Asked before the objects land,
-    # inside the same window.
+    # read as a broken one (ADR-0063). Asked inside the same window
+    # (`Merkle#adopt_list!`); an object row adds no list rows, so asking
+    # after the objects land gives the answer asking before them did.
     private def self.stamp_home!(home : Database, copy_id : String, root : String,
-                                 objects : Array(ObjectRow), edges : Array(EdgeRow),
+                                 objects : Array(Merkle::Stored),
                                  reason : String? = nil,
                                  holder : String? = nil) : Nil
       WriteTransaction.open(home.db) do |conn|
-        held = Set(String).new
-        edges.each do |(parent, _, _)|
-          key = parent.hexstring
-          next if held.includes?(key)
-          held << key if conn.query_one?("SELECT 1 FROM object_edges WHERE parent_hash = ? LIMIT 1", parent, as: Int64) ||
-                         conn.query_one?("SELECT 1 FROM edge_copies WHERE parent_hash = ? LIMIT 1", parent, as: Int64)
-        end
-        objects.each do |(hash, kind, size, body)|
-          conn.exec("INSERT OR IGNORE INTO objects (hash, kind, size, body) VALUES (:h, :k, :s, :b)",
-            hash, kind, size, body)
-        end
-        edges.each do |(parent, seq, child)|
-          next if held.includes?(parent.hexstring)
-          conn.exec("INSERT OR IGNORE INTO object_edges (parent_hash, seq, child_hash) VALUES (:p, :s, :c)",
-            parent, seq, child)
-        end
+        merkle = Merkle.new(conn)
+        objects.each { |object| merkle.adopt!(object) }
+        objects.each { |object| merkle.adopt_list!(object) unless object.edges.empty? }
         conn.exec(<<-SQL, copy_id, Merkle.bin(root), holder)
           INSERT INTO published_copies (copy_id, fork_root, is_copy, holder) VALUES (:copy_id, :fork_root, 0, :holder)
           SQL
@@ -662,11 +638,12 @@ module Burl
     # DROID-PULL), as `retire!` tells them: their `fork:` pin carries
     # SERVED_REASON. Newest first, as `Database#published_copies` lists.
     def self.served_ids(home : Database) : Set(String)
-      ids = Set(String).new
-      home.db.query("SELECT name FROM merkle_roots WHERE reason = :r AND name LIKE 'fork:%'", SERVED_REASON) do |rs|
-        rs.each { ids << rs.read(String).lchop("fork:") }
+      # Pins only: SERVED_REASON reaches a root through `.write!` and
+      # `.adopt!` alone, both by `Merkle#pin!`, so no other kind carries it,
+      # and the checkpoints are not read.
+      home.merkle.roots("pin").each_with_object(Set(String).new) do |root, ids|
+        ids << root.name.lchop("fork:") if root.reason == SERVED_REASON && root.name.starts_with?("fork:")
       end
-      ids
     end
 
     # What forgetting `copy_id` would let compaction free: the objects
@@ -729,8 +706,7 @@ module Burl
         SQL
       return Retired::Unknown if row.nil?
       drained_flag, fork_root, consumed_root = row
-      reason = home.db.query_one?(
-        "SELECT reason FROM merkle_roots WHERE name = :name", "fork:#{copy_id}", as: String?)
+      reason = home.merkle.root_named("fork:#{copy_id}").try(&.reason)
       return Retired::NotServed unless reason == SERVED_REASON
       # `holder` (plan 1629 LINK-1, ADR-0059 section 6): a fork with a holder
       # is retired by that holder alone, so another admitted caller cannot

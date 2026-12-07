@@ -94,12 +94,27 @@ module PlantUML::ClassDiagram
       colour("stereotypecbackgroundcolor", stereo)
     end
 
+    # The page's `<style>` (14 S35), set before drawing.
+    property style : ClassStyle? = nil
+
+    # A stereotype's ink and size: the `<style>`'s or the skinparam's; both set at once is
+    # refused by name, their precedence unmeasured.
     def stereo_ink(stereo : String?) : String?
-      colour("classstereotypefontcolor", stereo)
+      both(style.try(&.stereo_ink(stereo)), colour("classstereotypefontcolor", stereo), "a stereotype FontColor")
     end
 
     def stereo_size(stereo : String?) : Float64?
-      get("classstereotypefontsize", stereo).try(&.to_f)
+      both(style.try(&.stereo_size(stereo)), get("classstereotypefontsize", stereo).try(&.to_f), "a stereotype FontSize")
+    end
+
+    # A package title's wrap: `wrapWidth` or a `<style>` package `MaximumWidth`.
+    def package_wrap : Float64?
+      both(style.try(&.package_wrap), wrap, "a package's wrap")
+    end
+
+    private def both(a : T?, b : T?, what : String) : T? forall T
+      raise Render::Refused.new("#{what} set by both <style> and skinparam") if a && b
+      a || b
     end
 
     def note_back(stereo : String?) : String?

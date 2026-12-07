@@ -1383,6 +1383,9 @@ until app.leave_frame_loop?(Raylib.close_window?)
     -> { app.frame_trace.time(:composite) { composite.frame(app, idle, shot.before_swap(app.frame)) { app.draw_guarded } } },
     -> { Raylib.poll_input_events },
     -> { sleep Burl::UI::MinimizedFloor::NAP })
+  # Plan 411, REVIEW 2247 item 4 A: a frame that drew a shader for the
+  # first time has finished, so its first-draw mark is cleared.
+  app.settle_first_draws!
 
   if shot.due?(app.frame)
     # Written from the frame read before the swap (`FrameShot`), by basename:

@@ -41,7 +41,9 @@ describe Burl::NoteLog do
       begin
         raw.scalar("SELECT count(*) FROM sqlite_schema WHERE name IN ('note_log', 'note_log_note_idx')").should eq(2)
         raw.exec "DROP TABLE note_log"
-        raw.scalar("PRAGMA user_version").should eq(39)
+        # Stamped 39 by hand: a fresh file is at the current format, 40
+        # since plan 411's trust tables, and the case is a v39 file.
+        raw.exec "PRAGMA user_version = 39"
       ensure
         raw.close
       end

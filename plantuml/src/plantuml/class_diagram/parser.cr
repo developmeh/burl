@@ -42,6 +42,8 @@ module PlantUML::ClassDiagram
     property stereotype : String? = nil
     # Its `$tags` (`Stereotag`), which `remove` and `hide` name (14 S32).
     property tags = [] of String
+    # Its own colours, written after its name (14 S34).
+    property paint : ClassPaint? = nil
     property spot : Char? = nil
     property spot_colour : String? = nil
     # The `together { }` block it was declared in, or nil (formal-spec 14 T4).
@@ -213,10 +215,12 @@ module PlantUML::ClassDiagram
     # cuts nothing.
     SET_SEPARATOR = /\Aset#{ClassDiagram::WS}+(?:separator|namespaceSeparator)#{ClassDiagram::WS}+(\S+)\z/i
     # The package shapes a stereotype names (`USymbols`, a00eddaf; 14 S21).
-    PACKAGE_STYLES  = %w(folder rectangle frame node database)
-    PACKAGE_SHAPE   = /\A(?:package|namespace|rectangle|node|folder|frame|cloud|database|card|component)#{ClassDiagram::WS}.*\{\z/i
-    TOGETHER        = /\Atogether#{ClassDiagram::WS}*\{\z/i
-    TITLE_OR_LEGEND = /\A(?:title|legend)(?=[ \t\x{00A0}:]|\z)/i
+    PACKAGE_STYLES = %w(folder rectangle frame node database)
+    PACKAGE_SHAPE  = /\A(?:package|namespace|rectangle|node|folder|frame|cloud|database|card|component)#{ClassDiagram::WS}.*\{\z/i
+    TOGETHER       = /\Atogether#{ClassDiagram::WS}*\{\z/i
+    # The page chrome the shared frame reads (14 G1, S4; PAGECHROME): a title, a legend, a
+    # caption, and a header or footer with its optional alignment.
+    TITLE_OR_LEGEND = /\A(?:(?:left|right|center)[ \t]+(?=header|footer))?(?:title|legend|caption|header|footer)(?=[ \t\x{00A0}:]|\z)/i
 
     def initialize(source : String)
       super(source)
@@ -244,6 +248,7 @@ module PlantUML::ClassDiagram
       @left_to_right = false
       @hidden = Set(String).new
       @written = 0
+      @pending_paint = nil.as(ClassPaint?)
       @reserved = {} of String => Int32
       @skin = Skin.new
     end
@@ -300,6 +305,14 @@ module PlantUML::ClassDiagram
       when shapes(text, raw, number)
         # Circles, diamonds, lollipops, association classes and links between members
         # (14 G10; `shapes_parser.cr`).
+      when dc = decl_colour(text, raw, number)
+        # A declaration with its own colours (14 S34; `colors.cr`).
+        plain, paint = dc
+        return index unless paint
+        @pending_paint = paint
+        after = declare(DECLARE.match!(plain), raw, number, lines, index)
+        @pending_paint = nil
+        return after
       when m = DECLARE.match(text)
         return declare(m, raw, number, lines, index)
       when m = LINK.match(text)
@@ -320,7 +333,7 @@ module PlantUML::ClassDiagram
       when text =~ /\A<style>/i
         # The block is read by the shared reader, which takes its lines up to `</style>`
         # (`style`); it is class syntax, refused by name until plan 2216 C8c.
-        gap(number, raw, "<style>")
+        # Read by the shared reader; `ClassStyle` draws or refuses what it holds (14 S35).
         if i = style(text, raw, number, lines, index)
           return i
         end
@@ -368,6 +381,7 @@ module PlantUML::ClassDiagram
       e = entity(name, number) || return index
       label.try { |l| e.label = l }
       e.together = @together if @together
+      @pending_paint.try { |p| e.paint = p }
       {m["tags1"]?, m["tags2"]?}.each { |t| t.try { |ts| e.tags.concat(ts.scan(/\$([^\s{}"<>$]+)/).map(&.[1])) } }
       # `abstract class` is `abstract`, `static class` a class (`LeafType.getLeafType`).
       kind = m["kind"].downcase.split(/#{ClassDiagram::WS}+/)

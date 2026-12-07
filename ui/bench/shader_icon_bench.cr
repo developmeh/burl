@@ -2238,6 +2238,100 @@ lo, med, hi = stats(ink_times)
 puts "  %-38s %6.3f %6.3f %6.3f" % ["#{CHROME_ROWS} page lines' ink (cpu)", lo, med, hi]
 puts
 
+# --- TEXT-ADAPT-N: an animated ground read back once in N frames -------
+#
+# Plan 1857 TEXT-ADAPT-N. One second of an animated page at Animation fps
+# 15, each drawn frame asking `TextAdapt::MeasureSchedule` whether to read
+# the ground back: with `every` 1, as at 2984c6fc6, every frame; with the
+# app's `ANIMATED_MEASURE_EVERY`, once in N. Read-back ms per second is
+# the sum of the wall times of the measures the schedule asked for.
+ANIMATION_FPS_DEFAULT = 15
+
+def readback_ms_per_second(every : Int32, second : Int32, tex : Raylib::Texture2D) : {Float64, Int32}
+  schedule = Burl::UI::TextAdapt::MeasureSchedule.new(every)
+  ms = 0.0
+  count = 0
+  ANIMATION_FPS_DEFAULT.times do |f|
+    next unless schedule.frame_drawn?("page", "cloud-meadow", true)
+    started = Time.instant
+    measure_once(GROUND_ANIMATED, GROUND_PAGE, ((second * ANIMATION_FPS_DEFAULT + f) * 4).to_f32, tex)
+    ms += (Time.instant - started).total_milliseconds
+    count += 1
+    schedule.measured!("page", "cloud-meadow")
+  end
+  {ms, count}
+end
+
+n_every = Burl::UI::TextAdapt::ANIMATED_MEASURE_EVERY
+puts "  TEXT-ADAPT-N: animated page, Animation fps #{ANIMATION_FPS_DEFAULT}, read-back ms per second"
+puts "  %-38s %s" % ["arm", "    min    med    max  measures/s"]
+{ {"every frame (as at 2984c6fc6)", 1}, {"once in #{n_every} (ANIMATED_MEASURE_EVERY)", n_every} }.each do |(name, every)|
+  runs = ROUNDS.times.map { |r| readback_ms_per_second(every, r + 2, white) }.to_a
+  lo, med, hi = stats(runs.map(&.[0]))
+  puts "  %-38s %6.3f %6.3f %6.3f  %d" % [name, lo, med, hi, runs[0][1]]
+end
+
+# How far the page's ink moves while it waits for the next read-back. For
+# 12 starting moments a minute apart, each of the 35 page lines' ink is
+# worked out from the ground then and from the ground `age` frames later
+# (at Animation fps 15); the step between the two is CIE76 delta E. Text
+# that is N frames behind jumps by the age-N step when it catches up; a
+# step under about 2.3 is the usual just-noticeable difference.
+def lab(c : Burl::UI::Theme::RGB) : {Float64, Float64, Float64}
+  r = Burl::UI::Theme::RGB.to_linear(c.r)
+  g = Burl::UI::Theme::RGB.to_linear(c.g)
+  b = Burl::UI::Theme::RGB.to_linear(c.b)
+  x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047
+  y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+  z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883
+  f = ->(t : Float64) { t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16.0 / 116.0 }
+  {116.0 * f.call(y) - 16.0, 500.0 * (f.call(x) - f.call(y)), 200.0 * (f.call(y) - f.call(z))}
+end
+
+def delta_e(a : Burl::UI::Theme::RGB, b : Burl::UI::Theme::RGB) : Float64
+  la, lb = lab(a), lab(b)
+  Math.sqrt((la[0] - lb[0]) ** 2 + (la[1] - lb[1]) ** 2 + (la[2] - lb[2]) ** 2)
+end
+
+def page_inks(frame : Float32, tex : Raylib::Texture2D, ink : Burl::UI::Theme::RGB,
+              fill : Burl::UI::Theme::RGB) : Array(Burl::UI::Theme::RGB)
+  profile = Burl::UI::GroundProfile.new(GROUND_PAGE.x.to_i, 0, GROUND_PAGE.width.to_i, GROUND_PAGE.height.to_i,
+    Burl::UI::TextAdapt::MEASURE_COLS, GROUND_PAGE.height.to_i // Burl::UI::TextAdapt::MEASURE_ROW,
+    measure_once(GROUND_ANIMATED, GROUND_PAGE, frame, tex))
+  Array.new(CHROME_ROWS) do |i|
+    Burl::UI::TextAdapt.ink_for(ink, fill, GROUND_PAGE.x.to_i + 20, GROUND_PAGE.x.to_i + 300,
+      TEXT_TOP + i * ROW_HEIGHT, ROW_HEIGHT, profile, 4.5)
+  end
+end
+
+LAG_AGES = [1, 2, 4, 6, 8, 10, 15, 30, 60, 120]
+# Body ink (80 gray) mostly keeps 4.5:1 on cloud-meadow's light sky and
+# never moves, which says nothing about lag; a muted ink (150 gray) is
+# lifted on most lines, so its steps are the ones to read.
+{ {"body 80", ink_body}, {"muted 150", Burl::UI::Theme::RGB.new(150, 150, 150)} }.each do |(ink_name, ink)|
+  lag_steps = Hash(Int32, Array(Float64)).new { |h, k| h[k] = [] of Float64 }
+  adapted = 0
+  12.times do |s|
+    # `frame` is what the bench's grounds take time from (`pinned_time`,
+    # frame / 60); a frame at Animation fps 15 is 4 of those.
+    base = 60f32 * 60f32 * s + 37f32
+    start = page_inks(base, white, ink, ink_fill)
+    adapted += start.count { |c| c != ink }
+    LAG_AGES.each do |age|
+      later = page_inks(base + 4f32 * age, white, ink, ink_fill)
+      start.zip(later) { |a, b| lag_steps[age] << delta_e(a, b) }
+    end
+  end
+  puts "  TEXT-ADAPT-N: #{ink_name} ink's step after `age` frames at 15 fps, CIE76 delta E, " \
+       "#{adapted} of #{12 * CHROME_ROWS} lines changed color"
+  puts "  %-38s %s" % ["age (frames)", "    med    p95    max"]
+  LAG_AGES.each do |age|
+    xs = lag_steps[age].sort
+    puts "  %-38s %6.3f %6.3f %6.3f" % [age.to_s, xs[xs.size // 2], xs[(xs.size * 95) // 100], xs.last]
+  end
+end
+puts
+
 [GROUND_STILL, GROUND_ANIMATED].each { |g| Raylib.unload_shader(g.shader) }
 
 # ---------------------------------------------------------------------

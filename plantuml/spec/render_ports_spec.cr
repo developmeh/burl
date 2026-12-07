@@ -1,6 +1,6 @@
 require "./render_comp1a_spec"
 
-# Ports on a composite component, plan 2290 P1d (formal-spec 12 S42):
+# Ports on a composite component, plan 2290 P1d (formal-spec 12 S43):
 # `port`, `portin` and `portout` in a `component C { ... }` body. Each
 # fixture in `fixtures/description/ports-*` is the jar's `.dot` through the
 # shim and its SVG, recorded 2026-12-07 from 1.2026.10 (a00edda) with
@@ -17,7 +17,7 @@ module PortsSpec
   end
 end
 
-describe "ports on a composite component (12 S42)" do
+describe "ports on a composite component (12 S43)" do
   it "has the fixtures it was measured on" do
     PortsSpec.names.size.should eq(13)
   end
@@ -37,7 +37,7 @@ describe "ports on a composite component (12 S42)" do
   end
 end
 
-describe "ports, refused where unmeasured (12 S42)" do
+describe "ports, refused where unmeasured (12 S43)" do
   {
     {"component A\nportin p1\nA --> p1", "a portin outside a composite component"},
     {"node N {\nportout p1\n}\ncomponent A\nA --> N", "a node with a stereotype, a colour or a body"},

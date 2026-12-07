@@ -34,39 +34,37 @@ module ClassSpec
     # Block creole (`<b>`, `<color>`, `<s>`, `<img:...>`): waits on Render::BlockCreole.
     "c7-w21" => "creole or an escape in a class diagram's note",
     # Plan 2216 C8a2: one diagram cut into pages, and inheritance arrows merged.
-    "c8-w57" => "page",
-    "c8-w72" => "skinparam groupInheritance 2",
-    "c8-w73" => "skinparam groupInheritance 3",
-    "c8-w74" => "skinparam groupInheritance 4",
-    # A caption and a legend that is no table: the shared page chrome refuses them.
-    "c8-pop-h1427"   => "caption",
-    "c8-pop-h1466"   => "caption",
-    "c8-pop-h782"    => "a legend that is not a table",
+    "c8-w57"         => "page",
+    "c8-w72"         => "skinparam groupInheritance 2",
+    "c8-w73"         => "skinparam groupInheritance 3",
+    "c8-w74"         => "skinparam groupInheritance 4",
     "c8-p-iconclass" => "a class's own mark with classAttributeIconSize 0",
     # A link decoration `(` or `)`, half a lollipop on a link, unmeasured.
     "c9-p-lolli" => "a link decoration (",
-    # C8b: page chrome (a legend that is no table, a header, newpage), more than one
+    # C8b: newpage, more than one
     # stereotype, theme skinparams, svginteractive, and quirk 4 (a sequence page).
-    "c8b-pop-h1084"        => "a legend that is not a table",
-    "c8b-pop-h133"         => "a legend that is not a table",
-    "c8b-pop-h369"         => "a legend that is not a table",
-    "c8b-pop-h542"         => "a legend that is not a table",
-    "c8b-pop-h606"         => "a legend that is not a table",
-    "c8b-pop-h1394"        => "header",
-    "c8b-pop-h1498"        => "header",
-    "c8b-pop-h717"         => "header",
     "c8b-pop-h403"         => "newpage",
     "c8b-pop-h762"         => "newpage",
     "c8b-HideShow001-Test" => "more than one stereotype",
     "c8b-HideShow003-Test" => "more than one stereotype",
     "c8b-cloudogu-common"  => "skinparam ActivityBackgroundColor",
-    "c8b-SVG0006-Svek"     => "svginteractive",
-    "c8b-pop-r1280"        => "hide nothingatall",
-    "c8b-pop-s1027"        => "hide foo",
-    "c2-pop-1278"          => "not a line of the sequence grammar",
-    "c2-pop-1279"          => "not a line of the sequence grammar",
-    "c2-pop-1282"          => "Illegal sequence arrow",
-    "c2-pop-0905"          => "a signed start is not an autonumber line",
+    # C8c: gradients, a root theme or a page style, and constructs of other slices.
+    "c8c-w55"                        => "class",
+    "c8c-w68"                        => "a gradient",
+    "c8c-dark-theme-stereotype"      => "a <style> BackGroundColor on the page",
+    "c8c-generic-dark-theme"         => "a <style> BackGroundColor on the page",
+    "c8c-A0005"                      => "a <style> BackGroundColor on the page",
+    "c8c-HideShow002-Test"           => "a rectangle with a body",
+    "c8c-include-archimate-preproc"  => "skinparam StereotypeAlignment",
+    "c8c-theme-from-library-preproc" => "skinparam StereotypeAlignment",
+    "c8c-include-c4-context-preproc" => "sprite",
+    "c8b-SVG0006-Svek"               => "svginteractive",
+    "c8b-pop-r1280"                  => "hide nothingatall",
+    "c8b-pop-s1027"                  => "hide foo",
+    "c2-pop-1278"                    => "not a line of the sequence grammar",
+    "c2-pop-1279"                    => "not a line of the sequence grammar",
+    "c2-pop-1282"                    => "Illegal sequence arrow",
+    "c2-pop-0905"                    => "a signed start is not an autonumber line",
   }
 
   def self.source(name : String) : String
@@ -293,7 +291,7 @@ describe "a class's keyword, stereotype and spot (plan 2216 C4)" do
     "class A << (a,#ffffff) >>" => "a spot letter a",
     "class A << (S,#F70) >>"    => "a spot written",
     "class A <<x <&star> >>"    => "an icon in a stereotype",
-    "class A #red"              => "a class declaration with a colour",
+    "class A #red-blue"         => "a gradient",
   }.each do |line, why|
     it "refuses #{line.inspect} by name" do
       r = DescriptionSpec.refusal("@startuml\n#{line}\n@enduml\n") || raise "drawn"
@@ -574,6 +572,30 @@ describe "a class diagram's hide, show, remove, restore and direction (plan 2216
     "class A {\n  x\n  --\n  y\n}\nhide fields" => "a hidden compartment or visibility in a class with separators",
   }.each do |text, why|
     next if why.empty?
+    it "refuses #{text.inspect} by name" do
+      r = DescriptionSpec.refusal("@startuml\n#{text}\n@enduml\n") || raise "drawn"
+      r.should contain(why)
+    end
+  end
+end
+
+describe "a class diagram's own colours and <style> (plan 2216 C8c)" do
+  it "reads #back ##[style]line and the ;-separated forms" do
+    a = ClassSpec.graph("@startuml\nclass A #pink ##[bold]red\n@enduml\n").entities.first.paint.not_nil!
+    {a.back, a.line, a.style}.should eq({"#FFC0CB", "#FF0000", :bold})
+    b = ClassSpec.graph("@startuml\nclass B #palegreen;line:green;line.dashed;text:green\n@enduml\n").entities.first.paint.not_nil!
+    {b.back, b.line, b.style, b.text}.should eq({"#98FB98", "#008000", :dashed, "#008000"})
+    c = ClassSpec.graph("@startuml\nclass C #line.dotted:blue\n@enduml\n").entities.first.paint.not_nil!
+    {c.back, c.line, c.style}.should eq({nil, "#0000FF", :dotted})
+  end
+
+  {
+    "class A #red-green"                                                                                          => "a gradient red-green",
+    "<style>\nclass {\n  BackGroundColor red\n}\n</style>\nclass A"                                               => "a <style> BackGroundColor on a class",
+    "<style>\narrow {\n  LineColor red\n}\n</style>\nclass A\nA --> B"                                            => "a <style> LineColor on a arrow",
+    "<style>\nstereotype {\n  FontStyle bold\n}\n</style>\nclass A <<S>>"                                         => "a <style> FontStyle on a stereotype",
+    "skinparam classStereotypeFontColor red\n<style>\nstereotype {\n  FontColor blue\n}\n</style>\nclass A <<S>>" => "a stereotype FontColor set by both <style> and skinparam",
+  }.each do |text, why|
     it "refuses #{text.inspect} by name" do
       r = DescriptionSpec.refusal("@startuml\n#{text}\n@enduml\n") || raise "drawn"
       r.should contain(why)

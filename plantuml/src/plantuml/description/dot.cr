@@ -76,7 +76,7 @@ module PlantUML::Description
     # `uid`, a state diagram's, is the cluster's entity number, which a
     # cluster with positioned nodes names its placeholder point by
     # (`ClusterDotString.empty`) when no normal node of its own is written.
-    # `ported`: a composite component with ports (12 S42; `ClusterDotString.hasPort`):
+    # `ported`: a composite component with ports (12 S43; `ClusterDotString.hasPort`):
     # each rank chained to the title's point, which carries the title in an `ee` cluster
     # with no label.
     record Cluster, id : Int32, parent : Int32?, title_w : Int32, title_h : Int32, za : Int32? = nil, uid : Int32 = 0,

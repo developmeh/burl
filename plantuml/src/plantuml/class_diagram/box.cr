@@ -308,8 +308,10 @@ module PlantUML::ClassDiagram
       placed.each { |(img, (nx, ny), ptr)| Notes.draw(items, img, nx, ny, ptr, @m) }
       return if !placed.empty? || @tips_imgs
       st = @entity.stereotype
-      line = Render::DL::Stroke.new(@skin.class_border(st) || LINE, BORDER)
-      items << Render::DL::Rect.new(x, y, @width, @height, Render::DL::Paint.new(fill: @skin.class_back(st) || FILL, stroke: line), CORNER, CORNER)
+      # Its own colours first (14 S34), then the skinparams (S26).
+      paint = @entity.paint || ClassPaint.new
+      line = paint.stroke(@skin.class_border(st) || LINE, BORDER)
+      items << Render::DL::Rect.new(x, y, @width, @height, Render::DL::Paint.new(fill: paint.back || @skin.class_back(st) || FILL, stroke: line), CORNER, CORNER)
       header(items, x, y)
       at = y + header_h
       @blocks.each do |b|
@@ -371,7 +373,7 @@ module PlantUML::ClassDiagram
         nx += ICON
       end
       Render::Creole.runs(@name, nx, top + Render::Creole.ascent(@m, @name), Render::Creole.descent(@m, @name), @m).each do |t|
-        Render::Draw.text(items, t, fill: INK)
+        Render::Draw.text(items, t, fill: @entity.paint.try(&.text) || INK)
       end
       if g = @generic
         gx, gy, gw, gh = generic_rect(x, y, g)
@@ -401,7 +403,7 @@ module PlantUML::ClassDiagram
       # The class's border colour (`classBorderColor`; c8-w53).
       ink = @skin.class_border(@entity.stereotype) || LINE
       stroke = case mark
-               when '_' then Render::DL::Stroke.new(ink, BORDER)
+               when '_' then (@entity.paint || ClassPaint.new).stroke(ink, BORDER)
                when '.' then Render::DL::Stroke.new(ink, 1.0, [1.0, 2.0])
                else          Render::DL::Stroke.new(ink, 1.0)
                end

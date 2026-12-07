@@ -17,13 +17,13 @@ module PlantUML::Description
       tags + [stereotype]
     end
 
-    # A plain diagram's element (12 G6, G8, G9, S42): a component, a node,
+    # A plain diagram's element (12 G6, G8, G9, S43): a component, a node,
     # an interface or a port.
     def plain? : Bool
       shape.in?("component", "node", "interface") || port?
     end
 
-    # A composite component's port (12 S42): `port` and `portin` are
+    # A composite component's port (12 S43): `port` and `portin` are
     # inputs, `portout` an output.
     def port? : Bool
       shape.in?("port", "portin", "portout")
@@ -141,8 +141,8 @@ module PlantUML::Description
     HIDE_STEREOTYPE = /\Ahide#{WS}+stereotypes?\z/i
     # A title or a legend: read by the shared frame (`frame_line`, 01), and
     # drawn round the page by the sequence page's chrome and legend (12
-    # S16). Header, footer and caption are not measured here.
-    TITLE_OR_LEGEND = /\A(?:title|legend)(?=[ \t\x{00A0}:]|\z)/i
+    # S16), and since PAGECHROME a caption, a header and a footer (12 S42).
+    TITLE_OR_LEGEND = /\A(?:(?:left|right|center)[ \t]+(?=header|footer))?(?:title|legend|caption|header|footer)(?=[ \t\x{00A0}:]|\z)/i
     # A boundary's opening line, as C4's `System_Boundary`,
     # `Container_Boundary`, `Enterprise_Boundary` and `Boundary` write it,
     # and the stereotype lists this subset draws (12 G5); C4_Deployment's
@@ -171,7 +171,7 @@ module PlantUML::Description
     # An interface (12 G9): `() X`, `() "L" as a`, `interface X`.
     INTERFACE      = /\A(?:\(\)|interface)#{WS}+(?:"([^"]*)"#{WS}+as#{WS}+([\p{L}\p{N}_.]+)|([\p{L}\p{N}_.]+))\z/i
     INTERFACE_LINE = /\A(?:\(\)|interface#{WS})/i
-    # A port in a composite component's body (12 S42).
+    # A port in a composite component's body (12 S43).
     PORT      = /\A(portin|portout|port)#{WS}+([\p{L}\p{N}_.]+)\z/i
     SHORTHAND = /\A\[([^\]\[*][^\]\[]*)\](?:#{WS}+as#{WS}+([\p{L}\p{N}_]+))?\z/
     # A plain link (12 G6, S33): an end is an alias or a `[L]`; its arrow may

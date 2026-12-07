@@ -1009,8 +1009,8 @@ cell, port `h`, is the 18 x 18 node, with margins of `(w - 18) / 2` left
 and right (w the name's width, the margin at least 0.5) and the name's
 height, 19.068, above and below. Its links name the port (`sh0007:h`).
 i1 and i4 are shielded; i3 and i6, with a link of length 1, are not.
-**S40.** The class path keeps its own refusal of a shielded circle, as
-14 S28 says, and both paths draw the circle through the shared piece,
+**S40.** The class path draws a shielded circle since C8b (14 S28, measured
+on c8b-w01), and both paths draw the circle through the shared piece,
 the class pages byte for byte as before. Refused by name, unmeasured: an
 interface with a stereotype, a colour or a body, a double-decorated link
 of length 1 to one, and the lollipop forms (`-(`, `)-`).
@@ -1046,7 +1046,26 @@ name is (S32). Refused by name, unmeasured: any other item, a colour
 without `#` or naming none, an inline style on a link with a bracket, and
 an inline style on a `..`, `~~` or `==` link.
 
-**S42. Ports on a composite component** (plan 2290 P1d, read at a00edda
+**S42. The page's chrome** (PAGECHROME, burl-smalls, measured 2026-12-07 on
+1.2026.10: pc-c4-header, pc-legend, pc-footer, pc-caption,
+pc-c4-footer-version; the class page's too, 14 S4). A Svek page is wrapped
+as `DiagramChromeFactory.create` wraps any diagram, the same jar code the
+sequence page's chrome follows (08 T159-T165), so the shard shares it: the
+legend first, then the title above, the caption below, and the header and
+footer on top and at the bottom together (`Render::Chrome.canvas`), each
+layer centring what it wraps, with the image margins taken off again (a
+Svek page has only its own 5 right and below). A legend that is no table
+sits where a table legend does (its style's margin 12 round the bordered
+block), its lines set inside its rect as the sequence page sets them. The
+header and title are drawn before the diagram and the caption and footer
+after it (`DecorateEntityImage` draws its top block, the original, then its
+bottom one). Under `skinparam defaultTextAlignment center` a header is
+centred, not on the right, on every page (probed on sequence, description
+and class pages); a header of more than one line there is refused by name,
+its lines' alignment unmeasured. `%version()` answers `1.2026.10`, the
+picture oracle's (C4's footer writes it; 09).
+
+**S43. Ports on a composite component** (plan 2290 P1d, read at a00edda
 with `javap` and measured 2026-12-07 on 1.2026.10: component-diagram-32
 to -35, and probes q1 to q6, r1 to r3, m1 to m7 and u1 to u9). Inside a
 composite's body (S35), `port X` and `portin X` declare an input port

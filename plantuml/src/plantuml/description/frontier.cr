@@ -1,7 +1,7 @@
 module PlantUML::Description
   # A cluster's frame redrawn around its ports (`Cluster.manageEntryExitPoint`,
   # `FrontierCalculator`, read at a00edda): a state composite's entry and exit
-  # points (plan 1355 S9) and a composite component's ports (12 S42). Shared by
+  # points (plan 1355 S9) and a composite component's ports (12 S43). Shared by
   # both paths, lifted from the state path (P1d).
   module Frontier
     alias Area = {Float64, Float64, Float64, Float64}

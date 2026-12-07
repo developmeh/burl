@@ -1,5 +1,5 @@
 module PlantUML::Description
-  # A composite component's ports (12 S42), as 1.2026.10 lays them out and
+  # A composite component's ports (12 S43), as 1.2026.10 lays them out and
   # draws them (read at a00edda: `ClusterDotString.hasPort`,
   # `Cluster.manageEntryExitPoint`, `FrontierCalculator`, `EntityImagePort`).
   module Draw
@@ -30,7 +30,7 @@ module PlantUML::Description
     end
 
     # What 1.2026.10 draws round ports and this path does not, refused by
-    # name (12 S42), as the state path refuses them (plan 1355 S9): a link
+    # name (12 S43), as the state path refuses them (plan 1355 S9): a link
     # between two ports of one composite. A link to a composite itself is
     # refused at the link, as any link to a composite is (S35).
     def self.check_ports(g : Graph) : Nil
@@ -51,7 +51,7 @@ module PlantUML::Description
     # 1.2026.10 frames a composite once to measure the page and again to
     # draw it, from the measured frame; where the two differ, its page
     # reaches past both (probes u1 to u9, unmeasured), and it is
-    # refused by name (12 S42).
+    # refused by name (12 S43).
     def self.port_frames(g : Graph, pl : Plan, at : Array(Point), frames : Array(Frame)) : Array(Frame)
       return frames unless pl.clusters.any?(&.ported)
       areas = frames.map { |(x, y, w, h)| {x, y, x + w, y + h} }
@@ -92,7 +92,7 @@ module PlantUML::Description
     end
 
     # A port, among the entities in source order: its name, then a 12 x 12
-    # rect at dot's node corner (12 S42).
+    # rect at dot's node corner (12 S43).
     def self.port(items : Array(Render::DL::Prim), e : Entity, at : Point, frame : Frame,
                   move : Proc(Point, Point), m : Render::TextMeasure) : Nil
       paint = Render::DL::Paint.new(fill: PORT_FILL, stroke: Render::DL::Stroke.new("#181818", PORT_STROKE))

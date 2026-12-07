@@ -60,6 +60,8 @@ module Burl
       def link_forget! : Nil
         @link_machines_cache = nil
         @link_aliases_cache = nil
+        # A machine linked or ended changes whose shaders draw (SHADER-TRUST).
+        redecide_shaders!
       end
 
       # The root this file signs as: its pin, else the global choice, else
@@ -338,8 +340,11 @@ module Burl
             LINK_SMALL_SIZE + 1, Palette.muted)
           return row + LINK_BUTTON_H + 26
         end
+        # TRUST-DIALOG: Other people, then its button beside Link a machine....
+        row = draw_people_section(left, row, text_w, bottom) if home
         open = Raylib::Rectangle.new(x: left.to_f32, y: row.to_f32, width: LINK_OPEN_W.to_f32, height: LINK_BUTTON_H.to_f32)
         @actions["identity-link-open"].call if Raygui.button(open, "Link a machine...") != 0
+        draw_people_add_button(left, row) if home
         row + LINK_BUTTON_H
       end
 
@@ -361,6 +366,7 @@ module Burl
           row = line - 20
         else
           draw_link_chip("root", right, row - 2, LINK_GREEN, LINK_GREEN_BG)
+          draw_copy_key_button(right, row)
         end
         draw_text("its words:  #{link_words(home.fingerprint)}", left + 10, row + 20, LINK_FONT_SIZE, Palette.text)
         record_region("panel.identity.home_words", left + 10, row + 20, text_w - 10, IDENTITY_LINE_H)
@@ -391,6 +397,7 @@ module Burl
           draw_text("agent alias . certified #{link_alias_clock(entry.certified_at)}",
             left + LINK_FP_X + LINK_ALIAS_INDENT - 10, row + 2, LINK_SMALL_SIZE, Palette.muted)
           record_region("panel.identity.alias", left + 10, row - 2, text_w - 10, LINK_ALIAS_ROW_H)
+          draw_alias_tick(entry, left + text_w - 10, row)
           row += LINK_ALIAS_ROW_H
         end
         if aliases.size > shown.size
@@ -542,12 +549,14 @@ module Burl
         j.field "revoke_for", revoke_open? ? (machines.find { |m| m.fingerprint == @revoke_target }.try(&.name) || "") : ""
         j.field "home_ended_by", @drawn_home_ended_by || ""
         j.field "revoke_error", revoke_open? ? (@identity_error || "") : ""
+        manifest_people(j)
       end
 
       # The picker's Link by row, for a script: a press needs a pointer.
       # A script names the row as the list stands when the step runs, so it
       # signs that row's machine, by fingerprint.
       private def run_link_step(step : String) : Bool
+        return true if run_trust_step(step)
         # `attribute-alias:<name>:<host>:<hhmm>` (ID1-ALIAS-2): the script's
         # writes as a certified alias's, see `#script_attribute_alias!`
         # (app_author_card.cr). It sits here, with the identity steps, because

@@ -127,7 +127,15 @@ module PlantUML::Render
         raise Refused.new("creole strike-through, a heading or a separator in a #{style.key}", line) if DiagramChecks.creole_marks?(MonoLine.unwrapped(l), DiagramChecks::LineMarks::Block)
       end
       m = ctx.measure
-      align = d.heading_aligns[style.key]? || (style.key == "header" ? LegendHorizontal::Right : LegendHorizontal::Center)
+      # A header is on the right unless `skinparam defaultTextAlignment center`
+      # moves it to the middle (probed on 1.2026.10 on sequence, description and
+      # class pages alike: PAGECHROME, 12 S42); its lines' own alignment under it
+      # is unmeasured.
+      centred = style.key == "header" && TextAlignment.default(ctx) == "center"
+      if centred && !d.heading_aligns["header"]? && lines.size > 1
+        raise Refused.new("a header of more than one line under defaultTextAlignment center", line)
+      end
+      align = d.heading_aligns[style.key]? || (style.key == "header" && !centred ? LegendHorizontal::Right : LegendHorizontal::Center)
       if rows = MonoLine.lines(lines, style.size, style.bold, style.key, line, m)
         return Block.new(style, lines, rows.map(&.width), align, line, TextPadding.of(d), m.line_height(style.size), rows, rows.map(&.height(m)))
       end

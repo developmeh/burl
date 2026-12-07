@@ -805,7 +805,7 @@
           export HOME=$TMPDIR/home
           scripted() { # scripted APP [BUNDLE-ID]: an app whose binaries are shell stubs, so they run here
             rm -rf "$1"; mkdir -p "$1/Contents/MacOS"
-            for n in burl-mcp burl-backend; do printf '#!/bin/sh\necho "%s 9.9.9"\n' $n > "$1/Contents/MacOS/$n"; chmod 755 "$1/Contents/MacOS/$n"; done
+            for n in burl-mcp burl-backend; do printf '#!/bin/sh\necho "%s $*" >> "$HOME/stub-calls"\necho "%s 9.9.9"\n' $n $n > "$1/Contents/MacOS/$n"; chmod 755 "$1/Contents/MacOS/$n"; done
             cp ${./macos/install-cli.sh} "$1/Contents/MacOS/install-cli"; cp ${./macos/uninstall.sh} "$1/Contents/MacOS/uninstall"
             # burl's own Info.plist, so a renamed burl.app is recognised only if
             # install-cli reads the real file's id and it is the one it expects;
@@ -868,6 +868,10 @@
           [ ! -e bin/burl-mcp ] && [ ! -e bin/burl-backend ] || fail "uninstall left its links"
           [ "$(readlink other/burl-backend)" = /Applications/Other.app/Contents/MacOS/burl-backend ] || fail "uninstall removed a link into another app"
           [ ! -e apps/burl.app ] && [ -d "$HOME/.Trash/burl.app" ] || fail "the app is not in ~/.Trash"
+          # Plan 430 RECIPE-TIMERS T3: the app asked its own burl-backend to
+          # remove the recipe timer, naming itself, before it went.
+          grep -qxF "burl-backend recipes timer remove --only-for=$TMPDIR/apps/burl.app/Contents/MacOS/burl-backend" "$HOME/stub-calls" \
+            || fail "uninstall did not ask its burl-backend to remove the recipe timer: $(cat "$HOME/stub-calls" 2>/dev/null)"
           left=$(cd "$HOME/Library" && find . -mindepth 1 | sort | tr '\n' ' ')
           [ "$left" = "./Application Support ./Application Support/burl ./Application Support/burl/UPPER.BURL ./Application Support/burl/notes.burl.bak ./Application Support/burl/renamed ./Application Support/burl/renamed-wal ./Application Support/burl/sub ./Application Support/burl/sub/deep.burl ./Application Support/burl/x.burl ./Application Support/burl/x.burl-wal ./Caches ./Logs " ] \
             || fail "after --purge, ~/Library holds: $left"
@@ -966,6 +970,9 @@
             printf '#!/bin/sh\necho "burl-ui %s"\n' $1 > $r/bin/burl-ui; chmod 755 $r/bin/burl-ui
             ln -s burl-ui $r/bin/burl
             cp $r/bin/burl-ui $r/libexec/burl/burl-ui
+            # A burl-backend that logs what it was asked: --uninstall asks it to
+            # remove the recipe timer (plan 430 RECIPE-TIMERS T3).
+            printf '#!/bin/sh\necho "$*" >> "$HOME/backend-calls"\n' > $r/bin/burl-backend; chmod 755 $r/bin/burl-backend
             echo $1 > $r/lib/burl/libfake.so.1
             # As the real tarball does (plan 282): the installer ships inside.
             cp ${../../install.sh} $r/lib/burl/install.sh; chmod 755 $r/lib/burl/install.sh
@@ -1007,6 +1014,8 @@
           [ -x $P/bin/burl-ui ] || fail "the install died before copying anything, so this tests nothing"
           grep -qxF "f $P/bin/burl-ui" $P/lib/burl/INSTALLED || fail "a file it wrote is not in the manifest"
           uninstall; nothing_left "a dead fresh install, uninstalled"
+          grep -qxF "recipes timer remove --only-for=$P/bin/burl-backend" $HOME/backend-calls \
+            || fail "--uninstall did not ask its burl-backend to remove the recipe timer: $(cat $HOME/backend-calls 2>/dev/null)"
 
           run 9.9.9 XDG_DATA_HOME=$RO/share; [ $rc != 0 ] || fail "second death did not happen"
           run 9.9.9

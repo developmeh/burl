@@ -239,6 +239,15 @@ nix_cache_clue() { # nix_cache_clue KIND: where the cache lines the person added
 
 if [ "$mode" != install ]; then
 	if [ -f "$MANIFEST" ]; then
+		# The recipe timer this burl installed (plan 430 RECIPE-TIMERS T3) goes
+		# first, while the burl-backend that knows its units is still here.
+		# Asked of that burl-backend, which leaves a timer that runs another
+		# install's burl alone.
+		backend="$PREFIX/bin/burl-backend"
+		if grep -q '^n ' "$MANIFEST"; then backend="$HOME/.nix-profile/bin/burl-backend"; fi
+		if [ -x "$backend" ]; then
+			"$backend" recipes timer remove --only-for="$backend" || warn "could not remove the recipe timer; see above"
+		fi
 		# An install made through `nix profile install` (the manifest's `n`
 		# line) has a profile entry no file here describes.
 		nix_kind=
