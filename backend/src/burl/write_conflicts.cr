@@ -466,7 +466,20 @@ module Burl
 
         if resolution.edited?
           text = edited_text || raise Error.new("Edited resolution needs edited_text")
-          Blocks.new(db.db).set_text(block_stable_id, text)
+          # Typed by the person answering, so the line is this process's
+          # writer's, as `Conflicts.write_line!` records an edited answer
+          # (plan 2184, WC-AUTHOR). Theirs records nothing: the version it
+          # takes back is the text its writer sent, and that write recorded it.
+          WriteTransaction.open(db.db) do |conn|
+            blocks = Blocks.new(conn)
+            blocks.set_text(block_stable_id, text)
+            spans : String? = blocks.find(block_stable_id).try(&.rich_spans)
+            line = [{block_stable_id, text, spans}] of Attribution::Line
+            if writer = Attribution.process
+              Attribution.record_lines!(conn, writer, Notes.new_stable_id, line)
+            end
+            nil
+          end
           sync_links!(db, rows.first)
         elsif chosen
           Blocks.new(db.db).set_text(block_stable_id, chosen.theirs_text)
