@@ -1,0 +1,3 @@
+@startuml
+[a] -[#blue]-> [b] #line.dashed
+@enduml

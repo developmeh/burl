@@ -1,0 +1,3 @@
+@startuml
+[a] -[dotted,plain]-> [b]
+@enduml

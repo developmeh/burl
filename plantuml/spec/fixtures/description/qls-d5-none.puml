@@ -1,0 +1,3 @@
+@startuml
+[a] -[#none]-> [b]
+@enduml

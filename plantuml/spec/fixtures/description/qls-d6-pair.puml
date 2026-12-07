@@ -1,0 +1,3 @@
+@startuml
+[a] -[bold]-> [b] #red
+@enduml
