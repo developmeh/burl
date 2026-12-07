@@ -1,0 +1,11 @@
+@startuml
+component C {
+  portout p1
+  component c1
+  component c2
+  component c3
+}
+[o]
+c3 --> p1
+p1 --> o
+@enduml

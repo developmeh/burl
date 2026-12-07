@@ -1045,6 +1045,50 @@ link's label is one text per line, not wrapped, as a plain component's
 name is (S32). Refused by name, unmeasured: any other item, a colour
 without `#` or naming none, an inline style on a link with a bracket, and
 an inline style on a `..`, `~~` or `==` link.
+
+**S42. Ports on a composite component** (plan 2290 P1d, read at a00edda
+with `javap` and measured 2026-12-07 on 1.2026.10: component-diagram-32
+to -35, and probes q1 to q6, r1 to r3, m1 to m7 and u1 to u9). Inside a
+composite's body (S35), `port X` and `portin X` declare an input port
+and `portout X` an output port, each an element links may end on.
+1.2026.10 lays them out as a state composite's entry and exit points
+(plan 1355 S9), with three differences that `ClusterDotString.hasPort`
+makes:
+- **dot.** The cluster has no `p0`/`p1` protections. Its inputs are ranked
+  `source` and its outputs `sink`, each rank's nodes written after it,
+  then a blank line, then the rank chained, `a->b->c [arrowhead=none];`
+  (one port: `a [arrowhead=none];`), and its last port linked to the
+  title's point, `c->zaent<uid>;`, where `uid` is the composite's number
+  among the elements and composites in source order. The `ee` cluster has
+  `label=""`, its members and nested clusters, and then that point as a
+  node carrying the title's table, `zaent<uid>
+  [shape=rect,width=.01,height=.01,label=<table>];`. A port is a 12 x 12
+  rect, or a padded table when its name is wider than 40 (as an entry
+  point's, plan 1355 S9), and a link to it names its port, `sh0010:P`.
+- **The frame** is `FrontierCalculator`'s, as a state composite's is: the
+  union of its normal members and nested frames, stretched to each port's
+  centre; a side no port lies on goes back to dot's; a side pushed out 18
+  when a port on an edge across it lies within 18 of it, unless a port
+  sits in that corner; at least the title's width plus 10 wide, centred,
+  and not left of the frame it started from. It is computed once to
+  measure the page and again to draw it, from the measured frame; when
+  the two differ (a title wider than the ports' frame, u1 to u9) the page
+  reaches past both frames, unmeasured. The title is centred on the new
+  frame, its table's top 5 below the frame's top; the component icon
+  keeps its place at the frame's top right.
+- **A port** (`EntityImagePort`) is drawn among the entities, in source
+  order, after every frame (r3, a port written after its members): its
+  name, 14pt, centred on it, ending 12 above its top when its top is above
+  the frame's centre, otherwise starting 12 below its top; then a 12 x 12
+  rect at dot's node corner, filled `#F1F1F1`, stroked `#181818` 1.5 wide.
+
+Refused by name, unmeasured: a port outside a composite component, a
+link between two ports of one composite, a composite whose ports' frame
+does not settle (its two passes differ), a port in a `node` or other
+boundary, and a port with a stereotype, a colour or a label of its own. A
+link to a composite with ports is refused at the link, as any link to a
+composite is (S35).
+
 ## Oracle transcripts
 
 Each source below is in `spec/fixtures/description/` with the `.dot`

@@ -1,0 +1,10 @@
+@startuml
+component C {
+  component "a wide inner component" as c1
+  component c2
+  portout p1
+}
+[o]
+c2 --> p1
+p1 --> o
+@enduml

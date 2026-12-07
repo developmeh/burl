@@ -17,9 +17,16 @@ module PlantUML::Description
       tags + [stereotype]
     end
 
-    # A plain diagram's element (12 G6, G8): a component or a node.
+    # A plain diagram's element (12 G6, G8, G9, S42): a component, a node,
+    # an interface or a port.
     def plain? : Bool
-      shape.in?("component", "node", "interface")
+      shape.in?("component", "node", "interface") || port?
+    end
+
+    # A composite component's port (12 S42): `port` and `portin` are
+    # inputs, `portout` an output.
+    def port? : Bool
+      shape.in?("port", "portin", "portout")
     end
   end
 
@@ -164,7 +171,9 @@ module PlantUML::Description
     # An interface (12 G9): `() X`, `() "L" as a`, `interface X`.
     INTERFACE      = /\A(?:\(\)|interface)#{WS}+(?:"([^"]*)"#{WS}+as#{WS}+([\p{L}\p{N}_.]+)|([\p{L}\p{N}_.]+))\z/i
     INTERFACE_LINE = /\A(?:\(\)|interface#{WS})/i
-    SHORTHAND      = /\A\[([^\]\[*][^\]\[]*)\](?:#{WS}+as#{WS}+([\p{L}\p{N}_]+))?\z/
+    # A port in a composite component's body (12 S42).
+    PORT      = /\A(portin|portout|port)#{WS}+([\p{L}\p{N}_.]+)\z/i
+    SHORTHAND = /\A\[([^\]\[*][^\]\[]*)\](?:#{WS}+as#{WS}+([\p{L}\p{N}_]+))?\z/
     # A plain link (12 G6, S33): an end is an alias or a `[L]`; its arrow may
     # be `-[...]->`, and an inline style may follow its far end (12 S41).
     PLAIN_END  = %q((\[[^\]\[*][^\]\[]*\]|\(\)[ \t]*[\p{L}\p{N}_.]+|[\p{L}\p{N}_.]+))
@@ -311,6 +320,11 @@ module PlantUML::Description
         component(m[1]? || m[2], m[3]?, raw, number, shape: "node")
       when m = INTERFACE.match(text)
         component(m[1]? || m[3], m[2]?, raw, number, shape: "interface")
+      when m = PORT.match(text)
+        unless @open.last?.try { |o| @groups.find(&.alias.==(o)).try(&.composite?) }
+          return index.tap { gap(number, raw, "a #{m[1].downcase} outside a composite component") }
+        end
+        component(m[2], nil, raw, number, shape: m[1].downcase)
       when (m = PLAIN_LINK.match(text)) && plain_ends?(m[1], m[3])
         plain_link(m, raw, number)
       when (m = PLAIN_LINKISH.match(text)) && plain_ends?(m[1], m[3])

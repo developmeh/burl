@@ -303,6 +303,7 @@ module PlantUML::Description
       # not the source's. `g.links` is put in that order here, before any
       # of them is taken; `page` reads it after this, so its draws follow.
       g.links.replace(svek_order(g.links))
+      check_ports(g)
       if !g.plain? && g.entities.any?(&.plain?)
         raise Render::Refused.new("a plain component beside C4 elements, unmeasured,")
       end
@@ -347,11 +348,14 @@ module PlantUML::Description
       end
 
       nodes = g.entities.map_with_index do |e, i|
+        next port_node(e, ids[e.alias], ids[e.group.not_nil!], m) if e.port?
         shield = e.shape == "interface" ? interface_shield(g, e, m) : nil
         Dot::Node.new(ids[e.alias], images[i].width, images[i].height, e.group.try { |a| ids[a] }, shield: shield)
       end
       clusters = g.groups.map_with_index do |grp, k|
-        Dot::Cluster.new(ids[grp.alias], grp.parent.try { |a| ids[a] }, titles[k].table_w, titles[k].table_h)
+        ported = g.entities.any? { |e| e.port? && e.group == grp.alias }
+        Dot::Cluster.new(ids[grp.alias], grp.parent.try { |a| ids[a] }, titles[k].table_w, titles[k].table_h,
+          uid: ported ? uid(g, grp) : 0, ported: ported)
       end
       # `clusters` stays parallel to `g.groups`: siblings are in source
       # order, which is their id order, so `Dot.text` writes them as Svek
@@ -478,7 +482,10 @@ module PlantUML::Description
       label_at = links.map { |e| e.label_w ? flip.call(placed.labels[e.id]) : {0.0, 0.0} }
       # A uml2 composite's title sits 11 lower, under its icon (12 S35).
       dys = g.groups.map { |grp| grp.composite? && !pl.style.component_rect? ? COMPOSITE_ICON_DROP : 0.0 }
-      boxes = extent(pl, placed, flip, frames, paths, ends, label_at, m, g.links, dys)
+      # A composite with ports is framed round them (12 S42).
+      at = nodes.map { |n| flip.call(placed.nodes[n.id]) }
+      frames = port_frames(g, pl, at, frames)
+      boxes = extent(pl, placed, flip, frames, paths, ends, label_at, m, g.links, dys) + port_label_boxes(g, pl, at, frames, m)
       dx = CORNER - boxes.min_of(&.[0])
       dy = CORNER - boxes.min_of(&.[1])
       # Svek's own size, unrounded (`SvekResult.calculateDimension`): the
@@ -496,7 +503,7 @@ module PlantUML::Description
       # Every boundary, then every entity, each in color-id order, then the
       # links: 1.2026.8's order (c4-bound-nested, -deep, -siblings).
       draw_frames(items, g, pl, frames, move)
-      draw_entities(items, g, pl, placed, flip, move)
+      draw_entities(items, g, pl, placed, flip, move, at, frames, m)
       draw_links(items, g, pl, paths, ends, label_at, move)
       wr.legend.try { |ld| Render::Draw.legend(items, ld, paints) unless ld.top? }
       Render::DL::Document.new(wr.width, wr.height, items, kind: "DESCRIPTION", background: pl.style.transparent? ? nil : "#FFFFFF")
@@ -637,7 +644,8 @@ module PlantUML::Description
     end
 
     private def self.draw_entities(items : Array(Render::DL::Prim), g : Graph, pl : Plan, placed : Dot::Placement,
-                                   flip : Proc(Point, Point), move : Proc(Point, Point)) : Nil
+                                   flip : Proc(Point, Point), move : Proc(Point, Point),
+                                   at : Array(Point), frames : Array(Frame), m : Render::TextMeasure) : Nil
       pl.order.each do |(kind, i)|
         next unless kind == :entity
         e = g.entities[i]
@@ -645,6 +653,7 @@ module PlantUML::Description
         x, y = move.call(flip.call(placed.nodes[pl.nodes[i].id]))
         # A hidden element is laid out and not drawn (12 S34).
         next if g.hidden.includes?(e.alias)
+        next port(items, e, at[i], frames[g.groups.index!(&.alias.==(e.group))], move, m) if e.port?
         next component(items, image, x, y) if e.shape == "component"
         next node(items, image, x, y) if e.shape == "node"
         next interface(items, image, x, y) if e.shape == "interface"

@@ -7,11 +7,13 @@ require "./description/parser"
 require "./description/link_style"
 require "./description/measure"
 require "./description/dot"
+require "./description/frontier"
 require "./description/entity"
 require "./description/boundary"
 require "./description/shapes"
 require "./description/draw"
 require "./description/plain"
+require "./description/ports"
 require "./description/frames"
 
 # PlantUML's description diagrams (plan 1277; formal-spec

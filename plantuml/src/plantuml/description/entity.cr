@@ -60,6 +60,10 @@ module PlantUML::Description
       "node" => {15.0, 25.0, 20.0, 10.0},
       # An interface is its 18 x 18 node; its name is drawn below it (12 S39).
       "interface" => {9.0, 9.0, 9.0, 9.0},
+      # A port is its 12 x 12 node; its name is drawn beside it (12 S42).
+      "port"    => {6.0, 6.0, 6.0, 6.0},
+      "portin"  => {6.0, 6.0, 6.0, 6.0},
+      "portout" => {6.0, 6.0, 6.0, 6.0},
     }
 
     # A person's head, over its body (12 S20; `USymbolPerson`, read at
@@ -137,7 +141,7 @@ module PlantUML::Description
       # `\l` and `\r` (C4's `Node_L`, `Node_R`) break a line as `\n` does, and
       # an element's lines stay centered (12 S26; b11, b13).
       # A component whose brackets hold nothing has no line (12 S35).
-      labels = (e.plain? && e.label.empty?) || e.shape == "interface" ? [] of String : split_lines(e.label)
+      labels = (e.plain? && e.label.empty?) || e.shape == "interface" || e.port? ? [] of String : split_lines(e.label)
       labels.each do |l|
         if title = separator_title(l, e.line_number)
           unless e.shape.in?("rectangle", "person")

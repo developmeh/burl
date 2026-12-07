@@ -76,7 +76,11 @@ module PlantUML::Description
     # `uid`, a state diagram's, is the cluster's entity number, which a
     # cluster with positioned nodes names its placeholder point by
     # (`ClusterDotString.empty`) when no normal node of its own is written.
-    record Cluster, id : Int32, parent : Int32?, title_w : Int32, title_h : Int32, za : Int32? = nil, uid : Int32 = 0
+    # `ported`: a composite component with ports (12 S42; `ClusterDotString.hasPort`):
+    # each rank chained to the title's point, which carries the title in an `ee` cluster
+    # with no label.
+    record Cluster, id : Int32, parent : Int32?, title_w : Int32, title_h : Int32, za : Int32? = nil, uid : Int32 = 0,
+      ported : Bool = false
 
     # The first color id Svek hands out (`DotStringFactory`'s counter
     # starts at 2) and what the root group takes before the first node.
@@ -279,15 +283,24 @@ module PlantUML::Description
         io << "}\n"
         ranked.each { |n| node(io, n) }
         io << "\n"
+        next unless c.ported
+        io << ranked.map { |n| point(n.id) }.join("->") << " [arrowhead=none];\n"
+        io << point(ranked.last.id) << "->" << point(-c.uid) << ";\n"
       end
       io << "subgraph cluster" << c.id << "ee {label="
-      table(io, c.id + 1, c.title_w, c.title_h)
+      c.ported ? (io << %("")) : table(io, c.id + 1, c.title_w, c.title_h)
       io << ";\n"
       firsts = members(io, c.id, nodes, edges)
       rest = nodes.select { |n| n.cluster == c.id && n.position.normal? && !firsts.includes?(n.id) }
       rest.each { |n| node(io, n) }
       clusters.each { |k| cluster(io, k, nodes, edges, clusters) if k.parent == c.id }
-      io << point(-c.uid) << " [shape=point,width=.01,label=\"\"];" if rest.empty?
+      if c.ported
+        io << point(-c.uid) << " [shape=rect,width=.01,height=.01,label="
+        table(io, c.id + 1, c.title_w, c.title_h)
+        io << "];"
+      elsif rest.empty?
+        io << point(-c.uid) << " [shape=point,width=.01,label=\"\"];"
+      end
       io << "\n}}\n"
     end
 
