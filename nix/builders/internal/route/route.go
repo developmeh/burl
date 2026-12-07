@@ -15,6 +15,8 @@
 //	                if-no-answer: and if-woken-not-free:
 //	fallback-wake:  whether the waiting builder would be woken, and how
 //	on-wake-fail:   what the wrapper does if that wake fails
+//	budget:         a budgeted builder's verdict and the reading it used,
+//	                read where burl-route run reads it (plan 281, SLOTPLAN)
 //	watch:          the watcher a run on a gated builder starts
 //	spill:          a builder nix may hand this run's derivations to besides
 //	                the route's own, probed with a bound (ROUTEPIN): nix
@@ -29,8 +31,10 @@ import (
 	"strings"
 	"time"
 
+	"burl/builders/internal/budget"
 	"burl/builders/internal/config"
 	"burl/builders/internal/reserve"
+	"burl/builders/internal/telemetry"
 )
 
 // Probes is every fact about the world a decision reads.
@@ -60,6 +64,10 @@ type Probes interface {
 	// machine, or says why not (a pinned check runs it in place of nix
 	// develop).
 	JustOf(ref string) (string, string)
+	// Stat is a builder's last reading of its memory and load, from its
+	// stat_file, read as burl-route run reads it for the budget (plan 281,
+	// SLOTPLAN). It reads a local file and asks the builder nothing.
+	Stat(b config.Builder) telemetry.MachineStat
 }
 
 // SpillResult is one builder's spill probe.
@@ -388,7 +396,10 @@ func decideFrom(cfg *config.Config, tried []config.Builder, waiter *config.Build
 	}
 	w := *waiter
 	lock := freeLock(cfg, w, pr)
-	if lock == "wait" {
+	if v := planBudget(w, pr, p); v.Over() { // rule:planbudgetwait
+		lock = "wait"
+		p.add("why", "%s; the wrapper would wait, reading it again every 10 s", v.Why(w.Name))
+	} else if lock == "wait" {
 		p.add("why", "%s: all %d lock(s) busy; the wrapper would wait for one", w.Name, w.Slots)
 	}
 	p.add("route", "%s pool=%s lock=%s", w.Name, w.Pool, lock)
@@ -456,6 +467,12 @@ func tryBuilder(cfg *config.Config, b config.Builder, pr Probes, p *Plan) trySta
 		p.add("why", "%s: its build path works", b.Name)
 	} else if !pr.Answers(b) {
 		p.add("why", "%s: does not answer", b.Name)
+		return passed
+	}
+	// The budget is read where burl-route run reads it: after the gate, before
+	// the locks (SLOTPLAN).
+	if v := planBudget(b, pr, p); v.Over() { // rule:planbudget
+		p.add("why", "%s; passed over", v.Why(b.Name))
 		return passed
 	}
 	if freeLock(cfg, b, pr) == "wait" { // rule:trylock
@@ -581,4 +598,16 @@ func realiseDrvs(argv []string) []string {
 		}
 	}
 	return argv
+}
+
+// planBudget is a builder's budget verdict, read as burl-route run reads it
+// (plan 281, SLOTPLAN), with a budget: line when the builder has one. A
+// builder with no budget is not read at all.
+func planBudget(b config.Builder, pr Probes, p *Plan) budget.Verdict {
+	if !budget.Budgeted(b) {
+		return budget.Check(b, telemetry.MachineStat{})
+	}
+	v := budget.Check(b, pr.Stat(b))
+	p.add("budget", "%s: %s", b.Name, v.Reading())
+	return v
 }

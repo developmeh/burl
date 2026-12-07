@@ -340,9 +340,10 @@ PATHHANG=1 failfast "AWS route, the desktop wedged at its build path: refused, n
 failfast "desktop route, the AWS box stopped (fails at once): runs" 0 10 - free "" just check
 AWSHANG=1 failfast "AWS route, the AWS box itself wedged: refused, not hung" 2 40 "the build box does not answer" "busy session 3" "" just check
 
-# --- SLOTBUDGET (plan 281), burl-route run alone: the wrapper has no
-# budget. The example's desktop budget, uncommented (an 8 GiB floor, 4 GiB
-# per build, a load ceiling of 24), reads a stat file each case writes.
+# --- SLOTBUDGET and SLOTPLAN (plan 281): burl-route run and plan, which
+# must agree. The wrapper has no budget. The example's desktop budget,
+# uncommented (an 8 GiB floor, 4 GiB per build, a load ceiling of 24),
+# reads a stat file each case writes.
 # <name> <want: desktop or aws> <free GiB, or - for no file> <load1> <age s>
 # [text the run must print]
 sed -e 's/^# \(mem_floor_gib = 8\)$/\1/; s/^# \(mem_per_build_gib = 4\)$/\1/; s/^# \(load_ceiling = 24\)$/\1/' \
@@ -361,10 +362,17 @@ budget() {
   fi
   CFG=$H/budget.toml wenv timeout 20 "$B" "$H/gowrap" just check >"$H/out" 2>&1; rc=$?
   grep -q 'building on the desktop' "$H/out" && got=desktop
+  # SLOTPLAN: burl-route plan reads the same budget and names the same
+  # builder, with its budget: line.
+  local prc pt
+  CFG=$H/budget.toml wenv "$R" plan boxcheck just check >"$H/plan" 2>"$H/plan.err"; prc=$?
+  pt=$(plan_tuple "$prc" | sed -n 's/^route=\([^ ]*\) .*/\1/p')
   if [ "$rc" != 0 ] || [ "$got" != "$want" ] || ! grep -q '^run just check' "$H/calls" 2>/dev/null || { [ -n "$msg" ] && ! grep -qF "$msg" "$H/out"; }; then
     echo "FAIL: budget: $name: rc $rc, route $got (want $want)"; sed 's/^/    /' "$H/out"; failed=1
+  elif [ "$pt" != "$got" ] || ! grep -q '^budget: desktop: ' "$H/plan"; then
+    echo "FAIL: budget: $name: burl-route plan says $pt, run $got"; sed 's/^/    /' "$H/plan" "$H/plan.err"; failed=1
   else
-    echo "ok: budget: $name: $got"
+    echo "ok: budget: $name: $got, and plan agrees"
   fi
 }
 budget "fresh, a build would leave 7 GiB of 11: the AWS box" aws 11 2 5 "the desktop has 11.0 GiB free"

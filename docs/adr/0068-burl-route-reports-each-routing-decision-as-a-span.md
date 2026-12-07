@@ -80,7 +80,9 @@ go the limits the check used, `burl.route.budget_mem_floor_bytes`,
 `burl.route.budget_stat_age_s`. A missing reading puts no reading
 attributes. When the builder that waits is over its budget, the run waits
 for it as it waits for a busy slot, and the `wait` span carries the same
-attributes.
+attributes. `burl-route plan` reads the same budget at the same point and
+shows it as a `budget:` line, so a plan and a run name the same builder
+(SLOTPLAN). A plan makes no span.
 
 ### 2. Every builder considered carries what its machine looked like
 

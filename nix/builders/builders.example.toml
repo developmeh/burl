@@ -102,6 +102,7 @@ stat_file = "/home/paulscoder/.cache/claude-buildbox-watch/deskbox-stream/stat.j
 # missing or older reading skips the check, and `slots` stays the
 # ceiling. These starting values come from the desktop's spans on
 # 2026-12-06 (fleet-post note 14): a slot is taken only with 12 GiB free.
+# `burl-route plan` shows the verdict and its reading on a budget: line.
 # mem_floor_gib = 8
 # mem_per_build_gib = 4
 # load_ceiling = 24

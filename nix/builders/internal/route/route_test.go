@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"burl/builders/internal/config"
+	"burl/builders/internal/telemetry"
 )
 
 // fake is a world with fixed answers. Every call is counted, so a test can
@@ -26,6 +27,8 @@ type fake struct {
 	spilled []string
 	// just is JustOf's answer: a path, or "" for the refusal justWhy.
 	just, justWhy string
+	// stat is each builder's reading by name; absent is none.
+	stat map[string]telemetry.MachineStat
 }
 
 func (f *fake) Readable(string) bool { f.calls = append(f.calls, "readable"); return f.keyOK }
@@ -43,6 +46,10 @@ func (f *fake) Held(p string) bool          { return f.held[filepath.Base(p)] }
 func (f *fake) JustOf(string) (string, string) {
 	f.calls = append(f.calls, "justof")
 	return f.just, f.justWhy
+}
+func (f *fake) Stat(b config.Builder) telemetry.MachineStat {
+	f.calls = append(f.calls, "stat")
+	return f.stat[b.Name]
 }
 func (f *fake) Spill(bs []config.Builder) []SpillResult {
 	out := make([]SpillResult, len(bs))

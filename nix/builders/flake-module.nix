@@ -140,7 +140,7 @@
             # The harness ran its cases: an empty run must not pass.
             [ "$(grep -c '^ok: ' $TMPDIR/parity.log)" -ge 47 ] || { echo "too few cases ran"; exit 1; }
             [ "$(grep -c '^ok: failfast: ' $TMPDIR/parity.log)" -ge 4 ] || { echo "the fail-fast cases did not all run"; exit 1; }
-            [ "$(grep -c '^ok: budget: ' $TMPDIR/parity.log)" -ge 5 ] || { echo "the budget cases did not all run"; exit 1; }
+            [ "$(grep -c '^ok: budget: .*, and plan agrees$' $TMPDIR/parity.log)" -ge 5 ] || { echo "the budget cases did not all run, or plan did not agree"; exit 1; }
             cp $TMPDIR/parity.log $out
           '';
 

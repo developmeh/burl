@@ -12,6 +12,7 @@
 package budget
 
 import (
+	"fmt"
 	"time"
 
 	"burl/builders/internal/config"
@@ -95,4 +96,36 @@ func (v Verdict) Put(s *telemetry.Span) {
 	s.Set("burl.route.budget_mem_available_bytes", v.m.MemAvailable)
 	s.Set("burl.route.budget_load1", v.m.Load1)
 	s.Set("burl.route.budget_stat_age_s", int64(v.m.Age/time.Second))
+}
+
+// Why says why the builder is over its budget, with the numbers; who
+// names the builder.
+func (v Verdict) Why(who string) string {
+	if v.Gate == "over_load" {
+		return fmt.Sprintf("%s's load is %.1f, over its ceiling of %g", who, v.m.Load1, v.b.LoadCeiling)
+	}
+	return fmt.Sprintf("%s has %.1f GiB free, and a build there (%g GiB) would leave less than its %g GiB floor", who, v.FreeGiB(), v.b.MemPerBuildGiB, v.b.MemFloorGiB)
+}
+
+// Reading is the verdict and the numbers it used, as burl-route plan's
+// budget: line shows them (SLOTPLAN). A builder with no budget has none.
+func (v Verdict) Reading() string {
+	switch v.Gate {
+	case "off":
+		return ""
+	case "missing":
+		return fmt.Sprintf("missing: no reading in %s; not checked", v.b.StatFile)
+	case "stale":
+		return fmt.Sprintf("stale: read %d s ago, and %d s or more is too old; not checked", v.age(), int64(Fresh/time.Second))
+	}
+	return fmt.Sprintf("%s: %.1f GiB free, %g GiB a build, %g GiB floor; load %.1f, ceiling %g; read %d s ago",
+		v.Gate, v.FreeGiB(), v.b.MemPerBuildGiB, v.b.MemFloorGiB, v.m.Load1, v.b.LoadCeiling, v.age())
+}
+
+func (v Verdict) age() int64 {
+	a := v.m.Age
+	if a < 0 {
+		a = -a
+	}
+	return int64(a / time.Second)
 }

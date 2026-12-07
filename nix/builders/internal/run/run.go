@@ -446,7 +446,7 @@ func (w *World) remote(kind string) int {
 		v := w.budget(b)
 		v.Put(cs)
 		if v.Over() { // rule:budgetgate
-			w.say("%s; using %s", overWhy(b, v), waiterLabel(waiter))
+			w.say("%s; using %s", v.Why(label(b)), waiterLabel(waiter))
 			w.decide(cs, b, "over_budget")
 			continue
 		}
@@ -488,7 +488,7 @@ func (w *World) remote(kind string) int {
 				wv.Put(ws)
 				if !overSaid {
 					overSaid = true
-					w.say("%s, so it is over its budget; waiting, and reading it again every 10 s", overWhy(*waiter, wv))
+					w.say("%s, so it is over its budget; waiting, and reading it again every 10 s", wv.Why(label(*waiter)))
 				}
 			} else if !announced {
 				announced = true
@@ -967,12 +967,4 @@ func (w *World) budget(b config.Builder) budget.Verdict {
 		m = w.Stat(b)
 	}
 	return budget.Check(b, m)
-}
-
-// overWhy says why a builder is over its budget, with the numbers.
-func overWhy(b config.Builder, v budget.Verdict) string {
-	if v.Gate == "over_load" {
-		return fmt.Sprintf("%s's load is %.1f, over its ceiling of %g", label(b), v.Load1(), b.LoadCeiling)
-	}
-	return fmt.Sprintf("%s has %.1f GiB free, and a build there (%g GiB) would leave less than its %g GiB floor", label(b), v.FreeGiB(), b.MemPerBuildGiB, b.MemFloorGiB)
 }
