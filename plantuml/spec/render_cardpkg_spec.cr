@@ -50,9 +50,9 @@ describe "card and package, refused where unmeasured (12 S46)" do
     {"package P {\n}\ncard a\ncard b\na --> b", "a package with no member"},
     {"package \"two\\nlines\" {\ncard a\n}\ncard b\nb --> a", "a package name of more than one line"},
     {"package P {\nport p1\ncard a\n}\ncard b\nb --> a", "a port outside a composite component"},
-    {"card a <<s>>\ncard b\na --> b", "a card with a stereotype, a colour or a body"},
+    {"card a <<s>>\ncard b\na --> b", "a card with a stereotype, a color or a body"},
     {"card \"single line\"\ncard b", "a card named by a quoted label alone"},
-    {"package P <<s>> {\ncard a\n}\ncard b\nb --> a", "a package with a stereotype or a colour"},
+    {"package P <<s>> {\ncard a\n}\ncard b\nb --> a", "a package with a stereotype or a color"},
     {"skinparam componentStyle rectangle\npackage P {\ncard a\n}\ncard b\nb --> a", "a package under componentStyle rectangle"},
     {"skinparam component {\nBackgroundColor gold\n}\npackage P {\ncard a\n}\ncard b\nb --> a", "under skinparam component"},
   }.each do |(body, name)|

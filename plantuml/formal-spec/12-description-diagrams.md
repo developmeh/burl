@@ -1210,7 +1210,7 @@ a body, a stereotype or a colour, a file named alias-first (`file f1 as
 Refused by name, unmeasured: a package with no member, a package name
 of more than one line, a card named by a quoted label alone (`card
 "L"`), a port in a package, a card or package with a
-stereotype or a colour, and a package under `componentStyle rectangle`
+stereotype or a color, and a package under `componentStyle rectangle`
 or the component skinparams (S36, S44).
 
 ## Oracle transcripts

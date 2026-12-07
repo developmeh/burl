@@ -197,8 +197,8 @@ module PlantUML::Description
       {FILE_ALIAS_FIRST, "a file named alias-first"},
       {FILE_LINE, "a file with a stereotype, a colour or a body"},
       {CARD_QUOTED, "a card named by a quoted label alone"},
-      {CARD_LINE, "a card with a stereotype, a colour or a body"},
-      {PACKAGE_LINE, "a package with a stereotype or a colour"},
+      {CARD_LINE, "a card with a stereotype, a color or a body"},
+      {PACKAGE_LINE, "a package with a stereotype or a color"},
     ]
     # A file named alias-first, `file f1 as "File 1"`: unmeasured (12 S45).
     FILE_ALIAS_FIRST = /\Afile#{WS}+[\p{L}\p{N}_.]+#{WS}+as#{WS}+"/i
