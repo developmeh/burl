@@ -1149,11 +1149,11 @@ until app.leave_frame_loop?(Raylib.close_window?)
   # queues; this drains once a frame, which is the same discipline every
   # other out-of-band input in this loop follows.
   #
-  # The raise is `WindowRaise.raise!`: `restore_window` only for a
-  # minimised window, then `set_window_focused`. It used to restore
-  # unconditionally on the belief that neither call does anything visible
-  # when the window is already up; GLFW's restore un-maximizes, so every
-  # delivered link shrank a maximized burl (Open line 349). See there.
+  # The raise is `WindowRaise.raise!`, at most once a frame however many
+  # lines arrived. On X11 it only focuses: GLFW's restore there can wait
+  # forever (RAISE-SPIN, note 2346). Elsewhere it restores only a
+  # minimized window, because a restore un-maximizes one that is up
+  # (Open line 349). See there.
   #
   # **What `open` deliberately does NOT do is open anything.** (`import`,
   # #520 S2, is the one verb that acts, and what it does is ask: it opens
@@ -1172,6 +1172,7 @@ until app.leave_frame_loop?(Raylib.close_window?)
   handoff.follow(app.db.in_memory? ? nil : app.db.path, app.db.holding?)
   # Taken with no file too (N4): the no-file burl answers import links.
   held = handoff.identity
+  raise_window = false
   begin
     # `line` rather than `request`, which shadows the parsed-URL local
     # of the same name a few hundred lines up. Two different things --
@@ -1199,14 +1200,15 @@ until app.leave_frame_loop?(Raylib.close_window?)
       else
         next
       end
-      Burl::UI::WindowRaise.raise!(Raylib.window_minimized?,
-        -> { Raylib.restore_window }, -> { Raylib.set_window_focused })
+      raise_window = true
     end
   end
   # The same raise for an open of the notebook already open that arrived
   # some other way: the File menu, Open recent, or macOS's `MacOpen`
-  # above (`App#open_database!`).
-  if app.take_raise_request!
+  # above (`App#open_database!`). Taken every frame, so a request never
+  # outlives the frame it was seen in.
+  raise_window = true if app.take_raise_request!
+  if raise_window
     Burl::UI::WindowRaise.raise!(Raylib.window_minimized?,
       -> { Raylib.restore_window }, -> { Raylib.set_window_focused })
   end
