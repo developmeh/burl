@@ -1,0 +1,275 @@
+require "./spec_helper"
+require "../src/burl_ui/*"
+# `IdentityAppSpecAgent`, a real OpenSSH agent in a scratch HOME.
+require "./identity_app_spec"
+
+# Plan 411, PAIR-PERSON (REVIEW 2187, frames trust-p2 to trust-p4): adding
+# a person by pairing, through the app's own verbs, against a real
+# `Serve::Host` on loopback and a real ssh-agent. One app at a time: the
+# typing side (P3, P4) against a host as lenovo, then the showing side
+# (P2) with dana-mbp's requests sent by `Serve::Client`.
+
+class Burl::UI::App
+  def ppapp_serve!(host : Burl::Serve::Host?) : Nil
+    @serve_host = host
+  end
+
+  # P3 filled in: the address typed, the code typed.
+  def ppapp_type!(url : String, code : String) : Nil
+    trust_pair_type!
+    @person_addr_field.set(url)
+    @person_code_field.set(code)
+  end
+
+  def ppapp_error : String?
+    @person_error
+  end
+
+  def ppapp_card_error : String?
+    @person_card_error
+  end
+
+  def ppapp_wait_status!(want : String) : Nil
+    deadline = Time.instant + 10.seconds
+    until person_status == want
+      raise "the poll never read #{want} (#{person_status})" if Time.instant > deadline
+      sleep 20.milliseconds
+      update_person_pair!
+    end
+  end
+end
+
+private def ppapp_key(agent : IdentityAppSpecAgent, name : String, add : Bool = true) : Burl::Identity::Root
+  path = File.join(agent.dir, ".ssh", "#{name}_ed25519")
+  # A locked key has a passphrase and is not in ssh-agent: with no
+  # passphrase burl would sign from the file itself, which is not locked.
+  agent.ssh("ssh-keygen", ["-q", "-t", "ed25519", "-N", add ? "" : "correct horse", "-C", name, "-f", path])
+  agent.ssh("ssh-add", [path]) if add
+  Burl::Identity::Root.from_pub("#{path}.pub", name).not_nil!
+end
+
+# One app, its notebook, a scratch HOME and config, and the agent.
+private def with_ppapp(&)
+  agent = IdentityAppSpecAgent.new
+  saved = {"HOME" => ENV["HOME"]?, "XDG_CONFIG_HOME" => ENV["XDG_CONFIG_HOME"]?,
+           "BURL_UI_SETTINGS" => ENV["BURL_UI_SETTINGS"]?, "BURL_HOSTNAME" => ENV["BURL_HOSTNAME"]?}
+  saved_identity = Burl::Attribution.identity
+  saved_process = Burl::Attribution.process
+  ENV["HOME"] = agent.dir
+  ENV["XDG_CONFIG_HOME"] = File.join(agent.dir, "xdg")
+  ENV["BURL_UI_SETTINGS"] = File.join(agent.dir, "settings.json")
+  ENV["BURL_HOSTNAME"] = "dana-mbp"
+  store = Burl::Identity::Store.new(File.join(agent.dir, "config"), agent.socket)
+  Burl::Attribution.identity = store
+  Burl::Attribution.process = Burl::Attribution.person("ui")
+  begin
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Welcome", body: "Start here.")
+      db.save
+      app = Burl::UI::App.new(notes, db)
+      yield app, agent, store, db
+    end
+  ensure
+    Burl::Attribution.identity = saved_identity
+    Burl::Attribution.process = saved_process
+    saved.each { |k, v| v ? (ENV[k] = v) : ENV.delete(k) }
+    agent.close
+  end
+end
+
+# A burl showing a code to add a person, in its own notebook, as `home`.
+private def with_showing(home : Burl::Identity::Root, db : Burl::Database? = nil, showing : Bool = true, &)
+  with_test_db do |own|
+    served = db || own
+    gate = Burl::Serve::Gate.new
+    host = Burl::Serve::Host.new(served, gate, log: nil, home_root: -> { home.as(Burl::Identity::Root?) })
+    host.bind("127.0.0.1", 0)
+    host.person_pairing = showing
+    spawn { host.listen }
+    Fiber.yield
+    begin
+      yield host, gate, served
+    ensure
+      host.close
+    end
+  end
+end
+
+private def ppapp_records(db : Burl::Database) : Array({String, String, String})
+  db.db.query_all("SELECT signer_fingerprint, subject_fingerprint, level FROM trust_records ORDER BY rowid",
+    as: {String, String, String})
+end
+
+private def ppapp_halves(db : Burl::Database) : Int64
+  db.db.scalar("SELECT count(*) FROM cross_signatures").as(Int64)
+end
+
+describe "Add a person by pairing, the typing side (PAIR-PERSON P3, P4)" do
+  it "pairs by the code, shows lenovo's root, and each Allow writes that side's record only" do
+    with_ppapp do |app, agent, store, db|
+      dana = ppapp_key(agent, "dana-mbp")
+      lenovo = ppapp_key(agent, "lenovo")
+      store.update! { |c| c.global = dana }
+      with_showing(lenovo) do |host, gate, home_db|
+        app.ppapp_type!(host.base_url, gate.code)
+        app.person_pair!
+        app.ppapp_error.should be_nil
+        app.person_stage.typer?.should be_true
+        # P4's rows are lenovo's root and this machine's; P2's are the same two.
+        app.person_ticket.not_nil!.home.fingerprint.should eq(lenovo.fingerprint)
+        request = host.person_requests.first
+        request.root.fingerprint.should eq(dana.fingerprint)
+
+        host.allow_person!(request.id, store.signer(lenovo), "trusted")
+        app.person_pick_level!("verified")
+        app.person_typer_allow!
+        app.ppapp_error.should be_nil
+        app.ppapp_wait_status!("accepted")
+        host.person_requests.first.asker_allowed?.should be_true
+
+        ppapp_records(db).should eq([{dana.fingerprint, lenovo.fingerprint, "verified"}])
+        ppapp_records(home_db).should eq([{lenovo.fingerprint, dana.fingerprint, "trusted"}])
+        ppapp_halves(db).should eq(0)
+        ppapp_halves(home_db).should eq(0)
+      end
+    end
+  end
+
+  it "keeps its record when only it allows, and withdraws the request on Cancel before Allow" do
+    with_ppapp do |app, agent, store, db|
+      dana = ppapp_key(agent, "dana-mbp")
+      lenovo = ppapp_key(agent, "lenovo")
+      store.update! { |c| c.global = dana }
+      with_showing(lenovo) do |host, gate, home_db|
+        app.ppapp_type!(host.base_url, gate.code)
+        app.person_pair!
+        app.person_typer_allow!
+        ppapp_records(db).size.should eq(1)
+        ppapp_records(home_db).should be_empty
+        app.person_close!
+
+        app.ppapp_type!(host.base_url, gate.code)
+        app.person_pair!
+        host.person_requests.size.should eq(1)
+        app.person_close!
+        host.person_requests.should be_empty
+        ppapp_records(home_db).should be_empty
+      end
+    end
+  end
+
+  it "refuses a wrong code, a burl not showing a code, this machine, a linked machine and a locked key, writing nothing" do
+    with_ppapp do |app, agent, store, db|
+      dana = ppapp_key(agent, "dana-mbp")
+      lenovo = ppapp_key(agent, "lenovo")
+      store.update! { |c| c.global = dana }
+      with_showing(lenovo) do |host, gate, home_db|
+        wrong = gate.code == "000000" ? "111111" : "000000"
+        app.ppapp_type!(host.base_url, wrong)
+        app.person_pair!
+        app.ppapp_error.should eq(Burl::UI::App::PERSON_WRONG_CODE)
+        app.person_stage.type?.should be_true
+
+        # Linked: this file links dana-mbp with lenovo, both halves.
+        Burl::WriteTransaction.open(db.db) do |tx|
+          Burl::Identity.record_root!(tx, lenovo)
+          Burl::Identity.record_root!(tx, dana)
+        end
+        Burl::Identity::Link.sign_half!(db.db, store.signer(dana), lenovo.fingerprint)
+        Burl::Identity::Link.sign_half!(db.db, store.signer(lenovo), dana.fingerprint)
+        app.ppapp_type!(host.base_url, gate.code)
+        app.person_pair!
+        app.ppapp_error.should eq("lenovo is one of your linked machines. Nothing to add.")
+        host.person_requests.should be_empty
+        ppapp_records(db).should be_empty
+        ppapp_records(home_db).should be_empty
+      end
+
+      # This machine: the burl showing the code is lenovo, and so is this one.
+      store.update! { |c| c.global = lenovo }
+      with_showing(lenovo) do |host, gate, _home_db|
+        app.ppapp_type!(host.base_url, gate.code)
+        app.person_pair!
+        app.ppapp_error.should eq("lenovo is this machine.")
+        host.person_requests.should be_empty
+      end
+
+      # Not showing: Serve is on, but Show a code is not open there.
+      store.update! { |c| c.global = dana }
+      with_showing(lenovo, showing: false) do |host, gate, _home_db|
+        app.ppapp_type!(host.base_url, gate.code)
+        app.person_pair!
+        app.ppapp_error.should eq("127.0.0.1 is not showing a code.")
+      end
+
+      # Locked: this machine's key is not in ssh-agent. Nothing is sent.
+      locked = ppapp_key(agent, "dana-air", add: false)
+      store.update! { |c| c.global = locked }
+      with_showing(lenovo) do |host, gate, home_db|
+        app.ppapp_type!(host.base_url, gate.code)
+        app.person_pair!
+        app.ppapp_error.not_nil!.should contain("ssh-agent")
+        host.person_requests.should be_empty
+        ppapp_records(home_db).should be_empty
+      end
+      ppapp_records(db).should be_empty
+    end
+  end
+end
+
+describe "Add a person by pairing, the showing side (PAIR-PERSON P2)" do
+  it "shows the code on the Serve it did not start, takes a request's card, allows at the level picked, and leaves Serve on at Close" do
+    with_ppapp do |app, agent, store, db|
+      lenovo = ppapp_key(agent, "lenovo")
+      dana = ppapp_key(agent, "dana-mbp")
+      store.update! { |c| c.global = lenovo }
+      with_showing(lenovo, db: db, showing: false) do |host, gate, _db|
+        app.ppapp_serve!(host)
+        app.trust_pair_show!
+        app.person_stage.show?.should be_true
+        host.person_pairing?.should be_true
+
+        other = Burl::Serve::Client.person_home(host.base_url, gate.code)
+        other.fingerprint.should eq(lenovo.fingerprint)
+        ticket = Burl::Serve::Client.person_request(host.base_url, gate.code, store.signer(dana), other)
+        app.person_card.not_nil!.root.fingerprint.should eq(dana.fingerprint)
+
+        app.person_card_pick!("verified")
+        app.person_card_allow!
+        app.ppapp_card_error.should be_nil
+        ppapp_records(db).should eq([{lenovo.fingerprint, dana.fingerprint, "verified"}])
+        Burl::Serve::Client.person_poll(host.base_url, ticket).should eq("accepted")
+        ppapp_halves(db).should eq(0)
+
+        app.person_close!
+        host.person_pairing?.should be_false
+        app.person_stage.none?.should be_true
+        # Show a code did not start this Serve, so Close leaves it serving.
+        HTTP::Client.get("#{host.base_url}/").status_code.should eq(200)
+      end
+    end
+  end
+
+  it "says the locked-key line on the card and writes nothing, and Reject tells the asker" do
+    with_ppapp do |app, agent, store, db|
+      lenovo = ppapp_key(agent, "lenovo", add: false)
+      dana = ppapp_key(agent, "dana-mbp")
+      store.update! { |c| c.global = lenovo }
+      with_showing(lenovo, db: db, showing: false) do |host, gate, _db|
+        app.ppapp_serve!(host)
+        app.trust_pair_show!
+        other = Burl::Serve::Client.person_home(host.base_url, gate.code)
+        ticket = Burl::Serve::Client.person_request(host.base_url, gate.code, store.signer(dana), other)
+        app.person_card_allow!
+        app.ppapp_card_error.not_nil!.should contain("ssh-agent")
+        ppapp_records(db).should be_empty
+        host.person_requests.first.status.waiting?.should be_true
+
+        app.person_card_reject!
+        Burl::Serve::Client.person_poll(host.base_url, ticket).should eq("refused")
+        app.person_card.should be_nil
+      end
+    end
+  end
+end

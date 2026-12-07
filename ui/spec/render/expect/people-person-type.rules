@@ -1,0 +1,9 @@
+# Plan 411 PAIR-PERSON, frame trust-p3-type-code: lenovo shows code on and is picked; the others cannot be picked.
+mode Identity
+identity step machines
+identity pairing true
+identity person_stage type
+identity person_error ""
+region_count panel.identity.pair_row 3
+region_count panel.identity.pair_code_field 1
+region_count panel.identity.pair_addr_field 1

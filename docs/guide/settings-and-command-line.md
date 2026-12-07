@@ -39,12 +39,23 @@ A machine that is stolen but still linked can end a good machine's key as well, 
 
 ## Trust other people's keys
 
-The Identity dialog's **Other people** section lists the people whose keys this notebook trusts. **Add a person's key...** takes their public key, which they copy with **Copy key** on their own This machine row and send to you. Paste it, check that the five words under it match the words they read to you, and pick a level:
+The Identity dialog's **Other people** section lists the people whose keys this notebook trusts. **Add a person...** offers two ways in.
+
+On the same network, one of you presses **Show a code** and the other presses **Type their code**:
+
+1. **Show a code** starts Serve with the network on, if it is not running, and shows Serve's code. While it shows, the same code also lets them pull a copy of your notebook. **Close** stops Serve again if Show a code started it.
+2. On the other burl, **Type their code** lists the burls on this network. Pick the one marked **code on**, or type its address, type the code, and press **Pair**.
+3. Both screens now show the same two rows of five words. Read them to each other.
+4. On each side, pick a level and press **Allow**. Each Allow adds the other person on that side only, so one of you can trust the other without it being returned. **Reject** on the side that showed the code, or **Cancel** on the other, writes nothing.
+
+When you are not on the same network, press **Paste a key...** instead. They copy their key with **Copy key** on their own This machine row and send it to you. Paste it, check that the five words under it match the words they read to you, and press **Add**.
+
+Either way, the levels are:
 
 - **Trusted**: their guidance edits count as accepted, here and on your linked machines.
 - **Verified**: their writes show as theirs, and nothing more.
 
-**Add** signs a record with this machine's key, so it travels with every copy of the notebook. On a verified row, **Trust...** raises them to trusted. On a trusted row, **Remove...** opens a box that can stop trusting them, or keep them as verified.
+**Allow** and **Add** each sign a record with this machine's key, so it travels with every copy of the notebook. Adding a person never links their machine with yours. On a verified row, **Trust...** raises them to trusted. On a trusted row, **Remove...** opens a box that can stop trusting them, or keep them as verified.
 
 Each agent alias under This machine has an **its guidance counts** box. Ticked, guidance that agent changes counts as accepted, here and on your linked machines, without anyone pressing Accept.
 

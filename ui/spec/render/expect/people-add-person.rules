@@ -1,6 +1,6 @@
-# Plan 411 TRUST-DIALOG, frame trust-p1-add-person (approved), drawn only
-# while PersonPairing is forced on: Show a code, Type their code, Paste a key....
-# Its two pairing buttons do nothing until PAIR-PERSON.
+# Plan 411 TRUST-DIALOG, frame trust-p1-add-person (approved): Show a code,
+# Type their code, Paste a key.... The two pairing buttons open P2 and P3
+# (PAIR-PERSON; scenarios people-person-*).
 mode Identity
 identity step machines
 identity linked 1

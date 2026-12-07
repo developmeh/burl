@@ -463,6 +463,16 @@ module Burl
         panel.identity.trust_paste
         panel.identity.trust_name
         panel.identity.trust_words
+        panel.identity.pair_code
+        panel.identity.pair_card
+        panel.identity.pair_words
+        panel.identity.pair_row
+        panel.identity.pair_code_field
+        panel.identity.pair_addr_field
+        panel.identity.pair_status
+        panel.identity.pair_go
+        panel.identity.pair_allow
+        panel.identity.pair_level
         panel.bind
         panel.bind.border
         panel.shader_editor

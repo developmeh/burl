@@ -31,8 +31,8 @@ module Burl
 
       # Home's root, for today's code (`GET /pair`). Its key must have the
       # fingerprint it claims.
-      def self.pair_home(base_url : String, code : String) : PairHome
-        response = get(base_url, Host::PAIR_ROUTE, code)
+      def self.pair_home(base_url : String, code : String, route : String = Host::PAIR_ROUTE) : PairHome
+        response = get(base_url, route, code)
         json = JSON.parse(response.body)
         root = parse_pair_root(json)
         raise Error.new("#{base_url} answered /pair with a key that does not have its fingerprint") unless root
@@ -138,3 +138,5 @@ module Burl
     end
   end
 end
+
+require "./client_person_pair"

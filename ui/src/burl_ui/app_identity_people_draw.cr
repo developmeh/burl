@@ -113,13 +113,15 @@ module Burl
         bx, by = x + TRUST_BOX_INSET, y + TRUST_BOX_TOP
         # Each box as tall as its frame draws it (T2 470, P1 360, T3 380),
         # and never past the dialog.
-        tall = @trust_add_open ? 470 : @trust_choose_open ? 360 : 380
+        tall = person_open? ? person_box_tall : @trust_add_open ? 470 : @trust_choose_open ? 360 : 380
         bw, bh = w - 2 * TRUST_BOX_INSET, {tall, h - 2 * TRUST_BOX_TOP}.min
         Raylib.draw_rectangle(bx, by, bw, bh, Palette.background)
         draw_thin_outline(bx, by, bw, bh, Chrome.border)
         record_thin_outline("panel.identity.trust_box", bx, by, bw, bh)
         left, text_w = bx + TRUST_BOX_PAD, bw - 2 * TRUST_BOX_PAD
-        if @trust_add_open
+        if person_open?
+          draw_person_box(left, by + 12, text_w)
+        elsif @trust_add_open
           draw_trust_add(left, by + 12, text_w)
         elsif @trust_choose_open
           draw_trust_choose(left, by + 12, text_w)

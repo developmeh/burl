@@ -37,7 +37,7 @@ module Burl
       @trust_remove_target : String? = nil
 
       def trust_overlay_open? : Bool
-        @trust_add_open || @trust_choose_open || !@trust_remove_target.nil?
+        @trust_add_open || @trust_choose_open || !@trust_remove_target.nil? || person_open?
       end
 
       private def people_key(home : String) : Tuple(String, Int64, Int64)
@@ -157,16 +157,14 @@ module Burl
         @trust_level = "trusted"
       end
 
-      # P1's Show a code and Type their code open P2 and P3, which slice
-      # PAIR-PERSON builds. Until then the buttons are only drawn while a
-      # harness forces `PersonPairing` on, and they do nothing.
-      def trust_pair_show! : Nil
-      end
-
-      def trust_pair_type! : Nil
+      # P1 closes when Show a code or Type their code opens P2 or P3
+      # (`app_person_pair.cr`).
+      private def close_trust_choose! : Nil
+        @trust_choose_open = false
       end
 
       def cancel_trust_overlay! : Nil
+        person_close! if person_open?
         @trust_add_open = false
         @trust_choose_open = false
         @trust_remove_target = nil
@@ -263,6 +261,7 @@ module Burl
       # true when it took the press. The rectangles are the last frame's
       # (`app_identity_people_draw.cr`).
       def trust_add_press!(mx : Int32, my : Int32) : Bool
+        return person_press!(mx, my) if person_open?
         return false unless @trust_add_open
         if i = @trust_field_rects.index { |r| identity_hit?(r, mx, my) }
           @trust_focus_name = i == 1
@@ -278,12 +277,14 @@ module Burl
       # The field that takes keys while T2 is open, for
       # `#identity_focused_field`.
       def trust_focused_field : RaylibWidgets::LineEdit?
+        return person_focused_field if person_open?
         return nil unless @trust_add_open
         @trust_focus_name ? @trust_name_field : @trust_paste_field
       end
 
       # Typing into Name means it no longer follows the key's comment.
       def trust_type_char(ch : Char) : Bool
+        return person_type_char(ch) if person_open?
         field = trust_focused_field || return false
         if @trust_focus_name && !@trust_name_typed
           @trust_name_field.set(trust_add_name)
@@ -327,6 +328,10 @@ module Burl
           entry ? toggle_alias_guidance!(entry.fingerprint) : identity_say!(LINK_LIST_CHANGED)
         when "link-with"
           script_link_with!(arg)
+        when "person-pin"
+          run_person_pin(arg)
+        when "person-copy-code"
+          person_copy_code!
         else
           return false
         end
@@ -355,6 +360,7 @@ module Burl
         j.field "trust_level", @trust_level
         j.field "pairing", PersonPairing.on?.to_s
         j.field "shader_words", TrustedShaders.on?.to_s
+        manifest_person(j)
       end
     end
   end

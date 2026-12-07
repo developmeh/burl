@@ -29,6 +29,15 @@ module Burl
         Refused
       end
 
+      # What a request asks for (plan 411, PAIR-PERSON): a link with this
+      # machine, or to be added as a person. A person request carries no
+      # link half, only a proof that the asker holds its key, and no
+      # answer to it ever writes a link half.
+      enum Kind
+        Machine
+        Person
+      end
+
       class Request
         getter id : String
         getter root : Identity::Root
@@ -41,8 +50,17 @@ module Burl
         # Home's half and home's root, once accepted.
         property home_half : Bytes? = nil
         property home_root : Identity::Root? = nil
+        getter kind : Kind = Kind::Machine
+        # A person request: the asker pressed Allow on its side (P4), which
+        # the card on this side reports (P2 mark 7).
+        property? asker_allowed : Bool = false
 
-        def initialize(@id, @root, @half, @address, @at)
+        # When it was asked, which an answer never moves: what the card says
+        # ("It typed the code at 14:31").
+        getter asked : Time
+
+        def initialize(@id, @root, @half, @address, @at, @kind = Kind::Machine)
+          @asked = @at
         end
       end
 
@@ -55,13 +73,13 @@ module Burl
       # `CAP` are already held. A second request from the same root
       # replaces the first, so one machine cannot fill the box by asking
       # again.
-      def add(root : Identity::Root, half : Bytes, address : String, at : Time = Time.utc) : {String, String}?
+      def add(root : Identity::Root, half : Bytes, address : String, at : Time = Time.utc, kind : Kind = Kind::Machine) : {String, String}?
         @mutex.synchronize do
           prune(at)
           @requests.reject! { |_, request| request.root.fingerprint == root.fingerprint }
           return nil if @requests.size >= CAP
           id = Random::Secure.hex(16)
-          @requests[id] = Request.new(id, root, half.dup, address, at)
+          @requests[id] = Request.new(id, root, half.dup, address, at, kind)
           {id, poll_secret(id)}
         end
       end
@@ -86,7 +104,7 @@ module Burl
       def waiting(at : Time = Time.utc) : Array(Request)
         @mutex.synchronize do
           prune(at)
-          @requests.values.select(&.status.waiting?).sort_by!(&.at)
+          @requests.values.select { |request| request.status.waiting? && request.kind.machine? }.sort_by!(&.at)
         end
       end
 
@@ -95,6 +113,46 @@ module Burl
         @mutex.synchronize do
           prune(at)
           @requests[id]?.try { |request| request.status.waiting? ? request : nil }
+        end
+      end
+
+      # Person requests for the Show a code card (P2), oldest first: those
+      # still waiting and those this side allowed, which stay on the card
+      # to say whether the asker has allowed too. A refused one is gone.
+      def people(at : Time = Time.utc) : Array(Request)
+        @mutex.synchronize do
+          prune(at)
+          @requests.values.select { |request| request.kind.person? && !request.status.refused? }.sort_by!(&.at)
+        end
+      end
+
+      # The asker's answer to its own person request, sent with its poll
+      # secret (`Host#serve_pair_answer`): it allowed (P4's Allow), or it
+      # withdrew (P4's Cancel), which takes the card away here. False for
+      # an unknown, expired or machine request.
+      def asker_answer!(id : String, allowed : Bool, at : Time = Time.utc) : Bool
+        @mutex.synchronize do
+          prune(at)
+          request = @requests[id]?
+          return false unless request && request.kind.person?
+          if allowed
+            request.asker_allowed = true
+          else
+            @requests.delete(id)
+          end
+          true
+        end
+      end
+
+      # This side allowed a person request (P2's Allow): its trust record
+      # is written, and the asker's poll reads `accepted`. It stays on the
+      # card, which now says whether the asker has allowed too.
+      def person_allowed!(id : String) : Nil
+        @mutex.synchronize do
+          @requests[id]?.try do |request|
+            request.status = Status::Accepted
+            request.at = Time.utc
+          end
         end
       end
 

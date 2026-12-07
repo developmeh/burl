@@ -1,0 +1,6 @@
+# Plan 411 PAIR-PERSON, frame trust-p2-show-code mark 7: both sides allowed.
+mode Identity
+identity step machines
+identity pairing true
+identity person_stage show
+region_count panel.identity.pair_status 1

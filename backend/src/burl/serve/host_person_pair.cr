@@ -1,0 +1,177 @@
+require "json"
+require "base64"
+require "http/server"
+
+module Burl
+  module Serve
+    # Adding a person by pairing, on the side that shows a code (plan 411,
+    # PAIR-PERSON; frames trust-p2-show-code to trust-p4-typer-allow on
+    # REVIEW 2187). It rides ID1-PAIR's routes and Serve's own code (Paul,
+    # item 12): `GET /pair?kind=person` gives this side's root, and
+    # `POST /pair` with `"kind": "person"` carries the asker's. Kept beside
+    # `host_pair.cr` so that file stays under the shape limit.
+    #
+    # A person's pairing never sends or writes a link half. The asker
+    # proves it holds its key by signing `#person_statement`, which no link
+    # half, trust record or attribution can be mistaken for. Each side
+    # writes only its own trust record when that side presses Allow
+    # (question 13), so one side allowing alone leaves exactly what pasting
+    # a key would have.
+    class Host
+      PERSON_STATEMENT_TAG = "burl person pair v1"
+
+      # The asker picked a burl that is not showing a code to add a person:
+      # its Serve may be on for a pull, but its owner has not pressed Show
+      # a code. The asker names the burl in its own sentence (P3 mark 4).
+      REFUSED_NOT_SHOWING = "not-showing"
+      PERSON_NOT_SHOWING  = "this burl is not showing a code to add a person"
+
+      # `POST /pair/<id>`: a person request's asker answering it. Matched in
+      # `#handle`'s POST case beside `PAIR_ROUTE` (`#serve_pair_post`).
+      PAIR_ANSWER_PATH = %r{\A/pair/}
+
+      # Whether Show a code (P2) is open on this burl. While it is, the
+      # advert carries `pair=person` and the person routes answer.
+      @person_pairing = false
+
+      # What the asker signs to prove it holds `asker`'s key, for `home`.
+      def self.person_statement(asker : String, home : String) : Bytes
+        "#{PERSON_STATEMENT_TAG}\n#{asker}\n#{home}\n".to_slice
+      end
+
+      def person_pairing? : Bool
+        @person_pairing
+      end
+
+      # Show a code opens (true) or closes (false). The advert is announced
+      # again with or without `pair=person`, so a picker on the network
+      # marks this burl "code on" only while the code shows.
+      def person_pairing=(on : Bool) : Nil
+        return if on == @person_pairing
+        @person_pairing = on
+        return unless advert = @advert
+        @advert = advert.with_pairing(on)
+        return unless responder = @responder
+        @responder = nil
+        responder.close(goodbye: false)
+        advertise
+      end
+
+      # The person requests for the Show a code card, oldest first.
+      def person_requests : Array(PairRequests::Request)
+        @pair_requests.people
+      end
+
+      # P2's Allow: this side's trust record for the asker, at `level`,
+      # signed with `signer`'s key. `Identity::Trust.record!` refuses this
+      # machine's own key, an ended key and a linked one with the frames'
+      # sentences, and a locked key raises `SignRefused`; nothing is
+      # written then. Raises `ArgumentError` when the request is gone.
+      def allow_person!(id : String, signer : Identity::Signs, level : String) : Nil
+        request = @pair_requests.people.find { |r| r.id == id } ||
+                  raise ArgumentError.new("that request is gone: it expired, or was withdrawn")
+        return if request.status.accepted?
+        asker = request.root
+        Identity::Trust.record!(@database.db, signer, asker.fingerprint, level,
+          key: asker.public_key, name: asker.name)
+        @database.save
+        @pair_requests.person_allowed!(id)
+        log("person #{id[0, 8]} allowed at #{level}: #{asker.fingerprint}")
+      end
+
+      # P2's Reject: the asker's next poll reads `refused`. Nothing is written.
+      def reject_person!(id : String) : Nil
+        @pair_requests.refuse!(id)
+        log("person #{id[0, 8]} rejected")
+      end
+
+      # `GET /pair?kind=person` while Show a code is closed: 409 and
+      # `REFUSED_NOT_SHOWING`. True when that refusal was written.
+      private def person_refused?(context : HTTP::Server::Context) : Bool
+        return false unless context.request.query_params["kind"]? == "person"
+        return false if @person_pairing
+        context.response.headers[REFUSAL_HEADER] = REFUSED_NOT_SHOWING
+        refuse(context, 409, PERSON_NOT_SHOWING)
+        true
+      end
+
+      # Whether a `POST /pair` body asks to add a person.
+      private def person_body?(body : String) : Bool
+        JSON.parse(body)["kind"]?.try(&.as_s?) == "person"
+      rescue JSON::ParseException
+        false
+      end
+
+      # `POST /pair` with `{"kind": "person", "root": {...}, "proof"}`: the
+      # asker's root and its signature over `#person_statement`, already
+      # admitted by today's code. The request then waits on the card (P2).
+      # 202 with its id and poll secret, as a machine's request.
+      private def serve_person_request(context : HTTP::Server::Context, body : String, home : Identity::Root) : Nil
+        unless @person_pairing
+          context.response.headers[REFUSAL_HEADER] = REFUSED_NOT_SHOWING
+          return refuse(context, 409, PERSON_NOT_SHOWING)
+        end
+        root, proof = begin
+          parsed = JSON.parse(body)
+          key = Base64.decode(parsed["root"]["public_key"].as_s)
+          {Identity::Root.new(parsed["root"]["fingerprint"].as_s, key, parsed["root"]["name"].as_s, ""),
+           Base64.decode(parsed["proof"].as_s)}
+        rescue JSON::ParseException | KeyError | TypeCastError | Base64::Error
+          return refuse(context, 400, "a person's pair request is JSON: a root's fingerprint, public_key and name, and its proof")
+        end
+        unless root.public_key.size == 32 && Identity.fingerprint(root.public_key) == root.fingerprint
+          return refuse(context, 400, "that public key does not have that fingerprint")
+        end
+        return refuse(context, 400, "a machine cannot add itself as a person") if root.fingerprint == home.fingerprint
+        unless Identity.verify?(root.public_key, Host.person_statement(root.fingerprint, home.fingerprint), proof)
+          return refuse(context, 400, "that proof is not this key's signature for #{home.fingerprint}")
+        end
+        address = context.request.remote_address.try(&.to_s) || ""
+        held = @pair_requests.add(root, proof, address, kind: PairRequests::Kind::Person) ||
+               return refuse(context, 429, "too many pair requests are waiting; try again in a few minutes")
+        id, secret = held
+        log("202 #{PAIR_ROUTE} person from #{address}: #{root.fingerprint}")
+        context.response.status_code = 202
+        context.response.content_type = "application/json"
+        JSON.build(context.response) do |json|
+          json.object do
+            json.field "id", id
+            json.field "poll", secret
+          end
+        end
+      end
+
+      # A `POST` to `/pair` (a request: a machine's or a person's) or to
+      # `/pair/<id>` (a person request's asker answering it).
+      private def serve_pair_post(context : HTTP::Server::Context, path : String) : Nil
+        return serve_pair_request(context) if path == PAIR_ROUTE
+        serve_pair_answer(context, path[PAIR_PREFIX.size..])
+      end
+
+      # `POST /pair/<id>`, with the poll secret: the asker's own answer to
+      # its person request, `{"answer": "allowed"}` once it pressed Allow
+      # (P4), or `"withdrawn"` for Cancel, which takes the card away. 404
+      # for an unknown or expired id, a wrong secret or a machine request,
+      # which are not told apart; 401 for no secret at all, which says
+      # nothing about which requests exist.
+      private def serve_pair_answer(context : HTTP::Server::Context, id : String) : Nil
+        secret = context.request.headers[PAIR_POLL_HEADER]?
+        return refuse(context, 401, "an answer to a pair request needs its poll secret in #{PAIR_POLL_HEADER}") unless secret
+        request = @pair_requests.poll(id, secret)
+        return refuse(context, 404, "no such pair request; it may have expired") unless request && request.kind.person?
+        body = context.request.body.try { |io| io.gets(MAX_PAIR_BYTES + 1) } || ""
+        answer = begin
+          JSON.parse(body)["answer"].as_s
+        rescue JSON::ParseException | KeyError | TypeCastError
+          ""
+        end
+        unless answer == "allowed" || answer == "withdrawn"
+          return refuse(context, 400, "an answer is JSON: {\"answer\": \"allowed\"} or {\"answer\": \"withdrawn\"}")
+        end
+        return refuse(context, 404, "no such pair request; it may have expired") unless @pair_requests.asker_answer!(id, answer == "allowed")
+        log("person #{id[0, 8]} #{answer} by the asker")
+        context.response.status_code = 204
+      end
+    end
+  end
+end

@@ -7,6 +7,8 @@ require "./app_identity_link"
 require "./app_identity_revoke"
 require "./app_identity_people"
 require "./app_identity_people_draw"
+require "./app_person_pair"
+require "./app_person_pair_draw"
 
 module Burl
   module UI
@@ -518,6 +520,7 @@ module Burl
       end
 
       private def update_identity : Nil
+        update_person_pair!
         return if dispatch_keys(Keys::Chain::IdentityCommit) { |row| fire!(row); true }
         if key_input.mods.accel?
           update_text_field_accel
@@ -687,6 +690,10 @@ module Burl
           "identity-trust-level-verified" => -> { trust_pick_level!("verified") },
           "identity-trust-level-trusted"  => -> { trust_pick_level!("trusted") },
           "identity-trust-field"          => -> { trust_toggle_field! },
+          # PAIR-PERSON: P2's Close, P3's Pair, P4's Allow.
+          "identity-person-close" => -> { person_close! },
+          "identity-person-pair"  => -> { person_pair! },
+          "identity-person-allow" => -> { person_typer_allow! },
           # The picker's wheel, one row down, for a scenario that scrolls past
           # rows sorted first (burl-support2's L4).
           "identity-link-scroll" => -> { link_scroll_by!(1) },

@@ -1,0 +1,8 @@
+# Plan 411 PAIR-PERSON, frame trust-p2-show-code, before a request: the code (placeholder under the pinned clock) and what it also admits.
+mode Identity
+identity step machines
+identity pairing true
+identity person_stage show
+identity person_card ""
+region_count panel.identity.pair_code 1
+region_count panel.identity.pair_card 0

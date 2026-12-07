@@ -55,6 +55,13 @@ module Burl
           quiet = L::Row.new("notes on nixos", "nixos", "192.168.1.40", 7373_u16, L::Sources::Lan, fp("ab12"),
             last_answered: AT - 1.minute, misses: L::MISSES_BEFORE_QUIET)
           L::Snapshot.new(L::State::Listed, [MAC, quiet, C7E0], looked_at: AT - 2.seconds, taken_at: AT)
+        when "person"
+          # trust-p3-type-code: lenovo showing a code, two burls that are not.
+          L::Snapshot.new(L::State::Listed, [
+            L::Row.new("notes on lenovo", "lenovo", "192.168.1.40", 7373_u16, L::Sources::Lan, fp("Qm9u"), last_answered: AT, pairing: true),
+            L::Row.new("notes on nixos", "nixos", "192.168.1.57", 7373_u16, L::Sources::Lan, fp("ab12"), last_answered: AT),
+            L::Row.new("notes on jo-laptop", "jo-laptop", "192.168.1.62", 7373_u16, L::Sources::Lan, fp("c7E0"), last_answered: AT),
+          ], looked_at: looked, taken_at: AT)
         when "reasking"
           L::Snapshot.new(L::State::Listed, [MAC, AB12, C7E0], look_progress: 0.4, looked_at: AT - 15.seconds, taken_at: AT)
         end

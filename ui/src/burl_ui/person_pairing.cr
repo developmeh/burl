@@ -1,17 +1,16 @@
 module Burl
   module UI
-    # **Adding a person by pairing is off** until slice PAIR-PERSON builds
-    # it (plan 411, REVIEW 2187 frames trust-p2 to trust-p4). This constant
-    # is the whole of the switch, in `ShaderFeature::ENABLED`'s style: it
-    # is fixed when burl is built, so no environment variable can show a
-    # control whose screens do not exist yet.
+    # **Adding a person by pairing is on** since slice PAIR-PERSON built it
+    # (plan 411, REVIEW 2187 frames trust-p2 to trust-p4; the screens are
+    # `app_person_pair.cr`). This constant is the whole of the switch, in
+    # `ShaderFeature::ENABLED`'s style: it is fixed when burl is built, so
+    # no environment variable can show or hide a control.
     #
     # Off, "Add a person's key..." opens the paste dialog (trust-t2-add-key)
     # directly. On, the button reads "Add a person..." and offers Show a
     # code, Type their code and Paste a key... (trust-p1-add-person).
-    # PAIR-PERSON sets it to true in the same change that builds P2 to P4.
     module PersonPairing
-      ENABLED = false
+      ENABLED = true
 
       @@forced = false
 
