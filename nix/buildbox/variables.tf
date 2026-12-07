@@ -63,9 +63,13 @@ variable "vcpu_quota" {
   default = 8
 }
 
+# 200 for the store, plus 32 for the swapfile at half of the default
+# types' 64 GiB (buildbox-swap in configuration.nix.tftpl, BOXSWAP). A
+# larger type takes its swap from the store's share, down to nix's
+# max-free; the unit says when it caps.
 variable "root_volume_gb" {
   type    = number
-  default = 200
+  default = 232
 }
 
 # nix collects garbage while a build runs once free space falls under

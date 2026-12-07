@@ -270,10 +270,10 @@
               root = ../..;
               fileset = lib.fileset.unions [ ./. ../../flake.lock ];
             };
-            # Every package the kwike units' PATHs name, so each PATH resolves
-            # here as on the box. Not on PATH themselves: the spec runs the
-            # units under env -i with only the unit's PATH.
-            boxTools = with boxPkgs; [ nix git bash coreutils gawk procps findutils gnugrep gnused curl systemd ];
+            # Every package the kwike and swap units' PATHs name, so each PATH
+            # resolves here as on the box. Not on PATH themselves: the spec
+            # runs the units under env -i with only the unit's PATH.
+            boxTools = with boxPkgs; [ nix git bash coreutils gawk procps findutils gnugrep gnused curl systemd util-linux ];
           } ''
           export HOME=$TMPDIR
           bash ${./userdata-spec.sh} "$repo" \
