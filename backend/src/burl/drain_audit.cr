@@ -58,10 +58,7 @@ module Burl
 
     def self.run(db : Database) : Array(Finding)
       store = db.merkle
-      at_home = Set(String).new
-      db.db.query("SELECT stable_id FROM notes") do |rs|
-        rs.each { at_home << rs.read(String) }
-      end
+      at_home = Notes.all_stable_ids(db.db).to_set
 
       Drains.all(db.db).map do |drain|
         import_id, started_at, copy_id = drain.import_id, drain.started_at, drain.copy_id
@@ -141,8 +138,7 @@ module Burl
     # (`Merkle.unreadable_note_sentence`), for the note home stores as
     # `hash`; when no note is stored as it, what is known: its hash.
     private def self.unreadable_sentence(db : Database, hash : String) : String
-      row = db.db.query_one?("SELECT n.id, n.title FROM note_hashes nh JOIN notes n ON n.id = nh.note_id " \
-                             "WHERE nh.hash = ?", Merkle.bin(hash), as: {Int64, String})
+      row = Notes.stored_as(db.db, hash)
       unless row
         return "an object these trees name (#{hash[0, 12]}…) cannot be read, and no note in this " \
                "notebook is stored as it"

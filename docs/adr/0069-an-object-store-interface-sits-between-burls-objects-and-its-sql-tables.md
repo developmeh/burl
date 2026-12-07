@@ -235,6 +235,8 @@ The notes layer is the tables `notes`, `blocks`, `blocks_deferred`, `links` and 
 
 **(B) 64 lines are in modules beside `Notes`**, and they stay. Those modules are `annotations.cr` (10), `write_conflicts.cr` (10), `guidance.cr` (9, as owner of `guidance_blocks` and in its own reads of `notes`), `read_only.cr` (5), `note_log.cr` (4), `conflict_answers.cr` (4), `bell.cr` (4), `archive.cr` (4), `stats.cr` (3), `note_history.cr` (3), `tasks.cr`, `updates.cr` and `remark_news.cr` (2 each), and `stamps.cr` and `recipe/vocabulary.cr` (1 each). They are not callers of the interface. They sit beside `Notes` in the layer above it. Moving them is the "When `Notes` moves onto the interface" decision under *Out of scope*, and these counts are the input to that decision.
 
+Of (A), three lines stay. `Conflicts.pending` reads the conflict queue joined to the notes, lines and guidance lines each row names, in one statement. The queue belongs to `Conflicts`, so the join stays with it, as `Attribution.line_author`'s join stays with the identity kind. `spec/notes_checkout_by_verbs_spec.cr` holds those three lines as its only exception.
+
 
 ## Out of scope
 

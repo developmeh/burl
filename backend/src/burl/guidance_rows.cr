@@ -72,5 +72,20 @@ module Burl
     def self.clear_note!(conn : DB::Connection, id : Int64) : Nil
       conn.exec "DELETE FROM guidance_blocks WHERE note_id = :id", id
     end
+
+    # RECORDS-9c: what the guidance repair reads and writes.
+
+    # Deletes the guidance line with stable id `stable_id`.
+    def self.delete_line!(conn : DB::Connection, stable_id : String) : Nil
+      conn.exec "DELETE FROM guidance_blocks WHERE stable_id = ?", stable_id
+    end
+
+    # Every note carrying guidance, in id order: id, stable id, title.
+    def self.carriers(session : DB::Database | DB::Connection) : Array({Int64, String, String})
+      session.query_all(<<-SQL, as: {Int64, String, String})
+        SELECT id, stable_id, title FROM notes
+        WHERE id IN (SELECT note_id FROM guidance_blocks) ORDER BY id
+        SQL
+    end
   end
 end

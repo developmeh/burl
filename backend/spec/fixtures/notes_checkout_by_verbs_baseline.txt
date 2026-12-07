@@ -1,0 +1,34 @@
+# notes_checkout_by_verbs_spec.cr baseline (plan 2184 RECORDS-9c), recorded on 20a6cab49 before
+# the move, twice, identical: key, table (or answer), row count and digest.
+# The full-text index (notes_fts*) is left out: it is derived from notes and blocks, which are here.
+# A drained line author's 8-digit copy id is written out of attribution_writes: the canon cannot label it.
+revert	answer.titles	1 37cffcf25bd47cc9
+revert	home.blocks	4 4ff8259175dd5640
+revert	home.edge_copies	2 51c913ecb3c453c4
+revert	home.guidance_blocks	1 210631184b57463e
+revert	home.merkle_roots	14 66bdcee7435d370e
+revert	home.note_hashes	3 e54f5aed90fc3043
+revert	home.note_log	7 c8d86f78fcef8895
+revert	home.notebook_identity	1 dd11f44fda3467f4
+revert	home.notes	3 5d9c4492e8af6380
+revert	home.object_edges	45 9e23dce9b1db032f
+revert	home.objects	32 b9b6a174573b055f
+cell	answer.audit	1 e8717ed1913baed5
+cell	answer.body	1 d8991bd5d0e00544
+cell	answer.listed	1 a8689afd72fed5db
+cell	answer.scan	1 07afc81e1215ba4a
+cell	home.attribution_writes	1 a744a8b305250784
+cell	home.blocks	3 1f7df72d8b3475da
+cell	home.edge_copies	3 87b30b68f670254c
+cell	home.guidance_blocks	1 3ca954d543b256d1
+cell	home.imports	1 428927fc92d0d18e
+cell	home.line_attributions	1 4d64e4388f711b1c
+cell	home.merge_conflicts	1 d00fd0c7ed48314e
+cell	home.merkle_roots	8 baa9db78780b654f
+cell	home.note_hashes	1 5d8b8c08f74b272c
+cell	home.note_log	1 d35069d3b4fb12af
+cell	home.notebook_identity	1 e952df9aca5f865d
+cell	home.notes	1 18c6da3277858040
+cell	home.object_edges	14 5edd1ed43abeef24
+cell	home.objects	16 452837987130e370
+cell	home.published_copies	1 c0e58ab9d39de520

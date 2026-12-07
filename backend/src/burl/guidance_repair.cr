@@ -115,7 +115,7 @@ module Burl
           end
           merkle.pin!(pin)
           removed.rows.each do |(stable_id, _)|
-            conn.exec "DELETE FROM guidance_blocks WHERE stable_id = ?", stable_id
+            Guidance.delete_line!(conn, stable_id)
           end
           merkle.touch!(found.note_id)
           now = merkle.hash_of(found.note_id, conn).try { |note| merkle.note_object(note).guidance }
@@ -129,10 +129,7 @@ module Burl
     end
 
     private def self.each_carrier(db : Database, &)
-      db.db.query_all(<<-SQL, as: {Int64, String, String}).each { |row| yield *row }
-        SELECT id, stable_id, title FROM notes
-        WHERE id IN (SELECT note_id FROM guidance_blocks) ORDER BY id
-        SQL
+      Guidance.carriers(db.db).each { |row| yield *row }
     end
 
     record Drain, at : String, fork : String, theirs : String, pre : String

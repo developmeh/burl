@@ -187,9 +187,62 @@ module Burl
     def self.set_column!(conn : DB::Connection, id : Int64, column : String, value : DB::Any) : Nil
       conn.exec "UPDATE notes SET #{column} = :value WHERE id = :id", value, id
     end
+
+    # RECORDS-9c: what a checkout and the drain's helpers read and write.
+
+    # Every note's id and its title's stored bytes, read as a blob so a
+    # NUL in a title does not cut it short.
+    def self.each_raw_title(conn : DB::Connection, & : Int64, Bytes ->) : Nil
+      conn.query("SELECT id, CAST(title AS BLOB) FROM notes") { |rs| rs.each { yield rs.read(Int64), rs.read(Bytes) } }
+    end
+
+    # Sets note `id`'s title, as is.
+    def self.set_title!(conn : DB::Connection, id : Int64, title : String) : Nil
+      conn.exec "UPDATE notes SET title = :title WHERE id = :id", title, id
+    end
+
+    # Every note's id, stable id and stored hash (nil when not hashed yet).
+    def self.ids_and_hashes(conn : DB::Connection) : Array({Int64, String, String?})
+      conn.query_all(<<-SQL, as: {Int64, String, Bytes?}).map { |(id, sid, hash)| {id, sid, Merkle.hex?(hash)} }
+        SELECT n.id, n.stable_id, h.hash
+        FROM notes n LEFT JOIN note_hashes h ON h.note_id = n.id
+        SQL
+    end
+
+    # The id and title of the note stored as the object `hash`, or nil.
+    def self.stored_as(session : DB::Database | DB::Connection, hash : String) : {Int64, String}?
+      session.query_one?("SELECT n.id, n.title FROM note_hashes nh JOIN notes n ON n.id = nh.note_id " \
+                         "WHERE nh.hash = ?", Merkle.bin(hash), as: {Int64, String})
+    end
+
+    # Rewrites note `id`'s row to a tree's: where it sits and what it shows.
+    def self.update_from_tree!(conn : DB::Connection, id : Int64, parent_id : Int64?, sort_key : String,
+                               title : String, icon : String?, format : String, extension : String?,
+                               rich_spans : String?, archived : Bool, deleted : Bool) : Nil
+      conn.exec(<<-SQL, parent_id, sort_key, title, icon, format, extension, rich_spans, archived ? 1 : 0, deleted ? 1 : 0, id)
+        UPDATE notes
+        SET parent_id = :parent_id, sort_key = :sort_key, title = :title,
+            icon = :icon, format = :format, extension = :extension,
+            rich_spans = :rich_spans, archived = :archived, deleted = :deleted
+        WHERE id = :id
+        SQL
+    end
   end
 
   class Blocks
+    # The text of the line with stable id `stable_id`, or nil.
+    def self.text_of(session : DB::Database | DB::Connection, stable_id : String) : String?
+      session.query_one?("SELECT text FROM blocks WHERE stable_id = :sid", stable_id, as: String)
+    end
+
+    # The note with stable id `sid`'s lines in order: stable id and text.
+    def self.texts_of(session : DB::Database | DB::Connection, sid : String) : Array({String, String})
+      session.query_all(<<-SQL, sid, as: {String, String})
+          SELECT b.stable_id, b.text FROM blocks b JOIN notes n ON n.id = b.note_id
+          WHERE n.stable_id = :sid ORDER BY b.ordinal
+          SQL
+    end
+
     # One line as stored: ordinal, text, rich spans and stable id.
     alias RawLine = {String, String, String?, String}
 

@@ -6,13 +6,7 @@ module Burl
     # `#live_table_rows`, read on *q*: `#cell_line` reads inside
     # `#resolve!`'s window, on its connection.
     private def self.live_table_rows(q : DB::Database | DB::Connection, note_sid : String) : Hash(String, TableCells::Row)
-      lines = [] of {String, String}
-      q.query(<<-SQL, note_sid) do |rs|
-          SELECT b.stable_id, b.text FROM blocks b JOIN notes n ON n.id = b.note_id
-          WHERE n.stable_id = :sid ORDER BY b.ordinal
-          SQL
-        rs.each { lines << {rs.read(String), rs.read(String)} }
-      end
+      lines = Blocks.texts_of(q, note_sid)
       TableCells.rows(lines)
     end
 
@@ -107,7 +101,7 @@ module Burl
     # row is the person's to edit by hand.
     private def self.cell_line(db : Database, conn : DB::Connection, row : Pending, cell : Int32,
                                text : String) : String
-      live = conn.query_one?("SELECT text FROM blocks WHERE stable_id = :sid", row.block_stable_id, as: String)
+      live = Blocks.text_of(conn, row.block_stable_id)
       raise Error.new("conflict #{row.id} is about a table row this note no longer holds") unless live
       drain_row = drain_table_rows(db, row.import_id, row.note_stable_id).try(&.[row.block_stable_id]?)
       column = row.column || "cell #{cell + 1}"

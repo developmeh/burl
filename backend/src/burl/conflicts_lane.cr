@@ -86,7 +86,7 @@ module Burl
     # is a whole sentence ending in the way out.
     private def self.lane_move!(conn : DB::Connection, row : Pending) : Nil
       lane = row.lane.not_nil!
-      note_id = conn.query_one?("SELECT id FROM notes WHERE stable_id = :sid", row.note_stable_id, as: Int64) ||
+      note_id = Notes.id_by_stable_id(conn, row.note_stable_id) ||
                 raise Error.new("conflict #{row.id} is about a note that is no longer here")
       blocks = Blocks.new(conn)
       lines = blocks.of(note_id).map { |b| {b.stable_id, b.text} }

@@ -310,16 +310,13 @@ module Burl
     # fold should see the whole title the store held.
     private def self.fold_titles!(conn : DB::Connection, store : Merkle) : Nil
       folds = [] of {Int64, String}
-      conn.query("SELECT id, CAST(title AS BLOB) FROM notes") do |rs|
-        rs.each do
-          id = rs.read(Int64)
-          title = String.new(rs.read(Bytes))
-          folded = Notes.fold_title(title)
-          folds << {id, folded} unless folded == title
-        end
+      Notes.each_raw_title(conn) do |id, bytes|
+        title = String.new(bytes)
+        folded = Notes.fold_title(title)
+        folds << {id, folded} unless folded == title
       end
       folds.each do |id, folded|
-        conn.exec "UPDATE notes SET title = :title WHERE id = :id", folded, id
+        Notes.set_title!(conn, id, folded)
         store.touch!(id)
       end
     end
@@ -343,17 +340,9 @@ module Burl
 
       def initialize(@conn, @device)
         @store = Merkle.new(@conn)
-        @conn.query(<<-SQL) do |rs|
-          SELECT n.id, n.stable_id, h.hash
-          FROM notes n LEFT JOIN note_hashes h ON h.note_id = n.id
-          SQL
-          rs.each do
-            id = rs.read(Int64)
-            stable_id = rs.read(String)
-            hash = Merkle.hex?(rs.read(Bytes?))
-            @ids[stable_id] = id
-            @hashes[id] = hash if hash
-          end
+        Notes.ids_and_hashes(@conn).each do |(id, stable_id, hash)|
+          @ids[stable_id] = id
+          @hashes[id] = hash if hash
         end
       end
     end
@@ -381,7 +370,7 @@ module Burl
       # reach other extinct notes. Attachments and links follow their
       # rows out, per the header comment.
       pass.ids.each do |stable_id, id|
-        conn.exec "DELETE FROM notes WHERE id = :id", id unless pass.wanted.includes?(stable_id)
+        Notes.delete_row!(conn, id) unless pass.wanted.includes?(stable_id)
       end
 
       # Blocks, in two phases across all rewritten notes rather than
@@ -396,8 +385,8 @@ module Burl
       # a 3,591-line note in a diff pull (measured 2026-11-28 on a
       # `.backup` copy of burl.burl; `checkout_materialise_spec.cr`). The
       # window's rows go with the transaction if anything here raises.
-      pass.rewrite.each { |(id, _)| conn.exec "INSERT OR IGNORE INTO blocks_deferred (note_id) VALUES (:id)", id } # rule:deferblocks
-      pass.rewrite.each { |(id, _)| conn.exec "DELETE FROM blocks WHERE note_id = :id", id }
+      pass.rewrite.each { |(id, _)| Blocks.defer!(conn, id) } # rule:deferblocks
+      pass.rewrite.each { |(id, _)| Blocks.clear_note!(conn, id) }
       pass.rewrite.each do |(id, note)|
         previous = nil.as(String?)
         note.blocks.each do |block_hash|
@@ -406,16 +395,14 @@ module Burl
           # of any hash — only the order they sort into is — so a fresh,
           # evenly-spread sequence reproduces the note exactly, the same
           # argument `Migrate.seed_blocks` makes.
-          previous = SortKey.key_between(previous, nil, pass.device)
-          conn.exec(<<-SQL, id, previous, block.text, block.rich_spans, block.stable_id)
-            INSERT INTO blocks (note_id, ordinal, text, rich_spans, stable_id)
-            VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
-            SQL
+          ordinal = SortKey.key_between(previous, nil, pass.device)
+          previous = ordinal
+          Blocks.insert_raw!(conn, id, {ordinal, block.text, block.rich_spans, block.stable_id})
         end
       end
       blocks = Blocks.new(conn, merkle: pass.store)
       pass.rewrite.each do |(id, _)|
-        conn.exec "DELETE FROM blocks_deferred WHERE note_id = :id", id
+        Blocks.undefer!(conn, id)
         blocks.materialise!(conn, id)
       end
 
@@ -431,7 +418,7 @@ module Burl
       #
       # A note that left the tree needs nothing here: its row is gone by
       # now and `ON DELETE CASCADE` took its guidance with it.
-      pass.rewrite.each { |(id, _)| conn.exec "DELETE FROM guidance_blocks WHERE note_id = :id", id }
+      pass.rewrite.each { |(id, _)| Guidance.clear_note!(conn, id) }
       pass.rewrite.each do |(id, note)|
         guidance_hash = note.guidance
         next unless guidance_hash
@@ -441,11 +428,9 @@ module Burl
           # Fresh ordinals in stored order, for the blocks loop's reason
           # directly above: the values are outside every hash and only
           # the order they sort into is in one.
-          previous = SortKey.key_between(previous, nil, pass.device)
-          conn.exec(<<-SQL, id, previous, block.text, block.rich_spans, block.stable_id)
-            INSERT INTO guidance_blocks (note_id, ordinal, text, rich_spans, stable_id)
-            VALUES (:note_id, :ordinal, :text, :rich_spans, :stable_id)
-            SQL
+          ordinal = SortKey.key_between(previous, nil, pass.device)
+          previous = ordinal
+          Guidance.insert_raw!(conn, id, {ordinal, block.text, block.rich_spans, block.stable_id})
         end
       end
 
@@ -633,29 +618,19 @@ module Burl
       note = pass.store.note_object(hash)
       pass.wanted << note.stable_id
       id = pass.ids[note.stable_id]?
-      archived = note.archived ? 1 : 0
       # ADR-0066: a revert across a delete or a restore rebuilds the
       # target's `deleted` as it does `archived`.
-      deleted = note.deleted ? 1 : 0
       if id
         unless pass.hashes[id]? == hash
-          pass.conn.exec(<<-SQL, parent_id, note.sort_key, note.title, note.icon, note.format, note.extension, note.rich_spans, archived, deleted, id)
-            UPDATE notes
-            SET parent_id = :parent_id, sort_key = :sort_key, title = :title,
-                icon = :icon, format = :format, extension = :extension,
-                rich_spans = :rich_spans, archived = :archived, deleted = :deleted
-            WHERE id = :id
-            SQL
+          Notes.update_from_tree!(pass.conn, id, parent_id, note.sort_key, note.title, note.icon, note.format,
+            note.extension, note.rich_spans, note.archived, note.deleted)
           pass.rewrite << {id, note}
         end
       else
         # Body starts empty and is materialised by the block triggers as
         # the blocks land — the same path every ordinary writer takes.
-        pass.conn.exec(<<-SQL, parent_id, note.sort_key, note.title, note.icon, note.format, note.extension, note.rich_spans, archived, deleted, note.stable_id)
-          INSERT INTO notes (parent_id, sort_key, title, body, icon, format, extension, rich_spans, archived, deleted, stable_id)
-          VALUES (:parent_id, :sort_key, :title, '', :icon, :format, :extension, :rich_spans, :archived, :deleted, :stable_id)
-          SQL
-        id = pass.conn.scalar("SELECT last_insert_rowid()").as(Int64)
+        id = Notes.insert_drained!(pass.conn, parent_id, note.sort_key, note.title, note.icon, note.format,
+          note.extension, note.rich_spans, note.stable_id, note.archived, note.deleted)
         pass.ids[note.stable_id] = id
         pass.rewrite << {id, note}
       end

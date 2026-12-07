@@ -45,7 +45,7 @@ module Burl
                (row.held_side == "mine" ? row.mine_text : row.theirs_text).not_nil!
              end
       return if text.nil? || text.empty?
-      live = conn.query_one?("SELECT text FROM blocks WHERE stable_id = :sid", row.block_stable_id, as: String)
+      live = Blocks.text_of(conn, row.block_stable_id)
       raise Error.new("conflict #{row.id} is about a table row this note no longer holds") unless live
       picks = (0...BurlMd::TableSource.cell_count(live)).map { |i| i.as(Int32 | String) } << text
       line = BurlMd::TableSource.layout(live, picks)
