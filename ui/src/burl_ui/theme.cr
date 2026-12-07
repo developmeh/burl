@@ -554,15 +554,17 @@ module Burl
       # in `palette.cr` and not here and the spec fails; change both and
       # you moved it on purpose, and the goldens will say so next.
       #
-      # **The five `nil`s are the half worth having.** `base01`,
+      # **The five `nil`s are the slots no `Palette` role reads.** `base01`,
       # `base02`, `base04`, `base06` and `base07` are slots a base16
-      # scheme is obliged to carry and that burl draws no glyph with
-      # (see "The ramp burl never had" below). #166's editor says so on
-      # the swatch rather than letting somebody spend ten minutes tuning
-      # a colour that cannot appear on screen -- and `base02` is the one
-      # worth knowing about, because burl *does* have a selection band
-      # and it is `App::HIGHLIGHT`, a fixed colour no scheme reaches.
-      # That, like the rest of the chrome, is #171's.
+      # scheme is obliged to carry and that burl draws no page text with
+      # (see "The ramp burl never had" below). Three of them are read by
+      # the chrome since #250 (`chrome.cr`), and `CHROME_SLOTS` below
+      # names those; `base02` and `base06` are read by nothing, and the
+      # editor says so on the swatch rather than letting somebody spend
+      # ten minutes tuning a color that cannot appear on screen. `base02`
+      # is the one worth knowing about, because burl *does* have a
+      # selection band and it is `App::HIGHLIGHT`, a fixed color no
+      # scheme reaches (plan 1857, theme item 5d).
       #
       # All five `nil`s are base16's. `burl00` has a role by
       # construction -- burl would not have added a slot it draws
@@ -571,11 +573,6 @@ module Burl
       # become untrue quietly if a later burl slot were speculative.
       # #173's rule against that is the one above it: one slot, because
       # each is a sentence burl says on a scheme author's behalf.
-      # **Stale for three slots since #250, knowingly.** The chrome now reads
-      # base01, base04 and base07 (`chrome.cr`), so the `nil`s below for
-      # them are false and the editor calls them unused. Fixing it moves
-      # every theme-editor golden, so it waits for a frame: Open, "#250
-      # theme editor calls base01/04/07 unused".
       SLOT_ROLES = [
         "background",   # base00
         nil,            # base01
@@ -595,6 +592,35 @@ module Burl
         "marker",       # base0F
         "qualifier",    # burl00 -- not base16's; see the getter (#173)
       ] of String?
+
+      # A slot the chrome reads: the words the theme editor captions it
+      # with, whether it is a fill (something text sits on) or an ink,
+      # and the `Chrome` roles that read it.
+      record ChromeSlot, words : String, fill : Bool, roles : Array(String)
+
+      # The base16 slots `SLOT_ROLES` leaves `nil` that the chrome reads
+      # (`chrome.cr`, #250), by slot index. Paul ruled the words and the
+      # measure on 2026-11-26 (plan 1857, "Decoration review, item 5a",
+      # A): each slot names what it draws, and a fill is measured by the
+      # body text on it, not against the page. Measured against the page,
+      # base01, burl's own rule color at 1.5:1, would read "unreadable".
+      #
+      # A separate table rather than three more `SLOT_ROLES` entries,
+      # because `SLOT_ROLES` is the reverse of `palette.cr`'s mapping and
+      # `theme_spec.cr`'s `MAPPING` checks it entry by entry; these are
+      # `chrome.cr`'s, and `chrome_slots_spec.cr` checks them against
+      # what each `Chrome` role actually draws with.
+      CHROME_SLOTS = {
+        1 => ChromeSlot.new("rules, fills", true, %w[rule control faint selection_dim]),
+        4 => ChromeSlot.new("hints, outlines", false, %w[hint border_quiet thumb]),
+        7 => ChromeSlot.new("chrome ink", false, %w[ink]),
+      }
+
+      # The words the theme editor captions slot `index` with, or `nil`
+      # for a slot burl draws nothing with (base02 and base06).
+      def self.slot_words(index : Int32) : String?
+        SLOT_ROLES[index] || CHROME_SLOTS[index]?.try(&.words)
+      end
 
       # The two lines #166's editor draws through a contrast ratio, and
       # they come from two different places on purpose.
@@ -808,10 +834,23 @@ module Burl
       # it being a slot: a `@context` a reader cannot see fails
       # `#illegible_slots` rather than needing a second check that
       # somebody has to remember to write.
+      #
+      # A chrome fill (`CHROME_SLOTS`, base01) answers with the body text
+      # on it instead: a button or a chip's fill is never drawn as text
+      # on the page, so its contrast with the page says nothing about
+      # whether it can be read, and the text on it does.
       def slot_contrast(index : Int32) : Float64?
-        return nil unless SLOT_ROLES[index]
         return nil if index == 0
+        if chrome = CHROME_SLOTS[index]?
+          return chrome.fill ? @base05.contrast(slot(index)) : slot(index).contrast(@base00)
+        end
+        return nil unless SLOT_ROLES[index]
         slot(index).contrast(@base00)
+      end
+
+      # Whether slot `index` is a fill, measured by the text on it.
+      def self.fill_slot?(index : Int32) : Bool
+        CHROME_SLOTS[index]?.try(&.fill) || false
       end
 
       # Every slot whose ink would be invisible on this scheme's page.
@@ -916,13 +955,13 @@ module Burl
         licence: "the same licence as burl itself",
         licence_source: "this repository",
         base00: RGB.new(245, 245, 245), # RAYWHITE   -- the page, unchanged since burl had one
-        base01: RGB.new(200, 200, 200), # LIGHTGRAY  -- ramp filler; nothing reads it
+        base01: RGB.new(200, 200, 200), # LIGHTGRAY  -- the chrome's rules and fills (#250)
         base02: RGB.new(102, 191, 255), # SKYBLUE    -- real: `App::HIGHLIGHT`, the selection band
         base03: RGB.new(130, 130, 130), # GRAY       -- a comment inside a fence
-        base04: RGB.new(130, 130, 130), # GRAY again -- ramp filler; repeats base03 rather than inventing a grey
+        base04: RGB.new(130, 130, 130), # GRAY again -- the chrome's hints and outlines (#250); repeats base03 rather than inventing a grey
         base05: RGB.new(80, 80, 80),    # DARKGRAY   -- body prose
         base06: RGB.new(0, 0, 0),       # BLACK      -- ramp filler; repeats base07
-        base07: RGB.new(0, 0, 0),       # BLACK      -- ramp filler; the dark end
+        base07: RGB.new(0, 0, 0),       # BLACK      -- the chrome's ink (#250); the dark end
         base08: RGB.new(0, 121, 241),   # BLUE       -- a link
         base09: RGB.new(190, 33, 55),   # MAROON     -- a string literal; equal to base0A by coincidence
         base0A: RGB.new(190, 33, 55),   # MAROON     -- `**strong**`; equal to base09 by coincidence

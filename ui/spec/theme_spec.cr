@@ -353,15 +353,26 @@ describe Burl::UI::Theme do
       Theme::SLOT_ROLES[index.not_nil!].should eq(role.to_s)
     end
 
-    # A dozen roles, so a dozen named slots and five that nothing reads.
+    # A dozen roles, so a dozen named slots and five that no page role reads.
     Theme::SLOT_ROLES.compact.size.should eq(MAPPING.size)
     Theme::SLOT_ROLES.compact.uniq.size.should eq(MAPPING.size)
-    unused = (0...Theme::SLOT_COUNT).reject { |i| Theme::SLOT_ROLES[i] }.map { |i| Theme::SLOT_NAMES[i] }
-    # All five are base16's. A burl slot with no role would be a colour
+    no_page_role = (0...Theme::SLOT_COUNT).reject { |i| Theme::SLOT_ROLES[i] }.map { |i| Theme::SLOT_NAMES[i] }
+    # All five are base16's. A burl slot with no role would be a color
     # burl asked a scheme author for and then drew nothing with, which
     # is the one thing an extension format must not do.
-    unused.should eq(%w[base01 base02 base04 base06 base07])
+    no_page_role.should eq(%w[base01 base02 base04 base06 base07])
     Theme::SLOT_ROLES.last.should eq("qualifier")
+
+    # Three of those five are the chrome's (#250), named in
+    # `CHROME_SLOTS` as Paul ruled them (plan 1857, theme item 5a, A),
+    # and never a slot a page role already has. Only base02 and base06
+    # are captioned unused.
+    Theme::CHROME_SLOTS.keys.each { |i| Theme::SLOT_ROLES[i].should be_nil }
+    Theme.slot_words(1).should eq("rules, fills")
+    Theme.slot_words(4).should eq("hints, outlines")
+    Theme.slot_words(7).should eq("chrome ink")
+    unused = (0...Theme::SLOT_COUNT).reject { |i| Theme.slot_words(i) }.map { |i| Theme::SLOT_NAMES[i] }
+    unused.should eq(%w[base02 base06])
   end
 
   # #166 edits a scheme by replacing one slot at a time, and `Theme` is
@@ -442,17 +453,30 @@ describe Burl::UI::Theme do
   end
 
   # The contrast reading #166's editor puts under the swatch grid.
-  # `nil` for the five slots nothing draws and for `base00` itself,
+  # `nil` for the two slots nothing draws and for `base00` itself,
   # because a contrast reading against the page for the page is a number
   # about nothing.
   it "reports a slot's contrast against the page, and nothing for a slot nothing draws" do
     t = Theme::BURL
     t.slot_contrast(0).should be_nil # base00 is the page
-    t.slot_contrast(1).should be_nil # nothing reads base01
-    t.slot_contrast(2).should be_nil
-    t.slot_contrast(4).should be_nil
+    t.slot_contrast(2).should be_nil # nothing reads base02
     t.slot_contrast(6).should be_nil
-    t.slot_contrast(7).should be_nil
+
+    # The chrome's inks answer against the page, as the editor's frames
+    # for item 5a read them: base04 #828282 on RAYWHITE 3.5:1, base07
+    # BLACK 19.3:1.
+    t.slot_contrast(4).not_nil!.should be_close(3.5, 0.1)
+    t.slot_contrast(7).not_nil!.should be_close(19.3, 0.1)
+
+    # base01 is a fill, so it answers with the body text on it: DARKGRAY
+    # #505050 on LIGHTGRAY #c8c8c8, 4.8:1 (luminances 0.0802 and 0.5776;
+    # 0.6276 / 0.1302 = 4.82), not its 1.5:1 against the page, which
+    # would call burl's own rule color unreadable.
+    t.slot_contrast(1).not_nil!.should be_close(4.8, 0.1)
+    t.slot_contrast(1).should eq(t.base05.contrast(t.base01))
+    Theme.fill_slot?(1).should be_true
+    Theme.fill_slot?(4).should be_false
+    Theme.fill_slot?(5).should be_false
 
     # Navy #1d4e89 on RAYWHITE, which is burl's heading on burl's page
     # since 2026-09-24 (it was BLACK, 19.3:1) -- 7.7:1, well above the
@@ -501,7 +525,15 @@ describe Burl::UI::Theme do
     # And it is not vacuous: a scheme whose body text is nearly its own
     # page really is reported.
     broken = Theme::BURL.with_slot(5, Theme::RGB.new(244, 244, 244))
-    broken.illegible_slots.should eq([5])
+    # base01 goes with it: a fill is measured by the body text on it
+    # (`Theme::CHROME_SLOTS`, plan 1857 theme item 5a), and body text
+    # this pale cannot be read on a button either.
+    broken.illegible_slots.should eq([1, 5])
+
+    # And a fill is caught on its own: a button fill the color of body
+    # text leaves its label unreadable, though it stands out on the page.
+    dark_fill = Theme::BURL.with_slot(1, Theme::RGB.new(80, 80, 80))
+    dark_fill.illegible_slots.should eq([1])
 
     # ...including the seventeenth, which is the assertion #173 owes.
     # The ticket's constraint was that a todo.txt ink illegible under
