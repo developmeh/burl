@@ -1,0 +1,8 @@
+@startuml
+component A {
+component B {
+[x]
+}
+}
+[y]
+@enduml

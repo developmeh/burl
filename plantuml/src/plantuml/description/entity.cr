@@ -79,9 +79,20 @@ module PlantUML::Description
       @lines.count(&.stereotype)
     end
 
-    def initialize(@entity, @lines, @m : Render::TextMeasure, @sections = [] of Section)
-      @block = (@lines.map { |l| l.width + 2 * l.room } + @sections.map { |s| section_width(s) }).max
-      left, right, top, bottom = MARGINS[@entity.shape]
+    # The margins this image's text block takes: its shape's, or 10 all
+    # round for a component under `componentStyle rectangle` (12 S36).
+    def margins : {Float64, Float64, Float64, Float64}
+      @rect ? {10.0, 10.0, 10.0, 10.0} : MARGINS[@entity.shape]
+    end
+
+    # Whether a component is drawn as its box alone (12 S36).
+    def rect? : Bool
+      @rect
+    end
+
+    def initialize(@entity, @lines, @m : Render::TextMeasure, @sections = [] of Section, @rect : Bool = false)
+      @block = (@lines.map { |l| l.width + 2 * l.room } + @sections.map { |s| section_width(s) }).max? || 0.0
+      left, right, top, bottom = margins
       @width = @block + left + right
       @height = @lines.sum { |l| line_height(l) } + @sections.sum { |s| section_height(s) } + top + bottom
       if @entity.shape == "person"
@@ -116,7 +127,9 @@ module PlantUML::Description
       sections = [] of Section
       # `\l` and `\r` (C4's `Node_L`, `Node_R`) break a line as `\n` does, and
       # an element's lines stay centered (12 S26; b11, b13).
-      split_lines(e.label).each do |l|
+      # A component whose brackets hold nothing has no line (12 S35).
+      labels = e.shape == "component" && e.label.empty? ? [] of String : split_lines(e.label)
+      labels.each do |l|
         if title = separator_title(l, e.line_number)
           unless e.shape.in?("rectangle", "person")
             # A database draws the title on a box of its own, and a queue
@@ -152,7 +165,7 @@ module PlantUML::Description
           wrap(pieces, style.wrap_width, e.line_number, m, PLACE).each { |ps| lines << line(ps, m) }
         end
       end
-      new(e, head_lines, m, sections)
+      new(e, head_lines, m, sections, e.shape == "component" && style.component_rect?)
     end
 
     # A label cut into lines as 1.2026.10's `Display.getWithNewlines` cuts
@@ -368,7 +381,7 @@ module PlantUML::Description
           {l, Render::Creole.runs(l.pieces, cx - l.width / 2, baseline, below, @m)}
         end
       end
-      left, _, top, _ = MARGINS[@entity.shape]
+      left, _, top, _ = margins
       cx = x + left + @block / 2
       baseline, below = y + @head + top, 0.0
       @lines.map do |l|
@@ -395,7 +408,7 @@ module PlantUML::Description
       acc = [] of Render::TextRun | Rule
       line_runs(x, y).each { |(_, ts)| acc.concat(ts) }
       return acc if @sections.empty?
-      left, _, top, _ = MARGINS[@entity.shape]
+      left, _, top, _ = margins
       cx = x + left + @block / 2
       at = y + @head + top + @lines.sum { |l| line_height(l) }
       @sections.each do |s|

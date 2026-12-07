@@ -910,6 +910,39 @@ diagram left with one element after a `remove` is still laid out by dot
 name, unmeasured in P1b: a filter on a link, a `hide` or `remove` of a
 stereotype (`<<s>>`), and every other `hide`/`show` form
 (`hide stereotype` keeps its C4 meaning).
+
+**S35. A component with a body is a composite** (G6 with `{`; plan 2290
+P1c, measured 2026-12-06 on 1.2026.10 on component-diagram-21 and -22
+and probes r1-r5, with the jar's `.dot` through the shim).
+`component A { ... }` opens a composite, and the components declared
+before its `}` are its members, nested to any depth. A composite with at
+least one member is a dot cluster, written as C4's boundaries are
+(`cluster<N>p0`, `cluster<N>`, `cluster<N>p1`), with a fixed-size title
+table as its label. It is drawn as a frame on dot's cluster box, stroked
+#181818 at 1 and unfilled, with corners of 2.5. Under the default
+`componentStyle uml2` the frame carries the component icon in the same
+stroke, unfilled (its 15 x 10 rect at the right - 20 and top + 5, and
+the two 4 x 2 tabs at the right - 22, top + 7 and + 11), and the
+composite's name is bold 14, centred on the frame, its baseline 27.966
+below the frame's top. A name wider than the frame overhangs it, still
+centred (r4: `LongTitle`, 64.963 wide, in a frame 80 wide). A composite
+with no member (`component "A.1" {` then `}`) is not a cluster: it is a
+plain component, laid out and drawn as one. A component written
+`component X [` with lines and then `]` takes those lines as its label
+(-21's `A.5`), and one whose brackets hold nothing is a box of the
+margins alone, 40 x 30, with no text (-21's `A.6`).
+
+**S36. `componentStyle rectangle` and `BackgroundColor transparent`**
+(P1c, -22, r2). Under `skinparam componentStyle rectangle` a component
+is its box alone, with no icon and margins of 10 on every side (the text
+10 in and 10 + its ascent down; the box 20 wider and 20 taller than the
+text, 20 x 20 when empty). A composite's frame has no icon, and its name's
+baseline is 16.966 below the frame's top. `componentStyle uml2` is the
+default and changes nothing. `skinparam BackgroundColor transparent`
+writes no background on the page. Every other skinparam stays refused
+by name in a component diagram (`componentStyle uml1` draws another
+shape, unmeasured), as do -19's interfaces (`() "Data Access" as DA`)
+and stereotypes, which are P1c2's.
 ## Oracle transcripts
 
 Each source below is in `spec/fixtures/description/` with the `.dot`

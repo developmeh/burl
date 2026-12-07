@@ -1,0 +1,6 @@
+@startuml
+component LongTitle {
+[x]
+}
+[y]
+@enduml

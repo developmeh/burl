@@ -307,6 +307,8 @@ module PlantUML::Description
       sprites = Render::Sprite.declared(g.diagram)
       images = g.entities.map { |e| EntityImage.of(e, style, sprites, m, g.hide_stereotype?) }
       titles = g.groups.map do |grp|
+        # A composite's title is its name, bold, with no stereotype (12 S35).
+        next GroupTitle.new(grp, style, GroupTitle::SIZE, m, true) if grp.composite?
         gp = style.boundary(grp.stereotypes)
         GroupTitle.new(grp, style, gp.size, m, g.hide_stereotype?, gp.plain)
       end
@@ -383,7 +385,9 @@ module PlantUML::Description
       end
       groups = [nil.as(String?)] + g.groups.map(&.alias.as(String?))
       groups.each do |grp|
-        free = g.entities.select { |e| e.group == grp && !linked.includes?(e.alias) }.map { |e| ids[e.alias] }.sort!
+        # A composite flattened to a component (12 S35) is a group to the
+        # jar, and not in its grid (-21's `A.1`).
+        free = g.entities.select { |e| e.group == grp && !e.flattened && !linked.includes?(e.alias) }.map { |e| ids[e.alias] }.sort!
         next if free.size < 3
         rows = free.each_slice(Math.sqrt(free.size).ceil.to_i).to_a
         rows.each_with_index do |row, r|
@@ -468,7 +472,9 @@ module PlantUML::Description
       paths = links.map { |e| placed.paths[e.id].map { |p| flip.call(p) } }
       ends = g.links.map_with_index { |l, j| heads(l, edges[j]) }
       label_at = links.map { |e| e.label_w ? flip.call(placed.labels[e.id]) : {0.0, 0.0} }
-      boxes = extent(pl, placed, flip, frames, paths, ends, label_at, m, g.links.map(&.plain))
+      # A uml2 composite's title sits 11 lower, under its icon (12 S35).
+      dys = g.groups.map { |grp| grp.composite? && !pl.style.component_rect? ? COMPOSITE_ICON_DROP : 0.0 }
+      boxes = extent(pl, placed, flip, frames, paths, ends, label_at, m, g.links.map(&.plain), dys)
       dx = CORNER - boxes.min_of(&.[0])
       dy = CORNER - boxes.min_of(&.[1])
       # Svek's own size, unrounded (`SvekResult.calculateDimension`): the
@@ -489,7 +495,7 @@ module PlantUML::Description
       draw_entities(items, g, pl, placed, flip, move)
       draw_links(items, g, pl, paths, ends, label_at, move)
       wr.legend.try { |ld| Render::Draw.legend(items, ld, paints) unless ld.top? }
-      Render::DL::Document.new(wr.width, wr.height, items, kind: "DESCRIPTION")
+      Render::DL::Document.new(wr.width, wr.height, items, kind: "DESCRIPTION", background: pl.style.transparent? ? nil : "#FFFFFF")
     end
 
     # The drawing's extent, as `LimitFinder` takes it (12 S9): a rect from
@@ -500,7 +506,7 @@ module PlantUML::Description
     private def self.extent(pl : Plan, placed : Dot::Placement, flip : Proc(Point, Point),
                             frames : Array({Float64, Float64, Float64, Float64}), paths : Array(Array(Point)),
                             ends : Array({Bool, Bool}), label_at : Array(Point), m : Render::TextMeasure,
-                            plains : Array(Bool) = [] of Bool) : Array({Float64, Float64, Float64, Float64})
+                            plains : Array(Bool) = [] of Bool, dys : Array(Float64) = [] of Float64) : Array({Float64, Float64, Float64, Float64})
       boxes = [] of {Float64, Float64, Float64, Float64}
       pl.nodes.each_with_index do |n, i|
         x, y = flip.call(placed.nodes[n.id])
@@ -522,7 +528,7 @@ module PlantUML::Description
         # A boundary's title counts as a link's label does: with its
         # stereotypes hidden it starts 2 below the frame and reaches 0.188
         # above its extent (c4-hide-stereo-boundary-top).
-        pl.titles[k].runs(x, y, w).each do |t|
+        pl.titles[k].runs(x, y + (dys[k]? || 0.0), w).each do |t|
           boxes << {t.x, t.y - m.line_height(t.size) + 1.5, t.x + t.width + 1, t.y + 1.5}
         end
       end

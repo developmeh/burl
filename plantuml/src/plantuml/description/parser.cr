@@ -10,7 +10,7 @@ module PlantUML::Description
   # `tags` are the stereotypes C4's `$tags` writes ahead of the kind,
   # `<<t1>><<t2>><<container>>`, in source order (12 S19).
   record Entity, alias : String, label : String, stereotype : String, line_number : Int32, group : String? = nil,
-    shape : String = "rectangle", tags : Array(String) = [] of String do
+    shape : String = "rectangle", tags : Array(String) = [] of String, flattened : Bool = false do
     # Every stereotype, tags first, in the order they are drawn. A lookup
     # takes the key written last over all of them (`Style#first`).
     def stereotypes : Array(String)
@@ -21,7 +21,15 @@ module PlantUML::Description
   # A boundary, as `rectangle "<label>" <<kind>><<boundary>> as <alias> {`
   # opens it and `}` closes it (12 G5): a dot cluster. `parent` is the
   # boundary it is nested in, or nil.
-  record Group, alias : String, label : String, stereotypes : Array(String), parent : String?, line_number : Int32
+  record Group, alias : String, label : String, stereotypes : Array(String), parent : String?, line_number : Int32 do
+    # A plain component with a body (12 S35), not a C4 boundary.
+    def composite? : Bool
+      stereotypes == COMPOSITE
+    end
+  end
+
+  # A composite component's mark among a group's stereotypes (12 S35).
+  COMPOSITE = ["component {"]
 
   # A relation, as `<from> -->> <to> : <label>` writes it (12 G3).
   # A plain component diagram's link (12 G6, S33) is `plain`: its `>` head
@@ -66,7 +74,7 @@ module PlantUML::Description
     # A plain component diagram (12 G6, plan 2290): every element a plain
     # component. It is drawn with the jar's defaults, not C4's skinparams.
     def plain? : Bool
-      !@entities.empty? && @entities.all?(&.shape.==("component"))
+      !@entities.empty? && @entities.all?(&.shape.==("component")) && @groups.all?(&.composite?)
     end
   end
 
@@ -128,7 +136,12 @@ module PlantUML::Description
     # `component [L] as a`, or the shorthand `[L]` and `[L] as a`. A
     # `[L]` with no alias is named by its label.
     # Its `$tags` follow (12 G7).
-    COMPONENT = /\Acomponent#{WS}+(?:"([^"]*)"|\[([^\]]*)\]|([\p{L}\p{N}_]+))(?:#{WS}+as#{WS}+([\p{L}\p{N}_]+))?((?:#{WS}+\$[\p{L}\p{N}_]+)*)\z/i
+    COMPONENT = /\Acomponent#{WS}+(?:"([^"]*)"|\[([^\]]*)\]|([\p{L}\p{N}_.]+))(?:#{WS}+as#{WS}+([\p{L}\p{N}_]+))?((?:#{WS}+\$[\p{L}\p{N}_]+)*)\z/i
+    # A composite component's opening line, `component A {` (12 S35).
+    COMPOSITE_OPEN = /\Acomponent#{WS}+(?:"([^"]*)"|([\p{L}\p{N}_.]+))#{WS}*\{\z/i
+    # A component whose label is the lines up to a `]` (12 S35):
+    # `component A.5 [` then `A.5]`.
+    BODY_OPEN = /\Acomponent#{WS}+(?:"([^"]*)"|([\p{L}\p{N}_.]+))#{WS}+\[(.*)\z/i
     # `remove`, `hide` and `restore` (12 G7, S34): a `$tag`, a name, `*`
     # or `@unlinked`. `hide stereotype` is read before this, as C4's.
     FILTER = /\A(remove|hide|restore)#{WS}+(\$[\p{L}\p{N}_]+|\*|@unlinked|[\p{L}\p{N}_]+)\z/i
@@ -137,7 +150,7 @@ module PlantUML::Description
     COMPONENT_LINE = /\Acomponent#{WS}/i
     SHORTHAND      = /\A\[([^\]\[*][^\]\[]*)\](?:#{WS}+as#{WS}+([\p{L}\p{N}_]+))?\z/
     # A plain link (12 G6, S33): an end is an alias or a `[L]`.
-    PLAIN_END  = %q((\[[^\]\[*][^\]\[]*\]|[\p{L}\p{N}_]+))
+    PLAIN_END  = %q((\[[^\]\[*][^\]\[]*\]|[\p{L}\p{N}_.]+))
     PLAIN_LINK = /\A#{PLAIN_END}#{WS}*(-|--|->|-->|<--|\.\.>)#{WS}*#{PLAIN_END}(?:#{WS}*:#{WS}*(.*))?\z/
     # A line shaped like a plain link whose arrow G6 does not draw (`--o`,
     # `-[#red]->`): named by its arrow.
@@ -156,6 +169,7 @@ module PlantUML::Description
 
     def graph : Graph
       d = parse
+      flatten_empty_composites
       written = @entities.size
       if (f = @filters.first?) && @entities.any? { |e| e.shape != "component" }
         # Unmeasured beside C4's elements.
@@ -234,16 +248,8 @@ module PlantUML::Description
         boundary(m, raw, number)
       when text == "}"
         close(raw, number)
-      when m = COMPONENT.match(text)
-        component(m[1]? || m[2]? || m[3], m[4]?, raw, number, m[5].scan(/\$([\p{L}\p{N}_]+)/).map(&.[1]))
-      when m = SHORTHAND.match(text)
-        component(m[1], m[2]?, raw, number)
-      when (m = PLAIN_LINK.match(text)) && plain_ends?(m[1], m[3])
-        plain_link(m, raw, number)
-      when (m = PLAIN_LINKISH.match(text)) && plain_ends?(m[1], m[3])
-        gap(number, raw, "a link written #{m[2]}")
-      when COMPONENT_LINE.matches?(text)
-        gap(number, raw, "a component with a stereotype, a colour or a body")
+      when after = plain_line(text, raw, number, lines, index)
+        return after
       when m = ENTITY.match(text)
         entity(m, raw, number)
       when m = LINK.match(text)
@@ -266,6 +272,33 @@ module PlantUML::Description
         @left_to_right = text.downcase.starts_with?("left")
       else
         gap(number, raw, text.split(/#{WS}+/).first)
+      end
+      index
+    end
+
+    # A plain component diagram's line (12 G6, G7, S35): read, and the
+    # index to go on from; nil when the line is none of its forms.
+    private def plain_line(text, raw, number, lines, index) : Int32?
+      case
+      when m = COMPOSITE_OPEN.match(text)
+        name = m[1]? || m[2]
+        return index.tap { gap(number, raw, "a second component #{name}") } if taken?(name)
+        @groups << Group.new(name, name, COMPOSITE, @open.last?, number)
+        @open << name
+      when m = BODY_OPEN.match(text)
+        return body(m[1]? || m[2], m[3], raw, number, lines, index)
+      when m = COMPONENT.match(text)
+        component(m[1]? || m[2]? || m[3], m[4]?, raw, number, m[5].scan(/\$([\p{L}\p{N}_]+)/).map(&.[1]))
+      when m = SHORTHAND.match(text)
+        component(m[1], m[2]?, raw, number)
+      when (m = PLAIN_LINK.match(text)) && plain_ends?(m[1], m[3])
+        plain_link(m, raw, number)
+      when (m = PLAIN_LINKISH.match(text)) && plain_ends?(m[1], m[3])
+        gap(number, raw, "a link written #{m[2]}")
+      when COMPONENT_LINE.matches?(text)
+        gap(number, raw, "a component with a stereotype, a colour or a body")
+      else
+        return nil
       end
       index
     end
@@ -356,8 +389,39 @@ module PlantUML::Description
 
     private def close(raw, number)
       name = @open.pop? || return gap(number, raw, "a } with no boundary open")
+      # An empty composite is a plain component (12 S35), made so at the end.
+      return if @groups.find(&.alias.==(name)).try(&.composite?)
       unless @entities.any?(&.group.==(name)) || @groups.any?(&.parent.==(name))
         gap(number, raw, "an empty boundary #{name}")
+      end
+    end
+
+    # A component whose label runs to a `]` (12 S35): the lines are its
+    # label's, joined by `\n`; none at all is an empty box. Returns the
+    # index after the `]` line.
+    private def body(name : String, first : String, raw, number, lines, index) : Int32
+      parts = [first]
+      i = index
+      until parts.last.rstrip.ends_with?(']')
+        return index.tap { gap(number, raw, "a component body never closed") } if i >= lines.size
+        parts << lines[i].strip
+        i += 1
+      end
+      parts[-1] = parts.last.rstrip.rchop(']')
+      label = parts.map(&.strip).reject(&.empty?).join("\\n")
+      component(label, name, raw, number)
+      i
+    end
+
+    # Every composite left with no member becomes a plain component of its
+    # name, after the components written (12 S35; -21's `A.1`, drawn last
+    # of its parent's, as the jar's ids show).
+    private def flatten_empty_composites : Nil
+      loop do
+        empty = @groups.find { |g| g.composite? && @entities.none?(&.group.==(g.alias)) && @groups.none?(&.parent.==(g.alias)) }
+        break unless empty
+        @groups.delete(empty)
+        @entities << Entity.new(empty.alias, empty.label, "", empty.line_number, empty.parent, "component", flattened: true)
       end
     end
 

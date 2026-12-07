@@ -88,7 +88,7 @@ describe "plain component diagrams (12 G6, S32, S33)" do
     {"component A\ncomponent B\nA --o B", "a link written --o"},
     {"component A\nnode N\nA --> N", "node in a description diagram"},
     {"component A", "a description diagram of one element"},
-    {"component A\ncomponent B\nskinparam componentStyle rectangle", "skinparam componentStyle in a component diagram"},
+    {"component A\ncomponent B\nskinparam ArrowColor red", "skinparam ArrowColor red in a component diagram"},
   }.each do |(body, name)|
     it "refuses #{name} by name" do
       Comp1aSpec.refusal(body).to_s.should contain(name)

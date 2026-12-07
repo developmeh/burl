@@ -3,17 +3,34 @@ module PlantUML::Description
   # C4's, which draw.cr reads from the skinparams C4 writes.
   class Style
     # A plain component diagram's paints (12 S32, S33): 1.2026.10's
-    # defaults, as no C4 library sets them. Any skinparam in one is
-    # unmeasured (plan 2290 P1c), and refused by name.
+    # defaults, as no C4 library sets them. Two skinparams are measured
+    # (12 S36): `componentStyle` uml2 or rectangle, and `BackgroundColor
+    # transparent`. Any other is refused by name.
     def self.plain(d : Diagram) : Style
+      rect, transparent = false, false
       d.elements.each do |el|
-        raise Render::Refused.new("skinparam #{el.key} in a component diagram", el.line_number) if el.is_a?(Skinparam)
+        next unless el.is_a?(Skinparam)
+        case {el.normalized_key, el.value.strip.downcase}
+        when {"componentstyle", "uml2"}         then rect = false
+        when {"componentstyle", "rectangle"}    then rect = true
+        when {"backgroundcolor", "transparent"} then transparent = true
+        else
+          raise Render::Refused.new("skinparam #{el.key} #{el.value.strip} in a component diagram", el.line_number)
+        end
       end
-      new(d, Float64::INFINITY, 14.0, Render::Colour.parse("#181818", "an arrow colour"), Render::Colour.parse("#000000", "an arrow colour"), 13.0)
+      s = new(d, Float64::INFINITY, 14.0, Render::Colour.parse("#181818", "an arrow colour"), Render::Colour.parse("#000000", "an arrow colour"), 13.0)
+      s.component_rect = rect
+      s.transparent = transparent
+      s
     end
 
     def initialize(@d : Diagram, @wrap_width : Float64, @stereotype_size : Float64, @arrow : String, @arrow_font : String, @arrow_size : Float64)
     end
+
+    # `componentStyle rectangle`: no icon, margins of 10 (12 S36).
+    property? component_rect : Bool = false
+    # `BackgroundColor transparent`: no page background (12 S36).
+    property? transparent : Bool = false
   end
 
   # A plain component's drawing, and the arrowheads every link draws
@@ -26,12 +43,33 @@ module PlantUML::Description
 
     private def self.component(items : Array(Render::DL::Prim), image : EntityImage, x : Float64, y : Float64) : Nil
       paint = Render::DL::Paint.new(fill: "#F1F1F1", stroke: Render::DL::Stroke.new("#181818", Style::BORDER))
-      w = image.width
-      items << Render::DL::Rect.new(x, y, w, image.height, paint, 2.5, 2.5)
-      items << Render::DL::Rect.new(x + w - 20, y + 5, 15.0, 10.0, paint)
-      items << Render::DL::Rect.new(x + w - 22, y + 7, 4.0, 2.0, paint)
-      items << Render::DL::Rect.new(x + w - 22, y + 11, 4.0, 2.0, paint)
+      items << Render::DL::Rect.new(x, y, image.width, image.height, paint, 2.5, 2.5)
+      # `componentStyle rectangle` draws the box alone (12 S36).
+      icon(items, x + image.width, y, paint) unless image.rect?
       image.draw_text(items, x, y, COMPONENT_PAINT)
+    end
+
+    # The component icon at the top right of a box whose right edge is
+    # `right`: a 15 x 10 rect and two 4 x 2 tabs (12 S32).
+    private def self.icon(items : Array(Render::DL::Prim), right : Float64, y : Float64, paint : Render::DL::Paint) : Nil
+      items << Render::DL::Rect.new(right - 20, y + 5, 15.0, 10.0, paint)
+      items << Render::DL::Rect.new(right - 22, y + 7, 4.0, 2.0, paint)
+      items << Render::DL::Rect.new(right - 22, y + 11, 4.0, 2.0, paint)
+    end
+
+    # How much lower a uml2 composite's title sits than the rectangle
+    # style's, under its icon (12 S35: 27.966 against 16.966).
+    COMPOSITE_ICON_DROP = 11.0
+
+    # A composite component's frame on dot's cluster box (12 S35): stroked
+    # #181818 at 1, unfilled, corners of 2.5; the icon under uml2; then its
+    # name, bold and centered.
+    private def self.composite(items : Array(Render::DL::Prim), pl : Plan, k : Int32, x : Float64, y : Float64, w : Float64, h : Float64) : Nil
+      paint = Render::DL::Paint.new(fill: "none", stroke: Render::DL::Stroke.new("#181818", 1.0))
+      items << Render::DL::Rect.new(x, y, w, h, paint, 2.5, 2.5)
+      uml2 = !pl.style.component_rect?
+      icon(items, x + w, y, paint) if uml2
+      pl.titles[k].runs(x, y + (uml2 ? COMPOSITE_ICON_DROP : 0.0), w).each { |t| Render::Draw.text(items, t, fill: "#000000") }
     end
 
     # The path's end tangent, unit length: from its last control point to
