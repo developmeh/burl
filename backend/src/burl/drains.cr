@@ -95,6 +95,13 @@ module Burl
       {copy_id, Merkle.hex(theirs)}
     end
 
+    # Drain `import_id`'s copy id and the tree it drained, or nil for no
+    # such drain here: a line's author card asks it of the drain that
+    # wrote the line (`Attribution.line_author`), and a fork holds none.
+    def self.origin_of(session : DB::Database | DB::Connection, import_id : String) : {String?, Bytes?}?
+      session.query_one?("SELECT copy_id, theirs_root FROM imports WHERE import_id = ?", import_id, as: {String?, Bytes?})
+    end
+
     # The finished drains a revert to `target` undoes, the ones that
     # started from it: each with its copy id and the base it merged from.
     def self.undone_by(conn : DB::Connection, target : String) : Array({String, String?, String})

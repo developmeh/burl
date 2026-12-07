@@ -150,22 +150,19 @@ module Burl
     private def self.tree_identity(db : Database, objects : Array(WireObject)) : Array(IdentityTable)
       blocks = objects.compact_map { |o| o.hash if o.kind == "block" }.to_set
       writes = Set(String).new
-      IDENTITY_TABLES.to_a.map do |table|
+      Identity::Rows::CARRIED.to_a.map do |table|
         columns = Migrate.carried_columns(db.db, table)
         rows = [] of Array(JSON::Any)
-        db.db.query("SELECT #{columns.join(", ")} FROM #{table} ORDER BY rowid") do |rs|
-          rs.each do
-            cells = columns.map { rs.read.as(DB::Any) }
-            next unless carried_identity?(table, columns, cells, blocks, writes)
-            rows << cells.map { |cell| to_json_any(cell) }
-          end
+        Identity::Rows.each(db.db, table, columns) do |cells|
+          next unless carried_identity?(table, columns, cells, blocks, writes)
+          rows << cells.map { |cell| to_json_any(cell) }
         end
         IdentityTable.new(table, columns, rows)
       end
     end
 
     # Whether one identity row travels. `writes` collects the write ids of
-    # the attributions kept, which `IDENTITY_TABLES` lists before
+    # the attributions kept, which `Identity::Rows::CARRIED` lists before
     # `attribution_writes`.
     private def self.carried_identity?(table : String, columns : Array(String), cells : Array(DB::Any),
                                        blocks : Set(String), writes : Set(String)) : Bool

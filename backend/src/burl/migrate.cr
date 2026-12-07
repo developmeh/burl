@@ -4957,7 +4957,7 @@ module Burl
     }
 
     # A table whose rows are the same row when this key matches, whatever
-    # its other columns say (`Import.identity_missing_rows`). A table not
+    # its other columns say (`Identity::Rows.missing`). A table not
     # named here is keyed on every column but `at` and `created_at`, which
     # is what every identity table before `recipe_runs` is. `recipe_runs`
     # (plan 430 slice 6, ADR-0061): two machines' rows for one occurrence
@@ -4979,7 +4979,7 @@ module Burl
     # Identity columns that belong to one file and never travel. Every path
     # that copies identity rows to another file (a drain, a fork, a sync, an
     # upload) reads `.carried_columns` and so leaves these out, and
-    # `Import.union_identity!` drops them again on the way in.
+    # `Identity::Rows.union!` drops them again on the way in.
     #
     # `line_attributions.arrival` (v40) is the order rows reached *this*
     # file, which is what the author card means by "arrived last". The

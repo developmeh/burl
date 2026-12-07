@@ -9,8 +9,9 @@ require "./support/drain_canon"
 # as ADR-0069 says it would once every kind it reads had methods.
 #
 # `merkle.cr` (whose reachable set keeps the open rows' trees) and
-# `migrate.cr` keep their SQL. `Attribution.line_author`'s join stays for
-# the identity kind.
+# `migrate.cr` keep their SQL. `Attribution.line_author`'s join was held
+# here until the identity kind moved (RECORDS-10): it now asks
+# `Conflicts.kept_theirs?`.
 #
 # Every round trip was recorded before the move, and is held to that
 # record (`fixtures/conflicts_by_verbs_baseline.txt`): rows as `DrainCanon`
@@ -30,8 +31,8 @@ CFV_SOURCES = {
 
 CFV_TOUCH = /\b(?:FROM|JOIN|INTO|UPDATE)\s+(?:main\.|#\{[a-z]+\}\.)?(merge_conflicts|write_conflicts)\b/
 
-# The one statement left, for the identity kind.
-CFV_HELD = {"attribution.cr" => ["EXISTS (SELECT 1 FROM merge_conflicts c WHERE c.import_id = i.import_id"]}
+# Nothing left: the identity kind's statement moved (RECORDS-10).
+CFV_HELD = {} of String => Array(String)
 
 private CFV_BASELINE = "#{__DIR__}/fixtures/conflicts_by_verbs_baseline.txt"
 
@@ -119,7 +120,7 @@ private def cfv_home(&)
 end
 
 describe "the conflict queues reached through their modules (plan 2184, RECORDS-3)" do
-  it "names neither queue outside its modules but in the statement held for the identity kind" do
+  it "names neither queue outside its modules" do
     touches = {} of String => Array(String)
     CFV_SOURCES.each do |file, source|
       found = source.lines.select { |line| line =~ CFV_TOUCH && !line.lstrip.starts_with?('#') }.map(&.strip)

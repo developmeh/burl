@@ -7,9 +7,9 @@ require "../src/burl/cli"
 # by table name from the code that uses it.
 #
 # `migrate.cr` keeps its SQL, as the interface's implementation does.
-# `Attribution.line_author`'s join, which reads a line's author with its
-# drain and its conflicts in one statement, stays for the identity kind,
-# which waits for v40 (ADR-0069, *Kinds, and the order they move*).
+# `Attribution.line_author`'s join, which read a line's author with its
+# drain and its conflicts in one statement, was held here until the
+# identity kind moved (RECORDS-10): it now asks `Drains.origin_of`.
 #
 # Every round trip was recorded before the move, and is held to that
 # record (`fixtures/drains_by_verbs_baseline.txt`): rows as `DrainCanon`
@@ -31,8 +31,8 @@ DRV_SOURCES = {
 
 DRV_TOUCH = /\b(?:FROM|JOIN|INTO|UPDATE)\s+(?:main\.|#\{[a-z]+\}\.)?imports\b/
 
-# The one statement left, for the identity kind.
-DRV_HELD = {"attribution.cr" => ["LEFT JOIN imports i ON w.client = 'import' AND i.import_id = w.write_id"]}
+# Nothing left: the identity kind's statement moved (RECORDS-10).
+DRV_HELD = {} of String => Array(String)
 
 private DRV_BASELINE = "#{__DIR__}/fixtures/drains_by_verbs_baseline.txt"
 
@@ -126,7 +126,7 @@ private def drv_home(&)
 end
 
 describe "the record of each drain reached through Drains (plan 2184, RECORDS-2)" do
-  it "names imports only in the statement held for the identity kind" do
+  it "names imports nowhere outside Drains" do
     touches = {} of String => Array(String)
     DRV_SOURCES.each do |file, source|
       found = source.lines.select { |line| line =~ DRV_TOUCH && !line.lstrip.starts_with?('#') }.map(&.strip)

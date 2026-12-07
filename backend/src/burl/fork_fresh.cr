@@ -35,15 +35,14 @@ module Burl
       # a new home never compare equal by accident.
       TAG = "burl-fork-fresh-v4"
 
-      # The tables `copy_identity` copies whole, and the two it copies only
-      # for the fork's lines. `key_revocations` joined at v38 (plan 411,
-      # F4b), and `trust_records` at v40 (REVIEW 2187), which is why the tag
-      # moved each time; v4 is `shader_writes` (v41, SHADER-TRUST), which
-      # `.identity` digests for the file's shaders only. A row is digested by its carried columns
+      # The identity rows `copy_identity` copies are `Identity::Rows.for_fork`'s.
+      # `key_revocations` joined at v38 (plan 411, F4b), and `trust_records`
+      # at v40 (REVIEW 2187), which is why the tag moved each time; v4 is
+      # `shader_writes` (v41, SHADER-TRUST), which `.identity` digests for
+      # the file's shaders only. A row is digested by its carried columns
       # (`Migrate.carried_columns`): `line_attributions.arrival` is each
       # file's own numbering, so home's and a fresh fork's differ, and
       # digesting it would read every fork as changed.
-      IDENTITY_TABLES = {"identity_keys", "alias_certificates", "cross_signatures", "key_revocations", "trust_records"}
 
       # Home's digest for a fresh fork of `note_id` with `choices`, or nil
       # when home could not say (guidance it cannot carry, as `Fork.write!`
@@ -182,24 +181,13 @@ module Burl
       # each table's rows in one order both sides agree on (all columns,
       # as text).
       private def self.identity(d : Feed, db : DB::Database, lines : Array(String), notes : Array(String)) : Nil
-        IDENTITY_TABLES.each { |table| rows(d, db, table, nil, [] of DB::Any) }
-        line_args = [lines.to_json.as(DB::Any)]
-        rows(d, db, "line_attributions", "line_stable_id IN (SELECT value FROM json_each(?))", line_args)
-        writes = db.query_all(
-          "SELECT DISTINCT write_id FROM line_attributions WHERE line_stable_id IN (SELECT value FROM json_each(?))",
-          args: line_args, as: String)
-        rows(d, db, "attribution_writes", "write_id IN (SELECT value FROM json_each(?))", [writes.to_json.as(DB::Any)])
-        rows(d, db, "guidance_writes", "note_stable_id IN (SELECT value FROM json_each(?))", [notes.to_json.as(DB::Any)])
+        Identity::Rows.for_fork(db, lines.to_json, notes.to_json).each { |(table, where, args)| rows(d, db, table, where, args) }
         rows(d, db, "shader_writes", ShaderWrites::HELD, ShaderWrites.held_args(db))
       end
 
       private def self.rows(d : Feed, db : DB::Database, table : String, where : String?, args : Array(DB::Any)) : Nil
-        columns = Migrate.carried_columns(db, table)
         d.put("table #{table}")
-        return if columns.empty?
-        texts = columns.map { |c| "quote(#{c})" }.join(" || char(31) || ")
-        sql = "SELECT #{texts} FROM #{table}#{where ? " WHERE #{where}" : ""} ORDER BY 1"
-        db.query_all(sql, args: args, as: String).each { |row| d.put(row) }
+        Identity::Rows.texts(db, table, where, args).each { |row| d.put(row) }
       end
 
       private def self.flattened(home : Database, note_id : Int64) : String?

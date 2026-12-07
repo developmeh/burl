@@ -124,10 +124,7 @@ module Burl
       end
 
       private def self.insert_half(conn : DB::Connection, signer : String, signed : String, signature : Bytes) : Nil
-        conn.exec(<<-SQL, signer, signed, signature)
-          INSERT OR IGNORE INTO cross_signatures (signer_fingerprint, signed_fingerprint, signature)
-          VALUES (?, ?, ?)
-          SQL
+        Burl::Identity::Link.store_half!(conn, signer, signed, signature)
       end
 
       private def self.parse_pair_root(json : JSON::Any) : Burl::Identity::Root?

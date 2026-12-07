@@ -309,9 +309,9 @@ module Burl
       return 0 unless File.exists?(path)
       DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |db|
         writes = if baseline = baseline_of(path)
-                   db.query_one("SELECT count(*) FROM attribution_writes WHERE rowid > ?", baseline, as: Int64).to_i32
+                   Attribution.writes_after(db, baseline).to_i32
                  else
-                   db.query_one("SELECT count(*) FROM attribution_writes WHERE host = ?", Attribution.host, as: Int64).to_i32
+                   Attribution.writes_from(db, Attribution.host).to_i32
                  end
         # A write conflict answered here and not yet home's (plan 2052
         # PHONEQUEUE P3): a "keep mine" writes no line, so it is counted
@@ -356,7 +356,7 @@ module Burl
     # The highest write rowid in the database at `path`.
     def self.last_write(path : String) : Int64
       DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |db|
-        db.query_one("SELECT coalesce(max(rowid), 0) FROM attribution_writes", as: Int64)
+        Attribution.last_write(db)
       end
     end
 

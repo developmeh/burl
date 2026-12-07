@@ -11,7 +11,7 @@ module Burl
     # nothing."*). `Database#compact!` runs it beside its other prunes.
     #
     # **Why there is anything to drop.** A drain copies every identity row
-    # home lacks without checking it (`Import.union_identity!`), and each
+    # home lacks without checking it (`Identity::Rows.union!`), and each
     # table's primary key is the whole statement, so a device you admitted
     # could pad home with any number of junk rows. Every reader already
     # skips them (`Identity.keys_for`, `Link.half?`, `Link.ended_by`,

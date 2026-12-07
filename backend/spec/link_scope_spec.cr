@@ -9,7 +9,7 @@ require "./identity_spec"
 # it was asked about. So home's "I link the phone" signature from notebook A is valid
 # in notebook B for the same home root, and whoever can write rows into B
 # (a code holder's /receive, which unions identity rows and "verifies
-# nothing", `Import.union_identity!`) admits the phone there with no Accept.
+# nothing", `Identity::Rows.union!`) admits the phone there with no Accept.
 #
 # The first example is the one that was red while the statement named none;
 # the rest say what a link now is: scoped to its notebook (and not to a

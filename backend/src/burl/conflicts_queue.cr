@@ -31,6 +31,16 @@ module Burl
         import_id, as: Int64).nil?
     end
 
+    # Whether drain `import_id` queued a conflict on line `stable_id` that
+    # was answered by keeping theirs: the author card then says theirs, not
+    # merged (`Attribution.line_author`).
+    def self.kept_theirs?(session : DB::Database | DB::Connection, import_id : String, stable_id : String) : Bool
+      session.query_one(<<-SQL, import_id, stable_id, as: Bool)
+        SELECT EXISTS (SELECT 1 FROM merge_conflicts c WHERE c.import_id = ?
+                       AND c.block_stable_id = ? AND c.resolution = 'theirs')
+        SQL
+    end
+
     # Drops every row drain `import_id` queued, answered or not: a revert
     # undoes the drain (`Checkout.unwind_imports`).
     def self.drop_for_import!(conn : DB::Connection, import_id : String) : Nil

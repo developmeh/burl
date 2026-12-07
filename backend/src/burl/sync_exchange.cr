@@ -84,10 +84,6 @@ module Burl
       include JSON::Serializable
     end
 
-    # The identity tables a fork carries (`Fork.copy_identity`).
-    IDENTITY_TABLES = {"identity_keys", "alias_certificates", "cross_signatures", "key_revocations",
-                       "trust_records", "guidance_writes", "line_attributions", "attribution_writes"}
-
     class Error < Exception
     end
 
@@ -289,12 +285,10 @@ module Burl
     end
 
     private def self.identity_rows(fork : Database) : Array(IdentityTable)
-      IDENTITY_TABLES.to_a.map do |table|
+      Identity::Rows::CARRIED.to_a.map do |table|
         columns = Migrate.carried_columns(fork.db, table)
         rows = [] of Array(JSON::Any)
-        fork.db.query("SELECT #{columns.join(", ")} FROM #{table} ORDER BY rowid") do |rs|
-          rs.each { rows << columns.map { to_json_any(rs.read) } }
-        end
+        Identity::Rows.each(fork.db, table, columns) { |cells| rows << cells.map { |cell| to_json_any(cell) } }
         IdentityTable.new(table, columns, rows)
       end
     end
@@ -383,7 +377,7 @@ module Burl
       live.identity.each do |t|
         rows[t.table] = {t.columns, t.rows.map { |r| r.map { |v| from_json_any(v).as(DB::Any) } }}
       end
-      Import.union_identity!(conn, rows)
+      Identity::Rows.union!(conn, rows)
     end
 
     # The phone takes home's pending queue for its lines (P2): its own

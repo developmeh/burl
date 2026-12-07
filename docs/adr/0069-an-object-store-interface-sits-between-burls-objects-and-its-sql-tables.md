@@ -146,7 +146,7 @@ Counted on master `cd743bef6`: the statements naming each kind's tables in the i
 
 The small kinds go first, so the pattern is settled on a few statements before it meets the large ones. History is folded into settings because it has one caller statement.
 
-Identity and decoration wait for burl-trust's v40 format and SHADER-TRUST to land. v40 rebuilds an identity table (`line_attributions`) and adds columns local to the file. SHADER-TRUST changes how shaders and guidance are trusted. Both change those tables now, and methods written over today's columns would be rewritten when they land.
+Identity and decoration wait for burl-trust's v40 format and SHADER-TRUST to land. v40 rebuilds an identity table (`line_attributions`) and adds columns local to the file. SHADER-TRUST changes how shaders and guidance are trusted. Both change those tables now, and methods written over today's columns would be rewritten when they land. Both landed with v40 (`f9421887f`), and identity then moved in RECORDS-10.
 
 `Fork.held` (`fork.cr`) still reads records by table name. It moves only once every kind it reads has methods, so it is never half moved.
 
@@ -162,7 +162,7 @@ Twelve settings statements moved onto them: the seven above, plus `guidance.cr`,
 
 The `imports` table had no module of its own. `Drains` (`drains.cr`) is now that module: `start!`, `record_skips!`, `finish!`, `all`, `tree`, `source_of`, `undone_by`, `consumed_by_other?`, `latest_skips` and `unsettled_old`. Fourteen statements moved onto it, from `import.cr`, `import_attachments.cr`, `checkout.cr`, `attribution.cr`, `drain_audit.cr`, `guidance_repair.cr`, `conflicts_lane.cr` and `conflicts_cell_column.cr`. The table above counts 10, because only the first three files are callers. The others were moved too, so `Drains` is the table's only owner.
 
-One statement stays: `Attribution.line_author`'s join, which reads a line's author together with its drain and its conflicts. It moves with the identity kind, which waits for v40. `spec/drains_by_verbs_spec.cr` holds that one line as the only exception.
+One statement stayed: `Attribution.line_author`'s join, which read a line's author together with its drain and its conflicts. It moved with the identity kind (RECORDS-10), and `spec/drains_by_verbs_spec.cr` now holds no exception.
 
 ### Third kind: conflicts (RECORDS-3)
 
@@ -174,7 +174,7 @@ Ten statements moved onto them, from `fork.cr`, `sync_exchange.cr`, `import.cr`,
 
 `Fork.held` read the open conflicts' trees beside the object tables. Once that kind had methods, it moved, as this ADR said it would. It is now `Merkle#held_only_by`, and `fork.cr` names no object, root or conflict table. The move kept its behavior exactly, and so, unlike `REACHABLE_CTE`, it left out the versions the note log keeps (ADR-0067). Its "other roots" were written before the log existed. FORK-HELD-PARITY (plan 2184) then added the log's versions, so it now starts from what `REACHABLE_CTE` starts from, less the fork's own pin. Before that, a note edited since its fork made the old version count as freed, though compaction kept it. Held forks, `burl-backend forks` and the router's listing all overstated what Forget frees.
 
-The identity kind's join in `Attribution.line_author` still names `merge_conflicts`, and `spec/conflicts_by_verbs_spec.cr` holds it as its only exception.
+The identity kind's join in `Attribution.line_author` named `merge_conflicts` until that kind moved (RECORDS-10). `spec/conflicts_by_verbs_spec.cr` now holds no exception.
 
 ### Fourth kind: shortcuts (RECORDS-4)
 
@@ -235,11 +235,39 @@ The notes layer is the tables `notes`, `blocks`, `blocks_deferred`, `links` and 
 
 **(B) 64 lines are in modules beside `Notes`**, and they stay. Those modules are `annotations.cr` (10), `write_conflicts.cr` (10), `guidance.cr` (9, as owner of `guidance_blocks` and in its own reads of `notes`), `read_only.cr` (5), `note_log.cr` (4), `conflict_answers.cr` (4), `bell.cr` (4), `archive.cr` (4), `stats.cr` (3), `note_history.cr` (3), `tasks.cr`, `updates.cr` and `remark_news.cr` (2 each), and `stamps.cr` and `recipe/vocabulary.cr` (1 each). They are not callers of the interface. They sit beside `Notes` in the layer above it. Moving them is the "When `Notes` moves onto the interface" decision under *Out of scope*, and these counts are the input to that decision.
 
-Of (A), three lines stay. `Conflicts.pending` reads the conflict queue joined to the notes, lines and guidance lines each row names, in one statement. The queue belongs to `Conflicts`, so the join stays with it, as `Attribution.line_author`'s join stays with the identity kind. `spec/notes_checkout_by_verbs_spec.cr` holds those three lines as its only exception.
+Of (A), three lines stay. `Conflicts.pending` reads the conflict queue joined to the notes, lines and guidance lines each row names, in one statement. The queue belongs to `Conflicts`, so the join stays with it. `spec/notes_checkout_by_verbs_spec.cr` holds those three lines as its only exception.
 
 Two of 9c's paths are guarded by burl's integrity checks, not by the digest alone. These are `Blocks.text_of`, which a conflict card reads as a cell's live row, and `Notes.update_from_tree!`, which a revert writes. A mutant of either is refused before any row is written: the cell answer finds the live row moved, and the revert's rebuilt tree does not hash to its target. Both mutants were caught that way. A change that got past those checks would still have to match the digest.
 
 `DrainCanon` writes every clock as `<time>`, so a digest cannot tell which time landed in which column. 9d's switch therefore also answers whether each of the phone's notes carries home's times and view. A mutant that wrote `created_at` into `updated_at` passed the digest and failed that answer.
+
+### Tenth kind: identity (RECORDS-10)
+
+The identity rows are the eight tables a sync carries: `identity_keys`, `alias_certificates`, `cross_signatures`, `key_revocations`, `trust_records`, `guidance_writes`, `line_attributions` and `attribution_writes`. v40 added `trust_records` and `guidance_writes`, and rebuilt `line_attributions`.
+
+Most of this kind was copied table by table, through SQL built from a table name, so it was more than the 13 statements the table above counts. `Identity::Rows` (`identity_rows.cr`) now owns that copy:
+- `CARRIED` lists the tables a sync carries, and `COPIED_WHOLE` the tables a fork copies whole. They were `SyncExchange::IDENTITY_TABLES` and `Fork::Fresh::IDENTITY_TABLES`.
+- `each` and `read` give a table's rows in the order they arrived, from this file or an attached one.
+- `texts` gives a table's rows as a fresh fork's digest reads them.
+- `for_fork` says what a fork carries: every row of `COPIED_WHOLE`, the attributions of the fork's lines and the writes they name, and the guidance writers of its notes. The copy (`Fork.copy_identity`) and the digest (`Fork::Fresh.identity`) both read it, so they cannot disagree.
+- `union!`, `missing?` and `missing` were `Import.union_identity!`, `identity_missing?` and `identity_missing_rows`.
+
+The other statements moved onto the modules that own their tables:
+- `Identity::Link` gained `store_half!` and `store_revocation!`. The pairing server, the pairing client, and Link's own `sign_half!` and `revoke_key!` now write through them. It also gained `root_name_held` and `half_held?`, which a drain's preview asks.
+- `Attribution` gained `writes_after`, `writes_from` and `last_write`, the phone's count of answers home has not confirmed.
+
+`Attribution.line_author`'s join moved too, as the drains and conflicts sections said it would. It now reads only a line's attribution rows. For a write a drain made, it asks `Drains.origin_of` which copy the write came from, and `Conflicts.kept_theirs?` whether that line kept theirs. The guards in `spec/drains_by_verbs_spec.cr` and `spec/conflicts_by_verbs_spec.cr` no longer hold any exception.
+
+`spec/identity_by_verbs_spec.cr` holds four round trips to a baseline recorded on `604cf7519` before the move: a fork, a drain, the phone's counts, and a pairing with a revocation, read on both sides. Its keys come from fixed seeds, so fingerprints are the same on every run. A signature covers ids minted on each run, so the record writes it as `<sig>`. The pairing rig mints its keys per run, so the record writes them by role.
+
+Sixteen mutants, one per moved method or list, were all killed. Fourteen were killed by that baseline. Two were killed elsewhere:
+- Emptying `texts` was killed by `spec/fork_fresh_spec.cr`. Home's digest and the copy's read the same method, so the baseline's matches-home answer cannot see a change to it.
+- Dropping `attribution_writes` from `CARRIED` was killed by `spec/sync_by_verbs_spec.cr`, which digests what a sync carries.
+
+Three things still name identity tables, and stay:
+- `Import.refuse_foreign_identity!` reads a source file's schema and runs `PRAGMA quick_check` on each identity table before the file is opened. It checks another file's format; it reads no records.
+- `SyncUp.validate_identity!` checks an upload's columns against `pragma_table_info`, for the same reason.
+- `fork_carry.cr` and `fork_fresh.cr` still pass `"shader_writes"` to `Identity::Rows` by name. It belongs to the decoration kind, which moves next.
 
 
 ## Out of scope

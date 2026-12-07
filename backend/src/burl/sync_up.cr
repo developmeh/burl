@@ -126,7 +126,7 @@ module Burl
     #
     # - Identity rows go into home's own tables by name, so the name must
     #   be one of the format's identity tables and every column one home's
-    #   table has (C1): `.union_identity!` writes both into its SQL.
+    #   table has (C1): `Identity::Rows.union!` writes both into its SQL.
     # - Every attachment filename passes `Attachments.check_filename!`, as
     #   `.refuse_unsafe_attachment_names!` makes a file's pass (H1).
     # - An absent handle names bytes of some size above 0 (L1), and an

@@ -717,7 +717,7 @@ module Burl
       # one shape for the planner to merge.
       annotations : Hash(String, Array(Annotations::Annotation)) = Hash(String, Array(Annotations::Annotation)).new,
       # Plan 411 ID1-SCHEMA: theirs' rows in v32's identity tables, which
-      # `.union_identity!` adds to home's.
+      # `Identity::Rows.union!` adds to home's.
       identity : IdentityRows = IdentityRows.new,
       # ADR-0055: theirs' attachments, keyed by note stable id.
       attachments : Hash(String, Array(AttachmentRow)) = Hash(String, Array(AttachmentRow)).new,
@@ -777,7 +777,7 @@ module Burl
     alias HalfRows = {Array(String), Array(Array(DB::Any))}
 
     # Each identity table's column names, with theirs' rows in that order.
-    alias IdentityRows = Hash(String, {Array(String), Array(Array(DB::Any))})
+    alias IdentityRows = Identity::Rows::Tables
 
     # The scalar note fields the tree pass merges per field. `body` is
     # deliberately absent — bodies merge as blocks — and the vocabulary
@@ -1003,10 +1003,10 @@ module Burl
         # result counts it and is not `nothing_to_do`, which the host
         # reads as "no need to save".
         runs = 0
-        if db.db.using_connection { |conn| identity_missing?(conn, source.identity) }
+        if db.db.using_connection { |conn| Identity::Rows.missing?(conn, source.identity) }
           WriteTransaction.open(db.db) do |conn|
             runs = runs_missing(conn, source.identity)
-            union_identity!(conn, source.identity)
+            Identity::Rows.union!(conn, source.identity)
           end
         end
         # A "keep mine" answered on a copy changes no line, so a copy
@@ -2619,7 +2619,7 @@ module Burl
     # this build's (plan 411, ID1-SCHEMA-GUARD). `Migrate#to_v32` creates
     # a table only when it is absent, so a table the source already has
     # keeps whatever DDL made it. A weaker one can hold rows home's CHECKs
-    # refuse: the union skips them, `.identity_missing?` counts them
+    # refuse: the union skips them, `Identity::Rows.missing?` counts them
     # missing, and every later drain opens a write window for nothing. An
     # older one lacks columns home reads, and the drain fails on "no such
     # column" (burl-support's Z2 and L1).
@@ -2695,47 +2695,13 @@ module Burl
       rows = IdentityRows.new
       Migrate::IDENTITY_DDL.each_key do |table|
         next unless conn.query_one?("SELECT 1 FROM #{schema}.sqlite_master WHERE type = 'table' AND name = ?", table, as: Int32)
-        columns = Migrate.carried_columns(home, table)
-        found = [] of Array(DB::Any)
         # In the order the rows arrived there, so they arrive here in it and
         # the reader can tell which came last (`Attribution.line_author`).
         # A bare scan is rowid order today; this keeps it so if a plan ever
         # reads the key's covering index instead, as a fork's `WHERE` does.
-        conn.query("SELECT #{columns.join(", ")} FROM #{schema}.#{table} ORDER BY rowid") do |rs|
-          rs.each { found << columns.map { rs.read.as(DB::Any) } }
-        end
-        rows[table] = {columns, found}
+        rows[table] = Identity::Rows.read(conn, table, columns: Migrate.carried_columns(home, table), schema: schema)
       end
       rows
-    end
-
-    # Adds the identity rows home lacks. `INSERT OR IGNORE` against each
-    # table's key, which is the whole statement (schema.sql), so a row
-    # both files hold stays one row, and a row that differs from home's in
-    # anything but its timestamp lands beside it. Nothing is verified
-    # here: a reader checks a signature when it uses the row. Returns how
-    # many landed.
-    #
-    # A column local to the file it came from (`Migrate::LOCAL_COLUMNS`) is
-    # dropped, whoever read the rows: this file gives `arrival` its own
-    # number, in the order the rows land.
-    def self.union_identity!(conn : DB::Connection, rows : IdentityRows) : Int64
-      added = 0_i64
-      rows.each do |table, (columns, found)|
-        local = Migrate::LOCAL_COLUMNS[table]? || [] of String
-        kept = columns.each_index.reject { |i| local.includes?(columns[i]) }.to_a
-        sql = "INSERT OR IGNORE INTO #{table} (#{kept.map { |i| columns[i] }.join(", ")}) " \
-              "VALUES (#{Array.new(kept.size, "?").join(", ")})"
-        found.each { |row| added += conn.exec(sql, args: kept.map { |i| row[i] }).rows_affected }
-      end
-      added
-    end
-
-    # Whether home lacks any of `rows`, asked before a write window is
-    # opened for them. A row is held when one matches it in every column
-    # but the timestamp, which is each table's key.
-    def self.identity_missing?(conn : DB::Connection, rows : IdentityRows) : Bool
-      !identity_missing_rows(conn, rows).empty?
     end
 
     # What theirs' decoration does at home (plan 1857 FORKDECOR,
@@ -2781,31 +2747,7 @@ module Burl
 
     # How many `recipe_runs` rows of `rows` home lacks (plan 430 slice 6).
     def self.runs_missing(conn : DB::Connection, rows : IdentityRows) : Int32
-      identity_missing_rows(conn, rows)["recipe_runs"]?.try { |(_, found)| found.size } || 0
-    end
-
-    # `rows` less the ones home holds, per table, in the order given, and
-    # no entry for a table with none missing. The one definition of "home
-    # lacks it": `.identity_missing?` asks it before a write window opens,
-    # and the pass asks it before the union, so what the preview names is
-    # what lands.
-    def self.identity_missing_rows(conn : DB::Connection, rows : IdentityRows,
-                                   keys : Hash(String, Array(String)) = Migrate::IDENTITY_KEYS) : IdentityRows
-      missing = IdentityRows.new
-      rows.each do |table, (columns, found)|
-        # A table that names its key is asked by that key alone (so a
-        # `detail` or a clock that differs is the same row); every other
-        # table by all its columns but the time ones, as before.
-        keyed = if named = keys[table]?
-                  named.map { |c| columns.index(c) || raise "#{table} has no key column #{c}" }
-                else
-                  columns.each_index.reject { |i| columns[i].in?("at", "created_at") }.to_a
-                end
-        sql = "SELECT 1 FROM #{table} WHERE #{keyed.map { |i| "#{columns[i]} IS ?" }.join(" AND ")}"
-        lacking = found.select { |row| conn.query_one?(sql, args: keyed.map { |i| row[i] }, as: Int64).nil? }
-        missing[table] = {columns, lacking} unless lacking.empty?
-      end
-      missing
+      Identity::Rows.missing(conn, rows)["recipe_runs"]?.try { |(_, found)| found.size } || 0
     end
 
     # The preview's row for each of `halves` (cross_signatures rows as
@@ -2818,11 +2760,8 @@ module Burl
       signer = columns.index!("signer_fingerprint")
       signed = columns.index!("signed_fingerprint")
       found.map do |row|
-        name = conn.query_one?("SELECT name FROM identity_keys WHERE fingerprint = ? AND kind = 'root' ORDER BY name LIMIT 1",
-          row[signer].as(String), as: String)
-        completes = !conn.query_one?(
-          "SELECT 1 FROM cross_signatures WHERE signer_fingerprint = ? AND signed_fingerprint = ? LIMIT 1",
-          row[signed].as(String), row[signer].as(String), as: Int64).nil?
+        name = Identity::Link.root_name_held(conn, row[signer].as(String))
+        completes = Identity::Link.half_held?(conn, row[signed].as(String), row[signer].as(String))
         IdentityLink.new(Identity::Link.display_name(name || ""), completes)
       end
     end
@@ -4167,11 +4106,11 @@ module Burl
         # The halves home lacks are read before the union lands them, and
         # named after it, so a signer is found whether its key came in
         # this drain or was already here.
-        missing = Import.identity_missing_rows(@conn, @source.identity)
+        missing = Identity::Rows.missing(@conn, @source.identity)
         arrived = missing["cross_signatures"]?
         arrived_revocations = missing["key_revocations"]?
         @runs_carried = Import.runs_missing(@conn, @source.identity)
-        Import.union_identity!(@conn, @source.identity)
+        Identity::Rows.union!(@conn, @source.identity)
         if arrived
           links, kept = Import.split_ended_halves(@conn, arrived)
           @identity_links = Import.identity_links(@conn, links)
