@@ -240,10 +240,12 @@ module Burl
     # What dropping the root `name` would let compaction free: how many
     # objects it reaches that nothing else does, and their bytes (plan 280
     # ORPHANFORKS, `Fork.held`; moved here with RECORDS-3, plan 2184).
-    # "Else" is every other root and the open merge conflicts' trees. Unlike
-    # `REACHABLE_CTE`, it leaves out the versions the note log keeps, as
-    # `Fork.held` always did. Read only. Two walks of the store, so it costs
-    # about what a compaction's mark does.
+    # "Else" is what `REACHABLE_CTE` starts from, less `name`: every other
+    # root, the open merge conflicts' trees and the versions the note log
+    # keeps (ADR-0067). Until FORK-HELD-PARITY (plan 2184) it left the
+    # note log out, so a fork whose note had since been edited counted the
+    # old version as freed, and compaction kept it. Read only. Two walks of
+    # the store, so it costs about what a compaction's mark does.
     def held_only_by(name : String) : {Int64, Int64}
       @db.query_one(<<-SQL, name, name, as: {Int64, Int64})
         WITH RECURSIVE
@@ -255,6 +257,8 @@ module Burl
             SELECT mine_hash FROM merge_conflicts WHERE resolved_at IS NULL AND mine_hash IS NOT NULL
             UNION
             SELECT theirs_hash FROM merge_conflicts WHERE resolved_at IS NULL
+            UNION
+            SELECT version FROM note_log WHERE version IS NOT NULL
             UNION
             SELECT e.child_hash FROM object_edges e JOIN others r ON e.parent_hash = r.hash
         ),

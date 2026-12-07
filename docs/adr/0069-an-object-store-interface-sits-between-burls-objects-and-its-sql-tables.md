@@ -172,7 +172,7 @@ The two queues already had owners: `Conflicts` holds a drain's `merge_conflicts`
 
 Ten statements moved onto them, from `fork.cr`, `sync_exchange.cr`, `import.cr`, `import_attachments.cr`, `checkout.cr` and `drains.cr`. `Drains.finish!` now takes `open`, which its caller asks of `Conflicts.unresolved_for?`, so a drain's record no longer reads the conflict queue itself.
 
-`Fork.held` read the open conflicts' trees beside the object tables. Once that kind had methods, it moved, as this ADR said it would. It is now `Merkle#held_only_by`, and `fork.cr` names no object, root or conflict table. The move kept its behavior exactly. Unlike `REACHABLE_CTE`, it leaves out the versions the note log keeps (ADR-0067). Its "other roots" were written before the log existed. Whether to count them is a separate change.
+`Fork.held` read the open conflicts' trees beside the object tables. Once that kind had methods, it moved, as this ADR said it would. It is now `Merkle#held_only_by`, and `fork.cr` names no object, root or conflict table. The move kept its behavior exactly, and so, unlike `REACHABLE_CTE`, it left out the versions the note log keeps (ADR-0067). Its "other roots" were written before the log existed. FORK-HELD-PARITY (plan 2184) then added the log's versions, so it now starts from what `REACHABLE_CTE` starts from, less the fork's own pin. Before that, a note edited since its fork made the old version count as freed, though compaction kept it. Held forks, `burl-backend forks` and the router's listing all overstated what Forget frees.
 
 The identity kind's join in `Attribution.line_author` still names `merge_conflicts`, and `spec/conflicts_by_verbs_spec.cr` holds it as its only exception.
 

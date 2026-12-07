@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "../src/burl/router"
+require "./support/fork_held_rig"
 
 # Plan 1629, SLICE ROUTER-1: several notebooks on one port. A real HTTP
 # server on an ephemeral port hands each request to the `Serve::Host`
@@ -483,6 +484,27 @@ describe "Burl::Router::Run on the LAN (plan 1629, ROUTER-6)" do
         router.control.call("forks", arg).as_a.should be_empty
         router.control.call("receiving", arg)["forks"].as_i.should eq(0)
       end
+    end
+  end
+
+  # FORK-HELD-PARITY (plan 2184): the bytes the router's listing gives a
+  # held fork are the bytes forgetting it frees, a version the note log
+  # keeps left out.
+  it "gives as a held fork's bytes only what forgetting frees: a version the note log keeps is not held" do
+    with_dir do |dir|
+      path = File.join(dir, "alpha.burl")
+      copy, now = ForkHeldRig.edited_after_fork(path, File.join(dir, "alpha-fork.burl"))
+      bytes = 0_i64
+      with_router(dir) do |router|
+        router.settings.attach(path)
+        router.start!
+        held = router.control.call("forks", {"name" => "alpha"}).as_a
+        held.map(&.["copy_id"].as_s).should eq([copy])
+        bytes = held[0]["bytes"].as_i64
+      end
+      old = ForkHeldRig.old_held(path, copy)[1]
+      ForkHeldRig.freed_by_forget(path, copy, now)[1].should eq(bytes)
+      old.should be > bytes
     end
   end
 
