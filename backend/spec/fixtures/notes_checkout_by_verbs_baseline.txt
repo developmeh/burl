@@ -4,33 +4,36 @@
 # A drained line author's 8-digit copy id is written out of attribution_writes: the canon cannot label it.
 # Re-recorded on f9421887f (v40, before the s11 merge), twice, identical, with this branch's DrainCanon:
 # v40's guidance_writes and its attribution columns move every label that reaches an author.
+# Re-recorded for format v42 (plan 2320 WLOG-1, on f4042c669 with THEME-5C, cb3491a2b), twice,
+# identical: every note_log row gained a via cell, which moves the ids' labels. With via left
+# out, every example held to the record before it (120 examples, 0 failures).
 revert	answer.titles	1 37cffcf25bd47cc9
-revert	home.blocks	4 4ff8259175dd5640
-revert	home.edge_copies	2 51c913ecb3c453c4
-revert	home.guidance_blocks	1 210631184b57463e
-revert	home.merkle_roots	14 66bdcee7435d370e
-revert	home.note_hashes	3 e54f5aed90fc3043
-revert	home.note_log	7 c8d86f78fcef8895
+revert	home.blocks	4 537750527aed3bb1
+revert	home.edge_copies	2 400d48904e269984
+revert	home.guidance_blocks	1 c36f031cec4540eb
+revert	home.merkle_roots	14 a07b4256c74d851b
+revert	home.note_hashes	3 a95546bee58e0254
+revert	home.note_log	7 4170abed7f3022af
 revert	home.notebook_identity	1 dd11f44fda3467f4
-revert	home.notes	3 5d9c4492e8af6380
-revert	home.object_edges	45 9e23dce9b1db032f
-revert	home.objects	32 b9b6a174573b055f
+revert	home.notes	3 df9b5b0f477dabc4
+revert	home.object_edges	45 165955ef8cb1ade9
+revert	home.objects	32 79ed4785c6179055
 cell	answer.audit	1 e8717ed1913baed5
 cell	answer.body	1 d8991bd5d0e00544
 cell	answer.listed	1 a8689afd72fed5db
 cell	answer.scan	1 07afc81e1215ba4a
-cell	home.attribution_writes	1 574bc4ea36c23a2b
-cell	home.blocks	3 0180a97ae952b197
-cell	home.edge_copies	3 a7e4ccc492af396a
+cell	home.attribution_writes	1 241594d603d54800
+cell	home.blocks	3 e26f78a69dcdb4da
+cell	home.edge_copies	3 227c7c2cde78eef5
 cell	home.guidance_blocks	1 3ca954d543b256d1
-cell	home.imports	1 6ae929c00919987e
-cell	home.line_attributions	1 dafd0fc9bc3293df
-cell	home.merge_conflicts	1 12f0b68528ec1215
-cell	home.merkle_roots	10 ccdf5d0ecdbecacd
-cell	home.note_hashes	1 69681aa06e9dbed1
-cell	home.note_log	1 4fe7a87504dff33c
+cell	home.imports	1 8a5f5c1fee0912e8
+cell	home.line_attributions	1 2bc0eb7ec6f2441d
+cell	home.merge_conflicts	1 557e892577e39089
+cell	home.merkle_roots	10 6690cf544ec4059d
+cell	home.note_hashes	1 bf4fa5608a66a1ff
+cell	home.note_log	1 bea562cc110c1343
 cell	home.notebook_identity	1 e952df9aca5f865d
-cell	home.notes	1 0cb5998f70d8ac20
-cell	home.object_edges	14 b4e3ff66bec1ae59
-cell	home.objects	16 e282b9051db2330e
-cell	home.published_copies	1 2bcc3bd8d1b96334
+cell	home.notes	1 afd2da29d92c287b
+cell	home.object_edges	14 f4d5883dc37bbeb2
+cell	home.objects	16 497bae4b0258c1a1
+cell	home.published_copies	1 305c1f6a4e8c2b9a

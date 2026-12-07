@@ -221,8 +221,8 @@ describe "Burl::Migrate to v37 (ADR-0059)" do
       raw(path) do |db|
         # A new table is one object to the guard, not its columns; a new column
         # of a table it knows is one object.
-        # v38's `key_revocations`, `recipe_runs`, `stamps`, `stamp_removals`, the sync record (`sync_peers`, `sync_peer_roots`) and `edge_copies`, v39's `notes.deleted` and `note_log` (ADR-0067), and v40's `trust_records`, `guidance_writes` and `line_attributions.arrival`, and v41's `shader_writes` are later than the step under test.
-        extra = (declared(db) - v36_declared).reject { |name| name.starts_with?("column notebook_identity.") || name.includes?("key_revocations") || name.includes?("recipe_runs") || name.includes?("stamps") || name.includes?("stamp_removals") || name.includes?("sqlar_content_hash_idx") || name.includes?("sync_peer") || name.includes?("edge_copies") || name == "column notes.deleted" || name == "index notes_deleted_idx" || name.includes?("note_log") || name.includes?("trust_records") || name.includes?("guidance_writes") || name.includes?("shader_writes") || name == "column line_attributions.arrival" }
+        # v38's `key_revocations`, `recipe_runs`, `stamps`, `stamp_removals`, the sync record (`sync_peers`, `sync_peer_roots`) and `edge_copies`, v39's `notes.deleted` and `note_log` (ADR-0067), and v40's `trust_records`, `guidance_writes` and `line_attributions.arrival`, and v41's `shader_writes`, and v42's `write_log` (ADR-0070) are later than the step under test.
+        extra = (declared(db) - v36_declared).reject { |name| name.starts_with?("column notebook_identity.") || name.includes?("key_revocations") || name.includes?("recipe_runs") || name.includes?("stamps") || name.includes?("stamp_removals") || name.includes?("sqlar_content_hash_idx") || name.includes?("sync_peer") || name.includes?("edge_copies") || name == "column notes.deleted" || name == "index notes_deleted_idx" || name.includes?("note_log") || name.includes?("trust_records") || name.includes?("guidance_writes") || name.includes?("shader_writes") || name.includes?("write_log") || name == "column line_attributions.arrival" }
         extra.to_a.sort.should eq(["column published_copies.holder", "table notebook_identity"])
       end
     end
@@ -331,7 +331,14 @@ describe "the notebook id's table is one page (ADR-0059)" do
         raw(path) { |db| db.exec "VACUUM" }
         with_pages = raw(path, &.scalar("PRAGMA page_count").as(Int64))
         without = raw(plain, &.scalar("PRAGMA page_count").as(Int64))
-        (with_pages - without).should eq(1)
+        # The table's own page, apart from `sqlite_schema`'s: whether the
+        # table's one line of schema text tips `sqlite_schema` onto another
+        # page depends on everything else the schema holds. At v42 it does
+        # (plan 2320 WLOG-1: 2 pages, 1 of them `sqlite_schema`'s), and at
+        # v41 it did not.
+        schema = ->(p : String) { raw(p, &.scalar("SELECT count(*) FROM dbstat WHERE name = 'sqlite_schema'").as(Int64)) }
+        (with_pages - without - (schema.call(path) - schema.call(plain))).should eq(1)
+        raw(path, &.scalar("SELECT count(*) FROM dbstat WHERE name = 'notebook_identity'").as(Int64)).should eq(1)
       end
     end
   end

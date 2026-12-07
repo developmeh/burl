@@ -2340,7 +2340,11 @@ CREATE TRIGGER objects_keep_annotated BEFORE DELETE ON objects
 -- (`Merkle::REACHABLE_CTE`). `from_parent` (a `stable_id`, NULL for the
 -- top) and `from_sort_key` are where a `move` or a `delete` took the note
 -- from. `by` is NULL for the person at this machine, and
--- `mcp:<client name>` for burl-mcp.
+-- `mcp:<client name>` for burl-mcp. `via` is NULL for a change its writer
+-- made directly, and `'log'` for one a burl replayed from the write log
+-- (ADR-0070, v42): `at` and `by` are then the entry's, so History shows
+-- who wrote it and when, and that it arrived late. It is the last column
+-- because v42 adds it with `ALTER TABLE`, which puts it there.
 --
 -- All eight kinds are declared at v39 so the history view's slices (HV1,
 -- HV2) add rows and readers and no schema.
@@ -2353,10 +2357,45 @@ CREATE TABLE note_log (
     version       BLOB,
     from_parent   TEXT,
     from_sort_key TEXT,
-    by            TEXT
+    by            TEXT,
+    via           TEXT
 ) STRICT;
 
 CREATE INDEX note_log_note_idx ON note_log (note, seq);
+
+-- ------------------------------------------- write log (ADR-0070, plan 2320)
+--
+-- A note write this file refused, kept until a burl that can write the file
+-- replays it. One row per refused write, appended by burl-ui or burl-mcp;
+-- a replay applies the row and deletes it in one transaction. Outside the
+-- hash, never drained or synced, and every copy starts without its rows.
+--
+-- **Frozen at v42, columns and JSON alike.** An older build appends here to
+-- a file whose format is newer than its own, so no later format may change
+-- this table or what its JSON means. A change to either, a new `kind`
+-- included, is a new log beside this one (`write_log_2`), and no migration
+-- drops a log (Paul, REVIEW 2322 Q1). This is log format 1.
+--
+-- `seq`, `at`, `note`, `kind`, `from_parent`, `from_sort_key` and `by` mean
+-- what they mean in `note_log`; for a `create`, `note` is the id the writer
+-- minted. `base` is what the writer read, as JSON: a `save`'s lines as
+-- `[line stable_id, text]` pairs, a `rename`'s old title, NULL for a `move`.
+-- `change` is what it sent, as JSON, typed by `kind`. `writer` is the build
+-- that appended the row, as `burl --version` prints it; replay never reads
+-- it. Every entry holds its own text, so it replays with nothing else in
+-- the file.
+CREATE TABLE write_log (
+    seq           INTEGER PRIMARY KEY,
+    at            TEXT    NOT NULL,
+    note          TEXT    NOT NULL,
+    kind          TEXT    NOT NULL,
+    base          TEXT,
+    change        TEXT    NOT NULL,
+    from_parent   TEXT,
+    from_sort_key TEXT,
+    by            TEXT,
+    writer        TEXT    NOT NULL
+) STRICT;
 
 -- ------------------------------------------------------------- version
 --
@@ -2648,4 +2687,9 @@ CREATE INDEX note_log_note_idx ON note_log (note, seq);
 -- **41 is shader signatures** (plan 411, REVIEW 2247, SHADER-TRUST):
 -- `shader_writes`, new and empty, outside the hash. Its own number because
 -- v40 had already run on notebooks; a step that has run is frozen.
-PRAGMA user_version = 41;
+--
+-- **42 is the write log** (plan 2320, ADR-0070, WLOG-1): `write_log`, new
+-- and empty, and `note_log.via`. Both outside the hash, so nothing
+-- rehashes. A table and a column older builds do not declare, so every burl
+-- at 41 or older opens a v42 file read-only (ADR-0025).
+PRAGMA user_version = 42;

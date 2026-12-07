@@ -1,6 +1,9 @@
 # decoration_by_verbs_spec.cr baseline (plan 2184 RECORDS-11), recorded on b47362413 before
 # the move, twice, identical: key, table (or answer), row count and digest.
 # Each signature is written <sig>. The full-text index (notes_fts*) is left out.
+# Re-recorded for format v42 (plan 2320 WLOG-1, on 973f40254), twice, identical: every note_log
+# row gained a via cell, which moves the ids' labels. With via left out, every example held
+# to the record before it (120 examples, 0 failures).
 fork	answer.decoration	1 a995ee8bcdd9dc8c
 fork	answer.matches-home	1 35727316e66a2e0b
 fork	fork.attribution_writes	1 cde5fd3009681404
@@ -20,19 +23,19 @@ fork	fork.shader_writes	2 25279afba045b0d0
 fork	fork.shaders	2 58ad2a6ea60edbb1
 drain	answer.decoration	1 53dfc5bd763ba4ab
 drain	answer.preview	1 336a20f33a87fe49
-drain	home.attribution_writes	1 bc8ee03d99e9a16e
+drain	home.attribution_writes	1 2cd435d9f5a58785
 drain	home.bindings	2 b5cd939794d2712d
-drain	home.blocks	1 d3f5d9d47a98cd16
-drain	home.file_settings	2 89819da21b20ac7f
+drain	home.blocks	1 3f8a8245e24900b8
+drain	home.file_settings	2 27f87a85ffbcf321
 drain	home.identity_keys	1 7984e687e8a5da53
-drain	home.line_attributions	1 e6bf6ca417930f25
-drain	home.merkle_roots	6 74a90107c83acf1b
-drain	home.note_hashes	1 dbe2b6be87cfefb0
-drain	home.note_log	1 fdb6ba4c8690ec87
+drain	home.line_attributions	1 2936a0345ccc2a75
+drain	home.merkle_roots	6 a847f3b226dbee3a
+drain	home.note_hashes	1 f28bb0c4e0921905
+drain	home.note_log	1 8bdb42d71122c0c3
 drain	home.notebook_identity	1 e952df9aca5f865d
-drain	home.notes	1 beef7f1f60f53e44
-drain	home.object_edges	8 c9e5a4df657cc3da
-drain	home.objects	10 fd0cf2012554fef6
-drain	home.published_copies	1 9924861818b048c0
-drain	home.shader_writes	4 b675f6801893711b
+drain	home.notes	1 0cdcadd3b751f4d2
+drain	home.object_edges	8 6fa5cfb612f70092
+drain	home.objects	10 0b96a4b53c3540f7
+drain	home.published_copies	1 bae450af79dae8f3
+drain	home.shader_writes	4 5e636519c4af5e13
 drain	home.shaders	2 fb56895303428396

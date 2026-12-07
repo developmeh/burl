@@ -1,5 +1,8 @@
 # attachments_reads_by_verbs_spec.cr baseline (plan 2184 RECORDS-8c), recorded on c43d690f8
 # before the move, twice, identical: key, table (or answer), row count and digest.
+# Re-recorded for format v42 (plan 2320 WLOG-1, on 973f40254), twice, identical: every note_log
+# row gained a via cell, which moves the ids' labels. With via left out, every example held
+# to the record before it (120 examples, 0 failures).
 switch	answer.fork-digest-after	1 00b77bc8e9936d44
 switch	answer.fork-digest-before	1 58b8bcdb5a1a91f0
 switch	answer.listed	1 aa8dc2e9e6a2a070
@@ -23,40 +26,40 @@ send	answer.held-large	1 8a1fa1c3492cb7ce
 send	answer.held-none	1 a7c7148dfc0edc2b
 send	answer.held-small	1 85b63cfbfefa4844
 send	answer.modes	1 80536f08b629341d
-send	home.blocks	1 8b1f9d5f02a7db0d
+send	home.blocks	1 0dc965a74056f275
 send	home.file_chunks	1 05d23865368f0456
-send	home.files	1 255ef4c0298bcf74
-send	home.merkle_roots	5 b79e4e87ac56d996
+send	home.files	1 badee32723f73166
+send	home.merkle_roots	5 13588e84470ec869
 send	home.note_files	1 e6026b36a188af32
-send	home.note_hashes	1 4ca9663289f6bd29
-send	home.note_log	1 b69b0af45e467e3d
+send	home.note_hashes	1 f47758c23e16cb19
+send	home.note_log	1 fb2c4852201873c0
 send	home.notebook_identity	1 dd11f44fda3467f4
-send	home.notes	1 a987ee883ad4b963
+send	home.notes	1 78b5f74f69f3b541
 send	home.notes_fts	1 e92ab744661c3dfc
 send	home.notes_fts_config	1 3d2d7e71c1568337
 send	home.notes_fts_data	4 d87de9cdff3f5678
 send	home.notes_fts_docsize	1 27f915bede8357ce
 send	home.notes_fts_idx	2 9ecf044c6b28bb84
-send	home.object_edges	6 6d2bdc8992a4b86d
-send	home.objects	8 f7eb3c5c4c0d6335
-send	home.sqlar	1 786574c97798eeb9
+send	home.object_edges	6 68f430d40e459c7b
+send	home.objects	8 3a55eba8d8df2d2d
+send	home.sqlar	1 5326ee6e4d105de7
 pictures	answer.picture0	1 907e02eda0636da3
 pictures	answer.picture1	1 83aa8facdb5902a8
 pictures	answer.picture2	1 711db85ab1d6fd6c
-pictures	home.blocks	1 8b1f9d5f02a7db0d
+pictures	home.blocks	1 0dc965a74056f275
 pictures	home.file_chunks	1 05d23865368f0456
-pictures	home.files	1 255ef4c0298bcf74
-pictures	home.merkle_roots	5 b79e4e87ac56d996
+pictures	home.files	1 badee32723f73166
+pictures	home.merkle_roots	5 13588e84470ec869
 pictures	home.note_files	1 e6026b36a188af32
-pictures	home.note_hashes	1 4ca9663289f6bd29
-pictures	home.note_log	1 b69b0af45e467e3d
+pictures	home.note_hashes	1 f47758c23e16cb19
+pictures	home.note_log	1 fb2c4852201873c0
 pictures	home.notebook_identity	1 dd11f44fda3467f4
-pictures	home.notes	1 a987ee883ad4b963
+pictures	home.notes	1 78b5f74f69f3b541
 pictures	home.notes_fts	1 e92ab744661c3dfc
 pictures	home.notes_fts_config	1 3d2d7e71c1568337
 pictures	home.notes_fts_data	4 d87de9cdff3f5678
 pictures	home.notes_fts_docsize	1 27f915bede8357ce
 pictures	home.notes_fts_idx	2 9ecf044c6b28bb84
-pictures	home.object_edges	6 6d2bdc8992a4b86d
-pictures	home.objects	8 f7eb3c5c4c0d6335
-pictures	home.sqlar	1 786574c97798eeb9
+pictures	home.object_edges	6 68f430d40e459c7b
+pictures	home.objects	8 3a55eba8d8df2d2d
+pictures	home.sqlar	1 5326ee6e4d105de7

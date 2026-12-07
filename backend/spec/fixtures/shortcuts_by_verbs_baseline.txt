@@ -2,39 +2,42 @@
 # the move, twice, identical: key, table (or answer), row count and digest.
 # Re-recorded on e3f58a158 (RECORDS-5) with CANON-NULLS, twice, identical: a clock column
 # is written <time> or <null>, never left out (plan 2184).
+# Re-recorded for format v42 (plan 2320 WLOG-1, on 973f40254), twice, identical: every note_log
+# row gained a via cell, which moves the ids' labels. With via left out, every example held
+# to the record before it (120 examples, 0 failures).
 drain	answer.count	1 daff7290f52f4ac9
 drain	answer.listed	1 4e6e2030bd23d678
-drain	home.blocks	2 e52a869922871ee8
-drain	home.imports	1 846fa8cdbe5ba8f9
-drain	home.merkle_roots	8 738765898a2d0f04
-drain	home.note_hashes	2 c2007decc09695f7
-drain	home.note_log	2 228557515df5a071
+drain	home.blocks	2 1a146247828253d9
+drain	home.imports	1 e898c9bb9f389f8c
+drain	home.merkle_roots	8 951729b2a2a91ab8
+drain	home.note_hashes	2 20c184d817bf52fe
+drain	home.note_log	2 c4f47fba5a4d8be8
 drain	home.notebook_identity	1 dd11f44fda3467f4
-drain	home.notes	2 8f659f72d51a2853
+drain	home.notes	2 9fab5ca52b0b5a45
 drain	home.notes_fts	2 b88046fd7a0b9a71
 drain	home.notes_fts_config	1 3d2d7e71c1568337
 drain	home.notes_fts_data	6 75c140e3b10f324d
 drain	home.notes_fts_docsize	2 9ad367b14dc925ee
 drain	home.notes_fts_idx	4 ecc0722517df93ce
-drain	home.object_edges	14 edcc41f5b580cbb8
-drain	home.objects	13 3f2bc6c8c93fc8ee
-drain	home.published_copies	1 584e8f856bef1b16
+drain	home.object_edges	14 496d141e4dcc5a06
+drain	home.objects	13 daae5b75e34e338c
+drain	home.published_copies	1 6b53c144621f4b0d
 drain	home.shortcuts	2 015ffcbb3b1905c1
 revert	answer.count	1 b7fd85ea95b3f683
 revert	answer.listed	1 4abb0d6c76650d51
-revert	home.blocks	3 9742d28dcbd2d209
-revert	home.merkle_roots	13 a8ddac65a8596433
-revert	home.note_hashes	3 9a779451e5efab6e
-revert	home.note_log	3 60405c8e12258be2
+revert	home.blocks	3 c9bf7ec24a72288f
+revert	home.merkle_roots	13 ac312d8d96a73a37
+revert	home.note_hashes	3 8e714cbcb1d62dce
+revert	home.note_log	3 25f24aa96d455c69
 revert	home.notebook_identity	1 dd11f44fda3467f4
-revert	home.notes	3 2263e329808d91a8
+revert	home.notes	3 eba793faf181ad02
 revert	home.notes_fts	3 8fafdbad9cbdcbc5
 revert	home.notes_fts_config	1 3d2d7e71c1568337
 revert	home.notes_fts_data	15 e98db0a31a82bdc0
 revert	home.notes_fts_docsize	3 bffb92eedb8fe401
 revert	home.notes_fts_idx	13 70c5afb58da1fa1e
-revert	home.object_edges	24 176a95e29570f926
-revert	home.objects	19 9d5d406eabece12c
+revert	home.object_edges	24 893e3d36537900ff
+revert	home.objects	19 0e268309e7f74b1f
 revert	home.shortcuts	3 2af12e7307034978
 desk-pull	answer.count	1 b7fd85ea95b3f683
 desk-pull	answer.listed	1 b1bb60c96de5c22a

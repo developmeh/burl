@@ -339,7 +339,14 @@ module Burl
     # older opens a v41 file read-only (ADR-0025). Its own number rather than
     # a part of v40: v40 had run on notebooks before this landed, and a step
     # that has run is frozen. See `#to_v41`.
-    CURRENT_VERSION = 41
+    #
+    # **42 is the write log** (plan 2320, ADR-0070, WLOG-1). The table
+    # `write_log`, new and empty, frozen in its shape from here on, and
+    # `note_log.via`, NULL on every existing row. Both outside the hash, so
+    # no rehash. A table and a column older builds do not declare, so every
+    # burl at 41 or older opens a v42 file read-only (ADR-0025). See
+    # `#to_v42`.
+    CURRENT_VERSION = 42
 
     # The format a `.burl` is stamped with, read off its SQLite header
     # (`PRAGMA user_version` is the four big-endian bytes at offset 60),
@@ -847,6 +854,10 @@ module Burl
               # hash, so anywhere relative to the rehash; after v40 so its
               # identity neighbors are there.
               migrated = true if step(span, "v41") { to_v41(conn) }
+              # v42 (plan 2320, ADR-0070): the write log and `note_log.via`,
+              # outside the hash, so anywhere relative to the rehash; after
+              # `#to_v39_note_log`, which creates the table `via` joins.
+              migrated = true if step(span, "v42") { to_v42(conn) }
               # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
               # and **it has no version number at all** -- not even a
               # skipped one. See `#live_tree_current?` for why the tag on
@@ -4501,6 +4512,47 @@ module Burl
       conn.exec IDENTITY_DDL["shader_writes"]
       true
     end
+
+    # 41 -> 42 (plan 2320, ADR-0070, WLOG-1): the write log. Each part is
+    # probed on its own, on the schema, not the number (ADR-0025):
+    #
+    # - `write_log`, created empty when absent, from `WRITE_LOG_DDL`. Not an
+    #   identity table: its rows are this file's own refused writes, and a
+    #   copy carries none (ADR-0070 section 4).
+    # - `note_log.via`, added when absent, NULL on every existing row: those
+    #   were all written directly. `ALTER TABLE` puts it last, which is
+    #   where `schema.sql` declares it.
+    private def self.to_v42(conn : DB::Connection) : Bool
+      changed = false
+      unless table?(conn, "write_log")
+        conn.exec WRITE_LOG_DDL
+        changed = true
+      end
+      if table?(conn, "note_log") && !column?(conn, "note_log", "via")
+        conn.exec "ALTER TABLE note_log ADD COLUMN via TEXT"
+        changed = true
+      end
+      changed
+    end
+
+    # `write_log` as `schema.sql` declares it, for `#to_v42`. **Frozen**
+    # (ADR-0070 section 3): an older build appends to this table in a file
+    # newer than itself, so its shape never changes. A new log format is a
+    # new table beside it.
+    WRITE_LOG_DDL = <<-SQL
+      CREATE TABLE write_log (
+          seq           INTEGER PRIMARY KEY,
+          at            TEXT    NOT NULL,
+          note          TEXT    NOT NULL,
+          kind          TEXT    NOT NULL,
+          base          TEXT,
+          change        TEXT    NOT NULL,
+          from_parent   TEXT,
+          from_sort_key TEXT,
+          by            TEXT,
+          writer        TEXT    NOT NULL
+      ) STRICT
+      SQL
 
     # `line_attributions` rebuilt with `arrival INTEGER PRIMARY KEY` (plan
     # 411's durable arrival key). The author card names the writer whose row

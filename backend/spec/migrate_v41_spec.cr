@@ -37,8 +37,8 @@ private def v41_root(path : String) : String
 end
 
 describe "Burl::Migrate to v41 (plan 411, REVIEW 2247, SHADER-TRUST)" do
-  it "is the current version" do
-    Burl::Migrate::CURRENT_VERSION.should eq(41)
+  it "is this version or a later one" do
+    Burl::Migrate::CURRENT_VERSION.should be >= 41
   end
 
   it "adds shader_writes, empty, to a v40 file, and moves no note's hash" do
@@ -56,7 +56,7 @@ describe "Burl::Migrate to v41 (plan 411, REVIEW 2247, SHADER-TRUST)" do
       v41_raw(path) do |raw|
         v41_sql(raw, "shader_writes").should eq(Burl::Migrate::IDENTITY_DDL["shader_writes"])
         raw.scalar("SELECT COUNT(*) FROM shader_writes").should eq(0)
-        raw.scalar("PRAGMA user_version").as(Int64).should eq(41)
+        raw.scalar("PRAGMA user_version").as(Int64).should eq(Burl::Migrate::CURRENT_VERSION)
       end
       v41_root(path).should eq(before)
     end

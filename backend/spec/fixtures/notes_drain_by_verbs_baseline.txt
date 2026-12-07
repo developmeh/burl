@@ -1,31 +1,34 @@
 # notes_drain_by_verbs_spec.cr baseline (plan 2184 RECORDS-9b), recorded on e429369f7 before
 # the move, twice, identical: key, table (or answer), row count and digest.
 # The full-text index (notes_fts*) is left out: it is derived from notes and blocks, which are here.
-file-drain	answer.report	1 3f4875bd7d1f4e83
+# Re-recorded for format v42 (plan 2320 WLOG-1, on 973f40254), twice, identical: every note_log
+# row gained a via cell, which moves the ids' labels. With via left out, every example held
+# to the record before it (120 examples, 0 failures).
+file-drain	answer.report	1 34ee4118313fedfd
 file-drain	answer.titles	1 af6d85c75dc362b1
-file-drain	home.blocks	10 b2a6bebe5f9d8716
-file-drain	home.edge_copies	10 10319a1a99db4d51
-file-drain	home.guidance_acceptance	1 5be74040f9fd9bf2
-file-drain	home.guidance_blocks	2 4c3bc9a32e205ddb
-file-drain	home.imports	1 7e023ebe9066ee06
-file-drain	home.merkle_roots	13 22396c67ab10e84b
-file-drain	home.note_hashes	6 180103496654cb83
-file-drain	home.note_log	8 74af6893e57406b6
+file-drain	home.blocks	10 de3deefa3d7614ad
+file-drain	home.edge_copies	10 074143d267fd2b87
+file-drain	home.guidance_acceptance	1 efbd6aa900679546
+file-drain	home.guidance_blocks	2 6b012a11ff9e5beb
+file-drain	home.imports	1 50d052abb722892c
+file-drain	home.merkle_roots	13 d1826726cd2a9d4f
+file-drain	home.note_hashes	6 74962d1946bd72ac
+file-drain	home.note_log	8 6105c5cefda84628
 file-drain	home.notebook_identity	1 dd11f44fda3467f4
-file-drain	home.notes	6 37f3bd584f2d512c
-file-drain	home.object_edges	74 451e6a7e9f724348
-file-drain	home.objects	52 d597169d6568c566
-file-drain	home.published_copies	1 60cd89ae2ad459d9
+file-drain	home.notes	6 c367d930f8fda2f5
+file-drain	home.object_edges	74 0eb65156e1b5a231
+file-drain	home.objects	52 aff9937510e6062b
+file-drain	home.published_copies	1 9ff198ae3074233c
 objects-drain	answer.titles	1 af6d85c75dc362b1
-objects-drain	home.blocks	10 3b2705709d906140
-objects-drain	home.edge_copies	2 702b3b0cf22b602e
-objects-drain	home.guidance_acceptance	1 bb01da684aeaad6f
-objects-drain	home.guidance_blocks	2 c2bef6472280a1ee
-objects-drain	home.imports	1 9eb9da7e6e6b9548
-objects-drain	home.merkle_roots	12 9186d70eb264d447
-objects-drain	home.note_hashes	6 f97bb0587121d286
-objects-drain	home.note_log	7 fac0bed8721c98d2
+objects-drain	home.blocks	10 7566a4e491819ccd
+objects-drain	home.edge_copies	2 5f63bcb70e803c6f
+objects-drain	home.guidance_acceptance	1 c024462a11b73e71
+objects-drain	home.guidance_blocks	2 3a8a0c13f8b5ad0b
+objects-drain	home.imports	1 3259db55b2f31293
+objects-drain	home.merkle_roots	12 9d94778e567b7077
+objects-drain	home.note_hashes	6 1deafb7e8ff20fb3
+objects-drain	home.note_log	7 af188cd850741f06
 objects-drain	home.notebook_identity	1 dd11f44fda3467f4
-objects-drain	home.notes	6 b65d1de9ef33222d
-objects-drain	home.object_edges	64 a631d006c752f974
-objects-drain	home.objects	44 a1db7073bc93ed72
+objects-drain	home.notes	6 5a7564e5e67d12fb
+objects-drain	home.object_edges	64 347bd71998c193cf
+objects-drain	home.objects	44 3bb8e760abd5edaa

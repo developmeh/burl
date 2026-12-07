@@ -229,7 +229,20 @@ row 1 marker none
 # Both roots are allocated with no row in the log, so every copy pays
 # them: `scenario-2.burl`, `scenario-light.burl`, `untitled.burl` and
 # `a-other.burl` all moved by the same 8.0 KB.
-footer_file scenario.burl - 498.1 KB - 6 notes
+#
+# 498.1 -> 502.1 KB with the write log (format v42, ADR-0070, plan
+# 2320 WLOG-1), and every golden moved again. **One page: `write_log`'s
+# root, allocated with no row in it.** `note_log.via` adds no page to
+# the fixture. A NULL is a header byte with no payload, and the
+# fixture's pages have room for it. This time the copies did not all
+# move together. `untitled.burl` and `a-other.burl` moved by the
+# fixture's 4.0 KB. The vacuumed copies `scenario-2.burl` and
+# `scenario-light.burl` moved by 8.0 KB, so a strip now reads
+# `502.1 KB -> 506.1 KB`. Those numbers are the harness's own. The
+# second page in a vacuumed copy has not been attributed by measurement.
+# The likely cause is the via byte on each copied `note_log` row,
+# because a vacuumed copy packs its pages full.
+footer_file scenario.burl - 502.1 KB - 6 notes
 footer_save saved 14:32
 footer_chip nav
 

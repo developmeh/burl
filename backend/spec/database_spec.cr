@@ -203,7 +203,10 @@ describe Burl::Database do
           # burl-backend-spec on lane-trust 892149bea.
           # 124 -> 126 with v41 (plan 411, REVIEW 2247): `shader_writes` and
           # the autoindex its primary key makes.
-          objects.should eq(126)
+          # 126 -> 127 with v42 (plan 2320, ADR-0070): `write_log`, a rowid
+          # table and so no autoindex. `note_log.via` is a column, not an
+          # object.
+          objects.should eq(127)
         ensure
           db.close
         end
@@ -310,7 +313,7 @@ describe Burl::Database do
       rows
     end
 
-    it "keeps no comment in a new file's sqlite_schema, and the file is 6 pages smaller" do
+    it "keeps no comment in a new file's sqlite_schema, and the file is 7 pages smaller" do
       with_scratch_path do |commented|
         with_scratch_path do |created|
           replay_sql_script(Burl::Database::SCHEMA_SQL, into: commented)
@@ -319,8 +322,11 @@ describe Burl::Database do
           DB.open("sqlite3://#{created}?mode=ro") do |db|
             db.scalar("SELECT count(*) FROM sqlite_schema WHERE sql LIKE '%--%'").as(Int64).should eq(0)
           end
-          # The commented source is 125 pages at v41, with `shader_writes` and
-          # its autoindex (plan 411, REVIEW 2247). It was 123 at v40, with v40's two trust
+          # The commented source is 127 pages at v42, with `write_log` and
+          # `note_log.via` (plan 2320, ADR-0070; measured with sqlite3 on
+          # schema.sql before and after, 125 and 127). It was 125 at v41,
+          # with `shader_writes` and its autoindex (plan 411, REVIEW 2247),
+          # and 123 at v40, with v40's two trust
           # tables and their autoindexes (plan 411, measured by the desk's
           # burl-backend-spec on lane-trust 892149bea: 503808 bytes).
           # It was 119 at v39 with `note_log` and its
@@ -330,9 +336,13 @@ describe Burl::Database do
           # stripped one 110, at v38 with the sync record's two tables and
           # `edge_copies`, plan 247 slices B and C; 112 and 106 before them;
           # what `.create` adds beyond the script is the same either way, so
-          # the difference is the stripped comments and nothing else.
-          sqlite_image_bytes(commented).should eq(125_i64 * 4096)
-          (sqlite_image_bytes(commented) - sqlite_image_bytes(created)).should eq(6_i64 * 4096)
+          # the difference is the stripped comments and nothing else. It is 7
+          # pages at v42, 6 before: the commented source took 2 more pages
+          # and the stripped one 1 (measured by the desk's burl-backend-spec
+          # on lane-wlog1, WLOG-1), since the commented schema text crosses a
+          # page boundary the stripped text does not.
+          sqlite_image_bytes(commented).should eq(127_i64 * 4096)
+          (sqlite_image_bytes(commented) - sqlite_image_bytes(created)).should eq(7_i64 * 4096)
         end
       end
     end
