@@ -1,0 +1,6 @@
+@startuml
+skinparam componentStyle rectangle
+() I
+I - [a]
+[a] --> [b]
+@enduml

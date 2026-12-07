@@ -1,0 +1,5 @@
+@startuml
+left to right direction
+[a] --> [b]
+[b] ..> [c] : uses
+@enduml

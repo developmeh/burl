@@ -160,8 +160,13 @@ and `USymbolInterface` read at a00eddaf). `() X`, `() "L" as a` and
 `() X`, and so does any link end that names no element, in a link whose
 other end is a component or a node (`A --> bar`). The hand-off (G1)
 takes a source whose first catch-all is an interface line when another
-catch-all is a component or node line. A source of interfaces alone is a
-CLASS diagram to the jar (i8), the class path's (14 S28).
+catch-all is a plain element's line: a `component`, `node` or `file`
+line, a `[L]`, or a link from a `[L]` (since P2e: component-diagram-13
+and -15, and probes h01 to h03, whose only other lines are such links).
+A source of interfaces alone is a CLASS diagram to the jar (i8), the
+class path's (14 S28). A direction line first (`left to right
+direction`, T15) hands over on the same terms as a rectangle after it
+(h04).
 ## Semantics
 
 **S1. Entities and links.** Each element is an entity, in source order.
@@ -969,8 +974,9 @@ margins alone, 40 x 30, with no text (-21's `A.6`).
 is its box alone, with no icon and margins of 10 on every side (the text
 10 in and 10 + its ascent down; the box 20 wider and 20 taller than the
 text, 20 x 20 when empty). A composite's frame has no icon, and its name's
-baseline is 16.966 below the frame's top. `componentStyle uml2` is the
-default and changes nothing. `skinparam BackgroundColor transparent`
+baseline is 16.966 below the frame's top. An interface keeps its circle
+(-15, h03: P2e). `componentStyle uml2` is the default and changes
+nothing. `skinparam BackgroundColor transparent`
 writes no background on the page. Every other skinparam stays refused
 by name in a component diagram (`componentStyle uml1` draws another
 shape, unmeasured); -19's stereotypes and its component and
@@ -1173,7 +1179,8 @@ probes f01 to f11).
   (S32; f07, f11).
 
 Refused by name, unmeasured: a node body with no member, a `file` with
-a body, a stereotype or a colour, and a node body under
+a body, a stereotype or a colour, a file named alias-first (`file f1 as
+"File 1"`), and a node body under
 `componentStyle rectangle` or the component skinparams (S36, S44).
 
 ## Oracle transcripts

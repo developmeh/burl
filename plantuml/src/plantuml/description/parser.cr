@@ -172,6 +172,8 @@ module PlantUML::Description
     # A file (12 S45): `file f` or `file "L" as f`, and any `file` line.
     FILE      = /\Afile#{WS}+(?:"([^"]*)"#{WS}+as#{WS}+([\p{L}\p{N}_]+)|([\p{L}\p{N}_.]+))\z/i
     FILE_LINE = /\Afile#{WS}/i
+    # A file named alias-first, `file f1 as "File 1"`: unmeasured (12 S45).
+    FILE_ALIAS_FIRST = /\Afile#{WS}+[\p{L}\p{N}_.]+#{WS}+as#{WS}+"/i
     # A component whose label is the lines up to a `]` (12 S35):
     # `component A.5 [` then `A.5]`.
     BODY_OPEN = /\Acomponent#{WS}+(?:"([^"]*)"|([\p{L}\p{N}_.]+))#{WS}+\[(.*)\z/i
@@ -352,6 +354,8 @@ module PlantUML::Description
         gap(number, raw, "a component with a stereotype, a colour or a body")
       when NODE_LINE.matches?(text)
         gap(number, raw, "a node with a stereotype, a colour or a body")
+      when FILE_ALIAS_FIRST.matches?(text)
+        gap(number, raw, "a file named alias-first")
       when FILE_LINE.matches?(text)
         gap(number, raw, "a file with a stereotype, a colour or a body")
       else
@@ -554,7 +558,8 @@ module PlantUML::Description
     return true if c4_shape?(u) || c4_person?(u)
     return false unless catch_all?(u)
     return true if rectangle?(u) || plain_component?(u) || plain_interface?(u, d)
-    Parser::DIRECTION.matches?(u.source.strip) && d.unsupported.any? { |x| catch_all?(x) && rectangle?(x) }
+    # A direction first, then a rectangle (12 T15) or a plain element (P2e).
+    Parser::DIRECTION.matches?(u.source.strip) && (d.unsupported.any? { |x| catch_all?(x) && rectangle?(x) } || plain_after?(d))
   end
 
   #
@@ -587,12 +592,19 @@ module PlantUML::Description
   # `component` line, a `[L]` shorthand, or a link from a `[L]`. `[*]`
   # is a state diagram's start and never matches; a `[->` is a sequence
   # message, read before the catch-all.
-  # An interface line first (12 G9), with a component or node line after it:
-  # a source of interfaces alone is the class path's (14 S28), which the CLI
-  # tries first.
+  # An interface line first (12 G9), with a plain element's line after it: a
+  # `component`, `node` or `file` line, a `[L]`, or a link from one (12
+  # G9; P2e, component-diagram-13). A source of interfaces alone is the
+  # class path's (14 S28), which the CLI tries first.
   private def self.plain_interface?(u : Unsupported, d : Diagram) : Bool
     return false unless Parser::INTERFACE.matches?(u.source.strip)
-    d.unsupported.any? { |x| catch_all?(x) && (Parser::COMPONENT_LINE.matches?(x.source.strip) || Parser::NODE_LINE.matches?(x.source.strip)) }
+    plain_after?(d)
+  end
+
+  # Whether the sequence parse refuses a plain element's line at its
+  # catch-all.
+  private def self.plain_after?(d : Diagram) : Bool
+    d.unsupported.any? { |x| catch_all?(x) && plain_component?(x) }
   end
 
   private def self.plain_component?(u : Unsupported) : Bool

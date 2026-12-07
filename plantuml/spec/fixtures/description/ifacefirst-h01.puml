@@ -1,0 +1,4 @@
+@startuml
+interface I
+[a] --> I
+@enduml
