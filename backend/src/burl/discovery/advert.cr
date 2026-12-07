@@ -90,7 +90,7 @@ module Burl
       # Present, as `pair=person`, only while the burl shows a code to add a
       # person (plan 411, PAIR-PERSON, frame trust-p3-type-code mark 1):
       # the picker marks that row "code on" and lets only it be picked.
-      KEY_PAIR = "pair"
+      KEY_PAIR    = "pair"
       PAIR_PERSON = "person"
 
       # RFC 6763 §6.4 recommends 9 characters or fewer for a key and

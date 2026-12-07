@@ -26,6 +26,10 @@ module Burl
       REFUSED_NOT_SHOWING = "not-showing"
       PERSON_NOT_SHOWING  = "this burl is not showing a code to add a person"
 
+      # `POST /pair/<id>`: a person request's asker answering it. Matched in
+      # `#handle`'s POST case beside `PAIR_ROUTE` (`#serve_pair_post`).
+      PAIR_ANSWER_PATH = %r{\A/pair/}
+
       # Whether Show a code (P2) is open on this burl. While it is, the
       # advert carries `pair=person` and the person routes answer.
       @person_pairing = false
@@ -135,6 +139,13 @@ module Burl
             json.field "poll", secret
           end
         end
+      end
+
+      # A `POST` to `/pair` (a request: a machine's or a person's) or to
+      # `/pair/<id>` (a person request's asker answering it).
+      private def serve_pair_post(context : HTTP::Server::Context, path : String) : Nil
+        return serve_pair_request(context) if path == PAIR_ROUTE
+        serve_pair_answer(context, path[PAIR_PREFIX.size..])
       end
 
       # `POST /pair/<id>`, with the poll secret: the asker's own answer to

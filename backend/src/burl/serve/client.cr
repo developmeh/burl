@@ -969,7 +969,6 @@ end
 # inherits from Client::Error.
 require "./client_phone"
 require "./client_pair"
-require "./client_person_pair"
 require "./client_signed"
 require "./client_refused"
 require "./client_wire"

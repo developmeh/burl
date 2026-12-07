@@ -521,10 +521,8 @@ module Burl
           when RECEIVE_ROUTE                                                                  then return serve_receive(context)
           when FORK_ROUTE                                                                     then return serve_fork(context)
           when SYNC_ROUTE, SYNC_ACK_ROUTE, SYNC_TREE_ROUTE, SYNC_UP_ROUTE, SYNC_UP_FILE_ROUTE then return serve_sync_post(context, path)
-          when PAIR_ROUTE                                                                     then return serve_pair_request(context)
+          when PAIR_ROUTE, PAIR_ANSWER_PATH                                                   then return serve_pair_post(context, path)
           end
-          # A person request's asker answering it (PAIR-PERSON), by its poll secret.
-          return serve_pair_answer(context, path[PAIR_PREFIX.size..]) if path.starts_with?(PAIR_PREFIX)
         end
 
         unless request.method == "GET"
@@ -1241,7 +1239,6 @@ end
 
 require "./host_phone"
 require "./host_pair"
-require "./host_person_pair"
 require "./host_range"
 require "./host_session_form"
 require "./host_keepalive"

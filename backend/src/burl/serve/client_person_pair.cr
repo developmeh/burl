@@ -30,8 +30,8 @@ module Burl
                               home : Burl::Identity::Root) : PersonTicket
         me = signer.root
         proof = signer.sign(Host.person_statement(me.fingerprint, home.fingerprint))
-        body = {kind: "person",
-                root: {fingerprint: me.fingerprint, public_key: Base64.strict_encode(me.public_key), name: me.name},
+        body = {kind:  "person",
+                root:  {fingerprint: me.fingerprint, public_key: Base64.strict_encode(me.public_key), name: me.name},
                 proof: Base64.strict_encode(proof)}.to_json
         response = person_post(base_url, Host::PAIR_ROUTE, HTTP::Headers{Host::CODE_HEADER => code}, body)
         parsed = JSON.parse(response.body)

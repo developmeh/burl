@@ -230,7 +230,7 @@ module Burl
         @person_error = nil
         home = link_home || return (@person_error = PAIR_NEEDS_IDENTITY)
         target = person_target || return (@person_error = PERSON_NO_PICK)
-        url, name = target
+        url = target[0]
         code = @person_code_field.text.strip.delete(' ')
         return (@person_error = PERSON_NO_CODE) if code.empty?
         other = Burl::Serve::Client.person_home(url, code)

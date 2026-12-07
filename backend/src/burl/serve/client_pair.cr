@@ -141,3 +141,5 @@ module Burl
     end
   end
 end
+
+require "./client_person_pair"
