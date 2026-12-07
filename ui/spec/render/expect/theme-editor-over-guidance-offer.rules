@@ -10,21 +10,25 @@
 #
 # Since #265 (option B, Paul 2026-09-26) the colour picker is the row
 # that gives: it takes what the budget leaves below its row at the
-# panel's anchored y, up to its full 76. Here that is
-# 252 - 24 - 162 - 12 = 54, so the panel is 162 + 54 + 12 = 228 tall and
-# ends at 252, on the strip and not under it. The picker is still drawn,
-# and the golden is what shows it at 54.
+# panel's anchored y, up to its full height. Before the inks row that
+# left 42 px here and the picker was drawn at 42, in a 228 px panel.
+#
+# The inks row (plan 1857, "Decoration review, item 5c", A) moved the
+# picker's row down by 22: 252 - 24 - 196 - 12 = 20, under the 32 px a
+# picker needs to be worth drawing, so here it steps aside and the slot
+# is edited by the hex field. The panel ends after that field's row:
+# 166 + 22 + 8 = 196 tall, ending at 220, above the strip.
 mode ThemeEditor
 
 # The strip, full width, in the band between the panes and the footer.
 region panel.guidance_offer 0 252 500 28
 
-# The panel, still at its anchored y, now 228 tall.
-overlay panel.theme_editor 40 24 300 228
+# The panel, still at its anchored y, now 196 tall with no picker.
+overlay panel.theme_editor 40 24 300 196
 region panel.theme_editor.border 40 24 300 1
-region panel.theme_editor.border 40 251 300 1
-region panel.theme_editor.border 40 25 1 226
-region panel.theme_editor.border 339 25 1 226
+region panel.theme_editor.border 40 219 300 1
+region panel.theme_editor.border 40 25 1 194
+region panel.theme_editor.border 339 25 1 194
 
 # The theme editor sits over the tree pane on purpose, so the note beside
 # it is the live preview (`App#draw`, app_draw.cr, ticket #166), and paints

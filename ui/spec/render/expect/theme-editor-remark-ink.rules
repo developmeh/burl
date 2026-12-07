@@ -1,0 +1,14 @@
+# `burl03`, the remark ink, selected, as theme-5c-a-burl03 draws it:
+# burl's amber, set by the scheme, 2.6:1 against the page and reported as
+# "low" (plan 1857, theme item 5c, A). Nothing forks by selecting it.
+mode ThemeEditor
+theme burl
+theme_slot 19 #d08a1a
+theme_hex #d08a1a
+
+# The theme editor sits over the tree pane on purpose, so the note beside
+# it is the live preview (`App#draw`, app_draw.cr, ticket #166), and paints
+# the background over the rows behind it and their guidance marks
+# (`App#host_panel_bounds`, app_kit.cr, ticket #174).
+covered_by_design tree.guidance_mark panel.theme_editor 2
+footer_save unsaved - autosave in 5s

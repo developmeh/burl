@@ -3475,6 +3475,23 @@ theme-editor-unused-slot	expand-all,down,down,edit-body,clipboard:# Heading\n\nA
 # on it 4.8:1 -- ok`, rather than against the page, where burl's own
 # rule color is 1.5:1.
 theme-editor-fill-slot	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,settings,theme-editor,theme-slot:1
+# The third row, burl's three inks (plan 1857, "Decoration review, item
+# 5c", A): `burl01` selected under burl, as the approved frame
+# theme-5c-a-burl01 draws it -- `burl01   chrome ink` over `set -- 7.4:1
+# against base00 -- ok`, the row labeled `chrome, error, remark inks`,
+# and the picker 22px shorter than before the row.
+theme-editor-chrome-ink	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,settings,theme-editor,theme-slot:17
+# `burl03`, the remark ink, as theme-5c-a-burl03 draws it: `set --
+# 2.6:1 against base00 -- low`. burl's amber is a mark, not text, and the
+# editor reports the number rather than hiding it.
+theme-editor-remark-ink	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,settings,theme-editor,theme-slot:19
+# One Light sets none of the three inks, so each is derived: `burl02`
+# follows base08 moved toward the page, and the line says `derived`.
+theme-editor-ink-derived	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,theme-next,theme-next,settings,theme-editor,theme-slot:18
+# `burl01` typed: the scheme forks to custom with the chrome's dark ink
+# set, and every border and secondary label redraws in it -- the frame
+# the plan's AC asks a `.rules` assertion of (`theme_chrome_dark`).
+theme-editor-ink-typed	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,settings,theme-editor,theme-slot:17,type:#2f5f8f
 # The live preview, typed: `base0D` is the heading slot, and the seven
 # characters of `#c62828` land on the seventh -- the field applies when
 # it holds a whole colour rather than on a commit key. The heading in

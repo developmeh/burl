@@ -1,0 +1,16 @@
+# One Light sets none of the three inks, so `burl02` is derived from its
+# base08 moved 30% toward the page, and the editor's line says "derived"
+# (plan 1857, theme item 5c, A). Selecting it forks nothing: the scheme is
+# still one-light, and `burl01` is still unset.
+mode ThemeEditor
+theme one-light
+theme_slot 18 #d8587a
+theme_hex #d8587a
+theme_chrome_dark #727479 none
+
+# The theme editor sits over the tree pane on purpose, so the note beside
+# it is the live preview (`App#draw`, app_draw.cr, ticket #166), and paints
+# the background over the rows behind it and their guidance marks
+# (`App#host_panel_bounds`, app_kit.cr, ticket #174).
+covered_by_design tree.guidance_mark panel.theme_editor 2
+footer_save unsaved - autosave in 5s

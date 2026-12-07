@@ -1,0 +1,24 @@
+# `burl01`, the chrome's ink, selected in the theme editor's third row
+# (plan 1857, "Decoration review, item 5c", A), as the approved frame
+# theme-5c-a-burl01 draws it. `theme_slot` reads past the seventeen
+# slots into the manifest's `inks`, so 17 is burl01 and the hex is the
+# ink the chrome draws with. burl sets it, so nothing forks.
+#
+# The panel is the same 300x250 it was before the row: the row's 22px
+# came out of the color picker, and the borders below say so.
+mode ThemeEditor
+theme burl
+theme_slot 17 #505050
+theme_hex #505050
+theme_chrome_dark #505050 #505050
+region panel.theme_editor.border 40 24 300 1
+region panel.theme_editor.border 40 273 300 1
+region panel.theme_editor.border 40 25 1 248
+region panel.theme_editor.border 339 25 1 248
+
+# The theme editor sits over the tree pane on purpose, so the note beside
+# it is the live preview (`App#draw`, app_draw.cr, ticket #166), and paints
+# the background over the rows behind it and their guidance marks
+# (`App#host_panel_bounds`, app_kit.cr, ticket #174).
+covered_by_design tree.guidance_mark panel.theme_editor 2
+footer_save unsaved - autosave in 5s

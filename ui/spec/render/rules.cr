@@ -1000,6 +1000,10 @@ class Manifest
   # dark ink it resolves to ("" in a manifest that predates the field).
   getter theme_burl01 : String
   getter theme_chrome_dark : String
+  # The three inks as drawn (`burl01` to `burl03`), the theme editor's
+  # indices 17 to 19 (plan 1857, theme item 5c); empty in a manifest
+  # that predates the field.
+  getter theme_inks : Array(String)
   # The settings panel's rows as values (ticket #205), name => value,
   # stringified so one rule can name any of them and a future row costs
   # a line in `app_manifest.cr` rather than a branch here. Empty for a
@@ -1444,6 +1448,7 @@ class Manifest
     @theme_hex = theme.try(&.["hex"].as_s) || ""
     @theme_burl01 = theme.try(&.["burl01"]?).try(&.as_s?) || ""
     @theme_chrome_dark = theme.try(&.["chrome_dark"]?).try(&.as_s?) || ""
+    @theme_inks = theme.try(&.["inks"]?).try(&.as_a?).try(&.map(&.as_s)) || [] of String
     @forced_repaints = j["animation"]?.try(&.["forced_repaints"]?).try(&.as_i64?) || -1_i64
     @stamps = j["stamps"]?.try(&.as_a?).try(&.map(&.as_s))
     @stamp_shader_asks = j["stamp_shader_asks"]?.try(&.as_a?).try(&.map(&.as_s))
@@ -4230,7 +4235,9 @@ class Rules
           @manifest.theme_slot == want_slot
         end
         if want_hex = parts[2]?
-          got = @manifest.theme_slots[want_slot]? || "none"
+          # Past the seventeen slots, the inks (plan 1857, theme item 5c).
+          slots = @manifest.theme_slots
+          got = (want_slot < slots.size ? slots[want_slot]? : @manifest.theme_inks[want_slot - slots.size]?) || "none"
           check "expected slot #{want_slot} to be #{want_hex}, got #{got}" do
             got == want_hex
           end
