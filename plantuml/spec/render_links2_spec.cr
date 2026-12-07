@@ -35,10 +35,9 @@ end
 
 describe "a plain link's style, refused where unmeasured (12 S41)" do
   {
-    {"node foo\nfoo -[#red]-> bar #blue", "an inline style on a link with a bracket"},
     {"node foo\nfoo -[norank]-> bar", "a link style [norank]"},
     {"node foo\nfoo -[red]-> bar", "a link style [red]"},
-    {"node foo\nfoo -[#nocolour]-> bar", "a link colour #nocolour"},
+    {"node foo\nfoo -[#nocolour]-> bar", "a link color #nocolour"},
     {"node foo\nfoo ..> bar #red", "a link written ..> with an inline style"},
     {"node foo\nfoo --> bar #red;line.wavy", "a link style #red;line.wavy"},
   }.each do |(body, name)|

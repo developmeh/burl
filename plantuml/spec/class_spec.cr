@@ -25,7 +25,7 @@ module ClassSpec
   REFUSED = {
     "c2-pop-0308" => "a hyphen",
     "c2-pop-1239" => "a hyphen",
-    "c2-pop-0566" => "a link colour",
+    "c2-pop-0566" => "a link color",
     # A cloud package (plan 2216 C6: re-measured at dispatch); its first refusal is `scale`.
     "c6-w41" => "scale",
     # Quirk 2: a message before the note (plan 2216 C7, re-measured at dispatch).
