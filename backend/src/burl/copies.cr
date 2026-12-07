@@ -161,9 +161,11 @@ module Burl
         SQL
     end
 
-    # Clears copy `copy_id`'s consumption: a revert undid its only drain.
-    def self.unconsume!(conn : DB::Connection, copy_id : String) : Nil
-      conn.exec("UPDATE published_copies SET consumed_at = NULL, consumed_root = NULL WHERE copy_id = ?", copy_id)
+    # Marks copy `copy_id` not drained, its consumed root back at its fork
+    # root: a revert undid its only drain (REVERT-FIRST). The root stays so
+    # the next drain takes the re-drain path, not the first drain's pin match.
+    def self.unconsume!(conn : DB::Connection, copy_id : String, fork_root : String) : Nil
+      conn.exec("UPDATE published_copies SET consumed_at = NULL, consumed_root = ? WHERE copy_id = ?", Merkle.bin(fork_root), copy_id)
     end
 
     # Moves copy `copy_id`'s last consumed root back to `root`: a revert

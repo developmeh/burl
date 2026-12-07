@@ -213,8 +213,14 @@ module Burl
     # the fork pin rewinds to the base the import diffed from, so the
     # next drain of that copy re-diffs from the state this database has
     # actually returned to; and the home-side consumed record rewinds
-    # the same way — to nothing when the import was the lineage's first
-    # drain, else to the previous drain's root. The `imports` row stays:
+    # the same way — to the previous drain's root, or, when the import
+    # was the lineage's first drain, to the fork root with the copy
+    # marked not drained (REVERT-FIRST, 2026-12-07). It used to be cleared
+    # outright there, and then the next drain was a first drain again,
+    # which needs the copy's fork pin to equal home's: a writable copy
+    # had advanced its own pin on that first drain, so it could never
+    # drain again. A consumed root at the fork root takes the re-drain
+    # path instead, whose proof is that the copy still holds that tree. The `imports` row stays:
     # it is provenance of something that happened, not state.
     #
     # Idempotent on purpose. Two imports can legitimately share a
@@ -288,7 +294,7 @@ module Burl
         original = Copies.fork_root_of(conn, copy_id)
         next unless original
         if original == base
-          Copies.unconsume!(conn, copy_id)
+          Copies.unconsume!(conn, copy_id, base)
         else
           Copies.rewind!(conn, copy_id, base)
         end
