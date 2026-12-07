@@ -39,6 +39,8 @@ case "$POP" in
     ;;
 esac
 here="$(cd "$(dirname "$0")" && pwd)"
+. "$here/lib.sh"
+mut_require_stdin_hash md5sum d0a466a6cfbef830d2a96a10bf3e7993 || exit 2
 
 [ -s "$R" ] || { echo "survivors: REFUSING -- $R is empty or missing" >&2; exit 2; }
 [ "$(awk 'NR>1' "$R" | grep -c .)" -gt 0 ] || { echo "survivors: REFUSING -- $R has a header and no rows" >&2; exit 2; }

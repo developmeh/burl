@@ -1044,3 +1044,26 @@ mut_run_logged() {
 mut_restore() {
   git -C "$1" checkout -- .
 }
+
+# A hash command that hashes stdin, or a refusal naming it (plan 281,
+# DESKHASH).  `sample.sh` orders its draw by `sha256sum` of each site and
+# `survivors.sh` keys each row by an `md5sum` of its line, both read from
+# a pipe.  On the desk, sourcing the nix profile to reach `nix` put
+# bazelisk's `sha256sum` ahead of /usr/bin: it takes only a file and
+# prints a usage line for stdin, so every key came back the same, the
+# draw had no order, and the sampler exited 0.  A wrong sample or a
+# survivors file whose keys collide is the quiet failure this file
+# exists to refuse, so the command is asked once, at start, to digest a
+# fixed string, and is named by its path when it does not.
+mut_require_stdin_hash() {         # <command> <its digest of "burl">
+  local path got
+  path="$(command -v "$1")" || {
+    echo "mutation: REFUSING -- no $1 on PATH." >&2
+    return 2
+  }
+  got="$(printf burl | "$1" 2>/dev/null | cut -d' ' -f1)"
+  [ "$got" = "$2" ] && return 0 # rule:stdinhash
+  echo "mutation: REFUSING -- $1 is $path, and it does not hash stdin:" \
+       "\"burl\" gave '$got', not $2.  Put a coreutils $1 first on PATH." >&2
+  return 2
+}

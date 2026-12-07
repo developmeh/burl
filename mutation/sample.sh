@@ -32,6 +32,8 @@ export LC_ALL=C
 W="${1:?worktree}"; ALL="${2:?all-sites.txt}"; SINCE="${3:?since-commit}"
 SEED="${4:?seed}"; NCH="${5:?n-changed}"; NCAL="${6:?n-calibration}"
 die() { echo "sample: REFUSING -- $*" >&2; exit 2; }
+. "$(cd "$(dirname "$0")" && pwd)/lib.sh"
+mut_require_stdin_hash sha256sum 3cda7a72f9c0effbdbe29f4682bddb028e314a238d3efabd6a184d166f056e61 || exit 2
 
 [ -f "$ALL" ] || die "no such sites file: $ALL"
 rev="$(sed -n '1s/^#rev  *//p' "$ALL")"
