@@ -193,7 +193,7 @@ module Burl
 
           report = Report.new(
             attachments: chunked + promoted,
-            handles: cnn.scalar("SELECT count(*) FROM files").as(Int64).to_i32,
+            handles: Attachments.file_count(cnn),
             collapsed: collapsed,
             bytes: chunked_bytes + promoted_bytes,
             raw_bytes: chunked_raw + promoted_raw,
@@ -234,20 +234,9 @@ module Burl
     # zero-byte tier-2 file has no chunks to begin with and nothing to
     # strip, and counting it would report work that did not happen.
     private def self.drop_chunks!(cnn : DB::Connection) : {Int32, Int64, Int64}
-      count = cnn.scalar(<<-SQL).as(Int64).to_i32
-        SELECT count(*) FROM note_files nf JOIN files f ON f.id = nf.file_id
-        WHERE f.size_raw > 0
-          AND EXISTS (SELECT 1 FROM file_chunks c WHERE c.file_id = f.id)
-        SQL
-
-      bytes, raw = cnn.query_one(<<-SQL, as: {Int64, Int64})
-        SELECT coalesce(sum(f.size_stored), 0), coalesce(sum(f.size_raw), 0) FROM files f
-        WHERE f.size_raw > 0
-          AND EXISTS (SELECT 1 FROM file_chunks c WHERE c.file_id = f.id)
-        SQL
-
-      cnn.exec "DELETE FROM file_chunks"
-      cnn.exec "UPDATE files SET size_stored = 0, codec = 'stored' WHERE size_raw > 0"
+      count = Attachments.chunked_link_count(cnn)
+      bytes, raw = Attachments.chunked_sizes(cnn)
+      Attachments.drop_all_chunks!(cnn)
 
       {count, bytes, raw}
     end
@@ -268,10 +257,7 @@ module Burl
     # the same time. It also keeps the writes below off the connection's
     # open cursor.
     private def self.promote_sqlar!(cnn : DB::Connection) : {Int32, Int32, Int64, Int64}
-      names = [] of String
-      cnn.query("SELECT name FROM sqlar ORDER BY name") do |rs|
-        rs.each { names << rs.read(String) }
-      end
+      names = Attachments.sqlar_names(cnn)
 
       count = 0
       collapsed = 0
@@ -279,19 +265,13 @@ module Burl
       raw_bytes = 0_i64
 
       names.each do |name|
-        note_id, filename, mime, sz, data = cnn.query_one(
-          "SELECT note_id, filename, mime_type, sz, data FROM sqlar WHERE name = :name", name,
-          as: {Int64, String, String?, Int64, Bytes})
+        note_id, filename, mime, sz, data = Attachments.sqlar_row(cnn, name)
 
         original = data.size == sz ? data : inflate(data)
         hash = Digest::SHA256.hexdigest(original)
 
-        file_id = cnn.query_one?("SELECT id FROM files WHERE content_hash = :h", hash, as: Int64)
-        file_id ||= cnn.scalar(<<-SQL, hash, filename, mime, sz).as(Int64)
-          INSERT INTO files (content_hash, name_hint, mime, size_raw, size_stored, codec)
-          VALUES (:content_hash, :name_hint, :mime, :size_raw, 0, 'stored')
-          RETURNING id
-          SQL
+        file_id = Attachments.file_id_for(cnn, hash)
+        file_id ||= Attachments.insert_file_row!(cnn, hash, filename, mime, sz)
 
         # The one place this module tolerates a write that does nothing,
         # and the module header argues it: the collision is a note
@@ -301,12 +281,10 @@ module Burl
         # it. Asked before the insert rather than inferred from it, so
         # that a row already present under a different `role` is reported
         # as the collapse it is.
-        if cnn.query_one?("SELECT 1 FROM note_files WHERE note_id = :n AND file_id = :f",
-             note_id, file_id, as: Int64)
+        if Attachments.linked?(cnn, note_id, file_id)
           collapsed += 1
         else
-          cnn.exec "INSERT INTO note_files (note_id, file_id) VALUES (:note_id, :file_id)",
-            note_id, file_id
+          Attachments.attach_file!(cnn, note_id, file_id)
         end
 
         count += 1
@@ -314,7 +292,7 @@ module Burl
         raw_bytes += sz
       end
 
-      cnn.exec "DELETE FROM sqlar"
+      Attachments.drop_all_sqlar!(cnn)
       {count, collapsed, bytes, raw_bytes}
     end
 

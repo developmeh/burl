@@ -220,5 +220,104 @@ module Burl
       conn.exec "DELETE FROM note_files WHERE note_id = :n AND file_id = :f AND role = :r",
         note_id, file_id, role
     end
+
+    # RECORDS-8b: what an attachment conflict's answer, a checkout and a
+    # strip read and write.
+
+    # Unlinks file `file_id` from note `note_id` in every role.
+    def self.unlink_file_any_role!(conn : DB::Connection, note_id : Int64, file_id : Int64) : Nil
+      conn.exec "DELETE FROM note_files WHERE note_id = ? AND file_id = ?", note_id, file_id
+    end
+
+    # Links file `file_id` to note `note_id` in the default role.
+    def self.attach_file!(conn : DB::Connection, note_id : Int64, file_id : Int64?) : Nil
+      conn.exec "INSERT INTO note_files (note_id, file_id) VALUES (:n, :f)", note_id, file_id
+    end
+
+    # Whether note `note_id` links file `file_id`, in any role.
+    def self.linked?(conn : DB::Database | DB::Connection, note_id : Int64, file_id : Int64) : Bool
+      !conn.query_one?("SELECT 1 FROM note_files WHERE note_id = :n AND file_id = :f", note_id, file_id, as: Int64).nil?
+    end
+
+    # The size of the `files` row with digest `digest`, and whether its
+    # bytes are here (an empty file always is); nil for no such row.
+    def self.parked(conn : DB::Database | DB::Connection, digest : String) : {Int64, Bool}?
+      conn.query_one?(<<-SQL, digest, as: {Int64, Int64}).try { |(size, here)| {size, here == 1} }
+        SELECT size_raw, size_raw = 0 OR EXISTS (SELECT 1 FROM file_chunks c WHERE c.file_id = files.id)
+          FROM files WHERE content_hash = :h
+        SQL
+    end
+
+    # File `file_id`'s digest, or nil.
+    def self.digest_of_file(conn : DB::Database | DB::Connection, file_id : Int64) : String?
+      conn.query_one?("SELECT content_hash FROM files WHERE id = :id", file_id, as: String)
+    end
+
+    # File `file_id`'s mime type, or nil.
+    def self.mime_of_file(conn : DB::Database | DB::Connection, file_id : Int64) : String?
+      conn.query_one?("SELECT mime FROM files WHERE id = :id", file_id, as: String?)
+    end
+
+    # Drops `files` row `file_id` unless a note links it.
+    def self.drop_unlinked_file!(conn : DB::Connection, file_id : Int64) : Nil
+      conn.exec "DELETE FROM files WHERE id = :id AND NOT EXISTS " \
+                "(SELECT 1 FROM note_files WHERE file_id = :id)", file_id
+    end
+
+    # Removes note `note_id`'s embedded file `filename`, and unlinks every
+    # file it holds under that name: the way clear before an answer
+    # writes theirs' bytes there.
+    def self.drop_named!(conn : DB::Connection, note_id : Int64, filename : String) : Nil
+      conn.exec "DELETE FROM sqlar WHERE note_id = :n AND filename = :f", note_id, filename
+      conn.exec "DELETE FROM note_files WHERE note_id = :n AND file_id IN " \
+                "(SELECT id FROM files WHERE name_hint = :f)", note_id, filename
+    end
+
+    # How many `files` rows this file holds.
+    def self.file_count(session : DB::Database | DB::Connection) : Int32
+      session.scalar("SELECT count(*) FROM files").as(Int64).to_i32
+    end
+
+    # How many links name a file whose chunks are here, of a file that has
+    # bytes at all.
+    def self.chunked_link_count(conn : DB::Database | DB::Connection) : Int32
+      conn.scalar(<<-SQL).as(Int64).to_i32
+        SELECT count(*) FROM note_files nf JOIN files f ON f.id = nf.file_id
+        WHERE f.size_raw > 0
+          AND EXISTS (SELECT 1 FROM file_chunks c WHERE c.file_id = f.id)
+        SQL
+    end
+
+    # The stored and raw bytes of every file whose chunks are here.
+    def self.chunked_sizes(conn : DB::Database | DB::Connection) : {Int64, Int64}
+      conn.query_one(<<-SQL, as: {Int64, Int64})
+        SELECT coalesce(sum(f.size_stored), 0), coalesce(sum(f.size_raw), 0) FROM files f
+        WHERE f.size_raw > 0
+          AND EXISTS (SELECT 1 FROM file_chunks c WHERE c.file_id = f.id)
+        SQL
+    end
+
+    # Drops every chunk, leaving each file a handle (`Strip`).
+    def self.drop_all_chunks!(conn : DB::Connection) : Nil
+      conn.exec "DELETE FROM file_chunks"
+      conn.exec "UPDATE files SET size_stored = 0, codec = 'stored' WHERE size_raw > 0"
+    end
+
+    # Every embedded file's row name, in order.
+    def self.sqlar_names(conn : DB::Database | DB::Connection) : Array(String)
+      conn.query_all("SELECT name FROM sqlar ORDER BY name", as: String)
+    end
+
+    # Embedded file `name`'s note, file name, mime type, size and stored
+    # bytes. Raises for no such row.
+    def self.sqlar_row(conn : DB::Database | DB::Connection, name : String) : {Int64, String, String?, Int64, Bytes}
+      conn.query_one("SELECT note_id, filename, mime_type, sz, data FROM sqlar WHERE name = :name", name,
+        as: {Int64, String, String?, Int64, Bytes})
+    end
+
+    # Drops every embedded file (`Strip`).
+    def self.drop_all_sqlar!(conn : DB::Connection) : Nil
+      conn.exec "DELETE FROM sqlar"
+    end
   end
 end

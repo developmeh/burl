@@ -577,8 +577,8 @@ module Burl
     private def self.write_attachments!(conn : DB::Connection, plans : Array(AttachPlan)) : Nil
       attachments = Attachments.new(conn)
       plans.each do |plan|
-        plan.drop_sqlar.each { |name| conn.exec "DELETE FROM sqlar WHERE name = ?", name }
-        plan.drop_files.each { |fid| conn.exec "DELETE FROM note_files WHERE note_id = ? AND file_id = ?", plan.id, fid }
+        plan.drop_sqlar.each { |name| Attachments.drop_sqlar!(conn, name) }
+        plan.drop_files.each { |fid| Attachments.unlink_file_any_role!(conn, plan.id, fid) }
         plan.drop_shortcuts.each { |sid| Attachments.drop_shortcut!(conn, sid) }
         plan.add.each { |(filename, mime, bytes)| attachments.insert_unhashed(conn, plan.id, filename, bytes, mime) }
         plan.add_shortcuts.each do |(filename, path, origin)|
