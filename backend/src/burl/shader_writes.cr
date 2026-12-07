@@ -60,6 +60,13 @@ module Burl
       [hashes.to_json.as(DB::Any)]
     end
 
+    # The rows a fork carries of this table, as `Identity::Rows.for_fork`
+    # names its own: the table, the `WHERE`, and its argument (plan 2184
+    # RECORDS-11).
+    def self.for_fork(db : DB::Database | DB::Connection) : {String, String?, Array(DB::Any)}
+      {"shader_writes", HELD.as(String?), held_args(db)}
+    end
+
     # Records `writer` as having written `source`, on the save's own
     # connection so the row commits or rolls back with the shader. A
     # refused signature raises `Identity::SignRefused` here, inside the

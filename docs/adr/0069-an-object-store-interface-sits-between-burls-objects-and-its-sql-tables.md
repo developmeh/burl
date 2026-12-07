@@ -267,7 +267,23 @@ Sixteen mutants, one per moved method or list, were all killed. Fourteen were ki
 Three things still name identity tables, and stay:
 - `Import.refuse_foreign_identity!` reads a source file's schema and runs `PRAGMA quick_check` on each identity table before the file is opened. It checks another file's format; it reads no records.
 - `SyncUp.validate_identity!` checks an upload's columns against `pragma_table_info`, for the same reason.
-- `fork_carry.cr` and `fork_fresh.cr` still pass `"shader_writes"` to `Identity::Rows` by name. It belongs to the decoration kind, which moves next.
+- `fork_carry.cr` and `fork_fresh.cr` passed `"shader_writes"` to `Identity::Rows` by name. It belongs to the decoration kind, and moved with it (RECORDS-11, `ShaderWrites.for_fork`).
+
+### Eleventh kind: decoration (RECORDS-11)
+
+Decoration is `shaders`, `bindings` and, since SHADER-TRUST, `shader_writes`. `Shaders` and `Bindings` already owned their tables for a person's edits. Each now also has the raw methods a fork copy and a drain need, which carry the rows' own times and record no writer:
+- `Shaders.rows_on`, `insert_on!`, `set_source_on!` and `delete_on!`.
+- `Bindings.rows_on`, `insert_on!`, `bind_on!` and `unbind_on!`.
+
+`rows_on` was `DecorDrain.shaders_on` and `bindings_on`, which read the tables from the drain's own helper. A fork's copy of a binding (`insert_on!`) and a drain's bind (`bind_on!`, an upsert) stay two statements, because they were two. A fork's shader copy wrote `shaders` and a drain's wrote `main.shaders`. On the fork's connection those name the same table, so they are now one method, `Shaders.insert_on!`.
+
+`ShaderWrites.for_fork` names the rows of `shader_writes` a fork carries, in the same shape as `Identity::Rows.for_fork`. `fork_carry.cr` and `fork_fresh.cr` no longer name the table.
+
+Seven statements moved, from `fork_carry.cr` (2) and `import.cr` (5), as the table above counts. So did `decor_drain.cr`'s two reads and the two places a fork named `shader_writes`. `spec/decoration_by_verbs_spec.cr` holds two round trips to a baseline recorded on `b47362413` before the move. The first is a fork of a decorated home, with one shader signed. The second is that fork's drain home after the fork changed one shader's source, added a shader and bound a region to it, unbound a region, and removed a shader: one of each of the drain's five writes.
+
+Nine mutants, one per moved method, were all killed by that baseline.
+
+One statement stays: `ui/src/burl_ui/app_shader_trust_script.cr` writes a `shader_writes` row for a render scenario. It is the UI harness's, not a caller of the interface.
 
 
 ## Out of scope

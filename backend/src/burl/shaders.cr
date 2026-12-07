@@ -56,6 +56,34 @@ module Burl
     def initialize(@db : DB::Database | DB::Connection, @writer : Attribution::Writer? = Attribution.process)
     end
 
+    # Plan 2184 RECORDS-11: the rows a fork copies and a drain writes, raw,
+    # with the times they carry and no writer recorded. The fork keeps
+    # home's times, and a drain takes the fork's, because the drain decides
+    # a binding both sides changed by the newer `updated_at`.
+
+    # Every shader in `session`'s `schema` ("main", or an attached file's
+    # name), with its times: what a fork copies, what home fingerprints,
+    # and what a drain reads off each side (`DecorDrain`).
+    def self.rows_on(session : DB::Database | DB::Connection, schema : String = "main") : Array(DecorDrain::Shader)
+      session.query_all("SELECT name, source, created_at, updated_at FROM #{schema}.shaders ORDER BY name",
+        as: {String, String, String, String}).map { |r| DecorDrain::Shader.new(*r) }
+    end
+
+    # Writes a shader with the times it carries.
+    def self.insert_on!(conn : DB::Connection, name : String, source : String?, created_at : String?, updated_at : String?) : Nil
+      conn.exec("INSERT INTO main.shaders (name, source, created_at, updated_at) VALUES (?, ?, ?, ?)",
+        name, source, created_at, updated_at)
+    end
+
+    # Replaces a shader's source, its times left as they are.
+    def self.set_source_on!(conn : DB::Connection, name : String, source : String?) : Nil
+      conn.exec("UPDATE main.shaders SET source = ? WHERE name = ?", source, name)
+    end
+
+    def self.delete_on!(conn : DB::Connection, name : String) : Nil
+      conn.exec("DELETE FROM main.shaders WHERE name = ?", name)
+    end
+
     # Every shader in the file, by name.
     #
     # `ORDER BY name` is the primary key's own order, so this is an index

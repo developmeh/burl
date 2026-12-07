@@ -26,19 +26,13 @@ module Burl
     # leaves home's tree alone; home keeps its own copy only once a drain
     # has consumed the fork (`decor_base.<copy_id>`).
     private def self.copy_decoration(home : Database, fork : Database) : Nil
-      shaders = DecorDrain.shaders_on(home.db)
-      bindings = DecorDrain.bindings_on(home.db)
+      shaders = Shaders.rows_on(home.db)
+      bindings = Bindings.rows_on(home.db)
       reaches = FileSettings.new(home.db, home.merkle).pairs.select { |(key, _)| key.starts_with?(FileSettings::REACH_PREFIX) }
       return if shaders.empty? && bindings.empty? && reaches.empty?
       WriteTransaction.open(fork.db) do |conn|
-        shaders.each do |s|
-          conn.exec("INSERT INTO shaders (name, source, created_at, updated_at) VALUES (?, ?, ?, ?)",
-            s.name, s.source, s.created_at, s.updated_at)
-        end
-        bindings.each do |b|
-          conn.exec("INSERT INTO bindings (region, shader, created_at, updated_at) VALUES (?, ?, ?, ?)",
-            b.region, b.shader, b.created_at, b.updated_at)
-        end
+        shaders.each { |s| Shaders.insert_on!(conn, s.name, s.source, s.created_at, s.updated_at) }
+        bindings.each { |b| Bindings.insert_on!(conn, b.region, b.shader, b.created_at, b.updated_at) }
         settings = FileSettings.new(fork.db, Merkle.new(conn))
         reaches.each { |(key, value)| settings.set!(key, value, on: conn) }
         settings.set!("decor_base", DecorDrain.base_json(shaders, bindings), on: conn)
@@ -63,7 +57,7 @@ module Burl
       # draws there without asking (SHADER-TRUST). `#copy_decoration` copies
       # every shader home holds, so this picks home's rows for home's
       # shaders; it runs first, so it cannot ask the fork.
-      chosen << {"shader_writes", ShaderWrites::HELD.as(String?), ShaderWrites.held_args(home.db)}
+      chosen << ShaderWrites.for_fork(home.db)
       rows = Identity::Rows::Tables.new
       chosen.each do |(table, where, args)|
         # In the order the rows arrived here, so the fork's reader can tell

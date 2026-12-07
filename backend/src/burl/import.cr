@@ -2611,8 +2611,8 @@ module Burl
         skips: Import.recorded_skips(conn, schema, "", theirs: true),
         drains: Import.unsettled_old_drains(conn, schema, ""),
         answers: WriteConflicts.answers(conn, schema),
-        shaders: DecorDrain.shaders_on(conn, schema),
-        bindings: DecorDrain.bindings_on(conn, schema))
+        shaders: Shaders.rows_on(conn, schema),
+        bindings: Bindings.rows_on(conn, schema))
     end
 
     # Refuses a source whose identity tables were made under any DDL but
@@ -2713,7 +2713,7 @@ module Burl
         FileSettings.value_on(conn, FileSettings.decor_base_key(id))
       end
       base = DecorDrain::Base.parse(consumed || source.settings["decor_base"]?.try(&.value))
-      DecorDrain.plan(base, DecorDrain.shaders_on(conn), source.shaders, DecorDrain.bindings_on(conn), source.bindings)
+      DecorDrain.plan(base, Shaders.rows_on(conn), source.shaders, Bindings.rows_on(conn), source.bindings)
     end
 
     # Applies `plan` on `conn`, then records the fork's decoration as home
@@ -2724,20 +2724,11 @@ module Burl
       return if plan.rows.empty?
       plan.writes.each do |write|
         case write.kind
-        when :set_source
-          conn.exec("UPDATE main.shaders SET source = ? WHERE name = ?", write.value, write.key)
-        when :create
-          conn.exec("INSERT INTO main.shaders (name, source, created_at, updated_at) VALUES (?, ?, ?, ?)",
-            write.key, write.value, write.created_at, write.updated_at)
-        when :delete_shader
-          conn.exec("DELETE FROM main.shaders WHERE name = ?", write.key)
-        when :bind
-          conn.exec(<<-SQL, write.key, write.value, write.created_at, write.updated_at)
-            INSERT INTO main.bindings (region, shader, created_at, updated_at) VALUES (?, ?, ?, ?)
-            ON CONFLICT(region) DO UPDATE SET shader = excluded.shader
-            SQL
-        when :unbind
-          conn.exec("DELETE FROM main.bindings WHERE region = ?", write.key)
+        when :set_source    then Shaders.set_source_on!(conn, write.key, write.value)
+        when :create        then Shaders.insert_on!(conn, write.key, write.value, write.created_at, write.updated_at)
+        when :delete_shader then Shaders.delete_on!(conn, write.key)
+        when :bind          then Bindings.bind_on!(conn, write.key, write.value, write.created_at, write.updated_at)
+        when :unbind        then Bindings.unbind_on!(conn, write.key)
         end
       end
       if id = source.copy_id

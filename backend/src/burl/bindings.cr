@@ -48,6 +48,36 @@ module Burl
     def initialize(@db : DB::Database)
     end
 
+    # Plan 2184 RECORDS-11: the rows a fork copies and a drain writes, raw,
+    # with the times they carry, as `Shaders.rows_on` says why.
+
+    # Every binding in `session`'s `schema` ("main", or an attached file's
+    # name), with its times (`DecorDrain`).
+    def self.rows_on(session : DB::Database | DB::Connection, schema : String = "main") : Array(DecorDrain::Binding)
+      session.query_all("SELECT region, shader, created_at, updated_at FROM #{schema}.bindings ORDER BY region",
+        as: {String, String, String, String}).map { |r| DecorDrain::Binding.new(*r) }
+    end
+
+    # Writes a binding into a file that holds none for its region: a
+    # fork's copy of home's.
+    def self.insert_on!(conn : DB::Connection, region : String, shader : String, created_at : String, updated_at : String) : Nil
+      conn.exec("INSERT INTO bindings (region, shader, created_at, updated_at) VALUES (?, ?, ?, ?)",
+        region, shader, created_at, updated_at)
+    end
+
+    # Binds `region` to `shader`, keeping the row's times when the region
+    # was bound already: a drain's bind (`Import.apply_decoration!`).
+    def self.bind_on!(conn : DB::Connection, region : String, shader : String?, created_at : String?, updated_at : String?) : Nil
+      conn.exec(<<-SQL, region, shader, created_at, updated_at)
+        INSERT INTO main.bindings (region, shader, created_at, updated_at) VALUES (?, ?, ?, ?)
+        ON CONFLICT(region) DO UPDATE SET shader = excluded.shader
+        SQL
+    end
+
+    def self.unbind_on!(conn : DB::Connection, region : String) : Nil
+      conn.exec("DELETE FROM main.bindings WHERE region = ?", region)
+    end
+
     # Every binding in the file, by region.
     #
     # `ORDER BY region` is the primary key's own order, so this is an

@@ -19,6 +19,17 @@ require "../src/burl/phone_engine"
 # pairing round trip's keys are the router rig's, minted per run, so its
 # fingerprints are written by role.
 #
+# The phone side of that round trip holds both halves and still reads its
+# link as `None`. That is the rig, not the product: the halves name the
+# rig's notebook "a", and the phone's file here is a scratch notebook with
+# an id of its own, so neither half verifies for it. The rows are what
+# the record holds; the state only says the rig's file is not "a".
+#
+# The drain's "plan-edited" author is nil because the copy's line is
+# edited with `Blocks#set_text`, which records no attribution. An edit the
+# app makes (`Notes#set_body`) does, and the drain then carries it home
+# (plan 2184 backlog, DRAIN-AUTHOR).
+#
 # Every round trip was recorded before the move, and is held to that
 # record (`fixtures/identity_by_verbs_baseline.txt`): rows as `DrainCanon`
 # digests, and the answers the readers give. Helpers are prefixed `idv_`,

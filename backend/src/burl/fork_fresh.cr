@@ -182,7 +182,7 @@ module Burl
       # as text).
       private def self.identity(d : Feed, db : DB::Database, lines : Array(String), notes : Array(String)) : Nil
         Identity::Rows.for_fork(db, lines.to_json, notes.to_json).each { |(table, where, args)| rows(d, db, table, where, args) }
-        rows(d, db, "shader_writes", ShaderWrites::HELD, ShaderWrites.held_args(db))
+        rows(d, db, *ShaderWrites.for_fork(db))
       end
 
       private def self.rows(d : Feed, db : DB::Database, table : String, where : String?, args : Array(DB::Any)) : Nil
