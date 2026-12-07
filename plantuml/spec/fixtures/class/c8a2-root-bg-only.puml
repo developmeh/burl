@@ -1,0 +1,10 @@
+@startuml
+<style>
+root {
+  BackGroundColor black
+}
+</style>
+class A
+class B
+A --> B
+@enduml

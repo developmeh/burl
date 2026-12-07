@@ -25,6 +25,7 @@ module PlantUML::ClassDiagram
     private def make(key : String, label : String, group : String?, number : Int32) : Entity
       @made += 1
       e = Entity.new(key, label, number)
+      e.uid = @entities.size + @links.size + @groups.size + 1
       e.group = group
       e.short = label
       @entities << e

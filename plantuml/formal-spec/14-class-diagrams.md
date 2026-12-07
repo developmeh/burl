@@ -40,8 +40,10 @@ members (G10, S27-S30). Since C8b (measured 2026-12-06 by burl-smalls on
 `50efaa95c`, the C9 commit): `hide`, `show`, `remove`, `restore` and the
 direction (G11, S31-S33). Since C8c (measured 2026-12-07 by burl-smalls on
 `803af994a`): a declaration's own colours and a `<style>`'s stereotype and
-package width (S34, S35). Everything else a class diagram may hold is refused
-by name; plan 2216 slices it.
+package width (S34, S35). Since C8a2 (measured 2026-12-07 by burl-smalls on
+`203792b15`): `page`, `groupInheritance`, a `<style>` root theme and the
+page's and its chrome's styles (G12, S36-S38). Everything else a class
+diagram may hold is refused by name; plan 2216 slices it.
 
 ## Grammar
 
@@ -673,8 +675,58 @@ every property it does not draw refused by name. Drawn: a class stereotype's
 first), and a package's `MaximumWidth`, which cuts its title as `wrapWidth`
 does (S26). A stereotype colour or size, or a package wrap, set by both a
 style and a skinparam is refused by name, their precedence unmeasured. A
-root theme (c8c-dark-theme-stereotype, c8c-generic-dark-theme) and a page
-style (c8c-A0005) are refused by name.
+`root` block is S37's, and the page's and its chrome's properties S38's.
+
+**G12. `page`** (`CommandPage @ a00eddaf`; c8-w57, c8a2-w57-nopage).
+`page R x C` (`page`, digits, any `x`s and spaces, digits) is a class line.
+1.2026.10 reads it only in `PngSplitter`, which cuts a PNG into R by C
+tiles, so an SVG draws nothing for it: c8-w57's SVG and dot text with and
+without its `page` and `skinparam page*` lines are the same but for the
+lines' numbers. A zero is refused by name, as the jar refuses it when the
+command runs. `skinparam pageMargin`, `pageExternalColor` and
+`pageBorderColor` are drawn as nothing too (S26).
+
+**S36. `groupInheritance`** (c8-w72, c8-w73, c8-w74;
+`DotData.removeIrrelevantSametail`, `EntityImageProtected`, `Neighborhood`
+and `SvekResult.drawU @ a00eddaf`). `skinparam groupInheritance N`, N above
+1 (1 or less, or unset, merges none). A class with N or more extension links
+(`A <|-- B`, its triangle at the class) is grouped: each of those links is
+written with `,sametail=ent<uid>` after its other attributes, uid the class's
+number among the classes, links and packages in the order they were made
+(`ent0004`), and is drawn with no head. The class's dot node is 40 bigger each
+way and its box is drawn 20 in from its corner. Right after the box, one
+triangle is drawn: its tip where the line from the box's centre to the point
+its links leave from crosses the box's top, bottom, left or right edge, tried
+in that order; its base 20 back along that line and 14 wide, stroked 1 in the
+arrow's `#181818`, no fill; then a stroke from the base's middle to that
+point. Refused by name, unmeasured: a `|>` or `^` head, a grouped link with
+a direction, a label, an end's text, a port or a package end, a grouped
+class with other links, a hidden one, one with a shield or ports, links
+leaving from more than one point, and `arrowColor` with grouping.
+
+**S37. A `<style>` root theme** (c8c-dark-theme-stereotype,
+c8c-generic-dark-theme, c8a2-root-kinds, c8a2-root-bg-only). A `root { }`
+block's `BackGroundColor`, `LineColor` and `FontColor` reach every element of
+the page over its defaults: the canvas (with no rect) and every fill take the
+background (a box, a spot, a generic's box, a protected method's diamond), a
+fill of none stays none, a head filled with its link's color (`>`, `*`) takes
+the line, every stroke the line, and every text and spot letter the font. Any
+other root property is refused by name, and so is a root theme with a color a
+skinparam, a class or a link sets, a note or a package (c8a2-root-note-pkg:
+the jar draws them in another order), a title (c8a2-root-title: the jar
+strokes a frame round it), a legend, header, footer or caption, or a link
+head other than `<|`, `|>`, `*`, `o`, `<` and `>`.
+
+**S38. The page's and its chrome's styles** (c8c-A0005). `document {
+BackGroundColor }` is the canvas's color and a rect the page's size drawn
+under everything else. Inside `document`, the title's, header's, footer's,
+caption's and legend's own `BackGroundColor` fills the text's box, grown by
+the title's padding 5 (the others have none) and drawn first in its group;
+the legend's fills its rounded rect. The footer's `FontColor` and `FontSize`
+draw its text, its block laid out at that size. Refused by name, unmeasured:
+any other page or chrome property, a page fill with a chrome element that
+writes no fill of its own (which may take the page's), a page fill with a
+root one, and a fill on a chrome block with a monospace run or a padding.
 
 ## Where burl differs
 
@@ -685,8 +737,9 @@ style (c8c-A0005) are refused by name.
   (c7-w21).
 - Skinparams outside S26's list are refused by name; 1.2026.10 draws a key it
   does not know as if it were absent.
-- `page NxM` (c8-w57) and `groupInheritance` above 1 (c8-w72-w74) are refused
-  by name until plan 2216 C8a2.
+- c8-w57 waits on a name from the top (`.BaseClass`), a namespace's color and
+  names read inside their namespace, refused by name at the namespace's color (G12 draws its
+  `page`).
 - A half lollipop and a link decoration `(` or `)` (c9-p-lolli) are refused by
   name, unmeasured.
 - In C8b: a `hide`, `show`, `remove` or `restore` inside a package block, a

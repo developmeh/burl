@@ -1,0 +1,15 @@
+@startuml
+<style>
+root {
+  BackGroundColor black
+  FontColor white
+  LineColor white
+}
+</style>
+class A
+note right of A : a note
+package p {
+  class B
+}
+A --> B
+@enduml

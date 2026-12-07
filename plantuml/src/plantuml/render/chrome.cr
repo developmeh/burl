@@ -24,6 +24,14 @@ module PlantUML::Render
     HEADER  = Style.new("header", 10.0, false, 0.0, LegendHorizontal::Right)
     FOOTER  = Style.new("footer", 10.0, false, 0.0, LegendHorizontal::Center)
 
+    # What a `<style>` draws on one element (`Diagram#chrome_looks`; formal-spec 14 S38,
+    # c8a2-a0005): a fill behind its text, its font's color and its size.
+    record Look, back : String? = nil, font : String? = nil, size : Float64? = nil
+
+    # How far an element's fill reaches past its text: the style's padding, inside its
+    # inset (`document.title`'s `Padding 5`; the others have none).
+    PADDING = {"title" => 5.0}
+
     # One element's text block: its lines and their widths, its size, and
     # where the block goes across its layer.
     class Block
@@ -116,6 +124,7 @@ module PlantUML::Render
                            padded : Bool = ctx.diagram.heading_padded.includes?(style.key)) : Block?
       return nil unless text
       d = ctx.diagram
+      d.chrome_looks[style.key]?.try(&.size).try { |s| style = style.copy_with(size: s) }
       # A block line's own spaces are measured too, and the parser has
       # trimmed them (C5): refused by name rather than centred wrong.
       raise Refused.new("a #{style.key} block line with spaces at its start or end", line) if padded
@@ -188,6 +197,13 @@ module PlantUML::Render
         x0, y0 = at[b.style.key]
         inset = b.style.inset + b.pad
         widest = b.widths.max
+        look = ctx.diagram.chrome_looks[b.style.key]?
+        # A `<style>` fill: the text's box, its style's padding round it (14 S38).
+        back = look.try(&.back).try do |c|
+          raise Refused.new("a <style> BackGroundColor on a #{b.style.key} with a monospace run or a padding", b.line) if b.rows || b.pad != 0
+          pad = PADDING[b.style.key]? || 0.0
+          {x0 + inset - pad, y0 + inset - pad, widest + 2 * pad, b.lines.size * b.line_height + 2 * pad, c}
+        end
         if rows = b.rows
           next ChromeDraw.new(b.style.key, MonoLine.stacked(rows, x0 + inset, y0 + inset, m) { |row| b.slack(row.width, widest) }, b.line)
         end
@@ -201,19 +217,22 @@ module PlantUML::Render
           TextRun.new(shown, x0 + inset + slack + lead, y0 + inset + m.ascent(b.style.size) + i * b.line_height,
             m.width(shown, b.style.size, bold: b.style.bold), b.style.size, bold: b.style.bold)
         end
-        ChromeDraw.new(b.style.key, runs, b.line)
+        ChromeDraw.new(b.style.key, runs, b.line, back, look.try(&.font))
       end
     end
   end
 
   # One chrome element as drawn: its class, its lines, and its source line
-  # (the oracle's `data-source-line`, counted from 0).
+  # (the oracle's `data-source-line`, counted from 0); and a `<style>`'s fill behind it,
+  # as x, y, width, height and color, and its font's color (14 S38).
   class ChromeDraw
     getter klass : String
     getter runs : Array(TextRun)
     getter line : Int32
+    getter back : {Float64, Float64, Float64, Float64, String}?
+    getter font : String?
 
-    def initialize(@klass, @runs, @line)
+    def initialize(@klass, @runs, @line, @back = nil, @font = nil)
     end
 
     # Written before the diagram (the header and the title) or after it.
@@ -231,9 +250,10 @@ module PlantUML::Render
     # writes nothing, not even its group, and keeps its room on the
     # canvas (07 T141).
     def self.chrome(l : Prims, d : ChromeDraw, p : Paints) : Nil
-      fill = p.font(d.klass)
+      fill = d.font.try { |c| DL::Colour.new(c) } || p.font(d.klass)
       return if fill.none?
       g = [] of DL::Prim
+      d.back.try { |(x, y, w, h, c)| g << DL::Rect.new(x, y, w, h, DL::Paint.new(fill: c, stroke: DL::Stroke.new(DL::NONE, 1.0, widthless: true))) }
       d.runs.each { |t| text(g, t, fill: fill) }
       l << DL::Group.new(g, klass: d.klass, source_line: d.line - 1)
     end

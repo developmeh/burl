@@ -154,7 +154,8 @@ module PlantUML::ClassDiagram
       g.skin.style = ClassStyle.new(g)
       boxes = g.entities.map { |e| Box.new(e, m, g.portions(e), g.skin, ->(f : Member) { g.shown?(f) }) }
       g.skin.wrap.try { |w| Draw.unwrapped(g, boxes, w) }
-      g.entities.size < 2 && g.groups.empty? && g.written < 2 ? alone(g, boxes, m) : laid_out(g, boxes, m, dot)
+      doc = g.entities.size < 2 && g.groups.empty? && g.written < 2 ? alone(g, boxes, m) : laid_out(g, boxes, m, dot)
+      g.skin.style.try(&.finish(doc)) || doc
     end
 
     # A page of one class or none, drawn without dot (formal-spec 14 T3, S4).
@@ -166,9 +167,9 @@ module PlantUML::ClassDiagram
       # The header and title before the drawing, the caption and footer after it
       # (`DecorateEntityImage` draws its top block, the original, then its bottom one).
       wr.title.select(&.before?).each { |cd| Render::Draw.chrome(items, cd, paints) }
-      wr.legend.try { |ld| Render::Draw.legend(items, ld, paints) if ld.top? }
+      wr.legend.try { |ld| legend(items, ld, paints, g) if ld.top? }
       boxes.first?.try(&.draw(items, ALONE + wr.sx, ALONE + wr.sy))
-      wr.legend.try { |ld| Render::Draw.legend(items, ld, paints) unless ld.top? }
+      wr.legend.try { |ld| legend(items, ld, paints, g) unless ld.top? }
       wr.title.reject(&.before?).each { |cd| Render::Draw.chrome(items, cd, paints) }
       Render::DL::Document.new(wr.width, wr.height, items, kind: "CLASS")
     end
@@ -188,6 +189,8 @@ module PlantUML::ClassDiagram
 
     private def self.laid_out(g : Graph, boxes : Array(Box), m : Render::TextMeasure, dot : String) : Render::DL::Document
       links = svek_order(g.links)
+      # `groupInheritance`: each grouped class and its links' shared tail (14 S36).
+      tails = Inherit.tails(g, grouped = Inherit.groups(g, links))
       ids, group_ids = Packages.ids(g, Description::Dot::FIRST_NODE)
       next_id = Description::Dot::FIRST_NODE + g.entities.size + Description::Dot::CLUSTER_IDS * g.groups.sum { |k| 1 + k.hidden }
       titles = g.groups.to_h { |k| {k.key, Packages::Title.new(k, m, g.skin.package_wrap)} }
@@ -200,16 +203,17 @@ module PlantUML::ClassDiagram
       quals = links.map { |l| qualifiers(l, m) }
       widen(boxes, quals)
       shields = shields(links, roles, quals).merge(circle_shields(g, boxes, m))
-      nodes = dot_nodes(g, boxes, links, ids, group_ids, shields)
-      edges = link_edges(g, links, ids, labels, cards, roles, next_id)
+      nodes = dot_nodes(g, boxes, links, ids, group_ids, shields, grouped.keys.to_set)
+      edges = link_edges(g, links, ids, labels, cards, roles, next_id, tails)
       edges.concat(grid(g, links, ids, group_ids, next_id + 4 * edges.size))
       placed = Description::Dot.read(Description::Dot.run(Description::Dot.text(nodes, edges, clusters, left_to_right: g.left_to_right?), dot), nodes, edges, clusters)
       h = placed.height.to_f
       flip = ->(p : Point) { {p[0], p[1] + h} }
-      corners = nodes.map { |n| flip.call(placed.nodes[n.id]) }
+      corners = Inherit.inset(nodes.map { |n| flip.call(placed.nodes[n.id]) }, g, grouped)
       paths = links.map_with_index { |_, j| Packages.clipped(edges[j], (placed.paths[edges[j].id]? || [] of Point).map { |p| flip.call(p) }, g, group_ids, placed, flip) }
       label_at = links.map_with_index { |_, j| edges[j].label_w ? flip.call(placed.labels[edges[j].id]) : {0.0, 0.0} }
-      ends = links.map_with_index { |l, j| edges[j].inverted ? {l.decor2, l.decor1} : {l.decor1, l.decor2} }
+      # A grouped link draws no head (`Link.getType` with a sametail).
+      ends = links.map_with_index { |l, j| tails[j]? ? {"", ""} : edges[j].inverted ? {l.decor2, l.decor1} : {l.decor1, l.decor2} }
       slide = place(g, quals, paths)
       shifts = quals.map { |(t, hd)| {t.try(&.shift) || {0.0, 0.0}, hd.try(&.shift) || {0.0, 0.0}} }
       rects = corners.map_with_index { |(x, y), i| {x, y, boxes[i].width, boxes[i].height} }
@@ -226,6 +230,7 @@ module PlantUML::ClassDiagram
       frames.each { |(k, (x, y, w, h))| extent.concat(Packages.extent(k, titles[k.key], x, y, w, h, m)) }
       corners.each_with_index { |(x, y), i| extent.concat(boxes[i].extent(x, y)) }
       links_drawn.each { |d| extent.concat(link_extent(d, m)) }
+      tris = Inherit.triangles(g, grouped, paths, corners, boxes, extent)
       dx = CORNER - extent.min_of(&.[0])
       dy = CORNER - extent.min_of(&.[1])
       wr = Description::Draw.wrap(g.diagram, m, extent.max_of(&.[2]) + dx - CORNER + 15, extent.max_of(&.[3]) + dy - CORNER + 15)
@@ -237,19 +242,19 @@ module PlantUML::ClassDiagram
       # The header and title before the drawing, the caption and footer after it
       # (`DecorateEntityImage` draws its top block, the original, then its bottom one).
       wr.title.select(&.before?).each { |cd| Render::Draw.chrome(items, cd, paints) }
-      wr.legend.try { |ld| Render::Draw.legend(items, ld, paints) if ld.top? }
+      wr.legend.try { |ld| legend(items, ld, paints, g) if ld.top? }
       frames.each { |(k, (x, y, w, h))| Packages.draw(items, k, titles[k.key], *move.call({x, y}), w, h) }
       # The classes in id order, as Svek draws its nodes (14 S20; c6-p-dots).
       (0...boxes.size).to_a.sort_by! { |i| nodes[i].id }.each do |i|
         # A hidden class is laid out and not drawn (14 S32).
         next if g.hidden.includes?(g.entities[i].name)
-        b = boxes[i]
-        x, y = move.call(corners[i])
-        b.draw(items, x, y)
+        boxes[i].draw(items, *move.call(corners[i]))
+        # A grouped class's triangle, right after its box (`SvekResult.drawU`).
+        Inherit.draw(items, tris[i]?, move)
       end
       # A link to or from a hidden class is not drawn either.
       links_drawn.each { |d| draw_one(items, d, move, dx, dy) unless g.hidden.includes?(d.link.from) || g.hidden.includes?(d.link.to) }
-      wr.legend.try { |ld| Render::Draw.legend(items, ld, paints) unless ld.top? }
+      wr.legend.try { |ld| legend(items, ld, paints, g) unless ld.top? }
       wr.title.reject(&.before?).each { |cd| Render::Draw.chrome(items, cd, paints) }
       Render::DL::Document.new(wr.width, wr.height, items, kind: "CLASS")
     end
@@ -258,7 +263,8 @@ module PlantUML::ClassDiagram
     # an inverted link; its color id; its label's size; its minlen; and its tail's and
     # head's tables, a cardinality's or, where there is none, a role's.
     private def self.link_edges(g : Graph, links : Array(Link), ids : Hash(String, Int32), labels : Array(Label?),
-                                cards : Array({EndText?, EndText?}), roles : Array({EndText?, EndText?}), next_id : Int32) : Array(Description::Dot::Edge)
+                                cards : Array({EndText?, EndText?}), roles : Array({EndText?, EndText?}), next_id : Int32,
+                                tails : Hash(Int32, String) = {} of Int32 => String) : Array(Description::Dot::Edge)
       end_id = ->(name : String) { name.starts_with?(PACKAGE_END) ? -Packages.group(g, name).uid : ids[name] }
       links.map_with_index do |l, j|
         inv, length = arrow(l)
@@ -266,7 +272,7 @@ module PlantUML::ClassDiagram
         tail, head = cards[j][0] || roles[j][0], cards[j][1] || roles[j][1]
         Description::Dot::Edge.new(from, to, next_id + 4 * j, labels[j].try(&.width), labels[j].try(&.height), length - 1, inv,
           tail_w: tail.try(&.width), tail_h: tail.try(&.height), head_w: head.try(&.width), head_h: head.try(&.height), invis: l.invisible,
-          from_port: port(inv ? l.port2 : l.port1), to_port: port(inv ? l.port1 : l.port2))
+          from_port: port(inv ? l.port2 : l.port1), to_port: port(inv ? l.port1 : l.port2), sametail: tails[j]?)
       end
     end
 
