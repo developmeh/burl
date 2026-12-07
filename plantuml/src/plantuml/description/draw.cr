@@ -300,7 +300,7 @@ module PlantUML::Description
       # not the source's. `g.links` is put in that order here, before any
       # of them is taken; `page` reads it after this, so its draws follow.
       g.links.replace(svek_order(g.links))
-      if !g.plain? && g.entities.any?(&.shape.==("component"))
+      if !g.plain? && g.entities.any?(&.plain?)
         raise Render::Refused.new("a plain component beside C4 elements, unmeasured,")
       end
       style = g.plain? ? Style.plain(g.diagram) : Style.new(g.diagram)
@@ -514,7 +514,13 @@ module PlantUML::Description
         # An octagon is a path, and its extent its points, as a queue's is
         # (e-8: its top at 6 where a rectangle's is at 7).
         # A plain component's extent is its box's, as a rectangle's (12 S32).
-        shape = if img.entity.shape == "component"
+        # A node is its polygon, which `LimitFinder` widens by 10 each side,
+        # and its `UEmpty(10, 10)` below (12 S37).
+        if img.entity.shape == "node"
+          boxes.concat([{x - 10, y, x + img.width + 10, y + img.height}, {x, y + img.height, x + 10, y + img.height + 10}])
+          next
+        end
+        shape = if img.entity.plain?
                   "rectangle"
                 elsif pl.style.paint(img.entity.stereotypes, img.entity.shape).diagonal
                   "queue"
@@ -639,6 +645,7 @@ module PlantUML::Description
         # A hidden element is laid out and not drawn (12 S34).
         next if g.hidden.includes?(e.alias)
         next component(items, image, x, y) if e.shape == "component"
+        next node(items, image, x, y) if e.shape == "node"
         p = pl.style.paint(e.stereotypes, e.shape)
         fill = p.fill
         stroke = Render::DL::Stroke.new(p.border, p.width, p.dash)
@@ -699,8 +706,8 @@ module PlantUML::Description
           segs << Render::DL::Segment.new('C', c.flat_map { |(x, y)| [x, y] })
         end
         lp = style.link(l)
-        # `..>` is dashed 7,7 (12 S33).
-        line = Render::DL::Stroke.new(lp.colour, lp.width, l.dotted ? [7.0, 7.0] : lp.dash)
+        # `..` and `..>` are dashed 7,7, `~~` 1,3, and `==` is 2 wide (12 S33, S38).
+        line = Render::DL::Stroke.new(lp.colour, l.body == '=' ? 2.0 : lp.width, l.dotted ? [7.0, 7.0] : l.body == '~' ? [1.0, 3.0] : lp.dash)
         head_line = Render::DL::Stroke.new(lp.colour, lp.width)
         items << Render::DL::Path.new(segs, Render::DL::Paint.new(fill: "none", stroke: line))
         drawn.each { |pts| items << Render::DL::Poly.new(pts, Render::DL::Paint.new(fill: lp.colour, stroke: head_line)) }

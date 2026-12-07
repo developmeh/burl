@@ -1,0 +1,5 @@
+@startuml
+node A
+[x]
+A --> x
+@enduml

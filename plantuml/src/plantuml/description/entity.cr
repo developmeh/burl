@@ -56,6 +56,8 @@ module PlantUML::Description
       "actor"     => {0.0, 0.0, 0.0, 0.0},
       # A plain component (12 S32; `USymbolComponent2.getMargin`).
       "component" => {15.0, 25.0, 20.0, 10.0},
+      # A node takes a component's margins (12 S37; `USymbolNode.getMargin`).
+      "node" => {15.0, 25.0, 20.0, 10.0},
     }
 
     # A person's head, over its body (12 S20; `USymbolPerson`, read at
@@ -113,7 +115,7 @@ module PlantUML::Description
       check_escaped_breaks(e.label, PLACE, e.line_number)
       check_separators(e.label, PLACE, e.line_number)
       Actor.check(style, e.line_number) if e.shape == "actor"
-      unless hide || e.shape == "component"
+      unless hide || e.plain?
         # One line per stereotype: the tags `$tags` writes, then the kind
         # (`«t»`, then `«container»`; 12 S19).
         # Upright under `FontStyle normal`, as C4 writes it for a node (12 S25).
@@ -128,7 +130,7 @@ module PlantUML::Description
       # `\l` and `\r` (C4's `Node_L`, `Node_R`) break a line as `\n` does, and
       # an element's lines stay centered (12 S26; b11, b13).
       # A component whose brackets hold nothing has no line (12 S35).
-      labels = e.shape == "component" && e.label.empty? ? [] of String : split_lines(e.label)
+      labels = e.plain? && e.label.empty? ? [] of String : split_lines(e.label)
       labels.each do |l|
         if title = separator_title(l, e.line_number)
           unless e.shape.in?("rectangle", "person")
@@ -158,7 +160,7 @@ module PlantUML::Description
           raise Render::Refused.new("a C4 sprite in an actor's label", e.line_number) if e.shape == "actor"
           raise Render::Refused.new("a C4 sprite below a .. separator", e.line_number) unless sections.empty?
           lines << line(pieces, m)
-        elsif e.shape == "component"
+        elsif e.plain?
           # A plain component's line is not wrapped: no wrapWidth is set (12 S32).
           lines << line(pieces, m)
         else
@@ -388,7 +390,7 @@ module PlantUML::Description
         baseline += below + ascent(l)
         below = descent(l)
         # A plain component's lines are left-aligned (12 S32; k06).
-        lx = @entity.shape == "component" ? x + left : cx - l.width / 2
+        lx = @entity.plain? ? x + left : cx - l.width / 2
         {l, Render::Creole.runs(l.pieces, lx, baseline, below, @m)}
       end
     end

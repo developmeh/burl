@@ -16,6 +16,11 @@ module PlantUML::Description
     def stereotypes : Array(String)
       tags + [stereotype]
     end
+
+    # A plain diagram's element (12 G6, G8): a component or a node.
+    def plain? : Bool
+      shape.in?("component", "node")
+    end
   end
 
   # A boundary, as `rectangle "<label>" <<kind>><<boundary>> as <alias> {`
@@ -44,7 +49,7 @@ module PlantUML::Description
   # <<t>> : x` (12 S19).
   record Link, from : String, to : String, label : String, line_number : Int32,
     length : Int32 = 2, direction : String? = nil, head_to : Bool = true, head_from : Bool = false, hidden : Bool = false,
-    tags : Array(String) = [] of String, plain : Bool = false, dotted : Bool = false
+    tags : Array(String) = [] of String, plain : Bool = false, dotted : Bool = false, body : Char = '-'
 
   # A description diagram: the elements the shared frame, preprocessor and
   # skinparam reading produced (its `Diagram`), and its entities and links
@@ -74,7 +79,7 @@ module PlantUML::Description
     # A plain component diagram (12 G6, plan 2290): every element a plain
     # component. It is drawn with the jar's defaults, not C4's skinparams.
     def plain? : Bool
-      !@entities.empty? && @entities.all?(&.shape.==("component")) && @groups.all?(&.composite?)
+      !@entities.empty? && @entities.all?(&.plain?) && @groups.all?(&.composite?)
     end
   end
 
@@ -148,10 +153,13 @@ module PlantUML::Description
     # Any `component` line: the hand-off takes it (12 G6), and one outside
     # G6 (a stereotype, a colour, a body) is refused by name.
     COMPONENT_LINE = /\Acomponent#{WS}/i
-    SHORTHAND      = /\A\[([^\]\[*][^\]\[]*)\](?:#{WS}+as#{WS}+([\p{L}\p{N}_]+))?\z/
+    # A node (12 G8), and any `node` line, as `component` above.
+    NODE      = /\Anode#{WS}+(?:"([^"]*)"|([\p{L}\p{N}_.]+))(?:#{WS}+as#{WS}+([\p{L}\p{N}_]+))?\z/i
+    NODE_LINE = /\Anode#{WS}/i
+    SHORTHAND = /\A\[([^\]\[*][^\]\[]*)\](?:#{WS}+as#{WS}+([\p{L}\p{N}_]+))?\z/
     # A plain link (12 G6, S33): an end is an alias or a `[L]`.
     PLAIN_END  = %q((\[[^\]\[*][^\]\[]*\]|[\p{L}\p{N}_.]+))
-    PLAIN_LINK = /\A#{PLAIN_END}#{WS}*(-|--|->|-->|<--|\.\.>)#{WS}*#{PLAIN_END}(?:#{WS}*:#{WS}*(.*))?\z/
+    PLAIN_LINK = /\A#{PLAIN_END}#{WS}*(-|--|->|-->|<--|\.\.>|\.\.|~~|==)#{WS}*#{PLAIN_END}(?:#{WS}*:#{WS}*(.*))?\z/
     # A line shaped like a plain link whose arrow G6 does not draw (`--o`,
     # `-[#red]->`): named by its arrow.
     PLAIN_LINKISH = /\A#{PLAIN_END}#{WS}+(\S*[-.]\S*)#{WS}+#{PLAIN_END}/
@@ -171,7 +179,7 @@ module PlantUML::Description
       d = parse
       flatten_empty_composites
       written = @entities.size
-      if (f = @filters.first?) && @entities.any? { |e| e.shape != "component" }
+      if (f = @filters.first?) && @entities.any? { |e| !e.plain? }
         # Unmeasured beside C4's elements.
         gap(f[2], "", "#{f[0]} #{f[1]} beside C4 elements")
       end
@@ -291,12 +299,18 @@ module PlantUML::Description
         component(m[1]? || m[2]? || m[3], m[4]?, raw, number, m[5].scan(/\$([\p{L}\p{N}_]+)/).map(&.[1]))
       when m = SHORTHAND.match(text)
         component(m[1], m[2]?, raw, number)
+      when m = NODE.match(text)
+        component(m[1]? || m[2], m[3]?, raw, number, shape: "node")
       when (m = PLAIN_LINK.match(text)) && plain_ends?(m[1], m[3])
         plain_link(m, raw, number)
+      when (m = PLAIN_LINK.match(text)) && (u = undeclared_end(m[1], m[3]))
+        gap(number, raw, "a link to the undeclared #{u}, which 1.2026.10 draws as an interface,")
       when (m = PLAIN_LINKISH.match(text)) && plain_ends?(m[1], m[3])
         gap(number, raw, "a link written #{m[2]}")
       when COMPONENT_LINE.matches?(text)
         gap(number, raw, "a component with a stereotype, a colour or a body")
+      when NODE_LINE.matches?(text)
+        gap(number, raw, "a node with a stereotype, a colour or a body")
       else
         return nil
       end
@@ -329,10 +343,10 @@ module PlantUML::Description
 
     # A plain component (12 G6, S32), named by its alias, or by its label
     # when it has none. It carries no stereotype.
-    private def component(label : String, name : String?, raw, number, tags = [] of String)
+    private def component(label : String, name : String?, raw, number, tags = [] of String, shape = "component")
       name ||= label
-      return gap(number, raw, "a second component #{name}") if taken?(name)
-      @entities << Entity.new(name, label, "", number, @open.last?, "component", tags)
+      return gap(number, raw, "a second #{shape} #{name}") if taken?(name)
+      @entities << Entity.new(name, label, "", number, @open.last?, shape, tags)
     end
 
     # Whether both ends of a plain link are plain components, or `[L]`,
@@ -340,8 +354,16 @@ module PlantUML::Description
     # link reading, which names it.
     private def plain_ends?(a : String, b : String) : Bool
       {a, b}.all? do |e|
-        e.starts_with?('[') || @entities.any? { |x| x.alias == e && x.shape == "component" }
+        e.starts_with?('[') || @entities.any? { |x| x.alias == e && x.plain? }
       end
+    end
+
+    # The end of a plain link no element names, when the other is a plain
+    # element (12 S38): the jar draws it as an interface, P2b's.
+    private def undeclared_end(a : String, b : String) : String?
+      ends = {a, b}
+      return nil unless ends.any? { |e| @entities.any? { |x| x.alias == e && x.plain? } }
+      ends.find { |e| !e.starts_with?('[') && !taken?(e) }
     end
 
     # A plain link (12 G6, S33): `--` and `-->` are length 2, `-` and `->`
@@ -353,7 +375,7 @@ module PlantUML::Description
       return gap(number, raw, "a link from #{from} to itself") if from == to
       length = arrow.in?("-", "->") ? 1 : 2
       @links << Link.new(from, to, label || "", number, length, nil, arrow.ends_with?('>'), arrow.starts_with?('<'),
-        plain: true, dotted: arrow.starts_with?('.'))
+        plain: true, dotted: arrow.starts_with?('.'), body: arrow.lchop('<')[0])
     end
 
     # A link end's alias: a `[L]` names the component labelled `L`, and
@@ -513,7 +535,7 @@ module PlantUML::Description
   # message, read before the catch-all.
   private def self.plain_component?(u : Unsupported) : Bool
     s = u.source.strip
-    Parser::COMPONENT_LINE.matches?(s) || Parser::SHORTHAND.matches?(s) || (s.starts_with?('[') && Parser::PLAIN_LINK.matches?(s))
+    Parser::COMPONENT_LINE.matches?(s) || Parser::NODE_LINE.matches?(s) || Parser::SHORTHAND.matches?(s) || (s.starts_with?('[') && Parser::PLAIN_LINK.matches?(s))
   end
 
   private def self.catch_all?(u : Unsupported) : Bool

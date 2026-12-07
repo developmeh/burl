@@ -86,7 +86,7 @@ describe "plain component diagrams (12 G6, S32, S33)" do
     {"component [Web Server] #Yellow\ncomponent B\nA --> B", "a component with a stereotype, a colour or a body"},
     {"component A\ncomponent B\nA -[#red]-> B", "a link written -[#red]->"},
     {"component A\ncomponent B\nA --o B", "a link written --o"},
-    {"component A\nnode N\nA --> N", "node in a description diagram"},
+    {"component A\ncloud N\nA --> N", "cloud in a description diagram"},
     {"component A", "a description diagram of one element"},
     {"component A\ncomponent B\nskinparam ArrowColor red", "skinparam ArrowColor red in a component diagram"},
   }.each do |(body, name)|

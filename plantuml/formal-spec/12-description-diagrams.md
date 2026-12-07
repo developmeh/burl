@@ -138,6 +138,16 @@ carrying it), an element's name (its alias), `*` (every element) or
 `@unlinked` (every element no link reaches). `$C1` is always a tag:
 `remove $C1` does not remove a component named `$C1` (`component [$C1]`
 in -02 stays drawn).
+
+```
+G8  node          = "node" , ws+ , ( name | '"' , label , '"' ) , [ ws+ , "as" , ws+ , alias ] ;
+    plain arrow   += ".." | "~~" | "==" ;
+```
+Plan 2290 P2a (burl-puml, 2026-12-06, measured on 1.2026.10 on
+deployment-diagram-07 and probes n1-n7). A plain diagram's elements may
+be nodes as well as components, and its links may also be `..`, `~~`
+or `==`. The hand-off takes a `node` line as it takes a `component`
+one (G6).
 ## Semantics
 
 **S1. Entities and links.** Each element is an entity, in source order.
@@ -943,6 +953,26 @@ writes no background on the page. Every other skinparam stays refused
 by name in a component diagram (`componentStyle uml1` draws another
 shape, unmeasured), as do -19's interfaces (`() "Data Access" as DA`)
 and stereotypes, which are P1c2's.
+
+**S37. A node is the jar's `USymbolNode`** (G8; P2a). Its text block
+has a component's margins, 15, 25, 20 and 10, so the box is 40 wider
+and 30 taller than its left-aligned name (14 pt, regular). It is drawn
+as a polygon from (0, 10) to (10, 0), (w, 0), (w, h - 10), (w - 10, h)
+and (0, h), then three lines: (w - 10, 10) to (w, 0), (0, 10) to
+(w - 10, 10), and (w - 10, 10) to (w - 10, h). All are filled #F1F1F1
+(the polygon) and stroked #181818 at 0.5 (`USymbolNode.drawNode`,
+`getMargin`, at a00eddaf). The jar adds a `UEmpty(10, 10)` below the
+box, which counts in the page's extent; the page's size is otherwise
+taken as it is for a component. A node goes to dot as a fixed-size rect
+of the box's size. Nodes and components mix freely in one diagram. A
+node with a body (`node X {`), a stereotype or a colour, and every
+other element keyword, stay refused by name.
+
+**S38. `..`, `~~` and `==`** (G8; P2a). As `--` (length 2, no head), with
+the path dashed 7,7 (`..`), dashed 1,3 (`~~`), or stroked at 2 (`==`).
+A label is drawn as on any plain link. A link to an element never
+declared stays refused: the jar draws it as an interface, a circle,
+which is P2b's.
 ## Oracle transcripts
 
 Each source below is in `spec/fixtures/description/` with the `.dot`

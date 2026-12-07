@@ -57,6 +57,20 @@ module PlantUML::Description
       items << Render::DL::Rect.new(right - 22, y + 11, 4.0, 2.0, paint)
     end
 
+    # A node (12 S37; `USymbolNode.drawNode`): its polygon, cut 10 at the
+    # top left and the bottom right, then the top's back edge, the top's
+    # front edge and the side's, all stroked #181818 at 0.5; then its name.
+    private def self.node(items : Array(Render::DL::Prim), image : EntityImage, x : Float64, y : Float64) : Nil
+      w, h = image.width, image.height
+      paint = Render::DL::Paint.new(fill: "#F1F1F1", stroke: Render::DL::Stroke.new("#181818", Style::BORDER))
+      items << Render::DL::Poly.new([{x, y + 10}, {x + 10, y}, {x + w, y}, {x + w, y + h - 10}, {x + w - 10, y + h}, {x, y + h}, {x, y + 10}], paint)
+      line = Render::DL::Paint.new(stroke: Render::DL::Stroke.new("#181818", Style::BORDER))
+      items << Render::DL::Line.new(x + w - 10, y + 10, x + w, y, line)
+      items << Render::DL::Line.new(x, y + 10, x + w - 10, y + 10, line)
+      items << Render::DL::Line.new(x + w - 10, y + 10, x + w - 10, y + h, line)
+      image.draw_text(items, x, y, COMPONENT_PAINT)
+    end
+
     # How much lower a uml2 composite's title sits than the rectangle
     # style's, under its icon (12 S35: 27.966 against 16.966).
     COMPOSITE_ICON_DROP = 11.0
