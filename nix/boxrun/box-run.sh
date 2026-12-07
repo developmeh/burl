@@ -4,10 +4,11 @@
 #
 # `just box-judge` and `just box-spec`: build `plantumlJudge` or
 # `boxSpecRun` (nix/boxrun/flake-module.nix says what each runs) and print
-# the result. When the build box is up, the build goes there
-# (`--max-jobs 0`). With no box at all, a spec run is built here, through
-# the heavy-job pool, and a judge run is refused (exit 2): its JVMs belong
-# on the box, and the refusal names the command that runs it here.
+# the result. The build goes wherever `burl-route plan boxbuild` routes it,
+# the desktop or the AWS box, through the build-slot wrapper. When it routes
+# nowhere, a spec run is built here, through the heavy-job pool, and every
+# other run is refused (exit 2): its JVMs belong on a build box, and the
+# refusal names the command that runs it here.
 #
 # OLD, NEW and TREE are each a commit of this repository, or a checkout
 # directory, which stands for its HEAD. A verdict names a tree a person can
@@ -110,51 +111,56 @@ under_src() {
   esac
 }
 
-# The box takes builds when nix has a builder configured and the box
-# answers. With no box at all (no builder configured, or `just box down`,
-# which removes ~/.ssh/buildbox.addr) the build is done here. A box that
-# exists but does not answer is refused at once rather than built against:
-# with `--max-jobs 0`, nothing could build here either. Since the idle
-# auto-down (nix/buildbox/idle.sh) that is the usual state of a box nobody
-# has used for 30 minutes, and a box that ended itself keeps its address
-# file, so the file says only that a box existed; whether it answers is
-# asked.
-builders=$(nix config show builders 2> /dev/null)
-case $builders in @*) builders=$(grep -v '^[[:space:]]*#' "${builders#@}" 2> /dev/null) ;; esac
-if [ -n "${builders//[[:space:]]/}" ] && [ -f "$HOME/.ssh/buildbox.addr" ]; then
-  # An SSH session held from before the ping until the build ends. The box
-  # stops itself after 30 minutes with no build and no SSH session, and
-  # between the ping and the build's first connection lies the whole
-  # evaluation: a box at 29:59 could stop in it, and nix would then fail
-  # with "local builds are disabled" rather than this script's hint
-  # (burl-support-3). A session open the whole time counts as busy, so
-  # the box stays up until the build is done.
-  #
-  # It must also end when this script does, however it ends. An `ssh -N`
-  # outlived a SIGKILL (an OOM kill, a reaped check): reparented and
-  # alive, it kept the box busy, and the box never stopped (burl-support-3).
-  # So the session's stdin is a pipe held open only by this script, on fd
-  # 4, and the box runs `cat` on it: when this script dies by any means,
-  # the kernel closes the pipe, `cat` reads end of file, and the session
-  # ends. Every child this script starts from here on must be run with
-  # `4>&-`, as the ping, the build and the tee below are: a child holding
-  # fd 4 keeps the pipe open past this script's death, and the box awake
-  # for the child's own lifetime (measured, burl-support-3's stand-in). A
-  # build left running by a killed script keeps the box busy through its
-  # own connection, and only that long. On a normal exit the session is
-  # also killed by its pid.
-  exec 4> >(exec ssh -T -o BatchMode=yes -o ConnectTimeout=10 buildbox 'cat > /dev/null' > /dev/null 2>&1)
-  hold=$!
-  if ! timeout 20 nix store ping --store ssh-ng://buildbox > /dev/null 2>&1 4>&-; then
-    die "the build box does not answer (nix store ping --store ssh-ng://buildbox failed within 20 s); it may be stopped. Start it with \`just box up\`, then run this again"
+# Where the build goes is burl-route's to say, as for every other box run
+# (plan 281 BOXRUN-DESK): `burl-route plan boxbuild` names the builder the
+# build-slot wrapper would take, the desktop or the AWS box, waking one if
+# it has to, or refuses (exit 2) when neither can take it. The build then
+# goes through the wrapper as a boxbuild. This used to take the box route
+# only when nix had a builder AND ~/.ssh/buildbox.addr existed, so with the
+# AWS box down every run but `spec` was refused while the desktop stood
+# free (burl-puml, 2026-12-06).
+#
+# A run the router pins to one builder's store (while the other is
+# reserved) leaves its result in that store: `--eval-store auto` evaluates
+# here, and `box_fetch_out` reads the result back (box-fetch.sh).
+# shellcheck source=box-fetch.sh
+. "$repo/nix/boxrun/box-fetch.sh" || exit 2
+slot=${BURL_BUILDSLOT:-$HOME/.claude/burl-buildslot.sh}
+route=${BURL_ROUTE:-$HOME/.local/state/burl-route/burl-route/bin/burl-route}
+builder="" plan=""
+if [ -x "$route" ] && [ -x "$slot" ]; then
+  plan=$(BURL_BUILD_KIND=boxbuild "$route" plan boxbuild nix build x 2> /dev/null)
+  if grep -qx 'exit: 0' <<< "$plan"; then
+    # `route: desktop pool=...`, or `route: wake aws` when it wakes one.
+    builder=$(sed -n 's/^route: \(wake \)\{0,1\}\([^ ]*\).*/\2/p' <<< "$plan" | head -n 1)
   fi
-  where="the build box"; build=(nix build --max-jobs 0)
+fi
+if [ -n "$builder" ]; then
+  if [ "$builder" = aws ]; then
+    # An SSH session held from before the build until it ends. The AWS
+    # box stops itself after 30 minutes with no build and no SSH session,
+    # and between the plan and the build's first connection lies the
+    # whole evaluation: a box at 29:59 could stop in it (burl-support-3).
+    # A session open the whole time counts as busy.
+    #
+    # It must also end when this script does, however it ends. An `ssh -N`
+    # outlived a SIGKILL and kept the box awake (burl-support-3). So the
+    # session's stdin is a pipe held open only by this script, on fd 4,
+    # and the box runs `cat` on it: when this script dies, the kernel
+    # closes the pipe and the session ends. Every child this script starts
+    # from here on must be run with `4>&-`, as the build and the tee below
+    # are: a child holding fd 4 keeps the box awake for its own lifetime.
+    exec 4> >(exec ssh -T -o BatchMode=yes -o ConnectTimeout=10 buildbox 'cat > /dev/null' > /dev/null 2>&1)
+    hold=$!
+  fi
+  case $builder in aws) where="the AWS box" ;; *) where="the $builder" ;; esac
+  build=(env BURL_BUILD_KIND=boxbuild "$slot" nix build -L --eval-store auto)
 elif [ "$kind" != spec ]; then
-  # Every kind but `spec` runs JVMs, and those belong on the box (a
+  # Every kind but `spec` runs JVMs, and those belong on a build box (a
   # control runs shards only, but it is the laptop load the box is for:
-  # plan 281 BOXCONTROL). With no
-  # box, the run is refused and the laptop command named, never run here
-  # instead (plan 281 BOXOFFLOAD, burl-coordinator's ruling on its AC 3).
+  # plan 281 BOXCONTROL). With none, the run is refused and the laptop
+  # command named, never run here instead (plan 281 BOXOFFLOAD,
+  # burl-coordinator's ruling on its AC 3).
   case $kind in
     judge) local_cmd="~/.claude/burl-heavyslot.sh plantuml/tools/svg-judge/judge.sh LIST OUTDIR OLD NEW" ;;
     control) local_cmd="plantuml/tools/svg-judge/control.sh LIST OLD_SHARD NEW_SHARD OUT" ;;
@@ -164,7 +170,10 @@ elif [ "$kind" != spec ]; then
     pixeldiff) local_cmd="~/.claude/burl-heavyslot.sh bash ui/spec/render/pixel-diff-dirs.sh A_DIR B_DIR [FUZZ]" ;;
     *) local_cmd="the tool by hand" ;;
   esac
-  die "no build box is configured (no builder in nix's config, or no ~/.ssh/buildbox.addr since \`just box down\`), and a $kind run is not built here. Start one with \`just box up\`, or run it on this machine: $local_cmd"
+  why=$(sed -n 's/^why: /  /p' <<< "${plan-}")
+  die "no build box can take this run (\`burl-route plan boxbuild\` routes it nowhere${why:+:
+$why
+}), and a $kind run is not built here. Start one with \`just box up\` or free the desktop, or run it on this machine: $local_cmd"
 else
   where="this machine"; build=(nix build)
   if [ -x "$HOME/.claude/burl-heavyslot.sh" ]; then build=("$HOME/.claude/burl-heavyslot.sh" "${build[@]}"); fi
@@ -318,33 +327,38 @@ out=$(exec 4>&-; "${build[@]}" --impure --no-link --print-out-paths -f "$repo/ni
 exec 3>&-
 wait "$tee_pid"
 if [ "$rc" -ne 0 ]; then
-  if [ "$where" = "the build box" ] && grep -qE 'local builds are disabled|Unable to start any build' "$errlog"; then
-    echo "box-$kind: the build box stopped taking builds during this one; start it with \`just box up\`, then run this again" >&2
+  if [ -n "$builder" ] && grep -qE 'local builds are disabled|Unable to start any build' "$errlog"; then
+    echo "box-$kind: the $builder stopped taking builds during this one; read \`burl-route plan boxbuild nix build x\`, then run this again" >&2
   fi
+  # The wrapper refuses with 2 when no builder can take the run after all.
+  if [ "$rc" = 2 ] && [ -n "$builder" ]; then exit 2; fi
   exit 1
 fi
+# A run pinned to one builder's store left its result there; it is read
+# back into a scratch directory (box-fetch.sh). Otherwise RES is OUT.
+res=$(box_fetch_out "$out" "" 4>&-) || { echo "box-$kind: the build gave $out, which cannot be read from here (see above)" >&2; exit 1; }
 if [ "$kind" = judge ]; then
-  cat "$out/stderr" >&2
-  if [ -f "$out/verdicts" ]; then cat "$out/verdicts"; fi
+  cat "$res/stderr" >&2
+  if [ -f "$res/verdicts" ]; then cat "$res/verdicts"; fi
 elif [ "$kind" = control ]; then
   # As a laptop control.sh run prints: the tally, then any FAILED line.
-  # The verdicts (OUT) are $out/verdicts.
-  cat "$out/tally"
-  cat "$out/stderr" >&2
-  echo "box-control: verdicts (control.sh's OUT) are $out/verdicts" >&2
+  # The verdicts (OUT) are $res/verdicts.
+  cat "$res/tally"
+  cat "$res/stderr" >&2
+  echo "box-control: verdicts (control.sh's OUT) are $res/verdicts" >&2
 elif [ "$kind" = oraclecmp ]; then
-  cat "$out/stderr" >&2
-  if [ -f "$out/verdicts" ]; then cat "$out/verdicts"; fi
-  if [ -f "$out/counts" ]; then cat "$out/counts"; fi
-  echo "box-oracle-cmp: pages, keep/ (both sides of every DIFF and ERR), control/, diff/ and oracle.rc are in $out" >&2
+  cat "$res/stderr" >&2
+  if [ -f "$res/verdicts" ]; then cat "$res/verdicts"; fi
+  if [ -f "$res/counts" ]; then cat "$res/counts"; fi
+  echo "box-oracle-cmp: pages, keep/ (both sides of every DIFF and ERR), control/, diff/ and oracle.rc are in $res" >&2
 elif [ "$kind" = pixeldiff ]; then
-  cat "$out/stderr" >&2
-  cat "$out/diffs"
+  cat "$res/stderr" >&2
+  cat "$res/diffs"
 else
-  cat "$out/log"
+  cat "$res/log"
 fi
 if [ "$kind" = txtdiff ]; then
-  echo "box-txt-diff: classes.tsv and differences.txt are in $out" >&2
+  echo "box-txt-diff: classes.tsv and differences.txt are in $res" >&2
 fi
 # The manifest comes back into this checkout, as a run here would leave
 # it, and only when its bytes changed.
@@ -352,16 +366,16 @@ if [ "$kind" = corpus ]; then
   manifest="$repo/plantuml/spec/fixtures/corpus/manifest.tsv"
   # A run that failed may have written part of a manifest (burl-support's
   # break pass on 2d797f7e), so only a clean one is copied.
-  if [ "$(cat "$out/rc")" != 0 ]; then
-    echo "box-corpus-oracle: the run failed (rc $(cat "$out/rc")); $manifest is left as it was" >&2
-  elif [ ! -s "$out/manifest.tsv" ]; then
+  if [ "$(cat "$res/rc")" != 0 ]; then
+    echo "box-corpus-oracle: the run failed (rc $(cat "$res/rc")); $manifest is left as it was" >&2
+  elif [ ! -s "$res/manifest.tsv" ]; then
     echo "box-corpus-oracle: the run wrote no manifest; $manifest is left as it was" >&2
-  elif cmp -s "$out/manifest.tsv" "$manifest"; then
+  elif cmp -s "$res/manifest.tsv" "$manifest"; then
     echo "box-corpus-oracle: the manifest is byte-identical to $manifest" >&2
   else
-    install -m 0644 "$out/manifest.tsv" "$manifest" || exit 1
+    install -m 0644 "$res/manifest.tsv" "$manifest" || exit 1
     echo "box-corpus-oracle: copied the new manifest to $manifest; read \`git diff\` on it" >&2
   fi
 fi
-echo "box-$kind: $out" >&2
-exit "$(cat "$out/rc")"
+if [ "$res" = "$out" ]; then echo "box-$kind: $out" >&2; else echo "box-$kind: $out, built in another store; its files are in $res" >&2; fi
+exit "$(cat "$res/rc")"

@@ -223,6 +223,7 @@ machine, because every outside service is stubbed.
 | `burl-deskbox-install` | The desktop builder's installer changes one key and its uninstall restores every file byte for byte. With mutants of the installer. | `FAIL: mutant X SURVIVED`, or an install case failed. |
 | `burl-box-spec-narrowing` | `just box-spec FILE` runs exactly that file's examples, and a broken sibling file does not hide them. | The narrowed run covers more or less than the file named. |
 | `burl-box-spec-tree` | `just box-spec TREE FILE` accepts a commit, a worktree or another clone as the tree. | `not ok` lines name the case. |
+| `burl-box-run-route` | `just box-judge`, `just box-control` and `just box-spec` build where the router sends a box build, the desktop or the AWS box, and refuse only when it sends it nowhere. | A script that gates on `~/.ssh/buildbox.addr` again refuses the desktop arms. |
 | `burl-box-list-src` | `just box-judge` and `just box-oracle-cmp` refuse a list entry outside the source directory. | An entry such as `../x.puml` would be read from outside the tree. |
 | `burl-box-needs` | `just box-goldens` and `just box-render` ask the router for a builder that carries `burl-render-exact`. | A script that stops setting `BURL_NEEDS` reads `needs=` in the case that names it. |
 | `burl-box-store` | `just box-goldens` and `just box-render` build and read their result while the desktop is reserved and the router pins the box's store. | A script that drops `--eval-store auto`, or reads its result only from the local store, fails the reserved arm. |

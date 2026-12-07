@@ -2348,15 +2348,15 @@ boxd-path:
     echo "nix/buildbox/boxd-path: $p"
 
 # judge.sh's verdicts for every *.puml under SRC (or LIST's subset of it),
-# OLD's shard against NEW's, run on the build box, and refused when there
-# is no box. OLD and NEW are commits, or checkouts at their HEAD. Each
-# verdict names its source relative to SRC, and SRC is copied into the
-# store whole. The store path printed last has no GC root: copy what you
-# need out of it. `just box-judge --rerun ...` runs it again rather than
-# printing the stored result of the same run. `just box-judge --oracle V
-# ...` judges against picture jar V instead of the pinned target (put
-# `--rerun` first when giving both). nix/boxrun/box-run.sh
-# says more.
+# OLD's shard against NEW's, run on whichever build box burl-route picks
+# (the desktop or the AWS box), and refused when it picks none. OLD and
+# NEW are commits, or checkouts at their HEAD. Each verdict names its
+# source relative to SRC, and SRC is copied into the store whole. The
+# store path printed last has no GC root: copy what you need out of it.
+# `just box-judge --rerun ...` runs it again rather than printing the
+# stored result of the same run. `just box-judge --oracle V ...` judges
+# against picture jar V instead of the pinned target (put `--rerun` first
+# when giving both). nix/boxrun/box-run.sh says more.
 [doc("judge.sh's verdicts, OLD's shard vs NEW's, on the box; paths relative to SRC; SRC copied whole; the printed store path has no GC root")]
 [positional-arguments]
 box-judge src old new *list:
