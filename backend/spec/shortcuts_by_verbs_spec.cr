@@ -7,9 +7,9 @@ require "./support/drain_canon"
 # name from the code that uses them.
 #
 # `notes.cr` and `merkle.cr` keep their SQL, as the interface's
-# implementation does. Two statements in `import_attachments.cr` read every
-# attachment layout in one UNION, shortcuts among them. They move with the
-# attachments kind, and the guard holds them until then.
+# implementation does. The two statements in `import_attachments.cr` that
+# read every attachment layout in one UNION, shortcuts among them, moved
+# with the attachments kind (RECORDS-8a), and the guard holds nothing now.
 #
 # Every round trip was recorded before the move, and is held to that
 # record (`fixtures/shortcuts_by_verbs_baseline.txt`): rows as `DrainCanon`
@@ -27,11 +27,8 @@ SCV_SOURCES = {
 
 SCV_TOUCH = /\b(?:FROM|JOIN|INTO|UPDATE)\s+(?:main\.|#\{[a-z]+\}\.)?shortcuts\b|"shortcuts"\}/
 
-# The two UNIONs over every attachment layout, for the attachments kind.
-SCV_HELD = {"import_attachments.cr" => [
-  "SELECT n.id, n.title, sc.filename FROM shortcuts sc JOIN notes n ON n.id = sc.note_id",
-  "FROM \#{schema}.shortcuts sc JOIN \#{schema}.notes n ON n.id = sc.note_id \#{only}",
-]}
+# Nothing held: the two UNIONs moved with the attachments kind.
+SCV_HELD = {} of String => Array(String)
 
 private SCV_BASELINE = "#{__DIR__}/fixtures/shortcuts_by_verbs_baseline.txt"
 
@@ -129,7 +126,7 @@ private def scv_home(&)
 end
 
 describe "shortcuts reached through Attachments (plan 2184, RECORDS-4)" do
-  it "names shortcuts outside Attachments only in the UNIONs held for the attachments kind" do
+  it "names shortcuts nowhere outside Attachments" do
     touches = {} of String => Array(String)
     SCV_SOURCES.each do |file, source|
       found = source.lines.select { |line| line =~ SCV_TOUCH && !line.lstrip.starts_with?('#') }.map(&.strip)
