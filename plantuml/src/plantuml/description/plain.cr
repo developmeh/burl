@@ -2,35 +2,102 @@ module PlantUML::Description
   # A plain component diagram's paints (plan 2290; 12 S32, S33), apart from
   # C4's, which draw.cr reads from the skinparams C4 writes.
   class Style
+    # The font names a plain diagram measures (12 S44): the oracle's
+    # fontconfig resolves Courier to its monospace, Hack, and has no Impact,
+    # which it sets in the default sans. Each is written as named.
+    PLAIN_FONTS = {"courier" => {"Courier", true}, "impact" => {"Impact", false}}
+
     # A plain component diagram's paints (12 S32, S33): 1.2026.10's
-    # defaults, as no C4 library sets them. Two skinparams are measured
-    # (12 S36): `componentStyle` uml2 or rectangle, and `BackgroundColor
-    # transparent`. Any other is refused by name.
+    # defaults, as no C4 library sets them. Measured skinparams (12 S36,
+    # S44): `componentStyle` uml2 or rectangle, `BackgroundColor
+    # transparent`, the component block's font, size and paints (and
+    # `BackgroundColor<<s>>`, `BorderColor<<s>>`), the arrow's colour, font
+    # colour and font name, and the interface's paints. Any other is
+    # refused by name.
     def self.plain(d : Diagram) : Style
       rect, transparent = false, false
+      arrow, arrow_font = "#181818", "#000000"
+      s = new(d, Float64::INFINITY, 14.0, "", "", 13.0)
       d.elements.each do |el|
         next unless el.is_a?(Skinparam)
-        case {el.normalized_key, el.value.strip.downcase}
+        key, value = el.normalized_key, el.value.strip
+        paint = ->(what : String) { Render::Colour.parse(value, what, el.line_number) }
+        case {key, value.downcase}
         when {"componentstyle", "uml2"}         then rect = false
         when {"componentstyle", "rectangle"}    then rect = true
         when {"backgroundcolor", "transparent"} then transparent = true
         else
-          raise Render::Refused.new("skinparam #{el.key} #{el.value.strip} in a component diagram", el.line_number)
+          case key
+          when "componentfontsize"
+            s.component_size = value.to_f? || raise Render::Refused.new("skinparam #{el.key} #{value} in a component diagram", el.line_number)
+          when "componentfontname"
+            s.component_family = plain_font(el, value, "courier")
+          when "componentbackgroundcolor"                  then s.component_fills[""] = paint.call("a component colour")
+          when "componentbordercolor"                      then s.component_borders[""] = paint.call("a component colour")
+          when /\Acomponentbackgroundcolor<<([^<>&]+)>>\z/ then s.component_fills[$1.strip] = paint.call("a component colour")
+          when /\Acomponentbordercolor<<([^<>&]+)>>\z/     then s.component_borders[$1.strip] = paint.call("a component colour")
+          when "arrowcolor"                                then arrow = paint.call("an arrow colour")
+          when "arrowfontcolor"                            then arrow_font = paint.call("an arrow colour")
+          when "arrowfontname"                             then s.arrow_family = plain_font(el, value, "impact")
+          when "interfacebackgroundcolor"                  then s.interface_fill = paint.call("an interface colour")
+          when "interfacebordercolor"                      then s.interface_border = paint.call("an interface colour")
+          else
+            raise Render::Refused.new("skinparam #{el.key} #{value} in a component diagram", el.line_number)
+          end
         end
       end
-      s = new(d, Float64::INFINITY, 14.0, Render::Colour.parse("#181818", "an arrow colour"), Render::Colour.parse("#000000", "an arrow colour"), 13.0)
+      s.arrow = Render::Colour.parse(arrow, "an arrow colour")
+      s.arrow_font = Render::Colour.parse(arrow_font, "an arrow colour")
       s.component_rect = rect
       s.transparent = transparent
       s
     end
 
+    # The one font name measured for each key (12 S44).
+    private def self.plain_font(el : Skinparam, value : String, only : String) : {String, Bool}
+      (value.downcase == only ? PLAIN_FONTS[only]? : nil) || raise Render::Refused.new("skinparam #{el.key} #{value} in a component diagram", el.line_number)
+    end
+
     def initialize(@d : Diagram, @wrap_width : Float64, @stereotype_size : Float64, @arrow : String, @arrow_font : String, @arrow_size : Float64)
     end
+
+    setter arrow : String
+    setter arrow_font : String
 
     # `componentStyle rectangle`: no icon, margins of 10 (12 S36).
     property? component_rect : Bool = false
     # `BackgroundColor transparent`: no page background (12 S36).
     property? transparent : Bool = false
+    # A plain component's name and stereotype size (12 S44).
+    property component_size : Float64 = 14.0
+    # A plain component's font as written, and whether it is measured as
+    # the monospace (12 S44); nil for the default sans.
+    property component_family : {String, Bool}? = nil
+    # A plain component's fill and border, by stereotype, "" for the
+    # unqualified key (12 S44).
+    getter component_fills = {} of String => String
+    getter component_borders = {} of String => String
+    # A link label's font as written, measured as the sans (12 S44).
+    property arrow_family : {String, Bool}? = nil
+    property interface_fill : String = Render::InterfaceCircle::FILL
+    property interface_border : String = Render::InterfaceCircle::LINE
+
+    # Whether a component skinparam other than `componentStyle` is set,
+    # which a composite's frame is unmeasured under (12 S44).
+    def component_skinned? : Bool
+      !@component_fills.empty? || !@component_borders.empty? || !@component_family.nil? || @component_size != 14.0
+    end
+
+    # A plain component's paint: a qualified key of its last stereotype
+    # carrying one over the unqualified key, over the default (12 S44).
+    def component_paint(stereos : Array(String)) : Paint
+      pick = ->(h : Hash(String, String), default : String) do
+        hits = stereos.compact_map { |t| h[t.downcase]? }.uniq!
+        raise Render::Refused.new("a component two of whose stereotypes a skinparam colours") if hits.size > 1
+        hits.first? || h[""]? || default
+      end
+      Paint.new(pick.call(@component_fills, "#F1F1F1"), pick.call(@component_borders, "#181818"), "#000000", "#000000", 2.5, nil, nil, BORDER)
+    end
   end
 
   # A plain component's drawing, and the arrowheads every link draws
@@ -38,15 +105,16 @@ module PlantUML::Description
   module Draw
     # A plain component (12 S32; `USymbolComponent2.drawComponent2`): its
     # box with corners of 2.5, then the 15 x 10 icon and its two 4 x 2
-    # tabs, all filled #F1F1F1 and stroked #181818 at 0.5, then its name.
+    # tabs, all filled #F1F1F1 and stroked #181818 at 0.5 unless a
+    # skinparam paints them (12 S44), then its name.
     COMPONENT_PAINT = Style::Paint.new("#F1F1F1", "#181818", "#000000", "#000000", 2.5, nil, nil, Style::BORDER)
 
-    private def self.component(items : Array(Render::DL::Prim), image : EntityImage, x : Float64, y : Float64) : Nil
-      paint = Render::DL::Paint.new(fill: "#F1F1F1", stroke: Render::DL::Stroke.new("#181818", Style::BORDER))
+    private def self.component(items : Array(Render::DL::Prim), image : EntityImage, x : Float64, y : Float64, p : Style::Paint) : Nil
+      paint = Render::DL::Paint.new(fill: p.fill, stroke: Render::DL::Stroke.new(p.border, Style::BORDER))
       items << Render::DL::Rect.new(x, y, image.width, image.height, paint, 2.5, 2.5)
       # `componentStyle rectangle` draws the box alone (12 S36).
       icon(items, x + image.width, y, paint) unless image.rect?
-      image.draw_text(items, x, y, COMPONENT_PAINT)
+      image.draw_text(items, x, y, p)
     end
 
     # The component icon at the top right of a box whose right edge is
@@ -148,8 +216,8 @@ module PlantUML::Description
     end
 
     # An interface: the circle shared with the class path, and its name.
-    private def self.interface(items : Array(Render::DL::Prim), image : EntityImage, x : Float64, y : Float64) : Nil
-      Render::InterfaceCircle.draw(items, interface_name(image.entity), x, y, image.measure, "#000000")
+    private def self.interface(items : Array(Render::DL::Prim), image : EntityImage, x : Float64, y : Float64, style : Style) : Nil
+      Render::InterfaceCircle.draw(items, interface_name(image.entity), x, y, image.measure, "#000000", style.interface_fill, style.interface_border)
     end
   end
 end

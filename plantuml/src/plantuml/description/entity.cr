@@ -103,7 +103,7 @@ module PlantUML::Description
       @m
     end
 
-    def initialize(@entity, @lines, @m : Render::TextMeasure, @sections = [] of Section, @rect : Bool = false)
+    def initialize(@entity, @lines, @m : Render::TextMeasure, @sections = [] of Section, @rect : Bool = false, @family : String? = nil)
       @block = (@lines.map { |l| l.width + 2 * l.room } + @sections.map { |s| section_width(s) }).max? || 0.0
       left, right, top, bottom = margins
       @width = @block + left + right
@@ -137,6 +137,19 @@ module PlantUML::Description
             m.width(stereo, style.stereotype_size, italic: italic), STEREO_ROOM, true)
         end
       end
+      # A plain component's stereotypes, italic, in its font and size
+      # (12 S44); Courier is measured as the monospace, upright or not.
+      plain_size, mono = SIZE, false
+      if e.shape == "component" && e.plain?
+        plain_size = style.component_size
+        mono = style.component_family.try(&.[1]) || false
+        unless hide
+          e.stereos.each do |s|
+            piece = Render::Creole::Piece.new("«#{s}»", italic: true, size: plain_size, mono: mono)
+            head_lines << Line.new([piece], Render::Creole.width(m, piece), STEREO_ROOM, true)
+          end
+        end
+      end
       sections = [] of Section
       # `\l` and `\r` (C4's `Node_L`, `Node_R`) break a line as `\n` does, and
       # an element's lines stay centered (12 S26; b11, b13).
@@ -164,7 +177,8 @@ module PlantUML::Description
           raise Render::Refused.new("a property table (C4's AddProperty) in a #{PLACE}", e.line_number)
         end
         EntityImage.check_marks(l, PLACE, e.line_number)
-        pieces = Render::Creole.pieces(l, SIZE, PLACE, e.line_number, headings: true, sprites: sprites, escape: ESCAPE)
+        pieces = Render::Creole.pieces(l, plain_size, PLACE, e.line_number, headings: true, sprites: sprites, escape: ESCAPE)
+        pieces = pieces.map(&.copy_with(mono: true)) if mono
         if pieces.any?(&.sprite)
           # An actor's label is drawn on the page, not on a fill, which a
           # sprite's colours are a gradient from: unmeasured.
@@ -178,7 +192,7 @@ module PlantUML::Description
           wrap(pieces, style.wrap_width, e.line_number, m, PLACE).each { |ps| lines << line(ps, m) }
         end
       end
-      new(e, head_lines, m, sections, e.shape == "component" && style.component_rect?)
+      new(e, head_lines, m, sections, e.shape == "component" && style.component_rect?, mono ? style.component_family.try(&.[0]) : nil)
     end
 
     # A label cut into lines as 1.2026.10's `Display.getWithNewlines` cuts
@@ -397,11 +411,14 @@ module PlantUML::Description
       left, _, top, _ = margins
       cx = x + left + @block / 2
       baseline, below = y + @head + top, 0.0
+      # A plain component's label lines are left-aligned in their block
+      # (12 S32; k06), and that block and each stereotype line are centred
+      # (12 S44; d07, a04).
+      label = @lines.reject(&.stereotype).max_of?(&.width) || 0.0
       @lines.map do |l|
         baseline += below + ascent(l)
         below = descent(l)
-        # A plain component's lines are left-aligned (12 S32; k06).
-        lx = @entity.plain? ? x + left : cx - l.width / 2
+        lx = @entity.plain? && !l.stereotype ? cx - label / 2 : cx - l.width / 2
         {l, Render::Creole.runs(l.pieces, lx, baseline, below, @m)}
       end
     end
@@ -462,7 +479,13 @@ module PlantUML::Description
         if name = t.sprite
           items << Render::Sprite.prim(name, t.x, t.y, t.size, Render::DL::Colour.new(p.fill), Render::DL::Colour.new(p.font), t.scale)
         else
-          Render::Draw.text(items, t, fill: k < stereotype_lines ? p.stereo_font : p.font)
+          fill = k < stereotype_lines ? p.stereo_font : p.font
+          # A monospace run is written in its named family (12 S44).
+          if (f = @family) && t.mono
+            Render::Draw.text(items, t.copy_with(mono: false), fill: fill, family: f)
+          else
+            Render::Draw.text(items, t, fill: fill)
+          end
         end
       end
     end

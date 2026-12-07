@@ -13,8 +13,8 @@ module PlantUML::Render
 
     # The circle, then its name's runs in `ink`, for the node whose top-left is `x`, `y`.
     def self.draw(items : Array(DL::Prim), name : Array(Creole::Piece), x : Float64, y : Float64,
-                  m : TextMeasure, ink : String) : Nil
-      items << DL::Ellipse.new(x + SIZE / 2, y + SIZE / 2, RADIUS, RADIUS, DL::Paint.new(fill: FILL, stroke: DL::Stroke.new(LINE, 0.5)))
+                  m : TextMeasure, ink : String, fill : String = FILL, line : String = LINE) : Nil
+      items << DL::Ellipse.new(x + SIZE / 2, y + SIZE / 2, RADIUS, RADIUS, DL::Paint.new(fill: fill, stroke: DL::Stroke.new(line, 0.5)))
       runs(name, x, y, m).each { |t| Draw.text(items, t, fill: ink) }
     end
 

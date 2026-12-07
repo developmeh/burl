@@ -9,8 +9,10 @@ module PlantUML::Description
   # 12 S21).
   # `tags` are the stereotypes C4's `$tags` writes ahead of the kind,
   # `<<t1>><<t2>><<container>>`, in source order (12 S19).
+  # `stereos` are a plain component's `<<s>>`s, drawn above its name (12 S44).
   record Entity, alias : String, label : String, stereotype : String, line_number : Int32, group : String? = nil,
-    shape : String = "rectangle", tags : Array(String) = [] of String, flattened : Bool = false do
+    shape : String = "rectangle", tags : Array(String) = [] of String, flattened : Bool = false,
+    stereos : Array(String) = [] of String do
     # Every stereotype, tags first, in the order they are drawn. A lookup
     # takes the key written last over all of them (`Style#first`).
     def stereotypes : Array(String)
@@ -152,8 +154,9 @@ module PlantUML::Description
     # A plain component (12 G6): `component X`, `component "L" as a`,
     # `component [L] as a`, or the shorthand `[L]` and `[L] as a`. A
     # `[L]` with no alias is named by its label.
-    # Its `$tags` follow (12 G7).
-    COMPONENT = /\Acomponent#{WS}+(?:"([^"]*)"|\[([^\]]*)\]|([\p{L}\p{N}_.]+))(?:#{WS}+as#{WS}+([\p{L}\p{N}_]+))?((?:#{WS}+\$[\p{L}\p{N}_]+)*)\z/i
+    # Its stereotypes follow (12 S44), then its `$tags` (12 G7).
+    PLAIN_STEREOS = %q(((?:[ \t]*<<[^<>]*[^<>\s][^<>]*>>)*))
+    COMPONENT     = /\Acomponent#{WS}+(?:"([^"]*)"|\[([^\]]*)\]|([\p{L}\p{N}_.]+))(?:#{WS}+as#{WS}+([\p{L}\p{N}_]+))?#{PLAIN_STEREOS}((?:#{WS}+\$[\p{L}\p{N}_]+)*)\z/i
     # A composite component's opening line, `component A {` (12 S35).
     COMPOSITE_OPEN = /\Acomponent#{WS}+(?:"([^"]*)"|([\p{L}\p{N}_.]+))#{WS}*\{\z/i
     # A component whose label is the lines up to a `]` (12 S35):
@@ -173,7 +176,7 @@ module PlantUML::Description
     INTERFACE_LINE = /\A(?:\(\)|interface#{WS})/i
     # A port in a composite component's body (12 S43).
     PORT      = /\A(portin|portout|port)#{WS}+([\p{L}\p{N}_.]+)\z/i
-    SHORTHAND = /\A\[([^\]\[*][^\]\[]*)\](?:#{WS}+as#{WS}+([\p{L}\p{N}_]+))?\z/
+    SHORTHAND = /\A\[([^\]\[*][^\]\[]*)\](?:#{WS}+as#{WS}+([\p{L}\p{N}_]+))?#{PLAIN_STEREOS}\z/
     # A plain link (12 G6, S33): an end is an alias or a `[L]`; its arrow may
     # be `-[...]->`, and an inline style may follow its far end (12 S41).
     PLAIN_END  = %q((\[[^\]\[*][^\]\[]*\]|\(\)[ \t]*[\p{L}\p{N}_.]+|[\p{L}\p{N}_.]+))
@@ -313,9 +316,9 @@ module PlantUML::Description
       when m = BODY_OPEN.match(text)
         return body(m[1]? || m[2], m[3], raw, number, lines, index)
       when m = COMPONENT.match(text)
-        component(m[1]? || m[2]? || m[3], m[4]?, raw, number, m[5].scan(/\$([\p{L}\p{N}_]+)/).map(&.[1]))
+        component(m[1]? || m[2]? || m[3], m[4]?, raw, number, m[6].scan(/\$([\p{L}\p{N}_]+)/).map(&.[1]), stereos: plain_stereos(m[5]))
       when m = SHORTHAND.match(text)
-        component(m[1], m[2]?, raw, number)
+        component(m[1], m[2]?, raw, number, stereos: plain_stereos(m[3]))
       when m = NODE.match(text)
         component(m[1]? || m[2], m[3]?, raw, number, shape: "node")
       when m = INTERFACE.match(text)
@@ -365,10 +368,15 @@ module PlantUML::Description
 
     # A plain component (12 G6, S32), named by its alias, or by its label
     # when it has none. It carries no stereotype.
-    private def component(label : String, name : String?, raw, number, tags = [] of String, shape = "component")
+    private def component(label : String, name : String?, raw, number, tags = [] of String, shape = "component", stereos = [] of String)
       name ||= label
       return gap(number, raw, "a second #{shape} #{name}") if taken?(name)
-      @entities << Entity.new(name, label, "", number, @open.last?, shape, tags)
+      @entities << Entity.new(name, label, "", number, @open.last?, shape, tags, stereos: stereos)
+    end
+
+    # A plain component's stereotypes, `<<s>>` each, trimmed (12 S44).
+    private def plain_stereos(s : String) : Array(String)
+      s.scan(/<<([^<>]*)>>/).map(&.[1].strip)
     end
 
     # Whether a link is a plain one (12 G6, G9): each end a plain element,

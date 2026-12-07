@@ -973,8 +973,8 @@ baseline is 16.966 below the frame's top. `componentStyle uml2` is the
 default and changes nothing. `skinparam BackgroundColor transparent`
 writes no background on the page. Every other skinparam stays refused
 by name in a component diagram (`componentStyle uml1` draws another
-shape, unmeasured), as do -19's interfaces (`() "Data Access" as DA`)
-and stereotypes, which are P1c2's.
+shape, unmeasured); -19's stereotypes and its component and
+interface skinparams are S44's.
 
 **S37. A node is the jar's `USymbolNode`** (G8; P2a). Its text block
 has a component's margins, 15, 25, 20 and 10, so the box is 40 wider
@@ -1107,6 +1107,43 @@ does not settle (its two passes differ), a port in a `node` or other
 boundary, and a port with a stereotype, a colour or a label of its own. A
 link to a composite with ports is refused at the link, as any link to a
 composite is (S35).
+
+**S44. A plain component's stereotypes, and the component and interface
+skinparams** (plan 2290 P1c2, measured 2026-12-07 on 1.2026.10:
+component-diagram-19, and probes a01 to a05, b01 to b09, c01 to c09, d01
+to d07 and e01 to e07).
+- **Stereotypes.** A plain component may carry `<<s>>` after its name or
+  alias, several in a row, `[x] <<s>>` too, spaces inside the brackets
+  dropped (`<< Apache >>` is `«Apache»`). Each is one line `«s»` above
+  the name, italic, in the component's font and size, counted 2 wider
+  than its text, as S19's are (d01 to d04, d07). They reach dot only
+  through the node's size. `hide stereotype` drops them (e05).
+- **`skinparam component`**, as a block or as `componentX`, reaches
+  plain components alone: a node keeps its paint (e02), and an
+  interface its font (-19's `Data Access`). `FontSize N` sizes the name
+  and the stereotype lines. `FontName Courier` writes
+  `font-family="Courier"` on them, their spaces as NBSP as a monospace
+  text's are, and is measured as Hack, upright and italic alike: the
+  oracle's fontconfig resolves Courier to its monospace (`Web Server`
+  at 14 is 84.287, ten of Hack's 8.429).
+  `BackgroundColor` fills and `BorderColor` strokes the box and its icon,
+  the width kept; `BackgroundColor<<s>>` and `BorderColor<<s>>` do so
+  for a component carrying `s`, over the unqualified key (d05).
+- **Arrows.** `ArrowColor`, in the component block or alone (e03),
+  strokes every link's path and fills and strokes its head.
+  `ArrowFontColor` colours every link's label. `ArrowFontName Impact`
+  writes `font-family="Impact"` on the labels, measured as the default
+  sans: the oracle has no Impact, and its widths are sans's (c05).
+- **`skinparam interface`** `BackgroundColor` fills and `BorderColor`
+  strokes every interface's circle (c08, c09).
+
+Refused by name, unmeasured: any other font name, and a font name on a
+key other than these two; any other key of these blocks, and any
+other qualified key; a stereotype on a composite (d06), a node, an
+interface or a port; a component two of whose stereotypes a qualified
+key colours; and the component skinparams above when the diagram has a
+composite component, whose frame they fill and whose title they set in
+bold (e01).
 
 ## Oracle transcripts
 

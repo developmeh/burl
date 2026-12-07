@@ -1,0 +1,5 @@
+@startuml
+component "A long name" as A <<s>>
+component B
+A --> B
+@enduml

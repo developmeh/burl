@@ -1,0 +1,8 @@
+@startuml
+skinparam component {
+  FontSize 20
+}
+component A <<s>>
+component "two\nlines" as B
+A --> B
+@enduml

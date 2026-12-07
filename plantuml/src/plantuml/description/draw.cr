@@ -90,7 +90,7 @@ module PlantUML::Description
       if !g.plain? && g.entities.any?(&.plain?)
         raise Render::Refused.new("a plain component beside C4 elements, unmeasured,")
       end
-      style = g.plain? ? Style.plain(g.diagram) : Style.new(g.diagram)
+      style = g.plain? ? plain_style(g) : Style.new(g.diagram)
       sprites = Render::Sprite.declared(g.diagram)
       images = g.entities.map { |e| EntityImage.of(e, style, sprites, m, g.hide_stereotype?) }
       titles = g.groups.map do |grp|
@@ -164,6 +164,15 @@ module PlantUML::Description
     # each row's first entity joins the row before's first by a `minlen=1`
     # edge, ahead of its chain. They take ids after the links, 4 each. The
     # top level's come first, then each boundary's in id order (z1, z2).
+    # A plain diagram's style. A composite's frame and title under the
+    # component skinparams are unmeasured (12 S44, e01).
+    private def self.plain_style(g : Graph) : Style
+      style = Style.plain(g.diagram)
+      return style unless style.component_skinned?
+      g.groups.find(&.composite?).try { |grp| raise Render::Refused.new("a composite component under skinparam component", grp.line_number) }
+      style
+    end
+
     def self.grid(g : Graph, ids : Hash(String, Int32), first_id : Int32) : Array(Dot::Edge)
       linked = Set(String).new
       g.links.each { |l| linked << l.from << l.to }
@@ -448,9 +457,9 @@ module PlantUML::Description
         # A hidden element is laid out and not drawn (12 S34).
         next if g.hidden.includes?(e.alias)
         next port(items, e, at[i], frames[g.groups.index!(&.alias.==(e.group))], move, m) if e.port?
-        next component(items, image, x, y) if e.shape == "component"
+        next component(items, image, x, y, pl.style.component_paint(e.stereos)) if e.shape == "component"
         next node(items, image, x, y) if e.shape == "node"
-        next interface(items, image, x, y) if e.shape == "interface"
+        next interface(items, image, x, y, pl.style) if e.shape == "interface"
         p = pl.style.paint(e.stereotypes, e.shape)
         fill = p.fill
         stroke = Render::DL::Stroke.new(p.border, p.width, p.dash)
@@ -515,7 +524,7 @@ module PlantUML::Description
         drawn.each { |pts| items << Render::DL::Poly.new(pts, Render::DL::Paint.new(fill: lp.colour, stroke: head_line)) }
         (1...colours.size).each { |k| items << path.call(k) }
         lx, ly = move.call(label_at[j])
-        pl.labels[j].try &.runs(lx, ly).each { |t| Render::Draw.text(items, t, fill: lp.text) }
+        pl.labels[j].try &.runs(lx, ly).each { |t| Render::Draw.text(items, t, fill: lp.text, family: pl.style.arrow_family.try(&.[0])) }
       end
     end
   end

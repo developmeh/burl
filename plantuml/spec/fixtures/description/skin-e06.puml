@@ -1,0 +1,8 @@
+@startuml
+skinparam component {
+  FontName Courier
+}
+component A <<s>>
+component B
+A --> B
+@enduml
