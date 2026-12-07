@@ -364,5 +364,13 @@ module Burl
         LIMIT 1
         SQL
     end
+
+    # Whether note `note_id` holds the bytes with digest `digest` as an
+    # embedded file: burl-ui's stamp attaches a picture once
+    # (`store_stamp_picture!`, plan 2184 RECORDS-9a).
+    def self.embedded_on_note?(session : DB::Database | DB::Connection, note_id : Int64, digest : String) : Bool
+      !session.query_one?("SELECT 1 FROM sqlar WHERE note_id = :note AND content_hash = :hash LIMIT 1",
+        note_id, digest, as: Int64).nil?
+    end
   end
 end

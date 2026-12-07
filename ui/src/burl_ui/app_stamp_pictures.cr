@@ -101,9 +101,7 @@ module Burl
       # Attaches the stored copy to the note, unless these bytes already are
       # one of its attachments; a name another file holds gets " (2)".
       private def store_stamp_picture!(note : Int64, filename : String, bytes : Bytes, hash : String) : Nil
-        held = @db.db.query_one?("SELECT 1 FROM sqlar WHERE note_id = :note AND content_hash = :hash LIMIT 1",
-          note, hash, as: Int64)
-        return if held
+        return if Burl::Attachments.embedded_on_note?(@db.db, note, hash)
         taken = @attachment_store.list(note).map(&.filename).to_set
         @attachment_store.add(note, StampPictureLabel.free_name(filename, taken), bytes)
         @tail_autosaver.edited
