@@ -159,7 +159,7 @@ module Burl
         swallow = @identity_press_swallowed
         @identity_press_swallowed = false unless Raylib::MouseButton::Left.down?
         # Under the revoke confirmation nothing in the dialog takes a press.
-        over = @identity_step == "machines" && revoke_open?
+        over = @identity_step == "machines" && (revoke_open? || trust_overlay_open?)
         Raygui.lock if swallow || over
 
         draw_text(Footer.truncate(identity_title, w - 2 * IDENTITY_PAD) { |s| measure_text(s, MENU_FONT_SIZE) },
@@ -183,7 +183,7 @@ module Burl
         else                 row = draw_identity_key_step(left, row, text_w, bottom)
         end
         # The revoke confirmation (F4b) says its own error inside its box.
-        if (error = @identity_error) && !(@identity_step == "machines" && revoke_open?)
+        if (error = @identity_error) && !(@identity_step == "machines" && (revoke_open? || trust_overlay_open?))
           identity_wrapped(error, left, {row + IDENTITY_PAD, bottom - 2 * IDENTITY_LINE_H}.min, text_w, TRACING_ERROR)
         end
         if @identity_step.in?("machines", "link")
@@ -195,6 +195,11 @@ module Burl
         if @identity_step == "machines" && revoke_open?
           Raygui.lock if swallow
           draw_revoke_overlay(x, y, w, h)
+          Raygui.unlock if swallow
+        end
+        if @identity_step == "machines" && trust_overlay_open?
+          Raygui.lock if swallow
+          draw_trust_overlay(x, y, w, h)
           Raygui.unlock if swallow
         end
       end

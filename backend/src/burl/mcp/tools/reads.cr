@@ -649,6 +649,11 @@ module Burl
                     json.object do
                       json.field "note_stable_id", segment.note_stable_id
                       json.field "note_title", segment.note_title
+                      # Why this level is in force (GUIDE-SIGN, frame
+                      # mcp-m1-lane-view): "press" or "trust", and who
+                      # signed it when a signature carried it.
+                      json.field "accepted_by", segment.accepted_by
+                      json.field "signed_by", segment.signed_by if segment.signed_by
                     end
                   end
                 end
@@ -679,10 +684,22 @@ module Burl
             json.field "note_id", note.id
             json.field "line_count", lines.size
             json.field "hash", object.try(&.hash)
-            # Read, not assumed: false after any write that changed the
-            # text, and true only when the text was already there and
-            # this machine had accepted it.
-            json.field "accepted", object.try { |o| guidance.accepted?(note.stable_id, o.hash) } || false
+            # Read, not assumed: false after a write that changed the text,
+            # unless this write's own signature counts here (GUIDE-SIGN, an
+            # agent whose box is ticked), and true when the text was already
+            # there and this machine had accepted it.
+            pressed = object.try { |o| guidance.accepted?(note.stable_id, o.hash) } || false
+            signed = object.try { |o| GuidanceWrites.in_force(@db.db, note.stable_id, o.hash) } unless pressed
+            json.field "accepted", pressed || !signed.nil?
+            if pressed
+              json.field "accepted_by", "press"
+            elsif signed
+              json.field "accepted_by", "trust"
+              json.field "signed_by", signed.name
+            elsif object
+              json.field "reason", Guidance::Blocked.new(note.stable_id, note.title, Guidance::BlockedKind::Unaccepted,
+                object.hash, GuidanceWrites.writer_name(@db.db, note.stable_id, object.hash)).reason
+            end
           end
         end
       end

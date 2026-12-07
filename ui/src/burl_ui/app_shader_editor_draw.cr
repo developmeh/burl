@@ -78,8 +78,12 @@ module Burl
         File.basename(path)
       end
 
+      # Whether the shader just saved may draw (per shader since
+      # SHADER-TRUST): allowed with it before the save and carried, or
+      # signed by this machine. Read from the verdicts the save's refresh
+      # just made, not from the file.
       private def shader_file_trusted? : Bool
-        @shader_trust.trusted?(shader_trust_key, ShaderTrust.digest(ShaderInventory.sources_of(ShaderInventory.inventory(@db))))
+        shader_enabled?(@shader_edit_new ? @shader_name_field.text : @shader_edit_name)
       end
 
       private def shader_log_visible_rows : Int32

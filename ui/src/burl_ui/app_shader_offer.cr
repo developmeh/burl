@@ -124,18 +124,37 @@ module Burl
       # labels against the loaded font, which by then is gone.
       getter drawn_shader_offer_buttons : Array(ShaderOfferButton) = [] of ShaderOfferButton
 
-      # May this file's shaders actually run? **The gate #122 asks**, and
-      # the only correct spelling of the question.
-      #
-      # Both halves are needed and neither implies the other:
-      # `@shaders_trusted` is a decision about a digest, and
-      # `@shader_digest` being nil means there is no digest and therefore
-      # nothing that decision could have been about. A stale `true` with
-      # a nil digest would be a file trusted for whatever it later grows,
-      # which is precisely the "trusted forever" failure the digest
-      # exists to prevent.
+      # May this one shader run? **The gate #122 asks**, per shader since
+      # SHADER-TRUST (Paul, REVIEW 2247 item 1 A): a shader signed by
+      # someone whose shaders count here, or one this person allowed,
+      # draws, and the rest of the file's set waits (`ShaderGate`). A name
+      # the file does not hold has no verdict, and does not draw.
+      def shader_enabled?(name : String) : Bool
+        @shader_verdicts[name]?.try(&.draws?) || false
+      end
+
+      # Does every shader in the file draw? False for a file with none:
+      # there is nothing for a yes to be *of*, and a stale yes would be a
+      # file trusted for whatever it later grows, the "trusted forever"
+      # failure the digest exists to prevent. The Settings row's Turn off
+      # and the decorate preview ask this.
       def shader_icons_enabled? : Bool
-        @shaders_trusted && !@shader_digest.nil?
+        !@shader_digest.nil? && !@shader_verdicts.empty? && @shader_verdicts.each_value.all?(&.draws?)
+      end
+
+      # The verdicts in the file's order, for the Settings row and the
+      # manifest.
+      def shader_verdicts : Array(ShaderGate::Verdict)
+        @shader_verdicts.values
+      end
+
+      # The shaders the strip asks about, and those burl died drawing.
+      private def waiting_shaders : Array(ShaderGate::Verdict)
+        @shader_verdicts.values.select(&.why.waiting?)
+      end
+
+      private def stopped_shaders : Array(ShaderGate::Verdict)
+        @shader_verdicts.values.select(&.why.stopped?)
       end
 
       # Is the offer on screen this frame?
@@ -164,12 +183,13 @@ module Burl
 
       # Should it be?
       #
-      # Three conditions, in the order they became false:
-      # there is something to offer (`@shader_digest`), it has not
-      # already been agreed to, and it has not been waved away this
-      # session.
+      # When a shader waits, or one stopped after burl died drawing it,
+      # and the strip has not been waved away this session. A file turned
+      # off in Settings asks nothing: that was this person's answer, and
+      # Enable is beside it there (item 3 A).
       private def shader_offer_wanted? : Bool
-        !@shader_digest.nil? && !@shaders_trusted && !@shader_offer_dismissed
+        return false if @shader_digest.nil? || @shader_offer_dismissed
+        @shader_verdicts.each_value.any? { |v| v.why.waiting? || v.why.stopped? }
       end
 
       # Settles the latch, from `#recompute_layout!` — first thing in a
@@ -231,9 +251,16 @@ module Burl
       # "untrusted content" (which says nothing about what happens), and
       # not the driver-reset detail either — somebody deciding in two
       # seconds needs to know it is code and whose hardware it runs on.
+      #
+      # Since SHADER-TRUST it counts only the shaders that wait, and
+      # names who changed them when a signature proves it (Paul, REVIEW
+      # 2247 item 2 A): the name is what tells a person that trusting
+      # someone in Identity is the way to stop the question. After burl
+      # died drawing a shader, it says that instead (item 4 A).
       def shader_offer_message : String
-        icons = @shader_count == 1 ? "1 shader icon" : "#{@shader_count} shader icons"
-        "This file carries #{icons}. They are code from whoever made it, and they run on your GPU."
+        stopped = stopped_shaders
+        return ShaderGate.stopped_message(stopped) unless stopped.empty?
+        ShaderGate.offer_message(waiting_shaders)
       end
 
       # The two buttons, right-aligned, laid out from the right edge
@@ -254,10 +281,13 @@ module Burl
       def shader_offer_buttons : Array(ShaderOfferButton)
         _, bar_y, bar_w, _ = shader_offer_bounds
         y = bar_y + (SHADER_OFFER_H - SHADER_OFFER_BTN_H) // 2
-        specs = [
-          {"Enable shaders", "trust-shaders"},
-          {"Not now", "dismiss-shader-offer"},
-        ]
+        # After a crash the strip is about one stopped shader: Turn it on,
+        # or OK, which leaves it off and closes the strip (item 4 A).
+        specs = if stopped_shaders.empty?
+                  [{"Enable shaders", "trust-shaders"}, {"Not now", "dismiss-shader-offer"}]
+                else
+                  [{"Turn it on", "turn-on-stopped-shaders"}, {"OK", "dismiss-shader-offer"}]
+                end
         widths = specs.map { |spec| measure_text(spec[0], SHADER_OFFER_FONT_SIZE) + 2 * SHADER_OFFER_BTN_PAD }
         total = widths.sum + SHADER_OFFER_BTN_GAP * (widths.size - 1)
         x = bar_w - SHADER_OFFER_PAD - total
@@ -371,13 +401,40 @@ module Burl
         sources = ShaderInventory.sources_of(@shader_sources)
         @shader_count = sources.size
         @shader_digest = ShaderTrust.digest(sources)
-        @shaders_trusted = @shader_trust.trusted?(shader_trust_key, @shader_digest)
+        decide_shaders!
         # Whatever the *previous* contents of that map had compiled is
         # now unreferenced — the file just closed, or the revision just
         # superseded. See `#release_unreferenced_shaders!`; it is here
         # rather than at either caller so that no future third way of
         # replacing `@shader_sources` can forget it.
         release_unreferenced_shaders!
+      end
+
+      # Each shader's answer, from this person's decisions and the file's
+      # signatures (`ShaderGate`). Asked again whenever either moves: the
+      # sources (above), a decision made here (Enable, Turn off, Turn it
+      # on), and a trust or link record written in the Identity dialog
+      # (`#redecide_shaders!`), so lowering a person stops their shaders
+      # at once.
+      private def decide_shaders! : Nil
+        db = @db.db
+        @shader_verdicts = ShaderGate.decide(@shader_sources, @shader_trust, shader_trust_key,
+          ->(source : String) { Burl::ShaderWrites.in_force(db, source) },
+          ->(source : String) { Burl::ShaderWrites.writer_name(db, source) })
+      rescue SQLite3::Exception
+        # A file whose identity tables cannot be read lets nothing draw by
+        # signature; what this person allowed still draws.
+        @shader_verdicts = ShaderGate.decide(@shader_sources, @shader_trust, shader_trust_key,
+          ->(_source : String) { nil.as(Burl::ShaderWrites::Signed?) },
+          ->(_source : String) { nil.as(String?) })
+      end
+
+      # After a trust or link record is written here: the same shaders,
+      # perhaps different answers. A shader that now draws is compiled; one
+      # that no longer does is simply not asked for again.
+      def redecide_shaders! : Nil
+        decide_shaders!
+        warm_shader_cache!
       end
 
       # The identity half of the stored record — see
@@ -408,17 +465,23 @@ module Burl
       # write is rescued the same way and for the same reason, with the
       # difference that this one says so on stderr because the user is
       # standing right there having just clicked.
+      #
+      # Per shader since SHADER-TRUST: it allows each source that waits,
+      # or that stopped, by its own hash, so a later edit by someone else
+      # stops only the shader it changed. It also turns a file turned off
+      # in Settings back on (item 3 A).
       def trust_shaders! : Nil
         return unless digest = @shader_digest
-        @shaders_trusted = true
         @shader_offer_dismissed = false
-        @shader_trust.trust!(shader_trust_key, digest)
+        hashes = @shader_verdicts.each_value.reject(&.draws?).map(&.hash).to_a
+        @shader_trust.trust!(shader_trust_key, digest, hashes)
         begin
           @shader_trust.save(@shader_trust_path)
         rescue ex : File::Error | IO::Error
           STDERR.puts "burl: could not record shader trust for #{@db.path} (#{ex.message}); " \
                       "shaders are enabled for this session only"
         end
+        decide_shaders!
         # The yes is the moment the compile is allowed to happen, and
         # this is the only place other than `#reset_to!` where
         # `#shader_icons_enabled?` goes from false to true. Doing it here
@@ -473,12 +536,12 @@ module Burl
       # nothing opens is the same thing with extra steps, which is what
       # #128 is about.
       #
-      # Clearing the dismissal is what makes the door swing both ways
-      # rather than merely unlatch: the offer this file no longer
-      # answers comes straight back, so the same click that stops the
-      # shaders also restores the surface that would start them again.
+      # Since SHADER-TRUST it turns the file off (Paul, REVIEW 2247 item 3
+      # A): nothing draws, whoever signed it, and the Settings row reads
+      # "turned off" with Enable beside it, which is the way back. The
+      # strip does not come back for it: turning off was this person's
+      # answer, and the row already says what it was.
       def revoke_shaders! : Nil
-        @shaders_trusted = false
         @shader_offer_dismissed = false
         @shader_trust.revoke!(shader_trust_key)
         begin
@@ -486,6 +549,53 @@ module Burl
         rescue ex : File::Error | IO::Error
           STDERR.puts "burl: could not un-record shader trust for #{@db.path} (#{ex.message})"
         end
+        decide_shaders!
+      end
+
+      # "Turn it on" on the strip after a crash (item 4 A): the stopped
+      # shaders may draw again, and each is marked again the first time it
+      # does, so a second crash stops it again.
+      def turn_on_stopped_shaders! : Nil
+        stopped_shaders.each { |v| @shader_trust.unstop!(shader_trust_key, v.hash) }
+        begin
+          @shader_trust.save(@shader_trust_path)
+        rescue ex : File::Error | IO::Error
+          STDERR.puts "burl: could not record a shader turned on for #{@db.path} (#{ex.message})"
+        end
+        decide_shaders!
+        warm_shader_cache!
+      end
+
+      # Records that burl died drawing shader `name` in this file, as
+      # `FirstDraw.recover!` does at start, and asks again; false when the
+      # file holds no such shader. The `shader-stopped:` script step's.
+      def stop_shader!(name : String) : Bool
+        return false unless verdict = @shader_verdicts[name]?
+        @shader_trust.stop!(shader_trust_key, verdict.hash)
+        begin
+          @shader_trust.save(@shader_trust_path)
+        rescue ex : File::Error | IO::Error
+          STDERR.puts "burl: could not record a stopped shader for #{@db.path} (#{ex.message})"
+        end
+        @shader_offer_dismissed = false
+        decide_shaders!
+        true
+      end
+
+      # --- the first-draw mark (item 4 A) --------------------------------
+
+      # Called with each file shader's program as a draw asks for it: the
+      # first time a source draws on this machine, the mark goes down
+      # first (`FirstDraw`).
+      private def mark_first_draw!(name : String) : Nil
+        return unless verdict = @shader_verdicts[name]?
+        @first_draw.mark!(@shader_trust, shader_trust_key, verdict.hash, name)
+      end
+
+      # Called once a frame has been drawn and shown: whatever was marked
+      # in it finished, so it is recorded as drawn and the mark cleared.
+      def settle_first_draws! : Nil
+        @first_draw.settle!(@shader_trust, @shader_trust_path)
       end
 
       # --- input --------------------------------------------------------

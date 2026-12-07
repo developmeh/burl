@@ -49,8 +49,14 @@ module Burl
       # shader by that name (`Burl::Shaders#find`'s nil, and the reason
       # `notes.icon` has no foreign key), the source would not build, or
       # there is no GL context yet.
+      #
+      # Every draw of a file's shader asks here, so this is where the
+      # first-draw mark goes down (plan 411, REVIEW 2247 item 4 A): a
+      # program handed out is a program about to be drawn.
       def icon_shader(name : String) : Raylib::Shader?
-        icon_shader_entry(name).try(&.shader)
+        shader = icon_shader_entry(name).try(&.shader)
+        mark_first_draw!(name) if shader
+        shader
       end
 
       # Why there is no program — `Compile`, `Link`, or nil for "there
@@ -62,10 +68,11 @@ module Burl
         icon_shader_entry(name).try(&.failure)
       end
 
-      # **The gate, and the only place it is applied to a compile.**
-      # Untrusted file, no entry, nothing reaches a driver.
+      # **The gate, and the only place it is applied to a compile.** A
+      # shader that may not draw (`#shader_enabled?`, per shader since
+      # SHADER-TRUST) has no entry, and nothing reaches a driver.
       private def icon_shader_entry(name : String) : ShaderCache::Entry?
-        return nil unless shader_icons_enabled?
+        return nil unless shader_enabled?(name)
         return nil unless source = @shader_sources[name]?
         @shader_cache.entry(name, source)
       end
@@ -94,8 +101,7 @@ module Burl
         # Outside the guard, so the logfile names the right notebook even
         # for a session that trusts one mid-flight.
         @shader_cache.origin = @db.path
-        return unless shader_icons_enabled?
-        @shader_sources.each { |name, source| @shader_cache.entry(name, source) }
+        @shader_sources.each { |name, source| @shader_cache.entry(name, source) if shader_enabled?(name) }
       end
 
       # Lets go of every compiled program `@shader_sources` no longer

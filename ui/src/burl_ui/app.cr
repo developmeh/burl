@@ -33,6 +33,8 @@ require "./rich_text"
 require "./shader_cache"
 require "./shader_inventory"
 require "./shader_trust"
+require "./shader_gate"
+require "./first_draw"
 require "./platform"
 require "./external_links"
 require "./palette"
@@ -1161,6 +1163,11 @@ module Burl
         # the next in another.
         @shader_trust_path = ShaderTrust.default_path
         @shader_trust = ShaderTrust::Store.load(@shader_trust_path)
+        # A first-draw mark left by a burl that died drawing a shader stops
+        # that shader in its file before anything can draw it again (plan
+        # 411, REVIEW 2247 item 4 A). Read once, here, where the store is.
+        FirstDraw.recover!(@shader_trust, @shader_trust_path)
+        @first_draw = FirstDraw.new(@shader_trust_path)
         # Per-database, recomputed by `#reset_to!`. Given values here
         # because Crystal rejects indirect initialization, and given the
         # *safe* values: no shaders known, nothing trusted. If
@@ -1169,7 +1176,9 @@ module Burl
         # executes.
         @shader_count = 0
         @shader_digest = nil.as(String?)
-        @shaders_trusted = false
+        # Each shader's answer (`ShaderGate`, SHADER-TRUST): none known, so
+        # none draws.
+        @shader_verdicts = {} of String => ShaderGate::Verdict
         @shader_offer_dismissed = false
         # The strip's height is latched once per frame rather than read
         # live, so that a shader arriving mid-frame cannot resize every

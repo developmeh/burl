@@ -79,8 +79,14 @@ Burl::Attribution.process = Burl::Attribution.agent(as_name)
 # Plan 411, ID1-ALIAS: an agent started with `--as` signs its writes with
 # an alias key that this machine's root certifies, once identity is on for
 # the file it writes. With no `--as` the agent stays unsigned (Paul, REVIEW
-# 1097 item 2), and with identity off nothing here is read.
-Burl::Attribution.identity = Burl::Identity::Store.new if as_name
+# 1097 item 2), and nothing signs.
+#
+# The store is read either way (GUIDE-SIGN): which root this machine uses
+# for the file is how a guidance signature is judged to count here, and a
+# lane started without `--as` reads guidance too. Reading it signs nothing:
+# only a person's client (`Attribution::SIGNED_CLIENTS`) or an `--as`
+# writer reaches a key.
+Burl::Attribution.identity = Burl::Identity::Store.new
 
 unless File.exists?(path)
   STDERR.puts "burl-mcp: no such database: #{path}"

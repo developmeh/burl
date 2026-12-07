@@ -2740,7 +2740,7 @@ module Burl
       begin
         present = expected.select do |(name, table, ddl)|
           stored = raw.query_one?("SELECT sql FROM sqlite_schema WHERE name = ? COLLATE NOCASE", name, as: String?)
-          refuse_identity!(table) unless stored.nil? || stored == ddl
+          refuse_identity!(table) unless stored.nil? || stored == ddl || earlier_identity_ddl?(name, stored)
           !stored.nil?
         end.map(&.[0])
         refuse_identity!("attribution_writes") if present.includes?("attribution_writes") &&
@@ -2753,6 +2753,15 @@ module Burl
       ensure
         raw.close
       end
+    end
+
+    # Whether `stored` is how a released format before this one spelled an
+    # identity table that this format rebuilt. The check reads the raw
+    # source before `Database.open` migrates it, so a v39 file's
+    # `line_attributions` arrives in the v39 spelling; refusing it would
+    # refuse every drain of a copy made by v1.81.0 or earlier.
+    private def self.earlier_identity_ddl?(name : String, stored : String) : Bool
+      name == "line_attributions" && stored == Migrate::LINE_ATTRIBUTIONS_V39
     end
 
     private def self.refuse_identity!(table : String) : NoReturn
@@ -2768,7 +2777,7 @@ module Burl
       rows = IdentityRows.new
       Migrate::IDENTITY_DDL.each_key do |table|
         next unless conn.query_one?("SELECT 1 FROM #{schema}.sqlite_master WHERE type = 'table' AND name = ?", table, as: Int32)
-        columns = home.query_all("SELECT name FROM pragma_table_info(?, 'main') ORDER BY cid", table, as: String)
+        columns = Migrate.carried_columns(home, table)
         found = [] of Array(DB::Any)
         # In the order the rows arrived there, so they arrive here in it and
         # the reader can tell which came last (`Attribution.line_author`).
@@ -2788,12 +2797,18 @@ module Burl
     # anything but its timestamp lands beside it. Nothing is verified
     # here: a reader checks a signature when it uses the row. Returns how
     # many landed.
+    #
+    # A column local to the file it came from (`Migrate::LOCAL_COLUMNS`) is
+    # dropped, whoever read the rows: this file gives `arrival` its own
+    # number, in the order the rows land.
     def self.union_identity!(conn : DB::Connection, rows : IdentityRows) : Int64
       added = 0_i64
       rows.each do |table, (columns, found)|
-        sql = "INSERT OR IGNORE INTO #{table} (#{columns.join(", ")}) " \
-              "VALUES (#{Array.new(columns.size, "?").join(", ")})"
-        found.each { |row| added += conn.exec(sql, args: row).rows_affected }
+        local = Migrate::LOCAL_COLUMNS[table]? || [] of String
+        kept = columns.each_index.reject { |i| local.includes?(columns[i]) }.to_a
+        sql = "INSERT OR IGNORE INTO #{table} (#{kept.map { |i| columns[i] }.join(", ")}) " \
+              "VALUES (#{Array.new(kept.size, "?").join(", ")})"
+        found.each { |row| added += conn.exec(sql, args: kept.map { |i| row[i] }).rows_affected }
       end
       added
     end

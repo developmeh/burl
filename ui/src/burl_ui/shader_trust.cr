@@ -166,34 +166,66 @@ module Burl
 
       # The stored records, as they ride on disk.
       #
-      # A `Hash` from file key to digest, and its insertion order is
-      # load-bearing: Crystal's `Hash` preserves it, JSON objects
+      # `trusted` is a `Hash` from file key to digest, and its insertion
+      # order is load-bearing: Crystal's `Hash` preserves it, JSON objects
       # preserve it, and `#trim!` evicts from the front. So the oldest
       # decision is the one that goes when the cap is reached.
+      #
+      # ## Per shader (plan 411, REVIEW 2247, SHADER-TRUST)
+      #
+      # Paul's item 1 A: trust is per shader, so a stranger's edit stops
+      # only the shader it changed. `allowed` keeps, per file, the content
+      # hash (`Shader.content_hash_of`) of each source this person allowed
+      # with Enable, and `trusted` keeps the whole set's digest beside it,
+      # which is what an older burl reads. A shader draws when its hash is
+      # allowed, when the file's whole digest is trusted (a record written
+      # before per-shader allows), or when a signature lets it
+      # (`Burl::ShaderWrites`), none of which is decided here.
+      #
+      # `off` (item 3 A) is the files this person turned off in Settings:
+      # nothing draws there, whoever signed it, until Enable. `stopped`
+      # (item 4 A) is, per file, the shaders burl was drawing when it
+      # died, which stay off until turned on. `drawn` is the hashes that
+      # have finished a frame on this machine, so a shader is marked only
+      # the first time it draws (`FirstDraw`). All of it is this machine's
+      # and never the file's, for the reason the header gives.
       class Store
         include JSON::Serializable
 
         @[JSON::Field(key: "trusted")]
         property trusted : Hash(String, String) = {} of String => String
 
-        # What this process decided since it loaded or last saved, in
-        # order: a digest trusted, nil for a revoke, or a move that holds
-        # only if the file still says what it said (`#reauthor!`). `#save` applies
-        # these to the file as it is on disk now, rather than writing this
-        # process's whole snapshot over it (plan 186, TR2). A snapshot
-        # would bring back a record another burl revoked after this one
-        # loaded.
-        @[JSON::Field(ignore: true)]
-        @changes = [] of Change
+        @[JSON::Field(key: "allowed")]
+        property allowed : Hash(String, Array(String)) = {} of String => Array(String)
 
-        # One decision. `digest` nil revokes. A `conditional` change is a
-        # move: at save it applies only if the record on disk still equals
-        # `expected`, and is dropped otherwise.
-        record Change, file_key : String, digest : String?, conditional : Bool = false,
-          expected : String? = nil
+        @[JSON::Field(key: "off")]
+        property off : Array(String) = [] of String
+
+        @[JSON::Field(key: "stopped")]
+        property stopped : Hash(String, Array(String)) = {} of String => Array(String)
+
+        @[JSON::Field(key: "drawn")]
+        property drawn : Array(String) = [] of String
+
+        # The most hashes `drawn` keeps, oldest first out. A shader evicted
+        # from it is marked again the next time it draws, which costs one
+        # small write: the safe direction.
+        MAX_DRAWN = 1024
+
+        # The most allowed hashes one file keeps.
+        MAX_ALLOWED = 256
+
+        # What this process decided since it loaded or last saved, in
+        # order, each as the edit it makes to a store. `#save` replays
+        # these onto the file as it is on disk now, rather than writing
+        # this process's whole snapshot over it (plan 186, TR2). A
+        # snapshot would bring back a record another burl revoked after
+        # this one loaded. A conditional decision (`#reauthor!`) checks
+        # its condition again against the store it is replayed onto.
+        @[JSON::Field(ignore: true)]
+        @changes = [] of Proc(Store, Nil)
 
         def initialize
-          @trusted = {} of String => String
         end
 
         # A missing file (nobody has ever trusted anything), an
@@ -205,7 +237,10 @@ module Burl
         # code looks the same: falling back to empty is not a *tolerable*
         # outcome, it is the *correct* one. Every way this file can fail
         # to be understood is a way of not knowing what was agreed to,
-        # and the answer to not knowing is to ask.
+        # and the answer to not knowing is to ask. A file a newer burl
+        # wrote with keys this one does not know reads the same way
+        # (`JSON::Serializable` ignores them), and is merged, not lost,
+        # because a save replays decisions onto what is on disk.
         def self.load(path : String = ShaderTrust.default_path) : Store
           return new unless File.exists?(path)
           from_json(File.read(path))
@@ -214,7 +249,7 @@ module Burl
         end
 
         # Nilable digest, because the caller's digest is nil for a file
-        # with no shaders and "no shaders" must never read as trusted —
+        # with no shaders and "no shaders" must never read as trusted --
         # there would be nothing for the trust to be *of*, and a stored
         # record matching `nil` would be a file trusted into the future
         # for whatever it later grows.
@@ -223,59 +258,150 @@ module Burl
           @trusted[file_key]? == digest
         end
 
-        # Deleted before it is inserted, so a re-grant moves the record
-        # to the back of the insertion order rather than leaving it where
-        # it first landed — otherwise `#trim!` would evict the file the
-        # person uses every day in favour of one they trusted once.
-        def trust!(file_key : String, digest : String) : Nil
-          apply(file_key, digest)
-          @changes << Change.new(file_key, digest)
+        # Whether this person allowed the source with content hash `hash`
+        # in this file with Enable.
+        def allowed?(file_key : String, hash : String) : Bool
+          @allowed[file_key]?.try(&.includes?(hash)) || false
         end
 
-        def revoke!(file_key : String) : Nil
-          apply(file_key, nil)
-          @changes << Change.new(file_key, nil)
+        def off?(file_key : String) : Bool
+          @off.includes?(file_key)
         end
 
-        # One decision, to these records: a digest trusts, nil revokes.
-        private def apply(file_key : String, digest : String?) : Nil
-          @trusted.delete(file_key)
-          if digest
-            @trusted[file_key] = digest
-            trim!
+        # The shaders burl died drawing in this file, by content hash.
+        def stopped_in(file_key : String) : Array(String)
+          @stopped[file_key]? || [] of String
+        end
+
+        def drawn?(hash : String) : Bool
+          @drawn.includes?(hash)
+        end
+
+        # Enable: the whole set's digest, as before, and each of `hashes`,
+        # the sources that were waiting. It also turns the file back on
+        # and clears what was stopped in it (item 3 A: Enable is the way
+        # back from Turn off). Deleted before inserted, so a re-grant
+        # moves the record to the back of the insertion order rather than
+        # leaving it where it first landed -- otherwise `#trim!` would
+        # evict the file the person uses every day in favor of one they
+        # trusted once.
+        def trust!(file_key : String, digest : String, hashes : Enumerable(String) = [] of String) : Nil
+          list = hashes.to_a
+          decide do |store|
+            store.put_digest(file_key, digest)
+            store.allow(file_key, list)
+            store.off.delete(file_key)
+            store.stopped.delete(file_key)
           end
         end
 
+        # Turn off: this file draws nothing, whoever signed it. The whole
+        # digest goes too, so an older burl reading this store agrees.
+        def revoke!(file_key : String) : Nil
+          decide do |store|
+            store.put_digest(file_key, nil)
+            store.off.delete(file_key)
+            store.off << file_key
+            store.trim_off
+          end
+        end
+
+        # Item 4: burl died while drawing `hash` in this file.
+        def stop!(file_key : String, hash : String) : Nil
+          decide do |store|
+            list = (store.stopped[file_key] ||= [] of String)
+            list << hash unless list.includes?(hash)
+          end
+        end
+
+        # Turn it on: `hash` draws again, and is marked again the first
+        # time it does.
+        def unstop!(file_key : String, hash : String) : Nil
+          decide do |store|
+            next unless list = store.stopped[file_key]?
+            list.delete(hash)
+            store.stopped.delete(file_key) if list.empty?
+          end
+        end
+
+        # These hashes finished a frame here, so they are not marked again.
+        def drawn!(hashes : Enumerable(String)) : Nil
+          list = hashes.to_a
+          decide do |store|
+            list.each { |hash| store.drawn << hash unless store.drawn.includes?(hash) }
+            store.drawn.shift(store.drawn.size - MAX_DRAWN) if store.drawn.size > MAX_DRAWN
+          end
+        end
+
+        # Applies `change` here now, and keeps it to replay at `#save`.
+        private def decide(&change : Store -> Nil) : Nil
+          change.call(self)
+          @changes << change
+        end
+
+        protected def put_digest(file_key : String, digest : String?) : Nil
+          @trusted.delete(file_key)
+          return unless digest
+          @trusted[file_key] = digest
+          trim!
+        end
+
+        protected def allow(file_key : String, hashes : Array(String)) : Nil
+          return if hashes.empty?
+          list = @allowed.delete(file_key) || [] of String
+          hashes.each { |hash| list << hash unless list.includes?(hash) }
+          list.shift(list.size - MAX_ALLOWED) if list.size > MAX_ALLOWED
+          @allowed[file_key] = list
+          @allowed.shift if @allowed.size > MAX_RECORDS
+        end
+
+        protected def trim_off : Nil
+          @off.shift(@off.size - MAX_RECORDS) if @off.size > MAX_RECORDS
+        end
+
         # ADR-0024 §3's authored path: a shader you saved in burl's own
-        # editor moves the file's digest, and this moves the stored
-        # record with it instead of revoking it. Without it every save
-        # from the editor would re-prompt you for trust in your own code.
+        # editor keeps its trust instead of asking again. Without it every
+        # save from the editor would re-prompt you for trust in your own
+        # code.
         #
-        # It only ever *carries* trust, never grants it. The record moves
-        # only when it matches `before`, the digest the file had just
-        # before the save. A file you never trusted stays untrusted, and
-        # so does one whose shaders changed since you trusted them (a
-        # peer's write you have not answered). Without that check, saving
-        # one shader would quietly trust every shader somebody else put
-        # in the file (coordinator's ruling m1, REVIEW 1506).
+        # It only ever *carries* trust, never grants it. Per shader, the
+        # new source `after_hash` is allowed only if the one it replaced,
+        # `before_hash`, was allowed, or the whole set was trusted at
+        # `before`. A file you never trusted stays untrusted, and so does
+        # a shader somebody else changed since you allowed it (a peer's
+        # write you have not answered). Without that check, saving one
+        # shader would quietly trust whatever somebody else put in the
+        # file (coordinator's ruling m1, REVIEW 1506). The whole digest
+        # moves from `before` to `after` the same way, as it always did.
+        # A new shader (`before_hash` nil) is carried only by the whole
+        # digest. A peer's write is another hash, and is never carried.
         #
         # `App#commit_authored_shader!` is the one caller. Anything that
-        # writes a shader another way (`burl_shader_set`, a sync, an
-        # outside `sqlite3`) is received and goes through the ordinary
-        # re-check, which revokes. ADR-0024 §3 names the risk: reached
-        # from anywhere else, this is a trust bypass with a friendly name.
+        # writes a shader another way (`burl_shader_set`, a drain, an
+        # outside `sqlite3`) is received and waits, since its hash was
+        # never allowed. ADR-0024 §3 names the risk: reached from
+        # anywhere else, this is a trust bypass with a friendly name.
         #
-        # True when the record moved.
-        def reauthor!(file_key : String, before : String?, after : String?) : Bool
-          return false unless after
-          return false unless trusted?(file_key, before)
-          apply(file_key, after)
-          # A move, not a trust: if another burl revoked this file (or
-          # moved it elsewhere) after this one loaded, the save drops it.
-          # A plain trust here would bring the revoked record back with a
-          # new digest, which is TR2 itself (burl-shaderedit's catch).
-          @changes << Change.new(file_key, after, conditional: true, expected: before)
-          true
+        # Replayed at `#save` as a condition, not a result: if another
+        # burl turned the file off after this one loaded, nothing moves.
+        # True when anything moved here.
+        def reauthor!(file_key : String, before : String?, after : String?,
+                      before_hash : String? = nil, after_hash : String? = nil) : Bool
+          moved = false
+          decide do |store|
+            whole = store.trusted?(file_key, before)
+            one = before_hash ? store.allowed?(file_key, before_hash) : false
+            next unless whole || one
+            if whole && after
+              store.put_digest(file_key, after)
+              moved = true
+            end
+            if after_hash
+              store.allow(file_key, [after_hash])
+              moved = true
+            end
+          end
+          moved
         end
 
         private def trim! : Nil
@@ -283,6 +409,16 @@ module Burl
             break unless oldest = @trusted.first_key?
             @trusted.delete(oldest)
           end
+        end
+
+        # Takes the merged store's records as this process's view, so it
+        # sees the other burls' decisions from here on.
+        private def adopt!(merged : Store) : Nil
+          @trusted = merged.trusted
+          @allowed = merged.allowed
+          @off = merged.off
+          @stopped = merged.stopped
+          @drawn = merged.drawn
         end
 
         # Written whole, at the moment of the decision. Unlike
@@ -328,16 +464,11 @@ module Burl
           Dir.mkdir_p(dir) unless Dir.exists?(dir)
           Store.locked(path) do
             merged = Store.load(path)
-            @changes.each { |change| merged.apply_change(change) }
+            @changes.each &.call(merged)
             Store.replace(path, merged.to_json)
-            @trusted = merged.trusted
+            adopt!(merged)
             @changes.clear
           end
-        end
-
-        protected def apply_change(change : Change) : Nil
-          return if change.conditional && @trusted[change.file_key]? != change.expected
-          apply(change.file_key, change.digest)
         end
 
         # How long a save waits for another burl's save to finish.

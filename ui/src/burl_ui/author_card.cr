@@ -113,9 +113,7 @@ module Burl
         in .agent?
           alias_card(author)
         in .other_host?
-          # Amber even when signed: another machine's key proves nothing
-          # here until this machine trusts it, which is a later slice.
-          Card.new(Tone::Amber, ["#{author.name} ?"])
+          person_card(author)
         in .merged?
           Card.new(Tone::Grey, ["merged from #{author.name}",
                                 "this import joined both sides' edits to this line",
@@ -128,23 +126,40 @@ module Burl
       end
 
       # An agent's card (ID1-ALIAS, note 1106). GREEN, as j4 draws it, only for
-      # an alias whose certificate verifies under a root that is yours: the
-      # name and that root, what it is, and the root's fingerprint, the
-      # detail in grey. Everything else keeps today's amber "name ?": an
-      # unsigned name, a proven alias of a root that is not yours (trust
-      # never reaches another person's root by default), and a signature
-      # whose certificate does not verify, which also says so in one
-      # sentence (the three ruled by burl-coordinator, 2026-11-24).
+      # an alias whose certificate verifies under a root that is yours, or one
+      # you trust (REVIEW 2187: trust in a key reaches the aliases it
+      # certified): the name and that root, what it is, and the root's
+      # fingerprint, the detail in grey. Everything else keeps today's amber
+      # "name ?": an unsigned name, a proven alias of a root nobody here
+      # trusts, and a signature whose certificate does not verify, which also
+      # says so in one sentence (the three ruled by burl-coordinator,
+      # 2026-11-24).
       private def self.alias_card(author : Attribution::LineAuthor) : Card
-        if author.signed && author.mine
+        if author.signed && (author.mine || author.trust)
           root = author.root_name || author.host
-          lines = ["#{author.name} . #{root}", "agent alias, certified by #{root}; you trust #{root}"]
+          how = author.trust == "verified" ? "you verified #{root}" : "you trust #{root}"
+          lines = ["#{author.name} . #{root}", "agent alias, certified by #{root}; #{how}"]
           author.root_fingerprint.try { |fingerprint| lines << short_fingerprint(fingerprint) }
           return Card.new(Tone::Green, lines, Tone::Grey)
         end
         lines = ["#{author.name} ?"]
         lines << "this alias's certificate does not verify" if author.broken_chain
         Card.new(Tone::Amber, lines)
+      end
+
+      # Another person's write. Green once this machine trusts the key that
+      # signed it (REVIEW 2187, trust-t1 marks 4 and 5: "their writes show as
+      # theirs"): the name you gave the key, how far you trust it, and its
+      # fingerprint, the detail in grey as the alias card draws it. Amber with
+      # a ? otherwise, signed or not: a key nobody here trusts proves nothing.
+      private def self.person_card(author : Attribution::LineAuthor) : Card
+        if author.signed && (level = author.trust)
+          name = author.root_name.presence || author.name
+          lines = [name, level == "trusted" ? "a person you trust" : "a person you verified"]
+          author.root_fingerprint.try { |fingerprint| lines << short_fingerprint(fingerprint) }
+          return Card.new(Tone::Green, lines, Tone::Grey)
+        end
+        Card.new(Tone::Amber, ["#{author.name} ?"])
       end
 
       # `SHA256:Qm9u...7Hk`, as the frames draw it: enough to recognise, short
