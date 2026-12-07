@@ -4,7 +4,9 @@
 
 **Proposed** (2026-12-07, burl-history; plan 2320, WLOG-PLAN, todo 2321). Written on top of ADR-0069, which put the write log behind the object store's write methods and left the log's own format to this record. Every file and method cited below was read on master `6a01ac419`.
 
-**Amended 2026-12-07** (REVIEW 2322): Paul answered the record's three open questions. The log has one format number, and a new format starts a second log beside it (Q1, see section 3). An older window says in the footer that its changes are kept (Q2). burl warns once a change has waited a day (Q3). Both are in section 6. Section 5 is rewritten for RO-CRASH (`7ac3ce1ae`, merged in `bbb7efb3b`), which made a file that is read-only on disk open read-only. The status stays Proposed until Paul accepts the record.
+**Amended 2026-12-07** (REVIEW 2322): Paul answered the record's three open questions. The log has one format number, and a new format starts a second log beside it (Q1, see section 3). An older window says in the footer that its changes are kept (Q2). burl warns once a change has waited a day (Q3). Both are in section 6. Section 5 is rewritten for RO-CRASH (`7ac3ce1ae`, merged in `bbb7efb3b`), which made a file that is read-only on disk open read-only. The status stayed Proposed until Paul accepted the record.
+
+**Accepted 2026-12-07: Paul accepted the record as amended (REVIEW 2322, its final question, answered "Accept it").**
 
 ## Context and Problem Statement
 
