@@ -291,6 +291,7 @@ Each accept is one step that can be undone. Home takes a history snapshot
 just before it, pruned as history is, and undoing the accept reverts home
 to that snapshot and returns its items to pending. Undoing an older accept
 also undoes everything done since, as reverting a drain does today.
+*Superseded by [ADR-0071](0071-undo-takes-back-one-answer-not-the-notebook.md): undo takes back one answer, not the notebook (Paul, REVIEW 2339 Q1, 2026-12-07).*
 
 A proposal closes when every item is accepted or declined. Then the
 consumed record advances to its incoming tree, as a drain advances it

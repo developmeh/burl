@@ -169,6 +169,8 @@ module Burl
              burl-backend conflicts PATH
              burl-backend proposals PATH
              burl-backend resolve PATH ID (mine|theirs)
+             burl-backend undo PATH ID
+             burl-backend undo-arrival PATH PROPOSAL
              burl-backend guidance PATH NOTE (show|accept|unaccept|stop|unstop)
              burl-backend guidance PATH NOTE (enable|disable)
              burl-backend trust PATH list
@@ -361,6 +363,12 @@ module Burl
       when "resolve"
         return usage(stderr) unless rest.size == 3
         resolve(rest[0], rest[1], rest[2], stdout, stderr)
+      when "undo"
+        return usage(stderr) unless rest.size == 2
+        undo(rest[0], rest[1], stdout, stderr)
+      when "undo-arrival"
+        return usage(stderr) unless rest.size == 2
+        undo_arrival(rest[0], rest[1], stdout, stderr)
       when "forget"
         return usage(stderr) unless rest.size == 2
         forget(rest[0], rest[1], stdout, stderr)
@@ -1107,6 +1115,45 @@ module Burl
     end
 
     # Retire one queued row.
+    # Takes back the answer to conflict ID (MR-UNDO, note 1066; Paul, REVIEW
+    # 2339 Q1): that item goes back to how it was just before the answer
+    # and waits again. Nothing else in the notebook moves.
+    private def self.undo(path : String, id : String, stdout : IO, stderr : IO) : Int32
+      row_id = id.to_i64?
+      unless row_id
+        stderr.puts "burl-backend: #{id.inspect} is not a conflict id -- see burl-backend conflicts #{path}"
+        return REFUSED
+      end
+      with_database(path) do |db|
+        begin
+          Proposals.undo!(db, row_id)
+        rescue ex : Conflicts::UndoNotAllowed
+          stderr.puts ex.reason
+          next REFUSED
+        end
+        db.save
+        stdout.puts "undid the answer to conflict #{row_id}; it waits again"
+        CONFLICTS
+      end
+    end
+
+    # Takes back proposal PROPOSAL's whole arrival (Paul, REVIEW 2339 Q2):
+    # home goes back to just before it, and the copy's next arrival asks
+    # again.
+    private def self.undo_arrival(path : String, id : String, stdout : IO, stderr : IO) : Int32
+      with_database(path) do |db|
+        begin
+          Proposals.undo_arrival!(db, id)
+        rescue ex : Conflicts::UndoNotAllowed
+          stderr.puts ex.reason
+          next REFUSED
+        end
+        db.save
+        stdout.puts "undid proposal #{id}; its copy's next arrival asks again"
+        OK
+      end
+    end
+
     private def self.resolve(path : String, id : String, side : String,
                              stdout : IO, stderr : IO) : Int32
       # Both parsed before the database is opened: each is a typo somebody

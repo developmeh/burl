@@ -11,6 +11,8 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *conflicts* _PATH_++
 *burl-backend* *proposals* _PATH_++
 *burl-backend* *resolve* _PATH_ _ID_ (*mine*|*theirs*)++
+*burl-backend* *undo* _PATH_ _ID_++
+*burl-backend* *undo-arrival* _PATH_ _PROPOSAL_++
 *burl-backend* *guidance* _PATH_ _NOTE_ (*show*|*accept*|*unaccept*|*stop*|*unstop*|*enable*|*disable*)++
 *burl-backend* *trust* _PATH_ (*list*|*add* _KEYFILE_|*-* [--verified] [--name=_NAME_]|*remove* _NAME_)++
 *burl-backend* *copies* _PATH_++
@@ -112,6 +114,20 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	Answer one queued conflict. *mine* keeps the block as it is and discards the
 	incoming side; *theirs* writes the incoming text over the block.
 	There is no way to keep both.
+
+*undo* _PATH_ _ID_
+	Take back the answer to conflict _ID_. What the answer changed goes
+	back to how it was just before it, the conflict waits again, and
+	nothing else in the notebook moves. It is not allowed when what the
+	answer changed has changed since, or when the answer is older than
+	history keeps (90 days).
+
+*undo-arrival* _PATH_ _PROPOSAL_
+	Take back a whole arrival: its changes that applied cleanly, and
+	every answer given on it. The notebook goes back to just before the
+	copy arrived, and anything written since goes too, kept in history.
+	The proposal leaves the list, and the copy's next *merge* asks again.
+	It is not allowed when another copy has arrived after this one.
 
 *copies* _PATH_
 	List the copies made from _PATH_, each with its id, when it was
@@ -640,8 +656,8 @@ fingerprint has been pinned.
 *2*
 	Succeeded, and reintegration conflicts are waiting for a person.
 	*report* returns it when the merge would not be clean, *merge*
-	when it queued conflicts, and *conflicts* and *resolve* while any
-	remain queued. *pull* returns it as *report* does.
+	when it queued conflicts, and *conflicts*, *resolve* and *undo*
+	while any remain queued. *pull* returns it as *report* does.
 *3*
 	*audit-drains* found a note a past merge deleted that both sides
 	had, or one that may have been. *repair-guidance*, without

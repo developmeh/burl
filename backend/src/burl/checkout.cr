@@ -240,6 +240,7 @@ module Burl
       merkle = Merkle.new(conn)
       rows.each do |(import_id, copy_id, base)|
         Conflicts.drop_for_import!(conn, import_id)
+        Drains.decline!(conn, import_id)
         merkle.unpin!("import:#{import_id}:base")
         merkle.unpin!("import:#{import_id}:theirs")
         unless copy_id

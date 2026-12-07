@@ -2248,6 +2248,7 @@ module Burl
           # took 11 s on a copy of burl.burl, a wait no other burl's save
           # should sit behind. The order of the steps is unchanged.
           @merkle.prune_history!(history_keep, history_max_age_days)
+          Conflicts.prune_undo!(self, history_max_age_days)
           @merkle.prune_checkpoints!(checkpoint_dense_hours, checkpoint_daily_keep_days,
             checkpoint_monthly_keep_days, checkpoint_now)
           # #392's age bound, here as well as on `#save` for

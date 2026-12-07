@@ -30,6 +30,39 @@ module Burl
       Conflicts.resolve!(db, id, Conflicts::Resolution::Theirs)
     end
 
+    # Takes back the answer to row `id` (MR-UNDO, note 1066; Paul, REVIEW
+    # 2339 Q1): that item goes back and waits again, and nothing else moves.
+    # Raises `Conflicts::UndoNotAllowed` with the sentence to show.
+    def self.undo!(db : Database, id : Int64) : Nil
+      Conflicts.undo!(db, id)
+    end
+
+    ARRIVAL_LATER = "Another copy arrived after this one. Undo is not allowed."
+    ARRIVAL_GONE  = "This arrival's history is no longer kept. Undo is not allowed."
+
+    # Takes back a whole arrival, its clean changes and its answers (Paul,
+    # REVIEW 2339 Q2): home goes back to just before it, as reverting an
+    # arrival does, and the proposal leaves the list. The copy's next
+    # arrival asks again. Not allowed once any other drain has run after
+    # it, whose clean changes the revert would take back without saying
+    # so (burl-coordinator, 2026-12-07).
+    def self.undo_arrival!(db : Database, import_id : String) : Nil
+      state = Drains.state_of(db.db, import_id)
+      unless state == "open" || state == "accepted"
+        raise Conflicts::Error.new("no open or accepted proposal #{import_id}")
+      end
+      raise Conflicts::UndoNotAllowed.new(ARRIVAL_LATER) if Drains.later_than?(db.db, import_id)
+      pre = Drains.pre_import_of(db.db, import_id).not_nil!
+      raise Conflicts::UndoNotAllowed.new(ARRIVAL_GONE) unless db.merkle.object(pre)
+      name = "undo-arrival:#{import_id}"
+      db.merkle.pin!(name, pre)
+      begin
+        Checkout.revert!(db, name)
+      ensure
+        db.merkle.unpin!(name)
+      end
+    end
+
     # Keeps home's side of row `id`. The answer is recorded, so a re-plan
     # never asks it again.
     def self.decline!(db : Database, id : Int64) : Nil

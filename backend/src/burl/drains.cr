@@ -97,6 +97,40 @@ module Burl
       conn.exec "UPDATE imports SET state = 'accepted' WHERE import_id = ? AND state = 'open'", import_id
     end
 
+    # Marks proposal `import_id` declined: a revert took its arrival back
+    # (`Checkout.unwind_imports`), so it leaves the list of open ones.
+    def self.decline!(conn : DB::Connection, import_id : String) : Nil
+      conn.exec "UPDATE imports SET state = 'declined' WHERE import_id = ? AND state IN ('open', 'accepted')", import_id
+    end
+
+    # Whether a drain other than `import_id` started after it and finished.
+    def self.later_than?(session : DB::Database | DB::Connection, import_id : String) : Bool
+      !session.query_one?(<<-SQL, import_id, import_id, as: Int64).nil?
+        SELECT 1 FROM imports l, imports i
+         WHERE i.import_id = ? AND l.import_id <> ? AND l.merged_root IS NOT NULL
+           AND (l.started_at > i.started_at OR (l.started_at = i.started_at AND l.rowid > i.rowid))
+         LIMIT 1
+        SQL
+    end
+
+    # The tree home held just before drain `import_id` applied, or nil.
+    def self.pre_import_of(session : DB::Database | DB::Connection, import_id : String) : String?
+      session.query_one?("SELECT pre_import_root FROM imports WHERE import_id = ?", import_id, as: Bytes).try { |b| Merkle.hex(b) }
+    end
+
+    # Opens again proposal `import_id`, which its last answer closed: an
+    # undo took that answer back (MR-UNDO, note 1066).
+    def self.reopen!(conn : DB::Connection, import_id : String) : Nil
+      conn.exec "UPDATE imports SET state = 'open' WHERE import_id = ? AND state = 'accepted'", import_id
+    end
+
+    # The base drain `import_id` was planned from and the copy's tree it
+    # drained, or nil for no such drain.
+    def self.trees_of(session : DB::Database | DB::Connection, import_id : String) : {String, String}?
+      session.query_one?("SELECT fork_root, theirs_root FROM imports WHERE import_id = ?", import_id, as: {Bytes, Bytes})
+        .try { |(base, theirs)| {Merkle.hex(base), Merkle.hex(theirs)} }
+    end
+
     # Marks open proposal `import_id` superseded by drain `by`.
     def self.supersede!(conn : DB::Connection, import_id : String, by : String) : Nil
       conn.exec "UPDATE imports SET state = 'superseded', superseded_by = ? WHERE import_id = ? AND state = 'open'",
