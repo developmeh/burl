@@ -75,6 +75,14 @@ module PlantUML::ClassDiagram
     property tips_target : {Box, {Float64, Float64}}?
 
     def initialize(@entity, @m : Render::TextMeasure, @spot = true, @skin : Skin = Skin.new)
+      if Smalls.small?(entity)
+        # A circle, diamond, lollipop or association point (14 S28-S30).
+        @name = Smalls.name(entity, entity.line_number)
+        @blocks = [] of Block
+        @header_w = 0.0
+        @width = @height = Smalls::SIZES[entity.kind]
+        return
+      end
       if entity.kind.in?("note", "tips")
         @name = [] of Render::Creole::Piece
         @blocks = [] of Block
@@ -248,6 +256,7 @@ module PlantUML::ClassDiagram
     end
 
     def extent(x : Float64, y : Float64) : Array({Float64, Float64, Float64, Float64})
+      return Smalls.extent(@entity, @name, x, y, @m) if Smalls.small?(@entity)
       placed = notes(x, y)
       return placed.map { |(img, (nx, ny), ptr)| Notes.extent(img, nx, ny, ptr) } if placed.size > 0 || @tips_imgs
       # A widened box's rect reaches 1 short of its far side (`LimitFinder.drawRectangle`);
@@ -279,6 +288,7 @@ module PlantUML::ClassDiagram
     # The box at `x`, `y`: its rect, the spot and its letter, the class's icon, the name,
     # the generic box, then each compartment or block, in 1.2026.10's order.
     def draw(items : Array(Render::DL::Prim), x : Float64, y : Float64) : Nil
+      return Smalls.draw(items, @entity, @name, x, y, @m) if Smalls.small?(@entity)
       placed = notes(x, y)
       placed.each { |(img, (nx, ny), ptr)| Notes.draw(items, img, nx, ny, ptr, @m) }
       return if !placed.empty? || @tips_imgs
@@ -394,6 +404,35 @@ module PlantUML::ClassDiagram
       when '+' then items << Render::DL::Ellipse.new(bx + 5, by + 5, 3.0, 3.0, paint)
       when '#' then items << Render::DL::Poly.new([{bx + 5, by}, {bx + 9, by + 4}, {bx + 5, by + 8}, {bx + 1, by + 4}], paint)
       else          items << Render::DL::Poly.new([{bx + 5, by + 1}, {bx + 1, by + 7}, {bx + 9, by + 7}], paint)
+      end
+    end
+  end
+end
+
+module PlantUML::ClassDiagram
+  class Box
+    # The ports links name on its members (`MethodsOrFieldsArea.getPorts`, translated by
+    # the header; formal-spec 14 S27): each member's port id, the top of the row that
+    # scores best for it (`BodierAbstract.matchScore`) and that row's height.
+    def port_rows(members : Array(String)) : Array({String, Float64, Float64})
+      members.uniq.compact_map do |member|
+        best = nil.as({Float64, Float64}?)
+        score = Int64::MAX
+        at = header_h
+        @blocks.each do |b|
+          ty = b.title.try { |t| at + line_h(t) } || at + MEMBER_Y
+          b.rows.each do |r|
+            rh = line_h(r.pieces)
+            s = Notes.match_score(r.source, member)
+            if s < score
+              score = s
+              best = {ty, rh}
+            end
+            ty += rh
+          end
+          at += block_h(b)
+        end
+        best.try { |(top, h)| {"p#{Digest::MD5.hexdigest(member)}", top, h} }
       end
     end
   end

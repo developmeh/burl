@@ -43,10 +43,15 @@ module ClassSpec
     "c8-pop-h1466"   => "caption",
     "c8-pop-h782"    => "a legend that is not a table",
     "c8-p-iconclass" => "a class's own mark with classAttributeIconSize 0",
-    "c2-pop-1278"    => "not a line of the sequence grammar",
-    "c2-pop-1279"    => "not a line of the sequence grammar",
-    "c2-pop-1282"    => "Illegal sequence arrow",
-    "c2-pop-0905"    => "a signed start is not an autonumber line",
+    # C9's constructs behind C8b's: `hide empty members`, `left to right direction`.
+    "c9-w01" => "hide",
+    "c9-w70" => "left",
+    # A link decoration `(` or `)`, half a lollipop on a link, unmeasured.
+    "c9-p-lolli"  => "a link decoration (",
+    "c2-pop-1278" => "not a line of the sequence grammar",
+    "c2-pop-1279" => "not a line of the sequence grammar",
+    "c2-pop-1282" => "Illegal sequence arrow",
+    "c2-pop-0905" => "a signed start is not an autonumber line",
   }
 
   def self.source(name : String) : String
@@ -228,9 +233,9 @@ describe "a class's members area (plan 2216 C3)" do
     end
   end
 
-  it "refuses a link between members, Foo::field1 --> Bar::field3 (class-diagram-69), by name" do
-    r = DescriptionSpec.refusal("@startuml\nclass Foo {\n+ field1\n}\nclass Bar {\n+ field3\n}\nFoo::field1 --> Bar::field3 : foo\n@enduml\n") || raise "drawn"
-    r.should contain("a link to a class's member")
+  it "refuses a link to a member it cannot read as a link, by name (C9 draws class-diagram-69)" do
+    r = DescriptionSpec.refusal("@startuml\nclass Foo {\n+ field1\n}\nFoo::field1 ~~~ Bar\n@enduml\n") || raise "drawn"
+    r.should contain("a link to a class's member written another way")
   end
 end
 
@@ -441,6 +446,55 @@ describe "a class diagram's skinparams (plan 2216 C8a)" do
     "skinparam wrapWidth 10\nclass Abcdefghij"             => "a class's line wider than wrapWidth",
     "skinparam wrapWidth 100\nclass A\nnote left of A : n" => "a note with wrapWidth",
     "skinparam wrapWidth 100\nclass A\nA --> B : l"        => "a link's text with wrapWidth",
+  }.each do |text, why|
+    it "refuses #{text.inspect} by name" do
+      r = DescriptionSpec.refusal("@startuml\n#{text}\n@enduml\n") || raise "drawn"
+      r.should contain(why)
+    end
+  end
+end
+
+describe "a class diagram's circles, diamonds, lollipops, association classes and member links (plan 2216 C9)" do
+  it "reads circles and diamonds in both spellings" do
+    g = ClassSpec.graph("@startuml\n() a\ncircle b\n<> c\ndiamond d\na -- b\n@enduml\n")
+    g.entities.map { |e| {e.short, e.kind} }.should eq([{"a", "circle"}, {"b", "circle"}, {"c", "diamond"}, {"d", "diamond"}])
+  end
+
+  it "makes a lollipop leaf after its class, drawn with the first name" do
+    g = ClassSpec.graph("@startuml\nclass foo\nbar ()- foo\n@enduml\n")
+    lol = g.entities.last
+    {lol.kind, lol.label}.should eq({"lollipop", "bar"})
+    {g.links.last.from, g.links.last.to}.should eq({lol.name, "foo"})
+  end
+
+  it "puts an association point between the pair, keeping their cardinalities, and links it to the class" do
+    g = ClassSpec.graph("@startuml\nclass A\nA \"1\" - \"*\" B\n(A, B) .. C\n@enduml\n")
+    pt = g.entities.find! { |e| e.kind == "point" }
+    g.links.map { |l| {l.from, l.to, l.length, l.card1, l.card2} }.should eq([
+      {"A", pt.name, 1, "1", nil}, {pt.name, "B", 1, nil, "*"}, {pt.name, "C", 2, nil, nil},
+    ])
+  end
+
+  it "names a member's port by the md5 of the member as written" do
+    g = ClassSpec.graph("@startuml\nclass A {\n y\n}\nclass B\nA::y --> B\n@enduml\n")
+    {g.links.last.port1, g.links.last.port2}.should eq({"y", nil})
+    PlantUML::ClassDiagram::Draw.port("y").should eq("p415290769594460e2e485922904f345d")
+  end
+
+  it "keeps `A : std::vector` a member line" do
+    g = ClassSpec.graph("@startuml\nclass A\nA : std::vector\n@enduml\n")
+    g.entities.first.body.size.should eq(1)
+    g.links.should be_empty
+  end
+
+  {
+    "class B\n() \"x\" as a"                    => "a () with more than a name",
+    "class A\nbar ))- A"                        => "a half lollipop",
+    "class A\nbar ()- A : l"                    => "a lollipop link's label",
+    "class A\nclass B\n(A, B) .. C : l"         => "an association class link's label",
+    "class A\nA --> B\n(A, B) .. C"             => "an association class on a link with an arrow head",
+    "class A\nA -- B\n(A, B) .. C\n(A, B) .. D" => "a second association class on one pair",
+    "() a\nclass B\na -- B"                     => "a circle the jar sets apart from its links",
   }.each do |text, why|
     it "refuses #{text.inspect} by name" do
       r = DescriptionSpec.refusal("@startuml\n#{text}\n@enduml\n") || raise "drawn"

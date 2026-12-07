@@ -53,6 +53,8 @@ module PlantUML::ClassDiagram
     property note : Array(String)? = nil
     property fill : String? = nil
     getter tips = [] of {String, Array(String), String?}
+    # An association point's pair of classes, by key (14 S28).
+    property pair : {String, String}? = nil
 
     def initialize(@name, @label, @line_number)
     end
@@ -90,7 +92,7 @@ module PlantUML::ClassDiagram
     dash : Array(Float64)?, hidden : Bool, text_colour : String, glyph : Symbol? = nil,
     card1 : String? = nil, card2 : String? = nil, role1 : String? = nil, role2 : String? = nil,
     qual1 : String? = nil, qual2 : String? = nil, invisible : Bool = false,
-    note_on : {Array(String), String?, String?}? = nil
+    note_on : {Array(String), String?, String?}? = nil, port1 : String? = nil, port2 : String? = nil
 
   # A package or namespace (formal-spec 14 G8, S20): its key (its path from the top, each
   # segment joined by `KEY_SEP`), the label drawn for it, its parent's key or nil, its
@@ -281,13 +283,11 @@ module PlantUML::ClassDiagram
       when block(text, raw, number)
       when after = note(text, raw, number, lines, index)
         return after
+      when shapes(text, raw, number)
+        # Circles, diamonds, lollipops, association classes and links between members
+        # (14 G10; `shapes_parser.cr`).
       when m = DECLARE.match(text)
         return declare(m, raw, number, lines, index)
-        # `Foo::field1 --> Bar::field3`: a link between members' ports, which the member
-        # line would read as `Foo : :field1 ...` (plan 2216 C9), unless `::` is the
-        # separator, when it is a qualified name (14 G8).
-      when @separator != "::" && text =~ /\A#{ClassDiagram::NAME}::/
-        gap(number, raw, "a link to a class's member")
       when m = LINK.match(text)
         link(m, raw, number)
       when LINK_EXTRA.matches?(text)
@@ -641,7 +641,8 @@ module PlantUML::ClassDiagram
   private def self.class_line?(s : String) : Bool
     Parser::DECLARE.matches?(s) || Parser::OTHER_DECLARE.matches?(s) || Parser::LINK.matches?(s) || Parser::MEMBER.matches?(s) ||
       Parser::PACKAGE_SHAPE.matches?(s) || Parser::PACKAGE.matches?(s) || Parser::SET_SEPARATOR.matches?(s) ||
-      Parser::NOTE_ANY.matches?(s)
+      Parser::NOTE_ANY.matches?(s) || Parser::SMALL.matches?(s) || Parser::LOLLI_FIRST.matches?(s) || Parser::LOLLI_LAST.matches?(s) ||
+      Parser::ASSOC_TO.matches?(s) || Parser::ASSOC_FROM.matches?(s)
   end
 
   def self.parse(source : String) : Graph

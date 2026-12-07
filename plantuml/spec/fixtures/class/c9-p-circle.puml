@@ -1,0 +1,5 @@
+@startuml
+circle c
+class A
+c - A
+@enduml

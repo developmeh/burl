@@ -50,7 +50,8 @@ module PlantUML::Description
     # middle cell, port `h`, is the box, and its links name that port (`SvekNode.appendHtml`).
     record Node, id : Int32, w : Float64, h : Float64, cluster : Int32? = nil, shape : Shape = Shape::Rect,
       position : Position = Position::Normal, port_p : Bool = false, port_pad : Int32? = nil, together : Int32? = nil,
-      shield : {Float64, Float64, Float64, Float64}? = nil
+      shield : {Float64, Float64, Float64, Float64}? = nil,
+      ports : Array({String, Float64, Float64})? = nil
 
     # An edge to route: its ends' node ids, as dot gets them (an `UP` or
     # `LEFT` link's ends swapped), its color id (the label's is the next
@@ -62,7 +63,8 @@ module PlantUML::Description
     # `headlabel` tables in the next two color ids (`SvekEdge.appendLine`; 14 S16).
     record Edge, from : Int32, to : Int32, id : Int32, label_w : Float64?, label_h : Float64?,
       minlen : Int32 = 1, inverted : Bool = false, invis : Bool = false,
-      tail_w : Float64? = nil, tail_h : Float64? = nil, head_w : Float64? = nil, head_h : Float64? = nil
+      tail_w : Float64? = nil, tail_h : Float64? = nil, head_w : Float64? = nil, head_h : Float64? = nil,
+      from_port : String? = nil, to_port : String? = nil
 
     # A boundary to draw around its members (12 S13): its color id (its
     # title table's is the next one), the cluster it is nested in, and its
@@ -152,7 +154,8 @@ module PlantUML::Description
     end
 
     private def self.edge(io : IO, e : Edge, ports : Hash(Int32, String) = {} of Int32 => String) : Nil
-      io << point(e.from) << ports.fetch(e.from, "") << "->" << point(e.to) << ports.fetch(e.to, "")
+      io << point(e.from) << (e.from_port.try { |p| ":#{p}" } || ports.fetch(e.from, "")) << "->"
+      io << point(e.to) << (e.to_port.try { |p| ":#{p}" } || ports.fetch(e.to, ""))
       io << "[arrowtail=none,arrowhead=none,minlen=" << e.minlen << ",color=\"" << colour(e.id) << "\""
       if (w = e.label_w) && (h = e.label_h)
         io << ",label="
@@ -171,6 +174,10 @@ module PlantUML::Description
     end
 
     private def self.node(io : IO, n : Node) : Nil
+      if rows = n.ports
+        port_rows(io, n, rows)
+        return
+      end
       if pad = n.port_pad
         port_table(io, n, pad)
         return
@@ -351,8 +358,9 @@ module PlantUML::Description
         missing = "a node whose color id #{colour(n.id)} burl found nowhere in dot's SVG"
         pl.nodes[n.id] = case n.shape
                          in .rect?, .diamond?
-                           # A shielded class's box is its port cell, filled in its color.
-                           tag = (n.shield ? svg[/<polygon fill="#{colour(n.id)}" stroke="[^"]*" points="[^"]*"/i]? : svg[/<polygon fill="none" stroke="#{colour(n.id)}" points="[^"]*"/i]?) || raise Render::Refused.new(missing)
+                           # A shielded class's box is its port cell, filled in its color, and a class
+                           # with member ports a table in it (14 S27).
+                           tag = (n.shield || n.ports ? svg[/<polygon fill="#{colour(n.id)}" stroke="[^"]*" points="[^"]*"/i]? : svg[/<polygon fill="none" stroke="#{colour(n.id)}" points="[^"]*"/i]?) || raise Render::Refused.new(missing)
                            min_corner(points(tag[POINTS, 1]))
                          in .table?
                            tag = svg[/<polygon fill="#{colour(n.id)}" stroke="[^"]*" points="[^"]*"/i]? || raise Render::Refused.new(missing)
@@ -400,6 +408,37 @@ module PlantUML::Description
 
     private def self.min_corner(ps : Array({Float64, Float64})) : {Float64, Float64}
       {ps.min_of(&.[0]), ps.min_of(&.[1])}
+    end
+  end
+end
+
+module PlantUML::Description
+  module Dot
+    # A class whose members links end on (`SvekNode.appendLabelHtmlSpecialForLink`;
+    # formal-spec 14 S27): a plaintext table in the node's color, one row per port at
+    # its member's place, `p` and the md5 of the member's name as written, with a row
+    # for each gap before it and one for the rest, each as tall as its int part.
+    private def self.port_rows(io : IO, n : Node, rows : Array({String, Float64, Float64})) : Nil
+      tr = ->(h : Int32, port : String?) do
+        if h > 0
+          io << "<TR><TD  FIXEDSIZE=\"TRUE\" WIDTH=\"" << n.w << "\" HEIGHT=\"" << h << "\""
+          port.try { |p| io << " PORT=\"" << p << "\"" }
+          io << "></TD></TR>"
+        end
+      end
+      io << "sh" << n.id.to_s.rjust(4, '0') << " [shape=plaintext,label=<<TABLE BGCOLOR=\"" << colour(n.id)
+      io << "\" BORDER=\"0\" CELLBORDER=\"0\" CELLSPACING=\"0\" CELLPADDING=\"0\">"
+      sum = 0
+      rows.sort_by { |(_, at, _)| at }.each do |(id, at, h)|
+        missing = (at - sum).to_i
+        tr.call(missing, nil)
+        sum += missing
+        tr.call(h.to_i, id)
+        sum += h.to_i
+      end
+      tr.call((n.h - sum).to_i, nil)
+      # A blank line after it, as `appendShape` ends another (c9-w69's capture).
+      io << "</TABLE>>];\n\n"
     end
   end
 end

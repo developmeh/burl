@@ -34,7 +34,9 @@ on a package. Since C7 (measured 2026-12-06 by burl-smalls on `eb0e8ef24`,
 the C6 commit): notes on a class, on the last class, floating, on a member
 and on a link. Since C8a (measured 2026-12-06 by burl-smalls on `b1f176e06`,
 the C7 commit): the class skinparams of S26, and pages of skinparams alone.
-Everything else a class diagram may hold is refused by name; plan 2216 slices
+Since C9 (measured 2026-12-06 by burl-smalls on `91382f735`, the C8a
+commit): circles, diamonds, lollipops, association classes and links between
+members (G10, S27-S30). Everything else a class diagram may hold is refused by name; plan 2216 slices
 it.
 
 ## Grammar
@@ -424,7 +426,11 @@ moves by that and the decoration's length together; an undecorated end does
 not move. A link draws its path, its decorations, its label, its cardinalities
 and roles, then its tail's qualifier and its head's. A widened box reaches, for
 the extent, 1 short of its far side or its natural width, whichever is more.
-
+A path counts in the extent as drawn, its ends pulled back by their
+decorations, control points and all (`LimitFinder.drawDotPath` over the
+`DotPath` that `SvekEdge` has moved; C9 found it on c9-w69, whose ported
+links' pulled control points set the page's left edge; every earlier
+fixture draws the same either way).
 **G8. Packages and qualified names** (c6-w40, c6-w43, c6-w44, c6-w76-c6-w79,
 c6-w82, the group2938 sources, c6-namespaceseparatorcolon001;
 `CommandPackage`, `CommandNamespace*`, `CommandNamespaceSeparator`). A
@@ -556,6 +562,47 @@ key, and a stereotype on a key that takes none, is refused by name:
   `rectangleStereotypeFontSize`, `arrowFontColor`, `arrowFontSize` and
   `sequenceMessageAlign`. On any other page they are refused by name.
 
+**G10. Circles, diamonds, lollipops, association classes and member links**
+(`CommandCreateClass`, `CommandLinkLollipop`, `CommandLinkClass @ a00eddaf`).
+`circle a` or `() a`, and `diamond d` or `<> d`, with a name alone; more on the
+line is refused by name. `x ()- C` and `C -() x` hang a lollipop named `x` on
+the class `C`, which must exist: a new leaf made then, with a plain link of the
+body's length, one longer when `C` already has two lollipops on links of length
+1; `))-` and `-((`, half a lollipop, and a label on its link are refused by
+name. `(A, B) .. C` and `C .. (A, B)` make an association class (below). A
+link end `Class::member` names the member's port; a line that, with the
+`::member` parts taken off, is no link stays a member line (`A : std::vector`).
+
+**S27. Member ports** (c9-w69, c9-p-memlink). A class a link ends on through
+its members is dot's plaintext table in its color: one row per port at its row
+(`BodierAbstract.matchScore` picks the row), each gap before it and the rest
+their own rows, every height the int part of what is left, and a blank line
+after it. A port is `p` and the md5 of the member as written; the edge names it
+(`sh0006:p...->sh0007:p...`), swapped with its ends for an inverted link.
+
+**S28. Circles** (c9-component-01, c9-p-circle). dot's node is an 18 by 18
+rect; the circle is radius 8 about its middle, `#F1F1F1`, stroked 0.5, its name
+at 14 centred 8 below the node (`EntityImageDescription` with
+`USymbolInterface`). A circle the jar shields (no element joined to it by two
+links, no visible link of length 1) is refused by name: its margins are
+unmeasured.
+
+**S29. Diamonds and lollipops** (c9-w52, c9-p-diamond, c9-p-diamondkw, c9-w45).
+A diamond is dot's 24 by 24 diamond, drawn as its four points, `#F1F1F1`,
+stroked 0.5, with no name (`EntityImageAssociation`). A lollipop is dot's
+circle 10 across, drawn radius 5, stroked 1.5, its name at 14 centred right
+under it (`EntityImageLollipopInterface`).
+
+**S30. Association classes** (c9-w50, c9-w51, c9-p-assoc3).
+`Association.createNew`: the link A-B (a plain one of length 2 when there is
+none) gives way to A-point, with its label and A's cardinality, and point-B,
+with B's, each its length and style; then point-C (`C .. (A, B)`: C-point), of
+length 2 when A-B was of length 1, otherwise 1, in the association's body. The
+point is dot's circle 4 across, drawn radius 2 filled `#181818`, made after C.
+A second association on one pair, `(A, B) .. (C, D)`, a label on the line, and
+an A-B link with a head, a direction, a role or a qualifier are refused by
+name.
+
 ## Where burl differs
 
 - A package drawn as a cloud (`<<Cloud>>`) is refused by name: its outline is
@@ -567,6 +614,8 @@ key, and a stereotype on a key that takes none, is refused by name:
   does not know as if it were absent.
 - `page NxM` (c8-w57) and `groupInheritance` above 1 (c8-w72-w74) are refused
   by name until plan 2216 C8a2.
+- A circle the jar shields, a half lollipop, and a link decoration `(` or `)`
+  (c9-p-lolli) are refused by name, unmeasured.
 - A caption, and a legend that is not a table, are refused by the shared page
   chrome (c8-pop-h1427, h1466, h782).
 

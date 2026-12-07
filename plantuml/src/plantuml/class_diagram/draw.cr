@@ -153,6 +153,7 @@ module PlantUML::ClassDiagram
     def self.page(g : Graph, m : Render::TextMeasure = Description::SvekMeasure.new, dot : String = Description::Dot::PINNED) : Render::DL::Document
       boxes = g.entities.map { |e| Box.new(e, m, !g.hide_circle?, g.skin) }
       g.skin.wrap.try { |w| Draw.unwrapped(g, boxes, w) }
+      Draw.shielded_circles(g)
       g.entities.size < 2 && g.groups.empty? ? alone(g, boxes, m) : laid_out(g, boxes, m, dot)
     end
 
@@ -196,10 +197,7 @@ module PlantUML::ClassDiagram
       quals = links.map { |l| qualifiers(l, m) }
       widen(boxes, quals)
       shields = shields(links, roles, quals)
-      nodes = g.entities.map_with_index do |e, i|
-        Description::Dot::Node.new(ids[e.name], boxes[i].width, boxes[i].height, together: e.together, shield: shields[e.name]?,
-          cluster: e.group.try { |k| group_ids[k] })
-      end
+      nodes = dot_nodes(g, boxes, links, ids, group_ids, shields)
       edges = link_edges(g, links, ids, labels, cards, roles, next_id)
       edges.concat(grid(g, links, ids, group_ids, next_id + 4 * edges.size))
       placed = Description::Dot.read(Description::Dot.run(Description::Dot.text(nodes, edges, clusters), dot), nodes, edges, clusters)
@@ -258,7 +256,8 @@ module PlantUML::ClassDiagram
         from, to = inv ? {end_id.call(l.to), end_id.call(l.from)} : {end_id.call(l.from), end_id.call(l.to)}
         tail, head = cards[j][0] || roles[j][0], cards[j][1] || roles[j][1]
         Description::Dot::Edge.new(from, to, next_id + 4 * j, labels[j].try(&.width), labels[j].try(&.height), length - 1, inv,
-          tail_w: tail.try(&.width), tail_h: tail.try(&.height), head_w: head.try(&.width), head_h: head.try(&.height), invis: l.invisible)
+          tail_w: tail.try(&.width), tail_h: tail.try(&.height), head_w: head.try(&.width), head_h: head.try(&.height), invis: l.invisible,
+          from_port: port(inv ? l.port2 : l.port1), to_port: port(inv ? l.port1 : l.port2))
       end
     end
 
@@ -286,7 +285,7 @@ module PlantUML::ClassDiagram
     private def self.link_extent(d : LinkDrawn, m : Render::TextMeasure) : Array({Float64, Float64, Float64, Float64})
       reach = [] of {Float64, Float64, Float64, Float64}
       return [] of {Float64, Float64, Float64, Float64} if d.skip
-      pts = d.quals[0] || d.quals[1] ? drawn(d.path, d.ends, d.shift, d.slide) : d.path
+      pts = drawn(d.path, d.ends, d.shift, d.slide)
       pts.each { |(x, y)| reach << {x, y, x, y} }
       return reach if d.link.hidden
       decorations(d.path, d.ends, d.link, d.shift).each { |prim| reach.concat(prim_extent(prim)) }
