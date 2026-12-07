@@ -5,6 +5,8 @@ require "./footer"
 require "./app_identity_draw"
 require "./app_identity_link"
 require "./app_identity_revoke"
+require "./app_identity_people"
+require "./app_identity_people_draw"
 
 module Burl
   module UI
@@ -54,7 +56,11 @@ module Burl
         # the old key's agent (burl-fable item 3).
         clear_sign_refusal!
         begin
-          moved = identity_store.update!(&block) || return
+          moved = identity_store.update!(&block)
+          # Which key is this machine's for the file decides which shaders
+          # are "yours" (SHADER-TRUST), so the answer is asked again.
+          redecide_shaders!
+          return unless moved
         rescue IO::TimeoutError
           return say_refusal!("identity not saved: #{Burl::Identity::FILE} is busy")
         rescue ex : IO::Error
@@ -261,6 +267,7 @@ module Burl
       # and `#identity_say!`.
       def open_machines_panel! : Nil
         close_settings_dropdowns!
+        cancel_trust_overlay!
         @settings_menu.close
         @mode = Mode::Identity
         arm_identity_press!
@@ -497,6 +504,7 @@ module Burl
       end
 
       def identity_focused_field : RaylibWidgets::LineEdit?
+        return trust_focused_field if trust_overlay_open?
         case @identity_step
         when "key"
           identity_options[@identity_choice]?.try(&.kind) == :make ? @identity_pass_field : nil
@@ -505,6 +513,7 @@ module Burl
       end
 
       def identity_type_char(ch : Char) : Nil
+        return if trust_overlay_open? && trust_type_char(ch)
         identity_focused_field.try &.insert_char(ch)
       end
 
@@ -521,6 +530,7 @@ module Burl
         end
         return unless Raylib::MouseButton::Left.pressed?
         mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+        return if trust_add_press!(mx, my)
         if i = @identity_option_rects.index { |r| identity_hit?(r, mx, my) }
           @identity_choice = i
           @identity_error = nil
@@ -664,6 +674,19 @@ module Burl
           # F4b: the confirmation over the dialog, and its two buttons.
           "identity-revoke-confirm" => -> { revoke_confirm! },
           "identity-revoke-cancel"  => -> { cancel_revoke! },
+          # TRUST-DIALOG: Other people, Copy key, and the boxes over the dialog.
+          "identity-copy-key"             => -> { copy_home_key! },
+          "identity-trust-add"            => -> { open_trust_add! },
+          "identity-trust-paste"          => -> { start_trust_paste! },
+          "identity-trust-pair-show"      => -> { trust_pair_show! },
+          "identity-trust-pair-type"      => -> { trust_pair_type! },
+          "identity-trust-add-confirm"    => -> { trust_add_confirm! },
+          "identity-trust-remove-confirm" => -> { trust_remove_confirm!(false) },
+          "identity-trust-keep-verified"  => -> { trust_remove_confirm!(true) },
+          "identity-trust-cancel"         => -> { cancel_trust_overlay! },
+          "identity-trust-level-verified" => -> { trust_pick_level!("verified") },
+          "identity-trust-level-trusted"  => -> { trust_pick_level!("trusted") },
+          "identity-trust-field"          => -> { trust_toggle_field! },
           # The picker's wheel, one row down, for a scenario that scrolls past
           # rows sorted first (burl-support2's L4).
           "identity-link-scroll" => -> { link_scroll_by!(1) },

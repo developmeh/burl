@@ -159,7 +159,7 @@ module Burl
       blocks = objects.compact_map { |o| o.hash if o.kind == "block" }.to_set
       writes = Set(String).new
       IDENTITY_TABLES.to_a.map do |table|
-        columns = db.db.query_all("SELECT name FROM pragma_table_info(?) ORDER BY cid", table, as: String)
+        columns = Migrate.carried_columns(db.db, table)
         rows = [] of Array(JSON::Any)
         db.db.query("SELECT #{columns.join(", ")} FROM #{table} ORDER BY rowid") do |rs|
           rs.each do

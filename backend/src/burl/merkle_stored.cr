@@ -59,9 +59,16 @@ module Burl
     end
 
     # Every object in this store, in hash order, each with its edge rows
-    # in `seq` order and no copied runs, one at a time so memory holds one
-    # object rather than the store.
-    def each_stored(& : Stored ->) : Nil
+    # in `seq` order, one at a time so memory holds one object rather than
+    # the store. With `copies`, each delta's copied runs too (ADR-0063),
+    # read in full before the walk: a reader opened with one connection
+    # (`Database.open_reader`) cannot ask a second query while the walk's
+    # is open, and only deltas have runs, so they are few. A file from
+    # before ADR-0063 has no `edge_copies` table, and no delta either.
+    # Plan 2184 FORK-OBJECTS: `Fork.adopt!` takes a fork file's deltas as
+    # they are; the drain reads them one at a time with `stored`.
+    def each_stored(copies : Bool = false, & : Stored ->) : Nil
+      runs = copies ? copied_runs : {} of Bytes => Array({Int64, Int64, Int64})
       current = nil.as(Stored?)
       @db.query(<<-SQL) do |rs|
         SELECT o.hash, o.kind, o.size, o.body, e.seq, e.child_hash
@@ -77,12 +84,23 @@ module Burl
           child = rs.read(Bytes?)
           unless current.try(&.hash) == hash
             current.try { |object| yield object }
-            current = Stored.new(hash, kind, size, body, [] of {Int64, Bytes}, [] of {Int64, Int64, Int64})
+            current = Stored.new(hash, kind, size, body, [] of {Int64, Bytes},
+              runs[hash]? || [] of {Int64, Int64, Int64})
           end
           current.not_nil!.edges << {seq, child} if seq && child
         end
       end
       current.try { |object| yield object }
+    end
+
+    # Every delta's copied runs, by the delta's hash, in `seq` order.
+    private def copied_runs : Hash(Bytes, Array({Int64, Int64, Int64}))
+      runs = {} of Bytes => Array({Int64, Int64, Int64})
+      return runs unless @db.query_one?("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'edge_copies'", as: Int64)
+      @db.query("SELECT parent_hash, seq, base_seq, len FROM edge_copies ORDER BY parent_hash, seq") do |rs|
+        rs.each { (runs[rs.read(Bytes)] ||= [] of {Int64, Int64, Int64}) << {rs.read(Int64), rs.read(Int64), rs.read(Int64)} }
+      end
+      runs
     end
 
     # `hash`'s list as it hashes, resolved from a delta when stored as one;
@@ -116,6 +134,39 @@ module Burl
     def named_rows : Array({String, String, String, Int64})
       @db.query_all("SELECT name, hash, created_at, rowid FROM merkle_roots",
         as: {String, Bytes, String, Int64}).map { |(name, hash, at, rowid)| {name, Merkle.hex(hash), at, rowid} }
+    end
+
+    # Whether this store keeps any list rows for `hash`: edge rows, a base
+    # row or copied runs. Two files can store one hash in different forms
+    # (ADR-0063), and another file's rows beside this store's would make
+    # its object read as a broken delta.
+    def lists?(hash : Bytes) : Bool
+      !@db.query_one?("SELECT 1 FROM object_edges WHERE parent_hash = ? LIMIT 1", hash, as: Int64).nil? ||
+        !@db.query_one?("SELECT 1 FROM edge_copies WHERE parent_hash = ? LIMIT 1", hash, as: Int64).nil?
+    end
+
+    # `object`'s list as another store kept it, unless this store keeps
+    # rows for that hash already (`lists?`). Asked and written in the
+    # caller's write window, so no other write lands between the two.
+    # Answers whether it wrote. Plan 2184 FORK-OBJECTS.
+    def adopt_list!(object : Stored) : Bool
+      return false if lists?(object.hash)
+      adopt_edges!(object)
+      true
+    end
+
+    # Drops every checkpoint, and no other root. What only they reached
+    # is garbage for the next `gc!`. Plan 2184 FORK-OBJECTS: a fork keeps
+    # only its own tree.
+    def drop_checkpoints! : Nil
+      @db.exec("DELETE FROM merkle_roots WHERE kind = 'checkpoint'")
+    end
+
+    # The root named `name`, or nil when there is none.
+    def root_named(name : String) : Root?
+      @db.query_one?("SELECT name, hash, kind, reason, created_at FROM merkle_roots WHERE name = ?", name) do |rs|
+        read_root(rs)
+      end
     end
   end
 end

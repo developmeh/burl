@@ -33,12 +33,17 @@ module Burl
     module Fresh
       # Changes whenever what a digest covers changes, so an old phone and
       # a new home never compare equal by accident.
-      TAG = "burl-fork-fresh-v2"
+      TAG = "burl-fork-fresh-v4"
 
       # The tables `copy_identity` copies whole, and the two it copies only
       # for the fork's lines. `key_revocations` joined at v38 (plan 411,
-      # F4b), which is why the tag moved.
-      IDENTITY_TABLES = {"identity_keys", "alias_certificates", "cross_signatures", "key_revocations"}
+      # F4b), and `trust_records` at v40 (REVIEW 2187), which is why the tag
+      # moved each time; v4 is `shader_writes` (v41, SHADER-TRUST), which
+      # `.identity` digests for the file's shaders only. A row is digested by its carried columns
+      # (`Migrate.carried_columns`): `line_attributions.arrival` is each
+      # file's own numbering, so home's and a fresh fork's differ, and
+      # digesting it would read every fork as changed.
+      IDENTITY_TABLES = {"identity_keys", "alias_certificates", "cross_signatures", "key_revocations", "trust_records"}
 
       # Home's digest for a fresh fork of `note_id` with `choices`, or nil
       # when home could not say (guidance it cannot carry, as `Fork.write!`
@@ -66,7 +71,8 @@ module Burl
             selection.linked.sort_by(&.stable_id).each { |n| content(d, db, n.id, own_guidance: choices.guidance) }
           end
           section(d, "guidance") { d.put(guidance) }
-          section(d, "identity") { identity(d, db, lines) }
+          notes = (selection.top + selection.linked).map(&.stable_id)
+          section(d, "identity") { identity(d, db, lines, notes) }
         end
       end
 
@@ -90,6 +96,7 @@ module Burl
           SELECT stable_id FROM blocks WHERE note_id <> :f
           UNION SELECT stable_id FROM guidance_blocks WHERE note_id <> :f
           SQL
+        notes = db.query_all("SELECT stable_id FROM notes WHERE id <> :f", folder || 0_i64, as: String)
         build do |d|
           section(d, "below") do
             below.map { |n| {n.stable_id, below_hash(db, n.id)} }.sort!.each { |(sid, hash)| d.put(sid); d.put(hash) }
@@ -99,7 +106,7 @@ module Burl
             linked.sort_by { |(_, sid)| sid }.each { |(id, _)| content(d, db, id, own_guidance: true) }
           end
           section(d, "guidance") { d.put(guidance.join('\n')) }
-          section(d, "identity") { identity(d, db, lines) }
+          section(d, "identity") { identity(d, db, lines, notes) }
         end
       end
 
@@ -180,10 +187,11 @@ module Burl
         end
       end
 
-      # Every row of the identity tables a fork copies whole, and the
-      # attribution rows for `lines`, each table's rows in one order both
-      # sides agree on (all columns, as text).
-      private def self.identity(d : Feed, db : DB::Database, lines : Array(String)) : Nil
+      # Every row of the identity tables a fork copies whole, the
+      # attribution rows for `lines`, and the guidance writers for `notes`,
+      # each table's rows in one order both sides agree on (all columns,
+      # as text).
+      private def self.identity(d : Feed, db : DB::Database, lines : Array(String), notes : Array(String)) : Nil
         IDENTITY_TABLES.each { |table| rows(d, db, table, nil, [] of DB::Any) }
         line_args = [lines.to_json.as(DB::Any)]
         rows(d, db, "line_attributions", "line_stable_id IN (SELECT value FROM json_each(?))", line_args)
@@ -191,10 +199,12 @@ module Burl
           "SELECT DISTINCT write_id FROM line_attributions WHERE line_stable_id IN (SELECT value FROM json_each(?))",
           args: line_args, as: String)
         rows(d, db, "attribution_writes", "write_id IN (SELECT value FROM json_each(?))", [writes.to_json.as(DB::Any)])
+        rows(d, db, "guidance_writes", "note_stable_id IN (SELECT value FROM json_each(?))", [notes.to_json.as(DB::Any)])
+        rows(d, db, "shader_writes", ShaderWrites::HELD, ShaderWrites.held_args(db))
       end
 
       private def self.rows(d : Feed, db : DB::Database, table : String, where : String?, args : Array(DB::Any)) : Nil
-        columns = db.query_all("SELECT name FROM pragma_table_info(?) ORDER BY cid", table, as: String)
+        columns = Migrate.carried_columns(db, table)
         d.put("table #{table}")
         return if columns.empty?
         texts = columns.map { |c| "quote(#{c})" }.join(" || char(31) || ")

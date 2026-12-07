@@ -1,0 +1,3 @@
+# SHADER-TRUST item 4 A: burl died drawing fire, so fire stays off though dana-mbp signed it, and the strip says which one.
+shader_offer burl closed while drawing "fire", from dana-mbp. It stays off in this file until you turn it on.
+shader_states bin-on-fire:signed fire:stopped party:signed wait:signed

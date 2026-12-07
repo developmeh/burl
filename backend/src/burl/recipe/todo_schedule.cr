@@ -124,8 +124,9 @@ module Burl
         done = [] of Schedule::Done
         entries(notes, acceptance, today).each do |entry|
           unless log.recorded_on?(entry.recipe.stable_id, entry.due)
-            done << Schedule.run_occurrence(notes, acceptance, log, entry.recipe, "#{entry.due}T00:00",
+            ran = Schedule.run_occurrence(notes, acceptance, log, entry.recipe, "#{entry.due}T00:00",
               Schedule.stamp(now), device, false)
+            done << ran if ran
           end
           ticked = writer.complete(LineAddress.new(entry.note.id, entry.line, entry.text), true, today)
           next unless ticked.status.written?

@@ -63,10 +63,12 @@ private def plant(db : DB::Database, tag : String, seed : Int32, line : String =
     bytes(seed + 3), "SHA256:#{tag}", bytes(seed + 4, 64)
 end
 
-# The six tables' rows as text, for comparing two files.
+# The six tables' rows as text, for comparing two files. By the columns that
+# travel (`Migrate.carried_columns`): `line_attributions.arrival` (v40) is
+# each file's own numbering, so one row has a different arrival in each.
 private def identity_rows(db : DB::Database) : Array(String)
   IDENTITY_TABLES.flat_map do |table|
-    columns = db.query_all("SELECT name FROM pragma_table_info(?)", table, as: String)
+    columns = Burl::Migrate.carried_columns(db, table)
     cells = columns.map { |c| "quote(\"#{c}\")" }.join(" || ',' || ")
     db.query_all("SELECT '#{table}:' || #{cells} FROM #{table} ORDER BY 1", as: String)
   end

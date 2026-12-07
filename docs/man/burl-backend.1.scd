@@ -11,6 +11,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *conflicts* _PATH_++
 *burl-backend* *resolve* _PATH_ _ID_ (*mine*|*theirs*)++
 *burl-backend* *guidance* _PATH_ _NOTE_ (*show*|*accept*|*unaccept*|*stop*|*unstop*|*enable*|*disable*)++
+*burl-backend* *trust* _PATH_ (*list*|*add* _KEYFILE_|*-* [--verified] [--name=_NAME_]|*remove* _NAME_)++
 *burl-backend* *copies* _PATH_++
 *burl-backend* *forks* _PATH_++
 *burl-backend* *forget* _PATH_ _COPY_ID_++
@@ -18,6 +19,10 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *repair-guidance* _PATH_ [--keep=_HASH_]++
 *burl-backend* *stats* _PATH_++
 *burl-backend* *recipes* (due|run-due) _PATH_ [--now=_YYYY-MM-DDTHH:MM_]++
+*burl-backend* *recipes* timer (on|off) _PATH_++
+*burl-backend* *recipes* timer status [_PATH_]++
+*burl-backend* *recipes* timer run [--now=_YYYY-MM-DDTHH:MM_]++
+*burl-backend* *recipes* timer remove [--only-for=_PATH_]++
 *burl-backend* *tasks* _PATH_ [--note=_ID_] [--project=_NAME_] [--context=_NAME_] [--done=true|false] [--due-before=_YYYY-MM-DD_] [--source=todotxt|markdown]++
 *burl-backend* *export* _PATH_ _NOTE_ [--depth=_N_|--depth=all]++
 *burl-backend* *publish-html* _PATH_ _DIRECTORY_ [--root=_NOTE_] [--depth=_N_|--depth=all] [--links=relative|absolute] [--base-url=_URL_] [--css=_FILE_]++
@@ -144,6 +149,34 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	it wrote is kept, and it is not tried again). A run's *{today}* is the
 	occurrence's own date. This is the entry point for a timer you write
 	yourself; burl-ui does the same when it is open.
+
+*recipes timer on* _PATH_
+	Run _PATH_'s scheduled recipes while burl is closed too. It puts
+	_PATH_ on this computer's list of notebooks and installs the timer if
+	it is not installed: a systemd user timer on Linux, a launchd agent on
+	macOS, every 5 minutes. Settings' *Run recipes when closed* row does
+	the same. Not allowed when the list is set outside burl, as
+	home-manager's *services.burl-recipes* sets it.
+
+*recipes timer off* _PATH_
+	Take _PATH_ off the list. With no notebook left on it, the timer is
+	removed. Not allowed when the list is set outside burl.
+
+*recipes timer status* [_PATH_]
+	List the notebooks on this computer's list, each with when the timer
+	last looked at it and what it found, then the timer itself. With
+	_PATH_, only that notebook.
+
+*recipes timer run* [--now=_YYYY-MM-DDTHH:MM_]
+	What the timer runs: *recipes run-due* for each notebook on the list,
+	keeping each one's last check. A notebook that is busy is tried again
+	at the next check.
+
+*recipes timer remove* [--only-for=_PATH_]
+	Remove the timer and its list of notebooks. An uninstall runs it.
+	With *--only-for*, it does nothing unless the timer runs the
+	burl-backend at _PATH_, so removing one install of burl leaves
+	another install's timer. A list set outside burl is left as it is.
 
 *repair-guidance* _PATH_ [--keep=_HASH_]
 	Find a note whose guidance a merge doubled: two versions of it, every
@@ -350,6 +383,22 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	MCP tools, on purpose: an assistant that could accept or stop
 	guidance could lift its own constraints. An assistant with a shell
 	can still run them, so this is a speed bump and not authorization.
+
+*trust* _PATH_ (*list*|*add* _KEYFILE_|*-* [*--verified*] [*--name=*_NAME_]|*remove* _NAME_)
+	Trust another person's key in _PATH_, so their signed writes show as
+	theirs. *list* prints each person this machine trusts in _PATH_, at
+	which level, and which of your machines added them. *add* reads one
+	public key line (*ssh-ed25519 AAAA... name*) from _KEYFILE_, or from
+	standard input when given *-*, shows the key's five words, and adds
+	the person only after you type *yes* at the terminal: have them read
+	their words to you first. With no terminal it adds no one. *add*
+	trusts the person; *--verified* adds them at the lower level, which
+	only ever shows their writes as theirs. *--name* names them;
+	otherwise the key's comment does. *remove* stops trusting _NAME_.
+	Each change is signed with this machine's key and kept in _PATH_, so
+	it reaches your linked machines with the notebook and needs identity
+	on for _PATH_. A key that has been ended cannot be added, and
+	whatever a machine whose key is ended added stops counting.
 
 *router* [*--bind=*_ADDRESS_] [*--port=*_N_] [*--print-code*[*=*(*true*|*false*)]]
 	Serve every notebook attached to the router, each under

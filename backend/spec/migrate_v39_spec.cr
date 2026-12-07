@@ -90,8 +90,9 @@ private def v39_settings(db : DB::Database) : {String, String}
 end
 
 describe "Burl::Migrate to v39 (ADR-0066)" do
-  it "is the current version" do
-    Burl::Migrate::CURRENT_VERSION.should eq(39)
+  # v40 (plan 411) came after it; a file opened here goes on to the current one.
+  it "is at or below the current version" do
+    Burl::Migrate::CURRENT_VERSION.should be >= 39
   end
 
   it "sets up the D1-shaped fixture as a v38 file with no deleted column" do
@@ -110,7 +111,7 @@ describe "Burl::Migrate to v39 (ADR-0066)" do
       kept_hash = v39_d1_shaped(path)
       db = Burl::Database.open(path)
       begin
-        db.db.scalar("PRAGMA user_version").as(Int64).should eq(39)
+        db.db.scalar("PRAGMA user_version").as(Int64).should eq(Burl::Migrate::CURRENT_VERSION)
         rows = db.db.query_all("SELECT title, archived, deleted FROM notes", as: {String, Int64, Int64})
           .to_h { |(title, archived, deleted)| {title, {archived, deleted}} }
         rows["Gone"].should eq({0_i64, 1_i64})
@@ -142,7 +143,7 @@ describe "Burl::Migrate to v39 (ADR-0066)" do
 
       db = Burl::Database.open(path)
       begin
-        db.db.scalar("PRAGMA user_version").as(Int64).should eq(39)
+        db.db.scalar("PRAGMA user_version").as(Int64).should eq(Burl::Migrate::CURRENT_VERSION)
         Burl::FileSettings.reaches(db.db).should eq({"top" => 3})
         db.db.scalar("SELECT value FROM file_settings WHERE key = 'theme'").should eq("dark")
         v39_settings(db.db).should eq(before)

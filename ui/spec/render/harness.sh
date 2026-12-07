@@ -781,13 +781,31 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # can name `@HOME@/scenario.burl`), and `external/<name>.recipe-timer`
   # names the stand-in burl-ui uses for the computer's timer: `installs`,
   # the default, or `no-session`. No scenario reaches systemd or launchd.
+  # A render is no burl install, so it names the burl-backend the timer
+  # would run, as the spec does: burl-ui runs from the nix store here, with
+  # no nix profile, and would otherwise not be allowed to turn it on (T3).
   recipe_timer=installs
+  # `external/<name>.recipe-timer-program` names another program; an empty
+  # one names none, so burl-ui looks for one itself, as an install does, and
+  # a render (the nix store, no nix profile) shows the refusal a person sees.
+  recipe_timer_program=/opt/burl/bin/burl-backend
+  if [ -n "${EXTERNAL_DIR:-}" ] && [ -f "$EXTERNAL_DIR/$name.recipe-timer-program" ]; then
+    recipe_timer_program="$(cat "$EXTERNAL_DIR/$name.recipe-timer-program")"
+  fi
   if [ -n "${EXTERNAL_DIR:-}" ] && [ -f "$EXTERNAL_DIR/$name.recipe-timer-checks" ]; then
     mkdir -p "$demo_tmp/.local/state/burl"
     sed "s#@HOME@#$demo_tmp#g" "$EXTERNAL_DIR/$name.recipe-timer-checks" > "$demo_tmp/.local/state/burl/recipe-timer-checks.json"
   fi
   if [ -n "${EXTERNAL_DIR:-}" ] && [ -f "$EXTERNAL_DIR/$name.recipe-timer" ]; then
     recipe_timer="$(cat "$EXTERNAL_DIR/$name.recipe-timer")"
+  fi
+  # Plan 430 RECIPE-TIMERS T4. `external/<name>.recipe-timer-list` becomes the
+  # timer's list of notebooks (`@HOME@` as above), as `timer on` or
+  # home-manager's services.burl-recipes writes it; with `"set_by":
+  # "home-manager"` it is the declared timer.
+  if [ -n "${EXTERNAL_DIR:-}" ] && [ -f "$EXTERNAL_DIR/$name.recipe-timer-list" ]; then
+    mkdir -p "$demo_tmp/.config/burl"
+    sed "s#@HOME@#$demo_tmp#g" "$EXTERNAL_DIR/$name.recipe-timer-list" > "$demo_tmp/.config/burl/recipe-timer.json"
   fi
   # `external/<name>.agent` (empty) is the one scenario kind that signs:
   # a throwaway ssh-agent on a socket in `$demo_tmp`, holding a key made
@@ -1166,6 +1184,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
        BURL_UI_EXTERNAL_WRITE="$external_write" \
        BURL_UI_HOLD_LOCK="$hold_lock" \
        BURL_UI_RECIPE_TIMER="$recipe_timer" \
+       BURL_RECIPE_TIMER_PROGRAM="$recipe_timer_program" \
        BURL_UI_SEED_SQL="$seed_sql" \
        BURL_UI_SCREENSHOT_FRAMES="${frames:-4}" \
        BURL_UI_WINDOW="${window:-$HARNESS_WINDOW}" \

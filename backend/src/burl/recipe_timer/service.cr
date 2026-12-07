@@ -37,29 +37,50 @@ module Burl
       end
     end
 
-    # The burl-backend the timer runs. It must be the same burl as burl-ui
-    # on this computer: a newer build would upgrade a notebook the burl
-    # beside it then can't write (2026-11-18), and an older one refuses
-    # what this one wrote. So a build inside the nix store is named through
-    # the profile that points at it, which follows upgrades, never by its
-    # store path. Answers the path and why it was chosen (for the span).
+    # The burl-backend the timer runs, found from whichever burl binary is
+    # asking: burl-backend itself (`recipes timer on`) or burl-ui (its
+    # Settings row). It must be the same burl as burl-ui on this computer: a
+    # newer build would upgrade a notebook the burl beside it then can't
+    # write (2026-11-18), and an older one refuses what this one wrote. So
+    # each install is named by a path that install keeps current (plan 430
+    # RECIPE-TIMERS T3), in this order:
     #
-    # Plan 430 T3 finishes this for the Linux tarball and `burl.app`;
-    # `BURL_RECIPE_TIMER_PROGRAM` lets an install name the path itself.
+    # - `BURL_RECIPE_TIMER_PROGRAM`, when an install names it itself;
+    # - a build in the nix store, through the profile that points at it,
+    #   never by its store path;
+    # - the Linux tarball, whose binaries sit in PREFIX/libexec/burl and run
+    #   through PREFIX/bin's launchers, by the launcher: the binary alone
+    #   cannot find its libraries;
+    # - burl-backend itself, by its own path;
+    # - the burl-backend beside the asking binary: burl.app's Contents/MacOS,
+    #   or a build directory.
+    #
+    # Answers the path, or nil when there is none, and why (for the span
+    # and for the refusal).
     def self.program(executable : String? = Process.executable_path,
                      home : String = Path.home.to_s,
-                     user : String? = ENV["USER"]?) : {String, String}
+                     user : String? = ENV["USER"]?) : {String?, String}
       if named = ENV["BURL_RECIPE_TIMER_PROGRAM"]?.presence
         return {named, "named by BURL_RECIPE_TIMER_PROGRAM"}
       end
-      exe = executable || "burl-backend"
-      return {exe, "this burl-backend"} unless exe.starts_with?("/nix/store/")
-      profiles = [File.join(home, ".nix-profile", "bin", "burl-backend")]
-      profiles << "/etc/profiles/per-user/#{user}/bin/burl-backend" if user
-      if found = profiles.find { |candidate| File.exists?(candidate) }
-        return {found, "the nix profile's burl-backend"}
+      exe = executable || return {nil, "this program's own path is unknown"}
+      dir = File.dirname(exe)
+      if exe.starts_with?("/nix/store/")
+        profiles = [File.join(home, ".nix-profile", "bin", "burl-backend")]
+        profiles << "/etc/profiles/per-user/#{user}/bin/burl-backend" if user
+        if found = profiles.find { |candidate| File.exists?(candidate) }
+          return {found, "the nix profile's burl-backend"}
+        end
+        return {nil, "burl runs from the nix store, and no nix profile has burl-backend"}
       end
-      {exe, "a nix store build, with no profile naming burl-backend"}
+      if dir.ends_with?("/libexec/burl")
+        launcher = File.join(File.dirname(File.dirname(dir)), "bin", "burl-backend")
+        return {launcher, "the tarball's launcher"} if File.exists?(launcher)
+      end
+      return {exe, "this burl-backend"} if File.basename(exe) == "burl-backend"
+      sibling = File.join(dir, "burl-backend")
+      return {sibling, "the burl-backend beside this burl"} if File.exists?(sibling)
+      {nil, "there is no burl-backend beside #{exe}"}
     end
 
     # The operating system's timer: install it, remove it, and say what it
@@ -75,6 +96,9 @@ module Burl
       # and leaves nothing behind when the system won't take it.
       abstract def install!(program : String, environment : Hash(String, String)) : Nil
       abstract def remove! : Nil
+      # The burl-backend the installed timer runs, read back from its unit,
+      # or nil when none is installed or it can't be read.
+      abstract def program : String?
 
       def self.for_this_computer : Service
         {% if flag?(:darwin) %}
@@ -130,6 +154,12 @@ module Burl
         run("systemctl", "--user", "disable", "--now", TIMER)
         delete_units
         run("systemctl", "--user", "daemon-reload")
+      end
+
+      def program : String?
+        unit = File.join(@dir, SERVICE)
+        return nil unless File.exists?(unit)
+        File.read_lines(unit).find(&.starts_with?("ConditionPathExists=")).try(&.lchop("ConditionPathExists="))
       end
 
       private def delete_units : Nil
@@ -215,6 +245,14 @@ module Burl
         File.delete?(plist_path)
       end
 
+      # The plist's last ProgramArguments string: `/bin/sh -c GUARD PROGRAM`.
+      def program : String?
+        return nil unless File.exists?(plist_path)
+        arguments = File.read(plist_path)[/<key>ProgramArguments<\/key>\s*<array>(.*?)<\/array>/m, 1]?
+        last = arguments.try(&.scan(/<string>(.*?)<\/string>/m).last?.try(&.[1]))
+        last.try(&.gsub("&lt;", "<").gsub("&gt;", ">").gsub("&amp;", "&"))
+      end
+
       private def plist_path : String
         File.join(@dir, "#{LABEL}.plist")
       end
@@ -283,6 +321,10 @@ module Burl
           raise CannotInstall.new(why)
         end
         @installed = true
+      end
+
+      def program : String?
+        nil
       end
 
       def remove! : Nil

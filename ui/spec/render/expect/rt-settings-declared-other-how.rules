@@ -1,0 +1,6 @@
+# Plan 430 RECIPE-TIMERS T4 (Paul's answer A on 430), frame A2: Show how on
+# a notebook the list set outside burl does not have.
+mode Settings
+settings_recipe_timer Runs only while burl is open
+settings_recipe_timer_button Show how
+footer_file The timer is set outside burl. The guide says how to add this notebook.

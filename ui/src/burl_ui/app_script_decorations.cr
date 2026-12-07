@@ -1,5 +1,8 @@
 require "./app"
 require "./tasks_feature"
+require "./person_pairing"
+require "./trusted_shaders"
+require "./app_shader_trust_script"
 
 module Burl
   module UI
@@ -24,10 +27,22 @@ module Burl
           # Plan 2052 S1: the Tasks view, off for everyone, opened for a
           # scenario that photographs it, so its frames keep running.
           TasksFeature.force!
+        when "person-pairing-on"
+          # Plan 411 TRUST-DIALOG: Add a person... offers pairing, off until
+          # PAIR-PERSON, opened for the scenario that photographs P1.
+          PersonPairing.force!
+        when "trusted-shaders-on"
+          # Plan 411 TRUST-DIALOG: the "their shaders run" wording, off until
+          # SHADER-TRUST, opened for the scenarios that photograph it.
+          TrustedShaders.force!
         when "shader-feature-untrusted"
           # The same run-time paths, the file's shaders adopted and NOT
           # trusted: the gate closed, for the bind panel's "preview off".
           open_shader_feature_untrusted_for_scenario!
+        when .starts_with?("shader-signed:"), .starts_with?("shader-stopped:")
+          # SHADER-TRUST (plan 411, REVIEW 2247): a shader signed by a
+          # scenario person, or stopped as after a crash.
+          run_shader_trust_step?(step)
         when "text-adapt-off"
           # Plan 1857 TEXT-ADAPT: text over grounds keeps its own colors, for
           # the scenario each adapted frame is compared with.

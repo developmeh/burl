@@ -453,6 +453,16 @@ module Burl
         panel.identity.revoke_button
         panel.identity.home_ended
         panel.identity.link_off
+        panel.identity.copy_key
+        panel.identity.alias_tick
+        panel.identity.person
+        panel.identity.person_button
+        panel.identity.people_none
+        panel.identity.add_person
+        panel.identity.trust_box
+        panel.identity.trust_paste
+        panel.identity.trust_name
+        panel.identity.trust_words
         panel.bind
         panel.bind.border
         panel.shader_editor

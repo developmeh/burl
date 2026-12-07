@@ -1,0 +1,3 @@
+# SHADER-TRUST (REVIEW 2247, frame shader-trust-signed-runs): dana-mbp, trusted here, signed all four, so every one draws and no strip asks.
+shader_offer none
+shader_states bin-on-fire:signed fire:signed party:signed wait:signed

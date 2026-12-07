@@ -21,6 +21,7 @@ require "./recipe_timer/run"
 require "./serve"
 require "./router"
 require "./code_cli"
+require "./cli_trust"
 
 module Burl
   # The command surface of `burl-backend` — reintegration (#149) driven
@@ -169,6 +170,9 @@ module Burl
              burl-backend resolve PATH ID (mine|theirs)
              burl-backend guidance PATH NOTE (show|accept|unaccept|stop|unstop)
              burl-backend guidance PATH NOTE (enable|disable)
+             burl-backend trust PATH list
+             burl-backend trust PATH add KEYFILE|- [--verified] [--name=NAME]
+             burl-backend trust PATH remove NAME
              burl-backend copies PATH
              burl-backend forks PATH
              burl-backend forget PATH COPY_ID
@@ -179,6 +183,7 @@ module Burl
              burl-backend recipes timer (on|off) PATH
              burl-backend recipes timer status [PATH]
              burl-backend recipes timer run [--now=YYYY-MM-DDTHH:MM]
+             burl-backend recipes timer remove [--only-for=PATH]
              burl-backend tasks PATH [--note=ID] [--project=NAME] [--context=NAME]
                                      [--done=true|false] [--due-before=YYYY-MM-DD]
                                      [--source=todotxt|markdown]
@@ -298,6 +303,14 @@ module Burl
       host does not have exactly as absent as it was (ADR-0038). It
       resumes an interrupted attachment from .PATH.parts/ unless
       --resume=false, which discards what is parked and starts over.
+
+      trust lists the people whose keys this machine trusts in PATH, adds
+      one from a public key line (a .pub file, or - for stdin), or removes
+      one. add shows the key's five words and asks you to type yes at the
+      terminal if the person reads the same words to you; with no terminal
+      it adds no one. --verified adds them at the lower level: their writes
+      show as theirs, and nothing more. Each change is signed with this
+      machine's key, so trust needs identity on for PATH.
 
       repair-guidance finds a note whose guidance a drain doubled: two
       versions, every line of both, interleaved, which a burl older than
@@ -447,7 +460,7 @@ module Burl
       # says "written by a NEWER burl"; before, `pull` printed a backtrace.
 
 
-    rescue e : Import::Error | Fork::Error | Conflicts::Error | Merkle::UnreadableNote | Merkle::FromTheFuture | Merkle::Diff::NoProgress | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | UnknownSchemaRefused | NewerFileRefused | HeldElsewhereRefused | ReplacedRefused | PathEmptyRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Serve::CodeSocket::Taken | Attachments::DigestMismatch | Socket::BindError | Router::Refused | Router::Settings::Unreadable | BadArgument | HotJournal | ReadOnlyFolder | WalWithoutShm | NotANotebook | OlderNotebook | NewerNotebook | RecipeTimer::List::Unreadable
+    rescue e : Import::Error | Fork::Error | Conflicts::Error | Merkle::UnreadableNote | Merkle::FromTheFuture | Merkle::Diff::NoProgress | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | UnknownSchemaRefused | NewerFileRefused | HeldElsewhereRefused | ReplacedRefused | PathEmptyRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Serve::CodeSocket::Taken | Attachments::DigestMismatch | Socket::BindError | Router::Refused | Router::Settings::Unreadable | BadArgument | HotJournal | ReadOnlyFolder | WalWithoutShm | NotANotebook | OlderNotebook | NewerNotebook | RecipeTimer::List::Unreadable | RecipeTimer::List::Declared | Identity::Trust::Refused
       stderr.puts "burl-backend: #{refusal_line(e)}"
       REFUSED
     end
@@ -489,6 +502,7 @@ module Burl
       when "send"      then send_to(rest, stdout, stderr)
       when "absent"    then absent(rest, stdout, stderr)
       when "rehydrate" then rehydrate(rest, stdout, stderr)
+      when "trust"     then trust(rest, stdout, stderr)
       else
         version_or_usage(command, rest, stdout, stderr)
       end
@@ -1261,14 +1275,14 @@ module Burl
     # `recipes timer on|off|status|run` is the timer that runs them while
     # burl is closed (`Burl::RecipeTimer`, REVIEW 2188).
     private def self.recipes(argv : Array(String), stdout : IO, stderr : IO) : Int32
-      positional, flags = options(argv, %w[now])
+      positional, flags = options(argv, %w[now only-for])
       now = if text = flags["now"]?
               Recipe::Schedule.parse_now(text) || raise BadArgument.new("--now is written YYYY-MM-DDTHH:MM, without a zone")
             else
               local = Time.local
               Time.utc(local.year, local.month, local.day, local.hour, local.minute)
             end
-      return recipes_timer(positional[1..], now, stdout, stderr) if positional[0]? == "timer"
+      return recipes_timer(positional[1..], now, flags["only-for"]?, stdout, stderr) if positional[0]? == "timer"
       return usage(stderr) unless positional.size == 2 && {"due", "run-due"}.includes?(positional[0])
       path = positional[1]
       if positional[0] == "due"
@@ -1298,7 +1312,7 @@ module Burl
       OK
     end
 
-    private def self.recipes_timer(argv : Array(String), now : Time, stdout : IO, stderr : IO) : Int32
+    private def self.recipes_timer(argv : Array(String), now : Time, only_for : String?, stdout : IO, stderr : IO) : Int32
       case {argv[0]?, argv.size}
       when {"on", 2}
         path = argv[1]
@@ -1309,6 +1323,7 @@ module Burl
       when {"status", 1} then RecipeTimer.status(nil, RecipeTimer.service, stdout)
       when {"status", 2} then RecipeTimer.status(argv[1], RecipeTimer.service, stdout)
       when {"run", 1}    then RecipeTimer.run(now, stdout, stderr, RecipeTimer.desktop)
+      when {"remove", 1} then RecipeTimer.remove(RecipeTimer.service, only_for, stdout)
       else                    usage(stderr)
       end
     end
@@ -2143,6 +2158,17 @@ module Burl
         end
       end
       OK
+    end
+
+    # `burl-backend trust`, whose work is in cli_trust.cr (plan 411, frame
+    # cli-c1-trust). The entry and its options are here because
+    # checks.burl-man-verbs reads each verb's options off this file. The
+    # frame writes `--verified` bare, and `options` takes `--name=value`
+    # only, so the bare flag is spelled out before it is read.
+    private def self.trust(rest : Array(String), stdout : IO, stderr : IO) : Int32
+      argv = rest.map { |arg| arg == "--verified" ? "--verified=true" : arg }
+      positional, opts = options(argv, %w[name verified])
+      trust_verb(positional, opts["name"]?, boolean(opts, "verified") == true, stdout)
     end
 
     # Fetch every absent attachment's bytes from a host that still has

@@ -254,8 +254,11 @@ module Burl
 
       # The `edge-shader:<name>` step: the shipped drift shader, put in this
       # file's `shaders` table under `name` unless one is already there.
+      #
+      # Written as nobody: a scenario's file stands for one received, so
+      # nothing signs it (SHADER-TRUST; `shader-signed:` signs one).
       def install_edge_shader!(name : String) : Nil
-        shaders = Burl::Shaders.new(@db.db)
+        shaders = Burl::Shaders.new(@db.db, nil)
         shaders.create(name, EdgeBand::DRIFT) unless shaders.find(name)
       end
 

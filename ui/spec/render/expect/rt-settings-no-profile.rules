@@ -1,0 +1,9 @@
+# Plan 430 RECIPE-TIMERS T3: Turn on from a burl that runs from the nix
+# store with no nix profile holding burl-backend, which is how the render
+# runs burl-ui once external/rt-settings-no-profile.recipe-timer-program
+# names no program. Nothing is listed, so the row stays off, and the footer
+# says why in error ink.
+mode Settings
+settings_recipe_timer Run recipes when closed
+settings_recipe_timer_button Turn on
+footer_file Can't run recipes when closed: burl runs from the nix store, and no nix profile has burl-backend.
