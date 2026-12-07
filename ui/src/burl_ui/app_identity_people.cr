@@ -303,11 +303,11 @@ module Burl
       end
 
       # The TRUST-DIALOG script steps, true when `step` was one:
-      # `trust-person:<name>:<level>` records <name>'s key at <level>, signed
-      # by this machine; `trust-paste:<name>` opens T2 with <name>'s key line
-      # pasted; `trust-remove:<n>` presses Remove... on the nth person;
+      # `trust-person:<name>:<level>` records the named person's key at that
+      # level, signed by this machine; `trust-paste:<name>` opens T2 with that
+      # person's key line pasted; `trust-remove:<n>` presses Remove... on the nth person;
       # `alias-guidance:<n>` ticks the nth alias's box; `link-with:<name>`
-      # links a machine minted from <name>, both halves.
+      # links a machine minted from that name, both halves.
       def run_trust_step(step : String) : Bool
         name, _, arg = step.partition(':')
         case name

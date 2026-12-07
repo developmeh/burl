@@ -8,10 +8,10 @@ module Burl
       # was one. Steps, not actions, so no person can reach them:
       #
       # - `shader-signed:<person>:<shader>` signs the shader's current source
-      #   as <person> would from their app, with the scenario key
+      #   as that person would from their app, with the scenario key
       #   `App.scenario_person_key` mints for that name, and records their
       #   key in the file. Whether it then draws is the gate's answer: only
-      #   if <person> is trusted at `trusted` here (`trust-person:`).
+      #   if that person is trusted at `trusted` here (`trust-person:`).
       # - `shader-stopped:<shader>` stands for burl having died while
       #   drawing it, as `FirstDraw.recover!` records at the next start.
       def run_shader_trust_step?(step : String) : Bool
