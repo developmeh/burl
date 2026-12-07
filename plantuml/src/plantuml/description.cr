@@ -7,6 +7,7 @@ require "./description/dot"
 require "./description/entity"
 require "./description/boundary"
 require "./description/shapes"
+require "./description/style"
 require "./description/draw"
 require "./description/frames"
 
