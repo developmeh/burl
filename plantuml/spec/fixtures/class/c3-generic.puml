@@ -1,0 +1,6 @@
+@startuml
+class Foo<T> {
+  -T item
+  +get() : T
+}
+@enduml

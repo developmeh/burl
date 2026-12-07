@@ -1,0 +1,8 @@
+@startuml
+set separator \ 
+
+class App\Entity\ImageRequest {
++ id : ?int = null
+}
+
+@enduml

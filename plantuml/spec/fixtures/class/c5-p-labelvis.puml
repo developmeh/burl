@@ -1,0 +1,10 @@
+@startuml
+class A
+class B
+class C
+class D
+A --> B : -priv
+A --> C : #prot
+A --> D : ~pkg
+B --> C : +pub
+@enduml

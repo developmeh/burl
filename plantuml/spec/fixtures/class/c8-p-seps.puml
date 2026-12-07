@@ -1,0 +1,14 @@
+@startuml
+skinparam classBorderColor red
+class A {
+ a
+ --
+ b
+ ..
+ c
+ ==
+ d
+ __ t __
+ e
+}
+@enduml

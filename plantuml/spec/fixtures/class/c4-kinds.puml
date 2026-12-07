@@ -1,0 +1,17 @@
+@startuml
+annotation An
+abstract class Ab
+class Cl
+interface In
+enum En
+entity Et
+protocol Pr
+struct St
+exception Ex
+metaclass Me
+stereotype Sr
+dataclass Da
+record Re
+static class Sc
+abstract Ab2
+@enduml

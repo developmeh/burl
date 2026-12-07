@@ -1,0 +1,9 @@
+@startuml
+legend right
+R
+end legend
+hide <<S>> stereotype
+legend right
+R
+end legend
+@enduml

@@ -1,0 +1,7 @@
+@startuml
+class P << (P,lightblue) >>
+class Q << (Q) >>
+class Z << (Z,#123456) zed >>
+struct St
+protocol Pr <<proto>>
+@enduml

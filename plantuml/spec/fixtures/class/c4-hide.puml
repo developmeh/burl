@@ -1,0 +1,10 @@
+@startuml
+hide circle
+class A
+interface I <<Remote>>
+abstract class B {
+  +x : int
+  {abstract} run()
+}
+A --> I
+@enduml

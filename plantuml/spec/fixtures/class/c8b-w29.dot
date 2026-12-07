@@ -1,0 +1,8 @@
+digraph unix {
+nodesep=0.486111;
+ranksep=0.833333;
+remincross=true;
+searchsize=500;
+sh0006 [shape=rect,label="",width=0.891859,height=0.666667,color="#000006"];
+
+}

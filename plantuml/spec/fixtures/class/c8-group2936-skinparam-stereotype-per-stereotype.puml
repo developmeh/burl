@@ -1,0 +1,5 @@
+@startuml
+skinparam ClassStereotypeFontColor<<Service>> orange
+class A <<Service>>
+class B <<Other>>
+@enduml

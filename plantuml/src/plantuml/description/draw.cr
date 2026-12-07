@@ -583,7 +583,13 @@ module PlantUML::Description
     # (`DiagramChromeFactory`; 12 S16, T17, read at 149874a and measured on
     # c4-legend-*, c4-title-*).
     def self.wrap(g : Graph, m : Render::TextMeasure, total_w : Float64, total_h : Float64) : Wrapped
-      ctx = Render::Context.new(g.diagram, m, [] of Render::Column)
+      wrap(g.diagram, m, total_w, total_h)
+    end
+
+    # The same for any diagram laid out by Svek: a class diagram's page is wrapped as a
+    # description page is (formal-spec 14 S4).
+    def self.wrap(diagram : Diagram, m : Render::TextMeasure, total_w : Float64, total_h : Float64) : Wrapped
+      ctx = Render::Context.new(diagram, m, [] of Render::Column)
       chrome = Render::Chrome.of(ctx, 0)
       if chrome && (chrome.caption || chrome.header || chrome.footer)
         raise Render::Refused.new("a caption, header or footer in a description diagram")

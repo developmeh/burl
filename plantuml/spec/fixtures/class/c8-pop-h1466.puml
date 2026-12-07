@@ -1,0 +1,4 @@
+@startuml
+caption C1
+skinparam sequenceMessageAlign right
+@enduml

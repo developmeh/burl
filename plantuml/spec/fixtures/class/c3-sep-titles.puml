@@ -1,0 +1,9 @@
+@startuml
+class A {
+  f1
+  == Section ==
+  f2
+  .. Other ..
+  m()
+}
+@enduml

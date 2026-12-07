@@ -6,6 +6,7 @@ require "./source_text"
 require "./description"
 require "./state"
 require "./activity"
+require "./class_diagram"
 
 module PlantUML
   # The `plantuml` command line (plan 318, slice 7): PlantUML's own
@@ -166,23 +167,28 @@ module PlantUML
 
     # A block parsed as 1.2026.8's dispatch would read it (01 G7): as a
     # sequence diagram, or, when no sequence command matched one of its
-    # lines, as a description diagram (formal-spec 12 G1) or a state
-    # diagram (plan 1355 S1), or a new-syntax activity diagram (formal-spec
-    # 15 G1). The description factory comes before the state factory, and
-    # the new activity factory comes last (`PSystemBuilder.java:131-136 @
-    # a00eddaf`).
-    def self.parsed(text : String, raw : String? = nil) : Diagram | Description::Graph | State::Graph | Activity::Graph
+    # lines, as a class diagram (formal-spec 14 G1), a description diagram
+    # (12 G1), a state diagram (plan 1355 S1) or a new-syntax activity
+    # diagram (15 G1). The class factory comes right after the sequence
+    # one, the description factory before the state factory, and the new
+    # activity factory last, in the jar's order (`PSystemBuilder.java:131-136
+    # @ a00eddaf`).
+    def self.parsed(text : String, raw : String? = nil) : Diagram | Description::Graph | State::Graph | ClassDiagram::Graph | Activity::Graph
       d = PlantUML.parse(text)
+      # The class factory takes a source only when every line is class syntax (14 G1).
+      if ClassDiagram.handoff?(d, text) && (cg = ClassDiagram.parse(text)).class_syntax?
+        return cg
+      end
       return Description.parse(text) if Description.handoff?(d)
       return State.parse(text, raw || text) if State.handoff?(d)
       Activity.handoff?(d) ? Activity.parse(text) : d
     end
 
-    def self.page_count(g : Description::Graph | State::Graph | Activity::Graph) : Int32
+    def self.page_count(g : Description::Graph | State::Graph | ClassDiagram::Graph | Activity::Graph) : Int32
       1
     end
 
-    def self.text_pages(g : Description::Graph | State::Graph | Activity::Graph) : Int32
+    def self.text_pages(g : Description::Graph | State::Graph | ClassDiagram::Graph | Activity::Graph) : Int32
       1
     end
 
@@ -251,6 +257,33 @@ module PlantUML
     rescue e : Render::Unmeasurable
       # As a sequence page refuses it (`Layout.compute`): a tab in a C4
       # label exited 1, unhandled, before this.
+      what = "text the measure cannot size: #{e.message}"
+      Refusal.new(what, nil, "not laid out yet: #{what}")
+    rescue e : PDF::NotDrawn
+      Refusal.new(e.construct, nil, e.message || e.construct)
+    rescue e : PNG::NotDrawn
+      Refusal.new(e.construct, nil, e.message || e.construct)
+    end
+
+    # A class diagram in `format`, or its refusal, as a description page's. Text art is not
+    # drawn, and the PNG and PDF backends refuse the spot's letter, a `Q` path (formal-spec
+    # 14, where burl differs).
+    def self.output(g : ClassDiagram::Graph, page : Int32, format : String, source : String = "") : Bytes | Refusal
+      if r = parse_refusal(g.diagram)
+        return r
+      end
+      if format == "utxt"
+        return Refusal.new("a class diagram as text art", nil, "burl does not draw this yet: a class diagram as text art")
+      end
+      doc = ClassDiagram::Draw.page(g)
+      case format
+      when "pdf" then PDF.from_list(doc)
+      when "png" then PNG.from_list(doc, png_source(source))
+      else            Render::Svg.serialise(doc).to_slice
+      end
+    rescue e : Render::Refused
+      Refusal.new(e.construct, e.line_number, e.message || e.construct)
+    rescue e : Render::Unmeasurable
       what = "text the measure cannot size: #{e.message}"
       Refusal.new(what, nil, "not laid out yet: #{what}")
     rescue e : PDF::NotDrawn

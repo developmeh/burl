@@ -1,0 +1,9 @@
+@startuml
+skinparam arrowColor red
+class A
+class B
+A --> B
+note "x" as N
+A .. N
+N .. B
+@enduml

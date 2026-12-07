@@ -1,0 +1,10 @@
+@startuml
+class A {
+  -f1
+  m()
+  -- More --
+  +m2()
+}
+class B
+A --> B
+@enduml

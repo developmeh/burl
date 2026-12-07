@@ -175,7 +175,9 @@ module PlantUML::Render
     end
 
     # One path command, absolute: `M` and `L` take x y, `C` x1 y1 x2 y2 x
-    # y, `A` rx ry rotation large-arc sweep x y, `Z` nothing.
+    # y, `Q` x1 y1 x y, `A` rx ry rotation large-arc sweep x y, `Z`
+    # nothing. Only a class diagram's spot letter writes `Q` (formal-spec
+    # 14 S3); the PNG and PDF backends refuse it by name.
     record Segment, op : Char, args : Array(Float64)
 
     class Path < Prim
