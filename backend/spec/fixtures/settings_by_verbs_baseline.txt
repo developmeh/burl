@@ -3,6 +3,8 @@
 # Re-recorded on e3f58a158 (RECORDS-5) with CANON-NULLS, twice, identical: a clock column
 # is written <time> or <null>, never left out (plan 2184).
 # fork-drain re-recorded on ad5353286 with a fork note edit, so the drain takes the full path.
+# The fork's digest answer is whether it matches home's (of_copy == of_home), re-recorded on
+# 0828eb723: a 64-digit digest is labeled as an id, so its raw value checked nothing.
 revert	home.blocks	2 7874dd95b7978996
 revert	home.file_settings	2 d6eab547131caa1d
 revert	home.merkle_roots	11 882e574933bd154c
@@ -19,7 +21,7 @@ revert	home.object_edges	17 5f7522ddf14b9734
 revert	home.objects	16 310159ebb128cb18
 fork	answer.from_home	1 f6f1682d625b50ee
 fork	answer.guidance_enabled	1 940787054082ddc1
-fork	answer.of_copy	1 e1b46b40775aec93
+fork	answer.matches-home	1 35727316e66a2e0b
 fork	answer.under_from_home	1 7d084dcccfa95f29
 fork	fork.bindings	1 824f41954476a780
 fork	fork.blocks	2 044b6b5ea76ee230

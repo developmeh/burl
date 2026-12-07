@@ -136,7 +136,7 @@ describe "remarks reached through Annotations (plan 2184, RECORDS-5)" do
         answers = [] of {String, String}
         fork = Burl::Database.open(fork_path)
         begin
-          answers << {"of_copy", Burl::Fork::Fresh.of_copy(fork).to_s}
+          answers << {"matches-home", (Burl::Fork::Fresh.of_copy(fork) == Burl::Fork::Fresh.of_home(home, rmv_note(home, "Review").id)).to_s}
           remarks = Burl::Annotations.new(fork.db)
           remarks.annotate(rmv_note(fork, "Review").id, rmv_line(fork, "Review", 1), "from the phone",
             at: "2026-12-06T11:00:00.000Z")

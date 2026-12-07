@@ -2,7 +2,9 @@
 # the move, twice, identical: key, table (or answer), row count and digest.
 # Re-recorded on e3f58a158 (RECORDS-5) with CANON-NULLS, twice, identical: a clock column
 # is written <time> or <null>, never left out (plan 2184).
-fork	answer.of_copy	1 e1b46b40775aec93
+# The fork's digest answer is whether it matches home's (of_copy == of_home), re-recorded on
+# 0828eb723: a 64-digit digest is labeled as an id, so its raw value checked nothing.
+fork	answer.matches-home	1 35727316e66a2e0b
 fork	fork.annotations	3 11eecc42f4a8f80d
 fork	fork.blocks	2 80bdf1b3566a4db3
 fork	fork.file_settings	2 28b37200c8f19d7d

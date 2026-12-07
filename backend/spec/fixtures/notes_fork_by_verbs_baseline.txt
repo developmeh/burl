@@ -1,5 +1,7 @@
 # notes_fork_by_verbs_spec.cr baseline (plan 2184 RECORDS-9a), recorded on e10b4a50f before
 # the move, twice, identical: key, table (or answer), row count and digest.
+# The full-text index (notes_fts*) is left out: it is derived from notes and blocks, which are
+# here, and its segments hold a bound link's stable id in a blob the canon cannot label.
 fork	answer.held	1 a8996b53798a1db9
 fork	answer.matches-home	1 35727316e66a2e0b
 fork	fork.attribution_writes	4 9b94ce969c29fe83

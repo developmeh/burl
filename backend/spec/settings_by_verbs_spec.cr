@@ -147,7 +147,7 @@ describe "the file's settings and the note log reached through their modules (pl
           fork = Burl::Database.open(fork_path)
           begin
             fork.db.scalar("SELECT count(*) FROM note_log").should eq(0)
-            answers << {"of_copy", Burl::Fork::Fresh.of_copy(fork).to_s}
+            answers << {"matches-home", (Burl::Fork::Fresh.of_copy(fork) == Burl::Fork::Fresh.of_home(home, top.id)).to_s}
             answers << {"from_home", Burl::ReadOnly.from_home?(fork.db, rsv_note(fork, "Forked").id).to_s}
             answers << {"under_from_home", Burl::ReadOnly.from_home?(fork.db, rsv_note(fork, "Under").id).to_s}
             answers << {"guidance_enabled", Burl::Guidance.new(fork.db).guidance_enabled?.to_s}
