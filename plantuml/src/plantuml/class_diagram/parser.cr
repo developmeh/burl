@@ -530,15 +530,25 @@ module PlantUML::ClassDiagram
       return gap(number, raw, "a crow's foot { at a link's far end") if d2 == "{"
       return gap(number, raw, "a link from #{from} to itself") if from == to
       body = body1 + body2
-      paint = {UNSET_LINE, 1.0, body.includes?('.') ? [7.0, 7.0] : nil.as(Array(Float64)?), false, ClassDiagram::INK}
-      [style1, style2].compact.each { |s| paint = bracket(s, paint, raw, number) || return }
-      if c = colour
-        paint = inline(c, paint, raw, number) || return
+      # Its brackets and inline style (formal-spec 14 S6), read as the
+      # description path reads them (`Render::LinkStyle::CLASS`): `bold` 2 wide,
+      # `dashed` 7,7, `dotted` 1,3, `thickness=N` N wide, `#c` coloured, `plain`
+      # nothing, `hidden` undrawn; inline, a colour or `;`-separated `line:c`,
+      # `line.bold`, `line.dashed`, `line.dotted` and `text:c`. The other words
+      # of `CommandLinkElement.KEY1` are refused by name. Any other word, `red`
+      # or `#red;#blue`, is no class syntax: the class factory's `LINE_STYLE`
+      # does not take it, and 1.2026.10 reads such a source as some other kind
+      # or not at all (formal-spec 14 G1; pop25013's 0443, 0539, c0312 are
+      # DESCRIPTION, and 0369, 0537, c0239 errors).
+      st = Render::LinkStyle::State.new([UNSET_LINE], 1.0, body.includes?('.') ? Render::LinkStyle::DASHED : nil, false, ClassDiagram::INK)
+      if refused = Render::LinkStyle.read([style1, style2].compact, colour, st, Render::LinkStyle::CLASS)
+        @class_syntax = false if refused.foreign
+        return gap(number, raw, refused.text)
       end
       glyph, text = glyph(m["label"]?)
       a, b = link_ends(from, to, ends, raw, number) || return
       role1, role2 = {ends[2], ends[3]}.map { |r| r.try { |s| unquote(s) } }
-      @links << Link.new(a, b, d1, d2, body.size, direction(m["dir"]?), text, number, paint[0], paint[1], paint[2], paint[3], paint[4], glyph,
+      @links << Link.new(a, b, d1, d2, body.size, direction(m["dir"]?), text, number, st.colours.last? || UNSET_LINE, st.width || 1.0, st.dash, st.hidden?, st.text || ClassDiagram::INK, glyph,
         ends[0], ends[1], role1, role2, ends[4], ends[5])
     end
 
@@ -576,60 +586,6 @@ module PlantUML::ClassDiagram
       b = gb || (entity(to, number) || return).name
       return gap(number, raw, "a link from #{from} to itself") if a == b
       {a, b}
-    end
-
-    alias Paint = {String, Float64, Array(Float64)?, Bool, String}
-
-    # A bracketed style (formal-spec 14 S6): `bold` 2 wide, `dashed` 7,7, `dotted` 1,3,
-    # `thickness=N` N wide, `#c` coloured, `plain` nothing, `hidden` undrawn. The other
-    # keywords of `CommandLinkElement.KEY1` are refused by name. Any other word, `red` or
-    # `#red;#blue`, is no class syntax: the class factory's `LINE_STYLE` does not take it,
-    # and 1.2026.10 reads such a source as some other kind or not at all (formal-spec 14
-    # G1; pop25013's 0443, 0539, c0312 are DESCRIPTION, and 0369, 0537, c0239 errors).
-    private def bracket(s : String, paint : Paint, raw, number) : Paint?
-      colour, width, dash, hidden, text = paint
-      s.split(',').map(&.strip).each do |w|
-        case w.downcase
-        when "bold"   then width = 2.0
-        when "dashed" then dash = [7.0, 7.0]
-        when "dotted" then dash = [1.0, 3.0]
-        when "plain"
-        when "hidden" then hidden = true
-        when /\Athickness=(\d+)\z/
-          width = $~[1].to_f
-        when /\A#\w+\z/
-          colour = Render::Colour.parse(w, "a link's colour", number) rescue return gap(number, raw, "a link colour #{w}")
-        when "norank", "single", "node", "nonode"
-          gap(number, raw, "a link style [#{w}]")
-          return nil
-        else
-          @class_syntax = false
-          gap(number, raw, "a link style [#{w}]")
-          return nil
-        end
-      end
-      {colour, width, dash, hidden, text}
-    end
-
-    # An inline colour after the far end (formal-spec 14 S6): a colour, or `;`-separated
-    # `line:c`, `line.bold`, `line.dashed`, `line.dotted` and `text:c`.
-    private def inline(c : String, paint : Paint, raw, number) : Paint?
-      colour, width, dash, hidden, text = paint
-      c.lchop('#').split(';').each do |part|
-        p = part.strip
-        case p.downcase
-        when "line.bold"   then width = 2.0
-        when "line.dashed" then dash = [7.0, 7.0]
-        when "line.dotted" then dash = [1.0, 3.0]
-        when /\Aline:(.+)\z/
-          colour = Render::Colour.parse(p[5..], "a link's colour", number) rescue return gap(number, raw, "a link colour #{p}")
-        when /\Atext:(.+)\z/
-          text = Render::Colour.parse(p[5..], "a link's label colour", number) rescue return gap(number, raw, "a link colour #{p}")
-        else
-          colour = Render::Colour.parse(p, "a link's colour", number) rescue return gap(number, raw, "a link colour #{p}")
-        end
-      end
-      {colour, width, dash, hidden, text}
     end
   end
 
