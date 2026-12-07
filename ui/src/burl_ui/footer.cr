@@ -181,6 +181,13 @@ module Burl
         "damaged - read only: #{reason}"
       end
 
+      # The save zone's line for a notebook whose file was not writable on
+      # disk when it was opened (RO-CRASH, plan 2320). In the shape of the
+      # newer-file line, `read-only: <why>`, where the why is the thing a
+      # person changes to edit again. Not "not writable": Paul ruled that
+      # word duplicative beside the `read-only` chip (see `READ_ONLY`).
+      NOT_WRITABLE = "read-only: this file's permissions do not allow saving"
+
       # The save zone's line while nothing is at the notebook's path, moved
       # or deleted. Paul's answer to the review on BUG A1-A3 (note 666),
       # 2026-10-17: (b), true whether the file was moved or deleted, and it

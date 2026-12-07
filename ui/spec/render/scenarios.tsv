@@ -7009,6 +7009,16 @@ replaced-on-disk-kept	down,edit-body,type:unsaved words	4	1280x800
 #                      malformed" in the save zone, in the error ink
 damaged-read-only	down	130	1280x800
 
+# --- RO-CRASH (plan 2320): a notebook whose file is not writable on disk ---
+#
+# `seed/read-only-on-disk.sql` takes write permission off the file before
+# the window reads it. Today it opened writable and died at quit.
+#
+#   read-only-on-disk  the notebook on screen, the `read-only` chip, and
+#                      "read-only: this file's permissions do not allow
+#                      saving" in the save zone
+read-only-on-disk	down	4	1280x800
+
 # --- Plan 285, BUG A1-A3 (in BUG KEEPEDITS): a notebook not at its path ---
 #
 # Paul's answer to the review on note 666 (2026-10-17): (b). The
