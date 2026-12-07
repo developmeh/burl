@@ -43,15 +43,30 @@ module ClassSpec
     "c8-pop-h1466"   => "caption",
     "c8-pop-h782"    => "a legend that is not a table",
     "c8-p-iconclass" => "a class's own mark with classAttributeIconSize 0",
-    # C9's constructs behind C8b's: `hide empty members`, `left to right direction`.
-    "c9-w01" => "hide",
-    "c9-w70" => "left",
     # A link decoration `(` or `)`, half a lollipop on a link, unmeasured.
-    "c9-p-lolli"  => "a link decoration (",
-    "c2-pop-1278" => "not a line of the sequence grammar",
-    "c2-pop-1279" => "not a line of the sequence grammar",
-    "c2-pop-1282" => "Illegal sequence arrow",
-    "c2-pop-0905" => "a signed start is not an autonumber line",
+    "c9-p-lolli" => "a link decoration (",
+    # C8b: page chrome (a legend that is no table, a header, newpage), more than one
+    # stereotype, theme skinparams, svginteractive, and quirk 4 (a sequence page).
+    "c8b-pop-h1084"        => "a legend that is not a table",
+    "c8b-pop-h133"         => "a legend that is not a table",
+    "c8b-pop-h369"         => "a legend that is not a table",
+    "c8b-pop-h542"         => "a legend that is not a table",
+    "c8b-pop-h606"         => "a legend that is not a table",
+    "c8b-pop-h1394"        => "header",
+    "c8b-pop-h1498"        => "header",
+    "c8b-pop-h717"         => "header",
+    "c8b-pop-h403"         => "newpage",
+    "c8b-pop-h762"         => "newpage",
+    "c8b-HideShow001-Test" => "more than one stereotype",
+    "c8b-HideShow003-Test" => "more than one stereotype",
+    "c8b-cloudogu-common"  => "skinparam ActivityBackgroundColor",
+    "c8b-SVG0006-Svek"     => "svginteractive",
+    "c8b-pop-r1280"        => "hide nothingatall",
+    "c8b-pop-s1027"        => "hide foo",
+    "c2-pop-1278"          => "not a line of the sequence grammar",
+    "c2-pop-1279"          => "not a line of the sequence grammar",
+    "c2-pop-1282"          => "Illegal sequence arrow",
+    "c2-pop-0905"          => "a signed start is not an autonumber line",
   }
 
   def self.source(name : String) : String
@@ -268,18 +283,17 @@ describe "a class's keyword, stereotype and spot (plan 2216 C4)" do
   end
 
   it "reads hide circle" do
-    ClassSpec.graph("@startuml\nhide circle\nclass A\n@enduml\n").hide_circle?.should be_true
+    g = ClassSpec.graph("@startuml\nhide circle\nclass A\n@enduml\n")
+    g.portions(g.entities.first).circle.should be_false
   end
 
   {
-    "class A <<a>><<b>>"             => "more than one stereotype",
-    "class A <<$spr>>"               => "a sprite in a stereotype",
-    "class A << (a,#ffffff) >>"      => "a spot letter a",
-    "class A << (S,#F70) >>"         => "a spot written",
-    "class A <<x <&star> >>"         => "an icon in a stereotype",
-    "class A #red"                   => "a class declaration with a colour",
-    "circle C"                       => "circle",
-    "hide interface circle\nclass A" => "hide",
+    "class A <<a>><<b>>"        => "more than one stereotype",
+    "class A <<$spr>>"          => "a sprite in a stereotype",
+    "class A << (a,#ffffff) >>" => "a spot letter a",
+    "class A << (S,#F70) >>"    => "a spot written",
+    "class A <<x <&star> >>"    => "an icon in a stereotype",
+    "class A #red"              => "a class declaration with a colour",
   }.each do |line, why|
     it "refuses #{line.inspect} by name" do
       r = DescriptionSpec.refusal("@startuml\n#{line}\n@enduml\n") || raise "drawn"
@@ -494,8 +508,72 @@ describe "a class diagram's circles, diamonds, lollipops, association classes an
     "class A\nclass B\n(A, B) .. C : l"         => "an association class link's label",
     "class A\nA --> B\n(A, B) .. C"             => "an association class on a link with an arrow head",
     "class A\nA -- B\n(A, B) .. C\n(A, B) .. D" => "a second association class on one pair",
-    "() a\nclass B\na -- B"                     => "a circle the jar sets apart from its links",
   }.each do |text, why|
+    it "refuses #{text.inspect} by name" do
+      r = DescriptionSpec.refusal("@startuml\n#{text}\n@enduml\n") || raise "drawn"
+      r.should contain(why)
+    end
+  end
+end
+
+describe "a class diagram's hide, show, remove, restore and direction (plan 2216 C8b)" do
+  it "hides empty compartments only where they are empty" do
+    g = ClassSpec.graph("@startuml\nhide empty members\nclass A {\n  x\n}\nclass B\n@enduml\n")
+    a, b = g.entities
+    {g.portions(a).fields, g.portions(a).methods}.should eq({true, false})
+    {g.portions(b).fields, g.portions(b).methods}.should eq({false, false})
+  end
+
+  it "lets the last rule decide, and show undo hide" do
+    g = ClassSpec.graph("@startuml\nhide members\nshow B methods\nclass A {\n  m()\n}\nclass B {\n  n()\n}\n@enduml\n")
+    g.entities.map { |e| {e.short, g.portions(e).methods} }.should eq([{"B", true}, {"A", false}])
+  end
+
+  it "places a class first named by a method hide where that line made its name" do
+    g = ClassSpec.graph("@startuml\nclass Z\nshow B methods\nclass A\nclass B\n@enduml\n")
+    g.entities.map(&.short).should eq(["Z", "B", "A"])
+  end
+
+  it "hides members by visibility" do
+    g = ClassSpec.graph("@startuml\nhide private members\nclass A {\n  - x\n  + y\n}\n@enduml\n")
+    g.entities.first.fields.map { |f| g.shown?(f) }.should eq([false, true])
+  end
+
+  it "removes by tag and restores, the last rule deciding" do
+    g = ClassSpec.graph("@startuml\nclass A $t1\nclass B $t2\nA -- B\nremove *\nrestore $t1\n@enduml\n")
+    g.entities.map(&.short).should eq(["A"])
+    g.links.should be_empty
+  end
+
+  it "hides a class and keeps it laid out" do
+    g = ClassSpec.graph("@startuml\nclass A\nclass B\nA -- B\nhide B\n@enduml\n")
+    g.entities.size.should eq(2)
+    g.hidden.should eq(Set{"B"})
+  end
+
+  it "reads @unlinked, <<stereotype>> and * globs as the jar's HideOrShow does" do
+    s = PlantUML::ElementFilter::Subject.new("Foo2", ["S"], ["t13"], true)
+    {"@unlinked", "<<S>>", "$t1*", "Fo*", "Foo"}.map { |w| PlantUML::ElementFilter.applies?(PlantUML::ElementFilter::Rule.new(w, false), s) }
+      .to_a.should eq([true, true, true, true, false])
+  end
+
+  it "takes left to right direction" do
+    ClassSpec.graph("@startuml\nleft to right direction\nclass A\n@enduml\n").left_to_right?.should be_true
+  end
+
+  it "takes a page of hide lines from the sequence reader, and leaves a hide before a message there" do
+    PlantUML::ClassDiagram.handoff?(PlantUML.parse("@startuml\nshow unlinked\n@enduml\n"), "@startuml\nshow unlinked\n@enduml\n").should be_true
+    src = "@startuml\nhide foo\nAlice -> Bob : hi\n@enduml\n"
+    PlantUML::ClassDiagram.handoff?(PlantUML.parse(src), src).should be_false
+  end
+
+  {
+    "package p {\nclass A\nhide A\n}"           => "a hide or show inside a package",
+    "class A\nhide members of"                  => "",
+    "hide X members\nclass A"                   => "a hide or show of X, which is no class",
+    "class A {\n  x\n  --\n  y\n}\nhide fields" => "a hidden compartment or visibility in a class with separators",
+  }.each do |text, why|
+    next if why.empty?
     it "refuses #{text.inspect} by name" do
       r = DescriptionSpec.refusal("@startuml\n#{text}\n@enduml\n") || raise "drawn"
       r.should contain(why)

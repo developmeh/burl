@@ -176,7 +176,7 @@ module PlantUML
     def self.parsed(text : String, raw : String? = nil) : Diagram | Description::Graph | State::Graph | ClassDiagram::Graph | Activity::Graph
       d = PlantUML.parse(text)
       # The class factory takes a source only when every line is class syntax (14 G1).
-      if ClassDiagram.handoff?(d) && (cg = ClassDiagram.parse(text)).class_syntax?
+      if ClassDiagram.handoff?(d, text) && (cg = ClassDiagram.parse(text)).class_syntax?
         return cg
       end
       return Description.parse(text) if Description.handoff?(d)

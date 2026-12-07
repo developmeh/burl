@@ -40,6 +40,8 @@ module PlantUML::ClassDiagram
     property generic : String? = nil
     property kind : String = "class"
     property stereotype : String? = nil
+    # Its `$tags` (`Stereotag`), which `remove` and `hide` name (14 S32).
+    property tags = [] of String
     property spot : Char? = nil
     property spot_colour : String? = nil
     # The `together { }` block it was declared in, or nil (formal-spec 14 T4).
@@ -144,13 +146,10 @@ module PlantUML::ClassDiagram
     # fails 1.2026.10's class factory, which then leaves the source to the next one
     # (formal-spec 14 G1).
     getter? class_syntax : Bool
-    # Whether `hide circle` took the spot off every class (formal-spec 14 S15).
-    getter? hide_circle : Bool
-
     # The class skinparams it draws with (14 S26).
     getter skin : Skin
 
-    def initialize(@diagram, @entities, @links, @class_syntax = true, @hide_circle = false, @skin = Skin.new)
+    def initialize(@diagram, @entities, @links, @class_syntax = true, @skin = Skin.new)
     end
   end
 
@@ -224,7 +223,6 @@ module PlantUML::ClassDiagram
       @entities = [] of Entity
       @links = [] of Link
       @class_syntax = true
-      @hide_circle = false
       @groups = [] of Group
       # The open package blocks, innermost last, by key; their `}`s close them.
       @group_stack = [] of String
@@ -239,11 +237,24 @@ module PlantUML::ClassDiagram
       @packages = 0
       @together = nil.as(Int32?)
       @togethers = 0
+      @portion_rules = [] of PortionRule
+      @vis_hidden = Set({Char, Bool}).new
+      @hides2 = [] of ElementFilter::Rule
+      @removed = [] of ElementFilter::Rule
+      @left_to_right = false
+      @hidden = Set(String).new
+      @written = 0
+      @reserved = {} of String => Int32
       @skin = Skin.new
     end
 
     def graph : Graph
-      g = Graph.new(parse, @entities, @links, @class_syntax, @hide_circle, @skin)
+      g = Graph.new(parse, @entities, @links, @class_syntax, @skin)
+      g.portion_rules = @portion_rules
+      g.vis_hidden = @vis_hidden
+      g.hidden = @hidden
+      g.left_to_right = @left_to_right
+      g.written = @written
       g.groups = @groups
       g
     end
@@ -262,6 +273,9 @@ module PlantUML::ClassDiagram
       @skin.package_style.try { |ps| @groups.each { |grp| grp.style = ps unless grp.shaped? } }
       number_deferred
       check_package_style
+      reserve_order
+      @written = @entities.size
+      @hidden = filter_elements
       @elements.reject! { |e| e.is_a?(Unsupported) && e.construct == "empty diagram" && e.detail.try(&.starts_with?("a diagram with no participants")) }
       warned = @preproc_warnings + @elements.compact_map(&.warning)
       if first = warned.first?
@@ -316,10 +330,8 @@ module PlantUML::ClassDiagram
         if i = skinparam_area(text, raw, number, lines, index)
           return i
         end
-      when text =~ /\Ahide#{ClassDiagram::WS}+circle\z/i
-        # `hide circle`: every class's spot (`EntityPortion.CIRCLED_CHARACTER`, a00eddaf;
-        # formal-spec 14 S15). Every other `hide` waits for plan 2216 C8b.
-        @hide_circle = true
+      when hides(text, raw, number)
+        # `hide`, `show`, `remove`, `restore` and the direction (14 G11; `hides.cr`).
       when CLASS_COMMAND.matches?(text)
         gap(number, raw, text.split(/#{ClassDiagram::WS}+/).first.downcase)
       else
@@ -356,6 +368,7 @@ module PlantUML::ClassDiagram
       e = entity(name, number) || return index
       label.try { |l| e.label = l }
       e.together = @together if @together
+      {m["tags1"]?, m["tags2"]?}.each { |t| t.try { |ts| e.tags.concat(ts.scan(/\$([^\s{}"<>$]+)/).map(&.[1])) } }
       # `abstract class` is `abstract`, `static class` a class (`LeafType.getLeafType`).
       kind = m["kind"].downcase.split(/#{ClassDiagram::WS}+/)
       e.kind = kind.size > 1 && kind[0] == "static" ? "class" : kind[0]
@@ -614,7 +627,7 @@ module PlantUML::ClassDiagram
   # only refusal is that it has no participant is handed over too: the jar reads a page
   # of a title alone, or of a line the sequence parser took for a title, as a class
   # diagram (pop25013's `title Only`, `Title -> Bob : hi`).
-  def self.handoff?(d : Diagram) : Bool
+  def self.handoff?(d : Diagram, text : String = "") : Bool
     us = d.unsupported
     return false if us.empty?
     # Paul's permanent refusals (CONFORMANCE.md, *Refused permanently*, 2026-10-12):
@@ -635,7 +648,7 @@ module PlantUML::ClassDiagram
     # An empty block is no diagram at all to the jar (its welcome page): only a page with
     # a title or a legend is an empty class diagram.
     us.size == 1 && us[0].construct == "empty diagram" && us[0].detail.try(&.starts_with?("a diagram with no participants")) == true &&
-      (!d.title.nil? || !d.legend.nil? || !d.caption.nil? || !d.skinparams.empty?)
+      (!d.title.nil? || !d.legend.nil? || !d.caption.nil? || !d.skinparams.empty? || hide_lines?(text))
   end
 
   private def self.class_line?(s : String) : Bool

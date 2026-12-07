@@ -62,7 +62,8 @@ module PlantUML::ClassDiagram
             else
               [{x, y, x + s - 1, y + s - 1}]
             end
-      runs(name, e, x, y, m).each { |t| out << {t.x, t.y - m.line_height(t.size) + 1.5, t.x + t.width + 1, t.y + 1.5} }
+      # Drawn through `UGraphicStencil`, it reaches its own width (c8b-w01).
+      runs(name, e, x, y, m).each { |t| out << {t.x, t.y - m.line_height(t.size) + 1.5, t.x + t.width, t.y + 1.5} }
       out
     end
   end
@@ -89,18 +90,26 @@ end
 
 module PlantUML::ClassDiagram
   module Draw
-    # A circle whose name the jar shields (`EntityImageDescription.getShield`): no other
-    # element joined by two links, no visible link of length 1 and no doubly decorated
-    # one of length 1. Its margins are unmeasured, so it is refused by name (14 S28).
-    def self.shielded_circles(g : Graph) : Nil
-      g.entities.each do |e|
+    # A circle's shield (`EntityImageDescription.getShield`, 14 S28): none when another
+    # element is joined to it by two links or a visible link of length 1 reaches it;
+    # otherwise its name's width less the circle's 18 (at least 1), halved, each side, and
+    # its name's height (at least 1) above and below, as Java float sums (c8b-w01).
+    def self.circle_shields(g : Graph, boxes : Array(Box), m : Render::TextMeasure) : Hash(String, Sides)
+      out = {} of String => Sides
+      g.entities.each_with_index do |e, i|
         next unless e.kind == "circle"
         mine = g.links.select { |l| {l.from, l.to}.includes?(e.name) }
         others = mine.map { |l| l.from == e.name ? l.to : l.from }
         next if others.uniq.size < others.size
         next if mine.any? { |l| arrow(l)[1] == 1 && !l.invisible }
-        raise Render::Refused.new("a circle the jar sets apart from its links (its shield)", e.line_number)
+        name = boxes[i].name_pieces
+        w = name.sum { |p| Render::Creole.width(m, p) }
+        h = (Render::Creole.ascent(m, name) + Render::Creole.descent(m, name)).to_f32.to_f64
+        x = {w - Smalls::SIZES["circle"], 1.0}.max / 2
+        y = {h, 1.0}.max
+        out[e.name] = {x, x, y, y}
       end
+      out
     end
   end
 end

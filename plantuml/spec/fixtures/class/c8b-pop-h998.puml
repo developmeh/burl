@@ -1,0 +1,5 @@
+@startuml
+hide circle
+hide <<S>> stereotype
+hide unlinked
+@enduml

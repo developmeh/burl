@@ -1,0 +1,6 @@
+@startuml
+hide footbox
+legend top left
+LL
+endlegend
+@enduml

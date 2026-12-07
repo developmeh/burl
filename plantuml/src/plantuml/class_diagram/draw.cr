@@ -151,10 +151,9 @@ module PlantUML::ClassDiagram
     CORNER = 6.0
 
     def self.page(g : Graph, m : Render::TextMeasure = Description::SvekMeasure.new, dot : String = Description::Dot::PINNED) : Render::DL::Document
-      boxes = g.entities.map { |e| Box.new(e, m, !g.hide_circle?, g.skin) }
+      boxes = g.entities.map { |e| Box.new(e, m, g.portions(e), g.skin, ->(f : Member) { g.shown?(f) }) }
       g.skin.wrap.try { |w| Draw.unwrapped(g, boxes, w) }
-      Draw.shielded_circles(g)
-      g.entities.size < 2 && g.groups.empty? ? alone(g, boxes, m) : laid_out(g, boxes, m, dot)
+      g.entities.size < 2 && g.groups.empty? && g.written < 2 ? alone(g, boxes, m) : laid_out(g, boxes, m, dot)
     end
 
     # A page of one class or none, drawn without dot (formal-spec 14 T3, S4).
@@ -196,11 +195,11 @@ module PlantUML::ClassDiagram
       roles = links.map { |l| at_ends(l, {l.role1, l.role2}, m, true) }
       quals = links.map { |l| qualifiers(l, m) }
       widen(boxes, quals)
-      shields = shields(links, roles, quals)
+      shields = shields(links, roles, quals).merge(circle_shields(g, boxes, m))
       nodes = dot_nodes(g, boxes, links, ids, group_ids, shields)
       edges = link_edges(g, links, ids, labels, cards, roles, next_id)
       edges.concat(grid(g, links, ids, group_ids, next_id + 4 * edges.size))
-      placed = Description::Dot.read(Description::Dot.run(Description::Dot.text(nodes, edges, clusters), dot), nodes, edges, clusters)
+      placed = Description::Dot.read(Description::Dot.run(Description::Dot.text(nodes, edges, clusters, left_to_right: g.left_to_right?), dot), nodes, edges, clusters)
       h = placed.height.to_f
       flip = ->(p : Point) { {p[0], p[1] + h} }
       corners = nodes.map { |n| flip.call(placed.nodes[n.id]) }
@@ -236,11 +235,14 @@ module PlantUML::ClassDiagram
       frames.each { |(k, (x, y, w, h))| Packages.draw(items, k, titles[k.key], *move.call({x, y}), w, h) }
       # The classes in id order, as Svek draws its nodes (14 S20; c6-p-dots).
       (0...boxes.size).to_a.sort_by! { |i| nodes[i].id }.each do |i|
+        # A hidden class is laid out and not drawn (14 S32).
+        next if g.hidden.includes?(g.entities[i].name)
         b = boxes[i]
         x, y = move.call(corners[i])
         b.draw(items, x, y)
       end
-      links_drawn.each { |d| draw_one(items, d, move, dx, dy) }
+      # A link to or from a hidden class is not drawn either.
+      links_drawn.each { |d| draw_one(items, d, move, dx, dy) unless g.hidden.includes?(d.link.from) || g.hidden.includes?(d.link.to) }
       wr.legend.try { |ld| Render::Draw.legend(items, ld, paints) unless ld.top? }
       Render::DL::Document.new(wr.width, wr.height, items, kind: "CLASS")
     end

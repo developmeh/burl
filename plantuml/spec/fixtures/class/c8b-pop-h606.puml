@@ -1,0 +1,4 @@
+@startuml
+legend L1
+hide empty members
+@enduml

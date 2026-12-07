@@ -36,8 +36,10 @@ and on a link. Since C8a (measured 2026-12-06 by burl-smalls on `b1f176e06`,
 the C7 commit): the class skinparams of S26, and pages of skinparams alone.
 Since C9 (measured 2026-12-06 by burl-smalls on `91382f735`, the C8a
 commit): circles, diamonds, lollipops, association classes and links between
-members (G10, S27-S30). Everything else a class diagram may hold is refused by name; plan 2216 slices
-it.
+members (G10, S27-S30). Since C8b (measured 2026-12-06 by burl-smalls on
+`50efaa95c`, the C9 commit): `hide`, `show`, `remove`, `restore` and the
+direction (G11, S31-S33). Everything else a class diagram may hold is refused
+by name; plan 2216 slices it.
 
 ## Grammar
 
@@ -356,8 +358,8 @@ given, which may be `#RRGGBB` or a name. A blank label draws no line.
 
 **S15. `hide circle`** (c4-hide). Takes every class's spot away: the block is
 then 0 by 0, the header is the name's line + 10 high (or the stereotype's and
-the name's + 10), and nothing is shared out round a spot. `hide` with
-anything else waits for plan 2216 C8b.
+the name's + 10), and nothing is shared out round a spot. Since C8b it is one
+portion rule of S31.
 
 **G7. A link's ends** (`CommandLinkClass @ a00eddaf`). Each end may carry a
 qualifier in brackets with a space each side, a quoted cardinality and a
@@ -583,9 +585,12 @@ after it. A port is `p` and the md5 of the member as written; the edge names it
 **S28. Circles** (c9-component-01, c9-p-circle). dot's node is an 18 by 18
 rect; the circle is radius 8 about its middle, `#F1F1F1`, stroked 0.5, its name
 at 14 centred 8 below the node (`EntityImageDescription` with
-`USymbolInterface`). A circle the jar shields (no element joined to it by two
-links, no visible link of length 1) is refused by name: its margins are
-unmeasured.
+`USymbolInterface`), its name's text reaching its own width for the extent
+(drawn through `UGraphicStencil`; a lollipop's too; c8b-w01). A circle with no
+element joined to it by two links and no visible link of length 1 is shielded
+(`getShield`; measured in C8b on c8b-w01): dot's shielded node, its margins its
+name's width less 18 (at least 1), halved, each side, and its name's height (at
+least 1) above and below, as Java float sums.
 
 **S29. Diamonds and lollipops** (c9-w52, c9-p-diamond, c9-p-diamondkw, c9-w45).
 A diamond is dot's 24 by 24 diamond, drawn as its four points, `#F1F1F1`,
@@ -603,6 +608,47 @@ A second association on one pair, `(A, B) .. (C, D)`, a label on the line, and
 an A-B link with a head, a direction, a role or a qualifier are refused by
 name.
 
+**G11. Hide, show, remove, restore and direction** (`CommandHideShowByVisibility`,
+`CommandHideShowByGender`, `CommandHideShow2`, `CommandRemoveRestore`,
+`CommandRankDir @ a00eddaf`, tried in that order). `hide|show VIS[, VIS]...
+members|fields|methods` (VIS: public, private, protected, package); `hide|show
+[GENDER] [empty] members|fields|methods|circle|stereotype`, GENDER a keyword
+(`class`, `interface`, ...), `<<s>>`, or a class's name (for `methods`, any
+name: `byClassName`, which makes the name first, so a class declared later by
+it takes that line's place among the classes, c8b-HideShow004); `hide|show
+WHAT` and `remove|restore WHAT`, WHAT a name (`*` a glob), `<<s>>`, `$tag` or
+`@unlinked`; `left to right direction` and `top to bottom direction`. A word
+that names no class does nothing (`hide unlinked`, `hide footbox`). A page
+whose only lines are these (or S26's) is a class page (G1); a `hide` before a
+sequence message keeps the source a refused sequence diagram (quirk 4).
+
+**S31. Portions** (c8b-w26-w28, c8b-w31, c8b-w33, c8b-w36, c8b-HideShow004,
+c8b-pop-*). Each rule is `(gender, portion, show)` in source order, and a
+class shows a portion unless the last rule reaching it hides it
+(`showPortion`). `members` is fields and methods; `empty` narrows a rule to
+classes with no fields (or methods) to display, and `empty members` is one
+rule for each. A hidden compartment is not drawn and takes no room. A
+visibility hide takes those members out of their compartment
+(`hideVisibilityModifier`), before `empty` counts. The stereotype portion is
+read per label (`isStereotypeLabelShown`): a rule with no gender, or with
+`empty`, reaches every label; one by `<<s>>` only that label, compared with
+its guillemets; one by kind or by class none.
+
+**S32. Removing and hiding classes** (c8b-w08, c8b-w29, c8b-w32, c8b-w34,
+c8b-w37, c8b-pop-h815). One rule for every `CucaDiagram`
+(`PlantUML::ElementFilter`; the component path's 12 S34 reads the same jar
+rule): each `remove` or `restore` and `hide` or `show` line in source order,
+the last that applies deciding (`HideOrShow.apply`), matched by `$tag`, each
+stereotype label for `<<s>>`, `@unlinked` (no visible link to a class not
+removed by a rule other than `@unlinked`), or the class's name, `*` a glob. A
+removed class and its links leave dot; a hidden one stays laid out and
+neither it nor its links are drawn. A note with one link follows its class. A
+page `remove` leaves with one class is still laid out by dot.
+
+**S33. Direction** (c8b-w49, c8b-w84, c8b-w70). `left to right direction`
+writes `rankdir=LR;` to dot, after `searchsize`, as the description subset
+does (12 T15); the last direction line wins.
+
 ## Where burl differs
 
 - A package drawn as a cloud (`<<Cloud>>`) is refused by name: its outline is
@@ -614,8 +660,15 @@ name.
   does not know as if it were absent.
 - `page NxM` (c8-w57) and `groupInheritance` above 1 (c8-w72-w74) are refused
   by name until plan 2216 C8a2.
-- A circle the jar shields, a half lollipop, and a link decoration `(` or `)`
-  (c9-p-lolli) are refused by name, unmeasured.
+- A half lollipop and a link decoration `(` or `)` (c9-p-lolli) are refused by
+  name, unmeasured.
+- In C8b: a `hide`, `show`, `remove` or `restore` inside a package block, a
+  portion hide on a class with separators, a hide of one class's portion where
+  no class has that name, and a package all of whose classes are removed are
+  refused by name, unmeasured. A theme's skinparams for other diagrams on an
+  empty page (c8b-cloudogu-common) are refused by name; S26's empty-page keys
+  do not cover them. More than one stereotype on a class (c8b-HideShow001,
+  -003) waits on its own slice.
 - A caption, and a legend that is not a table, are refused by the shared page
   chrome (c8-pop-h1427, h1466, h782).
 

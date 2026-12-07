@@ -61,6 +61,12 @@ module PlantUML::ClassDiagram
     getter height : Float64
     getter header_w : Float64
     @name : Array(Render::Creole::Piece)
+
+    # Its name's pieces: a circle's, for its shield (14 S28).
+    def name_pieces : Array(Render::Creole::Piece)
+      @name
+    end
+
     @stereo : Array(Render::Creole::Piece)?
     @generic : Array(Render::Creole::Piece)?
     @blocks : Array(Block)
@@ -74,7 +80,8 @@ module PlantUML::ClassDiagram
     # A tips entity's class, and that class's corner from this one's (14 S24).
     property tips_target : {Box, {Float64, Float64}}?
 
-    def initialize(@entity, @m : Render::TextMeasure, @spot = true, @skin : Skin = Skin.new)
+    def initialize(@entity, @m : Render::TextMeasure, @portions : Portions = Portions.new, @skin : Skin = Skin.new, @shown : Proc(Member, Bool) = ->(_f : Member) { true })
+      @spot = @portions.circle
       if Smalls.small?(entity)
         # A circle, diamond, lollipop or association point (14 S28-S30).
         @name = Smalls.name(entity, entity.line_number)
@@ -104,11 +111,11 @@ module PlantUML::ClassDiagram
       italic = entity.kind.in?("abstract", "interface")
       @name = text(entity.label, PLACE, entity.line_number).map(&.copy_with(italic: italic))
       st_size = @skin.stereo_size(entity.stereotype) || STEREO_SIZE
-      @stereo = entity.stereotype.try { |s| text("«#{s}»", PLACE, entity.line_number, st_size).map(&.copy_with(italic: true)) }
+      @stereo = entity.stereotype.try { |s| text("«#{s}»", PLACE, entity.line_number, st_size).map(&.copy_with(italic: true)) } if @portions.stereotype
       @generic = entity.generic.try { |g| text(g, PLACE, entity.line_number, GENERIC_SIZE).map(&.copy_with(italic: true)) }
       @blocks = blocks(entity)
       @header_w = spot_w + {stereo_w, name_w}.max + generic_w
-      body_w = @blocks.max_of { |b| block_w(b) }
+      body_w = @blocks.max_of? { |b| block_w(b) } || 0.0
       @width = {@header_w, body_w}.max
       @height = header_h + @blocks.sum { |b| block_h(b) }
     end
@@ -134,8 +141,16 @@ module PlantUML::ClassDiagram
     # Two compartments, fields then methods; or, with a separator in the body, one block
     # per separator in source order, the first under the header's plain line (14 S11).
     private def blocks(e : Entity) : Array(Block)
+      # A compartment `hide` takes is not drawn at all, and a member whose visibility is
+      # hidden is not in it (14 S31).
       unless e.separated?
-        return [Block.new('_', nil, e.fields.map { |f| row(f) }), Block.new('_', nil, e.methods.map { |f| row(f) })]
+        parts = [] of Block
+        parts << Block.new('_', nil, e.fields.select { |f| @shown.call(f) }.map { |f| row(f) }) if @portions.fields
+        parts << Block.new('_', nil, e.methods.select { |f| @shown.call(f) }.map { |f| row(f) }) if @portions.methods
+        return parts
+      end
+      unless @portions.fields && @portions.methods && e.body.all? { |i| !i.is_a?(Member) || @shown.call(i) }
+        raise Render::Refused.new("a hidden compartment or visibility in a class with separators", e.line_number)
       end
       out = [Block.new('_', nil, [] of Row)]
       e.body.each do |item|
