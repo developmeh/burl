@@ -333,9 +333,9 @@ module Burl
     # SHA-256 of the bytes, which is what a note's hash covers.
     def self.stored_hash(db, a : Attachment) : String
       hash = if a.kind.sqlar?
-               db.query_one?("SELECT content_hash FROM sqlar WHERE name = ?", a.sqlar_name, as: String)
+               a.sqlar_name.try { |name| Attachments.sqlar_digest(db, name) }
              elsif file_id = a.file_id
-               db.query_one?("SELECT content_hash FROM files WHERE id = ?", file_id, as: String)
+               Attachments.digest_of_file(db, file_id)
              end
       hash || raise Error.new("no content hash for #{a.filename} on note #{a.note_id}")
     end
@@ -357,9 +357,9 @@ module Burl
             next
           end
           if a.kind.sqlar?
-            conn.exec "DELETE FROM sqlar WHERE name = ?", a.sqlar_name
+            a.sqlar_name.try { |name| Attachments.drop_sqlar!(conn, name) }
           else
-            conn.exec "DELETE FROM note_files WHERE note_id = ? AND file_id = ?", id, a.file_id
+            a.file_id.try { |file_id| Attachments.unlink_file_any_role!(conn, id, file_id) }
           end
         end
         row.attachments.each do |a|

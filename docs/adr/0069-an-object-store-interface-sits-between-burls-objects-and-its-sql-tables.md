@@ -212,6 +212,18 @@ None stay in the interface's callers. `Database.mark_as_copy` runs its statement
 
 One statement outside those callers stays. burl-ui's `script_serve_fork!` is a step of the frame harness, not a caller. It sets a served fork's times so the Held Forks frames draw the same way on every run.
 
+### Eighth kind: attachments (RECORDS-8a, 8b, 8c)
+
+Attachments come in four layouts: `sqlar` for embedded files, `note_files` with `files` and `file_chunks` for chunked ones, and `shortcuts`. All four already belonged to `Attachments`, and shortcuts moved in RECORDS-4. `attachment_rows.cr` now holds the reads and writes that code outside `Attachments` makes, each statement moved as it was. The kind moved in three commits:
+- 8a: the drains, in `import_attachments.cr` and `import_objects.cr`. This includes the two UNIONs over every layout that RECORDS-4 held, so `spec/shortcuts_by_verbs_spec.cr` now holds nothing.
+- 8b: an attachment conflict's answer (`conflicts.cr`), a checkout and a strip.
+- 8c: the sync, a phone's switch, a fork's digest, a picture's bytes and the server's blobs.
+
+No attachment statement remains in the interface's callers.
+
+One statement outside them stays. burl-ui's `store_stamp_picture!` checks whether a note already holds a stamp's bytes before attaching them. burl-ui is not one of the callers this ADR names.
+
+
 ## Out of scope
 
 - What the stable core contains, and whether it is stored in the `.burl` alongside today's tables or in tables of its own. STORE-MEASURE proposes objects, roots and the write log, under a `core_version`. That is a proposal, not a decision.

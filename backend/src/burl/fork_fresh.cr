@@ -171,9 +171,9 @@ module Burl
           d.put(a.mime)
           d.put(a.size.to_s)
           content = if file_id = a.file_id
-                      db.query_one?("SELECT content_hash FROM files WHERE id = :id", file_id, as: String)
+                      Attachments.digest_of_file(db, file_id)
                     elsif row_id = a.row_id
-                      db.query_one?("SELECT data FROM sqlar WHERE rowid = :r", row_id, as: Bytes?).try { |b| Digest::SHA256.hexdigest(b) }
+                      Attachments.sqlar_data_by_rowid(db, row_id).try { |b| Digest::SHA256.hexdigest(b) }
                     end
           d.put(content)
         end

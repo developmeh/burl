@@ -34,13 +34,11 @@ module Burl
     # the same order as `#read`: the embedded row's filename, else the
     # chunked file's name hint. Nil when neither holds the hash.
     def filename(hash : String) : String?
-      @db.query_one?("SELECT filename FROM sqlar WHERE content_hash = :hash LIMIT 1", hash, as: String) ||
-        @db.query_one?("SELECT name_hint FROM files WHERE content_hash = :hash", hash, as: String)
+      Attachments.sqlar_filename_by_digest(@db, hash) || Attachments.name_hint_for(@db, hash)
     end
 
     private def embedded(attachments : Attachments, hash : String) : Bytes?
-      row = @db.query_one?("SELECT sz, data FROM sqlar WHERE content_hash = :hash LIMIT 1", hash,
-        as: {Int64, Bytes})
+      row = Attachments.sqlar_by_digest(@db, hash)
       return unless row
       out = IO::Memory.new(row[0])
       attachments.sqlar_read(Attachments::SqlarRow.new(*row)) { |slice| out.write(slice) }

@@ -319,5 +319,50 @@ module Burl
     def self.drop_all_sqlar!(conn : DB::Connection) : Nil
       conn.exec "DELETE FROM sqlar"
     end
+
+    # RECORDS-8c: what the sync, a fork's digest, a picture and the
+    # server's blobs read.
+
+    # Some embedded file's size and stored bytes by its digest, or nil.
+    def self.sqlar_by_digest(session : DB::Database | DB::Connection, digest : String) : {Int64, Bytes}?
+      session.query_one?("SELECT sz, data FROM sqlar WHERE content_hash = ? LIMIT 1", digest, as: {Int64, Bytes})
+    end
+
+    # Some embedded file's name by its digest, or nil.
+    def self.sqlar_filename_by_digest(session : DB::Database | DB::Connection, digest : String) : String?
+      session.query_one?("SELECT filename FROM sqlar WHERE content_hash = :hash LIMIT 1", digest, as: String)
+    end
+
+    # Embedded file `name`'s digest, or nil.
+    def self.sqlar_digest(session : DB::Database | DB::Connection, name : String) : String?
+      session.query_one?("SELECT content_hash FROM sqlar WHERE name = ?", name, as: String)
+    end
+
+    # The stored bytes of the embedded file in row `rowid`, or nil.
+    def self.sqlar_data_by_rowid(session : DB::Database | DB::Connection, rowid : Int64) : Bytes?
+      session.query_one?("SELECT data FROM sqlar WHERE rowid = :r", rowid, as: Bytes?)
+    end
+
+    # Every embedded file's mode and mtime, by row name.
+    def self.sqlar_modes(conn : DB::Database | DB::Connection) : Hash(String, {Int64, Int64})
+      modes = {} of String => {Int64, Int64}
+      conn.query("SELECT name, mode, mtime FROM sqlar") do |rs|
+        rs.each { modes[rs.read(String)] = {rs.read(Int64), rs.read(Int64)} }
+      end
+      modes
+    end
+
+    # Whether the bytes with digest `digest` are here: an embedded file, or
+    # a `files` row with its chunks. A row with no chunks holds them only
+    # when it is the empty file's, `empty`.
+    def self.held_bytes?(session : DB::Database | DB::Connection, digest : String, empty : String) : Bool
+      return true if session.query_one?("SELECT 1 FROM sqlar WHERE content_hash = ? LIMIT 1", digest, as: Int64)
+      session.query_one?(<<-SQL, digest, empty, as: Int64) ? true : false
+        SELECT 1 FROM files f
+        WHERE f.content_hash = ?1
+          AND ((f.size_raw = 0 AND f.content_hash = ?2) OR EXISTS (SELECT 1 FROM file_chunks c WHERE c.file_id = f.id))
+        LIMIT 1
+        SQL
+    end
   end
 end

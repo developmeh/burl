@@ -122,13 +122,7 @@ module Burl
     # pass on 7c88b1e95, L1), and counting it would leave an honest
     # upload's bytes unsent.
     def self.held_bytes?(db : Database, digest : String) : Bool
-      return true if db.db.query_one?("SELECT 1 FROM sqlar WHERE content_hash = ? LIMIT 1", digest, as: Int64)
-      db.db.query_one?(<<-SQL, digest, EMPTY_DIGEST, as: Int64) ? true : false
-        SELECT 1 FROM files f
-        WHERE f.content_hash = ?1
-          AND ((f.size_raw = 0 AND f.content_hash = ?2) OR EXISTS (SELECT 1 FROM file_chunks c WHERE c.file_id = f.id))
-        LIMIT 1
-        SQL
+      Attachments.held_bytes?(db.db, digest, EMPTY_DIGEST)
     end
 
     # Every check the file drain makes over a copy file's rows, made over
@@ -369,10 +363,7 @@ module Burl
     private def self.up_notes(db : Database) : Array(UpNote)
       db.db.using_connection do |conn|
         rows = Import.attachment_rows(conn, "main")
-        modes = {} of String => {Int64, Int64}
-        conn.query("SELECT name, mode, mtime FROM sqlar") do |rs|
-          rs.each { modes[rs.read(String)] = {rs.read(Int64), rs.read(Int64)} }
-        end
+        modes = Attachments.sqlar_modes(conn)
         conn.query_all("SELECT stable_id FROM notes ORDER BY stable_id", as: String).map do |sid|
           attachments = (rows[sid]? || [] of Import::AttachmentRow).map do |a|
             mode, mtime = a.kind.sqlar? ? (modes[a.key]? || {nil, nil}) : {nil, nil}
