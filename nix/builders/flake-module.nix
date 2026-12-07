@@ -43,6 +43,8 @@
 #                       harness red (a red only on wake-parity's timing
 #                       parts does not count), and an unmutated control,
 #                       built three times among them, that must be green.
+#                       A mutant stops at its first red that counts
+#                       (MUTANT-SPEED); the controls run everything.
 #                       Each mutant and control is its own derivation, so
 #                       the box runs them side by side;
 #                       this check requires them all and prints every

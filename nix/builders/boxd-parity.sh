@@ -43,7 +43,12 @@ here=nix/builders
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 failed=0
 ok() { echo "ok: $1"; }
-bad() { echo "FAIL: $1"; failed=1; }
+# STOP_AT_FAIL=1 (mutants.sh, MUTANT-SPEED): stop at the first FAIL, since
+# one red is all a mutant needs. The control never sets it.
+bad() {
+  echo "FAIL: $1"; failed=1
+  [ -z "${STOP_AT_FAIL:-}" ] || { echo "stopped at the first FAIL (STOP_AT_FAIL)"; exit 1; }
+}
 
 # --- A
 DESKBOX_SPEC_TRANSCRIPT=$T/bash.t bash nix/deskbox/deskbox-spec.sh nix/deskbox/deskbox.sh >"$T/a-bash.log" 2>&1; ra=$?
