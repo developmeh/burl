@@ -351,7 +351,13 @@ describe Burl::Import do
       end
     end
 
-    it "queues a second conflict on the same block under the second import" do
+    # MR-HOLD (note 1065) inverted this on purpose: a second drain of the
+    # same copy while its first proposal is open supersedes that proposal
+    # rather than queueing beside it. The block's one waiting row is the
+    # second drain's, with the second trip's text; the first proposal is
+    # marked superseded. Two copies still queue side by side
+    # (mr_hold_spec's overlap example).
+    it "supersedes the first drain's open proposal with a second drain of the same copy" do
       with_fork do |home, copy_path, _|
         sid = block_sid(home, "Alpha", 1)
         Burl::Blocks.new(home.db).set_text(sid, "TWO at home")
@@ -368,14 +374,13 @@ describe Burl::Import do
         second.conflict_count.should eq(1)
         second.import_id.should_not eq(first.import_id)
 
-        # Two queued conflicts on one block, distinguishable by
-        # provenance — the reason the queue is keyed (import, block)
-        # and never unique on the block alone.
         owners = [] of String
         home.db.query("SELECT import_id FROM merge_conflicts WHERE block_stable_id = :sid ORDER BY created_at", sid) do |rs|
           rs.each { owners << rs.read(String) }
         end
-        owners.should eq([first.import_id.not_nil!, second.import_id.not_nil!])
+        owners.should eq([second.import_id.not_nil!])
+        Burl::Drains.state_of(home.db, first.import_id.not_nil!).should eq("superseded")
+        Burl::Conflicts.pending(home).map(&.theirs_text).should eq(["two, second trip"])
         note_titled(home, "Alpha").body.should eq("one\nTWO at home\nthree")
         expect_coherent(home)
       end

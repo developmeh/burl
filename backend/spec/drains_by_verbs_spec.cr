@@ -110,7 +110,27 @@ private def drv_baseline(key : String, home : Burl::Database,
   end
   want.should_not be_empty
   got.keys.sort.should eq(want.keys.sort)
+  drv_print_rows(key, all, want.keys.reject { |table| got[table] == want[table] })
   want.each { |table, digest| {key, table, got[table]}.should eq({key, table, digest}) }
+end
+
+# On a miss, every row as the digest read it, each id as its label: a
+# digest says only that something moved, and the labels move together, so
+# what moved is read by diffing these against a passing run's.
+private def drv_print_rows(key : String, all : Array(DrainCanon::Row), moved : Array(String)) : Nil
+  return if moved.empty?
+  labels = DrainCanon.refine(all)
+  STDERR.puts "drv_baseline #{key}: #{moved.sort.join(", ")} moved; the rows it read:"
+  all.map { |r| DrainCanon.write(r, labels) }.sort!.each { |text| STDERR.puts "  #{key} #{text}" }
+end
+
+# Alpha and Beta are minted a millisecond apart, so Alpha's stable id
+# (a UUID v7) sorts first. Minted in one millisecond, their order was
+# the random tail's: a drain rewrites its notes' lines in stable-id
+# order, so Beta's line took rowid 1, and every digest moved: 12 of 1,200
+# local runs (MR-HOLD, 2026-12-07).
+private def drv_tick : Nil
+  sleep 2.milliseconds
 end
 
 private def drv_home(&)
@@ -118,6 +138,7 @@ private def drv_home(&)
     with_test_db do |home|
       notes = Burl::Notes.new(home.db)
       notes.create(nil, "Alpha", body: "one\ntwo\nthree")
+      drv_tick
       notes.create(nil, "Beta", body: "untouched")
       home.save
       yield home

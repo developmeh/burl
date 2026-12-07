@@ -9,6 +9,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* (*create*|*open*) _PATH_++
 *burl-backend* (*report*|*merge*) _PATH_ _COPY_++
 *burl-backend* *conflicts* _PATH_++
+*burl-backend* *proposals* _PATH_++
 *burl-backend* *resolve* _PATH_ _ID_ (*mine*|*theirs*)++
 *burl-backend* *guidance* _PATH_ _NOTE_ (*show*|*accept*|*unaccept*|*stop*|*unstop*|*enable*|*disable*)++
 *burl-backend* *trust* _PATH_ (*list*|*add* _KEYFILE_|*-* [--verified] [--name=_NAME_]|*remove* _NAME_)++
@@ -91,11 +92,21 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	Apply the merge *report* described. A block both sides changed in
 	a way that cannot compose is queued rather than blocking the
 	merge; see *conflicts* and *resolve*. Exits *CONFLICTS* (2) when
-	anything was queued, even though the merge itself succeeded.
+	anything was queued, even though the merge itself succeeded. It also
+	prints *accepted* _N_*, waiting* _M_ *(proposal* _ID_*)*: the notes the
+	copy changed on arrival, the conflicts that wait, and the proposal
+	they wait in (see *proposals*).
 
 *conflicts* _PATH_
 	List the reintegration conflicts a past *merge* left queued: base,
 	mine and theirs for each, as three full texts.
+
+*proposals* _PATH_
+	List the open proposals: each *merge* or received copy whose changes
+	still wait for an answer, oldest first. One line each: its id, the
+	copy it came from (*-* for a copy home did not publish), how many of
+	its conflicts wait, and the other open proposals waiting on one of the
+	same lines. *conflicts* lists the conflicts themselves.
 
 *resolve* _PATH_ _ID_ (*mine*|*theirs*)
 	Answer one queued conflict. *mine* keeps the block as it is and discards the

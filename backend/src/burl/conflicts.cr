@@ -187,6 +187,21 @@ module Burl
     # one the engine authored. It only applies to a block conflict: a
     # note-scalar row (differing title/icon/format/parent) has no single
     # span of text to have edited, and `#resolve!` refuses it.
+    #
+    # MR-HOLD (note 1065) adds two kinds. An `order` row asks whose order
+    # a note's lines take when both sides reordered them differently
+    # (I3): its three hashes are the note's objects, and its block id is
+    # `ORDER_PREFIX` and the note's stable id, so it never shares
+    # `merge_conflicts_one_per_cell`'s key with the note's field row. No
+    # drain queues one yet: I3 waits for MR-PANE's card (note 1065), so a
+    # drain still keeps home's order and reports the copy's as declined.
+    # This reads and answers one, so the pane has it ready. An
+    # `archived_edit` row is a line the copy edited in a note archived, or
+    # in Deleted, at home (#538): an ordinary line row, held.
+    ORDER_KIND         = "order"
+    ORDER_PREFIX       = "order:"
+    ARCHIVED_EDIT_KIND = "archived_edit"
+
     enum Resolution
       Mine
       Theirs
@@ -342,7 +357,10 @@ module Burl
       # A card both copies moved to different lanes (plan 1009,
       # BOARD-MOVE-MERGE): the three lanes, by name and heading. The three
       # texts above are the card's own line, equal on every side.
-      lane : LaneSides? = nil do
+      lane : LaneSides? = nil,
+      # MR-HOLD: `order` or `archived_edit` (note 1065), `attachment`, or nil
+      # for a line, cell or field row.
+      kind : String? = nil do
       def scalar? : Bool
         scalar
       end
@@ -351,6 +369,11 @@ module Burl
       # hashes are note objects, and taking theirs moves bytes.
       def attachment? : Bool
         !attachment.nil?
+      end
+
+      # An `order` row (MR-HOLD): whose order a note's lines take.
+      def order? : Bool
+        kind == ORDER_KIND
       end
 
       def view? : Bool
@@ -396,11 +419,11 @@ module Burl
     # `mine_hash`'s object, which is what this line always returned and
     # is still the only description of mine those two rows have.
     def self.pending(db : Database) : Array(Pending)
-      rows = [] of Tuple(Int64, String, String, String?, String, String?, String?, String, String?, String, String?, String, String?, Int32?)
+      rows = [] of Tuple(Int64, String, String, String?, String, String?, String?, String, String?, String, String?, String, String?, Int32?, String?)
       db.db.query(<<-SQL) do |rs|
         SELECT c.id, c.import_id, c.note_stable_id, n.title, c.block_stable_id,
                c.base_hash, c.mine_hash, c.theirs_hash,
-               COALESCE(b.text, g.text), c.created_at, n.format, c.block_set, c.attachment, c.cell
+               COALESCE(b.text, g.text), c.created_at, n.format, c.block_set, c.attachment, c.cell, c.kind
         FROM merge_conflicts c
         LEFT JOIN notes n ON n.stable_id = c.note_stable_id
         LEFT JOIN blocks b ON b.stable_id = c.block_stable_id AND c.block_set = 'body'
@@ -413,13 +436,16 @@ module Burl
                    rs.read(String), Merkle.hex?(rs.read(Bytes?)), Merkle.hex?(rs.read(Bytes?)),
                    Merkle.hex(rs.read(Bytes)),
                    rs.read(String?), rs.read(String), rs.read(String?), rs.read(String), rs.read(String?),
-                   rs.read(Int64?).try(&.to_i32)}
+                   rs.read(Int64?).try(&.to_i32), rs.read(String?)}
         end
       end
 
       tables = {} of String => Hash(String, TableCells::Row)
       drains = {} of {String, String} => Hash(String, TableCells::Row)?
-      rows.map do |(id, import_id, note_sid, title, block_sid, base_h, mine_h, theirs_h, live_text, created, format, set, attachment, cell)|
+      rows.map do |(id, import_id, note_sid, title, block_sid, base_h, mine_h, theirs_h, live_text, created, format, set, attachment, cell, kind)|
+        if kind == ORDER_KIND
+          next order_pending(db, id, import_id, note_sid, title, block_sid, base_h, mine_h, theirs_h, created)
+        end
         if attachment
           next attachment_pending(db, id, import_id, note_sid, title, block_sid,
             base_h, mine_h, theirs_h, created, set, attachment)
@@ -457,7 +483,7 @@ module Burl
           block_pending(db, tables, drains, id, import_id, note_sid, title, block_sid, view, base_h, mine_h, theirs_h,
             live_text, created, set, cell)
         end
-      end
+      end.map_with_index { |pending, i| pending.kind ? pending : pending.copy_with(kind: rows[i][14]) }
     end
 
     # A body or guidance line's row: its three texts, or, for a table
@@ -687,6 +713,10 @@ module Burl
             raise Error.new("Edited does not apply to attachment conflict #{id} -- it is a " \
                             "file, not text; resolve with Mine or Theirs instead")
           end
+          if row.order?
+            raise Error.new("Edited does not apply to order conflict #{id} -- it asks whose order " \
+                            "the note's lines take, not for a text; resolve with Mine or Theirs instead")
+          end
           if row.scalar?
             raise Error.new("Edited does not apply to note-scalar conflict #{id} — " \
                             "it differs by field (title/icon/format/parent), not by a " \
@@ -792,6 +822,8 @@ module Burl
         else
           drop_parked!(db, conn, parked_file(db, conn, row))
         end
+      elsif row.order?
+        apply_order!(db, conn, row) if resolution.theirs?
       elsif row.held_side
         apply_held!(conn, row, resolution, edited_text)
       elsif resolution.theirs?
@@ -985,6 +1017,10 @@ module Burl
         db.merkle.unpin!("import:#{import_id}:base")
         db.merkle.unpin!("import:#{import_id}:theirs")
       end
+      # MR-HOLD: the last answer closes the proposal. The consumed record
+      # (`consumed_root`, `import:<id>:consumed`) moved when the copy
+      # arrived and is not touched here (note 1065, design point A).
+      Drains.close!(conn, import_id)
     end
 
     # Which scalar fields this row is actually asking about.
