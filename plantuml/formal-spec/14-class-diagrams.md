@@ -38,7 +38,9 @@ Since C9 (measured 2026-12-06 by burl-smalls on `91382f735`, the C8a
 commit): circles, diamonds, lollipops, association classes and links between
 members (G10, S27-S30). Since C8b (measured 2026-12-06 by burl-smalls on
 `50efaa95c`, the C9 commit): `hide`, `show`, `remove`, `restore` and the
-direction (G11, S31-S33). Everything else a class diagram may hold is refused
+direction (G11, S31-S33). Since C8c (measured 2026-12-07 by burl-smalls on
+`803af994a`): a declaration's own colours and a `<style>`'s stereotype and
+package width (S34, S35). Everything else a class diagram may hold is refused
 by name; plan 2216 slices it.
 
 ## Grammar
@@ -650,6 +652,29 @@ page `remove` leaves with one class is still laid out by dot.
 **S33. Direction** (c8b-w49, c8b-w84, c8b-w70). `left to right direction`
 writes `rankdir=LR;` to dot, after `searchsize`, as the description subset
 does (12 T15); the last direction line wins.
+
+**S34. A declaration's own colours** (c8c-w66, c8c-w67; `ColorParser @
+a00eddaf`). After a class's name, before its `{`: `#back`, then `;`-separated
+`back:c`, `line:c`, `text:c`, `line.bold`, `line.dashed`, `line.dotted` and
+`line.STYLE:c`, or `#back ##[STYLE]line`. The box is filled with `back`; its
+border and its plain separators are stroked with `line`, 2 wide for `bold`, 1
+dashed 7,7 for `dashed`, 1 dashed 1,3 for `dotted`, and its own 0.5
+otherwise; the name is drawn in `text`. A gradient (`a-b`, `a|b`, `a/b`,
+`a\b`; c8c-w55, c8c-w68) and any other part (`header:`) are refused by name.
+
+**S35. `<style>`** (c8c-style-stereotype-color,
+c8c-style-class-stereotype-size, c8c-package-maximum-width). Read by the
+shared `PlantUML::StyleSheet` as the sequence page reads its own: each
+element's query (`root element classDiagram` and `class`, `arrow`, `note`,
+`package`, each with every stereotype on the page; and `root document
+classDiagram` with the page's title, header, footer, caption and legend),
+every property it does not draw refused by name. Drawn: a class stereotype's
+`FontColor` and `FontSize` (`... class stereotype`, the stereotype's own rule
+first), and a package's `MaximumWidth`, which cuts its title as `wrapWidth`
+does (S26). A stereotype colour or size, or a package wrap, set by both a
+style and a skinparam is refused by name, their precedence unmeasured. A
+root theme (c8c-dark-theme-stereotype, c8c-generic-dark-theme) and a page
+style (c8c-A0005) are refused by name.
 
 ## Where burl differs
 

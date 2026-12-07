@@ -1,0 +1,14 @@
+@startuml
+<style>
+root {
+  BackGroundColor black
+  FontColor white
+  LineColor white
+}
+</style>
+class HelloService <<Service>> {
+  +getHelloMessage(): String
+}
+class HelloController <<RestController>>
+HelloController --> HelloService : uses
+@enduml
