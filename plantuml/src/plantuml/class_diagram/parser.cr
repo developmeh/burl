@@ -328,7 +328,7 @@ module PlantUML::ClassDiagram
       when m = OTHER_DECLARE.match(text)
         kw = m[1].downcase.gsub(/#{ClassDiagram::WS}+/, " ")
         # A keyword `DECLARE` reads, written with what it does not: named as that.
-        kw = "#{kw =~ /\A[aeiou]/ ? "an" : "a"} #{kw} declaration with a colour, a URL, a dotted name or nested generics" if kw =~ /\A(?:#{KINDS})\z/
+        kw = "#{kw =~ /\A[aeiou]/ ? "an" : "a"} #{kw} declaration with a color, a URL, a dotted name or nested generics" if kw =~ /\A(?:#{KINDS})\z/
         gap(number, raw, kw)
       when text =~ /\A<style>/i
         # The block is read by the shared reader, which takes its lines up to `</style>`
@@ -437,7 +437,7 @@ module PlantUML::ClassDiagram
         letter = sm[1][0]
         return gap(number, raw, "a spot letter #{letter}") unless SPOTS.has_key?(letter)
         if c = sm[2]?
-          colour = Render::Colour.parse?(c) || return gap(number, raw, "a spot colour #{c}")
+          colour = Render::Colour.parse?(c) || return gap(number, raw, "a spot color #{c}")
         end
         s = sm[3]?.try(&.strip.presence) ? "<<#{sm[3]}>>" : ""
       elsif s =~ /\A<<\s*\(/

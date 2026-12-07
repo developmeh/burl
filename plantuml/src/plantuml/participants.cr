@@ -269,7 +269,7 @@ module PlantUML
       bad = colours.compact.find { |c| !valid_color?(c) }
       return false unless bad
       unsupported(number, raw, bad, Unsupported::Reason::OutOfScope,
-        "no such colour; the reference implementation rejects the line")
+        "no such color; the reference implementation rejects the line")
       true
     end
 
@@ -319,7 +319,7 @@ module PlantUML
         unsupported(number, raw, word, Unsupported::Reason::OutOfScope,
           "not a declaration the reference implementation accepts: an " \
           "unquoted id is letters, digits, `_`, `.` and `@`, and the " \
-          "tail is `<<stereotype>>`, `order N`, `[[url]]`, `#colour`, " \
+          "tail is `<<stereotype>>`, `order N`, `[[url]]`, `#color`, " \
           "in that order")
       end
     end
@@ -331,7 +331,7 @@ module PlantUML
 
       if color && !valid_color?(color)
         unsupported(number, raw, color, Unsupported::Reason::OutOfScope,
-          "no such colour; the reference implementation rejects the line")
+          "no such color; the reference implementation rejects the line")
         return
       end
 
@@ -462,7 +462,7 @@ module PlantUML
       color = m["color"]?
       if color && !valid_color?(color)
         unsupported(number, raw, color, Unsupported::Reason::OutOfScope,
-          "no such colour; the reference implementation rejects the line")
+          "no such color; the reference implementation rejects the line")
         return true
       end
       # An unquoted label is `CommandBoxStart`'s NAME2, `[^#]+`, as read:

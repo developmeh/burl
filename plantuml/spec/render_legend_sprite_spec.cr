@@ -28,9 +28,9 @@ describe "a C4 sprite in a legend table's cell" do
   {
     "|<$person,scale=.5> |"                  => "a C4 sprite taller than its legend table row",
     "|<$person> |"                           => "a C4 sprite taller than its legend table row",
-    "|<$person,scale=.25,color=red> |"       => "a C4 sprite with a colour, or a scale other than ,scale=N, in a legend",
-    "|<$person{scale=.25}> |"                => "a C4 sprite with a colour, or a scale other than ,scale=N, in a legend",
-    "|<$person,scale=0> |"                   => "a C4 sprite with a colour, or a scale other than ,scale=N, in a legend",
+    "|<$person,scale=.25,color=red> |"       => "a C4 sprite with a color, or a scale other than ,scale=N, in a legend",
+    "|<$person{scale=.25}> |"                => "a C4 sprite with a color, or a scale other than ,scale=N, in a legend",
+    "|<$person,scale=0> |"                   => "a C4 sprite with a color, or a scale other than ,scale=N, in a legend",
     "|**<$person,scale=.25>** |"             => "a C4 sprite inside bold, italic, underline or <size> in a legend",
     "|<size:20><$person,scale=.25></size> |" => "a C4 sprite inside bold, italic, underline or <size> in a legend",
   }.each do |cell, name|
@@ -40,7 +40,7 @@ describe "a C4 sprite in a legend table's cell" do
   end
 
   it "keeps a participant's name to a bare sprite alone on its line" do
-    expect_raises(PlantUML::Render::Refused, "a C4 sprite with a colour or a scale in a participant name") do
+    expect_raises(PlantUML::Render::Refused, "a C4 sprite with a color or a scale in a participant name") do
       C4SpriteSpec.svg("@startuml\nsprite $person #c4#c4_context:person\nparticipant \"<$person,scale=.25>\" as a\na -> a : m\n@enduml\n")
     end
   end

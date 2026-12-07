@@ -623,8 +623,8 @@ module PlantUML::Render
       v = note.color || return nil
       ln = note.line_number
       raise Refused.new("a note's gradient #{v}", ln) if v.lchop('#').matches?(/[-|\/\\]/)
-      raise Refused.new("a note's colour with alpha #{v}", ln) if v.lchop('#').matches?(/\A[0-9A-Fa-f]{8}\z/)
-      Colour.parse(v, "a note's colour", ln)
+      raise Refused.new("a note's color with alpha #{v}", ln) if v.lchop('#').matches?(/\A[0-9A-Fa-f]{8}\z/)
+      Colour.parse(v, "a note's color", ln)
     end
 
     # What this slice does not draw of a note yet, by name.

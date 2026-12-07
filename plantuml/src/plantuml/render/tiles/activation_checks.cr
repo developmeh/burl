@@ -246,7 +246,7 @@ module PlantUML::Render
     private def self.colour_check(ctx : Context) : Nil
       ctx.activation.events.each do |e|
         next unless (c = e.color) && Colour.parse?(c).nil?
-        raise Refused.new("a coloured activation #{c}", ctx.diagram.elements[e.raised].line_number)
+        raise Refused.new("a colored activation #{c}", ctx.diagram.elements[e.raised].line_number)
       end
     end
   end

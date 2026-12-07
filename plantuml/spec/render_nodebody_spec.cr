@@ -44,8 +44,8 @@ end
 describe "node bodies and files, refused where unmeasured (12 S45)" do
   {
     {"node N {\n}\ncomponent A\ncomponent B\nA --> B", "a node body with no member"},
-    {"file f <<s>>\ncomponent A\nA --> f", "a file with a stereotype, a colour or a body"},
-    {"file f #red\ncomponent A\nA --> f", "a file with a stereotype, a colour or a body"},
+    {"file f <<s>>\ncomponent A\nA --> f", "a file with a stereotype, a color or a body"},
+    {"file f #red\ncomponent A\nA --> f", "a file with a stereotype, a color or a body"},
     {"skinparam componentStyle rectangle\nnode N {\n[x]\n}\n[c]\nc --> x", "a node body under componentStyle rectangle"},
     {"skinparam component {\nBackgroundColor gold\n}\nnode N {\n[x]\n}\n[c]\nc --> x", "a composite component under skinparam component"},
   }.each do |(body, name)|

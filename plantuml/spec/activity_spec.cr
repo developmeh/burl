@@ -106,7 +106,7 @@ describe "what an activity diagram refuses by name (15 S9)" do
     ":a; <<##red>>"                                                           => "burl does not draw this yet: a stereotype on an action in an activity diagram",
     ":a; <<#red>> <<input>>"                                                  => "burl does not draw this yet: an action ending in an SDL mark in an activity diagram",
     "title T\n:a;"                                                            => "burl does not draw this yet: title in an activity diagram",
-    "#red :a;"                                                                => "burl does not draw this yet: a colour before an instruction in an activity diagram",
+    "#red :a;"                                                                => "burl does not draw this yet: a color before an instruction in an activity diagram",
     "!pragma useVerticalIf on\nif (a) then\n:b;\nelseif (c) then\n:d;\nendif" => "burl does not draw this yet: !pragma useVerticalIf in an activity diagram",
     "stop\n:a;"                                                               => "not laid out yet: an action after a stop or an end in an activity diagram (line 3)",
     ":a;\n}"                                                                  => "burl does not draw this yet: a } with no partition in an activity diagram",

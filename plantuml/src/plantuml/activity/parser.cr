@@ -214,7 +214,7 @@ module PlantUML::Activity
       elsif text.starts_with?('-') || text.starts_with?('(')
         gap(number, raw, "an arrow or a connector")
       elsif text.starts_with?('#')
-        gap(number, raw, "a colour before an instruction")
+        gap(number, raw, "a color before an instruction")
       elsif word.downcase == "floating"
         gap(number, raw, "note")
       else

@@ -84,10 +84,10 @@ module PlantUML::ClassDiagram
       end
       fill = nil
       if c = m["colour"]?
-        fill = Render::Colour.parse?(c) || return !!gap(number, raw, "a package colour #{c}")
+        fill = Render::Colour.parse?(c) || return !!gap(number, raw, "a package color #{c}")
       end
       if m["kw"].downcase == "namespace" && (m["vis"]? || m["stereo"]? || m["colour"]?)
-        return !!gap(number, raw, "a namespace with a mark, a stereotype or a colour")
+        return !!gap(number, raw, "a namespace with a mark, a stereotype or a color")
       end
       words = quoted && label ? [code] : split(code)
       key = path(words, @group_stack.last?, number, deferred: true)

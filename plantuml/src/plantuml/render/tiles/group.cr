@@ -562,7 +562,7 @@ module PlantUML::Render
       ln = g.line_number
       raise Refused.new("a par2 group", ln) if g.kind.par2?
       raise Refused.new("a partition", ln) if g.kind.partition?
-      raise Refused.new("a group's colour", ln) if g.color || g.body_color
+      raise Refused.new("a group's color", ln) if g.color || g.body_color
       # `group [bar]` draws a tab 2 tall whose cut runs above it.
       raise Refused.new("a group with only a second label", ln) if g.kind.group? && g.secondary_label && !g.label
       # The tab draws the whitespace before a `[` beside a run
@@ -633,7 +633,7 @@ module PlantUML::Render
 
   Tiles.register(GroupElse) do |el, index, _|
     e = el.as(GroupElse)
-    raise Refused.new("an else's colour", e.line_number) if e.color
+    raise Refused.new("an else's color", e.line_number) if e.color
     raise Refused.new("an OpenIconic icon in an else label", e.line_number) if e.label.try { |l| OpenIconic.in?(l) }
     raise Refused.new("creole or an escape in an else label", e.line_number) if e.label.try { |l| DiagramChecks.plain_or_run_creole?(l) }
     raise Refused.new("creole strike-through in an else label", e.line_number) if e.label.try { |l| DiagramChecks.creole_marks?(MonoLine.unwrapped(l), DiagramChecks::LineMarks::None) }

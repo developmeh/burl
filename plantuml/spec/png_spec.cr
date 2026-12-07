@@ -245,7 +245,7 @@ describe "PNG from the display list (slices 10a and 10b)" do
     rect = ->(fill : String) { PlantUML::Render::DL::Rect.new(1.0, 1.0, 5.0, 5.0, PlantUML::Render::DL::Paint.new(fill: fill)) }
     page = ->(fill : String) { PlantUML::Render::DL::Document.new(10, 10, [rect.call(fill)] of PlantUML::Render::DL::Prim) }
     ["#GGGGGG", "#FFFFFFFF", %(#FF0000"/><rect)].each do |bad|
-      expect_raises(PlantUML::Render::Refused, "a colour") { rect.call(bad) }
+      expect_raises(PlantUML::Render::Refused, "a color") { rect.call(bad) }
     end
     {"#E2E2F0" => {0xE2_u8, 0xE2_u8, 0xF0_u8}, "#e2e2f0" => {0xE2_u8, 0xE2_u8, 0xF0_u8},
      "#ABC" => {0xAA_u8, 0xBB_u8, 0xCC_u8}, "red" => {0xFF_u8, 0_u8, 0_u8}}.each do |good, rgb|

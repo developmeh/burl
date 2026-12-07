@@ -84,7 +84,7 @@ describe "a link in a message label" do
     {"autonumber\nA -> B : [[https://a.org %autonumber%]]", "%autonumber% in a link in a label", 3},
     {"autonumber\nA -> B : [[https://a.org{%autonumber%} x]]", "%autonumber% in a link in a label", 3},
     {"autonumber\nA -> B : [[https://a.org/%autonumber%]]", "%autonumber% in a link in a label", 3},
-    {"A -> B : [[https://a.org x]]\nskinparam hyperlinkColor red", "skinparam hyperlinkColor written after the link it would colour (1.2026.8 applies it only from its line onward)", 3},
+    {"A -> B : [[https://a.org x]]\nskinparam hyperlinkColor red", "skinparam hyperlinkColor written after the link it would color (1.2026.8 applies it only from its line onward)", 3},
     {"A -> B : [[https://a.org x]]\nskinparam hyperlinkUnderline false", "skinparam hyperlinkUnderline written after the link it would draw (1.2026.8 applies it only from its line onward)", 3},
     # What 1.2026.8 rewrites in a link (burl-support-2's and -3's break
     # passes): a `<<` paired with a `>>` across the line, through a link's

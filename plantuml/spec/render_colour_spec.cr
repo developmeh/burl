@@ -369,11 +369,11 @@ describe "a colour that would break out of its attribute" do
   attack = %(#FF0000"/><rect x="0" y="0" width="9" height="9)
 
   it "is refused by the display list, wherever a colour goes, naming it" do
-    expect_raises(PlantUML::Render::Refused, "a colour") { PlantUML::Render::DL::Colour.new(attack) }
-    expect_raises(PlantUML::Render::Refused, "a colour") { PlantUML::Render::DL::Paint.new(fill: attack) }
-    expect_raises(PlantUML::Render::Refused, "a colour") { PlantUML::Render::DL::Stroke.new(attack, 1.0) }
-    expect_raises(PlantUML::Render::Refused, "a colour") { PlantUML::Render::DL::Text.new("t", 0.0, 0.0, 13.0, nil, fill: attack) }
-    expect_raises(PlantUML::Render::Refused, "a colour") { PlantUML::Render::DL::Document.new(10, 10, [] of PlantUML::Render::DL::Prim, background: attack) }
+    expect_raises(PlantUML::Render::Refused, "a color") { PlantUML::Render::DL::Colour.new(attack) }
+    expect_raises(PlantUML::Render::Refused, "a color") { PlantUML::Render::DL::Paint.new(fill: attack) }
+    expect_raises(PlantUML::Render::Refused, "a color") { PlantUML::Render::DL::Stroke.new(attack, 1.0) }
+    expect_raises(PlantUML::Render::Refused, "a color") { PlantUML::Render::DL::Text.new("t", 0.0, 0.0, 13.0, nil, fill: attack) }
+    expect_raises(PlantUML::Render::Refused, "a color") { PlantUML::Render::DL::Document.new(10, 10, [] of PlantUML::Render::DL::Prim, background: attack) }
   end
 
   it "is refused by name from a skinparam, before anything is laid out" do
@@ -591,8 +591,8 @@ describe "coloured activations" do
   # as the oracle does. `automatic` parses (it is an HColorSet name) and
   # crashes the oracle, so the layout refuses it.
   it "refuses an activation colour the oracle does not draw as one, naming it" do
-    {"A -> B ++ #automatic : x\nB -> A : y"          => "a coloured activation #automatic",
-     "A -> B : x\nactivate B #automatic\nB -> A : y" => "a coloured activation #automatic"}.each do |body, reason|
+    {"A -> B ++ #automatic : x\nB -> A : y"          => "a colored activation #automatic",
+     "A -> B : x\nactivate B #automatic\nB -> A : y" => "a colored activation #automatic"}.each do |body, reason|
       expect_raises(PlantUML::Render::Refused, reason) { ColourSpec.shard(body) }
     end
     {"A -> B ++ #red-blue : x\nB -> A : y", "A -> B : x\nactivate B #red-blue\nB -> A : y"}.each do |body|

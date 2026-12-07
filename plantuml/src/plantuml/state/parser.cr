@@ -612,7 +612,7 @@ module PlantUML::State
     private def state_line(text, raw, number)
       construct = case text
                   when /<<([^<>]*)>>/                 then "a stereotype <<#{$1}>> on a state"
-                  when /#{WS}#/                       then "a colour or a line style on a state"
+                  when /#{WS}#/                       then "a color or a line style on a state"
                   when /\{\s*\z/                      then "a composite state written #{text.rstrip}"
                   when /:/                            then "a state's description (state X : text)"
                   when /[\p{L}\p{N}_]\.[\p{L}\p{N}_]/ then "a state name with a dot"

@@ -41,11 +41,11 @@ module PlantUML::State
       # pass on 23d87f08: `#line:red {`, `#text:red;line:blue {`); on a
       # plain state it draws.
       if composite && (s = spec) && s.matches?(/\A#[A-Za-z]+:/)
-        gap(number, raw, "a composite's colour that begins with #{s.split(':').first.lchop('#')}: (1.2026.10: No such color)")
+        gap(number, raw, "a composite's color that begins with #{s.split(':').first.lchop('#')}: (1.2026.10: No such color)")
         return false
       end
       unless kind.state?
-        gap(number, raw, "a colour or a line style on a pseudo-state")
+        gap(number, raw, "a color or a line style on a pseudo-state")
         return false
       end
       case st = style_of(spec, dash, line)
@@ -72,13 +72,13 @@ module PlantUML::State
           key, colon, value = tok.partition(':')
           if colon.empty?
             next if tok.includes?('.')
-            st = back_of(st, tok) || return "a state's colour #{tok}"
+            st = back_of(st, tok) || return "a state's color #{tok}"
           else
             case key
-            when "back" then st = back_of(st, value) || return "a state's colour #{value}"
-            when "line" then st = st.copy_with(line: plain(value) || return "a state's line colour #{value}")
-            when "text" then st = st.copy_with(text: plain(value) || return "a state's text colour #{value}")
-            else             return "#{key}: in a state's colour"
+            when "back" then st = back_of(st, value) || return "a state's color #{value}"
+            when "line" then st = st.copy_with(line: plain(value) || return "a state's line color #{value}")
+            when "text" then st = st.copy_with(text: plain(value) || return "a state's text color #{value}")
+            else             return "#{key}: in a state's color"
             end
           end
         end
@@ -86,7 +86,7 @@ module PlantUML::State
         st = st.copy_with(dash: dash[1]) if dash
       end
       if c = legacy_line
-        st = st.copy_with(line: plain(c) || return "a state's line colour #{c}")
+        st = st.copy_with(line: plain(c) || return "a state's line color #{c}")
       end
       st = st.copy_with(dash: legacy_dash.downcase == "dashed" ? :dashed : legacy_dash.downcase == "dotted" ? :dotted : :bold) if legacy_dash
       st

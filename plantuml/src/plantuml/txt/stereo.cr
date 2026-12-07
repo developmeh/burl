@@ -25,7 +25,7 @@ module PlantUML
           raise NotDrawn.new("a sprite in a stereotype") if STEREO_SPRITE.matches?(name)
           if s = STEREO_SPOT.match(name)
             if (colour = s[2]?) && !colour.starts_with?('#') && !Parser::COLOR_NAMES.includes?(colour.downcase)
-              raise NotDrawn.new("a stereotype spot colour #{colour}")
+              raise NotDrawn.new("a stereotype spot color #{colour}")
             end
             rest = s[3]?
             # `StringUtils.isNotEmpty`: anything but spaces and tabs.

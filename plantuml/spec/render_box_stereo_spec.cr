@@ -74,7 +74,7 @@ describe "a box's stereotype and colour" do
     # An inline colour 1.2026.8 draws as a gradient, or with an alpha
     # (unmeasured), as a note's are.
     {"box \"Box\" #red-blue\nparticipant A\nend box\nA -> B : m", "a box's gradient #red-blue", 2},
-    {"box \"Box\" #FF000080\nparticipant A\nend box\nA -> B : m", "a box's colour with alpha #FF000080", 2},
+    {"box \"Box\" #FF000080\nparticipant A\nend box\nA -> B : m", "a box's color with alpha #FF000080", 2},
     # An unquoted title takes `<<st>>` as text, which 1.2026.8 draws as
     # `Title «st»` and applies no stereotype: the `«»` conversion, refused
     # as the title's markup.

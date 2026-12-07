@@ -177,7 +177,7 @@ module PlantUML::Preproc
             when 6, 8
               h.matches?(/\A[0-9a-fA-F]+\z/) ? {h[0, 2].to_i(16), h[2, 2].to_i(16), h[4, 2].to_i(16)} : nil
             end
-      r, g, b = rgb || raise Error.new(s.matches?(/[-\/]/) ? "%is_dark of a gradient (#{s})" : "%is_dark of a value that is no colour (#{s})")
+      r, g, b = rgb || raise Error.new(s.matches?(/[-\/]/) ? "%is_dark of a gradient (#{s})" : "%is_dark of a value that is no color (#{s})")
       (r * 299 + g * 587 + b * 114) // 1000 < 128
     end
   end

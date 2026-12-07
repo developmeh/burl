@@ -47,8 +47,8 @@ module PlantUML::Render
       v = box.color || return nil
       ln = box.line_number
       raise Refused.new("a box's gradient #{v}", ln) if v.lchop('#').matches?(/[-|\/\\]/)
-      raise Refused.new("a box's colour with alpha #{v}", ln) if v.lchop('#').matches?(/\A[0-9A-Fa-f]{8}\z/)
-      Colour.parse(v, "a box's colour", ln)
+      raise Refused.new("a box's color with alpha #{v}", ln) if v.lchop('#').matches?(/\A[0-9A-Fa-f]{8}\z/)
+      Colour.parse(v, "a box's color", ln)
     end
   end
 end

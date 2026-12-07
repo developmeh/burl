@@ -157,9 +157,9 @@ describe "an OpenIconic icon (formal-spec 11 S13, T13)" do
    "group <&star> g\nA -> B : m\nend"                   => "an OpenIconic icon in a group label",
    "alt a\nA -> B : m\nelse <&star> e\nA -> B : n\nend" => "an OpenIconic icon in an else label",
    "A -> B : m\n== <&star> d =="                        => "an OpenIconic icon in a divider",
-   "A -> B : <&star{scale=2}> icon"                     => "an OpenIconic icon with a colour or a scale in a label",
-   "A -> B : <#green&star> icon"                        => "an OpenIconic icon with a colour or a scale in a label",
-   "note over A : <&star,color=blue> icon"              => "an OpenIconic icon with a colour or a scale in a note",
+   "A -> B : <&star{scale=2}> icon"                     => "an OpenIconic icon with a color or a scale in a label",
+   "A -> B : <#green&star> icon"                        => "an OpenIconic icon with a color or a scale in a label",
+   "note over A : <&star,color=blue> icon"              => "an OpenIconic icon with a color or a scale in a note",
    "autonumber\nA -> B : <&star>"                       => "an OpenIconic icon alone on a line of a numbered label"}.each do |body, construct|
     it "refuses #{construct}" do
       expect_raises(PlantUML::Render::Refused, construct) { IconSpec.svg("@startuml\n#{body}\n@enduml\n") }

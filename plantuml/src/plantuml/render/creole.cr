@@ -249,7 +249,7 @@ module PlantUML::Render
       acc.reject! do |p|
         next false unless name = p.icon
         raise Refused.new("an OpenIconic icon in a #{place}", at) unless icons
-        raise Refused.new("an OpenIconic icon with a colour or a scale in a #{place}", at) unless p.text == "<&#{name}>"
+        raise Refused.new("an OpenIconic icon with a color or a scale in a #{place}", at) unless p.text == "<&#{name}>"
         !OpenIconic.known?(name)
       end
       acc = read_sprites(acc, size, place, at, sprites, scaled)
@@ -265,7 +265,7 @@ module PlantUML::Render
       if styled && line.each_char.any?(&.mark?)
         raise Refused.new("a combining mark in a #{place} with creole", at)
       end
-      acc.map! { |p| p.colour.try { |c| p.copy_with(colour: Colour.parse(c, "a creole colour", at)) } || p }
+      acc.map! { |p| p.colour.try { |c| p.copy_with(colour: Colour.parse(c, "a creole color", at)) } || p }
       acc.each { |p| check_run(p, place, at, literal_tildes, stars, plain_chars, escape) }
       acc
     end
@@ -348,7 +348,7 @@ module PlantUML::Render
       kept = acc.reject do |piece|
         next false unless name = piece.sprite
         raise Refused.new("a C4 sprite in a #{place}", at) unless sprites
-        raise Refused.new("a C4 sprite with a colour or a scale in a #{place}", at) unless piece.text == "<$#{name}>"
+        raise Refused.new("a C4 sprite with a color or a scale in a #{place}", at) unless piece.text == "<$#{name}>"
         !sprites.has_key?(name)
       end
       return kept unless sprites && (sprite = kept.find(&.sprite))
@@ -372,7 +372,7 @@ module PlantUML::Render
         raise Refused.new("a C4 sprite in a #{place}", at) unless sprites
         m = SCALED.match(piece.text)
         scale = m.try { |x| x[1]?.try(&.to_f) || 1.0 }
-        raise Refused.new("a C4 sprite with a colour, or a scale other than ,scale=N, in a #{place}", at) unless scale && scale > 0
+        raise Refused.new("a C4 sprite with a color, or a scale other than ,scale=N, in a #{place}", at) unless scale && scale > 0
         raise Refused.new("a C4 sprite inside bold, italic, underline or <size> in a #{place}", at) if piece.bold || piece.italic || piece.underline || piece.size != size
         next nil unless sprites.has_key?(name)
         piece.copy_with(sprite: sprites[name], scale: scale)

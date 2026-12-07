@@ -111,7 +111,7 @@ module PlantUML
           Unsupported::Reason::OutOfScope,
           "a syntax error in the reference implementation: a lifeline " \
           "target is one unquoted name without a hyphen, or a quoted one, " \
-          "then at most two #colours")
+          "then at most two #colors")
       end
     end
 

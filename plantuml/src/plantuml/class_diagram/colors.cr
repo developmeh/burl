@@ -51,11 +51,11 @@ module PlantUML::ClassDiagram
         elsif i == 0 && !part.includes?(':')
           p = p.copy_with(back: paint_colour(part, raw, number) || return nil)
         else
-          return gap(number, raw, "a class colour #{part}")
+          return gap(number, raw, "a class color #{part}")
         end
       end
       unless second.empty?
-        m = /\A(?:\[(bold|dashed|dotted)\])?(.+)\z/i.match(second) || return gap(number, raw, "a class line colour ###{second}")
+        m = /\A(?:\[(bold|dashed|dotted)\])?(.+)\z/i.match(second) || return gap(number, raw, "a class line color ###{second}")
         m[1]?.try { |s| p = p.copy_with(style: s.downcase == "bold" ? :bold : s.downcase == "dashed" ? :dashed : :dotted) }
         p = p.copy_with(line: paint_colour(m[2], raw, number) || return nil)
       end
@@ -66,7 +66,7 @@ module PlantUML::ClassDiagram
     private def paint_colour(c : String, raw : String, number : Int32) : String?
       c = c.lchop('#')
       return gap(number, raw, "a gradient #{c}") if c =~ /[|\/\\]/ || (c.includes?('-') && !Render::Colour.parse?(c))
-      Render::Colour.parse?(c) || Render::Colour.parse?("#" + c) || gap(number, raw, "a class colour #{c}")
+      Render::Colour.parse?(c) || Render::Colour.parse?("#" + c) || gap(number, raw, "a class color #{c}")
     end
   end
 end

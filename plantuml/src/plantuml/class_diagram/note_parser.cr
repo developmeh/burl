@@ -33,7 +33,7 @@ module PlantUML::ClassDiagram
       end
       fill = nil
       if c = m["colour"]?
-        fill = Render::Colour.parse?(c) || (gap(number, raw, "a note colour #{c}"); return index)
+        fill = Render::Colour.parse?(c) || (gap(number, raw, "a note color #{c}"); return index)
       end
       fill ||= stereo_fill(m["stereo"]?)
       if m["member"]? && m["text"]?
