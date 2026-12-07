@@ -655,14 +655,7 @@ module Burl
       note_id = Notes.new(conn, bypass: ReadOnly::Bypass::ConflictResolver)
         .resolve_stable_id(row.note_stable_id) || raise Error.new("no note #{row.note_stable_id}")
       mime = file_id.try { |fid| Attachments.mime_of_file(conn, fid) }
-      Attachments.drop_named!(conn, note_id, filename)
-      if bytes.size <= Attachments::SQLAR_MAX_BYTES
-        Attachments.insert_sqlar(conn, note_id, filename, bytes, mime)
-        drop_parked!(db, conn, file_id)
-      else
-        Attachments.attach_file!(conn, note_id, file_id)
-      end
-      Merkle.new(conn).touch!(note_id)
+      swap_file!(db, conn, note_id, row.note_stable_id, filename, bytes, mime)
     end
 
     # How many rows are waiting. A count query rather than
@@ -797,7 +790,9 @@ module Burl
         claimed = WriteTransaction.open(db.db) do |conn|
           next false unless claim_on(conn, id, resolution, decided_by)
           db.merkle.on_connection(conn) do
+            pin_for_undo!(db, conn, row, "before")
             apply_answer!(db, conn, row, resolution, edited_text)
+            pin_for_undo!(db, conn, row, "after")
             retire_pins_if_drained(db, conn, row.import_id)
           end
           true
@@ -817,11 +812,9 @@ module Burl
     private def self.apply_answer!(db : Database, conn : DB::Connection, row : Pending,
                                    resolution : Resolution, edited_text : String?) : Nil
       if row.attachment?
-        if resolution.theirs?
-          take_attachment!(db, conn, row)
-        else
-          drop_parked!(db, conn, parked_file(db, conn, row))
-        end
+        # Mine keeps the copy's parked bytes: undoing it asks again, and
+        # `.prune_undo!` drops them with the answer's undo pins (MR-UNDO).
+        take_attachment!(db, conn, row) if resolution.theirs?
       elsif row.order?
         apply_order!(db, conn, row) if resolution.theirs?
       elsif row.held_side

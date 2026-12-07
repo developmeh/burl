@@ -321,6 +321,11 @@ describe "ADR-0055: a drain carries attachments" do
         home.resolve_conflict!(home.pending_conflicts.first.id, Burl::Conflicts::Resolution::Theirs)
         text_of(home, "Alpha", "keep.bin").should eq("theirs")
         attachments_of(home, "Alpha").size.should eq(1)
+        # ADR-0071: the copy's parked bytes and home's replaced ones stay
+        # while the answer can be undone, and go with its undo pins.
+        home.db.scalar("SELECT COUNT(*) FROM files").as(Int64).should eq(2)
+        sleep 2.milliseconds
+        Burl::Conflicts.prune_undo!(home, 0)
         home.db.scalar("SELECT COUNT(*) FROM files").as(Int64).should eq(0)
       end
     end
@@ -335,6 +340,10 @@ describe "ADR-0055: a drain carries attachments" do
 
         home.resolve_conflict!(home.pending_conflicts.first.id, Burl::Conflicts::Resolution::Mine)
         text_of(home, "Alpha", "keep.bin").should eq("mine")
+        # ADR-0071: kept while the answer can be undone.
+        home.db.scalar("SELECT COUNT(*) FROM files").as(Int64).should eq(1)
+        sleep 2.milliseconds
+        Burl::Conflicts.prune_undo!(home, 0)
         home.db.scalar("SELECT COUNT(*) FROM files").as(Int64).should eq(0)
       end
     end
@@ -372,6 +381,10 @@ describe "ADR-0055: a drain carries attachments" do
           home.resolve_conflict!(b_row.id, Burl::Conflicts::Resolution::Theirs)
           text_of(home, "Alpha", "a.bin").should eq("a mine")
           text_of(home, "Beta", "b.bin").should eq("shared theirs")
+          # ADR-0071: both answers keep their bytes while they can be undone
+          # (the shared theirs, and home's "b mine"); the prune drops them.
+          sleep 2.milliseconds
+          Burl::Conflicts.prune_undo!(home, 0)
           home.db.scalar("SELECT COUNT(*) FROM files").as(Int64).should eq(0)
         end
       end
