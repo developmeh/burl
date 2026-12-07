@@ -162,10 +162,13 @@ module PlantUML::ClassDiagram
       wr = Description::Draw.wrap(g.diagram, m, w, h)
       items = [] of Render::DL::Prim
       paints = Render::Paints.new(Render::Skin.for(g.diagram))
-      wr.title.each { |cd| Render::Draw.chrome(items, cd, paints) }
+      # The header and title before the drawing, the caption and footer after it
+      # (`DecorateEntityImage` draws its top block, the original, then its bottom one).
+      wr.title.select(&.before?).each { |cd| Render::Draw.chrome(items, cd, paints) }
       wr.legend.try { |ld| Render::Draw.legend(items, ld, paints) if ld.top? }
       boxes.first?.try(&.draw(items, ALONE + wr.sx, ALONE + wr.sy))
       wr.legend.try { |ld| Render::Draw.legend(items, ld, paints) unless ld.top? }
+      wr.title.reject(&.before?).each { |cd| Render::Draw.chrome(items, cd, paints) }
       Render::DL::Document.new(wr.width, wr.height, items, kind: "CLASS")
     end
 
@@ -230,7 +233,9 @@ module PlantUML::ClassDiagram
 
       items = [] of Render::DL::Prim
       paints = Render::Paints.new(Render::Skin.for(g.diagram))
-      wr.title.each { |cd| Render::Draw.chrome(items, cd, paints) }
+      # The header and title before the drawing, the caption and footer after it
+      # (`DecorateEntityImage` draws its top block, the original, then its bottom one).
+      wr.title.select(&.before?).each { |cd| Render::Draw.chrome(items, cd, paints) }
       wr.legend.try { |ld| Render::Draw.legend(items, ld, paints) if ld.top? }
       frames.each { |(k, (x, y, w, h))| Packages.draw(items, k, titles[k.key], *move.call({x, y}), w, h) }
       # The classes in id order, as Svek draws its nodes (14 S20; c6-p-dots).
@@ -244,6 +249,7 @@ module PlantUML::ClassDiagram
       # A link to or from a hidden class is not drawn either.
       links_drawn.each { |d| draw_one(items, d, move, dx, dy) unless g.hidden.includes?(d.link.from) || g.hidden.includes?(d.link.to) }
       wr.legend.try { |ld| Render::Draw.legend(items, ld, paints) unless ld.top? }
+      wr.title.reject(&.before?).each { |cd| Render::Draw.chrome(items, cd, paints) }
       Render::DL::Document.new(wr.width, wr.height, items, kind: "CLASS")
     end
 

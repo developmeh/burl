@@ -467,7 +467,9 @@ module PlantUML::Description
 
       items = [] of Render::DL::Prim
       paints = Render::Paints.new(Render::Skin.for(g.diagram))
-      wr.title.each { |cd| Render::Draw.chrome(items, cd, paints) }
+      # The header and title before the drawing, the caption and footer after it
+      # (`DecorateEntityImage` draws its top block, the original, then its bottom one).
+      wr.title.select(&.before?).each { |cd| Render::Draw.chrome(items, cd, paints) }
       # A legend above the drawing is written before it, one below after
       # the links (1.2026.8, `legend top`: burl-support's c4legend break).
       wr.legend.try { |ld| Render::Draw.legend(items, ld, paints) if ld.top? }
@@ -477,6 +479,7 @@ module PlantUML::Description
       draw_entities(items, g, pl, placed, flip, move)
       draw_links(items, g, pl, paths, ends, label_at, move)
       wr.legend.try { |ld| Render::Draw.legend(items, ld, paints) unless ld.top? }
+      wr.title.reject(&.before?).each { |cd| Render::Draw.chrome(items, cd, paints) }
       Render::DL::Document.new(wr.width, wr.height, items, kind: "DESCRIPTION")
     end
 
@@ -558,14 +561,12 @@ module PlantUML::Description
     def self.wrap(diagram : Diagram, m : Render::TextMeasure, total_w : Float64, total_h : Float64) : Wrapped
       ctx = Render::Context.new(diagram, m, [] of Render::Column)
       chrome = Render::Chrome.of(ctx, 0)
-      if chrome && (chrome.caption || chrome.header || chrome.footer)
-        raise Render::Refused.new("a caption, header or footer in a description diagram")
-      end
       sx = sy = 0.0
       legend = Render::LegendBox.of(ctx)
       legend_at = nil
+      # A legend, a table or lines (`EntityImageLegend` in `DiagramChromeFactory.
+      # addLegend`, its style's margin 12 on a Svek page; 12 S35).
       if legend
-        raise Render::Refused.new("a legend that is not a table, in a description diagram", legend.line) unless legend.table
         # `TextBlockMarged(TextBlockBordered(table, padding 5), 12)`: the
         # rect, 1 more for the border, 12 round it; above or below the
         # drawing, which is centred over it.
@@ -587,19 +588,29 @@ module PlantUML::Description
         total_w, total_h = new_w, total_h + bh
       end
       title = [] of Render::ChromeDraw
-      if chrome && (t = chrome.title)
-        # Its block is its text and 21 (padding and margin 5, and 1),
-        # centred above everything, with no margin of the page's own.
-        new_w = {total_w, t.width}.max
-        tx = (new_w - total_w) / 2
-        sx += tx
-        sy += t.height
-        legend_at = legend_at.try { |(x, y)| {x + tx, y + t.height} }
-        title = chrome.drawn(ctx, {"title" => {t.x_in(new_w), 0.0}})
-        total_w, total_h = new_w, total_h + t.height
+      cx = cy = 0.0
+      if chrome
+        # The title above, the caption below, then the header and footer, each
+        # centring what it wraps (`DiagramChromeFactory`, the sequence page's
+        # `Chrome.canvas`; 12 S35), with no margin of the page's own: the
+        # canvas's image margins are taken off again.
+        cw, ch, cx, cy, at = chrome.canvas(total_w + 2 * Render::Chrome::IMAGE_MARGIN, total_h + 2 * Render::Chrome::IMAGE_MARGIN)
+        sx += cx
+        sy += cy
+        legend_at = legend_at.try { |(x, y)| {x + cx, y + cy} }
+        at.each { |k, (x, y)| at[k] = {x - Render::Chrome::IMAGE_MARGIN, y - Render::Chrome::IMAGE_MARGIN} }
+        title = chrome.drawn(ctx, at)
+        total_w, total_h = cw - 2 * Render::Chrome::IMAGE_MARGIN, ch - 2 * Render::Chrome::IMAGE_MARGIN
       end
       drawn = legend.try do |lb|
         x, y = legend_at.not_nil!
+        unless lb.table
+          # Its lines as the sequence page sets them in the rect (08 T159), moved to
+          # this page's rect.
+          seq = lb.drawn(ctx, lb.width, 0.0)
+          dx, dy = x - seq.rect.x, y - seq.rect.y
+          next Render::LegendDraw.new(Render::Rect.new(x, y, lb.width, lb.height), seq.runs.map { |t| t.copy_with(x: t.x + dx, y: t.y + dy) }, lb.top?, lb.line)
+        end
         Render::LegendDraw.new(Render::Rect.new(x, y, lb.width, lb.height), [] of Render::TextRun, lb.top?, lb.line,
           lb.table.not_nil!.drawn(x + Render::LegendBox::PAD, y + Render::LegendBox::PAD, m))
       end

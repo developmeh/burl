@@ -213,10 +213,12 @@ module PlantUML::ClassDiagram
     # cuts nothing.
     SET_SEPARATOR = /\Aset#{ClassDiagram::WS}+(?:separator|namespaceSeparator)#{ClassDiagram::WS}+(\S+)\z/i
     # The package shapes a stereotype names (`USymbols`, a00eddaf; 14 S21).
-    PACKAGE_STYLES  = %w(folder rectangle frame node database)
-    PACKAGE_SHAPE   = /\A(?:package|namespace|rectangle|node|folder|frame|cloud|database|card|component)#{ClassDiagram::WS}.*\{\z/i
-    TOGETHER        = /\Atogether#{ClassDiagram::WS}*\{\z/i
-    TITLE_OR_LEGEND = /\A(?:title|legend)(?=[ \t\x{00A0}:]|\z)/i
+    PACKAGE_STYLES = %w(folder rectangle frame node database)
+    PACKAGE_SHAPE  = /\A(?:package|namespace|rectangle|node|folder|frame|cloud|database|card|component)#{ClassDiagram::WS}.*\{\z/i
+    TOGETHER       = /\Atogether#{ClassDiagram::WS}*\{\z/i
+    # The page chrome the shared frame reads (14 G1, S4; PAGECHROME): a title, a legend, a
+    # caption, and a header or footer with its optional alignment.
+    TITLE_OR_LEGEND = /\A(?:(?:left|right|center)[ \t]+(?=header|footer))?(?:title|legend|caption|header|footer)(?=[ \t\x{00A0}:]|\z)/i
 
     def initialize(source : String)
       super(source)

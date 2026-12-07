@@ -1,0 +1,7 @@
+@startuml
+!include <C4/C4_Container>
+footer F
+Person(u, "User")
+System(s, "S")
+Rel(u, s, "Uses")
+@enduml

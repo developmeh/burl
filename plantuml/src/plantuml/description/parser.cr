@@ -100,8 +100,8 @@ module PlantUML::Description
     HIDE_STEREOTYPE = /\Ahide#{WS}+stereotypes?\z/i
     # A title or a legend: read by the shared frame (`frame_line`, 01), and
     # drawn round the page by the sequence page's chrome and legend (12
-    # S16). Header, footer and caption are not measured here.
-    TITLE_OR_LEGEND = /\A(?:title|legend)(?=[ \t\x{00A0}:]|\z)/i
+    # S16), and since PAGECHROME a caption, a header and a footer (12 S35).
+    TITLE_OR_LEGEND = /\A(?:(?:left|right|center)[ \t]+(?=header|footer))?(?:title|legend|caption|header|footer)(?=[ \t\x{00A0}:]|\z)/i
     # A boundary's opening line, as C4's `System_Boundary`,
     # `Container_Boundary`, `Enterprise_Boundary` and `Boundary` write it,
     # and the stereotype lists this subset draws (12 G5); C4_Deployment's

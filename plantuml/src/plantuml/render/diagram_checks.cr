@@ -22,7 +22,7 @@ module PlantUML::Render
     # less its `IMPLEMENTED`, the 17 the C4 chain calls. The expander runs
     # on any source with a registered call (`Preproc.wanted?`). It evaluates
     # the 17 before the parser reads the line (`%true()` draws `1`,
-    # `%version()` `1.2026.8`, as 1.2026.8 does). For the other 57 it
+    # `%version()` `1.2026.10`, as the picture oracle does). For the other 57 it
     # refuses the diagram at that line ("the preprocessor builtin %upper"),
     # then reads the source unexpanded. So this predicate meets such a call
     # only in a diagram already refused. It is the layout's guard, so that

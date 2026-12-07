@@ -34,27 +34,15 @@ module ClassSpec
     # Block creole (`<b>`, `<color>`, `<s>`, `<img:...>`): waits on Render::BlockCreole.
     "c7-w21" => "creole or an escape in a class diagram's note",
     # Plan 2216 C8a2: one diagram cut into pages, and inheritance arrows merged.
-    "c8-w57" => "page",
-    "c8-w72" => "skinparam groupInheritance 2",
-    "c8-w73" => "skinparam groupInheritance 3",
-    "c8-w74" => "skinparam groupInheritance 4",
-    # A caption and a legend that is no table: the shared page chrome refuses them.
-    "c8-pop-h1427"   => "caption",
-    "c8-pop-h1466"   => "caption",
-    "c8-pop-h782"    => "a legend that is not a table",
+    "c8-w57"         => "page",
+    "c8-w72"         => "skinparam groupInheritance 2",
+    "c8-w73"         => "skinparam groupInheritance 3",
+    "c8-w74"         => "skinparam groupInheritance 4",
     "c8-p-iconclass" => "a class's own mark with classAttributeIconSize 0",
     # A link decoration `(` or `)`, half a lollipop on a link, unmeasured.
     "c9-p-lolli" => "a link decoration (",
-    # C8b: page chrome (a legend that is no table, a header, newpage), more than one
+    # C8b: newpage, more than one
     # stereotype, theme skinparams, svginteractive, and quirk 4 (a sequence page).
-    "c8b-pop-h1084"        => "a legend that is not a table",
-    "c8b-pop-h133"         => "a legend that is not a table",
-    "c8b-pop-h369"         => "a legend that is not a table",
-    "c8b-pop-h542"         => "a legend that is not a table",
-    "c8b-pop-h606"         => "a legend that is not a table",
-    "c8b-pop-h1394"        => "header",
-    "c8b-pop-h1498"        => "header",
-    "c8b-pop-h717"         => "header",
     "c8b-pop-h403"         => "newpage",
     "c8b-pop-h762"         => "newpage",
     "c8b-HideShow001-Test" => "more than one stereotype",

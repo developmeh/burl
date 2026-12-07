@@ -823,6 +823,25 @@ number checked against the jar.
   portrait, `-sample`), and a `StereotypeFontSize` of the actor's that
   differs from the rectangle's.
 
+**S35. The page's chrome** (PAGECHROME, burl-smalls, measured 2026-12-07 on
+1.2026.10: pc-c4-header, pc-legend, pc-footer, pc-caption,
+pc-c4-footer-version; the class page's too, 14 S4). A Svek page is wrapped
+as `DiagramChromeFactory.create` wraps any diagram, the same jar code the
+sequence page's chrome follows (08 T159-T165), so the shard shares it: the
+legend first, then the title above, the caption below, and the header and
+footer on top and at the bottom together (`Render::Chrome.canvas`), each
+layer centring what it wraps, with the image margins taken off again (a
+Svek page has only its own 5 right and below). A legend that is no table
+sits where a table legend does (its style's margin 12 round the bordered
+block), its lines set inside its rect as the sequence page sets them. The
+header and title are drawn before the diagram and the caption and footer
+after it (`DecorateEntityImage` draws its top block, the original, then its
+bottom one). Under `skinparam defaultTextAlignment center` a header is
+centred, not on the right, on every page (probed on sequence, description
+and class pages); a header of more than one line there is refused by name,
+its lines' alignment unmeasured. `%version()` answers `1.2026.10`, the
+picture oracle's (C4's footer writes it; 09).
+
 ## Oracle transcripts
 
 Each source below is in `spec/fixtures/description/` with the `.dot`
