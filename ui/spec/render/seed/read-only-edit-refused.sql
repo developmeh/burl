@@ -40,3 +40,10 @@ UPDATE note_hashes SET hash = (SELECT hash FROM objects WHERE body LIKE '13:burl
 -- holding a large file). As forecast above, the v9 literal then named a
 -- tag this build reads, and both read-only scenarios opened read-write
 -- (measured: boxcheck of NH-1 `c3422b8f`).
+--
+-- **And no write log this build can use** (plan 2320 WLOG-8). With this
+-- build's `write_log` in the file, the window keeps taking typing and
+-- keeps its saves there instead (`kept-mode-typed`). This scenario holds
+-- the other branch, so the log goes: a missing table is not an unknown
+-- object, so the schema check above is unchanged.
+DROP TABLE write_log;

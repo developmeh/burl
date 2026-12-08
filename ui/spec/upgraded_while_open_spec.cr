@@ -74,9 +74,16 @@ end
 
 # What a newer burl's migration leaves in the header: a format number
 # past this build's, from another connection, while this one is open.
+#
+# **And a write log this build cannot use** (WLOG-8). With this build's
+# log in the file, the window keeps taking typing and keeps its saves
+# there instead (`kept_while_open_spec.cr`). This spec holds the other
+# branch: the log append is refused too, so the window turns read-only
+# and keeps its text at quit, as it did before the log existed.
 private def su_upgrade!(path : String, by : Int32 = 2) : Int64
   version = (Burl::Migrate::CURRENT_VERSION + by).to_i64
   DB.open("sqlite3://#{URI.encode_path(path)}") do |raw|
+    raw.exec "ALTER TABLE write_log ADD COLUMN from_a_newer_burl TEXT"
     raw.exec "PRAGMA user_version = #{version}"
   end
   version

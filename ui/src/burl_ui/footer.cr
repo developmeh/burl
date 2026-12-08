@@ -191,6 +191,19 @@ module Burl
       # word duplicative beside the `read-only` chip (see `READ_ONLY`).
       NOT_WRITABLE = "read-only: this file's permissions do not allow saving"
 
+      # The save zone's line once a save went to the write log: a newer
+      # burl upgraded the file while it was open, and the window keeps
+      # taking typing (Paul, REVIEW 2322 footer item 1, answer a; ADR-0070
+      # section 6, plan 2320 WLOG-8).
+      KEPT = "upgraded by a newer burl - changes kept for it to add"
+
+      # The one-second flash when a change that cannot be kept is refused
+      # in such a window: a move, a delete, a remark, a setting.
+      #
+      # Paul's one sentence for every such change (REVIEW 2375, plan
+      # 2320: "One sentence for all", not one naming each gesture).
+      NOT_KEPT = "Change not kept - upgrade burl to make it"
+
       # The save zone's line while nothing is at the notebook's path, moved
       # or deleted. Paul's answer to the review on BUG A1-A3 (note 666),
       # 2026-10-17: (b), true whether the file was moved or deleted, and it

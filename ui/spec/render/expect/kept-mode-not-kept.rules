@@ -1,0 +1,10 @@
+# Plan 2320 WLOG-8: the same kept-mode notebook, and a change the write
+# log cannot keep yet -- moving a note -- is refused. The window is not
+# read-only, so the save zone flashes the not-kept sentence for its one
+# second, which is still showing when the frame is captured.
+#
+# The sentence is Paul's, one for every change the log cannot keep
+# (REVIEW 2375, plan 2320).
+read_only no
+footer_save Change not kept - upgrade burl to make it
+footer_chip nav
