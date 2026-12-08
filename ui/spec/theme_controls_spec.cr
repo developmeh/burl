@@ -48,13 +48,15 @@ describe "the control colors, burl04 to burl06" do
     t5b_hexes(Theme::BURL).should eq ["#c9c9c9", "#838383", "#686868"]
   end
 
-  # Until Paul answers whether a scheme that does not set them follows its
-  # own slots (THEME-5B's REVIEW under plan 1857), it keeps raygui's grays.
-  it "are raygui's grays in a scheme that does not set them" do
+  # REVIEW 2381 (plan 1857, 2026-12-08): a scheme that does not set them
+  # follows its own slots -- fill base01, outline base04, text base05
+  # halfway toward base04. The values are the ones that review showed.
+  it "follow the scheme's own slots in a scheme that does not set them" do
     [Theme::ONE_LIGHT, Theme::SOLARIZED_LIGHT].each do |theme|
       3.times { |i| theme.stored_ink(Theme::INK_ROW + i).should be_nil }
-      t5b_hexes(theme).should eq ["#c9c9c9", "#838383", "#686868"]
     end
+    t5b_hexes(Theme::SOLARIZED_LIGHT).should eq ["#eee8d5", "#657b83", "#5f757c"]
+    t5b_hexes(Theme::ONE_LIGHT).should eq ["#f0f0f1", "#696c77", "#51535d"]
   end
 
   it "follow the inks as the editor's indices 20 to 22" do
