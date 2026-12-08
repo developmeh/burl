@@ -2098,14 +2098,18 @@ release version notes:
     # never reads the token. Read back over HTTP afterwards, because a
     # push that reports success is an actor, and the narinfo is the
     # artefact the job will ask for.
+    #
+    # The set is nix/dist/release-cache.installables: what that job builds,
+    # and what a Linux Nix install gets (default and burl-mcp, which v1.80.2
+    # to v1.82.0 never pushed; plan 282, LINUXCACHE). The tag build's cache
+    # step reads the same file through the same script.
     cache=burl
     command -v cachix >/dev/null || { echo "cachix is not on PATH; the tag build would compile crystal and die for memory. Not tagged." >&2; exit 1; }
-    release_paths="$(nix build --no-link --print-out-paths \
-      .#checks.x86_64-linux.burl-dist-gate-control \
-      .#packages.x86_64-linux.burl-dist-linux)" || { echo "the release closure did not build. Not tagged." >&2; exit 1; }
-    # Two installables, one path each. Fewer would push and read back
-    # less than the job builds and still reach the tag.
-    [ "$(echo $release_paths | wc -w)" = 2 ] || { echo "the release closure built $(echo $release_paths | wc -w) path(s), not 2: '$release_paths'. Not tagged." >&2; exit 1; }
+    release_paths="$(bash nix/dist/release-cache.sh build)" || { echo "the release closure did not build. Not tagged." >&2; exit 1; }
+    # One path per listed installable, by name. Fewer would push and read
+    # back less than the list and still reach the tag.
+    release_wanted="$(grep -v '^#' nix/dist/release-cache.installables | grep -c .)"
+    [ "$(echo $release_paths | wc -w)" = "$release_wanted" ] || { echo "the release closure built $(echo $release_paths | wc -w) path(s) for the $release_wanted installable(s) of nix/dist/release-cache.installables ($(grep -v '^#' nix/dist/release-cache.installables | tr '\n' ' ')): '$release_paths'. Not tagged." >&2; exit 1; }
     # shellcheck disable=SC2086 # one store path per word
     cachix push "$cache" $release_paths || { echo "cachix push to $cache failed. Not tagged." >&2; exit 1; }
     for p in $release_paths; do

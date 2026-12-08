@@ -2,14 +2,16 @@
 # Selftest for DEVVERSION's release steps (plan 282): `just release` and
 # nix/dist/release-version.sh, with no network, no cache and no real build.
 #
-#   bash nix/dist/release-version-selftest.sh <justfile> <release-version.sh>
+#   bash nix/dist/release-version-selftest.sh <justfile> <release-version.sh> \
+#     [<release-cache.sh> <release-cache.installables>]
 #
 # Each example builds a throwaway repository holding the real justfile and the
 # release-version.sh under test, with the release's gates stubbed:
 #   mutation/ratchet.sh, nix/dist/release-models.sh, nix/dist/cache-darwin.sh
 #         scripts that pass, or exit 1 when the example names them in $FAIL_AT
 #   nix, cachix, curl
-#         first on PATH: `nix build` prints two store paths, cachix and curl
+#         first on PATH: `nix build` prints one store path per installable
+#         (release-cache.sh builds each on its own), cachix and curl
 #         succeed, and cachix exits 1 when $FAIL_AT names it
 # git and just are the real ones. Nothing here can push: the repository has no
 # remote.
@@ -22,6 +24,8 @@
 # must turn exactly those red: the flake check does that as its control.
 set -uo pipefail
 JUSTFILE="${1:?justfile}"; RV="${2:?release-version.sh}"
+here="$(cd "$(dirname "$0")" && pwd)"
+RC="${3:-$here/release-cache.sh}"; RCL="${4:-$here/release-cache.installables}"
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 pass=0 fail=0
 ok()  { echo "PASS  $1"; pass=$((pass + 1)); }
@@ -30,7 +34,9 @@ bad() { echo "FAIL  $1"; fail=$((fail + 1)); }
 stubs="$work/stubs"; mkdir -p "$stubs"
 cat > "$stubs/nix" <<'EOF'
 #!/usr/bin/env bash
-[ "$1" = build ] && { echo /nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-gate; echo /nix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-dist; exit 0; }
+# One path per call, named for the installable (its last argument).
+last="${!#}"
+[ "$1" = build ] && { echo "/nix/store/$(printf %s "$last" | md5sum | cut -c1-32)-${last##*.}"; exit 0; }
 exit 0
 EOF
 cat > "$stubs/cachix" <<'EOF'
@@ -54,6 +60,8 @@ repo() {
   mkdir -p "$d/mutation" "$d/nix/dist" "$d/docs/release"
   sed "s|^    #!/usr/bin/env bash$|    #!$BASH|" "$JUSTFILE" > "$d/justfile"
   cp "$RV" "$d/nix/dist/release-version.sh"
+  cp "$RC" "$d/nix/dist/release-cache.sh"
+  cp "$RCL" "$d/nix/dist/release-cache.installables"
   gate ratchet > "$d/mutation/ratchet.sh"
   gate models > "$d/nix/dist/release-models.sh"
   gate darwin > "$d/nix/dist/cache-darwin.sh"

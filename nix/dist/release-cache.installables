@@ -1,0 +1,15 @@
+# What a release pushes to burl.cachix.org for x86_64-linux, one flake
+# installable per line. `just release` pushes these before the tag, and the
+# tag build's cache step (.builds/release.yml) pushes them again, both through
+# nix/dist/release-cache.sh, so the two cannot list different things.
+#
+# The first two are what the tag build itself builds; without them in the
+# cache it compiles crystal and is killed for memory (#1910803). The last two
+# are what a Linux Nix install gets (`nix profile install`, install.sh's
+# BURL_INSTALL=nix); without them it compiles burl and raylib from source,
+# which v1.80.2 to v1.82.0 did (plan 282, LINUXCACHE).
+# nix/dist/release-cache-selftest.sh fails when any of the four is missing.
+.#checks.x86_64-linux.burl-dist-gate-control
+.#packages.x86_64-linux.burl-dist-linux
+.#packages.x86_64-linux.default
+.#packages.x86_64-linux.burl-mcp

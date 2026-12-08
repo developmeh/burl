@@ -536,14 +536,14 @@
           set -euo pipefail
           export HOME=$TMPDIR
           fail() { echo "burl-release-version-selftest: $*" >&2; exit 1; }
-          bash ${./release-version-selftest.sh} ${../../justfile} ${./release-version.sh} > real.log 2>&1 \
+          bash ${./release-version-selftest.sh} ${../../justfile} ${./release-version.sh} ${./release-cache.sh} ${./release-cache.installables} > real.log 2>&1 \
             || { cat real.log; fail "red against the real recipe and release-version.sh"; }
           cat real.log
 
           perl -0pe 's/\n    \[ "\$head" = "\$sha" \] \|\| die[^\n]*//; s/\n    \[ "\$changed" = "VERSION" \] \|\| die[^\n]*//; s/(\n  undo\)(?:\n(?!  next\)).*)*?)\n    clean_or_die "\$W"/$1/' \
             ${./release-version.sh} > unguarded.sh
           [ "$(grep -c 'leaving it alone\|clean_or_die "\$W"' unguarded.sh)" = 2 ] || fail "the unguarded copy did not lose exactly undo's three guards"
-          rc=0; bash ${./release-version-selftest.sh} ${../../justfile} unguarded.sh > unguarded.log 2>&1 || rc=$?
+          rc=0; bash ${./release-version-selftest.sh} ${../../justfile} unguarded.sh ${./release-cache.sh} ${./release-cache.installables} > unguarded.log 2>&1 || rc=$?
           tail -n 1 unguarded.log
           [ "$rc" -ne 0 ] || fail "the selftest passed an undo with no guards, so it cannot see a reset past the release commit"
           for line in \
@@ -557,7 +557,7 @@
 
           grep -v '^    trap drop_release_commit EXIT$' ${../../justfile} > notrap.justfile
           ! cmp -s ${../../justfile} notrap.justfile || fail "the recipe has no 'trap drop_release_commit EXIT' line to remove"
-          rc=0; bash ${./release-version-selftest.sh} notrap.justfile ${./release-version.sh} > notrap.log 2>&1 || rc=$?
+          rc=0; bash ${./release-version-selftest.sh} notrap.justfile ${./release-version.sh} ${./release-cache.sh} ${./release-cache.installables} > notrap.log 2>&1 || rc=$?
           tail -n 1 notrap.log
           [ "$rc" -ne 0 ] || fail "the selftest passed a recipe that never drops its release commit"
           for line in \
@@ -568,6 +568,41 @@
             grep -qF "$line" notrap.log || { cat notrap.log; fail "the no-trap control lacks: $line"; }
           done
           echo "burl-release-version-selftest: real recipe green; undo without guards and the recipe without its trap both caught" | tee $out
+        '';
+
+        # LINUXCACHE (plan 282): a release pushes the Linux Nix packages
+        # (default, burl-mcp) to burl.cachix.org beside the tag build's two
+        # paths, from one list both pushes read. release-cache-selftest.sh says
+        # what each example proves. The control is the same selftest over a
+        # list with default dropped: it must fail the examples that name
+        # default and still pass the ones that do not depend on it, so a red
+        # control means the list and not the fixture.
+        burl-release-cache-selftest = pkgs.runCommand "burl-release-cache-selftest" {
+          nativeBuildInputs = [ pkgs.git pkgs.just pkgs.gnused pkgs.gawk ];
+        } ''
+          set -euo pipefail
+          export HOME=$TMPDIR
+          fail() { echo "burl-release-cache-selftest: $*" >&2; exit 1; }
+          bash ${./release-cache-selftest.sh} ${../../justfile} ${../../.builds/release.yml} \
+            ${./release-cache.sh} ${./release-cache.installables} ${./release-version.sh} > real.log 2>&1 \
+            || { cat real.log; fail "red against the real recipe, release.yml and list"; }
+          cat real.log
+
+          grep -vxF '.#packages.x86_64-linux.default' ${./release-cache.installables} > nodefault.installables
+          [ "$(grep -c . nodefault.installables)" = "$(( $(grep -c . ${./release-cache.installables}) - 1 ))" ] \
+            || fail "the control list did not lose exactly the default line"
+          rc=0; bash ${./release-cache-selftest.sh} ${../../justfile} ${../../.builds/release.yml} \
+            ${./release-cache.sh} nodefault.installables ${./release-version.sh} > nodefault.log 2>&1 || rc=$?
+          tail -n 1 nodefault.log
+          [ "$rc" -ne 0 ] || fail "the selftest passed a list without default, so it cannot see the Linux packages dropped"
+          for line in \
+            'FAIL  the list names .#packages.x86_64-linux.default' \
+            'FAIL  the list names 4 installables and no others' \
+            'PASS  just release takes its paths from release-cache.sh' \
+            'PASS  release-cache.sh refuses an empty list'; do
+            grep -qF "$line" nodefault.log || { cat nodefault.log; fail "the no-default control lacks: $line"; }
+          done
+          echo "burl-release-cache-selftest: real list green; a list without default caught" | tee $out
         '';
 
         # The burl package carries bin/burl-backend (Paul, 2026-12-04), as a link into packages.burl-backend.
