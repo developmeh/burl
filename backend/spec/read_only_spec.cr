@@ -253,6 +253,38 @@ describe Burl::ReadOnly do
     end
   end
 
+  # DELETEDMOVE (plan 285's backlog, filed from WLOG-7's mutants): moving
+  # out is allowed on an archived note, because that is how one comes back
+  # to life, and a note in Deleted used to share that allowance. A guarded
+  # `Notes#move` then took it out of the section still flagged deleted:
+  # read-only, and no longer where Deleted is. Restore is the way out.
+  describe "a note in Deleted" do
+    it "is refused a move out, and stays under the section" do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        alpha = notes.create(nil, "Alpha", body: "one")
+        Burl::Deleted.trash!(notes, alpha.id)
+        section = notes.resolve_stable_id(Burl::Deleted::SECTION_STABLE_ID)
+        expect_raises(Burl::ReadOnly::Refused, /in Deleted/) do
+          notes.move(alpha.id, nil, notes.next_sort_key(nil))
+        end
+        notes.find(alpha.id).not_nil!.parent_id.should eq(section)
+      end
+    end
+
+    it "still comes back through Restore, and an archived note still moves out" do
+      with_test_db do |db|
+        notes, stale, _ = archived_fixture(db)
+        alpha = notes.create(nil, "Alpha", body: "one")
+        Burl::Deleted.trash!(notes, alpha.id)
+        Burl::Deleted.restore!(notes, alpha.id)
+        notes.find(alpha.id).not_nil!.parent_id.should be_nil
+        notes.move(stale.id, nil, notes.next_sort_key(nil))
+        notes.find(stale.id).not_nil!.parent_id.should be_nil
+      end
+    end
+  end
+
   # Every `ReadOnly::Bypass` is a path that writes an archived note
   # without asking, so each is shown still landing -- and the list is
   # asserted whole, so a bypass added without an example here fails.
