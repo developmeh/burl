@@ -2024,11 +2024,26 @@ release version notes:
       exit 1
     fi
 
-    file_version="$(cat VERSION)"
-    if [ "$file_version" != "{{ version }}" ]; then
-      echo "VERSION says $file_version, you asked for {{ version }} -- bump the file first, in a commit." >&2
-      exit 1
-    fi
+    # Plan 282, DEVVERSION (Paul, 2026-12-08): master's VERSION reads
+    # `{{ version }}-dev`, and the release takes the -dev off in a commit
+    # of its own, "Release v{{ version }}", which the tag names. A VERSION
+    # already reading {{ version }} (bumped by hand) is taken as it is.
+    # Every refusal from here until the tag is written and read back drops
+    # that commit again, and only that commit (release-version.sh undo
+    # checks HEAD is it and that it changed VERSION alone), so a refused
+    # release leaves master as it found it. release-version-selftest.sh
+    # tests all three steps.
+    bumped="$(bash nix/dist/release-version.sh bump "{{ version }}" .)" || exit 1
+    read -r bump_kind bump_sha <<< "$bumped"
+    released=""
+    drop_release_commit() {
+      rc=$?
+      if [ "$rc" -ne 0 ] && [ "$bump_kind" = made ] && [ -z "$released" ]; then
+        bash nix/dist/release-version.sh undo "$bump_sha" . >&2 || true
+      fi
+    }
+    trap drop_release_commit EXIT
+    [ "$bump_kind" = made ] && echo "VERSION {{ version }} committed as $(git rev-parse --short HEAD) (\"Release v{{ version }}\"); it is dropped again if anything below refuses."
 
 
     # #532's gate. A tag is the moment the mutation run is supposed to
@@ -2135,8 +2150,15 @@ release version notes:
 
     lines="$(wc -l < "$written")"
     echo "$tag written and read back byte-identical to $notes ($lines lines, $(git rev-parse --short HEAD))."
+    # The tag stands, so the release commit stays. Master goes back to a
+    # -dev; a failure here leaves the tag as it is and says what to do.
+    released=1
+    if ! bash nix/dist/release-version.sh next "{{ version }}" .; then
+      echo "$tag stands, but VERSION was not moved on to the next -dev: write <next>-dev to VERSION and commit it before master's next build." >&2
+    fi
     echo
-    echo "not pushed. When you mean to publish it:"
+    echo "not pushed. When you mean to publish it, master first (it holds the release commit the tag names):"
+    echo "  git push origin master"
     echo "  git push origin $tag"
     # Plan 282 slice B: pushing the tag runs `.builds/release.yml`, which
     # attaches the Linux tarball, its .sha256 and its .minisig to it -- no

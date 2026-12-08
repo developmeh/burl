@@ -50,16 +50,22 @@
       # VERSION itself; versionCode must only grow, so it is
       # major*10000 + minor*100 + patch (1.75.0 -> 17500), and a minor or
       # patch of 100 or more would break that order, so it stops the build.
+      #
+      # On master VERSION reads the next release with `-dev` (plan 282,
+      # DEVVERSION): `1.82.0-dev` is versionName as written and versionCode
+      # one below the release's (18199), so it sorts after every 1.81.x and
+      # before 1.82.0, and installing the release over it still grows.
       apkVersion =
         let
-          parts = map lib.toInt (lib.splitString "." burlVersion);
+          dev = lib.hasSuffix "-dev" burlVersion;
+          parts = map lib.toInt (lib.splitString "." (lib.removeSuffix "-dev" burlVersion));
           major = builtins.elemAt parts 0;
           minor = builtins.elemAt parts 1;
           patch = builtins.elemAt parts 2;
         in
         assert lib.assertMsg (builtins.length parts == 3 && minor < 100 && patch < 100)
-          "VERSION ${burlVersion} is not MAJOR.MINOR.PATCH with MINOR and PATCH under 100, so it has no versionCode";
-        { name = burlVersion; code = toString (major * 10000 + minor * 100 + patch); };
+          "VERSION ${burlVersion} is not MAJOR.MINOR.PATCH (or that with -dev) with MINOR and PATCH under 100, so it has no versionCode";
+        { name = burlVersion; code = toString (major * 10000 + minor * 100 + patch - (if dev then 1 else 0)); };
 
       unfreeNames = [
         "android-sdk-build-tools" "android-sdk-cmdline-tools" "android-sdk-ndk"

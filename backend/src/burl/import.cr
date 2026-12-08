@@ -2711,17 +2711,19 @@ module Burl
       expected << {"attribution_writes_one_statement", "attribution_writes", Migrate::ATTRIBUTION_WRITES_ONE_STATEMENT}
       raw = DB.open("sqlite3://#{URI.encode_path(File.expand_path(scratch))}")
       begin
+        # The source's own format, for the refusal to name beside this one's.
+        theirs = raw.scalar("PRAGMA user_version").as(Int64)
         present = expected.select do |(name, table, ddl)|
           stored = raw.query_one?("SELECT sql FROM sqlite_schema WHERE name = ? COLLATE NOCASE", name, as: String?)
-          refuse_identity!(table) unless stored.nil? || stored == ddl || earlier_identity_ddl?(name, stored)
+          refuse_identity!(table, theirs) unless stored.nil? || stored == ddl || earlier_identity_ddl?(name, stored)
           !stored.nil?
         end.map(&.[0])
-        refuse_identity!("attribution_writes") if present.includes?("attribution_writes") &&
-                                                  !present.includes?("attribution_writes_one_statement")
+        refuse_identity!("attribution_writes", theirs) if present.includes?("attribution_writes") &&
+                                                          !present.includes?("attribution_writes_one_statement")
         Migrate::IDENTITY_DDL.each_key do |table|
           next unless present.includes?(table)
           verdict = raw.query_all("PRAGMA quick_check(#{table})", as: String)
-          refuse_identity!(table) unless verdict == ["ok"]
+          refuse_identity!(table, theirs) unless verdict == ["ok"]
         end
       ensure
         raw.close
@@ -2737,9 +2739,12 @@ module Burl
       name == "line_attributions" && stored == Migrate::LINE_ATTRIBUTIONS_V39
     end
 
-    private def self.refuse_identity!(table : String) : NoReturn
-      raise Refused.new("the source's identity table #{table} is not the one notebook format 32 " \
-                        "defines, so nothing was drained")
+    # Names both formats (plan 282, DEVVERSION). It used to say "notebook
+    # format 32" whatever either side's format was.
+    private def self.refuse_identity!(table : String, theirs : Int64) : NoReturn
+      raise Refused.new("the source's identity table #{table} is not the one notebook format " \
+                        "#{Migrate::CURRENT_VERSION} defines (the source is format #{theirs}), " \
+                        "so nothing was drained")
     end
 
     # Theirs' rows in the identity tables (plan 411 ID1-SCHEMA), under

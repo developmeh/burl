@@ -37,8 +37,8 @@
         root = ../../claude-mod;
         fileset = ../../claude-mod;
       };
-      backend = config.packages.burl-backend;
-      mcp = config.packages.burl-mcp;
+      backend = config.legacyPackages.plain-burl-backend;
+      mcp = config.legacyPackages.plain-burl-mcp;
 
       # The folder Claude Code reads a skill from is named for the skill,
       # and the archive's top folder is the same name.

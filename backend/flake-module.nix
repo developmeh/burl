@@ -10,7 +10,7 @@
 # this file started needing them too; the reasoning went with them.
 { ... }:
 {
-  perSystem = { config, pkgs, lib, burlVersion, ... }:
+  perSystem = { config, pkgs, lib, burlVersion, burlStamp, ... }:
     let
       # Ticket #168, the same narrowing ui/flake-module.nix explains at
       # length: `src = ./.` hashed the whole shard, so editing anything
@@ -138,7 +138,12 @@
       # ones. No wrapper and no `makeWrapper`: unlike `packages.burl-ui`
       # this links no GL, opens no window, and reads no font -- the whole
       # of its environment is a `.burl` path in argv and two pipes.
-      packages.burl-mcp = pkgs.stdenv.mkDerivation {
+      # A function of the version it reports, so `packages.burl-mcp` is
+      # the installable build (`burlStamp`) and `legacyPackages.plain-burl-mcp`
+      # the one checks run (`burlVersion`): flake.nix says why.
+      packages.burl-mcp = config.legacyPackages.burlMcpAt burlStamp;
+      legacyPackages.plain-burl-mcp = config.legacyPackages.burlMcpAt burlVersion;
+      legacyPackages.burlMcpAt = burlVersion: pkgs.stdenv.mkDerivation {
         pname = "burl-mcp";
         version = burlVersion;
         src = narrowSrc backendCode;
@@ -201,7 +206,10 @@
         '';
       };
 
-      packages.burl-backend = pkgs.stdenv.mkDerivation {
+      # As `burlMcpAt` above.
+      packages.burl-backend = config.legacyPackages.burlBackendAt burlStamp;
+      legacyPackages.plain-burl-backend = config.legacyPackages.burlBackendAt burlVersion;
+      legacyPackages.burlBackendAt = burlVersion: pkgs.stdenv.mkDerivation {
         pname = "burl-backend";
         version = burlVersion;
         src = narrowSrc backendCode;
@@ -283,8 +291,8 @@
       burl-mcp-openbusy = pkgs.runCommand "burl-mcp-openbusy"
         { nativeBuildInputs = [ pkgs.sqlite pkgs.coreutils pkgs.gnugrep ]; } ''
         export HOME=$TMPDIR
-        bash ${./spec/mcp_openbusy.sh} ${config.packages.burl-mcp}/bin/burl-mcp \
-          ${config.packages.burl-backend}/bin/burl-backend | tee log
+        bash ${./spec/mcp_openbusy.sh} ${config.legacyPackages.plain-burl-mcp}/bin/burl-mcp \
+          ${config.legacyPackages.plain-burl-backend}/bin/burl-backend | tee log
         [ "''${PIPESTATUS[0]}" = 0 ] || exit 1
         # `just check` prints this line as the check's count.
         echo "burl-mcp-openbusy: $(grep -c '^PASS ' log) arm(s) passed, $(grep -c '^FAIL ' log) failed"
@@ -306,13 +314,13 @@
           rc=0
           bash spec/discovery/netns397.sh "$TMPDIR/discover397" || rc=1
           bash spec/discovery/netns-serve.sh \
-            ${config.packages.burl-backend}/bin/burl-backend \
+            ${config.legacyPackages.plain-burl-backend}/bin/burl-backend \
             "$TMPDIR/discover397" > "$TMPDIR/serve.log" 2>&1 || rc=1
           # A netns-serve.sh or netns397.sh run killed with SIGKILL leaves
           # nothing running (lane-netnsreap, lane-411).
           # Its four arms are counted and pinned with netns-serve.sh's.
           bash spec/discovery/netns-reap.sh \
-            ${config.packages.burl-backend}/bin/burl-backend \
+            ${config.legacyPackages.plain-burl-backend}/bin/burl-backend \
             "$TMPDIR/discover397" >> "$TMPDIR/serve.log" 2>&1 || rc=1
           cat "$TMPDIR/serve.log"
           # Distinct arm names, so a copied arm cannot stand in for a

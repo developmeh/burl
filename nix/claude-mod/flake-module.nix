@@ -215,7 +215,7 @@
         # "burl-notebook". The control is the checkout's copy, which with
         # the same PATH has no burl-mcp to run and answers as the stand-in.
         mkdir -p proj
-        ${config.packages.burl-backend}/bin/burl-backend create proj/project.burl > /dev/null 2>&1
+        ${config.legacyPackages.plain-burl-backend}/bin/burl-backend create proj/project.burl > /dev/null 2>&1
         hello='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"check","version":"0"}}}'
         bare="${pkgs.coreutils}/bin:${pkgs.bash}/bin:${pkgs.gawk}/bin"
         baked=$(cd proj && echo "$hello" | env -i PATH="$bare" HOME="$HOME" timeout 20 ../baked-launcher 2>/dev/null)

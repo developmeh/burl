@@ -5,7 +5,7 @@
 # `backend/flake-module.nix` does: `crystal-sqlite3` links against it.
 { ... }:
 {
-  perSystem = { config, pkgs, lib, burlVersion, ... }:
+  perSystem = { config, pkgs, lib, burlVersion, burlStamp, ... }:
     let
       # Runtime GL vendor path (ADR-0013). Empty on darwin, where Cocoa
       # provides the context and none of this applies. See ui/gl.nix for
@@ -427,7 +427,7 @@
             burl_ui="$burl_ui_shim/burl-ui"
           else
             burl_ui=${renderClient}/bin/burl-ui
-            burl_ui_exec=${config.packages.burl-ui}/bin/.burl-ui-wrapped
+            burl_ui_exec=${config.legacyPackages.plain-burl-ui}/bin/.burl-ui-wrapped
           fi
       '' else ''
           if [ -n "''${burl_ui:-}" ]; then
@@ -569,7 +569,7 @@
       # rather than letting the render client quietly diverge from it.
       renderClient = pkgs.runCommand "burl-ui-render-client"
         { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
-        shipped=${config.packages.burl-ui}/bin/burl-ui
+        shipped=${config.legacyPackages.plain-burl-ui}/bin/burl-ui
         # Two counts and a match, not one count: a total alone would pass a wrapper that
         # swapped the GL `--prefix` for a different variable. The GL path is
         # ONE `--prefix` whose value has two elements (ui/gl.nix), and
@@ -587,7 +587,7 @@
           echo "different environment from the app it is photographing." >&2
           exit 1
         fi
-        makeWrapper ${config.packages.burl-ui}/bin/.burl-ui-wrapped $out/bin/burl-ui \
+        makeWrapper ${config.legacyPackages.plain-burl-ui}/bin/.burl-ui-wrapped $out/bin/burl-ui \
           --set LD_LIBRARY_PATH "${pkgs.mesa}/lib" \
           --set LC_ALL C
       '';
@@ -596,14 +596,14 @@
       # the pinned mesa and LC_ALL=C, which is all its shipped wrapper sets.
       routerClient = pkgs.runCommand "burl-router-render-client"
         { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
-        shipped=${config.packages.burl-ui}/bin/burl-router
+        shipped=${config.legacyPackages.plain-burl-ui}/bin/burl-router
         exports="$(grep -c '^export ' "$shipped")"
         if [ "$exports" != 3 ] || ! grep -q "^export LC_ALL='C'$" "$shipped"; then
           echo "routerClient: $shipped has $exports export lines; expected 3 (LD_LIBRARY_PATH twice and LC_ALL=C)." >&2
           echo "Mirror the wrapper here, or the render check runs a different environment from the program." >&2
           exit 1
         fi
-        makeWrapper ${config.packages.burl-ui}/bin/.burl-router-wrapped $out/bin/burl-router \
+        makeWrapper ${config.legacyPackages.plain-burl-ui}/bin/.burl-router-wrapped $out/bin/burl-router \
           --set LD_LIBRARY_PATH "${pkgs.mesa}/lib" \
           --set LC_ALL C
       '';
@@ -615,7 +615,7 @@
       routerPresses = { window, strict, name, runs ? 1, await ? "30", burners ? 0, testKill ? "" }: pkgs.runCommand name
         { nativeBuildInputs = renderDeps ++ [ pkgs.xdotool pkgs.iproute2 pkgs.coreutils pkgs.gnugrep pkgs.gnused pkgs.gawk ];
           UI = window;
-          BE = config.packages.burl-backend;
+          BE = config.legacyPackages.plain-burl-backend;
           PHONE = config.packages.burl-router-phone;
           MESA = pkgs.mesa;
           ALWAYS_OK = if strict then "" else "1";
@@ -644,7 +644,7 @@
       # A window whose Allow does nothing: the same source with the call that
       # signs and sends home's half taken out. `--replace-fail` makes the
       # mutant fail to build, not quietly be the real window, if that line moves.
-      routerWindowAllowNoop = config.packages.burl-ui.overrideAttrs (old: {
+      routerWindowAllowNoop = config.legacyPackages.plain-burl-ui.overrideAttrs (old: {
         pname = "burl-ui-allow-noop";
         postPatch = (old.postPatch or "") + ''
           substituteInPlace src/burl_ui/router_pairs.cr \
@@ -744,7 +744,7 @@
       '' + ''
         HARNESS=${./spec/render/harness.sh} \
         RENDER_DISPLAYS="''${render_displays:-''${DISPLAY:-}}" \
-        BURL_UI="''${burl_ui:-${config.packages.burl-ui}/bin/burl-ui}" \
+        BURL_UI="''${burl_ui:-${config.legacyPackages.plain-burl-ui}/bin/burl-ui}" \
         RENDER_GL="''${render_gl:-none}" \
         ${if goldenFromArg
           then ''RENDERER_FILE="''${golden_dir%/}.renderer"''
@@ -1095,21 +1095,31 @@
       # The presses pass against the real window, exiting 0 whatever it found, so a failed run still leaves its log and its shots to read:
       # `nix build .#burl-router-presses-evidence`. `checks.burl-router-presses` is the same run that fails.
       packages.burl-router-presses-evidence = routerPresses {
-        window = config.packages.burl-ui; strict = false; name = "burl-router-presses-evidence";
+        window = config.legacyPackages.plain-burl-ui; strict = false; name = "burl-router-presses-evidence";
       };
 
       # The pass ten times in a row, for the flake that cost a batch a red (a key's "last synced" minute rolling over
       # between two frames): `nix build .#burl-router-presses-stress`. Not a check; it is how a fix is proved.
       packages.burl-router-presses-stress = routerPresses {
-        window = config.packages.burl-ui; strict = true; name = "burl-router-presses-stress"; runs = 10;
+        window = config.legacyPackages.plain-burl-ui; strict = true; name = "burl-router-presses-stress"; runs = 10;
       };
 
       # The same under load: twice as many busy loops as CPUs beside each pass, five passes in a row.
       packages.burl-router-presses-loaded = routerPresses {
-        window = config.packages.burl-ui; strict = true; name = "burl-router-presses-loaded"; runs = 5; burners = 24;
+        window = config.legacyPackages.plain-burl-ui; strict = true; name = "burl-router-presses-loaded"; runs = 5; burners = 24;
       };
 
-      packages.burl-ui = pkgs.stdenv.mkDerivation ({
+      # A function of the version it reports and the burl-backend it links,
+      # so `packages.burl-ui` is the installable build (`burlStamp`, with the
+      # installable backend) and `legacyPackages.plain-burl-ui` the one checks
+      # run (`burlVersion`): flake.nix says why.
+      packages.burl-ui = config.legacyPackages.burlUiAt {
+        burlVersion = burlStamp; burlBackend = config.packages.burl-backend;
+      };
+      legacyPackages.plain-burl-ui = config.legacyPackages.burlUiAt {
+        inherit burlVersion; burlBackend = config.legacyPackages.plain-burl-backend;
+      };
+      legacyPackages.burlUiAt = { burlVersion, burlBackend }: pkgs.stdenv.mkDerivation ({
         pname = "burl-ui";
         version = burlVersion;
         # `assets/` on top of the code because the installPhase below is
@@ -1268,9 +1278,9 @@
           # able to run one. These are links to packages.burl-backend, not
           # copies, so a profile that also lists burl-backend gets the same
           # file twice, which buildEnv accepts (checks.burl-package-overlap).
-          ln -s ${config.packages.burl-backend}/bin/burl-backend $out/bin/burl-backend
+          ln -s ${burlBackend}/bin/burl-backend $out/bin/burl-backend
           # stdenv gzips man pages, so the file is burl-backend.1.gz there; the glob takes whichever name it has.
-          ln -s ${config.packages.burl-backend}/share/man/man1/burl-backend.1* $out/share/man/man1/
+          ln -s ${burlBackend}/share/man/man1/burl-backend.1* $out/share/man/man1/
         '' + lib.optionalString isLinux ''
           cp burl-ui $out/bin/
           wrapProgram $out/bin/burl-ui \
@@ -1414,7 +1424,7 @@
 
           install -Dm644 assets/Info.plist $app/Contents/Info.plist
           substituteInPlace $app/Contents/Info.plist \
-            --subst-var-by version ${burlVersion}
+            --subst-var-by version ${lib.head (lib.splitString "-" burlVersion)}
           install -Dm644 ${config.packages.burl-icns} \
             $app/Contents/Resources/burl.icns
 
@@ -1760,7 +1770,7 @@
         runtimeInputs = renderDeps;
         text = softwareGlPreamble { hostGl = true; overridable = true; } + ''
           out_dir="''${1:-$(mktemp -d)}"
-          echo "render output: $out_dir (burl-ui: ''${burl_ui_exec:-''${burl_ui:-${config.packages.burl-ui}/bin/burl-ui}})"
+          echo "render output: $out_dir (burl-ui: ''${burl_ui_exec:-''${burl_ui:-${config.legacyPackages.plain-burl-ui}/bin/burl-ui}})"
           ${harnessInvocation { outDir = "\"$out_dir\""; }}
         '';
       });
@@ -2644,7 +2654,7 @@
         # second.
         burl-crash-artifact = pkgs.runCommand "burl-crash-artifact" { } ''
           export HOME=$TMPDIR
-          bash ${./crash-artifact-check.sh} ${config.packages.burl-ui}/bin/burl-ui
+          bash ${./crash-artifact-check.sh} ${config.legacyPackages.plain-burl-ui}/bin/burl-ui
           touch $out
         '';
 
@@ -3103,7 +3113,7 @@
         # Remove link, each judged by what the router then says to the
         # phone's key. Every button is read off the frame drawn.
         burl-router-presses = routerPresses {
-          window = config.packages.burl-ui; strict = true; name = "burl-router-presses";
+          window = config.legacyPackages.plain-burl-ui; strict = true; name = "burl-router-presses";
         };
 
         # Its mutant: a window whose Allow does nothing. The pass must report
@@ -3134,7 +3144,7 @@
         # a failure with a live window, which must read "alive", not "died".
         burl-router-presses-windowdeath = let
           killedRun = routerPresses {
-            window = config.packages.burl-ui; strict = false; name = "burl-router-presses-killed"; await = "5"; testKill = "KILL";
+            window = config.legacyPackages.plain-burl-ui; strict = false; name = "burl-router-presses-killed"; await = "5"; testKill = "KILL";
           };
         in pkgs.runCommand "burl-router-presses-windowdeath" { } ''
           log=${killedRun}/log

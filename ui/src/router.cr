@@ -36,6 +36,7 @@ require "./burl_ui/router_start"
 require "./burl_ui/router_input"
 require "./burl_ui/router_pairs"
 require "./burl_ui/clipboard"
+require "./burl_ui/version"
 
 module Burl
   module UI
@@ -464,6 +465,13 @@ module Burl
       end
     end
   end
+end
+
+# `burl-router --version` (plan 282, DEVVERSION), as burl-ui, burl-backend
+# and burl-mcp answer it, before any window opens.
+if ARGV == ["--version"] || ARGV == ["-v"]
+  puts "burl-router #{Burl::UI::VERSION}"
+  exit 0
 end
 
 Burl::UI::RouterWindow.run
