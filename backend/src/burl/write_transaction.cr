@@ -234,6 +234,26 @@ module Burl
     end
   end
 
+  # A save a newer file refused, kept in its write log instead (ADR-0070,
+  # plan 2320 WLOG-2). Raised after the entry commits, so no caller is
+  # told a save landed when it only waits for a newer burl to add it.
+  # A `NewerFileRefused`, so every caller that answers a file from the
+  # future answers this one as it does today, until WLOG-3 (burl-mcp) and
+  # WLOG-8 (the window) catch it by name.
+  class KeptInLog < NewerFileRefused
+    # The entry's `write_log.seq`.
+    getter seq : Int64
+    # The refusal the entry stands in for.
+    getter refused : Exception
+
+    def initialize(@seq : Int64, @refused : Exception)
+      super()
+      @message = "a newer burl upgraded this file while it was open here, so " \
+                 "this change was kept in the file's write log for that burl " \
+                 "to add. Nothing else was written."
+    end
+  end
+
   # A write refused because another process holds this file's write lock
   # and this one opened it to read while it waits (Open 360, note 257:
   # the relaunch during the previous burl's quit tail).
@@ -492,7 +512,11 @@ module Burl
     # (`Import.read_file`). A write that skips it writes into a file
     # whose schema this build does not know, or that a newer burl wrote;
     # a drain did, until plan 285 UNKNOWNSCHEMA.
-    def self.refuse_unwritable!(session : DB::Database) : Nil
+    #
+    # `newer: false` is the write log's (ADR-0070 section 3): every arm but
+    # the two that say a newer burl owns the file. Only `WriteLog` passes
+    # it, for its one INSERT.
+    def self.refuse_unwritable!(session : DB::Database, newer : Bool = true) : Nil
       # Ticket #108, rebuilt per ADR-0025's amendment: refuse before the
       # write lock is even asked for, and before a connection is even
       # checked out, when this database's schema -- asked once, at
@@ -526,6 +550,7 @@ module Burl
       raise UnwritableRefused.new if SchemaKnowledge.unwritable?(session)
       # Open 360: held elsewhere, and first -- see `HeldElsewhereRefused`.
       raise HeldElsewhereRefused.new if SchemaKnowledge.held_elsewhere?(session)
+      return unless newer
       raise NewerFileRefused.new if SchemaKnowledge.from_the_future?(session)
 
       unless (unknown = SchemaKnowledge.unknown_objects_for(session)).empty?
@@ -544,10 +569,15 @@ module Burl
     # already inside a transaction it owns (`Burl::Migrate` is the one
     # that does this), and nesting a second `BEGIN` there is an error
     # rather than a saving.
-    def self.open(session : DB::Database | DB::Connection, &)
+    #
+    # `log_only: true` is `WriteLog`'s window and no one else's: it skips
+    # the newer-file arms, here and in `SchemaKnowledge.recheck!`, so the
+    # log's one INSERT can land on a file a newer burl upgraded. Its block
+    # checks the log's frozen shape under the lock before it writes.
+    def self.open(session : DB::Database | DB::Connection, log_only : Bool = false, &)
       return yield session if session.is_a?(DB::Connection)
 
-      refuse_unwritable!(session)
+      refuse_unwritable!(session, newer: !log_only)
 
       conn = session.checkout
       # Before anything else: undo whatever an earlier refusal left
@@ -589,7 +619,7 @@ module Burl
       committed = false
       begin
         # Inside the window, so a refusal rolls back like any other raise.
-        SchemaKnowledge.recheck!(session, conn)
+        SchemaKnowledge.recheck!(session, conn) unless log_only
         result = yield conn
         # Read under the same lock, so the next write's tag check starts
         # past this write's own objects rather than reading them back; kept
@@ -598,7 +628,10 @@ module Burl
         begin
           conn.exec "COMMIT"
           committed = true
-          SchemaKnowledge.mark_written!(session, written_to)
+          # Not the log's window: it skipped the tag check, so moving the
+          # mark would step past a newer burl's objects unread, and the
+          # next ordinary write would no longer be refused (WLOG-2).
+          SchemaKnowledge.mark_written!(session, written_to) unless log_only
         rescue ex : SQLite3::Exception
           # A `COMMIT` that does not commit leaves nothing durable, so
           # the caller is told what a refusal at `BEGIN` tells it:

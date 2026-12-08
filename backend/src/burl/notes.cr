@@ -8,6 +8,7 @@ require "./sort_key"
 require "./device_id"
 require "./attribution"
 require "./write_transaction"
+require "./write_log"
 require "./force_align"
 require "./blocks"
 require "./merkle"
@@ -1247,6 +1248,9 @@ module Burl
         # would record the note without its re-mapped spans.
         remap_rich_spans!(id, spans, body)
       end
+    rescue ex : NewerFileRefused | UnknownSchemaRefused
+      # A newer file: kept in the write log, base unknown (WLOG-2).
+      keep_save!(id, ex, WriteLog::UNKNOWN_BASE, Blocks.split(body).map { |text| {nil.as(String?), text} })
     end
 
     # Adds `text` to the end of a note, without reading -- or rewriting
@@ -1284,6 +1288,36 @@ module Burl
         remap_rich_spans!(id, spans, body)
       end
       written
+    rescue ex : NewerFileRefused | UnknownSchemaRefused
+      # A newer file: kept in the write log, base unknown (WLOG-2). The
+      # change is the whole body the append would have left.
+      keep_save!(id, ex, WriteLog::UNKNOWN_BASE, appended_lines(id, text))
+    end
+
+    # The note's lines after `Blocks#append_paragraph` would add `text`,
+    # read without writing: its rule, mirrored. An empty note (one blank
+    # line or none) becomes `text`'s lines. Otherwise trailing blank lines
+    # go, one blank line separates, and `text`'s lines follow, new lines
+    # with no id.
+    private def appended_lines(id : Int64, text : String) : Array({String?, String})
+      existing = @blocks.of(id)
+      added = Blocks.split(text).map { |line| {nil.as(String?), line} }
+      return added if existing.size <= 1 && existing.all? { |block| block.text.empty? }
+      keep = existing.size
+      while keep > 1 && existing[keep - 1].text.empty?
+        keep -= 1
+      end
+      existing[0, keep].map { |block| {block.stable_id.as(String?), block.text} } +
+        [{nil.as(String?), ""}] + added
+    end
+
+    # Keeps a refused save in the write log and raises `KeptInLog`
+    # (`WriteLog.keep_save!`). A `KeptInLog` from a writer this one
+    # called is passed on as it is, so one save is never kept twice.
+    private def keep_save!(id : Int64, refused : Exception, base : String,
+                           change : Array({String?, String})) : NoReturn
+      raise refused if refused.is_a?(KeptInLog)
+      WriteLog.keep_save!(@db, id, base, change, refused)
     end
 
     # The `{rich_spans, body}` a span re-map needs, or nil when this note
@@ -1368,6 +1402,9 @@ module Burl
         written
       end
       ids
+    rescue ex : NewerFileRefused | UnknownSchemaRefused
+      # A newer file: kept in the write log, base unknown (WLOG-2).
+      keep_save!(id, ex, WriteLog::UNKNOWN_BASE, lines)
     end
 
     # `#set_body_lines` for a buffer that also carries the blocks it was
@@ -1419,6 +1456,10 @@ module Burl
         result
       end
       merged
+    rescue ex : NewerFileRefused | UnknownSchemaRefused
+      # A newer file: kept in the write log with the caller's read as its
+      # base, or unknown for a forced write, which read nothing (WLOG-2).
+      keep_save!(id, ex, force ? WriteLog::UNKNOWN_BASE : WriteLog.base_of(base), lines)
     end
 
     # A forced write: `lines` with no base, which may not overwrite a
@@ -1567,6 +1608,12 @@ module Burl
         result
       end
       merged
+    rescue ex : NewerFileRefused | UnknownSchemaRefused
+      # A newer file: kept in the write log with the caller's read as its
+      # base (WLOG-2). `lines` is set before the window opens, so a
+      # refusal always finds it.
+      raise ex unless lines
+      keep_save!(id, ex, WriteLog.base_of(base), lines)
     end
 
     # Raised by `#blocks_at` when a base hash names something that is not
