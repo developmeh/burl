@@ -1,0 +1,3 @@
+# SETROUTE (d): the wrap dropdown open, and a press on Close (75, 418).
+# The press is the dropdown's: Close does not fire, the panel stays.
+mode Settings

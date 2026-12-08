@@ -1561,7 +1561,17 @@ module Burl
         dispatch_keys(Keys::Chain::SettingsKeys) { |row| fire!(row); true }
 
         return unless Raylib::MouseButton::Left.pressed?
-        mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+        settings_press!(Raylib.get_mouse_x, Raylib.get_mouse_y)
+      end
+
+      # A press at (mx, my) while the panel is open: the real press, from
+      # `#update_settings`, and a scripted `click:x:y` (`#scripted_click`),
+      # so both take one path (SETROUTE). It reaches the menu rows below the
+      # form and the click-away. A press on the form is the raygui
+      # control's, which reads raylib's own mouse in `#draw`; a script
+      # cannot press one, so a scripted click there only shows that this
+      # arm leaves it alone.
+      private def settings_press!(mx : Int32, my : Int32) : Nil
         # A press over the form block belongs to the raygui control under
         # it, which does its own hit-testing later this same frame in
         # `#draw`. Without this the press would be resolved *here* first,

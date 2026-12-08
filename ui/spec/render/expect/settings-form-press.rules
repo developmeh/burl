@@ -1,0 +1,3 @@
+# SETROUTE (c): a press on the form at (100, 120) is the raygui control's;
+# `#settings_press!` leaves it, so the panel is not dismissed.
+mode Settings
