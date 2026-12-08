@@ -1,0 +1,4 @@
+# FILEROUTE: a press at (600, 300), clear of the File menu, dismisses it.
+# Nothing under the press is clicked: the selection stays on Welcome.
+mode Tree
+selected 0

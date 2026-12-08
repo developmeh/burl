@@ -9101,6 +9101,20 @@ seen-view-author-alias	expand-all,edit-body,select-all,clipboard:# Release check
 # the row's own action is what is under test, with nothing said.
 notices-history	expand-all,down,copy-note-ref,copy-note-ref-link,notices
 notices-empty	file-menu,file-menu-up,file-menu-up,file-menu-enter
+# FILEROUTE: Notices picked by a click on its row rather than by keys,
+# through the menu's own press (`#file_menu_press!`). Pixel-equal to
+# notices-empty above.
+file-menu-row-clicked	file-menu,click:30:396
+# A press clear of the menu dismisses it: the click-away dispatches
+# "escape", and nothing under it is clicked.
+file-menu-click-away	file-menu,click:600:300
+# A press on the footer's own menu button while the menu is open is left
+# to that button, which closes it on the release (raygui fires buttons on
+# release). A script presses without releasing, so this is the frame
+# between the two: the press alone has not closed the menu. Without the
+# `in_footer_menu?` return, the press closed it and the release opened it
+# again, a toggle that visibly did nothing.
+file-menu-footer-press	file-menu,click:30:440
 
 # --- plan 285 DESK-TREENAV: the tree's filter box (REVIEW 1681 and 1751) ---
 #

@@ -1274,7 +1274,13 @@ module Burl
         dispatch_keys(Keys::Chain::FileMenuKeys) { |row| fire!(row); true }
 
         return unless Raylib::MouseButton::Left.pressed?
-        mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+        file_menu_press!(Raylib.get_mouse_x, Raylib.get_mouse_y)
+      end
+
+      # A press at (mx, my) while the menu is open: the real press, from
+      # `#update_file_menu`, and a scripted `click:x:y` (`#scripted_click`),
+      # so both take one path (FILEROUTE).
+      private def file_menu_press!(mx : Int32, my : Int32) : Nil
         # The footer's own trigger is not a click-away. raygui's button
         # fires on *release* (see `FooterSurface#draw` and
         # `App#footer_menu_pressed`), so

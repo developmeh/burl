@@ -1,0 +1,3 @@
+# FILEROUTE: a press on the footer's menu button while the menu is open.
+# The press alone leaves the menu open; the button closes it on release.
+mode FileMenu
