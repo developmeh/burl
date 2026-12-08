@@ -9,6 +9,12 @@ module Burl
       # - `history-do:<verb>:<title>[:<arg>]`: `save` (arg is the body,
       #   `|` for a new line), `rename` (arg is the new title), `move`
       #   (arg is the new parent's title, or `top`), `trash`.
+      # - `history-seed:<title>`: a `create` row for a note the demo seed
+      #   made, at the version it has now. The seed writes no log, so
+      #   without it a scenario's first save or rename has nothing to
+      #   count against: no line count, and "renamed" with no old title.
+      #   A script step rather than rows in `demo_seed.cr`, which every
+      #   scenario opens, so only the scenarios that ask move.
       # - `history-by:<who>`: who the next changes are by, as burl-mcp
       #   names its client (`mcp:claude`); `-` is the person again.
       # - `history-stamp:<D.HH.MM>/<D.HH.MM>/...`: the times of the
@@ -21,6 +27,9 @@ module Burl
           verb, _, rest = step[11..].partition(':')
           title, _, arg = rest.partition(':')
           script_history_do!(verb, title, arg)
+        when .starts_with?("history-seed:")
+          title = step[13..]
+          @notes.log!(@notes.resolve_title(title) || raise("no note titled #{title.inspect}"), "create")
         when .starts_with?("history-by:")
           who = step[11..]
           Burl::NoteLog.by = who == "-" ? nil : who
