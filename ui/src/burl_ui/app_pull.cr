@@ -249,12 +249,13 @@ module Burl
             @pull_identity = identity
             @pull_fingerprint = identity.fingerprint
             @pull_verdict = pull_verdict_label(verdict)
+            budget = Burl::YieldBudget.new
             Burl::Serve::Client.fetch(base, bearer, destination,
               identity: identity,
               progress: ->(so_far : Int64, total : Int64?) do
                 @pull_bytes = so_far
                 @pull_total = total
-                Fiber.yield
+                budget.tick
                 nil
               end)
             Burl::Serve::RecentHosts.record!(base)
@@ -407,13 +408,15 @@ module Burl
         Dir.mkdir_p(File.dirname(destination))
         spawn do
           begin
+            budget = Burl::YieldBudget.new
             counted = ->(so_far : Int64, total : Int64?) do
               @pull_bytes = so_far
               @pull_total = total
               # See the header: the hook is the yield point as well as
               # the counter, or a fast link starves the frame loop the
-              # progress is being drawn into.
-              Fiber.yield
+              # progress is being drawn into. Once per budget, not per
+              # chunk (SENDSPEED, `Burl::YieldBudget`).
+              budget.tick
               nil
             end
             unless pull_by_diff?(url, code, destination, counted)

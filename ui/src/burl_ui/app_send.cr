@@ -189,12 +189,14 @@ module Burl
         @send_stage = "sending"
         spawn do
           snapshot = File.tempname("burl-send", ".burl")
+          budget = Burl::YieldBudget.new
           progress = ->(so_far : Int64, total : Int64) do
             @send_bytes = so_far
             @send_total = total
             # The hook is the yield point, for `app_pull.cr`'s reason:
-            # a socket that never blocks would starve the frame loop.
-            Fiber.yield
+            # a socket that never blocks would starve the frame loop. Once
+            # per budget, not per chunk (SENDSPEED, `Burl::YieldBudget`).
+            budget.tick
             nil
           end
           begin
