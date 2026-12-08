@@ -1,0 +1,5 @@
+@startuml
+[A] -le-> x
+[A] -ri-> y
+[A] -do-> z
+@enduml

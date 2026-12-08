@@ -221,9 +221,12 @@ module PlantUML::Description
     PORT      = /\A(portin|portout|port)#{WS}+([\p{L}\p{N}_.]+)\z/i
     SHORTHAND = /\A\[([^\]\[*][^\]\[]*)\](?:#{WS}+as#{WS}+([\p{L}\p{N}_]+))?#{PLAIN_STEREOS}\z/
     # A plain link (12 G6, S33): an end is an alias or a `[L]`; its arrow may
-    # be `-[...]->`, and an inline style may follow its far end (12 S41).
+    # be `-[...]->` or name a direction, `-left->` (12 S48), and an inline
+    # style may follow its far end (12 S41).
+    PLAIN_DIR  = %q((?i:left|right|down|up|le|ri|do|l|r|u|d))
+    DIRECTIONS = {'l' => "LEFT", 'r' => "RIGHT", 'u' => "UP", 'd' => "DOWN"}
     PLAIN_END  = %q((\[[^\]\[*][^\]\[]*\]|\(\)[ \t]*[\p{L}\p{N}_.]+|[\p{L}\p{N}_.]+))
-    PLAIN_LINK = /\A#{PLAIN_END}#{WS}*(-|--|->|-->|<--|\.\.>|\.\.|~~|==|-\[[^\]\[]*\]->)#{WS}*#{PLAIN_END}(?:#{WS}+(#\S+))?(?:#{WS}*:#{WS}*(.*))?\z/
+    PLAIN_LINK = /\A#{PLAIN_END}#{WS}*(-|--|->|-->|<--|<-|\.\.>|\.\.|~~|==|-\[[^\]\[]*\]->|<?(?:-+#{PLAIN_DIR}-+|\.+#{PLAIN_DIR}\.+)>?)#{WS}*#{PLAIN_END}(?:#{WS}+(#\S+))?(?:#{WS}*:#{WS}*(.*))?\z/
     # A line shaped like a plain link whose arrow G6 does not draw (`--o`,
     # `-[#red]->`): named by its arrow.
     PLAIN_LINKISH = /\A#{PLAIN_END}#{WS}+(\S*[-.]\S*)#{WS}+#{PLAIN_END}/
@@ -441,9 +444,10 @@ module PlantUML::Description
       {a, b}.all? { |e| plain.call(e) || !taken?(e) } && {a, b}.any? { |e| plain.call(e) }
     end
 
-    # A plain link (12 G6, S33): `--` and `-->` are length 2, `-` and `->`
-    # length 1; `>` heads at the far end, `<--` at the near one; `..>` is
-    # dotted. `-[...]->` is `-->` with a bracket (12 S41).
+    # A plain link (12 G6, S33): `--` and `-->` are length 2, `-`, `->` and
+    # `<-` (S47) length 1; `>` heads at the far end, `<--` at the near
+    # one; `..>` is dotted. `-[...]->` is `-->` with a bracket (12 S41). A
+    # direction, `-left->`, sets its own length, its dashes or dots (12 S48).
     private def plain_link(m, raw, number)
       arrow, bracket = m[2], nil
       arrow, bracket = "-->", arrow[2...-3] if arrow.starts_with?("-[")
@@ -453,8 +457,11 @@ module PlantUML::Description
       from, to, label = end_alias(m[1], raw, number), end_alias(m[3], raw, number), m[5]?
       return if from.nil? || to.nil?
       return gap(number, raw, "a link from #{from} to itself") if from == to
-      length = arrow.in?("-", "->") ? 1 : 2
-      @links << Link.new(from, to, label || "", number, length, nil, arrow.ends_with?('>'), arrow.starts_with?('<'), style.hidden,
+      return gap(number, raw, "a link written #{arrow}") if arrow.starts_with?('<') && arrow.ends_with?('>')
+      length, dir = arrow.in?("-", "->", "<-") ? 1 : 2, arrow[/\p{L}+/]?
+      length = arrow.count(arrow.lchop('<')[0]) if dir
+      @links << Link.new(from, to, label || "", number, length, dir.try { |d| DIRECTIONS[d[0].downcase] },
+        arrow.ends_with?('>'), arrow.starts_with?('<'), style.hidden,
         plain: true, dotted: arrow.starts_with?('.'), body: arrow.lchop('<')[0], paint: style.paint)
     end
 
@@ -647,7 +654,13 @@ module PlantUML::Description
 
   private def self.plain_component?(u : Unsupported) : Bool
     s = u.source.strip
-    Parser::COMPONENT_LINE.matches?(s) || Parser::NODE_LINE.matches?(s) || Parser::FILE_LINE.matches?(s) || Parser::CARD_LINE.matches?(s) || Parser::SHORTHAND.matches?(s) || (s.starts_with?('[') && Parser::PLAIN_LINK.matches?(s))
+    Parser::COMPONENT_LINE.matches?(s) || Parser::NODE_LINE.matches?(s) || Parser::FILE_LINE.matches?(s) || Parser::CARD_LINE.matches?(s) || Parser::SHORTHAND.matches?(s) || shorthand_link?(s)
+  end
+
+  # A plain link with a `[L]` at either end (12 S33, S47): `[a] --> b`,
+  # `DataAccess - [First Component]`.
+  private def self.shorthand_link?(s : String) : Bool
+    Parser::PLAIN_LINK.match(s).try { |m| m[1].starts_with?('[') || m[3].starts_with?('[') } || false
   end
 
   private def self.catch_all?(u : Unsupported) : Bool

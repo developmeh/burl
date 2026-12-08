@@ -1,0 +1,6 @@
+@startuml
+[A] -l-> x
+[A] -r-> y
+[A] -u-> z
+[A] -d-> w
+@enduml
