@@ -1,0 +1,4 @@
+@startuml
+[c] --> :a:
+:a: --> (u)
+@enduml

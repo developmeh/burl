@@ -259,6 +259,8 @@ module PlantUML::Description
       when "folder"    then [{x, y, x + img.width, y + img.height}]
       when "database"  then shape_extent("database", x, y, img.width, img.height)
       when "cloud"     then [Cloud.extent(x, y, img.width, img.height)]
+      when "actor"     then Actor.extent(img, x, y, m)
+      when "usecase"   then [{x, y, x + img.width - 1, y + img.height - 1}]
       else                  shape_extent("rectangle", x, y, img.width, img.height)
       end
     end
@@ -326,6 +328,15 @@ module PlantUML::Description
     private def self.card(items : Array(Render::DL::Prim), image : EntityImage, x : Float64, y : Float64) : Nil
       paint = Render::DL::Paint.new(fill: "#F1F1F1", stroke: Render::DL::Stroke.new("#181818", Style::BORDER))
       items << Render::DL::Rect.new(x, y, image.width, image.height, paint, FILE_CORNER, FILE_CORNER)
+      image.draw_text(items, x, y, COMPONENT_PAINT)
+    end
+
+    # A use case (12 S52; `EntityImageUseCase`): its ellipse, filling its
+    # box, filled #F1F1F1 and stroked #181818 at 0.5, then its label.
+    private def self.usecase(items : Array(Render::DL::Prim), image : EntityImage, x : Float64, y : Float64) : Nil
+      paint = Render::DL::Paint.new(fill: "#F1F1F1", stroke: Render::DL::Stroke.new("#181818", Style::BORDER))
+      rx, ry = image.width / 2, image.height / 2
+      items << Render::DL::Ellipse.new(x + rx, y + ry, rx, ry, paint)
       image.draw_text(items, x, y, COMPONENT_PAINT)
     end
 

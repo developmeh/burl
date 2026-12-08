@@ -1,0 +1,3 @@
+@startuml
+(U) --> b
+@enduml

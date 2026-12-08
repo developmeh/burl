@@ -10,9 +10,11 @@ module PlantUML::Description
   # `tags` are the stereotypes C4's `$tags` writes ahead of the kind,
   # `<<t1>><<t2>><<container>>`, in source order (12 S19).
   # `stereos` are a plain component's `<<s>>`s, drawn above its name (12 S44).
+  # `unknown`: a link end nothing declared, an interface until the source
+  # ends, and then an actor in a diagram with a use case or an actor (12 G10).
   record Entity, alias : String, label : String, stereotype : String, line_number : Int32, group : String? = nil,
     shape : String = "rectangle", tags : Array(String) = [] of String, flattened : Bool = false,
-    stereos : Array(String) = [] of String do
+    stereos : Array(String) = [] of String, unknown : Bool = false do
     # Every stereotype, tags first, in the order they are drawn. A lookup
     # takes the key written last over all of them (`Style#first`).
     def stereotypes : Array(String)
@@ -20,11 +22,12 @@ module PlantUML::Description
     end
 
     # A plain diagram's element (12 G6, G8, G9, S43): a component, a node,
-    # an interface or a port. A `database`, `storage`, `folder` or `frame`
+    # an interface or a port, or an actor or a use case outside C4 (12 G10).
+    # A `database`, `storage`, `folder` or `frame`
     # leaf is one too (12 S49); C4's database carries its kind as a
     # stereotype and is not.
     def plain? : Bool
-      shape.in?("component", "node", "interface", "file", "card") || port? ||
+      shape.in?("component", "node", "interface", "file", "card", "usecase") || port? || (shape == "actor" && stereotype.empty?) ||
         (SHAPE_LEAVES.includes?(shape) && stereotype.empty?)
     end
 
@@ -260,11 +263,16 @@ module PlantUML::Description
     # style may follow its far end (12 S41).
     PLAIN_DIR  = %q((?i:left|right|down|up|le|ri|do|l|r|u|d))
     DIRECTIONS = {'l' => "LEFT", 'r' => "RIGHT", 'u' => "UP", 'd' => "DOWN"}
-    PLAIN_END  = %q((\[[^\]\[*][^\]\[]*\]|\(\)[ \t]*[\p{L}\p{N}_.]+|[\p{L}\p{N}_.]+))
-    PLAIN_LINK = /\A#{PLAIN_END}#{WS}*(-|--|->|-->|<--|<-|\.\.>|\.\.|~~|==|-\[[^\]\[]*\]->|<?(?:-+#{PLAIN_DIR}-+|\.+#{PLAIN_DIR}\.+)>?)#{WS}*#{PLAIN_END}(?:#{WS}+(#\S+))?(?:#{WS}*:#{WS}*(.*))?\z/
+    # An end may also be an actor's `:L:` or a use case's `(L)` (12 G10),
+    # and an arrow of three dashes or more is that long (use-case-diagram-10's
+    # `--->`).
+    PLAIN_END  = %q((\[[^\]\[*][^\]\[]*\]|\(\)[ \t]*[\p{L}\p{N}_.]+|\([^()]+\)|:[^:]+:|[\p{L}\p{N}_.]+))
+    PLAIN_LINK = /\A#{PLAIN_END}#{WS}*(---+>?|<---+|-|--|->|-->|<--|<-|<\.\.|\.\.>|\.\.|~~|==|-\[[^\]\[]*\]->|<?(?:-+#{PLAIN_DIR}-+|\.+#{PLAIN_DIR}\.+)>?)#{WS}*#{PLAIN_END}(?:#{WS}+(#\S+))?(?:#{WS}*:#{WS}*(.*))?\z/
     # A line shaped like a plain link whose arrow G6 does not draw (`--o`,
     # `-[#red]->`): named by its arrow.
     PLAIN_LINKISH = /\A#{PLAIN_END}#{WS}+(\S*[-.]\S*)#{WS}+#{PLAIN_END}/
+
+    @usecases : Bool
 
     def initialize(source : String)
       super(source)
@@ -273,6 +281,9 @@ module PlantUML::Description
       @groups = [] of Group
       @open = [] of String
       @anonymous = 0
+      # Whether the source has an actor or a use case line (12 G10): a link
+      # between two names nothing declares is a plain link there.
+      @usecases = source.lines.any? { |l| s = l.strip; Parser.usecase_line?(s) || ACTOR_KW.matches?(s) }
       @left_to_right = false
       @hide_stereotype = false
       @filters = [] of {String, String, Int32}
@@ -281,6 +292,11 @@ module PlantUML::Description
     def graph : Graph
       d = parse
       flatten_empty_composites
+      # A link end nothing declared is an actor in a diagram with a use
+      # case or an actor, as `makeDiagramReady` decides it (12 G10).
+      if @entities.any? { |e| e.plain? && e.shape.in?("usecase", "actor") }
+        @entities.map! { |e| e.unknown ? e.copy_with(shape: "actor", unknown: false) : e }
+      end
       written = @entities.size
       if (f = @filters.first?) && @entities.any? { |e| !e.plain? }
         # Unmeasured beside C4's elements.
@@ -406,10 +422,13 @@ module PlantUML::Description
         component(m[1]? || m[2], m[3]?, raw, number, shape: "node")
       when m = PORT.match(text)
         port(m[1].downcase, m[2], raw, number)
+      when usecase_declared?(text, raw, number)
       when (m = PLAIN_LINK.match(text)) && plain_ends?(m[1], m[3])
         plain_link(m, raw, number)
       when (m = PLAIN_LINKISH.match(text)) && plain_ends?(m[1], m[3])
         gap(number, raw, "a link written #{m[2]}")
+      when (refusal = Parser.usecase_refusal(text))
+        gap(number, raw, refusal)
       when (refused = REFUSED_LINES.find { |(re, _)| re.matches?(text) })
         gap(number, raw, refused[1])
       else
@@ -502,9 +521,14 @@ module PlantUML::Description
     # a `[L]` or a `() X`, which declare one, or a name nothing declares,
     # which becomes an interface, and at least one end not that last kind.
     # Any other line is left to C4's link reading, which names it.
+    #
+    # A `:L:` or a `(L)` declares an actor or a use case as `[L]` does a
+    # component, and where the source has an actor or a use case, a link
+    # between two names nothing declares is a plain one too (12 G10, u04).
     private def plain_ends?(a : String, b : String) : Bool
-      plain = ->(e : String) { e.starts_with?('[') || e.starts_with?("()") || @entities.any? { |x| x.alias == e && x.plain? } }
-      {a, b}.all? { |e| plain.call(e) || !taken?(e) } && {a, b}.any? { |e| plain.call(e) }
+      plain = ->(e : String) { e.starts_with?('[') || e.starts_with?("()") || Parser.usecase_end?(e) || @entities.any? { |x| x.alias == e && x.plain? } }
+      return false unless {a, b}.all? { |e| plain.call(e) || !taken?(e) }
+      {a, b}.any? { |e| plain.call(e) } || @usecases
     end
 
     # A plain link (12 G6, S33): `--` and `-->` are length 2, `-`, `->` and
@@ -522,23 +546,32 @@ module PlantUML::Description
       return gap(number, raw, "a link from #{from} to itself") if from == to
       return gap(number, raw, "a link written #{arrow}") if arrow.starts_with?('<') && arrow.ends_with?('>')
       length, dir = arrow.in?("-", "->", "<-") ? 1 : 2, arrow[/\p{L}+/]?
-      length = arrow.count(arrow.lchop('<')[0]) if dir
+      length = arrow.count(arrow.lchop('<')[0]) if dir || arrow.count('-') > 2
       @links << Link.new(from, to, label || "", number, length, dir.try { |d| DIRECTIONS[d[0].downcase] },
         arrow.ends_with?('>'), arrow.starts_with?('<'), style.hidden,
-        plain: true, dotted: arrow.starts_with?('.'), body: arrow.lchop('<')[0], paint: style.paint)
+        plain: true, dotted: arrow.lchop('<').starts_with?('.'), body: arrow.lchop('<')[0], paint: style.paint)
     end
 
     # A link end's alias: a `[L]` names the component labelled `L`, a
-    # `() X` the interface `X`, and either declares it if it is not yet; a
-    # name nothing declares becomes an interface (12 G9, S39).
+    # `() X` the interface `X`, a `:L:` the actor `L` and a `(L)` the use
+    # case `L` (12 G10), and each declares it if it is not yet; a name
+    # nothing declares is an interface until the source ends (12 G9, S39,
+    # G10).
     private def end_alias(e : String, raw, number) : String?
       if e.starts_with?('[')
         label = e[1...-1]
         component(label, nil, raw, number) unless @entities.any?(&.alias.==(label))
         return label
       end
+      if Parser.usecase_end?(e)
+        label = e[1...-1]
+        component(label, nil, raw, number, shape: e.starts_with?(':') ? "actor" : "usecase") unless taken?(label)
+        return label
+      end
       name = e.starts_with?("()") ? e[2..].strip : e
-      component(name, nil, raw, number, shape: "interface") unless taken?(name)
+      unless taken?(name)
+        @entities << Entity.new(name, name, "", number, @open.last?, "interface", unknown: !e.starts_with?("()"))
+      end
       name
     end
 
@@ -722,7 +755,7 @@ module PlantUML::Description
   end
 
   # Whether the sequence parse refuses a plain element's line at its
-  # catch-all.
+  # catch-all. An actor's or a use case's line is one (12 G10).
   private def self.plain_after?(d : Diagram) : Bool
     d.unsupported.any? { |x| catch_all?(x) && plain_component?(x) }
   end
@@ -730,7 +763,7 @@ module PlantUML::Description
   private def self.plain_component?(u : Unsupported) : Bool
     s = u.source.strip
     Parser::COMPONENT_LINE.matches?(s) || Parser::NODE_LINE.matches?(s) || Parser::FILE_LINE.matches?(s) || Parser::CARD_LINE.matches?(s) ||
-      Parser::SHAPE_LEAF.matches?(s) || Parser::SHORTHAND.matches?(s) || shorthand_link?(s)
+      Parser::SHAPE_LEAF.matches?(s) || Parser::SHORTHAND.matches?(s) || shorthand_link?(s) || Parser.usecase_line?(s)
   end
 
   # A plain link with a `[L]` at either end (12 S33, S47): `[a] --> b`,

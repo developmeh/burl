@@ -4,6 +4,7 @@ require "./pdf"
 # The filter shared with the class path (12 S34, P2b).
 require "./element_filter"
 require "./description/parser"
+require "./description/parser_usecase"
 require "./description/link_style"
 require "./description/measure"
 require "./description/dot"
@@ -19,6 +20,7 @@ require "./description/frames"
 require "./description/shaped"
 require "./description/java_random"
 require "./description/cloud"
+require "./description/usecase"
 
 # PlantUML's description diagrams (plan 1277; formal-spec
 # `12-description-diagrams.md`): the subset C4's `C4_Context` writes, laid

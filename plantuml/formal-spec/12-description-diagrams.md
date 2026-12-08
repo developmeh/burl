@@ -175,6 +175,58 @@ A `package` line first hands over on the same terms as an interface line
 jar, opens with a direction and goes on with packages and no plain
 element. So does a `database`, `storage`, `folder` or `frame` body's
 opening line (S49).
+
+```
+G10 actor         = "actor" , ws+ , ( name | ':' , label , ':' | '"' , label , '"' ) , [ ws+ , "as" , ws+ , alias ]
+                  | "actor" , ws+ , name , ws+ , "as" , ws+ , '"' , label , '"'
+                  | ':' , label , ':' , [ ws+ , "as" , ws+ , alias ]
+                  | '"' , label , '"' , ws+ , "as" , ws+ , alias ;
+    usecase       = "usecase" , ws+ , ( name | '(' , label , ')' | '"' , label , '"' ) , [ ws+ , "as" , ws+ , alias ]
+                  | "usecase" , ws+ , name , ws+ , "as" , ws+ , '"' , label , '"'
+                  | '(' , label , ')' , [ ws+ , "as" , ws+ , ( alias | '(' , alias , ')' ) ]
+                  | '"' , label , '"' , ws+ , "as" , ws+ , '(' , alias , ')' ;
+    end           += ':' , label , ':' | '(' , label , ')' ;
+    arrow         += "---" , { "-" } , [ ">" ] | "<---" , { "-" } | "<.." ;
+```
+Plan 2290 U1a (burl-puml, 2026-12-08, measured on 1.2026.10 on the
+census's use-case-diagram-01, -02, -03, -07, -10, -14, -15, -16, -17,
+-19, -20, -25 and deployment-diagram-03, -06, and probes u01 to u12;
+read at a00eddaf
+in `CommandCreateElementFull`, `CommandLinkElement.getDummy` and
+`DescriptionDiagram.makeDiagramReady`). An actor and a use case are
+S51's and S52's. A `:L:` or `(L)` with no `as` is named `L`; with one,
+the alias, written bare or in the brackets of its kind (u11). A
+quoted label with `as` and no keyword is an actor (use-case-diagram-03).
+A link end written `:L:` or `(L)` declares the actor or use case
+named `L` when nothing does yet (u07, u08). After a keyword, a name
+then `as` and a quoted label names the element by the name and labels
+it by the quote (use-case-diagram-07: `usecase alias2 as
+"description2"` is `alias2`, drawn `description2`). An arrow of three
+dashes or more is as long as its dashes (use-case-diagram-10's `--->`,
+minlen 2), and `<..` is `..` with its head at the near end
+(use-case-diagram-15).
+
+A link end that names nothing is decided when the source ends, as the
+jar's `STILL_UNKNOWN`: an actor when the diagram holds a use case or an
+actor, and an interface (G9) otherwise (u01, u02, u04). In such a
+diagram, a link between two names that nothing declares is a plain link
+too (u04: `Alice -> Bob` beside `(U)`).
+
+A second declaration of a name of the same kind gives it a new label
+(use-case-diagram-03: `"Use the application" as (Use)` after a link to
+`(Use)`). One of another kind is an error to the jar (u05: `actor A`
+then `usecase A`; u09: `actor b` after a link end `b`) and is refused by
+name.
+
+The hand-off (G1) takes a source whose first catch-all is a `:L:`
+line, a `(L)` line, a `usecase` line, a keyword-less `"L" as a` line, a
+link from or to a `:L:` or a `(L)`, or a direction line with one of
+these after it. `actor` is a sequence participant, so an actor line
+alone never hands over: actors and links between them alone stay
+SEQUENCE (u10), and `actor A` before `A -> (B)` is DESCRIPTION at `(B)`
+(u03). A business or decorated `:L:`, `(L)` or `usecase` line (S52's
+refusals) hands over too, to be refused by name; one beginning `actor`
+does not, since `actor B #red` is a sequence participant.
 ## Semantics
 
 **S1. Entities and links.** Each element is an entity, in source order.
@@ -1357,6 +1409,54 @@ Refused by name, unmeasured, as S49 refuses them: a body with no member,
 a name of more than one line, one named by a quoted label alone, a
 cloud with a stereotype or a color, a port in a body, and a body under
 `componentStyle rectangle`.
+
+**S51. An actor as a stick man** (plan 2290 U1a, measured 2026-12-08
+on 1.2026.10, read against `ActorStickMan` and `USymbolSimpleAbstract`
+at a00eddaf). An actor in the default style, which is the stick man
+(G10), is S21's actor with another figure:
+- **The figure** is 27 wide and 60 tall: a 16 head over a 27 body,
+  arms 13 out each way 8 below the neck, and legs from the body's foot
+  13 out and 15 down, with T (0.5) of room round it and 1 below. Its
+  box is the figure over its label's lines, as wide as the wider, with
+  the figure centered in it and the lines left-aligned in a block
+  centered under it (c04). The head is drawn T below the box's top, an
+  ellipse filled #F1F1F1 and stroked #181818 at 0.5. The body, arms
+  and legs are one path, unfilled, from 16 + T below the top, with each
+  stroke its own move.
+- **Its extent** is S21's: the head's ellipse from its corner to 1 short
+  of its far one, every point of the path, and the label's lines, so the
+  head's top lands on the page's margin (use-case-diagram-03: the box at
+  5.5, the head at 6).
+- **Its node** is a rect of the box's size, and it has no margins.
+
+**S52. A use case** (plan 2290 U1a, measured 2026-12-08 on 1.2026.10,
+read against `EntityImageUseCase`, `TextBlockInEllipse`, `Footprint`,
+`ContainingEllipse` and `SmallestEnclosingCircle` at a00eddaf). A use
+case is an ellipse round its label's lines, which are centered:
+- **The ellipse.** Take the label's block, the widest line by the
+  lines' total height, and its ratio a, height over width, held to 0.2
+  to 0.8. Each line gives four points, the corners of its own box, as
+  wide as the line and one line high, from 1.5 under one line's height
+  above its baseline. Divide each point's y by a, drop points already
+  seen, and find the smallest circle round them all, in the jar's
+  order (Welzl's recursion over the points as they came, with its
+  three-point circle as `Circle.getCircle` writes it). The ellipse is
+  2r + 6 wide and 2ra + 6 tall. Every use case in the census matches to
+  the thousandth: usecase1 45.736 by 16.483, `Another usecase` 75.603
+  by 17.521 (a held to 0.2), `Last\nusecase` 36.836 by 27.611.
+- **The label** is placed by the circle's center, scaled back by a: the
+  block's corner is at half the ellipse's size less that center, and
+  2 higher.
+- **It is drawn** filled #F1F1F1 and stroked #181818 at 0.5, with its
+  label's lines over it.
+- **Its node** is an `ellipse` of the ellipse's size, and it has no
+  margins. Its extent is the ellipse's.
+
+Refused by name, unmeasured, for U1b: the business forms (`actor/`,
+`:L:/`, `usecase/`, `(L)/`), a stereotype or a color on an actor or a
+use case, and `skinparam actorStyle`, either form, which a plain
+diagram refuses as it refuses any skinparam it has not measured (`awesome`
+stays C4's, S21).
 
 ## Oracle transcripts
 

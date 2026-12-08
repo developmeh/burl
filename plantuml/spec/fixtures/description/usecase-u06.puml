@@ -1,0 +1,5 @@
+@startuml
+usecase "Long label" as U
+actor "The user" as A
+A --> U
+@enduml
