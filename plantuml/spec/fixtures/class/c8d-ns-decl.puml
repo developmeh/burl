@@ -1,0 +1,7 @@
+@startuml
+class P
+namespace a {
+  class P
+  P --> Q
+}
+@enduml

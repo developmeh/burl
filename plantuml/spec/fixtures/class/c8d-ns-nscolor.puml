@@ -1,0 +1,7 @@
+@startuml
+namespace a #DDDDDD {
+  class X
+}
+class Y
+X --> Y
+@enduml

@@ -2,24 +2,57 @@ module PlantUML::ClassDiagram
   # How the class parser reads packages and qualified names (formal-spec 14 G8, S22):
   # split from parser.cr, which is at the arch limit of 500 non-comment lines.
   class Parser
-    # The class `name` names, made where it is new (formal-spec 14 T2, G8). A name the
-    # separator cuts is from the top: its prefix is its packages, made where new. Any
-    # other is the class of that name in the open package, else the first class of that
-    # name anywhere, else a new class in the open package. Its key is its package's key
-    # and its name; its label its last word.
-    private def entity(name : String, number : Int32) : Entity?
+    # The class `name` names, made where it is new (formal-spec 14 T2, G8;
+    # `CucaDiagram.quarkInContextSafe`, a00eddaf; c8d-names). A name that starts with the
+    # separator is from the top. A name the separator cuts is from the top when its first
+    # word names something at the top, else from the open package; its prefix is its
+    # packages, made where new. A bare name, where `reuse` (a link, a member line, a
+    # note; not a declaration or `extends`), is the one class of that name when exactly
+    # one class or package has it; else it is the class of that name in the open package,
+    # made there when new. With no separator, the first class of the name anywhere. Its
+    # key is its package's key and its name; its label its last word.
+    private def entity(name : String, number : Int32, reuse : Bool = true) : Entity?
       return nil if name.empty?
-      words = split(name)
-      if words.size > 1
-        group = path(words[0...-1], nil, number)
-        short = words.last
-        key = "#{group}#{KEY_SEP}#{short}"
-        return @entities.find(&.name.==(key)) || make(key, short, group, number)
-      end
       open = @group_stack.last?
-      @entities.find { |x| x.group == open && x.short == name } ||
-        @entities.find(&.short.==(name)) ||
-        make(open ? "#{open}#{KEY_SEP}#{name}" : name, name, open, number)
+      sep = @separator || return @entities.find(&.short.==(name)) || place(name, open, number)
+      top = name.starts_with?(sep)
+      words = split(top ? name[sep.size..] : name)
+      return nil if words.empty?
+      if words.size > 1
+        if !top && @entities.any? { |x| x.group.nil? && x.short == words[0] } && !@groups.any?(&.key.==(words[0]))
+          # The jar's "Not a package" error.
+          gap(number, "", "a dotted name under the class #{words[0]}")
+          return nil
+        end
+        base = top || @groups.any?(&.key.==(words[0])) ? nil : open
+        return place(words.last, path(words[0...-1], base, number), number)
+      end
+      short = words[0]
+      if !top && reuse && named(short) == 1
+        @entities.find(&.short.==(short)).try { |one| return one }
+      end
+      place(short, top ? nil : open, number)
+    end
+
+    # The class `short` in the package `group` (nil, the top), made there when new.
+    private def place(short : String, group : String?, number : Int32) : Entity
+      key = group ? "#{group}#{KEY_SEP}#{short}" : short
+      @entities.find(&.name.==(key)) || make(key, short, group, number)
+    end
+
+    # How many classes and packages are called `short` (`Plasma.countByName`).
+    private def named(short : String) : Int32
+      @entities.count(&.short.==(short)) + @groups.count { |grp| grp.key.split(KEY_SEP).last == short }
+    end
+
+    # A link whose first end is `.Name`, a class named from the top (c8d-ns-top). With
+    # another separator the dot is no separator, and that reading is unmeasured.
+    private def top_link(m, text, raw, number) : Nil
+      if @separator == "."
+        link(m, raw, number, top: true)
+      else
+        gap(number, raw, "a name from the top (#{text.split(/#{ClassDiagram::WS}+/).first})")
+      end
     end
 
     private def make(key : String, label : String, group : String?, number : Int32) : Entity
@@ -87,8 +120,8 @@ module PlantUML::ClassDiagram
       if c = m["colour"]?
         fill = Render::Colour.parse?(c) || return !!gap(number, raw, "a package color #{c}")
       end
-      if m["kw"].downcase == "namespace" && (m["vis"]? || m["stereo"]? || m["colour"]?)
-        return !!gap(number, raw, "a namespace with a mark, a stereotype or a color")
+      if m["kw"].downcase == "namespace" && (m["vis"]? || m["stereo"]?)
+        return !!gap(number, raw, "a namespace with a mark or a stereotype")
       end
       words = quoted && label ? [code] : split(code)
       key = path(words, @group_stack.last?, number, deferred: true)

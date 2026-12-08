@@ -40,6 +40,9 @@ module PlantUML::ClassDiagram
     property generic : String? = nil
     property kind : String = "class"
     property stereotype : String? = nil
+    # The labels of its second and later stereotypes, each drawn on a line of its own
+    # (14 S14; c8d-hs001).
+    property more_stereotypes = [] of String
     # Its `$tags` (`Stereotag`), which `remove` and `hide` name (14 S32).
     property tags = [] of String
     # Its own colours, written after its name (14 S34).
@@ -69,6 +72,11 @@ module PlantUML::ClassDiagram
 
     def members : Array(Member)
       body.compact_map(&.as?(Member))
+    end
+
+    # Every stereotype label, in source order (`Stereotype.getMultipleLabels`).
+    def stereotypes : Array(String)
+      [stereotype].compact + more_stereotypes
     end
 
     # Whether a separator cuts the body into blocks, with no fields and methods split
@@ -258,6 +266,10 @@ module PlantUML::ClassDiagram
       @pending_paint = nil.as(ClassPaint?)
       @reserved = {} of String => Int32
       @skin = Skin.new
+      # The first `newpage`'s index and the lines after it (`pages.cr`).
+      @later = nil.as({Int32, Array(String)}?)
+      # A declaration's second and later stereotype labels, as `stereotype` read them.
+      @more_stereotypes = [] of String
     end
 
     def graph : Graph
@@ -276,9 +288,14 @@ module PlantUML::ClassDiagram
     # (formal-spec 14 T3).
     private def read_frame(lines : Array(String)) : Bool
       complete = super
+      check_later_pages
       empty = @entities.empty? && @links.empty? && @groups.empty?
       params = @elements.select(PlantUML::Skinparam)
       @skin = Skin.new(params, empty) { |p, why| gap(p.line_number, p.source, why) }
+      # Which of several stereotypes a keyed skinparam follows is unmeasured (14 S14).
+      if @entities.any? { |e| !e.more_stereotypes.empty? }
+        params.select { |p| p.key.includes?("<<") }.each { |p| gap(p.line_number, p.source, "skinparam #{p.key} with a class of several stereotypes") }
+      end
       paint_notes
       arrow = @skin.arrow || ClassDiagram::LINE
       @links.map! { |l| l.colour.empty? ? l.copy_with(colour: arrow) : l }
@@ -324,10 +341,9 @@ module PlantUML::ClassDiagram
         return declare(m, raw, number, lines, index)
       when m = LINK.match(text)
         link(m, raw, number)
-      when text.starts_with?('.') && LINK.matches?(text[1..])
-        # `.Name`, a class named from the top inside a namespace (c8a2-w57): class syntax,
-        # refused by name until its slice.
-        gap(number, raw, "a name from the top (#{text.split(/#{ClassDiagram::WS}+/).first})")
+      when text.starts_with?('.') && (m = LINK.match(text[1..]))
+        # `.Name`, a class named from the top (14 G8; c8d-ns-top; `package_parser.cr`).
+        top_link(m, text, raw, number)
       when LINK_EXTRA.matches?(text)
         gap(number, raw, "a cardinality, a role, a qualifier or an association class on a link")
       when TITLE_OR_LEGEND.matches?(text) && (after = frame_line(text, raw, number, lines, index))
@@ -357,6 +373,9 @@ module PlantUML::ClassDiagram
       when m = PAGE.match(text)
         # The jar refuses a zero when it runs the command.
         gap(number, raw, "page #{m[1]}x#{m[2]}") if m[1].to_i == 0 || m[2].to_i == 0
+      when after = page_break(text, raw, number, lines, index)
+        # `newpage`: only the first page is drawn (14 G13; `pages.cr`).
+        return after
       when hides(text, raw, number)
         # `hide`, `show`, `remove`, `restore` and the direction (14 G11; `hides.cr`).
       when CLASS_COMMAND.matches?(text)
@@ -389,10 +408,11 @@ module PlantUML::ClassDiagram
                       {unquote(m["quoted"]? || m["id"]), nil}
                     end
       spot = nil.as({String?, Char?, String?}?)
+      @more_stereotypes = [] of String
       if s = m["stereo"]?
         spot = stereotype(s, raw, number) || return skip_body(m, raw, number, lines, index)
       end
-      e = entity(name, number) || return index
+      e = entity(name, number, reuse: false) || return index
       label.try { |l| e.label = l }
       e.together = @together if @together
       @pending_paint.try { |p| e.paint = p }
@@ -405,6 +425,7 @@ module PlantUML::ClassDiagram
       m["generic"]?.try { |g| e.generic = g }
       if sp = spot
         e.stereotype, e.spot, e.spot_colour = sp
+        e.more_stereotypes = @more_stereotypes
       end
       extends(e, m["extends"]?, false, number)
       extends(e, m["implements"]?, true, number)
@@ -422,7 +443,7 @@ module PlantUML::ClassDiagram
       unquote(codes).split(',').each do |c|
         n = c.strip
         made_before = @entities.size
-        parent = entity(n, number) || next
+        parent = entity(n, number, reuse: false) || next
         made = @entities.size > made_before
         interface = implements || e.kind == "interface"
         parent.kind = "interface" if made && interface
@@ -443,8 +464,23 @@ module PlantUML::ClassDiagram
     # and colour when it names them as `(L)` or `(L,colour)`. One stereotype only; a
     # sprite, a colour neither `#RRGGBB` nor a name, and a letter with no outline in
     # `SPOTS` are refused by name.
+    STEREO_ONE = /<<\s?(?:<&\w+>|[^<>])+?\s?>>/
+
     private def stereotype(s : String, raw, number) : {String?, Char?, String?}?
-      return gap(number, raw, "more than one stereotype") if s.scan(/<<\s?(?:<&\w+>|[^<>])+?\s?>>/).size != 1
+      all = s.scan(STEREO_ONE).map(&.[0])
+      if all.size > 1 && s.gsub(STEREO_ONE, "").strip.empty?
+        # Several, each a label alone (c8d-hs001, c8d-stereo2): one line each.
+        labels = [] of {String?, Char?, String?}
+        all.each do |one|
+          one_read = stereotype(one, raw, number)
+          return nil unless one_read
+          labels << one_read
+        end
+        return gap(number, raw, "a spot in one of several stereotypes") if labels.any? { |l| l[1] || l[0].nil? }
+        @more_stereotypes = labels[1..].compact_map(&.[0])
+        return labels[0]
+      end
+      return gap(number, raw, "more than one stereotype") if all.size != 1
       return gap(number, raw, "a sprite in a stereotype") if s =~ /\A<<\s*\(?\$/
       letter = colour = nil
       if sm = s.match(/\A<<\s*\((\S)(?:\s*,\s*(#[0-9a-fA-F]{6}|\w+)\s*)?\)(?:,?(.*?))?>>\z/)
@@ -531,8 +567,9 @@ module PlantUML::ClassDiagram
     LINK_DECORS  = {"<|", "^", "*", "o", "x", "}", "<", "#", "+"}
     LINK_DECORS2 = {"|>", "^", "*", "o", "x", "{", ">", "#", "+"}
 
-    private def link(m, raw, number) : Nil
+    private def link(m, raw, number, top : Bool = false) : Nil
       from, to, colour = unquote(m["from"]), unquote(m["to"]), m["colour"]?
+      from = ".#{from}" if top
       d1, d2, body1, body2 = m["d1"]? || "", m["d2"]? || "", m["b1"], m["b2"]
       style1, style2 = {m["s1"]?, m["s2"]?}.map { |s| s.presence.try(&.[1...-1]) }
       ends = {m["c1"]?, m["c2"]?, m["r1"]?, m["r2"]?, m["q1"]?, m["q2"]?}

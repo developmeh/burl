@@ -13,7 +13,7 @@ module PlantUML::ClassDiagram
     # `EntityGender.contains`.
     def contains?(e : Entity, fields : Int32, methods : Int32) : Bool
       return false if kind.try { |k| k != e.kind }
-      return false if stereo.try { |s| e.stereotype.nil? || "<<#{e.stereotype}>>" != s }
+      return false if stereo.try { |s| e.stereotypes.none? { |l| "<<#{l}>>" == s } }
       return false if name.try { |n| n != e.name }
       return false if class_name.try { |n| n != e.short }
       return false if empty == :fields && fields > 0
@@ -30,7 +30,8 @@ module PlantUML::ClassDiagram
   end
 
   # How one class is shown (14 S31): its fields, methods, spot and stereotype.
-  record Portions, fields : Bool = true, methods : Bool = true, circle : Bool = true, stereotype : Bool = true
+  record Portions, fields : Bool = true, methods : Bool = true, circle : Bool = true, stereotype : Bool = true,
+    labels : Array(String)? = nil
 
   class Parser
     VIS_WORDS    = "public|private|protected|package"
@@ -125,7 +126,7 @@ module PlantUML::ClassDiagram
 
     # A class's stereotype labels (`Stereotype.getMultipleLabels`) and `$tags`.
     private def subject(e : Entity, unlinked : Bool) : ElementFilter::Subject
-      ElementFilter::Subject.new(e.short, [e.stereotype].compact, e.tags, unlinked)
+      ElementFilter::Subject.new(e.short, e.stereotypes, e.tags, unlinked)
     end
 
     # The removals and hides, read at the end in source order (`CucaDiagram.isRemoved`,
@@ -179,8 +180,10 @@ module PlantUML::ClassDiagram
       show = ->(p : Symbol) do
         portion_rules.reduce(true) { |acc, r| r.portion == p && r.contains?(e, fields, methods) ? r.show : acc }
       end
-      stereo = e.stereotype.try { |s| portion_rules.reduce(true) { |acc, r| r.portion == :stereotype && r.stereo_label?(s) ? r.show : acc } } || true
-      Portions.new(show.call(:field), show.call(:method), show.call(:circle), stereo)
+      # Each stereotype label is shown or hidden on its own (`isStereotypeLabelShown`;
+      # c8d-hs001 hides `«focus»` and keeps `«Entity»`).
+      labels = e.stereotypes.select { |s| portion_rules.reduce(true) { |acc, r| r.portion == :stereotype && r.stereo_label?(s) ? r.show : acc } }
+      Portions.new(show.call(:field), show.call(:method), show.call(:circle), e.stereotype.nil? || !labels.empty?, labels)
     end
 
     # A member's visibility not hidden (`hideVisibilityModifier`).

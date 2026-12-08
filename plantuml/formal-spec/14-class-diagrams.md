@@ -42,7 +42,9 @@ direction (G11, S31-S33). Since C8c (measured 2026-12-07 by burl-smalls on
 `803af994a`): a declaration's own colours and a `<style>`'s stereotype and
 package width (S34, S35). Since C8a2 (measured 2026-12-07 by burl-smalls on
 `203792b15`): `page`, `groupInheritance`, a `<style>` root theme and the
-page's and its chrome's styles (G12, S36-S38). Everything else a class
+page's and its chrome's styles (G12, S36-S38). Since C8d (measured 2026-12-08 by
+burl-smalls on `89dbc12e8`): `newpage`, several stereotypes on a class, a
+namespace's color and the jar's name rules (G13, S14, G8). Everything else a class
 diagram may hold is refused by name; plan 2216 slices it.
 
 ## Grammar
@@ -361,6 +363,15 @@ stereotype's line plus the name's plus 10, and the generic box's. The stereotype
 starts (height - stereotype - name) / 2 down, and the name directly under it.
 `<< (L,color) label >>` replaces the spot's letter, and its color when one is
 given, which may be `#RRGGBB` or a name. A blank label draws no line.
+Several stereotypes, `<<a>> <<b>>` with nothing else between them (c8d-stereo2,
+c8d-st-three, c8b-HideShow001-Test), draw one line each, in order, each centered
+in the stereotype block (as wide as the widest and 2), stacked one under another,
+so the stereotype's height is the sum of the lines'. `hide <<s>> stereotype` takes
+away only the label `s` (c8d-st-hidefirst), `hide stereotype` every one
+(c8d-st-hideall). A `hide` or `remove` by stereotype reaches a class through any of
+its labels (c8d-st-elemhide, c8d-st-circle, c8d-st-circle-x). With several, a skinparam or a
+`<style>` rule keyed by a stereotype and a spot `(L)` are refused by name: which
+label a key follows is unmeasured (c8d-st-skin, c8d-st-spot).
 
 **S15. `hide circle`** (c4-hide). Takes every class's spot away: the block is
 then 0 by 0, the header is the name's line + 10 high (or the stereotype's and
@@ -450,9 +461,18 @@ new, and the class is drawn as its last word. After `!pragma
 useIntermediatePackages false` the words but the last make one package, its
 label the words as written, and the packages they would have made take their
 ids but are not drawn. A package's label is its word, or what `as` gives; a
-word-made label is drawn as written (`App\Entity`). An unqualified name is the
-class of that name in the open package, else the first of that name anywhere
-(c6-w40's `Object`), else a new class in the open package.
+word-made label is drawn as written (`App\Entity`). A `namespace` may carry a
+color, drawn as a package's is (c8d-ns-nscolor). Names are read as
+`CucaDiagram.quarkInContextSafe` reads them (a00eddaf; c8d-ns-*): a name that
+starts with the separator (`.B`) is from the top (c8d-ns-top); a name the separator
+cuts is from the top when its first word is a package at the top (c8d-ns-absdot),
+and from the open package otherwise (c8d-ns-reldot). One whose first word is a
+class at the top is refused by name, as the jar's "Not a package" error. A bare name in a
+link, a member line or a note is the one class of that name when exactly one class
+or package is called that (c8d-ns-reuse); otherwise, and always in a declaration
+or `extends`, it is the class of that name in the open package, made there when
+new (c8d-ns-ambig, c8d-ns-decl). With `set separator none`, the first class of the
+name anywhere.
 
 **S20. A package's frame** (c6-p-one, c6-p-two, c6-p-ns, c6-p-dots,
 c6-w82). Each package is a dot cluster in the description's form (12 S13),
@@ -686,6 +706,15 @@ lines' numbers. A zero is refused by name, as the jar refuses it when the
 command runs. `skinparam pageMargin`, `pageExternalColor` and
 `pageBorderColor` are drawn as nothing too (S26).
 
+**G13. `newpage`** (`CommandNewpage @ a00eddaf`; c8b-pop-h403, c8b-pop-h762,
+c8d-np-*). 1.2026.10's `-tsvg` writes the first page alone, and nothing after the
+first `newpage` changes it: a later `hide`, skinparam, link to a first-page class or
+second `newpage` draws the same bytes as the first page by itself (c8d-np-two,
+c8d-np-later-hide, c8d-np-skin-first, c8d-np-ref, c8d-np-twice). A later line the
+class factory does not take is an error (rc 200), so the later pages are read as a
+class diagram of their own, and its first refusal is the diagram's, on its line. A
+titled `newpage` and one inside a block are refused by name, unmeasured.
+
 **S36. `groupInheritance`** (c8-w72, c8-w73, c8-w74;
 `DotData.removeIrrelevantSametail`, `EntityImageProtected`, `Neighborhood`
 and `SvekResult.drawU @ a00eddaf`). `skinparam groupInheritance N`, N above
@@ -737,9 +766,10 @@ root one, and a fill on a chrome block with a monospace run or a padding.
   (c7-w21).
 - Skinparams outside S26's list are refused by name; 1.2026.10 draws a key it
   does not know as if it were absent.
-- c8-w57 waits on a name from the top (`.BaseClass`), a namespace's color and
-  names read inside their namespace, refused by name at the namespace's color (G12 draws its
-  `page`).
+- c8-w57 reads its names as the jar does (G8; G12 draws its `page`), so its
+  `Person` inside `net.foo` is `net.dummy.Person`: it waits on a link from a class
+  to itself and on `net.foo` drawn as an empty package, and is refused by name at
+  the first (plan 2216's backlog).
 - A half lollipop and a link decoration `(` or `)` (c9-p-lolli) are refused by
   name, unmeasured.
 - In C8b: a `hide`, `show`, `remove` or `restore` inside a package block, a
