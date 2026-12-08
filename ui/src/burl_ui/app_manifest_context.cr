@@ -379,9 +379,9 @@ module Burl
             # borders and secondary text draw with (plan 186 backlog, #250).
             j.field "burl01", Palette.current.burl01.try(&.to_hex)
             j.field "chrome_dark", Palette.current.chrome_dark.to_hex
-            # `burl03` (null when the scheme did not choose), and the three
-            # inks as drawn, the editor's indices 17 to 19 (plan 1857, theme
-            # item 5c), so `theme_slot 19 #d08a1a` can be asserted.
+            # `burl03` (null when the scheme did not choose), and the six
+            # inks as drawn, the editor's indices 17 to 22 (plan 1857, theme
+            # items 5c and 5b), so `theme_slot 19 #d08a1a` can be asserted.
             j.field "burl03", Palette.current.burl03.try(&.to_hex)
             j.field "inks" { j.array { Theme::INK_COUNT.times { |i| j.string Palette.current.ink(i).to_hex } } }
             j.field "slot", @mode == Mode::ThemeEditor ? @theme_slot : -1

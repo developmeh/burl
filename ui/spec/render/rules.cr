@@ -1000,8 +1000,8 @@ class Manifest
   # dark ink it resolves to ("" in a manifest that predates the field).
   getter theme_burl01 : String
   getter theme_chrome_dark : String
-  # The three inks as drawn (`burl01` to `burl03`), the theme editor's
-  # indices 17 to 19 (plan 1857, theme item 5c); empty in a manifest
+  # The six inks as drawn (`burl01` to `burl06`), the theme editor's
+  # indices 17 to 22 (plan 1857, theme items 5c, 5b); empty in a manifest
   # that predates the field.
   getter theme_inks : Array(String)
   # The settings panel's rows as values (ticket #205), name => value,

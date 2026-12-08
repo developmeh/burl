@@ -97,11 +97,21 @@ module Burl
         Chrome.border
       end
 
-      # Not chrome roles, deliberately (#250). No `Theme::BURL` slot holds 160
-      # or 250, so reading any role here would move `merge-editor-open` under
-      # BURL. Routing them through the scheme needs its own frame first.
-      MERGE_DIVIDER_BG  = Raylib::Color.new(r: 160, g: 160, b: 160, a: 255)
-      MERGE_PANE_BG     = Raylib::Color.new(r: 250, g: 250, b: 250, a: 255)
+      # The panes and the dividers between them, as Paul ruled for item 5b
+      # (plan 1857, B, which takes option A's mapping for these two): a pane
+      # is the typed-in white of the rename field, and a divider is base01
+      # moved 50% toward base04, so both follow the scheme. Under `BURL`
+      # that moved them from 250 and 160 to 255 and 165.
+      private def merge_pane_bg : Raylib::Color
+        RENAME_FIELD_BG
+      end
+
+      private def merge_divider_bg : Raylib::Color
+        theme = Palette.current
+        c = theme.base01.toward(theme.base04, 50)
+        Raylib::Color.new(r: c.r, g: c.g, b: c.b, a: 255_u8)
+      end
+
       MERGE_CHANGED_FG  = Raylib::Color.new(r: 150, g: 110, b: 20, a: 255)
       MERGE_CONFLICT_FG = Raylib::Color.new(r: 196, g: 60, b: 60, a: 255)
 
@@ -484,7 +494,7 @@ module Burl
                                      row_runs : Array(Array({Int32, Int32, Symbol})),
                                      wrap_cols : RaylibWidgets::TextEditor::WrapSpec, row_h : Int32) : Nil
         ClayCR.element(id: id, width: width, height: height, direction: :top_to_bottom,
-          background: clay_color(MERGE_PANE_BG),
+          background: clay_color(merge_pane_bg),
           clip: LibClay::ClipElementConfig.new(vertical: true, horizontal: false,
             child_offset: LibClay::Vector2.new(x: 0.0_f32, y: (-scroll.offset * row_h).to_f32))) do
           editor_field.wrapped_lines(wrap_cols).each_with_index do |wl, i|
@@ -502,7 +512,7 @@ module Burl
       end
 
       private def merge_divider_element(id : String, height : Int32) : Nil
-        ClayCR.element(id: id, width: MERGE_DIVIDER_W, height: height, background: clay_color(MERGE_DIVIDER_BG))
+        ClayCR.element(id: id, width: MERGE_DIVIDER_W, height: height, background: clay_color(merge_divider_bg))
       end
 
       private def merge_span_color(kind : Symbol) : LibClay::Color

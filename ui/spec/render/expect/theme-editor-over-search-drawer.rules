@@ -25,9 +25,10 @@ mode ThemeEditor
 # The drawer, from the top of which the content area is measured.
 region drawer 0 174 500 106
 
-# The inks row (plan 1857, theme item 5c) does not fit here either: with
-# it the panel would be 196 against 174 of content, so it steps aside as
-# the picker does (`App#theme_inks_row?`), and the panel is the 174 it was.
+# The inks and controls rows (plan 1857, theme items 5c and 5b) do not fit
+# here either: with them the panel would be 218 against 174 of content, so
+# both step aside as the picker does (`App#theme_inks_row?`), and the panel
+# is the 174 it was.
 overlay panel.theme_editor 40 0 300 174
 region panel.theme_editor.border 40 0 300 1
 region panel.theme_editor.border 40 173 300 1

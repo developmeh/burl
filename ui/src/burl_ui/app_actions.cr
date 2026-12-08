@@ -228,8 +228,8 @@ module Burl
         # `theme-slot:13` and a mouse press on the fourteenth swatch are
         # the identical code path -- which is what lets a golden
         # photograph a slot being selected at all.
-        # The three inks follow the seventeen as `theme-slot:17` to `:19`
-        # (`Theme::EDITOR_COUNT`, plan 1857 theme item 5c).
+        # The inks and the control colors follow the seventeen as
+        # `theme-slot:17` to `:22` (`Theme::EDITOR_COUNT`, plan 1857 items 5c, 5b).
         Theme::EDITOR_COUNT.times do |i|
           actions[App.theme_slot_action(i)] = -> { select_theme_slot!(i); nil }
         end

@@ -102,7 +102,7 @@ describe "the theme editor's inks row" do
       Burl::UI::Palette.current = Theme::BURL
       app.select_theme_slot!(19)
       app.spec_step("theme-slot-next")
-      app.theme_caption_text.should start_with "base00"
+      app.theme_caption_text.should start_with "burl04"
       app.spec_step("theme-slot-prev")
       app.theme_caption_text.should start_with "burl03"
       app.spec_step("theme-slot:17")
@@ -112,16 +112,18 @@ describe "the theme editor's inks row" do
 end
 
 describe "Burl::UI::App.theme_swatch_row_step" do
-  it "moves down and up a column through three uneven rows, wrapping" do
+  it "moves down and up a column through four uneven rows, wrapping" do
     step = ->(i : Int32, s : Int32) { Burl::UI::App.theme_swatch_row_step(i, s) }
-    step.call(0, 1).should eq 8   # base00 down to base08
-    step.call(8, 1).should eq 17  # base08 down to burl01
-    step.call(17, 1).should eq 0  # burl01 down wraps to base00
-    step.call(0, -1).should eq 17 # base00 up wraps to burl01
-    step.call(18, -1).should eq 9 # burl02 up to base09
-    step.call(16, -1).should eq 7 # burl00 up clamps to base07
-    step.call(16, 1).should eq 19 # burl00 down clamps to burl03
-    step.call(7, -1).should eq 19 # base07 up clamps to burl03
+    step.call(0, 1).should eq 8    # base00 down to base08
+    step.call(8, 1).should eq 17   # base08 down to burl01
+    step.call(17, 1).should eq 20  # burl01 down to burl04 (the controls row)
+    step.call(20, 1).should eq 0   # burl04 down wraps to base00
+    step.call(0, -1).should eq 20  # base00 up wraps to burl04
+    step.call(21, -1).should eq 18 # burl05 up to burl02
+    step.call(18, -1).should eq 9  # burl02 up to base09
+    step.call(16, -1).should eq 7  # burl00 up clamps to base07
+    step.call(16, 1).should eq 19  # burl00 down clamps to burl03
+    step.call(7, -1).should eq 22  # base07 up clamps to burl06
   end
 
   it "puts the inks on a third row" do

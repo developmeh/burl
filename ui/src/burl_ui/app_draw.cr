@@ -395,6 +395,8 @@ module Burl
         # kind of bug that shows as "the footer is only decoratable in
         # Find mode".
         clear_drawn_regions
+        # raygui's controls wear the live scheme's control colors (`chrome.cr`).
+        RayguiControls.push
         # The note bar's and the guidance box's tracks are this frame's
         # too (plan 285): a frame that does not draw the body pane must not
         # leave last frame's track for the next press to land on.

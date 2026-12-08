@@ -42,12 +42,13 @@ module Burl
     # would tie every border to body prose. `theme.cr`'s `burl01` getter
     # has the argument.
     #
-    # **What does not go through here, and why.** raygui draws its
-    # controls in its own palette (0xc9c9c9 / 0x838383 / 0x686868), and no
-    # `BURL` slot holds those greys, so pushing roles into raygui would
-    # move every `BURL` frame. The merge editor's divider (160) and pane
-    # (250) greys are in the same position. `App::HIGHLIGHT` stays a fixed
-    # SKYBLUE. Each of those is its own decision, on Open.
+    # **raygui's controls** draw with three slots of their own, `burl04`
+    # to `burl06` (`Theme#control_fill`, `#control_outline` and
+    # `#control_text`; plan 1857, item 5b, B), which `BURL` sets to
+    # raygui's own grays (0xc9c9c9 / 0x838383 / 0x686868), so its frames do
+    # not move. `RayguiControls.push` hands them to raygui each frame. Only the
+    # at-rest colors: hover, pressed and disabled stay raygui's (item 5b).
+    # `App::HIGHLIGHT` stays a fixed SKYBLUE.
     module Chrome
       private def self.color(c : Theme::RGB) : Raylib::Color
         Raylib::Color.new(r: c.r, g: c.g, b: c.b, a: 255_u8)
@@ -102,6 +103,24 @@ module Burl
       # scheme's base08 (base16's red) softened as `#border` softens base05.
       def self.error : Raylib::Color
         color(Palette.current.chrome_error)
+      end
+    end
+
+    # Hands raygui the live scheme's control fill, outline and text
+    # (`burl04`-`burl06`), for every control at rest. Once a frame, before
+    # anything draws (`App#draw`), because the scheme can change between
+    # any two frames; raygui copies a DEFAULT color to every control
+    # (`GuiSetStyle`). Not on `Chrome`, whose class methods are all color
+    # roles (`chrome_slots_spec.cr` walks them).
+    module RayguiControls
+      def self.push : Nil
+        theme = Palette.current
+        {Raygui::ControlProperty::BaseColorNormal   => theme.control_fill,
+         Raygui::ControlProperty::BorderColorNormal => theme.control_outline,
+         Raygui::ControlProperty::TextColorNormal   => theme.control_text}.each do |property, rgb|
+          color = Raylib::Color.new(r: rgb.r, g: rgb.g, b: rgb.b, a: 255_u8)
+          Raygui.set_style(Raygui::Control::Default.value, property.value, Raylib.color_to_int(color))
+        end
       end
     end
   end

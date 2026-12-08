@@ -104,8 +104,10 @@ module Burl
       # narrowed the column the preview was reading from.
       #
       # Higher and taller than the settings panel, because it has to be:
-      # `THEME_PANEL_Y + THEME_PANEL_H` is 274, and `ui.cr`'s minimum
-      # 500x300 window has 280px of content above the footer.
+      # `THEME_PANEL_Y + THEME_PANEL_H` was 274, inside the 280px of content
+      # `ui.cr`'s minimum 500x300 window has above the footer. Since the
+      # fourth swatch row (THEME-5B, REVIEW 2356 item 1, B) it is 296, so at
+      # that size the picker always steps aside (`#theme_picker_h`).
       #
       # **These are the panel at full size and where it would rather sit,
       # not where it is** (#265). The content area is the footer minus
@@ -117,7 +119,7 @@ module Burl
       THEME_PANEL_X =  40
       THEME_PANEL_Y =  24
       THEME_PANEL_W = 300
-      THEME_PANEL_H = 250
+      THEME_PANEL_H = 272
       # The border is 1px and the swatch grid is measured against the
       # inside of it.
       THEME_PAD = 8
@@ -145,6 +147,9 @@ module Burl
       # now fit where eight did. The third row, burl's three inks
       # (`Theme::INK_NAMES`, Paul's ruling on plan 1857 theme item 5c,
       # A), took its 22px from the color picker instead: 64 became 42.
+      # The fourth, the control colors (`burl04`-`burl06`, item 5b), was
+      # the one Paul ruled the panel taller for: 250 became 272 (REVIEW
+      # 2356, item 1, B), and the picker stays 42 wherever there is room.
       #
       # 9 * 29 + 8 * 2 = 277, inside the 284 the panel has between its
       # padding; the ramp row is the same pitch and simply stops after
@@ -156,12 +161,15 @@ module Burl
       # How many swatches each row holds. The ramp is base16's eight;
       # the second row is base16's eight accents plus `burl00`, and
       # `theme_spec.cr`'s slot count is what says the two add up. The
-      # third is the three inks, editor indices `Theme::SLOT_COUNT` up.
+      # third is the three inks, editor indices `Theme::SLOT_COUNT` up,
+      # and the fourth the three control colors after them.
       THEME_SWATCH_ROW = 8
 
       # The third row's label, right of its three swatches, as item 5c's
       # frame draws it.
       THEME_INK_LABEL = "chrome, error, remark inks"
+      # The fourth row's, as REVIEW 2356's option B frames draw it.
+      THEME_CONTROL_LABEL = "control fill, outline, text"
 
       # The rows, as offsets from the panel's top edge. Named for the
       # same reason `SETTINGS_ROW_*` are: drawing, hit-testing and the
@@ -169,11 +177,11 @@ module Burl
       THEME_ROW_NAME     =   6 # the scheme's name
       THEME_ROW_CREDIT   =  26 # who to credit, and under what licence
       THEME_ROW_TABS     =  44 # Colours / Behaviour (Paul, REVIEW 1514: a second page)
-      THEME_ROW_SWATCH   =  58 # ramp; accents (and burl00) one swatch below; inks below that
-      THEME_ROW_CAPTION  = 124 # the selected slot, and what draws with it
-      THEME_ROW_CONTRAST = 144 # ...and whether it can be read
-      THEME_ROW_FIELD    = 166 # the hex field and the two reset buttons
-      THEME_ROW_PICKER   = 196 # raygui's saturation/value square
+      THEME_ROW_SWATCH   =  58 # ramp; accents (and burl00) one swatch below; inks, then controls, below that
+      THEME_ROW_CAPTION  = 146 # the selected slot, and what draws with it
+      THEME_ROW_CONTRAST = 166 # ...and whether it can be read
+      THEME_ROW_FIELD    = 188 # the hex field and the two reset buttons
+      THEME_ROW_PICKER   = 218 # raygui's saturation/value square
 
       # The panel's one key hint, and #259 in a constant: #188 moved the
       # swatch grid from the bare arrows to Ctrl+arrows so the hex field
@@ -257,9 +265,9 @@ module Burl
       # field's row, with the panel's own padding under it.
       THEME_PANEL_NO_PICKER_H = THEME_ROW_FIELD + THEME_FIELD_H + THEME_PAD
 
-      # The inks row's height, swatch and gap: what every row below it
-      # moves up by when it steps aside (`#theme_inks_row?`).
-      THEME_INK_ROW_H = THEME_SWATCH_H + THEME_SWATCH_GAP
+      # The inks and controls rows' height, swatch and gap each: what every
+      # row below them moves up by when they step aside (`#theme_inks_row?`).
+      THEME_INK_ROW_H = 2 * (THEME_SWATCH_H + THEME_SWATCH_GAP)
 
       # The scheme `Settings` describes, with `"custom"` rebuilt from
       # its sixteen stored hex strings.
@@ -285,7 +293,8 @@ module Burl
         return Theme.find?(id) || Theme.default unless id == Theme::CUSTOM_ID
         Theme.restore(@settings.custom_theme_parent, @settings.custom_theme_hexes,
           @settings.custom_theme_burl01_hex, @settings.custom_theme_burl02_hex,
-          @settings.custom_theme_behaviour, @settings.custom_theme_burl03_hex)
+          @settings.custom_theme_behaviour, @settings.custom_theme_burl03_hex,
+          @settings.custom_theme_control_hexes)
       end
 
       # Open the editor on the live scheme.
@@ -429,7 +438,7 @@ module Burl
         base = (Theme.find?(parent) || Theme.default).behaviour
         @settings.set_custom_theme!(edited.slots.map(&.to_hex), parent, edited.burl01.try(&.to_hex),
           edited.burl02.try(&.to_hex), edited.behaviour.stored_against(base),
-          edited.burl03.try(&.to_hex))
+          edited.burl03.try(&.to_hex), [edited.burl04, edited.burl05, edited.burl06].map(&.try(&.to_hex)))
         @settings.theme = Theme::CUSTOM_ID
         @settings.save
         # The one writer of the module state every glyph reads, and it
@@ -711,12 +720,13 @@ module Burl
       # fixed height of text or a fixed grid, and raygui's colour picker
       # takes whatever rectangle it is handed, so it takes what the
       # budget leaves below its row at the panel's anchored y, up to its
-      # full `THEME_PICKER_H`: 42 at every window with no strip (64 before
-      # the inks row, 76 before the Behaviour toggle). Under
+      # full `THEME_PICKER_H`: 42 at every window with no strip but the
+      # smallest (64 before the inks row, 76 before the Behaviour toggle). Under
       # `THEME_PICKER_MIN_H` it is not drawn at all, and the slot is still
-      # editable by the hex field and Ctrl+arrows -- that is 500x300 under
-      # the guidance offer (20px of room since the inks row; 42 before it)
-      # and under the search drawer.
+      # editable by the hex field and Ctrl+arrows -- that is 500x300 with
+      # no strip (26px of room since the controls row), under the guidance
+      # offer (20px since the inks row; 42 before it) and under the search
+      # drawer.
       #
       # Shrink first, then slide: measured at `THEME_PANEL_Y` rather
       # than at wherever `#theme_panel_y` ends up, so the panel keeps its
@@ -736,12 +746,12 @@ module Burl
         theme_inks_row? ? THEME_PANEL_NO_PICKER_H : THEME_PANEL_NO_PICKER_H - THEME_INK_ROW_H
       end
 
-      # Whether the inks row (plan 1857, theme item 5c) is drawn. It is,
-      # unless even the panel with its picker stepped aside cannot fit the
-      # content area: 500x300 under the search drawer, 174px of content
-      # against 196. Then the row steps aside as the picker does, and the
-      # rows under it move up by its height, so the panel is the 174px it
-      # was before the row. An ink selected by Ctrl+arrows is still named
+      # Whether the inks and controls rows (plan 1857, theme items 5c and
+      # 5b) are drawn. They are, unless even the panel with its picker
+      # stepped aside cannot fit the content area: 500x300 under the search
+      # drawer, 174px of content against 218. Then both rows step aside
+      # together, as the picker does, and the rows under them move up by
+      # their height, so the panel is the 174px it was before them. An ink selected by Ctrl+arrows is still named
       # by the caption and edited by the hex field, as a slot is once its
       # picker has gone.
       def theme_inks_row? : Bool
@@ -782,17 +792,22 @@ module Burl
       # burl slot -- is the second row, so the second row is nine wide.
       # See `THEME_SWATCH_W` for why the rows are uneven rather than the
       # panel being taller. The third row is the three inks, from index
-      # `Theme::SLOT_COUNT` (plan 1857, theme item 5c).
+      # `Theme::SLOT_COUNT` (plan 1857, theme item 5c), and the fourth the
+      # three control colors after them (item 5b).
       def self.theme_swatch_cell(index : Int32) : Tuple(Int32, Int32)
-        return {2, index - Theme::SLOT_COUNT} if index >= Theme::SLOT_COUNT
+        if index >= Theme::SLOT_COUNT
+          ink = index - Theme::SLOT_COUNT
+          return ink < Theme::INK_ROW ? {2, ink} : {3, ink - Theme::INK_ROW}
+        end
         index < THEME_SWATCH_ROW ? {0, index} : {1, index - THEME_SWATCH_ROW}
       end
 
       # Where each row starts, and how long it is: the ramp, the accents
-      # with `burl00`, the inks.
+      # with `burl00`, the inks, the control colors.
       THEME_SWATCH_ROWS = { {0, THEME_SWATCH_ROW},
                            {THEME_SWATCH_ROW, Theme::SLOT_COUNT - THEME_SWATCH_ROW},
-                           {Theme::SLOT_COUNT, Theme::INK_COUNT} }
+                           {Theme::SLOT_COUNT, Theme::INK_ROW},
+                           {Theme::SLOT_COUNT + Theme::INK_ROW, Theme::INK_COUNT - Theme::INK_ROW} }
 
       # Where swatch `index` is drawn. The single source of truth for
       # it, read by the drawing and by the hit test.
@@ -852,6 +867,7 @@ module Burl
         # base05, base08 or base09, then reads against the page like any
         # ink (plan 1857, theme item 5c, A).
         if ink = theme_ink_index
+          return theme_control_contrast_text(theme, ink) if ink >= Theme::INK_ROW
           state = theme.stored_ink(ink) ? "set" : "derived"
           ratio = theme.ink_contrast(ink)
           return "#{state} -- #{"%.1f" % ratio}:1 against base00 -- #{theme_contrast_verdict(ratio)}"
@@ -866,6 +882,20 @@ module Burl
         # theme item 5a, A).
         return "text on it #{"%.1f" % ratio}:1 -- #{verdict}" if Theme.fill_slot?(@theme_slot)
         "#{"%.1f" % ratio}:1 against base00 -- #{verdict}"
+      end
+
+      # A control color's contrast line, as REVIEW 2356's option B frames
+      # word it: the fill is measured by the text on it, the text against
+      # the fill (`burl04`), and the outline against the page.
+      private def theme_control_contrast_text(theme : Theme, ink : Int32) : String
+        ratio = theme.ink_contrast(ink)
+        figure = "#{"%.1f" % ratio}:1"
+        verdict = theme_contrast_verdict(ratio)
+        case ink - Theme::INK_ROW
+        when 0 then "text on it #{figure} -- #{verdict}"
+        when 1 then "#{figure} against base00 -- #{verdict}"
+        else        "#{figure} against burl04 -- #{verdict}"
+        end
       end
 
       private def theme_contrast_verdict(ratio : Float64) : String
@@ -1000,12 +1030,17 @@ module Burl
       # (`Theme::CHROME_SLOTS`) are not struck.
       #
       # Then the third row: burl's three inks, each the color it draws
-      # with, and their label to the right (plan 1857, theme item 5c, A).
+      # with, and their label to the right (plan 1857, theme item 5c, A),
+      # and the fourth: the three control colors, labeled the same way
+      # (item 5b; REVIEW 2356 item 1, B).
       private def draw_theme_swatches(theme : Theme) : Nil
         inks = theme_inks_row?
         if inks
-          lx, ly, _, _ = theme_swatch_bounds(Theme::EDITOR_COUNT - 1)
-          draw_text(THEME_INK_LABEL, lx + THEME_SWATCH_W + 5, ly + 2, FOOTER_FONT_SIZE, Chrome.hint)
+          {Theme::SLOT_COUNT + Theme::INK_ROW - 1 => THEME_INK_LABEL,
+           Theme::EDITOR_COUNT - 1                => THEME_CONTROL_LABEL}.each do |last, label|
+            lx, ly, _, _ = theme_swatch_bounds(last)
+            draw_text(label, lx + THEME_SWATCH_W + 5, ly + 2, FOOTER_FONT_SIZE, Chrome.hint)
+          end
         end
         (inks ? Theme::EDITOR_COUNT : Theme::SLOT_COUNT).times do |i|
           x, y, w, h = theme_swatch_bounds(i)

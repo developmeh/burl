@@ -169,6 +169,14 @@ entries it was written in.
 - Crystal's `0` is truthy (only `nil`/`false` are falsy) — `return unless
   idx`-style guards throughout this codebase rely on that to not bail out
   on a legitimate id/index of `0`.
+- Inside a `Burl::UI::App` method, call a class method as
+  `Burl::UI::App.foo` or `self.class.foo`, never as bare `App.foo`.
+  `ui/spec/composition_spec.cr` subclasses App at top level
+  (`class CvShaderApp < Burl::UI::App`). When Crystal builds App's methods
+  for that subclass, it looks a bare `App` up from the top level, and
+  burl-ui-spec fails to compile with `undefined constant App` at the App
+  method, not at the spec. Only methods the subclass reaches fail, which is
+  why other bare `App.` calls compile. (Measured 2026-12-08, UNDOCLEAR.)
 - Hardware and llvmpipe raylib renders are byte-identical on this setup
   **for filled shapes and text** — exact-pixel golden comparison in
   `checks.burl-ui-render` is a real assertion there, not a fuzzy

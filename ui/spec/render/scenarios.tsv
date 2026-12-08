@@ -3492,6 +3492,7 @@ theme-editor-ink-derived	expand-all,down,down,edit-body,clipboard:# Heading\n\nA
 # set, and every border and secondary label redraws in it -- the frame
 # the plan's AC asks a `.rules` assertion of (`theme_chrome_dark`).
 theme-editor-ink-typed	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,settings,theme-editor,theme-slot:17,type:#2f5f8f
+theme-editor-control-typed	expand-all,down,down,edit-body,clipboard:# Heading\n\nA line with **strong** and *emphasis* and a [[Getting started]] link.\n\n- a bullet\n\n```crystal\n# a comment\ndef greet\n  puts "hi"\nend\n```,paste,escape,settings,theme-editor,theme-slot:20,type:#2f5f8f
 # The live preview, typed: `base0D` is the heading slot, and the seven
 # characters of `#c62828` land on the seventh -- the field applies when
 # it holds a whole colour rather than on a commit key. The heading in
