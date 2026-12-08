@@ -3412,9 +3412,13 @@ describe "a file from the future" do
       db = Burl::Database.open(path)
       begin
         Burl::SchemaKnowledge.unknown_objects_for(db.db).should be_empty
-        expect_raises(Burl::NewerFileRefused, /NEWER burl/) do
+        # The create is kept in the write log (WLOG-6); the refusal it
+        # stands in for is still the tag gate's.
+        kept = expect_raises(Burl::KeptInLog) do
           Burl::Notes.new(db.db).create(nil, "Beta", body: "two")
         end
+        kept.refused.class.should eq(Burl::NewerFileRefused)
+        kept.refused.message.not_nil!.should match(/NEWER burl/)
       ensure
         db.close
       end
@@ -3760,9 +3764,12 @@ describe "Burl::Migrate, held proposals and the cell (v31, ADR-0054 and TABLE-RE
       db = Burl::Database.open(path)
       begin
         Burl::SchemaKnowledge.unknown_objects_for(db.db).should eq(["column imports.mystery_column"])
-        expect_raises(Burl::UnknownSchemaRefused, /mystery_column/) do
+        # Kept in the write log since WLOG-6, for the same refusal.
+        kept = expect_raises(Burl::KeptInLog) do
           Burl::Notes.new(db.db).create(nil, "Written past v31")
         end
+        kept.refused.should be_a(Burl::UnknownSchemaRefused)
+        kept.refused.message.not_nil!.should match(/mystery_column/)
       ensure
         db.close
       end

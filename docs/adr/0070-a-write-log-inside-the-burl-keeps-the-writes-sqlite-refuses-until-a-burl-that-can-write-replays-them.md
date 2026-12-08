@@ -10,6 +10,8 @@
 
 **Amended 2026-12-07** (WLOG-2, the coordinator's answer to its Q2): a save whose writer took no read records its `base` as `"unknown"`, and replay never applies one clean (section 1). Log format 1 is unchanged, because no entry had been written before this rule.
 
+**Amended 2026-12-08** (WLOG-6, coordinator): a `create`'s change also names the note's `icon` and `extension` (section 1), fields added before any create entry was written. Without them a replayed code note would lose its extension. Log format 1 is unchanged.
+
 ## Context and Problem Statement
 
 This record covers what burl does with a change to a note when the notebook will not take it, and who later puts that change into the notebook. It is for whoever builds the write log's slices, and for anyone changing note writes, `SchemaKnowledge` or note history afterward.
@@ -76,7 +78,7 @@ CREATE TABLE write_log (
 
 - `seq`, `at`, `note`, `kind`, `from_parent`, `from_sort_key` and `by` mean what they mean in `note_log`. `note` is the note's `stable_id`. For a `create`, it is the id the writer minted. `by` is NULL for the person at this machine, and `mcp` or `mcp:<client>` for burl-mcp, as in ADR-0067.
 - `base` is what the writer read before it wrote, as JSON. For a `save` it is the lines as `[line stable_id, text]` pairs. A save whose writer took no read has the JSON string `"unknown"` instead: `Notes#set_body`, `#append_body`, `#set_body_lines`, and a forced `#merge_body_lines`. Such a base is never the note's current lines, which on a file a newer burl wrote are text the writer never saw. Replay asks about every line such an entry changes and never applies it clean (coordinator, 2026-12-07, WLOG-2). For a `rename` it is the old title. For a `move` it is NULL, because `from_parent` and `from_sort_key` already hold the old place.
-- `change` is what the writer sent, as JSON, typed by `kind`: the lines for a `save` (the same pairs `Blocks#merge_buffer` takes), the title for a `rename`, the parent and sort key for a `move`, and the title, format, parent, sort key and lines for a `create`.
+- `change` is what the writer sent, as JSON, typed by `kind`: the lines for a `save` (the same pairs `Blocks#merge_buffer` takes), the title for a `rename`, the parent and sort key for a `move`, and for a `create` one object holding the title, format, parent, sort key, icon, extension and lines (`{"title", "format", "parent", "sort_key", "icon", "extension", "lines"}`, the parent as its `stable_id`; icon and extension named 2026-12-08).
 - `writer` is the build that appended the entry, as `burl --version` prints it. Replay does not read it. It is there for whoever opens the table in `sqlite3` to ask why an entry is there.
 
 An entry therefore needs nothing else in the file to be replayed. Compaction, a lost object or a newer object format cannot strand it.

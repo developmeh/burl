@@ -786,12 +786,27 @@ module Burl
     def create(parent_id : Int64?, title : String, body : String = "",
                icon : String? = nil, sort_key : String? = nil,
                format : String = "markdown", extension : String? = nil) : Note
+      stable_id = Notes.new_stable_id
+      create_as(stable_id, parent_id, title, body, icon, sort_key, format, extension)
+    rescue ex : NewerFileRefused | UnknownSchemaRefused
+      # A newer file: kept in the write log under the id minted here, so
+      # the note keeps it when a newer burl replays the entry (WLOG-6).
+      raise ex if ex.is_a?(KeptInLog) || stable_id.nil?
+      parent = parent_id.try { |pid| @db.query_one?("SELECT stable_id FROM notes WHERE id = ?", pid, as: String) }
+      created = WriteLog::Created.new(Notes.fold_title(title, refuse_empty: true), format, parent,
+        sort_key, icon, extension, Blocks.split(body))
+      WriteLog.keep!(@db, "create", stable_id, nil, created.to_json, ex)
+    end
+
+    # `#create`, under a `stable_id` the caller names: `#create` mints one,
+    # and a write-log replay passes the one its entry kept (WLOG-6).
+    private def create_as(stable_id : String, parent_id : Int64?, title : String, body : String,
+                          icon : String?, sort_key : String?, format : String, extension : String?) : Note
       title = Notes.fold_title(title, refuse_empty: true)
       structural_span("create") do |span|
         current = count
         raise TooManyNotesError.new(current.to_i32) if current >= MAX_NOTES
         key = sort_key || next_sort_key(parent_id)
-        stable_id = Notes.new_stable_id
         if span.recording?
           span.attributes["burl.note.stable_id"] = stable_id
           span.attributes["burl.note.new_parent_stable_id"] = trace_stable_id(parent_id)
@@ -1100,6 +1115,12 @@ module Burl
         end
       end
       title
+    rescue ex : NewerFileRefused | UnknownSchemaRefused
+      # A newer file: kept in the write log, the old title as its base and
+      # the new one as its change (WLOG-6). Replay applies it either way.
+      raise ex if ex.is_a?(KeptInLog)
+      old = @db.query_one?("SELECT title FROM notes WHERE id = ?", id, as: String)
+      WriteLog.keep!(@db, "rename", id, old.to_json, Notes.fold_title(title, refuse_empty: refuse_empty).to_json, ex)
     end
 
     # What `#rename(id, title)` would write, written nowhere: the title as
@@ -1346,31 +1367,71 @@ module Burl
     # leaves the entry as it is for WLOG-7. A second burl that applied it
     # first leaves no row, and this one skips it.
     def replay_kept!(entry : WriteLog::Entry) : Bool
-      return false unless entry.kind == "save"
-      base = entry.known_base
-      change = entry.lines
       applied = false
       in_write_window do |conn|
         next unless conn.query_one?("SELECT 1 FROM write_log WHERE seq = ?", entry.seq, as: Int64)
-        id = conn.query_one?("SELECT id FROM notes WHERE stable_id = ?", entry.note, as: Int64) || next
-        next if Deleted.deleted?(self, id)
-        NoteLog.replaying(entry.by, entry.at) do
-          if base
-            merge_body_lines(id, change, replay_base(id, base), Blocks::Side::Theirs)
-          elsif change.map(&.[0]).all?(Nil)
-            force_body(id, Blocks.join(change.map(&.[1])))
-          else
-            force_body_lines(id, change)
+        applied = NoteLog.replaying(entry.by, entry.at) do
+          case entry.kind
+          when "save"   then replay_save!(conn, entry)
+          when "create" then replay_create!(conn, entry)
+          when "rename" then replay_rename!(conn, entry)
+          else               false
           end
         end
-        conn.exec "DELETE FROM write_log WHERE seq = ?", entry.seq
-        applied = true
+        conn.exec "DELETE FROM write_log WHERE seq = ?", entry.seq if applied
       end
       applied
     rescue ReadOnly::Refused | JSON::ParseException | TypeCastError
       # A guarded note, or a change that is not the format's JSON: left in
       # the log, never a crash at open.
       false
+    end
+
+    # A kept `save`, inside `#replay_kept!`'s window. False, writing
+    # nothing, for a note that is gone or in Deleted (WLOG-7).
+    private def replay_save!(conn : DB::Connection, entry : WriteLog::Entry) : Bool
+      id = conn.query_one?("SELECT id FROM notes WHERE stable_id = ?", entry.note, as: Int64) || return false
+      return false if Deleted.deleted?(self, id)
+      base = entry.known_base
+      change = entry.lines
+      if base
+        merge_body_lines(id, change, replay_base(id, base), Blocks::Side::Theirs)
+      elsif change.map(&.[0]).all?(Nil)
+        force_body(id, Blocks.join(change.map(&.[1])))
+      else
+        force_body_lines(id, change)
+      end
+      true
+    end
+
+    # A kept `create` (WLOG-6), inside `#replay_kept!`'s window: the note
+    # is made under the `stable_id` the entry kept, so whatever names it
+    # still finds it. A parent that is gone or in Deleted puts it at the
+    # top of the tree, and a sort key already taken there gets the next
+    # one. True, writing nothing, when a note with that id is already
+    # there: a burl that replayed it first.
+    private def replay_create!(conn : DB::Connection, entry : WriteLog::Entry) : Bool
+      return true if conn.query_one?("SELECT 1 FROM notes WHERE stable_id = ?", entry.note, as: Int64)
+      made = WriteLog::Created.from_json(entry.change)
+      parent_id = made.parent.try { |sid| conn.query_one?("SELECT id FROM notes WHERE stable_id = ?", sid, as: Int64) }
+      parent_id = nil if parent_id && Deleted.deleted?(self, parent_id)
+      key = made.sort_key
+      if key && conn.query_one?("SELECT 1 FROM notes WHERE parent_id IS ? AND sort_key = ?", parent_id, key, as: Int64)
+        key = nil
+      end
+      create_as(entry.note, parent_id, made.title, Blocks.join(made.lines), made.icon, key, made.format, made.extension)
+      true
+    end
+
+    # A kept `rename` (WLOG-6), inside `#replay_kept!`'s window. Applied
+    # whatever the title is now, as a second rename would be (ADR-0070
+    # section 4); its history row keeps the title it replaced, so Roll
+    # back finds it. False for a note that is gone or in Deleted (WLOG-7).
+    private def replay_rename!(conn : DB::Connection, entry : WriteLog::Entry) : Bool
+      id = conn.query_one?("SELECT id FROM notes WHERE stable_id = ?", entry.note, as: Int64) || return false
+      return false if Deleted.deleted?(self, id)
+      rename(id, String.from_json(entry.change))
+      true
     end
 
     # An entry's base pairs as the blocks `#merge_body_lines` takes. A line
