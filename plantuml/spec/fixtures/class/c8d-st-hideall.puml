@@ -1,0 +1,4 @@
+@startuml
+class A <<x>> <<y>>
+hide stereotype
+@enduml

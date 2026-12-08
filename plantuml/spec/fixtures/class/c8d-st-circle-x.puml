@@ -1,0 +1,6 @@
+@startuml
+class A <<x>> <<y>>
+class B
+A --> B
+hide <<x>> circle
+@enduml

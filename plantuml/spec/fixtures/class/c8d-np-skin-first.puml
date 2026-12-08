@@ -1,0 +1,6 @@
+@startuml
+skinparam classBackgroundColor red
+class A
+newpage
+class B
+@enduml

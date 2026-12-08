@@ -67,7 +67,8 @@ module PlantUML::ClassDiagram
       @name
     end
 
-    @stereo : Array(Render::Creole::Piece)?
+    # Its stereotype lines, one per label shown (14 S14).
+    @stereos = [] of Array(Render::Creole::Piece)
     @generic : Array(Render::Creole::Piece)?
     @blocks : Array(Block)
 
@@ -111,7 +112,9 @@ module PlantUML::ClassDiagram
       italic = entity.kind.in?("abstract", "interface")
       @name = text(entity.label, PLACE, entity.line_number).map(&.copy_with(italic: italic))
       st_size = @skin.stereo_size(entity.stereotype) || STEREO_SIZE
-      @stereo = entity.stereotype.try { |s| text("«#{s}»", PLACE, entity.line_number, st_size).map(&.copy_with(italic: true)) } if @portions.stereotype
+      if @portions.stereotype
+        @stereos = (@portions.labels || entity.stereotypes).map { |s| text("«#{s}»", PLACE, entity.line_number, st_size).map(&.copy_with(italic: true)) }
+      end
       @generic = entity.generic.try { |g| text(g, PLACE, entity.line_number, GENERIC_SIZE).map(&.copy_with(italic: true)) }
       @blocks = blocks(entity)
       @header_w = spot_w + {stereo_w, name_w}.max + generic_w
@@ -131,7 +134,7 @@ module PlantUML::ClassDiagram
     # Its widest line of text: the name, the stereotype and each member and title. A
     # line wider than `wrapWidth` would be cut, which is unmeasured for a class (14 S26).
     def widest : Float64
-      lines = [@name] + [@stereo].compact + @blocks.flat_map { |b| b.rows.map(&.pieces) + [b.title].compact }
+      lines = [@name] + @stereos + @blocks.flat_map { |b| b.rows.map(&.pieces) + [b.title].compact }
       lines.max_of { |ps| line_w(ps) }
     end
 
@@ -206,11 +209,11 @@ module PlantUML::ClassDiagram
 
     # The stereotype line's width and height with its margin, 0 when there is none.
     private def stereo_w : Float64
-      @stereo.try { |s| line_w(s) + 2 * STEREO_PAD } || 0.0
+      @stereos.max_of? { |s| line_w(s) + 2 * STEREO_PAD } || 0.0
     end
 
     private def stereo_h : Float64
-      @stereo.try { |s| line_h(s) } || 0.0
+      @stereos.sum { |s| line_h(s) }
     end
 
     # `HeaderLayout`: the spot's height, the stereotype and name with 10 more, or the
@@ -359,12 +362,14 @@ module PlantUML::ClassDiagram
       column = {stereo_w, name_w}.max
       sh = stereo_h
       nh = line_h(@name)
-      if s = @stereo
-        sx = x + spot_w + (column - stereo_w) / 2 + h1 + h2 + STEREO_PAD
-        sy = y + (hh - sh - nh) / 2
+      # Each stereotype line centred in the stereotype block, one under another (c8d-stereo2).
+      sy = y + (hh - sh - nh) / 2
+      @stereos.each do |s|
+        sx = x + spot_w + (column - stereo_w) / 2 + h1 + h2 + (stereo_w - line_w(s)) / 2
         Render::Creole.runs(s, sx, sy + Render::Creole.ascent(@m, s), Render::Creole.descent(@m, s), @m).each do |t|
           Render::Draw.text(items, t, fill: @skin.stereo_ink(@entity.stereotype) || INK)
         end
+        sy += line_h(s)
       end
       top = y + (hh - sh - nh) / 2 + sh
       nx = x + spot_w + (column - name_w) / 2 + h1 + h2 + NAME_PAD

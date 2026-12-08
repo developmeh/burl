@@ -1,0 +1,6 @@
+@startuml
+title T
+class A
+newpage
+class B
+@enduml

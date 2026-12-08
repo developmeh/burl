@@ -1,0 +1,5 @@
+@startuml
+namespace a {
+  x.P --> Q
+}
+@enduml

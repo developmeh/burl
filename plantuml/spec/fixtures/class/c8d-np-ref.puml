@@ -1,0 +1,5 @@
+@startuml
+class A
+newpage
+B --> A
+@enduml

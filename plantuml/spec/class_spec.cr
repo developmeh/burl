@@ -34,9 +34,10 @@ module ClassSpec
     # Block creole (`<b>`, `<color>`, `<s>`, `<img:...>`): waits on Render::BlockCreole.
     "c7-w21" => "creole or an escape in a class diagram's note",
     # C8a2: `page` draws nothing in SVG (c8a2-w57-nopage is c8-w57 without its page
-    # lines); both wait on a name from the top and a namespace's color (C6's backlog).
-    "c8-w57"          => "a namespace with a mark, a stereotype or a color",
-    "c8a2-w57-nopage" => "a namespace with a mark, a stereotype or a color",
+    # lines). Since C8d both read their names as the jar does, and wait on a link from a
+    # class to itself and an empty namespace (plan 2216's backlog).
+    "c8-w57"          => "a link from net.dummy.Person to itself",
+    "c8a2-w57-nopage" => "a link from net.dummy.Person to itself",
     # A root theme with a note or a package (drawn in another order) or a title (the jar
     # frames it), unmeasured as drawn.
     "c8a2-root-note-pkg" => "a <style> root with a class's own color or a note",
@@ -44,13 +45,14 @@ module ClassSpec
     "c8-p-iconclass"     => "a class's own mark with classAttributeIconSize 0",
     # A link decoration `(` or `)`, half a lollipop on a link, unmeasured.
     "c9-p-lolli" => "a link decoration (",
-    # C8b: newpage, more than one
-    # stereotype, theme skinparams, svginteractive, and quirk 4 (a sequence page).
-    "c8b-pop-h403"         => "newpage",
-    "c8b-pop-h762"         => "newpage",
-    "c8b-HideShow001-Test" => "more than one stereotype",
-    "c8b-HideShow003-Test" => "more than one stereotype",
-    "c8b-cloudogu-common"  => "skinparam ActivityBackgroundColor",
+    # C8b: theme skinparams, svginteractive, quirk 4 (a sequence page), and constructs of
+    # other slices (newpage and several stereotypes draw since C8d).
+    "c8b-HideShow003-Test" => "a rectangle with a body",
+    # C8d: which of several stereotypes a keyed skinparam follows, and a spot among
+    # several, are unmeasured.
+    "c8d-st-skin"         => "skinparam classBackgroundColor<<y>> with a class of several stereotypes",
+    "c8d-st-spot"         => "a spot in one of several stereotypes",
+    "c8b-cloudogu-common" => "skinparam ActivityBackgroundColor",
     # C8c: gradients, and constructs of other slices.
     "c8c-w55"                        => "class",
     "c8c-w68"                        => "a gradient",
@@ -286,7 +288,7 @@ describe "a class's keyword, stereotype and spot (plan 2216 C4)" do
   end
 
   {
-    "class A <<a>><<b>>"        => "more than one stereotype",
+    "class A <<a>> <<(S)b>>"    => "a spot in one of several stereotypes",
     "class A <<$spr>>"          => "a sprite in a stereotype",
     "class A << (a,#ffffff) >>" => "a spot letter a",
     "class A << (S,#F70) >>"    => "a spot written",
@@ -660,5 +662,54 @@ describe "a class diagram's groupInheritance, page and page styles (plan 2216 C8
       r = DescriptionSpec.refusal("@startuml\n#{text}\n@enduml\n") || raise "drawn"
       r.should contain(why)
     end
+  end
+end
+
+describe "newpage, several stereotypes and the jar's names (plan 2216 C8d)" do
+  it "draws the first page only, and reads a later page for its refusals alone" do
+    one = ClassSpec.graph("@startuml\nclass A\nnewpage\nhide circle\nclass B\nA --> B\n@enduml\n")
+    one.entities.map(&.name).should eq(["A"])
+    one.links.should be_empty
+    one.portion_rules.should be_empty
+  end
+
+  it "keeps every stereotype label in order, and hides one by its label" do
+    g = ClassSpec.graph("@startuml\nclass A <<x>> <<y>> <<z>>\nhide <<y>> stereotype\n@enduml\n")
+    a = g.entities.first
+    a.stereotypes.should eq(["x", "y", "z"])
+    g.portions(a).labels.should eq(["x", "z"])
+  end
+
+  it "reads names as the jar's quarkInContext does" do
+    names = ->(s : String) { ClassSpec.graph("@startuml\n#{s}\n@enduml\n").entities.map(&.name.gsub(PlantUML::ClassDiagram::KEY_SEP, ".")) }
+    names.call("class B\nnamespace a {\n.B <|-- C\n}").should eq(["B", "a.C"])
+    names.call("namespace a {\n.B --> C\n}").should eq(["B", "a.C"])
+    names.call("namespace a {\nclass P\n}\nnamespace b {\nP --> Q\n}").should eq(["a.P", "b.Q"])
+    names.call("namespace a {\nclass P\n}\nnamespace b {\nclass P\n}\nnamespace c {\nP --> Q\n}").should eq(["a.P", "b.P", "c.P", "c.Q"])
+    names.call("namespace a {\nx.P --> Q\n}").should eq(["a.x.P", "a.Q"])
+    names.call("class P\nnamespace a {\nclass P\nP --> Q\n}").should eq(["P", "a.P", "a.Q"])
+  end
+
+  {
+    "class A\nnewpage\nclass B <<$spr>>"                                                 => "a sprite in a stereotype",
+    "class A\nnewpage Two\nclass B"                                                      => "a newpage with a title",
+    "package p {\nclass A\nnewpage\n}"                                                   => "a newpage inside a block",
+    "class x\nnamespace a {\nx.P --> Q\n}"                                               => "a dotted name under the class x",
+    "skinparam classBorderColor<<x>> red\nclass A <<x>> <<y>>"                           => "with a class of several stereotypes",
+    "<style>\nclass {\n  .x {\n    FontColor red\n  }\n}\n</style>\nclass A <<x>> <<y>>" => "a <style> stereotype rule with a class of several stereotypes",
+  }.each do |text, why|
+    it "refuses #{text.inspect} by name" do
+      r = DescriptionSpec.refusal("@startuml\n#{text}\n@enduml\n") || raise "drawn"
+      r.should contain(why)
+    end
+  end
+
+  it "names a later page's refusal on its own line" do
+    g = ClassSpec.graph("@startuml\nclass A\nnewpage\nclass B <<$spr>>\n@enduml\n")
+    g.diagram.unsupported.map(&.line_number).should eq([4])
+  end
+
+  it "refuses a later page's line that is no class syntax, as the jar errors on it (rc 200)" do
+    DescriptionSpec.refusal("@startuml\nclass A\nnewpage\nthis is not a line at all ((\n@enduml\n").should_not be_nil
   end
 end

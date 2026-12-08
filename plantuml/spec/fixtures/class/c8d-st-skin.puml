@@ -1,0 +1,6 @@
+@startuml
+skinparam classBackgroundColor<<y>> red
+class A <<x>> <<y>>
+class B
+A --> B
+@enduml

@@ -1,0 +1,5 @@
+@startuml
+class Alpha <<a>> <<longer one>> <<b>>
+class B
+Alpha --> B
+@enduml

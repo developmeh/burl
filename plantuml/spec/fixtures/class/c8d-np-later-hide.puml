@@ -1,0 +1,6 @@
+@startuml
+class A
+newpage
+hide circle
+skinparam classBackgroundColor red
+@enduml

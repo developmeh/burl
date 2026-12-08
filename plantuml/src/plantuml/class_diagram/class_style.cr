@@ -21,6 +21,9 @@ module PlantUML::ClassDiagram
       return if sheet.rules.empty?
       sheet = rooted(g, sheet)
       page(g, sheet)
+      if g.entities.any? { |e| !e.more_stereotypes.empty? } && sheet.rules.any? { |r| !r.stereotypes.empty? }
+        raise Render::Refused.new("a <style> stereotype rule with a class of several stereotypes")
+      end
       stereos = g.entities.compact_map(&.stereotype).uniq!
       QUERY.each do |kind, names|
         ([nil] + stereos).each do |st|
