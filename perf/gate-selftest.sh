@@ -186,6 +186,31 @@ arm desk-other-cpu-count-not-judged 3 '^gate: NOTHING WAS JUDGED'
 cmd=(bash "$gate" "$real_budgets" "$t/real-ryzen.txt")
 arm real-budgets-judge-the-desk 0 '^PASS ' '!NOTHING WAS JUDGED' '!^FAIL'
 
+# PERF-QUIET-A (plan 281): on the desk, read.large and pickup.frame cross
+# their budgets on load alone (measured 2026-12-08: read.large's p10 68.3
+# at load 33 and 79.0 at 46 against 60; pickup.frame's 90.7 at 29 against
+# 100), so the real rows carry a load line of 24, as the writes do. Over
+# the line both are NOT JUDGED for load; under it they are judged.
+deskload() { # FILE LOAD: the desk's real rows at their limits, the two over
+  {
+    echo "# burl perf, built from perf/budgets.tsv's own rows"
+    echo "# machine: localhost, 32 cpus, $RYZEN, 46.9 GiB, load $2 1.00 1.00"
+    awk -F'\t' -v k="32 cpus, $RYZEN" '$1 == k {
+      v = ($4 == "-" ? 1 : $4)
+      if ($2 == "read.large") v = 70
+      if ($2 == "pickup.frame") v = 140
+      printf "%-26s n=5    median=%s p10=%s p90=%s min=%s max=%s\n", $2, v, v, v, v, v }' "$real_budgets"
+  } >"$1"
+}
+deskload "$t/desk-busy.txt" 30
+cmd=(bash "$gate" "$real_budgets" "$t/desk-busy.txt")
+arm desk-read-large-over-the-line-skips 0 '^NOT JUDGED +read\.large +median=70 .*why=load 30 > 24, its line +limit=60' \
+  '^NOT JUDGED +pickup\.frame +median=140 .*why=load 30 > 24, its line +limit=100' '!^FAIL'
+deskload "$t/desk-quiet.txt" 20
+cmd=(bash "$gate" "$real_budgets" "$t/desk-quiet.txt")
+arm desk-read-large-under-the-line-judges 1 '^FAIL +read\.large +median=70 .*budget=60 +load=20' \
+  '^FAIL +pickup\.frame +median=140 .*budget=100 +load=20'
+
 # Bad input is exit 2, not a pass.
 printf 'EPYC 9R14\tstart.warm\tbugdet\t500\tx\n' >"$t/bad.tsv"
 cmd=(bash "$gate" "$t/bad.tsv" "$t/ok.txt")
@@ -227,7 +252,7 @@ arm under-the-line-judges 0 '^PASS +write\.set_line +median=120 .*budget=150 +lo
 # Over the line, a slow write is not judged: no FAIL, no candidate.
 summary "$t/busy.txt" "AMD EPYC 9R14" 39.5 "start.warm 400 390" "write.set_line 219 136" "question.ask 208 163"
 cmd=(bash "$gate" "$LB" "$t/busy.txt")
-arm over-the-line-skips 0 '^gate: EVERY LOAD-LIMITED MEASURE WAS SKIPPED \(the agent writes\): load 39\.5 is over their line$' \
+arm over-the-line-skips 0 '^gate: EVERY LOAD-LIMITED MEASURE WAS SKIPPED \(2 of them\): load 39\.5 is over their line$' \
   '^NOT JUDGED +question\.ask +median=208 .*why=load 39\.5 > 20, its line' '^PASS +start\.warm' \
   '^gate: load 39\.5, 2 measure\(s\) skipped for load$' '!^FAIL'
 # ... and the EVERY line is the first line of all.

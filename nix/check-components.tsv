@@ -26,6 +26,7 @@ burl-selection-rule-selftest	ui
 burl-perf	ui
 burl-perf-gate	ui
 burl-perf-gate-selftest	ui
+burl-perf-ab-selftest	ui
 burl-perf-complexity-selftest	ui
 burl-perf-summarize-selftest	ui
 burl-perf-hold-selftest	ui

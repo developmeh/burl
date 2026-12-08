@@ -2478,6 +2478,12 @@ box-pixel-diff a b *fuzz:
 box-perf *args:
     bash "{{ justfile_directory() }}/perf/box-perf.sh" "$@"
 
+# An A/B of the perf gate's own harness between two revisions, built
+# alternately on whichever builder the slot routes to, each run's load
+# printed beside its numbers (plan 281, PERF-QUIET-A). perf/ab.sh says how.
+perf-ab *args:
+    bash "{{ justfile_directory() }}/perf/ab.sh" "$@"
+
 # Serve a notebook to the phone, by hand, until Ctrl-C (plan 1507, REVIEW
 # 1586: Paul chose "By hand" and "Inside serve: --no-migrate"). It runs
 # the burl-backend installed on PATH, the same build as the burl-ui beside
