@@ -578,8 +578,13 @@ module Burl
         return if update_popup_keys
 
         return unless Raylib::MouseButton::Left.pressed?
-        mx, my = Raylib.get_mouse_x, Raylib.get_mouse_y
+        context_menu_press!(Raylib.get_mouse_x, Raylib.get_mouse_y)
+      end
 
+      # A press at (mx, my) while the menu is open: the real press, from
+      # `#update_context_menu`, and a scripted `click:x:y` in
+      # `Mode::ContextMenu` (`#scripted_click`), so both take one path.
+      private def context_menu_press!(mx : Int32, my : Int32) : Nil
         # **The submenu is asked first, because it is drawn on top.**
         # The two menus overlap wherever the submenu covers its parent's
         # rows, and a press in that overlap belongs to whatever the
@@ -617,26 +622,24 @@ module Burl
         # then found a closed menu and opened nothing. A real click on
         # `Copy reference >` did exactly nothing.
         #
-        # **No scenario can see it, and that is structural rather than an
-        # oversight in the scenarios.** `context-menu-copy-ref-submenu`
-        # drives the named `copy-ref-submenu` action -- deliberately, on
-        # #464 -- and that path never reaches `#click`. Nor can any
-        # other: a scripted `click:x:y` calls `App#handle_click`, while
-        # a press on this menu is read here, off
+        # **No scenario could see it when it shipped.**
+        # `context-menu-copy-ref-submenu` drives the named
+        # `copy-ref-submenu` action -- deliberately, on #464 -- and that
+        # path never reaches `#click`. A scripted `click:x:y` then went to
+        # `App#handle_click`, and a press on this menu was read only off
         # `Raylib::MouseButton::Left.pressed?`, which `BURL_UI_SCRIPT`
-        # has no way to simulate. **The context menu's click path is
-        # unreachable from the render harness by construction**, which
-        # is CLAUDE.md's "scripted scenarios are structurally blind to
-        # bugs that only exist there" in its exact documented form.
+        # cannot simulate. It was found with a real `xdotool` press on a
+        # real display. A scenario that pressed the row was written then
+        # and deleted, because it asserted the same `mode` and tree rows
+        # whether the submenu opened or not (#205's "a scenario that
+        # asserts nothing"). The `context_submenu` manifest field is what
+        # makes the submenu's rows assertable.
         #
-        # A scenario was written to press the row and then deleted,
-        # because it could not fail the way the feature broke -- it
-        # asserted the same `mode` and the same tree rows whether the
-        # submenu opened or not, which is #205's "a scenario that
-        # asserts nothing" wearing a click. What replaced it is a real
-        # `xdotool` press on a real display, and the `context_submenu`
-        # manifest field, which at least makes *what the submenu holds*
-        # assertable on the frames that can reach it.
+        # Since plan 285's Q18 scenario, a scripted `click:x:y` in
+        # `Mode::ContextMenu` comes here too (`#scripted_click`), so this
+        # path is reachable from the harness; a scenario that clicks a
+        # submenu row must still assert `context_submenu`, not only the
+        # mode, for #205's reason.
         #
         # The submenu rows are therefore the rows whose press is resolved
         # before the menu is consulted about it, because they are the

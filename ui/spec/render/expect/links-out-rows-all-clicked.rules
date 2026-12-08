@@ -1,0 +1,9 @@
+# MENUROUTE: links-out-rows-all's `all` picked by a click on the section
+# menu's row (650, 306), the real press's path: every link shown.
+rows 6
+selected 1
+mode Tree
+row 1 title Getting started
+links_out One (new), Two (new), Three (new), Four (new), Five (new), Six (new)
+region context.links_out 580 222 220 154
+footer_save unsaved - autosave in 5s

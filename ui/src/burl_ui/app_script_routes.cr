@@ -79,7 +79,14 @@ module Burl
       # Find, Tasks, Search, Dictionary and Bell, whose own updates hand a
       # press to `#handle_click` (Tasks and Search first offer it to a
       # matrix drag, which replays a release under the threshold as this
-      # same click). Every other mode reads its own press in its own
+      # same click); and the four mouse-opened popup menus, each through
+      # the press arm its own update hands a real press to: ContextMenu
+      # through `#context_menu_press!` (plan 285, Q18's scenario), and
+      # SpellMenu, ViewMenu and SectionMenu through `#spell_menu_press!`,
+      # `#view_menu_press!` and `#section_menu_press!` (MENUROUTE). Named
+      # actions such as `spell-suggest:0` dispatch with the menu still open,
+      # so only a click takes a real press's close-then-pick order. Every
+      # other mode reads its own press in its own
       # `#update_*`, with a hit test of its own, and a click sent to
       # `#handle_click` there would land on the tree or the body under the
       # panel, which no hand can do. So it is refused, naming the mode
@@ -92,6 +99,14 @@ module Burl
           decorate_click(px, py)
         elsif @mode == Mode::EditBody
           scripted_edit_body_click(px, py)
+        elsif @mode == Mode::ContextMenu
+          context_menu_press!(px, py)
+        elsif @mode == Mode::SpellMenu
+          spell_menu_press!(px, py)
+        elsif @mode == Mode::ViewMenu
+          view_menu_press!(px, py)
+        elsif @mode == Mode::SectionMenu
+          section_menu_press!(px, py)
         elsif @mode == Mode::Tree && tree_press_route(px, py, true, false) == PressRoute::TreePress::TreeMouse &&
               !@panes.tree.contains?(px, py)
           nil

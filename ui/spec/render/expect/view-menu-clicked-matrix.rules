@@ -1,0 +1,5 @@
+# MENUROUTE: popup-keys-view-matrix's view picked by a click on the
+# menu's `[ ] matrix` row (620, 367), the real press's path.
+view matrix
+popup_highlight none
+footer_save unsaved - autosave in 5s
