@@ -182,7 +182,7 @@ describe "replaying the write log (WLOG-4)" do
 
     # burl-ui's two are held to the same rule by ui/spec/write_log_replay_callers_spec.cr:
     # this suite's sandbox has no ui/src.
-    it "is called from burl-mcp's start and from nowhere else in the backend" do
+    it "is called from burl-mcp's start and its first call after an outside commit, and nowhere else in the backend" do
       src = File.expand_path("../src", __DIR__)
       callers = [] of String
       Dir.glob("#{src}/**/*.cr").each do |file|
@@ -190,7 +190,7 @@ describe "replaying the write log (WLOG-4)" do
           callers << file.sub("#{src}/", "") if line.includes?("WriteLog.replay!(") && !line.strip.starts_with?("#")
         end
       end
-      callers.sort.should eq(["mcp.cr"])
+      callers.sort.should eq(["burl/mcp/tools.cr", "mcp.cr"])
     end
   end
 
