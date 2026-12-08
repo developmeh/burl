@@ -33,11 +33,13 @@ module ClassSpec
     "c7-pop-fd5bc083" => "more than one whitespace character after `of`",
     # Block creole (`<b>`, `<color>`, `<s>`, `<img:...>`): waits on Render::BlockCreole.
     "c7-w21" => "creole or an escape in a class diagram's note",
-    # C8a2: `page` draws nothing in SVG (c8a2-w57-nopage is c8-w57 without its page
-    # lines). Since C8d both read their names as the jar does, and wait on a link from a
-    # class to itself and an empty namespace (plan 2216's backlog).
-    "c8-w57"          => "a link from net.dummy.Person to itself",
-    "c8a2-w57-nopage" => "a link from net.dummy.Person to itself",
+    # C8e: an empty package drawn in another shape or a color, unmeasured; a note on a
+    # package, which the jar notes and entity() would make a class; a loop's glyph.
+    "c8e-ep-stereo"    => "an empty package with a shape other than a folder",
+    "c8e-ep-rect"      => "an empty package with a shape other than a folder",
+    "c8e-ep-color"     => "an empty package with a color",
+    "c8e-ep-note"      => "a note on a package",
+    "c8e-sl-selfglyph" => "a label's < or > on a link from a class to itself",
     # A root theme with a note or a package (drawn in another order) or a title (the jar
     # frames it), unmeasured as drawn.
     "c8a2-root-note-pkg" => "a <style> root with a class's own color or a note",
@@ -711,5 +713,35 @@ describe "newpage, several stereotypes and the jar's names (plan 2216 C8d)" do
 
   it "refuses a later page's line that is no class syntax, as the jar errors on it (rc 200)" do
     DescriptionSpec.refusal("@startuml\nclass A\nnewpage\nthis is not a line at all ((\n@enduml\n").should_not be_nil
+  end
+end
+
+describe "a link from a class to itself and an empty package (plan 2216 C8e)" do
+  it "lays out a lone class with a link to itself by dot, and gives the loop's label 6 of margin" do
+    ClassSpec.dot_text("@startuml\nclass A\nA --> A : x\n@enduml\n").should contain("sh0006->sh0006")
+    ClassSpec.dot_text("@startuml\nclass A\nA --> A : x\n@enduml\n").should contain(%(WIDTH="18" HEIGHT="29"))
+  end
+
+  it "leaves a self-message with a Java line break inside it a refused sequence diagram, as the jar errors (pop25013 ws 540)" do
+    r = DescriptionSpec.refusal("@startuml\nA -> A : \u2028x y\n@enduml\n") || raise "drawn"
+    r.should contain("U+2028")
+  end
+
+  it "gives an empty package one id and one node, in its parent's cluster" do
+    dot = ClassSpec.dot_text("@startuml\npackage p {\npackage q {\n}\n}\nclass B\n@enduml\n")
+    dot.should contain(%(sh0010 [shape=rect,label="",width=0.403437,height=0.807442,color="#00000A"]))
+    dot.should contain(%(sh0011 [shape=rect))
+  end
+
+  {
+    "package p {\nclass A\n}\np --> p"    => "a link from the package p to itself",
+    "class A\nA --> A : x >"              => "a label's < or > on a link from a class to itself",
+    "package p #pink {\n}\nclass B"       => "an empty package with a color",
+    "package p {\n}\nnote right of p : n" => "a note on a package",
+  }.each do |text, why|
+    it "refuses #{text.inspect} by name" do
+      r = DescriptionSpec.refusal("@startuml\n#{text}\n@enduml\n") || raise "drawn"
+      r.should contain(why)
+    end
   end
 end

@@ -89,6 +89,8 @@ module PlantUML::ClassDiagram
     # `note left of A`: a note and its link to A (14 S23): left and top from the note,
     # right and bottom to it; left and right of length 1, top and bottom of 2.
     private def class_note(m, body : Array(String), fill : String?, raw : String, number : Int32) : Nil
+      # A note on a package: the jar notes the package, where entity() would make a class.
+      return gap(number, raw, "a note on a package") if (t = m["target"]?) && package_end(unquote(t))
       target = if t = m["target"]?
                  entity(unquote(t), number)
                else

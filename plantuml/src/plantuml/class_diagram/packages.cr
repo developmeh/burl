@@ -22,6 +22,9 @@ module PlantUML::ClassDiagram
     SUPP = {"node" => {60, 5}, "database" => {0, 15}}
     # A node's depth and a database's cap.
     DEPTH = 10.0
+    # What an empty package adds round its title each side (`EntityImageEmptyPackage.MARGIN`).
+    EMPTY_MARGIN = 10.0
+    EMPTY_STROKE =  0.5
 
     # A package's title: its visibility's icon, filled as a method's, in a block 11 wide
     # and 15 high with 4 above it, then its label in bold at 14 pt, centred on each other
@@ -113,9 +116,14 @@ module PlantUML::ClassDiagram
       visit = ->(grp : Group) do
         at += Description::Dot::CLUSTER_IDS * grp.hidden
         groups[grp.key] = at
-        at += Description::Dot::CLUSTER_IDS
-        g.entities.each { |e| (classes[e.name] = at; at += 1) if e.group == grp.key }
-        g.groups.each { |k| visit.call(k) if k.parent == grp.key }
+        # An empty package is one node, `EntityImageEmptyPackage` (14 S40): one id.
+        if Packages.empty?(g, grp)
+          at += 1
+        else
+          at += Description::Dot::CLUSTER_IDS
+          g.entities.each { |e| (classes[e.name] = at; at += 1) if e.group == grp.key }
+          g.groups.each { |k| visit.call(k) if k.parent == grp.key }
+        end
         nil
       end
       g.groups.each { |k| visit.call(k) if k.parent.nil? }
@@ -128,7 +136,7 @@ module PlantUML::ClassDiagram
     # (`ClusterDotString`, `ClusterHeader`).
     def self.clusters(g : Graph, groups : Hash(String, Int32), titles : Hash(String, Title), links : Array(Link)) : Array(Description::Dot::Cluster)
       ends = links.flat_map { |l| [l.from, l.to] }.select(&.starts_with?(PACKAGE_END)).map(&.lchop(PACKAGE_END)).to_set
-      g.groups.map do |k|
+      g.groups.reject { |k| empty?(g, k) }.map do |k|
         t = titles[k.key]
         sw, sh = SUPP[k.style]? || {0, 0}
         # A package a link ends on gets a point for it, named by its number (14 S22).
@@ -160,11 +168,83 @@ module PlantUML::ClassDiagram
     # Each package with its frame, dot's cluster flipped as top-left, width and height, in
     # id order: Svek draws them before the classes, outer first (12 S13).
     def self.frames(g : Graph, groups : Hash(String, Int32), placed : Description::Dot::Placement, flip : Point -> Point) : Array({Group, Rect})
-      g.groups.sort_by { |k| groups[k.key] }.map do |k|
+      g.groups.reject { |k| empty?(g, k) }.sort_by! { |k| groups[k.key] }.map do |k|
         x0, y0, x1, y1 = placed.clusters[groups[k.key]]
         x, y = flip.call({x0, y0})
         {k, {x, y, x1 - x0, y1 - y0}}
       end
+    end
+
+    # A package that holds no class and no package (14 S40): Svek draws it as one node,
+    # `EntityImageEmptyPackage`, inside its parent's cluster, not as a cluster of its own.
+    def self.empty?(g : Graph, k : Group) : Bool
+      g.entities.none? { |e| e.group == k.key } && g.groups.none? { |c| c.parent == k.key }
+    end
+
+    # The ids Svek hands its packages and classes: a package 4, an empty one 1, a class 1,
+    # and 4 for each package `useIntermediatePackages false` leaves undrawn.
+    def self.id_count(g : Graph) : Int32
+      g.entities.size + g.groups.sum { |k| Description::Dot::CLUSTER_IDS * k.hidden + (empty?(g, k) ? 1 : Description::Dot::CLUSTER_IDS) }
+    end
+
+    # An empty package's node (`EntityImageEmptyPackage.calculateDimensionSlow`): its title,
+    # at least twice its title's height, and 10 each side. What the jar draws differently
+    # (a fill, a stereotype, a shape, a mark, packages left undrawn above it) is refused.
+    def self.empty_node(k : Group, t : Title, id : Int32, groups : Hash(String, Int32)) : Description::Dot::Node
+      why = if k.fill
+              "a color"
+            elsif k.style != "folder" || k.shaped?
+              "a shape other than a folder"
+            elsif k.visibility
+              "a mark"
+            elsif k.hidden > 0
+              "packages left undrawn above it"
+            end
+      raise Render::Refused.new("an empty package with #{why}", k.line_number) if why
+      Description::Dot::Node.new(id, t.width + 2 * EMPTY_MARGIN, {t.height, 2 * t.height}.max + 2 * EMPTY_MARGIN, cluster: k.parent.try { |p| groups[p] })
+    end
+
+    # Each empty package's node, placed among `nodes` before the first node of its cluster
+    # with a larger id, so dot reads each cluster's nodes in Svek's order.
+    def self.with_empties(g : Graph, nodes : Array(Description::Dot::Node), titles : Hash(String, Title),
+                          groups : Hash(String, Int32)) : Array(Description::Dot::Node)
+      all = nodes.dup
+      g.groups.select { |k| empty?(g, k) }.sort_by! { |k| groups[k.key] }.each do |k|
+        n = empty_node(k, titles[k.key], groups[k.key], groups)
+        at = all.index { |o| o.cluster == n.cluster && o.id > n.id } || all.size
+        all.insert(at, n)
+      end
+      all
+    end
+
+    # Each empty package with its node's box, top-left, width and height, by its id.
+    def self.empties(g : Graph, groups : Hash(String, Int32), all : Array(Description::Dot::Node), placed : Description::Dot::Placement,
+                     flip : Point -> Point) : Hash(Int32, {Group, Rect})
+      out = {} of Int32 => {Group, Rect}
+      g.groups.each do |k|
+        next unless empty?(g, k)
+        id = groups[k.key]
+        n = all.find(&.id.==(id)) || raise "an empty package with no node"
+        x, y = flip.call(placed.nodes[id])
+        out[id] = {k, {x, y, n.w, n.h}}
+      end
+      out
+    end
+
+    # What the packages add to the drawing's extent: each frame, then each empty package.
+    def self.reach(frames : Array({Group, Rect}), empties : Hash(Int32, {Group, Rect}), titles : Hash(String, Title),
+                   m : Render::TextMeasure) : Array(Rect)
+      out = [] of Rect
+      frames.each { |(k, (x, y, w, h))| out.concat(extent(k, titles[k.key], x, y, w, h, m)) }
+      empties.each_value { |(k, (x, y, w, h))| out.concat(extent(k, titles[k.key], x, y, w, h, m, true)) }
+      out
+    end
+
+    # An empty package drawn at its node, moved by `move` (14 S40).
+    def self.draw_empty(items : Array(Render::DL::Prim), empty : {Group, Rect}, titles : Hash(String, Title), move : Point -> Point) : Nil
+      k, r = empty
+      x, y, w, h = r
+      draw(items, k, titles[k.key], *move.call({x, y}), w, h, true)
     end
 
     # Where each shape draws its title, from its frame's corner (`USymbol*.asBig`).
@@ -180,8 +260,8 @@ module PlantUML::ClassDiagram
 
     # A package's frame, then its title (14 S21): its shape over `x`, `y`, `w` by `h`,
     # filled with its colour or nothing.
-    def self.draw(items : Array(Render::DL::Prim), grp : Group, t : Title, x : Float64, y : Float64, w : Float64, h : Float64) : Nil
-      items.concat(shape(grp, t, x, y, w, h))
+    def self.draw(items : Array(Render::DL::Prim), grp : Group, t : Title, x : Float64, y : Float64, w : Float64, h : Float64, empty : Bool = false) : Nil
+      items.concat(shape(grp, t, x, y, w, h, empty))
       tx, ty = title_at(grp.style, t, w)
       items.concat(t.icon(x + tx, y + ty, Packages.package_stroke?(grp) ? FOLDER_STROKE : 1.0)[0])
       t.runs(x + tx, y + ty).each { |run| Render::Draw.text(items, run, fill: INK) }
@@ -192,10 +272,18 @@ module PlantUML::ClassDiagram
       grp.style == "folder" || !grp.shaped?
     end
 
-    private def self.shape(grp : Group, t : Title, x : Float64, y : Float64, w : Float64, h : Float64) : Array(Render::DL::Prim)
+    # An empty package is the package title's style instead: `#181818` and 0.5, filled
+    # `#F1F1F1` (`EntityImageEmptyPackage`; 14 S40).
+    private def self.shape(grp : Group, t : Title, x : Float64, y : Float64, w : Float64, h : Float64, empty : Bool = false) : Array(Render::DL::Prim)
       folder = Packages.package_stroke?(grp)
-      line = folder ? Render::DL::Stroke.new("#000000", FOLDER_STROKE) : Render::DL::Stroke.new(LINE, 1.0)
-      paint = Render::DL::Paint.new(fill: grp.fill || "none", stroke: line)
+      line = if empty
+               Render::DL::Stroke.new(LINE, EMPTY_STROKE)
+             elsif folder
+               Render::DL::Stroke.new("#000000", FOLDER_STROKE)
+             else
+               Render::DL::Stroke.new(LINE, 1.0)
+             end
+      paint = Render::DL::Paint.new(fill: empty ? Box::FILL : grp.fill || "none", stroke: line)
       edge = Render::DL::Paint.new(stroke: line)
       seg = ->(op : Char, ps : Array(Float64)) { Render::DL::Segment.new(op, ps) }
       case grp.style
@@ -233,9 +321,9 @@ module PlantUML::ClassDiagram
     # What a package adds to the drawing's extent (`LimitFinder`): a path by its points, a
     # rectangle from 1 above and left of its corner to 1 short of its far one, a polygon
     # 10 wider each way, a line by its ends; then its title's icon and text.
-    def self.extent(grp : Group, t : Title, x : Float64, y : Float64, w : Float64, h : Float64, m : Render::TextMeasure) : Array(Rect)
+    def self.extent(grp : Group, t : Title, x : Float64, y : Float64, w : Float64, h : Float64, m : Render::TextMeasure, empty : Bool = false) : Array(Rect)
       reach = [] of Rect
-      shape(grp, t, x, y, w, h).each do |p|
+      shape(grp, t, x, y, w, h, empty).each do |p|
         case p
         when Render::DL::Rect then reach << {p.x - 1, p.y - 1, p.x + p.w - 1, p.y + p.h - 1}
         when Render::DL::Poly then p.points.each { |(px, py)| reach << {px - 10, py, px + 10, py} }

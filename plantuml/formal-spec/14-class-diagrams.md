@@ -757,6 +757,33 @@ any other page or chrome property, a page fill with a chrome element that
 writes no fill of its own (which may take the page's), a page fill with a
 root one, and a fill on a chrome block with a monospace run or a padding.
 
+**S39. A link from a class to itself** (c8e-sl-*, c8-w57). Svek writes it as
+any other edge, `shN->shN`, and dot draws the loop; its path and head are
+drawn as any link's. A lone class with such a link is laid out by dot, not
+drawn alone (T3). Its label's margin is 6 each side, not 1
+(`SvekEdge.addVisibilityModifier`), in dot's table, in where its text sits
+and in what the page's extent counts. Refused by name, unmeasured: a label's
+`<` or `>` on it (`SvekEdge` turns the glyph by the loop's start angle) and a
+link from a package to itself.
+A source the sequence parse refuses for a line break to Java's patterns
+(U+0085, U+2028, U+2029) inside a line is not handed over (G1): the class
+factory's `.` fails on it too and the jar errors, rc 200 (pop25013 ws
+540-548, self-messages that S39 would otherwise draw).
+
+**S40. An empty package** (c8e-ep-*, c8-w57's `net.foo`). A package or
+namespace that holds no class and no package is not a cluster but one node,
+`EntityImageEmptyPackage`, in its parent's cluster: it takes one id where a
+cluster takes 4, in the same visit order (S20), and dot reads it among its
+cluster's nodes in id order. The node is its title wide and at least twice
+its title high, and 10 more each side. It is drawn among the classes in id
+order as the folder S21 draws (its tab and title the same), stroked
+`#181818` at 0.5 and filled `#F1F1F1`, the package title's style. A link to
+it ends on that node, not on a cluster's point (S22). Refused by name: an
+empty package with a color, with a shape other than the folder (a
+stereotype's or `packageStyle`'s), with a mark, or under packages
+`useIntermediatePackages false` leaves undrawn, and a note on a package (the
+jar notes the package; burl would make a class of its name).
+
 ## Where burl differs
 
 - A package drawn as a cloud (`<<Cloud>>`) is refused by name: its outline is
@@ -766,10 +793,6 @@ root one, and a fill on a chrome block with a monospace run or a padding.
   (c7-w21).
 - Skinparams outside S26's list are refused by name; 1.2026.10 draws a key it
   does not know as if it were absent.
-- c8-w57 reads its names as the jar does (G8; G12 draws its `page`), so its
-  `Person` inside `net.foo` is `net.dummy.Person`: it waits on a link from a class
-  to itself and on `net.foo` drawn as an empty package, and is refused by name at
-  the first (plan 2216's backlog).
 - A half lollipop and a link decoration `(` or `)` (c9-p-lolli) are refused by
   name, unmeasured.
 - In C8b: a `hide`, `show`, `remove` or `restore` inside a package block, a

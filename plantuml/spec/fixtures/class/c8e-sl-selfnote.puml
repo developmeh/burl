@@ -1,0 +1,5 @@
+@startuml
+class A
+A --> A
+note on link: n
+@enduml

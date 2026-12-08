@@ -1,0 +1,5 @@
+@startuml
+package "Long Name" as p {
+}
+class B
+@enduml
