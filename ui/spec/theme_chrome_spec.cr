@@ -210,8 +210,8 @@ end
 # derived, and burl03 stored in settings.json as burl01 and burl02 are.
 describe "the three inks as the theme editor's third row" do
   it "follows the seventeen slots, in burl01, burl02, burl03 order" do
-    Theme::EDITOR_COUNT.should eq Theme::SLOT_COUNT + 3
-    Theme::INK_NAMES.should eq %w[burl01 burl02 burl03]
+    Theme::EDITOR_COUNT.should eq Theme::SLOT_COUNT + 6
+    Theme::INK_NAMES.first(3).should eq %w[burl01 burl02 burl03]
     Theme.editor_name(17).should eq "burl01"
     Theme.editor_name(19).should eq "burl03"
     Theme.editor_name(16).should eq "burl00"

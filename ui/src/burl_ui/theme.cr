@@ -488,6 +488,19 @@ module Burl
       # `settings.json` stores it (plan 1857, theme item 5c, A).
       getter burl03 : RGB?
 
+      # `burl04`, `burl05` and `burl06`: the fill, outline and text raygui
+      # draws a control with at rest (a button, dropdown, text box, spinner
+      # or checkbox). Paul ruled them three slots of their own on 2026-11-26
+      # (plan 1857, "Decoration review, item 5b", B) and a fourth editor
+      # row on 2026-12-08 (REVIEW 2356, item 1, B). `BURL` sets them to
+      # raygui's own grays, so burl's controls look as they always did.
+      #
+      # Raw, nilable and outside `#slots` like the three inks: nil means
+      # "derive" (`#derived_control`), and a fork keeps its parent's choice.
+      getter burl04 : RGB?
+      getter burl05 : RGB?
+      getter burl06 : RGB?
+
       # How the interface behaves under this theme (`theme_behaviour.cr`).
       getter behaviour : Behaviour
 
@@ -507,7 +520,8 @@ module Burl
                      @base08, @base09, @base0A, @base0B,
                      @base0C, @base0D, @base0E, @base0F,
                      burl00 : RGB? = nil, @burl01 : RGB? = nil, @burl02 : RGB? = nil,
-                     @burl03 : RGB? = nil, @behaviour : Behaviour = Behaviour.default)
+                     @burl03 : RGB? = nil, @behaviour : Behaviour = Behaviour.default,
+                     @burl04 : RGB? = nil, @burl05 : RGB? = nil, @burl06 : RGB? = nil)
         @burl00 = burl00 || @base09
       end
 
@@ -734,7 +748,8 @@ module Burl
           base04: values[4], base05: values[5], base06: values[6], base07: values[7],
           base08: values[8], base09: values[9], base0A: values[10], base0B: values[11],
           base0C: values[12], base0D: values[13], base0E: values[14], base0F: values[15],
-          burl00: values[16], burl01: @burl01, burl02: @burl02, burl03: @burl03, behaviour: @behaviour)
+          burl00: values[16], burl01: @burl01, burl02: @burl02, burl03: @burl03, behaviour: @behaviour,
+          burl04: @burl04, burl05: @burl05, burl06: @burl06)
       end
 
       # The scheme #166 edits: `parent`'s sixteen colours (or `values`,
@@ -778,7 +793,9 @@ module Burl
       # sides.
       def self.derive(parent : Theme, values : Array(RGB)? = nil, burl01 : RGB? = parent.burl01,
                       burl02 : RGB? = parent.burl02, burl03 : RGB? = parent.burl03,
-                      behaviour : Behaviour = parent.behaviour) : Theme
+                      behaviour : Behaviour = parent.behaviour,
+                      burl04 : RGB? = parent.burl04, burl05 : RGB? = parent.burl05,
+                      burl06 : RGB? = parent.burl06) : Theme
         v = values || parent.slots
         name = parent.id == CUSTOM_ID ? parent.name : "Custom (after #{parent.name})"
         Theme.new(
@@ -789,23 +806,69 @@ module Burl
           base04: v[4], base05: v[5], base06: v[6], base07: v[7],
           base08: v[8], base09: v[9], base0A: v[10], base0B: v[11],
           base0C: v[12], base0D: v[13], base0E: v[14], base0F: v[15],
-          burl00: v[16]?, burl01: burl01, burl02: burl02, burl03: burl03, behaviour: behaviour)
+          burl00: v[16]?, burl01: burl01, burl02: burl02, burl03: burl03, behaviour: behaviour,
+          burl04: burl04, burl05: burl05, burl06: burl06)
       end
 
-      # --- the three inks, as the theme editor's third row ---------------
+      # --- the editor's colors past the seventeen slots ------------------
       #
-      # Paul ruled them a row of their own on 2026-11-26 (plan 1857,
-      # "Decoration review, item 5c", A): `burl01` the chrome's ink,
-      # `burl02` the error ink, `burl03` the remark ink. They stay outside
-      # `#slots`, so nothing that counts or stores the seventeen moves; the
-      # editor reaches them as indices `SLOT_COUNT` and up.
+      # Two rows, both outside `#slots`, so nothing that counts or stores
+      # the seventeen moves; the editor reaches them as indices
+      # `SLOT_COUNT` and up, and this file calls all six "inks".
+      #
+      # The third row is burl's three inks (plan 1857, "Decoration review,
+      # item 5c", A, 2026-11-26): `burl01` the chrome's ink, `burl02` the
+      # error ink, `burl03` the remark ink. The fourth is the three control
+      # colors (item 5b, B; REVIEW 2356 item 1, B): `burl04` the fill,
+      # `burl05` the outline, `burl06` the text.
 
-      INK_NAMES = %w[burl01 burl02 burl03]
+      INK_NAMES = %w[burl01 burl02 burl03 burl04 burl05 burl06]
       # What each ink draws, as the editor captions it.
-      INK_WORDS = ["chrome ink", "error ink", "remark ink"]
+      INK_WORDS = ["chrome ink", "error ink", "remark ink",
+                   "control fill", "control outline", "control text"]
       INK_COUNT = INK_NAMES.size
+      # How many of the inks are the third row; the rest are the fourth.
+      INK_ROW = 3
       # Every color the theme editor shows: the seventeen slots, then the inks.
       EDITOR_COUNT = SLOT_COUNT + INK_COUNT
+
+      # raygui 4.0's own fill, outline and text for a control at rest
+      # (`raygui.h`, `GuiLoadStyleDefault`). What `BURL` sets `burl04`-`burl06`
+      # to, so burl's controls draw exactly as they did before the slots.
+      RAYGUI_CONTROLS = [RGB.hex("#c9c9c9"), RGB.hex("#838383"), RGB.hex("#686868")]
+
+      # Whether a scheme that does not set `burl04`-`burl06` derives them
+      # from its own slots (fill base01, outline base04, text base05 50% of
+      # the way toward base04: item 5b's option A mapping) rather than
+      # taking raygui's grays. Undecided: Paul's call, asked in the REVIEW
+      # under plan 1857 (THEME-5B). Until he answers, a scheme that does not
+      # set them draws its controls as burl always has.
+      CONTROLS_FOLLOW_SCHEME = false
+
+      # Control color `index` (0 fill, 1 outline, 2 text) for a scheme that
+      # does not set it.
+      def derived_control(index : Int32) : RGB
+        return RAYGUI_CONTROLS[index] unless CONTROLS_FOLLOW_SCHEME
+        case index
+        when 0 then @base01
+        when 1 then @base04
+        else        @base05.toward(@base04, 50)
+        end
+      end
+
+      # The control fill, outline and text raygui draws with: the stored
+      # ones, or derived.
+      def control_fill : RGB
+        @burl04 || derived_control(0)
+      end
+
+      def control_outline : RGB
+        @burl05 || derived_control(1)
+      end
+
+      def control_text : RGB
+        @burl06 || derived_control(2)
+      end
 
       # The ink `index` draws with (0 is `burl01`): the stored one, or
       # what it derives from.
@@ -813,26 +876,29 @@ module Burl
         case index
         when 0 then chrome_dark
         when 1 then chrome_error
-        else        remark_ink
+        when 2 then remark_ink
+        when 3 then control_fill
+        when 4 then control_outline
+        else        control_text
         end
       end
 
       # The ink the scheme stores, or nil where it derives.
       def stored_ink(index : Int32) : RGB?
-        case index
-        when 0 then @burl01
-        when 1 then @burl02
-        else        @burl03
-        end
+        stored_inks[index]
+      end
+
+      private def stored_inks : Array(RGB?)
+        [@burl01, @burl02, @burl03, @burl04, @burl05, @burl06]
       end
 
       # This scheme as a custom fork with ink `index` set to `colour`, or
       # derived again when `colour` is nil.
       def with_ink(index : Int32, colour : RGB?) : Theme
-        Theme.derive(self, slots,
-          index == 0 ? colour : @burl01,
-          index == 1 ? colour : @burl02,
-          index == 2 ? colour : @burl03)
+        inks = stored_inks
+        inks[index] = colour
+        Theme.derive(self, slots, inks[0], inks[1], inks[2],
+          burl04: inks[3], burl05: inks[4], burl06: inks[5])
       end
 
       # The editor's color at `index`: a slot, or an ink past `SLOT_COUNT`.
@@ -840,10 +906,15 @@ module Burl
         index < SLOT_COUNT ? slot(index) : ink(index - SLOT_COUNT)
       end
 
-      # How ink `index` reads against the page. Not in `#illegible_slots`:
+      # How ink `index` reads, and against what. Not in `#illegible_slots`:
       # burl's own remark ink is 2.6:1, a mark rather than text, and the
       # editor reports the number (item 5c's frame) without a warning.
+      #
+      # The three inks and the control outline read against the page. The
+      # control fill and text read against each other, because the text is
+      # what sits on the fill: burl's own buttons are 3.4:1 (REVIEW 2356).
       def ink_contrast(index : Int32) : Float64
+        return control_text.contrast(control_fill) if index == 3 || index == 5
         ink(index).contrast(@base00)
       end
 
@@ -862,7 +933,8 @@ module Burl
       def self.restore(parent_id : String, hexes : Array(String)?, burl01_hex : String?,
                        burl02_hex : String? = nil,
                        behaviour : Hash(String, Bool)? = nil,
-                       burl03_hex : String? = nil) : Theme
+                       burl03_hex : String? = nil,
+                       control_hexes : Array(String?) = [nil, nil, nil] of String?) : Theme
         found = Theme.find?(parent_id)
         parent = found || Theme.default
         # The stored behaviour fields laid over the parent's, field by field.
@@ -880,7 +952,12 @@ module Burl
         # never BURL's by fallback. A file from before item 5c has none
         # stored, so it reads as the parent's, as it always did.
         burl03 = burl03_hex.try { |h| RGB.hex(h) } || found.try(&.burl03)
-        Theme.derive(parent, hexes.map { |h| RGB.hex(h) }, burl01, burl02, burl03, resolved)
+        # The three control colors the same way since the editor's fourth
+        # row (THEME-5B), and a file from before it has none, so they read
+        # as the parent's.
+        controls = (0...3).map { |i| control_hexes[i]?.try { |h| RGB.hex(h) } || found.try(&.stored_ink(INK_ROW + i)) }
+        Theme.derive(parent, hexes.map { |h| RGB.hex(h) }, burl01, burl02, burl03, resolved,
+          burl04: controls[0], burl05: controls[1], burl06: controls[2])
       end
 
       # How legible slot `index` is against this scheme's own page, or
@@ -1041,6 +1118,9 @@ module Burl
         burl01: RGB.new(80, 80, 80),    # DARKGRAY   -- the chrome's dark ink, so BURL's borders stay put (#250)
         burl02: RGB.new(207, 97, 112),  # MAROON (190,33,55) 30% toward base00 -- the chrome's error ink; base08 is a link blue here
         burl03: RGB.new(208, 138, 26),  # #d08a1a    -- the remark ink, frames A2/A3/C1; base09 is maroon here (plan 185 S2a)
+        burl04: RAYGUI_CONTROLS[0],     # #c9c9c9    -- raygui's control fill, so burl's buttons stay put (plan 1857, 5b)
+        burl05: RAYGUI_CONTROLS[1],     # #838383    -- raygui's control outline
+        burl06: RAYGUI_CONTROLS[2],     # #686868    -- raygui's control text
       )
 
       # Solarized Light, Ethan Schoonover's, in its base16 rendition.

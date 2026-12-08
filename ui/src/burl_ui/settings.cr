@@ -954,6 +954,12 @@ module Burl
       # on load, and its save writes back only the keys it changed, so
       # the key survives it.
       property custom_theme_burl03 : String? = nil
+      # The custom scheme's control fill, outline and text (`burl04`-`burl06`),
+      # stored as `burl03` is, since the theme editor's fourth row edits them
+      # (plan 1857, THEME-5B). Read through `#custom_theme_control_hexes`.
+      property custom_theme_burl04 : String? = nil
+      property custom_theme_burl05 : String? = nil
+      property custom_theme_burl06 : String? = nil
       # The custom scheme's behaviour fields that differ from its parent's,
       # by name (`Theme::Behaviour`), or nil when none do. Laid over the
       # parent's field by field by `Theme.restore`.
@@ -1499,12 +1505,14 @@ module Burl
       # chances to write half of it.
       def set_custom_theme!(hexes : Array(String), parent : String, burl01 : String? = nil,
                             burl02 : String? = nil, behaviour : Hash(String, Bool)? = nil,
-                            burl03 : String? = nil) : Nil
+                            burl03 : String? = nil,
+                            controls : Array(String?) = [nil, nil, nil] of String?) : Nil
         @custom_theme = hexes
         @custom_theme_parent = parent
         @custom_theme_burl01 = burl01
         @custom_theme_burl02 = burl02
         @custom_theme_burl03 = burl03
+        @custom_theme_burl04, @custom_theme_burl05, @custom_theme_burl06 = controls[0]?, controls[1]?, controls[2]?
         @custom_theme_behaviour = behaviour
       end
 

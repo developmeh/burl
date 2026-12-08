@@ -1,0 +1,22 @@
+# `burl04`, the control fill, typed in the hex field (plan 1857, theme
+# item 5b): the scheme forks to custom with the fill set, and every raygui
+# control redraws in it -- the editor's own Reset buttons and the footer's
+# `menu` button among them. `RayguiControls.push` (chrome.cr) hands the
+# fill to raygui at the top of each frame; without it the buttons stay
+# raygui's gray, and this frame's golden is what says so, since no
+# shipped scheme sets the fill to anything but that gray.
+mode ThemeEditor
+theme custom
+theme_slot 20 #2f5f8f
+theme_hex #2f5f8f
+
+# The theme editor sits over the tree pane on purpose, so the note beside
+# it is the live preview (`App#draw`, app_draw.cr, ticket #166), and paints
+# the background over the rows behind it and their guidance marks
+# (`App#host_panel_bounds`, app_kit.cr, ticket #174).
+covered_by_design tree.guidance_mark panel.theme_editor 2
+footer_save unsaved - autosave in 5s
+
+# The footer's `menu` button, left of its label: the typed fill, inside
+# raygui's outline (#838383, burl05 still derived).
+rect_fill 2 433 10 14 2f5f8f

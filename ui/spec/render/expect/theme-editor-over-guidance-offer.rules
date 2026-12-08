@@ -18,17 +18,22 @@
 # picker needs to be worth drawing, so here it steps aside and the slot
 # is edited by the hex field. The panel ends after that field's row:
 # 166 + 22 + 8 = 196 tall, ending at 220, above the strip.
+#
+# The controls row (plan 1857, item 5b, B: a fourth row, panel 272 tall)
+# moved every row below the swatches down another 22. The picker still
+# steps aside, and the field row now ends the panel at 188 + 22 + 8 = 218,
+# at y 242, still above the strip.
 mode ThemeEditor
 
 # The strip, full width, in the band between the panes and the footer.
 region panel.guidance_offer 0 252 500 28
 
-# The panel, still at its anchored y, now 196 tall with no picker.
-overlay panel.theme_editor 40 24 300 196
+# The panel, still at its anchored y, now 218 tall with no picker.
+overlay panel.theme_editor 40 24 300 218
 region panel.theme_editor.border 40 24 300 1
-region panel.theme_editor.border 40 219 300 1
-region panel.theme_editor.border 40 25 1 194
-region panel.theme_editor.border 339 25 1 194
+region panel.theme_editor.border 40 241 300 1
+region panel.theme_editor.border 40 25 1 216
+region panel.theme_editor.border 339 25 1 216
 
 # The theme editor sits over the tree pane on purpose, so the note beside
 # it is the live preview (`App#draw`, app_draw.cr, ticket #166), and paints

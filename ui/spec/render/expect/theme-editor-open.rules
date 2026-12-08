@@ -25,9 +25,9 @@ theme_hex #f5f5f5
 # the count rule holds. Corners read as border ink on this frame, with
 # page on both sides of the edge.
 region panel.theme_editor.border 40 24 300 1
-region panel.theme_editor.border 40 273 300 1
-region panel.theme_editor.border 40 25 1 248
-region panel.theme_editor.border 339 25 1 248
+region panel.theme_editor.border 40 295 300 1
+region panel.theme_editor.border 40 25 1 270
+region panel.theme_editor.border 339 25 1 270
 
 # The theme editor sits over the tree pane on purpose, so the note beside
 # it is the live preview (`App#draw`, app_draw.cr, ticket #166), and paints
