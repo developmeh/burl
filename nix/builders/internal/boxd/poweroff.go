@@ -19,10 +19,10 @@ import (
 // BoxIdle is the AWS build box's idle auto-down, nix/buildbox/idle.sh
 // (plan 281, BUILDBOX), ported in plan 1352's slice S3. A systemd timer on
 // the box runs it every minute. Once the box has had no build and no ssh
-// session for Limit minutes, it powers itself off. A power-off from inside
-// an EBS instance stops it rather than terminating it, so the disk, the
-// store and the host key are kept, and a wake starts it again in about
-// 30 s.
+// session for Limit minutes, it powers itself off. The launch template
+// (main.tf, since 2026-11-21) makes that power-off terminate the instance,
+// its disk, store and host key with it, and a wake makes a new box, in
+// about 80-100 s.
 //
 // Busy is a directory in the builds dir or an established ssh connection.
 // A busy box records the time. One idle for the whole window stops sshd, so

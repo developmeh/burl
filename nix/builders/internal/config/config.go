@@ -103,6 +103,9 @@ type Builder struct {
 
 	// Wake is "wol", "aws" or "none"; Sleep is "suspend", "aws-stop"
 	// or "none". S1 only reports them: nothing here wakes or sleeps.
+	// "aws-stop" names the AWS box's sleep kind, its idle power-off, which
+	// has terminated the box, disk and all, since 2026-11-21 (main.tf); the
+	// name is kept because nothing branches on it.
 	Wake        string   `toml:"wake"`
 	WakeTimeout int      `toml:"wake_timeout"`
 	WakeCommand []string `toml:"wake_command"`
