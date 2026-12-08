@@ -48,6 +48,21 @@ module Burl
         SQL
     end
 
+    # Records where drain `import_id` came from (the copy's file name, or
+    # the device of a network arrival) and how many clean changes it
+    # applied, for the proposal pane (MR-PANE, note 1068).
+    def self.record_arrival!(conn : DB::Connection, import_id : String, source_name : String, notes : Int32, blocks : Int32) : Nil
+      conn.exec "UPDATE imports SET source_name = ?, applied_notes = ?, applied_blocks = ? WHERE import_id = ?",
+        source_name, notes, blocks, import_id
+    end
+
+    # Where drain `import_id` came from and how many clean changes it
+    # applied, as recorded (nil for an arrival an older build made).
+    def self.arrival_of(session : DB::Database | DB::Connection, import_id : String) : {String?, Int32?, Int32?}
+      session.query_one?("SELECT source_name, applied_notes, applied_blocks FROM imports WHERE import_id = ?", import_id,
+        as: {String?, Int64?, Int64?}).try { |(name, notes, blocks)| {name, notes.try(&.to_i32), blocks.try(&.to_i32)} } || {nil, nil, nil}
+    end
+
     # Records on drain `import_id` the attachments it skipped, the whole
     # set, which the next drain reads back (`Import.recorded_skips`).
     def self.record_skips!(conn : DB::Connection, import_id : String, skipped : Array({String, String})) : Nil
@@ -81,6 +96,22 @@ module Burl
     def self.open(session : DB::Database | DB::Connection) : Array({String, String?})
       session.query_all("SELECT import_id, copy_id FROM imports WHERE state = 'open' ORDER BY started_at, rowid",
         as: {String, String?})
+    end
+
+    # The accepted proposals, newest first, at most `limit`: each drain, its
+    # copy, when it arrived, and when it finished. For the pane's list of
+    # closed proposals (ADR-0054; REVIEW 1045, the trusted-policy frame).
+    def self.accepted(session : DB::Database | DB::Connection, limit : Int32) : Array({String, String?, String, String?})
+      session.query_all(<<-SQL, limit, as: {String, String?, String, String?})
+        SELECT import_id, copy_id, started_at, finished_at FROM imports
+         WHERE state = 'accepted' ORDER BY started_at DESC, rowid DESC LIMIT ?
+        SQL
+    end
+
+    # Each open proposal's id, copy, and when it arrived, oldest first.
+    def self.open_arrivals(session : DB::Database | DB::Connection) : Array({String, String?, String})
+      session.query_all("SELECT import_id, copy_id, started_at FROM imports WHERE state = 'open' ORDER BY started_at, rowid",
+        as: {String, String?, String})
     end
 
     # The open proposal of copy `copy_id`, if any: its id and the base it
@@ -135,6 +166,18 @@ module Burl
     def self.supersede!(conn : DB::Connection, import_id : String, by : String) : Nil
       conn.exec "UPDATE imports SET state = 'superseded', superseded_by = ? WHERE import_id = ? AND state = 'open'",
         by, import_id
+    end
+
+    # The superseded proposals, oldest first: each drain, its copy, when it
+    # arrived, the drain that replaced it, and when that one started, which
+    # is when this one was replaced (Paul, REVIEW 2332 Q1).
+    def self.superseded(session : DB::Database | DB::Connection) : Array({String, String?, String, String, String})
+      session.query_all(<<-SQL, as: {String, String?, String, String, String})
+        SELECT i.import_id, i.copy_id, i.started_at, i.superseded_by, n.started_at
+          FROM imports i JOIN imports n ON n.import_id = i.superseded_by
+         WHERE i.state = 'superseded'
+         ORDER BY i.started_at, i.rowid
+        SQL
     end
 
     # Every drain, oldest first by when it started, or newest first.

@@ -208,7 +208,10 @@ describe "the conflict queues reached through their modules (plan 2184, RECORDS-
         home.import_from!(copy_path)
         cfv_open(copy_path) { |copy| Burl::Notes.new(copy.db).set_body(cfv_note(copy, "Review").id, "copy moved on") }
         home.import_from!(copy_path)
-        home.db.scalar("SELECT count(*) FROM merge_conflicts WHERE kind = 'attachment'").should eq(1)
+        # Asked once: one row waits. The first arrival keeps its own row,
+        # closed (MR-PANE part 2; Paul, REVIEW 2332 Q1).
+        home.db.scalar("SELECT count(*) FROM merge_conflicts WHERE kind = 'attachment' AND resolved_at IS NULL").should eq(1)
+        home.db.scalar("SELECT count(*) FROM merge_conflicts WHERE kind = 'attachment' AND resolution = 'superseded'").should eq(1)
         cfv_baseline("attachment", home, "home", [{"pending", Burl::Conflicts.pending(home).inspect}])
       end
     end

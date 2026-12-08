@@ -64,6 +64,7 @@ module Burl
       MergePreview
       MergeEditor
       Conflicts
+      Proposals
       LineConflict
       Dictionary
       ImportPick
@@ -138,6 +139,8 @@ module Burl
       MergeEditorChords
       ConflictsCommit
       ConflictsKeys
+      ProposalsCommit
+      ProposalsKeys
       LineConflictCommit
       LineConflictKeys
       DictionaryCommit
@@ -202,6 +205,7 @@ module Burl
         in MergePreviewCommit                                                    then Mode::MergePreview
         in MergeEditorCommit, MergeEditorMotion, MergeEditorChords               then Mode::MergeEditor
         in ConflictsCommit, ConflictsKeys                                        then Mode::Conflicts
+        in ProposalsCommit, ProposalsKeys                                        then Mode::Proposals
         in LineConflictCommit, LineConflictKeys                                  then Mode::LineConflict
         in DictionaryCommit, DictionaryKeys                                      then Mode::Dictionary
         in ImportPickCommit, ImportPickKeys                                      then Mode::ImportPick

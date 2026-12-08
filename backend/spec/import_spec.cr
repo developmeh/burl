@@ -375,10 +375,12 @@ describe Burl::Import do
         second.import_id.should_not eq(first.import_id)
 
         owners = [] of String
-        home.db.query("SELECT import_id FROM merge_conflicts WHERE block_stable_id = :sid ORDER BY created_at", sid) do |rs|
-          rs.each { owners << rs.read(String) }
+        home.db.query("SELECT import_id, IFNULL(resolution, 'waiting') FROM merge_conflicts WHERE block_stable_id = :sid ORDER BY id", sid) do |rs|
+          rs.each { owners << "#{rs.read(String)} #{rs.read(String)}" }
         end
-        owners.should eq([second.import_id.not_nil!])
+        # The first proposal keeps its row, closed (MR-PANE part 2; Paul,
+        # REVIEW 2332 Q1); the one that waits is the second drain's.
+        owners.should eq(["#{first.import_id} superseded", "#{second.import_id} waiting"])
         Burl::Drains.state_of(home.db, first.import_id.not_nil!).should eq("superseded")
         Burl::Conflicts.pending(home).map(&.theirs_text).should eq(["two, second trip"])
         note_titled(home, "Alpha").body.should eq("one\nTWO at home\nthree")
@@ -1775,7 +1777,11 @@ describe Burl::Import do
       end
     end
 
-    it "357: both sides reordered, so mine's order stands and the drain says so" do
+    # MR-PANE (note 1068; Paul, REVIEW 2332 item 2) inverted this on
+    # purpose: lines both sides reordered differently now wait as one
+    # `order` row, the card the pane draws, rather than being declined.
+    # Mine's order stands until it is answered.
+    it "357: both sides reordered, so mine's order stands and the order waits as one question" do
       with_fork do |home, copy_path, _|
         with_copy(copy_path) do |copy, _, _|
           move_block(copy, "Alpha", 2, 0) # three one two
@@ -1784,14 +1790,13 @@ describe Burl::Import do
 
         report = home.import_report(copy_path)
         report.empty?.should be_false
-        report.conflict_count.should eq(0)
-        declined = report.blocks.select { |block| block.kind == "declined" }
-        declined.size.should eq(1)
-        declined.first.note_title.should eq("Alpha")
+        report.conflict_count.should eq(1)
+        report.blocks.count { |block| block.kind == "declined" }.should eq(0)
 
         result = home.import_from!(copy_path)
-        result.conflict_count.should eq(0)
-        result.reorders_declined.should eq(1)
+        result.conflict_count.should eq(1)
+        result.reorders_declined.should eq(0)
+        home.pending_conflicts.map(&.kind).should eq([Burl::Conflicts::ORDER_KIND])
         note_titled(home, "Alpha").body.should eq("two\none\nthree")
         expect_coherent(home)
       end

@@ -12,6 +12,21 @@ module Burl
   # them as bytes. No method opens a transaction: each caller is inside the
   # write it means its row to land with, beside the pin that names it.
   module Copies
+    @@seeded_ids = 0
+
+    # A new copy's id: random, or under the render harness's pinned seed
+    # (`BURL_STABLE_ID_SEED`, `Notes.seeded_stable_id`'s variable) a stream
+    # of its own, so a scenario's copy is "copy 3f2a" in every run (the
+    # proposal pane names a sender by it, MR-PANE) without moving the
+    # notes' own seeded ids.
+    def self.new_id : String
+      if seed = ENV[Notes::ENV_VAR_STABLE_ID_SEED]?.try(&.strip).presence
+        @@seeded_ids += 1
+        return Digest::SHA256.hexdigest("#{seed}/copy/#{@@seeded_ids}")[0, 32]
+      end
+      UUID.random.hexstring
+    end
+
     # Records copy `copy_id` of the tree `fork_root`: home's record of a
     # copy it published, or a copy's record of being one.
     def self.record!(conn : DB::Connection, copy_id : String, fork_root : String, is_copy : Bool,

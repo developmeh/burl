@@ -253,6 +253,14 @@ module Burl
         row rows, c, 3, Key::T, "conflict-take-theirs", N, ANY
         row rows, c, 4, Key::E, "conflict-edit", N, ANY
 
+        # update_proposals (MR-PANE, note 1068; burl-coordinator 2026-12-07):
+        # Escape closes, Up and Down move through the list. Mine, Theirs
+        # and Edit... are clicks only.
+        row rows, Chain::ProposalsCommit, 0, Key::Escape, "escape", N, ANY
+        c = Chain::ProposalsKeys
+        row rows, c, 0, Key::Up, "proposal-prev", N, ANY
+        row rows, c, 1, Key::Down, "proposal-next", N, ANY
+
         # update_line_conflict: Escape closes; 0 to 8 take that row, for
         # the rows that exist (`MAX_LINE_CONFLICT_TAKES`, a guard in code).
         row rows, Chain::LineConflictCommit, 0, Key::Escape, "direct-close-line-conflict", N, ANY

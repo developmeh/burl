@@ -1,8 +1,12 @@
+# MR-PANE (note 1068) inverted this on purpose: plain lines both sides
+# reordered now wait as one order item (I3), so the preview counts a
+# conflict and no declined reorder, and the footer offers the pane. The
+# name is kept so the history of this fixture stays readable.
 # #376 at 500x300, where the footer's line cannot fit and has to cut
 # cleanly, with the footer's own "..", before the chips (burl-fb approved
 # the frame on 2026-10-17).
 mode Tree
 # Since plan 369 slice 2 the footer bell takes 40 px from this zone; the
 # line still cuts cleanly with the footer's own "..".
-footer_file imported scenario-2.burl - 1 note(s) ..
+footer_file scenario.burl - 502.1 KB - 6 notes · c..
 body_drawn [x] Buy milk\n@errands\n[ ] Write the\n+burl\ndesign\naddendum\n@desk, see\n[[Getting\nstarted]]\n[ ] (B)\nReview the\nrender\ngoldens\n+burl\n[ ] (A) Call\nMom\n@phone\n+family

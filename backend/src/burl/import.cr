@@ -916,10 +916,12 @@ module Burl
     def self.assert_conflict_kinds!(store : Merkle, note_stable_id : String,
                                     block_stable_id : String, base_hash : String?,
                                     mine_hash : String?, theirs_hash : String,
-                                    attachment : Bool = false) : Nil
+                                    attachment : Bool = false, order : Bool = false) : Nil
       scalar = block_stable_id == note_stable_id
-      want = scalar || attachment ? "note" : "block"
-      shape = if attachment
+      want = scalar || attachment || order ? "note" : "block"
+      shape = if order
+                "an order conflict (I3: its three hashes are note objects)"
+              elsif attachment
                 "an attachment conflict (ADR-0055: its three hashes are note objects)"
               elsif scalar
                 "note-scalar (its block_stable_id is its note_stable_id)"
@@ -974,7 +976,8 @@ module Burl
             end
             nil
           end
-          drain!(db, span, prepared, device, origin || File.basename(source_path, ".burl"), stamp)
+          drain!(db, span, prepared, device, origin || File.basename(source_path, ".burl"), stamp,
+            source_name: File.basename(source_path))
         ensure
           prepared.try { |p| release(p) }
         end
@@ -992,7 +995,7 @@ module Burl
     # reported, and only when the window ran, which is when `.apply!`
     # stamps the copy. `origin` names where a shortcut points.
     private def self.drain!(db : Database, span : Burl::OTel::Span, prepared : Prepared,
-                            device : String, origin : String, committed : Proc(Nil)? = nil) : Result
+                            device : String, origin : String, committed : Proc(Nil)? = nil, source_name : String? = nil) : Result
       source = prepared.source
       base = prepared.base
       if detail = prepared.consumed_detail
@@ -1109,6 +1112,11 @@ module Burl
           block_count = block_change_count(described_blocks)
           attachment_count = pass.attachment_count
           attachment_bytes = pass.attachment_bytes
+          # The pane's header and its applied count (MR-PANE; format v43).
+          # Only what landed: a contested line waits, and a declined order
+          # did not happen.
+          landed = described_blocks.reject { |b| b.kind == "conflict" || b.kind == "declined" }
+          Drains.record_arrival!(conn, import_id, source_name || origin, note_count, block_change_count(landed))
           Drains.record_skips!(conn, import_id, pass.skipped) unless pass.skipped.empty?
           settled.each { |old, keys| Drains.record_skips!(conn, old, keys) }
           conflicts = pass.conflicts
@@ -1795,10 +1803,11 @@ module Burl
     end
 
     # Supersedes copy `copy_id`'s open proposal with drain `import_id`,
-    # which was planned from its base: the rows answered there move here
-    # and are not asked again, its rows still waiting go (this drain asks
-    # again what is still contested), and its two conflict pins are
-    # dropped. False when the copy had no proposal open.
+    # which was planned from its base: the rows answered there are copied
+    # here and not asked again, this drain asks again what is still
+    # contested, and the old proposal keeps its rows, its waiting ones
+    # closed (Paul, REVIEW 2332 Q1). Its two conflict pins are dropped.
+    # False when the copy had no proposal open.
     private def self.supersede_open!(conn : DB::Connection, store : Merkle, copy_id : String?,
                                      import_id : String) : Bool
       return false unless copy_id
@@ -3163,6 +3172,12 @@ module Burl
       # `#adopt_theirs_order?` argues why this is a rule rather than a
       # row in `merge_conflicts`.
       getter declined_reorders = [] of String
+      # Notes of plain lines both sides reordered differently, each asked as
+      # one `order` row (I3; MR-PANE, note 1068: queued now that the pane
+      # draws its card, REVIEW 2332 item 2). Home's order stays until it is
+      # answered. A board's or a table's reorder keeps plan 1009's rules and
+      # is still declined.
+      getter order_rows = [] of String
       # Linked notes theirs deleted that stay at home, because home has
       # notes under them the fork never carried (`#uncarried_children?`).
       getter kept_linked = [] of String
@@ -3608,6 +3623,7 @@ module Burl
         end
         @rewrites[sid] = merge_rows(sid, base_by, base_order, mine_rows,
           @source.blocks[sid]? || [] of TheirBlock, clauses, GUIDANCE_SET_BODY)
+        queue_order_row(sid, base_obj) if @order_rows.includes?(sid)
       end
 
       # Which block set a merge is running over (#525). The two
@@ -3684,7 +3700,8 @@ module Burl
         theirs_by = their_rows.index_by(&.stable_id)
         mine_by = mine_rows.index_by(&.stable_id)
 
-        adopt = adopt_theirs_order?(sid, base_order, mine_rows, their_rows)
+        adopt = adopt_theirs_order?(sid, base_order, mine_rows, their_rows,
+          plain_note?(set, clauses, base_by, mine_rows, their_rows))
 
         table_rows = table_rows_on_every_side(set, clauses, base_by, base_order, mine_rows, their_rows)
         # Rows a removed column's text was written into skip the text merge below
@@ -4003,7 +4020,7 @@ module Burl
       # costs a confusing line. Choosing one would cost somebody's text.
       private def adopt_theirs_order?(sid : String, base_order : Array(String),
                                       mine_rows : Array(BlockRow),
-                                      their_rows : Array(TheirBlock)) : Bool
+                                      their_rows : Array(TheirBlock), plain : Bool = false) : Bool
         return false if base_order.empty?
         shared = base_order.to_set & mine_rows.map(&.stable_id).to_set &
                  their_rows.map(&.stable_id).to_set
@@ -4017,8 +4034,55 @@ module Burl
         return true if mine_seq == base_seq
         return false if mine_seq == theirs_seq
 
-        @declined_reorders << sid unless @declined_reorders.includes?(sid)
+        if plain
+          @order_rows << sid unless @order_rows.includes?(sid)
+        else
+          @declined_reorders << sid unless @declined_reorders.includes?(sid)
+        end
         false
+      end
+
+      # Queues note `sid`'s `order` row (I3): its three sides are the note's
+      # objects in base, at home now, and in theirs, which `Conflicts.pending`
+      # reads as each side's lines in order. The note keeps home's order
+      # until it is answered.
+      private def queue_order_row(sid : String, base_obj : Merkle::NoteObject?) : Nil
+        mine = @ids[sid]?.try { |id| NoteLog.version_of(@conn, id) }.try { |b| Merkle.hex(b) }
+        theirs = theirs_note_hash(sid)
+        base = base_obj
+        unless base && mine && theirs
+          # Cannot be asked, so it is reported as today: never dropped unsaid.
+          @declined_reorders << sid unless @declined_reorders.includes?(sid)
+          return
+        end
+        # The preview names it as the resolver does (`Conflicts#conflict_subject`).
+        queue(sid, "#{Conflicts::ORDER_PREFIX}#{sid}", base.hash, mine, theirs, "the order of its lines",
+          kind: Conflicts::ORDER_KIND)
+      end
+
+      # Note `sid`'s object in the copy's tree, found by walking it: only
+      # an `order` row asks, so the walk is rare.
+      private def theirs_note_hash(sid : String) : String?
+        pending = @store.root_children(@source.theirs_root).dup
+        while hash = pending.pop?
+          note = @store.note_object(hash)
+          return hash if note.stable_id == sid
+          pending.concat(note.children)
+        end
+      end
+
+      # Whether a note's order is asked as one `order` row (I3): its body
+      # lines, not a smart view's clauses, and plain on every side.
+      private def plain_note?(set : String, clauses : Bool, base_by : Hash(String, Merkle::BlockObject),
+                              mine_rows : Array(BlockRow), their_rows : Array(TheirBlock)) : Bool
+        set == GUIDANCE_SET_BODY && !clauses && plain_lines?(base_by.values.map(&.text)) &&
+          plain_lines?(mine_rows.map(&.text)) && plain_lines?(their_rows.map(&.text))
+      end
+
+      # Lines with no table row and no board among them: the lines whose
+      # order an `order` row asks about (I3).
+      private def plain_lines?(texts : Array(String)) : Bool
+        texts.none? { |t| BurlMd::TableSource.cell_count(t) > 0 } && BurlMd.boards(texts.join('\n')).empty?
       end
 
       private def theirs_rows(sid : String) : Array(BlockRow)
@@ -4129,7 +4193,7 @@ module Burl
                         kind : String? = nil, attachment : String? = nil,
                         cell : Int32? = nil) : Nil
         Import.assert_conflict_kinds!(@store, note_sid, key_sid, base_hash,
-          mine_hash, theirs_hash, attachment: !attachment.nil?)
+          mine_hash, theirs_hash, attachment: !attachment.nil?, order: kind == Conflicts::ORDER_KIND)
         conflicts << Conflict.new(note_sid, key_sid, base_hash, mine_hash,
           theirs_hash, preview, set, kind, attachment, cell)
       end

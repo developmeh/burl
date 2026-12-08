@@ -1,0 +1,1 @@
+frame:2:UPDATE merge_conflicts SET resolved_at = '2026-08-23T11:02:00.000Z', resolution = 'theirs', decided_by = 'agent' WHERE id = (SELECT MIN(id) FROM merge_conflicts)

@@ -38,6 +38,7 @@ private NAMES = {
   Burl::UI::HostPanel::Id::ThemeEditor  => "panel.theme_editor",
   Burl::UI::HostPanel::Id::Conflicts    => "panel.conflicts",
   Burl::UI::HostPanel::Id::MergeEditor  => "panel.merge_editor",
+  Burl::UI::HostPanel::Id::Proposals    => "panel.proposals",
   Burl::UI::HostPanel::Id::Serve        => "panel.serve",
   Burl::UI::HostPanel::Id::MergePreview => "panel.merge_preview",
   Burl::UI::HostPanel::Id::ImportPick   => "panel.import_pick",
@@ -125,7 +126,7 @@ describe Burl::UI::HostPanel do
   it "says which panels close on a press outside them, and covers every id" do
     stays = [
       Burl::UI::HostPanel::Id::FileBrowser, Burl::UI::HostPanel::Id::Conflicts,
-      Burl::UI::HostPanel::Id::MergeEditor, Burl::UI::HostPanel::Id::ImportPick,
+      Burl::UI::HostPanel::Id::MergeEditor, Burl::UI::HostPanel::Id::Proposals, Burl::UI::HostPanel::Id::ImportPick,
       Burl::UI::HostPanel::Id::SvgOffer,
       Burl::UI::HostPanel::Id::HeldForks,
       # Plan 186 slice 10: a press outside the shader editor must not

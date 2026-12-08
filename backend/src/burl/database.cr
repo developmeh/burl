@@ -2572,7 +2572,7 @@ module Burl
     # would be a claim about a call that does not exist. If one appears,
     # it belongs here rather than in a second copy of the check.
     private def stamp_fork!(path : String, &) : String
-      copy_id = UUID.random.hexstring
+      copy_id = Copies.new_id
       fork_root = @merkle.root_hash
       WriteTransaction.open(@db) do |conn|
         Copies.record!(conn, copy_id, fork_root, is_copy: false)

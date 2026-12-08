@@ -3,27 +3,29 @@
 # Re-recorded for format v42 (plan 2320 WLOG-1, on f4042c669 with THEME-5C, cb3491a2b), twice,
 # identical: every note_log row gained a via cell, which moves the ids' labels. With via left
 # out, every example held to the record before it (120 examples, 0 failures).
+# Re-recorded for format v43 (plan 280 MR-PANE, note 1068, on 364aaaf3a), twice, identical:
+# imports rows gained source_name, applied_notes and applied_blocks, and DrainCanon blanks scratch names.
 answered	answer.listed	1 158d455169a60fd4
 answered	answer.queued	1 14060c60b1ddeb30
-answered	home.blocks	1 9d95cc4856917ab5
+answered	home.blocks	1 b6e42d297193099e
 answered	home.file_chunks	3 ce6ee8e7b5dbfff9
-answered	home.files	3 6500378f43e6522b
-answered	home.imports	1 b5c15feb90e4200c
-answered	home.merge_conflicts	2 6c19e0b90dd2ce4a
-answered	home.merkle_roots	14 56e3abeb0ae7a4b1
-answered	home.note_hashes	1 4e7a42d5245e37bc
-answered	home.note_log	1 bcd7f96142c1cbae
+answered	home.files	3 59555ae945978f99
+answered	home.imports	1 83181cae0b5530ad
+answered	home.merge_conflicts	2 cef82f937bdf682a
+answered	home.merkle_roots	14 a86ecff575c089a9
+answered	home.note_hashes	1 2640df6631577748
+answered	home.note_log	1 7514a249994863ad
 answered	home.notebook_identity	1 dd11f44fda3467f4
-answered	home.notes	1 c731778f3151aed3
+answered	home.notes	1 10b6d2debaac8fd3
 answered	home.notes_fts	1 e92ab744661c3dfc
 answered	home.notes_fts_config	1 3d2d7e71c1568337
 answered	home.notes_fts_data	4 d87de9cdff3f5678
 answered	home.notes_fts_docsize	1 27f915bede8357ce
 answered	home.notes_fts_idx	2 9ecf044c6b28bb84
-answered	home.object_edges	14 a61533901457429e
-answered	home.objects	16 fe6150d5a6f24af2
-answered	home.published_copies	1 537b04dccffd0229
-answered	home.sqlar	2 5d62969d3f56a145
+answered	home.object_edges	14 eb13008a2b744191
+answered	home.objects	16 5f397faf7588e420
+answered	home.published_copies	1 4c3a6e86ae7323e6
+answered	home.sqlar	2 dfdfe3befc530638
 revert	answer.listed	1 158d455169a60fd4
 revert	home.blocks	2 9afc09580ae3fe2f
 revert	home.merkle_roots	11 a11d1dd32f80457d

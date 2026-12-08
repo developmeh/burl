@@ -295,7 +295,7 @@ quit-keeps-table-cell	expand-all,down,down,edit-body,clipboard:| Column | Rows |
 # A merge in progress is NOT written. It is a decision, not an edit, and
 # stays queued exactly as it was: the merge editor still open, one
 # conflict still waiting.
-quit-leaves-merge-queued	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,conflict-edit,keep-open-edits
+quit-leaves-merge-queued	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,resolve-conflicts,conflict-edit,keep-open-edits
 # ...and a quit in a file another program holds (plan 284 slice 4's
 # read-only), after a click into the body and typing. Since plan 285 the
 # click opens no editor on a held file, so nothing is typed into the
@@ -4227,8 +4227,39 @@ import-preview-cancelled	edit-body,select-all,clipboard:hello,paste,escape,save-
 import-preview-declined	down,save-as,browse-confirm,down,remote-move:3:0,open-database,browse-down,browse-down,browse-open,down,remote-move:0:4,import-copy,browse-down,browse-open	4	1000x700
 import-applied-declined	down,save-as,browse-confirm,down,remote-move:3:0,open-database,browse-down,browse-down,browse-open,down,remote-move:0:4,import-copy,browse-down,browse-open,merge-preview-apply	4	800x450
 import-applied-declined-narrow	down,save-as,browse-confirm,down,remote-move:3:0,open-database,browse-down,browse-down,browse-open,down,remote-move:0:4,import-copy,browse-down,browse-open,merge-preview-apply	4	500x300
+#
+# MR-PANE (plan 280, note 1068): the proposal pane, to the frames Paul
+# approved in REVIEW 1045 (footer, untrusted) and REVIEW 2332 (order card,
+# held note, superseded-v2, superseded-closed). The fork is
+# merge-editor-open's: one line rewritten differently on both sides. No
+# dialog opens on arrival; the footer says what waits, and
+# `open-proposals` is its "[ Proposals ]".
+#
+#   proposal-arrived-footer     after Apply: the footer's line, no dialog
+#   proposal-pane-untrusted     the pane, one item waiting
+#   proposal-pane-decided       that item answered: DECIDED, with Undo
+#   proposal-order-card         lines both sides reordered (the declined
+#                               fixture above): one order item, its card
+#   proposal-held-note          the line's note archived at home first
+#   proposal-superseded         the copy arrives again: the earlier
+#                               arrival a gray row under it
+#   proposal-superseded-closed  that earlier arrival opened, read-only
+#   proposal-pane-two-open      two copies arrive, both changing the line:
+#                               each names the other ("also changed by")
+#   proposal-pane-agent         two items wait; an agent answers one while the pane is
+#                               open (external/proposal-pane-agent.write):
+#                               DECIDED, "by an agent (burl-mcp)", with Undo
+proposal-arrived-footer	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply	4	1000x700
+proposal-pane-untrusted	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,open-proposals	4	1000x700
+proposal-pane-decided	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,open-proposals,proposal-rest-theirs	4	1000x700
+proposal-order-card	down,save-as,browse-confirm,down,remote-move:3:0,open-database,browse-down,browse-down,browse-open,down,remote-move:0:4,import-copy,browse-down,browse-open,merge-preview-apply,open-proposals	4	1000x700
+proposal-held-note	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,archive,archive,import-copy,browse-down,browse-open,merge-preview-apply,open-proposals	4	1000x700
+proposal-superseded	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,open-database,browse-down,browse-open,edit-body,select-all,clipboard:THEIRS on the late train,paste,escape,open-database,browse-down,browse-down,browse-open,import-copy,browse-down,browse-open,merge-preview-apply,open-proposals	4	1000x700
+proposal-superseded-closed	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,open-database,browse-down,browse-open,edit-body,select-all,clipboard:THEIRS on the late train,paste,escape,open-database,browse-down,browse-down,browse-open,import-copy,browse-down,browse-open,merge-preview-apply,open-proposals,proposal-next	4	1000x700
+proposal-pane-two-open	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,save-as,browse-confirm,edit-body,select-all,clipboard:the phone line,paste,escape,open-database,browse-down,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,import-copy,browse-down,browse-down,browse-open,merge-preview-apply,open-proposals	4	1000x700
+proposal-pane-agent	edit-body,select-all,clipboard:hello,paste,escape,down,edit-body,select-all,clipboard:second,paste,escape,up,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,down,edit-body,select-all,clipboard:second on the train,paste,escape,up,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,down,edit-body,select-all,clipboard:second at the desk,paste,escape,up,import-copy,browse-down,browse-open,merge-preview-apply,open-proposals	6	1000x700
 
-merge-editor-open	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,conflict-edit
+merge-editor-open	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,resolve-conflicts,conflict-edit
 
 # #230: the queue is reachable from the menu, and the footer says it is
 # there.
@@ -4250,7 +4281,7 @@ merge-editor-open	edit-body,select-all,clipboard:hello,paste,escape,save-as,brow
 # reopens the resolver on rows the resolver has already been escaped out
 # of once. The quit-and-reopen half was verified against the real binary
 # under xdotool, which is the only place it exists.
-file-menu-conflict-queued	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,escape,file-menu
+file-menu-conflict-queued	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,resolve-conflicts,escape,file-menu
 
 # ...and following the row all the way through, which is the whole point
 # of it existing. `resolve-conflicts` is what that row dispatches when
@@ -4274,7 +4305,7 @@ file-menu-conflict-queued	edit-body,select-all,clipboard:hello,paste,escape,save
 # resolver opened on a queue already escaped out of once, resolution
 # written -- reported by the one zone that reads the table rather than
 # the resolver's copy of it.
-conflict-resolved-from-menu	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,escape,file-menu,resolve-conflicts,conflict-take-theirs
+conflict-resolved-from-menu	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,resolve-conflicts,escape,file-menu,resolve-conflicts,conflict-take-theirs
 
 # --- #378: the resolver's refusal, and the first pictures of Mode::Conflicts
 #
@@ -4320,7 +4351,7 @@ conflict-resolved-from-menu	edit-body,select-all,clipboard:hello,paste,escape,sa
 # queued, the panel is still on it, and pressing again would only refuse
 # again. `conflicts_queued 1` in both files is what says nothing was
 # retired on the way through.
-conflict-cycle-row	save-as,browse-confirm,reorder-down,indent,open-database,browse-down,browse-down,browse-open,down,indent,import-copy,browse-down,browse-open,merge-preview-apply	4	1000x700
+conflict-cycle-row	save-as,browse-confirm,reorder-down,indent,open-database,browse-down,browse-down,browse-open,down,indent,import-copy,browse-down,browse-open,merge-preview-apply,resolve-conflicts	4	1000x700
 
 # ...and the same row after "Take theirs". `Conflicts::Refused` is
 # rescued in its own arm of `App#resolve_current!` (#378) and its reason
@@ -4329,7 +4360,7 @@ conflict-cycle-row	save-as,browse-confirm,reorder-down,indent,open-database,brow
 # refusal invariant in `rules.cr` compares the drawn lines against the
 # whole sentence, so this frame also fails if the wrap ever eats the half
 # that says what to do.
-conflict-cycle-refused	save-as,browse-confirm,reorder-down,indent,open-database,browse-down,browse-down,browse-open,down,indent,import-copy,browse-down,browse-open,merge-preview-apply,conflict-take-theirs	4	1000x700
+conflict-cycle-refused	save-as,browse-confirm,reorder-down,indent,open-database,browse-down,browse-down,browse-open,down,indent,import-copy,browse-down,browse-open,merge-preview-apply,resolve-conflicts,conflict-take-theirs	4	1000x700
 
 # --- #385: the question, and the context that is not one
 #
@@ -4360,7 +4391,7 @@ conflict-cycle-refused	save-as,browse-confirm,reorder-down,indent,open-database,
 # built-in invariant's floor, and a shared invariant is not relaxed to
 # admit a scenario. The `browse-down` counts are `merge-editor-open`'s,
 # also unchanged and for its reason.
-conflict-settled-fields	save-as,browse-confirm,icon,icon-picker-down,icon-picker-accept,rename,type:Renamed on the train,rename-commit,open-database,browse-down,browse-down,browse-open,icon,icon-picker-down,icon-picker-down,icon-picker-accept,import-copy,browse-down,browse-open,merge-preview-apply	4	1000x700
+conflict-settled-fields	save-as,browse-confirm,icon,icon-picker-down,icon-picker-accept,rename,type:Renamed on the train,rename-commit,open-database,browse-down,browse-down,browse-open,icon,icon-picker-down,icon-picker-down,icon-picker-accept,import-copy,browse-down,browse-open,merge-preview-apply,resolve-conflicts	4	1000x700
 
 # #525: a guidance line both copies changed, on the resolver. The first
 # frame of a guidance conflict: until `edit-guidance` existed, no script
@@ -4372,7 +4403,7 @@ conflict-settled-fields	save-as,browse-confirm,icon,icon-picker-down,icon-picker
 # `select-all` before each `type:` replaces the line rather than prepending.
 # 1000x700 and the browse counts are conflict-settled-fields', for its
 # reasons.
-conflict-guidance-line	edit-guidance,select-all,type:Base rule.,escape,save-as,browse-confirm,edit-guidance,select-all,type:Rule from the train.,escape,open-database,browse-down,browse-down,browse-open,edit-guidance,select-all,type:Rule from home.,escape,import-copy,browse-down,browse-open,merge-preview-apply	4	1000x700
+conflict-guidance-line	edit-guidance,select-all,type:Base rule.,escape,save-as,browse-confirm,edit-guidance,select-all,type:Rule from the train.,escape,open-database,browse-down,browse-down,browse-open,edit-guidance,select-all,type:Rule from home.,escape,import-copy,browse-down,browse-open,merge-preview-apply,resolve-conflicts	4	1000x700
 
 # --- #87: inline images -------------------------------------------------
 #
@@ -8109,27 +8140,27 @@ import-preview-settings-mixed	edit-body,select-all,clipboard:hello,paste,escape,
 # different bytes, so the drain keeps home's and queues one attachment
 # row. The panel names the file, both sizes and short digests, and has no
 # Edit... button.
-conflict-attachment	save-as,browse-confirm,attach:%FIXTURE:attach-theirs/keep.txt%,open-database,browse-down,browse-down,browse-open,attach:%FIXTURE:attach-mine/keep.txt%,import-copy,browse-down,browse-open,merge-preview-apply	4	1000x700
+conflict-attachment	save-as,browse-confirm,attach:%FIXTURE:attach-theirs/keep.txt%,open-database,browse-down,browse-down,browse-open,attach:%FIXTURE:attach-mine/keep.txt%,import-copy,browse-down,browse-open,merge-preview-apply,resolve-conflicts	4	1000x700
 # ADR-0056 NH-1 (Paul's N1): the copy attaches a large file as same-y.txt
 # and home attaches the same bytes as same-x.txt, so the drain keeps home's
 # name and queues the pair as one attachment row. The panel shows each side
 # under its OWN name. Since NH-2 (Paul, REVIEW 1538) it asks which name the
 # file keeps, says the name reaches Welcome, the one note attaching it, and
 # its answers are the two names, Use same-y.txt enabled.
-conflict-attachment-renamed	save-as,browse-confirm,attach-large:%FIXTURE:attach-theirs/same-y.txt%,open-database,browse-down,browse-down,browse-open,attach-large:%FIXTURE:attach-mine/same-x.txt%,import-copy,browse-down,browse-open,merge-preview-apply	4	1000x700
+conflict-attachment-renamed	save-as,browse-confirm,attach-large:%FIXTURE:attach-theirs/same-y.txt%,open-database,browse-down,browse-down,browse-open,attach-large:%FIXTURE:attach-mine/same-x.txt%,import-copy,browse-down,browse-open,merge-preview-apply,resolve-conflicts	4	1000x700
 # ADR-0056 NH-2 (Paul, REVIEW 1538 item 2): Second root note attaches the same
 # bytes as same-x.txt too, so the row says the name reaches both notes, and its
 # answers are the two names.
-conflict-attachment-renamed-shared	save-as,browse-confirm,attach-large:%FIXTURE:attach-theirs/same-y.txt%,open-database,browse-down,browse-down,browse-open,attach-large:%FIXTURE:attach-mine/same-x.txt%,down,attach-large:%FIXTURE:attach-mine/same-x.txt%,up,import-copy,browse-down,browse-open,merge-preview-apply	4	1000x700
+conflict-attachment-renamed-shared	save-as,browse-confirm,attach-large:%FIXTURE:attach-theirs/same-y.txt%,open-database,browse-down,browse-down,browse-open,attach-large:%FIXTURE:attach-mine/same-x.txt%,down,attach-large:%FIXTURE:attach-mine/same-x.txt%,up,import-copy,browse-down,browse-open,merge-preview-apply,resolve-conflicts	4	1000x700
 # REVIEW 1538 item 3: the same, with Second root note archived, so the copy's
 # name cannot reach it: Use same-y.txt is drawn disabled and the row names the
 # note and the way out. Keep same-x.txt still settles it.
-conflict-attachment-renamed-blocked	save-as,browse-confirm,attach-large:%FIXTURE:attach-theirs/same-y.txt%,open-database,browse-down,browse-down,browse-open,attach-large:%FIXTURE:attach-mine/same-x.txt%,down,attach-large:%FIXTURE:attach-mine/same-x.txt%,archive,archive,import-copy,browse-down,browse-open,merge-preview-apply	4	1000x700
+conflict-attachment-renamed-blocked	save-as,browse-confirm,attach-large:%FIXTURE:attach-theirs/same-y.txt%,open-database,browse-down,browse-down,browse-open,attach-large:%FIXTURE:attach-mine/same-x.txt%,down,attach-large:%FIXTURE:attach-mine/same-x.txt%,archive,archive,import-copy,browse-down,browse-open,merge-preview-apply,resolve-conflicts	4	1000x700
 # ADR-0055, Paul's answer 5: the same row from a light copy, which carried
 # the handle and not the bytes. Take theirs is drawn disabled, and the
 # panel says to rehydrate. The light copy sorts first in both browsers,
 # so `open-database` needs one more `browse-down` than its sibling.
-conflict-attachment-light	save-as,browse-confirm,attach:%FIXTURE:attach-theirs/keep.txt%,export-stripped,browse-confirm,open-database,browse-down,browse-down,browse-down,browse-open,attach:%FIXTURE:attach-mine/keep.txt%,import-copy,browse-down,browse-open,merge-preview-apply	4	1000x700
+conflict-attachment-light	save-as,browse-confirm,attach:%FIXTURE:attach-theirs/keep.txt%,export-stripped,browse-confirm,open-database,browse-down,browse-down,browse-down,browse-open,attach:%FIXTURE:attach-mine/keep.txt%,import-copy,browse-down,browse-open,merge-preview-apply,resolve-conflicts	4	1000x700
 
 # Plan 369 slice 1 (SEARCH-QUESTIONS): search finds questions. One
 # world for all eleven, seed/search-questions-open.sql (three open
@@ -8284,25 +8315,25 @@ identity-save-refused	edit-body,type:x,save	4	1280x800
 # identity, as the cell editor does: a select-all paste mints new lines,
 # and the import then sees rows added on both sides, not one row edited.
 table-resolve-preview	rename,type:Releases,rename-commit,edit-body,select-all,clipboard:Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |,paste,escape,save-as,browse-confirm,remote-set:4:| v1.69.0 | shipped | lane-tbl | 2026-11-07 |,open-database,browse-down,browse-down,browse-open,remote-set:4:| v1.69.0 | open | Paul | 2026-11-30 |,import-copy,browse-down,browse-open	4	1280x800
-table-resolve-one-cell	rename,type:Releases,rename-commit,edit-body,select-all,clipboard:Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |,paste,escape,save-as,browse-confirm,remote-set:4:| v1.69.0 | shipped | lane-tbl | 2026-11-07 |,open-database,browse-down,browse-down,browse-open,remote-set:4:| v1.69.0 | open | Paul | 2026-11-30 |,import-copy,browse-down,browse-open,merge-preview-apply	4	1280x800
-table-resolve-two-cells	rename,type:Releases,rename-commit,edit-body,select-all,clipboard:Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |,paste,escape,save-as,browse-confirm,remote-set:4:| v1.69.0 | shipped | lane-tbl | 2026-12-15 |,open-database,browse-down,browse-down,browse-open,remote-set:4:| v1.69.0 | open | Paul | 2026-11-30 |,import-copy,browse-down,browse-open,merge-preview-apply	4	1280x800
+table-resolve-one-cell	rename,type:Releases,rename-commit,edit-body,select-all,clipboard:Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |,paste,escape,save-as,browse-confirm,remote-set:4:| v1.69.0 | shipped | lane-tbl | 2026-11-07 |,open-database,browse-down,browse-down,browse-open,remote-set:4:| v1.69.0 | open | Paul | 2026-11-30 |,import-copy,browse-down,browse-open,merge-preview-apply,resolve-conflicts	4	1280x800
+table-resolve-two-cells	rename,type:Releases,rename-commit,edit-body,select-all,clipboard:Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |,paste,escape,save-as,browse-confirm,remote-set:4:| v1.69.0 | shipped | lane-tbl | 2026-12-15 |,open-database,browse-down,browse-down,browse-open,remote-set:4:| v1.69.0 | open | Paul | 2026-11-30 |,import-copy,browse-down,browse-open,merge-preview-apply,resolve-conflicts	4	1280x800
 # Plan 280 CONFLICTCOUNT: table-resolve-two-cells, then Keep mine on its first
 # conflict (Owner). The panel moves to the second, Due, and its title counts the
 # drain: "Merge conflict 2 of 2", where it read "1 of 1" once Owner left the queue.
-table-resolve-second-of-two	rename,type:Releases,rename-commit,edit-body,select-all,clipboard:Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |,paste,escape,save-as,browse-confirm,remote-set:4:| v1.69.0 | shipped | lane-tbl | 2026-12-15 |,open-database,browse-down,browse-down,browse-open,remote-set:4:| v1.69.0 | open | Paul | 2026-11-30 |,import-copy,browse-down,browse-open,merge-preview-apply,conflict-keep-mine	4	1280x800
+table-resolve-second-of-two	rename,type:Releases,rename-commit,edit-body,select-all,clipboard:Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |,paste,escape,save-as,browse-confirm,remote-set:4:| v1.69.0 | shipped | lane-tbl | 2026-12-15 |,open-database,browse-down,browse-down,browse-open,remote-set:4:| v1.69.0 | open | Paul | 2026-11-30 |,import-copy,browse-down,browse-open,merge-preview-apply,resolve-conflicts,conflict-keep-mine	4	1280x800
 # Plan 280 #450-GOLDEN: a drain that lands differently from its preview. The copy
 # rewrites line 2; home previews it (one line), then makes the same edit itself
 # before Apply, so the drain has no line left to apply. The footer names the
 # counts that differ, the drain's first (#450, Paul 2026-11-19).
 drain-diverged-from-preview	edit-body,select-all,clipboard:Release notes\n\nLine one.\nLine two.\nLine three.,paste,escape,save-as,browse-confirm,remote-set:2:Line one from the copy.,open-database,browse-down,browse-down,browse-open,import-copy,browse-down,browse-open,remote-set:2:Line one from the copy.,merge-preview-apply	4	1280x800
-table-resolve-columns-differ	rename,type:Releases,rename-commit,edit-body,select-all,clipboard:Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |,paste,escape,save-as,browse-confirm,remote-set:2:| Version | Status | Owner |,remote-set:3:| --- | --- | --- |,remote-set:4:| v1.69.0 | open | lane-tbl |,remote-set:5:| v1.68.1 | done | Paul |,open-database,browse-down,browse-down,browse-open,remote-set:4:| v1.69.0 | open | Paul | 2026-11-30 |,import-copy,browse-down,browse-open,merge-preview-apply	4	1280x800
-table-resolve-column-added	rename,type:Releases,rename-commit,edit-body,select-all,clipboard:Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |,paste,escape,save-as,browse-confirm,remote-set:2:| Version | Status | Owner | Due | Notes |,remote-set:3:| --- | --- | --- | --- | --- |,remote-set:4:| v1.69.0 | open | lane-tbl | 2026-11-07 | late |,remote-set:5:| v1.68.1 | done | Paul | 2026-11-01 |  |,open-database,browse-down,browse-down,browse-open,remote-set:4:| v1.69.0 | open | Paul | 2026-11-30 |,import-copy,browse-down,browse-open,merge-preview-apply	4	1280x800
+table-resolve-columns-differ	rename,type:Releases,rename-commit,edit-body,select-all,clipboard:Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |,paste,escape,save-as,browse-confirm,remote-set:2:| Version | Status | Owner |,remote-set:3:| --- | --- | --- |,remote-set:4:| v1.69.0 | open | lane-tbl |,remote-set:5:| v1.68.1 | done | Paul |,open-database,browse-down,browse-down,browse-open,remote-set:4:| v1.69.0 | open | Paul | 2026-11-30 |,import-copy,browse-down,browse-open,merge-preview-apply,resolve-conflicts	4	1280x800
+table-resolve-column-added	rename,type:Releases,rename-commit,edit-body,select-all,clipboard:Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |,paste,escape,save-as,browse-confirm,remote-set:2:| Version | Status | Owner | Due | Notes |,remote-set:3:| --- | --- | --- | --- | --- |,remote-set:4:| v1.69.0 | open | lane-tbl | 2026-11-07 | late |,remote-set:5:| v1.68.1 | done | Paul | 2026-11-01 |  |,open-database,browse-down,browse-down,browse-open,remote-set:4:| v1.69.0 | open | Paul | 2026-11-30 |,import-copy,browse-down,browse-open,merge-preview-apply,resolve-conflicts	4	1280x800
 # Plan 1009, TABLE-REMAP-REMOVED, frames N1 and N2 (review 1823, answered A): a row one copy
 # added with text in a column the other copy removed. Here home added row docs with Paul
 # under Owner and the copy removed Owner; the added-there scenario is the other way round.
-table-resolve-removed-row-added-here	rename,type:Releases,rename-commit,edit-body,select-all,clipboard:Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |,paste,escape,save-as,browse-confirm,remote-set:2:| Version | Status | Due |,remote-set:3:| --- | --- | --- |,remote-set:4:| v1.69.0 | open | 2026-11-07 |,remote-set:5:| v1.68.1 | done | 2026-11-01 |,open-database,browse-down,browse-down,browse-open,remote-insert:5:| docs | open | Paul | 2026-11-28 |,import-copy,browse-down,browse-open,merge-preview-apply	4	1280x800
+table-resolve-removed-row-added-here	rename,type:Releases,rename-commit,edit-body,select-all,clipboard:Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |,paste,escape,save-as,browse-confirm,remote-set:2:| Version | Status | Due |,remote-set:3:| --- | --- | --- |,remote-set:4:| v1.69.0 | open | 2026-11-07 |,remote-set:5:| v1.68.1 | done | 2026-11-01 |,open-database,browse-down,browse-down,browse-open,remote-insert:5:| docs | open | Paul | 2026-11-28 |,import-copy,browse-down,browse-open,merge-preview-apply,resolve-conflicts	4	1280x800
 
-table-resolve-removed-row-added-there	rename,type:Releases,rename-commit,edit-body,select-all,clipboard:Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |,paste,escape,save-as,browse-confirm,remote-insert:5:| docs | open | Paul | 2026-11-28 |,open-database,browse-down,browse-down,browse-open,remote-set:2:| Version | Status | Due |,remote-set:3:| --- | --- | --- |,remote-set:4:| v1.69.0 | open | 2026-11-07 |,remote-set:5:| v1.68.1 | done | 2026-11-01 |,import-copy,browse-down,browse-open,merge-preview-apply	4	1280x800
+table-resolve-removed-row-added-there	rename,type:Releases,rename-commit,edit-body,select-all,clipboard:Release tracker\n\n| Version | Status | Owner | Due |\n| --- | --- | --- | --- |\n| v1.69.0 | open | burl-fb | 2026-11-07 |\n| v1.68.1 | done | Paul | 2026-11-01 |,paste,escape,save-as,browse-confirm,remote-insert:5:| docs | open | Paul | 2026-11-28 |,open-database,browse-down,browse-down,browse-open,remote-set:2:| Version | Status | Due |,remote-set:3:| --- | --- | --- |,remote-set:4:| v1.69.0 | open | 2026-11-07 |,remote-set:5:| v1.68.1 | done | 2026-11-01 |,import-copy,browse-down,browse-open,merge-preview-apply,resolve-conflicts	4	1280x800
 
 
 # --- plan 185 SLICE CARDNAME: an agent's remark names it (REVIEW 1328 item 1; frames N1, N2) ---
@@ -9064,13 +9095,13 @@ import-fork-link-many	right-click:120:35,popup-down,popup-down,popup-down,popup-
 # Plan 1009 slice 17, BOARD-MOVE-MERGE (review 1846, approved as drawn): a card both copies moved to different lanes of a headings board.
 # The copy moves "cut the v1.69 notes" from Todo to Doing and home moves it from Todo to Done, so the import queues one conflict, and the card stays in Done until it is answered.
 # 1280x800, the size the frames were drawn at.
-board-lane-conflict-question	expand-all,down,down,remote-set:1:x,remote-set:1:,save-as,browse-confirm,expand-all,down,down,board-card-drag:0:1,save,open-database,browse-down,browse-down,browse-open,expand-all,down,down,board-card-drag:0:2,save,import-copy,browse-down,browse-open,merge-preview-apply	4	1280x800
+board-lane-conflict-question	expand-all,down,down,remote-set:1:x,remote-set:1:,save-as,browse-confirm,expand-all,down,down,board-card-drag:0:1,save,open-database,browse-down,browse-down,browse-open,expand-all,down,down,board-card-drag:0:2,save,import-copy,browse-down,browse-open,merge-preview-apply,resolve-conflicts	4	1280x800
 
 # ...and after "Keep in Doing": the card is last in Doing and the count is gone.
-board-lane-conflict-answered-copy	expand-all,down,down,remote-set:1:x,remote-set:1:,save-as,browse-confirm,expand-all,down,down,board-card-drag:0:1,save,open-database,browse-down,browse-down,browse-open,expand-all,down,down,board-card-drag:0:2,save,import-copy,browse-down,browse-open,merge-preview-apply,conflict-take-theirs	4	1280x800
+board-lane-conflict-answered-copy	expand-all,down,down,remote-set:1:x,remote-set:1:,save-as,browse-confirm,expand-all,down,down,board-card-drag:0:1,save,open-database,browse-down,browse-down,browse-open,expand-all,down,down,board-card-drag:0:2,save,import-copy,browse-down,browse-open,merge-preview-apply,resolve-conflicts,conflict-take-theirs	4	1280x800
 
 # ...and the refusal: home moves the card again after the import (Done to Todo, ordinal 4), then the resolver is reopened and "Keep in Doing" is refused.
-board-lane-conflict-refused	expand-all,down,down,remote-set:1:x,remote-set:1:,save-as,browse-confirm,expand-all,down,down,board-card-drag:0:1,save,open-database,browse-down,browse-down,browse-open,expand-all,down,down,board-card-drag:0:2,save,import-copy,browse-down,browse-open,merge-preview-apply,escape,board-card-drag:4:0,save,file-menu,resolve-conflicts,conflict-take-theirs	4	1280x800
+board-lane-conflict-refused	expand-all,down,down,remote-set:1:x,remote-set:1:,save-as,browse-confirm,expand-all,down,down,board-card-drag:0:1,save,open-database,browse-down,browse-down,browse-open,expand-all,down,down,board-card-drag:0:2,save,import-copy,browse-down,browse-open,merge-preview-apply,resolve-conflicts,escape,board-card-drag:4:0,save,file-menu,resolve-conflicts,conflict-take-theirs	4	1280x800
 
 # Plan 1857 DECOR-BIND (#250, 2026-09-25): a binding on `panel` or `panel.<mode>` reaches
 # that panel's border, and `context.header_rule` can be bound. The help panel stands for any

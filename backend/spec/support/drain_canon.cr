@@ -24,6 +24,11 @@ module DrainCanon
   ID   = /\b(?:[0-9a-f]{64}|[0-9a-f]{32})\b/
   TIME = /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z?/
 
+  # A spec's scratch file name (`File.tempname`: prefix, date, pid and a
+  # random tail), which a drain records as where it came from
+  # (`imports.source_name`, MR-PANE).
+  SCRATCH = /burl-[a-z-]+-\d{8}-\d+-[0-9a-z]+/
+
   # A column filled from a clock, which `TIME` cannot see in every form.
   CLOCK_COLUMN = /(^|_)at$|^mtime$/
 
@@ -69,7 +74,7 @@ module DrainCanon
   end
 
   def self.blank(text : String) : String
-    out = text.gsub(TIME, "<time>")
+    out = text.gsub(TIME, "<time>").gsub(SCRATCH, "<scratch>")
     devices.each { |d| out = out.gsub(d, "<device>") }
     out
   end

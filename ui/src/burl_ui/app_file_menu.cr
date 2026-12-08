@@ -527,7 +527,14 @@ module Burl
         # #230, and the second entry here whose presence depends on state
         # -- see the header for why absent-when-empty rather than greyed,
         # and why the count is in the label.
-        if @queued_conflicts > 0
+        # MR-PANE (note 1068): while a copy's arrival is open its items are
+        # answered in the proposal pane (REVIEW 1045, the footer frame's
+        # item 1: "also F10 > Proposals"), so that row takes this one's
+        # place rather than adding a row past the 500x300 budget. The
+        # resolver stays for a queued row no open proposal holds.
+        if open_proposal_count > 0
+          entries << RaylibWidgets::PopupMenu::Entry.new("Proposals", "open-proposals")
+        elsif @queued_conflicts > 0
           entries << RaylibWidgets::PopupMenu::Entry.new(
             "Resolve conflicts (#{@queued_conflicts})", "resolve-conflicts")
         end

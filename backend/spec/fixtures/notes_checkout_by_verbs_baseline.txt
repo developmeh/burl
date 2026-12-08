@@ -7,6 +7,8 @@
 # Re-recorded for format v42 (plan 2320 WLOG-1, on f4042c669 with THEME-5C, cb3491a2b), twice,
 # identical: every note_log row gained a via cell, which moves the ids' labels. With via left
 # out, every example held to the record before it (120 examples, 0 failures).
+# Re-recorded for format v43 (plan 280 MR-PANE, note 1068, on 364aaaf3a), twice, identical:
+# imports rows gained source_name, applied_notes and applied_blocks, and DrainCanon blanks scratch names.
 revert	answer.titles	1 37cffcf25bd47cc9
 revert	home.blocks	4 537750527aed3bb1
 revert	home.edge_copies	2 400d48904e269984
@@ -22,18 +24,18 @@ cell	answer.audit	1 e8717ed1913baed5
 cell	answer.body	1 d8991bd5d0e00544
 cell	answer.listed	1 a8689afd72fed5db
 cell	answer.scan	1 07afc81e1215ba4a
-cell	home.attribution_writes	1 241594d603d54800
-cell	home.blocks	3 e26f78a69dcdb4da
-cell	home.edge_copies	3 227c7c2cde78eef5
+cell	home.attribution_writes	1 e30f7c8a9209fa49
+cell	home.blocks	3 02af77c72d99cf98
+cell	home.edge_copies	3 7fbec188ad021cd6
 cell	home.guidance_blocks	1 3ca954d543b256d1
-cell	home.imports	1 8a5f5c1fee0912e8
-cell	home.line_attributions	1 2bc0eb7ec6f2441d
-cell	home.merge_conflicts	1 557e892577e39089
-cell	home.merkle_roots	10 6690cf544ec4059d
-cell	home.note_hashes	1 bf4fa5608a66a1ff
-cell	home.note_log	1 bea562cc110c1343
+cell	home.imports	1 90cb10520aac6b81
+cell	home.line_attributions	1 a49064d3a78a0451
+cell	home.merge_conflicts	1 9d1139b112b7e915
+cell	home.merkle_roots	10 221b1a4dd78ddc9c
+cell	home.note_hashes	1 4f6739a0e14a392c
+cell	home.note_log	1 24cec5b1c65ebd18
 cell	home.notebook_identity	1 e952df9aca5f865d
-cell	home.notes	1 afd2da29d92c287b
-cell	home.object_edges	14 f4d5883dc37bbeb2
-cell	home.objects	16 497bae4b0258c1a1
-cell	home.published_copies	1 305c1f6a4e8c2b9a
+cell	home.notes	1 e4c1ea5b7f72d812
+cell	home.object_edges	14 1d13e99812f40635
+cell	home.objects	16 5f27c4dc3c4c3c48
+cell	home.published_copies	1 27f4339e7cb87606

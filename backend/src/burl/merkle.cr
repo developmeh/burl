@@ -4049,7 +4049,9 @@ module Burl
     #
     # An object is live if a **root** reaches it, and there are exactly
     # two kinds of root: a row in `merkle_roots`, whatever its kind, and
-    # an *unresolved* row in `merge_conflicts`. Nothing else counts — not
+    # an *unresolved* row in `merge_conflicts`, or one a newer arrival
+    # closed as `'superseded'`, which a closed proposal still shows read
+    # only (Paul, REVIEW 2332 Q1; `Conflicts.closed`). Nothing else counts — not
     # `note_hashes`, which is reachable from `'live'` by construction,
     # and not age.
     #
@@ -4118,13 +4120,13 @@ module Burl
           SELECT hash FROM merkle_roots
           UNION
           SELECT base_hash FROM merge_conflicts
-          WHERE resolved_at IS NULL AND base_hash IS NOT NULL
+          WHERE (resolved_at IS NULL OR resolution = 'superseded') AND base_hash IS NOT NULL
           UNION
           SELECT mine_hash FROM merge_conflicts
-          WHERE resolved_at IS NULL AND mine_hash IS NOT NULL
+          WHERE (resolved_at IS NULL OR resolution = 'superseded') AND mine_hash IS NOT NULL
           UNION
           SELECT theirs_hash FROM merge_conflicts
-          WHERE resolved_at IS NULL
+          WHERE (resolved_at IS NULL OR resolution = 'superseded')
           UNION
           SELECT version FROM note_log WHERE version IS NOT NULL
           UNION
@@ -4365,9 +4367,9 @@ module Burl
       roots = Set(Bytes).new
       conn.query_each(<<-SQL) { |rs| (hash = rs.read(Bytes?)) && roots << hash }
         SELECT hash FROM merkle_roots
-        UNION SELECT base_hash FROM merge_conflicts WHERE resolved_at IS NULL
-        UNION SELECT mine_hash FROM merge_conflicts WHERE resolved_at IS NULL
-        UNION SELECT theirs_hash FROM merge_conflicts WHERE resolved_at IS NULL
+        UNION SELECT base_hash FROM merge_conflicts WHERE (resolved_at IS NULL OR resolution = 'superseded')
+        UNION SELECT mine_hash FROM merge_conflicts WHERE (resolved_at IS NULL OR resolution = 'superseded')
+        UNION SELECT theirs_hash FROM merge_conflicts WHERE (resolved_at IS NULL OR resolution = 'superseded')
         UNION SELECT version FROM note_log WHERE version IS NOT NULL
         SQL
       roots

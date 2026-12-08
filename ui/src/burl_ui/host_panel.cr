@@ -50,6 +50,7 @@ module Burl
         Bell
         Composition
         KeyBindings
+        Proposals
       end
 
       # `App`, answering for each panel with the method that did the job
@@ -78,6 +79,7 @@ module Burl
         in .key_bindings?  then "panel.key_bindings"
         in .conflicts?     then "panel.conflicts"
         in .merge_editor?  then "panel.merge_editor"
+        in .proposals?     then "panel.proposals"
         in .serve?         then "panel.serve"
         in .merge_preview? then "panel.merge_preview"
         in .import_pick?   then "panel.import_pick"
@@ -131,7 +133,7 @@ module Burl
         case @id
         in .icon_picker?, .file_menu?, .context_menu?, .view_menu?, .section_menu?, .spell_menu?
           false
-        in .file_browser?, .settings?, .theme_editor?, .key_bindings?, .conflicts?, .merge_editor?,
+        in .file_browser?, .settings?, .theme_editor?, .key_bindings?, .conflicts?, .merge_editor?, .proposals?,
            .serve?, .merge_preview?, .import_pick?, .svg_offer?, .puml_view?, .held_forks?, .tracing?, .identity?, .bind?, .shader_editor?, .bell?,
            .composition?
           true
@@ -150,7 +152,7 @@ module Burl
            .merge_preview?, .tracing?, .identity?, .file_menu?, .context_menu?, .view_menu?,
            .section_menu?, .spell_menu?, .bind?, .bell?, .composition?, .puml_view?
           true
-        in .file_browser?, .conflicts?, .merge_editor?, .import_pick?, .svg_offer?, .held_forks?, .shader_editor?
+        in .file_browser?, .conflicts?, .merge_editor?, .proposals?, .import_pick?, .svg_offer?, .held_forks?, .shader_editor?
           false
         end
       end

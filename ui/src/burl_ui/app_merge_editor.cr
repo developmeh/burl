@@ -202,7 +202,7 @@ module Burl
         # just emptied (see its own comment); this only has to cover the
         # other case, going back to the queue rather than leaving this
         # mode's stale value in place.
-        @mode = Mode::Conflicts unless @conflicts.empty?
+        @mode = merge_editor_return_mode unless @conflicts.empty?
       end
 
       # Cancel: back to the queue, nothing written. The row this was
@@ -213,7 +213,7 @@ module Burl
         @merge_editor = nil
         @merge_wrap = nil
         @merge_conflict = nil
-        @mode = Mode::Conflicts
+        @mode = merge_editor_return_mode
       end
 
       # Nearly the whole window, unlike `conflict_panel_bounds`'
@@ -261,7 +261,7 @@ module Burl
           # `#merge_editor_cancel!` -- defensive, not expected, and the
           # honest recovery is the same the two verbs above leave things
           # in: back to the queue.
-          @mode = Mode::Conflicts
+          @mode = merge_editor_return_mode
           return
         end
 

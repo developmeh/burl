@@ -1,7 +1,11 @@
+# MR-PANE (note 1068) inverted this on purpose: plain lines both sides
+# reordered now wait as one order item (I3), so the preview counts a
+# conflict and no declined reorder, and the footer offers the pane. The
+# name is kept so the history of this fixture stays readable.
 # #376: the same drain, applied. The preview said "the copy reordered
 # these lines; this order stands" as a row; after Apply the footer says
 # it in the CLI's words, which burl-fb ruled on 2026-10-17. The fixture
 # firing is import-preview-declined's rule, on the same script.
 mode Tree
-footer_file imported scenario-2.burl - 1 note(s) reordered on both sides, this file's order kept
+footer_file scenario.burl - 502.1 KB - 6 notes · copy c37c: 0 changes applied, 1 waits for you  [ Propo..
 body_drawn [x] Buy milk\n@errands\n[ ] Write the +burl\ndesign addendum\n@desk, see [[Getting\nstarted]]\n[ ] (B) Review the\nrender goldens +burl\n[ ] (A) Call Mom\n@phone +family

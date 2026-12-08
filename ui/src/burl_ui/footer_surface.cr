@@ -66,6 +66,9 @@ module Burl
         # frame it was not (plan 409 slice 4). Told on every frame, before
         # the file zone, so a frame that drops the chip drops its target.
         abstract def footer_changes_drawn(rect : RaylibCompose::Rect?) : Nil
+        # MR-PANE (note 1068): where the file zone drew "[ Proposals ]", or
+        # nil when it did not, so a click goes where the link was drawn.
+        abstract def footer_proposals_drawn(rect : RaylibCompose::Rect?) : Nil
         # The bell (plan 369 slice 2, frames U2 and U3), drawn by the host
         # with its right edge at `right`, in the footer band at `y`, `h`
         # tall; the left edge it drew to, or nil for no bell. The host
@@ -240,6 +243,12 @@ module Burl
         # liked to be.
         canvas.record("footer.file", RaylibCompose::Rect.new(file_x, y + 2,
           canvas.measure(file_text, @font_size), rect.h - 4))
+        link = file_text.index(Footer::PROPOSALS_LINK).try do |at|
+          RaylibCompose::Rect.new(file_x + canvas.measure(file_text[0, at], @font_size), y + 2,
+            canvas.measure(Footer::PROPOSALS_LINK, @font_size), rect.h - 4)
+        end
+        link.try { |r| canvas.record("footer.proposals", r) }
+        @host.footer_proposals_drawn(link)
 
         @host.footer_drawn(file_text, save_text)
       end

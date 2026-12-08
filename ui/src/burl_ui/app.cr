@@ -241,6 +241,13 @@ module Burl
         # or cancelling an edit is answering *one row* of a queue that is
         # still open, not leaving the resolver. See `app_merge_editor.cr`.
         MergeEditor
+        # The proposal pane (plan 280, MR-PANE, note 1068; REVIEW 1045 and
+        # REVIEW 2332): open proposals and the arrivals they replaced, each
+        # item answered with Mine, Theirs or Edit..., and each answer
+        # undone one at a time (ADR-0071). It takes the body and the
+        # CONTEXT column; the tree and the footer stay. See
+        # `app_proposals.cr`.
+        Proposals
         # The preview a drain gets before it happens (#434, #149).
         # `Database#import_report` was written so "the UI and the MCP
         # server" could ask what a drain *would* do; the CLI and the MCP
@@ -3476,6 +3483,7 @@ module Burl
 
       private def refresh_queued_conflicts : Nil
         @queued_conflicts = @db.pending_conflict_count
+        refresh_proposal_footer!
       end
 
       # #563: `burl.ui.flush_body` (ADR-0044 §1) -- *"the cheap `UPDATE`
@@ -4041,6 +4049,9 @@ module Burl
         @dangling_views = @view_notes
         @db_data_version = version
         @torn_read_since = nil
+        # MR-PANE (note 1068): an answer an agent or another window gave
+        # while the proposal pane is open shows there at once.
+        refresh_proposals! if @mode == Mode::Proposals
 
         # Only once one of the two found a real difference. Announcing a
         # change that did not reach the screen would be noise.

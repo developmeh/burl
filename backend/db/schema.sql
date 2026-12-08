@@ -1357,7 +1357,10 @@ CREATE TABLE imports (
     state           TEXT CHECK (state IN ('open', 'accepted', 'declined', 'superseded')),
     superseded_by   TEXT REFERENCES imports(import_id),
     carried_attachments INTEGER NOT NULL DEFAULT 0 CHECK (carried_attachments IN (0, 1)),
-    skipped_attachments TEXT
+    skipped_attachments TEXT,
+    source_name     TEXT,
+    applied_notes   INTEGER,
+    applied_blocks  INTEGER
 ) STRICT;
 
 -- The conflict queue: a conflict never blocks a merge (ADR-0016 §6) --
@@ -2692,4 +2695,8 @@ CREATE TABLE write_log (
 -- and empty, and `note_log.via`. Both outside the hash, so nothing
 -- rehashes. A table and a column older builds do not declare, so every burl
 -- at 41 or older opens a v42 file read-only (ADR-0025).
-PRAGMA user_version = 42;
+--
+-- **43 is the proposal pane** (plan 280, MR-PANE, note 1068):
+-- `imports.source_name`, `applied_notes` and `applied_blocks`, and
+-- `merge_conflicts.resolution = 'superseded'`.
+PRAGMA user_version = 43;

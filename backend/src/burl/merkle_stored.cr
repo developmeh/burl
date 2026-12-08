@@ -252,11 +252,11 @@ module Burl
         others(hash) AS (
             SELECT hash FROM merkle_roots WHERE name <> ?
             UNION
-            SELECT base_hash FROM merge_conflicts WHERE resolved_at IS NULL AND base_hash IS NOT NULL
+            SELECT base_hash FROM merge_conflicts WHERE (resolved_at IS NULL OR resolution = 'superseded') AND base_hash IS NOT NULL
             UNION
-            SELECT mine_hash FROM merge_conflicts WHERE resolved_at IS NULL AND mine_hash IS NOT NULL
+            SELECT mine_hash FROM merge_conflicts WHERE (resolved_at IS NULL OR resolution = 'superseded') AND mine_hash IS NOT NULL
             UNION
-            SELECT theirs_hash FROM merge_conflicts WHERE resolved_at IS NULL
+            SELECT theirs_hash FROM merge_conflicts WHERE (resolved_at IS NULL OR resolution = 'superseded')
             UNION
             SELECT version FROM note_log WHERE version IS NOT NULL
             UNION

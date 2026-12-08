@@ -64,8 +64,11 @@ module Burl
         unless Resolution.parse?(resolution || "")
           raise Error.new("conflict #{id} was not answered, so there is no answer to undo")
         end
-        before = marker && db.merkle.root_hash_named(undo_pin(id, "before"))
-        after = marker && db.merkle.root_hash_named(undo_pin(id, "after"))
+        # By the row's marker, not its id: an answer carried to a newer
+        # arrival is a copied row that keeps the original's marker and pins
+        # (`.carry_decided!`; MR-PANE part 2).
+        before = marker && db.merkle.root_hash_named("#{marker}:before")
+        after = marker && db.merkle.root_hash_named("#{marker}:after")
         raise UndoNotAllowed.new(UNDO_GONE) unless before && after
         WriteTransaction.open(db.db) do |conn|
           db.merkle.on_connection(conn) do
@@ -76,8 +79,8 @@ module Burl
               UPDATE merge_conflicts SET resolved_at = NULL, resolution = NULL, decided_by = NULL, undo_root = NULL
                WHERE id = ?
               SQL
-            db.merkle.unpin!(undo_pin(id, "before"))
-            db.merkle.unpin!(undo_pin(id, "after"))
+            db.merkle.unpin!("#{marker}:before")
+            db.merkle.unpin!("#{marker}:after")
             reopen_proposal!(db, conn, import_id)
           end
         end
@@ -288,7 +291,7 @@ module Burl
           expiring.each do |id|
             db.merkle.unpin!(undo_pin(id, "before"))
             db.merkle.unpin!(undo_pin(id, "after"))
-            conn.exec "UPDATE merge_conflicts SET undo_root = NULL WHERE id = ?", id
+            conn.exec "UPDATE merge_conflicts SET undo_root = NULL WHERE undo_root = ?", "#{UNDO_PREFIX}#{id}"
           end
           needed = keeping.flat_map { |id| kept_digests(db, conn, id) }.to_set
           candidates.each do |digest|
@@ -301,15 +304,19 @@ module Burl
     end
 
     private def self.answered?(conn : DB::Connection, id : Int64) : Bool
-      !conn.query_one?("SELECT 1 FROM merge_conflicts WHERE id = ? AND resolved_at IS NOT NULL", id, as: Int64).nil?
+      !conn.query_one?(<<-SQL, "#{UNDO_PREFIX}#{id}", as: Int64).nil?
+        SELECT 1 FROM merge_conflicts
+         WHERE undo_root = ? AND resolved_at IS NOT NULL AND resolution IN ('mine', 'theirs', 'edited')
+         LIMIT 1
+        SQL
     end
 
     # The bytes an attachment row's answer keeps for its undo: the copy's,
     # and what home held under the name just before the answer. Empty for
     # any other row.
     private def self.kept_digests(db : Database, conn : DB::Connection, id : Int64) : Array(String)
-      found = conn.query_one?("SELECT attachment, theirs_hash, note_stable_id FROM merge_conflicts WHERE id = ?", id,
-        as: {String?, Bytes, String})
+      found = conn.query_one?("SELECT attachment, theirs_hash, note_stable_id FROM merge_conflicts WHERE undo_root = ? LIMIT 1",
+        "#{UNDO_PREFIX}#{id}", as: {String?, Bytes, String})
       return [] of String unless found
       name, theirs_bin, note_sid = found
       return [] of String unless name

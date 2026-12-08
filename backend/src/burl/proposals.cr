@@ -1,5 +1,6 @@
 require "./drains"
 require "./conflicts"
+require "./conflicts_closed"
 
 module Burl
   # A drain held as a proposal (ADR-0054; plan 280, SLICE MR-HOLD, note
@@ -22,6 +23,18 @@ module Burl
       Drains.open(db.db).map do |(id, copy_id)|
         Proposal.new(id, copy_id, Conflicts.waiting_for(db.db, id), Conflicts.overlapping(db.db, id))
       end
+    end
+
+    # One closed proposal: an arrival a newer arrival from the same copy
+    # replaced (Paul, REVIEW 2332 Q1). `replaced_at` is when the newer one
+    # started. It is read only: `Conflicts.closed` has what it still had
+    # waiting, and `Conflicts.decided` what was answered on it.
+    record Closed, import_id : String, copy_id : String?, arrived_at : String,
+      replaced_by : String, replaced_at : String
+
+    # The closed proposals, oldest first.
+    def self.closed(db : Database) : Array(Closed)
+      Drains.superseded(db.db).map { |row| Closed.new(*row) }
     end
 
     # Takes the copy's side of row `id`. The last answer closes its

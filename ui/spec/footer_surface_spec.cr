@@ -75,6 +75,9 @@ private class FakeHost
     @changes_rect = rect
   end
 
+  def footer_proposals_drawn(rect : RaylibCompose::Rect?) : Nil
+  end
+
   # The bell (plan 369 slice 2), drawn by the host: nil draws none, and
   # a width draws one that wide, its right edge where it was asked to be.
   property bell_w : Int32? = nil

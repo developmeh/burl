@@ -5,23 +5,25 @@
 # Re-recorded for format v42 (plan 2320 WLOG-1, on 973f40254), twice, identical: every note_log
 # row gained a via cell, which moves the ids' labels. With via left out, every example held
 # to the record before it (120 examples, 0 failures).
+# Re-recorded for format v43 (plan 280 MR-PANE, note 1068, on 364aaaf3a), twice, identical:
+# imports rows gained source_name, applied_notes and applied_blocks, and DrainCanon blanks scratch names.
 drain	answer.count	1 daff7290f52f4ac9
 drain	answer.listed	1 4e6e2030bd23d678
-drain	home.blocks	2 1a146247828253d9
-drain	home.imports	1 e898c9bb9f389f8c
-drain	home.merkle_roots	8 951729b2a2a91ab8
-drain	home.note_hashes	2 20c184d817bf52fe
-drain	home.note_log	2 c4f47fba5a4d8be8
+drain	home.blocks	2 97ad62c43a856fd5
+drain	home.imports	1 f817bc7dc83960bb
+drain	home.merkle_roots	8 9ae30dc948fa290b
+drain	home.note_hashes	2 5a6bdaa521f18adc
+drain	home.note_log	2 f05b4339755d04c6
 drain	home.notebook_identity	1 dd11f44fda3467f4
-drain	home.notes	2 9fab5ca52b0b5a45
+drain	home.notes	2 ac68f43c09ee879d
 drain	home.notes_fts	2 b88046fd7a0b9a71
 drain	home.notes_fts_config	1 3d2d7e71c1568337
 drain	home.notes_fts_data	6 75c140e3b10f324d
 drain	home.notes_fts_docsize	2 9ad367b14dc925ee
 drain	home.notes_fts_idx	4 ecc0722517df93ce
-drain	home.object_edges	14 496d141e4dcc5a06
-drain	home.objects	13 daae5b75e34e338c
-drain	home.published_copies	1 6b53c144621f4b0d
+drain	home.object_edges	14 62abbee3ecc57bcf
+drain	home.objects	13 dbaec59297821721
+drain	home.published_copies	1 5a9534b930595796
 drain	home.shortcuts	2 015ffcbb3b1905c1
 revert	answer.count	1 b7fd85ea95b3f683
 revert	answer.listed	1 4abb0d6c76650d51
