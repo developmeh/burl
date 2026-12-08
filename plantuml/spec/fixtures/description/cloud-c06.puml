@@ -1,0 +1,4 @@
+@startuml
+cloud "A cloud with a rather long name in it" as w
+[C] --> w
+@enduml

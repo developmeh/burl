@@ -157,6 +157,8 @@ module PlantUML::Description
                end
       EntityImage.check_separators(group.label, PLACE, group.line_number)
       raw = EntityImage.split_lines(group.label)
+      # An untitled body (12 S50) has no title lines at all.
+      raw = [] of String if group.anonymous
       @table = GroupTitle.table(raw, plain, @m, group.line_number)
       raw = raw.reject { |l| Render::LabelTable.row?(l) } if @table
       @segments = raw.flat_map do |l|
@@ -190,7 +192,7 @@ module PlantUML::Description
       # widest (`SheetBlock1.initMap`, read at a00eddaf). Measured on
       # 1.2026.10 for `\l` only: bigbankplc-details' `dn` draws a 214.256
       # table, wider than its wrapped lines, and both start at 73.872.
-      @block = @segments.max_of { |segs| segments_width(segs) }
+      @block = @segments.max_of? { |segs| segments_width(segs) } || 0.0
       @block = {@block, @table.try(&.width) || 0.0}.max
       if @align != :center && widths.any?(&.>(@block))
         # Whether the block is then the stereotype's width is unmeasured.

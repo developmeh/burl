@@ -1,0 +1,6 @@
+@startuml
+cloud x1
+cloud "Long label" as x2
+[C] --> x1
+x2 --> [C]
+@enduml

@@ -1,0 +1,9 @@
+@startuml
+cloud Big {
+  [A]
+  [B]
+  [C]
+  [A] --> [B]
+  [B] --> [C]
+}
+@enduml

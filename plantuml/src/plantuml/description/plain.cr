@@ -258,6 +258,7 @@ module PlantUML::Description
       when "file"      then [{x, y, x + img.width, y + img.height}]
       when "folder"    then [{x, y, x + img.width, y + img.height}]
       when "database"  then shape_extent("database", x, y, img.width, img.height)
+      when "cloud"     then [Cloud.extent(x, y, img.width, img.height)]
       else                  shape_extent("rectangle", x, y, img.width, img.height)
       end
     end

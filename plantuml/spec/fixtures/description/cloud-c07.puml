@@ -1,0 +1,8 @@
+@startuml
+node Foo1 {
+ cloud Foo2
+}
+cloud Foo3 {
+  frame Foo4
+}
+@enduml

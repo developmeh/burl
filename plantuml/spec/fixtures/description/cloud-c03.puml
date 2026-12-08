@@ -1,0 +1,6 @@
+@startuml
+cloud {
+  [Example 1]
+}
+[Out] --> [Example 1]
+@enduml
