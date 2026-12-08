@@ -145,8 +145,10 @@ module Burl
 
     # Replays every entry this build may apply, on the home file a burl
     # opened to write (ADR-0070 section 4, plan 2320 WLOG-4). Called at
-    # exactly three places: burl-ui's open at start, its notebook switch,
-    # and burl-mcp's start (coordinator, 2026-12-07). Never by an opener,
+    # exactly five places: burl-ui's open at start, its notebook switch,
+    # and its pickup of another process's commit (`App#detect_external_
+    # change!`, WLOG-9); burl-mcp's start, and its first tool call after
+    # another process's commit (`Tools#call`, WLOG-9). Never by an opener,
     # since copies, forks, sync pulls and imports open files too, and
     # never on a read-only open. Returns how many entries it applied.
     #
@@ -154,7 +156,12 @@ module Burl
     # damaged, replaced, or a newer burl's) is left as it is. Entries go
     # in `at` order, then `seq`: `write_log` is the only log this build
     # knows. Each is its own window (`Notes#replay_kept!`), so a crash
-    # between two leaves the rest for the next open.
+    # between two leaves the rest for the next open, and a second burl
+    # replaying the same entries finds each one gone and skips it.
+    #
+    # **An empty log costs one query** (coordinator, 2026-12-08, WLOG-9),
+    # since burl-mcp asks after every outside commit: whether `write_log`
+    # has a row, by its rowid key. A file with no log table answers no.
     def self.replay!(session : DB::Database) : Int32
       begin
         WriteTransaction.refuse_unwritable!(session)
@@ -162,14 +169,22 @@ module Burl
         return 0
       end
       return 0 if SchemaKnowledge.refused_while_open?(session)
-      present = session.scalar("SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?", TABLE).as(Int64)
-      return 0 if present.zero?
+      return 0 unless any?(session)
       entries = session.query_all(<<-SQL, as: {Int64, String, String, String, String?, String, String?})
         SELECT seq, at, note, kind, base, change, by FROM write_log ORDER BY at, seq
         SQL
       return 0 if entries.empty?
       notes = Notes.new(session)
       entries.count { |row| notes.replay_kept!(Entry.new(*row)) }
+    end
+
+    # Does `write_log` hold a row? One query. A file without the table (a
+    # copy of an older file before its migration) answers false.
+    def self.any?(session : DB::Database) : Bool
+      session.query_one("SELECT EXISTS (SELECT 1 FROM write_log)", as: Bool)
+    rescue ex : SQLite3::Exception
+      raise ex unless ex.message.try(&.includes?("no such table"))
+      false
     end
 
     # Empties every log in the copy at `path`: a copy carries no entries

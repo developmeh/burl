@@ -294,6 +294,27 @@ module Burl
         # handed a different connection would answer with rows about a
         # different notebook's chrome.
         @bindings = Bindings.new(@db.db)
+        # The `data_version` the last write-log replay saw (WLOG-9): another
+        # process's commit moves it, and the next call replays first.
+        @replayed_at_version = @db.data_version
+      end
+
+      # An older burl may have kept changes in the write log since this
+      # server last looked (ADR-0070 section 4, plan 2320 WLOG-9). Only
+      # another connection's commit moves `data_version`, and this one's
+      # own replay does not, so it is asked once per outside commit, and an
+      # empty log costs `WriteLog.any?`'s one query. A second server
+      # replaying the same entries finds each one gone and skips it.
+      private def replay_outside_entries! : Nil
+        version = @db.data_version
+        return if version == @replayed_at_version
+        @replayed_at_version = version
+        WriteLog.replay!(@db.db)
+      rescue SQLite3::Exception
+        # A notebook replaced on disk or moved away refuses even the
+        # version read. No replay then: the tool meets the same refusal
+        # and answers it with the advice that names what it did, which
+        # reads this call's commit count, taken after this.
       end
 
       # Tools that change the database, and therefore the ones after which
@@ -658,6 +679,10 @@ module Burl
         # the tools vanished from `tools/list` and answered `tools/call`
         # perfectly.
         raise UnknownTool.new("Unknown tool: #{name}") unless definitions.any? { |d| d.name == name }
+        # WLOG-9: before the tool reads, so it reads what an older burl
+        # kept and this one has now applied. Before the count below, so a
+        # replay's commits are not this call's.
+        replay_outside_entries!
         # Read back in the `ReplacedRefused` rescue below: whether this
         # call committed anything before it was refused.
         commits_before = @db.commits

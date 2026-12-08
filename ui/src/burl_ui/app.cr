@@ -3897,6 +3897,12 @@ module Burl
         # Another writer moved the file: the "+ copy" rows may be about
         # bytes that changed under them (plan 418 slice 1b, finding A).
         invalidate_svg_reoffers!
+        # An older burl may have kept changes in the write log meanwhile
+        # (ADR-0070 section 4, plan 2320 WLOG-9): applied before the change
+        # is adopted, so the reload below shows them within a frame or two.
+        # A file this build may not write is left alone, and an empty log
+        # costs one query.
+        Burl::WriteLog.replay!(@db.db)
         adopt_external_change!(version)
       rescue ex : SQLite3::Exception
         # Adopting flushed first, and the flush was refused for want of a
