@@ -487,6 +487,41 @@ describe "ADR-0055: a drain carries attachments" do
         attachment?(home, "Alpha", "huge.mov").not_nil!.origin.should eq("paul-mac")
       end
     end
+
+    # Paul's answer 6: the sender's name first, then the pull's host name,
+    # then the file name. Plan 280 backlog, ruled 2026-12-08 by
+    # burl-coordinator: the name is read through `Senders`, by the copy's
+    # token, so a CLI merge, which passes no host name, gets it too (2b:
+    # the name when the sender has one, else the file name, and no flag).
+    it "names the sender a person has named, over the machine the caller gives" do
+      fork_with_alpha do |home, copy_path|
+        token = home.db.scalar("SELECT copy_id FROM published_copies").as(String)
+        home.db.using_connection do |conn|
+          Burl::Senders.record!(conn, token)
+          Burl::Senders.name!(conn, token, "Paul's phone")
+        end
+        with_copy(copy_path) do |copy|
+          Burl::Attachments.new(copy.db).add_shortcut(note_of(copy, "Alpha").id, "/Users/paul/huge.mov")
+        end
+        Burl::Import.apply!(home, copy_path, origin: "paul-mac")
+        attachment?(home, "Alpha", "huge.mov").not_nil!.origin.should eq("Paul's phone")
+      end
+    end
+
+    it "names the sender over the file name when the caller gives no machine" do
+      fork_with_alpha do |home, copy_path|
+        token = home.db.scalar("SELECT copy_id FROM published_copies").as(String)
+        home.db.using_connection do |conn|
+          Burl::Senders.record!(conn, token)
+          Burl::Senders.name!(conn, token, "Paul's phone")
+        end
+        with_copy(copy_path) do |copy|
+          Burl::Attachments.new(copy.db).add_shortcut(note_of(copy, "Alpha").id, "/Users/paul/huge.mov")
+        end
+        home.import_from!(copy_path)
+        home.db.scalar("SELECT origin FROM shortcuts").should eq("Paul's phone")
+      end
+    end
   end
 
   describe "ruling 4: a light copy's absent attachment never overwrites bytes" do

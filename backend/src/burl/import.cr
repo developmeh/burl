@@ -1106,7 +1106,7 @@ module Burl
           rewritten = pass.rewritten_notes
           before_notes = note_snapshot(conn)
           before_blocks = block_snapshot(conn, rewritten)
-          pass.attachment_origin = origin
+          pass.attachment_origin = shortcut_origin(conn, source, origin)
           pass.byte_source = prepared.byte_source
           settled = mark_skips(conn, store, pass, source, import_id, home_live)
           titles_before = rename_before(conn, pass)
@@ -1509,7 +1509,7 @@ module Burl
         before_notes = note_snapshot(conn)
         before_blocks = block_snapshot(conn, rewritten)
 
-        pass.attachment_origin = File.basename(source_path, ".burl")
+        pass.attachment_origin = shortcut_origin(conn, source, File.basename(source_path, ".burl"))
         pass.byte_source = prepared.byte_source
         mark_skips(conn, store, pass, source, import_id, home_live)
         titles_before = rename_before(conn, pass)
@@ -2087,6 +2087,16 @@ module Burl
         return change
       end
       fields.empty? ? nil : change.copy_with(fields: fields)
+    end
+
+    # Where a carried shortcut says it came from (Paul's answer 6): the
+    # name a person gave this copy's sender, then `fallback` -- the pull's
+    # host name, or the file's name. Read through `Senders` by the copy's
+    # token, never the table, so the caller does not matter: a CLI merge,
+    # which passes no host name, gets the sender's name too (plan 280,
+    # ruled 2026-12-08 by burl-coordinator).
+    private def self.shortcut_origin(conn : DB::Connection, source : Source, fallback : String) : String
+      source.copy_id.try { |token| Senders.alias_of(conn, token) } || fallback
     end
 
     # What a drain's rebind reads before the drain applies anything: the
