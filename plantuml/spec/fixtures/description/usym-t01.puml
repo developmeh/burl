@@ -1,0 +1,5 @@
+@startuml
+stack A
+stack "Long label here" as b
+A --> b
+@enduml

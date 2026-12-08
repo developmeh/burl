@@ -1,0 +1,7 @@
+@startuml
+component C
+artifact A
+artifact "Long label here" as b
+A --> b
+C --> A
+@enduml

@@ -1,0 +1,7 @@
+@startuml
+rectangle "A box" as a
+rectangle b
+artifact x
+a --> b
+b --> x
+@enduml

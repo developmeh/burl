@@ -1,0 +1,7 @@
+@startuml
+queue X {
+  component C
+}
+component D
+D --> C
+@enduml

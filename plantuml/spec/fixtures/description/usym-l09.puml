@@ -1,0 +1,7 @@
+@startuml
+component C
+queue A
+queue "Long label here" as b
+A --> b
+C --> A
+@enduml

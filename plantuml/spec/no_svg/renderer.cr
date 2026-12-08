@@ -47,6 +47,7 @@ require "../../src/plantuml/render/skin"
 require "../../src/plantuml/render/skin_position"
 require "../../src/plantuml/render/paints"
 require "../../src/plantuml/render/interface_circle"
+require "../../src/plantuml/render/usymbol"
 require "../../src/plantuml/pdf"
 require "../../src/plantuml/png"
 

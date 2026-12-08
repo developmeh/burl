@@ -1,0 +1,7 @@
+@startuml
+component C
+rectangle A
+rectangle "Long label here" as b
+A --> b
+C --> A
+@enduml

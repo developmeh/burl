@@ -1,0 +1,7 @@
+@startuml
+stack X {
+  component C
+}
+component D
+D --> C
+@enduml

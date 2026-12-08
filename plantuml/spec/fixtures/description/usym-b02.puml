@@ -1,0 +1,7 @@
+@startuml
+artifact X {
+  component C
+}
+component D
+D --> C
+@enduml

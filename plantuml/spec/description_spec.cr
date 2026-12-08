@@ -354,7 +354,7 @@ describe "the hand-over from the sequence parser (12 G1)" do
   end
 
   it "keeps the sequence refusal for a source it does not take" do
-    DescriptionSpec.refusal("@startuml\nstack x\n@enduml\n").should eq("not sequence-diagram syntax: stack (not a line of the sequence grammar)")
+    DescriptionSpec.refusal("@startuml\narchimate x\n@enduml\n").should eq("not sequence-diagram syntax: archimate (not a line of the sequence grammar)")
   end
 
   # A `component` line is taken since plan 2290 P1a (12 G6), and one

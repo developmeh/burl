@@ -134,7 +134,8 @@ module PlantUML::Description
         next port_node(e, ids[e.alias], ids[e.group.not_nil!], m) if e.port?
         shield = e.shape == "interface" ? interface_shield(g, e, m) : nil
         # A use case is an ellipse to dot (12 S52).
-        shape = e.shape == "usecase" ? Dot::Shape::Ellipse : Dot::Shape::Rect
+        # A hexagon is dot's hexagon (12 S55).
+        shape = e.shape == "usecase" ? Dot::Shape::Ellipse : Description.leaf_dot_shape(e.shape)
         Dot::Node.new(ids[e.alias], images[i].width, images[i].height, e.group.try { |a| ids[a] }, shape, shield: shield)
       end
       clusters = g.groups.map_with_index do |grp, k|
@@ -324,7 +325,11 @@ module PlantUML::Description
       pl.nodes.each_with_index do |n, i|
         x, y = flip.call(placed.nodes[n.id])
         img = pl.images[i]
-        # A plain diagram's element (12 S32, S37, S39): `plain_extent`.
+        # A plain diagram's element (12 S32, S37, S39): `plain_extent`; a
+        # leaf-keyword symbol's (12 S55) by its own.
+        if img.entity.plain? && LEAF_KINDS.includes?(img.entity.shape)
+          next boxes.concat(leaf_extent(img, x, y, m, placed.polygons[n.id]?.try(&.map { |p| flip.call(p) })))
+        end
         next boxes.concat(plain_extent(img, x, y, m)) if img.entity.plain?
         # An octagon is a path, and its extent its points, as a queue's is
         # (e-8: its top at 6 where a rectangle's is at 7).
@@ -477,6 +482,9 @@ module PlantUML::Description
         next Actor.draw(items, image, x, y, COMPONENT_PAINT, e.line_number) if e.shape == "actor" && e.plain?
         next usecase(items, image, x, y) if e.shape == "usecase"
         next shape_leaf(items, image, x, y) if e.plain? && SHAPE_LEAVES.includes?(e.shape)
+        if e.plain? && LEAF_KINDS.includes?(e.shape)
+          next leaf(items, image, x, y, placed.polygons[pl.nodes[i].id]?.try(&.map { |p| move.call(flip.call(p)) }))
+        end
         next interface(items, image, x, y, pl.style) if e.shape == "interface"
         p = pl.style.paint(e.stereotypes, e.shape)
         fill = p.fill

@@ -113,7 +113,10 @@ module PlantUML::Description
     # The margins this image's text block takes: its shape's, or 10 all
     # round for a component under `componentStyle rectangle` (12 S36).
     def margins : {Float64, Float64, Float64, Float64}
-      @rect ? {10.0, 10.0, 10.0, 10.0} : MARGINS[@entity.shape]
+      return {10.0, 10.0, 10.0, 10.0} if @rect
+      # A leaf-keyword symbol's are its own (12 S55), C4's rectangle and queue
+      # MARGINS', and any other kind must be there.
+      @entity.plain? && LEAF_KINDS.includes?(@entity.shape) ? Render::USymbol.margins(@entity.shape, @block) : MARGINS[@entity.shape]
     end
 
     # Whether a component is drawn as its box alone (12 S36).
@@ -137,11 +140,11 @@ module PlantUML::Description
       if @entity.shape == "person"
         @head = HEAD * Math.sqrt(@width * @height)
         @height += @head
-      elsif actor?
+      elsif figure?
         # The stereotype, the figure and the label, stacked, as wide as the
         # widest (`USymbolSimpleAbstract`, read at 149874a; 12 S21).
-        @width = {@block, Actor.width(@stick)}.max
-        @height = @lines.sum { |l| line_height(l) } + Actor.height(@stick)
+        @width = {@block, figure_width}.max
+        @height = @lines.sum { |l| line_height(l) } + figure_height
       elsif usecase?
         @width, @height, dx, dy = Usecase.fit(@lines.map { |l| {l.width, line_height(l), ascent(l)} })
         @label_at = {dx, dy}
@@ -430,7 +433,7 @@ module PlantUML::Description
     # centred on its box, the stereotype above the figure and the label
     # below it (12 S21).
     def line_runs(x : Float64, y : Float64) : Array({Line, Array(Render::TextRun)})
-      if actor?
+      if figure?
         cx = x + @width / 2
         baseline, below = y, 0.0
         # A plain actor's label lines are left-aligned in their block, which
@@ -441,7 +444,7 @@ module PlantUML::Description
           baseline += below + ascent(l)
           below = descent(l)
           # The label's first line starts below the figure.
-          baseline += Actor.height(@stick) if !l.stereotype && (k == 0 || @lines[k - 1].stereotype)
+          baseline += figure_height if !l.stereotype && (k == 0 || @lines[k - 1].stereotype)
           lx = @entity.plain? && !l.stereotype ? cx - label / 2 : cx - l.width / 2
           {l, Render::Creole.runs(l.pieces, lx, baseline, below, @m)}
         end
@@ -555,6 +558,20 @@ module PlantUML::Description
 
     def actor? : Bool
       @entity.shape == "actor"
+    end
+
+    # Drawn as a figure over its label (`USymbolSimpleAbstract`): an actor (12
+    # S21, S51), or a `boundary`, `control` or `entity` (12 S56).
+    def figure? : Bool
+      actor? || Render::USymbol::FIGURES.includes?(@entity.shape)
+    end
+
+    def figure_width : Float64
+      actor? ? Actor.width(@stick) : Render::USymbol::Figure.width(@entity.shape)
+    end
+
+    def figure_height : Float64
+      actor? ? Actor.height(@stick) : Render::USymbol::Figure.height(@entity.shape)
     end
 
     def usecase? : Bool

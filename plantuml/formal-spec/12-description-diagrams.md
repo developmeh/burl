@@ -227,6 +227,33 @@ SEQUENCE (u10), and `actor A` before `A -> (B)` is DESCRIPTION at `(B)`
 (u03). A business or decorated `:L:`, `(L)` or `usecase` line (S52's
 refusals) hands over too, to be refused by name; one beginning `actor`
 does not, since `actor B #red` is a sequence participant.
+
+```
+G11 leaf          = kind , ws+ , ( name | '"' , label , '"' , ws+ , "as" , ws+ , alias ) ;
+    body          = bodykind , ws+ , ( name | '"' , label , '"' ) , ws* , "{" ;
+    kind          = bodykind | "agent" | "label" | "collections" | "boundary" | "control" | "entity" | "circle" ;
+    bodykind      = "rectangle" | "artifact" | "stack" | "hexagon" | "process" | "action" | "queue" ;
+```
+Plan 2290 USYM (burl-smalls, 2026-12-08, measured on 1.2026.10 on 49
+probes and the census's deployment-diagram-21). The leaf-keyword
+symbols, drawn by `Render::USymbol`, which the class path's shaped
+packages share: a leaf is S55's or S56's, a body S57's. `circle` is an
+interface (G9) to the jar, drawn and laid out as one. A bare
+`rectangle X` and `rectangle "L" as x` are plain; a `rectangle` or a
+`queue` with a stereotype stays C4's (G2, G5), so the C4 corpus holds.
+
+`queue`, `collections`, `boundary`, `control` and `entity` are sequence
+participants: a source of them and links alone is a SEQUENCE diagram to
+the jar and here (s-seqkw, drawn with lifelines). Only beside a line no
+sequence diagram reads are they leaves. So the hand-off (G1) takes a
+first catch-all that is a leaf line of the other nine kinds, or any
+body's opening line (the sequence parse refuses `queue X {` as no
+declaration, not at its catch-all, and that counts as for S49's bodies).
+
+Refused by name: a leaf named by a quoted label alone, one with a
+stereotype or a color, a name of more than one line, and a body of
+`agent`, `label`, `collections`, `boundary`, `control`, `entity` or
+`circle`, which the jar draws as its error page.
 ## Semantics
 
 **S1. Entities and links.** Each element is an entity, in source order.
@@ -1457,6 +1484,59 @@ Refused by name, unmeasured, for U1b: the business forms (`actor/`,
 use case, and `skinparam actorStyle`, either form, which a plain
 diagram refuses as it refuses any skinparam it has not measured (`awesome`
 stays C4's, S21).
+
+**S55. The leaf-keyword boxes** (plan 2290 USYM, measured 2026-12-08 on
+1.2026.10, read against `USymbolRectangle`, `USymbolArtifact`,
+`USymbolStack`, `USymbolHexagon`, `USymbolProcess`, `USymbolAction`,
+`USymbolQueue`, `USymbolCollections` and `USymbolLabel` at a00eddaf).
+Each is a rect to dot of its text block and these margins (left, right,
+top, bottom), filled #F1F1F1 and stroked #181818 at 0.5, its text as a
+plain component's:
+- **`rectangle` and `agent`**: 10 all round, a box with corners of 2.5.
+- **`label`**: 10 all round, its text alone.
+- **`collections`**: 8, 12, 8, 12: two boxes 4 short each way, the back
+  one 4 right and down, its text centered in the front one.
+- **`queue`**: 5, 15, 5, 5, C4's drum (S17).
+- **`artifact`**: 10, 20, 13, 10: a box and a tab 12 by 14, 17 in from
+  its right and 5 down, its corner folded 6.
+- **`stack`**: 25, 25, 10, 10: a fill 15 in each side with no line, and
+  an open-topped path over it, a 15 wing each side and corners of 2.5.
+- **`process`**: 20, 20, 10, 10: a polygon with a point 10 out at the
+  right's middle and one 10 in at the left's.
+- **`action`**: 10, 20, 10, 10: the same, with a straight left side.
+- **`hexagon`**: dot's `hexagon`, twice its text's width and 10 taller
+  than its text, its outline dot's own polygon, read back.
+
+Their extent (`LimitFinder`): a box's from 1 above and left of its
+corner to 1 short of its far one, an artifact's 6 further right; a
+queue's its box, a stack's 1 higher, its fill being a box; a process's,
+an action's and a hexagon's their box and 10 more each side. A label's
+text counts, as a link label's does.
+
+**S56. The figures, and `circle`** (plan 2290 USYM, measured
+2026-12-08 on 1.2026.10, `USymbolBoundary`, `USymbolControl`,
+`USymbolEntityDomain` at a00eddaf). `boundary`, `control` and `entity`
+are drawn as S51's actor is, a figure centered over its label's lines,
+as wide as the wider: the figure 32 tall and 49 wide for a boundary, 32
+for the others. A boundary is a bar 4 in, from 4 to 28 down, a line from
+its middle 17 out, and a circle of radius 12 at 29 from the bar; a
+control a circle of radius 12 at the middle under an arrowhead
+(`-4,4 2,-1 0,4 2,9`, filled and stroked #181818 at 1); an entity the
+circle over a line 24 long, 30 down. Circles are filled #F1F1F1 and
+stroked #181818 at 0.5. The extent is the circle's, from its corner to 1
+short of its far one, every point of the bar, arrowhead or line, and the
+label's lines. `circle` is G9's interface.
+
+**S57. Bodies** (plan 2290 USYM, measured 2026-12-08 on 1.2026.10). A
+`rectangle`, `artifact`, `stack`, `hexagon`, `process`, `action` or
+`queue` body is a dot cluster titled as S49's are (its table the
+title's size), drawn on the cluster's box, unfilled and stroked #181818
+at 1, with its bold name centered 2 below its top (a stack's 11 lower).
+The outlines are S55's, but a hexagon's is a path in from each corner an
+eighth of the box's width, not dot's. The extent is as a leaf's: a
+rectangle's and an artifact's from 1 above and left, a stack's,
+hexagon's and queue's their box (a stack's 1 higher), a process's and an
+action's 10 past each side.
 
 ## Oracle transcripts
 

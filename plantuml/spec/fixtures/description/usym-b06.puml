@@ -1,0 +1,7 @@
+@startuml
+action X {
+  component C
+}
+component D
+D --> C
+@enduml
