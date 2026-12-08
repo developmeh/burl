@@ -85,13 +85,51 @@ describe "burl-mcp on a notebook a newer burl upgraded (WLOG-3)" do
     end
   end
 
-  it "still refuses a rename, as a failure with today's text, and keeps nothing" do
-    mkl_newer do |tools, _notes, db, note, _todo|
-      result = mkl_call(tools, "burl_note_rename", %({"id":#{note.id},"title":"Beta"}))
+  # A remark, which the write log never keeps: a rename is kept since
+  # WLOG-6b (the example below).
+  it "still refuses a remark, as a failure with today's text, and keeps nothing" do
+    mkl_newer do |tools, notes, db, note, _todo|
+      line = notes.blocks.of(note.id).first.stable_id
+      result = mkl_call(tools, "burl_annotation_add", %({"id":#{note.id},"line_stable_id":#{line.to_json},"text":"a remark"}))
       result["isError"].as_bool.should be_true
       mkl_text(result).should contain("this build does not recognize")
       mkl_text(result).should_not contain("kept")
       mkl_entries(db).should eq(0)
+    end
+  end
+
+  # WLOG-6b: burl_note_rename runs in one window with its undo record, which
+  # a newer file refuses before the rename; the rename is then asked alone,
+  # and kept.
+  it "answers burl_note_rename as kept, with the old title as its base, and changes no title" do
+    mkl_newer do |tools, notes, db, note, _todo|
+      result = mkl_call(tools, "burl_note_rename", %({"id":#{note.id},"title":"Beta"}))
+      mkl_kept!(result, note, 1)
+      notes.find(note.id).not_nil!.title.should eq("Alpha")
+      row = DB.open("sqlite3://#{URI.encode_path(db.path)}") do |raw|
+        raw.query_one("SELECT kind, base, change FROM write_log", as: {String, String?, String})
+      end
+      row.should eq({"rename", "Alpha".to_json, "Beta".to_json})
+    end
+  end
+
+  it "replays a rename burl-mcp kept, once this build may write again" do
+    mkl_newer do |tools, _notes, db, note, _todo|
+      mkl_call(tools, "burl_note_rename", %({"id":#{note.id},"title":"Beta"}))
+      path = db.path
+      db.close
+      DB.open("sqlite3://#{URI.encode_path(path)}") { |raw| raw.exec "DROP TABLE from_a_newer_burl" }
+      reopened = Burl::Database.open(path)
+      begin
+        Burl::WriteLog.replay!(reopened.db).should eq(1)
+        Burl::Notes.new(reopened.db).find(note.id).not_nil!.title.should eq("Beta")
+        via = DB.open("sqlite3://#{URI.encode_path(path)}") do |raw|
+          raw.query_one("SELECT via FROM note_log WHERE kind = 'rename' ORDER BY seq DESC LIMIT 1", as: String?)
+        end
+        via.should eq("log")
+      ensure
+        reopened.close
+      end
     end
   end
 end
