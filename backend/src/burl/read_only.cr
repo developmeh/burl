@@ -78,6 +78,13 @@ module Burl
       # replay of a tree that existed, under a `'history'` root that makes
       # it revertible in turn, never a person editing a note.
       Checkout
+      # `Notes#replay_kept!`: a change an older burl kept in the write log
+      # while this note was live, applied to it after it went to Deleted
+      # or the Archive (ADR-0070 section 4, plan 2320 WLOG-7). A save or
+      # rename to a note in Deleted lands there; a save to an archived
+      # note adds the lines it added, and its changed lines wait as
+      # "sent" conflicts rather than going in (coordinator, 2026-12-08).
+      Replay
     end
 
     # How a live note would have arrived inside the Archive, for the

@@ -257,8 +257,8 @@ describe Burl::ReadOnly do
   # without asking, so each is shown still landing -- and the list is
   # asserted whole, so a bypass added without an example here fails.
   describe "the named bypasses" do
-    it "names exactly the five this file has an example for" do
-      Burl::ReadOnly::Bypass.values.map(&.to_s).sort!.should eq(%w(Checkout ConflictResolver Drain Restore Transition))
+    it "names exactly the six this file has an example for" do
+      Burl::ReadOnly::Bypass.values.map(&.to_s).sort!.should eq(%w(Checkout ConflictResolver Drain Replay Restore Transition))
     end
 
     it "Restore: an undo of a delete puts the archived note back inside the Archive" do
@@ -331,6 +331,26 @@ describe Burl::ReadOnly do
         Burl::Checkout.revert!(db, target)
         back = notes.find(alpha.id).not_nil!
         back.body.should eq("one")
+        back.archived?.should be_true
+      end
+    end
+
+    # WLOG-7: a change an older burl kept in the write log while the note
+    # was live lands after the note went to the Archive. Here a kept
+    # save's added line; its changed lines wait as conflicts instead
+    # (write_log_gone_spec.cr).
+    it "Replay: a kept save's added line goes into an archived note" do
+      with_test_db do |db|
+        notes, stale, _ = archived_fixture(db)
+        lines = Burl::Blocks.new(db.db).of(stale.id).map { |b| {b.stable_id.as(String?), b.text} }
+        current = Burl::Blocks.new(db.db).of(stale.id)
+        expect_raises(Burl::ReadOnly::Refused) do
+          notes.merge_body_lines(stale.id, lines + [{nil.as(String?), "added"}], current, Burl::Blocks::Side::Theirs)
+        end
+        Burl::Notes.new(db.db, bypass: Burl::ReadOnly::Bypass::Replay)
+          .merge_body_lines(stale.id, lines + [{nil.as(String?), "added"}], current, Burl::Blocks::Side::Theirs)
+        back = notes.find(stale.id).not_nil!
+        back.body.lines.last.should eq("added")
         back.archived?.should be_true
       end
     end

@@ -50,8 +50,9 @@ module Burl
     end
 
     # The kinds this build appends and replays (ADR-0070 section 2): a
-    # `save` (WLOG-2), a `create` and a `rename` (WLOG-6).
-    KINDS = %w[save create rename]
+    # `save` (WLOG-2), a `create` and a `rename` (WLOG-6), a `move`, a
+    # `delete` and a `restore` (WLOG-7).
+    KINDS = %w[save create rename move delete restore]
 
     # Appends a `save` entry for note `id` in place of the write `refused`
     # stood for, and raises `KeptInLog` once it commits (`.keep!`).
@@ -67,21 +68,41 @@ module Burl
     # unchanged when the log cannot take it: a session that is a
     # connection (an outer window owns the refusal), a log whose shape is
     # not the frozen one, or a note that is not there.
+    #
+    # `from_parent` (a parent's row id, nil for the top of the tree) and
+    # `from_sort_key` are a `move`'s and a `delete`'s old place, in the
+    # columns `note_log` keeps them in (ADR-0070 section 1).
     def self.keep!(session : Merkle::Session, kind : String, note : Int64 | String,
-                   base : String?, change : String, refused : Exception) : NoReturn
+                   base : String?, change : String, refused : Exception,
+                   from_parent : Int64? = nil, from_sort_key : String? = nil) : NoReturn
       raise ArgumentError.new("#{kind.inspect} is not a write_log kind") unless KINDS.includes?(kind)
       raise refused unless session.is_a?(DB::Database)
       seq, stable_id = WriteTransaction.open(session, log_only: true) do |conn|
         raise refused unless SchemaKnowledge.log_frozen?(conn)
         stable = note.is_a?(String) ? note : conn.query_one?("SELECT stable_id FROM notes WHERE id = ?", note, as: String)
         raise refused unless stable
-        conn.exec <<-SQL, stable, kind, base, change, NoteLog.by, VERSION
-          INSERT INTO write_log (at, note, kind, base, change, by, writer)
-          VALUES (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?, ?, ?, ?, ?, ?)
+        parent = from_parent.try { |pid| conn.query_one?("SELECT stable_id FROM notes WHERE id = ?", pid, as: String) }
+        conn.exec <<-SQL, stable, kind, base, change, parent, from_sort_key, NoteLog.by, VERSION
+          INSERT INTO write_log (at, note, kind, base, change, from_parent, from_sort_key, by, writer)
+          VALUES (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?, ?, ?, ?, ?, ?, ?, ?)
           SQL
         {conn.scalar("SELECT last_insert_rowid()").as(Int64), stable}
       end
       raise KeptInLog.new(seq, stable_id, refused)
+    end
+
+    # A `move`'s and a `restore`'s change (ADR-0070 section 1, shapes named
+    # on 2026-12-08, before any such entry was written): where the note
+    # goes, `parent` as its `stable_id` (nil for the top of the tree).
+    # A `delete`'s change is `{}`: Deleted is where it goes.
+    struct Placed
+      include JSON::Serializable
+
+      getter parent : String?
+      getter sort_key : String
+
+      def initialize(@parent, @sort_key)
+      end
     end
 
     # A `create` entry's change (ADR-0070 section 1, with `icon` and

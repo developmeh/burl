@@ -57,14 +57,22 @@ module Burl
         span.attributes["burl.note.old_parent_id"] = note.parent_id.to_s
         raise Error.new("the Deleted section cannot be deleted into itself") if section?(note)
         raise Error.new(%("#{note.title}" is already in Deleted)) if deleted?(notes, id)
-        section = notes.deleted_section!
-        notes.merkle.retain!("delete #{note.stable_id}")
         flagged = [] of Int64
-        notes.atomically do
-          notes.delete_into!(id, section.id, notes.next_sort_key(section.id))
-          flagged = notes.mark_deleted!(id)
-          # ADR-0067: where it was, and its deleted twin, with the delete.
-          notes.log!(id, "delete", note.parent_id, note.sort_key)
+        begin
+          section = notes.deleted_section!
+          notes.merkle.retain!("delete #{note.stable_id}")
+          notes.atomically do
+            notes.delete_into!(id, section.id, notes.next_sort_key(section.id))
+            flagged = notes.mark_deleted!(id)
+            # ADR-0067: where it was, and its deleted twin, with the delete.
+            notes.log!(id, "delete", note.parent_id, note.sort_key)
+          end
+        rescue ex : NewerFileRefused | UnknownSchemaRefused
+          # A newer file: kept in the write log, with the place it left
+          # (WLOG-7). Around the window, which is refused before anything
+          # inside it runs.
+          raise ex if ex.is_a?(KeptInLog)
+          WriteLog.keep!(notes.session, "delete", id, nil, "{}", ex, note.parent_id, note.sort_key)
         end
         Trashed.new(id, note.parent_id, note.sort_key, flagged)
       end
@@ -80,6 +88,18 @@ module Burl
         place!(notes, trashed.id, note.archived?, trashed.parent_id, trashed.sort_key)
         notes.log!(trashed.id, "restore")
       end
+    rescue ex : NewerFileRefused | UnknownSchemaRefused
+      # A newer file: kept as a `restore` to the place it left (WLOG-7).
+      raise ex if ex.is_a?(KeptInLog)
+      keep_restore!(notes, trashed.id, trashed.parent_id, trashed.sort_key, ex)
+    end
+
+    # Keeps a refused restore of note `id` to `parent_id` and `sort_key`
+    # in the write log, and raises `KeptInLog` (WLOG-7).
+    private def self.keep_restore!(notes : Notes, id : Int64, parent_id : Int64?, sort_key : String,
+                                   refused : Exception) : NoReturn
+      parent = parent_id.try { |pid| notes.session.query_one?("SELECT stable_id FROM notes WHERE id = ?", pid, as: String) }
+      WriteLog.keep!(notes.session, "restore", id, nil, WriteLog::Placed.new(parent, sort_key).to_json, refused)
     end
 
     # Where `.restore!` put a note: its parent, or nil for the top of the
@@ -99,10 +119,17 @@ module Burl
       raise Error.new(%("#{note.title}" is not at the top of Deleted)) unless section_id && note.parent_id == section_id
       parent_id, sort_key = restore_place(notes, note.stable_id)
       into_archive = parent_id ? in_archive?(notes, parent_id) : false
-      notes.atomically do
-        notes.clear_deleted!([id] + notes.subtree(id, Int32::MAX).map(&.id))
-        place!(notes, id, into_archive, parent_id, sort_key)
-        notes.log!(id, "restore")
+      begin
+        notes.atomically do
+          notes.clear_deleted!([id] + notes.subtree(id, Int32::MAX).map(&.id))
+          place!(notes, id, into_archive, parent_id, sort_key)
+          notes.log!(id, "restore")
+        end
+      rescue ex : NewerFileRefused | UnknownSchemaRefused
+        # A newer file: kept as a `restore` to the place it would have
+        # gone (WLOG-7). Around the window, as `.trash!`'s is.
+        raise ex if ex.is_a?(KeptInLog)
+        keep_restore!(notes, id, parent_id, sort_key, ex)
       end
       Restored.new(id, parent_id, parent_id.try { |p| notes.find(p).try(&.title) })
     end

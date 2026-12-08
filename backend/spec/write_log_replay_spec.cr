@@ -113,16 +113,8 @@ describe "replaying the write log (WLOG-4)" do
   # An unknown or stale base no longer waits: WLOG-5 replays it as a question,
   # held by write_log_replay_asks_spec.cr.
 
-  it "leaves an entry for a note in Deleted" do
-    wlr_file do |path, note, blocks|
-      wlr_keep(path, note.stable_id, wlr_base(blocks), [{blocks[0].stable_id.as(String?), "ONE"}, {blocks[1].stable_id.as(String?), "two"}])
-      wlr_open(path) do |db, notes|
-        Burl::Deleted.trash!(notes, note.id)
-        Burl::WriteLog.replay!(db.db).should eq(0)
-        wlr_entries(path).should eq(1)
-      end
-    end
-  end
+  # A save to a note in Deleted lands there since WLOG-7:
+  # write_log_gone_spec.cr holds it.
 
   it "replays in the order the entries were kept" do
     wlr_file do |path, note, blocks|
