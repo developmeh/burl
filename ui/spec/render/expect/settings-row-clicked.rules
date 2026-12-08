@@ -1,0 +1,19 @@
+# SETROUTE (a): tracing-panel-open's panel, picked by a click on Tracing... (75, 646) at 1000x700.
+mode Tracing
+tracing_enabled false
+tracing_endpoint none
+tracing_ca_file none
+tracing_state none
+tracing_status Off
+tracing_focus endpoint
+field_text none
+field_caret 0
+region panel.tracing 279 149 442 382
+rows 2
+selected 0
+row 0 title Welcome
+row 1 title Second root note
+region panel.tracing.border 280 150 440 1
+region panel.tracing.border 280 529 440 1
+region panel.tracing.border 280 151 1 378
+region panel.tracing.border 719 151 1 378

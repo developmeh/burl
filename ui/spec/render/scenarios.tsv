@@ -795,6 +795,24 @@ settings-idle-fps	settings,idle-fps-increase
 # covers are `occluded` in the manifest, and rules asserting their own
 # ink would be asserting a dropdown is see-through.
 settings-wrap-dropdown-open	settings,wrap-dropdown-toggle
+# SETROUTE: a scripted click reaches the panel's own press
+# (`#settings_press!`): the rows below the form, the click-away, and the
+# two early returns that leave a press to raygui. A script cannot press
+# a raygui control (it reads raylib's mouse in `#draw`), so (c) and (d)
+# show only that this arm leaves the press alone.
+# (a) Tracing... picked by a click on its row, at 1000x700 as its twin
+# tracing-panel-open is, and pixel-equal to it.
+settings-row-clicked	settings,click:75:646	4	1000x700
+# (b) A press clear of the panel dismisses it.
+settings-click-away	settings,click:600:300
+# (c) A press on the form (the `Save on close` label) is the control's,
+# not a click-away: the panel stays.
+settings-form-press	settings,click:100:120
+# (d) With a dropdown open, a press on a live row (Close) does not fire
+# it: the press is the dropdown's. raygui would also close the list on
+# that press, in `#draw`, which a script cannot reach, so the list is
+# still drawn open here.
+settings-dropdown-press	settings,wrap-dropdown-toggle,click:75:418
 
 # The wrap setting doing its actual job, away from the panel: the body
 # pane wrapping at a fixed 60 columns instead of at whatever the pane
