@@ -1,0 +1,5 @@
+@startuml
+package p #pink {
+}
+class B
+@enduml

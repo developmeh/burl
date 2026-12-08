@@ -1,0 +1,5 @@
+@startuml
+package p {
+}
+note right of p : n
+@enduml

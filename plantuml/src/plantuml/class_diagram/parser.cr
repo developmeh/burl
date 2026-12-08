@@ -579,7 +579,6 @@ module PlantUML::ClassDiagram
       return gap(number, raw, "a link decoration #{d1}") unless d1.empty? || LINK_DECORS.includes?(d1)
       return gap(number, raw, "a link decoration #{d2}") unless d2.empty? || LINK_DECORS2.includes?(d2)
       return gap(number, raw, "a crow's foot { at a link's far end") if d2 == "{"
-      return gap(number, raw, "a link from #{from} to itself") if from == to
       body = body1 + body2
       # Its brackets and inline style (formal-spec 14 S6), read as the
       # description path reads them (`Render::LinkStyle::CLASS`): `bold` 2 wide,
@@ -598,6 +597,8 @@ module PlantUML::ClassDiagram
       end
       glyph, text = glyph(m["label"]?)
       a, b = link_ends(from, to, ends, raw, number) || return
+      # `SvekEdge` turns a loop's glyph by its start angle, which burl does not read.
+      return gap(number, raw, "a label's < or > on a link from a class to itself") if glyph && a == b
       role1, role2 = {ends[2], ends[3]}.map { |r| r.try { |s| unquote(s) } }
       @links << Link.new(a, b, d1, d2, body.size, direction(m["dir"]?), text, number, st.colours.last? || UNSET_LINE, st.width || 1.0, st.dash, st.hidden?, st.text || ClassDiagram::INK, glyph,
         ends[0], ends[1], role1, role2, ends[4], ends[5])
@@ -635,7 +636,8 @@ module PlantUML::ClassDiagram
       end
       a = ga || (entity(from, number) || return).name
       b = gb || (entity(to, number) || return).name
-      return gap(number, raw, "a link from #{from} to itself") if a == b
+      # A link from a class to itself is dot's own loop (14 S39); from a package to itself, unmeasured.
+      return gap(number, raw, "a link from the package #{from} to itself") if a == b && a.starts_with?(PACKAGE_END)
       {a, b}
     end
   end
@@ -657,6 +659,10 @@ module PlantUML::ClassDiagram
     # is a class diagram here only when no message or participant comes before its
     # first class line.
     return false if us.any? { |u| u.detail.try(&.includes?("a signed start is not an autonumber line")) }
+    # A line break to Java's patterns (U+0085, U+2028, U+2029) inside a line fails the
+    # class factory's `.` as it fails the sequence one's: the jar errors (rc 200; pop25013
+    # ws 535-548, which C8e's self-links would otherwise draw).
+    return false if us.any? { |u| u.detail.try(&.includes?("a line break to the reference implementation's patterns")) }
     classy = us.select { |u| u.reason.out_of_scope? && class_line?(u.source.strip) }
     unless classy.empty?
       first = classy.min_of(&.line_number)

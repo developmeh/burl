@@ -7,7 +7,9 @@ module PlantUML::ClassDiagram
   class Label
     SIZE   = 13.0
     MARGIN =  1.0
-    PLACE  = "link's label"
+    # A link from a class to itself gets 6 (`SvekEdge.addVisibilityModifier`; 14 S39).
+    LOOP_MARGIN = 6.0
+    PLACE       = "link's label"
     # The icon's block: 11 square, 1 of margin after it and 2 above (`SvekEdge.
     # addVisibilityModifier`: `withMargin(visibility, 0, 1, 2, 0)`).
     ICON_W = 12.0
@@ -27,6 +29,7 @@ module PlantUML::ClassDiagram
     @noff = {0.0, 0.0}
     # Whether the note is drawn before the text: alone, or left of or above it.
     getter? note_first = true
+    getter margin = MARGIN
 
     def initialize(link : Link, @m : Render::TextMeasure)
       if (n = link.note_on) && link.label.nil?
@@ -37,6 +40,7 @@ module PlantUML::ClassDiagram
         return
       end
       @glyph = link.glyph
+      @margin = LOOP_MARGIN if link.from == link.to
       texts = (link.label || "").split("\\n")
       # `VisibilityModifier.isVisibilityCharacter` on the first line: longer than 2, its
       # second character not its first, which is a mark; it is taken off, and the rest
@@ -52,8 +56,8 @@ module PlantUML::ClassDiagram
         Render::Creole.pieces(l, SIZE, PLACE, link.line_number, plain_chars: true)
       end
       text_w = @lines.max_of? { |ps| line_width(ps) } || 0.0
-      @width = @lw = text_w + glyph_w + 2 * MARGIN
-      @height = @lh = inner_h + 2 * MARGIN
+      @width = @lw = text_w + glyph_w + 2 * @margin
+      @height = @lh = inner_h + 2 * @margin
       link.note_on.try { |nt| beside(Notes.image(nt[0], nt[1], link.line_number, @m), nt[2]) }
     end
 
@@ -98,7 +102,7 @@ module PlantUML::ClassDiagram
     # The icon's 11-square block for the margined block at `x`, `y`: centred on the text,
     # 2 below its margin.
     def icon_at(x : Float64, y : Float64) : {Float64, Float64}
-      {x + @loff[0] + MARGIN, y + @loff[1] + MARGIN + (inner_h - ICON_H) / 2 + 2}
+      {x + @loff[0] + @margin, y + @loff[1] + @margin + (inner_h - ICON_H) / 2 + 2}
     end
 
     def text_h : Float64
@@ -113,13 +117,13 @@ module PlantUML::ClassDiagram
     # the glyph's room.
     def runs(x : Float64, y : Float64) : Array(Render::TextRun)
       x, y = x + @loff[0], y + @loff[1]
-      block = @lw - 2 * MARGIN - glyph_w
-      top = y + MARGIN + (inner_h - text_h) / 2
+      block = @lw - 2 * @margin - glyph_w
+      top = y + @margin + (inner_h - text_h) / 2
       baseline, below = top, 0.0
       @lines.flat_map do |ps|
         baseline += below + Render::Creole.ascent(@m, ps)
         below = Render::Creole.descent(@m, ps)
-        Render::Creole.runs(ps, x + MARGIN + glyph_w + (block - line_width(ps)) / 2, baseline, below, @m)
+        Render::Creole.runs(ps, x + @margin + glyph_w + (block - line_width(ps)) / 2, baseline, below, @m)
       end
     end
 
@@ -132,7 +136,7 @@ module PlantUML::ClassDiagram
       r = (tri // 2).to_f
       # Its centre is (int)(size * 0.8) / 2 in from the block's own left, with no margin (c2-w06).
       cx = x + (tri // 2)
-      cy = y + MARGIN + ({text_h, glyph_w}.max - SIZE) / 2 + SIZE / 2
+      cy = y + @margin + ({text_h, glyph_w}.max - SIZE) / 2 + SIZE / 2
       beta = Math::PI * 4 / 5
       pt = ->(a : Float64) { {cx + r * Math.sin(a), cy + r * Math.cos(a)} }
       [pt.call(angle), pt.call(angle + beta), pt.call(angle - beta), pt.call(angle)]
@@ -154,7 +158,8 @@ module PlantUML::ClassDiagram
       g.skin.style = ClassStyle.new(g)
       boxes = g.entities.map { |e| Box.new(e, m, g.portions(e), g.skin, ->(f : Member) { g.shown?(f) }) }
       g.skin.wrap.try { |w| Draw.unwrapped(g, boxes, w) }
-      doc = g.entities.size < 2 && g.groups.empty? && g.written < 2 ? alone(g, boxes, m) : laid_out(g, boxes, m, dot)
+      # A lone class with a link to itself is laid out by dot, as its loop is (14 S39).
+      doc = g.entities.size < 2 && g.groups.empty? && g.written < 2 && g.links.empty? ? alone(g, boxes, m) : laid_out(g, boxes, m, dot)
       g.skin.style.try(&.finish(doc)) || doc
     end
 
@@ -192,7 +197,7 @@ module PlantUML::ClassDiagram
       # `groupInheritance`: each grouped class and its links' shared tail (14 S36).
       tails = Inherit.tails(g, grouped = Inherit.groups(g, links))
       ids, group_ids = Packages.ids(g, Description::Dot::FIRST_NODE)
-      next_id = Description::Dot::FIRST_NODE + g.entities.size + Description::Dot::CLUSTER_IDS * g.groups.sum { |k| 1 + k.hidden }
+      next_id = Description::Dot::FIRST_NODE + Packages.id_count(g)
       titles = g.groups.to_h { |k| {k.key, Packages::Title.new(k, m, g.skin.package_wrap)} }
       clusters = Packages.clusters(g, group_ids, titles, links)
       labels = links.map { |l| l.label || l.glyph || l.note_on ? Label.new(l, m) : nil }
@@ -204,11 +209,11 @@ module PlantUML::ClassDiagram
       widen(boxes, quals)
       shields = shields(links, roles, quals).merge(circle_shields(g, boxes, m))
       nodes = dot_nodes(g, boxes, links, ids, group_ids, shields, grouped.keys.to_set)
-      edges = link_edges(g, links, ids, labels, cards, roles, next_id, tails)
+      edges = link_edges(g, links, ids, group_ids, labels, cards, roles, next_id, tails)
       edges.concat(grid(g, links, ids, group_ids, next_id + 4 * edges.size))
-      placed = Description::Dot.read(Description::Dot.run(Description::Dot.text(nodes, edges, clusters, left_to_right: g.left_to_right?), dot), nodes, edges, clusters)
-      h = placed.height.to_f
-      flip = ->(p : Point) { {p[0], p[1] + h} }
+      all = Packages.with_empties(g, nodes, titles, group_ids)
+      placed = Description::Dot.read(Description::Dot.run(Description::Dot.text(all, edges, clusters, left_to_right: g.left_to_right?), dot), all, edges, clusters)
+      flip = ->(p : Point) { {p[0], p[1] + placed.height.to_f} }
       corners = Inherit.inset(nodes.map { |n| flip.call(placed.nodes[n.id]) }, g, grouped)
       paths = links.map_with_index { |_, j| Packages.clipped(edges[j], (placed.paths[edges[j].id]? || [] of Point).map { |p| flip.call(p) }, g, group_ids, placed, flip) }
       label_at = links.map_with_index { |_, j| edges[j].label_w ? flip.call(placed.labels[edges[j].id]) : {0.0, 0.0} }
@@ -225,9 +230,9 @@ module PlantUML::ClassDiagram
       links_drawn = links.map_with_index do |l, j|
         LinkDrawn.new(l, paths[j], ends[j], shifts[j], slide[j], labels[j], label_at[j], marks[j], quals[j], skipped.includes?(j))
       end
-      extent = [] of {Float64, Float64, Float64, Float64}
       frames = Packages.frames(g, group_ids, placed, flip)
-      frames.each { |(k, (x, y, w, h))| extent.concat(Packages.extent(k, titles[k.key], x, y, w, h, m)) }
+      empties = Packages.empties(g, group_ids, all, placed, flip)
+      extent = Packages.reach(frames, empties, titles, m)
       corners.each_with_index { |(x, y), i| extent.concat(boxes[i].extent(x, y)) }
       links_drawn.each { |d| extent.concat(link_extent(d, m)) }
       tris = Inherit.triangles(g, grouped, paths, corners, boxes, extent)
@@ -244,8 +249,10 @@ module PlantUML::ClassDiagram
       wr.title.select(&.before?).each { |cd| Render::Draw.chrome(items, cd, paints) }
       wr.legend.try { |ld| legend(items, ld, paints, g) if ld.top? }
       frames.each { |(k, (x, y, w, h))| Packages.draw(items, k, titles[k.key], *move.call({x, y}), w, h) }
-      # The classes in id order, as Svek draws its nodes (14 S20; c6-p-dots).
-      (0...boxes.size).to_a.sort_by! { |i| nodes[i].id }.each do |i|
+      # The classes in id order, as Svek draws its nodes (14 S20; c6-p-dots), and each empty
+      # package among them (S40).
+      ((0...boxes.size).map { |i| {nodes[i].id, i} } + empties.keys.map { |id| {id, -1} }).sort!.each do |(id, i)|
+        next Packages.draw_empty(items, empties[id], titles, move) if i < 0
         # A hidden class is laid out and not drawn (14 S32).
         next if g.hidden.includes?(g.entities[i].name)
         boxes[i].draw(items, *move.call(corners[i]))
@@ -262,10 +269,18 @@ module PlantUML::ClassDiagram
     # Each link's dot edge (14 S16, S22): its ends, a package's by its point, swapped for
     # an inverted link; its color id; its label's size; its minlen; and its tail's and
     # head's tables, a cardinality's or, where there is none, a role's.
-    private def self.link_edges(g : Graph, links : Array(Link), ids : Hash(String, Int32), labels : Array(Label?),
+    private def self.link_edges(g : Graph, links : Array(Link), ids : Hash(String, Int32), group_ids : Hash(String, Int32), labels : Array(Label?),
                                 cards : Array({EndText?, EndText?}), roles : Array({EndText?, EndText?}), next_id : Int32,
                                 tails : Hash(Int32, String) = {} of Int32 => String) : Array(Description::Dot::Edge)
-      end_id = ->(name : String) { name.starts_with?(PACKAGE_END) ? -Packages.group(g, name).uid : ids[name] }
+      # A link to an empty package ends on its node (14 S40).
+      end_id = ->(name : String) do
+        if name.starts_with?(PACKAGE_END)
+          k = Packages.group(g, name)
+          Packages.empty?(g, k) ? group_ids[k.key] : -k.uid
+        else
+          ids[name]
+        end
+      end
       links.map_with_index do |l, j|
         inv, length = arrow(l)
         from, to = inv ? {end_id.call(l.to), end_id.call(l.from)} : {end_id.call(l.from), end_id.call(l.to)}
@@ -308,8 +323,9 @@ module PlantUML::ClassDiagram
       d.label.try { |lb| label_icon(lb, *d.label_at).each { |prim| reach.concat(prim_extent(prim)) } }
       d.label.try(&.note_ink(*d.label_at)).try { |(x0, y0, w, h)| reach << {x0, y0, x0 + w, y0 + h} }
       d.marks.each { |(c, p)| reach.concat(c.extent(*p)) }
-      d.label.try(&.runs(*d.label_at)).try &.each do |t|
-        reach << {t.x, t.y - m.line_height(t.size) + 1.5, t.x + t.width + 1, t.y + 1.5}
+      d.label.try do |lb|
+        # Its text reaches its right margin: 1, or a loop's 6.
+        lb.runs(*d.label_at).each { |t| reach << {t.x, t.y - m.line_height(t.size) + 1.5, t.x + t.width + lb.margin, t.y + 1.5} }
       end
       reach
     end

@@ -1,0 +1,4 @@
+@startuml
+class A
+A "1" --> "2" A : x
+@enduml

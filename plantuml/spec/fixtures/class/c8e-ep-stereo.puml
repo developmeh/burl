@@ -1,0 +1,5 @@
+@startuml
+package p <<Frame>> {
+}
+class B
+@enduml
