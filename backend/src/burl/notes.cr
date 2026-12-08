@@ -1320,6 +1320,42 @@ module Burl
       WriteLog.keep_save!(@db, id, base, change, refused)
     end
 
+    # Replays write-log entry `entry`, a `save`, in ONE window: its change
+    # goes into the note and the entry is deleted, or neither (ADR-0070
+    # section 4, plan 2320 WLOG-4). Answers whether it was applied.
+    #
+    # **The gate until WLOG-5** (coordinator, 2026-12-07): it applies only
+    # when the entry's base is known and is exactly the note's current
+    # lines, read under the window's lock. Then the merge is the write
+    # its writer meant, with nothing to ask. Otherwise it leaves the entry
+    # as it is: a base of `"unknown"`, a base the note has moved past, a
+    # note gone, in Deleted, or one its guard refuses (an archived note).
+    # A second burl that applied it first leaves no row, and this one
+    # skips it.
+    def replay_kept!(entry : WriteLog::Entry) : Bool
+      return false unless entry.kind == "save"
+      base = entry.known_base || return false
+      change = entry.lines
+      applied = false
+      in_write_window do |conn|
+        next unless conn.query_one?("SELECT 1 FROM write_log WHERE seq = ?", entry.seq, as: Int64)
+        id = conn.query_one?("SELECT id FROM notes WHERE stable_id = ?", entry.note, as: Int64) || next
+        next if Deleted.deleted?(self, id)
+        current = @blocks.of(id)
+        next unless current.map { |block| {block.stable_id, block.text} } == base
+        NoteLog.replaying(entry.by, entry.at) do
+          merge_body_lines(id, change, current, Blocks::Side::Theirs)
+        end
+        conn.exec "DELETE FROM write_log WHERE seq = ?", entry.seq
+        applied = true
+      end
+      applied
+    rescue ReadOnly::Refused | JSON::ParseException | TypeCastError
+      # A guarded note, or a change that is not the format's JSON: left in
+      # the log, never a crash at open.
+      false
+    end
+
     # The `{rich_spans, body}` a span re-map needs, or nil when this note
     # has no spans and the whole pass can be skipped.
     #

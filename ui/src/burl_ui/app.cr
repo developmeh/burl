@@ -1920,6 +1920,8 @@ module Burl
           # P1). One held file cannot be held -- older than this build -- and
           # raises `Database::HeldBehind` at once; each caller says so.
           opened = Burl::Database.open_or_hold(path, wait_when_behind: false)
+          # ADR-0070, WLOG-4: as at start, before the first frame on it.
+          Burl::WriteLog.replay!(opened.db)
           # #394: a `Burl::Serve::Host` was constructed against *this*
           # `@db` and its background fiber reads it on every request. `@db`
           # is about to become a different object below, and a request that

@@ -208,6 +208,9 @@ begin
   # ADR-0067: this process's `note_log` rows say an agent made them.
   # `initialize` adds the client's name.
   Burl::NoteLog.by = "mcp"
+  # ADR-0070, WLOG-4: entries an older burl kept in the write log go into
+  # their notes before the first tool call. Each row keeps its own `by`.
+  Burl::WriteLog.replay!(database.db)
   # Plan 285, A1b: notices a replacement while no tool is being called.
   Burl::MCP::ReplacementWatch.new(database).start
   tools = Burl::MCP::Tools.new(Burl::Notes.new(database.db), database, attach_roots: attach_roots)

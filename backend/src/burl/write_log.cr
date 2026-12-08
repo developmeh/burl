@@ -69,5 +69,65 @@ module Burl
       end
       raise KeptInLog.new(seq, note, refused)
     end
+
+    # One row of the log, as replay reads it.
+    record Entry, seq : Int64, at : String, note : String, kind : String,
+      base : String?, change : String, by : String? do
+      # The base's `[stable_id, text]` pairs, or nil when there is none to
+      # trust: `"unknown"`, NULL, or anything that is not that JSON.
+      def known_base : Array({String, String})?
+        text = base || return nil
+        return nil if text == UNKNOWN_BASE
+        Array({String, String}).from_json(text)
+      rescue JSON::ParseException | TypeCastError
+        nil
+      end
+
+      # The change's lines, as `Notes#merge_body_lines` takes them.
+      def lines : Array({String?, String})
+        Array({String?, String}).from_json(change)
+      end
+    end
+
+    # Replays every entry this build may apply, on the home file a burl
+    # opened to write (ADR-0070 section 4, plan 2320 WLOG-4). Called at
+    # exactly three places: burl-ui's open at start, its notebook switch,
+    # and burl-mcp's start (coordinator, 2026-12-07). Never by an opener,
+    # since copies, forks, sync pulls and imports open files too, and
+    # never on a read-only open. Returns how many entries it applied.
+    #
+    # A file this build may not write (held elsewhere, unwritable,
+    # damaged, replaced, or a newer burl's) is left as it is. Entries go
+    # in `at` order, then `seq`: `write_log` is the only log this build
+    # knows. Each is its own window (`Notes#replay_kept!`), so a crash
+    # between two leaves the rest for the next open.
+    def self.replay!(session : DB::Database) : Int32
+      begin
+        WriteTransaction.refuse_unwritable!(session)
+      rescue SQLite3::Exception
+        return 0
+      end
+      return 0 if SchemaKnowledge.refused_while_open?(session)
+      present = session.scalar("SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?", TABLE).as(Int64)
+      return 0 if present.zero?
+      entries = session.query_all(<<-SQL, as: {Int64, String, String, String, String?, String, String?})
+        SELECT seq, at, note, kind, base, change, by FROM write_log ORDER BY at, seq
+        SQL
+      return 0 if entries.empty?
+      notes = Notes.new(session)
+      entries.count { |row| notes.replay_kept!(Entry.new(*row)) }
+    end
+
+    # Empties every log in the copy at `path`: a copy carries no entries
+    # (ADR-0070 section 4). A burl that can write replayed them already,
+    # and one that cannot left them in its own file for the next replay.
+    # A copy that kept them would be replayed twice, once from each file.
+    def self.strip_copy!(path : String) : Nil
+      encoded = URI.encode_path(File.expand_path(path))
+      DB.open("sqlite3://#{encoded}?initial_pool_size=1&max_pool_size=1&max_idle_pool_size=1") do |db|
+        next unless db.scalar("SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = ?", TABLE).as(Int64) > 0
+        db.exec "DELETE FROM write_log"
+      end
+    end
   end
 end

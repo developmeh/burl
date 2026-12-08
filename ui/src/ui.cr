@@ -603,6 +603,9 @@ end
 # no statements at all. Not under `HoldLock`, which seeded the file before
 # taking its lock: a held pool would refuse the seed.
 Burl::UI::ScenarioSeed.apply!(initial_db) unless hold_lock
+# ADR-0070, WLOG-4: entries an older burl kept in the write log go into
+# their notes before the first frame. A held or newer file is left alone.
+Burl::WriteLog.replay!(initial_db.db)
 # Plan 411, ID1-NAMES and ID1-ROOT: every body write burl-ui makes names this
 # machine, and is signed once identity is on, through each `Notes` handle it
 # opens. `person!` sets the writer and identity; it sits inside the first
