@@ -3576,6 +3576,15 @@ module Burl
             fields[field] = theirs_v
           elsif base_obj && base_v == theirs_v
             # mine's edit stands, theirs never moved this field
+          elsif field == "archived" && field_of(mine_obj, "parent") == field_of(theirs_obj, "parent")
+            # The flag follows the note's place (D3, "The place wins"; #562),
+            # and both sides put it in one place, so the two flags differ
+            # only because a folder above it was archived on one side. That
+            # folder's own row carries the archive, so this is not a question:
+            # the note keeps the flag its place gives it here. With no base
+            # (both sides added the note), queuing it left a row that asked
+            # nothing and said the note held theirs (plan 280 archivedpick,
+            # ruled 2026-12-08; `archived_pick_spec`).
           else
             colliding << field
           end
