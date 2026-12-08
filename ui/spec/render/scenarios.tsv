@@ -9441,7 +9441,7 @@ recipe-cond-history	recipe-accept,recipe-schedule	4	1280x800
 # rows' times to the harness's clock (2026-08-23 14:32), so each list is
 # the one a person's changes leave (app_history_script.cr). HISTORY is
 # clicked in the column's header at 1280 wide.
-history-list	history-do:move:Examples:top,history-do:move:Examples:Welcome,history-do:rename:Getting started:Get going,history-do:save:Welcome:Start here.|A second line.,history-by:mcp:claude,history-do:save:Welcome:Start here.|A second line.|A third.|A fourth.,history-by:-,history-stamp:0.10.42/0.10.31/0.10.05/1.17.20/1.17.02,click:1160:11	4	1280x800
+history-list	history-seed:Welcome,history-seed:Getting started,history-do:move:Examples:top,history-do:move:Examples:Welcome,history-do:rename:Getting started:Get going,history-do:save:Welcome:Start here.|A second line.,history-by:mcp:claude,history-do:save:Welcome:Start here.|A second line.|A third.|A fourth.,history-by:-,history-stamp:0.10.42/0.10.31/0.10.05/1.17.20/1.17.02/1.16.41/1.16.40,click:1160:11	4	1280x800
 history-under-off	history-do:rename:Getting started:Get going,history-do:save:Welcome:Start here.|A second line.,history-stamp:0.10.42/0.10.31,click:1160:11,click:1100:39	4	1280x800
 history-deleted-child	history-do:trash:Getting started,history-stamp:0.10.44,click:1160:11	4	1280x800
 history-empty	down,click:1160:11	4	1280x800
