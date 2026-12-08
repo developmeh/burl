@@ -12,8 +12,8 @@ module PlantUML::Description
     # S44): `componentStyle` uml2 or rectangle, `BackgroundColor
     # transparent`, the component block's font, size and paints (and
     # `BackgroundColor<<s>>`, `BorderColor<<s>>`), the arrow's colour, font
-    # colour and font name, and the interface's paints. Any other is
-    # refused by name.
+    # colour and font name, the interface's paints, and `actorStyle` awesome
+    # or hollow (12 S53). Any other is refused by name.
     def self.plain(d : Diagram) : Style
       rect, transparent = false, false
       arrow, arrow_font = "#181818", "#000000"
@@ -26,6 +26,8 @@ module PlantUML::Description
         when {"componentstyle", "uml2"}         then rect = false
         when {"componentstyle", "rectangle"}    then rect = true
         when {"backgroundcolor", "transparent"} then transparent = true
+        when {"actorstyle", "awesome"}          then s.actor_figure = Actor::Figure::Awesome
+        when {"actorstyle", "hollow"}           then s.actor_figure = Actor::Figure::Hollow
         else
           case key
           when "componentfontsize"
@@ -68,6 +70,8 @@ module PlantUML::Description
     property? component_rect : Bool = false
     # `BackgroundColor transparent`: no page background (12 S36).
     property? transparent : Bool = false
+    # `actorStyle`: every plain actor's figure but a business one (12 S53).
+    property actor_figure : Actor::Figure = Actor::Figure::Stick
     # A plain component's name and stereotype size (12 S44).
     property component_size : Float64 = 14.0
     # A plain component's font as written, and whether it is measured as
@@ -331,13 +335,20 @@ module PlantUML::Description
       image.draw_text(items, x, y, COMPONENT_PAINT)
     end
 
-    # A use case (12 S52; `EntityImageUseCase`): its ellipse, filling its
-    # box, filled #F1F1F1 and stroked #181818 at 0.5, then its label.
+    # A use case (12 S52, S54; `USymbolUsecase`): its ellipse, filling its
+    # box, filled #F1F1F1 and stroked #181818 at 0.5 unless its own color
+    # says otherwise, then its label, then a business use case's line.
     private def self.usecase(items : Array(Render::DL::Prim), image : EntityImage, x : Float64, y : Float64) : Nil
-      paint = Render::DL::Paint.new(fill: "#F1F1F1", stroke: Render::DL::Stroke.new("#181818", Style::BORDER))
+      p = ElementColor.paint(image.entity.color, COMPONENT_PAINT, image.entity.line_number)
+      stroke = Render::DL::Stroke.new(p.border, p.width, p.dash)
       rx, ry = image.width / 2, image.height / 2
-      items << Render::DL::Ellipse.new(x + rx, y + ry, rx, ry, paint)
-      image.draw_text(items, x, y, COMPONENT_PAINT)
+      items << Render::DL::Ellipse.new(x + rx, y + ry, rx, ry, Render::DL::Paint.new(fill: p.fill, stroke: stroke))
+      image.draw_text(items, x, y, p)
+      return unless image.business?
+      p1, p2 = Usecase.slash(image.width, image.height)
+      x1, y1 = p1
+      x2, y2 = p2
+      items << Render::DL::Line.new(x + x1, y + y1, x + x2, y + y2, Render::DL::Paint.new(stroke: stroke))
     end
 
     # The tab's top corner, its slope's run, and how far it reaches past

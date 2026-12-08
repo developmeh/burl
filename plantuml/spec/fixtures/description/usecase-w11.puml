@@ -1,0 +1,6 @@
+@startuml
+skinparam actorStyle awesome
+actor/ A
+(U)
+A --> (U)
+@enduml

@@ -21,6 +21,7 @@ require "./description/shaped"
 require "./description/java_random"
 require "./description/cloud"
 require "./description/usecase"
+require "./description/element_color"
 require "./description/leaves"
 
 # PlantUML's description diagrams (plan 1277; formal-spec
