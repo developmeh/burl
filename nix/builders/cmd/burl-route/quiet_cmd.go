@@ -67,6 +67,24 @@ func quietCmd(cfg *config.Config, args []string) int {
 			}
 			return flockLock{f}
 		},
+		// A blocking flock: the kernel hands the lock to this waiter when its
+		// holder lets go, before a new run's try can have it (QUIET-HOLD).
+		Wait: func(path string) quiet.Lock {
+			f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
+			if err != nil {
+				return nil
+			}
+			for {
+				err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX)
+				if err == nil {
+					return flockLock{f}
+				}
+				if err != syscall.EINTR {
+					f.Close()
+					return nil
+				}
+			}
+		},
 		Holder: func(path string) string {
 			f, err := os.Open(path)
 			if err != nil {
@@ -80,7 +98,7 @@ func quietCmd(cfg *config.Config, args []string) int {
 			return ""
 		},
 		Now:   time.Now,
-		Sleep: time.Sleep,
+		After: time.After,
 		Stop:  stop,
 		Run: func() int {
 			signal.Stop(stop)

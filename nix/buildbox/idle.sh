@@ -5,9 +5,9 @@
 # The build box's idle auto-down (plan 281, BUILDBOX; Paul approved,
 # 2026-11-07). A systemd timer on the box runs this every minute. Once
 # the box has had no build and no SSH session for idle_minutes, it powers
-# itself off. A shutdown from inside an EBS instance stops it rather than
-# terminating it, so the disk, the nix store and the host key are kept,
-# and `just box up` (or the next box check) starts it again in about 30 s.
+# itself off. The launch template (main.tf) makes that shutdown terminate
+# the instance, its disk, store and host key with it, and `just box up` (or
+# the next box check) makes a new box, in about 80-100 s.
 #
 # Busy is either of:
 #   - a directory in /nix/var/nix/builds: a build is running;

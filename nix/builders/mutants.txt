@@ -229,8 +229,9 @@ envbox	cmd/burl-route/main.go	s/b\.Lock == "wait" && b\.Gate != "login":/b.Lock 
 runroutelock	internal/run/run.go	s/"BURL_ROUTE_LOCK", held\.path\)/"BURL_ROUTE_LOCK", "")/
 quietnorun	internal/quiet/quiet.go	s/if own == "" \{/if false {/
 quietnobuilder	internal/quiet/quiet.go	s/if b == nil \{/if false {/
-quietall	internal/quiet/quiet.go	s/if len\(taken\) == len\(others\) \{/if len(taken) == len(others)+1 {/
-quietdeadline	internal/quiet/quiet.go	s/if !d\.Now\(\)\.Before\(start\.Add\(wait\)\) \{/if false {/
+quietall	internal/quiet/quiet.go	s/left := len\(busy\)/left := 0/
+quietdeadline	internal/quiet/quiet.go	s/case <-deadline:/case <-func() <-chan time.Time { _ = deadline; return nil }():/
 quietstop	internal/quiet/quiet.go	s/case sig := <-d\.Stop:/case sig := <-make(chan os.Signal):/
 quietwaitarg	cmd/burl-route/quiet_cmd.go	s/if err != nil \|\| n < 0 \{/if (err != nil || n < 0) \&\& false {/
-quietbeat	internal/quiet/quiet.go	s/\} else if waited >= nextBeat \{/} else if false {/
+quietbeat	internal/quiet/quiet.go	s/case <-beatC:/case <-func() <-chan time.Time { _ = beatC; return nil }():/
+quietlate	internal/quiet/quiet.go	s/if done \{/if done \&\& false {/

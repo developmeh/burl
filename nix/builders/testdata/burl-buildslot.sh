@@ -184,9 +184,9 @@ if [ "$kind" = boxcheck ] || [ "$kind" = boxbuild ]; then
     fi
   fi
   box_answers() { ${BURL_BOX_ANSWERS:-nix store ping --store ssh-ng://buildbox} >/dev/null 2>&1; }
-  # The box stops itself after 30 idle minutes (nix/buildbox/idle.sh), so a
-  # box that does not answer is usually a stopped one: wake it with `box
-  # up` (about 30 s from stopped, measured 2026-11-07) and go on. The wake
+  # The box terminates itself after 30 idle minutes (nix/buildbox/idle.sh),
+  # so a box that does not answer is usually a gone one: wake it with `box
+  # up`, which makes a new box (about 80-100 s), and go on. The wake
   # takes the `boxup` lock and asks again inside it, so checks that find
   # the box down together share one wake rather than each starting one.
   # It runs master's box.sh (BURL_BOX_REPO), whose state every checkout
