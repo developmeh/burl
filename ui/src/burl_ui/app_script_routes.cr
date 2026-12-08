@@ -83,7 +83,8 @@ module Burl
       # the press arm its own update hands a real press to: ContextMenu
       # through `#context_menu_press!` (plan 285, Q18's scenario), and
       # SpellMenu, ViewMenu and SectionMenu through `#spell_menu_press!`,
-      # `#view_menu_press!` and `#section_menu_press!` (MENUROUTE). Named
+      # `#view_menu_press!` and `#section_menu_press!` (MENUROUTE); and the
+      # File menu through `#file_menu_press!` (FILEROUTE). Named
       # actions such as `spell-suggest:0` dispatch with the menu still open,
       # so only a click takes a real press's close-then-pick order. Every
       # other mode reads its own press in its own
@@ -107,6 +108,8 @@ module Burl
           view_menu_press!(px, py)
         elsif @mode == Mode::SectionMenu
           section_menu_press!(px, py)
+        elsif @mode == Mode::FileMenu
+          file_menu_press!(px, py)
         elsif @mode == Mode::Tree && tree_press_route(px, py, true, false) == PressRoute::TreePress::TreeMouse &&
               !@panes.tree.contains?(px, py)
           nil
