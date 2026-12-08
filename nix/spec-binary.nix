@@ -70,7 +70,13 @@ rec {
   # `crystal spec` as before, and nothing needs the shared binary,
   # because burl-coverage is Linux only. A Linux machine with
   # `sandbox = false` has darwin's shape; the guard refuses there too.
-  mkSpecCheck = { name, dir, bin, nativeBuildInputs ? [ ], buildInputs ? [ ], preBuild ? "", env ? { } }:
+  #
+  # `shards`: run the binary as that many processes at once, each taking
+  # every Nth example (spec-shards.sh, plan 281 SPECSHARD). The check
+  # still means "every example passed": it fails unless every shard
+  # passed and their example counts add up to the whole suite's. 1 runs
+  # the binary as before. Linux only, like the binary itself.
+  mkSpecCheck = { name, dir, bin, nativeBuildInputs ? [ ], buildInputs ? [ ], preBuild ? "", env ? { }, shards ? 1 }:
     pkgs.stdenv.mkDerivation ({
       inherit name buildInputs;
       inherit (bin) src;
@@ -91,8 +97,11 @@ rec {
         fi
       '' + (if pkgs.stdenv.hostPlatform.isLinux then ''
         ${enterCompiledDir bin}
-        ${bin}/bin/spec-binary --no-color
+      '' + (if shards > 1 then ''
+        bash ${./spec-shards.sh} ${toString shards} ${bin}/bin/spec-binary --no-color
       '' else ''
+        ${bin}/bin/spec-binary --no-color
+      '') else ''
         crystal spec --no-color
       '');
       installPhase = "touch $out";

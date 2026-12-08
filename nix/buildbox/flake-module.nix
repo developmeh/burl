@@ -239,6 +239,19 @@
           cp log $out
         '';
 
+        # A sharded spec check passes only a whole, green suite: a failing
+        # example, a shard that dropped examples or died before its summary
+        # each fail it, every failing example is named in its last block,
+        # and the shards run at once, each with its own HOME and TMPDIR
+        # (plan 281, SPECSHARD; spec-shards-spec.sh).
+        burl-spec-shards = pkgs.runCommand "burl-spec-shards" { } ''
+          bash ${../spec-shards-spec.sh} ${../spec-shards.sh} > log 2>&1 \
+            || { cat log; exit 1; }
+          cat log
+          grep -q '^spec-shards-spec: every case holds$' log || { echo "the cases did not run"; exit 1; }
+          cp log $out
+        '';
+
         # Every dev shell with Crystal in it runs nix/crystal-cache-hook.sh,
         # which gives a hand-typed `crystal spec` the cache `just` uses
         # (plan 281, 121), and the hook exports what the justfile does

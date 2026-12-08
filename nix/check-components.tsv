@@ -110,6 +110,7 @@ burl-deskbox-install	repo
 burl-check-counts	repo
 burl-check-commit	repo
 burl-perf-quiet	repo
+burl-spec-shards	repo
 burl-tmp-sweep	repo
 burl-devshell-crystal-cache	repo
 burl-route	repo
