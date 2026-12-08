@@ -300,11 +300,12 @@ describe Burl::Strip do
 
       # Two attachments, one handle: `files.content_hash` is UNIQUE, so
       # the dedup tier 2 was built for falls out of the promotion for
-      # free. Across notes nothing is lost -- each keeps its own
-      # `note_files` row.
+      # free. Each note keeps its own `note_files` row, and under the same
+      # name nothing is renamed.
       report.attachments.should eq(2)
       report.handles.should eq(1)
       report.collapsed.should eq(0)
+      report.renamed.should eq(0)
       count(destination, "files").should eq(1)
       count(destination, "note_files").should eq(2)
 
@@ -313,6 +314,40 @@ describe Burl::Strip do
         store = Burl::Attachments.new(copy.db)
         store.list(first.id).size.should eq(1)
         store.list(second.id).size.should eq(1)
+      ensure
+        copy.close
+      end
+    end
+  end
+
+  # #418 (a), Paul 2026-09-08: across notes, identical bytes under two
+  # names come out under one (ADR-0038 §3), and the strip says so.
+  it "counts the name a strip changes: two notes, the same bytes, two names" do
+    with_source do |db, path, dir|
+      notes = Burl::Notes.new(db.db)
+      first = notes.create(nil, "First")
+      second = notes.create(nil, "Second")
+      attachments = Burl::Attachments.new(db.db)
+      bytes = compressible_bytes
+      attachments.add(first.id, "alpha.txt", bytes)
+      attachments.add(second.id, "beta.txt", bytes)
+      db.save
+
+      destination = File.join(dir, "light.burl")
+      report = db.publish_stripped_snapshot_to(destination)
+
+      report.attachments.should eq(2)
+      report.handles.should eq(1)
+      report.collapsed.should eq(0)
+      report.renamed.should eq(1)
+      JSON.parse(report.to_json)["renamed"].as_i.should eq(1)
+
+      copy = Burl::Database.open(destination)
+      begin
+        store = Burl::Attachments.new(copy.db)
+        # The first `sqlar` row's name is the one both keep.
+        store.list(first.id).map(&.filename).should eq(["alpha.txt"])
+        store.list(second.id).map(&.filename).should eq(["alpha.txt"])
       ensure
         copy.close
       end

@@ -46,7 +46,7 @@ revert	home.object_edges	13 911fb0e8fecdd593
 revert	home.objects	15 de27a55f1cf734d7
 revert	home.sqlar	2 86dd23e077ef84a1
 strip	answer.listed	1 d8a159a7bc388e5f
-strip	answer.report	1 212d0c5d11769994
+strip	answer.report	1 53cca4a80549b989
 strip	copy.blocks	1 c6f2f76a4f746ec4
 strip	copy.files	3 9b6030d4953f7b23
 strip	copy.merkle_roots	8 0ae1b46c9a935592

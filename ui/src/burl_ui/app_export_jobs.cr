@@ -104,7 +104,7 @@ module Burl
           when .export_stripped?
             report = reader.publish_stripped_snapshot_to(request.path)
             narration = Footer.stripped_export(name, attachments: report.attachments,
-              named_bytes: report.raw_bytes, collapsed: report.collapsed,
+              named_bytes: report.raw_bytes, collapsed: report.collapsed, renamed: report.renamed,
               was_bytes: request.was_bytes, now_bytes: File.size(request.path))
           end
           ExportOutcome.new(name, nil, narration)
