@@ -127,12 +127,22 @@ module Burl
 end
 
 class SQLite3::Connection
+  # `immutable` opens the file read-only as a `file:` URI with
+  # `immutable=1` (RO-SIDEFILES, plan 2320's backlog): SQLite then makes no
+  # `-wal` and no `-shm` beside it, and takes no locks. Only for a file
+  # this process may not write and whose `-wal` holds nothing, since an
+  # immutable reader ignores a `-wal` and sees no other writer.
   def initialize(options : ::DB::Connection::Options, sqlite3_options : Options, *, existing_file : Bool,
-                 read_only : Bool = false, defensive : Bool = false)
+                 read_only : Bool = false, defensive : Bool = false, immutable : Bool = false)
     super(options)
     filename = sqlite3_options.filename
     Burl::ManifestGuard.check!(File.basename(filename))
-    code = LibSQLite3.open_v2(filename, out @db, read_only ? Flag::READONLY : Flag::READWRITE, nil)
+    code =
+      if immutable
+        LibSQLite3.open_v2("file:#{URI.encode_path(filename)}?immutable=1", out @db, Flag::READONLY | Flag::URI, nil)
+      else
+        LibSQLite3.open_v2(filename, out @db, read_only ? Flag::READONLY : Flag::READWRITE, nil)
+      end
     unless code == 0
       # SQLite hands back a handle even when the open fails, and it must
       # be closed.
