@@ -27,7 +27,7 @@ module Burl
       # against its base, so an undo there cannot put that text back.
       private def drop_undo_for_outside_write!(notes_moved : Bool, views_before : Array(Note)) : Nil
         views = Burl::UI::App.undo_scope(views_before, @view_notes, moved_note_ids(views_before, @view_notes))
-        return unless notes_moved || !views.empty?
+        return if !notes_moved && views.empty?
         scope = notes_moved ? @undo_scope : Set(Int64).new
         return @ctl.clear_history! unless scope
         @ctl.drop_history_touching!(scope + views)
