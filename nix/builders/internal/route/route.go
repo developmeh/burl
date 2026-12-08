@@ -395,14 +395,40 @@ func decideFrom(cfg *config.Config, tried []config.Builder, waiter *config.Build
 		return
 	}
 	w := *waiter
+	// A gated waiter, the desktop with the AWS box reserved (plan 281,
+	// DESK-WAIT), keeps its gate: a login refuses rather than waits, and
+	// one that does not answer is woken first. Nothing is left after it.
+	if w.Gate == "login" { // rule:waitgate
+		switch gateOf(cfg, w, pr, p) {
+		case passed:
+			p.add("why", "%s is the last builder left, and it cannot take the run now; refused rather than waited on", w.Name)
+			p.add("exit", "2")
+			p.Exit = 2
+			return
+		case wakeFirst:
+			p.add("route", "wake %s", w.Name)
+			p.add("wake", "%s by %s, then wait up to %d s for an answer", w.Name, wakeHow(w), w.WakeTimeout)
+			p.add("if-woken-free", "%s pool=%s, waiting up to %d s for one of its %d lock(s) (if its build path works)", w.Name, w.Pool, w.WaitTimeout, w.Slots)
+			watch(w, nil, p)
+			p.add("if-no-answer", "refused (the miss is remembered for %d s); no builder is left to wait on", w.NoAnswerTTL)
+			p.add("if-woken-not-free", "refused; no builder is left to wait on")
+			p.add("exit", "0")
+			return
+		}
+	}
 	lock := freeLock(cfg, w, pr)
 	if v := planBudget(w, pr, p); v.Over() { // rule:planbudgetwait
 		lock = "wait"
-		p.add("why", "%s; the wrapper would wait, reading it again every 10 s", v.Why(w.Name))
+		p.add("why", "%s; the wrapper would wait, reading it again every 10 s, up to %d s (wait_timeout)", v.Why(w.Name), w.WaitTimeout)
 	} else if lock == "wait" {
-		p.add("why", "%s: all %d lock(s) busy; the wrapper would wait for one", w.Name, w.Slots)
+		p.add("why", "%s: all %d lock(s) busy; the wrapper would wait for one, up to %d s (wait_timeout)", w.Name, w.Slots, w.WaitTimeout)
 	}
 	p.add("route", "%s pool=%s lock=%s", w.Name, w.Pool, lock)
+	if w.Gate == "login" {
+		watch(w, nil, p)
+		p.add("exit", "0")
+		return
+	}
 	switch {
 	case pr.Answers(w): // rule:down
 		p.add("fallback-wake", "no (%s answers)", w.Name)
@@ -431,40 +457,9 @@ const (
 // woken first, or the run passes it by (saying why).
 func tryBuilder(cfg *config.Config, b config.Builder, pr Probes, p *Plan) tryState {
 	if b.Gate == "login" {
-		if !pr.Readable(b.SSHKey) {
-			p.add("why", "%s: no builder key (%s); not asked", b.Name, b.SSHKey)
-			return passed
+		if s := gateOf(cfg, b, pr, p); s != taken {
+			return s
 		}
-		answer := pr.Ask(b)
-		if answer == "" {
-			age, ok := pr.Age(cfg.SlotDir + "/" + b.NoAnswerFile)
-			if ok && age < int64(b.NoAnswerTTL) { // rule:noanswer
-				p.add("why", "%s: did not answer a wake %d min ago; not woken again for %d s", b.Name, age/60, b.NoAnswerTTL)
-				return passed
-			}
-			if b.Wake == "none" {
-				p.add("why", "%s: does not answer, and has no wake method", b.Name)
-				return passed
-			}
-			p.add("why", "%s: does not answer", b.Name)
-			return wakeFirst // rule:wol
-		}
-		// Only "free" builds there. A login says busy, with its reason; any
-		// other answer is not free either.
-		if answer != "free" { // rule:login
-			if strings.HasPrefix(answer, "busy") {
-				p.add("why", "%s: someone is logged in there (%s)", b.Name, strings.TrimPrefix(strings.TrimPrefix(answer, "busy"), " "))
-			} else {
-				p.add("why", "%s: answered %q, which is not \"free\"", b.Name, answer)
-			}
-			return passed
-		}
-		p.add("why", "%s: answered \"free\"", b.Name)
-		if ok, last := pr.Path(b); !ok { // rule:path
-			p.add("why", "%s: free, but its build path fails (%s)", b.Name, last)
-			return passed
-		}
-		p.add("why", "%s: its build path works", b.Name)
 	} else if !pr.Answers(b) {
 		p.add("why", "%s: does not answer", b.Name)
 		return passed
@@ -479,6 +474,47 @@ func tryBuilder(cfg *config.Config, b config.Builder, pr Probes, p *Plan) trySta
 		p.add("why", "%s: its %d lock(s) are busy; never waited for", b.Name, b.Slots)
 		return passed
 	}
+	return taken
+}
+
+// gateOf is a gated builder's gate: open ("taken": it answered free and
+// its build path works), to be woken first, or closed ("passed", saying
+// why). A try builder and a gated waiter both ask it.
+func gateOf(cfg *config.Config, b config.Builder, pr Probes, p *Plan) tryState {
+	if !pr.Readable(b.SSHKey) {
+		p.add("why", "%s: no builder key (%s); not asked", b.Name, b.SSHKey)
+		return passed
+	}
+	answer := pr.Ask(b)
+	if answer == "" {
+		age, ok := pr.Age(cfg.SlotDir + "/" + b.NoAnswerFile)
+		if ok && age < int64(b.NoAnswerTTL) { // rule:noanswer
+			p.add("why", "%s: did not answer a wake %d min ago; not woken again for %d s", b.Name, age/60, b.NoAnswerTTL)
+			return passed
+		}
+		if b.Wake == "none" {
+			p.add("why", "%s: does not answer, and has no wake method", b.Name)
+			return passed
+		}
+		p.add("why", "%s: does not answer", b.Name)
+		return wakeFirst // rule:wol
+	}
+	// Only "free" builds there. A login says busy, with its reason; any
+	// other answer is not free either.
+	if answer != "free" { // rule:login
+		if strings.HasPrefix(answer, "busy") {
+			p.add("why", "%s: someone is logged in there (%s)", b.Name, strings.TrimPrefix(strings.TrimPrefix(answer, "busy"), " "))
+		} else {
+			p.add("why", "%s: answered %q, which is not \"free\"", b.Name, answer)
+		}
+		return passed
+	}
+	p.add("why", "%s: answered \"free\"", b.Name)
+	if ok, last := pr.Path(b); !ok { // rule:path
+		p.add("why", "%s: free, but its build path fails (%s)", b.Name, last)
+		return passed
+	}
+	p.add("why", "%s: its build path works", b.Name)
 	return taken
 }
 

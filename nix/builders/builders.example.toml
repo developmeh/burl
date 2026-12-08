@@ -75,7 +75,11 @@ speed = 4
 nix_features = ["big-parallel", "benchmark", "gpu"]
 pool = "deskcheck"
 slots = 1
-lock = "try"
+# It waits for a lock only when it is the last builder left, as when the
+# AWS box is reserved; with the box up it is tried and passed over when
+# busy. A login refuses before the wait and ends it (plan 281, DESK-WAIT).
+lock = "wait"
+wait_timeout = 7200
 gate = "login"
 ask = ["ssh", "-i", "/home/paulscoder/.ssh/deskbox_builder_ed25519", "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "HostKeyAlias=deskbox", "-o", "UserKnownHostsFile=/home/paulscoder/.ssh/deskbox.known_hosts", "-o", "StrictHostKeyChecking=yes", "samuraipanzer@192.168.1.44", "ask"]
 hold = ["ssh", "-i", "/home/paulscoder/.ssh/deskbox_builder_ed25519", "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3", "-o", "HostKeyAlias=deskbox", "-o", "UserKnownHostsFile=/home/paulscoder/.ssh/deskbox.known_hosts", "-o", "StrictHostKeyChecking=yes", "samuraipanzer@192.168.1.44", "hold"]

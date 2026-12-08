@@ -69,9 +69,17 @@ type Builder struct {
 	Pool  string `toml:"pool"`
 	Slots int    `toml:"slots"`
 	// Lock is "try" (take a free lock or move on to the next builder,
-	// never wait) or "wait" (wait for a lock). Exactly one remote
-	// builder waits, and it is the last remote one tried.
+	// never wait) or "wait" (wait for a lock). The last remote builder
+	// waits, and every one that waits comes after every one that tries.
+	// A run waits only on the last builder left to it: one that waits is
+	// tried as "try" while a later one is unreserved and carries the run's
+	// needs (plan 281, DESK-WAIT: with the AWS box reserved, the desktop).
 	Lock string `toml:"lock"`
+	// WaitTimeout bounds that wait, in seconds (default 7200): a run that
+	// has not had one of the builder's locks by then is refused, naming
+	// the time it waited, so a builder wedged by a stuck holder does not
+	// park every run behind it for good.
+	WaitTimeout int `toml:"wait_timeout"`
 
 	// Gate is "login" (ask the builder whether someone is logged in at
 	// it, and use it only when it answers "free") or "none".
@@ -213,6 +221,9 @@ func (c *Config) defaults() {
 			if b.WatchPoll == 0 {
 				b.WatchPoll = 15
 			}
+			if b.WaitTimeout == 0 {
+				b.WaitTimeout = 7200
+			}
 			if b.NoAnswerFile == "" {
 				b.NoAnswerFile = b.Name + "-noanswer"
 			}
@@ -247,7 +258,7 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("no [[builder]] entries")
 	}
 	names, pools, prefs := map[string]bool{}, map[string]bool{}, map[int]string{}
-	locals, waiters := 0, 0
+	locals := 0
 	for _, b := range c.Builders {
 		e := func(format string, a ...any) error {
 			return fmt.Errorf("builder %q: %s", b.Name, fmt.Sprintf(format, a...))
@@ -317,8 +328,8 @@ func (c *Config) Validate() error {
 		if err := oneOf("lock", b.Lock, "try", "wait"); err != nil {
 			return e("%v", err)
 		}
-		if b.Lock == "wait" {
-			waiters++
+		if b.Kind == "remote" && b.WaitTimeout < 0 {
+			return e("wait_timeout = %d, want more than 0 seconds", b.WaitTimeout)
 		}
 		if err := oneOf("gate", b.Gate, "login", "none"); err != nil {
 			return e("%v", err)
@@ -367,11 +378,15 @@ func (c *Config) Validate() error {
 	}
 	remotes := c.Remotes()
 	if len(remotes) > 0 {
-		if waiters != 1 {
-			return fmt.Errorf("%d remote builders have lock = \"wait\"; exactly one must, the last one tried", waiters)
+		if last := remotes[len(remotes)-1]; last.Lock != "wait" { // rule:lastwaits
+			return fmt.Errorf("builder %q is the last remote one tried and does not wait for a lock; it must, so a run has a builder to wait on", last.Name)
 		}
-		if last := remotes[len(remotes)-1]; last.Lock != "wait" {
-			return fmt.Errorf("builder %q waits for a lock but is not the last remote one tried (%q is)", c.waiter().Name, last.Name)
+		for i, b := range remotes {
+			for _, a := range remotes[i+1:] {
+				if b.Lock == "wait" && a.Lock != "wait" { // rule:waitsafter
+					return fmt.Errorf("builder %q waits for a lock, but %q, tried after it, does not; every builder that waits comes after every one that tries", b.Name, a.Name)
+				}
+			}
 		}
 		// nix picks a builder by speedFactor, not by our preference, so
 		// the two must agree or nix would send derivations to a builder
@@ -412,15 +427,6 @@ func (c *Config) Local() *Builder {
 		}
 	}
 	return nil
-}
-
-func (c *Config) waiter() Builder {
-	for _, b := range c.Builders {
-		if b.Kind == "remote" && b.Lock == "wait" {
-			return b
-		}
-	}
-	return Builder{}
 }
 
 // Machines is the /etc/nix/machines text for the remote builders, one

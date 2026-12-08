@@ -472,10 +472,40 @@ func (w *World) remote(kind string) int {
 	if held == nil {
 		wcs = w.consider(*waiter)
 	}
+	// A gated waiter, the desktop with the AWS box reserved (plan 281,
+	// DESK-WAIT), keeps its gate: asked (and woken) before the wait, and a
+	// login refuses rather than waits. Nothing is left after it.
+	gated := held == nil && waiter.Gate == "login"
+	if gated && !w.willTake(*waiter, nil) { // rule:runwaitgate
+		w.decide(wcs, *waiter, w.t.why)
+		w.say("%s is the last builder left, and it cannot take the run now; nothing was built", label(*waiter))
+		return 2
+	}
 	waitStart := w.Now()
 	announced, overSaid := false, false
 	var wv budget.Verdict
-	for held == nil {
+	holders := func() {
+		for c := 1; c <= waiter.Slots; c++ {
+			name := route.LockName(waiter.Pool, c, false)
+			fmt.Fprintf(w.Stderr, "  %s: %s\n", name, w.holderOrUnknown(w.slot(name)))
+		}
+	}
+	for tries := 0; held == nil; tries++ {
+		// Asked again at each try after the first, so a login during the
+		// wait ends it: the desktop is never waited on while someone is
+		// logged in there.
+		if gated && tries > 0 {
+			if a := w.Probes.Ask(*waiter); a != "free" { // rule:runwaitlogin
+				why := strings.TrimPrefix(a, "busy ")
+				if a == "" {
+					why = "it stopped answering"
+				}
+				w.say("%s became busy while this run waited for one of its locks (%s); nothing was built", label(*waiter), why)
+				w.Trace.End(ws)
+				w.decide(wcs, *waiter, "logged_in")
+				return 2
+			}
+		}
 		// The waiting builder over its budget waits as it does for a
 		// busy slot, and is read again at each try.
 		wv = w.budget(*waiter)
@@ -484,6 +514,14 @@ func (w *World) remote(kind string) int {
 		}
 		if held == nil {
 			ws = w.waitSpan(ws, *waiter)
+			if waited := w.Now().Sub(waitStart); waited >= time.Duration(waiter.WaitTimeout)*time.Second { // rule:runwaittimeout
+				w.say("waited %d s for one of %s's %d lock(s), its wait_timeout; nothing was built. Holders:", int(waited.Seconds()), label(*waiter), waiter.Slots)
+				holders()
+				wv.Put(ws)
+				w.Trace.End(ws)
+				w.decide(wcs, *waiter, "wait_timeout")
+				return 2
+			}
 			if wv.Over() {
 				wv.Put(ws)
 				if !overSaid {
@@ -492,14 +530,18 @@ func (w *World) remote(kind string) int {
 				}
 			} else if !announced {
 				announced = true
-				w.say("all %d box lock(s) busy (box checks and box builds share them), waiting. Holders:", waiter.Slots)
-				for c := 1; c <= waiter.Slots; c++ {
-					name := route.LockName(waiter.Pool, c, false)
-					fmt.Fprintf(w.Stderr, "  %s: %s\n", name, w.holderOrUnknown(w.slot(name)))
+				if gated {
+					w.say("all %d of %s's lock(s) busy, waiting up to %d s (wait_timeout). Holders:", waiter.Slots, label(*waiter), waiter.WaitTimeout)
+				} else {
+					w.say("all %d box lock(s) busy (box checks and box builds share them), waiting. Holders:", waiter.Slots)
 				}
+				holders()
 			}
 			w.Sleep(10 * time.Second)
 		}
+	}
+	if gated {
+		w.say("building on %s (nobody is logged in there)", label(*waiter))
 	}
 	w.claim(held, fmt.Sprintf("check %d in %s at %s: %s", w.Pid, w.Pwd, w.date(), all))
 	w.Trace.End(ws)
@@ -507,7 +549,7 @@ func (w *World) remote(kind string) int {
 		wv.Put(wcs)
 		w.grant(*waiter, held, w.Now().Sub(waitStart))
 	}
-	if routed == nil && !w.Answers(*waiter) && !w.wakeBox(*waiter) { // rule:runboxdown
+	if routed == nil && !gated && !w.Answers(*waiter) && !w.wakeBox(*waiter) { // rule:runboxdown
 		w.decide(wcs, *waiter, "not_answering")
 		// The wrapper names its default answers command here even when
 		// BURL_BOX_ANSWERS replaces it; kept as it is, for parity.
@@ -603,8 +645,15 @@ func (w *World) remote(kind string) int {
 		env = setEnv(env, "NIX_CONFIG", route.PinEnv(lookup(env, "NIX_CONFIG"), route.StoreURI(*own)))
 	}
 	stop := make(chan struct{})
-	if routed != nil && routed.Gate == "login" { // rule:runwatch
-		go w.watch(*routed, waiter, stop)
+	// A run on a gated builder is watched, routed there or waited for (a
+	// waited-for builder has nothing after it to wake, but its lease is
+	// renewed as long as the run holds the lock).
+	if own.Gate == "login" { // rule:runwatch
+		var fallback *config.Builder
+		if routed != nil {
+			fallback = waiter
+		}
+		go w.watch(*own, fallback, stop)
 	}
 	rc := w.execute(argv, env, []*os.File{held.f})
 	// The lock goes as soon as the command ends, never after the watcher:

@@ -310,10 +310,13 @@ func applyEnv(cfg *config.Config) error {
 			if err := num("BURL_CHECK_SLOTS", &b.CheckSlots); err != nil {
 				return err
 			}
-		case b.Kind == "remote" && b.Lock == "wait":
-			box = b
+		// By role: the desktop is the gated remote, the box the waiter
+		// with no login gate. The desktop may wait too (plan 281,
+		// DESK-WAIT), so "the remote that waits" alone is not the box.
 		case b.Kind == "remote" && b.Gate == "login" && (desk == nil || b.Preference < desk.Preference):
 			desk = b
+		case b.Kind == "remote" && b.Lock == "wait" && b.Gate != "login": // rule:envbox
+			box = b
 		}
 	}
 	if desk != nil {

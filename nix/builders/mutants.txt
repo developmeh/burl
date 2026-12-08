@@ -103,7 +103,7 @@ runfailfast	internal/run/run.go	s/dead != nil \{/dead != nil \&\& false {/
 runfailfastwhich	internal/run/run.go	s/if r\.TimedOut \{/if !r.OK {/
 runcheckjobs	internal/run/run.go	s/"BURL_CHECK_JOBS", "0"/"BURL_CHECK_JOBS", "4"/	parity
 runmaxjobs	internal/run/run.go	s/"max-jobs = 0"/"max-jobs = 1"/	parity
-runwatch	internal/run/run.go	s/routed\.Gate == "login"/routed.Gate != "login"/	parity
+runwatch	internal/run/run.go	s/own\.Gate == "login"/own.Gate != "login"/	parity
 runnokey	internal/run/run.go	s/!w\.Probes\.Readable\(b\.SSHKey\)/false/	parity
 runnoanswer	internal/run/run.go	s/age < int64/age > int64/	parity
 runwolwait	internal/run/run.go	s/for w\.Now\(\)\.Before\(deadline\) \{/for false \&\& w.Now().Before(deadline) {/	parity
@@ -212,3 +212,14 @@ limitsroute	internal/boxd/gate.go	s/case sshCommand == "limits":/case sshCommand
 limitsnumber	internal/boxd/limits.go	s/if err != nil \|\| !settingNumber\.MatchString\(v\) \{/if err != nil {/	boxd
 limitsenv	internal/boxd/limits.go	s/name\}, limitsEnv\)/name}, append(os.Environ(), limitsEnv...))/	boxd
 systemnix	internal/boxd/limits.go	s/if exists\(p\) \{/if !exists(p) {/
+# Plan 281, DESK-WAIT: with the box reserved the desktop is the last
+# builder left and is waited on, gate kept and wait bounded. parity.sh has
+# no reservation case and the bash wrapper reads no builders.toml, so these
+# are go test's alone.
+lastwaits	internal/config/config.go	s/last\.Lock != "wait" \{/false {/
+waitsafter	internal/config/config.go	s/if b\.Lock == "wait" && a\.Lock != "wait" \{/if false {/
+waitgate	internal/route/route.go	s/if w\.Gate == "login" \{/if false {/
+runwaitgate	internal/run/run.go	s/if gated && !w\.willTake\(\*waiter, nil\) \{/if false {/
+runwaitlogin	internal/run/run.go	s/; a != "free" \{/; a != "free" \&\& false {/
+runwaittimeout	internal/run/run.go	s/; waited >= time\.Duration/; waited < 0 \&\& waited >= time.Duration/
+envbox	cmd/burl-route/main.go	s/b\.Lock == "wait" && b\.Gate != "login":/b.Lock == "try" \&\& b.Gate != "login":/	parity
