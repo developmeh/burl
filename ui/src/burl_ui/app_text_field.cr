@@ -93,6 +93,9 @@ module Burl
         when Mode::ShaderEdit  then @shader_name_focused ? @shader_name_field : nil
         when Mode::ThemeEditor then @theme_hex_field
         when Mode::KeyBindings then @kb_filter
+          # The sender's name box in the proposal pane (MR-TRUST 2b), while
+          # Name... is open.
+        when Mode::Proposals then @proposal_naming ? @proposal_name_field : nil
           # The fifth (#285): the todo PAIRS editor's field, which is the
           # first field to open *inside* a mode that already has a text
           # surface. `EditBody`'s body pane keeps its own richer bindings

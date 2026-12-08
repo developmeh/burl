@@ -402,6 +402,9 @@ module Burl
         panel.conflicts.border
         panel.proposals
         panel.proposals.border
+        panel.proposals.name_field
+        panel.proposals.name_field.text
+        panel.proposals.name_field.caret
         panel.merge_editor
         panel.merge_editor.border
         panel.merge_preview

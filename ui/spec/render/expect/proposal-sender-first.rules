@@ -1,0 +1,23 @@
+# MR-TRUST 2b (note 1067): proposal-sender-first; see scenarios.tsv.
+mode Proposals
+overlay panel.proposals 380 0 620 680
+footer_file scenario.burl - 502.1 KB - 6 notes · copy 1aca: 0 changes applied, 1 waits for you  [ Proposals ]
+
+
+# The pane takes the body and the CONTEXT column (REVIEW 1045, item 1: "in place of the body and the context column"), so what it covers is covered by design.
+covered_by_design body panel.proposals 1
+covered_by_design body.path panel.proposals 1
+covered_by_design context.attachments panel.proposals 1
+covered_by_design context.backlinks panel.proposals 1
+covered_by_design context.guidance panel.proposals 1
+covered_by_design context.header_rule panel.proposals 1
+covered_by_design context.links_out panel.proposals 1
+covered_by_design context panel.proposals 1
+covered_by_design context.rule panel.proposals 1
+covered_by_design context.switch panel.proposals 1
+
+# The pane's ring (every region panel promises one), its four edges.
+region panel.proposals.border 380 0 620 1
+region panel.proposals.border 380 679 620 1
+region panel.proposals.border 380 1 1 678
+region panel.proposals.border 999 1 1 678

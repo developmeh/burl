@@ -332,6 +332,7 @@ KD_INVENTORY = [
   {KdMode::Conflicts, "M", "conflict-keep-mine", nil}, {KdMode::Conflicts, "T", "conflict-take-theirs", nil},
   {KdMode::Conflicts, "E", "conflict-edit", :block},
   {KdMode::Proposals, "Escape", "escape", nil},
+  {KdMode::Proposals, "Enter", "proposal-enter", nil}, {KdMode::Proposals, "KpEnter", "proposal-enter", nil},
   {KdMode::Proposals, "Up", "proposal-prev", nil}, {KdMode::Proposals, "Down", "proposal-next", nil},
 
   {KdMode::LineConflict, "Escape", "direct-close-line-conflict", nil},

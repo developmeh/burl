@@ -15,6 +15,10 @@ module Burl
       @proposal_index = 0
       @proposal_waiting = [] of Burl::Conflicts::Pending
       @proposal_decided = [] of Burl::Conflicts::Decided
+      # What each policy-decided row took, by row id: a line's text, or a
+      # note's new place ("under Trip"), read once with the list (REVIEW
+      # 1045, the trusted-policy frame).
+      @proposal_decided_values = {} of Int64 => String
       # The rows other open proposals also wait on, by line, for "also
       # changed by" (REVIEW 1045, the two-open frame's item 1).
       @proposal_also = {} of String => String
@@ -37,7 +41,7 @@ module Burl
           _, notes, blocks = Burl::Drains.arrival_of(@db.db, id)
           applied = (notes || 0) + (blocks || 0)
           waiting = Burl::Conflicts.waiting_for(@db.db, id)
-          sender = copy_id.try { |c| "copy #{c[0, 4]}" } || "a copy"
+          sender = copy_id.try { |c| Burl::Senders.alias_of(@db.db, c) || "copy #{c[0, 4]}" } || "a copy"
           "#{sender}: #{applied} #{applied == 1 ? "change" : "changes"} applied, " \
           "#{waiting} #{waiting == 1 ? "waits" : "wait"} for you  #{Footer::PROPOSALS_LINK}"
         end
@@ -76,6 +80,7 @@ module Burl
       def refresh_proposals! : Nil
         selected = selected_proposal.try(&.import_id)
         @proposals = Burl::Proposals.list(@db)
+        load_proposal_senders!
         @proposal_index = selected.try { |id| @proposals.index { |e| e.import_id == id } } ||
                           @proposal_index.clamp(0, {@proposals.size - 1, 0}.max)
         load_proposal_detail!
@@ -113,6 +118,7 @@ module Burl
           return
         end
         @proposal_decided = Burl::Conflicts.decided(@db, entry.import_id)
+        @proposal_decided_values = proposal_policy_values(@proposal_decided)
         if entry.state == "superseded"
           @proposal_waiting = Burl::Conflicts.closed(@db, entry.import_id)
           @proposal_also = {} of String => String
@@ -124,6 +130,29 @@ module Burl
           .to_h { |row| {row.block_stable_id, row.import_id} }
       end
 
+      # The value each row a policy decided took, read off the notebook as
+      # it stands now.
+      private def proposal_policy_values(rows : Array(Burl::Conflicts::Decided)) : Hash(Int64, String)
+        values = {} of Int64 => String
+        policy_rows = rows.select { |d| d.decided_by.in?("sender_wins", "home_wins", "primary") }
+        return values if policy_rows.empty?
+        notes = Burl::Notes.new(@db.db).all
+        blocks = Burl::Blocks.new(@db.db)
+        policy_rows.each do |d|
+          if d.block_stable_id == d.note_stable_id
+            parent = notes.find { |n| n.stable_id == d.note_stable_id }.try(&.parent_id)
+            parent.try { |p| notes.find { |n| n.id == p } }.try { |n| values[d.id] = "under #{n.title}" }
+          elsif d.kind.nil? || d.kind == "archived_edit"
+            blocks.find(d.block_stable_id).try { |b| values[d.id] = b.text }
+          end
+        end
+        values
+      end
+
+      def proposal_decided_value(id : Int64) : String?
+        @proposal_decided_values[id]?
+      end
+
       # The proposal another open one also waits on line `row`, or nil.
       def proposal_also_changed_by(row : Burl::Conflicts::Pending) : String?
         @proposal_also[row.block_stable_id]?
@@ -133,6 +162,7 @@ module Burl
         return if @proposals.empty?
         @proposal_index = index.clamp(0, @proposals.size - 1)
         @proposal_notice = nil
+        forget_proposal_sender_edits!
         load_proposal_detail!
       end
 
@@ -247,7 +277,7 @@ module Burl
           "proposal-rest-mine"    => -> { proposal_rest!(Burl::Conflicts::Resolution::Mine); nil },
           "proposal-undo-arrival" => -> { proposal_undo_arrival!; nil },
           "proposal-show-applied" => -> { proposal_toggle_applied!; nil },
-        } of String => Proc(Nil)
+        }.merge(proposal_sender_actions)
       end
     end
   end

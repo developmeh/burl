@@ -26,6 +26,14 @@ module Burl
           draw_text("waiting, select #{proposal_sender(entry)} in the list.", x + 4, y + 26, PROPOSAL_SMALL + 1, Chrome.hint)
           return y + 58
         end
+        # REVIEW 1045's trusted-policy frame, when the policy decided every
+        # item and nothing waited for a person (burl-coordinator, 2026-12-08).
+        if proposal_policy_finished?(entry)
+          draw_thin_outline(x - 4, y, w + 8, 46, Chrome.border_quiet)
+          draw_text("Everything applied when it arrived.", x + 4, y + 8, PROPOSAL_SMALL + 1, Palette.text)
+          @actions["proposal-undo-arrival"].call if proposal_button(x + w - 88, y + 18, 84, "Undo it")
+          return y + 58
+        end
         draw_thin_outline(x - 4, y, w + 8, 64, Chrome.border_quiet)
         draw_text("Its clean changes are already in your notebook:", x + 4, y + 8, PROPOSAL_SMALL + 1, Palette.text)
         draw_text(proposal_counts(entry), x + 4, y + 26, PROPOSAL_SMALL, Chrome.hint)
@@ -48,7 +56,7 @@ module Burl
 
       private def draw_proposal_decided(x : Int32, y : Int32, w : Int32, closed : Bool) : Int32
         return y if proposal_decided.empty?
-        y = proposal_section(closed ? "DECIDED HERE" : "DECIDED", proposal_decided.size, true, x, y)
+        y = proposal_section(closed ? "DECIDED HERE" : proposal_decided_heading, proposal_decided.size, true, x, y)
         proposal_decided.each do |d|
           label = d.block_stable_id == d.note_stable_id ? "place" : proposal_kind_label(d.kind, d.block_stable_id)
           draw_text(label, x, y, PROPOSAL_SMALL + 1, Chrome.hint)
@@ -63,11 +71,41 @@ module Burl
         y + 6
       end
 
-      # "Theirs, 10:55", "Theirs, by an agent (burl-mcp), 11:02".
+      # One section (burl-coordinator, 2026-12-08): "DECIDED BY YOUR POLICY"
+      # when the policy decided every row (REVIEW 1045's trusted-policy
+      # frame), "DECIDED" when a person answered any; each row says who.
+      def proposal_decided_heading : String
+        proposal_decided.all? { |d| proposal_policy_name(d.decided_by) } ? "DECIDED BY YOUR POLICY" : "DECIDED"
+      end
+
+      # Whether the arrival shows REVIEW 1045's "Everything applied when it
+      # arrived." box: closed, and every item decided by the policy.
+      def proposal_policy_finished?(entry : Burl::Proposals::Entry) : Bool
+        entry.state == "accepted" && !proposal_decided.empty? && proposal_decided.all? { |d| proposal_policy_name(d.decided_by) }
+      end
+
+      # "Theirs, 10:55", "Theirs, by an agent (burl-mcp), 11:02", or for a
+      # row a policy decided, "took theirs (sender wins): THEIRS" (REVIEW
+      # 1045, the trusted-policy frame).
       def proposal_decided_line(d : Burl::Conflicts::Decided) : String
+        if policy = proposal_policy_name(d.decided_by)
+          took = d.resolution == "theirs" ? "took theirs" : "took mine"
+          value = proposal_decided_value(d.id)
+          return value ? "#{took} (#{policy}): #{value}" : "#{took} (#{policy})"
+        end
         side = d.resolution == "theirs" ? "Theirs" : (d.resolution == "edited" ? "Edited" : "Mine")
         by = d.decided_by == "agent" ? ", by an agent (burl-mcp)" : ""
         "#{side}#{by}, #{proposal_clock(d.resolved_at)}"
+      end
+
+      # "sender wins", "home wins" or "primary machine" for a row a policy
+      # decided; nil for a person's or an agent's answer.
+      def proposal_policy_name(decided_by : String?) : String?
+        case decided_by
+        when "sender_wins" then "sender wins"
+        when "home_wins"   then "home wins"
+        when "primary"     then "primary machine"
+        end
       end
 
       def proposal_kind_label(kind : String?, block_sid : String) : String

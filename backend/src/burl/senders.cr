@@ -96,6 +96,11 @@ module Burl
       conn.exec "UPDATE senders SET is_primary = 1 WHERE token = ?", token
     end
 
+    # Unmarks `token` as the primary machine; no other becomes primary.
+    def self.unmark_primary!(conn : DB::Connection, token : String) : Nil
+      conn.exec "UPDATE senders SET is_primary = 0 WHERE token = ?", token
+    end
+
     private def self.trusted?(conn : DB::Connection, token : String) : Bool
       conn.query_one?("SELECT trusted FROM senders WHERE token = ?", token, as: Int64) == 1
     end
