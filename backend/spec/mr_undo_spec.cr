@@ -72,6 +72,25 @@ private def mru_row(home : Burl::Database, theirs : String) : Burl::Conflicts::P
   Burl::Conflicts.pending(home).find! { |row| row.theirs_text == theirs }
 end
 
+private MRU_HOME = Burl::Attribution::Writer.new("paul", "ui", "laptop")
+private MRU_COPY = Burl::Attribution::Writer.new("paul", "ui", "phone")
+
+# Sets line 0 of `note` to `text` as `writer`, through an attributed
+# write that keeps the line's id (`mru_set` records no writer).
+private def mru_edit_as(db : Burl::Database, writer : Burl::Attribution::Writer, note : Int64, text : String) : Nil
+  notes = Burl::Notes.new(db.db, writer: writer)
+  base = notes.blocks.of(note)
+  lines = base.map { |block| {block.stable_id.as(String?), block.text} }
+  lines[0] = {lines[0][0], text}
+  notes.merge_body_lines(note, lines, base, Burl::Blocks::Side::Mine)
+end
+
+# The host line 0's author card names, or nil for no card.
+private def mru_card_host(db : Burl::Database, note : Int64) : String?
+  block = Burl::Blocks.new(db.db).of(note)[0]
+  Burl::Attribution.line_author(db.db, block.stable_id, block.text, block.rich_spans).try(&.host)
+end
+
 describe "Undo on one answered item (MR-UNDO, ADR-0071; Paul, 2339 Q1)" do
   it "puts back the line, asks again, and leaves the rest of the notebook alone" do
     mru_fork do |home, copy_path|
@@ -126,6 +145,29 @@ describe "Undo on one answered item (MR-UNDO, ADR-0071; Paul, 2339 Q1)" do
       mru_lines(home, "Alpha")[2].should eq("three, typed")
       Burl::Proposals.undo!(home, row.id)
       mru_lines(home, "Alpha")[2].should eq("three, home's")
+    end
+  end
+
+  # Plan 2184, DRAIN-AUTHOR (closed 2026-12-08): Undo writes the old text
+  # back through `Blocks#set_text` and records no writer, so the card it
+  # shows is the old text's own row, still there. Nothing else pins it.
+  it "puts back the author card with the line" do
+    with_test_db do |home|
+      with_scratch_path do |copy_path|
+        alpha = Burl::Notes.new(home.db, writer: MRU_HOME).create(nil, "Alpha", body: "one\ntwo").id
+        home.save
+        home.publish_copy_to(copy_path)
+        mru_copy(copy_path) { |copy| mru_edit_as(copy, MRU_COPY, alpha, "one, the copy's") }
+        mru_edit_as(home, MRU_HOME, alpha, "one, home's")
+        home.import_from!(copy_path)
+        row = mru_row(home, "one, the copy's")
+        mru_card_host(home, alpha).should eq("laptop")
+        Burl::Proposals.accept!(home, row.id)
+        mru_card_host(home, alpha).should_not eq("laptop")
+        Burl::Proposals.undo!(home, row.id)
+        mru_lines(home, "Alpha")[0].should eq("one, home's")
+        mru_card_host(home, alpha).should eq("laptop")
+      end
     end
   end
 
