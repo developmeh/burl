@@ -35,31 +35,12 @@ attachments outline.md (1.2 KB absent), talk.pdf (link)
 # reason: a column that had drawn one list twice would otherwise pass.
 backlinks none
 
-# The footer still carries the export's acknowledgement -- 150 frames of
-# `@link_status`, and this scenario is four frames past the write. It
-# is the same standing-acknowledgement state `drop-image-inline`
-# photographs, and here it earns its place twice over: it names the file
-# this frame is looking *at*, and the before/after pair is #333's
-# measured finding: a stripped export of compressible attachments can
-# save nothing at all.
-#
-# **The size pair is VACUOUS at this fixture size and that is ledgered
-# rather than repaired (#542).** It read `274.1 KB -> 262.1 KB` until
-# the object store shrank. After that both sides read the same, because
-# the one attachment left behind is 1.2 KB and no longer crosses a 0.1 KB
-# rounding boundary at this scale (#568). Since format v42 the light copy
-# reads one page *larger* than its source. See `collapsed.rules`, v42.
-# A bare before/after equality reads as *evidence the strip preserved
-# the file*, which is
-# the opposite of what it now says, so: **the assertion with teeth on
-# this line is `1 attachment left behind (1.2 KB)`**, and the two sizes
-# carry nothing. No stronger assertion was invented -- this is the
-# app's own arithmetic, and one that could not go red would be worse
-# than one that is honest about being quiet.
-#
-# The comment above this one was itself stale before #542 touched it:
-# it quoted `274.1 KB -> 274.1 KB` while the line below asserted
-# `274.1 KB -> 262.1 KB`. A `.rules` explanation outlives the frame a
-# re-record fixes, which is the whole reason it is being rewritten
-# here rather than left to the next reader.
-footer_file wrote scenario-light.burl - 1 attachment left behind (1.2 KB) - 502.1 KB -> 506.1 KB
+# The footer shows the light copy's own file line. The export's
+# acknowledgement (`wrote scenario-light.burl - 1 attachment left behind
+# (1.2 KB) - ...`) was said on the notebook the export ran from, so
+# opening the copy clears it (plan 285, FOOTERSWITCH). Until then this
+# line asserted that acknowledgement, kept 150 frames across the switch.
+# Its count is now asserted where it is said, before any switch, by
+# `export-stripped-written.rules`, and `footer_spec.cr` pins its words.
+# This line names the file the frame is looking at, and its size.
+footer_file scenario-light.burl - 506.1 KB - 6 notes

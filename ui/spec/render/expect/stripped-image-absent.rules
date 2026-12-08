@@ -85,5 +85,10 @@ attachments test-card.png (3.1 KB absent)
 # compressed, so almost nothing leaves `sqlar`, while the `files` and
 # `note_files` rows minted in its place land on new pages. A footer
 # reporting `Strip::Report#bytes` would have claimed a 3.1 KB saving
-# over a file that grew.
-footer_file wrote scenario-light.burl - 2 attachments left behind (4.2 KB) - 502.1 KB -> 506.2 KB
+# over a file that grew. This line used to assert the export's
+# acknowledgement, `wrote scenario-light.burl - 2 attachments left behind
+# (4.2 KB) - 502.1 KB -> 506.2 KB`. That was said on the notebook the
+# export ran from, so opening the copy now clears it (plan 285,
+# FOOTERSWITCH). What is left is the copy's own line, whose 506.2 KB is
+# the grown size; `footer_spec.cr` pins the acknowledgement's words.
+footer_file scenario-light.burl - 506.2 KB - 6 notes
