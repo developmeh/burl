@@ -277,7 +277,7 @@ module Burl
           "proposal-rest-mine"    => -> { proposal_rest!(Burl::Conflicts::Resolution::Mine); nil },
           "proposal-undo-arrival" => -> { proposal_undo_arrival!; nil },
           "proposal-show-applied" => -> { proposal_toggle_applied!; nil },
-        }.merge(proposal_sender_actions)
+        } of String => Proc(Nil)
       end
     end
   end

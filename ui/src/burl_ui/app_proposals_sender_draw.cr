@@ -73,8 +73,9 @@ module Burl
         draw_thin_outline(x, y, 14, 14, live ? Chrome.border : Chrome.faint)
         if on
           ink = live ? Palette.text : Chrome.faint
-          Raylib.draw_line_ex(Raylib::Vector2.new(x: (x + 3).to_f32, y: (y + 7).to_f32), Raylib::Vector2.new(x: (x + 6).to_f32, y: (y + 11).to_f32), 2.0_f32, ink)
-          Raylib.draw_line_ex(Raylib::Vector2.new(x: (x + 6).to_f32, y: (y + 11).to_f32), Raylib::Vector2.new(x: (x + 12).to_f32, y: (y + 3).to_f32), 2.0_f32, ink)
+          # A tick as a staircase of 2x2 squares: axis-aligned rectangles on
+          # integer bounds only (ui/gl-primitive-check.sh, #349).
+          PROPOSAL_TICK.each { |(dx, dy)| Raylib.draw_rectangle(x + dx, y + dy, 2, 2, ink) }
         end
         proposal_hit(x, y, 300, 16, live, action)
       end
@@ -82,10 +83,23 @@ module Burl
       # A round choice, filled when picked; grayed and deaf when not `live`.
       private def draw_proposal_radio(x : Int32, y : Int32, on : Bool, live : Bool, action : String) : Nil
         cx, cy = x + 7, y + 7
-        Raylib.draw_circle(cx, cy, 7.0_f32, live ? Chrome.border : Chrome.faint)
-        Raylib.draw_circle(cx, cy, 6.0_f32, Palette.background)
-        Raylib.draw_circle(cx, cy, 3.5_f32, live ? Palette.text : Chrome.faint) if on
+        draw_proposal_disc(cx, cy, 7, live ? Chrome.border : Chrome.faint)
+        draw_proposal_disc(cx, cy, 6, Palette.background)
+        draw_proposal_disc(cx, cy, 3, live ? Palette.text : Chrome.faint) if on
         proposal_hit(x, y, 400, 16, live, action)
+      end
+
+      # The tick's squares, from the box's corner: down to the left, up to
+      # the right.
+      PROPOSAL_TICK = { {3, 6}, {4, 7}, {5, 8}, {6, 9}, {7, 8}, {8, 7}, {9, 6}, {10, 5}, {11, 4} }
+
+      # A filled disc of radius `r` as one rectangle per pixel row, so it is
+      # axis-aligned rectangles on integer bounds only (#349).
+      private def draw_proposal_disc(cx : Int32, cy : Int32, r : Int32, color : Raylib::Color) : Nil
+        (-r..r).each do |dy|
+          half = Math.sqrt((r * r - dy * dy).to_f).floor.to_i
+          Raylib.draw_rectangle(cx - half, cy + dy, 2 * half + 1, 1, color)
+        end
       end
 
       # A press inside the row runs `action`, as the buttons beside it do.
