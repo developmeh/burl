@@ -606,19 +606,6 @@ module Burl
       Attachments.file_id_for(conn, digest)
     end
 
-    # Drops a parked row nothing else attaches, so a resolved conflict
-    # leaves no bytes behind (ADR-0055). `note_files_gc_delete` cannot,
-    # because a parked row never had a `note_files` row to delete. Two
-    # rows whose theirs is the same bytes share one parked row, by digest,
-    # so it stays while another unanswered row names that digest (the
-    # review's F2, 2026-11-04). This row's claim has already closed it.
-    private def self.drop_parked!(db : Database, conn : DB::Connection, file_id : Int64?) : Nil
-      return unless file_id
-      digest = Attachments.digest_of_file(conn, file_id) || return
-      return if parked_for_another_row?(db, conn, digest)
-      Attachments.drop_unlinked_file!(conn, file_id)
-    end
-
     private def self.parked_for_another_row?(db : Database, conn : DB::Connection, digest : String) : Bool
       open = conn.query_all(<<-SQL, as: {Bytes, String})
         SELECT theirs_hash, attachment FROM merge_conflicts
