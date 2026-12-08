@@ -22,6 +22,7 @@ require "./serve"
 require "./router"
 require "./code_cli"
 require "./cli_trust"
+require "./upgrade_drive"
 require "./cli_senders"
 
 module Burl
@@ -187,6 +188,7 @@ module Burl
              burl-backend audit-drains PATH
              burl-backend repair-guidance PATH [--keep=HASH]
              burl-backend stats PATH
+             burl-backend upgrade PATH [--yes] [--no-backup]
              burl-backend recipes (due|run-due) PATH [--now=YYYY-MM-DDTHH:MM]
              burl-backend recipes timer (on|off) PATH
              burl-backend recipes timer status [PATH]
@@ -212,6 +214,7 @@ module Burl
                                  | resume NAME | receive NAME on|off
                                  | list
              burl-backend router compact [--force] [NAME]
+             burl-backend router upgrade NAME | all [--yes] [--no-backup]
              burl-backend router pairs | accept ID | refuse ID
              burl-backend router stop | stop NAME KEY | start NAME KEY
              burl-backend roots URL --code=NNNNNN [--fingerprint=SHA256:...]
@@ -513,6 +516,7 @@ module Burl
         # lifted out.
       when "serve"     then serve(rest, stdout, stderr)
       when "router"    then router(rest, stdout, stderr)
+      when "upgrade"   then upgrade(rest, stdout, stderr)
       when "code"      then code(rest, stdout, stderr)
       when "roots"     then peer_roots(rest, stdout, stderr)
       when "fetch"     then fetch(rest, stdout, stderr)
@@ -584,7 +588,7 @@ module Burl
       def initialize(path : String, stamped : Int32)
         super("#{path} is an older notebook (format v#{stamped}; this burl-backend reads " \
               "v#{Migrate::CURRENT_VERSION}), and reading it would migrate it, so nothing was read " \
-              "or written: open it in burl once, then try again")
+              "or written: run `burl-backend upgrade #{path}` once, then try again")
       end
     end
 
@@ -1809,7 +1813,7 @@ module Burl
       # since opening is what migrates (REVIEW 1586). The phone's serve is
       # started by hand with it (`just serve-phone`).
       if boolean(flags, "no-migrate")
-        if refusal = Migrate.no_migrate_refusal(positional[0])
+        if refusal = Migrate.no_migrate_refusal(positional[0], "burl-backend upgrade #{positional[0]}")
           stderr.puts refusal
           return REFUSED
         end
@@ -2241,6 +2245,28 @@ module Burl
     # checks.burl-man-verbs reads each verb's options off this file. The
     # frame writes `--verified` bare, and `options` takes `--name=value`
     # only, so the bare flag is spelled out before it is read.
+    # `burl-backend upgrade PATH [--yes] [--no-backup]` (plan 1723 UPGRADE):
+    # brings one notebook that is not attached to a router up to this
+    # build's format, on purpose. Prints the file and both formats, asks
+    # unless `--yes`, and keeps the file as it was beside it unless
+    # `--no-backup` (`Upgrade.run`).
+    #
+    # The two flags are taken bare, as Paul wrote them and as the router's
+    # verbs take theirs (`router compact --force`), and also as `--yes=true`
+    # like this CLI's other flags: a bare one is spelled out before
+    # `.options` reads it, so `.options` still refuses anything else, and
+    # burl-man-verbs reads the list.
+    private def self.upgrade(argv : Array(String), stdout : IO, stderr : IO) : Int32
+      argv = argv.map { |argument| {"--yes", "--no-backup"}.includes?(argument) ? "#{argument}=true" : argument }
+      paths, flags = options(argv, %w[yes no-backup])
+      return usage(stderr) unless paths.size == 1
+      path = paths.first
+      backup = !boolean(flags, "no-backup")
+      Upgrade.drive([{path, path}], boolean(flags, "yes") || false, stdout, stderr) do |_, each|
+        Upgrade.run(each, backup: backup)
+      end
+    end
+
     private def self.trust(rest : Array(String), stdout : IO, stderr : IO) : Int32
       argv = rest.map { |arg| arg == "--verified" ? "--verified=true" : arg }
       positional, opts = options(argv, %w[name verified])

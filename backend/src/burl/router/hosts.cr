@@ -65,7 +65,7 @@ module Burl
       # opening migrates it (`Migrate.no_migrate_refusal`).
       def serve(notebook : Notebook) : Nil
         unserve(notebook.name)
-        if refusal = Migrate.no_migrate_refusal(notebook.path)
+        if refusal = Migrate.no_migrate_refusal(notebook.path, "burl-backend router upgrade #{notebook.name}")
           raise Refused.new(refusal)
         end
         database = Database.open(notebook.path)

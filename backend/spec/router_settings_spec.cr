@@ -92,7 +92,7 @@ describe Burl::Router::Settings do
         raw.close
       end
       before = File.read(newer)
-      refused_with(/reject it as newer/) { settings.attach(newer) }
+      refused_with(/newer than this burl-backend/) { settings.attach(newer) }
       File.read(newer).should eq(before)
 
       settings.notebooks.should be_empty

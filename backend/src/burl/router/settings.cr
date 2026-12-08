@@ -198,7 +198,7 @@ module Burl
       private def notebook_path(file : String) : String
         raise Refused.new("#{file} is not a file") unless File.file?(file)
         real = File.realpath(file)
-        if refusal = Migrate.no_migrate_refusal(real)
+        if refusal = Migrate.no_migrate_refusal(real, "burl-backend upgrade #{real}")
           raise Refused.new(refusal)
         end
         real

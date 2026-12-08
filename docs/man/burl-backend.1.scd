@@ -25,6 +25,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *audit-drains* _PATH_++
 *burl-backend* *repair-guidance* _PATH_ [--keep=_HASH_]++
 *burl-backend* *stats* _PATH_++
+*burl-backend* *upgrade* _PATH_ [--yes] [--no-backup]++
 *burl-backend* *recipes* (due|run-due) _PATH_ [--now=_YYYY-MM-DDTHH:MM_]++
 *burl-backend* *recipes* timer (on|off) _PATH_++
 *burl-backend* *recipes* timer status [_PATH_]++
@@ -38,6 +39,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *serve* _PATH_ [--bind=_ADDRESS_] [--port=_N_] [--receive=true|false] [--forks=true|false] [--no-migrate=true|false] [--print-code[=true|false]]++
 *burl-backend* *router* [--bind=_ADDRESS_] [--port=_N_] [--print-code[=true|false]]++
 *burl-backend* *router* (attach _PATH_[=_NAME_]|detach _NAME_|pause _NAME_|resume _NAME_|receive _NAME_ (on|off)|compact [_NAME_]|list)++
+*burl-backend* *router* upgrade (_NAME_|all)++
 *burl-backend* *router* (pairs|accept _ID_|refuse _ID_|stop|stop _NAME_ _KEY_|start _NAME_ _KEY_|revoke-key _NAME_ _KEY_)++
 *burl-backend* *router* lan (on|off|status)++
 *burl-backend* *router* menu++
@@ -289,6 +291,22 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	*damaged*, *older* or *newer*. The array is empty when every note
 	can be read, and *stats* exits 0 either way.
 
+*upgrade* _PATH_ [*--yes*] [*--no-backup*]
+	Bring a notebook in an older format up to this build's format, on
+	purpose. Opening a notebook migrates it, one way, so every other verb
+	that would do so refuses and names this command instead. It prints the
+	file and both formats, as *v38 -> v43*, and asks before it writes;
+	*--yes* answers for you, which is what a script or *ssh* _HOST_
+	_COMMAND_ with no terminal needs, since with no terminal to ask on it
+	changes nothing. It never touches a notebook in a newer format, and
+	skips one another program has open, even one open and idle, naming it.
+	Unless *--no-backup* is given, it first copies the file as it was to
+	_PATH_*.v38-backup*, in its old format, beside it; to go back, rename
+	that to _PATH_. The copy is the size of the notebook, and a folder a
+	sync client watches syncs it too. It exits 0 when the notebook was
+	upgraded or there was nothing to do, and 1 when it was skipped or
+	refused.
+
 *tasks* _PATH_ [_FILTER_...]
 	List tasks (every non-blank todotxt line, every markdown checkbox
 	item) across the database. Filters: *--note=*_ID_,
@@ -521,7 +539,8 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	notebook, and *off* stops it; a new notebook starts at *off*. A running
 	router serves the notebook again with the choice. A name that is not
 	attached is refused. *list*
-	prints each notebook's name, state, address and file. The states are
+	prints the router's format, then each notebook's name, state, format,
+	address and file. The states are
 	*serving*, *paused*, *missing* (the file is gone), *failed* and, with
 	no router service running, *not serving*.
 
@@ -599,6 +618,16 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	started in each one it should read. It goes into *stopped.json* beside
 	*identity.json*, which the router reads as it changes, so a Stop takes
 	effect on the next request.
+
+*router* *upgrade* (_NAME_|*all*) [*--yes*] [*--no-backup*]
+	Bring one attached notebook, or every one, in a format older than the
+	router up to its format, as *upgrade* does for a file, and serve it.
+	With a router service running it goes through the service, which holds
+	the list and serves each notebook as it is upgraded, so it works over
+	*ssh* on a machine with no display. With none running it upgrades the
+	files itself, and the service serves them when it starts. *list* shows
+	each notebook's format and the router's own, and says which to run
+	this for. A newer notebook is never touched; update burl to serve it.
 
 *router* *compact* [*--force*] [_NAME_]
 	Tell the running router to compact _NAME_'s notebook, or every notebook

@@ -7,6 +7,7 @@ require "./control"
 require "./wire"
 require "../peer_uid"
 require "../code_words"
+require "../upgrade"
 
 module Burl
   module Router
@@ -157,9 +158,14 @@ module Burl
       getter detail : String?
       # Whether a phone may send changes back into the notebook (plan 1702).
       getter receive : Bool = false
+      # The notebook format stamped in the file, read off its header; nil
+      # when there is no file or it is not a notebook (plan 1723 UPGRADE:
+      # `router list` shows it beside the router's own).
+      getter format : Int32? = nil
 
       def initialize(@name : String, @path : String, @address : String, @state : String, @detail : String? = nil,
                      @receive : Bool = false)
+        @format = File.file?(@path) ? Migrate.stamped_version(@path) : nil
       end
     end
 
@@ -314,7 +320,8 @@ module Burl
         when "receiving"   then receiving(argument(request, "name")).to_json
         when "forks"       then forks(argument(request, "name")).to_json
         when "forget-fork" then forget_fork(argument(request, "name"), argument(request, "copy")).to_json
-        else                    raise Refused.new("#{command.inspect} is not a router command; they are list, attach, detach, pause, resume, compact, pairs, accept, refuse, revoke-key, stop, status, set-lan, links, code, stop-key and start-key")
+        when "upgrade"     then upgrade(argument(request, "name"), request["backup"]?.try(&.as_s?) != "false").to_json
+        else                    raise Refused.new("#{command.inspect} is not a router command; they are list, attach, detach, pause, resume, compact, pairs, accept, refuse, revoke-key, stop, status, set-lan, links, code, stop-key, start-key and upgrade")
         end
       end
 
@@ -441,6 +448,20 @@ module Burl
             raise Refused.new("no notebook is attached as #{name.inspect}")
         end
         @hosting.compact(name, force)
+      end
+
+      # `upgrade` (plan 1723 UPGRADE): brings one attached notebook older
+      # than this build up to its format (`Upgrade.run`), then serves it.
+      # The service never opened it, since an older notebook is refused
+      # before it is opened (`Hosts#serve`), so it holds nothing that would
+      # make the file look open elsewhere. Runs in this process's one
+      # thread, as `compact` does.
+      private def upgrade(name : String, backup : Bool) : Upgrade::Outcome
+        notebook = @settings.notebooks.find { |each| each.name == name } ||
+                   raise Refused.new("no notebook is attached as #{name.inspect}")
+        outcome = Upgrade.run(notebook.path, backup: backup)
+        serve!(notebook) if outcome.upgraded?
+        outcome
       end
 
       private def attach(path : String, name : String?) : Row
