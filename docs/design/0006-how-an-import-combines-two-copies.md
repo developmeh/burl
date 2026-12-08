@@ -238,6 +238,7 @@ Lines are matched by their stable id too.
 | deleted L | edited L | L stays | -- | the same example |
 | deleted L | only reordered L | L gone | `removed` | `delete_over_move_spec`, "removes a line the copy deleted and home only reordered" |
 | edited L | deleted L | L comes back | `added` | the same example |
+| edited L, with either side writing the body whole (`Notes#set_body`, as MCP `burl_note_set_body` with a bare `body` does) | edited L | both versions of L, nothing queued: the whole-body write gave its L a new id, so the merge sees that side delete L and add a line. An identical edit is kept twice too, and a table row twice. Paul ruled it on plan 280 (BOTHLINES): keep both, since pairing the two lines by place is the guess ADR-0016 rules out, and wrong where a whole-body write shifted lines | `added`, and nothing yet says both versions were kept: naming them is ruled, not built | `both_lines_spec`, every cell of the matrix (K1-K5, T1, T2, each write path on each side) |
 | reordered the lines | did not reorder | the copy's order | `moved` | `import_spec`, "357: theirs reordered while mine only edited text, so theirs' order lands" |
 | reordered the lines | reordered them differently | home's order, nothing queued, and the drain says it declined | `declined` | `import_spec`, "357: both sides reordered, so mine's order stands and the drain says so" |
 | reordered L | deleted L | L stays deleted | `removed` | `import_spec`, "357: a block deleted at home and reordered on the copy still stays deleted" |
@@ -273,6 +274,13 @@ no closing pipe where a column is added, or outside that copy's table.
 A line with no closing pipe asks rather than misplacing, since both
 copies changed it. Each such case is pinned in `table_remap_spec` by an example whose
 name ends "(residual)".
+
+*Ruled, not built:*
+- **The preview names the lines kept twice.** When either side wrote the
+  body whole, a line both copies changed is kept in both versions, and
+  today the preview lists the second only as `added` (`both_lines_spec`
+  pins it). Paul's ruling on plan 280 (BOTHLINES) asks that the preview
+  name those lines, which is a new row and waits for its frames.
 
 ## Guidance
 
