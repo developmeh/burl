@@ -223,3 +223,14 @@ runwaitgate	internal/run/run.go	s/if gated && !w\.willTake\(\*waiter, nil\) \{/i
 runwaitlogin	internal/run/run.go	s/; a != "free" \{/; a != "free" \&\& false {/
 runwaittimeout	internal/run/run.go	s/; waited >= time\.Duration/; waited < 0 \&\& waited >= time.Duration/
 envbox	cmd/burl-route/main.go	s/b\.Lock == "wait" && b\.Gate != "login":/b.Lock == "try" \&\& b.Gate != "login":/	parity
+# Plan 281, PERF-QUIET-B': a run names its lock to its command, and
+# `burl-route quiet` takes that pool's other locks while the command runs.
+# The bash wrapper has neither, so these are go test's alone.
+runroutelock	internal/run/run.go	s/"BURL_ROUTE_LOCK", held\.path\)/"BURL_ROUTE_LOCK", "")/
+quietnorun	internal/quiet/quiet.go	s/if own == "" \{/if false {/
+quietnobuilder	internal/quiet/quiet.go	s/if b == nil \{/if false {/
+quietall	internal/quiet/quiet.go	s/if len\(taken\) == len\(others\) \{/if len(taken) == len(others)+1 {/
+quietdeadline	internal/quiet/quiet.go	s/if !d\.Now\(\)\.Before\(start\.Add\(wait\)\) \{/if false {/
+quietstop	internal/quiet/quiet.go	s/case sig := <-d\.Stop:/case sig := <-make(chan os.Signal):/
+quietwaitarg	cmd/burl-route/quiet_cmd.go	s/if err != nil \|\| n < 0 \{/if (err != nil || n < 0) \&\& false {/
+quietbeat	internal/quiet/quiet.go	s/\} else if waited >= nextBeat \{/} else if false {/

@@ -634,6 +634,9 @@ func (w *World) remote(kind string) int {
 
 	w.t.root.Set("burl.route.pinned", pinned)
 	env := setEnv(w.Environ, "BURL_CHECK_JOBS", "0") // rule:runcheckjobs
+	// The lock this run holds, so `burl-route quiet` inside the command can
+	// take its pool's others (plan 281, PERF-QUIET-B').
+	env = setEnv(env, "BURL_ROUTE_LOCK", held.path) // rule:runroutelock
 	if kind == "boxbuild" {
 		nc := lookup(env, "NIX_CONFIG")
 		if nc != "" {

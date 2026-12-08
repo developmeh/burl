@@ -267,6 +267,16 @@ its budget, the harness runs once more. A measure over in both runs is a
 FAIL. A measure over in the first run only is FLAKY, which is printed
 and passes.
 
+The gate times things, so it runs alone. `just check` builds the perf
+checks before everything else, with the build machine to themselves
+(`burl-route quiet`), and waits up to 30 minutes for other runs there to
+end (`BURL_PERF_QUIET_WAIT`). Its log prints the gate's verdict with the
+machine's load when the timing started. A FAIL in that window is the
+verdict: the rest of the check builds the gate again without the window,
+and a pass there does not clear it. If the window cannot be had in time,
+the gate runs beside other builds, says so, and the load column in
+`perf/budgets.tsv` decides which measures are judged.
+
 Each row of `perf/budgets.tsv` has a kind, and the kind decides what
 being over the limit means. A `budget` row fails the check. A `pending`
 row holds a budget the code does not meet yet, and a `warn` row holds a
