@@ -49,25 +49,58 @@ module Burl
       blocks.map { |block| {block.stable_id, block.text} }.to_json
     end
 
+    # The kinds this build appends and replays (ADR-0070 section 2): a
+    # `save` (WLOG-2), a `create` and a `rename` (WLOG-6).
+    KINDS = %w[save create rename]
+
     # Appends a `save` entry for note `id` in place of the write `refused`
-    # stood for, and raises `KeptInLog` once it commits. Raises `refused`
+    # stood for, and raises `KeptInLog` once it commits (`.keep!`).
+    def self.keep_save!(session : Merkle::Session, id : Int64, base : String,
+                        change : Array({String?, String}), refused : Exception) : NoReturn
+      keep!(session, "save", id, base, change.to_json, refused)
+    end
+
+    # Appends one entry of `kind` in place of the write `refused` stood
+    # for, and raises `KeptInLog` once it commits. `note` is the note's
+    # row id, read for its `stable_id` under the lock, or, for a
+    # `create`, the `stable_id` its writer minted. Raises `refused`
     # unchanged when the log cannot take it: a session that is a
     # connection (an outer window owns the refusal), a log whose shape is
     # not the frozen one, or a note that is not there.
-    def self.keep_save!(session : Merkle::Session, id : Int64, base : String,
-                        change : Array({String?, String}), refused : Exception) : NoReturn
+    def self.keep!(session : Merkle::Session, kind : String, note : Int64 | String,
+                   base : String?, change : String, refused : Exception) : NoReturn
+      raise ArgumentError.new("#{kind.inspect} is not a write_log kind") unless KINDS.includes?(kind)
       raise refused unless session.is_a?(DB::Database)
-      seq, note = WriteTransaction.open(session, log_only: true) do |conn|
+      seq, stable_id = WriteTransaction.open(session, log_only: true) do |conn|
         raise refused unless SchemaKnowledge.log_frozen?(conn)
-        stable = conn.query_one?("SELECT stable_id FROM notes WHERE id = ?", id, as: String)
+        stable = note.is_a?(String) ? note : conn.query_one?("SELECT stable_id FROM notes WHERE id = ?", note, as: String)
         raise refused unless stable
-        conn.exec <<-SQL, stable, "save", base, change.to_json, NoteLog.by, VERSION
+        conn.exec <<-SQL, stable, kind, base, change, NoteLog.by, VERSION
           INSERT INTO write_log (at, note, kind, base, change, by, writer)
           VALUES (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?, ?, ?, ?, ?, ?)
           SQL
         {conn.scalar("SELECT last_insert_rowid()").as(Int64), stable}
       end
-      raise KeptInLog.new(seq, note, refused)
+      raise KeptInLog.new(seq, stable_id, refused)
+    end
+
+    # A `create` entry's change (ADR-0070 section 1, with `icon` and
+    # `extension` named on 2026-12-08, before any create entry was
+    # written): the note as its writer would have inserted it. `parent`
+    # is the parent's `stable_id`, or nil for the top of the tree.
+    struct Created
+      include JSON::Serializable
+
+      getter title : String
+      getter format : String
+      getter parent : String?
+      getter sort_key : String?
+      getter icon : String?
+      getter extension : String?
+      getter lines : Array(String)
+
+      def initialize(@title, @format, @parent, @sort_key, @icon, @extension, @lines)
+      end
     end
 
     # One row of the log, as replay reads it.

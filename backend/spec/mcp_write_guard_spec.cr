@@ -54,6 +54,17 @@ end
 # and its pool, standing in for the newer burl in another process. What
 # matters to the guard is that the change is committed to the file by a
 # connection this pool does not own, which this is.
+# A remark on a fresh note's first line, as burl_annotation_add's
+# arguments: the probe write for the format-change examples.
+private def mwg_remark_args(notes : Burl::Notes) : String
+  note = notes.create(nil, "Anchor", body: "a line")
+  %({"id":#{note.id},"line_stable_id":#{notes.blocks.of(note.id).first.stable_id.to_json},"text":"after"})
+end
+
+private def mwg_remarks(db : Burl::Database) : Int64
+  db.db.scalar("SELECT COUNT(*) FROM annotations WHERE text = 'after'").as(Int64)
+end
+
 private def from_another_writer(db : Burl::Database, &)
   DB.open("sqlite3://#{URI.encode_path(db.path)}") { |other| yield other }
 end
@@ -110,6 +121,10 @@ describe "BUG MCPDEADCWD: a write's answer after the working directory is delete
 end
 
 describe "BUG MCPFORMATCHECK: a write after another process changes the file's format" do
+  # The probe is a remark, which the write log never keeps: a note
+  # create or a save on such a file is kept and answered as kept
+  # instead (ADR-0070, WLOG-3 and WLOG-6), and this is about the refusal.
+  #
   # The incident's own shape. v1.70.0's migration to v32 added six
   # tables; a 1.69.1 server that had the file open kept writing. A
   # table this build has never heard of, added from outside, is that
@@ -118,33 +133,35 @@ describe "BUG MCPFORMATCHECK: a write after another process changes the file's f
   it "refuses a write after another process adds a table this build does not know" do
     with_tools do |tools, notes, db|
       call(tools, "burl_note_create", %({"title":"before"}))["isError"].as_bool.should be_false
+      remark = mwg_remark_args(notes)
 
       from_another_writer(db) do |other|
         other.exec "CREATE TABLE from_a_newer_burl (id INTEGER PRIMARY KEY)"
       end
 
-      result = call(tools, "burl_note_create", %({"title":"after"}))
+      result = call(tools, "burl_annotation_add", remark)
       result["isError"].as_bool.should be_true
       answer_text(result).should contain("table from_a_newer_burl")
-      titled(notes, "after").should eq(0)
+      mwg_remarks(db).should eq(0)
       # And it stays refused, rather than letting the second try through.
-      call(tools, "burl_note_create", %({"title":"after"}))["isError"].as_bool.should be_true
-      titled(notes, "after").should eq(0)
+      call(tools, "burl_annotation_add", remark)["isError"].as_bool.should be_true
+      mwg_remarks(db).should eq(0)
     end
   end
 
   it "refuses a write after another process stamps a newer format, and names it" do
     with_tools do |tools, notes, db|
+      remark = mwg_remark_args(notes)
       newer = Burl::Migrate::CURRENT_VERSION + 1
       from_another_writer(db) do |other|
         other.exec "PRAGMA user_version = #{newer}"
       end
 
-      result = call(tools, "burl_note_create", %({"title":"after"}))
+      result = call(tools, "burl_annotation_add", remark)
       result["isError"].as_bool.should be_true
       answer_text(result).should contain("format v#{newer}")
       answer_text(result).should contain("up to v#{Burl::Migrate::CURRENT_VERSION}")
-      titled(notes, "after").should eq(0)
+      mwg_remarks(db).should eq(0)
     end
   end
 
@@ -152,6 +169,7 @@ describe "BUG MCPFORMATCHECK: a write after another process changes the file's f
   # first, because "your burl is old" is the useful sentence.
   it "names the format when the change is a whole migration" do
     with_tools do |tools, notes, db|
+      remark = mwg_remark_args(notes)
       newer = Burl::Migrate::CURRENT_VERSION + 1
       from_another_writer(db) do |other|
         other.exec "CREATE TABLE from_a_newer_burl (id INTEGER PRIMARY KEY)"
@@ -159,9 +177,9 @@ describe "BUG MCPFORMATCHECK: a write after another process changes the file's f
       end
 
       expect_raises(Burl::NewerFormatRefused, /format v#{newer}/) do
-        tools.call("burl_note_create", JSON.parse(%({"title":"after"})))
+        tools.call("burl_annotation_add", JSON.parse(remark))
       end
-      titled(notes, "after").should eq(0)
+      mwg_remarks(db).should eq(0)
     end
   end
 

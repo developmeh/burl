@@ -53,6 +53,9 @@ def add_unknown_column(db : Burl::Database) : Nil
 end
 
 describe "the schema-aware write guard (ticket #108)" do
+  # The probe write is a remark: a save, a create or a rename on such a
+  # file is kept in the write log instead (ADR-0070, WLOG-2 and WLOG-6),
+  # and a remark never is.
   describe "refusing on a schema this build does not recognise" do
     it "refuses a write when the file has an extra table, and writes nothing" do
       with_scratch_path do |path|
@@ -65,7 +68,7 @@ describe "the schema-aware write guard (ticket #108)" do
           notes = Burl::Notes.new(db.db)
           violations = Burl::WriteAudit.watching do
             expect_raises(Burl::UnknownSchemaRefused, /mystery_table/) do
-              notes.rename(note.id, "renamed after the mutation")
+              notes.annotate(note.id, notes.blocks.of(note.id).first.stable_id, "remark after the mutation")
             end
           end
           violations.should be_empty
@@ -86,7 +89,7 @@ describe "the schema-aware write guard (ticket #108)" do
         begin
           notes = Burl::Notes.new(db.db)
           expect_raises(Burl::UnknownSchemaRefused, /mystery_column/) do
-            notes.rename(note.id, "renamed after the mutation")
+            notes.annotate(note.id, notes.blocks.of(note.id).first.stable_id, "remark after the mutation")
           end
         ensure
           db.close
@@ -120,7 +123,7 @@ describe "the schema-aware write guard (ticket #108)" do
         db = Burl::Database.open(path)
         begin
           notes = Burl::Notes.new(db.db)
-          ex = expect_raises(Burl::UnknownSchemaRefused) { notes.rename(note.id, "x") }
+          ex = expect_raises(Burl::UnknownSchemaRefused) { notes.annotate(note.id, notes.blocks.of(note.id).first.stable_id, "x") }
           ex.unknown.should contain("table mystery_table")
           ex.message.not_nil!.should_not contain("another program is writing")
           ex.message.not_nil!.should_not contain("database is locked")
@@ -216,10 +219,13 @@ describe "the schema-aware write guard (ticket #108)" do
           notes = Burl::Notes.new(db.db)
           before = db.db.scalar("SELECT COUNT(*) FROM notes").as(Int64)
 
+          # Since WLOG-6 the create is kept in the write log, so the old
+          # binary's note waits there; the row insert still never runs.
           violations = Burl::WriteAudit.watching do
-            expect_raises(Burl::UnknownSchemaRefused) do
+            kept = expect_raises(Burl::KeptInLog) do
               notes.create(nil, "written by an old binary into an unknown-schema file")
             end
+            kept.refused.should be_a(Burl::UnknownSchemaRefused)
           end
 
           after = db.db.scalar("SELECT COUNT(*) FROM notes").as(Int64)

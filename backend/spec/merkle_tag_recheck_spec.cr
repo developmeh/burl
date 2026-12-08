@@ -78,15 +78,19 @@ describe "a merkle tag bump under a running writer (plan 284's backlog)" do
     end
   end
 
+  # The probe is a remark, which the write log never keeps: a note
+  # create is kept and answered as kept since WLOG-6 (ADR-0070).
   it "refuses the next write and writes nothing, and keeps refusing" do
     with_tools do |tools, notes, db|
+      note = notes.all.first
+      line = notes.blocks.of(note.id).first.stable_id
       write_future_object(db)
       2.times do
-        result = call(tools, "burl_note_create", %({"title":"after the bump"}))
+        result = call(tools, "burl_annotation_add", %({"id":#{note.id},"line_stable_id":#{line.to_json},"text":"after the bump"}))
         result["isError"].as_bool.should be_true
         result["content"][0]["text"].as_s.should contain("a newer burl rewrote this file's notes")
       end
-      titled(notes, "after the bump").should eq(0)
+      db.db.scalar("SELECT COUNT(*) FROM annotations WHERE text = 'after the bump'").as(Int64).should eq(0)
     end
   end
 

@@ -95,6 +95,14 @@ private def wla_lines(db : Burl::Database, id : Int64) : Array(Burl::Blocks::Blo
   Burl::Blocks.new(db.db).of(id)
 end
 
+# A write the log never keeps (ADR-0070 section 2, a record kind): the
+# probe that every write but a kept one is still refused. A create and a
+# rename are kept since WLOG-6.
+private def wla_remark(notes : Burl::Notes, note : Burl::Note) : Nil
+  notes.annotate(note.id, notes.blocks.of(note.id).first.stable_id, "a remark")
+  nil
+end
+
 describe "a save on a file a newer burl upgraded (WLOG-2)" do
   it "keeps set_body's text in the log, base unknown, and changes nothing else" do
     wla_while_open(WLA_WHILE_OPEN["a newer table"][1]) do |db, notes, note|
@@ -181,14 +189,14 @@ describe "a save on a file a newer burl upgraded (WLOG-2)" do
   describe "every other write stays refused" do
     WLA_WHILE_OPEN.each do |arm, arm_case|
       refusal, move = arm_case
-      it "while open, on #{arm}: a save is kept, a rename and a create refuse as today with no entry" do
+      it "while open, on #{arm}: a save is kept, a remark refuses as today with no entry" do
         wla_while_open(move) do |db, notes, note|
           before = wla_rows(db.path)
-          expect_raises(Exception) { notes.rename(note.id, "Beta") }.class.should eq(refusal)
+          expect_raises(Exception) { wla_remark(notes, note) }.class.should eq(refusal)
           wla_entries(db.path).should be_empty
           kept = expect_raises(Burl::KeptInLog) { notes.set_body(note.id, "kept") }
           kept.refused.class.should eq(refusal)
-          expect_raises(Exception) { notes.create(nil, "Gamma") }.class.should eq(refusal)
+          expect_raises(Exception) { wla_remark(notes, note) }.class.should eq(refusal)
           wla_entries(db.path).size.should eq(1)
           wla_rows(db.path).should eq(before)
         end
@@ -197,14 +205,14 @@ describe "a save on a file a newer burl upgraded (WLOG-2)" do
 
     WLA_AT_OPEN.each do |arm, arm_case|
       refusal, move = arm_case
-      it "at open, on #{arm}: a save is kept, a rename and a create refuse as today with no entry" do
+      it "at open, on #{arm}: a save is kept, a remark refuses as today with no entry" do
         wla_at_open(move) do |db, notes, note|
           before = wla_rows(db.path)
-          expect_raises(Exception) { notes.rename(note.id, "Beta") }.class.should eq(refusal)
+          expect_raises(Exception) { wla_remark(notes, note) }.class.should eq(refusal)
           wla_entries(db.path).should be_empty
           kept = expect_raises(Burl::KeptInLog) { notes.set_body(note.id, "kept") }
           kept.refused.class.should eq(refusal)
-          expect_raises(Exception) { notes.create(nil, "Gamma") }.class.should eq(refusal)
+          expect_raises(Exception) { wla_remark(notes, note) }.class.should eq(refusal)
           wla_entries(db.path).size.should eq(1)
           wla_rows(db.path).should eq(before)
         end

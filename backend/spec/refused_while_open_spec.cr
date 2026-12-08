@@ -14,15 +14,18 @@ private def rwo_other(db : Burl::Database, &)
 end
 
 # One write through `WriteTransaction`, as every write tool and gesture
-# makes one.
+# makes one. A remark, which the write log never keeps (ADR-0070
+# section 2): a create or a save would be kept instead of refused
+# (WLOG-2, WLOG-6), and this spec is about the refusal.
 private def rwo_write(notes : Burl::Notes) : Nil
-  notes.create(nil, "Written after")
+  note = notes.all.first
+  notes.annotate(note.id, notes.blocks.of(note.id).first.stable_id, "Written after")
 end
 
 private def rwo_db(&)
   with_test_db do |db|
     notes = Burl::Notes.new(db.db)
-    notes.create(nil, "Written by this build")
+    notes.create(nil, "Written by this build", body: "a line")
     yield db, notes
   end
 end
