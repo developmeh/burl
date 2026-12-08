@@ -121,8 +121,11 @@ private def dbv_fork_unpinned(&)
     with_scratch_path do |copy_path|
       notes = Burl::Notes.new(home.db)
       alpha = notes.create(nil, "Alpha", body: "one\ntwo\nthree")
+      dbv_tick
       notes.create(nil, "Beta", body: "(A) task\n(B) other")
+      dbv_tick
       parent = notes.create(nil, "Parent")
+      dbv_tick
       notes.create(parent.id, "Child", body: "leaf")
       Burl::Guidance.new(home.db).set(alpha.id, ["rule one", "rule two"])
       home.save
@@ -146,6 +149,16 @@ end
 
 private def dbv_note(db : Burl::Database, title : String) : Burl::Note
   Burl::Notes.new(db.db).all.find! { |n| n.title == title }
+end
+
+# MINT-TIE (plan 2184): notes made back to back are minted a millisecond
+# apart, so their UUID v7 stable ids sort in the order they were made.
+# Two minted in one millisecond sort by their random tail, and a drain
+# writes its notes' lines in stable-id order, so `blocks.id` -- which
+# DrainCanon reads as text -- would follow a coin flip
+# (`drains_by_verbs`' `drv_tick`, MR-HOLD).
+private def dbv_tick : Nil
+  sleep 2.milliseconds
 end
 
 describe "the file drain read through the store's verbs" do
@@ -244,6 +257,7 @@ describe "the file drain read through the store's verbs" do
         home.save
         home.publish_snapshot_to(sibling)
         dbv_change(sibling) { |copy| Burl::Notes.new(copy.db).create(nil, "Delta", body: "from a sibling") }
+        dbv_tick
         Burl::Notes.new(home.db).create(nil, "Epsilon", body: "home's own")
         dbv_drain("cp-sibling", home, sibling, times: 2) { |_, outcome| outcome.should_not start_with("raised") }
       end
@@ -302,6 +316,7 @@ describe "the file drain read through the store's verbs" do
       with_scratch_path do |sibling|
         File.copy(copy_path, sibling)
         dbv_change(copy_path) { |copy| Burl::Notes.new(copy.db).create(nil, "First", body: "drained first") }
+        dbv_tick
         dbv_change(sibling) { |copy| Burl::Notes.new(copy.db).create(nil, "Second", body: "drained after") }
         home.import_from!(copy_path)
         dbv_drain("cp-of-stamped-copy", home, sibling) { |_, outcome| outcome.should_not start_with("raised") }

@@ -109,6 +109,7 @@ private def cfv_home(&)
     with_test_db do |home|
       notes = Burl::Notes.new(home.db)
       review = notes.create(nil, "Review", body: "zero\none\ntwo")
+      cfv_tick
       other = notes.create(nil, "Other", body: "kept home")
       cfv_collide!(notes, review.id, 1, "one, mine", "one, theirs")
       cfv_collide!(notes, review.id, 2, "two, mine", "two, theirs")
@@ -117,6 +118,16 @@ private def cfv_home(&)
       yield home
     end
   end
+end
+
+# MINT-TIE (plan 2184): notes made back to back are minted a millisecond
+# apart, so their UUID v7 stable ids sort in the order they were made.
+# Two minted in one millisecond sort by their random tail, and a drain
+# writes its notes' lines in stable-id order, so `blocks.id` -- which
+# DrainCanon reads as text -- would follow a coin flip
+# (`drains_by_verbs`' `drv_tick`, MR-HOLD).
+private def cfv_tick : Nil
+  sleep 2.milliseconds
 end
 
 describe "the conflict queues reached through their modules (plan 2184, RECORDS-3)" do

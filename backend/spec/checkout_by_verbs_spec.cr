@@ -33,8 +33,11 @@ private def cbv_home(&)
     with_test_db do |home|
       notes = Burl::Notes.new(home.db)
       notes.create(nil, "Alpha", body: "one\ntwo\nthree")
+      cbv_tick
       notes.create(nil, "Beta", body: "(A) task")
+      cbv_tick
       parent = notes.create(nil, "Parent")
+      cbv_tick
       notes.create(parent.id, "Child", body: "leaf")
       home.save
       yield home
@@ -90,6 +93,16 @@ end
 # The history root a drain retained, the one a revert of it names.
 private def cbv_snapshot(home : Burl::Database, import_id : String) : String
   home.merkle.roots("history").find! { |r| r.reason == "import #{import_id}" }.name
+end
+
+# MINT-TIE (plan 2184): notes made back to back are minted a millisecond
+# apart, so their UUID v7 stable ids sort in the order they were made.
+# Two minted in one millisecond sort by their random tail, and a drain
+# writes its notes' lines in stable-id order, so `blocks.id` -- which
+# DrainCanon reads as text -- would follow a coin flip
+# (`drains_by_verbs`' `drv_tick`, MR-HOLD).
+private def cbv_tick : Nil
+  sleep 2.milliseconds
 end
 
 describe "checkout and the drain reaching roots through Merkle's methods (plan 2184, CHECKOUT-ROOTS)" do

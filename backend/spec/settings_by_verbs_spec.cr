@@ -89,6 +89,16 @@ private def rsv_open(path : String, & : Burl::Database ->) : Nil
   end
 end
 
+# MINT-TIE (plan 2184): notes made back to back are minted a millisecond
+# apart, so their UUID v7 stable ids sort in the order they were made.
+# Two minted in one millisecond sort by their random tail, and a drain
+# writes its notes' lines in stable-id order, so `blocks.id` -- which
+# DrainCanon reads as text -- would follow a coin flip
+# (`drains_by_verbs`' `drv_tick`, MR-HOLD).
+private def rsv_tick : Nil
+  sleep 2.milliseconds
+end
+
 describe "the file's settings and the note log reached through their modules (plan 2184, RECORDS-1)" do
   it "names neither file_settings nor note_log outside the modules that own them" do
     touches = {} of String => Array(String)
@@ -106,6 +116,7 @@ describe "the file's settings and the note log reached through their modules (pl
       with_test_db do |home|
         notes = Burl::Notes.new(home.db)
         notes.create(nil, "Kept", body: "one")
+        rsv_tick
         gone = notes.create(nil, "Gone", body: "two")
         rsv_settings(home).set!("font_size", "14")
         rsv_settings(home).set!("theme", "burl")
@@ -133,6 +144,7 @@ describe "the file's settings and the note log reached through their modules (pl
       with_test_db do |home|
         notes = Burl::Notes.new(home.db)
         top = notes.create(nil, "Forked", body: "a line")
+        rsv_tick
         notes.create(top.id, "Under", body: "b line")
         guidance = Burl::Guidance.new(home.db)
         guidance.set(top.id, ["a rule from home"])
