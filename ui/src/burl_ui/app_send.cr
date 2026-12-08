@@ -175,6 +175,9 @@ module Burl
         name = disc_pull_name
         by_diff = @send_by_diff
         held = @send_held
+        # A child takes the snapshot when burl-backend can be found, so the
+        # frame keeps drawing (SENDSNAPSHOT; `Burl::SnapshotChild`).
+        exe = fork_exe
         @send_url = url
         @send_bytes = 0
         @send_total = @send_size
@@ -195,17 +198,15 @@ module Burl
             nil
           end
           begin
-            # VACUUM INTO is one blocking call, so the window stops drawing
-            # while it runs: about 1.1 s for this repo's 260 MB burl.burl
-            # (burl-support, measured 2026-11-16). Sleeping first lets a
-            # frame show the send started before that pause.
+            # Sleeping first lets a frame show the send started. The snapshot
+            # itself runs in a child (`#send_snapshot!`), off this thread.
             sleep SEND_FRAME_FIRST
             # By diff when the host said it takes one: the counts are the
             # changes'. Nil (a refused drain, say) sends the whole file.
             sent = by_diff ? Burl::Serve::Client.send_up(url, code, db, held, progress: progress) : nil # rule:panelup
             unless sent
               @send_bytes = 0
-              db.publish_snapshot_to(snapshot)
+              send_snapshot!(exe, db, snapshot)
               @send_total = File.size(snapshot)
               sent = Burl::Serve::Client.send(url, code, snapshot, progress: progress)
             end
@@ -221,6 +222,21 @@ module Burl
             @send_done = true
           end
         end
+      end
+
+      # Writes Send's snapshot in a child process, which the fiber waits on
+      # through the scheduler, so the frame keeps drawing: the in-process
+      # `VACUUM INTO` held it for 1.7 s on a 331 MB notebook (SENDSNAPSHOT,
+      # measured 2026-12-08). With no burl-backend to run, or one that cannot
+      # start, it takes the snapshot here, as before.
+      private def send_snapshot!(exe : String?, db : Burl::Database, snapshot : String) : Nil
+        if exe
+          begin
+            return Burl::SnapshotChild.write!(exe, db.path, snapshot)
+          rescue Burl::SnapshotChild::Unavailable
+          end
+        end
+        db.publish_snapshot_to(snapshot)
       end
 
       # Called every frame by `App#update`, panel open or not, so a send
