@@ -7,6 +7,9 @@
 # out, every example held to the record before it (120 examples, 0 failures).
 # Re-recorded for format v43 (plan 280 MR-PANE, note 1068, on 364aaaf3a), twice, identical:
 # imports rows gained source_name, applied_notes and applied_blocks, and DrainCanon blanks scratch names.
+# Re-recorded for MR-TRUST (plan 280, note 1067, on 9ab7a960d), twice, identical: a drain records its copy
+# as a sender, so home.senders gains a row, which moves the ids' labels. With senders left out, every
+# example held to the record before it (backend-spec on the desk, 07d8a368f).
 fork	answer.matches-home	1 35727316e66a2e0b
 fork	fork.attribution_writes	2 f35cb5061e51e080
 fork	fork.blocks	4 5877f3d35c583095
@@ -33,26 +36,27 @@ drain	answer.conflicts	1 6ad986b6a3183131
 drain	answer.kept	1 d2a03f121907b131
 drain	answer.links	1 eb092999222a0189
 drain	answer.revocations	1 ad35028a432165e2
-drain	home.attribution_writes	4 3a7505285ce07773
-drain	home.blocks	6 8554e7794c23de29
+drain	home.attribution_writes	4 c67c37d4c2b0262d
+drain	home.blocks	6 88a0f78bd1c33a90
 drain	home.cross_signatures	4 4ec6d4cb8c85d331
-drain	home.edge_copies	4 ca2bdd7f5f45e8b5
-drain	home.guidance_acceptance	1 509b54e8c5039a51
+drain	home.edge_copies	4 4cb66e955d1ae281
+drain	home.guidance_acceptance	1 c709aa7d5b4a4864
 drain	home.guidance_blocks	1 30d38b791928334f
-drain	home.guidance_writes	1 18c29b2d3e3333a6
+drain	home.guidance_writes	1 b27260061fd6e7ce
 drain	home.identity_keys	4 a1ec1d0ab4027560
-drain	home.imports	1 f4df51208b33cd94
+drain	home.imports	1 3326b4759260d489
 drain	home.key_revocations	1 686716fc14e3d3b4
-drain	home.line_attributions	7 d8399dec6f96d55b
-drain	home.merge_conflicts	1 5ea3bbff45c90e7e
-drain	home.merkle_roots	12 2ae90434775f84bf
-drain	home.note_hashes	3 01a56665008039d5
-drain	home.note_log	3 3efdcbc214dbfc53
+drain	home.line_attributions	7 3ee2ea1512620802
+drain	home.merge_conflicts	1 d4dfb4e76e7aa72f
+drain	home.merkle_roots	12 22cf8245f441ad34
+drain	home.note_hashes	3 edfdf152afe0fafa
+drain	home.note_log	3 6b6df77967108bfc
 drain	home.notebook_identity	1 dd11f44fda3467f4
-drain	home.notes	3 2ebcc8cda4c0891f
-drain	home.object_edges	28 bba0fc7a6b4602d5
-drain	home.objects	27 069d9be7a44437b9
-drain	home.published_copies	1 f0a35cccea0e7675
+drain	home.notes	3 213916ccbbdf3c9b
+drain	home.object_edges	28 dbea629003c00030
+drain	home.objects	27 d46792d19a190799
+drain	home.published_copies	1 6cd4906cd0500cb3
+drain	home.senders	1 c98732b22d9dbff2
 drain	home.trust_records	1 b0717b12c8d534fb
 phone	answer.last-write	1 6a25a8cb95b13058
 phone	answer.pending-baseline	1 4a9ed0f962afd649

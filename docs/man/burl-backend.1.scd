@@ -13,6 +13,8 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *resolve* _PATH_ _ID_ (*mine*|*theirs*)++
 *burl-backend* *undo* _PATH_ _ID_++
 *burl-backend* *undo-arrival* _PATH_ _PROPOSAL_++
+*burl-backend* *senders* _PATH_++
+*burl-backend* *senders* _PATH_ *name* _SENDER_ _NAME_++
 *burl-backend* *guidance* _PATH_ _NOTE_ (*show*|*accept*|*unaccept*|*stop*|*unstop*|*enable*|*disable*)++
 *burl-backend* *trust* _PATH_ (*list*|*add* _KEYFILE_|*-* [--verified] [--name=_NAME_]|*remove* _NAME_)++
 *burl-backend* *copies* _PATH_++
@@ -128,6 +130,22 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	copy arrived, and anything written since goes too, kept in history.
 	The proposal leaves the list, and the copy's next *merge* asks again.
 	It is not allowed when another copy has arrived after this one.
+
+*senders* _PATH_
+	List the copies that have been merged into _PATH_, one line each:
+	the start of the copy's id, its name or *-*, whether it is trusted,
+	its policy, and *primary* for the primary machine. A copy is listed
+	from its first *merge* on, not trusted and with the *guarded* policy,
+	so every conflict it brings waits for you. Merging a copy never
+	changes this list's names, trust or policies, and never brings in
+	the copy's own list. A sender is not proof of who sent a copy:
+	anyone with the file can send as it.
+
+*senders* _PATH_ *name* _SENDER_ _NAME_
+	Name the sender whose id starts with _SENDER_, such as "my laptop".
+	The name replaces "copy" and the id on the author card of each line
+	the copy wrote. An empty _NAME_ clears it. It is not allowed when _SENDER_ starts no
+	sender's id, or more than one.
 
 *copies* _PATH_
 	List the copies made from _PATH_, each with its id, when it was

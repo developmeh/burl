@@ -20,11 +20,14 @@
 # out, every example held to the record before it (120 examples, 0 failures).
 # Re-recorded for format v43 (plan 280 MR-PANE, note 1068, on 364aaaf3a), twice, identical:
 # imports rows gained source_name, applied_notes and applied_blocks, and DrainCanon blanks scratch names.
+# Re-recorded for MR-TRUST (plan 280, note 1067, on 9ab7a960d), twice, identical: a drain records its copy
+# as a sender, so home.senders gains a row, which moves the ids' labels. With senders left out, every
+# example held to the record before it (backend-spec on the desk, 07d8a368f).
 stamped-drain	home.blocks	5 2461373afa65e6fa
-stamped-drain	home.imports	1 3c3fc8a3ed2f0ff1
-stamped-drain	home.merkle_roots	9 87a4e12ccc0c441f
-stamped-drain	home.note_hashes	3 092c2488f1d1c013
-stamped-drain	home.note_log	4 cd8c264e66f49fda
+stamped-drain	home.imports	1 da6de5dca67cafd3
+stamped-drain	home.merkle_roots	9 b0438c98e4851e49
+stamped-drain	home.note_hashes	3 95b5e8a82e93f2d6
+stamped-drain	home.note_log	4 04447801beb910b9
 stamped-drain	home.notebook_identity	1 e952df9aca5f865d
 stamped-drain	home.notes	3 752d4b9c69698559
 stamped-drain	home.notes_fts	3 3a4a11674521dc82
@@ -32,14 +35,15 @@ stamped-drain	home.notes_fts_config	1 3d2d7e71c1568337
 stamped-drain	home.notes_fts_data	12 4f7b4efe95a71998
 stamped-drain	home.notes_fts_docsize	3 c6945e3b9d3a694f
 stamped-drain	home.notes_fts_idx	10 71ca824f11b5d025
-stamped-drain	home.object_edges	24 96b8b50bc1e393ff
-stamped-drain	home.objects	20 d2454524b9c4978c
-stamped-drain	home.published_copies	1 1688aec5f41a9eb0
+stamped-drain	home.object_edges	24 503ec9a9cf468406
+stamped-drain	home.objects	20 4ca9da2e0dd117ec
+stamped-drain	home.published_copies	1 20cca73318a95335
+stamped-drain	home.senders	1 4a5e5fc991163351
 stamped-revert	home.blocks	6 3e3f1702f2e60bf8
-stamped-revert	home.imports	1 87c8f12b45e22fb3
-stamped-revert	home.merkle_roots	10 bc15b227f662195c
-stamped-revert	home.note_hashes	4 4b5b3f669ddea283
-stamped-revert	home.note_log	4 11bd3d6ce9f6689b
+stamped-revert	home.imports	1 9b211822899c154f
+stamped-revert	home.merkle_roots	10 a9162e38ec5cdbb5
+stamped-revert	home.note_hashes	4 f9627d2a1a5037e5
+stamped-revert	home.note_log	4 731585c80b0971de
 stamped-revert	home.notebook_identity	1 e952df9aca5f865d
 stamped-revert	home.notes	4 9c44b978936c6a84
 stamped-revert	home.notes_fts	4 6533b9dd288a0d29
@@ -47,9 +51,10 @@ stamped-revert	home.notes_fts_config	1 3d2d7e71c1568337
 stamped-revert	home.notes_fts_data	16 da0bf6cfbef3740c
 stamped-revert	home.notes_fts_docsize	4 01ad4f93f0b7902a
 stamped-revert	home.notes_fts_idx	14 3c8a037e32281da8
-stamped-revert	home.object_edges	24 a03b7494fa2d1934
-stamped-revert	home.objects	20 1cbee62b45150e8c
-stamped-revert	home.published_copies	1 2a4ac274da5fc839
+stamped-revert	home.object_edges	24 e58c123932b29f53
+stamped-revert	home.objects	20 47674d6fe8213417
+stamped-revert	home.published_copies	1 56724aa051c952e0
+stamped-revert	home.senders	1 312f928f77af5940
 discovered-drains	home.blocks	6 2e19c49fc086716a
 discovered-drains	home.imports	2 60995ecfd7b85b2c
 discovered-drains	home.merkle_roots	11 77467a643e654e5f

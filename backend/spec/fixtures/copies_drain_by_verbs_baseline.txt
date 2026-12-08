@@ -5,21 +5,25 @@
 # out, every example held to the record before it (120 examples, 0 failures).
 # Re-recorded for format v43 (plan 280 MR-PANE, note 1068, on 364aaaf3a), twice, identical:
 # imports rows gained source_name, applied_notes and applied_blocks, and DrainCanon blanks scratch names.
+# Re-recorded for MR-TRUST (plan 280, note 1067, on 9ab7a960d), twice, identical: a drain records its copy
+# as a sender, so home.senders gains a row, which moves the ids' labels. With senders left out, every
+# example held to the record before it (backend-spec on the desk, 07d8a368f).
 drained	home.blocks	4 6d06f2449bbf0e1d
-drained	home.imports	2 bca9dc2c59ade94b
-drained	home.merkle_roots	9 7d3a9fbf1200bbd7
-drained	home.note_hashes	2 18ea478b27c2f5e6
-drained	home.note_log	2 27c43f8b810d2005
+drained	home.imports	2 a788b5d9e4fa9be1
+drained	home.merkle_roots	9 78addfa40f8cb6b9
+drained	home.note_hashes	2 0b2964e6534b22fa
+drained	home.note_log	2 20ec2b1e8fb58fcf
 drained	home.notebook_identity	1 dd11f44fda3467f4
-drained	home.notes	2 54c3a90fe49a0000
+drained	home.notes	2 1b8fa4f2c960eaa6
 drained	home.notes_fts	2 94efd450f1393516
 drained	home.notes_fts_config	1 3d2d7e71c1568337
 drained	home.notes_fts_data	10 523a0d92da51a48f
 drained	home.notes_fts_docsize	2 b26f8f63afc44a7c
 drained	home.notes_fts_idx	8 055173b3bdff572c
-drained	home.object_edges	27 e0d9e442cf77cbe3
-drained	home.objects	23 85f680d442ff3b64
-drained	home.published_copies	1 b240764782b204fd
+drained	home.object_edges	27 b1991d859ee9e4c1
+drained	home.objects	23 7a8059cf3b0fa6cb
+drained	home.published_copies	1 066d1da55ad4e63d
+drained	home.senders	1 1a630eda00930106
 drained-copy	copy.blocks	4 4d6a7d301790e927
 drained-copy	copy.merkle_roots	7 b22238bef562f55a
 drained-copy	copy.note_hashes	2 d35c7a6da025b247
@@ -34,10 +38,10 @@ drained-copy	copy.object_edges	17 4d22f9d12d7587f9
 drained-copy	copy.objects	15 e1a41cade2e26e5e
 drained-copy	copy.published_copies	1 4ffa9d9ebea2520f
 revert0	home.blocks	4 d471d8c11a1429a3
-revert0	home.imports	2 552d4e35401e19f5
-revert0	home.merkle_roots	10 e471455980df5a9a
-revert0	home.note_hashes	2 a749f72a5114d0c9
-revert0	home.note_log	2 e5feec75245e1969
+revert0	home.imports	2 e2edca22f61d6d02
+revert0	home.merkle_roots	10 abcf2eb2d8ce493f
+revert0	home.note_hashes	2 1b689826a709e533
+revert0	home.note_log	2 8a5e61de6f114aef
 revert0	home.notebook_identity	1 e952df9aca5f865d
 revert0	home.notes	2 8373ae0fb8bef2ff
 revert0	home.notes_fts	2 31af38e93020d508
@@ -45,14 +49,15 @@ revert0	home.notes_fts_config	1 3d2d7e71c1568337
 revert0	home.notes_fts_data	12 9fbb75e7469951af
 revert0	home.notes_fts_docsize	2 834e8792936748de
 revert0	home.notes_fts_idx	10 71ca824f11b5d025
-revert0	home.object_edges	27 4796767c16062a8a
-revert0	home.objects	23 2a4f4c56332de17c
-revert0	home.published_copies	1 8555aa24c25db0d1
+revert0	home.object_edges	27 22dfd1d4e967df5b
+revert0	home.objects	23 b4b564415225d1d5
+revert0	home.published_copies	1 e9ebeb2c37ca07b2
+revert0	home.senders	1 42db2cd21e3126fb
 revert1	home.blocks	4 3c2e11fbaf13b971
-revert1	home.imports	2 555cccc33b13bbaa
-revert1	home.merkle_roots	11 639aa5cbbb5a45b7
-revert1	home.note_hashes	2 901a4ac61d897cf0
-revert1	home.note_log	2 baa45f1357ebafd6
+revert1	home.imports	2 94d45850d59c7f8f
+revert1	home.merkle_roots	11 15c77c510d476dd9
+revert1	home.note_hashes	2 208f2338bbb35adc
+revert1	home.note_log	2 7d54c59fa6b30459
 revert1	home.notebook_identity	1 e952df9aca5f865d
 revert1	home.notes	2 5056218f0f639f9a
 revert1	home.notes_fts	2 d63b7e68a9780950
@@ -60,9 +65,10 @@ revert1	home.notes_fts_config	1 3d2d7e71c1568337
 revert1	home.notes_fts_data	16 d2292705bdf9e084
 revert1	home.notes_fts_docsize	2 8087ba75bc70a21d
 revert1	home.notes_fts_idx	14 3c8a037e32281da8
-revert1	home.object_edges	27 3d6a276226df43fe
-revert1	home.objects	23 3f5c66dbe451a4b5
-revert1	home.published_copies	1 aebb342848528bd6
+revert1	home.object_edges	27 cac2d4695b1c854f
+revert1	home.objects	23 bd69754c8b05995a
+revert1	home.published_copies	1 1358ff2ace05af23
+revert1	home.senders	1 02ae9338063f2d80
 desk-pull	rebuilt.blocks	1 ba4541b128b958c4
 desk-pull	rebuilt.merkle_roots	3 0150b8c8dc7d6460
 desk-pull	rebuilt.note_hashes	1 4feb432133d134a5

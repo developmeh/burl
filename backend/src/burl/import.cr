@@ -2,6 +2,7 @@ require "db"
 require "uuid"
 require "./database"
 require "./drains"
+require "./senders"
 require "./conflict_answers"
 require "./private_temp"
 require "./merkle"
@@ -1087,6 +1088,9 @@ module Burl
           home_live = store.root_hash
           store.retain!("import #{import_id}", home_live)
           Drains.start!(conn, import_id, source.copy_id, base, source.theirs_root, home_live, carries_attachments: true)
+          # The copy's sender, on its first arrival, untrusted and guarded
+          # (MR-TRUST, note 1067). A discovered source has no token to record.
+          source.copy_id.try { |token| Senders.record!(conn, token) }
 
           pass = plan(conn, store, source, base, home_live, device, import_id)
           # The preview's snapshots, at the preview's points (#450):

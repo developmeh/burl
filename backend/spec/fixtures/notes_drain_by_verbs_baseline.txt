@@ -6,21 +6,25 @@
 # to the record before it (120 examples, 0 failures).
 # Re-recorded for format v43 (plan 280 MR-PANE, note 1068, on 364aaaf3a), twice, identical:
 # imports rows gained source_name, applied_notes and applied_blocks, and DrainCanon blanks scratch names.
-file-drain	answer.report	1 48d53e481cdbd6fb
+# Re-recorded for MR-TRUST (plan 280, note 1067, on 9ab7a960d), twice, identical: a drain records its copy
+# as a sender, so home.senders gains a row, which moves the ids' labels. With senders left out, every
+# example held to the record before it (backend-spec on the desk, 07d8a368f).
+file-drain	answer.report	1 e138b61e28eb6bee
 file-drain	answer.titles	1 af6d85c75dc362b1
 file-drain	home.blocks	10 61fd3631490b943c
-file-drain	home.edge_copies	10 dd0c8f59324f29f5
-file-drain	home.guidance_acceptance	1 eeb465ee26053ee2
+file-drain	home.edge_copies	10 680213d6e436d7a0
+file-drain	home.guidance_acceptance	1 15896c7216ee35bb
 file-drain	home.guidance_blocks	2 6b012a11ff9e5beb
-file-drain	home.imports	1 1e8d8f25d319a02e
-file-drain	home.merkle_roots	13 598bc4bf7958f7a9
-file-drain	home.note_hashes	6 eba5eff4eb25172d
-file-drain	home.note_log	8 ff924ae801594401
+file-drain	home.imports	1 1806d953be3e49ce
+file-drain	home.merkle_roots	13 00f8eb1f14b7097c
+file-drain	home.note_hashes	6 161fa292c8546a5a
+file-drain	home.note_log	8 75fac197adb1db39
 file-drain	home.notebook_identity	1 dd11f44fda3467f4
-file-drain	home.notes	6 124b27933d07b501
-file-drain	home.object_edges	74 824326dd9c3686a3
-file-drain	home.objects	52 d118611962909d0d
-file-drain	home.published_copies	1 469903f67ec3d3f5
+file-drain	home.notes	6 a7a62a074042dde9
+file-drain	home.object_edges	74 afc4c375fd652b35
+file-drain	home.objects	52 cc2b3d07225b2b52
+file-drain	home.published_copies	1 99c34c392b847a47
+file-drain	home.senders	1 0cf2ef2ff6a5cd0d
 objects-drain	answer.titles	1 af6d85c75dc362b1
 objects-drain	home.blocks	10 11cea7fcd5a960fd
 objects-drain	home.edge_copies	2 f6c35289eb76c304

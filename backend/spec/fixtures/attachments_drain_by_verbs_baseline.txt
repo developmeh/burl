@@ -5,27 +5,31 @@
 # to the record before it (120 examples, 0 failures).
 # Re-recorded for format v43 (plan 280 MR-PANE, note 1068, on 364aaaf3a), twice, identical:
 # imports rows gained source_name, applied_notes and applied_blocks, and DrainCanon blanks scratch names.
+# Re-recorded for MR-TRUST (plan 280, note 1067, on 9ab7a960d), twice, identical: a drain records its copy
+# as a sender, so home.senders gains a row, which moves the ids' labels. With senders left out, every
+# example held to the record before it (backend-spec on the desk, 07d8a368f).
 file-drain	answer.listed	1 9d38050b845350a4
 file-drain	home.blocks	2 ebfce9f41cbe5161
 file-drain	home.file_chunks	2 02c2940e2076e748
-file-drain	home.files	2 4ab7613f1f69fc81
-file-drain	home.imports	1 b44722b589dd93d3
-file-drain	home.merkle_roots	9 890ffde9be9c8fc7
+file-drain	home.files	2 490722d284f62b6d
+file-drain	home.imports	1 d4ef926ff2190d80
+file-drain	home.merkle_roots	9 a9299b2458b77f5b
 file-drain	home.note_files	2 fa2931015a88570e
-file-drain	home.note_hashes	2 d49e7abe19a4b46d
-file-drain	home.note_log	2 a0d384d649f27156
+file-drain	home.note_hashes	2 15f6502f6d135836
+file-drain	home.note_log	2 14b5c1e83f4c6c76
 file-drain	home.notebook_identity	1 dd11f44fda3467f4
-file-drain	home.notes	2 a7d5475f847398a2
+file-drain	home.notes	2 1b60a58ca8bd5492
 file-drain	home.notes_fts	2 b88046fd7a0b9a71
 file-drain	home.notes_fts_config	1 3d2d7e71c1568337
 file-drain	home.notes_fts_data	6 75c140e3b10f324d
 file-drain	home.notes_fts_docsize	2 9ad367b14dc925ee
 file-drain	home.notes_fts_idx	4 ecc0722517df93ce
-file-drain	home.object_edges	18 bb5e6f4ef034080c
-file-drain	home.objects	16 02281abb919e9517
-file-drain	home.published_copies	1 e5d89469a556a69d
+file-drain	home.object_edges	18 899e9e813a24af76
+file-drain	home.objects	16 634cf59939f45999
+file-drain	home.published_copies	1 0cafd7db8d496a9e
+file-drain	home.senders	1 c5b87ce664d95f58
 file-drain	home.shortcuts	2 b18cf3fe7603b8be
-file-drain	home.sqlar	1 731c9d4b1573458d
+file-drain	home.sqlar	1 8c23bb979fd21fd4
 refusals	answer.chunk-bytes	1 26c5b0db0ec3f8b2
 refusals	answer.name	1 8ee1e0dca71d9442
 refusals	answer.sqlar-bytes	1 0d160405a9911370

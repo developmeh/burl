@@ -9,6 +9,9 @@
 # out, every example held to the record before it (120 examples, 0 failures).
 # Re-recorded for format v43 (plan 280 MR-PANE, note 1068, on 364aaaf3a), twice, identical:
 # imports rows gained source_name, applied_notes and applied_blocks, and DrainCanon blanks scratch names.
+# Re-recorded for MR-TRUST (plan 280, note 1067, on 9ab7a960d), twice, identical: a drain records its copy
+# as a sender, so home.senders gains a row, which moves the ids' labels. With senders left out, every
+# example held to the record before it (backend-spec on the desk, 07d8a368f).
 fork	answer.matches-home	1 35727316e66a2e0b
 fork	fork.annotations	3 11eecc42f4a8f80d
 fork	fork.blocks	2 80bdf1b3566a4db3
@@ -44,40 +47,42 @@ waiting	home.notes_fts_idx	5 883f374585818aa6
 waiting	home.object_edges	49 ae2be75a1c7db229
 waiting	home.objects	34 32d4157830a35357
 waiting	home.published_copies	1 56d89735313ef4e8
-drain	home.annotations	4 ddb089899ac86547
-drain	home.blocks	3 29544d6a83c3ffc3
-drain	home.edge_copies	3 71f6c5354e5de9fd
-drain	home.imports	1 5bfdcf4f96000612
-drain	home.merkle_roots	11 b017563610f60da1
-drain	home.note_hashes	2 438a34e63b00120c
-drain	home.note_log	3 b8d5c6c91c9a36a5
+drain	home.annotations	4 558da1a54fbd00aa
+drain	home.blocks	3 438a5df604567f2c
+drain	home.edge_copies	3 4b572597f193147c
+drain	home.imports	1 eaf2dd438a909be5
+drain	home.merkle_roots	11 148931d7850a8565
+drain	home.note_hashes	2 0e24996c1ac0450b
+drain	home.note_log	3 19087061c146b0e6
 drain	home.notebook_identity	1 548c76b3f92fed59
-drain	home.notes	2 9bbb064e6883e9b3
+drain	home.notes	2 52e87563e0a2dbcc
 drain	home.notes_fts	2 eb6aa5f6ec559a38
 drain	home.notes_fts_config	1 3d2d7e71c1568337
 drain	home.notes_fts_data	7 29a5e72c4f077ef0
 drain	home.notes_fts_docsize	2 5c41dc040a848ad9
 drain	home.notes_fts_idx	5 883f374585818aa6
-drain	home.object_edges	51 8f3cebdce7f2d45a
-drain	home.objects	35 a907552234a17f1e
-drain	home.published_copies	1 ed652fe193c17afc
-drain-revert	home.annotations	3 024d0c5cd173871e
-drain-revert	home.blocks	3 6fa3ab0e07510ec5
-drain-revert	home.edge_copies	3 d347ff61969e478b
-drain-revert	home.imports	1 9ec942806bfed27a
-drain-revert	home.merkle_roots	12 0c34902bc3b9b0bb
-drain-revert	home.note_hashes	2 a428be0d1db338da
-drain-revert	home.note_log	3 89306c48b57cf0c5
+drain	home.object_edges	51 f490e21aa8c3bf50
+drain	home.objects	35 c815beb006f9d3e9
+drain	home.published_copies	1 601aaa6a48f70276
+drain	home.senders	1 1432883358fdfd16
+drain-revert	home.annotations	3 a711100b6bf36f61
+drain-revert	home.blocks	3 f3ed40028fd5a0f6
+drain-revert	home.edge_copies	3 ac8e4a9cfdc97c6c
+drain-revert	home.imports	1 02f89ee1fc419612
+drain-revert	home.merkle_roots	12 2a335422d376e313
+drain-revert	home.note_hashes	2 7a473ba95d393fe0
+drain-revert	home.note_log	3 67c6c71e97a59d6a
 drain-revert	home.notebook_identity	1 548c76b3f92fed59
-drain-revert	home.notes	2 7c126d28ee83000e
+drain-revert	home.notes	2 903fe7f974bfb0b3
 drain-revert	home.notes_fts	2 eb6aa5f6ec559a38
 drain-revert	home.notes_fts_config	1 3d2d7e71c1568337
 drain-revert	home.notes_fts_data	9 17f5429a6205c5b1
 drain-revert	home.notes_fts_docsize	2 5c41dc040a848ad9
 drain-revert	home.notes_fts_idx	7 a5dbf39fae8e7a44
-drain-revert	home.object_edges	51 9a4cc661946db383
-drain-revert	home.objects	35 419c04cc1d5ef108
-drain-revert	home.published_copies	1 9bd8fdec602fab52
+drain-revert	home.object_edges	51 acbdcea31c99fb71
+drain-revert	home.objects	35 9ee214275fdb0cdd
+drain-revert	home.published_copies	1 89f40c618a6e600d
+drain-revert	home.senders	1 42c6a7c0f96a94ff
 pull	answer.retired	1 8e320d49c9bb7834
 pull	phone.annotations	2 2bf03f7b25778c01
 pull	phone.blocks	1 1fc86e43b33a66fc
