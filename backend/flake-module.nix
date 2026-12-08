@@ -91,6 +91,10 @@
         name = "burl-backend-spec";
         dir = "backend";
         bin = config.packages.backend-spec-binary;
+        # Eight processes at once, each every eighth example (plan 281
+        # SPECSHARD, nix/spec-shards.sh): 79 s against 7:43 for one, on the
+        # desk at start load 13 (2026-12-08).
+        shards = 8;
         # openssh: ssh_agent_spec starts a real ssh-agent and makes its
         # keys with ssh-keygen and ssh-add. strace: identity_atomic_spec's
         # witness that AtomicReplace fsyncs a temporary before renaming it

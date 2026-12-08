@@ -12,6 +12,15 @@ require "./support/busy"
 # that wants to watch runs.
 Burl::WriteAudit.enabled = true
 
+# A sharded run (nix/spec-shards.sh, plan 281 SPECSHARD) hands each
+# process `SPEC_SPLIT=i%N`, which the runner has already read by the time
+# the suite starts. Ten examples start this same binary again to run one
+# example (`-e`) in a child; a child that inherited the split would apply
+# it to its one-example list and, in every shard but the first, run
+# nothing. Measured: identity_atomic_spec's strace witness, at 8 shards,
+# found no temporary in its trace. So the split stops at this process.
+Spec.before_suite { ENV.delete("SPEC_SPLIT") }
+
 # Puts the environment and `Burl::Attribution`'s process-wide writer,
 # identity and device signer back after every example. Every backend spec
 # file runs in one binary, so whatever one example sets is otherwise still
