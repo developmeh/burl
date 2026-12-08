@@ -693,7 +693,7 @@ module Burl
     # is nothing for a person to have edited, and a bad call is refused
     # loudly rather than silently doing nothing.
     def self.resolve!(db : Database, id : Int64, resolution : Resolution,
-                      edited_text : String? = nil) : Nil
+                      edited_text : String? = nil, policy : String? = nil) : Nil
       # Plan 285 (lane-busywrites; the audit, note 404): several windows
       # that must not be cut off part way, so this waits for the lock even
       # inside a caller's refuse-at-once scope (the UI's frame).
@@ -787,7 +787,9 @@ module Burl
         # `#apply_scalars!`) rolls the claim back too, so the row stays
         # open for answering again (`resolve_race_spec.cr`,
         # `reintegration_refusal_spec.cr`).
-        decided_by = decided_by_for(Attribution.process)
+        # A policy that settles the row on arrival names itself (MR-TRUST,
+        # note 1067); otherwise who answered is read off the process.
+        decided_by = policy || decided_by_for(Attribution.process)
         claimed = WriteTransaction.open(db.db) do |conn|
           next false unless claim_on(conn, id, resolution, decided_by)
           db.merkle.on_connection(conn) do

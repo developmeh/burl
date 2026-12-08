@@ -136,7 +136,7 @@ describe "MR-TRUST: burl-backend senders (plan 280, note 1067)" do
 
       said = IO::Memory.new
       Burl::CLI.run(["senders", path, "name", token[0, 6], "my laptop"], said, IO::Memory.new).should eq(Burl::CLI::OK)
-      said.to_s.should eq("named sender #{token[0, 8]} my laptop\n")
+      said.to_s.should eq("sender #{token[0, 8]} is named my laptop\n")
 
       db = Burl::Database.open(path)
       begin
@@ -148,7 +148,7 @@ describe "MR-TRUST: burl-backend senders (plan 280, note 1067)" do
 
       said = IO::Memory.new
       Burl::CLI.run(["senders", path, "name", token[0, 6], " "], said, IO::Memory.new).should eq(Burl::CLI::OK)
-      said.to_s.should eq("cleared the name of sender #{token[0, 8]}\n")
+      said.to_s.should eq("sender #{token[0, 8]} has no name now\n")
     end
   end
 
@@ -162,7 +162,7 @@ describe "MR-TRUST: burl-backend senders (plan 280, note 1067)" do
       err.to_s.should eq("no sender's id starts with zzzz\n")
       err = IO::Memory.new
       Burl::CLI.run(["senders", path, "rename"], IO::Memory.new, err).should eq(Burl::CLI::REFUSED)
-      err.to_s.should eq("senders takes PATH, or PATH name SENDER NAME\n")
+      err.to_s.should eq(Burl::CLI::SENDERS_USAGE + "\n")
     end
   end
 end

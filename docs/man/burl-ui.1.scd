@@ -418,6 +418,10 @@ mouse, and its panel takes a few keys.
 	In the Proposals pane, move to the previous or next proposal in the
 	list. Mine, Theirs and Edit... there are buttons only. Escape closes
 	the pane.
+*Enter*
+	In the Proposals pane, after *Name...*, save the sender's name. Escape
+	leaves the name box, or the sender's settings after *Trust...*,
+	before it closes the pane.
 *0*, *1*, *2*...
 	On an unfolded conflict card, keep mine (0) or take that numbered
 	version. Escape folds the card.

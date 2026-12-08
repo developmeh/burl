@@ -2094,7 +2094,8 @@ module Burl
           # The Serve panel's address and code, through the method
           # `#update_serve` also calls, so a scripted `type:` takes the
           # keyboard's path (serve-small-window-type-hidden).
-        when Mode::Serve then serve_type_char(ch)
+        when Mode::Serve     then serve_type_char(ch)
+        when Mode::Proposals then proposal_type_char(ch)
         when Mode::ShaderEdit
           # Plan 186 slice 10: a new shader's name, or its source.
           if @shader_name_focused

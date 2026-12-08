@@ -257,6 +257,11 @@ module Burl
         # Escape closes, Up and Down move through the list. Mine, Theirs
         # and Edit... are clicks only.
         row rows, Chain::ProposalsCommit, 0, Key::Escape, "escape", N, ANY
+        # MR-TRUST 2b (REVIEW 2367): Enter saves the name typed after Name...;
+        # Escape steps back out of the name box or the sender's settings
+        # first (`App#proposal_escape!`).
+        row rows, Chain::ProposalsCommit, 0, Key::Enter, "proposal-enter", N, ANY
+        row rows, Chain::ProposalsCommit, 0, Key::KpEnter, "proposal-enter", N, ANY
         c = Chain::ProposalsKeys
         row rows, c, 0, Key::Up, "proposal-prev", N, ANY
         row rows, c, 1, Key::Down, "proposal-next", N, ANY

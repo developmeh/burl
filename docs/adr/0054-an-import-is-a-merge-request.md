@@ -318,6 +318,18 @@ before, 1 after). These are stated as mechanics rather than asked:
 
 ### Senders and trust before plan 411
 
+**2026-12-08, Paul, REVIEW 2367 (plan 280, note 1067): only a person
+trusts a sender, one sender at a time, and linking a machine grants a
+sender nothing.** Plan 411 has landed, so "until plan 411, it means one of
+Paul's own machines" below no longer settles it: a copy sent from a
+linked machine starts not trusted, like any other. A policy other than
+guarded needs the sender trusted first. A deciding policy answers every
+contested item, including an edit to a note that is archived or in
+Deleted (`archived_edit`, where Theirs leaves the note where it is, per
+REVIEW 2332 Q3) and a file both sides changed (`attachment`). Its answer
+names the policy in `decided_by` and can be undone like any other
+(ADR-0071). The examples are in `backend/spec/senders_policy_spec.cr`.
+
 What can say who sent a drain today, read off source:
 
 - **The lineage**: `published_copies.copy_id`, minted when home publishes
@@ -369,6 +381,13 @@ machine revokes it.
 
 No policy orders edits by time, because the Product rule that nothing
 depends on two machines' clocks agreeing stands.
+
+**2026-12-08, correcting the table below (plan 280, note 1067;
+burl-coordinator):** deletion against an edit is not a contested item.
+The drain settles it, and edit beats deletion: an edited note comes back,
+and a folder comes back whole. No row waits for it, so no policy decides
+it, and its row in the table describes nothing that happens. Making a
+sender's deletion win would be a new shape, and a new review.
 
 What each does with each contested shape:
 

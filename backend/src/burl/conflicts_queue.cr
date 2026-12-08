@@ -114,6 +114,28 @@ module Burl
         SQL
     end
 
+    # The waiting rows of drain `import_id` that were already waiting, with
+    # the same text from the copy, on one of the `earlier` arrivals it
+    # superseded: the copy did not change them again. A policy leaves them
+    # waiting (Paul, REVIEW 2367, the settings frame: "Items already
+    # waiting stay waiting: a policy never answers them after the fact").
+    def self.waiting_unchanged(session : DB::Database | DB::Connection, import_id : String,
+                               earlier : Array(String)) : Set(Int64)
+      ids = Set(Int64).new
+      earlier.each do |old|
+        session.query_all(<<-SQL, import_id, old, SUPERSEDED, as: Int64).each { |id| ids << id }
+          SELECT n.id FROM merge_conflicts n
+           WHERE n.import_id = ? AND n.resolved_at IS NULL
+             AND EXISTS (SELECT 1 FROM merge_conflicts o
+                          WHERE o.import_id = ? AND o.resolution = ?
+                            AND o.block_stable_id = n.block_stable_id
+                            AND IFNULL(o.cell, -1) = IFNULL(n.cell, -1)
+                            AND o.theirs_hash IS n.theirs_hash)
+          SQL
+      end
+      ids
+    end
+
     # Drops every row drain `import_id` queued, answered or not: a revert
     # undoes the drain (`Checkout.unwind_imports`).
     def self.drop_for_import!(conn : DB::Connection, import_id : String) : Nil

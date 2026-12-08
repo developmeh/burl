@@ -213,6 +213,7 @@ A sticker is pinned to a spot on a note's page; [Settings and command line](sett
 | M, T, E | In the conflicts panel: keep mine, take theirs, edit by hand. |
 | Left, Up, Right, Down | In the conflicts panel, move to the previous or next conflict. |
 | Up, Down | In the Proposals pane, move to the previous or next proposal in the list. Mine, Theirs and Edit... there are buttons only. Escape closes the pane. |
+| Enter | In the Proposals pane, after **Name...**, save the sender's name. Escape leaves the name box, or the sender's settings after **Trust...**, before it closes the pane. |
 | 0, 1, 2... | On an unfolded conflict card, keep mine (0) or take that numbered version. Escape folds the card. |
 | Up, Down, Delete | In the spelling dictionary, Up and Down move the highlight and Delete forgets the highlighted word. |
 | Tab | In the Serve and Tracing panels, moves to the next field. |

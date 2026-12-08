@@ -1305,6 +1305,12 @@ module Burl
       # no view reads (plan 284; `Database#drains_in_process`).
       db.note_drain_committed!
       committed.try &.call
+      # MR-TRUST (note 1067): a trusted sender's policy answers what it
+      # decides, after the drain's commit, through the same answer a person
+      # gives, so each item it decides keeps its Undo.
+      if (token = source.copy_id) && decide_by_policy!(db, import_id, token)
+        waiting = db.db.using_connection { |conn| Conflicts.waiting_for(conn, import_id) }
+      end
 
       result = Result.new(import_id, merged_root, waiting || conflicts.size,
         reorders_declined: declined.size, settings_carried: carried_settings,
@@ -4581,3 +4587,5 @@ end
 
 # The file drain reads a copy through these (plan 2184 STORE-1).
 require "./import_file"
+# A trusted sender's policy settles what it decides on arrival (MR-TRUST).
+require "./import_policy"

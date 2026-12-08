@@ -92,6 +92,19 @@ module Burl
       session.query_one?("SELECT superseded_by FROM imports WHERE import_id = ?", import_id, as: String?)
     end
 
+    # How many times copy `copy_id` has arrived here: its drains, open,
+    # closed or replaced. One on its first arrival (MR-TRUST 2b, the
+    # "new sender" tag).
+    def self.arrivals_of_copy(session : DB::Database | DB::Connection, copy_id : String) : Int32
+      session.scalar("SELECT COUNT(*) FROM imports WHERE copy_id = ?", copy_id).as(Int64).to_i
+    end
+
+    # The drains drain `import_id` superseded: its copy's earlier arrivals
+    # that were still open when it came.
+    def self.superseded_of(session : DB::Database | DB::Connection, import_id : String) : Array(String)
+      session.query_all("SELECT import_id FROM imports WHERE superseded_by = ?", import_id, as: String)
+    end
+
     # The open proposals, oldest first: each drain's id and copy id.
     def self.open(session : DB::Database | DB::Connection) : Array({String, String?})
       session.query_all("SELECT import_id, copy_id FROM imports WHERE state = 'open' ORDER BY started_at, rowid",

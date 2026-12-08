@@ -205,6 +205,7 @@ module Burl
         "conflict-take-theirs"         => "Take theirs",
         "proposal-prev"                => "Previous or next proposal",
         "proposal-next"                => "Previous or next proposal",
+        "proposal-enter"               => "Save the sender's name",
         "decorate-climb"               => "Pick the panel's parent",
         "decorate-descend"             => "Pick the panel's child",
         "decorate-panels-up"           => "Move the selection",

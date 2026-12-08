@@ -52,10 +52,6 @@ module Burl
 
       # "copy 3f2a", the frames' label: a sender is its copy's token until
       # plan 411 names it.
-      def proposal_sender(entry : Burl::Proposals::Entry) : String
-        entry.copy_id.try { |id| "copy #{id[0, 4]}" } || "a copy"
-      end
-
       # A time as the pane shows it: hours and minutes here, or the
       # harness's pinned clock (`BURL_UI_CLOCK`).
       def proposal_clock(iso : String?) : String
@@ -66,8 +62,8 @@ module Burl
       def proposal_list_sub(entry : Burl::Proposals::Entry) : String
         case entry.state
         when "superseded" then "replaced at #{proposal_clock(entry.replaced_at)}"
-        when "accepted"   then "not trusted · closed #{proposal_clock(entry.closed_at)}"
-        else                   "not trusted · #{entry.waiting} waiting"
+        when "accepted"   then "#{proposal_trust_word(entry)} · closed #{proposal_clock(entry.closed_at)}"
+        else                   "#{proposal_trust_word(entry)} · #{entry.waiting} waiting"
         end
       end
 
@@ -99,6 +95,10 @@ module Burl
           draw_proposal_bottom_buttons(x, y, w, h, false)
           return
         end
+        if proposal_settings
+          draw_proposal_sender_settings(entry, x, y, w, h)
+          return
+        end
         closed = entry.state == "superseded"
         row = draw_proposal_header(entry, x, y, w, closed)
         row = draw_proposal_notice(x, row, w)
@@ -112,10 +112,27 @@ module Burl
       private def draw_proposal_header(entry : Burl::Proposals::Entry, x : Int32, y : Int32, w : Int32,
                                        closed : Bool) : Int32
         ink = closed ? Chrome.hint : Palette.text
-        title = "From #{proposal_sender(entry)}"
-        draw_text(title, x, y, PROPOSAL_FONT, ink, Fonts::Face::Bold)
-        mark_x = x + measure_text(title, PROPOSAL_FONT, Fonts::Face::Bold) + 14
-        draw_text("not trusted", mark_x, y + 2, PROPOSAL_SMALL, closed ? Chrome.hint : Chrome.error)
+        if proposal_naming? && !closed
+          # Name... (REVIEW 2367, proposal-sender-first): the title is a
+          # text box until Enter saves it or Escape leaves it.
+          draw_text("From", x, y, PROPOSAL_FONT, ink, Fonts::Face::Bold)
+          bx = x + measure_text("From ", PROPOSAL_FONT, Fonts::Face::Bold)
+          # The box runs up to Name..., so the tag waits until the name is in.
+          bw = x + w - 136 - bx
+          Raylib.draw_rectangle(bx, y - 4, bw, 22, RENAME_FIELD_BG)
+          draw_thin_outline(bx, y - 4, bw, 22, find_border_color)
+          draw_boxed_line_edit(proposal_name_field, "panel.proposals.name_field", {bx, y - 4, bw, 22},
+            bx + 4, y, PROPOSAL_FONT)
+        else
+          title = "From #{proposal_sender(entry)}"
+          draw_text(title, x, y, PROPOSAL_FONT, ink, Fonts::Face::Bold)
+          mark_x = x + measure_text(title, PROPOSAL_FONT, Fonts::Face::Bold) + 14
+        end
+        if mark_x
+          tag_ink = closed ? Chrome.hint : (proposal_trusted?(entry) ? Palette.seen_added : Chrome.error)
+          draw_text(proposal_trust_tag(entry), mark_x, y + 2, PROPOSAL_SMALL, tag_ink)
+        end
+        draw_proposal_sender_buttons(entry, x, y, w) unless closed
         draw_text(proposal_header_sub(entry), x, y + 19, PROPOSAL_SMALL, Chrome.hint)
         y + 38
       end
