@@ -659,7 +659,16 @@
       # passes "/", so its verdicts read as a laptop control.sh run's on the
       # same list, byte for byte.
       # The build succeeds whatever control.sh exits: `$out/rc` holds that.
-      legacyPackages.plantumlControl = { src, list, old, new, jobs ? 8, prefix ? "" }:
+      # While the chunks run it prints `control: N of M sources judged`
+      # each time another `every` verdicts are in, and a last line when
+      # every chunk has finished; `$out/progress` keeps the same lines.
+      # control21 (28,716 sources) was otherwise silent for 26 minutes on
+      # the desk, past the stall watchdog's 20. 1000 is a line every 10 to
+      # 20 s for most of it, but the last chunks are slow (27,000 came 3
+      # minutes after 26,000, then nothing for 11 more), so the count is
+      # also said once `quiet` seconds pass with it moved. A run that stops
+      # judging still goes quiet, so the watchdog still catches it.
+      legacyPackages.plantumlControl = { src, list, old, new, jobs ? 8, prefix ? "", every ? 1000, quiet ? 300 }:
         pkgs.stdenv.mkDerivation {
           name = "plantuml-control";
           src = lib.fileset.toSource {
@@ -688,7 +697,33 @@
               (${pkgs.bash}/bin/bash $control "$c" ${old}/bin/plantuml ${new}/bin/plantuml "$c.out" > "$c.log" 2>&1) &
               pids+=($!)
             done
+            # Progress: a line for each `every` verdicts in, then a last one.
+            # The milestones are caught up after the wait too, so a fast run
+            # prints the same lines as a slow one. Between milestones, a
+            # line with the count once `quiet` seconds pass, if it moved.
+            total=$(grep -c . $TMPDIR/list || true)
+            judged() { cat $TMPDIR/chunks/c[0-9][0-9][0-9].out 2>/dev/null | wc -l; }
+            next=${toString every}
+            said=0
+            said_at=$(date +%s)
+            : > $TMPDIR/progress
+            say() {
+              echo "control: $1 of $total sources judged" | tee -a $TMPDIR/progress
+              said=$1
+              said_at=$(date +%s)
+            }
+            milestones() {
+              local n; n=$(judged)
+              while [ "$n" -ge "$next" ]; do
+                say $next
+                next=$((next + ${toString every}))
+              done
+              if [ "$n" -gt "$said" ] && [ $(( $(date +%s) - said_at )) -ge ${toString quiet} ]; then say $n; fi
+            }
+            while [ -n "$(jobs -rp)" ]; do sleep 2; milestones; done
             for p in "''${pids[@]}"; do wait "$p" || true; done
+            milestones
+            echo "control: $(judged) of $total sources judged, every chunk finished" | tee -a $TMPDIR/progress
             : > $TMPDIR/verdicts.src
             for c in $TMPDIR/chunks/c[0-9][0-9][0-9]; do
               if [ -f "$c.out" ]; then cat "$c.out" >> $TMPDIR/verdicts.src; fi
@@ -700,7 +735,7 @@
           '';
           installPhase = ''
             mkdir -p $out
-            cp $TMPDIR/rc $TMPDIR/tally $TMPDIR/stderr $TMPDIR/verdicts $TMPDIR/list $out/
+            cp $TMPDIR/rc $TMPDIR/tally $TMPDIR/stderr $TMPDIR/verdicts $TMPDIR/list $TMPDIR/progress $out/
           '';
         };
 
@@ -939,7 +974,8 @@
       # exit status are byte for byte one control.sh run's over the same
       # list, and `prefix` changes only how each source is named (plan 281,
       # BOXCONTROL). The list has a blank line, a missing source, an empty
-      # one and no final newline, and more chunks than one source each.
+      # one and no final newline, and more chunks than one source each. Its
+      # progress lines name every second verdict and then the whole count.
       legacyPackages.plantumlChecks.plantuml-box-control =
         let
           stand = body: pkgs.writeShellScriptBin "plantuml" ''
@@ -961,7 +997,7 @@
             : > $out/empty.puml
           '';
           list = pkgs.writeText "control-list" "d/plain.puml\nd/refuse.puml\n\nd/drift.puml\np1.puml\nd/moveme.puml\nnone.puml\np2.puml\nd/rename.puml\nempty.puml\np3.puml\np4.puml";
-          chunked = config.legacyPackages.plantumlControl { src = sources; inherit list old new; jobs = 5; };
+          chunked = config.legacyPackages.plantumlControl { src = sources; inherit list old new; jobs = 5; every = 2; };
           prefixed = config.legacyPackages.plantumlControl { src = sources; inherit list old new; jobs = 5; prefix = "/p/"; };
           blanks = pkgs.writeText "control-blanks" "\n\n\n";
           blank = config.legacyPackages.plantumlControl { src = sources; list = blanks; inherit old new; jobs = 5; };
@@ -980,11 +1016,19 @@
           [ "$(cat ${chunked}/rc)" = "$rc" ] || fail "the chunked run exited $(cat ${chunked}/rc), control.sh $rc"
           sed -E 's#(^| )((d/)?[a-z0-9]+\.puml)#\1/p/\2#' $TMPDIR/out > $TMPDIR/want-prefixed
           cmp ${prefixed}/verdicts $TMPDIR/want-prefixed || { diff ${prefixed}/verdicts $TMPDIR/want-prefixed >&2; fail "prefix changed more than the names"; }
+          # Progress: every second verdict, then the whole count, of the
+          # sources the list names (blank lines are not sources).
+          n=$(grep -c "" $TMPDIR/out); m=$(grep -c . ${list})
+          [ "$n" -ge 4 ] || fail "only $n verdicts, too few for a progress line between the first and the last"
+          for i in $(seq 2 2 "$n"); do echo "control: $i of $m sources judged"; done > $TMPDIR/want-progress
+          echo "control: $n of $m sources judged, every chunk finished" >> $TMPDIR/want-progress
+          cmp ${chunked}/progress $TMPDIR/want-progress || { diff ${chunked}/progress $TMPDIR/want-progress >&2; fail "the progress lines are not every second verdict and the count"; }
           # Fewer bytes than chunks (3 blank lines, 5 chunks): split would
           # refuse it, and control.sh judges nothing and exits 0.
           brc=0; ${pkgs.bash}/bin/bash ${control} ${blanks} ${old}/bin/plantuml ${new}/bin/plantuml $TMPDIR/bout > $TMPDIR/btally 2> /dev/null || brc=$?
           cmp ${blank}/verdicts $TMPDIR/bout && cmp ${blank}/tally $TMPDIR/btally && [ "$(cat ${blank}/rc)" = "$brc" ] || fail "a list of blank lines: chunked rc $(cat ${blank}/rc), control.sh $brc"
-          echo "plantuml-box-control: $(grep -c "" $TMPDIR/out) verdicts in 5 chunks, byte for byte control.sh's, tally and exit $rc too; prefix renames only"
+          [ "$(cat ${blank}/progress)" = "control: 0 of 0 sources judged, every chunk finished" ] || fail "a list of blank lines: progress $(cat ${blank}/progress)"
+          echo "plantuml-box-control: $n verdicts in 5 chunks, byte for byte control.sh's, tally and exit $rc too; prefix renames only; $(grep -c "" ${chunked}/progress) progress lines"
           touch $out
         '';
 
