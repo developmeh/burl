@@ -19,6 +19,8 @@ module PlantUML::Description
     # `Circle` (a state diagram's start and end), as `SvekNode` writes a
     # state diagram's (plan 1355; captured off 1.2026.8's stdin to dot).
     # `Ellipse` is a use case (12 S52), read back as a circle is.
+    # `Hexagon` is a leaf `hexagon` (12 S55), read back by its polygon, which
+    # is kept: the jar draws dot's own.
     # `Diamond` is a state diagram's `<<choice>>` (S6; w14's capture), read
     # back by its polygon, as a rect is. `Table` is a plaintext node of one
     # cell on a background in its color, read back by that background: a
@@ -30,6 +32,7 @@ module PlantUML::Description
       Circle
       Ellipse
       Diamond
+      Hexagon
       Table
     end
 
@@ -212,6 +215,7 @@ module PlantUML::Description
               in .circle?  then "shape=circle"
               in .ellipse? then "shape=ellipse"
               in .diamond? then "shape=diamond"
+              in .hexagon? then "shape=hexagon"
               in .table?   then raise "unreachable: a table node is written above"
               end
       io << "sh" << n.id.to_s.rjust(4, '0') << " [" << shape << ",label=\"\",width=" << inches(n.w) << ",height=" << inches(n.h)
@@ -362,6 +366,8 @@ module PlantUML::Description
       # Each cluster's title table's minimum corner (`xyTitle`), which a
       # state cluster's title is drawn at (plan 1355 S4).
       getter titles = {} of Int32 => {Float64, Float64}
+      # A hexagon leaf's polygon as dot drew it (12 S55), which the jar draws.
+      getter polygons = {} of Int32 => Array({Float64, Float64})
 
       def initialize(@height)
       end
@@ -386,6 +392,10 @@ module PlantUML::Description
                            # with member ports a table in it (14 S27).
                            tag = (n.shield || n.ports ? svg[/<polygon fill="#{colour(n.id)}" stroke="[^"]*" points="[^"]*"/i]? : svg[/<polygon fill="none" stroke="#{colour(n.id)}" points="[^"]*"/i]?) || raise Render::Refused.new(missing)
                            min_corner(points(tag[POINTS, 1]))
+                         in .hexagon?
+                           tag = svg[/<polygon fill="none" stroke="#{colour(n.id)}" points="[^"]*"/i]? || raise Render::Refused.new(missing)
+                           pl.polygons[n.id] = points(tag[POINTS, 1])
+                           min_corner(pl.polygons[n.id])
                          in .table?
                            tag = svg[/<polygon fill="#{colour(n.id)}" stroke="[^"]*" points="[^"]*"/i]? || raise Render::Refused.new(missing)
                            min_corner(points(tag[POINTS, 1]))

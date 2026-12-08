@@ -1,0 +1,5 @@
+@startuml
+process A
+process "Long label here" as b
+A --> b
+@enduml

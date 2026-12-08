@@ -1,0 +1,5 @@
+@startuml
+hexagon A
+hexagon "Long label here" as b
+A --> b
+@enduml

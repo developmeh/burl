@@ -25,10 +25,11 @@ module PlantUML::Description
     # an interface or a port, or an actor or a use case outside C4 (12 G10).
     # A `database`, `storage`, `folder` or `frame`
     # leaf is one too (12 S49); C4's database carries its kind as a
-    # stereotype and is not.
+    # stereotype and is not. So is a leaf-keyword symbol (12 G11); C4's
+    # rectangle and queue carry a stereotype and are not.
     def plain? : Bool
       shape.in?("component", "node", "interface", "file", "card", "usecase") || port? || (shape == "actor" && stereotype.empty?) ||
-        (SHAPE_LEAVES.includes?(shape) && stereotype.empty?)
+        (SHAPE_LEAVES.includes?(shape) && stereotype.empty?) || (LEAF_KINDS.includes?(shape) && stereotype.empty?)
     end
 
     # A composite component's port (12 S43): `port` and `portin` are
@@ -57,10 +58,10 @@ module PlantUML::Description
     end
 
     # A `database`, `storage`, `folder` or `frame` body's shape (12 S49),
-    # or nil.
+    # or a leaf-keyword symbol's (12 S57), or nil.
     def body_shape : String?
       return nil unless stereotypes.size == 1
-      SHAPE_LEAVES.find { |s| stereotypes[0] == "#{s} {" }
+      (SHAPE_LEAVES + Render::USymbol::BODIES).find { |s| stereotypes[0] == "#{s} {" }
     end
 
     # Drawn as a package's folder: a package, or a `folder` body (12 S46,
@@ -429,6 +430,7 @@ module PlantUML::Description
         gap(number, raw, "a link written #{m[2]}")
       when (refusal = Parser.usecase_refusal(text))
         gap(number, raw, refusal)
+      when leaf_line(text, raw, number)
       when (refused = REFUSED_LINES.find { |(re, _)| re.matches?(text) })
         gap(number, raw, refused[1])
       else
@@ -465,9 +467,10 @@ module PlantUML::Description
     # opening line (12 S35, S45, S46, S49).
     private def open_group(name : String, kind : String, raw, number, anonymous : Bool = false) : Nil
       return gap(number, raw, "a second #{kind} #{name}") if taken?(name)
-      multi = kind == "package" || SHAPE_LEAVES.includes?(kind)
+      shaped = SHAPE_LEAVES.includes?(kind) || Render::USymbol::BODIES.includes?(kind)
+      multi = kind == "package" || shaped
       return gap(number, raw, "a #{kind} name of more than one line") if multi && name.includes?("\\n")
-      mark = SHAPE_LEAVES.includes?(kind) ? ["#{kind} {"] : {"node" => NODE_BODY, "package" => PACKAGE}[kind]?
+      mark = shaped ? ["#{kind} {"] : {"node" => NODE_BODY, "package" => PACKAGE}[kind]?
       @groups << Group.new(name, name, mark || COMPOSITE, @open.last?, number, anonymous)
       @open << name
     end
@@ -748,10 +751,11 @@ module PlantUML::Description
   # the same terms as a package: with a class in it the jar draws a CLASS
   # diagram (t05 to t07), with a `[L]` a DESCRIPTION one (t08 to t10).
   # The sequence parse refuses a `database` body as no declaration, not at
-  # its catch-all, so any refusal of the line counts.
+  # its catch-all, so any refusal of the line counts. So is a leaf-keyword
+  # symbol's body (12 G11), a `queue` body refused as no declaration too.
   private def self.plain_body?(u : Unsupported, d : Diagram) : Bool
     s = u.source.strip
-    u.reason.out_of_scope? && (Parser::SHAPE_OPEN.matches?(s) || Parser::SHAPE_ANON.matches?(s)) && plain_after?(d)
+    u.reason.out_of_scope? && (Parser::SHAPE_OPEN.matches?(s) || Parser::SHAPE_ANON.matches?(s) || Parser::LEAF_OPEN.matches?(s)) && plain_after?(d)
   end
 
   # Whether the sequence parse refuses a plain element's line at its
@@ -763,7 +767,8 @@ module PlantUML::Description
   private def self.plain_component?(u : Unsupported) : Bool
     s = u.source.strip
     Parser::COMPONENT_LINE.matches?(s) || Parser::NODE_LINE.matches?(s) || Parser::FILE_LINE.matches?(s) || Parser::CARD_LINE.matches?(s) ||
-      Parser::SHAPE_LEAF.matches?(s) || Parser::SHORTHAND.matches?(s) || shorthand_link?(s) || Parser.usecase_line?(s)
+      Parser::SHAPE_LEAF.matches?(s) || Parser::SHORTHAND.matches?(s) || shorthand_link?(s) || Parser.usecase_line?(s) ||
+      Parser.leaf_line?(s)
   end
 
   # A plain link with a `[L]` at either end (12 S33, S47): `[a] --> b`,

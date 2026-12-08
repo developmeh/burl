@@ -1,0 +1,12 @@
+@startuml
+component C
+process "A much wider process body" {
+  component D
+  component E
+}
+action "An action body that is wide" {
+  component F
+}
+C --> D
+E --> F
+@enduml

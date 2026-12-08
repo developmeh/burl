@@ -1,0 +1,9 @@
+@startuml
+artifact A {
+  process P
+  action Q
+  P --> Q
+}
+rectangle R
+R --> P
+@enduml

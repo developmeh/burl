@@ -86,7 +86,7 @@ describe "plain component diagrams (12 G6, S32, S33)" do
     {"component [Web Server] #Yellow\ncomponent B\nA --> B", "a component with a stereotype, a color or a body"},
     {"component A\ncomponent B\nA -[norank]-> B", "a link style [norank]"},
     {"component A\ncomponent B\nA --o B", "a link written --o"},
-    {"component A\nstack N\nA --> N", "stack in a description diagram"},
+    {"component A\narchimate N\nA --> N", "archimate in a description diagram"},
     {"component A", "a description diagram of one element"},
     {"component A\ncomponent B\nskinparam ArrowThickness 2", "skinparam ArrowThickness 2 in a component diagram"},
   }.each do |(body, name)|

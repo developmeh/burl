@@ -25,6 +25,8 @@ module PlantUML::Description
     # A cloud body's name: centered, its top 13 below the box's (12 S50;
     # `USymbolCloud.asBig`), `TOP` and this.
     CLOUD_NAME_DOWN = 11.0
+    # A stack body's name, 11 lower than a rectangle body's (12 S57).
+    STACK_NAME_DOWN = 11.0
     # A body's outline, but a folder's (12 S49).
     BODY_STROKE = 1.0
 
@@ -68,10 +70,13 @@ module PlantUML::Description
         items << Render::DL::Rect.new(x, y, w, h, paint, STORAGE_CORNER, STORAGE_CORNER)
       when "cloud"
         items << Render::DL::Path.new(Cloud.segments(x, y, w, h), paint)
-      else
+      when "frame"
         items << Render::DL::Rect.new(x, y, w, h, paint, FILE_CORNER, FILE_CORNER)
         t = title.block + FRAME_TITLE_ROOM_W
         corner(items, x, y, t, title.text_height + FRAME_TITLE_ROOM_H, FRAME_BODY_CORNER, stroke)
+      else
+        # A leaf-keyword symbol's body (12 S57).
+        Render::USymbol.body(items, shape, x, y, w, h)
       end
       body_runs(title, x, y, w).each { |tr| Render::Draw.text(items, tr, fill: "#000000") }
     end
@@ -87,7 +92,8 @@ module PlantUML::Description
 
     # A group's title's runs where its frame draws them: a package's and a
     # folder's 4 in (12 S46), a shape body's as S49 places it, and any
-    # other's centered, `dy` lower.
+    # other's centered, `dy` lower. A leaf-keyword symbol's body's name is
+    # centered, a stack's 11 lower (12 S57).
     def self.title_runs(title : GroupTitle, x : Float64, y : Float64, w : Float64, dy : Float64 = 0.0) : Array(Render::TextRun)
       return title.left_runs(x + PACKAGE_NAME_IN, y) if title.package?
       title.shape ? body_runs(title, x, y, w) : title.runs(x, y + dy, w)
@@ -98,7 +104,9 @@ module PlantUML::Description
       when "database" then title.runs(x, y + DATABASE_NAME_DOWN, w)
       when "storage"  then title.runs(x, y + STORAGE_NAME_DOWN, w)
       when "cloud"    then title.runs(x, y + CLOUD_NAME_DOWN, w)
-      else                 title.left_runs(x + FRAME_NAME_IN, y - FRAME_NAME_UP)
+      when "frame"    then title.left_runs(x + FRAME_NAME_IN, y - FRAME_NAME_UP)
+      when "stack"    then title.runs(x, y + STACK_NAME_DOWN, w)
+      else                 title.runs(x, y, w)
       end
     end
 
@@ -151,6 +159,8 @@ module PlantUML::Description
       return [{x, y, x + w, y + fh}] if title.package?
       return [{x, y, x + w + 10, y + fh + 10}] if title.shape == "database"
       return [Cloud.extent(x, y, w, fh)] if title.shape == "cloud"
+      # A leaf-keyword symbol's body (12 S57).
+      title.shape.try { |s| return Render::USymbol.body_extent(s, x, y, w, fh) if Render::USymbol::BODIES.includes?(s) }
       [{x - 1, y - 1, x + w - 1, y + fh - 1}]
     end
   end

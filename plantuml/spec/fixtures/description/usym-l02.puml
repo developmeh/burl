@@ -1,0 +1,7 @@
+@startuml
+component C
+agent A
+agent "Long label here" as b
+A --> b
+C --> A
+@enduml
