@@ -8927,6 +8927,11 @@ recipe-verb-given	recipe-verb-preview,recipe-verb-value-next,type:[[Inb,recipe-v
 # reads "restyled". The save-as/open-database counts are
 # `import-preview-attachment`'s, on the same two files.
 import-preview-restyled	save-as,browse-confirm,expand-all,down,down,down,down,edit-body,select:400:40:900:62,rich-bold,escape,open-database,browse-down,browse-down,browse-open,import-copy,browse-down,browse-open	4	1000x700
+# REVIEW 1074 (Paul, 2026-10-31; plan 280 DRAINRENAMELINKS): the copy renames
+# Welcome to "Welcome Two" and home links [[Welcome]] from Second root note
+# after the copy was made, so the drain relinks it. The preview names it,
+# one `relinked` row after the `renamed` row, counted in the note changes.
+import-preview-relinked	save-as,browse-confirm,rename,type:Welcome Two,rename-commit,open-database,browse-down,browse-down,browse-open,down,edit-body,select-all,clipboard:see [[Welcome]],paste,escape,import-copy,browse-down,browse-open	4	1000x700
 # Plan 280, ORPHANFORKS (REVIEW 1589, frames 04 to 06, approved by Paul
 # 2026-11-22 apart from the menu row's spelling, "Held forks..."): the forks
 # a serve made for a phone. `serve-fork:` makes them without a phone, and

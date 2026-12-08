@@ -375,3 +375,45 @@ describe "DRAINRENAMELINKS: a rename that arrives from a fork" do
     end
   end
 end
+
+describe "DRAINRENAMELINKS: the import preview names the notes a drained rename relinks (REVIEW 1074)" do
+  # REVIEW 1074 (Paul, 2026-10-31): the import preview names each home
+  # note a drained rename relinks, one `relinked` row per note, after the
+  # `renamed` row, and counts it among the note changes. The drain's own
+  # count agrees, so the footer says nothing differed (#450).
+  it "names each relinked note in the preview, after the rename, and the drain counts it too" do
+    dr_family do |home, notes, copy_path|
+      notes.create(nil, "Ref", body: "see [[Alpha]]")
+      notes.create(nil, "Reading list", body: "first [[Alpha]], then [[Beta]]")
+      notes.create(nil, "Other ref", body: "see [[Beta]]")
+      home.save
+      dr_in_copy(copy_path) { |_, cn| cn.rename(dr_titled(cn, "Alpha").id, "Alpha Two") }
+
+      report = home.import_report(copy_path)
+      rows = report.notes.map { |change| {change.kind, change.title} }
+      rows.should eq([{"renamed", "Alpha Two"}, {"relinked", "Ref"}, {"relinked", "Reading list"}])
+      # A preview writes nothing at home.
+      dr_body(notes, "Ref").should eq("see [[Alpha]]")
+
+      result = home.import_from!(copy_path)
+      result.note_count.should eq(report.notes.size)
+      dr_body(notes, "Ref").should contain("::")
+    end
+  end
+
+  # A link the copy wrote is the copy's to bind, so a note whose only
+  # link to the renamed note came from the copy is not relinked by the
+  # drain, and is not named.
+  it "does not name a note whose link the copy wrote" do
+    dr_family do |home, notes, copy_path|
+      dr_in_copy(copy_path) do |_, cn|
+        cn.rename(dr_titled(cn, "Alpha").id, "Alpha Two")
+        cn.create(nil, "Late ref", body: "see [[Alpha]]")
+      end
+
+      report = home.import_report(copy_path)
+      report.notes.map(&.kind).should_not contain("relinked")
+      home.import_from!(copy_path).note_count.should eq(report.notes.size)
+    end
+  end
+end
