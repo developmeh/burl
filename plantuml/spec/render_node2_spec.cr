@@ -33,7 +33,7 @@ describe "nodes and the .., ~~ and == links (12 G8, S37, S38)" do
   {
     {"node A <<s>>\nnode B\nA --> B", "a node with a stereotype, a color or a body"},
     {"node A {\nnode B\n}\nnode C\nA --> C", "a link written --> in a description diagram"},
-    {"node A\ncloud B\nA --> B", "cloud in a description diagram"},
+    {"node A\nstack B\nA --> B", "stack in a description diagram"},
   }.each do |(body, name)|
     it "refuses #{name} by name" do
       Comp1aSpec.refusal(body).to_s.should contain(name)

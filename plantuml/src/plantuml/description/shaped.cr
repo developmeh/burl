@@ -22,6 +22,9 @@ module PlantUML::Description
     STORAGE_NAME_DOWN  =  5.0
     FRAME_NAME_IN      =  3.0
     FRAME_NAME_UP      =  1.0
+    # A cloud body's name: centered, its top 13 below the box's (12 S50;
+    # `USymbolCloud.asBig`), `TOP` and this.
+    CLOUD_NAME_DOWN = 11.0
     # A body's outline, but a folder's (12 S49).
     BODY_STROKE = 1.0
 
@@ -39,6 +42,8 @@ module PlantUML::Description
         items << Render::DL::Rect.new(x, y, w, h, paint, STORAGE_CORNER, STORAGE_CORNER)
       when "folder"
         folder(items, x, y, w, h, FOLDER_LEAF_TAB, FOLDER_LEAF_TAB_H, paint)
+      when "cloud"
+        items << Render::DL::Path.new(Cloud.segments(x, y, w, h), paint)
       else
         items << Render::DL::Rect.new(x, y, w, h, paint, FILE_CORNER, FILE_CORNER)
         t = w / 3
@@ -61,6 +66,8 @@ module PlantUML::Description
         Shapes.outline("database", x, y, w, h).each { |segs| items << Render::DL::Path.new(segs, paint) }
       when "storage"
         items << Render::DL::Rect.new(x, y, w, h, paint, STORAGE_CORNER, STORAGE_CORNER)
+      when "cloud"
+        items << Render::DL::Path.new(Cloud.segments(x, y, w, h), paint)
       else
         items << Render::DL::Rect.new(x, y, w, h, paint, FILE_CORNER, FILE_CORNER)
         t = title.block + FRAME_TITLE_ROOM_W
@@ -90,6 +97,7 @@ module PlantUML::Description
       case title.shape
       when "database" then title.runs(x, y + DATABASE_NAME_DOWN, w)
       when "storage"  then title.runs(x, y + STORAGE_NAME_DOWN, w)
+      when "cloud"    then title.runs(x, y + CLOUD_NAME_DOWN, w)
       else                 title.left_runs(x + FRAME_NAME_IN, y - FRAME_NAME_UP)
       end
     end
@@ -142,6 +150,7 @@ module PlantUML::Description
       return node_extent(x, y, w, fh) if title.node?
       return [{x, y, x + w, y + fh}] if title.package?
       return [{x, y, x + w + 10, y + fh + 10}] if title.shape == "database"
+      return [Cloud.extent(x, y, w, fh)] if title.shape == "cloud"
       [{x - 1, y - 1, x + w - 1, y + fh - 1}]
     end
   end

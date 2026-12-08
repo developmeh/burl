@@ -162,7 +162,8 @@ other end is a component or a node (`A --> bar`). The hand-off (G1)
 takes a source whose first catch-all is an interface line when another
 catch-all is a plain element's line: a `component`, `node` or `file`
 line, a `card` line (S46), a `database`, `storage`, `folder` or
-`frame` leaf line (S49), a `[L]`, or a link from a `[L]`
+`frame` leaf line (S49), a `cloud` leaf line (S50), a `[L]`, or a link
+from a `[L]`
 (since P2e: component-diagram-13 and -15, and probes h01 to h03, whose
 only other lines are such links).
 A source of interfaces alone is a CLASS diagram to the jar (i8), the
@@ -911,7 +912,7 @@ The page's margins and the entity's `<g class="entity">` wrapper are
 C4's. Refused by name, unmeasured in P1a: a component with a stereotype
 or a colour (`component A <<svc>>`, `component [Web Server] #Yellow`), a
 diagram of one component (laid out without dot, as C4's one-element
-diagram is), and every other element keyword (`node`, `file`, `cloud`,
+diagram is), and every other element keyword (`node`, `file`, `stack`,
 and so on), each named "<keyword> in a description diagram".
 
 **S33. A plain link is drawn as C4's links are, with its own head**
@@ -1311,7 +1312,51 @@ Refused by name, unmeasured: a body with no member, a name of more than
 one line, one named by a quoted label alone, a `storage`, `folder` or
 `frame` with a stereotype or a color, a port in a body, and a body under
 `componentStyle rectangle` or the component skinparams, as a package is
-(S46). A `cloud` is P4b's.
+(S46). A `cloud` is S50's.
+
+**S50. `cloud`** (plan 2290 P4b, measured 2026-12-07 on 1.2026.10:
+probes c01 to c10 and t01 to t03, read against `USymbolCloud`,
+`CoordinateChange` and `java.util.Random`). A cloud is a leaf, `cloud X`
+or `cloud "L" as a`, and a body, `cloud X {`, `cloud "L" {` or `cloud {`
+with members, on S49's terms but for these:
+- **Its margins** are 15 all round. A leaf's box is its name and those.
+- **Its outline** is drawn from one `java.util.Random`, seeded with
+  `(long) w + 7919 * (long) h` from the box's width and height, and every
+  number below comes from it in order (`nextDouble`, as JDK 21 computes
+  it: 26 bits and 27 bits as one 53-bit fraction, from the 48-bit
+  generator). A bubble is 11, or 1/16 of the longer side when that is
+  larger. The bubbles run along a box 8 in from the cloud's. When the
+  cloud is over 100 both ways, each corner is cut 7 back along both sides
+  and the cut's end is a point of its own (c04). Each side is bowed out
+  at its middle by 1 to 1 + min(12, 0.8 bubble). Each half of it then
+  gets as many points as whole bubbles fit its length (two when none
+  does), evenly spaced and each moved right and down by up to a fifth of
+  a bubble. Consecutive points, the last back to the first, are joined
+  by cubics whose control points sit at a fraction f of 0.25 to 0.35
+  along and 1 - f along, each bowed out by 0.4 to 0.55 of the length.
+- **Its extent** reaches every point of the outline, control points
+  included (`UPath`'s bounds), and no further.
+- **A leaf** is filled #F1F1F1 and stroked #181818 at 0.5, with its name
+  at the margins. It has no magnetic border.
+- **A body's** title table is as a storage's. It is drawn unfilled and
+  stroked #181818 at 1, and its name, bold, is centered with its top 13
+  below the box's.
+- **An untitled body**, `cloud {` (c03, c10), is named `..1`, as the jar
+  names it; a second is `..2` here, unmeasured. Its dot cluster has
+  `label=""` and no title table, and no name is drawn. An untitled
+  `database`, `storage`, `folder` or `frame` body is unmeasured and
+  refused by name.
+- **The hand-off** (G9): a `cloud` leaf line is a plain element's, and
+  unlike `database` it is no sequence participant: `cloud c` before
+  `c -> d` is a DESCRIPTION diagram (t03). A lone cloud is DESCRIPTION
+  too, laid out without dot, and refused as a diagram of one element
+  (c05). A body round a class, titled or not, is a CLASS diagram (t01,
+  t02), as S49's are.
+
+Refused by name, unmeasured, as S49 refuses them: a body with no member,
+a name of more than one line, one named by a quoted label alone, a
+cloud with a stereotype or a color, a port in a body, and a body under
+`componentStyle rectangle`.
 
 ## Oracle transcripts
 

@@ -38,7 +38,10 @@ module PlantUML::Description
   # A boundary, as `rectangle "<label>" <<kind>><<boundary>> as <alias> {`
   # opens it and `}` closes it (12 G5): a dot cluster. `parent` is the
   # boundary it is nested in, or nil.
-  record Group, alias : String, label : String, stereotypes : Array(String), parent : String?, line_number : Int32 do
+  # `anonymous`: an untitled body, `cloud {` (12 S50), named `..1` as the
+  # jar names it; a second is `..2` here, unmeasured.
+  record Group, alias : String, label : String, stereotypes : Array(String), parent : String?, line_number : Int32,
+    anonymous : Bool = false do
     # A plain component with a body (12 S35), or a node with one (12 S45),
     # not a C4 boundary.
     def composite? : Bool
@@ -77,7 +80,7 @@ module PlantUML::Description
   PACKAGE = ["package {"]
   # The shapes that are a leaf and a body alike (12 S49); a body's mark is
   # its shape and ` {`, as a package's is.
-  SHAPE_LEAVES = %w(database storage folder frame)
+  SHAPE_LEAVES = %w(database storage folder frame cloud)
 
   # A relation, as `<from> -->> <to> : <label>` writes it (12 G3).
   # A plain component diagram's link (12 G6, S33) is `plain`: its `>` head
@@ -206,15 +209,19 @@ module PlantUML::Description
     # A package's opening line (12 S46), and any `package` line.
     PACKAGE_OPEN = /\Apackage#{WS}+(?:"([^"]*)"|([\p{L}\p{N}_.]+))#{WS}*\{\z/i
     PACKAGE_LINE = /\Apackage#{WS}/i
-    # A `database`, `storage`, `folder` or `frame` leaf (12 S49), read as a
-    # card is, and its body's opening line, as a package's is.
-    SHAPE_LEAF = /\A(database|storage|folder|frame)#{WS}+(?:"([^"]*)"#{WS}+as#{WS}+([\p{L}\p{N}_]+)|([\p{L}\p{N}_.]+))\z/i
-    SHAPE_OPEN = /\A(database|storage|folder|frame)#{WS}+(?:"([^"]*)"|([\p{L}\p{N}_.]+))#{WS}*\{\z/i
-    # One named by a quoted label alone, `folder "L"`: unmeasured (12 S49).
-    SHAPE_QUOTED = /\A(database|storage|folder|frame)#{WS}+"[^"]*"#{WS}*\z/i
-    # Any other `storage`, `folder` or `frame` line, refused by name. A
-    # `database` line is not: C4's is read after this (12 S17).
-    SHAPE_LINE = /\A(storage|folder|frame)#{WS}/i
+    # A `database`, `storage`, `folder`, `frame` or `cloud` leaf (12 S49,
+    # S50), read as a card is, and its body's opening line, as a package's is.
+    SHAPE_LEAF = /\A(database|storage|folder|frame|cloud)#{WS}+(?:"([^"]*)"#{WS}+as#{WS}+([\p{L}\p{N}_]+)|([\p{L}\p{N}_.]+))\z/i
+    SHAPE_OPEN = /\A(database|storage|folder|frame|cloud)#{WS}+(?:"([^"]*)"|([\p{L}\p{N}_.]+))#{WS}*\{\z/i
+    # One named by a quoted label alone, `folder "L"`: unmeasured (12 S49, S50).
+    SHAPE_QUOTED = /\A(database|storage|folder|frame|cloud)#{WS}+"[^"]*"#{WS}*\z/i
+    # Any other `storage`, `folder`, `frame` or `cloud` line, refused by
+    # name. A `database` line is not: C4's is read after this (12 S17).
+    # An untitled cloud body, `cloud {` (12 S50), and any other untitled
+    # unmeasured, and refused as a line of their kind.
+    SHAPE_ANON       = /\Acloud#{WS}*\{\z/i
+    SHAPE_ANON_OTHER = /\A(database|storage|folder|frame)#{WS}*\{\z/i
+    SHAPE_LINE       = /\A(storage|folder|frame|cloud)#{WS}/i
     # The elements read alike, `x X` or `x "L" as a`, and their shapes.
     SHAPED = [{CARD, "card"}, {FILE, "file"}, {INTERFACE, "interface"}]
     # Any other element line, refused by name: G6's and G8's with a
@@ -265,6 +272,7 @@ module PlantUML::Description
       @links = [] of Link
       @groups = [] of Group
       @open = [] of String
+      @anonymous = 0
       @left_to_right = false
       @hide_stereotype = false
       @filters = [] of {String, String, Int32}
@@ -414,6 +422,10 @@ module PlantUML::Description
     # opening line, a leaf, or one refused by name. False when it is none.
     private def shape_line(text, raw, number) : Bool
       case
+      when SHAPE_ANON.matches?(text)
+        open_group("..#{@anonymous += 1}", "cloud", raw, number, anonymous: true)
+      when m = SHAPE_ANON_OTHER.match(text)
+        gap(number, raw, "an untitled #{m[1].downcase} body")
       when m = SHAPE_OPEN.match(text)
         open_group(m[2]? || m[3], m[1].downcase, raw, number)
       when m = SHAPE_LEAF.match(text)
@@ -432,12 +444,12 @@ module PlantUML::Description
 
     # A composite component's, a node body's, a package's or a shape body's
     # opening line (12 S35, S45, S46, S49).
-    private def open_group(name : String, kind : String, raw, number) : Nil
+    private def open_group(name : String, kind : String, raw, number, anonymous : Bool = false) : Nil
       return gap(number, raw, "a second #{kind} #{name}") if taken?(name)
       multi = kind == "package" || SHAPE_LEAVES.includes?(kind)
       return gap(number, raw, "a #{kind} name of more than one line") if multi && name.includes?("\\n")
       mark = SHAPE_LEAVES.includes?(kind) ? ["#{kind} {"] : {"node" => NODE_BODY, "package" => PACKAGE}[kind]?
-      @groups << Group.new(name, name, mark || COMPOSITE, @open.last?, number)
+      @groups << Group.new(name, name, mark || COMPOSITE, @open.last?, number, anonymous)
       @open << name
     end
 
@@ -705,7 +717,8 @@ module PlantUML::Description
   # The sequence parse refuses a `database` body as no declaration, not at
   # its catch-all, so any refusal of the line counts.
   private def self.plain_body?(u : Unsupported, d : Diagram) : Bool
-    u.reason.out_of_scope? && Parser::SHAPE_OPEN.matches?(u.source.strip) && plain_after?(d)
+    s = u.source.strip
+    u.reason.out_of_scope? && (Parser::SHAPE_OPEN.matches?(s) || Parser::SHAPE_ANON.matches?(s)) && plain_after?(d)
   end
 
   # Whether the sequence parse refuses a plain element's line at its

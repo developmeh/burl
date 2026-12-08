@@ -79,8 +79,10 @@ module PlantUML::Description
     # `ported`: a composite component with ports (12 S43; `ClusterDotString.hasPort`):
     # each rank chained to the title's point, which carries the title in an `ee` cluster
     # with no label.
+    # `untitled`: an anonymous body (12 S50), written with an empty label and
+    # no title table.
     record Cluster, id : Int32, parent : Int32?, title_w : Int32, title_h : Int32, za : Int32? = nil, uid : Int32 = 0,
-      ported : Bool = false
+      ported : Bool = false, untitled : Bool = false
 
     # The first color id Svek hands out (`DotStringFactory`'s counter
     # starts at 2) and what the root group takes before the first node.
@@ -256,9 +258,13 @@ module PlantUML::Description
       end
       io << "subgraph cluster" << c.id << "a {label=\"\";" if c.za
       io << "subgraph cluster" << c.id << "p0 {label=\"\";subgraph cluster" << c.id << " {style=solid;color=\"" << colour(c.id)
-      io << "\";labeljust=\"c\";label="
-      table(io, c.id + 1, c.title_w, c.title_h)
-      io << ";\n"
+      if c.untitled
+        io << "\";label=\"\";\n"
+      else
+        io << "\";labeljust=\"c\";label="
+        table(io, c.id + 1, c.title_w, c.title_h)
+        io << ";\n"
+      end
       if za = c.za
         io << point(-za) << " [shape=point,width=.01,label=\"\"];subgraph cluster" << c.id << "i {label=\"\";"
       end

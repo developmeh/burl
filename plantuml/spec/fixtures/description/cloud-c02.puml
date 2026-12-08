@@ -1,0 +1,6 @@
+@startuml
+cloud "Outer cloud" {
+  [Inside]
+}
+[Out] --> [Inside]
+@enduml

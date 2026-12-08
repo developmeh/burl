@@ -138,7 +138,7 @@ module PlantUML::Description
       clusters = g.groups.map_with_index do |grp, k|
         ported = g.entities.any? { |e| e.port? && e.group == grp.alias }
         Dot::Cluster.new(ids[grp.alias], grp.parent.try { |a| ids[a] }, titles[k].table_w, titles[k].table_h,
-          uid: ported ? uid(g, grp) : 0, ported: ported)
+          uid: ported ? uid(g, grp) : 0, ported: ported, untitled: grp.anonymous)
       end
       # `clusters` stays parallel to `g.groups`: siblings are in source
       # order, which is their id order, so `Dot.text` writes them as Svek
