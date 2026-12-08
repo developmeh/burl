@@ -9514,3 +9514,4 @@ rt-settings-declared-other-how	settings,recipe-timer-how
 rt-open-after-closed-runs	recipe-accept	4	1280x800
 rt-history-closed-runs	recipe-accept,recipe-schedule	4	1280x800
 rt-open-could-not-run	expand-all	4	1280x800
+export-stripped-renamed	export-stripped,browse-confirm	4	1280x800

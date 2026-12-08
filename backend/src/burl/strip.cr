@@ -79,11 +79,16 @@ module Burl
   # storage decision the schema makes by size, and bytes that are not
   # there do not need one.
   #
-  # ## Dedup, and the one place it loses something
+  # ## Dedup, and the two places it loses something
   #
   # `files.content_hash` is `UNIQUE`, so two attachments with identical
   # bytes collapse onto one row -- across notes that is the dedup the
   # tier was built for, and each note keeps its own `note_files` row.
+  # **Across notes the name is lost** (ADR-0038 §3, #418): `note_files`
+  # has no filename, so a second note that attached the same bytes under
+  # another name shows the one `files.name_hint` holds, the first `sqlar`
+  # row's. `Report#renamed` counts it and every caller prints it; the
+  # per-note filename that would keep it is #418-b (plan 280).
   # **Within one note it is a real loss**: `note_files`' primary key is
   # `(note_id, file_id, role)`, so a note carrying the same bytes twice
   # under two filenames ends up with one attachment, named after
@@ -116,6 +121,7 @@ module Burl
       attachments : Int32,
       handles : Int32,
       collapsed : Int32,
+      renamed : Int32,
       bytes : Int64,
       raw_bytes : Int64,
       shortcuts : Int32 do
@@ -125,6 +131,7 @@ module Burl
           json.field "handles", handles
           json.field "shortcuts", shortcuts
           json.field "collapsed", collapsed
+          json.field "renamed", renamed
           json.field "bytes_left_behind", bytes
           json.field "bytes_named", raw_bytes
         end
@@ -189,12 +196,13 @@ module Burl
           cnn = tx.connection
 
           chunked, chunked_bytes, chunked_raw = drop_chunks!(cnn)
-          promoted, collapsed, promoted_bytes, promoted_raw = promote_sqlar!(cnn)
+          promoted, collapsed, renamed, promoted_bytes, promoted_raw = promote_sqlar!(cnn)
 
           report = Report.new(
             attachments: chunked + promoted,
             handles: Attachments.file_count(cnn),
             collapsed: collapsed,
+            renamed: renamed,
             bytes: chunked_bytes + promoted_bytes,
             raw_bytes: chunked_raw + promoted_raw,
             shortcuts: Strip.shortcut_count(cnn))
@@ -256,11 +264,12 @@ module Burl
     # 64 MiB and there is no reason for a strip to hold all of them at
     # the same time. It also keeps the writes below off the connection's
     # open cursor.
-    private def self.promote_sqlar!(cnn : DB::Connection) : {Int32, Int32, Int64, Int64}
+    private def self.promote_sqlar!(cnn : DB::Connection) : {Int32, Int32, Int32, Int64, Int64}
       names = Attachments.sqlar_names(cnn)
 
       count = 0
       collapsed = 0
+      renamed = 0
       bytes = 0_i64
       raw_bytes = 0_i64
 
@@ -270,8 +279,8 @@ module Burl
         original = data.size == sz ? data : inflate(data)
         hash = Digest::SHA256.hexdigest(original)
 
-        file_id = Attachments.file_id_for(cnn, hash)
-        file_id ||= Attachments.insert_file_row!(cnn, hash, filename, mime, sz)
+        existing = Attachments.file_id_for(cnn, hash)
+        file_id = existing || Attachments.insert_file_row!(cnn, hash, filename, mime, sz)
 
         # The one place this module tolerates a write that does nothing,
         # and the module header argues it: the collision is a note
@@ -285,6 +294,12 @@ module Burl
           collapsed += 1
         else
           Attachments.attach_file!(cnn, note_id, file_id)
+          # #418: these bytes already had a row, under another name, so
+          # this note now shows that name. Counted, never silent
+          # (ADR-0037 §7, ADR-0038 §3).
+          if existing && Attachments.name_hint_for(cnn, hash) != filename
+            renamed += 1
+          end
         end
 
         count += 1
@@ -293,7 +308,7 @@ module Burl
       end
 
       Attachments.drop_all_sqlar!(cnn)
-      {count, collapsed, bytes, raw_bytes}
+      {count, collapsed, renamed, bytes, raw_bytes}
     end
 
     # RFC 1950, the wrapped form `Attachments#deflate` writes -- see that

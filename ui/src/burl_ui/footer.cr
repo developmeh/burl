@@ -678,7 +678,7 @@ module Burl
       # measure, and an in-memory database publishing a stripped copy of
       # itself is a real path through this code.
       def self.stripped_export(filename : String, attachments : Int32,
-                               named_bytes : Int64, collapsed : Int32,
+                               named_bytes : Int64, collapsed : Int32, renamed : Int32,
                                was_bytes : Int64?, now_bytes : Int64) : String
         sizes = if before = was_bytes
                   "#{human_size(before)} -> #{human_size(now_bytes)}"
@@ -697,6 +697,10 @@ module Burl
         # meet is a field that teaches nothing and costs the tail of
         # every other message.
         fields << "#{collapsed} collapsed" if collapsed > 0
+        # #418, ADR-0038 §3: across notes, identical bytes under two names
+        # come out under one, since `note_files` has no filename. Counted
+        # the same way, beside it, and shown only when it happened.
+        fields << "#{renamed} renamed" if renamed > 0
         fields.join(SEPARATOR)
       end
 

@@ -1887,7 +1887,7 @@ module Burl
         report = @db.publish_stripped_snapshot_to(path)
         @link_status = Footer.stripped_export(File.basename(path),
           attachments: report.attachments, named_bytes: report.raw_bytes,
-          collapsed: report.collapsed, was_bytes: was, now_bytes: File.size(path))
+          collapsed: report.collapsed, was_bytes: was, now_bytes: File.size(path), renamed: report.renamed)
         @link_status_frame = @frame
       end
 

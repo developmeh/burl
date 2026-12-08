@@ -361,11 +361,21 @@ Four things worth arguing:
   the same row, and the only tool that could tell them apart is
   `burl_attachment_delete`, which has no undo.
 
-### 7. Dedup collapses, and the one case where that loses something
+### 7. Dedup collapses, and the two cases where that loses something
 
 `files.content_hash` is `UNIQUE`, so identical bytes collapse onto one
-`files` row. Across notes that is the dedup tier 2 was designed for and
-each note keeps its own `note_files` row — nothing is lost.
+`files` row. Across notes that is the dedup tier 2 was designed for, and
+each note keeps its own `note_files` row and its attachment.
+
+**Across notes the name is lost** (corrected 2026-12-08, #418; this
+section said "nothing is lost" and contradicted ADR-0038 §3).
+`note_files` has no filename, so two notes that attached identical bytes
+under different names both show the one name `files.name_hint` holds,
+the first `sqlar` row's. ADR-0038 §3 says the same: re-hydration by
+content hash cannot recover it. It is counted, never silent:
+`Strip::Report#renamed`, printed beside `collapsed` (Paul, 2026-09-08,
+#418 (a)). The per-note filename that keeps it is #418-b (plan 280), a
+format step he scheduled for when #60 landed.
 
 **Within one note it is a real loss.** `note_files`' primary key is
 `(note_id, file_id, role)`, so a note carrying byte-identical content

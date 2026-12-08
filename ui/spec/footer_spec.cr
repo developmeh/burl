@@ -363,7 +363,7 @@ describe Burl::UI::Footer do
   describe ".stripped_export" do
     it "names the file, what was left behind, and both file sizes" do
       Burl::UI::Footer.stripped_export("notes-light.burl",
-        attachments: 2, named_bytes: 40_000_i64, collapsed: 0,
+        attachments: 2, named_bytes: 40_000_i64, collapsed: 0, renamed: 0,
         was_bytes: 268_390_i64, now_bytes: 232_448_i64)
         .should eq("wrote notes-light.burl - 2 attachments left behind (39.1 KB) - 262.1 KB -> 227.0 KB")
     end
@@ -380,7 +380,7 @@ describe Burl::UI::Footer do
     # one prints the two measurements and lets them be equal.
     it "shows an unchanged size rather than a saving that did not happen" do
       message = Burl::UI::Footer.stripped_export("light.burl",
-        attachments: 1, named_bytes: 40_000_i64, collapsed: 0,
+        attachments: 1, named_bytes: 40_000_i64, collapsed: 0, renamed: 0,
         was_bytes: 268_390_i64, now_bytes: 268_390_i64)
       message.should contain("262.1 KB -> 262.1 KB")
       message.should_not contain("saved")
@@ -394,7 +394,7 @@ describe Burl::UI::Footer do
     # would claim the copy was written out of nothing.
     it "reports only the written size when the source was never on disk" do
       Burl::UI::Footer.stripped_export("light.burl",
-        attachments: 0, named_bytes: 0_i64, collapsed: 0,
+        attachments: 0, named_bytes: 0_i64, collapsed: 0, renamed: 0,
         was_bytes: nil, now_bytes: 226_918_i64)
         .should eq("wrote light.burl - 0 attachments left behind (0 B) - 221.6 KB")
     end
@@ -405,7 +405,7 @@ describe Burl::UI::Footer do
     # is lost from the source -- and said out loud when it happens.
     it "names a collapse when there was one" do
       Burl::UI::Footer.stripped_export("light.burl",
-        attachments: 3, named_bytes: 1_024_i64, collapsed: 1,
+        attachments: 3, named_bytes: 1_024_i64, collapsed: 1, renamed: 0,
         was_bytes: 2_048_i64, now_bytes: 2_048_i64)
         .should end_with("1 collapsed")
     end
@@ -415,9 +415,26 @@ describe Burl::UI::Footer do
     # in a zone `App#draw_footer` truncates.
     it "says nothing about collapsing when nothing collapsed" do
       Burl::UI::Footer.stripped_export("light.burl",
-        attachments: 3, named_bytes: 1_024_i64, collapsed: 0,
+        attachments: 3, named_bytes: 1_024_i64, collapsed: 0, renamed: 0,
         was_bytes: 2_048_i64, now_bytes: 2_048_i64)
         .should_not contain("collapsed")
+    end
+
+    # #418 (a), ADR-0038 SS3: across notes, identical bytes under two
+    # names come out under one, since `note_files` has no filename.
+    # Counted beside the collapse, and said when it happens.
+    it "names a rename when there was one, after a collapse" do
+      Burl::UI::Footer.stripped_export("light.burl",
+        attachments: 3, named_bytes: 1_024_i64, collapsed: 1, renamed: 1,
+        was_bytes: 2_048_i64, now_bytes: 2_048_i64)
+        .should end_with("1 collapsed - 1 renamed")
+    end
+
+    it "says nothing about renaming when nothing was renamed" do
+      Burl::UI::Footer.stripped_export("light.burl",
+        attachments: 3, named_bytes: 1_024_i64, collapsed: 1, renamed: 0,
+        was_bytes: 2_048_i64, now_bytes: 2_048_i64)
+        .should_not contain("renamed")
     end
 
     # Field order is priority order, because the zone truncates tail
@@ -425,7 +442,7 @@ describe Burl::UI::Footer do
     # reach, then the sizes.
     it "leads with the write and the count, which is what survives a truncation" do
       Burl::UI::Footer.stripped_export("light.burl",
-        attachments: 2, named_bytes: 1_024_i64, collapsed: 0,
+        attachments: 2, named_bytes: 1_024_i64, collapsed: 0, renamed: 0,
         was_bytes: 2_048_i64, now_bytes: 2_048_i64)
         .should start_with("wrote light.burl - 2 attachments left behind")
     end
