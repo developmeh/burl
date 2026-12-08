@@ -150,7 +150,7 @@ nothing, and the deletion wins.
 | deleted folder F | changed F or a note under it, other than by a move or reorder | everything under F kept | one `kept` row for F | `resurrect_subtree_spec`, below |
 | changed N or a note under it, other than by a move or reorder | deleted N | N and everything under it back | `created` for each | `resurrect_subtree_spec`, below |
 | moved N under a note home does not have | -- | N and its children kept | `moved` | `merkle_orphan_spec`, "keeps its children at home when the copy did the move, through import_from!" |
-| renamed N | -- | the copy's title, and home's links to N's old title bound to N, as a rename made at home binds them | `renamed` | `drain_rename_links_spec`, "binds a link home wrote after the copy, exactly as a local rename does" |
+| renamed N | -- | the copy's title, and home's links to N's old title bound to N, as a rename made at home binds them | `renamed`, then `relinked` for each home note the rebind rewrote | `drain_rename_links_spec`, "binds a link home wrote after the copy, exactly as a local rename does" and "names each relinked note in the preview, after the rename, and the drain counts it too" |
 | gave a title of only control characters | -- | the title folded as `Notes.fold_title` folds it | `renamed` | **untested** |
 
 The two folder rows bring a folder back whole. When home deleted N and the
@@ -219,9 +219,10 @@ note keeps its text, as it does for a local rename. When
 both sides renamed N, home's title is kept and nothing is bound; taking
 the copy's title in the resolver renames N, and binds then.
 
-*Ruled, not built:*
-- **The preview lists the notes a rebind changes.** Today it lists the
-  rename and not the notes whose text the rebind changes.
+The preview names each home note the rebind rewrites, one `relinked` row
+per note after the `renamed` row (Paul, REVIEW 1074), and counts it
+among the note changes, as the drain does. A note whose only link to N
+the copy wrote is not relinked, and is not named.
 
 ## Lines of a body
 
