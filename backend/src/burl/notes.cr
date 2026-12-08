@@ -1363,19 +1363,23 @@ module Burl
     #
     # Inside `NoteLog.replaying`, so the history row has via 'log' and the
     # entry's by and at, and a queued line's `created_at` is the entry's
-    # `at`. A note in Deleted, purged, or refused by its guard (archived)
-    # leaves the entry as it is for WLOG-7. A second burl that applied it
-    # first leaves no row, and this one skips it.
+    # `at`. A note in Deleted, archived or purged since is WLOG-7's: see
+    # `#replay_save!`, `#replay_rename!` and `#replay_move!`, and a create,
+    # a move, a delete and a restore each have their own. A second burl
+    # that applied it first leaves no row, and this one skips it.
     def replay_kept!(entry : WriteLog::Entry) : Bool
       applied = false
       in_write_window do |conn|
         next unless conn.query_one?("SELECT 1 FROM write_log WHERE seq = ?", entry.seq, as: Int64)
         applied = NoteLog.replaying(entry.by, entry.at) do
           case entry.kind
-          when "save"   then replay_save!(conn, entry)
-          when "create" then replay_create!(conn, entry)
-          when "rename" then replay_rename!(conn, entry)
-          else               false
+          when "save"    then replay_save!(conn, entry)
+          when "create"  then replay_create!(conn, entry)
+          when "rename"  then replay_rename!(conn, entry)
+          when "move"    then replay_move!(conn, entry)
+          when "delete"  then replay_delete!(conn, entry)
+          when "restore" then replay_restore!(conn, entry)
+          else                false
           end
         end
         conn.exec "DELETE FROM write_log WHERE seq = ?", entry.seq if applied
@@ -1387,20 +1391,96 @@ module Burl
       false
     end
 
-    # A kept `save`, inside `#replay_kept!`'s window. False, writing
-    # nothing, for a note that is gone or in Deleted (WLOG-7).
+    # A kept `save`, inside `#replay_kept!`'s window (WLOG-4, WLOG-5,
+    # WLOG-7). Always applied, so no logged text waits unseen:
+    #
+    # - a live note takes it as WLOG-5 rules;
+    # - a note in Deleted takes it there, through the `Replay` bypass
+    #   (ADR-0070 section 4);
+    # - an archived note keeps its text: each line the entry changed is
+    #   queued as a "sent" conflict, which the Conflicts view lists, and a
+    #   line the entry added goes in through the bypass, since an added
+    #   line edits nobody's text (coordinator, 2026-12-08, WLOG-7 Q2);
+    # - a purged note comes back as a new top-level note with the text
+    #   (`#replay_purged_save!`).
     private def replay_save!(conn : DB::Connection, entry : WriteLog::Entry) : Bool
-      id = conn.query_one?("SELECT id FROM notes WHERE stable_id = ?", entry.note, as: Int64) || return false
-      return false if Deleted.deleted?(self, id)
+      id = conn.query_one?("SELECT id FROM notes WHERE stable_id = ?", entry.note, as: Int64)
+      return replay_purged_save!(conn, entry) unless id
+      if Deleted.deleted?(self, id)
+        apply_kept_save!(replayer(conn), id, entry)
+      elsif conn.query_one?("SELECT archived FROM notes WHERE id = ?", id, as: Bool)
+        replay_archived_save!(conn, id, entry)
+      else
+        apply_kept_save!(self, id, entry)
+      end
+      true
+    end
+
+    # WLOG-5's rule, through `notes`: a known base merges three ways, an
+    # unknown one never applies clean.
+    private def apply_kept_save!(notes : Notes, id : Int64, entry : WriteLog::Entry) : Nil
       base = entry.known_base
       change = entry.lines
       if base
-        merge_body_lines(id, change, replay_base(id, base), Blocks::Side::Theirs)
+        notes.merge_body_lines(id, change, replay_base(id, base), Blocks::Side::Theirs)
       elsif change.map(&.[0]).all?(Nil)
-        force_body(id, Blocks.join(change.map(&.[1])))
+        notes.force_body(id, Blocks.join(change.map(&.[1])))
       else
-        force_body_lines(id, change)
+        notes.force_body_lines(id, change)
       end
+    end
+
+    # A handle on the replay window's connection that may write a note in
+    # Deleted or the Archive (`ReadOnly::Bypass::Replay`).
+    private def replayer(conn : DB::Connection) : Notes
+      Notes.new(conn, @device_id, ReadOnly::Bypass::Replay, @writer)
+    end
+
+    # A kept save to an archived note (WLOG-7 Q2). The note keeps its
+    # text: a line the entry changed is queued as a "sent" conflict on
+    # that line, with the entry's base text when it has one. A line the
+    # entry added (no id, or an id the note does not have) goes in where
+    # the entry put it, after the last line it named before it, through
+    # the bypass. A line the entry left out is kept.
+    private def replay_archived_save!(conn : DB::Connection, id : Int64, entry : WriteLog::Entry) : Nil
+      current = @blocks.of(id)
+      texts = current.to_h { |block| {block.stable_id, block.text} }
+      base = (entry.known_base || [] of {String, String}).to_h
+      added = Hash(String?, Array({String?, String})).new { |h, k| h[k] = [] of {String?, String} }
+      anchor = nil.as(String?)
+      change = entry.lines
+      change.each do |(sid, text)|
+        if sid && (now = texts[sid]?)
+          WriteConflicts.queue!(conn, entry.note, sid, base[sid]?, text, WriteConflicts::Origin::Submitted) unless now == text
+          anchor = sid
+        else
+          added[anchor] << {nil.as(String?), text}
+        end
+      end
+      return if added.empty?
+      lines = added.fetch(nil, [] of {String?, String}).dup
+      current.each do |block|
+        lines << {block.stable_id.as(String?), block.text}
+        lines.concat(added.fetch(block.stable_id, [] of {String?, String}))
+      end
+      replayer(conn).merge_body_lines(id, lines, current, Blocks::Side::Theirs)
+    end
+
+    # A kept save to a note purged since (WLOG-7 Q3): its text comes back
+    # as a new top-level note, so no logged text is dropped. Titled by the
+    # newest `rename` the log holds for that note, else by the text's
+    # first non-empty line, trimmed. A save with no text at all has
+    # nothing to keep, and is done.
+    private def replay_purged_save!(conn : DB::Connection, entry : WriteLog::Entry) : Bool
+      texts = entry.lines.map(&.[1])
+      return true if texts.all?(&.strip.empty?)
+      renamed = conn.query_one?(
+        "SELECT change FROM write_log WHERE note = ? AND kind = 'rename' ORDER BY seq DESC LIMIT 1",
+        entry.note, as: String)
+      title = renamed ? String.from_json(renamed) : texts.find! { |text| !text.strip.empty? }.strip
+      create_as(Notes.new_stable_id, nil, title, Blocks.join(texts), nil, nil, "markdown", nil)
+      # The renames that named it are spent (`#replay_rename!` left them).
+      conn.exec "DELETE FROM write_log WHERE note = ? AND kind = 'rename'", entry.note
       true
     end
 
@@ -1426,12 +1506,63 @@ module Burl
     # A kept `rename` (WLOG-6), inside `#replay_kept!`'s window. Applied
     # whatever the title is now, as a second rename would be (ADR-0070
     # section 4); its history row keeps the title it replaced, so Roll
-    # back finds it. False for a note that is gone or in Deleted (WLOG-7).
+    # back finds it. A note in Deleted or the Archive is renamed there,
+    # through the bypass (WLOG-7). A note purged since has no row to
+    # rename: the entry is done, and a kept save to it takes this title
+    # (`#replay_purged_save!`).
     private def replay_rename!(conn : DB::Connection, entry : WriteLog::Entry) : Bool
-      id = conn.query_one?("SELECT id FROM notes WHERE stable_id = ?", entry.note, as: Int64) || return false
-      return false if Deleted.deleted?(self, id)
-      rename(id, String.from_json(entry.change))
+      id = conn.query_one?("SELECT id FROM notes WHERE stable_id = ?", entry.note, as: Int64)
+      # Purged: done, unless a kept save to the note is still in the log,
+      # which takes this title and clears it (`#replay_purged_save!`).
+      return !conn.query_one?("SELECT 1 FROM write_log WHERE note = ? AND kind = 'save'", entry.note, as: Int64) unless id
+      held = Notes.held_at_home?(conn, id)
+      (held ? replayer(conn) : self).rename(id, String.from_json(entry.change))
       true
+    end
+
+    # A kept `move` (WLOG-7), applied whatever the note's place is now, as
+    # a second move would be (ADR-0070 section 4). A parent gone or in
+    # Deleted puts it at the top of the tree; a sort key taken there gets
+    # the next one. **A note deleted or archived since is left where it
+    # is**, and the entry is done: the later change wins (coordinator,
+    # 2026-12-08, WLOG-7 Q1). A note gone is done too.
+    private def replay_move!(conn : DB::Connection, entry : WriteLog::Entry) : Bool
+      id = conn.query_one?("SELECT id FROM notes WHERE stable_id = ?", entry.note, as: Int64) || return true
+      return true if Notes.held_at_home?(conn, id)
+      placed = WriteLog::Placed.from_json(entry.change)
+      parent_id, key = replay_place(conn, placed)
+      move(id, parent_id, key || next_sort_key(parent_id))
+      true
+    end
+
+    # A kept `delete` (WLOG-7): the note goes to Deleted, unless it is
+    # already there or gone, when the entry is simply done.
+    private def replay_delete!(conn : DB::Connection, entry : WriteLog::Entry) : Bool
+      id = conn.query_one?("SELECT id FROM notes WHERE stable_id = ?", entry.note, as: Int64) || return true
+      return true if Deleted.deleted?(self, id)
+      Deleted.trash!(replayer(conn), id)
+      true
+    end
+
+    # A kept `restore` (WLOG-7): a note at the top of Deleted goes back to
+    # the place the entry kept. One that is not there (back already, or
+    # gone) leaves the entry done.
+    private def replay_restore!(conn : DB::Connection, entry : WriteLog::Entry) : Bool
+      id = conn.query_one?("SELECT id FROM notes WHERE stable_id = ?", entry.note, as: Int64) || return true
+      section = resolve_stable_id(Deleted::SECTION_STABLE_ID)
+      return true unless section && conn.query_one?("SELECT parent_id FROM notes WHERE id = ?", id, as: Int64?) == section
+      Deleted.restore!(replayer(conn), id)
+      true
+    end
+
+    # Where a kept move or restore puts a note: the entry's parent, or the
+    # top of the tree when that parent is gone or in Deleted; and its sort
+    # key, or nil when another note holds it there.
+    private def replay_place(conn : DB::Connection, placed : WriteLog::Placed) : {Int64?, String?}
+      parent_id = placed.parent.try { |sid| conn.query_one?("SELECT id FROM notes WHERE stable_id = ?", sid, as: Int64) }
+      parent_id = nil if parent_id && Deleted.deleted?(self, parent_id)
+      taken = conn.query_one?("SELECT 1 FROM notes WHERE parent_id IS ? AND sort_key = ?", parent_id, placed.sort_key, as: Int64)
+      {parent_id, taken ? nil : placed.sort_key}
     end
 
     # An entry's base pairs as the blocks `#merge_body_lines` takes. A line
@@ -2236,6 +2367,15 @@ module Burl
     # is false: `Deleted` places a restored note itself and logs `restore`.
     def move(id : Int64, new_parent_id : Int64?, sort_key : String, log : Bool = true) : Nil
       reparent(id, new_parent_id, sort_key, archiving: false, log_move: log)
+    rescue ex : NewerFileRefused | UnknownSchemaRefused
+      # A newer file: kept in the write log, with the old place in the
+      # columns `note_log` keeps it in and the new one as its change
+      # (WLOG-7).
+      raise ex if ex.is_a?(KeptInLog)
+      old = @db.query_one?("SELECT parent_id, sort_key FROM notes WHERE id = ?", id, as: {Int64?, String})
+      parent = new_parent_id.try { |pid| @db.query_one?("SELECT stable_id FROM notes WHERE id = ?", pid, as: String) }
+      WriteLog.keep!(@db, "move", id, nil, WriteLog::Placed.new(parent, sort_key).to_json, ex,
+        old.try(&.[0]), old.try(&.[1]))
     end
 
     # Moves a live note into the Archive and flags it archived, in one
