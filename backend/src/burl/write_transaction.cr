@@ -243,10 +243,12 @@ module Burl
   class KeptInLog < NewerFileRefused
     # The entry's `write_log.seq`.
     getter seq : Int64
+    # The note's `stable_id`, as the entry names it.
+    getter note : String
     # The refusal the entry stands in for.
     getter refused : Exception
 
-    def initialize(@seq : Int64, @refused : Exception)
+    def initialize(@seq : Int64, @note : String, @refused : Exception)
       super()
       @message = "a newer burl upgraded this file while it was open here, so " \
                  "this change was kept in the file's write log for that burl " \

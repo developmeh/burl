@@ -57,17 +57,17 @@ module Burl
     def self.keep_save!(session : Merkle::Session, id : Int64, base : String,
                         change : Array({String?, String}), refused : Exception) : NoReturn
       raise refused unless session.is_a?(DB::Database)
-      seq = WriteTransaction.open(session, log_only: true) do |conn|
+      seq, note = WriteTransaction.open(session, log_only: true) do |conn|
         raise refused unless SchemaKnowledge.log_frozen?(conn)
-        note = conn.query_one?("SELECT stable_id FROM notes WHERE id = ?", id, as: String)
-        raise refused unless note
-        conn.exec <<-SQL, note, "save", base, change.to_json, NoteLog.by, VERSION
+        stable = conn.query_one?("SELECT stable_id FROM notes WHERE id = ?", id, as: String)
+        raise refused unless stable
+        conn.exec <<-SQL, stable, "save", base, change.to_json, NoteLog.by, VERSION
           INSERT INTO write_log (at, note, kind, base, change, by, writer)
           VALUES (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?, ?, ?, ?, ?, ?)
           SQL
-        conn.scalar("SELECT last_insert_rowid()").as(Int64)
+        {conn.scalar("SELECT last_insert_rowid()").as(Int64), stable}
       end
-      raise KeptInLog.new(seq, refused)
+      raise KeptInLog.new(seq, note, refused)
     end
   end
 end
