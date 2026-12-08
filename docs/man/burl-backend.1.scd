@@ -15,6 +15,8 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *undo-arrival* _PATH_ _PROPOSAL_++
 *burl-backend* *senders* _PATH_++
 *burl-backend* *senders* _PATH_ *name* _SENDER_ _NAME_++
+*burl-backend* *senders* _PATH_ (*trust*|*untrust*|*primary*) _SENDER_++
+*burl-backend* *senders* _PATH_ *policy* _SENDER_ (*guarded*|*sender-wins*|*home-wins*|*primary*)++
 *burl-backend* *guidance* _PATH_ _NOTE_ (*show*|*accept*|*unaccept*|*stop*|*unstop*|*enable*|*disable*)++
 *burl-backend* *trust* _PATH_ (*list*|*add* _KEYFILE_|*-* [--verified] [--name=_NAME_]|*remove* _NAME_)++
 *burl-backend* *copies* _PATH_++
@@ -146,6 +148,28 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	The name replaces "copy" and the id on the author card of each line
 	the copy wrote. An empty _NAME_ clears it. It is not allowed when _SENDER_ starts no
 	sender's id, or more than one.
+
+*senders* _PATH_ *trust* _SENDER_
+	Trust the sender, so a policy can settle the conflicts its copies
+	bring. Only you trust a sender, one at a time: linking one of your
+	machines does not trust the copies it sends.
+
+*senders* _PATH_ *untrust* _SENDER_
+	Take trust back. Its policy goes back to *guarded*, and it stops
+	being the primary machine.
+
+*senders* _PATH_ *policy* _SENDER_ (*guarded*|*sender-wins*|*home-wins*|*primary*)
+	Choose what happens to the conflicts the sender's copies bring,
+	from its next merge on. *guarded* leaves each one for you.
+	*sender-wins* takes the copy's side. *home-wins* keeps yours.
+	*primary* takes the copy's side when the sender is the primary
+	machine, and otherwise leaves each one for you. Every choice but
+	*guarded* needs the sender trusted first. Conflicts already waiting
+	stay waiting, and *undo* takes back any answer a policy gave.
+
+*senders* _PATH_ *primary* _SENDER_
+	Make the sender the primary machine, which only one sender can be.
+	It needs the sender trusted first.
 
 *copies* _PATH_
 	List the copies made from _PATH_, each with its id, when it was

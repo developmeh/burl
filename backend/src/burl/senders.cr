@@ -58,5 +58,63 @@ module Burl
     def self.name!(conn : DB::Connection, token : String, name : String) : Nil
       conn.exec "UPDATE senders SET alias = ? WHERE token = ?", (name.strip.empty? ? nil : name.strip), token
     end
+
+    # The policies, as `senders.policy` spells them. Guarded decides
+    # nothing; the other three decide contested items on arrival.
+    POLICIES = %w[guarded sender_wins home_wins primary]
+
+    # A setting a sender is not allowed, with the sentence to show.
+    class NotAllowed < Exception; end
+
+    TRUST_FIRST = "Trust this sender first."
+
+    # Trusts `token` (Paul, REVIEW 2367 Q1: only a person does this, one
+    # sender at a time; linking a machine grants a sender nothing).
+    def self.trust!(conn : DB::Connection, token : String) : Nil
+      conn.exec "UPDATE senders SET trusted = 1 WHERE token = ?", token
+    end
+
+    # Takes trust back. The policy returns to guarded and the primary mark
+    # goes, because only a trusted sender may hold either (the table's
+    # CHECK).
+    def self.untrust!(conn : DB::Connection, token : String) : Nil
+      conn.exec "UPDATE senders SET trusted = 0, policy = 'guarded', is_primary = 0 WHERE token = ?", token
+    end
+
+    # Sets `token`'s policy. A deciding policy needs trust first.
+    def self.set_policy!(conn : DB::Connection, token : String, policy : String) : Nil
+      raise ArgumentError.new("no policy #{policy}") unless POLICIES.includes?(policy)
+      raise NotAllowed.new(TRUST_FIRST) unless policy == "guarded" || trusted?(conn, token)
+      conn.exec "UPDATE senders SET policy = ? WHERE token = ?", policy, token
+    end
+
+    # Marks `token` the primary machine, and unmarks any other: one per
+    # notebook (`senders_one_primary`). Needs trust first.
+    def self.mark_primary!(conn : DB::Connection, token : String) : Nil
+      raise NotAllowed.new(TRUST_FIRST) unless trusted?(conn, token)
+      conn.exec "UPDATE senders SET is_primary = 0 WHERE is_primary = 1 AND token <> ?", token
+      conn.exec "UPDATE senders SET is_primary = 1 WHERE token = ?", token
+    end
+
+    private def self.trusted?(conn : DB::Connection, token : String) : Bool
+      conn.query_one?("SELECT trusted FROM senders WHERE token = ?", token, as: Int64) == 1
+    end
+
+    # Which side `token`'s policy takes on a contested item, or nil when
+    # it decides nothing and the item waits. Primary machine takes the
+    # sender's side only when the sender is the primary; otherwise the
+    # item waits (ADR-0054). None of them goes by time.
+    def self.side_for(session : DB::Database | DB::Connection, token : String) : {String, Bool}?
+      row = session.query_one?("SELECT trusted, policy, is_primary FROM senders WHERE token = ?", token,
+        as: {Int64, String, Int64})
+      return nil unless row
+      trusted, policy, primary = row
+      return nil unless trusted == 1
+      case policy
+      when "sender_wins" then {policy, true}
+      when "home_wins"   then {policy, false}
+      when "primary"     then primary == 1 ? {policy, true} : nil
+      end
+    end
   end
 end

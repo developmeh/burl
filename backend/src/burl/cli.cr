@@ -174,6 +174,8 @@ module Burl
              burl-backend undo-arrival PATH PROPOSAL
              burl-backend senders PATH
              burl-backend senders PATH name SENDER NAME
+             burl-backend senders PATH (trust|untrust|primary) SENDER
+             burl-backend senders PATH policy SENDER (guarded|sender-wins|home-wins|primary)
              burl-backend guidance PATH NOTE (show|accept|unaccept|stop|unstop)
              burl-backend guidance PATH NOTE (enable|disable)
              burl-backend trust PATH list
