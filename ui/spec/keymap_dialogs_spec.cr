@@ -93,6 +93,7 @@ class Burl::UI::App
           "base", "mine", "theirs", [] of String, [] of String, "2026-11-18")]
         @conflict_index = 0
       end
+    in .proposals? then nil
     in .line_conflict?
       row = Burl::WriteConflicts::Pending.new(1_i64, "note", "Keys", "block", 1, 1, "base", "mine", "theirs",
         Burl::WriteConflicts::Origin::Stored, "2026-11-18")
@@ -164,6 +165,7 @@ class Burl::UI::App
     in .merge_preview?               then update_merge_preview
     in .merge_editor?                then update_merge_editor
     in .conflicts?                   then update_conflicts
+    in .proposals?                   then update_proposals
     in .line_conflict?               then update_line_conflict
     in .dictionary?                  then update_dictionary
     in .import_pick?                 then update_import_pick
@@ -329,6 +331,8 @@ KD_INVENTORY = [
   {KdMode::Conflicts, "Right", "conflict-next", nil}, {KdMode::Conflicts, "Down", "conflict-next", nil},
   {KdMode::Conflicts, "M", "conflict-keep-mine", nil}, {KdMode::Conflicts, "T", "conflict-take-theirs", nil},
   {KdMode::Conflicts, "E", "conflict-edit", :block},
+  {KdMode::Proposals, "Escape", "escape", nil},
+  {KdMode::Proposals, "Up", "proposal-prev", nil}, {KdMode::Proposals, "Down", "proposal-next", nil},
 
   {KdMode::LineConflict, "Escape", "direct-close-line-conflict", nil},
   {KdMode::LineConflict, "Zero", "line-conflict-take:0", nil}, {KdMode::LineConflict, "One", "line-conflict-take:1", nil},

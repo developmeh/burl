@@ -202,6 +202,13 @@ module Burl
     ORDER_PREFIX       = "order:"
     ARCHIVED_EDIT_KIND = "archived_edit"
 
+    # `resolution` of a row an arrival still had waiting when a newer
+    # arrival from the same copy replaced it (Paul, REVIEW 2332 Q1): closed,
+    # not answered, so it is not a `Resolution`. `resolved_at` is when it
+    # was replaced, which takes it out of every "waiting" read. It stays a
+    # GC root (`Merkle::REACHABLE_CTE`), so the closed view still reads.
+    SUPERSEDED = "superseded"
+
     enum Resolution
       Mine
       Theirs
@@ -419,16 +426,23 @@ module Burl
     # `mine_hash`'s object, which is what this line always returned and
     # is still the only description of mine those two rows have.
     def self.pending(db : Database) : Array(Pending)
+      read_rows(db, "c.resolved_at IS NULL", [] of DB::Any, live: true)
+    end
+
+    # `#pending`'s reader, and `#closed`'s. `live` reads mine as home holds
+    # it now (#384); without it mine is the side recorded when the row was
+    # queued.
+    private def self.read_rows(db : Database, where : String, args : Array(DB::Any), live : Bool) : Array(Pending)
       rows = [] of Tuple(Int64, String, String, String?, String, String?, String?, String, String?, String, String?, String, String?, Int32?, String?)
-      db.db.query(<<-SQL) do |rs|
+      db.db.query(<<-SQL, args: args) do |rs|
         SELECT c.id, c.import_id, c.note_stable_id, n.title, c.block_stable_id,
                c.base_hash, c.mine_hash, c.theirs_hash,
-               COALESCE(b.text, g.text), c.created_at, n.format, c.block_set, c.attachment, c.cell, c.kind
+               #{live ? "COALESCE(b.text, g.text)" : "NULL"}, c.created_at, n.format, c.block_set, c.attachment, c.cell, c.kind
         FROM merge_conflicts c
         LEFT JOIN notes n ON n.stable_id = c.note_stable_id
         LEFT JOIN blocks b ON b.stable_id = c.block_stable_id AND c.block_set = 'body'
         LEFT JOIN guidance_blocks g ON g.stable_id = c.block_stable_id AND c.block_set = 'guidance'
-        WHERE c.resolved_at IS NULL
+        WHERE #{where}
         ORDER BY c.created_at, c.id
         SQL
         rs.each do
@@ -444,7 +458,7 @@ module Burl
       drains = {} of {String, String} => Hash(String, TableCells::Row)?
       rows.map do |(id, import_id, note_sid, title, block_sid, base_h, mine_h, theirs_h, live_text, created, format, set, attachment, cell, kind)|
         if kind == ORDER_KIND
-          next order_pending(db, id, import_id, note_sid, title, block_sid, base_h, mine_h, theirs_h, created)
+          next order_pending(db, id, import_id, note_sid, title, block_sid, base_h, mine_h, theirs_h, created, live)
         end
         if attachment
           next attachment_pending(db, id, import_id, note_sid, title, block_sid,
@@ -464,7 +478,7 @@ module Burl
           base_o = base_h.try { |h| db.merkle.note_object(h) }
           mine_o = mine_h.try { |h| db.merkle.note_object(h) }
           theirs_o = db.merkle.note_object(theirs_h)
-          live_o = live_note_object(db, note_sid)
+          live_o = live ? live_note_object(db, note_sid) : nil
           fields = differing_fields(base_o, mine_o, theirs_o)
           settled = settled_fields(live_o, theirs_o, fields)
           asked = fields - settled

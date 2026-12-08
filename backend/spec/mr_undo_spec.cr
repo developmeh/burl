@@ -155,6 +155,25 @@ describe "Undo on one answered item (MR-UNDO, ADR-0071; Paul, 2339 Q1)" do
     end
   end
 
+  # MR-PANE part 2: an answer carried to the copy's newer arrival is a
+  # copied row; its Undo finds the original answer's pins by its marker.
+  it "undoes an answer carried to the copy's newer arrival" do
+    mru_fork do |home, copy_path|
+      first = mru_two_waiting(home, copy_path)
+      row = mru_row(home, "one, the copy's")
+      Burl::Proposals.accept!(home, row.id)
+      mru_copy(copy_path) { |copy| mru_set(copy, "Alpha", 2, "three, again") }
+      second = home.import_from!(copy_path).import_id.not_nil!
+      Burl::Drains.state_of(home.db, first).should eq("superseded")
+      carried = Burl::Conflicts.decided(home, second).find! { |d| d.resolution == "theirs" }
+      carried.id.should_not eq(row.id)
+      Burl::Proposals.undo!(home, carried.id)
+      mru_lines(home, "Alpha")[0].should eq("one, home's")
+      Burl::Conflicts.pending(home).map { |p| {p.import_id, p.theirs_text} }.sort.should eq(
+        [{second, "one, the copy's"}, {second, "three, again"}].sort)
+    end
+  end
+
   it "is not allowed once the answer's history is no longer kept" do
     mru_fork do |home, copy_path|
       mru_two_waiting(home, copy_path)

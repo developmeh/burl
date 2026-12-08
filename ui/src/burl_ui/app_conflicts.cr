@@ -228,6 +228,7 @@ module Burl
         flush_body! if @body_autosaver.dirty?
         @conflicts = @db.pending_conflicts
         @conflict_index = 0
+        @conflicts_from_proposals = false
         number_conflicts!
         # Dropped on the way in rather than left to the id match below.
         # The match is what makes paging safe; this is about a *different*
@@ -337,6 +338,24 @@ module Burl
       # method does not re-check that, the same "the backend is the one
       # source of truth for its own invariant" restraint every other
       # `@db` call here already has.
+      # MR-PANE (note 1068): Edit... on one item of the proposal pane opens
+      # today's merge editor on that row alone; answering it, or cancelling,
+      # goes back to the pane rather than to this resolver.
+      @conflicts_from_proposals = false
+
+      def edit_proposal_row!(row : Burl::Conflicts::Pending) : Nil
+        @conflicts = [row]
+        @conflict_index = 0
+        @conflict_refusal = nil
+        @conflicts_from_proposals = true
+        open_merge_editor!
+      end
+
+      # Where the merge editor goes back to when it closes.
+      def merge_editor_return_mode : Mode
+        @conflicts_from_proposals ? Mode::Proposals : Mode::Conflicts
+      end
+
       def resolve_current!(resolution : Burl::Conflicts::Resolution, edited_text : String? = nil) : Nil
         conflict = current_conflict || return
         # `flush_body!` before the write, and gated on the autosaver
@@ -444,7 +463,12 @@ module Burl
         # refreshed nothing at all.
         reload_after_resolution!
         if @conflicts.empty?
-          @mode = Mode::Tree
+          if @conflicts_from_proposals
+            @mode = Mode::Proposals
+            refresh_proposals!
+          else
+            @mode = Mode::Tree
+          end
           return
         end
         @conflict_index = @conflict_index.clamp(0, @conflicts.size - 1)

@@ -35,6 +35,9 @@ module Burl
     module Footer
       # `·` in the mockup. Separates the fields of one zone.
       SEPARATOR = " - "
+      # The proposal pane's link at the end of the file details (MR-PANE,
+      # note 1068; REVIEW 1045, the footer frame).
+      PROPOSALS_LINK = "[ Proposals ]"
 
       # Plan 185's frame R9, reworded by X1 (Paul, 2026-11-16, REVIEW 1328
       # item 3): remarks removed by another writer, found when the open

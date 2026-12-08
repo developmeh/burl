@@ -181,6 +181,7 @@ module Burl
         in Mode::KeyBindings  then kit_panel(HostPanel::Id::KeyBindings)
         in Mode::Conflicts    then kit_panel(HostPanel::Id::Conflicts)
         in Mode::MergeEditor  then kit_panel(HostPanel::Id::MergeEditor)
+        in Mode::Proposals    then kit_panel(HostPanel::Id::Proposals)
         in Mode::Help         then @help_panel
         in Mode::Notices      then @notices_panel
         in Mode::Serve        then kit_panel(HostPanel::Id::Serve)
@@ -388,7 +389,10 @@ module Burl
         in .section_menu?, .view_menu? then KitLayer::AboveContext
           # Above the CONTEXT column too, so the outline it draws on
           # `context.rule` (RV4) is not painted over by the column.
-        in .composition?  then KitLayer::AboveContext
+        in .composition? then KitLayer::AboveContext
+          # The proposal pane covers the body and the CONTEXT column, so it
+          # is drawn after that column, which would otherwise paint through.
+        in .proposals?    then KitLayer::AboveContext
         in .file_browser? then KitLayer::AboveFooter
         in .icon_picker?, .settings?, .theme_editor?, .key_bindings?, .conflicts?, .merge_editor?,
            .serve?, .merge_preview?, .import_pick?, .svg_offer?, .puml_view?, .held_forks?, .tracing?, .identity?, .file_menu?, .context_menu?, .bind?, .shader_editor?, .bell?
@@ -495,6 +499,7 @@ module Burl
         in .key_bindings?  then key_bindings_bounds
         in .conflicts?     then conflict_panel_bounds
         in .merge_editor?  then merge_editor_panel_bounds
+        in .proposals?     then proposals_panel_bounds
         in .serve?         then serve_panel_bounds
         in .merge_preview? then merge_preview_bounds
         in .import_pick?   then import_pick_bounds
@@ -524,6 +529,7 @@ module Burl
         in .key_bindings?  then draw_key_bindings
         in .conflicts?     then draw_conflicts
         in .merge_editor?  then draw_merge_editor
+        in .proposals?     then draw_proposals
         in .serve?         then draw_serve_panel
         in .merge_preview? then draw_merge_preview_panel
         in .import_pick?   then draw_import_pick
@@ -553,6 +559,7 @@ module Burl
         in .key_bindings?  then update_key_bindings
         in .conflicts?     then update_conflicts
         in .merge_editor?  then update_merge_editor
+        in .proposals?     then update_proposals
         in .serve?         then update_serve
         in .merge_preview? then update_merge_preview
         in .import_pick?   then update_import_pick

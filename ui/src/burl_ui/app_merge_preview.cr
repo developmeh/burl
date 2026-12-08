@@ -157,7 +157,11 @@ module Burl
         # window's cut takes the tail (burl-fb, on burl-ff's pass).
         line = [note, deleted, declined > 0 ? Footer.import_reorders_declined(source, declined) : nil].compact
         say_status!(line.join(Footer::SEPARATOR)) unless line.empty?
-        open_conflicts! if result.conflict_count > 0
+        # MR-PANE (note 1068; REVIEW 1045, the footer frame: "no dialog opens
+        # on arrival"): what waits is said in the footer, whose
+        # "[ Proposals ]" opens the pane. The resolver is still F10's
+        # "Resolve conflicts".
+        refresh_queued_conflicts
       end
 
       # --- keeping your place across Apply (plan 285, N3, note 1523) ----

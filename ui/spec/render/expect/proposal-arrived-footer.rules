@@ -1,0 +1,4 @@
+# MR-PANE (note 1068): after Apply, no dialog: the footer says what waits.
+mode Tree
+overlay none
+footer_file scenario.burl - 502.1 KB - 6 notes · copy 0b80: 0 changes applied, 1 waits for you  [ Proposals ]

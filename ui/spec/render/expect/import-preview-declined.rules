@@ -1,3 +1,7 @@
+# MR-PANE (note 1068) inverted this on purpose: plain lines both sides
+# reordered now wait as one order item (I3), so the preview counts a
+# conflict and no declined reorder, and the footer offers the pane. The
+# name is kept so the history of this fixture stays readable.
 # #376: the fixture behind import-applied-declined, photographed at the
 # preview. An agent reordered the same note on the copy and at home
 # (`remote-move:`), so the drain would decline one reorder and queue no
@@ -5,6 +9,6 @@
 # footer silent for the wrong reason, and the applied scenario would
 # still pass on a rule that only looked for silence.
 mode MergePreview
-merge_preview scenario-2.burl 0 1 0
-merge_preview_declined 1
+merge_preview scenario-2.burl 0 1 1
+merge_preview_declined 0
 body_drawn [x] Buy milk @errands\n[ ] Write the +burl design addendum @desk, see\n[[Getting started]]\n[ ] (B) Review the render goldens +burl\n[ ] (A) Call Mom @phone +family

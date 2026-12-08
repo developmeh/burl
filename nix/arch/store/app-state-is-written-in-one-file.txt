@@ -95,6 +95,7 @@
 @mode ui/src/burl_ui/app_matrix.cr multi-writer
 @mode ui/src/burl_ui/app_merge_editor.cr multi-writer
 @mode ui/src/burl_ui/app_merge_preview.cr multi-writer
+@mode ui/src/burl_ui/app_proposals.cr multi-writer
 @mode ui/src/burl_ui/app_results.cr multi-writer
 @mode ui/src/burl_ui/app_search.cr multi-writer
 @mode ui/src/burl_ui/app_section_menu.cr multi-writer

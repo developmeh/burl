@@ -356,6 +356,7 @@ module Burl
         footer.changes
         footer.bell
         footer.conflicts
+        footer.proposals
         footer.mode
         menu
         drawer
@@ -399,6 +400,8 @@ module Burl
         panel.theme_editor.hex_field.caret
         panel.conflicts
         panel.conflicts.border
+        panel.proposals
+        panel.proposals.border
         panel.merge_editor
         panel.merge_editor.border
         panel.merge_preview

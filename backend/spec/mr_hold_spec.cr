@@ -122,15 +122,20 @@ describe "MR-HOLD: a drain is a proposal (plan 280, note 1065)" do
     end
   end
 
-  it "still keeps home's order and reports the copy's as declined for lines both sides reordered (I3 waits for MR-PANE)" do
+  # MR-PANE (note 1068) inverted this on purpose: I3 now waits as one
+  # `order` row. Theirs takes the copy's order, Mine keeps home's.
+  it "asks lines both sides reordered as one order row, home's order kept until it is answered (I3)" do
     mrh_fork do |home, copy_path|
       mrh_copy(copy_path) { |copy| mrh_move(copy, "Alpha", 2, 0) } # three one two
       mrh_move(home, "Alpha", 1, 0)                                # two one three
       result = home.import_from!(copy_path)
-      result.reorders_declined.should eq(1)
-      result.conflict_count.should eq(0)
+      result.reorders_declined.should eq(0)
+      result.conflict_count.should eq(1)
       mrh_lines(home, "Alpha").should eq(%w[two one three])
-      Burl::Proposals.open(home).should be_empty
+      row = Burl::Conflicts.pending(home).first
+      {row.order?, row.mine_text, row.theirs_text}.should eq({true, "two\none\nthree", "three\none\ntwo"})
+      Burl::Proposals.accept!(home, row.id)
+      mrh_lines(home, "Alpha").should eq(%w[three one two])
     end
   end
 
@@ -265,6 +270,66 @@ describe "MR-HOLD: a drain is a proposal (plan 280, note 1065)" do
       waiting.first.import_id.should eq(second)
       mrh_lines(home, "Alpha").should eq(["one, home's", "two", "three, home's"])
       mrh_lines(home, "Beta").first.should eq("later")
+    end
+  end
+
+  # Paul, REVIEW 2332 Q1 and its redrawn frames (2026-12-07): the earlier
+  # arrival stays listed, closed, and opens read-only with what it still
+  # had waiting and what was answered on it. The copy edits line 2 again
+  # before it arrives again, so each arrival asks a different text.
+  it "keeps the earlier arrival closed, with what it had waiting and what was answered on it (2332 Q1)" do
+    mrh_fork do |home, copy_path|
+      mrh_copy(copy_path) do |copy|
+        mrh_set(copy, "Alpha", 0, "one, the copy's")
+        mrh_set(copy, "Alpha", 2, "three, at 10:51")
+      end
+      mrh_set(home, "Alpha", 0, "one, home's")
+      mrh_set(home, "Alpha", 2, "three, home's")
+      first = home.import_from!(copy_path).import_id.not_nil!
+      declined = Burl::Conflicts.pending(home).find! { |row| row.theirs_text == "one, the copy's" }
+      Burl::Proposals.decline!(home, declined.id)
+      mrh_copy(copy_path) { |copy| mrh_set(copy, "Alpha", 2, "three, at 11:20") }
+      second = home.import_from!(copy_path).import_id.not_nil!
+
+      closed = Burl::Proposals.closed(home)
+      closed.map { |c| {c.import_id, c.replaced_by} }.should eq([{first, second}])
+      started = Burl::Drains.all(home.db).to_h { |d| {d.import_id, d.started_at} }
+      {closed.first.arrived_at, closed.first.replaced_at}.should eq({started[first], started[second]})
+
+      kept = Burl::Conflicts.closed(home, first)
+      kept.map { |row| {row.theirs_text, row.mine_text} }.should eq([{"three, at 10:51", "three, home's"}])
+      Burl::Conflicts.decided(home, first).map { |d| {d.note_title, d.resolution} }.should eq([{"Alpha", "mine"}])
+      Burl::Conflicts.decided(home, second).map(&.resolution).should eq(["mine"])
+
+      Burl::Conflicts.pending(home).map { |row| {row.import_id, row.theirs_text} }.should eq([{second, "three, at 11:20"}])
+      Burl::Conflicts.pending_count(home).should eq(1)
+      Burl::Proposals.open(home).map(&.import_id).should eq([second])
+      expect_raises(Burl::Conflicts::Error, /no unresolved conflict/) { Burl::Proposals.accept!(home, kept.first.id) }
+    end
+  end
+
+  it "shows a closed row's mine as it was when the arrival asked, not as home is now (2332 Q1)" do
+    mrh_fork do |home, copy_path|
+      mrh_copy(copy_path) { |copy| mrh_set(copy, "Alpha", 2, "three, at 10:51") }
+      mrh_set(home, "Alpha", 2, "three, home's")
+      first = home.import_from!(copy_path).import_id.not_nil!
+      mrh_copy(copy_path) { |copy| mrh_set(copy, "Alpha", 2, "three, at 11:20") }
+      home.import_from!(copy_path)
+      mrh_set(home, "Alpha", 2, "three, home's, later")
+      Burl::Conflicts.closed(home, first).map(&.mine_text).should eq(["three, home's"])
+      Burl::Conflicts.pending(home).map(&.mine_text).should eq(["three, home's, later"])
+    end
+  end
+
+  it "still reads a closed row after a compaction (2332 Q1)" do
+    mrh_fork do |home, copy_path|
+      mrh_copy(copy_path) { |copy| mrh_set(copy, "Alpha", 2, "three, at 10:51") }
+      mrh_set(home, "Alpha", 2, "three, home's")
+      first = home.import_from!(copy_path).import_id.not_nil!
+      mrh_copy(copy_path) { |copy| mrh_set(copy, "Alpha", 2, "three, at 11:20") }
+      home.import_from!(copy_path)
+      home.compact!(history_keep: 0, history_max_age_days: 0, consumed_keep_days: 0)
+      Burl::Conflicts.closed(home, first).map { |row| {row.base_text, row.theirs_text} }.should eq([{"three", "three, at 10:51"}])
     end
   end
 

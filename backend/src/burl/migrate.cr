@@ -346,7 +346,14 @@ module Burl
     # no rehash. A table and a column older builds do not declare, so every
     # burl at 41 or older opens a v42 file read-only (ADR-0025). See
     # `#to_v42`.
-    CURRENT_VERSION = 42
+    #
+    # **43 is the proposal pane** (plan 280, MR-PANE, note 1068).
+    # `imports.source_name`, `applied_notes` and `applied_blocks`, columns older
+    # builds do not declare, and `merge_conflicts.resolution = 'superseded'`,
+    # a value with no DDL that an older build would read as an answer. All
+    # outside the hash, so no rehash. Every burl at 42 or older opens it
+    # read-only (ADR-0025). See `#to_v43`.
+    CURRENT_VERSION = 43
 
     # The format a `.burl` is stamped with, read off its SQLite header
     # (`PRAGMA user_version` is the four big-endian bytes at offset 60),
@@ -858,6 +865,9 @@ module Burl
               # outside the hash, so anywhere relative to the rehash; after
               # `#to_v39_note_log`, which creates the table `via` joins.
               migrated = true if step(span, "v42") { to_v42(conn) }
+              # v43 (plan 280, MR-PANE): three `imports` columns for the
+              # proposal pane, outside the hash.
+              migrated = true if step(span, "v43") { to_v43(conn) }
               # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
               # and **it has no version number at all** -- not even a
               # skipped one. See `#live_tree_current?` for why the tag on
@@ -4530,6 +4540,26 @@ module Burl
       end
       if table?(conn, "note_log") && !column?(conn, "note_log", "via")
         conn.exec "ALTER TABLE note_log ADD COLUMN via TEXT"
+        changed = true
+      end
+      changed
+    end
+
+    # 42 -> 43 (plan 280, MR-PANE, note 1068): `imports.source_name`, the
+    # copy's file name or the device a network arrival came from, which
+    # the pane's header shows (Paul approved it in REVIEW 1045's frames);
+    # and `imports.applied_notes` and `applied_blocks`, the clean changes
+    # that landed on arrival, counted as the preview counts them ("3 note
+    # change(s), 4 block change(s)"), so the pane still counts them once
+    # `pre_import_root` is pruned.
+    # Both NULL on an arrival an older build made. Probed on the schema,
+    # not the number (ADR-0025).
+    private def self.to_v43(conn : DB::Connection) : Bool
+      return false unless table?(conn, "imports")
+      changed = false
+      {"source_name" => "TEXT", "applied_notes" => "INTEGER", "applied_blocks" => "INTEGER"}.each do |name, type|
+        next if column?(conn, "imports", name)
+        conn.exec "ALTER TABLE imports ADD COLUMN #{name} #{type}"
         changed = true
       end
       changed

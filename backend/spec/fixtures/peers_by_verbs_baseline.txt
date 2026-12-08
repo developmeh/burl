@@ -3,6 +3,8 @@
 # Re-recorded for format v42 (plan 2320 WLOG-1, on 973f40254), twice, identical: every note_log
 # row gained a via cell, which moves the ids' labels. With via left out, every example held
 # to the record before it (120 examples, 0 failures).
+# Re-recorded for format v43 (plan 280 MR-PANE, note 1068, on 364aaaf3a), twice, identical:
+# imports rows gained source_name, applied_notes and applied_blocks, and DrainCanon blanks scratch names.
 send	answer.confirm	1 43a1dcc1d2e8e0b9
 send	answer.confirm-again	1 bd23830fa902c73a
 send	answer.confirm-replaced	1 619e90ebc384f38e
@@ -39,19 +41,19 @@ pull	rebuilt.sync_peer_roots	5 844acc5ccfaffcd5
 pull	rebuilt.sync_peers	1 2c96609c253ef888
 merge	answer.kept	1 93dc1c474532602a
 merge	answer.not-a-pull	1 5c589ccde05a85bc
-merge	desk.blocks	6 fb0d43872345f77e
-merge	desk.imports	1 81dfa25cba301097
-merge	desk.merkle_roots	9 9c3575fe03988982
-merge	desk.note_hashes	2 26f31cd7d1d7199c
-merge	desk.note_log	1 a311489d3a01831e
+merge	desk.blocks	6 acfbaba7389389ec
+merge	desk.imports	1 c3dd848f32aa8ed1
+merge	desk.merkle_roots	9 b7627cb511c90ba1
+merge	desk.note_hashes	2 56cd4946803b0e99
+merge	desk.note_log	1 c7e40b5d01c200cb
 merge	desk.notebook_identity	1 267a4221132ac238
-merge	desk.notes	2 da908fc54cad416e
+merge	desk.notes	2 a8e5d293d33f348d
 merge	desk.notes_fts	2 d5c8f919ddb9e6b1
 merge	desk.notes_fts_config	1 070d088cdcf2957e
 merge	desk.notes_fts_data	9 4299bb059a778db1
 merge	desk.notes_fts_docsize	2 c00f74658849d4f6
 merge	desk.notes_fts_idx	7 bac369376268834f
-merge	desk.object_edges	28 219c35760bb03760
-merge	desk.objects	21 1645fa145d9550dc
-merge	desk.sync_peer_roots	5 e86713a943c87d30
-merge	desk.sync_peers	1 f97c814fde1667af
+merge	desk.object_edges	28 31324b72356f04c9
+merge	desk.objects	21 266ca1137d53d04c
+merge	desk.sync_peer_roots	5 b73a0e43678cc2b9
+merge	desk.sync_peers	1 c832523a3b909f84

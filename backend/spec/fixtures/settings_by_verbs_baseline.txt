@@ -8,6 +8,8 @@
 # Re-recorded for format v42 (plan 2320 WLOG-1, on 973f40254), twice, identical: every note_log
 # row gained a via cell, which moves the ids' labels. With via left out, every example held
 # to the record before it (120 examples, 0 failures).
+# Re-recorded for format v43 (plan 280 MR-PANE, note 1068, on 364aaaf3a), twice, identical:
+# imports rows gained source_name, applied_notes and applied_blocks, and DrainCanon blanks scratch names.
 revert	home.blocks	2 90111f6840929079
 revert	home.file_settings	2 d6eab547131caa1d
 revert	home.merkle_roots	11 fc8e821207fb3a0f
@@ -44,24 +46,24 @@ fork	fork.objects	8 e486e54bd03c7ba6
 fork	fork.published_copies	1 83187bb7198ff8f6
 fork	fork.shaders	1 124f59fb430bdb30
 fork-drain	home.bindings	2 3faa95b810f21a85
-fork-drain	home.blocks	2 ad1877da1def4c13
-fork-drain	home.file_settings	2 dfde8ddc5e793ed9
-fork-drain	home.guidance_acceptance	1 4ce6128905367a96
+fork-drain	home.blocks	2 71ab7bc8e77ca3db
+fork-drain	home.file_settings	2 07d89f4f5a89544b
+fork-drain	home.guidance_acceptance	1 903b34f53a0a4020
 fork-drain	home.guidance_blocks	1 b2aa4ac5972a5621
-fork-drain	home.imports	1 7a94a3514905319d
-fork-drain	home.merkle_roots	9 dc52a0c139ef4c07
-fork-drain	home.note_hashes	2 61269f157e99759a
-fork-drain	home.note_log	2 28311a2a6f89136d
+fork-drain	home.imports	1 f6f470d1bd01f030
+fork-drain	home.merkle_roots	9 36f77d702acdbd4e
+fork-drain	home.note_hashes	2 ab3bef2b1a9ae28f
+fork-drain	home.note_log	2 447c6961adfd7433
 fork-drain	home.notebook_identity	1 dd11f44fda3467f4
-fork-drain	home.notes	2 1e7d98fe9b6b90de
+fork-drain	home.notes	2 4edac2313e78fd84
 fork-drain	home.notes_fts	2 51dd113bc7c887bf
 fork-drain	home.notes_fts_config	1 3d2d7e71c1568337
 fork-drain	home.notes_fts_data	7 3bfdeac3b0d4b4b0
 fork-drain	home.notes_fts_docsize	2 ae46bd3c68275c60
 fork-drain	home.notes_fts_idx	5 883f374585818aa6
-fork-drain	home.object_edges	30 9200620ee397c693
-fork-drain	home.objects	26 0ec87105f0b20c5d
-fork-drain	home.published_copies	1 07b06188e74e1126
+fork-drain	home.object_edges	30 e213e75d188a73bf
+fork-drain	home.objects	26 569d5a7f8b15137a
+fork-drain	home.published_copies	1 5070c6e807cd9287
 fork-drain	home.shaders	1 8393d9dc15075131
 rollback	answer.body	1 f9c4b3112b7c4fc8
 rollback	answer.guidance_enabled	1 2d577ef991de53f5

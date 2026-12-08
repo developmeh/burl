@@ -167,6 +167,8 @@ module Burl
           @actions["toggle-changes"].call
         elsif in_footer_bell?(px, py)
           bell_footer_click!(px)
+        elsif in_footer_proposals?(px, py)
+          @actions["open-proposals"].call
         elsif in_footer_conflicts?(px, py)
           # Plan 2052 S7: the conflicts chip opens the Conflicts view.
           @actions["open-conflicts"].call
@@ -329,7 +331,8 @@ module Burl
         drag_status_text || sign_refusal_text || live_refusal_text || remark_act_hover_text || citation_hover_text || embed_follow_hover_text || unreadable_text || held_notice_text || serve_notice_text || serving_status_text || link_status_text ||
           spans_unreadable_text || tracing_notice_text || external_change_text || unreadable_note_text || Footer.file_details(
           file_zone_size ? File.basename(@db.path) : nil, file_zone_size, @note_count,
-          @queued_conflicts, @remarked_lines, seen_footer_text)
+          proposal_footer_text ? 0 : @queued_conflicts, @remarked_lines, seen_footer_text) +
+          (proposal_footer_text.try { |t| " · #{t}" } || "")
       end
 
       # The size the file zone shows: the file's, or while it is not at its

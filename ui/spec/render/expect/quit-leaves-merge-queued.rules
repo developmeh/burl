@@ -5,7 +5,9 @@
 # waiting, the footer still counting it.
 mode MergeEditor
 conflicts_queued 1
-footer_file scenario.burl - 502.1 KB - 6 notes - 1 conflict
+# MR-PANE (note 1068): the queued item belongs to an open proposal, so
+# the footer says what waits and offers the pane, cut at this width.
+footer_file scenario.burl - 502.1 KB - 6 notes · copy b709: 0 changes applied, 1 waits for you  [ Propo..
 
 # The merge editor panel is a modal drawn over the panes, so it covers part of
 # both of the context column's rules (`App#host_panel_bounds`, app_kit.cr).

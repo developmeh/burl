@@ -53,7 +53,11 @@ private def on_copy(path : String, &)
 end
 
 describe "App#apply_merge_preview! when the drain declined a reorder (#376)" do
-  it "says so in the footer, in the CLI's words" do
+  # MR-PANE (note 1068) inverted this on purpose: plain lines both sides
+  # reordered now wait as one order item (I3), so the footer says what
+  # waits and offers the pane, rather than saying the copy's order was
+  # declined. A board's or a table's reorder is still declined.
+  it "says the order waits, in the footer, with the pane's link" do
     with_fork do |home, copy_path|
       on_copy(copy_path) { |copy| move_line(copy, "Errands", 2, 0) } # C A B
       move_line(home, "Errands", 0, 2)                               # B A C
@@ -61,12 +65,12 @@ describe "App#apply_merge_preview! when the drain declined a reorder (#376)" do
       app = Burl::UI::App.new(Burl::Notes.new(home.db), home)
       app.preview_copy!(copy_path)
       report = app.df_report.not_nil!
-      # The fixture fired: the preview names exactly one declined reorder.
-      report.blocks.count(&.kind.==("declined")).should eq(1)
-      report.conflict_count.should eq(0)
+      report.blocks.count(&.kind.==("declined")).should eq(0)
+      report.conflict_count.should eq(1)
 
       app.apply_merge_preview!
-      app.footer_file_details.should eq("imported copy.burl - 1 note(s) reordered on both sides, this file's order kept")
+      app.footer_file_details.should end_with(": 0 changes applied, 1 waits for you  [ Proposals ]")
+      app.footer_file_details.should_not contain("reordered on both sides")
     end
   end
 
@@ -78,6 +82,7 @@ describe "App#apply_merge_preview! when the drain declined a reorder (#376)" do
       app.df_report.not_nil!.blocks.count(&.kind.==("declined")).should eq(0)
       app.apply_merge_preview!
       app.footer_file_details.should_not contain("imported")
+      app.footer_file_details.should_not contain(Burl::UI::Footer::PROPOSALS_LINK)
     end
   end
 end
@@ -105,10 +110,18 @@ private def set_line(db : Burl::Database, title : String, row : Int32, text : St
 end
 
 describe "App#apply_merge_preview! when the drain both declines a reorder and contradicts the preview" do
+  # MR-PANE (note 1068): plain lines both sides reordered now wait as one
+  # order item, so the declined reorder this needs is a table's, which
+  # keeps plan 1009's rule. The counts are a table's; what is pinned is
+  # the order of the two sentences.
   it "says the contradiction first, so a narrow footer keeps it" do
     with_fork do |home, copy_path|
-      on_copy(copy_path) { |copy| move_line(copy, "Errands", 2, 0) }
-      move_line(home, "Errands", 0, 2)
+      Burl::Notes.new(home.db).create(nil, "Grid", "| a |\n| b |\n| c |")
+      home.save
+      File.delete(copy_path)
+      home.publish_copy_to(copy_path)
+      on_copy(copy_path) { |copy| move_line(copy, "Grid", 2, 0) }
+      move_line(home, "Grid", 0, 2)
       home.save
       app = Burl::UI::App.new(Burl::Notes.new(home.db), home)
       app.preview_copy!(copy_path)
@@ -121,9 +134,8 @@ describe "App#apply_merge_preview! when the drain both declines a reorder and co
       set_line(home, "Errands", 1, "(A) one, mine")
 
       app.apply_merge_preview!
-      app.footer_file_details.should eq(
-        "applied to 2 lines and 1 conflict; the preview showed 1 line and no conflicts - " \
-        "imported copy.burl - 1 note(s) reordered on both sides, this file's order kept")
+      app.footer_file_details.should start_with("applied to ")
+      app.footer_file_details.should end_with(" - imported copy.burl - 1 note(s) reordered on both sides, this file's order kept")
     end
   end
 end

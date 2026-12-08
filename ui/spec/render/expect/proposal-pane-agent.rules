@@ -1,0 +1,16 @@
+# MR-PANE (note 1068): an agent answered while the pane was open (REVIEW 1045, the two-open frame, item 2).
+mode Proposals
+overlay panel.proposals 380 0 620 680
+footer_file scenario.burl - 502.0 KB - 6 notes · copy fc75: 0 changes applied, 1 waits for you  [ Proposals ]
+
+# The pane takes the body and the CONTEXT column (REVIEW 1045, item 1: "in place of the body and the context column"), so what it covers is covered by design.
+covered_by_design body panel.proposals 1
+covered_by_design body.path panel.proposals 1
+covered_by_design context.attachments panel.proposals 1
+covered_by_design context.backlinks panel.proposals 1
+covered_by_design context.guidance panel.proposals 1
+covered_by_design context.header_rule panel.proposals 1
+covered_by_design context.links_out panel.proposals 1
+covered_by_design context panel.proposals 1
+covered_by_design context.rule panel.proposals 1
+covered_by_design context.switch panel.proposals 1

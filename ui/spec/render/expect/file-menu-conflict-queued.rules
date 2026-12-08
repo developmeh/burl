@@ -26,7 +26,9 @@ mode FileMenu
 # with an empty queue, and its fifteen rows are what says the row is
 # absent rather than present and greyed.
 # Plan 2052 S1: no "Tasks" row while TasksFeature is off, so one row less.
-menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Resolve conflicts (1), Find, Search, Serve, Held forks..., Settings, Decorate, Show >, Export SQL..., Export Markdown..., Without attachments..., Publish HTML..., More >
+# MR-PANE (note 1068): an open proposal shows F10 > Proposals where
+# "Resolve conflicts (1)" was.
+menu New database..., Open database..., Open recent >, Save, Save as..., Import from a copy..., Proposals, Find, Search, Serve, Held forks..., Settings, Decorate, Show >, Export SQL..., Export Markdown..., Without attachments..., Publish HTML..., More >
 
 # The resolver's own snapshot, still holding the row this script escaped
 # out of -- `app_manifest.cr` is explicit that `queued` keeps its value
@@ -53,4 +55,6 @@ conflict_index -1
 # resolver's snapshot, which is what makes it survive the session that
 # queued it -- the distinction `App#refresh_queued_conflicts` exists to
 # keep.
-footer_file scenario.burl - 502.1 KB - 6 notes - 1 conflict
+# MR-PANE (note 1068): the queued item belongs to an open proposal, so
+# the footer says what waits and offers the pane, cut at this width.
+footer_file scenario.burl - 502.1 KB - 6 notes · copy de9f: 0 changes applied, 1 waits for you  [ Propo..
