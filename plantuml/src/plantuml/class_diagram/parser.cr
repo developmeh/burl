@@ -52,6 +52,10 @@ module PlantUML::ClassDiagram
     property group : String? = nil
     # The last word of the name it was made by, which an unqualified name finds it by.
     property short : String = ""
+    # Its number among the classes, links and packages in the order they were made, as
+    # the jar numbers its entities (`ent0004`), which `groupInheritance` names its links
+    # by (14 S36).
+    property uid = 0
     # A note's lines and fill (kind `note`), and a tips entity's member notes in order,
     # each its member, lines and fill (kind `tips`; formal-spec 14 S23, S24).
     property note : Array(String)? = nil
@@ -201,6 +205,9 @@ module PlantUML::ClassDiagram
     # The same line with a quoted cardinality, a role, a qualifier or a couple at an
     # end: named by that (plan 2216 C5, C9), not as a link written some other way.
     LINK_EXTRA = /\A(?:#{ClassDiagram::NAME}|\([^)]*\))#{ClassDiagram::WS}*(?:\[[^\]]*\]#{ClassDiagram::WS}*)?(?:"[^"]*"|\/\S+)?#{ClassDiagram::WS}*[<^*ox}#+|]*[-=.]+.*?[-=.][>^*ox{#+|]*#{ClassDiagram::WS}*(?:"[^"]*"#{ClassDiagram::WS}*)?(?:\[[^\]]*\]#{ClassDiagram::WS}*)?(?:#{ClassDiagram::NAME}|\([^)]*\))/
+    # `page RxC` (`CommandPage @ a00eddaf`): read only by the PNG splitter, so an SVG page
+    # draws nothing for it (14 G12; c8a2-w57).
+    PAGE = /\Apage#{ClassDiagram::WS}+(\d+)#{ClassDiagram::WS}*x*#{ClassDiagram::WS}*(\d+)\z/i
     # Commands the class factory reads that this subset does not draw yet (plan 2216's later
     # slices): refused by name, and still class syntax (formal-spec 14 G1).
     CLASS_COMMAND = /\A(?:hide|show|remove|restore|package|namespace|note|left#{ClassDiagram::WS}+to#{ClassDiagram::WS}+right#{ClassDiagram::WS}+direction|top#{ClassDiagram::WS}+to#{ClassDiagram::WS}+bottom#{ClassDiagram::WS}+direction|allowmixing|set#{ClassDiagram::WS}+separator|scale|header|footer|caption|newpage|sprite|<style>|object|map|json|skinparam|hide#{ClassDiagram::WS}+empty|circle|diamond|<>|\(\))(?=#{ClassDiagram::WS}|\z|[{:])/i
@@ -317,6 +324,10 @@ module PlantUML::ClassDiagram
         return declare(m, raw, number, lines, index)
       when m = LINK.match(text)
         link(m, raw, number)
+      when text.starts_with?('.') && LINK.matches?(text[1..])
+        # `.Name`, a class named from the top inside a namespace (c8a2-w57): class syntax,
+        # refused by name until its slice.
+        gap(number, raw, "a name from the top (#{text.split(/#{ClassDiagram::WS}+/).first})")
       when LINK_EXTRA.matches?(text)
         gap(number, raw, "a cardinality, a role, a qualifier or an association class on a link")
       when TITLE_OR_LEGEND.matches?(text) && (after = frame_line(text, raw, number, lines, index))
@@ -343,6 +354,9 @@ module PlantUML::ClassDiagram
         if i = skinparam_area(text, raw, number, lines, index)
           return i
         end
+      when m = PAGE.match(text)
+        # The jar refuses a zero when it runs the command.
+        gap(number, raw, "page #{m[1]}x#{m[2]}") if m[1].to_i == 0 || m[2].to_i == 0
       when hides(text, raw, number)
         # `hide`, `show`, `remove`, `restore` and the direction (14 G11; `hides.cr`).
       when CLASS_COMMAND.matches?(text)

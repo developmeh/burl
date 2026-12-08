@@ -33,12 +33,15 @@ module ClassSpec
     "c7-pop-fd5bc083" => "more than one whitespace character after `of`",
     # Block creole (`<b>`, `<color>`, `<s>`, `<img:...>`): waits on Render::BlockCreole.
     "c7-w21" => "creole or an escape in a class diagram's note",
-    # Plan 2216 C8a2: one diagram cut into pages, and inheritance arrows merged.
-    "c8-w57"         => "page",
-    "c8-w72"         => "skinparam groupInheritance 2",
-    "c8-w73"         => "skinparam groupInheritance 3",
-    "c8-w74"         => "skinparam groupInheritance 4",
-    "c8-p-iconclass" => "a class's own mark with classAttributeIconSize 0",
+    # C8a2: `page` draws nothing in SVG (c8a2-w57-nopage is c8-w57 without its page
+    # lines); both wait on a name from the top and a namespace's color (C6's backlog).
+    "c8-w57"          => "a namespace with a mark, a stereotype or a color",
+    "c8a2-w57-nopage" => "a namespace with a mark, a stereotype or a color",
+    # A root theme with a note or a package (drawn in another order) or a title (the jar
+    # frames it), unmeasured as drawn.
+    "c8a2-root-note-pkg" => "a <style> root with a class's own color or a note",
+    "c8a2-root-title"    => "a <style> root with a title, legend, header, footer or caption",
+    "c8-p-iconclass"     => "a class's own mark with classAttributeIconSize 0",
     # A link decoration `(` or `)`, half a lollipop on a link, unmeasured.
     "c9-p-lolli" => "a link decoration (",
     # C8b: newpage, more than one
@@ -48,12 +51,9 @@ module ClassSpec
     "c8b-HideShow001-Test" => "more than one stereotype",
     "c8b-HideShow003-Test" => "more than one stereotype",
     "c8b-cloudogu-common"  => "skinparam ActivityBackgroundColor",
-    # C8c: gradients, a root theme or a page style, and constructs of other slices.
+    # C8c: gradients, and constructs of other slices.
     "c8c-w55"                        => "class",
     "c8c-w68"                        => "a gradient",
-    "c8c-dark-theme-stereotype"      => "a <style> BackGroundColor on the page",
-    "c8c-generic-dark-theme"         => "a <style> BackGroundColor on the page",
-    "c8c-A0005"                      => "a <style> BackGroundColor on the page",
     "c8c-HideShow002-Test"           => "a rectangle with a body",
     "c8c-include-archimate-preproc"  => "skinparam StereotypeAlignment",
     "c8c-theme-from-library-preproc" => "skinparam StereotypeAlignment",
@@ -595,6 +595,66 @@ describe "a class diagram's own colours and <style> (plan 2216 C8c)" do
     "<style>\narrow {\n  LineColor red\n}\n</style>\nclass A\nA --> B"                                            => "a <style> LineColor on a arrow",
     "<style>\nstereotype {\n  FontStyle bold\n}\n</style>\nclass A <<S>>"                                         => "a <style> FontStyle on a stereotype",
     "skinparam classStereotypeFontColor red\n<style>\nstereotype {\n  FontColor blue\n}\n</style>\nclass A <<S>>" => "a stereotype FontColor set by both <style> and skinparam",
+  }.each do |text, why|
+    it "refuses #{text.inspect} by name" do
+      r = DescriptionSpec.refusal("@startuml\n#{text}\n@enduml\n") || raise "drawn"
+      r.should contain(why)
+    end
+  end
+end
+
+describe "a class diagram's groupInheritance, page and page styles (plan 2216 C8a2)" do
+  it "draws the same SVG for c8-w57 with and without its page lines, but for their line numbers" do
+    strip = ->(s : String) { s.gsub(/ (?:data-source-line|codeLine)="\d+"/, "").gsub(/<\?plantuml-src [^?]*\?>/, "") }
+    jar = File.read(ClassSpec::DIR / "c8-w57.svg")
+    nopage = File.read(ClassSpec::DIR / "c8a2-w57-nopage.svg")
+    jar.should_not eq(nopage)
+    strip.call(jar).should eq(strip.call(nopage))
+    File.read(ClassSpec::DIR / "c8-w57.dot").should eq(File.read(ClassSpec::DIR / "c8a2-w57-nopage.dot"))
+  end
+
+  it "reads page RxC and the page skinparams as drawing nothing" do
+    plain = ClassSpec.svg("@startuml\nclass A\nclass B\nA --> B\n@enduml\n")
+    paged = ClassSpec.svg("@startuml\npage 2x2\nskinparam pageMargin 10\nskinparam pageExternalColor gray\nskinparam pageBorderColor black\nclass A\nclass B\nA --> B\n@enduml\n")
+    strip = ->(s : String) { s.gsub(/ data-source-line="\d+"/, "").gsub(/ codeLine="\d+"/, "") }
+    strip.call(paged).should eq(strip.call(plain))
+  end
+
+  it "groups a class's extension links from groupInheritance's count, numbering it as the jar does" do
+    src = "@startuml\nskinparam groupInheritance 3\nA1 <|-- B1\nA1 <|-- C1\nA2 <|-- B2\nA2 <|-- C2\nA2 <|-- D2\n@enduml\n"
+    g = ClassSpec.graph(src)
+    links = PlantUML::ClassDiagram::Draw.svek_order(g.links)
+    PlantUML::ClassDiagram::Inherit.groups(g, links).keys.should eq(["A2"])
+    PlantUML::ClassDiagram::Inherit.tail(g.entities.find!(&.name.==("A2"))).should eq("ent0006")
+    ClassSpec.dot_text(src).scan(/sametail=ent0006/).size.should eq(3)
+    ClassSpec.dot_text(src.sub("groupInheritance 3", "groupInheritance 1")).should_not contain("sametail")
+  end
+
+  it "puts the triangle's tip where the line to its links' point leaves the box, its base 20 back" do
+    pts, mid = PlantUML::ClassDiagram::Inherit.triangle(0.0, 0.0, 40.0, 20.0, {20.0, 60.0}).not_nil!
+    pts[0].should eq({20.0, 20.0})
+    pts[1][1].should be_close(40.0, 1e-9)
+    {pts[1][0], pts[2][0]}.should eq({27.0, 13.0})
+    mid[0].should be_close(20.0, 1e-9)
+    mid[1].should be_close(40.0, 1e-9)
+    PlantUML::ClassDiagram::Inherit.triangle(0.0, 0.0, 40.0, 20.0, {20.0, 10.0}).should be_nil
+  end
+
+  {
+    "page 0x2\nclass A\nclass B\nA --> B"                                                                  => "page 0x2",
+    "skinparam groupInheritance two\nclass A"                                                              => "skinparam groupInheritance two",
+    "skinparam groupInheritance 2\nB --|> A\nC --|> A"                                                     => "a |> head with groupInheritance",
+    "skinparam groupInheritance 2\nskinparam arrowColor red\nA <|-- B\nA <|-- C"                           => "skinparam arrowColor with groupInheritance",
+    "skinparam groupInheritance 2\nA <|-- B\nA <|-- C : x"                                                 => "a grouped extension link with a direction, a text",
+    "skinparam groupInheritance 2\nA <|-up- B\nA <|-- C"                                                   => "a grouped extension link with a direction, a text",
+    "skinparam groupInheritance 2\nA <|-- B\nA <|-- C\nA --> D"                                            => "a class with grouped extensions and other links",
+    "<style>\nroot {\n  FontSize 20\n}\n</style>\nclass A"                                                 => "a <style> root FontSize",
+    "skinparam classBackgroundColor red\n<style>\nroot {\n  LineColor white\n}\n</style>\nclass A"         => "a <style> root with a color skinparam",
+    "<style>\nroot {\n  LineColor white\n}\n</style>\nclass A\nclass B\nA +-- B"                           => "a <style> root with a link's own color or a +",
+    "<style>\nroot {\n  BackGroundColor black\n}\ndocument {\n  BackGroundColor red\n}\n</style>\nclass A" => "a <style> root and document BackGroundColor together",
+    "<style>\ndocument {\n  FontColor red\n}\n</style>\nclass A"                                           => "a <style> FontColor on the page",
+    "title T\n<style>\ntitle {\n  FontColor red\n}\n</style>\nclass A"                                     => "a <style> FontColor on the title",
+    "title T\n<style>\ndocument {\n  BackGroundColor red\n}\n</style>\nclass A"                            => "a <style> document BackGroundColor with a title of no fill of its own",
   }.each do |text, why|
     it "refuses #{text.inspect} by name" do
       r = DescriptionSpec.refusal("@startuml\n#{text}\n@enduml\n") || raise "drawn"

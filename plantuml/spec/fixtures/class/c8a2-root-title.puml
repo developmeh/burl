@@ -1,0 +1,13 @@
+@startuml
+<style>
+root {
+  BackGroundColor black
+  FontColor white
+  LineColor white
+}
+</style>
+title T
+class A
+class B
+A --> B
+@enduml

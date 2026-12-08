@@ -117,10 +117,15 @@ module PlantUML::ClassDiagram
     # Each class as dot's node: its box's size, its together block, shield and package,
     # its kind's shape (14 S28-S30) and its members' ports (S27).
     def self.dot_nodes(g : Graph, boxes : Array(Box), links : Array(Link), ids : Hash(String, Int32),
-                       group_ids : Hash(String, Int32), shields : Hash(String, Sides)) : Array(Description::Dot::Node)
+                       group_ids : Hash(String, Int32), shields : Hash(String, Sides), grown : Set(String) = Set(String).new) : Array(Description::Dot::Node)
       ported = ports(links)
       g.entities.map_with_index do |e, i|
-        Description::Dot::Node.new(ids[e.name], boxes[i].width, boxes[i].height, together: e.together, shield: shields[e.name]?,
+        # A class with grouped extensions is laid out with a margin round its box (14 S36).
+        pad = grown.includes?(e.name) ? 2 * Inherit::BORDER : 0.0
+        if pad > 0 && (shields[e.name]? || ported[e.name]?)
+          raise Render::Refused.new("a class with grouped extensions and a shield or ports", e.line_number)
+        end
+        Description::Dot::Node.new(ids[e.name], boxes[i].width + pad, boxes[i].height + pad, together: e.together, shield: shields[e.name]?,
           cluster: e.group.try { |k| group_ids[k] }, shape: Smalls::SHAPES[e.kind]? || Description::Dot::Shape::Rect,
           ports: ported[e.name]?.try { |ms| boxes[i].port_rows(ms) })
       end

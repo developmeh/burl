@@ -8,7 +8,8 @@ module PlantUML::ClassDiagram
     # stereotype, `<<name>>`, where `STEREO` allows it.
     DRAWN = Set{"classattributeiconsize", "classbackgroundcolor", "classbordercolor", "arrowcolor",
                 "stereotypecbackgroundcolor", "classstereotypefontcolor", "classstereotypefontsize",
-                "notebackgroundcolor", "packagestyle", "wrapwidth", "groupinheritance"}
+                "notebackgroundcolor", "packagestyle", "wrapwidth", "groupinheritance",
+                "pagemargin", "pageexternalcolor", "pagebordercolor"}
     STEREO = Set{"classbackgroundcolor", "classbordercolor", "stereotypecbackgroundcolor", "classstereotypefontcolor",
                  "classstereotypefontsize", "notebackgroundcolor"}
     # Keys with nothing to act on in a page that holds no class, link, package or note:
@@ -50,11 +51,14 @@ module PlantUML::ClassDiagram
         # 0 draws no icons and keeps the mark in the text; 10 is the default.
         "skinparam classAttributeIconSize #{v}" unless v.in?("0", "10")
       when "groupinheritance"
-        # 1 merges nothing, as unset (c8-w71); more is plan 2216 C8a2.
-        "skinparam groupInheritance #{v}" unless v == "1"
+        # A whole number; 1 or less merges nothing, as unset (c8-w71; `SkinParam.groupInheritance`).
+        "skinparam groupInheritance #{v}" unless v.to_i?
       when "packagestyle"
         # Measured for the rectangle (c8-w42); the other shapes as a package style wait.
         "skinparam packageStyle #{v}" unless v.downcase.in?("folder", "package", "rectangle")
+      when "pagemargin"
+        # Read only by the PNG splitter, as `page` is (14 G12); drawn as nothing in SVG.
+        "skinparam pageMargin #{v}" unless v.to_f?.try(&.>=(0))
       when "wrapwidth", "classstereotypefontsize"
         "skinparam #{base} #{v}" unless v.to_f?.try(&.>(0))
       when .ends_with?("color")
@@ -128,6 +132,18 @@ module PlantUML::ClassDiagram
 
     def wrap : Float64?
       @keys["wrapwidth"]?.try(&.to_f)
+    end
+
+    # How many extension links from one class `groupInheritance` merges at, or nil when it
+    # merges none: unset, or 1 or less (`SkinParam.groupInheritance`; 14 S36).
+    def group_inheritance : Int32?
+      @keys["groupinheritance"]?.try(&.to_i).try { |n| n > 1 ? n : nil }
+    end
+
+    # Whether the page sets a color by skinparam, which a `<style>` root is not measured
+    # with (14 S37).
+    def colours? : Bool
+      @keys.keys.any? { |k| k.sub(/<<.*>>\z/, "").ends_with?("color") }
     end
   end
 end

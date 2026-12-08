@@ -1,0 +1,23 @@
+@startuml
+<style>
+root {
+  BackGroundColor black
+  FontColor white
+  LineColor white
+}
+</style>
+interface I
+enum E {
+  A
+}
+abstract class X {
+  -priv : int
+  #prot()
+  ~pack
+  +pub
+}
+class Y
+I <|.. X
+X *-- Y : has
+X o-- E
+@enduml

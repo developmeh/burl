@@ -64,7 +64,7 @@ module PlantUML::Description
     record Edge, from : Int32, to : Int32, id : Int32, label_w : Float64?, label_h : Float64?,
       minlen : Int32 = 1, inverted : Bool = false, invis : Bool = false,
       tail_w : Float64? = nil, tail_h : Float64? = nil, head_w : Float64? = nil, head_h : Float64? = nil,
-      from_port : String? = nil, to_port : String? = nil
+      from_port : String? = nil, to_port : String? = nil, sametail : String? = nil
 
     # A boundary to draw around its members (12 S13): its color id (its
     # title table's is the next one), the cluster it is nested in, and its
@@ -174,6 +174,8 @@ module PlantUML::Description
         table(io, e.id + 3, w.to_i, h.to_i)
       end
       io << ",style=invis" if e.invis
+      # A class diagram's grouped extension links (14 S36): one tail, after `style`.
+      e.sametail.try { |t| io << ",sametail=" << t }
       io << "];\n"
     end
 
