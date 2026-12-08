@@ -1,3 +1,5 @@
+require "./render/chrome_look"
+
 # The shared vocabulary: the enums every area names, `Element` (the base
 # class every line of a diagram becomes) and `Diagram`.
 
@@ -183,7 +185,7 @@ module PlantUML
     getter preprocessor_warnings : Array(Array(String))
     # What a `<style>` draws on the title, header, footer and caption, by key: set by the
     # class path before it lays its page out (formal-spec 14 S38), empty otherwise.
-    property chrome_looks = {} of String => Render::Chrome::Look
+    property chrome_looks : Hash(String, Render::Chrome::Look) = {} of String => Render::Chrome::Look
 
     def initialize(@name, @title, @header, @footer, @caption, @elements,
                    @participants : Array(Participant), @skinparams,

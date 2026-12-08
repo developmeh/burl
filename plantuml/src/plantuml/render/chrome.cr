@@ -1,3 +1,5 @@
+require "./chrome_look"
+
 module PlantUML::Render
   # The chrome: the title, the caption, the header and the footer, the
   # ring `DiagramChromeFactory.create` puts outside the banner and the
@@ -23,10 +25,6 @@ module PlantUML::Render
     CAPTION = Style.new("caption", 14.0, false, 1.0, LegendHorizontal::Center)
     HEADER  = Style.new("header", 10.0, false, 0.0, LegendHorizontal::Right)
     FOOTER  = Style.new("footer", 10.0, false, 0.0, LegendHorizontal::Center)
-
-    # What a `<style>` draws on one element (`Diagram#chrome_looks`; formal-spec 14 S38,
-    # c8a2-a0005): a fill behind its text, its font's color and its size.
-    record Look, back : String? = nil, font : String? = nil, size : Float64? = nil
 
     # How far an element's fill reaches past its text: the style's padding, inside its
     # inset (`document.title`'s `Padding 5`; the others have none).
