@@ -1,0 +1,17 @@
+# `burl01` typed in the hex field: the scheme forks to custom with the
+# chrome's dark ink set, and the borders and secondary labels redraw in
+# it. This is the `.rules` assertion of the chrome's dark value under a
+# custom scheme that plan 1857's theme residue line asked for (item 5c,
+# A): the ink the chrome draws with, and the `burl01` the scheme stores.
+mode ThemeEditor
+theme custom
+theme_slot 17 #2f5f8f
+theme_hex #2f5f8f
+theme_chrome_dark #2f5f8f #2f5f8f
+
+# The theme editor sits over the tree pane on purpose, so the note beside
+# it is the live preview (`App#draw`, app_draw.cr, ticket #166), and paints
+# the background over the rows behind it and their guidance marks
+# (`App#host_panel_bounds`, app_kit.cr, ticket #174).
+covered_by_design tree.guidance_mark panel.theme_editor 2
+footer_save unsaved - autosave in 5s

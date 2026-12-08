@@ -278,22 +278,18 @@ module Burl
           # through `Settings#set_theme_index!` for the same reason, and
           # a keyboard that stops dead at the last slot would make it
           # reachable only by mouse.
-          "theme-slot-next" => -> { select_theme_slot!((@theme_slot + 1) % Theme::SLOT_COUNT) },
-          "theme-slot-prev" => -> { select_theme_slot!((@theme_slot + Theme::SLOT_COUNT - 1) % Theme::SLOT_COUNT) },
-          # Up and down are still the same call, and that is still the
-          # grid rather than a copy-paste: it has exactly two rows, so
-          # "the other row" is the only place either key can go. Two
-          # names anyway, because the *keys* are two and a scenario
-          # naming `theme-slot-down` should not have to know that this
-          # particular grid makes them agree.
-          #
-          # What #173 changed is that "the other row" stopped being
-          # `+8 % 16`. The rows are uneven now -- eight and nine -- so
-          # the arithmetic lives in `App.theme_swatch_other_row` beside
-          # the geometry it is about, which is where the drawing and the
-          # hit test already read it from.
-          "theme-slot-up"                 => -> { select_theme_slot!(App.theme_swatch_other_row(@theme_slot)) },
-          "theme-slot-down"               => -> { select_theme_slot!(App.theme_swatch_other_row(@theme_slot)) },
+          # Through the three inks too (`Theme::EDITOR_COUNT`, plan 1857
+          # theme item 5c), so `burl03` wraps back to `base00`.
+          "theme-slot-next" => -> { select_theme_slot!((@theme_slot + 1) % Theme::EDITOR_COUNT) },
+          "theme-slot-prev" => -> { select_theme_slot!((@theme_slot + Theme::EDITOR_COUNT - 1) % Theme::EDITOR_COUNT) },
+          # Up and down were one call while the grid had two rows, so "the
+          # other row" was the only place either key could go. The inks
+          # made a third row, so each key steps its own way, wrapping. The
+          # rows are uneven -- eight, nine and three -- so the arithmetic
+          # lives in `App.theme_swatch_row_step` beside the geometry it is
+          # about, which is where the drawing and the hit test read it.
+          "theme-slot-up"                 => -> { select_theme_slot!(App.theme_swatch_row_step(@theme_slot, -1)) },
+          "theme-slot-down"               => -> { select_theme_slot!(App.theme_swatch_row_step(@theme_slot, 1)) },
           "theme-slot-reset"              => -> { reset_theme_slot! },
           "theme-reset-all"               => -> { reset_theme! },
           "theme-page-colours"            => -> { set_theme_page!(0) },

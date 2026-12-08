@@ -430,9 +430,10 @@ module Burl
       # never set `burl01` carries its borders with it, while a fork of
       # `BURL` keeps `BURL`'s choice (`.derive` passes it through).
       #
-      # **Not in `#slots`, `SLOT_NAMES` or `SLOT_COUNT`**, so the editor
-      # still shows seventeen swatches. Adding a swatch would move every
-      # theme-editor golden, and nobody has drawn that frame yet.
+      # **Not in `#slots`, `SLOT_NAMES` or `SLOT_COUNT`**, so nothing that
+      # counts or stores the seventeen moves. The theme editor shows it in
+      # a third row with `burl02` and `burl03` (`INK_NAMES`; plan 1857,
+      # theme item 5c, A).
       getter burl01 : RGB?
 
       # The colour `Chrome.border`, `.text` and `.control_on` draw with:
@@ -454,8 +455,8 @@ module Burl
       # any other scheme may. The coordinator ruled the slot, 2026-09-26.
       #
       # Raw and nilable, and outside `#slots` like `burl01`, for the same
-      # reasons: nil means "derive", a fork keeps its parent's choice, and
-      # no swatch is added to the editor.
+      # reasons: nil means "derive", and a fork keeps its parent's choice.
+      # The theme editor's third row edits it (plan 1857, theme item 5c).
       getter burl02 : RGB?
 
       # The colour `Chrome.error` draws with: `burl02`, or base08 30% of
@@ -482,10 +483,9 @@ module Burl
       # coordinator ruled the slot, 2026-10-06.
       #
       # Raw, nilable and outside `#slots` like `burl01`/`burl02`, for the
-      # same reasons: nil means "derive", a fork keeps its parent's
-      # choice, and no swatch is added to the editor. Unlike them it is
-      # not stored in `settings.json`: nothing edits it, so a custom
-      # scheme takes its parent's (`.restore`).
+      # same reasons: nil means "derive", and a fork keeps its parent's
+      # choice. Like them, the theme editor's third row edits it and
+      # `settings.json` stores it (plan 1857, theme item 5c, A).
       getter burl03 : RGB?
 
       # How the interface behaves under this theme (`theme_behaviour.cr`).
@@ -617,9 +617,17 @@ module Burl
       }
 
       # The words the theme editor captions slot `index` with, or `nil`
-      # for a slot burl draws nothing with (base02 and base06).
+      # for a slot burl draws nothing with (base02 and base06). Past the
+      # seventeen, the inks' (`INK_WORDS`).
       def self.slot_words(index : Int32) : String?
+        return INK_WORDS[index - SLOT_COUNT]? if index >= SLOT_COUNT
         SLOT_ROLES[index] || CHROME_SLOTS[index]?.try(&.words)
+      end
+
+      # The name the theme editor captions `index` with: a slot's, or past
+      # the seventeen, an ink's.
+      def self.editor_name(index : Int32) : String
+        index >= SLOT_COUNT ? INK_NAMES[index - SLOT_COUNT] : SLOT_NAMES[index]
       end
 
       # The two lines #166's editor draws through a contrast ratio, and
@@ -784,6 +792,61 @@ module Burl
           burl00: v[16]?, burl01: burl01, burl02: burl02, burl03: burl03, behaviour: behaviour)
       end
 
+      # --- the three inks, as the theme editor's third row ---------------
+      #
+      # Paul ruled them a row of their own on 2026-11-26 (plan 1857,
+      # "Decoration review, item 5c", A): `burl01` the chrome's ink,
+      # `burl02` the error ink, `burl03` the remark ink. They stay outside
+      # `#slots`, so nothing that counts or stores the seventeen moves; the
+      # editor reaches them as indices `SLOT_COUNT` and up.
+
+      INK_NAMES = %w[burl01 burl02 burl03]
+      # What each ink draws, as the editor captions it.
+      INK_WORDS = ["chrome ink", "error ink", "remark ink"]
+      INK_COUNT = INK_NAMES.size
+      # Every color the theme editor shows: the seventeen slots, then the inks.
+      EDITOR_COUNT = SLOT_COUNT + INK_COUNT
+
+      # The ink `index` draws with (0 is `burl01`): the stored one, or
+      # what it derives from.
+      def ink(index : Int32) : RGB
+        case index
+        when 0 then chrome_dark
+        when 1 then chrome_error
+        else        remark_ink
+        end
+      end
+
+      # The ink the scheme stores, or nil where it derives.
+      def stored_ink(index : Int32) : RGB?
+        case index
+        when 0 then @burl01
+        when 1 then @burl02
+        else        @burl03
+        end
+      end
+
+      # This scheme as a custom fork with ink `index` set to `colour`, or
+      # derived again when `colour` is nil.
+      def with_ink(index : Int32, colour : RGB?) : Theme
+        Theme.derive(self, slots,
+          index == 0 ? colour : @burl01,
+          index == 1 ? colour : @burl02,
+          index == 2 ? colour : @burl03)
+      end
+
+      # The editor's color at `index`: a slot, or an ink past `SLOT_COUNT`.
+      def editor_color(index : Int32) : RGB
+        index < SLOT_COUNT ? slot(index) : ink(index - SLOT_COUNT)
+      end
+
+      # How ink `index` reads against the page. Not in `#illegible_slots`:
+      # burl's own remark ink is 2.6:1, a mark rather than text, and the
+      # editor reports the number (item 5c's frame) without a warning.
+      def ink_contrast(index : Int32) : Float64
+        ink(index).contrast(@base00)
+      end
+
       # The custom scheme `settings.json` describes: its parent's id, its
       # stored hexes (already validated, or nil), and its stored `burl01`
       # (validated, or nil). Raylib-free, so `theme_spec.cr` can run it;
@@ -798,7 +861,8 @@ module Burl
       # parent must not turn a fork of One Light's borders into BURL's.
       def self.restore(parent_id : String, hexes : Array(String)?, burl01_hex : String?,
                        burl02_hex : String? = nil,
-                       behaviour : Hash(String, Bool)? = nil) : Theme
+                       behaviour : Hash(String, Bool)? = nil,
+                       burl03_hex : String? = nil) : Theme
         found = Theme.find?(parent_id)
         parent = found || Theme.default
         # The stored behaviour fields laid over the parent's, field by field.
@@ -810,10 +874,13 @@ module Burl
         # `burl02` in the same order, for the same reason: never BURL's by
         # fallback, so an unresolvable parent derives from its own base08.
         burl02 = burl02_hex.try { |h| RGB.hex(h) } || found.try(&.burl02)
-        # `burl03` is never stored (nothing edits it), so it is the
-        # parent's when the parent resolves, and otherwise derives from
-        # this scheme's own base09 -- never BURL's by fallback.
-        Theme.derive(parent, hexes.map { |h| RGB.hex(h) }, burl01, burl02, found.try(&.burl03), resolved)
+        # `burl03` in the same order since the editor's third row (plan
+        # 1857, theme item 5c): the stored one, else the parent's when the
+        # parent resolves, else it derives from this scheme's own base09 --
+        # never BURL's by fallback. A file from before item 5c has none
+        # stored, so it reads as the parent's, as it always did.
+        burl03 = burl03_hex.try { |h| RGB.hex(h) } || found.try(&.burl03)
+        Theme.derive(parent, hexes.map { |h| RGB.hex(h) }, burl01, burl02, burl03, resolved)
       end
 
       # How legible slot `index` is against this scheme's own page, or

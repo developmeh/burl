@@ -946,6 +946,14 @@ module Burl
       # not among the seventeen hexes either. Read through
       # `#custom_theme_burl02_hex`.
       property custom_theme_burl02 : String? = nil
+      # The custom scheme's `burl03` (the remark ink), as `#rrggbb`, or nil
+      # when it never chose one. Stored since the theme editor's third row
+      # edits it (plan 1857, theme item 5c, A); a file from before then has
+      # none, and `Theme.restore` reads the parent's. Read through
+      # `#custom_theme_burl03_hex`. A burl that predates the key ignores it
+      # on load, and its save writes back only the keys it changed, so
+      # the key survives it.
+      property custom_theme_burl03 : String? = nil
       # The custom scheme's behaviour fields that differ from its parent's,
       # by name (`Theme::Behaviour`), or nil when none do. Laid over the
       # parent's field by field by `Theme.restore`.
@@ -1483,23 +1491,6 @@ module Burl
         @custom_theme
       end
 
-      # The stored `burl01`, or nil when it is absent or is not one
-      # `#rrggbb` -- the same tolerance as `#custom_theme_hexes`: a
-      # hand-edit costs the value, not the app, and `Theme.restore` then
-      # derives the ink from the scheme's own colours.
-      def custom_theme_burl01_hex : String?
-        value = @custom_theme_burl01
-        return nil unless value && HEX_COLOUR.matches?(value)
-        value
-      end
-
-      # The stored `burl02`, with the same tolerance as `#custom_theme_burl01_hex`.
-      def custom_theme_burl02_hex : String?
-        value = @custom_theme_burl02
-        return nil unless value && HEX_COLOUR.matches?(value)
-        value
-      end
-
       # Store `hexes` as the custom scheme, forked from `parent`.
       #
       # Both halves in one call because they are one fact: a scheme's
@@ -1507,11 +1498,13 @@ module Burl
       # `Theme#author` exists to prevent, and two setters would be two
       # chances to write half of it.
       def set_custom_theme!(hexes : Array(String), parent : String, burl01 : String? = nil,
-                            burl02 : String? = nil, behaviour : Hash(String, Bool)? = nil) : Nil
+                            burl02 : String? = nil, behaviour : Hash(String, Bool)? = nil,
+                            burl03 : String? = nil) : Nil
         @custom_theme = hexes
         @custom_theme_parent = parent
         @custom_theme_burl01 = burl01
         @custom_theme_burl02 = burl02
+        @custom_theme_burl03 = burl03
         @custom_theme_behaviour = behaviour
       end
 
@@ -1888,3 +1881,4 @@ require "./settings_lock"
 require "./settings_animation"
 require "./settings_ground_contrast"
 require "./settings_history"
+require "./settings_theme_inks"

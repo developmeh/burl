@@ -137,12 +137,14 @@ module Burl
       # would say it is a category, and a ninth ramp cell would say it
       # is a background.
       #
-      # **A third row was also impossible, which is worth recording so
-      # nobody re-derives it.** Another swatch row costs 22px, and
+      # **The panel cannot grow for a row**, which is worth recording so
+      # nobody re-derives it. A swatch row costs 22px, and
       # `THEME_PANEL_Y + THEME_PANEL_H` is already 274 against the 280
       # of content `ui.cr`'s minimum 500x300 window has above the
-      # footer. The panel could not grow, so the swatches shrank: `33`
-      # became `29` and nine now fit where eight did.
+      # footer. So the swatches shrank first: `33` became `29` and nine
+      # now fit where eight did. The third row, burl's three inks
+      # (`Theme::INK_NAMES`, Paul's ruling on plan 1857 theme item 5c,
+      # A), took its 22px from the color picker instead: 64 became 42.
       #
       # 9 * 29 + 8 * 2 = 277, inside the 284 the panel has between its
       # padding; the ramp row is the same pitch and simply stops after
@@ -153,8 +155,13 @@ module Burl
 
       # How many swatches each row holds. The ramp is base16's eight;
       # the second row is base16's eight accents plus `burl00`, and
-      # `theme_spec.cr`'s slot count is what says the two add up.
+      # `theme_spec.cr`'s slot count is what says the two add up. The
+      # third is the three inks, editor indices `Theme::SLOT_COUNT` up.
       THEME_SWATCH_ROW = 8
+
+      # The third row's label, right of its three swatches, as item 5c's
+      # frame draws it.
+      THEME_INK_LABEL = "chrome, error, remark inks"
 
       # The rows, as offsets from the panel's top edge. Named for the
       # same reason `SETTINGS_ROW_*` are: drawing, hit-testing and the
@@ -162,11 +169,11 @@ module Burl
       THEME_ROW_NAME     =   6 # the scheme's name
       THEME_ROW_CREDIT   =  26 # who to credit, and under what licence
       THEME_ROW_TABS     =  44 # Colours / Behaviour (Paul, REVIEW 1514: a second page)
-      THEME_ROW_SWATCH   =  58 # ramp; accents (and burl00) one swatch below
-      THEME_ROW_CAPTION  = 102 # the selected slot, and what draws with it
-      THEME_ROW_CONTRAST = 122 # ...and whether it can be read
-      THEME_ROW_FIELD    = 144 # the hex field and the two reset buttons
-      THEME_ROW_PICKER   = 174 # raygui's saturation/value square
+      THEME_ROW_SWATCH   =  58 # ramp; accents (and burl00) one swatch below; inks below that
+      THEME_ROW_CAPTION  = 124 # the selected slot, and what draws with it
+      THEME_ROW_CONTRAST = 144 # ...and whether it can be read
+      THEME_ROW_FIELD    = 166 # the hex field and the two reset buttons
+      THEME_ROW_PICKER   = 196 # raygui's saturation/value square
 
       # The panel's one key hint, and #259 in a constant: #188 moved the
       # swatch grid from the bare arrows to Ctrl+arrows so the hex field
@@ -226,7 +233,7 @@ module Burl
       # inside 284. Read out of `GuiLoadStyleDefault` in raygui.h rather
       # than guessed, exactly as `SETTINGS_DROPDOWN_SPACING` was.
       THEME_PICKER_W = 240
-      THEME_PICKER_H =  64
+      THEME_PICKER_H =  42
       # raygui's `COLOR_SELECTOR_SIZE` is 8 and the selector is centred
       # on the picked point, so it hangs 4px outside the square on every
       # edge when the selection is at a corner. The square is inset by
@@ -249,6 +256,10 @@ module Burl
       # The panel with the picker stepped aside: it ends after the hex
       # field's row, with the panel's own padding under it.
       THEME_PANEL_NO_PICKER_H = THEME_ROW_FIELD + THEME_FIELD_H + THEME_PAD
+
+      # The inks row's height, swatch and gap: what every row below it
+      # moves up by when it steps aside (`#theme_inks_row?`).
+      THEME_INK_ROW_H = THEME_SWATCH_H + THEME_SWATCH_GAP
 
       # The scheme `Settings` describes, with `"custom"` rebuilt from
       # its sixteen stored hex strings.
@@ -274,7 +285,7 @@ module Burl
         return Theme.find?(id) || Theme.default unless id == Theme::CUSTOM_ID
         Theme.restore(@settings.custom_theme_parent, @settings.custom_theme_hexes,
           @settings.custom_theme_burl01_hex, @settings.custom_theme_burl02_hex,
-          @settings.custom_theme_behaviour)
+          @settings.custom_theme_behaviour, @settings.custom_theme_burl03_hex)
       end
 
       # Open the editor on the live scheme.
@@ -347,9 +358,18 @@ module Burl
       # field and the swatch are two views of one value, and a field
       # still holding the last slot's hex would apply it to this one on
       # the next keystroke.
+      #
+      # `index` runs past the seventeen slots to the three inks
+      # (`Theme::EDITOR_COUNT`), and an ink loads the color it draws
+      # with, stored or derived.
       def select_theme_slot!(index : Int32) : Nil
-        @theme_slot = index.clamp(0, Theme::SLOT_COUNT - 1)
-        @theme_hex_field.set(Palette.current.slot(@theme_slot).to_hex)
+        @theme_slot = index.clamp(0, Theme::EDITOR_COUNT - 1)
+        @theme_hex_field.set(Palette.current.editor_color(@theme_slot).to_hex)
+      end
+
+      # The ink the selected swatch is (0 is `burl01`), or nil for a slot.
+      private def theme_ink_index : Int32?
+        @theme_slot >= Theme::SLOT_COUNT ? @theme_slot - Theme::SLOT_COUNT : nil
       end
 
       # What the hex field holds. A method rather than the `String` ivar
@@ -379,11 +399,21 @@ module Burl
       # alternative is a debounce with a flush obligation on the way out
       # of the mode -- one more thing that has to be remembered, for a
       # write that is already cheaper than the frame drawing it.
+      #
+      # An ink (`index` past the seventeen) is compared by the color it
+      # draws with, not by what is stored: the picker hands back the
+      # derived ink on every frame it is up, and that must not fork the
+      # scheme. A color that differs is stored, and the ink reads "set".
       private def set_theme_slot!(index : Int32, colour : Theme::RGB) : Nil
         live = Palette.current
-        return if live.slot(index) == colour
+        return if live.editor_color(index) == colour
         parent = live.id == Theme::CUSTOM_ID ? @settings.custom_theme_parent : live.id
-        commit_custom_theme!(Theme.derive(live, live.with_slot(index, colour).slots), parent)
+        edited = if index >= Theme::SLOT_COUNT
+                   live.with_ink(index - Theme::SLOT_COUNT, colour)
+                 else
+                   Theme.derive(live, live.with_slot(index, colour).slots)
+                 end
+        commit_custom_theme!(edited, parent)
       end
 
       # One behaviour field of the live theme (`Theme::Behaviour`), forking
@@ -398,7 +428,8 @@ module Burl
       private def commit_custom_theme!(edited : Theme, parent : String) : Nil
         base = (Theme.find?(parent) || Theme.default).behaviour
         @settings.set_custom_theme!(edited.slots.map(&.to_hex), parent, edited.burl01.try(&.to_hex),
-          edited.burl02.try(&.to_hex), edited.behaviour.stored_against(base))
+          edited.burl02.try(&.to_hex), edited.behaviour.stored_against(base),
+          edited.burl03.try(&.to_hex))
         @settings.theme = Theme::CUSTOM_ID
         @settings.save
         # The one writer of the module state every glyph reads, and it
@@ -414,9 +445,21 @@ module Burl
       # undo stack here and there deliberately isn't one, because the
       # thing somebody actually wants back is "what Solarized Light had"
       # and not "what I had four drags ago".
+      #
+      # An ink goes back to what the parent stores, which may be nothing:
+      # then it derives again, and reads "derived".
       def reset_theme_slot! : Nil
         parent = theme_editor_parent
-        set_theme_slot!(@theme_slot, parent.slot(@theme_slot))
+        if ink = theme_ink_index
+          live = Palette.current
+          wanted = parent.stored_ink(ink)
+          unless live.stored_ink(ink) == wanted
+            owner = live.id == Theme::CUSTOM_ID ? @settings.custom_theme_parent : live.id
+            commit_custom_theme!(live.with_ink(ink, wanted), owner)
+          end
+        else
+          set_theme_slot!(@theme_slot, parent.slot(@theme_slot))
+        end
         select_theme_slot!(@theme_slot)
       end
 
@@ -668,10 +711,12 @@ module Burl
       # fixed height of text or a fixed grid, and raygui's colour picker
       # takes whatever rectangle it is handed, so it takes what the
       # budget leaves below its row at the panel's anchored y, up to its
-      # full `THEME_PICKER_H`: 64 at every window with no strip (76 before the Behaviour toggle), 54 at
-      # 500x300 under the guidance offer. Under `THEME_PICKER_MIN_H` it
-      # is not drawn at all, and the slot is still editable by the hex
-      # field and Ctrl+arrows -- that is the search drawer at 500x300.
+      # full `THEME_PICKER_H`: 42 at every window with no strip (64 before
+      # the inks row, 76 before the Behaviour toggle). Under
+      # `THEME_PICKER_MIN_H` it is not drawn at all, and the slot is still
+      # editable by the hex field and Ctrl+arrows -- that is 500x300 under
+      # the guidance offer (20px of room since the inks row; 42 before it)
+      # and under the search drawer.
       #
       # Shrink first, then slide: measured at `THEME_PANEL_Y` rather
       # than at wherever `#theme_panel_y` ends up, so the panel keeps its
@@ -687,7 +732,26 @@ module Burl
 
       private def theme_panel_h : Int32
         picker = theme_picker_h
-        picker.zero? ? THEME_PANEL_NO_PICKER_H : THEME_ROW_PICKER + picker + THEME_PANEL_TAIL
+        return THEME_ROW_PICKER + picker + THEME_PANEL_TAIL unless picker.zero?
+        theme_inks_row? ? THEME_PANEL_NO_PICKER_H : THEME_PANEL_NO_PICKER_H - THEME_INK_ROW_H
+      end
+
+      # Whether the inks row (plan 1857, theme item 5c) is drawn. It is,
+      # unless even the panel with its picker stepped aside cannot fit the
+      # content area: 500x300 under the search drawer, 174px of content
+      # against 196. Then the row steps aside as the picker does, and the
+      # rows under it move up by its height, so the panel is the 174px it
+      # was before the row. An ink selected by Ctrl+arrows is still named
+      # by the caption and edited by the hex field, as a slot is once its
+      # picker has gone.
+      def theme_inks_row? : Bool
+        overlay_budget.content_h >= THEME_PANEL_NO_PICKER_H
+      end
+
+      # A row under the swatches, `offset` from the panel's top, moved up
+      # when the inks row has stepped aside.
+      private def theme_row(offset : Int32) : Int32
+        theme_inks_row? ? offset : offset - THEME_INK_ROW_H
       end
 
       # Where the panel's top edge is this frame. `THEME_PANEL_Y`
@@ -717,10 +781,18 @@ module Burl
       # eight and everything after it -- the eight accents *and* the
       # burl slot -- is the second row, so the second row is nine wide.
       # See `THEME_SWATCH_W` for why the rows are uneven rather than the
-      # panel being taller.
+      # panel being taller. The third row is the three inks, from index
+      # `Theme::SLOT_COUNT` (plan 1857, theme item 5c).
       def self.theme_swatch_cell(index : Int32) : Tuple(Int32, Int32)
+        return {2, index - Theme::SLOT_COUNT} if index >= Theme::SLOT_COUNT
         index < THEME_SWATCH_ROW ? {0, index} : {1, index - THEME_SWATCH_ROW}
       end
+
+      # Where each row starts, and how long it is: the ramp, the accents
+      # with `burl00`, the inks.
+      THEME_SWATCH_ROWS = { {0, THEME_SWATCH_ROW},
+                           {THEME_SWATCH_ROW, Theme::SLOT_COUNT - THEME_SWATCH_ROW},
+                           {Theme::SLOT_COUNT, Theme::INK_COUNT} }
 
       # Where swatch `index` is drawn. The single source of truth for
       # it, read by the drawing and by the hit test.
@@ -732,23 +804,25 @@ module Burl
       end
 
       private def theme_swatch_at(px : Int32, py : Int32) : Int32?
-        (0...Theme::SLOT_COUNT).find do |i|
+        (0...(theme_inks_row? ? Theme::EDITOR_COUNT : Theme::SLOT_COUNT)).find do |i|
           x, y, w, h = theme_swatch_bounds(i)
           px >= x && px < x + w && py >= y && py < y + h
         end
       end
 
-      # The slot the same column of the other row holds -- what Up and
-      # Down both resolve to, since the grid has exactly two rows.
+      # The swatch in the same column of the row `step` rows down (-1 is
+      # up) -- what Down and Up resolve to. The rows wrap, as they did
+      # when there were two and both keys meant "the other row".
       #
-      # The ramp row is one short, so column 8 of the accent row
-      # (`burl00`) has nothing above it and lands on the end of the ramp
-      # instead of nowhere. Clamping rather than refusing to move: a key
-      # that silently does nothing on one swatch out of seventeen reads
-      # as a broken keyboard, and `base07` is where the eye already is.
-      def self.theme_swatch_other_row(index : Int32) : Int32
+      # A row shorter than the column lands on its last swatch instead of
+      # nowhere: `burl00` (the ninth accent) goes up to `base07`, and any
+      # accent past the third goes down to `burl03`. Clamping rather than
+      # refusing to move: a key that silently does nothing on some
+      # swatches reads as a broken keyboard.
+      def self.theme_swatch_row_step(index : Int32, step : Int32) : Int32
         row, col = theme_swatch_cell(index)
-        row.zero? ? index + THEME_SWATCH_ROW : col.clamp(0, THEME_SWATCH_ROW - 1)
+        start, size = THEME_SWATCH_ROWS[(row + step) % THEME_SWATCH_ROWS.size]
+        start + col.clamp(0, size - 1)
       end
 
       private def theme_button_bounds(slot : Bool) : Raylib::Rectangle
@@ -756,7 +830,7 @@ module Burl
         x += THEME_BUTTON_W + 4 unless slot
         Raylib::Rectangle.new(
           x: x.to_f32,
-          y: (theme_panel_y + THEME_ROW_FIELD).to_f32,
+          y: (theme_panel_y + theme_row(THEME_ROW_FIELD)).to_f32,
           width: THEME_BUTTON_W.to_f32,
           height: THEME_FIELD_H.to_f32)
       end
@@ -774,18 +848,19 @@ module Burl
       # cannot appear on screen is a number about nothing.
       def theme_contrast_text : String
         theme = Palette.current
+        # An ink says first whether the scheme sets it or it follows
+        # base05, base08 or base09, then reads against the page like any
+        # ink (plan 1857, theme item 5c, A).
+        if ink = theme_ink_index
+          state = theme.stored_ink(ink) ? "set" : "derived"
+          ratio = theme.ink_contrast(ink)
+          return "#{state} -- #{"%.1f" % ratio}:1 against base00 -- #{theme_contrast_verdict(ratio)}"
+        end
         role = Theme.slot_words(@theme_slot)
         return "the page itself" if @theme_slot == 0
         return "burl draws nothing with this slot" unless role
         ratio = theme.slot_contrast(@theme_slot) || 1.0
-        verdict =
-          if ratio < Theme::LOW_CONTRAST
-            "unreadable on this page"
-          elsif ratio < Theme::MIN_CONTRAST
-            "low"
-          else
-            "ok"
-          end
+        verdict = theme_contrast_verdict(ratio)
         # A fill (base01, under buttons and chips) is measured by the text
         # on it, as `Theme#slot_contrast` does, and says so (plan 1857,
         # theme item 5a, A).
@@ -793,9 +868,29 @@ module Burl
         "#{"%.1f" % ratio}:1 against base00 -- #{verdict}"
       end
 
+      private def theme_contrast_verdict(ratio : Float64) : String
+        if ratio < Theme::LOW_CONTRAST
+          "unreadable on this page"
+        elsif ratio < Theme::MIN_CONTRAST
+          "low"
+        else
+          "ok"
+        end
+      end
+
+      # The selected swatch's contrast, slot or ink, or nil for one burl
+      # draws nothing with. What the contrast line warns by.
+      private def theme_selected_contrast : Float64?
+        if ink = theme_ink_index
+          Palette.current.ink_contrast(ink)
+        else
+          Palette.current.slot_contrast(@theme_slot)
+        end
+      end
+
       # The selected slot's name and the role that reads it.
       def theme_caption_text : String
-        name = Theme::SLOT_NAMES[@theme_slot]
+        name = Theme.editor_name(@theme_slot)
         role = Theme.slot_words(@theme_slot)
         role ? "#{name}   #{role}" : "#{name}   (unused)"
       end
@@ -870,10 +965,10 @@ module Burl
         caption = Footer.truncate(theme_caption_text, inner_w - hint_w - THEME_HINT_GAP) do |s|
           measure_text(s, MENU_FONT_SIZE)
         end
-        draw_text(caption, inner_x, py + THEME_ROW_CAPTION,
+        draw_text(caption, inner_x, py + theme_row(THEME_ROW_CAPTION),
           MENU_FONT_SIZE, Chrome.ink)
         draw_text(THEME_KEY_HINT, inner_x + inner_w - hint_w,
-          py + THEME_ROW_CAPTION + MENU_FONT_SIZE - FOOTER_FONT_SIZE,
+          py + theme_row(THEME_ROW_CAPTION) + MENU_FONT_SIZE - FOOTER_FONT_SIZE,
           FOOTER_FONT_SIZE, Chrome.hint)
         # The one line in this panel that changes colour to make its
         # point: an unreadable slot is reported in a colour that is
@@ -881,9 +976,9 @@ module Burl
         # `Raylib::MAROON` is hardcoded here rather than taken from the
         # palette. A warning drawn in a scheme the user is in the middle
         # of breaking is a warning that can be broken.
-        ratio = theme.slot_contrast(@theme_slot)
+        ratio = theme_selected_contrast
         warn = ratio && ratio < Theme::LOW_CONTRAST
-        draw_text(theme_contrast_text, inner_x, py + THEME_ROW_CONTRAST,
+        draw_text(theme_contrast_text, inner_x, py + theme_row(THEME_ROW_CONTRAST),
           FOOTER_FONT_SIZE, warn ? Raylib::MAROON : Chrome.hint)
 
         draw_theme_hex_field
@@ -903,10 +998,18 @@ module Burl
       # appear on screen at all, and a swatch that does not say so is
       # ten minutes of somebody's afternoon. The three the chrome reads
       # (`Theme::CHROME_SLOTS`) are not struck.
+      #
+      # Then the third row: burl's three inks, each the color it draws
+      # with, and their label to the right (plan 1857, theme item 5c, A).
       private def draw_theme_swatches(theme : Theme) : Nil
-        Theme::SLOT_COUNT.times do |i|
+        inks = theme_inks_row?
+        if inks
+          lx, ly, _, _ = theme_swatch_bounds(Theme::EDITOR_COUNT - 1)
+          draw_text(THEME_INK_LABEL, lx + THEME_SWATCH_W + 5, ly + 2, FOOTER_FONT_SIZE, Chrome.hint)
+        end
+        (inks ? Theme::EDITOR_COUNT : Theme::SLOT_COUNT).times do |i|
           x, y, w, h = theme_swatch_bounds(i)
-          c = theme.slot(i)
+          c = theme.editor_color(i)
           Raylib.draw_rectangle(x, y, w, h, Raylib::Color.new(r: c.r, g: c.g, b: c.b, a: 255_u8))
           draw_thin_diagonal(x, y, w, h, Chrome.border_quiet) unless Theme.slot_words(i)
           if i == @theme_slot
@@ -925,7 +1028,7 @@ module Burl
       # inventing a third look for a text field.
       private def draw_theme_hex_field : Nil
         x = THEME_PANEL_X + THEME_PAD
-        y = theme_panel_y + THEME_ROW_FIELD
+        y = theme_panel_y + theme_row(THEME_ROW_FIELD)
         Raylib.draw_rectangle(x, y, THEME_FIELD_W, THEME_FIELD_H, RENAME_FIELD_BG)
         draw_thin_outline(x, y, THEME_FIELD_W, THEME_FIELD_H, find_border_color)
         text_y = y + (THEME_FIELD_H - MENU_FONT_SIZE) // 2
@@ -975,11 +1078,11 @@ module Burl
       private def draw_theme_picker(theme : Theme) : Nil
         picker_h = theme_picker_h
         return if picker_h.zero?
-        c = theme.slot(@theme_slot)
+        c = theme.editor_color(@theme_slot)
         colour = Raylib::Color.new(r: c.r, g: c.g, b: c.b, a: 255_u8)
         bounds = Raylib::Rectangle.new(
           x: (THEME_PANEL_X + THEME_PAD + THEME_PICKER_INSET).to_f32,
-          y: (theme_panel_y + THEME_ROW_PICKER).to_f32,
+          y: (theme_panel_y + theme_row(THEME_ROW_PICKER)).to_f32,
           width: THEME_PICKER_W.to_f32,
           height: picker_h.to_f32)
         Raygui.color_picker(bounds, Pointer(LibC::Char).null, pointerof(colour))

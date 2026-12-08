@@ -204,3 +204,86 @@ describe "Theme#remark_ink" do
     Theme.restore("no-such-scheme", Theme::ONE_LIGHT.slots.map(&.to_hex), nil).burl03.should be_nil
   end
 end
+
+# The theme editor's third row (plan 1857, "Decoration review, item 5c",
+# A): burl01, burl02 and burl03 as editor indices 17 to 19, each set or
+# derived, and burl03 stored in settings.json as burl01 and burl02 are.
+describe "the three inks as the theme editor's third row" do
+  it "follows the seventeen slots, in burl01, burl02, burl03 order" do
+    Theme::EDITOR_COUNT.should eq Theme::SLOT_COUNT + 3
+    Theme::INK_NAMES.should eq %w[burl01 burl02 burl03]
+    Theme.editor_name(17).should eq "burl01"
+    Theme.editor_name(19).should eq "burl03"
+    Theme.editor_name(16).should eq "burl00"
+    Theme.slot_words(17).should eq "chrome ink"
+    Theme.slot_words(18).should eq "error ink"
+    Theme.slot_words(19).should eq "remark ink"
+    t = Theme::BURL
+    t.editor_color(17).should eq t.chrome_dark
+    t.editor_color(18).should eq t.chrome_error
+    t.editor_color(19).should eq t.remark_ink
+    t.editor_color(5).should eq t.base05
+  end
+
+  it "says whether each ink is set or derived" do
+    3.times { |i| Theme::BURL.stored_ink(i).should_not be_nil }
+    3.times { |i| Theme::ONE_LIGHT.stored_ink(i).should be_nil }
+    # Derived, it is what the ink draws with all the same.
+    Theme::ONE_LIGHT.ink(2).should eq Theme::ONE_LIGHT.base09
+  end
+
+  it "sets one ink and leaves the other two, and nil derives it again" do
+    set = Theme::ONE_LIGHT.with_ink(2, RGB.hex("#112233"))
+    set.id.should eq Theme::CUSTOM_ID
+    set.burl03.should eq RGB.hex("#112233")
+    set.remark_ink.should eq RGB.hex("#112233")
+    set.burl01.should be_nil
+    set.burl02.should be_nil
+    set.slots.should eq Theme::ONE_LIGHT.slots
+    back = set.with_ink(2, nil)
+    back.burl03.should be_nil
+    back.remark_ink.should eq Theme::ONE_LIGHT.base09
+    Theme::BURL.with_ink(0, RGB.hex("#203040")).chrome_dark.should eq RGB.hex("#203040")
+    Theme::BURL.with_ink(0, RGB.hex("#203040")).burl03.should eq Theme::BURL.burl03
+  end
+
+  # burl's own remark ink is a mark, not text: the editor reads it as
+  # 2.6:1, "low", as item 5c's frame shows, and the shipped-schemes
+  # guard on `#illegible_slots` does not count it.
+  it "reads each ink against the page, as the frames do" do
+    Theme::BURL.ink_contrast(0).should be_close(7.4, 0.1)
+    Theme::BURL.ink_contrast(2).should be_close(2.6, 0.1)
+    Theme::BURL.illegible_slots.should be_empty
+  end
+end
+
+describe "a custom scheme's burl03 on disk" do
+  it "round-trips through settings.json" do
+    settings = Burl::UI::Settings.new
+    settings.set_custom_theme!(Theme::ONE_LIGHT.slots.map(&.to_hex), "one-light", nil, nil, nil, "#112233")
+    back = Burl::UI::Settings.from_json(settings.to_json)
+    back.custom_theme_burl03_hex.should eq "#112233"
+    restored = Theme.restore(back.custom_theme_parent, back.custom_theme_hexes,
+      back.custom_theme_burl01_hex, back.custom_theme_burl02_hex,
+      back.custom_theme_behaviour, back.custom_theme_burl03_hex)
+    restored.remark_ink.should eq RGB.hex("#112233")
+    restored.stored_ink(2).should eq RGB.hex("#112233")
+  end
+
+  it "reads as the parent's in a file written before burl03 was stored" do
+    settings = Burl::UI::Settings.new
+    settings.set_custom_theme!(Theme::BURL.slots.map(&.to_hex), "burl", "#505050", "#cf6170")
+    settings.to_json.should_not contain "custom_theme_burl03"
+    back = Burl::UI::Settings.from_json(settings.to_json)
+    back.custom_theme_burl03_hex.should be_nil
+    Theme.restore(back.custom_theme_parent, back.custom_theme_hexes, back.custom_theme_burl01_hex,
+      back.custom_theme_burl02_hex, back.custom_theme_behaviour,
+      back.custom_theme_burl03_hex).burl03.should eq RGB.new(208, 138, 26)
+  end
+
+  it "ignores a stored burl03 that is not one #rrggbb" do
+    settings = Burl::UI::Settings.new
+    settings.custom_theme_burl03 = "amber"
+    settings.custom_theme_burl03_hex.should be_nil
+  end
+end
