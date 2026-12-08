@@ -1,0 +1,8 @@
+# REVIEW 1074 (Paul, 2026-10-31): the import preview names each home note a
+# drained rename relinks, one `relinked` row per note after the `renamed`
+# row (plan 280, BUG DRAINRENAMELINKS).
+mode MergePreview
+overlay panel.merge_preview 280 210 440 260
+conflicts_queued 0
+merge_preview scenario-2.burl 2 0 0
+merge_preview_lines renamed  Welcome Two | relinked  Second root note

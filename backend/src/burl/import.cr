@@ -351,6 +351,10 @@ module Burl
     #   title). It was `"retitled"` until Paul ruled otherwise on plan 280
     #   (2026-11-22): the styling is on the body, and a row saying the
     #   title changed sends a reader looking for a title that did not.
+    # - `"relinked"` — a home note whose links the drain rebinds to a note
+    #   the copy renamed (plan 280, BUG DRAINRENAMELINKS; Paul, REVIEW
+    #   1074: one row per relinked note, after the rename). Its visible
+    #   text is unchanged; its links now carry the renamed note's id.
     #
     # A note that changed in several of these ways gets several rows: the
     # kinds are facts about the note, not a classification of it, and
@@ -1116,11 +1120,6 @@ module Burl
           block_count = block_change_count(described_blocks)
           attachment_count = pass.attachment_count
           attachment_bytes = pass.attachment_bytes
-          # The pane's header and its applied count (MR-PANE; format v43).
-          # Only what landed: a contested line waits, and a declined order
-          # did not happen.
-          landed = described_blocks.reject { |b| b.kind == "conflict" || b.kind == "declined" }
-          Drains.record_arrival!(conn, import_id, source_name || origin, note_count, block_change_count(landed))
           Drains.record_skips!(conn, import_id, pass.skipped) unless pass.skipped.empty?
           settled.each { |old, keys| Drains.record_skips!(conn, old, keys) }
           conflicts = pass.conflicts
@@ -1137,8 +1136,15 @@ module Burl
             WriteConflicts.plan_conflicts(conn, source.answers, answered_texts), import_id)
           conflicts = conflicts.reject { |c| answers_conflicted.includes?(c.block_stable_id) }
           # Before the rebuild, so the merged root this import records
-          # includes the rebound text.
-          rebind_renamed_referrers!(conn, titles_before)
+          # includes the rebound text. Each note it rewrites is one more
+          # note change, as the preview counts it (REVIEW 1074, #450).
+          note_count += rebind_renamed_referrers!(conn, titles_before).size
+          # The pane's header and its applied count (MR-PANE; format v43),
+          # after the rebind so it counts the notes it relinked. Only what
+          # landed: a contested line waits, and a declined order did not
+          # happen.
+          landed = described_blocks.reject { |b| b.kind == "conflict" || b.kind == "declined" }
+          Drains.record_arrival!(conn, import_id, source_name || origin, note_count, block_change_count(landed))
 
           merged_root = store.rebuild!
           # MR-HOLD (note 1065, design point A): this drain supersedes its
@@ -1506,6 +1512,7 @@ module Burl
         pass.attachment_origin = File.basename(source_path, ".burl")
         pass.byte_source = prepared.byte_source
         mark_skips(conn, store, pass, source, import_id, home_live)
+        titles_before = rename_before(conn, pass)
         conn.exec "BEGIN IMMEDIATE"
         begin
           # The `imports` row, on a mirror that will never be read
@@ -1533,6 +1540,11 @@ module Burl
 
         notes, blocks = describe_pass(pass, before_notes, note_snapshot(conn),
           before_blocks, block_snapshot(conn, rewritten))
+        # The rebind the apply runs, on this mirror, after the snapshots so
+        # its link text is not counted as line changes: the apply's
+        # snapshots are taken before it too (#450). Each home note it
+        # rewrites is named (REVIEW 1074).
+        notes = with_relinked(notes, rebind_renamed_referrers!(conn, titles_before))
         conflicts = pass.conflicts
         attachment_count = pass.attachment_count
         attachment_bytes = pass.attachment_bytes
@@ -2106,16 +2118,34 @@ module Burl
     # home had them are bound, so a line the copy wrote arrives as the copy
     # wrote it (burl-coordinator, 2026-11-01).
     #
-    # The import preview does not list the notes this rewrites. A local
-    # rename rebinds just as silently, so a drain adds no new kind of
-    # surprise.
-    #
     # Every title in `before` did change: `Pass#retitled` names only the
     # notes the plan writes theirs' title onto, and a scalar is written
     # only where theirs differs from home's.
-    private def self.rebind_renamed_referrers!(conn : DB::Connection, before : RenameBefore) : Nil
-      return if before.titles.empty?
-      Notes.new(conn).bind_after_drain!(before.referrers, before.titles.values)
+    #
+    # Returns a `"relinked"` row for each home note whose body the rebind
+    # rewrote (Paul, REVIEW 1074: the import preview names them, one row
+    # per note). Read off the bodies before and after, so a referrer whose
+    # links were all on lines the copy wrote, and so were left alone, is
+    # not named. The dry run and the apply both call this, so the
+    # preview's note count and the drain's agree (#450).
+    private def self.rebind_renamed_referrers!(conn : DB::Connection, before : RenameBefore) : Array(NoteChange)
+      return [] of NoteChange if before.titles.empty?
+      notes = Notes.new(conn)
+      ids = before.titles.values.flat_map { |title| before.referrers.by_title[title]? || [] of Int64 }.uniq!
+      bodies = ids.to_h { |id| {id, notes.find(id).try(&.body)} }
+      notes.bind_after_drain!(before.referrers, before.titles.values)
+      ids.compact_map do |id|
+        note = notes.find(id) || next
+        NoteChange.new(note.stable_id, note.title, "relinked") unless note.body == bodies[id]
+      end
+    end
+
+    # `notes` with `relinked` after its last `"renamed"` row, which is where
+    # REVIEW 1074's frame draws them: the rename, then the notes it relinks.
+    private def self.with_relinked(notes : Array(NoteChange), relinked : Array(NoteChange)) : Array(NoteChange)
+      return notes if relinked.empty?
+      at = (notes.rindex { |change| change.kind == "renamed" } || notes.size - 1) + 1
+      notes[0, at] + relinked + notes[at..]
     end
 
     # ------------------------------------------------------------------
