@@ -334,6 +334,42 @@
           burl-perf-synth $TMPDIR/synth.burl ${notes} > $TMPDIR/synth.json
           LD_LIBRARY_PATH=${pkgs.sqlite.out}/lib $TMPDIR/sendsnap $TMPDIR/synth.burl $TMPDIR/out ${runs} | tee $out/log
         '';
+
+        # SENDSPEED's measurement (plan 411): where a whole-file Send's time
+        # goes over localhost, upload and answer apart, per progress hook.
+        # perf/sendspeed.cr says how. Built from backend/, as burl-perf-synth.
+        sendspeedTool = pkgs.stdenv.mkDerivation {
+          pname = "burl-perf-sendspeed";
+          version = burlVersion;
+          src = lib.fileset.toSource {
+            root = ../.;
+            fileset = lib.fileset.unions [
+              ../backend/src ../backend/shard.yml ../backend/shard.lock ../backend/db/schema.sql
+              ./sendspeed.cr
+            ];
+          };
+          nativeBuildInputs = [ pkgs.crystal ];
+          buildInputs = [ pkgs.sqlite pkgs.cmark-gfm ];
+          buildPhase = ''
+            cd backend
+            ${vendorShards}
+            export BURL_VERSION=${burlVersion}
+            crystal build ../perf/sendspeed.cr -o burl-perf-sendspeed --release
+          '';
+          installPhase = ''
+            mkdir -p $out/bin
+            cp burl-perf-sendspeed $out/bin/
+          '';
+        };
+        sendspeedMeasure = sendspeedMeasureWith { };
+        sendspeedMeasureWith = { stamp ? "2", runs ? "2", notes ? "9000" }: pkgs.runCommand "sendspeed-measure-${stamp}"
+          { nativeBuildInputs = [ sendspeedTool config.packages.burl-perf-synth config.packages.burl-backend ]; } ''
+          export HOME=$TMPDIR/home
+          mkdir -p $HOME $out $TMPDIR/work
+          burl-perf-synth $TMPDIR/work/synth.burl ${notes} > $TMPDIR/synth.json
+          burl-perf-sendspeed $TMPDIR/work/synth.burl ${config.packages.burl-backend}/bin/burl-backend ${runs} | tee $out/log
+          cp $TMPDIR/work/host.log $out/host.log || true
+        '';
       };
     };
 }
