@@ -1,6 +1,7 @@
 require "./discovery/machine"
 require "./merkle"
 require "./drains"
+require "./senders"
 require "./blocks"
 require "./device_id"
 
@@ -293,9 +294,8 @@ module Burl
     # with no copy id names the root it drained instead.
     def self.import_author(conn : DB::Connection, import_id : String) : String
       copy_id, theirs_root = Drains.source_of(conn, import_id)
-      if copy_id
-        name = conn.query_one?("SELECT alias FROM senders WHERE token = ?", copy_id, as: String?)
-        return name if name && !name.strip.empty?
+      if copy_id && (name = Senders.alias_of(conn, copy_id))
+        return name
       end
       "copy #{(copy_id || theirs_root)[0, 8]}"
     end

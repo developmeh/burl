@@ -9,6 +9,9 @@
 # out, every example held to the record before it (120 examples, 0 failures).
 # Re-recorded for format v43 (plan 280 MR-PANE, note 1068, on 364aaaf3a), twice, identical:
 # imports rows gained source_name, applied_notes and applied_blocks, and DrainCanon blanks scratch names.
+# Re-recorded for MR-TRUST (plan 280, note 1067, on 9ab7a960d), twice, identical: a drain records its copy
+# as a sender, so home.senders gains a row, which moves the ids' labels. With senders left out, every
+# example held to the record before it (backend-spec on the desk, 07d8a368f).
 revert	answer.titles	1 37cffcf25bd47cc9
 revert	home.blocks	4 537750527aed3bb1
 revert	home.edge_copies	2 400d48904e269984
@@ -24,18 +27,19 @@ cell	answer.audit	1 e8717ed1913baed5
 cell	answer.body	1 d8991bd5d0e00544
 cell	answer.listed	1 a8689afd72fed5db
 cell	answer.scan	1 07afc81e1215ba4a
-cell	home.attribution_writes	1 e30f7c8a9209fa49
-cell	home.blocks	3 02af77c72d99cf98
-cell	home.edge_copies	3 7fbec188ad021cd6
+cell	home.attribution_writes	1 6c0da4456eb5e5a7
+cell	home.blocks	3 c4d628906079b3e8
+cell	home.edge_copies	3 6aae299c67b6a875
 cell	home.guidance_blocks	1 3ca954d543b256d1
-cell	home.imports	1 90cb10520aac6b81
-cell	home.line_attributions	1 a49064d3a78a0451
-cell	home.merge_conflicts	1 9d1139b112b7e915
-cell	home.merkle_roots	10 221b1a4dd78ddc9c
-cell	home.note_hashes	1 4f6739a0e14a392c
-cell	home.note_log	1 24cec5b1c65ebd18
+cell	home.imports	1 bf156c8e8016db46
+cell	home.line_attributions	1 afc9616db18146bc
+cell	home.merge_conflicts	1 035371ee769b8fee
+cell	home.merkle_roots	10 a78566ecff97fdb3
+cell	home.note_hashes	1 6a7ee141d893fc88
+cell	home.note_log	1 0626dc81f2ba7633
 cell	home.notebook_identity	1 e952df9aca5f865d
-cell	home.notes	1 e4c1ea5b7f72d812
-cell	home.object_edges	14 1d13e99812f40635
-cell	home.objects	16 5f27c4dc3c4c3c48
-cell	home.published_copies	1 27f4339e7cb87606
+cell	home.notes	1 b859082072188577
+cell	home.object_edges	14 8d1c9ff3486a9d39
+cell	home.objects	16 13f96d0e00885b50
+cell	home.published_copies	1 97624da07f408925
+cell	home.senders	1 6cf803fc5b13ac49

@@ -360,7 +360,7 @@ describe "v32's tables travel by union (plan 411 ID1-SCHEMA)" do
   # cross-signature that arrives changes nothing about who is trusted:
   # linked trust needs home's own half (coordinator, 2026-11-01; Paul,
   # REVIEW 1102 question 1: "Just the link").
-  it "drains the copy's rows into home by union, and leaves senders alone" do
+  it "drains the copy's rows into home by union, and records only the copy itself as a sender, untrusted" do
     with_scratch_path do |home_path|
       with_scratch_path do |copy_path|
         home = Burl::Database.create(home_path)
@@ -381,12 +381,13 @@ describe "v32's tables travel by union (plan 411 ID1-SCHEMA)" do
           copy.close
           home_rows = identity_rows(home.db)
           senders = home.db.query_all("SELECT token || ',' || trusted || ',' || policy FROM senders ORDER BY 1", as: String)
+          token = home.db.query_one("SELECT copy_id FROM published_copies", as: String)
 
           home.import_from!(copy_path)
           identity_rows(home.db).should eq((home_rows + copy_rows).uniq.sort_by { |r| {IDENTITY_TABLES.index(r.split(':').first).not_nil!, r} })
           IDENTITY_TABLES.each { |table| count(home.db, table).should eq(3 + (table == "cross_signatures" ? 1 : 0)) }
           home.db.query_all("SELECT token || ',' || trusted || ',' || policy FROM senders ORDER BY 1", as: String)
-            .should eq(senders)
+            .should eq((senders + ["#{token},0,guarded"]).sort)
           home.db.scalar("SELECT COUNT(*) FROM senders WHERE trusted = 1").as(Int64).should eq(0)
 
           # The same rows arriving again are the same rows.

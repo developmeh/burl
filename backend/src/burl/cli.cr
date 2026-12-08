@@ -22,6 +22,7 @@ require "./serve"
 require "./router"
 require "./code_cli"
 require "./cli_trust"
+require "./cli_senders"
 
 module Burl
   # The command surface of `burl-backend` — reintegration (#149) driven
@@ -171,6 +172,8 @@ module Burl
              burl-backend resolve PATH ID (mine|theirs)
              burl-backend undo PATH ID
              burl-backend undo-arrival PATH PROPOSAL
+             burl-backend senders PATH
+             burl-backend senders PATH name SENDER NAME
              burl-backend guidance PATH NOTE (show|accept|unaccept|stop|unstop)
              burl-backend guidance PATH NOTE (enable|disable)
              burl-backend trust PATH list
@@ -369,6 +372,8 @@ module Burl
       when "undo-arrival"
         return usage(stderr) unless rest.size == 2
         undo_arrival(rest[0], rest[1], stdout, stderr)
+      when "senders"
+        senders(rest, stdout, stderr)
       when "forget"
         return usage(stderr) unless rest.size == 2
         forget(rest[0], rest[1], stdout, stderr)
