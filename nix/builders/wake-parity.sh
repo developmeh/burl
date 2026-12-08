@@ -69,7 +69,12 @@ wenv() {
 }
 c() { grep -c "^$1\$" "$H/calls" 2>/dev/null || true; }
 ok() { cases=$((cases + 1)); echo "ok: $*"; }
-bad() { cases=$((cases + 1)); echo "FAIL: $*"; failed=1; }
+# STOP_AT_FAIL=1 (mutants.sh, MUTANT-SPEED): stop at the first FAIL, since
+# one red is all a mutant needs. The control never sets it.
+bad() {
+  cases=$((cases + 1)); echo "FAIL: $*"; failed=1
+  [ -z "${STOP_AT_FAIL:-}" ] || { echo "stopped at the first FAIL (STOP_AT_FAIL), after $cases case(s)"; exit 1; }
+}
 now_ms() { echo $(($(date +%s%N) / 1000000)); }
 
 # The world a case starts from.

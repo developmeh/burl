@@ -11,7 +11,9 @@
 # something red. A rule tagged "parity" or "boxd" has a bash counterpart,
 # so that harness itself must go red. First an unmutated copy runs as the
 # control, through every harness: all green, or the runner proves
-# nothing about the mutants.
+# nothing about the mutants. A mutant stops at its first red that counts
+# (MUTANT-SPEED; attempt() says how), so a kill costs one red, not every
+# harness run to the end.
 #
 # With a fifth argument it runs one piece only: `control` the control,
 # or a rule's name that mutant alone (no control). The nix check runs
@@ -41,26 +43,46 @@ stage() { # <dir>: the files the harnesses read, at their repo paths
 # wake-parity.sh's parts B and S time real waits against wall-clock
 # limits, which load alone can break; the mutants run side by side. A
 # red there counts only beside another: it sets h_timing, not h_red.
-attempt() { # <dir> <side: route|wake|boxd|both> -> go_red, h_red, h_timing, go_names, h_names; 1 if it does not compile
-  local d=$1 side=$2 m=$1/nix/builders
+#
+# A mutant stops at the first red that counts (MUTANT-SPEED): one red is
+# all its verdict needs. A rule with no bash counterpart is killed by a
+# red go test, and runs no harness at all. Otherwise its side's harnesses
+# run in turn, each told to stop at its first FAIL (STOP_AT_FAIL=1), and
+# the next runs only while none has gone red. A timing-only red is not
+# one: the next harness still runs. The control (side "both") runs
+# everything, to the end, and a mutant that survives has run everything
+# too. Each harness runs only where it can see the mutant: parity.sh and
+# wake-parity.sh for burl-route, wake-parity.sh alone for internal/wake,
+# boxd-parity.sh alone for burl-boxd (which imports internal/boxd only).
+attempt() { # <dir> <side: route|wake|boxd|both> [needs] -> go_red, h_red, h_timing, go_names, h_names; 1 if it does not compile
+  local d=$1 side=$2 needs=${3:-} m=$1/nix/builders stop=1
+  [ "$side" = both ] && stop=
   (cd "$m" && go build -o "$d/burl-route.bin" ./cmd/burl-route && go build -o "$d/burl-boxd.bin" ./cmd/burl-boxd) >"$T/build.log" 2>&1 || return 1
   go_red=0; h_red=0; h_timing=0; h_names=""
-  (cd "$m" && go test -count=1 ./...) >"$T/go.log" 2>&1 || go_red=1
+  # A mutant can make a test wait forever (draindeadline: a drain that never
+  # reaches its deadline), and go test then waits out its own 10 min
+  # default. A healthy package here finishes in seconds, so 2 min is the
+  # bound: a hang past it fails as a timeout, which is red all the same.
+  (cd "$m" && go test -count=1 -timeout 2m ./...) >"$T/go.log" 2>&1 || go_red=1
   go_names=$(grep -o -- '--- FAIL: [^ ]*' "$T/go.log" | sed 's/--- FAIL: //' | sort -u | tr '\n' ' ')
+  if [ -n "$stop" ] && [ "$go_red" = 1 ] && [ -z "$needs" ]; then
+    h_names="not run (go test red, and the rule has no bash counterpart)"
+    return 0
+  fi
   if [ "$side" = route ] || [ "$side" = both ]; then
-    bash "$m/parity.sh" "$W" "$d/burl-route.bin" "$CFG" >"$T/h.log" 2>&1 || h_red=1
+    STOP_AT_FAIL=$stop bash "$m/parity.sh" "$W" "$d/burl-route.bin" "$CFG" >"$T/h.log" 2>&1 || h_red=1
     h_names+=$(sed -n 's/^FAIL: \([^:]*\).*/\1/p' "$T/h.log" | tr '\n' ';')
   fi
-  if [ "$side" != boxd ]; then
-    if ! bash "$m/wake-parity.sh" "$W" "$d/burl-route.bin" "$CFG" >"$T/h.log" 2>&1; then
+  if { [ "$side" = route ] || [ "$side" = wake ] || [ "$side" = both ]; } && { [ -z "$stop" ] || [ "$h_red" = 0 ]; }; then
+    if ! STOP_AT_FAIL=$stop bash "$m/wake-parity.sh" "$W" "$d/burl-route.bin" "$CFG" >"$T/h.log" 2>&1; then
       # No FAIL line at all (it died) is a red, not a timing one.
       fails=$(grep '^FAIL: ' "$T/h.log")
       if [ -z "$fails" ] || grep -qvE '^FAIL: (B|S): ' <<<"$fails"; then h_red=1; else h_timing=1; fi
     fi
     h_names+=$(sed -n 's/^FAIL: \(.\{0,60\}\).*/\1/p' "$T/h.log" | tr '\n' ';')
   fi
-  if [ "$side" != route ]; then
-    (cd "$d" && bash nix/builders/boxd-parity.sh "$d/burl-boxd.bin" "$MKSOCK") >"$T/h.log" 2>&1 || h_red=1
+  if [ "$side" = boxd ] || [ "$side" = both ]; then
+    (cd "$d" && STOP_AT_FAIL=$stop bash nix/builders/boxd-parity.sh "$d/burl-boxd.bin" "$MKSOCK") >"$T/h.log" 2>&1 || h_red=1
     h_names+=$(sed -n 's/^FAIL: \(.\{0,60\}\).*/\1/p' "$T/h.log" | tr '\n' ';')
   fi
   return 0
@@ -87,7 +109,7 @@ while IFS=$'\t' read -r rule file expr needs; do
   changed=$(diff "$ROOT/nix/builders/$file" "$f" | grep -c '^>' || true)
   if [ "$changed" != 1 ]; then echo "FAIL: $rule: the mutant did not land ($changed line(s) changed)"; failed=1; rm -rf "$d"; continue; fi
   case $file in *boxd*) side=boxd ;; internal/wake/*) side=wake ;; *) side=route ;; esac
-  if ! attempt "$d" "$side"; then echo "FAIL: $rule: the mutant does not compile"; sed 's/^/    /' "$T/build.log"; failed=1; rm -rf "$d"; continue; fi
+  if ! attempt "$d" "$side" "$needs"; then echo "FAIL: $rule: the mutant does not compile"; sed 's/^/    /' "$T/build.log"; failed=1; rm -rf "$d"; continue; fi
   if [ "$go_red" = 0 ] && [ "$h_red" = 0 ] && [ "$h_timing" = 1 ]; then
     echo "FAIL: $rule: red only on wake-parity's timing parts ($h_names), which load alone can break"; failed=1
   elif [ "$go_red" = 0 ] && [ "$h_red" = 0 ]; then

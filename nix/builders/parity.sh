@@ -35,6 +35,24 @@ set -uo pipefail
 W=${1:?wrapper}; R=${2:?burl-route}; CFG=${3:?builders.toml}
 H=$(mktemp -d); trap 'rm -rf "$H"' EXIT
 failed=0; cases=0
+# STOP_AT_FAIL=1 (mutants.sh, MUTANT-SPEED): stop at the first FAIL, since
+# one red is all a mutant needs. Each case checks it before it starts; the
+# control never sets it, and runs every case.
+stop_at_fail() {
+  if [ -n "${STOP_AT_FAIL:-}" ] && [ "$failed" = 1 ]; then
+    echo "stopped at the first FAIL (STOP_AT_FAIL), after $cases case(s)"; exit 1
+  fi
+}
+# The locks named in HOLD, each held by another process, as a neighbouring
+# wrapper would hold it, until unhold. Each holder ends in sleep itself, so
+# killing it lets the lock go at once: a case waits for no hold to run out.
+holds=()
+hold() {
+  local h; holds=()
+  for h in ${HOLD:-}; do ( exec 9>>"$H/slots/$h"; flock 9; exec sleep 6 ) & holds+=($!); done
+  [ -z "${HOLD:-}" ] || sleep 0.3
+}
+unhold() { [ ${#holds[@]} = 0 ] || kill "${holds[@]}" 2>/dev/null; wait 2>/dev/null; holds=(); }
 mkdir -p "$H/bin" "$H/slots"; touch "$H/key"
 B=$(command -v bash)
 cat >"$H/bin/ask" <<A
@@ -178,15 +196,14 @@ plan_tuple() {
 
 # One case: the wrapper, then burl-route on the same world.
 case_() {
+  stop_at_fail
   local name=$1; shift
   cases=$((cases + 1))
   local desk=$1 up=${2:-}; shift 2
   setup "$desk" "$up"
-  # Each lock named in HOLD is held by another process for 6 s, as a
-  # neighbouring wrapper would hold it.
-  local h
-  for h in ${HOLD:-}; do ( exec 9>>"$H/slots/$h"; flock 9; sleep 6 ) & done
-  [ -z "${HOLD:-}" ] || sleep 0.3
+  # Each lock named in HOLD is held by another process, as a neighbouring
+  # wrapper would hold it.
+  hold
   local brc prc
   wenv timeout "${TMO:-20}" "$B" "$W" "$@" >"$H/out" 2>&1; brc=$?
   cp "$H/calls" "$H/wcalls" 2>/dev/null || : >"$H/wcalls"
@@ -204,19 +221,18 @@ case_() {
   local bt pt gt grc wmiss
   bt=$(CALLS=$H/wcalls bash_tuple "$brc"); pt=$(plan_tuple "$prc")
   wmiss=$MISS
-  wait 2>/dev/null
+  unhold
   cp "$H/out" "$H/wout"
   # burl-route run, from the same world the wrapper started from, with
   # the same locks held by the same neighbours.
   reset
-  for h in ${HOLD:-}; do ( exec 9>>"$H/slots/$h"; flock 9; sleep 6 ) & done
-  [ -z "${HOLD:-}" ] || sleep 0.3
+  hold
   wenv timeout "${TMO:-20}" "$B" "$H/gowrap" "$@" >"$H/out" 2>&1; grc=$?
   cp "$H/calls" "$H/gcalls" 2>/dev/null || : >"$H/gcalls"
   MISS=$(missstate)
   gt=$(CALLS=$H/gcalls bash_tuple "$grc")
   cp "$H/out" "$H/gout"; cp "$H/wout" "$H/out"; MISS=$wmiss
-  wait 2>/dev/null
+  unhold
   # The calls each made, but the watcher's holds, whose count follows the
   # clock; and what each printed, with its pids and dates made comparable.
   # A run of asks counts as one: how many 2-s polls fit in a wake wait
@@ -320,6 +336,7 @@ KIND=odd case_ "an unknown kind runs as a plain build: slot1 first" free "" nix 
 # stub that sleeps 30 s. <name> <want rc> <max s> <want in stderr, or ->
 # <desk> <up>, then the command.
 failfast() {
+  stop_at_fail
   local name=$1 want=$2 max=$3 msg=$4 desk=$5 up=$6; shift 6
   cases=$((cases + 1))
   setup "$desk" "$up"
@@ -352,6 +369,7 @@ if [ "$(grep -cE '^(mem_floor_gib = 8|mem_per_build_gib = 4|load_ceiling = 24|st
   echo "FAIL: budget: the example's desktop budget or stat_file was not found to switch on"; failed=1
 fi
 budget() {
+  stop_at_fail
   local name=$1 want=$2 free=$3 load=$4 age=$5 msg=${6:-} rc got=aws
   cases=$((cases + 1))
   setup free up
