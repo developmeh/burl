@@ -179,7 +179,7 @@ describe "a drain received on the app's own Database (plan 284)" do
       seen = db.external_changes_seen
       objects = db.db.scalar("SELECT count(*) FROM objects").as(Int64)
 
-      expect_raises(Burl::Import::Refused, /fork pin fork:\S+ is missing here/) do
+      expect_raises(Burl::Import::Refused, Burl::Import::COPY_GONE) do
         db.import_from!(copy_path)
       end
 

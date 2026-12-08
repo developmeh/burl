@@ -261,6 +261,10 @@ module Burl
     class Refused < Error
     end
 
+    # What a published copy's drain says when home no longer keeps the
+    # version the copy was made from (Paul, REVIEW 2404, plan 280).
+    COPY_GONE = "This copy can't come home: the version it started from is gone."
+
     # A refusal because the file shares no history with this database's, so
     # nothing can merge: it was not forked from here, or its fork pin
     # disagrees. Its own class so `Serve::Host` can name the kind to a
@@ -1797,7 +1801,12 @@ module Burl
       base = consumed_root || home_fork_root.not_nil!
 
       home_pin = db.merkle.root_hash_named("fork:#{copy_id}")
-      raise Refused.new("the fork pin fork:#{copy_id} is missing here") unless home_pin
+      # The record names a version home no longer keeps (its `fork:` pin
+      # and every other root naming it were dropped, and compaction took
+      # it), so there is nothing to compare the copy with. Refused, and the
+      # copy keeps its changes. Paul's words (plan 280, REVIEW 2404); the
+      # sentence was "the fork pin fork:<id> is missing here".
+      raise Refused.new(COPY_GONE) unless home_pin
       raise Refused.new("the copy carries no fork pin -- not a published copy of this lineage") unless source.pin
       unless home_pin == base
         raise Refused.new(
