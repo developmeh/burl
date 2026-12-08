@@ -1,0 +1,6 @@
+# Plan 285, BUG FOOTERSWITCH: an attach on scenario-2.burl (Save As), then
+# Open back to scenario.burl. The attach's line was about the notebook
+# left, so the footer shows the new file's own line, not
+# `attached "keep.txt" to "Welcome"`.
+mode Tree
+footer_file scenario.burl - 502.1 KB - 6 notes

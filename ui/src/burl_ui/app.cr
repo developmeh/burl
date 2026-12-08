@@ -1497,6 +1497,15 @@ module Burl
         # kept under its name before it goes (BUG KEEPEDITS). A reset to the
         # same notebook keeps them, as its lines are the same lines.
         leave_remark_drafts! unless db.path == @db.path
+        # The footer's message was about the notebook going: an attach, a
+        # drop, a copied link, a refusal. It would otherwise stay up in the
+        # next one for the rest of its 150 frames (plan 285, FOOTERSWITCH).
+        # A reset to the same notebook (startup, a merge's Apply) keeps it,
+        # since a message said around that reset is about this file. So
+        # does a switch whose own guidance leave kept the text this frame:
+        # that line says where the text went, and is the one thing on
+        # screen that does (J1's rule, `#guidance_kept_this_frame?`).
+        clear_status! unless db.path == @db.path || guidance_kept_this_frame?
         @notes = notes
         @db = db
         # Plan 247, COMPACTMCP: a burl-mcp elsewhere does not compact a

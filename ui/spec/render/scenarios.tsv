@@ -8128,6 +8128,7 @@ markdown-board-drag-edge	expand-all,down,down,board-card-drag-hover:3:2:0,board-
 # drew three zeros over an Apply that carried nothing. `browse-down`
 # counts are `import-preview-open`'s, on the same two files.
 import-preview-attachment	save-as,browse-confirm,attach:%FIXTURE:attach-theirs/keep.txt%,open-database,browse-down,browse-down,browse-open,import-copy,browse-down,browse-open	4	1000x700
+footer-switch-clears	save-as,browse-confirm,attach:%FIXTURE:attach-theirs/keep.txt%,open-database,browse-down,browse-down,browse-open	4	1000x700
 # Plan 285 SETTINGSCOUNT (Paul, REVIEW 1542): the copy pins two settings in
 # its "This file" section and changes nothing else, so the counts read three
 # zeros and the line under them names both settings with their values. Before
