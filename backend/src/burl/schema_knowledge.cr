@@ -128,6 +128,32 @@ module Burl
       @@unwritable.includes?(db.object_id)
     end
 
+    # May the write log take an INSERT on this connection, whatever else
+    # the file holds (ADR-0070 section 3)? Only when `write_log` has
+    # exactly its frozen v42 shape: the same columns, types, NOT NULLs and
+    # key, STRICT, no default or hidden column, and no trigger or index on
+    # it, since a trigger would run its own writes into tables this build
+    # does not know. Asked under the log window's lock, on its connection.
+    def self.log_frozen?(conn : DB::Connection) : Bool
+      columns = [] of {String, String, Bool, Int64}
+      extra = false
+      conn.query(<<-SQL, WriteLog::TABLE) do |rs|
+        SELECT name, type, "notnull", pk, dflt_value IS NOT NULL OR hidden <> 0
+          FROM pragma_table_xinfo(?) ORDER BY cid
+        SQL
+        rs.each do
+          columns << {rs.read(String), rs.read(String), rs.read(Int64) != 0, rs.read(Int64)}
+          extra ||= rs.read(Int64) != 0
+        end
+      end
+      return false if extra || columns != WriteLog::FROZEN_COLUMNS
+      strict = conn.query_one?("SELECT strict FROM pragma_table_list WHERE schema = 'main' AND name = ?",
+        WriteLog::TABLE, as: Int64)
+      return false unless strict == 1
+      conn.query_one("SELECT COUNT(*) FROM sqlite_schema WHERE tbl_name = ? AND type IN ('trigger', 'index')",
+        WriteLog::TABLE, as: Int64) == 0
+    end
+
     # The main database's file, as SQLite names it, is not writable by
     # this process. An in-memory database has no file and is writable.
     private def self.unwritable_on_disk?(conn : DB::Connection) : Bool

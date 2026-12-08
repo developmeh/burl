@@ -416,6 +416,35 @@ module Burl
                      "this database and this call was rejected before it wrote anything. " \
                      "Nothing changed. Call the same tool again with the same arguments."
 
+      # A save kept in the write log (ADR-0070, plan 2320 WLOG-3): the
+      # notebook is a newer burl's, so the change waits there for it. Not
+      # a failure and not retry advice: the change is saved, and sending
+      # it again would add it twice. A restart alone does not help on the
+      # same binary, so the advice names both steps (coordinator,
+      # 2026-12-07).
+      KEPT_ADVICE = "kept: a newer burl upgraded this notebook while this server had it open, so " \
+                    "this change was saved in the notebook's write log. The newer burl adds it to " \
+                    "the note the next time it opens the notebook. Do not send it again. To write " \
+                    "normally, upgrade burl and restart this burl-mcp."
+
+      # The answer to a call whose save went to the write log. It carries
+      # no `hash`: the note has no new version to chain on.
+      private def kept_answer(kept : KeptInLog) : String
+        JSON.build do |json|
+          json.object do
+            json.field "kept" do
+              json.object do
+                json.field "seq", kept.seq
+                json.field "note", kept.note
+                json.field "link", NoteLink.for(kept.note)
+              end
+            end
+            json.field "merge", nil
+            json.field "advice", KEPT_ADVICE
+          end
+        end
+      end
+
       # The same refusal, when what held the file was a compaction in
       # another process (`Database#compacting_elsewhere?`, plan 247,
       # COMPACTMCP). A compaction can outlast `busy_timeout`, so the advice
@@ -687,6 +716,11 @@ module Burl
           end
         end
         text
+      rescue ex : KeptInLog
+        # Before the arms below, and answered rather than raised: the
+        # change is saved in the write log. No announce and no `#save`,
+        # because nothing landed in the note (WLOG-3).
+        kept_answer(ex)
       rescue WriteRefused
         raise ToolFailure.new(@db.compacting_elsewhere? ? COMPACTING_ADVICE : RETRY_ADVICE)
       rescue ReplacedRefused
