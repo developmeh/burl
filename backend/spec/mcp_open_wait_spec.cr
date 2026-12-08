@@ -13,54 +13,64 @@ require "../src/burl/mcp"
 # (checks.burl-mcp-openbusy) holds the lock from another process, where
 # a release during an attempt lets that attempt through.
 describe "Burl::MCP.open_waiting" do
+  # Under `with_short_busy_timeout` (#382, BUSYWAIT): the lock is held ten
+  # busy timeouts rather than one and a half, which is still "past the
+  # busy timeout", and the example takes about 1 s instead of 7.
   it "waits out a write lock held past the busy timeout, and opens once it is released" do
-    with_test_db do |db|
-      path = db.path
-      log = IO::Memory.new
-      DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |holder|
-        holder.using_connection do |conn|
-          conn.exec "BEGIN IMMEDIATE"
-          spawn do
-            sleep 7.seconds
-            conn.exec "ROLLBACK"
+    with_short_busy_timeout do
+      with_test_db do |db|
+        path = db.path
+        log = IO::Memory.new
+        held = (Burl::SpecBusy::SHORT_MS * 10).milliseconds
+        DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |holder|
+          holder.using_connection do |conn|
+            conn.exec "BEGIN IMMEDIATE"
+            spawn do
+              sleep held
+              conn.exec "ROLLBACK"
+            end
+            started = Time.instant
+            opened = Burl::MCP.open_waiting(path, 20.seconds, log)
+            took = Time.instant - started
+            opened.close
+            # The fixture fired: the first attempt met the lock, so it waited.
+            log.to_s.should contain("#{path} is busy: another process holds its write lock")
+            took.should be >= held
+            # Opened at all is the event that it beat its 20 s budget:
+            # `open_waiting` raises at the budget rather than returning (plan
+            # 281 LOADBOUNDS dropped a `took < 20.seconds` that said the same).
           end
-          started = Time.instant
-          opened = Burl::MCP.open_waiting(path, 20.seconds, log)
-          took = Time.instant - started
-          opened.close
-          # The fixture fired: the first attempt met the lock, so it waited.
-          log.to_s.should contain("#{path} is busy: another process holds its write lock")
-          took.should be >= 7.seconds
-          # Opened at all is the event that it beat its 20 s budget:
-          # `open_waiting` raises at the budget rather than returning (plan
-          # 281 LOADBOUNDS dropped a `took < 20.seconds` that said the same).
         end
       end
     end
   end
 
   it "past its budget, raises OpenBusy naming the path" do
-    with_test_db do |db|
-      path = db.path
-      DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |holder|
-        holder.using_connection do |conn|
-          conn.exec "BEGIN IMMEDIATE"
-          # The real open, counted. One attempt waits out the 5 s busy
-          # timeout, past the 1 s budget, so there is no second: a count,
-          # not a wall-clock ceiling (`< 9 s` before plan 281 LOADBOUNDS-3).
-          attempts = 0
-          opener = ->(p : String) {
-            attempts += 1
-            Burl::Database.open(p)
-          }
-          log = IO::Memory.new
-          refusal = expect_raises(Burl::Database::OpenBusy) do
-            Burl::MCP.open_waiting(path, 1.second, log, opener)
+    with_short_busy_timeout do
+      with_test_db do |db|
+        path = db.path
+        DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |holder|
+          holder.using_connection do |conn|
+            conn.exec "BEGIN IMMEDIATE"
+            # The real open, counted. One attempt waits out the busy
+            # timeout, past a budget of half of it, so there is no second: a
+            # count, not a wall-clock ceiling (`< 9 s` before plan 281
+            # LOADBOUNDS-3). Under `with_short_busy_timeout` (BUSYWAIT) that
+            # is 100 ms against 50, where it was 5 s against 1.
+            attempts = 0
+            opener = ->(p : String) {
+              attempts += 1
+              Burl::Database.open(p)
+            }
+            log = IO::Memory.new
+            refusal = expect_raises(Burl::Database::OpenBusy) do
+              Burl::MCP.open_waiting(path, (Burl::SpecBusy::SHORT_MS // 2).milliseconds, log, opener)
+            end
+            refusal.path.should eq(path)
+            attempts.should eq(1)
+            log.to_s.should_not contain("trying again")
+            conn.exec "ROLLBACK"
           end
-          refusal.path.should eq(path)
-          attempts.should eq(1)
-          log.to_s.should_not contain("trying again")
-          conn.exec "ROLLBACK"
         end
       end
     end

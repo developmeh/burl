@@ -240,18 +240,20 @@ describe Burl::WriteAudit do
     # That is the more misleading of the two failures and the one this
     # code can actually meet, so it is the one asserted here.
     it "self-deadlocks on the write lock if the pin opens its own window" do
-      with_test_db do |db|
-        merkle = Burl::Merkle.new(db.db)
-        Burl::Notes.new(db.db).create(nil, "A tree to pin")
+      with_short_busy_timeout do
+        with_test_db do |db|
+          merkle = Burl::Merkle.new(db.db)
+          Burl::Notes.new(db.db).create(nil, "A tree to pin")
 
-        expect_raises(Burl::WriteRefused, /database is locked/) do
-          Burl::WriteTransaction.open(db.db) do |conn|
-            conn.exec "INSERT OR IGNORE INTO dictionary (word) VALUES ('t347')"
-            merkle.pin!("t347-naive")
+          expect_raises(Burl::WriteRefused, /database is locked/) do
+            Burl::WriteTransaction.open(db.db) do |conn|
+              conn.exec "INSERT OR IGNORE INTO dictionary (word) VALUES ('t347')"
+              merkle.pin!("t347-naive")
+            end
           end
-        end
 
-        merkle.root_hash_named("t347-naive").should be_nil
+          merkle.root_hash_named("t347-naive").should be_nil
+        end
       end
     end
   end

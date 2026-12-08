@@ -1354,7 +1354,7 @@ private def busy_scoped_ms(db : Burl::Database, &) : Float64
 end
 
 describe "reconciliation under a frame's refuse-at-once scope (plan 285)" do
-  it "Conflicts.resolve! waits for the lock rather than refusing part way" do
+  it "Conflicts.resolve! waits for the lock rather than refusing part way", tags: "busy_wait" do
     with_queued_conflict do |home, _, _|
       row = Burl::Conflicts.pending(home).first
       busy_scoped_ms(home) do
@@ -1363,7 +1363,7 @@ describe "reconciliation under a frame's refuse-at-once scope (plan 285)" do
     end
   end
 
-  it "an import (Import.apply!) waits for the lock rather than refusing part way" do
+  it "an import (Import.apply!) waits for the lock rather than refusing part way", tags: "busy_wait" do
     with_test_db do |home|
       with_scratch_path do |copy_path|
         Burl::Notes.new(home.db).create(nil, "Alpha", body: "one")

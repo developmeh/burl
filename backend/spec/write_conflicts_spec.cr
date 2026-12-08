@@ -423,7 +423,7 @@ private def busy_scoped_ms(db : Burl::Database, &) : Float64
 end
 
 describe "a line conflict's resolution under a frame's refuse-at-once scope (plan 285)" do
-  it "waits for the lock rather than refusing part way" do
+  it "waits for the lock rather than refusing part way", tags: "busy_wait" do
     with_test_db do |db|
       notes, id = note_with(db, "shared\ntail")
       block = collide!(notes, id, "mine", "theirs")

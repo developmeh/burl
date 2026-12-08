@@ -302,20 +302,22 @@ describe "burl-backend recipes timer run" do
   # given up as busy (after the 5 s busy timeout), nothing is recorded,
   # and the next check runs it.
   it "gives up on a busy notebook and leaves the occurrence due" do
-    with_timer_home do |_, _|
-      timer_notebook do |path|
-        timer_cli(["recipes", "timer", "on", path])
-        holder = DB.connect("sqlite3://#{path}")
-        begin
-          holder.exec "BEGIN IMMEDIATE"
-          timer_cli(["recipes", "timer", "run", "--now=2099-01-05T07:00"]).stdout.should end_with("  not run, busy; tries again in 5 minutes\n")
-          last_check(path).due.should eq(1)
-        ensure
-          holder.exec "ROLLBACK" rescue nil
-          holder.close
+    with_short_busy_timeout do
+      with_timer_home do |_, _|
+        timer_notebook do |path|
+          timer_cli(["recipes", "timer", "on", path])
+          holder = DB.connect("sqlite3://#{path}")
+          begin
+            holder.exec "BEGIN IMMEDIATE"
+            timer_cli(["recipes", "timer", "run", "--now=2099-01-05T07:00"]).stdout.should end_with("  not run, busy; tries again in 5 minutes\n")
+            last_check(path).due.should eq(1)
+          ensure
+            holder.exec "ROLLBACK" rescue nil
+            holder.close
+          end
+          run_rows(path).should be_empty
+          timer_cli(["recipes", "timer", "run", "--now=2099-01-05T07:01"]).stdout.should end_with("  ran Tidy\n")
         end
-        run_rows(path).should be_empty
-        timer_cli(["recipes", "timer", "run", "--now=2099-01-05T07:01"]).stdout.should end_with("  ran Tidy\n")
       end
     end
   end

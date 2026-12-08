@@ -1200,23 +1200,25 @@ end
 describe "burl-backend guidance under a held write lock (plan 285)" do
   {% for verb in %w(accept unaccept stop unstop) %}
     it "refuses {{verb.id}} in one line and a non-zero status" do
-      with_scratch_path do |path|
-        db = Burl::Database.create(path)
-        note = Burl::Notes.new(db.db).create(nil, "Guided", "body")
-        Burl::Guidance.new(db.db).set(note.id, ["a rule"])
-        db.save
-        db.close
-        holder = Burl::Database.open(path)
-        holder.db.exec "BEGIN IMMEDIATE"
-        begin
-          run = cli("guidance", path, note.id.to_s, {{verb}})
-          run.status.should_not eq(0)
-          run.stdout.should eq("")
-          run.stderr.lines.size.should eq(1)
-          run.stderr.should contain("is busy")
-        ensure
-          holder.db.exec "ROLLBACK"
-          holder.close
+      with_short_busy_timeout do
+        with_scratch_path do |path|
+          db = Burl::Database.create(path)
+          note = Burl::Notes.new(db.db).create(nil, "Guided", "body")
+          Burl::Guidance.new(db.db).set(note.id, ["a rule"])
+          db.save
+          db.close
+          holder = Burl::Database.open(path)
+          holder.db.exec "BEGIN IMMEDIATE"
+          begin
+            run = cli("guidance", path, note.id.to_s, {{verb}})
+            run.status.should_not eq(0)
+            run.stdout.should eq("")
+            run.stderr.lines.size.should eq(1)
+            run.stderr.should contain("is busy")
+          ensure
+            holder.db.exec "ROLLBACK"
+            holder.close
+          end
         end
       end
     end
@@ -1265,22 +1267,26 @@ end
 
 describe "report and snapshot on a busy PATH (plan 285, lane-busyline)" do
   it "report refuses in one line naming PATH" do
-    with_fork do |home_path, copy_path, _|
-      holding_exclusive(home_path) do
-        expect_busy_line(cli("report", home_path, copy_path), home_path)
+    with_short_busy_timeout do
+      with_fork do |home_path, copy_path, _|
+        holding_exclusive(home_path) do
+          expect_busy_line(cli("report", home_path, copy_path), home_path)
+        end
+        [Burl::CLI::OK, Burl::CLI::CONFLICTS].should contain(cli("report", home_path, copy_path).status)
       end
-      [Burl::CLI::OK, Burl::CLI::CONFLICTS].should contain(cli("report", home_path, copy_path).status)
     end
   end
 
   it "snapshot refuses in one line naming PATH, and writes no copy" do
-    with_fork do |home_path, _, _|
-      with_scratch_path do |destination|
-        holding_exclusive(home_path) do
-          expect_busy_line(cli("snapshot", home_path, destination), home_path)
+    with_short_busy_timeout do
+      with_fork do |home_path, _, _|
+        with_scratch_path do |destination|
+          holding_exclusive(home_path) do
+            expect_busy_line(cli("snapshot", home_path, destination), home_path)
+          end
+          File.exists?(destination).should be_false
+          cli("snapshot", home_path, destination).status.should eq(Burl::CLI::OK)
         end
-        File.exists?(destination).should be_false
-        cli("snapshot", home_path, destination).status.should eq(Burl::CLI::OK)
       end
     end
   end

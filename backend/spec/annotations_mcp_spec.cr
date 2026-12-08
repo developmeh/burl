@@ -339,17 +339,19 @@ describe "burl_annotation_add" do
     end
 
     it "refuses a file another writer holds, with the retry advice" do
-      with_agent_margin do |db, _, tools, note, _, ids|
-        db.save
-        other = Burl::Database.open(db.path)
-        begin
-          other.db.exec "BEGIN IMMEDIATE"
-          refuses_without_writing(db, note.id, /Nothing changed\. Call the same tool again/) do
-            tools.call("burl_annotation_add", JSON.parse(add_args(note.id, ids[1], "x")))
+      with_short_busy_timeout do
+        with_agent_margin do |db, _, tools, note, _, ids|
+          db.save
+          other = Burl::Database.open(db.path)
+          begin
+            other.db.exec "BEGIN IMMEDIATE"
+            refuses_without_writing(db, note.id, /Nothing changed\. Call the same tool again/) do
+              tools.call("burl_annotation_add", JSON.parse(add_args(note.id, ids[1], "x")))
+            end
+            other.db.exec "ROLLBACK"
+          ensure
+            other.close
           end
-          other.db.exec "ROLLBACK"
-        ensure
-          other.close
         end
       end
     end
@@ -477,20 +479,22 @@ describe "burl_annotation_remove" do
     end
 
     it "refuses a file another writer holds, with the retry advice" do
-      with_agent_margin do |db, notes, tools, note, _, ids|
-        paul = notes.annotate(note.id, ids[1], "x", PERSON_ID)
-        db.save
-        other = Burl::Database.open(db.path)
-        begin
-          other.db.exec "BEGIN IMMEDIATE"
-          refuses_without_writing(db, note.id, /Nothing changed\. Call the same tool again/) do
-            tools.call("burl_annotation_remove", JSON.parse(remove_args(paul.stable_id)))
+      with_short_busy_timeout do
+        with_agent_margin do |db, notes, tools, note, _, ids|
+          paul = notes.annotate(note.id, ids[1], "x", PERSON_ID)
+          db.save
+          other = Burl::Database.open(db.path)
+          begin
+            other.db.exec "BEGIN IMMEDIATE"
+            refuses_without_writing(db, note.id, /Nothing changed\. Call the same tool again/) do
+              tools.call("burl_annotation_remove", JSON.parse(remove_args(paul.stable_id)))
+            end
+            other.db.exec "ROLLBACK"
+          ensure
+            other.close
           end
-          other.db.exec "ROLLBACK"
-        ensure
-          other.close
+          removed_state(db, paul.stable_id).should eq({false, 0_i64})
         end
-        removed_state(db, paul.stable_id).should eq({false, 0_i64})
       end
     end
   end
@@ -649,21 +653,23 @@ describe "burl_annotation_restore" do
     end
 
     it "refuses a file another writer holds, with the retry advice" do
-      with_agent_margin do |db, notes, tools, note, _, ids|
-        paul = notes.annotate(note.id, ids[1], "x", PERSON_ID)
-        notes.remove_annotation(paul.stable_id)
-        db.save
-        other = Burl::Database.open(db.path)
-        begin
-          other.db.exec "BEGIN IMMEDIATE"
-          refuses_without_writing(db, note.id, /Nothing changed\. Call the same tool again/) do
-            tools.call("burl_annotation_restore", JSON.parse(remove_args(paul.stable_id)))
+      with_short_busy_timeout do
+        with_agent_margin do |db, notes, tools, note, _, ids|
+          paul = notes.annotate(note.id, ids[1], "x", PERSON_ID)
+          notes.remove_annotation(paul.stable_id)
+          db.save
+          other = Burl::Database.open(db.path)
+          begin
+            other.db.exec "BEGIN IMMEDIATE"
+            refuses_without_writing(db, note.id, /Nothing changed\. Call the same tool again/) do
+              tools.call("burl_annotation_restore", JSON.parse(remove_args(paul.stable_id)))
+            end
+            other.db.exec "ROLLBACK"
+          ensure
+            other.close
           end
-          other.db.exec "ROLLBACK"
-        ensure
-          other.close
+          removed_state(db, paul.stable_id).should eq({true, 1_i64})
         end
-        removed_state(db, paul.stable_id).should eq({true, 1_i64})
       end
     end
   end
