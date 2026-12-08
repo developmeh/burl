@@ -712,7 +712,11 @@ check *COMPONENTS:
     # in this run's log, `from the store` otherwise. Read off the log, not
     # inferred from whether counts were found -- "no counts in this log" is
     # the table's own separate fact. The derivation paths come from one
-    # eval over the flake's checks, and one per PlantUML check built.
+    # eval over the flake's checks, and one per attribute set for the
+    # checks built by name (drvs_of), never one per check: on the
+    # desk-pinned route each nix call is an ssh connection, and one per
+    # check, printing nothing, ran a `just check ui` past the stall
+    # watchdog's 20 min (plan 281, COUNTS-EVAL, 2026-12-08).
     # `nix eval --raw` ends with no newline, so the read keeps the last line.
     echo "counts: reading each check's derivation path (each nix call is cut off at 280 s)..."
     built_drvs="$(cat "$log" "$blog" 2>/dev/null | grep -oE "^building '/nix/store/[^']+\.drv'" \
@@ -725,9 +729,11 @@ check *COMPONENTS:
         'cs: builtins.concatStringsSep "\n" (map (n: n + "\t" + cs.${n}.drvPath) (builtins.attrNames cs))' \
         ".#checks.$system" 2>/dev/null)
     fi
-    for n in "${built[@]}"; do
-      drv_of[$n]="$(timeout 280 nix eval --raw "$(attr_of "$n" "$(comp_of "$n")").drvPath" 2>/dev/null)"
-    done
+    if [ "${#built[@]}" -gt 0 ]; then
+      while IFS=$'\t' read -r n d || [ -n "$n" ]; do
+        [ -n "$n" ] && drv_of[$n]="$d"
+      done < <(drvs_of "${built[@]}")
+    fi
     # The run's own log holds the log of each check built in it, and the
     # pinned store holds none (an ssh-ng store has no log operation), so
     # check-counts.sh reads those from the files named here. Cached checks

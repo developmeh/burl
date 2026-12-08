@@ -222,6 +222,18 @@ STUB_STORE="$pinned" STUB_SSH=down run check || fail "SSHNG-LIMITS: just check e
 grep -qF "nix flake check: exit 0 -- HEAD $head, clean" "$T/out" || fail "SSHNG-LIMITS: an unread limits line stopped the check"
 ok "SSHNG-LIMITS: an unreachable builder is unread with ssh's reason, and the check carries on"
 
+# Plan 281, COUNTS-EVAL: `just check <component>` reads every built check's
+# derivation in one eval per attribute set (drvs_of), never one per check:
+# on the desk-pinned route each nix call is an ssh connection, and 44 of
+# them in a row, printing nothing, had the stall watchdog kill a real
+# `just check ui` 20 min into its counts (2026-12-08).
+: >"$STUB_RECORD"
+run check backend || fail "COUNTS-EVAL: just check backend exited $?"
+per=$(grep -cE $'\teval --raw \\.#checks\\.x86_64-linux\\.[^ \t]+\\.drvPath\t' "$STUB_RECORD")
+[ "$per" = 0 ] || fail "COUNTS-EVAL: $per per-check drvPath eval(s); the counts read every built check's in one"
+grep -qE '^  burl-a-spec ' "$T/out" && grep -qE '^  burl-b-spec ' "$T/out" || fail "COUNTS-EVAL: the counts table lost a row"
+ok "COUNTS-EVAL: a component check reads its checks' derivations in one eval, and every row is counted"
+
 # Plan 281, DESKCOUNTS: where nothing in the store reads a log (the pinned
 # route), the check nix built in this run is still counted, from the run's own
 # log, and the one it did not build is named unreadable rather than read
