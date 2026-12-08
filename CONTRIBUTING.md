@@ -932,15 +932,19 @@ releases, so an accepted pull request is merged there.
 `~ninjapanzer/burl-devel@lists.sr.ht`, or open an issue at
 <https://github.com/developmeh/burl/issues>. Say what you did, what you
 expected, what happened, and the output of `burl-ui --version`. New bugs go
-to the list or to GitHub, not to the sr.ht tracker: the maintainers
-track work in a notebook of their own, and record a confirmed bug in it.
+to the list or to GitHub, not to the sr.ht tracker. The maintainers
+track work in a notebook of their own, and a bug they confirm is
+recorded in that notebook.
 
 **Tickets and trailers.** The
 [tracker](https://todo.sr.ht/~ninjapanzer/burl) holds only the tickets
 that were open before tracking moved, and each stays open until its work
-lands. If your patch addresses one, name it in the commit message's
-prose. The maintainer adds the closing trailer when merging. Sourcehut
-closes a ticket when a commit reaching `master` carries a trailer like
+lands. If your patch addresses one, name the ticket by its full URL in
+your commit message's prose and leave the trailer out: the maintainer
+writes the closing trailer when merging.
+
+For the maintainer: sourcehut closes a ticket when a commit reaching
+`master` carries a trailer like
 
     Fixes: https://todo.sr.ht/~ninjapanzer/burl/123
 
@@ -954,12 +958,10 @@ written.
 
 ## What needs doing
 
-The maintainers' worklist is plans in `burl.burl`, which a clone does not
-carry, so the quickest way to find work is to ask on
-[burl-devel](https://lists.sr.ht/~ninjapanzer/burl-devel). The
-[open tickets](https://todo.sr.ht/~ninjapanzer/burl) are real and scoped,
-and unclaimed unless one says otherwise; no new ones are filed. One area
-has standing room:
+The maintainers' worklist is the plans in the notebook, `burl.burl`. A
+clone does not carry the notebook, so the quickest way to find work is to
+ask on [burl-devel](https://lists.sr.ht/~ninjapanzer/burl-devel) and say
+what you would like to work on. One area has standing room:
 
 - **Platform reach.** macOS builds as an application bundle, opens
   attachments with `open` (`xdg-open` elsewhere), and keeps its config,
