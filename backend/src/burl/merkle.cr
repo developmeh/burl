@@ -523,7 +523,9 @@ module Burl
     # what lets one file be attached to one note twice and is therefore
     # part of the identity rather than a property of it.
     #
-    # `name` is the file's `files.name_hint` (ADR-0056), nil when it was
+    # `name` is the name this note shows the file under (ADR-0056):
+    # `note_files.filename` since v44 (#418-b), `files.name_hint` before,
+    # and the same text on every row v44 migrated. Nil when it was
     # read from a `-v7` or `-v8` object, which did not carry it.
     record LinkedEntry, content_hash : String, role : String, mime : String?, name : String? = nil
 
@@ -1917,7 +1919,7 @@ module Burl
       end
       linked = [] of LinkedEntry
       @db.query(<<-SQL, note_id) do |rs|
-        SELECT f.content_hash, nf.role, f.mime, f.name_hint
+        SELECT f.content_hash, nf.role, f.mime, nf.filename
           FROM note_files nf JOIN files f ON f.id = nf.file_id
          WHERE nf.note_id = :id
         SQL
@@ -1939,7 +1941,7 @@ module Burl
       end
       linked = Hash(Int64, Array(LinkedEntry)).new { |h, k| h[k] = [] of LinkedEntry }
       @db.query(<<-SQL) do |rs|
-        SELECT nf.note_id, f.content_hash, nf.role, f.mime, f.name_hint
+        SELECT nf.note_id, f.content_hash, nf.role, f.mime, nf.filename
           FROM note_files nf JOIN files f ON f.id = nf.file_id
         SQL
         rs.each { linked[rs.read(Int64)] << LinkedEntry.new(rs.read(String), rs.read(String), rs.read(String?), rs.read(String)) }

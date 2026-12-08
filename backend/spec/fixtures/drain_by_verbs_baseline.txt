@@ -32,6 +32,8 @@
 # Re-recorded for MR-TRUST (plan 280, note 1067, on 9ab7a960d), twice, identical: a drain records its copy
 # as a sender, so home.senders gains a row, which moves the ids' labels. With senders left out, every
 # example held to the record before it (backend-spec on the desk, 07d8a368f).
+# Re-recorded for format v44 (plan 280, #418-b, burl-history 2026-12-08): only
+# note_files lines moved, each table's row count unchanged; the rows now carry filename.
 no-attach	copy.blocks	9 2059c1168ea77bdd
 no-attach	copy.edge_copies	2 9d4e3d336550c5a2
 no-attach	copy.guidance_blocks	2 714b29dd2a92b777
@@ -183,7 +185,7 @@ attachments	copy.file_chunks	1 3047ea27221bdccb
 attachments	copy.files	1 6e3286730fb270e2
 attachments	copy.guidance_blocks	2 b60a3a8399636eb4
 attachments	copy.merkle_roots	11 1e66a9b602b6f764
-attachments	copy.note_files	1 57e4a00f157de844
+attachments	copy.note_files	1 5a27ec3dde46aed4
 attachments	copy.note_hashes	4 e79db8e784673fe1
 attachments	copy.notebook_identity	1 e886aa7095863a6c
 attachments	copy.notes	4 c68f65813f273ea9
@@ -204,7 +206,7 @@ attachments	home.files	1 ab60351017d75ef4
 attachments	home.guidance_blocks	2 9acd111a575d647e
 attachments	home.imports	1 84d019e4be6f9deb
 attachments	home.merkle_roots	9 d180d6623283312b
-attachments	home.note_files	1 e6026b36a188af32
+attachments	home.note_files	1 db77596a9ff94076
 attachments	home.note_hashes	4 4e8b92c47c0e4970
 attachments	home.notebook_identity	1 f556826d61e698c0
 attachments	home.notes	4 d048da947ae1972a

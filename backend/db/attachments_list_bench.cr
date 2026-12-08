@@ -147,7 +147,7 @@ file_id = sql.scalar(
   "VALUES (:h, :n, :r, :s, 'stored') RETURNING id", "bench-hash", "chunked.bin", 30_000_000, 30_000_000).as(Int64)
 chunk = rand_bytes(256_000)
 (30_000_000 // 256_000).times { |seq| sql.exec "INSERT INTO file_chunks (file_id, seq, data) VALUES (:f, :s, :d)", file_id, seq, chunk }
-sql.exec "INSERT INTO note_files (note_id, file_id) VALUES (:n, :f)", mixed, file_id
+sql.exec "INSERT INTO note_files (note_id, file_id, filename) VALUES (:n, :f, :name)", mixed, file_id, "chunked.bin"
 attachments.add_shortcut(mixed, "/etc/hostname", "hostname")
 
 # --- links, so the #56 comparison below is against loaded queries ---

@@ -79,16 +79,16 @@ module Burl
   # storage decision the schema makes by size, and bytes that are not
   # there do not need one.
   #
-  # ## Dedup, and the two places it loses something
+  # ## Dedup, and the one place it loses something
   #
   # `files.content_hash` is `UNIQUE`, so two attachments with identical
   # bytes collapse onto one row -- across notes that is the dedup the
-  # tier was built for, and each note keeps its own `note_files` row.
-  # **Across notes the name is lost** (ADR-0038 §3, #418): `note_files`
-  # has no filename, so a second note that attached the same bytes under
-  # another name shows the one `files.name_hint` holds, the first `sqlar`
-  # row's. `Report#renamed` counts it and every caller prints it; the
-  # per-note filename that would keep it is #418-b (plan 280).
+  # tier was built for, and each note keeps its own `note_files` row and,
+  # since v44 (#418-b, plan 280), its own name in it. Before v44 a second
+  # note that attached the same bytes under another name came out showing
+  # the first `sqlar` row's (#418); `Report#renamed` counted it, and still
+  # counts any note whose link reads back another name than it attached,
+  # which is now none.
   # **Within one note it is a real loss**: `note_files`' primary key is
   # `(note_id, file_id, role)`, so a note carrying the same bytes twice
   # under two filenames ends up with one attachment, named after
@@ -279,8 +279,7 @@ module Burl
         original = data.size == sz ? data : inflate(data)
         hash = Digest::SHA256.hexdigest(original)
 
-        existing = Attachments.file_id_for(cnn, hash)
-        file_id = existing || Attachments.insert_file_row!(cnn, hash, filename, mime, sz)
+        file_id = Attachments.file_id_for(cnn, hash) || Attachments.insert_file_row!(cnn, hash, filename, mime, sz)
 
         # The one place this module tolerates a write that does nothing,
         # and the module header argues it: the collision is a note
@@ -293,13 +292,13 @@ module Burl
         if Attachments.linked?(cnn, note_id, file_id)
           collapsed += 1
         else
-          Attachments.attach_file!(cnn, note_id, file_id)
-          # #418: these bytes already had a row, under another name, so
-          # this note now shows that name. Counted, never silent
-          # (ADR-0037 §7, ADR-0038 §3).
-          if existing && Attachments.name_hint_for(cnn, hash) != filename
-            renamed += 1
-          end
+          Attachments.attach_file!(cnn, note_id, file_id, filename)
+          # #418: a note that comes out showing another name than the one
+          # it attached is counted, never silent (ADR-0037 §7). Since v44
+          # (#418-b) the link carries this note's own name, so this reads
+          # back the name written and stays 0; kept as the guard that says
+          # so if a later change loses the name again.
+          renamed += 1 if Attachments.link_name(cnn, note_id, file_id) != filename
         end
 
         count += 1

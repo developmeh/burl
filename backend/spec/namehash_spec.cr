@@ -63,6 +63,7 @@ describe "ADR-0056: a large file's name is hashed" do
       notes.attachments.add_chunked(b.id, "talk.pdf", "pdf".to_slice)
       before = {a.id, b.id, c.id}.map { |id| nh_hash(db, id) }
       db.db.exec "UPDATE files SET name_hint = 'deck.pdf'"
+      db.db.exec "UPDATE note_files SET filename = 'deck.pdf'"
       {a.id, b.id}.each { |id| db.merkle.touch!(id) }
       after = {a.id, b.id, c.id}.map { |id| nh_hash(db, id) }
       after[0].should_not eq(before[0])
@@ -158,7 +159,7 @@ describe "ADR-0056: a large file's name is hashed" do
       # Behind the hashes' back: the file moves from one note to the other
       # by raw rows, held throughout so nothing collects it.
       file = db.db.query_one("SELECT id FROM files", as: Int64)
-      db.db.exec "INSERT INTO note_files (note_id, file_id) VALUES (?, ?)", now_big.id, file
+      db.db.exec "INSERT INTO note_files (note_id, file_id, filename) VALUES (?, ?, 'talk.pdf')", now_big.id, file
       db.db.exec "DELETE FROM note_files WHERE note_id = ?", was_big.id
       nh_tag(db, was_big.id).should eq("12:burl-note-v9,")
       nh_tag(db, now_big.id).should eq("12:burl-note-v7,")
@@ -170,6 +171,22 @@ describe "ADR-0056: a large file's name is hashed" do
         reopened.merkle.consistent?.should be_true
       ensure
         reopened.close
+      end
+    end
+  end
+
+  # v44 (#418-b, plan 280): a note object carries the name its own note
+  # shows the file under, not the file's one `name_hint`, so two notes
+  # holding the same bytes under two names hash two names.
+  it "hashes each note's own name for shared bytes" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      a, b = notes.create(nil, "A"), notes.create(nil, "B")
+      notes.attachments.add_chunked(a.id, "alpha.pdf", "pdf".to_slice)
+      notes.attachments.add_chunked(b.id, "beta.pdf", "pdf".to_slice)
+      {a.id => "alpha.pdf", b.id => "beta.pdf"}.each do |id, name|
+        object = db.merkle.note_object(Burl::Merkle.hex(nh_hash(db, id)))
+        object.attached.linked.map(&.name).should eq([name])
       end
     end
   end

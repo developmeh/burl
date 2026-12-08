@@ -8,13 +8,15 @@
 # Re-recorded for MR-TRUST (plan 280, note 1067, on 9ab7a960d), twice, identical: a drain records its copy
 # as a sender, so home.senders gains a row, which moves the ids' labels. With senders left out, every
 # example held to the record before it (backend-spec on the desk, 07d8a368f).
+# Re-recorded for format v44 (plan 280, #418-b, burl-history 2026-12-08): only
+# note_files lines moved, each table's row count unchanged; the rows now carry filename.
 file-drain	answer.listed	1 9d38050b845350a4
 file-drain	home.blocks	2 ebfce9f41cbe5161
 file-drain	home.file_chunks	2 02c2940e2076e748
 file-drain	home.files	2 490722d284f62b6d
 file-drain	home.imports	1 d4ef926ff2190d80
 file-drain	home.merkle_roots	9 a9299b2458b77f5b
-file-drain	home.note_files	2 fa2931015a88570e
+file-drain	home.note_files	2 291eb9d689bb3dd9
 file-drain	home.note_hashes	2 15f6502f6d135836
 file-drain	home.note_log	2 14b5c1e83f4c6c76
 file-drain	home.notebook_identity	1 dd11f44fda3467f4
@@ -37,7 +39,7 @@ refusals	home.blocks	2 ea5c4e36a9d2285c
 refusals	home.file_chunks	1 f4888d6b0ee51505
 refusals	home.files	1 f2007589a3a65278
 refusals	home.merkle_roots	10 479f7fa210fbbc28
-refusals	home.note_files	1 e6026b36a188af32
+refusals	home.note_files	1 b06cf4592e896b2d
 refusals	home.note_hashes	2 5785b55709197db1
 refusals	home.note_log	2 4e311edd9fc21a09
 refusals	home.notebook_identity	1 dd11f44fda3467f4
@@ -58,7 +60,7 @@ objects-drain	home.file_chunks	2 1f179baa841a16fc
 objects-drain	home.files	2 79303e9d46e93af4
 objects-drain	home.imports	1 89459b600353a221
 objects-drain	home.merkle_roots	9 b07b3ae4d5c4baa9
-objects-drain	home.note_files	2 fa2931015a88570e
+objects-drain	home.note_files	2 364116448da3c866
 objects-drain	home.note_hashes	2 4f9390cde7d2cd46
 objects-drain	home.note_log	2 10c1a6b9fc916b3a
 objects-drain	home.notebook_identity	1 dd11f44fda3467f4

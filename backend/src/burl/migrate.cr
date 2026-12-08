@@ -353,7 +353,14 @@ module Burl
     # a value with no DDL that an older build would read as an answer. All
     # outside the hash, so no rehash. Every burl at 42 or older opens it
     # read-only (ADR-0025). See `#to_v43`.
-    CURRENT_VERSION = 43
+    #
+    # **44 is the per-note attachment filename** (plan 280, #418-b, Paul
+    # 2026-09-08: "(b) when #60 lands"). `note_files.filename`, NOT NULL,
+    # by rebuild, filled from `files.name_hint`, so every note object
+    # hashes as it did and nothing rehashes. A column older builds do not
+    # declare, and one their INSERTs leave out, so every burl at 43 or
+    # older opens a v44 file read-only (ADR-0025). See `#to_v44`.
+    CURRENT_VERSION = 44
 
     # The format a `.burl` is stamped with, read off its SQLite header
     # (`PRAGMA user_version` is the four big-endian bytes at offset 60),
@@ -878,6 +885,11 @@ module Burl
               # v43 (plan 280, MR-PANE): three `imports` columns for the
               # proposal pane, outside the hash.
               migrated = true if step(span, "v43") { to_v43(conn) }
+              # v44 (plan 280, #418-b): `note_files.filename`, filled from
+              # `files.name_hint`. Inside the hash (`LinkedEntry#name`), but
+              # equal to what the hash already read, so before the rehash
+              # step and changing nothing it computes.
+              migrated = true if step(span, "v44") { to_v44(conn) }
               # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
               # and **it has no version number at all** -- not even a
               # skipped one. See `#live_tree_current?` for why the tag on
@@ -4574,6 +4586,84 @@ module Burl
       end
       changed
     end
+
+    # 43 -> 44 (plan 280, #418-b): `note_files.filename`, the name a note
+    # shows a tier-2 file under. Until now that was `files.name_hint`, one
+    # per file, so two notes holding the same bytes showed one name, a
+    # strip renamed one of them (#418), and renaming the file on one note
+    # renamed it on every note holding it.
+    #
+    # By rebuild, for NOT NULL with no default, in
+    # `#line_attributions_arrival!`'s shape: the old table renamed aside,
+    # the new one created from `NOTE_FILES_DDL`, never renamed into place.
+    # The index and both GC triggers are dropped first, so dropping the old
+    # table deletes no `files` row, and created again after.
+    #
+    # Each row's filename is its file's `name_hint`, which is exactly what
+    # `Merkle` hashed as `LinkedEntry#name` until now, so no note object
+    # changes and nothing rehashes (`migrate_v44_spec`). Read by subquery,
+    # not by join, so no row is dropped: one whose `files` row is missing (a
+    # dangling reference, which `stats` reports) is carried with an empty
+    # name rather than failing the NOT NULL. `#check_foreign_keys` then
+    # refuses the open, as it refuses every migrating open of a file with a
+    # dangling reference, and the file is left as it was.
+    private def self.to_v44(conn : DB::Connection) : Bool
+      return false unless table?(conn, "note_files")
+      return false if column?(conn, "note_files", "filename")
+      conn.exec "DROP TRIGGER IF EXISTS note_files_gc_delete"
+      conn.exec "DROP TRIGGER IF EXISTS note_files_gc_update"
+      conn.exec "DROP INDEX IF EXISTS note_files_file_id_idx"
+      conn.exec "PRAGMA legacy_alter_table = ON"
+      begin
+        conn.exec "ALTER TABLE note_files RENAME TO note_files_v43"
+      ensure
+        conn.exec "PRAGMA legacy_alter_table = OFF"
+      end
+      conn.exec NOTE_FILES_DDL["note_files"]
+      conn.exec <<-SQL
+        INSERT INTO note_files (note_id, file_id, role, filename, created_at)
+        SELECT note_id, file_id, role,
+               COALESCE((SELECT f.name_hint FROM files f WHERE f.id = nf.file_id), ''), created_at
+          FROM note_files_v43 nf ORDER BY rowid
+        SQL
+      conn.exec "DROP TABLE note_files_v43"
+      NOTE_FILES_DDL.each { |name, ddl| conn.exec ddl unless name == "note_files" }
+      true
+    end
+
+    # `note_files`, its index and its two GC triggers, for `#to_v44`.
+    # Spelled as `schema.sql` spells them, because `migrate_spec` holds a
+    # migrated file's `sqlite_schema` against a fresh one's. Ordered: the
+    # table first.
+    NOTE_FILES_DDL = {
+      "note_files" => <<-SQL,
+        CREATE TABLE note_files (
+            note_id    INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+            file_id    INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+            role       TEXT NOT NULL DEFAULT 'embedded',
+            filename   TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+            PRIMARY KEY (note_id, file_id, role)
+        ) STRICT
+        SQL
+      "note_files_file_id_idx" => "CREATE INDEX note_files_file_id_idx ON note_files (file_id)",
+      "note_files_gc_delete"   => <<-SQL,
+        CREATE TRIGGER note_files_gc_delete AFTER DELETE ON note_files BEGIN
+            DELETE FROM files
+            WHERE id = OLD.file_id
+              AND NOT EXISTS (SELECT 1 FROM note_files WHERE file_id = OLD.file_id);
+        END
+        SQL
+      "note_files_gc_update" => <<-SQL,
+        CREATE TRIGGER note_files_gc_update AFTER UPDATE OF file_id ON note_files
+            WHEN OLD.file_id IS NOT NEW.file_id
+        BEGIN
+            DELETE FROM files
+            WHERE id = OLD.file_id
+              AND NOT EXISTS (SELECT 1 FROM note_files WHERE file_id = OLD.file_id);
+        END
+        SQL
+    }
 
     # `write_log` as `schema.sql` declares it, for `#to_v42`. **Frozen**
     # (ADR-0070 section 3): an older build appends to this table in a file

@@ -139,11 +139,13 @@ describe Burl::Attachments do
 
       # Both notes read the same content back.
       attachments.open_bytes(second).should eq(bytes)
-      # The second note's display name is the first's `name_hint`: dedup
-      # means one `files` row, and `note_files` has no filename of its own
-      # (documented on `Attachment#filename`, and asserted here so a later
-      # schema change that fixes it fails this spec loudly).
-      attachments.list(two.id).map(&.filename).should eq(["report.pdf"])
+      # Each note keeps the name it attached (v44, #418-b, plan 280):
+      # dedup means one `files` row, and the name is on each note's
+      # `note_files` row. Until v44 the second note showed the first's
+      # `name_hint`, and this line asserted that so the fix would fail it.
+      attachments.list(one.id).map(&.filename).should eq(["report.pdf"])
+      attachments.list(two.id).map(&.filename).should eq(["same-report.pdf"])
+      second.filename.should eq("same-report.pdf")
     end
   end
 

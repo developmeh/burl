@@ -85,7 +85,7 @@ describe "a row whose keys point into two missing parents" do
     with_scratch_path do |path|
       Burl::Database.create(path).close
       write_outside_burl(path) do |raw|
-        raw.exec "INSERT INTO note_files (note_id, file_id) VALUES (?, ?)", DANGLING_SRC, DANGLING_DST
+        raw.exec "INSERT INTO note_files (note_id, file_id, filename) VALUES (?, ?, 'dangling.bin')", DANGLING_SRC, DANGLING_DST
       end
       report = stats_json(path)["dangling_references"]
       report["references"].as_a.map { |r| {r["table"].as_s, r["parent"].as_s, r["rows"].as_i64} }

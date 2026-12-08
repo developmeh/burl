@@ -708,6 +708,34 @@ describe "attachment.rename and attachment.move (plan 430, slice 1a)" do
     end
   end
 
+  # v44 (#418-b, plan 280): each note keeps its own name for shared bytes,
+  # so "everywhere" is every note showing them under the name renamed. A
+  # note that attached the same bytes under another name keeps it, is not
+  # in the preview, and, archived, does not block the rename (S1-2b asks
+  # only of the notes a rename reaches).
+  it "renames a shared large file only where it shows that name, and leaves another name alone (S1-2, #418-b)" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      note = notes.create(nil, "Trip", format: "markdown", body: "Slides are attached.")
+      other = notes.create(nil, "Talk notes", format: "markdown", body: "Intro")
+      own = notes.create(nil, "Archive copy", format: "markdown", body: "Kept")
+      notes.attachments.add_chunked(note.id, "talk.pdf", "pdf bytes".to_slice)
+      notes.attachments.add_chunked(other.id, "talk.pdf", "pdf bytes".to_slice)
+      notes.attachments.add_chunked(own.id, "kept.pdf", "pdf bytes".to_slice)
+      Burl::Archive.archive!(notes, own.id)
+      own_hash = db.db.query_one("SELECT hash FROM note_hashes WHERE note_id = ?", own.id, as: Bytes)
+      predicted, observed, preview = verbs_preview_and_run(db, notes, "attachment.rename",
+        %({"note":#{note.id},"file":"talk.pdf","name":"keynote.pdf"}))
+      observed.should eq(predicted)
+      preview.changes.map { |c| {c.note_id, c.field} }.should eq([{note.id, "attachment"}, {other.id, "attachment"}])
+      {note.id, other.id}.each do |id|
+        notes.attachments.list(id).map(&.filename).should eq(["keynote.pdf"])
+      end
+      notes.attachments.list(own.id).map(&.filename).should eq(["kept.pdf"])
+      db.db.query_one("SELECT hash FROM note_hashes WHERE note_id = ?", own.id, as: Bytes).should eq(own_hash)
+    end
+  end
+
   it "renames a large file for every note that shares it, rewriting each body (S1-2)" do
     # Predicted: Talk notes shares talk.pdf's bytes with Trip, so one
     # rename changes the name on both, rewrites the one line in each body

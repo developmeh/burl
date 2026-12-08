@@ -174,7 +174,7 @@ describe "note.from_template (plan 430, slice 1c)" do
       template = notes.create(nil, "T")
       a = notes.attachments
       talk = a.add_chunked(template.id, "talk.pdf", "pdf bytes".to_slice)
-      db.db.exec "INSERT INTO note_files (note_id, file_id, role) VALUES (?, ?, 'cover')", template.id, talk.file_id
+      db.db.exec "INSERT INTO note_files (note_id, file_id, role, filename) VALUES (?, ?, 'cover', 'talk.pdf')", template.id, talk.file_id
       a.add_sqlar(template.id, "shot.png", "png".to_slice)
       a.add_shortcut(template.id, "/tmp/burl-spec-elsewhere.png", "shot.png")
       made = vt_verb.call(notes, vt_args(%({"title":"C","parent":#{template.id},"template":#{template.id}})))

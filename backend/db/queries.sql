@@ -172,7 +172,7 @@ SELECT 'sqlar' AS kind, note_id, filename, mime_type AS mime, sz AS size,
        created_at, NULL AS file_id, NULL AS shortcut_id, NULL AS external_path
 FROM sqlar WHERE note_id = :note_id
 UNION ALL
-SELECT 'chunked', nf.note_id, f.name_hint, f.mime, f.size_raw,
+SELECT 'chunked', nf.note_id, nf.filename, f.mime, f.size_raw,
        nf.created_at, f.id, NULL, NULL
 FROM note_files nf JOIN files f ON f.id = nf.file_id
 WHERE nf.note_id = :note_id
@@ -231,7 +231,7 @@ RETURNING id;
 INSERT INTO file_chunks (file_id, seq, data, size_raw)
 VALUES (:file_id, :seq, :data, :size_raw);
 
-INSERT INTO note_files (note_id, file_id) VALUES (:note_id, :file_id);
+INSERT INTO note_files (note_id, file_id, filename) VALUES (:note_id, :file_id, :filename);
 
 -- Reading one back: the caller inflates each chunk when codec = 'deflate'
 -- and concatenates in `seq` order.

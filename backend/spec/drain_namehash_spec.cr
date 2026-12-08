@@ -27,6 +27,7 @@ private def dnh_drain(shared : Bool) : Array({String, Array(String)})
         # The copy's rename, as S1-2's rename-everywhere leaves it: the one
         # shared name, and every holder rehashed.
         copy.db.exec "UPDATE files SET name_hint = 'keynote.pdf'"
+        copy.db.exec "UPDATE note_files SET filename = 'keynote.pdf'"
         held = copy.db.query_all("SELECT DISTINCT note_id FROM note_files", as: Int64)
         held.each { |id| copy.merkle.touch!(id) }
       ensure
@@ -49,6 +50,72 @@ describe "a large file renamed in a copy, drained home (ADR-0056 NH-1)" do
 
   it "arrives renamed for every note when two notes share it" do
     dnh_drain(true).should eq([{"A", ["keynote.pdf"]}, {"B", ["keynote.pdf"]}])
+  end
+
+  # v44 (#418-b, plan 280): a third note holding the same bytes under its
+  # own name is not one the rename reaches. In the copy, S1-2's rename
+  # leaves it alone; home's drain renames A and B and does not count C
+  # among the holders the copy must have renamed (NH1), so it settles
+  # rather than queuing, and C keeps its name.
+  it "arrives renamed for the notes that showed the old name, and a note with its own name keeps it" do
+    with_test_db do |home|
+      notes = Burl::Notes.new(home.db)
+      a = notes.create(nil, "A", body: "no links")
+      b = notes.create(nil, "B", body: "no links")
+      c = notes.create(nil, "C", body: "no links")
+      {a.id => "talk.pdf", b.id => "talk.pdf", c.id => "kept.pdf"}.each do |id, name|
+        notes.attachments.add_chunked(id, name, "pdf bytes".to_slice)
+      end
+      home.save
+      with_scratch_path do |copy_path|
+        home.publish_copy_to(copy_path)
+        copy = Burl::Database.open(copy_path)
+        begin
+          copy_a = Burl::Notes.new(copy.db).attachments
+          copy_a.rename(copy_a.list(a.id).first, "keynote.pdf")
+        ensure
+          copy.save
+          copy.close
+        end
+        home.import_from!(copy_path)
+        after = Burl::Notes.new(home.db)
+        {a.id => "keynote.pdf", b.id => "keynote.pdf", c.id => "kept.pdf"}.each do |id, name|
+          after.attachments.list(id).map(&.filename).should eq([name])
+        end
+        Burl::Conflicts.pending_count(home).should eq(0)
+      end
+    end
+  end
+
+  # REVIEW 2402's case (Paul, 2026-12-08: "each note keeps its own name"):
+  # home's R holds the bytes as x.pdf, the copy adds note S with the same
+  # bytes as y.pdf, and the drain brings S home. Before v44, S came home
+  # showing x.pdf and y.pdf was dropped without a word.
+  it "brings a new note home under its own name for bytes another note holds under another" do
+    with_test_db do |home|
+      notes = Burl::Notes.new(home.db)
+      r = notes.create(nil, "R", body: "no links")
+      notes.attachments.add_chunked(r.id, "x.pdf", "pdf bytes".to_slice)
+      home.save
+      with_scratch_path do |copy_path|
+        home.publish_copy_to(copy_path)
+        copy = Burl::Database.open(copy_path)
+        begin
+          copy_notes = Burl::Notes.new(copy.db)
+          s = copy_notes.create(nil, "S", body: "no links")
+          copy_notes.attachments.add_chunked(s.id, "y.pdf", "pdf bytes".to_slice)
+        ensure
+          copy.save
+          copy.close
+        end
+        home.import_from!(copy_path)
+        s_id = home.db.query_one("SELECT id FROM notes WHERE title = 'S'", as: Int64)
+        dnh_names(home, r.id).should eq(["x.pdf"])
+        dnh_names(home, s_id).should eq(["y.pdf"])
+        home.db.query_one("SELECT count(*) FROM files", as: Int64).should eq(1)
+        Burl::Conflicts.pending_count(home).should eq(0)
+      end
+    end
   end
 end
 
@@ -80,6 +147,7 @@ end
 
 private def dnh_rename(db : Burl::Database, name : String) : Nil
   db.db.exec "UPDATE files SET name_hint = ?", name
+  db.db.exec "UPDATE note_files SET filename = ?", name
   db.db.query_all("SELECT DISTINCT note_id FROM note_files", as: Int64).each { |id| db.merkle.touch!(id) }
 end
 

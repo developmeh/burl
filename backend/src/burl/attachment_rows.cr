@@ -14,7 +14,7 @@ module Burl
       source.query(<<-SQL) do |rs|
         SELECT n.id, n.title, s.filename FROM sqlar s JOIN notes n ON n.id = s.note_id
         UNION ALL
-        SELECT n.id, n.title, f.name_hint FROM note_files nf
+        SELECT n.id, n.title, nf.filename FROM note_files nf
           JOIN files f ON f.id = nf.file_id JOIN notes n ON n.id = nf.note_id
         UNION ALL
         SELECT n.id, n.title, sc.filename FROM shortcuts sc JOIN notes n ON n.id = sc.note_id
@@ -72,7 +72,7 @@ module Burl
                'embedded', NULL, s.name
           FROM #{schema}.sqlar s JOIN #{schema}.notes n ON n.id = s.note_id #{only}
         UNION ALL
-        SELECT n.stable_id, 'chunked', f.name_hint, f.content_hash, f.size_raw, f.mime,
+        SELECT n.stable_id, 'chunked', nf.filename, f.content_hash, f.size_raw, f.mime,
                CASE WHEN f.size_raw > 0 AND NOT EXISTS
                       (SELECT 1 FROM #{schema}.file_chunks c WHERE c.file_id = f.id)
                     THEN 0 ELSE 1 END,
@@ -118,16 +118,6 @@ module Burl
     # Embedded file `name`'s stored bytes and size. Raises for no such row.
     def self.sqlar_data(session : DB::Database | DB::Connection, name : String) : {Bytes, Int64}
       session.query_one("SELECT data, sz FROM sqlar WHERE name = ?", name, as: {Bytes, Int64})
-    end
-
-    # The stable ids of every note holding the `files` row with digest
-    # `digest`.
-    def self.file_holders(session : DB::Database | DB::Connection, digest : String) : Array(String)
-      session.query_all(<<-SQL, digest, as: String)
-        SELECT DISTINCT n.stable_id FROM note_files nf
-          JOIN files f ON f.id = nf.file_id JOIN notes n ON n.id = nf.note_id
-         WHERE f.content_hash = :digest
-        SQL
     end
 
     # Whether file `file_id` has any chunk here.
@@ -199,9 +189,32 @@ module Burl
         raw, stored, codec, file_id
     end
 
-    # Renames the `files` row with digest `digest`.
-    def self.rename_file_hint!(conn : DB::Connection, digest : String, name : String) : Nil
-      conn.exec "UPDATE files SET name_hint = :name WHERE content_hash = :digest", name, digest
+    # Renames the file with digest `digest` from `old` to `new` on every
+    # note showing it as `old` (Paul, 2026-11-18, plan 430 S1-2: "Rename
+    # it everywhere"), and the file's own name when that is `old` too. A
+    # note showing the bytes under another name keeps it (v44, #418-b).
+    def self.rename_everywhere!(conn : DB::Connection, digest : String, old : String, new : String) : Nil
+      conn.exec "UPDATE note_files SET filename = :new WHERE filename = :old AND file_id = " \
+                "(SELECT id FROM files WHERE content_hash = :digest)", new, old, digest
+      conn.exec "UPDATE files SET name_hint = :new WHERE content_hash = :digest AND name_hint = :old",
+        new, digest, old
+    end
+
+    # The stable ids of every note showing the file with digest `digest`
+    # under `name`: the notes a rename of that name reaches.
+    def self.file_holders(session : DB::Database | DB::Connection, digest : String, name : String) : Array(String)
+      session.query_all(<<-SQL, digest, name, as: String)
+        SELECT DISTINCT n.stable_id FROM note_files nf
+          JOIN files f ON f.id = nf.file_id JOIN notes n ON n.id = nf.note_id
+         WHERE f.content_hash = :digest AND nf.filename = :name
+        SQL
+    end
+
+    # The name note `note_id` shows file `file_id` under, or nil when it
+    # does not hold it.
+    def self.link_name(conn : DB::Database | DB::Connection, note_id : Int64, file_id : Int64) : String?
+      conn.query_one?("SELECT filename FROM note_files WHERE note_id = :n AND file_id = :f LIMIT 1",
+        note_id, file_id, as: String)
     end
 
     # Removes embedded file `name`.
@@ -209,10 +222,12 @@ module Burl
       conn.exec "DELETE FROM sqlar WHERE name = :name", name
     end
 
-    # Links file `file_id` to note `note_id` in `role`, unless it is.
-    def self.link_file!(conn : DB::Connection, note_id : Int64, file_id : Int64, role : String) : Nil
-      conn.exec "INSERT OR IGNORE INTO note_files (note_id, file_id, role) VALUES (:n, :f, :r)",
-        note_id, file_id, role
+    # Links file `file_id` to note `note_id` in `role` under `filename`,
+    # unless it is.
+    def self.link_file!(conn : DB::Connection, note_id : Int64, file_id : Int64, role : String,
+                        filename : String) : Nil
+      conn.exec "INSERT OR IGNORE INTO note_files (note_id, file_id, role, filename) VALUES (:n, :f, :r, :name)",
+        note_id, file_id, role, filename
     end
 
     # Unlinks file `file_id` from note `note_id` in `role`.
@@ -229,9 +244,11 @@ module Burl
       conn.exec "DELETE FROM note_files WHERE note_id = ? AND file_id = ?", note_id, file_id
     end
 
-    # Links file `file_id` to note `note_id` in the default role.
-    def self.attach_file!(conn : DB::Connection, note_id : Int64, file_id : Int64?) : Nil
-      conn.exec "INSERT INTO note_files (note_id, file_id) VALUES (:n, :f)", note_id, file_id
+    # Links file `file_id` to note `note_id` in the default role, under
+    # `filename`.
+    def self.attach_file!(conn : DB::Connection, note_id : Int64, file_id : Int64?, filename : String) : Nil
+      conn.exec "INSERT INTO note_files (note_id, file_id, filename) VALUES (:n, :f, :name)",
+        note_id, file_id, filename
     end
 
     # Whether note `note_id` links file `file_id`, in any role.
@@ -269,8 +286,7 @@ module Burl
     # writes theirs' bytes there.
     def self.drop_named!(conn : DB::Connection, note_id : Int64, filename : String) : Nil
       conn.exec "DELETE FROM sqlar WHERE note_id = :n AND filename = :f", note_id, filename
-      conn.exec "DELETE FROM note_files WHERE note_id = :n AND file_id IN " \
-                "(SELECT id FROM files WHERE name_hint = :f)", note_id, filename
+      conn.exec "DELETE FROM note_files WHERE note_id = :n AND filename = :f", note_id, filename
     end
 
     # How many `files` rows this file holds.

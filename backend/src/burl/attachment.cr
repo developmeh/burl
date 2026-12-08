@@ -84,12 +84,11 @@ module Burl
     getter note_id : Int64
     # What to show, and what `sqlite3 -A x` extracts a tier-1 blob to.
     #
-    # For `Chunked` this is `files.name_hint`, which is per *file*, not per
-    # attachment: content-hash dedup means two notes attaching identical
-    # bytes under different names share one `files` row and therefore one
-    # name. That is the schema as designed (`note_files` carries only
-    # `role`), not an oversight here -- a per-note tier-2 filename would be
-    # a schema change, and is out of scope for D5.
+    # For `Chunked` this is the note's own `note_files.filename` (v44,
+    # #418-b, plan 280): two notes attaching identical bytes under
+    # different names share one `files` row and keep two names. Before
+    # v44 it was the file's one `files.name_hint`, which is still the name
+    # a handle shows where there is no note.
     getter filename : String
     getter mime : String?
     # Original (uncompressed) size in bytes, or nil for a `Shortcut`.

@@ -716,10 +716,17 @@ CREATE INDEX file_chunks_map_idx ON file_chunks (file_id, seq, size_raw);
 -- one note without duplicating its chunks. `role` leaves room for future
 -- distinctions (e.g. 'embedded' vs a later 'preview') without a schema
 -- change; only 'embedded' is used today.
+--
+-- `filename` is the name this note shows the file under (v44, #418-b,
+-- plan 280): two notes holding the same bytes keep their own names. A
+-- note object's `LinkedEntry#name` reads it (ADR-0056). `files.name_hint`
+-- stays the file's own name -- the one it was first attached under --
+-- for what has no note: handles, rehydration, error messages.
 CREATE TABLE note_files (
     note_id    INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
     file_id    INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
     role       TEXT NOT NULL DEFAULT 'embedded',
+    filename   TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     PRIMARY KEY (note_id, file_id, role)
 ) STRICT;
@@ -2699,4 +2706,8 @@ CREATE TABLE write_log (
 -- **43 is the proposal pane** (plan 280, MR-PANE, note 1068):
 -- `imports.source_name`, `applied_notes` and `applied_blocks`, and
 -- `merge_conflicts.resolution = 'superseded'`.
-PRAGMA user_version = 43;
+--
+-- **44 is the per-note attachment filename** (plan 280, #418-b):
+-- `note_files.filename`, rebuilt NOT NULL and filled from `files.name_hint`,
+-- the name every note object already hashed, so nothing rehashes.
+PRAGMA user_version = 44;

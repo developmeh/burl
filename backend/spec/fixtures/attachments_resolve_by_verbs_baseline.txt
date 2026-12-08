@@ -8,6 +8,8 @@
 # Re-recorded for MR-TRUST (plan 280, note 1067, on 9ab7a960d), twice, identical: a drain records its copy
 # as a sender, so home.senders gains a row, which moves the ids' labels. With senders left out, every
 # example held to the record before it (backend-spec on the desk, 07d8a368f).
+# Re-recorded for format v44 (plan 280, #418-b, burl-history 2026-12-08): only
+# note_files lines moved, each table's row count unchanged; the rows now carry filename.
 answered	answer.listed	1 158d455169a60fd4
 answered	answer.queued	1 14060c60b1ddeb30
 answered	home.blocks	1 b6e42d297193099e
@@ -50,7 +52,7 @@ strip	answer.report	1 53cca4a80549b989
 strip	copy.blocks	1 c6f2f76a4f746ec4
 strip	copy.files	3 9b6030d4953f7b23
 strip	copy.merkle_roots	8 0ae1b46c9a935592
-strip	copy.note_files	3 3ea5e4db19c46afb
+strip	copy.note_files	3 abed240bcde3d3c3
 strip	copy.note_hashes	1 7ae7660f9788b4f2
 strip	copy.notebook_identity	1 f63239b95964e967
 strip	copy.notes	1 ae99856fc20b824f

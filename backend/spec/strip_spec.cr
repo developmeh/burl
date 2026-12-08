@@ -320,9 +320,10 @@ describe Burl::Strip do
     end
   end
 
-  # #418 (a), Paul 2026-09-08: across notes, identical bytes under two
-  # names come out under one (ADR-0038 §3), and the strip says so.
-  it "counts the name a strip changes: two notes, the same bytes, two names" do
+  # #418, Paul 2026-09-08: "(a) now, (b) when #60 lands". (a) counted the
+  # name a strip changed across notes; (b), v44's per-note filename, keeps
+  # it, so each note comes out under its own name and the count is 0.
+  it "keeps each note's name: two notes, the same bytes, two names" do
     with_source do |db, path, dir|
       notes = Burl::Notes.new(db.db)
       first = notes.create(nil, "First")
@@ -339,15 +340,16 @@ describe Burl::Strip do
       report.attachments.should eq(2)
       report.handles.should eq(1)
       report.collapsed.should eq(0)
-      report.renamed.should eq(1)
-      JSON.parse(report.to_json)["renamed"].as_i.should eq(1)
+      report.renamed.should eq(0)
+      JSON.parse(report.to_json)["renamed"].as_i.should eq(0)
+      count(destination, "files").should eq(1)
+      count(destination, "note_files").should eq(2)
 
       copy = Burl::Database.open(destination)
       begin
         store = Burl::Attachments.new(copy.db)
-        # The first `sqlar` row's name is the one both keep.
         store.list(first.id).map(&.filename).should eq(["alpha.txt"])
-        store.list(second.id).map(&.filename).should eq(["alpha.txt"])
+        store.list(second.id).map(&.filename).should eq(["beta.txt"])
       ensure
         copy.close
       end

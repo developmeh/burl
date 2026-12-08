@@ -267,7 +267,7 @@ module Burl
         Attachments.insert_sqlar(conn, note_id, name, bytes, mime)
       else
         file_id = Attachments.store_file(conn, name, bytes, mime)[0]
-        Attachments.attach_file!(conn, note_id, file_id)
+        Attachments.attach_file!(conn, note_id, file_id, name)
       end
       Merkle.new(conn).touch!(note_id)
     end

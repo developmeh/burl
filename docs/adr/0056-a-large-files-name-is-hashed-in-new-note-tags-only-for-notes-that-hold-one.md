@@ -310,6 +310,20 @@ Asked as N1 on plan 430, three answers:
 
 Not decided here.
 
+**Amended 2026-12-12 (#418-b, plan 280): decided as (ii)'s storage.**
+On 2026-12-08 Paul answered REVIEW 2402, which set (ii) against his
+November (iii): *"Ship #418-b as built: each note keeps its own name
+(recommended)"*. That answer is the later one, and it stands. Format v44
+adds `note_files.filename` (the column is `filename`, not the `name`
+written above), filled from `files.name_hint`, so every note object
+hashes as it did before. `LinkedEntry#name` now reads that column. In
+the case above, the drain brings S home as `y.pdf`, R keeps `x.pdf`,
+nothing is dropped and nothing asks; `drain_namehash_spec` pins it. It
+does not reopen S1-2: a rename still renames every note that shows the
+same bytes under the same name, and a note that attached them under
+another name keeps its own. (iii)'s question, built as NH-2, still
+settles one note whose name for the file differs between the two sides.
+
 ## Specs required before merge
 
 - **Migration:** a v33-era file with one large-file note and one plain note. Opened by this build, only the large-file note's hash changes. The plain note's object is byte-identical, and the plain note's revert still works.

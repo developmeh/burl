@@ -69,7 +69,7 @@ LARGE_ATTACHMENT_COUNT.times do |i|
     sql.exec "INSERT INTO file_chunks (file_id, seq, data) VALUES (:file_id, :seq, :data)", file_id, seq, large_chunk
   end
   note_id = note_ids[Random.rand(note_ids.size)]
-  sql.exec "INSERT INTO note_files (note_id, file_id) VALUES (:note_id, :file_id)", note_id, file_id
+  sql.exec "INSERT INTO note_files (note_id, file_id, filename) VALUES (:note_id, :file_id, :name)", note_id, file_id, "large-#{i}.bin"
 end
 
 file_size_mb = File.size(path) / 1_000_000.0

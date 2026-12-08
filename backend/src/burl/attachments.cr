@@ -395,20 +395,21 @@ module Burl
     # `#add_chunked`'s writes, on a connection already inside a window, so
     # `#replace` can put them in the same window as its delete.
     private def insert_chunked(cnn, note_id : Int64, filename : String, bytes : Bytes, mime : String?) : Attachment
-      file_id, stored_name, stored_mime, size_raw = Attachments.store_file(cnn, filename, bytes, mime)
+      file_id, _, stored_mime, size_raw = Attachments.store_file(cnn, filename, bytes, mime)
 
       # `RETURNING created_at` only: SQLite forbids subqueries in a
-      # RETURNING clause, so the filename/size half of the row -- which
-      # lives in `files`, not here -- is carried in Crystal from the
-      # values just written (or just read back, on the dedup path)
-      # rather than re-SELECTed.
-      created_at = cnn.scalar(<<-SQL, note_id, file_id).as(String)
-        INSERT INTO note_files (note_id, file_id) VALUES (:note_id, :file_id)
+      # RETURNING clause, so the mime/size half of the row -- which lives
+      # in `files`, not here -- is carried in Crystal from the values just
+      # written (or just read back, on the dedup path) rather than
+      # re-SELECTed. The name is this note's own (v44, #418-b), even when
+      # the bytes were already here under another.
+      created_at = cnn.scalar(<<-SQL, note_id, file_id, filename).as(String)
+        INSERT INTO note_files (note_id, file_id, filename) VALUES (:note_id, :file_id, :filename)
         RETURNING created_at
         SQL
 
       Attachment.new(
-        kind: Attachment::Kind::Chunked, note_id: note_id, filename: stored_name,
+        kind: Attachment::Kind::Chunked, note_id: note_id, filename: filename,
         mime: stored_mime, size: size_raw, created_at: created_at, file_id: file_id)
     end
 
@@ -533,7 +534,7 @@ module Burl
              'present' AS presence, rowid AS row_id, NULL AS origin
       FROM sqlar WHERE note_id = :note_id
       UNION ALL
-      SELECT 'chunked', nf.note_id, f.name_hint, f.mime, f.size_raw,
+      SELECT 'chunked', nf.note_id, nf.filename, f.mime, f.size_raw,
              nf.created_at, f.id, NULL, NULL,
              CASE WHEN f.size_raw > 0
                    AND NOT EXISTS (SELECT 1 FROM file_chunks c WHERE c.file_id = f.id)
@@ -570,7 +571,7 @@ module Burl
              'present' AS presence, rowid AS row_id, NULL AS origin
       FROM sqlar WHERE created_at >= :at
       UNION ALL
-      SELECT 'chunked', nf.note_id, f.name_hint, f.mime, f.size_raw,
+      SELECT 'chunked', nf.note_id, nf.filename, f.mime, f.size_raw,
              nf.created_at, f.id, NULL, NULL, 'present', NULL, NULL
       FROM note_files nf JOIN files f ON f.id = nf.file_id
       WHERE nf.created_at >= :at

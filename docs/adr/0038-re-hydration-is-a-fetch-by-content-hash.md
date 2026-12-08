@@ -159,6 +159,15 @@ And the guess would lose things the promotion did not:
   two paths where absence has one — 0037 §2's property, undone by the
   thing it was written to enable.
 
+**Amended 2026-12-12 (#418-b, plan 280): the second bullet no longer
+holds.** Since format v44 each note's name lives in its own
+`note_files.filename` (Paul, REVIEW 2402, 2026-12-08: *"each note keeps
+its own name"*). The strip keeps those rows, and re-hydration does not
+touch them (§2), so after a strip and a re-hydration each note still
+shows the file under its own name. The decision stands on the other two
+bullets: putting the bytes back in `sqlar` would still undo the dedup,
+and would still give absence two shapes.
+
 What this costs, stated rather than buried: **a re-hydrated `.burl` is
 not the file the strip was taken from**, and `sqlite3 file.burl -A l`
 lists nothing for a re-hydrated attachment. ADR-0011's recovery ladder

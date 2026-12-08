@@ -209,7 +209,7 @@ describe Burl::Serve::Rehydrate do
             "SELECT id FROM files WHERE name_hint = 'notes.txt'").as(Int64)
           note_id = copy.db.scalar("SELECT id FROM notes LIMIT 1").as(Int64)
           copy.db.exec(
-            "INSERT INTO note_files (note_id, file_id, role) VALUES (?, ?, 'preview')",
+            "INSERT INTO note_files (note_id, file_id, role, filename) VALUES (?, ?, 'preview', 'notes.txt')",
             note_id, file_id)
 
           Burl::Serve::Rehydrate.plan(copy).count { |h| h.name_hint == "notes.txt" }.should eq(1)
@@ -379,7 +379,7 @@ describe Burl::Serve::Rehydrate do
             "SELECT id FROM files WHERE name_hint = 'notes.txt'").as(Int64)
           note_id = copy.db.scalar("SELECT id FROM notes LIMIT 1").as(Int64)
           copy.db.exec(
-            "INSERT INTO note_files (note_id, file_id, role) VALUES (?, ?, 'preview')",
+            "INSERT INTO note_files (note_id, file_id, role, filename) VALUES (?, ?, 'preview', 'notes.txt')",
             note_id, file_id)
           roles_before = [] of String
           copy.db.query("SELECT role FROM note_files ORDER BY file_id, role") do |rs|

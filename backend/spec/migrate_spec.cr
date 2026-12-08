@@ -1788,13 +1788,13 @@ describe Burl::Migrate do
                   rs.read(String?), rs.read(Int64), rs.read(Int64), rs.read(String))
               end
             end
-            migrated.db.query("SELECT note_id, file_id, role FROM note_files") do |rs|
+            migrated.db.query("SELECT note_id, file_id, role, filename FROM note_files") do |rs|
               rs.each do
-                source_note_id, file_id, role = rs.read(Int64), rs.read(Int64), rs.read(String)
+                source_note_id, file_id, role, filename = rs.read(Int64), rs.read(Int64), rs.read(String), rs.read(String)
                 source_sid = notes.find(source_note_id).not_nil!.stable_id
                 target = planted.all.find { |n| n.stable_id == source_sid }.not_nil!
-                fresh.db.exec "INSERT INTO note_files (note_id, file_id, role) VALUES (?, ?, ?)",
-                  target.id, file_id, role
+                fresh.db.exec "INSERT INTO note_files (note_id, file_id, role, filename) VALUES (?, ?, ?, ?)",
+                  target.id, file_id, role, filename
               end
             end
             # Tier 3, and the fixture happens to carry one of each kind

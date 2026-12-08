@@ -377,6 +377,16 @@ content hash cannot recover it. It is counted, never silent:
 #418 (a)). The per-note filename that keeps it is #418-b (plan 280), a
 format step he scheduled for when #60 landed.
 
+**Amended 2026-12-12 (#418-b, plan 280): across notes the name is now
+kept.** Paul answered REVIEW 2402 on 2026-12-08: *"Ship #418-b as built:
+each note keeps its own name"*. Format v44 adds `note_files.filename`,
+and the strip writes each note's own name into its row, so two notes
+that attached identical bytes under different names come out with both
+names. `Strip::Report#renamed` stays as a guard: it counts a note that
+reads back another name than the one it attached, and that count is now
+0. The loss within one note, below, is unchanged, because the primary
+key is still `(note_id, file_id, role)`.
+
 **Within one note it is a real loss.** `note_files`' primary key is
 `(note_id, file_id, role)`, so a note carrying byte-identical content
 twice under two filenames ends up with one attachment. burl already has

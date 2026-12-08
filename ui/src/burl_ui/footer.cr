@@ -717,9 +717,10 @@ module Burl
         # meet is a field that teaches nothing and costs the tail of
         # every other message.
         fields << "#{collapsed} collapsed" if collapsed > 0
-        # #418, ADR-0038 §3: across notes, identical bytes under two names
-        # come out under one, since `note_files` has no filename. Counted
-        # the same way, beside it, and shown only when it happened.
+        # #418: a note that came out under another note's name for the
+        # same bytes. Counted the same way, beside it, and shown only when
+        # it happened. Since format v44 (#418-b) each note keeps its own
+        # name in `note_files`, so this is 0 unless that breaks again.
         fields << "#{renamed} renamed" if renamed > 0
         fields.join(SEPARATOR)
       end

@@ -12,13 +12,14 @@ module Burl
     #
     # Each tier keeps the filename in its own row: `sqlar` in `filename`
     # and in its `name` key (`Attachment#sqlar_name`), a link in
-    # `shortcuts.filename`, and a large file in `files.name_hint`. That
-    # last row is shared by every note attaching the same bytes, so a
-    # large file is renamed for every note that attaches it (Paul,
-    # 2026-11-18, S1-2: "Rename it everywhere"), and each of them is
-    # checked as this note is: not archived, and not already holding
-    # another attachment of that name. A note's attachments are named
-    # apart, and a drain matches them by name.
+    # `shortcuts.filename`, and a large file in its `note_files` row (v44,
+    # #418-b; `files.name_hint` before). A large file is renamed for every
+    # note showing the same bytes under the same name (Paul, 2026-11-18,
+    # S1-2: "Rename it everywhere"), with the file's own name when it is
+    # that name too; a note that attached them under another name keeps
+    # it. Each note renamed is checked as this note is: not archived, and
+    # not already holding another attachment of that name. A note's
+    # attachments are named apart, and a drain matches them by name.
     def rename(attachment : Attachment, name : String) : Nil
       check_rename!(attachment, name)
       sharing = sharers(attachment)
@@ -29,7 +30,10 @@ module Burl
           conn.exec "UPDATE sqlar SET name = :new_name, filename = :filename WHERE name = :name",
             "notes/#{attachment.note_id}/#{name}", name, attachment.sqlar_name
         in Attachment::Kind::Chunked
-          conn.exec "UPDATE files SET name_hint = :name WHERE id = :id", name, attachment.file_id
+          conn.exec "UPDATE note_files SET filename = :name WHERE file_id = :id AND filename = :old",
+            name, attachment.file_id, attachment.filename
+          conn.exec "UPDATE files SET name_hint = :name WHERE id = :id AND name_hint = :old",
+            name, attachment.file_id, attachment.filename
         in Attachment::Kind::Shortcut
           conn.exec "UPDATE shortcuts SET filename = :name WHERE id = :id", name, attachment.shortcut_id
         end
@@ -97,8 +101,8 @@ module Burl
             SQL
         in Attachment::Kind::Chunked
           conn.exec <<-SQL, to, attachment.file_id, attachment.note_id
-            INSERT INTO note_files (note_id, file_id, role)
-            SELECT ?, file_id, role FROM note_files WHERE file_id = ? AND note_id = ?
+            INSERT INTO note_files (note_id, file_id, role, filename)
+            SELECT ?, file_id, role, filename FROM note_files WHERE file_id = ? AND note_id = ?
             SQL
         in Attachment::Kind::Shortcut
           conn.exec <<-SQL, to, attachment.shortcut_id
@@ -157,13 +161,15 @@ module Burl
     end
 
     # The other notes that hold `attachment` under its name: for a large
-    # file, every note attaching the same bytes, which share its one
-    # stored filename; none for the other two tiers, whose rows are each
-    # one note's.
+    # file, every note showing the same bytes under the same name, which a
+    # rename renames together (S1-2; per note since v44, #418-b, so a note
+    # that attached them under another name is not one); none for the
+    # other two tiers, whose rows are each one note's.
     def sharers(attachment : Attachment) : Array(Int64)
       return [] of Int64 unless attachment.kind.chunked?
-      @db.query_all("SELECT DISTINCT note_id FROM note_files WHERE file_id = :id AND note_id != :note ORDER BY note_id",
-        attachment.file_id, attachment.note_id, as: Int64)
+      @db.query_all("SELECT DISTINCT note_id FROM note_files WHERE file_id = :id AND filename = :name " \
+                    "AND note_id != :note ORDER BY note_id",
+        attachment.file_id, attachment.filename, attachment.note_id, as: Int64)
     end
   end
 end

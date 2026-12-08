@@ -193,14 +193,16 @@ module Burl
 
     # The digest one side's note object gives `filename`, for a conflict
     # row read back after the drain: a named entry, or else a chunked one
-    # whose `files` row here carries that name.
+    # under that name. A chunked entry carries its note's own name
+    # (ADR-0056, and per note since v44); one written before names were
+    # hashed has none, and borrows its `files` row's name here.
     def self.object_digest(conn, note : Merkle::NoteObject, filename : String) : String?
       if entry = note.attached.files.find { |e| e.filename == filename }
         return entry.content_hash
       end
       note.attached.linked.each do |e|
-        hint = Attachments.name_hint_for(conn, e.content_hash)
-        return e.content_hash if hint == filename
+        name = e.name || Attachments.name_hint_for(conn, e.content_hash)
+        return e.content_hash if name == filename
       end
       nil
     end
@@ -433,14 +435,15 @@ module Burl
       end
 
       # A large file whose name differs between the two sides (ADR-0056).
-      # Its name is one `files.name_hint` every holding note shares, so a
-      # rename cannot be matched by filename within one note: the delete and
-      # the add would reuse the shared row and keep home's name. Paired here
+      # A rename cannot be matched by filename within one note: the delete
+      # and the add name one `note_files` key, `(note_id, file_id, role)`,
+      # so the add is ignored and the delete unlinks the file. Paired here
       # by digest instead, before the filename match:
       #
       # - the base names it as mine does, so theirs renamed it: the name is
-      #   set on the shared row, which renames it for every note holding it,
-      #   and theirs' row is read under the new name;
+      #   set on every note showing the bytes under mine's name (Paul's
+      #   S1-2, "Rename it everywhere"; each note's own row since v44,
+      #   #418-b), and theirs' row is read under the new name;
       # - the base names it as theirs does, so mine renamed it: mine stands;
       # - otherwise, neither or both renamed it, or the base has no name (a
       #   base from before ADR-0056, or the same bytes attached under two
@@ -459,8 +462,8 @@ module Burl
           t = theirs.find { |r| r.kind.chunked? && r.digest == digest } || next
           next if t.filename == m.filename || renamed.has_key?(digest) || queued.includes?(digest)
           base_name = base_obj.try(&.attached.linked.find { |e| e.content_hash == digest }).try(&.name)
-          if base_name == m.filename && rename_reaches_every_holder?(digest, t.filename)
-            Attachments.rename_file_hint!(@conn, digest, t.filename)
+          if base_name == m.filename && rename_reaches_every_holder?(digest, m.filename, t.filename)
+            Attachments.rename_everywhere!(@conn, digest, m.filename, t.filename)
             @attachment_count += 1
             renamed[digest] = t.filename
           elsif base_name == t.filename
@@ -484,16 +487,16 @@ module Burl
         {settle.call(mine), settle.call(theirs)}
       end
 
-      # Whether theirs' rename of a large file to `new` can be
-      # applied to the one shared name (burl-support's NH1, NH2). Every
-      # home note holding the file must be one theirs also holds under
+      # Whether theirs' rename of a large file from `old` to `new` can be
+      # applied everywhere (burl-support's NH1, NH2). Every home note
+      # showing the file as `old` must be one theirs also holds under
       # `new`: theirs' rename rewrote the links in those notes, and those
       # bodies drain, while a home-only holder's links would be left naming
       # the old name. And no holder may already have another attachment named
       # `new`, in any tier, since a note's attachments are named apart.
       # Otherwise the pair is queued and mine's name stands.
-      private def rename_reaches_every_holder?(digest : String, new : String) : Bool
-        holders = Attachments.file_holders(@conn, digest)
+      private def rename_reaches_every_holder?(digest : String, old : String, new : String) : Bool
+        holders = Attachments.file_holders(@conn, digest, old)
         holders.all? do |holder|
           theirs = @source.attachments[holder]? || [] of AttachmentRow
           next false unless theirs.any? { |r| r.kind.chunked? && r.digest == digest && r.filename == new }
@@ -610,7 +613,7 @@ module Burl
           @attachment_bytes += t.size
         in .chunked?
           file_id = import_file(t)
-          Attachments.link_file!(@conn, note_id, file_id, t.role)
+          Attachments.link_file!(@conn, note_id, file_id, t.role, t.filename)
         in .shortcut?
           # Ruling 3: the path, and the machine it points into. No bytes.
           byte_source.copy_shortcut(@conn, note_id, @attachment_origin, t)

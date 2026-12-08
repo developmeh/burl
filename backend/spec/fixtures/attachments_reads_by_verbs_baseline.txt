@@ -3,6 +3,8 @@
 # Re-recorded for format v42 (plan 2320 WLOG-1, on 973f40254), twice, identical: every note_log
 # row gained a via cell, which moves the ids' labels. With via left out, every example held
 # to the record before it (120 examples, 0 failures).
+# Re-recorded for format v44 (plan 280, #418-b, burl-history 2026-12-08): only
+# note_files lines moved, each table's row count unchanged; the rows now carry filename.
 switch	answer.fork-digest-after	1 00b77bc8e9936d44
 switch	answer.fork-digest-before	1 58b8bcdb5a1a91f0
 switch	answer.listed	1 aa8dc2e9e6a2a070
@@ -30,7 +32,7 @@ send	home.blocks	1 0dc965a74056f275
 send	home.file_chunks	1 05d23865368f0456
 send	home.files	1 badee32723f73166
 send	home.merkle_roots	5 13588e84470ec869
-send	home.note_files	1 e6026b36a188af32
+send	home.note_files	1 b06cf4592e896b2d
 send	home.note_hashes	1 f47758c23e16cb19
 send	home.note_log	1 fb2c4852201873c0
 send	home.notebook_identity	1 dd11f44fda3467f4
@@ -50,7 +52,7 @@ pictures	home.blocks	1 0dc965a74056f275
 pictures	home.file_chunks	1 05d23865368f0456
 pictures	home.files	1 badee32723f73166
 pictures	home.merkle_roots	5 13588e84470ec869
-pictures	home.note_files	1 e6026b36a188af32
+pictures	home.note_files	1 b06cf4592e896b2d
 pictures	home.note_hashes	1 f47758c23e16cb19
 pictures	home.note_log	1 fb2c4852201873c0
 pictures	home.notebook_identity	1 dd11f44fda3467f4
