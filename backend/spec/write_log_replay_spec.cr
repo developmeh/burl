@@ -110,28 +110,8 @@ describe "replaying the write log (WLOG-4)" do
     end
   end
 
-  it "leaves an entry whose base is unknown, and the note as it is (WLOG-5 asks about it)" do
-    wlr_file do |path, note, _blocks|
-      wlr_keep(path, note.stable_id, Burl::WriteLog::UNKNOWN_BASE, [{nil.as(String?), "replaced"}])
-      wlr_open(path) do |db, notes|
-        Burl::WriteLog.replay!(db.db).should eq(0)
-        notes.find(note.id).not_nil!.body.should eq("one\ntwo")
-        wlr_entries(path).should eq(1)
-      end
-    end
-  end
-
-  it "leaves an entry whose base the note has moved past, and the newer text" do
-    wlr_file do |path, note, blocks|
-      wlr_keep(path, note.stable_id, wlr_base(blocks), [{blocks[0].stable_id.as(String?), "ONE"}, {blocks[1].stable_id.as(String?), "two"}])
-      wlr_open(path) do |db, notes|
-        notes.set_body(note.id, "one\ntwo\nthree")
-        Burl::WriteLog.replay!(db.db).should eq(0)
-        notes.find(note.id).not_nil!.body.should eq("one\ntwo\nthree")
-        wlr_entries(path).should eq(1)
-      end
-    end
-  end
+  # An unknown or stale base no longer waits: WLOG-5 replays it as a question,
+  # held by write_log_replay_asks_spec.cr.
 
   it "leaves an entry for a note in Deleted" do
     wlr_file do |path, note, blocks|

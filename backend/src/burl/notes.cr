@@ -1322,29 +1322,46 @@ module Burl
 
     # Replays write-log entry `entry`, a `save`, in ONE window: its change
     # goes into the note and the entry is deleted, or neither (ADR-0070
-    # section 4, plan 2320 WLOG-4). Answers whether it was applied.
+    # section 4, plan 2320 WLOG-4 and WLOG-5). Answers whether it was
+    # applied.
     #
-    # **The gate until WLOG-5** (coordinator, 2026-12-07): it applies only
-    # when the entry's base is known and is exactly the note's current
-    # lines, read under the window's lock. Then the merge is the write
-    # its writer meant, with nothing to ask. Otherwise it leaves the entry
-    # as it is: a base of `"unknown"`, a base the note has moved past, a
-    # note gone, in Deleted, or one its guard refuses (an archived note).
-    # A second burl that applied it first leaves no row, and this one
-    # skips it.
+    # **A clash asks; nothing is applied clean that could overwrite text**
+    # (WLOG-5, coordinator, 2026-12-07):
+    #
+    # - a known base goes through `#merge_body_lines` against that base,
+    #   as `Side::Theirs`. A line only the entry changed lands. A line both
+    #   the entry and the note changed keeps the note's text, and the
+    #   entry's is queued as "sent";
+    # - a base of `"unknown"` is never applied clean. It takes Paul's force
+    #   ruling of 2026-11-22: a line with text keeps it and the entry's
+    #   version is queued as "sent", an empty line takes it, and a line
+    #   with no id is added. A change whose lines carry no ids (a
+    #   `set_body`) is aligned by `#force_body` first, so it duplicates
+    #   nothing. A deletion it carries is not applied: the line stays
+    #   (plan 2320's backlog).
+    #
+    # Inside `NoteLog.replaying`, so the history row has via 'log' and the
+    # entry's by and at, and a queued line's `created_at` is the entry's
+    # `at`. A note in Deleted, purged, or refused by its guard (archived)
+    # leaves the entry as it is for WLOG-7. A second burl that applied it
+    # first leaves no row, and this one skips it.
     def replay_kept!(entry : WriteLog::Entry) : Bool
       return false unless entry.kind == "save"
-      base = entry.known_base || return false
+      base = entry.known_base
       change = entry.lines
       applied = false
       in_write_window do |conn|
         next unless conn.query_one?("SELECT 1 FROM write_log WHERE seq = ?", entry.seq, as: Int64)
         id = conn.query_one?("SELECT id FROM notes WHERE stable_id = ?", entry.note, as: Int64) || next
         next if Deleted.deleted?(self, id)
-        current = @blocks.of(id)
-        next unless current.map { |block| {block.stable_id, block.text} } == base
         NoteLog.replaying(entry.by, entry.at) do
-          merge_body_lines(id, change, current, Blocks::Side::Theirs)
+          if base
+            merge_body_lines(id, change, replay_base(id, base), Blocks::Side::Theirs)
+          elsif change.map(&.[0]).all?(Nil)
+            force_body(id, Blocks.join(change.map(&.[1])))
+          else
+            force_body_lines(id, change)
+          end
         end
         conn.exec "DELETE FROM write_log WHERE seq = ?", entry.seq
         applied = true
@@ -1354,6 +1371,16 @@ module Burl
       # A guarded note, or a change that is not the format's JSON: left in
       # the log, never a crash at open.
       false
+    end
+
+    # An entry's base pairs as the blocks `#merge_body_lines` takes. A line
+    # still in the note borrows its ordinal, so the merge can match a
+    # re-minted successor to it; a line gone since has none to borrow.
+    private def replay_base(id : Int64, pairs : Array({String, String})) : Array(Blocks::Block)
+      ordinals = @blocks.of(id).to_h { |block| {block.stable_id, block.ordinal} }
+      pairs.map do |(stable_id, text)|
+        Blocks::Block.new(0_i64, id, ordinals[stable_id]? || "", text, nil, stable_id)
+      end
     end
 
     # The `{rich_spans, body}` a span re-map needs, or nil when this note
