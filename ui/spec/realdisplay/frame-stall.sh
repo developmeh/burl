@@ -31,6 +31,21 @@
 #                         to a built burl-backend, which the panel runs
 #                         the build in (`none`: the panel builds in its own
 #                         process, which is what `stall` expects).
+#            send      -- NOTEBOOK sent whole to a `burl-backend serve
+#                         --receive=true` host on a copy of itself, from the
+#                         Serve panel (plan 411, SENDSNAPSHOT; Paul,
+#                         2026-11-29: "The frame-gap figure is checked again
+#                         on the laptop's real display"). The script types
+#                         the host's address and code, pins the whole-file
+#                         path (`send-pin-related:plain-whole`, so Send
+#                         takes a snapshot, which a diff send does not) and
+#                         presses Send now. BURL_BACKEND is the one the
+#                         panel takes the snapshot with (`none`: in its own
+#                         process, which is what `stall` expects);
+#                         FRAME_STALL_HOST_BACKEND runs the host. In its own
+#                         network namespace, as `fork`. The run fails unless
+#                         the host logged its /receive, so a send that
+#                         missed cannot read as "no stall".
 #            idle      -- the same launch as `save` with no script: the
 #                         absence control for both of the above.
 #            export    -- NOTEBOOK opened with no script; 3 s in, three held
@@ -69,8 +84,8 @@
 # where the log can see it.
 set -uo pipefail
 
-control=${1:?usage: frame-stall.sh resolver|save|export|fork|idle stall|none [NOTEBOOK]}
-expect=${2:?usage: frame-stall.sh resolver|save|export|fork|idle stall|none [NOTEBOOK]}
+control=${1:?usage: frame-stall.sh resolver|save|export|fork|send|idle stall|none [NOTEBOOK]}
+expect=${2:?usage: frame-stall.sh resolver|save|export|fork|send|idle stall|none [NOTEBOOK]}
 notebook=${3:-}
 seconds=${FRAME_STALL_SECONDS:-25}
 # Which export the `export` control makes: sql (the default), markdown,
@@ -84,7 +99,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 # The fork control serves on 127.0.0.1:7373, which a burl already serving
 # owns, so it runs in a network namespace of its own: this script again, the
 # first time, under `unshare -rn`.
-if [ "$control" = fork ] && [ -z "${FRAME_STALL_NETNS:-}" ]; then
+if { [ "$control" = fork ] || [ "$control" = send ]; } && [ -z "${FRAME_STALL_NETNS:-}" ]; then
   exec unshare -rn env FRAME_STALL_NETNS=1 bash "$0" "$@"
 fi
 
@@ -96,8 +111,9 @@ command -v Xvfb >/dev/null && command -v xdpyinfo >/dev/null && command -v xdoto
   || die "Xvfb, xdpyinfo and xdotool must be on PATH"
 
 work="$(mktemp -d)"
-app_pid="" xvfb_pid="" collector_pid=""
+app_pid="" xvfb_pid="" collector_pid="" host_pid=""
 cleanup() {
+  [ -n "$host_pid" ] && kill "$host_pid" 2>/dev/null
   [ -n "$app_pid" ] && kill "$app_pid" 2>/dev/null
   [ -n "$collector_pid" ] && kill "$collector_pid" 2>/dev/null
   [ -n "$xvfb_pid" ] && kill "$xvfb_pid" 2>/dev/null
@@ -158,8 +174,29 @@ case "$control" in
     # action) and read at once: it lasts 30 s.
     env_extra+=("BURL_UI_SCRIPT=file-menu,serve,serve-start,frame:5,serve-copy-code")
     ;;
+  send)
+    command -v ip >/dev/null || die "the send control needs ip on PATH"
+    [ -n "${BURL_BACKEND:-}" ] || die "set BURL_BACKEND to a built burl-backend, or to none for the snapshot in the panel's own process"
+    [ -n "${FRAME_STALL_HOST_BACKEND:-}" ] && [ -x "$FRAME_STALL_HOST_BACKEND" ] || die "set FRAME_STALL_HOST_BACKEND to a built burl-backend for the host"
+    [ -n "$notebook" ] || die "the send control needs a NOTEBOOK to send"
+    ip link set lo up || die "could not bring lo up in the namespace"
+    cp "$notebook" "$work/host.burl"
+    "$FRAME_STALL_HOST_BACKEND" serve "$work/host.burl" --print-code --receive=true >"$work/host.log" 2>&1 &
+    host_pid=$!
+    for _ in $(seq 1 300); do grep -q '^code ' "$work/host.log" 2>/dev/null && break; sleep 0.1; done
+    # A code lasts 30 s from when the host prints it, and the first one may
+    # already be nearly spent. Wait for a fresh one and launch at once with
+    # it, so it is still good when Send now uses it (serve-discovery-send.sh's
+    # `fresh_code`).
+    seen="$(command grep -c '^code ' "$work/host.log")"
+    for _ in $(seq 1 350); do [ "$(command grep -c '^code ' "$work/host.log")" -gt "$seen" ] && break; sleep 0.1; done
+    [ "$(command grep -c '^code ' "$work/host.log")" -gt "$seen" ] || die "the host printed no fresh code in 35 s"
+    host_code="$(sed -n 's/^code \([0-9]*\).*/\1/p' "$work/host.log" | tail -n 1)"
+    case "$host_code" in [0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) die "the host printed no code: $(tail -3 "$work/host.log")" ;; esac
+    env_extra+=("BURL_UI_SCRIPT=file-menu,serve,type:http://127.0.0.1:7373,pull-focus-next,type:$host_code,send-pin-related:plain-whole,frame:30,send-now")
+    ;;
   idle | export) ;;
-  *) die "CONTROL must be resolver, save, export, fork or idle" ;;
+  *) die "CONTROL must be resolver, save, export, fork, send or idle" ;;
 esac
 
 env DISPLAY="$disp" BURL_UI_WINDOW=1280x800 BURL_UI_IDLE_FPS=60 \
@@ -284,6 +321,21 @@ elif [ "$control" = fork ]; then
   [ "$http" = 200 ] && [ -s "$work/fork.burl" ] \
     || die "the fork request answered '$http' -- $(head -c 200 "$work/fork.burl" 2>/dev/null); refusing a verdict"
   sleep 3
+elif [ "$control" = send ]; then
+  # The script presses Send now 30 frames after the window, and the
+  # snapshot, the upload and the host's drain all run in this window.
+  sleep "$seconds"
+  # FRAME_STALL_SHOTS=1: the window at the end, kept with FRAME_STALL_KEEP,
+  # for reading what the panel said when no send arrived.
+  if [ -n "${FRAME_STALL_SHOTS:-}" ]; then
+    DISPLAY="$disp" import -window "$win" "$work/after-send.png" 2>/dev/null
+  fi
+  echo "host_receive_lines: $(command grep -c '^burl-serve: [0-9]* /receive' "$work/host.log")"
+  command grep -m3 '^burl-serve: [0-9]* /receive' "$work/host.log" | sed 's/^/host: /'
+  # The presence probe: a send that never reached the host is a quiet
+  # window, which reads as exactly the result a fix wants.
+  command grep -q '^burl-serve: 200 /receive' "$work/host.log" \
+    || die "the host logged no 200 for /receive -- $(tail -3 "$work/host.log"); refusing a verdict"
 else
   sleep "$seconds"
 fi

@@ -333,5 +333,22 @@
           exit $rc
         '';
       };
+
+      # SENDSNAPSHOT's measurement (plan 411; Paul, 2026-11-29): the frame's
+      # longest gap while Send snapshots the synthetic notebook (about
+      # 330 MB), in-process and as a child process, alternating. A measure,
+      # judging nothing; `stamp` makes a fresh run (a routed --rebuild
+      # prints no log). perf/sendsnap.cr says how.
+      legacyPackages = lib.optionalAttrs isLinux rec {
+        sendsnapMeasure = sendsnapMeasureWith { };
+        sendsnapMeasureWith = { stamp ? "2", runs ? "3", notes ? "9000" }: pkgs.runCommand "sendsnap-measure-${stamp}"
+          { nativeBuildInputs = [ pkgs.crystal pkgs.sqlite config.packages.burl-perf-synth config.packages.burl-backend ]; } ''
+          export HOME=$TMPDIR/home
+          mkdir -p $HOME $out
+          crystal build ${./sendsnap.cr} -o $TMPDIR/sendsnap --link-flags "-L${pkgs.sqlite.out}/lib -lsqlite3"
+          burl-perf-synth $TMPDIR/synth.burl ${notes} > $TMPDIR/synth.json
+          LD_LIBRARY_PATH=${pkgs.sqlite.out}/lib $TMPDIR/sendsnap $TMPDIR/synth.burl $TMPDIR/out ${runs} | tee $out/log
+        '';
+      };
     };
 }
