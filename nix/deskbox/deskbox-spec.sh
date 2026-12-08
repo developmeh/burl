@@ -58,11 +58,28 @@ printf '#!/usr/bin/env bash\necho "daemon $*" >>"%s"\necho daemon-ran\n' "$work/
 printf '#!/usr/bin/env bash\necho suspend >>"%s"\nexit ${SUSPEND_RC:-0}\n' "$work/calls" >"$work/suspend"
 printf '#!/usr/bin/env bash\necho poweroff >>"%s"\nexit ${POWEROFF_RC:-0}\n' "$work/calls" >"$work/poweroff"
 printf '#!/usr/bin/env bash\ncat "%s" 2>/dev/null\n' "$work/inhibitors" >"$work/inhibit-list"
-chmod +x "$work/loginctl" "$work/inhibit" "$work/daemon" "$work/suspend" "$work/poweroff" "$work/inhibit-list"
+# A fake system nix for limits (SSHNG-LIMITS): records its arguments and
+# the config-bearing environment it got, and answers `config show` from
+# the files nix-max-jobs and nix-cores beside it (8 and 0 when absent): it
+# runs under the empty environment limits gives it, so no variable
+# reaches it. A file nix-fail makes every read fail.
+cat >"$work/nix" <<'EOF'
+#!/usr/bin/env bash
+# It runs under an empty environment, so builtins only.
+w=${0%/*}
+echo "nix $* (NIX_CONFIG=${NIX_CONFIG-unset} NIX_USER_CONF_FILES=${NIX_USER_CONF_FILES-unset} HOME=${HOME-unset})" >>"$w/calls"
+if [ -e "$w/nix-fail" ]; then echo "error: could not find setting '${*: -1}'" >&2; exit 1; fi
+case "${*: -1}" in
+  max-jobs) if [ -e "$w/nix-max-jobs" ]; then echo "$(<"$w/nix-max-jobs")"; else echo 8; fi ;;
+  cores) if [ -e "$w/nix-cores" ]; then echo "$(<"$w/nix-cores")"; else echo 0; fi ;;
+  *) exit 1 ;;
+esac
+EOF
+chmod +x "$work/loginctl" "$work/inhibit" "$work/daemon" "$work/suspend" "$work/poweroff" "$work/inhibit-list" "$work/nix"
 # The nix sandbox has no /usr/bin/env: each stub runs the bash running this.
 stub_bash=$(command -v bash)
 fix_shebang() { sed -i "1s|^#!/usr/bin/env bash\$|#!$stub_bash|" "$@"; }
-fix_shebang "$work/loginctl" "$work/inhibit" "$work/daemon" "$work/suspend" "$work/poweroff" "$work/inhibit-list"
+fix_shebang "$work/loginctl" "$work/inhibit" "$work/daemon" "$work/suspend" "$work/poweroff" "$work/inhibit-list" "$work/nix"
 
 # The sessions measured on the desktop, 2026-11-16.
 greeter="25 greeter no active"
@@ -73,7 +90,7 @@ paul_tty="7 user no active"
 paul_closing="3 user no closing"
 
 fresh() {
-  rm -rf "$work/calls" "$work/state" "$work/builds" "$work/inhibitors" "$work/out" "$work/lease"
+  rm -rf "$work/calls" "$work/state" "$work/builds" "$work/inhibitors" "$work/out" "$work/lease" "$work/nix-max-jobs" "$work/nix-cores" "$work/nix-fail"
   mkdir -p "$work/builds"
   printf '%s\n' "$@" >"$work/sessions"
 }
@@ -82,6 +99,7 @@ run() { # mode-arg-or-empty: runs deskbox.sh with every input stubbed
     INHIBIT_LIST="$work/inhibit-list" SUSPEND="$work/suspend" POWEROFF="$work/poweroff" \
     BUILDS_DIR="$work/builds" IDLE_STATE="$work/state" IDLE_MINUTES=30 \
     LEASE_FILE="${LEASE_FILE:-$work/lease}" \
+    NIX="$work/nix" \
     bash "$deskbox_sh" "$@" >"$work/stdout" 2>"$work/stderr"
   local rc=$?
   # The cases read both streams as one ($work/out). They stay apart in
@@ -252,6 +270,56 @@ else
 fi
 fresh "$greeter"; DESK_NOW=$t0 SSH_ORIGINAL_COMMAND="hold; id" run; rc=$?
 if [ $rc -eq 2 ] && [ ! -e "$work/lease" ]; then ok "forced command: a command after hold is refused"; else bad "forced command: hold; id" "rc=$rc"; fi
+
+# --- limits: the daemon's own max-jobs and cores (plan 281, SSHNG-LIMITS) --
+# An ssh-ng store forwards no client setting, so `just check` asks the
+# builder what it builds with. The verb is read-only and takes no
+# argument: it reads nix's settings from the system nix.conf alone, as the
+# daemon does, writes nothing, and never renews the lease (a caller that
+# renewed it would keep the desktop awake). The same burl-boxd runs on the
+# AWS box for idle-poweroff and stat only; that box's builder key has no
+# forced command, so this routing widens nothing there.
+only_nix_called() { [ -s "$work/calls" ] && ! grep -qv '^nix ' "$work/calls"; }
+fresh "$paul_x11"; NIX_CONFIG="max-jobs = 99" SSH_ORIGINAL_COMMAND=limits run; rc=$?
+if [ $rc -eq 0 ] && [ "$(cat "$work/stdout")" = "max-jobs 8 cores 0" ] && [ ! -s "$work/stderr" ] \
+  && [ ! -e "$work/lease" ] && only_nix_called; then
+  ok "forced command: limits prints the daemon's max-jobs and cores, logged in or not, and runs and writes nothing else"
+else
+  bad "forced command: limits" "rc=$rc out=$(cat "$work/out") lease=$(cat "$work/lease" 2>&1) calls: $(tr '\n' ';' <"$work/calls" 2>/dev/null)"
+fi
+if [ "$(grep -c 'config show' "$work/calls")" = 2 ] \
+  && [ "$(grep -c '(NIX_CONFIG=unset NIX_USER_CONF_FILES=/dev/null HOME=unset)$' "$work/calls")" = 2 ]; then
+  ok "limits: reads the system nix.conf only (no NIX_CONFIG, no user config, no HOME)"
+else
+  bad "limits: environment" "calls: $(tr '\n' ';' <"$work/calls")"
+fi
+fresh "$greeter"; echo 14 >"$work/nix-max-jobs"; echo 4 >"$work/nix-cores"; run limits; rc=$?
+if [ $rc -eq 0 ] && [ "$(cat "$work/stdout")" = "max-jobs 14 cores 4" ] && [ ! -e "$work/lease" ]; then
+  ok "limits: as a mode, prints what nix reads"
+else
+  bad "limits: mode" "rc=$rc out=$(cat "$work/out")"
+fi
+fresh "$greeter"; : >"$work/nix-fail"; run limits; rc=$?
+if [ $rc -eq 1 ] && [ ! -s "$work/stdout" ] && grep -q '^burl-deskbox: limits: ' "$work/stderr" && [ ! -e "$work/lease" ]; then
+  ok "limits: a nix that cannot read the setting fails, printing nothing on stdout"
+else
+  bad "limits: nix fails" "rc=$rc out=$(cat "$work/out")"
+fi
+fresh "$greeter"; echo some >"$work/nix-cores"; run limits; rc=$?
+if [ $rc -eq 1 ] && [ ! -s "$work/stdout" ] && grep -q '^burl-deskbox: limits: ' "$work/stderr"; then
+  ok "limits: an answer that is not a number fails, printing nothing on stdout"
+else
+  bad "limits: not a number" "rc=$rc out=$(cat "$work/out")"
+fi
+for c in "limits x" "limits --all" "limits; id" "limits && id" "LIMITS" "limit" "nix config show max-jobs"; do
+  fresh "$greeter"; SSH_ORIGINAL_COMMAND="$c" run; rc=$?
+  if [ $rc -eq 2 ] && [ ! -s "$work/stdout" ] && [ ! -e "$work/calls" ] && [ ! -e "$work/lease" ] \
+    && grep -qF "this key runs only nix-daemon --stdio, ask, hold or limits, not: $c" "$work/stderr"; then
+    ok "forced command: \"$c\" is refused and runs nothing"
+  else
+    bad "forced command: $c" "rc=$rc out=$(cat "$work/out") calls: $(tr '\n' ';' <"$work/calls" 2>/dev/null)"
+  fi
+done
 
 # --- idle -----------------------------------------------------------------
 idle_n() { local i; for i in $(seq 1 "$1"); do run idle; done; }

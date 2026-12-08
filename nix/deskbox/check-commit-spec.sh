@@ -101,10 +101,30 @@ case "$1" in
       for _ in $(seq 200); do [ -e "$STUB_LOGGATE" ] && break; sleep 0.1; done
     fi
     echo "3 examples, 0 failures, 0 errors, 0 pending" ;;
+  config)
+    # SSHNG-LIMITS: STUB_STORE is the store nix is pinned to, as burl-route's
+    # NIX_CONFIG `store =` makes it; nix's own default is auto.
+    case "$*" in
+      "config show store") echo "${STUB_STORE:-auto}" ;;
+      *) echo "stub nix: unexpected: $*" >&2; exit 1 ;;
+    esac ;;
   *) echo "stub nix: unexpected: $*" >&2; exit 1 ;;
 esac
 STUB
 chmod +x "$T/bin/nix"
+# An ssh that records its arguments and answers the builder key's `limits`
+# as STUB_SSH says: ok (the verb), old (a burl-boxd from before it, which
+# refuses), or down (no connection).
+printf '#!%s\n' "$(command -v bash)" >"$T/bin/ssh"
+cat >>"$T/bin/ssh" <<'STUB'
+printf '%s\n' "$*" >>"$STUB_RECORD.ssh"
+case "${STUB_SSH:-down}" in
+  ok) echo "max-jobs 8 cores 0" ;;
+  old) echo "burl-deskbox: this key runs only nix-daemon --stdio, ask or hold, not: ${*: -1}" >&2; exit 2 ;;
+  *) echo "ssh: connect to host deskbox port 22: Connection refused" >&2; exit 255 ;;
+esac
+STUB
+chmod +x "$T/bin/ssh"
 # A git that can be told to take SLOW_WT_REMOVE seconds over `worktree remove`,
 # the first step of the recipe's cleanup, so a second signal can be made to
 # land inside the cleanup instead of by luck. Everything else runs as git does.
@@ -166,6 +186,41 @@ run check || fail "S1 AC3: second run exited $?"
 [ "$(grep -c '\[from the store\]$' "$T/out")" = 2 ] || fail "S1 AC3: a run that built nothing does not mark every row from the store"
 grep -q 'built in this run' "$T/out" && fail "S1 AC3: a run that built nothing marks a row built in this run"
 ok "S1 AC3: the row nix built says built in this run, the other from the store, and a run that built nothing says from the store for both"
+
+# Plan 281, SSHNG-LIMITS: an ssh-ng store forwards no client setting, so on
+# the desk-pinned route --max-jobs and --cores never reach the daemon. The
+# limits line says so and names what the builder builds with, asked of its
+# key's `limits`, or says why it could not; elsewhere it is as it was.
+limits_line() { grep '^limits: ' "$T/out"; }
+rm -f "$STUB_RECORD.ssh"
+run check || fail "SSHNG-LIMITS: just check exited $? on the local route"
+[ "$(limits_line)" = "limits: --max-jobs 4" ] || fail "SSHNG-LIMITS: the local route's limits line changed: $(limits_line)"
+[ -e "$STUB_RECORD.ssh" ] && fail "SSHNG-LIMITS: the local route ran ssh"
+ok "SSHNG-LIMITS: off ssh-ng, the limits line is as it was, and nothing asks a builder"
+
+pinned="ssh-ng://samuraipanzer@deskbox?ssh-key=/keys/desk"
+STUB_STORE="$pinned" STUB_SSH=ok run check || fail "SSHNG-LIMITS: just check exited $? on the pinned route"
+[ "$(limits_line)" = "limits: deskbox's own nix.conf, max-jobs 8 cores 0 (an ssh-ng store takes no client setting, so --max-jobs 4 does not reach it)" ] \
+  || fail "SSHNG-LIMITS: the pinned route's limits line: $(limits_line)"
+grep -qE -- '-i /keys/desk .*samuraipanzer@deskbox limits$' "$STUB_RECORD.ssh" || fail "SSHNG-LIMITS: ssh was not asked limits as the store's user and key: $(cat "$STUB_RECORD.ssh")"
+grep -qF 'BatchMode=yes' "$STUB_RECORD.ssh" || fail "SSHNG-LIMITS: the ask can prompt (no BatchMode)"
+ok "SSHNG-LIMITS: on ssh-ng, the limits line names the builder's own max-jobs and cores and says the flags do not reach it"
+
+BURL_CHECK_JOBS= STUB_STORE="$pinned" STUB_SSH=ok run check || fail "SSHNG-LIMITS: just check exited $? with no flags"
+[ "$(limits_line)" = "limits: deskbox's own nix.conf, max-jobs 8 cores 0 (an ssh-ng store takes no client setting)" ] \
+  || fail "SSHNG-LIMITS: with no flags, the line: $(limits_line)"
+ok "SSHNG-LIMITS: with no flags set, the pinned line names no flags"
+
+STUB_STORE="$pinned" STUB_SSH=old run check || fail "SSHNG-LIMITS: just check exited $? against an old burl-boxd"
+[ "$(limits_line)" = "limits: deskbox's own nix.conf, unread: its burl-boxd has no limits verb (nix/deskbox/install.sh boxd installs one) (an ssh-ng store takes no client setting, so --max-jobs 4 does not reach it)" ] \
+  || fail "SSHNG-LIMITS: against an old burl-boxd, the line: $(limits_line)"
+ok "SSHNG-LIMITS: a builder from before the verb is unread, with the step that fixes it"
+
+STUB_STORE="$pinned" STUB_SSH=down run check || fail "SSHNG-LIMITS: just check exited $? with the builder unreachable"
+[ "$(limits_line)" = "limits: deskbox's own nix.conf, unread: ssh exited 255: ssh: connect to host deskbox port 22: Connection refused (an ssh-ng store takes no client setting, so --max-jobs 4 does not reach it)" ] \
+  || fail "SSHNG-LIMITS: unreachable, the line: $(limits_line)"
+grep -qF "nix flake check: exit 0 -- HEAD $head, clean" "$T/out" || fail "SSHNG-LIMITS: an unread limits line stopped the check"
+ok "SSHNG-LIMITS: an unreachable builder is unread with ssh's reason, and the check carries on"
 
 # Plan 281, DESKCOUNTS: where nothing in the store reads a log (the pinned
 # route), the check nix built in this run is still counted, from the run's own

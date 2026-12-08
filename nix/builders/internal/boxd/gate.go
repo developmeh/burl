@@ -42,13 +42,17 @@ const inhibitWhy = "nix build for the laptop (burl deskbox)"
 
 // Route picks the mode from an ssh forced command's SSH_ORIGINAL_COMMAND,
 // as deskbox.sh does with no mode argument: `ask`, or nix-daemon's own
-// `nix-daemon --stdio` (by any path), and nothing else.
+// `nix-daemon --stdio` (by any path), and, read-only and bare, `limits`
+// (plan 281, SSHNG-LIMITS); nothing else, `limits` with an argument
+// included.
 func Route(sshCommand string) (string, string) {
 	switch {
 	case sshCommand == "ask":
 		return "ask", ""
 	case sshCommand == "hold": // rule:holdroute
 		return "hold", ""
+	case sshCommand == "limits": // rule:limitsroute
+		return "limits", ""
 	case sshCommand == "nix-daemon --stdio" || strings.HasSuffix(sshCommand, "/nix-daemon --stdio"): // rule:route
 		return "gate", ""
 	}
@@ -56,7 +60,7 @@ func Route(sshCommand string) (string, string) {
 	if shown == "" {
 		shown = "(an interactive login)"
 	}
-	return "", fmt.Sprintf("burl-deskbox: this key runs only nix-daemon --stdio, ask or hold, not: %s", shown)
+	return "", fmt.Sprintf("burl-deskbox: this key runs only nix-daemon --stdio, ask, hold or limits, not: %s", shown)
 }
 
 // Ask prints "free", or "busy <why>", and writes nothing: any probe may

@@ -298,7 +298,34 @@ check *COMPONENTS:
     limits=()
     [ -n "$jobs" ] && limits+=(--max-jobs "$jobs")
     [ -n "$cores" ] && limits+=(--cores "$cores")
-    echo "limits: ${limits[*]:-none, so nix.conf max-jobs and cores}"
+    # On an ssh-ng store, the desk-pinned route (burl-route sets `store =`
+    # in NIX_CONFIG), none of these reach the daemon: the client forwards
+    # no setting (see rounds, below), and the builder's own nix.conf
+    # decides. So the line names that instead, asked of the builder key's
+    # read-only `limits` (plan 281, SSHNG-LIMITS), or says why it could
+    # not. The flags are still passed; they do no harm.
+    store="$(timeout 20 nix config show store 2>/dev/null)"
+    case "$store" in
+      ssh-ng://*)
+        sshhost="${store#ssh-ng://}"; sshhost="${sshhost%%\?*}"; sshhost="${sshhost%%/*}"
+        sshargs=(-o BatchMode=yes -o ConnectTimeout=10)
+        case "$store" in
+          *'?'*ssh-key=*) sshkey="${store#*ssh-key=}"; sshargs+=(-i "${sshkey%%&*}" -o IdentitiesOnly=yes) ;;
+        esac
+        ans="$(timeout 30 ssh "${sshargs[@]}" "$sshhost" limits 2>&1)"; arc=$?
+        if [ ${#limits[@]} -gt 0 ]; then unforwarded="an ssh-ng store takes no client setting, so ${limits[*]} does not reach it"; else unforwarded="an ssh-ng store takes no client setting"; fi
+        if [ $arc -eq 0 ] && [[ $ans =~ ^max-jobs\ [0-9]+\ cores\ [0-9]+$ ]]; then
+          echo "limits: ${sshhost#*@}'s own nix.conf, $ans ($unforwarded)"
+        else
+          if [[ $ans == *"this key runs only"* ]]; then why="its burl-boxd has no limits verb (nix/deskbox/install.sh boxd installs one)"
+          elif [ $arc -eq 124 ]; then why="no answer in 30 s"
+          elif [ -n "$ans" ]; then why="ssh exited $arc: ${ans%%$'\n'*}"
+          else why="ssh exited $arc"
+          fi
+          echo "limits: ${sshhost#*@}'s own nix.conf, unread: $why ($unforwarded)"
+        fi ;;
+      *) echo "limits: ${limits[*]:-none, so nix.conf max-jobs and cores}" ;;
+    esac
 
     # With no argument, the burl set runs as `nix flake check`, which also
     # evaluates every other flake output, and PlantUML's set is built only
