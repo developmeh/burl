@@ -245,13 +245,13 @@ describe "burl-backend recipes timer run" do
           bytes = {File.read(older), File.read(newer)}
           run = timer_cli(["recipes", "timer", "run", "--now=2099-01-05T07:00"])
           run.stdout.lines.map { |line| line.split("  ", 2)[1] }.should eq(
-            ["not run, older format; open it in burl once", "not run, newer format; update burl"])
+            ["not run, older format; run burl-backend upgrade", "not run, newer format; update burl"])
           {File.read(older), File.read(newer)}.should eq(bytes)
           Burl::Migrate.stamped_version(older).should eq(Burl::Migrate::CURRENT_VERSION - 1)
           Burl::Migrate.stamped_version(newer).should eq(Burl::Migrate::CURRENT_VERSION + 1)
           {last_check(older).reason, last_check(newer).reason}.should eq({"older", "newer"})
           shown.should eq([
-            "Recipes in #{File.basename(older)} didn't run: the notebook is an older format. Open it in burl once.",
+            "Recipes in #{File.basename(older)} didn't run: the notebook is an older format. Run burl-backend upgrade on it once.",
             "Recipes in #{File.basename(newer)} didn't run: the notebook is a newer format. Update burl.",
           ])
           timer_cli(["recipes", "timer", "run", "--now=2099-01-05T07:05"])

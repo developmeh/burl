@@ -94,7 +94,7 @@ describe Burl::Router::CLI do
 
         code, printed, _ = router("list")
         code.should eq(0)
-        printed.should match(/kitchen\s+not serving\s+\/n\/kitchen\/\s+#{Regex.escape(File.realpath(file))}/)
+        printed.should match(/kitchen\s+not serving\s+v\d+\s+\/n\/kitchen\/\s+#{Regex.escape(File.realpath(file))}/)
         printed.should contain("this is the saved list")
 
         router("pause", "kitchen")[1].should contain("paused kitchen")
@@ -131,7 +131,7 @@ describe Burl::Router::CLI do
           printed.should_not contain("not running")
           hosting.served.should eq(["recipes"])
 
-          router("list")[1].should match(/recipes\s+serving\s+\/n\/recipes\//)
+          router("list")[1].should match(/recipes\s+serving\s+v\d+\s+\/n\/recipes\//)
           router("list")[1].should_not contain("saved list")
 
           router("pause", "recipes")[1].should contain("paused recipes")

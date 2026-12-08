@@ -27,6 +27,7 @@ module Burl
                burl-backend router resume NAME
                burl-backend router receive NAME on | off
                burl-backend router compact [--force] [NAME]
+               burl-backend router upgrade NAME | all [--yes] [--no-backup]
                burl-backend router pairs
                burl-backend router accept ID
                burl-backend router refuse ID
@@ -53,6 +54,7 @@ module Burl
         when "list"       then list(args, stdout, stderr)
         when "menu"       then menu(args, stdout, stderr)
         when "compact"    then compact(args, stdout, stderr)
+        when "upgrade"    then upgrade(args, stdout, stderr)
         when "pairs"      then PairingCLI.pairs(args, stdout, stderr, show_usage)
         when "accept"     then PairingCLI.accept(args, identity, stdout, stderr, show_usage)
         when "refuse"     then PairingCLI.refuse(args, stdout, stderr, show_usage)
@@ -234,14 +236,28 @@ module Burl
 
       private def self.table(rows : Array(Row), stdout : IO) : Nil
         return stdout.puts("no notebook is attached") if rows.empty?
+        # Plan 1723 UPGRADE: each notebook's format beside the router's own,
+        # so an older one can be seen, and upgraded, from a terminal.
+        stdout.puts "router: burl-backend v#{Migrate::CURRENT_VERSION}"
         name_width = rows.max_of(&.name.size)
         state_width = rows.max_of(&.state.size)
         address_width = rows.max_of(&.address.size)
         rows.each do |row|
-          stdout.puts "#{row.name.ljust(name_width)}  #{row.state.ljust(state_width)}  " \
+          format = row.format.try { |version| "v#{version}" } || "-"
+          stdout.puts "#{row.name.ljust(name_width)}  #{row.state.ljust(state_width)}  #{format.ljust(3)}  " \
                       "#{row.address.ljust(address_width)}  #{row.path}"
-          row.detail.try { |why| stdout.puts "#{" " * name_width}  #{why}" }
+          why = row.detail || upgrade_hint(row)
+          why.try { |text| stdout.puts "#{" " * name_width}  #{text}" }
         end
+      end
+
+      # What to run for a notebook older than this router, when nothing
+      # else is said about it.
+      private def self.upgrade_hint(row : Row) : String?
+        version = row.format || return nil
+        return nil unless version < Migrate::CURRENT_VERSION
+        "format v#{version} is older than this router (v#{Migrate::CURRENT_VERSION}); " \
+        "run `burl-backend router upgrade #{row.name}`"
       end
 
       # The service's answer, or nil when none is running.

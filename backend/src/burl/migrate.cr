@@ -381,14 +381,24 @@ module Burl
     # how a newer burl-mcp left burl.burl on 2026-11-18 (v33 to v34). So
     # a file in any other format is refused, older or newer, and left as
     # it was. A missing file is not this check's to report.
-    def self.no_migrate_refusal(path : String) : String?
+    #
+    # `upgrade` is the command that brings an older file up on purpose,
+    # as the caller would run it: `burl-backend router upgrade NAME` for an
+    # attached notebook, `burl-backend upgrade PATH` otherwise (plan 1723
+    # UPGRADE; Paul, 2026-12-08: a headless machine cannot open a file in
+    # burl-ui).
+    def self.no_migrate_refusal(path : String, upgrade : String) : String?
       return nil unless File.exists?(path)
       stamped = stamped_version(path)
       return "not serving #{path}: it is not a notebook this burl can read (no SQLite header)" unless stamped
       return nil if stamped == CURRENT_VERSION
+      if stamped > CURRENT_VERSION
+        return "not serving #{path}: it is notebook format v#{stamped}, newer than this burl-backend " \
+               "(v#{CURRENT_VERSION}); nothing was changed. Update burl to serve it"
+      end
       "not serving #{path}: it is notebook format v#{stamped} and this burl-backend is v#{CURRENT_VERSION}, " \
-      "so opening it would #{stamped < CURRENT_VERSION ? "migrate it to v#{CURRENT_VERSION}" : "reject it as newer"}; " \
-      "nothing was changed (--no-migrate=true). Serve it with the burl that matches it, or open it in burl-ui first"
+      "so opening it would migrate it to v#{CURRENT_VERSION}; nothing was changed. " \
+      "Run `#{upgrade}` to upgrade it, or serve it with the burl that matches it"
     end
 
     V1_INSERT = <<-SQL

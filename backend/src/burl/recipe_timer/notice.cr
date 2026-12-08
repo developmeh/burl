@@ -32,7 +32,7 @@ module Burl
       def self.short_reason(reason : String?, detail : String? = nil) : String
         case reason
         when Reason::MISSING       then "burl couldn't find it"
-        when Reason::OLDER         then "older format; open it in burl once"
+        when Reason::OLDER         then "older format; run burl-backend upgrade"
         when Reason::NEWER         then "newer format; update burl"
         when Reason::BUSY          then "busy; tries again in #{INTERVAL_MINUTES} minutes"
         when Reason::DAMAGED       then "damaged"
@@ -45,7 +45,7 @@ module Burl
       def self.not_run_text(name : String, reason : String?, detail : String?) : String
         why = case reason
               when Reason::MISSING       then "burl couldn't find the notebook."
-              when Reason::OLDER         then "the notebook is an older format. Open it in burl once."
+              when Reason::OLDER         then "the notebook is an older format. Run burl-backend upgrade on it once."
               when Reason::NEWER         then "the notebook is a newer format. Update burl."
               when Reason::BUSY          then "the notebook was busy. burl tries again in #{INTERVAL_MINUTES} minutes."
               when Reason::DAMAGED       then "the notebook is damaged."
