@@ -79,7 +79,9 @@ module Burl
       # Find, Tasks, Search, Dictionary and Bell, whose own updates hand a
       # press to `#handle_click` (Tasks and Search first offer it to a
       # matrix drag, which replays a release under the threshold as this
-      # same click). Every other mode reads its own press in its own
+      # same click); and ContextMenu through `#context_menu_press!`, the
+      # press arm `#update_context_menu` hands a real press to (plan 285,
+      # Q18's scenario). Every other mode reads its own press in its own
       # `#update_*`, with a hit test of its own, and a click sent to
       # `#handle_click` there would land on the tree or the body under the
       # panel, which no hand can do. So it is refused, naming the mode
@@ -92,6 +94,8 @@ module Burl
           decorate_click(px, py)
         elsif @mode == Mode::EditBody
           scripted_edit_body_click(px, py)
+        elsif @mode == Mode::ContextMenu
+          context_menu_press!(px, py)
         elsif @mode == Mode::Tree && tree_press_route(px, py, true, false) == PressRoute::TreePress::TreeMouse &&
               !@panes.tree.contains?(px, py)
           nil

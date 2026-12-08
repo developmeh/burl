@@ -552,6 +552,16 @@ context-menu-copy-ref-submenu	right-click:10:31,copy-ref-submenu
 # divider position is off-pane at another, and only a golden says
 # which one this build chose.
 context-menu-copy-ref-submenu-flipped	right-click:120:35,copy-ref-submenu
+#
+# **A press outside an open submenu closes the parent too** (plan 285,
+# REVIEW 1604 Q18, Paul 2026-11-22: "No, keep today's behaviour: the
+# press closes the parent"). The press is in the tree pane, clear of
+# both menus, and is not passed on to the tree: the row stays selected.
+# A scripted click reaches the menu's own press arm since this scenario
+# (`#context_menu_press!`).
+context-submenu-press-outside	right-click:10:31,copy-ref-submenu,click:300:380
+# Its control: with the submenu open, a press on a parent row picks it.
+context-submenu-press-parent-row	right-click:10:31,copy-ref-submenu,click:60:85
 
 # **`Format: todotxt >` open (2026-09-24, Paul's W5 shape).** Opened from
 # the menu at x=120, so this is also the flipped placement: the submenu

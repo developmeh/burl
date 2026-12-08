@@ -1,0 +1,9 @@
+# Plan 285, REVIEW 1604 Q18 (Paul, 2026-11-22: keep today's behaviour,
+# the press closes the parent). `Copy reference >` is open, and a press
+# at (300, 380), clear of both menus, closes the submenu and its parent.
+# The press is not passed on to the tree, so Second root note stays
+# selected and nothing is renamed or opened.
+mode Tree
+rows 2
+selected 1
+row 1 title Second root note

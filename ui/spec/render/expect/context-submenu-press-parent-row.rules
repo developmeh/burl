@@ -1,0 +1,8 @@
+# The control for context-submenu-press-outside: the same open submenu,
+# and a press on the parent's `Rename` row at (60, 85) picks that row.
+# So the outside press closes the menus because it missed, not because
+# any press with a submenu open closes them. A literal coordinate aimed
+# at a row (#464): if the rows above Rename move, this mode is what goes
+# red, rather than a wrong row picked quietly.
+mode Rename
+selected 1
