@@ -29,6 +29,10 @@
 # 600 s). They bound the time, not the memory: a loop that allocates fast
 # can still exhaust the box's memory before either fires. A per-build
 # memory cap on the box is a separate item on plan 281's backlog.
+# On the desk-pinned route those flags, and `--keep-going`, never reach
+# the daemon (an ssh-ng store forwards no client setting), so the same
+# bounds are also held here, around the client, and the checks are built
+# in rounds until each has a verdict (plan 281, SSHNG-MUTANT).
 #
 # The verdict, one line per check, then one overall:
 #   KILLED    the check failed; the examples Crystal named as failing are
@@ -193,25 +197,98 @@ attr_of() {
 # keeps no failures, so it can only be one that passed on this exact
 # tree before. It is named as such, so a SURVIVED that ran nothing is
 # not read as a fresh pass.
-attrs=()
-declare -A stored=()
+declare -A stored=() drv=()
 for c in "${checks[@]}"; do
-  attrs+=("$w#$(attr_of "$c")")
   if box_path_info "$w#$(attr_of "$c")"; then stored[$c]=1; fi
+  drv[$c]=$(nix path-info --derivation "$w#$(attr_of "$c")" 2> /dev/null) || die "no check $c"
 done
-log="$tmp/build.log"
-rc=0
-BURL_BUILD_KIND=boxbuild "$slot" nix build --no-link --keep-going \
-  --timeout "${BOX_MUTANT_TIMEOUT:-1800}" --max-silent-time "${BOX_MUTANT_SILENT:-600}" \
-  "${attrs[@]}" > "$log" 2>&1 || rc=$?
-case $rc in
-  0 | 1 | 100 | 101) ;;
-  *) cat "$log" >&2; die "the build exited $rc, which is not a check result (read its output above)" ;;
-esac
-if grep -qE 'local builds are disabled|Unable to start any build|timed out after|silent for|daemon disconnected' "$log"; then
-  cat "$log" >&2
-  die "the build did not run to a verdict (box gone, or a timeout); this is not a kill"
+
+# Where the build runs (plan 281, SSHNG-MUTANT). On the desk-pinned route
+# it runs in the desktop's own store over ssh-ng, which forwards no client
+# setting (nix 2.34.8's SSHStore::setOptions is empty): `--keep-going`,
+# `--timeout` and `--max-silent-time` below never reach that daemon. So
+# the time bounds are held here as well, and checks are built in rounds.
+pins=$(box_stores "${BURL_NEEDS-}")
+if [ -n "$pins" ]; then
+  echo "box-mutant: route: pinned to $(tr '\n' ' ' <<< "$pins" | sed 's/ $//') (no client setting reaches it; the bounds and rounds here stand in)"
+else
+  echo "box-mutant: route: not pinned (nix's own --keep-going and time bounds apply)"
 fi
+
+# bounded LOG ATTR...: the build, under BOX_MUTANT_TIMEOUT and
+# BOX_MUTANT_SILENT held here: `timeout` around the whole client, and a
+# watch on the log that stops it once nothing new has been written for
+# BOX_MUTANT_SILENT seconds. Stopping the client stops the build in the
+# desktop's store too: measured 2026-12-07, a stamped sleep derivation the
+# desk's stat listed at t+33 s was gone at t+105 s after its client was
+# killed at t+75 s. Sets `stopped` to why it was stopped, or leaves it empty.
+lim=${BOX_MUTANT_TIMEOUT:-1800} quiet=${BOX_MUTANT_SILENT:-600}
+bounded() {
+  local out=$1 pid size=-1 now still=0
+  shift
+  stopped=""
+  timeout --kill-after=30 "$lim" env BURL_BUILD_KIND=boxbuild "$slot" nix build --no-link --keep-going \
+    --timeout "$lim" --max-silent-time "$quiet" "$@" > "$out" 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2> /dev/null; do
+    sleep 1
+    now=$(stat -c %s "$out" 2> /dev/null || echo 0)
+    if [ "$now" = "$size" ]; then still=$((still + 1)); else still=0 size=$now; fi
+    if [ "$still" -ge "$quiet" ]; then
+      stopped="silent for $quiet s"
+      kill -TERM "$pid" 2> /dev/null
+      break
+    fi
+  done
+  wait "$pid"
+  local rc=$?
+  if [ -z "$stopped" ] && { [ "$rc" = 124 ] || [ "$rc" = 137 ]; }; then stopped="timed out after $lim s"; fi
+  return "$rc"
+}
+
+# A check has its verdict once the log names its derivation failing, or
+# its output is in a store.
+verdict_in() { # LOG CHECK
+  { grep -qF "'${drv[$2]}'" "$1" && grep -qE "(Cannot build|builder for) '${drv[$2]}'" "$1"; } || box_path_info "$w#$(attr_of "$2")"
+}
+
+# Rounds: a store that stops at the first failure, as an ssh-ng one does
+# whatever --keep-going says, leaves every check after it unbuilt. So each
+# round builds again only the checks with no verdict yet; one that names
+# nothing new stops the run. Where --keep-going works, one round does.
+log="$tmp/build.log"
+: > "$log"
+pending=("${checks[@]}")
+round=0
+while :; do
+  round=$((round + 1))
+  attrs=()
+  for c in "${pending[@]}"; do attrs+=("$w#$(attr_of "$c")"); done
+  rc=0
+  bounded "$tmp/round$round.log" "${attrs[@]}" || rc=$?
+  cat "$tmp/round$round.log" >> "$log"
+  if [ -n "$stopped" ]; then
+    cat "$log" >&2
+    die "the build did not run to a verdict: $stopped, here; this is not a kill"
+  fi
+  case $rc in
+    0 | 1 | 100 | 101) ;;
+    *) cat "$log" >&2; die "the build exited $rc, which is not a check result (read its output above)" ;;
+  esac
+  if grep -qE 'local builds are disabled|Unable to start any build|timed out after|silent for|daemon disconnected' "$tmp/round$round.log"; then
+    cat "$log" >&2
+    die "the build did not run to a verdict (box gone, or a timeout); this is not a kill"
+  fi
+  left=()
+  for c in "${pending[@]}"; do verdict_in "$log" "$c" || left+=("$c"); done
+  [ "${#left[@]}" -gt 0 ] || break
+  if [ "${#left[@]}" = "${#pending[@]}" ]; then
+    cat "$log" >&2
+    die "round $round gave no new verdict; still none for: ${left[*]}"
+  fi
+  echo "box-mutant: round $round: ${#left[@]} check(s) not built yet (${left[*]}); building them again"
+  pending=("${left[@]}")
+done
 
 # A derivation's log: the one a store keeps, or, where no store keeps one
 # (the build ran in the desktop's own store, which `nix log` cannot read),
@@ -225,9 +302,9 @@ drv_log() {
 survived=0
 killed=()
 for c in "${checks[@]}"; do
-  drv=$(nix path-info --derivation "$w#$(attr_of "$c")" 2> /dev/null) || { cat "$log" >&2; die "no check $c"; }
-  if grep -qF "'$drv'" "$log" && grep -qE "(Cannot build|builder for) '$drv'" "$log"; then
-    names=$(drv_log "$drv" | sed -n 's/^.*\(crystal spec [^ ]*:[0-9][0-9]* # .*\)$/\1/p' | sort -u)
+  d=${drv[$c]}
+  if grep -qF "'$d'" "$log" && grep -qE "(Cannot build|builder for) '$d'" "$log"; then
+    names=$(drv_log "$d" | sed -n 's/^.*\(crystal spec [^ ]*:[0-9][0-9]* # .*\)$/\1/p' | sort -u)
     if [ -n "$names" ]; then
       killed+=("$c")
       echo "KILLED   $c, by $(grep -c . <<< "$names") example(s):"

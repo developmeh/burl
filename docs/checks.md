@@ -228,6 +228,7 @@ machine, because every outside service is stubbed.
 | `burl-box-list-src` | `just box-judge` and `just box-oracle-cmp` refuse a list entry outside the source directory. | An entry such as `../x.puml` would be read from outside the tree. |
 | `burl-box-needs` | `just box-goldens` and `just box-render` ask the router for a builder that carries `burl-render-exact`. | A script that stops setting `BURL_NEEDS` reads `needs=` in the case that names it. |
 | `burl-box-store` | `just box-goldens` and `just box-render` build and read their result while the desktop is reserved and the router pins the box's store. | A script that drops `--eval-store auto`, or reads its result only from the local store, fails the reserved arm. |
+| `burl-box-mutant` | `just box-mutant` gives every check a verdict and stops a build that hangs or goes silent, on the desk-pinned route too, where no client setting reaches the daemon. | A box-mutant that builds once (a second check left with no verdict), drops the timeout around the client, or drops the silence watch fails the case that names it. |
 
 ## shards
 
