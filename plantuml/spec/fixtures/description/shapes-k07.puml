@@ -1,0 +1,6 @@
+@startuml
+folder "Outer folder" {
+  [Inside]
+}
+[Out] --> [Inside]
+@enduml

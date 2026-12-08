@@ -169,7 +169,7 @@ module PlantUML::Description
     private def self.plain_style(g : Graph) : Style
       style = Style.plain(g.diagram)
       if style.component_rect?
-        g.groups.find { |grp| grp.node_body? || grp.package? }.try { |grp| raise Render::Refused.new("a #{grp.package? ? "package" : "node body"} under componentStyle rectangle", grp.line_number) }
+        g.groups.find { |grp| grp.node_body? || grp.package? || grp.body_shape }.try { |grp| raise Render::Refused.new("a #{grp.package? ? "package" : grp.body_shape.try { |s| "#{s} body" } || "node body"} under componentStyle rectangle", grp.line_number) }
       end
       return style unless style.component_skinned?
       g.groups.find(&.composite?).try { |grp| raise Render::Refused.new("a composite component under skinparam component", grp.line_number) }
@@ -279,6 +279,8 @@ module PlantUML::Description
       dys = g.groups.map { |grp| grp.composite? && !pl.style.component_rect? ? COMPOSITE_ICON_DROP : 0.0 }
       # A composite with ports is framed round them (12 S43).
       at = nodes.map { |n| flip.call(placed.nodes[n.id]) }
+      # A link ending on a folder's top moves down to its tab's line (12 S49).
+      paths = magnetic(g, pl, links, paths, at)
       frames = port_frames(g, pl, at, frames)
       boxes = extent(pl, placed, flip, frames, paths, ends, label_at, m, g.links, dys) + port_label_boxes(g, pl, at, frames, m)
       dx = CORNER - boxes.min_of(&.[0])
@@ -331,13 +333,13 @@ module PlantUML::Description
         # A node body's frame reaches as a node does (12 S37, S45).
         # A package's outline is a path, which reaches its own points (S46).
         title = pl.titles[k]
-        boxes.concat(title.node? ? node_extent(x, y, w, fh) : title.package? ? [{x, y, x + w, y + fh}] : [{x - 1, y - 1, x + w - 1, y + fh - 1}])
+        boxes.concat(frame_extent(title, x, y, w, fh))
         # A boundary's title counts as a link's label does: with its
         # stereotypes hidden it starts 2 below the frame and reaches 0.188
         # above its extent (c4-hide-stereo-boundary-top).
         # A node body's title sits 26 or more inside a frame reaching 10
         # beyond it (12 S45), so its 4 shift never reaches the extent.
-        runs = title.package? ? title.left_runs(x + PACKAGE_NAME_IN, y) : title.runs(x, y + (dys[k]? || 0.0), w)
+        runs = title_runs(title, x, y, w, dys[k]? || 0.0)
         runs.each do |t|
           boxes << {t.x, t.y - m.line_height(t.size) + 1.5, t.x + t.width + 1, t.y + 1.5}
         end
@@ -470,6 +472,7 @@ module PlantUML::Description
         next node(items, image, x, y) if e.shape == "node"
         next file(items, image, x, y) if e.shape == "file"
         next card(items, image, x, y) if e.shape == "card"
+        next shape_leaf(items, image, x, y) if e.plain? && SHAPE_LEAVES.includes?(e.shape)
         next interface(items, image, x, y, pl.style) if e.shape == "interface"
         p = pl.style.paint(e.stereotypes, e.shape)
         fill = p.fill

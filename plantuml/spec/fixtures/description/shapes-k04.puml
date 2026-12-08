@@ -1,0 +1,6 @@
+@startuml
+frame x1
+frame "Long label" as x2
+[C] --> x1
+x2 --> [C]
+@enduml

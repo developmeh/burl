@@ -161,7 +161,8 @@ and `USymbolInterface` read at a00eddaf). `() X`, `() "L" as a` and
 other end is a component or a node (`A --> bar`). The hand-off (G1)
 takes a source whose first catch-all is an interface line when another
 catch-all is a plain element's line: a `component`, `node` or `file`
-line, a `card` line (S46), a `[L]`, or a link from a `[L]`
+line, a `card` line (S46), a `database`, `storage`, `folder` or
+`frame` leaf line (S49), a `[L]`, or a link from a `[L]`
 (since P2e: component-diagram-13 and -15, and probes h01 to h03, whose
 only other lines are such links).
 A source of interfaces alone is a CLASS diagram to the jar (i8), the
@@ -171,7 +172,8 @@ direction`, T15) hands over on the same terms as a rectangle after it
 A `package` line first hands over on the same terms as an interface line
 (S46): a class diagram has packages too, and C4's c4m_code, CLASS to the
 jar, opens with a direction and goes on with packages and no plain
-element.
+element. So does a `database`, `storage`, `folder` or `frame` body's
+opening line (S49).
 ## Semantics
 
 **S1. Entities and links.** Each element is an entity, in source order.
@@ -1245,6 +1247,71 @@ the arrows' `.dot` text is unchanged (component-diagram-12). The jar
 refuses any other word there (`-lef->`, h15), and so does the shard,
 as an arrow it does not draw. Refused by name: an arrow headed at both
 ends (`<-left->`), as without a direction (G6).
+
+**S49. `database`, `storage`, `folder` and `frame`** (plan 2290 P4a,
+measured 2026-12-07 on 1.2026.10: probes k01 to k13, read against
+`USymbolDatabase`, `USymbolStorage`, `USymbolFolder` and `USymbolFrame`).
+Each is a leaf, `x X` or `x "L" as a` as a card is (S46), and a body,
+`x X {` or `x "L" {` with members, as a package is.
+- **A leaf** goes to dot as a fixed-size rect of its box: its name,
+  14 pt, left-aligned as a component's (S32), inside the shape's margins
+  (left, right, top, bottom). It is filled #F1F1F1 and stroked #181818
+  at 0.5, then its name is drawn at the left and top margins.
+  - `database`: 10, 10, 24, 5. It is drawn as C4's cylinder (S17), and
+    its extent reaches 10 past its box to the right and below.
+  - `storage`: 10 all round. It is drawn as a rect with corners of 35.
+  - `folder`: 10, 20, 13, 10, with a tab 40 by 15 above the name.
+    The box is the larger of 70 and the name's width plus 30 wide. It is
+    drawn as a package's outline (S46) with corners of 2.5, a tab 46 wide
+    and 21 high, and the line under the tab, all at 0.5 and filled. The
+    name's top is 15 below the top margin.
+  - `frame`: 15, 25, 20, 10. It is drawn as a rect with corners of 2.5,
+    then an open corner line from (w/3, 0) down to (w/3, 5), to
+    (w/3 - 7, 12) and across to (0, 12).
+- **A body** is a dot cluster written as a package's is (S46). Its
+  title table is its bold name's width, and 14 high, or 29 for a
+  `database` (`suppHeightBecauseOfShape`, 15). It is drawn on dot's
+  cluster box, unfilled, then its name, bold.
+  - `folder` is drawn exactly as a package is (S46).
+  - `database`: the cylinder, stroked #181818 at 1. The name is
+    centered, its top 22 below the box's top.
+  - `storage`: a rect with corners of 35, stroked #181818 at 1. The name
+    is centered, its top 7 below the box's top.
+  - `frame`: a rect with corners of 2.5, stroked #181818 at 1, then the
+    corner line from (t, 0) down to (t, h_t - 10), to (t - 10, h_t) and
+    across to (0, h_t). t is the name's width plus 10 and h_t the name's
+    line height plus 3. The name is 3 in, its top 1 below the box's.
+
+  Bodies nest in each other and in packages.
+- **A folder leaf's magnetic border** (`USymbolFolder.getMagneticBorder`,
+  k12, k13) moves a link's end that dot put on the folder. Where p is the end
+  relative to the folder's top-left, the tab is 46 wide (w_t) and 21
+  high (h_t):
+  - beside the tab (x >= w_t, 0 <= y <= h_t), or on the top past the
+    tab's step (y <= 0, x >= w_t + 7), the end moves down by h_t;
+  - on the top in the step (y <= 0, x >= w_t - 7), it moves down by
+    h_t times (x - (w_t - 7)) / 14 (k13: an end 50.63 in moves 17.45).
+
+  The end's control point moves with it (`DotPath.moveEndPoint`), so
+  the head is drawn from the moved end. A link that starts on a folder
+  moves the same way. If that move is as long as the link's whole first
+  piece, the jar drops the piece (`moveStartPoint`); that case is
+  unmeasured and refused.
+- **The hand-off** (G9): a `storage`, `folder` or `frame` leaf line is a
+  plain element's, as a `card` line is. The jar draws `folder f` alone as
+  a DESCRIPTION diagram (t01 to t03). A body first is taken on the same
+  terms as a package line, only when a plain element's line follows:
+  with a class in it the jar draws a CLASS diagram (t05 to t07), with a
+  `[L]` a DESCRIPTION one (t08 to t10). The sequence parse refuses a
+  `database` body as no declaration, not at its catch-all, and that
+  refusal counts too. `database d` alone is a sequence participant, to
+  the jar (t04) and here.
+
+Refused by name, unmeasured: a body with no member, a name of more than
+one line, one named by a quoted label alone, a `storage`, `folder` or
+`frame` with a stereotype or a color, a port in a body, and a body under
+`componentStyle rectangle` or the component skinparams, as a package is
+(S46). A `cloud` is P4b's.
 
 ## Oracle transcripts
 

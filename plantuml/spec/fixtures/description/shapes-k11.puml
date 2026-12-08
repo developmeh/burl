@@ -1,0 +1,9 @@
+@startuml
+storage "Store" {
+  database "Inner DB" {
+    [Table]
+  }
+  folder Docs
+}
+[Table] --> Docs
+@enduml

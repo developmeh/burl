@@ -62,6 +62,14 @@ module PlantUML::Description
       "file" => {PAD, PAD, PAD, PAD},
       # A card's are 10 left and right, 3 above and below (12 S46).
       "card" => {PAD, PAD, 3.0, 3.0},
+      # A storage's are 10 all round (12 S49; `USymbolStorage`). A plain
+      # database takes C4's, above (`USymbolDatabase`).
+      "storage" => {PAD, PAD, PAD, PAD},
+      # A folder's tab, 15 high, is above its name (12 S49; `USymbolFolder`
+      # with no title: 13 and the tab's 15).
+      "folder" => {PAD, 20.0, 28.0, PAD},
+      # A frame's (12 S49; `USymbolFrame`).
+      "frame" => {15.0, 25.0, 20.0, 10.0},
       # An interface is its 18 x 18 node; its name is drawn below it (12 S39).
       "interface" => {9.0, 9.0, 9.0, 9.0},
       # A port is its 12 x 12 node; its name is drawn beside it (12 S43).
@@ -69,6 +77,9 @@ module PlantUML::Description
       "portin"  => {6.0, 6.0, 6.0, 6.0},
       "portout" => {6.0, 6.0, 6.0, 6.0},
     }
+
+    # A folder's tab's width with no title (12 S49; `USymbolFolder`'s 40).
+    FOLDER_TAB = 40.0
 
     # A person's head, over its body (12 S20; `USymbolPerson`, read at
     # 149874a): a circle whose diameter is this times the square root of
@@ -112,6 +123,8 @@ module PlantUML::Description
       left, right, top, bottom = margins
       @width = @block + left + right
       @height = @lines.sum { |l| line_height(l) } + @sections.sum { |s| section_height(s) } + top + bottom
+      # A folder's tab, 40 wide, is as wide as its name or wider (12 S49).
+      @width = {@width, FOLDER_TAB + left + right}.max if @entity.shape == "folder"
       if @entity.shape == "person"
         @head = HEAD * Math.sqrt(@width * @height)
         @height += @head

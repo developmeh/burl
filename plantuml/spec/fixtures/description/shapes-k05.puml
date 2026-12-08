@@ -1,0 +1,6 @@
+@startuml
+database "Outer database" {
+  [Inside]
+}
+[Out] --> [Inside]
+@enduml

@@ -1,0 +1,9 @@
+@startuml
+folder F {
+  frame G {
+    [Deep]
+  }
+}
+storage S
+S --> [Deep]
+@enduml

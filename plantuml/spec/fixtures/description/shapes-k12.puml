@@ -1,0 +1,12 @@
+@startuml
+package P {
+  frame F {
+    [A]
+  }
+  database D
+}
+[A] ..> D : reads
+frame "A very long frame name" as lf
+folder "A very long folder name" as lfo
+lf --> lfo
+@enduml
