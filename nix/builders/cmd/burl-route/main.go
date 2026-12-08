@@ -74,7 +74,8 @@ import (
 
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage: burl-route plan <BURL_BUILD_KIND> <cmd...> | burl-route run <cmd...> | burl-route wake <builder> | burl-route machines | burl-route validate\n"+
-		"       burl-route reserve [--force] [--wait <duration>] <builder> <owner> <max-age> <reason...> | burl-route release <builder> | burl-route reservations")
+		"       burl-route reserve [--force] [--wait <duration>] <builder> <owner> <max-age> <reason...> | burl-route release <builder> | burl-route reservations\n"+
+		"       burl-route quiet [--wait <seconds>] -- <cmd...>   (inside a run: the run's builder to itself while <cmd> runs)")
 	os.Exit(64)
 }
 
@@ -133,6 +134,12 @@ func main() {
 			os.Exit(78)
 		}
 		os.Exit(reservation(cfg, os.Args[1], os.Args[2:], time.Now()))
+	case "quiet":
+		if err := applyEnv(cfg); err != nil {
+			fmt.Fprintf(os.Stderr, "burl-route: %v\n", err)
+			os.Exit(78)
+		}
+		os.Exit(quietCmd(cfg, os.Args[2:]))
 	case "wake":
 		if len(os.Args) != 3 {
 			usage()
@@ -248,6 +255,12 @@ func execute(argv, env []string, keep []*os.File, stallAfter time.Duration) int 
 	if stalled {
 		return stall.Exit
 	}
+	return exitStatus(argv[0], err)
+}
+
+// exitStatus is a finished command's status as a shell gives it: the exit
+// code, 128 plus a killing signal, 127 for a command not found.
+func exitStatus(name string, err error) int {
 	var ee *exec.ExitError
 	switch {
 	case err == nil:
@@ -258,10 +271,10 @@ func execute(argv, env []string, keep []*os.File, stallAfter time.Duration) int 
 		}
 		return ee.ExitCode()
 	case errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist):
-		fmt.Fprintf(os.Stderr, "burl-buildslot: %s: command not found\n", argv[0])
+		fmt.Fprintf(os.Stderr, "burl-buildslot: %s: command not found\n", name)
 		return 127
 	default:
-		fmt.Fprintf(os.Stderr, "burl-buildslot: %s: %v\n", argv[0], err)
+		fmt.Fprintf(os.Stderr, "burl-buildslot: %s: %v\n", name, err)
 		return 126
 	}
 }

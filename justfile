@@ -445,6 +445,75 @@ check *COMPONENTS:
       done
     fi
 
+    # The perf checks first, with the builder to themselves (plan 281,
+    # PERF-QUIET-B'). On a shared builder, load moves the perf gate's
+    # timings more than most changes do (PERF-READLARGE, 2026-12-08), and a
+    # batch's own 8-wide builds would run beside it. So when the gate is in
+    # this run's set, its inputs are built first, unquiet, and then the two
+    # perf checks alone under `burl-route quiet`, which takes every other
+    # lock of the builder this run holds, waiting up to
+    # BURL_PERF_QUIET_WAIT s (1800) for their runs to end; past that it runs
+    # them unquiet and says so, and perf/budgets.tsv's load lines do the
+    # rest. The verdict here is the gate's: a FAIL in the window stays red
+    # whatever the build below does (nix keeps no failure, so it builds the
+    # gate again, unquiet).
+    quiet_verdict="" quiet_load="" quiet_ran=""
+    # Measured in the window only when the harness (burl-perf-gate-run)
+    # was built there; otherwise both perf checks came from the store, and
+    # their load is an earlier run's, which the line must not call quiet.
+    perf_quiet_line() {
+      [ -n "$quiet_verdict" ] || return 0
+      if [ -n "$quiet_ran" ]; then
+        echo "perf gate, quiet window (start load ${quiet_load:-unread}): $quiet_verdict"
+      else
+        echo "perf gate, from the store (measured at load ${quiet_load:-unread} by an earlier run, not in this window): $quiet_verdict"
+      fi
+    }
+    perf_in=0
+    if [ "$flake" = 1 ]; then
+      grep -v '^#' "$tsv" | cut -f1 | grep -qx burl-perf-gate && perf_in=1
+    elif printf '%s\n' "${built[@]}" | grep -qx burl-perf-gate; then
+      perf_in=1
+    fi
+    if [ "$perf_in" = 1 ]; then
+      echo "perf: building its inputs, then the perf checks with the builder to themselves..."
+      # `logs  ->` is what the stall watchdog follows (burl-route,
+      # internal/stall): a log it is not told about is silence, and a long
+      # input build or wait for the window there got a real run killed
+      # (2026-12-08). The window also says every 5 min that it still waits.
+      ilog="${log%.log}-perf-inputs.log" qlog="${log%.log}-perf-quiet.log"
+      echo "logs  ->  $ilog"
+      echo "logs  ->  $qlog"
+      : >"$qlog"
+      nix build --no-link --print-build-logs "${limits[@]}" ".#burl-perf" ".#burl-perf-synth" \
+        >"$ilog" 2>&1 || echo "perf: its inputs did not all build ($ilog); the window builds what is left"
+      qcmd=(nix build --no-link --print-build-logs "${limits[@]}" "$(attr_of burl-perf ui)" "$(attr_of burl-perf-gate ui)")
+      qroute="${BURL_ROUTE:-$HOME/.local/state/burl-route/burl-route/bin/burl-route}"
+      qstatus=0
+      if [ ! -x "$qroute" ]; then
+        echo "burl-route quiet: no burl-route at $qroute; the perf checks build unquiet" >"$qlog"
+        "${qcmd[@]}" >>"$qlog" 2>&1 || qstatus=$?
+      # A burl-route from before `quiet` answers usage (exit 64), which must
+      # not read as the gate failing: asked first, with a command that
+      # cannot fail, so this recipe can land before that binary does.
+      elif ! BURL_ROUTE_LOCK= "$qroute" quiet -- true >/dev/null 2>&1; then
+        echo "burl-route quiet: $qroute has no quiet (deploy this revision's burl-route); the perf checks build unquiet" >"$qlog"
+        "${qcmd[@]}" >>"$qlog" 2>&1 || qstatus=$?
+      else
+        "$qroute" quiet --wait "${BURL_PERF_QUIET_WAIT:-1800}" -- "${qcmd[@]}" >"$qlog" 2>&1 || qstatus=$?
+      fi
+      # The window's lines and the holders it names under them ("  <lock>: ").
+      grep -E '^(burl-route quiet: |  [A-Za-z][A-Za-z0-9-]*[0-9]+: )' "$qlog" | sed 's/^/  /'
+      # The window's start load: the harness's own machine line, which
+      # checks.burl-perf keeps in its summary.txt.
+      perf_out="$(timeout 280 nix eval --raw "$(attr_of burl-perf ui).outPath" 2>/dev/null)"
+      quiet_load="$(timeout 280 nix store cat "$perf_out/summary.txt" 2>/dev/null | sed -n 's/^# machine: .*, load \([0-9.]*\) .*/\1/p' | head -1)"
+      grep -E '^burl-perf-gate> (FAIL|FLAKY|WARN|gate:)' "$qlog" | sed 's/^burl-perf-gate> /  /'
+      if [ "$qstatus" = 0 ]; then quiet_verdict="PASS"; else quiet_verdict="FAIL (exit $qstatus; $qlog)"; fi
+      grep -qE "^building '/nix/store/[^']*-burl-perf-gate-run\.drv'" "$qlog" && quiet_ran=1
+      perf_quiet_line
+    fi
+
     # No pipe. The status below is nix's; with `| tee` it would be
     # tee's, which is 0 essentially always.
     status=0
@@ -640,15 +709,25 @@ check *COMPONENTS:
       echo "--- last 40 lines of $log ---"
       tail -n 40 "$log"
       echo
+      perf_quiet_line
       echo "nix flake check FAILED (exit $status) -- $tree.  Full log: $log"
       # Deliberately no counts here.  A count from a red run is a
       # number nobody should be quoting anywhere.
       exit "$status"
     fi
 
-    [ "$bstatus" -ne 0 ] && exit "$bstatus"
+    if [ "$bstatus" -ne 0 ]; then perf_quiet_line; exit "$bstatus"; fi
     [ "$flake" = 1 ] && echo "nix flake check: exit 0 -- $tree"
     [ "${#built[@]}" -gt 0 ] && echo "nix build of ${#built[@]} check(s): exit 0 -- $tree"
+    # A FAIL in the quiet window is the gate's verdict. The build above
+    # took the gate again, unquiet (nix keeps no failure), and its pass
+    # cannot clear it (PERF-QUIET-B').
+    perf_quiet_line
+    case $quiet_verdict in
+      FAIL*)
+        echo "perf gate FAILED in its quiet window (start load ${quiet_load:-unread}); the unquiet build after it does not change that -- $tree"
+        exit 1 ;;
+    esac
     # Before the header, not after: this prints nix's "Git tree is dirty"
     # warning on stderr, and a warning landing in the middle of a table of
     # numbers looks like it is about one of them.

@@ -211,6 +211,20 @@
           cp log $out
         '';
 
+        # `just check` builds the perf checks first, with the builder to
+        # themselves (`burl-route quiet`), prints the gate's verdict with
+        # the window's start load, and a FAIL there stays red whatever the
+        # unquiet build after it does (plan 281, PERF-QUIET-B';
+        # perf-quiet-spec.sh).
+        burl-perf-quiet = pkgs.runCommand "burl-perf-quiet"
+          { nativeBuildInputs = [ pkgs.just pkgs.git ]; } ''
+          bash ${../deskbox/perf-quiet-spec.sh} ${../../justfile} ${../deskbox/check-counts.sh} ${../../perf/unjudged.sh} > log 2>&1 \
+            || { cat log; exit 1; }
+          cat log
+          grep -q '^perf-quiet-spec: every case holds$' log || { echo "the cases did not run"; exit 1; }
+          cp log $out
+        '';
+
         # `just tmp-sweep` lists a day-old temp dir nobody holds and a
         # Crystal cache whose worktree is gone, deletes nothing, and
         # `just worktree-remove` takes the worktree's cache with it (plan
