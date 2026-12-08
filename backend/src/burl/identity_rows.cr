@@ -10,7 +10,7 @@ module Burl
       alias Tables = Hash(String, {Array(String), Array(Array(DB::Any))})
 
       # The identity tables a sync carries (`SyncExchange`, `SyncTree`).
-      CARRIED = {"identity_keys", "alias_certificates", "cross_signatures", "key_revocations",
+      CARRIED = {"identity_keys", "alias_certificates", "cross_signatures", "key_revocations", "root_signatures",
                  "trust_records", "guidance_writes", "line_attributions", "attribution_writes"}
 
       # The tables a fork copies whole (`Fork.copy_identity`), and that a

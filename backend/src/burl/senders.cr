@@ -25,6 +25,21 @@ module Burl
       conn.exec "INSERT OR IGNORE INTO senders (token) VALUES (?)", token
     end
 
+    # The sender drain `import_id` came from: the machine whose key signed
+    # its incoming root (ID1-SENDER, note 1108), else its copy's lineage
+    # token; nil for a discovered source.
+    def self.token_for(session : DB::Database | DB::Connection, import_id : String) : String?
+      copy_id, theirs_root = Drains.source_of(session, import_id)
+      return nil unless copy_id
+      Identity::RootSign.signer_of(session, theirs_root) || copy_id
+    end
+
+    # The name a key-named sender's machine gave itself, or nil for a
+    # sender named by its copy's lineage token.
+    def self.key_name(session : DB::Database | DB::Connection, token : String) : String?
+      Identity::RootSign.machine_name(session, token)
+    end
+
     # Every sender, oldest first.
     def self.all(session : DB::Database | DB::Connection) : Array(Sender)
       rows = [] of Sender
