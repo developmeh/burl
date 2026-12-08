@@ -1123,7 +1123,7 @@ end
 # tells the model.
 
 describe "a writer refused by the other writer (#313)" do
-  it "raises rather than silently not writing, and recovers afterwards" do
+  it "raises rather than silently not writing, and recovers afterwards", tags: "busy_wait" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       note = notes.create(nil, "One", body: "one")
@@ -1270,31 +1270,33 @@ describe "two peers appending to one note (#315)" do
   end
 
   it "refuses rather than writing, and says so as a SQLite3::Exception" do
-    # `Burl::WriteRefused` narrows `SQLite3::Exception` on purpose: every
-    # recovery path in the UI rescues that type *by name* (#311, #313),
-    # and a refusal raised as a sibling would slip past all of them and
-    # take the window. This is what keeps the subclassing honest.
-    with_test_db do |db|
-      notes = Burl::Notes.new(db.db)
-      note = notes.create(nil, "Log", body: "one")
+    with_short_busy_timeout do
+      # `Burl::WriteRefused` narrows `SQLite3::Exception` on purpose: every
+      # recovery path in the UI rescues that type *by name* (#311, #313),
+      # and a refusal raised as a sibling would slip past all of them and
+      # take the window. This is what keeps the subclassing honest.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Log", body: "one")
 
-      refused = nil.as(Exception?)
-      holding_the_write_lock(db.path) do
-        begin
-          notes.append_body(note.id, "two")
-        rescue ex : SQLite3::Exception
-          refused = ex
+        refused = nil.as(Exception?)
+        holding_the_write_lock(db.path) do
+          begin
+            notes.append_body(note.id, "two")
+          rescue ex : SQLite3::Exception
+            refused = ex
+          end
         end
+
+        refused.should be_a(Burl::WriteRefused)
+        refused.try(&.message).should eq("database is locked")
+        # Nothing was written, which is what makes "call it again" a
+        # complete answer rather than a way to append twice.
+        notes.find(note.id).not_nil!.body.should eq("one")
+
+        notes.append_body(note.id, "two")
+        notes.find(note.id).not_nil!.body.should eq("one\n\ntwo")
       end
-
-      refused.should be_a(Burl::WriteRefused)
-      refused.try(&.message).should eq("database is locked")
-      # Nothing was written, which is what makes "call it again" a
-      # complete answer rather than a way to append twice.
-      notes.find(note.id).not_nil!.body.should eq("one")
-
-      notes.append_body(note.id, "two")
-      notes.find(note.id).not_nil!.body.should eq("one\n\ntwo")
     end
   end
 end
@@ -1327,51 +1329,55 @@ end
 # and `Database#close` does it on the way out.
 describe "a connection that met a refused write (#316)" do
   it "still commits the transactions that follow, on the same connection" do
-    with_test_db do |db|
-      notes = Burl::Notes.new(db.db)
-      note = notes.create(nil, "Poison", body: "one")
+    with_short_busy_timeout do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Poison", body: "one")
 
-      # A bare `@db.exec` write -- the shape `Blocks#set_text` and
-      # `Notes#rename` still have, and the one that leaves the statement
-      # behind. `Notes#rename` is used rather than raw SQL so this stays
-      # a statement burl actually issues.
-      refused = nil.as(Exception?)
-      holding_the_write_lock(db.path) do
-        begin
-          notes.rename(note.id, "blocked")
-        rescue ex : SQLite3::Exception
-          refused = ex
+        # A bare `@db.exec` write -- the shape `Blocks#set_text` and
+        # `Notes#rename` still have, and the one that leaves the statement
+        # behind. `Notes#rename` is used rather than raw SQL so this stays
+        # a statement burl actually issues.
+        refused = nil.as(Exception?)
+        holding_the_write_lock(db.path) do
+          begin
+            notes.rename(note.id, "blocked")
+          rescue ex : SQLite3::Exception
+            refused = ex
+          end
         end
-      end
-      refused.should be_a(SQLite3::Exception)
+        refused.should be_a(SQLite3::Exception)
 
-      # Every one of these failed before the reset, and the first is the
-      # one that matters: the connection is usable *immediately*, not
-      # after some later statement happens to re-run the poisoned SQL.
-      3.times { |i| notes.append_body(note.id, "after #{i}") }
-      notes.find(note.id).not_nil!.body.should eq("one\n\nafter 0\n\nafter 1\n\nafter 2")
-      notes.blocks.consistent?.should be_true
+        # Every one of these failed before the reset, and the first is the
+        # one that matters: the connection is usable *immediately*, not
+        # after some later statement happens to re-run the poisoned SQL.
+        3.times { |i| notes.append_body(note.id, "after #{i}") }
+        notes.find(note.id).not_nil!.body.should eq("one\n\nafter 0\n\nafter 1\n\nafter 2")
+        notes.blocks.consistent?.should be_true
+      end
     end
   end
 
   it "closes cleanly afterwards, with no write in between to heal it" do
-    # The narrow case: a refusal, and then nothing at all until the
-    # session ends. Nothing re-runs the poisoned statement, so this is
-    # `Database#close`'s own reset doing the work rather than a write's.
-    path = File.tempname("burl-spec-poison", ".burl")
-    db = Burl::Database.create(path)
-    begin
-      notes = Burl::Notes.new(db.db)
-      note = notes.create(nil, "Poison", body: "one")
-      holding_the_write_lock(path) do
-        begin
-          notes.rename(note.id, "blocked")
-        rescue SQLite3::Exception
+    with_short_busy_timeout do
+      # The narrow case: a refusal, and then nothing at all until the
+      # session ends. Nothing re-runs the poisoned statement, so this is
+      # `Database#close`'s own reset doing the work rather than a write's.
+      path = File.tempname("burl-spec-poison", ".burl")
+      db = Burl::Database.create(path)
+      begin
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Poison", body: "one")
+        holding_the_write_lock(path) do
+          begin
+            notes.rename(note.id, "blocked")
+          rescue SQLite3::Exception
+          end
         end
+        db.close
+      ensure
+        [path, "#{path}-wal", "#{path}-shm"].each { |p| File.delete(p) if File.exists?(p) }
       end
-      db.close
-    ensure
-      [path, "#{path}-wal", "#{path}-shm"].each { |p| File.delete(p) if File.exists?(p) }
     end
   end
 
@@ -1457,109 +1463,115 @@ end
 # defect does not live there.
 describe "a reader whose write was refused (#319)" do
   it "still sees the other writer's commits, through the transactional path" do
-    with_test_db do |reader|
-      peer = Burl::Database.open(reader.path)
-      begin
-        rn = Burl::Notes.new(reader.db)
-        pn = Burl::Notes.new(peer.db)
-        note = rn.create(nil, "Target", body: "gen0")
-        rn.find(note.id) # the read whose statement the pool caches
+    with_short_busy_timeout do
+      with_test_db do |reader|
+        peer = Burl::Database.open(reader.path)
+        begin
+          rn = Burl::Notes.new(reader.db)
+          pn = Burl::Notes.new(peer.db)
+          note = rn.create(nil, "Target", body: "gen0")
+          rn.find(note.id) # the read whose statement the pool caches
 
-        before = reader.data_version
-        holding_the_write_lock(reader.path) do
-          expect_raises(Burl::WriteRefused) { rn.set_body(note.id, "ours") }
-        end
+          before = reader.data_version
+          holding_the_write_lock(reader.path) do
+            expect_raises(Burl::WriteRefused) { rn.set_body(note.id, "ours") }
+          end
 
-        # Four generations rather than one: a single peer commit cannot
-        # tell a connection that recovered from one that pinned itself on
-        # the newest snapshot it happened to see.
-        4.times do |generation|
-          pn.set_body(note.id, "gen#{generation + 1}")
-          rn.find(note.id).not_nil!.body.should eq("gen#{generation + 1}")
+          # Four generations rather than one: a single peer commit cannot
+          # tell a connection that recovered from one that pinned itself on
+          # the newest snapshot it happened to see.
+          4.times do |generation|
+            pn.set_body(note.id, "gen#{generation + 1}")
+            rn.find(note.id).not_nil!.body.should eq("gen#{generation + 1}")
+          end
+          reader.data_version.should_not eq(before)
+        ensure
+          peer.close
         end
-        reader.data_version.should_not eq(before)
-      ensure
-        peer.close
       end
     end
   end
 
   it "still sees them after a bare-exec write, which no transaction wraps" do
-    # `Notes#rename` is an `@db.exec` and not a `WriteTransaction` window
-    # -- the shape #316's own group picked for the same reason, because
-    # it is a statement burl really issues. So the repair on the way out
-    # of a write window cannot reach it, and this is what says the
-    # frame's change signal does not depend on that reach.
-    with_test_db do |reader|
-      peer = Burl::Database.open(reader.path)
-      begin
-        rn = Burl::Notes.new(reader.db)
-        pn = Burl::Notes.new(peer.db)
-        note = rn.create(nil, "Target", body: "gen0")
-        rn.find(note.id)
+    with_short_busy_timeout do
+      # `Notes#rename` is an `@db.exec` and not a `WriteTransaction` window
+      # -- the shape #316's own group picked for the same reason, because
+      # it is a statement burl really issues. So the repair on the way out
+      # of a write window cannot reach it, and this is what says the
+      # frame's change signal does not depend on that reach.
+      with_test_db do |reader|
+        peer = Burl::Database.open(reader.path)
+        begin
+          rn = Burl::Notes.new(reader.db)
+          pn = Burl::Notes.new(peer.db)
+          note = rn.create(nil, "Target", body: "gen0")
+          rn.find(note.id)
 
-        holding_the_write_lock(reader.path) do
-          expect_raises(SQLite3::Exception) { rn.rename(note.id, "blocked") }
-        end
+          holding_the_write_lock(reader.path) do
+            expect_raises(SQLite3::Exception) { rn.rename(note.id, "blocked") }
+          end
 
-        4.times do |generation|
-          pn.set_body(note.id, "gen#{generation + 1}")
-          reader.data_version # the frame's change signal, and the repair
-          rn.find(note.id).not_nil!.body.should eq("gen#{generation + 1}")
+          4.times do |generation|
+            pn.set_body(note.id, "gen#{generation + 1}")
+            reader.data_version # the frame's change signal, and the repair
+            rn.find(note.id).not_nil!.body.should eq("gen#{generation + 1}")
+          end
+        ensure
+          peer.close
         end
-      ensure
-        peer.close
       end
     end
   end
 
   it "does not hold a read mark that stops the other writer checkpointing" do
-    # The consequence one layer out, and the reason this is worth more
-    # than a stale screen. A pinned reader holds a WAL read mark, so the
-    # peer's `wal_checkpoint(TRUNCATE)` inside ADR-0011's `#save` returns
-    # `busy=1, checkpointed=0` and copies nothing -- while `#save` itself
-    # returns successfully and sizes the file as though it had. Measured
-    # before the fix: twenty peer writes, `#save` reporting ok, and the
-    # `.burl` read on its own holding a five-byte body with all of it
-    # still in an 8 MB WAL. The iron rule ADR-0011 states -- a saved
-    # `.burl` carries everything -- was quietly not true.
-    with_test_db do |reader|
-      peer = Burl::Database.open(reader.path)
-      begin
-        rn = Burl::Notes.new(reader.db)
-        pn = Burl::Notes.new(peer.db)
-        note = rn.create(nil, "Target", body: "gen0")
-        rn.find(note.id)
-
-        holding_the_write_lock(reader.path) do
-          expect_raises(Burl::WriteRefused) { rn.set_body(note.id, "ours") }
-        end
-        reader.data_version
-        rn.find(note.id)
-
-        pn.set_body(note.id, "committed by the peer")
-        peer.save
-        busy, _, checkpointed = peer.db.query_one(
-          "PRAGMA wal_checkpoint(TRUNCATE)", as: {Int64, Int64, Int64})
-        busy.should eq(0)
-        checkpointed.should eq(0) # nothing left to copy, not nothing copied
-
-        # And the file on its own is what it says it is.
-        alone = "#{reader.path}.alone"
-        File.copy(reader.path, alone)
+    with_short_busy_timeout do
+      # The consequence one layer out, and the reason this is worth more
+      # than a stale screen. A pinned reader holds a WAL read mark, so the
+      # peer's `wal_checkpoint(TRUNCATE)` inside ADR-0011's `#save` returns
+      # `busy=1, checkpointed=0` and copies nothing -- while `#save` itself
+      # returns successfully and sizes the file as though it had. Measured
+      # before the fix: twenty peer writes, `#save` reporting ok, and the
+      # `.burl` read on its own holding a five-byte body with all of it
+      # still in an 8 MB WAL. The iron rule ADR-0011 states -- a saved
+      # `.burl` carries everything -- was quietly not true.
+      with_test_db do |reader|
+        peer = Burl::Database.open(reader.path)
         begin
-          check = DB.open("sqlite3://#{URI.encode_path(alone)}?immutable=1")
+          rn = Burl::Notes.new(reader.db)
+          pn = Burl::Notes.new(peer.db)
+          note = rn.create(nil, "Target", body: "gen0")
+          rn.find(note.id)
+
+          holding_the_write_lock(reader.path) do
+            expect_raises(Burl::WriteRefused) { rn.set_body(note.id, "ours") }
+          end
+          reader.data_version
+          rn.find(note.id)
+
+          pn.set_body(note.id, "committed by the peer")
+          peer.save
+          busy, _, checkpointed = peer.db.query_one(
+            "PRAGMA wal_checkpoint(TRUNCATE)", as: {Int64, Int64, Int64})
+          busy.should eq(0)
+          checkpointed.should eq(0) # nothing left to copy, not nothing copied
+
+          # And the file on its own is what it says it is.
+          alone = "#{reader.path}.alone"
+          File.copy(reader.path, alone)
           begin
-            check.scalar("SELECT body FROM notes WHERE id = ?", note.id)
-              .should eq("committed by the peer")
+            check = DB.open("sqlite3://#{URI.encode_path(alone)}?immutable=1")
+            begin
+              check.scalar("SELECT body FROM notes WHERE id = ?", note.id)
+                .should eq("committed by the peer")
+            ensure
+              check.close
+            end
           ensure
-            check.close
+            File.delete(alone) if File.exists?(alone)
           end
         ensure
-          File.delete(alone) if File.exists?(alone)
+          peer.close
         end
-      ensure
-        peer.close
       end
     end
   end
@@ -1603,39 +1615,41 @@ describe "a refused write, on every mutator (#317)" do
   # `{name, arrange, write}` -- `arrange` plants whatever the write needs
   # and hands back the argument, so each row is one line of intent.
   it "raises WriteRefused, not a bare SQLite3::Exception" do
-    with_test_db do |db|
-      notes = Burl::Notes.new(db.db)
-      blocks = notes.blocks
-      note = notes.create(nil, "Target", body: "one\ntwo\nthree")
-      other = notes.create(nil, "Elsewhere")
-      rows = blocks.of(note.id)
+    with_short_busy_timeout do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        blocks = notes.blocks
+        note = notes.create(nil, "Target", body: "one\ntwo\nthree")
+        other = notes.create(nil, "Elsewhere")
+        rows = blocks.of(note.id)
 
-      writes = {
-        "Blocks#set_text"       => -> { blocks.set_text(rows[0].stable_id, "x") },
-        "Blocks#set_rich_spans" => -> { blocks.set_rich_spans(rows[0].stable_id, nil) },
-        "Blocks#insert"         => -> { blocks.insert(note.id, "x", after: rows[2].ordinal); nil },
-        "Blocks#delete"         => -> { blocks.delete(rows[1].stable_id) },
-        "Blocks#reorder"        => -> { blocks.reorder(rows[2].stable_id, before: rows[0].ordinal) },
-        "Notes#rename"          => -> { notes.rename(note.id, "renamed") },
-        "Notes#set_format"      => -> { notes.set_format(note.id, "todotxt") },
-        "Notes#set_icon"        => -> { notes.set_icon(note.id, "star") },
-        "Notes#set_extension"   => -> { notes.set_extension(note.id, "rb") },
-        "Notes#set_rich_spans"  => -> { notes.set_rich_spans(note.id, "[]") },
-        "Notes#move"            => -> { notes.move(note.id, other.id, "a") },
-        "Notes#delete"          => -> { notes.delete(note.id) },
-      }
+        writes = {
+          "Blocks#set_text"       => -> { blocks.set_text(rows[0].stable_id, "x") },
+          "Blocks#set_rich_spans" => -> { blocks.set_rich_spans(rows[0].stable_id, nil) },
+          "Blocks#insert"         => -> { blocks.insert(note.id, "x", after: rows[2].ordinal); nil },
+          "Blocks#delete"         => -> { blocks.delete(rows[1].stable_id) },
+          "Blocks#reorder"        => -> { blocks.reorder(rows[2].stable_id, before: rows[0].ordinal) },
+          "Notes#rename"          => -> { notes.rename(note.id, "renamed") },
+          "Notes#set_format"      => -> { notes.set_format(note.id, "todotxt") },
+          "Notes#set_icon"        => -> { notes.set_icon(note.id, "star") },
+          "Notes#set_extension"   => -> { notes.set_extension(note.id, "rb") },
+          "Notes#set_rich_spans"  => -> { notes.set_rich_spans(note.id, "[]") },
+          "Notes#move"            => -> { notes.move(note.id, other.id, "a") },
+          "Notes#delete"          => -> { notes.delete(note.id) },
+        }
 
-      writes.each do |name, write|
-        holding_the_write_lock(db.path) do
-          # `WriteRefused` and not merely `SQLite3::Exception`: the
-          # distinction is what `burl-mcp` turns into retry advice and
-          # what #313's backoff reads, and a bare `exec` could not make
-          # it. Being a *subclass* is what keeps every existing
-          # `rescue SQLite3::Exception` working -- see
-          # `Burl::WriteRefused` for why that is load-bearing rather
-          # than taxonomy.
-          expect_raises(Burl::WriteRefused, /./, "#{name} was not refused as WriteRefused") do
-            write.call
+        writes.each do |name, write|
+          holding_the_write_lock(db.path) do
+            # `WriteRefused` and not merely `SQLite3::Exception`: the
+            # distinction is what `burl-mcp` turns into retry advice and
+            # what #313's backoff reads, and a bare `exec` could not make
+            # it. Being a *subclass* is what keeps every existing
+            # `rescue SQLite3::Exception` working -- see
+            # `Burl::WriteRefused` for why that is load-bearing rather
+            # than taxonomy.
+            expect_raises(Burl::WriteRefused, /./, "#{name} was not refused as WriteRefused") do
+              write.call
+            end
           end
         end
       end
@@ -1643,31 +1657,33 @@ describe "a refused write, on every mutator (#317)" do
   end
 
   it "leaves the connection reading the file rather than a frozen snapshot" do
-    # #319's injury, reached through a mutator rather than through
-    # `Notes#set_body`, and **without** the frame loop's `data_version`
-    # repair standing in the way -- because `burl-mcp` has no frame loop,
-    # and it is the process this file's whole ADR-0015 story is about.
-    #
-    # The read directly after the refusal is the one that used to land
-    # the pin, so it is taken here on purpose rather than skipped.
-    with_test_db do |db|
-      notes = Burl::Notes.new(db.db)
-      note = notes.create(nil, "Target", body: "gen0")
+    with_short_busy_timeout do
+      # #319's injury, reached through a mutator rather than through
+      # `Notes#set_body`, and **without** the frame loop's `data_version`
+      # repair standing in the way -- because `burl-mcp` has no frame loop,
+      # and it is the process this file's whole ADR-0015 story is about.
+      #
+      # The read directly after the refusal is the one that used to land
+      # the pin, so it is taken here on purpose rather than skipped.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Target", body: "gen0")
 
-      holding_the_write_lock(db.path) do
-        expect_raises(Burl::WriteRefused) { notes.rename(note.id, "blocked") }
-      end
-      notes.find(note.id) # the read that used to freeze the snapshot
-
-      peer = Burl::Database.open(db.path)
-      begin
-        peer_notes = Burl::Notes.new(peer.db)
-        3.times do |i|
-          peer_notes.set_body(note.id, "gen#{i + 1}")
-          notes.find(note.id).not_nil!.body.should eq("gen#{i + 1}")
+        holding_the_write_lock(db.path) do
+          expect_raises(Burl::WriteRefused) { notes.rename(note.id, "blocked") }
         end
-      ensure
-        peer.close
+        notes.find(note.id) # the read that used to freeze the snapshot
+
+        peer = Burl::Database.open(db.path)
+        begin
+          peer_notes = Burl::Notes.new(peer.db)
+          3.times do |i|
+            peer_notes.set_body(note.id, "gen#{i + 1}")
+            notes.find(note.id).not_nil!.body.should eq("gen#{i + 1}")
+          end
+        ensure
+          peer.close
+        end
       end
     end
   end
@@ -1695,30 +1711,32 @@ end
 # than a proxy for it.
 describe "a revert refused by the other writer (#480)" do
   it "refuses as a typed WriteRefused rather than a bare SQLite error" do
-    with_test_db do |db|
-      notes = Burl::Notes.new(db.db)
-      note = notes.create(nil, "Only", body: "first")
-      checkpoint = db.merkle.retain!("before edit")
-      notes.set_body(note.id, "second")
-      db.save
+    with_short_busy_timeout do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Only", body: "first")
+        checkpoint = db.merkle.retain!("before edit")
+        notes.set_body(note.id, "second")
+        db.save
 
-      holding_the_write_lock(db.path) do
-        expect_raises(Burl::WriteRefused) { db.revert_to!(checkpoint) }
+        holding_the_write_lock(db.path) do
+          expect_raises(Burl::WriteRefused) { db.revert_to!(checkpoint) }
+        end
+
+        # Nothing was written, and the retention did not survive the
+        # refusal either -- #438's row, now undone by the `ROLLBACK`
+        # rather than by a rescue arm, which is what makes it survive a
+        # kill as well as an exception.
+        Burl::Notes.new(db.db).find(note.id).not_nil!.body.should eq("second")
+        db.db.scalar(
+          "SELECT count(*) FROM merkle_roots WHERE reason LIKE 'revert to %'")
+          .as(Int64).should eq(0)
+
+        # And the handle still works, which is #319's half: a refusal that
+        # poisoned the connection would make retrying pointless.
+        db.revert_to!(checkpoint)
+        Burl::Notes.new(db.db).find(note.id).not_nil!.body.should eq("first")
       end
-
-      # Nothing was written, and the retention did not survive the
-      # refusal either -- #438's row, now undone by the `ROLLBACK`
-      # rather than by a rescue arm, which is what makes it survive a
-      # kill as well as an exception.
-      Burl::Notes.new(db.db).find(note.id).not_nil!.body.should eq("second")
-      db.db.scalar(
-        "SELECT count(*) FROM merkle_roots WHERE reason LIKE 'revert to %'")
-        .as(Int64).should eq(0)
-
-      # And the handle still works, which is #319's half: a refusal that
-      # poisoned the connection would make retrying pointless.
-      db.revert_to!(checkpoint)
-      Burl::Notes.new(db.db).find(note.id).not_nil!.body.should eq("first")
     end
   end
 end
@@ -1745,81 +1763,87 @@ end
 # never that it was complete.
 describe "a save that cannot drain the WAL (#320)" do
   it "raises rather than reporting a save it did not make" do
-    with_test_db do |db|
-      notes = Burl::Notes.new(db.db)
-      note = notes.create(nil, "Target", body: "gen0")
-      db.save
+    with_short_busy_timeout do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Target", body: "gen0")
+        db.save
 
-      holding_a_read_mark(db.path) do
-        20.times { |i| notes.set_body(note.id, "gen#{i + 1}") }
+        holding_a_read_mark(db.path) do
+          20.times { |i| notes.set_body(note.id, "gen#{i + 1}") }
 
-        # `SQLite3::Exception` as well as the specific class, because
-        # that is how every recovery path in the app catches it:
-        # `App#write_to_database!` into #313's frame backoff, Ctrl+S into
-        # the footer. Neither needed a line changed, and neither would
-        # have seen a sibling type.
-        error = expect_raises(Burl::Database::CheckpointBusy) { db.save }
-        error.should be_a(SQLite3::Exception)
+          # `SQLite3::Exception` as well as the specific class, because
+          # that is how every recovery path in the app catches it:
+          # `App#write_to_database!` into #313's frame backoff, Ctrl+S into
+          # the footer. Neither needed a line changed, and neither would
+          # have seen a sibling type.
+          error = expect_raises(Burl::Database::CheckpointBusy) { db.save }
+          error.should be_a(SQLite3::Exception)
 
-        # And the standing question still answers, which is what makes
-        # the raise a report rather than the only signal.
-        db.unflushed?.should be_true
+          # And the standing question still answers, which is what makes
+          # the raise a report rather than the only signal.
+          db.unflushed?.should be_true
+        end
       end
     end
   end
 
   it "leaves the file it could not update exactly as it found it" do
-    # The half that matters more than the raise. The sequence below the
-    # checkpoint truncates to `page_count * page_size` -- a size counting
-    # pages that are still in the WAL -- and staples a fresh tail over
-    # the top, so running it after a blocked checkpoint *replaces* a
-    # valid, merely-stale polyglot with one whose ZIP tail and SQLite
-    # header both claim content the file does not hold. Doing nothing is
-    # strictly better, and doing nothing is what raising before
-    # `page_count` achieves.
-    with_test_db do |db|
-      notes = Burl::Notes.new(db.db)
-      note = notes.create(nil, "Target", body: "gen0")
-      db.save
-      before = File.read(db.path).to_slice
+    with_short_busy_timeout do
+      # The half that matters more than the raise. The sequence below the
+      # checkpoint truncates to `page_count * page_size` -- a size counting
+      # pages that are still in the WAL -- and staples a fresh tail over
+      # the top, so running it after a blocked checkpoint *replaces* a
+      # valid, merely-stale polyglot with one whose ZIP tail and SQLite
+      # header both claim content the file does not hold. Doing nothing is
+      # strictly better, and doing nothing is what raising before
+      # `page_count` achieves.
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Target", body: "gen0")
+        db.save
+        before = File.read(db.path).to_slice
 
-      holding_a_read_mark(db.path) do
-        20.times { |i| notes.set_body(note.id, "gen#{i + 1}") }
-        expect_raises(Burl::Database::CheckpointBusy) { db.save }
+        holding_a_read_mark(db.path) do
+          20.times { |i| notes.set_body(note.id, "gen#{i + 1}") }
+          expect_raises(Burl::Database::CheckpointBusy) { db.save }
+        end
+
+        File.read(db.path).to_slice.should eq(before)
       end
-
-      File.read(db.path).to_slice.should eq(before)
     end
   end
 
   it "drains, and tells the truth about it, once the reader lets go" do
-    with_test_db do |db|
-      notes = Burl::Notes.new(db.db)
-      note = notes.create(nil, "Target", body: "gen0")
-      db.save
+    with_short_busy_timeout do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        note = notes.create(nil, "Target", body: "gen0")
+        db.save
 
-      holding_a_read_mark(db.path) do
-        20.times { |i| notes.set_body(note.id, "gen#{i + 1}") }
-        expect_raises(Burl::Database::CheckpointBusy) { db.save }
-      end
-
-      db.save
-      db.unflushed?.should be_false
-
-      # The rule itself: the `.burl` on its own, with no `-wal` beside
-      # it, is everything.
-      alone = "#{db.path}.alone"
-      File.copy(db.path, alone)
-      begin
-        check = DB.open("sqlite3://#{URI.encode_path(alone)}?immutable=1")
-        begin
-          check.scalar("SELECT body FROM notes WHERE id = ?", note.id)
-            .should eq("gen20")
-        ensure
-          check.close
+        holding_a_read_mark(db.path) do
+          20.times { |i| notes.set_body(note.id, "gen#{i + 1}") }
+          expect_raises(Burl::Database::CheckpointBusy) { db.save }
         end
-      ensure
-        File.delete(alone) if File.exists?(alone)
+
+        db.save
+        db.unflushed?.should be_false
+
+        # The rule itself: the `.burl` on its own, with no `-wal` beside
+        # it, is everything.
+        alone = "#{db.path}.alone"
+        File.copy(db.path, alone)
+        begin
+          check = DB.open("sqlite3://#{URI.encode_path(alone)}?immutable=1")
+          begin
+            check.scalar("SELECT body FROM notes WHERE id = ?", note.id)
+              .should eq("gen20")
+          ensure
+            check.close
+          end
+        ensure
+          File.delete(alone) if File.exists?(alone)
+        end
       end
     end
   end
@@ -1841,45 +1865,47 @@ end
 # rather than by reading this file.
 describe "a refused write, on the mutators #317 left (#322)" do
   it "raises WriteRefused, not a bare SQLite3::Exception" do
-    with_test_db do |db|
-      notes = Burl::Notes.new(db.db)
-      merkle = Burl::Merkle.new(db.db)
-      dictionary = Burl::Dictionary.new(db.db)
-      attachments = Burl::Attachments.new(db.db)
-      note = notes.create(nil, "Target", body: "one\ntwo")
-      # Garbage for `Merkle#gc!`: since plan 247 it deletes in batches and
-      # takes no write window when there is nothing to delete, so a store
-      # with no garbage has nothing to refuse. The first version, named by
-      # nothing once the checkpoints go, is that garbage.
-      notes.set_body(note.id, "one\ntwo\nthree")
-      db.db.exec("DELETE FROM merkle_roots WHERE kind IN ('checkpoint', 'history')")
-      merkle.pin!("existing")
-      sqlar = attachments.add_sqlar(note.id, "small.txt", "hello".to_slice)
+    with_short_busy_timeout do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        merkle = Burl::Merkle.new(db.db)
+        dictionary = Burl::Dictionary.new(db.db)
+        attachments = Burl::Attachments.new(db.db)
+        note = notes.create(nil, "Target", body: "one\ntwo")
+        # Garbage for `Merkle#gc!`: since plan 247 it deletes in batches and
+        # takes no write window when there is nothing to delete, so a store
+        # with no garbage has nothing to refuse. The first version, named by
+        # nothing once the checkpoints go, is that garbage.
+        notes.set_body(note.id, "one\ntwo\nthree")
+        db.db.exec("DELETE FROM merkle_roots WHERE kind IN ('checkpoint', 'history')")
+        merkle.pin!("existing")
+        sqlar = attachments.add_sqlar(note.id, "small.txt", "hello".to_slice)
 
-      writes = {
-        "Merkle#recompute!"         => -> { merkle.recompute!(note.id) },
-        "Merkle#update_root!"       => -> { merkle.update_root! },
-        "Merkle#pin!"               => -> { merkle.pin!("blocked") },
-        "Merkle#unpin!"             => -> { merkle.unpin!("existing") },
-        "Merkle#prune_history!"     => -> { merkle.prune_history!(keep: 0, max_age_days: 0); nil },
-        "Merkle#prune_checkpoints!" => -> {
-          merkle.prune_checkpoints!(dense_hours: 0, daily_keep_days: 0, monthly_keep_days: 0)
-          nil
-        },
-        "Merkle#rebuild!"          => -> { merkle.rebuild! },
-        "Merkle#gc!"               => -> { merkle.gc!; nil },
-        "Blocks#materialise!"      => -> { notes.blocks.materialise!(note.id) },
-        "Dictionary#learn"         => -> { dictionary.learn("blocked"); nil },
-        "Dictionary#forget"        => -> { dictionary.forget("blocked"); nil },
-        "Attachments#add_sqlar"    => -> { attachments.add_sqlar(note.id, "b.txt", "b".to_slice); nil },
-        "Attachments#add_shortcut" => -> { attachments.add_shortcut(note.id, "/tmp/t322.bin"); nil },
-        "Attachments#remove"       => -> { attachments.remove(sqlar) },
-      }
+        writes = {
+          "Merkle#recompute!"         => -> { merkle.recompute!(note.id) },
+          "Merkle#update_root!"       => -> { merkle.update_root! },
+          "Merkle#pin!"               => -> { merkle.pin!("blocked") },
+          "Merkle#unpin!"             => -> { merkle.unpin!("existing") },
+          "Merkle#prune_history!"     => -> { merkle.prune_history!(keep: 0, max_age_days: 0); nil },
+          "Merkle#prune_checkpoints!" => -> {
+            merkle.prune_checkpoints!(dense_hours: 0, daily_keep_days: 0, monthly_keep_days: 0)
+            nil
+          },
+          "Merkle#rebuild!"          => -> { merkle.rebuild! },
+          "Merkle#gc!"               => -> { merkle.gc!; nil },
+          "Blocks#materialise!"      => -> { notes.blocks.materialise!(note.id) },
+          "Dictionary#learn"         => -> { dictionary.learn("blocked"); nil },
+          "Dictionary#forget"        => -> { dictionary.forget("blocked"); nil },
+          "Attachments#add_sqlar"    => -> { attachments.add_sqlar(note.id, "b.txt", "b".to_slice); nil },
+          "Attachments#add_shortcut" => -> { attachments.add_shortcut(note.id, "/tmp/t322.bin"); nil },
+          "Attachments#remove"       => -> { attachments.remove(sqlar) },
+        }
 
-      writes.each do |name, write|
-        holding_the_write_lock(db.path) do
-          expect_raises(Burl::WriteRefused, /./, "#{name} was not refused as WriteRefused") do
-            write.call
+        writes.each do |name, write|
+          holding_the_write_lock(db.path) do
+            expect_raises(Burl::WriteRefused, /./, "#{name} was not refused as WriteRefused") do
+              write.call
+            end
           end
         end
       end
@@ -1893,29 +1919,31 @@ describe "a refused write, on the mutators #317 left (#322)" do
   # window, a refused sweep left every later read-only tool call
   # answering out of one frozen snapshot until the process restarted.
   it "leaves the connection reading the file rather than a frozen snapshot" do
-    with_test_db do |db|
-      notes = Burl::Notes.new(db.db)
-      merkle = Burl::Merkle.new(db.db)
-      note = notes.create(nil, "Target", body: "gen0")
-      # Garbage, so the batched gc has a batch to be refused (see above).
-      notes.set_body(note.id, "gen0, again")
-      notes.set_body(note.id, "gen0")
-      db.db.exec("DELETE FROM merkle_roots WHERE kind IN ('checkpoint', 'history')")
+    with_short_busy_timeout do
+      with_test_db do |db|
+        notes = Burl::Notes.new(db.db)
+        merkle = Burl::Merkle.new(db.db)
+        note = notes.create(nil, "Target", body: "gen0")
+        # Garbage, so the batched gc has a batch to be refused (see above).
+        notes.set_body(note.id, "gen0, again")
+        notes.set_body(note.id, "gen0")
+        db.db.exec("DELETE FROM merkle_roots WHERE kind IN ('checkpoint', 'history')")
 
-      holding_the_write_lock(db.path) do
-        expect_raises(Burl::WriteRefused) { merkle.gc! }
-      end
-      notes.find(note.id) # the read that used to land the pin
-
-      peer = Burl::Database.open(db.path)
-      begin
-        peer_notes = Burl::Notes.new(peer.db)
-        3.times do |i|
-          peer_notes.set_body(note.id, "gen#{i + 1}")
-          notes.find(note.id).not_nil!.body.should eq("gen#{i + 1}")
+        holding_the_write_lock(db.path) do
+          expect_raises(Burl::WriteRefused) { merkle.gc! }
         end
-      ensure
-        peer.close
+        notes.find(note.id) # the read that used to land the pin
+
+        peer = Burl::Database.open(db.path)
+        begin
+          peer_notes = Burl::Notes.new(peer.db)
+          3.times do |i|
+            peer_notes.set_body(note.id, "gen#{i + 1}")
+            notes.find(note.id).not_nil!.body.should eq("gen#{i + 1}")
+          end
+        ensure
+          peer.close
+        end
       end
     end
   end

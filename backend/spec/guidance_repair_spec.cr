@@ -564,20 +564,22 @@ describe "burl-backend repair-guidance (burl-support's findings)" do
   end
 
   it "reports the repair as written when a reader stops only the checkpoint (burl-support P5)" do
-    with_drained do |path, id, mine, _theirs|
-      other = Burl::Database.open(path)
-      begin
-        other.db.exec "BEGIN"
-        other.db.scalar("SELECT count(*) FROM guidance_blocks WHERE note_id = ?", id).should eq(7)
-        run = cli("repair-guidance", path, "--keep=#{mine[0][0, 12]}")
-        other.db.exec "COMMIT"
-        run.stderr.should eq("")
-        run.status.should eq(0)
-        run.stdout.should contain(%(note "G": kept #{mine[0][0, 12]} (4 lines), removed 3 lines))
-        run.stdout.should contain("the repair is written, but another program holds #{path} open")
-        rows(other, id).should eq(mine[1])
-      ensure
-        other.close
+    with_short_busy_timeout do
+      with_drained do |path, id, mine, _theirs|
+        other = Burl::Database.open(path)
+        begin
+          other.db.exec "BEGIN"
+          other.db.scalar("SELECT count(*) FROM guidance_blocks WHERE note_id = ?", id).should eq(7)
+          run = cli("repair-guidance", path, "--keep=#{mine[0][0, 12]}")
+          other.db.exec "COMMIT"
+          run.stderr.should eq("")
+          run.status.should eq(0)
+          run.stdout.should contain(%(note "G": kept #{mine[0][0, 12]} (4 lines), removed 3 lines))
+          run.stdout.should contain("the repair is written, but another program holds #{path} open")
+          rows(other, id).should eq(mine[1])
+        ensure
+          other.close
+        end
       end
     end
   end

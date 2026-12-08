@@ -260,22 +260,24 @@ describe "SLICE MEMO's marks" do
   end
 
   it "are skipped on a held file, and the list and answers still come back" do
-    with_memo_db(QUESTIONS) do |db, notes, note, ids|
-      tools = session_tools(notes, db, SESSION)
-      notes.annotate(note.id, ids[0], "r", PERSON)
-      db.save
-      other = Burl::Database.open(db.path)
-      begin
-        other.db.exec "BEGIN IMMEDIATE"
-        list = memo_json(tools, "burl_annotation_list", %({"id":#{note.id}}))
-        {list["marked_seen"].as_bool, list["count"].as_i}.should eq({false, 1})
-        answers = memo_json(tools, "burl_question_answers", %({"note_id":#{note.id}}))
-        {answers["marked_seen"].as_bool, answers["count"].as_i}.should eq({false, 2})
-        other.db.exec "ROLLBACK"
-      ensure
-        other.close
+    with_short_busy_timeout do
+      with_memo_db(QUESTIONS) do |db, notes, note, ids|
+        tools = session_tools(notes, db, SESSION)
+        notes.annotate(note.id, ids[0], "r", PERSON)
+        db.save
+        other = Burl::Database.open(db.path)
+        begin
+          other.db.exec "BEGIN IMMEDIATE"
+          list = memo_json(tools, "burl_annotation_list", %({"id":#{note.id}}))
+          {list["marked_seen"].as_bool, list["count"].as_i}.should eq({false, 1})
+          answers = memo_json(tools, "burl_question_answers", %({"note_id":#{note.id}}))
+          {answers["marked_seen"].as_bool, answers["count"].as_i}.should eq({false, 2})
+          other.db.exec "ROLLBACK"
+        ensure
+          other.close
+        end
+        counts(memo_of(tools, note.id)).should eq({1, 1, 1, 1})
       end
-      counts(memo_of(tools, note.id)).should eq({1, 1, 1, 1})
     end
   end
 

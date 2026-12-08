@@ -344,19 +344,21 @@ describe "Database.open_or_hold" do
   end
 
   it "waits and refuses, as .open does, for a held file behind this build" do
-    # A held pool cannot migrate, so it does not try to read a schema
-    # older than this build's queries.
-    with_test_db do |db|
-      path = db.path
-      db.db.exec "PRAGMA user_version = #{Burl::Migrate::CURRENT_VERSION - 1}"
-      hold_lock(path) do
-        expect_raises(Burl::Database::OpenBusy) { Burl::Database.open_or_hold(path) }
+    with_short_busy_timeout do
+      # A held pool cannot migrate, so it does not try to read a schema
+      # older than this build's queries.
+      with_test_db do |db|
+        path = db.path
+        db.db.exec "PRAGMA user_version = #{Burl::Migrate::CURRENT_VERSION - 1}"
+        hold_lock(path) do
+          expect_raises(Burl::Database::OpenBusy) { Burl::Database.open_or_hold(path) }
+        end
+        # Unheld, the same file opens and is migrated as ever.
+        database = Burl::Database.open_or_hold(path)
+        database.held?.should be_false
+        database.db.scalar("PRAGMA user_version").should eq(Burl::Migrate::CURRENT_VERSION)
+        database.close
       end
-      # Unheld, the same file opens and is migrated as ever.
-      database = Burl::Database.open_or_hold(path)
-      database.held?.should be_false
-      database.db.scalar("PRAGMA user_version").should eq(Burl::Migrate::CURRENT_VERSION)
-      database.close
     end
   end
 

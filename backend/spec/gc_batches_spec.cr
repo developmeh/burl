@@ -158,15 +158,17 @@ describe "Merkle#gc! in batches (plan 247, COMPACTMCP)" do
   end
 
   it "is refused, deleting nothing, while another connection holds the write lock" do
-    with_test_db do |db|
-      garbage_v1!(db)
-      garbage = garbage_count(db)
-      # Waits out the connection's busy_timeout (5 s) first: the batches
-      # run on a pinned connection, which `.with_busy_timeout` does not reach.
-      holding_the_write_lock(db.path) do
-        expect_raises(Burl::WriteRefused) { db.merkle.gc! }
+    with_short_busy_timeout do
+      with_test_db do |db|
+        garbage_v1!(db)
+        garbage = garbage_count(db)
+        # Waits out the connection's busy_timeout (5 s) first: the batches
+        # run on a pinned connection, which `.with_busy_timeout` does not reach.
+        holding_the_write_lock(db.path) do
+          expect_raises(Burl::WriteRefused) { db.merkle.gc! }
+        end
+        garbage_count(db).should eq(garbage)
       end
-      garbage_count(db).should eq(garbage)
     end
   end
 end

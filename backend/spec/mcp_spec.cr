@@ -2231,29 +2231,31 @@ describe Burl::MCP::Tools do
     end
 
     it "tells the caller to try again when another writer holds the file" do
-      # Ticket #315. What reached the model before was `database is
-      # locked` -- a SQLite string, which says nothing about whether
-      # anything was written and nothing about what to do. Both halves of
-      # the replacement matter, and "nothing changed" is the one that
-      # makes calling again safe rather than a way to append twice.
-      with_tools do |tools, notes, db|
-        note = notes.create(nil, "Log", body: "one")
-        failure = nil.as(Exception?)
-        holding_the_write_lock(db.path) do
-          begin
-            tools.call("burl_note_append", args(%({"id":#{note.id},"text":"two"})))
-          rescue ex
-            failure = ex
+      with_short_busy_timeout do
+        # Ticket #315. What reached the model before was `database is
+        # locked` -- a SQLite string, which says nothing about whether
+        # anything was written and nothing about what to do. Both halves of
+        # the replacement matter, and "nothing changed" is the one that
+        # makes calling again safe rather than a way to append twice.
+        with_tools do |tools, notes, db|
+          note = notes.create(nil, "Log", body: "one")
+          failure = nil.as(Exception?)
+          holding_the_write_lock(db.path) do
+            begin
+              tools.call("burl_note_append", args(%({"id":#{note.id},"text":"two"})))
+            rescue ex
+              failure = ex
+            end
           end
+
+          failure.should be_a(Burl::MCP::Tools::ToolFailure)
+          failure.try(&.message).should eq(Burl::MCP::Tools::RETRY_ADVICE)
+          failure.try(&.message).to_s.should contain("Nothing changed")
+          notes.find(note.id).not_nil!.body.should eq("one")
+
+          tools.call("burl_note_append", args(%({"id":#{note.id},"text":"two"})))
+          notes.find(note.id).not_nil!.body.should eq("one\n\ntwo")
         end
-
-        failure.should be_a(Burl::MCP::Tools::ToolFailure)
-        failure.try(&.message).should eq(Burl::MCP::Tools::RETRY_ADVICE)
-        failure.try(&.message).to_s.should contain("Nothing changed")
-        notes.find(note.id).not_nil!.body.should eq("one")
-
-        tools.call("burl_note_append", args(%({"id":#{note.id},"text":"two"})))
-        notes.find(note.id).not_nil!.body.should eq("one\n\ntwo")
       end
     end
 

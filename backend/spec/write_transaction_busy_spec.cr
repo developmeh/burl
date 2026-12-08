@@ -98,7 +98,7 @@ describe "WriteTransaction.with_busy_timeout" do
 
   # The refusal path's restore. MUTANT: without it the second write here
   # refuses at once, as the override's did.
-  it "leaves the next ordinary write waiting the full busy_timeout after a refusal" do
+  it "leaves the next ordinary write waiting the full busy_timeout after a refusal", tags: "busy_wait" do
     with_test_db do |db|
       holding_lock(db) do
         refused_ms do
@@ -115,7 +115,7 @@ describe "WriteTransaction.with_busy_timeout" do
   # POST /receive writes from a fiber of its own; a fiber that gets a
   # turn while the frame's scope is open must still wait. MUTANT: a
   # class-wide override makes the other fiber refuse at once.
-  it "leaves another fiber's write inside the scope waiting the full busy_timeout" do
+  it "leaves another fiber's write inside the scope waiting the full busy_timeout", tags: "busy_wait" do
     with_test_db do |db|
       holding_lock(db) do
         waited = Channel(Float64).new
@@ -179,7 +179,7 @@ describe "WriteTransaction.with_busy_timeout" do
 
     # MUTANT: `.under_override` without its ensure-restore leaves the
     # checkpoint's connection at 0, and this unscoped save refuses at once.
-    it "leaves the next ordinary save waiting the full busy_timeout after a scoped refusal" do
+    it "leaves the next ordinary save waiting the full busy_timeout after a scoped refusal", tags: "busy_wait" do
       with_test_db do |db|
         notes = Burl::Notes.new(db.db)
         note = notes.create(nil, "N", body: "one")
@@ -232,7 +232,7 @@ describe "Guidance's acceptance and stop writes under a held lock (plan 285)" do
 
   # The CLI's case, and the control that the window is the ordinary one:
   # with no scope the write still waits busy_timeout before refusing.
-  it "still waits the full busy_timeout outside any scope" do
+  it "still waits the full busy_timeout outside any scope", tags: "busy_wait" do
     with_guided_note do |db, guidance, id|
       holding_lock(db) do
         refused_ms { guidance.stop!(id) }.should be >= Burl::Database::BUSY_TIMEOUT_MS - 200
@@ -242,7 +242,7 @@ describe "Guidance's acceptance and stop writes under a held lock (plan 285)" do
 end
 
 describe "Archive.archive! under a frame's refuse-at-once scope (plan 285)" do
-  it "waits for the lock rather than refusing part way" do
+  it "waits for the lock rather than refusing part way", tags: "busy_wait" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       note = notes.create(nil, "Done with", "body")

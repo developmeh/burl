@@ -139,22 +139,24 @@ describe "ADR-0052 amendment: removing a remark" do
     # waits out the busy timeout and refuses -- F4's shape, which the
     # amendment ships documented (about 5 s, note 379).
     it "refuses on a held file and changes nothing" do
-      with_test_db do |db|
-        notes = Burl::Notes.new(db.db)
-        note = notes.create(nil, "A", body: "one")
-        remark = notes.annotate(note.id, notes.blocks.of(note.id)[0].stable_id, "r", AUTHOR, T1)
-        db.save
-        other = Burl::Database.open(db.path)
-        begin
-          other.db.exec "BEGIN IMMEDIATE"
-          expect_raises(Burl::WriteRefused) do
-            notes.remove_annotation(remark.stable_id, T2)
+      with_short_busy_timeout do
+        with_test_db do |db|
+          notes = Burl::Notes.new(db.db)
+          note = notes.create(nil, "A", body: "one")
+          remark = notes.annotate(note.id, notes.blocks.of(note.id)[0].stable_id, "r", AUTHOR, T1)
+          db.save
+          other = Burl::Database.open(db.path)
+          begin
+            other.db.exec "BEGIN IMMEDIATE"
+            expect_raises(Burl::WriteRefused) do
+              notes.remove_annotation(remark.stable_id, T2)
+            end
+            other.db.exec "ROLLBACK"
+          ensure
+            other.close
           end
-          other.db.exec "ROLLBACK"
-        ensure
-          other.close
+          row_of(db, remark.stable_id).removed_seq.should eq(0)
         end
-        row_of(db, remark.stable_id).removed_seq.should eq(0)
       end
     end
 

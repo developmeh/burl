@@ -60,7 +60,11 @@ describe "a pre-merkle notebook opened the way burl-ui opens one" do
   # The launch waits instead, for the busy timeout, and then raises
   # `OpenBusy`, which `ui.cr` answers with its "is busy" lines and exit
   # 75.
-  it "waits and then reports busy at launch while another program writes it" do
+  #
+  # Tagged `busy_wait` (BUSYWAIT, #382): the wait is `Database.enter_wal_mode`
+  # retrying the WAL switch to its `BUSY_TIMEOUT_MS` deadline, which
+  # `with_short_busy_timeout` cannot shorten, and it is what this tests.
+  it "waits and then reports busy at launch while another program writes it", tags: "busy_wait" do
     with_v0_notebook do |path|
       holding_the_write_lock(path) do
         expect_raises(Burl::Database::OpenBusy) do
