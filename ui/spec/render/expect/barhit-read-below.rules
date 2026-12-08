@@ -1,0 +1,6 @@
+# BARHIT: a press just below the RUN bar, on the footer, in the reading
+# view, fires nothing: the recipe stays unaccepted and no panel opens.
+mode Tree
+recipe_run_panel none
+recipe_run_status 
+recipe_run_bar  | preview, step through (dimmed), run (dimmed), read and accept | not accepted

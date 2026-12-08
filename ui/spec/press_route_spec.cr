@@ -126,12 +126,14 @@ private def gesture(x : Int32, y : Int32,
                     left_pressed = false, right_pressed = false,
                     in_body_pane = false, on_toolbar = false,
                     in_context_controls = false, on_gutter = false,
-                    on_search_surface = false, on_footer_bell = false) : Gesture
+                    on_search_surface = false, on_footer_bell = false,
+                    on_recipe_run = false) : Gesture
   Burl::UI::PressRoute.body_gesture(x, y,
     left_pressed: left_pressed, right_pressed: right_pressed, panes: PANES,
     in_body_pane: in_body_pane, on_toolbar: on_toolbar,
     in_context_controls: in_context_controls, on_gutter: on_gutter,
-    on_search_surface: on_search_surface, on_footer_bell: on_footer_bell)
+    on_search_surface: on_search_surface, on_footer_bell: on_footer_bell,
+    on_recipe_run: on_recipe_run)
 end
 
 # The same window with the tree pane dragged narrow.
@@ -794,6 +796,32 @@ describe "the footer bell in Mode::EditBody (plan 369 slice 2)" do
 
   it "declines a right press on the bell, as on the rest of the footer" do
     gesture(500, FOOTER_Y, right_pressed: true, on_footer_bell: true).should eq Gesture::Ignore
+  end
+end
+
+# BARHIT (Paul, 2026-12-08, on v1.81.0): a recipe's RUN bar is drawn over the
+# foot of the body pane, so `in_body_pane` says yes to it, and a press on a
+# button while the recipe was being edited fell to the caret block: the caret
+# went to the text behind the bar and the button never fired.
+describe "the RUN bar in Mode::EditBody (BARHIT)" do
+  it "answers a press on the bar before the caret sees it" do
+    gesture(*IN_BODY, left_pressed: true, in_body_pane: true, on_recipe_run: true)
+      .should eq Gesture::ClickRecipeRun
+  end
+
+  it "takes the press from a gutter mark or a card's row under the bar" do
+    gesture(*IN_BODY, left_pressed: true, in_body_pane: true, on_gutter: true,
+      on_recipe_run: true).should eq Gesture::ClickRecipeRun
+  end
+
+  it "leaves the toolbar, drawn over the bar, first" do
+    gesture(*IN_BODY, left_pressed: true, in_body_pane: true, on_toolbar: true,
+      on_recipe_run: true).should eq Gesture::ToolbarButton
+  end
+
+  it "keeps a right press on the text's spelling menu" do
+    gesture(*IN_BODY, right_pressed: true, in_body_pane: true, on_recipe_run: true)
+      .should eq Gesture::RightClickInBody
   end
 end
 

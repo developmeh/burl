@@ -55,6 +55,11 @@ module Burl
         # x range but above its text -- so it has to be answered before
         # anything that asks `in_body_pane?`.
         ToolbarButton
+        # A recipe's RUN bar or panel (BARHIT), drawn over the foot of the
+        # body pane. Answered by `#handle_click` with the editor kept open,
+        # as `ClickContextControls` is: a button runs, and the rest of the
+        # panel takes the press so it never reaches the text behind it.
+        ClickRecipeRun
         # #338: the conflict mark in the body's left gutter, which is
         # inside the body pane and is not text. Opens the resolver for
         # that line without moving the caret.
@@ -143,8 +148,13 @@ module Burl
                             on_gutter : Bool = false,
                             on_search_surface : Bool = false,
                             on_remark_add : Bool = false,
-                            on_footer_bell : Bool = false) : Gesture
+                            on_footer_bell : Bool = false,
+                            on_recipe_run : Bool = false) : Gesture
         return Gesture::ToolbarButton if left_pressed && on_toolbar
+        # The RUN bar covers the text, the gutter and any card under it, so
+        # it is asked before each of them. The toolbar is drawn over it and
+        # stays first.
+        return Gesture::ClickRecipeRun if left_pressed && on_recipe_run
         # #338's conflict mark, and it is second for the reason the
         # toolbar is first: it is inside the body pane's rectangle, so
         # `in_body_pane` says yes to it, and everything below would

@@ -9586,3 +9586,27 @@ rt-open-could-not-run	expand-all	4	1280x800
 export-stripped-renamed	export-stripped,browse-confirm	4	1280x800
 kept-mode-typed	expand-all,edit-body,type:typed,escape	4	1280x800
 kept-mode-not-kept	reorder-down	4	1280x800
+
+# BARHIT (plan 430 backlog, Paul 2026-12-08 on v1.81.0): every RUN bar button,
+# and the accept panel's accept and close, pressed at its drawn center, in the
+# reading view and in the editor after a click into the text. In the editor a
+# real press on the bar was a caret press on the text behind it, and fired
+# nothing (measured on a real display); a scripted one reached the button,
+# so no scenario saw it until `#scripted_edit_body_click` took the real
+# caret arm. -below presses just under the bar, on the footer, and fires
+# nothing. Centers are read off the frame: bar buttons y 754..773, the accept
+# panel's header buttons y 336..355 (accept x 584..642, close 651..699).
+barhit-read-preview	click:487:763	4	1280x800
+barhit-read-step	recipe-accept,click:578:763	4	1280x800
+barhit-read-run	recipe-accept,click:654:763	4	1280x800
+barhit-read-accept	click:742:763	4	1280x800
+barhit-read-below	click:742:785	4	1280x800
+barhit-edit-preview	click:700:106,click:487:763	4	1280x800
+barhit-edit-step	recipe-accept,click:700:106,click:578:763	4	1280x800
+barhit-edit-run	recipe-accept,click:700:106,click:654:763	4	1280x800
+barhit-edit-accept	click:700:106,click:742:763	4	1280x800
+barhit-edit-below	click:700:106,click:742:785	4	1280x800
+barhit-panel-read-accept	click:742:763,click:613:345	4	1280x800
+barhit-panel-read-close	click:742:763,click:675:345	4	1280x800
+barhit-panel-edit-accept	click:700:106,click:742:763,click:613:345	4	1280x800
+barhit-panel-edit-close	click:700:106,click:742:763,click:675:345	4	1280x800

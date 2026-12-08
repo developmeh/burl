@@ -1,0 +1,5 @@
+# BARHIT: read and accept, pressed at its drawn center in the editor, after a click into the text, accepts
+# a recipe that calls no verb note.
+mode EditBody
+recipe_run_panel none
+recipe_run_bar  | preview, step through, run | next Mon 07:00 - not run yet
