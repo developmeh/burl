@@ -11,6 +11,11 @@ module Burl
     class App
       # Every sender this notebook knows, by token, read with the list.
       @proposal_senders = {} of String => Burl::Senders::Sender
+      # Each arrival's sender token, by import id (ID1-SENDER: a machine's key
+      # when its signature over the arrival's root holds, else the copy's
+      # lineage token), and each key-named sender's own name.
+      @proposal_sender_tokens = {} of String => String
+      @proposal_key_names = {} of String => String
       # The header's name box while Name... is open.
       @proposal_name_field = RaylibWidgets::LineEdit.new
       @proposal_naming = false
@@ -18,17 +23,42 @@ module Burl
       # its trust, policy and primary mark as they stand on screen.
       @proposal_settings : {String, Bool, String, Bool}? = nil
 
+      # A render fixture: every arrival as if a machine's key had signed it
+      # (`proposal-pin-key-sender`). No golden can hold a live signature, as
+      # signing needs an ssh-agent per machine, so the frame draws a pinned
+      # key and name instead; id1_sender_spec drives the real path.
+      PROPOSAL_FIXTURE_KEY = {"SHA256:1YRW+DEeFmPEssUs7rQDDQJ+FmWh0MrbWjEzJwXI8LM", "pauls-mbp"}
+      @proposal_pinned_key : {String, String}? = nil
+
       private def load_proposal_senders! : Nil
         @proposal_senders = Burl::Senders.all(@db.db).to_h { |s| {s.token, s} }
+        if pinned = @proposal_pinned_key
+          @proposal_sender_tokens = @proposals.to_h { |e| {e.import_id, pinned[0]} }
+          @proposal_key_names = {pinned[0] => pinned[1]}
+          return
+        end
+        @proposal_sender_tokens = @proposals.compact_map { |e| Burl::Senders.token_for(@db.db, e.import_id).try { |t| {e.import_id, t} } }.to_h
+        @proposal_key_names = @proposal_sender_tokens.values.uniq!.compact_map { |t| Burl::Senders.key_name(@db.db, t).try { |n| {t, n} } }.to_h
+      end
+
+      # `proposal-pin-key-sender`: the pane reads every arrival as signed
+      # by `PROPOSAL_FIXTURE_KEY`'s machine (ID1-SENDER's frames, REVIEW
+      # 2383). True when `step` was it.
+      private def run_proposal_pin_step(step : String) : Bool
+        return false unless step == "proposal-pin-key-sender"
+        @proposal_pinned_key = PROPOSAL_FIXTURE_KEY
+        refresh_proposals!
+        true
       end
 
       def proposal_sender_record(entry : Burl::Proposals::Entry) : Burl::Senders::Sender?
-        entry.copy_id.try { |id| @proposal_senders[id]? }
+        proposal_sender_token(entry).try { |t| @proposal_senders[t]? }
       end
 
       # "my laptop", or "copy 73d8" for a sender nobody has named.
       def proposal_sender(entry : Burl::Proposals::Entry) : String
-        proposal_sender_record(entry).try(&.alias_name) || entry.copy_id.try { |id| "copy #{id[0, 4]}" } || "a copy"
+        proposal_sender_record(entry).try(&.alias_name) || proposal_key_name(entry) ||
+          entry.copy_id.try { |id| "copy #{id[0, 4]}" } || "a copy"
       end
 
       # The header's tag: "trusted · policy: sender wins" for a trusted
@@ -40,8 +70,24 @@ module Burl
         if sender && sender.trusted
           return "trusted · policy: #{sender.policy.tr("_", " ")}"
         end
-        first = entry.copy_id.try { |id| Burl::Drains.arrivals_of_copy(@db.db, id) == 1 }
+        first = proposal_sender_token(entry).try { |t| proposal_first_arrival?(t) }
         first ? "new sender · not trusted" : "not trusted"
+      end
+
+      def proposal_sender_token(entry : Burl::Proposals::Entry) : String?
+        @proposal_sender_tokens[entry.import_id]?
+      end
+
+      # The name a key-named sender's machine gave itself, or nil.
+      def proposal_key_name(entry : Burl::Proposals::Entry) : String?
+        proposal_sender_token(entry).try { |t| @proposal_key_names[t]? }
+      end
+
+      # Whether `token` has sent exactly one arrival: every listed arrival
+      # under it, a key-named sender's copies counted together.
+      private def proposal_first_arrival?(token : String) : Bool
+        return Burl::Drains.arrivals_of_copy(@db.db, token) == 1 unless token.starts_with?("SHA256:")
+        @proposal_sender_tokens.count { |_, t| t == token } == 1
       end
 
       def proposal_trusted?(entry : Burl::Proposals::Entry) : Bool
@@ -63,7 +109,7 @@ module Burl
       # Name...: the title becomes a text box holding the current name.
       def proposal_name_start! : Nil
         entry = selected_proposal || return
-        return unless entry.copy_id
+        return unless proposal_sender_token(entry)
         @proposal_settings = nil
         @proposal_name_field.set(proposal_sender_record(entry).try(&.alias_name) || "", select_all: true)
         @proposal_naming = true
@@ -75,7 +121,7 @@ module Burl
 
       # Enter: the name is saved, or cleared when the box is blank.
       def proposal_name_save! : Nil
-        token = selected_proposal.try(&.copy_id) || return proposal_name_cancel!
+        token = selected_proposal.try { |e| proposal_sender_token(e) } || return proposal_name_cancel!
         name = @proposal_name_field.text
         @proposal_naming = false
         proposal_act! { Burl::WriteTransaction.open(@db.db) { |conn| Burl::Senders.name!(conn, token, name) } }
@@ -84,7 +130,7 @@ module Burl
       # Trust...: the sender's settings take the place of the items.
       def proposal_settings_open! : Nil
         entry = selected_proposal || return
-        token = entry.copy_id || return
+        token = proposal_sender_token(entry) || return
         sender = @proposal_senders[token]?
         @proposal_naming = false
         @proposal_settings = {token, sender.try(&.trusted) || false, sender.try(&.policy) || "guarded",

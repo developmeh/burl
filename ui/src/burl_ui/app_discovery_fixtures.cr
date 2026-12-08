@@ -102,7 +102,9 @@ module Burl
         elsif step.starts_with?("send-pin-")
           run_send_pin(step[9..])
         else
-          return false
+          # The proposal pane's `proposal-pin-key-sender`, a fixture of the
+          # same kind (app_proposals_sender.cr).
+          return run_proposal_pin_step(step)
         end
         true
       end

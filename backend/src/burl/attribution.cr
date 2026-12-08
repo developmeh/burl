@@ -294,7 +294,7 @@ module Burl
     # with no copy id names the root it drained instead.
     def self.import_author(conn : DB::Connection, import_id : String) : String
       copy_id, theirs_root = Drains.source_of(conn, import_id)
-      if copy_id && (name = Senders.alias_of(conn, copy_id))
+      if (token = Senders.token_for(conn, import_id)) && (name = Senders.alias_of(conn, token) || Senders.key_name(conn, token))
         return name
       end
       "copy #{(copy_id || theirs_root)[0, 8]}"

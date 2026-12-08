@@ -2490,6 +2490,8 @@ module Burl
       # a stale tail is a different (and worse) trade than the one this
       # setting offers.
       def close_database! : Nil
+        # ID1-SENDER: the last save before closing names this machine (app_root_sign.cr).
+        root_sign_now!
         # Two reasons to write on the way out, and compaction is the one
         # that does not need the database to be dirty: "removed a big
         # attachment, pressed Ctrl+S, quit" leaves a clean autosaver and
@@ -3014,6 +3016,7 @@ module Burl
             @seen_memo.clear!
           else
             @frame_trace.time(:save) { @db.save }
+            root_sign_after_save!
           end
         end
       end
@@ -5638,6 +5641,8 @@ module Burl
         # (`app_replaced.cr`).
         notice_replaced_on_disk!
         tend_discovery!
+        # ID1-SENDER: a copy idle since its last save signs its root (app_root_sign.cr).
+        tend_root_sign!
         # Plan 430 slice 6: a recipe's Schedule: line, once a minute (app_recipe_schedule.cr).
         run_due_recipes!
         # A send that finished says so whether or not the Serve panel is

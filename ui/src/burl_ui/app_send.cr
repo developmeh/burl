@@ -203,6 +203,12 @@ module Burl
             # Sleeping first lets a frame show the send started. The snapshot
             # itself runs in a child (`#send_snapshot!`), off this thread.
             sleep SEND_FRAME_FIRST
+            # ID1-SENDER: a copy names this machine to the home it is sent to
+            # (app_root_sign.cr); best-effort, as every root signature is.
+            begin
+              Burl::Identity::RootSign.sign_live!(db)
+            rescue Exception
+            end
             # By diff when the host said it takes one: the counts are the
             # changes'. Nil (a refused drain, say) sends the whole file.
             sent = by_diff ? Burl::Serve::Client.send_up(url, code, db, held, progress: progress) : nil # rule:panelup

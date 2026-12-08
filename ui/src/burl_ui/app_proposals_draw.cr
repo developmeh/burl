@@ -142,8 +142,19 @@ module Burl
       def proposal_header_sub(entry : Burl::Proposals::Entry) : String
         name, _, _ = Burl::Drains.arrival_of(@db.db, entry.import_id)
         parts = [] of String
-        name.try { |n| parts << n }
+        # A key-named sender (ID1-SENDER; REVIEW 1097's j3 frame): "signed by
+        # SHA256:Hx3e...a9Q · arrived 10:51 · was copy 3f2a".
+        key = proposal_sender_token(entry).try { |t| t if t.starts_with?("SHA256:") }
+        if key
+          parts << "signed by #{key[0, 11]}...#{key[-3..]}"
+        else
+          name.try { |n| parts << n }
+        end
         parts << "arrived #{proposal_clock(entry.arrived_at)}"
+        if key && (copy = entry.copy_id) && entry.state != "superseded"
+          parts << "was copy #{copy[0, 4]}"
+          return parts.join(" · ")
+        end
         if entry.state == "superseded"
           parts << "replaced at #{proposal_clock(entry.replaced_at)}" << "read-only"
         else

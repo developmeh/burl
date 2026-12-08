@@ -22,7 +22,7 @@ module Burl
       # Name... and Trust... at the header's right end, on every arrival
       # from a sender, open or closed (proposal-sender-first).
       private def draw_proposal_sender_buttons(entry : Burl::Proposals::Entry, x : Int32, y : Int32, w : Int32) : Nil
-        return unless entry.copy_id
+        return unless proposal_sender_token(entry)
         trust_x = x + w - 64
         @actions["proposal-name"].call if proposal_button(trust_x - 64, y - 4, 58, "Name...")
         @actions["proposal-trust"].call if proposal_button(trust_x, y - 4, 64, "Trust...")

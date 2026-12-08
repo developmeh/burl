@@ -41,7 +41,9 @@ module Burl
           _, notes, blocks = Burl::Drains.arrival_of(@db.db, id)
           applied = (notes || 0) + (blocks || 0)
           waiting = Burl::Conflicts.waiting_for(@db.db, id)
-          sender = copy_id.try { |c| Burl::Senders.alias_of(@db.db, c) || "copy #{c[0, 4]}" } || "a copy"
+          token = Burl::Senders.token_for(@db.db, id)
+          sender = token.try { |t| Burl::Senders.alias_of(@db.db, t) || Burl::Senders.key_name(@db.db, t) } ||
+                   copy_id.try { |c| "copy #{c[0, 4]}" } || "a copy"
           "#{sender}: #{applied} #{applied == 1 ? "change" : "changes"} applied, " \
           "#{waiting} #{waiting == 1 ? "waits" : "wait"} for you  #{Footer::PROPOSALS_LINK}"
         end

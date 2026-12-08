@@ -217,7 +217,7 @@ module Burl
 
     # Drain `import_id`'s copy id and the tree it drained, for naming its
     # author. Raises for no such drain.
-    def self.source_of(conn : DB::Connection, import_id : String) : {String?, String}
+    def self.source_of(conn : DB::Database | DB::Connection, import_id : String) : {String?, String}
       copy_id, theirs = conn.query_one("SELECT copy_id, theirs_root FROM imports WHERE import_id = ?",
         import_id, as: {String?, Bytes})
       {copy_id, Merkle.hex(theirs)}

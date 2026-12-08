@@ -3,6 +3,7 @@ require "uuid"
 require "./database"
 require "./drains"
 require "./senders"
+require "./identity_root_sign"
 require "./conflict_answers"
 require "./private_temp"
 require "./merkle"
@@ -1097,8 +1098,15 @@ module Burl
           store.retain!("import #{import_id}", home_live)
           Drains.start!(conn, import_id, source.copy_id, base, source.theirs_root, home_live, carries_attachments: true)
           # The copy's sender, on its first arrival, untrusted and guarded
-          # (MR-TRUST, note 1067). A discovered source has no token to record.
-          source.copy_id.try { |token| Senders.record!(conn, token) }
+          # (MR-TRUST, note 1067): the machine whose key signed the incoming
+          # root (ID1-SENDER, note 1108), else the copy's lineage token. A
+          # discovered source has neither and records nothing.
+          if copy_id = source.copy_id
+            signed = Identity::Link.notebook_of(conn).try { |nb| Identity::RootSign.from_rows(source.identity, nb, source.theirs_root) }
+            signed.try { |(fp, sig)| Identity::RootSign.insert!(conn, source.theirs_root, fp, sig) }
+            token = signed.try(&.[0]) || copy_id
+            Senders.record!(conn, token)
+          end
 
           pass = plan(conn, store, source, base, home_live, device, import_id)
           # The preview's snapshots, at the preview's points (#450):
@@ -1318,7 +1326,7 @@ module Burl
       # MR-TRUST (note 1067): a trusted sender's policy answers what it
       # decides, after the drain's commit, through the same answer a person
       # gives, so each item it decides keeps its Undo.
-      if (token = source.copy_id) && decide_by_policy!(db, import_id, token)
+      if (token = Senders.token_for(db.db, import_id)) && decide_by_policy!(db, import_id, token)
         waiting = db.db.using_connection { |conn| Conflicts.waiting_for(conn, import_id) }
       end
 
@@ -2099,13 +2107,21 @@ module Burl
     end
 
     # Where a carried shortcut says it came from (Paul's answer 6): the
-    # name a person gave this copy's sender, then `fallback` -- the pull's
-    # host name, or the file's name. Read through `Senders` by the copy's
-    # token, never the table, so the caller does not matter: a CLI merge,
-    # which passes no host name, gets the sender's name too (plan 280,
-    # ruled 2026-12-08 by burl-coordinator).
+    # name a person gave this copy's sender, or the name its machine gave
+    # itself when a key signed it, then `fallback` -- the pull's host name,
+    # or the file's name. Read through `Senders`, never the table, so the
+    # caller does not matter: a CLI merge, which passes no host name, gets
+    # the sender's name too (plan 280, ruled 2026-12-08 by
+    # burl-coordinator). The sender is the drain's (ID1-SENDER, note
+    # 1108): the machine whose key signed the incoming root when that
+    # signature holds, else the copy's lineage token, so the preview,
+    # which records nothing, names the same sender the drain will.
     private def self.shortcut_origin(conn : DB::Connection, source : Source, fallback : String) : String
-      source.copy_id.try { |token| Senders.alias_of(conn, token) } || fallback
+      copy_id = source.copy_id || return fallback
+      signed = Identity::Link.notebook_of(conn).try { |nb| Identity::RootSign.from_rows(source.identity, nb, source.theirs_root) }
+      token = signed.try(&.[0]) || copy_id
+      Senders.alias_of(conn, token) || Senders.key_name(conn, token) ||
+        signed.try { Identity::RootSign.name_in_rows(source.identity, token) } || fallback
     end
 
     # What a drain's rebind reads before the drain applies anything: the
