@@ -11,10 +11,12 @@
 # <max load>, when given, is the highest 1-minute load (the summary's
 # `load` on its `# machine:` line) at which the row is judged. Above it
 # the row is NOT JUDGED, why=load: agent writes run +70-80% on a box at
-# load ~40 with no regression (plan 1509, 2026-11-19), so a reading there
-# says nothing about burl. The last line counts what load skipped, and
-# when it skipped every row that has a <max load>, the FIRST line says
-# so: a gate that keeps skipping the writes has to look like it.
+# load ~40 with no regression (plan 1509, 2026-11-19), and on the desk
+# read.large and pickup.frame cross their budgets from about load 30
+# (PERF-QUIET-A, 2026-12-08), so a reading there says nothing about burl.
+# The last line counts what load skipped, and when it skipped every row
+# that has a <max load>, the FIRST line says so, with how many: a gate
+# that keeps skipping them has to look like it.
 #
 # <cpu> is matched as a PREFIX of "<N> cpus, <model>" from the summary's
 # `# machine:` line, so each machine the gate can land on has budgets
@@ -106,7 +108,7 @@ awk -F'\t' -v second="$second" '
     # the load of this run puts out of reach. When it is all of them, the first
     # line says so (burl-coordinator).
     for (r = 1; r <= rows; r++) if (index(cpu, RCPU[r]) == 1 && RML[r] != "") { loadrows++; if (load + 0 > RML[r] + 0) loadskipped++ }
-    if (loadrows && loadskipped == loadrows) printf "gate: EVERY LOAD-LIMITED MEASURE WAS SKIPPED (the agent writes): load %s is over their line\n", load
+    if (loadrows && loadskipped == loadrows) printf "gate: EVERY LOAD-LIMITED MEASURE WAS SKIPPED (%d of them): load %s is over their line\n", loadrows, load
     printf "gate: machine %s, load %s%s\n", cpu, load, (second != "" ? ", re-run at load " MLOAD[second] : "")
     for (r = 1; r <= rows; r++) if ((index(cpu, RCPU[r]) == 1)) { mine++; if (!(RCPU[r] in keys)) { keys[RCPU[r]]; nkeys++ } }
     if (nkeys > 1) { print "gate: more than one budgets key matches " cpu ": each measure would be judged twice" > "/dev/stderr"; exit 2 }

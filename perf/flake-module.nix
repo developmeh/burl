@@ -252,6 +252,21 @@
           touch $out
         '';
 
+        # perf/ab.sh against a stub build slot and a stub nix: the two
+        # revisions take turns, each run has a stamp of its own, the parts
+        # are passed, a slot refusal is retried, a failed build ends it,
+        # and bad arguments build nothing (plan 281, PERF-QUIET-A). Seconds.
+        burl-perf-ab-selftest = pkgs.runCommand "burl-perf-ab-selftest"
+          {
+            nativeBuildInputs = [ pkgs.bash pkgs.git pkgs.coreutils pkgs.gawk pkgs.gnugrep pkgs.gnused pkgs.diffutils ];
+            ab = ./ab.sh; abnix = ./ab.nix; fetch = ../nix/boxrun/box-fetch.sh; selftest = ./ab-selftest.sh;
+          } ''
+          bash $selftest $ab $abnix $fetch > $TMPDIR/log 2>&1 || { cat $TMPDIR/log; exit 1; }
+          cat $TMPDIR/log
+          grep -q '^8 ok, 0 not ok$' $TMPDIR/log
+          touch $out
+        '';
+
         # A call over complexity.cr's ceiling ends the run with its reason,
         # and a run under it finishes (burl-coordinator, plan 1509).
         burl-perf-complexity-selftest = pkgs.runCommand "burl-perf-complexity-selftest"

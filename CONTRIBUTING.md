@@ -241,6 +241,7 @@ with the command that runs it on your machine instead:
     just box-corpus-oracle                         # re-record the corpus manifest's oracle verdicts
     just box-pixel-diff A_DIR B_DIR [FUZZ]         # pixel counts for every same-named PNG pair
     just box-perf synth N | notebook FILE N ...    # the performance harness; median and spread per measure
+    just perf-ab [--parts P] REV_A REV_B [N]       # the gate's harness, two revisions taking turns
 
 `just box-perf synth N` and `just box-perf notebook FILE N ...` time
 burl: MCP start and tool calls, how soon the app shows an agent's write,
@@ -249,6 +250,14 @@ startup, and frame times while scrolling, typing and opening notes
 are only comparable taken on one machine. A notebook FILE is snapshotted
 and staged on the box outside the store, then deleted. `nix run
 .#burl-perf` runs the same harness here, for trying it out.
+
+`just perf-ab REV_A REV_B [N]` asks whether a change made burl slower.
+It runs the gate's own harness on each revision in turn, A then B, N
+times (3 by default), on whichever builder takes it, and prints each
+run's load beside its numbers. On a shared builder, load moves the
+numbers more than most changes do, so compare runs at similar loads. Add
+`--parts mcp` to time only the agent's tool calls, about 3 minutes a run
+instead of 9. [`perf/ab.sh`](perf/ab.sh) says more.
 
 The gate is `checks.burl-perf-gate`, part of `just check`: the harness at
 n=5 on the synthetic notebook, judged by [`perf/gate.sh`](perf/gate.sh)

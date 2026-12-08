@@ -227,7 +227,7 @@
 32 cpus, AMD Ryzen 9 5950X 16-Core Processor	start.cold	record	-	1970.7, 1953.0, 2328.1 today -- recorded, not gated (Paul)
 32 cpus, AMD Ryzen 9 5950X 16-Core Processor	tools_list	budget	100	36.6, 36.6, 43.6 today
 32 cpus, AMD Ryzen 9 5950X 16-Core Processor	read.small	budget	10	3.0, 2.9, 3.7 today
-32 cpus, AMD Ryzen 9 5950X 16-Core Processor	read.large	budget	60	42.9, 42.5, 50.1 today; met here, so a budget, as on the desk
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	read.large	budget	60	42.9, 42.5, 50.1 today; met here, so a budget, as on the desk; load line 24: its p10 crossed 60 on load alone, 68.3 at load 33 and 79.0 at 46, with 51-55 quiet (PERF-QUIET-A, 2026-12-08)	24
 32 cpus, AMD Ryzen 9 5950X 16-Core Processor	grep.large	budget	50	21.3, 20.7, 24.3 today; Paul's synth budget
 32 cpus, AMD Ryzen 9 5950X 16-Core Processor	search	budget	50	16.6, 16.5, 19.8 today; Paul's synth budget
 32 cpus, AMD Ryzen 9 5950X 16-Core Processor	tree	budget	900	593.8, 591.7, 699.8 today; Paul's synth budget
@@ -235,7 +235,7 @@
 32 cpus, AMD Ryzen 9 5950X 16-Core Processor	write.insert	budget	150	57.6, 58.7, 75.3 today; as write.set_line	24
 32 cpus, AMD Ryzen 9 5950X 16-Core Processor	write.append	budget	150	65.9, 67.9, 157.3 today; as write.set_line	24
 32 cpus, AMD Ryzen 9 5950X 16-Core Processor	question.ask	budget	150	59.3, 59.0, 74.4 today; a write, as write.set_line	24
-32 cpus, AMD Ryzen 9 5950X 16-Core Processor	pickup.frame	budget	100	42.7, 46.2, 60.1 today
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	pickup.frame	budget	100	42.7, 46.2, 60.1 today; load line 24: its p10 rose from 51 at load 10 to 90.7 at 29 (PERF-QUIET-A, 2026-12-08)	24
 32 cpus, AMD Ryzen 9 5950X 16-Core Processor	startup.warm	budget	1200	614.0, 609.0, 736.0 today; Paul's synth budget
 32 cpus, AMD Ryzen 9 5950X 16-Core Processor	startup.cold	record	-	2401.0, 2365.0, 2909.0 today -- recorded, not gated (Paul)
 32 cpus, AMD Ryzen 9 5950X 16-Core Processor	frames.idle.stalls	budget	0	0.0, 0.0, 0.0 today; Paul: no frame over 33.4 ms
