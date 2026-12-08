@@ -1,0 +1,6 @@
+@startuml
+storage "Outer storage" {
+  [Inside]
+}
+[Out] --> [Inside]
+@enduml

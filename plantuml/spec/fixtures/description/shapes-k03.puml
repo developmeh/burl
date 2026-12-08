@@ -1,0 +1,6 @@
+@startuml
+folder x1
+folder "Long label" as x2
+[C] --> x1
+x2 --> [C]
+@enduml

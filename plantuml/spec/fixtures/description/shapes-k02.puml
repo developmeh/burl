@@ -1,0 +1,6 @@
+@startuml
+storage x1
+storage "Long label" as x2
+[C] --> x1
+x2 --> [C]
+@enduml

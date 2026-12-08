@@ -1,0 +1,4 @@
+@startuml
+folder "Folderxxxx" as f
+[a] --> f
+@enduml

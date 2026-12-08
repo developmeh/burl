@@ -20,9 +20,12 @@ module PlantUML::Description
     end
 
     # A plain diagram's element (12 G6, G8, G9, S43): a component, a node,
-    # an interface or a port.
+    # an interface or a port. A `database`, `storage`, `folder` or `frame`
+    # leaf is one too (12 S49); C4's database carries its kind as a
+    # stereotype and is not.
     def plain? : Bool
-      shape.in?("component", "node", "interface", "file", "card") || port?
+      shape.in?("component", "node", "interface", "file", "card") || port? ||
+        (SHAPE_LEAVES.includes?(shape) && stereotype.empty?)
     end
 
     # A composite component's port (12 S43): `port` and `portin` are
@@ -39,12 +42,25 @@ module PlantUML::Description
     # A plain component with a body (12 S35), or a node with one (12 S45),
     # not a C4 boundary.
     def composite? : Bool
-      stereotypes == COMPOSITE || node_body? || package?
+      stereotypes == COMPOSITE || node_body? || package? || !body_shape.nil?
     end
 
     # A package (12 S46).
     def package? : Bool
       stereotypes == PACKAGE
+    end
+
+    # A `database`, `storage`, `folder` or `frame` body's shape (12 S49),
+    # or nil.
+    def body_shape : String?
+      return nil unless stereotypes.size == 1
+      SHAPE_LEAVES.find { |s| stereotypes[0] == "#{s} {" }
+    end
+
+    # Drawn as a package's folder: a package, or a `folder` body (12 S46,
+    # S49).
+    def folder? : Bool
+      package? || body_shape == "folder"
     end
 
     # A node with a body (12 S45).
@@ -59,6 +75,9 @@ module PlantUML::Description
   NODE_BODY = ["node {"]
   # A package's mark (12 S46).
   PACKAGE = ["package {"]
+  # The shapes that are a leaf and a body alike (12 S49); a body's mark is
+  # its shape and ` {`, as a package's is.
+  SHAPE_LEAVES = %w(database storage folder frame)
 
   # A relation, as `<from> -->> <to> : <label>` writes it (12 G3).
   # A plain component diagram's link (12 G6, S33) is `plain`: its `>` head
@@ -187,6 +206,15 @@ module PlantUML::Description
     # A package's opening line (12 S46), and any `package` line.
     PACKAGE_OPEN = /\Apackage#{WS}+(?:"([^"]*)"|([\p{L}\p{N}_.]+))#{WS}*\{\z/i
     PACKAGE_LINE = /\Apackage#{WS}/i
+    # A `database`, `storage`, `folder` or `frame` leaf (12 S49), read as a
+    # card is, and its body's opening line, as a package's is.
+    SHAPE_LEAF = /\A(database|storage|folder|frame)#{WS}+(?:"([^"]*)"#{WS}+as#{WS}+([\p{L}\p{N}_]+)|([\p{L}\p{N}_.]+))\z/i
+    SHAPE_OPEN = /\A(database|storage|folder|frame)#{WS}+(?:"([^"]*)"|([\p{L}\p{N}_.]+))#{WS}*\{\z/i
+    # One named by a quoted label alone, `folder "L"`: unmeasured (12 S49).
+    SHAPE_QUOTED = /\A(database|storage|folder|frame)#{WS}+"[^"]*"#{WS}*\z/i
+    # Any other `storage`, `folder` or `frame` line, refused by name. A
+    # `database` line is not: C4's is read after this (12 S17).
+    SHAPE_LINE = /\A(storage|folder|frame)#{WS}/i
     # The elements read alike, `x X` or `x "L" as a`, and their shapes.
     SHAPED = [{CARD, "card"}, {FILE, "file"}, {INTERFACE, "interface"}]
     # Any other element line, refused by name: G6's and G8's with a
@@ -356,6 +384,7 @@ module PlantUML::Description
       case
       when m = COMPOSITE_OPEN.match(text) || NODE_OPEN.match(text) || PACKAGE_OPEN.match(text)
         open_group(m[1]? || m[2], text.split(/#{WS}/, 2).first.downcase, raw, number)
+      when shape_line(text, raw, number)
       when m = BODY_OPEN.match(text)
         return body(m[1]? || m[2], m[3], raw, number, lines, index)
       when m = COMPONENT.match(text)
@@ -381,18 +410,40 @@ module PlantUML::Description
       index
     end
 
-    # A composite component's, a node body's or a package's opening
-    # line (12 S35, S45, S46).
+    # A `database`, `storage`, `folder` or `frame` line (12 S49): a body's
+    # opening line, a leaf, or one refused by name. False when it is none.
+    private def shape_line(text, raw, number) : Bool
+      case
+      when m = SHAPE_OPEN.match(text)
+        open_group(m[2]? || m[3], m[1].downcase, raw, number)
+      when m = SHAPE_LEAF.match(text)
+        label = m[2]? || m[4]
+        return true.tap { gap(number, raw, "a #{m[1].downcase} name of more than one line") } if label.includes?("\\n")
+        component(label, m[3]?, raw, number, shape: m[1].downcase)
+      when m = SHAPE_QUOTED.match(text)
+        gap(number, raw, "a #{m[1].downcase} named by a quoted label alone")
+      when m = SHAPE_LINE.match(text)
+        gap(number, raw, "a #{m[1].downcase} with a stereotype or a color")
+      else
+        return false
+      end
+      true
+    end
+
+    # A composite component's, a node body's, a package's or a shape body's
+    # opening line (12 S35, S45, S46, S49).
     private def open_group(name : String, kind : String, raw, number) : Nil
       return gap(number, raw, "a second #{kind} #{name}") if taken?(name)
-      return gap(number, raw, "a package name of more than one line") if kind == "package" && name.includes?("\\n")
-      @groups << Group.new(name, name, {"node" => NODE_BODY, "package" => PACKAGE}[kind]? || COMPOSITE, @open.last?, number)
+      multi = kind == "package" || SHAPE_LEAVES.includes?(kind)
+      return gap(number, raw, "a #{kind} name of more than one line") if multi && name.includes?("\\n")
+      mark = SHAPE_LEAVES.includes?(kind) ? ["#{kind} {"] : {"node" => NODE_BODY, "package" => PACKAGE}[kind]?
+      @groups << Group.new(name, name, mark || COMPOSITE, @open.last?, number)
       @open << name
     end
 
     # A port, in a composite component's or a node's body only (12 S43, S45).
     private def port(kind : String, name : String, raw, number) : Nil
-      unless @open.last?.try { |o| @groups.find(&.alias.==(o)).try { |g| g.composite? && !g.package? } }
+      unless @open.last?.try { |o| @groups.find(&.alias.==(o)).try { |g| g.composite? && !g.package? && g.body_shape.nil? } }
         return gap(number, raw, "a #{kind} outside a composite component")
       end
       component(name, nil, raw, number, shape: kind)
@@ -505,8 +556,9 @@ module PlantUML::Description
       name = @open.pop? || return gap(number, raw, "a } with no boundary open")
       # An empty composite is a plain component (12 S35), made so at the end.
       grp = @groups.find(&.alias.==(name))
-      if grp && (grp.node_body? || grp.package?) && @entities.none?(&.group.==(name)) && @groups.none?(&.parent.==(name))
-        return gap(number, raw, grp.package? ? "a package with no member" : "a node body with no member")
+      if grp && (grp.node_body? || grp.package? || grp.body_shape) && @entities.none?(&.group.==(name)) && @groups.none?(&.parent.==(name))
+        kind = grp.package? ? "package" : grp.body_shape.try { |s| "#{s} body" } || "node body"
+        return gap(number, raw, "a #{kind} with no member")
       end
       return if grp.try(&.composite?)
       unless @entities.any?(&.group.==(name)) || @groups.any?(&.parent.==(name))
@@ -594,6 +646,7 @@ module PlantUML::Description
     u = d.unsupported.first?
     return false unless u
     return true if c4_shape?(u) || c4_person?(u)
+    return true if plain_body?(u, d)
     return false unless catch_all?(u)
     return true if rectangle?(u) || plain_component?(u) || plain_interface?(u, d) || plain_package?(u, d)
     # A direction first, then a rectangle (12 T15) or a plain element (P2e).
@@ -646,6 +699,15 @@ module PlantUML::Description
     Parser::PACKAGE_LINE.matches?(u.source.strip) && plain_after?(d)
   end
 
+  # A `database`, `storage`, `folder` or `frame` body first (12 S49), on
+  # the same terms as a package: with a class in it the jar draws a CLASS
+  # diagram (t05 to t07), with a `[L]` a DESCRIPTION one (t08 to t10).
+  # The sequence parse refuses a `database` body as no declaration, not at
+  # its catch-all, so any refusal of the line counts.
+  private def self.plain_body?(u : Unsupported, d : Diagram) : Bool
+    u.reason.out_of_scope? && Parser::SHAPE_OPEN.matches?(u.source.strip) && plain_after?(d)
+  end
+
   # Whether the sequence parse refuses a plain element's line at its
   # catch-all.
   private def self.plain_after?(d : Diagram) : Bool
@@ -654,7 +716,8 @@ module PlantUML::Description
 
   private def self.plain_component?(u : Unsupported) : Bool
     s = u.source.strip
-    Parser::COMPONENT_LINE.matches?(s) || Parser::NODE_LINE.matches?(s) || Parser::FILE_LINE.matches?(s) || Parser::CARD_LINE.matches?(s) || Parser::SHORTHAND.matches?(s) || shorthand_link?(s)
+    Parser::COMPONENT_LINE.matches?(s) || Parser::NODE_LINE.matches?(s) || Parser::FILE_LINE.matches?(s) || Parser::CARD_LINE.matches?(s) ||
+      Parser::SHAPE_LEAF.matches?(s) || Parser::SHORTHAND.matches?(s) || shorthand_link?(s)
   end
 
   # A plain link with a `[L]` at either end (12 S33, S47): `[a] --> b`,

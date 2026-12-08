@@ -1,0 +1,9 @@
+@startuml
+database d
+folder f
+frame r
+storage s
+d --> f
+f --> r
+r --> s
+@enduml

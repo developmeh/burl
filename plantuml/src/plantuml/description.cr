@@ -16,6 +16,7 @@ require "./description/draw"
 require "./description/plain"
 require "./description/ports"
 require "./description/frames"
+require "./description/shaped"
 
 # PlantUML's description diagrams (plan 1277; formal-spec
 # `12-description-diagrams.md`): the subset C4's `C4_Context` writes, laid

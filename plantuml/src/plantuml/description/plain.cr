@@ -249,11 +249,15 @@ module PlantUML::Description
       [{x - 10, y, x + w + 10, y + h}, {x, y + h, x + 10, y + h + 10}]
     end
 
+    # A folder's outline is a path; a database reaches 10 past its box,
+    # right and below (12 S49).
     def self.plain_extent(img : EntityImage, x : Float64, y : Float64, m : Render::TextMeasure) : Array({Float64, Float64, Float64, Float64})
       case img.entity.shape
       when "interface" then Render::InterfaceCircle.extent(interface_name(img.entity), x, y, m)
       when "node"      then node_extent(x, y, img.width, img.height)
       when "file"      then [{x, y, x + img.width, y + img.height}]
+      when "folder"    then [{x, y, x + img.width, y + img.height}]
+      when "database"  then shape_extent("database", x, y, img.width, img.height)
       else                  shape_extent("rectangle", x, y, img.width, img.height)
       end
     end
@@ -338,6 +342,15 @@ module PlantUML::Description
       title = pl.titles[k]
       t = title.block + PACKAGE_TAB_ROOM
       th = title.text_height + PACKAGE_TAB_ROOM
+      folder(items, x, y, w, h, t, th, Render::DL::Paint.new(fill: "none", stroke: Render::DL::Stroke.new("#000000", PACKAGE_STROKE)))
+      title.left_runs(x + PACKAGE_NAME_IN, y).each { |tr| Render::Draw.text(items, tr, fill: "#000000") }
+    end
+
+    # The jar's folder (`USymbolFolder`, corners of 2.5): the outline with
+    # a tab `t` wide and `th` high, then the line under the tab, both in
+    # `paint` (12 S46, S49).
+    private def self.folder(items : Array(Render::DL::Prim), x : Float64, y : Float64, w : Float64, h : Float64,
+                            t : Float64, th : Float64, paint : Render::DL::Paint) : Nil
       c, r = FILE_CORNER, PACKAGE_TAB_CORNER
       arc = ->(rad : Float64, ex : Float64, ey : Float64) { Render::DL::Segment.new('A', [rad, rad, 0.0, 0.0, 1.0, ex, ey]) }
       line = ->(ex : Float64, ey : Float64) { Render::DL::Segment.new('L', [ex, ey]) }
@@ -347,10 +360,8 @@ module PlantUML::Description
         line.call(x + w, y + h - c), arc.call(c, x + w - c, y + h), line.call(x + c, y + h), arc.call(c, x, y + h - c),
         line.call(x, y + c), arc.call(c, x + c, y),
       ]
-      stroke = Render::DL::Stroke.new("#000000", PACKAGE_STROKE)
-      items << Render::DL::Path.new(outline, Render::DL::Paint.new(fill: "none", stroke: stroke))
-      items << Render::DL::Line.new(x, y + th, x + t + PACKAGE_TAB_SLOPE, y + th, Render::DL::Paint.new(stroke: stroke))
-      title.left_runs(x + PACKAGE_NAME_IN, y).each { |tr| Render::Draw.text(items, tr, fill: "#000000") }
+      items << Render::DL::Path.new(outline, paint)
+      items << Render::DL::Line.new(x, y + th, x + t + PACKAGE_TAB_SLOPE, y + th, Render::DL::Paint.new(stroke: paint.stroke))
     end
   end
 end

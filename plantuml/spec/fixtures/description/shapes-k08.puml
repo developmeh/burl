@@ -1,0 +1,6 @@
+@startuml
+frame "Outer frame" {
+  [Inside]
+}
+[Out] --> [Inside]
+@enduml

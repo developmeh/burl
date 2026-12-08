@@ -110,6 +110,8 @@ module PlantUML::Description
     # of text in a table 95 x 19, a composite component's 14 high.
     NODE_ROOM_W = 60.0
     NODE_ROOM_H =  5.0
+    # A database body's title table beyond its text (12 S49).
+    DATABASE_ROOM_H = 15.0
     # How far below the frame's top the block starts (`ClusterDecoration`).
     TOP = 2.0
 
@@ -127,6 +129,8 @@ module PlantUML::Description
     getter? node : Bool = false
     # Whether it is a package's title (12 S46).
     getter? package : Bool = false
+    # A `database`, `storage`, `folder` or `frame` body's shape (12 S49).
+    getter shape : String? = nil
     # The label's alignment, `:center`, `:left` or `:right`, and its widest
     # line, which a left or right one aligns to.
     getter align : Symbol
@@ -138,7 +142,8 @@ module PlantUML::Description
 
     def initialize(group : Group, style : Style, @stereo_size : Float64, @m : Render::TextMeasure, hide : Bool = false, @plain : Bool = false)
       @node = node = group.node_body?
-      @package = group.package?
+      @package = group.folder?
+      @shape = group.body_shape
       @stereos = stereos = hide ? [] of String : group.stereotypes
       widths = stereos.map { |s| @m.width("«#{s}»", stereo_size, italic: !plain) }
       @stereo_height = stereos.size * @m.line_height(stereo_size)
@@ -199,6 +204,9 @@ module PlantUML::Description
         @width += NODE_ROOM_W
         @height += NODE_ROOM_H
       end
+      # A database body's title table is 15 taller (12 S49;
+      # `suppHeightBecauseOfShape`).
+      @height += DATABASE_ROOM_H if @shape == "database"
     end
 
     def line_width(ps : Array(Render::Creole::Piece)) : Float64
