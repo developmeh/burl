@@ -36,6 +36,12 @@ module Burl
       SELECT o.hash FROM tree t CROSS JOIN objects o ON o.hash = t.hash
       SQL
 
+    # Whether `hash` is one of this store's roots: a row of `merkle_roots`,
+    # live, pin, history or checkpoint (`Import.file_scope`).
+    def rooted?(hash : Bytes) : Bool
+      !@db.query_one?("SELECT 1 FROM merkle_roots WHERE hash = ? LIMIT 1", hash, as: Int64).nil?
+    end
+
     # Whether this store holds the object `hash`.
     def holds?(hash : Bytes) : Bool
       !@db.query_one?("SELECT 1 FROM objects WHERE hash = ?", hash, as: Int64).nil?

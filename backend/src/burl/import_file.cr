@@ -300,7 +300,7 @@ module Burl
     # Public for the specs that drive the scope and the adoption apart
     # (`import_adoption_scope_spec.cr`, `import_delta_forms_spec.cr`).
     def self.validate_file_objects!(home : Merkle, store : Merkle, theirs_root : String) : Set(Bytes)
-      scope = store.closure(theirs_root).reject { |hash| home.holds?(hash) }.to_set
+      scope = file_scope(home, store, theirs_root)
       scope.each do |hash|
         stored = store.stored(hash) || next
         stored.edges.each do |(seq, child)|
@@ -312,6 +312,34 @@ module Burl
       check_file_objects!(home, store)
       refuse_file_twice_named!(home, store, theirs_root)
       scope
+    end
+
+    # The objects of the copy's tree at `theirs_root` that home lacks:
+    # what a drain adopts. **Empty at once when their root is one of
+    # home's roots** (SENDINGEST, plan 411): a whole-file Send that
+    # changed nothing used to walk the copy's whole tree here, 8-9 s on a
+    # 331 MB copy, and again under the write lock in `.adopt_file!`.
+    #
+    # Why that is sound: everything reachable from home's roots
+    # (`Merkle::REACHABLE_CTE`, which starts from `merkle_roots`) is held
+    # with every object under it, because every path that deletes an
+    # object deletes only unreachable ones -- `Merkle#gc!`,
+    # `#squash_note!` and the migrations' `delete_doomed!` -- and
+    # `EdgeLists.flatten!` rewrites a list only to children it already
+    # reached. `reachable_closed_spec.cr` holds that after each of them.
+    #
+    # Why only a root, and not any object home holds: an object home
+    # holds that nothing reaches need not have its children.
+    # `#squash_note!` deletes a note's unreachable versions and leaves an
+    # older version of its parent that still names one
+    # (`reachable_closed_spec.cr`'s counterexample). A walk that stopped
+    # there would merge a tree naming an object home lacks.
+    #
+    # Asked again under the lock by `.adopt_file!`, since a root can be
+    # unpinned between the checks and the adoption.
+    def self.file_scope(home : Merkle, store : Merkle, theirs_root : String) : Set(Bytes)
+      return Set(Bytes).new if home.rooted?(Merkle.bin(theirs_root))
+      store.closure(theirs_root).reject { |hash| home.holds?(hash) }.to_set
     end
 
     # Every object the copy holds and home lacks, one at a time in hash
@@ -437,7 +465,7 @@ module Burl
                          theirs_root : String, checked : Set(Bytes)) : Nil
       conn.exec "BEGIN IMMEDIATE"
       begin
-        scope = store.closure(theirs_root).reject { |hash| home.holds?(hash) }
+        scope = file_scope(home, store, theirs_root)
         scope.each { |hash| check_file_one!(home, store, hash) unless checked.includes?(hash) }
         objects = scope.compact_map { |hash| store.stored(hash) }
         objects.each { |object| home.adopt!(object) }

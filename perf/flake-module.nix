@@ -385,6 +385,41 @@
           burl-perf-sendspeed $TMPDIR/work/synth.burl ${config.packages.burl-backend}/bin/burl-backend ${runs} | tee $out/log
           cp $TMPDIR/work/host.log $out/host.log || true
         '';
+
+        # SENDINGEST's measurement (plan 411): where the host's time goes
+        # between a whole-file Send's last byte and its answer, step by step
+        # through the import. perf/sendingest.cr says how.
+        sendingestTool = pkgs.stdenv.mkDerivation {
+          pname = "burl-perf-sendingest";
+          version = burlVersion;
+          src = lib.fileset.toSource {
+            root = ../.;
+            fileset = lib.fileset.unions [
+              ../backend/src ../backend/shard.yml ../backend/shard.lock ../backend/db/schema.sql
+              ./sendingest.cr
+            ];
+          };
+          nativeBuildInputs = [ pkgs.crystal ];
+          buildInputs = [ pkgs.sqlite pkgs.cmark-gfm ];
+          buildPhase = ''
+            cd backend
+            ${vendorShards}
+            export BURL_VERSION=${burlVersion}
+            crystal build ../perf/sendingest.cr -o burl-perf-sendingest --release
+          '';
+          installPhase = ''
+            mkdir -p $out/bin
+            cp burl-perf-sendingest $out/bin/
+          '';
+        };
+        sendingestMeasure = sendingestMeasureWith { };
+        sendingestMeasureWith = { stamp ? "4", runs ? "2", notes ? "9000" }: pkgs.runCommand "sendingest-measure-${stamp}"
+          { nativeBuildInputs = [ sendingestTool config.packages.burl-perf-synth ]; } ''
+          export HOME=$TMPDIR/home
+          mkdir -p $HOME $out $TMPDIR/work
+          burl-perf-synth $TMPDIR/work/synth.burl ${notes} > $TMPDIR/synth.json
+          burl-perf-sendingest $TMPDIR/work/synth.burl ${runs} | tee $out/log
+        '';
       };
     };
 }
