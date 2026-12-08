@@ -133,7 +133,14 @@ module Burl
         return if update_popup_keys
 
         return unless Raylib::MouseButton::Left.pressed?
-        action = @section_menu.click(Raylib.get_mouse_x, Raylib.get_mouse_y)
+        section_menu_press!(Raylib.get_mouse_x, Raylib.get_mouse_y)
+      end
+
+      # A press at (mx, my) while the menu is open: the real press, from
+      # `#update_section_menu`, and a scripted `click:x:y` (`#scripted_click`),
+      # so both take one path (MENUROUTE).
+      private def section_menu_press!(mx : Int32, my : Int32) : Nil
+        action = @section_menu.click(mx, my)
         # No `close_section_menu` here when an entry was hit: the action
         # closes it, so that a real click and a scripted dispatch of the
         # same action leave the app in the same state. Closing it here as

@@ -1,0 +1,10 @@
+# MENUROUTE: spell-suggestion-applied's suggestion picked by a click on
+# the `the` row (430, 49), which closes the menu before it picks, as a
+# real press does. Asserts what the named-action twin asserts: the word
+# replaced and the editor back. A close that forgets the target leaves
+# `teh` here, and the twin green.
+rows 2
+selected 0
+mode EditBody
+body_text the recieve.Start here.
+footer_save unsaved - autosave in 2s

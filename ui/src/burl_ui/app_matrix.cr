@@ -553,7 +553,14 @@ module Burl
         return if update_popup_keys
 
         return unless Raylib::MouseButton::Left.pressed?
-        action = @view_menu.click(Raylib.get_mouse_x, Raylib.get_mouse_y)
+        view_menu_press!(Raylib.get_mouse_x, Raylib.get_mouse_y)
+      end
+
+      # A press at (mx, my) while the menu is open: the real press, from
+      # `#update_view_menu`, and a scripted `click:x:y` (`#scripted_click`),
+      # so both take one path (MENUROUTE).
+      private def view_menu_press!(mx : Int32, my : Int32) : Nil
+        action = @view_menu.click(mx, my)
         close_view_menu
         return unless action
         pick_view_menu_row!(action)

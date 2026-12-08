@@ -1099,6 +1099,9 @@ popup-keys-section-down	expand-all,down,edit-body,right-click:650:85,popup-down
 popup-keys-section-all	expand-all,down,edit-body,select-all,clipboard:[[One]] [[Two]] [[Three]] [[Four]] [[Five]] [[Six]],paste,escape,right-click:650:230,popup-up,popup-enter	4	800x520
 popup-keys-view-down	expand-all,down,down,down,down,down,open-view-menu,popup-down
 popup-keys-view-matrix	expand-all,down,down,down,down,down,open-view-menu,popup-down,popup-down,popup-enter
+# The same view picked by a click on the menu's `[ ] matrix` row, the
+# real press's path (MENUROUTE).
+view-menu-clicked-matrix	expand-all,down,down,down,down,down,open-view-menu,click:620:367
 
 # --- #474: the help viewer, over a note with something in it ----------
 #
@@ -3095,6 +3098,12 @@ spell-menu-open-wide	edit-body,type:teh recieve. ,right-click:421:39	4	830x450
 # `teh` replaced by hunspell's first answer, squiggle gone, caret still
 # in the body.
 spell-suggestion-applied	edit-body,type:teh recieve. ,right-click:421:39,spell-suggest:0
+# The same suggestion picked by a click on the menu's `the` row, which
+# takes a real press's order -- close, then pick -- where the named
+# `spell-suggest:0` above dispatches with the menu still open
+# (MENUROUTE). A close that cleared the target made every clicked
+# suggestion a no-op once (app_spell_menu.cr); only this scenario sees it.
+spell-suggestion-clicked	edit-body,type:teh recieve. ,right-click:421:39,click:430:49
 # ...and the menu's other entry, which is #116's whole loop in one frame.
 #
 # `spell-learn` writes `teh` into the `dictionary` table of this
@@ -5959,6 +5968,10 @@ settings-section-rows	settings,settings-scroll-down,settings-scroll-down,setting
 # the setting written, the bound gone, all six rows drawn and no
 # `... N more` under them. The end-to-end path section 14 Q5 asked for.
 links-out-rows-all	expand-all,down,edit-body,select-all,clipboard:[[One]] [[Two]] [[Three]] [[Four]] [[Five]] [[Six]],paste,escape,right-click:650:230,context-rows-all	4	800x520
+# The same `all` picked by a click on the section menu's row, the real
+# press's path (MENUROUTE): the menu's action names the section the menu
+# was opened on, by click as by script.
+links-out-rows-all-clicked	expand-all,down,edit-body,select-all,clipboard:[[One]] [[Two]] [[Three]] [[Four]] [[Five]] [[Six]],paste,escape,right-click:650:230,click:650:306	4	800x520
 # --- #496 / #499: the search drawer, and scope by pointing ---------
 #
 # A 58px strip across the bottom, above the shader offer and the
