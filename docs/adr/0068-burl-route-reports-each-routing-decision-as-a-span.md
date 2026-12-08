@@ -66,6 +66,7 @@ The verdicts are a fixed vocabulary, so a query can count them:
 | `missing_feature` | it lacks a feature in `BURL_NEEDS` |
 | `reserved` | it is reserved for another run |
 | `over_budget` | its reading was fresh, and one more build would leave less memory free than its floor, or its load was over its ceiling |
+| `wait_timeout` | the run waited `wait_timeout` seconds for one of the builder's locks and was refused (plan 281, DESK-WAIT); `logged_in` also ends a wait on the desktop when someone logs in there |
 
 A builder can set a budget in `builders.toml`: `mem_floor_gib`,
 `mem_per_build_gib` and `load_ceiling` (plan 281, SLOTBUDGET). Each
