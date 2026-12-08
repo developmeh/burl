@@ -242,13 +242,17 @@ module Burl
                     base_text : String?, theirs_text : String,
                     origin : Origin) : Nil
       session.exec(INSERT_PENDING, note_stable_id, block_stable_id, base_text,
-        theirs_text, origin.to_column)
+        theirs_text, origin.to_column, NoteLog.replayed_at)
     end
 
+    # `created_at` is now, except for a line a write-log replay queues:
+    # then it is the entry's `at`, when the line was typed, so the card
+    # says how long it has waited (plan 2320 WLOG-5).
     INSERT_PENDING = <<-SQL
       INSERT INTO write_conflicts
-          (note_stable_id, block_stable_id, base_text, theirs_text, origin)
-      VALUES (:note_stable_id, :block_stable_id, :base_text, :theirs_text, :origin)
+          (note_stable_id, block_stable_id, base_text, theirs_text, origin, created_at)
+      VALUES (:note_stable_id, :block_stable_id, :base_text, :theirs_text, :origin,
+              COALESCE(:at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')))
       SQL
 
     # Move every unresolved row from one block identity to another.

@@ -15,6 +15,26 @@ module Burl
     # burl-mcp, set from the client's `initialize`.
     class_property by : String? = nil
 
+    # A replayed write's source, time and writer (ADR-0070 section 4,
+    # WLOG-4): set only inside `.replaying`, so every row written there has
+    # `via = 'log'` and the entry's own `by` and `at`. Nil outside it, so
+    # a write made directly logs `via` NULL and the time it ran.
+    class_getter via : String? = nil
+    class_getter replayed_at : String? = nil
+
+    # Runs the block with this process's rows attributed to a write-log
+    # entry: `via` 'log', and the entry's `by` and `at`. Restores the
+    # three on the way out, raise or not.
+    def self.replaying(by : String?, at : String, &)
+      saved = {@@by, @@via, @@replayed_at}
+      @@by, @@via, @@replayed_at = by, "log", at
+      begin
+        yield
+      ensure
+        @@by, @@via, @@replayed_at = saved
+      end
+    end
+
     record Entry,
       seq : Int64,
       at : String,
@@ -33,11 +53,11 @@ module Burl
     def self.append!(conn : DB::Connection, id : Int64, kind : String,
                      from_parent_id : Int64? = nil, from_sort_key : String? = nil) : Nil
       raise ArgumentError.new("#{kind.inspect} is not a note_log kind") unless KINDS.includes?(kind)
-      conn.exec <<-SQL, kind, from_parent_id, from_sort_key, by, id
-        INSERT INTO note_log (at, note, kind, version, from_parent, from_sort_key, by)
-        SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), n.stable_id, :kind, h.hash,
+      conn.exec <<-SQL, replayed_at, kind, from_parent_id, from_sort_key, by, via, id
+        INSERT INTO note_log (at, note, kind, version, from_parent, from_sort_key, by, via)
+        SELECT COALESCE(:at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), n.stable_id, :kind, h.hash,
                (SELECT p.stable_id FROM notes p WHERE p.id = :from_parent),
-               :from_sort_key, :by
+               :from_sort_key, :by, :via
           FROM notes n LEFT JOIN note_hashes h ON h.note_id = n.id
          WHERE n.id = :id
         SQL

@@ -119,6 +119,20 @@ GL_CASES = {
     notes.merge_body_lines(a, gl_lines(notes, a) + [{nil.as(String?), "And [[C]]."}], base, Burl::Blocks::Side::Mine)
     nil
   },
+  # A write-log entry replayed (WLOG-4): its change adds a link line.
+  "replay_kept!" => ->(notes : Burl::Notes) {
+    a, _ = gl_pair(notes)
+    notes.create(nil, "C")
+    base = notes.blocks.of(a)
+    change = gl_lines(notes, a) + [{nil.as(String?), "And [[C]]."}]
+    stable = notes.find(a).not_nil!.stable_id
+    notes.session.exec "INSERT INTO write_log (at, note, kind, base, change, writer) VALUES (?, ?, 'save', ?, ?, 'spec')",
+      "2026-12-07T10:00:00.000Z", stable, Burl::WriteLog.base_of(base), change.to_json
+    seq = notes.session.scalar("SELECT max(seq) FROM write_log").as(Int64)
+    notes.replay_kept!(Burl::WriteLog::Entry.new(seq, "2026-12-07T10:00:00.000Z", stable, "save",
+      Burl::WriteLog.base_of(base), change.to_json, nil)).should be_true
+    nil
+  },
   "force_body_lines" => ->(notes : Burl::Notes) {
     a, _ = gl_pair(notes)
     notes.create(nil, "C")
