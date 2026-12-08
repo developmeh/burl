@@ -475,15 +475,110 @@
         # 2026-10-14).
         burl-dist-linux = config.packages.burl-dist-linux;
 
+        # DEVVERSION (plan 282): what each half of the version split says,
+        # as flake.nix's `burlStamp` defines it. The installable packages'
+        # version is VERSION, plus `+<9-hex commit>` or `+dirty` when
+        # VERSION ends in -dev, and the plain builds the checks run are
+        # VERSION as written, which their binaries report. The stamped
+        # versions are read as strings, so this check never builds a
+        # stamped binary (that is the cost the split exists to avoid).
+        burl-version-stamp = pkgs.runCommand "burl-version-stamp" { } ''
+          fail() { echo "burl-version-stamp: $*" >&2; exit 1; }
+          file=${lib.escapeShellArg burlVersion}
+          case "$file" in
+            *-dev) want="^''${file//./\\.}\\+([0-9a-f]{9}|dirty)\$" ;;
+            *)     want="^''${file//./\\.}\$" ;;
+          esac
+          for pair in \
+            "burl-ui ${lib.escapeShellArg config.packages.burl-ui.version}" \
+            "burl-backend ${lib.escapeShellArg config.packages.burl-backend.version}" \
+            "burl-mcp ${lib.escapeShellArg config.packages.burl-mcp.version}"; do
+            set -- $pair
+            [[ "$2" =~ $want ]] || fail "packages.$1 is version $2, not VERSION ($file) stamped as flake.nix's burlStamp says"
+          done
+          for pair in \
+            "burl-ui ${lib.escapeShellArg config.legacyPackages.plain-burl-ui.version}" \
+            "burl-backend ${lib.escapeShellArg config.legacyPackages.plain-burl-backend.version}" \
+            "burl-mcp ${lib.escapeShellArg config.legacyPackages.plain-burl-mcp.version}"; do
+            set -- $pair
+            [ "$2" = "$file" ] || fail "legacyPackages.plain-$1 is version $2, not VERSION as written ($file): a check would rebuild on every commit"
+          done
+          export HOME=$TMPDIR
+          said=$(${config.legacyPackages.plain-burl-backend}/bin/burl-backend --version)
+          [ "$said" = "burl-backend $file" ] || fail "plain burl-backend --version says '$said', not 'burl-backend $file'"
+          said=$(${config.legacyPackages.plain-burl-mcp}/bin/burl-mcp --version)
+          [ "$said" = "burl-mcp $file" ] || fail "plain burl-mcp --version says '$said', not 'burl-mcp $file'"
+          for prog in burl-ui burl-router; do
+            said=$(${config.legacyPackages.plain-burl-ui}/bin/$prog --version)
+            [ "$said" = "$prog $file" ] || fail "plain $prog --version says '$said', not '$prog $file'"
+          done
+          echo "burl-version-stamp: VERSION $file; installable ${lib.escapeShellArg config.packages.burl-ui.version}; plain builds report $file" | tee $out
+        '';
+
+        # DEVVERSION (plan 282): `just release` takes -dev off in a commit of
+        # its own, drops that commit again on any refusal before the tag, and
+        # puts the next -dev back after. release-version-selftest.sh runs the
+        # real recipe on throwaway repositories with the gates stubbed, and
+        # says what each example proves. Paul runs `just release`; this is
+        # how it is tested without him.
+        #
+        # Two controls, each a copy with one protection removed, run over
+        # the SAME examples. undo with its three guards gone must fail the
+        # three examples where undo has to refuse, which proves the reset
+        # cannot reach past the release commit unnoticed; the recipe with no
+        # EXIT trap must fail the three gate refusals, which proves a
+        # refused release leaves master as it was. Each must still pass the
+        # happy path, so a red control means the protection and not the
+        # fixture.
+        burl-release-version-selftest = pkgs.runCommand "burl-release-version-selftest" {
+          nativeBuildInputs = [ pkgs.git pkgs.just pkgs.perl pkgs.gnused pkgs.gawk ];
+        } ''
+          set -euo pipefail
+          export HOME=$TMPDIR
+          fail() { echo "burl-release-version-selftest: $*" >&2; exit 1; }
+          bash ${./release-version-selftest.sh} ${../../justfile} ${./release-version.sh} > real.log 2>&1 \
+            || { cat real.log; fail "red against the real recipe and release-version.sh"; }
+          cat real.log
+
+          perl -0pe 's/\n    \[ "\$head" = "\$sha" \] \|\| die[^\n]*//; s/\n    \[ "\$changed" = "VERSION" \] \|\| die[^\n]*//; s/(\n  undo\)(?:\n(?!  next\)).*)*?)\n    clean_or_die "\$W"/$1/' \
+            ${./release-version.sh} > unguarded.sh
+          [ "$(grep -c 'leaving it alone\|clean_or_die "\$W"' unguarded.sh)" = 2 ] || fail "the unguarded copy did not lose exactly undo's three guards"
+          rc=0; bash ${./release-version-selftest.sh} ${../../justfile} unguarded.sh > unguarded.log 2>&1 || rc=$?
+          tail -n 1 unguarded.log
+          [ "$rc" -ne 0 ] || fail "the selftest passed an undo with no guards, so it cannot see a reset past the release commit"
+          for line in \
+            'FAIL  undo after another commit landed on the release commit' \
+            'FAIL  undo of a commit that changed more than VERSION' \
+            'FAIL  undo with uncommitted work in the tree' \
+            'PASS  undo of the release commit alone' \
+            'PASS  1.82.0-dev released as 1.82.0'; do
+            grep -qF "$line" unguarded.log || { cat unguarded.log; fail "the unguarded control lacks: $line"; }
+          done
+
+          grep -v '^    trap drop_release_commit EXIT$' ${../../justfile} > notrap.justfile
+          ! cmp -s ${../../justfile} notrap.justfile || fail "the recipe has no 'trap drop_release_commit EXIT' line to remove"
+          rc=0; bash ${./release-version-selftest.sh} notrap.justfile ${./release-version.sh} > notrap.log 2>&1 || rc=$?
+          tail -n 1 notrap.log
+          [ "$rc" -ne 0 ] || fail "the selftest passed a recipe that never drops its release commit"
+          for line in \
+            'FAIL  the ratchet gate refuses after the release commit' \
+            'FAIL  the cachix gate refuses after the release commit' \
+            'FAIL  the darwin gate refuses after the release commit' \
+            'PASS  1.82.0-dev released as 1.82.0'; do
+            grep -qF "$line" notrap.log || { cat notrap.log; fail "the no-trap control lacks: $line"; }
+          done
+          echo "burl-release-version-selftest: real recipe green; undo without guards and the recipe without its trap both caught" | tee $out
+        '';
+
         # The burl package carries bin/burl-backend (Paul, 2026-12-04), as a link into packages.burl-backend.
         # A home-manager config that lists default, burl-mcp and burl-backend in home.packages (Paul's own
         # does) gets one buildEnv over all three, which fails on two different files at one path. This builds
         # that buildEnv and runs what it links. The control is a buildEnv over burl and a burl-backend that
         # differs: it must fail with a collision, or the positive arm proves nothing.
         burl-package-overlap = let
-          ui = config.packages.burl-ui;
-          be = config.packages.burl-backend;
-          home = pkgs.buildEnv { name = "burl-package-overlap-home"; paths = [ ui config.packages.burl-mcp be ]; };
+          ui = config.legacyPackages.plain-burl-ui;
+          be = config.legacyPackages.plain-burl-backend;
+          home = pkgs.buildEnv { name = "burl-package-overlap-home"; paths = [ ui config.legacyPackages.plain-burl-mcp be ]; };
           impostor = pkgs.runCommand "burl-package-overlap-impostor" { } ''
             mkdir -p $out/bin; printf '#!/bin/sh\necho impostor\n' > $out/bin/burl-backend; chmod 755 $out/bin/burl-backend
           '';
@@ -558,7 +653,7 @@
           # read non-zero exits rather than die on them.
           set +e -uo pipefail
           mkdir -p stock
-          cp -L ${lib.getLib pkgs.boehmgc}/lib/libgc.so.1 ${config.packages.burl-mcp}/bin/burl-mcp stock/
+          cp -L ${lib.getLib pkgs.boehmgc}/lib/libgc.so.1 ${config.legacyPackages.plain-burl-mcp}/bin/burl-mcp stock/
           # ncursesw needs GLIBC_2.42 (measured): the plain version arm.
           cp -L ${lib.getLib pkgs.ncurses}/lib/libncursesw.so.6 stock/
 

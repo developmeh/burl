@@ -618,7 +618,8 @@ describe "v32's tables travel by union (plan 411 ID1-SCHEMA)" do
               with_raw(copy_path) { |raw| wound.each { |sql| raw.exec sql } }
 
               expect_raises(Burl::Import::Refused,
-                "the source's identity table attribution_writes is not the one notebook format 32 defines, " \
+                "the source's identity table attribution_writes is not the one notebook format " \
+                "#{Burl::Migrate::CURRENT_VERSION} defines (the source is format #{Burl::Migrate::CURRENT_VERSION}), " \
                 "so nothing was drained") do
                 home.import_from!(copy_path)
               end
@@ -632,6 +633,36 @@ describe "v32's tables travel by union (plan 411 ID1-SCHEMA)" do
               home.close
             end
           end
+        end
+      end
+    end
+  end
+
+  # Plan 282, DEVVERSION: the refusal names both formats. It said "notebook
+  # format 32" whatever either side was; here the source claims format 7.
+  it "names this build's format and the source's when it refuses an identity table" do
+    with_scratch_path do |home_path|
+      with_scratch_path do |copy_path|
+        home = Burl::Database.create(home_path)
+        begin
+          Burl::Notes.new(home.db).create(nil, "Alpha", body: "one")
+          home.save
+          home.publish_copy_to(copy_path)
+          copy = Burl::Database.open(copy_path)
+          Burl::Notes.new(copy.db).create(nil, "From the copy")
+          copy.save
+          copy.close
+          with_raw(copy_path) do |raw|
+            raw.exec "DROP INDEX attribution_writes_one_statement"
+            raw.exec "PRAGMA user_version = 7"
+          end
+          expect_raises(Burl::Import::Refused,
+            "the source's identity table attribution_writes is not the one notebook format " \
+            "#{Burl::Migrate::CURRENT_VERSION} defines (the source is format 7), so nothing was drained") do
+            home.import_from!(copy_path)
+          end
+        ensure
+          home.close
         end
       end
     end

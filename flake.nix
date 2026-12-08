@@ -163,6 +163,27 @@
         # two apart, and `plantumlChecks.plantuml-conformance` refuses without
         # it.
         _module.args.burlVersion = lib.fileContents ./VERSION;
+        # **What an installable build says it is** (plan 282, DEVVERSION;
+        # Paul, 2026-12-08). VERSION on master reads the next release with
+        # `-dev` (`1.82.0-dev`), and a build of it reports that plus the
+        # commit it was built from, as one semver string:
+        # `1.82.0-dev+d8e73f1de`, or `+dirty` from a tree with uncommitted
+        # changes, which has no commit to name. A release commit's VERSION
+        # has no `-dev`, so a tag builds the plain number, as before.
+        #
+        # Only the installable outputs carry it: `packages.burl-ui`,
+        # `burl-backend` and `burl-mcp` and what bundles them (the dist
+        # tarball, the Mac apps, the install routes, the mod and skill).
+        # Checks build `legacyPackages.plain-burl-*` with VERSION as
+        # written, because a commit-stamped string compiled into every
+        # binary would rebuild every check and golden on every commit and
+        # stop two trees with the same sources sharing their builds
+        # (burl-coordinator's ruling). `burl-version-stamp` pins both halves.
+        _module.args.burlStamp =
+          let v = lib.fileContents ./VERSION; in
+          if lib.hasSuffix "-dev" v
+          then "${v}+${if inputs.self ? rev then builtins.substring 0 9 inputs.self.rev else "dirty"}"
+          else v;
         # nixpkgs builds raylib with -DINCLUDE_EVERYTHING=TRUE, which
         # switches on every optional raylib feature — including
         # SUPPORT_BUSY_WAIT_LOOP, which replaces WaitTime's sleep with a

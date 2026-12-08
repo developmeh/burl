@@ -41,7 +41,7 @@
       # The app as the render harness runs it: the unwrapped binary, mesa
       # first, LC_ALL=C.
       perfUi = pkgs.runCommand "burl-perf-ui" { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
-        makeWrapper ${config.packages.burl-ui}/bin/.burl-ui-wrapped $out/bin/burl-ui \
+        makeWrapper ${config.legacyPackages.plain-burl-ui}/bin/.burl-ui-wrapped $out/bin/burl-ui \
           --set LD_LIBRARY_PATH "${pkgs.mesa}/lib" \
           --set LC_ALL C
       '';
@@ -154,7 +154,7 @@
         runtimeInputs = perfDeps;
         text = ''
           export BURL_UI=${perfUi}/bin/burl-ui
-          export BURL_MCP=${config.packages.burl-mcp}/bin/burl-mcp
+          export BURL_MCP=${config.legacyPackages.plain-burl-mcp}/bin/burl-mcp
           export BURL_PERF_COMPLEXITY=${config.packages.burl-perf-complexity}/bin/burl-perf-complexity
           export PERF_COLLECTOR=${perfScripts}/ui/spec/realdisplay/collector.sh
           export LIBGL_DRIVERS_PATH=${pkgs.mesa}/lib/dri
@@ -342,7 +342,7 @@
       legacyPackages = lib.optionalAttrs isLinux rec {
         sendsnapMeasure = sendsnapMeasureWith { };
         sendsnapMeasureWith = { stamp ? "2", runs ? "3", notes ? "9000" }: pkgs.runCommand "sendsnap-measure-${stamp}"
-          { nativeBuildInputs = [ pkgs.crystal pkgs.sqlite config.packages.burl-perf-synth config.packages.burl-backend ]; } ''
+          { nativeBuildInputs = [ pkgs.crystal pkgs.sqlite config.packages.burl-perf-synth config.legacyPackages.plain-burl-backend ]; } ''
           export HOME=$TMPDIR/home
           mkdir -p $HOME $out
           crystal build ${./sendsnap.cr} -o $TMPDIR/sendsnap --link-flags "-L${pkgs.sqlite.out}/lib -lsqlite3"
