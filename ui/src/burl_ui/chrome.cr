@@ -46,7 +46,9 @@ module Burl
     # to `burl06` (`Theme#control_fill`, `#control_outline` and
     # `#control_text`; plan 1857, item 5b, B), which `BURL` sets to
     # raygui's own grays (0xc9c9c9 / 0x838383 / 0x686868), so its frames do
-    # not move. `RayguiControls.push` hands them to raygui each frame. Only the
+    # not move. A scheme that sets none follows its own base01, base04 and
+    # base05 (REVIEW 2381). `RayguiControls.push` hands them to raygui each
+    # frame. Only the
     # at-rest colors: hover, pressed and disabled stay raygui's (item 5b).
     # `App::HIGHLIGHT` stays a fixed SKYBLUE.
     module Chrome

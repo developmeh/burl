@@ -840,10 +840,10 @@ module Burl
       # Whether a scheme that does not set `burl04`-`burl06` derives them
       # from its own slots (fill base01, outline base04, text base05 50% of
       # the way toward base04: item 5b's option A mapping) rather than
-      # taking raygui's grays. Undecided: Paul's call, asked in the REVIEW
-      # under plan 1857 (THEME-5B). Until he answers, a scheme that does not
-      # set them draws its controls as burl always has.
-      CONTROLS_FOLLOW_SCHEME = false
+      # taking raygui's grays. Paul chose "Follow the scheme" in REVIEW 2381
+      # (plan 1857, 2026-12-08). burl's own scheme sets all three, so its
+      # controls keep raygui's grays.
+      CONTROLS_FOLLOW_SCHEME = true
 
       # Control color `index` (0 fill, 1 outline, 2 text) for a scheme that
       # does not set it.
