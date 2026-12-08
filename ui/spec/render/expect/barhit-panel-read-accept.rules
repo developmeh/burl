@@ -1,0 +1,5 @@
+# BARHIT: read and accept opens the accept panel (the recipe calls a verb
+# note), and its accept, pressed at its drawn center in the reading view, accepts.
+mode Tree
+recipe_run_panel none
+recipe_run_bar  | preview, step through, run | accepted on this machine

@@ -1,0 +1,5 @@
+# BARHIT: run, pressed at its drawn center in the editor, after a click into the text, runs every step.
+mode EditBody
+recipe_run_panel steps
+recipe_run_status done
+recipe_run_marks 3:ok,4:ok,5:ok

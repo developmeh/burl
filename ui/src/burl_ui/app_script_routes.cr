@@ -132,6 +132,8 @@ module Burl
       # leaves, and the rest reach `#handle_click` as before.
       private def scripted_edit_body_click(px : Int32, py : Int32) : Nil
         case edit_body_press(px, py, true, false).gesture
+        when .ignore?
+          update_editor_pointer(px, py, @mode == Mode::EditBody, false, clicking: true, held: true)
         when .leave_and_click?
           leave_body_editor_then { handle_click(px, py) }
         when .leave_and_open_bell?

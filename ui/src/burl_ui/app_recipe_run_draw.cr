@@ -75,13 +75,22 @@ module Burl
         boxes
       end
 
+      # Whether (px, py) is on the bar or the panel. The editor's press
+      # router asks it too (`PressRoute`'s `ClickRecipeRun`): the bar sits
+      # inside the body pane, so without it a real press there in the editor
+      # put the caret on the text behind the bar and fired nothing (BARHIT).
+      def on_recipe_run?(px : Int32, py : Int32) : Bool
+        top = recipe_run_top || return false
+        px >= @body_pane_x - 1 && px < @body_pane_x + @body_pane_width && py >= top && py < content_h
+      end
+
       # A click on the bar or panel: a button runs its action, and anywhere
       # else on them is the panel's too, never the recipe text underneath
       # (found on a real display, where a click on the panel's body started
       # editing the recipe behind it). True when the click was the panel's.
       def recipe_run_clicked!(px : Int32, py : Int32) : Bool
+        return false unless on_recipe_run?(px, py)
         top = recipe_run_top || return false
-        return false unless px >= @body_pane_x - 1 && px < @body_pane_x + @body_pane_width && py >= top && py < content_h
         hit = recipe_run_buttons(top).find { |x, y, w, h, _, _| px >= x && px < x + w && py >= y && py < y + h }
         if hit
           @actions[hit[5]].call

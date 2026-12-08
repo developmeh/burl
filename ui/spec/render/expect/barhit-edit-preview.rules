@@ -1,0 +1,4 @@
+# BARHIT: preview, pressed at its drawn center in the editor, after a click into the text, opens the preview.
+mode EditBody
+recipe_run_panel preview
+recipe_run_bar preview | run it, step through, close | nothing is written

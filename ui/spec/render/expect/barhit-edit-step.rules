@@ -1,0 +1,5 @@
+# BARHIT: step through, pressed at its drawn center in the editor, after a click into the text, runs the first step and pauses.
+mode EditBody
+recipe_run_panel steps
+recipe_run_status paused
+recipe_run_step 0 ok  line 3  Rename  written

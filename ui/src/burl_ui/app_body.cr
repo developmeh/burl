@@ -2300,6 +2300,7 @@ module Burl
           # right-button arm above consults it too.
           on_search_surface: (left_pressed || right_pressed) && on_search_surface?(mx, my),
           on_remark_add: !remark_line.nil?,
+          on_recipe_run: left_pressed && on_recipe_run?(mx, my),
           # Plan 369 slice 2: the bell as drawn this frame, before the leave
           # moves it (`#footer_bell_bounds` reads the footer's current state).
           on_footer_bell: left_pressed && in_footer_bell?(mx, my))
@@ -2450,6 +2451,15 @@ module Burl
           # rectangles, and `press_route_spec.cr` puts a press on the
           # footer and reads the answer.
           leave_body_editor_then { handle_right_click(mx, my) }
+          return
+        in PressRoute::Gesture::ClickRecipeRun
+          # A recipe's RUN bar or panel (BARHIT). Answered where it was aimed,
+          # with the editor kept open: `#handle_click` reaches
+          # `#recipe_run_clicked!` before any pane, as a scripted click does.
+          # The actions flush a dirty body themselves (`#recipe_accept!`).
+          # Consumed, so the held frames are not a drag in the text behind.
+          handle_click(mx, my)
+          consume_body_press!
           return
         in PressRoute::Gesture::ClickContextControls
           # The CONTEXT column's REFLOW controls (#158), its EXTENSION
@@ -2632,6 +2642,7 @@ module Burl
         # typed characters -- split only so each is a readable size.
         update_editor_motion(body)
         update_editor_pointer(mx, my, body, extending)
+        update_editor_wheel(mx, my)
         update_editor_chords(body)
         # The box follows its caret only on a frame that MOVED the caret
         # or changed the text, the way the body follows on typing. It used
@@ -2804,6 +2815,11 @@ module Burl
           # selects nothing. It stays unbuilt rather than half-built.
           input_position_cursor(mx, my, extending: true)
         end
+      end
+
+      # The wheel, after the pointer: its own method so a scripted press
+      # can take the pointer's arms without reading raylib's wheel.
+      private def update_editor_wheel(mx : Int32, my : Int32) : Nil
         # Mouse wheel scrolls the body pane directly -- independent of
         # where the cursor is, the same "wheel moves the view, arrows
         # move the cursor" split every text editor makes.

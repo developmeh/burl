@@ -1,0 +1,6 @@
+# BARHIT: read and accept opens the accept panel (the recipe calls a verb
+# note), and its close, pressed at its drawn center in the editor, after a click into the text, closes it
+# with nothing accepted.
+mode EditBody
+recipe_run_panel none
+recipe_run_bar  | preview, step through (dimmed), run (dimmed), read and accept | not accepted
