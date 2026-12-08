@@ -131,13 +131,23 @@ module Burl
     # Refuses `write` to `note_id` when the note is archived and the
     # allow-list does not name it. Run on `conn`, inside the caller's
     # write window, so the answer is the one the write lands on.
+    #
+    # A move out is the one allowed write asked of the row too: it is how
+    # an archived note comes back, and **not** how a note in Deleted does,
+    # since Restore is its way out (DELETEDMOVE, plan 285's backlog). A
+    # move out of Deleted left the note flagged deleted where Deleted is
+    # not. Restore and an undo of a delete clear the flag before they move
+    # the note, so they still pass.
     def self.check!(conn : DB::Connection | DB::Database, note_id : Int64, write : Write) : Nil
       check_from_home!(conn, note_id) if write.guidance?
-      return if allowed_on_archived?(write)
+      return if allowed_on_archived?(write) && !write.move_out?
       # A note in Deleted is read-only as an archived one is (ADR-0066).
-      row = conn.query_one?("SELECT archived, deleted, title FROM notes WHERE id = :id", note_id,
-        as: {Bool, Bool, String})
+      row = conn.query_one?("SELECT archived, deleted, title, stable_id FROM notes WHERE id = :id", note_id,
+        as: {Bool, Bool, String, String})
       return unless row && (row[0] || row[1])
+      # The Deleted section carries the flag too (ADR-0066), and its own
+      # place in the tree is the person's to move, as it always was.
+      return if write.move_out? && (!row[1] || row[3] == Deleted::SECTION_STABLE_ID)
       raise Refused.new(note_id, row[2], write, deleted: row[1])
     end
 
