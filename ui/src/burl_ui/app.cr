@@ -3969,6 +3969,7 @@ module Burl
         # Read before anything is adopted, so a failed read leaves nothing
         # half done for the next frame's retry.
         seen_clock = Burl::Seen.new(@db.db, @notes).clock
+        views_before = @view_notes
         loads = @body_loads
         notes_moved = reload_from_disk!
         # A rebuilt buffer has already run every refresh in this method
@@ -4058,14 +4059,15 @@ module Burl
         # Only once one of the two found a real difference. Announcing a
         # change that did not reach the screen would be noise.
         #
-        # The undo stack is cleared for the notes half alone. An undo
+        # The undo stack loses steps for the notes half alone. An undo
         # whose closures predate somebody else's *note* edit does not
         # fail loudly when replayed -- it silently writes captured rows
         # back over their work (see `EditController#clear_history!`) --
         # but nothing on that stack has ever touched the `shaders`
         # table, so throwing the user's undo away because an assistant
-        # saved an icon would be a cost with nothing bought by it.
-        @ctl.clear_history! if notes_moved
+        # saved an icon would be a cost with nothing bought by it. And
+        # only the steps naming a note that moved (BUG UNDOCLEAR).
+        drop_undo_for_outside_write!(notes_moved, views_before)
         return unless notes_moved || shaders_moved
         @external_change_frame = @frame
         # For the frame ring: this frame carries the adopted version, so
@@ -4163,6 +4165,9 @@ module Burl
         # (the tree may already hold `fresh`), so it counts as every note.
         retrying = @reload_incomplete
         @notes_moved_ids = retrying ? fresh.map(&.id).to_set : moved_note_ids(before, fresh)
+        # What an outside write takes from the undo history (BUG UNDOCLEAR,
+        # `app_undo_scope.cr`): nil on a retry, which cannot see a removed row.
+        @undo_scope = retrying ? nil : Burl::UI::App.undo_scope(before, fresh, @notes_moved_ids)
 
         # ## Everything past here mutates, and any of it can raise
         #
@@ -4300,6 +4305,11 @@ module Burl
       # removed, or any column different. Empty when nothing was. Read by
       # `#open_note_moved?`.
       @notes_moved_ids = Set(Int64).new
+
+      # The notes whose undo steps the last outside write drops: those it
+      # changed and their parents, old and new. Nil means it cannot say
+      # (a retried run), so the whole history goes, as before UNDOCLEAR.
+      @undo_scope : Set(Int64)? = nil
 
       private def moved_note_ids(before : Array(Note), fresh : Array(Note)) : Set(Int64)
         old = before.to_h { |note| {note.id, note} }
