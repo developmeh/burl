@@ -18,6 +18,7 @@ module PlantUML::Description
     # shape: `Rect` for every description entity; `Rounded` (a state) and
     # `Circle` (a state diagram's start and end), as `SvekNode` writes a
     # state diagram's (plan 1355; captured off 1.2026.8's stdin to dot).
+    # `Ellipse` is a use case (12 S52), read back as a circle is.
     # `Diamond` is a state diagram's `<<choice>>` (S6; w14's capture), read
     # back by its polygon, as a rect is. `Table` is a plaintext node of one
     # cell on a background in its color, read back by that background: a
@@ -27,6 +28,7 @@ module PlantUML::Description
       Rect
       Rounded
       Circle
+      Ellipse
       Diamond
       Table
     end
@@ -208,6 +210,7 @@ module PlantUML::Description
               in .rect?    then "shape=rect"
               in .rounded? then "shape=rect,style=rounded"
               in .circle?  then "shape=circle"
+              in .ellipse? then "shape=ellipse"
               in .diamond? then "shape=diamond"
               in .table?   then raise "unreachable: a table node is written above"
               end
@@ -391,7 +394,7 @@ module PlantUML::Description
                            # corners as curves inside the box.
                            d = svg[/<path fill="none" stroke="#{colour(n.id)}" d="([^"]*)"/i, 1]? || raise Render::Refused.new(missing)
                            min_corner(points(d))
-                         in .circle?
+                         in .circle?, .ellipse?
                            num = NUMBER.source
                            m = svg.match(/<ellipse fill="none" stroke="#{colour(n.id)}" cx="(#{num})" cy="(#{num})" rx="(#{num})" ry="(#{num})"/i) || raise Render::Refused.new(missing)
                            {m[1].to_f - m[3].to_f, m[2].to_f - m[4].to_f}

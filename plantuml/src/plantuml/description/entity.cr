@@ -78,6 +78,8 @@ module PlantUML::Description
       "port"    => {6.0, 6.0, 6.0, 6.0},
       "portin"  => {6.0, 6.0, 6.0, 6.0},
       "portout" => {6.0, 6.0, 6.0, 6.0},
+      # A use case is its ellipse, fitted round its label (12 S52).
+      "usecase" => {0.0, 0.0, 0.0, 0.0},
     }
 
     # A folder's tab's width with no title (12 S49; `USymbolFolder`'s 40).
@@ -98,6 +100,10 @@ module PlantUML::Description
     # The person's head's diameter, which the body sits under; 0 for every
     # other shape.
     getter head : Float64 = 0.0
+    # An actor drawn as the stick man (12 S51), not the awesome figure.
+    getter? stick : Bool
+    # A use case's label block's corner, from its box's (12 S52).
+    @label_at = {0.0, 0.0}
 
     # How many of `lines` are stereotype lines, drawn first.
     def stereotype_lines : Int32
@@ -120,7 +126,8 @@ module PlantUML::Description
       @m
     end
 
-    def initialize(@entity, @lines, @m : Render::TextMeasure, @sections = [] of Section, @rect : Bool = false, @family : String? = nil)
+    def initialize(@entity, @lines, @m : Render::TextMeasure, @sections = [] of Section, @rect : Bool = false, @family : String? = nil,
+                   @stick : Bool = false)
       @block = (@lines.map { |l| l.width + 2 * l.room } + @sections.map { |s| section_width(s) }).max? || 0.0
       left, right, top, bottom = margins
       @width = @block + left + right
@@ -133,8 +140,11 @@ module PlantUML::Description
       elsif actor?
         # The stereotype, the figure and the label, stacked, as wide as the
         # widest (`USymbolSimpleAbstract`, read at 149874a; 12 S21).
-        @width = {@block, Actor.width}.max
-        @height = @lines.sum { |l| line_height(l) } + Actor.height
+        @width = {@block, Actor.width(@stick)}.max
+        @height = @lines.sum { |l| line_height(l) } + Actor.height(@stick)
+      elsif usecase?
+        @width, @height, dx, dy = Usecase.fit(@lines.map { |l| {l.width, line_height(l), ascent(l)} })
+        @label_at = {dx, dy}
       end
     end
 
@@ -144,7 +154,11 @@ module PlantUML::Description
       head_lines = [] of Line
       check_escaped_breaks(e.label, PLACE, e.line_number)
       check_separators(e.label, PLACE, e.line_number)
-      Actor.check(style, e.line_number) if e.shape == "actor"
+      # A plain actor is the stick man, the default style (12 S51): a plain
+      # diagram refuses `actorStyle` by name, and a plain element beside C4's
+      # is refused, so no other style reaches one.
+      stick = e.shape == "actor" && e.plain?
+      Actor.check(style, e.line_number) if e.shape == "actor" && !stick
       unless hide || e.plain?
         # One line per stereotype: the tags `$tags` writes, then the kind
         # (`«t»`, then `«container»`; 12 S19).
@@ -211,7 +225,7 @@ module PlantUML::Description
           wrap(pieces, style.wrap_width, e.line_number, m, PLACE).each { |ps| lines << line(ps, m) }
         end
       end
-      new(e, head_lines, m, sections, e.shape == "component" && style.component_rect?, mono ? style.component_family.try(&.[0]) : nil)
+      new(e, head_lines, m, sections, e.shape == "component" && style.component_rect?, mono ? style.component_family.try(&.[0]) : nil, stick)
     end
 
     # A label cut into lines as 1.2026.10's `Display.getWithNewlines` cuts
@@ -419,12 +433,28 @@ module PlantUML::Description
       if actor?
         cx = x + @width / 2
         baseline, below = y, 0.0
+        # A plain actor's label lines are left-aligned in their block, which
+        # is centered, as a plain component's are (12 S51; c04's
+        # `Another\nactor`).
+        label = @lines.reject(&.stereotype).max_of?(&.width) || 0.0
         return @lines.map_with_index do |l, k|
           baseline += below + ascent(l)
           below = descent(l)
           # The label's first line starts below the figure.
-          baseline += Actor.height if !l.stereotype && (k == 0 || @lines[k - 1].stereotype)
-          {l, Render::Creole.runs(l.pieces, cx - l.width / 2, baseline, below, @m)}
+          baseline += Actor.height(@stick) if !l.stereotype && (k == 0 || @lines[k - 1].stereotype)
+          lx = @entity.plain? && !l.stereotype ? cx - label / 2 : cx - l.width / 2
+          {l, Render::Creole.runs(l.pieces, lx, baseline, below, @m)}
+        end
+      end
+      if usecase?
+        # Each line centered in the block the ellipse was fitted round
+        # (12 S52).
+        bx, by = x + @label_at[0], y + @label_at[1]
+        baseline, below = by, 0.0
+        return @lines.map do |l|
+          baseline += below + ascent(l)
+          below = descent(l)
+          {l, Render::Creole.runs(l.pieces, bx + (@block - l.width) / 2, baseline, below, @m)}
         end
       end
       left, _, top, _ = margins
@@ -525,6 +555,10 @@ module PlantUML::Description
 
     def actor? : Bool
       @entity.shape == "actor"
+    end
+
+    def usecase? : Bool
+      @entity.shape == "usecase"
     end
 
     # The stereotype line's height, which an actor's figure sits under.

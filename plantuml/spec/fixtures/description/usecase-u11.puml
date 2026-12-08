@@ -1,0 +1,5 @@
+@startuml
+(U) as V
+:A: as B
+B --> V
+@enduml

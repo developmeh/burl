@@ -1,0 +1,5 @@
+@startuml
+(U)
+(V)
+U --> V
+@enduml

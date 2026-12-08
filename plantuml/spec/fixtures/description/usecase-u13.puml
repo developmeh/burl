@@ -1,0 +1,5 @@
+@startuml
+actor A
+(Make tea\nfor two\nnow) as U
+A --> U
+@enduml

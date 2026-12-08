@@ -1,0 +1,4 @@
+@startuml
+actor A
+A -> (B)
+@enduml

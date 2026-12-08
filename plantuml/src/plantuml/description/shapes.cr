@@ -54,17 +54,69 @@ module PlantUML::Description
        seg.call('C', [pt.call(-w + s + c, c), pt.call(-c, c), pt.call(0.0, c)])]
     end
 
+    # The stick man (12 S51), the default style's figure (`ActorStickMan`,
+    # read at a00eddaf): a head over a body, arms and legs, T of room
+    # round it and 1 below.
+    module Stick
+      HEAD = 16.0
+      BODY = 27.0
+      ARMS =  8.0
+      ARM  = 13.0
+      LEGX = 13.0
+      LEGY = 15.0
+
+      def self.width : Float64
+        {ARM, LEGX}.max * 2 + 2 * T
+      end
+
+      def self.height : Float64
+        HEAD + BODY + LEGY + 2 * T + 1
+      end
+
+      def self.head(cx : Float64, y : Float64) : {Float64, Float64, Float64}
+        {cx, y + T + HEAD / 2, HEAD / 2}
+      end
+
+      # The body, the arms and the legs, each stroke its own move, from
+      # the neck, `HEAD + T` below the figure's top.
+      def self.body(cx : Float64, y : Float64) : Array(Render::DL::Segment)
+        top = y + HEAD + T
+        seg = ->(op : Char, dx : Float64, dy : Float64) { Render::DL::Segment.new(op, [cx + dx, top + dy]) }
+        [seg.call('M', 0.0, 0.0), seg.call('L', 0.0, BODY),
+         seg.call('M', -ARM, ARMS), seg.call('L', ARM, ARMS),
+         seg.call('M', 0.0, BODY), seg.call('L', -LEGX, BODY + LEGY),
+         seg.call('M', 0.0, BODY), seg.call('L', LEGX, BODY + LEGY)]
+      end
+    end
+
+    # The figure's size, the stick man's or the awesome one's.
+    def self.width(stick : Bool) : Float64
+      stick ? Stick.width : width
+    end
+
+    def self.height(stick : Bool) : Float64
+      stick ? Stick.height : height
+    end
+
     # The actor drawn in 1.2026.8's order (`USymbolSimpleAbstract`, read at
     # 149874a; 12 S21): the head, the shoulders, the label's lines, then
     # the stereotype. The figure's size is the jar's for a 0.5 border; a
-    # dashed or thicker one is unmeasured.
+    # dashed or thicker one is unmeasured. A stick man's body is drawn
+    # unfilled (12 S51).
     def self.draw(items : Array(Render::DL::Prim), image : EntityImage, x : Float64, y : Float64, p : Style::Paint, at : Int32) : Nil
       raise Render::Refused.new("a border style or a border thickness on a drawn actor", at) if p.dash || p.width != Style::BORDER
-      paint = Render::DL::Paint.new(fill: p.fill, stroke: Render::DL::Stroke.new(p.border, p.width, p.dash))
+      stroke = Render::DL::Stroke.new(p.border, p.width, p.dash)
+      paint = Render::DL::Paint.new(fill: p.fill, stroke: stroke)
       cx, top = x + image.width / 2, y + image.stereo_height
-      hx, hy, r = head(cx, top)
-      items << Render::DL::Ellipse.new(hx, hy, r, r, paint)
-      items << Render::DL::Path.new(body(cx, top), paint)
+      if image.stick?
+        hx, hy, r = Stick.head(cx, top)
+        items << Render::DL::Ellipse.new(hx, hy, r, r, paint)
+        items << Render::DL::Path.new(Stick.body(cx, top), Render::DL::Paint.new(fill: "none", stroke: stroke))
+      else
+        hx, hy, r = head(cx, top)
+        items << Render::DL::Ellipse.new(hx, hy, r, r, paint)
+        items << Render::DL::Path.new(body(cx, top), paint)
+      end
       lines = image.line_runs(x, y)
       lines.each { |(l, ts)| ts.each { |t| Render::Draw.text(items, t, fill: p.font) } unless l.stereotype }
       lines.each { |(l, ts)| ts.each { |t| Render::Draw.text(items, t, fill: p.stereo_font) } if l.stereotype }
@@ -76,9 +128,9 @@ module PlantUML::Description
     # figure, so unlike a rectangle's it reaches the page's edge.
     def self.extent(img : EntityImage, x : Float64, y : Float64, m : Render::TextMeasure) : Array({Float64, Float64, Float64, Float64})
       cx, top = x + img.width / 2, y + img.stereo_height
-      hx, hy, r = head(cx, top)
+      hx, hy, r = img.stick? ? Stick.head(cx, top) : head(cx, top)
       boxes = [{hx - r, hy - r, hx + r - 1, hy + r - 1}]
-      body(cx, top).each { |s| s.args.each_slice(2) { |(px, py)| boxes << {px, py, px, py} } }
+      (img.stick? ? Stick.body(cx, top) : body(cx, top)).each { |s| s.args.each_slice(2) { |(px, py)| boxes << {px, py, px, py} } }
       img.line_runs(x, y).each do |(l, ts)|
         ts.each do |t|
           boxes << {t.x - l.room, t.y - m.line_height(t.size) + 1.5, t.x + t.width + l.room, t.y + 1.5}

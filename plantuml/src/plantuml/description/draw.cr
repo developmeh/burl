@@ -133,7 +133,9 @@ module PlantUML::Description
       nodes = g.entities.map_with_index do |e, i|
         next port_node(e, ids[e.alias], ids[e.group.not_nil!], m) if e.port?
         shield = e.shape == "interface" ? interface_shield(g, e, m) : nil
-        Dot::Node.new(ids[e.alias], images[i].width, images[i].height, e.group.try { |a| ids[a] }, shield: shield)
+        # A use case is an ellipse to dot (12 S52).
+        shape = e.shape == "usecase" ? Dot::Shape::Ellipse : Dot::Shape::Rect
+        Dot::Node.new(ids[e.alias], images[i].width, images[i].height, e.group.try { |a| ids[a] }, shape, shield: shield)
       end
       clusters = g.groups.map_with_index do |grp, k|
         ported = g.entities.any? { |e| e.port? && e.group == grp.alias }
@@ -472,6 +474,8 @@ module PlantUML::Description
         next node(items, image, x, y) if e.shape == "node"
         next file(items, image, x, y) if e.shape == "file"
         next card(items, image, x, y) if e.shape == "card"
+        next Actor.draw(items, image, x, y, COMPONENT_PAINT, e.line_number) if e.shape == "actor" && e.plain?
+        next usecase(items, image, x, y) if e.shape == "usecase"
         next shape_leaf(items, image, x, y) if e.plain? && SHAPE_LEAVES.includes?(e.shape)
         next interface(items, image, x, y, pl.style) if e.shape == "interface"
         p = pl.style.paint(e.stereotypes, e.shape)
