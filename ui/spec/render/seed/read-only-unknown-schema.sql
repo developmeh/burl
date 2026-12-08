@@ -5,3 +5,10 @@
 -- come to own one: v31 owns the two this seed first used.
 ALTER TABLE imports ADD COLUMN mystery_column TEXT;
 CREATE TABLE mystery_table (token TEXT PRIMARY KEY);
+--
+-- **And no write log this build can use** (plan 2320 WLOG-8). With this
+-- build's `write_log` in the file, the window keeps taking typing and
+-- keeps its saves there instead (`kept-mode-typed`). This scenario holds
+-- the other branch, so the log goes: a missing table is not an unknown
+-- object, so the schema check above is unchanged.
+DROP TABLE write_log;

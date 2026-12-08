@@ -9577,3 +9577,5 @@ rt-open-after-closed-runs	recipe-accept	4	1280x800
 rt-history-closed-runs	recipe-accept,recipe-schedule	4	1280x800
 rt-open-could-not-run	expand-all	4	1280x800
 export-stripped-renamed	export-stripped,browse-confirm	4	1280x800
+kept-mode-typed	expand-all,edit-body,type:typed,escape	4	1280x800
+kept-mode-not-kept	reorder-down	4	1280x800

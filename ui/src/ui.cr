@@ -1061,6 +1061,10 @@ run_scripted = ->(script : String) do
   # has a window to flash in.
   begin
     app.run_script_guarded(script)
+  rescue ex : Burl::KeptInLog
+    # A new note or a rename kept in the write log (WLOG-8): saved there,
+    # and the save zone says so. Ahead of the arm below, whose class it is.
+    app.note_kept!(ex)
   rescue Burl::NewerFileRefused | Burl::UnknownSchemaRefused
     app.note_read_only_refusal!
   rescue ex : Burl::ReadOnly::Refused
@@ -1290,6 +1294,10 @@ until app.leave_frame_loop?(Raylib.close_window?)
   # footer.
   begin
     app.update_guarded
+  rescue ex : Burl::KeptInLog
+    # A new note or a rename kept in the write log (WLOG-8): saved there,
+    # and the save zone says so. Ahead of the arm below, whose class it is.
+    app.note_kept!(ex)
   rescue Burl::NewerFileRefused | Burl::UnknownSchemaRefused
     app.note_read_only_refusal!
   rescue ex : Burl::ReadOnly::Refused

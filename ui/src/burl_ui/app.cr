@@ -1506,6 +1506,8 @@ module Burl
         # that line says where the text went, and is the one thing on
         # screen that does (J1's rule, `#guidance_kept_this_frame?`).
         clear_status! unless db.path == @db.path || guidance_kept_this_frame?
+        # The kept sentence was about the notebook going (WLOG-8).
+        forget_kept!
         @notes = notes
         @db = db
         # Plan 247, COMPACTMCP: a burl-mcp elsewhere does not compact a
@@ -2421,6 +2423,17 @@ module Burl
         return keep_read_only_at_quit! if read_only?
         commit_table_cell! if table_cell_focused?
         flush_body! if @body_autosaver.dirty?
+        # Kept mode (WLOG-8): the body went to the write log above, but a
+        # guidance edit is not something the log keeps, and its refusal
+        # is swallowed by `#write_guidance!`. So it goes to the recovered
+        # folder, as it did when this window turned read-only.
+        return keep_read_only_at_quit! if kept_mode? && @guidance_write_failed
+        true
+      rescue ex : Burl::KeptInLog
+        # A rename or a cell commit at quit, kept in the write log (WLOG-8):
+        # it is saved there, so there is nothing to keep in a recovered
+        # file and nothing to wait on.
+        note_kept!(ex)
         true
       rescue Burl::NewerFileRefused | Burl::UnknownSchemaRefused
         # This quit is the first write to learn that a newer burl upgraded
@@ -2950,6 +2963,9 @@ module Burl
       def dirty_needs_save? : Bool
         return false unless db_on_disk?
         return false if replaced_on_disk?
+        # A newer burl's file this window writes to only through the write
+        # log (WLOG-8): it has no save this build may make.
+        return false if kept_mode?
         @tail_autosaver.dirty? || @db.unflushed?
       end
 
@@ -3523,6 +3539,13 @@ module Burl
           span.attributes["burl.ui.body_dirty"] = @body_autosaver.dirty?
           write_body!
         end
+      rescue ex : Burl::KeptInLog
+        # A newer burl owns the file, and the buffer went to its write log
+        # (WLOG-8). That is this flush's save: the buffer is clean, so the
+        # autosave does not append it again each tick, and a quit keeps no
+        # recovered file for text that is already kept.
+        @body_autosaver.saved
+        note_kept!(ex)
       rescue ex : Burl::ReadOnly::Refused
         # Plan 285, burl-ff's break pass: the note was archived by another
         # program while this buffer held unsaved typing. The refusal is
@@ -3597,10 +3620,20 @@ module Burl
         # first was measured to change nothing).
         spans_written = nil.as({String?, String}?)
         commits_before = @db.commits
-        merge = @notes.atomically do
-          flushed = BodyBlocks.flush!(@notes, id, @body_editor, @body_base)
-          spans_written = write_rich_spans!(id, flushed)
-          flushed
+        merge = begin
+          @notes.atomically do
+            flushed = BodyBlocks.flush!(@notes, id, @body_editor, @body_base)
+            spans_written = write_rich_spans!(id, flushed)
+            flushed
+          end
+        rescue ex : Burl::NewerFileRefused | Burl::UnknownSchemaRefused
+          raise ex if ex.is_a?(Burl::KeptInLog) || !kept_mode?
+          # A newer burl owns the file (WLOG-8): the one window above is
+          # refused before the save inside it runs, so the save is asked
+          # alone, and its writer keeps it in the write log and raises
+          # `Burl::KeptInLog`. The log keeps lines, not rich spans, so a
+          # style change made here is not kept (plan 2320's backlog).
+          BodyBlocks.flush!(@notes, id, @body_editor, @body_base)
         end
         recipe_inputs_body_written!(id, commits_before)
         # Any line this flush wrote may be drawn in another note as an
@@ -5782,7 +5815,7 @@ module Burl
       # one lets the editor open and refuses each write with a flash, which
       # is its own design.
       private def editor_refused? : Bool
-        archived_selection? || held_elsewhere? || replaced_on_disk? || unknown_schema? || damaged? || unwritable_on_disk?
+        archived_selection? || held_elsewhere? || replaced_on_disk? || (unknown_schema? && !kept_mode?) || damaged? || unwritable_on_disk?
       end
 
       # The pane row, laid out by Clay, and the five ivars that are now
@@ -6490,6 +6523,11 @@ module Burl
               retract_refusal!("save")
               wrote = true
             end
+          elsif tail_due && kept_mode?
+            # A newer burl owns the file (WLOG-8): this build cannot save
+            # it, and what it may write went to the write log already. A
+            # save asked here would only be refused, every tick.
+            @tail_autosaver.saved
           elsif tail_due && db_on_disk?
             @saving = true
             @save_announced_frame = @frame
@@ -6630,7 +6668,7 @@ module Burl
         # And a schema this build does not know, where every write is
         # refused: the title would be typed and then lost (plan 285,
         # UNKNOWNSCHEMA). It flashes, as `#gesture_refused?` does for it.
-        if unknown_schema?
+        if unknown_schema? && !kept_mode?
           note_read_only_refusal!
           return
         end

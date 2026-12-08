@@ -79,8 +79,64 @@ module Burl
       # that is no longer open. The lookup is keyed on the pool, so it
       # follows the swap for free.
       def read_only? : Bool
+        (newer_burls_file? && !kept_mode?) || unwritable_on_disk?
+      end
+
+      # A newer burl owns this file: its live tree, its schema, or an
+      # upgrade it made while the file was open here.
+      private def newer_burls_file? : Bool
         Burl::SchemaKnowledge.from_the_future?(@db.db) ||
-          Burl::SchemaKnowledge.refused_while_open?(@db.db) || unknown_schema? || unwritable_on_disk?
+          Burl::SchemaKnowledge.refused_while_open?(@db.db) || unknown_schema?
+      end
+
+      # **The window keeps taking typing** (ADR-0070 section 6, plan 2320
+      # WLOG-8, STALEUI part 2). A newer burl owns the file, but the file
+      # holds this build's write log, so a save, a new note and a rename
+      # are kept there for that burl to add (`Burl::KeptInLog`). The
+      # window is not read-only: the editor opens, nav and src are as
+      # usual, and there is no read-only chip. A newer file without this
+      # build's log stays read-only, as before. A lookup per frame, as
+      # `#read_only?` is.
+      def kept_mode? : Bool
+        newer_burls_file? && Burl::SchemaKnowledge.log_writable?(@db.db) && !unwritable_on_disk?
+      end
+
+      # When the first change went to the write log in this session, or
+      # nil while none has. The save zone says the kept sentence from
+      # then on, and WLOG-11's warning counts from the oldest entry.
+      # **Every write to these is in this file** (`checks.burl-seams`).
+      @kept_since : Time? = nil
+      @not_kept_flash_until : Float64? = nil
+      getter kept_since : Time?
+
+      # A change went to the write log (`Burl::KeptInLog`): from the
+      # body's flush, a new note, a rename, or a quit's last flush.
+      def note_kept!(kept : Burl::KeptInLog) : Nil
+        @kept_since ||= Time.utc
+      end
+
+      # Another notebook replaces this one in the window: what was kept
+      # was kept in the one going.
+      private def forget_kept! : Nil
+        @kept_since = nil
+        @not_kept_flash_until = nil
+      end
+
+      # Is the save zone flashing `Footer::NOT_KEPT`, for a change refused
+      # in kept mode?
+      def not_kept_flashing? : Bool
+        return false unless until_at = @not_kept_flash_until
+        elapsed < until_at
+      end
+
+      # The save zone's line in kept mode, or nil to fall through to the
+      # usual countdown: the flash for a refused change first, then the
+      # kept sentence once something has been kept and nothing waits.
+      private def kept_save_text : String?
+        return nil unless kept_mode?
+        return Footer::NOT_KEPT if not_kept_flashing?
+        return nil if @body_autosaver.dirty?
+        @kept_since ? Footer::KEPT : nil
       end
 
       # Was this file not writable on disk when it was opened (`chmod 444`,
@@ -134,8 +190,16 @@ module Burl
 
       # A write was refused because this file is read-only. Called from
       # `ui.cr`'s loop, which is the one place that learns about it.
+      #
+      # In kept mode the window is not read-only, so the refusal is a
+      # change that cannot be kept (a move, a delete, a remark): the save
+      # zone flashes `Footer::NOT_KEPT` instead (WLOG-8).
       def note_read_only_refusal! : Nil
-        @read_only_flash_until = elapsed + READ_ONLY_FLASH_SECONDS
+        if kept_mode?
+          @not_kept_flash_until = elapsed + READ_ONLY_FLASH_SECONDS
+        else
+          @read_only_flash_until = elapsed + READ_ONLY_FLASH_SECONDS
+        end
       end
 
       # Is the banner currently showing the refusal wording rather than
@@ -217,7 +281,7 @@ module Burl
           title = @tree.selected_row.try(&.item.title) || ""
           say_refusal!(Footer.archived_refused(verb, title))
           true
-        elsif unknown_schema?
+        elsif unknown_schema? && !kept_mode?
           note_read_only_refusal!
           true
         else

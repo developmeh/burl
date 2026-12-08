@@ -1,0 +1,10 @@
+# Plan 2320 WLOG-8 (STALEUI part 2): a newer burl owns this notebook (a
+# table this build does not know, `seed/kept-mode-typed.sql`), but the
+# file holds this build's write log, so the window is not read-only. The
+# editor opens, the typing is saved into the write log on Escape, and the
+# save zone says so in Paul's sentence (REVIEW 2322, footer item 1): the
+# frame `wlog8-kept.svg`. No read-only chip.
+mode Tree
+read_only no
+footer_save upgraded by a newer burl - changes kept for it to add
+footer_chip nav

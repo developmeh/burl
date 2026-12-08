@@ -93,6 +93,11 @@ module Burl
     # (RO-CRASH, plan 2320): `chmod 444`, say. Every write is refused the
     # way a held file's is (`UnwritableRefused`).
     @@unwritable = Set(UInt64).new
+    # Pools whose file holds this build's write log in its frozen shape
+    # (`#log_frozen?`), asked at open and again when a write is refused
+    # while open: a window on a newer file keeps taking typing only when
+    # its saves can be kept (ADR-0070 section 6, plan 2320 WLOG-8).
+    @@log_writable = Set(UInt64).new
     @@reference_objects : Set({String, String})? = nil
     @@reference_columns : Hash(String, Set(String))? = nil
     @@reference_foreign_keys : Hash(String, Set(String))? = nil
@@ -115,6 +120,22 @@ module Burl
         else
           @@unwritable.delete(db.object_id)
         end
+        remember_log!(db, conn)
+      end
+    end
+
+    # Does this pool's file hold this build's write log, so a save refused
+    # because a newer burl owns the file is kept rather than lost
+    # (WLOG-8)? A cached answer, safe to ask per frame.
+    def self.log_writable?(db : DB::Database) : Bool
+      @@log_writable.includes?(db.object_id)
+    end
+
+    private def self.remember_log!(db : DB::Database, conn : DB::Connection) : Nil
+      if log_frozen?(conn)
+        @@log_writable << db.object_id
+      else
+        @@log_writable.delete(db.object_id)
       end
     end
 
@@ -194,12 +215,14 @@ module Burl
         user_version, schema_version = now
         if user_version != remembered[0] && user_version > Migrate::CURRENT_VERSION
           @@refused_while_open << db.object_id
+          remember_log!(db, conn)
           raise NewerFormatRefused.new(user_version)
         end
         if schema_version != remembered[1]
           unknown = unknown_objects(conn)
           unless unknown.empty?
             @@refused_while_open << db.object_id
+            remember_log!(db, conn)
             raise UnknownSchemaRefused.new(unknown)
           end
         end
@@ -257,6 +280,7 @@ module Burl
         end
       if future
         @@refused_while_open << db.object_id
+        remember_log!(db, conn)
         raise NewerTagRefused.new
       end
       @@objects_seen[db.object_id] = high
@@ -380,6 +404,7 @@ module Burl
       @@refused_while_open.delete(db.object_id)
       @@damaged.delete(db.object_id)
       @@unwritable.delete(db.object_id)
+      @@log_writable.delete(db.object_id)
     end
 
     # The `(type, name)` pairs and per-table column names this build's

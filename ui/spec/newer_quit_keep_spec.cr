@@ -43,6 +43,14 @@ private def nq_newer_db(alpha_body = "alpha text", &)
       raw.close
     end
     db = Burl::Database.open(path)
+    # And no write log this build can use (WLOG-8): with one, the window
+    # keeps its saves there instead (`kept_while_open_spec.cr`). This spec
+    # holds the read-only branch. Dropped after the open, whose migration
+    # makes a missing log again, and the open's answers asked again, as a
+    # render seed's are. A missing table is not an unknown object, so the
+    # file stays a pure tag bump.
+    DB.open("sqlite3://#{URI.encode_path(path)}") { |drop| drop.exec "DROP TABLE write_log" }
+    Burl::SchemaKnowledge.remember!(db.db)
     begin
       yield db, path
     ensure

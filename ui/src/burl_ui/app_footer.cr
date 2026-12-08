@@ -299,6 +299,12 @@ module Burl
         # do -- and, for about a second after a refused edit, what just
         # happened to the gesture they made. See `#read_only_message`.
         return read_only_message if read_only?
+        # A newer burl's file this window still writes to, through the
+        # write log: the kept sentence, or the flash for a change that
+        # cannot be kept (WLOG-8, `#kept_save_text`).
+        if kept = kept_save_text
+          return kept
+        end
         # An export off the frame (plan 196 S3): "exporting ...", then
         # "exported ..." or the failure, until the zone's next message. A
         # save in progress says "writing ..." instead, and the export's
