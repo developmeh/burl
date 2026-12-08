@@ -22,6 +22,13 @@
 #         wrapper's watcher calls it, every 15 s while it holds the
 #         desktop's lock. ANY CALLER THAT HOLDS PERIODICALLY KEEPS THE
 #         DESKTOP AWAKE, so nothing else calls it.
+#   limits The same key with the command `limits`, bare. Prints
+#         `max-jobs N cores M`, what the daemon builds with, read by the
+#         system nix from /etc/nix/nix.conf alone (plan 281,
+#         SSHNG-LIMITS): an ssh-ng store forwards no client setting, so
+#         `just check` asks here instead of printing flags that never
+#         arrive. Read-only: logged in or not, it writes nothing and
+#         never renews the lease.
 #   idle  Run by root's burl-deskbox-idle.timer once a minute. It suspends
 #         the desktop after IDLE_MINUTES idle ticks in a row. A tick is
 #         idle when no nix build is running and nobody is logged in. While
@@ -82,7 +89,8 @@
 # INHIBIT_LIST (the command listing inhibitors, for idle), HOLD_SECONDS (60),
 # SLEEP (the command the hold runs), DESK_NOW (the time, in seconds),
 # LEASE_FILE and LEASE_SECONDS (300), SLEEP_METHOD (suspend, poweroff or
-# none) and POWEROFF (the command poweroff runs).
+# none), POWEROFF (the command poweroff runs) and NIX (the system nix,
+# for limits).
 #
 # SLEEP_METHOD is how idle puts the desktop to sleep once it has been idle
 # for IDLE_MINUTES ticks. It is a setting because whether the desktop
@@ -107,6 +115,11 @@ sleep_cmd=${SLEEP:-sleep}
 now=${DESK_NOW:-$(date +%s)}
 lease_file=${LEASE_FILE:-/home/samuraipanzer/.local/state/burl-deskbox/lease}
 lease_secs=${LEASE_SECONDS:-300}
+# The first system nix there is: the default profile's, as here, or
+# NixOS's, as on the AWS box.
+system_nix=/nix/var/nix/profiles/default/bin/nix
+[ -f "$system_nix" ] && [ -x "$system_nix" ] || { [ -f /run/current-system/sw/bin/nix ] && [ -x /run/current-system/sw/bin/nix ] && system_nix=/run/current-system/sw/bin/nix; }
+nix_cmd=${NIX:-$system_nix}
 
 # Prints why someone counts as logged in, and succeeds, when anyone does.
 # Also succeeds, saying so, when loginctl cannot be read (fails closed).
@@ -214,9 +227,10 @@ if [ -z "$mode" ]; then
   case ${SSH_ORIGINAL_COMMAND:-} in
     ask) mode=ask ;;
     hold) mode=hold ;;
+    limits) mode=limits ;;
     'nix-daemon --stdio' | */nix-daemon' --stdio') mode=gate ;;
     *)
-      echo "burl-deskbox: this key runs only nix-daemon --stdio, ask or hold, not: ${SSH_ORIGINAL_COMMAND:-(an interactive login)}" >&2
+      echo "burl-deskbox: this key runs only nix-daemon --stdio, ask, hold or limits, not: ${SSH_ORIGINAL_COMMAND:-(an interactive login)}" >&2
       exit 2
       ;;
   esac
@@ -265,6 +279,25 @@ case $mode in
       [ "$mode" = ask ] || renew_lease >/dev/null 2>&1 || true
       echo "free"
     fi
+    ;;
+  limits)
+    # Under exactly NIX_USER_CONF_FILES=/dev/null: the daemon reads
+    # /etc/nix/nix.conf and nix's defaults, never this user's config or an
+    # NIX_CONFIG in the ssh session. nix prints max-jobs = auto as its
+    # number, so anything but a number is a failed read, and a failed
+    # read prints nothing on stdout.
+    vals=()
+    for name in max-jobs cores; do
+      v=$(env -i NIX_USER_CONF_FILES=/dev/null "$nix_cmd" --extra-experimental-features nix-command config show "$name" 2>&1)
+      rc=$?
+      if [ $rc -ne 0 ] || ! [[ $v =~ ^[0-9]+$ ]]; then
+        first=${v%%$'\n'*}
+        echo "burl-deskbox: limits: $nix_cmd config show $name gave no number: ${first:-(nothing)}" >&2
+        exit 1
+      fi
+      vals+=("$v")
+    done
+    echo "max-jobs ${vals[0]} cores ${vals[1]}"
     ;;
   idle)
     mkdir -p "$(dirname "$state")"
@@ -330,7 +363,7 @@ case $mode in
     printf '%s,"login":"%s"}\n' "${obj%\}}" "$login"
     ;;
   *)
-    echo "usage: deskbox.sh gate|ask|hold|idle|stat (or as an ssh forced command)" >&2
+    echo "usage: deskbox.sh gate|ask|hold|limits|idle|stat (or as an ssh forced command)" >&2
     exit 2
     ;;
 esac

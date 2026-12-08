@@ -13,15 +13,17 @@
 //	burl-boxd ask           prints free, or busy <why>, and writes nothing
 //	burl-boxd hold          answers as ask and, on free, renews the wrapper
 //	                        lease; only the wrapper's watcher calls it
+//	burl-boxd limits        prints "max-jobs N cores M", the daemon's own,
+//	                        read from the system nix.conf; writes nothing
 //	burl-boxd stat          stat.sh's object, one line
 //	burl-boxd stat --login  the same, plus "login":"free"|"busy"
 //	burl-boxd               as an ssh forced command: SSH_ORIGINAL_COMMAND
-//	                        picks ask, hold or gate; anything else is refused
+//	                        picks ask, hold, limits or gate; anything else is refused
 //
 // Inputs, under deskbox.sh's and stat.sh's names, each replaceable for
 // the parity harness, and each defaulting to an absolute path or to a
 // native reading, since a box unit gets a minimal PATH:
-// LOGINCTL, NIX_DAEMON, INHIBIT, HOLD_SECONDS, SLEEP, DESK_NOW, LEASE_FILE,
+// LOGINCTL, NIX_DAEMON, NIX, INHIBIT, HOLD_SECONDS, SLEEP, DESK_NOW, LEASE_FILE,
 // IDLE_STATE, IDLE_MINUTES, BUILDS_DIR, INHIBIT_LIST, LEASE_SECONDS,
 // SLEEP_METHOD, SUSPEND, POWEROFF,
 // LOADAVG, MEMINFO, STORE, PS, KWIKE_SOCKET, NVIDIA_SMI, and STAT_CMD, a command
@@ -88,6 +90,9 @@ func main() {
 		os.Exit(g.Ask(false)) // rule:askpure
 	case "hold":
 		os.Exit(g.Ask(true))
+	case "limits":
+		l := &boxd.Limits{Nix: env("NIX", boxd.SystemNix(boxd.Executable)), Run: boxd.RunEnv, Stdout: os.Stdout, Stderr: os.Stderr}
+		os.Exit(l.Print())
 	case "stat":
 		os.Exit(stat(lc, len(os.Args) > 2 && os.Args[2] == "--login"))
 	case "idle":
@@ -137,7 +142,7 @@ func main() {
 		}
 		fmt.Println(boxd.EstablishedOnPort("", port))
 	default:
-		fmt.Fprintln(os.Stderr, "usage: burl-boxd gate|ask|hold|idle|idle-poweroff|stat [--login] (or as an ssh forced command)")
+		fmt.Fprintln(os.Stderr, "usage: burl-boxd gate|ask|hold|limits|idle|idle-poweroff|stat [--login] (or as an ssh forced command)")
 		os.Exit(2)
 	}
 }

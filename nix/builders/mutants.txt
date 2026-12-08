@@ -205,3 +205,10 @@ budgetwait	internal/run/run.go	s/ && !wv\.Over\(\); c\+\+/; c++/
 # the waiting builder.
 planbudget	internal/route/route.go	s/; v\.Over\(\) \{/; false \&\& v.Over() {/	parity
 planbudgetwait	internal/route/route.go	s/; v\.Over\(\) \{/; false \&\& v.Over() {/
+# Plan 281, SSHNG-LIMITS: burl-boxd's read-only `limits`. deskbox-spec.sh
+# holds the route, the number check and the clean environment for
+# deskbox.sh too; which system nix exists is burl-boxd's own test.
+limitsroute	internal/boxd/gate.go	s/case sshCommand == "limits":/case sshCommand == "limits!":/	boxd
+limitsnumber	internal/boxd/limits.go	s/if err != nil \|\| !settingNumber\.MatchString\(v\) \{/if err != nil {/	boxd
+limitsenv	internal/boxd/limits.go	s/name\}, limitsEnv\)/name}, append(os.Environ(), limitsEnv...))/	boxd
+systemnix	internal/boxd/limits.go	s/if exists\(p\) \{/if !exists(p) {/

@@ -79,6 +79,8 @@ func TestRoute(t *testing.T) {
 	for cmd, want := range map[string]string{
 		"ask": "ask", "hold": "hold", "hold; id": "", "nix-daemon --stdio": "gate", "/nix/var/nix/profiles/default/bin/nix-daemon --stdio": "gate",
 		"": "", "bash -c id": "", "nix-daemon --stdio; id": "", "ask now": "",
+		// SSHNG-LIMITS: limits is admitted bare and only bare.
+		"limits": "limits", "limits x": "", "limits;id": "", "limits\n": "", " limits": "", "LIMITS": "", "limit": "",
 	} {
 		if got, _ := Route(cmd); got != want {
 			t.Errorf("Route(%q) = %q, want %q", cmd, got, want)
