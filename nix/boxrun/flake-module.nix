@@ -318,6 +318,21 @@
           touch $out
         '';
 
+      # `just box-mutant` gives every check a verdict, and stops a build that
+      # hangs, on the desk-pinned route too, where no client setting reaches
+      # the daemon (plan 281, SSHNG-MUTANT). box-mutant-spec.sh stubs the
+      # wrapper, the router and nix, so it builds nothing and asks no builder.
+      checks.burl-box-mutant = pkgs.runCommand "burl-box-mutant"
+        { nativeBuildInputs = [ pkgs.bash pkgs.git pkgs.coreutils pkgs.gnugrep pkgs.gnused pkgs.gawk pkgs.diffutils ]; }
+        ''
+          rc=0
+          bash ${./box-mutant-spec.sh} ${./box-mutant.sh} ${./box-fetch.sh} > $TMPDIR/spec.log 2>&1 || rc=$?
+          cat $TMPDIR/spec.log
+          [ "$rc" = 0 ] || exit 1
+          grep -q '^7 ok, 0 not ok$' $TMPDIR/spec.log
+          touch $out
+        '';
+
       checks.burl-box-spec-narrowing = pkgs.runCommand "burl-box-spec-narrowing"
         {
           evaluated = map
