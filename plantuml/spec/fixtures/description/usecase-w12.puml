@@ -1,0 +1,6 @@
+@startuml
+skinparam actorStyle hollow
+actor A <<s>> #pink;line:red;text:blue
+(U)
+A --> (U)
+@enduml

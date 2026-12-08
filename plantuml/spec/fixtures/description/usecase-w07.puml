@@ -1,0 +1,4 @@
+@startuml
+(U) <<s>> #pink
+:A: --> (U)
+@enduml

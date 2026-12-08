@@ -12,17 +12,30 @@ module PlantUML::Description
     # How far the text is drawn above where the ellipse centers it.
     RAISE = 2.0
 
-    # The fit, for lines `{width, height, ascent}` centered in their block:
-    # the ellipse's width and height, and the block's corner from the
-    # ellipse's box's.
-    def self.fit(lines : Array({Float64, Float64, Float64})) : {Float64, Float64, Float64, Float64}
+    # A business use case's margin, each side (12 S54; `USymbolUsecase`'s
+    # `withMargin(tmp, 7, 0)`).
+    BUSINESS_MARGIN = 7.0
+
+    # The fit, for lines `{box, width, height, ascent}` centered in their
+    # block, which is as wide as the widest box: the ellipse's width and
+    # height, and the block's corner from the ellipse's box's. A
+    # stereotype's box has 1 of room each side, which counts in the ratio
+    # and the centering but not in the points (12 S54). A `margin` widens
+    # the block each side, as `TextBlockMarged` does: the ratio is the
+    # wider block's, and its corners, the `UEmpty` it draws, are the first
+    # points (12 S54).
+    def self.fit(lines : Array({Float64, Float64, Float64, Float64}), margin : Float64 = 0.0) : {Float64, Float64, Float64, Float64}
       bw = lines.max_of?(&.[0]) || 0.0
-      bh = lines.sum(&.[1])
-      alpha = (bh / bw).clamp(0.2, 0.8)
+      bh = lines.sum(&.[2])
+      alpha = (bh / (bw + 2 * margin)).clamp(0.2, 0.8)
       points = [] of Point
+      if margin > 0
+        points << {0.0, 0.0}
+        points << {bw + 2 * margin, bh / alpha}
+      end
       top = 0.0
-      lines.each do |(w, h, a)|
-        x = (bw - w) / 2
+      lines.each do |(_, w, h, a)|
+        x = margin + (bw - w) / 2
         # `Footprint.drawText`: the run's top is 1.5 under its height above
         # its baseline.
         y = top + a - h + 1.5
@@ -35,7 +48,23 @@ module PlantUML::Description
       center, r = smallest(points.size, points, 0, points.dup)
       w = 2 * r + GROW
       h = 2 * r * alpha + GROW
-      {w, h, w / 2 - center[0], h / 2 - center[1] * alpha - RAISE}
+      {w, h, w / 2 - center[0] + margin, h / 2 - center[1] * alpha - RAISE}
+    end
+
+    # A business use case's line (12 S54; `USymbolUsecase.specialBusiness`),
+    # for an ellipse `w` by `h`: its two ends from the ellipse's box's
+    # corner, on the ellipse scaled by 0.99, at -t1 and at -t2, the angle
+    # the ellipse turned by pi/4 pairs with t1 (`RotatedEllipse`).
+    def self.slash(w : Float64, h : Float64) : {Point, Point}
+      t1 = 20.0 * Math::PI / 180
+      beta = Math::PI / 4
+      z = (w / 2) * Math.cos(t1) * Math.cos(beta) - (h / 2) * Math.sin(t1) * Math.sin(beta)
+      a = (w / 2) * Math.cos(beta)
+      b = (h / 2) * Math.sin(beta)
+      t2 = -Math.acos(2 * a * z / (a * a + b * b) - Math.cos(t1))
+      sw, sh = w * 0.99, h * 0.99
+      at = ->(t : Float64) { {sw / 2 + sw / 2 * Math.cos(t), sh / 2 + sh / 2 * Math.sin(t)} }
+      {at.call(-t1), at.call(-t2)}
     end
 
     # `SmallestEnclosingCircle.findSec`: Welzl's recursion, in the order

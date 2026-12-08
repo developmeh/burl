@@ -1,0 +1,14 @@
+digraph unix {
+nodesep=0.486111;
+ranksep=0.833333;
+remincross=true;
+searchsize=500;
+sh0006->sh0007[arrowtail=none,arrowhead=none,minlen=0,color="#00000A",style=invis];
+sh0008->sh0009[arrowtail=none,arrowhead=none,minlen=0,color="#000012",style=invis];
+sh0006 [shape=ellipse,label="",width=2.052912,height=0.477249,color="#000006"];
+sh0007 [shape=ellipse,label="",width=2.293234,height=0.525313,color="#000007"];
+sh0008 [shape=ellipse,label="",width=0.891224,height=0.458238,color="#000008"];
+sh0009 [shape=ellipse,label="",width=1.388138,height=0.832392,color="#000009"];
+sh0006->sh0008[arrowtail=none,arrowhead=none,minlen=1,color="#00000E",style=invis];
+
+}

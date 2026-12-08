@@ -100,8 +100,10 @@ module PlantUML::Description
     # The person's head's diameter, which the body sits under; 0 for every
     # other shape.
     getter head : Float64 = 0.0
-    # An actor drawn as the stick man (12 S51), not the awesome figure.
-    getter? stick : Bool
+    # An actor's figure (12 S21, S51, S53), and its stroke's width, which
+    # is the room round it (12 S53).
+    getter figure : Actor::Figure
+    getter t : Float64
     # A use case's label block's corner, from its box's (12 S52).
     @label_at = {0.0, 0.0}
 
@@ -130,7 +132,7 @@ module PlantUML::Description
     end
 
     def initialize(@entity, @lines, @m : Render::TextMeasure, @sections = [] of Section, @rect : Bool = false, @family : String? = nil,
-                   @stick : Bool = false)
+                   @figure : Actor::Figure = Actor::Figure::Awesome, @t : Float64 = Actor::T)
       @block = (@lines.map { |l| l.width + 2 * l.room } + @sections.map { |s| section_width(s) }).max? || 0.0
       left, right, top, bottom = margins
       @width = @block + left + right
@@ -146,8 +148,37 @@ module PlantUML::Description
         @width = {@block, figure_width}.max
         @height = @lines.sum { |l| line_height(l) } + figure_height
       elsif usecase?
-        @width, @height, dx, dy = Usecase.fit(@lines.map { |l| {l.width, line_height(l), ascent(l)} })
+        margin = @entity.business ? Usecase::BUSINESS_MARGIN : 0.0
+        @width, @height, dx, dy = Usecase.fit(@lines.map { |l| {l.width + 2 * l.room, l.width, line_height(l), ascent(l)} }, margin)
         @label_at = {dx, dy}
+      end
+    end
+
+    # An actor's figure and its stroke's width, which is its room (12 S51,
+    # S53): a plain actor's is its diagram's `actorStyle`, the stick man by
+    # default, and a business actor's always the stick man. C4's actor is
+    # the awesome one.
+    private def self.figure_of(e : Entity, style : Style) : {Actor::Figure, Float64}
+      return {Actor::Figure::Awesome, Actor::T} unless e.shape == "actor"
+      unless e.plain?
+        Actor.check(style, e.line_number)
+        return {Actor::Figure::Awesome, Actor::T}
+      end
+      figure = e.business ? Actor::Figure::Stick : style.actor_figure
+      t = ElementColor.paint(e.color, Draw::COMPONENT_PAINT, e.line_number).width
+      raise Render::Refused.new("a line style on an awesome actor", e.line_number) if figure.awesome? && t != Actor::T
+      {figure, t}
+    end
+
+    # A plain actor's or use case's stereotypes, italic, with 1 of room
+    # each side: an actor's above its figure (12 S53), a use case's above
+    # its label in the block its ellipse is fitted round (12 S54;
+    # use-case-diagram-13).
+    private def self.usecase_stereos(e : Entity, m : Render::TextMeasure) : Array(Line)
+      return [] of Line unless e.shape.in?("actor", "usecase") && e.plain?
+      e.stereos.map do |s|
+        piece = Render::Creole::Piece.new("«#{s}»", italic: true, size: SIZE)
+        Line.new([piece], Render::Creole.width(m, piece), STEREO_ROOM, true)
       end
     end
 
@@ -157,11 +188,7 @@ module PlantUML::Description
       head_lines = [] of Line
       check_escaped_breaks(e.label, PLACE, e.line_number)
       check_separators(e.label, PLACE, e.line_number)
-      # A plain actor is the stick man, the default style (12 S51): a plain
-      # diagram refuses `actorStyle` by name, and a plain element beside C4's
-      # is refused, so no other style reaches one.
-      stick = e.shape == "actor" && e.plain?
-      Actor.check(style, e.line_number) if e.shape == "actor" && !stick
+      figure, t = figure_of(e, style)
       unless hide || e.plain?
         # One line per stereotype: the tags `$tags` writes, then the kind
         # (`«t»`, then `«container»`; 12 S19).
@@ -186,6 +213,7 @@ module PlantUML::Description
           end
         end
       end
+      head_lines.concat(usecase_stereos(e, m)) unless hide
       sections = [] of Section
       # `\l` and `\r` (C4's `Node_L`, `Node_R`) break a line as `\n` does, and
       # an element's lines stay centered (12 S26; b11, b13).
@@ -228,7 +256,7 @@ module PlantUML::Description
           wrap(pieces, style.wrap_width, e.line_number, m, PLACE).each { |ps| lines << line(ps, m) }
         end
       end
-      new(e, head_lines, m, sections, e.shape == "component" && style.component_rect?, mono ? style.component_family.try(&.[0]) : nil, stick)
+      new(e, head_lines, m, sections, e.shape == "component" && style.component_rect?, mono ? style.component_family.try(&.[0]) : nil, figure, t)
     end
 
     # A label cut into lines as 1.2026.10's `Display.getWithNewlines` cuts
@@ -567,15 +595,20 @@ module PlantUML::Description
     end
 
     def figure_width : Float64
-      actor? ? Actor.width(@stick) : Render::USymbol::Figure.width(@entity.shape)
+      actor? ? Actor.width(@figure, @t) : Render::USymbol::Figure.width(@entity.shape)
     end
 
     def figure_height : Float64
-      actor? ? Actor.height(@stick) : Render::USymbol::Figure.height(@entity.shape)
+      actor? ? Actor.height(@figure, @t) : Render::USymbol::Figure.height(@entity.shape)
     end
 
     def usecase? : Bool
       @entity.shape == "usecase"
+    end
+
+    # A business actor or use case (12 S53, S54).
+    def business? : Bool
+      @entity.business
     end
 
     # The stereotype line's height, which an actor's figure sits under.

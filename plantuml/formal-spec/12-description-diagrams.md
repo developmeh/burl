@@ -187,6 +187,12 @@ G10 actor         = "actor" , ws+ , ( name | ':' , label , ':' | '"' , label , '
                   | '"' , label , '"' , ws+ , "as" , ws+ , '(' , alias , ')' ;
     end           += ':' , label , ':' | '(' , label , ')' ;
     arrow         += "---" , { "-" } , [ ">" ] | "<---" , { "-" } | "<.." ;
+    (* U1b *)
+    actor         += name , { ws* , stereotype }- ;
+    business      = "/" ;          (* straight after "actor", "usecase", or a closing ':' or ')' *)
+    decoration    = { ws* , stereotype } , [ ws+ , element-color ] ;   (* after an actor or a use case *)
+    element-color = '#' , color , { ';' , ( "line:" , color | "line.bold" | "line.dashed" | "line.dotted" | "text:" , color ) } ;
+    skinparam     += "skinparam" , ws+ , "actorStyle" , ws+ , ( "awesome" | "hollow" ) ;   (* any case, trailing blanks *)
 ```
 Plan 2290 U1a (burl-puml, 2026-12-08, measured on 1.2026.10 on the
 census's use-case-diagram-01, -02, -03, -07, -10, -14, -15, -16, -17,
@@ -224,9 +230,8 @@ link from or to a `:L:` or a `(L)`, or a direction line with one of
 these after it. `actor` is a sequence participant, so an actor line
 alone never hands over: actors and links between them alone stay
 SEQUENCE (u10), and `actor A` before `A -> (B)` is DESCRIPTION at `(B)`
-(u03). A business or decorated `:L:`, `(L)` or `usecase` line (S52's
-refusals) hands over too, to be refused by name; one beginning `actor`
-does not, since `actor B #red` is a sequence participant.
+(u03). A business or decorated `:L:`, `(L)` or `usecase` line hands
+over too.
 
 ```
 G11 leaf          = kind , ws+ , ( name | '"' , label , '"' , ws+ , "as" , ws+ , alias ) ;
@@ -254,6 +259,24 @@ Refused by name: a leaf named by a quoted label alone, one with a
 stereotype or a color, a name of more than one line, and a body of
 `agent`, `label`, `collections`, `boundary`, `control`, `entity` or
 `circle`, which the jar draws as its error page.
+
+Plan 2290 U1b (burl-puml, 2026-12-08, measured on 1.2026.10 on the
+census's use-case-diagram-04, -05, -13, -23, -24 and -26 and probes w01
+to w12; read at a00eddaf in `ActorHollow`, `ActorStickMan`,
+`USymbolUsecase` and `RotatedEllipse`). A business form is S53's or
+S54's figure with its mark. A decoration's stereotypes are drawn as
+S53 and S54 say, and its color as S53 says. A name followed by
+stereotypes and nothing else declares an actor, use cases or none in
+the diagram (w01; w02, beside a component only). `skinparam
+actorStyle` sets the figure of every plain actor (S53).
+
+Of the lines beginning `actor`, these hand over: `actor/` (w09, beside
+actors only), and an actor whose color goes on past its first `#`
+color (w05: `actor A #pink;line:red`). The sequence grammar has
+neither. `actor B #red` and `actor A <<s>>` stay sequence participants
+(w10), and so does a source of actors and `skinparam actorStyle` (w06).
+A name followed by stereotypes hands over (use-case-diagram-13's
+`User << Human >>`).
 ## Semantics
 
 **S1. Entities and links.** Each element is an entity, in source order.
@@ -1457,8 +1480,9 @@ at a00eddaf). An actor in the default style, which is the stick man
 - **Its node** is a rect of the box's size, and it has no margins.
 
 **S52. A use case** (plan 2290 U1a, measured 2026-12-08 on 1.2026.10,
-read against `EntityImageUseCase`, `TextBlockInEllipse`, `Footprint`,
-`ContainingEllipse` and `SmallestEnclosingCircle` at a00eddaf). A use
+read against `USymbolUsecase` (`EntityImageUseCase` is `@DeadCode`),
+`TextBlockInEllipse`, `Footprint`, `ContainingEllipse` and
+`SmallestEnclosingCircle` at a00eddaf). A use
 case is an ellipse round its label's lines, which are centered:
 - **The ellipse.** Take the label's block, the widest line by the
   lines' total height, and its ratio a, height over width, held to 0.2
@@ -1479,11 +1503,65 @@ case is an ellipse round its label's lines, which are centered:
 - **Its node** is an `ellipse` of the ellipse's size, and it has no
   margins. Its extent is the ellipse's.
 
-Refused by name, unmeasured, for U1b: the business forms (`actor/`,
-`:L:/`, `usecase/`, `(L)/`), a stereotype or a color on an actor or a
-use case, and `skinparam actorStyle`, either form, which a plain
-diagram refuses as it refuses any skinparam it has not measured (`awesome`
-stays C4's, S21).
+**S53. An actor's style, its business mark, its stereotypes and its
+color** (plan 2290 U1b, measured 2026-12-08 on 1.2026.10, read against
+`ActorHollow`, `ActorStickMan` and `USymbolActorBusiness` at a00eddaf).
+- **`skinparam actorStyle awesome`** draws every plain actor as S21's
+  figure, with S51's box and extent rules (use-case-diagram-04).
+- **`skinparam actorStyle hollow`** draws it as one closed path, filled
+  as the head is (use-case-diagram-05). The head is 9 across, and the
+  body hangs 2 below it: 25 wide and 21 tall, arms 5 thick, the trunk 6
+  thick, and legs 6 thick at 45 degrees (`ActorHollow`'s path, point for
+  point). The figure is 25 + 2T wide and 32 + 2T tall. Its head and path
+  start T below the box's top.
+- **A business actor** (`actor/`, `:L:/`) is S51's stick man in any
+  style (`USymbolActorBusiness` keeps `STICKMAN_BUSINESS`), with a chord
+  across its head. The chord runs from the head's circle point at
+  pi/4 + 21pi/64 to its point at pi/4 - 21pi/64, radius 8, stroked as the
+  head is (use-case-diagram-24: (-1.944, 7.76) to (7.76, -1.944) from the
+  head's center).
+- **Its stereotypes** are S21's: italic lines centered above the figure,
+  each with 1 of room each side, so the box is 2 wider than the widest
+  (use-case-diagram-13's `User << Human >>` is 61.29 wide), and drawn
+  after the label.
+- **Its color.** `#c` fills the figure, `line:c` strokes it, and `text:c`
+  colors the label. `line.bold` strokes at 2, `line.dashed` at 1 with
+  dashes 7,7, and `line.dotted` at 1 with dashes 1,3. The stroke's width
+  is the figure's T, so a bold stick man is 30 wide and 63 tall and its
+  label 3 lower (use-case-diagram-26's `b`).
+T is 0.5 in S51 because 0.5 is the default stroke.
+
+**S54. A business use case, and a use case's stereotypes and color**
+(plan 2290 U1b, measured 2026-12-08 on 1.2026.10, read against
+`USymbolUsecase` and `RotatedEllipse` at a00eddaf).
+- **A business use case** (`usecase/`, `(L)/`) widens its block by 7 each
+  side (`TextBlockMarged`), which changes S52's fit three ways: the ratio
+  a is taken over the wider block, the lines sit 7 further right, and the
+  points begin with the wider block's corners (0, 0) and (w, h), which
+  `Footprint` records for the `UEmpty` the margin draws. All four of
+  use-case-diagram-23's ellipses match to the thousandth. The use case is
+  crossed by a line drawn after the ellipse.
+  The line's ends lie on the ellipse scaled by 0.99, at angles -t1 and
+  -t2, where t1 is 20 degrees. t2 is the angle that `RotatedEllipse`
+  rotated by pi/4 pairs with t1: with a = (w/2) cos(pi/4), b =
+  (h/2) sin(pi/4), and z the x of t1's point on the rotated ellipse,
+  t2 = -acos(2az / (a^2 + b^2) - cos t1). A point at angle t on an
+  ellipse w by h is (w/2 + (w/2) cos t, h/2 + (h/2) sin t) from its box's
+  corner (use-case-diagram-23: (147.919, 18.922) to (129.83, 37.01)).
+- **Its stereotypes** are italic lines above the label, centered with it,
+  inside the block the ellipse is fitted round. A stereotype line's box has
+  1 of room each side (as S53's does): the room widens the block, so it
+  counts in the ratio a and the centering, but S52's points are the
+  text's own corners (use-case-diagram-13: `(Start) << One Shot >>` is
+  97.036 by 54.294, and neither reading alone gives it).
+- **Its color** is S53's, and leaves the fit unchanged
+  (use-case-diagram-26's `c` and `d` are S52's size).
+
+Refused by name, unmeasured: a business or decorated line in another
+form (`actor/ A <<s>> as B`, a stereotype before `as`), a second
+declaration with a business mark, stereotypes or a color, an element
+color part other than S53's, two line styles, a line style on an
+awesome actor, and `actorStyle` other than awesome or hollow.
 
 **S55. The leaf-keyword boxes** (plan 2290 USYM, measured 2026-12-08 on
 1.2026.10, read against `USymbolRectangle`, `USymbolArtifact`,

@@ -479,7 +479,7 @@ module PlantUML::Description
         next node(items, image, x, y) if e.shape == "node"
         next file(items, image, x, y) if e.shape == "file"
         next card(items, image, x, y) if e.shape == "card"
-        next Actor.draw(items, image, x, y, COMPONENT_PAINT, e.line_number) if e.shape == "actor" && e.plain?
+        next Actor.draw(items, image, x, y, ElementColor.paint(e.color, COMPONENT_PAINT, e.line_number), e.line_number) if e.shape == "actor" && e.plain?
         next usecase(items, image, x, y) if e.shape == "usecase"
         next shape_leaf(items, image, x, y) if e.plain? && SHAPE_LEAVES.includes?(e.shape)
         if e.plain? && LEAF_KINDS.includes?(e.shape)

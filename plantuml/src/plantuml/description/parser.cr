@@ -12,9 +12,11 @@ module PlantUML::Description
   # `stereos` are a plain component's `<<s>>`s, drawn above its name (12 S44).
   # `unknown`: a link end nothing declared, an interface until the source
   # ends, and then an actor in a diagram with a use case or an actor (12 G10).
+  # `business`: an actor or a use case written with its `/` (12 S53, S54).
+  # `color`: an actor's or a use case's own color, as written (12 S53).
   record Entity, alias : String, label : String, stereotype : String, line_number : Int32, group : String? = nil,
     shape : String = "rectangle", tags : Array(String) = [] of String, flattened : Bool = false,
-    stereos : Array(String) = [] of String, unknown : Bool = false do
+    stereos : Array(String) = [] of String, unknown : Bool = false, business : Bool = false, color : String? = nil do
     # Every stereotype, tags first, in the order they are drawn. A lookup
     # takes the key written last over all of them (`Style#first`).
     def stereotypes : Array(String)
@@ -284,7 +286,7 @@ module PlantUML::Description
       @anonymous = 0
       # Whether the source has an actor or a use case line (12 G10): a link
       # between two names nothing declares is a plain link there.
-      @usecases = source.lines.any? { |l| s = l.strip; Parser.usecase_line?(s) || ACTOR_KW.matches?(s) }
+      @usecases = source.lines.any? { |l| s = l.strip; Parser.usecase_line?(s) || Parser.actor_line?(s) }
       @left_to_right = false
       @hide_stereotype = false
       @filters = [] of {String, String, Int32}
@@ -690,11 +692,16 @@ module PlantUML::Description
   # the sequence parser refuses it as no declaration the jar accepts. A
   # source whose first refusal is that is handed over too (12 G1;
   # c4-db-first, which 1.2026.8 draws as a description diagram).
+  #
+  # So is an actor whose color goes on past its first part (`actor b
+  # #pink;line:red`, 12 G10's U1b hand-off), which the sequence parse
+  # refuses as no such color, not at its catch-all (w05,
+  # use-case-diagram-26).
   def self.handoff?(d : Diagram) : Bool
     u = d.unsupported.first?
     return false unless u
     return true if c4_shape?(u) || c4_person?(u)
-    return true if plain_body?(u, d)
+    return true if plain_body?(u, d) || Parser::ACTOR_PAINTED.matches?(u.source.strip)
     return false unless catch_all?(u)
     return true if rectangle?(u) || plain_component?(u) || plain_interface?(u, d) || plain_package?(u, d)
     # A direction first, then a rectangle (12 T15) or a plain element (P2e).

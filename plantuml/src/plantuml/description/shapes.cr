@@ -54,9 +54,18 @@ module PlantUML::Description
        seg.call('C', [pt.call(-w + s + c, c), pt.call(-c, c), pt.call(0.0, c)])]
     end
 
+    # An actor's figure (12 S21, S51, S53): the awesome one, C4's and
+    # `actorStyle awesome`'s; the stick man, the default; or the hollow
+    # one.
+    enum Figure
+      Awesome
+      Stick
+      Hollow
+    end
+
     # The stick man (12 S51), the default style's figure (`ActorStickMan`,
-    # read at a00eddaf): a head over a body, arms and legs, T of room
-    # round it and 1 below.
+    # read at a00eddaf): a head over a body, arms and legs, `t` of room
+    # round it and 1 below. `t` is its stroke's width (12 S53).
     module Stick
       HEAD = 16.0
       BODY = 27.0
@@ -64,73 +73,142 @@ module PlantUML::Description
       ARM  = 13.0
       LEGX = 13.0
       LEGY = 15.0
+      # A business actor's chord ends, on the head's circle at pi/4 and
+      # this either way (12 S53; `ActorStickMan.specialBusiness`).
+      CHORD = 21 * Math::PI / 64
 
-      def self.width : Float64
-        {ARM, LEGX}.max * 2 + 2 * T
+      def self.width(t : Float64) : Float64
+        {ARM, LEGX}.max * 2 + 2 * t
       end
 
-      def self.height : Float64
-        HEAD + BODY + LEGY + 2 * T + 1
+      def self.height(t : Float64) : Float64
+        HEAD + BODY + LEGY + 2 * t + 1
       end
 
-      def self.head(cx : Float64, y : Float64) : {Float64, Float64, Float64}
-        {cx, y + T + HEAD / 2, HEAD / 2}
+      def self.head(cx : Float64, y : Float64, t : Float64) : {Float64, Float64, Float64}
+        {cx, y + t + HEAD / 2, HEAD / 2}
       end
 
       # The body, the arms and the legs, each stroke its own move, from
-      # the neck, `HEAD + T` below the figure's top.
-      def self.body(cx : Float64, y : Float64) : Array(Render::DL::Segment)
-        top = y + HEAD + T
+      # the neck, `HEAD + t` below the figure's top.
+      def self.body(cx : Float64, y : Float64, t : Float64) : Array(Render::DL::Segment)
+        top = y + HEAD + t
         seg = ->(op : Char, dx : Float64, dy : Float64) { Render::DL::Segment.new(op, [cx + dx, top + dy]) }
         [seg.call('M', 0.0, 0.0), seg.call('L', 0.0, BODY),
          seg.call('M', -ARM, ARMS), seg.call('L', ARM, ARMS),
          seg.call('M', 0.0, BODY), seg.call('L', -LEGX, BODY + LEGY),
          seg.call('M', 0.0, BODY), seg.call('L', LEGX, BODY + LEGY)]
       end
+
+      # A business actor's chord across the head (12 S53), its two ends.
+      def self.chord(cx : Float64, y : Float64, t : Float64) : {Float64, Float64, Float64, Float64}
+        hx, hy, r = head(cx, y, t)
+        a, b = Math::PI / 4 + CHORD, Math::PI / 4 - CHORD
+        {hx + r * Math.cos(a), hy + r * Math.sin(a), hx + r * Math.cos(b), hy + r * Math.sin(b)}
+      end
     end
 
-    # The figure's size, the stick man's or the awesome one's.
-    def self.width(stick : Bool) : Float64
-      stick ? Stick.width : width
+    # The hollow figure (12 S53; `ActorHollow`, read at a00eddaf): a head
+    # 9 across, and 2 below it one closed outline of arms, trunk and legs,
+    # `t` of room round it.
+    module Hollow
+      HEAD   =  9.0
+      NECK   =  2.0
+      WIDTH  = 25.0
+      HEIGHT = 21.0
+      ARM    =  5.0
+      TRUNK  =  6.0
+      LEG    =  6.0
+
+      def self.width(t : Float64) : Float64
+        WIDTH + 2 * t
+      end
+
+      def self.height(t : Float64) : Float64
+        HEAD + NECK + HEIGHT + 2 * t
+      end
+
+      def self.head(cx : Float64, y : Float64, t : Float64) : {Float64, Float64, Float64}
+        {cx, y + t + HEAD / 2, HEAD / 2}
+      end
+
+      # The outline, point for point as `ActorHollow` writes it, from the
+      # left arm's top.
+      def self.body(cx : Float64, y : Float64, t : Float64) : Array(Render::DL::Segment)
+        top = y + HEAD + t + NECK
+        w, s = WIDTH / 2, LEG * Math.sqrt(2) / 2
+        hip = HEIGHT - (WIDTH + LEG * Math.sqrt(2) - TRUNK) / 2
+        pts = [{-w, 0.0}, {-w, ARM}, {-TRUNK / 2, ARM}, {-TRUNK / 2, hip}, {-w, HEIGHT - s}, {-(w - s), HEIGHT},
+               {0.0, HEIGHT - (w - s)}, {w - s, HEIGHT}, {w, HEIGHT - s}, {TRUNK / 2, hip}, {TRUNK / 2, ARM},
+               {w, ARM}, {w, 0.0}, {-w, 0.0}]
+        pts.map_with_index { |(dx, dy), i| Render::DL::Segment.new(i == 0 ? 'M' : 'L', [cx + dx, top + dy]) }
+      end
     end
 
-    def self.height(stick : Bool) : Float64
-      stick ? Stick.height : height
+    # The figure's size.
+    def self.width(figure : Figure, t : Float64 = T) : Float64
+      case figure
+      in .stick?   then Stick.width(t)
+      in .hollow?  then Hollow.width(t)
+      in .awesome? then width
+      end
+    end
+
+    def self.height(figure : Figure, t : Float64 = T) : Float64
+      case figure
+      in .stick?   then Stick.height(t)
+      in .hollow?  then Hollow.height(t)
+      in .awesome? then height
+      end
+    end
+
+    # The figure's head and its body's path, for the figure whose top is
+    # `y` and whose middle is `cx`.
+    def self.parts(figure : Figure, cx : Float64, y : Float64, t : Float64) : { {Float64, Float64, Float64}, Array(Render::DL::Segment) }
+      case figure
+      in .stick?   then {Stick.head(cx, y, t), Stick.body(cx, y, t)}
+      in .hollow?  then {Hollow.head(cx, y, t), Hollow.body(cx, y, t)}
+      in .awesome? then {head(cx, y), body(cx, y)}
+      end
     end
 
     # The actor drawn in 1.2026.8's order (`USymbolSimpleAbstract`, read at
-    # 149874a; 12 S21): the head, the shoulders, the label's lines, then
-    # the stereotype. The figure's size is the jar's for a 0.5 border; a
-    # dashed or thicker one is unmeasured. A stick man's body is drawn
+    # 149874a; 12 S21): the head, a business actor's chord across it
+    # (use-case-diagram-24), the body, the label's lines, then the
+    # stereotype. A C4 actor's figure is the jar's
+    # for a 0.5 border, and a dashed or thicker one is unmeasured; a plain
+    # actor's border is its color's (12 S53). A stick man's body is drawn
     # unfilled (12 S51).
     def self.draw(items : Array(Render::DL::Prim), image : EntityImage, x : Float64, y : Float64, p : Style::Paint, at : Int32) : Nil
-      raise Render::Refused.new("a border style or a border thickness on a drawn actor", at) if p.dash || p.width != Style::BORDER
+      unless image.entity.plain?
+        raise Render::Refused.new("a border style or a border thickness on a drawn actor", at) if p.dash || p.width != Style::BORDER
+      end
       stroke = Render::DL::Stroke.new(p.border, p.width, p.dash)
       paint = Render::DL::Paint.new(fill: p.fill, stroke: stroke)
       cx, top = x + image.width / 2, y + image.stereo_height
-      if image.stick?
-        hx, hy, r = Stick.head(cx, top)
-        items << Render::DL::Ellipse.new(hx, hy, r, r, paint)
-        items << Render::DL::Path.new(Stick.body(cx, top), Render::DL::Paint.new(fill: "none", stroke: stroke))
-      else
-        hx, hy, r = head(cx, top)
-        items << Render::DL::Ellipse.new(hx, hy, r, r, paint)
-        items << Render::DL::Path.new(body(cx, top), paint)
+      head, body = parts(image.figure, cx, top, image.t)
+      hx, hy, r = head
+      items << Render::DL::Ellipse.new(hx, hy, r, r, paint)
+      if image.business?
+        x1, y1, x2, y2 = Stick.chord(cx, top, image.t)
+        items << Render::DL::Line.new(x1, y1, x2, y2, Render::DL::Paint.new(stroke: stroke))
       end
+      items << Render::DL::Path.new(body, image.figure.stick? ? Render::DL::Paint.new(fill: "none", stroke: stroke) : paint)
       lines = image.line_runs(x, y)
       lines.each { |(l, ts)| ts.each { |t| Render::Draw.text(items, t, fill: p.font) } unless l.stereotype }
       lines.each { |(l, ts)| ts.each { |t| Render::Draw.text(items, t, fill: p.stereo_font) } if l.stereotype }
     end
 
     # An actor's extent (12 S21): its head's, an ellipse's from its corner
-    # to 1 short of its far one; its shoulders' path by every point; and
-    # its text's, as a link label's is counted. Its text lies outside its
+    # to 1 short of its far one; its body's path by every point; and its
+    # text's, as a link label's is counted. Its text lies outside its
     # figure, so unlike a rectangle's it reaches the page's edge.
     def self.extent(img : EntityImage, x : Float64, y : Float64, m : Render::TextMeasure) : Array({Float64, Float64, Float64, Float64})
       cx, top = x + img.width / 2, y + img.stereo_height
-      hx, hy, r = img.stick? ? Stick.head(cx, top) : head(cx, top)
+      head, body = parts(img.figure, cx, top, img.t)
+      hx, hy, r = head
       boxes = [{hx - r, hy - r, hx + r - 1, hy + r - 1}]
-      (img.stick? ? Stick.body(cx, top) : body(cx, top)).each { |s| s.args.each_slice(2) { |(px, py)| boxes << {px, py, px, py} } }
+      body.each { |s| s.args.each_slice(2) { |(px, py)| boxes << {px, py, px, py} } }
       img.line_runs(x, y).each do |(l, ts)|
         ts.each do |t|
           boxes << {t.x - l.room, t.y - m.line_height(t.size) + 1.5, t.x + t.width + l.room, t.y + 1.5}
