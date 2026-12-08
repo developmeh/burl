@@ -502,7 +502,28 @@ module Burl
       # removals are the person's own.
       private def drop_steps_touching(removed : Array(Int64)) : Nil
         @history_generation += 1
-        gone = removed.to_set
+        reject_steps_touching(removed.to_set)
+      end
+
+      # Another program changed the notes in `changed` (plan 285, BUG
+      # UNDOCLEAR). Only the steps naming one of them go, on both stacks,
+      # and a step that names nothing goes with them: its replay would
+      # write captured rows back over that program's work, the reason
+      # `#clear_history!` exists. Every other step stays, so an agent's
+      # write to one note no longer costs Ctrl+Z for the rest.
+      #
+      # The generation and the footer's flag move only when a step went:
+      # an answer taken back from the reading view keys on the generation
+      # (Q15), and a write that dropped nothing took nothing from it.
+      def drop_history_touching!(changed : Set(Int64)) : Nil
+        kept = @undo.size + @redo.size
+        reject_steps_touching(changed)
+        return if @undo.size + @redo.size == kept
+        @history_generation += 1
+        @history_dropped = true
+      end
+
+      private def reject_steps_touching(gone : Set(Int64)) : Nil
         stale = ->(edit : Edit) do
           touches = edit.touches
           touches.nil? || touches.call.any? { |id| gone.includes?(id) }
