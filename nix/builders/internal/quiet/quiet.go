@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -31,10 +32,14 @@ type Lock interface{ Release() }
 type Deps struct {
 	// Try takes path's lock without waiting, or answers nil.
 	Try func(path string) Lock
+	// Wait takes path's lock, waiting as long as its holder keeps it (a
+	// blocking flock), or answers nil if it cannot.
+	Wait func(path string) Lock
 	// Holder is a lock file's holder line, for the waiting message.
 	Holder func(path string) string
 	Now    func() time.Time
-	Sleep  func(time.Duration)
+	// After is time.After, on the window's clock.
+	After func(time.Duration) <-chan time.Time
 	// Stop delivers a signal caught while the window waits.
 	Stop <-chan os.Signal
 	// Run runs the command and answers its exit status.
@@ -44,18 +49,27 @@ type Deps struct {
 	Trace *telemetry.Trace
 }
 
-const (
-	poll = 10 * time.Second
-	// beat is how often a long wait says it is still waiting.
-	beat = 5 * time.Minute
-)
+// beat is how often a long wait says it is still waiting: the run's stall
+// watchdog takes 20 minutes with no log write for a dead run.
+const beat = 5 * time.Minute
+
+// got is one lock a wait won.
+type got struct {
+	path string
+	lock Lock
+}
 
 // Window takes every other lock of own's pool, for up to wait, then runs
-// the command and answers its status. At the deadline it lets go of what
-// it took, names the holders left, and runs the command unquiet; a
-// signal while it waits lets go and runs nothing (128 + the signal).
-// Outside a run (own "") or for a lock of no remote builder, the command
-// runs and nothing is taken.
+// the command and answers its status. The locks free now are taken at
+// once; the window then waits on every other one at the same time (a
+// blocking flock each) and keeps each the moment its holder lets go, so a
+// new run cannot take a freed lock from it between two tries (QUIET-HOLD;
+// the 10 s poll before lost one that way on the desk, 2026-12-08). At the
+// deadline it lets go of what it took, names the holders left, and runs
+// the command unquiet; a lock won after that goes straight back. A signal
+// while it waits lets go and runs nothing (128 + the signal). Outside a
+// run (own "") or for a lock of no remote builder, the command runs and
+// nothing is taken.
 func Window(cfg *config.Config, own string, wait time.Duration, d Deps) int {
 	span := d.Trace.Start("burl.route.quiet.window")
 	end := func(verdict string, rc int) int {
@@ -77,60 +91,91 @@ func Window(cfg *config.Config, own string, wait time.Duration, d Deps) int {
 	span.Set("burl.route.quiet.others", len(others))
 	label := route.BuilderLabel(cfg, b.Name)
 	start := d.Now()
+
+	// taken is the window's, under mu with done: a wait that wins after
+	// the window has given up (done) lets its lock go at once.
+	var mu sync.Mutex
 	taken := map[string]Lock{}
-	release := func() {
+	done := false
+	giveUp := func() {
+		mu.Lock()
+		done = true
 		for p, l := range taken {
 			l.Release()
 			delete(taken, p)
 		}
+		mu.Unlock()
 	}
-	said, nextBeat := false, beat
-	for {
-		for _, p := range others {
-			if taken[p] == nil {
-				if l := d.Try(p); l != nil {
-					taken[p] = l
+	for _, p := range others {
+		if l := d.Try(p); l != nil {
+			taken[p] = l
+		}
+	}
+	won := make(chan got, len(others))
+	// Read before any wait starts: the waits write taken.
+	var busy []string
+	for _, p := range others {
+		if taken[p] == nil {
+			busy = append(busy, p)
+		}
+	}
+	left := len(busy) // rule:quietall
+	if left > 0 {
+		fmt.Fprintf(d.Stderr, "burl-route quiet: waiting up to %d s for %s's other runs to end:\n%s", int(wait.Seconds()), label, held(others, taken, d.Holder))
+		for _, p := range busy {
+			go func(p string) {
+				l := d.Wait(p)
+				mu.Lock()
+				defer mu.Unlock()
+				if l == nil {
+					return
 				}
-			}
+				if done { // rule:quietlate
+					l.Release()
+					return
+				}
+				taken[p] = l
+				won <- got{p, l}
+			}(p)
 		}
-		if len(taken) == len(others) { // rule:quietall
-			break
-		}
-		left := held(others, taken, d.Holder)
-		if !d.Now().Before(start.Add(wait)) { // rule:quietdeadline
-			release()
-			fmt.Fprintf(d.Stderr, "burl-route quiet: %s was not free of other runs within %d s; running unquiet. Still held:\n%s", label, int(wait.Seconds()), left)
+	}
+	deadline := d.After(wait)
+	beatC := d.After(beat)
+	beats := 0
+	for left > 0 {
+		select {
+		case <-won:
+			left--
+		case <-deadline: // rule:quietdeadline
+			mu.Lock()
+			still := held(others, taken, d.Holder)
+			mu.Unlock()
+			giveUp()
+			fmt.Fprintf(d.Stderr, "burl-route quiet: %s was not free of other runs within %d s; running unquiet. Still held:\n%s", label, int(wait.Seconds()), still)
 			span.Set("burl.route.quiet.waited_s", int(d.Now().Sub(start).Seconds()))
 			return end("timed_out", d.Run())
-		}
-		waited := d.Now().Sub(start)
-		if !said {
-			said = true
-			fmt.Fprintf(d.Stderr, "burl-route quiet: waiting up to %d s for %s's other runs to end:\n%s", int(wait.Seconds()), label, left)
-		} else if waited >= nextBeat { // rule:quietbeat
-			// A line every few minutes: the run's stall watchdog takes 20
-			// minutes with no log write for a dead run.
-			nextBeat += beat
-			fmt.Fprintf(d.Stderr, "burl-route quiet: still waiting after %d s; still held:\n%s", int(waited.Seconds()), left)
-		}
-		select {
+		case <-beatC: // rule:quietbeat
+			beats++
+			beatC = d.After(beat)
+			mu.Lock()
+			still := held(others, taken, d.Holder)
+			mu.Unlock()
+			fmt.Fprintf(d.Stderr, "burl-route quiet: still waiting after %d s; still held:\n%s", beats*int(beat.Seconds()), still)
 		case sig := <-d.Stop: // rule:quietstop
-			release()
+			giveUp()
 			n := 15
 			if s, ok := sig.(syscall.Signal); ok {
 				n = int(s)
 			}
 			fmt.Fprintf(d.Stderr, "burl-route quiet: %v while waiting; let go of %s's locks, and ran nothing\n", sig, label)
 			return end("stopped", 128+n)
-		default:
 		}
-		d.Sleep(poll)
 	}
 	waited := int(d.Now().Sub(start).Seconds())
 	span.Set("burl.route.quiet.waited_s", waited)
 	fmt.Fprintf(d.Stderr, "burl-route quiet: %s to itself after %d s (its %d other lock(s) taken)\n", label, waited, len(others))
 	rc := d.Run()
-	release()
+	giveUp()
 	return end("alone", rc)
 }
 
