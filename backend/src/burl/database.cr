@@ -878,6 +878,11 @@ module Burl
         # ADR-0044 §3.
         Trace::Db.identify(span, path, false)
         raise NotFoundError.new(path) unless File.exists?(path)
+        # RO-SIDEFILES: a file locked down on disk, already at this build's
+        # format or a newer one, opens immutable, with no side files.
+        if locked_down?(path) && (header_version(path) || 0_i64) >= Migrate::CURRENT_VERSION
+          next open_locked_down(path, span)
+        end
         # #578: `connect` is inside the busy-to-`OpenBusy` conversion too.
         # A file not yet in WAL mode is switched to it there, a step
         # `busy_timeout` does not cover (see `.enter_wal_mode`), and its own
@@ -946,6 +951,33 @@ module Burl
           raise OpenBusy.new(path) if exception.is_a?(SQLite3::Exception) && exception.code == SQLITE_BUSY
           raise exception
         end
+      end
+    end
+
+    # `.open` for a file locked down on disk (RO-SIDEFILES): one immutable
+    # read-only connection, so SQLite makes no `-wal` and no `-shm` beside
+    # it. No WAL switch, no migration and no settling, since all three
+    # write. `SchemaKnowledge` remembers the file unwritable (RO-CRASH), so
+    # every write is refused with `UnwritableRefused` and the window opens
+    # read-only, its footer sentence the same as for any read-only file.
+    #
+    # **Staleness is accepted** (coordinator, 2026-12-08): an immutable
+    # reader takes no locks, so another process still writing the file
+    # through a handle it opened before the file was locked down is not
+    # seen until a reopen. Nothing is lost.
+    private def self.open_locked_down(path : String, span) : Database
+      connection = pool_on_existing(path, "foreign_keys=1&initial_pool_size=1&max_pool_size=1&max_idle_pool_size=1",
+        read_only: true, immutable: true)
+      database = new(path, connection)
+      begin
+        SchemaKnowledge.remember!(database.db)
+        database.remember_saved_root!
+        Trace::Db.attach(span, database)
+        database
+      rescue exception
+        Trace::Db.attach(span, database)
+        database.close
+        raise exception
       end
     end
 
@@ -3823,10 +3855,13 @@ module Burl
     def self.open_reader(path : String, query_only : Bool = true,
                          checkpoint_on_close : Bool = true, read_only : Bool = false) : Database
       raise NotFoundError.new(path) unless File.exists?(path)
+      # RO-SIDEFILES: a read-only reader of a file locked down on disk opens
+      # immutable, so it leaves no side files either. A reader migrates
+      # nothing, so the file's format does not matter here.
       db = pool_on_existing(path, "foreign_keys=1" \
                                   "&busy_timeout=#{BUSY_TIMEOUT_MS}&wal_autocheckpoint=0" \
                                   "&initial_pool_size=1&max_pool_size=1&max_idle_pool_size=1",
-        read_only: read_only)
+        read_only: read_only, immutable: read_only && locked_down?(path))
       begin
         unless checkpoint_on_close
           ConnectionSetup.set(db, "no-checkpoint-on-close") do |conn|
@@ -3871,15 +3906,40 @@ module Burl
     # `CREATE`. A brand-new notebook's file is made by `.apply_schema`'s own
     # open, which keeps it, before `.create` reaches `.connect`.
     protected def self.pool_on_existing(path : String, params : String, read_only : Bool = false,
-                                        defensive : Bool = false) : DB::Database
+                                        defensive : Bool = false, immutable : Bool = false) : DB::Database
       uri = URI.parse("sqlite3://#{URI.encode_path(Database.expand_path(path))}?#{params}")
       query = HTTP::Params.parse(params)
       driver = SQLite3::Driver.new
       options = driver.connection_options(query)
       sqlite3_options = SQLite3::Connection::Options.from_uri(uri)
       DB::Database.new(options, driver.pool_options(query)) do
-        SQLite3::Connection.new(options, sqlite3_options, existing_file: true, read_only: read_only, defensive: defensive)
+        SQLite3::Connection.new(options, sqlite3_options, existing_file: true, read_only: read_only,
+          defensive: defensive, immutable: immutable)
       end
+    end
+
+    # May this file be opened with no side files (RO-SIDEFILES, plan 2320's
+    # backlog)? When this process cannot write it and no `-wal` beside it
+    # holds anything: an immutable reader would ignore those commits.
+    # Measured with sqlite3: `mode=ro` alone still makes a `-wal` and a
+    # `-shm`; only `immutable=1` makes neither.
+    def self.locked_down?(path : String) : Bool
+      return false if File::Info.writable?(path)
+      wal = "#{path}-wal"
+      !File.exists?(wal) || File.size(wal).zero?
+    end
+
+    # The file's `user_version`, from its header (bytes 60 to 63, big
+    # endian), without opening it, or nil when it is not that long.
+    def self.header_version(path : String) : Int64?
+      File.open(path) do |file|
+        file.seek(60)
+        bytes = Bytes.new(4)
+        return nil unless file.read_fully?(bytes)
+        IO::ByteFormat::BigEndian.decode(UInt32, bytes).to_i64
+      end
+    rescue IO::Error
+      nil
     end
 
     private def self.connect(path : String, defensive : Bool = false) : DB::Database
