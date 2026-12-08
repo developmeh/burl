@@ -685,7 +685,7 @@ describe Burl::Import do
         refusal = expect_raises(Burl::Import::Refused) { home.import_from!(copy_path) }
         # Named, not matched loosely: the whole point is *which* refusal.
         refusal.message.not_nil!.should_not match(/burl-note-v7 object/)
-        refusal.message.not_nil!.should contain("fork:#{copy_id}")
+        refusal.message.should eq(Burl::Import::COPY_GONE)
 
         # The control. These are the bytes a pre-migration copy's store
         # holds, and `.parse_note` does refuse them -- so the absence of
