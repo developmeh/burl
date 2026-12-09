@@ -4530,7 +4530,11 @@ module Burl
         # Where the caret sat on screen, kept after the rebuild (C3,
         # `app_caret_anchor.cr`).
         screen = caret_screen_row
+        before = @body_editor
         reload_body_from_tree!
+        # The same note, rebuilt: a line cut before the outside write still
+        # carries its id when it is pasted after it (REMARKFOLLOW).
+        @body_editor.adopt_cut(before)
         # The text was replaced under the editor (an external write: an MCP
         # client, a drain), so the recipe completer's list, which is rows
         # of the old text, closes; the caret re-derives it on the next
