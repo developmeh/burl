@@ -56,18 +56,28 @@ module RaylibWidgets
   # The rules, which are the whole of the feature:
   #
   # - **Editing a line's text keeps its id.** Identity is not the text.
-  # - **Splitting a line (Enter) keeps the id on the *upper* half**; the
-  #   lower half is a new line and gets `nil`. See
-  #   `#insert_newline_at_active`.
-  # - **Joining two lines keeps the *upper* line's id** and drops the
-  #   lower one's. See `#delete_backward_at_active`; the same rule holds
-  #   for a forward delete and for deleting a multi-line selection, so
-  #   there is one sentence to remember rather than one per keystroke.
-  # - **Deleting a line drops its id; inserting one adds `nil`.**
+  # - **An id goes with the line's text.** Splitting a line (Enter) keeps
+  #   the id on the *upper* half, except at column 0 of a line with text,
+  #   where all the text moves down and the id moves with it; the new
+  #   empty line gets `nil`. See `#insert_newline_at_active`.
+  # - **Joining two lines keeps the id of the line whose text survives**:
+  #   the lower line's when the upper contributes nothing and the lower
+  #   contributes some, the upper line's otherwise -- including when
+  #   neither leaves any text, so select-all and paste keeps the first
+  #   line's id. One rule for Backspace, a forward delete and a
+  #   multi-line selection delete (`#joined_id`).
+  # - **Deleting a line drops its id; inserting one adds `nil`** -- unless
+  #   it is a whole line this editor cut and is now pasting back, whose id
+  #   is no longer in the buffer: a cut-and-paste moves a line, id and all
+  #   (`#cut`, `#paste`). A copy leaves the id on the original.
   #
   # Split and join are exact inverses under these rules, so Enter
   # followed by Backspace restores the original line *and* its original
-  # id, minting nothing.
+  # id, minting nothing, at any column.
+  #
+  # Paul ruled the column-0 and cut-and-paste cases (plan 185,
+  # REMARKFOLLOW, 2026-12-08): a remark in burl hangs on a line id, and
+  # "the line should be the same anchor and just move".
   #
   # Undo carries the ids (`Snapshot`), so undoing an edit restores the
   # identity that edit destroyed instead of leaving the owner to mint a
@@ -135,6 +145,12 @@ module RaylibWidgets
     # it to move the cursors that edit shifted. See `#shift_pos`.
     private record EditSpan, from : Pos, to : Pos
 
+    # What the last `#cut` took: its text as it went to the clipboard, and
+    # for each of that text's lines the id of the buffer line it was the
+    # whole of (`nil` for a part of a line). `#paste` gives those ids back
+    # when it pastes the same text (REMARKFOLLOW).
+    protected record CutLines, text : String, ids : Array(String?)
+
     # Every cursor, primary first. Mutating methods apply at all of
     # them; a renderer draws a caret per entry.
     getter cursors : Array(CursorState)
@@ -164,6 +180,7 @@ module RaylibWidgets
       @undo = [] of Snapshot
       @redo = [] of Snapshot
       @last_action = nil.as(Symbol?)
+      @cut_lines = nil.as(CutLines?)
     end
 
     def text : String
@@ -1705,19 +1722,38 @@ module RaylibWidgets
     #
     # For identity a multi-line selection delete is a **join**: the one
     # surviving line is `from.row`'s head with `to.row`'s tail stuck on,
-    # so `from.row` keeps its id under the same "the upper line wins"
-    # rule Backspace-at-column-0 follows, and every line the selection
-    # swallowed loses its own.
+    # and it keeps the id `#joined_id` gives it, the same rule
+    # Backspace-at-column-0 follows. Every other line the selection
+    # swallowed loses its own. So cutting whole lines from column 0 to
+    # column 0 leaves the line below them its own id; it used to take the
+    # first cut line's.
     private def take_selection_at_active : EditSpan?
       range = range_of(active)
       return nil unless range
       from, to = range
+      id = joined_id(from, to) if to.row > from.row
       prefix = @lines[from.row][0, from.col]
       suffix = @lines[to.row][to.col..]
       write_line(from.row, prefix + suffix)
-      delete_lines((from.row + 1)..(to.row)) if to.row > from.row
+      if to.row > from.row
+        delete_lines((from.row + 1)..(to.row))
+        @line_ids[from.row] = id
+      end
       @cursors[@active] = CursorState.new(from, nil)
       EditSpan.new(from, to)
+    end
+
+    # The id the line left by joining `from` to `to` keeps: the id of the
+    # line its text comes from. The lower line's when the upper line
+    # leaves nothing (`from.col` is 0) and the lower line leaves some
+    # (`to.col` short of its end); the upper line's otherwise, which is
+    # also the answer when neither leaves any text. Select-all then paste
+    # takes every character there is, and the first line keeps its id
+    # through it, as it always has (TAKEBOTH's line is found by it). Read
+    # before the join, from the lines as they are.
+    private def joined_id(from : Pos, to : Pos) : String?
+      return @line_ids[to.row] if from.col == 0 && to.col < @lines[to.row].size
+      @line_ids[from.row]
     end
 
     private def insert_char_at_active(ch : Char) : EditSpan?
@@ -1744,15 +1780,17 @@ module RaylibWidgets
     # that reads as the block having been deleted and a different one
     # created, which is exactly the false churn ids exist to prevent.
     #
-    # Enter at column 0 is the mirror case and the rule serves it less
-    # well: the upper half is empty and keeps the id while all the text
-    # moves down to a new line. That is accepted deliberately. The
-    # alternative is a rule that switches on `p.col`, and a
-    # column-dependent rule is a heuristic -- the class of thing making
-    # identity structural exists to delete. "The upper half is the same
-    # line, the lower half is new" holds at every column, is one
-    # sentence, and matches what the user sees: the text above the caret
-    # did not move.
+    # Enter at column 0 is the mirror case, and there the id moves down
+    # with the text: the upper half is a new empty line and gets `nil`.
+    # This was once argued the other way, as "the text above the caret
+    # did not move", and specced as an accepted cost. Paul ruled it
+    # (plan 185, REMARKFOLLOW, 2026-12-08): a remark hangs on the id, and
+    # "the line should be the same anchor and just move". So the rule is
+    # "the id goes with the line's text", which is the upper half at
+    # every column but 0. An empty line has no text to follow, so Enter
+    # on one keeps the id where it was. Backspace at the start of a moved
+    # line joins an empty upper line to it, and `#joined_id` hands the id
+    # back to that text, so Enter then Backspace still mints nothing.
     private def insert_newline_at_active : EditSpan?
       span = take_selection_at_active
       p = active.cursor
@@ -1760,8 +1798,16 @@ module RaylibWidgets
       line = @lines[p.row]
       write_line(p.row, line[0, p.col])
       insert_line(p.row + 1, line[p.col..])
+      move_id_down(p.row, p.row + 1) if p.col == 0 && !line.empty?
       @cursors[@active] = CursorState.new(Pos.new(p.row + 1, 0), nil)
       span
+    end
+
+    # Row `from`'s id to row `to`, leaving `from` with none: the text that
+    # owned it moved down (Enter, or a multi-line paste, at column 0).
+    private def move_id_down(from : Int32, to : Int32) : Nil
+      @line_ids[to] = @line_ids[from]
+      @line_ids[from] = nil
     end
 
     private def insert_text_at_active(str : String) : EditSpan?
@@ -1782,7 +1828,9 @@ module RaylibWidgets
         # A multi-line paste is a split with lines dropped into the gap,
         # and follows the split rule: `p.row` keeps its id, every line
         # this creates -- including the last, which carries the original
-        # line's tail -- is new and starts with none.
+        # line's tail -- is new and starts with none. At column 0 the
+        # whole original line is that tail, so its id goes down with it,
+        # as Enter's does (`#insert_newline_at_active`).
         write_line(p.row, before + parts.first)
         middle = parts[1...-1]
         # `Array#insert` takes one object at a time (no variadic
@@ -1791,6 +1839,7 @@ module RaylibWidgets
         middle.each_with_index { |m, i| insert_line(p.row + 1 + i, m) }
         last_row = p.row + parts.size - 1
         insert_line(last_row, parts.last + after)
+        move_id_down(p.row, last_row) if p.col == 0 && !after.empty?
         landed = Pos.new(last_row, parts.last.size)
       end
       @cursors[@active] = CursorState.new(landed, nil)
@@ -1798,22 +1847,26 @@ module RaylibWidgets
     end
 
     # Backspace, and at column 0 the **join** -- where the second
-    # identity decision lives: the **upper** line (`p.row - 1`) keeps its
-    # id and the lower line's is dropped.
+    # identity decision lives: the line whose text survives keeps its id
+    # (`#joined_id`). That is the **upper** line (`p.row - 1`) whenever it
+    # has any text, and the lower one when the upper line is empty, which
+    # is Backspace removing an empty line.
     #
     # This is the split rule read backwards, and that is the point.
-    # Enter leaves the id above and `nil` below; Backspace keeps the id
-    # above and discards what is below. So Enter-then-Backspace is an
-    # exact identity on ids as well as on text -- the single most common
-    # thing a user does by accident, and the one place a wrong rule would
-    # quietly destroy an id per typo.
+    # Enter in mid-line leaves the id above and `nil` below; Backspace
+    # keeps the id above and discards what is below. Enter at column 0
+    # leaves `nil` above and the id below; Backspace finds the upper line
+    # empty and keeps the id below. So Enter-then-Backspace is an exact
+    # identity on ids as well as on text at every column -- the single
+    # most common thing a user does by accident, and the one place a
+    # wrong rule would quietly destroy an id per typo.
     #
-    # When the lower line *did* have an id it is genuinely lost, and no
-    # rule avoids that: two lines becoming one means one of two ids has
-    # to go. Which one is then decided by where the text came from -- the
-    # merged line starts with the upper line's characters, at the same
-    # position, and the caret lands mid-line at the seam rather than at
-    # the start of anything new.
+    # When both lines have text and the lower one *did* have an id, it is
+    # genuinely lost, and no rule avoids that: two lines becoming one
+    # means one of two ids has to go. Which one is then decided by where
+    # the text came from -- the merged line starts with the upper line's
+    # characters, at the same position, and the caret lands mid-line at
+    # the seam rather than at the start of anything new.
     private def delete_backward_at_active : EditSpan?
       return take_selection_at_active if range_of(active)
       p = active.cursor
@@ -1825,8 +1878,10 @@ module RaylibWidgets
       else
         prev_len = @lines[p.row - 1].size
         from = Pos.new(p.row - 1, prev_len)
+        id = joined_id(from, p)
         write_line(p.row - 1, @lines[p.row - 1] + @lines[p.row])
         delete_line(p.row)
+        @line_ids[p.row - 1] = id
       end
       @cursors[@active] = CursorState.new(from, nil)
       EditSpan.new(from, p)
@@ -1845,8 +1900,10 @@ module RaylibWidgets
         # key, and it keeps the same id for the same reason: the rule is
         # about which line survives, not about which key was pressed.
         to = Pos.new(p.row + 1, 0)
+        id = joined_id(p, to)
         write_line(p.row, line + @lines[p.row + 1])
         delete_line(p.row + 1)
+        @line_ids[p.row] = id
       end
       @cursors[@active] = CursorState.new(p, nil)
       EditSpan.new(p, to)
@@ -1869,17 +1926,68 @@ module RaylibWidgets
       text = selected_text
       return if text.empty?
       Clipboard.write(text)
+      # A copy leaves every line where it was, so nothing it took travels.
+      @cut_lines = nil
     end
 
+    # A cut also remembers the ids of the whole lines it took, so that
+    # pasting the same text back moves those lines, ids and all
+    # (REMARKFOLLOW). Only the primary cursor's: with several cursors
+    # there is no one place the lines went, and `#paste` carries nothing.
     def cut : Nil
       text = selected_text
       return if text.empty?
       Clipboard.write(text)
+      @cut_lines = @cursors.size == 1 ? cut_lines(text) : nil
       delete_selection
     end
 
+    # Pastes the clipboard, and if it is the text this editor last cut,
+    # gives each pasted row that is exactly one of the cut's whole lines
+    # that line's id -- unless the id is already in the buffer again (an
+    # undone cut, an earlier paste of the same cut), so an id is never on
+    # two lines. A row that is only part of a pasted line, joined to text
+    # that was already there, keeps the split rule's id.
     def paste : Nil
-      insert_text(Clipboard.read)
+      text = Clipboard.read
+      cut = @cut_lines
+      start = selection_range.try(&.[0]) || cursor
+      insert_text(text)
+      return unless cut && cut.text == text && @cursors.size == 1
+      text.split('\n').each_with_index do |part, j|
+        id = cut.ids[j]? || next
+        row = start.row + j
+        next unless @lines[row]? == part
+        next if @line_ids.includes?(id)
+        @line_ids[row] = id
+      end
+    end
+
+    # Takes over `other`'s last cut, for an owner that rebuilt the editor
+    # on the same text between a cut and its paste (burl does, when an
+    # outside write reloads the note). Never across two different texts:
+    # the ids name lines of `other`'s buffer.
+    def adopt_cut(other : TextEditor) : Nil
+      @cut_lines = other.last_cut
+    end
+
+    protected def last_cut : CutLines?
+      @cut_lines
+    end
+
+    # For each line of `text`, the primary selection's, the id of the
+    # buffer line it is the whole of, or `nil` where it is only part of
+    # one: the first line unless the selection starts at column 0, the
+    # last unless it ends at its line's end.
+    private def cut_lines(text : String) : CutLines?
+      range = selection_range || return nil
+      from, to = range
+      ids = text.split('\n').map_with_index do |_, j|
+        row = from.row + j
+        whole = (j > 0 || from.col == 0) && (row < to.row || to.col == @lines[row].size)
+        whole ? @line_ids[row] : nil
+      end
+      CutLines.new(text, ids)
     end
 
     def can_undo? : Bool

@@ -1610,16 +1610,17 @@ describe RaylibWidgets::TextEditor do
         ed.line_ids.should eq(["id0", nil, "id1"])
       end
 
-      it "still keeps the id above when Enter is pressed at column 0" do
-        # The mirror case, and the accepted cost of a rule that does not
-        # switch on the column: all the text moves to a new unidentified
-        # line and the id stays on the empty one above it. Specced so
-        # that it is a decision on record rather than a surprise.
+      it "moves the id down with the text when Enter is pressed at column 0" do
+        # The mirror case. This was once specced the other way, the id
+        # staying on the new empty line above, as the accepted cost of a
+        # rule that did not switch on the column. Paul ruled it (plan 185,
+        # REMARKFOLLOW, 2026-12-08): the id, and the remark on it, go
+        # with the text.
         ed = ided("alpha\nbeta")
         ed.move_to(Pos.new(0, 0))
         ed.insert_newline
         ed.text.should eq("\nalpha\nbeta")
-        ed.line_ids.should eq(["id0", nil, "id1"])
+        ed.line_ids.should eq([nil, "id0", "id1"])
       end
 
       it "gives every line a multi-line paste creates no id" do
@@ -1661,17 +1662,39 @@ describe RaylibWidgets::TextEditor do
         ed.line_ids.should eq(["id0", "id3"])
       end
 
-      it "survives a selection that deletes every character of its own line" do
+      it "gives the lower line's id when none of the upper line's text survives" do
         # `id0`'s text is gone entirely and the surviving line is made of
-        # `id2`'s tail -- and `id0` still wins, because "the upper line
-        # keeps its id" is deliberately not conditional on how much of
-        # each line the join consumed.
+        # `id2`'s tail, so `id2` survives: the id goes with the text
+        # (REMARKFOLLOW). It was `id0` while "the upper line keeps its
+        # id" did not look at how much of each line the join consumed.
         ed = ided("alpha\nbeta\ngamma")
         ed.move_to(Pos.new(0, 0))
         ed.move_to(Pos.new(2, 2), extending: true)
         ed.delete_selection
         ed.text.should eq("mma")
-        ed.line_ids.should eq(["id0"])
+        ed.line_ids.should eq(["id2"])
+      end
+
+      it "keeps the upper line's id when the selection takes every character of both lines" do
+        # No text survives to say whose line this is, so it stays the
+        # upper one, as it always was. Select-all then paste depends on
+        # it: the first line keeps its id (TAKEBOTH finds its line so).
+        ed = ided("alpha\nbeta\ngamma")
+        ed.move_to(Pos.new(0, 0))
+        ed.move_to(Pos.new(1, 4), extending: true)
+        ed.delete_selection
+        ed.text.should eq("\ngamma")
+        ed.line_ids.should eq(["id0", "id2"])
+      end
+
+      it "keeps the first line's id through select-all and a multi-line paste" do
+        ed = ided("base line\nafter")
+        ed.select_all
+        RaylibWidgets::Clipboard.write("mine at the desk\nafter")
+        ed.paste
+        ed.text.should eq("mine at the desk\nafter")
+        ed.line_ids.should eq(["id0", nil])
+        RaylibWidgets::Clipboard.reset!
       end
     end
 
@@ -1795,14 +1818,18 @@ describe RaylibWidgets::TextEditor do
         ed.line_ids.should eq(["id0", "id1", "id2"])
       end
 
-      it "deletes a multi-line selection at every cursor keeping each first line's id" do
+      it "deletes a multi-line selection at every cursor, each surviving line keeping its own id" do
+        # Each selection is a whole line, column 0 to column 0, so what
+        # is left at each cursor is the next line, untouched: `b` and `d`
+        # keep `id1` and `id3` (REMARKFOLLOW). Before, they took the
+        # deleted lines' `id0` and `id2`.
         ed = ided("a\nb\nc\nd")
         ed.move_to(Pos.new(0, 0))
         ed.add_cursor_at(Pos.new(2, 0))
         ed.move_down(80, extending: true)
         ed.delete_selection
         ed.text.should eq("b\nd")
-        ed.line_ids.should eq(["id0", "id2"])
+        ed.line_ids.should eq(["id1", "id3"])
       end
 
       it "undoes a multi-cursor split back to the original ids" do
@@ -1823,6 +1850,189 @@ describe RaylibWidgets::TextEditor do
         ed.insert_text("1\n2")
         ed.text.should eq("a1\n2a\nb1\n2b")
         ed.line_ids.should eq(["id0", nil, "id1", nil])
+      end
+    end
+
+    # REMARKFOLLOW (plan 185; Paul, 2026-12-08: "If I am on a line at the
+    # start and hit enter the line should be the same anchor and just
+    # move", and "So move is what I mean cut and paste"). A burl remark
+    # hangs on a line id, so where the id goes is where the remark goes.
+    describe "an id goes with its line's text (REMARKFOLLOW)" do
+      before_each { RaylibWidgets::Clipboard.reset! }
+      after_each { RaylibWidgets::Clipboard.reset! }
+
+      it "moves the id down with the text when Enter is pressed at column 0" do
+        ed = ided("alpha\nbeta")
+        ed.move_to(Pos.new(0, 0))
+        ed.insert_newline
+        ed.text.should eq("\nalpha\nbeta")
+        ed.line_ids.should eq([nil, "id0", "id1"])
+      end
+
+      it "keeps the id on the upper half when Enter splits mid-line" do
+        ed = ided("alpha\nbeta")
+        ed.move_to(Pos.new(0, 2))
+        ed.insert_newline
+        ed.line_ids.should eq(["id0", nil, "id1"])
+      end
+
+      it "mints nothing and loses nothing for Enter at column 0 then Backspace" do
+        ed = ided("alpha\nbeta")
+        ed.move_to(Pos.new(1, 0))
+        ed.insert_newline
+        ed.delete_backward
+        ed.text.should eq("alpha\nbeta")
+        ed.line_ids.should eq(["id0", "id1"])
+      end
+
+      it "mints nothing for Enter then Backspace on an empty line" do
+        ed = ided("alpha\n\nbeta")
+        ed.move_to(Pos.new(1, 0))
+        ed.insert_newline
+        ed.delete_backward
+        ed.text.should eq("alpha\n\nbeta")
+        ed.line_ids.should eq(["id0", "id1", "id2"])
+      end
+
+      it "undoes Enter at column 0 back to the original ids" do
+        ed = ided("alpha\nbeta")
+        ed.move_to(Pos.new(0, 0))
+        ed.insert_newline
+        ed.undo
+        ed.line_ids.should eq(["id0", "id1"])
+      end
+
+      it "keeps the lower line's id when Backspace removes an empty line above it" do
+        ed = ided("alpha\n\nbeta")
+        ed.move_to(Pos.new(2, 0))
+        ed.delete_backward
+        ed.text.should eq("alpha\nbeta")
+        ed.line_ids.should eq(["id0", "id2"])
+      end
+
+      it "leaves the line below a cut its own id, not the cut line's" do
+        ed = ided("a\nb\nc\nd")
+        ed.move_to(Pos.new(1, 0))
+        ed.move_to(Pos.new(2, 0), extending: true)
+        ed.cut
+        ed.text.should eq("a\nc\nd")
+        ed.line_ids.should eq(["id0", "id2", "id3"])
+      end
+
+      it "brings a cut line's id to where it is pasted" do
+        ed = ided("a\nb\nc\nd")
+        ed.move_to(Pos.new(1, 0))
+        ed.move_to(Pos.new(2, 0), extending: true)
+        ed.cut
+        ed.move_to(Pos.new(2, 0))
+        ed.paste
+        ed.text.should eq("a\nc\nb\nd")
+        ed.line_ids.should eq(["id0", "id2", "id1", "id3"])
+      end
+
+      it "brings every id of a cut block of whole lines" do
+        ed = ided("a\nb\nc\nd\ne")
+        ed.move_to(Pos.new(0, 0))
+        ed.move_to(Pos.new(2, 0), extending: true)
+        ed.cut
+        ed.move_to(Pos.new(2, 0))
+        ed.paste
+        ed.text.should eq("c\nd\na\nb\ne")
+        ed.line_ids.should eq(["id2", "id3", "id0", "id1", "id4"])
+      end
+
+      it "brings only the lower ids of lines cut with no newline after them" do
+        # Cutting `b` and `c` to the end of `c`, with no newline, leaves
+        # an empty line where they were, and that line keeps `b`'s id:
+        # no text survives to say otherwise, and select-all and paste
+        # needs the upper id kept. So `c`'s id moves and `b`'s does not.
+        # Cutting whole lines with their newline (the cases above) moves
+        # every id.
+        ed = ided("a\nb\nc")
+        ed.move_to(Pos.new(1, 0))
+        ed.move_to(Pos.new(2, 1), extending: true)
+        ed.cut
+        ed.text.should eq("a\n")
+        ed.line_ids.should eq(["id0", "id1"])
+        ed.move_to(Pos.new(0, 0))
+        ed.insert_newline
+        ed.move_to(Pos.new(0, 0))
+        ed.paste
+        ed.text.should eq("b\nc\na\n")
+        ed.line_ids.should eq([nil, "id2", "id0", "id1"])
+      end
+
+      it "leaves a copied line's id on the original and gives the pasted copy none" do
+        ed = ided("a\nb\nc\nd")
+        ed.move_to(Pos.new(1, 0))
+        ed.move_to(Pos.new(2, 0), extending: true)
+        ed.copy
+        ed.move_to(Pos.new(3, 0))
+        ed.paste
+        ed.text.should eq("a\nb\nc\nb\nd")
+        ed.line_ids.should eq(["id0", "id1", "id2", nil, "id3"])
+      end
+
+      it "gives the id to the first paste only, never to two lines" do
+        ed = ided("a\nb\nc")
+        ed.move_to(Pos.new(1, 0))
+        ed.move_to(Pos.new(2, 0), extending: true)
+        ed.cut
+        ed.move_to(Pos.new(0, 0))
+        ed.paste
+        ed.paste
+        ed.text.should eq("b\nb\na\nc")
+        ed.line_ids.compact.should eq(["id1", "id0", "id2"])
+      end
+
+      it "carries nothing once the clipboard holds something else" do
+        ed = ided("a\nb\nc")
+        ed.move_to(Pos.new(1, 0))
+        ed.move_to(Pos.new(2, 0), extending: true)
+        ed.cut
+        RaylibWidgets::Clipboard.write("x\n")
+        ed.move_to(Pos.new(0, 0))
+        ed.paste
+        ed.text.should eq("x\na\nc")
+        ed.line_ids.should eq([nil, "id0", "id2"])
+      end
+
+      it "carries nothing into another editor" do
+        ed = ided("a\nb\nc")
+        ed.move_to(Pos.new(1, 0))
+        ed.move_to(Pos.new(2, 0), extending: true)
+        ed.cut
+        other = RaylibWidgets::TextEditor.new("x", ["other0".as(String?)])
+        other.move_to(Pos.new(0, 0))
+        other.paste
+        other.text.should eq("b\nx")
+        other.line_ids.should eq([nil, "other0"])
+      end
+
+      it "undoes the paste and then the cut back to every original id" do
+        ed = ided("a\nb\nc\nd")
+        ed.move_to(Pos.new(1, 0))
+        ed.move_to(Pos.new(2, 0), extending: true)
+        ed.cut
+        ed.move_to(Pos.new(2, 0))
+        ed.paste
+        ed.undo
+        ed.line_ids.should eq(["id0", "id2", "id3"])
+        ed.undo
+        ed.text.should eq("a\nb\nc\nd")
+        ed.line_ids.should eq(["id0", "id1", "id2", "id3"])
+      end
+
+      it "hands a cut over to a rebuilt editor on the same text" do
+        ed = ided("a\nb\nc")
+        ed.move_to(Pos.new(1, 0))
+        ed.move_to(Pos.new(2, 0), extending: true)
+        ed.cut
+        rebuilt = RaylibWidgets::TextEditor.new(ed.text, ed.line_ids)
+        rebuilt.adopt_cut(ed)
+        rebuilt.move_to(Pos.new(0, 0))
+        rebuilt.paste
+        rebuilt.line_ids.should eq(["id1", "id0", "id2"])
       end
     end
 
