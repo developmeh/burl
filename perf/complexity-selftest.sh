@@ -51,11 +51,25 @@ arm over-the-ceiling-stops nonzero BURL_PERF_COMPLEXITY_CEILING_MS=0.001 -- \
 # the probe's call or the 800 KB calls: each site has its own arm
 # (burl-support2's S2). The 800 KB one bounds a regression that is
 # superlinear only above 400 KB.
-arm ceiling-at-400k-stops nonzero BURL_PERF_COMPLEXITY_CEILING_MS=0.001 BURL_PERF_COMPLEXITY_CEILING_AT=400 -- \
+#
+# Each lifts the early-exponent line out of reach (100): complexity.cr
+# judges the probe's 400 KB call by its exponent before its ceiling, so a
+# probe that read steep -- a loaded builder, s29's 2.1 -- stopped these
+# runs as an exponent regression instead, and the arm went red on a
+# path it was not about. With the line lifted the ceiling is the only
+# stop left to take, whatever the timing (plan 1509, COMPLEXITY-ARM).
+arm ceiling-at-400k-stops nonzero BURL_PERF_COMPLEXITY_EARLY_EXPONENT=100 BURL_PERF_COMPLEXITY_CEILING_MS=0.001 BURL_PERF_COMPLEXITY_CEILING_AT=400 -- \
   '^complexity\.markdown: regression: over the time ceiling: [0-9.]+ ms at 400 KB, ceiling 0\.001 ms$' \
   '!complexity\.markdown\.800k'
 
-arm ceiling-at-800k-stops nonzero BURL_PERF_COMPLEXITY_CEILING_MS=0.001 BURL_PERF_COMPLEXITY_CEILING_AT=800 -- \
+# The same stop with the probe made steep on purpose (a 20x first probe
+# call, an exponent of about 3.2): a steep probe is what a loaded builder
+# gives, and it must not turn the ceiling stop into the exponent one.
+arm ceiling-at-400k-stops-on-a-steep-probe nonzero BURL_PERF_COMPLEXITY_EARLY_EXPONENT=100 BURL_PERF_COMPLEXITY_CEILING_MS=0.001 BURL_PERF_COMPLEXITY_CEILING_AT=400 BURL_PERF_COMPLEXITY_PROBE_STRETCH=20 -- \
+  '^complexity\.markdown: regression: over the time ceiling: [0-9.]+ ms at 400 KB, ceiling 0\.001 ms$' \
+  '!complexity\.markdown\.800k'
+
+arm ceiling-at-800k-stops nonzero BURL_PERF_COMPLEXITY_EARLY_EXPONENT=100 BURL_PERF_COMPLEXITY_CEILING_MS=0.001 BURL_PERF_COMPLEXITY_CEILING_AT=800 -- \
   '^complexity\.markdown: regression: over the time ceiling: [0-9.]+ ms at 800 KB, ceiling 0\.001 ms$' \
   '!complexity\.markdown\.exponent'
 
