@@ -1,0 +1,5 @@
+# BARHIT-SIBLINGS: line 4's run-example button, pressed at its drawn center
+# in the reading view, runs that example and opens the panel on it.
+mode Tree
+recipe_run_panel examples
+recipe_run_bar examples | run again, close | 1 of 1 passed  .  14:32

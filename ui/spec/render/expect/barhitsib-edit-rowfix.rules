@@ -1,0 +1,5 @@
+# BARHIT-SIBLINGS: line 4's fix, pressed at its drawn center in the editor, after a click into the text,
+# fixes that line alone.
+mode EditBody
+recipe_run_bar  | preview, step through, run, fix 2 | 2 problems
+footer_file 1 line fixed - Ctrl+Z undoes it

@@ -1,0 +1,5 @@
+# BARHIT-SIBLINGS: line 4's run-example button, pressed at its drawn center
+# in the editor, after a click into the text, runs that example and opens the panel on it.
+mode EditBody
+recipe_run_panel examples
+recipe_run_bar examples | run again, close | 1 of 1 passed  .  14:32
