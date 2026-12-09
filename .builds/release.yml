@@ -92,13 +92,15 @@ tasks:
 
   # Last, so a failed push cannot hold back a signed release that has already
   # uploaded; it still fails the build, and the failure trigger emails it.
-  # A backstop to `just release`, which pushed these same two paths before
+  # A backstop to `just release`, which pushed these same paths before
   # the tag (Paul, 2026-11-22: only the tag build pushes, it adds to that
   # push, it pins nothing). The secret is installed for the whole job, so
   # the token is read here and never printed: builds.sr.ht runs tasks with
   # `set -x`, which would otherwise put it in a build log.
-  # Only the two x86_64-linux paths: the aarch64-darwin packages are built through the Mac builder and pushed by
-  # `just release` (nix/dist/cache-darwin.sh) only, because this job cannot reach the Mac.
+  # The x86_64-linux paths of nix/dist/release-cache.installables, through the script `just release` uses, so the two
+  # pushes are one set: this job's own two, and the Linux Nix packages (plan 282, LINUXCACHE). The aarch64-darwin
+  # packages are built through the Mac builder and pushed by `just release` (nix/dist/cache-darwin.sh) only, because
+  # this job cannot reach the Mac.
   - cache: |
       cd burl
       { set +x; } 2>/dev/null
@@ -106,9 +108,7 @@ tasks:
         echo "no cachix token in this build (a patch, or another user's push); not pushing to burl.cachix.org"
         exit 0
       fi
-      paths=$(nix build --no-link --print-out-paths \
-        .#checks.x86_64-linux.burl-dist-gate-control \
-        .#packages.x86_64-linux.burl-dist-linux)
+      paths=$(bash nix/dist/release-cache.sh build) || exit 1
       CACHIX_AUTH_TOKEN="$(cat ~/.cachix-token)" cachix push burl $paths
       for p in $paths; do
         h="$(basename "$p" | cut -d- -f1)"

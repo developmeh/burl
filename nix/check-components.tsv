@@ -70,6 +70,7 @@ burl-install-manifest	dist
 burl-install-nix	dist
 burl-package-overlap	dist
 burl-release-version-selftest	dist
+burl-release-cache-selftest	dist
 burl-version-stamp	dist
 burl-install-purge	dist
 burl-mac-dist-selftest	dist
