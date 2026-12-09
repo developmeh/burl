@@ -275,8 +275,11 @@ actors only), and an actor whose color goes on past its first `#`
 color (w05: `actor A #pink;line:red`). The sequence grammar has
 neither. `actor B #red` and `actor A <<s>>` stay sequence participants
 (w10), and so does a source of actors and `skinparam actorStyle` (w06).
-A name followed by stereotypes hands over (use-case-diagram-13's
-`User << Human >>`).
+A name followed by whole stereotypes to the line's end, a color allowed
+after them, hands over (use-case-diagram-13's `User << Human >>`; x01,
+x03). A name then `<<` and anything else stays the sequence parse's,
+and the jar errors on it too (x02; pop25013's `A <<->(5)] : m`,
+U1B-HANDOFF-TIGHTEN).
 ## Semantics
 
 **S1. Entities and links.** Each element is an entity, in source order.
