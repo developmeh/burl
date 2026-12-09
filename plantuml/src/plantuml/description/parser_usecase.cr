@@ -32,10 +32,13 @@ module PlantUML::Description
     UC_BUSINESS  = /\A(?:(?:actor|usecase)\/|(?::[^:]+:|\([^()]+\))\/)/i
     UC_DECORATED = /\A(?:(?:actor|usecase)#{WS}+[^<#]*|:[^:]+:[^<#]*|\([^()]+\)[^<#]*)(?:<<|#[\p{L}\p{N}])/i
     # The `actor` lines the sequence grammar has no reading of (w05, w09),
-    # and a name with stereotypes (use-case-diagram-13).
+    # and a name with whole stereotypes to the line's end, a color allowed
+    # after them (use-case-diagram-13; x01, x03). A name then `<<` and
+    # anything else is the sequence parse's (`A <<->(5)] : m`, an error to
+    # the jar too; x02).
     ACTOR_BUSINESS = /\Aactor\//i
     ACTOR_PAINTED  = /\Aactor#{WS}.*#[\p{L}\p{N}][^ \t;]*;/i
-    BARE_DECORATED = /\A#{NOT_FILTER}[\p{L}\p{N}_.]+#{WS}*<</
+    BARE_DECORATED = /\A#{NOT_FILTER}[\p{L}\p{N}_.]+(?:#{WS}*<<[^<>]*>>)+(?:#{WS}+#[\p{L}\p{N}][^ \t]*)?\z/
 
     # A line taken apart (12 G10): what is left to read, whether it was a
     # business form, its stereotypes, and its color as written.

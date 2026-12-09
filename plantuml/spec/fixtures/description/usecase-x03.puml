@@ -1,0 +1,5 @@
+@startuml
+User <<Human>><<Admin>>
+(U)
+User --> (U)
+@enduml

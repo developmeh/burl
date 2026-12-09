@@ -1,0 +1,5 @@
+@startuml
+User << Human >> #pink
+(U)
+User --> (U)
+@enduml

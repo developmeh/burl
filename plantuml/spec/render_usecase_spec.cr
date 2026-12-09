@@ -22,7 +22,9 @@ require "./render_comp1a_spec"
 # linked, and beside actors only), w04 and w05 (`actor A
 # #pink;line:red`), w07 and w08 (a use case and a `:L:` with a
 # stereotype), w11 (a business actor under `actorStyle awesome`) and w12
-# (a hollow actor with a stereotype and a color).
+# (a hollow actor with a stereotype and a color). x01 and x03 are a bare
+# name's whole stereotypes, with a color and two of them
+# (U1B-HANDOFF-TIGHTEN).
 module UsecaseSpec
   def self.names : Array(String)
     Dir.glob((Comp1aSpec::DIR / "usecase-*.puml").to_s).map { |f| File.basename(f, ".puml") }.sort!
@@ -31,7 +33,7 @@ end
 
 describe "actors and use cases (12 G10, S51 to S54)" do
   it "has the fixtures it was measured on" do
-    UsecaseSpec.names.size.should eq(40)
+    UsecaseSpec.names.size.should eq(42)
   end
 
   UsecaseSpec.names.each do |name|
@@ -79,6 +81,12 @@ describe "actors and use cases (12 G10, S51 to S54)" do
   it "keeps a sequence participant with a color or a stereotype on the sequence path (w10)" do
     PlantUML::CLI.parsed("@startuml\nactor B #red\nactor C\nB -> C\n@enduml\n").should be_a(PlantUML::Diagram)
     PlantUML::CLI.parsed("@startuml\nactor A <<s>>\nactor B\nA --> B\n@enduml\n").should be_a(PlantUML::Diagram)
+  end
+
+  it "leaves a name then a broken stereotype to the sequence parse (x02)" do
+    Comp1aSpec.refusal("participant A\nparticipant B\nA <<->(5)] : m").to_s.should contain("not a line of the sequence grammar")
+    Comp1aSpec.refusal("A <<<- B : x").to_s.should contain("not a line of the sequence grammar")
+    Comp1aSpec.refusal("User << Human >> extra\n(U)").to_s.should contain("User (not a line of the sequence grammar)")
   end
 
   it "keeps actors under an actor style on the sequence path (w06)" do
