@@ -198,29 +198,38 @@ module Burl
     # notes that differ. Its root rows are then exactly the wanted roots
     # and the plan's carried rows, under home's own names and times, and
     # its live row; it carries home's copy row and a marker naming the
-    # home roots it carries. Attachment bytes are reused from `source` by
-    # content hash, or asked of `fetch`. Returns the file's size. A failure
-    # leaves no file behind.
+    # home roots it carries. Returns the file's size. A failure leaves no
+    # file behind.
+    #
+    # Attachment bytes are read only for a row the file lacks, one at a
+    # time, and are written to it before the next is read. They come from
+    # `source` by content hash, from the file itself when an earlier row
+    # brought them, or else from `fetch`. `source` goes first because this
+    # pass deletes a note's old rows before adding its new ones, so a file
+    # home renamed is already gone from the file being built. A row the
+    # snapshot already holds costs nothing. Read up front for every
+    # attachment in home's tree, a pull that added none grew the heap by
+    # the size of them all, 220 MB for 200 MB of attachments (SYNCREFETCH,
+    # plan 280, 2026-12-09).
     #
     # Built fresh instead, object by object, the file took 104 s on a
     # `.backup` copy of burl.burl, against 3 s for home to answer (measured
     # 2026-11-28, release build of be8054e4e, laptop).
     def self.rebuild!(source : Database, tree : Tree, plan : PullPlan, destination : String,
-                      & : String -> Bytes) : Int64
+                      &fetch : String -> Bytes) : Int64
       raise Error.new("#{destination} already exists") if File.exists?(destination)
-      bytes = {} of String => Bytes
-      tree.notes.flat_map(&.attachments).map(&.content_hash).to_set.each do |hash|
-        found = local_bytes(source, hash) || yield hash
-        got = Attachments.content_digest(found)
-        raise Error.new("attachment #{hash} arrived as #{got}") unless got == hash
-        bytes[hash] = found
-      end
       source.publish_snapshot_to(destination)
       dest = Database.open(destination)
       begin
         fill!(dest, tree, plan)
         live = Live.new("", tree.live, [] of WireObject, tree.notes, tree.retired, tree.identity)
         Checkout.revert!(dest, PULLED_LIVE, DeviceId.current) do |conn|
+          bytes = ->(hash : String) do
+            found = local_bytes(source, hash) || Attachments.local_bytes(conn, hash) || fetch.call(hash) # rule:lazybytes
+            got = Attachments.content_digest(found)
+            raise Error.new("attachment #{hash} arrived as #{got}") unless got == hash
+            found
+          end
           match_attachments!(conn, live, bytes)
           copy_rows!(conn, live)
           place_shortcuts!(conn, tree.shortcuts)

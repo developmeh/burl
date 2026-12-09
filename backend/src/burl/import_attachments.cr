@@ -363,9 +363,10 @@ module Burl
       property! byte_source : AttachmentBytes
 
       # The attachments, by note stable id and filename, an older drain
-      # skipped. Only these are kept from moving by their absence on one
-      # side (answer 3; Paul, 2026-11-04, "Narrow it"), whether or not the
-      # base lists them (Paul, "Keep it out"); every other attachment syncs.
+      # skipped. Only these are never deleted by their absence on one side
+      # (answer 3; Paul, 2026-11-04, "Narrow it"), and the side that lacks
+      # one receives it, whatever the base lists (Paul, 2026-12-09, which
+      # replaced "Keep it out"). Every other attachment syncs by the base.
       property kept_skipped = Set(SkipKey).new
 
       # The protected attachments after this drain, which the caller
@@ -401,7 +402,34 @@ module Burl
             merge_attachment(sid, note_id, key[0], b, m, t, base_obj, theirs_obj)
           end
         end
+        bring_skipped
         @skipped = @kept_skipped.to_a.sort!
+      end
+
+      # The skipped attachments theirs holds and mine lacks, on the notes
+      # the plan did not reach. The plan reaches a note only where theirs
+      # changed its attachments since the base, and a notebook kept out
+      # of them before 2026-12-09 holds a base that already lists them:
+      # without this they would arrive only when home next touched the
+      # note, which for an archived one is never (SYNCREFETCH, plan 280:
+      # the Mac lacked 547 such files, on 39 live and 39 archived notes,
+      # and fetched them again on every pull). Only skipped keys move
+      # here, and only towards mine.
+      private def bring_skipped : Nil
+        @kept_skipped.map(&.[0]).uniq!.each do |sid|
+          next if @attachment_notes.has_key?(sid) || @delete_set.includes?(sid)
+          note_id = @ids[sid]? || next
+          theirs = @source.attachments[sid]? || next
+          mine = Import.attachment_rows(@conn, "main", sid)[sid]? || [] of AttachmentRow
+          theirs.each do |t|
+            next if t.kind.shortcut? || mine.any? { |m| m.match_key == t.match_key }
+            # A large file is one row per digest with one name (ADR-0056),
+            # so the note already holds these bytes under its own name.
+            # Linking them again writes nothing but counts as a change.
+            next if t.kind.chunked? && mine.any? { |m| m.kind.chunked? && m.digest == t.digest }
+            add_attachment(note_id, t) if skipped?(sid, t.filename, t) # rule:bringskipped
+          end
+        end
       end
 
       # A large file whose name differs between the two sides (ADR-0056).
@@ -495,10 +523,16 @@ module Burl
         # Both sides made the same change.
         return if AttachmentRow.same?(t, m)
         # One an older drain skipped, on one side only: neither side's
-        # absence is a deletion (answer 3), and it does not arrive either,
-        # even from a base that never listed it (Paul, "Keep it out").
-        # Only those; any other attachment moves (Paul, "Narrow it").
-        return if m.nil? != t.nil? && skipped
+        # absence is a deletion (answer 3), so it is never deleted from
+        # mine. Theirs' arrives when mine lacks it, whatever the base
+        # lists (Paul, 2026-12-09, overruling "Keep it out": "yes, they
+        # arrive on the next pull; deletion stays blocked and different
+        # bytes still wait for me"). Only those; any other attachment
+        # moves by the base (Paul, "Narrow it").
+        if m.nil? != t.nil? && skipped
+          add_attachment(note_id, t) if t # rule:skiparrives
+          return
+        end
         # One an older drain skipped, with different bytes on both sides:
         # the side that lacked it never held the base's bytes, so its own
         # are not a change from them but a second file under the same
