@@ -2300,7 +2300,10 @@ module Burl
           # right-button arm above consults it too.
           on_search_surface: (left_pressed || right_pressed) && on_search_surface?(mx, my),
           on_remark_add: !remark_line.nil?,
-          on_recipe_run: left_pressed && on_recipe_run?(mx, my),
+          # The bar and panel, and the buttons a recipe draws in its text: a
+          # lint row's fix and an Example line's run (BARHIT-SIBLINGS).
+          on_recipe_run: left_pressed && (on_recipe_run?(mx, my) || !recipe_fix_button_at(mx, my).nil? ||
+                                          !recipe_example_button_at(mx, my).nil?),
           # Plan 369 slice 2: the bell as drawn this frame, before the leave
           # moves it (`#footer_bell_bounds` reads the footer's current state).
           on_footer_bell: left_pressed && in_footer_bell?(mx, my))

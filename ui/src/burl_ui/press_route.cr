@@ -56,7 +56,9 @@ module Burl
         # anything that asks `in_body_pane?`.
         ToolbarButton
         # A recipe's RUN bar or panel (BARHIT), drawn over the foot of the
-        # body pane. Answered by `#handle_click` with the editor kept open,
+        # body pane, or a button the recipe draws in its text, a lint row's
+        # fix or an Example line's run (BARHIT-SIBLINGS). Answered by
+        # `#handle_click` with the editor kept open,
         # as `ClickContextControls` is: a button runs, and the rest of the
         # panel takes the press so it never reaches the text behind it.
         ClickRecipeRun

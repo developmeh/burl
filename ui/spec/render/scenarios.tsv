@@ -9610,3 +9610,20 @@ barhit-panel-read-accept	click:742:763,click:613:345	4	1280x800
 barhit-panel-read-close	click:742:763,click:675:345	4	1280x800
 barhit-panel-edit-accept	click:700:106,click:742:763,click:613:345	4	1280x800
 barhit-panel-edit-close	click:700:106,click:742:763,click:675:345	4	1280x800
+
+# BARHIT-SIBLINGS (plan 430 backlog): the other buttons a recipe draws, each
+# pressed at its drawn center in the reading view and in the editor after a
+# click into the text: a lint row's fix (line 4's, 842..869 x 121..138), the
+# bar's "fix 3" (905..948), an Example line's button (942..1039, y 97..116 in
+# the editor and 119..138 in the reading view, where a lint reason row sits
+# above it) and the bar's "examples (2)" (682..781). On v1.81.0 a real press
+# on each did nothing in the editor (measured on a real display). All but
+# "examples (2)" are laid out by a drawn frame, so one is drawn first.
+barhitsib-read-rowfix	frame:3,click:856:129	6	1280x800
+barhitsib-edit-rowfix	click:700:62,frame:3,click:856:129	6	1280x800
+barhitsib-read-barfix	frame:3,click:926:763	6	1280x800
+barhitsib-edit-barfix	click:700:62,frame:3,click:926:763	6	1280x800
+barhitsib-read-example	frame:3,click:990:128	6	1280x800
+barhitsib-edit-example	click:700:62,frame:3,click:990:106	6	1280x800
+barhitsib-read-barexamples	click:731:763	4	1280x800
+barhitsib-edit-barexamples	click:700:62,click:731:763	4	1280x800

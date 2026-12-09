@@ -1,0 +1,4 @@
+# BARHIT-SIBLINGS: the bar's "fix 3", pressed at its drawn center in the editor, after a click into the text,
+# fixes all three lines (and the changed recipe is no longer accepted).
+mode EditBody
+recipe_run_bar  | preview, step through (dimmed), run (dimmed), read and accept | not accepted

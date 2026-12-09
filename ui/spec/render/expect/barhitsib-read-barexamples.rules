@@ -1,0 +1,5 @@
+# BARHIT-SIBLINGS: the bar's "examples (2)", pressed at its drawn center in
+# the reading view, runs both examples and opens the panel.
+mode Tree
+recipe_run_panel examples
+recipe_run_bar examples | run again, close | 1 of 2 failed  .  14:32

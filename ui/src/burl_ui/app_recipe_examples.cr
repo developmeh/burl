@@ -295,10 +295,16 @@ module Burl
       # A click on a drawn "run example": runs that example. True when the
       # click was one.
       def recipe_example_button_clicked!(px : Int32, py : Int32) : Bool
-        return false unless @drawn_example_frame == @frame || @drawn_example_frame == @frame - 1
-        hit = @drawn_example_buttons.find { |x, y, w, h, _| px >= x && px < x + w && py >= y && py < y + h } || return false
+        hit = recipe_example_button_at(px, py) || return false
         recipe_examples!(hit[4])
         true
+      end
+
+      # The "run example" button under (px, py) as the last frame drew it, or
+      # nil. The editor's press router asks it too (BARHIT-SIBLINGS).
+      def recipe_example_button_at(px : Int32, py : Int32) : {Int32, Int32, Int32, Int32, Int32}?
+        return nil unless @drawn_example_frame == @frame || @drawn_example_frame == @frame - 1
+        @drawn_example_buttons.find { |x, y, w, h, _| px >= x && px < x + w && py >= y && py < y + h }
       end
 
       # The header lines whose button the last frame drew, for the manifest.

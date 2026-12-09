@@ -67,10 +67,16 @@ module Burl
       # A click on a fix button as the last frame drew it. True when the
       # click was one.
       def recipe_fix_clicked!(px : Int32, py : Int32) : Bool
-        hit = @drawn_fix_buttons.find { |x, y, w, h, _| px >= x && px < x + w && py >= y && py < y + h }
-        return false unless hit
+        hit = recipe_fix_button_at(px, py) || return false
         recipe_fix_row!(hit[4])
         true
+      end
+
+      # The fix button under (px, py) as the last frame drew it, or nil. The
+      # editor's press router asks it too (BARHIT-SIBLINGS): the button sits
+      # in the text, so without it a real press in the editor placed the caret.
+      def recipe_fix_button_at(px : Int32, py : Int32) : {Int32, Int32, Int32, Int32, Int32}?
+        @drawn_fix_buttons.find { |x, y, w, h, _| px >= x && px < x + w && py >= y && py < y + h }
       end
 
       # A fix is a write: refused where a typed edit would be.
