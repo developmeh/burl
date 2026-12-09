@@ -20,6 +20,7 @@ burl-monitor-clamp	ui
 burl-router-render	ui
 burl-router-presses	ui
 burl-router-presses-selftest	ui
+burl-router-presses-latemap	ui
 burl-router-presses-windowdeath	ui
 burl-overlay-rule-selftest	ui
 burl-selection-rule-selftest	ui
