@@ -182,8 +182,31 @@ wid="$(xdotool search --sync --pid "$wpid" --name 'burl router' 2>/dev/null | he
 [ -n "$wid" ] || { cat "$t/window.log"; echo "no window"; window_report "$t/window.log"; exit 1; }
 geo="$(xdotool getwindowgeometry "$wid")"; echo "$geo" | grep -q "Geometry: 840x560" || { echo "FAIL geometry: $geo"; exit 1; }
 pos="$(echo "$geo" | sed -n 's/.*Position: \([0-9-]*\),\([0-9-]*\).*/\1 \2/p')"; wx="${pos% *}"; wy="${pos#* }"
-xdotool windowfocus "$wid" || { echo "FAIL focus"; exit 1; }
+# A test hook, to prove the focus waits for the map (burl-router-presses-latemap): PRESSES_TEST_LATEMAP=<seconds> unmaps
+# the window here and maps it again that many seconds later, which is what a loaded X server does to a new window. Unset,
+# nothing happens.
+if [ -n "${PRESSES_TEST_LATEMAP:-}" ]; then
+  echo "test hook: unmapping the window for ${PRESSES_TEST_LATEMAP} s before the focus"
+  xdotool windowunmap --sync "$wid"; (sleep "$PRESSES_TEST_LATEMAP"; xdotool windowmap "$wid") &
+fi
+# The focus waits for the window to be viewable: `search --sync` returns once the window exists, which on a loaded X
+# server can be before it is mapped, and XSetInputFocus on an unmapped window is BadMatch (s27, load 30: "BadMatch
+# (X_SetInputFocus) ... FAIL focus"). So: until `search --onlyvisible` lists it, then the focus, retried, all inside one
+# deadline. A window that never becomes viewable, or never takes the focus, still fails, and says which.
+focus_when_viewable() {
+  local deadline=$((SECONDS + ${FOCUS_DEADLINE_S:-30}))
+  until xdotool search --onlyvisible --pid "$wpid" --name 'burl router' 2>/dev/null | grep -qx "$wid"; do
+    [ "$SECONDS" -lt "$deadline" ] || { echo "FAIL focus: the window was never viewable in ${FOCUS_DEADLINE_S:-30} s"; return 1; }
+    sleep 0.1
+  done
+  until xdotool windowfocus "$wid" 2>/dev/null; do
+    [ "$SECONDS" -lt "$deadline" ] || { echo "FAIL focus: the viewable window would not take the focus in ${FOCUS_DEADLINE_S:-30} s"; return 1; }
+    sleep 0.1
+  done
+}
+focus_when_viewable || exit 1
 await_boot || { echo "FAIL: the window never drew its list"; window_report "$t/window.log"; exit 1; }
+if [ -n "${PRESSES_TEST_LATEMAP:-}" ]; then echo "test hook: the late-mapped window took the focus and drew its list; stopping here"; exit 0; fi
 
 click 60 120; click 420 266       # select Recipes, open its page (the two fixed positions)
 p0="$(settle page-empty)"

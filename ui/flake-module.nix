@@ -612,7 +612,7 @@
       # script run against `window`, a burl-ui package. `strict` makes a
       # failed assertion fail the build; the evidence run (`strict = false`)
       # exits 0 whatever happened, so its log and its shots outlive a failure.
-      routerPresses = { window, strict, name, runs ? 1, await ? "30", burners ? 0, testKill ? "" }: pkgs.runCommand name
+      routerPresses = { window, strict, name, runs ? 1, await ? "30", burners ? 0, testKill ? "", testLateMap ? "" }: pkgs.runCommand name
         { nativeBuildInputs = renderDeps ++ [ pkgs.xdotool pkgs.iproute2 pkgs.coreutils pkgs.gnugrep pkgs.gnused pkgs.gawk ];
           UI = window;
           BE = config.legacyPackages.plain-burl-backend;
@@ -623,6 +623,7 @@
           AWAIT_S = await;
           BURNERS = toString burners;
           PRESSES_TEST_KILL = testKill;
+          PRESSES_TEST_LATEMAP = testLateMap;
         } ''
         export HOME=$TMPDIR OUT=$out
         mkdir -p $out
@@ -3160,6 +3161,21 @@
           test -s ${killedRun}/window-last-shot.png || fails "the last shot was not kept in the output"
           grep -q "^last shot that is not blank: .*png" $log || fails "the report names no last shot that shows something"
           test -s ${killedRun}/window-last-nonblank-shot.png || fails "the last non-blank shot was not kept in the output"
+          touch $out
+        '';
+
+        # A window mapped late takes the focus once it is viewable, and the pass goes on: the focus waits for the map
+        # rather than racing it (s27 went red on "BadMatch (X_SetInputFocus) ... FAIL focus" at load 30). The hook
+        # unmaps the window just before the focus and maps it again 2 s later (PRESSES_TEST_LATEMAP, drive.sh).
+        burl-router-presses-latemap = let
+          lateRun = routerPresses {
+            window = config.legacyPackages.plain-burl-ui; strict = true; name = "burl-router-presses-latemap-run"; testLateMap = "2";
+          };
+        in pkgs.runCommand "burl-router-presses-latemap" { } ''
+          log=${lateRun}/log
+          fails() { echo "SELFTEST FAIL: $1"; echo "--- the late-map run's log:"; cat $log; exit 1; }
+          grep -q '^test hook: unmapping the window for 2 s before the focus' $log || fails "the hook did not fire, so nothing was unmapped"
+          grep -q '^test hook: the late-mapped window took the focus and drew its list' $log || fails "the late-mapped window did not take the focus and draw"
           touch $out
         '';
       };
