@@ -638,16 +638,17 @@ describe "ADR-0055: a drain carries attachments" do
       end
     end
 
-    # The review's B1 (lane-attachdrain-review, 2026-11-04): a new drain
-    # from the blind base leaves `x.bin` on the copy and not at home, so
-    # the tree it consumes lists what home lacks. Recorded as carrying,
-    # that tree made the reverse drain delete the copy's only `x.bin`.
-    # Run with the copy moving on in Alpha too, the note holding `x.bin`,
-    # and adding `y.bin` there: a change to its attachments is what makes
-    # the drain visit the note. In Beta only home changed Alpha, which the
-    # drain finds among home's changes instead.
+    # The review's B1 (lane-attachdrain-review, 2026-11-04): recorded as
+    # carrying, the first new drain's tree made the reverse drain delete
+    # the copy's only `x.bin`. Since 2026-12-09 that drain brings `x.bin`
+    # home (Paul: "Both ways: a kept-out file arrives wherever the other
+    # side holds it, on a pull or a send"), and the copy still keeps its
+    # own when it drains home back. Run with the copy moving on in Alpha
+    # too, the note holding `x.bin`, and adding `y.bin` there, which makes
+    # the drain visit the note; in Beta the drain does not visit Alpha,
+    # and `x.bin` arrives by the record alone.
     %w[Beta Alpha].each do |moved|
-      it "stays blind after a new drain that leaves an attachment on one side (copy edits #{moved})" do
+      it "brings a skipped attachment home on the next drain and keeps the copy's (copy edits #{moved})" do
         fork_with_alpha do |home, copy_path|
           with_scratch_path do |snap_path|
             with_copy(copy_path) { |copy| attach(copy, "Alpha", "x.bin", "only on the copy") }
@@ -666,7 +667,7 @@ describe "ADR-0055: a drain carries attachments" do
             end
             home.import_from!(copy_path)
             note_of(home, moved).body.should eq("copy moved on")
-            attachment?(home, "Alpha", "x.bin").should be_nil
+            text_of(home, "Alpha", "x.bin").should eq("only on the copy")
 
             Burl::Notes.new(home.db).set_body(note_of(home, "Alpha").id, "home moved on")
             home.save
@@ -714,7 +715,9 @@ describe "ADR-0055: a drain carries attachments" do
     # The review's B14, ruled by Paul on 2026-11-04 ("Narrow it"): only
     # what the older drain skipped is protected. `keep.bin`, which both
     # sides have held since the fork, is deleted on the copy while `x.bin`
-    # is still skipped, and the deletion reaches home.
+    # is still skipped, and the deletion reaches home. The skipped `x.bin`
+    # arrives in the same drain (2026-12-09): the record brings only what
+    # it names, and `keep.bin` is not in it.
     it "carries the copy's deletion of an attachment the old drain did not skip" do
       fork_with_keep do |home, copy_path|
         old_drain_of_x(home, copy_path)
@@ -726,7 +729,7 @@ describe "ADR-0055: a drain carries attachments" do
         home.import_from!(copy_path)
         note_of(home, "Beta").body.should eq("copy moved on")
         attachment?(home, "Alpha", "keep.bin").should be_nil
-        attachment?(home, "Alpha", "x.bin").should be_nil
+        text_of(home, "Alpha", "x.bin").should eq("only on the copy")
       end
     end
 
@@ -757,10 +760,11 @@ describe "ADR-0055: a drain carries attachments" do
     end
 
     # A skipped attachment stays in the record after both sides hold it
-    # (Paul, 2026-11-05, "Always ask, never replace"): Paul re-attaches
-    # `x.bin` by hand, the next drain still records it, and his later
-    # deletion of `x.bin` at home leaves the copy's where it is.
-    it "keeps protecting a skipped attachment after home re-attaches it" do
+    # (Paul, 2026-11-05, "Always ask, never replace"): `x.bin` arrives at
+    # home on the first new drain (2026-12-09), the next drain still
+    # records it, and Paul's later deletion of `x.bin` at home leaves the
+    # copy's where it is.
+    it "keeps protecting a skipped attachment after it arrives at home" do
       fork_with_keep do |home, copy_path|
         with_scratch_path do |snap_path|
           old_drain_of_x(home, copy_path)
@@ -768,8 +772,7 @@ describe "ADR-0055: a drain carries attachments" do
             Burl::Notes.new(copy.db).set_body(note_of(copy, "Beta").id, "copy edit 1")
           end
           home.import_from!(copy_path)
-          attach(home, "Alpha", "x.bin", "only on the copy")
-          home.save
+          text_of(home, "Alpha", "x.bin").should eq("only on the copy")
           with_copy(copy_path) do |copy|
             Burl::Notes.new(copy.db).set_body(note_of(copy, "Beta").id, "copy edit 2")
           end
@@ -791,17 +794,18 @@ describe "ADR-0055: a drain carries attachments" do
       end
     end
 
-    # The review's F4 route (a), its end-to-end stage 3 (Paul, 2026-11-04,
-    # "Keep it out"). Three pulls after the old drain: the third drain's
-    # base is home's own tree, which the copy consumed and which never
-    # listed `x.bin`, so `x.bin` read as the copy's addition and came home.
-    it "does not bring home a skipped attachment from a base that never listed it" do
+    # The review's F4 route (a), its end-to-end stage 3. Three pulls after the
+    # old drain: the third drain's base is home's own tree, which the copy
+    # consumed. Under "Keep it out" `x.bin` had to stay out on every one;
+    # since 2026-12-09 it arrives on the first, and the third moves nothing.
+    it "brings a skipped attachment home on the first new drain, and the third drain moves nothing" do
       snapshot_fork(false) do |home, copy_path|
         old_drain_of_x(home, copy_path)
         with_copy(copy_path) do |copy|
           Burl::Notes.new(copy.db).set_body(note_of(copy, "Beta").id, "copy moved on")
         end
         pull_home(home, copy_path)
+        text_of(home, "Alpha", "x.bin").should eq("only on the copy")
         Burl::Notes.new(home.db).set_body(note_of(home, "Alpha").id, "home moved on")
         pull_copy(home, copy_path)
         with_copy(copy_path) do |copy|
@@ -815,7 +819,7 @@ describe "ADR-0055: a drain carries attachments" do
         end
         note_of(home, "Beta").body.should eq("copy moved again")
         counted.should eq(0)
-        attachment?(home, "Alpha", "x.bin").should be_nil
+        text_of(home, "Alpha", "x.bin").should eq("only on the copy")
         copy_text(copy_path, "Alpha", "x.bin").should eq("only on the copy")
       end
     end
@@ -823,9 +827,10 @@ describe "ADR-0055: a drain carries attachments" do
     # Route (b), the review's R0d: the copy only attached `x.bin`, so home
     # after the old drain is the fork's tree again, and the first new
     # drain's base is that older shared tree rather than the one the old
-    # drain consumed. What the old drain skipped is read off its own tree.
+    # drain consumed. What the old drain skipped is read off its own tree,
+    # and since 2026-12-09 it arrives whatever that base lists.
     [false, true].each do |tied|
-      it "does not bring home a skipped attachment when the base is an older shared tree#{tied ? " (the save in the old drain's millisecond)" : ""}" do
+      it "brings home a skipped attachment when the base is an older shared tree#{tied ? " (the save in the old drain's millisecond)" : ""}" do
         snapshot_fork(false) do |home, copy_path|
           fork_tree = home.merkle.root_hash
           old_drain_of_x(home, copy_path)
@@ -838,7 +843,7 @@ describe "ADR-0055: a drain carries attachments" do
           home.db.query_one("SELECT lower(hex(fork_root)) FROM imports ORDER BY rowid DESC LIMIT 1", as: String)
             .should eq(fork_tree)
           note_of(home, "Beta").body.should eq("copy moved on")
-          attachment?(home, "Alpha", "x.bin").should be_nil
+          text_of(home, "Alpha", "x.bin").should eq("only on the copy")
           Burl::Notes.new(home.db).set_body(note_of(home, "Alpha").id, "home moved on")
           pull_copy(home, copy_path)
           copy_text(copy_path, "Alpha", "x.bin").should eq("only on the copy")
@@ -847,9 +852,12 @@ describe "ADR-0055: a drain carries attachments" do
     end
 
     # Route (b), the review's R7p: home deleting `keep.bin` returns its
-    # tree to an older shared one, and both `keep.bin` and `x.bin` came
-    # home. Neither does now; `keep.bin` stays on the copy, the case below.
-    it "brings neither back when home's own deletion returns it to an older shared tree" do
+    # tree to an older shared one. Read off the old drain's tree,
+    # `keep.bin` looks skipped like `x.bin`: this is the case the
+    # narrowing cannot reach (below). Under "Keep it out" neither came
+    # home; since 2026-12-09 both do, and home's deletion of `keep.bin`
+    # is undone, which Paul accepted: kept, never lost.
+    it "brings both back when home's own deletion returns it to an older shared tree" do
       snapshot_fork(true) do |home, copy_path|
         old_drain_of_x(home, copy_path)
         detach(home, "Alpha", "keep.bin")
@@ -859,8 +867,8 @@ describe "ADR-0055: a drain carries attachments" do
         end
         pull_home(home, copy_path)
         note_of(home, "Beta").body.should eq("copy moved on")
-        attachment?(home, "Alpha", "keep.bin").should be_nil
-        attachment?(home, "Alpha", "x.bin").should be_nil
+        text_of(home, "Alpha", "keep.bin").should eq("base bytes")
+        text_of(home, "Alpha", "x.bin").should eq("only on the copy")
       end
     end
 
@@ -904,11 +912,11 @@ describe "ADR-0055: a drain carries attachments" do
       end
     end
 
-    # Held by the ordinary rule, not by the blind base: theirs did not
-    # change `x.bin` since the base, so nothing about it moves. Measured
-    # by removing the guard, which leaves this green and turns the
-    # example above red.
-    it "does not bring home an attachment it dropped, when the copy moves on" do
+    # Theirs did not change `x.bin` since the base, so the drain does not
+    # visit Alpha's attachments, and by the ordinary rule nothing about it
+    # would move. This is the Mac's state (SYNCREFETCH, 2026-12-09): the
+    # record alone brings it home.
+    it "brings home an attachment it dropped when the copy moves on, though the copy never changed it" do
       fork_with_alpha do |home, copy_path|
         with_copy(copy_path) { |copy| attach(copy, "Alpha", "x.bin", "only on the copy") }
         home.import_from!(copy_path)
@@ -925,7 +933,7 @@ describe "ADR-0055: a drain carries attachments" do
         end
         home.import_from!(copy_path)
         note_of(home, "Alpha").body.should eq("copy moved on")
-        attachment?(home, "Alpha", "x.bin").should be_nil
+        text_of(home, "Alpha", "x.bin").should eq("only on the copy")
       end
     end
 
@@ -935,14 +943,15 @@ describe "ADR-0055: a drain carries attachments" do
     # change home made: these are two files under one name. Home's drain
     # moves nothing, since the copy left x.bin as the base has it, whether
     # or not it edited Alpha; the copy's drain queues the two rather than
-    # replacing its only copy with home's.
+    # replacing its only copy with home's. The copy's x.bin arrives on
+    # home's first new drain (2026-12-09), and home then replaces it.
     [{"Beta", false}, {"Alpha", false}, {"Beta", true}, {"Alpha", true}].each do |moved, tied|
-      it "queues a conflict when home attaches different bytes under a skipped name (copy edits #{moved})#{tied ? " (the save in the old drain's millisecond)" : ""}" do
+      it "queues a conflict when home replaces a skipped file with different bytes (copy edits #{moved})#{tied ? " (the save in the old drain's millisecond)" : ""}" do
         snapshot_fork(false) do |home, copy_path|
           old_drain_of_x(home, copy_path)
           same_millisecond!(home) if tied
           pull_home(home, copy_path)
-          attach(home, "Alpha", "x.bin", "home's different file")
+          replace(home, "Alpha", "x.bin", "home's different file")
           with_copy(copy_path) do |copy|
             Burl::Notes.new(copy.db).set_body(note_of(copy, moved).id, "copy moved on")
           end
@@ -1054,10 +1063,12 @@ describe "ADR-0055: a drain carries attachments" do
   # The review's F5, Paul's three machines: home, a Mac and a Lenovo, each
   # a snapshot of home. A drain against a notebook that lacks a skipped
   # attachment, as home does, is not agreement on it: the record keeps it
-  # until both sides of a drain hold it.
+  # for good. Since 2026-12-09 the Mac's x.bin also spreads: it reaches
+  # home on home's first new drain of the Mac, and the Lenovo on its next
+  # drain of home after that. It is never deleted from the Mac.
   describe "three notebooks" do
     {"the Mac drained new first" => true, "no new drain of the Mac first" => false}.each do |label, mac_first|
-      it "keeps the Mac's only x.bin through a drain of the Lenovo (#{label})" do
+      it "keeps the Mac's only x.bin through a drain of the Lenovo, and spreads it (#{label})" do
         with_test_db do |home|
           with_scratch_path do |mac|
             with_scratch_path do |lenovo|
@@ -1082,8 +1093,10 @@ describe "ADR-0055: a drain carries attachments" do
               pull_copy(home, lenovo)
               with_copy(mac) { |copy| Burl::Notes.new(copy.db).set_body(note_of(copy, "Gamma").id, "mac edit 2") }
               pull_home(home, mac)
-              attachment?(home, "Alpha", "x.bin").should be_nil
-              copy_text(lenovo, "Alpha", "x.bin").should be_nil
+              text_of(home, "Alpha", "x.bin").should eq("only on the copy")
+              # The Lenovo drained home before home held x.bin when the Mac
+              # had not drained first.
+              copy_text(lenovo, "Alpha", "x.bin").should eq(mac_first ? "only on the copy" : nil)
               copy_text(mac, "Alpha", "x.bin").should eq("only on the copy")
             end
           end
@@ -1092,9 +1105,10 @@ describe "ADR-0055: a drain carries attachments" do
     end
 
     # T2: the old drain is home's of the Lenovo, which attached z.bin. A
-    # drain of the Mac, which lacks it too, must not let z.bin come home
-    # from the Lenovo afterwards ("Keep it out").
-    it "keeps the Lenovo's skipped z.bin out of home after a drain of the Mac" do
+    # drain of the Mac, which lacks it too, is not agreement that z.bin is
+    # gone: it comes home from the Lenovo afterwards (2026-12-09; under
+    # "Keep it out" it stayed out), and the Lenovo keeps its own.
+    it "brings the Lenovo's skipped z.bin home after a drain of the Mac" do
       with_test_db do |home|
         with_scratch_path do |mac|
           with_scratch_path do |lenovo|
@@ -1116,7 +1130,7 @@ describe "ADR-0055: a drain carries attachments" do
             with_copy(lenovo) { |copy| Burl::Notes.new(copy.db).set_body(note_of(copy, "Gamma").id, "lenovo edit") }
             pull_home(home, lenovo)
             note_of(home, "Gamma").body.should contain("lenovo edit")
-            attachment?(home, "Beta", "z.bin").should be_nil
+            text_of(home, "Beta", "z.bin").should eq("only on the lenovo")
             Burl::Notes.new(home.db).set_body(note_of(home, "Beta").id, "home edit")
             pull_copy(home, lenovo)
             copy_text(lenovo, "Beta", "z.bin").should eq("only on the lenovo")
@@ -1136,6 +1150,8 @@ describe "ADR-0055: a drain carries attachments" do
     # home, holds the same. Home's drain of the Lenovo saw both hold the
     # same bytes and cleared the record, and the Mac's drain of home then
     # replaced its only copy.
+    # The Mac's x.bin arrives on home's first new drain of the Mac
+    # (2026-12-09), and home then replaces it with its own.
     it "queues on the Mac after home and a third notebook agree on other bytes" do
       with_test_db do |home|
         with_scratch_path do |mac|
@@ -1145,7 +1161,7 @@ describe "ADR-0055: a drain carries attachments" do
             old_drain_of_x(home, mac)
             edit_gamma(mac, "mac edit")
             pull_home(home, mac)
-            attach(home, "Alpha", "x.bin", "home's own")
+            replace(home, "Alpha", "x.bin", "home's own")
             home.save
             home.publish_snapshot_to(lenovo)
             edit_gamma(lenovo, "lenovo edit")
@@ -1163,10 +1179,11 @@ describe "ADR-0055: a drain carries attachments" do
       end
     end
 
-    # K7, the ADR's own remedy: Paul re-attaches the Mac's x.bin at home
-    # by hand. The Lenovo, which home's other old drain skipped, holds its
-    # own x.bin, and its drain of home replaced it.
-    it "queues on the Lenovo after home re-attaches the Mac's bytes by hand" do
+    # K7, the ADR's old remedy: Paul re-attached the Mac's x.bin at home by
+    # hand. Since 2026-12-09 it arrives at home on its own. The Lenovo, which
+    # home's other old drain skipped, holds its own x.bin, and its drain of
+    # home replaced it.
+    it "queues on the Lenovo after the Mac's skipped bytes arrive at home" do
       with_test_db do |home|
         with_scratch_path do |mac|
           with_scratch_path do |lenovo|
@@ -1179,8 +1196,7 @@ describe "ADR-0055: a drain carries attachments" do
             old_drain_of(home, lenovo, "x.bin")
             edit_gamma(mac, "mac edit")
             pull_home(home, mac)
-            attachment?(home, "Alpha", "x.bin").should be_nil
-            attach(home, "Alpha", "x.bin", "the mac's")
+            text_of(home, "Alpha", "x.bin").should eq("the mac's")
             edit_gamma(mac, "mac edit 2")
             pull_home(home, mac)
             Burl::Notes.new(home.db).set_body(note_of(home, "Gamma").id, "home edit")
@@ -1198,13 +1214,15 @@ describe "ADR-0055: a drain carries attachments" do
     # K3 and K4: each side answers its own row, then they drain each other
     # three more times. The answered pair is not asked again, whichever way
     # round the two files now sit, and both files are still held.
+    # The copy's x.bin arrives on home's first new drain (2026-12-09),
+    # and home then replaces it with its own.
     {"Theirs" => Burl::Conflicts::Resolution::Theirs, "Mine" => Burl::Conflicts::Resolution::Mine}.each do |label, answer|
       it "does not ask again after both sides answer #{label}" do
         snapshot_fork(false) do |home, copy_path|
           old_drain_of_x(home, copy_path)
           edit_beta(copy_path, "copy edit 0")
           pull_home(home, copy_path)
-          attach(home, "Alpha", "x.bin", "home's own")
+          replace(home, "Alpha", "x.bin", "home's own")
           Burl::Notes.new(home.db).set_body(note_of(home, "Beta").id, "home edit 0")
           pull_copy(home, copy_path)
           edit_beta(copy_path, "copy edit 1")
@@ -1236,6 +1254,8 @@ describe "ADR-0055: a drain carries attachments" do
     # x.bin: the copy's drain of home replaced its only copy. The name is
     # now read off whichever side holds those bytes. K11c, the same steps
     # embedded, is U5 above.
+    # The copy's x.bin arrives on home's first new drain (2026-12-09),
+    # and home then replaces it with its own.
     it "queues on the copy when the skipped file is chunked" do
       snapshot_fork(false) do |home, copy_path|
         with_copy(copy_path) do |copy|
@@ -1245,8 +1265,8 @@ describe "ADR-0055: a drain carries attachments" do
         attachment?(home, "Alpha", "x.bin").should be_nil
         edit_beta(copy_path, "copy edit 0")
         pull_home(home, copy_path)
-        attachment?(home, "Alpha", "x.bin").should be_nil
-        Burl::Attachments.new(home.db).add_chunked(note_of(home, "Alpha").id, "x.bin", "home's own".to_slice)
+        text_of(home, "Alpha", "x.bin").should eq("only on the copy")
+        replace(home, "Alpha", "x.bin", "home's own")
         Burl::Notes.new(home.db).set_body(note_of(home, "Beta").id, "home edit 0")
         pull_copy(home, copy_path)
         with_copy(copy_path) do |copy|
@@ -1268,10 +1288,13 @@ describe "ADR-0055: a drain carries attachments" do
     # longer hold the same chunked bytes under two names (note_files'
     # UNIQUE (note_id, file_id, role) refuses it, measured), so K12e's
     # copy-side variant cannot be built, and in the home-side variant the
-    # drain carries home's name to the copy's file, as NH-1 rules. What
-    # K12's AC asks still holds and is asserted: the skipped `x.bin` never
-    # comes home, home's own later `x.bin` never replaces the copy's file,
-    # the copy keeps those bytes, and the record names `x.bin`.
+    # drain carries home's name to the copy's file, as NH-1 rules.
+    # K12's AC still holds and is asserted: the skipped `x.bin` never comes
+    # home while home holds its bytes as `y.bin` (one name per digest, so
+    # nothing arrives), home's own later `x.bin` never replaces the copy's
+    # file, the copy keeps those bytes, and the record names `x.bin`. Since
+    # 2026-12-09 home's own `x.bin` arrives at the copy beside them: the
+    # copy's bytes are under `y.bin` there, so the name is free.
     it "keeps a skipped chunked x.bin out of home, and its bytes on the copy, when home holds the same bytes as y.bin (K12e)" do
       snapshot_fork(false) do |home, copy_path|
         with_copy(copy_path) do |copy|
@@ -1282,6 +1305,12 @@ describe "ADR-0055: a drain carries attachments" do
         old_drain_of(home, copy_path, "x.bin")
         attachment?(home, "Alpha", "x.bin").should be_nil
         edit_beta(copy_path, "copy edit 0")
+        # Home already holds those bytes, so nothing arrives and the
+        # preview counts no attachment (Paul, "Only what it changes").
+        with_scratch_path do |snap|
+          with_copy(copy_path) { |copy| copy.publish_snapshot_to(snap) }
+          home.import_report(snap).attachment_count.should eq(0)
+        end
         pull_home(home, copy_path)
         attachment?(home, "Alpha", "x.bin").should be_nil
         Burl::Attachments.new(home.db).add_chunked(note_of(home, "Alpha").id, "x.bin", "home's own".to_slice)
@@ -1292,8 +1321,9 @@ describe "ADR-0055: a drain carries attachments" do
           alpha = note_of(copy, "Alpha").id
           names = copy.db.query_all("SELECT f.name_hint FROM note_files nf JOIN files f ON f.id = nf.file_id " \
                                     "WHERE nf.note_id = ?", alpha, as: String?)
-          names.should_not contain("x.bin") # home's own x.bin stayed out
-          text_of(copy, "Alpha", names.compact.first).should eq("the same bytes")
+          names.compact.sort.should eq(["x.bin", "y.bin"])
+          text_of(copy, "Alpha", "y.bin").should eq("the same bytes")
+          text_of(copy, "Alpha", "x.bin").should eq("home's own")
           copy.db.query_one("SELECT skipped_attachments FROM imports ORDER BY rowid DESC LIMIT 1", as: String)
             .should contain(%("x.bin"))
         end
@@ -1305,13 +1335,15 @@ describe "ADR-0055: a drain carries attachments" do
     # attaches y.bin to Alpha both times: a drain reaches a note's
     # attachments only when theirs moved, and home's x.bin does not in the
     # second.
+    # The copy's x.bin arrives on home's first new drain (2026-12-09),
+    # and home then replaces it with its own.
     {"home" => true, "the copy" => false}.each do |who, home_changes|
       it "asks again when #{who} changes its file after an answer" do
         snapshot_fork(false) do |home, copy_path|
           old_drain_of_x(home, copy_path)
           edit_beta(copy_path, "copy edit 0")
           pull_home(home, copy_path)
-          attach(home, "Alpha", "x.bin", "home's own")
+          replace(home, "Alpha", "x.bin", "home's own")
           Burl::Notes.new(home.db).set_body(note_of(home, "Beta").id, "home edit 0")
           pull_copy(home, copy_path)
           with_copy(copy_path) do |copy|

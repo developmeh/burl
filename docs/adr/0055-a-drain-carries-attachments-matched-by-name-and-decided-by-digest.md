@@ -11,6 +11,12 @@ Paul ruled the five behaviours this record maps to mechanisms on
 2026-11-03, and answered the six questions the first draft left open on
 2026-11-04. His answers are folded in where they apply.
 
+**Amended — 2026-12-09**, by Paul: a skipped attachment now arrives at
+the side that lacks it. See
+[Amendment, 2026-12-09](#amendment-2026-12-09-a-skipped-attachment-arrives).
+The sections above still describe "Keep it out" as it was ruled. The
+amendment says what replaced it.
+
 This record is for whoever builds attachment drains. It covers what a
 drain does with the attachments of two copies of one notebook: how it
 recognizes one attachment on both sides, which changes it applies, which
@@ -433,6 +439,48 @@ they can be checked:
   read to match notes too, so the copy's change comes back.
 - Answer 3 is read to cover both directions, so a blind base neither
   brings nor deletes an attachment it lists.
+
+## Amendment, 2026-12-09: a skipped attachment arrives
+
+Paul's Mac pulled his notebook from the laptop. Every pull, even one
+that changed a single line, fetched about 464 files one request at a
+time, around five minutes, and none of them stayed. The Mac's latest
+drain record named 547 skipped attachments, on 39 live and 39 archived
+notes, and the Mac held none of them. Home held all 547.
+
+"Keep it out" was doing what it was ruled to do. A desktop pull rebuilds
+home's whole tree before the merge, so it needed the bytes of every one
+of those files. The merge then kept each of them out of the Mac, and the
+next pull asked for them again. The Mac's notes were also missing their
+files: restoring an archived note there showed none.
+
+Paul, asked on 2026-12-09 to keep the ruling or let these files arrive:
+*"yes, they arrive on the next pull; deletion stays blocked and
+different bytes still wait for me"*. Asked the same day whether that
+holds for a send as well as a pull: *"Both ways: a kept-out file arrives
+wherever the other side holds it, on a pull or a send"*.
+
+What changes:
+
+- A skipped attachment held by theirs and missing from mine arrives,
+  whatever the base lists, in every drain: a pull's merge, home's drain
+  of a send, and a drain between two copies. That includes a note the
+  drain would otherwise not visit. A notebook kept out of these files
+  before this change holds a base that already lists them, and home has
+  not changed those notes since, so only a separate pass over the record
+  reaches them (`bring_skipped`). The Mac's next pull brings all 547, and the
+  pulls after it fetch nothing.
+- A large file whose bytes mine already holds under another name does
+  not arrive again: one digest has one name (ADR-0056), and the note
+  already has those bytes.
+- Unchanged: a skipped attachment is never deleted by its absence on
+  the other side, and different bytes under one skipped name on both
+  sides still queue. The record keeps every member for good, as before.
+- Resolved the other way: "One case the narrowing cannot reach" above
+  was kept where the other side had it. It now arrives. A file the side
+  that drained blind deleted itself, after that drain and before any
+  new one, comes back on the next drain. It can be deleted again, and
+  nothing is lost.
 
 ## References
 

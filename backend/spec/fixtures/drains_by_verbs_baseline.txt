@@ -10,6 +10,10 @@
 # Re-recorded for MR-TRUST (plan 280, note 1067, on 9ab7a960d), twice, identical: a drain records its copy
 # as a sender, so home.senders gains a row, which moves the ids' labels. With senders left out, every
 # example held to the record before it (backend-spec on the desk, 07d8a368f).
+# Re-recorded skips alone for SYNCREFETCH (plan 280, 2026-12-09, on 202d68061), twice, identical: the
+# skipped x.bin now arrives at home (ADR-0055 amendment), so home.sqlar gains a row and Alpha's note
+# object is the copy's, one object and two edges fewer, which moves the ids' labels. Every other key
+# is byte-identical to the record before it.
 conflicted	answer.audit	1 906ffb4b307df467
 conflicted	answer.author0	1 2ab063ae73d551e0
 conflicted	answer.guidance_repair	1 9327855b35ee7dab
@@ -142,29 +146,30 @@ discovered-revert1	home.notes_fts_docsize	2 e9cccaa78361cdb7
 discovered-revert1	home.notes_fts_idx	14 3c8a037e32281da8
 discovered-revert1	home.object_edges	27 8fb96125fb358506
 discovered-revert1	home.objects	23 41533ec9741f346f
-skips	answer.audit	1 7932de03bf2f411c
-skips	answer.author0	1 6cab395e1169bce4
-skips	answer.author1	1 c093763912c0fe9a
+skips	answer.audit	1 c8bb335fccad3abf
+skips	answer.author0	1 075e942bb91bc563
+skips	answer.author1	1 1900fbb8f947b7e8
 skips	answer.guidance_repair	1 9327855b35ee7dab
 skips	answer.pending	1 cdccf6735208cd6e
-skips	answer.skips0	1 266a523cef2d5b88
+skips	answer.skips0	1 6db06a5f2e5189ce
 skips	answer.skips1	1 77a6e4e5faf2d312
 skips	answer.unsettled0	1 429928f25042d04d
 skips	answer.unsettled1	1 fb77e37bf0bd907d
-skips	home.blocks	4 37414b9eb70f1bf4
-skips	home.edge_copies	1 b31de6874ac9e7b7
-skips	home.imports	2 cde227a1910b4b5f
-skips	home.merkle_roots	7 7c6fd6526dd72b1e
-skips	home.note_hashes	2 f141be5d2214cab8
-skips	home.note_log	2 6e9d79e10d56650a
+skips	home.blocks	4 d33c60a5b0858d55
+skips	home.edge_copies	1 18cd48607c071935
+skips	home.imports	2 3cbcc66466b87cb2
+skips	home.merkle_roots	7 03465633fdd1bc70
+skips	home.note_hashes	2 a487b9baf9218f7f
+skips	home.note_log	2 0ede19bc1891e1b9
 skips	home.notebook_identity	1 e952df9aca5f865d
-skips	home.notes	2 bb17ef0121803c35
+skips	home.notes	2 a78ab707c46d50dc
 skips	home.notes_fts	2 f33b12ec0b4d40ff
 skips	home.notes_fts_config	1 3d2d7e71c1568337
 skips	home.notes_fts_data	7 f3f1c68eb5cc083c
 skips	home.notes_fts_docsize	2 8087ba75bc70a21d
 skips	home.notes_fts_idx	5 883f374585818aa6
-skips	home.object_edges	15 ad25c3c5351d5c54
-skips	home.objects	15 7cbba7cb1ffc779c
-skips	home.published_copies	1 8ffbe045a26cb37c
-skips	home.senders	1 8001da0b49dc0870
+skips	home.object_edges	13 2c9c022793ce73fd
+skips	home.objects	14 e0622a81e5a08631
+skips	home.published_copies	1 7bbcddcd1f0dbef9
+skips	home.senders	1 35f1f7cbffa1b113
+skips	home.sqlar	1 274854c1d890b8c7

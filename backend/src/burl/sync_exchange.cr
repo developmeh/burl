@@ -217,7 +217,7 @@ module Burl
         Copies.record!(conn, live.copy_id, live.root, is_copy: true)
       end
       retained = Checkout.revert!(db, pin, DeviceId.current) do |conn|
-        match_attachments!(conn, live, bytes)
+        match_attachments!(conn, live, ->(hash : String) { bytes[hash] })
         copy_rows!(conn, live)
         # Only here, the phone's diff pull: `SyncTree.rebuild!` shares
         # `#copy_rows!` and must keep its snapshot's queue.
@@ -335,8 +335,9 @@ module Burl
 
     # Each note's attachments made to match `live`'s list: rows it does not
     # list are deleted, and the ones it lists that are missing are added
-    # from `bytes`, by filename, mime and content hash.
-    private def self.match_attachments!(conn : DB::Connection, live : Live, bytes : Hash(String, Bytes)) : Nil
+    # by filename, mime and content hash, with the bytes `bytes` gives for
+    # the hash. It is asked only for a row added here, one at a time.
+    private def self.match_attachments!(conn : DB::Connection, live : Live, bytes : String -> Bytes) : Nil
       attachments = Attachments.new(conn)
       live.notes.each do |row|
         id = Notes.id_by_stable_id(conn, row.stable_id)
@@ -358,7 +359,7 @@ module Burl
         row.attachments.each do |a|
           key = {a.filename, a.mime, a.content_hash}
           next if kept.includes?(key)
-          attachments.insert_unhashed(conn, id, a.filename, bytes[a.content_hash], a.mime)
+          attachments.insert_unhashed(conn, id, a.filename, bytes.call(a.content_hash), a.mime)
           kept << key
         end
       end
