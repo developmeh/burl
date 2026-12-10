@@ -9,4 +9,4 @@ running m7a.4xlarge 13.58.80.159 up 2h05m
 
 [1mdesktop[0m
 [90masleep (last stat 4m ago)[0m
-[90mnext check[0m desktop after a wake [90m(build box if it does not answer in 30 s)[0m
+[90mnext check[0m desktop after a wake [90m(build box if it does not answer in 2 min)[0m

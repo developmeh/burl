@@ -167,7 +167,7 @@ func TestASlowWakeSaysItWasASlowWake(t *testing.T) {
 		t.Fatal("a desktop with no build path was taken")
 	}
 	out := ww.out.String()
-	for _, want := range []string{"the desktop was suspended and did not answer a build path within 30 s after a wake", "using the AWS box"} {
+	for _, want := range []string{"the desktop was suspended and did not answer a build path within 120 s after a wake", "using the AWS box"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in %q", want, out)
 		}
@@ -189,7 +189,7 @@ func TestAWakeWithNoAnswerAtAllSaysItWasASlowWake(t *testing.T) {
 	if ww.w.willTake(ww.desk(), nil) {
 		t.Fatal("a silent desktop was taken")
 	}
-	if !strings.Contains(ww.out.String(), "was suspended and did not answer a build path within 30 s after a wake") || ww.wols != 1 {
+	if !strings.Contains(ww.out.String(), "was suspended and did not answer a build path within 120 s after a wake") || ww.wols != 1 {
 		t.Fatalf("wols %d, out %q", ww.wols, ww.out)
 	}
 }
@@ -268,7 +268,7 @@ func TestASpillDesktopThatNeverComesUpIsRefusedNotSpilled(t *testing.T) {
 		t.Fatalf("rc %d, ran %d: %q", rc, ww.ran, ww.out)
 	}
 	out := ww.out.String()
-	for _, want := range []string{"was suspended and did not answer a build path within 30 s after a wake", "Refused, not sent elsewhere"} {
+	for _, want := range []string{"was suspended and did not answer a build path within 120 s after a wake", "Refused, not sent elsewhere"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in %q", want, out)
 		}
@@ -279,7 +279,7 @@ func TestASpillDesktopThatNeverComesUpIsRefusedNotSpilled(t *testing.T) {
 	if _, err := os.Stat(ww.missFile()); err != nil {
 		t.Fatalf("no miss remembered: %v", err)
 	}
-	if ww.clock.since(p.start) > 30*time.Second+2*time.Duration(ww.desk().AskTimeout)*time.Second+5*time.Second {
+	if ww.clock.since(p.start) > 120*time.Second+2*time.Duration(ww.desk().AskTimeout)*time.Second+5*time.Second {
 		t.Fatalf("took %v", ww.clock.since(p.start))
 	}
 }

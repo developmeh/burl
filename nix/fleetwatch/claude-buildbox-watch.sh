@@ -320,7 +320,7 @@ poll_desk() {
     case $DESK_STATE in
         free)   DESK_NEXT="$(grn desktop)" ;;
         busy)   DESK_NEXT="build box $(dim '(Paul is logged in at the desktop)')" ;;
-        asleep) DESK_NEXT="desktop after a wake $(dim '(build box if it does not answer in 30 s)')" ;;
+        asleep) DESK_NEXT="desktop after a wake $(dim '(build box if it does not answer in 2 min)')" ;;
         *)      DESK_NEXT="build box" ;;
     esac
 }

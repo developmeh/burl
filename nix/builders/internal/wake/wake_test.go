@@ -147,8 +147,8 @@ func TestWOLNoAnswerIsRememberedThenCached(t *testing.T) {
 	if rc := wk.Wake(); rc != 2 || w.sent != 1 {
 		t.Fatalf("rc %d sent %d", rc, w.sent)
 	}
-	if waited := w.now.Sub(start); waited < 30*time.Second || waited > 32*time.Second {
-		t.Fatalf("waited %v, want wake_timeout (30 s)", waited)
+	if waited := w.now.Sub(start); waited < 120*time.Second || waited > 122*time.Second {
+		t.Fatalf("waited %v, want wake_timeout (120 s)", waited)
 	}
 	miss := filepath.Join(c.SlotDir, "desk-noanswer")
 	st, err := os.Stat(miss)
