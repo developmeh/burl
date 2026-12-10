@@ -61,7 +61,7 @@ stat_file = "/home/paulscoder/.cache/claude-buildbox-watch/stream/stat.json"
 
 # Paul's desktop. Tried first, used only while nobody is logged in at it
 # (Paul, 2026-11-16: "I game on this too so when I am logged in don't use
-# it"). If it does not answer, one Wake-on-LAN packet, then up to 30 s.
+# it"). If it does not answer, one Wake-on-LAN packet, then up to 120 s.
 [[builder]]
 name = "desktop"
 label = "the desktop"
@@ -88,7 +88,7 @@ hold = ["ssh", "-i", "/home/paulscoder/.ssh/deskbox_builder_ed25519", "-o", "Ide
 ask_timeout = 10
 path = ["nix", "store", "ping", "--store", "ssh-ng://deskbox"]
 wake = "wol"
-wake_timeout = 30
+wake_timeout = 120
 wol_mac = "6c02e041fb95"
 wol_address = "192.168.1.255:9"
 sleep = "suspend"

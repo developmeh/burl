@@ -29,7 +29,7 @@ func TestExampleHoldsTodaysThreeBuilders(t *testing.T) {
 		t.Fatalf("builders in order = %q, want %q", got, want)
 	}
 	d := c.Remotes()[0]
-	if d.Gate != "login" || d.Wake != "wol" || d.WakeTimeout != 30 || d.NoAnswerTTL != 600 || d.HoldSeconds != 60 || d.WatchPoll != 15 || d.NoAnswerFile != "desk-noanswer" || d.WaitTimeout != 7200 {
+	if d.Gate != "login" || d.Wake != "wol" || d.WakeTimeout != 120 || d.NoAnswerTTL != 600 || d.HoldSeconds != 60 || d.WatchPoll != 15 || d.NoAnswerFile != "desk-noanswer" || d.WaitTimeout != 7200 {
 		t.Fatalf("desktop = %+v", d)
 	}
 	if a := c.Remotes()[1]; a.Slots != 3 || a.Pool != "boxcheck" || a.WaitTimeout != 7200 || a.Wake != "aws" || a.Sleep != "aws-stop" {

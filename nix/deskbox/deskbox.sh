@@ -29,10 +29,13 @@
 #         `just check` asks here instead of printing flags that never
 #         arrive. Read-only: logged in or not, it writes nothing and
 #         never renews the lease.
-#   idle  Run by root's burl-deskbox-idle.timer once a minute. It suspends
-#         the desktop after IDLE_MINUTES idle ticks in a row. A tick is
-#         idle when no nix build is running and nobody is logged in. While
-#         someone is logged in, it never suspends: the desktop's own power
+#   idle  Run by root's burl-deskbox-idle.timer once a minute. It puts the
+#         desktop to sleep, by SLEEP_METHOD, after IDLE_MINUTES idle ticks
+#         in a row: suspend by default, power off where the unit's
+#         poweroff.conf says so (the desktop offers only s2idle, which
+#         leaves the fans and lights on). A tick is idle when no nix
+#         build is running and nobody is logged in. While someone is
+#         logged in, it never sleeps the desktop: the desktop's own power
 #         settings are left to do that (Paul: "If I am logged in just leave
 #         it running and it will suspend itself"). A live wrapper lease
 #         makes a tick busy too.

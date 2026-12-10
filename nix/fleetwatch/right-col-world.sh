@@ -24,7 +24,7 @@ world() {
       DESK_NEXT="build box $(dim '(Paul is logged in at the desktop)')" ;;
     asleep)
       DESK_STATE=asleep; DESK_LINE="$(dim "asleep (last stat 4m ago)")"
-      DESK_NEXT="desktop after a wake $(dim '(build box if it does not answer in 30 s)')" ;;
+      DESK_NEXT="desktop after a wake $(dim '(build box if it does not answer in 2 min)')" ;;
     unset)
       DESK_STATE=none; DESK_LINE="$(dim "not set up yet")"; DESK_NEXT="build box" ;;
   esac

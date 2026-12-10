@@ -216,7 +216,7 @@ func (c *Config) defaults() {
 				b.AskTimeout = 10
 			}
 			if b.WakeTimeout == 0 {
-				b.WakeTimeout = 30
+				b.WakeTimeout = 120
 			}
 			if b.NoAnswerTTL == 0 {
 				b.NoAnswerTTL = 600

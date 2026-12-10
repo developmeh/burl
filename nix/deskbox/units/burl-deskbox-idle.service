@@ -1,8 +1,15 @@
-# The desktop builder's idle suspend (plan 281, DESKBOX AC 4a): one tick
+# The desktop builder's idle shutdown (plan 281, DESKBOX AC 4a): one tick
 # of deskbox.sh idle. A system unit, run as root, because only root may
-# suspend with nobody logged in. Installed by Paul (note 1347).
+# power the machine down with nobody logged in. Installed by Paul (note
+# 1347).
+#
+# What the tick does is SLEEP_METHOD, which defaults to suspend.
+# burl-deskbox-idle.service.d/poweroff.conf sets it to poweroff: this
+# machine offers only s2idle, which leaves the fans and lights on, and
+# a powered-off desktop answered Wake-on-LAN with a cold boot in 39 s
+# (measured 2026-12-10).
 [Unit]
-Description=Suspend the desktop builder after 30 idle minutes with nobody logged in
+Description=Power off the desktop builder after 30 idle minutes with nobody logged in
 
 [Service]
 Type=oneshot
