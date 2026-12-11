@@ -160,8 +160,29 @@ module Burl
       # every quiet pass at 60 fps take update + 16.7 ms, and typing's
       # frames.type rose from about 17 ms to 28 ms (perf gate, desk,
       # 2026-12-11).
-      def quiet_nap(started : Time::Instant, now : Time::Instant = Time.instant) : Time::Span
-        left = frame_time - (now - started)
+      #
+      # `due_in`, when an animation runs, is the seconds from the pass's
+      # start to the frame it wants next (`AnimationGate#due_in`), and the
+      # nap ends there if that is sooner (plan 1509 IDLEPACE). Without it,
+      # an animation lost every other frame: the drawn pass after a quiet
+      # one returns from `EndDrawing` at once (raylib's own clock counts
+      # from the swap two passes back), the next pass arrives early and
+      # not yet due, and its nap ran a whole frame past the due time. The
+      # drift edge shader drew about 10 frames a second at an Animation
+      # fps of 15 (laptop, 2026-12-11).
+      def quiet_nap(started : Time::Instant, now : Time::Instant = Time.instant,
+                    due_in : Float64? = nil) : Time::Span
+        Pacer.quiet_nap(frame_time, now - started, due_in)
+      end
+
+      # `#quiet_nap` without the clock, for the specs: `spent` is how long
+      # the pass has run so far.
+      def self.quiet_nap(frame : Time::Span, spent : Time::Span, due_in : Float64?) : Time::Span
+        left = frame - spent
+        if due_in
+          until_due = due_in.seconds - spent
+          left = until_due if until_due < left
+        end
         left > Time::Span.zero ? left : Time::Span.zero
       end
 

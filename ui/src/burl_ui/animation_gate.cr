@@ -155,6 +155,16 @@ module Burl
         elapsed - last >= PERIOD_SLACK / @fps
       end
 
+      # Seconds from `elapsed` until the frame an animation wants next, a
+      # whole period after the last redraw; 0 when it is already due, nil
+      # when nothing animates. A quiet pass naps no further than this
+      # (`Pacer#quiet_nap`, plan 1509 IDLEPACE).
+      def due_in(elapsed : Float64, focused : Bool) : Float64?
+        return nil unless animating?(elapsed, focused)
+        last = @last_redraw_at || return 0.0
+        {last + 1.0 / @fps - elapsed, 0.0}.max
+      end
+
       # `Composite` redrew a frame it would otherwise have reused.
       def forced! : Nil
         @forced_repaints += 1
