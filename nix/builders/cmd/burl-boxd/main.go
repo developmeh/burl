@@ -99,7 +99,7 @@ func main() {
 		d := &boxd.Idle{
 			Loginctl:    lc,
 			State:       env("IDLE_STATE", "/var/lib/burl-deskbox/idle-ticks"),
-			Limit:       int(envInt("IDLE_MINUTES", 30)),
+			Limit:       envNativeInt("IDLE_MINUTES", 30),
 			Builds:      env("BUILDS_DIR", "/nix/var/nix/builds"),
 			InhibitList: env("INHIBIT_LIST", "/usr/bin/systemd-inhibit --list --no-legend --no-pager"),
 			LeaseFile:   g.LeaseFile,
@@ -112,8 +112,13 @@ func main() {
 		}
 		os.Exit(d.Run())
 	case "idle-poweroff":
+		sshPort, err := envPort("SSH_PORT", 22)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
 		b := &boxd.BoxIdle{
-			Limit:         int(envInt("BUILDBOX_IDLE_MINUTES", 30)),
+			Limit:         envNativeInt("BUILDBOX_IDLE_MINUTES", 30),
 			State:         env("IDLE_STATE", "/run/buildbox-idle/last-busy"),
 			Builds:        env("BUILDS_DIR", "/nix/var/nix/builds"),
 			Uptime:        env("UPTIME", "/proc/uptime"),
@@ -122,7 +127,7 @@ func main() {
 			BusySSH:       os.Getenv("BUSY_SSH"),
 			BusyDirsFinal: os.Getenv("BUSY_DIRS_FINAL"),
 			BusySSHFinal:  os.Getenv("BUSY_SSH_FINAL"),
-			SSHPort:       int(envInt("SSH_PORT", 22)),
+			SSHPort:       sshPort,
 			Poweroff:      env("POWEROFF", "/run/current-system/sw/bin/systemctl poweroff"),
 			SSHDStop:      env("SSHD_STOP", "/run/current-system/sw/bin/systemctl stop sshd.service"),
 			SSHDStart:     env("SSHD_START", "/run/current-system/sw/bin/systemctl start sshd.service"),
