@@ -1462,13 +1462,13 @@ format-check:
 # devShells.codeql-cr; its output should match codeql-cr/demo/EXPECTED.txt.
 [doc("codeql-cr's demo with the CodeQL CLI: build the pack and the toy app, make databases, run the queries; compare with codeql-cr/demo/EXPECTED.txt")]
 codeql-demo:
-    bash "{{ justfile_directory() }}/codeql-cr/demo/run.sh"
+    @bash "{{ justfile_directory() }}/codeql-cr/demo/run.sh"
 
 # Not a check, because no check can read these closures on this setup:
 # codeql-cr/no-codeql-check.sh and codeql-cr/flake-module.nix say why.
 [doc("no codeql-cr check or package needs the unfree CodeQL CLI to build (nix-store -qR on each .drv; builds nothing); devShells.codeql-cr is the control that does")]
 codeql-cr-no-codeql:
-    bash "{{ justfile_directory() }}/codeql-cr/no-codeql-check.sh" "{{ justfile_directory() }}"
+    @bash "{{ justfile_directory() }}/codeql-cr/no-codeql-check.sh" "{{ justfile_directory() }}"
 # ---------------------------------------------------------------------
 
 # `--out-link result-ui`, not the default `result`, because

@@ -27,14 +27,16 @@ if [ -n "$unknown" ]; then
   exit 2
 fi
 
-# Run inside devShells.codeql-cr, which has burl's crystal and codeql.
+# Use devShells.codeql-cr's PATH, which has burl's crystal and codeql,
+# whatever crystal is on the caller's. It is read quietly: nix prints
+# "building ..." only the first time, and warnings about burl's flake
+# settings every time, and either would make the output differ.
 nixq=(--option warn-dirty false)
-if ! command -v codeql >/dev/null || ! command -v crystal >/dev/null; then
-  # Build the shell first and quietly: nix's "building ..." lines appear
-  # only when it is not built yet, and would make the output differ.
-  nix develop "${nixq[@]}" "$repo#codeql-cr" -c true >/dev/null 2>&1
-  exec nix develop "${nixq[@]}" "$repo#codeql-cr" -c "$0" "$@"
-fi
+shell_path=$(nix develop "${nixq[@]}" "$repo#codeql-cr" -c sh -c 'printf %s "$PATH"' 2>/dev/null) || {
+  echo "run.sh: could not enter devShells.codeql-cr; run: nix develop .#codeql-cr" >&2
+  exit 2
+}
+export PATH=$shell_path
 
 if [ -n "${DEMO_WORK:-}" ]; then
   work=$DEMO_WORK

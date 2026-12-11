@@ -1,31 +1,28 @@
 # codeql-cr demo: three syntax-only security queries on a toy Crystal app
 
-This directory runs the codeql-cr extractor (`../extractor/extractor.cr`)
-over a small Crystal program with security bugs planted in it on purpose,
-then runs three queries and checks what they find. Some queries are wrong
-on purpose, and the demo shows where and why.
+This directory runs the codeql-cr extractor (`../src/`) over a small
+Crystal program with security bugs planted in it on purpose, then runs
+three queries and checks what they find. Some queries are wrong on
+purpose, and the demo shows where and why.
 
 The app is a toy written for this demo. Its bugs are not findings in any
 real project.
 
 ## Run it
 
-From the `codeql-cr/` directory:
+From the top of the burl checkout:
 
-    ./demo/run.sh
+    just codeql-demo
 
-It enters the subflake's dev shell if `codeql` and `crystal` are not
-already on `PATH`, works in a temp directory, and deletes it at the end.
+It takes `codeql` and `crystal` from `devShells.codeql-cr`, whatever is on
+your `PATH`, works in a temp directory, and deletes it at the end. To keep
+the databases and the full CLI output, set `DEMO_WORK`:
 
-The subflake is read from burl's git tree, because it takes its Crystal
-from burl's `nix/` directory (see `../flake.nix`). Nix only sees files
-git knows about, so `run.sh` refuses to start (exit 2) while any file
-under `codeql-cr/` is unknown to git. `git add -N codeql-cr` is enough;
-it stages no content.
+    DEMO_WORK=/tmp/codeql-cr-demo codeql-cr/demo/run.sh
 
-To keep the databases and the full CLI output, set `DEMO_WORK`:
-
-    DEMO_WORK=/tmp/codeql-cr-demo ./demo/run.sh
+burl's flake reads git's tracked set, so a file git does not know would be
+left out of the pack without a word. `run.sh` refuses to start (exit 2)
+while any file under `codeql-cr/` is untracked; `git add` it first.
 
 It takes about a minute, most of it compiling the app and the queries.
 Its output should match `EXPECTED.txt` line for line, and it exits 1 if
@@ -35,7 +32,8 @@ any planted case comes out other than planted.
 
 The section numbers match the `==` headings in `EXPECTED.txt`.
 
-1. Builds the extractor pack with `nix build`. The extractor is 285 lines
+1. Builds the extractor pack with `nix build .#codeql-cr-pack`. The
+   extractor is 288 lines (`../src/codeql_cr.cr` and `../src/main.cr`)
    and the dbscheme 108.
 2. Builds the app with `crystal build` and runs it, including inputs that
    exploit the planted bugs. `ping "a.test; echo INJECTED"` prints
@@ -60,6 +58,7 @@ The section numbers match the `==` headings in `EXPECTED.txt`.
 | `run.sh` | The whole demo, steps 1 to 6 above. |
 | `EXPECTED.txt` | The real output of `run.sh`. |
 | `app/shard.yml` | The app's shard. No dependencies. |
+| `app-check.sh` | The behaviors of section 2, asserted without CodeQL: `checks.codeql-cr-demo-app` runs it on every `nix flake check`. |
 | `app/src/pingnote.cr` | `main`: reads `DIR COMMAND [ARG]` and calls the code below. Requires the four files under `pingnote/`. |
 | `app/src/pingnote/shell.cr` | Four ways to run `echo pong HOST`: interpolated into a shell command (unsafe), an argument array (safe), interpolated with `Process.quote` (safe), and built into a variable first (unsafe). |
 | `app/src/pingnote/store.cr` | A generic `Store(T)`, a stub `DB` module that prints the SQL it is given, and three queries: interpolated (unsafe), bound parameter (safe), interpolated `Int32` (safe). |
@@ -118,15 +117,28 @@ Two more things section 4 and section 6 show:
   error is reported at line 10, the `end` after the missing `)` on
   line 9.
 
+## Checked without CodeQL
+
+The CodeQL CLI is unfree and may not be redistributed, so nothing here
+that needs it is a flake check. What can be checked without it is:
+
+- `checks.codeql-cr-demo-app` builds the app and runs `app-check.sh`:
+  every bug in the table above can be exploited, and every safe variant
+  takes the same input as data.
+- `checks.codeql-cr-spec` compares the extractor's TRAP for every file
+  under `app/src` and `broken/` with its copy in `../spec/golden/`, so a
+  change to what the queries read shows up there first.
+
+What only `just codeql-demo` shows is the queries' results.
+
 ## Versions
 
-The extractor and the app build with Crystal 1.21.0 (step 2 of
-`EXPECTED.txt` prints the version), the same compiler burl builds with.
-`../flake.nix` takes it from burl's `nix/crystal-pr`, and the version is
-one value there, `crystalVersion`. The CodeQL CLI is 2.25.6, from
+The extractor and the app build with burl's own Crystal, 1.21.0 (step 2
+of `EXPECTED.txt` prints the version), because `../flake-module.nix`
+uses `pkgs.crystal` from burl's flake. The CodeQL CLI is 2.25.6, from
 nixpkgs.
 
-An earlier run of this demo used Crystal 1.19.1. Every result table and
-every planted-case row came out the same. The only difference in the
-extracted data was one end column: 1.19.1 gives no end location for the
-backtick string at `shell.cr:20`, and 1.21.0 does.
+Under Crystal 1.19.1 every result table and every planted-case row is the
+same (measured 2026-12-10). The extracted data differs in one end column:
+1.19.1 gives no end location for the backtick string at `shell.cr:20`,
+and 1.21.0 does.
