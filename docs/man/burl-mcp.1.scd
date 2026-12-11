@@ -48,9 +48,20 @@ An MCP client does not expand *~*; write the full path in its
 configuration.
 
 If _PATH_ was written by a newer burl than this server, the server
-opens it read-only and refuses every write, and says so on stderr. When
-the path it was launched through has since become a newer build, it
-starts that build in its own place instead.
+opens it read-only and refuses every write, and says so on stderr.
+
+Before each request, the server checks whether the command it was
+launched through now runs a newer release of *burl-mcp*. If it does, the
+newer build takes the server's place in the same process and answers
+that request. The client keeps its connection, a question asked before
+the change is still announced when it is answered, and the first answer
+from the new build says which version took over. The server does the
+same when another program upgrades _PATH_ past this build and a newer
+*burl-mcp* is on *PATH*. Otherwise the refused write names what it
+looked at. The server never hands over to an older build or a
+development build. A server from before this feature cannot hand over,
+so the first upgrade onto a build that has it still needs the MCP server
+restarted.
 
 # THE OWNER MAY HAVE IT OPEN TOO
 

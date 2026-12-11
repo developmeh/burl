@@ -114,6 +114,7 @@ The storage engine, the `burl-backend` command and the MCP server,
 | `burl-backend-spec` | The backend's spec suite. | A spec failed. If the log says the spec binary "is being run from" another directory, nix's build sandbox is off on this machine. |
 | `burl-discovery-netns` | Two real `burl-backend serve` processes in private network namespaces find each other, withdraw on exit and report a firewalled port. Linux only. | An arm failed, the number of passing arms is not the count pinned in `backend/flake-module.nix`, or the machine has no unprivileged user namespaces: `REFUSING rather than skipping`. |
 | `burl-mcp-openbusy` | `burl-mcp`, started while another process holds the notebook's write lock, waits and answers, or exits 1 with a named reason. Linux only. | The server crashes with a backtrace on a busy notebook: `FAIL <arm>: <reason>`. |
+| `burl-mcp-selfupgrade` | A running `burl-mcp` hands its session to a newer installed build: two builds that differ only in their version, swapped by a profile-style symlink on a fixture notebook. The session keeps its pid and every request is answered once. Linux only. | A swap loses or doubles a request, goes down to an older build, or a failed exec stops the server: `FAIL <arm>: <reason>`. |
 
 ## mod
 

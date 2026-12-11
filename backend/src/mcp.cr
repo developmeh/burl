@@ -219,8 +219,35 @@ begin
   request_lock = Mutex.new
   compactor = Burl::MCP::IdleCompactor.new(database, request_lock)
   compactor.start
-  Burl::MCP::Server.new(Burl::MCP::Protocol.new(tools, server_version: Burl::VERSION),
-    lock: request_lock, compactor: compactor).run
+  protocol = Burl::MCP::Protocol.new(tools, server_version: Burl::VERSION)
+
+  # MCPSELFUPGRADE (plan 284): a newer build takes the session over by
+  # exec, started with these arguments. The notebook and attach roots are
+  # absolute, because the client may have deleted the folder this process
+  # was started in (BUG MCPDEADCWD).
+  exec_args = [File.expand_path(path)]
+  as_name.try { |name| exec_args.concat(["--as", name]) }
+  attach_roots.each { |root| exec_args.concat(["--attach-root", File.expand_path(root)]) }
+  swap = Burl::MCP::Swap.new(Burl::VERSION, exec_args, protocol, tools, database, compactor,
+    flush: -> { exporter.try(&.flush); nil })
+
+  # A session an older build handed over. Taken after the startup relaunch
+  # above, so the variable naming it survives that exec too.
+  pending = Bytes.empty
+  list_changed = false
+  if carry = Burl::MCP::Carry.take
+    tools.announcer.restore(carry.asks)
+    compactor.owe! if carry.compaction_owed
+    protocol.restore(carry.protocol_version, carry.client_name, carry.tools_digest,
+      "burl-mcp #{Burl::VERSION} took over this session from #{carry.from_version}.")
+    pending = carry.pending_bytes
+    list_changed = !carry.tools_digest.nil? && carry.tools_digest != protocol.tools_digest
+    STDERR.puts "burl-mcp: took over this session from #{carry.from_version} (#{carry.trigger}): " \
+                "#{carry.asks.size} question(s) carried, #{pending.size} byte(s) of input pending" \
+                "#{list_changed ? ", tool list changed" : ""}"
+  end
+  Burl::MCP::Server.new(protocol, lock: request_lock, compactor: compactor, swap: swap,
+    pending: pending, list_changed: list_changed).run
   # No compaction at EOF, deliberately. A client that closes the pipe
   # escalates to SIGTERM and then SIGKILL if the process does not leave
   # promptly, and a kill inside `#compact!`'s tail rewrite leaves the file

@@ -2,6 +2,7 @@ require "json"
 require "socket"
 require "burl-md"
 require "./session_socket"
+require "./carry"
 
 module Burl
   module MCP
@@ -111,6 +112,7 @@ module Burl
         @seen_version = nil.as(Int64?)
         @last_read = nil.as(Time::Instant?)
         @wrote = false
+        @sending = Mutex.new
       end
 
       # The session socket as it stands now. `burl_question_ask` calls this
@@ -146,6 +148,36 @@ module Burl
       # the next tick look anyway.
       def wrote : Nil
         @wrote = true
+      end
+
+      # The outstanding asks, for a swap to carry to the build it execs
+      # (MCPSELFUPGRADE). A `{multi}`'s answers travel and its settle timer
+      # does not: an instant means nothing in another process, so the
+      # successor's timer starts again, and an answer settling at the swap
+      # is announced up to `settle` later.
+      def carried : Array(Carry::Ask)
+        @asks.values.map { |a| Carry::Ask.new(a.note_id, a.stable_id, a.heading, a.answers) }
+      end
+
+      # Takes back asks an older build carried across a swap.
+      def restore(asks : Array(Carry::Ask)) : Nil
+        return if asks.empty?
+        asks.each do |c|
+          ask = @asks[{c.note_id, c.stable_id}] ||= Ask.new(c.note_id, c.stable_id)
+          ask.heading ||= c.heading
+          if answers = c.answers
+            ask.answers = answers
+            ask.since = @clock.call
+          end
+        end
+        start
+      end
+
+      # Runs the block while no announcement is being sent. An announce
+      # drops its ask before it sends, so an exec in the middle of the send
+      # would lose the announcement and the ask together.
+      def quiet(&) : Nil
+        @sending.synchronize { yield }
       end
 
       # One look at the asked notes. The fiber calls this every
@@ -269,6 +301,10 @@ module Burl
       # One message for *ask*, then it is dropped: never repeated, and a
       # socket that refuses is logged and not retried.
       private def send_once(ask : Ask, note : Note, text : String) : Nil
+        @sending.synchronize { send_once!(ask, note, text) }
+      end
+
+      private def send_once!(ask : Ask, note : Note, text : String) : Nil
         @asks.delete({ask.note_id, ask.stable_id})
         socket = @resolver.call
         unless path = socket.path

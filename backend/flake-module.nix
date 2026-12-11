@@ -303,6 +303,23 @@
         [ "$(grep -c '^PASS ' log)" = 3 ] || { echo "expected 3 arms to pass"; exit 1; }
         cp log $out
       '';
+      # A running burl-mcp hands its session to a newer installed build
+      # (MCPSELFUPGRADE, plan 284): two builds of this source that differ
+      # only in the version they report, A older, swapped between by a
+      # profile-style symlink on a fixture notebook (spec/mcp_selfupgrade.sh).
+      # Both versions are releases on purpose: a dev build never swaps.
+      burl-mcp-selfupgrade = pkgs.runCommand "burl-mcp-selfupgrade"
+        { nativeBuildInputs = [ pkgs.sqlite pkgs.coreutils pkgs.gnugrep pkgs.jq ]; } ''
+        export HOME=$TMPDIR
+        bash ${./spec/mcp_selfupgrade.sh} ${config.legacyPackages.burlMcpAt "1.0.0"} \
+          ${config.legacyPackages.burlMcpAt "1.0.1"} \
+          ${config.legacyPackages.plain-burl-backend}/bin/burl-backend | tee log
+        [ "''${PIPESTATUS[0]}" = 0 ] || exit 1
+        # `just check` prints this line as the check's count.
+        echo "burl-mcp-selfupgrade: $(grep -c '^PASS ' log) arm(s) passed, $(grep -c '^FAIL ' log) failed"
+        [ "$(grep -c '^PASS ' log)" = 5 ] || { echo "expected 5 arms to pass"; exit 1; }
+        cp log $out
+      '';
 
       burl-discovery-netns = pkgs.stdenv.mkDerivation {
         name = "burl-discovery-netns";
