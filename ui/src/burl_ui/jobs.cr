@@ -93,19 +93,20 @@ module Burl
       # For scripted runs (ADR-0051 D2): wait until no job is running
       # that is not held, applying each as it lands, so a frame is drawn
       # only after every result it could show has been applied. Refuses
-      # by name past `deadline`.
-      def drain(deadline : Time::Span = DRAIN_DEADLINE) : Nil
-        apply_finished
+      # by name past `deadline`. Answers how many results it applied.
+      def drain(deadline : Time::Span = DRAIN_DEADLINE) : Int32
+        applied = apply_finished
         stop = Time.instant + deadline
         while waiting = unheld_running.first?
           left = stop - Time.instant
           raise "jobs: #{waiting} still running after #{deadline.total_seconds} s" if left <= Time::Span.zero
           select
           when finished = @done.receive
-            land(finished)
+            applied += 1 if land(finished)
           when timeout(left)
           end
         end
+        applied
       end
 
       # `hold:<name>` (ADR-0051 D3): results of jobs called `name` are

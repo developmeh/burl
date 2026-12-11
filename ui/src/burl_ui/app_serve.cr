@@ -115,6 +115,19 @@ module Burl
       # and the `"new-empty-database"` action).
       @serve_host : Burl::Serve::Host? = nil
 
+      # `Serve::Host#handled` when last looked at.
+      @serve_handled_seen = 0_i64
+
+      # Once a pass: a request the host answered since the last pass may
+      # have changed what the Serve panel or the footer shows, and came in
+      # with no key pressed (plan 1509 IDLECPU).
+      private def notice_serve_requests! : Nil
+        handled = @serve_host.try(&.handled) || return
+        return if handled == @serve_handled_seen
+        @serve_handled_seen = handled
+        async_changed!
+      end
+
       # The "Allow connections from other devices on this network"
       # checkbox's own state -- read only by `#start_serving!`, at the
       # moment a server is actually constructed, which is what makes it

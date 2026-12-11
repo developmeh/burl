@@ -447,11 +447,13 @@ module Burl
       private def serve_notice!(text : String) : Nil
         @serve_notice = text
         @serve_notice_frame = @frame
+        async_changed!
       end
 
       private def serve_notice_text : String?
         return nil unless text = @serve_notice
         return nil if @frame - @serve_notice_frame >= SERVE_NOTICE_FRAMES
+        redraw_at_frame(@serve_notice_frame + SERVE_NOTICE_FRAMES)
         text
       end
 
@@ -464,6 +466,8 @@ module Burl
         code, left = if CLOCK_OVERRIDE # rule:servefooterpin
                        {SERVE_PLACEHOLDER_DIGITS, SERVE_PLACEHOLDER_SECONDS}
                      else
+                       # Plan 1509 IDLECPU: the countdown turns each wall-clock second.
+                       redraw_next_wall_second
                        {host.gate.code, host.gate.seconds_remaining}
                      end
         Footer.serving_status(address.address, address.port, code, left, !address.loopback?)
@@ -497,7 +501,11 @@ module Burl
       # seconds only on paper and eight in the window.
       private def unreadable_text : String?
         return nil unless since = @torn_read_since
-        return nil if @elapsed - since < TORN_READ_SECONDS_BEFORE_NOTICE
+        if @elapsed - since < TORN_READ_SECONDS_BEFORE_NOTICE
+          # Plan 1509 IDLECPU: it appears on the clock, with nothing else moving.
+          redraw_by(since + TORN_READ_SECONDS_BEFORE_NOTICE)
+          return nil
+        end
         Footer::UNREADABLE
       end
 
@@ -524,6 +532,7 @@ module Burl
       private def link_status_text : String?
         return nil unless text = @link_status
         return nil if @frame - @link_status_frame >= LINK_STATUS_FRAMES
+        redraw_at_frame(@link_status_frame + LINK_STATUS_FRAMES)
         text
       end
 
@@ -578,6 +587,7 @@ module Burl
       # external-change surfaces #543's hook could cover and does not.
       private def spans_unreadable_text : String?
         return nil if @frame - @spans_unreadable_frame >= LINK_STATUS_FRAMES
+        redraw_at_frame(@spans_unreadable_frame + LINK_STATUS_FRAMES)
         Footer::SPANS_UNREADABLE
       end
 
@@ -585,6 +595,7 @@ module Burl
       # column it could not read.
       private def note_spans_unreadable! : Nil
         @spans_unreadable_frame = @frame
+        async_changed!
       end
 
       # `changed by another program - reloaded`, for a short while after

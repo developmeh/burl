@@ -76,6 +76,8 @@ module Burl
         id = @body_note_id || return [] of Burl::NoteHistory::Item
         now = history_now
         newest = @db.db.scalar("SELECT IFNULL(MAX(seq), 0) FROM note_log").as(Int64)
+        # Plan 1509 IDLECPU: the list is read again when the day moves.
+        redraw_at_midnight(now)
         key = {id, newest, @settings.history_with_children, now.to_s("%F")}
         return @history_items if key == @history_key
         stable_id = @notes.find(id).try(&.stable_id) || return [] of Burl::NoteHistory::Item

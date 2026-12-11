@@ -15,7 +15,7 @@ module Burl
     #
     # It is deliberately a *hint* rather than an invalidation record:
     # a false positive costs one redrawn frame, and the floor catches
-    # anything missing within half a second. Building the real thing --
+    # anything missing within a minute. Building the real thing --
     # every mutation marking the frame dirty at the point it happens --
     # is the follow-up, and it is the part that needs an audit rather
     # than a guess.
@@ -61,6 +61,8 @@ module Burl
       # - **An SVG raster landing off the frame** (lane-svgbudget): it
       #   arrives from the jobs thread, not on input. See
       #   `#svg_repaint_hint?`.
+      # - **A result landed off the frame** (plan 1509 IDLECPU): a fiber's
+      #   answer or a finished job. See `#async_repaint_hint?`.
       def repaint_hint? : Bool
         return true if saving?
         return true if @frame - @external_change_frame < EXTERNAL_CHANGE_FRAMES
@@ -73,6 +75,7 @@ module Burl
         return true if @tree_bar_reveal.holding? || @body_bar_reveal.holding? || @context_bar_reveal.holding?
         return true if author_card_repaint_hint?
         return true if svg_repaint_hint?
+        return true if async_repaint_hint?
         false
       end
     end

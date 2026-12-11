@@ -1,6 +1,7 @@
 require "raylib-cr/rlgl"
 require "./app"
 require "./frame_shot"
+require "./exposure"
 
 module Burl
   module UI
@@ -70,18 +71,17 @@ module Burl
     # ## The honest limitation
     #
     # `#input_active?` asks raylib what the *user* did. It cannot see
-    # a change that originates anywhere else, and the two that matter --
-    # `App`'s external-reload poll and the autosave/footer state that
-    # ticks on a timer -- are covered by `App#repaint_hint?` and by
-    # `FLOOR_SECONDS` respectively.
+    # a change that originates anywhere else. Those reach it three ways:
+    # `App#repaint_hint?` for a change that has just happened (a reload,
+    # a save, a fiber's answer), `App#redraw_by` for a picture that
+    # changes at a known moment (a countdown, a notice expiring), and
+    # `FLOOR_SECONDS` for whatever both missed.
     #
-    # That floor is the part to be suspicious of. It is not a
-    # correctness argument, it is a blast radius: anything this class
-    # fails to notice shows up within half a second instead of never,
-    # which is the difference between "feels slightly laggy" and "the
-    # window is frozen". A real invalidation audit is the follow-up
-    # work, and until it exists the floor is what makes the prototype
-    # safe to leave running.
+    # The floor is the part to be suspicious of. It is not a correctness
+    # argument, it is a blast radius: a change nothing reported shows up
+    # within a minute instead of never. The sites that report are the
+    # audit of plan 1509 IDLECPU, and `BURL_UI_FLOOR_LOG=1` names any
+    # the audit missed.
     class Composite
       # How long a frame may be reused before it is redrawn regardless.
       #
@@ -93,10 +93,70 @@ module Burl
       # app was most likely to need it. A wall clock does not care what
       # the frame rate is.
       #
-      # Half a second is low enough that a missed invalidation reads as
-      # sluggishness rather than breakage, and high enough that the
-      # saving is still almost every frame.
-      FLOOR_SECONDS = ENV["BURL_UI_COMPOSITE_FLOOR"]?.try(&.to_f?) || 0.5
+      # **A minute, and a safety net rather than a schedule** (plan 1509
+      # IDLECPU). A picture that changes on a clock names its own moment
+      # through `App#redraw_by`, so the floor's one job is a site that
+      # does not: its picture heals within a minute instead of staying
+      # wrong until the next key. One redraw a minute is too little to
+      # measure. At half a second, the floor was the whole of an idle
+      # window's two redraws a second, about 14.5% of a core with the
+      # re-presents between them (laptop, llvmpipe, plan 186's table).
+      #
+      # A missed site should be found, not hidden by this.
+      # `BURL_UI_FLOOR_LOG=1` reads the frame back around each floor
+      # redraw and prints the ones that changed pixels (`#floor_log!`).
+      FLOOR_SECONDS = ENV["BURL_UI_COMPOSITE_FLOOR"]?.try(&.to_f?) || 60.0
+
+      # Whether `#floor_log!` reads frames back. Off by default: a
+      # readback is a GPU stall, paid only by somebody auditing.
+      FLOOR_LOG = ENV["BURL_UI_FLOOR_LOG"]? == "1"
+
+      # Why a frame was redrawn, for the counters and the floor log.
+      enum Reason
+        Input
+        Hint
+        Grace
+        Due
+        Floor
+        Animation
+      end
+
+      # The redraw verdict, without raylib, so a spec can ask it. `nil`
+      # is a frame with nothing new to draw.
+      #
+      # The order is the order of trust: a person's input first, the
+      # floor last, so a redraw is put down to the floor only when nothing
+      # better explains it, which is what the floor log needs.
+      def self.reason(input : Bool, hint : Bool, grace : Bool, due : Bool,
+                      floor : Bool, animation : Bool) : Reason?
+        return Reason::Input if input
+        return Reason::Hint if hint
+        return Reason::Grace if grace
+        return Reason::Due if due
+        return Reason::Floor if floor
+        return Reason::Animation if animation
+        nil
+      end
+
+      # Whether a pass may skip the frame altogether: no draw, no present,
+      # no swap (plan 1509 IDLECPU).
+      #
+      # Once the newest frame has been presented, the front buffer holds
+      # it, so presenting it again changes nothing on screen and still
+      # costs a full-window blit and a swap. On llvmpipe those re-presents
+      # were about 8 of an idle window's 14.5% of a core (plan 186's
+      # table).
+      #
+      # Three things still present: a frame not yet shown (`redraws`
+      # ahead of `presented`), an expose (`exposed`: the window system
+      # discarded what was on screen; see `Exposure`), and a scripted run
+      # (`always_present`), whose screenshot is taken inside a present.
+      def self.quiet?(idle : Bool, enabled : Bool, always_present : Bool,
+                      exposed : Bool, redraws : Int64, presented : Int64) : Bool
+        return false unless idle && enabled
+        return false if always_present || exposed
+        redraws == presented
+      end
 
       # How long the window keeps redrawing after the last input.
       #
@@ -107,8 +167,8 @@ module Burl
       # at the *start* of an update, so the correct picture is not ready
       # until frame N+1. By then the button is up and the pointer is
       # still, `#input_active?` is false, and the finished frame waits
-      # for `FLOOR_SECONDS`. Half a second, or a whole one if it needed
-      # two ticks -- and no CPU while it waited, because the work was
+      # for `FLOOR_SECONDS` -- half a second when this was measured, a
+      # minute now -- and no CPU while it waited, because the work was
       # already done. That last part is what identified it: a slow
       # layout burns a core, a frame nobody asked to draw burns nothing.
       #
@@ -266,23 +326,64 @@ module Burl
         end
         # A person's input and the app's hint are asked apart because
         # `AnimationGate` needs the first alone: only a person goes idle.
-        user = user_input?
-        @input_active = user || app.repaint_hint?
+        focused = Raylib.window_focused?
+        user = user_input? || focus_changed?(focused)
+        hint = app.repaint_hint?
+        @input_active = user || hint
         @active_until = app.elapsed + GRACE_SECONDS if @input_active
         gate = app.animation_gate
         gate.input!(app.elapsed) if user
-        focused = Raylib.window_focused?
         @animating = gate.animating?(app.elapsed, focused)
-        return false if @input_active || within_grace?(app) || floor_due?(app)
+        grace = within_grace?(app)
+        due = app.redraw_due?
+        floor = floor_due?(app)
         # An animation is due its next frame. Deliberately not
         # `@input_active`, which would send `Pacer` to 60 fps; the pacer
         # reads `#animating?` and holds `AnimationGate#fps` instead.
-        # See `animation_gate.cr` for what that difference costs.
-        if gate.due?(app.elapsed, focused)
-          gate.forced!
-          return false
-        end
-        true
+        # See `animation_gate.cr` for what that difference costs. Asked
+        # last, because `#forced!` counts only the redraws it alone caused.
+        animation = !(user || hint || grace || due || floor) && gate.due?(app.elapsed, focused)
+        @reason = Composite.reason(user, hint, grace, due, floor, animation)
+        gate.forced! if animation
+        @reason.nil?
+      end
+
+      # Why this frame redraws, or `nil` when it does not.
+      getter reason : Reason? = nil
+
+      # Redraws by `Reason`, reported at `#shutdown!` so the perf harness
+      # can read why an idle window drew (plan 1509 IDLECPU).
+      getter by_reason = Hash(Reason, Int64).new(0_i64)
+
+      # Frames that skipped the present and the swap (`Composite.quiet?`).
+      getter quiet_passes : Int64 = 0_i64
+
+      @presented : Int64 = -1_i64
+      @focused_last : Bool? = nil
+
+      # Whether this pass may skip the frame: see `Composite.quiet?`.
+      def quiet?(idle : Bool, always_present : Bool) : Bool
+        Composite.quiet?(idle, @enabled, always_present, Exposure.pending?, @redraws, @presented)
+      end
+
+      # Counts a pass that skipped the frame, for the shutdown line.
+      def quiet_pass! : Nil
+        @quiet_passes += 1
+      end
+
+      # A window gaining or losing focus changes what is drawn (the
+      # settings panel's animation line says "stopped unfocused"), and no
+      # key or pointer event says so.
+      private def focus_changed?(focused : Bool) : Bool
+        last = @focused_last
+        @focused_last = focused
+        Composite.focus_changed?(last, focused)
+      end
+
+      # A change of focus since the last frame; none on the first frame,
+      # which has nothing to compare with.
+      def self.focus_changed?(last : Bool?, focused : Bool) : Bool
+        !last.nil? && last != focused
       end
 
       # Whether an animation is running, for `Pacer`. Its own verdict
@@ -306,11 +407,12 @@ module Burl
       # redraw?
       #
       # **The distinction is the whole reason `Pacer` works.** Both
-      # started as one question and the collision was silent: the floor
-      # fires every `FLOOR_SECONDS` and `Pacer::IDLE_AFTER_SECONDS` is
-      # the same half second, so a pacer keyed on `#idle?` had its idle
+      # started as one question and the collision was silent: with the
+      # floor at half a second, the same as `Pacer::IDLE_AFTER_SECONDS`
+      # (before plan 1509 IDLECPU), a pacer keyed on `#idle?` had its idle
       # timer reset by the floor's own redraw at exactly the moment it
-      # would have qualified. Measured: `BURL_UI_IDLE_FPS` of 15 and of
+      # would have qualified. A deadline or an animation frame would do
+      # the same today. Measured: `BURL_UI_IDLE_FPS` of 15 and of
       # 30 produced identical CPU, both equal to no pacer at all, which
       # is the shape of a knob wired to nothing.
       #
@@ -369,10 +471,13 @@ module Burl
         if !idle
           @last_redraw_at = app.elapsed
           @redraws += 1
+          @reason.try { |why| @by_reason[why] += 1 }
+          before = floor_log_before(target)
           Raylib.begin_texture_mode(target)
           Raylib.clear_background(Palette.background)
           yield
           Raylib.end_texture_mode
+          before.try { |image| floor_log!(image, target, app.elapsed) }
         else
           @reuses += 1
         end
@@ -381,6 +486,36 @@ module Burl
         present(target)
         before_swap.try(&.call)
         Raylib.end_drawing
+        @presented = @redraws
+        Exposure.presented!
+      end
+
+      # The frame before a floor redraw, read back only under
+      # `BURL_UI_FLOOR_LOG=1`.
+      private def floor_log_before(target : Raylib::RenderTexture2D) : Raylib::Image?
+        return nil unless FLOOR_LOG && @reason == Reason::Floor
+        Raylib.load_image_from_texture(target.texture)
+      end
+
+      # Prints a floor redraw that changed pixels. Each line is a draw
+      # site that changed its picture without saying when
+      # (`App#redraw_by`), so the audit that should have found it missed
+      # it. A floor redraw that changed nothing prints nothing.
+      private def floor_log!(before : Raylib::Image, target : Raylib::RenderTexture2D, elapsed : Float64) : Nil
+        after = Raylib.load_image_from_texture(target.texture)
+        changed = Composite.pixels_changed(before, after)
+        STDERR.puts "burl: composite: floor redraw at #{elapsed.round(1)} s changed #{changed} pixels" if changed > 0
+        Raylib.unload_image(after)
+        Raylib.unload_image(before)
+      end
+
+      # Pixels that differ between two RGBA8 frames of one size; every
+      # pixel when the sizes differ.
+      def self.pixels_changed(a : Raylib::Image, b : Raylib::Image) : Int32
+        return a.width * a.height unless a.width == b.width && a.height == b.height
+        pa = a.data.as(UInt32*)
+        pb = b.data.as(UInt32*)
+        (0...a.width * a.height).count { |i| pa[i] != pb[i] }
       end
 
       # Frees the GL resource, and says what the run bought.
@@ -400,6 +535,10 @@ module Burl
           pct = total.zero? ? 0.0 : (@reuses * 100.0 / total)
           STDERR.puts "burl: composite: #{@redraws} drawn, #{@reuses} reused " \
                       "(#{pct.round(1)}% reused of #{total} frames)"
+          # Plan 1509 IDLECPU: why the drawn frames were drawn, and how
+          # many passes skipped the frame altogether.
+          why = Reason.values.join(", ") { |r| "#{r.to_s.downcase} #{@by_reason[r]}" }
+          STDERR.puts "burl: composite: drawn for #{why}; #{@quiet_passes} quiet"
         end
         if target = @target
           Raylib.unload_render_texture(target)

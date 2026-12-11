@@ -584,7 +584,10 @@ module Burl
       # The once-a-minute refresh while 'day' or 'week' is shown (F3),
       # beside the tree's other per-frame ticks in `#update_tree`.
       private def tick_updates(seconds : Float64) : Nil
-        refresh_updates! if @updates_ticker.tick(seconds, @updates_open, @updates_window, @updates_filter || @updates_remarks)
+        return unless @updates_ticker.tick(seconds, @updates_open, @updates_window, @updates_filter || @updates_remarks)
+        refresh_updates!
+        # Plan 1509 IDLECPU: a refresh on the clock, with no key behind it.
+        async_changed!
       end
 
       # A script's `wait:` passes time the windows must see too: the rows

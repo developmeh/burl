@@ -19,7 +19,10 @@ module Burl
         notice = @question_notice
         return nil unless notice
         return notice if question_field_focused?
-        @frame - @question_notice_frame < EXTERNAL_CHANGE_FRAMES ? notice : nil
+        return nil unless @frame - @question_notice_frame < EXTERNAL_CHANGE_FRAMES
+        # Plan 1509 IDLECPU: it goes on its frame, with nothing else moving.
+        redraw_at_frame(@question_notice_frame + EXTERNAL_CHANGE_FRAMES)
+        notice
       end
 
       private def question_notice!(why : String) : Nil

@@ -1099,6 +1099,8 @@ module Burl
       # at the switch or the write the away state refuses. It says so.
       # `@db_file_size` alone cannot tell, since it is nil while away too.
       def receive_import_link!(url : String) : Nil
+        # Plan 1509 IDLECPU: handed in by another process, not a key.
+        async_changed!
         if notebook_away?
           say_refusal!(Footer::IMPORT_LINK_AWAY)
           return
@@ -1180,6 +1182,8 @@ module Burl
       end
 
       def receive_os_open!(entry : String) : Nil
+        # Plan 1509 IDLECPU: handed in by the OS, not a key.
+        async_changed!
         if entry.starts_with?(BurlUrl::SCHEME + BurlUrl::IMPORT_VERB)
           receive_import_link!(entry)
           return

@@ -2178,6 +2178,16 @@ module Burl
       private def say_status!(message : String) : Nil
         @link_status = message
         @link_status_frame = @frame
+        # Plan 1509 IDLECPU: often said from `#update` with no key behind it.
+        async_changed!
+      end
+
+      # #563's footer line, as `TracingNotice` decided it this pass. It
+      # comes and goes with the export thread's health, not with a key, so
+      # a change asks for a redraw (plan 1509 IDLECPU).
+      private def note_tracing_line!(line : String?) : Nil
+        async_changed! if line != @tracing_notice_line
+        @tracing_notice_line = line
       end
 
       # A refused write, said in the footer's error ink (plan 185, frame
@@ -3108,8 +3118,27 @@ module Burl
           "BURL_UI_FRAME_TIME is #{raw.inspect}, which is not a number of seconds")
       end
 
+      # This pass's step, measured once in `#update_in_frame` so every
+      # reader in the pass agrees. A wall-clock difference rather than
+      # `Raylib.get_frame_time`, which stands still while a pass skips the
+      # frame: see `FrameClock` (plan 1509 IDLECPU).
+      @frame_step = 0.0
+      @frame_clock = FrameClock.new
+
       private def frame_seconds : Float64
-        FRAME_TIME_OVERRIDE || Raylib.get_frame_time.to_f64
+        FRAME_TIME_OVERRIDE || @frame_step
+      end
+
+      # Advances `#frame` and `#elapsed` by one pass. Public so a spec can
+      # drive the clock without a window.
+      def advance_clock! : Nil
+        @frame_step = @frame_clock.tick
+        @frame += 1
+        @elapsed += frame_seconds
+      end
+
+      # For specs: the clock `#advance_clock!` reads.
+      def frame_clock=(@frame_clock : FrameClock) : FrameClock
       end
 
       # Is there a file at `@db.path` for `Database#save` to rewrite?
@@ -5663,13 +5692,12 @@ module Burl
         # Plan 285 GUIDEHELDSWITCH: a switch and copies held behind a refused
         # guidance leave go on once the box is left (app_export_jobs.cr).
         resume_held_switch!
-        @frame += 1
-        @elapsed += frame_seconds
+        advance_clock!
         # Plan 409 slice 4: the open note's dwell runs on the same `dt`.
         @seen_dwell.tick(frame_seconds)
         # #563: the footer's tracing line is decided once a frame, on the
         # clock that just advanced; see `TracingNotice`.
-        @tracing_notice_line = @tracing_notice.observe(Burl::Trace.tracer.health, @elapsed)
+        note_tracing_line!(@tracing_notice.observe(Burl::Trace.tracer.health, @elapsed))
         # Open 360: a file held by another process asks whether it has
         # freed, and becomes writable here, before this frame reads or
         # dispatches anything -- so the whole frame agrees on which it is.
@@ -5677,6 +5705,8 @@ module Burl
         # A notebook replaced on disk is seen here too, for the same reason
         # (`app_replaced.cr`).
         notice_replaced_on_disk!
+        # Plan 1509 IDLECPU: and a request the Serve host answered.
+        notice_serve_requests!
         tend_discovery!
         # ID1-SENDER: a copy idle since its last save signs its root (app_root_sign.cr).
         tend_root_sign!

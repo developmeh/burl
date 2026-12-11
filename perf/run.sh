@@ -77,7 +77,9 @@ part() {
   echo "perf: $name" >&2
   local t0=$SECONDS
   "$@" >>"$out/samples.tsv" 2>"$work/$name.err" || {
-    echo "perf: $name FAILED:" >&2; tail -5 "$work/$name.err" >&2; exit 1
+    # The part's own FAIL line first: ui.sh prints its window report after
+    # it, so the tail alone ends on the report and never says what failed.
+    echo "perf: $name FAILED:" >&2; grep '^FAIL' "$work/$name.err" >&2; tail -5 "$work/$name.err" >&2; exit 1
   }
   echo "perf: $name done in $((SECONDS - t0)) s" >&2
 }

@@ -531,6 +531,8 @@ module Burl
       # what this redraw painted with a shader. A refused draw ends the
       # bracket too: what it painted before stopping is what is on screen.
       def draw_guarded : Nil
+        # Plan 1509 IDLECPU: the sites drawn below state their deadlines again.
+        begin_redraw_due!
         @animation_gate.begin_draw!
         begin
           @frame_trace.time(:draw) { draw }

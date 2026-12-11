@@ -42,6 +42,7 @@
 32 cpus, AMD EPYC 9R14	startup.warm	budget	1200	825 ms today; Paul's synth budget
 32 cpus, AMD EPYC 9R14	startup.cold	record	-	recorded, not gated (Paul)
 32 cpus, AMD EPYC 9R14	frames.idle.stalls	budget	0	0 today; Paul: no frame over 33.4 ms
+32 cpus, AMD EPYC 9R14	frames.idle.redraws	budget	0	plan 1509 IDLECPU: an idle window draws nothing; 6 a 3 s window before (the 0.5 s floor)
 32 cpus, AMD EPYC 9R14	frames.scroll.stalls	budget	0	0 today; Paul: no frame over 33.4 ms
 32 cpus, AMD EPYC 9R14	frames.tree.max	budget	300	17 ms today; Paul's max frame after an unfold
 32 cpus, AMD EPYC 9R14	open.frame.table	budget	500	345 ms today; Paul's synth budget for the 1,500-row table
@@ -87,6 +88,7 @@
 16 cpus, AMD EPYC 9R14	startup.warm	budget	1200	774, 810 ms today; Paul's synth budget
 16 cpus, AMD EPYC 9R14	startup.cold	record	-	recorded, not gated (Paul)
 16 cpus, AMD EPYC 9R14	frames.idle.stalls	budget	0	0, 0 today (max 1, 5); Paul: no frame over 33.4 ms
+16 cpus, AMD EPYC 9R14	frames.idle.redraws	budget	0	plan 1509 IDLECPU: an idle window draws nothing; 6 a 3 s window before (the 0.5 s floor)
 16 cpus, AMD EPYC 9R14	frames.scroll.stalls	budget	0	0, 0 today; Paul: no frame over 33.4 ms
 16 cpus, AMD EPYC 9R14	frames.tree.max	budget	300	17, 23 ms today; Paul's max frame after an unfold
 16 cpus, AMD EPYC 9R14	open.frame.table	budget	500	327 ms median, 319-351 in 9 of 10 runs, with the type step's Escape held (n=10, load 9.7; one slow frame in run 1's window, 1109, not identified); the 320-1090 split was the harness missing an Escape tap, so the editor closed on this open (plan 1509, the table bimodality item); Paul's synth budget for the 1,500-row table
@@ -131,6 +133,7 @@
 12 cpus, AMD Ryzen 5 5600G	startup.warm	budget	1200	721 ms today; Paul's synth budget
 12 cpus, AMD Ryzen 5 5600G	startup.cold	record	-	recorded, not gated (Paul)
 12 cpus, AMD Ryzen 5 5600G	frames.idle.stalls	budget	0	0 today; Paul: no frame over 33.4 ms
+12 cpus, AMD Ryzen 5 5600G	frames.idle.redraws	budget	0	plan 1509 IDLECPU: an idle window draws nothing; 6 a 3 s window before (the 0.5 s floor)
 12 cpus, AMD Ryzen 5 5600G	frames.scroll.stalls	budget	0	0 today; Paul: no frame over 33.4 ms
 12 cpus, AMD Ryzen 5 5600G	frames.tree.max	budget	300	18 ms today; Paul's max frame after an unfold
 12 cpus, AMD Ryzen 5 5600G	open.frame.table	budget	500	291 ms today; Paul's synth budget for the 1,500-row table
@@ -184,6 +187,7 @@
 8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	startup.warm	budget	1200	727.5, 724.5 today; Paul's synth budget
 8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	startup.cold	record	-	15201.5, 15170.5 today -- recorded, not gated (Paul)
 8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	frames.idle.stalls	budget	0	0, 0 today; Paul: no frame over 33.4 ms
+8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	frames.idle.redraws	budget	0	plan 1509 IDLECPU: an idle window draws nothing; 6 a 3 s window before (the 0.5 s floor)
 8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	frames.scroll.stalls	budget	0	0, 0 today; Paul: no frame over 33.4 ms
 8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	frames.tree.max	budget	300	16.8, 16.7 today; Paul's max frame after an unfold
 8 cpus, Intel(R) Xeon(R) Platinum 8375C CPU @ 2.90GHz	open.frame.table	warn	500	unread: box-perf synth pools opens unlabeled; first labelled reading is the batch check; promote to the 16-cpu limit after it (budget 500). Every pooled open.frame was at most 343 ms in both runs of plan 1509 BOXBUDGETS.
@@ -239,6 +243,7 @@
 32 cpus, AMD Ryzen 9 5950X 16-Core Processor	startup.warm	budget	1200	614.0, 609.0, 736.0 today; Paul's synth budget
 32 cpus, AMD Ryzen 9 5950X 16-Core Processor	startup.cold	record	-	2401.0, 2365.0, 2909.0 today -- recorded, not gated (Paul)
 32 cpus, AMD Ryzen 9 5950X 16-Core Processor	frames.idle.stalls	budget	0	0.0, 0.0, 0.0 today; Paul: no frame over 33.4 ms
+32 cpus, AMD Ryzen 9 5950X 16-Core Processor	frames.idle.redraws	budget	0	plan 1509 IDLECPU: an idle window draws nothing; 6 a 3 s window before (the 0.5 s floor)
 32 cpus, AMD Ryzen 9 5950X 16-Core Processor	frames.scroll.stalls	budget	0	0.0, 0.0, 0.0 today; Paul: no frame over 33.4 ms
 32 cpus, AMD Ryzen 9 5950X 16-Core Processor	frames.tree.max	budget	300	17.1, 17.1, 17.4 today; Paul's max frame after an unfold
 32 cpus, AMD Ryzen 9 5950X 16-Core Processor	open.frame.table	budget	500	281.8, 349.9, 365.5 today; Paul's synth budget for the 1,500-row table
