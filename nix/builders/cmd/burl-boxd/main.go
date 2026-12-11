@@ -58,6 +58,23 @@ func envInt(name string, def int64) int64 {
 	return def
 }
 
+func intFromEnvChecked(name string, def int) int {
+	n := envInt(name, int64(def))
+
+	// Bound check before narrowing conversion from int64 to int.
+	if strconv.IntSize == 32 {
+		if n < -(1<<31) || n > (1<<31)-1 {
+			return def
+		}
+	} else {
+		if n < -(1<<63) || n > (1<<63)-1 {
+			return def
+		}
+	}
+
+	return int(n)
+}
+
 func main() {
 	lc := boxd.Command(env("LOGINCTL", "/usr/bin/loginctl"))
 	g := &boxd.Gate{
@@ -122,7 +139,7 @@ func main() {
 			BusySSH:       os.Getenv("BUSY_SSH"),
 			BusyDirsFinal: os.Getenv("BUSY_DIRS_FINAL"),
 			BusySSHFinal:  os.Getenv("BUSY_SSH_FINAL"),
-			SSHPort:       int(envInt("SSH_PORT", 22)),
+			SSHPort:       intFromEnvChecked("SSH_PORT", 22),
 			Poweroff:      env("POWEROFF", "/run/current-system/sw/bin/systemctl poweroff"),
 			SSHDStop:      env("SSHD_STOP", "/run/current-system/sw/bin/systemctl stop sshd.service"),
 			SSHDStart:     env("SSHD_START", "/run/current-system/sw/bin/systemctl start sshd.service"),
