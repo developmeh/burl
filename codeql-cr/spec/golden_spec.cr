@@ -22,7 +22,7 @@ describe "the extractor's TRAP" do
           Dir.mkdir_p(File.dirname(golden))
           File.write(golden, got)
         end
-        got.should eq File.read(golden)
+        CodeqlCrSpecHelper.first_difference(File.read(golden), got).should be_nil
       ensure
         FileUtils.rm_rf(work)
       end
