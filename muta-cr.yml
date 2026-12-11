@@ -53,3 +53,10 @@ coverage:
   # Builds both roots' maps from the files git tracks, and prints
   # the directory holding backend.tsv and ui.tsv.
   map_command: [nix, build, "{project}#muta-cr-coverage-map", --no-link, --print-out-paths]
+
+# What `muta-cr ratchet fresh` and `tag` read, which mutation/ratchet.sh
+# hard-codes: the files a release may change after its measurement, and
+# the line its notes carry when it ships unmeasured (Paul, 2026-11-20).
+gate:
+  release_files: ['mutation/survivors\.tsv', 'VERSION', 'docs/release/v[0-9][0-9.]*\.md']
+  unmeasured_marker: "Mutation: unmeasured -- #532 run follows on {box} against {sha}"

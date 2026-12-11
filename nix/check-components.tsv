@@ -66,6 +66,7 @@ burl-mutation-entry-ui	mutation
 muta-cr-spec	mutation
 muta-cr-spec-floor	mutation
 muta-cr-no-burl	mutation
+muta-cr-gate-mutants	mutation
 burl-coverage	coverage
 burl-dist-linux	dist
 burl-dist-linux-programs	dist

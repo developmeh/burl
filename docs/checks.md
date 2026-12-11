@@ -147,6 +147,7 @@ The mutation-testing runner, `mutation/`. Its
 | `muta-cr-spec` | muta-cr's suite, the Crystal mutation tool growing in `muta-cr/`, on burl's Crystal, with the real `crystal` and `kcov`. No example may pend, because its integration examples pend when a tool is missing. Linux only. | A muta-cr regression, or `the summary is not all run and all green`: a tool left the check's inputs. |
 | `muta-cr-spec-floor` | The same suite on the Crystal nixpkgs ships, the oldest one `muta-cr/shard.yml` claims. Linux only. | muta-cr used something newer than that Crystal: raise the floor in `shard.yml`, or stop using it. |
 | `muta-cr-no-burl` | `muta-cr/src` names nothing of burl: no `Burl::` anywhere, comments included, and no `require` that leaves `muta-cr/`. Two planted violations must each be refused by name. | `muta-cr names burl's namespace` or `leaves muta-cr`: the named line ties muta-cr to burl. |
+| `muta-cr-gate-mutants` | Each guard of muta-cr's release gate (the survivors writer, the chain, `ratchet fresh`, `tag`, `audit` and `compare`) is removed in turn, and exactly the gate examples `muta-cr/spec/gate/mutants.tsv` names must go red. Linux only. | `NOT all as named`: a guard nothing watches, an example that watches more than its row says, or a mutant that did not compile. Each `FAIL` line names the arm. |
 
 ## coverage
 

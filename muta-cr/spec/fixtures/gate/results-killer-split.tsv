@@ -1,0 +1,2 @@
+n	file	line	op	token	landed	affine	build	verdict	killers	secs
+1	src/alpha.cr	16	CMP_NEGATE	==	yes	spec/alpha_spec.cr	0	KILLED-BY-AFFINE	error	spec.alpha_spec.Alpha parse raises;failure is reported;	3

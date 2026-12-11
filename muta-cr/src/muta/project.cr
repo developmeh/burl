@@ -5,6 +5,13 @@ module Muta
   # build runs, so a typo is a refusal rather than a silent default.
   class ConfigError < Exception; end
 
+  # What the release gate reads (`muta-cr ratchet`). `release_files` are
+  # the paths a release may change after its measurement, each a regex
+  # matched against the whole path. `unmeasured_marker` is the line a
+  # release's notes carry when it ships unmeasured, with `{box}` and
+  # `{sha}` where the run's box and the measured commit go.
+  record GateConfig, release_files : Array(Regex), unmeasured_marker : String
+
   # Which source files of a root a mutation run mutates. muta-cr reads
   # this from the config; the slice that finds sites (5-2) applies it.
   struct Population
@@ -146,6 +153,7 @@ module Muta
     # A command that prints the directory holding one `<root>.tsv`
     # coverage map per root. Without one, `muta-cr map` builds a map.
     getter map_command : Array(String)?
+    getter gate : GateConfig?
 
     def initialize(@dir : String, @roots : Array(Root),
                    @macro_flags_set = [] of String,
@@ -154,7 +162,8 @@ module Muta
                    @refuse_cache_dirs = [] of String,
                    @survivors_header : String? = nil,
                    @notify : Array(String)? = nil,
-                   @map_command : Array(String)? = nil)
+                   @map_command : Array(String)? = nil,
+                   @gate : GateConfig? = nil)
       @dir = File.expand_path(@dir)
     end
 
@@ -216,7 +225,8 @@ module Muta
     # default.
     # ------------------------------------------------------------------
 
-    PROJECT_KEYS    = %w(version roots macro_flags runner_paths refuse_cache_dirs survivors_header notify coverage)
+    PROJECT_KEYS    = %w(version roots macro_flags runner_paths refuse_cache_dirs survivors_header notify coverage gate)
+    GATE_KEYS       = %w(release_files unmeasured_marker)
     ROOT_KEYS       = %w(name dir src spec spec_pattern toolchain link_flags population)
     POPULATION_KEYS = %w(from globs exclude)
     MACRO_KEYS      = %w(set unset)
@@ -270,6 +280,7 @@ module Muta
         survivors_header: optional_string(top["survivors_header"]?, "#{source}: survivors_header"),
         notify: command(top["notify"]?, "#{source}: notify", project_dir),
         map_command: map_command,
+        gate: parse_gate(top["gate"]?, "#{source}: gate"),
       )
     end
 
@@ -356,6 +367,22 @@ module Muta
       words = strings(any, where)
       raise ConfigError.new("#{where}: must not be empty") if words.empty? && !allow_empty
       words.map(&.gsub("{project}", project_dir))
+    end
+
+    private def self.parse_gate(any : YAML::Any?, where : String) : GateConfig?
+      return nil if any.nil? || any.raw.nil?
+      g = mapping(any, where, GATE_KEYS)
+      files = strings(g["release_files"]?, "#{where}.release_files").map do |re|
+        Regex.new("\\A(?:#{re})\\z")
+      rescue ex : ArgumentError
+        raise ConfigError.new("#{where}.release_files: #{re.inspect} is not a regex: #{ex.message}")
+      end
+      raise ConfigError.new("#{where}.release_files: is required") if files.empty?
+      marker = required_string(g["unmeasured_marker"]?, "#{where}.unmeasured_marker")
+      unless marker.includes?("{box}") && marker.includes?("{sha}") && marker.index(':').try { |i| i < marker.index!("{") }
+        raise ConfigError.new("#{where}.unmeasured_marker: must start with a `Label:` and hold {box} and {sha}")
+      end
+      GateConfig.new(files, marker)
     end
   end
 end

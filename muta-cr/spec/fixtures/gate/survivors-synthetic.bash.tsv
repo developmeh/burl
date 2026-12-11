@@ -1,0 +1,65 @@
+# burl mutation survivors -- #532
+#
+# operator-set	v1
+# population	whole
+#
+# A SHORT SURVIVORS FILE IS NEVER SELF-EVIDENTLY GOOD NEWS.
+# Every known failure mode of this oracle produces FEWER survivors --
+# an unrestored tree, a baseline whose run never happened, a baseline
+# missing a failure it should hold. Three mechanisms, one direction,
+# exit status 0 in all three. A run with suspiciously few survivors is
+# a SUSPECT run, not a good result. The reverse needs no such
+# suspicion: nothing here is known to invent a survivor.
+#
+# EVERY ROW IS AN ADDRESS, AND AN ADDRESS IS A PROMISE.
+# A rate over strata survives a drifted site -- a mutant applied to a
+# different line of the same file with the same operator is still a
+# legitimate member of that stratum. A SURVIVORS FILE DOES NOT: its
+# whole content is a file:line pointing a reader at code to go and
+# look at, and a drifted one is internally consistent, sums correctly,
+# and sends every reader to the wrong line.
+#
+# So this file rests on TWO guarantees and names both:
+#   1. the runner asserting the sites file and the worktree agree --
+#      identity, not shape. Shape is one-file-dirty plus one-added
+#      one-deleted, and a DRIFTED SITE SATISFIES ALL OF IT.
+#   2. this writer checking, at record time, that each named line
+#      still holds its operator token.
+#
+# (2) is a BACKSTOP and not a substitute: it cannot catch a drift that
+# lands on a line carrying the same token. A survivors file produced by
+# a runner without (1) is not recoverable afterwards, which is why the
+# dependency is written here rather than assumed.
+#
+# THE CHAIN, whole. Each drop is a population statement.
+#
+#   rows in the results file          10   one per mutant ATTEMPTED
+#     - edit did not land              1   no result; not a weak one
+#     = applied                        9
+#       - stillborn                    1   the COMPILER caught it -- not the tests
+#       - no affine spec file          1   pays the full suite; a FLOOR term
+#       - affine file unusable         0   will not compile alone; a FLOOR term
+#       - did not finish               0   no verdict; see the row for which cause
+#       - crashed                      0   the spec binary died; no verdict, see the row
+#       = judged                       7   <- the denominator any ratio is over
+#           killed                     3
+#             by assertion             2
+#             by exception ONLY        1   died of a CRASH, not of an assertion
+#           not killed                 4   = the rows below
+#             survived BOTH suites     2   the full suite ran and nothing killed it
+#             affine only              2   THE FULL SUITE NEVER RAN -- budget spent
+#
+# `affine only` is NOT a survivor. It is a mutant the cheap pass did
+# not kill and the expensive pass was never asked about, and calling
+# it survived overstates what was measured. The rows below carry
+# which, in the `stage` column.
+#
+# NEVER QUOTE A KILL COUNT WITHOUT THE SPLIT. A criterion observing
+# only "an exception was raised" cannot kill a mutant where both
+# versions raise -- merkle.cr:606 is the worked instance.
+#
+# key	file	operator	token	def	line-hash	stage	last-seen-line
+src/alpha.cr|NUM_LITERAL|const|(top-level)|b75a4730	src/alpha.cr	NUM_LITERAL	const	(top-level)	b75a4730	affine-only	3
+src/alpha.cr|COND_INVERT|unless|keep?|e4f66958	src/alpha.cr	COND_INVERT	unless	keep?	e4f66958	both-suites	7
+src/beta.cr|CMP_BOUNDARY|>=|clamp|46f48f5b	src/beta.cr	CMP_BOUNDARY	>=	clamp	46f48f5b	both-suites	4
+src/beta.cr|CMP_NEGATE|!=|differs?|203431f8	src/beta.cr	CMP_NEGATE	!=	differs?	203431f8	affine-only	13
