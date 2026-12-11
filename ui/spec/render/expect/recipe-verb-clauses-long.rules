@@ -1,0 +1,15 @@
+# Plan 430, the VERB bar's clause picker (REVIEW 2468 item 9; frame clause-picker-06-long): two clauses whose heads are too long for one row, the first picked.
+# Predicted: each head is wider than the 469 px after the label column (pane 640 - 160 - 11), so it wraps under its own column and its row grows; VALUES sits below both, with a field each for x, who and words; lines 6 and 7 wait for x and who.
+mode Tree
+selected 0
+row 0 title Tidy
+recipe_run_panel preview
+recipe_run_bar preview with values | preview, close | called by no recipe  .  nothing is written
+recipe_run_line (x) one note  Tidy {x: note} and then tell {who: note} about it with the line {words: text}
+recipe_run_line ( ) text  Tidy {x: text} and then tell {who: note} about it with the line {words: text}
+recipe_run_line VALUES
+recipe_run_line line 6   Archive
+recipe_run_line needs a value for x
+recipe_run_line line 7   Rename
+recipe_run_line needs a value for who
+recipe_run_line Nothing is written. To run it, call it from a recipe.

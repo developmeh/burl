@@ -77,6 +77,9 @@ module Burl
         # value as typed, and why the verb previews nothing when it does not.
         property verb_values = {} of String => String
         property verb_refusal : String? = nil
+        # The clause picked in its CLAUSES list, counted from 0, when the
+        # verb has several (REVIEW 2468 item 9); nil until one is.
+        property verb_clause : Int32? = nil
         # A set step's rows, opened by show all (RL4, frame rl4-03), and
         # the preview of the set step the run is paused before, by its
         # line, made once rather than each frame.

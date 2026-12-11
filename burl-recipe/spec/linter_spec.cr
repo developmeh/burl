@@ -136,3 +136,27 @@ describe "a private verb that reaches itself" do
     lint(body).should eq [{7, "Cycle: this step calls this note's Spin (line 4), which leads back here. Remove one of the calls in the loop."}]
   end
 end
+
+# A verb note's later `Verb:` block with its first block's words is a
+# public clause of the same verb (ADR-0064, ruling 3), not a private verb.
+# Found rendering the clause picker's scenarios (plan 430, REVIEW 2468 item
+# 9): the second clause carried "This note's own Tidy is used here, in
+# place of the verb note Tidy" once for each of the note's own clauses.
+describe "BurlRecipe::Linter, a verb note's later public clause" do
+  tidy = "Verb: Tidy {x: note}\n  Doc: Archives a note.\n  x: The note.\n  Archive x\n\n" \
+         "Verb: Tidy {x: text}\n  Doc: Renames Inbox.\n  x: The new title.\n  Rename [[Inbox]] to x"
+
+  # Predicted before the change: one information mark per clause on line 6.
+  it "is not marked as standing in for its own note" do
+    lint(tidy, [{30_i64, "Tidy", tidy}], 30_i64).should be_empty
+  end
+
+  # The control: a later clause is still checked like the first against
+  # another note's verb with the same words.
+  it "is marked like the first clause when another verb note reads the same" do
+    other = {40_i64, "Tidy too", "Verb: Tidy {y: date}\n  Doc: d\n  y: when\n  Archive [[Inbox]]"}
+    marks = lint(tidy, [{30_i64, "Tidy", tidy}, other], 30_i64)
+    same = "The verb note \"Tidy too\" reads the same (Tidy {y: date}), so a step could not tell them apart."
+    marks.should eq [{1, same}, {6, same}]
+  end
+end

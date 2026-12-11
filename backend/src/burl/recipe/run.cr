@@ -59,13 +59,18 @@ module Burl
       # no run: a verb note runs when a recipe calls it, under that
       # recipe's acceptance. A string, as `.plan`'s, when it cannot be
       # previewed at all.
+      #
+      # `clause` is which of the verb's clauses, counted from 0 in the
+      # note's order: its slots are the ones given values, and only its
+      # own steps are previewed (Paul, 2026-12-11, REVIEW 2468 item 9: the
+      # VERB bar's clause picker).
       def self.preview_verb(notes : Notes, vocabulary : Vocabulary, verb_id : Int64,
-                            values : Hash(String, Value), today : Time) : Array(Foresight) | String
+                            values : Hash(String, Value), today : Time, clause : Int32 = 0) : Array(Foresight) | String
         verb = vocabulary.verb_notes[verb_id]? || return "This note is not a verb note."
         count = vocabulary.verb_problems(verb_id)
         return problems(count) if count > 0
-        slots = verb.clauses.first?.try(&.slots) || [] of Verbs::Slot
-        new(notes, verb_steps(vocabulary, verb_id), vocabulary, today).preview_given(slots, values)
+        picked = verb.clauses[clause]? || return "This verb has no clause #{clause + 1}."
+        new(notes, verb_steps(vocabulary, verb_id, picked.line), vocabulary, today).preview_given(picked.slots, values)
       end
 
       # The host a run asks: this notebook's built-in verbs, its notes and

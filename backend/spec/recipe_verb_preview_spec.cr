@@ -85,3 +85,60 @@ describe "Burl::Recipe::Run.preview_verb" do
     end
   end
 end
+
+# Two clauses of one verb, told apart by the kind of `x` (ADR-0064, ruling
+# 3): a note is archived, a text names what Y is renamed to.
+private VP_CLAUSES = "Verb: Tidy {x: note}\n  Doc: Archives a note.\n  x: The note.\n  Archive x\n\n" \
+                     "Verb: Tidy {x: text}\n  Doc: Renames Y.\n  x: The new title.\n  Rename [[Y]] to x"
+
+# Plan 430, backlog from RL3; ruled by Paul 2026-12-11 (REVIEW 2468 item 9,
+# "The clause picker as drawn in 01-06"): a verb note previewed on its own
+# previews the clause the person picks, not always the first.
+describe "Burl::Recipe::Run.preview_verb, a verb with several clauses" do
+  # Predicted: clause 2 (index 1) asks for a text x and previews its own
+  # step, line 9, a rename of Y; nothing is written.
+  it "previews the clause picked, with its own slots and steps" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      y = notes.create(nil, "Y")
+      verb = notes.create(nil, "Tidy", body: VP_CLAUSES, format: "recipe")
+      vocabulary = Burl::Recipe::Vocabulary.of(notes)
+      vocabulary.verb_notes[verb.id].clauses.map(&.slots.map(&.kind.to_s)).should eq([["Note"], ["Text"]])
+      values = {"x" => "Fresh"} of String => Burl::Recipe::Run::Value
+      sights = Burl::Recipe::Run.preview_verb(notes, vocabulary, verb.id, values, VP_DAY, clause: 1)
+      sights = sights.as(Array(Burl::Recipe::Run::Foresight))
+      sights.map(&.step.line).should eq([9])
+      sights[0].reason.should be_nil
+      # Y's title, and the verb note's own [[Y]] link, which a rename binds
+      # to Y's id (first predicted as Y alone: a miss about rename, not the
+      # picker).
+      sights[0].changes.map(&.note_id).uniq.sort.should eq([y.id, verb.id].sort)
+      notes.find(y.id).not_nil!.title.should eq("Y")
+    end
+  end
+
+  # Predicted: clause 1, the default, previews line 4 only: the steps of
+  # the other clause are not run in its place.
+  it "previews only the first clause's steps when the first is picked" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Y")
+      x = notes.create(nil, "X")
+      verb = notes.create(nil, "Tidy", body: VP_CLAUSES, format: "recipe")
+      sights = vp_preview(notes, verb, {"x" => x.id} of String => Burl::Recipe::Run::Value)
+      sights = sights.as(Array(Burl::Recipe::Run::Foresight))
+      sights.map(&.step.line).should eq([4])
+    end
+  end
+
+  # Predicted: a clause the verb does not have is refused by name.
+  it "refuses a clause the verb does not have" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Y")
+      verb = notes.create(nil, "Tidy", body: VP_CLAUSES, format: "recipe")
+      none = {} of String => Burl::Recipe::Run::Value
+      Burl::Recipe::Run.preview_verb(notes, Burl::Recipe::Vocabulary.of(notes), verb.id, none, VP_DAY, clause: 2).should eq("This verb has no clause 3.")
+    end
+  end
+end
