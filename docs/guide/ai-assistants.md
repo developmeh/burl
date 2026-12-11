@@ -25,7 +25,7 @@ Any other MCP client takes the same two pieces, a command and an argument. In a 
 
 The notebook is fixed by that configuration. An assistant cannot ask the server to open a different file. If the path does not exist, `burl-mcp` refuses to start and suggests `burl-backend create PATH` or creating the notebook in burl first. To work in two notebooks, register two servers under two names.
 
-`burl-mcp --version` prints the installed version. After you upgrade burl, restart the assistant's MCP server so it picks up the new build.
+`burl-mcp --version` prints the installed version. After you upgrade burl, a running `burl-mcp` switches to the new build before it answers the assistant's next request, and the session carries on. An older `burl-mcp` cannot switch, so after the first upgrade onto a build that can, restart the assistant's MCP server once.
 
 Add `--as NAME` after the path to name the assistant. Its writes and remarks then carry that name; without it they read "burl-mcp on <host>".
 

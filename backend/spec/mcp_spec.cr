@@ -788,11 +788,12 @@ describe Burl::MCP::Protocol do
         # Declaring a capability with nothing behind it is worse than
         # useless: a client gates `resources/list`/`prompts/list` on the
         # declaration and produces a specific "advertises X but does not
-        # implement it" diagnostic when the call then fails. And
-        # `listChanged` would be a promise to send a notification this
-        # server has no way to generate -- the tool table is a constant.
+        # implement it" diagnostic when the call then fails.
+        # `listChanged` is a promise this build keeps: a newer build that
+        # takes the session over sends `notifications/tools/list_changed`
+        # (MCPSELFUPGRADE).
         capabilities.keys.should eq(["tools"])
-        capabilities["tools"].as_h.should be_empty
+        capabilities["tools"].as_h.should eq({"listChanged" => JSON::Any.new(true)})
       end
     end
 

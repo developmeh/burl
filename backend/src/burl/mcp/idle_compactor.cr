@@ -64,6 +64,19 @@ module Burl
         @last_activity = @clock.call
       end
 
+      # This process saved since its last compaction (MCPSELFUPGRADE: a
+      # swap carries it, so the successor still compacts what this
+      # process wrote).
+      def owed? : Bool
+        @db.saves_issued != @saves_asked
+      end
+
+      # Owes a compaction whatever this process has saved: the build that
+      # handed over had saved since its last one.
+      def owe! : Nil
+        @saves_asked = @db.saves_issued - 1
+      end
+
       # One look: compacts if this server has saved since it last asked and
       # has been idle for `IDLE`. Answers the outcome, or nil when it did
       # not ask.

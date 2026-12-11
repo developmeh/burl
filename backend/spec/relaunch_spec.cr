@@ -6,18 +6,6 @@ require "./spec_helper"
 # stdout must stay silent across it.
 describe Burl::Relaunch do
   describe ".superseding_build" do
-    it "declines once a process has already been handed over" do
-      # The second belt on the loop guard. Without it, a launch path
-      # that keeps resolving elsewhere -- a symlink flipping underneath
-      # the swap -- would exec for ever.
-      ENV[Burl::Relaunch::ENV_GUARD] = "1"
-      begin
-        Burl::Relaunch.superseding_build.should be_nil
-      ensure
-        ENV.delete(Burl::Relaunch::ENV_GUARD)
-      end
-    end
-
     it "declines when the launch path IS the running program" do
       # The ordinary launch, and the one that must cost nothing. A spec
       # binary is started by its own path, so `argv[0]` and

@@ -299,6 +299,41 @@ module Burl
         @replayed_at_version = @db.data_version
       end
 
+      # How the last call met a notebook moved past this build, for the
+      # server to decide whether a newer build can take it over
+      # (MCPSELFUPGRADE, trigger 2).
+      enum NewerOutcome
+        # Refused, and this call committed nothing: a newer build may run
+        # the same request again.
+        Clean
+        # Refused after this call committed something: running it again
+        # would apply that part twice, so it never is.
+        Committed
+        # Saved in the write log: the newer build's startup replay adds it,
+        # so the request is never run again.
+        Kept
+      end
+
+      @newer_outcome : NewerOutcome? = nil
+
+      # Asked when a call meets a newer notebook: the sentence to add when
+      # no newer burl-mcp is installed, or nil when one is (the server then
+      # hands it the session). Unset, nothing is added.
+      property no_newer_build : Proc(String?)? = nil
+
+      getter announcer : Announcer
+
+      # The last call's `NewerOutcome`, once.
+      def take_newer_outcome : NewerOutcome?
+        outcome = @newer_outcome
+        @newer_outcome = nil
+        outcome
+      end
+
+      private def no_newer_sentence : String
+        @no_newer_build.try(&.call).try { |s| " #{s}" } || ""
+      end
+
       # An older burl may have kept changes in the write log since this
       # server last looked (ADR-0070 section 4, plan 2320 WLOG-9). Only
       # another connection's commit moves `data_version`, and this one's
@@ -450,7 +485,7 @@ module Burl
 
       # The answer to a call whose save went to the write log. It carries
       # no `hash`: the note has no new version to chain on.
-      private def kept_answer(kept : KeptInLog) : String
+      private def kept_answer(kept : KeptInLog, suffix : String = "") : String
         JSON.build do |json|
           json.object do
             json.field "kept" do
@@ -461,7 +496,7 @@ module Burl
               end
             end
             json.field "merge", nil
-            json.field "advice", KEPT_ADVICE
+            json.field "advice", KEPT_ADVICE + suffix
           end
         end
       end
@@ -678,6 +713,7 @@ module Burl
         # operator refusal a listing change rather than a refusal --
         # the tools vanished from `tools/list` and answered `tools/call`
         # perfectly.
+        @newer_outcome = nil
         raise UnknownTool.new("Unknown tool: #{name}") unless definitions.any? { |d| d.name == name }
         # WLOG-9: before the tool reads, so it reads what an older burl
         # kept and this one has now applied. Before the count below, so a
@@ -745,7 +781,17 @@ module Burl
         # Before the arms below, and answered rather than raised: the
         # change is saved in the write log. No announce and no `#save`,
         # because nothing landed in the note (WLOG-3).
-        kept_answer(ex)
+        @newer_outcome = NewerOutcome::Kept
+        kept_answer(ex, no_newer_sentence)
+      rescue ex : NewerFileRefused | UnknownSchemaRefused
+        # The notebook moved past this build. Whether a newer build may run
+        # this request again turns on whether it committed anything here,
+        # read off the commit hook as the arms below do: a request run on
+        # both builds after a partial commit would land that part twice.
+        @newer_outcome = @db.commits == commits_before ? NewerOutcome::Clean : NewerOutcome::Committed
+        sentence = no_newer_sentence
+        raise ex if sentence.empty?
+        raise ToolFailure.new("#{ex.message}#{sentence}")
       rescue WriteRefused
         raise ToolFailure.new(@db.compacting_elsewhere? ? COMPACTING_ADVICE : RETRY_ADVICE)
       rescue ReplacedRefused

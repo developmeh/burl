@@ -49,6 +49,7 @@ burl-unreachable	ui
 burl-backend-spec	backend
 burl-discovery-netns	backend
 burl-mcp-openbusy	backend
+burl-mcp-selfupgrade	backend
 claude-mod	mod
 claude-mod-launcher	mod
 claude-mod-mcp-mutants	mod

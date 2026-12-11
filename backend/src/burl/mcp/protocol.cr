@@ -1,5 +1,6 @@
 require "json"
 require "../trace"
+require "digest/sha256"
 
 module Burl
   # A Model Context Protocol server over the burl data library, so an
@@ -73,6 +74,45 @@ module Burl
       def initialize(@tools : Tools, @server_name : String = "burl",
                      @server_version : String = "0.1.0")
       end
+
+      # What `initialize` negotiated, kept so a swap can carry it to the
+      # build it execs (MCPSELFUPGRADE). Nothing here reads them back.
+      getter negotiated_version : String? = nil
+      getter client_name : String? = nil
+
+      # SHA-256 of the last `tools/list` answer this session sent, nil until
+      # the client lists.
+      getter listed_digest : String? = nil
+
+      # Set on a build that took the session over: the one sentence the
+      # next tool result carries as a second content item, and then never
+      # again.
+      @took_over : String? = nil
+
+      # Takes over a session an older build negotiated.
+      def restore(negotiated_version : String?, client_name : String?, listed_digest : String?,
+                  took_over : String) : Nil
+        @negotiated_version = negotiated_version
+        @client_name = client_name
+        @listed_digest = listed_digest
+        @took_over = took_over
+        Burl::NoteLog.by = "mcp:#{client_name}" if Burl::NoteLog.by && client_name && !client_name.empty?
+      end
+
+      # SHA-256 of the `tools/list` answer this build gives, with the
+      # request id left out so two answers compare by their tools alone.
+      def tools_digest : String
+        Digest::SHA256.hexdigest(tools_list_response(JSON::Any.new(0_i64)))
+      end
+
+      # How the last tool call met a notebook moved past this build, once
+      # (`Tools#take_newer_outcome`).
+      def take_newer_outcome : Tools::NewerOutcome?
+        @tools.take_newer_outcome
+      end
+
+      # The notification a client re-lists its tools on.
+      LIST_CHANGED = %({"jsonrpc":"2.0","method":"notifications/tools/list_changed"})
 
       # One line in, one line out — or `nil`, meaning "say nothing", which
       # is a real and load-bearing answer rather than an error case.
@@ -193,6 +233,7 @@ module Burl
         when "initialize"
           initialize_response(id, object["params"]?)
         when "tools/list"
+          @listed_digest = tools_digest
           tools_list_response(id)
         when "tools/call"
           tools_call_response(id, object["params"]?)
@@ -232,6 +273,8 @@ module Burl
         requested = params.try(&.as_h?).try(&.["protocolVersion"]?).try(&.as_s?)
         version = SUPPORTED_VERSIONS.includes?(requested) ? requested.not_nil! : VERSION
         name_client_in_note_log(params)
+        @negotiated_version = version
+        @client_name = params.try(&.as_h?).try(&.["clientInfo"]?).try(&.as_h?).try(&.["name"]?).try(&.as_s?)
 
         result_response(id) do |json|
           json.object do
@@ -245,12 +288,13 @@ module Burl
             # above. The inverse is worse than useless: declaring a
             # capability with no implementation behind it produces a
             # specific "advertises X but does not implement it"
-            # diagnostic. `listChanged` is omitted from `tools` for the
-            # same reason — it is a promise to emit
-            # `notifications/tools/list_changed`, and the tool table here
-            # is fixed at compile time.
+            # diagnostic. `listChanged` is a promise to emit
+            # `notifications/tools/list_changed`, and this build keeps it:
+            # a newer build that takes over the session sends it when its
+            # tool table differs from the one the client listed
+            # (MCPSELFUPGRADE).
             json.field "capabilities" do
-              json.object { json.field("tools") { json.object { } } }
+              json.object { json.field("tools") { json.object { json.field "listChanged", true } } }
             end
             json.field "serverInfo" do
               json.object do
@@ -395,11 +439,11 @@ module Burl
           response =
             begin
               text = Burl::Trace.with_parent(span) { @tools.call(name, arguments) }
-              tool_result(id, text, is_error: false)
+              tool_result(id, text, is_error: false, note: take_took_over)
             rescue e : Tools::UnknownTool
               error_response(id, INVALID_PARAMS, e.message || "Unknown tool")
             rescue e : Exception
-              tool_result(id, e.message || e.class.name, is_error: true)
+              tool_result(id, e.message || e.class.name, is_error: true, note: take_took_over)
             end
 
           span.attributes["burl.mcp.tool.result_bytes"] = response.bytesize
@@ -407,7 +451,17 @@ module Burl
         end
       end
 
-      private def tool_result(id : JSON::Any, text : String, is_error : Bool) : String
+      # The took-over sentence, once: the first tool result after a swap
+      # carries it, and no later one does.
+      private def take_took_over : String?
+        note = @took_over
+        @took_over = nil
+        note
+      end
+
+      # `note` is a second text item after the tool's own answer, so a
+      # client that parses the first item reads exactly what it always did.
+      private def tool_result(id : JSON::Any, text : String, is_error : Bool, note : String? = nil) : String
         result_response(id) do |json|
           json.object do
             json.field "content" do
@@ -415,6 +469,12 @@ module Burl
                 json.object do
                   json.field "type", "text"
                   json.field "text", text
+                end
+                if note
+                  json.object do
+                    json.field "type", "text"
+                    json.field "text", note
+                  end
                 end
               end
             end

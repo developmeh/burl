@@ -1,3 +1,6 @@
+require "./build_version"
+require "./version"
+
 module Burl
   # Swapping a stale process for the build its launch path now points at
   # (#563, Paul's ruling 2026-09-24).
@@ -34,23 +37,22 @@ module Burl
   #
   # ## Why this cannot loop
   #
-  # After the exec, `argv[0]` still names the same symlink but
-  # `/proc/self/exe` now resolves to what that symlink points at, so the
-  # two agree and the successor does not exec again. `BURL_RELAUNCHED`
-  # is a second belt on that: a process that arrived here by an exec
-  # will not perform another one whatever the paths say, so even a
-  # symlink flipping underneath a swap terminates.
+  # Only a strictly newer release is handed to, never a dev build and
+  # never from one (`BuildVersion.newer?`), so every exec moves the version
+  # up and a chain of them ends, even with a symlink flipping underneath.
+  # A dev build can carry a format no release writes, and handing it a real
+  # notebook migrates the file one way (the 2026-11-18 incident in
+  # CLAUDE.md). The same rule governs a swap mid-session (`MCP::Swap`).
   module Relaunch
-    # Set on the child so a swap can happen at most once per chain.
-    ENV_GUARD = "BURL_RELAUNCHED"
-
-    # The build `argv[0]` resolves to, when that is a *different*
-    # program from the one running -- otherwise nil.
+    # The build `argv[0]` resolves to, when that is a *different* program
+    # from the one running and a newer release than `running_version` --
+    # otherwise nil.
     #
     # Nil for every ordinary launch, which is the common case and costs
-    # one `realpath`.
-    def self.superseding_build : String?
-      return nil if ENV[ENV_GUARD]?
+    # one `realpath`. Only a different path is asked its version, which
+    # runs it once with `--version`.
+    def self.superseding_build(running_version : String = VERSION,
+                               prober : Proc(String, String?) = ->(path : String) { BuildVersion.of_binary(path) }) : String?
       launched = launch_path || return nil
       running = begin
         Process.executable_path
@@ -59,7 +61,8 @@ module Burl
       end
       return nil unless running
       return nil if launched == running
-      launched
+      version = prober.call(launched) || return nil
+      BuildVersion.newer?(version, running_version) ? launched : nil
     end
 
     # `argv[0]`, resolved through symlinks, or nil when it names nothing
@@ -100,7 +103,6 @@ module Burl
     def self.exec!(path : String, args : Array(String)) : Nil
       STDERR.puts "burl: handing this session over to #{path}, which is what " \
                   "this process was launched through and is now a newer build."
-      ENV[ENV_GUARD] = "1"
       Process.exec(path, args)
     rescue exception
       STDERR.puts "burl: could not hand over to #{path} (#{exception.class}); " \
