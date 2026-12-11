@@ -248,7 +248,8 @@ machine, because every outside service is stubbed.
 ## shards
 
 The smaller Crystal libraries, called shards: `todotxt/`, `burl-md/`,
-`burl-otel/`, `raylib-widgets/`, `raylib-compose/` and `pglite-embed/`.
+`burl-otel/`, `raylib-widgets/`, `raylib-compose/`, `pglite-embed/` and
+`codeql-cr/`.
 
 | Check | Guards | A failure means |
 |---|---|---|
@@ -262,6 +263,10 @@ The smaller Crystal libraries, called shards: `todotxt/`, `burl-md/`,
 | `raylib-widgets-spec` | The widget library's specs. | A spec failed. |
 | `raylib-compose-spec` | The compose protocol's specs. Its raylib adapter is compiled only by the app. | A spec failed. |
 | `pglite-embed-spec` | The PGlite spike's file system, tar writer and file format specs. | A spec failed. |
+| `codeql-cr-spec` | The CodeQL extractor's specs, on burl's Crystal: TRAP writing, the call walker, and the TRAP of every fixture and demo file against its copy in `codeql-cr/spec/golden/`. No example may pend. | A spec failed. A golden that differs is a change to what the extractor writes: rerun with `CODEQL_CR_RECORD=1` only if the change was meant. |
+| `codeql-cr-dbscheme` | The tables the extractor writes, read off its TRAP for the fixtures and demo files, agree with `codeql-cr/ql/lib/crystal.dbscheme` by name and column count, and every table `codeql-cr/src` names is written. With three planted faults. | `nothing writes it`, `has no table` or `declares N`: change the dbscheme and the extractor together. |
+| `codeql-cr-demo-app` | The toy app in `codeql-cr/demo/app` builds, each planted bug can be exploited, and each safe variant takes the same input as data. A program that does nothing must fail the same assertions. | The demo's claims no longer hold: `codeql-cr/demo/app-check.sh` names the behavior. |
+| `codeql-cr-no-burl` | `codeql-cr/src` names nothing of burl: no `Burl::`, comments included, and no `require` that leaves `codeql-cr/`. Two planted violations must each be refused by name. | `codeql-cr names burl's namespace` or `leaves codeql-cr`: the named line ties the extractor to burl. |
 
 ## plantuml
 

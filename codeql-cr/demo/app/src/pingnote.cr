@@ -22,17 +22,17 @@ module Pingnote
     arg = argv[2]? || ""
     log_info("#{command} #{arg}")
     case command
-    when "ping"         then puts Shell.ping(arg)
-    when "ping-argv"    then puts Shell.ping_argv(arg)
-    when "ping-quoted"  then puts Shell.ping_quoted(arg)
-    when "ping-twice"   then Shell.ping_twice(arg)
-    when "read"         then puts notes.read_note(arg)
-    when "read-checked" then puts notes.read_checked(arg)
-    when "read-visible" then puts notes.read_visible(arg)
-    when "find"         then Notes.find(arg)
-    when "find-param"   then Notes.find_param(arg)
-    when "recent"       then Notes.recent(arg.to_i? || 5)
-    when "list"         then Notes.sample.each { |n| puts "#{n.title}: #{n.body}" }
+    when "ping"          then puts Shell.ping(arg)
+    when "ping-argv"     then puts Shell.ping_argv(arg)
+    when "ping-quoted"   then puts Shell.ping_quoted(arg)
+    when "ping-twice"    then Shell.ping_twice(arg)
+    when "read"          then puts notes.read_note(arg)
+    when "read-checked"  then puts notes.read_checked(arg)
+    when "read-visible"  then puts notes.read_visible(arg)
+    when "find"          then Notes.find(arg)
+    when "find-param"    then Notes.find_param(arg)
+    when "recent"        then Notes.recent(arg.to_i? || 5)
+    when "list"          then Notes.sample.each { |n| puts "#{n.title}: #{n.body}" }
     when "hello", "echo" then puts Commands.run(command, arg)
     else
       puts usage

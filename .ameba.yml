@@ -71,6 +71,7 @@ Globs:
   - raylib-compose/src/**/*.cr
   - ui/src/**/*.cr
   - muta-cr/src/**/*.cr
+  - codeql-cr/src/**/*.cr
   - play.cr
   - seed_playground.cr
 

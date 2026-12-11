@@ -65,6 +65,8 @@
           ../../burl-recipe/src
           # Plan 310 slice 5: muta-cr, in both of arch's lists.
           ../../muta-cr/src
+          # Plan 2459: codeql-cr, in both of arch's lists.
+          ../../codeql-cr/src
         ];
       };
 

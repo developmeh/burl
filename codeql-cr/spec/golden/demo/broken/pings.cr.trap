@@ -1,0 +1,15 @@
+#0=@"demo/broken/pings.cr;sourcefile"
+files(#0,"demo/broken/pings.cr")
+#1=@"demo/broken;folder"
+containerparent(#1,#0)
+folders(#1,"demo/broken")
+#2=@"demo;folder"
+containerparent(#2,#1)
+folders(#2,"demo")
+#3=@".;folder"
+containerparent(#3,#2)
+folders(#3,".")
+#4=*
+locations_default(#4,#0,10,1,10,1)
+#5=*
+diagnostics(#5,40,"parse-error","expecting token ')', not 'end'","demo/broken/pings.cr:10:1: expecting token ')', not 'end'",#4)

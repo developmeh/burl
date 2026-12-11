@@ -122,6 +122,10 @@
         # plan 310 slice 5-6 and then moved to its own repository (Paul,
         # 2026-12-10).
         ./muta-cr/flake-module.nix
+        # codeql-cr, a CodeQL extractor for Crystal and its queries (plan
+        # 2459), kept here until it is promoted and then moved to its own
+        # repository (Paul, 2026-12-10).
+        ./codeql-cr/flake-module.nix
       ];
 
       perSystem = { config, pkgs, lib, system, ... }:

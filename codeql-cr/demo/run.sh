@@ -3,36 +3,37 @@
 # run the toy app, make a CodeQL database of it and of a file that does
 # not parse, run every query, and check each planted case.
 #
-#   codeql-cr/demo/run.sh            # in a temp dir, deleted at the end
+#   just codeql-demo                 # in a temp dir, deleted at the end
 #   DEMO_WORK=/some/dir codeql-cr/demo/run.sh   # kept, to look inside
 #
 # The work dir holds the pack link, the app binary, the Crystal cache,
 # the databases and the full CLI output in log.txt; nothing is written in
-# the source tree. The output is
-# meant to match demo/EXPECTED.txt line for line. Exit 1 if any planted
-# case comes out other than its DEMO comment says.
+# the source tree. The output is meant to match demo/EXPECTED.txt line for
+# line. Exit 1 if any planted case comes out other than its DEMO comment
+# says.
 set -euo pipefail
 
 demo=$(cd "$(dirname "$0")" && pwd)
 root=$(dirname "$demo")
+repo=$(dirname "$root")
 
-# The subflake is read from burl's git tree (flake.nix says why), so a
-# file git does not know is not in the build. Refuse rather than build
-# without it.
+# burl's flake is read from git's tracked set, so a file git does not
+# know is left out of the pack without a word. Refuse instead, as
+# `just check` does.
 unknown=$(git -C "$root" ls-files --others --exclude-standard .)
 if [ -n "$unknown" ]; then
-  echo "run.sh: git does not know these files; run: git add -N codeql-cr" >&2
+  echo "run.sh: git does not know these files, so nix would leave them out; git add them first:" >&2
   echo "$unknown" >&2
   exit 2
 fi
 
-# Run inside the subflake's dev shell, which has crystal and codeql.
+# Run inside devShells.codeql-cr, which has burl's crystal and codeql.
 nixq=(--option warn-dirty false)
 if ! command -v codeql >/dev/null || ! command -v crystal >/dev/null; then
   # Build the shell first and quietly: nix's "building ..." lines appear
   # only when it is not built yet, and would make the output differ.
-  nix develop "${nixq[@]}" "$root" -c true >/dev/null 2>&1
-  exec nix develop "${nixq[@]}" "$root" -c "$0" "$@"
+  nix develop "${nixq[@]}" "$repo#codeql-cr" -c true >/dev/null 2>&1
+  exec nix develop "${nixq[@]}" "$repo#codeql-cr" -c "$0" "$@"
 fi
 
 if [ -n "${DEMO_WORK:-}" ]; then
@@ -49,10 +50,10 @@ export CRYSTAL_CACHE_DIR=$work/crystal-cache
 step() { printf '\n== %s\n' "$*"; }
 
 step "1. build the extractor pack (nix)"
-nix build "${nixq[@]}" "$root" --out-link "$work/pack" >>"$log" 2>&1
+nix build "${nixq[@]}" "$repo#codeql-cr-pack" --out-link "$work/pack" >>"$log" 2>&1
 # The CLI does not scan a symlinked pack root, so pass the store path.
 pack=$(readlink -f "$work/pack")
-echo "pack built; $(wc -l <"$root/extractor/extractor.cr") lines of extractor, $(wc -l <"$root/ql/lib/crystal.dbscheme") lines of dbscheme"
+echo "pack built; $(cat "$root"/src/*.cr | wc -l) lines of extractor, $(wc -l <"$root/ql/lib/crystal.dbscheme") lines of dbscheme"
 
 step "2. build and run the app (crystal $(crystal env CRYSTAL_VERSION))"
 (cd "$demo/app" && crystal build src/pingnote.cr -o "$work/pingnote") >>"$log" 2>&1

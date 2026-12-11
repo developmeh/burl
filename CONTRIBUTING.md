@@ -755,6 +755,16 @@ citing where the decision is recorded. The decisions recorded here:
   runs Crystal projects and draws nothing. Its specs need kcov and
   libyaml, so they run only in `checks.muta-cr-spec`; `just spec muta-cr`
   builds that check.
+- **codeql-cr** — no coverage floor and no docs: it is built inside burl
+  and moves to its own repository once plan 2459 promotes it (Paul,
+  2026-12-10). **Revisit then, or when plan 2459's slice 3 lands.** Out of
+  gl-prim for good: it reads Crystal source and writes TRAP. Its TRAP
+  goldens are what burl's Crystal parses, so its specs run only in
+  `checks.codeql-cr-spec`; `just spec codeql-cr` builds that check. Its
+  fixtures and `demo/broken` are kept out of the formatter, because the
+  extractor is tested on code that does not parse. Its demo needs the
+  CodeQL CLI, which is unfree, so it is `just codeql-demo` and no check;
+  `just codeql-cr-no-codeql` fails if a check or package ever needs it.
 
 The lists the check reads, in the names its grid uses, and why each is
 separate:

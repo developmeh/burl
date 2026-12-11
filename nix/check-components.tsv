@@ -147,6 +147,10 @@ burl-otel-docs	shards
 raylib-widgets-spec	shards
 raylib-compose-spec	shards
 pglite-embed-spec	shards
+codeql-cr-spec	shards
+codeql-cr-dbscheme	shards
+codeql-cr-demo-app	shards
+codeql-cr-no-burl	shards
 plantuml-cli	plantuml
 plantuml-conformance	plantuml
 plantuml-control-selftest	plantuml

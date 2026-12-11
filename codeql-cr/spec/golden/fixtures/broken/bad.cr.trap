@@ -1,0 +1,15 @@
+#0=@"fixtures/broken/bad.cr;sourcefile"
+files(#0,"fixtures/broken/bad.cr")
+#1=@"fixtures/broken;folder"
+containerparent(#1,#0)
+folders(#1,"fixtures/broken")
+#2=@"fixtures;folder"
+containerparent(#2,#1)
+folders(#2,"fixtures")
+#3=@".;folder"
+containerparent(#3,#2)
+folders(#3,".")
+#4=*
+locations_default(#4,#0,6,3,6,3)
+#5=*
+diagnostics(#5,40,"parse-error","unexpected token: ""3""","fixtures/broken/bad.cr:6:3: unexpected token: ""3""",#4)

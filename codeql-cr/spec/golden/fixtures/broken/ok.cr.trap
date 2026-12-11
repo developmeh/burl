@@ -1,0 +1,15 @@
+#0=@"fixtures/broken/ok.cr;sourcefile"
+files(#0,"fixtures/broken/ok.cr")
+#1=@"fixtures/broken;folder"
+containerparent(#1,#0)
+folders(#1,"fixtures/broken")
+#2=@"fixtures;folder"
+containerparent(#2,#1)
+folders(#2,"fixtures")
+#3=@".;folder"
+containerparent(#3,#2)
+folders(#3,".")
+#4=*
+locations_default(#4,#0,1,1,3,3)
+#5=*
+top_level_defs(#5,"still_here",#4)

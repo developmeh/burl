@@ -281,5 +281,3 @@ module CodeqlCr
     0
   end
 end
-
-exit CodeqlCr.main(ARGV)

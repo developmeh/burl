@@ -61,9 +61,18 @@
         "raylib-compose"
         "ui"
         "muta-cr"
+        "codeql-cr"
         "play.cr"
         "seed_playground.cr"
       ];
+      # Inputs kept exactly as written, so the formatter never opens them:
+      # codeql-cr's extractor is tested on code that does not parse or is
+      # not formatted. `just format`'s `excludes=()` is the same list.
+      formatExcludes = [
+        "codeql-cr/fixtures"
+        "codeql-cr/demo/broken"
+      ];
+      excludeArgs = lib.concatMapStringsSep " " (e: "-e ${e}") formatExcludes;
       formatSrc = lib.fileset.toSource {
         root = ../..;
         fileset = lib.fileset.unions (map (p: ../.. + "/${p}") formatPaths);
@@ -82,7 +91,7 @@
           # note below could be printed -- and the note is the entire
           # point of catching it.
           set +e
-          crystal tool format --check ${lib.concatStringsSep " " formatPaths}
+          crystal tool format --check ${excludeArgs} ${lib.concatStringsSep " " formatPaths}
           rc=$?
           set -e
           if [ "$rc" -ne 0 ]; then

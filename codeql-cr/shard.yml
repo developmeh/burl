@@ -1,0 +1,8 @@
+name: codeql-cr
+version: 0.1.0
+description: A CodeQL extractor for Crystal, built on the compiler's own parser.
+crystal: ">= 1.21.0"
+license: MIT
+targets:
+  codeql-cr-extractor:
+    main: src/main.cr

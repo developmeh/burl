@@ -1,0 +1,19 @@
+#0=@"fixtures/nodefs/plain.cr;sourcefile"
+files(#0,"fixtures/nodefs/plain.cr")
+#1=@"fixtures/nodefs;folder"
+containerparent(#1,#0)
+folders(#1,"fixtures/nodefs")
+#2=@"fixtures;folder"
+containerparent(#2,#1)
+folders(#2,"fixtures")
+#3=@".;folder"
+containerparent(#3,#2)
+folders(#3,".")
+#4=*
+#5=*
+locations_default(#5,#0,6,1,6,28)
+calls(#4,"puts","",1,"",#5)
+#6=*
+#7=*
+locations_default(#7,#0,6,6,6,28)
+call_args(#6,#4,0,0,"""no top-level def here""",#7)
