@@ -1,6 +1,7 @@
 require "option_parser"
 require "./project"
 require "./coverage"
+require "./sites/cli"
 
 module Muta
   # The `muta-cr` command. Exit status: 0 answered, 1 usage, 2 a config
@@ -14,6 +15,7 @@ module Muta
         muta-cr map --root NAME --out DIR [--config FILE] [--binary PATH]
                     [--root-dir DIR] [--bare] [--jobs N] [--work DIR]
             Build one root's coverage map with kcov, into DIR/NAME.tsv.
+      #{Sites::CLI::USAGE}
 
       The config is FILE, or else the nearest muta-cr.yml at or above the
       current directory.
@@ -25,6 +27,8 @@ module Muta
       case command
       when "coverage" then coverage(rest, stdout, stderr)
       when "map"      then map(rest, stdout, stderr)
+      when "sites"    then Sites::CLI.sites(rest, stdout, stderr)
+      when "apply"    then Sites::CLI.apply(rest, stdout, stderr)
       when "-h", "--help", "help"
         stdout.puts USAGE
         0
