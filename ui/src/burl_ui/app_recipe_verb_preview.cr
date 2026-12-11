@@ -66,12 +66,12 @@ module Burl
         recipe_run_state.try(&.panel.preview?) || false
       end
 
-      # The open verb note's slots, in its pattern's order.
+      # The slots of the clause being previewed, in its pattern's order;
+      # none while a verb with several clauses has none picked.
       def recipe_verb_slots : Array(Burl::Verbs::Slot)
         none = [] of Burl::Verbs::Slot
-        id = @body_note_id || return none
-        verb = recipe_vocabulary(id, @body_editor.text).verb_notes[id]? || return none
-        verb.clauses.first?.try(&.slots) || none
+        at = recipe_verb_clause || return none
+        recipe_verb_clauses[at]?.try(&.slots) || none
       end
 
       # A slot's text: the field's while it has the keyboard, else what
@@ -153,11 +153,18 @@ module Burl
         recipe_verb_refresh!(state)
       end
 
-      # What the verb's steps would do with the values given now.
+      # What the picked clause's steps would do with the values given now;
+      # nothing while a verb with several clauses has none picked.
       private def recipe_verb_refresh!(state : RecipeRunState) : Nil
         id = @body_note_id || return
+        unless clause = recipe_verb_clause
+          state.foresight = [] of Burl::Recipe::Run::Foresight
+          state.verb_refusal = nil
+          return
+        end
         vocabulary = recipe_vocabulary(id, @body_editor.text)
-        sights = Burl::Recipe::Run.preview_verb(@notes, vocabulary, id, recipe_verb_given(state, vocabulary), recipe_run_day)
+        sights = Burl::Recipe::Run.preview_verb(@notes, vocabulary, id, recipe_verb_given(state, vocabulary),
+          recipe_run_day, clause)
         if sights.is_a?(String)
           state.foresight = [] of Burl::Recipe::Run::Foresight
           state.verb_refusal = sights
@@ -309,10 +316,11 @@ module Burl
       end
 
       # Each slot's field box, `{name, x, y, w, h}`, as laid out under
-      # VALUES. Computed from the layout, so a click before any frame
-      # resolves as one after it does.
+      # VALUES, below the CLAUSES list when there is one. Computed from
+      # the layout, so a click before any frame resolves as one after it
+      # does.
       def recipe_verb_field_boxes : Array({String, Int32, Int32, Int32, Int32})
-        y0 = recipe_verb_panel_y || return [] of {String, Int32, Int32, Int32, Int32}
+        y0 = recipe_verb_panel_y.try(&.+ recipe_verb_clauses_h) || return [] of {String, Int32, Int32, Int32, Int32}
         x = recipe_verb_field_x
         recipe_verb_slots.map_with_index do |slot, i|
           {slot.name, x, y0 + RUN_DOC_ROW + i * VERB_VALUE_ROW - 3, VERB_FIELD_W, RUN_DOC_ROW + 4}
@@ -336,10 +344,13 @@ module Burl
         recipe_verb_picks.map_with_index { |_, i| {x, y + h + i * RUN_DOC_ROW, w + 120, RUN_DOC_ROW} }
       end
 
-      # A click on the verb panel: a pick, then a field. True when it was
-      # one of them.
+      # A click on the verb panel: a pick, a clause, then a field. True
+      # when it was one of them.
       def recipe_verb_clicked!(px : Int32, py : Int32) : Bool
         return false unless recipe_verb_bar? && recipe_run_state.try(&.panel.preview?)
+        if (top = recipe_verb_panel_y) && recipe_verb_pick_boxes.empty? && recipe_verb_clause_clicked!(px, py, top)
+          return true
+        end
         if index = recipe_verb_pick_boxes.index { |x, y, w, h| px >= x && px < x + w && py >= y && py < y + h }
           recipe_verb_accept_pick!(index)
           return true
@@ -380,7 +391,9 @@ module Burl
       # VALUES, a line per slot (`name  kind  text`, and what a link that
       # names no note says), and the picks under the focused field.
       def recipe_verb_value_lines(state : RecipeRunState) : Array({String, Symbol})
-        lines = [{"VALUES", :hint}] of {String, Symbol}
+        lines = recipe_verb_clause_lines.map { |text| {text, :hint} }
+        return lines unless recipe_verb_clause
+        lines << {"VALUES", :hint}
         id = @body_note_id
         vocabulary = id ? recipe_vocabulary(id, @body_editor.text) : nil
         recipe_verb_slots.each do |slot|
@@ -423,6 +436,14 @@ module Burl
         values = recipe_verb_value_lines(state)
         sights = recipe_verb_sight_lines(state)
         note_drawn_run_preview!(values.map(&.[0]) + sights.map(&.[1]))
+        draw_recipe_verb_clauses(top)
+        top += recipe_verb_clauses_h
+        unless recipe_verb_clause
+          # No clause picked: the hint stands where VALUES would, then the
+          # line that nothing is written.
+          draw_recipe_lines(sights, x, top + RUN_DOC_ROW + RUN_PAD)
+          return
+        end
         draw_text("VALUES", x, top, MENU_FONT_SIZE, link_picker_detail_color)
         boxes = recipe_verb_field_boxes
         recipe_verb_slots.each_with_index do |slot, i|

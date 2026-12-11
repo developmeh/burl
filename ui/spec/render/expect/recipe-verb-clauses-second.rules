@@ -1,0 +1,14 @@
+# Plan 430, the VERB bar's clause picker (REVIEW 2468 item 9; frame clause-picker-03-tasks): the second clause picked and its x given Fresh.
+# Predicted: row 2 is marked picked; VALUES asks for a text x, given Fresh; only line 9 is previewed, renaming Y to Fresh; line 4 is not previewed.
+mode Tree
+selected 0
+row 0 title Tidy
+recipe_run_panel preview
+recipe_run_bar preview with values | preview, close | called by no recipe  .  nothing is written
+recipe_run_line ( ) one note  Tidy {x: note}
+recipe_run_line (x) text  Tidy {x: text}
+recipe_run_line VALUES
+recipe_run_line x  text  Fresh
+recipe_run_line line 9   Rename
+recipe_run_line would rename Y to Fresh
+recipe_run_line Nothing is written. To run it, call it from a recipe.

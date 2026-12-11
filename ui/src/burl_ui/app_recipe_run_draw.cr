@@ -375,6 +375,7 @@ require "./app_recipe_run_tasks"
 require "./app_recipe_run_conditions"
 require "./app_recipe_accept_panel"
 require "./app_recipe_verb_preview"
+require "./app_recipe_verb_clauses"
 
 module Burl
   module UI

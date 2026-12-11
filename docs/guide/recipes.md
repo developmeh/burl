@@ -64,7 +64,7 @@ A recipe then uses it like a built-in step: `Tidy [[Old projects]] for "home"`.
 - **The Doc line.** The line under `Verb:` starts with `Doc:` and says what the step does. Under it, each slot gets one line, `<slot>: what it means`. The list of steps that opens while you type shows the Doc line.
 - **Slots are names.** Inside the verb note, each slot is a name the steps can use bare, as `folder` and `project` are used above.
 - **Calling another verb.** A step in a verb note can be a built-in or another verb note, so verbs build on each other, up to 16 deep. A call to a verb note gives nothing to name with `as`.
-- **Preview.** A verb note never runs on its own. It runs when a recipe calls it. Its bar reads VERB, says which recipes call it, and has only **preview**: VALUES asks for a value for each slot, and below them burl lists what the steps would do with those values, writing nothing.
+- **Preview.** A verb note never runs on its own. It runs when a recipe calls it. Its bar reads VERB, says which recipes call it, and has only **preview**: VALUES asks for a value for each slot, and below them burl lists what the steps would do with those values, writing nothing. A verb with [several clauses](#one-verb-several-clauses) lists them first under CLAUSES, each labeled by the kind it takes, such as `one note` or `text`. Click one, and VALUES asks for that clause's slots and burl previews only its steps.
 - **Accepting.** Read and accept on a recipe shows the recipe and every verb note it reaches, and accepting it accepts them for that recipe. Editing a verb note un-accepts every recipe that reaches it: each one's bar reads `a verb it calls changed` until you read and accept it again.
 
 burl marks the `Verb:` line of a verb note that breaks a rule:

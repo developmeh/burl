@@ -14,10 +14,24 @@ module BurlRecipe
       if text.empty? || sig.literal_count.zero?
         return add(block.line, at, at + text.size, "A verb's pattern starts with a word, as in \"Tidy {folder: note}\".")
       end
-      exported = block == @parsed.export
-      exported ? shadow(sig, block, name_stop) : private_twin(sig, block, name_stop)
+      public_clause?(sig, block) ? shadow(sig, block, name_stop) : private_twin(sig, block, name_stop)
       doc_lines(sig, block, name_stop)
       sig.slots.each { |slot| @bindings[slot.name] = Binding.new(slot.kind, block.line, slot: true) }
+    end
+
+    # Whether `block` is one of this note's public clauses: its first
+    # block, or a later `Verb:` with the first block's words (ADR-0064,
+    # ruling 3), as `Vocabulary.public_clauses` counts them. Linted as a
+    # private verb, a later clause would be compared with the note's own
+    # clauses and marked as standing in for its own note.
+    private def public_clause?(sig : Signature, block : Block) : Bool
+      export = @parsed.export || return false
+      return true if block == export
+      return false unless export.kind.verb?
+      first = Signature.new(export.head, "", nil, Origin::Notebook, @note_id, export.line)
+      first.skeleton == sig.skeleton
+    rescue BadPattern
+      false
     end
 
     # A note's exported verb reads apart from every other public verb. Its

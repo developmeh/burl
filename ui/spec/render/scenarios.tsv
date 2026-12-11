@@ -8946,6 +8946,11 @@ recipe-verb-bar	-	4	1280x800
 recipe-verb-values	recipe-verb-preview	4	1280x800
 recipe-verb-picking	recipe-verb-preview,recipe-verb-value-next,type:[[Inb	4	1280x800
 recipe-verb-given	recipe-verb-preview,recipe-verb-value-next,type:[[Inb,recipe-verb-value-commit,recipe-verb-value-commit	4	1280x800
+# Plan 430, the VERB bar's clause picker (Paul, 2026-12-11, REVIEW 2468 item 9: "The clause picker as drawn in 01-06"): a verb with two clauses, none picked, each picked, and heads that wrap.
+recipe-verb-clauses-none	recipe-verb-preview	4	1280x800
+recipe-verb-clauses-first	recipe-verb-preview,recipe-verb-clause-next	4	1280x800
+recipe-verb-clauses-second	recipe-verb-preview,recipe-verb-clause-next,recipe-verb-clause-next,recipe-verb-value-next,type:Fresh,recipe-verb-value-commit	4	1280x800
+recipe-verb-clauses-long	recipe-verb-preview,recipe-verb-clause-next	4	1280x800
 # Plan 280 (Paul, 2026-11-22: "A new kind, restyled"): the copy bolds a run
 # of one note's text and changes nothing else. The preview's row used to
 # read "retitled" -- the styling is on the body, not the title -- and now

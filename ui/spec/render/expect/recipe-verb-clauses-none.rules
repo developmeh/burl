@@ -1,0 +1,12 @@
+# Plan 430, the VERB bar's clause picker (Paul, 2026-12-11, REVIEW 2468 item 9; frame clause-picker-01-none-picked): preview opened on a verb with two clauses.
+# Predicted: CLAUSES lists both, each labeled by the kind its x takes, none picked; the hint stands where VALUES would; no step is previewed, only the line that nothing is written.
+mode Tree
+selected 0
+row 0 title Tidy
+recipe_run_panel preview
+recipe_run_bar preview with values | preview, close | called by no recipe  .  nothing is written
+recipe_run_line CLAUSES
+recipe_run_line ( ) one note  Tidy {x: note}
+recipe_run_line ( ) text  Tidy {x: text}
+recipe_run_line This verb has 2 clauses. Pick one to give it values.
+recipe_run_line Nothing is written. To run it, call it from a recipe.
