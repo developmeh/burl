@@ -25,6 +25,7 @@ require "./muta/oracle"
 require "./muta/sites"
 require "./muta/aspect/classifier"
 require "./muta/cli"
+require "./muta/gate"
 
 module Muta
   VERSION = "0.1.0"

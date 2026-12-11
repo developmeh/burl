@@ -1,0 +1,11 @@
+n	file	line	op	token	landed	affine	build	verdict	killers	secs
+1	src/alpha.cr	6	CMP_BOUNDARY	<	yes	spec/alpha_spec.cr	0	KILLED-BY-AFFINE	failure	spec.alpha_spec.Alpha keep? refuses a negative;	3
+2	src/alpha.cr	7	COND_INVERT	unless	yes	spec/alpha_spec.cr	0	SURVIVED		9
+3	src/alpha.cr	3	NUM_LITERAL	const	yes	spec/alpha_spec.cr	0	AFFINE-SURVIVOR		2
+4	src/alpha.cr	12	BOOL_CONNECTOR	&&	yes	spec/alpha_spec.cr	0	STILLBORN		1
+5	src/alpha.cr	16	CMP_NEGATE	==	yes	spec/alpha_spec.cr	0	KILLED-BY-AFFINE	error	spec.alpha_spec.Alpha same? raises on nil;	3
+6	src/beta.cr	4	CMP_BOUNDARY	>=	yes	spec/beta_spec.cr	0	SURVIVED		8
+7	src/beta.cr	9	BOOL_CONNECTOR	||	yes	spec/beta_spec.cr	0	KILLED-BY-AFFINE	failure	spec.beta_spec.Beta any? is an or;	2
+8	src/beta.cr	13	CMP_NEGATE	!=	yes	spec/beta_spec.cr	0	AFFINE-SURVIVOR		2
+9	src/beta.cr	17	BOOL_LITERAL	true	yes	spec/beta_spec.cr	0	NO-AFFINE		0
+10	src/beta.cr	4	EARLY_EXIT	guard	NO-notfound	-	-	NOT-APPLIED		0

@@ -1,0 +1,27 @@
+# THE CHAIN, whole. Each drop is a population statement.
+#
+#   rows in the results file          40   one per mutant ATTEMPTED
+#     - edit did not land              1   no result; not a weak one
+#     = applied                       39
+#       - stillborn                    7   the COMPILER caught it -- not the tests
+#       - no affine spec file          0   pays the full suite; a FLOOR term
+#       - affine file unusable         0   will not compile alone; a FLOOR term
+#       - did not finish               0   no verdict; see the row for which cause
+#       - crashed                      0   the spec binary died; no verdict, see the row
+#       = judged                      32   <- the denominator any ratio is over
+#           killed                    19
+#             by assertion            17
+#             by exception ONLY        2   died of a CRASH, not of an assertion
+#           not killed                13   = the rows below
+#             survived BOTH suites     3   the full suite ran and nothing killed it
+#             affine only             10   THE FULL SUITE NEVER RAN -- budget spent
+#
+# `affine only` is NOT a survivor. It is a mutant the cheap pass did
+# not kill and the expensive pass was never asked about, and calling
+# it survived overstates what was measured. The rows below carry
+# which, in the `stage` column.
+#
+# NEVER QUOTE A KILL COUNT WITHOUT THE SPLIT. A criterion observing
+# only "an exception was raised" cannot kill a mutant where both
+# versions raise -- merkle.cr:606 is the worked instance.
+#

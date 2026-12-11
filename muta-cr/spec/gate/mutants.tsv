@@ -1,0 +1,46 @@
+# Each guard of the gate, neutered one at a time (gate-mutants.sh). A row
+# is: the arm, the examples that must go red and no others (separated by
+# `|`), the file, the text replaced, which must occur exactly once, and
+# what replaces it. The ports of mutation/selftest-mutations.sh carry its
+# arm names; an arm with several examples is one of its `try_set` arms.
+writer: population	writer: no population	src/muta/gate/survivors.cr	unless o.population == "whole" || o.population =~ /\Asample .+/	unless true
+writer: results exist	writer: empty results	src/muta/gate/results.cr	unless File.file?(path) && File.size(path) > 0	unless true
+writer: some rows	writer: a header and no rows	src/muta/gate/survivors.cr	has a header and no rows", 2) if rows.empty?	has a header and no rows", 2) if false
+commit equality	writer: wrong commit	src/muta/gate/survivors.cr	if head.nil? || at != head	if false
+writer: clean tree	writer: a dirty tree	src/muta/gate/survivors.cr	          return path	          next
+writer: runner paths	writer: the runner's own paths are not dirt	src/muta/gate/survivors.cr	next if l.starts_with?("?? ") && runner_paths.any? { |p| runner_path?(p, path) }	next if false
+token_present (drift)	writer: a drifted site	src/muta/gate/survivors.cr	unless token_present?(text, r.line, r.op, r.token)	unless true
+writer: hash the line	writer: the line hash is over the trimmed line|writer: matches survivors.sh on the synthetic results|writer: identical lines in one def get their own keys	src/muta/gate/survivors.cr	Digest::MD5.hexdigest(t ? "#{t}\n" : "")[0, 8]	Digest::MD5.hexdigest("")[0, 8]
+writer: repeated lines	writer: identical lines in one def get their own keys	src/muta/gate/survivors.cr	k > 1 ? "#{h}##{k}" : h	h
+chain: judged x-check	chain: an unenumerated verdict	src/muta/gate/chain.cr	if by_sub != by_add	if false
+chain: landed x-check	chain: a row that did not land and is not NOT-APPLIED	src/muta/gate/chain.cr	if @rows - v("NOT-APPLIED") != @applied	if false
+chain: killer present	chain: a kill with no killer	src/muta/gate/chain.cr	if no_killer > 0	if false
+chain: CRASHED term	chain: CRASHED is its own term	src/muta/gate/chain.cr	 - v("DID-NOT-FINISH") - v("CRASHED")	 - v("DID-NOT-FINISH")
+chain: whole killers	chain: a later failure is by assertion|chain: a name holding ;failure is still an exception|results: the killers run from field 10 to the one before secs|chain: CRASHED is its own term|chain: matches chain.awk on the 40-mutant run|writer: a drifted site|writer: identical lines in one def get their own keys|writer: matches survivors.sh on the synthetic results|writer: the runner's own paths are not dirt	src/muta/gate/results.cr	legacy_killers(f[9..-2].join('\t'))	legacy_killers(f[9])
+results: a killer starts with its kind and a tab	chain: a name holding ;failure is still an exception|results: a name holding ; and ;failure is one killer	src/muta/gate/results.cr	mark = "#{kind}\t".to_slice	mark = kind.to_slice
+results: row length	results: a short row	src/muta/gate/results.cr	if ours ? f.size != COLUMNS.size : f.size < COLUMNS.size	if false
+results: escape ;	results: muta-cr's format round-trips any example name	src/muta/gate/results.cr	';' => "%3B", 	
+fresh: file exists	fresh: no survivors file	src/muta/gate/ratchet.cr	unless File.file?(survivors) && File.size(survivors) > 0	unless true
+fresh: zero survivors	fresh: zero survivors	src/muta/gate/ratchet.cr	        if rows == 0	        if false
+fresh: blank rows	fresh: zero survivors	src/muta/gate/ratchet.cr	!l.starts_with?('#') && !l.empty?	!l.starts_with?('#')
+fresh: one commit line	fresh: two commit lines	src/muta/gate/ratchet.cr	if (n = headers(text, "commit")) != 1	if (n = headers(text, "commit")) != 1 && false
+fresh: full sha	fresh: a symbolic commit	src/muta/gate/ratchet.cr	if Git.commit(worktree, rec, real: true) != rec	if false
+fresh: population	fresh: no population line	src/muta/gate/ratchet.cr	if headers(text, "population") != 1 || !(p == "whole" || p =~ /\Asample .+/)	if false
+fresh: ancestry	fresh: recorded elsewhere	src/muta/gate/ratchet.cr	unless Git.run(worktree, ["merge-base", "--is-ancestor", rec, want], real: true).ok	unless true
+fresh: diff checked	fresh: a diff that fails	src/muta/gate/ratchet.cr	unless diff.ok	unless true
+fresh: no deletions	fresh: a source renamed in	src/muta/gate/ratchet.cr	unless gone.empty?	unless true
+fresh: allowlist	fresh: a source change after|fresh: a replaced commit|fresh: a hidden submodule|tag: marker, then a source change|tag: a replaced commit	src/muta/gate/ratchet.cr	unless extra.empty?	unless true
+fresh: no renames	fresh: a source renamed in	src/muta/gate/ratchet.cr	"--no-renames", 	
+fresh: no replace	fresh: a replaced commit|tag: a replaced commit	src/muta/gate/git.cr	real ? {"GIT_NO_REPLACE_OBJECTS" => "1"} : nil	nil
+fresh: submodules	fresh: a hidden submodule	src/muta/gate/ratchet.cr	"--ignore-submodules=none", 	
+fresh: operator set	fresh: other operator set	src/muta/gate/ratchet.cr	if opset != OPERATOR_SET	if false
+tag: committed	tag: marker, notes not committed	src/muta/gate/ratchet.cr	shown = Git.run(worktree, ["show", "HEAD:#{rp}"], real: true)	shown = Git::Result.new(File.file?(File.join(worktree, rp)), File.file?(File.join(worktree, rp)) ? File.read(File.join(worktree, rp)) : "")
+tag: as committed	tag: marker only in the working copy	src/muta/gate/ratchet.cr	unless shown.ok && Git.run(worktree, ["diff", "--quiet", "HEAD", "--", rp], real: true).ok	unless shown.ok
+tag: a marker at all	tag: no survivors, no marker	src/muta/gate/ratchet.cr	if declared.empty?	if false
+tag: one marker line	tag: two markers	src/muta/gate/ratchet.cr	if declared.size != 1	if false
+tag: exact marker	tag: marker, near miss	src/muta/gate/ratchet.cr	Regex.new("\\A#{parts.join}\\z")	Regex.new("\\A#{parts.join}\\z".gsub("\\-\\-", "\\-+"))
+tag: full sha	tag: marker, abbreviated	src/muta/gate/ratchet.cr	if Git.commit(worktree, sha, real: true) != sha	if false
+tag: same tree	tag: marker, then a source change|tag: a replaced commit	src/muta/gate/ratchet.cr	release_only("#{rp}'s declared commit", sha, head, worktree, policy)	nil
+compare: one pop line	compare: no population line	src/muta/gate/ratchet.cr	if (n = headers(text, "population")) != 1	if (n = headers(text, "population")) != 1 && false
+compare: whole only	compare: a sample	src/muta/gate/ratchet.cr	if (p = header(text, "population")) != "whole"	if false
+audit: unruled	audit: unruled survivors	src/muta/gate/ratchet.cr	unless open.empty?	unless true

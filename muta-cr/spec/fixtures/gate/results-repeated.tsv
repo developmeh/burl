@@ -1,0 +1,4 @@
+n	file	line	op	token	landed	affine	build	verdict	killers	secs
+1	src/gamma.cr	4	CMP_BOUNDARY	<	yes	spec/gamma_spec.cr	0	SURVIVED		5
+2	src/gamma.cr	5	CMP_BOUNDARY	>	yes	spec/gamma_spec.cr	0	KILLED-BY-AFFINE	failure	spec.gamma_spec.Gamma clamp caps;	2
+3	src/gamma.cr	6	CMP_BOUNDARY	<	yes	spec/gamma_spec.cr	0	SURVIVED		5

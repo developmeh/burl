@@ -113,6 +113,38 @@ somewhere other than the project, as a nix build does. `--bare` takes
 `crystal` and `kcov` from PATH instead of the root's toolchain prefix.
 `--jobs N` runs N kcov runs at once.
 
+## Writing the survivors file and gating a release
+
+A finished run leaves a results file, one row per mutant. In burl:
+
+    muta-cr survivors results.tsv . <the commit the run measured> whole > mutation/survivors.tsv
+
+writes the survivors file: a header naming the commit, the operator set
+and the population, the chain of stage counts, then one row per mutant
+nothing killed. The worktree must be clean and checked out at that
+commit, because a spec added since the run can kill a survivor. The
+population is `whole` or `sample <what was drawn>`. `muta-cr chain
+results.tsv` prints the chain alone.
+
+A survivor's key is `file|operator|token|def|line-hash`, not a line
+number, so an edit above a survivor leaves its key alone. When the same
+line appears more than once in one def, the second and later copies have
+`#2`, `#3` added to the hash, so each keeps its own key. The bash writer
+gave them one key between them.
+
+`muta-cr ratchet` reads the file:
+
+| Verb | Answers | Refuses when |
+|---|---|---|
+| `fresh FILE WORKTREE` | Is the file about this tree? | The tree is not the measured commit plus `gate.release_files`; the commit is not one full sha; the population or operator set is not the one expected; the file has no rows. |
+| `tag FILE NOTES WORKTREE` | May this tree be tagged? | Neither `fresh` passes nor the committed notes carry exactly one `gate.unmeasured_marker` line naming a commit this tree matches, apart from the release's files. |
+| `audit FILE DECISIONS` | Is every survivor ruled? | A survivor's key has no row in the decisions file. |
+| `compare OLD NEW` | Which keys were killed and which are new? | Either file is not a whole-tree run. |
+
+It reads the results files the bash runner writes, whose killers column
+holds tabs, as well as its own format, where no field holds a tab or a
+`;`. `Muta::Gate::Results` writes that format.
+
 ## The config
 
 `muta-cr.yml`, found at or above the current directory, or named with
@@ -156,6 +188,8 @@ default.
 | `survivors_header` | The first line of the survivors file a release gate reads. |
 | `notify` | A command run when a long run stops. |
 | `coverage.map_command` | A command printing the directory that holds `<root>.tsv` for each root. |
+| `gate.release_files` | The paths a release may change after its measurement, each a regex over the whole path. Read by `ratchet fresh` and `tag`. |
+| `gate.unmeasured_marker` | The line a release's notes carry when it ships unmeasured, with `{box}` and `{sha}` where the run's box and the measured commit go. |
 
 `{project}` in any command becomes the project's absolute directory.
 
@@ -175,6 +209,10 @@ The command is a thin layer over `Muta`, which a caller can use directly:
   failed against a baseline, split into assertion failures and exceptions.
 - `Muta::Aspect` is required into a target's spec suite, not linked: it
   reports which assertions use a loose matcher, and never judges them.
+
+- `Muta::Gate` writes the survivors file (`Survivors`), counts the chain
+  (`Chain`), reads and writes results (`Results`), and answers the
+  ratchet's four questions (`Ratchet`).
 
 `examples/pipeline_demo.cr` runs Schemata and Oracle end to end on the
 calc fixture.
@@ -196,6 +234,11 @@ site finder, and passes only when every row they disagree on is listed in
 lists every site under `backend/src` and `ui/src` and applies each one.
 `packages.muta-cr-sites-tree` is the whole-tree comparison as a report.
 
+`checks.muta-cr-gate-mutants` runs `gate-mutants.sh`: it removes each
+guard of the gate in turn and requires exactly the examples
+`spec/gate/mutants.tsv` names to go red. A gate made of refusals has no
+output to watch go wrong, so this is how a guard is shown to be watched.
+
 `proto/` holds the three prototypes the library grew from, each with the
 commands it was run with and their output in its `RESULT.md`.
 
@@ -208,7 +251,8 @@ commands it was run with and their output in its `RESULT.md`.
   `packages.muta-cr-coverage-map`, `checks.muta-cr-spec`,
   `checks.muta-cr-spec-floor`, `checks.muta-cr-no-burl`,
   `checks.muta-cr-sites-parity`, `checks.muta-cr-sites-landed`,
-  `packages.muta-cr-sites-tree`.
+  `packages.muta-cr-sites-tree`, `checks.muta-cr-gate-mutants`.
 - **Design and slices.** burl.burl note 142 (design); plan 310, slice 5
-  (note 721), slice 5-1 (note 1049) and slice 5-2 (note 1050);
+  (note 721), slice 5-1 (note 1049), slice 5-2 (note 1050) and slice 5-4
+  (note 1052);
   `PROMOTION.md` for how the prototypes became the library.

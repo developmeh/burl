@@ -37,7 +37,7 @@
       # 0, so the summary must say 0 pending.
       suiteFor = name: p: p.stdenv.mkDerivation {
         inherit name src;
-        nativeBuildInputs = [ p.crystal p.kcov ];
+        nativeBuildInputs = [ p.crystal p.kcov p.git ];
         buildInputs = [ p.libyaml ];
         buildPhase = ''
           export HOME=$TMPDIR CRYSTAL_CACHE_DIR=$TMPDIR/crystal-cache
@@ -178,6 +178,31 @@
           echo "muta-cr-sites-landed: $n sites in $(wc -l < files) files, each landed on its line" | tee $out
         '';
       };
+
+      # Each guard of the release gate neutered in turn, and exactly the
+      # examples spec/gate/mutants.tsv names must go red (gate-mutants.sh).
+      # One compile per arm, NIX_BUILD_CORES of them at a time.
+      gateChecks = lib.optionalAttrs isLinux {
+        muta-cr-gate-mutants = pkgs.stdenv.mkDerivation {
+          name = "muta-cr-gate-mutants";
+          inherit src;
+          nativeBuildInputs = [ pkgs.crystal pkgs.git ];
+          buildInputs = [ pkgs.libyaml ];
+          buildPhase = ''
+            export HOME=$TMPDIR
+            set +e
+            bash ${./gate-mutants.sh} . "''${NIX_BUILD_CORES:-1}" > $TMPDIR/mutants.log 2>&1
+            status=$?
+            set -e
+            cat $TMPDIR/mutants.log
+            [ "$status" = 0 ] || exit "$status"
+          '';
+          installPhase = ''
+            mkdir -p $out
+            cp $TMPDIR/mutants.log $out/
+          '';
+        };
+      };
     in
     {
       packages = {
@@ -220,6 +245,6 @@
           plant "require out of muta-cr" 'require "../../../backend/src/burl"'
           touch $out
         '';
-      } // sitesChecks;
+      } // sitesChecks // gateChecks;
     };
 }
