@@ -119,6 +119,65 @@
       # ui's spec check compiles with `crystal spec`; muta-cr compiles the
       # same specs itself, with -no-pie for kcov.
       ui-map = mapOf "ui" config.checks.burl-ui-spec "crystal spec --no-color\n" "";
+
+      # burl's own sources, as `muta-cr sites` reads them: every .cr file
+      # under backend/src and ui/src, a superset of the population a run
+      # mutates (mutation/population.sh), with the config whose macro
+      # flags decide the live branches.
+      burl-tree = lib.fileset.toSource {
+        root = ../.;
+        fileset = lib.fileset.unions [
+          ../muta-cr.yml
+          (lib.fileset.fileFilter (f: f.hasExt "cr") ../backend/src)
+          (lib.fileset.fileFilter (f: f.hasExt "cr") ../ui/src)
+        ];
+      };
+      bash-sites = lib.fileset.toSource {
+        root = ../mutation;
+        fileset = lib.fileset.unions [ ../mutation/mask.awk ../mutation/sites.awk ];
+      };
+      listTree = ''
+        cp -r ${burl-tree} tree && chmod -R u+w tree
+        (cd tree && find backend/src ui/src -name '*.cr' | LC_ALL=C sort) > files
+      '';
+
+      # The sites of every file in burl's tree from muta-cr and from the
+      # bash tool, with the rows only one of them lists. A report, not a
+      # check: which rows differ changes with the tree, and plan 310's
+      # slice 5-2 explains each at a named master.
+      sites-tree = pkgs.runCommand "muta-cr-sites-tree" { nativeBuildInputs = [ muta-cr ]; } ''
+        ${listTree}
+        mkdir -p $out
+        (cd tree && muta-cr sites --config muta-cr.yml --rev tree --files ../files) > $out/muta-cr.txt
+        (cd tree && xargs grep -Hn ''' < ../files | awk -f ${bash-sites}/mask.awk -f ${bash-sites}/sites.awk) > $out/awk.txt
+        tail -n +2 $out/muta-cr.txt | LC_ALL=C sort > m
+        LC_ALL=C sort $out/awk.txt > a
+        LC_ALL=C comm -23 m a > $out/muta-cr-only.txt
+        LC_ALL=C comm -13 m a > $out/awk-only.txt
+        echo "files $(wc -l < files) muta-cr $(wc -l < m) awk $(wc -l < a) muta-cr-only $(wc -l < $out/muta-cr-only.txt) awk-only $(wc -l < $out/awk-only.txt)" | tee $out/summary
+      '';
+
+      sitesChecks = {
+        # Every fixture under spec/fixtures/sites differs from the bash tool
+        # by exactly the rows awk-parity.tsv lists, each naming an awk defect.
+        muta-cr-sites-parity = pkgs.runCommand "muta-cr-sites-parity" { } ''
+          set -o pipefail
+          bash ${./sites-parity.sh} ${muta-cr}/bin/muta-cr ${bash-sites} ${./spec/fixtures/sites} | tee verdict
+          tail -1 verdict > $out
+        '';
+
+        # Every site muta-cr lists in burl's tree applies, and its edit lands
+        # on the site's own line (mutation/lib.sh, mut_assert_landed). The
+        # floor stops an empty listing passing: 33,953 sites in 729 files at
+        # 51ea6ca6.
+        muta-cr-sites-landed = pkgs.runCommand "muta-cr-sites-landed" { nativeBuildInputs = [ muta-cr ]; } ''
+          ${listTree}
+          (cd tree && muta-cr sites --config muta-cr.yml --rev tree --files ../files --check-landed) > sites
+          n="$(($(wc -l < sites) - 1))"
+          [ "$n" -ge 20000 ] || { echo "muta-cr-sites-landed: $n sites is under the floor of 20000" >&2; exit 1; }
+          echo "muta-cr-sites-landed: $n sites in $(wc -l < files) files, each landed on its line" | tee $out
+        '';
+      };
     in
     {
       packages = {
@@ -129,6 +188,7 @@
           ln -s ${backend-map}/backend.tsv $out/backend.tsv
           ln -s ${ui-map}/ui.tsv $out/ui.tsv
         '';
+        muta-cr-sites-tree = sites-tree;
       };
 
       # kcov is Linux only, and the suite's integration specs need it.
@@ -160,6 +220,6 @@
           plant "require out of muta-cr" 'require "../../../backend/src/burl"'
           touch $out
         '';
-      };
+      } // sitesChecks;
     };
 }

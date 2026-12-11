@@ -22,6 +22,7 @@ require "./muta/project"
 require "./muta/coverage"
 require "./muta/schemata"
 require "./muta/oracle"
+require "./muta/sites"
 require "./muta/aspect/classifier"
 require "./muta/cli"
 

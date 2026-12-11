@@ -1,0 +1,20 @@
+# Every row where muta-cr sites and the bash tool (mutation/mask.awk plus
+# mutation/sites.awk) disagree on a fixture, and the awk defect it shows.
+# sites-parity.sh fails unless each fixture differs by exactly these rows,
+# and a fixture with no row here must agree. Columns: fixture, the side
+# that lists the row, line:OPERATOR:token, the defect.
+char_in_interpolation.cr	muta-cr	15:CMP_BOUNDARY:<	char literal inside #{...} read as code
+char_in_interpolation.cr	muta-cr	15:COND_INVERT:if	char literal inside #{...} read as code
+char_in_interpolation.cr	muta-cr	15:BOOL_LITERAL:false	char literal inside #{...} read as code
+char_in_interpolation.cr	muta-cr	15:EARLY_EXIT:guard	char literal inside #{...} read as code
+char_in_interpolation.cr	muta-cr	16:BOOL_LITERAL:true	char literal inside #{...} read as code
+percent_after_keyword.cr	awk	5:CMP_BOUNDARY:<	percent literal after a keyword read as modulo
+inline_gate.cr	awk	5:CMP_BOUNDARY:<	darwin gate written inline not recognized
+compound_gate.cr	awk	7:CMP_BOUNDARY:<=	gate condition other than if flag?(:darwin|:linux) not recognized
+compound_gate.cr	awk	7:EARLY_EXIT:guard	gate condition other than if flag?(:darwin|:linux) not recognized
+compound_gate.cr	awk	10:CMP_BOUNDARY:>=	gate condition other than if flag?(:darwin|:linux) not recognized
+compound_gate.cr	awk	10:EARLY_EXIT:guard	gate condition other than if flag?(:darwin|:linux) not recognized
+heredoc_interpolation.cr	muta-cr	7:CMP_BOUNDARY:<	heredoc #{...} masked as literal
+quoted_heredoc.cr	awk	7:CMP_BOUNDARY:<	heredoc with a quoted terminator (<<-'TEXT') read as code
+quoted_heredoc.cr	awk	7:COND_INVERT:if	heredoc with a quoted terminator (<<-'TEXT') read as code
+quoted_heredoc.cr	awk	7:BOOL_LITERAL:true	heredoc with a quoted terminator (<<-'TEXT') read as code

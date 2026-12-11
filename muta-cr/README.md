@@ -44,6 +44,54 @@ the SHA-256 of every source file it was built from, and a question about
 a file that has changed since is refused with exit 3 rather than answered
 from old line numbers.
 
+## Listing where a mutant can go
+
+    nix run .#muta-cr -- sites backend/src/burl/notes.cr ui/src/ui.cr > sites.txt
+
+writes every mutation site in those files, one per line, under a
+`#rev <sha>` line naming the commit the line numbers describe:
+
+    #rev 51ea6ca671ff195ec44b4696f29d9e3b3330c58d
+    backend/src/burl/notes.cr:103:BOOL_LITERAL:false
+    backend/src/burl/notes.cr:3640:CMP_NEGATE:!=
+
+A site is `path:line:OPERATOR:token`. When a token appears on a line more
+than once, the second is `tok#2`, the third `tok#3`, counted left to
+right. This format is the bash runner's, and survivors and decisions
+files key on it, so it does not change. `--files LIST` reads more paths
+from a file, one per line, and `--rev SHA` stamps a tree that is not a
+git checkout.
+
+Which text is code comes from the Crystal compiler's own parser, not a
+second tokenizer, so nothing inside a string, char, regex, heredoc or
+comment is ever a site. A macro branch the config's `macro_flags` rule
+out is not code either: on Linux, the darwin side of
+`{% if flag?(:darwin) %}` is never compiled, and a mutant there could
+only survive. A condition the flags do not decide, such as `env("X")`,
+leaves both branches as code. The body of a `macro` definition is not
+listed, since it is compiled only where the macro is called.
+
+    nix run .#muta-cr -- apply 'backend/src/burl/notes.cr:3640:CMP_NEGATE:!='
+
+prints that file with the site applied. `sites --check-landed` applies
+every site it lists and refuses one whose edit does not land on its own
+line: a mutant applied to the wrong line and scored under the right one
+would be a silent error. The operators are operator set v1, the bash
+runner's (`mutation/OPERATOR_SET` in burl):
+
+| Operator | Edit |
+|---|---|
+| `CMP_BOUNDARY` | `<` `<=` `>` `>=` shifted one step |
+| `CMP_NEGATE` | `==` and `!=` swapped |
+| `BOOL_CONNECTOR` | `&&` and `||` swapped |
+| `COND_INVERT` | `if` and `unless` swapped |
+| `BOOL_LITERAL` | `true` and `false` swapped |
+| `NUM_LITERAL` | `CONST = n` becomes `n + 1` |
+| `EARLY_EXIT` | a line opening `return`, `next` or `break` deleted |
+
+A file the parser refuses stops the listing (exit 5) rather than giving
+no sites, which would read as a smaller tree.
+
 ## How a map is built
 
     muta-cr map --root backend --out maps/
@@ -101,7 +149,7 @@ default.
 | `roots[].spec_pattern` | Which files under `spec` are spec files. Default `*_spec.cr`. |
 | `roots[].toolchain` | A command prefix every `crystal` and `kcov` call goes through: a dev shell, a container, or nothing. |
 | `roots[].link_flags` | Extra flags for the linker when muta-cr compiles the root. |
-| `roots[].population` | Which files a mutation run mutates: `from: linked` (the files the spec binary links) or `from: globs` with `globs`, minus `exclude`. Read by the slice that finds mutation sites. |
+| `roots[].population` | Which files a mutation run mutates: `from: linked` (the files the spec binary links) or `from: globs` with `globs`, minus `exclude`. Not read yet: `muta-cr sites` takes its files on the command line. |
 | `macro_flags.set`, `unset` | Compile-time flags a build has set and unset, so that a branch the build never compiles is not mutated. |
 | `runner_paths` | Paths a runner writes into the tree, which a clean-tree check ignores. |
 | `refuse_cache_dirs` | Compiler caches a run must not share. `~` is expanded. |
@@ -118,6 +166,8 @@ The command is a thin layer over `Muta`, which a caller can use directly:
 - `Muta::Project` and `Muta::Root` hold the config.
 - `Muta::Coverage` builds and reads the maps (`Builder`, `Map`) and
   answers for a line (`Coverage.answer`).
+- `Muta::Sites` lists sites (`Finder`), applies one (`Apply`) and checks
+  that it landed (`Apply.not_landed`), all through one `CodeMask`.
 - `Muta::Schemata` puts every mutant behind an environment switch, so one
   compile serves them all, and drops a mutant that does not type-check
   on its own as STILLBORN, a category of its own.
@@ -139,6 +189,13 @@ it on the Crystal nixpkgs ships, the oldest one `shard.yml` claims. The
 fixtures under `spec/fixtures/` are tiny Crystal projects; the suite never
 runs against burl itself.
 
+Two checks run `muta-cr sites` against burl. `checks.muta-cr-sites-parity`
+compares each fixture under `spec/fixtures/sites/` with the bash runner's
+site finder, and passes only when every row they disagree on is listed in
+`awk-parity.tsv` with the awk defect it shows. `checks.muta-cr-sites-landed`
+lists every site under `backend/src` and `ui/src` and applies each one.
+`packages.muta-cr-sites-tree` is the whole-tree comparison as a report.
+
 `proto/` holds the three prototypes the library grew from, each with the
 commands it was run with and their output in its `RESULT.md`.
 
@@ -149,7 +206,9 @@ commands it was run with and their output in its `RESULT.md`.
 - **burl's config.** `muta-cr.yml` at the top of burl's checkout.
 - **The flake module.** `muta-cr/flake-module.nix`: `packages.muta-cr`,
   `packages.muta-cr-coverage-map`, `checks.muta-cr-spec`,
-  `checks.muta-cr-spec-floor`, `checks.muta-cr-no-burl`.
+  `checks.muta-cr-spec-floor`, `checks.muta-cr-no-burl`,
+  `checks.muta-cr-sites-parity`, `checks.muta-cr-sites-landed`,
+  `packages.muta-cr-sites-tree`.
 - **Design and slices.** burl.burl note 142 (design); plan 310, slice 5
-  (note 721) and slice 5-1 (note 1049); `PROMOTION.md` for how the
-  prototypes became the library.
+  (note 721), slice 5-1 (note 1049) and slice 5-2 (note 1050);
+  `PROMOTION.md` for how the prototypes became the library.
