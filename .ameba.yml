@@ -70,6 +70,7 @@ Globs:
   - raylib-widgets/src/**/*.cr
   - raylib-compose/src/**/*.cr
   - ui/src/**/*.cr
+  - muta-cr/src/**/*.cr
   - play.cr
   - seed_playground.cr
 

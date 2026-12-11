@@ -63,6 +63,8 @@
           # ADR-0064: burl-recipe, in both of arch's lists, and read by
           # `layering-check.sh`'s rule 8.
           ../../burl-recipe/src
+          # Plan 310 slice 5: muta-cr, in both of arch's lists.
+          ../../muta-cr/src
         ];
       };
 

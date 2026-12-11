@@ -46,6 +46,7 @@
           ../../raylib-widgets/src
           ../../raylib-compose/src
           ../../ui/src
+          ../../muta-cr/src
           ../../play.cr
           ../../seed_playground.cr
         ];

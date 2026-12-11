@@ -1,0 +1,155 @@
+# muta-cr
+
+Mutation and reverse-coverage tooling for Crystal projects: which specs
+reach a line, and, as later slices land, whether any of them notices
+when the line is broken. This page is for someone pointing muta-cr at a
+project, and for someone changing muta-cr.
+
+muta-cr lives inside burl, its first user, and moves to its own
+repository once the mutation runner it replaces is retired. It never
+requires burl's code or names burl's namespace (`checks.muta-cr-no-burl`
+refuses both). Everything it knows about a project comes from one YAML
+file.
+
+## Asking which specs reach a line
+
+In burl's checkout:
+
+    nix run .#muta-cr -- coverage backend/src/burl/notes.cr:120
+
+prints one of three answers. A line some spec runs lists those spec
+files:
+
+    backend/src/burl/notes.cr:120 is covered by 3 spec files:
+      backend/spec/notes_spec.cr
+      ...
+
+A line no spec runs is uncovered. Crystal compiles only the methods
+something calls, so a method no spec reaches has no code for kcov to
+see:
+
+    backend/src/burl/notes.cr:120 is uncovered: no backend spec runs it.
+
+A line inside a `macro` definition is UNKNOWN. Crystal credits the code a
+macro generates to the line that calls the macro, so the definition shows
+no coverage even when its expansions ran. A mutant there runs the root's
+whole suite:
+
+    backend/src/burl/notes.cr:120 is UNKNOWN: it is inside a macro definition, ...
+
+The answer comes from a coverage map, one file per root, and the config
+says how to get it. burl's config runs `nix build .#muta-cr-coverage-map`,
+which builds both roots' maps from the files git tracks. A map records
+the SHA-256 of every source file it was built from, and a question about
+a file that has changed since is refused with exit 3 rather than answered
+from old line numbers.
+
+## How a map is built
+
+    muta-cr map --root backend --out maps/
+
+compiles every spec file of the root into one binary, lists its examples
+with a dry run, and then runs the binary once per spec file under kcov,
+with `--location` selecting only that file's examples. Each line kcov saw
+run is credited to that spec file. One compile serves every run, and a
+root of several hundred spec files is still one compile.
+
+The build refuses, with exit 4, when an example ran in no per-file run,
+or when kcov saw no line run at all. The second is kcov losing its
+breakpoints rather than a root no spec reaches; the binary is linked with
+`-no-pie` so that kcov places them correctly.
+
+`--binary PATH` uses a spec binary built elsewhere, which must have been
+compiled in the root's directory. `--root-dir DIR` reads the root from
+somewhere other than the project, as a nix build does. `--bare` takes
+`crystal` and `kcov` from PATH instead of the root's toolchain prefix.
+`--jobs N` runs N kcov runs at once.
+
+## The config
+
+`muta-cr.yml`, found at or above the current directory, or named with
+`--config`. Every key is checked, so a misspelled one is an error rather
+than a setting left at its default. burl's, at the top of its checkout:
+
+    version: 1
+    roots:
+      - name: backend
+        dir: backend
+        toolchain: [nix, develop, "{project}", -c]
+      - name: ui
+        dir: ui
+        toolchain: [nix, develop, "{project}#ui", -c]
+        link_flags: [-lraygui]
+        population:
+          from: linked
+          exclude: ["src/burl_ui/app*.cr"]
+    macro_flags:
+      set: [linux]
+      unset: [darwin]
+    coverage:
+      map_command: [nix, build, "{project}#muta-cr-coverage-map", --no-link, --print-out-paths]
+
+A root is a directory with its own sources and specs. A source file
+belongs to the root whose `dir` holds it, the deepest one when roots
+nest, and a file under no root's `src` is refused rather than given to a
+default.
+
+| Key | Meaning |
+|---|---|
+| `roots[].name`, `dir` | The root's name, and its directory relative to the project. Both required. |
+| `roots[].src`, `spec` | Its source and spec directories, relative to `dir`. Default `src` and `spec`. |
+| `roots[].spec_pattern` | Which files under `spec` are spec files. Default `*_spec.cr`. |
+| `roots[].toolchain` | A command prefix every `crystal` and `kcov` call goes through: a dev shell, a container, or nothing. |
+| `roots[].link_flags` | Extra flags for the linker when muta-cr compiles the root. |
+| `roots[].population` | Which files a mutation run mutates: `from: linked` (the files the spec binary links) or `from: globs` with `globs`, minus `exclude`. Read by the slice that finds mutation sites. |
+| `macro_flags.set`, `unset` | Compile-time flags a build has set and unset, so that a branch the build never compiles is not mutated. |
+| `runner_paths` | Paths a runner writes into the tree, which a clean-tree check ignores. |
+| `refuse_cache_dirs` | Compiler caches a run must not share. `~` is expanded. |
+| `survivors_header` | The first line of the survivors file a release gate reads. |
+| `notify` | A command run when a long run stops. |
+| `coverage.map_command` | A command printing the directory that holds `<root>.tsv` for each root. |
+
+`{project}` in any command becomes the project's absolute directory.
+
+## The library
+
+The command is a thin layer over `Muta`, which a caller can use directly:
+
+- `Muta::Project` and `Muta::Root` hold the config.
+- `Muta::Coverage` builds and reads the maps (`Builder`, `Map`) and
+  answers for a line (`Coverage.answer`).
+- `Muta::Schemata` puts every mutant behind an environment switch, so one
+  compile serves them all, and drops a mutant that does not type-check
+  on its own as STILLBORN, a category of its own.
+- `Muta::Oracle` scores a mutant killed or survived by which examples
+  failed against a baseline, split into assertion failures and exceptions.
+- `Muta::Aspect` is required into a target's spec suite, not linked: it
+  reports which assertions use a loose matcher, and never judges them.
+
+`examples/pipeline_demo.cr` runs Schemata and Oracle end to end on the
+calc fixture.
+
+## Running the checks
+
+    just spec muta-cr
+
+builds `checks.muta-cr-spec`: the suite with the real `crystal` and
+`kcov`, failing on any pending example. `checks.muta-cr-spec-floor` runs
+it on the Crystal nixpkgs ships, the oldest one `shard.yml` claims. The
+fixtures under `spec/fixtures/` are tiny Crystal projects; the suite never
+runs against burl itself.
+
+`proto/` holds the three prototypes the library grew from, each with the
+commands it was run with and their output in its `RESULT.md`.
+
+## References
+
+- **The mutation runner it replaces.** `mutation/` in burl, the bash and
+  awk runner; burl.burl plan 310.
+- **burl's config.** `muta-cr.yml` at the top of burl's checkout.
+- **The flake module.** `muta-cr/flake-module.nix`: `packages.muta-cr`,
+  `packages.muta-cr-coverage-map`, `checks.muta-cr-spec`,
+  `checks.muta-cr-spec-floor`, `checks.muta-cr-no-burl`.
+- **Design and slices.** burl.burl note 142 (design); plan 310, slice 5
+  (note 721) and slice 5-1 (note 1049); `PROMOTION.md` for how the
+  prototypes became the library.

@@ -77,8 +77,19 @@ rec {
   # passed and their example counts add up to the whole suite's. 1 runs
   # the binary as before. Linux only, like the binary itself.
   mkSpecCheck = { name, dir, bin, nativeBuildInputs ? [ ], buildInputs ? [ ], preBuild ? "", env ? { }, shards ? 1 }:
+    let
+      # The line that runs the suite, on Linux. passthru carries it, so a
+      # derivation that runs the same suite another way (muta-cr's
+      # coverage map) can replace exactly this line and keep the rest.
+      suiteRun = if shards > 1 then ''
+        bash ${./spec-shards.sh} ${toString shards} ${bin}/bin/spec-binary --no-color
+      '' else ''
+        ${bin}/bin/spec-binary --no-color
+      '';
+    in
     pkgs.stdenv.mkDerivation ({
       inherit name buildInputs;
+      passthru = { inherit bin suiteRun; };
       inherit (bin) src;
       nativeBuildInputs = [ pkgs.crystal ] ++ nativeBuildInputs;
       # The suite's scratch files go on the sandbox's /dev/shm, a tmpfs,
@@ -97,11 +108,7 @@ rec {
         fi
       '' + (if pkgs.stdenv.hostPlatform.isLinux then ''
         ${enterCompiledDir bin}
-      '' + (if shards > 1 then ''
-        bash ${./spec-shards.sh} ${toString shards} ${bin}/bin/spec-binary --no-color
-      '' else ''
-        ${bin}/bin/spec-binary --no-color
-      '') else ''
+      '' + suiteRun else ''
         crystal spec --no-color
       '');
       installPhase = "touch $out";

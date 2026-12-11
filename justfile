@@ -936,7 +936,7 @@ spec *ARGS:
     # One list. The shard names accepted as the first argument, and the
     # ones named when it is not one, are both this array; they used to
     # be three copies in this recipe.
-    all_shards=(todotxt plantuml burl-md burl-recipe raylib-widgets raylib-compose burl-otel backend ui)
+    all_shards=(todotxt plantuml burl-md burl-recipe raylib-widgets raylib-compose burl-otel backend ui muta-cr)
     shards=("${all_shards[@]}")
     named=
     case "${1:-}" in
@@ -972,10 +972,11 @@ spec *ARGS:
       echo "=== $shard"
       # burl-md vendors cr-cmark-gfm, whose postinstall needs cmake and the
       # network, so its specs run only in their nix check (nix/cmark-gfm.nix).
-      # burl-recipe depends on burl-md, so the same holds for it.
+      # burl-recipe depends on burl-md, so the same holds for it. muta-cr's
+      # specs need kcov and libyaml, which its nix check provides.
       # Arguments cannot reach a sandboxed spec run: refused when the shard
       # is the one asked for, and said aloud when it is one of all of them.
-      if [ "$shard" = burl-md ] || [ "$shard" = burl-recipe ]; then
+      if [ "$shard" = burl-md ] || [ "$shard" = burl-recipe ] || [ "$shard" = muta-cr ]; then
         if [ "$#" -gt 0 ]; then
           echo "$shard: arguments cannot reach its nix check, so it is not run: $*" >&2
           [ "$named" = "$shard" ] && rc=1
@@ -1266,7 +1267,7 @@ format:
     # in, and no two of them are compared by anything. The grid of which
     # shard is in which, measured rather than recalled, is in
     # CONTRIBUTING.md under "Adding a shard".
-    paths=(backend burl-otel todotxt plantuml burl-md burl-recipe raylib-widgets raylib-compose ui play.cr seed_playground.cr)
+    paths=(backend burl-otel todotxt plantuml burl-md burl-recipe raylib-widgets raylib-compose ui muta-cr play.cr seed_playground.cr)
 
     # `just spec`'s rule: use the `crystal` on PATH if there is one, and
     # fall back to the dev shell only if there is not. The formatter
@@ -1378,7 +1379,7 @@ lint:
     # business and blocking on it would teach people to skip the gate.
     untracked="$(git ls-files --others --exclude-standard -- \
       .ameba.yml backend/src burl-otel/src todotxt/src plantuml/src burl-md/src burl-recipe/src raylib-widgets/src raylib-compose/src \
-      ui/src play.cr seed_playground.cr)"
+      ui/src muta-cr/src play.cr seed_playground.cr)"
     if [ -n "$untracked" ]; then
       echo "refusing to run: nix cannot see these, so ameba would not read them." >&2
       echo >&2

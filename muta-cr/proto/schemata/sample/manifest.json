@@ -1,0 +1,10 @@
+{
+  "source": "sample/calc.cr",
+  "schematized": "sample/calc_schematized.cr",
+  "switch_env": "MUTA_ACTIVE",
+  "mutants": [
+    {"id": "m1", "original": "a + b", "mutated": "a - b", "desc": "arithmetic: + -> - in combine (kill: assertion)"},
+    {"id": "m2", "original": "x > 0", "mutated": "x >= 0", "desc": "relational: > -> >= in positive? (kill: assertion)"},
+    {"id": "m3", "original": "items[i]", "mutated": "items[i + 1]", "desc": "index: i -> i+1 in nth (kill: exception IndexError)"}
+  ]
+}

@@ -60,6 +60,7 @@
         "raylib-widgets"
         "raylib-compose"
         "ui"
+        "muta-cr"
         "play.cr"
         "seed_playground.cr"
       ];

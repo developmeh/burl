@@ -1,0 +1,18 @@
+name: muta-cr
+version: 0.1.0
+# The oldest Crystal the suite has run green on (1.19.1, 2026-12-10).
+# checks.muta-cr-spec-floor runs it on the Crystal nixpkgs ships, and
+# checks.muta-cr-spec on the newer one burl builds.
+crystal: ">= 1.19.1"
+license: MIT
+
+targets:
+  muta-cr:
+    main: src/main.cr
+
+# Reverse-coverage and mutation tooling for Crystal, built inside burl as
+# its first user and meant to be moved to its own repository. It must
+# never require burl's code or name its namespace: it treats a target as
+# "a Crystal project with a spec suite" and takes paths and config only.
+# checks.muta-cr-no-burl refuses any such reference under src/. See
+# burl.burl note 142.
