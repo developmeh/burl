@@ -33,6 +33,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"strconv"
@@ -52,6 +53,9 @@ func env(name, def string) string {
 func envInt(name string, def int64) int64 {
 	if v := os.Getenv(name); v != "" {
 		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+			if strconv.IntSize == 32 && (n < math.MinInt32 || n > math.MaxInt32) {
+				return def
+			}
 			return n
 		}
 	}
