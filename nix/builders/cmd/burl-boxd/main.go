@@ -58,6 +58,15 @@ func envInt(name string, def int64) int64 {
 	return def
 }
 
+func envNativeInt(name string, def int) int {
+	if v := os.Getenv(name); v != "" {
+		if n, err := strconv.ParseInt(v, 10, strconv.IntSize); err == nil {
+			return int(n)
+		}
+	}
+	return def
+}
+
 func main() {
 	lc := boxd.Command(env("LOGINCTL", "/usr/bin/loginctl"))
 	g := &boxd.Gate{
@@ -99,7 +108,7 @@ func main() {
 		d := &boxd.Idle{
 			Loginctl:    lc,
 			State:       env("IDLE_STATE", "/var/lib/burl-deskbox/idle-ticks"),
-			Limit:       int(envInt("IDLE_MINUTES", 30)),
+			Limit:       envNativeInt("IDLE_MINUTES", 30),
 			Builds:      env("BUILDS_DIR", "/nix/var/nix/builds"),
 			InhibitList: env("INHIBIT_LIST", "/usr/bin/systemd-inhibit --list --no-legend --no-pager"),
 			LeaseFile:   g.LeaseFile,
