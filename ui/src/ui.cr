@@ -1409,7 +1409,7 @@ until app.leave_frame_loop?(Raylib.close_window?)
   Burl::UI::MinimizedFloor.pass(minimized || quiet,
     -> { app.frame_trace.time(:composite) { composite.frame(app, idle, shot.before_swap(app.frame)) { app.draw_guarded } } },
     -> { Raylib.poll_input_events },
-    -> { sleep(quiet ? pacer.quiet_nap(pass_started) : Burl::UI::MinimizedFloor::NAP) })
+    -> { sleep(quiet ? pacer.quiet_nap(pass_started, due_in: app.animation_gate.due_in(app.elapsed, Raylib.window_focused?)) : Burl::UI::MinimizedFloor::NAP) })
   # Plan 411, REVIEW 2247 item 4 A: a frame that drew a shader for the
   # first time has finished, so its first-draw mark is cleared.
   app.settle_first_draws!
