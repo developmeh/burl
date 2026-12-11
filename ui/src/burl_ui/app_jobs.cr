@@ -19,12 +19,12 @@ module Burl
       # it first waits for every job that is not held (ADR-0051 D2), so
       # the frame that follows shows whatever a finished job would show,
       # on the same frame every run.
+      #
+      # A result that landed changed what the window shows without anyone
+      # touching it, so it asks for a redraw (plan 1509 IDLECPU).
       def apply_finished_jobs!(drain : Bool) : Nil
-        if drain
-          @jobs.drain
-        else
-          @jobs.apply_finished
-        end
+        applied = drain ? @jobs.drain : @jobs.apply_finished
+        async_changed! if applied > 0
       end
     end
   end

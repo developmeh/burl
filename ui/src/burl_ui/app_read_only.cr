@@ -126,7 +126,7 @@ module Burl
       # in kept mode?
       def not_kept_flashing? : Bool
         return false unless until_at = @not_kept_flash_until
-        elapsed < until_at
+        flash_until?(until_at)
       end
 
       # The save zone's line in kept mode, or nil to fall through to the
@@ -202,11 +202,20 @@ module Burl
         end
       end
 
+      # Whether a flash ending at `until_at` still shows. While it does, it
+      # names its end as a redraw deadline (plan 1509 IDLECPU): the flash
+      # goes on the clock, and nothing else would draw the frame after it.
+      private def flash_until?(until_at : Float64) : Bool
+        return false unless elapsed < until_at
+        redraw_by(until_at)
+        true
+      end
+
       # Is the banner currently showing the refusal wording rather than
       # its resting one?
       def read_only_flashing? : Bool
         return false unless until_at = @read_only_flash_until
-        elapsed < until_at
+        flash_until?(until_at)
       end
 
       # The banner's sentence. Two, and which one is showing is the

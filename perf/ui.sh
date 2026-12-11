@@ -431,6 +431,11 @@ if [ "$mode" = frames ]; then
     printf 'host.busy\t%d\t%s\nhost.iowait\t%d\t%s\nhost.steal\t%d\t%s\n' "$run" "$h_busy" "$run" "$h_iowait" "$run" "$h_steal"
     printf 'host.load1\t%d\t%s\n' "$run" "$(cut -d' ' -f1 /proc/loadavg)"
     window_frames frames.idle "$t0" "$t1" "$log"
+    # Plan 1509 IDLECPU: an idle window draws nothing. The frame log's fifth
+    # column says whether a pass drew (`FrameRing.columns`); the quiet
+    # passes between are logged too, so the window still has its frames.
+    awk -F'\t' -v r="$run" -v a="$t0" -v b="$t1" '$2 >= a && $2 <= b && $5 == 1 { d++ }
+      END { printf "frames.idle.redraws\t%d\t%d\n", r, d + 0 }' "$log"
 
     # scroll: 40 wheel notches down over the note's body, 60 ms apart.
     x mousemove 820 420

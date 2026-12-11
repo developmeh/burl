@@ -315,6 +315,13 @@ describe "PAIRCHECK on home's Serve panel (REVIEW 1685)" do
       ])
       Burl::UI::App::PAIR_RULE.should eq("Allow only if the phone shows the same two rows.")
       app.pair_key_locked?.should be_false
+      # Plan 1509 IDLECPU: the next ask is the redraw deadline, so a key
+      # that unlocks shows within one ask with nothing else moving.
+      app.begin_redraw_due!
+      app.pair_key_locked?
+      ask = app.redraw_due_at.not_nil! - app.elapsed
+      ask.should be > 0.0
+      ask.should be <= 2.1
     end
   end
 

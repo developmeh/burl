@@ -365,6 +365,8 @@ module Burl
       def update_person_pair! : Nil
         status = @person_answer || return
         @person_answer = nil
+        # Plan 1509 IDLECPU: the poll fiber answered, not a key.
+        async_changed!
         @person_status = status if @person_stage.typer?
       end
 

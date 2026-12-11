@@ -768,6 +768,9 @@ end
 # A no-op everywhere else. UNVERIFIED ON macOS; see `mac_open.cr`.
 Burl::UI::MacOpen.install
 Raylib.init_window(window_w, window_h, Burl::UI::App::DEFAULT_TITLE)
+# Plan 1509 IDLECPU: an idle window does not swap, so an exposed one has
+# to be told to present again. See `Exposure`.
+Burl::UI::Exposure.register!
 # #569 S1, ADR-0049: the thread that just made the GL context current is
 # the frame's from here on. Pinned before the readiness check below, so
 # even the refusal runs on the recorded thread. See `FramePin`.
@@ -1132,6 +1135,8 @@ frame_log = Burl::UI::FrameLog.from_env
 shown_title = Burl::UI::App::DEFAULT_TITLE
 
 until app.leave_frame_loop?(Raylib.close_window?)
+  # Plan 1509 IDLECPU: a quiet pass naps what is left of the frame (`Pacer#quiet_nap`).
+  pass_started = Time.instant
   # Plan 186: closes the frame that just ended into the frame ring (what it
   # did, read before `begin_frame!` below resets the phase times) and times
   # it. `FrameLog` writes that same entry; see `App#frame_ring_tick!`.
@@ -1388,14 +1393,23 @@ until app.leave_frame_loop?(Raylib.close_window?)
   # Minimized (#577), a pass draws nothing: it polls window events -- the
   # half of `EndDrawing` a skipped draw would lose -- and naps, which
   # yields to the handoff listener. See `MinimizedFloor`.
+  #
+  # Quiet (plan 1509 IDLECPU), a visible window does the same: nothing new
+  # to draw and the newest frame already on screen, so it neither presents
+  # nor swaps. Its nap is what is left of the pacer's frame, the wait the
+  # skipped `EndDrawing` would have made (`Pacer#quiet_nap`). A scripted
+  # run always presents (`Composite.quiet?`).
   # Plan 1857 TEXT-ADAPT: the grounds the last frame drew are read back
   # here, between frames and outside any render target, for the next
   # frame's text over them (`App#measure_grounds!`).
   app.measure_grounds!
-  Burl::UI::MinimizedFloor.pass(Raylib.window_minimized?,
+  minimized = Raylib.window_minimized?
+  quiet = !minimized && composite.quiet?(idle, !harness_run.nil?)
+  composite.quiet_pass! if quiet
+  Burl::UI::MinimizedFloor.pass(minimized || quiet,
     -> { app.frame_trace.time(:composite) { composite.frame(app, idle, shot.before_swap(app.frame)) { app.draw_guarded } } },
     -> { Raylib.poll_input_events },
-    -> { sleep Burl::UI::MinimizedFloor::NAP })
+    -> { sleep(quiet ? pacer.quiet_nap(pass_started) : Burl::UI::MinimizedFloor::NAP) })
   # Plan 411, REVIEW 2247 item 4 A: a frame that drew a shader for the
   # first time has finished, so its first-draw mark is cleared.
   app.settle_first_draws!

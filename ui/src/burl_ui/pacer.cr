@@ -100,12 +100,12 @@ module Burl
       # Takes `Composite#input_active?`: real input this frame, which is
       # deliberately **not** the same question as `Composite#idle?`.
       #
-      # A redraw forced by `Composite::FLOOR_SECONDS` is not the user
-      # doing anything, and the first version of this keyed on `#idle?`
-      # and so had its timer reset by the floor's own redraw --
-      # `IDLE_AFTER_SECONDS` and `FLOOR_SECONDS` are both half a
-      # second, so the window qualified as idle and was disqualified in
-      # the same breath, forever. It measured as `BURL_UI_IDLE_FPS=15`
+      # A redraw forced by the floor, a deadline (`App#redraw_by`) or an
+      # animation is not the user doing anything. Keyed on `#idle?`, this
+      # timer is reset by each of them: with `FLOOR_SECONDS` and
+      # `IDLE_AFTER_SECONDS` both half a second (the floor before plan 1509
+      # IDLECPU), the window qualified as idle and was disqualified in the
+      # same breath, forever. It measured as `BURL_UI_IDLE_FPS=15`
       # and `=30` producing identical CPU, both equal to no pacer at
       # all: the shape of a knob wired to nothing.
       #
@@ -146,6 +146,23 @@ module Burl
       # `ACTIVE_FPS` either (plan 186; `animation_gate.cr` has the cost).
       def self.idle_target(idle_fps : Int32, animating : Bool, animation_fps : Int32) : Int32
         animating ? {idle_fps, animation_fps}.max : idle_fps
+      end
+
+      # One frame at the current rate.
+      def frame_time : Time::Span
+        (1.0 / @current).seconds
+      end
+
+      # How long a quiet pass naps in place of the `EndDrawing` it skips
+      # (plan 1509 IDLECPU): what is left of one frame since the pass
+      # started at `started`, as raylib's own wait counts it, and never
+      # less than zero. A whole frame on top of the pass's own update made
+      # every quiet pass at 60 fps take update + 16.7 ms, and typing's
+      # frames.type rose from about 17 ms to 28 ms (perf gate, desk,
+      # 2026-12-11).
+      def quiet_nap(started : Time::Instant, now : Time::Instant = Time.instant) : Time::Span
+        left = frame_time - (now - started)
+        left > Time::Span.zero ? left : Time::Span.zero
       end
 
       # `SetTargetFPS` only when the number actually changes. raylib

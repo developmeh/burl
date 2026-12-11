@@ -68,6 +68,9 @@ module Burl
           followed = follow_burl_link!(url)
           after = @body_note_id
           @frame_handoff_note = after if followed && after && after != before
+          # Plan 1509 IDLECPU: the link came from another process, not a
+          # key, so an idle window would not draw what it opened.
+          async_changed!
           followed
         end
       end

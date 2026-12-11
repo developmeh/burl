@@ -256,6 +256,8 @@ module Burl
       def update_pair! : Nil
         answer = @pair_answer || return
         @pair_answer = nil
+        # Plan 1509 IDLECPU: the poll fiber answered, not a key.
+        async_changed!
         return unless @pair_stage == "waiting" && (ticket = @pair_ticket) && (me = @pair_me)
         name = Burl::Identity::Link.display_name(ticket.home.name)
         case answer.status
@@ -333,6 +335,13 @@ module Burl
         if (asked = @pair_locked_asked).nil? || now - asked > 2.seconds
           @pair_locked_asked = now
           @pair_locked = !identity_agent_holds?(me)
+        end
+        # Plan 1509 IDLECPU: asked again every 2 s while drawn, so an agent
+        # that starts or stops holding the key shows without a key press.
+        # The deadline is the next ask, not two seconds from this call,
+        # so a caller outside the draw cannot keep pushing it away.
+        if asked_at = @pair_locked_asked
+          redraw_by(@elapsed + 2.1 - (now - asked_at).total_seconds)
         end
         @pair_locked
       end
@@ -567,6 +576,15 @@ module Burl
         @pair_admitted_drawn
       end
 
+      # A linked machine's "last synced" line. "today" becomes "yesterday" at
+      # midnight with nothing else moving, so it names that as its redraw
+      # deadline (plan 1509 IDLECPU).
+      def pair_synced_detail(seen : Time) : String
+        now = pair_now
+        redraw_at_midnight(now)
+        "linked . last synced #{SyncedLabel.text(seen, now)}" # rule:pairsyncedday
+      end
+
       private def draw_pair_admitted(left : Int32, row : Int32, text_w : Int32, start : Int32) : Int32
         @pair_admitted_drawn = [] of String
         machines = link_machines.select(&.state.linked?)
@@ -586,7 +604,7 @@ module Burl
           detail = if stopped
                      "stopped"
                    elsif seen = @pair_pinned_seen[machine.fingerprint]? || @serve_host.try(&.signed_seen(machine.fingerprint))
-                     "linked . last synced #{SyncedLabel.text(seen, pair_now)}" # rule:pairsyncedday
+                     pair_synced_detail(seen)
                    else
                      "linked . never synced by signature"
                    end

@@ -400,19 +400,12 @@ module Burl
         # signature, for home's "Admitted without a code" rows. In memory:
         # "never" after a restart means never since this serve began.
         @signed_seen = {} of String => Time
-        @server = TimedServer.new(@read_timeout, ->(context : HTTP::Server::Context) { handle(context); nil })
+        @server = TimedServer.new(@read_timeout, ->(context : HTTP::Server::Context) { call(context); nil })
       end
 
       getter mount : String
 
-      # Answers one request. `bind` and `listen` make this the handler of
-      # the host's own server; a router that owns the one port calls it
-      # for each request that names this host's mount, with the request
-      # untouched, because a signed request signs its path as sent
-      # (plan 1629, D5).
-      def call(context : HTTP::Server::Context) : Nil
-        handle(context)
-      end
+      # `#call`, the one entry for a request, is in host_call.cr.
 
       # Bind, and say what was bound. Port `0` asks the kernel for an
       # ephemeral one, which is what the specs use: a test that needs a
@@ -1245,3 +1238,4 @@ require "./host_keepalive"
 require "./host_drain"
 require "./host_sync"
 require "./host_sync_up"
+require "./host_call"
