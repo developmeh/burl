@@ -1,0 +1,209 @@
+
+== 1. build the extractor pack (nix)
+pack built; 285 lines of extractor, 108 lines of dbscheme
+
+== 2. build and run the app (crystal 1.21.0)
+built 201 lines in 5 files
+$ pingnote notes ping "a.test; echo INJECTED"
+[info] ping a.test; echo INJECTED
+pong a.test
+INJECTED
+$ pingnote notes ping-argv "a.test; echo INJECTED"
+[info] ping-argv a.test; echo INJECTED
+pong a.test; echo INJECTED
+$ pingnote notes ping-quoted "a.test; echo INJECTED"
+[info] ping-quoted a.test; echo INJECTED
+pong a.test; echo INJECTED
+$ pingnote notes ping-twice "a.test; echo INJECTED"
+[info] ping-twice a.test; echo INJECTED
+pong a.test
+INJECTED
+pong a.test
+INJECTED
+$ pingnote notes echo "hi; echo INJECTED"
+[info] echo hi; echo INJECTED
+hi
+INJECTED
+ok
+$ pingnote notes find "x' OR '1'='1"
+[info] find x' OR '1'='1
+DB.query: SELECT body FROM notes WHERE title = 'x' OR '1'='1'
+$ pingnote notes find-param "x' OR '1'='1"
+[info] find-param x' OR '1'='1
+DB.query: SELECT body FROM notes WHERE title = ?
+  bound: "x' OR '1'='1"
+$ pingnote notes recent "3"
+[info] recent 3
+DB.query: SELECT title FROM notes ORDER BY id DESC LIMIT 3
+$ pingnote notes read "../secret.txt"
+[info] read ../secret.txt
+this file is outside the notes directory
+$ pingnote notes read-checked "../secret.txt"
+[info] read-checked ../secret.txt
+[warn] not in the notes directory: ../secret.txt
+(exit 1)
+$ pingnote notes read-visible "../secret.txt"
+[info] read-visible ../secret.txt
+this file is outside the notes directory
+
+== 3. make a database of demo/app
+codeql-cr-extractor: 5 file(s), 0 did not parse
+Successfully created database
+codeql database create: exit 0
+
+== 4. run the queries on demo/app
+-- ql/src/TopLevelDefs.ql
+/**
+ * @name Top-level defs
+ * @description Every def directly in a file's body, with its file and line.
+ * @kind table
+ * @id crystal/top-level-defs
+ */
+
+import Crystal
+
+from TopLevelDef d, Location l
+where l = d.getLocation()
+select l.getFile().getRelativePath() as file, l.getStartLine() as line, d.getName() as name
+order by file, line
+-- result
+|           file           | line |   name    |
++--------------------------+------+-----------+
+| src/pingnote/commands.cr |   13 | log_error |
+-- ql/src/ShellOutInterpolation.ql
+/**
+ * @name Shell command built by interpolation
+ * @description A shell-out whose command string has an expression pasted
+ *              into it without Process.quote. Syntax only.
+ * @kind table
+ * @id crystal/demo/shell-out-interpolation
+ */
+
+import Crystal
+
+from Call c, string pasted
+where
+  (
+    c.getName() = "system" and c.getReceiver() = ""
+    or
+    c.getName() = "`" // a backtick command
+    or
+    c.getName() = "run" and c.getReceiver() = "Process"
+  ) and
+  pasted = c.getArg(0).getInterpolation().getAnUnquotedExpression()
+select c.getLocation().getFile().getRelativePath() as file, c.getLocation().getStartLine() as line,
+  c.getScope() as scope, pasted
+order by file, line
+-- result
+|         file          | line |        scope         | pasted |
++-----------------------+------+----------------------+--------+
+| src/pingnote/shell.cr |    7 | Pingnote::Shell.ping | host   |
+-- ql/src/SqlInterpolation.ql
+/**
+ * @name SQL built by interpolation
+ * @description A DB.query or DB.exec whose SQL string has an expression
+ *              pasted into it. Syntax only: types are not known.
+ * @kind table
+ * @id crystal/demo/sql-interpolation
+ */
+
+import Crystal
+
+from Call c, string pasted
+where
+  c.getReceiver() = "DB" and
+  c.getName() = ["query", "exec"] and
+  pasted = c.getArg(0).getInterpolation().getAnExpression()
+select c.getLocation().getFile().getRelativePath() as file, c.getLocation().getStartLine() as line,
+  c.getScope() as scope, pasted
+order by file, line
+-- result
+|         file          | line |         scope          | pasted |
++-----------------------+------+------------------------+--------+
+| src/pingnote/store.cr |   39 | Pingnote::Notes.find   | title  |
+| src/pingnote/store.cr |   50 | Pingnote::Notes.recent | limit  |
+-- ql/src/UncheckedPath.ql
+/**
+ * @name Path joined from a value with no check
+ * @description A File.join with a local value (not a literal, not an
+ *              instance variable) in a def that never calls starts_with?.
+ *              Syntax only: it cannot tell what starts_with? was called on.
+ * @kind table
+ * @id crystal/demo/unchecked-path
+ */
+
+import Crystal
+
+from Call join, Arg a
+where
+  join.getReceiver() = "File" and
+  join.getName() = "join" and
+  a = join.getArg(_) and
+  not a.isStringLiteral() and
+  not a.getText().matches("@%") and
+  not exists(Call check |
+    check.getScope() = join.getScope() and check.getName() = "starts_with?"
+  )
+select join.getLocation().getFile().getRelativePath() as file,
+  join.getLocation().getStartLine() as line, join.getScope() as scope, a.getText() as value
+order by file, line
+-- result
+|         file          | line |           scope           | value |
++-----------------------+------+---------------------------+-------+
+| src/pingnote/files.cr |   10 | Pingnote::Files#read_note | name  |
+-- ql/src/ParseErrors.ql
+/**
+ * @name Parse errors
+ * @description Every file the extractor could not parse, with the parser's message.
+ * @kind table
+ * @id crystal/parse-errors
+ */
+
+import Crystal
+
+from ParseError e, Location l
+where l = e.getLocation()
+select l.getFile().getRelativePath() as file, l.getStartLine() as line, e.getMessage() as message
+-- result
+| file | line | message |
++------+------+---------+
+
+== 5. check every planted case (the DEMO comments in demo/app)
+line                         query  planted as      result
+src/pingnote/commands.cr:27  shell  missed          not flagged (as planted)
+src/pingnote/files.cr:10     path   found           flagged (as planted)
+src/pingnote/files.cr:15     path   safe            not flagged (as planted)
+src/pingnote/files.cr:26     path   missed          not flagged (as planted)
+src/pingnote/shell.cr:7      shell  found           flagged (as planted)
+src/pingnote/shell.cr:14     shell  safe            not flagged (as planted)
+src/pingnote/shell.cr:20     shell  safe            not flagged (as planted)
+src/pingnote/shell.cr:27     shell  missed          not flagged (as planted)
+src/pingnote/store.cr:39     sql    found           flagged (as planted)
+src/pingnote/store.cr:44     sql    safe            not flagged (as planted)
+src/pingnote/store.cr:50     sql    false-positive  flagged (as planted)
+
+== 6. a file that does not parse: demo/broken
+codeql-cr-extractor: cannot parse demo/broken/pings.cr:10:1: expecting token ')', not 'end'
+codeql-cr-extractor: 2 file(s), 1 did not parse
+Successfully created database
+codeql database create: exit 0
+-- what the CLI reports (codeql database export-diagnostics)
+Analysis produced the following diagnostic information:
+Diagnostic 'Could not parse Crystal file' (crystal/parse-error) produced the following messages:
+  * demo/broken/pings.cr:10:1: expecting token ')', not 'end'
+-- ParseErrors (source above), result
+|   file   | line |            message             |
++----------+------+--------------------------------+
+| pings.cr |   10 | expecting token ')', not 'end' |
+-- TopLevelDefs (source above), result
+|   file   | line |    name    |
++----------+------+------------+
+| notes.cr |    2 | note_title |
+| notes.cr |    6 | note_body  |
+-- ShellOutInterpolation (source above), result
+| file | line | scope | pasted |
++------+------+-------+--------+
+
+== done
+every planted case came out as planted
+(set DEMO_WORK=<dir> to keep the databases and the full CLI output)

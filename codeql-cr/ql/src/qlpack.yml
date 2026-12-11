@@ -1,0 +1,4 @@
+name: burl/crystal-queries
+version: 0.0.1
+dependencies:
+  burl/crystal-all: "*"

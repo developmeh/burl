@@ -1,0 +1,5 @@
+name: burl/crystal-all
+version: 0.0.1
+extractor: crystal
+dbscheme: crystal.dbscheme
+library: true

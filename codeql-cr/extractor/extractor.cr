@@ -1,0 +1,285 @@
+# codeql-cr-extractor: reads Crystal source with the compiler's own parser
+# and writes TRAP for the CodeQL CLI to load (plan 2459, slice 2).
+#
+#   codeql-cr-extractor extract --file-list LIST \
+#     --source-archive-dir DIR --output-dir TRAPDIR
+#
+# LIST holds one absolute path per line, as `codeql database index-files`
+# hands it to tools/index-files.sh. For each file this writes
+# TRAPDIR/<absolute path>.trap and copies the source to
+# DIR/<absolute path>, the layout GitHub's shared tree-sitter extractor
+# uses (shared/tree-sitter-extractor/src/extractor/driver.rs and
+# shared/extractor-common/src/file_paths.rs `path_for`, read 2026-12-10).
+#
+# The TRAP written here covers only what crystal.dbscheme names today:
+# files, their folders, top-level defs with name and location, every call
+# with its arguments, every string interpolation with its parts, and a
+# diagnostic per file that does not parse. A file that does not parse
+# still gets its `files` row and a `diagnostics` row, is reported on
+# stderr and in the CLI's diagnostic directory, and the run goes on.
+require "compiler/crystal/syntax"
+require "json"
+
+module CodeqlCr
+  include Crystal
+
+  # TRAP syntax, read from shared/extractor-common/src/trap.rs: a label is
+  # `#<hex>`, `#N=*` defines a fresh one, `#N=@"key"` a global one keyed by
+  # string, and a string is double-quoted with `"` doubled.
+  class Trap
+    getter io = IO::Memory.new
+    @counter = 0
+    @globals = {} of String => String
+
+    def fresh : String
+      label = "##{@counter.to_s(16)}"
+      @counter += 1
+      @io << label << "=*\n"
+      label
+    end
+
+    def global(key : String) : {String, Bool}
+      if label = @globals[key]?
+        return {label, false}
+      end
+      label = "##{@counter.to_s(16)}"
+      @counter += 1
+      @globals[key] = label
+      @io << label << "=@" << Trap.quote(key) << "\n"
+      {label, true}
+    end
+
+    def tuple(table : String, *args)
+      @io << table << "("
+      args.each_with_index do |arg, i|
+        @io << "," if i > 0
+        case arg
+        when Label then @io << arg.value
+        when Int   then @io << arg
+        else            @io << Trap.quote(arg.to_s)
+        end
+      end
+      @io << ")\n"
+    end
+
+    def self.quote(s : String) : String
+      "\"#{s.gsub('"', "\"\"")}\""
+    end
+
+    # Same escaping as trap.rs `escape_key`, for keys built from paths.
+    def self.escape_key(s : String) : String
+      s.gsub({'&' => "&amp;", '{' => "&lbrace;", '}' => "&rbrace;",
+              '"' => "&quot;", '@' => "&commat;", '#' => "&num;"})
+    end
+  end
+
+  # A label, so `tuple` can tell it from a string column.
+  record Label, value : String
+
+  record DefRow, name : String, line : Int32, column : Int32,
+    end_line : Int32, end_column : Int32
+
+  # Top-level only: a def directly in the file's body, bare or under a
+  # visibility modifier (`private def`). Defs inside a class, module, lib,
+  # macro or `{% %}` block are not top-level and are not walked; the full
+  # AST is slice 3.
+  def self.top_level_defs(root : ASTNode) : Array(DefRow)
+    nodes = root.is_a?(Expressions) ? root.expressions : [root]
+    rows = [] of DefRow
+    nodes.each do |node|
+      node = node.exp if node.is_a?(VisibilityModifier)
+      next unless node.is_a?(Def)
+      loc = node.location
+      next unless loc
+      fin = node.end_location || loc
+      rows << DefRow.new(node.name, loc.line_number, loc.column_number,
+        fin.line_number, fin.column_number)
+    end
+    rows
+  end
+
+  # Writes every call, its positional arguments, and every string
+  # interpolation. `scope` is the innermost enclosing def (`A::B.m` or
+  # `A::B#m`), class or module, or "" at the top level.
+  # Macro code is skipped: a macro body is text until it is expanded, and
+  # its `{{...}}` pieces would otherwise show up as calls.
+  class CallWalker < Visitor
+    @scope = [] of String
+    @interps = {} of UInt64 => String
+
+    def initialize(@trap : Trap, @file : String)
+    end
+
+    def visit(node : ASTNode) : Bool
+      case node
+      when Macro, MacroFor, MacroIf, MacroExpression, MacroVerbatim
+        return false
+      when ClassDef, ModuleDef
+        @scope << [@scope.last?, node.name.to_s].compact.join("::")
+      when Def
+        @scope << "#{@scope.last?}#{node.receiver ? "." : "#"}#{node.name}"
+      when Call
+        call(node)
+      when StringInterpolation
+        interp(node)
+      end
+      true
+    end
+
+    def end_visit(node : ASTNode)
+      @scope.pop if node.is_a?(ClassDef) || node.is_a?(ModuleDef) || node.is_a?(Def)
+    end
+
+    def call(node : Call)
+      label = @trap.fresh
+      @trap.tuple("calls", Label.new(label), node.name, node.obj.to_s,
+        node.args.size, @scope.last? || "", Label.new(loc(node)))
+      node.args.each_with_index do |arg, i|
+        kind = arg.is_a?(StringLiteral) ? 0 : arg.is_a?(StringInterpolation) ? 1 : 2
+        arg_label = @trap.fresh
+        @trap.tuple("call_args", Label.new(arg_label), Label.new(label), i, kind,
+          arg.to_s, Label.new(loc(arg.location ? arg : node)))
+        if arg.is_a?(StringInterpolation)
+          @trap.tuple("arg_interpolation", Label.new(arg_label), Label.new(interp(arg)))
+        end
+      end
+    end
+
+    # Writes an interpolation once, however many times it is reached.
+    def interp(node : StringInterpolation) : String
+      @interps[node.object_id] ||= begin
+        label = @trap.fresh
+        @trap.tuple("interpolations", Label.new(label), Label.new(loc(node)))
+        node.expressions.each_with_index do |part, i|
+          text = part.is_a?(StringLiteral) ? part.value : part.to_s
+          @trap.tuple("interpolation_parts", Label.new(label), i,
+            part.is_a?(StringLiteral) ? 0 : 1, text)
+        end
+        label
+      end
+    end
+
+    def loc(node : ASTNode) : String
+      start = node.location.not_nil!
+      fin = node.end_location || start
+      CodeqlCr.location(@trap, @file, start.line_number, start.column_number,
+        fin.line_number, fin.column_number)
+    end
+  end
+
+  def self.file_label(trap : Trap, path : String) : String
+    label, fresh = trap.global("#{Trap.escape_key(path)};sourcefile")
+    if fresh
+      trap.tuple("files", Label.new(label), path)
+      child = label
+      dir = File.dirname(path)
+      loop do
+        folder, new_folder = trap.global("#{Trap.escape_key(dir)};folder")
+        trap.tuple("containerparent", Label.new(folder), Label.new(child))
+        break unless new_folder
+        trap.tuple("folders", Label.new(folder), dir)
+        parent = File.dirname(dir)
+        break if parent == dir
+        child = folder
+        dir = parent
+      end
+    end
+    label
+  end
+
+  def self.location(trap : Trap, file : String, l1, c1, l2, c2) : String
+    label = trap.fresh
+    trap.tuple("locations_default", Label.new(label), Label.new(file), l1, c1, l2, c2)
+    label
+  end
+
+  # One line of the CLI's diagnostic JSONL, fields as in
+  # shared/tree-sitter-extractor/src/diagnostics.rs `DiagnosticMessage`.
+  def self.diagnostic_json(path : String, line : Int32, column : Int32, message : String) : String
+    {
+      "timestamp"        => Time.utc.to_rfc3339,
+      "source"           => {"id" => "crystal/parse-error", "name" => "Could not parse Crystal file", "extractorName" => "crystal"},
+      "plaintextMessage" => "#{path}:#{line}:#{column}: #{message}",
+      "severity"         => "warning",
+      "visibility"       => {"statusPage" => true, "cliSummaryTable" => true, "telemetry" => true},
+      "location"         => {"file" => path, "startLine" => line, "startColumn" => column, "endLine" => line, "endColumn" => column},
+    }.to_json
+  end
+
+  # Returns the number of files that did not parse.
+  def self.extract(files : Array(String), archive : String, trap_dir : String, diag : IO?) : Int32
+    failed = 0
+    files.each do |path|
+      source = File.read(path)
+      archived = File.join(archive, path)
+      Dir.mkdir_p(File.dirname(archived))
+      File.write(archived, source)
+
+      trap = Trap.new
+      file = file_label(trap, path)
+      begin
+        parser = Parser.new(source)
+        parser.filename = path
+        root = parser.parse
+        top_level_defs(root).each do |row|
+          loc = location(trap, file, row.line, row.column, row.end_line, row.end_column)
+          trap.tuple("top_level_defs", Label.new(trap.fresh), row.name, Label.new(loc))
+        end
+        root.accept(CallWalker.new(trap, file))
+      rescue ex : Crystal::SyntaxException
+        failed += 1
+        line = ex.line_number
+        column = ex.column_number
+        message = ex.message || "syntax error"
+        STDERR.puts "codeql-cr-extractor: cannot parse #{path}:#{line}:#{column}: #{message}"
+        loc = location(trap, file, line, column, line, column)
+        # Severity 40 is @diagnostic_error in crystal.dbscheme.
+        trap.tuple("diagnostics", Label.new(trap.fresh), 40, "parse-error",
+          message, "#{path}:#{line}:#{column}: #{message}", Label.new(loc))
+        diag.try &.puts(diagnostic_json(path, line, column, message))
+      end
+
+      trap_path = File.join(trap_dir, path + ".trap")
+      Dir.mkdir_p(File.dirname(trap_path))
+      File.write(trap_path, trap.io.to_s)
+    end
+    failed
+  end
+
+  def self.main(argv : Array(String)) : Int32
+    unless argv.first? == "extract"
+      STDERR.puts "usage: codeql-cr-extractor extract --file-list LIST --source-archive-dir DIR --output-dir TRAPDIR"
+      return 2
+    end
+    opts = {} of String => String
+    argv[1..].each_slice(2) do |pair|
+      unless pair.size == 2 && pair[0].starts_with?("--")
+        STDERR.puts "codeql-cr-extractor: bad arguments: #{argv.inspect}"
+        return 2
+      end
+      opts[pair[0]] = pair[1]
+    end
+    list = opts["--file-list"]?
+    archive = opts["--source-archive-dir"]?
+    trap_dir = opts["--output-dir"]?
+    unless list && archive && trap_dir
+      STDERR.puts "codeql-cr-extractor: --file-list, --source-archive-dir and --output-dir are all required"
+      return 2
+    end
+    files = File.read_lines(list).map(&.strip).reject(&.empty?)
+
+    diag_dir = ENV["CODEQL_EXTRACTOR_CRYSTAL_DIAGNOSTIC_DIR"]?
+    diag = nil
+    if diag_dir
+      Dir.mkdir_p(diag_dir)
+      diag = File.open(File.join(diag_dir, "extractor_#{Process.pid}.jsonl"), "a")
+    end
+    failed = extract(files, archive, trap_dir, diag)
+    diag.try &.close
+    STDERR.puts "codeql-cr-extractor: #{files.size} file(s), #{failed} did not parse"
+    # A file that does not parse is reported, never fatal.
+    0
+  end
+end
+
+exit CodeqlCr.main(ARGV)

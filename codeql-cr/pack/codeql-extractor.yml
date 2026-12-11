@@ -1,0 +1,12 @@
+name: "crystal"
+display_name: "Crystal"
+version: 0.0.1
+column_kind: "utf8"
+legacy_qltest_extraction: true
+build_modes:
+  - none
+file_types:
+  - name: crystal
+    display_name: Crystal files
+    extensions:
+      - .cr

@@ -1,0 +1,8 @@
+name: pingnote
+version: 0.1.0
+description: A toy note-and-ping tool for the codeql-cr demo. Unsafe on purpose.
+crystal: ">= 1.19.0"
+license: MIT
+targets:
+  pingnote:
+    main: src/pingnote.cr

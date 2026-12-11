@@ -1,0 +1,108 @@
+// CodeQL database schema for Crystal (plan 2459, slice 2): files and
+// top-level defs only. The file, folder, location, source-prefix and
+// diagnostics tables follow the shape of the dbschemes GitHub ships for
+// its tree-sitter languages (e.g. aibaars/codeql-kaleidoscope's), which
+// the CLI and the shared QL libraries expect.
+
+/*- Files and folders -*/
+
+locations_default(
+  unique int id: @location_default,
+  int file: @file ref,
+  int beginLine: int ref,
+  int beginColumn: int ref,
+  int endLine: int ref,
+  int endColumn: int ref
+);
+
+files(
+  unique int id: @file,
+  string name: string ref
+);
+
+folders(
+  unique int id: @folder,
+  string name: string ref
+);
+
+@container = @file | @folder
+
+containerparent(
+  int parent: @container ref,
+  unique int child: @container ref
+);
+
+/*- Source location prefix -*/
+
+sourceLocationPrefix(string prefix : string ref);
+
+/*- Diagnostic messages -*/
+
+diagnostics(
+  unique int id: @diagnostic,
+  int severity: int ref,
+  string error_tag: string ref,
+  string error_message: string ref,
+  string full_error_message: string ref,
+  int location: @location_default ref
+);
+
+case @diagnostic.severity of
+  10 = @diagnostic_debug
+| 20 = @diagnostic_info
+| 30 = @diagnostic_warning
+| 40 = @diagnostic_error
+;
+
+/*- Crystal -*/
+
+// A `def` directly in a file's body, bare or under `private`/`protected`.
+top_level_defs(
+  unique int id: @top_level_def,
+  string name: string ref,
+  int location: @location_default ref
+);
+
+// A method call, syntax only: nothing says which def it reaches.
+// `receiver` is the receiver's source text ("" for none). `scope` is the
+// innermost enclosing def (`A::B.m` or `A::B#m`), class or module.
+calls(
+  unique int id: @call,
+  string name: string ref,
+  string receiver: string ref,
+  int arg_count: int ref,
+  string scope: string ref,
+  int location: @location_default ref
+);
+
+// The index-th positional argument of a call. kind: 0 a string literal,
+// 1 a string interpolation, 2 anything else.
+call_args(
+  unique int id: @call_arg,
+  int call: @call ref,
+  int index: int ref,
+  int kind: int ref,
+  string text: string ref,
+  int location: @location_default ref
+);
+
+// A string with #{...} in it, wherever it appears.
+interpolations(
+  unique int id: @interpolation,
+  int location: @location_default ref
+);
+
+// The index-th piece of an interpolation. kind: 0 literal text,
+// 1 an expression, with `text` its source.
+interpolation_parts(
+  int interpolation: @interpolation ref,
+  int index: int ref,
+  int kind: int ref,
+  string text: string ref
+);
+
+// An argument that is an interpolation, and which one.
+arg_interpolation(
+  unique int arg: @call_arg ref,
+  int interpolation: @interpolation ref
+);
