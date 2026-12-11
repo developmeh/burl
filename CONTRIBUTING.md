@@ -749,6 +749,12 @@ citing where the decision is recorded. The decisions recorded here:
   for good: it reads, checks and runs recipe text and draws nothing. It
   depends on burl-md, so its specs run only in `checks.burl-recipe-spec`;
   `just spec burl-recipe` builds that check.
+- **muta-cr** — no coverage floor and no docs: it is built inside burl
+  and moves to its own repository once plan 310's slice 5-6 lands (Paul,
+  2026-12-10). **Revisit then.** Out of gl-prim for good: it reads and
+  runs Crystal projects and draws nothing. Its specs need kcov and
+  libyaml, so they run only in `checks.muta-cr-spec`; `just spec muta-cr`
+  builds that check.
 
 The lists the check reads, in the names its grid uses, and why each is
 separate:

@@ -118,6 +118,10 @@
         ./nix/builders/flake-module.nix
         # The performance harness (plan 1509 slice 0).
         ./perf/flake-module.nix
+        # muta-cr, the mutation and reverse-coverage shard, kept here until
+        # plan 310 slice 5-6 and then moved to its own repository (Paul,
+        # 2026-12-10).
+        ./muta-cr/flake-module.nix
       ];
 
       perSystem = { config, pkgs, lib, system, ... }:

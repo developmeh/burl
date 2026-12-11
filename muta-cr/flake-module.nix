@@ -1,0 +1,165 @@
+# muta-cr inside burl: the mutation and reverse-coverage shard, built and
+# checked by the root flake like ui/ and plantuml/, and moved to its own
+# repository once plan 310's slice 5-6 is done (Paul, 2026-12-10).
+#
+#   packages.muta-cr                 the `muta-cr` command
+#   packages.muta-cr-coverage-map    burl's coverage map: backend.tsv and
+#                                    ui.tsv, which muta-cr.yml's map_command
+#                                    builds for `muta-cr coverage`
+#   checks.muta-cr-spec              muta-cr's suite on burl's Crystal, with
+#                                    kcov; no example may pend
+#   checks.muta-cr-spec-floor        the same suite on the Crystal nixpkgs
+#                                    ships, the floor muta-cr/shard.yml names
+#   checks.muta-cr-no-burl           muta-cr/src names nothing of burl, and
+#                                    two planted violations are refused
+#
+# The maps are packages rather than checks: each runs a whole root's suite
+# once per spec file under kcov, which the batch check has no use for.
+{ ... }:
+{
+  perSystem = { config, pkgs, lib, inputs', ... }:
+    let
+      isLinux = pkgs.stdenv.hostPlatform.isLinux;
+
+      src = lib.fileset.toSource {
+        root = ./.;
+        fileset = lib.fileset.unions [
+          ./shard.yml
+          ./src
+          ./spec
+          ./examples
+        ];
+      };
+
+      # The suite and the build, for a given package set. The suite's
+      # integration specs run the real `crystal` and `kcov` and pend
+      # themselves when either is missing, and a pending run still exits
+      # 0, so the summary must say 0 pending.
+      suiteFor = name: p: p.stdenv.mkDerivation {
+        inherit name src;
+        nativeBuildInputs = [ p.crystal p.kcov ];
+        buildInputs = [ p.libyaml ];
+        buildPhase = ''
+          export HOME=$TMPDIR CRYSTAL_CACHE_DIR=$TMPDIR/crystal-cache
+          crystal --version
+          crystal build --no-codegen src/main.cr
+          crystal build --no-codegen examples/pipeline_demo.cr
+          set +e
+          crystal spec --verbose --no-color > spec.log 2>&1
+          status=$?
+          set -e
+          cat spec.log
+          [ "$status" = 0 ] || exit "$status"
+          if ! grep -Eq '^[0-9]+ examples?, 0 failures?, 0 errors?, 0 pending$' spec.log; then
+            echo "muta-cr specs: the summary is not all run and all green:" >&2
+            grep -E '^[0-9]+ examples?,' spec.log >&2 || echo "(no summary line)" >&2
+            exit 1
+          fi
+        '';
+        installPhase = ''
+          mkdir -p $out
+          crystal --version | head -1 > $out/crystal-version
+          grep -E '^[0-9]+ examples?,' spec.log > $out/summary
+        '';
+      };
+
+      muta-cr = pkgs.stdenv.mkDerivation {
+        pname = "muta-cr";
+        version = "0.1.0";
+        inherit src;
+        nativeBuildInputs = [ pkgs.crystal ];
+        buildInputs = [ pkgs.libyaml ];
+        buildPhase = ''
+          export HOME=$TMPDIR CRYSTAL_CACHE_DIR=$TMPDIR/crystal-cache
+          crystal build src/main.cr -o muta-cr
+        '';
+        installPhase = ''
+          install -Dm755 muta-cr $out/bin/muta-cr
+        '';
+        meta.mainProgram = "muta-cr";
+      };
+
+      config-file = ../muta-cr.yml;
+
+      # Replaces `old` in `text` once, and fails evaluation unless it
+      # occurs exactly once: a map that ran the suite twice, or not at all,
+      # would still build.
+      # The count is taken on copies without string context, because a
+      # regex may not name a store path, and the line names two.
+      replaceOnce = what: old: new: text:
+        let
+          bare = builtins.unsafeDiscardStringContext;
+          count = (builtins.length (builtins.split (lib.escapeRegex (bare old)) (bare text)) - 1) / 2;
+        in
+        assert lib.assertMsg (count == 1)
+          "muta-cr: ${what}: expected the line `${lib.removeSuffix "\n" (bare old)}` exactly once, found it ${toString count} times";
+        builtins.replaceStrings [ old ] [ new ] text;
+
+      # `muta-cr map` for one root, in place of the line that runs its
+      # suite. Everything the spec check sets up before that line (shards,
+      # fixtures, environment) is kept, so the map runs the suite the check
+      # passes. Up to 8 runs at a time.
+      mapLine = root: extra: ''
+        jobs=''${NIX_BUILD_CORES:-1}
+        [ "$jobs" -ge 1 ] && [ "$jobs" -le 8 ] || jobs=8
+        muta-cr map --config ${config-file} --root ${root} --root-dir "$PWD" \
+          --bare --jobs "$jobs" --out "$out" ${extra}
+      '';
+
+      mapOf = root: check: old: extra: check.overrideAttrs (prev: {
+        name = "muta-cr-coverage-map-${root}";
+        nativeBuildInputs = (prev.nativeBuildInputs or [ ]) ++ [ pkgs.kcov muta-cr ];
+        buildPhase = replaceOnce "the ${root} map" old (mapLine root extra) prev.buildPhase;
+        installPhase = "true";
+      });
+
+      backend-check = config.checks.burl-backend-spec;
+      backend-map = mapOf "backend" backend-check backend-check.passthru.suiteRun
+        "--binary ${backend-check.passthru.bin}/bin/spec-binary";
+      # ui's spec check compiles with `crystal spec`; muta-cr compiles the
+      # same specs itself, with -no-pie for kcov.
+      ui-map = mapOf "ui" config.checks.burl-ui-spec "crystal spec --no-color\n" "";
+    in
+    {
+      packages = {
+        inherit muta-cr;
+      } // lib.optionalAttrs isLinux {
+        muta-cr-coverage-map = pkgs.runCommand "muta-cr-coverage-map" { } ''
+          mkdir -p $out
+          ln -s ${backend-map}/backend.tsv $out/backend.tsv
+          ln -s ${ui-map}/ui.tsv $out/ui.tsv
+        '';
+      };
+
+      # kcov is Linux only, and the suite's integration specs need it.
+      checks = lib.optionalAttrs isLinux {
+        muta-cr-spec = suiteFor "muta-cr-spec" pkgs;
+        muta-cr-spec-floor = suiteFor "muta-cr-spec-floor" inputs'.nixpkgs.legacyPackages;
+      } // {
+        muta-cr-no-burl = pkgs.runCommand "muta-cr-no-burl" { } ''
+          cp -r ${src} shard && chmod -R u+w shard
+          bash ${./no-burl-check.sh} shard
+
+          # Two planted violations, each of which must be refused by name.
+          plant() {
+            local label="$1" line="$2"
+            rm -rf planted && cp -r shard planted
+            printf '%s\n' "$line" >> planted/src/muta/oracle.cr
+            if bash ${./no-burl-check.sh} planted 2> planted.err; then
+              echo "muta-cr-no-burl: the planted $label was not refused" >&2
+              exit 1
+            fi
+            grep -q 'planted/src/muta/oracle.cr' planted.err || {
+              echo "muta-cr-no-burl: the planted $label was refused without naming its file:" >&2
+              cat planted.err >&2
+              exit 1
+            }
+            echo "planted $label: refused"
+          }
+          plant "Burl:: reference" "x = Burl::Notes"
+          plant "require out of muta-cr" 'require "../../../backend/src/burl"'
+          touch $out
+        '';
+      };
+    };
+}

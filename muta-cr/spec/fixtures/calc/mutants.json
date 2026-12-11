@@ -1,0 +1,11 @@
+{
+  "switch_env": "MUTA_ACTIVE",
+  "source": "src/calc.cr",
+  "mutants": [
+    {"id": "m_add",   "original": "a + b",    "mutated": "a - b",       "operator": "arith +->-",  "desc": "combine: expect ASSERTION kill"},
+    {"id": "m_rel",   "original": "x > 0",    "mutated": "x >= 0",      "operator": "rel >->=",    "desc": "positive?: expect ASSERTION kill"},
+    {"id": "m_idx",   "original": "items[i]", "mutated": "items[i + 1]","operator": "idx i->i+1",  "desc": "nth: expect EXCEPTION kill"},
+    {"id": "m_still", "original": "x + 1",    "mutated": "x + 1.0",     "operator": "lit int->float", "desc": "inc: STILLBORN (Float64 return breaks Int32 site)"},
+    {"id": "m_scale", "original": "x * 2",    "mutated": "x * 3",       "operator": "arith *const", "desc": "scale: expect SURVIVED (no spec asserts scale)"}
+  ]
+}

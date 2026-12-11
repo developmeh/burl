@@ -1,0 +1,55 @@
+# muta-cr's description of burl: its two source roots, how each one's
+# compiler is reached, and the settings a mutation run reads. muta-cr
+# itself names nothing of burl; this file is the whole of the coupling
+# (plan 310 slice 5-1). The keys are in muta-cr/README.md.
+#
+#   nix run .#muta-cr -- coverage backend/src/burl/notes.cr:120
+#
+# answers which spec files reach that line, from the map that
+# `coverage.map_command` builds (muta-cr/flake-module.nix).
+version: 1
+
+roots:
+  - name: backend
+    dir: backend
+    # The flake's default dev shell, the one mutation/run.sh enters for
+    # backend.
+    toolchain: [nix, develop, "{project}", -c]
+    population:
+      from: linked
+
+  - name: ui
+    dir: ui
+    toolchain: [nix, develop, "{project}#ui", -c]
+    # The ui dev shell puts pkg-config on PATH, and nixpkgs' raygui.pc has
+    # an empty `Libs:`, which Crystal prefers to its own -lraygui: the
+    # full ui suite fails to link without this (mutation/run.sh).
+    link_flags: [-lraygui]
+    population:
+      from: linked
+      # Out of scope until plan 310's slice 7 (Paul, 2026-10-04;
+      # mutation/population.sh).
+      exclude: ["src/burl_ui/app*.cr"]
+
+# Linux builds compile the `flag?(:linux)` branch and never the
+# `flag?(:darwin)` one, so a mutant in the darwin branch can only survive
+# (mutation/mask.awk, the darwin gate).
+macro_flags:
+  set: [linux]
+  unset: [darwin]
+
+# What the bash runner writes into the tree, which a clean-tree check
+# ignores (mutation/lib.sh, mut_dirt).
+runner_paths: ["mutation/", "*/spec/__mut_entry.cr"]
+
+# The justfile's per-lane compiler caches. A run sharing one would share
+# `crystal-run-spec.tmp` with a lane's `just spec` (mutation/lib.sh,
+# mut_require_private_cache).
+refuse_cache_dirs: ["~/.cache/burl-crystal/*"]
+
+survivors_header: "# burl mutation survivors -- #532"
+
+coverage:
+  # Builds both roots' maps from the files git tracks, and prints
+  # the directory holding backend.tsv and ui.tsv.
+  map_command: [nix, build, "{project}#muta-cr-coverage-map", --no-link, --print-out-paths]
