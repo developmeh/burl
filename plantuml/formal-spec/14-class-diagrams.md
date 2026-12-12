@@ -44,7 +44,9 @@ package width (S34, S35). Since C8a2 (measured 2026-12-07 by burl-smalls on
 `203792b15`): `page`, `groupInheritance`, a `<style>` root theme and the
 page's and its chrome's styles (G12, S36-S38). Since C8d (measured 2026-12-08 by
 burl-smalls on `89dbc12e8`): `newpage`, several stereotypes on a class, a
-namespace's color and the jar's name rules (G13, S14, G8). Everything else a class
+namespace's color and the jar's name rules (G13, S14, G8). Since
+CLASS-LONECIRCLE (measured 2026-12-12 on `dcefa489`): the page of a circle
+drawn alone, which its name grows (S4). Everything else a class
 diagram may hold is refused by name; plan 2216 slices it.
 
 ## Grammar
@@ -218,6 +220,26 @@ and stroked 1 in `#181818`; other keywords' letters and colors are S13's.
 7 each way, then the margin of 5 and the `(int)(x + 1)` of every page. Every
 class page is wrapped in its chrome as a description page is (12 S42, since
 PAGECHROME: a legend that is no table, a header, a footer and a caption).
+That size is where the page starts, not where it ends
+(`TextBlockExporter.calculateFinalDimension`, the `minDim` of
+`SvgGraphics.java:141-146 @ a00eddaf`): every shape the jar then writes
+grows it through `SvgGraphics.ensureVisible`, to `(int)(x + 1)` and
+`(int)(y + 1)` of the shape's far point, and a text's far point is the end of
+its baseline (`SvgGraphics.java:744-745`: `x + textLength`, `y`). A class box
+and a diamond write nothing outside their block, so their page is the block's.
+A circle's block is its 18 by 18 node alone and its name is drawn below it
+(S28; `EntityImageDescription.drawU`'s `hideText` arm, the block being
+`calculateDimensionSlow`'s `asSmall`), so one circle alone, `circle A` or
+`() A`, is a 38 by 38 page grown to 38 by 48 by its name's baseline at 47.966
+(lone-circle, lone-circle-sign), and a name wider than the page grows it to
+the right too, while the text keeps the `x` left of 0 that centring gave it
+(lone-circle-long: `LongerNameHere`, 118.174 wide at -43.087, a page 76 wide).
+The name is measured where the page's chrome moved it (lone-circle-title-long,
+76 by 89; lone-circle-legend-left, 81 by 92). Measured 2026-12-12 on
+`dcefa489` for plan 2216's CLASS-LONECIRCLE, with 28 lone-element fixtures
+(`lone-*`): every keyword that draws a class box, a diamond and a circle in
+both spellings are drawn alone as the jar draws them; an object, a map, a
+json, and a circle or `()` with more than a name are refused by name.
 
 **S5. Decorations** (c2-w02, c2-w03, c2-w04, c2-w46, c2-w47). Each is drawn
 with its tip on the path's end, turned along the path's end tangent, and

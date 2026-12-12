@@ -273,6 +273,12 @@ module PlantUML::ClassDiagram
       Notes.tips_placed(@entity, imgs, x, y, cls, x + dx, y + dy).map { |(i, p, ptr)| {i, p, ptr.as(State::Draw::Pointer?)} }
     end
 
+    # The page its name asks for when it is drawn alone at `x`, `y` (14 S4), if it has
+    # a name outside its block: a circle's.
+    def reach(x : Float64, y : Float64) : {Int32, Int32}?
+      Smalls.reach(@entity, @name, x, y, @m) if Smalls.small?(@entity)
+    end
+
     def extent(x : Float64, y : Float64) : Array({Float64, Float64, Float64, Float64})
       return Smalls.extent(@entity, @name, x, y, @m) if Smalls.small?(@entity)
       placed = notes(x, y)
