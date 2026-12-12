@@ -1,0 +1,187 @@
+require "./ast"
+require "./dbscheme"
+
+module CodeqlCr
+  # Prints Ast.qll, the QL classes over the AST tables: one class per
+  # `Crystal::ASTNode` subclass, with a member for each field. It reads the
+  # same `Ast.classes` as `Dbscheme`, so a class in the library always has
+  # its table, and a member always has its column. The file in ql/lib is
+  # this output; checks.codeql-cr-dbscheme fails when the two differ.
+  #
+  # Crystal.qll imports the file under the name `Ast`, so in a query
+  # `Ast::Call` is a call node and `Call` stays the calls-by-name class of
+  # Crystal.qll.
+  module Qll
+    # A flag whose name already starts with one of these reads as a
+    # predicate as it is: `has_parentheses` is `hasParentheses()`. Any
+    # other flag gets `is` in front: `abstract` is `isAbstract()`.
+    FLAG_VERBS = %w(has is calls uses assigns)
+
+    # Members every node has, written by hand in `HEAD`. A field of the
+    # same name would hide one of them, so it stops the build.
+    NODE_MEMBERS = %w(getNodeClass getLocation getLocationOrigin getParent getParentIndex getAChild toString)
+
+    HEAD = <<-'QLL'
+      private import Crystal
+
+      /** A node of the tree, of any class. */
+      class AstNode extends @crystal_ast_node {
+        /** Gets the compiler's name for this node's class, without `Crystal::`. */
+        string getNodeClass() { none() }
+
+        /** Gets the node's place in its file. `getLocationOrigin` says how far to trust it. */
+        Location getLocation() { crystal_ast_node_location(this, result, _) }
+
+        /**
+         * Gets where the location came from: 0 the parser gave the start
+         * and the end; 1 it gave no end, and the end is the start; 2 it
+         * gave none, and the location is the nearest ancestor's.
+         */
+        int getLocationOrigin() { crystal_ast_node_location(this, _, result) }
+
+        /** Gets the node this one is a field of. A file's root has none. */
+        AstNode getParent() { crystal_ast_node_parent(this, result, _) }
+
+        /** Gets this node's place among its parent's children, in the compiler's field order. */
+        int getParentIndex() { crystal_ast_node_parent(this, _, result) }
+
+        /** Gets a node that is a field of this one. */
+        AstNode getAChild() { crystal_ast_node_parent(result, this, _) }
+
+        string toString() { result = this.getNodeClass() }
+      }
+      QLL
+
+    def self.ql_class(target : String) : String
+      target == "ASTNode" ? "AstNode" : target
+    end
+
+    def self.member(field : Ast::Field) : String
+      camel = field.name.camelcase
+      return "get#{camel}" unless field.content.flag?
+      verb = field.name.split('_').first
+      FLAG_VERBS.includes?(verb) ? field.name.camelcase(lower: true) : "is#{camel}"
+    end
+
+    def self.result_type(field : Ast::Field) : String
+      case field.content
+      in .node?     then ql_class(field.target)
+      in .text?     then "string"
+      in .number?   then "int"
+      in .position? then "Location"
+      in .flag?     then "predicate"
+      end
+    end
+
+    # The member's signature, without its body: `string getName()`,
+    # `Arg getArgs(int index)`, `predicate isAbstract()`.
+    def self.signature(field : Ast::Field) : String
+      params = field.shape.list? || field.shape.keyed? ? "int index" : ""
+      "#{result_type(field)} #{member(field)}(#{params})"
+    end
+
+    # The table atom that holds `field` for a node of `klass`, with `this`
+    # as the node. A flag is its column equal to 1.
+    def self.atom(klass : Ast::NodeClass, field : Ast::Field, this : String = "this") : String
+      case field.shape
+      in .one?
+        ones = klass.fields.select(&.shape.one?)
+        columns = ones.map do |one|
+          next "_" unless one.name == field.name
+          field.content.flag? ? "1" : "result"
+        end
+        "#{klass.table}_def(#{([this] + columns).join(", ")})"
+      in .optional?
+        "#{klass.table}_#{field.name}(#{this}, result)"
+      in .list?, .keyed?
+        "#{klass.table}_#{field.name}(#{this}, index, result)"
+      end
+    end
+
+    # The concrete classes under `klass`, when the compiler's class is abstract.
+    def self.members(klass : Ast::NodeClass, classes : Array(Ast::NodeClass)) : Array(Ast::NodeClass)
+      classes.reject(&.abstract).select { |c| Dbscheme.inherits?(c, klass.name, classes) }
+    end
+
+    # The fields every class under `klass` holds in the same way. The
+    # abstract class gets one member for each, and its subclasses inherit it.
+    def self.shared(klass : Ast::NodeClass, classes : Array(Ast::NodeClass)) : Array(Ast::Field)
+      under = members(klass, classes)
+      return [] of Ast::Field if under.empty?
+      under.first.fields.select { |f| under.all?(&.fields.includes?(f)) }
+    end
+
+    # The fields `klass` already has a member for, from an abstract class above it.
+    def self.inherited(klass : Ast::NodeClass, classes : Array(Ast::NodeClass)) : Array(Ast::Field)
+      found = [] of Ast::Field
+      parent = classes.find { |c| c.name == klass.parent }
+      while parent
+        found.concat(shared(parent, classes))
+        above = parent.parent
+        parent = classes.find { |c| c.name == above }
+      end
+      found
+    end
+
+    def self.concrete_class(io : IO, klass : Ast::NodeClass, classes : Array(Ast::NodeClass)) : Nil
+      io << "/** A `Crystal::" << klass.name << "` node. */\n"
+      io << "class " << klass.name << " extends " << ql_class(klass.parent) << ", @" << klass.table << " {\n"
+      io << "  override string getNodeClass() { result = \"" << klass.name << "\" }\n"
+      (klass.fields - inherited(klass, classes)).each do |field|
+        io << "\n  " << signature(field) << " { " << atom(klass, field) << " }\n"
+      end
+      io << "}\n"
+    end
+
+    # An abstract class of the compiler's, such as `BinaryOp`: its nodes
+    # are those of its concrete subclasses, and it has a member for each
+    # field that all of them hold in the same way.
+    def self.abstract_class(io : IO, klass : Ast::NodeClass, classes : Array(Ast::NodeClass)) : Nil
+      members = members(klass, classes)
+      return if members.empty?
+      io << "/** A node of a class under `Crystal::" << klass.name << "`. */\n"
+      io << "class " << klass.name << " extends " << ql_class(klass.parent) << ", @" << klass.table << " {\n"
+      (shared(klass, classes) - inherited(klass, classes)).each_with_index do |field, i|
+        io << "\n" if i > 0
+        io << "  " << signature(field) << " {\n"
+        members.each_with_index do |m, j|
+          io << "    " << atom(m, field) << (j == members.size - 1 ? "\n" : " or\n")
+        end
+        io << "  }\n"
+      end
+      io << "}\n"
+    end
+
+    def self.text(classes : Array(Ast::NodeClass) = Ast.classes) : String
+      classes.each do |klass|
+        raise "codeql-cr: the node class #{klass.name} would hide a class Ast.qll needs" if %w(AstNode Location File).includes?(klass.name)
+        names = klass.fields.map { |f| member(f) }
+        raise "codeql-cr: two fields of #{klass.name} get the same member name in Ast.qll (#{names.join(", ")})" unless names.uniq.size == names.size
+        if hidden = names.find { |name| NODE_MEMBERS.includes?(name) }
+          raise "codeql-cr: #{klass.name}'s field would hide AstNode.#{hidden} in Ast.qll"
+        end
+      end
+      String.build do |io|
+        io << "/**\n"
+        io << " * Classes over the AST tables of crystal.dbscheme.\n"
+        io << " * Generated by `codeql-cr-extractor qll`, built with Crystal " << Crystal::VERSION << ".\n"
+        io << " * Do not edit: `just codeql-cr-generate` rewrites it, and\n"
+        io << " * checks.codeql-cr-dbscheme compares it with what the extractor prints.\n"
+        io << " *\n"
+        io << " * A class is named as the compiler names it, and a member as the\n"
+        io << " * compiler names the field: `Call.getArgs(i)` is `Crystal::Call#args[i]`.\n"
+        io << " * A field that may be absent has no result when it is. A flag is a\n"
+        io << " * predicate. An enum member is its name.\n"
+        io << " *\n"
+        io << " * Crystal.qll imports this file as `Ast`, so a query that imports\n"
+        io << " * Crystal writes `Ast::Call`, apart from the `Call` of Crystal.qll.\n"
+        io << " */\n\n"
+        io << HEAD << "\n"
+        classes.each do |klass|
+          io << "\n"
+          klass.abstract ? abstract_class(io, klass, classes) : concrete_class(io, klass, classes)
+        end
+      end
+    end
+  end
+end

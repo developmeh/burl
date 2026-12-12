@@ -32,6 +32,18 @@ describe CodeqlCr::Trap do
     trap.io.to_s.should eq %(t(#3,7,"a ""b""","sym")\n)
   end
 
+  it "writes a row from an array as tuple writes its arguments" do
+    trap = CodeqlCr::Trap.new
+    trap.row("t", [CodeqlCr::Label.new("#3"), 7, %(a "b")] of CodeqlCr::Label | Int32 | String)
+    trap.io.to_s.should eq %(t(#3,7,"a ""b""")\n)
+  end
+
+  it "replaces each byte that is not UTF-8 with U+FFFD, so the TRAP stays UTF-8" do
+    bad = String.new(Bytes[0x61, 0xff, 0x62])
+    bad.valid_encoding?.should be_false
+    CodeqlCr::Trap.quote(bad).should eq %("a\uFFFDb")
+  end
+
   it "writes a file and each of its folders once" do
     trap = CodeqlCr::Trap.new
     CodeqlCr.file_label(trap, "a/b.cr")

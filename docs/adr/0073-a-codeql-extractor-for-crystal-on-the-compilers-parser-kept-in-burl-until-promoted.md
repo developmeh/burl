@@ -2,7 +2,7 @@
 
 ## Status
 
-**Proposed 2026-12-11, lane-codeql**, at burl-coordinator's ask, for plan 2459 (CodeQL for Crystal). Built as far as plan 2459's slice 2 and a demo: `codeql-cr/`. The question CI use depends on is open; see Consequences.
+**Proposed 2026-12-11, lane-codeql**, at burl-coordinator's ask, for plan 2459 (CodeQL for Crystal). Built as far as plan 2459's slice 3 and a demo: `codeql-cr/`. The question CI use depends on is open; see Consequences.
 
 ## Context and Problem Statement
 
@@ -38,9 +38,9 @@ Paul wants security queries over burl's own Crystal code first, and a general Cr
 Proposed:
 
 1. **The compiler's parser** (Paul, plan 2459, 2026-12-10: *"there is a crystal parser built in so we can use that"*). It reads Crystal exactly as burl's Crystal does, and the extractor is built with `pkgs.crystal`, burl's own. The cost, losing a file at its first syntax error, is accepted: code that does not compile is not code a security query needs to read.
-2. **Syntax only first.** The dbscheme names files, folders, top-level defs, calls, call arguments, interpolations and parse diagnostics. The full AST and the semantic pass are later slices of plan 2459, decided with measurements there.
+2. **Syntax only first.** The dbscheme names files, folders, top-level defs, calls, call arguments, interpolations and parse diagnostics. The full AST came next, in slice 3: one table per `Crystal::ASTNode` subclass, generated from the compiler's classes together with the walk that fills them, beside the tables for calls by name. The semantic pass is a later slice of plan 2459, decided with measurements there.
 3. **In burl until it is promoted** (Paul, plan 2459, 2026-12-10: *"for now we are going to make this ours and then promote it if it works"*). `codeql-cr/` is a shard: burl's shard lists include it, and `checks.codeql-cr-no-burl` keeps `codeql-cr/src` from naming or requiring anything of burl, so the move is a copy.
-4. **The CLI only in a dev shell and a recipe.** `devShells.codeql-cr` takes the CLI from a package set that allows that one unfree package; the root flake allows none. `just codeql-demo` is where queries run. The four checks (`codeql-cr-spec`, `codeql-cr-dbscheme`, `codeql-cr-demo-app`, `codeql-cr-no-burl`) need no CLI, and `just codeql-cr-no-codeql` shows that no check or package depends on it.
+4. **The CLI only in a dev shell and a recipe.** `devShells.codeql-cr` takes the CLI from a package set that allows that one unfree package; the root flake allows none. `just codeql-demo` is where queries run. The five checks (`codeql-cr-spec`, `codeql-cr-dbscheme`, `codeql-cr-ast-control`, `codeql-cr-demo-app`, `codeql-cr-no-burl`) need no CLI, and `just codeql-cr-no-codeql` shows that no check or package depends on it.
 
 ## Consequences
 

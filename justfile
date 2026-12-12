@@ -1464,6 +1464,26 @@ format-check:
 codeql-demo:
     @bash "{{ justfile_directory() }}/codeql-cr/demo/run.sh"
 
+# Needs the CLI, so a recipe and never a check, like codeql-demo. It has
+# no file of expected output: the counts it prints change with backend/src,
+# and it compares them itself.
+[doc("codeql-cr's AST tables read back with the CodeQL CLI: make a database of backend/src, compare each class's node count with the extractor's TRAP, list the Def nodes in file and line order")]
+codeql-ast-query:
+    @bash "{{ justfile_directory() }}/codeql-cr/demo/ast-query.sh"
+
+# crystal.dbscheme and Ast.qll are generated from the Crystal::ASTNode
+# subclasses of the Crystal that builds the extractor, so a new Crystal can
+# change them.
+[doc("rewrite codeql-cr/ql/lib/crystal.dbscheme and Ast.qll with what the extractor generates (nix build .#codeql-cr-extractor, then its `dbscheme` and `qll` commands); checks.codeql-cr-dbscheme fails while either differs")]
+codeql-cr-generate:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd "{{ justfile_directory() }}"
+    out="$(nix build .#codeql-cr-extractor --no-link --print-out-paths)"
+    "$out/bin/codeql-cr-extractor" dbscheme > codeql-cr/ql/lib/crystal.dbscheme
+    "$out/bin/codeql-cr-extractor" qll > codeql-cr/ql/lib/Ast.qll
+    git diff --stat -- codeql-cr/ql/lib/crystal.dbscheme codeql-cr/ql/lib/Ast.qll
+
 # Not a check, because no check can read these closures on this setup:
 # codeql-cr/no-codeql-check.sh and codeql-cr/flake-module.nix say why.
 [doc("no codeql-cr check or package needs the unfree CodeQL CLI to build (nix-store -qR on each .drv; builds nothing); devShells.codeql-cr is the control that does")]

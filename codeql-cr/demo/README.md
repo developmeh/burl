@@ -32,9 +32,10 @@ any planted case comes out other than planted.
 
 The section numbers match the `==` headings in `EXPECTED.txt`.
 
-1. Builds the extractor pack with `nix build .#codeql-cr-pack`. The
-   extractor is 288 lines (`../src/codeql_cr.cr` and `../src/main.cr`)
-   and the dbscheme 108.
+1. Builds the extractor pack with `nix build .#codeql-cr-pack`, and
+   prints how many lines the extractor (`../src/`) and the dbscheme are.
+   Most of the dbscheme is generated: one table per class of the
+   compiler's AST.
 2. Builds the app with `crystal build` and runs it, including inputs that
    exploit the planted bugs. `ping "a.test; echo INJECTED"` prints
    `INJECTED`, so the shell-out really goes through a shell; `read
@@ -73,7 +74,8 @@ The queries are in `../ql/src/`: `ShellOutInterpolation.ql`,
 
 ## What the extractor records
 
-Only what these queries need (see `../ql/lib/crystal.dbscheme`):
+What these queries read (see `../ql/lib/crystal.dbscheme`, under "Crystal:
+calls by name"):
 
 - `calls`: method name, the receiver's source text, the number of
   positional arguments, and the enclosing def as `A::B.m` or `A::B#m`.
@@ -82,9 +84,11 @@ Only what these queries need (see `../ql/lib/crystal.dbscheme`):
 - `interpolations` and `interpolation_parts`: each `"...#{...}..."` and
   its pieces, literal text or an expression's source.
 
-Named arguments are not recorded, so `Process.run(cmd, shell: true)` and
-`Process.run(cmd)` look the same. Nothing records types or which def a
-call reaches.
+These tables do not record named arguments, so `Process.run(cmd, shell:
+true)` and `Process.run(cmd)` look the same to the queries. Nothing records
+types or which def a call reaches. The database also holds the full AST,
+which the queries of this demo do not read (`../README.md`, "What the
+database holds").
 
 ## What to expect, case by case
 
@@ -142,3 +146,7 @@ Under Crystal 1.19.1 every result table and every planted-case row is the
 same (measured 2026-12-10). The extracted data differs in one end column:
 1.19.1 gives no end location for the backtick string at `shell.cr:20`,
 and 1.21.0 does.
+
+That comparison was of the tables for calls by name. The AST tables are
+generated from the compiler's classes, so under 1.19.1 they are that
+compiler's, and how they differ from 1.21.0's has not been measured.

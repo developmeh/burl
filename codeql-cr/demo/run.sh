@@ -55,7 +55,7 @@ step "1. build the extractor pack (nix)"
 nix build "${nixq[@]}" "$repo#codeql-cr-pack" --out-link "$work/pack" >>"$log" 2>&1
 # The CLI does not scan a symlinked pack root, so pass the store path.
 pack=$(readlink -f "$work/pack")
-echo "pack built; $(cat "$root"/src/*.cr | wc -l) lines of extractor, $(wc -l <"$root/ql/lib/crystal.dbscheme") lines of dbscheme"
+echo "pack built; $(find "$root/src" -name '*.cr' | sort | xargs cat | wc -l) lines of extractor, $(wc -l <"$root/ql/lib/crystal.dbscheme") lines of dbscheme"
 
 step "2. build and run the app (crystal $(crystal env CRYSTAL_VERSION))"
 (cd "$demo/app" && crystal build src/pingnote.cr -o "$work/pingnote") >>"$log" 2>&1

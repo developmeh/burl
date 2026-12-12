@@ -1,8 +1,10 @@
 # codeql-cr-extractor: reads Crystal source with the compiler's own parser
-# and writes TRAP for the CodeQL CLI to load (plan 2459, slice 2).
+# and writes TRAP for the CodeQL CLI to load (plan 2459).
 #
 #   codeql-cr-extractor extract --file-list LIST \
 #     --source-archive-dir DIR --output-dir TRAPDIR
+#   codeql-cr-extractor dbscheme
+#   codeql-cr-extractor qll
 #
 # LIST holds one absolute path per line, as `codeql database index-files`
 # hands it to tools/index-files.sh. For each file this writes
@@ -11,14 +13,21 @@
 # uses (shared/tree-sitter-extractor/src/extractor/driver.rs and
 # shared/extractor-common/src/file_paths.rs `path_for`, read 2026-12-10).
 #
-# The TRAP written here covers only what crystal.dbscheme names today:
-# files, their folders, top-level defs with name and location, every call
-# with its arguments, every string interpolation with its parts, and a
-# diagnostic per file that does not parse. A file that does not parse
-# still gets its `files` row and a `diagnostics` row, is reported on
-# stderr and in the CLI's diagnostic directory, and the run goes on.
+# A file's TRAP holds the file and its folders, its top-level defs, every
+# call with its arguments and every string interpolation with its parts
+# (the tables the first queries read), and then every node of its AST
+# (codeql_cr/ast_walker.cr). A file that does not parse still gets its
+# `files` row and a `diagnostics` row, is reported on stderr and in the
+# CLI's diagnostic directory, and the run goes on.
+#
+# `dbscheme` prints crystal.dbscheme (codeql_cr/dbscheme.cr), and `qll`
+# prints Ast.qll, the QL classes over its AST tables (codeql_cr/qll.cr).
 require "compiler/crystal/syntax"
 require "json"
+require "./codeql_cr/ast"
+require "./codeql_cr/ast_walker"
+require "./codeql_cr/dbscheme"
+require "./codeql_cr/qll"
 
 module CodeqlCr
   include Crystal
@@ -62,8 +71,24 @@ module CodeqlCr
       @io << ")\n"
     end
 
+    # The same as `tuple`, for a row whose columns are counted at run time.
+    def row(table : String, columns : Array(Label | Int32 | String)) : Nil
+      @io << table << "("
+      columns.each_with_index do |column, i|
+        @io << "," if i > 0
+        case column
+        in Label  then @io << column.value
+        in Int32  then @io << column
+        in String then @io << Trap.quote(column)
+        end
+      end
+      @io << ")\n"
+    end
+
+    # A TRAP file is UTF-8 text. A Crystal string literal may hold any
+    # bytes ("\xff"), so bytes that are not UTF-8 become U+FFFD here.
     def self.quote(s : String) : String
-      "\"#{s.gsub('"', "\"\"")}\""
+      "\"#{s.scrub.gsub('"', "\"\"")}\""
     end
 
     # Same escaping as trap.rs `escape_key`, for keys built from paths.
@@ -81,8 +106,8 @@ module CodeqlCr
 
   # Top-level only: a def directly in the file's body, bare or under a
   # visibility modifier (`private def`). Defs inside a class, module, lib,
-  # macro or `{% %}` block are not top-level and are not walked; the full
-  # AST is slice 3.
+  # macro or `{% %}` block are not top-level and are not listed here; they
+  # are in the AST tables.
   def self.top_level_defs(root : ASTNode) : Array(DefRow)
     nodes = root.is_a?(Expressions) ? root.expressions : [root]
     rows = [] of DefRow
@@ -195,10 +220,10 @@ module CodeqlCr
 
   # One line of the CLI's diagnostic JSONL, fields as in
   # shared/tree-sitter-extractor/src/diagnostics.rs `DiagnosticMessage`.
-  def self.diagnostic_json(path : String, line : Int32, column : Int32, message : String) : String
+  def self.diagnostic_json(path : String, tag : String, verb : String, line : Int32, column : Int32, message : String) : String
     {
       "timestamp"        => Time.utc.to_rfc3339,
-      "source"           => {"id" => "crystal/parse-error", "name" => "Could not parse Crystal file", "extractorName" => "crystal"},
+      "source"           => {"id" => "crystal/#{tag}", "name" => "Could not #{verb} Crystal file", "extractorName" => "crystal"},
       "plaintextMessage" => "#{path}:#{line}:#{column}: #{message}",
       "severity"         => "warning",
       "visibility"       => {"statusPage" => true, "cliSummaryTable" => true, "telemetry" => true},
@@ -206,7 +231,31 @@ module CodeqlCr
     }.to_json
   end
 
-  # Returns the number of files that did not parse.
+  # Doc comments are kept, so a node's `doc` field is filled the way
+  # `crystal doc` would see it.
+  def self.parse(source : String, path : String) : ASTNode
+    parser = Parser.new(source)
+    parser.filename = path
+    parser.wants_doc = true
+    parser.parse
+  end
+
+  # The whole TRAP of a file that could not be extracted: its `files` row
+  # and one diagnostic, with nothing of a tree that was partly written.
+  def self.unextracted(path : String, tag : String, line : Int32, column : Int32, message : String, diag : IO?) : Trap
+    verb = tag == "parse-error" ? "parse" : "extract"
+    STDERR.puts "codeql-cr-extractor: cannot #{verb} #{path}:#{line}:#{column}: #{message}"
+    trap = Trap.new
+    file = file_label(trap, path)
+    loc = location(trap, file, line, column, line, column)
+    # Severity 40 is @diagnostic_error in crystal.dbscheme.
+    trap.tuple("diagnostics", Label.new(trap.fresh), 40, tag,
+      message, "#{path}:#{line}:#{column}: #{message}", Label.new(loc))
+    diag.try &.puts(diagnostic_json(path, tag, verb, line, column, message))
+    trap
+  end
+
+  # Returns the number of files that could not be extracted.
   def self.extract(files : Array(String), archive : String, trap_dir : String, diag : IO?) : Int32
     failed = 0
     files.each do |path|
@@ -218,25 +267,19 @@ module CodeqlCr
       trap = Trap.new
       file = file_label(trap, path)
       begin
-        parser = Parser.new(source)
-        parser.filename = path
-        root = parser.parse
+        root = parse(source, path)
         top_level_defs(root).each do |row|
           loc = location(trap, file, row.line, row.column, row.end_line, row.end_column)
           trap.tuple("top_level_defs", Label.new(trap.fresh), row.name, Label.new(loc))
         end
         root.accept(CallWalker.new(trap, file))
+        AstWalker.new(trap, file).walk(root)
       rescue ex : Crystal::SyntaxException
         failed += 1
-        line = ex.line_number
-        column = ex.column_number
-        message = ex.message || "syntax error"
-        STDERR.puts "codeql-cr-extractor: cannot parse #{path}:#{line}:#{column}: #{message}"
-        loc = location(trap, file, line, column, line, column)
-        # Severity 40 is @diagnostic_error in crystal.dbscheme.
-        trap.tuple("diagnostics", Label.new(trap.fresh), 40, "parse-error",
-          message, "#{path}:#{line}:#{column}: #{message}", Label.new(loc))
-        diag.try &.puts(diagnostic_json(path, line, column, message))
+        trap = unextracted(path, "parse-error", ex.line_number, ex.column_number, ex.message || "syntax error", diag)
+      rescue ex : Ast::TooDeep
+        failed += 1
+        trap = unextracted(path, "ast-too-deep", 0, 0, ex.message || "the tree is too deep", diag)
       end
 
       trap_path = File.join(trap_dir, path + ".trap")
@@ -247,8 +290,18 @@ module CodeqlCr
   end
 
   def self.main(argv : Array(String)) : Int32
+    if argv == ["dbscheme"]
+      print Dbscheme.text
+      return 0
+    end
+    if argv == ["qll"]
+      print Qll.text
+      return 0
+    end
     unless argv.first? == "extract"
       STDERR.puts "usage: codeql-cr-extractor extract --file-list LIST --source-archive-dir DIR --output-dir TRAPDIR"
+      STDERR.puts "       codeql-cr-extractor dbscheme"
+      STDERR.puts "       codeql-cr-extractor qll"
       return 2
     end
     opts = {} of String => String
@@ -277,7 +330,7 @@ module CodeqlCr
     failed = extract(files, archive, trap_dir, diag)
     diag.try &.close
     STDERR.puts "codeql-cr-extractor: #{files.size} file(s), #{failed} did not parse"
-    # A file that does not parse is reported, never fatal.
+    # A file that cannot be extracted is reported, never fatal.
     0
   end
 end

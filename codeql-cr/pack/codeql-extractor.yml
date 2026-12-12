@@ -1,7 +1,8 @@
 name: "crystal"
 display_name: "Crystal"
 version: 0.0.1
-column_kind: "utf8"
+# The compiler's lexer counts a column per character, not per byte.
+column_kind: "utf32"
 legacy_qltest_extraction: true
 build_modes:
   - none

@@ -1,6 +1,6 @@
 
 == 1. build the extractor pack (nix)
-pack built; 288 lines of extractor, 108 lines of dbscheme
+pack built; 1112 lines of extractor, 1342 lines of dbscheme
 
 == 2. build and run the app (crystal 1.21.0)
 built 201 lines in 5 files

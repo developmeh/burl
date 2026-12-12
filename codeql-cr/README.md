@@ -7,8 +7,8 @@ Crystal with the compiler's own parser and writes the TRAP files the CodeQL
 CLI loads into a database.
 
 It is built inside burl and moves to its own repository once it is
-promoted. It is syntax only: calls are matched by name, and nothing knows
-types or follows data.
+promoted. It is syntax only: the database holds every node the parser
+builds, calls are matched by name, and nothing knows types or follows data.
 
 ## Build the pack
 
@@ -36,43 +36,124 @@ It builds the pack and a toy app with planted bugs, makes databases, runs
 the queries and checks each planted case. [`demo/README.md`](demo/README.md)
 says what each step shows, and `demo/EXPECTED.txt` is its output.
 
+## Read the AST back with the CLI
+
+    just codeql-ast-query
+
+It makes a database of burl's `backend/src`, counts each class's nodes
+with `ql/src/AstNodeCounts.ql`, and compares the counts with the rows of
+the extractor's TRAP. Then it runs `ql/src/DefNodes.ql`, which lists every
+`Def` node in file and line order, and checks each row against the source
+file. It has no file of expected output, because the counts change with
+the backend. It exits 1 if anything differs.
+
 ## What is here
 
 | Path | What it is |
 | --- | --- |
 | `src/codeql_cr.cr` | The extractor: parses each file, writes its TRAP, and copies the source into the database's source archive. |
-| `src/main.cr` | The `codeql-cr-extractor` command. |
+| `src/codeql_cr/ast.cr` | The compiler's node classes and their fields, read at compile time, and the walk generated from them. |
+| `src/codeql_cr/ast_walker.cr` | Writes one node's rows: its location, its parent, and each field. |
+| `src/codeql_cr/dbscheme.cr` | Prints `crystal.dbscheme` from those classes. |
+| `src/codeql_cr/qll.cr` | Prints `Ast.qll` from those classes. |
+| `src/main.cr` | The `codeql-cr-extractor` command: `extract`, `dbscheme` and `qll`. |
 | `pack/` | `codeql-extractor.yml` and the `tools/` scripts the CLI runs. |
-| `ql/lib/` | `crystal.dbscheme`, the database's tables, and `Crystal.qll`, the classes queries use. |
-| `ql/src/` | The queries: `TopLevelDefs`, `ParseErrors`, `ShellOutInterpolation`, `SqlInterpolation`, `UncheckedPath`. |
+| `ql/lib/` | `crystal.dbscheme`, the database's tables. `Crystal.qll`, the classes for calls by name. `Ast.qll`, a class for each node class of the syntax tree. |
+| `ql/src/` | The queries: `TopLevelDefs`, `ParseErrors`, `ShellOutInterpolation`, `SqlInterpolation`, `UncheckedPath`, and over the AST, `DefNodes` and `AstNodeCounts`. |
 | `spec/` | The specs, and `spec/golden/`, the TRAP for every fixture and demo file. |
 | `tools/dbscheme_check.cr` | Compares the tables the extractor writes with the dbscheme. |
-| `fixtures/` | Small inputs; `fixtures/broken/` does not parse, on purpose. |
-| `demo/` | The demo. |
+| `tools/ast_control.cr`, `tools/control_walker.cr` | The control for the AST tables: a second walk of each file, compared with the extractor's TRAP. |
+| `tools/trap_reader.cr` | Reads TRAP back, for the two tools and the specs. |
+| `fixtures/` | Small inputs. `fixtures/ast/every_node.cr` has a node of every class and fills every table; `fixtures/broken/` does not parse, on purpose. |
+| `demo/` | The demo, and `ast-query.sh`, which reads the AST tables back with the CLI. |
 | `flake-module.nix` | The package, the pack, the dev shell and the checks. |
 
-The database holds files and folders, top-level `def`s, every call (name,
-receiver text, positional argument count, enclosing def), each positional
-argument (string literal, interpolation, or other, with its source text),
-every string interpolation with its parts, and one diagnostic per file that
-does not parse.
+## What the database holds
+
+Two sets of tables, both written for every file that parses, and one
+diagnostic for each file that does not.
+
+**Calls by name**, which the five queries and `Crystal.qll` read: files
+and folders, top-level `def`s, every call (name, receiver text, positional
+argument count, enclosing def), each positional argument (string literal,
+interpolation, or other, with its source text), and every string
+interpolation with its parts.
+
+**The full AST**: one table per `Crystal::ASTNode` subclass, 95 of them on
+Crystal 1.21.0, named `crystal_<class>_def`, and one table for each field
+that may be absent or holds a list, named `crystal_<class>_<field>`. Every
+node has one row in `crystal_ast_node_location`, and every node but a
+file's root has one row in `crystal_ast_node_parent`. A comment at the
+head of that part of `crystal.dbscheme` says how flags, enums and records
+are written.
+
+`Ast.qll` has a QL class for each of those tables, named as the compiler
+names the node class, with a member for each field: `getArgs(i)` for
+`Crystal::Call#args[i]`, and `isAbstract()` for a flag. A query that
+imports `Crystal` reaches them as `Ast::Call`, `Ast::Def` and so on. The
+prefix keeps them apart from `Call` and `Arg` in `Crystal.qll`, which are
+the calls by name. Every node also has `getLocation()`, `getParent()`,
+`getAChild()` and `getNodeClass()`. For example, every method with its
+place:
+
+    import Crystal
+
+    from Ast::Def d, Location l
+    where l = d.getLocation()
+    select l.getFile().getRelativePath(), l.getStartLine(), d.getName()
+
+## crystal.dbscheme and Ast.qll are generated
+
+The AST tables are not written by hand. The extractor reads each node
+class's instance variables when it is compiled. The walk that writes TRAP,
+the text of `crystal.dbscheme` and the text of `Ast.qll` all come from
+that one reading. A Crystal release that adds a node class or a field
+changes all three. After such a change:
+
+    just codeql-cr-generate
+
+rewrites `ql/lib/crystal.dbscheme` and `ql/lib/Ast.qll`, and the build
+stops with a message if a field has a type the generator has no rule for,
+or if two fields of a class would get the same member name. The tables for calls by
+name, and the tables the CLI expects of every language, are fixed text in
+`src/codeql_cr/dbscheme.cr`.
+
+Four instance variables are left out, each named with its reason in
+`NOT_STORED` (`src/codeql_cr/ast.cr`): a node's two locations, which are
+the location row; a block's pointer back to its call; and a cached length.
 
 ## Checks
 
-Four flake checks, in the `shards` component, none of which needs the CLI:
+Five flake checks, in the `shards` component, none of which needs the CLI:
 
 - `codeql-cr-spec`: the specs, including the TRAP goldens. After a change
   meant to alter the TRAP, rerun the specs with `CODEQL_CR_RECORD=1` and
   review the golden diff.
-- `codeql-cr-dbscheme`: every table the extractor writes is in
-  `crystal.dbscheme` with the same number of columns, and every table
-  there is written.
+- `codeql-cr-dbscheme`: `crystal.dbscheme` and `Ast.qll` are what the
+  extractor generates. Every table the extractor writes is in the dbscheme
+  with the same number of columns, each holding the kind of value it
+  declares, and every table there is written. The check compares
+  `Ast.qll` byte for byte and does not compile it, because compiling QL
+  takes the CLI. `just codeql-ast-query` compiles it and runs it.
+- `codeql-cr-ast-control`: every node of every file under burl's
+  `backend/src`, and of Crystal's standard library, is extracted with one
+  location, and per class the nodes are as many, and at the same places,
+  as a second walker counts. The second walker is the compiler's own
+  `Crystal::Visitor`, which is written by hand, class by class, and shares
+  nothing with the generated walk but the parser.
 - `codeql-cr-demo-app`: the demo app builds, and its planted bugs and safe
   variants behave as the demo says.
 - `codeql-cr-no-burl`: `src/` names nothing of burl.
 
 `just spec codeql-cr` builds `codeql-cr-spec`. `just codeql-cr-no-codeql`
 shows that no check or package needs the CLI to build.
+
+On 2026-12-12, with Crystal 1.21.0, `codeql-cr-ast-control` compared
+227,340 nodes of 76 classes in the 318 files of `backend/src`, and 694,323
+nodes of 90 classes in the 1,625 files of the standard library. The same
+day `just codeql-ast-query`, with CodeQL CLI 2.25.6, counted the same
+227,340 nodes of 76 classes in a database of `backend/src`, and listed its
+4,151 `Def` nodes in file and line order.
 
 ## Limits
 
@@ -86,13 +167,43 @@ shows that no check or package needs the CLI to build.
 - **Calls are matched by name.** Nothing resolves which `def` a call
   reaches, or what type a value has. The demo shows a false positive and
   two false negatives that follow from this.
-- **Named arguments are not recorded**, so `Process.run(cmd, shell: true)`
-  and `Process.run(cmd)` look the same.
+- **The queries do not see named arguments.** The tables they read do not
+  record them, so `Process.run(cmd, shell: true)` and `Process.run(cmd)`
+  look the same. The AST tables do (`crystal_call_named_args`).
+- **The security queries do not read the AST tables yet.** The three
+  queries of the demo still read the calls by name. Two queries read the
+  AST tables, `DefNodes` and `AstNodeCounts`, and neither looks for a bug.
+- **A `Def` is not always a method.** The compiler also makes a `Def`,
+  named `->`, for each proc literal: 80 of the 4,151 in `backend/src`
+  (2026-12-12).
+- **An abstract class's member covers only the fields all its classes
+  share.** `Ast::ControlExpression.getExp()` and
+  `Ast::UnaryExpression.getExp()` are there. A field that only some of the
+  classes have is a member of those classes.
+- **The dbscheme is that of one Crystal.** `crystal.dbscheme` is generated
+  with burl's Crystal, 1.21.0. An extractor built with another Crystal
+  writes that compiler's classes and fields, which can differ.
 - **End positions can be missing.** The parser gives no end location for
-  some nodes; the extractor then writes the start as the end.
-- **Columns are untested on non-ASCII lines.** The pack declares UTF-8
-  columns, and no input here has non-ASCII text, so whether the parser's
-  columns agree with them is unknown.
+  some nodes; the extractor then writes the start as the end. In the AST
+  tables such a node has `origin` 1 in `crystal_ast_node_location`: about 6
+  in 100 nodes of `backend/src` (2026-12-12).
+- **Some nodes have no position of their own.** The parser gives no
+  location at all to about 5 in 100 nodes of `backend/src` (2026-12-12),
+  such as the literal pieces of an interpolated string. Each gets its
+  nearest located ancestor's row, with `origin` 2.
+- **A node's children are not in source order.** `parent_index` in
+  `crystal_ast_node_parent` follows the order the compiler's class declares
+  its fields. A call's receiver comes before its arguments, and a hash
+  literal's keys all come before its values.
+- **Columns count characters.** The parser's columns count characters, and
+  the pack declares `column_kind: "utf32"` to match
+  (`fixtures/ast/other.cr` pins the parser's side). What the CLI does with
+  that setting on a line with non-ASCII text has not been run.
+- **A tree more than 2,000 nodes deep is not extracted.** The file gets a
+  diagnostic instead, as a file that does not parse does. The deepest tree
+  in `backend/src` is 32 nodes and in the standard library 33 (2026-12-12).
+- **A string that is not valid UTF-8 is not stored as written.** TRAP is
+  UTF-8, so each invalid byte becomes U+FFFD.
 
 ## The CodeQL CLI's terms
 

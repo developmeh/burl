@@ -1,7 +1,11 @@
 /**
  * Classes over crystal.dbscheme: files, locations and top-level defs
  * (slice 2), and calls with their arguments and interpolations (demo).
+ * The syntax tree is in Ast.qll, and comes with this file: after
+ * `import Crystal`, `Ast::Def` is a method and `Ast::Call` a call node.
  */
+
+import Ast as Ast
 
 class File extends @file {
   /** Gets the absolute path of this file, as the extractor recorded it. */
@@ -24,6 +28,10 @@ class Location extends @location_default {
   int getStartLine() { locations_default(this, _, result, _, _, _) }
 
   int getStartColumn() { locations_default(this, _, _, result, _, _) }
+
+  int getEndLine() { locations_default(this, _, _, _, result, _) }
+
+  int getEndColumn() { locations_default(this, _, _, _, _, result) }
 
   string toString() {
     result = this.getFile().getAbsolutePath() + ":" + this.getStartLine()

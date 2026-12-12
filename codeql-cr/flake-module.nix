@@ -6,11 +6,19 @@
 #   packages.codeql-cr-pack        the extractor pack the CodeQL CLI loads
 #                                  with --search-path (Linux only)
 #   devShells.codeql-cr            burl's Crystal and the CodeQL CLI, for
-#                                  `just codeql-demo` (Linux only)
+#                                  `just codeql-demo` and
+#                                  `just codeql-ast-query` (Linux only)
 #   checks.codeql-cr-spec          the shard's suite, TRAP goldens included;
 #                                  no example may pend
-#   checks.codeql-cr-dbscheme      the tables the extractor writes and the
-#                                  tables crystal.dbscheme declares agree
+#   checks.codeql-cr-dbscheme      crystal.dbscheme and Ast.qll are what
+#                                  the extractor generates, and the tables
+#                                  the extractor writes agree with the
+#                                  dbscheme
+#   checks.codeql-cr-ast-control   every node of every file under
+#                                  backend/src and in Crystal's standard
+#                                  library is extracted with a location,
+#                                  and per class as many as a second,
+#                                  separate walker counts
 #   checks.codeql-cr-demo-app      the demo app builds and behaves as the
 #                                  demo says it does
 #   checks.codeql-cr-no-burl       codeql-cr/src names nothing of burl
@@ -36,12 +44,34 @@
         fileset = lib.fileset.unions paths;
       };
       extractorSrc = srcOf [ ./shard.yml ./src ];
-      specSrc = srcOf [ ./shard.yml ./src ./spec ./fixtures ./demo/app/src ./demo/broken ];
-      dbschemeSrc = srcOf [ ./src ./tools ./ql/lib/crystal.dbscheme ./fixtures ./demo/app/src ./demo/broken ];
+      specSrc = srcOf [ ./shard.yml ./src ./spec ./tools ./ql/lib/crystal.dbscheme ./ql/lib/Ast.qll ./fixtures ./demo/app/src ./demo/broken ];
+      dbschemeSrc = srcOf [ ./src ./tools ./ql/lib/crystal.dbscheme ./ql/lib/Ast.qll ./fixtures ./demo/app/src ./demo/broken ];
       demoAppSrc = srcOf [ ./demo/app ./demo/app-check.sh ];
+      # burl's backend is the corpus the plan names (plan 2459, slice 3).
+      # Its root is the repository, so a file's path in the TRAP reads
+      # backend/src/... as it does in a checkout.
+      astControlSrc = lib.fileset.toSource {
+        root = ../.;
+        fileset = lib.fileset.unions [
+          ./src
+          ./tools
+          (lib.fileset.fileFilter (f: f.hasExt "cr") ../backend/src)
+        ];
+      };
 
+      # A Crystal program makes a pipe it inherits non-blocking and leaves it
+      # so. The build log is such a pipe, and a later `cat` of a few
+      # kilobytes into it then stops with "Resource temporarily unavailable"
+      # (a failing spec log of 9 KB lost its summary this way, 2026-12-12).
+      # `own_pipe` gives the program a pipe of its own to do that to.
+      #
+      # pipefail makes `own_pipe` fail when the program does. Under it a
+      # pipeline must not end in `head`, which stops reading and kills the
+      # writer; `sed -n 1p` reads to the end.
       crystalEnv = ''
         export HOME=$TMPDIR CRYSTAL_CACHE_DIR=$TMPDIR/crystal-cache
+        set -o pipefail
+        own_pipe() { "$@" 2>&1 < /dev/null | cat; }
       '';
 
       extractor = pkgs.stdenv.mkDerivation {
@@ -50,7 +80,7 @@
         src = extractorSrc;
         nativeBuildInputs = [ pkgs.crystal ];
         buildPhase = crystalEnv + ''
-          crystal build src/main.cr -o codeql-cr-extractor
+          own_pipe crystal build src/main.cr -o codeql-cr-extractor
         '';
         installPhase = "install -Dm755 codeql-cr-extractor $out/bin/codeql-cr-extractor";
         meta.mainProgram = "codeql-cr-extractor";
@@ -80,9 +110,9 @@
         src = specSrc;
         nativeBuildInputs = [ pkgs.crystal ];
         buildPhase = crystalEnv + ''
-          crystal --version
+          own_pipe crystal --version
           set +e
-          crystal spec --verbose --no-color > spec.log 2>&1
+          crystal spec --verbose --no-color > spec.log 2>&1 < /dev/null
           status=$?
           set -e
           cat spec.log
@@ -95,7 +125,7 @@
         '';
         installPhase = ''
           mkdir -p $out
-          crystal --version | head -1 > $out/crystal-version
+          crystal --version 2>&1 < /dev/null | sed -n 1p > $out/crystal-version
           grep -E '^[0-9]+ examples?,' spec.log > $out/summary
         '';
       };
@@ -105,16 +135,58 @@
         src = dbschemeSrc;
         nativeBuildInputs = [ pkgs.crystal ];
         buildPhase = crystalEnv + ''
-          crystal build tools/dbscheme_check.cr -o dbscheme-check
+          own_pipe crystal build tools/dbscheme_check.cr -o dbscheme-check
           find fixtures demo/app/src demo/broken -name '*.cr' | sort > files.txt
-          ${extractor}/bin/codeql-cr-extractor extract --file-list files.txt \
+          own_pipe ${extractor}/bin/codeql-cr-extractor extract --file-list files.txt \
             --source-archive-dir archive --output-dir trap
-          ./dbscheme-check ql/lib/crystal.dbscheme src trap
+          own_pipe ./dbscheme-check ql/lib/crystal.dbscheme src trap
 
-          # Three planted faults, each of which must be refused by name.
+          # The file in the tree is the generator's output, byte for byte.
+          generated() {
+            ${extractor}/bin/codeql-cr-extractor dbscheme > generated.dbscheme 2> generated.err < /dev/null
+            cmp generated.dbscheme "$1"
+          }
+          generated ql/lib/crystal.dbscheme || {
+            echo "codeql-cr-dbscheme: ql/lib/crystal.dbscheme is not what codeql-cr-extractor dbscheme prints; just codeql-cr-generate rewrites it" >&2
+            exit 1
+          }
+          echo "ql/lib/crystal.dbscheme: $(grep -c '^crystal_.*($' generated.dbscheme) generated tables, equal to codeql-cr-extractor dbscheme"
+          sed 's/^  string name: string ref,$/  string name: string ref, int added_by_hand: int ref,/' \
+            ql/lib/crystal.dbscheme > edited.dbscheme
+          if generated edited.dbscheme > /dev/null 2>&1; then
+            echo "codeql-cr-dbscheme: a dbscheme edited by hand compared equal to the generator's" >&2
+            exit 1
+          fi
+          echo "planted edit by hand: refused"
+
+          # The same for Ast.qll, the QL classes over those tables. Only
+          # the bytes are compared: compiling QL takes the CodeQL CLI,
+          # which no check may use (`just codeql-ast-query` does).
+          generated_qll() {
+            ${extractor}/bin/codeql-cr-extractor qll > generated.qll 2> generated.err < /dev/null
+            cmp generated.qll "$1"
+          }
+          generated_qll ql/lib/Ast.qll || {
+            echo "codeql-cr-dbscheme: ql/lib/Ast.qll is not what codeql-cr-extractor qll prints; just codeql-cr-generate rewrites it" >&2
+            exit 1
+          }
+          echo "ql/lib/Ast.qll: $(grep -c '^class ' generated.qll) generated classes, equal to codeql-cr-extractor qll"
+          sed 's/^  string getName() { crystal_call_def(this, result, /  string getName() { crystal_call_def(this, _, /' \
+            ql/lib/Ast.qll > edited.qll
+          ! cmp -s ql/lib/Ast.qll edited.qll || {
+            echo "codeql-cr-dbscheme: the planted edit of Ast.qll changed nothing" >&2
+            exit 1
+          }
+          if generated_qll edited.qll > /dev/null 2>&1; then
+            echo "codeql-cr-dbscheme: an Ast.qll edited by hand compared equal to the generator's" >&2
+            exit 1
+          fi
+          echo "planted edit of Ast.qll by hand: refused"
+
+          # Four planted faults, each of which must be refused by name.
           refused() {
             local label="$1" name="$2"; shift 2
-            if ./dbscheme-check "$@" 2> planted.err; then
+            if ./dbscheme-check "$@" > /dev/null 2> planted.err < /dev/null; then
               echo "codeql-cr-dbscheme: the planted $label was not refused" >&2
               exit 1
             fi
@@ -129,10 +201,94 @@
           refused "column dropped from calls" calls short.dbscheme src trap
           { cat ql/lib/crystal.dbscheme; echo 'orphans(unique int id: @orphan);'; } > extra.dbscheme
           refused "table nothing writes" orphans extra.dbscheme src trap
-          cp -r trap ghost && echo 'ghosts(#0)' >> "$(find ghost -name '*.trap' | head -1)"
+          cp -r trap ghost && echo 'ghosts(#0)' >> "$(find ghost -name '*.trap' | sort | sed -n 1p)"
           refused "table missing from the dbscheme" ghosts ql/lib/crystal.dbscheme src ghost
+          sed 's/^  int origin: int ref$/  string origin: string ref/' ql/lib/crystal.dbscheme > kind.dbscheme
+          refused "column that holds another kind of value" \
+            "crystal_ast_node_location is written with a number in column 3" kind.dbscheme src trap
         '';
         installPhase = "touch $out";
+      };
+
+      # Two corpora: burl's backend, which the plan names, and the standard
+      # library of the Crystal that built the extractor, which has nodes of
+      # 90 of the 95 classes where the backend has 76 (2026-12-12, Crystal
+      # 1.21.0).
+      astControl = pkgs.stdenv.mkDerivation {
+        name = "codeql-cr-ast-control";
+        src = astControlSrc;
+        nativeBuildInputs = [ pkgs.crystal ];
+        buildPhase = crystalEnv + ''
+          own_pipe crystal build codeql-cr/tools/ast_control.cr -o ast-control
+
+          control() {
+            local label="$1" list="$2" trap="$3"
+            own_pipe ${extractor}/bin/codeql-cr-extractor extract --file-list "$list" \
+              --source-archive-dir "$trap-archive" --output-dir "$trap"
+            if ! ./ast-control "$list" "$trap" > "$label.out" 2> "$label.err" < /dev/null; then
+              cat "$label.err" >&2
+              exit 1
+            fi
+            cat "$label.out"
+            # Every file of both corpora compiles, so one that does not
+            # parse here is the extractor's parser setup gone wrong.
+            grep -q '^ast_control: [1-9][0-9]* files (0 did not parse), ' "$label.out" || {
+              echo "codeql-cr-ast-control: a file of $label did not parse, or none was listed" >&2
+              exit 1
+            }
+          }
+          find backend/src -name '*.cr' | sort > backend.lst
+          control backend backend.lst trap-backend
+          stdlib="$(crystal env CRYSTAL_PATH < /dev/null 2> /dev/null | tr ':' '\n' | grep '^/' | sed -n 1p)"
+          find "$stdlib" -name '*.cr' | sort > stdlib.lst
+          control stdlib stdlib.lst trap-stdlib
+
+          # Four planted faults, each of which must be refused by name.
+          # Each is one line taken out of, or changed in, the TRAP of the
+          # first backend file that has a Call node.
+          victim="$(grep -l '^crystal_call_def(' -r trap-backend | sort | sed -n 1p)"
+          refused() {
+            local label="$1" name="$2" edit="$3"
+            rm -rf planted && cp -r trap-backend planted
+            sed -i "$edit" "planted/''${victim#trap-backend/}"
+            ! cmp -s "$victim" "planted/''${victim#trap-backend/}" || {
+              echo "codeql-cr-ast-control: the planted $label changed nothing" >&2
+              exit 1
+            }
+            if ./ast-control backend.lst planted > /dev/null 2> planted.err < /dev/null; then
+              echo "codeql-cr-ast-control: the planted $label was not refused" >&2
+              exit 1
+            fi
+            grep -q "$name" planted.err || {
+              echo "codeql-cr-ast-control: the planted $label was refused without naming $name:" >&2
+              cat planted.err >&2
+              exit 1
+            }
+            echo "planted $label: refused"
+          }
+          refused "node with no _def row" "Call: the control walker saw" '0,/^crystal_call_def(/{/^crystal_call_def(/d}'
+          refused "node with no location row" "has no location row" '0,/^crystal_ast_node_location(/{/^crystal_ast_node_location(/d}'
+          place="$(sed -n 's/^crystal_ast_node_location(#[0-9a-f]*,\(#[0-9a-f]*\),0)$/\1/p' "$victim" | sed -n 1p)"
+          refused "node at another line" "the control walker has a node at" \
+            "s/^\(locations_default($place,#[0-9a-f]*,\)/\19/"
+          refused "location row with another origin" "origin 0, and the extractor wrote" \
+            '0,/^crystal_ast_node_location(.*,0)$/s/^\(crystal_ast_node_location(.*\),0)$/\1,1)/'
+          rm "planted/''${victim#trap-backend/}"
+          if ./ast-control backend.lst planted > /dev/null 2> planted.err < /dev/null; then
+            echo "codeql-cr-ast-control: a file with no TRAP was not refused" >&2
+            exit 1
+          fi
+          grep -q "the extractor wrote no TRAP for it" planted.err || {
+            echo "codeql-cr-ast-control: a file with no TRAP was refused without saying so:" >&2
+            cat planted.err >&2
+            exit 1
+          }
+          echo "planted file with no TRAP: refused"
+        '';
+        installPhase = ''
+          mkdir -p $out
+          cp backend.out stdlib.out $out/
+        '';
       };
 
       demoApp = pkgs.stdenv.mkDerivation {
@@ -140,8 +296,8 @@
         src = demoAppSrc;
         nativeBuildInputs = [ pkgs.crystal ];
         buildPhase = crystalEnv + ''
-          (cd demo/app && crystal build src/pingnote.cr -o ../../pingnote)
-          bash demo/app-check.sh ./pingnote
+          (cd demo/app && own_pipe crystal build src/pingnote.cr -o ../../pingnote)
+          own_pipe bash demo/app-check.sh ./pingnote
 
           # A stand-in that runs nothing must fail the same checks: an
           # app-check.sh that passed it would pass without the app.
@@ -194,6 +350,7 @@
       checks = {
         codeql-cr-spec = spec;
         codeql-cr-dbscheme = dbscheme;
+        codeql-cr-ast-control = astControl;
         codeql-cr-demo-app = demoApp;
         codeql-cr-no-burl = noBurl;
       };

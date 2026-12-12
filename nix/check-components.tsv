@@ -149,6 +149,7 @@ raylib-compose-spec	shards
 pglite-embed-spec	shards
 codeql-cr-spec	shards
 codeql-cr-dbscheme	shards
+codeql-cr-ast-control	shards
 codeql-cr-demo-app	shards
 codeql-cr-no-burl	shards
 plantuml-cli	plantuml
