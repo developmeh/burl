@@ -85,9 +85,13 @@ module Burl
       # draw calls, which excludes the GPU work they queue. `rects` are the
       # cells it painted, for the composition view's outlines (RV4); nil
       # unless that view is open, so the frame path builds no array.
+      # `painted` is the whole area it painted when what it painted can
+      # animate, running or at rest: a tuple and so free to keep on every
+      # frame, for the render manifest's `animated_rects` (plan 1509
+      # NOTARGET); nil for a still, or where a site does not say.
       alias Rect = {Int32, Int32, Int32, Int32}
       record Draw, shader : String, region : String, cpu_ms : Float64, animated : Bool,
-        rects : Array(Rect)? = nil
+        rects : Array(Rect)? = nil, painted : Rect? = nil
 
       # What the last completed redraw painted.
       getter last_draws : Array(Draw) = [] of Draw
@@ -104,8 +108,8 @@ module Burl
       end
 
       def record!(shader : String, region : String, cpu_ms : Float64, animated : Bool,
-                  rects : Array(Rect)? = nil) : Nil
-        @current << Draw.new(shader, region, cpu_ms, animated, rects)
+                  rects : Array(Rect)? = nil, painted : Rect? = nil) : Nil
+        @current << Draw.new(shader, region, cpu_ms, animated, rects, painted)
       end
 
       # A redraw finished at `elapsed` (`App#elapsed`).

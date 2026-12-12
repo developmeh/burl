@@ -1110,10 +1110,9 @@ script_schedule.try { |schedule| run_scripted.call(schedule.head) }
 # connection holds the lock. The window is frozen up to 5 s at a time and
 # draws `waiting N s` in between, until the write lands. A WM's
 # force-quit or a kill still ends the process, and the edit with it.
-# #324's prototype, and off unless `BURL_UI_COMPOSITE=1` says otherwise.
-# Constructed here rather than inside `App` because it owns a GL
-# resource whose lifetime is this window's, which is the one thing this
-# file has always been the place for.
+# The draw gate (#324; plan 1509 IDLECPU and NOTARGET): each pass, a new
+# frame or nothing. On unless "Slow when idle" or `BURL_UI_COMPOSITE=0`
+# turns it off.
 composite = Burl::UI::Composite.new(app.settings)
 
 # The frame-rate half of the same verdict (#324). This only saves
@@ -1375,39 +1374,34 @@ until app.leave_frame_loop?(Raylib.close_window?)
     shown_title = title
   end
 
-  idle = composite.idle?(app)
+  # A scripted run's photographed frame is always a fresh draw
+  # (`Composite::Reason::Shot`), so a golden shows its own frame's state.
+  idle = composite.idle?(app, shot.due?(app.frame))
   pacer.apply(composite.input_active?, app.elapsed, composite.animating?, app.animation_gate.fps)
 
-  # `Composite` brackets the frame the way the four lines it replaced
-  # did, and with `BURL_UI_COMPOSITE` unset it *is* those four lines --
-  # the same `begin_drawing` / `clear_background` / draw / `end_drawing`,
-  # in the same order, every frame. Opted into, it draws into a texture
-  # only when something changed and re-presents that texture otherwise
-  # (#324).
-  #
-  # The block is `app.draw_guarded` alone rather than the clear as well: *which
-  # surface* gets cleared differs between the two paths -- the
-  # framebuffer or the texture -- and that is `Composite`'s business
-  # rather than this file's.
+  # A pass that draws runs `Composite#frame`: the same `begin_drawing` /
+  # `clear_background` / draw / `end_drawing` as always, straight into
+  # the back buffer (plan 1509 NOTARGET). The block is `app.draw_guarded`
+  # alone, and the clear stays inside `Composite`.
   #
   # Minimized (#577), a pass draws nothing: it polls window events -- the
   # half of `EndDrawing` a skipped draw would lose -- and naps, which
   # yields to the handoff listener. See `MinimizedFloor`.
   #
   # Quiet (plan 1509 IDLECPU), a visible window does the same: nothing new
-  # to draw and the newest frame already on screen, so it neither presents
-  # nor swaps. Its nap is what is left of the pacer's frame, the wait the
-  # skipped `EndDrawing` would have made (`Pacer#quiet_nap`). A scripted
-  # run always presents (`Composite.quiet?`).
+  # to draw, so it neither draws nor swaps. Its nap is what is left of
+  # the pacer's frame, the wait the skipped `EndDrawing` would have made
+  # (`Pacer#quiet_nap`). A scripted run's photographed frame is never
+  # quiet (`Composite::Reason::Shot`).
   # Plan 1857 TEXT-ADAPT: the grounds the last frame drew are read back
   # here, between frames and outside any render target, for the next
   # frame's text over them (`App#measure_grounds!`).
   app.measure_grounds!
   minimized = Raylib.window_minimized?
-  quiet = !minimized && composite.quiet?(idle, !harness_run.nil?)
+  quiet = !minimized && composite.quiet?(idle)
   composite.quiet_pass! if quiet
   Burl::UI::MinimizedFloor.pass(minimized || quiet,
-    -> { app.frame_trace.time(:composite) { composite.frame(app, idle, shot.before_swap(app.frame)) { app.draw_guarded } } },
+    -> { app.frame_trace.time(:composite) { composite.frame(app, shot.before_swap(app.frame)) { app.draw_guarded } } },
     -> { Raylib.poll_input_events },
     -> { sleep(quiet ? pacer.quiet_nap(pass_started, due_in: app.animation_gate.due_in(app.elapsed, Raylib.window_focused?)) : Burl::UI::MinimizedFloor::NAP) })
   # Plan 411, REVIEW 2247 item 4 A: a frame that drew a shader for the
@@ -1431,7 +1425,7 @@ frame_log.try(&.close)
 # neighbour:
 #
 #   1. `app.shutdown!`           prefs, the body flush, textures  -- needs GL
-#   2. `app.unload_shader_cache!`, `composite.shutdown!`           -- needs GL
+#   2. `app.unload_shader_cache!` (needs GL), `composite.shutdown!`
 #   3. `Raylib.close_window`     the window goes; the person is done
 #   4. `handoff.close`           the #520 socket, as soon as there is no
 #                                window for it to raise
@@ -1482,12 +1476,9 @@ app.shutdown!
 # rather than folded into `#shutdown!` so the ordering is visible at the
 # only place that could get it wrong.
 app.unload_shader_cache!
-# For exactly the reason the paragraph above gives, and it is the same
-# reason rather than a similar one: `Composite` holds a
-# `RenderTexture2D`, and `UnloadRenderTexture` after `close_window` is a
-# call into a GL context that is gone. Above the `close_window`, beside
-# `app.shutdown!`, which is where every other texture in this process
-# already dies (#324).
+# Prints what the gate bought, and frees the floor log's last frame when
+# `BURL_UI_FLOOR_LOG` kept one. It holds no GL resource since plan 1509
+# NOTARGET; it stays above `close_window` with the other shutdowns.
 composite.shutdown!
 Raylib.close_window
 

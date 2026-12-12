@@ -35,7 +35,7 @@ module Burl
       # decoration's share is one mean over another, as RV4 sums it.
       getter draw_ms : Float64?
       getter decoration_ms : Float64?
-      # Oldest first: true for a redrawn frame, false for a re-presented one.
+      # Oldest first: true for a redrawn frame, false for one not drawn.
       getter bars : Array(Bool)
 
       def initialize(@frames, @window_s, @fps, @median_ms, @p95_ms, @stalls, @span_s,

@@ -248,6 +248,16 @@ entries it was written in.
   (frame 4, one more present, a quarter of the error) 13,449 pixels
   each at one LSB, under the fuzz and invisible. **That is why three
   golden failures with one cause looked like three unrelated bugs.**
+- **There is no composite texture since plan 1509 NOTARGET (2026-12-11),
+  so the flip residue below is gone from real windows.** Every frame is
+  drawn straight into the back buffer, the path `BURL_UI_COMPOSITE=0`
+  always took. The goldens were re-recorded on that path: 166 scenarios
+  moved by at most 2/255 (this residue), and 62 caught an animation at
+  another phase, because a photographed frame is now drawn fresh at its
+  own time (`Composite::Reason::Shot`). Plan 1509 has the table and the
+  classifier. The two entries below describe the texture path, which no
+  longer exists; they are kept because the residue's cause is the
+  answer if a flipped render target ever comes back.
 - **Compositing on and off are not byte-identical, and the goldens hold
   for both anyway (#326, remeasured in #329).** 241 of the 255
   scenarios match to the byte; the other 14 differ by exactly 1/255,

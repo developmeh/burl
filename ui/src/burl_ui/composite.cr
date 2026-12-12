@@ -5,68 +5,40 @@ require "./exposure"
 
 module Burl
   module UI
-    # Draws the frame into an off-screen `RenderTexture2D` and re-presents
-    # that texture on any frame nothing changed (#324).
+    # Decides, each pass, whether the window draws a new frame or does
+    # nothing at all (#324; plan 1509 IDLECPU and NOTARGET).
     #
     # ## What this is for
     #
-    # An idle burl-ui costs ~10.6% of one core, and `perf` puts roughly
-    # 55% of that in text that is identical to the text drawn 16ms
-    # earlier -- `GetGlyphIndex` alone at 25.4%, which is the same
-    # upstream linear scan `RaylibCompose::MeasureCache` already documents and
-    # already fixed on the *measure* side. `ui.cr`'s loop is
-    # unconditional, so the cost is paid whether or not a pixel moved.
+    # A frame that draws costs the whole composition: every glyph, every
+    # pane, every decoration. An idle window has nothing new to show, so a
+    # pass with no reason to draw neither draws nor swaps
+    # (`Composite.quiet?`), and the window system keeps showing the last
+    # frame. A pass that draws, draws the whole window into the back
+    # buffer and swaps. Nothing draws part of a window.
     #
-    # A clean frame here is one `DrawTexturePro` -- four vertices, zero
-    # glyph lookups -- instead of the whole composition.
+    # ## No off-screen frame (plan 1509 NOTARGET)
     #
-    # ## Why not just skip the draw
+    # This used to draw every frame into a window-sized `RenderTexture2D`
+    # and re-present that texture on frames with nothing new. Once a quiet
+    # pass stopped presenting at all, the texture's remaining jobs were a
+    # cheaper expose (now a redraw, `Reason::Expose`) and the render
+    # goldens' reuse path (now a fresh draw of each photographed frame,
+    # `Reason::Shot`). It cost one full-window copy per drawn frame and,
+    # on the Mac, about 150 MB of driver memory per window (note 2493,
+    # readings 4-6).
     #
-    # Because `Raylib.end_drawing` owns three jobs at once: the input
-    # poll, the frame timing, and the buffer swap. Skipping `#draw` but
-    # still ending the frame swaps in whatever was in the back buffer
-    # two frames ago, which on a double-buffered context is the frame
-    # before last -- so the window flickers between two stale images
-    # rather than holding still. The texture is what lets a cheap frame
-    # still be a *complete* frame.
+    # ## Why not block on X11 events
     #
-    # And why not raylib 5's `EnableEventWaiting`, which would be one
-    # call and no texture: burl is not free to block on X11. The MCP
-    # server writes to the same `.burl` while the app has it open and
-    # `App#update`'s `observed_version` poll is what notices -- an external
-    # write generates no X11 event, so a window blocked in
-    # `glfwWaitEvents` would sit stale until the user happened to touch
-    # it. That is a failure this project has already met in the field.
-    # The poll therefore keeps running every frame; only the *draw* is
-    # gated.
+    # raylib's `EnableEventWaiting` would block in `glfwWaitEvents`, and
+    # burl is not free to: the MCP server writes to the same `.burl`
+    # while the app has it open, and `App#update`'s `observed_version`
+    # poll is what notices. An external write generates no X11 event, so
+    # a blocked window would sit stale until the user touched it. So the
+    # loop keeps polling every pass; only the draw is gated.
     #
-    # ## On by default since #326, and the goldens are why it took two
-    #
-    # #324 shipped this off, on the argument that "the committed render
-    # goldens photograph a numbered frame, gating the draw changes what
-    # frame N contains, and a golden that goes red for that reason tells
-    # you nothing about compositing". That argument was reasonable and
-    # it was **wrong about this code**, which is worth recording because
-    # it sent #326 looking in the wrong place for a day.
-    #
-    # Three of the 245 scenarios failed with compositing on, and none of
-    # them reuses a single frame: `#repaint_hint?` is true for the whole
-    # of each, so every frame is drawn. Forcing `BURL_UI_COMPOSITE_FLOOR=0`,
-    # which redraws unconditionally, reproduces all three failures with
-    # the identical pixel counts. Nothing about *when* to draw was ever
-    # implicated. It was `#present` alpha-blending the finished frame
-    # over the framebuffer's previous contents (see there), plus one
-    # corner pixel per box from `draw_rectangle_lines`, which
-    # `App#draw_thin_outline` now owns.
-    #
-    # What the goldens do assert, and this is the part worth keeping:
-    # **137 of the 245 scenarios reuse half their frames** and match
-    # their goldens exactly. The reuse path has real coverage, so the
-    # tempting shortcut -- have the harness force compositing off -- would
-    # have thrown away the only automated check this class has.
-    #
-    # `BURL_UI_COMPOSITE=0` turns it off; A/B measurement wants one
-    # binary and one variable, not two builds.
+    # `BURL_UI_COMPOSITE=0`, or "Slow when idle" off, turns the gate off:
+    # every pass draws and `Pacer` stays at 60 fps.
     #
     # ## The honest limitation
     #
@@ -117,45 +89,40 @@ module Burl
         Hint
         Grace
         Due
+        Expose
         Floor
         Animation
+        Shot
       end
 
       # The redraw verdict, without raylib, so a spec can ask it. `nil`
       # is a frame with nothing new to draw.
       #
-      # The order is the order of trust: a person's input first, the
-      # floor last, so a redraw is put down to the floor only when nothing
-      # better explains it, which is what the floor log needs.
-      def self.reason(input : Bool, hint : Bool, grace : Bool, due : Bool,
-                      floor : Bool, animation : Bool) : Reason?
+      # The order is the order of trust: a person's input first, so a
+      # redraw is put down to the floor only when nothing better explains
+      # it, which is what the floor log needs. An expose is the window
+      # system asking for the picture back (`Exposure`). `shot` is a
+      # scripted run's photographed frame, always a fresh draw so a golden
+      # shows the state of its own frame; it comes last, so a frame the
+      # animation gate was due anyway still counts as a forced repaint.
+      def self.reason(input : Bool, hint : Bool, grace : Bool, due : Bool, expose : Bool,
+                      floor : Bool, animation : Bool, shot : Bool = false) : Reason?
         return Reason::Input if input
         return Reason::Hint if hint
         return Reason::Grace if grace
         return Reason::Due if due
+        return Reason::Expose if expose
         return Reason::Floor if floor
         return Reason::Animation if animation
+        return Reason::Shot if shot
         nil
       end
 
-      # Whether a pass may skip the frame altogether: no draw, no present,
-      # no swap (plan 1509 IDLECPU).
-      #
-      # Once the newest frame has been presented, the front buffer holds
-      # it, so presenting it again changes nothing on screen and still
-      # costs a full-window blit and a swap. On llvmpipe those re-presents
-      # were about 8 of an idle window's 14.5% of a core (plan 186's
-      # table).
-      #
-      # Three things still present: a frame not yet shown (`redraws`
-      # ahead of `presented`), an expose (`exposed`: the window system
-      # discarded what was on screen; see `Exposure`), and a scripted run
-      # (`always_present`), whose screenshot is taken inside a present.
-      def self.quiet?(idle : Bool, enabled : Bool, always_present : Bool,
-                      exposed : Bool, redraws : Int64, presented : Int64) : Bool
-        return false unless idle && enabled
-        return false if always_present || exposed
-        redraws == presented
+      # Whether a pass skips the frame altogether: no draw, no swap (plan
+      # 1509 IDLECPU). Every reason to draw is in `#idle?`'s verdict, so a
+      # pass with none does nothing; with the gate off, every pass draws.
+      def self.quiet?(idle : Bool, enabled : Bool) : Bool
+        idle && enabled
       end
 
       # How long the window keeps redrawing after the last input.
@@ -208,24 +175,20 @@ module Burl
 
       getter? enabled : Bool
       getter redraws : Int64 = 0_i64
-      getter reuses : Int64 = 0_i64
       # `#redraws` when this frame's verdict was asked, so the frame ring
-      # can tell a redrawn frame from a re-presented or minimised one.
+      # can tell a redrawn frame from a quiet or minimised one.
       @redraws_at_verdict : Int64 = 0_i64
 
       # Whether the frame since the last `#idle?` redrew, rather than
-      # re-presenting the texture or (minimised) drawing nothing. Read by
+      # being quiet or (minimised) drawing nothing. Read by
       # the frame ring at the top of the next pass (plan 186).
       def drew_last_frame? : Bool
         @redraws != @redraws_at_verdict
       end
 
-      @target : Raylib::RenderTexture2D?
       @last_redraw_at : Float64? = nil
       @input_active = false
       @active_until : Float64? = nil
-      @width : Int32 = 0
-      @height : Int32 = 0
 
       # On unless `settings.json` says otherwise (#326) --
       # `Settings::DEFAULT_COMPOSITE_FRAMES` is `true` -- with
@@ -295,14 +258,14 @@ module Burl
       # detected during this `#update` is drawn by this frame, and the
       # deliberate one-frame lag that used to be documented here is gone
       # with the gate that needed it.
-      def idle?(app : App) : Bool
+      #
+      # `shot` is true for a scripted run's photographed frame (`FrameShot`),
+      # which is always a fresh draw (`Reason::Shot`).
+      def idle?(app : App, shot : Bool = false) : Bool
         @redraws_at_verdict = @redraws
-        # The gate, re-read (#330). Turning it off mid-run costs
-        # nothing: `#frame` falls straight through to the four lines it
-        # replaced, and the render texture it already allocated is
-        # simply not used until `#shutdown!` unloads it. Turning it back
-        # on re-allocates on the next frame through `#ensure_target`,
-        # which is the same path a window resize takes.
+        # The gate, re-read (#330). Turning it off or on mid-run costs
+        # nothing: `#frame` draws the same way either way, and only the
+        # verdict changes.
         if settings = @settings
           @enabled = Composite.enabled?(settings)
         end
@@ -336,14 +299,15 @@ module Burl
         @animating = gate.animating?(app.elapsed, focused)
         grace = within_grace?(app)
         due = app.redraw_due?
+        expose = Exposure.pending?
         floor = floor_due?(app)
         # An animation is due its next frame. Deliberately not
         # `@input_active`, which would send `Pacer` to 60 fps; the pacer
         # reads `#animating?` and holds `AnimationGate#fps` instead.
         # See `animation_gate.cr` for what that difference costs. Asked
         # last, because `#forced!` counts only the redraws it alone caused.
-        animation = !(user || hint || grace || due || floor) && gate.due?(app.elapsed, focused)
-        @reason = Composite.reason(user, hint, grace, due, floor, animation)
+        animation = !(user || hint || grace || due || expose || floor) && gate.due?(app.elapsed, focused)
+        @reason = Composite.reason(user, hint, grace, due, expose, floor, animation, shot)
         gate.forced! if animation
         @reason.nil?
       end
@@ -355,15 +319,14 @@ module Burl
       # can read why an idle window drew (plan 1509 IDLECPU).
       getter by_reason = Hash(Reason, Int64).new(0_i64)
 
-      # Frames that skipped the present and the swap (`Composite.quiet?`).
+      # Passes that skipped the frame (`Composite.quiet?`).
       getter quiet_passes : Int64 = 0_i64
 
-      @presented : Int64 = -1_i64
       @focused_last : Bool? = nil
 
       # Whether this pass may skip the frame: see `Composite.quiet?`.
-      def quiet?(idle : Bool, always_present : Bool) : Bool
-        Composite.quiet?(idle, @enabled, always_present, Exposure.pending?, @redraws, @presented)
+      def quiet?(idle : Bool) : Bool
+        Composite.quiet?(idle, @enabled)
       end
 
       # Counts a pass that skipped the frame, for the shutdown line.
@@ -432,7 +395,8 @@ module Burl
         app.elapsed - last >= FLOOR_SECONDS
       end
 
-      # Draws one frame, reusing the last one when nothing has changed.
+      # Draws one frame into the back buffer and swaps it. `ui.cr` calls
+      # this only on a pass that is not quiet.
       #
       # Takes the body as a block rather than the `App` so that this
       # class never learns what a frame contains -- it owns *when* to
@@ -442,71 +406,37 @@ module Burl
       # on the framebuffer and before `Raylib.end_drawing` swaps it. It is
       # the only point where the frame can be read back: once swapped, the
       # back buffer is undefined (the screenshot harness reads it here).
-      def frame(app : App, idle : Bool, before_swap : Proc(Nil)? = nil, & : -> Nil) : Nil
-        unless @enabled
-          Raylib.begin_drawing
-          Raylib.clear_background(Palette.background)
-          yield
-          before_swap.try(&.call)
-          Raylib.end_drawing
-          @redraws += 1
-          return
-        end
-
-        target = ensure_target
-        if target.nil?
-          # `LoadRenderTexture` failed, or the window has no usable size
-          # yet. Fall back to drawing straight to the framebuffer rather
-          # than showing nothing -- a compositor that cannot allocate is
-          # a performance problem, not a correctness one.
-          Raylib.begin_drawing
-          Raylib.clear_background(Palette.background)
-          yield
-          before_swap.try(&.call)
-          Raylib.end_drawing
-          @redraws += 1
-          return
-        end
-
-        if !idle
-          @last_redraw_at = app.elapsed
-          @redraws += 1
-          @reason.try { |why| @by_reason[why] += 1 }
-          before = floor_log_before(target)
-          Raylib.begin_texture_mode(target)
-          Raylib.clear_background(Palette.background)
-          yield
-          Raylib.end_texture_mode
-          before.try { |image| floor_log!(image, target, app.elapsed) }
-        else
-          @reuses += 1
-        end
-
+      def frame(app : App, before_swap : Proc(Nil)? = nil, & : -> Nil) : Nil
+        @last_redraw_at = app.elapsed
+        @redraws += 1
+        @reason.try { |why| @by_reason[why] += 1 }
         Raylib.begin_drawing
-        present(target)
+        Raylib.clear_background(Palette.background)
+        yield
+        floor_log!(app.elapsed) if FLOOR_LOG
         before_swap.try(&.call)
         Raylib.end_drawing
-        @presented = @redraws
         Exposure.presented!
       end
 
-      # The frame before a floor redraw, read back only under
-      # `BURL_UI_FLOOR_LOG=1`.
-      private def floor_log_before(target : Raylib::RenderTexture2D) : Raylib::Image?
-        return nil unless FLOOR_LOG && @reason == Reason::Floor
-        Raylib.load_image_from_texture(target.texture)
-      end
+      # The last drawn frame, read back only under `BURL_UI_FLOOR_LOG=1`.
+      @floor_last : Raylib::Image? = nil
 
       # Prints a floor redraw that changed pixels. Each line is a draw
       # site that changed its picture without saying when
       # (`App#redraw_by`), so the audit that should have found it missed
-      # it. A floor redraw that changed nothing prints nothing.
-      private def floor_log!(before : Raylib::Image, target : Raylib::RenderTexture2D, elapsed : Float64) : Nil
-        after = Raylib.load_image_from_texture(target.texture)
-        changed = Composite.pixels_changed(before, after)
-        STDERR.puts "burl: composite: floor redraw at #{elapsed.round(1)} s changed #{changed} pixels" if changed > 0
-        Raylib.unload_image(after)
-        Raylib.unload_image(before)
+      # it. A floor redraw that changed nothing prints nothing. Reads the
+      # framebuffer after every redraw, inside the open draw, so it costs
+      # a GPU stall per drawn frame and runs only when asked for.
+      private def floor_log!(elapsed : Float64) : Nil
+        RLGL.draw_render_batch_active
+        now = Raylib.load_image_from_screen
+        if (before = @floor_last) && @reason == Reason::Floor
+          changed = Composite.pixels_changed(before, now)
+          STDERR.puts "burl: composite: floor redraw at #{elapsed.round(1)} s changed #{changed} pixels" if changed > 0
+        end
+        @floor_last.try { |image| Raylib.unload_image(image) }
+        @floor_last = now
       end
 
       # Pixels that differ between two RGBA8 frames of one size; every
@@ -518,140 +448,19 @@ module Burl
         (0...a.width * a.height).count { |i| pa[i] != pb[i] }
       end
 
-      # Frees the GL resource, and says what the run bought.
+      # Says what the run bought.
       #
       # The counters go to **stderr**, which for burl-ui is a diagnostic
       # channel a person reads on purpose. They are the only way to tell
-      # a compositor that is working from one whose `#input_active?` is
-      # simply always true -- both look identical on screen, and only one
-      # of them is faster.
-      #
-      # Must be called while the window still exists: `ui.cr`'s closing
-      # comment records that `UnloadTexture` after `close_window` does
-      # not fail loudly, it corrupts on the way out occasionally.
+      # a gate that is working from one whose `#input_active?` is simply
+      # always true -- both look identical on screen, and only one of
+      # them is faster.
       def shutdown! : Nil
-        if @enabled
-          total = @redraws + @reuses
-          pct = total.zero? ? 0.0 : (@reuses * 100.0 / total)
-          STDERR.puts "burl: composite: #{@redraws} drawn, #{@reuses} reused " \
-                      "(#{pct.round(1)}% reused of #{total} frames)"
-          # Plan 1509 IDLECPU: why the drawn frames were drawn, and how
-          # many passes skipped the frame altogether.
-          why = Reason.values.join(", ") { |r| "#{r.to_s.downcase} #{@by_reason[r]}" }
-          STDERR.puts "burl: composite: drawn for #{why}; #{@quiet_passes} quiet"
-        end
-        if target = @target
-          Raylib.unload_render_texture(target)
-          @target = nil
-        end
-      end
-
-      private def ensure_target : Raylib::RenderTexture2D?
-        w = Raylib.get_screen_width
-        h = Raylib.get_screen_height
-        return nil if w <= 0 || h <= 0
-
-        if (existing = @target) && @width == w && @height == h
-          return existing
-        end
-
-        # A resize reallocates. `Raylib.window_resized?` also forces a
-        # redraw in `#input_active?`, but the size check is what actually
-        # guarantees it -- a texture of the old size presented into a
-        # new-sized window would letterbox or stretch, and that is a
-        # visible wrong answer rather than a stale one.
-        if existing = @target
-          Raylib.unload_render_texture(existing)
-          @target = nil
-        end
-
-        created = Raylib.load_render_texture(w, h)
-        # `created.id` rather than `Raylib.render_texture_ready?`, which
-        # is the obvious call and does not link. raylib-cr's bindings
-        # are 5.x and declare `IsRenderTextureReady`; this project links
-        # raylib **6.0**, which renamed that whole family to
-        # `IsXxxValid` -- the profile that motivated #324 has
-        # `IsFontValid` in it, from the same rename. The failure is at
-        # link time (`undefined reference`), so it cannot reach a user,
-        # but it also cannot be caught by reading the binding.
-        #
-        # A framebuffer id of 0 is what `LoadRenderTexture` leaves
-        # behind when the allocation failed, and is what both spellings
-        # of the predicate check anyway.
-        return nil if created.id == 0
-
-        @target = created
-        @width = w
-        @height = h
-        # A freshly allocated texture holds nothing. Whatever `#idle?`
-        # would have said, this frame has to draw.
-        @last_redraw_at = nil
-        created
-      end
-
-      # OpenGL render textures are bottom-up, so the source rectangle
-      # takes a **negative height** to flip it back. Getting this wrong
-      # produces a vertically mirrored window, which is at least a
-      # failure that reports itself.
-      #
-      # ## Blending off, and this was a real bug (#326)
-      #
-      # A full-screen present of a finished, opaque frame is a *copy*.
-      # It was an alpha blend, because `BLEND_ALPHA` is raylib's default
-      # and `DrawTexturePro` inherits it, and that let the framebuffer's
-      # **previous contents show through the new frame**.
-      #
-      # The path is not obvious, which is why it survived #324. raylib's
-      # `RL_BLEND_ALPHA` is a plain `glBlendFunc(GL_SRC_ALPHA,
-      # GL_ONE_MINUS_SRC_ALPHA)`, and `glBlendFunc` applies to the alpha
-      # channel as well as to the colour ones. So every anti-aliased
-      # glyph edge drawn into the texture leaves that texel's alpha at
-      # `a² + (1-a)` rather than at 1 -- 0.75 at a half-covered edge --
-      # even though the texture was cleared opaque and the glyph looks
-      # right. Presenting *that* with blending on gives
-      # `0.75·frame + 0.25·whatever_was_in_this_buffer`, and on a
-      # double-buffered context "whatever was in this buffer" is the
-      # frame from two frames ago.
-      #
-      # Measured on the render suite, which is where it was caught.
-      # `footer-writing` photographs frame 2, i.e. the first present
-      # into that buffer, where the residue is at its largest: 5297
-      # pixels past the harness's 1% fuzz, up to 24/255 apart, spread
-      # over every piece of text in the frame. The `theme-editor-*`
-      # scenarios photograph frame 4 -- one more present into the same
-      # buffer, so a quarter of the error -- and showed 13,449 pixels
-      # each at exactly one LSB, under the fuzz and invisible.
-      # **That difference in frame number is the whole reason the three
-      # failures looked like three different bugs.**
-      #
-      # It is not only a golden problem: on a real window this is text
-      # edges ghosting the frame before last, every frame, forever. The
-      # fix is four lines and the frame-wide difference goes to zero --
-      # `footer-writing` matches its golden byte for byte with
-      # compositing on.
-      #
-      # `rlDisableColorBlend` rather than a `BlendMode`, and a
-      # `draw_render_batch_active` either side of it, because rlgl
-      # batches: the GL state change only reaches the driver at a flush,
-      # so without the first flush this would retroactively un-blend
-      # whatever `app.draw` had queued, and without the second the blit
-      # itself would be drawn after blending came back on.
-      private def present(target : Raylib::RenderTexture2D) : Nil
-        tex = target.texture
-        source = Raylib::Rectangle.new(
-          x: 0.0_f32, y: 0.0_f32,
-          width: tex.width.to_f32, height: -tex.height.to_f32)
-        dest = Raylib::Rectangle.new(
-          x: 0.0_f32, y: 0.0_f32,
-          width: tex.width.to_f32, height: tex.height.to_f32)
-        RLGL.draw_render_batch_active
-        RLGL.disable_color_blend
-        Raylib.draw_texture_pro(
-          tex, source, dest,
-          Raylib::Vector2.new(x: 0.0_f32, y: 0.0_f32),
-          0.0_f32, Raylib::WHITE)
-        RLGL.draw_render_batch_active
-        RLGL.enable_color_blend
+        @floor_last.try { |image| Raylib.unload_image(image) }
+        @floor_last = nil
+        return unless @enabled
+        why = Reason.values.join(", ") { |r| "#{r.to_s.downcase} #{@by_reason[r]}" }
+        STDERR.puts "burl: composite: #{@redraws} drawn, #{@quiet_passes} quiet; drawn for #{why}"
       end
 
       # Input a person made: a resize, the pointer, a key. With

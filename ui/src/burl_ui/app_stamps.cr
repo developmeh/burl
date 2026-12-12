@@ -208,7 +208,7 @@ module Burl
         cells = @mode == Mode::Composition ? [{x, y, side, side}] of AnimationGate::Rect : nil
         @stamp_running = reading.running
         @animation_gate.record!(name, "stamp", (Time.instant - started).total_milliseconds,
-          uniforms.animated? && reading.running, cells)
+          uniforms.animated? && reading.running, cells, uniforms.animated? ? {x, y, side, side} : nil)
         true
       end
 

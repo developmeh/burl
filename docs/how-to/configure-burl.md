@@ -131,7 +131,7 @@ and the transfer is not encrypted.
 | `image_scale_percent` | 100 | 10–100 | inline image display scale |
 | `spellcheck` | true | bool | whether the spellcheck layer runs (ADR-0022) |
 | `keep_place` | true | bool | **"Keep my place" in the panel.** The tree keeps your scroll position and open folders when another writer adds, moves or deletes notes. Off, the tree always scrolls the selection back into view |
-| `composite_frames` | true | bool | **"Slow when idle" in the panel.** Whether idle frames are reused instead of redrawn (#324/#326) — see the trap below |
+| `composite_frames` | true | bool | **"Slow when idle" in the panel.** Whether a window with nothing new to show stops drawing until something changes. Off, it draws every frame at 60 fps — see the trap below |
 | `idle_fps` | 15 | 1–60 | the frame rate while idle. Does nothing while `composite_frames` is off |
 | `ground_contrast` | `"4.5"` | `off`, `3`, `4.5`, `7` | **"Text contrast" in the panel.** How far text over a ground changes color to stay readable: each line darkens, or turns light, until it keeps this ratio against the ground behind it, and the ground is drawn as its shader wrote it. Done tasks and comments stay quieter than body text. `off` leaves text in its own colors. A file can pin it, as it pins `font_size` |
 | `show_note_ids` | false | bool | whether each tree row shows its note id at the right end. Not in the settings panel: the menu's *Show > Show note ids* and Ctrl/Cmd+J toggle it |
@@ -157,8 +157,8 @@ and the transfer is not encrypted.
 Read the panel by what each control **writes**, not by what its label
 suggests. **"Slow when idle" writes `composite_frames`; "Idle fps" is the
 separate spinner below it and writes `idle_fps`.** Turning "Slow when
-idle" off disables frame compositing entirely — the idle-fps number then
-does nothing, because there's no reused frame left to pace.
+idle" off makes the window draw every frame at 60 fps — the idle-fps
+number then does nothing, because the window is never idle.
 
 This has cost real debugging time on this project: with the source open,
 reasoning from the label alone leads to a confident, wrong conclusion
@@ -197,7 +197,7 @@ dictionary, tracing and the XDG directories.
 | variable | shape | behavior |
 |---|---|---|
 | `BURL_UI_SETTINGS` | a path | overrides where `settings.json` alone is read from and written to. **It does not touch `device_id`, `shader_trust.json`, `serve_host_key`, `known_hosts` or `recent_hosts`** — those still resolve under the real `~/.config/burl/`. A test or script that needs full isolation must set `XDG_CONFIG_HOME` instead, or it will read and write your real device id and (once it touches the network) write a real host key into your real home directory |
-| `BURL_UI_COMPOSITE` | `0`/`1`/unset | overrides `composite_frames` **in both directions**: `1` forces compositing on, `0` forces it off, unset reads the file. `=0` is the documented way to rule compositing out when a frame looks stale |
+| `BURL_UI_COMPOSITE` | `0`/`1`/unset | overrides `composite_frames` **in both directions**: `1` forces "Slow when idle" on, `0` forces it off, unset reads the file. `=0` is the way to rule it out when a frame looks stale |
 | `BURL_UI_IDLE_FPS` | a number | overrides `idle_fps` as a value — the number given wins over the file, clamped to at least 1 |
 | `BURL_UI_WINDOW` | `WIDTHxHEIGHT`, or present-but-empty | gates on **presence, not value**. Setting it at all — even to `""` — switches off the *entire* stored-window-size path, both reading and writing #331's remembered size. The render harness sets it on every scenario for exactly this reason — since #460 to an explicit `800x450` rather than to the empty string: a stored size must never leak into a golden. A person who sets this is silently opting out of "reopen at the size I left it" |
 

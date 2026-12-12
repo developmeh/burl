@@ -61,7 +61,7 @@ module Burl
         animated = draw_ground_quad(shader, shader_name, rect)
         cells = @mode == Mode::Composition ? [rect] of AnimationGate::Rect : nil
         @animation_gate.record!(shader_name, region,
-          (Time.instant - started).total_milliseconds, animated, cells)
+          (Time.instant - started).total_milliseconds, animated, cells, animated ? rect : nil)
         @drawn_grounds << "#{region} #{shader_name} #{x} #{y} #{w} #{h}"
         note_ground_surface!(region, shader_name, rect, animated)
         # A pane's rectangle runs to the next pane's edge, wider than the

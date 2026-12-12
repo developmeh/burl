@@ -74,7 +74,7 @@ module Burl
           Raylib::Vector2.new(x: 0f32, y: 0f32), 0f32, Raylib::WHITE)
         cells = @mode == Mode::Composition ? [{x, y, side, side}] of AnimationGate::Rect : nil
         @animation_gate.record!(StampPanel::PICTURE, "stamp", (Time.instant - started).total_milliseconds,
-          running, cells)
+          running, cells, picture.delays.empty? ? nil : {x, y, side, side})
         {true, running}
       end
 

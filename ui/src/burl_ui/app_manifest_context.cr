@@ -451,14 +451,10 @@ module Burl
             # #330. The stored values, like every other row here.
             #
             # These two are the reason this object earns its keep
-            # twice over: `composite_frames` changes *how the frame
-            # was produced* -- a render texture presented with
-            # `DrawTexturePro` rather than a direct draw -- and the
-            # goldens are deliberately insensitive to that (#326
-            # measured 241 of 255 byte-identical and the other 14
-            # inside the fuzz). So a scenario asserting compositing
-            # is on or off has nothing but this field to assert it
-            # with.
+            # twice over: `composite_frames` changes *when* a frame is
+            # drawn, not what it shows, so the goldens cannot see it.
+            # A scenario asserting the gate is on or off has nothing
+            # but this field to assert it with.
             j.field "composite_frames", @settings.composite_frames
             j.field "idle_fps", @settings.idle_fps
             # Plan 186, REVIEW 1532 Q1 and Q5.
