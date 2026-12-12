@@ -3540,7 +3540,20 @@ module Burl
         Burl::ReadOnly.from_home?(@db.db, id)
       end
 
+      # Re-read only when the file could have changed: another writer
+      # (`@db_data_version`) or this window's own commit (`Database#commits`,
+      # counted by the commit hook for every commit through this handle).
+      # Both are facts the database keeps, so no writer has to remember to
+      # invalidate this (plan 1509 IDLEUPDATE). An in-memory notebook runs no
+      # hook, so it re-reads every pass, as before. The `Database` itself is
+      # in the key, by identity, so a file swap (`#reset_to!`) cannot match
+      # the old file's numbers.
+      @queued_conflicts_key : {Database, Int64, Int64}? = nil
+
       private def refresh_queued_conflicts : Nil
+        key = {@db, @db_data_version, @db.commits}
+        return if db_on_disk? && key == @queued_conflicts_key
+        @queued_conflicts_key = key
         @queued_conflicts = @db.pending_conflict_count
         refresh_proposal_footer!
       end
@@ -3880,6 +3893,10 @@ module Burl
       # read at a glance, short enough that a working session with an
       # assistant is not a permanently-lit status line.
       EXTERNAL_CHANGE_FRAMES = 150
+
+      # How many frames a reload counts as a reason to redraw: its own and
+      # the next, which is where a relayout lands (`#repaint_hint?`).
+      EXTERNAL_CHANGE_HINT_FRAMES = 2
 
       # How long the database must go on being unreadable before the
       # footer says so (#311).

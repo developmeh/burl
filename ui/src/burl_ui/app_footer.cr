@@ -625,6 +625,8 @@ module Burl
 
       private def external_change_text : String?
         return nil if @frame - @external_change_frame >= EXTERNAL_CHANGE_FRAMES
+        # Plan 1509 IDLEUPDATE: it goes on its frame, with nothing else moving.
+        redraw_at_frame(@external_change_frame + EXTERNAL_CHANGE_FRAMES)
         Footer::EXTERNAL_CHANGE
       end
 

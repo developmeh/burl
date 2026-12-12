@@ -61,7 +61,14 @@ module Burl
 
       # Called by `#draw_guarded` before a redraw. The sites that draw in
       # it state their deadlines again.
+      # The pass that last drew a frame. Anything whose answer is a
+      # question about what is on screen (the hover hit test) can key on
+      # it: every edit, undo, resize, font change or reload that changes
+      # the layout also draws (plan 1509 IDLEUPDATE).
+      getter drawn_frame : Int32 = -1
+
       def begin_redraw_due! : Nil
+        @drawn_frame = @frame
         @redraw_due_at = nil
         @redraw_due_frame = nil
         @async_drawn = @async_changes
