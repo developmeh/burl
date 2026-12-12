@@ -356,6 +356,7 @@ module PlantUML::Description
         end
       end
       paths.each_with_index do |ps, j|
+        # The jar does not draw a note's pointer link, so its path counts for nothing (12 S59).
         next if tied.try(&.skipped.includes?(j))
         # A link of several colours reaches its last copy too (12 S41).
         shift = 2.0 * {(links[j]?.try(&.paint).try(&.colours.size) || 0) - 1, 0}.max
