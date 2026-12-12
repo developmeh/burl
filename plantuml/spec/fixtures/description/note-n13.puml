@@ -1,0 +1,6 @@
+@startuml
+[A]
+note right of A : one
+note right of A : two
+note left of A : three
+@enduml

@@ -1,0 +1,7 @@
+@startuml
+actor U
+[A]
+U --> A
+note bottom of U : under the figure
+note top of U : over
+@enduml

@@ -1,0 +1,9 @@
+@startuml
+[C]
+[D]
+note "one" as N
+note "two" as M
+N .. C
+M -- D
+C --> D
+@enduml

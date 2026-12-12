@@ -1,0 +1,5 @@
+@startuml
+[A]
+note right of A : a **bold** word\nand an //italic// one
+note left of A : one\ntwo longer line\n3
+@enduml

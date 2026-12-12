@@ -1,0 +1,6 @@
+@startuml
+[A]
+[B]
+[C]
+note "grid" as N
+@enduml

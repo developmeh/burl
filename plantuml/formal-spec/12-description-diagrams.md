@@ -280,6 +280,48 @@ after them, hands over (use-case-diagram-13's `User << Human >>`; x01,
 x03). A name then `<<` and anything else stays the sequence parse's,
 and the jar errors on it too (x02; pop25013's `A <<->(5)] : m`,
 U1B-HANDOFF-TIGHTEN).
+
+```
+G12 note          = "note" , ws+ , side , ws+ , "of" , ws+ , target , ws* , ( ":" , text | newline , block ) ;
+    floating      = "note" , ws+ , '"' , text , '"' , ws+ , "as" , ws+ , name
+                  | "note" , ws+ , "as" , ws+ , name , newline , block ;
+    block         = { line , newline } , "end" , ws* , "note" ;
+    side          = "left" | "right" | "top" | "bottom" ;
+    target        = name | "[" , label , "]" | "(" , label , ")" | ":" , label , ":"
+                  | '"' , label , '"' | "()" , ws* , ( name | '"' , label , '"' ) ;
+```
+Plan 2290 DESC-NOTES (2026-12-12, measured on 1.2026.10 on the census's
+component-diagram-05, -06 and -07 and use-case-diagram-12 and on some
+190 probes; read at a00eddaf in `CommandFactoryNoteOnEntity`,
+`CommandFactoryNote`, `EntityImageNote`, `Opale`, `Position` and
+`GraphvizImageBuilder`). A note in a plain diagram: on an element
+(S58, S59), or floating under a name that links use as any element's.
+The keywords are read in any case, and `:` needs no space either side.
+A target is the element's name as its declaration gives it: what the
+brackets, parentheses, colons or quotes hold, or the name after `()`.
+A one-line note's text is cut at each `\n`; a block's lines are each
+trimmed, and it ends at `end note` or `endnote`.
+
+The hand-off (G1) is as it was: a note line hands nothing over. A source
+whose first line no sequence diagram reads is a note (a note written
+first, or `note top of` under sequence participants alone) keeps the
+sequence parse's refusal.
+
+Refused by name: a note with no `of` (the jar puts it on the element
+written last), a note on a link, on a body, on a port, on another note
+or on a name nothing declared yet (the jar's error page); a tag, a
+stereotype, a color or a `[[link]]` on a note, and one written with
+`{ }`; a `\l` or `\r` in a note, any break written in a block's line, a
+block whose lines are indented unequally or end in blanks, an empty
+line, a note with no text and a block never closed; a floating note
+named as another element is; an `<img>`, a sprite, an icon, a table, a
+bullet and the creole `Render::Creole` refuses elsewhere; `hide`,
+`remove` or `restore` beside a note; and a note beside a `frame` body,
+whose members burl does not yet put where 1.2026.10 does, note or no
+note (measured 2026-12-12: 0.602 lower). Beside C4's elements a note is
+refused as it was, at its own line. Any other line that starts with
+`note` is read as it was before notes were.
+
 ## Semantics
 
 **S1. Entities and links.** Each element is an entity, in source order.
@@ -1618,6 +1660,56 @@ eighth of the box's width, not dot's. The extent is as a leaf's: a
 rectangle's and an artifact's from 1 above and left, a stack's,
 hexagon's and queue's their box (a stack's 1 higher), a process's and an
 action's 10 past each side.
+
+**S58. A note: its entity, its link and its size** (plan 2290
+DESC-NOTES, measured 2026-12-12 on 1.2026.10; `EntityImageNote` and
+`CommandFactoryNoteOnEntity` at a00eddaf). A note is an entity, declared
+at its line: it takes its color id in source order among the elements,
+in the body open at its line, and is a fixed-size `rect` to dot. With no
+link it joins the unlinked grid (S14) as any element does.
+
+`note <side> of X` adds a link too, in source order among the links,
+with no head and no label, dashed 7,7 where it is drawn (S59): `left`
+from the note to X and `right` from X to the note, each of length 1
+(`minlen=0`); `top` from the note to X and `bottom` from X to the note,
+each of length 2. Under a `left to right direction` written above it the
+side turns as `Position.withRankdir` turns it: right is read as bottom,
+left as top, bottom as right and top as left. A direction written below
+the note does not turn it.
+
+Its text is S32's lines at 13, left-aligned, with `**bold**`, `<b>`
+and `//italic//`, in margins of 6 left, 15 right and 5 above and
+below: `A top note` is 63.544 wide, so its note is 84.544 by 27.706.
+It is filled #FEFFDD and stroked #181818 at 0.5, its text #000000.
+
+**S59. A note's pointer, outline and extent** (plan 2290 DESC-NOTES,
+measured 2026-12-12 on 1.2026.10; `Opale`, `EntityImageNote.drawU`,
+`GraphvizImageBuilder.isOpalisable` and `SvekEdge.isOpalisable` at
+a00eddaf). A note's link is drawn as its pointer, and not as a link,
+when it is the note's only link that is not hidden, its other end is no
+note, and dot routed it as one curve (4 points). Its head and its label
+are then not drawn either (n06), though dot still lays the label out.
+Any other link to a note is drawn as a link is (S33).
+
+The pointer is read from the link's path, moved to the note's corner.
+The path's end nearer the note's center is its base and the other its
+tip. The side is the one the base is nearest, by its distance to each
+side's line: left, then right, then up, then down on a tie.
+
+With no pointer the outline is `M0,0 L0,h Lw,h Lw,10 Lw-10,0 L0,0`.
+With one, each of the corners at 0,h, at w,h and at 0,0 is followed by
+an arc of radius 0 to itself (`A0,0 0 0 0 x,y`, `Opale`'s round corner
+of 0), and the side's line is cut by a triangle 8 wide to the tip: on
+the left from 0,y to the tip to 0,y+8, y the base's y less 4 held to 0
+to h-8; on the right from w,y+8 to the tip to w,y, y held to 10 to h-8;
+on the top from x+8,0 to the tip to x,0, x the base's x less 4 held to 0
+to w-10; on the bottom from x,h to the tip to x+8,h, x held to 0 to w.
+The held value is taken low bound first, then high.
+
+The fold is `Mw-10,0 Lw-10,10 Lw,10 Lw-10,0`, filled as the note and
+stroked at 0.5 on a note with a pointer and at 1 on one without. The
+extent is every point of the outline, the tip among them, and neither
+the pointer's link nor its label counts (n15).
 
 ## Oracle transcripts
 

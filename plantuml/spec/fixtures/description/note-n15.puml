@@ -1,0 +1,5 @@
+@startuml
+[C]
+note "n" as N
+C --> N : a long long long long label
+@enduml

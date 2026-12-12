@@ -1,0 +1,5 @@
+@startuml
+[C]
+note "floating" as N
+C --> N : x
+@enduml
