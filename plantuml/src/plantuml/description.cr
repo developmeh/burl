@@ -5,6 +5,7 @@ require "./pdf"
 require "./element_filter"
 require "./description/parser"
 require "./description/parser_usecase"
+require "./description/parser_note"
 require "./description/link_style"
 require "./description/measure"
 require "./description/dot"
@@ -23,6 +24,7 @@ require "./description/cloud"
 require "./description/usecase"
 require "./description/element_color"
 require "./description/leaves"
+require "./description/notes"
 
 # PlantUML's description diagrams (plan 1277; formal-spec
 # `12-description-diagrams.md`): the subset C4's `C4_Context` writes, laid

@@ -92,7 +92,7 @@ module PlantUML::Description
       end
       style = g.plain? ? plain_style(g) : Style.new(g.diagram)
       sprites = Render::Sprite.declared(g.diagram)
-      images = g.entities.map { |e| EntityImage.of(e, style, sprites, m, g.hide_stereotype?) }
+      images = g.entities.map { |e| e.shape == "note" ? Notes.image(e, m) : EntityImage.of(e, style, sprites, m, g.hide_stereotype?) }
       titles = g.groups.map do |grp|
         # A composite's title is its name, bold, with no stereotype (12 S35).
         next GroupTitle.new(grp, style, GroupTitle::SIZE, m, true) if grp.composite?
@@ -285,7 +285,9 @@ module PlantUML::Description
       # A link ending on a folder's top moves down to its tab's line (12 S49).
       paths = magnetic(g, pl, links, paths, at)
       frames = port_frames(g, pl, at, frames)
-      boxes = extent(pl, placed, flip, frames, paths, ends, label_at, m, g.links, dys) + port_label_boxes(g, pl, at, frames, m)
+      # A note's only link is its pointer, and not drawn as a link (12 S59).
+      tied = Notes.tie(g, pl.images, paths, at)
+      boxes = extent(pl, placed, flip, frames, paths, ends, label_at, m, g.links, dys, tied) + port_label_boxes(g, pl, at, frames, m)
       dx = CORNER - boxes.min_of(&.[0])
       dy = CORNER - boxes.min_of(&.[1])
       # Svek's own size, unrounded (`SvekResult.calculateDimension`): the
@@ -305,8 +307,8 @@ module PlantUML::Description
       # Every boundary, then every entity, each in color-id order, then the
       # links: 1.2026.8's order (c4-bound-nested, -deep, -siblings).
       draw_frames(items, g, pl, frames, move)
-      draw_entities(items, g, pl, placed, flip, move, at, frames, m)
-      draw_links(items, g, pl, paths, ends, label_at, move)
+      draw_entities(items, g, pl, placed, flip, move, at, frames, m, tied)
+      draw_links(items, g, pl, paths, ends, label_at, move, tied.skipped)
       wr.legend.try { |ld| Render::Draw.legend(items, ld, paints) unless ld.top? }
       wr.title.reject(&.before?).each { |cd| Render::Draw.chrome(items, cd, paints) }
       Render::DL::Document.new(wr.width, wr.height, items, kind: "DESCRIPTION", background: pl.style.transparent? ? nil : "#FFFFFF")
@@ -320,11 +322,13 @@ module PlantUML::Description
     private def self.extent(pl : Plan, placed : Dot::Placement, flip : Proc(Point, Point),
                             frames : Array({Float64, Float64, Float64, Float64}), paths : Array(Array(Point)),
                             ends : Array({Bool, Bool}), label_at : Array(Point), m : Render::TextMeasure,
-                            links : Array(Link) = [] of Link, dys : Array(Float64) = [] of Float64) : Array({Float64, Float64, Float64, Float64})
+                            links : Array(Link) = [] of Link, dys : Array(Float64) = [] of Float64,
+                            tied : Notes::Tied? = nil) : Array({Float64, Float64, Float64, Float64})
       boxes = [] of {Float64, Float64, Float64, Float64}
       pl.nodes.each_with_index do |n, i|
         x, y = flip.call(placed.nodes[n.id])
         img = pl.images[i]
+        next boxes << Notes.extent(img, x, y, tied.try(&.pointers[i]?)) if img.entity.shape == "note"
         # A plain diagram's element (12 S32, S37, S39): `plain_extent`; a
         # leaf-keyword symbol's (12 S55) by its own.
         if img.entity.plain? && LEAF_KINDS.includes?(img.entity.shape)
@@ -352,6 +356,7 @@ module PlantUML::Description
         end
       end
       paths.each_with_index do |ps, j|
+        next if tied.try(&.skipped.includes?(j))
         # A link of several colours reaches its last copy too (12 S41).
         shift = 2.0 * {(links[j]?.try(&.paint).try(&.colours.size) || 0) - 1, 0}.max
         ps.each { |(x, y)| boxes << {x, y, x + shift, y + shift} }
@@ -363,7 +368,7 @@ module PlantUML::Description
         hs.each { |pts| pts.each { |(x, y)| boxes << {x - 10, y, x + 10, y} } }
       end
       pl.labels.each_with_index do |lb, j|
-        next unless lb
+        next if lb.nil? || tied.try(&.skipped.includes?(j))
         lb.runs(*label_at[j]).each do |t|
           boxes << {t.x, t.y - m.line_height(t.size) + 1.5, t.x + t.width + 1, t.y + 1.5}
         end
@@ -466,7 +471,7 @@ module PlantUML::Description
 
     private def self.draw_entities(items : Array(Render::DL::Prim), g : Graph, pl : Plan, placed : Dot::Placement,
                                    flip : Proc(Point, Point), move : Proc(Point, Point),
-                                   at : Array(Point), frames : Array(Frame), m : Render::TextMeasure) : Nil
+                                   at : Array(Point), frames : Array(Frame), m : Render::TextMeasure, tied : Notes::Tied) : Nil
       pl.order.each do |(kind, i)|
         next unless kind == :entity
         e = g.entities[i]
@@ -474,6 +479,7 @@ module PlantUML::Description
         x, y = move.call(flip.call(placed.nodes[pl.nodes[i].id]))
         # A hidden element is laid out and not drawn (12 S34).
         next if g.hidden.includes?(e.alias)
+        next Notes.draw(items, image, x, y, tied.pointers[i]?) if e.shape == "note"
         next port(items, e, at[i], frames[g.groups.index!(&.alias.==(e.group))], move, m) if e.port?
         next component(items, image, x, y, pl.style.component_paint(e.stereos)) if e.shape == "component"
         next node(items, image, x, y) if e.shape == "node"
@@ -515,10 +521,11 @@ module PlantUML::Description
     end
 
     private def self.draw_links(items : Array(Render::DL::Prim), g : Graph, pl : Plan, paths : Array(Array(Point)),
-                                ends : Array({Bool, Bool}), label_at : Array(Point), move : Proc(Point, Point)) : Nil
+                                ends : Array({Bool, Bool}), label_at : Array(Point), move : Proc(Point, Point),
+                                pointers : Set(Int32)) : Nil
       style = pl.style
       g.links.each_with_index do |l, j|
-        next if l.hidden
+        next if l.hidden || pointers.includes?(j)
         # A link to or from a hidden element is not drawn either (12 S34).
         next if g.hidden.includes?(l.from) || g.hidden.includes?(l.to)
         ps = paths[j].map { |p| move.call(p) }

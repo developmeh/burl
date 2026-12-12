@@ -58,6 +58,8 @@ module PlantUML::Description
       "component" => {15.0, 25.0, 20.0, 10.0},
       # A node takes a component's margins (12 S37; `USymbolNode.getMargin`).
       "node" => {15.0, 25.0, 20.0, 10.0},
+      # A note's leave room for its fold on the right (12 S58; `EntityImageNote`).
+      "note" => {6.0, 15.0, 5.0, 5.0},
       # A file's are 10 all round (12 S45; `USymbolFile`).
       "file" => {PAD, PAD, PAD, PAD},
       # A card's are 10 left and right, 3 above and below (12 S46).

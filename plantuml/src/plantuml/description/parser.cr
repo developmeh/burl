@@ -30,7 +30,7 @@ module PlantUML::Description
     # stereotype and is not. So is a leaf-keyword symbol (12 G11); C4's
     # rectangle and queue carry a stereotype and are not.
     def plain? : Bool
-      shape.in?("component", "node", "interface", "file", "card", "usecase") || port? || (shape == "actor" && stereotype.empty?) ||
+      shape.in?("component", "node", "interface", "file", "card", "usecase", "note") || port? || (shape == "actor" && stereotype.empty?) ||
         (SHAPE_LEAVES.includes?(shape) && stereotype.empty?) || (LEAF_KINDS.includes?(shape) && stereotype.empty?)
     end
 
@@ -305,6 +305,7 @@ module PlantUML::Description
         # Unmeasured beside C4's elements.
         gap(f[2], "", "#{f[0]} #{f[1]} beside C4 elements")
       end
+      check_notes
       hidden = filtered
       Graph.new(d, @entities, @links, @groups, @left_to_right, @hide_stereotype, hidden, written)
     end
@@ -430,6 +431,8 @@ module PlantUML::Description
         plain_link(m, raw, number)
       when (m = PLAIN_LINKISH.match(text)) && plain_ends?(m[1], m[3])
         gap(number, raw, "a link written #{m[2]}")
+      when after = note_line(text, raw, number, lines, index)
+        return after
       when (refusal = Parser.usecase_refusal(text))
         gap(number, raw, refusal)
       when leaf_line(text, raw, number)

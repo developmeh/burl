@@ -1,0 +1,11 @@
+@startuml
+(Use)
+:Actor:
+() Iface
+component "Quoted"
+Actor --> Use
+note right of (Use) : uc
+note left of :Actor: : actor
+note right of "Quoted" : quoted
+note right of () Iface : iface
+@enduml

@@ -1,0 +1,8 @@
+@startuml
+package P {
+  [A]
+  [B]
+  note right of A : inside
+}
+A --> B
+@enduml

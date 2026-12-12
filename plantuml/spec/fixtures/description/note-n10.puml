@@ -1,0 +1,14 @@
+@startuml
+[A]
+note right of A
+ one
+END NOTE
+note left of A
+ two
+ lines
+endnote
+note as N
+  a block
+end note
+A .. N
+@enduml

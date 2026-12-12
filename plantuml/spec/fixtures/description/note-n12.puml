@@ -1,0 +1,5 @@
+@startuml
+[A]
+NOTE RIGHT OF A:tight
+note	left	of	A	:	tabs
+@enduml

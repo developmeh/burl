@@ -1,0 +1,7 @@
+@startuml
+folder F
+[A]
+F --> A
+note right of F : on a folder
+note top of F : above a folder
+@enduml

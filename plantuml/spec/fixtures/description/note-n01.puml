@@ -1,0 +1,8 @@
+@startuml
+left to right direction
+[C]
+note left of C : L
+note right of C : R
+note top of C : T
+note bottom of C : B
+@enduml
