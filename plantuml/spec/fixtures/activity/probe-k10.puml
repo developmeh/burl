@@ -1,0 +1,9 @@
+@startuml
+if (c) then (yes)
+:a;
+else (no)
+:b;
+kill
+endif
+:d;
+@enduml

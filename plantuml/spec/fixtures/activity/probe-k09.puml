@@ -1,0 +1,7 @@
+@startuml
+if (c) then (yes)
+:a;
+detach
+endif
+:d;
+@enduml

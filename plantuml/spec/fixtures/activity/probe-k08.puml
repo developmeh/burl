@@ -1,0 +1,11 @@
+@startuml
+fork
+:a;
+fork again
+:c;
+kill
+fork again
+:e;
+end merge
+:d;
+@enduml

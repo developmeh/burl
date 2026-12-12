@@ -1,0 +1,6 @@
+@startuml
+:a;
+detach
+note right: n
+:b;
+@enduml

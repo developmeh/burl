@@ -175,6 +175,37 @@ module PlantUML::Activity
     end
   end
 
+  # A tile whose flow `detach` or `kill` ended (S22; `FtileKilled`): the
+  # tile as it was, with no way out.
+  class Killed < Tile
+    def initialize(@inner : Tile)
+    end
+
+    def width : Float64
+      @inner.width
+    end
+
+    def height : Float64
+      @inner.height
+    end
+
+    def left : Float64
+      @inner.left
+    end
+
+    def in_y : Float64
+      @inner.in_y
+    end
+
+    def out_y : Float64?
+      nil
+    end
+
+    def draw(c : Canvas, x : Float64, y : Float64) : Nil
+      @inner.draw(c, x, y)
+    end
+  end
+
   # Two tiles, one below the other, 35 apart, joined by an arrow when the
   # upper one has a way out (S3; `FtileFactoryDelegatorAssembly`,
   # `FtileAssemblySimple`). The two share their in/out line.

@@ -44,9 +44,11 @@ module PlantUML::Activity
     NOTE      = /\A(floating#{WS}+)?note#{WS}*(left|right)?#{WS}*:#{WS}*(.*)\z/i
     NOTE_LONG = /\A(floating#{WS}+)?note#{WS}*(left|right)?#{WS}*\z/i
     NOTE_END  = /\Aend#{WS}*note\z/i
+    # `detach` or `kill`, the same instruction (S22; `CommandKill3`).
+    KILL = /\A(kill|detach);?\z/i
     # The first word of a line this subset refuses, named (S9).
     KEYWORDS = %w(while endwhile repeat backward break switch case endswitch fork split end merge partition
-      group package rectangle card note floating detach kill goto label skinparam title legend header footer caption)
+      group package rectangle card note floating goto label skinparam title legend header footer caption)
 
     @root = [] of Node
     # The bodies open at this line, innermost last, and the block each
@@ -171,6 +173,8 @@ module PlantUML::Activity
         note(m, m[3].split("\\n"), number, raw)
       when m = NOTE_LONG.match(text)
         return long_note(m, raw, number, lines, index)
+      when m = KILL.match(text)
+        kill(m[1].downcase, number, raw)
       when block(text, raw, number)
       else
         refuse_by_name(text, raw, number)
@@ -414,6 +418,26 @@ module PlantUML::Activity
       return (gap(number, raw, "a note in a while with a backward"); nil) if r.is_a?(While) && r.backward
       target.note = n
     end
+
+    # `detach` or `kill` (S22; `InstructionList.kill`): the last instruction
+    # of the innermost open body ends its flow. Only an action is ended
+    # here. After a block the jar ends flows inside it, which is not
+    # measured, and with nothing before it, or after a start, a stop or an
+    # end, the jar gives an error ("kill cannot be used here").
+    private def kill(word : String, number, raw) : Nil
+      target = body.last?
+      if target.is_a?(Action)
+        target.killed = true
+      elsif target
+        gap(number, raw, "a #{word} after #{KILL_AFTER[target.class]? || "a block"}")
+      else
+        gap(number, raw, "a #{word} with nothing before it")
+      end
+    end
+
+    # What a refused `detach` or `kill` names before it.
+    KILL_AFTER = {Start => "a start", Stop => "a stop", End => "an end", If => "an if", While => "a while",
+                  Repeat => "a repeat", Switch => "a switch", Fork => "a fork", Partition => "a partition"}
 
     # `fork` (S15): its first branch opens with it.
     private def open_fork(number) : Nil

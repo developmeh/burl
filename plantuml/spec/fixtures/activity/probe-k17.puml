@@ -1,0 +1,8 @@
+@startuml
+:s;
+repeat
+:a;
+detach
+repeat while (c)
+:d;
+@enduml

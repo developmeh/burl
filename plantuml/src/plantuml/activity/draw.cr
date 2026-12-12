@@ -1,9 +1,10 @@
 module PlantUML::Activity
   module Draw
     # A tile for a list of nodes: each node's tile, stacked (S3). A node
-    # after a `stop` or an `end` is S9's ("an action after a stop").
+    # after a `stop` or an `end` is S9's ("an action after a stop"); one
+    # after a flow only `detach` or `kill` ended is stacked, unjoined (S22).
     def self.tile(nodes : Array(Node), m : Render::TextMeasure) : Tile?
-      tiles = [] of {Node, Tile}
+      tiles = [] of {Node, Tile, Bool}
       i = 0
       while i < nodes.size
         n = nodes[i]
@@ -11,25 +12,32 @@ module PlantUML::Activity
         if n.is_a?(While) && (nx.is_a?(Stop) || nx.is_a?(End))
           # A stop or end written right after `endwhile` is the loop's own
           # way out, drawn beside it (S11, `OutSpecial`).
-          tiles << {n, LoopTiles.while_tile(n, tile_of(nx, m), m)}
+          tiles << {n, LoopTiles.while_tile(n, tile_of(nx, m), m), true}
           i += 2
         else
-          tiles << {n, tile_of(n, m)}
+          tiles << {n, tile_of(n, m), stops?(n)}
           i += 1
         end
       end
       return nil if tiles.empty?
       acc = tiles.first[1]
-      tiles[1..].each do |(n, t)|
-        raise Render::Refused.new("an action after a stop or an end in an activity diagram", n.line_number) unless acc.out_y
+      tiles.each_cons_pair do |(_, _, stopped), (n, t, _)|
+        raise Render::Refused.new("an action after a stop or an end in an activity diagram", n.line_number) if stopped && !acc.out_y
         acc = Stack.new(acc, t, n.link || Shapes::INK, n.arrow_label.try { |a| Label.new(a, m, n.line_number) })
       end
       acc
     end
 
+    # Whether a `stop` or an `end` ends a flow in `n`.
+    private def self.stops?(n : Node) : Bool
+      n.is_a?(Stop) || n.is_a?(End) || n.bodies.any?(&.any? { |c| stops?(c) })
+    end
+
     private def self.tile_of(n : Node, m : Render::TextMeasure) : Tile
       case n
-      when Action    then NoteTiles.wrap(BoxTile.new(n, m), n, m)
+      when Action
+        t = NoteTiles.wrap(BoxTile.new(n, m), n, m)
+        n.killed? ? Killed.new(t) : t
       when Start     then CircleTile.new(:start)
       when Stop      then CircleTile.new(:stop)
       when End       then CircleTile.new(:end)

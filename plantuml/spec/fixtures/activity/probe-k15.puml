@@ -1,0 +1,11 @@
+@startuml
+if (c) then (yes)
+:a;
+detach
+elseif (e) then (y2)
+:b;
+else (no)
+:f;
+endif
+:d;
+@enduml

@@ -1,0 +1,6 @@
+@startuml
+:a;
+detach
+:b;
+:c;
+@enduml

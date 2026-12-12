@@ -1,0 +1,10 @@
+@startuml
+fork
+:a;
+detach
+fork again
+:c;
+detach
+end fork
+:d;
+@enduml

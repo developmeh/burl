@@ -20,7 +20,9 @@ module ActivitySpec
     web-beta-13 web-beta-60 jar-activity-color-prefix__stereotype_color_before_switch jar-activity-color-prefix__deprecated_color_ignored jar-stereogroup__inline-semicolon-property-list
     jar-activity-color-prefix__color_before_fork web-beta-24 web-beta-25 web-beta-26 web-beta-27 web-beta-28 web-beta-29 web-beta-30
     jar-activity-color-prefix__color_before_if jar-activity-color-prefix__color_before_switch jar-activity-color-prefix__color_before_switch_three_cases jar-activity-color-prefix__color_before_while jar-activity-color-prefix__color_inside_case jar-activity-color-prefix__color_multiline_activity jar-activity-color-prefix__color_then_action jar-activity-deprecated-color__elseif_color jar-activity-deprecated-color__elseif_is_color jar-activity-deprecated-color__if_color jar-activity-deprecated-color__if_is_color jar-activity-deprecated-color__repeat_color jar-activity-deprecated-color__repeat_label_color jar-activity-deprecated-color__switch_color jar-activity-deprecated-color__while_color jar-warnings__activity_color jar-warnings__repeat_color jar-warnings__repeat_label_color probe-c1 probe-c2
-    probe-g01 probe-g02 probe-g03 probe-g04 probe-g05 probe-g06 probe-g07 probe-g08 probe-g09 probe-g10)
+    probe-g01 probe-g02 probe-g03 probe-g04 probe-g05 probe-g06 probe-g07 probe-g08 probe-g09 probe-g10
+    web-beta-57 web-beta-58 probe-k01 probe-k02 probe-k03 probe-k04 probe-k05 probe-k06 probe-k07 probe-k08 probe-k09 probe-k10 probe-k11 probe-k12
+    probe-k13 probe-k14 probe-k15 probe-k16 probe-k17 probe-k18 probe-k19 probe-k20 probe-k21 probe-k22 probe-k23)
 
   def self.source(name : String) : String
     File.read(DIR / "#{name}.puml")
@@ -124,6 +126,20 @@ describe "what an activity diagram refuses by name (15 S9)" do
     "switch (x)\n:z;\ncase (a)\n:a;\ncase (b)\n:b;\nendswitch"                => "burl does not draw this yet: an instruction before a switch's first case in an activity diagram",
     "switch (x)\ncase (a)\n:a;\nendswitch"                                    => "not laid out yet: a switch of one case in an activity diagram (line 2)",
     "switch (x)\nendswitch"                                                   => "burl does not draw this yet: a switch with no case in an activity diagram",
+    # S22: `detach` or `kill` ends an action's flow, and only an action's.
+    ":a;\nfork\n:b;\nfork again\n:c;\nend fork\ndetach"                        => "burl does not draw this yet: a detach after a fork in an activity diagram",
+    "if (k) then\n:a;\nendif\nkill"                                            => "burl does not draw this yet: a kill after an if in an activity diagram",
+    "while (c)\n:a;\nendwhile\ndetach"                                         => "burl does not draw this yet: a detach after a while in an activity diagram",
+    "repeat\n:a;\nrepeat while (c)\nkill"                                      => "burl does not draw this yet: a kill after a repeat in an activity diagram",
+    "switch (y)\ncase (a)\n:a;\ncase (b)\n:b;\nendswitch\ndetach"              => "burl does not draw this yet: a detach after a switch in an activity diagram",
+    "partition Q {\n:a;\n}\ndetach"                                            => "burl does not draw this yet: a detach after a partition in an activity diagram",
+    "start\ndetach"                                                            => "burl does not draw this yet: a detach after a start in an activity diagram",
+    ":a;\nstop\nkill"                                                          => "burl does not draw this yet: a kill after a stop in an activity diagram",
+    ":a;\nend\ndetach"                                                         => "burl does not draw this yet: a detach after an end in an activity diagram",
+    ":s;\nif (c) then\ndetach\nendif"                                          => "burl does not draw this yet: a detach with nothing before it in an activity diagram",
+    ":a;\ndetach foo"                                                          => "burl does not draw this yet: detach in an activity diagram",
+    "if (c) then (yes)\n:a;\n:b;\nstop\nelse (no)\n:c;\n:d;\nstop\nendif\n:e;" => "not laid out yet: an action after a stop or an end in an activity diagram (line 11)",
+    "if (c) then (y)\n:a;\ndetach\nelse (n)\nstop\nendif\n:d;"                 => "not laid out yet: an action after a stop or an end in an activity diagram (line 8)",
   }.each do |body, why|
     it "refuses #{body.lines.first(2).join(" / ")} by name" do
       ActivitySpec.refusal("@startuml\n#{body}\n@enduml\n").should eq(why)
@@ -198,6 +214,19 @@ describe "a new-syntax activity diagram, as 1.2026.10 draws it" do
 
   it "draws block creole in a note and a note beside a partition's body, as the jar does (beta-36, beta-38, probe-n1 to -n4)" do
     %w(web-beta-36 web-beta-38 probe-n1 probe-n2 probe-n3 probe-n4).each { |n| same.call(n).should eq({n, nil}) }
+  end
+
+  # `detach` and `kill` are one command (`CommandKill3`): the two sources
+  # differ only in the word, and the jar draws them alike.
+  it "ends a flow at detach or kill, the two drawn alike: after an action, in a fork branch, in an if branch, and before more actions (beta-57, beta-58, probe-k01, -k03, -k06, -k09, -k11, -k12)" do
+    %w(web-beta-57 web-beta-58 probe-k01 probe-k03 probe-k06 probe-k09 probe-k11 probe-k12).each { |n| same.call(n).should eq({n, nil}) }
+    ActivitySpec.svg(ActivitySpec.source("web-beta-58")).should eq(ActivitySpec.svg(ActivitySpec.source("web-beta-57")))
+  end
+
+  it "refuses a detach or kill after anything but an action by name, and an action after an if whose branches all stop" do
+    ActivitySpec.refusal("@startuml\nif (c) then\n:a;\nendif\ndetach\n@enduml\n").should eq("burl does not draw this yet: a detach after an if in an activity diagram")
+    ActivitySpec.refusal("@startuml\nstart\nkill\n@enduml\n").should eq("burl does not draw this yet: a kill after a start in an activity diagram")
+    ActivitySpec.refusal("@startuml\nif (c) then\n:a;\n:b;\nstop\nelse\n:c;\n:d;\nstop\nendif\n:e;\n@enduml\n").should eq("not laid out yet: an action after a stop or an end in an activity diagram (line 11)")
   end
 
   it "refuses what N1 to N6 do not draw by name (split, note, swimlane, pragma)" do

@@ -9,6 +9,11 @@ module PlantUML::Activity
 
     def initialize(@line_number)
     end
+
+    # The bodies it holds, for a walk of the tree: none, unless it is a block.
+    def bodies : Array(Array(Node))
+      [] of Array(Node)
+    end
   end
 
   # `:text;` or a list form (`- text`, `* text`): its lines, read as creole
@@ -23,6 +28,8 @@ module PlantUML::Activity
     property style : String? = nil
     # The note written after it (S19).
     property note : Note? = nil
+    # `detach` or `kill` written after it (S22): its flow ends at it.
+    property? killed : Bool = false
 
     def initialize(line_number, @lines)
       super(line_number)
@@ -47,6 +54,10 @@ module PlantUML::Activity
     def initialize(line_number, @cond, @in_label)
       super(line_number)
     end
+
+    def bodies : Array(Array(Node))
+      [body]
+    end
   end
 
   # `repeat` … `repeat while (c) is (yes) not (no)` (S12): the action
@@ -63,6 +74,10 @@ module PlantUML::Activity
     # `skinparam conditionStyle` (S17): :hexagon, :empty_diamond or
     # :inside_diamond.
     property style : Symbol = :hexagon
+
+    def bodies : Array(Array(Node))
+      [body]
+    end
   end
 
   # `start`, `stop` and `end` (S2).
@@ -106,6 +121,10 @@ module PlantUML::Activity
     def fill : String?
       branches.first?.try(&.fill)
     end
+
+    def bodies : Array(Array(Node))
+      branches.map(&.body) + [else_body]
+    end
   end
 
   # `switch (c) <<#c>>` … `case (label)` … `endswitch` (S13): its
@@ -119,6 +138,10 @@ module PlantUML::Activity
     def initialize(line_number, @cond)
       super(line_number)
     end
+
+    def bodies : Array(Array(Node))
+      cases.map(&.[1])
+    end
   end
 
   # `fork` … `fork again` … `end fork {label}` or `end merge` (S15): its
@@ -127,6 +150,10 @@ module PlantUML::Activity
     getter branches = [[] of Node]
     property? merge = false
     property label : String? = nil
+
+    def bodies : Array(Array(Node))
+      branches
+    end
   end
 
   # `partition #c "N" <<s>> {` … `}` (S18): its title, the colour that
@@ -140,6 +167,10 @@ module PlantUML::Activity
 
     def initialize(line_number, @title, @fill)
       super(line_number)
+    end
+
+    def bodies : Array(Array(Node))
+      [body]
     end
   end
 

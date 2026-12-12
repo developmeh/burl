@@ -249,7 +249,8 @@ module PlantUML::Activity
       labels = (d = @d2).is_a?(Diamond) ? d.label_h : 0.0
       delta = 10.0 + (two ? 6.0 : 0.0) + labels
       @height = h1 + @d2.height + delta
-      @out = @d2.out_y.try { |o| o + h1 + delta }
+      # No way out when neither branch has one (`FtileIfNude.calculateDimensionFtile`).
+      @out = (@t1.out_y || @t2.out_y) ? @d2.out_y.try { |o| o + h1 + delta } : nil
     end
 
     def out_y : Float64?
@@ -568,8 +569,12 @@ module PlantUML::Activity
       two ? Diamond.new(back, none, none, none) : EmptyTile.new(0.0, 6.0)
     end
 
+    # A lone `stop` or `end`, or a lone action `detach` or `kill` ended
+    # (S22; `InstructionList.isOnlySingleStopOrSpot`).
     def self.single_stop?(b : Array(Node)) : Bool
-      b.size == 1 && (b.first.is_a?(Stop) || b.first.is_a?(End))
+      return false unless b.size == 1
+      n = b.first
+      n.is_a?(Stop) || n.is_a?(End) || (n.is_a?(Action) && n.killed?)
     end
 
     def self.branch(b : Array(Node), m : Render::TextMeasure) : Tile

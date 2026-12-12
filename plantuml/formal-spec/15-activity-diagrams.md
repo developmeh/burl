@@ -1,4 +1,4 @@
-# 15. Activity diagrams (new syntax): a straight line of actions, if, loops, switch, fork, an action's stereogroup, the condition skinparams, partition and notes
+# 15. Activity diagrams (new syntax): a straight line of actions, if, loops, switch, fork, an action's stereogroup, the condition skinparams, partition, notes, and detach and kill
 
 Source: PlantUML `1.2026.10 / a00eddaf`, the picture oracle `picture-oracle.pin` names, run in file mode with `-tsvg` under the nix oracle's wrapper, offline (`unshare -rn`), through `~/.claude/burl-heavyslot.sh`. The Java is read at `a00eddaf` of plantuml/plantuml. Measured 2026-12-05 by burl-puml for plan 2220's first slice, N1+N2, against master `6f9e72f30`. The corpus and census are plan 2220's `activityplan-census-2026-12-05.tar.gz` (plantuml.burl note 34).
 
@@ -18,6 +18,7 @@ Source: PlantUML `1.2026.10 / a00eddaf`, the picture oracle `picture-oracle.pin`
 - `partition` … `}` (plan 2220 N9, added 2026-12-06).
 - a note on an action or on a repeat's `backward` action (plan 2220 N10a, added 2026-12-06).
 - block creole in a note (separators and bullets) and a note before a partition's first instruction (plan 2220 N10b, added 2026-12-06).
+- `detach` and `kill` after an action (plan 2220 N8 detach/kill, added 2026-12-12).
 
 Everything else an activity diagram may hold is refused by name (S9); plan 2220 slices it. The old syntax (`(*) -->`) is plan 2220's slice O.
 
@@ -47,7 +48,8 @@ G2  line     = [ PREFIX ] ":" TEXT ";" [ GROUP ]     (one line, or ":" … ";" o
              | ( "end" "fork" | "fork" "end" | "end" "merge" ) [ "{" TEXT "}" ] [ ";" ]   (S15)
              | "skinparam" ( "conditionStyle" | "ConditionEndStyle" ) VALUE   (S17; any other skinparam is S9's)
              | "partition" [ COLOUR ] NAME [ COLOUR ] [ STEREO ] [ "{" ] | "}"   (S18)
-             | [ "floating" ] "note" [ "left" | "right" ] ( ":" TEXT | NEWLINE TEXT… NEWLINE "end" "note" )   (S19) ;
+             | [ "floating" ] "note" [ "left" | "right" ] ( ":" TEXT | NEWLINE TEXT… NEWLINE "end" "note" )   (S19)
+             | ( "detach" | "kill" ) [ ";" ]   (S22) ;
 PREFIX       = "#" WORD [ "-" | "\\" | "|" | "/" ] WORD   (`ColorParser.COLOR_REGEXP`: two word characters at least)
 GROUP        = "<<" ( "#" COLOUR | PROPS | STYLE ) ">>"   (S16; `Stereogroup`)
 ```
@@ -260,6 +262,20 @@ Measured on 1.2026.10 on web-beta-36 and -38 and four probes (probe-n1: a bullet
 
 **S21. A note before a partition's first instruction** (`InstructionGroup.addNote`, `FtileWithNotes`): it goes on the partition's whole body, not on an action. The note is an unlinked Opale, 10 clear on every side, left or right of the body. Both are centred on each other's height, the whole as wide as the body and its notes together.
 
+## detach and kill (plan 2220 N8 detach/kill)
+
+Measured on 1.2026.10 on web-beta-57 and -58, the 2 sources of the 144 that `detach` and `kill` alone kept from drawing, and on 23 probes, and read at a00eddaf. The probes are probe-k01 to -k23: after an action (k01), with a `;` (k02) and in capitals (k23), before more actions (k03), before an arrow label (k04) and before a `stop` (k05), in a fork's branches and an end merge's (k06 to k08), in an if's branches (k09 to k14) and an elseif's (k15), in a while, a repeat, a switch case and a partition (k16 to k19), with a note written before it and after it (k20, k21), and written twice (k22).
+
+**S22. `detach` or `kill`** (`CommandKill3`, `InstructionList.kill`, `InstructionSimple.kill`, `FtileKilled`, `FtileFactoryDelegatorAssembly`, `InstructionList.isOnlySingleStopOrSpot`, `FtileIfNude.calculateDimensionFtile`).
+- The two words are one command, in any case, with or without a `;`. They draw alike: web-beta-57 and -58 differ only in the word and are the same drawing. The command itself draws nothing, no cross and no mark.
+- It ends the flow at the last instruction of the innermost open body. That instruction's tile, with its note if it has one, is drawn as it was, and has no way out. Written twice, it ends the same flow once.
+- What follows in the same body is stacked 35 below (S3) with no arrow between the two, so after compression they end 10 apart. An arrow label written there is not drawn and takes no room (probe-k04).
+- Everything that already handles a flow that ends handles this one the same way. A fork branch draws no arrow to the bottom bar or to the merge diamond (S15). A loop's body, a switch case and a partition's body do as they do for a body ending in `stop`.
+- In an `if`, a branch that is one ended action and nothing else is a lone stop (S7's **E**): it stands beside the hexagon with an arrow into it, and there is no diamond (probe-k09, web-beta-57).
+- A linked `if` whose two branches both end has no way out (`FtileIfNude`), so what follows it is stacked unjoined too (probe-k12, -k13). Before this slice the shard gave such an `if` a way out, and drew an arrow the jar does not below an `if` whose branches both end in `stop`. That case is now S9's "an action after a stop or an end".
+- Here only an action is ended. After an `if`, a loop, a `switch`, a `fork` or a `partition` the jar ends flows inside the block (the last instruction of an if's first branch and of its else, a fork's last branch, a loop as a whole). That is not measured, and is refused by name: "a detach after an if", "a kill after a fork".
+- After a `start`, a `stop` or an `end`, and first in a body, the jar gives an error ("kill cannot be used here"). The shard refuses these by name too: "a detach after a start", "a kill with nothing before it". A `detach` or `kill` with more on its line is a syntax error in the jar, and is refused as S9 names the word.
+
 ## Refused
 
-**S9. Everything else, by name.** "… in an activity diagram": `break`, `split`, a note S19 to S21 do not draw (a note on anything but an action or a partition's body), groups (`package`, `rectangle`, `card`, `group`), swimlanes, an action ending in an SDL mark (S16), `detach` and `kill`, connectors, `goto` and `label`, styled arrows, a colour prefix S14 does not read and a stereotype before an action's `:`, skinparams, `<style>`, sprites, a title, legend, header, footer or caption, any `!pragma` (`useVerticalIf` builds another layout), formulas and an embedded `{{ }}` diagram. Each waits for its slice of plan 2220. Text art, PNG and PDF are refused too: an activity diagram is drawn as SVG only.
+**S9. Everything else, by name.** "… in an activity diagram": `break`, `split`, a note S19 to S21 do not draw (a note on anything but an action or a partition's body), groups (`package`, `rectangle`, `card`, `group`), swimlanes, an action ending in an SDL mark (S16), a `detach` or `kill` S22 does not draw (after anything but an action), connectors, `goto` and `label`, styled arrows, a colour prefix S14 does not read and a stereotype before an action's `:`, skinparams, `<style>`, sprites, a title, legend, header, footer or caption, any `!pragma` (`useVerticalIf` builds another layout), formulas and an embedded `{{ }}` diagram. Each waits for its slice of plan 2220. Text art, PNG and PDF are refused too: an activity diagram is drawn as SVG only.
