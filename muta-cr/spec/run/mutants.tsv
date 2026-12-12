@@ -1,0 +1,22 @@
+# Each guard of the run loop, neutered one at a time (guard-mutants.sh);
+# the columns are spec/runner/mutants.tsv's. These are the guards that
+# are a call the loop makes: the guard itself has its arm there, and the
+# arm here removes the call.
+restore-on-exit-off	a refusal in the middle of a mutant leaves the mutation off the disk	src/muta/runner/run.cr	Tree.restore(@o.project.dir)
+entry-left-behind	the tree is the committed one after every mutant|a refusal in the middle of a mutant leaves the mutation off the disk	src/muta/runner/run.cr	roots.each { |root| Entry.remove(root) }
+clean-before-baseline-off	a tree that is dirty before the baseline refuses with 3 and runs nothing	src/muta/runner/run.cr	Tree.assert_clean(@dir, @paths, "before the baseline")
+clean-after-baseline-off	a baseline that writes into the tree refuses with 3 before any mutant	src/muta/runner/run.cr	Tree.assert_clean(@dir, @paths, "after the baseline")
+clean-in-loop-off	a spec that writes into the tree refuses with 3 after that mutant, its row written	src/muta/runner/run.cr	Tree.assert_clean(@dir, @paths, "after restoring mutant #{n}")
+reap-off	a process a mutant leaves running out of the cache is ended before the tree is restored	src/muta/runner/run.cr	          reap
+cache-not-required	a shared compiler cache refuses with 2 before anything is built	src/muta/runner/run.cr	Cache.require_private(@o.env, @o.project.refuse_cache_dirs)	@o.env["CRYSTAL_CACHE_DIR"]
+floor-not-asked	a baseline that records fewer testcases than the floor refuses with 5	src/muta/runner/run.cr	Outcome.assert_ran(dir, "the #{root.name} baseline", @o.floor)	Outcome.testcases(dir)
+baseline-failures-kill	a mutant nothing fails is SURVIVED, and the baseline's own red example kills nothing|a mutant only the whole suite fails is KILLED-BY-SUITE|a process a mutant leaves running out of the cache is ended before the tree is restored|a spec that writes into the tree refuses with 3 after that mutant, its row written|past the full-suite budget an affine survivor stays AFFINE-SURVIVOR	src/muta/runner/run.cr	(identities(dir) - @base_ids[root.name])	identities(dir)
+kinds-not-told-apart	a kill by exception is told from a kill by assertion|a mutant only the whole suite fails is KILLED-BY-SUITE	src/muta/runner/run.cr	e.outcome.failure? ? "failure" : "error"	"failure"
+full-run-count-not-held	a full run that stops short of the baseline's testcases is CRASHED, not scored	src/muta/runner/run.cr	rc, @base_cases[root.name],	rc, nil,
+budget-ignored	past the full-suite budget an affine survivor stays AFFINE-SURVIVOR	src/muta/runner/run.cr	(full_left.nil? || full_left > 0)	true
+unusable-affine-run	an affine file that does not compile alone is AFFINE-UNUSABLE, and is named up front	src/muta/runner/run.cr	elsif @usable[key(root, affine)]? != true	elsif false
+crash-streak-not-kept	three unexplained crashes in a row refuse with 10, their rows written	src/muta/runner/run.cr	crashes.record(verdict, crash)
+stillborn-control-not-built	five STILLBORN in a row build the unmutated tree once, and the run goes on|five STILLBORN in a row on a tree that no longer builds refuse with 11	src/muta/runner/run.cr	tc.build(File.join(root.spec_dir, Entry::NAME), File.join(dest, "control-#{n}.log")).built?	true
+prepare-skipped	a root's prepare command runs once before the first build, and its failure refuses with 15	src/muta/runner/run.cr	prepare(root, File.join(dest, "prepare-#{root.name}.log"))
+not-landed-is-built	a site that is not on its line is NOT-APPLIED and builds nothing	src/muta/runner/run.cr	return "NO-notfound"	return "yes"
+sites-rev-unchecked	a sites file about another commit refuses with 7 before the tree is touched|the command line answers a refusal with its status and says why	src/muta/runner/run.cr	SitesFile.read(@o.sites, @dir)	SitesFile.read(@o.sites, @dir) rescue [] of Sites::Site

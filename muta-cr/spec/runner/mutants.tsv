@@ -1,0 +1,69 @@
+# Each guard of the runner, neutered one at a time (guard-mutants.sh). A
+# row is: the arm, the examples that must go red and no others (separated
+# by `|`), the file, the text replaced, which must occur exactly once,
+# and what replaces it (nothing, when the row ends at the fourth field).
+# An arm with several examples removes something more than one of them
+# stands on: with no process group there is no group to sample or kill.
+# Never add an arm that widens what the reaper matches: it ends every
+# process it matches, and the arm would run it against the whole box.
+deadline-never-fires	deadline: a command past its deadline is ended and answers 124|deadline: the readings are taken before the kill|deadline: counted on the clock, not in passes of the loop|deadline: a member that ignores TERM is killed|deadline: a background member of the group does not outlive the kill	src/muta/runner/supervise.cr	if now >= @limits.deadline	if false
+deadline-no-readings	deadline: the readings are taken before the kill	src/muta/runner/supervise.cr	File.write(readings, Supervised.readings(pid, fired.why, memory))
+deadline-term-only	deadline: a member that ignores TERM is killed	src/muta/runner/supervise.cr	when timeout(@limits.grace)	when timeout(1.hour)
+deadline-leader-only	deadline: a background member of the group does not outlive the kill	src/muta/runner/supervise.cr	        LibC.kill(-pid, Signal::KILL.value)
+group-none	group: the command leads a process group of its own|deadline: the readings are taken before the kill|group: a child that joins its group late is waited for, then signalled as a group|deadline: a background member of the group does not outlive the kill|memory: sampled while the command runs, with the pids it was read from|memory: a command that grows past the cap is killed at once, and the readings name the cap	src/muta/runner/supervise.cr	@setsid + OOM_WRAP + inner	OOM_WRAP + inner
+group-not-waited-for	group: a child that joins its group late is waited for, then signalled as a group	src/muta/runner/supervise.cr	20.times do	0.times do
+group-signalled-unread	group: a child that never joins its group is signalled alone, and the caller's group is left	src/muta/runner/supervise.cr	        if group.nil? || group == pid	        if true
+memory-not-sampled	memory: sampled while the command runs, with the pids it was read from	src/muta/runner/supervise.cr	write_memory(memory, started, peak, peak_at, kb, now.total_seconds, pids)
+memory-cap-off	memory: a command that grows past the cap is killed at once, and the readings name the cap	src/muta/runner/supervise.cr	if cap_kb > 0 && kb > cap_kb	if false && kb > cap_kb
+scope-swap-allowed	memory: the scope arm asks systemd-run for a scope with MemoryMax, no swap, and OOMPolicy=continue	src/muta/runner/supervise.cr	"-p", "MemorySwapMax=0", 
+scope-oom-policy-stop	memory: the scope arm asks systemd-run for a scope with MemoryMax, no swap, and OOMPolicy=continue	src/muta/runner/supervise.cr	"-p", "OOMPolicy=continue", 
+scope-kill-is-a-status	memory: a kernel kill inside the scope is a limit that fired, not the command's own status	src/muta/runner/supervise.cr	return rc if kills == 0	return rc
+oom-score-left	oom score: the command and what it starts run at 1000	src/muta/runner/supervise.cr	echo 1000 > /proc/self/oom_score_adj	echo 0 > /proc/self/oom_score_adj
+outcome-limit-not-first	outcome: status 124 is DID-NOT-FINISH whatever the JUnit holds	src/muta/runner/outcome.cr	return Kind::DidNotFinish if rc == Supervised::DID_NOT_FINISH
+outcome-empty-is-ran	outcome: a one-file run with no testcase crashed, even with exit 0	src/muta/runner/outcome.cr	return Kind::Ran if n >= 1	return Kind::Ran if n >= 0
+outcome-short-is-refused	outcome: a full run short of the baseline's count crashed	src/muta/runner/outcome.cr	if rc != 0 && n < want	if false
+outcome-short-green-is-a-crash	outcome: a full run short of the baseline's count with exit 0 refuses with 5	src/muta/runner/outcome.cr	if rc != 0 && n < want	if n < want
+outcome-more-is-ran	outcome: a full run with more testcases than the baseline refuses with 5	src/muta/runner/outcome.cr	return Kind::Ran if n == want	return Kind::Ran if n >= want
+floor-off	floor: a baseline that recorded fewer testcases than the floor refuses with 5|floor: a baseline with no JUnit file refuses with 5	src/muta/runner/outcome.cr	return n if n >= floor	return n
+crash-signal-status	crash: a status over 128 names the signal	src/muta/runner/outcome.cr	if rc > 128	if false
+crash-signal-log	crash: Crystal's own handler is read from the log's (signal N)	src/muta/runner/outcome.cr	elsif m = log.match(/\(signal (\d+)\)/)	elsif m = log.match(/\(nosignal (\d+)\)/)
+crash-signal-driver	crash: a signal the driver reports as a sentence is read from the sentence	src/muta/runner/outcome.cr	.find(&.matches?(DRIVER_SAYS))	.find(&.empty?)
+crash-no-tail	crash: the readings end with the log's last lines	src/muta/runner/outcome.cr	f << log.lines.last(20).join("\n") << '\n'
+crash-no-memory	crash: the memory sampled before it died is in the readings	src/muta/runner/outcome.cr	f << memory_line(memory) << '\n'
+kernel-no-window	kernel: a kill before the run's window is not this run's, whatever its pid	src/muta/runner/outcome.cr	next if at < started || at > now + 5
+kernel-sampled-pid-missed	kernel: a kill of a sampled pid inside the run's window is this run's	src/muta/runner/outcome.cr	pids.includes?(m[1])	false
+kernel-late-victim-missed	kernel: an unsampled crystal-run-* at oom_score_adj 1000 is this run's	src/muta/runner/outcome.cr	(m[2].starts_with?("crystal-run-") && adj == "1000")	false
+kernel-neighbour-claimed	kernel: a neighbour's kill inside the window is counted and not claimed	src/muta/runner/outcome.cr	if hit.nil? && (	if hit.nil? || (
+kernel-unreadable-is-none	kernel: a log this user may not read is said, not read as no kill	src/muta/runner/outcome.cr	log = kernel_log.call(started)	log = kernel_log.call(started) || ""
+crash-streak-off	crash streak: three unexplained crashes in a row refuse with 10	src/muta/runner/streaks.cr	def initialize(@max : Int32 = 3)	def initialize(@max : Int32 = 99)
+crash-streak-signal-counts	crash streak: a crash that names its signal does not count	src/muta/runner/outcome.cr	!(text.matches?(/^# crashed: exit \d+, signal -$/m) &&	!(
+crash-streak-signature-counts	crash streak: a crash with a signature in its log does not count	src/muta/runner/outcome.cr	          text.matches?(/^# signature: none$/m) &&
+crash-streak-testcase-counts	crash streak: a crash that recorded a testcase does not count	src/muta/runner/outcome.cr	text.matches?(/^# testcases recorded 0,/m))	true)
+crash-streak-unscored-resets	crash streak: a row that ran no spec leaves the count where it is	src/muta/runner/streaks.cr	return if NO_SPEC_RAN.includes?(verdict)
+crash-streak-never-resets	crash streak: a row that ran resets the count	src/muta/runner/streaks.cr	          @count = 0	          @count += 0
+stillborn-streak-off	stillborn streak: the fifth in a row builds the unmutated tree once|stillborn streak: a tree that does not build unmutated refuses with 11	src/muta/runner/streaks.cr	def initialize(@max : Int32 = 5)	def initialize(@max : Int32 = 99)
+stillborn-control-ignored	stillborn streak: a tree that does not build unmutated refuses with 11	src/muta/runner/streaks.cr	unless yield	unless yield || true
+stillborn-not-applied-resets	stillborn streak: a row that built resets the count, and NOT-APPLIED leaves it	src/muta/runner/streaks.cr	return if verdict == "NOT-APPLIED"
+cache-unset-allowed	cache: an unset CRYSTAL_CACHE_DIR refuses with 2	src/muta/runner/cache.cr	if dir.empty?	if false
+cache-default-allowed	cache: the compiler's default directory refuses with 2	src/muta/runner/cache.cr	if same?(dir, default)	if false
+cache-refuse-list-unread	cache: a directory the project's config refuses, refuses with 2	src/muta/runner/cache.cr	File.match?(p, File.expand_path(dir))	false
+tree-clean-off	tree: a modified tracked file refuses with 3|tree: an untracked file refuses with 3	src/muta/runner/tree.cr	return if dirt.empty?	return
+tree-untracked-unseen	tree: an untracked file refuses with 3	src/muta/runner/tree.cr	["status", "--porcelain"]	["status", "--porcelain", "--untracked-files=no"]
+tree-runner-dir-is-a-prefix	tree: the paths the runner writes are not dirt	src/muta/runner/tree.cr	return path.starts_with?(pattern) ||	return path.starts_with?(pattern.chomp("/")) ||
+tree-restore-off	tree: restore puts back every tracked file and leaves ignored ones	src/muta/runner/tree.cr	git(dir, ["checkout", "--", "."])	git(dir, ["status"])
+entry-empty-allowed	entry: a root with no spec file refuses with 8	src/muta/runner/entry.cr	if specs.empty?	if false
+entry-unordered	entry: requires each spec file by name, in byte order	src/muta/project.cr	        .sort!	        .sort!.reverse!
+entry-hidden-required	entry: a hidden directory's specs are left out	src/muta/project.cr	follow_symlinks: true)	follow_symlinks: true, match: File::MatchOptions::All)
+entry-symlink-not-followed	entry: a spec directory behind a symlink is followed	src/muta/project.cr	follow_symlinks: true	follow_symlinks: false
+sites-unstamped-read	sites: a file with no #rev line refuses with 7	src/muta/runner/sites_file.cr	if stamped.nil?	if false
+sites-stale-read	sites: a file stamped with another commit refuses with 7	src/muta/runner/sites_file.cr	if stamped != head	if false
+sites-repeat-read	sites: a site named twice refuses with 12	src/muta/runner/sites_file.cr	find { |_, n| n > 1 }	find { |_, n| n > 99 }
+affine-no-directory-rule	affine: failing that, the spec file named for a directory above it	src/muta/runner/affine.cr	names << File.basename(dir)
+toolchain-callers-path	toolchain: entered once, and its environment kept|build: a tree that compiles is built|build: a failure with no Error: line refuses with 9|build: a compiler that cannot be started refuses with 9|junit: the spec run is given a file to write, and the file holds the testcases|junit: the root's link flags reach the spec run as one argument	src/muta/runner/toolchain.cr	Process.find_executable("crystal", @env["PATH"]?) ||	Process.find_executable("crystal") ||
+toolchain-own-cache-kept	toolchain: the run's cache and temporary directory replace the toolchain's own	src/muta/runner/toolchain.cr	env["CRYSTAL_CACHE_DIR"] = cache
+toolchain-failure-entered	toolchain: one that cannot be entered refuses with 13	src/muta/runner/toolchain.cr	unless status.success? && env.has_key?("PATH")	unless true
+build-any-failure-stillborn	build: a failure with no Error: line refuses with 9	src/muta/runner/toolchain.cr	return Built::Stillborn if File.read(log).matches?(/^Error:/m)	return Built::Stillborn
+build-error-line-unread	build: the compiler's own Error: line is STILLBORN	src/muta/runner/toolchain.cr	matches?(/^Error:/m)	matches?(/^NoError:/m)
+junit-given-a-directory	junit: the spec run is given a file to write, and the file holds the testcases	src/muta/runner/toolchain.cr	cmd << "--junit_output" << File.join(dir, "output.xml")	cmd << "--junit_output" << dir
+junit-link-flags-dropped	junit: the root's link flags reach the spec run as one argument	src/muta/runner/toolchain.cr	unless @root.link_flags.empty?	if false
+reap-finds-nothing	reap: a process running out of the run's cache is ended	src/muta/runner/reap.cr	pids << pid if dirs.any? { |d| exe.starts_with?(d.chomp("/") + "/") }

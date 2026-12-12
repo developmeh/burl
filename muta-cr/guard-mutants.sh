@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Neuters each guard of the gate, one at a time, and requires exactly the
-# examples spec/gate/mutants.tsv names to go red.
+# Neuters each guard of one spec suite, one at a time, and requires
+# exactly the examples spec/<suite>/mutants.tsv names to go red.
 #
-#   gate-mutants.sh <shard-dir> [jobs]
+#   guard-mutants.sh <shard-dir> [jobs] [suite]
 #
-# The gate is made of refusals, so a case that would still pass with its
+# <suite> is a directory under spec/ whose spec files share one top-level
+# `describe "<suite>"`; it is `gate` when not given. The gate and the
+# runner are made of refusals, so a case that would still pass with its
 # guard removed cannot be told from one that works. A mutant that does
 # not compile fails its arm: it proves nothing about the guard.
 #
@@ -15,25 +17,27 @@ set -uo pipefail
 shard="$(cd "${1:?shard directory}" && pwd)"
 jobs="${2:-1}"
 [ "$jobs" -ge 1 ] 2>/dev/null || jobs=1
-arms="$shard/spec/gate/mutants.tsv"
+suite="${3:-gate}"
+arms="$shard/spec/$suite/mutants.tsv"
+[ -s "$arms" ] || { echo "$suite-mutants: REFUSING -- no arms at $arms" >&2; exit 2; }
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 
-# run <dir> <log>: the gate specs of the shard copy in <dir>; prints the
-# labels of the examples that failed, one per line.
+# run <dir> <log>: the suite's specs of the shard copy in <dir>; prints
+# the labels of the examples that failed, one per line.
 run() {
   local dir="$1" log="$2"
-  (cd "$dir" && CRYSTAL_CACHE_DIR="$dir/.cache" crystal spec --no-color spec/gate/) > "$log" 2>&1
-  sed -n 's/^crystal spec spec\/gate\/[^ ]* # gate //p' "$log" | LC_ALL=C sort -u
+  (cd "$dir" && CRYSTAL_CACHE_DIR="$dir/.cache" crystal spec --no-color "spec/$suite/") > "$log" 2>&1
+  sed -n "s/^crystal spec spec\\/$suite\\/[^ ]* # $suite //p" "$log" | LC_ALL=C sort -u
 }
 
 # The unmutated suite must be green and must run every example, or every
 # arm below reads as killed by a suite that did not run.
-want="$(cat "$shard"/spec/gate/*_spec.cr | grep -c '^  it "')"
+want="$(cat "$shard"/spec/"$suite"/*_spec.cr | grep -c '^  it "')"
 cp -r "$shard" "$work/control"
 red="$(run "$work/control" "$work/control.log")"
 summary="$(grep -E '^[0-9]+ examples?, ' "$work/control.log" | tail -1)"
 if [ -n "$red" ] || [ "$summary" != "$want examples, 0 failures, 0 errors, 0 pending" ]; then
-  echo "gate-mutants: REFUSING -- the unmutated gate specs are not all run and all green" >&2
+  echo "$suite-mutants: REFUSING -- the unmutated $suite specs are not all run and all green" >&2
   echo "  wanted: $want examples, 0 failures, 0 errors, 0 pending" >&2
   echo "  got:    ${summary:-(no summary line)}" >&2
   tail -30 "$work/control.log" >&2
@@ -74,7 +78,9 @@ pids=()
 while IFS=$'\t' read -r label expected file old new; do
   case "$label" in ''|'#'*) continue ;; esac
   n=$((n+1))
-  arm "$n" "$label" "$expected" "$file" "$old" "$new" &
+  # Not this loop's stdin: an arm's suite starts processes, and one that
+  # reads or seeks the arms file moves the place the next row is read from.
+  arm "$n" "$label" "$expected" "$file" "$old" "$new" < /dev/null &
   pids+=("$!")
   if [ "${#pids[@]}" -ge "$jobs" ]; then wait "${pids[0]}"; pids=("${pids[@]:1}"); fi
 done < "$arms"
@@ -86,5 +92,5 @@ for i in $(seq 1 "$n"); do
   cat "$work/verdict-$i"
   grep -q '^FAIL' "$work/verdict-$i" && fail=1
 done
-echo "gate-mutants: $n arm(s), $([ "$fail" = 0 ] && echo 'every one red exactly where named' || echo 'NOT all as named')"
+echo "$suite-mutants: $n arm(s), $([ "$fail" = 0 ] && echo 'every one red exactly where named' || echo 'NOT all as named')"
 exit "$fail"

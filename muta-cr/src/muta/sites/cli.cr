@@ -15,6 +15,9 @@ module Muta
               line), as `path:line:OPERATOR:token` under a `#rev <sha>` line.
               --check-landed applies each site and refuses one whose edit is not
               on its own line.
+          muta-cr sites --macro-bodies [--config FILE] [--files LIST] [FILE...]
+              The `macro` definitions in the files, as `path:first:last` lines.
+              No site inside one is listed.
           muta-cr apply [--config FILE] SITE
               The file SITE names, with SITE applied, on stdout.
         TEXT
@@ -24,6 +27,7 @@ module Muta
         rev = nil
         lists = [] of String
         landed = false
+        bodies = false
         files = [] of String
         bad = false
         OptionParser.parse(argv) do |p|
@@ -31,6 +35,7 @@ module Muta
           p.on("--rev SHA", "") { |v| rev = v }
           p.on("--files LIST", "") { |v| lists << v }
           p.on("--check-landed", "") { landed = true }
+          p.on("--macro-bodies", "") { bodies = true }
           p.unknown_args { |args| files.concat(args) }
           p.invalid_option { bad = true }
           p.missing_option { bad = true }
@@ -41,6 +46,15 @@ module Muta
           return 1
         end
         project = load_project(config)
+        if bodies
+          files.each do |file|
+            rel = project.relative(file)
+            CodeMask.macro_bodies(File.read(File.join(project.dir, rel)), rel).each do |first, last|
+              stdout.puts "#{rel}:#{first}:#{last}"
+            end
+          end
+          return 0
+        end
         stamp = rev || head_of(project.dir)
         all, failed = list_all(project, files, landed)
 

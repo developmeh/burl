@@ -1,0 +1,275 @@
+require "file_utils"
+require "./refusal"
+require "./cache"
+require "./tree"
+require "./entry"
+require "./supervise"
+require "./outcome"
+require "./streaks"
+require "./toolchain"
+require "./affine"
+require "./sites_file"
+require "./reap"
+require "../oracle"
+require "../sites"
+require "../gate/results"
+
+module Muta
+  module Runner
+    # One run: a sites file against a project's working tree, one results
+    # row per site.
+    #
+    # Each mutant is applied, built, run against the spec file named
+    # after its source (its affine file), and, when that does not kill it
+    # and the budget allows, against the root's whole suite. The verdicts
+    # are the ones the gate reads (`Gate::Results`): NOT-APPLIED, STILLBORN,
+    # NO-AFFINE, AFFINE-UNUSABLE, KILLED-BY-AFFINE, AFFINE-SURVIVOR,
+    # KILLED-BY-SUITE, SURVIVED, CRASHED and DID-NOT-FINISH.
+    class Run
+      record Options,
+        project : Project,
+        sites : String,
+        dest : String,
+        # How many affine survivors get a whole-suite run; nil is all.
+        full_budget : Int32? = nil,
+        limits : Limits = Limits.new,
+        # The fewest testcases a root's baseline must record.
+        floor : Int32 = 100,
+        env : Hash(String, String) = ENV.to_h,
+        stdout : IO = STDOUT,
+        stderr : IO = STDERR,
+        kernel_log : Outcome::KernelLog = Outcome::JOURNAL
+
+      alias Identity = {String, String}
+
+      @toolchains = {} of String => Toolchain
+      @base_ids = {} of String => Set(Identity)
+      @base_cases = {} of String => Int32
+      @usable = {} of String => Bool
+      @cache = ""
+
+      def initialize(@o : Options)
+        @dir = @o.project.dir
+        @paths = @o.project.runner_paths
+        @supervised = Supervised.new(@o.limits)
+        @supervised.stderr = @o.stderr
+      end
+
+      def run : Int32
+        Dir.mkdir_p(@o.dest)
+        dest = File.expand_path(@o.dest)
+        sites = SitesFile.read(@o.sites, @dir)
+        @cache = Cache.require_private(@o.env, @o.project.refuse_cache_dirs)
+        Tree.assert_clean(@dir, @paths, "before the baseline")
+
+        located = sites.map { |s| {s, @o.project.root_for(s.path, @dir)[0]} }
+        roots = located.map(&.[1]).uniq!(&.name)
+        tmp = File.join(dest, "tmp")
+        Dir.mkdir_p(tmp)
+        begin
+          roots.each do |root|
+            @toolchains[root.name] = Toolchain.resolve(root, @cache, tmp, @o.env)
+            prepare(root, File.join(dest, "prepare-#{root.name}.log"))
+            Entry.write(root)
+          end
+          precheck(located, dest)
+          roots.each { |root| baseline(root, dest) }
+          Tree.assert_clean(@dir, @paths, "after the baseline")
+          loop_over(located, dest)
+        ensure
+          # On every way out, a refusal included: a guard that refuses
+          # mid-mutant would otherwise leave the mutation on disk, which
+          # is the state the guards exist to prevent.
+          Tree.restore(@o.project.dir)
+          roots.each { |root| Entry.remove(root) }
+          FileUtils.rm_rf(tmp)
+        end
+        @o.stdout.puts "muta-cr: #{sites.size} mutants, results in #{File.join(dest, "results.tsv")}"
+        0
+      end
+
+      # A root's `prepare` command, run once in the clean tree. It writes
+      # what the root's builds generate and its checkout lacks; the files
+      # it writes must be ignored by git.
+      private def prepare(root : Root, log : String) : Nil
+        cmd = root.prepare
+        return if cmd.empty?
+        status = File.open(log, "w") do |io|
+          Process.run(cmd[0], cmd[1..], env: @toolchains[root.name].env, clear_env: true, chdir: root.root,
+            input: Process::Redirect::Close, output: io, error: io)
+        end
+        return if status.success?
+        raise Refusal.new("#{root.name}'s prepare command failed (#{log}):\n" \
+                          "#{File.read_lines(log).last(5).join("\n")}", 15)
+      rescue ex : File::Error
+        raise Refusal.new("#{root.name}'s prepare command could not run: #{ex.message}", 15)
+      end
+
+      # Whether each affine file compiles alone. Some do not: a spec that
+      # uses a helper another spec file defines compiles only with the
+      # whole directory. Counted and named up front, so those mutants
+      # read AFFINE-UNUSABLE and not as a floor that moved.
+      private def precheck(located : Array({Sites::Site, Root}), dest : String) : Nil
+        targets = located.compact_map do |site, root|
+          Affine.for(root, rel_to(root, site.path)).try { |spec| {root, spec} }
+        end.uniq! { |root, spec| {root.name, spec} }
+        targets.each do |root, spec|
+          log = File.join(dest, "precheck-#{root.name}-#{spec.gsub('/', '_')}.log")
+          built = begin
+            @toolchains[root.name].build(spec, log).built?
+          rescue Refusal
+            false
+          end
+          @usable[key(root, spec)] = built
+          next if built
+          why = File.read_lines(log).find(&.starts_with?("Error:")) rescue nil
+          @o.stdout.puts "affine UNUSABLE: #{File.join(root.dir, spec)} -- #{why}"
+        end
+        good = @usable.count { |_, v| v }
+        @o.stdout.puts "affine targets: #{good} usable, #{@usable.size - good} unusable"
+      end
+
+      # The unmutated suite of one root: the failing identities every
+      # mutant is compared against, and the testcase count every
+      # whole-suite run must reach. No DID-NOT-FINISH branch: a baseline
+      # that hits a limit is the box, and it must stop the run.
+      private def baseline(root : Root, dest : String) : Nil
+        dir = File.join(dest, "baseline-#{root.name}")
+        rc = @toolchains[root.name].spec(nil, dir, @supervised)
+        @base_cases[root.name] = Outcome.assert_ran(dir, "the #{root.name} baseline", @o.floor)
+        @base_ids[root.name] = identities(dir)
+        @o.stdout.puts "baseline #{root.name}: exit #{rc}, #{@base_ids[root.name].size} non-passing example(s)"
+      end
+
+      private def loop_over(located : Array({Sites::Site, Root}), dest : String) : Nil
+        results = File.join(dest, "results.tsv")
+        File.open(results, "w") { |f| Gate::Results.write_header(f) }
+        crashes = CrashStreak.new
+        stillborn = StillbornStreak.new
+        full_left = @o.full_budget
+        flags = Sites::Flags.new(@o.project.macro_flags_set, @o.project.macro_flags_unset)
+
+        located.each_with_index(1) do |(site, root), n|
+          tc = @toolchains[root.name]
+          rel = rel_to(root, site.path)
+          affine = Affine.for(root, rel)
+          started = Time.instant
+          landed = apply(site, flags)
+          verdict = "NOT-APPLIED"
+          killers = [] of Gate::Results::Killer
+          build = "-"
+          crash = nil
+
+          if landed == "yes"
+            built = tc.build(File.join(root.spec_dir, Entry::NAME), File.join(dest, "build-#{n}.log"))
+            build = built.built? ? "0" : "1"
+            if built.stillborn?
+              verdict = "STILLBORN"
+            elsif affine.nil?
+              verdict = "NO-AFFINE"
+            elsif @usable[key(root, affine)]? != true
+              verdict = "AFFINE-UNUSABLE"
+            else
+              dir = File.join(dest, "affine-#{n}")
+              rc = tc.spec(affine, dir, @supervised)
+              verdict, killers, crash = score(root, dir, rc, nil, "mutant #{n}'s affine run (#{affine})",
+                "KILLED-BY-AFFINE", "AFFINE-SURVIVOR")
+              if verdict == "AFFINE-SURVIVOR" && (full_left.nil? || full_left > 0)
+                full_left -= 1 if full_left
+                dir = File.join(dest, "full-#{n}")
+                rc = tc.spec(nil, dir, @supervised)
+                verdict, killers, crash = score(root, dir, rc, @base_cases[root.name],
+                  "mutant #{n}'s full-suite run", "KILLED-BY-SUITE", "SURVIVED")
+              end
+            end
+          end
+
+          secs = (Time.instant - started).total_seconds.to_i
+          row = Gate::Results::Row.new(n.to_s, site.path, site.line, site.op, site.token, landed,
+            affine ? File.join(root.dir, affine) : "none", build, verdict, killers, secs.to_s)
+          File.open(results, "a") { |f| Gate::Results.write_row(f, row) }
+
+          reap
+          Tree.restore(@dir)
+          Tree.assert_clean(@dir, @paths, "after restoring mutant #{n}")
+          # After the row is written and the tree restored, so a refusal
+          # here leaves both behind whole.
+          crashes.record(verdict, crash)
+          stillborn.record(verdict) do
+            tc.build(File.join(root.spec_dir, Entry::NAME), File.join(dest, "control-#{n}.log")).built?
+          end
+        end
+      end
+
+      # The outcome before any failure is compared: a killed run and a
+      # dead one both leave no JUnit, and comparing first would read
+      # "nothing failed".
+      private def score(root : Root, dir : String, rc : Int32, want : Int32?, what : String,
+                        killed : String, survived : String) : {String, Array(Gate::Results::Killer), String?}
+        case Outcome.of(dir, rc, want, what, @o.kernel_log)
+        in .did_not_finish?
+          {"DID-NOT-FINISH", [Gate::Results::Killer.new("readings", File.join(dir, "readings.tsv"))], nil}
+        in .crashed?
+          crash = File.join(dir, "crash.txt")
+          {"CRASHED", [Gate::Results::Killer.new("readings", crash)], crash}
+        in .ran?
+          fresh = (identities(dir) - @base_ids[root.name]).to_a.sort!
+          killers = fresh.map { |kind, name| Gate::Results::Killer.new(kind, name) }
+          {killers.empty? ? survived : killed, killers, nil}
+        end
+      end
+
+      # The examples that did not pass, each as its kind (`failure` for an
+      # assertion, `error` for an exception) and `classname.name`.
+      # Identities and never a count: a baseline with one red example
+      # makes a count read every mutant of that root as killed.
+      private def identities(dir : String) : Set(Identity)
+        ids = Set(Identity).new
+        Dir.glob(File.join(dir, "*.xml")).each do |file|
+          Oracle.parse(File.read(file)).each do |e|
+            next unless e.failing?
+            ids << {e.outcome.failure? ? "failure" : "error", "#{e.classname}.#{e.name}"}
+          end
+        end
+        ids
+      end
+
+      # Applies the site to its file, and answers `yes` when the edit is
+      # on the site's own line and is the tree's only change, else the
+      # reason.
+      private def apply(site : Sites::Site, flags : Sites::Flags) : String
+        path = File.join(@dir, site.path)
+        before = File.read(path)
+        after = begin
+          Sites::Apply.apply(before, site, flags)
+        rescue Sites::NotApplied
+          return "NO-notfound"
+        end
+        File.write(path, after)
+        if why = Sites::Apply.not_landed(before, after, site)
+          return why
+        end
+        dirty = Tree.dirt(@dir, @paths).size
+        dirty == 1 ? "yes" : "NO-files:#{dirty}"
+      rescue ex : Sites::Unparsable
+        raise Refusal.new(ex.message || "#{site.path} does not parse", 5)
+      end
+
+      # Nothing is still running out of this tree or this run's cache.
+      # A precondition of restoring the tree: Crystal delivers signals
+      # through its event loop, a tight loop never yields, and restoring
+      # under a live reader is not safe to continue from.
+      private def reap : Nil
+        Reaper.reap_or_refuse([@dir, @cache])
+      end
+
+      private def rel_to(root : Root, path : String) : String
+        root.dir == "." ? path : path.lchop(root.dir + "/")
+      end
+
+      private def key(root : Root, spec : String) : String
+        "#{root.name}\t#{spec}"
+      end
+    end
+  end
+end

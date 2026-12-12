@@ -12,6 +12,9 @@
 #                                    ships, the floor muta-cr/shard.yml names
 #   checks.muta-cr-no-burl           muta-cr/src names nothing of burl, and
 #                                    two planted violations are refused
+#   checks.muta-cr-gate-mutants      each guard of the release gate removed
+#   checks.muta-cr-runner-mutants    in turn, and each guard of `muta-cr run`:
+#                                    exactly the named examples go red
 #
 # The maps are packages rather than checks: each runs a whole root's suite
 # once per spec file under kcov, which the batch check has no use for.
@@ -34,10 +37,11 @@
       # The suite and the build, for a given package set. The suite's
       # integration specs run the real `crystal` and `kcov` and pend
       # themselves when either is missing, and a pending run still exits
-      # 0, so the summary must say 0 pending.
+      # 0, so the summary must say 0 pending. util-linux is `setsid`,
+      # which the runner starts every spec run through.
       suiteFor = name: p: p.stdenv.mkDerivation {
         inherit name src;
-        nativeBuildInputs = [ p.crystal p.kcov p.git ];
+        nativeBuildInputs = [ p.crystal p.kcov p.git p.util-linux ];
         buildInputs = [ p.libyaml ];
         buildPhase = ''
           export HOME=$TMPDIR CRYSTAL_CACHE_DIR=$TMPDIR/crystal-cache
@@ -160,9 +164,13 @@
       sitesChecks = {
         # Every fixture under spec/fixtures/sites differs from the bash tool
         # by exactly the rows awk-parity.tsv lists, each naming an awk defect.
+        # Over burl's tree it names each site the bash tool lists inside a
+        # `macro` definition, which muta-cr leaves unlisted, and counts them
+        # in the verdict.
         muta-cr-sites-parity = pkgs.runCommand "muta-cr-sites-parity" { } ''
           set -o pipefail
-          bash ${./sites-parity.sh} ${muta-cr}/bin/muta-cr ${bash-sites} ${./spec/fixtures/sites} | tee verdict
+          ${listTree}
+          bash ${./sites-parity.sh} ${muta-cr}/bin/muta-cr ${bash-sites} ${./spec/fixtures/sites} tree files | tee verdict
           tail -1 verdict > $out
         '';
 
@@ -179,29 +187,41 @@
         '';
       };
 
-      # Each guard of the release gate neutered in turn, and exactly the
-      # examples spec/gate/mutants.tsv names must go red (gate-mutants.sh).
-      # One compile per arm, NIX_BUILD_CORES of them at a time.
-      gateChecks = lib.optionalAttrs isLinux {
-        muta-cr-gate-mutants = pkgs.stdenv.mkDerivation {
-          name = "muta-cr-gate-mutants";
-          inherit src;
-          nativeBuildInputs = [ pkgs.crystal pkgs.git ];
-          buildInputs = [ pkgs.libyaml ];
-          buildPhase = ''
-            export HOME=$TMPDIR
+      # Each guard of one spec suite neutered in turn, and exactly the
+      # examples spec/<suite>/mutants.tsv names must go red
+      # (guard-mutants.sh). One compile per arm, NIX_BUILD_CORES of them at
+      # a time.
+      mutantsOf = name: suites: pkgs.stdenv.mkDerivation {
+        inherit name src;
+        nativeBuildInputs = [ pkgs.crystal pkgs.git pkgs.util-linux ];
+        buildInputs = [ pkgs.libyaml ];
+        buildPhase = ''
+          export HOME=$TMPDIR
+          : > $TMPDIR/mutants.log
+          status=0
+          for suite in ${lib.concatStringsSep " " suites}; do
             set +e
-            bash ${./gate-mutants.sh} . "''${NIX_BUILD_CORES:-1}" > $TMPDIR/mutants.log 2>&1
-            status=$?
+            bash ${./guard-mutants.sh} . "''${NIX_BUILD_CORES:-1}" "$suite" > $TMPDIR/suite.log 2>&1
+            one=$?
             set -e
-            cat $TMPDIR/mutants.log
-            [ "$status" = 0 ] || exit "$status"
-          '';
-          installPhase = ''
-            mkdir -p $out
-            cp $TMPDIR/mutants.log $out/
-          '';
-        };
+            cat $TMPDIR/suite.log
+            cat $TMPDIR/suite.log >> $TMPDIR/mutants.log
+            [ "$one" = 0 ] || status=$one
+          done
+          [ "$status" = 0 ] || exit "$status"
+        '';
+        installPhase = ''
+          mkdir -p $out
+          cp $TMPDIR/mutants.log $out/
+        '';
+      };
+
+      # The release gate's guards (spec/gate), and the runner's: each guard
+      # by itself (spec/runner) and each call the run loop makes to one
+      # (spec/run).
+      gateChecks = lib.optionalAttrs isLinux {
+        muta-cr-gate-mutants = mutantsOf "muta-cr-gate-mutants" [ "gate" ];
+        muta-cr-runner-mutants = mutantsOf "muta-cr-runner-mutants" [ "runner" "run" ];
       };
     in
     {

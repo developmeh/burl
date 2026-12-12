@@ -113,6 +113,79 @@ somewhere other than the project, as a nix build does. `--bare` takes
 `crystal` and `kcov` from PATH instead of the root's toolchain prefix.
 `--jobs N` runs N kcov runs at once.
 
+## Running mutants
+
+`muta-cr run` takes a sites file and scores each site: it applies the
+mutant, compiles it, runs the specs and restores the tree.
+
+```
+muta-cr sites --files list.txt > sites.txt
+CRYSTAL_CACHE_DIR=/tmp/mut-cache muta-cr run --sites sites.txt --out /tmp/mut-out
+```
+
+It needs a clean git tree at the commit the sites file names, `git`,
+`setsid` and `sh` on PATH, and a compiler cache no other process uses.
+`--out` gets `results.tsv` and one directory per spec run.
+
+For each mutant it runs the affine spec first: the spec file named after
+the source file, or failing that after a directory above it. A mutant the
+affine spec does not kill gets the root's whole suite, for as many
+mutants as `--full-budget` allows (all of them when it is not given).
+
+| Verdict | Meaning |
+|---|---|
+| `NOT-APPLIED` | The site was not on its line. Nothing was built. |
+| `STILLBORN` | The compiler refused the mutant, by its own `Error:` line. |
+| `NO-AFFINE` | No spec file is named after the source or a directory above it. |
+| `AFFINE-UNUSABLE` | The affine spec file does not compile by itself. |
+| `KILLED-BY-AFFINE` | An example of the affine spec fails that passes unmutated. |
+| `AFFINE-SURVIVOR` | The affine spec passed, and the full-suite budget was spent. |
+| `KILLED-BY-SUITE` | An example of the whole suite fails that passes unmutated. |
+| `SURVIVED` | The whole suite passed. |
+| `CRASHED` | The spec run died before it recorded its testcases. The row names `crash.txt`. |
+| `DID-NOT-FINISH` | The deadline or the memory cap ended the run. The row names `readings.tsv`. |
+
+A kill lists each example that failed with its kind: `failure` for an
+assertion, `error` for an exception.
+
+Every spec run is held to two limits.
+
+- **The deadline** (`--deadline`, 1800 seconds) is counted on the clock.
+  What each process of the run was doing is written to `readings.tsv`
+  before the run is killed.
+- **The memory cap** (`--mem-max-mb`, 8192) is held one of two ways, and
+  the first line `run` prints says which. `--mem-arm scope` starts the
+  run in a `systemd-run --user --scope` with `MemoryMax` and no swap, so
+  the kernel holds the cap. `--mem-arm sampled` reads the run's memory
+  every two seconds and kills it over the cap; a run can pass the cap by
+  what it allocates between two samples. `auto`, the default, takes the
+  scope where a user systemd answers one.
+
+Each run also starts at `oom_score_adj` 1000, so a kernel short of memory
+ends the mutant before anything else on the machine.
+
+`run` refuses, and stops, when a result could not be trusted. Each
+refusal has its own exit status.
+
+| Status | Refused because |
+|---|---|
+| 2 | `CRYSTAL_CACHE_DIR` is unset, is the compiler's default, or is one of `refuse_cache_dirs`. Two runs sharing a cache run each other's spec binary. |
+| 3 | The tree is not clean: before the baseline, after it, or after a mutant was restored. |
+| 4 | A process started out of the tree or the cache is still alive after `TERM` and `KILL`. |
+| 5 | A baseline recorded fewer testcases than `--floor` (100), or a full run's count is one neither a finished run nor a crash explains. |
+| 7 | The sites file has no `#rev` line, or names another commit. |
+| 8 | A root has no spec files. |
+| 9 | A build failed without a compiler `Error:` line. |
+| 10 | Three `CRASHED` rows in a row left no signal, no crash signature and no testcase. |
+| 11 | Five `STILLBORN` rows in a row, and the unmutated tree does not build either. |
+| 12 | The sites file names a site twice. |
+| 13 | A root's `toolchain` could not be entered. |
+| 15 | A root's `prepare` command failed. |
+
+A root's `toolchain` is entered once per run. `run` keeps the environment
+it gives and starts `crystal` in that environment for every mutant, so a
+prefix such as `nix develop` is paid for once and not per mutant.
+
 ## Writing the survivors file and gating a release
 
 A finished run leaves a results file, one row per mutant. In burl:
@@ -181,6 +254,7 @@ default.
 | `roots[].spec_pattern` | Which files under `spec` are spec files. Default `*_spec.cr`. |
 | `roots[].toolchain` | A command prefix every `crystal` and `kcov` call goes through: a dev shell, a container, or nothing. |
 | `roots[].link_flags` | Extra flags for the linker when muta-cr compiles the root. |
+| `roots[].prepare` | A command `muta-cr run` runs once in the root, inside the toolchain, before the first build. For files a build generates and the checkout lacks; they must be ignored by git. |
 | `roots[].population` | Which files a mutation run mutates: `from: linked` (the files the spec binary links) or `from: globs` with `globs`, minus `exclude`. Not read yet: `muta-cr sites` takes its files on the command line. |
 | `macro_flags.set`, `unset` | Compile-time flags a build has set and unset, so that a branch the build never compiles is not mutated. |
 | `runner_paths` | Paths a runner writes into the tree, which a clean-tree check ignores. |
@@ -230,14 +304,24 @@ runs against burl itself.
 Two checks run `muta-cr sites` against burl. `checks.muta-cr-sites-parity`
 compares each fixture under `spec/fixtures/sites/` with the bash runner's
 site finder, and passes only when every row they disagree on is listed in
-`awk-parity.tsv` with the awk defect it shows. `checks.muta-cr-sites-landed`
+`awk-parity.tsv` with the awk defect it shows. It also names every
+site in burl's tree that the bash runner lists inside a `macro`
+definition, which muta-cr does not list, and counts them in its verdict. `checks.muta-cr-sites-landed`
 lists every site under `backend/src` and `ui/src` and applies each one.
 `packages.muta-cr-sites-tree` is the whole-tree comparison as a report.
 
-`checks.muta-cr-gate-mutants` runs `gate-mutants.sh`: it removes each
+`checks.muta-cr-gate-mutants` runs `guard-mutants.sh`: it removes each
 guard of the gate in turn and requires exactly the examples
 `spec/gate/mutants.tsv` names to go red. A gate made of refusals has no
 output to watch go wrong, so this is how a guard is shown to be watched.
+`checks.muta-cr-runner-mutants` does the same for `muta-cr run`:
+`spec/runner/mutants.tsv` removes each guard, and `spec/run/mutants.tsv`
+each call the run loop makes to one.
+
+The kernel's memory cap cannot be shown inside a nix build, which has no
+user systemd. The suite shows the scope arm against a stand-in for
+`systemd-run`. `crystal spec outside/scope_check.cr`, run from `muta-cr/`
+on a machine that has a user systemd, shows it against the real one.
 
 `proto/` holds the three prototypes the library grew from, each with the
 commands it was run with and their output in its `RESULT.md`.
@@ -251,7 +335,8 @@ commands it was run with and their output in its `RESULT.md`.
   `packages.muta-cr-coverage-map`, `checks.muta-cr-spec`,
   `checks.muta-cr-spec-floor`, `checks.muta-cr-no-burl`,
   `checks.muta-cr-sites-parity`, `checks.muta-cr-sites-landed`,
-  `packages.muta-cr-sites-tree`, `checks.muta-cr-gate-mutants`.
+  `packages.muta-cr-sites-tree`, `checks.muta-cr-gate-mutants`,
+  `checks.muta-cr-runner-mutants`.
 - **Design and slices.** burl.burl note 142 (design); plan 310, slice 5
   (note 721), slice 5-1 (note 1049), slice 5-2 (note 1050) and slice 5-4
   (note 1052);

@@ -3,6 +3,7 @@ require "./project"
 require "./coverage"
 require "./sites/cli"
 require "./gate"
+require "./runner"
 
 module Muta
   # The `muta-cr` command. Exit status: 0 answered, 1 usage, 2 a config
@@ -20,6 +21,8 @@ module Muta
 
       #{Gate::CLI::USAGE}
 
+      #{Runner::CLI::USAGE}
+
       The config is FILE, or else the nearest muta-cr.yml at or above the
       current directory.
       TEXT
@@ -35,6 +38,7 @@ module Muta
       when "survivors" then Gate::CLI.survivors(rest, stdout, stderr)
       when "chain"     then Gate::CLI.chain(rest, stdout, stderr)
       when "ratchet"   then Gate::CLI.ratchet(rest, stdout, stderr)
+      when "run"       then Runner::CLI.run(rest, stdout, stderr)
       when "-h", "--help", "help"
         stdout.puts USAGE
         0

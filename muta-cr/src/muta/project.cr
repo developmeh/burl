@@ -58,6 +58,9 @@ module Muta
     # (a dev shell, a container, or nothing at all).
     getter toolchain : Array(String)
     getter link_flags : Array(String)
+    # A command `muta-cr run` runs once in the root, inside the toolchain,
+    # before the first build. Empty means none.
+    getter prepare : Array(String)
     getter population : Population
     # A fixed spec list, for callers that name their specs rather than
     # have muta-cr find them. Empty means "every spec file under spec_dir".
@@ -74,6 +77,7 @@ module Muta
                    @spec_pattern : String = "*_spec.cr",
                    @toolchain : Array(String) = [] of String,
                    @link_flags : Array(String) = [] of String,
+                   @prepare : Array(String) = [] of String,
                    @population : Population = Population.new)
       @name = name || File.basename(@root)
       @dir = dir || "."
@@ -227,7 +231,7 @@ module Muta
 
     PROJECT_KEYS    = %w(version roots macro_flags runner_paths refuse_cache_dirs survivors_header notify coverage gate)
     GATE_KEYS       = %w(release_files unmeasured_marker)
-    ROOT_KEYS       = %w(name dir src spec spec_pattern toolchain link_flags population)
+    ROOT_KEYS       = %w(name dir src spec spec_pattern toolchain link_flags prepare population)
     POPULATION_KEYS = %w(from globs exclude)
     MACRO_KEYS      = %w(set unset)
     COVERAGE_KEYS   = %w(map_command)
@@ -324,6 +328,7 @@ module Muta
         spec_pattern: optional_string(r["spec_pattern"]?, "#{where}.spec_pattern") || "*_spec.cr",
         toolchain: command(r["toolchain"]?, "#{where}.toolchain", project_dir, allow_empty: true) || [] of String,
         link_flags: strings(r["link_flags"]?, "#{where}.link_flags"),
+        prepare: command(r["prepare"]?, "#{where}.prepare", project_dir, allow_empty: true) || [] of String,
         population: population,
       )
     end

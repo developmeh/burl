@@ -10,6 +10,7 @@ private BURL_LIKE = <<-YAML
       dir: ui
       toolchain: [nix, develop, "{project}#ui", -c]
       link_flags: [-lraygui]
+      prepare: [sh, -c, "make-help {project}"]
       population:
         from: linked
         exclude: ["src/burl_ui/app*.cr"]
@@ -40,12 +41,14 @@ describe Muta::Project do
       backend.spec_path.should eq("/p/backend/spec")
       backend.spec_pattern.should eq("*_spec.cr")
       backend.link_flags.should be_empty
+      backend.prepare.should be_empty
       backend.population.from.linked?.should be_true
 
       ui = p.root("ui")
       ui.toolchain.should eq(["nix", "develop", "/p#ui", "-c"])
       ui.command(["crystal", "build"]).should eq(["nix", "develop", "/p#ui", "-c", "crystal", "build"])
       ui.link_flags.should eq(["-lraygui"])
+      ui.prepare.should eq(["sh", "-c", "make-help /p"])
       ui.population.keeps?("src/burl_ui/app_actions.cr").should be_false
       ui.population.keeps?("src/burl_ui/reflow.cr").should be_true
 

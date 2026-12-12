@@ -25,6 +25,19 @@ roots:
     # an empty `Libs:`, which Crystal prefers to its own -lraygui: the
     # full ui suite fails to link without this (mutation/run.sh).
     link_flags: [-lraygui]
+    # ui/src/burl_ui/help_text.cr embeds ui/generated/burl-ui-help.txt
+    # when it compiles, and that file is built, never committed. Without
+    # it three help examples fail in every run, the baseline included, so
+    # a mutant only they could kill reads as a survivor. An empty file is
+    # the same failure, so the command fails on one.
+    prepare:
+      - sh
+      - -c
+      - >-
+        p="$(nix build "$0#burl-ui-help-text" --no-link --print-out-paths | tail -1)" &&
+        [ -s "$p" ] && mkdir -p generated && cp "$p" generated/burl-ui-help.txt &&
+        chmod u+w generated/burl-ui-help.txt
+      - "{project}"
     population:
       from: linked
       # Out of scope until plan 310's slice 7 (Paul, 2026-10-04;

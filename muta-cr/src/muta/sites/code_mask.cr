@@ -154,6 +154,15 @@ module Muta
         new(split_lines(source), split_lines(String.new(masked)))
       end
 
+      # The first and last line of each `macro` definition in `source`,
+      # nested ones included. Sites are not listed inside them, so this
+      # is how a caller names what that leaves out.
+      def self.macro_bodies(source : String, path : String = "<source>") : Array({Int32, Int32})
+        finder = MacroBodies.new
+        parse(source, path)[:ast].accept(finder)
+        finder.ranges
+      end
+
       private def self.parse(text : String, path : String, what : String = "")
         parser = Recorder.new(text)
         parser.filename = path
@@ -170,6 +179,21 @@ module Muta
         parts = text.split('\n')
         parts.pop if parts.size > 1 && parts.last.empty?
         parts
+      end
+    end
+
+    class MacroBodies < Crystal::Visitor
+      getter ranges = [] of {Int32, Int32}
+
+      def visit(node : Crystal::Macro)
+        first = node.location.try(&.line_number)
+        last = node.end_location.try(&.line_number)
+        @ranges << {first, last} if first && last
+        false
+      end
+
+      def visit(node : Crystal::ASTNode)
+        true
       end
     end
 
