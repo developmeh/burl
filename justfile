@@ -1477,6 +1477,13 @@ codeql-ast-query:
 codeql-security:
     @bash "{{ justfile_directory() }}/codeql-cr/demo/security.sh"
 
+# A measurement and not a gate: codeql-cr/resolved/README.md says what it
+# found. The tool links LLVM through the compiler's own sources, so it is a
+# recipe and never a check, and LLVM_CONFIG has to say where llvm-config is.
+[doc("codeql-cr's resolved_calls, which asks the compiler what each call reaches: build it and compare its facts for codeql-cr/resolved/control/program.cr with EXPECTED.tsv; needs LLVM_CONFIG")]
+codeql-resolved:
+    @nix develop --option warn-dirty false "{{ justfile_directory() }}#codeql-cr" -c bash "{{ justfile_directory() }}/codeql-cr/resolved/run.sh"
+
 # crystal.dbscheme and Ast.qll are generated from the Crystal::ASTNode
 # subclasses of the Crystal that builds the extractor, so a new Crystal can
 # change them.

@@ -767,6 +767,8 @@ citing where the decision is recorded. The decisions recorded here:
   CLI, which is unfree, so they are `just codeql-demo`,
   `just codeql-ast-query` and `just codeql-security` and no check;
   `just codeql-cr-no-codeql` fails if a check or package ever needs it.
+  `just codeql-resolved` builds the measuring tool of `codeql-cr/resolved`
+  and runs its control; it links LLVM, so it is no check either.
 
 The lists the check reads, in the names its grid uses, and why each is
 separate:

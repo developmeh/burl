@@ -1,0 +1,113 @@
+arg	program.cr	16	11	[]=	0	NumberLiteral	Int32|closed	0
+arg	program.cr	16	11	[]=	0	NumberLiteral	Int32|closed	1
+arg	program.cr	16	11	[]=	1	StringLiteral	String|open	"note"
+arg	program.cr	16	11	[]=	1	StringLiteral	String|open	"task"
+arg	program.cr	16	11	join	0	StringLiteral	String|open	", "
+arg	program.cr	16	11	unsafe_build	0	NumberLiteral	Int32|closed	2
+arg	program.cr	23	3	add_finalizer	0	Var	?|?	_
+arg	program.cr	23	3	initialize	0	Var	Store|open	store
+arg	program.cr	23	3	initialize	1	Var	String|open	dir
+arg	program.cr	30	17	interpolation	0	StringLiteral	String|open	"SELECT * FROM "
+arg	program.cr	30	17	interpolation	1	Path	String|open	TABLE
+arg	program.cr	30	17	interpolation	10	StringLiteral	String|open	", "
+arg	program.cr	30	17	interpolation	11	Path	Int32|closed	LIMIT
+arg	program.cr	30	17	interpolation	2	StringLiteral	String|open	" WHERE kind IN ("
+arg	program.cr	30	17	interpolation	3	Path	String|open	KINDS
+arg	program.cr	30	17	interpolation	4	StringLiteral	String|open	") AND name = '"
+arg	program.cr	30	17	interpolation	5	Var	String|open	name
+arg	program.cr	30	17	interpolation	6	StringLiteral	String|open	"' ORDER BY "
+arg	program.cr	30	17	interpolation	7	Var	Shelf::Order|closed	order
+arg	program.cr	30	17	interpolation	8	StringLiteral	String|open	" LIMIT "
+arg	program.cr	30	17	interpolation	9	Var	Int32|closed	count
+arg	program.cr	30	5	exec	0	StringInterpolation	String|open	"...#{...}..."
+arg	program.cr	34	27	interpolation	0	Var	Int32|closed	page
+arg	program.cr	34	27	interpolation	1	StringLiteral	String|open	".txt"
+arg	program.cr	34	5	join	0	InstanceVar	String|open	@dir
+arg	program.cr	34	5	join	1	Var	String|open	name
+arg	program.cr	34	5	join	2	StringInterpolation	String|open	"...#{...}..."
+arg	program.cr	40	10	join	0	InstanceVar	String|open	@dir
+arg	program.cr	40	10	join	1	StringLiteral	String|open	"pages"
+arg	program.cr	40	5	puts	0	Call	String|open	File.join(...)
+arg	program.cr	47	5	run	0	Var	String|open	command
+arg	program.cr	47	5	run	shell	BoolLiteral	Bool|closed	<BoolLiteral>
+arg	program.cr	59	3	add_finalizer	0	Var	?|?	_
+arg	program.cr	59	3	initialize	0	Var	String|open	__arg0
+arg	program.cr	59	82	exec	0	Var	String|open	path
+arg	program.cr	63	5	call	0	InstanceVar	String|open	@name
+arg	program.cr	72	9	new	0	Call	Store|open	Store.new
+arg	program.cr	72	9	new	1	StringLiteral	String|open	"notes"
+arg	program.cr	73	1	find	0	Call	String|open	ARGV.[](...)
+arg	program.cr	73	1	find	1	NumberLiteral	Int32|closed	3
+arg	program.cr	73	1	find	2	Path	Shelf::Order|closed	Shelf::Order::Newest
+arg	program.cr	73	12	[]	0	NumberLiteral	Int32|closed	0
+arg	program.cr	74	1	path_of	0	Call	String|open	ARGV.[](...)
+arg	program.cr	74	1	path_of	1	NumberLiteral	Int32|closed	2
+arg	program.cr	74	15	[]	0	NumberLiteral	Int32|closed	0
+arg	program.cr	75	26	path_of	0	StringLiteral	String|open	"index"
+arg	program.cr	75	26	path_of	1	Var	Int32|closed	page
+arg	program.cr	77	1	start	0	Call	String|open	ARGV.[](...)
+arg	program.cr	77	14	[]	0	NumberLiteral	Int32|closed	0
+arg	program.cr	78	1	new	0	Call	String|open	ARGV.[](...)
+arg	program.cr	78	13	[]	0	NumberLiteral	Int32|closed	0
+arg	program.cr	79	1	delete	0	Call	String|open	File.join(...)
+arg	program.cr	79	1	join	0	StringLiteral	String|open	"tmp"
+arg	program.cr	79	1	join	1	Call	String|open	ARGV.[](...)
+arg	program.cr	79	1	remove	0	Call	?|?	ARGV.[](...)
+arg	program.cr	79	8	[]	0	NumberLiteral	?|?	0
+arg	program.cr	79	8	[]	0	NumberLiteral	Int32|closed	0
+arg	program.cr	86	1	lookup	0	Call	Pointer(UInt8)|open	"...#{...}...".to_unsafe
+arg	program.cr	86	17	interpolation	0	StringLiteral	String|open	"NOTES_"
+arg	program.cr	86	17	interpolation	1	Call	String|open	ARGV.[](...)
+arg	program.cr	86	26	[]	0	NumberLiteral	Int32|closed	0
+call	program.cr	16	11	[]=	source	Pointer(String)	Pointer(String)#[]=@std:pointer.cr
+call	program.cr	16	11	join	source	Array(String)	Array(String)#join@std:indexable.cr
+call	program.cr	16	11	to_unsafe	source	Array(String)	Array(String)#to_unsafe@std:array.cr
+call	program.cr	16	11	unsafe_build	source	Array(String).class	Array(String).class#unsafe_build@std:array.cr
+call	program.cr	23	3	add_finalizer	source	GC:Module	?
+call	program.cr	23	3	allocate	source	-	Shelf.class#allocate@?
+call	program.cr	23	3	initialize	source	Shelf	Shelf#initialize@src:program.cr
+call	program.cr	30	17	interpolation	source	String.class	String.class#interpolation@std:string.cr
+call	program.cr	30	5	exec	source	Store	Store#exec@src:program.cr
+call	program.cr	34	27	interpolation	source	String.class	String.class#interpolation@std:string.cr
+call	program.cr	34	5	join	source	File.class	File.class#join@std:file.cr
+call	program.cr	40	10	join	source	File.class	File.class#join@std:file.cr
+call	program.cr	40	5	puts	source	-	<Program>#puts@std:kernel.cr
+call	program.cr	47	5	run	source	Process.class	Process.class#run:shell@std:process.cr
+call	program.cr	59	3	add_finalizer	source	GC:Module	?
+call	program.cr	59	3	allocate	source	-	Swapper.class#allocate@?
+call	program.cr	59	3	initialize	source	Swapper	Swapper#initialize@src:program.cr
+call	program.cr	59	82	exec	source	Process.class	Process.class#exec@std:process.cr
+call	program.cr	63	5	call	source	Proc(String, Nil)	Proc(String, Nil)#call@std:primitives.cr
+call	program.cr	72	19	new	source	Store.class	Store.class#new@std:primitives.cr
+call	program.cr	72	9	new	source	Shelf.class	Shelf.class#new@src:program.cr
+call	program.cr	73	1	find	source	Shelf	Shelf#find@src:program.cr
+call	program.cr	73	12	[]	source	Array(String)	Array(String)#[]@std:indexable.cr
+call	program.cr	74	1	path_of	source	Shelf	Shelf#path_of@src:program.cr
+call	program.cr	74	15	[]	source	Array(String)	Array(String)#[]@std:indexable.cr
+call	program.cr	75	1	each_page	source	Shelf	Shelf#each_page@src:program.cr
+call	program.cr	75	26	path_of	source	Shelf	Shelf#path_of@src:program.cr
+call	program.cr	76	10	empty?	source	Array(String)	Array(String)#empty?@std:indexable.cr
+call	program.cr	76	24	new	source	Runner.class	Runner.class#new@std:primitives.cr
+call	program.cr	76	37	new	source	QuietRunner.class	QuietRunner.class#new@std:primitives.cr
+call	program.cr	77	1	start	source	Runner+	QuietRunner#start@src:program.cr ; Runner+#start@src:program.cr
+call	program.cr	77	14	[]	source	Array(String)	Array(String)#[]@std:indexable.cr
+call	program.cr	78	1	go	source	Swapper	Swapper#go@src:program.cr
+call	program.cr	78	1	new	source	Swapper.class	Swapper.class#new@src:program.cr
+call	program.cr	78	13	[]	source	Array(String)	Array(String)#[]@std:indexable.cr
+call	program.cr	79	1	delete	macro	File.class	File.class#delete@std:file.cr
+call	program.cr	79	1	join	macro	File.class	File.class#join@std:file.cr
+call	program.cr	79	1	remove	source	-	?
+call	program.cr	79	8	[]	source	?	?
+call	program.cr	79	8	[]	source	Array(String)	Array(String)#[]@std:indexable.cr
+call	program.cr	86	1	lookup	source	LibNotes	LibNotes#lookup@src:program.cr
+call	program.cr	86	17	interpolation	source	String.class	String.class#interpolation@std:string.cr
+call	program.cr	86	17	to_unsafe	source	String	String#to_unsafe@std:string.cr
+call	program.cr	86	26	[]	source	Array(String)	Array(String)#[]@std:indexable.cr
+piece	program.cr	30	5	exec	0	1	Path	String|open	const:StringLiteral	TABLE
+piece	program.cr	30	5	exec	0	11	Path	Int32|closed	const:NumberLiteral	LIMIT
+piece	program.cr	30	5	exec	0	3	Path	String|open	const:Call	KINDS
+piece	program.cr	30	5	exec	0	5	Var	String|open		name
+piece	program.cr	30	5	exec	0	7	Var	Shelf::Order|closed		order
+piece	program.cr	30	5	exec	0	9	Var	Int32|closed		count
+piece	program.cr	34	5	join	2	0	Var	Int32|closed		page
+piece	program.cr	86	1	lookup	0	1	Call	String|open		ARGV.[](...)

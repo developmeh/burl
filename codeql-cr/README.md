@@ -106,6 +106,7 @@ file over the `.expected` file only when each row is one the comments in
 | `tools/trap_reader.cr` | Reads TRAP back, for the two tools and the specs. |
 | `fixtures/` | Small inputs. `fixtures/ast/every_node.cr` has a node of every class and fills every table; `fixtures/broken/` does not parse, on purpose. |
 | `demo/` | The demo; `ast-query.sh`, which reads the AST tables back with the CLI; and `security.sh`, which runs the security queries. |
+| `resolved/` | A measurement: the security queries' rows on the backend beside what the compiler resolved for the same calls. Its `README.md` has the numbers. Nothing else here uses it. |
 | `flake-module.nix` | The package, the pack, the dev shell and the checks. |
 
 ## What the database holds
@@ -206,7 +207,9 @@ day `just codeql-ast-query`, with CodeQL CLI 2.25.6, counted the same
   database.
 - **Calls are matched by name.** Nothing resolves which `def` a call
   reaches, or what type a value has. The demo shows a false positive and
-  two false negatives that follow from this.
+  two false negatives that follow from this. `resolved/README.md` measures
+  it on the backend: no row of the security queries had a name that fooled
+  it, and types would remove 59 of the 187 rows (2026-12-12).
 - **The demo's queries do not see named arguments.** The tables they read
   do not record them, so `Process.run(cmd, shell: true)` and
   `Process.run(cmd)` look the same. The queries of `ql/src/security/` read
