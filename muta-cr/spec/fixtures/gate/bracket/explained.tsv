@@ -1,0 +1,19 @@
+# Each row where muta-cr's results for the 40-mutant bracket differ from
+# the bash tool's (../results-40-at-122a8889.tsv): the site, the column
+# and why. Measured 2026-12-12, tree at aadaf651, Crystal 1.19.1, backend
+# rows only, `--full-budget 2 --mem-arm sampled`.
+ui/src/burl_ui/overlay.cr:122:CMP_BOUNDARY:<=	missing	not run: ui's clay-cr shard is fetched from git.sr.ht, which the cloud session's network refuses
+ui/src/burl_ui/footer.cr:558:CMP_BOUNDARY:>	missing	not run: ui's clay-cr shard is fetched from git.sr.ht, which the cloud session's network refuses
+backend/src/burl/discovery/message.cr:121:CMP_NEGATE:!=	order	the same 11 killers: bash sorts them by the locale's collation, muta-cr by bytes
+ui/src/burl_ui/table_source.cr:154:COND_INVERT:if	missing	not run: ui's clay-cr shard is fetched from git.sr.ht, which the cloud session's network refuses
+ui/src/burl_ui/search_drawer.cr:513:COND_INVERT:if	missing	not run: ui's clay-cr shard is fetched from git.sr.ht, which the cloud session's network refuses
+ui/src/burl_ui/markdown.cr:475:COND_INVERT:unless	missing	not run: ui's clay-cr shard is fetched from git.sr.ht, which the cloud session's network refuses
+backend/src/burl/smart_view.cr:748:COND_INVERT:if	landed	neither tool changed the line: bash reports a patch that touched 0 files, muta-cr a token that is not on the line
+ui/src/burl_ui/rich_text.cr:687:COND_INVERT:if	missing	not run: ui's clay-cr shard is fetched from git.sr.ht, which the cloud session's network refuses
+ui/src/burl_ui/settings.cr:1006:COND_INVERT:unless	missing	not run: ui's clay-cr shard is fetched from git.sr.ht, which the cloud session's network refuses
+ui/src/burl_ui/crash_report.cr:230:COND_INVERT:unless	missing	not run: ui's clay-cr shard is fetched from git.sr.ht, which the cloud session's network refuses
+ui/src/burl_ui/reflow.cr:312:BOOL_CONNECTOR:&&	missing	not run: ui's clay-cr shard is fetched from git.sr.ht, which the cloud session's network refuses
+ui/src/burl_ui/settings.cr:1150:EARLY_EXIT:guard	missing	not run: ui's clay-cr shard is fetched from git.sr.ht, which the cloud session's network refuses
+ui/src/burl_ui/footer.cr:649:EARLY_EXIT:guard	missing	not run: ui's clay-cr shard is fetched from git.sr.ht, which the cloud session's network refuses
+ui/src/burl_ui/body_tokens.cr:422:EARLY_EXIT:guard	missing	not run: ui's clay-cr shard is fetched from git.sr.ht, which the cloud session's network refuses
+ui/src/burl_ui/icon.cr:205:EARLY_EXIT:guard	missing	not run: ui's clay-cr shard is fetched from git.sr.ht, which the cloud session's network refuses

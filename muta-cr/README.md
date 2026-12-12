@@ -254,6 +254,18 @@ It reads the results files the bash runner writes, whose killers column
 holds tabs, as well as its own format, where no field holds a tab or a
 `;`. `Muta::Gate::Results` writes that format.
 
+`muta-cr parity OLD NEW EXPLAINED` compares two results files for one
+sample of sites, row against row: the verdict, the `landed`, `affine`
+and `build` columns, the killers and their order, and the sites only one
+file has. Every difference must have a `site<TAB>column<TAB>why` row in
+EXPLAINED, and every row there must name a difference the files have, or
+it refuses with status 6. It is how one tool's results are checked
+against another's before the second replaces the first.
+`spec/fixtures/gate/bracket/` holds one such comparison: muta-cr's rows
+for the 27 backend sites of burl's 40-mutant bracket against the bash
+runner's 40 (2026-12-12, tree at aadaf651). The 27 verdicts are equal,
+two rows differ outside the verdict, and the 13 ui sites were not run.
+
 ## The config
 
 `muta-cr.yml`, found at or above the current directory, or named with

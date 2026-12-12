@@ -3,6 +3,7 @@ require "./gate/results"
 require "./gate/chain"
 require "./gate/survivors"
 require "./gate/ratchet"
+require "./gate/parity"
 
 module Muta
   # The release gate: the survivors file a run writes, the chain of stage
@@ -22,7 +23,18 @@ module Muta
           muta-cr ratchet compare OLD NEW
               Is the file about this tree; may this tree be tagged; is every
               survivor ruled; what moved between two whole-tree files.
+          muta-cr parity OLD NEW EXPLAINED
+              Two results files for one sample, row against row. Every
+              difference must have a `site<TAB>column<TAB>why` row in EXPLAINED.
         TEXT
+
+      def self.parity(argv : Array(String), stdout : IO, stderr : IO) : Int32
+        return usage(stderr) unless argv.size == 3
+        Parity.compare(argv[0], argv[1], argv[2], stdout)
+        0
+      rescue ex : Refusal
+        refuse(stderr, ex)
+      end
 
       def self.survivors(argv : Array(String), stdout : IO, stderr : IO) : Int32
         config, args = config_and_args(argv)

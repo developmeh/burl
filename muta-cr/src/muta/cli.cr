@@ -38,6 +38,7 @@ module Muta
       when "survivors" then Gate::CLI.survivors(rest, stdout, stderr)
       when "chain"     then Gate::CLI.chain(rest, stdout, stderr)
       when "ratchet"   then Gate::CLI.ratchet(rest, stdout, stderr)
+      when "parity"    then Gate::CLI.parity(rest, stdout, stderr)
       when "run"       then Runner::CLI.run(rest, stdout, stderr)
       when "-h", "--help", "help"
         stdout.puts USAGE
