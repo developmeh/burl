@@ -89,14 +89,30 @@ module Burl
       end
 
       # What `AnimationGate` did, for the render rules: how many redraws
-      # the gate forced that `Composite` would otherwise have reused. The
+      # the gate forced that `Composite` would otherwise have skipped. The
       # frame view reads the same number through the ring; this is the
       # counter itself, so a scenario can say "the gate fired" without a
       # picture of it.
+      #
+      # `animated_rects` are the areas the last redraw painted with
+      # something that can animate, running or at rest
+      # (`AnimationGate::Draw#painted`), so a golden that
+      # moves can be checked against where something animated rather than
+      # judged by eye (plan 1509 NOTARGET's mover classifier).
       private def manifest_animation(j : JSON::Builder) : Nil
         j.field "animation" do
           j.object do
             j.field "forced_repaints", @animation_gate.forced_repaints
+            j.field "animated_rects" do
+              j.array do
+                @animation_gate.last_draws.each do |draw|
+                  if painted = draw.painted
+                    x, y, w, h = painted
+                    j.array { j.number x; j.number y; j.number w; j.number h }
+                  end
+                end
+              end
+            end
           end
         end
       end

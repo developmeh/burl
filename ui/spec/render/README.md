@@ -202,9 +202,9 @@ text, so
 panel yet, which makes it the only way to say what scale a frame was
 drawn at; `body_image_size` below is the other half of that pair, and
 says what came out. `composite_frames` (#324/#326) is the sharpest case
-of the same thing from the other direction: it changes how the frame was
-produced and not what it holds, so the picture is identical either way
-and only this can say which path drew it.
+of the same thing from the other direction: it changes when a frame is
+drawn and not what it holds, so the picture is identical either way and
+only this can say which way it ran.
 
 `settings_scroll <offset> <visible> <total>` says which form rows the
 panel had on screen (#330), and takes all three every time. Only in

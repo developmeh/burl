@@ -125,7 +125,7 @@ module Burl
       end
 
       # What the running frame did. Called once, after it has drawn or
-      # re-presented.
+      # stayed quiet.
       def close!(facts : Facts) : Nil
         @facts = facts
       end

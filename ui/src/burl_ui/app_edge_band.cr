@@ -146,7 +146,7 @@ module Burl
 
         cells = @mode == Mode::Composition ? [{bx, by, bw, bh}] of AnimationGate::Rect : nil
         @animation_gate.record!(shader_name, name,
-          (Time.instant - started).total_milliseconds, animated, cells)
+          (Time.instant - started).total_milliseconds, animated, cells, animated ? {bx, by, bw, bh} : nil)
         {bx, by, bw, bh}
       end
 

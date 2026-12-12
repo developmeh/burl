@@ -118,7 +118,7 @@ module Burl
       getter damage_reports : Int32
 
       # The frame the notebook was marked damaged, so the next frame draws
-      # the footer's new line rather than re-presenting an idle one. And
+      # the footer's new line rather than staying quiet. And
       # every frame while suspect, so an idle window still reads again.
       @damaged_frame = -1_000_000
 

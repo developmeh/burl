@@ -1,7 +1,8 @@
 module Burl
   module UI
     # Whether the window system has thrown away what burl last put on
-    # screen, so a quiet pass has to present it again (plan 1509 IDLECPU).
+    # screen, so the next pass has to draw it again (plan 1509 IDLECPU;
+    # a redraw reason since NOTARGET, `Composite::Reason::Expose`).
     #
     # An idle window no longer swaps (`Composite.quiet?`), so what is on
     # screen is whatever the last swap left there. On a compositing
@@ -58,12 +59,12 @@ module Burl
         @@pending = true
       end
 
-      # Whether a present is owed since the last one.
+      # Whether a redraw is owed since the last frame drawn.
       def self.pending? : Bool
         @@pending
       end
 
-      # A frame was presented, so what was discarded is back.
+      # A frame was drawn and swapped, so what was discarded is back.
       def self.presented! : Nil
         @@pending = false
       end

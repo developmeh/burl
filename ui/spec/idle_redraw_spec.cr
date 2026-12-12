@@ -139,18 +139,36 @@ private def idc_settled(app : Burl::UI::App) : Nil
   app.begin_redraw_due!
 end
 
-describe "Composite.reason (plan 1509 IDLECPU)" do
+describe "Composite.reason (plan 1509 IDLECPU, NOTARGET)" do
   it "redraws nothing when nothing asks" do
-    Burl::UI::Composite.reason(false, false, false, false, false, false).should be_nil
+    Burl::UI::Composite.reason(false, false, false, false, false, false, false, false).should be_nil
   end
 
-  it "puts a redraw down to the most trusted reason that holds, the floor last but one" do
-    Burl::UI::Composite.reason(true, true, true, true, true, true).should eq(Burl::UI::Composite::Reason::Input)
-    Burl::UI::Composite.reason(false, true, true, true, true, true).should eq(Burl::UI::Composite::Reason::Hint)
-    Burl::UI::Composite.reason(false, false, true, true, true, true).should eq(Burl::UI::Composite::Reason::Grace)
-    Burl::UI::Composite.reason(false, false, false, true, true, true).should eq(Burl::UI::Composite::Reason::Due)
-    Burl::UI::Composite.reason(false, false, false, false, true, true).should eq(Burl::UI::Composite::Reason::Floor)
-    Burl::UI::Composite.reason(false, false, false, false, false, true).should eq(Burl::UI::Composite::Reason::Animation)
+  it "puts a redraw down to the most trusted reason that holds" do
+    Burl::UI::Composite.reason(true, true, true, true, true, true, true, true).should eq(Burl::UI::Composite::Reason::Input)
+    Burl::UI::Composite.reason(false, true, true, true, true, true, true, true).should eq(Burl::UI::Composite::Reason::Hint)
+    Burl::UI::Composite.reason(false, false, true, true, true, true, true, true).should eq(Burl::UI::Composite::Reason::Grace)
+    Burl::UI::Composite.reason(false, false, false, true, true, true, true, true).should eq(Burl::UI::Composite::Reason::Due)
+    Burl::UI::Composite.reason(false, false, false, false, true, true, true, true).should eq(Burl::UI::Composite::Reason::Expose)
+    Burl::UI::Composite.reason(false, false, false, false, false, true, true, true).should eq(Burl::UI::Composite::Reason::Floor)
+    Burl::UI::Composite.reason(false, false, false, false, false, false, true, true).should eq(Burl::UI::Composite::Reason::Animation)
+  end
+
+  # Plan 1509 NOTARGET: with no off-screen frame to re-present, a window
+  # the window system uncovered is drawn again.
+  it "redraws after an expose, with nothing else asking" do
+    Burl::UI::Composite.reason(false, false, false, false, true, false, false, false)
+      .should eq(Burl::UI::Composite::Reason::Expose)
+  end
+
+  # Plan 1509 NOTARGET: a scripted run's photographed frame is always a
+  # fresh draw, so a golden shows its own frame's state. Fails if Shot is
+  # removed, or put ahead of the animation gate's own redraw.
+  it "draws a scripted run's photographed frame, after the animation's claim" do
+    Burl::UI::Composite.reason(false, false, false, false, false, false, false, true)
+      .should eq(Burl::UI::Composite::Reason::Shot)
+    Burl::UI::Composite.reason(false, false, false, false, false, false, true, true)
+      .should eq(Burl::UI::Composite::Reason::Animation)
   end
 
   it "keeps a floor of a minute, a safety net rather than a schedule" do
@@ -165,32 +183,19 @@ describe "Composite.reason (plan 1509 IDLECPU)" do
   end
 end
 
-describe "Composite.quiet? (plan 1509 IDLECPU)" do
-  it "skips the frame once the newest one has been presented" do
-    Burl::UI::Composite.quiet?(true, true, false, false, 5_i64, 5_i64).should be_true
+describe "Composite.quiet? (plan 1509 IDLECPU, NOTARGET)" do
+  it "skips the frame when there is nothing to draw" do
+    Burl::UI::Composite.quiet?(true, true).should be_true
+    Burl::UI::Composite.new(true).quiet?(true).should be_true
   end
 
-  it "presents a frame not yet shown" do
-    Burl::UI::Composite.quiet?(true, true, false, false, 6_i64, 5_i64).should be_false
+  it "is never quiet with the gate off, or when there is something to draw" do
+    Burl::UI::Composite.quiet?(true, false).should be_false
+    Burl::UI::Composite.quiet?(false, true).should be_false
   end
 
-  it "presents again after an expose" do
-    Burl::UI::Composite.quiet?(true, true, false, true, 5_i64, 5_i64).should be_false
-  end
-
-  it "always presents in a scripted run, whose screenshot is taken in the present" do
-    Burl::UI::Composite.quiet?(true, true, true, false, 5_i64, 5_i64).should be_false
-  end
-
-  it "is never quiet with compositing off, or when there is something to draw" do
-    Burl::UI::Composite.quiet?(true, false, false, false, 5_i64, 5_i64).should be_false
-    Burl::UI::Composite.quiet?(false, true, false, false, 5_i64, 5_i64).should be_false
-  end
-
-  it "asks Exposure for the expose, which a present clears" do
-    composite = Burl::UI::Composite.new(true)
+  it "keeps an expose owed until a frame is drawn" do
     Burl::UI::Exposure.presented!
-    composite.quiet?(true, false).should be_false # nothing presented yet
     Burl::UI::Exposure.exposed!
     Burl::UI::Exposure.pending?.should be_true
     Burl::UI::Exposure.presented!

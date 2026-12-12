@@ -521,8 +521,8 @@ module Burl
       #
       # What it leaves behind is undone here (burl-ff's re-pass): the body
       # and context panes' scissor and shader modes have no `ensure`, so a
-      # raise inside one leaves the present clipped, and the composited
-      # texture holds a partial frame an idle window would re-present. So
+      # raise inside one leaves the frame clipped, and an idle window would
+      # keep showing that partial frame. So
       # the modes are ended and the next frame is not idle
       # (`#replaced_repaint_hint?`). If every draw is refused at the same
       # read, every frame stops there, and the footer may not be drawn.
