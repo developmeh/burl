@@ -46,9 +46,6 @@ module PlantUML::Activity
     NOTE_END  = /\Aend#{WS}*note\z/i
     # `detach` or `kill`, the same instruction (S22; `CommandKill3`).
     KILL = /\A(kill|detach);?\z/i
-    # The first word of a line this subset refuses, named (S9).
-    KEYWORDS = %w(while endwhile repeat backward break switch case endswitch fork split end merge partition
-      group package rectangle card note floating goto label skinparam title legend header footer caption)
 
     @root = [] of Node
     # The bodies open at this line, innermost last, and the block each
