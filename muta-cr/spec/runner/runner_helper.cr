@@ -96,6 +96,7 @@ module RunnerSupport
     build)
       target=""; for a in "$@"; do target="$a"; done
       echo "build $target ${mark:-clean}" >> "$STUB_LOG"
+      if [ -n "$IN_FLIGHT_PROBE" ] && [ -n "$mark" ]; then cat "$IN_FLIGHT_PROBE" >> "$STUB_DIR/in-flight-seen" 2>/dev/null; fi
       case "$target" in */broken_spec.cr) echo "Error: undefined method 'helper'"; exit 1 ;; esac
       case "$mark" in
         stillborn*) echo "In src/calc.cr:6:3"; echo "Error: no overload matches 'Int32#<='"; exit 1 ;;
@@ -225,15 +226,22 @@ module RunnerSupport
 
     def options(rows : Array(String), full_budget : Int32? = nil,
                 limits : Muta::Runner::Limits = Muta::Runner::Limits.new(deadline: 20.seconds, mem_max_mb: 0_i64, grace: 500.milliseconds),
-                floor : Int32 = 5, env : Hash(String, String) = self.env) : Muta::Runner::Run::Options
+                floor : Int32 = 5, env : Hash(String, String) = self.env, resume : Bool = false,
+                chunk : Int32? = nil, min_free_mb : Int64 = 0_i64,
+                free_kb : Muta::Runner::Disk::Probe = Muta::Runner::Disk::DF) : Muta::Runner::Run::Options
       Muta::Runner::Run::Options.new(project, sites_file(rows), @dest, full_budget, limits, floor, env,
-        @stdout, @stderr, NO_KERNEL_LOG)
+        @stdout, @stderr, NO_KERNEL_LOG, resume, chunk, min_free_mb, free_kb)
     end
 
     # Runs the sites and answers the rows written.
     def run(rows : Array(String), **named) : Array(Muta::Gate::Results::Row)
-      RunnerSupport.within(60.seconds, "the run") { Muta::Runner::Run.new(options(rows, **named)).run }
+      status(rows, **named)
       self.rows
+    end
+
+    # Runs the sites and answers the run's exit status.
+    def status(rows : Array(String), **named) : Int32
+      RunnerSupport.within(60.seconds, "the run") { Muta::Runner::Run.new(options(rows, **named)).run }
     end
 
     def rows : Array(Muta::Gate::Results::Row)

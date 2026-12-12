@@ -258,6 +258,13 @@ describe "runner" do
     FileUtils.rm_rf(dir) if dir
   end
 
+  it "reap: the reaper's own process is never one of the pids it ends" do
+    # This spec's binary runs from the directory named, as a muta-cr
+    # built inside the tree it mutates would.
+    own = File.dirname(File.readlink("/proc/self/exe"))
+    Muta::Runner::Reaper.own_pids([own]).should_not contain(Process.pid.to_i64)
+  end
+
   it "reap: a process running from anywhere else is left alone" do
     dir = RunnerSupport.tmp("reap")
     bystander = Process.new("bash", ["-c", "while :; do sleep 1; done"], output: Process::Redirect::Close, error: Process::Redirect::Close)

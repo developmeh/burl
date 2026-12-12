@@ -35,8 +35,13 @@ module Muta
           file = File.join(tmp, "toolchain-#{root.name}.env")
           err = IO::Memory.new
           argv = root.toolchain + ["sh", "-c", %(env -0 > "$0"), file]
+          # Entered with the run's temporary directory as its own: what
+          # the prefix leaves behind is then the run's to remove. Each
+          # `nix develop` leaves a `nix-shell.*` and a `nix-develop-*`
+          # directory (measured 2026-12-12, nix 2.34.6).
+          entry = base.merge({"TMPDIR" => tmp})
           status = begin
-            Process.run(argv[0], argv[1..], env: base, clear_env: true, chdir: root.root,
+            Process.run(argv[0], argv[1..], env: entry, clear_env: true, chdir: root.root,
               input: Process::Redirect::Close, output: Process::Redirect::Close, error: err)
           rescue ex : File::Error
             raise Refusal.new("cannot enter #{root.name}'s toolchain (#{root.toolchain.join(" ")}): #{ex.message}", 13)

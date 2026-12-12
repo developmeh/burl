@@ -124,7 +124,8 @@ CRYSTAL_CACHE_DIR=/tmp/mut-cache muta-cr run --sites sites.txt --out /tmp/mut-ou
 ```
 
 It needs a clean git tree at the commit the sites file names, `git`,
-`setsid` and `sh` on PATH, and a compiler cache no other process uses.
+`setsid`, `sh` and `df` on PATH, and a compiler cache no other process
+uses.
 `--out` gets `results.tsv` and one directory per spec run.
 
 For each mutant it runs the affine spec first: the spec file named after
@@ -180,11 +181,46 @@ refusal has its own exit status.
 | 11 | Five `STILLBORN` rows in a row, and the unmutated tree does not build either. |
 | 12 | The sites file names a site twice. |
 | 13 | A root's `toolchain` could not be entered. |
+| 14 | Another run holds the tree's run lock. |
 | 15 | A root's `prepare` command failed. |
+| 16 | `--out` already holds results and `--resume` was not given, or the results it holds are another sites file's. |
+| 17 | The tree's, the output's or the cache's filesystem has less than `--min-free-mb` free, or its free space cannot be read. |
 
 A root's `toolchain` is entered once per run. `run` keeps the environment
 it gives and starts `crystal` in that environment for every mutant, so a
 prefix such as `nix develop` is paid for once and not per mutant.
+
+### A run that takes days
+
+A run over a whole tree outlasts the shell that started it, and is
+killed at least once before it ends. Three flags are for that run.
+
+```
+until muta-cr run --sites sites.txt --out /var/mut-out --resume --chunk 50; do
+  [ $? -eq 18 ] || break
+done
+```
+
+- **`--resume`** goes on from the rows `--out` already holds. Each row is
+  checked against the site at its place in the sites file. The resumed
+  run first ends the spec workers the killed run left. A run killed with
+  a mutant on disk also left `in-flight.tsv` in `--out`; the resumed run
+  restores the one file the marker names and runs that mutant again.
+  Any other change in the tree refuses
+  with 3. The baseline is run again, and the whole-suite budget goes on
+  from what the recorded rows spent.
+- **`--chunk N`** stops after N mutants. The status is 18 while sites
+  remain and 0 when the last one is recorded, so a supervisor that
+  restarts on 18 and stops on anything else runs the file to its end.
+- **`--min-free-mb N`** (2048) is asked of the tree's, the output's and
+  the cache's filesystems before each mutant. A write to a full disk
+  leaves the file cut short, and the file a run writes most is the
+  mutated source.
+
+One run holds a tree at a time. The lock is a `flock` on
+`muta-cr-run.lock` in the tree's git directory, taken before anything is
+written. The processes a run starts do not inherit it, so a spec worker
+that outlives a killed run does not keep `--resume` out.
 
 ## Writing the survivors file and gating a release
 

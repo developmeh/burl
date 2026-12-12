@@ -10,6 +10,9 @@ require "./toolchain"
 require "./affine"
 require "./sites_file"
 require "./reap"
+require "./lock"
+require "./disk"
+require "./progress"
 require "../oracle"
 require "../sites"
 require "../gate/results"
@@ -38,7 +41,20 @@ module Muta
         env : Hash(String, String) = ENV.to_h,
         stdout : IO = STDOUT,
         stderr : IO = STDERR,
-        kernel_log : Outcome::KernelLog = Outcome::JOURNAL
+        kernel_log : Outcome::KernelLog = Outcome::JOURNAL,
+        # Go on from the rows an earlier run of these sites recorded.
+        resume : Bool = false,
+        # Stop after this many mutants, with `CHUNK_DONE` when sites remain.
+        chunk : Int32? = nil,
+        # The free space asked of the tree's, the output's and the cache's
+        # filesystems before each mutant; 0 asks for nothing.
+        min_free_mb : Int64 = 0_i64,
+        free_kb : Disk::Probe = Disk::DF
+
+      # The status of a run that stopped at its `chunk` with sites still
+      # to run. Not a refusal: a supervisor starts the next chunk on it,
+      # and stops on any other status but 0.
+      CHUNK_DONE = 18
 
       alias Identity = {String, String}
 
@@ -47,6 +63,7 @@ module Muta
       @base_cases = {} of String => Int32
       @usable = {} of String => Bool
       @cache = ""
+      @full_left : Int32? = nil
 
       def initialize(@o : Options)
         @dir = @o.project.dir
@@ -56,11 +73,19 @@ module Muta
       end
 
       def run : Int32
-        Dir.mkdir_p(@o.dest)
+        # Before anything is written, here or in the tree.
+        lock = Lock.take(@dir)
         dest = File.expand_path(@o.dest)
         sites = SitesFile.read(@o.sites, @dir)
+        done = Progress.recorded(dest, sites, @o.resume)
+        Dir.mkdir_p(dest)
         @cache = Cache.require_private(@o.env, @o.project.refuse_cache_dirs)
+        recover(dest) if @o.resume
         Tree.assert_clean(@dir, @paths, "before the baseline")
+        if done.size == sites.size && !sites.empty?
+          @o.stdout.puts "muta-cr: #{done.size} of #{sites.size} mutants recorded, nothing left to run"
+          return 0
+        end
 
         located = sites.map { |s| {s, @o.project.root_for(s.path, @dir)[0]} }
         roots = located.map(&.[1]).uniq!(&.name)
@@ -75,7 +100,7 @@ module Muta
           precheck(located, dest)
           roots.each { |root| baseline(root, dest) }
           Tree.assert_clean(@dir, @paths, "after the baseline")
-          loop_over(located, dest)
+          more = loop_over(located, dest, done)
         ensure
           # On every way out, a refusal included: a guard that refuses
           # mid-mutant would otherwise leave the mutation on disk, which
@@ -84,8 +109,27 @@ module Muta
           roots.each { |root| Entry.remove(root) }
           FileUtils.rm_rf(tmp)
         end
+        if more
+          @o.stdout.puts "muta-cr: stopped at its chunk with sites still to run; --resume goes on"
+          return CHUNK_DONE
+        end
         @o.stdout.puts "muta-cr: #{sites.size} mutants, results in #{File.join(dest, "results.tsv")}"
         0
+      ensure
+        lock.try &.close
+      end
+
+      # What a killed run left: its spec workers, then the one file it
+      # was mutating. The workers first, because restoring under a live
+      # reader is not safe to continue from. They are ended whether or
+      # not a mutant is on disk, because a run killed in its baseline
+      # leaves a worker too. Holding the lock means no run is live on
+      # this tree.
+      private def recover(dest : String) : Nil
+        reap
+        if path = Progress.recover(dest, @dir)
+          @o.stdout.puts "resume: restored #{path}, which the earlier run was mutating when it ended"
+        end
       end
 
       # A root's `prepare` command, run once in the clean tree. It writes
@@ -141,64 +185,99 @@ module Muta
         @o.stdout.puts "baseline #{root.name}: exit #{rc}, #{@base_ids[root.name].size} non-passing example(s)"
       end
 
-      private def loop_over(located : Array({Sites::Site, Root}), dest : String) : Nil
+      # Runs every site past the recorded ones, and answers whether it
+      # stopped at the chunk with sites still to run.
+      #
+      # The whole-suite budget goes on from what the recorded rows spent,
+      # so a resumed run gives the rows an unbroken one would. The two
+      # streaks start again: they refuse and never change a verdict, and
+      # a run resumed after a streak's refusal must be able to go on.
+      private def loop_over(located : Array({Sites::Site, Root}), dest : String,
+                            done : Array(Gate::Results::Row)) : Bool
         results = File.join(dest, "results.tsv")
-        File.open(results, "w") { |f| Gate::Results.write_header(f) }
+        File.open(results, "w") { |f| Gate::Results.write_header(f) } if done.empty?
         crashes = CrashStreak.new
         stillborn = StillbornStreak.new
-        full_left = @o.full_budget
+        @full_left = budget_left(dest, done)
         flags = Sites::Flags.new(@o.project.macro_flags_set, @o.project.macro_flags_unset)
+        ran = 0
 
         located.each_with_index(1) do |(site, root), n|
-          tc = @toolchains[root.name]
-          rel = rel_to(root, site.path)
-          affine = Affine.for(root, rel)
-          started = Time.instant
-          landed = apply(site, flags)
-          verdict = "NOT-APPLIED"
-          killers = [] of Gate::Results::Killer
-          build = "-"
-          crash = nil
-
-          if landed == "yes"
-            built = tc.build(File.join(root.spec_dir, Entry::NAME), File.join(dest, "build-#{n}.log"))
-            build = built.built? ? "0" : "1"
-            if built.stillborn?
-              verdict = "STILLBORN"
-            elsif affine.nil?
-              verdict = "NO-AFFINE"
-            elsif @usable[key(root, affine)]? != true
-              verdict = "AFFINE-UNUSABLE"
-            else
-              dir = File.join(dest, "affine-#{n}")
-              rc = tc.spec(affine, dir, @supervised)
-              verdict, killers, crash = score(root, dir, rc, nil, "mutant #{n}'s affine run (#{affine})",
-                "KILLED-BY-AFFINE", "AFFINE-SURVIVOR")
-              if verdict == "AFFINE-SURVIVOR" && (full_left.nil? || full_left > 0)
-                full_left -= 1 if full_left
-                dir = File.join(dest, "full-#{n}")
-                rc = tc.spec(nil, dir, @supervised)
-                verdict, killers, crash = score(root, dir, rc, @base_cases[root.name],
-                  "mutant #{n}'s full-suite run", "KILLED-BY-SUITE", "SURVIVED")
-              end
-            end
-          end
-
-          secs = (Time.instant - started).total_seconds.to_i
-          row = Gate::Results::Row.new(n.to_s, site.path, site.line, site.op, site.token, landed,
-            affine ? File.join(root.dir, affine) : "none", build, verdict, killers, secs.to_s)
+          next if n <= done.size
+          return true if ran == @o.chunk
+          ran += 1
+          Disk.require_free([@dir, dest, @cache], @o.min_free_mb, @o.free_kb, "before mutant #{n}")
+          Progress.mark(dest, n, site.path)
+          row, crash = mutant(site, root, n, dest, flags)
           File.open(results, "a") { |f| Gate::Results.write_row(f, row) }
 
           reap
           Tree.restore(@dir)
           Tree.assert_clean(@dir, @paths, "after restoring mutant #{n}")
+          Progress.clear(dest)
           # After the row is written and the tree restored, so a refusal
           # here leaves both behind whole.
+          verdict = row.verdict
+          tc = @toolchains[root.name]
           crashes.record(verdict, crash)
           stillborn.record(verdict) do
             tc.build(File.join(root.spec_dir, Entry::NAME), File.join(dest, "control-#{n}.log")).built?
           end
         end
+        false
+      end
+
+      # The whole-suite runs still allowed; nil is no limit.
+      private def budget_left(dest : String, done : Array(Gate::Results::Row)) : Int32?
+        budget = @o.full_budget || return nil
+        spent = done.count { |row| Dir.exists?(File.join(dest, "full-#{row.n}")) }
+        {budget - spent, 0}.max
+      end
+
+      # One mutant, applied, built and run: its row, and the crash file
+      # of a CRASHED one. The mutation is left on disk for the caller to
+      # restore.
+      private def mutant(site : Sites::Site, root : Root, n : Int32, dest : String,
+                         flags : Sites::Flags) : {Gate::Results::Row, String?}
+        tc = @toolchains[root.name]
+        rel = rel_to(root, site.path)
+        affine = Affine.for(root, rel)
+        started = Time.instant
+        landed = apply(site, flags)
+        verdict = "NOT-APPLIED"
+        killers = [] of Gate::Results::Killer
+        build = "-"
+        crash = nil
+        full_left = @full_left
+
+        if landed == "yes"
+          built = tc.build(File.join(root.spec_dir, Entry::NAME), File.join(dest, "build-#{n}.log"))
+          build = built.built? ? "0" : "1"
+          if built.stillborn?
+            verdict = "STILLBORN"
+          elsif affine.nil?
+            verdict = "NO-AFFINE"
+          elsif @usable[key(root, affine)]? != true
+            verdict = "AFFINE-UNUSABLE"
+          else
+            dir = File.join(dest, "affine-#{n}")
+            rc = tc.spec(affine, dir, @supervised)
+            verdict, killers, crash = score(root, dir, rc, nil, "mutant #{n}'s affine run (#{affine})",
+              "KILLED-BY-AFFINE", "AFFINE-SURVIVOR")
+            if verdict == "AFFINE-SURVIVOR" && (full_left.nil? || full_left > 0)
+              @full_left = full_left - 1 if full_left
+              dir = File.join(dest, "full-#{n}")
+              rc = tc.spec(nil, dir, @supervised)
+              verdict, killers, crash = score(root, dir, rc, @base_cases[root.name],
+                "mutant #{n}'s full-suite run", "KILLED-BY-SUITE", "SURVIVED")
+            end
+          end
+        end
+
+        secs = (Time.instant - started).total_seconds.to_i
+        row = Gate::Results::Row.new(n.to_s, site.path, site.line, site.op, site.token, landed,
+          affine ? File.join(root.dir, affine) : "none", build, verdict, killers, secs.to_s)
+        {row, crash}
       end
 
       # The outcome before any failure is compared: a killed run and a

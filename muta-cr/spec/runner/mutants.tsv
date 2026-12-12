@@ -67,3 +67,4 @@ build-error-line-unread	build: the compiler's own Error: line is STILLBORN	src/m
 junit-given-a-directory	junit: the spec run is given a file to write, and the file holds the testcases	src/muta/runner/toolchain.cr	cmd << "--junit_output" << File.join(dir, "output.xml")	cmd << "--junit_output" << dir
 junit-link-flags-dropped	junit: the root's link flags reach the spec run as one argument	src/muta/runner/toolchain.cr	unless @root.link_flags.empty?	if false
 reap-finds-nothing	reap: a process running out of the run's cache is ended	src/muta/runner/reap.cr	pids << pid if dirs.any? { |d| exe.starts_with?(d.chomp("/") + "/") }
+reap-ends-itself	reap: the reaper's own process is never one of the pids it ends	src/muta/runner/reap.cr	next if pid == Process.pid

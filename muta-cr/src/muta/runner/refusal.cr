@@ -6,10 +6,12 @@ module Muta
     # about this tree, 8 an empty spec entry, 9 a build that failed
     # without the compiler saying why, 10 a streak of unexplained crashes,
     # 11 a tree that does not build unmutated, 12 a repeated site, 13 a
-    # toolchain that cannot be entered, 15 a prepare command that failed.
+    # toolchain that cannot be entered, 14 a tree another run holds, 15 a
+    # prepare command that failed, 16 results that are not this run's to
+    # go on from, 17 a disk with too little room.
     # The numbers are the ones burl's bash runner used for the same
     # refusals, so a supervisor written against it reads these unchanged;
-    # 6 and 14 are that runner's and unused here.
+    # 6 is that runner's and unused here, and 16 and 17 are this runner's own.
     class Refusal < Exception
       getter status : Int32
 

@@ -19,6 +19,9 @@ module Muta
         pids = [] of Int64
         Dir.each_child("/proc") do |name|
           pid = name.to_i64? || next
+          # A muta-cr built inside the tree it mutates runs from under
+          # one of `dirs`, and would end itself.
+          next if pid == Process.pid
           exe = File.readlink("/proc/#{pid}/exe") rescue next
           pids << pid if dirs.any? { |d| exe.starts_with?(d.chomp("/") + "/") }
         end
