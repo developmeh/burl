@@ -1,0 +1,50 @@
+# Controls for security/UncheckedPathJoin.ql. Every join in `flagged` must
+# be a row of UncheckedPathJoin.expected, and none in `tested` or
+# `passed_over` may be. `missed` holds what the query is known not to see.
+
+def flagged(root : String, name : String, user)
+  # A local value after the base directory.
+  File.join(root, name)
+  Path.new(root, name)
+  Path[root, name]
+  # The result of a call.
+  File.join(root, "notes", user.handle)
+  # Pasted into a part.
+  File.join(root, "#{name}.txt")
+  # A path written as one string, handed to File.
+  File.read("#{root}/#{name}")
+end
+
+def tested(root : String, name : String)
+  raise ArgumentError.new("not a file name") if name.includes?("/")
+  File.join(root, name)
+end
+
+def passed_over(root : String, name : String)
+  # Nothing but the base and text written in the source.
+  File.join(root, "notes.txt")
+  # The file name alone.
+  File.join(root, File.basename(name))
+  # A constant and an instance variable.
+  File.join(root, NOTES_DIR)
+  File.join(root, @sub)
+  # The value is the first part: the base directory.
+  File.join(name, "notes.txt")
+  # A pasted string with no `/` in it: the value names part of a file.
+  File.read("#{root}.bak")
+  File.read("notes-#{name}.bak")
+  # The text to write, which is not a path.
+  File.write(root, "#{root}/#{name}")
+end
+
+def missed(root : String, name : String, other : String)
+  # The test is of another kind, and still counts.
+  return if name.includes?("draft")
+  File.join(root, name)
+end
+
+def missed_again(root : String, name : String)
+  # Joined by Array#join, and with `/` on a Path.
+  [root, name].join("/")
+  Path[root] / name
+end

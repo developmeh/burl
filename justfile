@@ -1471,6 +1471,12 @@ codeql-demo:
 codeql-ast-query:
     @bash "{{ justfile_directory() }}/codeql-cr/demo/ast-query.sh"
 
+# Needs the CLI, so a recipe and never a check. The rows it finds in burl
+# are places to read, and plan 2459 says who rules on them.
+[doc("codeql-cr's security queries with the CodeQL CLI: each query on its fixture against the .expected file beside it (codeql test run), then over backend/src and ui/src; SECURITY_WORK=<dir> keeps the rows")]
+codeql-security:
+    @bash "{{ justfile_directory() }}/codeql-cr/demo/security.sh"
+
 # crystal.dbscheme and Ast.qll are generated from the Crystal::ASTNode
 # subclasses of the Crystal that builds the extractor, so a new Crystal can
 # change them.

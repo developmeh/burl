@@ -47,6 +47,44 @@ the extractor's TRAP. Then it runs `ql/src/DefNodes.ql`, which lists every
 file. It has no file of expected output, because the counts change with
 the backend. It exits 1 if anything differs.
 
+## Run the security queries
+
+    just codeql-security
+
+It runs the three queries of `ql/src/security/` twice. First on their own
+fixtures, with `codeql test run`: each directory under `ql/test/security/`
+has a `test.cr` and an `.expected` file of the rows the query must give
+for it, and the comments in `test.cr` say which lines must be a row, which
+must not, and which the query is known to miss. Then it runs them over
+burl's `backend/src` and `ui/src` and prints how many rows each has. With
+`SECURITY_WORK=<dir>` the rows are kept, in `<dir>/findings/`. It exits 1
+if a fixture's rows differ from its `.expected` file.
+
+| Query | A row is |
+| --- | --- |
+| `ShellInterpolation` | A value pasted into the command or an argument of backticks, `system`, or `Process.run`, `.new` or `.exec`, unless it goes through `Process.quote`. A column says whether the call hands the command to a shell. |
+| `SqlInterpolation` | A value pasted into a string given to a database method (`exec`, `query_all`, `scalar` and seven more), or into any argument that starts with an SQL keyword in capitals. |
+| `UncheckedPathJoin` | A part after the first of `File.join`, `Path.new` or `Path[...]`, or a value pasted into a path with `/` in it given to `File`, `Dir` or `FileUtils`, unless the method tests that variable. |
+
+A row is a place to read, and no more. These queries read the syntax
+tree, so they see a named argument and the parts of an interpolated
+string, and a value written in the source (a string, a number, an
+all-capitals constant) is never a row. They follow no value from one
+statement to the next, so a variable that only ever holds fixed text is a
+row. On 2026-12-12 `SqlInterpolation` had 128 rows at 113 places in the
+two trees, `UncheckedPathJoin` had 83 rows at 63 places, and
+`ShellInterpolation` had none, because every one of the 12 program starts
+it saw passes its arguments as a list. The lane read every place and
+proposed that none of the SQL places is a fault and that 2 of the path
+places are worth changing; plan 2459's notes have the reading of each
+place, and the ruling is not the lane's.
+
+After a change to a query or its `test.cr`, run the recipe with
+`SECURITY_WORK=<dir>`. Where the rows differ it prints the difference and
+leaves `<Query>.actual` in `<dir>/ql/test/security/<Query>/`. Copy that
+file over the `.expected` file only when each row is one the comments in
+`test.cr` call for.
+
 ## What is here
 
 | Path | What it is |
@@ -57,15 +95,17 @@ the backend. It exits 1 if anything differs.
 | `src/codeql_cr/dbscheme.cr` | Prints `crystal.dbscheme` from those classes. |
 | `src/codeql_cr/qll.cr` | Prints `Ast.qll` from those classes. |
 | `src/main.cr` | The `codeql-cr-extractor` command: `extract`, `dbscheme` and `qll`. |
-| `pack/` | `codeql-extractor.yml` and the `tools/` scripts the CLI runs. |
-| `ql/lib/` | `crystal.dbscheme`, the database's tables. `Crystal.qll`, the classes for calls by name. `Ast.qll`, a class for each node class of the syntax tree. |
-| `ql/src/` | The queries: `TopLevelDefs`, `ParseErrors`, `ShellOutInterpolation`, `SqlInterpolation`, `UncheckedPath`, and over the AST, `DefNodes` and `AstNodeCounts`. |
+| `pack/` | `codeql-extractor.yml` and the `tools/` scripts the CLI runs. `tools/qltest.sh` is the one `codeql test run` calls to extract a fixture. |
+| `ql/lib/` | `crystal.dbscheme`, the database's tables. `Crystal.qll`, the classes for calls by name. `Ast.qll`, a class for each node class of the syntax tree. `SecuritySyntax.qll`, what the three security queries share. |
+| `ql/src/` | The demo's queries, which read the calls by name: `TopLevelDefs`, `ParseErrors`, `ShellOutInterpolation`, `SqlInterpolation`, `UncheckedPath`. Over the AST: `DefNodes` and `AstNodeCounts`. |
+| `ql/src/security/` | The security queries, over the AST: `ShellInterpolation`, `SqlInterpolation`, `UncheckedPathJoin`. |
+| `ql/test/` | A fixture and its expected rows for each security query. |
 | `spec/` | The specs, and `spec/golden/`, the TRAP for every fixture and demo file. |
 | `tools/dbscheme_check.cr` | Compares the tables the extractor writes with the dbscheme. |
 | `tools/ast_control.cr`, `tools/control_walker.cr` | The control for the AST tables: a second walk of each file, compared with the extractor's TRAP. |
 | `tools/trap_reader.cr` | Reads TRAP back, for the two tools and the specs. |
 | `fixtures/` | Small inputs. `fixtures/ast/every_node.cr` has a node of every class and fills every table; `fixtures/broken/` does not parse, on purpose. |
-| `demo/` | The demo, and `ast-query.sh`, which reads the AST tables back with the CLI. |
+| `demo/` | The demo; `ast-query.sh`, which reads the AST tables back with the CLI; and `security.sh`, which runs the security queries. |
 | `flake-module.nix` | The package, the pack, the dev shell and the checks. |
 
 ## What the database holds
@@ -73,7 +113,7 @@ the backend. It exits 1 if anything differs.
 Two sets of tables, both written for every file that parses, and one
 diagnostic for each file that does not.
 
-**Calls by name**, which the five queries and `Crystal.qll` read: files
+**Calls by name**, which the demo's five queries and `Crystal.qll` read: files
 and folders, top-level `def`s, every call (name, receiver text, positional
 argument count, enclosing def), each positional argument (string literal,
 interpolation, or other, with its source text), and every string
@@ -167,12 +207,20 @@ day `just codeql-ast-query`, with CodeQL CLI 2.25.6, counted the same
 - **Calls are matched by name.** Nothing resolves which `def` a call
   reaches, or what type a value has. The demo shows a false positive and
   two false negatives that follow from this.
-- **The queries do not see named arguments.** The tables they read do not
-  record them, so `Process.run(cmd, shell: true)` and `Process.run(cmd)`
-  look the same. The AST tables do (`crystal_call_named_args`).
-- **The security queries do not read the AST tables yet.** The three
-  queries of the demo still read the calls by name. Two queries read the
-  AST tables, `DefNodes` and `AstNodeCounts`, and neither looks for a bug.
+- **The demo's queries do not see named arguments.** The tables they read
+  do not record them, so `Process.run(cmd, shell: true)` and
+  `Process.run(cmd)` look the same. The queries of `ql/src/security/` read
+  the AST tables, which do (`crystal_call_named_args`).
+- **The security queries follow no value.** Each looks at one call and
+  what is written inside it. Whether a variable pasted there came from a
+  request, a file or a constant two lines up is not known to them, and a
+  check counts only when it is in the same method and names the same
+  variable. Each query's `test.cr` has the cases this gets wrong, under
+  `false_positive` and `missed`.
+- **A program start inside `{% if %}` is not counted.** This is the macro
+  limit above, met in practice: `backend/src` starts a program in 10
+  places and the database holds 9, because the tenth is inside
+  `{% if flag?(:darwin) %}` (2026-12-12).
 - **A `Def` is not always a method.** The compiler also makes a `Def`,
   named `->`, for each proc literal: 80 of the 4,151 in `backend/src`
   (2026-12-12).

@@ -1,0 +1,6 @@
+| test.cr | 7 | flagged | File.join | name |
+| test.cr | 8 | flagged | Path.new | name |
+| test.cr | 9 | flagged | Path[] | name |
+| test.cr | 11 | flagged | File.join | user.handle |
+| test.cr | 13 | flagged | File.join | name |
+| test.cr | 15 | flagged | File.read with a pasted path | name |

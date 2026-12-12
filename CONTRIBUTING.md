@@ -762,9 +762,10 @@ citing where the decision is recorded. The decisions recorded here:
   goldens are what burl's Crystal parses, so its specs run only in
   `checks.codeql-cr-spec`; `just spec codeql-cr` builds that check. Its
   fixtures and `demo/broken` are kept out of the formatter, because the
-  extractor is tested on code that does not parse. Its demo and its
-  read-back of the AST tables need the CodeQL CLI, which is unfree, so
-  they are `just codeql-demo` and `just codeql-ast-query` and no check;
+  extractor is tested on code that does not parse. Its demo, its
+  read-back of the AST tables and its security queries need the CodeQL
+  CLI, which is unfree, so they are `just codeql-demo`,
+  `just codeql-ast-query` and `just codeql-security` and no check;
   `just codeql-cr-no-codeql` fails if a check or package ever needs it.
 
 The lists the check reads, in the names its grid uses, and why each is

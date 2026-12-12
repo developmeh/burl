@@ -1,0 +1,7 @@
+name: burl/crystal-tests
+version: 0.0.1
+extractor: crystal
+dependencies:
+  burl/crystal-all: "*"
+  burl/crystal-queries: "*"
+tests: .

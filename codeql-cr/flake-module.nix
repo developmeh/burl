@@ -6,8 +6,9 @@
 #   packages.codeql-cr-pack        the extractor pack the CodeQL CLI loads
 #                                  with --search-path (Linux only)
 #   devShells.codeql-cr            burl's Crystal and the CodeQL CLI, for
-#                                  `just codeql-demo` and
-#                                  `just codeql-ast-query` (Linux only)
+#                                  `just codeql-demo`,
+#                                  `just codeql-ast-query` and
+#                                  `just codeql-security` (Linux only)
 #   checks.codeql-cr-spec          the shard's suite, TRAP goldens included;
 #                                  no example may pend
 #   checks.codeql-cr-dbscheme      crystal.dbscheme and Ast.qll are what
@@ -97,6 +98,7 @@
         cp ${./ql/lib/crystal.dbscheme.stats} $out/crystal.dbscheme.stats
         install -m755 ${./pack/tools/autobuild.sh} $out/tools/autobuild.sh
         install -m755 ${./pack/tools/index-files.sh} $out/tools/index-files.sh
+        install -m755 ${./pack/tools/qltest.sh} $out/tools/qltest.sh
         ln -s ${extractor}/bin/codeql-cr-extractor $out/tools/linux64/codeql-cr-extractor
       '';
 

@@ -1,0 +1,7 @@
+| test.cr | 7 | flagged | exec | db method, SQL text | title |
+| test.cr | 8 | flagged | query_all | db method, SQL text | ids.join(...) |
+| test.cr | 10 | flagged | query_one? | db method | table |
+| test.cr | 12 | flagged | rows | SQL text | table |
+| test.cr | 14 | flagged | run | SQL text | table |
+| test.cr | 16 | flagged | scalar | db method, SQL text | table |
+| test.cr | 35 | false_positive | raise | SQL text | title |
