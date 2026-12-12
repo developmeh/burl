@@ -69,6 +69,14 @@ module ClassSpec
     "c2-pop-1279"                    => "not a line of the sequence grammar",
     "c2-pop-1282"                    => "Illegal sequence arrow",
     "c2-pop-0905"                    => "a signed start is not an autonumber line",
+    # CLASS-LONECIRCLE: the lone elements the class path refuses, each by its name. An
+    # object is another slice's; a map, a json and a lone `() "x" as y` make no class
+    # page here, so the sequence grammar names their first word.
+    "lone-object"             => "object in a class diagram",
+    "lone-map"                => "map (not a line of the sequence grammar)",
+    "lone-json"               => "json (not a line of the sequence grammar)",
+    "lone-circle-quoted"      => "a circle with more than a name",
+    "lone-circle-sign-quoted" => "() (not a line of the sequence grammar)",
   }
 
   def self.source(name : String) : String
@@ -210,6 +218,49 @@ describe "a page of one class or none (plan 2216 C1, formal-spec 14 T3)" do
   it "runs dot for two classes" do
     g = ClassSpec.graph("@startuml\nclass A\nclass B\n@enduml\n")
     expect_raises(Exception) { PlantUML::ClassDiagram::Draw.page(g, dot: "/nonexistent/dot") }
+  end
+end
+
+# A lone circle's name is drawn below its block, outside the image the page is sized
+# from, and the page grows to hold it (plan 2216 CLASS-LONECIRCLE, formal-spec 14 S4).
+describe "a lone element's page (plan 2216 CLASS-LONECIRCLE, formal-spec 14 S4)" do
+  size = ->(text : String) do
+    d = PlantUML::ClassDiagram::Draw.page(ClassSpec.graph("@startuml\n#{text}\n@enduml\n"), dot: "/nonexistent/dot")
+    {d.width, d.height}
+  end
+
+  it "grows a lone circle's page down to its name's baseline, in both spellings" do
+    size.call("circle A").should eq({38, 48})
+    size.call("() A").should eq({38, 48})
+  end
+
+  it "grows it right to the end of a name wider than the page" do
+    size.call("circle LongerNameHere").should eq({76, 48})
+  end
+
+  it "measures the name where the page's chrome moved it" do
+    size.call("title T\ncircle LongerNameHere").should eq({76, 89})
+    size.call("circle LongerNameHere\nlegend left\nL\nend legend").should eq({81, 92})
+  end
+
+  it "leaves a lone diamond and a lone class the box and its margins" do
+    size.call("diamond A").should eq({44, 44})
+    size.call("class A").should eq({60, 68})
+  end
+
+  it "asks nothing for a lollipop, whose name is set another way and which is never alone" do
+    g = ClassSpec.graph("@startuml\nclass foo\nbar ()- foo\n@enduml\n")
+    m = PlantUML::Description::SvekMeasure.new
+    lol, circle = g.entities.last, ClassSpec.graph("@startuml\ncircle bar\n@enduml\n").entities.first
+    name = PlantUML::ClassDiagram::Smalls.name(lol, 1)
+    PlantUML::ClassDiagram::Smalls.reach(lol, name, 7.0, 7.0, m).should be_nil
+    PlantUML::ClassDiagram::Smalls.reach(circle, name, 7.0, 7.0, m).should eq({28, 48})
+  end
+
+  it "has 28 lone fixtures, each drawn as the jar draws it or refused by name" do
+    lone = ClassSpec.names.select(&.starts_with?("lone-"))
+    lone.size.should eq(28)
+    lone.count { |n| ClassSpec::REFUSED.has_key?(n) }.should eq(5)
   end
 end
 

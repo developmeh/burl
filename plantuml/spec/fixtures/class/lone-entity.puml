@@ -1,0 +1,4 @@
+@startuml
+entity A {
+}
+@enduml

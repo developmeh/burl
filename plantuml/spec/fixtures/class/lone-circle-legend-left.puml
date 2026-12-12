@@ -1,0 +1,6 @@
+@startuml
+circle LongerNameHere
+legend left
+L
+end legend
+@enduml

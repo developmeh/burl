@@ -51,6 +51,16 @@ module PlantUML::ClassDiagram
       Render::Creole.runs(name, x + (s - w) / 2, top + Render::Creole.ascent(m, name), Render::Creole.descent(m, name), m)
     end
 
+    # The page a circle's name asks for when the circle is drawn alone at `x`, `y`
+    # (formal-spec 14 S4): `SvgGraphics.ensureVisible` at the end of each run's
+    # baseline, `(int)(x + textLength + 1)` by `(int)(y + 1)`. Nil for the others: a
+    # diamond has no name, and a lollipop or a point is never alone.
+    def self.reach(e : Entity, name : Array(Render::Creole::Piece), x : Float64, y : Float64, m : Render::TextMeasure) : {Int32, Int32}?
+      return nil unless e.kind == "circle"
+      runs = Render::InterfaceCircle.runs(name, x, y, m)
+      {runs.max_of { |t| (t.x + t.width + 1).to_i }, runs.max_of { |t| (t.y + 1).to_i }} unless runs.empty?
+    end
+
     # Where it reaches (`LimitFinder`): its shape, and its name's text.
     def self.extent(e : Entity, name : Array(Render::Creole::Piece), x : Float64, y : Float64, m : Render::TextMeasure) : Array({Float64, Float64, Float64, Float64})
       return Render::InterfaceCircle.extent(name, x, y, m) if e.kind == "circle"

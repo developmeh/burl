@@ -1,0 +1,3 @@
+@startuml
+static class A
+@enduml

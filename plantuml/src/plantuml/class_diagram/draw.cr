@@ -176,7 +176,9 @@ module PlantUML::ClassDiagram
       boxes.first?.try(&.draw(items, ALONE + wr.sx, ALONE + wr.sy))
       wr.legend.try { |ld| legend(items, ld, paints, g) unless ld.top? }
       wr.title.reject(&.before?).each { |cd| Render::Draw.chrome(items, cd, paints) }
-      Render::DL::Document.new(wr.width, wr.height, items, kind: "CLASS")
+      # A circle's name, drawn below its block, grows the page to hold it (14 S4).
+      rw, rh = boxes.first?.try(&.reach(ALONE + wr.sx, ALONE + wr.sy)) || {0, 0}
+      Render::DL::Document.new({wr.width, rw}.max, {wr.height, rh}.max, items, kind: "CLASS")
     end
 
     # Each decoration's length, the amount it pulls its end of the path back (formal-spec
