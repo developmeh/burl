@@ -27,10 +27,14 @@ module Burl
       # - **An external reload.** `#update`'s `observed_version` poll is how
       #   a write by `burl-mcp`, by a second burl, or by a drain the
       #   Serve panel received, reaches the
-      #   window; `@external_change_frame` is when it last landed and
-      #   `EXTERNAL_CHANGE_FRAMES` is how long the footer advertises it.
-      #   The whole reason this app may not block on X11 events lives
-      #   here, so it would be perverse to then let the floor delay it.
+      #   window; `@external_change_frame` is when it last landed. The
+      #   hint holds for the reload's own frame and the next (plus
+      #   `Composite::GRACE_SECONDS`), not for all of
+      #   `EXTERNAL_CHANGE_FRAMES`: that is how long the footer notice is
+      #   up, nothing animates during it, and its expiry is a
+      #   `#redraw_at_frame` deadline (`#external_change_text`). Hinting
+      #   all 150 frames also counted as input, so one agent write drew
+      #   about 83 frames at 60 fps (plan 1509 IDLEUPDATE).
       #
       # - **A pending save.** An autosaver counting down redraws the
       #   footer's zone every frame it is dirty. Cheap to over-report
@@ -65,7 +69,7 @@ module Burl
       #   answer or a finished job. See `#async_repaint_hint?`.
       def repaint_hint? : Bool
         return true if saving?
-        return true if @frame - @external_change_frame < EXTERNAL_CHANGE_FRAMES
+        return true if @frame - @external_change_frame < EXTERNAL_CHANGE_HINT_FRAMES
         return true if @body_autosaver.dirty?
         return true if @tail_autosaver.dirty?
         return true if held_repaint_hint?

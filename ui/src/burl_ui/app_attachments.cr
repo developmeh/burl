@@ -263,11 +263,18 @@ module Burl
       # that learns the list has changed.
       def refresh_attachments : Nil
         id = @body_note_id
-        @attachments = if id
-                         @attachment_store.list(id)
-                       else
-                         [] of Attachment
-                       end
+        # Re-listed only when the note or the file could have changed, on
+        # `#refresh_queued_conflicts`' key; the list is SQL alone (plan
+        # 1509 IDLEUPDATE). An in-memory notebook re-lists every pass.
+        key = {@db, id, @db_data_version, @db.commits}
+        unless db_on_disk? && key == @attachments_key
+          @attachments_key = key
+          @attachments = if id
+                           @attachment_store.list(id)
+                         else
+                           [] of Attachment
+                         end
+        end
         # An arm is about one row of one note's list. Any change to
         # either fact retires it, rather than leaving a red `remove ...?`
         # pointing at a file the user never armed -- which, on a
@@ -281,6 +288,9 @@ module Burl
         # list they are about.
         refresh_svg_reoffers!
       end
+
+      # `#refresh_attachments`' key when it last listed.
+      @attachments_key : {Database, Int64?, Int64, Int64}? = nil
 
       # --- geometry -----------------------------------------------------
       #

@@ -459,7 +459,24 @@ module Burl
 
       # Ruling C: a fence's note links are not LINKS OUT's. A note that
       # is also linked from outside every fence stays.
+      #
+      # Asked once a pass by `#refresh_links_out`, so it is memoised on what
+      # it reads (plan 1509 IDLEUPDATE): the buffer's lines by identity
+      # (`BodyMemo`); the `linked` array by identity, held so it cannot be
+      # freed and its address reused (`Fingerprint`; `ContextMemo` hands
+      # back the same one while nothing changed); the note and its format;
+      # and the file, through `@db_data_version` for another writer and
+      # `Database#commits` for this window's own, since `resolve_ref` reads
+      # titles. Unmemoised, it built and re-parsed the whole body every
+      # pass: about a third of an idle pass with a 730-line note open.
       def without_fence_only_links(linked : Array(Note)) : Array(Note)
+        key = {RaylibWidgets::Fingerprint.of(linked), @body_note_id, @body_format, @db_data_version, @db.commits}
+        @fence_links_memo.get(@body_editor, key) { |_lines| fence_links_filtered(linked) }
+      end
+
+      @fence_links_memo = RaylibWidgets::BodyMemo(Array(Note), {RaylibWidgets::Fingerprint(Note), Int64?, String?, Int64, Int64}).new
+
+      private def fence_links_filtered(linked : Array(Note)) : Array(Note)
         text = @body_editor.text
         fenced = fenced_rows(text)
         return linked if fenced.empty?

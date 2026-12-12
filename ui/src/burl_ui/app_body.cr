@@ -1309,16 +1309,13 @@ module Burl
       # `#refresh_dangling_links!`). Case-insensitively, because
       # resolution is.
       #
-      # It does cost a second layout pass on the frames the pointer is
-      # inside the body pane -- the same pass `#draw_body_pane` already
-      # runs sixty times a second on the same note-sized body -- and
-      # that is deliberate rather than unnoticed: measured on this
-      # machine's software-GL Xvfb, parking the pointer on a link cost
-      # 38% of one core against 37% with it over the tree. A cache
-      # would have to be invalidated by every edit, undo, format
-      # switch, resize and font-size change, which is the "the one call
-      # site nobody remembered" trade this file's neighbours already
-      # refuse in the same words.
+      # It costs a second layout pass, and runs it only when the point,
+      # the block or the frame on screen changed (plan 1509 IDLEUPDATE).
+      # That needs no invalidation list: it keys on the last drawn frame,
+      # and every edit, undo, format switch, resize and font-size change
+      # draws one. A cache keyed on those changes themselves would be the
+      # "one call site nobody remembered" trade this file's neighbours
+      # refuse.
       private def update_body_link_cursor : Nil
         # Asked before the hit test, not after, so the frames that
         # cannot want a hand do not pay for the layout pass either: the
@@ -1350,6 +1347,17 @@ module Burl
         # is placed only while the pointer is on its row, and the next
         # placement reads where the pointer was here.
         @row_hover_point = blocked ? nil : {px, py}
+        # Everything below answers "what is under this point on the frame
+        # last drawn", and sets only what that answer decides. So a pass
+        # with the same point, the same block and no new frame drawn since
+        # asks nothing (plan 1509 IDLEUPDATE): an idle window held still
+        # re-ran this layout pass every pass, about a sixth of an idle
+        # pass with a 730-line note open. `#drawn_frame` moves on every
+        # draw, which every edit, undo, resize, font change and reload
+        # makes, so no change has to remember to clear this.
+        hover_key = {px, py, blocked, drawn_frame}
+        return if hover_key == @body_hover_key
+        @body_hover_key = hover_key
         ref, action = blocked ? {nil, nil} : body_interaction_at(px, py)
         note_citation_hover(blocked ? nil : citation_marker_at(px, py))
         note_embed_follow_hover(action)
@@ -1379,6 +1387,9 @@ module Burl
         @body_link_cursor = wanted
         Raylib.set_mouse_cursor(table_cursor_for(grab, wanted).value)
       end
+
+      # `#update_body_link_cursor`'s last {point, blocked, drawn frame}.
+      @body_hover_key : {Int32, Int32, Bool, Int32}? = nil
 
       # Does this link point at nothing, as of the last time the
       # dangling list was recomputed?
