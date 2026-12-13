@@ -1,0 +1,15 @@
+# Plan 2583 PF9, f3-desk-asker-check-typed-word (REVIEW 2558 item 4, B):
+# pair-client-check with nixos's third word ("warrior") typed into the
+# word field. The field draws the word and its caret after it, Continue
+# is live, and nothing is sent until it is pressed: Pair still reads
+# Cancel and no request or stop is drawn.
+mode Serve
+send_buttons Start|Pull|Send|Cancel
+region_count panel.serve.pair-word 1
+region_count panel.serve.pair-word.text 1
+region_count panel.serve.pair-word.caret 1
+region_count panel.serve.pair-continue 1
+region_count panel.serve.caret 0
+region_count panel.serve.pair-stopped 0
+region_count panel.serve.disc.row 0
+region_count panel.serve.pair-request 0

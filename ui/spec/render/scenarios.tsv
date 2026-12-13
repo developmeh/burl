@@ -8940,6 +8940,9 @@ pair-client-waiting	file-menu,serve,disc:lan,disc-hover:none,pair-pin-waiting	4	
 # pair-client-stopped: the word was not nixos's; pair-client-used: another
 # machine asked with the code first (f3-desk-asker-words-differ).
 pair-client-check	file-menu,serve,disc:lan,disc-hover:none,pair-pin-check	4	1280x800
+# pair-client-check-typed: the same check with nixos's third word typed, so
+# the field draws its text and Continue is live; nothing is sent yet.
+pair-client-check-typed	file-menu,serve,disc:lan,disc-hover:none,pair-pin-check,type:warrior	4	1280x800
 pair-client-stopped	file-menu,serve,disc:lan,disc-hover:none,pair-pin-stopped	4	1280x800
 pair-client-used	file-menu,serve,disc:lan,disc-hover:none,pair-pin-used	4	1280x800
 pair-host-request	file-menu,serve,disc:lan,disc-hover:none,pair-pin-request	4	1280x800
