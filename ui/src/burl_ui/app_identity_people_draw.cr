@@ -4,6 +4,7 @@ require "burl-backend/burl/identity_words"
 require "./app"
 require "./footer"
 require "./person_pairing"
+require "./trust_words"
 require "./trusted_shaders"
 
 module Burl
@@ -183,8 +184,8 @@ module Burl
         row += 8
         home = link_home
         name = trust_add_name.presence || "this person"
-        row = trust_lines("Records, signed with #{home.try(&.name) || "this machine"}'s key, that you trust #{name} in " \
-                          "#{File.basename(@db.path)}. It travels with every copy.", left, row, text_w, color: Palette.muted)
+        row = trust_lines(TrustWords.record_line(@trust_level, home.try(&.name) || "this machine", name,
+          File.basename(@db.path), allow: false), left, row, text_w, color: Palette.muted)
         Raygui.lock unless trust_add_ready?
         @actions["identity-trust-add-confirm"].call if trust_button("Add", left, row + 8)
         Raygui.unlock unless trust_add_ready?

@@ -2,6 +2,7 @@ require "raylib-cr/raygui"
 require "burl-backend/burl/identity_words"
 require "./app"
 require "./footer"
+require "./trust_words"
 
 module Burl
   module UI
@@ -138,7 +139,7 @@ module Burl
           home.try(&.fingerprint))
         draw_text("Allow only if #{name} shows the same two rows.", x, row + 8, TRUST_SMALL_SIZE, Palette.text)
         row = draw_person_levels(x, row + 30, w, @person_card_level)
-        row = trust_lines("Allow records, signed with #{me}'s key, that you trust #{name} in #{File.basename(@db.path)}.",
+        row = trust_lines(TrustWords.record_line(@person_card_level, me, name, File.basename(@db.path), allow: true),
           x, row + 2, w, TRUST_SMALL_SIZE - 1, Palette.muted)
         allowed = request.status.accepted?
         Raygui.lock if allowed
@@ -151,7 +152,7 @@ module Burl
         if error = @person_card_error
           row = trust_lines(error, x, row, w, TRUST_SMALL_SIZE, TRACING_ERROR)
         elsif allowed
-          line = request.asker_allowed? ? "You trust #{name}, and #{name} trusts you." : "Allowed. Waiting for #{name} to allow too."
+          line = request.asker_allowed? ? TrustWords.both_allowed(name) : "Allowed. Waiting for #{name} to allow too."
           draw_text(line, x, row, TRUST_SMALL_SIZE, LINK_GREEN)
           record_region("panel.identity.pair_status", x, row, w, IDENTITY_LINE_H)
         end
@@ -305,7 +306,7 @@ module Burl
           home.try(&.fingerprint))
         draw_text("Allow only if #{name} shows the same two rows.", left, row + 10, TRUST_SMALL_SIZE, Palette.text)
         row = draw_person_levels(left, row + 34, text_w, @person_level)
-        row = trust_lines("Allow records, signed with #{me}'s key, that you trust #{name} in #{File.basename(@db.path)}.",
+        row = trust_lines(TrustWords.record_line(@person_level, me, name, File.basename(@db.path), allow: true),
           left, row + 4, text_w, TRUST_SMALL_SIZE - 1, Palette.muted)
         allowed = person_allowed?
         Raygui.lock if allowed
@@ -325,7 +326,7 @@ module Burl
           when "refused" then {"#{name} rejected it.", TRACING_ERROR}
           when "expired" then {"The request expired. Your record stands.", Palette.muted}
           when "accepted"
-            allowed ? {"#{name} allowed. You trust each other.", LINK_GREEN} : {"", Palette.muted}
+            allowed ? {TrustWords.both_allowed(name), LINK_GREEN} : {"", Palette.muted}
           else
             allowed ? {"Waiting for #{name} to allow this on its screen.", Palette.muted} : {"", Palette.muted}
           end
