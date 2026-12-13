@@ -1,0 +1,6 @@
+| test.cr | 7 | flagged | name |
+| test.cr | 8 | flagged | note.id |
+| test.cr | 8 | flagged | note.title |
+| test.cr | 10 | flagged | Regex.escape(...) |
+| test.cr | 13 | flagged | name |
+| test.cr | 33 | false_positive | safe |
