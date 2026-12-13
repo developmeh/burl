@@ -1,0 +1,8 @@
+# Plan 2542, WORDS: the answer had no sentence. Pair says "Pairing
+# stopped. <host:port> gave no reason." in red, with no status number.
+mode Serve
+send_buttons Start|Pull|Send|Pair
+region_count panel.serve.pair-stopped 0
+region_count panel.serve.pair-word 0
+region_count panel.serve.pair-continue 0
+region_count panel.serve.pair-request 0

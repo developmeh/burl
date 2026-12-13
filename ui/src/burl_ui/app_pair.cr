@@ -3,6 +3,7 @@ require "./app"
 require "./footer"
 require "./synced_label"
 require "./app_pair_check"
+require "./refusal_words"
 
 module Burl
   module UI
@@ -78,7 +79,8 @@ module Burl
       # PAIRCHECK's `pair-pin-locked` and `pair-pin-unlock` (c5), and plan
       # 411 PAIR's `pair-pin-paired-yesterday` and `pair-pin-paired-older`,
       # and plan 2583 PF9's `pair-pin-check`, `pair-pin-stopped` and
-      # `pair-pin-used`. The check asks for nixos's third word, as the frame does.
+      # `pair-pin-used`, and plan 2542 WORDS' `pair-pin-refused:not-showing` and
+      # `pair-pin-refused:none`. The check asks for nixos's third word, as the frame does.
       private def run_pair_pin(state : String) : Nil
         nixos = pair_fixture_root("SHA256:ULCz3UE/fEp7TGpz4a12G4d2wAGE67wpbU4B1TYBzZI",
           "aa2576b91bdcae039f8e07765485e43e4e66ff963ada4ec39d497f07c7696492", "nixos")
@@ -98,6 +100,8 @@ module Burl
           pair_stop_words_differ!(nixos.name)
         when "used"
           pair_stop_code_used!(nixos.name)
+        when "refused:not-showing", "refused:none"
+          @pair_error = pair_pinned_refusal(state == "refused:none")
         when "request"
           @pair_pinned_requests = [Burl::Serve::PairRequests::Request.new("fixture", pixel, Bytes.new(64),
             "192.168.1.61:51234", PAIR_FIXTURE_AT)]
@@ -224,7 +228,7 @@ module Burl
           @pair_me = me
         rescue ex
           pair_end_check!
-          @pair_error = ex.is_a?(Burl::Serve::Client::Error) ? ex.message : "#{ex.class}: #{ex.message}"
+          @pair_error = pair_failure_text(url, ex)
         end
       end
 
@@ -253,10 +257,10 @@ module Burl
           if ex.refusal == Burl::Serve::Host::REFUSED_CODE_USED
             pair_stop_code_used!(home.name)
           else
-            @pair_error = ex.message
+            @pair_error = pair_failure_text(url, ex)
           end
         rescue ex
-          @pair_error = ex.is_a?(Burl::Serve::Client::Error) ? ex.message : "#{ex.class}: #{ex.message}"
+          @pair_error = pair_failure_text(url, ex)
         end
       end
 

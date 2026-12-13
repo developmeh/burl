@@ -64,8 +64,15 @@ module Burl
         # "unlinked", "receive-off", "no-common-root"), or nil when it named
         # none (FIX B3, REVIEW 1628). The phone draws a banner per kind.
         getter refusal : String?
+        # The host sent no sentence: its answer had no body, so `detail` is
+        # the HTTP reason phrase, which no person wrote (plan 2542, WORDS).
+        getter? said_nothing : Bool
+        # A router notebook's gate answered that it is not showing a code,
+        # with `Host::CODE_STATE_HEADER` (plan 2542, WORDS).
+        getter? not_showing : Bool
 
-        def initialize(message : String, @status : Int32? = nil, @detail : String? = nil, @refusal : String? = nil)
+        def initialize(message : String, @status : Int32? = nil, @detail : String? = nil, @refusal : String? = nil,
+                       *, @said_nothing : Bool = false, @not_showing : Bool = false)
           super(message)
         end
       end

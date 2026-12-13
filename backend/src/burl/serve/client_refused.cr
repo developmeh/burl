@@ -76,7 +76,8 @@ module Burl
         message = "the host answered #{status_code}: #{said}"
         kind = headers.try(&.[Host::REFUSAL_HEADER]?)
         return Stopped.new(message, status_code, said, kind) if kind == Host::REFUSED_STOPPED
-        Refused.new(message, status_code, said, kind)
+        not_showing = headers.try(&.[Host::CODE_STATE_HEADER]?) == Host::CODE_NOT_SHOWING
+        Refused.new(message, status_code, said, kind, said_nothing: detail.empty?, not_showing: not_showing)
       end
     end
   end

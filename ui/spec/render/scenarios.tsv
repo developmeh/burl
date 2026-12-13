@@ -8953,6 +8953,11 @@ pair-client-check	file-menu,serve,disc:lan,disc-hover:none,pair-pin-check	4	1280
 pair-client-check-typed	file-menu,serve,disc:lan,disc-hover:none,pair-pin-check,type:warrior	4	1280x800
 pair-client-stopped	file-menu,serve,disc:lan,disc-hover:none,pair-pin-stopped	4	1280x800
 pair-client-used	file-menu,serve,disc:lan,disc-hover:none,pair-pin-used	4	1280x800
+# Plan 2542, WORDS. pair-client-not-showing: a router notebook is not showing
+# a code, and Pair shows its sentence alone; pair-client-no-reason: the
+# answer had no sentence. Neither shows a status number.
+pair-client-not-showing	file-menu,serve,disc:lan,disc-hover:none,pair-pin-refused:not-showing	4	1280x800
+pair-client-no-reason	file-menu,serve,disc:lan,disc-hover:none,pair-pin-refused:none	4	1280x800
 pair-host-request	file-menu,serve,disc:lan,disc-hover:none,pair-pin-request	4	1280x800
 pair-host-locked	file-menu,serve,disc:lan,disc-hover:none,pair-pin-locked	4	1280x800
 pair-host-unlock	file-menu,serve,disc:lan,disc-hover:none,pair-pin-unlock	4	1280x800

@@ -1,6 +1,7 @@
 require "raylib-cr/raygui"
 require "./app"
 require "./footer"
+require "./refusal_words"
 
 module Burl
   module UI
@@ -265,7 +266,7 @@ module Burl
             @pull_failed = case ex.status
                            when 401 then PULL_LINK_SPENT
                            when 410 then PULL_LINK_EXPIRED
-                           else          ex.message
+                           else          refusal_line(base, ex, RefusalWords::PULL)
                            end
           rescue ex
             @pull_failed = "#{ex.class}: #{ex.message}"
@@ -369,6 +370,8 @@ module Burl
           @pull_checked_db = @db.path
           @pull_destination = pull_destination_for(url)
           @pull_stage = "related"
+        rescue ex : Burl::Serve::Client::Refused
+          @pull_error = refusal_line(url, ex, RefusalWords::PULL)
         rescue ex
           # `Import::Refused` reads well on its own -- "no shared root:
           # this database names no tree that host also names..." is
@@ -432,7 +435,7 @@ module Burl
           rescue ex : Burl::Serve::Client::Refused
             # The host's own sentence, as the link pull shows it: a 409
             # says the notebook was replaced on disk and where to reopen it.
-            @pull_failed = ex.message
+            @pull_failed = refusal_line(url, ex, RefusalWords::PULL)
           rescue ex
             @pull_failed = "#{ex.class}: #{ex.message}"
           ensure

@@ -1,0 +1,8 @@
+# Plan 2542, WORDS: a router notebook is not showing a code. Pair shows
+# its sentence alone in red, with no status number, under the address.
+mode Serve
+send_buttons Start|Pull|Send|Pair
+region_count panel.serve.pair-stopped 0
+region_count panel.serve.pair-word 0
+region_count panel.serve.pair-continue 0
+region_count panel.serve.pair-request 0
