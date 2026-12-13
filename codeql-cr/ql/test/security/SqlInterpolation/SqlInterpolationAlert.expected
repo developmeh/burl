@@ -26,3 +26,5 @@
 | test.cr:190:3:190:80 | Call | SQL built by interpolation (db method, SQL text): Array.new(...).join(...) (a value) is pasted into a string run as SQL. |
 | test.cr:191:3:191:83 | Call | SQL built by interpolation (db method, SQL text): names.map.join(...) (a value) is pasted into a string run as SQL. |
 | test.cr:192:3:192:79 | Call | SQL built by interpolation (db method, SQL text): Array.new(...).join(...) (a value) is pasted into a string run as SQL. |
+| test.cr:202:3:202:32 | Call | SQL built by interpolation (db method, SQL text): name (an identifier) is pasted into a string run as SQL. |
+| test.cr:205:3:205:33 | Call | SQL built by interpolation (db method, SQL text): grown (an identifier) is pasted into a string run as SQL. |

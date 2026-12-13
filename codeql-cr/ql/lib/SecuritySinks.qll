@@ -309,5 +309,36 @@ predicate testsVariable(Ast::Def d, string name) {
   )
 }
 
+/** Holds if `n` is a call that quotes an SQL name (see `sqlIdentifierQuote`), or a local that holds only one. */
+predicate isQuotedSqlName(Ast::AstNode n) {
+  isQuotingCall(n)
+  or
+  isQuotedSqlNameLocal(n)
+}
+
 /** Holds if `n` is a call that quotes an SQL name: see `sqlIdentifierQuote`. */
-predicate isQuotedSqlName(Ast::AstNode n) { sqlIdentifierQuote(n.(Ast::Call).getName()) }
+private predicate isQuotingCall(Ast::AstNode n) { sqlIdentifierQuote(n.(Ast::Call).getName()) }
+
+/**
+ * Holds if `v` reads a local, not a parameter, that its method assigns at
+ * least once and only ever a quoting call (plan 2542, N5): never with an
+ * operator assignment, a multiple assignment or `<<`, and with no block
+ * parameter of its name.
+ */
+private predicate isQuotedSqlNameLocal(Ast::Var v) {
+  exists(Ast::Def d, string name | d = enclosingDef(v) and name = v.getName() |
+    not d.getArgs(_).getName() = name and
+    exists(Ast::Assign a | a.getTarget().(Ast::Var).getName() = name and enclosingDef(a) = d) and
+    forall(Ast::Assign a | a.getTarget().(Ast::Var).getName() = name and enclosingDef(a) = d |
+      isQuotingCall(a.getValue())
+    ) and
+    not exists(Ast::OpAssign o | o.getTarget().(Ast::Var).getName() = name and enclosingDef(o) = d) and
+    not exists(Ast::MultiAssign m |
+      m.getTargets(_).(Ast::Var).getName() = name and enclosingDef(m) = d
+    ) and
+    not exists(Ast::Call c |
+      c.getName() = "<<" and c.getObj().(Ast::Var).getName() = name and enclosingDef(c) = d
+    ) and
+    not exists(Ast::Block b | b.getArgs(_).getName() = name and enclosingDef(b) = d)
+  )
+}

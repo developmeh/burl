@@ -191,3 +191,16 @@ def repeated(db, ids : Array(Int64), names : Array(String), mark : String)
   db.exec("DELETE FROM t WHERE name IN (#{names.map { |n| "'#{n}'" }.join(", ")})")
   db.exec("DELETE FROM t WHERE id IN (#{Array.new(ids.size, "?").join(mark)})")
 end
+
+def quoted_local(db, table : String, column : String, other : String)
+  # A local given only a quoted name: no alert.
+  quoted = Sql.quote_identifier(table)
+  db.exec("DELETE FROM #{quoted}")
+  # A local also given the bare name, and one added to: alerts.
+  name = Sql.quote_identifier(column)
+  name = column
+  db.exec("DELETE FROM #{name}")
+  grown = Sql.quote_identifier(other)
+  grown += other
+  db.exec("DELETE FROM #{grown}")
+end

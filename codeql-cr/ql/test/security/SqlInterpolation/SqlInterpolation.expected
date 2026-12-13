@@ -48,3 +48,5 @@
 | test.cr | 190 | repeated | exec | db method, SQL text | Array.new(...).join(...) |
 | test.cr | 191 | repeated | exec | db method, SQL text | names.map.join(...) |
 | test.cr | 192 | repeated | exec | db method, SQL text | Array.new(...).join(...) |
+| test.cr | 202 | quoted_local | exec | db method, SQL text | name |
+| test.cr | 205 | quoted_local | exec | db method, SQL text | grown |
