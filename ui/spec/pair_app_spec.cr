@@ -657,3 +657,103 @@ describe "What Pair says when home answers no (plan 2542, WORDS)" do
     end
   end
 end
+
+# A home before the word check, on loopback: it proves its host key and
+# answers `GET /pair` with its root and no "check" (REVIEW 2611 N1, (d)).
+private class PairappNoWordsHome
+  getter key = Burl::Serve::HostKey.generate
+
+  def initialize(@root : Burl::Identity::Root)
+    @server = HTTP::Server.new { |context| answer(context) }
+  end
+
+  def listen(&)
+    address = @server.bind_tcp("127.0.0.1", 0)
+    spawn { @server.listen }
+    Fiber.yield
+    begin
+      yield "http://127.0.0.1:#{address.port}"
+    ensure
+      @server.close
+    end
+  end
+
+  private def answer(context : HTTP::Server::Context) : Nil
+    if nonce = context.request.headers[Burl::Serve::Host::NONCE_HEADER]?
+      context.response.headers[Burl::Serve::Host::PROOF_HEADER] = @key.proof(nonce)
+    end
+    context.response.content_type = "application/json"
+    case {context.request.method, context.request.path}
+    when {"GET", "/host"}
+      context.response.print({v: 1, key: @key.hex, name: "nixos"}.to_json)
+    when {"GET", "/pair"}
+      context.response.print({fingerprint: @root.fingerprint, public_key: Base64.strict_encode(@root.public_key),
+                              name: @root.name, notebook: "0123456789abcdef0123456789abcdef"}.to_json)
+    else
+      context.response.status_code = 404
+    end
+  end
+end
+
+private def pairapp_pin : String?
+  Burl::Serve::KnownHosts.fingerprint_for("127.0.0.1")
+end
+
+describe "Pair keeps home's host key once a word of home's matches (REVIEW 2611 N1)" do
+  it "keeps no host key while home's word is asked for" do
+    with_pairapp do |app, agent, store, _db|
+      store.update! { |c| c.global = pairapp_key(agent, "pauls-mbp") }
+      with_pair_home(pairapp_key(agent, "nixos")) do |host, gate, _home_db|
+        app.pairapp_fields!(host.base_url, gate.code)
+        app.pair_start!
+        app.pair_checking.should_not be_nil
+        pairapp_pin.should be_nil
+      end
+    end
+  end
+
+  it "keeps no host key after a word that is not home's" do
+    with_pairapp do |app, agent, store, _db|
+      store.update! { |c| c.global = pairapp_key(agent, "pauls-mbp") }
+      with_pair_home(pairapp_key(agent, "nixos")) do |host, gate, _home_db|
+        app.pairapp_fields!(host.base_url, gate.code)
+        app.pair_start!
+        checking = app.pair_checking.not_nil!
+        words = Burl::Identity::Words.list(checking.fingerprint).not_nil!
+        app.pair_check!(words[(checking.position + 1) % words.size])
+        app.pairapp_stop.not_nil![0].should eq("Pairing stopped. Nothing was sent.")
+        host.pair_requests.should be_empty
+        pairapp_pin.should be_nil
+      end
+    end
+  end
+
+  it "keeps the host key that answered once the word matches, and then asks" do
+    with_pairapp do |app, agent, store, db|
+      store.update! { |c| c.global = pairapp_key(agent, "pauls-mbp") }
+      with_pair_home(pairapp_key(agent, "nixos")) do |host, gate, home_db|
+        db.db.exec("UPDATE notebook_identity SET id = ?", Burl::Identity::Link.notebook_of(home_db.db).not_nil!)
+        app.pairapp_fields!(host.base_url, gate.code)
+        app.pair_start!
+        pairapp_check!(app)
+        app.pair_stage.should eq("waiting")
+        host.pair_requests.size.should eq(1)
+        pairapp_pin.should eq(host.host_key.fingerprint)
+      end
+    end
+  end
+
+  it "keeps the host key at once, and sends nothing, for a home with no words to check" do
+    with_pairapp do |app, agent, store, _db|
+      store.update! { |c| c.global = pairapp_key(agent, "pauls-mbp") }
+      home = PairappNoWordsHome.new(pairapp_key(agent, "nixos"))
+      home.listen do |url|
+        app.pairapp_fields!(url, "000000")
+        app.pair_start!
+        app.pairapp_error.should eq(Burl::Serve::Host::PAIR_HEADLESS)
+        app.pair_checking.should be_nil
+        pairapp_pin.should eq(Burl::Serve::HostKey.fingerprint_of(home.key.key))
+      end
+    end
+  end
+end
