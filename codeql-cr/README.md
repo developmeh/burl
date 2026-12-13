@@ -69,6 +69,7 @@ if a fixture's rows differ from its `.expected` file.
 | `UncheckedPathJoin` | A part after the first of `File.join`, `Path.new` or `Path[...]`, or a value pasted into a path with `/` in it given to `File`, `Dir` or `FileUtils`, unless the method tests that variable. |
 | `LocalTaint` | A value from `ARGV`, `ENV`, `STDIN`, an HTTP request or a database row that reaches one of the places above, in the same method or another of the same class: a command, the text of a statement, or a part of a path. The row names where the value came in and the locals it passed through. |
 | `UnboundedRead` | A read that takes all there is: `gets_to_end`, `IO.copy` with no limit, `JSON.parse` or `from_json` of a body or of `File.read`, or an `HTTP::Client` request with no block. Passed over when the method names a limit anywhere (`max`, `limit` or `cap` as a word in a name, or `IO::Sized`), whether or not that limit bounds this read. |
+| `WorkBeforeAdmission` | In a method named `serve_*`, a body read, a call on `File`, `Dir` or `FileUtils`, or a database call, written above the method's first call to `admit`, `admitted_holder` or `pair_refused?`. A method that calls none of the three is not looked at, so admission done by its caller is out of its sight, and the order is the order lines are written in. |
 
 A row is a place to read, and no more. These queries read the syntax
 tree, so they see a named argument and the parts of an interpolated
@@ -193,7 +194,7 @@ uploads nothing. The findings show on the repository's Security tab.
 | `pack/` | `codeql-extractor.yml` and the `tools/` scripts the CLI runs. `tools/qltest.sh` is the one `codeql test run` calls to extract a fixture. |
 | `ql/lib/` | `crystal.dbscheme`, the database's tables. `Crystal.qll`, the classes for calls by name. `Ast.qll`, a class for each node class of the syntax tree. `SecuritySyntax.qll`, what the security queries share. `SecuritySinks.qll`, the calls that run a command, run SQL or name a path. `LocalFlow.qll`, where a value goes inside a method and between the methods of a class. |
 | `ql/src/` | The demo's queries, which read the calls by name: `TopLevelDefs`, `ParseErrors`, `ShellOutInterpolation`, `SqlInterpolation`, `UncheckedPath`. Over the AST: `DefNodes` and `AstNodeCounts`. |
-| `ql/src/security/` | The security queries, over the AST: `ShellInterpolation`, `SqlInterpolation`, `UncheckedPathJoin`, `LocalTaint`, `UnboundedRead`. `code-scanning/` holds the first four as `@kind problem` alerts, and `code-scanning.qls` is the suite that runs them for SARIF. |
+| `ql/src/security/` | The security queries, over the AST: `ShellInterpolation`, `SqlInterpolation`, `UncheckedPathJoin`, `LocalTaint`, `UnboundedRead`, `WorkBeforeAdmission`. `code-scanning/` holds the first four as `@kind problem` alerts, and `code-scanning.qls` is the suite that runs them for SARIF. |
 | `ql/test/` | A fixture and its expected rows for each security query. |
 | `spec/` | The specs, and `spec/golden/`, the TRAP for every fixture and demo file. |
 | `tools/dbscheme_check.cr` | Compares the tables the extractor writes with the dbscheme. |

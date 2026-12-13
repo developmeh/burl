@@ -51,7 +51,7 @@ log=$work/log.txt
 : >"$log"
 
 step() { printf '\n== %s\n' "$*"; }
-queries=(ShellInterpolation SqlInterpolation UncheckedPathJoin LocalTaint UnboundedRead)
+queries=(ShellInterpolation SqlInterpolation UncheckedPathJoin LocalTaint UnboundedRead WorkBeforeAdmission)
 
 step "1. build the extractor pack (nix)"
 nix build "${nixq[@]}" "$repo#codeql-cr-pack" --out-link "$work/pack" >>"$log" 2>&1
