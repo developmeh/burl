@@ -55,7 +55,7 @@ describe "the remote-create-as script step (plan 280, PREVIEWGAPS)" do
   it "shows the note in the tree" do
     rca_app do |app, _, _|
       app.run_script("remote-create-as:#{RCA_ID}:Held:first")
-      app.tree.rows.map(&.note.title).should contain("Held")
+      app.tree.items.map(&.title).should contain("Held")
     end
   end
 end
