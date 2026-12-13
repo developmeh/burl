@@ -16,7 +16,8 @@ row 1 title Second root note
 # real code in the footer fails here and not only as moved pixels.
 footer_file serving 127.0.0.1:7373 - code ###### (18s)
 
-# The host key as five words under its fingerprint (REVIEW 2026 item 4,
-# Paul: A), the words the phone's pick screen shows when it pins this
-# key. The fixture key (harness.sh's seventh pin) spells these.
-serve_host_words host words  screen . extend . isolate . wagon . blind
+# This machine's own five words under the host fingerprint (REVIEW 2558
+# item 5, Paul: "Home's own words, in place of host words"), the ones a
+# machine asking to pair checks. The root is
+# external/serve-panel-running.identity's, which spells these.
+serve_words this machine's words  guilt . ride . venue . hero . emotion

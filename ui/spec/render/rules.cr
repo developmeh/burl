@@ -635,10 +635,10 @@ class Manifest
   # whenever that half of the panel is not on screen.
   getter serve_intro_full : String
   getter serve_intro_lines : Array(String)
-  # The running Serve panel's `host words` line as drawn (REVIEW 2026
-  # item 4), the words the phone's pick screen shows. Empty while the
-  # panel is stopped or closed.
-  getter serve_host_words : String
+  # The running Serve panel's `this machine's words` line as drawn
+  # (REVIEW 2558 item 5), the words a machine asking to pair checks.
+  # Empty while the panel is stopped or closed, and with identity off.
+  getter serve_words : String
   # #434's merge preview, as the panel states it. A frame with no
   # preview open reads as empty strings and zeroes, which is what those
   # frames mean -- and is why `merge_preview_source` on a frame that
@@ -1203,7 +1203,7 @@ class Manifest
     serve_intro = j["serve_intro"]?
     @serve_intro_full = serve_intro.try(&.["full"].as_s) || ""
     @serve_intro_lines = serve_intro.try(&.["lines"].as_a.map(&.as_s)) || [] of String
-    @serve_host_words = j["serve_host_words"]?.try(&.as_s?) || ""
+    @serve_words = j["serve_words"]?.try(&.as_s?) || ""
     held = j["held_forks"]?
     @held_forks_rows = held.try(&.["rows"]?.try(&.as_a.map(&.as_s))) || [] of String
     @held_forks_confirm = held.try(&.["confirm"]?.try(&.as_s?)) || ""
@@ -6361,12 +6361,13 @@ class Rules
         check "serve_intro: expected #{intro_want.inspect}, got #{@manifest.serve_intro_full.inspect}" do
           @manifest.serve_intro_full == intro_want
         end
-      when "serve_host_words"
-        # The running Serve panel's `host words` line, whole (REVIEW 2026
-        # item 4). Rest of line, exact: the words are the claim.
+      when "serve_words"
+        # The running Serve panel's `this machine's words` line, whole
+        # (REVIEW 2558 item 5). Rest of line, exact: the words are the
+        # claim, and an empty rest says no line was drawn (identity off).
         words_want = line.split(' ', 2)[1]? || ""
-        check "serve_host_words: expected #{words_want.inspect}, got #{@manifest.serve_host_words.inspect}" do
-          @manifest.serve_host_words == words_want
+        check "serve_words: expected #{words_want.inspect}, got #{@manifest.serve_words.inspect}" do
+          @manifest.serve_words == words_want
         end
       when "merge_preview"
         # `merge_preview <source> <notes> <blocks> <conflicts>`, and

@@ -92,12 +92,14 @@ describe "the Serve panel's code line" do
   end
 end
 
-# REVIEW 2026 item 4 (Paul: A): the running panel shows the host key as
-# the five words the phone's pick screen shows. `serve-panel-running`'s
-# rules hold the words drawn for the harness key; this holds the fallback,
-# which no golden draws.
-describe "the Serve panel's host words line" do
-  it "spells the host key as its five words, or the shortened fingerprint when Words cannot read it" do
+# REVIEW 2558 item 5 (Paul: "Home's own words, in place of host words"):
+# the running panel shows this machine's own five words, the ones its
+# pairing request box labels THIS MACHINE, and none when identity is off,
+# since nothing can pair with it then. `serve-panel-running`'s rules hold
+# the words drawn for the harness root; this holds the fallback and the
+# absence, which no golden draws.
+describe "the Serve panel's words line" do
+  it "spells this machine's root as its five words, the short fingerprint when Words cannot read it, and nothing with identity off" do
     previous = ENV["BURL_UI_SETTINGS"]?
     with_test_dir do |dir|
       ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
@@ -105,8 +107,11 @@ describe "the Serve panel's host words line" do
         with_test_db do |db|
           app = Burl::UI::App.new(Burl::Notes.new(db.db), db)
           fp = "SHA256:wYod2nshfFPrQm1RfatsNJz4Yh03zk81lmPCFT1y69w"
-          app.serve_host_words_line(fp).should eq("host words  screen . extend . isolate . wagon . blind")
-          app.serve_host_words_line("SHA256:short").should eq("host words  #{app.short_fingerprint("SHA256:short")}")
+          root = Burl::Identity::Root.new(fp, Bytes.new(32), "nixos", "")
+          app.serve_words_line(root).should eq("this machine's words  screen . extend . isolate . wagon . blind")
+          short = Burl::Identity::Root.new("SHA256:short", Bytes.new(32), "nixos", "")
+          app.serve_words_line(short).should eq("this machine's words  #{app.short_fingerprint("SHA256:short")}")
+          app.serve_words_line(nil).should be_nil
         end
       ensure
         previous ? (ENV["BURL_UI_SETTINGS"] = previous) : ENV.delete("BURL_UI_SETTINGS")
