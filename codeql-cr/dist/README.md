@@ -275,9 +275,12 @@ It ends with `All 16 tests passed.`
 - **Syntax only.** A call is matched by its name. Nothing knows which
   method a call reaches or what type a value has, so `limit` on line 50 of
   the sample is a row although it is a number.
-- **Code written by macros is not seen.** A method or call inside
-  `macro ... end` or `{% ... %}` is text until the compiler expands it,
-  and the extractor reads the source before that.
+- **The queries here do not see code written by macros.** A method or
+  call inside `macro ... end` or `{% ... %}` is text until the compiler
+  expands it, and the extractor reads the source before that. A query of
+  your own can read it through `AllAst.qll` and `Macros.qll`, in a
+  database made with the `crystal.expansions` option from what the burl
+  checkout's `expanded/` tool printed.
 - **One syntax error loses the whole file.** The parser stops at the
   first error, and the file gets a `ParseErrors` row and nothing else.
 - **The schema is that of Crystal 1.21.0.** Source that uses syntax newer
