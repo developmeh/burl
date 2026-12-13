@@ -1,0 +1,5 @@
+| test.cr | 7 | flagged | File.write | Dir.tempdir |
+| test.cr | 8 | flagged | File.open "a" | spool_dir |
+| test.cr | 9 | flagged | Dir.mkdir_p | config_dir |
+| test.cr | 12 | flagged | File.write | Dir.tempdir |
+| test.cr | 50 | false_positive | File.write | spool_dir |

@@ -73,6 +73,7 @@ if a fixture's rows differ from its `.expected` file.
 | `SecretCompare` | An `==` or `!=` where one side is named like a secret (`code`, `token`, `cookie`, `secret`, `proof`, `mac`, `hmac` or `signature` as a word of its name) and the other is not a literal or a constant. `Crypto::Subtle.constant_time_compare` is the compare that is not a row. The name is all it reads. |
 | `SqlBuiltEarlier` | A string with a value pasted into it that starts like SQL, built in one statement and handed as the statement of a database call in another: through locals, `+=` and `<<`, a call's result, or a method of the same class, as `LocalFlow` follows a value. The case `SqlInterpolation` cannot see. |
 | `WireToSink` | A value parsed out of JSON (`JSON.parse`, `from_json`, `JSON::PullParser.new`) that reaches a statement, a path or a command, followed and stopped as `LocalTaint` follows and stops a value, and stopped also where the method tests the same expression against a constant list (`LIST.includes?(x)`, `x.in?(LIST)`). |
+| `LooseFileMode` | `File.write`, `File.open` to write or append, `Dir.mkdir` or `Dir.mkdir_p` with no mode, on a path that holds `Dir.tempdir` or a name with `tmp`, `temp`, `spool` or `config` as a word. Crystal's defaults are 0o644 and 0o777 before the umask. A path from `PrivateTemp`, or a call inside its block, is passed over; `File.tempfile` makes 0o600 files and is left out. |
 
 A row is a place to read, and no more. These queries read the syntax
 tree, so they see a named argument and the parts of an interpolated
@@ -197,7 +198,7 @@ uploads nothing. The findings show on the repository's Security tab.
 | `pack/` | `codeql-extractor.yml` and the `tools/` scripts the CLI runs. `tools/qltest.sh` is the one `codeql test run` calls to extract a fixture. |
 | `ql/lib/` | `crystal.dbscheme`, the database's tables. `Crystal.qll`, the classes for calls by name. `Ast.qll`, a class for each node class of the syntax tree. `SecuritySyntax.qll`, what the security queries share. `SecuritySinks.qll`, the calls that run a command, run SQL or name a path. `LocalFlow.qll`, where a value goes inside a method and between the methods of a class. |
 | `ql/src/` | The demo's queries, which read the calls by name: `TopLevelDefs`, `ParseErrors`, `ShellOutInterpolation`, `SqlInterpolation`, `UncheckedPath`. Over the AST: `DefNodes` and `AstNodeCounts`. |
-| `ql/src/security/` | The security queries, over the AST: `ShellInterpolation`, `SqlInterpolation`, `UncheckedPathJoin`, `LocalTaint`, `UnboundedRead`, `WorkBeforeAdmission`, `SecretCompare`, `SqlBuiltEarlier`, `WireToSink`. `code-scanning/` holds the first four as `@kind problem` alerts, and `code-scanning.qls` is the suite that runs them for SARIF. |
+| `ql/src/security/` | The security queries, over the AST: `ShellInterpolation`, `SqlInterpolation`, `UncheckedPathJoin`, `LocalTaint`, `UnboundedRead`, `WorkBeforeAdmission`, `SecretCompare`, `SqlBuiltEarlier`, `WireToSink`, `LooseFileMode`. `code-scanning/` holds the first four as `@kind problem` alerts, and `code-scanning.qls` is the suite that runs them for SARIF. |
 | `ql/test/` | A fixture and its expected rows for each security query. |
 | `spec/` | The specs, and `spec/golden/`, the TRAP for every fixture and demo file. |
 | `tools/dbscheme_check.cr` | Compares the tables the extractor writes with the dbscheme. |
