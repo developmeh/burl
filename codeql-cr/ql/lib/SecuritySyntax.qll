@@ -337,17 +337,29 @@ predicate isFixedTextConstantName(string name) {
 }
 
 /**
+ * Holds if `m` is looked at to decide whether `n` is fixed text: a child
+ * of `n`, or a value written to the local `n` reads.
+ */
+private predicate fixedTextStep(Ast::AstNode n, Ast::AstNode m) {
+  m = n.getAChild()
+  or
+  exists(Ast::Var v | v = n | m = localWriteValue(enclosingDef(v), v.getName(), _))
+}
+
+/**
  * Holds if `n` is text the source fixes: a string literal (a heredoc with
  * nothing pasted into it is one), a number or other literal, a string
  * whose every pasted piece is fixed text, `+` of two such, an `if`,
  * `unless` or `case` whose every branch gives one, a constant every
  * assignment of which is one, a number (`isNumber`), or a local, not a
  * parameter, every write of which in its method is one. Other calls are
- * not fixed text: what a method gives back is not looked at.
+ * not fixed text: what a method gives back is not looked at. A constant
+ * is checked at every assignment wherever it is reached: in `n`, or in
+ * what is written to a local `n` reads.
  */
 predicate isFixedText(Ast::AstNode n) {
   isFixedTextCandidate(n) and
-  forall(Ast::Path p | p = n.getAChild*() |
+  forall(Ast::Path p | fixedTextStep*(n, p) |
     isFixedTextConstantName(lastName(p)) or not isFixedTextCandidate(p)
   )
 }

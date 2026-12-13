@@ -16,3 +16,5 @@
 | test.cr:115:3:115:48 | Call | SQL built by interpolation (db method, SQL text): count.to_s (a value) is pasted into a string run as SQL. |
 | test.cr:118:3:118:37 | Call | SQL built by interpolation (db method, SQL text): other (a value) is pasted into a string run as SQL. |
 | test.cr:124:3:124:39 | Call | SQL built by interpolation (db method, SQL text): n (a value) is pasted into a string run as SQL. |
+| test.cr:138:3:138:47 | Call | SQL built by interpolation (db method, SQL text): MixedA::MIXED_TABLE (an identifier) is pasted into a string run as SQL. |
+| test.cr:140:3:140:32 | Call | SQL built by interpolation (db method, SQL text): name (an identifier) is pasted into a string run as SQL. |

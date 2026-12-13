@@ -123,3 +123,19 @@ def renumbered(db, n : Int32, text : String)
   n = text
   db.exec("SELECT a FROM t LIMIT #{n}")
 end
+
+module MixedA
+  MIXED_TABLE = "notes"
+end
+
+module MixedB
+  MIXED_TABLE = ENV["T"]
+end
+
+def mixed_constants(db)
+  # A constant name one of whose assignments is not fixed text: an
+  # alert, pasted directly or through a local.
+  db.exec("DELETE FROM #{MixedA::MIXED_TABLE}")
+  name = MixedA::MIXED_TABLE
+  db.exec("DELETE FROM #{name}")
+end

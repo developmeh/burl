@@ -34,3 +34,5 @@
 | test.cr | 115 | numbers | exec | db method, SQL text | count.to_s |
 | test.cr | 118 | numbers | exec | db method, SQL text | other |
 | test.cr | 124 | renumbered | exec | db method, SQL text | n |
+| test.cr | 138 | mixed_constants | exec | db method, SQL text | MixedA::MIXED_TABLE |
+| test.cr | 140 | mixed_constants | exec | db method, SQL text | name |
