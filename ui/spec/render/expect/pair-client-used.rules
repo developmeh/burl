@@ -1,0 +1,10 @@
+# Plan 2583 PF9, f3-desk-asker-words-differ's note 1: another machine
+# asked with this code first. The used-code line alone, in red, and the
+# code field cleared (security-coordinator, 2026-12-13: never "Nothing was
+# sent." where a request was sent).
+mode Serve
+send_buttons Start|Pull|Send|Pair
+region_count panel.serve.pair-stopped 1
+region_count panel.serve.pair-word 0
+region_count panel.serve.pair-continue 0
+region_count panel.serve.pair-request 0

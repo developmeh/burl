@@ -26,6 +26,24 @@ class Burl::UI::App
     @pair_message
   end
 
+  def pairapp_stop : {String, String?}?
+    @pair_stop
+  end
+
+  def pairapp_code : String
+    @pull_code_field.text
+  end
+
+  def pairapp_focus : String
+    @pull_focus
+  end
+
+  # Whether the field with the keyboard is Pair's word field.
+  def pairapp_word_has_keyboard? : Bool
+    field = focused_field
+    !field.nil? && field.same?(@pair_word_field)
+  end
+
   def pairapp_pull_error : String?
     @pull_error
   end
@@ -200,6 +218,128 @@ describe "Pair in the Serve panel (ID1-PAIR)" do
         app.pair_start!
         app.pairapp_error.should eq(Burl::UI::App::PAIR_NEEDS_IDENTITY)
         app.pair_stage.should eq("ask")
+        host.pair_requests.should be_empty
+      end
+    end
+  end
+end
+
+# Plan 2583 PF9 (REVIEW 2558 item 4, B; frames f3-desk-asker-check-typed-word,
+# f3-desk-asker-sent-waiting, f3-desk-asker-words-differ): Pair asks for one
+# of home's words before anything is sent.
+describe "Pair asks for one of home's words first (PF9)" do
+  it "asks for the word burl picked, with the field holding the keyboard, and sends nothing yet" do
+    with_pairapp do |app, agent, store, db|
+      me = pairapp_key(agent, "pauls-mbp")
+      home = pairapp_key(agent, "nixos")
+      store.update! { |c| c.global = me }
+      with_pair_home(home) do |host, gate, _home_db|
+        app.pairapp_fields!(host.base_url, gate.code)
+        app.pair_start!
+        app.pairapp_error.should be_nil
+        app.pair_checking.not_nil!.fingerprint.should eq(home.fingerprint)
+        app.pair_word_field.should_not be_nil
+        app.pairapp_word_has_keyboard?.should be_true
+        app.pairapp_focus.should eq("word")
+        app.pair_cancellable?.should be_true
+        app.pair_stage.should eq("ask")
+        host.pair_requests.should be_empty
+        Burl::Identity::Link.state(db.db, me.fingerprint, home.fingerprint).should eq(Burl::Identity::Link::State::None)
+      end
+    end
+  end
+
+  it "does nothing on Continue until a word is typed, then sends on the right one" do
+    with_pairapp do |app, agent, store, db|
+      me = pairapp_key(agent, "pauls-mbp")
+      home = pairapp_key(agent, "nixos")
+      store.update! { |c| c.global = me }
+      with_pair_home(home) do |host, gate, home_db|
+        db.db.exec("UPDATE notebook_identity SET id = ?", Burl::Identity::Link.notebook_of(home_db.db).not_nil!)
+        app.pairapp_fields!(host.base_url, gate.code)
+        app.pair_start!
+        app.pair_continue!
+        app.pair_checking.should_not be_nil
+        host.pair_requests.should be_empty
+
+        checking = app.pair_checking.not_nil!
+        word = Burl::Identity::Words.list(checking.fingerprint).not_nil![checking.position]
+        app.pair_word_field.not_nil!.set("  #{word.upcase} ")
+        app.pair_continue!
+        app.pair_stage.should eq("waiting")
+        app.pair_checking.should be_nil
+        app.pairapp_stop.should be_nil
+        app.pairapp_focus.should eq("code")
+        host.pair_requests.map(&.root.fingerprint).should eq([me.fingerprint])
+        Burl::Identity::Link.state(db.db, me.fingerprint, home.fingerprint).should eq(Burl::Identity::Link::State::Pending)
+      end
+    end
+  end
+
+  it "stops on a word that is not home's: nothing sent, nothing written, the code cleared" do
+    with_pairapp do |app, agent, store, db|
+      me = pairapp_key(agent, "pauls-mbp")
+      home = pairapp_key(agent, "nixos")
+      store.update! { |c| c.global = me }
+      with_pair_home(home) do |host, gate, _home_db|
+        app.pairapp_fields!(host.base_url, gate.code)
+        app.pair_start!
+        checking = app.pair_checking.not_nil!
+        words = Burl::Identity::Words.list(checking.fingerprint).not_nil!
+        # Another of home's own words: right home, wrong position.
+        app.pair_check!(words[(checking.position + 1) % words.size])
+        app.pairapp_stop.should eq({"Pairing stopped. Nothing was sent.",
+                                    "The words at this address are not nixos's. Check the address on nixos's screen, then type its code again."})
+        app.pairapp_code.should eq("")
+        app.pair_checking.should be_nil
+        app.pair_cancellable?.should be_false
+        app.pair_stage.should eq("ask")
+        host.pair_requests.should be_empty
+        Burl::Identity::Link.state(db.db, me.fingerprint, home.fingerprint).should eq(Burl::Identity::Link::State::None)
+
+        # Pair again starts over, with no stop on screen.
+        app.pairapp_fields!(host.base_url, gate.code)
+        app.pair_start!
+        app.pairapp_stop.should be_nil
+        app.pair_checking.should_not be_nil
+      end
+    end
+  end
+
+  it "says the code is used up when another machine asked with it first" do
+    with_pairapp do |app, agent, store, _db|
+      me = pairapp_key(agent, "pauls-mbp")
+      home = pairapp_key(agent, "nixos")
+      other = pairapp_key(agent, "pauls-pixel")
+      store.update! { |c| c.global = me }
+      with_pair_home(home) do |host, gate, _home_db|
+        code = gate.code
+        spec_pair_request(host.base_url, code, store.signer(other))
+        app.pairapp_fields!(host.base_url, code)
+        app.pair_start!
+        pairapp_check!(app)
+        app.pairapp_stop.should eq({"That code is used up. Type the one nixos shows now.", nil})
+        app.pairapp_code.should eq("")
+        app.pair_stage.should eq("ask")
+        host.pair_requests.map(&.root.fingerprint).should eq([other.fingerprint])
+      end
+    end
+  end
+
+  it "Cancel during the check sends nothing and says nothing" do
+    with_pairapp do |app, agent, store, _db|
+      me = pairapp_key(agent, "pauls-mbp")
+      home = pairapp_key(agent, "nixos")
+      store.update! { |c| c.global = me }
+      with_pair_home(home) do |host, gate, _home_db|
+        app.pairapp_fields!(host.base_url, gate.code)
+        app.pair_start!
+        app.pair_cancel!
+        app.pair_checking.should be_nil
+        app.pairapp_message.should be_nil
+        app.pairapp_stop.should be_nil
+        app.pairapp_focus.should eq("code")
+        app.pair_cancellable?.should be_false
         host.pair_requests.should be_empty
       end
     end

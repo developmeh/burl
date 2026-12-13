@@ -1,0 +1,10 @@
+# Plan 2583 PF9, f3-desk-asker-words-differ: the word typed was not
+# nixos's. "Pairing stopped. Nothing was sent." in red over what to check,
+# the code field cleared, and Pair again, not Cancel (security-coordinator's
+# reading of the frame, 2026-12-13).
+mode Serve
+send_buttons Start|Pull|Send|Pair
+region_count panel.serve.pair-stopped 1
+region_count panel.serve.pair-word 0
+region_count panel.serve.pair-continue 0
+region_count panel.serve.pair-request 0

@@ -8935,6 +8935,13 @@ link-picker-more	settings,identity-machines,identity-link-open,identity-link-scr
 # pair-host-paired: the machines Serve admits by signature, seeded from
 # link-dialog's real roots and halves (lenovo linked with pauls-mbp).
 pair-client-waiting	file-menu,serve,disc:lan,disc-hover:none,pair-pin-waiting	4	1280x800
+# Plan 2583 PF9 (REVIEW 2558 item 4, B). pair-client-check: Pair asks for
+# nixos's third word before anything is sent (f3-desk-asker-check-typed-word).
+# pair-client-stopped: the word was not nixos's; pair-client-used: another
+# machine asked with the code first (f3-desk-asker-words-differ).
+pair-client-check	file-menu,serve,disc:lan,disc-hover:none,pair-pin-check	4	1280x800
+pair-client-stopped	file-menu,serve,disc:lan,disc-hover:none,pair-pin-stopped	4	1280x800
+pair-client-used	file-menu,serve,disc:lan,disc-hover:none,pair-pin-used	4	1280x800
 pair-host-request	file-menu,serve,disc:lan,disc-hover:none,pair-pin-request	4	1280x800
 pair-host-locked	file-menu,serve,disc:lan,disc-hover:none,pair-pin-locked	4	1280x800
 pair-host-unlock	file-menu,serve,disc:lan,disc-hover:none,pair-pin-unlock	4	1280x800
