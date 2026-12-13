@@ -727,12 +727,14 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         showScreen(screens.connect(address(), purpose, said,
             back = leave,
             onConnect = { addr, code ->
-                prefs.edit().putString("address", addr).apply()
+                // Titles go to the home whose word matched, whatever the field says.
+                if (purpose !is Purpose.Titles) prefs.edit().putString("address", addr).apply()
                 localNetwork.beforeConnect {
                     when (purpose) {
                         is Purpose.Offer -> offer(addr, code)
                         is Purpose.Pull -> pull(addr, code, purpose.note)
                         is Purpose.Sync -> sync(addr, code, purpose.note)
+                        is Purpose.Titles -> titlesAfterCheck(purpose.address, code)
                     }
                 }
             }), leave)
@@ -756,15 +758,31 @@ class MainActivity : Activity(), SyncRunner.Viewer {
             addHomeWords = null
             val gate = if (adding) connectForAdd(addr, code) else AddGate.Pull
             if (gate is AddGate.Stop) { runOnUiThread { connect(Purpose.Offer, gate.said) }; return@execute }
-            // Read now, while the code is still good; shown only after the
-            // check, if there is one.
+            // REVIEW 2611 N1b (Paul: "Read titles after the word matches"):
+            // with a word to check, titles wait for it (`titlesAfterCheck`).
+            if (!KeyWords.titlesAtConnect(gate.next)) { runOnUiThread { addCheck(addr, code, bar, gate as AddGate.Check) }; return@execute }
             val answer = Engine.offer(baseUrl(addr), code, applicationInfo.dataDir)
             Log.i(TAG, "offer $addr: ${answer.take(80)}")
             runOnUiThread {
                 if (!answer.startsWith("ok:")) { connect(Purpose.Offer, answer.removePrefix("error:")); return@runOnUiThread }
-                val offered = Offer.parse(answer.removePrefix("ok:")).withHomeWords(addHomeWords)
-                if (gate is AddGate.Check) addCheck(addr, code, bar, offered, gate)
-                else offerPick(addr, code, offered)
+                offerPick(addr, code, Offer.parse(answer.removePrefix("ok:")).withHomeWords(addHomeWords))
+            }
+        }
+    }
+
+    // Home's titles, once its word matched. A code home no longer takes
+    // comes back as its 401, "a current code is required", which the code
+    // screen words as "The code changed: type the one <home> shows now."
+    // (SyncWords), and the code typed there reads the titles again; a home
+    // not showing a code says so in its own sentence.
+    private fun titlesAfterCheck(addr: String, code: String) {
+        busy("Asking home what it holds…")
+        engine.execute {
+            val answer = Engine.offer(baseUrl(addr), code, applicationInfo.dataDir)
+            Log.i(TAG, "titles $addr: ${answer.take(80)}")
+            runOnUiThread {
+                if (!answer.startsWith("ok:")) { connect(Purpose.Titles(addr), answer.removePrefix("error:")); return@runOnUiThread }
+                offerPick(addr, code, Offer.parse(answer.removePrefix("ok:")).withHomeWords(addHomeWords))
             }
         }
     }
@@ -777,11 +795,11 @@ class MainActivity : Activity(), SyncRunner.Viewer {
 
     // What an add does after Connect (PF11): pull, check a word of home's
     // first, or stop with nothing pulled and `said` above the code.
-    private sealed class AddGate {
-        object Pull : AddGate()
-        class Stop(val said: String) : AddGate()
+    private sealed class AddGate(val next: KeyWords.AddNext) {
+        object Pull : AddGate(KeyWords.AddNext.PULL)
+        class Stop(val said: String) : AddGate(KeyWords.AddNext.STOP)
         class Check(val home: String, val homeWords: String, val position: Int, val key: PhoneKey, val name: String,
-                    val dir: String) : AddGate()
+                    val dir: String) : AddGate(KeyWords.AddNext.CHECK)
     }
 
     // On the engine thread: an add's Connect (ONECODE, o1 on REVIEW 1672).
@@ -818,9 +836,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         }
     }
 
-    // f2r's check, straight after Connect. The pick and the request wait
-    // for the word; a wrong word stops the add with nothing pulled.
-    private fun addCheck(addr: String, code: String, bar: String, offered: Offer, gate: AddGate.Check) {
+    // f2r's check, straight after Connect. The titles, the pick and the
+    // request wait for the word; a wrong word stops the add with nothing pulled.
+    private fun addCheck(addr: String, code: String, bar: String, gate: AddGate.Check) {
         showScreen(keyScreens.check(bar, gate.home, KeyWords.checkLead(gate.home, baseUrl(addr)), gate.position,
             KeyWords.ADD_CHECK_NOTE, back = { connect(Purpose.Offer, null) },
             onContinue = { word ->
@@ -833,7 +851,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                             val p = AddPair(gate.home, gate.homeWords, me(gate.key).second, gate.dir, gate.key, gate.name,
                                 System.currentTimeMillis())
                             addPair = p
-                            runOnUiThread { pollAddPair(p); offerPick(addr, code, offered) }
+                            runOnUiThread { pollAddPair(p); titlesAfterCheck(addr, code) }
                         }
                         KeyWords.Sent.WRONG_WORD ->
                             runOnUiThread { connect(Purpose.Offer, KeyWords.checkStopped(gate.home, add = true)) }
@@ -841,7 +859,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                             // The word matched and the request did not go:
                             // the add goes on unpaired and says why.
                             addPairProblem = answer.removePrefix("error:")
-                            runOnUiThread { offerPick(addr, code, offered) }
+                            runOnUiThread { titlesAfterCheck(addr, code) }
                         }
                     }
                 }

@@ -164,6 +164,10 @@ fun main() {
         KeyWords.addNext(kept = false, hasKey = true, check = null, problem = null, stop = null), KeyWords.AddNext.STOP)
     check("add, a position out of range stops",
         KeyWords.addNext(kept = false, hasKey = true, check = 0, problem = null, stop = null), KeyWords.AddNext.STOP)
+    // REVIEW 2611 N1b: titles wait for the word when there is one to check.
+    check("add, titles are read at Connect when no word is asked for", KeyWords.titlesAtConnect(KeyWords.AddNext.PULL), true)
+    check("add, titles wait for the word", KeyWords.titlesAtConnect(KeyWords.AddNext.CHECK), false)
+    check("add, a stopped add reads no titles", KeyWords.titlesAtConnect(KeyWords.AddNext.STOP), false)
     check("add, the check's note", KeyWords.ADD_CHECK_NOTE,
         "Nothing is pulled and no pairing is asked for until the word matches.")
     check("add, a wrong word stops the add",

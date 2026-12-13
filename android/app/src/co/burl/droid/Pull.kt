@@ -104,6 +104,9 @@ sealed class Purpose {
     class Pull(val note: String, val label: String) : Purpose()
     // Send this copy's answers home and pull a fresh fork.
     class Sync(val note: String) : Purpose()
+    // Ask home at `address` for its titles once its word has matched, when
+    // the code typed at Connect has changed since (REVIEW 2611 N1b).
+    class Titles(val address: String) : Purpose()
 }
 
 // Builds each screen into `host`. Holds no state of its own; MainActivity
@@ -320,6 +323,7 @@ class Screens(private val a: Activity) {
             is Purpose.Offer -> "Connect"
             is Purpose.Pull -> "Pull ${purpose.label}"
             is Purpose.Sync -> "Sync"
+            is Purpose.Titles -> "Continue"
         }
         val (foot, b) = bottom(label, false, null) { onConnect(field.text.toString().trim(), codes.code()) }
         button = b

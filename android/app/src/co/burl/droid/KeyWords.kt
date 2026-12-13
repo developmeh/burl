@@ -199,6 +199,12 @@ object KeyWords {
         else -> AddNext.STOP
     }
 
+    // Whether the add reads home's titles straight after Connect: only when
+    // there is no word to check. With one, titles wait until it matches
+    // (REVIEW 2611 N1b, Paul: "Read titles after the word matches"), so
+    // until then home has seen the code on /host and /pair alone.
+    fun titlesAtConnect(next: AddNext): Boolean = next == AddNext.PULL
+
     // The steps under a found notebook's code boxes (f2r, step 2): the
     // check first, then today's three.
     fun addSteps(machine: String, title: String): List<String> = listOf(
