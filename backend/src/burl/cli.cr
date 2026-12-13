@@ -1920,11 +1920,15 @@ module Burl
       Router::Run.call(flags["bind"]?, port, stdout, stderr, boolean(flags, Serve::CodeLines::FLAG) || false)
     end
 
-    # `code`: every running serve's and router notebook's current code
-    # (`CodeCLI`, N4 part D).
+    # `code`: every running serve's code and whether each router notebook
+    # shows one; `code NAME` shows that notebook's, `code NAME --hide` ends
+    # it (`CodeCLI`, N4 part D; plan 2583, PF2).
     private def self.code(argv : Array(String), stdout : IO, stderr : IO) : Int32
-      return usage(stderr) unless argv.empty?
-      CodeCLI.run(stdout, stderr)
+      argv = argv.map { |argument| argument == "--hide" ? "--hide=true" : argument }
+      positional, flags = options(argv, %w[hide])
+      hide = boolean(flags, "hide") || false
+      return usage(stderr) if positional.size > 1 || (hide && positional.empty?)
+      CodeCLI.run(stdout, stderr, positional.first?, hide)
     end
 
     # What a host names, without moving the database.

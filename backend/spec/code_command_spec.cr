@@ -1,6 +1,7 @@
 require "./spec_helper"
 require "../src/burl/router"
 require "../src/burl/cli"
+require "./support/router_pair_rig"
 
 # N4 part D (REVIEW 2037, items 1-4 ruled A by burl-coordinator, item 5's
 # words with Paul): `burl-backend code` asks the running router and every
@@ -99,9 +100,14 @@ describe "burl-backend code" do
           serve_socket(dir, 7373, "/n/early.burl") do
             status, printed, _ = code_cli
             status.should eq(0)
-            names = printed.lines.map(&.split("  ").last)
-            names.should eq(["alpha", "/n/early.burl", "/n/late.burl"])
-            printed.lines.first.should match(/\Acode \d{6}  \(\d+s\)  alpha\z/)
+            # The router's notebook, the line saying how to show one, then
+            # each serve's own line, unchanged (plan 2583, PF2).
+            lines = printed.lines
+            lines.size.should eq(4)
+            lines[0].should match(/\Acode \d{6}  \(\d+s\)  alpha  shows 5 min more\z/)
+            lines[1].should eq("burl-backend code <notebook> shows one for 5 minutes")
+            lines[2].should match(/\Acode \d{6}  \(\d+s\)  \/n\/early\.burl\z/)
+            lines[3].should match(/\Acode \d{6}  \(\d+s\)  \/n\/late\.burl\z/)
           end
         end
       end
@@ -131,9 +137,98 @@ describe "burl-backend code" do
     end
   end
 
-  it "takes no arguments" do
+  it "takes one notebook name at most, and --hide only with a name" do
     with_code_dir do |_|
-      Burl::CLI.run(["code", "extra"], IO::Memory.new, IO::Memory.new).should_not eq(0)
+      Burl::CLI.run(["code", "a", "b"], IO::Memory.new, IO::Memory.new).should_not eq(0)
+      Burl::CLI.run(["code", "--hide"], IO::Memory.new, IO::Memory.new).should_not eq(0)
+    end
+  end
+end
+
+# Plan 2583, PF2 (REVIEW 2558 items 1a and 1b, frame
+# f1-terminal-code-today-and-proposed): with no name the command lists the
+# router's notebooks and starts nothing; with a name it shows that one
+# notebook's code for 5 minutes, with the router's words under it; --hide
+# ends it.
+private def code_cli(args : Array(String)) : {Int32, String, String}
+  stdout = IO::Memory.new
+  stderr = IO::Memory.new
+  status = Burl::CLI.run(["code"] + args, stdout, stderr)
+  {status, stdout.to_s, stderr.to_s}
+end
+
+private def with_shown_router(&)
+  with_code_dir do |_|
+    with_pair_rig(["recipes", "dev-guide"]) do |rig|
+      deadline = Time.instant + 10.seconds
+      until rig.hosts.state("recipes") == "serving" && rig.hosts.state("dev-guide") == "serving"
+        raise "the router was not serving in 10 s" if Time.instant > deadline
+        sleep 10.milliseconds
+      end
+      yield rig
+    end
+  end
+end
+
+private def showing?(rig : PairRig, name : String) : Bool
+  rig.hosts.code_state(name).showing
+end
+
+describe "burl-backend code, a router notebook's code by name" do
+  it "lists each notebook as showing no code, says how to show one, and starts none" do
+    with_shown_router do |rig|
+      status, printed, said = code_cli([] of String)
+      status.should eq(0)
+      said.should eq("")
+      printed.should eq("recipes    no code showing\n" \
+                        "dev-guide  no code showing\n" \
+                        "burl-backend code <notebook> shows one for 5 minutes\n")
+      showing?(rig, "recipes").should be_false
+      showing?(rig, "dev-guide").should be_false
+    end
+  end
+
+  it "shows a named notebook's code for 5 minutes, with the router's words under it" do
+    with_shown_router do |rig|
+      status, printed, said = code_cli(["recipes"])
+      status.should eq(0)
+      said.should eq("")
+      lines = printed.lines
+      lines.size.should eq(2)
+      lines[0].should match(/\Acode \d{6}  \(\d+s\)  recipes  shows 5 min more\z/)
+      lines[1].should eq("words  #{Burl::Identity::Words.for(rig.home.fingerprint)}")
+      showing?(rig, "recipes").should be_true
+      # The control: naming one shows that one only.
+      showing?(rig, "dev-guide").should be_false
+    end
+  end
+
+  it "lists a notebook that shows its code with the minutes it shows for" do
+    with_shown_router do |rig|
+      rig.hosts.show_code("dev-guide")
+      _, printed, _ = code_cli([] of String)
+      printed.lines[0].should eq("recipes    no code showing")
+      printed.lines[1].should match(/\Acode \d{6}  \(\d+s\)  dev-guide  shows 5 min more\z/)
+    end
+  end
+
+  it "ends a notebook's code with --hide" do
+    with_shown_router do |rig|
+      rig.hosts.show_code("recipes")
+      status, printed, _ = code_cli(["recipes", "--hide"])
+      status.should eq(0)
+      printed.should eq("recipes    no code showing\n")
+      showing?(rig, "recipes").should be_false
+    end
+  end
+
+  it "is refused for a name the router does not serve, and shows nothing" do
+    with_shown_router do |rig|
+      status, printed, said = code_cli(["nope"])
+      status.should eq(1)
+      printed.should eq("")
+      said.should match(/\Arefused: .*"nope"/)
+      showing?(rig, "recipes").should be_false
     end
   end
 end
