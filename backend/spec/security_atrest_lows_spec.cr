@@ -3,6 +3,7 @@ require "../src/burl/instance"
 require "../src/burl/identity_file_signer"
 require "../src/burl/serve/host_key"
 require "../src/burl/atomic_replace"
+require "../src/burl/serve"
 
 # Plan 2542, ATREST L1, L2, L3 and L5: the permission and owner checks on
 # what burl keeps outside a notebook. Modes are read under the widest umask
@@ -65,6 +66,74 @@ describe "ATREST L1: lock files are this user's alone" do
       end
       sal_mode(File.join(dir, ".settings.json.lock")).should eq(0o600)
     end
+  end
+
+  it "narrows a lock directory an older build left 0755, and leaves the files in it alone" do
+    sal_in_cache do |cache|
+      locks = File.join(cache, "burl", "locks")
+      Dir.mkdir_p(locks)
+      File.chmod(locks, 0o755)
+      older = File.join(locks, "older.lock")
+      File.write(older, "")
+      File.chmod(older, 0o644)
+      sal_save_one
+      Burl::Database.lock_dir.should eq(locks)
+      sal_mode(locks).should eq(0o700)
+      sal_mode(older).should eq(0o644)
+    end
+  end
+
+  it "leaves the directory a linked lock directory points at as it is" do
+    sal_in_cache do |cache|
+      target = File.join(cache, "elsewhere")
+      Dir.mkdir_p(target)
+      File.chmod(target, 0o755)
+      Dir.mkdir_p(File.join(cache, "burl"))
+      File.symlink(target, File.join(cache, "burl", "locks"))
+      sal_save_one
+      sal_mode(target).should eq(0o755)
+    end
+  end
+
+  it "narrows a 0644 lock an older build left beside a settings-like file" do
+    sal_scratch do |dir|
+      lock = File.join(dir, ".settings.json.lock")
+      File.write(lock, "")
+      File.chmod(lock, 0o644)
+      Burl::AtomicReplace.locked(File.join(dir, "settings.json"), "spec", 100.milliseconds,
+        ->(held : File) { held.flock_exclusive(blocking: false); nil }) { }
+      sal_mode(lock).should eq(0o600)
+    end
+  end
+
+  it "narrows a 0644 lock an older build left beside recent_hosts" do
+    sal_scratch do |dir|
+      path = File.join(dir, "recent_hosts")
+      File.write("#{path}.lock", "")
+      File.chmod("#{path}.lock", 0o644)
+      Burl::Serve::RecentHosts.record!("http://192.0.2.7:7373", nil, Time.utc(2026, 12, 13), path)
+      sal_mode("#{path}.lock").should eq(0o600)
+    end
+  end
+end
+
+# A scratch XDG_CACHE_HOME for one example, put back after.
+private def sal_in_cache(&)
+  cache = File.tempname("burl-sal-cache")
+  saved = ENV["XDG_CACHE_HOME"]?
+  ENV["XDG_CACHE_HOME"] = cache
+  begin
+    yield cache
+  ensure
+    saved ? (ENV["XDG_CACHE_HOME"] = saved) : ENV.delete("XDG_CACHE_HOME")
+    FileUtils.rm_rf(cache)
+  end
+end
+
+private def sal_save_one : Nil
+  with_test_db do |db|
+    Burl::Notes.new(db.db).create(nil, "Locked", body: "a line")
+    db.save
   end
 end
 
