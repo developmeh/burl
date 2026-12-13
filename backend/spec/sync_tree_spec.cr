@@ -523,12 +523,67 @@ describe "the identity rows a pull receives" do
     end
   end
 
+  # What a copy one format behind meets when home's `guidance_writes` rows
+  # name a column its table lacks (v45's `counter` at a v44 copy): the
+  # table and the column by name, and nothing written.
+  it "refuses a guidance_writes column the table here does not have, by name" do
+    st_pair do |home, desk|
+      with_scratch_path do |dest|
+        before = desk.db.scalar("SELECT count(*) FROM guidance_writes").as(Int64)
+        expect_raises(Burl::SyncExchange::Error, /guidance_writes rows name the column "later", which that table here does not have/) do
+          st_pull_forged(home, desk, dest) do |identity|
+            identity.map do |t|
+              t.table == "guidance_writes" ? t.copy_with(columns: t.columns + ["later"]) : t
+            end
+          end
+        end
+        File.exists?(dest).should be_false
+        desk.db.scalar("SELECT count(*) FROM guidance_writes").as(Int64).should eq(before)
+      end
+    end
+  end
+
   # The presence control: the same pull, unforged, is rebuilt.
   it "rebuilds the file when every table and column is one the file has" do
     st_pair do |home, desk|
       with_scratch_path do |dest|
         st_pull_forged(home, desk, dest) { |identity| identity }
         File.exists?(dest).should be_true
+      end
+    end
+  end
+end
+
+# `guidance_acceptance.at_counter` (format v45) is this machine's own: no
+# pull and no send names the table, and a copy pulled from a home that
+# has pressed starts with none of its presses and works without them.
+describe "this machine's guidance presses and a sync" do
+  it "carries no press in a pull or a send, and the pulled copy presses for itself" do
+    st_pair do |home, desk|
+      work = Burl::Notes.new(home.db).all.find { |n| n.title == "Work" }.not_nil!
+      Burl::Guidance.new(home.db).set(work.id, ["Lanes never push."])
+      Burl::Guidance.new(home.db).accept!(work.id)
+      home.save
+      home.db.query_all("SELECT at_counter FROM guidance_acceptance", as: Int64?).should eq([0_i64])
+      with_scratch_path do |dest|
+        plan = Burl::SyncExchange.plan_pull(desk, st_rows(home))
+        tree = Burl::SyncExchange.tree_down(home, plan.want, plan.held)
+        tree.identity.map(&.table).should_not contain("guidance_acceptance")
+        Burl::SyncExchange.up(home, [] of String, whole_identity: true).identity.map(&.table)
+          .should_not contain("guidance_acceptance")
+        Burl::SyncExchange.rebuild!(desk, tree, plan, dest) { |hash| raise "fetched #{hash}" }
+        pulled = Burl::Database.open(dest)
+        begin
+          guidance = Burl::Guidance.new(pulled.db, "another-device")
+          id = Burl::Notes.new(pulled.db).all.find { |n| n.title == "Work" }.not_nil!.id
+          guidance.of(id).map(&.text).should eq(["Lanes never push."])
+          pulled.db.scalar("SELECT count(*) FROM guidance_acceptance WHERE device = 'another-device'").as(Int64).should eq(0)
+          guidance.cascade(id).complete?.should be_false
+          guidance.accept!(id)
+          guidance.cascade(id).text.should eq("Lanes never push.")
+        ensure
+          pulled.close
+        end
       end
     end
   end

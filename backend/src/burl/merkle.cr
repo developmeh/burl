@@ -4110,12 +4110,21 @@ module Burl
     # `burl-note-v1` to free a `burl-note-v1` object would not.
     #
     # The recursive term stays last, which is SQLite's requirement: the
-    # five selects above it are one compound initial-select, and only the
+    # selects above it are one compound initial-select, and only the
     # term that names `reachable` may follow them.
     #
     # The fifth is the note log (ADR-0067): a version a `note_log` row names
     # is a root, as a history point's tree is, so `#gc!` and `#squash_note!`
     # keep it. `#root_hashes` lists the same roots for the garbage memo.
+    #
+    # The sixth and seventh are guidance (format v45, REVIEW 2561): every
+    # hash a `guidance_acceptance` or `guidance_writes` row names, whatever
+    # the row's counter, key or signature. When a note's guidance is
+    # removed no note reaches the text any more, and the box that asks
+    # for the removal to be accepted shows it. Every named hash, not the
+    # latest: which row is latest depends on whose keys count for the
+    # machine reading, and nothing a row says may unroot another row's
+    # object. A row can only root an object this file already holds.
 
     REACHABLE_CTE = <<-SQL
       WITH RECURSIVE reachable(hash) AS (
@@ -4131,6 +4140,10 @@ module Burl
           WHERE (resolved_at IS NULL OR resolution = 'superseded')
           UNION
           SELECT version FROM note_log WHERE version IS NOT NULL
+          UNION
+          SELECT guidance_hash FROM guidance_acceptance
+          UNION
+          SELECT guidance_hash FROM guidance_writes
           UNION
           SELECT e.child_hash
           FROM object_edges e
@@ -4373,6 +4386,8 @@ module Burl
         UNION SELECT mine_hash FROM merge_conflicts WHERE (resolved_at IS NULL OR resolution = 'superseded')
         UNION SELECT theirs_hash FROM merge_conflicts WHERE (resolved_at IS NULL OR resolution = 'superseded')
         UNION SELECT version FROM note_log WHERE version IS NOT NULL
+        UNION SELECT guidance_hash FROM guidance_acceptance
+        UNION SELECT guidance_hash FROM guidance_writes
         SQL
       roots
     end

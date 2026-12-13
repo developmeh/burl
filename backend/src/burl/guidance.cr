@@ -205,13 +205,15 @@ module Burl
     # Who wrote the text `#set` just saved, in the same window, so a refused
     # signature rolls the save back. Only `#set` records: it is the one
     # writer a person or an agent reaches. A conflict's resolution and an
-    # undo put back text somebody already wrote, and a cleared guidance
-    # has no text to sign.
+    # undo put back text somebody already wrote. A save that leaves no
+    # line is a removal, recorded as one (`GuidanceWrites::REMOVED`), so
+    # the bar can name who removed it and a key that counts can sign it.
     private def record_writer!(conn : DB::Connection, note_id : Int64) : Nil
       return unless writer = @writer
-      return unless object = object_for(note_id)
+      hash = object_for(note_id).try(&.hash) || (GuidanceWrites::REMOVED if of(note_id).empty?)
+      return unless hash
       return unless stable_id = conn.query_one?("SELECT stable_id FROM notes WHERE id = ?", note_id, as: String)
-      GuidanceWrites.record!(conn, writer, stable_id, object.hash)
+      GuidanceWrites.record!(conn, writer, stable_id, hash)
     end
 
     # Rewrite one line, keeping its identity — the edit a person makes.
@@ -420,7 +422,10 @@ module Burl
       note_title : String,
       kind : BlockedKind,
       guidance_hash : String? = nil,
-      writer : GuidanceWrites::Writer? = nil do
+      writer : GuidanceWrites::Writer? = nil,
+      # The note's guidance was removed and the removal waits for a press
+      # (Paul, REVIEW 2561). `guidance_hash` is nil: there is no text.
+      removed : Bool = false do
       # A sentence for a person, built here so every surface says the
       # same thing rather than each composing its own. An unaccepted text
       # names whoever wrote it when the file records them (GUIDE-SIGN,
@@ -439,6 +444,9 @@ module Burl
       private def sentence(name : String?) : String
         case kind
         in BlockedKind::Unaccepted
+          if removed
+            return "#{name || "Someone"} removed #{note_title.inspect}'s guidance. This machine has not accepted it."
+          end
           if name
             "#{name} changed #{note_title.inspect}'s guidance. This machine has not accepted it."
           else
@@ -582,7 +590,17 @@ module Burl
           # this state and one does, deliberately, as this branch's
           # positive control. A damaged file can, and so can a future
           # writer that forgets `touch!`.
-          next if of(note.id).empty?
+          #
+          # No rows and no object is a note with no guidance. It is skipped
+          # unless a text was in force here and its removal still waits for
+          # a press (Paul, REVIEW 2561): then it blocks, as a change does.
+          if of(note.id).empty?
+            next unless removal_waiting?(note.stable_id) # rule:guidanceremovalwaits
+            return Cascade.new([] of Segment,
+              Blocked.new(note.stable_id, note.title, BlockedKind::Unaccepted, nil,
+                GuidanceWrites.writer(@db, note.stable_id, GuidanceWrites::REMOVED), removed: true),
+              stopped_at)
+          end
           return Cascade.new([] of Segment,
             Blocked.new(note.stable_id, note.title, BlockedKind::Unreadable), stopped_at)
         end
@@ -590,7 +608,7 @@ module Burl
         # a key. Then a signature whose key counts here (GUIDE-SIGN).
         signed = nil.as(GuidanceWrites::Signed?)
         unless accepted?(note.stable_id, object.hash) ||
-               (signed = GuidanceWrites.in_force(@db, note.stable_id, object.hash))
+               (signed = signed_in_force(note.stable_id, object.hash))
           # **Fails closed: one unaccepted ancestor and nothing comes
           # back.** Not the levels below it, not the levels above it.
           return Cascade.new([] of Segment,
@@ -818,6 +836,76 @@ module Burl
         SQL
     end
 
+    # This machine's press for the note, whatever it names, or nil.
+    def press(note_stable_id : String) : GuidanceWrites::Press?
+      row = @db.query_one?(<<-SQL, note_stable_id, @device_id, as: {Bytes, Int64?})
+        SELECT guidance_hash, at_counter FROM guidance_acceptance WHERE note_stable_id = ? AND device = ?
+        SQL
+      row.try { |(hash, at)| GuidanceWrites::Press.new(hash.hexstring, at) }
+    end
+
+    # The signature that puts this exact text in force on this machine, or
+    # nil (`GuidanceWrites.in_force`, read beside this machine's press).
+    def signed_in_force(note_stable_id : String, guidance_hash : String) : GuidanceWrites::Signed?
+      GuidanceWrites.in_force(@db, note_stable_id, guidance_hash, press(note_stable_id))
+    end
+
+    # A removal of a note's guidance that waits for this machine's press:
+    # who removed it, as the bar names them, and the lines that were in
+    # force here, nil when this file no longer holds them.
+    record Removed, writer : GuidanceWrites::Writer?, lines : Array(String)?
+
+    # Whether a note that holds no guidance had some in force here whose
+    # removal this machine has not accepted.
+    def removal_waiting?(note_stable_id : String) : Bool
+      !GuidanceWrites.removal(@db, note_stable_id, press(note_stable_id)).nil?
+    end
+
+    # The waiting removal of `note_id`'s guidance, or nil when the note
+    # holds guidance or nothing waits.
+    def removed(note_id : Int64) : Removed?
+      return nil unless of(note_id).empty? && object_for(note_id).nil?
+      note = Notes.new(@db).find(note_id) || return nil
+      waiting = GuidanceWrites.removal(@db, note.stable_id, press(note.stable_id)) || return nil
+      Removed.new(GuidanceWrites.writer(@db, note.stable_id, GuidanceWrites::REMOVED),
+        waiting.last_hash.try { |hash| lines_of(hash) })
+    end
+
+    # The lines of the guidance object `hash`, or nil when this file does
+    # not hold it or it is not a guidance object.
+    private def lines_of(hash : String) : Array(String)?
+      return nil unless @merkle.object_tag(hash) == Merkle::GUIDANCE_TAG
+      @merkle.guidance_object(hash).blocks.compact_map { |block| @merkle.block_object(block).text }
+    rescue Merkle::Error
+      nil
+    end
+
+    # Records that this machine accepts the removal of `note_id`'s
+    # guidance, and answers whether one was waiting. The row names
+    # `REMOVED` at the note's highest counter, so a text signed after it
+    # and removed again waits again. Reached as `#accept!` is: never by an
+    # agent.
+    def accept_removal!(note_id : Int64) : Bool
+      return false unless of(note_id).empty? && object_for(note_id).nil?
+      note = Notes.new(@db).find(note_id) || return false
+      waiting = GuidanceWrites.removal(@db, note.stable_id, press(note.stable_id)) || return false
+      record_press!(note.stable_id, GuidanceWrites::REMOVED, waiting.top)
+      true
+    end
+
+    private def record_press!(note_stable_id : String, hash : String, at_counter : Int64) : Nil
+      WriteTransaction.open(@db) do |conn|
+        conn.exec(<<-SQL, note_stable_id, @device_id, Merkle.bin(hash), at_counter)
+          INSERT INTO guidance_acceptance (note_stable_id, device, guidance_hash, at_counter)
+          VALUES (?, ?, ?, ?)
+          ON CONFLICT(note_stable_id, device)
+            DO UPDATE SET guidance_hash = excluded.guidance_hash,
+                          at_counter = excluded.at_counter,
+                          accepted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+          SQL
+      end
+    end
+
     private def stop_set(stable_ids : Array(String)) : Set(String)
       found = Set(String).new
       return found if stable_ids.empty?
@@ -851,15 +939,11 @@ module Burl
       # busy_timeout from inside a frame and raised a plain
       # `SQLite3::Exception` rather than `WriteRefused`. The same goes for
       # the three below.
-      WriteTransaction.open(@db) do |conn|
-        conn.exec(<<-SQL, note.stable_id, @device_id, Merkle.bin(object.hash))
-          INSERT INTO guidance_acceptance (note_stable_id, device, guidance_hash)
-          VALUES (?, ?, ?)
-          ON CONFLICT(note_stable_id, device)
-            DO UPDATE SET guidance_hash = excluded.guidance_hash,
-                          accepted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-          SQL
-      end
+      #
+      # The press records the note's highest counter as it stands, so a
+      # text some key signed before this press is not in force again over
+      # it (`GuidanceWrites.in_force`).
+      record_press!(note.stable_id, object.hash, GuidanceWrites.top_counter(@db, note.stable_id))
       object.hash
     end
 

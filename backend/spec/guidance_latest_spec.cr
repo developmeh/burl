@@ -67,15 +67,45 @@ private def glatest_complete?(db : Burl::Database, note : Burl::Note) : Bool
   Burl::Guidance.new(db.db, writer: nil).cascade(note.id).complete?
 end
 
+private def glatest_hash(db : Burl::Database, note : Burl::Note) : String
+  Burl::Guidance.new(db.db, writer: nil).object_for(note.id).not_nil!.hash
+end
+
+private def glatest_notebook(db : Burl::Database) : String
+  Burl::Identity::Link.notebook_of(db.db).not_nil!
+end
+
+# A signed row written by hand: `machine` over `hash` at `counter`, signed
+# under the counted statement unless `bytes` gives another.
+private def glatest_row(db : Burl::Database, machine : GuidanceLatestKey, note : Burl::Note, hash : String,
+                        counter : Int64, bytes : Bytes? = nil) : Nil
+  name = machine.root.name
+  bytes ||= Burl::GuidanceWrites.statement(glatest_notebook(db), note.stable_id, Burl::Merkle.bin(hash), counter,
+    name, "ui", name, machine.fingerprint)
+  db.db.exec "INSERT INTO guidance_writes (note_stable_id, guidance_hash, author, client, host, key_fingerprint, signature, counter) " \
+             "VALUES (?, ?, ?, 'ui', ?, ?, ?, ?)", note.stable_id, Burl::Merkle.bin(hash), name, name,
+    machine.fingerprint, machine.sign(bytes), counter
+end
+
+private def glatest_counters(db : Burl::Database, note : Burl::Note) : Array(Int64)
+  db.db.query_all("SELECT counter FROM guidance_writes WHERE note_stable_id = ? AND key_fingerprint <> '' ORDER BY counter",
+    note.stable_id, as: Int64)
+end
+
+# lenovo is home, pauls-mbp is linked with it, dana-mbp is another person.
 private def with_glatest_home(&)
-  lenovo = GuidanceLatestKey.new("lenovo")
+  lenovo, mac, dana = GuidanceLatestKey.new("lenovo"), GuidanceLatestKey.new("pauls-mbp"), GuidanceLatestKey.new("dana-mbp")
   with_scratch_path do |path|
     db = Burl::Database.create(path)
     begin
-      Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, lenovo.root) }
+      Burl::WriteTransaction.open(db.db) do |conn|
+        {lenovo, mac, dana}.each { |m| Burl::Identity.record_root!(conn, m.root) }
+      end
+      Burl::Identity::Link.sign_half!(db.db, lenovo, mac.fingerprint)
+      Burl::Identity::Link.sign_half!(db.db, mac, lenovo.fingerprint)
       glatest_as(lenovo) do
         note = Burl::Notes.new(db.db, writer: nil).create(nil, "Work", body: "")
-        yield db, lenovo, note
+        yield db, lenovo, note, mac, dana
       end
     ensure
       db.close
@@ -99,6 +129,133 @@ describe "the latest signed write of a note's guidance" do
       glatest_signed_write(db, lenovo, note, ["Lanes never push."])
       glatest_signed_write(db, lenovo, note, ["Lanes never push.", "Lanes never merge."])
       glatest_signed_write(db, lenovo, note, ["Lanes never push."])
+      glatest_complete?(db, note).should be_true
+      glatest_counters(db, note).should eq([1_i64, 2_i64, 3_i64])
+    end
+  end
+
+  it "reads a row only under the statement its counter names, and a row that fails names nobody" do
+    with_glatest_home do |db, lenovo, note|
+      Burl::Guidance.new(db.db, writer: nil).set(note.id, ["Lanes never push."])
+      hash = glatest_hash(db, note)
+      bin = Burl::Merkle.bin(hash)
+      earlier = Burl::GuidanceWrites.statement(note.stable_id, bin, "lenovo", "ui", "lenovo", lenovo.fingerprint)
+      counted = Burl::GuidanceWrites.statement(glatest_notebook(db), note.stable_id, bin, 0_i64, "lenovo", "ui", "lenovo", lenovo.fingerprint)
+      # A counted row signed as rows before v45 were.
+      glatest_row(db, lenovo, note, hash, 1_i64, earlier)
+      glatest_complete?(db, note).should be_false
+      Burl::GuidanceWrites.writer(db.db, note.stable_id, hash).should be_nil
+      db.db.exec "DELETE FROM guidance_writes"
+      # A row with no count signed as a counted row is.
+      glatest_row(db, lenovo, note, hash, 0_i64, counted)
+      glatest_complete?(db, note).should be_false
+      Burl::GuidanceWrites.writer(db.db, note.stable_id, hash).should be_nil
+      db.db.exec "DELETE FROM guidance_writes"
+      # Each under its own statement is in force.
+      glatest_row(db, lenovo, note, hash, 0_i64, earlier)
+      glatest_complete?(db, note).should be_true
+      glatest_row(db, lenovo, note, hash, 1_i64)
+      glatest_complete?(db, note).should be_true
+    end
+  end
+
+  it "puts neither text in force when two rows at the highest counter name different texts" do
+    with_glatest_home do |db, lenovo, note, mac|
+      glatest_signed_write(db, lenovo, note, ["Lanes never push."])
+      glatest_complete?(db, note).should be_true
+      other = OpenSSL::Digest.new("SHA256").update("the other machine's text").final.hexstring
+      glatest_row(db, mac, note, other, 1_i64)
+      glatest_complete?(db, note).should be_false
+      db.db.exec "DELETE FROM guidance_writes WHERE key_fingerprint = ?", mac.fingerprint
+      glatest_complete?(db, note).should be_true
+    end
+  end
+
+  it "keeps a pressed text when an unsigned writer puts back the text signed before the press" do
+    with_glatest_home do |db, lenovo, note|
+      glatest_signed_write(db, lenovo, note, ["Lanes never push."])
+      glatest_unsigned_write(db, note, ["Lanes never push.", "Lanes never merge."])
+      glatest_complete?(db, note).should be_false
+      Burl::Guidance.new(db.db, writer: nil).accept!(note.id)
+      glatest_complete?(db, note).should be_true
+      glatest_unsigned_write(db, note, ["Lanes never push."])
+      glatest_complete?(db, note).should be_false
+      # The machine's own key signing it again is later than the press.
+      glatest_unsigned_write(db, note, ["Lanes never push.", "Lanes never merge."])
+      glatest_signed_write(db, lenovo, note, ["Lanes never push."])
+      glatest_complete?(db, note).should be_true
+    end
+  end
+
+  # What was in force at the update stays in force: a row signed before
+  # the counter, on a note this machine once pressed Accept on for some
+  # other text.
+  it "reads a press from before the counter as older than every signature" do
+    with_glatest_home do |db, lenovo, note|
+      Burl::Guidance.new(db.db, writer: nil).set(note.id, ["Lanes never push."])
+      hash = glatest_hash(db, note)
+      glatest_row(db, lenovo, note, hash, 0_i64,
+        Burl::GuidanceWrites.statement(note.stable_id, Burl::Merkle.bin(hash), "lenovo", "ui", "lenovo", lenovo.fingerprint))
+      other = OpenSSL::Digest.new("SHA256").update("a text pressed long ago").final
+      db.db.exec "INSERT INTO guidance_acceptance (note_stable_id, device, guidance_hash) VALUES (?, ?, ?)",
+        note.stable_id, Burl::DeviceId.current, other
+      glatest_complete?(db, note).should be_true
+      # The same press made at v45 is later than that row.
+      db.db.exec "UPDATE guidance_acceptance SET at_counter = 0"
+      glatest_complete?(db, note).should be_false
+    end
+  end
+
+  it "does not bring an earlier text back when the machine that signed the later one is ended" do
+    with_glatest_home do |db, lenovo, note, mac|
+      glatest_signed_write(db, lenovo, note, ["Lanes never push."])
+      glatest_signed_write(db, mac, note, ["Lanes never push.", "Lanes never merge."])
+      glatest_complete?(db, note).should be_true
+      Burl::Identity::Link.revoke_key!(db.db, lenovo, mac.fingerprint)
+      # The ended machine's text is not in force, and neither is the one before it.
+      glatest_complete?(db, note).should be_false
+      glatest_unsigned_write(db, note, ["Lanes never push."])
+      glatest_complete?(db, note).should be_false
+      # A machine still held signs above the ended one's row.
+      glatest_signed_write(db, lenovo, note, ["Lanes never push.", "Lanes may read."])
+      glatest_complete?(db, note).should be_true
+      glatest_counters(db, note).should eq([1_i64, 2_i64, 3_i64])
+    end
+  end
+
+  it "does not bring an earlier text back when the person who signed the later one is no longer trusted" do
+    with_glatest_home do |db, lenovo, note, _mac, dana|
+      Burl::Identity::Trust.record!(db.db, lenovo, dana.fingerprint, "trusted")
+      glatest_signed_write(db, lenovo, note, ["Lanes never push."])
+      glatest_signed_write(db, dana, note, ["Lanes never push.", "Lanes never merge."])
+      glatest_complete?(db, note).should be_true
+      Burl::Identity::Trust.record!(db.db, lenovo, dana.fingerprint, "none")
+      glatest_unsigned_write(db, note, ["Lanes never push."])
+      glatest_complete?(db, note).should be_false
+    end
+  end
+
+  it "does not let a key that never counted here set the order" do
+    with_glatest_home do |db, lenovo, note, _mac, dana|
+      glatest_signed_write(db, lenovo, note, ["Lanes never push."])
+      other = OpenSSL::Digest.new("SHA256").update("a stranger's text").final.hexstring
+      glatest_row(db, dana, note, other, Int64::MAX)
+      glatest_complete?(db, note).should be_true
+      glatest_signed_write(db, lenovo, note, ["Lanes never push.", "Lanes never merge."])
+      glatest_complete?(db, note).should be_true
+      glatest_counters(db, note).should eq([1_i64, 2_i64, Int64::MAX])
+    end
+  end
+
+  it "takes the largest counter again when the note is already at it, and then waits for a press" do
+    with_glatest_home do |db, lenovo, note|
+      Burl::Guidance.new(db.db, writer: nil).set(note.id, ["Lanes never push."])
+      glatest_row(db, lenovo, note, glatest_hash(db, note), Int64::MAX)
+      glatest_complete?(db, note).should be_true
+      glatest_signed_write(db, lenovo, note, ["Lanes never push.", "Lanes never merge."])
+      glatest_counters(db, note).should eq([Int64::MAX, Int64::MAX])
+      glatest_complete?(db, note).should be_false
+      Burl::Guidance.new(db.db, writer: nil).accept!(note.id)
       glatest_complete?(db, note).should be_true
     end
   end

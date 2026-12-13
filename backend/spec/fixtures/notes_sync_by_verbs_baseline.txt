@@ -5,6 +5,9 @@
 # Re-recorded for format v42 (plan 2320 WLOG-1, on 973f40254), twice, identical: every note_log
 # row gained a via cell, which moves the ids' labels. With via left out, every example held
 # to the record before it (120 examples, 0 failures).
+# Re-recorded for format v45 (plan 2542, on f6823f0b with lane-sec-v45), twice, identical: guidance_writes rows
+# gained counter and guidance_acceptance rows at_counter, which moves the ids' labels. With those two columns left
+# out, every by-verbs example held to the record before it (120 examples, 0 failures).
 switch	answer.holds	1 b8999360815a8ee5
 switch	answer.times	1 f98511cc81d59c4e
 switch	answer.title	1 9abe2b2bc2b68a5b
@@ -19,29 +22,29 @@ switch	phone.notes	1 1f076f3d7f2a6872
 switch	phone.object_edges	23 b3add7ebcda8e004
 switch	phone.objects	21 11429544edb9fe92
 switch	phone.published_copies	1 d2756c0ec2d1e211
-send	answer.notes	1 129632fe02ffcc95
-send	answer.ordinals	1 3baefdc276cb14d6
-send	home.blocks	5 4afa223d93b96a48
-send	home.edge_copies	1 69db58b4a63323bc
-send	home.guidance_acceptance	1 7bd6a08f5afe1bcd
-send	home.guidance_blocks	1 6e22faca0e10679a
-send	home.merkle_roots	6 1045ddf59ad00e52
-send	home.note_hashes	3 0835609dab18b53c
-send	home.note_log	3 4f85c9b2e99a8c44
+send	answer.notes	1 e567b1648df8c906
+send	answer.ordinals	1 987407d21d4cf565
+send	home.blocks	5 d7d81f9bf34bd018
+send	home.edge_copies	1 b2d403cf99c5ff49
+send	home.guidance_acceptance	1 7180b34f1e783390
+send	home.guidance_blocks	1 1a78922aff21edfc
+send	home.merkle_roots	6 21b838c3d00e4564
+send	home.note_hashes	3 ef2fee1e7430839f
+send	home.note_log	3 6eace6531e4b0c1b
 send	home.notebook_identity	1 dd11f44fda3467f4
-send	home.notes	3 f636e2aa7d913b68
-send	home.object_edges	18 f53c63ea6f0bd3c3
-send	home.objects	18 594afc25fd13ce12
+send	home.notes	3 a28c573a37a9b468
+send	home.object_edges	18 7484c356597241e2
+send	home.objects	18 9338a7c36e94b30e
 pull	rebuilt.blocks	5 cb9bb36c4396846f
-pull	rebuilt.edge_copies	2 912533b621d5acd5
-pull	rebuilt.guidance_acceptance	1 91c8a18a4f33a7dc
-pull	rebuilt.guidance_blocks	1 f925fecef2edc04a
+pull	rebuilt.edge_copies	2 15077928da82b936
+pull	rebuilt.guidance_acceptance	1 e90ee8d6c57c30f3
+pull	rebuilt.guidance_blocks	1 b1c668faf8037076
 pull	rebuilt.merkle_roots	3 badc64dc0074db67
-pull	rebuilt.note_hashes	3 efbe08efad45ddb3
+pull	rebuilt.note_hashes	3 e630ea51c883da12
 pull	rebuilt.notebook_identity	1 2cf927a1c1f3c4f1
-pull	rebuilt.notes	3 9a6d96ca7566d6ed
-pull	rebuilt.object_edges	26 1b06a8c24dd8539e
-pull	rebuilt.objects	24 e1b60e15d6454779
+pull	rebuilt.notes	3 9e09d8056e68b18e
+pull	rebuilt.object_edges	26 1b7f4181b9227130
+pull	rebuilt.objects	24 43db7a5c8cb5aab7
 pull	rebuilt.shortcuts	1 16bda4d8afadd09b
 pull	rebuilt.sync_peer_roots	7 996e1673161171b1
 pull	rebuilt.sync_peers	1 4e2b0c95215b68b1

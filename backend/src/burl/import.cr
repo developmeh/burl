@@ -2812,9 +2812,11 @@ module Burl
     # identity table that this format rebuilt. The check reads the raw
     # source before `Database.open` migrates it, so a v39 file's
     # `line_attributions` arrives in the v39 spelling; refusing it would
-    # refuse every drain of a copy made by v1.81.0 or earlier.
+    # refuse every drain of a copy made by v1.81.0 or earlier. The same
+    # goes for `guidance_writes` as v40 to v44 spelled it.
     private def self.earlier_identity_ddl?(name : String, stored : String) : Bool
-      name == "line_attributions" && stored == Migrate::LINE_ATTRIBUTIONS_V39
+      (name == "line_attributions" && stored == Migrate::LINE_ATTRIBUTIONS_V39) ||
+        (name == "guidance_writes" && stored == Migrate::GUIDANCE_WRITES_V44)
     end
 
     # Names both formats (plan 282, DEVVERSION). It used to say "notebook

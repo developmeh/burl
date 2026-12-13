@@ -98,6 +98,15 @@ module Burl
         winner(db, subject, home).try { |(level, _, _)| level unless level == "none" }
       end
 
+      # Whether some record `home` reads, a record by a machine ended since
+      # included, put `subject` at a level whose guidance counts: `trusted`
+      # for a person, `guidance` for an agent. True after the level was taken
+      # back, which is what `GuidanceWrites` asks: a key that counted before.
+      def self.granted_before?(db : DB::Database | DB::Connection, subject : String, home : String) : Bool
+        held, ended = counting(db, subject, home)
+        (held + ended).any? { |(level, _, _)| level == "trusted" || level == "guidance" }
+      end
+
       # Every person this file trusts at `verified` or `trusted`, as `home`
       # reads it, by name. Agent aliases are not people and are not listed.
       def self.people(db : DB::Database | DB::Connection, home : String) : Array(Person)

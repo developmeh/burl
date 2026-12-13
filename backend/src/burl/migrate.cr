@@ -360,7 +360,16 @@ module Burl
     # hashes as it did and nothing rehashes. A column older builds do not
     # declare, and one their INSERTs leave out, so every burl at 43 or
     # older opens a v44 file read-only (ADR-0025). See `#to_v44`.
-    CURRENT_VERSION = 44
+    #
+    # **45 is a counter on a guidance write** (plan 2542, REVIEW 2559 item
+    # 7 and REVIEW 2561). `guidance_writes.counter`, in the primary key, by
+    # rebuild, 0 on every existing row, so a signed write of a note's
+    # guidance has an order that travels with it. Outside the hash, so no
+    # rehash. A column older builds do not declare, so every burl at 44 or
+    # older opens a v45 file read-only (ADR-0025). `guidance_acceptance.
+    # at_counter` rides it, a column on this machine's own table. See
+    # `#to_v45`.
+    CURRENT_VERSION = 45
 
     # The format a `.burl` is stamped with, read off its SQLite header
     # (`PRAGMA user_version` is the four big-endian bytes at offset 60),
@@ -890,6 +899,8 @@ module Burl
               # equal to what the hash already read, so before the rehash
               # step and changing nothing it computes.
               migrated = true if step(span, "v44") { to_v44(conn) }
+              # v45 (plan 2542): `guidance_writes.counter`, outside the hash.
+              migrated = true if step(span, "v45") { to_v45(conn) }
               # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
               # and **it has no version number at all** -- not even a
               # skipped one. See `#live_tree_current?` for why the tag on
@@ -4631,6 +4642,60 @@ module Burl
       true
     end
 
+    # 44 -> 45 (plan 2542, REVIEW 2559 item 7): `guidance_writes` gains
+    # `counter`, the order of a note's signed guidance writes, and the
+    # counter joins the primary key, so the same key signing the same text
+    # again is a new row.
+    #
+    # By rebuild, because a primary key cannot be changed by `ALTER`, in
+    # `#line_attributions_arrival!`'s shape: the old table renamed aside and
+    # the new one created from `IDENTITY_DDL`, never renamed into place.
+    # Every row is carried with counter 0, in the order it arrived, so
+    # "the row that arrived last" names the same writer after as before. No
+    # signature is made or changed, so no key is asked for. A row with
+    # counter 0 is read under the statement it was signed under
+    # (`GuidanceWrites`), so guidance in force before is in force after.
+    #
+    # The table is in no note object, so no hash moves (`migrate_v45_spec`).
+    # Nothing references it and it has no triggers or indexes of its own.
+    # Probed on the schema, not the number (ADR-0025): `#to_v32` and
+    # `#to_v40` create it from `IDENTITY_DDL`, so an older file that never
+    # had it arrives here with the column.
+    #
+    # And `guidance_acceptance` gains `at_counter`, the note's highest
+    # counter when this machine pressed, so a press has a place in that
+    # order. NULL on every existing row: a press from before v45 is older
+    # than every signature. This machine's own table, in no hash and
+    # carried by no drain or sync. Each half is probed on its own.
+    private def self.to_v45(conn : DB::Connection) : Bool
+      changed = guidance_writes_counter!(conn)
+      if table?(conn, "guidance_acceptance") && !column?(conn, "guidance_acceptance", "at_counter")
+        conn.exec "ALTER TABLE guidance_acceptance ADD COLUMN at_counter INTEGER"
+        changed = true
+      end
+      changed
+    end
+
+    private def self.guidance_writes_counter!(conn : DB::Connection) : Bool
+      return false unless table?(conn, "guidance_writes")
+      return false if column?(conn, "guidance_writes", "counter")
+      conn.exec "PRAGMA legacy_alter_table = ON"
+      begin
+        conn.exec "ALTER TABLE guidance_writes RENAME TO guidance_writes_v44"
+      ensure
+        conn.exec "PRAGMA legacy_alter_table = OFF"
+      end
+      conn.exec IDENTITY_DDL["guidance_writes"]
+      conn.exec <<-SQL
+        INSERT INTO guidance_writes
+          (note_stable_id, guidance_hash, author, client, host, key_fingerprint, signature, at, counter)
+        SELECT note_stable_id, guidance_hash, author, client, host, key_fingerprint, signature, at, 0
+          FROM guidance_writes_v44 ORDER BY rowid
+        SQL
+      conn.exec "DROP TABLE guidance_writes_v44"
+      true
+    end
+
     # `note_files`, its index and its two GC triggers, for `#to_v44`.
     # Spelled as `schema.sql` spells them, because `migrate_spec` holds a
     # migrated file's `sqlite_schema` against a fresh one's. Ordered: the
@@ -5074,17 +5139,19 @@ module Burl
         SQL
       "guidance_writes" => <<-SQL,
         CREATE TABLE guidance_writes (
-            note_stable_id  TEXT NOT NULL,
-            guidance_hash   BLOB NOT NULL CHECK (length(guidance_hash) = 32),
-            author          TEXT NOT NULL,
-            client          TEXT NOT NULL CHECK (client IN ('ui', 'cli', 'mcp', 'import')),
-            host            TEXT NOT NULL CHECK (host <> ''),
-            key_fingerprint TEXT NOT NULL DEFAULT '',
-            signature       BLOB NOT NULL DEFAULT x'',
-            at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-            PRIMARY KEY (note_stable_id, guidance_hash, author, client, host, key_fingerprint, signature),
-            CHECK ((key_fingerprint = '') = (length(signature) = 0)),
-            CHECK (key_fingerprint = '' OR length(signature) = 64)
+        note_stable_id TEXT NOT NULL,
+        guidance_hash BLOB NOT NULL CHECK (length(guidance_hash) = 32),
+        author TEXT NOT NULL,
+        client TEXT NOT NULL CHECK (client IN ('ui', 'cli', 'mcp', 'import')),
+        host TEXT NOT NULL CHECK (host <> ''),
+        key_fingerprint TEXT NOT NULL DEFAULT '',
+        signature BLOB NOT NULL DEFAULT x'',
+        at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        counter INTEGER NOT NULL DEFAULT 0 CHECK (counter >= 0),
+        PRIMARY KEY (note_stable_id, guidance_hash, author, client, host, key_fingerprint, signature, counter),
+        CHECK ((key_fingerprint = '') = (length(signature) = 0)),
+        CHECK (key_fingerprint = '' OR length(signature) = 64),
+        CHECK (key_fingerprint <> '' OR counter = 0)
         ) STRICT
         SQL
       "shader_writes" => <<-SQL,
@@ -5192,6 +5259,26 @@ module Burl
           seq            INTEGER NOT NULL CHECK (seq >= 0),
           write_id       TEXT NOT NULL,
           PRIMARY KEY (line_stable_id, content_hash, seq, write_id)
+      ) STRICT
+      SQL
+
+    # `guidance_writes` as every build from v40 to v44 spells it, accepted by
+    # a drain beside `IDENTITY_DDL`'s for `LINE_ATTRIBUTIONS_V39`'s reason:
+    # every released file up to v44 holds this text, and the open that
+    # follows migrates the source's copy to v45.
+    GUIDANCE_WRITES_V44 = <<-SQL
+      CREATE TABLE guidance_writes (
+          note_stable_id  TEXT NOT NULL,
+          guidance_hash   BLOB NOT NULL CHECK (length(guidance_hash) = 32),
+          author          TEXT NOT NULL,
+          client          TEXT NOT NULL CHECK (client IN ('ui', 'cli', 'mcp', 'import')),
+          host            TEXT NOT NULL CHECK (host <> ''),
+          key_fingerprint TEXT NOT NULL DEFAULT '',
+          signature       BLOB NOT NULL DEFAULT x'',
+          at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+          PRIMARY KEY (note_stable_id, guidance_hash, author, client, host, key_fingerprint, signature),
+          CHECK ((key_fingerprint = '') = (length(signature) = 0)),
+          CHECK (key_fingerprint = '' OR length(signature) = 64)
       ) STRICT
       SQL
 

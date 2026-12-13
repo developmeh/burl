@@ -1243,6 +1243,9 @@ module Burl
           if hash
             db.save
             stdout.puts "accepted #{note.title.inspect}'s guidance (#{hash[0, 12]}...)"
+          elsif guidance.accept_removal!(note.id)
+            db.save
+            stdout.puts "accepted the removal of #{note.title.inspect}'s guidance"
           else
             stdout.puts "#{note.title.inspect} carries no guidance; nothing to accept"
           end

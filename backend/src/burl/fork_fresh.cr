@@ -33,13 +33,14 @@ module Burl
     module Fresh
       # Changes whenever what a digest covers changes, so an old phone and
       # a new home never compare equal by accident.
-      TAG = "burl-fork-fresh-v4"
+      TAG = "burl-fork-fresh-v5"
 
       # The identity rows `copy_identity` copies are `Identity::Rows.for_fork`'s.
       # `key_revocations` joined at v38 (plan 411, F4b), and `trust_records`
       # at v40 (REVIEW 2187), which is why the tag moved each time; v4 is
       # `shader_writes` (v41, SHADER-TRUST), which `.identity` digests for
-      # the file's shaders only. A row is digested by its carried columns
+      # the file's shaders only; v5 is `guidance_writes.counter` (v45, plan
+      # 2542), a carried column. A row is digested by its carried columns
       # (`Migrate.carried_columns`): `line_attributions.arrival` is each
       # file's own numbering, so home's and a fresh fork's differ, and
       # digesting it would read every fork as changed.

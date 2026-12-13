@@ -1696,18 +1696,35 @@ CREATE TABLE trust_records (
 -- whose guidance counts has signed is accepted without a press. Unsigned
 -- is `''` and `x''` rather than NULL, so the primary key alone refuses a
 -- duplicate. New and empty at v40; GUIDE-SIGN writes and reads it.
+--
+-- `counter` (v45; plan 2542, REVIEW 2559 item 7) is the order of a note's
+-- signed writes: a signed row takes one above the note's highest, the
+-- counter is in what the key signs, and only the rows at the highest can
+-- put a text in force. It is in the primary key, so the same key signing
+-- the same text again is a new row. 0 on an unsigned row and on every row
+-- signed before v45, which is read under the statement of that time.
+-- A removal's row holds `GuidanceWrites::REMOVED` as its hash.
+--
+-- **Written without indentation, and that is measured.** A file stores
+-- this text as written. Indented and aligned as the other tables are, it
+-- is 52 bytes longer, `sqlite_schema` takes one more page, and a new
+-- file is 4096 bytes larger, which is the size every render golden's
+-- footer shows. At 730 bytes a new file is the size it was at v44
+-- (120 pages for the stripped schema, measured with sqlite3).
 CREATE TABLE guidance_writes (
-    note_stable_id  TEXT NOT NULL,
-    guidance_hash   BLOB NOT NULL CHECK (length(guidance_hash) = 32),
-    author          TEXT NOT NULL,
-    client          TEXT NOT NULL CHECK (client IN ('ui', 'cli', 'mcp', 'import')),
-    host            TEXT NOT NULL CHECK (host <> ''),
-    key_fingerprint TEXT NOT NULL DEFAULT '',
-    signature       BLOB NOT NULL DEFAULT x'',
-    at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    PRIMARY KEY (note_stable_id, guidance_hash, author, client, host, key_fingerprint, signature),
-    CHECK ((key_fingerprint = '') = (length(signature) = 0)),
-    CHECK (key_fingerprint = '' OR length(signature) = 64)
+note_stable_id TEXT NOT NULL,
+guidance_hash BLOB NOT NULL CHECK (length(guidance_hash) = 32),
+author TEXT NOT NULL,
+client TEXT NOT NULL CHECK (client IN ('ui', 'cli', 'mcp', 'import')),
+host TEXT NOT NULL CHECK (host <> ''),
+key_fingerprint TEXT NOT NULL DEFAULT '',
+signature BLOB NOT NULL DEFAULT x'',
+at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+counter INTEGER NOT NULL DEFAULT 0 CHECK (counter >= 0),
+PRIMARY KEY (note_stable_id, guidance_hash, author, client, host, key_fingerprint, signature, counter),
+CHECK ((key_fingerprint = '') = (length(signature) = 0)),
+CHECK (key_fingerprint = '' OR length(signature) = 64),
+CHECK (key_fingerprint <> '' OR counter = 0)
 ) STRICT;
 
 -- Who wrote one exact shader source (plan 411, REVIEW 2247, SHADER-TRUST):
@@ -2123,11 +2140,20 @@ CREATE TABLE guidance_blocks (
 -- moves on, the accepted object becomes collectable; an FK would
 -- either pin it for ever or delete the record. The record's job is to
 -- say what a person agreed to, which outlives the bytes they agreed to.
+-- Since v45 the hash a row names is a root for collection
+-- (`Merkle::REACHABLE_CTE`), so the text this machine last accepted can
+-- still be shown when its guidance is removed. A row can also name
+-- `GuidanceWrites::REMOVED`: this machine accepted a removal.
+--
+-- `at_counter` (v45) is the note's highest `guidance_writes.counter` when
+-- the press was made, so a press has a place among the signed writes.
+-- NULL for a press from before v45, which is older than every signature.
 CREATE TABLE guidance_acceptance (
     note_stable_id TEXT NOT NULL,
     device         TEXT NOT NULL,
     guidance_hash  BLOB NOT NULL,
     accepted_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    at_counter     INTEGER,
     PRIMARY KEY (note_stable_id, device)
 ) STRICT;
 
@@ -2710,4 +2736,4 @@ CREATE TABLE write_log (
 -- **44 is the per-note attachment filename** (plan 280, #418-b):
 -- `note_files.filename`, rebuilt NOT NULL and filled from `files.name_hint`,
 -- the name every note object already hashed, so nothing rehashes.
-PRAGMA user_version = 44;
+PRAGMA user_version = 45;

@@ -689,7 +689,7 @@ module Burl
             # agent whose box is ticked), and true when the text was already
             # there and this machine had accepted it.
             pressed = object.try { |o| guidance.accepted?(note.stable_id, o.hash) } || false
-            signed = object.try { |o| GuidanceWrites.in_force(@db.db, note.stable_id, o.hash) } unless pressed
+            signed = object.try { |o| guidance.signed_in_force(note.stable_id, o.hash) } unless pressed
             json.field "accepted", pressed || !signed.nil?
             if pressed
               json.field "accepted_by", "press"
@@ -699,6 +699,11 @@ module Burl
             elsif object
               json.field "reason", Guidance::Blocked.new(note.stable_id, note.title, Guidance::BlockedKind::Unaccepted,
                 object.hash, GuidanceWrites.writer(@db.db, note.stable_id, object.hash)).reason_for_agent
+            elsif guidance.removal_waiting?(note.stable_id)
+              # No lines now, and a text was in force here: the removal waits
+              # for a press, and every note under this one is blocked on it.
+              json.field "reason", Guidance::Blocked.new(note.stable_id, note.title, Guidance::BlockedKind::Unaccepted,
+                nil, GuidanceWrites.writer(@db.db, note.stable_id, GuidanceWrites::REMOVED), removed: true).reason_for_agent
             end
           end
         end
