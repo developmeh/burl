@@ -196,18 +196,17 @@ launch B measure "$OPEN_B,pair-pin-check"
 quit_side B
 M="$OUT/B/measure.json"
 B_URL="$(centre "$M" panel.serve.field 0)"
-B_CODE="$(centre "$M" panel.serve.field 1)"
 B_WORD="$(centre "$M" panel.serve.pair-word)"
 B_CONTINUE="$(centre "$M" panel.serve.pair-continue)"
 read -r px py pw ph <<<"$(region "$M" panel.serve)"
-for p in B_URL B_CODE B_WORD B_CONTINUE ph; do
+for p in B_URL B_WORD B_CONTINUE ph; do
   [ -n "${!p:-}" ] && [ "${!p}" != "<absent>" ] || die "$p was not measured: a region is missing from the manifest"
 done
 # `draw_serve_buttons`: four equal parts under the band, padded 10, 28
 # high, Pair the fourth (serve-discovery-pull.sh measures Pull the same way).
 quarter=$(((pw - 20 - 3 * 10) / 4))
 B_PAIR="$((px + 10 + 3 * (quarter + 10) + quarter / 2)) $((py + ph - 10 - 14))"
-rd_note "B: address $B_URL, code $B_CODE, word $B_WORD, Continue $B_CONTINUE, Pair $B_PAIR"
+rd_note "B: address $B_URL, word $B_WORD, Continue $B_CONTINUE, Pair $B_PAIR"
 rd_check_eq "0 the pinned check asks for nixos's third word, as drawn" \
   "2|Type the third word nixos shows beside its code:" "$(mf "$M" '$j->{pair_check}{position} . "|" . $j->{pair_check}{prompt}')"
 
@@ -221,12 +220,13 @@ serve_a() { # tag
   rd_note "A serves on $A_ADDRESS"
 }
 
-# B types A's address and `code`, and clicks Pair.
+# B types A's address, Tab, then `code`, and clicks Pair. A click on the
+# code field does not move the keyboard there; Tab does (`#pull_focus_next!`).
 pair_from_b() { # code
   use B
   click_at "$B_URL"
   type_text "$A_ADDRESS"
-  click_at "$B_CODE"
+  rd_key Tab
   type_text "$1"
   click_at "$B_PAIR"
   sleep 2
