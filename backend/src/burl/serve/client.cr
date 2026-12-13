@@ -182,13 +182,18 @@ module Burl
       # empty -- which is precisely the case SSH's own trust-on-first-use
       # cannot cover and burl's can, because burl's out-of-band channel
       # (the screen showing the code) is already part of the ritual.
+      #
+      # A `Signed` credential carries the fingerprint of the host it was
+      # paired with, and that is the one expected when the caller names
+      # none (`.paired_host`): a paired machine takes only that host for
+      # home, at an address it has pinned and at one it has never seen.
       def self.authenticate(base_url : String, code : Credential,
                             expect : String? = nil,
                             known_hosts : String = KnownHosts.path) : {Identity, KnownHosts::Verdict}
         identity = identify(base_url, code)
-        if expect && expect != identity.fingerprint
+        if (named = expect || paired_host(code)) && named != identity.fingerprint
           raise Unverified.new(
-            "#{base_url} offered #{identity.fingerprint} and you named #{expect}. " \
+            "#{base_url} offered #{identity.fingerprint} and you named #{named}. " \
             "Nothing was fetched")
         end
         {identity, KnownHosts.check!(base_url, identity.fingerprint, known_hosts)}

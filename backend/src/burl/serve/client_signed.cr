@@ -61,6 +61,12 @@ module Burl
         built
       end
 
+      # The host fingerprint a paired machine's credential carries, or nil
+      # for a code or a bearer, which name no host.
+      private def self.paired_host(code : Credential) : String?
+        code.host_fingerprint if code.is_a?(Signed)
+      end
+
       private def self.signed(base_url : String, code : Signed, statement : Bytes) : Bytes
         code.signer.sign(statement)
       rescue ex : Burl::Identity::SignRefused
