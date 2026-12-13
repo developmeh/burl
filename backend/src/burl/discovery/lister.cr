@@ -168,6 +168,10 @@ module Burl
       # `#snapshot` drops the row once this has passed.
       GOODBYE_GRACE = 1.second
 
+      # The most rows a listing holds. Past it an announcement for a host
+      # not yet listed is dropped, and nothing on screen says so.
+      MAX_ROWS = 64
+
       # The release channel of the listing constructed last in this
       # process. Each new listing waits on it before binding, so re-opening
       # the panel in the frame that closed it never puts two of our sockets
@@ -195,6 +199,8 @@ module Burl
         # The rows a goodbye has withdrawn, each with when its first
         # goodbye arrived. An announce takes its row back out.
         @goodbyes = {} of String => Time::Instant
+        # The address each row was last announced from on the LAN.
+        @heard_from = {} of String => String
         @state = Listing::State::Looking
         @look_started = Time.instant.as(Time::Instant?)
         @looked_at = nil.as(Time?)
@@ -374,9 +380,13 @@ module Burl
         @mutex.synchronize do
           existing = @rows[key]?
           if advert.withdrawn?
-            @goodbyes[key] ||= Time.instant if existing
+            # A goodbye withdraws a row only from where the row was heard.
+            @goodbyes[key] ||= Time.instant if existing && @heard_from[key]? == heard.from.address
             return
           end
+          # A full list takes no new row: the earliest heard stay.
+          return if existing.nil? && @rows.size >= MAX_ROWS
+          @heard_from[key] = heard.from.address
           @goodbyes.delete(key)
           sources = existing ? existing.sources | Listing::Sources::Lan : Listing::Sources::Lan
           @rows[key] = Listing::Row.new(
@@ -407,6 +417,7 @@ module Burl
           else
             @rows.delete(key)
           end
+          @heard_from.delete(key)
           true
         end
       end
