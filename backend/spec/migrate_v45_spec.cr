@@ -359,6 +359,64 @@ describe "Burl::Migrate to v45 (plan 2542)" do
     end
   end
 
-  # Paul's answer on REVIEW 2592 decides whether this is built.
-  pending "settles the removals made before v45, so only a later removal waits"
+  # Paul, REVIEW 2592 item 1: "The update settles them: nothing waits on the
+  # day, and only removals made after the update wait for a press".
+  it "settles the removals made before v45, so only a later removal waits" do
+    lenovo = MigrateV45Key.new("lenovo")
+    with_scratch_path do |path|
+      db = Burl::Database.create(path)
+      pressed_id, signed_id, kept_id = begin
+        Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, lenovo.root) }
+        notes = Burl::Notes.new(db.db, writer: nil)
+        guidance = Burl::Guidance.new(db.db, writer: nil)
+        # Guidance this machine pressed Accept on, cleared since.
+        pressed = notes.create(nil, "Pressed", body: "a")
+        guidance.set(pressed.id, ["Lanes never merge."])
+        guidance.accept!(pressed.id)
+        guidance.set(pressed.id, [] of String)
+        # Guidance lenovo signed, cleared since.
+        signed = notes.create(nil, "Signed", body: "b")
+        guidance.set(signed.id, ["Lanes never push."])
+        v45_signed_row(db, lenovo, signed, guidance.object_for(signed.id).not_nil!.hash)
+        guidance.set(signed.id, [] of String)
+        # Guidance lenovo signed that the note still holds.
+        kept = notes.create(nil, "Kept", body: "c")
+        guidance.set(kept.id, ["Lanes ask first."])
+        v45_signed_row(db, lenovo, kept, guidance.object_for(kept.id).not_nil!.hash)
+        db.save
+        {pressed.id, signed.id, kept.id}
+      ensure
+        db.close
+      end
+      v45_as(lenovo) do
+        v45_rewind(path)
+        db = Burl::Database.open(path)
+        begin
+          guidance = Burl::Guidance.new(db.db, writer: nil)
+          guidance.removals_waiting.should be_empty
+          [pressed_id, signed_id, kept_id].map { |id| guidance.cascade(id).complete? }.should eq([true, true, true])
+          # The note that still holds its text is not touched: one press row
+          # for each cleared note, none for it.
+          db.db.query_all("SELECT n.title, a.at_counter FROM guidance_acceptance a JOIN notes n ON n.stable_id = a.note_stable_id " \
+                          "ORDER BY n.title", as: {String, Int64?}).should eq([{"Pressed", 0_i64}, {"Signed", 0_i64}])
+          db.db.query_all("SELECT DISTINCT lower(hex(guidance_hash)) FROM guidance_acceptance", as: String)
+            .should eq([Burl::GuidanceWrites::REMOVED])
+          # A removal made after the update waits.
+          guidance.set(pressed_id, ["Lanes never merge."])
+          guidance.accept!(pressed_id)
+          guidance.set(pressed_id, [] of String)
+          guidance.removals_waiting.should eq([pressed_id])
+        ensure
+          db.close
+        end
+        # A second open settles nothing again: the later removal still waits.
+        again = Burl::Database.open(path)
+        begin
+          Burl::Guidance.new(again.db, writer: nil).removals_waiting.should eq([pressed_id])
+        ensure
+          again.close
+        end
+      end
+    end
+  end
 end
