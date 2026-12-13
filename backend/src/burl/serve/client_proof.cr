@@ -10,7 +10,7 @@ module Burl
     # the host key's proof, and the key pair's signature when `/host`
     # offered its public half (plan 2622, HK1). Kept beside `client.cr` so
     # that file stays under the 500-line shape limit.
-    class Client
+    module Client
       # The key pair's public half `/host` offered, or nil when it offered
       # none. One that is offered and is not 32 bytes of base64 is refused.
       private def self.offered_public_key(base_url : String, parsed : JSON::Any) : Bytes?
