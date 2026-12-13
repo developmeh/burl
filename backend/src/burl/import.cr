@@ -371,7 +371,8 @@ module Burl
     # creates:
     #
     # - `"guidance"` -- the note's guidance changes.
-    # - `"remark"` -- one or more remarks arrive on the note; the title
+    # - `"remark"` -- one or more remarks arrive on the note or are removed
+    #   from it (a remark the copy restored arrives); the title
     #   carries the count when there are several, `Beta (2)`.
     # - `"archived"` -- the note becomes read-only because it or a folder
     #   above it was archived; the folder's row comes first.
@@ -2388,9 +2389,11 @@ module Burl
         rows << NoteChange.new(sid, now.title, "guidance") if before.guidance[sid]? != after.guidance[sid]?
       end
       here.each do |sid, now|
-        arrived = after.remarks[sid]?.try { |ids| (ids - (before.remarks[sid]? || Set(String).new)).size } || 0
-        next if arrived.zero?
-        rows << NoteChange.new(sid, arrived == 1 ? now.title : "#{now.title} (#{arrived})", "remark")
+        shown_before = before.remarks[sid]? || Set(String).new
+        shown = after.remarks[sid]? || Set(String).new
+        moved = (shown - shown_before).size + (shown_before - shown).size
+        next if moved.zero?
+        rows << NoteChange.new(sid, moved == 1 ? now.title : "#{now.title} (#{moved})", "remark")
       end
       flagged = here.select { |sid, _| after.archived.includes?(sid) && !before.archived.includes?(sid) }
       flagged.to_a.sort_by! { |(sid, _)| depth(sid, after_notes) }.each do |(sid, now)|
