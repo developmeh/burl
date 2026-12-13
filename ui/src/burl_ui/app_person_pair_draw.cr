@@ -225,7 +225,7 @@ module Burl
           name = found.suffix ? "#{found.host} (#{found.suffix})" : found.host
           ink = found.pairing? ? Palette.text : Palette.muted
           draw_text(name, left + 10, top + 6, TRUST_TEXT_SIZE + 1, ink)
-          draw_text("#{found.address}:#{found.port}", left + 10, top + 25, TRUST_SMALL_SIZE - 1, Palette.muted)
+          draw_text(person_row_detail(found), left + 10, top + 25, TRUST_SMALL_SIZE - 1, Palette.muted)
           right = left + text_w - 10
           if found.pairing?
             right = draw_person_chip("code on", right, top + 8, PEOPLE_BLUE, PEOPLE_BLUE_BG)
@@ -247,6 +247,13 @@ module Burl
         if error = @person_error
           trust_lines(error, left, row + TRUST_BTN_H + 18, text_w, TRUST_SMALL_SIZE, TRACING_ERROR)
         end
+      end
+
+      # A row's second line: its address, and where it moved from, as the
+      # Serve list says it (REVIEW 2582).
+      private def person_row_detail(found : Burl::Discovery::Listing::Row) : String
+        base = "#{found.address}:#{found.port}"
+        (from = found.moved_from) ? "#{base} · moved from #{from}" : base
       end
 
       # A chip ending at `right`; the left edge it took, for the next.

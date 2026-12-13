@@ -5718,9 +5718,11 @@ class Rules
         # `global` ("off" or the name), `file` ("follows" or "pinned"),
         # and while the walkthrough is open `step`, `title`, `options`
         # (labels joined by " | "), `choice`, `go`, `scope`, `name`,
-        # `passphrase_length` and `error`. Compared as text; `""` is
-        # written as an empty value. A field the manifest lacks names the
-        # ones it has, so a typo cannot pass.
+        # `passphrase_length` and `error`. With a pairing box open, the
+        # `person_` fields of `App#manifest_person`; `person_rows_detail` is
+        # the Type their code rows' second lines, joined by " | ". Compared
+        # as text; `""` is written as an empty value. A field the manifest
+        # lacks names the ones it has, so a typo cannot pass.
         identity_key = parts[1]
         identity_want = parts[2..].join(' ')
         identity_want = "" if identity_want == %("")

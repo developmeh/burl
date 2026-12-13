@@ -1,0 +1,11 @@
+# REVIEW 2582, C (Paul, 2026-12-13): Type their code with lenovo moved from
+# .40 to .41; its second line says so, as the Serve list does.
+mode Identity
+identity step machines
+identity pairing true
+identity person_stage type
+identity person_error ""
+region_count panel.identity.pair_row 3
+region_count panel.identity.pair_code_field 1
+region_count panel.identity.pair_addr_field 1
+identity person_rows_detail 192.168.1.41:7373 · moved from 192.168.1.40:7373 | 192.168.1.57:7373 | 192.168.1.62:7373

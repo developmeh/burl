@@ -445,6 +445,7 @@ module Burl
         j.field "person_card_allowed", (card.try(&.status.accepted?) || false).to_s
         j.field "person_card_both", (card.try(&.asker_allowed?) || false).to_s
         j.field "person_error", @person_error || @person_card_error || ""
+        j.field "person_rows_detail", person_rows.first(PERSON_LIST_ROWS).map { |found| person_row_detail(found) }.join(" | ")
         j.field "person_status", @person_allowed ? @person_status : ""
         theirs = @person_stage.show? ? card.try(&.root.fingerprint) : @person_ticket.try(&.home.fingerprint)
         j.field "person_words_theirs", theirs.try { |fp| link_words(fp) } || ""

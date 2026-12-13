@@ -678,7 +678,9 @@ module Burl
       end
 
       # The second line: the address a click fills, then whichever of the
-      # transfer's progress, the last answer or the name's age applies.
+      # transfer's progress, the last answer, where the row moved from or
+      # the name's age applies. A row moves only once its old address has
+      # stopped answering, and says so until the panel closes (REVIEW 2582).
       private def disc_detail(r : Burl::Discovery::Listing::Row, moving : String?,
                               snap : Burl::Discovery::Listing::Snapshot) : String
         base = "#{r.address}:#{r.port}"
@@ -692,6 +694,8 @@ module Burl
           "#{base} · pulling: #{got}"
         elsif !r.answering? && (at = r.last_answered)
           "#{base} · last answered #{App.disc_ago(at, snap.taken_at)}"
+        elsif from = r.moved_from
+          "#{base} · moved from #{from}"
         elsif at = r.name_recorded_at
           "#{base} · name from last pull, #{App.disc_ago(at, snap.taken_at)}"
         else

@@ -62,6 +62,20 @@ module Burl
             L::Row.new("notes on nixos", "nixos", "192.168.1.57", 7373_u16, L::Sources::Lan, fp("ab12"), last_answered: AT),
             L::Row.new("notes on jo-laptop", "jo-laptop", "192.168.1.62", 7373_u16, L::Sources::Lan, fp("c7E0"), last_answered: AT),
           ], looked_at: looked, taken_at: AT)
+        when "moved"
+          # REVIEW 2582, C: nixos (ab12) moved from .40 once .40 stopped
+          # answering, and says so until the panel closes.
+          moved = L::Row.new("notes on nixos", "nixos", "192.168.1.41", 7373_u16, L::Sources::Lan, fp("ab12"),
+            last_answered: AT, moved_from: "192.168.1.40:7373")
+          L::Snapshot.new(L::State::Listed, [MAC, moved, C7E0], looked_at: looked, taken_at: AT)
+        when "person-moved"
+          # Type their code with lenovo moved, as the Serve list says it.
+          L::Snapshot.new(L::State::Listed, [
+            L::Row.new("notes on lenovo", "lenovo", "192.168.1.41", 7373_u16, L::Sources::Lan, fp("Qm9u"), last_answered: AT,
+              pairing: true, moved_from: "192.168.1.40:7373"),
+            L::Row.new("notes on nixos", "nixos", "192.168.1.57", 7373_u16, L::Sources::Lan, fp("ab12"), last_answered: AT),
+            L::Row.new("notes on jo-laptop", "jo-laptop", "192.168.1.62", 7373_u16, L::Sources::Lan, fp("c7E0"), last_answered: AT),
+          ], looked_at: looked, taken_at: AT)
         when "reasking"
           L::Snapshot.new(L::State::Listed, [MAC, AB12, C7E0], look_progress: 0.4, looked_at: AT - 15.seconds, taken_at: AT)
         end
