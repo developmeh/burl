@@ -19,7 +19,7 @@ module Burl
         notebook : String? = nil
 
       # What `GET /pair` answered: home's root, and the notebook it serves.
-      record PairHome, root : Burl::Identity::Root, notebook : String? do
+      record PairHome, root : Burl::Identity::Root, notebook : String?, nonce : String? = nil do
         # Home's root as it was before `GET /pair` named a notebook: a caller that wants only the
         # root reads it from here.
         delegate fingerprint, public_key, name, to: root
@@ -37,7 +37,7 @@ module Burl
         root = parse_pair_root(json)
         raise Error.new("#{base_url} answered /pair with a key that does not have its fingerprint") unless root
         notebook = notebook_id(json["notebook"]?.try(&.as_s?))
-        PairHome.new(root, notebook)
+        PairHome.new(root, notebook, json["nonce"]?.try(&.as_s?).try { |given| given if given.matches?(/\A[0-9a-f]{32}\z/) })
       end
 
       # Asks home to link with `signer`'s root, for today's code: signs

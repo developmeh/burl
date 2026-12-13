@@ -15,27 +15,49 @@ module Burl
       # with, and the root of the burl that showed the code.
       record PersonTicket, id : String, poll : String, home : Burl::Identity::Root
 
-      # The other burl's root, for today's code (`GET /pair?kind=person`).
-      # A burl that is not showing a code to add a person refuses with
+      # The other burl's root, for today's code (`GET /pair?kind=person`),
+      # with its notebook and the number it gave for one request. A burl
+      # that is not showing a code to add a person refuses with
       # `Host::REFUSED_NOT_SHOWING`.
-      def self.person_home(base_url : String, code : String) : Burl::Identity::Root
-        pair_home(base_url, code, "#{Host::PAIR_ROUTE}?kind=person").root
+      def self.person_home(base_url : String, code : String) : PairHome
+        pair_home(base_url, code, "#{Host::PAIR_ROUTE}?kind=person")
       end
 
       # Asks the other burl to add `signer`'s root as a person, for today's
       # code: signs `Host.person_statement` to prove this machine holds its
-      # key, and sends it with the key. A locked key raises `SignRefused`
-      # before anything is sent.
+      # key, and sends it with the key and the number the statement names.
+      # A locked key raises `SignRefused` before anything is sent.
+      #
+      # A home that gave a number is never sent the older statement. One
+      # that gave none is a burl from before the number, which checks only
+      # the older statement, so that is what it is sent.
       def self.person_request(base_url : String, code : String, signer : Burl::Identity::Signs,
-                              home : Burl::Identity::Root) : PersonTicket
+                              home : PairHome) : PersonTicket
         me = signer.root
-        proof = signer.sign(Host.person_statement(me.fingerprint, home.fingerprint))
-        body = {kind:  "person",
-                root:  {fingerprint: me.fingerprint, public_key: Base64.strict_encode(me.public_key), name: me.name},
-                proof: Base64.strict_encode(proof)}.to_json
+        nonce, notebook = home.nonce, home.notebook
+        statement = if nonce && notebook
+                      Host.person_statement(notebook, me.fingerprint, home.fingerprint, nonce, me.name)
+                    else
+                      Host.person_legacy_statement(me.fingerprint, home.fingerprint)
+                    end
+        proof = signer.sign(statement)
+        body = JSON.build do |json|
+          json.object do
+            json.field "kind", "person"
+            json.field "root", {fingerprint: me.fingerprint, public_key: Base64.strict_encode(me.public_key), name: me.name}
+            json.field "proof", Base64.strict_encode(proof)
+            nonce.try { |given| json.field "nonce", given } if notebook
+          end
+        end
         response = person_post(base_url, Host::PAIR_ROUTE, HTTP::Headers{Host::CODE_HEADER => code}, body)
         parsed = JSON.parse(response.body)
-        PersonTicket.new(parsed["id"].as_s, parsed["poll"].as_s, home)
+        PersonTicket.new(parsed["id"].as_s, parsed["poll"].as_s, home.root)
+      end
+
+      # The same, for a home known only by its root: it gave no number.
+      def self.person_request(base_url : String, code : String, signer : Burl::Identity::Signs,
+                              home : Burl::Identity::Root) : PersonTicket
+        person_request(base_url, code, signer, PairHome.new(home, nil))
       end
 
       # One poll: "waiting", "accepted" (the other side allowed) or

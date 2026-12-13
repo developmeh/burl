@@ -360,7 +360,8 @@ module Burl
         end
       end
 
-      private def write_root(json : JSON::Builder, root : Identity::Root, notebook : String? = nil) : Nil
+      private def write_root(json : JSON::Builder, root : Identity::Root, notebook : String? = nil,
+                             nonce : String? = nil) : Nil
         json.object do
           json.field "fingerprint", root.fingerprint
           json.field "public_key", Base64.strict_encode(root.public_key)
@@ -368,6 +369,8 @@ module Burl
           # Which notebook this is (ADR-0059): the asker signs its half for it, so a half is
           # worth nothing in any other notebook. Absent from an older build, whose askers sign v1.
           json.field "notebook", notebook if notebook
+          # For a person's request only: the number its proof names, good once (`#person_nonce`).
+          json.field "nonce", nonce if nonce
         end
       end
 
@@ -378,7 +381,9 @@ module Burl
         home = @home_root.call || return refuse(context, 409, PAIR_IDENTITY_OFF)
         context.response.content_type = "application/json"
         context.response.headers["Cache-Control"] = "no-store"
-        JSON.build(context.response) { |json| write_root(json, home, Identity::Link.notebook_of(@database.db)) }
+        notebook = Identity::Link.notebook_of(@database.db)
+        nonce = person_nonce if notebook && context.request.query_params["kind"]? == "person"
+        JSON.build(context.response) { |json| write_root(json, home, notebook, nonce) }
       end
 
       PAIR_IDENTITY_OFF = "identity is off on this machine, so nothing can pair with it"

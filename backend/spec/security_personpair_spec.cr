@@ -1,14 +1,17 @@
 require "./spec_helper"
 require "../src/burl/serve"
 
-# Adding a person by code: what the shown code is worth beyond the pairing
-# it was shown for. Each example has a control beside it for what must
-# keep working. Real `Serve::Host` on loopback, raw Ed25519 keys, no agent.
+# Adding a person by code: what the shown code and the asker's proof are
+# worth beyond the pairing they were made for. Each example has a control
+# beside it for what must keep working. Real `Serve::Host` on loopback,
+# raw Ed25519 keys, no agent.
 
 private class SecPPKey
   include Burl::Identity::Signs
 
   getter root : Burl::Identity::Root
+  # Every statement this key was asked to sign, in order.
+  getter signed = [] of Bytes
   @seed : Bytes
 
   def initialize(name : String)
@@ -23,6 +26,7 @@ private class SecPPKey
   end
 
   def sign(statement : Bytes) : Bytes
+    @signed << statement.dup
     OpenSSL::PKey::Ed25519.from_raw_private_key(@seed).sign(Burl::Identity.signed_data(statement))
   end
 end
@@ -86,6 +90,174 @@ describe "Adding a person by code: what the shown code reaches" do
       host.person_pairing = true
       host.person_pairing = false
       secpp_get(host, "/burl", HTTP::Headers{"Cookie" => cookie}).status_code.should eq(200)
+    end
+  end
+end
+
+# A person request body, as `Client.person_request` builds it, with any
+# name and any proof.
+private def secpp_body(asker : SecPPKey, proof : Bytes, name : String = asker.root.name) : String
+  {kind:  "person",
+   root:  {fingerprint: asker.fingerprint, public_key: Base64.strict_encode(asker.root.public_key), name: name},
+   proof: Base64.strict_encode(proof)}.to_json
+end
+
+private def secpp_post_request(host : Burl::Serve::Host, gate : Burl::Serve::Gate, body : String) : HTTP::Client::Response
+  headers = secpp_code(gate)
+  headers["Content-Type"] = "application/json"
+  HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::PAIR_ROUTE}", headers: headers, body: body)
+end
+
+# The proof the real client sent `home`'s machine in one notebook, as a
+# listener on the wire or a relay would hold it.
+private def secpp_captured_proof(home : SecPPKey, asker : SecPPKey) : Bytes
+  proof = Bytes.empty
+  secpp_serve(home) do |host, gate, _db|
+    answer = Burl::Serve::Client.person_home(host.base_url, gate.code)
+    Burl::Serve::Client.person_request(host.base_url, gate.code, asker, answer)
+    proof = host.person_requests.first.half.dup
+  end
+  proof
+end
+
+# A server that takes a person request in a home's place: it keeps the
+# body it was sent and answers as a home that held it.
+private def secpp_keeps(&)
+  kept = [] of String
+  server = HTTP::Server.new do |context|
+    kept << (context.request.body.try(&.gets_to_end) || "")
+    context.response.status_code = 202
+    context.response.content_type = "application/json"
+    context.response.print({id: "kept", poll: "kept"}.to_json)
+  end
+  bound = server.bind_tcp("127.0.0.1", 0)
+  spawn { server.listen }
+  Fiber.yield
+  begin
+    yield "http://127.0.0.1:#{bound.port}", kept
+  ensure
+    server.close
+  end
+end
+
+# The request the client builds for `host`, signed by `asker`, that has
+# not reached `host`: a stand-in took it.
+private def secpp_unsent_request(host : Burl::Serve::Host, gate : Burl::Serve::Gate, asker : SecPPKey) : String
+  body = ""
+  home = Burl::Serve::Client.person_home(host.base_url, gate.code)
+  secpp_keeps do |url, kept|
+    Burl::Serve::Client.person_request(url, gate.code, asker, home)
+    body = kept.first
+  end
+  body
+end
+
+describe "Adding a person by code: what the asker's proof is good for" do
+  # A proof made for one request is good for that request only: not
+  # again in another notebook the same machine serves, and not under
+  # another name.
+  it "refuses a person's proof sent again in another notebook of the same machine" do
+    lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
+    proof = secpp_captured_proof(lenovo, dana)
+    secpp_serve(lenovo) do |other, other_gate, _db|
+      secpp_post_request(other, other_gate, secpp_body(dana, proof)).status_code.should eq(400)
+    end
+  end
+
+  it "refuses a person's proof sent again under another name" do
+    lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
+    secpp_serve(lenovo) do |host, gate, _db|
+      home = Burl::Serve::Client.person_home(host.base_url, gate.code)
+      Burl::Serve::Client.person_request(host.base_url, gate.code, dana, home)
+      proof = host.person_requests.first.half.dup
+      secpp_post_request(host, gate, secpp_body(dana, proof, name: "lenovo")).status_code.should eq(400)
+    end
+  end
+
+  it "control: a fresh request made by the client is held in each notebook" do
+    lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
+    2.times do
+      secpp_serve(lenovo) do |host, gate, _db|
+        home = Burl::Serve::Client.person_home(host.base_url, gate.code)
+        Burl::Serve::Client.person_request(host.base_url, gate.code, dana, home)
+        host.person_requests.map(&.root.fingerprint).should eq([dana.fingerprint])
+      end
+    end
+  end
+
+  # The name is part of what the asker signed: the request as the client
+  # built it is held, and the same request under another name is not.
+  it "refuses a request whose name is not the one its proof was made for" do
+    lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
+    secpp_serve(lenovo) do |host, gate, _db|
+      built = JSON.parse(secpp_unsent_request(host, gate, dana)).as_h
+      root = built["root"].as_h
+      root["name"].as_s.should eq("dana-mbp")
+      renamed = built.merge({"root" => JSON::Any.new(root.merge({"name" => JSON::Any.new("lenovo")}))})
+      secpp_post_request(host, gate, renamed.to_json).status_code.should eq(400)
+      host.person_requests.should be_empty
+    end
+  end
+
+  it "control: the request the client built is held when it arrives as built" do
+    lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
+    secpp_serve(lenovo) do |host, gate, _db|
+      secpp_post_request(host, gate, secpp_unsent_request(host, gate, dana)).status_code.should eq(202)
+      host.person_requests.map(&.root.name).should eq(["dana-mbp"])
+    end
+  end
+
+  it "holds the request the client built once, and refuses it when it arrives again" do
+    lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
+    secpp_serve(lenovo) do |host, gate, _db|
+      built = secpp_unsent_request(host, gate, dana)
+      secpp_post_request(host, gate, built).status_code.should eq(202)
+      again = secpp_post_request(host, gate, built)
+      again.status_code.should eq(400)
+      again.body.should contain(Burl::Serve::Host::PERSON_NONCE_GONE)
+      host.person_requests.size.should eq(1)
+    end
+  end
+
+  # The statement from before the number names only the two keys. A home
+  # that gives numbers takes it from nobody, with a number in the body
+  # or without one, and says the asker is the older burl.
+  it "refuses the older statement, with a number in the body and without one" do
+    lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
+    secpp_serve(lenovo) do |host, gate, _db|
+      older = dana.sign(Burl::Serve::Host.person_legacy_statement(dana.fingerprint, lenovo.fingerprint))
+      bare = secpp_post_request(host, gate, secpp_body(dana, older))
+      bare.status_code.should eq(400)
+      bare.body.should contain(Burl::Serve::Host::PERSON_OLD_ASKER)
+      given = Burl::Serve::Client.person_home(host.base_url, gate.code).nonce.not_nil!
+      numbered = JSON.parse(secpp_body(dana, older)).as_h.merge({"nonce" => JSON::Any.new(given)})
+      answer = secpp_post_request(host, gate, numbered.to_json)
+      answer.status_code.should eq(400)
+      answer.body.should contain(Burl::Serve::Host::PERSON_OLD_ASKER)
+      host.person_requests.should be_empty
+    end
+  end
+
+  it "signs the statement that names the notebook, the number and the name when home gives a number" do
+    lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
+    secpp_serve(lenovo) do |host, gate, db|
+      home = Burl::Serve::Client.person_home(host.base_url, gate.code)
+      notebook = Burl::Identity::Link.notebook_of(db.db).not_nil!
+      home.notebook.should eq(notebook)
+      secpp_keeps { |url, _kept| Burl::Serve::Client.person_request(url, gate.code, dana, home) }
+      dana.signed.should eq([Burl::Serve::Host.person_statement(notebook, dana.fingerprint, lenovo.fingerprint,
+        home.nonce.not_nil!, "dana-mbp")])
+    end
+  end
+
+  # A home from before the number sends none and checks only the older
+  # statement, so that is the one it is sent, with no number in the body.
+  it "control: signs the older statement for a home that gives no number" do
+    lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
+    secpp_keeps do |url, kept|
+      Burl::Serve::Client.person_request(url, "000000", dana, lenovo.root)
+      dana.signed.should eq([Burl::Serve::Host.person_legacy_statement(dana.fingerprint, lenovo.fingerprint)])
+      JSON.parse(kept.first).as_h.has_key?("nonce").should be_false
     end
   end
 end

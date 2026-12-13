@@ -18,7 +18,22 @@ module Burl
     # (question 13), so one side allowing alone leaves exactly what pasting
     # a key would have.
     class Host
-      PERSON_STATEMENT_TAG = "burl person pair v1"
+      PERSON_STATEMENT_TAG = "burl person pair v2"
+      # The tag of the statement a burl before v2 signs. This side never
+      # accepts it; an asker signs it only for a home that sent no number.
+      PERSON_LEGACY_TAG = "burl person pair v1"
+
+      # Said to an asker whose proof is the older statement. The asker
+      # draws it as its own line, so it is one sentence, kept here.
+      PERSON_OLD_ASKER = "this burl is older than the one showing the code: update it and pair again"
+      # Said when the proof's number is not one this side is holding: it
+      # was used already, or it is older than `PERSON_NONCE_LIFETIME`.
+      PERSON_NONCE_GONE = "that request was already made, or it waited too long: pair again"
+
+      # How long a number given at `GET /pair?kind=person` can be used,
+      # and how many are held at once; the oldest goes first.
+      PERSON_NONCE_LIFETIME = 2.minutes
+      PERSON_NONCE_CAP      = 64
 
       # The asker picked a burl that is not showing a code to add a person:
       # its Serve may be on for a pull, but its owner has not pressed Show
@@ -34,9 +49,41 @@ module Burl
       # advert carries `pair=person` and the person routes answer.
       @person_pairing = false
 
-      # What the asker signs to prove it holds `asker`'s key, for `home`.
-      def self.person_statement(asker : String, home : String) : Bytes
-        "#{PERSON_STATEMENT_TAG}\n#{asker}\n#{home}\n".to_slice
+      # The numbers given out and not yet used, each with when it was
+      # given. In memory only: closing Show a code forgets them all.
+      @person_nonces = {} of String => Time
+      @person_nonce_lock = Mutex.new
+
+      # What the asker signs to prove it holds `asker`'s key: for `home`,
+      # in `notebook`, for the one request `nonce` was given for, under
+      # `name`. So a proof is worth nothing in another notebook this
+      # machine serves, a second time, or under another name. The name is
+      # last because it is the only part that may hold a line break.
+      def self.person_statement(notebook : String, asker : String, home : String, nonce : String, name : String) : Bytes
+        "#{PERSON_STATEMENT_TAG}\n#{notebook}\n#{asker}\n#{home}\n#{nonce}\n#{name}\n".to_slice
+      end
+
+      # The statement a burl before v2 signs, which names only the two keys.
+      def self.person_legacy_statement(asker : String, home : String) : Bytes
+        "#{PERSON_LEGACY_TAG}\n#{asker}\n#{home}\n".to_slice
+      end
+
+      # A fresh number for one person request, for `GET /pair?kind=person`.
+      private def person_nonce(at : Time = Time.utc) : String
+        nonce = Random::Secure.hex(16)
+        @person_nonce_lock.synchronize do
+          @person_nonces.reject! { |_, given| at - given >= PERSON_NONCE_LIFETIME }
+          @person_nonces.shift if @person_nonces.size >= PERSON_NONCE_CAP
+          @person_nonces[nonce] = at
+        end
+        nonce
+      end
+
+      # Uses `nonce` up. True when this side gave it, within
+      # `PERSON_NONCE_LIFETIME`, and nothing has used it before.
+      private def spend_person_nonce!(nonce : String, at : Time = Time.utc) : Bool
+        given = @person_nonce_lock.synchronize { @person_nonces.delete(nonce) }
+        !given.nil? && at - given < PERSON_NONCE_LIFETIME
       end
 
       def person_pairing? : Bool
@@ -51,6 +98,7 @@ module Burl
         @person_pairing = on
         # A sign-in bought with the code while it showed ends with it.
         @gate.end_passing_sessions! unless on
+        @person_nonce_lock.synchronize { @person_nonces.clear } unless on
         return unless advert = @advert
         @advert = advert.with_pairing(on)
         return unless responder = @responder
@@ -104,20 +152,39 @@ module Burl
         false
       end
 
-      # `POST /pair` with `{"kind": "person", "root": {...}, "proof"}`: the
-      # asker's root and its signature over `#person_statement`, already
-      # admitted by today's code. The request then waits on the card (P2).
-      # 202 with its id and poll secret, as a machine's request.
+      # Why a person's proof is not taken, as a status and a sentence, or
+      # nil when it is: the asker's signature over `.person_statement` for
+      # this notebook, a number this side gave and nobody has used, and the
+      # name the request carries. The older statement is never taken,
+      # with a number in the body or without one. The number is used up
+      # only by a proof that verifies, so nobody else can spend it.
+      private def person_proof_refusal(root : Identity::Root, home : Identity::Root, proof : Bytes, nonce : String?) : {Int32, String}?
+        if Identity.verify?(root.public_key, Host.person_legacy_statement(root.fingerprint, home.fingerprint), proof)
+          return {400, PERSON_OLD_ASKER}
+        end
+        notebook = Identity::Link.notebook_of(@database.db) || return {409, PAIR_NO_NOTEBOOK}
+        statement = nonce.try { |given| Host.person_statement(notebook, root.fingerprint, home.fingerprint, given, root.name) }
+        unless nonce && statement && Identity.verify?(root.public_key, statement, proof)
+          return {400, "that proof is not this key's signature for #{home.fingerprint}"}
+        end
+        spend_person_nonce!(nonce) ? nil : {400, PERSON_NONCE_GONE}
+      end
+
+      # `POST /pair` with `{"kind": "person", "root": {...}, "proof",
+      # "nonce"}`: the asker's root, its signature over `.person_statement`
+      # and the number that statement names, already admitted by today's
+      # code. The request then waits on the card (P2). 202 with its id and
+      # poll secret, as a machine's request.
       private def serve_person_request(context : HTTP::Server::Context, body : String, home : Identity::Root) : Nil
         unless @person_pairing
           context.response.headers[REFUSAL_HEADER] = REFUSED_NOT_SHOWING
           return refuse(context, 409, PERSON_NOT_SHOWING)
         end
-        root, proof = begin
+        root, proof, nonce = begin
           parsed = JSON.parse(body)
           key = Base64.decode(parsed["root"]["public_key"].as_s)
           {Identity::Root.new(parsed["root"]["fingerprint"].as_s, key, parsed["root"]["name"].as_s, ""),
-           Base64.decode(parsed["proof"].as_s)}
+           Base64.decode(parsed["proof"].as_s), parsed["nonce"]?.try(&.as_s?)}
         rescue JSON::ParseException | KeyError | TypeCastError | Base64::Error
           return refuse(context, 400, "a person's pair request is JSON: a root's fingerprint, public_key and name, and its proof")
         end
@@ -125,8 +192,8 @@ module Burl
           return refuse(context, 400, "that public key does not have that fingerprint")
         end
         return refuse(context, 400, "a machine cannot add itself as a person") if root.fingerprint == home.fingerprint
-        unless Identity.verify?(root.public_key, Host.person_statement(root.fingerprint, home.fingerprint), proof)
-          return refuse(context, 400, "that proof is not this key's signature for #{home.fingerprint}")
+        if refusal = person_proof_refusal(root, home, proof, nonce)
+          return refuse(context, refusal[0], refusal[1])
         end
         address = context.request.remote_address.try(&.to_s) || ""
         held = @pair_requests.add(root, proof, address, kind: PairRequests::Kind::Person) ||
