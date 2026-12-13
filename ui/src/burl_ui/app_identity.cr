@@ -3,6 +3,7 @@ require "raylib-widgets/line_edit"
 require "./app"
 require "./footer"
 require "./app_identity_draw"
+require "./app_identity_wide"
 require "./app_identity_link"
 require "./app_identity_revoke"
 require "./app_identity_people"
@@ -124,6 +125,7 @@ module Burl
       # the fix (a silent agent: Q4, the click opens the walkthrough).
       def identity_bang_command(bang : IdentityBang) : String?
         return nil unless bang.state.no_agent? || bang.state.not_holding?
+        return identity_wide_run(bang.root.key_path) if identity_bang_wide?(bang)
         "ssh-add #{tilde(bang.root.key_path)}"
       end
 
@@ -131,6 +133,7 @@ module Burl
       # id2-04 say it: what is not allowed and why, the command, then what a
       # click does.
       def identity_bang_lines(bang : IdentityBang) : Array(String)
+        return identity_wide_bang_lines(bang) if identity_bang_wide?(bang)
         name = bang.root.name
         key = tilde(bang.root.key_path)
         case bang.state
@@ -202,6 +205,8 @@ module Burl
           "signs through ssh-agent, which holds it"
         elsif local.file_signs
           "signs from the key file: no passphrase, no ssh-agent needed"
+        elsif local.file_wide
+          identity_wide_said(local.root.key_path)
         elsif @identity_agent_running
           "has a passphrase: needs ssh-agent, which does not hold it"
         else
@@ -219,13 +224,14 @@ module Burl
       end
 
       def identity_pick_problem_text(local : Burl::Identity::LocalKey) : String
+        return identity_wide_said(local.root.key_path) if local.file_wide
         name = File.basename(local.root.key_path)
         @identity_agent_running ? "#{name} cannot sign yet: ssh-agent does not hold it." : "#{name} cannot sign yet: ssh-agent is not running."
       end
 
       private def identity_copy_pick_command! : Nil
         return unless local = identity_pick_problem
-        command = "ssh-add #{tilde(local.root.key_path)}"
+        command = identity_pick_command(local)
         RaylibWidgets::Clipboard.write(command)
         say_status!("copied: #{command}")
       end

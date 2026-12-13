@@ -6,6 +6,7 @@ require "./atomic_replace"
 require "./paths"
 require "./ssh_agent"
 require "./write_transaction"
+require "./key_mode"
 
 module Burl
   # Turning identity on (plan 411, SLICE ID1-ROOT, note 1105): which SSH
@@ -468,7 +469,7 @@ module Burl
     # ------------------------------------------------ the walkthrough's half
 
     # One key the walkthrough offers, from `~/.ssh`.
-    record LocalKey, root : Root, in_agent : Bool, file_signs : Bool = false
+    record LocalKey, root : Root, in_agent : Bool, file_signs : Bool = false, file_wide : Bool = false
 
     # What `~/.ssh` holds that the walkthrough could offer, and what it
     # cannot: Ed25519 keys first, then the count of others, which it names
@@ -491,7 +492,7 @@ module Burl
         pub = File.join(dir, child)
         next unless File.file?(pub) && File.file?(pub.rchop(".pub"))
         if root = Root.from_pub(pub, name)
-          keys << LocalKey.new(root, held.includes?(root.public_key), key_file_signs?(root))
+          keys << LocalKey.new(root, held.includes?(root.public_key), key_file_signs?(root), KeyMode.wide_file?(root.key_path))
         else
           others += 1
         end

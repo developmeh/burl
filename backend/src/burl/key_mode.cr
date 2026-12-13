@@ -15,6 +15,14 @@ module Burl
       (mode & 0o077) != 0
     end
 
+    # Whether the key file at `path` can be read by anyone but its owner; a
+    # file that cannot be looked at is not called wide.
+    def self.wide_file?(path : String) : Bool
+      wide?(of(path))
+    rescue File::Error
+      false
+    end
+
     def self.sentence(what : String, path : String, mode : Int32) : String
       "#{what} #{path} has mode 0#{mode.to_s(8)}; it needs 0600, so that no one else can read it"
     end

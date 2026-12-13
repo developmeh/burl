@@ -293,8 +293,8 @@ module Burl
         draw_text(Footer.truncate(identity_pick_problem_text(local), text_w - side - 8) { |s| measure_text(s, MENU_FONT_SIZE) },
           left + side + 8, row, MENU_FONT_SIZE, Palette.text)
         row += IDENTITY_LINE_H
-        draw_text("Start an agent, then run:  ssh-add #{tilde(local.root.key_path)}", left + side + 8, row, MENU_FONT_SIZE, Palette.muted) if !@identity_agent_running
-        draw_text("Run:  ssh-add #{tilde(local.root.key_path)}", left + side + 8, row, MENU_FONT_SIZE, Palette.muted) if @identity_agent_running
+        run = @identity_agent_running || local.file_wide ? "Run:  " : "Start an agent, then run:  "
+        draw_text("#{run}#{identity_pick_command(local)}", left + side + 8, row, MENU_FONT_SIZE, Palette.muted)
         row += IDENTITY_LINE_H + 2
         button = Raylib::Rectangle.new(x: (left + side + 8).to_f32, y: row.to_f32, width: 130.0_f32, height: IDENTITY_LINE_H.to_f32 + 6)
         @actions["identity-copy-key-command"].call if Raygui.button(button, "Copy command") != 0
