@@ -90,6 +90,31 @@ module Burl
         @pair_stop = nil
       end
 
+      # The host key home answered with at `#pair_start!`, kept here and
+      # unpinned until a word of home's matches (REVIEW 2611 N1).
+      @pair_host_fingerprint : String? = nil
+
+      # Meets home for Pair: compares it with a host key already pinned and
+      # reads its root. A home with no words to check is pinned here and
+      # stops the pair, as before; any other is pinned by `#pair_pin_host!`.
+      private def pair_meet_home!(url : String, code : String) : Burl::Serve::Client::PairHome
+        identity, _ = Burl::Serve::Client.authenticate(url, code, pin: false)
+        @pair_host_fingerprint = identity.fingerprint
+        home = Burl::Serve::Client.pair_home(url, code)
+        return home if home.checks?
+        pair_pin_host!(url)
+        # An older home shows no words to check, so nothing is sent to it.
+        raise Burl::Serve::Client::Error.new(Burl::Serve::Host::PAIR_HEADLESS)
+      end
+
+      # Pins the host key `#pair_meet_home!` met, once a word of home's has
+      # matched and before anything is signed or sent.
+      private def pair_pin_host!(url : String) : Nil
+        fingerprint = @pair_host_fingerprint || raise Burl::Serve::Client::Error.new("Pair met no host key to keep")
+        @pair_host_fingerprint = nil
+        Burl::Serve::KnownHosts.check!(url, fingerprint)
+      end
+
       # The word typed was not home's. The code is cleared, because the next
       # try needs the one home shows now.
       private def pair_stop_words_differ!(home_name : String) : Nil

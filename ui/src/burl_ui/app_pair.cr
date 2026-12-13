@@ -217,12 +217,8 @@ module Burl
           return
         end
         begin
-          # Pins home's host key, as Pull's check does, so the signed
-          # requests after the pairing sign for the key seen now.
-          Burl::Serve::Client.authenticate(url, code)
-          home = Burl::Serve::Client.pair_home(url, code)
-          # An older home shows no words to check, so nothing is sent to it.
-          raise Burl::Serve::Client::Error.new(Burl::Serve::Host::PAIR_HEADLESS) unless home.checks?
+          # Home's host key is kept once a word of home's matches (`#pair_pin_host!`).
+          home = pair_meet_home!(url, code)
           pair_begin_check!(home)
           @pair_url = url
           @pair_me = me
@@ -247,6 +243,7 @@ module Burl
           return
         end
         begin
+          pair_pin_host!(url)
           ticket = Burl::Serve::Client.pair_request(url, identity_store.signer(me), checked)
           Burl::Serve::Client.record_asked!(@db.db, me, ticket)
           @pair_ticket = ticket
