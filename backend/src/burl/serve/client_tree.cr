@@ -41,7 +41,8 @@ module Burl
               unless (200..299).includes?(status)
                 raise refused(status, reason, read_capped(response.body_io).strip, response.headers)
               end
-              {read_tree(response.body_io, raw_length(response.headers), progress), response.headers[Host::DIGEST_HEADER]?}
+              announced = raw_length(response.headers)
+              {read_tree(bounded(response.body_io, announced, in_memory: true), announced, progress), response.headers[Host::DIGEST_HEADER]?}
             end
           end
         end

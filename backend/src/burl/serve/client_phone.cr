@@ -70,7 +70,8 @@ module Burl
               unless (200..299).includes?(status)
                 raise refused(status, reason, read_capped(answer.body_io).strip, answer.headers)
               end
-              File.open(temp, "wb") { |file| receive(answer.body_io, file, raw_length(answer.headers) || 0_i64, progress) }
+              announced = raw_length(answer.headers)
+              File.open(temp, "wb") { |file| receive(bounded(answer.body_io, announced), file, announced || 0_i64, progress) }
               answer
             end || raise(Error.new("#{base_url} closed the connection without answering"))
           ensure
@@ -79,7 +80,7 @@ module Burl
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
           File.delete?(temp)
           raise Unreachable.new(unreachable_sentence(base_url))
-        rescue ex : Cancelled
+        rescue ex : Cancelled | Corrupt
           File.delete?(temp)
           raise ex
         end

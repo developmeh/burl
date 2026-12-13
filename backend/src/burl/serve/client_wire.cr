@@ -22,6 +22,57 @@ module Burl
         request_headers[Host::ENCODING_HEADER] = "gzip" if gzip
         request_headers
       end
+
+      # The most bytes an answer may hold once decoded when it is read
+      # into memory, or when its host announced no length: 1 GiB, the cap
+      # home puts on what it receives (`Host::MAX_RECEIVE_BYTES`).
+      MAX_ANSWER_BYTES = 1_i64 << 30
+
+      # Said when an answer runs past its limit; `%d` is the limit.
+      OVER_LENGTH = "the host sent more than the %d bytes this answer may hold; nothing was kept"
+
+      # An answer's body, read no further than `limit` bytes. The count is
+      # of the bytes this side reads, so of a gzip body's decoded bytes:
+      # a small answer cannot decode into more than its host said it
+      # held. The read that would pass the limit raises `Corrupt` before
+      # it hands a byte over, so nothing past the limit is kept or shown.
+      # `spoil`, when given, runs just before that raise: it deletes what
+      # the caller had already put on disk.
+      private class Bounded < IO
+        def initialize(@source : IO, @limit : Int64, @spoil : Proc(Nil)? = nil)
+          @taken = 0_i64
+        end
+
+        def read(slice : Bytes) : Int32
+          return 0 if slice.empty?
+          room = @limit - @taken
+          if room <= 0
+            extra = uninitialized UInt8[1]
+            return 0 if @source.read(extra.to_slice) == 0
+            @spoil.try &.call
+            raise Corrupt.new(OVER_LENGTH % @limit)
+          end
+          got = @source.read(slice[0, Math.min(slice.size.to_i64, room).to_i32])
+          @taken += got
+          got
+        end
+
+        def write(slice : Bytes) : Nil
+          raise IO::Error.new("an answer's body is read, never written")
+        end
+      end
+
+      # `body` held to the length its host announced, or to
+      # `MAX_ANSWER_BYTES` when it announced none. `from` is where a
+      # resumed answer starts, so the body may hold what is left after it.
+      # `in_memory` is for a body gathered whole before it is used: no
+      # announcement lifts that one past `MAX_ANSWER_BYTES`.
+      private def self.bounded(body : IO, announced : Int64?, from : Int64 = 0_i64, in_memory : Bool = false,
+                               spoil : Proc(Nil)? = nil) : IO
+        limit = announced ? announced - from : MAX_ANSWER_BYTES
+        limit = Math.min(limit, MAX_ANSWER_BYTES) if in_memory
+        Bounded.new(body, Math.max(limit, 0_i64), spoil)
+      end
     end
   end
 end

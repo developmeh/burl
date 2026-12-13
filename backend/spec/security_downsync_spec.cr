@@ -239,3 +239,106 @@ describe "Burl::SyncExchange.switch! that stops before the checkout" do
     end
   end
 end
+
+# A server that answers every request 200 with `sent`, gzip encoded,
+# while saying its decoded length is `announced`. The digest it states is
+# the digest of what it sends.
+private def sdown_sends(sent : Bytes, announced : Int32, &)
+  packed = IO::Memory.new
+  Compress::Gzip::Writer.open(packed) { |gzip| gzip.write(sent) }
+  digest = OpenSSL::Digest.new("SHA256").update(sent).final.hexstring
+  server = HTTP::Server.new do |context|
+    context.request.body.try(&.skip_to_end)
+    answer = context.response
+    answer.headers["Content-Encoding"] = "gzip"
+    answer.headers[Burl::Serve::Host::RAW_LENGTH_HEADER] = announced.to_s
+    answer.headers[Burl::Serve::Host::DIGEST_HEADER] = digest
+    answer.headers[Burl::Serve::Host::COPY_HEADER] = "c" * 32
+    answer.write(packed.to_slice)
+  end
+  bound = server.bind_tcp("127.0.0.1", 0)
+  spawn { server.listen }
+  Fiber.yield
+  begin
+    yield "http://127.0.0.1:#{bound.port}"
+  ensure
+    server.close
+  end
+end
+
+private SDOWN_ANNOUNCED = 1024
+private SDOWN_CODE      = "000000"
+
+# Two mebibytes that pack to a few kilobytes.
+private def sdown_long : Bytes
+  Bytes.new(2 * 1024 * 1024, '0'.ord.to_u8)
+end
+
+describe "Burl::Serve::Client and an answer longer than its announced length" do
+  it "stops reading a tree by diff at the announced length" do
+    sdown_sends(sdown_long, SDOWN_ANNOUNCED) do |url|
+      seen = 0_i64
+      expect_raises(Burl::Serve::Client::Corrupt) do
+        Burl::Serve::Client.sync_tree(url, SDOWN_CODE, [] of String, [] of String,
+          progress: ->(got : Int64, _total : Int64?) { seen = got; nil })
+      end
+      seen.should be <= SDOWN_ANNOUNCED
+    end
+  end
+
+  it "stops reading a fork at the announced length and keeps no file" do
+    sdown_sends(sdown_long, SDOWN_ANNOUNCED) do |url|
+      with_scratch_path do |destination|
+        seen = 0_i64
+        expect_raises(Burl::Serve::Client::Corrupt) do
+          Burl::Serve::Client.fork(url, SDOWN_CODE, "note", destination, gzip: true,
+            progress: ->(got : Int64, _total : Int64) { seen = got; true })
+        end
+        seen.should be <= SDOWN_ANNOUNCED
+        File.exists?(destination).should be_false
+        File.exists?("#{destination}.part").should be_false
+      end
+    end
+  end
+
+  it "stops reading an attachment at the announced length" do
+    sdown_sends(sdown_long, SDOWN_ANNOUNCED) do |url|
+      expect_raises(Burl::Serve::Client::Corrupt) do
+        Burl::Serve::Client.blob?(url, SDOWN_CODE, "ab" * 32)
+      end
+    end
+  end
+
+  it "stops reading a snapshot at the announced length" do
+    sdown_sends(sdown_long, SDOWN_ANNOUNCED) do |url|
+      with_scratch_path do |destination|
+        seen = 0_i64
+        expect_raises(Burl::Serve::Client::Corrupt) do
+          Burl::Serve::Client.fetch(url, SDOWN_CODE, destination,
+            progress: ->(got : Int64, _total : Int64?) { seen = got; nil })
+        end
+        seen.should be <= SDOWN_ANNOUNCED
+        File.exists?(destination).should be_false
+      end
+    end
+  end
+
+  # The controls: an answer as long as it says is read whole.
+  it "reads a fork whose length is the one announced" do
+    sent = sdown_long
+    sdown_sends(sent, sent.size) do |url|
+      with_scratch_path do |destination|
+        forked = Burl::Serve::Client.fork(url, SDOWN_CODE, "note", destination, gzip: true)
+        forked.bytes.should eq(sent.size)
+        File.size(destination).should eq(sent.size)
+      end
+    end
+  end
+
+  it "reads an attachment whose length is the one announced" do
+    sent = sdown_long
+    sdown_sends(sent, sent.size) do |url|
+      Burl::Serve::Client.blob?(url, SDOWN_CODE, "ab" * 32).should eq(sent)
+    end
+  end
+end

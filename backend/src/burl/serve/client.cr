@@ -480,14 +480,14 @@ module Burl
               # correctly handing over the whole representation instead.
               # Both mean start over.
               start = 0_i64
-              total = response.headers["Content-Length"]?.try(&.to_i64?)
+              total = raw_length(response.headers)
             end
 
             if partial
               file = open_partial(partial)
               begin
                 file.truncate(0) if start.zero?
-                streamed, interrupted = stream_body(response.body_io, file)
+                streamed, interrupted = stream_body(bounded(response.body_io, total, start, spoil: -> { partial.try { |path| File.delete?(path) }; nil }), file)
                 written = start + streamed
               ensure
                 file.close
@@ -495,7 +495,7 @@ module Burl
               bytes = File.open(partial, "rb", &.getb_to_end) unless interrupted
             else
               buffer = IO::Memory.new
-              streamed, interrupted = stream_body(response.body_io, buffer)
+              streamed, interrupted = stream_body(bounded(response.body_io, total, start, in_memory: true), buffer)
               written = streamed
               bytes = buffer.to_slice unless interrupted
             end
@@ -708,7 +708,7 @@ module Burl
                 write_meta(meta_path, tag, length)
               end
 
-              streamed, interrupted = stream_body(response.body_io, file, digest,
+              streamed, interrupted = stream_body(bounded(response.body_io, total, start, spoil: -> { discard(partial, meta_path) }), file, digest,
                 progress.try { |hook| ->(so_far : Int64) { hook.call(start + so_far, total); nil } })
             ensure
               file.close
