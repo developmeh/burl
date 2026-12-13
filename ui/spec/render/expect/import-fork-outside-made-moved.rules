@@ -1,0 +1,4 @@
+# Plan 280 PREVIEWGAPS: the import window, open on what this scenario's
+# copy would bring. The panel's lines are asserted as text once the frame
+# is settled; until then, that the preview is what is up.
+mode MergePreview
