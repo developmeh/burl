@@ -81,7 +81,9 @@ module Burl
       def self.write!(notebook : String, entries : Array(Entry), now : Time = Time.local,
                       into : String? = nil, why : Why = Why::Replaced, archived_title : String? = nil) : String?
         folder = dir
-        Dir.mkdir_p(folder)
+        # The kept text is the person's notes, so the folder and its files
+        # are theirs alone (plan 2542, ATREST L4).
+        Burl::Paths.make_dirs(folder, Burl::Paths::PRIVATE_DIR)
         path = into || fresh_path(folder, "#{CrashReport.stamp(now)}-#{File.basename(notebook, ".burl")}-#{why.to_s.downcase}")
         text = render(notebook, entries, now, why, stranded_wal?(notebook, why), archived_title)
         if into
@@ -89,14 +91,14 @@ module Burl
           # half way must leave the old file whole: write beside it, then rename.
           temp = "#{path}.tmp"
           begin
-            File.write(temp, text)
+            File.write(temp, text, perm: Burl::Paths::PRIVATE_FILE)
             File.rename(temp, path)
           rescue ex
             File.delete?(temp)
             raise ex
           end
         else
-          File.write(path, text)
+          File.write(path, text, perm: Burl::Paths::PRIVATE_FILE)
         end
         path
       rescue error

@@ -85,8 +85,9 @@ module Burl
           Raylib.mem_free(ptr.as(Void*))
           return copy
         end
-        path = File.tempname("burl-picture", extension(format))
-        begin
+        # raylib writes the file with its own mode, so it goes in a directory
+        # only this user can enter (plan 2542, ATREST L4).
+        Burl::PrivateTemp.within(Dir.tempdir, "still#{extension(format)}", "burl-picture") do |path|
           # raylib logs "FILEIO: [<path>] File saved successfully" at INFO,
           # naming this temporary file: noise in a person's terminal, and a
           # render log that differs on every run (found recording
@@ -97,8 +98,6 @@ module Burl
           Raylib.set_trace_log_level(Raylib::TraceLogLevel::Info)
           raise IO::Error.new("raylib could not write #{path}") unless saved
           File.read(path).to_slice
-        ensure
-          File.delete?(path)
         end
       end
     end
