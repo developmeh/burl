@@ -243,11 +243,15 @@ module Burl
           raise Refused.new("#{path} exists and is not a socket, so the router will not replace it")
         end
         begin
-          UNIXSocket.new(path).close
+          answering = UNIXSocket.new(path)
         rescue Socket::Error
           File.delete(path)
           return
         end
+        ours = PeerUid.allowed?(answering, @expected_uid)
+        answering.close
+        # A live socket another user holds is not this user's service.
+        raise Refused.new(CodeWords::ROUTER_OTHER) unless ours
         raise AlreadyRunning.new("a router service is already running: it answers at #{path}")
       end
 

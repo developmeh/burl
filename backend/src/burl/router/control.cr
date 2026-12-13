@@ -2,6 +2,8 @@ require "json"
 require "socket"
 require "./settings"
 require "./socket_path"
+require "../peer_uid"
+require "../code_words"
 
 module Burl
   module Router
@@ -36,12 +38,20 @@ module Burl
       class Client
         TIMEOUT = 5.seconds
 
+        # The only user whose service this client talks to. The socket's
+        # path can be set to a directory others write in, so the kernel's
+        # word on who accepted is asked before a request is sent, as the
+        # service asks it of whoever connects. Settable so a spec can
+        # prove the refusal.
+        property expected_uid : UInt32 = PeerUid.own
+
         def initialize(@path : String = SocketPath.default, @timeout : Time::Span = TIMEOUT)
         end
 
         # The service's `result` for `cmd`. Raises `Down` when no service
-        # is there, `Slow` when it does not answer, and `Refused` with the
-        # service's own sentence when it says no.
+        # is there, `Slow` when it does not answer, and `Refused` when the
+        # service runs as another user (nothing is sent) or, with the
+        # service's own sentence, when it says no.
         def call(cmd : String, args : Hash(String, String) = {} of String => String) : JSON::Any
           socket = connect
           begin
@@ -66,7 +76,10 @@ module Burl
         end
 
         private def connect : UNIXSocket
-          UNIXSocket.new(SocketPath.check!(@path))
+          socket = UNIXSocket.new(SocketPath.check!(@path))
+          return socket if PeerUid.allowed?(socket, @expected_uid)
+          socket.close
+          raise Refused.new(CodeWords::ROUTER_OTHER)
         rescue ex : Socket::Error
           raise Down.new("no router service is answering at #{@path}")
         end
