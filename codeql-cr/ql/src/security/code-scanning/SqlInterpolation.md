@@ -1,0 +1,17 @@
+# SQL built by interpolation
+
+A call that runs SQL (a crystal-db method such as `exec` or `query_all` on a receiver, or any call given a string that starts with an SQL keyword in capitals) is given a string with an expression pasted into it with `#{...}`.
+
+A pasted value that is text the source fixes is passed over: a string literal, a heredoc with nothing pasted into it, a constant every assignment of which is such text (also one built only from such constants), `+` of two such, and an `if`, `unless` or `case` whose every branch is one. What a method gives back is never taken as fixed. A constant is matched by its last name.
+
+There is one alert per call. Its message lists each pasted expression and says whether it sits where SQL expects a name (an identifier: after `FROM`, `JOIN`, `INTO`, `UPDATE`, `TABLE`, `INDEX`, `VIEW` or `EXISTS`, or inside a quote) or a value.
+
+## Recommendation
+
+Pass a value as a placeholder argument (`?`) instead of pasting it. A name cannot be a placeholder: take it from a fixed set, or quote it as an identifier.
+
+## Limits
+
+This is a review heuristic. It reads how the code is written, matching calls by name, and knows no types. An alert marks a place to read; it shows no source of the value and does not say the value can come from outside the program.
+
+The extractor reads each file with the Crystal compiler's parser, before any macro is expanded. Code that a macro writes is not seen, and a macro body or a `{% %}` block is text, not code, to this query.

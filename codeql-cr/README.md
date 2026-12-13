@@ -174,8 +174,12 @@ alerts, each with a CWE tag and a security severity, which is what SARIF
 and GitHub's code scanning need; the `ql/src/security/` queries
 themselves stay `@kind table`, for reading rows. Each alert query has its
 own expected rows beside its table query's, on the same fixture
-(`ql/test/security/<query>/<query>Alert.expected`). `SARIF_OUT=<dir>`
-chooses where the files land.
+(`ql/test/security/<query>/<query>Alert.expected`). Two report less than
+their table query: the SQL alert passes over pasted text the source fixes
+and gives one alert per call, and the path-join alert needs a `File`,
+`Dir` or `FileUtils` call that then uses the path. Each alert query has a
+help page, `<query>.md` beside it, which the SARIF carries.
+`SARIF_OUT=<dir>` chooses where the files land.
 
 [`.github/workflows/codeql-cr.yml`](../.github/workflows/codeql-cr.yml)
 does the same in CI. It fetches the CodeQL CLI release zip of the version
