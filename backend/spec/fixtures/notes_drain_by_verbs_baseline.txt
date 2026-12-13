@@ -12,32 +12,36 @@
 # Re-recorded for format v45 (plan 2542, on f6823f0b with lane-sec-v45), twice, identical: guidance_writes rows
 # gained counter and guidance_acceptance rows at_counter, which moves the ids' labels. With those two columns left
 # out, every by-verbs example held to the record before it (120 examples, 0 failures).
-file-drain	answer.report	1 a5c1bb4c09f5e809
+# Re-recorded for PREVIEWGAPS (plan 280, on 1e4d6b7e), twice, identical: an import's report and its accepted count gain
+# guidance, remark, archived and unarchived rows, and a row's text gains its outside field, which moves the ids' labels
+# (file-drain, objects-drain). Without the change every example
+# held to the record before it (master 2ea86cca).
+file-drain	answer.report	1 77656e6fa6cbc0be
 file-drain	answer.titles	1 af6d85c75dc362b1
-file-drain	home.blocks	10 17e751b37ebe68e6
-file-drain	home.edge_copies	10 8b1335947736ecde
-file-drain	home.guidance_acceptance	1 0cc7874eb10ef413
-file-drain	home.guidance_blocks	2 5aa0edac679bca19
-file-drain	home.imports	1 8a6683b300c640c5
-file-drain	home.merkle_roots	13 0f6c00d1ccaa396d
-file-drain	home.note_hashes	6 1e5bd31dd75cb33c
-file-drain	home.note_log	8 1400bc7c10b19fac
+file-drain	home.blocks	10 592b6fd8890a92fd
+file-drain	home.edge_copies	10 2661a4547c3bedb1
+file-drain	home.guidance_acceptance	1 0aa4225b9eae0cb5
+file-drain	home.guidance_blocks	2 a0d11c0473bc3313
+file-drain	home.imports	1 92e38af55c239c52
+file-drain	home.merkle_roots	13 1107c9240b8c3e7d
+file-drain	home.note_hashes	6 ef4c61c6c9d495bf
+file-drain	home.note_log	8 056e234c227db48d
 file-drain	home.notebook_identity	1 dd11f44fda3467f4
-file-drain	home.notes	6 d1c6f4789e33e413
-file-drain	home.object_edges	74 12b8f6950621f5cb
-file-drain	home.objects	52 4e32893024aab854
-file-drain	home.published_copies	1 5f8b2c5673c91215
-file-drain	home.senders	1 83b9d07fcbacb15c
+file-drain	home.notes	6 37d1b5e0651862d0
+file-drain	home.object_edges	74 e482849e9f380b1d
+file-drain	home.objects	52 ac272bc3120a02b2
+file-drain	home.published_copies	1 003ee103aa49a114
+file-drain	home.senders	1 2c89019680a691c5
 objects-drain	answer.titles	1 af6d85c75dc362b1
-objects-drain	home.blocks	10 a2ce0c29604419d0
-objects-drain	home.edge_copies	2 5e9133fa3a677655
-objects-drain	home.guidance_acceptance	1 f943645421c9be7d
+objects-drain	home.blocks	10 a508decfe96e8bcf
+objects-drain	home.edge_copies	2 0c6b585a70d20333
+objects-drain	home.guidance_acceptance	1 42f332dbd88b2ca9
 objects-drain	home.guidance_blocks	2 8094d7f5e0cdbd60
-objects-drain	home.imports	1 69bdc0ed73782cbb
-objects-drain	home.merkle_roots	12 7d981aa9a3376dd2
-objects-drain	home.note_hashes	6 6467bead962d856f
-objects-drain	home.note_log	7 2cc1697ecfe4b143
+objects-drain	home.imports	1 fc036485f3299acb
+objects-drain	home.merkle_roots	12 0471c18b0e618289
+objects-drain	home.note_hashes	6 92e643fc3b2d3438
+objects-drain	home.note_log	7 1f2f38c168e7f477
 objects-drain	home.notebook_identity	1 dd11f44fda3467f4
-objects-drain	home.notes	6 939146d83fabe5f9
-objects-drain	home.object_edges	64 281de797dc15c60e
-objects-drain	home.objects	44 e8ad69be3219b5c1
+objects-drain	home.notes	6 b1e6f50714b3b2f5
+objects-drain	home.object_edges	64 6bfa216f47155081
+objects-drain	home.objects	44 140ec7e74884de74
