@@ -7,3 +7,8 @@
 | test.cr:94:14:94:56 | Call | Path joined from an unchecked value (File.join): prefix. |
 | test.cr:108:13:108:38 | Call | Path joined from an unchecked value (File.join): name.to_s. |
 | test.cr:111:13:111:34 | Call | Path joined from an unchecked value (File.join): other. |
+| test.cr:134:13:134:49 | Call | Path joined from an unchecked value (File.join): digest_or_name(...). |
+| test.cr:135:13:135:53 | Call | Path joined from an unchecked value (File.join): name.gsub(...). |
+| test.cr:136:13:136:53 | Call | Path joined from an unchecked value (File.join): name.gsub(...). |
+| test.cr:137:60:137:81 | Call | Path joined from an unchecked value (File.join): entry. |
+| test.cr:138:48:138:69 | Call | Path joined from an unchecked value (File.join): entry. |

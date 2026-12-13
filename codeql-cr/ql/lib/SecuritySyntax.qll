@@ -285,7 +285,7 @@ private Ast::Def defNamed(string name, int i) {
  * Gets a value the def `d` can give back: its body's value, what a
  * `return` in it names, or a bare `return` itself, which gives `nil`.
  */
-private Ast::AstNode defGives(Ast::Def d) {
+Ast::AstNode defGives(Ast::Def d) {
   result = bodyValue(d.getBody()) and not result instanceof Ast::Return
   or
   exists(Ast::Return r | enclosingDef(r) = d |
@@ -325,7 +325,7 @@ private predicate defsFixedFrom(string name, int i) {
 }
 
 /** Holds if `c` is written with no receiver or on `self`, so it can reach a def by its name alone. */
-private predicate isOwnCall(Ast::Call c) {
+predicate isOwnCall(Ast::Call c) {
   not exists(c.getObj()) or c.getObj().(Ast::Var).getName() = "self"
 }
 

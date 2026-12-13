@@ -110,3 +110,30 @@ def numbered(root : String, pid : Int64, name : String)
   other = name
   File.read(File.join(root, other))
 end
+
+def digest_name(name : String) : String
+  Digest::SHA256.hexdigest(name)[0, 32]
+end
+
+def digest_or_name(name : String) : String
+  return name if name.size < 4
+  Digest::SHA256.hexdigest(name)
+end
+
+def climb_free(root : String, name : String)
+  # A method of this file that gives back only a hex digest, a name with
+  # everything but letters, digits, "_" and "-" replaced, and names from
+  # a directory listing: no alert.
+  File.read(File.join(root, "#{digest_name(name)}.key"))
+  File.read(File.join(root, "#{name.gsub(/[^A-Za-z0-9_-]/, "_")}.burl"))
+  Dir.each_child(root) { |entry| File.delete(File.join(root, entry)) }
+  Dir.children(root).sort!.each { |entry| File.read(File.join(root, entry)) }
+  # A method that can give back its parameter, a class that keeps "."
+  # or "/", a replacement with a ".", a listing whose name is changed,
+  # and Dir.entries, which gives "." and "..": alerts.
+  File.read(File.join(root, digest_or_name(name)))
+  File.read(File.join(root, name.gsub(/[^\w.]/, "_")))
+  File.read(File.join(root, name.gsub(/[^a-z]/, ".")))
+  Dir.each_child(root) { |entry| entry = name; File.delete(File.join(root, entry)) }
+  Dir.entries(root).each { |entry| File.delete(File.join(root, entry)) }
+end

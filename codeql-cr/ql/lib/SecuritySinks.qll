@@ -165,7 +165,10 @@ predicate isPassedOver(Ast::AstNode v) {
   isHexDigest(v) or
   isHexDigestLocal(v) or
   isProcessOrRandomName(v) or
-  isFixedText(v)
+  isFixedText(v) or
+  isHexDigestCall(v) or
+  isSafeNameGsub(v) or
+  isDirectoryEntryName(v)
 }
 
 /**
@@ -211,6 +214,79 @@ predicate isHexDigestLocal(Ast::Var v) {
       isHexDigest(a.getValue())
     ) and
     not exists(Ast::OpAssign o | o.getTarget().(Ast::Var).getName() = name and enclosingDef(o) = d)
+  )
+}
+
+// Names that cannot climb out of their directory (plan 2542, N7).
+/**
+ * Holds if `c` calls, with no receiver or on `self`, a method of the same
+ * file every def of which in the database gives back only a hex digest
+ * (`isHexDigest`), at its end and at every `return`.
+ */
+predicate isHexDigestCall(Ast::Call c) {
+  isOwnCall(c) and
+  exists(Ast::Def d |
+    d.getName() = c.getName() and d.getLocation().getFile() = c.getLocation().getFile()
+  ) and
+  forall(Ast::Def d | d.getName() = c.getName() |
+    exists(defGives(d)) and
+    forall(Ast::AstNode v | v = defGives(d) | isHexDigest(v))
+  )
+}
+
+/**
+ * Holds if `c` is `x.gsub(/[^C]/, R)` or `x.gsub(/[^C]+/, R)` where the
+ * class `C` names only letters, digits, `_` and `-` (one by one or as
+ * ranges such as `A-Z`) and `R` is a string literal of those characters:
+ * what is left holds no `/` and no `.`, so it can never climb.
+ */
+predicate isSafeNameGsub(Ast::Call c) {
+  c.getName() = "gsub" and
+  not exists(c.getArgs(2)) and
+  not exists(c.getBlock()) and
+  c.getArgs(0)
+      .(Ast::RegexLiteral)
+      .getValue()
+      .(Ast::StringLiteral)
+      .getValue()
+      .regexpMatch("\\[\\^[A-Za-z0-9_-]+\\]\\+?") and
+  c.getArgs(1).(Ast::StringLiteral).getValue().regexpMatch("[A-Za-z0-9_-]*")
+}
+
+/** Holds if `c` lists a directory's entries one name at a time: `Dir.each_child(d)`, or `.each` on `Dir.children(d)` (also sorted first). */
+private predicate listsDirectoryNames(Ast::Call c) {
+  isCallOn(c, "Dir", "each_child")
+  or
+  c.getName() = "each" and
+  exists(Ast::Call list | list = c.getObj() |
+    isCallOn(list, "Dir", "children")
+    or
+    list.getName() = ["sort", "sort!"] and
+    not exists(list.getArgs(_)) and
+    not exists(list.getBlock()) and
+    isCallOn(list.getObj(), "Dir", "children")
+  )
+}
+
+/**
+ * Holds if `v` reads the one parameter of a block given to
+ * `listsDirectoryNames`, which nothing in the block gives another value:
+ * a name from a directory listing, which never holds a `/` and is never
+ * `.` or `..`.
+ */
+predicate isDirectoryEntryName(Ast::Var v) {
+  exists(Ast::Call c, Ast::Block b, string name |
+    listsDirectoryNames(c) and
+    b = c.getBlock() and
+    name = b.getArgs(0).getName() and
+    not exists(b.getArgs(1)) and
+    v.getName() = name and
+    v = b.getAChild+() and
+    not exists(Ast::Block inner | inner = b.getAChild+() and v = inner.getAChild+() |
+      inner.getArgs(_).getName() = name
+    ) and
+    not exists(Ast::Assign a | a = b.getAChild+() | a.getTarget().(Ast::Var).getName() = name) and
+    not exists(Ast::OpAssign a | a = b.getAChild+() | a.getTarget().(Ast::Var).getName() = name)
   )
 }
 

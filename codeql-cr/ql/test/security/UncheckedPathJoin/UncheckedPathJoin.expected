@@ -15,3 +15,8 @@
 | test.cr | 94 | temp_names | File.join | prefix |
 | test.cr | 108 | numbered | File.join | name.to_s |
 | test.cr | 111 | numbered | File.join | other |
+| test.cr | 134 | climb_free | File.join | digest_or_name(...) |
+| test.cr | 135 | climb_free | File.join | name.gsub(...) |
+| test.cr | 136 | climb_free | File.join | name.gsub(...) |
+| test.cr | 137 | climb_free | File.join | entry |
+| test.cr | 138 | climb_free | File.join | entry |
