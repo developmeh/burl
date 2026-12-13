@@ -26,6 +26,9 @@ module Burl
         property held_close : Box = {0, 0, 0, 0}
         property held_cancel : Box = {0, 0, 0, 0}
         property held_go : Box = {0, 0, 0, 0}
+        # Plan 2583, PF3: Show a code, while none shows, and Hide, while one does.
+        property show_code : Box = {0, 0, 0, 0}
+        property hide_code : Box = {0, 0, 0, 0}
         getter held_forget = [] of {String, Box}
         getter allow = [] of {String, Box}
         getter reject = [] of {String, Box}
@@ -36,6 +39,7 @@ module Burl
         def clear : Nil
           @back = @detach = @copy_code = @remove_go = @remove_stop = @remove_cancel = {0, 0, 0, 0}
           @receive_tick = @forks_open = @held_back = @held_close = @held_cancel = @held_go = {0, 0, 0, 0}
+          @show_code = @hide_code = {0, 0, 0, 0}
           {@allow, @reject, @stop, @start, @remove, @held_forget}.each(&.clear)
         end
 
@@ -89,6 +93,12 @@ module Burl
           receiving(page, faces, hits)
 
           y = 214
+          # This router's words, under the code while it shows (plan 2583, PF3; frame f3-router-code-with-words).
+          if words = page.words
+            text(faces.regular, PairsPage::WORDS_LABEL, MARGIN, y + 2, 13, Palette.muted)
+            text(faces.bold, words, MARGIN + 150, y + 2, 13, Palette.text)
+            y += WORDS_H
+          end
           y = requests(page, y, bottom - (KEY_H + 56), w, faces, hits)
           keys(page, y, bottom, w, faces, hits, now)
 
@@ -121,15 +131,34 @@ module Burl
           end
         end
 
-        # "482 913", the seconds it has left, and Copy.
+        # The code box (plan 2583, PF3): while a code shows, "482 913", the seconds until it changes, how long it keeps
+        # showing, Copy and Hide; while none does, "No code showing", why, and Show a code. Its right side is the same
+        # width either way, so the Receiving column beside it does not move.
+        CODE_BOX_W = 360
+        CODE_BOX_H =  64
+        WORDS_H    =  30
+
         private def self.code_box(page : PairsPage, faces : Faces, hits : PairsHits, y : Int32) : Nil
-          outline(MARGIN, y, 360, 56, Chrome.border_quiet)
+          outline(MARGIN, y, CODE_BOX_W, CODE_BOX_H, Chrome.border_quiet)
+          right = MARGIN + CODE_BOX_W - 10
+          unless page.showing?
+            text(faces.regular, PairsPage::NO_CODE, MARGIN + 16, y + 12, 16, Palette.text)
+            text(faces.regular, page.no_code_line, MARGIN + 16, y + 40, 12, Palette.muted)
+            show = {right - 118, y + 17, 118, 30}
+            hits.show_code = show
+            primary(show, "Show a code", faces)
+            return
+          end
           code = page.code.size == 6 ? "#{page.code[0, 3]} #{page.code[3, 3]}" : page.code
-          text(faces.mono, code, MARGIN + 16, y + 14, 26, Palette.text)
-          text(faces.regular, "changes in #{page.code_left} s", MARGIN + 150, y + 20, 12, Palette.muted)
-          box = {MARGIN + 360 - 98, y + 15, 88, 26}
-          hits.copy_code = box
-          button(box, "Copy", faces)
+          text(faces.mono, code, MARGIN + 16, y + 8, 26, Palette.text)
+          text(faces.regular, "changes in #{page.code_left} s", MARGIN + 150, y + 14, 12, Palette.muted)
+          text(faces.regular, page.showing_line, MARGIN + 16, y + 44, 12, Palette.muted)
+          copy = {right - 88, y + 6, 88, 26}
+          hide = {right - 88, y + 34, 88, 26}
+          hits.copy_code = copy
+          hits.hide_code = hide
+          button(copy, "Copy", faces)
+          button(hide, "Hide", faces)
         end
 
         # The waiting requests, each in its amber box, as many as fit above `limit`; the rest are counted.

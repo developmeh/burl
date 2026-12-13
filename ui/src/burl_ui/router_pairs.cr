@@ -221,6 +221,21 @@ module Burl
         # Whether `error` is about reading the service, which the next reading replaces, and not about a press,
         # which it must not (the window reads again every couple of seconds).
         @read_error : Bool = false
+        # Plan 2583, PF3 (frames f1-router-no-code-showing, f1-router-code-showing,
+        # f1-router-code-ended-request-still-waits and f3-router-code-with-words): whether the code shows, the seconds
+        # it goes on showing, the root the service reads as home for the file (its words go under the code), and
+        # whether the last showing ran out rather than being hidden. Only Show a code starts one: a reading never does.
+        getter showing_left : Int32 = 0
+        getter home : String? = nil
+        @showing : Bool = false
+        @ran_out : Bool = false
+        @code_read_at : Time::Instant = Time.instant
+
+        NO_CODE      = "No code showing"
+        NO_CODE_HINT = "Devices pair only while one shows."
+        # The service's span is Serve::Gate::SHOW_FOR, 5 minutes.
+        CODE_RAN_OUT = "Stopped after 5 minutes."
+        WORDS_LABEL  = "This router's words"
 
         def initialize(@name : String, @address : String, @path : String, @state : String, @code : String = "",
                        @code_left : Int32 = 0, @requests : Array(WaitingRequest) = [] of WaitingRequest,
@@ -230,9 +245,10 @@ module Burl
           @read_error = !@error.nil?
         end
 
-        # The page a scenario's fixture states: {"notebook", "code", "code_left", "error", "requests": [{id,
-        # fingerprint, name, address, seconds_left}], "keys": [{fingerprint, name, stopped, last_synced}],
-        # "remove": the fingerprint of the key whose confirmation is open}.
+        # The page a scenario's fixture states: {"notebook", "code", "code_left", "showing_left" (the code shows
+        # only when this is given), "home", "code_ended", "error", "requests": [{id, fingerprint, name, address,
+        # seconds_left}], "keys": [{fingerprint, name, stopped, last_synced}], "remove": the fingerprint of the key
+        # whose confirmation is open}.
         def self.from_fixture(spec : JSON::Any, entry : Entry) : PairsPage
           requests = (spec["requests"]?.try(&.as_a) || [] of JSON::Any).map do |each|
             fingerprint = each["fingerprint"].as_s
@@ -245,6 +261,8 @@ module Burl
           end
           page = new(entry.name, entry.address, entry.path, entry.state, spec["code"]?.try(&.as_s?) || "",
             spec["code_left"]?.try(&.as_i?) || 0, requests, keys, spec["error"]?.try(&.as_s?))
+          page.code_from_fixture(spec["showing_left"]?.try(&.as_i?), spec["home"]?.try(&.as_s?),
+            spec["code_ended"]?.try(&.as_bool?) || false)
           spec["held"]?.try { |held| page.held_from_fixture(held) }
           spec["remove"]?.try(&.as_s?).try { |fingerprint| page.ask_remove(fingerprint, spec["signer"]?.try(&.as_s?) || "this machine") }
           spec["receive"]?.try(&.as_bool?).try { |on| page.receiving_from_fixture(on, spec["waiting_changes"]?.try(&.as_i?) || 0, spec["forks_held"]?.try(&.as_i?) || 0) }
@@ -258,6 +276,84 @@ module Burl
           held = HeldForksPage.new(@name, forks.map { |fork| HeldCard.of(fork) })
           spec["confirm"]?.try(&.as_i?).try { |index| held.ask(index) }
           @held = held
+        end
+
+        # What a scenario states about the code (plan 2583, PF3): showing for `showing_left` seconds more, or not
+        # showing, and then whether it ran out; and home's root, for the words.
+        def code_from_fixture(showing_left : Int32?, home : String?, ran_out : Bool) : Nil
+          @showing = !showing_left.nil?
+          @showing_left = showing_left || 0
+          unless @showing
+            @code = ""
+            @code_left = 0
+          end
+          @ran_out = ran_out && !@showing
+          @home = home
+        end
+
+        def showing? : Bool
+          @showing
+        end
+
+        # "shows 4 min 38 s more", under the code.
+        def showing_line : String
+          PairsPage.showing_text(@showing_left)
+        end
+
+        def self.showing_text(seconds : Int32) : String
+          minutes, rest = seconds.divmod(60)
+          return "shows #{rest} s more" if minutes == 0
+          rest == 0 ? "shows #{minutes} min more" : "shows #{minutes} min #{rest} s more"
+        end
+
+        # Under "No code showing": why the box is empty.
+        def no_code_line : String
+          @ran_out ? CODE_RAN_OUT : NO_CODE_HINT
+        end
+
+        # This router's five words, under the code while it shows: the root that signs Allow for this file, which an
+        # asker checks before it sends anything. Nil with no code showing, or when the service reads no root.
+        def words : String?
+          return nil unless @showing
+          @home.try { |fingerprint| words_for(fingerprint) }
+        end
+
+        # Show a code: the service shows this notebook's code for 5 minutes, or starts them over.
+        def show_code!(client : Burl::Router::Control::Client) : Bool
+          take_code(client.call("show-code", {"name" => @name}), hidden: false)
+          @error = nil
+          true
+        rescue ex : Burl::Router::Refused | Burl::Router::Control::Down | Burl::Router::Control::Slow
+          fail(ex.message.to_s)
+        end
+
+        # Hide: the service ends the code at once.
+        def hide_code!(client : Burl::Router::Control::Client) : Bool
+          take_code(client.call("hide-code", {"name" => @name}), hidden: true)
+          @error = nil
+          true
+        rescue ex : Burl::Router::Refused | Burl::Router::Control::Down | Burl::Router::Control::Slow
+          fail(ex.message.to_s)
+        end
+
+        # What the service said about the code. A showing that stops between two readings with no more than the time
+        # between them left ran out; one that stops with time to spare was hidden, here or from a terminal.
+        private def take_code(answer : JSON::Any, hidden : Bool) : Nil
+          state = Burl::Router::CodeState.from_json(answer.to_json)
+          now = Time.instant
+          if state.showing
+            @ran_out = false
+          elsif @showing
+            @ran_out = !hidden && (now - @code_read_at).total_seconds + 1 >= @showing_left
+          elsif hidden
+            @ran_out = false
+          end
+          @code_read_at = now
+          @showing = state.showing
+          @code = state.code || ""
+          @code_left = state.seconds_left || 0
+          @showing_left = state.showing_left || 0
+          @home = state.home
         end
 
         # What a scenario states about Receiving (plan 1702): the tick, the waiting changes and the forks held.
@@ -275,12 +371,11 @@ module Burl
           page
         end
 
-        # Reads the code, the waiting requests and the linked keys again.
+        # Reads whether the code shows, the waiting requests and the linked keys again. `code-state` only reads: the
+        # window asks every couple of seconds, and that must never show a code.
         def reload!(client : Burl::Router::Control::Client) : Nil
           arg = {"name" => @name}
-          code = client.call("code", arg)
-          @code = code["code"].as_s
-          @code_left = code["seconds_left"].as_i
+          take_code(client.call("code-state", arg), hidden: false)
           @pending.clear
           @requests = Array(Burl::Router::Pending).from_json(client.call("pairs").to_json)
             .select { |request| request.notebook == @name }

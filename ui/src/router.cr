@@ -277,7 +277,8 @@ module Burl
         false
       end
 
-      # The pairings page (frame router-4s): back to the list, Detach, the code's Copy, and for each waiting request
+      # The pairings page (frame router-4s): back to the list, Detach, Show a code, the code's Copy and Hide (plan
+      # 2583, PF3), and for each waiting request
       # Allow or Reject, for each key Stop or Start and Remove link, whose confirmation (frame router-7) takes
       # the clicks while it is open. A press the service does not allow leaves its sentence on the page. Returns
       # whether the list should be asked for again now, because a link or a request just changed what it says.
@@ -317,6 +318,10 @@ module Burl
           panels.dialog = entry.try { |found| DetachDialog.for(found) }
         elsif PairsHits.inside?(hits.copy_code, mx, my)
           RaylibWidgets::Clipboard.write(page.code)
+        elsif PairsHits.inside?(hits.show_code, mx, my)
+          page.show_code!(client)
+        elsif PairsHits.inside?(hits.hide_code, mx, my)
+          page.hide_code!(client)
         elsif PairsHits.inside?(hits.receive_tick, mx, my)
           return page.set_receive!(!page.receive, client)
         elsif PairsHits.inside?(hits.forks_open, mx, my)
