@@ -900,7 +900,7 @@ module Burl
               # step and changing nothing it computes.
               migrated = true if step(span, "v44") { to_v44(conn) }
               # v45 (plan 2542): `guidance_writes.counter`, outside the hash.
-              migrated = true if step(span, "v45") { to_v45(conn) }
+              migrated = true if step(span, "v45") { to_v45(conn, device) }
               # The `burl-note-v2` -> `burl-note-v3` rehash (ticket #169),
               # and **it has no version number at all** -- not even a
               # skipped one. See `#live_tree_current?` for why the tag on
@@ -4667,13 +4667,45 @@ module Burl
     # order. NULL on every existing row: a press from before v45 is older
     # than every signature. This machine's own table, in no hash and
     # carried by no drain or sync. Each half is probed on its own.
-    private def self.to_v45(conn : DB::Connection) : Bool
+    #
+    # The step that adds the column also settles the removals made before
+    # it (Paul, REVIEW 2592): a note that holds no guidance, and that a
+    # press of this machine or any signed row names, gets this machine's
+    # press for the removal at counter 0. So nothing waits on the day of
+    # the update, and a text pressed or signed after it and then removed
+    # waits as any removal does. Which keys count is not asked: a press
+    # nothing was waiting for changes nothing a note without guidance
+    # reads. It is a press all the same, so a text an old signature names
+    # that reaches such a note later takes this machine's press
+    # (`GuidanceWrites.in_force`). Once, with the column, so a later
+    # removal is never settled.
+    private def self.to_v45(conn : DB::Connection, device : String) : Bool
       changed = guidance_writes_counter!(conn)
       if table?(conn, "guidance_acceptance") && !column?(conn, "guidance_acceptance", "at_counter")
         conn.exec "ALTER TABLE guidance_acceptance ADD COLUMN at_counter INTEGER"
+        settle_removals_v45!(conn, device)
         changed = true
       end
       changed
+    end
+
+    # `GuidanceWrites::REMOVED` as v45 spelled it, kept here so the step
+    # writes what it wrote the day it shipped.
+    GUIDANCE_REMOVED_V45 = OpenSSL::Digest.new("SHA256").update("burl guidance removed v1").final
+
+    private def self.settle_removals_v45!(conn : DB::Connection, device : String) : Nil
+      return unless table?(conn, "guidance_writes") && table?(conn, "guidance_blocks")
+      conn.exec(<<-SQL, device, GUIDANCE_REMOVED_V45, device)
+        INSERT INTO guidance_acceptance (note_stable_id, device, guidance_hash, at_counter)
+        SELECT named.note_stable_id, ?, ?, 0
+          FROM (SELECT note_stable_id FROM guidance_acceptance WHERE device = ?
+                UNION
+                SELECT note_stable_id FROM guidance_writes WHERE key_fingerprint <> '') named
+         WHERE NOT EXISTS (SELECT 1 FROM guidance_blocks g JOIN notes n ON n.id = g.note_id
+                            WHERE n.stable_id = named.note_stable_id)
+        ON CONFLICT(note_stable_id, device)
+          DO UPDATE SET guidance_hash = excluded.guidance_hash, at_counter = excluded.at_counter
+        SQL
     end
 
     private def self.guidance_writes_counter!(conn : DB::Connection) : Bool
