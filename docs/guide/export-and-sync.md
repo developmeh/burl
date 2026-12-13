@@ -105,6 +105,8 @@ On Linux the window is in your applications menu as **burl router**, with burl's
 
 **On a Mac**, the zip carries **burl router.app** beside burl.app, with an icon in the menu bar. Its menu opens the router window and starts or stops the service. **Start at login** is off until you tick it; ticking it installs two launch agents, and unticking removes them. **Quit burl router** stops the service too, and it stays stopped. INSTALL.txt in the zip says how to install it.
 
+A router notebook's code works only while it shows. From a terminal, `burl-backend code recipes` shows the code of the notebook named recipes for 5 minutes, with the router's words under it. Running it again starts the 5 minutes over, and `burl-backend code recipes --hide` ends it. `burl-backend code` alone lists which notebooks show a code and starts none.
+
 A router that runs without a window cannot show a pairing request, so pair a phone from a terminal as yourself: `burl-backend router pairs` lists the requests, and `accept` and `refuse` answer them. A pairing belongs to one notebook: a phone paired with one notebook of the router is not paired with the others, and is paired again for each. The router also compacts a notebook it serves when it stops, or when `burl-backend router compact` asks. Every command is in burl-backend(1).
 
 
@@ -155,6 +157,7 @@ A copy is matched to your notebook by stable ids, and the merge needs a shared e
 - How do I send a fork home without carrying the file?
 - How do I serve several notebooks at once, and keep serving them?
 - How do I let my phone reach the router, and how do I stop it?
+- How do I show a router notebook's code from a terminal, and hide it again?
 - Where do the router window and the Mac menu bar item come from?
 - Why does Send say nothing was sent?
 - What is the six-digit code in the Serve panel?

@@ -43,7 +43,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *router* (pairs|accept _ID_|refuse _ID_|stop|stop _NAME_ _KEY_|start _NAME_ _KEY_|revoke-key _NAME_ _KEY_)++
 *burl-backend* *router* lan (on|off|status)++
 *burl-backend* *router* menu++
-*burl-backend* *code*++
+*burl-backend* *code* [_NAME_ [--hide]]++
 *burl-backend* *roots* _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
 *burl-backend* *fetch* _URL_ _DESTINATION_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._] [--resume=true|false]++
 *burl-backend* *related* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
@@ -509,7 +509,8 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	this command as you, with the same configuration directory, so a restart
 	serves the same notebooks under the same key. A new pairing waits for
 	*burl-backend router accept*, run as you. The unit's journal holds no
-	codes; the router window and *burl-backend code* show each notebook's.
+	codes. A notebook's code works only while it shows, and
+	*burl-backend code* _NAME_ shows it for 5 minutes.
 
 	*burl-router* is a window over the same service: it lists the
 	attached notebooks and attaches, detaches and copies an address,
@@ -645,14 +646,23 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	tail on top, so run it when no phone syncs, nightly say. It exits 1
 	when no router is running.
 
-*code*
-	Print the current code of every *serve* and every router notebook
-	running as you, one line each, such as
-	"code 482913  (18s)  /home/me/notes.burl" for a serve and
-	"code 551204  (18s)  recipes" for a router notebook. The router's
-	lines come first, then each *serve* in port order; a paused notebook
-	has no code. This is how to pair with a *serve* or router whose
-	output is not a terminal, since those print no codes.
+*code* [_NAME_ [*--hide*]]
+	Print the current code of every *serve* running as you, and whether
+	each router notebook shows one. A router notebook's code works only
+	while it shows, so with no _NAME_ nothing starts showing. Each router
+	notebook gets one line, such as "recipes    no code showing", or
+	"code 551204  (18s)  recipes  shows 5 min more" while its code shows,
+	then a line saying how to show one. After those comes each *serve* in
+	port order, such as "code 482913  (18s)  /home/me/notes.burl". A paused
+	notebook has no code. This is how to pair with a *serve* or router
+	whose output is not a terminal, since those print no codes.
+
+	With _NAME_, the router shows that notebook's code for 5 minutes, or
+	starts the 5 minutes over, and prints its line with this router's
+	words under it, such as
+	"words  expose . machine . warrior . list . water". *--hide* ends
+	the code at once and prints "recipes    no code showing". A _NAME_
+	the router does not serve is refused, and the command exits 1.
 
 	It asks each one over a socket in _$XDG_RUNTIME_DIR_ (the
 	configuration directory on macOS): the router's control socket, and
