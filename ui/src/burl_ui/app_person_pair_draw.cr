@@ -139,7 +139,7 @@ module Burl
           home.try(&.fingerprint))
         draw_text("Allow only if #{name} shows the same two rows.", x, row + 8, TRUST_SMALL_SIZE, Palette.text)
         row = draw_person_levels(x, row + 30, w, @person_card_level)
-        row = trust_lines(TrustWords.record_line(@person_card_level, me, name, File.basename(@db.path), allow: true),
+        row = trust_lines(person_card_record_line(me, name),
           x, row + 2, w, TRUST_SMALL_SIZE - 1, Palette.muted)
         allowed = request.status.accepted?
         Raygui.lock if allowed
@@ -157,6 +157,16 @@ module Burl
           record_region("panel.identity.pair_status", x, row, w, IDENTITY_LINE_H)
         end
         top + box_h
+      end
+
+      # The line under the request card's levels (P2), and under the typer's
+      # (P4), each at the level its own card holds (plan 2542, WORDS).
+      private def person_card_record_line(signer : String, name : String) : String
+        TrustWords.record_line(@person_card_level, signer, name, File.basename(@db.path), allow: true)
+      end
+
+      private def person_typer_record_line(signer : String, name : String) : String
+        TrustWords.record_line(@person_level, signer, name, File.basename(@db.path), allow: true)
       end
 
       # Allow and Reject act only when the press began over this same card.
@@ -306,7 +316,7 @@ module Burl
           home.try(&.fingerprint))
         draw_text("Allow only if #{name} shows the same two rows.", left, row + 10, TRUST_SMALL_SIZE, Palette.text)
         row = draw_person_levels(left, row + 34, text_w, @person_level)
-        row = trust_lines(TrustWords.record_line(@person_level, me, name, File.basename(@db.path), allow: true),
+        row = trust_lines(person_typer_record_line(me, name),
           left, row + 4, text_w, TRUST_SMALL_SIZE - 1, Palette.muted)
         allowed = person_allowed?
         Raygui.lock if allowed

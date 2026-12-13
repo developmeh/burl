@@ -184,14 +184,19 @@ module Burl
         row += 8
         home = link_home
         name = trust_add_name.presence || "this person"
-        row = trust_lines(TrustWords.record_line(@trust_level, home.try(&.name) || "this machine", name,
-          File.basename(@db.path), allow: false), left, row, text_w, color: Palette.muted)
+        row = trust_lines(trust_add_record_line(home.try(&.name) || "this machine", name), left, row, text_w,
+          color: Palette.muted)
         Raygui.lock unless trust_add_ready?
         @actions["identity-trust-add-confirm"].call if trust_button("Add", left, row + 8)
         Raygui.unlock unless trust_add_ready?
         @actions["identity-trust-cancel"].call if trust_button("Cancel", left + TRUST_BTN_W + 10, row + 8)
         problem = @identity_error || trust_paste_problem
         trust_lines(problem, left, row + 50, text_w, color: TRACING_ERROR) if problem
+      end
+
+      # T2's line under its levels, at the level chosen (plan 2542, WORDS).
+      private def trust_add_record_line(signer : String, name : String) : String
+        TrustWords.record_line(@trust_level, signer, name, File.basename(@db.path), allow: false)
       end
 
       # One of T2's two levels: the square radio, its label, and its line
