@@ -500,6 +500,7 @@ module Burl
         # server does not name: both answer before admission, and the list
         # is for a caller the gate has admitted (security pass 1, N1).
         path = route_of(request.path) || return refuse(context, 404, "no such route")
+        return if pairing_only_refused?(context, path)
 
         # `NON_GET_ROUTES`, dispatched before the method gate below
         # refuses everything else that is not `GET` -- see that array's
@@ -713,7 +714,7 @@ module Burl
           in Signed::Stopped  then return {Admission::Stopped, nil}
           end
         end
-        verdict = case @gate.admit(context.request.headers[CODE_HEADER]?)
+        verdict = case serve_code_verdict(context.request.headers[CODE_HEADER]?)
                   in Gate::Verdict::Admitted   then Admission::Admitted
                   in Gate::Verdict::Denied     then Admission::Denied
                   in Gate::Verdict::Throttled  then Admission::Throttled
@@ -747,7 +748,7 @@ module Burl
         form = read_session_form(context) || return serve_session_refusal(context, 413, "that form is too large")
         code = HTTP::Params.parse(form)["code"]?
 
-        case @gate.admit(code)
+        case serve_code_verdict(code)
         in Gate::Verdict::Throttled
           serve_session_refusal(context, 429, "too many attempts for this code; wait for it to change")
         in Gate::Verdict::Denied

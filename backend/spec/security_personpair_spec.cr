@@ -32,14 +32,19 @@ private class SecPPKey
 end
 
 # One notebook served on loopback as `home`'s machine, with Show a code
-# open when `showing`.
-private def secpp_serve(home : SecPPKey, showing : Bool = true, &)
+# open when `showing`. `same_secret` gives Show a code's gate Serve's own
+# secret, so the two codes are equal at every step; `pairing_only` is a
+# host started only to show a code.
+private def secpp_serve(home : SecPPKey, showing : Bool = true, same_secret : Bool = false,
+                        pairing_only : Bool = false, &)
   with_scratch_path do |path|
     db = Burl::Database.create(path)
     begin
       Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, home.root) }
       gate = Burl::Serve::Gate.new
       host = Burl::Serve::Host.new(db, gate, log: nil, home_root: -> { home.root.as(Burl::Identity::Root?) })
+      host.person_gate_for = -> { Burl::Serve::Gate.new(gate.secret) } if same_secret
+      host.pairing_only = pairing_only
       host.bind("127.0.0.1", 0)
       host.person_pairing = showing
       spawn { host.listen }
@@ -63,15 +68,118 @@ private def secpp_code(gate : Burl::Serve::Gate) : HTTP::Headers
   HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}
 end
 
+# The code Show a code shows, as the asker types it.
+private def secpp_shown(host : Burl::Serve::Host) : HTTP::Headers
+  HTTP::Headers{Burl::Serve::Host::CODE_HEADER => host.person_code.not_nil!}
+end
+
+# POST /session with `code`, as the sign-in form sends it.
+private def secpp_sign_in(host : Burl::Serve::Host, code : String) : HTTP::Client::Response
+  HTTP::Client.post("#{host.base_url}/session",
+    headers: HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded"}, body: "code=#{code}")
+end
+
 # A sign-in cookie bought with today's code at POST /session.
 private def secpp_session(host : Burl::Serve::Host, gate : Burl::Serve::Gate) : String
-  posted = HTTP::Client.post("#{host.base_url}/session",
-    headers: HTTP::Headers{"Content-Type" => "application/x-www-form-urlencoded"}, body: "code=#{gate.code}")
+  posted = secpp_sign_in(host, gate.code)
   posted.status_code.should eq(303)
   posted.headers["Set-Cookie"].split(';').first
 end
 
-describe "Adding a person by code: what the shown code reaches" do
+# A machine's pair request, signed or not: only how far it gets matters.
+private def secpp_machine_pair(host : Burl::Serve::Host, headers : HTTP::Headers, asker : SecPPKey) : HTTP::Client::Response
+  body = {root: {fingerprint: asker.fingerprint, public_key: Base64.strict_encode(asker.root.public_key), name: asker.root.name},
+          half: Base64.strict_encode(Bytes.new(64))}.to_json
+  headers = headers.dup
+  headers["Content-Type"] = "application/json"
+  HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::PAIR_ROUTE}", headers: headers, body: body)
+end
+
+describe "Adding a person by code: the code Show a code shows (REVIEW 2558 item 6)" do
+  # Show a code has a code of its own that adds a person and does nothing
+  # else: no pull, no key, no sign-in. This is the acceptance for finding 1.
+  it "admits only pairing with the code shown to add a person" do
+    lenovo = SecPPKey.new("lenovo")
+    secpp_serve(lenovo) do |host, _gate, _db|
+      secpp_get(host, "/burl", secpp_shown(host)).status_code.should eq(401)
+      secpp_get(host, "/host", secpp_shown(host)).status_code.should eq(401)
+      signed_in = secpp_sign_in(host, host.person_code.not_nil!)
+      signed_in.status_code.should eq(401)
+      signed_in.headers["Set-Cookie"]?.should be_nil
+    end
+  end
+
+  it "control: the code shown to add a person reads home's root on /pair" do
+    lenovo = SecPPKey.new("lenovo")
+    secpp_serve(lenovo) do |host, _gate, _db|
+      answer = secpp_get(host, "#{Burl::Serve::Host::PAIR_ROUTE}?kind=person", secpp_shown(host))
+      answer.status_code.should eq(200)
+      JSON.parse(answer.body)["fingerprint"].as_s.should eq(lenovo.fingerprint)
+    end
+  end
+
+  it "takes only the code shown to add a person, and Serve's code still pulls" do
+    lenovo = SecPPKey.new("lenovo")
+    secpp_serve(lenovo) do |host, gate, _db|
+      secpp_get(host, "#{Burl::Serve::Host::PAIR_ROUTE}?kind=person", secpp_code(gate)).status_code.should eq(401)
+      secpp_get(host, "/burl", secpp_code(gate)).status_code.should eq(200)
+    end
+  end
+
+  # Finding 6: the code shown to add a person opens no machine pairing.
+  it "never opens a machine's pair request with the code shown to add a person" do
+    lenovo, other = SecPPKey.new("lenovo"), SecPPKey.new("pauls-mbp")
+    secpp_serve(lenovo) do |host, _gate, _db|
+      secpp_get(host, Burl::Serve::Host::PAIR_ROUTE, secpp_shown(host)).status_code.should eq(401)
+      secpp_machine_pair(host, secpp_shown(host), other).status_code.should eq(401)
+      host.pair_requests.should be_empty
+    end
+  end
+
+  it "control: Serve's own code still reaches a machine's pairing" do
+    lenovo, other = SecPPKey.new("lenovo"), SecPPKey.new("pauls-mbp")
+    secpp_serve(lenovo) do |host, gate, _db|
+      secpp_get(host, Burl::Serve::Host::PAIR_ROUTE, secpp_code(gate)).status_code.should eq(200)
+      # Past the code: refused for its half, not for its code.
+      secpp_machine_pair(host, secpp_code(gate), other).status_code.should eq(400)
+    end
+  end
+
+  # The two codes come from two secrets, and can be equal for a step.
+  # While they are, Serve's code is refused, so the shown one never pulls.
+  it "refuses Serve's code while it is the code shown to add a person" do
+    lenovo = SecPPKey.new("lenovo")
+    secpp_serve(lenovo, same_secret: true) do |host, gate, _db|
+      host.person_code.should eq(gate.code)
+      secpp_get(host, "/burl", secpp_code(gate)).status_code.should eq(401)
+      secpp_sign_in(host, gate.code).status_code.should eq(401)
+    end
+  end
+
+  it "control: the same code pulls once Show a code has closed" do
+    lenovo = SecPPKey.new("lenovo")
+    secpp_serve(lenovo, same_secret: true) do |host, gate, _db|
+      host.person_pairing = false
+      host.person_code.should be_nil
+      secpp_get(host, "/burl", secpp_code(gate)).status_code.should eq(200)
+    end
+  end
+
+  # Show a code opened with Serve off starts a host for pairing only:
+  # its own gate's code admits nothing, and only the pair routes answer.
+  it "serves nothing but pairing on a host started only to show a code" do
+    lenovo = SecPPKey.new("lenovo")
+    secpp_serve(lenovo, pairing_only: true) do |host, gate, _db|
+      secpp_get(host, "/burl", secpp_code(gate)).status_code.should eq(409)
+      secpp_get(host, "/", HTTP::Headers.new).status_code.should eq(409)
+      secpp_sign_in(host, gate.code).status_code.should eq(409)
+      secpp_get(host, Burl::Serve::Host::PAIR_ROUTE, secpp_code(gate)).status_code.should eq(401)
+      secpp_get(host, "#{Burl::Serve::Host::PAIR_ROUTE}?kind=person", secpp_shown(host)).status_code.should eq(200)
+    end
+  end
+end
+
+describe "Adding a person by code: what a sign-in made while it shows reaches" do
   # A sign-in bought with the code while Show a code is open ends when it
   # closes, even when Serve stays running.
   it "ends a sign-in made while Show a code was open once it closes" do
@@ -102,8 +210,8 @@ private def secpp_body(asker : SecPPKey, proof : Bytes, name : String = asker.ro
    proof: Base64.strict_encode(proof)}.to_json
 end
 
-private def secpp_post_request(host : Burl::Serve::Host, gate : Burl::Serve::Gate, body : String) : HTTP::Client::Response
-  headers = secpp_code(gate)
+private def secpp_post_request(host : Burl::Serve::Host, body : String) : HTTP::Client::Response
+  headers = secpp_shown(host)
   headers["Content-Type"] = "application/json"
   HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::PAIR_ROUTE}", headers: headers, body: body)
 end
@@ -113,8 +221,8 @@ end
 private def secpp_captured_proof(home : SecPPKey, asker : SecPPKey) : Bytes
   proof = Bytes.empty
   secpp_serve(home) do |host, gate, _db|
-    answer = Burl::Serve::Client.person_home(host.base_url, gate.code)
-    Burl::Serve::Client.person_request(host.base_url, gate.code, asker, answer)
+    answer = Burl::Serve::Client.person_home(host.base_url, host.person_code.not_nil!)
+    Burl::Serve::Client.person_request(host.base_url, host.person_code.not_nil!, asker, answer)
     proof = host.person_requests.first.half.dup
   end
   proof
@@ -142,11 +250,11 @@ end
 
 # The request the client builds for `host`, signed by `asker`, that has
 # not reached `host`: a stand-in took it.
-private def secpp_unsent_request(host : Burl::Serve::Host, gate : Burl::Serve::Gate, asker : SecPPKey) : String
+private def secpp_unsent_request(host : Burl::Serve::Host, asker : SecPPKey) : String
   body = ""
-  home = Burl::Serve::Client.person_home(host.base_url, gate.code)
+  home = Burl::Serve::Client.person_home(host.base_url, host.person_code.not_nil!)
   secpp_keeps do |url, kept|
-    Burl::Serve::Client.person_request(url, gate.code, asker, home)
+    Burl::Serve::Client.person_request(url, host.person_code.not_nil!, asker, home)
     body = kept.first
   end
   body
@@ -160,17 +268,17 @@ describe "Adding a person by code: what the asker's proof is good for" do
     lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
     proof = secpp_captured_proof(lenovo, dana)
     secpp_serve(lenovo) do |other, other_gate, _db|
-      secpp_post_request(other, other_gate, secpp_body(dana, proof)).status_code.should eq(400)
+      secpp_post_request(other, secpp_body(dana, proof)).status_code.should eq(400)
     end
   end
 
   it "refuses a person's proof sent again under another name" do
     lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
     secpp_serve(lenovo) do |host, gate, _db|
-      home = Burl::Serve::Client.person_home(host.base_url, gate.code)
-      Burl::Serve::Client.person_request(host.base_url, gate.code, dana, home)
+      home = Burl::Serve::Client.person_home(host.base_url, host.person_code.not_nil!)
+      Burl::Serve::Client.person_request(host.base_url, host.person_code.not_nil!, dana, home)
       proof = host.person_requests.first.half.dup
-      secpp_post_request(host, gate, secpp_body(dana, proof, name: "lenovo")).status_code.should eq(400)
+      secpp_post_request(host, secpp_body(dana, proof, name: "lenovo")).status_code.should eq(400)
     end
   end
 
@@ -178,8 +286,8 @@ describe "Adding a person by code: what the asker's proof is good for" do
     lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
     2.times do
       secpp_serve(lenovo) do |host, gate, _db|
-        home = Burl::Serve::Client.person_home(host.base_url, gate.code)
-        Burl::Serve::Client.person_request(host.base_url, gate.code, dana, home)
+        home = Burl::Serve::Client.person_home(host.base_url, host.person_code.not_nil!)
+        Burl::Serve::Client.person_request(host.base_url, host.person_code.not_nil!, dana, home)
         host.person_requests.map(&.root.fingerprint).should eq([dana.fingerprint])
       end
     end
@@ -190,11 +298,11 @@ describe "Adding a person by code: what the asker's proof is good for" do
   it "refuses a request whose name is not the one its proof was made for" do
     lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
     secpp_serve(lenovo) do |host, gate, _db|
-      built = JSON.parse(secpp_unsent_request(host, gate, dana)).as_h
+      built = JSON.parse(secpp_unsent_request(host, dana)).as_h
       root = built["root"].as_h
       root["name"].as_s.should eq("dana-mbp")
       renamed = built.merge({"root" => JSON::Any.new(root.merge({"name" => JSON::Any.new("lenovo")}))})
-      secpp_post_request(host, gate, renamed.to_json).status_code.should eq(400)
+      secpp_post_request(host, renamed.to_json).status_code.should eq(400)
       host.person_requests.should be_empty
     end
   end
@@ -202,7 +310,7 @@ describe "Adding a person by code: what the asker's proof is good for" do
   it "control: the request the client built is held when it arrives as built" do
     lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
     secpp_serve(lenovo) do |host, gate, _db|
-      secpp_post_request(host, gate, secpp_unsent_request(host, gate, dana)).status_code.should eq(202)
+      secpp_post_request(host, secpp_unsent_request(host, dana)).status_code.should eq(202)
       host.person_requests.map(&.root.name).should eq(["dana-mbp"])
     end
   end
@@ -213,7 +321,7 @@ describe "Adding a person by code: what the asker's proof is good for" do
   it "refuses the request the client built when it arrives with a machine's token and a wrong code" do
     lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
     secpp_serve(lenovo) do |host, gate, _db|
-      built = secpp_unsent_request(host, gate, dana)
+      built = secpp_unsent_request(host, dana)
       token = Burl::Serve::Client.pair_home(host.base_url, gate.code).ask.not_nil!
       headers = HTTP::Headers{Burl::Serve::Host::PAIR_ASK_HEADER => token, Burl::Serve::Host::CODE_HEADER => "not a code",
                               "Content-Type" => "application/json"}
@@ -221,17 +329,17 @@ describe "Adding a person by code: what the asker's proof is good for" do
       answer.status_code.should eq(401)
       host.person_requests.should be_empty
       host.pair_requests.should be_empty
-      # The same request with the code and no token is held.
-      secpp_post_request(host, gate, built).status_code.should eq(202)
+      # The same request with the code Show a code shows and no token is held.
+      secpp_post_request(host, built).status_code.should eq(202)
     end
   end
 
   it "holds the request the client built once, and refuses it when it arrives again" do
     lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
     secpp_serve(lenovo) do |host, gate, _db|
-      built = secpp_unsent_request(host, gate, dana)
-      secpp_post_request(host, gate, built).status_code.should eq(202)
-      again = secpp_post_request(host, gate, built)
+      built = secpp_unsent_request(host, dana)
+      secpp_post_request(host, built).status_code.should eq(202)
+      again = secpp_post_request(host, built)
       again.status_code.should eq(400)
       again.body.should contain(Burl::Serve::Host::PERSON_NONCE_GONE)
       host.person_requests.size.should eq(1)
@@ -245,12 +353,12 @@ describe "Adding a person by code: what the asker's proof is good for" do
     lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
     secpp_serve(lenovo) do |host, gate, _db|
       older = dana.sign(Burl::Serve::Host.person_legacy_statement(dana.fingerprint, lenovo.fingerprint))
-      bare = secpp_post_request(host, gate, secpp_body(dana, older))
+      bare = secpp_post_request(host, secpp_body(dana, older))
       bare.status_code.should eq(400)
       bare.body.should contain("that proof is not this key's signature")
-      given = Burl::Serve::Client.person_home(host.base_url, gate.code).nonce.not_nil!
+      given = Burl::Serve::Client.person_home(host.base_url, host.person_code.not_nil!).nonce.not_nil!
       numbered = JSON.parse(secpp_body(dana, older)).as_h.merge({"nonce" => JSON::Any.new(given)})
-      answer = secpp_post_request(host, gate, numbered.to_json)
+      answer = secpp_post_request(host, numbered.to_json)
       answer.status_code.should eq(400)
       answer.body.should contain("that proof is not this key's signature")
       host.person_requests.should be_empty
@@ -260,10 +368,10 @@ describe "Adding a person by code: what the asker's proof is good for" do
   it "signs the statement that names the notebook, the number and the name when home gives a number" do
     lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
     secpp_serve(lenovo) do |host, gate, db|
-      home = Burl::Serve::Client.person_home(host.base_url, gate.code)
+      home = Burl::Serve::Client.person_home(host.base_url, host.person_code.not_nil!)
       notebook = Burl::Identity::Link.notebook_of(db.db).not_nil!
       home.notebook.should eq(notebook)
-      secpp_keeps { |url, _kept| Burl::Serve::Client.person_request(url, gate.code, dana, home) }
+      secpp_keeps { |url, _kept| Burl::Serve::Client.person_request(url, host.person_code.not_nil!, dana, home) }
       dana.signed.should eq([Burl::Serve::Host.person_statement(notebook, dana.fingerprint, lenovo.fingerprint,
         home.nonce.not_nil!, "dana-mbp")])
     end

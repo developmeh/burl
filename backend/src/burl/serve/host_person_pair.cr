@@ -6,10 +6,18 @@ module Burl
   module Serve
     # Adding a person by pairing, on the side that shows a code (plan 411,
     # PAIR-PERSON; frames trust-p2-show-code to trust-p4-typer-allow on
-    # REVIEW 2187). It rides ID1-PAIR's routes and Serve's own code (Paul,
-    # item 12): `GET /pair?kind=person` gives this side's root, and
-    # `POST /pair` with `"kind": "person"` carries the asker's. Kept beside
-    # `host_pair.cr` so that file stays under the shape limit.
+    # REVIEW 2187). It rides ID1-PAIR's routes: `GET /pair?kind=person`
+    # gives this side's root, and `POST /pair` with `"kind": "person"`
+    # carries the asker's. Kept beside `host_pair.cr` so that file stays
+    # under the shape limit.
+    #
+    # Show a code has a code of its own, apart from Serve's (Paul, REVIEW
+    # 2558 item 6): `@person_gate`, made when Show a code opens and dropped
+    # when it closes. It admits the two person routes and nothing else, and
+    # Serve's code no longer admits them. While it shows, Serve's code is
+    # refused whenever it equals that code, so the code P2 shows never
+    # reaches anything but pairing. A host that is `pairing_only?` (Show a
+    # code opened with Serve off) answers the pair routes only.
     #
     # A person's pairing never sends or writes a link half. The asker
     # proves it holds its key by signing `#person_statement`, which no link
@@ -43,9 +51,53 @@ module Burl
       # `#handle`'s POST case beside `PAIR_ROUTE` (`#serve_pair_post`).
       PAIR_ANSWER_PATH = %r{\A/pair/}
 
+      # Said by a host that is `pairing_only?` to every route but pairing's.
+      PAIRING_ONLY = "this burl is showing a code to add a person, and serves nothing else"
+
       # Whether Show a code (P2) is open on this burl. While it is, the
       # advert carries `pair=person` and the person routes answer.
       @person_pairing = false
+
+      # Show a code's own code while it is open, else nil. `person_gate_for`
+      # makes each one; a spec passes one with a secret it knows.
+      @person_gate : Gate? = nil
+      property person_gate_for : Proc(Gate) = -> { Gate.new }
+
+      # Set before `#listen` on a host started only to show a code: Serve's
+      # code admits nothing, and only the pair routes answer.
+      property? pairing_only : Bool = false
+
+      # The code P2 shows, and the seconds until it changes; nil while
+      # Show a code is closed.
+      def person_code(at : Time = Time.utc) : String?
+        @person_gate.try(&.code(at))
+      end
+
+      def person_seconds_remaining(at : Time = Time.utc) : Int32?
+        @person_gate.try(&.seconds_remaining(at))
+      end
+
+      # Serve's gate, as every route but the person ones asks it: refused
+      # on a host that is `pairing_only?`, and for a code that is the one
+      # Show a code shows now, which is never Serve's to take. That code is
+      # compared, not admitted, so Serve's traffic spends none of the
+      # person gate's attempts.
+      private def serve_code_verdict(code : String?) : Gate::Verdict
+        return Gate::Verdict::Denied if @pairing_only
+        if code && (person = @person_gate) && Totp.valid?(person.secret, code)
+          return Gate::Verdict::Denied
+        end
+        @gate.admit(code)
+      end
+
+      # A `pairing_only?` host's refusal of any route but `/pair` and
+      # `/pair/<id>`. True when that refusal was written.
+      private def pairing_only_refused?(context : HTTP::Server::Context, path : String) : Bool
+        return false unless @pairing_only
+        return false if path == PAIR_ROUTE || path.starts_with?(PAIR_PREFIX)
+        refuse(context, 409, PAIRING_ONLY)
+        true
+      end
 
       # The numbers given out and not yet used, each with when it was
       # given. In memory only: closing Show a code forgets them all.
@@ -94,6 +146,8 @@ module Burl
       def person_pairing=(on : Bool) : Nil
         return if on == @person_pairing
         @person_pairing = on
+        # A fresh code for each opening; closing drops it.
+        @person_gate = on ? @person_gate_for.call : nil
         # A sign-in bought with the code while it showed ends with it.
         @gate.end_passing_sessions! unless on
         @person_nonce_lock.synchronize { @person_nonces.clear } unless on
@@ -133,14 +187,33 @@ module Burl
         log("person #{id[0, 8]} rejected")
       end
 
-      # `GET /pair?kind=person` while Show a code is closed: 409 and
-      # `REFUSED_NOT_SHOWING`. True when that refusal was written.
+      # Whether a `GET /pair` asks for a person's pairing.
+      private def person_query?(context : HTTP::Server::Context) : Bool
+        context.request.query_params["kind"]? == "person"
+      end
+
+      # A person route's admission: Show a code's own code and nothing
+      # else. While Show a code is closed, 409 and `REFUSED_NOT_SHOWING`;
+      # a wrong code is 401, and a spent step 429, as Serve's own gate
+      # says them. True when a refusal was written.
       private def person_refused?(context : HTTP::Server::Context) : Bool
-        return false unless context.request.query_params["kind"]? == "person"
-        return false if @person_pairing
-        context.response.headers[REFUSAL_HEADER] = REFUSED_NOT_SHOWING
-        refuse(context, 409, PERSON_NOT_SHOWING)
-        true
+        unless @person_pairing && (gate = @person_gate)
+          context.response.headers[REFUSAL_HEADER] = REFUSED_NOT_SHOWING
+          refuse(context, 409, PERSON_NOT_SHOWING)
+          return true
+        end
+        case gate.admit(context.request.headers[CODE_HEADER]?)
+        in Gate::Verdict::Throttled
+          refuse(context, 429, "too many attempts for this code; wait for it to change")
+          true
+        in Gate::Verdict::Denied, Gate::Verdict::NotShowing
+          # Show a code's gate is never on demand, so it never says
+          # NotShowing; were it to, the code is not one this gate takes.
+          refuse(context, 401, "adding a person needs the code Show a code shows, in #{CODE_HEADER}")
+          true
+        in Gate::Verdict::Admitted
+          false
+        end
       end
 
       # Whether a `POST /pair` body asks to add a person.
@@ -167,14 +240,12 @@ module Burl
 
       # `POST /pair` with `{"kind": "person", "root": {...}, "proof",
       # "nonce"}`: the asker's root, its signature over `.person_statement`
-      # and the number that statement names, already admitted by today's
-      # code. The request then waits on the card (P2). 202 with its id and
-      # poll secret, as a machine's request.
-      private def serve_person_request(context : HTTP::Server::Context, body : String, home : Identity::Root) : Nil
-        unless @person_pairing
-          context.response.headers[REFUSAL_HEADER] = REFUSED_NOT_SHOWING
-          return refuse(context, 409, PERSON_NOT_SHOWING)
-        end
+      # and the number that statement names, admitted by Show a code's
+      # own code. The request then waits on the card (P2). 202 with its id
+      # and poll secret, as a machine's request.
+      private def serve_person_request(context : HTTP::Server::Context, body : String) : Nil
+        return if person_refused?(context)
+        home = @home_root.call || return refuse(context, 409, PAIR_IDENTITY_OFF)
         root, proof, nonce = begin
           parsed = JSON.parse(body)
           key = Base64.decode(parsed["root"]["public_key"].as_s)

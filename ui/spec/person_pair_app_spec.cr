@@ -112,7 +112,7 @@ describe "Add a person by pairing, the typing side (PAIR-PERSON P3, P4)" do
       lenovo = ppapp_key(agent, "lenovo")
       store.update! { |c| c.global = dana }
       with_showing(lenovo) do |host, gate, home_db|
-        app.ppapp_type!(host.base_url, gate.code)
+        app.ppapp_type!(host.base_url, host.person_code.not_nil!)
         app.person_pair!
         app.ppapp_error.should be_nil
         app.person_stage.typer?.should be_true
@@ -142,7 +142,7 @@ describe "Add a person by pairing, the typing side (PAIR-PERSON P3, P4)" do
       lenovo = ppapp_key(agent, "lenovo")
       store.update! { |c| c.global = dana }
       with_showing(lenovo) do |host, gate, home_db|
-        app.ppapp_type!(host.base_url, gate.code)
+        app.ppapp_type!(host.base_url, host.person_code.not_nil!)
         app.person_pair!
         # Trusted is one click away.
         app.person_pick_level!("trusted")
@@ -151,7 +151,7 @@ describe "Add a person by pairing, the typing side (PAIR-PERSON P3, P4)" do
         ppapp_records(home_db).should be_empty
         app.person_close!
 
-        app.ppapp_type!(host.base_url, gate.code)
+        app.ppapp_type!(host.base_url, host.person_code.not_nil!)
         app.person_pair!
         host.person_requests.size.should eq(1)
         app.person_close!
@@ -167,7 +167,7 @@ describe "Add a person by pairing, the typing side (PAIR-PERSON P3, P4)" do
       lenovo = ppapp_key(agent, "lenovo")
       store.update! { |c| c.global = dana }
       with_showing(lenovo) do |host, gate, home_db|
-        wrong = gate.code == "000000" ? "111111" : "000000"
+        wrong = host.person_code.not_nil! == "000000" ? "111111" : "000000"
         app.ppapp_type!(host.base_url, wrong)
         app.person_pair!
         app.ppapp_error.should eq(Burl::UI::App::PERSON_WRONG_CODE)
@@ -180,7 +180,7 @@ describe "Add a person by pairing, the typing side (PAIR-PERSON P3, P4)" do
         end
         Burl::Identity::Link.sign_half!(db.db, store.signer(dana), lenovo.fingerprint)
         Burl::Identity::Link.sign_half!(db.db, store.signer(lenovo), dana.fingerprint)
-        app.ppapp_type!(host.base_url, gate.code)
+        app.ppapp_type!(host.base_url, host.person_code.not_nil!)
         app.person_pair!
         app.ppapp_error.should eq("lenovo is one of your linked machines. Nothing to add.")
         host.person_requests.should be_empty
@@ -191,7 +191,7 @@ describe "Add a person by pairing, the typing side (PAIR-PERSON P3, P4)" do
       # This machine: the burl showing the code is lenovo, and so is this one.
       store.update! { |c| c.global = lenovo }
       with_showing(lenovo) do |host, gate, _home_db|
-        app.ppapp_type!(host.base_url, gate.code)
+        app.ppapp_type!(host.base_url, host.person_code.not_nil!)
         app.person_pair!
         app.ppapp_error.should eq("lenovo is this machine.")
         host.person_requests.should be_empty
@@ -209,7 +209,7 @@ describe "Add a person by pairing, the typing side (PAIR-PERSON P3, P4)" do
       locked = ppapp_key(agent, "dana-air", add: false)
       store.update! { |c| c.global = locked }
       with_showing(lenovo) do |host, gate, home_db|
-        app.ppapp_type!(host.base_url, gate.code)
+        app.ppapp_type!(host.base_url, host.person_code.not_nil!)
         app.person_pair!
         app.ppapp_error.not_nil!.should contain("ssh-agent")
         host.person_requests.should be_empty
@@ -232,9 +232,9 @@ describe "Add a person by pairing, the showing side (PAIR-PERSON P2)" do
         app.person_stage.show?.should be_true
         host.person_pairing?.should be_true
 
-        other = Burl::Serve::Client.person_home(host.base_url, gate.code)
+        other = Burl::Serve::Client.person_home(host.base_url, host.person_code.not_nil!)
         other.fingerprint.should eq(lenovo.fingerprint)
-        ticket = Burl::Serve::Client.person_request(host.base_url, gate.code, store.signer(dana), other)
+        ticket = Burl::Serve::Client.person_request(host.base_url, host.person_code.not_nil!, store.signer(dana), other)
         app.person_card.not_nil!.root.fingerprint.should eq(dana.fingerprint)
 
         # Nothing picked: P2's card starts on Verified.
@@ -261,8 +261,8 @@ describe "Add a person by pairing, the showing side (PAIR-PERSON P2)" do
       with_showing(lenovo, db: db, showing: false) do |host, gate, _db|
         app.ppapp_serve!(host)
         app.trust_pair_show!
-        other = Burl::Serve::Client.person_home(host.base_url, gate.code)
-        ticket = Burl::Serve::Client.person_request(host.base_url, gate.code, store.signer(dana), other)
+        other = Burl::Serve::Client.person_home(host.base_url, host.person_code.not_nil!)
+        ticket = Burl::Serve::Client.person_request(host.base_url, host.person_code.not_nil!, store.signer(dana), other)
         app.person_card_allow!
         app.ppapp_card_error.not_nil!.should contain("ssh-agent")
         ppapp_records(db).should be_empty

@@ -363,7 +363,7 @@ module Burl
           refuse(context, 409, PAIR_HEADLESS)
           return true
         end
-        case @gate.admit(context.request.headers[CODE_HEADER]?)
+        case serve_code_verdict(context.request.headers[CODE_HEADER]?)
         in Gate::Verdict::Throttled
           refuse(context, 429, "too many attempts for this code; wait for it to change")
           true
@@ -401,8 +401,7 @@ module Burl
 
       # `GET /pair`: home's root, so the asker can sign its half for it.
       private def serve_pair_root(context : HTTP::Server::Context) : Nil
-        return if pair_refused?(context)
-        return if person_refused?(context)
+        return if person_query?(context) ? person_refused?(context) : pair_refused?(context)
         home = @home_root.call || return refuse(context, 409, PAIR_IDENTITY_OFF)
         # A machine's asker gets a token to send its request with, once a
         # person has typed one of this machine's words there. A person's
@@ -457,15 +456,15 @@ module Burl
       # statement for home's root; then the request waits for Accept. 202
       # with its id and poll secret.
       private def serve_pair_request(context : HTTP::Server::Context) : Nil
-        code = pair_post_code(context) || return
-        home = @home_root.call || return refuse(context, 409, PAIR_IDENTITY_OFF)
         body = context.request.body.try { |io| io.gets(MAX_PAIR_BYTES + 1) } || ""
         return refuse(context, 413, "a pair request over #{MAX_PAIR_BYTES} bytes is refused") if body.bytesize > MAX_PAIR_BYTES
         if person_body?(body)
-          # A person's request is admitted by the code it carries, through the gate, never by a machine's token.
+          # A person's request is admitted by the code Show a code shows, through its gate, never by a machine's token.
           return refuse(context, 401, "pairing needs today's code in #{CODE_HEADER}") if context.request.headers.has_key?(PAIR_ASK_HEADER)
-          return serve_person_request(context, body, home)
+          return serve_person_request(context, body)
         end
+        code = pair_post_code(context) || return
+        home = @home_root.call || return refuse(context, 409, PAIR_IDENTITY_OFF)
         root, half = begin
           parsed = JSON.parse(body)
           fingerprint = parsed["root"]["fingerprint"].as_s

@@ -102,8 +102,8 @@ end
 
 # dana-mbp's side up to P4: the code typed, lenovo's root read, the request sent.
 private def person_ask(host : Burl::Serve::Host, gate : Burl::Serve::Gate, dana : Burl::Identity::Signs) : Burl::Serve::Client::PersonTicket
-  home = Burl::Serve::Client.person_home(host.base_url, gate.code)
-  Burl::Serve::Client.person_request(host.base_url, gate.code, dana, home)
+  home = Burl::Serve::Client.person_home(host.base_url, host.person_code.not_nil!)
+  Burl::Serve::Client.person_request(host.base_url, host.person_code.not_nil!, dana, home)
 end
 
 # dana-mbp's Allow on P4: its own record for lenovo, then the answer.
@@ -160,7 +160,7 @@ describe "Serve person pairing (plan 411, PAIR-PERSON)" do
 
   it "refuses a wrong code, and a burl not showing a code, and writes nothing" do
     with_person_pair do |host, gate, home, theirs, _lenovo, dana|
-      wrong = gate.code == "000000" ? "111111" : "000000"
+      wrong = host.person_code.not_nil! == "000000" ? "111111" : "000000"
       ex = expect_raises(Burl::Serve::Client::Refused) { Burl::Serve::Client.person_home(host.base_url, wrong) }
       ex.status.should eq(401)
       ex = expect_raises(Burl::Serve::Client::Refused) do
@@ -187,7 +187,7 @@ describe "Serve person pairing (plan 411, PAIR-PERSON)" do
       end
       ex.message.should eq("that key is this machine's.")
       expect_raises(Burl::Serve::Client::Refused, /cannot add itself/) do
-        Burl::Serve::Client.person_request(host.base_url, gate.code, lenovo, lenovo.root)
+        Burl::Serve::Client.person_request(host.base_url, host.person_code.not_nil!, lenovo, lenovo.root)
       end
 
       # Linked: dana-mbp is one of lenovo's linked machines in lenovo's file.
@@ -209,9 +209,9 @@ describe "Serve person pairing (plan 411, PAIR-PERSON)" do
 
   it "refuses a locked key on either side, before anything is sent or written" do
     with_person_pair do |host, gate, home, theirs, lenovo, dana|
-      lenovo_root = Burl::Serve::Client.person_home(host.base_url, gate.code)
+      lenovo_root = Burl::Serve::Client.person_home(host.base_url, host.person_code.not_nil!)
       expect_raises(Burl::Identity::SignRefused) do
-        Burl::Serve::Client.person_request(host.base_url, gate.code, dana.locked, lenovo_root)
+        Burl::Serve::Client.person_request(host.base_url, host.person_code.not_nil!, dana.locked, lenovo_root)
       end
       host.person_requests.should be_empty
 
@@ -242,7 +242,7 @@ describe "Serve person pairing (plan 411, PAIR-PERSON)" do
     with_person_pair do |host, gate, home, theirs, _lenovo, dana|
       elsewhere = PersonPairKey.new("lenovo").root
       ex = expect_raises(Burl::Serve::Client::Refused) do
-        Burl::Serve::Client.person_request(host.base_url, gate.code, dana, elsewhere)
+        Burl::Serve::Client.person_request(host.base_url, host.person_code.not_nil!, dana, elsewhere)
       end
       ex.status.should eq(400)
       impostor = PersonPairImpostor.new(dana.root, PersonPairKey.new("mallory"))
