@@ -31,18 +31,32 @@ private class SecPPKey
   end
 end
 
+# Serve's gate, answering every request as if it arrived at `at`, so an
+# example that spends a step's attempts stays in that step however long
+# its requests take (serve_spec's `PinnedGate`, named for this file).
+private class SecPPPinnedGate < Burl::Serve::Gate
+  def initialize(@at : Time)
+    super()
+  end
+
+  def admit(code : String?, at : Time = Time.utc) : Burl::Serve::Gate::Verdict
+    super(code, @at)
+  end
+end
+
 # One notebook served on loopback as `home`'s machine, with Show a code
 # open when `showing`. `same_secret` gives Show a code's gate Serve's own
 # secret, so the two codes are equal at every step; `pairing_only` is a
 # host started only to show a code; `pairing` false is a host with
 # machine pairing off, as `burl-backend serve` runs.
+# `gate` is Serve's own, a fresh one unless an example pins its clock.
 private def secpp_serve(home : SecPPKey, showing : Bool = true, same_secret : Bool = false,
-                        pairing_only : Bool = false, pairing : Bool = true, &)
+                        pairing_only : Bool = false, pairing : Bool = true,
+                        gate : Burl::Serve::Gate = Burl::Serve::Gate.new, &)
   with_scratch_path do |path|
     db = Burl::Database.create(path)
     begin
       Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, home.root) }
-      gate = Burl::Serve::Gate.new
       host = Burl::Serve::Host.new(db, gate, log: nil, pairing: pairing, home_root: -> { home.root.as(Burl::Identity::Root?) })
       host.person_gate_for = -> { Burl::Serve::Gate.new(gate.secret) } if same_secret
       host.pairing_only = pairing_only
@@ -163,6 +177,29 @@ describe "Adding a person by code: the code Show a code shows (REVIEW 2558 item 
       host.person_pairing = false
       host.person_code.should be_nil
       secpp_get(host, "/burl", secpp_code(gate)).status_code.should eq(200)
+    end
+  end
+
+  # Serve's gate answers first. Once its attempts for a step are spent,
+  # a Serve route answers the code Show a code shows as it answers any
+  # other, and Show a code's gate is never asked.
+  it "answers a Serve route alike for the shown code and any other once Serve's attempts are spent" do
+    lenovo = SecPPKey.new("lenovo")
+    secpp_serve(lenovo, gate: SecPPPinnedGate.new(Time.utc)) do |host, _gate, _db|
+      made = [] of Burl::Serve::Gate
+      host.person_gate_for = -> { Burl::Serve::Gate.new.tap { |g| made << g } }
+      host.person_pairing = false
+      host.person_pairing = true
+      wrong = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => "wrong"}
+      Burl::Serve::Gate::MAX_ATTEMPTS.times do
+        secpp_get(host, "/burl", wrong).status_code.should eq(401)
+      end
+      secpp_get(host, "/burl", wrong).status_code.should eq(429)
+      secpp_get(host, "/burl", secpp_shown(host)).status_code.should eq(429)
+      secpp_sign_in(host, "wrong").status_code.should eq(429)
+      secpp_sign_in(host, host.person_code.not_nil!).status_code.should eq(429)
+      made.size.should eq(1)
+      made.first.failures.should eq(0)
     end
   end
 
