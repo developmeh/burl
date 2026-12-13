@@ -116,6 +116,8 @@ module Burl
           file_menu_press!(px, py)
         elsif @mode == Mode::Settings
           settings_press!(px, py)
+        elsif @mode == Mode::Serve
+          serve_scripted_click(px, py)
         elsif @mode == Mode::Tree && tree_press_route(px, py, true, false) == PressRoute::TreePress::TreeMouse &&
               !@panes.tree.contains?(px, py)
           nil

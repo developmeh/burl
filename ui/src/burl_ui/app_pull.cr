@@ -525,6 +525,8 @@ module Burl
       private def draw_pull_ask(left : Int32, row : Int32, text_w : Int32) : Int32
         @pull_focused_field_y = nil
         @pull_url_label_y = nil
+        @pull_url_rect = nil
+        @pull_code_rect = nil
         return draw_pull_link(left, row, text_w) if @pull_via_link
         # A label per field rather than one caption over both. The first
         # golden had "Address of the host, and the code it is showing:"
@@ -538,10 +540,12 @@ module Burl
         # No field shows the keyboard while a send runs: the fields take no
         # keys then, and send-sending draws both unfocused.
         draw_pull_field(@pull_url_field, left, row, text_w, @pull_focus == "url" && @send_stage != "sending")
+        @pull_url_rect = {left, row, text_w, PULL_FIELD_H}
         row += PULL_FIELD_H + 6
         draw_text("Code it is showing", left, row, MENU_FONT_SIZE, Palette.muted)
         row += PULL_LINE_H
         draw_pull_field(@pull_code_field, left, row, 120, @pull_focus == "code" && @send_stage != "sending")
+        @pull_code_rect = {left, row, 120, PULL_FIELD_H}
         row += PULL_FIELD_H + 4
         draw_text("Tab moves between them", left, row, MENU_FONT_SIZE, Palette.muted)
         row + PULL_LINE_H
@@ -573,6 +577,13 @@ module Burl
       # Where "Address of the host" was drawn this frame, for a row click's
       # reveal, which shows the address with the code (`app_serve.cr`).
       @pull_url_label_y : Int32? = nil
+
+      # Where the address and code fields were drawn this frame, for a
+      # click's hit test (`#serve_field_click_at?`), as the Tracing panel
+      # keeps its two. Reset by `#draw_pull_ask`, so a frame that drew no
+      # field leaves nothing to click.
+      @pull_url_rect : Tuple(Int32, Int32, Int32, Int32)? = nil
+      @pull_code_rect : Tuple(Int32, Int32, Int32, Int32)? = nil
 
       # `#draw_theme_hex_field`'s shape, plus a focus outline, because
       # this is the first panel with two fields and "which one has the
