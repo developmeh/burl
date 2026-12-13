@@ -361,6 +361,22 @@ module Burl
         refresh_seen!
       end
 
+      # The `remote-create-as:<stable id>:<title>:<body>` script step: an
+      # outside write that creates a top-level note under the given id, and
+      # rehashes the file. Run in a fork, with the id of a note home holds
+      # outside it, it builds a fork file holding that note: the fixture for
+      # the import preview's rows under "outside the fork" (plan 280,
+      # PREVIEWGAPS), which no key can make. Then the reload and refresh, as
+      # `#script_remote_create!` does.
+      def script_remote_create_as!(stable_id : String, title : String, body : String) : Nil
+        flush_body!
+        made = @notes.create(nil, title, body: body)
+        @db.db.exec("UPDATE notes SET stable_id = ? WHERE id = ?", stable_id, made.id)
+        @db.merkle.rebuild!
+        reload_from_disk!
+        refresh_seen!
+      end
+
       # The `remote-insert:<row>:<text>`, `remote-set:<row>:<text>` and
       # `remote-remove:<row>` script steps: an outside write to the saved
       # note's line `row` **by identity**, every other line keeping its id

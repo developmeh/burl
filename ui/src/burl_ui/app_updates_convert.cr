@@ -385,13 +385,20 @@ module Burl
       # keyboard reaches through `inline-*`, so a scenario can press them.
 
       # The Updates view's fixtures: `remote-create-todo:<title>[:body]`, the
-      # `uconv-*` steps and `attribute-last:`; false for any other step.
+      # `uconv-*` steps and `attribute-last:`, and beside the first its sibling
+      # `remote-create-as:<stable id>:<title>:<body>`; false for any other step.
       def run_updates_step?(step : String) : Bool
         if step.starts_with?("remote-create-todo:")
           # Plan 369 slice 5: a todo.txt note, the picker's fixture -- see
           # `#script_remote_create_todo!`.
           title, _, body = step[19..].partition(':')
           script_remote_create_todo!(title, body.gsub("\\n", "\n"))
+        elsif step.starts_with?("remote-create-as:")
+          # Plan 280 PREVIEWGAPS: a note created under a given id -- see
+          # `#script_remote_create_as!`.
+          stable_id, _, rest = step[17..].partition(':')
+          title, _, body = rest.partition(':')
+          script_remote_create_as!(stable_id, title, body.gsub("\\n", "\n"))
         elsif step.starts_with?("uconv-")
           script_uconv!(step)
         elsif step.starts_with?("attribute-last:")
