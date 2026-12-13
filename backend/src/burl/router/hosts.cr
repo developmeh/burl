@@ -307,12 +307,6 @@ module Burl
         done
       end
 
-      # The code of each notebook whose code shows: {name, code, seconds
-      # left}.
-      def codes : Array({String, String, Int32})
-        @entries.select { |_, entry| entry.gate.showing? }.map { |name, entry| {name, entry.gate.code, entry.gate.seconds_remaining} }
-      end
-
       # Each notebook being served, with its code state, for the terminal.
       def code_states : Array({String, CodeState})
         @entries.map { |name, entry| {name, state_of(name, entry)} }
