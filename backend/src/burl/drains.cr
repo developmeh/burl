@@ -253,7 +253,7 @@ module Burl
     # carried attachments: its id and the skips it recorded.
     def self.latest_skips(conn : DB::Connection, schema : String, current : String) : {String, String?}?
       conn.query_one?(<<-SQL, current, as: {String, String?})
-        SELECT import_id, skipped_attachments FROM #{schema}.imports
+        SELECT import_id, skipped_attachments FROM #{Sql.quote_identifier(schema)}.imports
          WHERE carried_attachments = 1 AND import_id != ?
          ORDER BY rowid DESC LIMIT 1
         SQL
@@ -263,7 +263,7 @@ module Burl
     # not yet settled, each with the tree it consumed.
     def self.unsettled_old(conn : DB::Connection, schema : String, current : String) : Array({String, String})
       conn.query_all(<<-SQL, current, as: {String, Bytes}).map { |id, root| {id, Merkle.hex(root)} }
-        SELECT import_id, theirs_root FROM #{schema}.imports
+        SELECT import_id, theirs_root FROM #{Sql.quote_identifier(schema)}.imports
          WHERE carried_attachments = 0 AND skipped_attachments IS NULL AND import_id != ?
         SQL
     end

@@ -63,7 +63,7 @@ module Burl
     def self.source_lines(conn : DB::Connection, schema : String) : Array({String, String, String, String, String?})
       conn.query_all(<<-SQL, as: {String, String, String, String, String?})
         SELECT n.stable_id, g.stable_id, g.ordinal, g.text, g.rich_spans
-        FROM #{schema}.guidance_blocks g JOIN #{schema}.notes n ON n.id = g.note_id
+        FROM #{Sql.quote_identifier(schema)}.guidance_blocks g JOIN #{Sql.quote_identifier(schema)}.notes n ON n.id = g.note_id
         ORDER BY g.note_id, g.ordinal
         SQL
     end

@@ -65,7 +65,7 @@ module Burl
     # name), with its times: what a fork copies, what home fingerprints,
     # and what a drain reads off each side (`DecorDrain`).
     def self.rows_on(session : DB::Database | DB::Connection, schema : String = "main") : Array(DecorDrain::Shader)
-      session.query_all("SELECT name, source, created_at, updated_at FROM #{schema}.shaders ORDER BY name",
+      session.query_all("SELECT name, source, created_at, updated_at FROM #{Sql.quote_identifier(schema)}.shaders ORDER BY name",
         as: {String, String, String, String}).map { |r| DecorDrain::Shader.new(*r) }
     end
 

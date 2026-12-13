@@ -309,7 +309,7 @@ module Burl
     # `main` for home or `theirs` for the copy a drain has attached.
     def self.rows_on(conn : DB::Connection, schema : String = "main") : Hash(String, Pin)
       rows = {} of String => Pin
-      conn.query("SELECT key, value, updated_at, device FROM #{schema}.file_settings") do |rs|
+      conn.query("SELECT key, value, updated_at, device FROM #{Sql.quote_identifier(schema)}.file_settings") do |rs|
         rs.each do
           pin = Pin.new(rs.read(String), rs.read(String), rs.read(String), rs.read(String))
           rows[pin.key] = pin

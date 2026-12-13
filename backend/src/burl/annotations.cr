@@ -222,7 +222,7 @@ module Burl
     # Every row on `schema` of `conn`'s file, in table order.
     def self.rows_on(conn : DB::Connection, schema : String = "main") : Array(Annotation)
       rows = [] of Annotation
-      conn.query("SELECT #{COLUMNS} FROM #{schema}.annotations") { |rs| rs.each { rows << read_row(rs) } }
+      conn.query("SELECT #{COLUMNS} FROM #{Sql.quote_identifier(schema)}.annotations") { |rs| rs.each { rows << read_row(rs) } }
       rows
     end
 

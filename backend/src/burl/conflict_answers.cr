@@ -40,11 +40,11 @@ module Burl
     # answers none.
     def self.answers(session : DB::Database | DB::Connection, schema : String = "main") : Array(Answer)
       return [] of Answer unless session.query_one?(
-                                   "SELECT 1 FROM #{schema}.sqlite_master WHERE type = 'table' AND name = 'write_conflicts'",
+                                   "SELECT 1 FROM #{Sql.quote_identifier(schema)}.sqlite_master WHERE type = 'table' AND name = 'write_conflicts'",
                                    as: Int32)
       session.query_all(<<-SQL, as: {String, String, String, String, String?}).map { |r| Answer.new(*r) }
         SELECT c.block_stable_id, c.theirs_text, c.resolution, c.resolved_at, b.text
-        FROM #{schema}.write_conflicts c LEFT JOIN #{schema}.blocks b ON b.stable_id = c.block_stable_id
+        FROM #{Sql.quote_identifier(schema)}.write_conflicts c LEFT JOIN #{Sql.quote_identifier(schema)}.blocks b ON b.stable_id = c.block_stable_id
         WHERE c.resolved_at IS NOT NULL AND c.resolution IS NOT NULL AND c.resolution <> 'stranded'
         ORDER BY c.id
         SQL

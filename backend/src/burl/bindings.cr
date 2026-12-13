@@ -54,7 +54,7 @@ module Burl
     # Every binding in `session`'s `schema` ("main", or an attached file's
     # name), with its times (`DecorDrain`).
     def self.rows_on(session : DB::Database | DB::Connection, schema : String = "main") : Array(DecorDrain::Binding)
-      session.query_all("SELECT region, shader, created_at, updated_at FROM #{schema}.bindings ORDER BY region",
+      session.query_all("SELECT region, shader, created_at, updated_at FROM #{Sql.quote_identifier(schema)}.bindings ORDER BY region",
         as: {String, String, String, String}).map { |r| DecorDrain::Binding.new(*r) }
     end
 

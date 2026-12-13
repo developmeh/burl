@@ -111,7 +111,7 @@ module Burl
       conn.query(<<-SQL) do |rs|
         SELECT n.stable_id, p.stable_id, n.sort_key, n.title, n.format,
                n.extension, n.icon, n.rich_spans, n.archived, n.deleted
-        FROM #{schema}.notes n LEFT JOIN #{schema}.notes p ON p.id = n.parent_id
+        FROM #{Sql.quote_identifier(schema)}.notes n LEFT JOIN #{Sql.quote_identifier(schema)}.notes p ON p.id = n.parent_id
         SQL
         rs.each do
           rows << {rs.read(String), rs.read(String?), rs.read(String), rs.read(String), rs.read(String),
@@ -126,7 +126,7 @@ module Burl
     # key's type and its text.
     def self.each_sort_key(conn : DB::Connection, schema : String, & : String?, String, String, String? ->) : Nil
       conn.query("SELECT p.stable_id, n.stable_id, typeof(n.sort_key), CAST(n.sort_key AS TEXT) " \
-                 "FROM #{schema}.notes n LEFT JOIN #{schema}.notes p ON p.id = n.parent_id") do |rs|
+                 "FROM #{Sql.quote_identifier(schema)}.notes n LEFT JOIN #{Sql.quote_identifier(schema)}.notes p ON p.id = n.parent_id") do |rs|
         rs.each { yield rs.read(String?), rs.read(String), rs.read(String), rs.read(String?) }
       end
     end
@@ -196,7 +196,7 @@ module Burl
     # Sets one of note `id`'s scalar columns. `column` is the caller's to
     # check against the fields it may write.
     def self.set_column!(conn : DB::Connection, id : Int64, column : String, value : DB::Any) : Nil
-      conn.exec "UPDATE notes SET #{column} = :value WHERE id = :id", value, id
+      conn.exec "UPDATE notes SET #{Sql.quote_identifier(column)} = :value WHERE id = :id", value, id
     end
 
     # RECORDS-9d: what the sync, the phone, the server, burl-mcp,
@@ -355,7 +355,7 @@ module Burl
     def self.source_lines(conn : DB::Connection, schema : String) : Array({String, String, String, String, String?})
       conn.query_all(<<-SQL, as: {String, String, String, String, String?})
         SELECT n.stable_id, b.stable_id, b.ordinal, b.text, b.rich_spans
-        FROM #{schema}.blocks b JOIN #{schema}.notes n ON n.id = b.note_id
+        FROM #{Sql.quote_identifier(schema)}.blocks b JOIN #{Sql.quote_identifier(schema)}.notes n ON n.id = b.note_id
         ORDER BY b.note_id, b.ordinal
         SQL
     end
@@ -366,7 +366,7 @@ module Burl
     def self.each_ordinal(conn : DB::Connection, schema : String, table : String,
                           & : String, String, String? ->) : Nil
       raise ArgumentError.new("no line table #{table}") unless {"blocks", "guidance_blocks"}.includes?(table)
-      conn.query("SELECT n.stable_id, typeof(b.ordinal), CAST(b.ordinal AS TEXT) FROM #{schema}.#{table} b JOIN #{schema}.notes n ON n.id = b.note_id") do |rs|
+      conn.query("SELECT n.stable_id, typeof(b.ordinal), CAST(b.ordinal AS TEXT) FROM #{Sql.quote_identifier(schema)}.#{Sql.quote_identifier(table)} b JOIN #{Sql.quote_identifier(schema)}.notes n ON n.id = b.note_id") do |rs|
         rs.each { yield rs.read(String), rs.read(String), rs.read(String?) }
       end
     end

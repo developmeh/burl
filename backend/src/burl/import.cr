@@ -2633,7 +2633,7 @@ module Burl
     private def self.refuse_bad_ordinals!(conn : DB::Connection, schema : String) : Nil
       refuse_bad_note_keys!(conn, schema)
       {"blocks", "guidance_blocks"}.each do |table|
-        next unless conn.query_one?("SELECT 1 FROM #{schema}.sqlite_master WHERE type = 'table' AND name = ?", table, as: Int32)
+        next unless conn.query_one?("SELECT 1 FROM #{Sql.quote_identifier(schema)}.sqlite_master WHERE type = 'table' AND name = ?", table, as: Int32)
         keys = Hash(String, Array(String)).new { |h, k| h[k] = [] of String }
         # Read through typeof: a crafted file's table can hold a BLOB or a
         # number where an ordinal belongs, which a typed read raised on as a
@@ -2720,7 +2720,7 @@ module Burl
       # home's three lines went to none, and the drain returned as if
       # nothing had happened. Every other failure now refuses the drain.
       guidance = Hash(String, Array(TheirBlock)).new { |h, k| h[k] = [] of TheirBlock }
-      if conn.query_one?("SELECT 1 FROM #{schema}.sqlite_master WHERE type = 'table' AND name = 'guidance_blocks'", as: Int32)
+      if conn.query_one?("SELECT 1 FROM #{Sql.quote_identifier(schema)}.sqlite_master WHERE type = 'table' AND name = 'guidance_blocks'", as: Int32)
         Guidance.source_lines(conn, schema).each do |(note_sid, sid, ordinal, text, spans)|
           guidance[note_sid] << TheirBlock.new(stable_id: sid, ordinal: ordinal, text: text, rich_spans: spans)
         end
@@ -2733,7 +2733,7 @@ module Burl
       # a failing SELECT taken as "no table" would drain every remark
       # away as if the copy had none (ADR-0052's 2026-10-07 amendment).
       annotations = Hash(String, Array(Annotations::Annotation)).new { |h, k| h[k] = [] of Annotations::Annotation }
-      if conn.query_one?("SELECT 1 FROM #{schema}.sqlite_master WHERE type = 'table' AND name = 'annotations'", as: Int32)
+      if conn.query_one?("SELECT 1 FROM #{Sql.quote_identifier(schema)}.sqlite_master WHERE type = 'table' AND name = 'annotations'", as: Int32)
         Annotations.rows_on(conn, schema).each { |row| annotations[row.note_stable_id] << row }
       end
 
@@ -2800,7 +2800,7 @@ module Burl
                                                           !present.includes?("attribution_writes_one_statement")
         Migrate::IDENTITY_DDL.each_key do |table|
           next unless present.includes?(table)
-          verdict = raw.query_all("PRAGMA quick_check(#{table})", as: String)
+          verdict = raw.query_all("PRAGMA quick_check(#{Sql.quote_identifier(table)})", as: String)
           refuse_identity!(table, theirs) unless verdict == ["ok"]
         end
       ensure
@@ -2834,7 +2834,7 @@ module Burl
     private def self.read_identity(conn : DB::Connection, schema : String, home : DB::Connection) : IdentityRows
       rows = IdentityRows.new
       Migrate::IDENTITY_DDL.each_key do |table|
-        next unless conn.query_one?("SELECT 1 FROM #{schema}.sqlite_master WHERE type = 'table' AND name = ?", table, as: Int32)
+        next unless conn.query_one?("SELECT 1 FROM #{Sql.quote_identifier(schema)}.sqlite_master WHERE type = 'table' AND name = ?", table, as: Int32)
         # In the order the rows arrived there, so they arrive here in it and
         # the reader can tell which came last (`Attribution.line_author`).
         # A bare scan is rowid order today; this keeps it so if a plan ever

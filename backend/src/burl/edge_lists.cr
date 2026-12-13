@@ -111,7 +111,7 @@ module Burl
     # list with nothing else to show it. False when `schema` lacks the
     # object.
     def self.digests_to_itself?(db : Session, hash : Bytes, schema : String = "main") : Bool
-      row = db.query_one?("SELECT kind, body FROM #{schema}.objects WHERE hash = ?", hash, as: {String, String})
+      row = db.query_one?("SELECT kind, body FROM #{Sql.quote_identifier(schema)}.objects WHERE hash = ?", hash, as: {String, String})
       return false unless row
       kind, body = row
       children = resolve(db, hash, schema).map(&.hexstring)
@@ -216,7 +216,7 @@ module Burl
       base = nil.as(Bytes?)
       added = {} of Int64 => Bytes
       on_query.try(&.call)
-      db.query("SELECT seq, child_hash FROM #{schema}.object_edges WHERE parent_hash = ? ORDER BY seq", hash) do |rs|
+      db.query("SELECT seq, child_hash FROM #{Sql.quote_identifier(schema)}.object_edges WHERE parent_hash = ? ORDER BY seq", hash) do |rs|
         rs.each do
           seq = rs.read(Int64)
           child = rs.read(Bytes)
@@ -231,7 +231,7 @@ module Burl
       end
       copies = {} of Int64 => {Int64, Int64}
       on_query.try(&.call)
-      db.query("SELECT seq, base_seq, len FROM #{schema}.edge_copies WHERE parent_hash = ?", hash) do |rs|
+      db.query("SELECT seq, base_seq, len FROM #{Sql.quote_identifier(schema)}.edge_copies WHERE parent_hash = ?", hash) do |rs|
         rs.each { copies[rs.read(Int64)] = {rs.read(Int64), rs.read(Int64)} }
       end
 
@@ -269,7 +269,7 @@ module Burl
 
     private def self.kind_of(db : Session, hash : Bytes, schema : String) : String?
       on_query.try(&.call)
-      db.query_one?("SELECT kind FROM #{schema}.objects WHERE hash = ?", hash, as: String)
+      db.query_one?("SELECT kind FROM #{Sql.quote_identifier(schema)}.objects WHERE hash = ?", hash, as: String)
     end
 
     private def self.damaged!(hash : Bytes, what : String) : NoReturn
