@@ -83,14 +83,28 @@ describe "Other people in Settings > Identity (plan 411, TRUST-DIALOG)" do
     end
   end
 
-  # T2 then T3: add dana-mbp as trusted, lower to verified, raise again,
-  # remove. Each is one signed record, read back by `Trust.level_of`.
+  # T2 with nothing picked: the dialog starts on Verified.
+  it "adds a pasted key at Verified when no level is picked" do
+    with_people_app do |app, db, root|
+      dana = people_fingerprint("dana-mbp")
+      app.people_run("trust-paste:dana-mbp")
+      app.trust_add_ready?.should be_true
+      app.people_run("identity-trust-add-confirm")
+      Burl::Identity::Trust.level_of(db.db, dana, root.fingerprint).should eq("verified")
+      app.trust_people.map { |p| {p.name, p.level} }.should eq([{"dana-mbp", "verified"}])
+    end
+  end
+
+  # T2 then T3: add dana-mbp as trusted (one click on Trusted), lower to
+  # verified, raise again, remove. Each is one signed record, read back by
+  # `Trust.level_of`.
   it "adds, lowers, raises and removes a person, each a signed record" do
     with_people_app do |app, db, root|
       dana = people_fingerprint("dana-mbp")
       app.people_run("trust-paste:dana-mbp")
       app.trust_add_name.should eq("dana-mbp")
       app.trust_add_ready?.should be_true
+      app.people_run("identity-trust-level-trusted")
       app.people_run("identity-trust-add-confirm")
       app.people_state[0].should be_false
       Burl::Identity::Trust.level_of(db.db, dana, root.fingerprint).should eq("trusted")

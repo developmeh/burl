@@ -30,7 +30,7 @@ module Burl
       @trust_name_field : RaylibWidgets::LineEdit = RaylibWidgets::LineEdit.new
       @trust_name_typed : Bool = false
       @trust_focus_name : Bool = false
-      @trust_level : String = "trusted"
+      @trust_level : String = "verified"
       # P1 (only while `PersonPairing.on?`): the chooser over the dialog.
       @trust_choose_open : Bool = false
       # T3: the person the confirmation is about, by fingerprint.
@@ -154,7 +154,7 @@ module Burl
         @trust_name_field.set("")
         @trust_name_typed = false
         @trust_focus_name = false
-        @trust_level = "trusted"
+        @trust_level = "verified"
       end
 
       # P1 closes when Show a code or Type their code opens P2 or P3

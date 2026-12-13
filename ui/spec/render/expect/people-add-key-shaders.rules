@@ -10,5 +10,6 @@ region_count panel.identity.alias 3
 region_count panel.identity.alias_tick 3
 region_count panel.identity.copy_key 1
 identity trust_overlay add
+identity trust_level verified
 identity shader_words true
 region_count panel.identity.trust_box 4
