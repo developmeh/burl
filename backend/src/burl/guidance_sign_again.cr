@@ -48,7 +48,9 @@ module Burl
       rows.compact_map { |(id, stable_id, title)| sign_again_entry(id, stable_id, title) }
     end
 
-    private def sign_again_entry(id : Int64, stable_id : String, title : String) : SignAgain::Entry?
+    # `protected`: `#sign_again_one!` asks it of a handle on the write
+    # window's own connection.
+    protected def sign_again_entry(id : Int64, stable_id : String, title : String) : SignAgain::Entry?
       hash = object_for(id).try(&.hash) || return nil
       kind, signer = sign_again_kind(stable_id, hash)
       SignAgain::Entry.new(id, stable_id, title, of(id).first?.try(&.text) || "", hash, kind, signer)
@@ -98,11 +100,16 @@ module Burl
       ex.message || "the signature was not given."
     end
 
+    # The note is read again on the window's own connection, so the check
+    # and the row are one window: nothing can change the text between
+    # them.
     private def sign_again_one!(entry : SignAgain::Entry, writer : Attribution::Writer) : Bool
-      now = sign_again_entry(entry.note_id, entry.stable_id, entry.title)
-      return false unless now && now.hash == entry.hash && now.kind.own? # rule:signagainsame
-      WriteTransaction.open(@db) { |conn| GuidanceWrites.record!(conn, writer, entry.stable_id, entry.hash) }
-      true
+      WriteTransaction.open(@db) do |conn|
+        now = Guidance.new(conn, @device_id, writer: nil).sign_again_entry(entry.note_id, entry.stable_id, entry.title)
+        next false unless now && now.hash == entry.hash && now.kind.own? # rule:signagainsame
+        GuidanceWrites.record!(conn, writer, entry.stable_id, entry.hash)
+        true
+      end
     end
   end
 end

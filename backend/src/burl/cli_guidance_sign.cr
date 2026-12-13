@@ -39,7 +39,7 @@ module Burl
       signed = 0
       stopped = guidance.sign_again!(entries, writer) do |entry, done|
         signed += 1 if done
-        stdout.puts done ? "signed #{entry.title.inspect}" : "left #{entry.title.inspect}: it changed after it was listed"
+        stdout.puts done ? "signed #{sign_again_title(entry)}" : "left #{sign_again_title(entry)}: it changed after it was listed"
       end
       db.save
       return signed unless stopped
@@ -49,13 +49,36 @@ module Burl
 
     private def self.sign_again_lines(entry : Guidance::SignAgain::Entry) : Array(String)
       why = case entry.kind
-            in .own?        then "#{entry.signer}'s signature from before the update"
-            in .other?      then "#{entry.signer}'s signature from before the update. Sign again on that machine."
+            in .own?        then "#{sign_again_signer(entry)}'s signature from before the update"
+            in .other?      then "#{sign_again_signer(entry)}'s signature from before the update. Sign again on that machine."
             in .pressed?    then "accepted on this machine, with no signature"
             in .counted?    then "already signed since the update"
             in .unaccepted? then "not accepted on this machine"
             end
-      ["#{entry.kind.own? ? "will sign " : "not signed"} #{entry.title.inspect}: #{entry.first_line}", "           #{why}"]
+      ["#{entry.kind.own? ? "will sign " : "not signed"} #{sign_again_title(entry)}: #{sign_again_text(entry.first_line)}", "           #{why}"]
+    end
+
+    SIGN_AGAIN_TEXT_MAX = 80
+
+    # Text from the file, as the list may print it. A title, a guidance
+    # line and a signer's name can each have arrived from another copy,
+    # and the list is what the person says yes to, so none of them may
+    # move the cursor or draw over another line. Cut first, then control,
+    # format (bidi overrides among them) and line or paragraph separator
+    # characters become spaces: `Identity::Link.display_name`'s rule, with
+    # this list's length.
+    private def self.sign_again_text(text : String) : String
+      text = text.scrub
+      cut = text.size > SIGN_AGAIN_TEXT_MAX ? text[0, SIGN_AGAIN_TEXT_MAX - 3] + "..." : text
+      cut.gsub(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/, " ").strip # rule:signagainclean
+    end
+
+    private def self.sign_again_title(entry : Guidance::SignAgain::Entry) : String
+      "\"#{sign_again_text(entry.title)}\""
+    end
+
+    private def self.sign_again_signer(entry : Guidance::SignAgain::Entry) : String
+      Identity::Link.display_name(entry.signer || "")
     end
 
     private def self.sign_again_total(signed : Int32, entries : Array(Guidance::SignAgain::Entry)) : String
