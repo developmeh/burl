@@ -420,15 +420,26 @@ module Burl
       note_title : String,
       kind : BlockedKind,
       guidance_hash : String? = nil,
-      writer : String? = nil do
+      writer : GuidanceWrites::Writer? = nil do
       # A sentence for a person, built here so every surface says the
       # same thing rather than each composing its own. An unaccepted text
       # names whoever wrote it when the file records them (GUIDE-SIGN,
-      # frame mcp-m1-lane-view).
+      # frame mcp-m1-lane-view), signed or not: a person reads an unsigned
+      # name as the claim it is.
       def reason : String
+        sentence(writer.try(&.name))
+      end
+
+      # The same sentence for an agent's tool answer. It names the writer
+      # only when a signature that verifies does (Paul, 2026-12-13).
+      def reason_for_agent : String
+        sentence(writer.try { |w| w.name if w.signed })
+      end
+
+      private def sentence(name : String?) : String
         case kind
         in BlockedKind::Unaccepted
-          if name = writer
+          if name
             "#{name} changed #{note_title.inspect}'s guidance. This machine has not accepted it."
           else
             "this machine has not accepted #{note_title.inspect}'s guidance"
@@ -584,7 +595,7 @@ module Burl
           # back.** Not the levels below it, not the levels above it.
           return Cascade.new([] of Segment,
             Blocked.new(note.stable_id, note.title, BlockedKind::Unaccepted, object.hash,
-              GuidanceWrites.writer_name(@db, note.stable_id, object.hash)),
+              GuidanceWrites.writer(@db, note.stable_id, object.hash)),
             stopped_at)
         end
         body = accepted_text(object)

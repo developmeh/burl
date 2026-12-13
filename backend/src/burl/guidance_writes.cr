@@ -104,24 +104,31 @@ module Burl
 
     HOW = {"yours", "linked", "trusted", "ticked"}
 
-    # Who wrote this exact text, for a person to read: the latest signed
-    # writer whose signature verifies, else the latest unsigned writer as
-    # recorded, or nil when nobody is recorded (a drain's merge, or a save
-    # by a build before v40). A signature that does not verify names
-    # nobody. An unsigned name is only a claim, so it is shown and never
-    # counted. The author alone, as the accept bar words it ("burl-44
-    # changed ..."); `signed_by` adds an agent's machine.
-    def self.writer_name(db : DB::Database | DB::Connection, note_stable_id : String,
-                         guidance_hash : String) : String?
+    # Who wrote a guidance text, and whether a signature that verifies says
+    # so. An unsigned name is whatever the row holds.
+    record Writer, name : String, signed : Bool
+
+    # Who wrote this exact text: the latest signed writer whose signature
+    # verifies, else the latest unsigned writer as recorded, or nil when
+    # nobody is recorded (a drain's merge, or a save by a build before
+    # v40). A signature that does not verify names nobody. An unsigned name
+    # is only a claim, so it is shown to a person and never counted.
+    #
+    # The name is drawn as a machine's name is (`Identity::Link.display_name`),
+    # and "latest" is the order rows reached this file. The author alone, as
+    # the accept bar words it ("burl-44 changed ..."); `signed_by` adds an
+    # agent's machine.
+    def self.writer(db : DB::Database | DB::Connection, note_stable_id : String,
+                    guidance_hash : String) : Writer?
       rows = db.query_all(<<-SQL, note_stable_id, Merkle.bin(guidance_hash), as: {String, String, String, String, Bytes})
         SELECT author, client, host, key_fingerprint, signature FROM guidance_writes
-         WHERE note_stable_id = ? AND guidance_hash = ? ORDER BY at DESC, rowid DESC
+         WHERE note_stable_id = ? AND guidance_hash = ? ORDER BY rowid DESC
         SQL
       signed = rows.find do |(author, client, host, fingerprint, signature)|
         !fingerprint.empty? && verified?(db, note_stable_id, guidance_hash, author, client, host, fingerprint, signature)
       end
       chosen = signed || rows.find { |row| row[3].empty? }
-      chosen.try(&.[0])
+      chosen.try { |row| Writer.new(Identity::Link.display_name(row[0]), !signed.nil?) }
     end
 
     # An agent is named with its machine, "burl-coordinator (lenovo)"; a

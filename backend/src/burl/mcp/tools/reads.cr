@@ -637,7 +637,7 @@ module Burl
                   json.field "note_stable_id", blocked.note_stable_id
                   json.field "note_title", blocked.note_title
                   json.field "guidance_hash", blocked.guidance_hash
-                  json.field "reason", blocked.reason
+                  json.field "reason", blocked.reason_for_agent
                   json.field "kind", blocked.kind.to_s.downcase
                 end
               end
@@ -698,7 +698,7 @@ module Burl
               json.field "signed_by", signed.name
             elsif object
               json.field "reason", Guidance::Blocked.new(note.stable_id, note.title, Guidance::BlockedKind::Unaccepted,
-                object.hash, GuidanceWrites.writer_name(@db.db, note.stable_id, object.hash)).reason
+                object.hash, GuidanceWrites.writer(@db.db, note.stable_id, object.hash)).reason_for_agent
             end
           end
         end

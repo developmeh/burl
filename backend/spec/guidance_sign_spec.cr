@@ -279,9 +279,9 @@ describe "Burl::GuidanceWrites (plan 411, REVIEW 2187, GUIDE-SIGN)" do
     end
   end
 
-  # Frame mcp-m1-lane-view: a lane reads why each level is in force, and a
-  # write that is not in force says who changed it.
-  it "tells a lane over MCP why guidance is in force, and who changed it" do
+  # Frame mcp-m1-lane-view: a lane reads why each level is in force, and
+  # that its own unsigned write is not.
+  it "tells a lane over MCP why guidance is in force, and that its own unsigned write is not" do
     with_gs_home do |db, lenovo, _mac, _dana|
       note = gs_note(db)
       gs_person_write(db, lenovo, note, ["From lenovo."])
@@ -297,10 +297,53 @@ describe "Burl::GuidanceWrites (plan 411, REVIEW 2187, GUIDE-SIGN)" do
         begin
           wrote = JSON.parse(tools.call("burl_guidance_write", JSON.parse(%({"id":#{note.id},"lines":["From burl-44."]}))))
           wrote["accepted"].as_bool.should be_false
-          wrote["reason"].as_s.should eq(%(burl-44 changed "Work"'s guidance. This machine has not accepted it.))
+          wrote["reason"].as_s.should eq(%(this machine has not accepted "Work"'s guidance))
         ensure
           Burl::Attribution.process = saved
         end
+      end
+    end
+  end
+
+  # The sentence an agent reads names a writer only when a signature that
+  # verifies does (Paul, 2026-12-13). A person still reads an unsigned
+  # name, as the claim it is.
+  it "names a writer to an agent only when a signature verifies" do
+    with_gs_home do |db, lenovo, _mac, dana|
+      signed, unsigned = gs_note(db), gs_note(db)
+      gs_person_write(db, dana, signed, ["From dana."])
+      db.db.exec "INSERT INTO guidance_writes (note_stable_id, guidance_hash, author, client, host, at) " \
+                 "VALUES (?, ?, 'someone else', 'mcp', 'elsewhere', '2099-01-01T00:00:00.000Z')",
+        signed.stable_id, Burl::Merkle.bin(gs_hash(db, signed))
+      gs_agent_write(db, unsigned, ["Never push."])
+      tools = Burl::MCP::Tools.new(Burl::Notes.new(db.db, writer: nil), db)
+      gs_as(lenovo) do
+        read = JSON.parse(tools.call("burl_guidance_read", JSON.parse(%({"id":#{signed.id}}))))
+        read["blocked"]["reason"].as_s.should eq(%(dana-mbp changed "Work"'s guidance. This machine has not accepted it.))
+        read = JSON.parse(tools.call("burl_guidance_read", JSON.parse(%({"id":#{unsigned.id}}))))
+        read["blocked"]["reason"].as_s.should eq(%(this machine has not accepted "Work"'s guidance))
+        gs_cascade(db, unsigned).blocked.not_nil!.reason
+          .should eq(%(burl-mcp on lenovo changed "Work"'s guidance. This machine has not accepted it.))
+      end
+    end
+  end
+
+  # The name is drawn as a machine's is, and the latest row is the last to
+  # reach this file.
+  it "shows a person an unsigned writer's name as a machine's name is shown, from the row that arrived last" do
+    with_gs_home do |db, lenovo, _mac, _dana|
+      note = gs_note(db)
+      gs_agent_write(db, note, ["Never push."])
+      hash = Burl::Merkle.bin(gs_hash(db, note))
+      db.db.exec "DELETE FROM guidance_writes"
+      insert = "INSERT INTO guidance_writes (note_stable_id, guidance_hash, author, client, host, at) VALUES (?, ?, ?, 'mcp', 'elsewhere', ?)"
+      db.db.exec insert, note.stable_id, hash, "first\nname" + "x" * 100, "2099-01-01T00:00:00.000Z"
+      gs_as(lenovo) do
+        gs_cascade(db, note).blocked.not_nil!.reason
+          .should eq(%(first name#{"x" * 53}… changed "Work"'s guidance. This machine has not accepted it.))
+        db.db.exec insert, note.stable_id, hash, "second name", "2001-01-01T00:00:00.000Z"
+        gs_cascade(db, note).blocked.not_nil!.reason
+          .should eq(%(second name changed "Work"'s guidance. This machine has not accepted it.))
       end
     end
   end
