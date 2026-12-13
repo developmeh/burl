@@ -1380,7 +1380,7 @@ import-fork-link	right-click:120:35,popup-down,popup-down,popup-down,popup-down,
 # carries one. A fork's top level is outside the forked note, so a note
 # made there and a carried note dragged there both land outside at home:
 # they are listed under "outside the fork" and counted in its line.
-import-fork-outside-made-moved	down,create-child,escape,right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,expand-all,create-sibling,escape,drag:100:35:15:110,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1000x700
+import-fork-outside-made-moved	down,create-child,select-all,clipboard:Moved out,paste,rename-commit,right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,expand-all,create-sibling,select-all,clipboard:Made in the fork,paste,rename-commit,drag:100:35:15:110,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1000x700
 
 # The fork file also holds Getting started, a note home has outside the
 # fork (remote-create-as, with the demo's id for it), with two more lines
