@@ -1,9 +1,10 @@
 # codeql-cr: CodeQL queries for Crystal
 
 An extractor that lets GitHub's CodeQL CLI make a database of a Crystal
-project, and eight queries to run on it, four of them security queries. It
-is for someone who has a Crystal project and wants to run these queries on
-it or write their own. It runs on x86-64 Linux and is installed with Nix.
+project, and twenty queries to run on it, sixteen of them security
+queries. It is for someone who has a Crystal project and wants to run
+these queries on it or write their own. It runs on x86-64 Linux and is
+installed with Nix.
 
 ## What you need
 
@@ -91,6 +92,27 @@ instance variable or handed to a method of another object. On the sample
 it has no rows for that reason: the sample hands its arguments from one
 module to another.
 
+Twelve more security queries, in the same directory. Each looks for one
+pattern by how it is written:
+
+| Query | A row is |
+| --- | --- |
+| `UnboundedRead` | A read that takes all there is: `gets_to_end`, `IO.copy` with no limit, `JSON.parse` or `from_json` of a whole body or file, or an `HTTP::Client` request with no block. A method that names a limit anywhere is passed over. |
+| `WorkBeforeAdmission` | In a method whose name starts with `serve_`, a body read, a file call or a database call written before the method's first call that admits or turns away the caller. A column gives the line of that call. |
+| `SecretCompare` | An `==` or `!=` with a side named like a secret (`code`, `token`, `secret`, `signature` and four more) and another side that is not fixed text. `Crypto::Subtle.constant_time_compare` does not stop at the first byte that differs. |
+| `SqlBuiltEarlier` | A string that starts with an SQL keyword and has a value pasted in, built in one statement and run by a database call in another: what `SqlInterpolation` cannot see. |
+| `WireToSink` | A value parsed from JSON that reaches the text of a statement, a part of a path or a command, unless the method tests it against a constant list. |
+| `LooseFileMode` | `File.write`, `File.open` for writing, `Dir.mkdir` or `Dir.mkdir_p` with no mode, on a path named like a temporary, spool or config place. Crystal's defaults are 0o644 for a file and 0o777 for a directory. |
+| `VerdictDropped` | A call to a check such as `verify?`, `valid?` or `constant_time_compare`, written as a statement of its own, so nothing reads its answer. |
+| `RescueAdmits` | In a method that answers a check, a `rescue` arm that answers yes, so an error inside the check lets the caller through. A column says what the arm rescues. |
+| `SecretPrinted` | A value named like a secret (`code`, `token`, `password`, `private_key` and four more) that reaches `puts` and the like, a `Log` call, a span attribute, or the message of a raised error. |
+| `Listeners` | Not a fault: every `TCPServer.new`, `UNIXServer.new`, `bind_tcp`, `bind_unix` and `bind`, with its address as written, so a new listener shows as a new row. |
+| `SizeFromWire` | A number read from a request header, query or form parameter, or a parsed JSON field, used as a size (`Bytes.new`, `Array.new`, a slice's length, `IO.copy`'s limit) with no comparison or `clamp` on the way. |
+| `UnescapedHtml` | A string that holds the start of an HTML tag and has a value pasted in that is not passed through `HTML.escape` or a method named `escape`. |
+
+Each is syntax only, as the four above are, and its header comment says
+what it misses.
+
 Four queries that describe a database, in `$pack/ql/src/`:
 
 | Query | A row is |
@@ -102,11 +124,11 @@ Four queries that describe a database, in `$pack/ql/src/`:
 
 ## How often a row is a fault
 
-The queries were written against burl, a desktop notebook of about
-246,000 lines of Crystal in 738 files. Every place they reported there
-was read by hand on 2026-12-12, and a second reading ruled on each of
-those places on 2026-12-13. The table is that ruling. A place is one file
-and line; it can have several rows.
+The four security queries in the first table were written against burl,
+a desktop notebook of about 246,000 lines of Crystal in 738 files. Every
+place they reported there was read by hand on 2026-12-12, and a second
+reading ruled on each of those places on 2026-12-13. The table is that
+ruling. A place is one file and line; it can have several rows.
 
 | Query | Places | Worth changing | Varies, and is fine as it is | Nothing varies |
 | --- | --- | --- | --- | --- |
@@ -200,7 +222,7 @@ chmod -R u+w ql-copy
 codeql test run --search-path="$pack/extractor" --additional-packs=ql-copy ql-copy/test
 ```
 
-It ends with `All 4 tests passed.`
+It ends with `All 16 tests passed.`
 
 ## What is in the pack
 
@@ -208,7 +230,7 @@ It ends with `All 4 tests passed.`
 | --- | --- |
 | `extractor/` | What the CLI loads with `--search-path`: `codeql-extractor.yml`, the database's schema `crystal.dbscheme`, the scripts the CLI calls, and the extractor program. |
 | `ql/lib/` | The library pack `burl/crystal-all`: the schema again, `Ast.qll`, `Crystal.qll`, and the three files the security queries share. |
-| `ql/src/` | The query pack `burl/crystal-queries`: the eight queries. |
+| `ql/src/` | The query pack `burl/crystal-queries`: the twenty queries. |
 | `ql/test/` | The test pack `burl/crystal-tests`: a fixture and its expected rows for each security query. |
 | `sample/` | A small program with planted faults, to try the commands on. |
 | `LICENSE` | The MIT license this pack is under. The extractor program also contains the Crystal compiler's parser, which is under the Apache License 2.0. |
