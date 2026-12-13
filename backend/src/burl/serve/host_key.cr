@@ -98,11 +98,12 @@ module Burl
 
       # The Ed25519 pair home serves with beside this key (plan 2622,
       # HK1): `GET /host` sends its public half, and each reply to a
-      # request with a nonce is signed with it. Made with the key, so one
-      # host never answers with two.
+      # request with a nonce is signed with it. Every caller names it:
+      # `load` reads the one on disk, and `generate` makes one held only
+      # in memory, so one host never answers with two.
       getter pair : HostKeyPair
 
-      def initialize(@key : Bytes, @pair : HostKeyPair = HostKeyPair.generate)
+      def initialize(@key : Bytes, @pair : HostKeyPair)
         raise ArgumentError.new("a host key is #{KEY_BYTES} bytes") unless @key.size == KEY_BYTES
       end
 
@@ -140,15 +141,20 @@ module Burl
         @key.hexstring
       end
 
-      def self.from_hex(hex : String) : HostKey
+      # The key's bytes from its 64 lowercase hex characters, as the file
+      # and `/host` spell it. Bytes, not a `HostKey`: an asker holds the
+      # key it was sent and no pair.
+      def self.key_from_hex(hex : String) : Bytes
         legible = hex.size == KEY_BYTES * 2 &&
                   hex.each_char.all? { |c| c.ascii_number? || ('a'..'f').includes?(c) }
         raise ArgumentError.new("a host key is #{KEY_BYTES * 2} hex characters") unless legible
-        new(hex.hexbytes)
+        hex.hexbytes
       end
 
+      # A key and a pair held only in memory, never written: `Serve::Host`'s
+      # default, so building a server touches nothing on the machine.
       def self.generate : HostKey
-        new(Random::Secure.random_bytes(KEY_BYTES))
+        new(Random::Secure.random_bytes(KEY_BYTES), HostKeyPair.generate)
       end
 
       # `${XDG_CONFIG_HOME:-~/.config}/burl/serve_host_key`, beside
@@ -176,26 +182,27 @@ module Burl
       # with.
       #
       # The pair at `pair_path` is read, or minted, the same way, and is
-      # refused on the same terms (`HostKeyPair.load`).
-      def self.load(path : String = self.path, pair_path : String = HostKeyPair.path) : HostKey
-        new(load_key(path).key, HostKeyPair.load(pair_path))
+      # refused on the same terms (`HostKeyPair.load`). Both files are
+      # created by `HostKeyFile`, and both are always read back from disk,
+      # so a process that lost a race to create one serves the winner's.
+      # `before_link` is `HostKeyFile.create`'s, for both.
+      def self.load(path : String = self.path, pair_path : String = HostKeyPair.path,
+                    before_link : Proc(String, Nil)? = nil) : HostKey
+        new(load_key(path, before_link), HostKeyPair.load(pair_path, before_link))
       end
 
-      private def self.load_key(path : String) : HostKey
-        if File.exists?(path)
-          mode = KeyMode.of(path)
-          raise Error.new(KeyMode.sentence("the host key", path, mode)) if KeyMode.wide?(mode)
-          existing = File.read(path).strip
-          return from_hex(existing) unless existing.empty?
+      private def self.load_key(path : String, before_link : Proc(String, Nil)?) : Bytes
+        unless File.exists?(path)
+          HostKeyFile.create(path, Random::Secure.random_bytes(KEY_BYTES).hexstring + "\n", before_link)
         end
-        minted = generate
-        Dir.mkdir_p(File.dirname(path))
-        # `0o600` at creation rather than a `chmod` afterwards: between
-        # the two there is a window in which somebody else's process can
-        # open it, and the whole value of the key is that nobody else has
-        # it.
+        mode = KeyMode.of(path)
+        raise Error.new(KeyMode.sentence("the host key", path, mode)) if KeyMode.wide?(mode)
+        existing = File.read(path).strip
+        return key_from_hex(existing) unless existing.empty?
+        # An empty key file gets a new key written into it in place.
+        minted = Random::Secure.random_bytes(KEY_BYTES)
         File.open(path, "w", perm: File::Permissions.new(0o600)) do |file|
-          file.puts(minted.hex)
+          file.puts(minted.hexstring)
         end
         minted
       rescue ex : ArgumentError
@@ -204,14 +211,15 @@ module Burl
         raise Error.new("cannot read or create the host key at #{path}: #{ex.message}")
       end
 
-      # The key at `path`, or nil when there is none yet. Never mints one:
-      # for a reader that only needs to recognise this machine's own
-      # server (the Serve panel's list, plan 411 D1-2), and must not
-      # create the key a later server would be pinned by.
-      def self.read(path : String = self.path) : HostKey?
+      # The fingerprint of the key at `path`, or nil when there is none
+      # yet. Never mints a key or a pair: for a reader that only needs to
+      # recognise this machine's own server (the Serve panel's list, plan
+      # 411 D1-2), and must not create the key a later server would be
+      # pinned by.
+      def self.fingerprint_at(path : String = self.path) : String?
         return nil unless File.exists?(path)
         existing = File.read(path).strip
-        existing.empty? ? nil : from_hex(existing)
+        existing.empty? ? nil : fingerprint_of(key_from_hex(existing))
       rescue ex : File::Error | IO::Error
         raise Error.new("cannot read the host key at #{path}: #{ex.message}")
       end

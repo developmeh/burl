@@ -11,6 +11,7 @@ require "./guidance"
 require "./file_settings"
 require "./attachments"
 require "./import"
+require "./hard_links"
 
 module Burl
   # Fork a note: write a new `.burl` holding one note, the notes chosen
@@ -291,27 +292,14 @@ module Burl
     # to checking and renaming, and the race is only as narrow as that
     # filesystem allows. The temp name is removed by `write!`'s `ensure`.
     # `link` is a parameter so a spec can be a filesystem without links.
-    # How link(2) says a filesystem has no hard links. Linux uses EPERM or
-    # EOPNOTSUPP (95), and some FUSE mounts ENOSYS. macOS says ENOTSUP
-    # (45), a different number from its EOPNOTSUPP (102), and Crystal's
-    # `Errno` has no member for it, so it is built from `LibC` there
-    # (read off Crystal 1.21.0's `lib_c` darwin errno.cr). The darwin arm
-    # is type-checked by cross-compiling to aarch64-apple-darwin, which
-    # burl-support ran on 2026-10-30. No spec runs it, and nothing here
-    # has measured what macOS's link(2) returns.
-    NO_HARD_LINKS = {% if flag?(:darwin) %}
-                      [Errno::EPERM, Errno::EOPNOTSUPP, Errno::ENOSYS, Errno.new(LibC::ENOTSUP)]
-                    {% else %}
-                      [Errno::EPERM, Errno::EOPNOTSUPP, Errno::ENOSYS]
-                    {% end %}
-
+    # `HardLinks` says which errors mean a filesystem has none.
     def self.place(temp : String, destination : String,
                    link : Proc(String, String, Nil) = ->(from : String, to : String) { File.link(from, to) }) : Nil
       link.call(temp, destination)
     rescue ex : File::AlreadyExistsError
       raise Error.new("#{destination} already exists")
     rescue ex : File::Error
-      raise ex unless ex.os_error.in?(NO_HARD_LINKS)
+      raise ex unless HardLinks.missing?(ex)
       if File.exists?(destination) || File.symlink?(destination)
         raise Error.new("#{destination} already exists")
       end

@@ -178,7 +178,7 @@ module Burl
         hex = parsed["key"]?.try(&.as_s?)
         raise Unverified.new("#{base_url} answered /host with no key") unless hex
         key = begin
-          HostKey.from_hex(hex).key
+          HostKey.key_from_hex(hex)
         rescue ArgumentError
           raise Unverified.new("#{base_url} answered /host with something that is not a host key")
         end

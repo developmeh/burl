@@ -418,10 +418,10 @@ describe "the Serve panel's live listing and this machine's host key" do
     end
   end
 
-  # `HostKey.load` writes in place: it truncates, then writes. A frame
-  # between the two sees an empty file, and the write that follows
-  # usually lands in the same mtime tick, on the same inode. The size
-  # moves, so the key is still read.
+  # `HostKey.load` writes a key into an empty key file in place: it
+  # truncates, then writes. A frame between the two sees an empty file,
+  # and the write that follows usually lands in the same mtime tick, on
+  # the same inode. The size moves, so the key is still read.
   it "reads a key that fills an empty key file within one mtime tick" do
     with_config_home do
       old = Burl::Serve::HostKey.load.fingerprint

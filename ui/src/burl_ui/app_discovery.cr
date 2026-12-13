@@ -170,7 +170,7 @@ module Burl
       # key a server is later pinned by. A key that cannot be read hides
       # nothing rather than keep the panel from opening.
       private def own_host_fingerprint : String?
-        Burl::Serve::HostKey.read.try(&.fingerprint)
+        Burl::Serve::HostKey.fingerprint_at
       rescue ArgumentError | Burl::Serve::HostKey::Error
         nil
       end
@@ -185,11 +185,11 @@ module Burl
       # open: `burl-backend serve` or a second window (BUG DISCLOOSE,
       # BUG DISCKEY). A frame costs one `stat`; the key is read only when
       # the file's device, inode, mtime or size moved. The size is there
-      # because `HostKey.load` truncates and then writes in place: a frame
-      # between the two reads an empty file, and the write usually lands
-      # in the same mtime tick. A key file that is gone or unreadable
-      # keeps the listing, because a server started under the old key
-      # still holds it in memory.
+      # because `HostKey.load` writes a key into an empty key file in
+      # place, truncating and then writing: a frame between the two reads
+      # an empty file, and the write usually lands in the same mtime tick.
+      # A key file that is gone or unreadable keeps the listing, because a
+      # server started under the old key still holds it in memory.
       def restart_discovery! : Nil
         return unless @disc_source && @discovery_live
         return if @disc_for_freeze

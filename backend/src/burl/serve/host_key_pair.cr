@@ -4,6 +4,7 @@ require "openssl_ext/pkey/ed25519"
 require "../identity"
 require "../key_mode"
 require "../paths"
+require "./host_key_file"
 
 module Burl
   module Serve
@@ -106,25 +107,31 @@ module Burl
       # others can read, or one that holds no seed, is refused and left as
       # it is, for `HostKey.load`'s reason: a key that changed, or that
       # someone else holds, is what an impostor looks like.
-      def self.load(path : String = self.path) : HostKeyPair
-        if File.exists?(path)
-          mode = KeyMode.of(path)
-          raise HostKey::Error.new(KeyMode.sentence("the host key", path, mode)) if KeyMode.wide?(mode)
-          seed = begin
-            Base64.decode(File.read(path).strip)
-          rescue Base64::Error
-            raise HostKey::Error.new("the host key #{path} is not a #{SEED_BYTES}-byte Ed25519 seed")
-          end
-          raise HostKey::Error.new("the host key #{path} is not a #{SEED_BYTES}-byte Ed25519 seed") unless seed.size == SEED_BYTES
-          return new(seed)
+      #
+      # A minted pair is created by `HostKeyFile`, and the pair returned is
+      # always the one read back from `path`, so a process that lost a
+      # race to create it serves the winner's. `before_link` is
+      # `HostKeyFile.create`'s.
+      def self.load(path : String = self.path, before_link : Proc(String, Nil)? = nil) : HostKeyPair
+        unless File.exists?(path)
+          seed = OpenSSL::PKey::Ed25519.generate.raw_private_key
+          HostKeyFile.create(path, Base64.strict_encode(seed) + "\n", before_link)
         end
-        minted = OpenSSL::PKey::Ed25519.generate
-        Dir.mkdir_p(File.dirname(path))
-        # 0600 at creation, as `HostKey.load` writes its file.
-        File.write(path, Base64.strict_encode(minted.raw_private_key) + "\n", perm: 0o600)
-        new(minted.raw_private_key)
+        read(path)
       rescue ex : File::Error | IO::Error | OpenSSL::Error
         raise HostKey::Error.new("cannot read or create the host key at #{path}: #{ex.message}")
+      end
+
+      private def self.read(path : String) : HostKeyPair
+        mode = KeyMode.of(path)
+        raise HostKey::Error.new(KeyMode.sentence("the host key", path, mode)) if KeyMode.wide?(mode)
+        seed = begin
+          Base64.decode(File.read(path).strip)
+        rescue Base64::Error
+          raise HostKey::Error.new("the host key #{path} is not a #{SEED_BYTES}-byte Ed25519 seed")
+        end
+        raise HostKey::Error.new("the host key #{path} is not a #{SEED_BYTES}-byte Ed25519 seed") unless seed.size == SEED_BYTES
+        new(seed)
       end
     end
   end
