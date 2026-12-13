@@ -1,0 +1,9 @@
+{
+  "global": {
+    "fingerprint": "SHA256:fz7U96t2hQceXs0WRskqAI3oBs/6SA6dmU9bljer08A",
+    "public_key": "rn8pcZf4zSvLAD1Q3K36+yc8RLc4rytGuDWnYjSIH9U=",
+    "name": "lenovo",
+    "key_path": "@HOME@/.ssh/aws_ed25519"
+  },
+  "pins": {}
+}

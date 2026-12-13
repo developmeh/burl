@@ -8399,6 +8399,9 @@ identity-walkthrough-name	settings,identity-set-up,identity-choose-next,identity
 identity-walkthrough-name-file	settings,identity-pin,identity-choose-next,identity-next	4	1000x700
 identity-walkthrough-turned-on	settings,identity-set-up,identity-choose-next,identity-next,identity-next	4	1280x800
 identity-save-refused	edit-body,type:x,save	4	1280x800
+# Plan 2542 ATREST L3: the same refused save with a key file others can read (external/identity-save-refused-wide.ssh-wide):
+# the footer names the file and gives chmod.
+identity-save-refused-wide	edit-body,type:x,save	4	1280x800
 
 # Plan 1009, TABLE-RESOLVE: a table conflict asks about the one cell that
 # collided, drawn as review 1034 approved it. One fixture for all four,

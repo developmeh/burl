@@ -1,0 +1,7 @@
+# Plan 2542 ATREST L3: a save refused because others can read the key file.
+# Identity is on with aws_ed25519, the passphrase stand-in, left at the mode
+# it came with (identity-save-refused-wide.ssh-wide); no ssh-agent reaches
+# the app here. The footer names the file and gives chmod, in place of the
+# ssh-add line identity-save-refused shows.
+footer_file not saved: others can read ~/.ssh/aws_ed25519 - run chmod 600 ~/.ssh/aws_ed25519 - your text is kept
+footer_save not saved
