@@ -338,20 +338,37 @@ module Burl
 
       private def dispatch(command : String, request : Hash(String, JSON::Any)) : String
         case command
-        when "list"             then rows.to_json
-        when "attach"           then attach(argument(request, "path"), request["name"]?.try(&.as_s?)).to_json
-        when "detach"           then detach(argument(request, "name")).to_json
-        when "pause"            then pause(argument(request, "name")).to_json
-        when "resume"           then resume(argument(request, "name")).to_json
-        when "compact"          then compact(request["name"]?.try(&.as_s?), request["force"]?.try(&.as_s?) == "true").to_json
-        when "pairs"            then @hosting.pairs.to_json
-        when "accept"           then accept(argument(request, "id"), argument(request, "half")).to_json
-        when "refuse"           then {notebook: @hosting.refuse_pair(argument(request, "id"))}.to_json
-        when "revoke-key"       then revoke_key(argument(request, "name"), argument(request, "key"), argument(request, "signature")).to_json
-        when "stop"             then stop.to_json
-        when "status"           then status.to_json
-        when "links"            then links(argument(request, "name")).to_json
-        when "code"             then code(argument(request, "name")).to_json
+        when "list"        then rows.to_json
+        when "attach"      then attach(argument(request, "path"), request["name"]?.try(&.as_s?)).to_json
+        when "detach"      then detach(argument(request, "name")).to_json
+        when "pause"       then pause(argument(request, "name")).to_json
+        when "resume"      then resume(argument(request, "name")).to_json
+        when "compact"     then compact(request["name"]?.try(&.as_s?), request["force"]?.try(&.as_s?) == "true").to_json
+        when "pairs"       then @hosting.pairs.to_json
+        when "accept"      then accept(argument(request, "id"), argument(request, "half")).to_json
+        when "refuse"      then {notebook: @hosting.refuse_pair(argument(request, "id"))}.to_json
+        when "revoke-key"  then revoke_key(argument(request, "name"), argument(request, "key"), argument(request, "signature")).to_json
+        when "stop"        then stop.to_json
+        when "status"      then status.to_json
+        when "links"       then links(argument(request, "name")).to_json
+        when "code"        then code(argument(request, "name")).to_json
+        when "stop-key"    then stop_key(argument(request, "name"), argument(request, "key"), true).to_json
+        when "start-key"   then stop_key(argument(request, "name"), argument(request, "key"), false).to_json
+        when "set-lan"     then set_lan(request["on"]?).to_json
+        when "set-receive" then set_receive(argument(request, "name"), request["on"]?).to_json
+        when "receiving"   then receiving(argument(request, "name")).to_json
+        when "forks"       then forks(argument(request, "name")).to_json
+        when "forget-fork" then forget_fork(argument(request, "name"), argument(request, "copy")).to_json
+        when "upgrade"     then upgrade(argument(request, "name"), request["backup"]?.try(&.as_s?) != "false").to_json
+        else                    dispatch_codes_and_sign_ins(command, request)
+        end
+      end
+
+      # The commands for a code that shows on demand and for a browser's
+      # sign-ins (plan 2583, PF1 and PF4), apart from `#dispatch` so neither
+      # case grows past what one reader takes in.
+      private def dispatch_codes_and_sign_ins(command : String, request : Hash(String, JSON::Any)) : String
+        case command
         when "code-state"       then code_state(argument(request, "name"), :read).to_json
         when "show-code"        then code_state(argument(request, "name"), :show).to_json
         when "hide-code"        then code_state(argument(request, "name"), :hide).to_json
@@ -360,14 +377,6 @@ module Burl
         when "reject-sign-in"   then {notebook: @hosting.reject_sign_in(argument(request, "id"))}.to_json
         when "sign-ins"         then signed_in(argument(request, "name")).to_json
         when "sign-out"         then sign_out(argument(request, "name"), argument(request, "id")).to_json
-        when "stop-key"         then stop_key(argument(request, "name"), argument(request, "key"), true).to_json
-        when "start-key"        then stop_key(argument(request, "name"), argument(request, "key"), false).to_json
-        when "set-lan"          then set_lan(request["on"]?).to_json
-        when "set-receive"      then set_receive(argument(request, "name"), request["on"]?).to_json
-        when "receiving"        then receiving(argument(request, "name")).to_json
-        when "forks"            then forks(argument(request, "name")).to_json
-        when "forget-fork"      then forget_fork(argument(request, "name"), argument(request, "copy")).to_json
-        when "upgrade"          then upgrade(argument(request, "name"), request["backup"]?.try(&.as_s?) != "false").to_json
         else                         raise Refused.new("#{command.inspect} is not a router command; they are list, attach, detach, pause, resume, compact, pairs, accept, refuse, revoke-key, stop, status, set-lan, links, code, code-state, show-code, hide-code, sign-in-requests, allow-sign-in, reject-sign-in, sign-ins, sign-out, stop-key, start-key and upgrade")
         end
       end
