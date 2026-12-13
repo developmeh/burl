@@ -61,7 +61,10 @@ module Burl
         raise Refused.new("the sent tree #{up.root[0, 12]}... is not in this store, so nothing was drained")
       end
       rows = up.roots.map { |r| {r.name, r.hash, r.created_at} }
-      copy_id, discovered = db.db.using_connection do |conn|
+      copy_id = nil.as(String?)
+      discovered = nil.as(String?)
+      vouched = nil.as(Vouched?)
+      db.db.using_connection do |conn|
         chosen = claimed_lineage(conn, up)
         if chosen
           recorded = recorded_base(conn, chosen)
@@ -70,11 +73,30 @@ module Burl
           end
           chosen = nil if recorded.nil? || strange || up.roots.none? { |r| r.hash == recorded }
         end
-        {chosen, chosen ? nil : discover_base(conn, up.root, rows)}
+        copy_id = chosen
+        unless chosen
+          begin
+            discovered = discover_base(conn, up.root, rows)
+          rescue ex : NoCommonRoot
+            # As `.file_claims`: a fork this copy did not make. Its base can
+            # be read here only if the upload stored it.
+            pins = up.roots.to_h { |r| {r.name, r.hash} }
+            claims = up.claims.map { |c| {c.copy_id, c.fork_root} }
+            vouched = vouched_base(conn, Merkle.new(conn), up.root, claims, pins, ex) # rule:objectsvouch
+            copy_id = vouched.try(&.copy_id)
+          end
+        end
       end
-      pin = copy_id.try { |id| up.roots.find { |r| r.name == "fork:#{id}" }.try(&.hash) }
-      source = source_from_tree(store, up, copy_id, pin, discovered, device)
-      base = copy_id ? stamped_base(db, "the sent tree", source, copy_id) : discovered.not_nil!
+      pin = vouched.try(&.tree) || copy_id.try { |id| up.roots.find { |r| r.name == "fork:#{id}" }.try(&.hash) }
+      source = source_from_tree(store, up, copy_id, pin, discovered, device, !vouched.nil?)
+      base =
+        if tree = vouched.try(&.tree)
+          tree
+        elsif id = copy_id
+          stamped_base(db, "the sent tree", source, id)
+        else
+          discovered.not_nil!
+        end
       detail = source.theirs_root == base ? "import successful, no changes" : nil
       Prepared.new(source, base, detail, nil, Received.new(up, spool))
     end
@@ -99,7 +121,8 @@ module Burl
     # place lines theirs inserted. A remark's `retired_at` is outside the
     # hash and comes from `up.retired`.
     private def self.source_from_tree(store : Merkle, up : SyncExchange::Up, copy_id : String?,
-                                      pin : String?, discovered : String?, device : String) : Source
+                                      pin : String?, discovered : String?, device : String,
+                                      vouched : Bool = false) : Source
       notes = {} of String => TheirNote
       blocks = Hash(String, Array(TheirBlock)).new { |h, k| h[k] = [] of TheirBlock }
       guidance = Hash(String, Array(TheirBlock)).new { |h, k| h[k] = [] of TheirBlock }
@@ -137,7 +160,7 @@ module Burl
       Source.new(copy_id, nil, up.root, pin, notes, blocks, discovered, guidance, annotations,
         tree_identity(up), tree_attachments(up),
         up.settings.to_h { |s| {s.key, FileSettings::Pin.new(s.key, s.value, s.updated_at, s.device)} },
-        skips: up.skips, drains: up.drains, answers: up.conflict_answers)
+        skips: up.skips, drains: up.drains, answers: up.conflict_answers, vouched: vouched)
     end
 
     # The lines `hashes` name, with the ordinals `sent` gives them when it

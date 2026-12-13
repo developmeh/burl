@@ -63,7 +63,10 @@ module Burl
         theirs = opened
         source = read_file(db, opened)
         base =
-          if copy_id = source.copy_id
+          if source.vouched
+            # No home record to read yet: the drain writes it.
+            source.pin.not_nil!
+          elsif copy_id = source.copy_id
             stamped_base(db, source_path, source, copy_id)
           else
             # Discovered in `.file_claims`, before adoption and from root
@@ -114,6 +117,12 @@ module Burl
           store = Merkle.new(tconn)
           checked = validate_file_objects!(home, store, claims.theirs_root)
           adopt_file!(conn, home, store, claims.theirs_root, checked)
+          # A vouched base is the fork's tree, and this copy lacks its note
+          # and root objects, so `.require_base!` would refuse it. It is
+          # adopted under the same checks, and the drain pins it.
+          if claims.vouched && (base = claims.pin)
+            adopt_file!(conn, home, store, base, validate_file_objects!(home, store, base)) # rule:adoptvouched
+          end
 
           source_rows(tconn, claims, "main", conn)
         end
@@ -247,15 +256,29 @@ module Burl
       # are all judged the same way, as is a file carrying a lineage home
       # *did* publish that cannot stand where home recorded it (#224).
       # Since #195 that is the general mechanism, not a last resort.
-      discovered = copy_id ? nil : discover_base(conn, theirs_root, rows.map { |(name, hash, at, _)| {name, hash, at} })
-      pin = copy_id.try { |lineage| rows.find { |row| row[0] == "fork:#{lineage}" }.try(&.[1]) }
+      #
+      # A fork this copy did not make shares no named tree with it, so the
+      # discovery refuses, and the fork's own base is tried instead
+      # (`.vouched_base`). Like the discovery, it reads and adopts nothing.
+      discovered = nil
+      vouched = nil.as(Vouched?)
+      unless copy_id
+        begin
+          discovered = discover_base(conn, theirs_root, rows.map { |(name, hash, at, _)| {name, hash, at} })
+        rescue ex : NoCommonRoot
+          pins = rows.to_h { |row| {row[0], row[1]} }
+          vouched = vouched_base(conn, Merkle.new(tconn), theirs_root, claims, pins, ex) # rule:filevouch
+          copy_id = vouched.copy_id
+        end
+      end
+      pin = vouched.try(&.tree) || copy_id.try { |lineage| rows.find { |row| row[0] == "fork:#{lineage}" }.try(&.[1]) }
 
       # ADR-0055: an unreadable `skipped_attachments` record refuses the
       # drain here, before anything is adopted (burl-coordinator,
       # 2026-11-04).
       Import.recorded_skips(conn, "main", "")
       Import.recorded_skips(tconn, "main", "", theirs: true)
-      Claims.new(copy_id, claimed, theirs_root, discovered, pin)
+      Claims.new(copy_id, claimed, theirs_root, discovered, pin, !vouched.nil?)
     end
 
     # Everything the adoption would write, checked before it writes any of

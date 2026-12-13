@@ -752,7 +752,11 @@ module Burl
       # Plan 1857 FORKDECOR: theirs' shaders and bindings, which no tree
       # carries, for `DecorDrain`.
       shaders : Array(DecorDrain::Shader) = [] of DecorDrain::Shader,
-      bindings : Array(DecorDrain::Binding) = [] of DecorDrain::Binding
+      bindings : Array(DecorDrain::Binding) = [] of DecorDrain::Binding,
+      # A fork this copy did not make, whose base it vouched for
+      # (`.vouched_base`): `copy_id` is the fork's, `pin` is that base, and
+      # home holds no record of it until the drain writes one.
+      vouched : Bool = false
 
     # One link half the drain brings (plan 412 F4a): the name its signer's
     # key carries, and whether home already holds the other machine's half,
@@ -1008,6 +1012,10 @@ module Burl
                             device : String, origin : String, committed : Proc(Nil)? = nil, source_name : String? = nil) : Result
       source = prepared.source
       base = prepared.base
+      # Which way the base was chosen is a decision, so the span says when it
+      # was a fork's own base this copy vouched for (`.vouched_base`), for
+      # comparing those drains' conflicts with the rest.
+      span.attributes["burl.import.base_vouched"] = source.vouched if span.recording?
       if detail = prepared.consumed_detail
         # `detail` is a prose sentence about this person's files and
         # never reaches the span; `.note_result` emits the counts and
@@ -1183,6 +1191,10 @@ module Burl
           # different lifetime with a different retirer — the table in
           # `Conflicts.retire_pins_if_drained` is the whole list.
           if copy_id = source.copy_id
+            # A fork this copy did not make gets the record the copy that
+            # made it holds (`Fork.stamp_home!`), naming the base it vouched
+            # for, so its next drain is an ordinary stamped one.
+            Copies.record!(conn, copy_id, base, is_copy: false) if source.vouched # rule:recordvouched
             # Moving `fork:` on leaves the tree the copy was written as
             # rooted by nothing. A fork identifies its folder by that
             # tree on every later drain (`.fork_shape`), so it is kept
@@ -2610,7 +2622,7 @@ module Burl
     # adopted: the lineage home published, theirs' live root, the base
     # discovered when there is no lineage, and theirs' fork pin.
     record Claims, copy_id : String?, claimed : String?, theirs_root : String,
-      discovered : String?, pin : String?
+      discovered : String?, pin : String?, vouched : Bool = false
 
     # Theirs' line ordinals, read off the copy before a byte is
     # adopted: each is one `SortKey` could have written, and no two lines
@@ -2732,7 +2744,8 @@ module Burl
         drains: Import.unsettled_old_drains(conn, schema, ""),
         answers: WriteConflicts.answers(conn, schema),
         shaders: Shaders.rows_on(conn, schema),
-        bindings: Bindings.rows_on(conn, schema))
+        bindings: Bindings.rows_on(conn, schema),
+        vouched: claims.vouched)
     end
 
     # Refuses a source whose identity tables were made under any DDL but
@@ -4666,5 +4679,7 @@ end
 
 # The file drain reads a copy through these (plan 2184 STORE-1).
 require "./import_file"
+# A fork drained into a copy that did not make it (plan 2028, option A).
+require "./import_vouch"
 # A trusted sender's policy settles what it decides on arrival (MR-TRUST).
 require "./import_policy"

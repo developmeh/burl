@@ -57,6 +57,7 @@ stamped like its sibling, and would be discoverable even if it were not.
 |---|---|
 | no common root | neither file still names a tree the other names, so there is no state both sides agreed on to merge from |
 | the only tree in common is the empty one | every database passes through the empty tree; sharing only that is a coincidence, not a history |
+| this copy lacks lines that fork started from | the fork was made in another copy of this notebook, and this copy has not synced with it since: import the fork where it was made, or sync with that copy first |
 | already consumed at this state | you drained this copy and nothing has changed on it since |
 | the source is a newer schema | the copy came from a later burl than this binary |
 
