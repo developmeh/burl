@@ -1,13 +1,54 @@
 require "./spec_helper"
 require "../src/burl/cli"
+# `IdentitySpecAgent`, a real OpenSSH agent per machine.
+require "./identity_spec"
 
 # Plan 280, SLICE MR-TRUST part 2a (note 1067; ADR-0054's policy table;
 # REVIEW 2367): a trusted sender's policy settles contested items on
 # arrival. Sender wins takes the copy's side, home wins keeps home's, and
 # primary machine takes the copy's side when the sender is the primary.
 # Deletion against an edit is never contested (edit beats deletion), and a
-# rename rebinds home's links, whatever the policy. Helpers are prefixed
-# `spo_`, since every backend spec shares one binary.
+# rename rebinds home's links, whatever the policy. Only a sender named by
+# a machine's key holds a policy (REVIEW 2559 item 4), so each copy here
+# is signed by the Mac's key as it changes. Helpers are prefixed `spo_`,
+# since every backend spec shares one binary.
+
+# The Mac, with its own agent and root key, which signs the copy.
+private class SpoMachine
+  class_property current : SpoMachine? = nil
+
+  getter agent : IdentitySpecAgent
+  getter root : Burl::Identity::Root
+  getter store : Burl::Identity::Store
+
+  def initialize(@host : String)
+    @agent = IdentitySpecAgent.new
+    key = @agent.keygen("ed25519", "burl_ed25519")
+    @agent.add(key)
+    @root = @agent.root(key, @host)
+    @store = @agent.store
+    root = @root
+    @store.update! { |config| config.global = root }
+  end
+
+  # Signs `copy`'s live root as this machine.
+  def sign(copy : Burl::Database) : Nil
+    saved_identity = Burl::Attribution.identity
+    saved_host = ENV[Burl::Attribution::HOST_ENV_VAR]?
+    Burl::Attribution.identity = @store
+    ENV[Burl::Attribution::HOST_ENV_VAR] = @host
+    begin
+      Burl::Identity::RootSign.sign_live!(copy)
+    ensure
+      Burl::Attribution.identity = saved_identity
+      saved_host ? (ENV[Burl::Attribution::HOST_ENV_VAR] = saved_host) : ENV.delete(Burl::Attribution::HOST_ENV_VAR)
+    end
+  end
+
+  def close : Nil
+    @agent.close
+  end
+end
 
 private def spo_note(db : Burl::Database, title : String) : Burl::Note
   Burl::Notes.new(db.db).all.find { |note| note.title == title } || raise "no note titled #{title.inspect}"
@@ -31,36 +72,45 @@ private def spo_move_line(db : Burl::Database, title : String, from : Int32, to 
 end
 
 # Home with Alpha ("one", "two", "three"), Beta, and two folders, Left and
-# Right; one published copy.
+# Right; one published copy, which the Mac signs whenever it changes.
 private def spo_fork(&)
-  with_test_db do |home|
-    with_scratch_path do |copy_path|
-      notes = Burl::Notes.new(home.db)
-      notes.create(nil, "Alpha", body: "one\ntwo\nthree")
-      notes.create(nil, "Beta", body: "see [[Alpha]]")
-      notes.create(nil, "Left")
-      notes.create(nil, "Right")
-      home.save
-      home.publish_copy_to(copy_path)
-      yield home, copy_path
+  mac = SpoMachine.new("pauls-mbp")
+  SpoMachine.current = mac
+  begin
+    with_test_db do |home|
+      with_scratch_path do |copy_path|
+        notes = Burl::Notes.new(home.db)
+        notes.create(nil, "Alpha", body: "one\ntwo\nthree")
+        notes.create(nil, "Beta", body: "see [[Alpha]]")
+        notes.create(nil, "Left")
+        notes.create(nil, "Right")
+        home.save
+        home.publish_copy_to(copy_path)
+        yield home, copy_path
+      end
     end
+  ensure
+    SpoMachine.current = nil
+    mac.close
   end
 end
 
+# Opens the copy, yields it, and has the Mac sign what it now holds.
 private def spo_copy(copy_path : String, &)
   copy = Burl::Database.open(copy_path)
   begin
     yield copy
+    copy.save
+    SpoMachine.current.not_nil!.sign(copy)
   ensure
     copy.save
     copy.close
   end
 end
 
+# The sender the copy arrives as: the Mac's key.
 private def spo_token(copy_path : String) : String
-  token = nil
-  spo_copy(copy_path) { |copy| token = copy.db.query_one("SELECT copy_id FROM published_copies WHERE is_copy = 1", as: String) }
-  token.not_nil!
+  SpoMachine.current.not_nil!.root.fingerprint
 end
 
 # Home trusts the copy's sender and gives it `policy`, before it arrives.
