@@ -337,4 +337,27 @@ describe "the person picker and the row that was picked" do
       app.person_pick_index.should eq(0)
     end
   end
+
+  # A host that changes address moves its row once the old address stops
+  # answering, and the row says where from. A pick made before the move
+  # was of the row at the old address, so it does not follow.
+  it "sends nowhere when the picked row moved to another address, and says nothing is picked" do
+    with_ppapp do |app, agent, store, _db|
+      store.update! { |c| c.global = ppapp_key(agent, "dana-mbp") }
+      lenovo = ppapp_row("lenovo", "192.168.1.40", "len")
+      app.trust_pair_type!
+      app.ppapp_listed!([lenovo])
+      app.person_pick_row!(0)
+      moved = Burl::Discovery::Listing::Row.new("notes on lenovo", "lenovo", "192.168.1.99", 7373_u16,
+        Burl::Discovery::Listing::Sources::Lan, lenovo.fingerprint, pairing: true, moved_from: "192.168.1.40:7373")
+      app.ppapp_listed!([moved])
+      app.person_pick_index.should be_nil
+      app.person_target.should be_nil
+      app.person_pair!
+      app.ppapp_error.should eq(Burl::UI::App::PERSON_NO_PICK)
+      # Picked again where it is now, it is sent to there.
+      app.person_pick_row!(0)
+      app.person_target.should eq({"http://192.168.1.99:7373", "lenovo"})
+    end
+  end
 end
