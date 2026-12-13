@@ -269,10 +269,13 @@ module Burl
 
     # REVIEW 1744 (Paul, 2026-11-24): the phone changes a paired notebook's
     # home address. `Same` when the home at the new address is the one this
-    # notebook is paired with; `Other` when it is not.
+    # notebook is paired with; `Other` when it is not; `Stopped` when the
+    # new address answers that this phone is stopped (REVIEW 2567, Paul,
+    # 2026-12-13).
     enum AddressMove
       Same
       Other
+      Stopped
     end
 
     # Asks the home at `new_url` one signed `GET /host`, the request a
@@ -283,9 +286,9 @@ module Burl
     # for the new address with the same key and needs no Accept. Another
     # home or another notebook, or home answering 401 for this key (which
     # cannot say which of those it is, as banner c7 says), is `Other` and
-    # saves nothing; 403 stopped is the one refusal that is the same home (it
-    # links this key and has stopped it), and is saved. Nobody answering
-    # raises `Serve::Client::Unreachable`
+    # saves nothing. 403 stopped is `Stopped` and saves nothing either: the
+    # person starts this phone on home and changes the address again.
+    # Nobody answering raises `Serve::Client::Unreachable`
     # and saves nothing. A notebook that is not paired has nothing to sign
     # with, and is refused.
     def self.move_address(dir : String, store : String, new_url : String, signer : Identity::Signs) : AddressMove
@@ -295,17 +298,16 @@ module Burl
       identity = begin
         reach(new_url) { Serve::Client.identify(new_url, credential) }
       rescue Serve::Client::Stopped
-        # 403 stopped: this home links this key for this notebook and has
-        # stopped it. Only that home answers so, and the notebook still
-        # reads "stopped" at the new address, as REVIEW 1744 frame c4 says.
+        # 403 stopped: the record keeps the address it has, and the sheet
+        # says so (REVIEW 2567). Once home starts this phone again, the
+        # same call takes the new address.
         stopped = true
         nil
       rescue Serve::Client::Refused
         return AddressMove::Other
       end
-      unless stopped
-        return AddressMove::Other unless identity && identity.fingerprint == paired.host_fingerprint && identity.notebook == paired.notebook
-      end
+      return AddressMove::Stopped if stopped
+      return AddressMove::Other unless identity && identity.fingerprint == paired.host_fingerprint && identity.notebook == paired.notebook
       keep!(store, Paired.new(paired.home_fingerprint, paired.home_name, paired.home_public_key,
         paired.host_fingerprint, new_url, paired.since, paired.notebook))
       AddressMove::Same

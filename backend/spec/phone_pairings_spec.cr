@@ -470,7 +470,10 @@ describe "Burl::PhoneEngine.move_address (plan 247 change-address, REVIEW 1744)"
     end
   end
 
-  it "takes the new address for a notebook home has stopped: 403 stopped is still the same home, and the pairing is kept (c4)" do
+  # REVIEW 2567 (Paul, 2026-12-13: "Yes, as drawn"), which replaces the
+  # stopped case of c4: a new address that answers 403 stopped is not
+  # saved, and the answer is its own state so the sheet can say so.
+  it "saves nothing and answers Stopped when home answers 403 stopped at the new address" do
     plink_env do |app|
       phone = plink_signer("Galaxy S24")
       dir = File.join(app, "notebooks", "nb1")
@@ -483,11 +486,44 @@ describe "Burl::PhoneEngine.move_address (plan 247 change-address, REVIEW 1744)"
           expect_raises(Burl::Serve::Client::Stopped) do
             Burl::Serve::Client.identify(other.base_url, Burl::Serve::Client::Signed.new(phone, before.host_fingerprint))
           end
-          Burl::PhoneEngine.move_address(dir, app, other.base_url, phone).should eq(Burl::PhoneEngine::AddressMove::Same)
-          after = Burl::PhoneEngine.paired(dir, app).not_nil!
-          after.address.should eq(other.base_url)
-          after.key.should eq(before.key)
-          after.host_fingerprint.should eq(before.host_fingerprint)
+          Burl::PhoneEngine.move_address(dir, app, other.base_url, phone).should eq(Burl::PhoneEngine::AddressMove::Stopped)
+          Burl::PhoneEngine.paired(dir, app).not_nil!.to_json.should eq(before.to_json)
+        end
+        # Control: started again, the same call at such an address is taken.
+        plink_second_host(home) do |started|
+          Burl::PhoneEngine.move_address(dir, app, started.base_url, phone).should eq(Burl::PhoneEngine::AddressMove::Same)
+          Burl::PhoneEngine.paired(dir, app).not_nil!.address.should eq(started.base_url)
+        end
+      end
+    end
+  end
+
+  it "saves nothing and answers Stopped for a 403 stopped from a server that holds no key" do
+    plink_env do |app|
+      phone = plink_signer("Galaxy S24")
+      dir = File.join(app, "notebooks", "nb1")
+      Dir.mkdir_p(dir)
+      plink_home(plink_signer("nixos")) do |home|
+        plink_add(home, app, dir, phone)
+        before = Burl::PhoneEngine.paired(dir, app).not_nil!
+        server = HTTP::Server.new do |context|
+          context.response.status_code = 403
+          context.response.headers[Burl::Serve::Host::REFUSAL_HEADER] = Burl::Serve::Host::REFUSED_STOPPED
+          context.response.print "this phone was stopped"
+        end
+        bound = server.bind_tcp("127.0.0.1", 0)
+        spawn { server.listen }
+        Fiber.yield
+        begin
+          elsewhere = "http://127.0.0.1:#{bound.port}"
+          # Control: the client reads this server's answer as stopped.
+          expect_raises(Burl::Serve::Client::Stopped) do
+            Burl::Serve::Client.identify(elsewhere, Burl::Serve::Client::Signed.new(phone, before.host_fingerprint))
+          end
+          Burl::PhoneEngine.move_address(dir, app, elsewhere, phone).should eq(Burl::PhoneEngine::AddressMove::Stopped)
+          Burl::PhoneEngine.paired(dir, app).not_nil!.to_json.should eq(before.to_json)
+        ensure
+          server.close
         end
       end
     end
