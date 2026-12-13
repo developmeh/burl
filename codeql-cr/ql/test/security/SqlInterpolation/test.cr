@@ -176,3 +176,18 @@ def fixed_methods(db, kind : String)
   db.exec("DELETE FROM #{twice_named}")
   db.exec("CREATE TABLE t (hash #{db.fixed_type(db)})")
 end
+
+def repeated(db, ids : Array(Int64), names : Array(String), mark : String)
+  # Copies of one fixed piece, joined with fixed text: no alert.
+  db.exec("DELETE FROM t WHERE id IN (#{Array.new(ids.size, "?").join(", ")})", args: ids)
+  marks = ids.map { "?" }.join(", ")
+  db.exec("DELETE FROM t WHERE id IN (#{marks})", args: ids)
+  terms = Array.new(ids.size, "instr(body, ?) > 0").join(" OR ")
+  db.exec("SELECT id FROM t WHERE #{terms}", args: ids)
+  # The values joined, a piece that is not fixed, a block that gives its
+  # element, and a separator that is not fixed: alerts.
+  db.exec("DELETE FROM t WHERE id IN (#{ids.join(", ")})")
+  db.exec("DELETE FROM t WHERE id IN (#{Array.new(ids.size, mark).join(", ")})")
+  db.exec("DELETE FROM t WHERE name IN (#{names.map { |n| "'#{n}'" }.join(", ")})")
+  db.exec("DELETE FROM t WHERE id IN (#{Array.new(ids.size, "?").join(mark)})")
+end

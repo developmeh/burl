@@ -22,3 +22,7 @@
 | test.cr:173:3:173:54 | Call | SQL built by interpolation (db method, SQL text): given_type(...) (a value) is pasted into a string run as SQL. |
 | test.cr:176:3:176:39 | Call | SQL built by interpolation (db method, SQL text): twice_named (an identifier) is pasted into a string run as SQL. |
 | test.cr:177:3:177:55 | Call | SQL built by interpolation (db method, SQL text): db.fixed_type(...) (a value) is pasted into a string run as SQL. |
+| test.cr:189:3:189:58 | Call | SQL built by interpolation (db method, SQL text): ids.join(...) (a value) is pasted into a string run as SQL. |
+| test.cr:190:3:190:80 | Call | SQL built by interpolation (db method, SQL text): Array.new(...).join(...) (a value) is pasted into a string run as SQL. |
+| test.cr:191:3:191:83 | Call | SQL built by interpolation (db method, SQL text): names.map.join(...) (a value) is pasted into a string run as SQL. |
+| test.cr:192:3:192:79 | Call | SQL built by interpolation (db method, SQL text): Array.new(...).join(...) (a value) is pasted into a string run as SQL. |

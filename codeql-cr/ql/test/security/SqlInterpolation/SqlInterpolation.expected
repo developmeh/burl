@@ -41,3 +41,10 @@
 | test.cr | 173 | fixed_methods | exec | db method, SQL text | given_type(...) |
 | test.cr | 176 | fixed_methods | exec | db method, SQL text | twice_named |
 | test.cr | 177 | fixed_methods | exec | db method, SQL text | db.fixed_type(...) |
+| test.cr | 182 | repeated | exec | db method, SQL text | Array.new(...).join(...) |
+| test.cr | 184 | repeated | exec | db method, SQL text | marks |
+| test.cr | 186 | repeated | exec | db method, SQL text | terms |
+| test.cr | 189 | repeated | exec | db method, SQL text | ids.join(...) |
+| test.cr | 190 | repeated | exec | db method, SQL text | Array.new(...).join(...) |
+| test.cr | 191 | repeated | exec | db method, SQL text | names.map.join(...) |
+| test.cr | 192 | repeated | exec | db method, SQL text | Array.new(...).join(...) |

@@ -342,6 +342,37 @@ private predicate isFixedTextCall(Ast::Call c) {
   defsFixedFrom(c.getName(), 0)
 }
 
+// A fixed fragment repeated (plan 2542, N1).
+/**
+ * Holds if `n` is a list of copies of one piece of fixed text:
+ * `Array.new(count, F)`, with no block, or `xs.map { F }`, whose block
+ * gives fixed text F whatever element it is given.
+ */
+private predicate isRepeatedFixedList(Ast::Call n) {
+  isCallOn(n, "Array", "new") and
+  isFixedTextCandidate(n.getArgs(1)) and
+  not exists(n.getArgs(2)) and
+  not exists(n.getBlock())
+  or
+  n.getName() = "map" and
+  not exists(n.getArgs(_)) and
+  isFixedTextCandidate(bodyValue(n.getBlock().getBody()))
+}
+
+/**
+ * Holds if `n` joins copies of one piece of fixed text with a fixed
+ * separator: `Array.new(ids.size, "?").join(", ")` or
+ * `slice.map { "?" }.join(", ")`. How many copies depends on the
+ * program; what each says does not.
+ */
+private predicate isRepeatedFixedText(Ast::Call n) {
+  n.getName() = "join" and
+  isRepeatedFixedList(n.getObj()) and
+  (not exists(n.getArgs(0)) or isFixedTextCandidate(n.getArgs(0))) and
+  not exists(n.getArgs(1)) and
+  not exists(n.getBlock())
+}
+
 /** Holds if every piece of `s` from `i` on is fixed text. */
 private predicate fixedPiecesFrom(Ast::StringInterpolation s, int i) {
   i = count(int j | exists(s.getExpressions(j)))
@@ -376,6 +407,8 @@ private predicate isFixedTextCandidate(Ast::AstNode n) {
   isFixedTextLocal(n)
   or
   isFixedTextCall(n)
+  or
+  isRepeatedFixedText(n)
   or
   fixedPiecesFrom(n, 0)
   or
