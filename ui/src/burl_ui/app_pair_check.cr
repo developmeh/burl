@@ -27,6 +27,24 @@ module Burl
       # How a check ended with no request kept: a red heading, and under it
       # what to check, when there is something.
       @pair_stop : {String, String?}? = nil
+      # The prompt as the last frame drew it, for the manifest.
+      @pair_check_prompt : String? = nil
+      # `pair-pin-word:<n>`, a script step for the real-display case only:
+      # every check asks for word n (0 to 4) in place of one picked at
+      # random, so the case can type it without reading the screen.
+      @pair_word_pin : Int32? = nil
+
+      private def pair_pin_word!(position : Int32) : Nil
+        raise "pair-pin-word:#{position} is not 0 to 4" unless (0...Burl::Identity::Words::COUNT).includes?(position)
+        @pair_word_pin = position
+      end
+
+      # The manifest's `pair_check`: which of home's words is asked for (0
+      # to 4) and the prompt as drawn; nil while no word is asked for.
+      def pair_check_manifest : NamedTuple(position: Int32, prompt: String?)?
+        home = @pair_checking || return nil
+        {position: home.position, prompt: @pair_check_prompt}
+      end
 
       # Continue under the word field: does nothing until a word is typed.
       def pair_continue! : Nil
@@ -53,6 +71,9 @@ module Burl
       # The word field takes the keyboard, and the address and code fields
       # draw with no caret until the check ends.
       private def pair_begin_check!(home : Burl::Serve::Client::PairHome) : Nil
+        if pin = @pair_word_pin
+          home = Burl::Serve::Client::PairHome.new(home.root, home.notebook, home.ask, pin)
+        end
         @pair_checking = home
         @pair_word_field.set("")
         pull_focus_word!
@@ -97,7 +118,9 @@ module Burl
         row = draw_pair_wrapped("#{name} (#{short_fingerprint(home.fingerprint)}) answered at this address.",
           left, row, text_w, Palette.muted) + 2
         ordinal = PAIR_ORDINALS[home.position]? || PAIR_ORDINALS.first
-        row = draw_pair_wrapped("Type the #{ordinal} word #{name} shows beside its code:", left, row, text_w, Palette.text)
+        prompt = "Type the #{ordinal} word #{name} shows beside its code:"
+        @pair_check_prompt = prompt
+        row = draw_pair_wrapped(prompt, left, row, text_w, Palette.text)
         field_h = PAIR_LINE_H + 6
         Raylib.draw_rectangle(left, row, PAIR_WORD_W, field_h, RENAME_FIELD_BG)
         draw_thin_outline(left, row, PAIR_WORD_W, field_h, Palette.text)

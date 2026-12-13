@@ -482,6 +482,9 @@ module Burl
             end
           end
         end
+        # Pair's word check (plan 2583 PF9), while it is asked: which of
+        # home's words, and the prompt as drawn. Null otherwise.
+        j.field "pair_check", pair_check_manifest if @mode == Mode::Serve
         # The list and Send, wherever the Serve panel is drawn: opened, or frozen by
         # Decorate (plan 186 9b, F-b), which draws it as opened.
         write_serve_panel_manifest(j) if @mode == Mode::Serve || decorate_frozen == "panel.serve"

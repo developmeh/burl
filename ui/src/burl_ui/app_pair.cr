@@ -123,7 +123,8 @@ module Burl
                  end
           @pair_pinned_seen["SHA256:SeKIS6KEFs84iQ+oJ8sHMpMskZButMoCpgvD9+5ZrAM"] = seen
         else
-          raise "no pair pin #{state.inspect}"
+          raise "no pair pin #{state.inspect}" unless state.starts_with?("word:")
+          pair_pin_word!(state[5..].to_i)
         end
       end
 
