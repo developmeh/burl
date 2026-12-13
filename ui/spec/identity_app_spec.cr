@@ -1158,3 +1158,51 @@ describe "the key in use, on a line that does not fit (plan 2542, ATREST L3)" do
     end
   end
 end
+
+# The footer's "not saved" when the key file is the reason (plan 2542, the
+# second backlog item): it names the file and gives chmod, in the footer's
+# own shape, whether or not an agent runs. A 0600 key keeps the ssh-add line.
+IDKW_FOOTER = "not saved: others can read ~/.ssh/wide_ed25519 - run chmod 600 ~/.ssh/wide_ed25519 - your text is kept"
+
+private def idkw_type_and_save(app) : Nil
+  app.idapp_step("edit-body")
+  app.idapp_type_body("x")
+  app.idapp_step("save")
+end
+
+describe "a save refused because others can read the key file (plan 2542, ATREST L3)" do
+  it "names the file and gives chmod in the footer when ssh-agent does not hold the key, and saves once it is 0600" do
+    with_idapp do |app, agent, store, _|
+      root = idkw_key(agent, "wide", 0o644)
+      store.update! { |c| c.global = root }
+      idkw_type_and_save(app)
+      app.sign_refused?.should be_true
+      app.footer_file_details.should eq(IDKW_FOOTER)
+
+      File.chmod(root.key_path, 0o600)
+      app.idapp_step("save")
+      app.sign_refused?.should be_false
+    end
+  end
+
+  it "names the file and gives chmod in the footer when no ssh-agent runs" do
+    with_idapp do |app, agent, store, _|
+      root = idkw_key(agent, "wide", 0o644)
+      store.update! { |c| c.global = root }
+      agent.idkw_stop
+      idkw_type_and_save(app)
+      app.sign_refused?.should be_true
+      app.footer_file_details.should eq(IDKW_FOOTER)
+    end
+  end
+
+  it "keeps the ssh-add line for a 0600 key with a passphrase (control)" do
+    with_idapp do |app, agent, store, _|
+      root = idkw_key(agent, "locked", 0o600, pass: "secret")
+      store.update! { |c| c.global = root }
+      idkw_type_and_save(app)
+      app.footer_file_details.should eq(
+        "not saved: your key is not in ssh-agent - run ssh-add ~/.ssh/locked_ed25519 - your text is kept")
+    end
+  end
+end
