@@ -17,3 +17,9 @@
 | test.cr | 74 | heredoc_pasted | exec | db method, SQL text | title |
 | test.cr | 82 | not_fixed | exec | db method, SQL text | table_name |
 | test.cr | 83 | not_fixed | exec | db method, SQL text | <If> |
+| test.cr | 88 | more_names | exec | db method, SQL text | decl |
+| test.cr | 88 | more_names | exec | db method, SQL text | name |
+| test.cr | 89 | more_names | exec | db method, SQL text | column |
+| test.cr | 89 | more_names | exec | db method, SQL text | value |
+| test.cr | 90 | more_names | exec | db method, SQL text | schema |
+| test.cr | 90 | more_names | exec | db method, SQL text | table |

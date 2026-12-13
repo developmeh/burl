@@ -20,14 +20,15 @@ import SecuritySinks
 /**
  * Holds if the text written just before `index` in `sql` ends where SQL
  * expects a name: after `FROM`, `JOIN`, `INTO`, `UPDATE`, `TABLE`,
- * `INDEX`, `VIEW` or `EXISTS`, or inside a `"`, `` ` `` or `[` quote.
+ * `INDEX`, `VIEW`, `EXISTS`, `COLUMN` or `SET`, right after a `.`, or
+ * inside a `"`, `` ` `` or `[` quote.
  */
 predicate isIdentifierSlot(Ast::StringInterpolation sql, int index) {
   exists(pastedAt(sql, index)) and
   exists(string before |
     before = sql.getExpressions(index - 1).(Ast::StringLiteral).getValue() and
     before
-        .regexpMatch("(?is).*(\\b(from|join|into|update|table|index|view|exists)\\s+|[\"`\\[])")
+        .regexpMatch("(?is).*(\\b(from|join|into|update|table|index|view|exists|column|set)\\s+|[\"`\\[.])")
   )
 }
 

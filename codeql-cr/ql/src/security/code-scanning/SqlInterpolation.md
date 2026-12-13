@@ -4,7 +4,7 @@ A call that runs SQL (a crystal-db method such as `exec` or `query_all` on a rec
 
 A pasted value that is text the source fixes is passed over: a string literal, a heredoc with nothing pasted into it, a constant every assignment of which is such text (also one built only from such constants), `+` of two such, and an `if`, `unless` or `case` whose every branch is one. What a method gives back is never taken as fixed. A constant is matched by its last name.
 
-There is one alert per call. Its message lists each pasted expression and says whether it sits where SQL expects a name (an identifier: after `FROM`, `JOIN`, `INTO`, `UPDATE`, `TABLE`, `INDEX`, `VIEW` or `EXISTS`, or inside a quote) or a value.
+There is one alert per call. Its message lists each pasted expression and says whether it sits where SQL expects a name (an identifier: after `FROM`, `JOIN`, `INTO`, `UPDATE`, `TABLE`, `INDEX`, `VIEW`, `EXISTS`, `COLUMN` or `SET`, right after a `.`, or inside a quote) or a value.
 
 ## Recommendation
 

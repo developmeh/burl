@@ -82,3 +82,10 @@ def not_fixed(db, kind : String)
   db.exec("DELETE FROM #{table_name}")
   db.exec("DELETE FROM #{kind == "a" ? "notes" : kind}")
 end
+
+def more_names(db, schema : String, table : String, name : String, decl : String, column : String, value : String)
+  # After COLUMN, after SET, and right after a dot: identifiers.
+  db.exec("ALTER TABLE notes ADD COLUMN #{name} #{decl}")
+  db.exec("UPDATE notes SET #{column} = '#{value}'")
+  db.exec("DELETE FROM #{schema}.#{table}")
+end

@@ -9,3 +9,6 @@
 | test.cr:74:3:74:17 | Call | SQL built by interpolation (db method, SQL text): title (a value) is pasted into a string run as SQL. |
 | test.cr:82:3:82:38 | Call | SQL built by interpolation (db method, SQL text): table_name (an identifier) is pasted into a string run as SQL. |
 | test.cr:83:3:83:56 | Call | SQL built by interpolation (db method, SQL text): <If> (an identifier) is pasted into a string run as SQL. |
+| test.cr:88:3:88:57 | Call | SQL built by interpolation (db method, SQL text): name (an identifier), decl (a value) are pasted into a string run as SQL. |
+| test.cr:89:3:89:52 | Call | SQL built by interpolation (db method, SQL text): column (an identifier), value (a value) are pasted into a string run as SQL. |
+| test.cr:90:3:90:43 | Call | SQL built by interpolation (db method, SQL text): schema (an identifier), table (an identifier) are pasted into a string run as SQL. |
