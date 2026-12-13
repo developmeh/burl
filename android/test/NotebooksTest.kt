@@ -87,6 +87,17 @@ fun main() {
     check("a path that is not /n/<name>/ is not listed",
         Found.row("x on y", "10.0.0.1", 7374, mapOf("path" to "/../etc/")), null)
     check("another version is not listed", Found.row("x on y", "10.0.0.1", 7374, mapOf("v" to "2")), null)
+    check("a name with a bidirectional override is not listed",
+        Found.row("x on y", "10.0.0.1", 7374, mapOf("name" to "notes on \u202Exinu")), null)
+    check("a name with a zero-width space is not listed",
+        Found.row("x on y", "10.0.0.1", 7374, mapOf("name" to "notes\u200B on nixos")), null)
+    check("a name with a line break is not listed",
+        Found.row("x on y", "10.0.0.1", 7374, mapOf("name" to "notes\non nixos")), null)
+    check("a name past 63 bytes is not listed",
+        Found.row("x on y", "10.0.0.1", 7374, mapOf("name" to "\u00E9".repeat(32))), null)
+    check("a service name that cannot be shown is not listed", Found.row("x\u202E on y", "10.0.0.1", 7374, emptyMap()), null)
+    check("a 63-byte name with an apostrophe is listed",
+        Found.row("x on y", "10.0.0.1", 7374, mapOf("name" to "Dana's " + "n".repeat(51) + " on y"))?.machine, "y")
     check("an IPv6 address is bracketed",
         Found.row("x on y", "fe80::1", 7373, emptyMap())?.baseUrl, "http://[fe80::1]:7373")
     check("a link-local scope is escaped in the URL",

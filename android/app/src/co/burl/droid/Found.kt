@@ -25,14 +25,28 @@ object Found {
     // `baseUrl` what the phone pulls from and signs, path included.
     data class Row(val title: String, val machine: String, val address: String, val baseUrl: String)
 
-    // Null for an advert the phone cannot use: another version, or a path
-    // that is not a router's /n/<name>/.
+    // The most bytes of UTF-8 a name may be, as the desk rules it
+    // (Advert::MAX_NAME_BYTES).
+    const val MAX_NAME_BYTES = 63
+
+    // Whether a name can be shown: bounded, and with no control or format
+    // character (a line break, a bidirectional override, a zero-width
+    // space) and no byte that was not UTF-8. The desk's list holds a name
+    // to the same (Advert.legible!).
+    fun legible(value: String): Boolean =
+        value.toByteArray(Charsets.UTF_8).size <= MAX_NAME_BYTES && value.none {
+            Character.isISOControl(it) || Character.getType(it) == Character.FORMAT.toInt() || it == '\uFFFD'
+        }
+
+    // Null for an advert the phone cannot use: another version, a path
+    // that is not a router's /n/<name>/, or a name that cannot be shown.
     fun row(name: String, host: String, port: Int, txt: Map<String, String>): Row? {
         val version = txt[KEY_VERSION]
         if (version != null && version != "1") return null
         val path = txt[KEY_PATH]
         if (path != null && !PATH.matches(path)) return null
         val shown = txt[KEY_NAME]?.ifEmpty { null } ?: name
+        if (!legible(shown)) return null
         val at = shown.lastIndexOf(" on ")
         val title = if (at > 0) shown.substring(0, at) else shown
         val machine = if (at > 0) shown.substring(at + 4) else ""
