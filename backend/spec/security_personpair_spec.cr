@@ -207,6 +207,25 @@ describe "Adding a person by code: what the asker's proof is good for" do
     end
   end
 
+  # A machine that pairs is handed a token its request rides on. A
+  # request to add a person rides on the code, through the gate: with a
+  # token it is refused, whatever its body and whatever code comes too.
+  it "refuses the request the client built when it arrives with a machine's token and a wrong code" do
+    lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
+    secpp_serve(lenovo) do |host, gate, _db|
+      built = secpp_unsent_request(host, gate, dana)
+      token = Burl::Serve::Client.pair_home(host.base_url, gate.code).ask.not_nil!
+      headers = HTTP::Headers{Burl::Serve::Host::PAIR_ASK_HEADER => token, Burl::Serve::Host::CODE_HEADER => "not a code",
+                              "Content-Type" => "application/json"}
+      answer = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::PAIR_ROUTE}", headers: headers, body: built)
+      answer.status_code.should eq(401)
+      host.person_requests.should be_empty
+      host.pair_requests.should be_empty
+      # The same request with the code and no token is held.
+      secpp_post_request(host, gate, built).status_code.should eq(202)
+    end
+  end
+
   it "holds the request the client built once, and refuses it when it arrives again" do
     lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
     secpp_serve(lenovo) do |host, gate, _db|
