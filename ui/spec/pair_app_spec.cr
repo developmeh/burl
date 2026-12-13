@@ -658,12 +658,15 @@ describe "What Pair says when home answers no (plan 2542, WORDS)" do
   end
 end
 
-# A home before the word check, on loopback: it proves its host key and
-# answers `GET /pair` with its root and no "check" (REVIEW 2611 N1, (d)).
-private class PairappNoWordsHome
+# A home on loopback that proves its host key and answers `GET /pair` with
+# its root (REVIEW 2611 N1). `checks` false answers as a home before the
+# word check, with no "check"; `refuse_first` refuses the first request and
+# takes the next. Counts the requests that reached it.
+private class PairappStandInHome
   getter key = Burl::Serve::HostKey.generate
+  getter posts = 0
 
-  def initialize(@root : Burl::Identity::Root)
+  def initialize(@root : Burl::Identity::Root, @checks : Bool = false, @refuse_first : Bool = false)
     @server = HTTP::Server.new { |context| answer(context) }
   end
 
@@ -687,8 +690,25 @@ private class PairappNoWordsHome
     when {"GET", "/host"}
       context.response.print({v: 1, key: @key.hex, name: "nixos"}.to_json)
     when {"GET", "/pair"}
-      context.response.print({fingerprint: @root.fingerprint, public_key: Base64.strict_encode(@root.public_key),
-                              name: @root.name, notebook: "0123456789abcdef0123456789abcdef"}.to_json)
+      answer = {"fingerprint" => JSON::Any.new(@root.fingerprint), "public_key" => JSON::Any.new(Base64.strict_encode(@root.public_key)),
+                "name" => JSON::Any.new(@root.name), "notebook" => JSON::Any.new("0123456789abcdef0123456789abcdef")}
+      if @checks
+        answer["check"] = JSON::Any.new(true)
+        answer["ask"] = JSON::Any.new("token")
+      end
+      context.response.print(answer.to_json)
+    when {"POST", "/pair"}
+      @posts += 1
+      if @refuse_first && @posts == 1
+        context.response.status_code = 503
+        context.response.content_type = "text/plain"
+        context.response.print("busy")
+        return
+      end
+      context.response.status_code = 202
+      context.response.print({id: "1", poll: "p"}.to_json)
+    when {"GET", "/pair/1"}
+      context.response.print({status: "waiting"}.to_json)
     else
       context.response.status_code = 404
     end
@@ -746,13 +766,38 @@ describe "Pair keeps home's host key once a word of home's matches (REVIEW 2611 
   it "keeps the host key at once, and sends nothing, for a home with no words to check" do
     with_pairapp do |app, agent, store, _db|
       store.update! { |c| c.global = pairapp_key(agent, "pauls-mbp") }
-      home = PairappNoWordsHome.new(pairapp_key(agent, "nixos"))
+      home = PairappStandInHome.new(pairapp_key(agent, "nixos"))
       home.listen do |url|
         app.pairapp_fields!(url, "000000")
         app.pair_start!
         app.pairapp_error.should eq(Burl::Serve::Host::PAIR_HEADLESS)
         app.pair_checking.should be_nil
         pairapp_pin.should eq(Burl::Serve::HostKey.fingerprint_of(home.key.key))
+      end
+    end
+  end
+
+  it "keeps the same host key when a request that failed is asked again with Pair" do
+    with_pairapp do |app, agent, store, db|
+      store.update! { |c| c.global = pairapp_key(agent, "pauls-mbp") }
+      home = PairappStandInHome.new(pairapp_key(agent, "nixos"), checks: true, refuse_first: true)
+      db.db.exec("UPDATE notebook_identity SET id = ?", "0123456789abcdef0123456789abcdef")
+      home.listen do |url|
+        app.pairapp_log!(IO::Memory.new)
+        app.pairapp_fields!(url, "000000")
+        app.pair_start!
+        pairapp_check!(app)
+        app.pairapp_error.should_not be_nil
+        app.pair_word_field.should be_nil
+        pinned = Burl::Serve::HostKey.fingerprint_of(home.key.key)
+        pairapp_pin.should eq(pinned)
+
+        app.pair_start!
+        pairapp_check!(app)
+        app.pairapp_error.should be_nil
+        app.pair_stage.should eq("waiting")
+        home.posts.should eq(2)
+        pairapp_pin.should eq(pinned)
       end
     end
   end

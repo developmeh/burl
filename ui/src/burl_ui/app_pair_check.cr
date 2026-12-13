@@ -91,7 +91,9 @@ module Burl
       end
 
       # The host key home answered with at `#pair_start!`, kept here and
-      # unpinned until a word of home's matches (REVIEW 2611 N1).
+      # unpinned until a word of home's matches (REVIEW 2611 N1). It stays
+      # until the next `#pair_start!` meets home again, so a pin made twice
+      # for one meeting is compared with the first.
       @pair_host_fingerprint : String? = nil
 
       # Meets home for Pair: compares it with a host key already pinned and
@@ -110,8 +112,7 @@ module Burl
       # Pins the host key `#pair_meet_home!` met, once a word of home's has
       # matched and before anything is signed or sent.
       private def pair_pin_host!(url : String) : Nil
-        fingerprint = @pair_host_fingerprint || raise Burl::Serve::Client::Error.new("Pair met no host key to keep")
-        @pair_host_fingerprint = nil
+        fingerprint = @pair_host_fingerprint || raise Burl::Serve::Client::Error.new("Press Pair to start again.")
         Burl::Serve::KnownHosts.check!(url, fingerprint)
       end
 
