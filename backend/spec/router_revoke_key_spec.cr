@@ -87,7 +87,12 @@ describe "router revoke-key (F4b)" do
       second_key = rig.agent.keygen("ed25519", "second_ed25519")
       rig.agent.add(second_key)
       second = rig.agent.root(second_key, "tablet")
+      first_code = rig.code("a")
       rig.cli("accept", rig.ask("a").id)[0].should eq(0)
+      # A code holds one machine's request, so the tablet types the next code.
+      until rig.code("a") != first_code
+        sleep 250.milliseconds
+      end
       rig.cli("accept", rig.ask("a", second).id)[0].should eq(0)
       rig.signed_roots("a", second).should eq({200, nil})
 
