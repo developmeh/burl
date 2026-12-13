@@ -78,7 +78,7 @@ module Burl
       target = resolve(path)
       lock_path = File.join(File.dirname(target), ".#{File.basename(target)}.lock")
       lock = begin
-        File.open(lock_path, "a", perm: Paths::PRIVATE_FILE)
+        File.open(lock_path, "a", perm: Paths::PRIVATE_FILE).tap { |opened| Paths.narrow_lock(opened) }
       rescue error : File::Error
         if File::Info.writable?(File.dirname(lock_path))
           STDERR.puts "burl: could not open #{lock_path} (#{error.os_error || error.message}), saving #{what} without it"

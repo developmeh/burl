@@ -253,9 +253,13 @@ module Burl
     # raises.
     #
     # `mode` is given to each directory this call makes, before the umask;
-    # one that already exists keeps its own.
+    # one that already exists keeps its own, except that `path` asked for
+    # as PRIVATE_DIR is narrowed to it (`.narrow_once`).
     def self.make_dirs(path : String, mode : Int32 = 0o777) : Nil
-      return if Dir.exists?(path)
+      if Dir.exists?(path)
+        narrow_once(path) if mode == PRIVATE_DIR
+        return
+      end
       Path.new(path).each_parent { |parent| make_dir(parent.to_s, mode) }
       make_dir(path, mode)
     end
@@ -265,6 +269,31 @@ module Burl
     # can hold.
     PRIVATE_DIR  = 0o700
     PRIVATE_FILE = File::Permissions.new(0o600)
+
+    # A private directory an older build made wider (0755 under the
+    # umask) is set to 0700, once per process: only a directory itself,
+    # never one reached through a link, and only this user's. The files
+    # in it keep their modes; at 0700 no one else can reach them. One that
+    # cannot be changed is left as it is.
+    private def self.narrow_once(path : String) : Nil
+      return unless @@narrowed.add?(path)
+      info = File.info?(path, follow_symlinks: false) || return
+      return unless info.directory? && info.owner_id == LibC.getuid.to_s
+      File.chmod(path, PRIVATE_DIR) if info.permissions.value & 0o077 != 0
+    rescue File::Error
+    end
+
+    @@narrowed = Set(String).new
+
+    # A lock file an older build left readable by others, opened here as
+    # `lock`, is set to 0600 when it is this user's. The open handle is
+    # changed, not the path, so it is the file this process holds.
+    def self.narrow_lock(lock : File) : Nil
+      info = lock.info
+      return unless info.owner_id == LibC.getuid.to_s
+      lock.chmod(PRIVATE_FILE) if info.permissions.value & 0o077 != 0
+    rescue File::Error | IO::Error
+    end
 
     private def self.make_dir(path : String, mode : Int32) : Nil
       return if Dir.exists?(path)
