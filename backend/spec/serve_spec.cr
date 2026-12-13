@@ -2032,6 +2032,7 @@ describe Burl::Serve do
           end
           with_fetch_path do |path|
             partial = Burl::Serve::Client.partial_path(path)
+            Dir.mkdir(File.dirname(partial), 0o700) # the pull directory burl makes (ATREST M2)
             File.write(partial, bytes[0, half])
             File.write("#{partial}.meta", {"etag" => whole.headers["ETag"], "length" => bytes.size}.to_json)
             with_raw_host(head, rest) do |url|
@@ -2054,6 +2055,7 @@ describe Burl::Serve do
       with_host do |_db, host, gate|
         with_fetch_path do |path|
           partial = Burl::Serve::Client.partial_path(path)
+          Dir.mkdir(File.dirname(partial), 0o700) # the pull directory burl makes (ATREST M2)
           File.write(partial, "half a database")
           File.write("#{partial}.meta", {"etag" => %("x"), "length" => 999}.to_json)
 
@@ -2073,6 +2075,7 @@ describe Burl::Serve do
       with_host do |_db, host, gate|
         with_fetch_path do |path|
           partial = Burl::Serve::Client.partial_path(path)
+          Dir.mkdir(File.dirname(partial), 0o700) # the pull directory burl makes (ATREST M2)
           holder = File.open(partial, "a+")
           begin
             holder.flock_exclusive(blocking: false)
@@ -2091,6 +2094,7 @@ describe Burl::Serve do
       with_host do |_db, host, gate|
         with_fetch_path do |path|
           partial = Burl::Serve::Client.partial_path(path)
+          Dir.mkdir(File.dirname(partial), 0o700) # the pull directory burl makes (ATREST M2)
           File.write(partial, "not this file")
           File.write("#{partial}.meta", {"etag" => %("x"), "length" => 999}.to_json)
 
@@ -2270,6 +2274,7 @@ describe Burl::Serve do
         with_host do |_db, host, gate|
           with_fetch_path do |path|
             partial = Burl::Serve::Client.partial_path(path)
+            Dir.mkdir(File.dirname(partial), 0o700) # the pull directory burl makes (ATREST M2)
             File.write(partial, "not this file")
             File.write("#{partial}.meta", {"etag" => %("x"), "length" => 999}.to_json)
 
@@ -2295,6 +2300,7 @@ describe Burl::Serve do
         with_host do |_db, host, gate|
           with_fetch_path do |path|
             partial = Burl::Serve::Client.partial_path(path)
+            Dir.mkdir(File.dirname(partial), 0o700) # the pull directory burl makes (ATREST M2)
             File.write(partial, "from a host that has since moved")
             File.write("#{partial}.meta",
               {"etag" => %("#{"0" * 64}"), "length" => 9_999_999}.to_json)

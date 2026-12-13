@@ -412,7 +412,7 @@ module Burl
         start = 0_i64
 
         if partial
-          Dir.mkdir_p(File.dirname(partial))
+          owned_spool!(File.dirname(partial), partial)
           if File.exists?(partial)
             have = File.size(partial)
             # A partial at or past the length it claims to be part of is
@@ -613,6 +613,7 @@ module Burl
 
         partial = partial_path(destination)
         meta_path = meta_path_for(destination)
+        owned_pull_dir!(pull_dir_for(destination))
         start = 0_i64
         validator = nil.as(String?)
 
@@ -764,6 +765,7 @@ module Burl
         refuse_existing!(destination)
         File.rename(partial, destination)
         File.delete(meta_path) if File.exists?(meta_path)
+        Dir.delete(pull_dir_for(destination)) rescue nil
         Fetched.new(destination, written, resumed_from, actual)
       end
 
@@ -780,6 +782,7 @@ module Burl
         partial = partial_path(destination)
         existed = File.exists?(partial)
         discard(partial, meta_path_for(destination))
+        Dir.delete(pull_dir_for(destination)) rescue nil
         existed
       end
 
@@ -794,7 +797,7 @@ module Burl
       end
 
       def self.partial_path(destination : String) : String
-        File.join(File.dirname(destination), ".#{File.basename(destination)}.part")
+        File.join(pull_dir_for(destination), "snapshot.part")
       end
 
       def self.meta_path_for(destination : String) : String
@@ -807,7 +810,7 @@ module Burl
       end
 
       private def self.write_meta(path : String, etag : String, length : Int64) : Nil
-        File.write(path, {"etag" => etag, "length" => length}.to_json)
+        File.write(path, {"etag" => etag, "length" => length}.to_json, perm: PARTIAL_MODE)
       rescue File::Error | IO::Error
         # An unwritable directory is not a reason to refuse a transfer
         # that is otherwise about to succeed -- the same call `DeviceId`
@@ -830,30 +833,6 @@ module Burl
       # How much of a body is held in memory at once while it is written
       # somewhere else. Nothing depends on the value.
       STREAM_BYTES = 64 * 1024
-
-      # A partial opened for appending and held against every other
-      # process, or a refusal.
-      #
-      # `a+` rather than `r+`: the file may not exist yet, and in append
-      # mode a write goes to the end whatever the read position is, which
-      # is what lets the same handle re-read a prefix and then continue
-      # it. The `flock` is non-blocking and `Database`'s, one directory
-      # over, for the same reason and with the same failure -- whoever is
-      # second is refused rather than both being half right.
-      #
-      # Shared by the snapshot fetch and the by-hash fetch (#345). Two
-      # spellings of "hold this file" is how one of them ends up without
-      # the lock.
-      private def self.open_partial(path : String) : File
-        file = File.open(path, "a+")
-        begin
-          file.flock_exclusive(blocking: false)
-        rescue IO::Error
-          file.close
-          raise Refused.new("another fetch is already writing #{path}")
-        end
-        file
-      end
 
       # Feed everything already in `file` to `digest`, so a digest taken
       # at the end covers the assembled file rather than the piece that
@@ -991,4 +970,5 @@ require "./client_refused"
 require "./client_wire"
 require "./client_keepalive"
 require "./client_tree"
+require "./client_partials"
 require "./client_up"
