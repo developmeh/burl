@@ -221,7 +221,7 @@ module Burl
         rows.first(PERSON_LIST_ROWS).each_with_index do |found, i|
           top = row + i * PERSON_ROW_H
           @person_row_rects << {left, top, text_w, PERSON_ROW_H}
-          Raylib.draw_rectangle(left + 1, top + 1, text_w - 2, PERSON_ROW_H - 2, DISC_SELECTED) if i == @person_pick
+          Raylib.draw_rectangle(left + 1, top + 1, text_w - 2, PERSON_ROW_H - 2, DISC_SELECTED) if i == person_pick_index
           name = found.suffix ? "#{found.host} (#{found.suffix})" : found.host
           ink = found.pairing? ? Palette.text : Palette.muted
           draw_text(name, left + 10, top + 6, TRUST_TEXT_SIZE + 1, ink)

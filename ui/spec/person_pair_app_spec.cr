@@ -273,3 +273,68 @@ describe "Add a person by pairing, the showing side (PAIR-PERSON P2)" do
     end
   end
 end
+
+class Burl::UI::App
+  # P3 open on a list of exactly `rows`.
+  def ppapp_listed!(rows : Array(Burl::Discovery::Listing::Row)) : Nil
+    use_discovery_source!(Burl::Discovery::FakeListing.new(Burl::Discovery::Listing::Snapshot.new(
+      Burl::Discovery::Listing::State::Listed, rows, taken_at: Time.utc)))
+  end
+end
+
+private def ppapp_row(host : String, address : String, mark : String, pairing = true) : Burl::Discovery::Listing::Row
+  Burl::Discovery::Listing::Row.new("notes on #{host}", host, address, 7373_u16,
+    Burl::Discovery::Listing::Sources::Lan, "SHA256:#{mark}" + "A" * (43 - mark.size), pairing: pairing)
+end
+
+describe "the person picker and the row that was picked" do
+  # The pick is the row, not its place in the list: when the list changes
+  # under it, Pair goes to that row where it is now, or nowhere.
+  it "sends to the picked row after an earlier row leaves the list" do
+    with_ppapp do |app, _agent, _store, _db|
+      lenovo, nixos = ppapp_row("lenovo", "192.168.1.40", "len"), ppapp_row("nixos", "192.168.1.57", "nix")
+      app.trust_pair_type!
+      app.ppapp_listed!([lenovo, nixos])
+      app.person_pick_row!(1)
+      app.ppapp_listed!([nixos])
+      app.person_target.should eq({"http://192.168.1.57:7373", "nixos"})
+      app.person_pick_index.should eq(0)
+    end
+  end
+
+  it "sends nowhere when another row sits where the picked one was" do
+    with_ppapp do |app, _agent, _store, _db|
+      lenovo, nixos = ppapp_row("lenovo", "192.168.1.40", "len"), ppapp_row("nixos", "192.168.1.57", "nix")
+      app.trust_pair_type!
+      app.ppapp_listed!([lenovo, nixos])
+      app.person_pick_row!(0)
+      app.ppapp_listed!([nixos])
+      app.person_target.should be_nil
+      app.person_pick_index.should be_nil
+    end
+  end
+
+  it "sends nowhere when the picked row's key is now listed at another address, or shows no code" do
+    with_ppapp do |app, _agent, _store, _db|
+      lenovo = ppapp_row("lenovo", "192.168.1.40", "len")
+      app.trust_pair_type!
+      app.ppapp_listed!([lenovo])
+      app.person_pick_row!(0)
+      app.ppapp_listed!([ppapp_row("lenovo", "192.168.1.99", "len")])
+      app.person_target.should be_nil
+      app.ppapp_listed!([ppapp_row("lenovo", "192.168.1.40", "len", pairing: false)])
+      app.person_target.should be_nil
+    end
+  end
+
+  it "control: sends to the picked row while the list stays as it was" do
+    with_ppapp do |app, _agent, _store, _db|
+      lenovo, nixos = ppapp_row("lenovo", "192.168.1.40", "len"), ppapp_row("nixos", "192.168.1.57", "nix")
+      app.trust_pair_type!
+      app.ppapp_listed!([lenovo, nixos])
+      app.person_pick_row!(0)
+      app.person_target.should eq({"http://192.168.1.40:7373", "lenovo"})
+      app.person_pick_index.should eq(0)
+    end
+  end
+end

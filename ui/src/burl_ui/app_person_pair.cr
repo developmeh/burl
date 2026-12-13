@@ -41,7 +41,10 @@ module Burl
       @person_code_field : RaylibWidgets::LineEdit = RaylibWidgets::LineEdit.new
       @person_addr_field : RaylibWidgets::LineEdit = RaylibWidgets::LineEdit.new
       @person_focus_addr : Bool = false
-      @person_pick : Int32? = nil
+      # The row picked, as it read when it was picked. `@person_pin_first`
+      # is the `person-pin` script step's pick: the first row listed.
+      @person_pick : Burl::Discovery::Listing::Row? = nil
+      @person_pin_first : Bool = false
 
       # P3's red line, and P4's when Allow was refused.
       @person_error : String? = nil
@@ -186,6 +189,7 @@ module Burl
         @person_addr_field.set("")
         @person_focus_addr = false
         @person_pick = nil
+        @person_pin_first = false
         @person_error = nil
         open_discovery!
         @person_stage = PersonStage::Type
@@ -200,13 +204,25 @@ module Burl
       def person_pick_row!(index : Int32) : Nil
         row = person_rows[index]? || return
         return unless row.pairing?
-        @person_pick = index
+        @person_pick = row
+        @person_pin_first = false
         @person_focus_addr = false
         @person_error = nil
       end
 
       def person_picked : Burl::Discovery::Listing::Row?
-        @person_pick.try { |i| person_rows[i]? }
+        return person_rows.first? if @person_pin_first
+        person_pick_index.try { |i| person_rows[i] }
+      end
+
+      # Where the picked row is listed now: the row at the same address,
+      # port and path that shows the same fingerprint. Nil when nothing is
+      # picked or no listed row is that one any more, whatever now sits
+      # where it was.
+      def person_pick_index : Int32?
+        return (person_rows.empty? ? nil : 0) if @person_pin_first
+        picked = @person_pick || return nil
+        person_rows.index { |row| row.base_url == picked.base_url && row.fingerprint == picked.fingerprint }
       end
 
       # Where Pair sends: the typed address when there is one, else the
@@ -219,6 +235,8 @@ module Burl
           return {url, URI.parse(url).host || typed}
         end
         row = person_picked || return nil
+        # A row that stopped showing a code is not paired with.
+        return nil unless row.pairing? || @person_pin_first
         {row.base_url, row.host}
       end
 
@@ -392,7 +410,7 @@ module Burl
           end
         when "type", "type-wrong"
           trust_pair_type!
-          @person_pick = 0
+          @person_pin_first = true
           @person_code_field.set("418207")
           @person_error = PERSON_WRONG_CODE if state == "type-wrong"
         when "typer", "typer-waiting", "typer-both"
