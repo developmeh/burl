@@ -3,16 +3,16 @@
 # holds what the query is known not to see.
 
 def flagged(key, bytes, signature, offered, expected)
-  Identity.verify?(key, bytes, signature)                 # row
+  Signature.verify?(key, bytes, signature)                # row
   Crypto::Subtle.constant_time_compare(offered, expected) # row
-  record.linked?                                          # row
+  record.verified?                                        # row
   apply(bytes)
 end
 
 def used(key, bytes, signature, offered, expected)
-  return false unless Identity.verify?(key, bytes, signature)
+  return false unless Signature.verify?(key, bytes, signature)
   ok = Crypto::Subtle.constant_time_compare(offered, expected)
-  raise "stopped" if record.stopped?
+  raise "closed" if record.closed?
   apply(bytes) if ok
   true
 end
@@ -20,7 +20,7 @@ end
 def given_back(key, bytes, signature)
   # The last statement is the method's answer.
   log("checking")
-  Identity.verify?(key, bytes, signature)
+  Signature.verify?(key, bytes, signature)
 end
 
 def branch_given_back(record)
@@ -35,6 +35,6 @@ end
 def missed(records)
   # The last statement of a block whose value is thrown away.
   records.each do |record|
-    record.valid_revocation?
+    record.valid?
   end
 end

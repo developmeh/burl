@@ -1,4 +1,4 @@
-| test.cr | 9 | linked? | its value is true | everything |
-| test.cr | 15 | admit | its value is Gate::Verdict::Admitted | IO::Error |
-| test.cr | 23 | signed? | return true | Identity::Error |
+| test.cr | 9 | trusted? | its value is true | everything |
+| test.cr | 15 | decide | its value is Access::Decision::Allowed | IO::Error |
+| test.cr | 23 | signed? | return true | Signature::Error |
 | test.cr | 51 | exists_here? | its value is true | File::NotFoundError |

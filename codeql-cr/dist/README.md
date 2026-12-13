@@ -98,13 +98,13 @@ pattern by how it is written:
 | Query | A row is |
 | --- | --- |
 | `UnboundedRead` | A read that takes all there is: `gets_to_end`, `IO.copy` with no limit, `JSON.parse` or `from_json` of a whole body or file, or an `HTTP::Client` request with no block. A method that names a limit anywhere is passed over. |
-| `WorkBeforeAdmission` | In a method whose name starts with `serve_`, a body read, a file call or a database call written before the method's first call that admits or turns away the caller. A column gives the line of that call. |
+| `WorkBeforeAdmission` | In a method named like a request handler (`handle_*` by default), a body read, a file call or a database call written before the method's first call that admits or turns away the caller (`authenticate`, `authorize` and their `!` and `?` forms by default). A column gives the line of that call. |
 | `SecretCompare` | An `==` or `!=` with a side named like a secret (`code`, `token`, `secret`, `signature` and four more) and another side that is not fixed text. `Crypto::Subtle.constant_time_compare` does not stop at the first byte that differs. |
 | `SqlBuiltEarlier` | A string that starts with an SQL keyword and has a value pasted in, built in one statement and run by a database call in another: what `SqlInterpolation` cannot see. |
 | `WireToSink` | A value parsed from JSON that reaches the text of a statement, a part of a path or a command, unless the method tests it against a constant list. |
 | `LooseFileMode` | `File.write`, `File.open` for writing, `Dir.mkdir` or `Dir.mkdir_p` with no mode, on a path named like a temporary, spool or config place. Crystal's defaults are 0o644 for a file and 0o777 for a directory. |
-| `VerdictDropped` | A call to a check such as `verify?`, `valid?` or `constant_time_compare`, written as a statement of its own, so nothing reads its answer. |
-| `RescueAdmits` | In a method that answers a check, a `rescue` arm that answers yes, so an error inside the check lets the caller through. A column says what the arm rescues. |
+| `VerdictDropped` | A call to a check (`verify?`, `verified?`, `valid?` or `constant_time_compare` by default), written as a statement of its own, so nothing reads its answer. |
+| `RescueAdmits` | In a method that answers a check (its name ends in `?`, or its return type has `Decision` in it by default), a `rescue` arm that answers yes (`true`, or a constant `Allowed` or `Granted` by default), so an error inside the check lets the caller through. A column says what the arm rescues. |
 | `SecretPrinted` | A value named like a secret (`code`, `token`, `password`, `private_key` and four more) that reaches `puts` and the like, a `Log` call, a span attribute, or the message of a raised error. |
 | `Listeners` | Not a fault: every `TCPServer.new`, `UNIXServer.new`, `bind_tcp`, `bind_unix` and `bind`, with its address as written, so a new listener shows as a new row. |
 | `SizeFromWire` | A number read from a request header, query or form parameter, or a parsed JSON field, used as a size (`Bytes.new`, `Array.new`, a slice's length, `IO.copy`'s limit) with no comparison or `clamp` on the way. |
@@ -112,6 +112,39 @@ pattern by how it is written:
 
 Each is syntax only, as the four above are, and its header comment says
 what it misses.
+
+Four of them match a call, a method or a type by a name your project may
+spell its own way: `WorkBeforeAdmission`, `VerdictDropped`, `RescueAdmits`
+and `LooseFileMode`. The names are extensible predicates in
+`$pack/ql/lib/SecurityNames.qll`, with defaults in
+`$pack/ql/lib/ext/names.model.yml`. To add your own, make a model pack:
+
+```sh
+mkdir my-names
+cat > my-names/qlpack.yml <<'EOF'
+name: me/crystal-names
+version: 0.0.1
+library: true
+extensionTargets:
+  burl/crystal-all: "*"
+dataExtensions:
+  - "*.model.yml"
+EOF
+cat > my-names/names.model.yml <<'EOF'
+extensions:
+  - addsTo:
+      pack: burl/crystal-all
+      extensible: admissionCall
+    data:
+      - ["require_session"]
+EOF
+```
+
+Then add `:my-names` to `--additional-packs` and pass
+`--model-packs=me/crystal-names` to `codeql query run`. Your names are
+matched as well as the defaults. `LooseFileMode` passes over calls on a
+type that makes owner-only files once `privateFileType` names it; it has
+no default.
 
 Four queries that describe a database, in `$pack/ql/src/`:
 
@@ -229,7 +262,7 @@ It ends with `All 16 tests passed.`
 | Path | What it is |
 | --- | --- |
 | `extractor/` | What the CLI loads with `--search-path`: `codeql-extractor.yml`, the database's schema `crystal.dbscheme`, the scripts the CLI calls, and the extractor program. |
-| `ql/lib/` | The library pack `burl/crystal-all`: the schema again, `Ast.qll`, `Crystal.qll`, and the three files the security queries share. |
+| `ql/lib/` | The library pack `burl/crystal-all`: the schema again, `Ast.qll`, `Crystal.qll`, the four files the security queries share, and `ext/names.model.yml`, the default names `SecurityNames.qll` reads. |
 | `ql/src/` | The query pack `burl/crystal-queries`: the twenty queries. |
 | `ql/test/` | The test pack `burl/crystal-tests`: a fixture and its expected rows for each security query. |
 | `sample/` | A small program with planted faults, to try the commands on. |

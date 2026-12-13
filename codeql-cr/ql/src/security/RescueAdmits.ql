@@ -1,25 +1,27 @@
 /**
  * @name A check that answers yes when it fails
  * @description In a method whose name ends in `?`, or whose return type is
- *              written with `Verdict` in it, a `rescue` arm whose value is
- *              `true` or a constant named `Admitted`, or that holds a
- *              `return true`. An error inside the check then admits. The
- *              last column names what the arm rescues. Syntax only: the
- *              arm's value is its last statement as written, and a rescue
- *              in a method of another name, whose answer a check then
- *              returns, is not seen.
+ *              written with a `checkReturnType` in it (SecurityNames.qll:
+ *              `Decision` by default), a `rescue` arm whose value is `true`
+ *              or a constant named by `yesConstant` (`Allowed` or `Granted`
+ *              by default), or that holds a `return true`. An error inside
+ *              the check then admits. The last column names what the arm
+ *              rescues. Syntax only: the arm's value is its last
+ *              statement as written, and a rescue in a method of another
+ *              name, whose answer a check then returns, is not seen.
  * @kind table
  * @id crystal/security/rescue-admits
  */
 
 import Crystal
 import SecuritySyntax
+import SecurityNames
 
 /** Holds if `d` is a method that answers a check. */
 predicate isCheck(Ast::Def d) {
   d.getName().matches("%?")
   or
-  pathName(d.getReturnType()).matches("%Verdict%")
+  exists(string t | checkReturnType(t) | pathName(d.getReturnType()).matches("%" + t + "%"))
 }
 
 /** Gets the value of `body`: its last statement, or itself when it is one. */
@@ -29,11 +31,11 @@ Ast::AstNode valueOf(Ast::AstNode body) {
   not body instanceof Ast::Expressions and result = body
 }
 
-/** Holds if `n` answers yes: `true`, or a constant whose last name is `Admitted`. */
+/** Holds if `n` answers yes: `true`, or a constant whose last name is a `yesConstant`. */
 predicate isYes(Ast::AstNode n) {
   n.(Ast::BoolLiteral).isValue()
   or
-  exists(Ast::Path p | p = n | p.getNames(max(int i | exists(p.getNames(i)))) = "Admitted")
+  exists(Ast::Path p | p = n | yesConstant(p.getNames(max(int i | exists(p.getNames(i))))))
 }
 
 /** Gets how the literal or constant `n` is written. */

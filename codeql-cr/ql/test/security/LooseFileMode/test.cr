@@ -25,12 +25,12 @@ def read_only(spool_dir)
 end
 
 def private_temp(data, spool_path)
-  # A path PrivateTemp made, and a write inside its block.
-  private_dir = PrivateTemp.dir(Dir.tempdir)
+  # A path SecureDir made, and a write inside its block.
+  private_dir = SecureDir.dir(Dir.tempdir)
   File.write(File.join(private_dir, "x"), data)
-  shared_dir = App::PrivateTemp.dir(Dir.tempdir)
+  shared_dir = App::SecureDir.dir(Dir.tempdir)
   File.write(File.join(shared_dir, "x"), data)
-  PrivateTemp.open_write(File.join(Dir.tempdir, "y")) do |file|
+  SecureDir.open_write(File.join(Dir.tempdir, "y")) do |file|
     File.write(spool_path, data)
   end
 end

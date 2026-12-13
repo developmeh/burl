@@ -3,43 +3,43 @@
 # is a row that is not a fault, and `missed` holds what the query is
 # known not to see.
 
-def linked?(record)
+def trusted?(record)
   record.check!
   record.complete?
 rescue # row
   true
 end
 
-def admit(code) : Gate::Verdict
+def decide(code) : Access::Decision
   @gate.check(code)
 rescue ex : IO::Error # row
   log(ex)
-  Gate::Verdict::Admitted
+  Access::Decision::Allowed
 end
 
 def signed?(bytes, signature)
   begin
-    Identity.verify?(@key, bytes, signature)
-  rescue Identity::Error # row
+    Signature.verify?(@key, bytes, signature)
+  rescue Signature::Error # row
     return true
   end
 end
 
-def linked_closed?(record)
+def trusted_closed?(record)
   record.check!
   record.complete?
 rescue
   false
 end
 
-def admit_closed(code) : Gate::Verdict
+def decide_closed(code) : Access::Decision
   @gate.check(code)
 rescue IO::Error
-  Gate::Verdict::Refused
+  Access::Decision::Denied
 end
 
 def load(path)
-  # Not a check: its name has no `?` and its type no Verdict.
+  # Not a check: its name has no `?` and its type no Decision.
   read(path)
 rescue
   true

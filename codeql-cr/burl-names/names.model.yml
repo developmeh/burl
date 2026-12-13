@@ -1,0 +1,39 @@
+# burl's own names for the extensible predicates of
+# ql/lib/SecurityNames.qll, added to its defaults when the queries run on
+# this repository: --additional-packs=<ql>:<this directory>
+# --model-packs=burl/crystal-burl-names. Not part of the pack for others.
+extensions:
+  - addsTo:
+      pack: burl/crystal-all
+      extensible: handlerPrefix
+    data:
+      - ["serve_"]
+  - addsTo:
+      pack: burl/crystal-all
+      extensible: admissionCall
+    data:
+      - ["admit"]
+      - ["admitted_holder"]
+      - ["pair_refused?"]
+  - addsTo:
+      pack: burl/crystal-all
+      extensible: verdictCall
+    data:
+      - ["valid_revocation?"]
+      - ["linked?"]
+      - ["stopped?"]
+  - addsTo:
+      pack: burl/crystal-all
+      extensible: checkReturnType
+    data:
+      - ["Verdict"]
+  - addsTo:
+      pack: burl/crystal-all
+      extensible: yesConstant
+    data:
+      - ["Admitted"]
+  - addsTo:
+      pack: burl/crystal-all
+      extensible: privateFileType
+    data:
+      - ["PrivateTemp"]

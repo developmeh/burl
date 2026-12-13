@@ -1,15 +1,16 @@
 /**
  * @name Work done before the caller is admitted
- * @description In a method whose name starts with `serve_`, a body read
+ * @description In a method whose name starts with a `handlerPrefix`
+ *              (SecurityNames.qll: `handle_` by default), a body read
  *              (`body`, `body_io`, `gets_to_end`), a call on `File`, `Dir`
  *              or `FileUtils`, or a crystal-db call on a receiver, written
- *              before the method's first call to `admit`,
- *              `admitted_holder` or `pair_refused?`. Syntax only: "before"
- *              is the order the lines are written in, not the order they
- *              run in, and a method that never calls one of the three is
- *              not looked at, so admission done by the method's caller is
- *              outside it. The last column is the line of the first
- *              admission.
+ *              before the method's first call named by `admissionCall`
+ *              (by default `authenticate`, `authorize` and their `!` and
+ *              `?` forms). Syntax only: "before" is the order the lines
+ *              are written in, not the order they run in, and a method
+ *              that never makes such a call is not looked at, so
+ *              admission done by the method's caller is outside it. The
+ *              last column is the line of the first admission.
  * @kind table
  * @id crystal/security/work-before-admission
  */
@@ -17,12 +18,13 @@
 import Crystal
 import SecuritySyntax
 import SecuritySinks
+import SecurityNames
 
-/** Holds if `d` is a method named like a route handler. */
-predicate isHandler(Ast::Def d) { d.getName().matches("serve\\_%") }
+/** Holds if `d` is a method named like a request handler: see `handlerPrefix`. */
+predicate isHandler(Ast::Def d) { exists(string p | handlerPrefix(p) and d.getName().prefix(p.length()) = p) }
 
 /** Holds if `c` admits or turns away the caller. */
-predicate isAdmission(Ast::Call c) { c.getName() = ["admit", "admitted_holder", "pair_refused?"] }
+predicate isAdmission(Ast::Call c) { admissionCall(c.getName()) }
 
 /** Gets the line and column of `n` as one number, for ordering within a file. */
 int position(Ast::AstNode n) {

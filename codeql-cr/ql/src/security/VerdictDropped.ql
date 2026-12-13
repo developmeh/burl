@@ -1,8 +1,8 @@
 /**
  * @name A check whose answer is dropped
- * @description A call to `verify?`, `verified?`, `valid?`,
- *              `valid_revocation?`, `linked?`, `stopped?` or
- *              `constant_time_compare` written as a statement of its own,
+ * @description A call named by `verdictCall` (SecurityNames.qll: by
+ *              default `verify?`, `verified?`, `valid?` and
+ *              `constant_time_compare`) written as a statement of its own,
  *              with more statements after it, so its answer is read by
  *              nothing. Syntax only: the last statement of a body is taken
  *              as used, because a method or a branch gives it back, so a
@@ -14,15 +14,10 @@
 
 import Crystal
 import SecuritySyntax
+import SecurityNames
 
-/** Holds if `name` is a method whose answer is a verdict. */
-predicate isVerdictName(string name) {
-  name =
-    [
-      "verify?", "verified?", "valid?", "valid_revocation?", "linked?", "stopped?",
-      "constant_time_compare"
-    ]
-}
+/** Holds if `name` is a method whose answer is a verdict: see `verdictCall`. */
+predicate isVerdictName(string name) { verdictCall(name) }
 
 from Ast::Call c, Ast::Expressions body, int i, Location l
 where

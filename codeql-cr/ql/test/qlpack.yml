@@ -5,3 +5,5 @@ dependencies:
   burl/crystal-all: "*"
   burl/crystal-queries: "*"
 tests: .
+dataExtensions:
+  - ext/*.model.yml

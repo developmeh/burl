@@ -1,0 +1,40 @@
+# Defaults for the extensible predicates of SecurityNames.qll.
+extensions:
+  - addsTo:
+      pack: burl/crystal-all
+      extensible: handlerPrefix
+    data:
+      - ["handle_"]
+  - addsTo:
+      pack: burl/crystal-all
+      extensible: admissionCall
+    data:
+      - ["authenticate"]
+      - ["authenticate!"]
+      - ["authenticated?"]
+      - ["authorize"]
+      - ["authorize!"]
+      - ["authorized?"]
+  - addsTo:
+      pack: burl/crystal-all
+      extensible: verdictCall
+    data:
+      - ["verify?"]
+      - ["verified?"]
+      - ["valid?"]
+      - ["constant_time_compare"]
+  - addsTo:
+      pack: burl/crystal-all
+      extensible: checkReturnType
+    data:
+      - ["Decision"]
+  - addsTo:
+      pack: burl/crystal-all
+      extensible: yesConstant
+    data:
+      - ["Allowed"]
+      - ["Granted"]
+  - addsTo:
+      pack: burl/crystal-all
+      extensible: privateFileType
+    data: []
