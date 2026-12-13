@@ -660,7 +660,8 @@ end
 # pairAsk does, then reads home's notebook with the code and either finds
 # the pairing this phone keeps for it or keeps the home to check. A
 # null key (k9) asks nothing. Answers JSON {"home", "words", "notebook",
-# "kept", "asking", "check", "problem", "elsewhere"}. "asking" is always false:
+# "kept", "asking", "check", "problem", "stop", "elsewhere"}. "stop" is the
+# sentence that ends the add with nothing pulled, or null. "asking" is always false:
 # no request is sent here. "check" is which of home's words to ask for, 1 to
 # 5, or null; Engine.pairSend sends the request once that word is typed, and
 # it is then polled with Engine.pairPoll. A kept pairing is bound with
@@ -671,16 +672,21 @@ fun jni_connect = "Java_co_burl_droid_Engine_connect"(env : LibJNI::JNIEnv, this
     BurlJni.asking = nil
     BurlJni.kept = nil
     BurlJni.checking = nil
+    signer = BurlJni.signer?(env, key, raw, name)
     connected = Burl::PhoneEngine.connect(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, code),
-      BurlJni.from_jstring(env, store), BurlJni.signer?(env, key, raw, name),
-      BurlJni.from_jstring(env, dir))
+      BurlJni.from_jstring(env, store), signer, BurlJni.from_jstring(env, dir))
     BurlJni.checking = connected.checking
     BurlJni.kept = connected.kept
     home = connected.home
+    # A home that pairs but shows no words to check, met by a phone that
+    # would ask: the add stops there (REVIEW 2558 item 9). A home that
+    # cannot pair at all says why in `problem` and the add pulls unpaired.
+    stop = Burl::Serve::Host::PAIR_HEADLESS if signer && home && connected.kept.nil? && connected.checking.nil? &&
+                                               connected.problem.nil? && connected.elsewhere.nil?
     {home: home.try { |h| Burl::Identity::Link.display_name(h.name) }, words: home.try { |h| droidkey_words(h.fingerprint) },
      notebook: connected.notebook, kept: !connected.kept.nil?, asking: false,
      check: connected.checking.try { |c| c.home.position + 1 },
-     problem: connected.problem,
+     problem: connected.problem, stop: stop,
      elsewhere: connected.elsewhere.try { |e| {name: e.name, fingerprint: e.fingerprint} }}.to_json
   end
 end

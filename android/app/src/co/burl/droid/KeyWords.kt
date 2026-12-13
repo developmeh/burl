@@ -163,6 +163,32 @@ object KeyWords {
     fun checkLabel(position: Int): String = "Type its ${ORDINALS.getOrElse(position - 1) { "number $position" }} word"
 
     const val PAIR_CHECK_NOTE = "Nothing is sent until the word matches."
+    const val ADD_CHECK_NOTE = "Nothing is pulled and no pairing is asked for until the word matches."
+
+    // What an add does once Connect has answered (PF11; REVIEW 2558 item 9,
+    // and security-coordinator's ruling on a home that sends no check).
+    enum class AddNext { PULL, CHECK, STOP }
+
+    // From Engine.connect's answer. `kept`: this phone keeps a pairing for
+    // the notebook home serves, and nothing is asked. `hasKey` false: the
+    // phone cannot sign, and nothing is asked. `problem`: home cannot pair
+    // at all (identity off), and the add pulls unpaired, as before. `stop`:
+    // home pairs but shows no words to check, and nothing is pulled.
+    // Otherwise the word in `check` is asked for, and with none the add
+    // stops too, so no home is pulled from by leaving the check out.
+    fun addNext(kept: Boolean, hasKey: Boolean, check: Int?, problem: String?, stop: String?): AddNext = when {
+        kept || !hasKey || problem != null -> AddNext.PULL
+        stop == null && check != null && check in 1..5 -> AddNext.CHECK
+        else -> AddNext.STOP
+    }
+
+    // The steps under a found notebook's code boxes (f2r, step 2): the
+    // check first, then today's three.
+    fun addSteps(machine: String, title: String): List<String> = listOf(
+        "Check ${machine.ifEmpty { "home" }}’s words.",
+        "Pick the note to carry.",
+        "The phone pulls it as a new notebook.",
+        "It asks $title to pair.")
 
     // A word that did not match: the code screen again, with this above
     // the code boxes. `add` is an add's check, where nothing was pulled.

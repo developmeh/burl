@@ -748,52 +748,104 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         screens.text(words, 15f, Palette.MUTED, gravity = Gravity.CENTER).apply { setPadding(0, screens.dp(120), 0, 0) },
         null), null)
 
-    private fun offer(addr: String, code: String) {
+    // `bar` is the connect screen's title, which the add's check keeps.
+    private fun offer(addr: String, code: String, bar: String = "Connect to home") {
         busy("Asking home what it holds…")
         keptAdd = null // a code add pulls with the code (o4's is offerKept)
         engine.execute {
             addHomeWords = null
-            if (adding) connectForAdd(addr, code)
+            val gate = if (adding) connectForAdd(addr, code) else AddGate.Pull
+            if (gate is AddGate.Stop) { runOnUiThread { connect(Purpose.Offer, gate.said) }; return@execute }
+            // Read now, while the code is still good; shown only after the
+            // check, if there is one.
             val answer = Engine.offer(baseUrl(addr), code, applicationInfo.dataDir)
             Log.i(TAG, "offer $addr: ${answer.take(80)}")
             runOnUiThread {
                 if (!answer.startsWith("ok:")) { connect(Purpose.Offer, answer.removePrefix("error:")); return@runOnUiThread }
                 val offered = Offer.parse(answer.removePrefix("ok:")).withHomeWords(addHomeWords)
-                // What the chip calls home (Paul, 2026-11-19: "Home sends its name").
-                prefs.edit().putString("home", offered.name).apply()
-                pick(addr, code, offered)
+                if (gate is AddGate.Check) addCheck(addr, code, bar, offered, gate)
+                else offerPick(addr, code, offered)
             }
         }
     }
 
+    private fun offerPick(addr: String, code: String, offered: Offer) {
+        // What the chip calls home (Paul, 2026-11-19: "Home sends its name").
+        prefs.edit().putString("home", offered.name).apply()
+        pick(addr, code, offered)
+    }
+
+    // What an add does after Connect (PF11): pull, check a word of home's
+    // first, or stop with nothing pulled and `said` above the code.
+    private sealed class AddGate {
+        object Pull : AddGate()
+        class Stop(val said: String) : AddGate()
+        class Check(val home: String, val homeWords: String, val position: Int, val key: PhoneKey, val name: String,
+                    val dir: String) : AddGate()
+    }
+
     // On the engine thread: an add's Connect (ONECODE, o1 on REVIEW 1672).
-    // Home is asked to pair now, with the code just typed and still good,
-    // or the pairing this phone keeps for that notebook is bound to the new
-    // one (F2 = A), with nothing to Accept. A phone with no key (k9) asks
-    // nothing. Nothing here stops the add: whatever fails, the notebook is
-    // still pulled, unpaired, as before.
-    private fun connectForAdd(addr: String, code: String) {
+    // The pairing this phone keeps for that notebook is bound to the new one
+    // (F2 = A), with nothing to Accept; a phone with no key (k9) asks
+    // nothing; a home that cannot pair at all is pulled from unpaired, as
+    // before. Otherwise one of home's words is checked before the pick
+    // (PF11, REVIEW 2558 item 9), and a home that shows none to check, or a
+    // Connect that fails, stops the add with nothing pulled.
+    private fun connectForAdd(addr: String, code: String): AddGate {
         addPair = null
         addPairProblem = null
         val key = if (appPrefs.getString("nokey", null) != null) null else (loadKey() as? PhoneKey.Loaded.Ok)?.key
         val name = deviceName()
         val answer = Engine.connect(baseUrl(addr), code, applicationInfo.dataDir, store, pairDir(), key, key?.publicKey, key?.let { name })
         Log.i(TAG, "connect $addr: ${answer.take(200)}")
-        if (!answer.startsWith("ok:")) return
+        if (!answer.startsWith("ok:")) return if (key != null) AddGate.Stop(answer.removePrefix("error:")) else AddGate.Pull
         val o = org.json.JSONObject(answer.removePrefix("ok:"))
         if (!o.isNull("home")) addHomeWords = o.getString("words")
-        // A notebook the router serves cannot pair yet (ROUTER-3): home's
-        // sentence is said once the add is pulled.
-        if (!o.isNull("problem")) { addPairProblem = o.getString("problem"); return }
-        val dir = pairDir()
-        if (o.getBoolean("kept")) {
-            Log.i(TAG, "connect: this phone keeps a pairing for that notebook: ${Engine.bindKept(dir)}")
-            return
+        fun text(field: String) = if (o.isNull(field)) null else o.getString(field)
+        val kept = o.getBoolean("kept")
+        val problem = text("problem")
+        val stop = text("stop")
+        val check = if (o.isNull("check")) null else o.getInt("check")
+        return when (KeyWords.addNext(kept, key != null, check, problem, stop)) {
+            KeyWords.AddNext.PULL -> {
+                // A home that cannot pair says why, once the add is pulled.
+                if (problem != null) addPairProblem = problem
+                else if (kept) Log.i(TAG, "connect: this phone keeps a pairing for that notebook: ${Engine.bindKept(pairDir())}")
+                AddGate.Pull
+            }
+            KeyWords.AddNext.STOP -> AddGate.Stop(stop ?: KeyWords.checkStopped(text("home") ?: "home", add = true))
+            KeyWords.AddNext.CHECK -> AddGate.Check(o.getString("home"), o.getString("words"), check!!, key!!, name, pairDir())
         }
-        if (key == null || !o.getBoolean("asking")) return
-        val p = AddPair(o.getString("home"), o.getString("words"), me(key).second, dir, key, name, System.currentTimeMillis())
-        addPair = p
-        runOnUiThread { pollAddPair(p) }
+    }
+
+    // f2r's check, straight after Connect. The pick and the request wait
+    // for the word; a wrong word stops the add with nothing pulled.
+    private fun addCheck(addr: String, code: String, bar: String, offered: Offer, gate: AddGate.Check) {
+        showScreen(keyScreens.check(bar, gate.home, KeyWords.checkLead(gate.home, baseUrl(addr)), gate.position,
+            KeyWords.ADD_CHECK_NOTE, back = { connect(Purpose.Offer, null) },
+            onContinue = { word ->
+                busy("Asking home what it holds…")
+                engine.execute {
+                    val answer = Engine.pairSend(word, gate.key, gate.key.publicKey, gate.name)
+                    Log.i(TAG, "add pair send $addr: ${answer.take(120)}")
+                    when {
+                        answer == "ok:sent" -> {
+                            val p = AddPair(gate.home, gate.homeWords, me(gate.key).second, gate.dir, gate.key, gate.name,
+                                System.currentTimeMillis())
+                            addPair = p
+                            runOnUiThread { pollAddPair(p); offerPick(addr, code, offered) }
+                        }
+                        answer.startsWith("ok:") ->
+                            runOnUiThread { connect(Purpose.Offer, KeyWords.checkStopped(gate.home, add = true)) }
+                        else -> {
+                            // The word matched and the request did not go:
+                            // the add goes on unpaired and says why.
+                            addPairProblem = answer.removePrefix("error:")
+                            runOnUiThread { offerPick(addr, code, offered) }
+                        }
+                    }
+                }
+            })) { connect(Purpose.Offer, null) }
     }
 
     // The add's request, polled every 2 s on the engine thread until home
@@ -1653,7 +1705,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         stopBrowse()
         prefs.edit().putString("address", row.baseUrl).apply()
         showScreen(screens.connect(row.baseUrl, Purpose.Offer, null, back = { showFound() },
-            onConnect = { addr, code -> localNetwork.beforeConnect { offer(addr, code) } }, from = row)) { showFound() }
+            onConnect = { addr, code -> localNetwork.beforeConnect { offer(addr, code, "Add ${row.title}") } }, from = row)) { showFound() }
     }
 
     // On the engine thread, after an added notebook's pull worked: it joins

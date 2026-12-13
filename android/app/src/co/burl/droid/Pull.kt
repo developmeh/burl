@@ -310,8 +310,7 @@ class Screens(private val a: Activity) {
                 setPadding(dp(14), dp(12), dp(14), dp(12))
             }
             then.addView(text("Then, with this one code", 14f, bold = true))
-            for ((i, step) in listOf("Pick the note to carry.", "The phone pulls it as a new notebook.",
-                    "It asks ${from.title} to pair.").withIndex()) {
+            for ((i, step) in KeyWords.addSteps(from.machine, from.title).withIndex()) {
                 then.addView(text("${i + 1}  $step", 13f), lp(top = 8, side = 0))
             }
             body.addView(then, lp(top = 20))

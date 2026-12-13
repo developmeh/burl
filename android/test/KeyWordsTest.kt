@@ -144,6 +144,37 @@ fun main() {
         KeyWords.Asked("media-nuc", "expose . machine . warrior . list . water", 3, homeFp))
     check("pairAsk's answer, a position out of range asks for nothing",
         KeyWords.asked("media-nuc\tw\t9\t$homeFp").check, null)
+    // PF11 (REVIEW 2558 item 9): the add's Connect, then the check. Each
+    // way through is pinned apart: kept, no key and a home that cannot pair
+    // pull as before; a word to check is asked for; a home that pairs but
+    // sends no check stops with nothing pulled.
+    val headless = "this serve has no window to accept a pair on: pair with burl open on that machine"
+    check("add, a kept pairing pulls with no check",
+        KeyWords.addNext(kept = true, hasKey = true, check = null, problem = null, stop = null), KeyWords.AddNext.PULL)
+    check("add, no key pulls with no check",
+        KeyWords.addNext(kept = false, hasKey = false, check = null, problem = null, stop = null), KeyWords.AddNext.PULL)
+    check("add, a home that cannot pair (409) pulls unpaired",
+        KeyWords.addNext(kept = false, hasKey = true, check = null, problem = "pairing is off on that home", stop = null),
+        KeyWords.AddNext.PULL)
+    check("add, a word to check is asked for",
+        KeyWords.addNext(kept = false, hasKey = true, check = 3, problem = null, stop = null), KeyWords.AddNext.CHECK)
+    check("add, a home with no check stops",
+        KeyWords.addNext(kept = false, hasKey = true, check = null, problem = null, stop = headless), KeyWords.AddNext.STOP)
+    check("add, no check and no stop from the engine stops too",
+        KeyWords.addNext(kept = false, hasKey = true, check = null, problem = null, stop = null), KeyWords.AddNext.STOP)
+    check("add, a position out of range stops",
+        KeyWords.addNext(kept = false, hasKey = true, check = 0, problem = null, stop = null), KeyWords.AddNext.STOP)
+    check("add, the check's note", KeyWords.ADD_CHECK_NOTE,
+        "Nothing is pulled and no pairing is asked for until the word matches.")
+    check("add, a wrong word stops the add",
+        KeyWords.checkStopped("media-nuc", add = true),
+        "Add stopped. Nothing was pulled. The words at this address are not media-nuc’s. " +
+            "Check the address on media-nuc’s screen, then type its code again.")
+    check("add, the steps under a found notebook's code", KeyWords.addSteps("media-nuc", "Recipes"),
+        listOf("Check media-nuc’s words.", "Pick the note to carry.", "The phone pulls it as a new notebook.",
+            "It asks Recipes to pair."))
+    check("add, the steps for an advert with no machine name", KeyWords.addSteps("", "Recipes").first(),
+        "Check home’s words.")
     check("pairAsk's answer from an engine with no position",
         KeyWords.asked("media-nuc\tw"), KeyWords.Asked("media-nuc", "w", null, null))
 
