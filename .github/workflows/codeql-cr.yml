@@ -1,0 +1,123 @@
+# codeql-cr: run burl's own CodeQL-for-Crystal security queries over the
+# source and send the results to GitHub code scanning (plan 2459 slice 8).
+#
+# This is burl's first GitHub Actions workflow. The canonical CI is on
+# builds.sr.ht (.builds/release.yml) and stays there. The queries need the
+# CodeQL CLI, which no nix check may use, so they run here.
+#
+# GitHub's CodeQL CLI terms allow generating databases in CI only for an
+# open-source codebase "hosted and maintained on GitHub.com". burl is MIT
+# and mirrored at github.com/developmeh/burl. Asked whether to run CodeQL
+# there under those terms, Paul answered "Yes, run it on GitHub"
+# (2026-12-13).
+#
+# Per source tree (backend, ui):
+#   1. fetch the CodeQL CLI release zip and check its sha256
+#   2. build the extractor pack with nix (.#codeql-cr-pack)
+#   3. codeql-cr/dist/analyze.sh: a database of <tree>/src, with the
+#      repository as its source root, and the code-scanning.qls suite
+#      into <tree>.sarif under category codeql-cr/<tree>
+#   4. upload that SARIF to code scanning, except on a pull request
+# `just codeql-sarif` runs step 3 by hand with the dev shell's CLI.
+# checks.codeql-cr-sarif refuses this file when it drifts from the
+# queries, the suite or analyze.sh.
+
+name: codeql-cr
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'codeql-cr/**'
+      - 'backend/src/**'
+      - 'ui/src/**'
+      - '.github/workflows/codeql-cr.yml'
+  pull_request:
+    paths:
+      - 'codeql-cr/**'
+      - 'backend/src/**'
+      - 'ui/src/**'
+      - '.github/workflows/codeql-cr.yml'
+  schedule:
+    - cron: '27 5 * * 1'   # Mondays, 05:27 UTC
+  workflow_dispatch:
+
+# Nothing by default; the job below asks for what it uses.
+permissions: {}
+
+concurrency:
+  group: codeql-cr-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: analyze ${{ matrix.tree }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write   # upload-sarif writes to the Security tab
+    strategy:
+      fail-fast: false      # one tree's failure must not drop the other's upload
+      matrix:
+        tree: [backend, ui]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            extra-substituters = https://ninjapanzer-builds.cachix.org
+            extra-trusted-public-keys = ninjapanzer-builds.cachix.org-1:fx3Rv4nQ1R39em5QiNk/FFV1aQ3B+CSJhwNM/m4nv9g=
+
+      # burl builds crystal 1.21.0 from an overlay, and a from-source build
+      # of it can be killed for memory on a hosted runner
+      # (.builds/release.yml). ninjapanzer-builds is public to read. It is
+      # written only by a push to master, the schedule or a manual run,
+      # never by a pull request. The nixpkgs CodeQL CLI is unfree and may
+      # not be redistributed, so pushFilter keeps it out even if a later
+      # change builds it here.
+      - name: Cachix
+        uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
+        with:
+          name: ninjapanzer-builds
+          authToken: ${{ github.event_name != 'pull_request' && secrets.CACHIX_AUTH_TOKEN || '' }}
+          skipPush: ${{ github.event_name == 'pull_request' }}
+          pushFilter: '-codeql-[0-9]'
+
+      # The same CLI version as nixpkgs' codeql at burl's pin, which the
+      # dev shell runs; checks.codeql-cr-sarif refuses the two drifting
+      # apart. The sha256 is the one GitHub publishes for this asset.
+      - name: Fetch the CodeQL CLI
+        env:
+          CODEQL_VERSION: 2.25.6
+          CODEQL_SHA256: d7108fe3ab439267f2dbadd5462096aa190c6258e06d90004faef04d65bf4281
+        run: |
+          zip="$RUNNER_TEMP/codeql-linux64.zip"
+          curl -fsSL -o "$zip" \
+            "https://github.com/github/codeql-cli-binaries/releases/download/v$CODEQL_VERSION/codeql-linux64.zip"
+          echo "$CODEQL_SHA256  $zip" | sha256sum -c -
+          unzip -q "$zip" -d "$RUNNER_TEMP"
+          rm "$zip"
+          echo "$RUNNER_TEMP/codeql" >> "$GITHUB_PATH"
+
+      - name: Build the extractor pack
+        run: nix build --print-build-logs '.#codeql-cr-pack' --out-link "$RUNNER_TEMP/pack"
+
+      - name: Run the security queries and write SARIF
+        env:
+          SARIF_PACK: ${{ runner.temp }}/pack
+          SARIF_DIR: ${{ runner.temp }}/sarif
+          TREE: ${{ matrix.tree }}
+        run: |
+          codeql version
+          bash codeql-cr/dist/analyze.sh "$TREE" "$SARIF_DIR"
+
+      # analyze.sh sets the category inside the SARIF; upload-sarif reads
+      # it from there, so it is named once.
+      - name: Upload SARIF to code scanning
+        if: github.event_name != 'pull_request'
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: ${{ runner.temp }}/sarif/${{ matrix.tree }}.sarif

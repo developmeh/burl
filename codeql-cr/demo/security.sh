@@ -68,15 +68,19 @@ chmod -R u+w "$work/ql"
 rc=0
 codeql test run --search-path="$pack" --additional-packs="$work/ql" "$work/ql/test" >"$work/test.out" 2>&1 || rc=$?
 cat "$work/test.out" >>"$log"
-for q in "${queries[@]}"; do
-  dir=$work/ql/test/security/$q
-  want=$(grep -c '^|' "$dir/$q.expected" || true)
-  if [ -e "$dir/$q.actual" ]; then
-    echo "$q: THE ROWS DIFFER FROM $q.expected"
-    diff "$dir/$q.expected" "$dir/$q.actual" | sed -n 1,10p || true
-  else
-    echo "$q: $want rows on test.cr, as $q.expected has them"
-  fi
+# Each fixture is read by its table query and by the same query as a
+# code-scanning alert (*Alert.qlref, ql/src/security/code-scanning/).
+for t in "${queries[@]}"; do
+  for q in "$t" "${t}Alert"; do
+    dir=$work/ql/test/security/$t
+    want=$(grep -c '^|' "$dir/$q.expected" || true)
+    if [ -e "$dir/$q.actual" ]; then
+      echo "$q: THE ROWS DIFFER FROM $q.expected"
+      diff "$dir/$q.expected" "$dir/$q.actual" | sed -n 1,10p || true
+    else
+      echo "$q: $want rows on test.cr, as $q.expected has them"
+    fi
+  done
 done
 grep -E '^(All [0-9]+ tests passed|[0-9]+ tests passed; [0-9]+ tests failed)' "$work/test.out" || true
 echo "codeql test run: exit $rc"

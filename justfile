@@ -1483,6 +1483,20 @@ codeql-security:
 codeql-dist-try:
     @bash "{{ justfile_directory() }}/codeql-cr/dist/try.sh"
 
+# Needs the CLI, so a recipe and never a check; checks.codeql-cr-sarif
+# keeps the queries, the suite and the workflow in step without it. The
+# GitHub Actions workflow (.github/workflows/codeql-cr.yml) runs this same
+# analyze.sh per tree and uploads each SARIF to code scanning.
+[doc("codeql-cr's security queries as @kind problem over backend/src and ui/src with the CodeQL CLI, writing a SARIF per tree into ./codeql-cr-sarif/ (as the GitHub workflow does); SARIF_OUT=<dir> changes where")]
+codeql-sarif:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out="${SARIF_OUT:-{{ justfile_directory() }}/codeql-cr-sarif}"
+    for tree in backend ui; do
+      bash "{{ justfile_directory() }}/codeql-cr/dist/analyze.sh" "$tree" "$out"
+    done
+    echo "SARIF in $out"
+
 # A measurement and not a gate: codeql-cr/resolved/README.md says what it
 # found. The tool links LLVM through the compiler's own sources, so it is a
 # recipe and never a check, and LLVM_CONFIG has to say where llvm-config is.

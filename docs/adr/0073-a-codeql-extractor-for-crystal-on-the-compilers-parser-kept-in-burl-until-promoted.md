@@ -50,6 +50,7 @@ Proposed:
 - Bad: syntax-only queries match calls by name. The demo shows a false positive (an `Int32` pasted into SQL) and two false negatives (a command built in a variable first, and a path check made on the wrong value).
 - Bad: `compiler/crystal/syntax` is not a stable API, so a Crystal upgrade can break the extractor's build.
 - Open: whether the CLI may run in CI. Its terms allow generating databases for automated analysis, CI or CD only for an OSI-licensed codebase "hosted and maintained on GitHub.com". burl is MIT-licensed and kept on sr.ht with a GitHub mirror. Paul has not ruled whether the mirror counts, so the queries run by hand.
+- Ruled 2026-12-13: asked whether to run CodeQL on github.com/developmeh/burl under the CLI's terms, Paul answered "Yes, run it on GitHub". `.github/workflows/codeql-cr.yml` runs the code-scanning suite there, with the CLI release zip checked by sha256, and the CLI stays out of every check and cache.
 - Neutral: the closure guard is a recipe rather than a check, because no check can read the closures on this setup: pure evaluation refuses to read a `.drv` file, and a build given the `.drv` files cannot be copied to the desktop's store.
 
 ## References

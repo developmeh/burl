@@ -229,7 +229,8 @@ It ends with `All 4 tests passed.`
   than that parser does not parse.
 - **The queries give tables.** They are `@kind table`, so they run with
   `codeql query run`. `codeql database analyze` and SARIF output want
-  `@kind problem` queries, which these are not yet.
+  `@kind problem` queries. The burl checkout carries those as well, as
+  alerts for GitHub code scanning, but this pack ships the table queries.
 - **`LocalTaint` stays inside one class or module of one file.** It also
   takes any call to give back what it was given, and does not know which
   branch runs. Its `test.cr` has the cases it gets wrong.

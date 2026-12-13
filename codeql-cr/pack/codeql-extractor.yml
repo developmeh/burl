@@ -11,3 +11,15 @@ file_types:
     display_name: Crystal files
     extensions:
       - .cr
+# `--extractor-option crystal.paths=backend/src` extracts only the files
+# under that directory, relative to --source-root. analyze.sh uses it to
+# keep the source root at the top of the repository, so the paths in the
+# SARIF read backend/src/... as they do on GitHub, while one tree is read.
+options:
+  paths:
+    title: Directories to extract
+    description: >
+      Comma-separated directories, relative to the source root. Only .cr
+      files under them are extracted. Unset, every .cr file is.
+    type: string
+    pattern: "^[A-Za-z0-9._/,-]+$"

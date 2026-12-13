@@ -1,0 +1,6 @@
+| test.cr:7:3:7:23 | Call | Path joined from an unchecked value (File.join): name. |
+| test.cr:8:3:8:22 | Call | Path joined from an unchecked value (Path.new): name. |
+| test.cr:9:3:9:18 | Call | Path joined from an unchecked value (Path[]): name. |
+| test.cr:11:3:11:39 | Call | Path joined from an unchecked value (File.join): user.handle. |
+| test.cr:13:3:13:32 | Call | Path joined from an unchecked value (File.join): name. |
+| test.cr:15:3:15:30 | Call | Path joined from an unchecked value (File.read with a pasted path): name. |

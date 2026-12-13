@@ -152,6 +152,7 @@ codeql-cr-dbscheme	shards
 codeql-cr-ast-control	shards
 codeql-cr-demo-app	shards
 codeql-cr-no-burl	shards
+codeql-cr-sarif	shards
 codeql-cr-dist	shards
 plantuml-cli	plantuml
 plantuml-conformance	plantuml

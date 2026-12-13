@@ -2,6 +2,7 @@ build/
 *.log
 /result
 /result-*
+/codeql-cr-sarif/
 /.direnv/
 
 # Agent worktrees (Claude Code `isolation: worktree`) -- transient, per-session

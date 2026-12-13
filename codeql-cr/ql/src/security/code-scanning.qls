@@ -1,0 +1,13 @@
+# The security queries as @kind problem, for `codeql database analyze` and
+# a SARIF upload to GitHub code scanning (plan 2459 slice 8). The table
+# queries under ../ stay as they are; these are the same findings in the
+# shape code scanning reads. See codeql-cr/dist/analyze.sh.
+- queries: .
+  from: burl/crystal-queries
+- include:
+    kind: problem
+    id:
+      - crystal/security/sql-interpolation-alert
+      - crystal/security/unchecked-path-join-alert
+      - crystal/security/shell-interpolation-alert
+      - crystal/security/local-taint-alert

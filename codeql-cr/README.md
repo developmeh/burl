@@ -145,6 +145,40 @@ commands wrote. It exits 1 if a command fails or a file differs. With
 query whose rows the README shows, run it and copy the rows it wrote
 into the README's block when they are the rows the change meant.
 
+## For GitHub code scanning
+
+    just codeql-sarif
+
+builds the pack, then runs `dist/analyze.sh` on `backend` and `ui`. For
+each tree it builds a database whose source root is the top of the
+repository and which holds only that tree's `src/`, runs the
+`code-scanning.qls` suite, and writes `<tree>.sarif`. So every location
+in the SARIF reads `backend/src/...` or `ui/src/...`, the path GitHub
+shows the file at. The extractor option `crystal.paths` does the
+narrowing; `pack/codeql-extractor.yml` declares it. Each SARIF names its
+category, `codeql-cr/<tree>`, so one tree's upload does not close the
+other's alerts. The suite is the four security queries as `@kind problem`
+alerts, each with a CWE tag and a security severity, which is what SARIF
+and GitHub's code scanning need; the `ql/src/security/` queries
+themselves stay `@kind table`, for reading rows. Each alert query has its
+own expected rows beside its table query's, on the same fixture
+(`ql/test/security/<query>/<query>Alert.expected`). `SARIF_OUT=<dir>`
+chooses where the files land.
+
+[`.github/workflows/codeql-cr.yml`](../.github/workflows/codeql-cr.yml)
+does the same in CI. It fetches the CodeQL CLI release zip of the version
+the dev shell has and checks its sha256, builds `.#codeql-cr-pack` with
+Nix, runs `analyze.sh` with that pack, and hands each SARIF to GitHub's
+code scanning with `upload-sarif`. The CLI comes from GitHub's release
+rather than from the dev shell because nixpkgs' `codeql` is unfree: no
+public cache holds it, so the dev shell would build it from GitHub's zip
+on every run anyway. Nix reads from the Cachix cache
+`ninjapanzer-builds`, and a push to `master`, the schedule or a manual
+run writes to it; a pull request never does. The workflow runs on a push
+to `master`, on a pull request that touches the queries or either tree,
+on a weekly schedule, and by hand. A pull request runs the analysis and
+uploads nothing. The findings show on the repository's Security tab.
+
 ## What is here
 
 | Path | What it is |
@@ -158,7 +192,7 @@ into the README's block when they are the rows the change meant.
 | `pack/` | `codeql-extractor.yml` and the `tools/` scripts the CLI runs. `tools/qltest.sh` is the one `codeql test run` calls to extract a fixture. |
 | `ql/lib/` | `crystal.dbscheme`, the database's tables. `Crystal.qll`, the classes for calls by name. `Ast.qll`, a class for each node class of the syntax tree. `SecuritySyntax.qll`, what the security queries share. `SecuritySinks.qll`, the calls that run a command, run SQL or name a path. `LocalFlow.qll`, where a value goes inside a method and between the methods of a class. |
 | `ql/src/` | The demo's queries, which read the calls by name: `TopLevelDefs`, `ParseErrors`, `ShellOutInterpolation`, `SqlInterpolation`, `UncheckedPath`. Over the AST: `DefNodes` and `AstNodeCounts`. |
-| `ql/src/security/` | The security queries, over the AST: `ShellInterpolation`, `SqlInterpolation`, `UncheckedPathJoin`, `LocalTaint`. |
+| `ql/src/security/` | The security queries, over the AST: `ShellInterpolation`, `SqlInterpolation`, `UncheckedPathJoin`, `LocalTaint`. `code-scanning/` holds the same four as `@kind problem` alerts, and `code-scanning.qls` is the suite that runs them for SARIF. |
 | `ql/test/` | A fixture and its expected rows for each security query. |
 | `spec/` | The specs, and `spec/golden/`, the TRAP for every fixture and demo file. |
 | `tools/dbscheme_check.cr` | Compares the tables the extractor writes with the dbscheme. |
@@ -167,7 +201,7 @@ into the README's block when they are the rows the change meant.
 | `fixtures/` | Small inputs. `fixtures/ast/every_node.cr` has a node of every class and fills every table; `fixtures/broken/` does not parse, on purpose. |
 | `demo/` | The demo; `ast-query.sh`, which reads the AST tables back with the CLI; and `security.sh`, which runs the security queries. |
 | `resolved/` | A measurement: the security queries' rows on the backend beside what the compiler resolved for the same calls. Its `README.md` has the numbers. Nothing else here uses it. |
-| `dist/` | `README.md`, for someone with no checkout. `try.sh`, which follows it with the CLI. `readme-check.sh`, which the check `codeql-cr-dist` runs. |
+| `dist/` | `README.md`, for someone with no checkout. `try.sh`, which follows it with the CLI. `readme-check.sh`, which the check `codeql-cr-dist` runs. `analyze.sh`, which builds a tree's database and writes its SARIF for code scanning. `sarif-check.sh` and its planted faults, `sarif-plants.sh`, which the check `codeql-cr-sarif` runs with no CLI. |
 | `flake-module.nix` | The package, the pack, the pack for others, the dev shell and the checks. |
 
 ## What the database holds
@@ -226,7 +260,7 @@ the location row; a block's pointer back to its call; and a cached length.
 
 ## Checks
 
-Six flake checks, in the `shards` component, none of which needs the CLI:
+Seven flake checks, in the `shards` component, none of which needs the CLI:
 
 - `codeql-cr-spec`: the specs, including the TRAP goldens. After a change
   meant to alter the TRAP, rerun the specs with `CODEQL_CR_RECORD=1` and
@@ -246,6 +280,16 @@ Six flake checks, in the `shards` component, none of which needs the CLI:
 - `codeql-cr-demo-app`: the demo app builds, and its planted bugs and safe
   variants behave as the demo says.
 - `codeql-cr-no-burl`: `src/` names nothing of burl.
+- `codeql-cr-sarif`: the `code-scanning/` queries are each `@kind problem`
+  with an id, a severity, a numeric security severity and the tag
+  `security`; their ids are unique and are exactly the ids
+  `code-scanning.qls` lists; `analyze.sh` names the category; and the
+  GitHub workflow uploads the very file `analyze.sh` writes, sets no
+  category of its own, uploads nothing on a pull request, pins every
+  action by commit sha, holds `security-events: write` on the job alone,
+  checks the CLI zip's sha256 at nixpkgs' version, and never lets a pull
+  request write to Cachix. Sixteen planted faults must each be refused by
+  name (`dist/sarif-plants.sh`). It reads the files; it runs no CLI.
 - `codeql-cr-dist`: `dist/README.md` has a row for every query in the
   pack for others and for no other, and every path it names is in that
   pack. It runs none of the README's commands, which need the CLI;
@@ -339,11 +383,15 @@ Terms and Conditions) allows analysis of a codebase released under an
 OSI-approved license, and allows generating databases for automated
 analysis, CI or CD only for such a codebase "hosted and maintained on
 GitHub.com". It may not be redistributed. So the CLI stays out of every
-check and every cache, and comes only from `devShells.codeql-cr`. Whether
-the extractor may run in CI depends on that GitHub clause, which is not
-decided. Until it is, the queries' fixtures run with
-`just codeql-security` and `just codeql-dist-try`, and CI runs the six
-checks.
+check and every cache. By hand it comes from `devShells.codeql-cr`; in
+GitHub's CI the workflow fetches GitHub's own release zip of the same
+version. burl is released under the MIT license and mirrored at
+`github.com/developmeh/burl`. Asked whether to run CodeQL there under
+these terms, Paul answered "Yes, run it on GitHub" (2026-12-13), so
+`.github/workflows/codeql-cr.yml` builds the databases on the mirror and
+runs the code-scanning suite. The queries' fixtures still run with
+`just codeql-security` and `just codeql-dist-try`, and the CLI-free flake
+checks run wherever the shards component does.
 
 ## References
 

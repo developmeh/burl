@@ -763,11 +763,15 @@ citing where the decision is recorded. The decisions recorded here:
   `checks.codeql-cr-spec`; `just spec codeql-cr` builds that check. Its
   fixtures and `demo/broken` are kept out of the formatter, because the
   extractor is tested on code that does not parse. Its demo, its
-  read-back of the AST tables, its security queries and the commands of
-  its README for others need the CodeQL CLI, which is unfree, so they are
-  `just codeql-demo`, `just codeql-ast-query`, `just codeql-security`
-  and `just codeql-dist-try` and no check;
-  `just codeql-cr-no-codeql` fails if a check or package ever needs it.
+  read-back of the AST tables, its security queries, the commands of
+  its README for others and its SARIF run for code scanning need the
+  CodeQL CLI, which is unfree, so they are `just codeql-demo`,
+  `just codeql-ast-query`, `just codeql-security`, `just codeql-dist-try`
+  and `just codeql-sarif` and no check. The one GitHub Actions workflow,
+  `.github/workflows/codeql-cr.yml`, runs what `codeql-sarif` runs, with
+  the CLI release zip checked by sha256, and uploads the SARIF to code
+  scanning, except from a pull request. `just codeql-cr-no-codeql` fails
+  if a check or package ever needs the CLI.
   `just codeql-resolved` builds the measuring tool of `codeql-cr/resolved`
   and runs its control; it links LLVM, so it is no check either.
 

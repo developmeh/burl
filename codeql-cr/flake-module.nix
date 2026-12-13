@@ -27,6 +27,10 @@
 #   checks.codeql-cr-demo-app      the demo app builds and behaves as the
 #                                  demo says it does
 #   checks.codeql-cr-no-burl       codeql-cr/src names nothing of burl
+#   checks.codeql-cr-sarif         the @kind problem queries, the query
+#                                  suite and the GitHub Actions workflow
+#                                  that sends their SARIF to code scanning
+#                                  stay in step (no CLI)
 #   checks.codeql-cr-dist          dist/README.md names the queries and
 #                                  paths codeql-cr-dist holds, and no
 #                                  others (Linux only)
@@ -127,7 +131,15 @@
         cp -r ${./ql/lib} $out/ql/lib
         cp -r ${./ql/test} $out/ql/test
         cp ${./ql/src/qlpack.yml} $out/ql/src/qlpack.yml
+        # The security queries, as tables. code-scanning/ (the @kind
+        # problem alerts and their suite) stays out: it is driven by
+        # dist/analyze.sh and CI, not by this pack's README, and its
+        # queries share basenames with the table queries. Their tests,
+        # the *Alert.qlref files beside each fixture, stay out with them.
         cp -r ${./ql/src/security} $out/ql/src/security
+        chmod -R u+w $out/ql/src/security $out/ql/test
+        rm -rf $out/ql/src/security/code-scanning $out/ql/src/security/code-scanning.qls
+        rm -f $out/ql/test/security/*/*Alert.qlref $out/ql/test/security/*/*Alert.expected
         for q in ${lib.concatStringsSep " " distQueries}; do
           cp ${./ql/src}/$q.ql $out/ql/src/$q.ql
         done
@@ -169,6 +181,27 @@
         refused "sample taken out of the pack" 'names $pack/sample, which the pack does not hold'
         plant && rm planted/LICENSE
         refused "license taken out of the pack" 'lists LICENSE, which the pack does not hold'
+        touch $out
+      '';
+
+      # The SARIF path (plan 2459 slice 8) is spread over the @kind problem
+      # queries, their suite, analyze.sh and the GitHub Actions workflow,
+      # and sarif-check.sh refuses them when they drift apart. It reads
+      # files only, no CodeQL CLI and no build, so it is not Linux-gated;
+      # whether the SARIF is actually produced is `just codeql-sarif` and
+      # the workflow, which need the CLI. It is given nixpkgs' codeql
+      # version as a string, which puts nothing of the CLI in its closure,
+      # so the workflow's release zip stays the CLI the dev shell runs.
+      # sarif-plants.sh then plants each fault it must refuse by name.
+      sarifCheck = pkgs.runCommand "codeql-cr-sarif-check" { } ''
+        root=$(mktemp -d)
+        mkdir -p $root/codeql-cr/ql/src $root/codeql-cr/dist $root/.github/workflows
+        cp -r ${./ql/src}/. $root/codeql-cr/ql/src/
+        cp ${./dist/analyze.sh} $root/codeql-cr/dist/analyze.sh
+        cp ${../.github/workflows/codeql-cr.yml} $root/.github/workflows/codeql-cr.yml
+        chmod -R u+w $root
+        bash ${./dist/sarif-check.sh} $root ${codeqlPkgs.codeql.version}
+        bash ${./dist/sarif-plants.sh} ${./dist/sarif-check.sh} $root ${codeqlPkgs.codeql.version}
         touch $out
       '';
 
@@ -429,6 +462,7 @@
         codeql-cr-ast-control = astControl;
         codeql-cr-demo-app = demoApp;
         codeql-cr-no-burl = noBurl;
+        codeql-cr-sarif = sarifCheck;
       } // lib.optionalAttrs isLinux {
         codeql-cr-dist = distCheck;
       };

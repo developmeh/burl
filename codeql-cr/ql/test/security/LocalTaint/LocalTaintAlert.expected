@@ -1,0 +1,19 @@
+| test.cr:14:3:14:17 | Call | A value from ARGV reaches shell (system command, shell). |
+| test.cr:31:3:31:64 | Call | A value from HTTP request reaches sql (query_all). |
+| test.cr:34:3:34:20 | Call | A value from ENV reaches sql (exec). |
+| test.cr:54:5:54:25 | Call | A value from database row reaches path (File.join). |
+| test.cr:60:3:60:42 | Call | A value from STDIN reaches path (File.read with a pasted path). |
+| test.cr:76:3:76:17 | Call | A value from ARGV reaches shell (system command, shell). |
+| test.cr:83:13:83:24 | Call | A value from ARGV reaches shell (backticks command, shell). |
+| test.cr:105:3:105:17 | Call | A value from ARGV reaches shell (system command, shell). |
+| test.cr:108:3:108:17 | Call | A value from ENV reaches shell (system command, shell). |
+| test.cr:111:3:111:21 | Call | A value from ENV reaches shell (system command, shell). |
+| test.cr:119:15:119:36 | Call | A value from ARGV reaches shell (system command, shell). |
+| test.cr:135:3:135:36 | Call | A value from ARGV reaches shell (system command, shell). |
+| test.cr:135:3:135:36 | Call | A value from ENV reaches shell (system command, shell). |
+| test.cr:145:3:145:26 | Call | A value from ARGV reaches shell (system command, shell). |
+| test.cr:146:3:146:52 | Call | A value from STDIN reaches shell (system command, shell). |
+| test.cr:191:3:191:17 | Call | A value from ARGV reaches shell (system command, shell). |
+| test.cr:193:3:193:40 | Call | A value from ARGV reaches shell (system command, shell). |
+| test.cr:198:5:198:19 | Call | A value from ENV reaches shell (system command, shell). |
+| test.cr:218:1:218:32 | Call | A value from ENV reaches shell (system command, shell). |

@@ -1,0 +1,10 @@
+| test.cr:7:3:7:21 | Call | Shell-out built by interpolation (backticks): host is pasted in. |
+| test.cr:9:3:9:21 | Call | Shell-out built by interpolation (system): dir is pasted in. |
+| test.cr:11:3:11:49 | Call | Shell-out built by interpolation (Process.run): dir is pasted in. |
+| test.cr:12:3:12:42 | Call | Shell-out built by interpolation (Process.exec): host is pasted in. |
+| test.cr:14:3:14:38 | Call | Shell-out built by interpolation (Process.run): host is pasted in. |
+| test.cr:16:3:16:56 | Call | Shell-out built by interpolation (Process.run): host is pasted in. |
+| test.cr:17:3:17:49 | Call | Shell-out built by interpolation (Process.new): host is pasted in. |
+| test.cr:19:3:19:33 | Call | Shell-out built by interpolation (system): dir is pasted in. |
+| test.cr:19:3:19:33 | Call | Shell-out built by interpolation (system): host is pasted in. |
+| test.cr:21:3:21:52 | Call | Shell-out built by interpolation (Process.run): host is pasted in. |
