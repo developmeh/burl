@@ -2,6 +2,7 @@ require "raylib-cr/raygui"
 require "./app"
 require "./footer"
 require "./synced_label"
+require "./app_pair_check"
 
 module Burl
   module UI
@@ -11,9 +12,10 @@ module Burl
     # 1557).
     #
     # On the machine that asks: Pair, beside Start, Pull and Send, reads the
-    # address and today's code as Pull does, sends this machine's root and
-    # half, writes that half here at once (home then reads as pending), and
-    # waits for home's answer on a fiber. On home, while it serves: each
+    # address and today's code as Pull does and meets home. It asks for one
+    # of home's words (`app_pair_check.cr`), and only when that word matches
+    # sends this machine's root and half, writes that half here (home then
+    # reads as pending), and waits for home's answer on a fiber. On home, while it serves: each
     # request in a box with the asker's words and Accept or Refuse, and the
     # machines Serve admits by signature, each with Stop.
     #
@@ -33,8 +35,6 @@ module Burl
       @pair_ticket : Burl::Serve::Client::PairTicket? = nil
       @pair_url : String? = nil
       @pair_me : Burl::Identity::Root? = nil
-      # The home Pair met, until a word of its is typed (`#pair_check!`).
-      getter pair_checking : Burl::Serve::Client::PairHome? = nil
       @pair_message : String? = nil
       @pair_error : String? = nil
       # Bumped by every Pair and Cancel, so a poll fiber from an earlier
@@ -76,7 +76,9 @@ module Burl
 
       # `pair-pin-waiting`, `pair-pin-request`, `pair-pin-paired`,
       # PAIRCHECK's `pair-pin-locked` and `pair-pin-unlock` (c5), and plan
-      # 411 PAIR's `pair-pin-paired-yesterday` and `pair-pin-paired-older`.
+      # 411 PAIR's `pair-pin-paired-yesterday` and `pair-pin-paired-older`,
+      # and plan 2583 PF9's `pair-pin-check`, `pair-pin-stopped` and
+      # `pair-pin-used`. The check asks for nixos's third word, as the frame does.
       private def run_pair_pin(state : String) : Nil
         nixos = pair_fixture_root("SHA256:ULCz3UE/fEp7TGpz4a12G4d2wAGE67wpbU4B1TYBzZI",
           "aa2576b91bdcae039f8e07765485e43e4e66ff963ada4ec39d497f07c7696492", "nixos")
@@ -89,6 +91,13 @@ module Burl
           @pair_ticket = Burl::Serve::Client::PairTicket.new("fixture", "fixture", nixos, Bytes.new(64))
           @pair_me = mbp
           @pair_stage = "waiting"
+        when "check"
+          pair_begin_check!(Burl::Serve::Client::PairHome.new(nixos, nil, "fixture", 2))
+          @pair_me = mbp
+        when "stopped"
+          pair_stop_words_differ!(nixos.name)
+        when "used"
+          pair_stop_code_used!(nixos.name)
         when "request"
           @pair_pinned_requests = [Burl::Serve::PairRequests::Request.new("fixture", pixel, Bytes.new(64),
             "192.168.1.61:51234", PAIR_FIXTURE_AT)]
@@ -190,6 +199,7 @@ module Burl
         retire_send_check!
         @pair_error = nil
         @pair_message = nil
+        pair_clear_stop!
         me = link_home
         unless me
           @pair_error = PAIR_NEEDS_IDENTITY
@@ -208,11 +218,11 @@ module Burl
           home = Burl::Serve::Client.pair_home(url, code)
           # An older home shows no words to check, so nothing is sent to it.
           raise Burl::Serve::Client::Error.new(Burl::Serve::Host::PAIR_HEADLESS) unless home.checks?
-          @pair_checking = home
+          pair_begin_check!(home)
           @pair_url = url
           @pair_me = me
         rescue ex
-          @pair_checking = nil
+          pair_end_check!
           @pair_error = ex.is_a?(Burl::Serve::Client::Error) ? ex.message : "#{ex.class}: #{ex.message}"
         end
       end
@@ -223,12 +233,12 @@ module Burl
       # signed, sent or written.
       def pair_check!(typed : String) : Nil
         home = @pair_checking || return
-        @pair_checking = nil
+        pair_end_check!
         url = @pair_url || return
         me = @pair_me || return
         checked = home.confirm(typed)
         unless checked
-          @pair_error = "Pairing stopped. Nothing was sent."
+          pair_stop_words_differ!(home.name)
           return
         end
         begin
@@ -238,15 +248,26 @@ module Burl
           @pair_stage = "waiting"
           @pair_generation += 1
           spawn_pair_poll(@pair_generation, url, ticket, me.fingerprint)
+        rescue ex : Burl::Serve::Client::Refused
+          if ex.refusal == Burl::Serve::Host::REFUSED_CODE_USED
+            pair_stop_code_used!(home.name)
+          else
+            @pair_error = ex.message
+          end
         rescue ex
           @pair_error = ex.is_a?(Burl::Serve::Client::Error) ? ex.message : "#{ex.class}: #{ex.message}"
         end
       end
 
-      # Cancel: stop waiting. This machine's half stays in the file, so
-      # home reads as pending in the Identity dialog until its half comes
-      # by any route (pair-client-waiting, mark 2).
+      # Cancel: stop asking for home's word, which sends nothing and says
+      # nothing, since nothing was sent; or stop waiting. A wait's half stays
+      # in the file, so home reads as pending in the Identity dialog until its
+      # half comes by any route (pair-client-waiting, mark 2).
       def pair_cancel! : Nil
+        if @pair_checking
+          pair_end_check!
+          return
+        end
         return unless @pair_stage == "waiting"
         @pair_generation += 1
         name = @pair_ticket.try { |t| Burl::Identity::Link.display_name(t.home.name) } || "home"
@@ -453,6 +474,9 @@ module Burl
       private def draw_pair_section(left : Int32, row : Int32, text_w : Int32) : {Int32, Bool}
         start = row
         @pair_pressed = nil if Raylib.mouse_button_pressed?(Raylib::MouseButton::Left)
+        if checking = @pair_checking
+          return {draw_pair_check(checking, left, row + PAIR_TOP_GAP, text_w), true}
+        end
         if @pair_stage == "waiting" && (ticket = @pair_ticket) && (me = @pair_me)
           home = ticket.home
           row += PAIR_TOP_GAP
@@ -463,11 +487,15 @@ module Burl
           row += PAIR_LINE_H
           draw_text("This machine's words:  #{link_words(me.fingerprint)}", left, row, MENU_FONT_SIZE, Palette.text)
           row += PAIR_LINE_H + 8
-          row = draw_pair_wrapped("Waiting for #{Burl::Identity::Link.display_name(home.name)} to allow this machine on its screen. Check that it shows this machine's words.",
+          # "Sent." because the request left only after home's word was
+          # typed (f3-desk-asker-sent-waiting).
+          row = draw_pair_wrapped("Sent. Waiting for #{Burl::Identity::Link.display_name(home.name)} to allow this machine. Check that it shows this machine's words.",
             left, row, text_w, Palette.muted)
           return {row, true}
         end
-        if message = @pair_error || @pair_message
+        if pair_stopped?
+          row = draw_pair_stop(left, row + PAIR_TOP_GAP, text_w)
+        elsif message = @pair_error || @pair_message
           row += PAIR_TOP_GAP
           row = draw_pair_wrapped(message, left, row, text_w, @pair_error ? PULL_ERROR : Palette.muted)
         end

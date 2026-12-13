@@ -300,6 +300,12 @@ module Burl
         reveal_serve_focus!
       end
 
+      # Neither the address nor the code has the keyboard: Pair's word field
+      # does, while it asks for one of home's words (`app_pair_check.cr`).
+      def pull_focus_word! : Nil
+        @pull_focus = "word"
+      end
+
       # Set by a row click and read once by the next reveal.
       @serve_reveal_address : Bool = false
 
@@ -891,8 +897,9 @@ module Burl
         else
           serve_button(send_btn, "Send", "send-check", @pull_stage != "fetching")
         end
-        # Pair, and Cancel while this machine waits (pair-client-waiting).
-        if @pair_stage == "waiting"
+        # Pair, and Cancel while home's word is asked for or this machine
+        # waits (`#pair_cancellable?`).
+        if pair_cancellable?
           serve_button(pair_btn, "Cancel", "pair-cancel")
         else
           serve_button(pair_btn, "Pair", "pair-start", !transfer_running?)

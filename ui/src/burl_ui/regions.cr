@@ -430,6 +430,11 @@ module Burl
         panel.serve.pair-request
         panel.serve.pair-request.rows
         panel.serve.pair-request.passphrase
+        panel.serve.pair-word
+        panel.serve.pair-word.text
+        panel.serve.pair-word.caret
+        panel.serve.pair-continue
+        panel.serve.pair-stopped
         panel.serve.paired
         panel.import_pick
         panel.import_pick.border

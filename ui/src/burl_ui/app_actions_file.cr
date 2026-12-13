@@ -175,7 +175,8 @@ module Burl
           "browse-focus-next"     => -> { browse_focus_next!; nil },
           "browse-links-relative" => -> { choose_export_links!(false); nil },
           "browse-links-absolute" => -> { choose_export_links!(true); nil },
-          "pull-focus-next"       => -> { pull_focus_next!; nil },
+          # Not while Pair asks for home's word: that field keeps the keyboard.
+          "pull-focus-next"       => -> { pull_focus_next! unless pair_checking; nil },
           "pull-check"            => -> { pull_check!; nil },
           "pull-fetch"            => -> { pull_fetch!; nil },
           # Send beside Pull (plan 412 F3-P2): the check, then the upload.
@@ -183,7 +184,9 @@ module Burl
           "send-now"   => -> { send_now!; nil },
           # Pairing (plan 411, SLICE ID1-PAIR): on the asker, Pair and
           # Cancel; on home, Accept or Refuse the oldest waiting request.
+          # Continue sends once home's word is typed (plan 2583 PF9).
           "pair-start"        => -> { pair_start!; nil },
+          "pair-continue"     => -> { pair_continue!; nil },
           "pair-cancel"       => -> { pair_cancel!; nil },
           "pair-accept"       => -> { pair_accept_first!; nil },
           "pair-refuse"       => -> { pair_refuse_first!; nil },

@@ -1,0 +1,132 @@
+require "raylib-cr/raygui"
+require "./app"
+require "./footer"
+
+module Burl
+  module UI
+    # Pair asks for one of home's words before anything is sent (plan 2583
+    # PF9; REVIEW 2558 item 4, B: "type one of home's five words, read off
+    # home's screen; burl picks which"). Frames f3-desk-asker-check-typed-word
+    # and f3-desk-asker-words-differ. Kept beside `app_pair.cr`, which meets
+    # home (`#pair_start!`) and sends once the word matches (`#pair_check!`),
+    # so that file stays under the 500-line shape limit.
+    #
+    # Every ivar here is written only here; `app_pair.cr` reaches them
+    # through the methods below.
+    class App
+      PAIR_WORD_W     = 200
+      PAIR_STOPPED    = "Pairing stopped. Nothing was sent."
+      PAIR_CHECK_NOTE = "Nothing is sent until the word matches."
+      # Which of home's five words is asked for, by `PairHome#position`.
+      PAIR_ORDINALS = {"first", "second", "third", "fourth", "fifth"}
+
+      # The home Pair met, until a word of its is typed (`#pair_check!`).
+      getter pair_checking : Burl::Serve::Client::PairHome? = nil
+      # Where that word is typed.
+      @pair_word_field = RaylibWidgets::LineEdit.new
+      # How a check ended with no request kept: a red heading, and under it
+      # what to check, when there is something.
+      @pair_stop : {String, String?}? = nil
+
+      # Continue under the word field: does nothing until a word is typed.
+      def pair_continue! : Nil
+        typed = @pair_word_field.text
+        pair_check!(typed) unless typed.strip.empty?
+      end
+
+      # The word field while home's word is asked for: it has the keyboard
+      # in Serve.
+      def pair_word_field : RaylibWidgets::LineEdit?
+        @pair_checking ? @pair_word_field : nil
+      end
+
+      # Whether Pair reads Cancel: while home's word is asked for, and while
+      # this machine waits for Allow.
+      def pair_cancellable? : Bool
+        @pair_stage == "waiting" || !@pair_checking.nil?
+      end
+
+      def pair_stopped? : Bool
+        !@pair_stop.nil?
+      end
+
+      # The word field takes the keyboard, and the address and code fields
+      # draw with no caret until the check ends.
+      private def pair_begin_check!(home : Burl::Serve::Client::PairHome) : Nil
+        @pair_checking = home
+        @pair_word_field.set("")
+        pull_focus_word!
+      end
+
+      private def pair_end_check! : Nil
+        was = @pair_checking
+        @pair_checking = nil
+        @pair_word_field.set("")
+        pull_focus_code! if was
+      end
+
+      private def pair_clear_stop! : Nil
+        @pair_stop = nil
+      end
+
+      # The word typed was not home's. The code is cleared, because the next
+      # try needs the one home shows now.
+      private def pair_stop_words_differ!(home_name : String) : Nil
+        name = Burl::Identity::Link.display_name(home_name)
+        @pair_stop = {PAIR_STOPPED, "The words at this address are not #{name}'s. Check the address on #{name}'s screen, then type its code again."}
+        @pull_code_field.set("")
+      end
+
+      # Another machine asked with this code first. The request went and was
+      # refused, so the line names the code alone and never says "Nothing was
+      # sent" (security-coordinator, 2026-12-13).
+      private def pair_stop_code_used!(home_name : String) : Nil
+        @pair_stop = {"That code is used up. Type the one #{Burl::Identity::Link.display_name(home_name)} shows now.", nil}
+        @pull_code_field.set("")
+      end
+
+      # f3-desk-asker-check-typed-word: who answered, which of its words to
+      # type, the field and Continue, and that nothing is sent before the
+      # word matches. Continue is gray until a word is typed. Answers the
+      # row under it.
+      private def draw_pair_check(home : Burl::Serve::Client::PairHome, left : Int32, row : Int32,
+                                  text_w : Int32) : Int32
+        name = Burl::Identity::Link.display_name(home.name)
+        draw_text("Check #{name}'s words", left, row, MENU_FONT_SIZE, Palette.text, Fonts::Face::Bold)
+        row += PAIR_LINE_H + 2
+        row = draw_pair_wrapped("#{name} (#{short_fingerprint(home.fingerprint)}) answered at this address.",
+          left, row, text_w, Palette.muted) + 2
+        ordinal = PAIR_ORDINALS[home.position]? || PAIR_ORDINALS.first
+        row = draw_pair_wrapped("Type the #{ordinal} word #{name} shows beside its code:", left, row, text_w, Palette.text)
+        field_h = PAIR_LINE_H + 6
+        Raylib.draw_rectangle(left, row, PAIR_WORD_W, field_h, RENAME_FIELD_BG)
+        draw_thin_outline(left, row, PAIR_WORD_W, field_h, Palette.text)
+        draw_boxed_line_edit(@pair_word_field, "panel.serve.pair-word", {left, row, PAIR_WORD_W, field_h},
+          left + 4, row + (field_h - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE)
+        typed = !@pair_word_field.text.strip.empty?
+        button = Raylib::Rectangle.new(x: (left + PAIR_WORD_W + 10).to_f32, y: (row - 1).to_f32,
+          width: PAIR_BUTTON_W.to_f32, height: SERVE_BUTTON_H.to_f32)
+        record_region("panel.serve.pair-continue", button.x.to_i, button.y.to_i, PAIR_BUTTON_W, SERVE_BUTTON_H)
+        Raygui.set_state(Raygui::State::Disabled.value) unless typed
+        clicked = Raygui.button(button, "Continue") != 0
+        Raygui.set_state(Raygui::State::Normal.value) unless typed
+        pair_continue! if clicked && typed
+        row += field_h + 14
+        draw_text(PAIR_CHECK_NOTE, left, row, MENU_FONT_SIZE, Palette.muted)
+        row + PAIR_LINE_H + 4
+      end
+
+      # f3-desk-asker-words-differ: the heading in red, then what to check.
+      # Answers the row under it.
+      private def draw_pair_stop(left : Int32, row : Int32, text_w : Int32) : Int32
+        heading, detail = @pair_stop || return row
+        record_region("panel.serve.pair-stopped", left, row, text_w, PAIR_LINE_H)
+        Footer.wrap(heading, text_w, PULL_TEXT_MAX_LINES) { |s| measure_text(s, MENU_FONT_SIZE, Fonts::Face::Bold) }.each do |chunk|
+          draw_text(chunk, left, row, MENU_FONT_SIZE, PULL_ERROR, Fonts::Face::Bold)
+          row += PAIR_LINE_H
+        end
+        detail ? draw_pair_wrapped(detail, left, row + 4, text_w, Palette.text) : row + 4
+      end
+    end
+  end
+end
