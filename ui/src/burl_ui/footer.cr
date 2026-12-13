@@ -799,6 +799,14 @@ module Burl
         "not saved: no ssh-agent is running#{SEPARATOR}start one, then run ssh-add #{key}#{SEPARATOR}your text is kept"
       end
 
+      # Either of the two above when others can read the key's file (plan
+      # 2542, ATREST L3): burl does not sign from such a file and ssh-add
+      # does not load one, so chmod is the first fix whether or not an
+      # agent runs. Approved by security-coordinator, 2026-12-13.
+      def self.key_file_wide(key : String) : String
+        "not saved: others can read #{key}#{SEPARATOR}run chmod 600 #{key}#{SEPARATOR}your text is kept"
+      end
+
       # burl-coordinator's ruling on F2, on the pattern of Paul's approved
       # line above; shown to Paul by burl-coordinator.
       AGENT_SILENT = "not saved: ssh-agent did not answer#{SEPARATOR}is a passphrase prompt waiting?#{SEPARATOR}your text is kept"

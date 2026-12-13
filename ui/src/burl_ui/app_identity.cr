@@ -564,6 +564,9 @@ module Burl
       # (another program writing), and ended only by a write that goes
       # through, Ctrl+S, or an identity change (burl-fable item 1).
       @sign_refused : Burl::Identity::SignRefused? = nil
+      # Whether others can read the refused key's file, read once when the
+      # refusal is noted, so the footer does not look at the file each frame.
+      @sign_refused_wide = false
 
       # The one place a refusal to sign is read, from the exception that
       # carries it (burl-fable item 1: a global mailbox, read twice, lost the
@@ -571,6 +574,7 @@ module Burl
       private def note_sign_refusal!(cause : Exception?) : Bool
         return false unless cause.is_a?(Burl::Identity::SignRefused)
         @sign_refused = cause
+        @sign_refused_wide = identity_refusal_wide?(cause)
         true
       end
 
@@ -606,19 +610,11 @@ module Burl
         raise again
       end
 
-      private def sign_refusal_line(refusal : Burl::Identity::SignRefused) : String?
-        case refusal
-        when Burl::Identity::KeyNotInAgent then Footer.key_not_in_agent(tilde(refusal.key_path))
-        when Burl::Identity::NoAgent       then Footer.no_agent(tilde(refusal.key_path))
-        when Burl::Identity::AgentSilent   then Footer::AGENT_SILENT
-        end
-      end
-
       # The footer's line while the autosave is being refused for want of a
       # signature (j1-save-refused mark 1). It lasts as long as the refusal:
       # the next write that goes through clears it, by itself.
       def sign_refusal_text : String?
-        @sign_refused.try { |refusal| sign_refusal_line(refusal) }
+        @sign_refused.try { |refusal| sign_refusal_line(refusal, @sign_refused_wide) }
       end
 
       # The save slot's "not saved" (j1-save-refused mark 2), for every

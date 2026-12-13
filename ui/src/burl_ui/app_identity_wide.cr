@@ -26,6 +26,35 @@ module Burl
         [identity_wide_said(path), "Run: #{identity_wide_run(path)}", "Click the ! to copy the command."]
       end
 
+      # Whether a refusal to sign was one whose key file others can read:
+      # one look at the file's mode bits, never its contents.
+      private def identity_refusal_wide?(refusal : Burl::Identity::SignRefused) : Bool
+        case refusal
+        when Burl::Identity::KeyNotInAgent, Burl::Identity::NoAgent
+          Burl::KeyMode.wide_file?(refusal.key_path)
+        else
+          false
+        end
+      end
+
+      # The words for a refusal to sign. `wide` is `#identity_refusal_wide?`
+      # as the caller already read it (the footer, each frame); a caller that
+      # has not (a one-off press) has it read here.
+      private def sign_refusal_line(refusal : Burl::Identity::SignRefused, wide : Bool? = nil) : String?
+        case refusal
+        when Burl::Identity::KeyNotInAgent, Burl::Identity::NoAgent
+          key = tilde(refusal.key_path)
+          if wide.nil? ? identity_refusal_wide?(refusal) : wide
+            Footer.key_file_wide(key)
+          elsif refusal.is_a?(Burl::Identity::KeyNotInAgent)
+            Footer.key_not_in_agent(key)
+          else
+            Footer.no_agent(key)
+          end
+        when Burl::Identity::AgentSilent then Footer::AGENT_SILENT
+        end
+      end
+
       # The command under step 1's problem block, which Copy command copies.
       def identity_pick_command(local : Burl::Identity::LocalKey) : String
         local.file_wide ? identity_wide_run(local.root.key_path) : "ssh-add #{tilde(local.root.key_path)}"
