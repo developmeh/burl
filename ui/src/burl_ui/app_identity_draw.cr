@@ -213,10 +213,24 @@ module Burl
         row
       end
 
-      # A radio, its label and the grey line under it; the whole row is
-      # what a click picks.
+      # `text` as one row when it fits `width`, else wrapped onto the rows it
+      # needs, up to three, so a sentence is not cut short (plan 2542: "so
+      # burl is not allowed to sign with it" did not fit at 1000 px).
+      def identity_fitted(text : String, width : Int32, & : String -> Int32) : Array(String)
+        return [text] if yield(text) <= width
+        Footer.wrap(text, width, 3) { |s| yield s }
+      end
+
+      # The height of a step-1 option whose grey line takes `rows` rows.
+      def identity_option_h(rows : Int32) : Int32
+        IDENTITY_OPTION_H + (rows - 1) * IDENTITY_LINE_H
+      end
+
+      # A radio, its label and the grey line under it; the whole row is what a
+      # click picks. With `wrap`, a grey line that does not fit wraps (step 1
+      # only); without it, it is cut short, and the row keeps its height.
       private def draw_identity_radio(left : Int32, row : Int32, text_w : Int32, on : Bool,
-                                      label : String, sub : String) : Tuple(Int32, Int32, Int32, Int32)
+                                      label : String, sub : String, wrap : Bool = false) : Tuple(Int32, Int32, Int32, Int32)
         # Square, not round: a circle is a triangle fan, which the GL
         # primitive rule refuses (ui/gl-primitive-check.sh).
         bx, by, side = left + 3, row + 2, IDENTITY_RADIO_R * 2
@@ -226,9 +240,15 @@ module Burl
         label_w = text_w - 26
         draw_text(Footer.truncate(label, label_w) { |s| measure_text(s, MENU_FONT_SIZE) },
           left + 26, row, MENU_FONT_SIZE, Palette.text)
-        draw_text(Footer.truncate(sub, label_w) { |s| measure_text(s, MENU_FONT_SIZE) },
-          left + 26, row + IDENTITY_LINE_H, MENU_FONT_SIZE, Palette.muted)
-        {left, row - 2, text_w, IDENTITY_OPTION_H - 6}
+        rows = if wrap
+                 identity_fitted(sub, label_w) { |s| measure_text(s, MENU_FONT_SIZE) }
+               else
+                 [Footer.truncate(sub, label_w) { |s| measure_text(s, MENU_FONT_SIZE) }]
+               end
+        rows.each_with_index do |line, i|
+          draw_text(line, left + 26, row + IDENTITY_LINE_H * (i + 1), MENU_FONT_SIZE, Palette.muted)
+        end
+        {left, row - 2, text_w, identity_option_h(rows.size) - 6}
       end
 
       private def draw_identity_key_step(left : Int32, row : Int32, text_w : Int32, bottom : Int32) : Int32
@@ -260,8 +280,9 @@ module Burl
             row += 4
           end
           break if row + IDENTITY_OPTION_H > bottom
-          @identity_option_rects << draw_identity_radio(left, row, text_w, i == @identity_choice, option.label, option.sub)
-          row += IDENTITY_OPTION_H
+          rect = draw_identity_radio(left, row, text_w, i == @identity_choice, option.label, option.sub, wrap: true)
+          @identity_option_rects << rect
+          row += rect[3] + 6
           if option.kind == :make && i == @identity_choice
             row = draw_identity_field("Passphrase (optional)", @identity_pass_field, left, row - 8, text_w, masked: true)
           end
@@ -284,15 +305,17 @@ module Burl
       # the command, and Copy command.
       private def draw_identity_pick_problem(local : Burl::Identity::LocalKey, left : Int32, row : Int32,
                                              text_w : Int32, bottom : Int32) : Int32
-        return row if row + 3 * IDENTITY_LINE_H + IDENTITY_BUTTON_H > bottom
         side = IDENTITY_LINE_H
+        problem = identity_fitted(identity_pick_problem_text(local), text_w - side - 8) { |s| measure_text(s, MENU_FONT_SIZE) }
+        return row if row + (2 + problem.size) * IDENTITY_LINE_H + IDENTITY_BUTTON_H > bottom
         Raylib.draw_rectangle(left, row, side, side, Palette.background)
         draw_thin_outline(left, row, side, side, TRACING_ERROR)
         draw_text("!", left + (side - measure_text("!", MENU_FONT_SIZE)) // 2, row + (side - MENU_FONT_SIZE) // 2,
           MENU_FONT_SIZE, TRACING_ERROR)
-        draw_text(Footer.truncate(identity_pick_problem_text(local), text_w - side - 8) { |s| measure_text(s, MENU_FONT_SIZE) },
-          left + side + 8, row, MENU_FONT_SIZE, Palette.text)
-        row += IDENTITY_LINE_H
+        problem.each do |line|
+          draw_text(line, left + side + 8, row, MENU_FONT_SIZE, Palette.text)
+          row += IDENTITY_LINE_H
+        end
         run = @identity_agent_running || local.file_wide ? "Run:  " : "Start an agent, then run:  "
         draw_text("#{run}#{identity_pick_command(local)}", left + side + 8, row, MENU_FONT_SIZE, Palette.muted)
         row += IDENTITY_LINE_H + 2

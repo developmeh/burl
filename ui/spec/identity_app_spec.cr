@@ -1119,3 +1119,30 @@ describe "a key file others can read (plan 2542, ATREST L3)" do
     end
   end
 end
+
+# The sentence is drawn whole: step 1's grey line and the block under the
+# options wrap a line that does not fit, and only then (plan 2542, ATREST L3).
+# `measure` here is 7 pixels a character, so the widths are worked by hand.
+private def idkw_measure(text : String) : Int32
+  text.size * 7
+end
+
+describe "a line in step 1 that does not fit (plan 2542, ATREST L3)" do
+  it "is one row when it fits, and wraps whole onto rows inside its option when it does not" do
+    with_idapp do |app, _, _, _|
+      fits = "signs through ssh-agent, which holds it"
+      app.identity_fitted(fits, 400) { |s| idkw_measure(s) }.should eq([fits])
+      app.identity_option_h(1).should eq(Burl::UI::App::IDENTITY_OPTION_H)
+
+      rows = app.identity_fitted(IDKW_SAID, 400) { |s| idkw_measure(s) }
+      rows.size.should eq(2)
+      rows.join(" ").should eq(IDKW_SAID)
+      rows.each { |row| idkw_measure(row).should be <= 400 }
+      # The label's row and every grey row end inside the option, so the
+      # option after it starts below them.
+      line_h = Burl::UI::App::IDENTITY_LINE_H
+      (line_h * (1 + rows.size)).should be <= app.identity_option_h(rows.size)
+      app.identity_option_h(rows.size).should eq(Burl::UI::App::IDENTITY_OPTION_H + line_h)
+    end
+  end
+end
