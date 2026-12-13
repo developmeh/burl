@@ -31,6 +31,8 @@ module Burl
                burl-backend router pairs
                burl-backend router accept ID
                burl-backend router refuse ID
+               burl-backend router links NAME
+               burl-backend router sign-out NAME ID
                burl-backend router stop
                burl-backend router stop NAME KEY
                burl-backend router revoke-key NAME KEY
@@ -58,6 +60,8 @@ module Burl
         when "pairs"      then PairingCLI.pairs(args, stdout, stderr, show_usage)
         when "accept"     then PairingCLI.accept(args, identity, stdout, stderr, show_usage)
         when "refuse"     then PairingCLI.refuse(args, stdout, stderr, show_usage)
+        when "links"      then SignInCLI.links(args, stdout, stderr, show_usage)
+        when "sign-out"   then SignInCLI.sign_out(args, stdout, stderr, show_usage)
         when "stop"       then PairingCLI.stop(false, args, stdout, stderr, show_usage)
         when "revoke-key" then PairingCLI.revoke_key(args, identity, stdout, stderr, show_usage)
         when "lan"        then lan(args, stdout, stderr)

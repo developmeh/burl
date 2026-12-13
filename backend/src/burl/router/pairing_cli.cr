@@ -10,6 +10,7 @@ require "./control"
 require "./service"
 require "./accept"
 require "./revoke"
+require "./sign_in_cli"
 
 module Burl
   module Router
@@ -30,21 +31,26 @@ module Burl
     # `router.json` with no service running: the service reads the file as
     # it changes, so a Stop takes effect on the next request.
     module PairingCLI
+      # Each waiting request: a phone's, then a browser's sign-in (plan 2583, PF5), one line each.
       def self.pairs(args : Array(String), stdout : IO, stderr : IO, usage : Proc(Int32)) : Int32
         return usage.call unless args.empty?
         waiting = service_pairs
-        return say(stdout, "no pair request is waiting") if waiting.empty?
+        browsers = service_sign_ins
+        return say(stdout, "no pair request or browser's sign-in is waiting") if waiting.empty? && browsers.empty?
         waiting.each do |request|
           words = Identity::Words.for(request.asker) || request.asker
           stdout.puts "#{request.notebook}  #{request.id}  #{words}  #{request.asker}  " \
                       "#{request.asker_name}  #{request.address}  #{request.seconds_left}s left"
         end
+        browsers.each { |request| stdout.puts SignInCLI.line(request) }
         0
       end
 
+      # A phone's request is signed with your agent; a browser's sign-in is allowed, and signs nothing.
       def self.accept(args : Array(String), identity : Identity::Store, stdout : IO, stderr : IO, usage : Proc(Int32)) : Int32
         return usage.call unless args.size == 1
         request = find!(args[0])
+        return SignInCLI.allow(request, stdout) if request.is_a?(SignInRequest)
         notebook = Accept.run(request, identity)
         stdout.puts "accepted #{Identity::Words.for(request.asker) || request.asker} into #{notebook}"
         0
@@ -53,6 +59,7 @@ module Burl
       def self.refuse(args : Array(String), stdout : IO, stderr : IO, usage : Proc(Int32)) : Int32
         return usage.call unless args.size == 1
         request = find!(args[0])
+        return SignInCLI.reject(request, stdout) if request.is_a?(SignInRequest)
         answer = Control::Client.new.call("refuse", {"id" => request.id})
         stdout.puts "Pairing rejected: #{Identity::Words.for(request.asker) || request.asker} for #{answer["notebook"].as_s}"
         0
@@ -128,12 +135,15 @@ module Burl
         raise Refused.new("the router service is not running, and pair requests wait in the service: start it first")
       end
 
-      # The one waiting request `text` names: its id, or the start of it.
-      private def self.find!(text : String) : Pending
-        matches = service_pairs.select(&.id.starts_with?(text))
-        raise Refused.new("no pair request starting #{text.inspect} is waiting: it expired, or was answered") if matches.empty?
-        raise Refused.new("#{text.inspect} starts more than one waiting request; give more of it") if matches.size > 1
-        matches.first
+      private def self.service_sign_ins : Array(SignInRequest)
+        SignInCLI.waiting
+      rescue Control::Down
+        raise Refused.new("the router service is not running, and pair requests wait in the service: start it first")
+      end
+
+      # The one waiting request `text` names, a phone's or a browser's: its id, or the start of it.
+      private def self.find!(text : String) : SignInCLI::Waiting
+        SignInCLI.pick(text, service_pairs, service_sign_ins)
       end
     end
   end

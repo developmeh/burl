@@ -40,7 +40,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *router* [--bind=_ADDRESS_] [--port=_N_] [--print-code[=true|false]]++
 *burl-backend* *router* (attach _PATH_[=_NAME_]|detach _NAME_|pause _NAME_|resume _NAME_|receive _NAME_ (on|off)|compact [_NAME_]|list)++
 *burl-backend* *router* upgrade (_NAME_|all)++
-*burl-backend* *router* (pairs|accept _ID_|refuse _ID_|stop|stop _NAME_ _KEY_|start _NAME_ _KEY_|revoke-key _NAME_ _KEY_)++
+*burl-backend* *router* (pairs|accept _ID_|refuse _ID_|links _NAME_|sign-out _NAME_ _ID_|stop|stop _NAME_ _KEY_|start _NAME_ _KEY_|revoke-key _NAME_ _KEY_)++
 *burl-backend* *router* lan (on|off|status)++
 *burl-backend* *router* menu++
 *burl-backend* *code* [_NAME_ [--hide]]++
@@ -566,6 +566,27 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	the key for that notebook's file; as anyone else it says so and signs
 	nothing. A phone you already paired in burl-ui syncs with the same
 	notebook on the router, with no new pairing, when the router runs as you.
+
+	A browser has no key, so it cannot pair: a code typed in a browser makes
+	a sign-in that waits for Allow, and the browser reads nothing until then.
+	*pairs* lists it too, on its own line: the notebook, its _ID_, the two
+	words the browser's page shows, *browser* for a name, its address, and
+	time left. Check the words against the browser's page, then *accept* _ID_
+	allows it, and signs nothing; *refuse* _ID_ rejects it. When the start of
+	an _ID_ names both a phone's request and a browser's, it says so; type
+	more of it.
+
+*router* *links* _NAME_
+	List the keys linked in notebook _NAME_ (name, the start of the
+	fingerprint, linked or stopped, and when the router last saw it), then the
+	browsers signed in to it (the sign-in's _ID_, address, when it was allowed
+	and when it last read). It reads the running router, which holds the
+	sign-ins; a restart of the router ends every one.
+
+*router* *sign-out* _NAME_ _ID_
+	End the sign-in of the browser whose _ID_ starts so, in notebook _NAME_,
+	at once: its next page asks for a code, and a new sign-in waits for Allow
+	again. The start of the _ID_ will do while it names one browser.
 
 *router* *revoke-key* _NAME_ _KEY_
 	End the key with root fingerprint _KEY_ in notebook _NAME_, for good. It

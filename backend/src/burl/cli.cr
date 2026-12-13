@@ -216,6 +216,7 @@ module Burl
              burl-backend router compact [--force] [NAME]
              burl-backend router upgrade NAME | all [--yes] [--no-backup]
              burl-backend router pairs | accept ID | refuse ID
+             burl-backend router links NAME | sign-out NAME ID
              burl-backend router stop | stop NAME KEY | start NAME KEY
              burl-backend roots URL --code=NNNNNN [--fingerprint=SHA256:...]
              burl-backend fetch URL DESTINATION --code=NNNNNN
@@ -274,8 +275,11 @@ module Burl
       router attach, detach, pause, resume, receive and list change the attached
       notebooks: they go to a running router, or, with none running,
       change the saved list it serves when it starts.
-      router pairs lists the phones waiting to pair with a notebook, and
-      router accept ID signs for one with your own agent key.
+      router pairs lists the phones waiting to pair with a notebook and the
+      browsers waiting to sign in to one, and
+      router accept ID signs for a phone with your own agent key, or allows a
+      browser; router links NAME lists the keys linked in a notebook and the
+      browsers signed in to it, and router sign-out NAME ID ends one sign-in.
       router revoke-key NAME KEY ends a machine's key in one notebook, signed with
       your own agent key: it cannot be undone, and the key cannot link again;
       router stop, with no arguments, stops the running router;
