@@ -247,6 +247,11 @@ private predicate blockParameter(Ast::AstNode src, Ast::Var to) {
   )
 }
 
+/** Holds if `c` is a `map` of a block, which gives back what the block gives. */
+private predicate givesBlockValue(Ast::Call c) {
+  c.getName() = ["map", "map!", "map_with_index", "flat_map", "compact_map"] and exists(c.getBlock())
+}
+
 /** Holds if the value of `to` is the value of `src`, or holds it as a part. */
 private predicate partOf(Ast::AstNode src, Ast::AstNode to) {
   src = to.(Ast::StringInterpolation).getExpressions(_)
@@ -276,7 +281,11 @@ private predicate partOf(Ast::AstNode src, Ast::AstNode to) {
   // What a call gives back is taken to hold what it was called on and
   // what it was given: `name.strip`, `ARGV[0]`, `File.join(root, name)`.
   // For most calls that is so, and for the rest it is a row to read.
-  src = to.(Ast::Call).getObj()
+  // A `map` with a block gives back what its block gives, not what it
+  // was called on: the receiver reaches the block's parameter instead.
+  src = to.(Ast::Call).getObj() and not givesBlockValue(to)
+  or
+  givesBlockValue(to) and src = bodyValue(to.(Ast::Call).getBlock().getBody())
   or
   src = [to.(Ast::Call).getArgs(_), to.(Ast::Call).getNamedArgs(_).getValue()]
 }

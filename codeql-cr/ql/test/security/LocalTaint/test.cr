@@ -222,3 +222,12 @@ def quoted_table
   table = ENV["NOTES_TABLE"]
   db.exec("DELETE FROM #{quote_identifier(table)}")
 end
+
+def mapped_names
+  # A map gives back what its block gives: each name is quoted, so no row.
+  checks = ENV["NOTES_TABLES"].split(",").map { |t| "PRAGMA foreign_key_check(#{quote_identifier(t)})" }
+  checks.each { |check| db.query(check) }
+  # The same map without the quoting: a row.
+  raw = ENV["NOTES_TABLES"].split(",").map { |t| "PRAGMA foreign_key_check(#{t})" }
+  raw.each { |check| db.query(check) }
+end

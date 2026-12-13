@@ -68,3 +68,9 @@ class Store
     db.exec(@sql)
   end
 end
+
+def quoted_name(db, table : String)
+  # A name quoted as an identifier: no row.
+  sql = "DELETE FROM #{quote_identifier(table)}"
+  db.exec(sql)
+end

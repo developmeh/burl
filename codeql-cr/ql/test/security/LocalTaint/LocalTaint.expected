@@ -17,3 +17,4 @@
 | test.cr | 193 | false_positive | shell | system command, shell | ARGV | 193 | 0 | (no local) |
 | test.cr | 198 | found_in_run | shell | system command, shell | ENV | 203 | 0 | (no local) |
 | test.cr | 218 | (no def) | shell | system command, shell | ENV | 217 | 1 | branch |
+| test.cr | 232 | mapped_names | sql | query | ENV | 231 | 1 | raw |

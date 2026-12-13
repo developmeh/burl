@@ -7,8 +7,10 @@
  *              cannot see, because it reads only the call. Followed as
  *              LocalFlow.qll follows a value: through assignments, `+=`,
  *              `<<` and calls inside one method, and into methods of the
- *              same class by name. A pasted literal is passed over; what
- *              the pasted value holds is not looked at.
+ *              same class by name. A pasted literal is passed over, and so
+ *              is a name passed through a call `sqlIdentifierQuote` names
+ *              (SecurityNames.qll); what else the pasted value holds is
+ *              not looked at.
  * @kind table
  * @id crystal/security/sql-built-earlier
  */
@@ -18,8 +20,10 @@ import SecuritySyntax
 import SecuritySinks
 import LocalFlow
 
-/** Holds if `s` reads as a statement with a value pasted into it. */
-predicate builtSql(Ast::StringInterpolation s) { startsLikeSql(s) and exists(pastedAt(s, _)) }
+/** Holds if `s` reads as a statement with a value pasted into it that is not a quoted name. */
+predicate builtSql(Ast::StringInterpolation s) {
+  startsLikeSql(s) and exists(Ast::AstNode e | e = pastedAt(s, _) and not isQuotedSqlName(e))
+}
 
 /** Holds if the statement `s` reaches `n`. */
 predicate reachesFrom(Ast::StringInterpolation s, Ast::AstNode n) {
@@ -36,6 +40,7 @@ where
   reachesFrom(s, arg) and
   arg != s and
   e = pastedAt(s, _) and
+  not isQuotedSqlName(e) and
   l = c.getLocation()
 select l.getFile().getRelativePath() as file, l.getStartLine() as line, scopeName(c) as scope,
   c.getName() as call, s.getLocation().getStartLine() as built_at, describe(e) as pasted
