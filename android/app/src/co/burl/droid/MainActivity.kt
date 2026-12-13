@@ -528,18 +528,23 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         debugPullOnly(intent)
         engine.execute { debugFrame(intent) } // after the open queued above
         // SLEEP-2: "Sync again" tapped when no Activity was alive. Queued after the load.
-        // Both extras are acted on only when the intent came through the
-        // non-exported alias (SyncJob.ENTRY_ALIAS): this Activity is exported,
-        // so another app can send them to it directly.
-        val ours = intent?.component?.className == SyncJob.ENTRY_ALIAS
-        if (ours && intent?.getBooleanExtra(SyncJob.EXTRA_SYNC_AGAIN, false) == true) {
-            intent.removeExtra(SyncJob.EXTRA_SYNC_AGAIN)
-            engine.execute { runOnUiThread { startSync() } }
+        for (act in takeSyncActs(intent)) when (act) {
+            is SyncEntryActs.Act.Again -> engine.execute { runOnUiThread { startSync() } }
+            is SyncEntryActs.Act.Entry -> engine.execute { runOnUiThread { openEntry(act.at) } }
         }
-        if (ours) intent?.getLongExtra(SyncJob.EXTRA_ENTRY, 0L)?.takeIf { it != 0L }?.let { at ->
-            intent.removeExtra(SyncJob.EXTRA_ENTRY)
-            engine.execute { runOnUiThread { openEntry(at) } }
-        }
+    }
+
+    // What `intent`'s two sync extras ask for, taken off it so the next
+    // delivery does not read them again. They are acted on only when the
+    // intent came through the non-exported alias (SyncEntryActs): this
+    // Activity is exported, so another app can send them to it directly.
+    private fun takeSyncActs(intent: Intent?): List<SyncEntryActs.Act> {
+        intent ?: return emptyList()
+        val acts = SyncEntryActs.acts(intent.component?.className,
+            intent.getBooleanExtra(SyncJob.EXTRA_SYNC_AGAIN, false), intent.getLongExtra(SyncJob.EXTRA_ENTRY, 0L))
+        intent.removeExtra(SyncJob.EXTRA_SYNC_AGAIN)
+        intent.removeExtra(SyncJob.EXTRA_ENTRY)
+        return acts
     }
 
     // A debug build only: `--es debug frame --es frame <k>` draws one of
@@ -671,8 +676,10 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         super.onNewIntent(intent)
         setIntent(intent)
         // SLEEP-2: "Sync again" on the notification of a sync Android stopped.
-        if (intent.getBooleanExtra(SyncJob.EXTRA_SYNC_AGAIN, false)) { intent.removeExtra(SyncJob.EXTRA_SYNC_AGAIN); startSync() }
-        intent.getLongExtra(SyncJob.EXTRA_ENTRY, 0L).takeIf { it != 0L }?.let { intent.removeExtra(SyncJob.EXTRA_ENTRY); openEntry(it) }
+        for (act in takeSyncActs(intent)) when (act) {
+            is SyncEntryActs.Act.Again -> startSync()
+            is SyncEntryActs.Act.Entry -> openEntry(act.at)
+        }
         val link = BurlLink.parse(intent.dataString) ?: return
         Log.i(TAG, "link from another app: ${link.address}")
         // Queued behind any open in progress, so tree says whether a copy loaded.

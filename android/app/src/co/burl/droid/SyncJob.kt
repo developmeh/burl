@@ -37,7 +37,7 @@ object SyncJob {
     // MainActivity (AndroidManifest.xml). The activity itself is exported, so
     // any app can send it these extras; it acts on them only when the intent
     // arrived through the alias, which only burl's own PendingIntents can reach.
-    const val ENTRY_ALIAS = "co.burl.droid.SyncEntry"
+    const val ENTRY_ALIAS = SyncEntryActs.ALIAS
 
     // Ask the system to keep this process running for the sync that has just
     // begun. False when it would not: the sync then ends with the app, as
