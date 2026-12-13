@@ -356,6 +356,22 @@ describe "Adding a person by code: what the asker's proof is good for" do
     end
   end
 
+  # A person's asker is never handed a machine's token, so a request to
+  # add a person that carries one is not taken, right code or not.
+  it "refuses the request the client built when it arrives with the shown code and a machine's token" do
+    lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
+    secpp_serve(lenovo) do |host, gate, _db|
+      built = secpp_unsent_request(host, dana)
+      headers = secpp_shown(host)
+      headers[Burl::Serve::Host::PAIR_ASK_HEADER] = Burl::Serve::Client.pair_home(host.base_url, gate.code).ask.not_nil!
+      headers["Content-Type"] = "application/json"
+      answer = HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::PAIR_ROUTE}", headers: headers, body: built)
+      answer.status_code.should eq(401)
+      host.person_requests.should be_empty
+      host.pair_requests.should be_empty
+    end
+  end
+
   # A machine's token is not a code, so Serve's gate never sees it. A
   # burl that has since come to serve nothing but Show a code takes no
   # machine's request on one.
