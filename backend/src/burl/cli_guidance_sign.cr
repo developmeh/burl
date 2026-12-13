@@ -74,7 +74,7 @@ module Burl
     end
 
     private def self.sign_again_title(entry : Guidance::SignAgain::Entry) : String
-      "\"#{sign_again_text(entry.title)}\""
+      "\"#{sign_again_text(entry.title).gsub(/[\\"]/) { |char| "\\#{char}" }}\"" # rule:signagainquote
     end
 
     private def self.sign_again_signer(entry : Guidance::SignAgain::Entry) : String
