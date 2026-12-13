@@ -278,38 +278,20 @@ module Burl
       end
 
       # The pairings page (frame router-4s): back to the list, Detach, Show a code, the code's Copy and Hide (plan
-      # 2583, PF3), and for each waiting request, a device's or a browser's (PF5),
-      # Allow or Reject, for each browser signed in Sign out (PF5), for each key Stop or Start and Remove link, whose confirmation (frame router-7) takes
-      # the clicks while it is open. A press the service does not allow leaves its sentence on the page. Returns
-      # whether the list should be asked for again now, because a link or a request just changed what it says.
+      # 2583, PF3), and for each waiting request, a device's or a browser's (PF5), Allow or Reject, for each browser
+      # signed in Sign out (PF5), for each key Stop or Start and Remove link, whose confirmation (frame router-7) takes
+      # the clicks while it is open, as the Held forks page does. A press the service does not allow leaves its
+      # sentence on the page. Returns whether the list should be asked for again now, because a link or a request
+      # just changed what it says.
       private def self.interact_pairs(panels : Panels, page : PairsPage, state : State, buttons : Draw::Buttons,
                                       client : Burl::Router::Control::Client, mx : Int32, my : Int32, clicked : Bool) : Bool
         return false unless clicked
         hits = buttons.pairs_hits
         if held = page.held
-          if held.confirming
-            if PairsHits.inside?(hits.held_cancel, mx, my)
-              held.cancel
-            elsif PairsHits.inside?(hits.held_go, mx, my)
-              return held.forget!(client)
-            end
-          elsif PairsHits.inside?(hits.held_back, mx, my) || PairsHits.inside?(hits.held_close, mx, my)
-            page.close_forks
-          elsif copy = PairsHits.find(hits.held_forget, mx, my)
-            held.ask(held.cards.index { |card| card.copy_id == copy } || -1)
-          end
-          return false
+          return interact_held(held, page, hits, client, mx, my)
         end
         if removing = page.removing
-          if PairsHits.inside?(hits.remove_cancel, mx, my)
-            page.cancel_remove
-          elsif PairsHits.inside?(hits.remove_go, mx, my)
-            return page.remove!(Burl::Identity::Store.new, client)
-          elsif PairsHits.inside?(hits.remove_stop, mx, my)
-            page.cancel_remove
-            return page.stop!(removing.fingerprint, client)
-          end
-          return false
+          return interact_removing(removing, page, hits, client, mx, my)
         end
         if PairsHits.inside?(hits.back, mx, my)
           panels.pairs = nil
@@ -342,6 +324,37 @@ module Burl
           return page.start!(key, client)
         elsif key = PairsHits.find(hits.remove, mx, my)
           page.ask_remove(key)
+        end
+        false
+      end
+
+      # The Held forks page, while it is open over the pairings page: Back and Close, Forget, and Forget's question.
+      private def self.interact_held(held : HeldForksPage, page : PairsPage, hits : PairsHits,
+                                     client : Burl::Router::Control::Client, mx : Int32, my : Int32) : Bool
+        if held.confirming
+          if PairsHits.inside?(hits.held_cancel, mx, my)
+            held.cancel
+          elsif PairsHits.inside?(hits.held_go, mx, my)
+            return held.forget!(client)
+          end
+        elsif PairsHits.inside?(hits.held_back, mx, my) || PairsHits.inside?(hits.held_close, mx, my)
+          page.close_forks
+        elsif copy = PairsHits.find(hits.held_forget, mx, my)
+          held.ask(held.cards.index { |card| card.copy_id == copy } || -1)
+        end
+        false
+      end
+
+      # The confirmation to revoke a key, while it is open: Cancel, Revoke key and Stop instead.
+      private def self.interact_removing(removing : RevokeKeyDialog, page : PairsPage, hits : PairsHits,
+                                         client : Burl::Router::Control::Client, mx : Int32, my : Int32) : Bool
+        if PairsHits.inside?(hits.remove_cancel, mx, my)
+          page.cancel_remove
+        elsif PairsHits.inside?(hits.remove_go, mx, my)
+          return page.remove!(Burl::Identity::Store.new, client)
+        elsif PairsHits.inside?(hits.remove_stop, mx, my)
+          page.cancel_remove
+          return page.stop!(removing.fingerprint, client)
         end
         false
       end
