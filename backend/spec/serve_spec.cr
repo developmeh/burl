@@ -1476,23 +1476,24 @@ describe Burl::Serve do
     # bytes, though `#hex` never writes one.
     it "reads only a key of 64 lowercase hex characters" do
       valid = "0123456789abcdef" * 4
-      Burl::Serve::HostKey.from_hex(valid).hex.should eq(valid)
+      Burl::Serve::HostKey.key_from_hex(valid).hexstring.should eq(valid)
       refusal = "a host key is 64 hex characters"
-      expect_raises(ArgumentError, refusal) { Burl::Serve::HostKey.from_hex(valid[0, 62]) }
-      expect_raises(ArgumentError, refusal) { Burl::Serve::HostKey.from_hex(valid + "00") }
-      expect_raises(ArgumentError, refusal) { Burl::Serve::HostKey.from_hex(valid[0, 63] + "g") }
-      expect_raises(ArgumentError, refusal) { Burl::Serve::HostKey.from_hex(valid.upcase) }
+      expect_raises(ArgumentError, refusal) { Burl::Serve::HostKey.key_from_hex(valid[0, 62]) }
+      expect_raises(ArgumentError, refusal) { Burl::Serve::HostKey.key_from_hex(valid + "00") }
+      expect_raises(ArgumentError, refusal) { Burl::Serve::HostKey.key_from_hex(valid[0, 63] + "g") }
+      expect_raises(ArgumentError, refusal) { Burl::Serve::HostKey.key_from_hex(valid.upcase) }
     end
 
     # The Serve panel's list hides this machine's own server by this key
     # whether or not the window serves (plan 411, D1-2), and a panel that
     # only looks must not mint the key a later server is pinned by.
-    it "reads the key without minting one" do
+    it "reads the key's fingerprint without minting one" do
       with_config do |_config|
-        Burl::Serve::HostKey.read.should be_nil
+        Burl::Serve::HostKey.fingerprint_at.should be_nil
         File.exists?(Burl::Serve::HostKey.path).should be_false
+        File.exists?(Burl::Serve::HostKeyPair.path).should be_false
         minted = Burl::Serve::HostKey.load
-        Burl::Serve::HostKey.read.not_nil!.fingerprint.should eq(minted.fingerprint)
+        Burl::Serve::HostKey.fingerprint_at.should eq(minted.fingerprint)
       end
     end
   end

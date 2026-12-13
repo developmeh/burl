@@ -176,10 +176,10 @@ describe "GET /host offers the public key (plan 2622, HK1)" do
       hk1r_serving do |host, gate, key|
         response = hk1r_get(host.base_url, "/host", gate.code, "n1")
         parsed = JSON.parse(response.body)
-        old = Burl::Serve::HostKey.from_hex(parsed["key"].as_s)
-        Crypto::Subtle.constant_time_compare(Burl::Serve::HostKey.proof_with(old.key, "n1"),
+        old = Burl::Serve::HostKey.key_from_hex(parsed["key"].as_s)
+        Crypto::Subtle.constant_time_compare(Burl::Serve::HostKey.proof_with(old, "n1"),
           response.headers[Burl::Serve::Host::PROOF_HEADER]).should be_true
-        Burl::Serve::HostKey.fingerprint_of(old.key).should eq(key.fingerprint)
+        Burl::Serve::HostKey.fingerprint_of(old).should eq(key.fingerprint)
       end
     end
   end
