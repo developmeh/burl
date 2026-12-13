@@ -423,6 +423,12 @@ module Burl
       # the code it carries. Nil once the refusal is written.
       private def pair_post_code(context : HTTP::Server::Context) : String?
         if code = pair_asks.code_of(context.request.headers[PAIR_ASK_HEADER]?)
+          # A token does not pass `#serve_code_verdict`, so a host that
+          # serves nothing but Show a code says so here as well.
+          if @pairing_only
+            refuse(context, 409, PAIRING_ONLY)
+            return nil
+          end
           unless @pairing
             refuse(context, 409, PAIR_HEADLESS)
             return nil

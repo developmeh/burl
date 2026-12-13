@@ -334,6 +334,25 @@ describe "Adding a person by code: what the asker's proof is good for" do
     end
   end
 
+  # A machine's token is not a code, so Serve's gate never sees it. A
+  # burl that has since come to serve nothing but Show a code takes no
+  # machine's request on one.
+  it "takes no machine's request on a token once it serves nothing but Show a code" do
+    lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
+    secpp_serve(lenovo) do |host, gate, _db|
+      token = Burl::Serve::Client.pair_home(host.base_url, gate.code).ask.not_nil!
+      riding = HTTP::Headers{Burl::Serve::Host::PAIR_ASK_HEADER => token}
+      # Control: on the host as it stands the token is taken, and the
+      # request gets as far as its half being read.
+      secpp_machine_pair(host, riding, dana).status_code.should eq(400)
+      host.pairing_only = true
+      answer = secpp_machine_pair(host, riding, dana)
+      answer.status_code.should eq(409)
+      answer.body.should contain(Burl::Serve::Host::PAIRING_ONLY)
+      host.pair_requests.should be_empty
+    end
+  end
+
   it "holds the request the client built once, and refuses it when it arrives again" do
     lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
     secpp_serve(lenovo) do |host, gate, _db|
