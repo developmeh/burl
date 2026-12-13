@@ -20,15 +20,13 @@ module Burl
     class Host
       PERSON_STATEMENT_TAG = "burl person pair v2"
       # The tag of the statement a burl before v2 signs. This side never
-      # accepts it; an asker signs it only for a home that sent no number.
+      # accepts it: a proof over it is not this key's signature for the
+      # statement asked. An asker signs it only for a home that sent no number.
       PERSON_LEGACY_TAG = "burl person pair v1"
 
-      # Said to an asker whose proof is the older statement. The asker
-      # draws it as its own line, so it is one sentence, kept here.
-      PERSON_OLD_ASKER = "this burl is older than the one showing the code: update it and pair again"
       # Said when the proof's number is not one this side is holding: it
       # was used already, or it is older than `PERSON_NONCE_LIFETIME`.
-      PERSON_NONCE_GONE = "that request was already made, or it waited too long: pair again"
+      PERSON_NONCE_GONE = "That did not go through. Type the code again."
 
       # How long a number given at `GET /pair?kind=person` can be used,
       # and how many are held at once; the oldest goes first.
@@ -155,13 +153,10 @@ module Burl
       # Why a person's proof is not taken, as a status and a sentence, or
       # nil when it is: the asker's signature over `.person_statement` for
       # this notebook, a number this side gave and nobody has used, and the
-      # name the request carries. The older statement is never taken,
-      # with a number in the body or without one. The number is used up
+      # name the request carries. The older statement is not that, so it
+      # is never taken, with a number in the body or without one. The number is used up
       # only by a proof that verifies, so nobody else can spend it.
       private def person_proof_refusal(root : Identity::Root, home : Identity::Root, proof : Bytes, nonce : String?) : {Int32, String}?
-        if Identity.verify?(root.public_key, Host.person_legacy_statement(root.fingerprint, home.fingerprint), proof)
-          return {400, PERSON_OLD_ASKER}
-        end
         notebook = Identity::Link.notebook_of(@database.db) || return {409, PAIR_NO_NOTEBOOK}
         statement = nonce.try { |given| Host.person_statement(notebook, root.fingerprint, home.fingerprint, given, root.name) }
         unless nonce && statement && Identity.verify?(root.public_key, statement, proof)

@@ -43,8 +43,9 @@ module Burl
       # from the host's `GET /nonce` and is signed by `signer`'s root over
       # `SignedRequest.statement`. `host_fingerprint` is the one this
       # machine pinned for the host, so a signature made for it is refused
-      # by any other host that answers at the address.
-      record Signed, signer : Burl::Identity::Signs, host_fingerprint : String
+      # by any other host that answers at the address. `home_name` is what
+      # a pairing record calls that home, for `NOT_HOME`; the desk keeps none.
+      record Signed, signer : Burl::Identity::Signs, host_fingerprint : String, home_name : String? = nil
 
       # The host answered, and the answer was no.
       #
@@ -192,9 +193,7 @@ module Burl
                             known_hosts : String = KnownHosts.path) : {Identity, KnownHosts::Verdict}
         identity = identify(base_url, code)
         if (named = expect || paired_host(code)) && named != identity.fingerprint
-          raise Unverified.new(
-            "#{base_url} offered #{identity.fingerprint} and you named #{named}. " \
-            "Nothing was fetched")
+          raise Unverified.new(other_host_sentence(base_url, code, expect, identity.fingerprint, named))
         end
         {identity, KnownHosts.check!(base_url, identity.fingerprint, known_hosts)}
       end
@@ -487,7 +486,7 @@ module Burl
               file = open_partial(partial)
               begin
                 file.truncate(0) if start.zero?
-                streamed, interrupted = stream_body(bounded(response.body_io, total, start, spoil: -> { partial.try { |path| File.delete?(path) }; nil }), file)
+                streamed, interrupted = stream_body(bounded(base_url, response.body_io, total, start, spoil: -> { partial.try { |path| File.delete?(path) }; nil }), file)
                 written = start + streamed
               ensure
                 file.close
@@ -495,7 +494,7 @@ module Burl
               bytes = File.open(partial, "rb", &.getb_to_end) unless interrupted
             else
               buffer = IO::Memory.new
-              streamed, interrupted = stream_body(bounded(response.body_io, total, start, in_memory: true), buffer)
+              streamed, interrupted = stream_body(bounded(base_url, response.body_io, total, start, in_memory: true), buffer)
               written = streamed
               bytes = buffer.to_slice unless interrupted
             end
@@ -708,7 +707,7 @@ module Burl
                 write_meta(meta_path, tag, length)
               end
 
-              streamed, interrupted = stream_body(bounded(response.body_io, total, start, spoil: -> { discard(partial, meta_path) }), file, digest,
+              streamed, interrupted = stream_body(bounded(base_url, response.body_io, total, start, spoil: -> { discard(partial, meta_path) }), file, digest,
                 progress.try { |hook| ->(so_far : Int64) { hook.call(start + so_far, total); nil } })
             ensure
               file.close

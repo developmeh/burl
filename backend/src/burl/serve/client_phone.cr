@@ -71,7 +71,7 @@ module Burl
                 raise refused(status, reason, read_capped(answer.body_io).strip, answer.headers)
               end
               announced = raw_length(answer.headers)
-              File.open(temp, "wb") { |file| receive(bounded(answer.body_io, announced), file, announced || 0_i64, progress) }
+              File.open(temp, "wb") { |file| receive(bounded(base_url, answer.body_io, announced), file, announced || 0_i64, progress) }
               answer
             end || raise(Error.new("#{base_url} closed the connection without answering"))
           ensure

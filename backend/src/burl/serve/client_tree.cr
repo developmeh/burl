@@ -42,7 +42,7 @@ module Burl
                 raise refused(status, reason, read_capped(response.body_io).strip, response.headers)
               end
               announced = raw_length(response.headers)
-              {read_tree(bounded(response.body_io, announced, in_memory: true), announced, progress), response.headers[Host::DIGEST_HEADER]?}
+              {read_tree(bounded(base_url, response.body_io, announced, in_memory: true), announced, progress), response.headers[Host::DIGEST_HEADER]?}
             end
           end
         end

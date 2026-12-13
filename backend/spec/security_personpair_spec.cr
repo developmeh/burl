@@ -221,19 +221,19 @@ describe "Adding a person by code: what the asker's proof is good for" do
 
   # The statement from before the number names only the two keys. A home
   # that gives numbers takes it from nobody, with a number in the body
-  # or without one, and says the asker is the older burl.
+  # or without one: it is not the signature asked for.
   it "refuses the older statement, with a number in the body and without one" do
     lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
     secpp_serve(lenovo) do |host, gate, _db|
       older = dana.sign(Burl::Serve::Host.person_legacy_statement(dana.fingerprint, lenovo.fingerprint))
       bare = secpp_post_request(host, gate, secpp_body(dana, older))
       bare.status_code.should eq(400)
-      bare.body.should contain(Burl::Serve::Host::PERSON_OLD_ASKER)
+      bare.body.should contain("that proof is not this key's signature")
       given = Burl::Serve::Client.person_home(host.base_url, gate.code).nonce.not_nil!
       numbered = JSON.parse(secpp_body(dana, older)).as_h.merge({"nonce" => JSON::Any.new(given)})
       answer = secpp_post_request(host, gate, numbered.to_json)
       answer.status_code.should eq(400)
-      answer.body.should contain(Burl::Serve::Host::PERSON_OLD_ASKER)
+      answer.body.should contain("that proof is not this key's signature")
       host.person_requests.should be_empty
     end
   end

@@ -67,6 +67,22 @@ module Burl
         code.host_fingerprint if code.is_a?(Signed)
       end
 
+      # Said by a paired machine that knows home's name, when another
+      # machine answers at home's address: the address, then the name.
+      NOT_HOME = "%s is not %s. Nothing was fetched."
+
+      # What `.authenticate` says when the machine at `base_url` offered a
+      # key other than the one `named`. A fingerprint a person named
+      # (`expect`) reads beside the one offered. A paired machine named
+      # nobody: with home's name in its credential it says `NOT_HOME`,
+      # and with none it says the same line as for a named fingerprint.
+      private def self.other_host_sentence(base_url : String, code : Credential, expect : String?,
+                                           offered : String, named : String) : String
+        home = code.home_name if code.is_a?(Signed) && expect.nil?
+        return NOT_HOME % {base_url, home} if home
+        "#{base_url} offered #{offered} and you named #{named}. Nothing was fetched"
+      end
+
       private def self.signed(base_url : String, code : Signed, statement : Bytes) : Bytes
         code.signer.sign(statement)
       rescue ex : Burl::Identity::SignRefused

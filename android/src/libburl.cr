@@ -799,7 +799,7 @@ fun jni_offer_kept = "Java_co_burl_droid_Engine_offerKept"(env : LibJNI::JNIEnv,
     kept = Burl::PhoneEngine.kept_at(url, BurlJni.from_jstring(env, store), signer) ||
            raise Burl::PhoneEngine::Refused.new("this phone keeps no pairing for the notebook home serves now")
     BurlJni.kept = kept
-    droidkey_offer_json(Burl::PhoneEngine.offer(url, Burl::Serve::Client::Signed.new(signer, kept.host_fingerprint)))
+    droidkey_offer_json(Burl::PhoneEngine.offer(url, Burl::Serve::Client::Signed.new(signer, kept.host_fingerprint, kept.home_name)))
   end
 end
 
@@ -812,7 +812,7 @@ fun jni_pull_kept = "Java_co_burl_droid_Engine_pullKept"(env : LibJNI::JNIEnv, t
   BurlJni.answer(env) do
     Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
     kept = BurlJni.kept || raise Burl::PhoneEngine::Refused.new("no kept pairing was found for this add")
-    signed = Burl::Serve::Client::Signed.new(BurlJni.signer(env, key, raw, name), kept.host_fingerprint)
+    signed = Burl::Serve::Client::Signed.new(BurlJni.signer(env, key, raw, name), kept.host_fingerprint, kept.home_name)
     Burl::PhoneEngine.pull_first(BurlJni.from_jstring(env, base_url), signed, BurlJni.from_jstring(env, note),
       BurlJni.from_jstring(env, path), BurlJni.progress(env, listener)).copy_id
   end

@@ -137,7 +137,7 @@ describe "Burl::PhoneEngine#sync, signed, and the host it paired with" do
         sdown_proves("127.0.0.2", Burl::Serve::HostKey.generate, home.notebook) do |elsewhere|
           sdown_readdress!(app, dir, elsewhere)
           Burl::Serve::KnownHosts.fingerprint_for("127.0.0.2").should be_nil
-          expect_raises(Burl::Serve::Client::Unverified) do
+          expect_raises(Burl::Serve::Client::Unverified, "#{elsewhere} is not nixos. Nothing was fetched.") do
             sdown_sync(app, dir, phone, home.active.stable_id)
           end
           Burl::Serve::KnownHosts.fingerprint_for("127.0.0.2").should be_nil
@@ -163,6 +163,34 @@ describe "Burl::PhoneEngine#sync, signed, and the host it paired with" do
           end
           refused.status.should eq(404)
           Burl::Serve::KnownHosts.fingerprint_for("127.0.0.2").should eq(host_key.fingerprint)
+        end
+      end
+    end
+  end
+
+  # A credential that keeps no name for home (the desk's) says the line a
+  # named fingerprint gets.
+  it "names both fingerprints when the credential keeps no name for home" do
+    sdown_env do |_app|
+      paired_with = Burl::Serve::HostKey.generate.fingerprint
+      sdown_proves("127.0.0.2", other = Burl::Serve::HostKey.generate, "nb") do |elsewhere|
+        credential = Burl::Serve::Client::Signed.new(sdown_signer("Galaxy S24"), paired_with)
+        expect_raises(Burl::Serve::Client::Unverified,
+          "#{elsewhere} offered #{other.fingerprint} and you named #{paired_with}. Nothing was fetched") do
+          Burl::Serve::Client.authenticate(elsewhere, credential)
+        end
+      end
+    end
+  end
+
+  it "names both fingerprints when a person named one, whatever the credential keeps" do
+    sdown_env do |_app|
+      named = Burl::Serve::HostKey.generate.fingerprint
+      sdown_proves("127.0.0.2", other = Burl::Serve::HostKey.generate, "nb") do |elsewhere|
+        credential = Burl::Serve::Client::Signed.new(sdown_signer("Galaxy S24"), named, "lenovo")
+        expect_raises(Burl::Serve::Client::Unverified,
+          "#{elsewhere} offered #{other.fingerprint} and you named #{named}. Nothing was fetched") do
+          Burl::Serve::Client.authenticate(elsewhere, credential, expect: named)
         end
       end
     end
@@ -278,7 +306,7 @@ describe "Burl::Serve::Client and an answer longer than its announced length" do
   it "stops reading a tree by diff at the announced length" do
     sdown_sends(sdown_long, SDOWN_ANNOUNCED) do |url|
       seen = 0_i64
-      expect_raises(Burl::Serve::Client::Corrupt) do
+      expect_raises(Burl::Serve::Client::Corrupt, "#{url} sent more than it said it would. Nothing was kept.") do
         Burl::Serve::Client.sync_tree(url, SDOWN_CODE, [] of String, [] of String,
           progress: ->(got : Int64, _total : Int64?) { seen = got; nil })
       end

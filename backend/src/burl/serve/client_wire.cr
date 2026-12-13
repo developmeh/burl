@@ -28,8 +28,12 @@ module Burl
       # home puts on what it receives (`Host::MAX_RECEIVE_BYTES`).
       MAX_ANSWER_BYTES = 1_i64 << 30
 
-      # Said when an answer runs past its limit; `%d` is the limit.
-      OVER_LENGTH = "the host sent more than the %d bytes this answer may hold; nothing was kept"
+      # Said when an answer runs past the length its host announced; `%s`
+      # is the address asked.
+      OVER_LENGTH = "%s sent more than it said it would. Nothing was kept."
+      # Said when what stopped the read is `MAX_ANSWER_BYTES`: the host
+      # announced no length, or more than an answer read into memory holds.
+      OVER_CAP = "%s sent more than 1 GiB. Nothing was kept."
 
       # An answer's body, read no further than `limit` bytes. The count is
       # of the bytes this side reads, so of a gzip body's decoded bytes:
@@ -39,7 +43,7 @@ module Burl
       # `spoil`, when given, runs just before that raise: it deletes what
       # the caller had already put on disk.
       private class Bounded < IO
-        def initialize(@source : IO, @limit : Int64, @spoil : Proc(Nil)? = nil)
+        def initialize(@source : IO, @limit : Int64, @said : String, @spoil : Proc(Nil)? = nil)
           @taken = 0_i64
         end
 
@@ -50,7 +54,7 @@ module Burl
             extra = uninitialized UInt8[1]
             return 0 if @source.read(extra.to_slice) == 0
             @spoil.try &.call
-            raise Corrupt.new(OVER_LENGTH % @limit)
+            raise Corrupt.new(@said)
           end
           got = @source.read(slice[0, Math.min(slice.size.to_i64, room).to_i32])
           @taken += got
@@ -67,11 +71,12 @@ module Burl
       # resumed answer starts, so the body may hold what is left after it.
       # `in_memory` is for a body gathered whole before it is used: no
       # announcement lifts that one past `MAX_ANSWER_BYTES`.
-      private def self.bounded(body : IO, announced : Int64?, from : Int64 = 0_i64, in_memory : Bool = false,
+      private def self.bounded(host : String, body : IO, announced : Int64?, from : Int64 = 0_i64, in_memory : Bool = false,
                                spoil : Proc(Nil)? = nil) : IO
         limit = announced ? announced - from : MAX_ANSWER_BYTES
         limit = Math.min(limit, MAX_ANSWER_BYTES) if in_memory
-        Bounded.new(body, Math.max(limit, 0_i64), spoil)
+        said = announced && announced - from == limit ? OVER_LENGTH : OVER_CAP
+        Bounded.new(body, Math.max(limit, 0_i64), said % host, spoil)
       end
     end
   end

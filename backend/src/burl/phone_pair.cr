@@ -130,7 +130,7 @@ module Burl
     # (an older home: the add asks for a code), or when nothing answers.
     def self.kept_at(base_url : String, store : String, signer : Identity::Signs) : Paired?
       pairings(store).select { |p| p.address == base_url }.each do |candidate|
-        credential = Serve::Client::Signed.new(signer, candidate.host_fingerprint)
+        credential = Serve::Client::Signed.new(signer, candidate.host_fingerprint, candidate.home_name)
         identity = begin
           Serve::Client.identify(base_url, credential)
         rescue Serve::Client::Error
@@ -290,7 +290,7 @@ module Burl
     # with, and is refused.
     def self.move_address(dir : String, store : String, new_url : String, signer : Identity::Signs) : AddressMove
       paired = paired(dir, store) || raise Refused.new("this notebook is not paired, so there is nothing to sign with")
-      credential = Serve::Client::Signed.new(signer, paired.host_fingerprint)
+      credential = Serve::Client::Signed.new(signer, paired.host_fingerprint, paired.home_name)
       stopped = false
       identity = begin
         reach(new_url) { Serve::Client.identify(new_url, credential) }
@@ -317,7 +317,7 @@ module Burl
     # accepted it.
     def self.credential(dir : String, store : String, signer : Identity::Signs) : Serve::Client::Signed
       paired = paired(dir, store) || raise Refused.new("this phone is not paired with home yet")
-      Serve::Client::Signed.new(signer, paired.host_fingerprint)
+      Serve::Client::Signed.new(signer, paired.host_fingerprint, paired.home_name)
     end
 
     private def self.keep!(store : String, paired : Paired) : Nil
