@@ -1,0 +1,7 @@
+# Plan 281 SERVECLICKFOCUS: after Tab, a click on the address field gives
+# it the keyboard back. The one caret is in the address field, whose text
+# row is at 218, where `serve-panel-open` has it before any Tab.
+mode Serve
+field_text none
+region_count panel.serve.caret 1
+region panel.serve.caret 292 218 2 16

@@ -4832,6 +4832,14 @@ serve-panel-running	file-menu,serve,serve-start	4	1000x700
 # Tab at 1000x700, where both fields are in view, so the one caret's
 # position says which field has the keyboard (plan 285 backlog, W7).
 serve-panel-tab	file-menu,serve,pull-focus-next	4	1000x700
+# A click on a field gives it the keyboard, as Tab does (plan 281,
+# SERVECLICKFOCUS): the code field clicked from the address, and the
+# address clicked back after Tab. `frame:1` first, so a frame has drawn the
+# fields the click is tested against. The code field is 262-286 at x 288 and
+# the address 214-238 (`serve-panel-tab`, `serve-panel-open`). Both draw as
+# the keyboard-only frames do: the click changes which field has the caret.
+serve-click-code	file-menu,serve,frame:1,click:300:274	4	1000x700
+serve-click-address	file-menu,serve,pull-focus-next,frame:1,click:300:226	4	1000x700
 # A selection belongs to the field with the keyboard (plan 285 backlog,
 # W7): the address selected, then Tab. `serve-panel-selection` is the
 # presence control, before the Tab.

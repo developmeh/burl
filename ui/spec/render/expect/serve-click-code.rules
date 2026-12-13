@@ -1,0 +1,7 @@
+# Plan 281 SERVECLICKFOCUS: a click on the code field gives it the
+# keyboard. The one caret is in the code field, whose text row is at 266,
+# where `serve-panel-tab` puts it with Tab.
+mode Serve
+field_text none
+region_count panel.serve.caret 1
+region panel.serve.caret 292 266 2 16
