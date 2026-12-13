@@ -59,20 +59,23 @@ private def cpd_body(db : Burl::Database, title : String) : String
   db.db.query_one("SELECT body FROM notes WHERE title = ?", title, as: String)
 end
 
-# A proxy in front of `upstream` that turns the first `misses` requests for
-# `/file/<hash>` (every one when `misses` is negative) into home's own
-# signed 404, by asking it for a hash it holds nothing under, and passes
-# everything else through: home failing to send an attachment its tree
-# names, which `Serve::Host` no longer does. The host proof covers only
-# the nonce, so the client accepts that 404 as home's.
-private def cpd_flaky(upstream : String, misses : Int32, &)
+# A proxy in front of `upstream` that stands in for home failing to send an
+# attachment its tree names, which `Serve::Host` no longer does. It turns
+# the first `misses` requests for `/file/<hash>` (every one when `misses`
+# is negative) into home's own 404, by asking it for a hash it holds
+# nothing under, and passes everything else through. It holds home's key
+# pair (`key`) and signs the reply it makes, for the path the client
+# asked for.
+private def cpd_flaky(upstream : String, misses : Int32, key : Burl::Serve::HostKey, &)
   left = misses
   server = HTTP::Server.new do |ctx|
     request = ctx.request
     resource = request.resource
+    made = false
     if request.path.starts_with?("/file/") && left != 0
       left -= 1 if left > 0
       resource = "/file/#{"0" * 64}"
+      made = true
     end
     headers = request.headers.dup
     {"Host", "Accept-Encoding", "Range", "If-Range"}.each { |name| headers.delete(name) }
@@ -82,6 +85,10 @@ private def cpd_flaky(upstream : String, misses : Int32, &)
     answer.headers.each do |name, values|
       next if {"content-length", "content-encoding", "transfer-encoding"}.includes?(name.downcase)
       values.each { |value| ctx.response.headers.add(name, value) }
+    end
+    if made && (nonce = request.headers[Burl::Serve::Host::NONCE_HEADER]?)
+      ctx.response.headers[Burl::Serve::Host::HOST_SIGNATURE_HEADER] =
+        key.pair.sign_reply(request.method, request.resource, answer.status_code, nonce)
     end
     ctx.response.write(answer.body.to_slice)
   end
@@ -199,7 +206,7 @@ describe "burl-backend pull by diff" do
       home.save
       desk_path = desk.path
       desk.close
-      cpd_flaky(host.base_url, misses: 0) do |url|
+      cpd_flaky(host.base_url, misses: 0, key: host.host_key) do |url|
         with_scratch_path do |dest|
           status, out, err = cpd_run(["pull", desk_path, url, dest, "--code=#{gate.code}"])
           err.should eq("")
@@ -221,7 +228,7 @@ describe "burl-backend pull by diff" do
       home.save
       desk_path = desk.path
       desk.close
-      cpd_flaky(host.base_url, misses: 1) do |url|
+      cpd_flaky(host.base_url, misses: 1, key: host.host_key) do |url|
         with_scratch_path do |dest|
           status, out, err = cpd_run(["pull", desk_path, url, dest, "--code=#{gate.code}"])
           err.should eq("")
@@ -248,7 +255,7 @@ describe "burl-backend pull by diff" do
       desk.save
       desk_path = desk.path
       desk.close
-      cpd_flaky(host.base_url, misses: -1) do |url|
+      cpd_flaky(host.base_url, misses: -1, key: host.host_key) do |url|
         with_scratch_path do |dest|
           status, out, err = cpd_run(["pull", desk_path, url, dest, "--code=#{gate.code}"])
           err.should eq("")
