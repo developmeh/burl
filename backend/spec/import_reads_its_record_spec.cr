@@ -192,6 +192,21 @@ describe "an import reads what the copy's record holds (plan 2542)" do
     end
   end
 
+  # The order of the gates: a copy whose object store is damaged is told
+  # so, in that gate's words, even when its rows differ from its record
+  # as well.
+  it "names a damaged object store first, on a copy whose rows also differ" do
+    irr_pair do |home, copy|
+      irr_edit(copy) { |theirs| Burl::Notes.new(theirs.db).create(nil, "Planted", body: "after the copy") }
+      irr_raw(copy, "DELETE FROM objects WHERE kind = 'block' AND body LIKE '%after the copy%'; " \
+                    "UPDATE blocks SET text = 'changed' WHERE text = 'two'")
+      before = irr_state(home)
+      expect_raises(Burl::Import::Refused, /which neither file holds/) { home.import_report(copy) }
+      expect_raises(Burl::Import::Refused, /which neither file holds/) { home.import_from!(copy) }
+      irr_state(home).should eq(before)
+    end
+  end
+
   it "stops a copy whose file setting differs from its record" do
     irr_stopped("UPDATE file_settings SET value = '120' WHERE key = 'wrap_at'")
   end

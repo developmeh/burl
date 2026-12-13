@@ -190,27 +190,39 @@ describe "#525: guidance as an object hung off a note" do
 
     # The other side: a copy with NO guidance_blocks table, as a build from
     # before #525 wrote it, is ordinary and drains -- so a fix that refused
-    # every drain would fail here. NOT a test of the sqlite_master guard's
-    # "absent" branch: the drain opens its scratch copy through
-    # `Database.open`, whose `Migrate.run` creates the missing table first,
-    # so the read always finds one. Measured: the same example passes with
-    # the guard replaced by an unconditional read (lane-guidancedrain).
+    # every drain would fail here. The copy is taken before the note has
+    # guidance, so neither its tree nor its rows ever held any, and then
+    # the table is dropped: the shape of the file it stands for. NOT a
+    # test of the sqlite_master guard's "absent" branch: the drain opens
+    # its scratch copy through `Database.open`, whose `Migrate.run` creates
+    # the missing table first, so the read always finds one. Measured: the
+    # same example passes with the guard replaced by an unconditional read
+    # (lane-guidancedrain).
     it "still drains a copy whose guidance_blocks was dropped (the scratch's migration recreates it)" do
-      with_fork do |home, copy_path, _|
-        with_copy(copy_path) do |copy, notes, _|
-          notes.rename(note_titled(copy, "Alpha").id, "Alpha from the copy")
-        end
-        raw = DB.open("sqlite3://#{copy_path}")
-        begin
-          raw.exec "DROP TABLE guidance_blocks"
-        ensure
-          raw.close
-        end
-        before = guidance_of(home, "Alpha")
+      with_test_db do |home|
+        with_scratch_path do |copy_path|
+          note = Burl::Notes.new(home.db).create(nil, "Alpha", body: "one\ntwo\nthree")
+          home.save
+          home.publish_copy_to(copy_path)
+          Burl::Guidance.new(home.db).set(note.id,
+            ["prefer short sentences", "cite the ticket", "never guess a number"])
+          home.save
+          with_copy(copy_path) do |copy, notes, _|
+            notes.rename(note_titled(copy, "Alpha").id, "Alpha from the copy")
+          end
+          raw = DB.open("sqlite3://#{copy_path}")
+          begin
+            raw.exec "DROP TABLE guidance_blocks"
+          ensure
+            raw.close
+          end
+          before = guidance_of(home, "Alpha")
 
-        home.import_from!(copy_path)
+          home.import_from!(copy_path)
 
-        guidance_of(home, "Alpha from the copy").should eq(before)
+          before.size.should eq(3)
+          guidance_of(home, "Alpha from the copy").should eq(before)
+        end
       end
     end
 

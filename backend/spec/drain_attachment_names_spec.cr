@@ -26,6 +26,9 @@ private def dan_pair(name : String, &)
         Burl::Attachments.new(copy.db).add_sqlar(trip.id, "shot.png", "png bytes".to_slice)
         copy.db.exec "UPDATE sqlar SET name = ?, filename = ? WHERE note_id = ?",
           "notes/#{trip.id}/#{name}", name, trip.id
+        # The copy as a burl that wrote that name would leave it: the
+        # note hashed again from its rows.
+        copy.merkle.touch!(trip.id)
       ensure
         copy.save
         copy.close

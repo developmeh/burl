@@ -37,10 +37,11 @@ module Burl
     # `note_hashes`: that table is rows as well, and the root is what a
     # base and a signature name.
     #
-    # Asked in `.read_file`, after the copy's claims and its keys are
-    # judged, so a copy with no live root, no lineage, or a key in the
-    # wrong shape is still told so in those words. What the tree does not
-    # cover is not judged here: a file setting's time and device
+    # Asked in `.read_file` as the last gate before an object is adopted:
+    # after the copy's claims, its keys and its object store are judged,
+    # so a copy with no live root, no lineage, a key in the wrong shape
+    # or a damaged store is still told so in those words. What the tree
+    # does not cover is not judged here: a file setting's time and device
     # (ADR-0040, section 3), shaders and bindings.
     private def self.record_checks!(tconn : DB::Connection, recorded : String) : Nil
       raise Refused.new(RECORD_MISMATCH) unless Merkle.new(tconn).compute.root_hash == recorded
@@ -126,7 +127,6 @@ module Burl
         theirs.db.using_connection do |tconn|
           claims = file_claims(conn, tconn)
           refuse_bad_ordinals!(tconn, "main") # rule:fileordinals
-          record_checks!(tconn, claims.theirs_root)
 
           # `WriteTransaction.open`'s refusals, asked by hand before the
           # first write on home's connection (plan 285, UNKNOWNSCHEMA):
@@ -144,6 +144,7 @@ module Burl
           home = Merkle.new(conn)
           store = Merkle.new(tconn)
           checked = validate_file_objects!(home, store, claims.theirs_root)
+          record_checks!(tconn, claims.theirs_root)
           adopt_file!(conn, home, store, claims.theirs_root, checked)
           # A vouched base is the fork's tree, and this copy lacks its note
           # and root objects, so `.require_base!` would refuse it. It is
