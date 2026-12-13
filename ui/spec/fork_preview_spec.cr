@@ -58,8 +58,11 @@ describe "the import preview for a fork (plan 412 F2)" do
 
   it "says how many notes the fork left alone, in the frame's words" do
     with_app_and_fork do |app, _|
-      app.fork_outside_line(4).should eq("the 4 notes outside the fork are not touched")
-      app.fork_outside_line(1).should eq("the 1 note outside the fork is not touched")
+      left = ->(outside : Int32) { Burl::Import::ForkSummary.new("Plan", 1, outside) }
+      app.fork_outside_line(left.call(4)).should eq("the 4 notes outside the fork are not touched")
+      app.fork_outside_line(left.call(1)).should eq("the 1 note outside the fork is not touched")
+      reached = left.call(4).copy_with(reach: Burl::Import::ForkReach.new(created: 1, lines: 2))
+      app.fork_outside_line(reached).should eq("outside the fork: 1 note created, 2 lines added")
       app.fork_note_count(4).should eq("4 notes")
       app.fork_note_count(1).should eq("1 note")
     end

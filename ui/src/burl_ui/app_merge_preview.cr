@@ -511,51 +511,20 @@ module Burl
                 (fork ? MERGE_PREVIEW_LINE_H : 0) +
                 (fork.try(&.linked_unidentified) ? MERGE_PREVIEW_LINE_H : 0)
         fit = (limit - row - below) // MERGE_PREVIEW_LINE_H
-        total = report.notes.size + report.blocks.size + report.identity_links.size +
-                report.identity_revocations.size + report.identity_kept.size
-        budget = total <= fit ? total : {fit - 1, 0}.max
-        shown = 0
-        report.notes.each do |change|
-          break if shown >= budget
-          draw_preview_line(merge_preview_row(change.kind, change.title, text_w), left, row,
-            MENU_FONT_SIZE, Palette.text)
+        # One list in drawing order, and nil for the heading over a fork's
+        # rows outside it, which is one more line of the same budget.
+        rows = merge_preview_rows(report)
+        budget = rows.size <= fit ? rows.size : {fit - 1, 0}.max
+        rows.first(budget).each do |entry|
+          if entry
+            draw_preview_line(merge_preview_row(entry[0], entry[1], text_w), left, row, MENU_FONT_SIZE, Palette.text)
+          else
+            draw_preview_line(Burl::Import::ForkReach::HEADING, left, row, MENU_FONT_SIZE, Palette.muted)
+            record_region("panel.merge_preview.outside", left, row, text_w, MERGE_PREVIEW_LINE_H)
+          end
           row += MERGE_PREVIEW_LINE_H
-          shown += 1
         end
-        report.blocks.each do |change|
-          break if shown >= budget
-          draw_preview_line(merge_preview_row(change.kind, merge_preview_block_text(change), text_w),
-            left, row, MENU_FONT_SIZE, Palette.text)
-          row += MERGE_PREVIEW_LINE_H
-          shown += 1
-        end
-        # A link half is a row of its own (`f4-fork-new-link`, mark 2),
-        # under the note and line rows and out of the same budget.
-        report.identity_links.each do |link|
-          break if shown >= budget
-          draw_preview_line(merge_preview_row("link", "#{link.name}: #{link.row_text}", text_w),
-            left, row, MENU_FONT_SIZE, Palette.text)
-          row += MERGE_PREVIEW_LINE_H
-          shown += 1
-        end
-        # A key revocation (`f4b-p1`, `f4b-p2`) and a half set aside because
-        # its key is ended (`f4b-p3`) are rows of their own, after the link
-        # rows and out of the same budget.
-        report.identity_revocations.each do |revocation|
-          break if shown >= budget
-          draw_preview_line(merge_preview_row("revoked", revocation.row_text, text_w),
-            left, row, MENU_FONT_SIZE, Palette.text)
-          row += MERGE_PREVIEW_LINE_H
-          shown += 1
-        end
-        report.identity_kept.each do |kept|
-          break if shown >= budget
-          draw_preview_line(merge_preview_row("kept", kept.row_text, text_w),
-            left, row, MENU_FONT_SIZE, Palette.text)
-          row += MERGE_PREVIEW_LINE_H
-          shown += 1
-        end
-        remaining = total - shown
+        remaining = rows.skip(budget).compact.size
         if remaining > 0
           draw_preview_line("  ... and #{remaining} more", left, row, MENU_FONT_SIZE, Palette.muted)
           record_region("panel.merge_preview.more", left, row, text_w, MERGE_PREVIEW_LINE_H)
@@ -564,13 +533,35 @@ module Burl
         row
       end
 
+      # The preview's rows as kind and text, in drawing order: notes, then
+      # lines, then a link half each (`f4-fork-new-link`, mark 2), a key
+      # revocation each (`f4b-p1`, `f4b-p2`) and a half set aside because
+      # its key is ended (`f4b-p3`). A fork's rows outside it come last,
+      # after a nil that stands for their heading.
+      private def merge_preview_rows(report : Burl::Import::Report) : Array({String, String}?)
+        notes, notes_outside = report.notes.partition { |change| !change.outside }
+        blocks, blocks_outside = report.blocks.partition { |change| !change.outside }
+        rows = [] of {String, String}?
+        notes.each { |change| rows << {change.kind, change.title} }
+        blocks.each { |change| rows << {change.kind, merge_preview_block_text(change)} }
+        report.identity_links.each { |link| rows << {"link", "#{link.name}: #{link.row_text}"} }
+        report.identity_revocations.each { |revocation| rows << {"revoked", revocation.row_text} }
+        report.identity_kept.each { |kept| rows << {"kept", kept.row_text} }
+        return rows if notes_outside.empty? && blocks_outside.empty?
+        rows << nil
+        notes_outside.each { |change| rows << {change.kind, change.title} }
+        blocks_outside.each { |change| rows << {change.kind, merge_preview_block_text(change)} }
+        rows
+      end
+
       # The lines under the rows: a fork's two notes about what it left
       # alone, then the base the diff was taken from. Returns the next
       # free row.
       private def draw_merge_preview_tail(report : Burl::Import::Report,
                                           left : Int32, row : Int32, text_w : Int32) : Int32
         if fork = report.fork
-          draw_preview_line(fork_outside_line(fork.outside), left, row, MENU_FONT_SIZE, Palette.muted)
+          draw_preview_line(Footer.truncate(fork_outside_line(fork), text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
+            left, row, MENU_FONT_SIZE, Palette.muted)
           row += MERGE_PREVIEW_LINE_H
           if fork.linked_unidentified
             draw_preview_line(Footer.truncate(FORK_LINKED_UNIDENTIFIED, text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
@@ -636,10 +627,10 @@ module Burl
       # was not found (plan 412 F2b).
       FORK_LINKED_UNIDENTIFIED = Burl::Import::ForkSummary::LINKED_UNIDENTIFIED
 
-      # The fork-preview frame's line under the rows: the notes the fork
-      # did not carry, which no fork drain can change.
-      def fork_outside_line(outside : Int32) : String
-        Burl::Import::ForkSummary.outside_line(outside)
+      # The fork-preview frame's line under the rows: what the import does
+      # among the notes the fork did not carry, or that it touches none.
+      def fork_outside_line(fork : Burl::Import::ForkSummary) : String
+        fork.outside_line
       end
 
       # #430's three fields, rendered for a person rather than echoed.

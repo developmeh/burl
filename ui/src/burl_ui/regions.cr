@@ -412,6 +412,7 @@ module Burl
         panel.merge_preview.buttons
         panel.merge_preview.line
         panel.merge_preview.more
+        panel.merge_preview.outside
         panel.serve
         panel.serve.border
         panel.serve.field

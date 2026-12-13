@@ -155,7 +155,7 @@ module Burl
               j.field "title", merge_preview_title(report)
               fork = report.fork
               j.field "fork", fork ? fork_line(@merge_preview_path.try { |p| File.basename(p) } || "", fork) : ""
-              j.field "outside", fork ? fork_outside_line(fork.outside) : ""
+              j.field "outside", fork ? fork_outside_line(fork) : ""
               j.field "linked", fork.try(&.linked_unidentified) ? FORK_LINKED_UNIDENTIFIED : ""
               # ADR-0055: the count line as drawn, or empty when the panel
               # draws none.
