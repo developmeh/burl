@@ -456,8 +456,8 @@ module Burl
         body = context.request.body.try { |io| io.gets(MAX_PAIR_BYTES + 1) } || ""
         return refuse(context, 413, "a pair request over #{MAX_PAIR_BYTES} bytes is refused") if body.bytesize > MAX_PAIR_BYTES
         if person_body?(body)
-          # A person's request is admitted by the code it carries, never by a machine's token.
-          return refuse(context, 401, "pairing needs today's code in #{CODE_HEADER}") unless context.request.headers.has_key?(CODE_HEADER)
+          # A person's request is admitted by the code it carries, through the gate, never by a machine's token.
+          return refuse(context, 401, "pairing needs today's code in #{CODE_HEADER}") if context.request.headers.has_key?(PAIR_ASK_HEADER)
           return serve_person_request(context, body, home)
         end
         root, half = begin

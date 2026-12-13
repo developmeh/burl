@@ -309,6 +309,23 @@ describe "home takes one machine's pair request for each code (plan 2583, PF8)" 
     end
   end
 
+  it "takes no request to add a person on a machine's token, whatever code comes with it" do
+    pproof_env do |_app|
+      pproof_home do |host, gate, _home|
+        host.person_pairing = true
+        token = Burl::Serve::Client.pair_home(host.base_url, gate.code).ask.not_nil!
+        status = HTTP::Client.new(URI.parse(host.base_url)) do |http|
+          headers = HTTP::Headers{Burl::Serve::Host::PAIR_ASK_HEADER => token, Burl::Serve::Host::CODE_HEADER => "not a code",
+                                  "Content-Type" => "application/json"}
+          http.post("/pair", headers: headers, body: {kind: "person"}.to_json).status_code
+        end
+        status.should eq(401)
+        host.person_requests.should be_empty
+        host.pair_requests.should be_empty
+      end
+    end
+  end
+
   it "takes no request on a token it did not hand out" do
     pproof_env do |_app|
       pproof_home do |host, gate, home|
