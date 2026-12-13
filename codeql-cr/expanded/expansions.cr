@@ -133,9 +133,9 @@ class Recorder
 
   private def same_file?(a, b) : Bool
     case a
-    when String              then a == b
+    when String               then a == b
     when Crystal::VirtualFile then b.is_a?(Crystal::VirtualFile) && a.same?(b)
-    else                          b.nil?
+    else                           b.nil?
     end
   end
 
