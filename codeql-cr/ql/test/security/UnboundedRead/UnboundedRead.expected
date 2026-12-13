@@ -1,0 +1,6 @@
+| test.cr | 9 | flagged_body | gets_to_end | request.body.not_nil! |
+| test.cr | 13 | flagged_copy | IO.copy with no limit | source |
+| test.cr | 17 | flagged_parse | JSON.parse of a whole body or file | response.body |
+| test.cr | 18 | flagged_parse | from_json of a whole body or file | File.read(...) |
+| test.cr | 22 | flagged_client | HTTP::Client.get with no block | url |
+| test.cr | 53 | false_positive | gets_to_end | file |

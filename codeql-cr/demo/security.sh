@@ -51,7 +51,7 @@ log=$work/log.txt
 : >"$log"
 
 step() { printf '\n== %s\n' "$*"; }
-queries=(ShellInterpolation SqlInterpolation UncheckedPathJoin LocalTaint)
+queries=(ShellInterpolation SqlInterpolation UncheckedPathJoin LocalTaint UnboundedRead)
 
 step "1. build the extractor pack (nix)"
 nix build "${nixq[@]}" "$repo#codeql-cr-pack" --out-link "$work/pack" >>"$log" 2>&1
@@ -73,6 +73,8 @@ cat "$work/test.out" >>"$log"
 for t in "${queries[@]}"; do
   for q in "$t" "${t}Alert"; do
     dir=$work/ql/test/security/$t
+    # A query with no alert form has no *Alert.qlref: read its table rows only.
+    [ -e "$dir/$q.qlref" ] || continue
     want=$(grep -c '^|' "$dir/$q.expected" || true)
     if [ -e "$dir/$q.actual" ]; then
       echo "$q: THE ROWS DIFFER FROM $q.expected"
