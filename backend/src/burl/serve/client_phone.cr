@@ -48,7 +48,11 @@ module Burl
           have.try { |hash| params.add "have", hash }
         end
         uri = URI.parse(base_url)
-        temp = "#{destination}.part"
+        # In a directory of its own beside the destination, as a pull keeps
+        # its partial (`client_partials.cr`, plan 2542 ATREST M2).
+        pull_dir = pull_dir_for(destination)
+        owned_pull_dir!(pull_dir)
+        temp = File.join(pull_dir, "fork.part")
         File.delete?(temp)
         target = "#{at(base_url, route)}?#{query}"
         host = uri.host || raise Error.new("#{base_url} names no host")
@@ -71,7 +75,7 @@ module Burl
                 raise refused(status, reason, read_capped(answer.body_io).strip, answer.headers)
               end
               announced = raw_length(answer.headers)
-              File.open(temp, "wb") { |file| receive(bounded(base_url, answer.body_io, announced), file, announced || 0_i64, progress) }
+              File.open(temp, "wb", perm: PARTIAL_MODE) { |file| receive(bounded(base_url, answer.body_io, announced), file, announced || 0_i64, progress) }
               answer
             end || raise(Error.new("#{base_url} closed the connection without answering"))
           ensure
@@ -91,6 +95,7 @@ module Burl
         end
         copy_id = response.headers[Host::COPY_HEADER]? || raise Error.new("#{base_url} sent a fork with no copy id")
         File.rename(temp, destination)
+        Dir.delete(pull_dir) rescue nil
         Forked.new(copy_id, File.size(destination), response.headers[Host::RETIRED_HEADER]?)
       end
 

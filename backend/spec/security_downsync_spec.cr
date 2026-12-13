@@ -324,7 +324,7 @@ describe "Burl::Serve::Client and an answer longer than its announced length" do
         end
         seen.should be <= SDOWN_ANNOUNCED
         File.exists?(destination).should be_false
-        File.exists?("#{destination}.part").should be_false
+        File.exists?(File.join(Burl::Serve::Client.pull_dir_for(destination), "fork.part")).should be_false
       end
     end
   end
