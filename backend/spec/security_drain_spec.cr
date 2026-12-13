@@ -58,6 +58,15 @@ describe "the drain, judged harder (plan 1967, fix batch 2b)" do
     # scenarios do), so a copy whose siblings share a key still drains.
     it "still drains a copy whose two siblings share a key, which SortKey does write" do
       sdr_pair("UPDATE notes SET sort_key = (SELECT sort_key FROM notes WHERE title = 'One') WHERE title = 'Two'") do |home, copy|
+        # The copy as a burl that wrote those keys would leave it: its
+        # tree hashed from its rows, so the import reads it.
+        twins = Burl::Database.open(copy)
+        begin
+          twins.merkle.rebuild!
+        ensure
+          twins.save
+          twins.close
+        end
         Burl::Import.apply!(home, copy, origin: "sender")
       end
     end

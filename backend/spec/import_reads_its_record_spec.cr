@@ -26,7 +26,8 @@ private def irr_pair(raw_sql : String? = nil, &)
   with_test_db do |home|
     notes = Burl::Notes.new(home.db)
     alpha = notes.create(nil, "Alpha", body: "one\ntwo\nthree")
-    notes.create(nil, "Beta", body: "four")
+    beta = notes.create(nil, "Beta", body: "four")
+    notes.attachments.add_chunked(beta.id, "talk.pdf", "pdf bytes".to_slice)
     Burl::Guidance.new(home.db).set(alpha.id, ["rule one"])
     line = home.db.query_one("SELECT stable_id FROM blocks WHERE note_id = ? ORDER BY ordinal LIMIT 1",
       alpha.id, as: String)
@@ -174,6 +175,21 @@ describe "an import reads what the copy's record holds (plan 2542)" do
 
   it "stops a copy whose remark differs from its record" do
     irr_stopped("UPDATE annotations SET text = 'changed'")
+  end
+
+  it "stops a copy whose attachment's name differs from its record" do
+    irr_stopped("UPDATE note_files SET filename = 'other.pdf'")
+  end
+
+  # Two siblings may share a sort key (two copies of one device each
+  # write the first key), and the tree is hashed over the children in key
+  # order. A copy that holds such twins and was written by burl passes.
+  it "merges a copy whose two notes share a sort key" do
+    irr_pair("UPDATE notes SET sort_key = (SELECT sort_key FROM notes WHERE title = 'Alpha') WHERE title = 'Beta'") do |home, copy|
+      irr_edit(copy, &.merkle.rebuild!)
+      home.import_report(copy)
+      home.import_from!(copy)
+    end
   end
 
   it "stops a copy whose file setting differs from its record" do
