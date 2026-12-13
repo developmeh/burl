@@ -208,7 +208,7 @@ describe "the import preview names every change (plan 280, PREVIEWGAPS)" do
           remarks.annotate(alpha.id, ipr_first_line(copy, alpha.id), "one remark")
         end
         report = home.import_report(copy_path)
-        ipr_rows(report).sort!.should eq([{"remark", "Alpha", false}, {"remark", "Beta (2)", false}])
+        ipr_rows(report).sort_by!(&.[1]).should eq([{"remark", "Alpha", false}, {"remark", "Beta (2)", false}])
       end
     end
 
