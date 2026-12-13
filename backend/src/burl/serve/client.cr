@@ -804,8 +804,11 @@ module Burl
         "#{partial_path(destination)}.meta"
       end
 
+      # Any name at the destination is refused, a link included: a link that
+      # names nothing yet would otherwise pass, and the final move would then
+      # replace it, or fail on it in a sticky directory after the whole download.
       private def self.refuse_existing!(destination : String) : Nil
-        return unless File.exists?(destination)
+        return unless File.info?(destination, follow_symlinks: false)
         raise Refused.new("#{destination} already exists; fetch somewhere else")
       end
 

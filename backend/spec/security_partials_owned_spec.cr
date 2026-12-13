@@ -161,6 +161,28 @@ describe "ATREST M2: a pull keeps its partial in a directory of its own beside t
     end
   end
 
+  it "refuses a destination name that is a dangling link, before fetching, and leaves it as it was" do
+    spo_host do |url|
+      spo_scratch do |dir, _sentinel|
+        shared = File.join(dir, "tmp")
+        Dir.mkdir(shared)
+        File.chmod(shared, 0o1777)
+        destination = File.join(shared, "pulled.burl")
+        File.symlink(File.join(dir, "not-yet"), destination)
+        expect_raises(Burl::Serve::Client::Refused, "#{destination} already exists; fetch somewhere else") do
+          Burl::Serve::Client.fetch(url, "000000", destination)
+        end
+        File.symlink?(destination).should be_true
+        File.exists?(File.join(dir, "not-yet")).should be_false
+        Dir.exists?(Burl::Serve::Client.pull_dir_for(destination)).should be_false
+        # Control: another name in the same directory pulls.
+        other = File.join(shared, "other.burl")
+        Burl::Serve::Client.fetch(url, "000000", other)
+        File.read(other).should eq(SPO_BYTES)
+      end
+    end
+  end
+
   it "does not resume or touch an older build's partial beside the destination" do
     spo_host do |url|
       spo_scratch do |dir, sentinel|
