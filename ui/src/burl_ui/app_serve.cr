@@ -361,12 +361,6 @@ module Burl
       # silently changed while it was describing a socket already open
       # would be lying about which address that socket is actually
       # listening on.
-      # Show a code (PAIR-PERSON) starts Serve with the network on (Paul,
-      # REVIEW 2187 item 12); a no-op while serving, as the toggle is.
-      def serve_lan_on! : Nil
-        @serve_lan = true unless @serve_host
-      end
-
       def toggle_serve_lan! : Nil
         return if @serve_host
         @serve_lan = !@serve_lan
@@ -411,6 +405,8 @@ module Burl
       # exception's class and message rather than swallowing either.
       def start_serving! : Nil
         return if @serve_host
+        # Show a code's own host holds the port: Serve takes it over.
+        person_close! if person_listening?
         @serve_error = nil
         begin
           host = serve_host_for(Burl::Serve::Gate.new, Burl::Serve::HostKey.load)
@@ -471,6 +467,8 @@ module Burl
       # since every caller calls it unconditionally rather than checking
       # first.
       def stop_serving! : Nil
+        # And Show a code's own host, which reads the same notebook.
+        person_close! if person_listening?
         return unless host = @serve_host
         host.close
         @serve_host = nil

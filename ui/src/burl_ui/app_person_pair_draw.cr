@@ -70,7 +70,7 @@ module Burl
 
       # ------------------------------------------------ P2
 
-      # trust-p2-show-code: the code, what it also admits, and the request's
+      # trust-p2-show-code: the code, what it admits, and the request's
       # card when one comes.
       private def draw_person_show(left : Int32, row : Int32, text_w : Int32) : Nil
         @person_row_rects.clear
@@ -85,12 +85,12 @@ module Burl
         draw_text(code, left + (text_w - code_w) // 2, row + 4, PERSON_CODE_SIZE, Palette.text, Fonts::Face::Bold)
         record_region("panel.identity.pair_code", left + (text_w - code_w) // 2, row + 4, code_w, PERSON_CODE_SIZE)
         row += PERSON_CODE_SIZE + 14
-        if error = @serve_error
+        if error = @person_listen_error
           row = trust_lines(error, left, row, text_w, color: TRACING_ERROR)
         else
           where = person_show_address.try { |a| "#{me} on #{a} . " } || ""
           draw_text("#{where}new code in #{seconds} s", left, row, TRUST_SMALL_SIZE - 1, Palette.muted)
-          draw_text("Serve is on. This code also lets them pull a copy.", left, row + 18, TRUST_SMALL_SIZE - 1, Palette.muted)
+          draw_text("This code only adds a person. It stops at Close.", left, row + 18, TRUST_SMALL_SIZE - 1, Palette.muted)
           row += 40
         end
         @person_drawn_card = request = person_card
@@ -107,8 +107,8 @@ module Burl
         digits, seconds =
           if CLOCK_OVERRIDE || @person_pinned_address
             {SERVE_PLACEHOLDER_DIGITS, SERVE_PLACEHOLDER_SECONDS}
-          elsif gate = @serve_host.try(&.gate)
-            {gate.code, gate.seconds_remaining}
+          elsif (host = person_show_host) && (code = host.person_code)
+            {code, host.person_seconds_remaining || 0}
           else
             {"", 0}
           end

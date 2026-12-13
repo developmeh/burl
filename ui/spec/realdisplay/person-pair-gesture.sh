@@ -192,7 +192,7 @@ show_code() {
   sleep 2
   CODE="$(DISPLAY="${CTX[B.disp]}" xclip -o -selection clipboard 2>/dev/null)"
   [[ "$CODE" =~ ^[0-9]{6}$ ]] || die "B's clipboard holds no code (read ${CODE:-nothing}): $(tail -3 "$RD_WORK/app.log")"
-  rd_note "B shows a code, Serve on $B_ADDRESS"
+  rd_note "B shows a code on $B_ADDRESS"
 }
 
 # A types B's address and `code`, and presses Pair.

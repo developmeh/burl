@@ -11,8 +11,9 @@ module Burl
     # and the verbs; the drawing is `app_person_pair_draw.cr`, and the
     # routes are `Serve::Host`'s and `Serve::Client`'s person halves.
     #
-    # One burl shows a code (P2): Serve's own code, with Serve started on
-    # the network if it was not running. The other types it (P3), sends
+    # One burl shows a code (P2): a code of its own, which adds a person
+    # and nothing else, on Serve when it runs or on a host started for
+    # pairing only when it does not. The other types it (P3), sends
     # this machine's key, and both screens show the same two rows of
     # words (P2, P4). Each side picks its own level and presses its own
     # Allow, which writes that side's trust record only, signed with its
@@ -30,10 +31,11 @@ module Burl
 
       @person_stage : PersonStage = PersonStage::None
 
-      # P2. Whether Show a code started Serve, so Close stops it (item 12),
-      # the level picked on the card, and the card's own line when Allow
-      # was refused.
-      @person_started_serve : Bool = false
+      # P2. The host Show a code started for pairing only, and why it could
+      # not start; the level picked on the card, and the card's own line
+      # when Allow was refused.
+      @person_host : Burl::Serve::Host? = nil
+      @person_listen_error : String? = nil
       @person_card_level : String = "verified"
       @person_card_error : String? = nil
 
@@ -88,35 +90,74 @@ module Burl
 
       # ------------------------------------------------ P2: Show a code
 
-      # P1's Show a code. Starts Serve with the network on when it is not
-      # running (Paul, item 12), and opens P2.
+      # P1's Show a code: opens P2 with a code of its own, which adds a
+      # person and nothing else (Paul, REVIEW 2558 item 6). A running Serve
+      # shows it beside its own code. With Serve off, a host is started for
+      # pairing only (`#start_person_listener!`): Serve stays off, and its
+      # settings, the LAN box included, are not touched.
       def trust_pair_show! : Nil
         identity_say!(nil)
         close_trust_choose!
         @person_card_error = nil
         @person_card_level = "verified"
-        @person_started_serve = false
-        unless @serve_host || @person_pinned_address
-          serve_lan_on!
-          start_serving!
-          @person_started_serve = !@serve_host.nil?
-        end
-        @serve_host.try(&.person_pairing=(true))
+        start_person_listener! unless @serve_host || @person_pinned_address
+        person_show_host.try(&.person_pairing=(true))
         @person_stage = PersonStage::Show
       end
 
-      # P2's Close, and Escape or Cancel over any of P2 to P4. Stops Serve
-      # only if Show a code started it. P4's Cancel withdraws its request.
+      # The host that answers for P2: Serve's when it runs, else the one
+      # Show a code started.
+      private def person_show_host : Burl::Serve::Host?
+        @person_host || @serve_host
+      end
+
+      # A host on all interfaces at Serve's port that serves pairing only,
+      # so a burl on the network can find it and type its code. A port
+      # already taken says why on P2, as Serve's own start does.
+      private def start_person_listener! : Nil
+        @person_listen_error = nil
+        host = serve_host_for(Burl::Serve::Gate.new, Burl::Serve::HostKey.load)
+        host.pairing_only = true
+        address, port = person_listen_at
+        host.bind(address, port)
+        spawn { host.listen }
+        @person_host = host
+      rescue ex
+        @person_listen_error = "could not start: #{ex.class}: #{ex.message}"
+      end
+
+      # Where that host listens: every interface, at Serve's port.
+      def person_listen_at : {String, Int32}
+        {"0.0.0.0", Burl::Serve::Host::DEFAULT_PORT}
+      end
+
+      # Stops the host Show a code started, if it did. Close calls this, and
+      # `#stop_serving!` closes P2 while it holds one, so every place that
+      # stops Serve before the notebook under it goes away stops this too.
+      def stop_person_listener! : Nil
+        @person_listen_error = nil
+        return unless host = @person_host
+        @person_host = nil
+        host.close
+      end
+
+      # Whether Show a code holds its own host on Serve's port now.
+      def person_listening? : Bool
+        !@person_host.nil?
+      end
+
+      # P2's Close, and Escape or Cancel over any of P2 to P4. Stops the
+      # host Show a code started, and leaves a running Serve running. P4's
+      # Cancel withdraws its request.
       def person_close! : Nil
         case @person_stage
         when .show?
-          @serve_host.try(&.person_pairing=(false))
-          stop_serving! if @person_started_serve
+          person_show_host.try(&.person_pairing=(false))
         when .typer?
           withdraw_person_request! unless @person_allowed
         end
+        stop_person_listener!
         close_discovery! if (@person_stage.type? || @person_stage.typer?) && @mode != Mode::Serve
-        @person_started_serve = false
         @person_generation += 1
         @person_stage = PersonStage::None
         @person_ticket = nil
@@ -127,7 +168,7 @@ module Burl
 
       # The person requests the card shows: pinned, or the live host's.
       def person_requests : Array(Burl::Serve::PairRequests::Request)
-        @person_pinned_requests || @serve_host.try(&.person_requests) || [] of Burl::Serve::PairRequests::Request
+        @person_pinned_requests || person_show_host.try(&.person_requests) || [] of Burl::Serve::PairRequests::Request
       end
 
       # The request on the card: the oldest still there.
@@ -139,7 +180,7 @@ module Burl
       # advert's, or the bound one.
       def person_show_address : String?
         return @person_pinned_address if @person_pinned_address
-        host = @serve_host || return nil
+        host = person_show_host || return nil
         host.advert.try(&.addresses.first?) || URI.parse(host.base_url).host
       rescue
         nil
@@ -155,7 +196,7 @@ module Burl
       def person_card_allow! : Nil
         @person_card_error = nil
         request = person_card || return
-        host = @serve_host || return
+        host = person_show_host || return
         home = link_home || return (@person_card_error = PAIR_NEEDS_IDENTITY)
         Burl::WriteTransaction.with_busy_timeout(0) do
           host.allow_person!(request.id, identity_store.signer(home), @person_card_level)
@@ -175,7 +216,7 @@ module Burl
       # reads that it was rejected.
       def person_card_reject! : Nil
         request = person_card || return
-        @serve_host.try(&.reject_person!(request.id))
+        person_show_host.try(&.reject_person!(request.id))
         @person_card_error = nil
       end
 
@@ -430,7 +471,7 @@ module Burl
       # would read off the screen. A step and not an action, as
       # `person-pairing-on` is, so no person can arm it.
       def person_copy_code! : Nil
-        code = @serve_host.try(&.gate.code) || return
+        code = person_show_host.try(&.person_code) || return
         Raylib.set_clipboard_text(code)
       end
 

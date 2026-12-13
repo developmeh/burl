@@ -14,6 +14,21 @@ class Burl::UI::App
     @serve_host = host
   end
 
+  # Show a code's own host listens on loopback in a spec, never on the
+  # network, at a port the system picks.
+  def person_listen_at : {String, Int32}
+    {"127.0.0.1", 0}
+  end
+
+  # What Serve holds: its host, the LAN box, and its start error.
+  def ppapp_serve_state : {Burl::Serve::Host?, Bool, String?}
+    {@serve_host, @serve_lan, @serve_error}
+  end
+
+  def ppapp_person_host : Burl::Serve::Host?
+    @person_host
+  end
+
   # P3 filled in: the address typed, the code typed.
   def ppapp_type!(url : String, code : String) : Nil
     trust_pair_type!
@@ -250,6 +265,53 @@ describe "Add a person by pairing, the showing side (PAIR-PERSON P2)" do
         # Show a code did not start this Serve, so Close leaves it serving.
         HTTP::Client.get("#{host.base_url}/").status_code.should eq(200)
       end
+    end
+  end
+
+  # REVIEW 2558 item 6: with Serve off, Show a code starts a host that
+  # serves pairing only, and Close stops it, leaving Serve as it was.
+  it "shows a code with Serve off on a host for pairing only, and Close leaves Serve as it found it" do
+    with_ppapp do |app, agent, store, db|
+      lenovo = ppapp_key(agent, "lenovo")
+      dana = ppapp_key(agent, "dana-mbp")
+      store.update! { |c| c.global = lenovo }
+      before = app.ppapp_serve_state
+      before.should eq({nil, false, nil})
+
+      app.trust_pair_show!
+      app.person_listening?.should be_true
+      app.ppapp_serve_state.should eq(before)
+      host = app.ppapp_person_host.not_nil!
+      host.pairing_only?.should be_true
+      code = host.person_code.not_nil!
+      HTTP::Client.get("#{host.base_url}/burl", headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => code}).status_code.should eq(409)
+      other = Burl::Serve::Client.person_home(host.base_url, code)
+      Burl::Serve::Client.person_request(host.base_url, code, store.signer(dana), other)
+      app.person_card.not_nil!.root.fingerprint.should eq(dana.fingerprint)
+      app.person_card_allow!
+      ppapp_records(db).should eq([{lenovo.fingerprint, dana.fingerprint, "verified"}])
+
+      url = host.base_url
+      app.person_close!
+      app.person_listening?.should be_false
+      app.ppapp_person_host.should be_nil
+      app.ppapp_serve_state.should eq(before)
+      host.person_code.should be_nil
+      expect_raises(Socket::ConnectError) { HTTP::Client.get("#{url}/") }
+    end
+  end
+
+  # Every place that stops Serve before its notebook goes away (a file
+  # opened, a new one, quitting) stops Show a code's own host too.
+  it "closes P2 and its own host wherever Serve is stopped" do
+    with_ppapp do |app, agent, store, _db|
+      lenovo = ppapp_key(agent, "lenovo")
+      store.update! { |c| c.global = lenovo }
+      app.trust_pair_show!
+      app.person_listening?.should be_true
+      app.stop_serving!
+      app.person_listening?.should be_false
+      app.person_stage.none?.should be_true
     end
   end
 
