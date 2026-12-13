@@ -19,6 +19,33 @@ module Burl
   # with no difference (plan 2184, note 2235). STORE-1b deleted it; the
   # spec now holds this drain to a baseline recorded while both ran.
   module Import
+    # What an import says of a copy whose rows are not what its own tree
+    # records, on every surface: the preview, `burl-backend merge` and
+    # `report`, and `/receive`'s reply.
+    RECORD_MISMATCH = "This copy does not match its own record of its notes. Nothing was merged."
+
+    # Holds the copy's rows to the copy's own record of them, before a row
+    # is merged or an object adopted (plan 2542). The import picks the
+    # notes to merge from the tree under the copy's live root and reads
+    # their text from the rows, so the two have to agree: the tree is
+    # hashed again from the rows (`Merkle#compute`, which writes nothing)
+    # and its root compared with the live root the copy holds. Every write
+    # through burl moves both in one transaction, so a copy burl wrote
+    # passes.
+    #
+    # The root alone, where `Merkle#consistent?` also compares
+    # `note_hashes`: that table is rows as well, and the root is what a
+    # base and a signature name.
+    #
+    # Asked in `.read_file`, after the copy's claims and its keys are
+    # judged, so a copy with no live root, no lineage, or a key in the
+    # wrong shape is still told so in those words. What the tree does not
+    # cover is not judged here: a file setting's time and device
+    # (ADR-0040, section 3), shaders and bindings.
+    private def self.record_checks!(tconn : DB::Connection, recorded : String) : Nil
+      raise Refused.new(RECORD_MISMATCH) unless Merkle.new(tconn).compute.root_hash == recorded
+    end
+
     # The copy taken at rest, judged as a file, opened, its lineage proven,
     # its objects checked and adopted, its rows read. `db` is home for
     # `.apply!` and a mirror of it for `.report`, which is why every gate
@@ -99,6 +126,7 @@ module Burl
         theirs.db.using_connection do |tconn|
           claims = file_claims(conn, tconn)
           refuse_bad_ordinals!(tconn, "main") # rule:fileordinals
+          record_checks!(tconn, claims.theirs_root)
 
           # `WriteTransaction.open`'s refusals, asked by hand before the
           # first write on home's connection (plan 285, UNKNOWNSCHEMA):
