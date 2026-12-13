@@ -346,7 +346,10 @@
       };
 
       devShells = lib.optionalAttrs isLinux {
-        codeql-cr = pkgs.mkShell { packages = [ pkgs.crystal codeqlPkgs.codeql ]; };
+        codeql-cr = pkgs.mkShell {
+          packages = [ pkgs.crystal codeqlPkgs.codeql ];
+          shellHook = builtins.readFile ../nix/crystal-cache-hook.sh;
+        };
       };
 
       checks = {
