@@ -972,7 +972,13 @@ module Burl
         end
 
         path = if attachment.embedded?
-                 extract_attachment(attachment)
+                 begin
+                   extract_attachment(attachment)
+                 rescue Burl::Attachments::Refused
+                   @link_status = Footer.attachment_name_not_allowed(attachment.filename)
+                   @link_status_frame = @frame
+                   return
+                 end
                else
                  attachment.external_path
                end
@@ -1015,7 +1021,14 @@ module Burl
       # `.burl` are a separate feature nobody has asked for; this is
       # "open a copy", and the (link) tier is what burl offers for
       # "open the real thing".
+      #
+      # The name is checked first, by the same rule every add and rename
+      # uses: it must be one file name inside the temp directory. Opening
+      # a notebook does not check its attachment names, so this method
+      # does, and a name that fails raises `Attachments::Refused` before
+      # any directory is made or any byte is written.
       private def extract_attachment(attachment : Attachment) : String
+        Burl::Attachments.check_filename!(attachment.filename)
         dir = File.tempname("burl-attachment", "")
         Dir.mkdir_p(dir, 0o700)
         path = File.join(dir, attachment.filename)

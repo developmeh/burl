@@ -191,7 +191,13 @@ module Burl
     #   (`Merkle#checkpoint!`), which stays, as item 5 (a) has the phone's
     #   own states do.
     # Returns the retained root's name, or nil when another root held it.
+    #
+    # The identity rows' tables and columns are checked before anything
+    # else (`#check_identity_names!`), so a payload that names any other
+    # table or column raises `Error` with nothing ingested, pinned or
+    # copied. `#copy_rows!` checks again for `SyncTree.rebuild!`.
     def self.switch!(db : Database, live : Live, & : String -> Bytes) : String?
+      check_identity_names!(db.db, live.identity)
       replaced = db.merkle.root_hash
       held = !db.merkle.root_names_for(replaced).empty? # rule:switchheld
       wanted = live.notes.flat_map(&.attachments).map(&.content_hash).to_set
@@ -365,9 +371,33 @@ module Burl
       end
     end
 
+    # Every identity table's name and columns, against the file they are
+    # about to be written to: each table must be one of the format's
+    # identity tables, and each column one that table has in `db`, named
+    # once. `Identity::Rows` pastes these names into its SQL, so every
+    # identity row that arrives from another machine passes here first:
+    # an upload (`#validate_identity!`) and a pull (`#copy_rows!`).
+    private def self.check_identity_names!(db : DB::Database | DB::Connection, tables : Array(IdentityTable)) : Nil
+      columns_of = Hash(String, Set(String)).new # rule:uppragmaonce
+      tables.each do |t|
+        unless Migrate::IDENTITY_DDL.has_key?(t.table) # rule:upidtable
+          raise Error.new("the sync names #{t.table.inspect} as an identity table, which it is not")
+        end
+        here = columns_of[t.table] ||= db.query_all("SELECT name FROM pragma_table_info(?)", t.table, as: String).to_set
+        if (stray = t.columns.find { |c| !here.includes?(c) }) || t.columns.uniq.size != t.columns.size # rule:upidcolumns
+          raise Error.new("the sync's #{t.table} rows name the column #{(stray || "a column twice").inspect}, which that table here does not have")
+        end
+      end
+    end
+
     # The rows outside the tree: each note's times and view, each remark's
     # retirement, and the identity rows, unioned as a drain unions them.
+    #
+    # The identity tables' names and columns are checked first, by the
+    # rule an upload's are (`#check_identity_names!`), so a payload that
+    # names any other table or column raises `Error` before this writes.
     private def self.copy_rows!(conn : DB::Connection, live : Live) : Nil
+      check_identity_names!(conn, live.identity)
       live.notes.each do |row|
         Notes.set_times_and_view!(conn, row.stable_id, row.created_at, row.updated_at, row.view)
       end

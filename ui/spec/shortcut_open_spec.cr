@@ -125,3 +125,56 @@ describe "a shortcut another machine brought in, as an inline image (D2)" do
     end
   end
 end
+
+# An embedded attachment is written to a fresh temp directory under its
+# stored name and then opened. Opening a notebook does not check those
+# names, so the click does: a name that is not one file name is not
+# written and not opened, and the footer says so.
+private def so_with_tempdir(dir : String, &)
+  previous = ENV["TMPDIR"]?
+  ENV["TMPDIR"] = dir
+  begin
+    yield
+  ensure
+    previous ? (ENV["TMPDIR"] = previous) : ENV.delete("TMPDIR")
+  end
+end
+
+describe "opening an embedded attachment by its stored name" do
+  it "writes nothing and opens nothing when the stored name is not one file name" do
+    so_app do |app, attachments, note_id, dir|
+      tmp = File.join(dir, "tmp")
+      Dir.mkdir_p(tmp)
+      added = attachments.add_sqlar(note_id, "outline.txt", "hello".to_slice)
+      attachments.@db.exec("UPDATE sqlar SET filename = ?, name = ? WHERE name = ?",
+        "../../escaped.txt", "notes/#{note_id}/../../escaped.txt", added.sqlar_name)
+      planted = attachments.list(note_id).first
+      planted.filename.should eq("../../escaped.txt")
+
+      so_with_tempdir(tmp) { app.so_open!(planted) }
+
+      app.so_launched.should be_empty
+      File.exists?(File.join(dir, "escaped.txt")).should be_false
+      Dir.children(tmp).should be_empty
+      app.so_status.should eq(%(not opening "../../escaped.txt" - its name is not allowed))
+    end
+  end
+
+  # The presence control: a plain name is written inside the temp
+  # directory and opened.
+  it "writes a plain name inside the temp directory and opens it" do
+    so_app do |app, attachments, note_id, dir|
+      tmp = File.join(dir, "tmp")
+      Dir.mkdir_p(tmp)
+      attachments.add_sqlar(note_id, "outline.txt", "hello".to_slice)
+
+      so_with_tempdir(tmp) { app.so_open!(attachments.list(note_id).first) }
+
+      app.so_launched.size.should eq(1)
+      opened = app.so_launched.first
+      opened.should start_with(tmp + "/")
+      File.basename(opened).should eq("outline.txt")
+      File.read(opened).should eq("hello")
+    end
+  end
+end

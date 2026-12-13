@@ -517,10 +517,21 @@ module Burl
       # Named for the bytes rather than for the attachment, because that
       # is what it is a partial *of*: two notes carrying one file, or two
       # databases re-hydrated into the same spool, are one transfer and
-      # not two. Nothing else can collide -- a content hash is 64 hex
-      # characters and every one of them came out of the request.
+      # not two.
+      #
+      # `hash` must be 64 lowercase hex digits, the shape every content
+      # hash burl mints has, and anything else raises `ArgumentError`
+      # before a path is built. That keeps the partial a single file
+      # directly inside `spool`. A `files` row can come from another
+      # file through a drain, and nothing on that path checks the
+      # digest's shape, so this method does. It is a test of the name
+      # only: whether the bytes match the hash is still `#fill!`'s
+      # question (ADR-0038 section 4).
+      #
+      # One body line, because this file is at burl-shape's 500
+      # non-comment lines.
       def self.blob_partial_path(spool : String, hash : String) : String
-        File.join(spool, "#{hash}.part")
+        hash.matches?(/\A[0-9a-f]{64}\z/) ? File.join(spool, "#{hash}.part") : raise ArgumentError.new("#{hash.inspect} is not a content hash: it must be 64 lowercase hex digits")
       end
 
       # Throw away what is parked for `hash`, if anything. True when

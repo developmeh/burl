@@ -198,15 +198,8 @@ module Burl
 
     # Every identity table, its columns, its key columns and its cells.
     private def self.validate_identity!(db : Database, up : Up) : Nil
-      columns_of = Hash(String, Set(String)).new # rule:uppragmaonce
+      check_identity_names!(db.db, up.identity)
       up.identity.each do |t|
-        unless Migrate::IDENTITY_DDL.has_key?(t.table) # rule:upidtable
-          raise Error.new("the upload names #{t.table.inspect} as an identity table, which it is not")
-        end
-        home_columns = columns_of[t.table] ||= db.db.query_all("SELECT name FROM pragma_table_info(?)", t.table, as: String).to_set
-        if (stray = t.columns.find { |c| !home_columns.includes?(c) }) || t.columns.uniq.size != t.columns.size # rule:upidcolumns
-          raise Error.new("the upload's #{t.table} rows name the column #{(stray || "a column twice").inspect}, which that table here does not have")
-        end
         if t.rows.any? { |r| r.size != t.columns.size }
           raise Error.new("the upload's #{t.table} rows do not have #{t.columns.size} cells each")
         end

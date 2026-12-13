@@ -480,3 +480,106 @@ private def st_identity_column(tree : Burl::SyncExchange::Tree, table : String, 
   index = found.columns.index!(column)
   found.rows.map { |row| row[index].as_s }
 end
+
+# The identity rows a pull receives are checked by the rule an upload's
+# are: each table must be one of the format's identity tables, and each
+# column one that table has in the file being written. A tree that names
+# anything else is refused, and the rebuilt file is not left behind.
+private def st_pull_forged(home : Burl::Database, desk : Burl::Database, dest : String,
+                           & : Array(Burl::SyncExchange::IdentityTable) -> Array(Burl::SyncExchange::IdentityTable)) : Nil
+  plan = Burl::SyncExchange.plan_pull(desk, st_rows(home))
+  tree = Burl::SyncExchange.tree_down(home, plan.want, plan.held)
+  forged = tree.copy_with(identity: yield tree.identity)
+  Burl::SyncExchange.rebuild!(desk, forged, plan, dest) { |hash| raise "fetched #{hash}" }
+end
+
+describe "the identity rows a pull receives" do
+  it "refuses a table that is not an identity table" do
+    st_pair do |home, desk|
+      with_scratch_path do |dest|
+        expect_raises(Burl::SyncExchange::Error, /"notes" as an identity table/) do
+          st_pull_forged(home, desk, dest) do |identity|
+            identity + [Burl::SyncExchange::IdentityTable.new("notes", ["title"], [[JSON::Any.new("planted")]])]
+          end
+        end
+        File.exists?(dest).should be_false
+        desk.db.scalar("SELECT count(*) FROM notes WHERE title = 'planted'").as(Int64).should eq(0)
+      end
+    end
+  end
+
+  it "refuses a column the identity table here does not have" do
+    st_pair do |home, desk|
+      with_scratch_path do |dest|
+        expect_raises(Burl::SyncExchange::Error, /attribution_writes rows name the column "nope"/) do
+          st_pull_forged(home, desk, dest) do |identity|
+            identity.map do |t|
+              t.table == "attribution_writes" ? t.copy_with(columns: ["nope"] + t.columns[1..]) : t
+            end
+          end
+        end
+        File.exists?(dest).should be_false
+      end
+    end
+  end
+
+  # The presence control: the same pull, unforged, is rebuilt.
+  it "rebuilds the file when every table and column is one the file has" do
+    st_pair do |home, desk|
+      with_scratch_path do |dest|
+        st_pull_forged(home, desk, dest) { |identity| identity }
+        File.exists?(dest).should be_true
+      end
+    end
+  end
+end
+
+# Every table's row count, and the live root: what a refused switch must
+# leave exactly as it found it.
+private def st_whole_state(db : Burl::Database) : {String, Hash(String, Int64)}
+  tables = db.db.query_all("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name", as: String)
+  {db.merkle.root_hash, tables.to_h { |t| {t, db.db.scalar(%(SELECT count(*) FROM "#{t}")).as(Int64)} }}
+end
+
+# The phone's diff pull: the same check, before the switch writes
+# anything, so a refused payload leaves no new object, no fork pin and no
+# row behind.
+describe "the identity rows a phone's switch receives" do
+  it "refuses a table that is not an identity table before anything is written" do
+    with_test_db do |home|
+      note = Burl::Notes.new(home.db).create(nil, "Alpha", body: "one\ntwo")
+      home.save
+      with_scratch_path do |phone_path|
+        Burl::Fork.write!(home, note.id, phone_path)
+        phone = Burl::Database.open(phone_path)
+        begin
+          Burl::Notes.new(home.db).set_body(note.id, "one, later\ntwo")
+          home.save
+          with_scratch_path do |fresh_path|
+            result = Burl::Fork.write!(home, note.id, fresh_path)
+            fresh = Burl::Database.open(fresh_path)
+            begin
+              payload = Burl::SyncExchange.down(home, "SHA256:phone", note.stable_id,
+                held_roots: [phone.merkle.root_hash], fork: fresh, copy_id: result.copy_id)
+              Burl::SyncExchange.apply!(phone, payload)
+              live = payload.live.not_nil!
+              planted = Burl::SyncExchange::IdentityTable.new("notes", ["title"], [[JSON::Any.new("planted")]])
+              forged = live.copy_with(identity: live.identity + [planted])
+              before = st_whole_state(phone)
+
+              expect_raises(Burl::SyncExchange::Error, /"notes" as an identity table/) do
+                Burl::SyncExchange.switch!(phone, forged) { |hash| raise "no bytes asked for, got #{hash}" }
+              end
+              st_whole_state(phone).should eq(before)
+              phone.merkle.root_hash_named("fork:#{result.copy_id}").should be_nil
+            ensure
+              fresh.close
+            end
+          end
+        ensure
+          phone.close
+        end
+      end
+    end
+  end
+end

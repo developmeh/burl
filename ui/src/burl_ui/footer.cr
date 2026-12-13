@@ -641,6 +641,13 @@ module Burl
         %(not opening "#{filename}"#{SEPARATOR}its path was chosen on #{machine}: #{path})
       end
 
+      # `not opening "../x" - its name is not allowed`: an embedded
+      # attachment whose stored name is not a single file name, so it is
+      # neither written out nor opened.
+      def self.attachment_name_not_allowed(filename : String) : String
+        %(not opening "#{filename}"#{SEPARATOR}its name is not allowed)
+      end
+
       # `wrote notes-light.burl - 2 attachments left behind - 262.1 KB ->
       # 226.9 KB` (#336, ADR-0037), the acknowledgement for *File >
       # Export without attachments...*.

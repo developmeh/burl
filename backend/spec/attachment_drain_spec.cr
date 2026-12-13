@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "../src/burl/mcp"
+require "../src/burl/serve"
 
 # What a drain does with attachments (ADR-0055, plan 280, #588).
 #
@@ -602,6 +603,52 @@ describe "ADR-0055: a drain carries attachments" do
           Burl::Attachments.new(home.db).fill!(handle, "changed, not carried".to_slice).should be_true
           home.resolve_conflict!(row.id, Burl::Conflicts::Resolution::Theirs)
           text_of(home, "Alpha", "keep.bin").should eq("changed, not carried")
+        end
+      end
+    end
+  end
+
+  # A light copy's absent handle names its bytes by digest, and a drain
+  # copies that digest as the copy wrote it. Re-hydrating home then parks
+  # a partial under the digest, so the digest has to be a content hash
+  # before any path is made from it.
+  describe "a drained absent handle whose digest is not a content hash" do
+    it "makes no folder and writes no file when home is re-hydrated" do
+      fork_with_alpha do |home, copy_path|
+        with_scratch_path do |light_path|
+          with_copy(copy_path) { |copy| attach(copy, "Alpha", "new.bin", "not carried") }
+          copy = Burl::Database.open(copy_path)
+          begin
+            copy.publish_stripped_snapshot_to(light_path)
+          ensure
+            copy.close
+          end
+          outside = "burl-spec-made-#{Random::Secure.hex(6)}"
+          bad = "../#{outside}/x"
+          light = Burl::Database.open(light_path)
+          begin
+            light.db.exec "UPDATE files SET content_hash = ? WHERE name_hint = 'new.bin'", bad
+            light.merkle.rebuild!
+            light.save
+          ensure
+            light.close
+          end
+
+          home.import_from!(light_path)
+          Burl::Serve::Rehydrate.plan(home).map(&.content_hash).should eq([bad])
+
+          spool = Burl::Serve::Rehydrate.spool_for(home)
+          made = File.join(File.dirname(home.path), outside)
+          begin
+            expect_raises(ArgumentError, /not a content hash/) do
+              Burl::Serve::Rehydrate.apply!(home, "http://127.0.0.1:1", "code")
+            end
+            Dir.exists?(made).should be_false
+            Dir.exists?(spool).should be_false
+          ensure
+            FileUtils.rm_rf(made)
+            FileUtils.rm_rf(spool)
+          end
         end
       end
     end

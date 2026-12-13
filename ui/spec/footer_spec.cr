@@ -489,6 +489,13 @@ describe Burl::UI::Footer do
     end
   end
 
+  describe ".attachment_name_not_allowed" do
+    it "names the file and says it is not allowed" do
+      Burl::UI::Footer.attachment_name_not_allowed("../x")
+        .should eq(%(not opening "../x" - its name is not allowed))
+    end
+  end
+
   describe ".chips" do
     it "lights the tree chip and shows src beside it" do
       Burl::UI::Footer.chips(Burl::UI::Footer::NAV)
