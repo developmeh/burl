@@ -38,6 +38,18 @@ describe "Burl::Sql.quote_identifier" do
     end
   end
 
+  it "reads a table whose name holds a double quote and a space, in a named schema too" do
+    with_quoting_scratch_db do |db|
+      db.exec(%(CREATE TABLE "odd ""tab" (v TEXT)))
+      db.exec(%(INSERT INTO "odd ""tab" VALUES ('a')))
+      rows = [] of Array(DB::Any)
+      Burl::Identity::Rows.each(db, %(odd "tab), ["v"], schema: "main") { |row| rows << row }
+      Burl::Identity::Rows.each(db, %(odd "tab), ["v"]) { |row| rows << row }
+      rows.should eq([["a"] of DB::Any, ["a"] of DB::Any])
+      Burl::Identity::Rows.texts(db, %(odd "tab), nil, [] of DB::Any).should eq([%('a')])
+    end
+  end
+
   it "gives the text a fork digest reads, unchanged, for ordinary columns" do
     with_quoting_scratch_db do |db|
       db.exec("CREATE TABLE plainpin (a TEXT, b INTEGER, c BLOB)")

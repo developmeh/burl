@@ -29,7 +29,7 @@ module Burl
       def self.each(session : DB::Database | DB::Connection, table : String, columns : Array(String),
                     where : String? = nil, args : Array(DB::Any) = [] of DB::Any, schema : String? = nil,
                     & : Array(DB::Any) ->) : Nil
-        from = schema ? "#{schema}.#{table}" : table
+        from = schema ? Sql.qualified(schema, table) : Sql.quote_identifier(table)
         session.query("SELECT #{columns.map { |c| Sql.quote_identifier(c) }.join(", ")} FROM #{from}#{where ? " WHERE #{where}" : ""} ORDER BY rowid", args: args) do |rs|
           rs.each { yield columns.map { rs.read.as(DB::Any) } }
         end
@@ -52,7 +52,7 @@ module Burl
         columns = Migrate.carried_columns(session, table)
         return [] of String if columns.empty?
         texts = columns.map { |c| "quote(#{Sql.quote_identifier(c)})" }.join(" || char(31) || ")
-        sql = "SELECT #{texts} FROM #{table}#{where ? " WHERE #{where}" : ""} ORDER BY 1"
+        sql = "SELECT #{texts} FROM #{Sql.quote_identifier(table)}#{where ? " WHERE #{where}" : ""} ORDER BY 1"
         session.query_all(sql, args: args, as: String)
       end
 
