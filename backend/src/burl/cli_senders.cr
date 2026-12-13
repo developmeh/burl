@@ -59,11 +59,13 @@ module Burl
     end
 
     # One line per sender: its short id, its name, whether it is trusted,
-    # its policy and the primary mark.
+    # its policy and the primary mark, as they apply: a copy reads not
+    # trusted and guarded, whatever its row holds (REVIEW 2566).
     private def self.senders_list(db : Database, stdout : IO) : Int32
       Senders.all(db.db).each do |s|
-        trust = s.trusted ? "trusted" : "not trusted"
-        stdout.puts "%-8s  %-20s  %-11s  %s%s" % {s.token[0, 8], s.alias_name || "-", trust, s.policy.tr("_", "-"), s.primary ? "  primary" : ""}
+        trusted, policy, primary = Senders.in_force(db.db, s)
+        trust = trusted ? "trusted" : "not trusted"
+        stdout.puts "%-8s  %-20s  %-11s  %s%s" % {s.token[0, 8], s.alias_name || "-", trust, policy.tr("_", "-"), primary ? "  primary" : ""}
       end
       OK
     end

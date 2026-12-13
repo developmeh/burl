@@ -2,8 +2,12 @@ require "db"
 
 module Burl
   # The copies drains come from (ADR-0054; plan 280, SLICE MR-TRUST, note
-  # 1067). A sender is the token a drain carries, the copy's `copy_id`, and
-  # it is not security: anyone holding the copy holds the token.
+  # 1067). A sender is the token a drain carries: the key of the machine
+  # that signed it (ID1-SENDER, note 1108), else the copy's `copy_id`.
+  # Only a sender named by a key may be trusted, given a deciding policy
+  # or marked the primary machine; one named by a copy is always Guarded
+  # (Paul, REVIEW 2559 item 4 and REVIEW 2566). A row stored before that
+  # keeps what it holds and is read as Guarded.
   #
   # This module is the only one that reads or writes `senders`. A drain
   # records a sender the first time one arrives, untrusted and guarded,
@@ -83,9 +87,36 @@ module Burl
 
     TRUST_FIRST = "Trust this sender first."
 
+    # What a copy is told for `setting` (trust, sender-wins, home-wins or
+    # primary), as REVIEW 2566's terminal frame words it.
+    def self.not_for_a_copy(setting : String) : String
+      "#{setting} is not allowed for a copy. A copy can only be guarded."
+    end
+
+    # How a root key's fingerprint starts (`Identity.fingerprint`).
+    KEY_PREFIX = "SHA256:"
+
+    # Whether `token` names a sender by a machine's key: a fingerprint,
+    # and not a copy id this notebook knows. A copy id is home's own UUID,
+    # so the second test only matters for an id spelled like a key.
+    def self.key_named?(session : DB::Database | DB::Connection, token : String) : Bool
+      token.starts_with?(KEY_PREFIX) &&
+        session.query_one?("SELECT 1 FROM published_copies WHERE copy_id = ? LIMIT 1", token, as: Int64).nil?
+    end
+
+    # The trust, policy and primary mark that apply to `sender`: what its
+    # row holds for a key-named sender, and untrusted and guarded for a
+    # copy, whatever its row holds.
+    def self.in_force(session : DB::Database | DB::Connection, sender : Sender) : {Bool, String, Bool}
+      return {sender.trusted, sender.policy, sender.primary} if key_named?(session, sender.token)
+      {false, "guarded", false}
+    end
+
     # Trusts `token` (Paul, REVIEW 2367 Q1: only a person does this, one
-    # sender at a time; linking a machine grants a sender nothing).
+    # sender at a time; linking a machine grants a sender nothing). A copy
+    # cannot be trusted (REVIEW 2566 item 2).
     def self.trust!(conn : DB::Connection, token : String) : Nil
+      raise NotAllowed.new(not_for_a_copy("trust")) unless key_named?(conn, token)
       conn.exec "UPDATE senders SET trusted = 1 WHERE token = ?", token
     end
 
@@ -96,16 +127,22 @@ module Burl
       conn.exec "UPDATE senders SET trusted = 0, policy = 'guarded', is_primary = 0 WHERE token = ?", token
     end
 
-    # Sets `token`'s policy. A deciding policy needs trust first.
+    # Sets `token`'s policy. A deciding policy needs trust first, and is
+    # not allowed for a copy.
     def self.set_policy!(conn : DB::Connection, token : String, policy : String) : Nil
       raise ArgumentError.new("no policy #{policy}") unless POLICIES.includes?(policy)
+      unless policy == "guarded" || key_named?(conn, token)
+        raise NotAllowed.new(not_for_a_copy(policy.tr("_", "-")))
+      end
       raise NotAllowed.new(TRUST_FIRST) unless policy == "guarded" || trusted?(conn, token)
       conn.exec "UPDATE senders SET policy = ? WHERE token = ?", policy, token
     end
 
     # Marks `token` the primary machine, and unmarks any other: one per
-    # notebook (`senders_one_primary`). Needs trust first.
+    # notebook (`senders_one_primary`). Needs trust first, and is not
+    # allowed for a copy.
     def self.mark_primary!(conn : DB::Connection, token : String) : Nil
+      raise NotAllowed.new(not_for_a_copy("primary")) unless key_named?(conn, token)
       raise NotAllowed.new(TRUST_FIRST) unless trusted?(conn, token)
       conn.exec "UPDATE senders SET is_primary = 0 WHERE is_primary = 1 AND token <> ?", token
       conn.exec "UPDATE senders SET is_primary = 1 WHERE token = ?", token
@@ -133,6 +170,7 @@ module Burl
       row = session.query_one?("SELECT trusted, policy, is_primary FROM senders WHERE token = ?", token,
         as: {Int64, String, Int64})
       return nil unless row
+      return nil unless key_named?(session, token) # a copy is always Guarded (REVIEW 2559 item 4)
       trusted, policy, primary = row
       return nil unless trusted == 1
       return nil if Identity::Link.revoked?(session, token)
