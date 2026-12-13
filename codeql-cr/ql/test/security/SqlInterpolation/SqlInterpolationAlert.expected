@@ -18,3 +18,7 @@
 | test.cr:124:3:124:39 | Call | SQL built by interpolation (db method, SQL text): n (a value) is pasted into a string run as SQL. |
 | test.cr:138:3:138:47 | Call | SQL built by interpolation (db method, SQL text): MixedA::MIXED_TABLE (an identifier) is pasted into a string run as SQL. |
 | test.cr:140:3:140:32 | Call | SQL built by interpolation (db method, SQL text): name (an identifier) is pasted into a string run as SQL. |
+| test.cr:172:3:172:57 | Call | SQL built by interpolation (db method, SQL text): returns_given(...) (a value) is pasted into a string run as SQL. |
+| test.cr:173:3:173:54 | Call | SQL built by interpolation (db method, SQL text): given_type(...) (a value) is pasted into a string run as SQL. |
+| test.cr:176:3:176:39 | Call | SQL built by interpolation (db method, SQL text): twice_named (an identifier) is pasted into a string run as SQL. |
+| test.cr:177:3:177:55 | Call | SQL built by interpolation (db method, SQL text): db.fixed_type(...) (a value) is pasted into a string run as SQL. |

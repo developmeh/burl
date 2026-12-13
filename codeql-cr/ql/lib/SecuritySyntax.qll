@@ -267,6 +267,81 @@ private predicate isFixedTextLocal(Ast::Var v) {
   )
 }
 
+// Methods every value of which is fixed text (plan 2542, N2).
+/** Gets the `i`th (from 0) def named `name` in the database, in file and line order. */
+private Ast::Def defNamed(string name, int i) {
+  result =
+    rank[i + 1](Ast::Def d |
+      d.getName() = name and name != "->"
+    |
+      d
+      order by
+        d.getLocation().getFile().getAbsolutePath(), d.getLocation().getStartLine(),
+        d.getLocation().getStartColumn()
+    )
+}
+
+/**
+ * Gets a value the def `d` can give back: its body's value, what a
+ * `return` in it names, or a bare `return` itself, which gives `nil`.
+ */
+private Ast::AstNode defGives(Ast::Def d) {
+  result = bodyValue(d.getBody()) and not result instanceof Ast::Return
+  or
+  exists(Ast::Return r | enclosingDef(r) = d |
+    result = r.getExp()
+    or
+    not exists(r.getExp()) and result = r
+  )
+}
+
+/** Gets the `i`th (from 0) value `d` can give back, in source order. */
+private Ast::AstNode defValue(Ast::Def d, int i) {
+  result =
+    rank[i + 1](Ast::AstNode v |
+      v = defGives(d)
+    |
+      v
+      order by
+        v.getLocation().getStartLine(), v.getLocation().getStartColumn(),
+        v.getLocation().getEndLine(), v.getLocation().getEndColumn()
+    )
+}
+
+/** Holds if every value `d` can give back from the `i`th on is fixed text. */
+private predicate defValuesFixedFrom(Ast::Def d, int i) {
+  exists(defValue(d, _)) and
+  i = count(int j | exists(defValue(d, j)))
+  or
+  isFixedTextCandidate(defValue(d, i)) and defValuesFixedFrom(d, i + 1)
+}
+
+/** Holds if every def named `name` from the `i`th on gives back only fixed text. */
+private predicate defsFixedFrom(string name, int i) {
+  exists(defNamed(name, _)) and
+  i = count(int j | exists(defNamed(name, j)))
+  or
+  defValuesFixedFrom(defNamed(name, i), 0) and defsFixedFrom(name, i + 1)
+}
+
+/** Holds if `c` is written with no receiver or on `self`, so it can reach a def by its name alone. */
+private predicate isOwnCall(Ast::Call c) {
+  not exists(c.getObj()) or c.getObj().(Ast::Var).getName() = "self"
+}
+
+/**
+ * Holds if `c` calls, with no receiver or on `self`, a method defined in
+ * the same file, and every def of that name in the database gives back
+ * only fixed text, at its end and at every `return`.
+ */
+private predicate isFixedTextCall(Ast::Call c) {
+  isOwnCall(c) and
+  exists(Ast::Def d |
+    d.getName() = c.getName() and d.getLocation().getFile() = c.getLocation().getFile()
+  ) and
+  defsFixedFrom(c.getName(), 0)
+}
+
 /** Holds if every piece of `s` from `i` on is fixed text. */
 private predicate fixedPiecesFrom(Ast::StringInterpolation s, int i) {
   i = count(int j | exists(s.getExpressions(j)))
@@ -299,6 +374,8 @@ private predicate isFixedTextCandidate(Ast::AstNode n) {
   isNumber(n)
   or
   isFixedTextLocal(n)
+  or
+  isFixedTextCall(n)
   or
   fixedPiecesFrom(n, 0)
   or
@@ -338,12 +415,15 @@ predicate isFixedTextConstantName(string name) {
 
 /**
  * Holds if `m` is looked at to decide whether `n` is fixed text: a child
- * of `n`, or a value written to the local `n` reads.
+ * of `n`, a value written to the local `n` reads, or a value a def of
+ * the name `n` calls can give back.
  */
 private predicate fixedTextStep(Ast::AstNode n, Ast::AstNode m) {
   m = n.getAChild()
   or
   exists(Ast::Var v | v = n | m = localWriteValue(enclosingDef(v), v.getName(), _))
+  or
+  exists(Ast::Call c | c = n and isOwnCall(c) | m = defGives(defNamed(c.getName(), _)))
 }
 
 /**
@@ -352,10 +432,12 @@ private predicate fixedTextStep(Ast::AstNode n, Ast::AstNode m) {
  * whose every pasted piece is fixed text, `+` of two such, an `if`,
  * `unless` or `case` whose every branch gives one, a constant every
  * assignment of which is one, a number (`isNumber`), or a local, not a
- * parameter, every write of which in its method is one. Other calls are
- * not fixed text: what a method gives back is not looked at. A constant
- * is checked at every assignment wherever it is reached: in `n`, or in
- * what is written to a local `n` reads.
+ * parameter, every write of which in its method is one, or a call with no
+ * receiver (or on `self`) to a method of the same file, when every def of
+ * that name in the database gives back only fixed text. Other calls are
+ * not fixed text. A constant is checked at every assignment wherever it
+ * is reached: in `n`, in what is written to a local `n` reads, or in what
+ * a method `n` calls gives back.
  */
 predicate isFixedText(Ast::AstNode n) {
   isFixedTextCandidate(n) and

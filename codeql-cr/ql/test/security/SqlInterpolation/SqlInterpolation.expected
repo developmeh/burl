@@ -36,3 +36,8 @@
 | test.cr | 124 | renumbered | exec | db method, SQL text | n |
 | test.cr | 138 | mixed_constants | exec | db method, SQL text | MixedA::MIXED_TABLE |
 | test.cr | 140 | mixed_constants | exec | db method, SQL text | name |
+| test.cr | 169 | fixed_methods | exec | db method, SQL text | fixed_type(...) |
+| test.cr | 172 | fixed_methods | exec | db method, SQL text | returns_given(...) |
+| test.cr | 173 | fixed_methods | exec | db method, SQL text | given_type(...) |
+| test.cr | 176 | fixed_methods | exec | db method, SQL text | twice_named |
+| test.cr | 177 | fixed_methods | exec | db method, SQL text | db.fixed_type(...) |

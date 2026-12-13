@@ -139,3 +139,40 @@ def mixed_constants(db)
   name = MixedA::MIXED_TABLE
   db.exec("DELETE FROM #{name}")
 end
+
+def fixed_type(conn) : String
+  sql = conn.query_one?("SELECT sql FROM sqlite_schema", as: String?)
+  sql && sql.includes?("BLOB") ? "BLOB" : "TEXT"
+end
+
+def returns_given(kind : String) : String
+  return kind if kind.size > 3
+  "TEXT"
+end
+
+def given_type(kind : String) : String
+  "#{kind} NOT NULL"
+end
+
+def twice_named : String
+  "notes"
+end
+
+class OtherTwice
+  def twice_named
+    ENV["T"]
+  end
+end
+
+def fixed_methods(db, kind : String)
+  # A method of this file every value of which is fixed text: no alert.
+  db.exec("CREATE TABLE t (hash #{fixed_type(db)})")
+  # A method that can give back its parameter, at a return or at its
+  # end: alerts.
+  db.exec("CREATE TABLE t (hash #{returns_given(kind)})")
+  db.exec("CREATE TABLE t (hash #{given_type(kind)})")
+  # A name another def gives other text for, and a call on another
+  # receiver: alerts.
+  db.exec("DELETE FROM #{twice_named}")
+  db.exec("CREATE TABLE t (hash #{db.fixed_type(db)})")
+end
