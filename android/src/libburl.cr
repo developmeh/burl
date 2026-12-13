@@ -774,14 +774,20 @@ end
 # signed GET /host to the new address for the notebook in `dir`. "same"
 # when the home this notebook is paired with answers there (the pairing's
 # address is replaced, nothing else), "other" when it does not (nothing is
-# saved); an error, "No answer from ...", when nobody answers.
+# saved), "stopped" when the new address answers that this phone is
+# stopped (nothing is saved, REVIEW 2567); an error, "No answer from ...",
+# when nobody answers.
 fun jni_change_address = "Java_co_burl_droid_Engine_changeAddress"(env : LibJNI::JNIEnv, this : Void*, new_url : Void*, store : Void*,
                                                                    dir : Void*, key : Void*, raw : Void*, name : Void*) : Void*
   BurlJni.answer(env) do
     signer = BurlJni.signer(env, key, raw, name)
     moved = Burl::PhoneEngine.move_address(BurlJni.from_jstring(env, dir), BurlJni.from_jstring(env, store),
       BurlJni.from_jstring(env, new_url), signer)
-    moved.same? ? "same" : "other"
+    case moved
+    in .same?    then "same"
+    in .other?   then "other"
+    in .stopped? then "stopped"
+    end
   end
 end
 
