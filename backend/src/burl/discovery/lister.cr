@@ -119,6 +119,18 @@ module Burl
       # from the last pull (plan 411 D1b, gap J).
       alias Probe = Proc(Recent, Time::Span, Bool)
 
+      # The addresses a recent host recorded by name resolves to, each as
+      # `Recent.key` writes it. The lister asks only after the host's probe
+      # answered, from the probe's own fiber, so a slow lookup holds up
+      # only that host, as the probe's own lookup does.
+      alias Resolve = Proc(Recent, Array(String))
+
+      def self.resolve(recent : Recent) : Array(String)
+        Socket::Addrinfo.tcp(recent.host, recent.port.to_i).map { |info| Recent.key(info.ip_address.address) }.uniq!
+      rescue Socket::Error
+        [] of String
+      end
+
       # The start of `Serve::Host#admit`'s 401 sentence. Matching it as
       # well as the status keeps another service that answers 401 on the
       # port from being listed as a burl. `discovery_d1_spec.cr` probes a
@@ -191,16 +203,27 @@ module Burl
                      @look : Time::Span = Listing::LOOK,
                      @reask : Time::Span = Listing::REASK,
                      @probe : Probe = ->Lister.http_probe(Recent, Time::Span),
+                     @resolve : Resolve = ->Lister.resolve(Recent),
                      launch : Launch = SPAWN,
                      browser : Browser? = nil)
         @mutex = Mutex.new
         @rows = {} of String => Listing::Row
+        # Where each row's answers come from: the address a LAN row's
+        # announcements were sent from, or a recent host's recorded host
+        # (`Recent.key`). An answer for a row's key from anywhere else is
+        # another machine (`#same_machine?`).
+        @origins = {} of String => String
+        # Answers for a row's key from another machine in the current
+        # look, each with where it came from, while the row still answered.
+        @claims = {} of String => {String, Listing::Row}
+        # For a row whose recent host was recorded by name: that name, as
+        # `Recent.key` writes it, and the addresses it resolved to when its
+        # probe last answered. `#same_machine?` counts them as the name.
+        @resolved = {} of String => {String, Array(String)}
         @answered = Set(String).new
         # The rows a goodbye has withdrawn, each with when its first
         # goodbye arrived. An announce takes its row back out.
         @goodbyes = {} of String => Time::Instant
-        # The address each row was last announced from on the LAN.
-        @heard_from = {} of String => String
         # The subnets this machine is attached to, for `#announced_address`.
         @links = OnLink::Cache.new { OnLink.subnets }
         @state = Listing::State::Looking
@@ -307,12 +330,17 @@ module Burl
         @mutex.synchronize do
           @look_started = Time.instant
           @answered.clear
+          @claims.clear
         end
         asked = @browser.open? && @browser.ask
         done = Channel(Nil).new(@recent.size)
         @recent.each do |recent|
           spawn do
-            heard_recent(recent) if @probe.call(recent, @look)
+            if @probe.call(recent, @look)
+              name = Recent.key(recent.host)
+              addresses = Socket::IPAddress.valid?(name.partition('%')[0]) ? nil : @resolve.call(recent)
+              heard_recent(recent, addresses)
+            end
           ensure
             done.send(nil)
           end
@@ -339,10 +367,7 @@ module Burl
         end
         @mutex.synchronize do
           drop_goodbyes
-          @rows.each do |key, row|
-            next if @answered.includes?(key)
-            @rows[key] = copy(row, misses: row.misses + 1)
-          end
+          count_misses
           @recent_tried = @recent.size
           @state =
             if !asked
@@ -356,6 +381,24 @@ module Burl
             end
           @looked_at = Time.utc
           @look_started = nil
+        end
+      end
+
+      # Counts a miss for each row that did not answer this look. A row that
+      # is quiet now, and for whose key another machine answered in this
+      # look, moves there (`#heard_lan`). Called with `@mutex` held.
+      private def count_misses : Nil
+        @rows.each do |key, row|
+          next if @answered.includes?(key)
+          missed = copy(row, misses: row.misses + 1)
+          claim = @claims[key]?
+          if claim && !missed.answering?
+            @origins[key] = claim[0]
+            @goodbyes.delete(key)
+            @rows[key] = claim[1]
+          else
+            @rows[key] = missed
+          end
         end
       end
 
@@ -389,36 +432,93 @@ module Burl
         advert = heard.advert
         fingerprint = advert.fingerprint
         return if fingerprint && fingerprint == @own_fingerprint
-        address = announced_address(advert.addresses, heard.from.address)
+        source = heard.from.address
+        address = announced_address(advert.addresses, source)
         path = advert.path || ""
         # The path is part of the key: one router is one machine key and
         # one port, and each notebook it serves is its own row.
         key = "#{fingerprint || "#{address}:#{advert.port}"}#{path}"
         @mutex.synchronize do
           existing = @rows[key]?
+          if existing && !same_machine?(key, existing, source, address)
+            # Another machine announces this row's key (REVIEW 2582, C).
+            # While the row still answers, its announcement is kept only as
+            # a claim, and a goodbye from it withdraws only that claim. At the
+            # end of the look in which the row stops answering, it moves to
+            # the claim (`#look`) and says where from. That is also how a
+            # host that changes address comes back.
+            if advert.withdrawn?
+              @claims.delete(key) if @claims[key]?.try(&.[0]) == source
+              return
+            end
+            claim = lan_row(advert, address, path, Listing::Sources::Lan, "#{existing.address}:#{existing.port}")
+            if existing.answering?
+              @claims[key] = {source, claim}
+            else
+              take(key, source, claim)
+            end
+            return
+          end
           if advert.withdrawn?
-            # A goodbye withdraws a row only from where the row was heard.
-            @goodbyes[key] ||= Time.instant if existing && @heard_from[key]? == heard.from.address
+            # Reached only from the machine the row was heard from: a
+            # goodbye from any other was answered above.
+            @goodbyes[key] ||= Time.instant if existing
             return
           end
           # A full list takes no new row: the earliest heard stay.
           return if existing.nil? && @rows.size >= MAX_ROWS
-          @heard_from[key] = heard.from.address
-          @goodbyes.delete(key)
           sources = existing ? existing.sources | Listing::Sources::Lan : Listing::Sources::Lan
-          @rows[key] = Listing::Row.new(
-            name: advert.display_name,
-            host: advert.host.rchop(".#{DOMAIN}"),
-            address: address,
-            port: advert.port,
-            sources: sources,
-            fingerprint: fingerprint,
-            last_answered: Time.utc,
-            path: path,
-            pairing: advert.pairing?,
-          )
-          @answered << key
+          take(key, source, lan_row(advert, address, path, sources, existing.try(&.moved_from)))
         end
+      end
+
+      private def lan_row(advert : Advert, address : String, path : String,
+                          sources : Listing::Sources, moved_from : String?) : Listing::Row
+        Listing::Row.new(
+          name: advert.display_name,
+          host: advert.host.rchop(".#{DOMAIN}"),
+          address: address,
+          port: advert.port,
+          sources: sources,
+          fingerprint: advert.fingerprint,
+          last_answered: Time.utc,
+          path: path,
+          pairing: advert.pairing?,
+          moved_from: moved_from,
+        )
+      end
+
+      # Puts `row` in the list under `key`, as answered from `origin` in
+      # this look. Called with `@mutex` held.
+      private def take(key : String, origin : String, row : Listing::Row) : Nil
+        @goodbyes.delete(key)
+        @claims.delete(key)
+        @origins[key] = origin
+        @rows[key] = row
+        @answered << key
+      end
+
+      # Whether an answer for `key` from `source`, naming `address`, comes
+      # from the machine the row was heard from: sent from the row's
+      # origin, and naming the address the row shows. A recent host
+      # recorded by name matches any address it resolved to (`@resolved`).
+      # Called with `@mutex` held.
+      private def same_machine?(key : String, row : Listing::Row, source : String, address : String) : Bool
+        origin = @origins[key]?
+        return false unless origin
+        alike?(key, origin, source) && alike?(key, row.address, address)
+      end
+
+      private def alike?(key : String, a : String, b : String) : Bool
+        spelled(key, a).any? { |one| spelled(key, b).includes?(one) }
+      end
+
+      # The addresses `host` stands for: itself, or for the row's recorded
+      # name, what that name resolved to.
+      private def spelled(key : String, host : String) : Array(String)
+        host = Recent.key(host)
+        name, addresses = @resolved[key]? || return [host]
+        host == name ? addresses : [host]
       end
 
       # Withdraws each row whose goodbye is `GOODBYE_GRACE` old. A row that
@@ -433,42 +533,61 @@ module Burl
             @rows[key] = copy(row, sources: Listing::Sources::Recent)
           else
             @rows.delete(key)
+            @origins.delete(key)
+            @resolved.delete(key)
           end
-          @heard_from.delete(key)
           true
         end
       end
 
-      private def heard_recent(recent : Recent) : Nil
+      # `addresses`: what the recorded host resolved to, when it is a name.
+      private def heard_recent(recent : Recent, addresses : Array(String)? = nil) : Nil
         return if (fingerprint = recent.fingerprint) && fingerprint == @own_fingerprint
         key = recent.fingerprint || "#{recent.host}:#{recent.port}"
+        origin = Recent.key(recent.host)
         @mutex.synchronize do
+          @resolved[key] = {origin, addresses} if addresses
           existing = @rows[key]?
-          @rows[key] =
+          if existing && !same_machine?(key, existing, origin, recent.host)
+            # The row's key answers at another address, as in `#heard_lan`.
+            claim = recent_row(recent, "#{existing.address}:#{existing.port}")
+            if existing.answering?
+              @claims[key] = {origin, claim}
+            else
+              take(key, origin, claim)
+            end
+            return
+          end
+          take(key, origin,
             if existing && existing.sources.lan?
               copy(existing, sources: existing.sources | Listing::Sources::Recent,
                 last_answered: Time.utc, misses: 0)
             else
-              Listing::Row.new(
-                name: recent.name,
-                host: recent.host,
-                address: recent.host,
-                port: recent.port,
-                sources: Listing::Sources::Recent,
-                fingerprint: recent.fingerprint,
-                last_answered: Time.utc,
-                name_recorded_at: recent.recorded_at,
-              )
-            end
-          @answered << key
+              recent_row(recent, existing.try(&.moved_from))
+            end)
         end
+      end
+
+      private def recent_row(recent : Recent, moved_from : String?) : Listing::Row
+        Listing::Row.new(
+          name: recent.name,
+          host: recent.host,
+          address: recent.host,
+          port: recent.port,
+          sources: Listing::Sources::Recent,
+          fingerprint: recent.fingerprint,
+          last_answered: Time.utc,
+          name_recorded_at: recent.recorded_at,
+          moved_from: moved_from,
+        )
       end
 
       private def copy(row : Listing::Row, *, sources : Listing::Sources = row.sources,
                        last_answered : Time? = row.last_answered,
                        misses : Int32 = row.misses) : Listing::Row
         Listing::Row.new(row.name, row.host, row.address, row.port, sources,
-          row.fingerprint, last_answered, misses, row.name_recorded_at, row.path, row.pairing?)
+          row.fingerprint, last_answered, misses, row.name_recorded_at, row.path, row.pairing?,
+          row.moved_from)
       end
 
       private def log(line : String) : Nil

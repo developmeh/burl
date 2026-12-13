@@ -352,8 +352,8 @@
           # A deleted arm leaves every remaining arm green, so the count is
           # pinned: adding or removing an arm in netns-serve.sh or
           # netns-reap.sh changes it.
-          if [ "$passed" != 68 ]; then
-            echo "burl-discovery-netns: expected 68 arms to pass, $passed did" >&2
+          if [ "$passed" != 69 ]; then
+            echo "burl-discovery-netns: expected 69 arms to pass, $passed did" >&2
             rc=1
           fi
           [ "$rc" = 0 ]

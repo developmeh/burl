@@ -304,7 +304,9 @@ module Burl::Discovery::Prototype
           io << "  " << row.name << " (" << row.suffix << ") " << row.base_url
           # By name: a flags enum with every flag set prints as `All`.
           sources = [row.sources.lan? ? "Lan" : nil, row.sources.recent? ? "Recent" : nil].compact.join('|')
-          io << " sources=" << sources << " misses=" << row.misses << '\n'
+          io << " sources=" << sources << " misses=" << row.misses
+          row.moved_from.try { |from| io << " moved_from=" << from }
+          io << '\n'
         end
       end
       unless text == last

@@ -76,12 +76,17 @@ module Burl
         # Whether the advert says it is showing a code to add a person
         # (`Advert#pairing?`): the person picker marks it "code on".
         getter? pairing : Bool
+        # The `address:port` the row was at before it moved here, or nil
+        # for a row that has not moved while the panel was open. A row moves
+        # only once its old address has stopped answering (REVIEW 2582).
+        getter moved_from : String?
 
         def initialize(@name : String, @host : String, @address : String,
                        @port : UInt16, @sources : Sources,
                        @fingerprint : String? = nil,
                        @last_answered : Time? = nil, @misses : Int32 = 0,
-                       @name_recorded_at : Time? = nil, @path : String = "", @pairing : Bool = false)
+                       @name_recorded_at : Time? = nil, @path : String = "", @pairing : Bool = false,
+                       @moved_from : String? = nil)
         end
 
         # What the Pull field is filled with when the row is clicked.

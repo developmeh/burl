@@ -35,7 +35,8 @@
 #      make C on-link either: a tunnel's subnet is the VPN. The same /24
 #      on veth-b, a broadcast link, does, which is the control.
 #   9. B, serving on all interfaces, follows its address: when it moves,
-#      A lists B at the new one, one row throughout; when B has none, it
+#      A lists B at the new one once the old has missed two looks, one
+#      row throughout, saying where it moved from; when B has none, it
 #      stops advertising and goes on serving; when one returns, A lists B
 #      at it (plan 411 slice D2).
 #  10. B on two networks: a fourth namespace, D, on a second link that
@@ -387,7 +388,10 @@ stop "$b_pid"
 # route is added again with the new address.
 serve b "$OUT/9-b-serve.log" --bind=0.0.0.0 || exit 1
 b_pid=$last_pid
-watch_a 14 >"$OUT/9-a.txt" &
+# A moves the row at the end of the look in which the old address
+# misses its second, about 39 s in: each look lasts 3 s
+# (`Listing::LOOK`), and the next starts 15 s after it ends (`REASK`).
+watch_a 50 >"$OUT/9-a.txt" &
 wa=$!
 sleep 4
 inb ip -batch - <<'BATCH' || exit 1
@@ -402,6 +406,7 @@ awk '/^t=/ { block = "" } { block = block $0 "\n" } END { printf "%s", block }' 
 check "9 A listed B at its first address before the change" grep -q 'http://10.97.0.2:7373 sources=Lan' "$OUT/9-a.txt"
 check "9 A lists B at its new address after the change" grep -q 'http://10.97.0.3:7373 sources=Lan' "$OUT/9-a-last.txt"
 check "9 and no longer at the old one" bash -c "! grep -q 'http://10.97.0.2:' '$OUT/9-a-last.txt'"
+check "9 and says where it moved from" grep -q 'moved_from=10.97.0.2:7373' "$OUT/9-a-last.txt"
 # The row moves: it is never two rows, and never gone in between.
 check "9 B is one row on every line" bash -c "! grep -q 'rows=[2-9]' '$OUT/9-a.txt'"
 check "9 B's row never empties between its two addresses" \
