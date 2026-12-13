@@ -316,42 +316,55 @@ module CodeqlCr
       print Qll.text(all: true)
       return 0
     end
-    unless argv.first? == "extract" || argv.first? == "expansions"
+    case argv.first?
+    when "extract"    then extract_main(argv)
+    when "expansions" then expansions_main(argv)
+    else
       STDERR.puts "usage: codeql-cr-extractor extract --file-list LIST --source-archive-dir DIR --output-dir TRAPDIR"
       STDERR.puts "       codeql-cr-extractor dbscheme"
       STDERR.puts "       codeql-cr-extractor qll"
       STDERR.puts "       codeql-cr-extractor qll-all"
       STDERR.puts "       codeql-cr-extractor expansions --source-root ROOT --output-dir TRAPDIR [--file-list LIST] EXPANSIONS.jsonl..."
-      return 2
+      2
     end
+  end
+
+  # `pairs` read as `--name value` options, or nil once it has said they
+  # are not. `argv` is the whole command line, for the message.
+  private def self.options(pairs : Array(String), argv : Array(String)) : Hash(String, String)?
     opts = {} of String => String
-    rest = argv[1..]
-    inputs = [] of String
-    if argv.first == "expansions"
-      # The options come first, and every argument after them is an input.
-      named = 0
-      while rest[named]?.try &.starts_with?("--")
-        named += 2
-      end
-      inputs = rest[named..]? || [] of String
-      rest = rest[...named]
-    end
-    rest.each_slice(2) do |pair|
+    pairs.each_slice(2) do |pair|
       unless pair.size == 2 && pair[0].starts_with?("--")
         STDERR.puts "codeql-cr-extractor: bad arguments: #{argv.inspect}"
-        return 2
+        return nil
       end
       opts[pair[0]] = pair[1]
     end
-    if argv.first == "expansions"
-      root = opts["--source-root"]?
-      trap_dir = opts["--output-dir"]?
-      unless root && trap_dir && inputs.present? && inputs.none?(&.starts_with?("--"))
-        STDERR.puts "codeql-cr-extractor: expansions needs --source-root, --output-dir and at least one input"
-        return 2
-      end
-      return Expansions.main(inputs, root, opts["--file-list"]?, trap_dir)
+    opts
+  end
+
+  private def self.expansions_main(argv : Array(String)) : Int32
+    rest = argv[1..]
+    # The options come first, and every argument after them is an input.
+    named = 0
+    while rest[named]?.try &.starts_with?("--")
+      named += 2
     end
+    inputs = rest[named..]? || [] of String
+    opts = options(rest[...named], argv)
+    return 2 unless opts
+    root = opts["--source-root"]?
+    trap_dir = opts["--output-dir"]?
+    unless root && trap_dir && inputs.present? && inputs.none?(&.starts_with?("--"))
+      STDERR.puts "codeql-cr-extractor: expansions needs --source-root, --output-dir and at least one input"
+      return 2
+    end
+    Expansions.main(inputs, root, opts["--file-list"]?, trap_dir)
+  end
+
+  private def self.extract_main(argv : Array(String)) : Int32
+    opts = options(argv[1..], argv)
+    return 2 unless opts
     list = opts["--file-list"]?
     archive = opts["--source-archive-dir"]?
     trap_dir = opts["--output-dir"]?

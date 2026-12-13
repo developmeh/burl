@@ -302,6 +302,14 @@ describe CodeqlCr::Expansions do
       FileUtils.rm_rf(dir)
     end
   end
+
+  it "keeps the other commands' refusals: an unknown command, an option with no value, a missing option" do
+    CodeqlCr.main([] of String).should eq 2
+    CodeqlCr.main(["expand"]).should eq 2
+    CodeqlCr.main(["extract", "--file-list"]).should eq 2
+    CodeqlCr.main(["extract", "--file-list", "list", "--output-dir", "trap"]).should eq 2
+    CodeqlCr.main(["expansions", "--source-root"]).should eq 2
+  end
 end
 
 describe "the extractor without expansions" do
