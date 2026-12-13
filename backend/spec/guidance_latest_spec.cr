@@ -124,6 +124,38 @@ describe "the latest signed write of a note's guidance" do
     end
   end
 
+  # What v45 does not change, pinned so nobody reads it as changed: while
+  # every signed row of a note is from before the counter, the note reads
+  # as it did then, and any of those rows puts its text in force. The
+  # note's next signed save gives it a counter, and from then on only the
+  # latest counts.
+  it "reads a note whose signed rows are all from before the counter as before, until a signed save counts it" do
+    with_glatest_home do |db, lenovo, note|
+      plain = Burl::Guidance.new(db.db, writer: nil)
+      before = ->(hash : String) do
+        glatest_row(db, lenovo, note, hash, 0_i64,
+          Burl::GuidanceWrites.statement(note.stable_id, Burl::Merkle.bin(hash), "lenovo", "ui", "lenovo", lenovo.fingerprint))
+      end
+      plain.set(note.id, ["Lanes never push."])
+      first = glatest_hash(db, note)
+      before.call(first)
+      plain.set(note.id, ["Lanes never push.", "Lanes never merge."])
+      before.call(glatest_hash(db, note))
+      glatest_complete?(db, note).should be_true
+      # The earlier text put back by a writer with no key: in force, no press.
+      glatest_unsigned_write(db, note, ["Lanes never push."])
+      glatest_hash(db, note).should eq(first)
+      glatest_complete?(db, note).should be_true
+      # A signed save counts the note, and the same put-back then waits.
+      glatest_signed_write(db, lenovo, note, ["Lanes never push.", "Lanes never merge."])
+      glatest_counters(db, note).should eq([0_i64, 0_i64, 1_i64])
+      glatest_complete?(db, note).should be_true
+      glatest_unsigned_write(db, note, ["Lanes never push."])
+      glatest_hash(db, note).should eq(first)
+      glatest_complete?(db, note).should be_false
+    end
+  end
+
   it "keeps a text in force when the key that signed it earlier saves it again" do
     with_glatest_home do |db, lenovo, note|
       glatest_signed_write(db, lenovo, note, ["Lanes never push."])
