@@ -771,6 +771,10 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   if [ -n "${EXTERNAL_DIR:-}" ] && [ -d "$EXTERNAL_DIR/$name.ssh" ]; then
     cp -r "$EXTERNAL_DIR/$name.ssh" "$demo_tmp/.ssh"
     chmod 700 "$demo_tmp/.ssh"
+    # The files arrive as the checkout or the nix store holds them, which
+    # anyone can read; burl does not use a private key like that. Narrow
+    # them to their owner, as ssh-keygen leaves a key.
+    chmod -R go-rwx "$demo_tmp/.ssh"
   fi
   if [ -n "${EXTERNAL_DIR:-}" ] && [ -f "$EXTERNAL_DIR/$name.identity" ]; then
     mkdir -p "$demo_tmp/.config/burl"
