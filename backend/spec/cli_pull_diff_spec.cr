@@ -165,6 +165,7 @@ describe "burl-backend pull by diff" do
       with_scratch_path do |dest|
         partial = Burl::Serve::Client.partial_path(dest)
         meta = Burl::Serve::Client.meta_path_for(dest)
+        Dir.mkdir(File.dirname(partial), 0o700) # the pull directory burl makes (ATREST M2)
         begin
           File.write(partial, bytes[0, half])
           File.write(meta, {"etag" => whole.headers["ETag"], "length" => bytes.size.to_i64}.to_json)
@@ -178,8 +179,7 @@ describe "burl-backend pull by diff" do
           out.should_not contain("rebuilt from")
           File.open(dest, "rb", &.gets_to_end.to_slice).should eq(bytes)
         ensure
-          File.delete?(partial)
-          File.delete?(meta)
+          FileUtils.rm_rf(File.dirname(partial))
         end
       end
     end
