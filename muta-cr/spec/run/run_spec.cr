@@ -33,6 +33,23 @@ describe "run" do
     end
   end
 
+  it "a failing suite-level report past the baseline's testcases is KILLED-BY-SUITE, the report named" do
+    RunnerSupport.world do |w|
+      row = w.run([w.site("suite-report")])[0]
+      row.verdict.should eq("KILLED-BY-SUITE")
+      row.killers.should eq([Muta::Gate::Results::Killer.new("failure",
+        "spec.support.leak_guard.the ui suite leaves nothing open or behind")])
+    end
+  end
+
+  it "a failing second result under an example's own file and line is KILLED-BY-SUITE, the result named" do
+    RunnerSupport.world do |w|
+      row = w.run([w.site("busy-report")])[0]
+      row.verdict.should eq("KILLED-BY-SUITE")
+      row.killers.should eq([Muta::Gate::Results::Killer.new("failure", "calc.is less [busy guard]")])
+    end
+  end
+
   it "a mutant nothing fails is SURVIVED, and the baseline's own red example kills nothing" do
     RunnerSupport.world do |w|
       row = w.run([w.site("none")])[0]

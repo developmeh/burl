@@ -23,7 +23,12 @@ outcome-limit-not-first	outcome: status 124 is DID-NOT-FINISH whatever the JUnit
 outcome-empty-is-ran	outcome: a one-file run with no testcase crashed, even with exit 0	src/muta/runner/outcome.cr	return Kind::Ran if n >= 1	return Kind::Ran if n >= 0
 outcome-short-is-refused	outcome: a full run short of the baseline's count crashed	src/muta/runner/outcome.cr	if rc != 0 && n < want	if false
 outcome-short-green-is-a-crash	outcome: a full run short of the baseline's count with exit 0 refuses with 5	src/muta/runner/outcome.cr	if rc != 0 && n < want	if n < want
-outcome-more-is-ran	outcome: a full run with more testcases than the baseline refuses with 5	src/muta/runner/outcome.cr	return Kind::Ran if n == want	return Kind::Ran if n >= want
+outcome-more-is-ran	outcome: a full run with more testcases than the baseline refuses with 5|outcome: an extra passing testcase refuses with 5|outcome: a missing baseline testcase beside failing extras refuses with 5|outcome: a failing extra in a run that exited 0 refuses with 5|outcome: a name the baseline used, recorded once more, refuses with 5	src/muta/runner/outcome.cr	return Kind::Ran if n == want	return Kind::Ran if n >= want
+outcome-extra-failure-refused	outcome: a full run whose only extra is a failing report of its own file ran|outcome: a full run whose only extra is a failing report under an example's own file and line ran|outcome: a report the baseline already failed is in its count, not an extra	src/muta/runner/outcome.cr	return Kind::Ran if rc != 0 && n > want && only_failures_added?(dir, baseline)
+outcome-extra-exit-zero	outcome: a failing extra in a run that exited 0 refuses with 5	src/muta/runner/outcome.cr	rc != 0 && n > want	n > want
+outcome-baseline-row-missing	outcome: a missing baseline testcase beside failing extras refuses with 5	src/muta/runner/outcome.cr	return false unless left.values.all?(&.zero?)
+outcome-passing-extra	outcome: a full run with more testcases than the baseline refuses with 5|outcome: an extra passing testcase refuses with 5	src/muta/runner/outcome.cr	failed && !left.has_key?(id)	!left.has_key?(id)
+outcome-repeated-name	outcome: a name the baseline used, recorded once more, refuses with 5	src/muta/runner/outcome.cr	failed && !left.has_key?(id)	failed
 floor-off	floor: a baseline that recorded fewer testcases than the floor refuses with 5|floor: a baseline with no JUnit file refuses with 5	src/muta/runner/outcome.cr	return n if n >= floor	return n
 crash-signal-status	crash: a status over 128 names the signal	src/muta/runner/outcome.cr	if rc > 128	if false
 crash-signal-log	crash: Crystal's own handler is read from the log's (signal N)	src/muta/runner/outcome.cr	elsif m = log.match(/\(signal (\d+)\)/)	elsif m = log.match(/\(nosignal (\d+)\)/)

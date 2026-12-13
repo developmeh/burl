@@ -141,13 +141,33 @@ mutants as `--full-budget` allows (all of them when it is not given).
 | `AFFINE-UNUSABLE` | The affine spec file does not compile by itself. |
 | `KILLED-BY-AFFINE` | An example of the affine spec fails that passes unmutated. |
 | `AFFINE-SURVIVOR` | The affine spec passed, and the full-suite budget was spent. |
-| `KILLED-BY-SUITE` | An example of the whole suite fails that passes unmutated. |
+| `KILLED-BY-SUITE` | An example of the whole suite fails that passes unmutated, or a reporter of the suite's own adds a failure (below). |
 | `SURVIVED` | The whole suite passed. |
 | `CRASHED` | The spec run died before it recorded its testcases. The row names `crash.txt`. |
 | `DID-NOT-FINISH` | The deadline or the memory cap ended the run. The row names `readings.tsv`. |
 
 A kill lists each example that failed with its kind: `failure` for an
 assertion, `error` for an exception.
+
+A whole-suite run must record the baseline's testcases. It may record
+more only when every testcase the baseline recorded is still there,
+each extra is a failure under a name the baseline never used, and the
+run exited non-zero. A suite adds such a row when a reporter of its own
+finds something wrong. burl has two: the ui leak guard
+(`spec/support/leak_guard.cr`) reports under a file of its own, and the
+backend busy guard (`spec/support/busy.cr`) reports a second result
+for an example, under that example's file and line with ` [busy guard]`
+after its name. Each extra is a killer, named as the JUnit names it,
+for example
+`spec.support.leak_guard.the ui suite leaves nothing open or behind`.
+Anything else refuses with 5: a missing baseline testcase, a passing
+extra, an extra under a name the baseline used, extras in a run that
+exited 0, or fewer testcases with exit 0.
+
+A kill whose only killers are such extras is as trustworthy as the
+reporter. The busy guard can fire under load with nothing wrong in the
+mutant, so treat a row like that as a candidate for a recheck, not a
+settled kill.
 
 Every spec run is held to two limits.
 
@@ -173,7 +193,7 @@ refusal has its own exit status.
 | 2 | `CRYSTAL_CACHE_DIR` is unset, is the compiler's default, or is one of `refuse_cache_dirs`. Two runs sharing a cache run each other's spec binary. |
 | 3 | The tree is not clean: before the baseline, after it, or after a mutant was restored. |
 | 4 | A process started out of the tree or the cache is still alive after `TERM` and `KILL`. |
-| 5 | A baseline recorded fewer testcases than `--floor` (100), or a full run's count is one neither a finished run nor a crash explains. |
+| 5 | A baseline recorded fewer testcases than `--floor` (100), or a full run's count is one neither a finished run, the failures its own reporters added, nor a crash explains. |
 | 7 | The sites file has no `#rev` line, or names another commit. |
 | 8 | A root has no spec files. |
 | 9 | A build failed without a compiler `Error:` line. |

@@ -61,6 +61,7 @@ module Muta
       @toolchains = {} of String => Toolchain
       @base_ids = {} of String => Set(Identity)
       @base_cases = {} of String => Int32
+      @base_rows = {} of String => Array(String)
       @usable = {} of String => Bool
       @cache = ""
       @full_left : Int32? = nil
@@ -182,6 +183,7 @@ module Muta
         rc = @toolchains[root.name].spec(nil, dir, @supervised)
         @base_cases[root.name] = Outcome.assert_ran(dir, "the #{root.name} baseline", @o.floor)
         @base_ids[root.name] = identities(dir)
+        @base_rows[root.name] = Outcome.ids(dir)
         @o.stdout.puts "baseline #{root.name}: exit #{rc}, #{@base_ids[root.name].size} non-passing example(s)"
       end
 
@@ -285,7 +287,7 @@ module Muta
       # "nothing failed".
       private def score(root : Root, dir : String, rc : Int32, want : Int32?, what : String,
                         killed : String, survived : String) : {String, Array(Gate::Results::Killer), String?}
-        case Outcome.of(dir, rc, want, what, @o.kernel_log)
+        case Outcome.of(dir, rc, want, what, @o.kernel_log, @base_rows[root.name])
         in .did_not_finish?
           {"DID-NOT-FINISH", [Gate::Results::Killer.new("readings", File.join(dir, "readings.tsv"))], nil}
         in .crashed?

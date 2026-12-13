@@ -81,6 +81,29 @@ module RunnerSupport
     end
   end
 
+  # One more row, in a JUnit file of its own, as a reporter of the suite's
+  # own adds it (`Spec.cli.root_context.report`, or a hook that reports a
+  # second result for an example): `failing` gives it a `<failure>`.
+  def self.report(dir : String, file : String, classname : String, name : String,
+                  failing : Bool = true, line : Int32 = 96) : Nil
+    Dir.mkdir_p(dir)
+    File.open(File.join(dir, "report-#{Random::Secure.hex(4)}.xml"), "w") do |f|
+      f << %(<?xml version="1.0"?>\n<testsuite tests="1">\n)
+      f << %(  <testcase file="#{file}" classname="#{classname}" name="#{name}" line="#{line}" time="0.0")
+      f << (failing ? %(>\n    <failure message="x">x</failure>\n  </testcase>\n) : "/>\n")
+      f << "</testsuite>\n"
+    end
+  end
+
+  LEAK_FILE  = "spec/support/leak_guard.cr"
+  LEAK_CLASS = "spec.support.leak_guard"
+  LEAK_NAME  = "the ui suite leaves nothing open or behind"
+
+  # The names `junit(dir, n)` gives its passing rows, as a baseline holds them.
+  def self.passing_ids(n : Int32) : Array(String)
+    (0...n).map { |i| "a.passes #{i}" }
+  end
+
   # What the stub does is decided by the comment on the line the tree's
   # diff added (`# mutant: <behaviour>`), so a sites row picks a verdict
   # by the line it names. With no diff it is the baseline.
@@ -140,6 +163,8 @@ module RunnerSupport
       ok calc "is less"; ok calc "is more"; ok widgets "draws"
       if [ "$mark" = suite-failure ]; then bad suite "holds together" failure; else ok suite "holds together"; fi
       if [ "$mark" = suite-error ]; then bad suite "stays up" error; else ok suite "stays up"; fi
+      if [ "$mark" = suite-report ]; then printf '  <testcase file="spec/support/leak_guard.cr" classname="spec.support.leak_guard" name="the ui suite leaves nothing open or behind" line="96">\n    <failure message="x">x</failure>\n  </testcase>\n' >> "$junit"; fi
+      if [ "$mark" = busy-report ]; then bad calc "is less [busy guard]" failure; fi
       bad help "is red in every run" failure
       shut; exit 1 ;;
     esac
@@ -147,7 +172,7 @@ module RunnerSupport
     SH
 
   MARKS = %w(affine-failure affine-error suite-failure suite-error none stillborn crash quiet
-    dnf hang buildfail short dirty leak)
+    dnf hang buildfail short dirty leak suite-report busy-report)
 
   # A project in a git tree of its own, with one root (`app`), the stub
   # `crystal` first on PATH and a private cache. `site("crash")` is the

@@ -21,23 +21,35 @@ module Muta
 
       # `want` is the baseline's testcase count for a full-suite run, and
       # nil for a run of one spec file, which has no baseline of its own.
+      # `baseline` is every testcase the baseline recorded, as
+      # `classname.name`, one entry per row.
       #
       # A full-suite run records exactly the baseline's count, or it
-      # crashed (a non-zero exit and fewer), or it is refused: more
-      # testcases than the baseline, or fewer with exit 0, is something no
-      # mutant explains. Crystal writes a partial JUnit when an exception
-      # escapes the examples, so a floor would score a run of 100 of 1,711
-      # testcases over the examples that happened to run.
+      # crashed (a non-zero exit and fewer), or it is refused: fewer with
+      # exit 0 is something no mutant explains. Crystal writes a partial
+      # JUnit when an exception escapes the examples, so a floor would
+      # score a run of 100 of 1,711 testcases over the examples that
+      # happened to run.
+      #
+      # More than the baseline's count ran only when the extras are
+      # failures a suite adds when something is wrong, on top of every
+      # testcase the baseline recorded, and the run exited non-zero. burl
+      # has two such reporters: the ui leak guard
+      # (`spec/support/leak_guard.cr`), whose row is a file of its own, and
+      # the backend busy guard (`spec/support/busy.cr`), whose row carries
+      # the example's own file and line and ` [busy guard]` after its
+      # name. Each extra is then a killer.
       #
       # A one-file run with no testcase at all is a crash whatever its
       # exit status: nothing ran to a result, so it is neither a kill nor
       # a survivor.
       def self.of(dir : String, rc : Int32, want : Int32?, what : String,
-                  kernel_log : KernelLog = JOURNAL) : Kind
+                  kernel_log : KernelLog = JOURNAL, baseline : Array(String) = [] of String) : Kind
         return Kind::DidNotFinish if rc == Supervised::DID_NOT_FINISH
         n = testcases(dir)
         if want
           return Kind::Ran if n == want
+          return Kind::Ran if rc != 0 && n > want && only_failures_added?(dir, baseline)
           if rc != 0 && n < want
             write_crash(dir, rc, n, want.to_s, kernel_log)
             return Kind::Crashed
@@ -49,7 +61,47 @@ module Muta
         end
         tail = File.exists?(log = File.join(dir, "stdout.log")) ? File.read_lines(log).last(5).join("\n") : ""
         raise Refusal.new("#{what} exited #{rc} and recorded #{n} testcase(s) against a baseline count of #{want}. " \
-                          "Neither a finished run nor a crash explains it.\n#{tail}", 5)
+                          "Neither a finished run, a failing report added to it, nor a crash explains it.\n#{tail}", 5)
+      end
+
+      # Each testcase row in `dir`'s JUnit files, as its `classname.name`
+      # and whether it failed (a `<failure>` or an `<error>`).
+      def self.rows(dir : String) : Array({String, Bool})
+        found = [] of {String, Bool}
+        Dir.glob(File.join(dir, "*.xml")).sort!.each do |f|
+          File.read(f).scan(/<testcase\b([^>]*?)(\/>|>(.*?)<\/testcase>)/m) do |m|
+            classname = m[1][/\bclassname="([^"]*)"/, 1]? || ""
+            name = m[1][/\bname="([^"]*)"/, 1]? || ""
+            failed = (m[3]? || "").matches?(/<(failure|error)\b/)
+            found << {"#{classname}.#{name}", failed}
+          end
+        end
+        found
+      end
+
+      # Every testcase the baseline recorded, as `classname.name`.
+      def self.ids(dir : String) : Array(String)
+        rows(dir).map(&.[0])
+      end
+
+      # Whether `dir`'s JUnit holds every row of `baseline`, and past them
+      # only failing rows under names the baseline does not use. A name
+      # the baseline used, recorded once more, is no extra: a report the
+      # baseline already failed is counted in it, and reporting it twice
+      # names no new killer.
+      def self.only_failures_added?(dir : String, baseline : Array(String)) : Bool
+        left = baseline.tally
+        extra = [] of {String, Bool}
+        rows(dir).each do |row|
+          c = left[row[0]]? || 0
+          if c > 0
+            left[row[0]] = c - 1
+          else
+            extra << row
+          end
+        end
+        return false unless left.values.all?(&.zero?)
+        extra.all? { |id, failed| failed && !left.has_key?(id) }
       end
 
       # The baselines' floor. A baseline runs the unmutated tree, so it

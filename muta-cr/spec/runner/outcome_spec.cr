@@ -4,6 +4,11 @@ private def outcome(dir, rc, want = nil, log = RunnerSupport::NO_KERNEL_LOG)
   Muta::Runner::Outcome.of(dir, rc, want, "the run", log)
 end
 
+# A full-suite run held to a baseline of `baseline`'s rows.
+private def full(dir, rc, baseline : Array(String))
+  Muta::Runner::Outcome.of(dir, rc, baseline.size, "the run", RunnerSupport::NO_KERNEL_LOG, baseline)
+end
+
 private def write_crash(dir, rc)
   Muta::Runner::Outcome.write_crash(dir, rc, 0, "-", RunnerSupport::NO_KERNEL_LOG)
 end
@@ -66,6 +71,72 @@ describe "runner" do
     dir = RunnerSupport.tmp("more")
     RunnerSupport.junit(dir, 12)
     RunnerSupport.refusal { outcome(dir, 1, 10) }.status.should eq(5)
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
+
+  it "outcome: a full run whose only extra is a failing report of its own file ran" do
+    dir = RunnerSupport.tmp("leak")
+    RunnerSupport.junit(dir, 10)
+    RunnerSupport.report(dir, RunnerSupport::LEAK_FILE, RunnerSupport::LEAK_CLASS, RunnerSupport::LEAK_NAME)
+    full(dir, 1, RunnerSupport.passing_ids(10)).ran?.should be_true
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
+
+  it "outcome: a full run whose only extra is a failing report under an example's own file and line ran" do
+    dir = RunnerSupport.tmp("busy")
+    RunnerSupport.junit(dir, 10)
+    RunnerSupport.report(dir, "a_spec.cr", "a", "passes 3 [busy guard]", line: 1)
+    full(dir, 1, RunnerSupport.passing_ids(10)).ran?.should be_true
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
+
+  it "outcome: an extra passing testcase refuses with 5" do
+    dir = RunnerSupport.tmp("extrapass")
+    RunnerSupport.junit(dir, 10)
+    RunnerSupport.report(dir, RunnerSupport::LEAK_FILE, RunnerSupport::LEAK_CLASS, RunnerSupport::LEAK_NAME, failing: false)
+    RunnerSupport.refusal { full(dir, 1, RunnerSupport.passing_ids(10)) }.status.should eq(5)
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
+
+  it "outcome: a missing baseline testcase beside failing extras refuses with 5" do
+    dir = RunnerSupport.tmp("missing")
+    RunnerSupport.junit(dir, 9)
+    RunnerSupport.report(dir, RunnerSupport::LEAK_FILE, RunnerSupport::LEAK_CLASS, RunnerSupport::LEAK_NAME)
+    RunnerSupport.report(dir, "a_spec.cr", "a", "passes 3 [busy guard]", line: 1)
+    RunnerSupport.refusal { full(dir, 1, RunnerSupport.passing_ids(10)) }.status.should eq(5)
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
+
+  it "outcome: a failing extra in a run that exited 0 refuses with 5" do
+    dir = RunnerSupport.tmp("exit0")
+    RunnerSupport.junit(dir, 10)
+    RunnerSupport.report(dir, RunnerSupport::LEAK_FILE, RunnerSupport::LEAK_CLASS, RunnerSupport::LEAK_NAME)
+    RunnerSupport.refusal { full(dir, 0, RunnerSupport.passing_ids(10)) }.status.should eq(5)
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
+
+  it "outcome: a report the baseline already failed is in its count, not an extra" do
+    dir = RunnerSupport.tmp("known")
+    RunnerSupport.junit(dir, 10)
+    RunnerSupport.report(dir, "spec/support/old.cr", "spec.support.old", "was red unmutated")
+    RunnerSupport.report(dir, RunnerSupport::LEAK_FILE, RunnerSupport::LEAK_CLASS, RunnerSupport::LEAK_NAME)
+    full(dir, 1, RunnerSupport.passing_ids(10) + ["spec.support.old.was red unmutated"]).ran?.should be_true
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
+
+  it "outcome: a name the baseline used, recorded once more, refuses with 5" do
+    dir = RunnerSupport.tmp("again")
+    RunnerSupport.junit(dir, 10)
+    RunnerSupport.report(dir, "spec/support/old.cr", "spec.support.old", "was red unmutated")
+    RunnerSupport.report(dir, "spec/support/old.cr", "spec.support.old", "was red unmutated")
+    RunnerSupport.refusal { full(dir, 1, RunnerSupport.passing_ids(10) + ["spec.support.old.was red unmutated"]) }.status.should eq(5)
   ensure
     FileUtils.rm_rf(dir) if dir
   end
