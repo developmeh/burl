@@ -192,6 +192,19 @@ describe "an import reads what the copy's record holds (plan 2542)" do
     end
   end
 
+  # A copy that also holds objects home lacks: none of them is at home
+  # after the import is stopped.
+  it "takes no object from a stopped copy that holds notes home lacks" do
+    irr_pair do |home, copy|
+      irr_edit(copy) { |theirs| Burl::Notes.new(theirs.db).create(nil, "Planted", body: "after the copy") }
+      irr_raw(copy, "UPDATE blocks SET text = 'changed' WHERE text = 'two'")
+      before = irr_state(home)
+      imported = expect_raises(Burl::Import::Refused) { home.import_from!(copy) }
+      imported.message.should eq(IRR_SENTENCE)
+      irr_state(home).should eq(before)
+    end
+  end
+
   # The order of the gates: a copy whose object store is damaged is told
   # so, in that gate's words, even when its rows differ from its record
   # as well.
