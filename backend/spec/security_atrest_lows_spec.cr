@@ -116,3 +116,38 @@ describe "ATREST L2: a handoff is sent only to this user's own burl" do
   end
 end
 
+describe "ATREST L3: a key file others can read is not used" do
+  it "does not read a machine key file that is 0644, and says so in the alias key's words" do
+    sal_scratch do |dir|
+      path = File.join(dir, "burl_ed25519")
+      File.write(path, "-----BEGIN OPENSSH PRIVATE KEY-----\n", perm: 0o644)
+      File.chmod(path, 0o644)
+      Burl::Identity::KeyFile.read(path).why.should eq(
+        "the key #{path} has mode 0644; it needs 0600, so that no one else can read it")
+    end
+  end
+
+  it "reads on to the key's contents when the file is 0600 (control)" do
+    sal_scratch do |dir|
+      path = File.join(dir, "burl_ed25519")
+      File.write(path, "not a key", perm: 0o600)
+      why = Burl::Identity::KeyFile.read(path).why.not_nil!
+      why.should_not contain("has mode")
+    end
+  end
+
+  it "refuses a serve host key that is 0644, and loads it at 0600 (control)" do
+    sal_scratch do |dir|
+      path = File.join(dir, "serve_host_key")
+      key = Burl::Serve::HostKey.generate
+      File.write(path, key.hex + "\n", perm: 0o600)
+      Burl::Serve::HostKey.load(path).fingerprint.should eq(key.fingerprint)
+      File.chmod(path, 0o644)
+      expect_raises(Burl::Serve::HostKey::Error,
+        "the host key #{path} has mode 0644; it needs 0600, so that no one else can read it") do
+        Burl::Serve::HostKey.load(path)
+      end
+    end
+  end
+end
+

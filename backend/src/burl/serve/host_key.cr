@@ -2,6 +2,7 @@ require "openssl/hmac"
 require "digest/sha256"
 require "random/secure"
 require "base64"
+require "../key_mode"
 
 module Burl
   module Serve
@@ -156,8 +157,14 @@ module Burl
       # that a changed fingerprint is normal -- which is the one lesson
       # that must never be taught, since it is also what an impostor looks
       # like.
+      #
+      # A key file others can read is refused too, for the same reason: a
+      # host key someone else holds is a host key an impostor can answer
+      # with.
       def self.load(path : String = self.path) : HostKey
         if File.exists?(path)
+          mode = KeyMode.of(path)
+          raise Error.new(KeyMode.sentence("the host key", path, mode)) if KeyMode.wide?(mode)
           existing = File.read(path).strip
           return from_hex(existing) unless existing.empty?
         end

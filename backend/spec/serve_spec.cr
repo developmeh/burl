@@ -1463,7 +1463,7 @@ describe Burl::Serve do
       # pin fail, and teach the person at the other screen that a changed
       # fingerprint is normal -- which is also what an impostor looks like.
       with_scratch_path(".key") do |path|
-        File.write(path, "not a host key")
+        File.write(path, "not a host key", perm: 0o600)
         expect_raises(ArgumentError, /hex characters/) do
           Burl::Serve::HostKey.load(path)
         end

@@ -1,6 +1,7 @@
 require "base64"
 require "./identity"
 require "./identity_device_signer"
+require "./key_mode"
 
 module Burl
   module Identity
@@ -20,7 +21,11 @@ module Burl
       # read: a sentence for a person, never a stack trace.
       record Read, seed : Bytes?, public_key : Bytes?, why : String?
 
+      # A key file others can read is not read at all, as OpenSSH refuses
+      # one, and as an alias key wider than 0600 is refused.
       def self.read(path : String) : Read
+        mode = KeyMode.of(path)
+        return fail(KeyMode.sentence("the key", path, mode)) if KeyMode.wide?(mode)
         text = File.read(path)
         body = text.lines.reject(&.starts_with?("-----")).join
         data = Base64.decode(body)

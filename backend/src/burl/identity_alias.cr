@@ -2,6 +2,7 @@ require "base64"
 require "digest/sha256"
 require "./identity"
 require "./identity_device_signer"
+require "./key_mode"
 
 module Burl
   module Identity
@@ -46,7 +47,7 @@ module Burl
         getter path : String
 
         def initialize(@path : String, mode : Int32)
-          super("the alias key #{@path} has mode 0#{mode.to_s(8)}; it needs 0600, so that no one else can read it")
+          super(KeyMode.sentence("the alias key", @path, mode))
         end
       end
 
@@ -179,8 +180,8 @@ module Burl
       private def self.load_or_mint(config_dir : String, name : String) : {Bytes, Bytes}
         path = key_path(config_dir, name)
         if File.exists?(path)
-          mode = File.info(path).permissions.value.to_i & 0o777
-          raise BadMode.new(path, mode) unless (mode & 0o077) == 0
+          mode = KeyMode.of(path)
+          raise BadMode.new(path, mode) if KeyMode.wide?(mode)
           seed = Base64.decode(File.read(path).strip)
           raise BadKey.new("the alias key #{path} is not a 32-byte Ed25519 seed") unless seed.size == 32
           {seed, OpenSSL::PKey::Ed25519.from_raw_private_key(seed).raw_public_key}
