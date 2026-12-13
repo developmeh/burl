@@ -99,6 +99,18 @@ module Burl
         true
       end
 
+      # The route a request names inside this host's mount, when this host
+      # serves it. Nil once the refusal is written: 404 outside the mount,
+      # then what a `pairing_only?` host says to a route it does not serve.
+      private def served_route(context : HTTP::Server::Context) : String?
+        path = route_of(context.request.path)
+        unless path
+          refuse(context, 404, "no such route")
+          return nil
+        end
+        pairing_only_refused?(context, path) ? nil : path
+      end
+
       # The numbers given out and not yet used, each with when it was
       # given. In memory only: closing Show a code forgets them all.
       @person_nonces = {} of String => Time

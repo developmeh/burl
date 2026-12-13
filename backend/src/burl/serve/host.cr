@@ -499,8 +499,7 @@ module Burl
         # route list is not printed here, nor for a non-GET to a path this
         # server does not name: both answer before admission, and the list
         # is for a caller the gate has admitted (security pass 1, N1).
-        path = route_of(request.path) || return refuse(context, 404, "no such route")
-        return if pairing_only_refused?(context, path)
+        path = served_route(context) || return
 
         # `NON_GET_ROUTES`, dispatched before the method gate below
         # refuses everything else that is not `GET` -- see that array's
