@@ -2391,6 +2391,9 @@ module Burl
         # silently skipped: "not pinned" is a weaker guarantee than the
         # line above it and the reader should be able to tell.
         stdout.puts "host #{identity.fingerprint} (not pinned: #{base_url} names no host)"
+      in Serve::KnownHosts::Verdict::Unpinned
+        # `authenticate` pins by default, and this caller asks for nothing else.
+        raise "a network verb left #{base_url} unpinned"
       end
       identity
     end

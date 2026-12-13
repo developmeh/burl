@@ -92,18 +92,24 @@ module Burl
         # literal or a malformed URL -- rare, and better than a pin under
         # the empty string that every such URL would then share.
         Unpinnable
+        # There was no pin, and the caller asked for none yet: the phone
+        # meets a home whose word a person has still to type, and pins it
+        # only once the word matches (REVIEW 2611 N1).
+        Unpinned
       end
 
       # Pin on first use, refuse on a change. The whole model, in one
       # method, so that every caller gets the same answer and the same
-      # sentence.
+      # sentence. `pin` false still refuses a change against a pin already
+      # kept; it only leaves a first use unpinned.
       def self.check!(base_url : String, fingerprint : String,
-                      path : String = self.path) : Verdict
+                      path : String = self.path, *, pin : Bool = true) : Verdict
         host = host_of(base_url)
         return Verdict::Unpinnable unless host
 
         pins = pins_for(host, path)
         if pins.empty?
+          return Verdict::Unpinned unless pin
           pin!(host, fingerprint, path)
           return Verdict::Pinned
         end

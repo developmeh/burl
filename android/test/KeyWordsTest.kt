@@ -180,6 +180,10 @@ fun main() {
     check("send, a wrong word is not sent", KeyWords.afterSend("ok:"), KeyWords.Sent.WRONG_WORD)
     check("send, a request that failed after the word matched",
         KeyWords.afterSend("error:That code is used up. Type the one this machine shows now."), KeyWords.Sent.FAILED)
+    // REVIEW 2611 N1: Pair keeps the address it was given only once the word matched and the request went.
+    check("pair keeps its address once the word matched", KeyWords.keepsAddress(KeyWords.Sent.SENT), true)
+    check("pair keeps no address after a wrong word", KeyWords.keepsAddress(KeyWords.Sent.WRONG_WORD), false)
+    check("pair keeps no address when the request failed", KeyWords.keepsAddress(KeyWords.Sent.FAILED), false)
     check("pairAsk's answer from an engine with no position",
         KeyWords.asked("media-nuc\tw"), KeyWords.Asked("media-nuc", "w", null, null))
 

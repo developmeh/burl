@@ -211,9 +211,11 @@ module Burl
       write_atomic(File.join(dir, REF_FILE), paired.key.to_json)
     end
 
-    # Connect, for an add (ONECODE): checks and pins home, reads its root
-    # and notebook with `code`, then reuses the pairing this phone keeps
-    # for that notebook, or hands back the home to check (`.pair_send`).
+    # Connect, for an add (ONECODE): checks home against a host key already
+    # pinned, reads its root and notebook with `code`, then reuses the
+    # pairing this phone keeps for that notebook, or hands back the home to
+    # check (`.pair_send`). Home's host key is pinned here only when there
+    # is no word to check; otherwise once the word matches (REVIEW 2611 N1).
     # The pick and the pull follow with the same code; home's token for
     # the request lasts 2 minutes (`PairRequests::LIFETIME`).
     #
@@ -222,16 +224,18 @@ module Burl
     # `elsewhere` and no pair request is sent to this one.
     def self.connect(base_url : String, code : String, store : String, signer : Identity::Signs?,
                      dir : String? = nil) : Connected
-      identity, _ = reach(base_url) { Serve::Client.authenticate(base_url, code) }
+      identity, _ = reach(base_url) { Serve::Client.authenticate(base_url, code, pin: false) }
       home = begin
         reach(base_url) { Serve::Client.pair_home(base_url, code) }
       rescue ex : Serve::Client::Refused
         # A notebook the router serves cannot pair until ROUTER-3 (409), and
         # a home with identity off never can. The add goes on unpaired.
         raise ex unless ex.status == 409
+        Serve::KnownHosts.check!(base_url, identity.fingerprint)
         return Connected.new(nil, nil, identity.fingerprint, nil, nil, ex.detail)
       end
       if dir && (was = bound_home(dir, store)) && was.fingerprint != home.fingerprint
+        Serve::KnownHosts.check!(base_url, identity.fingerprint)
         return Connected.new(home.root, home.notebook, identity.fingerprint, nil, nil, nil, was)
       end
       kept = pairing(store, Key.new(home.fingerprint, home.notebook))
@@ -240,25 +244,30 @@ module Burl
                  else
                    PairChecking.new(home, identity.fingerprint, base_url)
                  end
+      Serve::KnownHosts.check!(base_url, identity.fingerprint) unless checking
       Connected.new(home.root, home.notebook, identity.fingerprint, kept, checking, nil)
     end
 
     # Meets home at `base_url` for today's `code` (k3's Pair, from a sync
-    # or This phone): home is checked and pinned first, as a pull is, then
-    # its root is read. Nothing is sent to it until `.pair_send`.
+    # or This phone): home is checked against a host key already pinned,
+    # then its root is read. Its host key is pinned once the word matches
+    # (`.pair_send`), or here when it shows no word to check. Nothing is
+    # sent to it until `.pair_send`.
     def self.pair_meet(base_url : String, code : String) : PairChecking
-      identity, _ = reach(base_url) { Serve::Client.authenticate(base_url, code) }
+      identity, _ = reach(base_url) { Serve::Client.authenticate(base_url, code, pin: false) }
       home = reach(base_url) { Serve::Client.pair_home(base_url, code) }
+      Serve::KnownHosts.check!(base_url, identity.fingerprint) unless home.checks?
       PairChecking.new(home, identity.fingerprint, base_url)
     end
 
     # Asks the home in `checking` to pair with `signer`'s root, once
-    # `typed` is the word of home's a person was asked for: this phone's
-    # half is signed and sent. Nil, and nothing signed or sent, for any
-    # other word. Nothing is paired until home accepts and `.pair_poll`
-    # reads it.
+    # `typed` is the word of home's a person was asked for: home's host key
+    # is pinned, then this phone's half is signed and sent. Nil, and nothing
+    # pinned, signed or sent, for any other word. Nothing is paired until
+    # home accepts and `.pair_poll` reads it.
     def self.pair_send(checking : PairChecking, typed : String, signer : Identity::Signs) : PairAsking?
       checked = checking.home.confirm(typed) || return nil
+      Serve::KnownHosts.check!(checking.address, checking.host_fingerprint)
       ticket = reach(checking.address) { Serve::Client.pair_request(checking.address, signer, checked) }
       PairAsking.new(ticket, checking.host_fingerprint, checking.address)
     end

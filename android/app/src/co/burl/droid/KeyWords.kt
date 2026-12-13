@@ -177,6 +177,11 @@ object KeyWords {
         else -> Sent.FAILED
     }
 
+    // Whether Pair keeps the address it was given as the notebook's: only
+    // once home's word matched and the request went (REVIEW 2611 N1), as
+    // home's host key is kept then and not before.
+    fun keepsAddress(sent: Sent): Boolean = sent == Sent.SENT
+
     // What an add does once Connect has answered (PF11; REVIEW 2558 item 9,
     // and security-coordinator's ruling on a home that sends no check).
     enum class AddNext { PULL, CHECK, STOP }

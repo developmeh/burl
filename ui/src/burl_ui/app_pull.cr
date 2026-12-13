@@ -319,6 +319,7 @@ module Burl
         in Burl::Serve::KnownHosts::Verdict::Matched    then "pinned"
         in Burl::Serve::KnownHosts::Verdict::Pinned     then "new; pinned now"
         in Burl::Serve::KnownHosts::Verdict::Unpinnable then "not pinned: that address names no host"
+        in Burl::Serve::KnownHosts::Verdict::Unpinned   then "not pinned yet"
         end
       end
 

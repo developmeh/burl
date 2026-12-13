@@ -2317,7 +2317,6 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                     runOnUiThread {
                         showScreen(keyScreens.pair(address(), name, words, problem, back = { backFrom(from) },
                             onPair = { addr, code ->
-                                prefs.edit().putString("address", addr).apply()
                                 localNetwork.beforeConnect { pairAsk(addr, code, from, loaded.key, name, words) }
                             })) { backFrom(from) }
                     }
@@ -2354,7 +2353,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         engine.execute {
             val answer = Engine.pairSend(word, key, key.publicKey, name)
             Log.i(TAG, "pair send $addr: ${answer.take(120)}")
-            val problem = when (KeyWords.afterSend(answer)) {
+            val sent = KeyWords.afterSend(answer)
+            if (KeyWords.keepsAddress(sent)) prefs.edit().putString("address", addr).apply()
+            val problem = when (sent) {
                 KeyWords.Sent.FAILED -> answer.removePrefix("error:")
                 KeyWords.Sent.WRONG_WORD -> KeyWords.checkStopped(asked.home, add = false)
                 KeyWords.Sent.SENT -> null

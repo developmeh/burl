@@ -205,14 +205,18 @@ module Burl
       # paired with, and that is the one expected when the caller names
       # none (`.paired_host`): a paired machine takes only that host for
       # home, at an address it has pinned and at one it has never seen.
+      #
+      # `pin` false meets a host this machine has not pinned without
+      # pinning it yet, for a pair that pins once a word of home's matches
+      # (`KnownHosts.check!`); a host already pinned is compared all the same.
       def self.authenticate(base_url : String, code : Credential,
                             expect : String? = nil,
-                            known_hosts : String = KnownHosts.path) : {Identity, KnownHosts::Verdict}
+                            known_hosts : String = KnownHosts.path, *, pin : Bool = true) : {Identity, KnownHosts::Verdict}
         identity = identify(base_url, code)
         if (named = expect || paired_host(code)) && named != identity.fingerprint
           raise OtherHost.new(other_host_sentence(base_url, code, expect, identity.fingerprint, named))
         end
-        {identity, KnownHosts.check!(base_url, identity.fingerprint, known_hosts)}
+        {identity, KnownHosts.check!(base_url, identity.fingerprint, known_hosts, pin: pin)}
       end
 
       # How long a network verb waits for a connection before treating
