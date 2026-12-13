@@ -122,7 +122,7 @@ describe "Add a person by pairing, the typing side (PAIR-PERSON P3, P4)" do
         request.root.fingerprint.should eq(dana.fingerprint)
 
         host.allow_person!(request.id, store.signer(lenovo), "trusted")
-        app.person_pick_level!("verified")
+        # Nothing picked: P4 starts on Verified.
         app.person_typer_allow!
         app.ppapp_error.should be_nil
         app.ppapp_wait_status!("accepted")
@@ -144,8 +144,10 @@ describe "Add a person by pairing, the typing side (PAIR-PERSON P3, P4)" do
       with_showing(lenovo) do |host, gate, home_db|
         app.ppapp_type!(host.base_url, gate.code)
         app.person_pair!
+        # Trusted is one click away.
+        app.person_pick_level!("trusted")
         app.person_typer_allow!
-        ppapp_records(db).size.should eq(1)
+        ppapp_records(db).should eq([{dana.fingerprint, lenovo.fingerprint, "trusted"}])
         ppapp_records(home_db).should be_empty
         app.person_close!
 
@@ -219,7 +221,7 @@ describe "Add a person by pairing, the typing side (PAIR-PERSON P3, P4)" do
 end
 
 describe "Add a person by pairing, the showing side (PAIR-PERSON P2)" do
-  it "shows the code on the Serve it did not start, takes a request's card, allows at the level picked, and leaves Serve on at Close" do
+  it "shows the code on the Serve it did not start, takes a request's card, allows at Verified with nothing picked, and leaves Serve on at Close" do
     with_ppapp do |app, agent, store, db|
       lenovo = ppapp_key(agent, "lenovo")
       dana = ppapp_key(agent, "dana-mbp")
@@ -235,7 +237,7 @@ describe "Add a person by pairing, the showing side (PAIR-PERSON P2)" do
         ticket = Burl::Serve::Client.person_request(host.base_url, gate.code, store.signer(dana), other)
         app.person_card.not_nil!.root.fingerprint.should eq(dana.fingerprint)
 
-        app.person_card_pick!("verified")
+        # Nothing picked: P2's card starts on Verified.
         app.person_card_allow!
         app.ppapp_card_error.should be_nil
         ppapp_records(db).should eq([{lenovo.fingerprint, dana.fingerprint, "verified"}])

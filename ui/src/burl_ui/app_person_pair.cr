@@ -34,7 +34,7 @@ module Burl
       # the level picked on the card, and the card's own line when Allow
       # was refused.
       @person_started_serve : Bool = false
-      @person_card_level : String = "trusted"
+      @person_card_level : String = "verified"
       @person_card_error : String? = nil
 
       # P3: the two fields, which one takes keys, the row picked.
@@ -54,7 +54,7 @@ module Burl
       # ("waiting", "accepted", "refused" or "expired").
       @person_ticket : Burl::Serve::Client::PersonTicket? = nil
       @person_url : String? = nil
-      @person_level : String = "trusted"
+      @person_level : String = "verified"
       @person_allowed : Bool = false
       @person_status : String = "waiting"
       @person_generation = 0
@@ -94,7 +94,7 @@ module Burl
         identity_say!(nil)
         close_trust_choose!
         @person_card_error = nil
-        @person_card_level = "trusted"
+        @person_card_level = "verified"
         @person_started_serve = false
         unless @serve_host || @person_pinned_address
           serve_lan_on!
@@ -295,7 +295,7 @@ module Burl
       private def start_person_typer!(url : String, ticket : Burl::Serve::Client::PersonTicket) : Nil
         @person_url = url
         @person_ticket = ticket
-        @person_level = "trusted"
+        @person_level = "verified"
         @person_allowed = false
         @person_status = "waiting"
         @person_answer = nil
@@ -417,7 +417,7 @@ module Burl
           close_trust_choose!
           @person_stage = PersonStage::Typer
           @person_ticket = Burl::Serve::Client::PersonTicket.new("fixture", "fixture", dana)
-          @person_level = "trusted"
+          @person_level = "verified"
           @person_allowed = state != "typer"
           @person_status = state == "typer-both" ? "accepted" : "waiting"
         else
@@ -442,6 +442,7 @@ module Burl
         card = @person_stage.show? ? @person_drawn_card : nil
         j.field "person_card", card.try(&.root.name) || ""
         j.field "person_card_level", @person_card_level
+        j.field "person_level", @person_level
         j.field "person_card_allowed", (card.try(&.status.accepted?) || false).to_s
         j.field "person_card_both", (card.try(&.asker_allowed?) || false).to_s
         j.field "person_error", @person_error || @person_card_error || ""

@@ -1,8 +1,9 @@
-# Plan 411 PAIR-PERSON, frame trust-p4-typer-allow: the same two rows, sides swapped, before Allow.
+# Plan 411 PAIR-PERSON, frame trust-p4-typer-allow: the same two rows, sides swapped, before Allow, Verified picked.
 mode Identity
 identity step machines
 identity pairing true
 identity person_stage typer
 identity person_status ""
+identity person_level verified
 region_count panel.identity.pair_words 1
 region_count panel.identity.pair_status 0
