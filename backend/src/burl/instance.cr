@@ -531,7 +531,7 @@ module Burl
     # is listening" is the fact that makes the file meaningless rather
     # than somebody else's.
     private def self.bind(path : String) : UNIXServer?
-      Paths.make_dirs(File.dirname(path))
+      Paths.make_dirs(File.dirname(path), Paths::PRIVATE_DIR)
       begin
         return UNIXServer.new(path)
       rescue Socket::BindError

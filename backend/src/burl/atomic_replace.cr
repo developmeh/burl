@@ -1,4 +1,5 @@
 require "random/secure"
+require "./paths"
 
 module Burl
   # The one way burl replaces a small file of its own beside the person's
@@ -77,7 +78,7 @@ module Burl
       target = resolve(path)
       lock_path = File.join(File.dirname(target), ".#{File.basename(target)}.lock")
       lock = begin
-        File.open(lock_path, "a")
+        File.open(lock_path, "a", perm: Paths::PRIVATE_FILE)
       rescue error : File::Error
         if File::Info.writable?(File.dirname(lock_path))
           STDERR.puts "burl: could not open #{lock_path} (#{error.os_error || error.message}), saving #{what} without it"

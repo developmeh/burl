@@ -48,7 +48,7 @@ module Burl
     def hold_interactive! : Nil
       return if @interactive_lock
       path = side_lock_path("interactive") || return
-      file = File.open(path, "a")
+      file = File.open(path, "a", perm: Paths::PRIVATE_FILE)
       begin
         file.flock_shared
       rescue ex
@@ -77,7 +77,7 @@ module Burl
     def with_compacting_marker(&)
       path = side_lock_path("compacting")
       return yield unless path
-      File.open(path, "a") do |file|
+      File.open(path, "a", perm: Paths::PRIVATE_FILE) do |file|
         file.flock_exclusive { yield }
       end
     end
@@ -90,7 +90,7 @@ module Burl
 
     private def side_lock_taken?(kind : String, exclusive : Bool) : Bool
       path = side_lock_path(kind) || return false
-      File.open(path, "a") do |file|
+      File.open(path, "a", perm: Paths::PRIVATE_FILE) do |file|
         begin
           exclusive ? file.flock_exclusive(blocking: false) : file.flock_shared(blocking: false)
         rescue IO::Error
@@ -103,7 +103,7 @@ module Burl
 
     private def side_lock_path(kind : String) : String?
       key = @held_key || return nil
-      dir = self.class.account_lock_dir || self.class.lock_dir.tap { |d| Paths.make_dirs(d) }
+      dir = self.class.account_lock_dir || self.class.lock_dir.tap { |d| Paths.make_dirs(d, Paths::PRIVATE_DIR) }
       # `.lock` last, as every lock file here is named: they outlive their
       # notebook by design, and that suffix is how the ui suite's leak
       # guard knows one (ui/spec/support/leak_guard.cr).

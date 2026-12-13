@@ -107,7 +107,7 @@ module Burl
       # waiting would only skip every pull; there the write goes ahead
       # unlocked, as before the lock existed, and says so once.
       private def self.locked(path : String, log : IO, try_lock : TryLock, &) : Nil
-        File.open("#{path}.lock", "a") do |lock|
+        File.open("#{path}.lock", "a", perm: Burl::Paths::PRIVATE_FILE) do |lock|
           deadline = Time.instant + LOCK_WAIT
           loop do
             try_lock.call(lock)

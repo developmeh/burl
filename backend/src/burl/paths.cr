@@ -251,15 +251,24 @@ module Burl
     # and one took its account lock site for "could not be made"
     # (`lock_dir_race_spec.cr`). A component that is not a directory still
     # raises.
-    def self.make_dirs(path : String) : Nil
+    #
+    # `mode` is given to each directory this call makes, before the umask;
+    # one that already exists keeps its own.
+    def self.make_dirs(path : String, mode : Int32 = 0o777) : Nil
       return if Dir.exists?(path)
-      Path.new(path).each_parent { |parent| make_dir(parent.to_s) }
-      make_dir(path)
+      Path.new(path).each_parent { |parent| make_dir(parent.to_s, mode) }
+      make_dir(path, mode)
     end
 
-    private def self.make_dir(path : String) : Nil
+    # The lock and handoff-socket directories, and the lock files in them,
+    # are this user's alone: a lock file another user can open is one they
+    # can hold.
+    PRIVATE_DIR  = 0o700
+    PRIVATE_FILE = File::Permissions.new(0o600)
+
+    private def self.make_dir(path : String, mode : Int32) : Nil
       return if Dir.exists?(path)
-      Dir.mkdir(path)
+      Dir.mkdir(path, mode)
     rescue ex : File::AlreadyExistsError
       raise ex unless Dir.exists?(path)
     end

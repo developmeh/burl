@@ -1485,9 +1485,9 @@ module Burl
       path = lock_path
       account = self.class.account_lock_path_for_key(@held_key.not_nil!)
       file = @db.using_connection { |conn| MainFile.of(conn.as(SQLite3::Connection), @path) }
-      File.open(self.class.realpath_lock_path_for(@path), "a") do |old_lock|
+      File.open(self.class.realpath_lock_path_for(@path), "a", perm: Paths::PRIVATE_FILE) do |old_lock|
         old_lock.flock_exclusive do
-          File.open(path, "a") do |lock|
+          File.open(path, "a", perm: Paths::PRIVATE_FILE) do |lock|
             lock.flock_exclusive do
               self.class.with_account_lock(account, path) { yield file }
             end
@@ -1506,9 +1506,9 @@ module Burl
     def self.with_file_locked(path : String, &)
       held = lock_path_for(path)
       account = account_lock_path_for(path)
-      File.open(realpath_lock_path_for(path), "a") do |old_lock|
+      File.open(realpath_lock_path_for(path), "a", perm: Paths::PRIVATE_FILE) do |old_lock|
         old_lock.flock_exclusive do
-          File.open(held, "a") do |lock|
+          File.open(held, "a", perm: Paths::PRIVATE_FILE) do |lock|
             lock.flock_exclusive do
               with_account_lock(account, held) { yield }
             end
@@ -1575,7 +1575,7 @@ module Burl
     # only the realpath lock").
     protected def self.realpath_lock_path_for(path : String) : String
       dir = lock_dir
-      Paths.make_dirs(dir)
+      Paths.make_dirs(dir, Paths::PRIVATE_DIR)
       File.join(dir, "#{Digest::SHA256.hexdigest(File.realpath(path))[0, 32]}.lock")
     end
 
@@ -1584,7 +1584,7 @@ module Burl
     # `.lock_dir`.
     protected def self.lock_path_for_key(key : {UInt64, UInt64}) : String
       dir = lock_dir
-      Paths.make_dirs(dir)
+      Paths.make_dirs(dir, Paths::PRIVATE_DIR)
       File.join(dir, "#{Digest::SHA256.hexdigest("#{key[0]}:#{key[1]}")[0, 32]}.lock")
     end
 
@@ -1614,7 +1614,7 @@ module Burl
       base = Paths.account_cache_dir || return nil
       dir = File.join(base, "locks")
       return dir if @@account_lock_dirs_made.includes?(dir)
-      Paths.make_dirs(dir)
+      Paths.make_dirs(dir, Paths::PRIVATE_DIR)
       @@account_lock_dirs_made << dir
       dir
     rescue ex : File::Error
@@ -1631,10 +1631,10 @@ module Burl
     # missing one is made again before giving up.
     private def self.open_account_lock(site : String) : File?
       begin
-        File.open(site, "a")
+        File.open(site, "a", perm: Paths::PRIVATE_FILE)
       rescue File::NotFoundError
-        Paths.make_dirs(File.dirname(site))
-        File.open(site, "a")
+        Paths.make_dirs(File.dirname(site), Paths::PRIVATE_DIR)
+        File.open(site, "a", perm: Paths::PRIVATE_FILE)
       end
     rescue ex : File::Error
       Paths.warn_account_site_once("#{site} could not be opened (#{ex.os_error || ex.message})")
