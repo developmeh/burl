@@ -85,7 +85,7 @@
 
       # Paul's phone, an SM-S921U, runs Android 17 (API 37): the APK targets
       # it. Native code targets API 35, the highest NDK r27 knows.
-      sdk = (androidPkgs.androidenv.composeAndroidPackages {
+      composed = androidPkgs.androidenv.composeAndroidPackages {
         platformVersions = [ "37.0" ];
         buildToolsVersions = [ "37.0.0" ];
         includeNDK = true;
@@ -97,7 +97,8 @@
         abiVersions = [ "arm64-v8a" ];
         includeEmulator = false;
         includeSystemImages = false;
-      }).androidsdk;
+      };
+      sdk = composed.androidsdk;
       sdkRoot = "${sdk}/libexec/android-sdk";
 
       # The C libraries the engine links, as static archives. Three need an
@@ -551,6 +552,11 @@
         passthru = {
           mutant-guard-only = mkApk "guard-only" false;
           mutant-no-defences = mkApk "no-defences" false;
+          # The API 37 platform alone: its android.jar is all the app's
+          # kotlinc reads. CodeQL's java-kotlin job
+          # (.github/workflows/codeql.yml) compiles against it, so a hosted
+          # runner fetches 128 MB rather than the whole SDK's 4.1 GB.
+          android-platform = builtins.head composed.platforms;
         };
       });
       apkDev = mkApk null true;

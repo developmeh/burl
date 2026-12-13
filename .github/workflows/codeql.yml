@@ -1,0 +1,128 @@
+# codeql: GitHub's standard CodeQL queries over burl's other languages,
+# as an advanced setup. codeql-cr.yml covers the Crystal.
+#
+# Why this file exists: while CodeQL's default setup was on at
+# github.com/developmeh/burl, GitHub refused the SARIF that codeql-cr.yml
+# uploads. Turning default setup off (2026-12-13) also stopped the five
+# languages it scanned, and Paul answered "yes put the other scans back".
+# This workflow puts them back, plus Kotlin, which default setup never
+# scanned.
+#
+# GitHub's CodeQL CLI terms allow generating databases in CI only for an
+# open-source codebase "hosted and maintained on GitHub.com". burl is MIT
+# and mirrored at github.com/developmeh/burl. Asked whether to run CodeQL
+# there under those terms, Paul answered "Yes, run it on GitHub"
+# (2026-12-13).
+#
+# One job per language. Build modes, each tried with `codeql database
+# create` on 2026-12-13:
+#   actions, javascript-typescript, python: none, the only mode their
+#     extractors offer.
+#   c-cpp: none. The three C files are test and bench helpers that nix
+#     builds inside derivations, which a tracer cannot see.
+#   go: manual. The Go extractor has no none mode. `go build ./...` in
+#     nix/builders, with the Go at burl's nixpkgs pin.
+#   java-kotlin: manual. Kotlin has no none mode. The app's own kotlinc
+#     line from android/flake-module.nix, with that file's Kotlin and JDK,
+#     against the platform's android.jar (packages.burl-android's
+#     android-platform). Only the 51 files under android/app/src are
+#     compiled; android/test and plantuml/tools/*.java are not analyzed.
+#
+# The CodeQL version is the bundle the pinned action names (2.27.6 at
+# v4.39.6), which reads Kotlin 1.8.0 to 2.4.2x. When nixpkgs moves Kotlin
+# past that, the java-kotlin job fails with "Kotlin version ... is too
+# recent" until the action is bumped.
+#
+# Pull requests analyze without uploading, as codeql-cr does. No step
+# here reads a secret.
+
+name: codeql
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  schedule:
+    - cron: '43 5 * * 1'   # Mondays, 05:43 UTC; codeql-cr runs at 05:27
+  workflow_dispatch:
+
+# Nothing by default; the job below asks for what it uses.
+permissions: {}
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: analyze ${{ matrix.language }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write   # analyze uploads to the Security tab
+    strategy:
+      fail-fast: false      # one language's failure must not drop the others' uploads
+      matrix:
+        include:
+          - language: actions
+            build-mode: none
+          - language: c-cpp
+            build-mode: none
+          - language: go
+            build-mode: manual
+          - language: java-kotlin
+            build-mode: manual
+          - language: javascript-typescript
+            build-mode: none
+          - language: python
+            build-mode: none
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Nix
+        if: matrix.build-mode == 'manual'
+        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      # Before init, so the tracer sees only the compile below. Every path
+      # here comes from cache.nixos.org, except the platform: it is
+      # unfree, so nix fetches it from Google and unpacks it here.
+      - name: Fetch the Go toolchain
+        if: matrix.language == 'go'
+        run: |
+          go=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#go)
+          echo "$go/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch Kotlin, the JDK and the Android platform
+        if: matrix.language == 'java-kotlin'
+        run: |
+          kotlin=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#kotlin)
+          jdk=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#jdk17)
+          platform=$(nix build --no-link --print-out-paths '.#burl-android.android-platform')
+          echo "$kotlin/bin" >> "$GITHUB_PATH"
+          echo "$jdk/bin" >> "$GITHUB_PATH"
+          echo "ANDROID_JAR=$(echo "$platform"/libexec/android-sdk/platforms/*/android.jar)" >> "$GITHUB_ENV"
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - name: Build the Go
+        if: matrix.language == 'go'
+        working-directory: nix/builders
+        run: go build ./...
+
+      - name: Build the Android app's Kotlin
+        if: matrix.language == 'java-kotlin'
+        working-directory: android/app
+        run: kotlinc -no-reflect -jvm-target 17 -cp "$ANDROID_JAR" src -d "$RUNNER_TEMP/classes.jar"
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          category: /language:${{ matrix.language }}
+          upload: ${{ github.event_name == 'pull_request' && 'never' || 'always' }}
