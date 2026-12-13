@@ -161,7 +161,28 @@ predicate isPassedOver(Ast::AstNode v) {
   v instanceof Ast::Path or
   v instanceof Ast::InstanceVar or
   v instanceof Ast::ClassVar or
-  v.(Ast::Call).getName() = "basename"
+  v.(Ast::Call).getName() = "basename" or
+  isHexDigest(v) or
+  isHexDigestLocal(v)
+}
+
+/** Holds if `n` is a hex digest, whose text is only `0-9a-f`: `hexdigest(...)`, or a slice of one (`[0, 32]`). */
+predicate isHexDigest(Ast::AstNode n) {
+  n.(Ast::Call).getName() = "hexdigest"
+  or
+  exists(Ast::Call slice | slice = n | slice.getName() = "[]" and isHexDigest(slice.getObj()))
+}
+
+/** Holds if `v` is a local, not a parameter, that its method assigns only hex digests, at least once, and never changes with an operator. */
+predicate isHexDigestLocal(Ast::Var v) {
+  exists(Ast::Def d, string name | d = enclosingDef(v) and name = v.getName() |
+    not d.getArgs(_).getName() = name and
+    exists(Ast::Assign a | a.getTarget().(Ast::Var).getName() = name and enclosingDef(a) = d) and
+    forall(Ast::Assign a | a.getTarget().(Ast::Var).getName() = name and enclosingDef(a) = d |
+      isHexDigest(a.getValue())
+    ) and
+    not exists(Ast::OpAssign o | o.getTarget().(Ast::Var).getName() = name and enclosingDef(o) = d)
+  )
 }
 
 /** Holds if `name` is a method this query counts as a test of a path part. */

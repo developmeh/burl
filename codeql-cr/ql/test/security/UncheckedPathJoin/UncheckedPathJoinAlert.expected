@@ -1,3 +1,4 @@
 | test.cr:15:3:15:30 | Call | Path joined from an unchecked value (File.read with a pasted path): name. |
 | test.cr:54:10:54:30 | Call | Path joined from an unchecked value (File.join): name. |
 | test.cr:57:13:57:33 | Call | Path joined from an unchecked value (File.join): name. |
+| test.cr:75:13:75:34 | Call | Path joined from an unchecked value (File.join): other. |

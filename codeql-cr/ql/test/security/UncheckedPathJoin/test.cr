@@ -63,3 +63,14 @@ def joined_not_used(root : String, name : String)
   log(path)
   Path.new(root, name).to_s
 end
+
+def digest_names(root : String, identity : String)
+  # A hex digest, and a local assigned only a slice of one: no alert.
+  File.read(File.join(root, Digest::SHA256.hexdigest(identity)))
+  key = Digest::SHA256.hexdigest(identity)[0, 32]
+  File.read(File.join(root, "#{key}.sock"))
+  # A local assigned a digest and then something else: still an alert.
+  other = Digest::SHA256.hexdigest(identity)
+  other = identity
+  File.read(File.join(root, other))
+end

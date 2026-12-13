@@ -4,7 +4,7 @@ A part after the first of `File.join`, `Path.new` or `Path[...]`, or a value pas
 
 ## Recommendation
 
-Check the part before the path is used: keep only its file name (`File.basename`), refuse a part with `/` or `..` in it, or check that the joined path stays under the base directory.
+Check the part before the path is used: refuse a part that has `/` in it or is `.` or `..`, or check that the joined path stays under the base directory. A part that is a hex digest (`hexdigest`, or a slice of one, also through a local assigned only that) is passed over. This query also passes over a part written as `File.basename(...)`, but basename alone does not make a part safe: the basename of `a/..` is `..`.
 
 ## Limits
 

@@ -8,3 +8,4 @@
 | test.cr | 57 | joined_and_used | File.join | name |
 | test.cr | 62 | joined_not_used | File.join | name |
 | test.cr | 64 | joined_not_used | Path.new | name |
+| test.cr | 75 | digest_names | File.join | other |
