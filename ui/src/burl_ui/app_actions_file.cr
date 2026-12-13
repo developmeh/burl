@@ -176,9 +176,9 @@ module Burl
           "browse-links-relative" => -> { choose_export_links!(false); nil },
           "browse-links-absolute" => -> { choose_export_links!(true); nil },
           # Not while Pair asks for home's word: that field keeps the keyboard.
-          "pull-focus-next"       => -> { pull_focus_next! unless pair_checking; nil },
-          "pull-check"            => -> { pull_check!; nil },
-          "pull-fetch"            => -> { pull_fetch!; nil },
+          "pull-focus-next" => -> { pull_focus_next! unless pair_checking; nil },
+          "pull-check"      => -> { pull_check!; nil },
+          "pull-fetch"      => -> { pull_fetch!; nil },
           # Send beside Pull (plan 412 F3-P2): the check, then the upload.
           "send-check" => -> { send_check!; nil },
           "send-now"   => -> { send_now!; nil },
