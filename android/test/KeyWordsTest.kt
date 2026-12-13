@@ -107,16 +107,45 @@ fun main() {
     check("k8's line, three answers", KeyWords.stoppedLine("nixos", 3).substringAfter("\n\n"),
         "3 answers wait on this phone. They go home with the first sync nixos accepts.")
 
-    // The pick screen's pin lines (REVIEW 2026 item 4, Paul: A): the host
-    // key's five words, the ones home's Serve panel shows under `host`, on
-    // a line of their own. A fingerprint libburl cannot spell as words
-    // keeps the shortened fingerprint the screen showed before.
+    // The pick screen's pin lines: home's own five words, the ones it shows
+    // beside its code (REVIEW 2558 item 5), on a line of their own. With no
+    // words, the shortened fingerprint the screen showed before.
     val hostFp = "SHA256:wYod2nshfFPrQm1RfatsNJz4Yh03zk81lmPCFT1y6Ak"
     check("pick, home's words under the pin line",
         KeyWords.pinnedLines("nixos", "maple . river . quartz . lantern . fig", hostFp),
         listOf("Home is nixos, pinned. Its words:", "maple . river . quartz . lantern . fig"))
     check("pick, no words falls back to the shortened fingerprint",
         KeyWords.pinnedLines("nixos", null, hostFp), listOf("Home is nixos · SHA256:wYod…y6Ak, pinned"))
+
+    // PF10 (plan 2583; REVIEW 2558 item 4, B): Pair asks for one of home's
+    // words before anything is sent. Frame f3-phone-today-and-check.
+    val homeFp = "SHA256:ZW56kQh0bE3pY2c1Xn9rL8sT4uVwAaB7dC6eF5gVgE"
+    val routerAt = "http://192.168.1.95:7374/n/recipes/"
+    check("check, title", KeyWords.checkTitleFor("media-nuc"), "Check media-nuc’s words")
+    check("check, Pair's lead names home's key and the router window",
+        KeyWords.checkLead("media-nuc", routerAt, homeFp),
+        "media-nuc (SHA256:ZW56...VgE) answered at this address. Its router window shows its words beside the code.")
+    check("check, a Serve home's lead names the Serve panel",
+        KeyWords.checkLead("nixos", "http://192.168.1.42:7373", homeFp),
+        "nixos (SHA256:ZW56...VgE) answered at this address. Its Serve panel shows its words beside the code.")
+    check("check, the add's lead names no key",
+        KeyWords.checkLead("media-nuc", routerAt),
+        "media-nuc answered at this address. Its router window shows its words beside the code.")
+    check("check, the word asked for", KeyWords.checkLabel(3), "Type its third word")
+    check("check, first and fifth", listOf(KeyWords.checkLabel(1), KeyWords.checkLabel(5)),
+        listOf("Type its first word", "Type its fifth word"))
+    check("check, Pair's note", KeyWords.PAIR_CHECK_NOTE, "Nothing is sent until the word matches.")
+    check("check, a wrong word stops Pair",
+        KeyWords.checkStopped("media-nuc", add = false),
+        "Pairing stopped. Nothing was sent. The words at this address are not media-nuc’s. " +
+            "Check the address on media-nuc’s screen, then type its code again.")
+    check("pairAsk's answer, all four fields",
+        KeyWords.asked("media-nuc\texpose . machine . warrior . list . water\t3\t$homeFp"),
+        KeyWords.Asked("media-nuc", "expose . machine . warrior . list . water", 3, homeFp))
+    check("pairAsk's answer, a position out of range asks for nothing",
+        KeyWords.asked("media-nuc\tw\t9\t$homeFp").check, null)
+    check("pairAsk's answer from an engine with no position",
+        KeyWords.asked("media-nuc\tw"), KeyWords.Asked("media-nuc", "w", null, null))
 
     if (failures > 0) { println("$failures failure(s)"); System.exit(1) }
     println("key words: all passed")

@@ -359,7 +359,9 @@ end
 # any copy is held (REVIEW 1578 Q4). Answers JSON:
 # {"fingerprint": "...", "name": "..." or null, "words": "..." or null,
 # "notes": [{"id", "parent", "title", "count"}]}. `words` is the host key's,
-# as home's Serve panel shows them (REVIEW 2026 item 4).
+# as home's Serve panel showed them (REVIEW 2026 item 4). `home_words` is
+# home's own words, the ones it shows beside its code (REVIEW 2558 item 5),
+# when the caller has met home's key, or null.
 # `name` is what home calls itself, for the chip only.
 fun jni_offer = "Java_co_burl_droid_Engine_offer"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, app_dir : Void*) : Void*
   BurlJni.answer(env) do
@@ -368,12 +370,13 @@ fun jni_offer = "Java_co_burl_droid_Engine_offer"(env : LibJNI::JNIEnv, this : V
   end
 end
 
-private def droidkey_offer_json(offer : Burl::PhoneEngine::Offer) : String
+private def droidkey_offer_json(offer : Burl::PhoneEngine::Offer, home_fingerprint : String? = nil) : String
   JSON.build do |json|
     json.object do
       json.field "fingerprint", offer.fingerprint
       json.field "name", offer.name
       json.field "words", offer.words
+      json.field "home_words", home_fingerprint.try { |f| Burl::Identity::Words.for(f) }
       json.field "notes" do
         json.array do
           offer.titles.each do |t|
@@ -699,17 +702,19 @@ end
 # Engine.pairAsk(baseUrl, code, appDir, key, raw, name): k3's Pair. Points
 # HOME at `appDir` first, so home's pin lands in the app's own
 # known_hosts. Sends nothing: it meets home and keeps it for Engine.pairSend.
-# Answers home's name, its words, and which word to ask for (1 to 5),
-# "<name>\t<words>\t<n>".
+# Answers home's name, its words, which word to ask for (1 to 5) and its
+# fingerprint, "<name>\t<words>\t<n>\t<fingerprint>". A home that shows no
+# words to check is refused here, before any word is asked for.
 fun jni_pair_ask = "Java_co_burl_droid_Engine_pairAsk"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, app_dir : Void*, key : Void*, raw : Void*, name : Void*) : Void*
   BurlJni.answer(env) do
     Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
     BurlJni.asking = nil
     BurlJni.checking = nil
     checking = Burl::PhoneEngine.pair_meet(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, code))
-    BurlJni.checking = checking
     home = checking.home
-    "#{Burl::Identity::Link.display_name(home.name)}\t#{droidkey_words(home.fingerprint)}\t#{home.position + 1}"
+    raise Burl::PhoneEngine::Refused.new(Burl::Serve::Host::PAIR_HEADLESS) unless home.checks?
+    BurlJni.checking = checking
+    "#{Burl::Identity::Link.display_name(home.name)}\t#{droidkey_words(home.fingerprint)}\t#{home.position + 1}\t#{home.fingerprint}"
   end
 end
 
@@ -829,7 +834,8 @@ fun jni_offer_kept = "Java_co_burl_droid_Engine_offerKept"(env : LibJNI::JNIEnv,
     kept = Burl::PhoneEngine.kept_at(url, BurlJni.from_jstring(env, store), signer) ||
            raise Burl::PhoneEngine::Refused.new("this phone keeps no pairing for the notebook home serves now")
     BurlJni.kept = kept
-    droidkey_offer_json(Burl::PhoneEngine.offer(url, Burl::Serve::Client::Signed.new(signer, kept.host_fingerprint, kept.home_name)))
+    droidkey_offer_json(Burl::PhoneEngine.offer(url, Burl::Serve::Client::Signed.new(signer, kept.host_fingerprint, kept.home_name)),
+      kept.home_fingerprint)
   end
 end
 

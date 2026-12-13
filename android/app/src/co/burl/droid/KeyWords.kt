@@ -143,11 +143,53 @@ object KeyWords {
             "Only $home can start it again: open burl there, then Serve, and press Start beside $name.",
         )
 
-    // The pick screen's lines above the tree: home's name and its host key,
-    // as the five words home's Serve panel shows under `host` (REVIEW 2026
-    // item 4, Paul: A). `words` is libburl's Words.for, null for a
-    // fingerprint it cannot read, and then the line is the shortened
-    // fingerprint the screen showed before.
+    // The word check (plan 2583, PF10; REVIEW 2558 item 4, Paul: B). Before
+    // anything is sent, the person types one of home's five words, read off
+    // home's own screen. The engine picks which, and compares it.
+
+    private val ORDINALS = listOf("first", "second", "third", "fourth", "fifth")
+
+    fun checkTitleFor(home: String): String = "Check $home’s words"
+
+    // Where home shows its words: the router window, or burl's Serve panel.
+    // Pair names home's key (f3); the add does not (f2r).
+    fun checkLead(home: String, address: String, fingerprint: String? = null): String {
+        val who = if (fingerprint != null) "$home (${shortFingerprint(fingerprint)})" else home
+        val where = if (viaRouter(address)) "router window" else "Serve panel"
+        return "$who answered at this address. Its $where shows its words beside the code."
+    }
+
+    // `position` is 1 to 5, as the engine sends it.
+    fun checkLabel(position: Int): String = "Type its ${ORDINALS.getOrElse(position - 1) { "number $position" }} word"
+
+    const val PAIR_CHECK_NOTE = "Nothing is sent until the word matches."
+
+    // A word that did not match: the code screen again, with this above
+    // the code boxes. `add` is an add's check, where nothing was pulled.
+    fun checkStopped(home: String, add: Boolean): String =
+        (if (add) "Add stopped. Nothing was pulled." else "Pairing stopped. Nothing was sent.") +
+            " The words at this address are not $home’s. Check the address on $home’s screen, then type its code again."
+
+    // "SHA256:ZW56...VgE", as the frames shorten a fingerprint.
+    fun shortFingerprint(fingerprint: String): String =
+        if (fingerprint.length > 20) fingerprint.take(11) + "..." + fingerprint.takeLast(3) else fingerprint
+
+    // Engine.pairAsk's answer, "<name>\t<words>\t<n>\t<fingerprint>":
+    // home's name, its words, which word to ask for, and its key.
+    data class Asked(val home: String, val words: String, val check: Int?, val fingerprint: String?)
+
+    fun asked(answer: String): Asked {
+        val f = answer.split('\t')
+        return Asked(f[0], f.getOrElse(1) { "" }, f.getOrNull(2)?.toIntOrNull()?.takeIf { it in 1..5 },
+            f.getOrNull(3)?.ifEmpty { null })
+    }
+
+    // The pick screen's lines above the tree: home's name and home's own
+    // five words, the ones it shows beside its code (REVIEW 2558 item 5,
+    // Paul: "Home's own words, in place of host words"). `words` is null
+    // when the phone never met home's key (a home that cannot pair), and
+    // then the line is the shortened fingerprint of the host key the pull
+    // pinned, as before REVIEW 2026.
     fun pinnedLines(home: String, words: String?, fingerprint: String): List<String> {
         val short = if (fingerprint.length > 20) fingerprint.take(11) + "…" + fingerprint.takeLast(4) else fingerprint
         return if (words != null) listOf("Home is $home, pinned. Its words:", words)

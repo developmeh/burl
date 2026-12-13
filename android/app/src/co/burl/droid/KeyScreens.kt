@@ -177,6 +177,39 @@ class KeyScreens(private val a: Activity, private val s: Screens) {
         return view
     }
 
+    // The word check (plan 2583, PF10 and PF11; frames f3-phone-today-and-check,
+    // f2r-phone-add-on-a-router): one of home's words, typed before anything
+    // is sent. `bar` is the screen's title, `lead` and `note` what it says
+    // above and below the field; `position` is the word asked for, 1 to 5.
+    fun check(bar: String, home: String, lead: String, position: Int, note: String, back: () -> Unit,
+              onContinue: (word: String) -> Unit): View {
+        val body = column()
+        body.addView(s.text(KeyWords.checkTitleFor(home), 18f, bold = true), s.lp(top = 0))
+        body.addView(s.text(lead, 13f, Palette.MUTED), s.lp(top = 6))
+        label(body, KeyWords.checkLabel(position), 14)
+        val field = EditText(a).apply {
+            textSize = 16f
+            setTextColor(Palette.INK)
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            background = s.rounded(Palette.BG, 6f, Palette.ACCENT, 2f)
+            setPadding(s.dp(14), 0, s.dp(14), 0)
+        }
+        body.addView(field, s.lp(h = s.dp(48), top = 8))
+        body.addView(s.text(note, 12f, Palette.MUTED), s.lp(top = 14))
+        lateinit var button: TextView
+        val (foot, b) = s.bottom("Continue", false, null) { onContinue(field.text.toString().trim()) }
+        button = b
+        field.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(t: CharSequence?, st: Int, c: Int, after: Int) {}
+            override fun onTextChanged(t: CharSequence?, st: Int, before: Int, c: Int) {}
+            override fun afterTextChanged(e: Editable?) { s.setEnabled(button, !e.isNullOrBlank()) }
+        })
+        val view = s.screen(s.bar(bar, back, null), body, foot)
+        field.requestFocus()
+        return view
+    }
+
     private fun addressLine(body: LinearLayout, address: String) {
         label(body, "Home's address", 0)
         body.addView(s.text(address, 16f, Palette.MUTED), s.lp(top = 6))

@@ -375,6 +375,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
     // Why an add could not pair (a router's notebook until ROUTER-3, in
     // home's words), said once its pull is done.
     @Volatile private var addPairProblem: String? = null
+    // Home's own words, read at an add's Connect, for the pick line
+    // (REVIEW 2558 item 5). Null when Connect met no home key.
+    @Volatile private var addHomeWords: String? = null
     private val ui by lazy { android.os.Handler(mainLooper) }
     private var bellBox: FrameLayout? = null
     private var sheet: Sheet? = null
@@ -749,12 +752,13 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         busy("Asking home what it holds…")
         keptAdd = null // a code add pulls with the code (o4's is offerKept)
         engine.execute {
+            addHomeWords = null
             if (adding) connectForAdd(addr, code)
             val answer = Engine.offer(baseUrl(addr), code, applicationInfo.dataDir)
             Log.i(TAG, "offer $addr: ${answer.take(80)}")
             runOnUiThread {
                 if (!answer.startsWith("ok:")) { connect(Purpose.Offer, answer.removePrefix("error:")); return@runOnUiThread }
-                val offered = Offer.parse(answer.removePrefix("ok:"))
+                val offered = Offer.parse(answer.removePrefix("ok:")).withHomeWords(addHomeWords)
                 // What the chip calls home (Paul, 2026-11-19: "Home sends its name").
                 prefs.edit().putString("home", offered.name).apply()
                 pick(addr, code, offered)
@@ -777,6 +781,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         Log.i(TAG, "connect $addr: ${answer.take(200)}")
         if (!answer.startsWith("ok:")) return
         val o = org.json.JSONObject(answer.removePrefix("ok:"))
+        if (!o.isNull("home")) addHomeWords = o.getString("words")
         // A notebook the router serves cannot pair yet (ROUTER-3): home's
         // sentence is said once the add is pulled.
         if (!o.isNull("problem")) { addPairProblem = o.getString("problem"); return }
@@ -2269,19 +2274,45 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         }
     }
 
-    // k3's Pair: the request, then k4 while home has not answered.
+    // k3's Pair: meet home, check one of its words (PF10, f3), then send the
+    // request and show k4 while home has not answered. Nothing is sent
+    // before the word matches.
     private fun pairAsk(addr: String, code: String, from: PairFrom, key: PhoneKey, name: String, myWords: String) {
         busy("Asking home to pair…")
         engine.execute {
             val answer = Engine.pairAsk(baseUrl(addr), code, applicationInfo.dataDir, key, key.publicKey, name)
             Log.i(TAG, "pair ask $addr: ${answer.take(120)}")
             if (!answer.startsWith("ok:")) { runOnUiThread { pairScreen(from, answer.removePrefix("error:")) }; return@execute }
-            val (home, homeWords) = answer.removePrefix("ok:").split('\t').let { it[0] to it.getOrElse(1) { "" } }
+            val asked = KeyWords.asked(answer.removePrefix("ok:"))
+            val position = asked.check ?: run { runOnUiThread { pairScreen(from, null) }; return@execute }
+            runOnUiThread {
+                showScreen(keyScreens.check("Pair with home", asked.home,
+                    KeyWords.checkLead(asked.home, baseUrl(addr), asked.fingerprint), position, KeyWords.PAIR_CHECK_NOTE,
+                    back = { backFrom(from) },
+                    onContinue = { word -> pairSend(addr, word, from, key, name, myWords, asked) })) { backFrom(from) }
+            }
+        }
+    }
+
+    // The check's Continue: the engine compares the word and sends only on
+    // a match. Any other word stops here, with nothing sent (Q1, 2558 item 4).
+    private fun pairSend(addr: String, word: String, from: PairFrom, key: PhoneKey, name: String, myWords: String,
+                         asked: KeyWords.Asked) {
+        busy("Asking home to pair…")
+        engine.execute {
+            val answer = Engine.pairSend(word, key, key.publicKey, name)
+            Log.i(TAG, "pair send $addr: ${answer.take(120)}")
+            val problem = when {
+                !answer.startsWith("ok:") -> answer.removePrefix("error:")
+                answer != "ok:sent" -> KeyWords.checkStopped(asked.home, add = false)
+                else -> null
+            }
+            if (problem != null) { runOnUiThread { pairScreen(from, problem) }; return@execute }
             pairStarted = System.currentTimeMillis()
             pairCancelled = false
             runOnUiThread {
-                showScreen(keyScreens.waiting(addr, home, homeWords, myWords, onCancel = { cancelPair(from) })) { cancelPair(from) }
-                pollPair(addr, from, key, name, home, homeWords)
+                showScreen(keyScreens.waiting(addr, asked.home, asked.words, myWords, onCancel = { cancelPair(from) })) { cancelPair(from) }
+                pollPair(addr, from, key, name, asked.home, asked.words)
             }
         }
     }
