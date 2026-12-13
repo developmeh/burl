@@ -365,10 +365,25 @@ module Burl
     # kinds are facts about the note, not a classification of it, and
     # collapsing "moved and renamed" into one row would have to pick
     # which half to drop.
+    #
+    # Three kinds are read from the note's other rows (plan 280, BUG
+    # PREVIEWGAPS), one row per note and none for a note the drain
+    # creates:
+    #
+    # - `"guidance"` -- the note's guidance changes.
+    # - `"remark"` -- one or more remarks arrive on the note; the title
+    #   carries the count when there are several, `Beta (2)`.
+    # - `"archived"` -- the note becomes read-only because it or a folder
+    #   above it was archived; the folder's row comes first.
+    #
+    # `outside` marks a row of an import from a fork whose note is outside
+    # the fork (`ForkScope#inside?`); every surface lists those under
+    # `ForkReach::HEADING`.
     record NoteChange,
       stable_id : String,
       title : String,
-      kind : String
+      kind : String,
+      outside : Bool = false
 
     # One block a drain would touch, and — for `"conflict"` — one row it
     # would queue.
@@ -416,7 +431,41 @@ module Burl
       # The table cell this line is about, when a table row is listed by
       # cell (plan 1009, TABLE-RESOLVE, frame R1); `preview` then names
       # the row and the column. Nil for a whole line.
-      cell : Int32? = nil
+      cell : Int32? = nil,
+      # `NoteChange#outside`, for a line: its note is outside the fork.
+      outside : Bool = false
+
+    # What an import from a fork does outside the fork, counted from the
+    # rows marked `outside`: notes created, notes moved, lines added,
+    # conflicts, and the notes changed some other way (guidance, a remark,
+    # the archived flag, or any row the first four do not count).
+    record ForkReach, created : Int32 = 0, moved : Int32 = 0, lines : Int32 = 0,
+      conflicts : Int32 = 0, changed : Int32 = 0 do
+      # The heading every surface puts over the rows marked `outside`.
+      HEADING = "outside the fork"
+
+      def self.of(notes : Array(NoteChange), blocks : Array(BlockChange)) : ForkReach
+        notes = notes.select(&.outside)
+        blocks = blocks.select(&.outside)
+        other = notes.reject { |row| row.kind.in?("created", "moved") }.map(&.stable_id) +
+                blocks.reject { |row| row.kind.in?("added", "conflict") }.map(&.note_stable_id)
+        new(notes.count { |row| row.kind == "created" }, notes.count { |row| row.kind == "moved" },
+          blocks.count { |row| row.kind == "added" }, blocks.count { |row| row.kind == "conflict" },
+          other.uniq!.size)
+      end
+
+      # `outside the fork: 1 note created, 2 lines added`, with only the
+      # parts that apply, or nil when the import does nothing there.
+      def line : String?
+        parts = [] of String
+        parts << "#{ForkSummary.note_count(created)} created" if created > 0
+        parts << "#{ForkSummary.note_count(moved)} moved" if moved > 0
+        parts << (lines == 1 ? "1 line added" : "#{lines} lines added") if lines > 0
+        parts << (conflicts == 1 ? "1 conflict" : "#{conflicts} conflicts") if conflicts > 0
+        parts << "#{ForkSummary.note_count(changed)} changed" if changed > 0
+        parts.empty? ? nil : "#{HEADING}: #{parts.join(", ")}"
+      end
+    end
 
     # A fork, as the preview names it: the note it was forked from (home's
     # title, or the fork's if home deleted it), how many of home's notes
@@ -425,7 +474,12 @@ module Burl
     # Its three sentences live here (plan 280 backlog) so the window's
     # preview, `burl-backend report`/`pull` and MCP `burl_merge_report`
     # say the same words; the window's `fork_line` and friends call these.
-    record ForkSummary, note_title : String, carried : Int32, outside : Int32, linked_unidentified : Bool = false do
+    #
+    # `reach` is what the import does outside the fork, counted from the
+    # report's own rows; `#outside_line` says "not touched" only when it
+    # is nothing.
+    record ForkSummary, note_title : String, carried : Int32, outside : Int32, linked_unidentified : Bool = false,
+      reach : ForkReach = ForkReach.new do
       # The line a fork's preview adds when its *Linked from home* folder
       # was not found (plan 412 F2b): the fork's moves and deletions of
       # linked notes are left out, and this says so.
@@ -436,9 +490,10 @@ module Burl
         "#{source} - a fork of \"#{note_title}\", #{ForkSummary.note_count(carried)}"
       end
 
-      # The notes the fork did not carry, which no fork drain can change.
+      # The line about the notes the fork did not carry: what the import
+      # does among them, or that it touches none.
       def outside_line : String
-        ForkSummary.outside_line(outside)
+        reach.line || ForkSummary.outside_line(outside)
       end
 
       # The linked-unidentified line, or nil when the folder was found.
@@ -1126,6 +1181,7 @@ module Burl
           rewritten = pass.rewritten_notes
           before_notes = note_snapshot(conn)
           before_blocks = block_snapshot(conn, rewritten)
+          before_asides = aside_snapshot(conn)
           pass.attachment_origin = shortcut_origin(conn, source, origin)
           pass.byte_source = prepared.byte_source
           settled = mark_skips(conn, store, pass, source, import_id, home_live)
@@ -1134,8 +1190,11 @@ module Burl
           # lands theirs' edits over it (DESIGN 2085).
           answered_texts = WriteConflicts.home_texts(conn, source.answers)
           pass.apply!
+          after_notes = note_snapshot(conn)
           described_notes, described_blocks = describe_pass(pass, before_notes,
-            note_snapshot(conn), before_blocks, block_snapshot(conn, rewritten))
+            after_notes, before_blocks, block_snapshot(conn, rewritten))
+          described_notes = with_asides(described_notes, before_notes, after_notes,
+            before_asides, aside_snapshot(conn))
           note_count = described_notes.size
           block_count = block_change_count(described_blocks)
           attachment_count = pass.attachment_count
@@ -1485,7 +1544,7 @@ module Burl
       # base was chosen out of these rows, so this is the row that
       # chose it rather than a guess about it (#430).
       chosen = mirror.merkle.named_tree(prepared.base)
-      fork = fork_summary(mirror, source, prepared.base)
+      fork, scope = fork_summary(mirror, source, prepared.base) || {nil, nil}
       if detail = prepared.consumed_detail
         # A copy whose tree has not moved can still carry run rows home
         # lacks (plan 430 slice 6), and then it is not nothing to do.
@@ -1527,6 +1586,7 @@ module Burl
         rewritten = pass.rewritten_notes
         before_notes = note_snapshot(conn)
         before_blocks = block_snapshot(conn, rewritten)
+        before_asides = aside_snapshot(conn)
 
         pass.attachment_origin = shortcut_origin(conn, source, File.basename(source_path, ".burl"))
         pass.byte_source = prepared.byte_source
@@ -1557,13 +1617,18 @@ module Burl
           raise ex
         end
 
-        notes, blocks = describe_pass(pass, before_notes, note_snapshot(conn),
+        after_notes = note_snapshot(conn)
+        notes, blocks = describe_pass(pass, before_notes, after_notes,
           before_blocks, block_snapshot(conn, rewritten))
+        notes = with_asides(notes, before_notes, after_notes, before_asides, aside_snapshot(conn))
         # The rebind the apply runs, on this mirror, after the snapshots so
         # its link text is not counted as line changes: the apply's
         # snapshots are taken before it too (#450). Each home note it
         # rewrites is named (REVIEW 1074).
         notes = with_relinked(notes, rebind_renamed_referrers!(conn, titles_before))
+        if (summary = fork) && (within = scope)
+          fork, notes, blocks = mark_outside(summary, within, notes, blocks, before_notes, after_notes)
+        end
         conflicts = pass.conflicts
         attachment_count = pass.attachment_count
         attachment_bytes = pass.attachment_bytes
@@ -2007,14 +2072,51 @@ module Burl
     # counts; outside is the rest of the notes a person sees at home, so
     # smart views and archived notes count on neither side. Both are read
     # before the drain, which is what the preview describes.
-    private def self.fork_summary(home : Database, source : Source, base : String) : ForkSummary?
+    private def self.fork_summary(home : Database, source : Source, base : String) : {ForkSummary, ForkScope}?
       store = home.merkle
       shape = fork_shape(store, home.db, source, base, theirs_pins(store, source.theirs_root))
       sid = shape.forked || return nil
       at_home = Notes.live_titles(home.db)
-      carried = tree_sids(store, base).count { |each| at_home.has_key?(each) }
+      written_with = tree_sids(store, base).to_set
+      carried = written_with.count { |each| at_home.has_key?(each) }
       title = at_home[sid]? || source.notes[sid]?.try(&.title) || return nil
-      ForkSummary.new(title, carried, at_home.size - carried, shape.unidentified)
+      {ForkSummary.new(title, carried, at_home.size - carried, shape.unidentified), ForkScope.new(sid, written_with)}
+    end
+
+    # A fork's own notes, for telling which of an import's rows are outside
+    # it: the forked note, and every note the fork was written with.
+    private record ForkScope, forked : String, written_with : Set(String) do
+      # Whether a change to note `sid` is inside the fork. A note the
+      # import creates, or moves to another parent, is inside when it lands
+      # under the forked note; any other note is inside when the fork was
+      # written with it.
+      def inside?(sid : String, before : Hash(String, NoteState), after : Hash(String, NoteState)) : Bool
+        now = after[sid]? || return written_with.includes?(sid)
+        was = before[sid]? || return under_forked?(now, after)
+        written_with.includes?(sid) && (was.parent_stable_id == now.parent_stable_id || under_forked?(now, after))
+      end
+
+      private def under_forked?(note : NoteState, after : Hash(String, NoteState)) : Bool
+        seen = Set(String).new
+        at = note
+        loop do
+          return true if at.stable_id == forked
+          return false unless seen.add?(at.stable_id)
+          at = at.parent_stable_id.try { |parent| after[parent]? } || return false
+        end
+      end
+    end
+
+    # `notes` and `blocks` with every row outside the fork marked so, and
+    # the fork's summary counting them.
+    private def self.mark_outside(fork : ForkSummary, scope : ForkScope,
+                                  notes : Array(NoteChange), blocks : Array(BlockChange),
+                                  before : Hash(String, NoteState),
+                                  after : Hash(String, NoteState)) : {ForkSummary, Array(NoteChange), Array(BlockChange)}
+      inside = Hash(String, Bool).new { |known, sid| known[sid] = scope.inside?(sid, before, after) }
+      notes = notes.map { |row| inside[row.stable_id] ? row : row.copy_with(outside: true) }
+      blocks = blocks.map { |row| inside[row.note_stable_id] ? row : row.copy_with(outside: true) }
+      {fork.copy_with(reach: ForkReach.of(notes, blocks)), notes, blocks}
     end
 
     # Every note's stable id under `root`.
@@ -2257,6 +2359,54 @@ module Burl
           icon: icon, rich_spans: spans)
       end
       snapshot
+    end
+
+    # What a note holds beside its title line and its lines, for the rows
+    # no other snapshot makes (plan 280, BUG PREVIEWGAPS): each note's
+    # guidance, the remarks it shows, and the notes whose archived flag is
+    # set. The whole tables, as `.note_snapshot` is, because the plan's
+    # touched set does not name a note whose only change is one of these.
+    private record Asides,
+      guidance : Hash(String, String),
+      remarks : Hash(String, Set(String)),
+      archived : Set(String)
+
+    private def self.aside_snapshot(conn : DB::Connection) : Asides
+      Asides.new(Notes.guidance_texts(conn), Notes.remark_ids(conn), Notes.archived_sids(conn))
+    end
+
+    # `notes` and then a `"guidance"`, a `"remark"` and an `"archived"` row
+    # for each note here before the pass that it changed in that way, in
+    # row order; the archived rows last, a folder before the notes under it.
+    private def self.with_asides(notes : Array(NoteChange),
+                                 before_notes : Hash(String, NoteState),
+                                 after_notes : Hash(String, NoteState),
+                                 before : Asides, after : Asides) : Array(NoteChange)
+      rows = notes.dup
+      here = after_notes.select { |sid, _| before_notes.has_key?(sid) }
+      here.each do |sid, now|
+        rows << NoteChange.new(sid, now.title, "guidance") if before.guidance[sid]? != after.guidance[sid]?
+      end
+      here.each do |sid, now|
+        arrived = after.remarks[sid]?.try { |ids| (ids - (before.remarks[sid]? || Set(String).new)).size } || 0
+        next if arrived.zero?
+        rows << NoteChange.new(sid, arrived == 1 ? now.title : "#{now.title} (#{arrived})", "remark")
+      end
+      flagged = here.select { |sid, _| after.archived.includes?(sid) && !before.archived.includes?(sid) }
+      flagged.to_a.sort_by! { |(sid, _)| depth(sid, after_notes) }.each do |(sid, now)|
+        rows << NoteChange.new(sid, now.title, "archived")
+      end
+      rows
+    end
+
+    # How many notes are above `sid` in `notes`, itself counted.
+    private def self.depth(sid : String, notes : Hash(String, NoteState)) : Int32
+      seen = Set(String).new
+      at = notes[sid]?
+      while at && seen.add?(at.stable_id)
+        at = at.parent_stable_id.try { |parent| notes[parent]? }
+      end
+      seen.size
     end
 
     # The block rows of the named notes. Bounded by the plan rather than

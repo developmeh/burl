@@ -1748,7 +1748,8 @@ module Burl
                        ".burl from another database, or one that shares no named " \
                        "tree, is rejected.\n\n" \
                        "Reports changed notes (kind: created, deleted, moved, " \
-                       "renamed, retitled, restyled) and changed blocks (kind: " \
+                       "renamed, retitled, restyled, guidance, remark, archived) " \
+                       "and changed blocks (kind: " \
                        "added, removed, merged, conflict), plus clean (true when " \
                        "nothing would conflict) and empty (true when nothing would " \
                        "change). attachment_count, attachment_bytes and " \

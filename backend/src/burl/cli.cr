@@ -741,26 +741,26 @@ module Burl
         return OK
       end
 
+      # A fork's rows outside it go under their own heading, after the
+      # fork's own (`Import::ForkReach::HEADING`).
+      notes, notes_outside = report.notes.partition { |note| !note.outside }
+      blocks, blocks_outside = report.blocks.partition { |block| !block.outside }
       stdout.puts "notes"
-      if report.notes.empty?
-        stdout.puts "  (none)"
-      else
-        report.notes.each do |note|
-          stdout.puts "  #{note.kind.ljust(8)}  #{one_line(note.title)}  (#{short(note.stable_id)})"
-        end
-      end
+      stdout.puts "  (none)" if notes.empty?
+      notes.each { |note| stdout.puts report_note_row(note) }
       stdout.puts
 
       stdout.puts "blocks"
-      if report.blocks.empty?
-        stdout.puts "  (none)"
-      else
-        report.blocks.each do |block|
-          stdout.puts "  #{block.kind.ljust(8)}  #{one_line(block.note_title)} / " \
-                      "#{short(block.block_stable_id)}  #{one_line(block.preview)}"
-        end
-      end
+      stdout.puts "  (none)" if blocks.empty?
+      blocks.each { |block| stdout.puts report_block_row(block) }
       stdout.puts
+
+      unless notes_outside.empty? && blocks_outside.empty?
+        stdout.puts Import::ForkReach::HEADING
+        notes_outside.each { |note| stdout.puts report_note_row(note) }
+        blocks_outside.each { |block| stdout.puts report_block_row(block) }
+        stdout.puts
+      end
 
       stdout.puts "#{report.notes.size} note change(s), " \
                   "#{report.block_change_count} block change(s), " \
@@ -783,6 +783,17 @@ module Burl
       stdout.puts "nothing was written"
 
       report.clean? ? OK : CONFLICTS
+    end
+
+    # One row of `render_report`'s note list.
+    private def self.report_note_row(note : Import::NoteChange) : String
+      "  #{note.kind.ljust(8)}  #{one_line(note.title)}  (#{short(note.stable_id)})"
+    end
+
+    # One row of `render_report`'s block list.
+    private def self.report_block_row(block : Import::BlockChange) : String
+      "  #{block.kind.ljust(8)}  #{one_line(block.note_title)} / " \
+      "#{short(block.block_stable_id)}  #{one_line(block.preview)}"
     end
 
     # Do the drain.

@@ -274,7 +274,8 @@ module Burl
           database is rejected, and so is one that shares no named tree, because
           without a state both sides held there is no honest common ancestor to
           merge from. Reports changed notes (kind: created, deleted, moved,
-          renamed, retitled, restyled) and changed blocks (kind: added, removed,
+          renamed, retitled, restyled, guidance, remark, archived) and changed
+          blocks (kind: added, removed,
           merged, conflict), plus clean — true when nothing would conflict — and
           empty, true when nothing would change at all. attachment_count is how
           many attachments the drain would add, replace, remove or link at home,

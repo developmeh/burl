@@ -102,6 +102,38 @@ module Burl
         SQL
     end
 
+    # Each note's guidance as one string, by the note's stable id: its
+    # lines in order, text and spans. A note with none has no entry.
+    def self.guidance_texts(session : DB::Database | DB::Connection) : Hash(String, String)
+      texts = {} of String => String
+      session.query(<<-SQL) do |rs|
+        SELECT n.stable_id, g.text, COALESCE(g.rich_spans, '')
+        FROM guidance_blocks g JOIN notes n ON n.id = g.note_id
+        ORDER BY g.note_id, g.ordinal
+        SQL
+        rs.each do
+          sid = rs.read(String)
+          texts[sid] = "#{texts[sid]?}#{rs.read(String)}\u0000#{rs.read(String)}\u0001"
+        end
+      end
+      texts
+    end
+
+    # The remarks each note shows, by the note's stable id: the stable id
+    # of every remark on it that is not removed.
+    def self.remark_ids(session : DB::Database | DB::Connection) : Hash(String, Set(String))
+      ids = {} of String => Set(String)
+      session.query("SELECT note_stable_id, stable_id FROM annotations WHERE removed = 0") do |rs|
+        rs.each { (ids[rs.read(String)] ||= Set(String).new) << rs.read(String) }
+      end
+      ids
+    end
+
+    # The stable id of every note whose own archived flag is set.
+    def self.archived_sids(session : DB::Database | DB::Connection) : Set(String)
+      session.query_all("SELECT stable_id FROM notes WHERE archived = 1", as: String).to_set
+    end
+
     # A copy's notes on `schema` of `conn`'s file: `Placement` and then
     # archived and deleted.
     alias SourceNote = {String, String?, String, String, String, String?, String?, String?, Bool, Bool}

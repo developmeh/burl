@@ -209,8 +209,10 @@ module Burl
             json.field "attachment_bytes", report.attachment_bytes
             json.field "settings_count", report.settings_count
             # A fork names itself in the window's words (plan 280 backlog):
-            # `line`, `outside` and `linked` (null when its *Linked from
-            # home* folder was found). Null for a whole-notebook copy.
+            # `line`, `outside` (what the import does outside the fork, or
+            # that it touches nothing there) and `linked` (null when its
+            # *Linked from home* folder was found). Null for a whole-notebook
+            # copy. A row whose note is outside the fork has `outside: true`.
             json.field "fork" do
               if fork = report.fork
                 json.object do
@@ -232,6 +234,7 @@ module Burl
                     json.field "stable_id", change.stable_id
                     json.field "title", change.title
                     json.field "kind", change.kind
+                    json.field "outside", change.outside
                   end
                 end
               end
@@ -244,6 +247,7 @@ module Burl
                     json.field "note_title", change.note_title
                     json.field "block_stable_id", change.block_stable_id
                     json.field "kind", change.kind
+                    json.field "outside", change.outside
                     json.field "preview", change.preview
                     # A table row listed by cell (plan 1009, TABLE-RESOLVE):
                     # the cell's index, with `preview` naming the row and
