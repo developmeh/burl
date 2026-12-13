@@ -68,7 +68,7 @@ private def sdown_add(home : SdownHome, store : String, dir : String, phone : Bu
   code = home.gate.code
   connected = Burl::PhoneEngine.connect(home.host.base_url, code, store, phone)
   Burl::PhoneEngine.pull_first(home.host.base_url, code, home.active.stable_id, File.join(dir, "phone.burl"))
-  asking = connected.asking.not_nil!
+  asking = spec_phone_send(connected, phone).not_nil!
   home.host.accept_pair!(asking.ticket.id, home.signer)
   Burl::PhoneEngine.pair_poll(store, dir, asking, phone).should eq("accepted")
 end
