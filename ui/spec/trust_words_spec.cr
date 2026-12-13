@@ -27,3 +27,50 @@ describe "What a person card says it records (plan 2542, WORDS)" do
     Burl::UI::TrustWords.both_allowed("dana-mbp").should eq("You and dana-mbp both allowed.")
   end
 end
+
+# Each card's own line, as its draw path takes it, at the level that card
+# holds: Add a person's key (T2), the request card (P2) and the typer's
+# card (P4). Helpers prefixed `twd_`: every UI spec compiles into one binary.
+class Burl::UI::App
+  def twd_levels!(level : String) : Nil
+    @trust_level = level
+    @person_card_level = level
+    @person_level = level
+  end
+
+  def twd_lines(signer : String, name : String) : {String, String, String}
+    {trust_add_record_line(signer, name), person_card_record_line(signer, name), person_typer_record_line(signer, name)}
+  end
+end
+
+private def with_twd_app(&)
+  with_test_db do |db|
+    notes = Burl::Notes.new(db.db)
+    notes.create(nil, "Welcome", body: "Start here.")
+    db.save
+    yield Burl::UI::App.new(notes, db), File.basename(db.path)
+  end
+end
+
+describe "Each person card's line at its own level (plan 2542, WORDS)" do
+  it "draws Verified's line on all three cards, which start on Verified" do
+    with_twd_app do |app, file|
+      app.twd_lines("pauls-mbp", "dana-mbp").should eq({
+        "Records, signed with pauls-mbp's key, that this key is dana-mbp's in #{file}. It travels with every copy.",
+        "Allow records, signed with pauls-mbp's key, that this key is dana-mbp's in #{file}.",
+        "Allow records, signed with pauls-mbp's key, that this key is dana-mbp's in #{file}.",
+      })
+    end
+  end
+
+  it "draws Trusted's line on all three cards once Trusted is chosen" do
+    with_twd_app do |app, file|
+      app.twd_levels!("trusted")
+      app.twd_lines("pauls-mbp", "dana-mbp").should eq({
+        "Records, signed with pauls-mbp's key, that you trust dana-mbp in #{file}. It travels with every copy.",
+        "Allow records, signed with pauls-mbp's key, that you trust dana-mbp in #{file}.",
+        "Allow records, signed with pauls-mbp's key, that you trust dana-mbp in #{file}.",
+      })
+    end
+  end
+end
