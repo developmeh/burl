@@ -224,6 +224,22 @@ describe "an import reads what the copy's record holds (plan 2542)" do
     irr_stopped("UPDATE file_settings SET value = '120' WHERE key = 'wrap_at'")
   end
 
+  it "stops a copy with a file setting its record does not hold" do
+    irr_stopped("INSERT INTO file_settings (key, value, device) VALUES ('font_size', '14', 'another-device')")
+  end
+
+  it "answers POST /receive the same for a copy that holds notes home lacks, and takes no object" do
+    irr_pair do |home, copy|
+      irr_edit(copy) { |theirs| Burl::Notes.new(theirs.db).create(nil, "Planted", body: "after the copy") }
+      irr_raw(copy, "UPDATE blocks SET text = 'changed' WHERE text = 'two'")
+      before = irr_state(home)
+      response = irr_receive(home, copy)
+      response.status_code.should eq(409)
+      response.body.should contain(IRR_SENTENCE)
+      irr_state(home).should eq(before)
+    end
+  end
+
   it "answers POST /receive with the sentence and takes nothing" do
     irr_pair("UPDATE blocks SET text = 'changed' WHERE text = 'two'") do |home, copy|
       before = irr_state(home)
