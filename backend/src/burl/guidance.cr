@@ -996,3 +996,5 @@ module Burl
     end
   end
 end
+
+require "./guidance_sign_again"

@@ -22,6 +22,7 @@ require "./serve"
 require "./router"
 require "./code_cli"
 require "./cli_trust"
+require "./cli_guidance_sign"
 require "./upgrade_drive"
 require "./cli_senders"
 
@@ -179,6 +180,7 @@ module Burl
              burl-backend senders PATH policy SENDER (guarded|sender-wins|home-wins|primary)
              burl-backend guidance PATH NOTE (show|accept|unaccept|stop|unstop)
              burl-backend guidance PATH NOTE (enable|disable)
+             burl-backend guidance PATH sign-again [--list]
              burl-backend trust PATH list
              burl-backend trust PATH add KEYFILE|- [--verified] [--name=NAME]
              burl-backend trust PATH remove NAME
@@ -403,8 +405,8 @@ module Burl
         # assistant working through the tools cannot; it is not
         # authorisation and must not be read as any.
       when "guidance"
-        return usage(stderr) unless rest.size == 3
-        guidance_verb(rest[0], rest[1], rest[2], stdout, stderr)
+        return usage(stderr) unless guidance_args?(rest)
+        guidance_dispatch(rest, stdout, stderr)
         0
       else
         rest_verb(command, rest, stdout, stderr)
@@ -486,7 +488,7 @@ module Burl
       # says "written by a NEWER burl"; before, `pull` printed a backtrace.
 
 
-    rescue e : Import::Error | Fork::Error | Conflicts::Error | Merkle::UnreadableNote | Merkle::FromTheFuture | Merkle::Diff::NoProgress | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | UnknownSchemaRefused | NewerFileRefused | HeldElsewhereRefused | ReplacedRefused | PathEmptyRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Serve::CodeSocket::Taken | Attachments::DigestMismatch | Socket::BindError | Router::Refused | Router::Settings::Unreadable | BadArgument | HotJournal | ReadOnlyFolder | WalWithoutShm | NotANotebook | OlderNotebook | NewerNotebook | RecipeTimer::List::Unreadable | RecipeTimer::List::Declared | Identity::Trust::Refused
+    rescue e : Import::Error | Fork::Error | Conflicts::Error | Merkle::UnreadableNote | Merkle::FromTheFuture | Merkle::Diff::NoProgress | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | UnknownSchemaRefused | NewerFileRefused | HeldElsewhereRefused | ReplacedRefused | PathEmptyRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Serve::CodeSocket::Taken | Attachments::DigestMismatch | Socket::BindError | Router::Refused | Router::Settings::Unreadable | BadArgument | HotJournal | ReadOnlyFolder | WalWithoutShm | NotANotebook | OlderNotebook | NewerNotebook | RecipeTimer::List::Unreadable | RecipeTimer::List::Declared | Identity::Trust::Refused | Guidance::SignAgain::Refused
       stderr.puts "burl-backend: #{refusal_line(e)}"
       REFUSED
     end
