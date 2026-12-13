@@ -1,0 +1,6 @@
+| test.cr | 5 | listen_everywhere | TCPServer.new | host, port |
+| test.cr | 6 | listen_everywhere | TCPServer.new | "127.0.0.1", 0 |
+| test.cr | 7 | listen_everywhere | UNIXServer.new | socket_path |
+| test.cr | 8 | listen_everywhere | bind | "0.0.0.0", 5353 |
+| test.cr | 9 | listen_everywhere | bind_tcp | host, port, reuse_port: <BoolLiteral> |
+| test.cr | 10 | listen_everywhere | bind_unix | socket_path |
