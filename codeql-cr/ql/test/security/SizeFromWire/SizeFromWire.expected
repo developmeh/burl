@@ -1,0 +1,6 @@
+| test.cr | 9 | flagged | Bytes.new | request.headers.[](...).to_i | 9 |
+| test.cr | 11 | flagged | Array.new | request.query_params.[](...).to_i64 | 10 |
+| test.cr | 14 | flagged | [start, length] | parsed.[](...).as_i | 12 |
+| test.cr | 15 | flagged | IO.copy limit | request.headers.[](...).to_u64 | 15 |
+| test.cr | 17 | flagged | Bytes.new | request.headers.[]?(...).try(&.to_i64?) | 16 |
+| test.cr | 51 | false_positive | Bytes.new | request.headers.[](...).to_i | 50 |
