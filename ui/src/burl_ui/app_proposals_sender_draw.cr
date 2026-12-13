@@ -39,32 +39,55 @@ module Burl
         draw_text("#{named} · #{arrivals} #{arrivals == 1 ? "arrival" : "arrivals"}", x, y + 18, PROPOSAL_SMALL, Chrome.hint)
         draw_hrule(x - 4, y + 34, w + 8, Chrome.rule)
 
+        # A copy can only be Guarded (REVIEW 2566): Trust this sender, the
+        # deciding policies and the primary mark are gray for one.
+        key = proposal_key_named?(token)
         draw_text("TRUST", x, y + 48, PROPOSAL_TINY, Chrome.hint)
-        draw_proposal_check(x, y + 64, trusted, true, "proposal-settings-trust")
-        draw_text("Trust this sender", x + 22, y + 65, PROPOSAL_SMALL + 1, Palette.text)
-        draw_text("Its policy can then settle contested items when its copies arrive.", x + 22, y + 86,
-          PROPOSAL_SMALL, Chrome.hint)
-        draw_text("This is not security: anyone with a copy of this file can send as it.", x + 22, y + 104,
-          PROPOSAL_SMALL, Chrome.hint)
+        draw_proposal_check(x, y + 64, trusted, key, "proposal-settings-trust")
+        draw_text("Trust this sender", x + 22, y + 65, PROPOSAL_SMALL + 1, key ? Palette.text : Chrome.faint)
+        if key
+          draw_text("Its policy can then settle contested items when its copies arrive.", x + 22, y + 86,
+            PROPOSAL_SMALL, Chrome.hint)
+          draw_text("This is not security: anyone with a copy of this file can send as it.", x + 22, y + 104,
+            PROPOSAL_SMALL, Chrome.hint)
+        else
+          draw_text("Only a sender named by a machine's key can be trusted.", x + 22, y + 86,
+            PROPOSAL_SMALL, Chrome.hint)
+        end
 
         draw_text("WHEN YOU BOTH CHANGED THE SAME THING", x, y + 140, PROPOSAL_TINY, Chrome.hint)
         row = y + 154
+        deciding = trusted && key
         PROPOSAL_POLICIES.each do |(value, name, says, action)|
-          live = value == "guarded" || trusted
+          live = value == "guarded" || deciding
           draw_proposal_radio(x, row, policy == value, live, action)
           draw_text(name, x + 22, row + 1, PROPOSAL_SMALL + 1, live ? Palette.text : Chrome.faint)
           draw_text(says, x + 142, row + 2, PROPOSAL_SMALL, live ? Chrome.hint : Chrome.faint)
           row += 28
         end
-        draw_proposal_check(x, row + 6, primary, trusted, "proposal-settings-mark-primary")
+        draw_proposal_check(x, row + 6, primary, deciding, "proposal-settings-mark-primary")
         draw_text("This sender is my primary machine", x + 22, row + 7, PROPOSAL_SMALL + 1,
-          trusted ? Palette.text : Chrome.faint)
+          deciding ? Palette.text : Chrome.faint)
         draw_text("One per notebook. Marking this one unmarks any other.", x + 22, row + 26, PROPOSAL_SMALL,
-          trusted ? Chrome.hint : Chrome.faint)
+          deciding ? Chrome.hint : Chrome.faint)
+        draw_proposal_copy_note(token, x, row + 56) unless key
 
         by = y + h - PROPOSAL_BUTTON_H - 12
         @actions["proposal-settings-save"].call if proposal_button(x + w - 172, by, 80, "Save")
         @actions["proposal-settings-cancel"].call if proposal_button(x + w - 84, by, 84, "Cancel")
+      end
+
+      # Under a copy's settings: why it can only be Guarded, or, in amber,
+      # that the trust and policy its row held no longer apply (REVIEW 2566).
+      private def draw_proposal_copy_note(token : String, x : Int32, y : Int32) : Nil
+        if held = proposal_stale_policy(token)
+          draw_text("Trust and #{held} no longer apply to a copy.", x, y, PROPOSAL_SMALL, Palette.remark)
+          draw_text("A machine with identity on sends under its key.", x, y + 18, PROPOSAL_SMALL, Palette.remark)
+        else
+          draw_text("A copy can only be Guarded: anyone who can send to this", x, y, PROPOSAL_SMALL, Chrome.hint)
+          draw_text("notebook can send as it. A machine with identity on sends under its key.", x, y + 18,
+            PROPOSAL_SMALL, Chrome.hint)
+        end
       end
 
       # A box, ticked or not; grayed and deaf when not `live`.

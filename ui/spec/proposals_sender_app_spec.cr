@@ -28,11 +28,52 @@ private def psa_set(db : Burl::Database, title : String, index : Int32, text : S
   blocks.set_text(blocks.of(note.id)[index].stable_id, text)
 end
 
+# The Mac: an ssh-agent of its own holding one root key, as a machine with
+# identity on has. It signs the copy, so the copy's sender is its key.
+private class PsaMachine
+  getter agent : IdentityAppSpecAgent
+  getter root : Burl::Identity::Root
+  getter store : Burl::Identity::Store
+
+  def initialize
+    @agent = IdentityAppSpecAgent.new
+    path = File.join(@agent.dir, ".ssh", "mac_ed25519")
+    @agent.ssh("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "pauls-mbp", "-f", path])
+    @agent.ssh("ssh-add", [path])
+    @root = Burl::Identity::Root.from_pub("#{path}.pub", "pauls-mbp").not_nil!
+    @store = Burl::Identity::Store.new(File.join(@agent.dir, "config"), @agent.socket)
+    root = @root
+    @store.update! { |config| config.global = root }
+  end
+
+  # Signs `copy`'s live root as the Mac.
+  def sign(copy : Burl::Database) : Nil
+    saved = Burl::Attribution.identity
+    saved_host = ENV[Burl::Attribution::HOST_ENV_VAR]?
+    Burl::Attribution.identity = @store
+    ENV[Burl::Attribution::HOST_ENV_VAR] = "pauls-mbp"
+    begin
+      Burl::Identity::RootSign.sign_live!(copy).should be_true
+    ensure
+      Burl::Attribution.identity = saved
+      saved_host ? (ENV[Burl::Attribution::HOST_ENV_VAR] = saved_host) : ENV.delete(Burl::Attribution::HOST_ENV_VAR)
+    end
+  end
+
+  def close : Nil
+    @agent.close
+  end
+end
+
 # Home with Alpha, a published copy that edits Alpha's first line, which
-# home edited too, and the copy applied through the preview. When
-# `policy` is given, home trusts the copy's sender with it first.
-private def psa_arrived(policy : String? = nil, &)
+# home edited too, and the copy applied through the preview. With
+# `signed`, the Mac signs the copy, so its sender is the Mac's key; else
+# the sender is the copy's id. When `policy` is given, home trusts a
+# signed sender with it first; for a copy, `policy` is written into its
+# row as a file made before a copy could only be Guarded holds it.
+private def psa_arrived(policy : String? = nil, signed : Bool = false, &)
   previous = ENV["BURL_UI_SETTINGS"]?
+  mac = signed ? PsaMachine.new : nil
   with_test_dir do |dir|
     ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
     with_test_db do |home|
@@ -44,14 +85,22 @@ private def psa_arrived(policy : String? = nil, &)
       token = copy.db.query_one("SELECT copy_id FROM published_copies WHERE is_copy = 1", as: String)
       psa_set(copy, "Alpha", 0, "one, the copy's")
       copy.save
+      if mac
+        mac.sign(copy)
+        copy.save
+        token = mac.root.fingerprint
+      end
       copy.close
       psa_set(home, "Alpha", 0, "one, home's")
-      if policy
+      if policy && mac
         Burl::WriteTransaction.open(home.db) do |conn|
           Burl::Senders.record!(conn, token)
           Burl::Senders.trust!(conn, token)
           Burl::Senders.set_policy!(conn, token, policy)
         end
+      elsif policy
+        home.db.exec "INSERT INTO senders (token, trusted, policy, is_primary) VALUES (?, 1, ?, ?)",
+          token, policy, policy == "primary" ? 1 : 0
       end
       home.save
       app = Burl::UI::App.new(Burl::Notes.new(home.db), home)
@@ -60,6 +109,7 @@ private def psa_arrived(policy : String? = nil, &)
       yield app, home, token
     end
   ensure
+    mac.try(&.close)
     previous ? (ENV["BURL_UI_SETTINGS"] = previous) : ENV.delete("BURL_UI_SETTINGS")
   end
 end
@@ -108,7 +158,7 @@ describe "Naming and trusting a sender in the proposal pane (MR-TRUST 2b, REVIEW
   end
 
   it "offers only Guarded until the sender is trusted, and saves trust and Sender wins" do
-    psa_arrived do |app, home, token|
+    psa_arrived(signed: true) do |app, home, token|
       app.psa_step("open-proposals")
       app.psa_step("proposal-trust")
       app.psa_step("proposal-settings-sender-wins")
@@ -129,7 +179,7 @@ describe "Naming and trusting a sender in the proposal pane (MR-TRUST 2b, REVIEW
   end
 
   it "takes trust back by unticking it, which puts the policy back to Guarded" do
-    psa_arrived("home_wins") do |app, home, token|
+    psa_arrived("home_wins", signed: true) do |app, home, token|
       app.psa_step("open-proposals")
       app.psa_step("proposal-trust")
       app.proposal_settings.should eq({token, true, "home_wins", false})
@@ -144,7 +194,7 @@ end
 
 describe "A trusted sender's arrival in the pane (MR-TRUST 2b, REVIEW 1045's trusted-policy frame)" do
   it "lists what the policy decided under DECIDED BY YOUR POLICY, with what it took" do
-    psa_arrived("sender_wins") do |app, _home, _token|
+    psa_arrived("sender_wins", signed: true) do |app, _home, _token|
       app.psa_step("open-proposals")
       entry = app.selected_proposal.not_nil!
       entry.state.should eq("accepted")
@@ -156,7 +206,7 @@ describe "A trusted sender's arrival in the pane (MR-TRUST 2b, REVIEW 1045's tru
   end
 
   it "says DECIDED, and shows the clean-changes box, once a person has answered too" do
-    psa_arrived do |app, home, token|
+    psa_arrived(signed: true) do |app, home, token|
       Burl::WriteTransaction.open(home.db) do |conn|
         Burl::Senders.trust!(conn, token)
         Burl::Senders.set_policy!(conn, token, "sender_wins")
@@ -166,6 +216,49 @@ describe "A trusted sender's arrival in the pane (MR-TRUST 2b, REVIEW 1045's tru
       entry = app.selected_proposal.not_nil!
       app.proposal_decided_heading.should eq("DECIDED")
       app.proposal_policy_finished?(entry).should be_false
+    end
+  end
+end
+
+describe "A sender named by a copy's id in the pane (REVIEW 2566)" do
+  it "grays Trust this sender, the deciding policies and the primary mark, and Save keeps it Guarded" do
+    psa_arrived do |app, home, token|
+      app.psa_step("open-proposals")
+      app.proposal_key_named?(token).should be_false
+      app.psa_step("proposal-trust")
+      app.proposal_settings.should eq({token, false, "guarded", false})
+      app.psa_step("proposal-settings-trust")
+      app.psa_step("proposal-settings-sender-wins")
+      app.psa_step("proposal-settings-mark-primary")
+      app.proposal_settings.should eq({token, false, "guarded", false})
+      app.psa_step("proposal-settings-save")
+      app.proposal_notice.should be_nil
+      sender = Burl::Senders.find(home.db, token[0, 8])
+      {sender.trusted, sender.policy, sender.primary}.should eq({false, "guarded", false})
+      app.proposal_stale_policy(token).should be_nil
+    end
+  end
+
+  it "reads a copy whose row holds Sender wins as not trusted and guarded, and its item waits" do
+    psa_arrived("sender_wins") do |app, _home, token|
+      app.psa_step("open-proposals")
+      entry = app.selected_proposal.not_nil!
+      entry.state.should_not eq("accepted")
+      app.proposal_waiting.size.should eq(1)
+      app.proposal_trusted?(entry).should be_false
+      app.proposal_trust_tag(entry).should eq("not trusted · policy: guarded")
+      app.proposal_list_sub(entry).should eq("not trusted · 1 waiting")
+      app.proposal_stale_policy(token).should eq("Sender wins")
+      app.psa_step("proposal-trust")
+      app.proposal_settings.should eq({token, false, "guarded", false})
+    end
+  end
+
+  it "keeps a key-named sender's trust and policy as its row holds them" do
+    psa_arrived(signed: true) do |app, _home, token|
+      app.psa_step("open-proposals")
+      app.proposal_key_named?(token).should be_true
+      app.proposal_stale_policy(token).should be_nil
     end
   end
 end

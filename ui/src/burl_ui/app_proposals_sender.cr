@@ -16,6 +16,9 @@ module Burl
       # lineage token), and each key-named sender's own name.
       @proposal_sender_tokens = {} of String => String
       @proposal_key_names = {} of String => String
+      # Whether each token names its sender by a machine key (`Senders.key_named?`),
+      # asked once per token while the list stands. A copy is always Guarded.
+      @proposal_key_named = {} of String => Bool
       # The header's name box while Name... is open.
       @proposal_name_field = RaylibWidgets::LineEdit.new
       @proposal_naming = false
@@ -32,6 +35,7 @@ module Burl
 
       private def load_proposal_senders! : Nil
         @proposal_senders = Burl::Senders.all(@db.db).to_h { |s| {s.token, s} }
+        @proposal_key_named = {} of String => Bool
         if pinned = @proposal_pinned_key
           @proposal_sender_tokens = @proposals.to_h { |e| {e.import_id, pinned[0]} }
           @proposal_key_names = {pinned[0] => pinned[1]}
@@ -43,12 +47,29 @@ module Burl
 
       # `proposal-pin-key-sender`: the pane reads every arrival as signed
       # by `PROPOSAL_FIXTURE_KEY`'s machine (ID1-SENDER's frames, REVIEW
-      # 2383). True when `step` was it.
+      # 2383). `proposal-pin-held-policy`: see `pin_held_policy!`. True
+      # when `step` was either.
       private def run_proposal_pin_step(step : String) : Bool
-        return false unless step == "proposal-pin-key-sender"
-        @proposal_pinned_key = PROPOSAL_FIXTURE_KEY
+        case step
+        when "proposal-pin-key-sender"
+          @proposal_pinned_key = PROPOSAL_FIXTURE_KEY
+        when "proposal-pin-held-policy"
+          pin_held_policy!
+        else
+          return false
+        end
         refresh_proposals!
         true
+      end
+
+      # `proposal-pin-held-policy`: each listed arrival's sender row holds
+      # trust and Sender wins, as a file saved before a copy could only be
+      # Guarded holds it (REVIEW 2566's after-update frame). Nothing can set
+      # that for a copy now, so the fixture writes the row itself.
+      private def pin_held_policy! : Nil
+        @proposal_sender_tokens.values.uniq!.each do |token|
+          @db.db.exec "UPDATE senders SET trusted = 1, policy = 'sender_wins' WHERE token = ?", token
+        end
       end
 
       def proposal_sender_record(entry : Burl::Proposals::Entry) : Burl::Senders::Sender?
@@ -64,14 +85,30 @@ module Burl
       # The header's tag: "trusted · policy: sender wins" for a trusted
       # sender (REVIEW 1045's trusted-policy frame), "new sender · not
       # trusted" on a sender's first arrival (2367's proposal-sender-first),
-      # and "not trusted" otherwise.
+      # and "not trusted" otherwise. A copy whose row still holds trust
+      # reads "not trusted · policy: guarded", what applies (REVIEW 2566).
       def proposal_trust_tag(entry : Burl::Proposals::Entry) : String
         sender = proposal_sender_record(entry)
         if sender && sender.trusted
+          return "not trusted · policy: guarded" unless proposal_key_named?(sender.token)
           return "trusted · policy: #{sender.policy.tr("_", " ")}"
         end
         first = proposal_sender_token(entry).try { |t| proposal_first_arrival?(t) }
         first ? "new sender · not trusted" : "not trusted"
+      end
+
+      # Whether `token` names its sender by a machine key. Only such a
+      # sender may be trusted or hold a deciding policy (REVIEW 2559 item 4).
+      def proposal_key_named?(token : String) : Bool
+        @proposal_key_named.put_if_absent(token) { Burl::Senders.key_named?(@db.db, token) }
+      end
+
+      # The deciding policy a copy's row still holds from before a copy
+      # could only be Guarded, as the settings name it, or nil.
+      def proposal_stale_policy(token : String) : String?
+        return nil if proposal_key_named?(token)
+        held = @proposal_senders[token]?.try(&.policy) || return nil
+        PROPOSAL_POLICIES.find { |(value, _, _, _)| value == held && value != "guarded" }.try(&.[1])
       end
 
       def proposal_sender_token(entry : Burl::Proposals::Entry) : String?
@@ -91,7 +128,8 @@ module Burl
       end
 
       def proposal_trusted?(entry : Burl::Proposals::Entry) : Bool
-        proposal_sender_record(entry).try(&.trusted) || false
+        sender = proposal_sender_record(entry) || return false
+        sender.trusted && proposal_key_named?(sender.token)
       end
 
       def proposal_naming? : Bool
@@ -133,6 +171,8 @@ module Burl
         token = proposal_sender_token(entry) || return
         sender = @proposal_senders[token]?
         @proposal_naming = false
+        # A copy opens as what applies to it: not trusted, guarded (REVIEW 2566).
+        sender = nil unless proposal_key_named?(token)
         @proposal_settings = {token, sender.try(&.trusted) || false, sender.try(&.policy) || "guarded",
                               sender.try(&.primary) || false}
       end
@@ -142,9 +182,11 @@ module Burl
       end
 
       # Ticking Trust this sender off puts the policy back to guarded and
-      # drops the primary mark, which only a trusted sender may hold.
+      # drops the primary mark, which only a trusted sender may hold. A copy
+      # cannot be trusted, so the box does nothing for one.
       def proposal_settings_trust_toggle! : Nil
         token, trusted, policy, primary = @proposal_settings || return
+        return unless trusted || proposal_key_named?(token)
         @proposal_settings = trusted ? {token, false, "guarded", false} : {token, true, policy, primary}
       end
 
