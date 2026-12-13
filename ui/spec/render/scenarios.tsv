@@ -1369,6 +1369,48 @@ import-fork-preview	right-click:120:35,popup-down,popup-down,popup-down,popup-do
 # adds a statements line under the counts and a link row.
 import-fork-link	right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,edit-body,type: edited in the fork,escape,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1000x700
 
+# Plan 280 PREVIEWGAPS, with the fork line (REVIEW 2624): what the import
+# window lists when a fork's import reaches notes outside the fork, and
+# the rows for guidance, remarks and the archived flag. Eight states;
+# the first is import-fork-preview above, where nothing outside is
+# touched and the line reads "the N notes outside the fork are not
+# touched".
+#
+# The forks here are of Second root note, given a child first so the fork
+# carries one. A fork's top level is outside the forked note, so a note
+# made there and a carried note dragged there both land outside at home:
+# they are listed under "outside the fork" and counted in its line.
+import-fork-outside-made-moved	down,create-child,escape,right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,expand-all,create-sibling,escape,drag:100:35:15:110,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1000x700
+
+# The fork file also holds Getting started, a note home has outside the
+# fork (remote-create-as, with the demo's id for it), with two more lines
+# and another title: the lines and the title are rows under the heading.
+import-fork-outside-lines	right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,remote-create-as:0de00000000000000000000000000002:Getting started again:D2 tree spike.\nfirst line from the fork\nsecond line from the fork,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1000x700
+
+# Both at once, with an edit inside the fork: the count line's order
+# (created, moved, lines added, conflicts) and the inside rows above the
+# heading.
+import-fork-outside-all	down,create-child,escape,right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,expand-all,edit-body,select-all,clipboard:edited in the fork,paste,escape,create-sibling,escape,drag:100:35:15:110,remote-create-as:0de00000000000000000000000000002:Getting started again:D2 tree spike.\nfirst line from the fork\nsecond line from the fork,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1000x700
+
+# A plain copy that changed only a note's guidance and added a remark:
+# one row for each note, where the window said nothing would change.
+import-copy-guidance-remark	save-as,browse-confirm,expand-all,down,toggle-guidance-box,edit-guidance,type:Always name the ticket. ,toggle-guidance-box,down,down,annotate:0:is this still true,open-database,browse-down,browse-down,browse-open,import-copy,browse-down,browse-open	4	1000x700
+
+# A plain copy that archived a folder: a row for every note that becomes
+# read-only, the folder first.
+import-copy-archived-folder	save-as,browse-confirm,expand-all,down,down,archive,archive,open-database,browse-down,browse-down,browse-open,import-copy,browse-down,browse-open	4	1000x700
+
+# A fork with guidance written on the forked note and on a note outside
+# it, a remark outside, and a carried note archived: the inside rows, then
+# the outside ones under the heading, counted as notes changed.
+import-fork-outside-asides	down,create-child,escape,right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,expand-all,remote-create-as:0de00000000000000000000000000002:Getting started:D2 tree spike.,toggle-guidance-box,edit-guidance,type:Always name the ticket. ,toggle-guidance-box,down,down,toggle-guidance-box,edit-guidance,type:Never widen it. ,toggle-guidance-box,annotate:0:is this still true,up,archive,archive,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1000x700
+
+# A plain copy that moved a folder back out of the Archive: a row for
+# every note that becomes writable again, the folder first. Home archives
+# the folder by keys before the copy is saved, so the copy's file is one
+# the app wrote.
+import-copy-unarchived-folder	expand-all,down,down,archive,archive,save-as,browse-confirm,expand-all,drag:60:101:20:320,open-database,browse-down,browse-down,browse-open,import-copy,browse-down,browse-open	4	1000x700
+
 # ...and the refusal Paul ruled for a blocked cascade (F1 review item 2,
 # "Refuse, with a line"; frame fork-dialog-guidance-refused). The demo seed
 # gives Another one guidance this machine has not accepted, so its own
