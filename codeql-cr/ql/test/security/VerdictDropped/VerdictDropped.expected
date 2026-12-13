@@ -1,0 +1,3 @@
+| test.cr | 6 | flagged | Identity.verify?(...) |
+| test.cr | 7 | flagged | Crypto::Subtle.constant_time_compare(...) |
+| test.cr | 8 | flagged | record.linked? |
