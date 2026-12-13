@@ -376,6 +376,9 @@ module Burl
     #   carries the count when there are several, `Beta (2)`.
     # - `"archived"` -- the note becomes read-only because it or a folder
     #   above it was archived; the folder's row comes first.
+    # - `"unarchived"` -- the mirror: the note stops being read-only because
+    #   it or a folder above it was moved out of the Archive; the folder's
+    #   row comes first.
     #
     # `outside` marks a row of an import from a fork whose note is outside
     # the fork (`ForkScope#inside?`); every surface lists those under
@@ -2376,9 +2379,11 @@ module Burl
       Asides.new(Notes.guidance_texts(conn), Notes.remark_ids(conn), Notes.archived_sids(conn))
     end
 
-    # `notes` and then a `"guidance"`, a `"remark"` and an `"archived"` row
+    # `notes` and then a `"guidance"`, a `"remark"`, an `"archived"` and an
+    # `"unarchived"` row
     # for each note here before the pass that it changed in that way, in
-    # row order; the archived rows last, a folder before the notes under it.
+    # row order; the archived and then the unarchived rows last, a folder
+    # before the notes under it.
     private def self.with_asides(notes : Array(NoteChange),
                                  before_notes : Hash(String, NoteState),
                                  after_notes : Hash(String, NoteState),
@@ -2398,6 +2403,10 @@ module Burl
       flagged = here.select { |sid, _| after.archived.includes?(sid) && !before.archived.includes?(sid) }
       flagged.to_a.sort_by! { |(sid, _)| depth(sid, after_notes) }.each do |(sid, now)|
         rows << NoteChange.new(sid, now.title, "archived")
+      end
+      cleared = here.select { |sid, _| before.archived.includes?(sid) && !after.archived.includes?(sid) }
+      cleared.to_a.sort_by! { |(sid, _)| depth(sid, after_notes) }.each do |(sid, now)|
+        rows << NoteChange.new(sid, now.title, "unarchived")
       end
       rows
     end

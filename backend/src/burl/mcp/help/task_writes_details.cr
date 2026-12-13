@@ -274,7 +274,7 @@ module Burl
           database is rejected, and so is one that shares no named tree, because
           without a state both sides held there is no honest common ancestor to
           merge from. Reports changed notes (kind: created, deleted, moved,
-          renamed, retitled, restyled, guidance, remark, archived) and changed
+          renamed, retitled, restyled, guidance, remark, archived, unarchived) and changed
           blocks (kind: added, removed,
           merged, conflict), plus clean — true when nothing would conflict — and
           empty, true when nothing would change at all. attachment_count is how

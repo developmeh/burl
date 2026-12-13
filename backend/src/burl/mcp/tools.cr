@@ -1741,14 +1741,15 @@ module Burl
           name: "burl_merge_report",
           title: "Preview a merge from a copy",
           description: "Report what draining a copy back into this database would " \
-                       "do, without doing any of it. NOTHING IS WRITTEN and there " \
-                       "is no tool here that performs the drain; a person does " \
+                       "do, without doing any of it. NOTHING IS WRITTEN and " \
+                       "no tool here performs the drain; a person does " \
                        "that with \"Import from a copy...\" in burl. The path must " \
                        "name a copy that shares history with this database; a " \
                        ".burl from another database, or one that shares no named " \
                        "tree, is rejected.\n\n" \
                        "Reports changed notes (kind: created, deleted, moved, " \
-                       "renamed, retitled, restyled, guidance, remark, archived) " \
+                       "renamed, retitled, restyled, guidance, remark, archived, " \
+                       "unarchived) " \
                        "and changed blocks (kind: " \
                        "added, removed, merged, conflict), plus clean (true when " \
                        "nothing would conflict) and empty (true when nothing would " \
