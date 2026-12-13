@@ -6,7 +6,7 @@
  *              table query of the same name for the full reading.
  * @kind problem
  * @problem.severity warning
- * @security-severity 7.5
+ * @security-severity 4.3
  * @precision low
  * @id crystal/security/unchecked-path-join-alert
  * @tags security

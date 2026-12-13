@@ -6,7 +6,7 @@
  *              for the full reading.
  * @kind problem
  * @problem.severity warning
- * @security-severity 8.8
+ * @security-severity 5.0
  * @precision low
  * @id crystal/security/sql-interpolation-alert
  * @tags security
