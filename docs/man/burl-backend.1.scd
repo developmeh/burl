@@ -808,6 +808,9 @@ set, wins on both: the directory is then *$XDG_CONFIG_HOME/burl/*.
 
 *serve_host_key*
 	This host's long-lived key, written on first *serve*.
+*serve_host_key_ed25519*
+	This host's Ed25519 key pair, written beside *serve_host_key* on
+	first *serve*, mode 0600.
 *known_hosts*
 	Fingerprints pinned the first time a network verb reaches a host,
 	one per host.

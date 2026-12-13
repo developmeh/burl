@@ -569,8 +569,8 @@ Support/burl/* on macOS. *XDG_CONFIG_HOME*, when set, wins on both.
 	choice and the public half. The private half stays with ssh-agent.
 *stopped.json*
 	The linked machines this one no longer admits by signature.
-*serve_host_key*, *known_hosts*, *recent_hosts*
-	The Serve panel's key and the hosts it has reached; see
+*serve_host_key*, *serve_host_key_ed25519*, *known_hosts*, *recent_hosts*
+	The Serve panel's keys and the hosts it has reached; see
 	*burl-backend*(1).
 *shader_trust.json*
 	Which *.burl* files embedded shaders are trusted from. Written
