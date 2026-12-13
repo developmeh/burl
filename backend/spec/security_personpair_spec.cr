@@ -34,15 +34,16 @@ end
 # One notebook served on loopback as `home`'s machine, with Show a code
 # open when `showing`. `same_secret` gives Show a code's gate Serve's own
 # secret, so the two codes are equal at every step; `pairing_only` is a
-# host started only to show a code.
+# host started only to show a code; `pairing` false is a host with
+# machine pairing off, as `burl-backend serve` runs.
 private def secpp_serve(home : SecPPKey, showing : Bool = true, same_secret : Bool = false,
-                        pairing_only : Bool = false, &)
+                        pairing_only : Bool = false, pairing : Bool = true, &)
   with_scratch_path do |path|
     db = Burl::Database.create(path)
     begin
       Burl::WriteTransaction.open(db.db) { |conn| Burl::Identity.record_root!(conn, home.root) }
       gate = Burl::Serve::Gate.new
-      host = Burl::Serve::Host.new(db, gate, log: nil, home_root: -> { home.root.as(Burl::Identity::Root?) })
+      host = Burl::Serve::Host.new(db, gate, log: nil, pairing: pairing, home_root: -> { home.root.as(Burl::Identity::Root?) })
       host.person_gate_for = -> { Burl::Serve::Gate.new(gate.secret) } if same_secret
       host.pairing_only = pairing_only
       host.bind("127.0.0.1", 0)
@@ -175,6 +176,27 @@ describe "Adding a person by code: the code Show a code shows (REVIEW 2558 item 
       secpp_sign_in(host, gate.code).status_code.should eq(409)
       secpp_get(host, Burl::Serve::Host::PAIR_ROUTE, secpp_code(gate)).status_code.should eq(401)
       secpp_get(host, "#{Burl::Serve::Host::PAIR_ROUTE}?kind=person", secpp_shown(host)).status_code.should eq(200)
+    end
+  end
+
+  # Adding a person answers on Show a code alone: a host with machine
+  # pairing off still reads home's root and holds a person's request.
+  it "adds a person with the shown code on a host whose machine pairing is off" do
+    lenovo, dana = SecPPKey.new("lenovo"), SecPPKey.new("dana-mbp")
+    secpp_serve(lenovo, pairing: false) do |host, _gate, _db|
+      secpp_get(host, "#{Burl::Serve::Host::PAIR_ROUTE}?kind=person", secpp_shown(host)).status_code.should eq(200)
+      home = Burl::Serve::Client.person_home(host.base_url, host.person_code.not_nil!)
+      Burl::Serve::Client.person_request(host.base_url, host.person_code.not_nil!, dana, home)
+      host.person_requests.map(&.root.fingerprint).should eq([dana.fingerprint])
+    end
+  end
+
+  it "control: a machine's pairing on that host is refused, with Serve's code" do
+    lenovo = SecPPKey.new("lenovo")
+    secpp_serve(lenovo, pairing: false) do |host, gate, _db|
+      answer = secpp_get(host, Burl::Serve::Host::PAIR_ROUTE, secpp_code(gate))
+      answer.status_code.should eq(409)
+      answer.body.should contain(Burl::Serve::Host::PAIR_HEADLESS)
     end
   end
 end
