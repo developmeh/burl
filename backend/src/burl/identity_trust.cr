@@ -19,8 +19,10 @@ module Burl
     # - Kept in the notebook, so it follows your linked machines (item 1).
     # - Only a machine's own key signs one; an agent's `--as` key is never
     #   offered, so no agent can trust anyone.
-    # - Records signed by a machine whose key is later ended stop counting
-    #   (item 3), and a key that is ended cannot be trusted at all.
+    # - A record signed by a machine whose key is later ended no longer
+    #   grants anything (item 3). It can still lower a level and never raise
+    #   one (REVIEW 2559 item 3), so a removal outlives the machine that
+    #   made it. A key that is ended cannot be trusted at all.
     # - Trust reaches the aliases a trusted key certified, never its linked
     #   siblings (note 639, Q4 and Q6): a level is read for one exact key.
     #
@@ -161,11 +163,24 @@ module Burl
         !db.query_one?("SELECT 1 FROM identity_keys WHERE fingerprint = ? AND kind = 'alias' LIMIT 1", fingerprint, as: Int64).nil?
       end
 
-      # The record that counts for `subject` as `home` reads it: its level,
-      # counter and signer. The highest counter wins, and on a tie the lower
-      # level, then the lower signer fingerprint so every copy agrees.
+      # The record that decides `subject`'s level as `home` reads it: its
+      # level, counter and signer.
+      #
+      # Among the records of machines still held, the highest counter wins,
+      # and on a tie the lower level, then the lower signer fingerprint so
+      # every copy agrees. A record signed by a machine whose key was ended
+      # since can lower that level and never raise it (Paul, REVIEW 2559
+      # item 3): when its counter is above the winner's and its level is
+      # lower, the level is cut to its rank, `none` or `verified`. So a
+      # person an ended machine removed stays removed until a machine still
+      # held adds them again, with a counter that is not below the removal's.
       private def self.winner(db : DB::Database | DB::Connection, subject : String, home : String) : {String, Int64, String}?
-        counting(db, subject, home).min_by? { |(level, counter, signer)| {-counter, RANK[level]? || 0, signer} }
+        held, ended = counting(db, subject, home)
+        best = held.min_by? { |(level, counter, signer)| {-counter, RANK[level], signer} } || return nil
+        cut = ended.select { |(_, counter, _)| counter > best[1] }
+          .min_by? { |(level, counter, signer)| {RANK[level], -counter, signer} } # rule:trustendedlowers
+        return best unless cut && RANK[cut[0]] < RANK[best[0]]
+        {RANK[cut[0]] == 0 ? "none" : "verified", cut[1], cut[2]}
       end
 
       # The counter a new record takes: one above `highest`, the highest that
@@ -177,29 +192,46 @@ module Burl
         highest == Int64::MAX ? highest : highest + 1
       end
 
+      # The highest counter any record for `subject` holds, an ended
+      # machine's included, so a new record is never below one that could
+      # still lower it.
       private def self.winner_counter(db : DB::Database | DB::Connection, subject : String, home : String) : Int64?
-        counting(db, subject, home).max_of?(&.[1])
+        held, ended = counting(db, subject, home)
+        (held + ended).max_of?(&.[1])
       end
 
-      # The records for `subject` that count for `home`: signed by `home` or
-      # a machine linked with it, by a key that is not ended, with a
-      # signature that verifies for this notebook.
-      private def self.counting(db : DB::Database | DB::Connection, subject : String, home : String) : Array({String, Int64, String})
-        notebook = Link.notebook_of(db) || return [] of {String, Int64, String}
+      alias Counted = {String, Int64, String}
+
+      # The records for `subject` that `home` reads, as level, counter and
+      # signer, in two lists: those signed by `home` or a machine linked
+      # with it, and those signed by a machine that was linked with `home`
+      # and whose key was ended since. Each has a signature that verifies
+      # for this notebook.
+      private def self.counting(db : DB::Database | DB::Connection, subject : String, home : String) : {Array(Counted), Array(Counted)}
+        held, ended = [] of Counted, [] of Counted
+        notebook = Link.notebook_of(db) || return {held, ended}
+        # This machine's own key ended: nothing counts for it, its own
+        # records included.
+        return {held, ended} if Link.revoked?(db, home)
         rows = db.query_all(<<-SQL, subject, as: {String, String, Int64, Bytes})
           SELECT signer_fingerprint, level, counter, signature FROM trust_records WHERE subject_fingerprint = ?
           SQL
-        rows.compact_map do |(signer, level, counter, signature)|
-          next unless counts?(db, notebook, home, signer, subject, level, counter, signature)
-          {level, counter, signer}
+        rows.each do |(signer, level, counter, signature)|
+          next if signer == subject || !RANK.has_key?(level)
+          into = if Link.revoked?(db, signer) # rule:trustendedsigner
+                   # Linked before it was ended: both halves are still here.
+                   ended if Link.half?(db, home, signer) && Link.half?(db, signer, home)
+                 elsif signer == home || Link.linked?(db, home, signer)
+                   held
+                 end
+          next unless into && verifies?(db, notebook, signer, subject, level, counter, signature)
+          into << {level, counter, signer}
         end
+        {held, ended}
       end
 
-      private def self.counts?(db : DB::Database | DB::Connection, notebook : String, home : String, signer : String,
-                               subject : String, level : String, counter : Int64, signature : Bytes) : Bool
-        return false if signer == subject || !RANK.has_key?(level)
-        return false unless signer == home || Link.linked?(db, home, signer)
-        return false if Link.revoked?(db, signer) # rule:trustendedsigner
+      private def self.verifies?(db : DB::Database | DB::Connection, notebook : String, signer : String,
+                                 subject : String, level : String, counter : Int64, signature : Bytes) : Bool
         keys = Identity.keys_for(db, signer)
         return false if keys.empty?
         bytes = statement(notebook, signer, subject, level, counter)

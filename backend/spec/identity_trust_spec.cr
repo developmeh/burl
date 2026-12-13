@@ -303,6 +303,38 @@ describe "Burl::Identity::Trust (plan 411, REVIEW 2187)" do
     end
   end
 
+  # Paul, REVIEW 2559 item 3: an ended machine's record can lower a level
+  # and never raise one. A removal or a lowering it made after the record
+  # that would otherwise win still holds once its key is ended.
+  it "keeps a removal and a lowering made by a machine whose key is later ended" do
+    with_trust_home do |db, lenovo, mac, dana, _line, _path|
+      jo = TrustSpecKey.new("jo-laptop")
+      trust_record_roots(db, jo)
+      Burl::Identity::Trust.record!(db.db, lenovo, dana.fingerprint, "trusted")
+      Burl::Identity::Trust.record!(db.db, mac, dana.fingerprint, "none")
+      Burl::Identity::Trust.record!(db.db, lenovo, jo.fingerprint, "trusted")
+      Burl::Identity::Trust.record!(db.db, mac, jo.fingerprint, "verified")
+      Burl::Identity::Link.revoke_key!(db.db, lenovo, mac.fingerprint)
+      trust_level(db, lenovo, dana).should be_nil
+      trust_level(db, lenovo, jo).should eq("verified")
+    end
+  end
+
+  it "drops a raise an ended machine made, and lets a machine still held add the person again" do
+    with_trust_home do |db, lenovo, mac, dana, _line, _path|
+      jo = TrustSpecKey.new("jo-laptop")
+      trust_record_roots(db, jo)
+      Burl::Identity::Trust.record!(db.db, lenovo, jo.fingerprint, "verified")
+      Burl::Identity::Trust.record!(db.db, mac, jo.fingerprint, "trusted")
+      Burl::Identity::Trust.record!(db.db, lenovo, dana.fingerprint, "trusted")
+      Burl::Identity::Trust.record!(db.db, mac, dana.fingerprint, "none")
+      Burl::Identity::Link.revoke_key!(db.db, lenovo, mac.fingerprint)
+      trust_level(db, lenovo, jo).should eq("verified")
+      Burl::Identity::Trust.record!(db.db, lenovo, dana.fingerprint, "trusted")
+      trust_level(db, lenovo, dana).should eq("trusted")
+    end
+  end
+
   it "refuses this machine's own key and a linked machine's" do
     with_trust_home do |db, lenovo, mac, _dana, _line, _path|
       expect_raises(Burl::Identity::Trust::Refused, "that key is this machine's.") do
