@@ -326,6 +326,30 @@ p12="$(moved "$p11" after-reject)"
 same "$p11" "$p12" && fail "Reject changed nothing" || ok "Reject changed the page (the request is gone)"
 await grep -q "^refused" "$t/ask2.log" && ok "the phone read the answer \"refused\" (its wording is the phone's)" || fail "the phone did not read refused: $(cat "$t/ask2.log")"
 expect_roots phone2 "401 unlinked" "after Reject"
+
+# --- A browser's sign-in: Allow, then Sign out (plan 2583, PF5) ----------------------------------------------------
+# A browser (`phone browser`, against this check's own service on 127.0.0.1) types the code and waits; it reads nothing
+# until Allow, reads after it, and stops reading at once on Sign out. Each press is judged by what the browser can read.
+# No key is linked any more, so the browsers' Sign out is the page's last grey button.
+b0="$(settle before-browser)"
+phone browser recipes > "$t/browser.log" 2>&1 &
+pids+=($!)
+await grep -q "^waiting" "$t/browser.log" || fail "the browser never signed in: $(cat "$t/browser.log")"
+b1="$(moved "$b0" browser-waiting)"
+same "$b0" "$b1" && fail "a browser's sign-in did not appear on the page" || ok "a browser's sign-in appeared on the page"
+grep -q "^read 401" "$t/browser.log" && ok "absence: the waiting browser reads nothing (401)" || fail "the waiting browser read: $(cat "$t/browser.log")"
+sleep 1.5; b1b="$(shot browser-waiting-after-hold)"
+same "$b1" "$b1b" && ok "absence: the browser's card holds with no press" || fail "the browser's card changed with no press"
+grep -q "^allowed" "$t/browser.log" && fail "the browser reads before Allow" || ok "absence: no read before Allow"
+press "Allow (browser)" $(primary "$b1")
+b2="$(moved "$b1" browser-allowed)"
+same "$b1" "$b2" && fail "Allow changed nothing on the page" || ok "Allow changed the page (the card is gone, the browser is listed)"
+await grep -q "^allowed" "$t/browser.log" && ok "after Allow the browser reads" || fail "the browser did not read after Allow: $(cat "$t/browser.log")"
+grep -q "^signed out" "$t/browser.log" && fail "the browser stopped reading with no Sign out" || ok "absence: still reading before Sign out"
+press "Sign out" $(regions "$b2" "$GREY" | tail -1)
+b3="$(moved "$b2" browser-signed-out)"
+same "$b2" "$b3" && fail "Sign out changed nothing on the page" || ok "Sign out changed the page (the browser is gone from the list)"
+await grep -q "^signed out 401" "$t/browser.log" && ok "after Sign out the browser reads nothing (401)" || fail "the browser still reads after Sign out: $(cat "$t/browser.log")"
 # --- Receiving (plan 1702) ------------------------------------------------------------------------------------
 # The tick and the Held forks button are the two controls this section presses; their places are the frame's own
 # (REVIEW 1708), and each press is judged by what the router then does with a phone's push, not by what was drawn.

@@ -116,7 +116,35 @@ when "push" # push NOTEBOOK ROOT_TITLE NEW_TITLE: pull a fork of ROOT_TITLE, mak
   end
 when "control" # control COMMAND NOTEBOOK: what the router service answers, as one JSON line
   puts Burl::Router::Control::Client.new(timeout: 30.seconds).call(ARGV[1], {"name" => ARGV[2]}).to_json
+when "browser" # browser NOTEBOOK: a browser signs in with the code (plan 2583, PF5), then says what it can read
+  # Only ever at base_for: the service this check started itself, on 127.0.0.1. It prints "waiting" and the status of
+  # its first read, "allowed" once /roots answers it, and "signed out <status>" once /roots stops answering it after that.
+  notebook = ARGV[1]
+  code = Burl::Router::Control::Client.new(timeout: 30.seconds).call("show-code", {"name" => notebook})["code"].as_s
+  base = base_for(notebook)
+  cookie = Burl::Serve::Host.session_cookie_name("/n/#{notebook}")
+  response = HTTP::Client.post("#{base}/session", form: {"code" => code})
+  token = response.cookies[cookie]?.try(&.value) || (puts "no sign-in: #{response.status_code}"; exit 1)
+  headers = HTTP::Headers{"Cookie" => "#{cookie}=#{token}"}
+  read = -> { HTTP::Client.get("#{base}/roots", headers: headers).status_code }
+  puts "waiting"
+  puts "read #{read.call}"
+  STDOUT.flush
+  allowed = false
+  1200.times do
+    status = read.call
+    if !allowed && status == 200
+      allowed = true
+      puts "allowed"
+      STDOUT.flush
+    elsif allowed && status != 200
+      puts "signed out #{status}"
+      exit 0
+    end
+    sleep 0.5.seconds
+  end
+  puts "timed out"
 else
-  STDERR.puts "usage: phone setup HOME_KEY | ask NOTEBOOK KEY NAME | roots NOTEBOOK KEY | titles NOTEBOOK | fork NOTEBOOK TITLE | seed FILE TITLE | push NOTEBOOK ROOT_TITLE NEW_TITLE | control COMMAND NOTEBOOK"
+  STDERR.puts "usage: phone setup HOME_KEY | ask NOTEBOOK KEY NAME | roots NOTEBOOK KEY | titles NOTEBOOK | fork NOTEBOOK TITLE | seed FILE TITLE | push NOTEBOOK ROOT_TITLE NEW_TITLE | control COMMAND NOTEBOOK | browser NOTEBOOK"
   exit 2
 end

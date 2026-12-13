@@ -51,6 +51,10 @@ router-9f-held-forks-empty	840x560
 router-pf3-no-code	840x560
 router-pf3-code-ended	840x560
 router-pf3-code-words	840x560
+# Plan 2583 PF5 (frames f2-router-sign-in-request and f2-router-signed-in-list on REVIEW 2558, item 3): a browser
+# waiting for Allow on a card where a device's request goes, and the browsers signed in, listed under the keys with Sign out.
+router-pf5-sign-in-request	840x560
+router-pf5-signed-in	840x560
 # ROUTER-4b-1 (frame router-2): "Choose..." opens the file browser over the attach form, on a folder of
 # notebooks with a file selected. The browse/ folder beside the fixtures is what it lists.
 router-2-choose	840x560

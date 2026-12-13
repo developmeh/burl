@@ -31,6 +31,8 @@ private def client_for(receive : Bool = false, waiting : Int32 = 0, forks : Int3
   client.answers["links"] = JSON.parse("[]")
   client.answers["code-state"] = JSON.parse(%({"showing":true,"code":"482913","seconds_left":21,"showing_left":278,"home":null}))
   client.answers["receiving"] = JSON.parse(%({"receive":#{receive},"waiting":#{waiting},"forks":#{forks}}))
+  client.answers["sign-in-requests"] = JSON.parse("[]")
+  client.answers["sign-ins"] = JSON.parse("[]")
   client.answers["forks"] = JSON.parse("[#{held_row("c-new", %("Welcome"), "2026-11-19T21:12:44Z", nil, 293)}," \
                                        "#{held_row("c-old", %("Second root note" (not in this notebook now)), "2026-11-18T21:12:00Z", "2026-11-18T21:40:09Z", 517)}]")
   client
