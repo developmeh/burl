@@ -5,6 +5,9 @@
 #     --source-archive-dir DIR --output-dir TRAPDIR
 #   codeql-cr-extractor dbscheme
 #   codeql-cr-extractor qll
+#   codeql-cr-extractor qll-all
+#   codeql-cr-extractor expansions --source-root ROOT --output-dir TRAPDIR \
+#     [--file-list LIST] EXPANSIONS.jsonl...
 #
 # LIST holds one absolute path per line, as `codeql database index-files`
 # hands it to tools/index-files.sh. For each file this writes
@@ -22,12 +25,23 @@
 #
 # `dbscheme` prints crystal.dbscheme (codeql_cr/dbscheme.cr), and `qll`
 # prints Ast.qll, the QL classes over its AST tables (codeql_cr/qll.cr).
+# `qll-all` prints AllAst.qll, the same classes over written and expanded
+# code.
+#
+# `expansions` writes the code the compiler expanded macros to
+# (codeql_cr/expansions.cr). Each EXPANSIONS.jsonl is what
+# codeql-cr/expanded/expansions.cr printed for one type-check of a program
+# under ROOT. The TRAP goes to TRAPDIR/codeql-cr-expansions.trap, for a
+# database that already holds the files as written. LIST is the list the
+# files were extracted from: an expansion that starts in a file not on it
+# is left out.
 require "compiler/crystal/syntax"
 require "json"
 require "./codeql_cr/ast"
 require "./codeql_cr/ast_walker"
 require "./codeql_cr/dbscheme"
 require "./codeql_cr/qll"
+require "./codeql_cr/expansions"
 
 module CodeqlCr
   include Crystal
@@ -298,19 +312,45 @@ module CodeqlCr
       print Qll.text
       return 0
     end
-    unless argv.first? == "extract"
+    if argv == ["qll-all"]
+      print Qll.text(all: true)
+      return 0
+    end
+    unless argv.first? == "extract" || argv.first? == "expansions"
       STDERR.puts "usage: codeql-cr-extractor extract --file-list LIST --source-archive-dir DIR --output-dir TRAPDIR"
       STDERR.puts "       codeql-cr-extractor dbscheme"
       STDERR.puts "       codeql-cr-extractor qll"
+      STDERR.puts "       codeql-cr-extractor qll-all"
+      STDERR.puts "       codeql-cr-extractor expansions --source-root ROOT --output-dir TRAPDIR [--file-list LIST] EXPANSIONS.jsonl..."
       return 2
     end
     opts = {} of String => String
-    argv[1..].each_slice(2) do |pair|
+    rest = argv[1..]
+    inputs = [] of String
+    if argv.first == "expansions"
+      # The options come first, and every argument after them is an input.
+      named = 0
+      while rest[named]?.try &.starts_with?("--")
+        named += 2
+      end
+      inputs = rest[named..]? || [] of String
+      rest = rest[...named]
+    end
+    rest.each_slice(2) do |pair|
       unless pair.size == 2 && pair[0].starts_with?("--")
         STDERR.puts "codeql-cr-extractor: bad arguments: #{argv.inspect}"
         return 2
       end
       opts[pair[0]] = pair[1]
+    end
+    if argv.first == "expansions"
+      root = opts["--source-root"]?
+      trap_dir = opts["--output-dir"]?
+      unless root && trap_dir && !inputs.empty? && inputs.none?(&.starts_with?("--"))
+        STDERR.puts "codeql-cr-extractor: expansions needs --source-root, --output-dir and at least one input"
+        return 2
+      end
+      return Expansions.main(inputs, root, opts["--file-list"]?, trap_dir)
     end
     list = opts["--file-list"]?
     archive = opts["--source-archive-dir"]?

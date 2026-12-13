@@ -31,6 +31,13 @@ module CodeqlCr
     # The parser gave no location. The row is the nearest ancestor's that
     # has one, or line 0 of the file for a root with none.
     INHERITED = 2
+    # The next two are written by ExpansionWalker only, for expanded code.
+    # The node is in text a macro generated. The row is where that macro
+    # was expanded in the written code.
+    EXPANSION_SITE = 3
+    # The compiler pasted written code into an expansion and kept where it
+    # was written. The row is that place, with the start as the end.
+    PASTED_START_ONLY = 4
 
     @depth = 0
 
@@ -47,7 +54,7 @@ module CodeqlCr
         raise Ast::TooDeep.new("the tree is more than #{Ast::MAX_DEPTH} nodes deep at a #{node.class}")
       end
       id = @trap.fresh
-      location, origin = location_of(node, parent)
+      location, origin = location_of(id, node, parent)
       @trap.tuple("crystal_ast_node_location", Label.new(id), Label.new(location), origin)
       if parent
         @trap.tuple("crystal_ast_node_parent", Label.new(id), Label.new(parent.id), parent.next_index)
@@ -61,7 +68,9 @@ module CodeqlCr
       row.id
     end
 
-    private def location_of(node : Crystal::ASTNode, parent : Row?) : {String, Int32}
+    # The label of the node's location row, and where the row came from.
+    # `id` is the node's own label, for a walker that writes more about it.
+    protected def location_of(id : String, node : Crystal::ASTNode, parent : Row?) : {String, Int32}
       if start = node.location
         fin = node.end_location
         last = fin || start
@@ -127,9 +136,12 @@ module CodeqlCr
     # A position has no end: the row starts and ends on the one character.
     def position_optional(row : Row, name : String, value : Crystal::Location?) : Nil
       return unless value
-      label = CodeqlCr.location(@trap, @file, value.line_number, value.column_number,
+      @trap.tuple("#{row.table}_#{name}", Label.new(row.id), Label.new(position(row, value)))
+    end
+
+    protected def position(row : Row, value : Crystal::Location) : String
+      CodeqlCr.location(@trap, @file, value.line_number, value.column_number,
         value.line_number, value.column_number)
-      @trap.tuple("#{row.table}_#{name}", Label.new(row.id), Label.new(label))
     end
   end
 end

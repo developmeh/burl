@@ -1,0 +1,6 @@
+| program.cr | 34 | 1 | MacroIf |
+| program.cr | 46 | 3 | MacroFor |
+| program.cr | 53 | 5 | MacroExpression |
+| program.cr | 99 | 31 | MacroExpression |
+| program.cr | 103 | 31 | MacroExpression |
+| program.cr | 110 | 3 | MacroExpression |

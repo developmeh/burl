@@ -1,0 +1,12 @@
+| program.cr | 9 | 18 | Path | call getter | 2 |
+| program.cr | 10 | 22 | BoolLiteral | call property? | 1 |
+| program.cr | 16 | 19 | Path | call getter | 1 |
+| program.cr | 16 | 19 | Path | call record | 1 |
+| program.cr | 16 | 30 | Path | call getter | 1 |
+| program.cr | 16 | 30 | Path | call record | 1 |
+| program.cr | 21 | 15 | Call | call named_twice | 1 |
+| program.cr | 21 | 21 | Call | call named_twice | 1 |
+| program.cr | 26 | 7 | Assign | call twice | 2 |
+| program.cr | 26 | 7 | Call | call twice | 2 |
+| program.cr | 26 | 7 | Var | call twice | 4 |
+| program.cr | 26 | 16 | NumberLiteral | call twice | 2 |

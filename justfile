@@ -1504,10 +1504,10 @@ codeql-sarif:
 codeql-resolved:
     @nix develop --option warn-dirty false "{{ justfile_directory() }}#codeql-cr" -c bash "{{ justfile_directory() }}/codeql-cr/resolved/run.sh"
 
-# crystal.dbscheme and Ast.qll are generated from the Crystal::ASTNode
-# subclasses of the Crystal that builds the extractor, so a new Crystal can
-# change them.
-[doc("rewrite codeql-cr/ql/lib/crystal.dbscheme and Ast.qll with what the extractor generates (nix build .#codeql-cr-extractor, then its `dbscheme` and `qll` commands); checks.codeql-cr-dbscheme fails while either differs")]
+# crystal.dbscheme, Ast.qll and AllAst.qll are generated from the
+# Crystal::ASTNode subclasses of the Crystal that builds the extractor, so
+# a new Crystal can change them.
+[doc("rewrite codeql-cr/ql/lib/crystal.dbscheme, Ast.qll and AllAst.qll with what the extractor generates (nix build .#codeql-cr-extractor, then its `dbscheme`, `qll` and `qll-all` commands); checks.codeql-cr-dbscheme fails while any differs")]
 codeql-cr-generate:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -1515,13 +1515,28 @@ codeql-cr-generate:
     out="$(nix build .#codeql-cr-extractor --no-link --print-out-paths)"
     "$out/bin/codeql-cr-extractor" dbscheme > codeql-cr/ql/lib/crystal.dbscheme
     "$out/bin/codeql-cr-extractor" qll > codeql-cr/ql/lib/Ast.qll
-    git diff --stat -- codeql-cr/ql/lib/crystal.dbscheme codeql-cr/ql/lib/Ast.qll
+    "$out/bin/codeql-cr-extractor" qll-all > codeql-cr/ql/lib/AllAst.qll
+    git diff --stat -- codeql-cr/ql/lib/crystal.dbscheme codeql-cr/ql/lib/Ast.qll codeql-cr/ql/lib/AllAst.qll
 
 # Not a check, because no check can read these closures on this setup:
 # codeql-cr/no-codeql-check.sh and codeql-cr/flake-module.nix say why.
 [doc("no codeql-cr check or package needs the unfree CodeQL CLI to build (nix-store -qR on each .drv; builds nothing); devShells.codeql-cr is the control that does")]
 codeql-cr-no-codeql:
     @bash "{{ justfile_directory() }}/codeql-cr/no-codeql-check.sh" "{{ justfile_directory() }}"
+
+# The tool that asks the compiler what each macro expanded to. It links
+# LLVM through the compiler's own sources, so it is a recipe and never a
+# check, like codeql-resolved, and LLVM_CONFIG has to say where
+# llvm-config is. codeql-cr/expanded/README.md says what it records.
+[doc("codeql-cr's expansions tool, which records what the compiler expanded each macro to: build it and compare what it prints for codeql-cr/ql/test/macros/program.cr, for Linux and for macOS, with the two *.expansions.jsonl files there; needs LLVM_CONFIG")]
+codeql-expanded:
+    @nix develop --option warn-dirty false "{{ justfile_directory() }}#codeql-cr" -c bash "{{ justfile_directory() }}/codeql-cr/expanded/run.sh"
+
+# Needs the CLI, so a recipe and never a check. It does not need the
+# compiler: it loads expansions that codeql-expanded's tool printed.
+[doc("codeql-cr's macro queries with the CodeQL CLI: each query on codeql-cr/ql/test/macros against the .expected file beside it (codeql test run), then the same program with and without expansions loaded, where the written code must read the same; MACROS_TREE and MACROS_EXPANSIONS run them over one of burl's trees, MACROS_WORK=<dir> keeps the rows")]
+codeql-macros:
+    @bash "{{ justfile_directory() }}/codeql-cr/demo/macros.sh"
 # ---------------------------------------------------------------------
 
 # `--out-link result-ui`, not the default `result`, because

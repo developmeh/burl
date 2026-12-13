@@ -1,0 +1,2 @@
+{"codeql_cr_expansions":1,"crystal":"1.21.0","entry":"src:program.cr","target":"x86_64-unknown-linux-gnu","flags":[]}
+{"id":1,"parent":null,"kind":"call","name":"named","node":"Call","file":"src:program.cr","line":20,"column":3,"end_line":20,"end_column":13,"macro":"src:macros.cr","macro_line":5,"macro_column":1,"text":"  def plain( : String\n    \"plain\"\n  end\n","vars":[],"def_nest":0,"fun_nest":0,"type_nest":1,"mode":"normal","visibility":"Public","pragmas":[],"count":1}

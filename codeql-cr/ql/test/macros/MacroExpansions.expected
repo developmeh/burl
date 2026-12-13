@@ -1,0 +1,19 @@
+| program.cr | 9 | 3 | call | getter | std:object/properties.cr:11 | 0 | 2 | 2 | 7 | @title : String |
+| program.cr | 10 | 3 | call | property? | std:object/properties.cr:227 | 0 | 2 | 2 | 11 | @pinned = false |
+| program.cr | 16 | 1 | call | record | std:macros.cr:64 | 0 | 2 | 2 | 41 | struct Point |
+| program.cr | 16 | 1 | call | getter | std:object/properties.cr:11 | 1 | 2 | 2 | 7 | @x : Int32 |
+| program.cr | 16 | 1 | call | getter | std:object/properties.cr:11 | 1 | 2 | 2 | 7 | @y : Int32 |
+| program.cr | 20 | 3 | call | named | macros.cr:5 | 0 | 2 | 2 | 3 | def plain : String |
+| program.cr | 21 | 3 | call | named_twice | macros.cr:12 | 0 | 2 | 2 | 5 | named left |
+| program.cr | 21 | 3 | call | named | macros.cr:5 | 1 | 2 | 2 | 3 | def left : String |
+| program.cr | 21 | 3 | call | named | macros.cr:5 | 1 | 2 | 2 | 3 | def right : String |
+| program.cr | 25 | 5 | call | twice | macros.cr:19 | 0 | 2 | 2 | 13 | begin |
+| program.cr | 34 | 1 | inline |  |  | 0 | 1 | 1 | 3 | def open_command : String |
+| program.cr | 46 | 3 | inline |  |  | 0 | 2 | 2 | 10 | def small : Int32 |
+| program.cr | 53 | 5 | inline |  |  | 0 | 2 | 2 | 1 | "Sizes" |
+| program.cr | 67 | 1 | hook | inherited | program.cr:60 | 0 | 2 | 2 | 4 | def self.base_name : String |
+| program.cr | 79 | 3 | hook | included | program.cr:71 | 0 | 2 | 2 | 3 | def tag : String |
+| program.cr | 82 | 1 | hook | finished | program.cr:82 | 0 | 2 | 2 | 3 | def finished_ran : Bool |
+| program.cr | 90 | 3 | method_missing | method_missing | program.cr:90 | 0 | 2 | 2 | 1 | "whatever" |
+| program.cr | 99 | 31 | inline |  |  | 0 | 2 | 2 | 1 | "typed" |
+| program.cr | 110 | 3 | inline |  |  | 0 | 4 | 2 | 1 | "described" |

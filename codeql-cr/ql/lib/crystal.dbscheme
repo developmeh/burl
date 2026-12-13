@@ -118,7 +118,12 @@ arg_interpolation(
 // the row came from: 0 the parser gave the start and the end; 1 the parser
 // gave no end, and the start is written as the end; 2 the parser gave no
 // location, and the row is the nearest ancestor's that has one (line 0 of
-// the file for a root with none).
+// the file for a root with none). Two more are for a node of expanded
+// code only (see the macro expansion tables at the end): 3 the node is in
+// text a macro generated, and the row is where that macro was expanded in
+// the written code; 4 the compiler pasted written code into the
+// expansion and kept where it was written, and the row is that place,
+// with the start written as the end.
 //
 // Every node but a file's root has one row in crystal_ast_node_parent.
 // `parent_index` counts the parent's children in the order the compiler's
@@ -1340,3 +1345,108 @@ crystal_yield_scope(
   unique int scope: @crystal_ast_node ref
 );
 
+/*- Crystal: what the compiler expanded macros to -*/
+
+// Empty unless `codeql-cr-extractor expansions` was run for this database.
+// Its input comes from codeql-cr/expanded/expansions.cr, which type-checks
+// a program and records every expansion the compiler made. The extractor
+// itself reads no types and expands nothing.
+//
+// The code of an expansion is in the AST tables above, parsed from the
+// text the compiler generated. Every node of it has a row in
+// crystal_expanded_node. Ast.qll leaves those nodes out, so a query sees
+// them only when it asks for them through AllAst.qll or Macros.qll.
+
+// One type-check that expansions were recorded from. `entry` is the
+// program's first file, `target` the system it was checked for, and
+// `flags` the -D flags given, with a space between them.
+crystal_macro_expansion_runs(
+  unique int id: @crystal_macro_expansion_run,
+  string entry: string ref,
+  string target: string ref,
+  string flags: string ref,
+  string crystal: string ref
+);
+
+// One expansion. kind: 0 a macro call; 1 an inline macro, `{% %}` or
+// `{{ }}` outside a macro; 2 a hook (inherited, included, extended,
+// method_added, finished); 3 method_missing. `name` is the macro's, ""
+// for an inline macro. `node_class` is the class of the node that was
+// expanded. `text` is the source the compiler generated. `site` is where
+// the node is in the written code; for an expansion inside another's
+// text, it is the site of the outermost one. `times` is how many times
+// the compiler made this same expansion, over all runs.
+crystal_macro_expansions(
+  unique int id: @crystal_macro_expansion,
+  int kind: int ref,
+  string name: string ref,
+  string node_class: string ref,
+  string text: string ref,
+  int site: @location_default ref,
+  int times: int ref
+);
+
+crystal_macro_expansion_in_run(
+  int expansion: @crystal_macro_expansion ref,
+  int run: @crystal_macro_expansion_run ref
+);
+
+// Where the macro is defined. An inline macro has no row. `file` is an
+// absolute path for a file under the source root, and otherwise starts
+// `std:` in the standard library, `lib:` in another library or `abs:`.
+crystal_macro_expansion_macro(
+  unique int expansion: @crystal_macro_expansion ref,
+  string file: string ref,
+  int line: int ref,
+  int column: int ref
+);
+
+// An expansion of a node that is in another expansion's text, and where
+// the node is in that text.
+crystal_macro_expansion_parent(
+  unique int expansion: @crystal_macro_expansion ref,
+  int parent: @crystal_macro_expansion ref,
+  int line: int ref,
+  int column: int ref,
+  int end_line: int ref,
+  int end_column: int ref
+);
+
+// For an expansion inside another's text: the node that was expanded.
+// For one in written code, the node is the one of class `node_class` at
+// `site`, which Macros.qll finds by its place.
+crystal_macro_expansion_node(
+  unique int expansion: @crystal_macro_expansion ref,
+  int node: @crystal_ast_node ref
+);
+
+// The root of the tree parsed from the text. An expansion to nothing
+// still has one, a Nop.
+crystal_macro_expansion_root(
+  unique int expansion: @crystal_macro_expansion ref,
+  unique int root: @crystal_ast_node ref
+);
+
+// An expansion whose text this parser could not read, with the parser's
+// message. It has no root.
+crystal_macro_expansion_unparsed(
+  unique int expansion: @crystal_macro_expansion ref,
+  string message: string ref
+);
+
+// Every node of expanded code, and the expansion whose text it was
+// parsed from.
+crystal_expanded_node(
+  unique int node: @crystal_ast_node ref,
+  int expansion: @crystal_macro_expansion ref
+);
+
+// Where a node of expanded code is in its expansion's text, for a node
+// whose location origin is 3 and that the parser gave a place.
+crystal_expanded_node_position(
+  unique int node: @crystal_ast_node ref,
+  int line: int ref,
+  int column: int ref,
+  int end_line: int ref,
+  int end_column: int ref
+);

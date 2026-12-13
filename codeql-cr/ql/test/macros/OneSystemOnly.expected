@@ -1,0 +1,2 @@
+| program.cr | 34 | 1 | inline MacroIf | src:program.cr | aarch64-apple-darwin |  | def open_command : String |
+| program.cr | 34 | 1 | inline MacroIf | src:program.cr | x86_64-unknown-linux-gnu |  | def open_command : String |

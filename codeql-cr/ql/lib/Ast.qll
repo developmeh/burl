@@ -9,6 +9,9 @@
  * A field that may be absent has no result when it is. A flag is a
  * predicate. An enum member is its name.
  *
+ * Only code as it is written is here. The code the compiler expanded
+ * macros to, when a database holds any, is in AllAst.qll.
+ *
  * Crystal.qll imports this file as `Ast`, so a query that imports
  * Crystal writes `Ast::Call`, apart from the `Call` of Crystal.qll.
  */
@@ -17,6 +20,8 @@ private import Crystal
 
 /** A node of the tree, of any class. */
 class AstNode extends @crystal_ast_node {
+  AstNode() { not crystal_expanded_node(this, _) }
+
   /** Gets the compiler's name for this node's class, without `Crystal::`. */
   string getNodeClass() { none() }
 
@@ -26,11 +31,15 @@ class AstNode extends @crystal_ast_node {
   /**
    * Gets where the location came from: 0 the parser gave the start
    * and the end; 1 it gave no end, and the end is the start; 2 it
-   * gave none, and the location is the nearest ancestor's.
+   * gave none, and the location is the nearest ancestor's. A node of
+   * expanded code has two more: 3 it is in text a macro generated,
+   * and the location is where that macro was expanded in the written
+   * code; 4 the compiler pasted written code into the expansion, and
+   * the location is where that code was written, start only.
    */
   int getLocationOrigin() { crystal_ast_node_location(this, _, result) }
 
-  /** Gets the node this one is a field of. A file's root has none. */
+  /** Gets the node this one is a field of. The root of a file or of an expansion has none. */
   AstNode getParent() { crystal_ast_node_parent(this, result, _) }
 
   /** Gets this node's place among its parent's children, in the compiler's field order. */

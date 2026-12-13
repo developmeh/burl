@@ -1,0 +1,19 @@
+| 9 | call getter | @title : String | Call | written | Expressions | 9 |
+| 10 | call property? | @pinned = false | Call | written | Expressions | 10 |
+| 16 | call getter | @y : Int32 | Call | line 15 of call record | Expressions | 16 |
+| 16 | call getter | @x : Int32 | Call | line 8 of call record | Expressions | 16 |
+| 16 | call record | struct Point | Call | written | ClassDef | 16 |
+| 20 | call named | def plain : String | Call | written | Def | 20 |
+| 21 | call named | def left : String | Call | line 1 of call named_twice | Def | 21 |
+| 21 | call named | def right : String | Call | line 2 of call named_twice | Def | 21 |
+| 21 | call named_twice | named left | Call | written | Expressions | 21 |
+| 25 | call twice | begin | Call | written | Expressions | 25 |
+| 34 | inline MacroIf | def open_command : String | MacroIf | written | Def | 34 |
+| 46 | inline MacroFor | def small : Int32 | MacroFor | written | Expressions | 46 |
+| 53 | inline MacroExpression | "Sizes" | MacroExpression | written | StringLiteral | 53 |
+| 67 | hook inherited | def self.base_name : String | ClassDef | written | Def | 67 |
+| 79 | hook included | def tag : String | Include | written | Def | 79 |
+| 82 | hook finished | def finished_ran : Bool | Macro | written | Def | 82 |
+| 90 | method_missing method_missing | "whatever" | Macro | written | StringLiteral | 90 |
+| 99 | inline MacroExpression | "typed" | MacroExpression | written | StringLiteral | 99 |
+| 110 | inline MacroExpression | "described" | MacroExpression | written | StringLiteral | 110 |

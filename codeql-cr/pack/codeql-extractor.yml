@@ -23,3 +23,16 @@ options:
       files under them are extracted. Unset, every .cr file is.
     type: string
     pattern: "^[A-Za-z0-9._/,-]+$"
+  # `--extractor-option crystal.expansions=PATH` loads what
+  # codeql-cr/expanded/run.sh printed for a program: the code the compiler
+  # expanded macros to. The files have to have been printed for the same
+  # source root as the database's.
+  expansions:
+    title: Macro expansions to load
+    description: >
+      A file that codeql-cr/expanded/run.sh printed, or a directory of
+      such files with names ending .jsonl, one for each run of the
+      compiler. The expansions in them are loaded into the database
+      beside the code as written. Without this option the database holds
+      no expanded code.
+    type: string

@@ -1,0 +1,7 @@
+| macros.cr | 5 | 1 | named | 1 | no |
+| macros.cr | 12 | 1 | named_twice | 2 | no |
+| macros.cr | 19 | 1 | twice | 0 | no |
+| program.cr | 60 | 3 | inherited | 0 | yes |
+| program.cr | 71 | 3 | included | 0 | yes |
+| program.cr | 82 | 1 | finished | 0 | yes |
+| program.cr | 90 | 3 | method_missing | 1 | yes |

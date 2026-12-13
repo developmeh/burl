@@ -191,6 +191,34 @@ to `master`, on a pull request that touches the queries or either tree,
 on a weekly schedule, and by hand. A pull request runs the analysis and
 uploads nothing. The findings show on the repository's Security tab.
 
+## Macros
+
+    just codeql-expanded
+    just codeql-macros
+
+The extractor reads source before the compiler expands anything, so by
+itself a database holds macros as written: the definitions, the
+`{% %}` and `{{ }}` nodes, and calls that may be macro calls by their
+name. `ql/lib/Macros.qll` has classes for those, and three queries under
+`ql/src/macros/` list them: `MacroDefinitions`, `InlineMacros` and
+`PossibleMacroCalls`.
+
+What a macro expands to is known only to the compiler, once it has
+type-checked a program. `expanded/` is a separate tool that asks it and
+prints each expansion's text, and the extractor can load that into a
+database, apart from the written code: `Ast::` classes never see it, and
+a query that wants it reads `AllAst::` classes and `MacroExpansion`. Four
+more queries read it: `MacroExpansions`, `ExpandedDefs`, `OneSystemOnly`
+and `NeverExpanded`. They have no rows on a database made without the
+tool's output. [`expanded/README.md`](expanded/README.md) says how to run
+the tool and load what it prints, which marks come from the parser and
+which from the compiler, and what neither sees.
+
+The first recipe builds the tool and compares what it prints for a
+control program with two recorded runs. The second runs the seven
+queries' tests with the CLI. Neither is a check: the first links the
+compiler and LLVM, and the second needs the CLI.
+
 ## What is here
 
 | Path | What it is |
@@ -261,7 +289,9 @@ changes all three. After such a change:
 
     just codeql-cr-generate
 
-rewrites `ql/lib/crystal.dbscheme` and `ql/lib/Ast.qll`, and the build
+rewrites `ql/lib/crystal.dbscheme`, `ql/lib/Ast.qll` and
+`ql/lib/AllAst.qll`, which is `Ast.qll` over written and expanded nodes
+together, and the build
 stops with a message if a field has a type the generator has no rule for,
 or if two fields of a class would get the same member name. The tables for calls by
 name, and the tables the CLI expects of every language, are fixed text in
@@ -278,12 +308,17 @@ Seven flake checks, in the `shards` component, none of which needs the CLI:
 - `codeql-cr-spec`: the specs, including the TRAP goldens. After a change
   meant to alter the TRAP, rerun the specs with `CODEQL_CR_RECORD=1` and
   review the golden diff.
-- `codeql-cr-dbscheme`: `crystal.dbscheme` and `Ast.qll` are what the
-  extractor generates. Every table the extractor writes is in the dbscheme
-  with the same number of columns, each holding the kind of value it
-  declares, and every table there is written. The check compares
-  `Ast.qll` byte for byte and does not compile it, because compiling QL
-  takes the CLI. `just codeql-ast-query` compiles it and runs it.
+- `codeql-cr-dbscheme`: `crystal.dbscheme`, `Ast.qll` and `AllAst.qll`
+  are what the extractor generates. Every table the extractor writes is in
+  the dbscheme with the same number of columns, each holding the kind of
+  value it declares, and every table there is written. The macro
+  expansion tables are filled from the two recorded runs in
+  `ql/test/macros/` and one written by hand, so the check runs no
+  compiler; without them it fails, which is one of its planted faults.
+  The check compares the two `.qll` files byte for byte and does not
+  compile them, because compiling QL takes the CLI. `just codeql-ast-query`
+  compiles `Ast.qll` and runs it, and `just codeql-macros` does the same
+  for `AllAst.qll`.
 - `codeql-cr-ast-control`: every node of every file under burl's
   `backend/src`, and of Crystal's standard library, is extracted with one
   location, and per class the nodes are as many, and at the same places,
@@ -323,10 +358,13 @@ day `just codeql-ast-query`, with CodeQL CLI 2.25.6, counted the same
 - **One syntax error loses the whole file.** The compiler's parser stops at
   the first error. The file gets its `files` row and a diagnostic, and
   nothing from its code, including the valid code before the error.
-- **Code written by macros is not seen.** A macro body is text until the
-  compiler expands it, and the extractor reads source before expansion.
-  A `def` or call inside `macro ... end` or `{% ... %}` is not in the
-  database.
+- **Code written by macros is not seen unless it is loaded.** A macro
+  body is text until the compiler expands it, and the extractor reads
+  source before expansion. A `def` or call inside `macro ... end` or
+  `{% ... %}` is in the database only when `expanded/` was run for the
+  program and its output loaded, and then only for the calls, the system
+  and the flags of that run. The security queries do not read it either
+  way. `expanded/README.md` has the rest of what it cannot see.
 - **Calls are matched by name.** Nothing resolves which `def` a call
   reaches, or what type a value has. The demo shows a false positive and
   two false negatives that follow from this. `resolved/README.md` measures

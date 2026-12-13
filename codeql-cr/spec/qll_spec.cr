@@ -16,10 +16,20 @@ private def ql_class(name : String) : String
 end
 
 # Every `crystal_...(...)` atom of the library, as table name and arguments.
-private def atoms : Array({String, Array(String)})
-  CodeqlCr::Qll.text.scan(/\b(crystal_[a-z0-9_]+)\(([^)]*)\)/).map do |m|
+private def atoms(all : Bool = false) : Array({String, Array(String)})
+  CodeqlCr::Qll.text(all: all).scan(/\b(crystal_[a-z0-9_]+)\(([^)]*)\)/).map do |m|
     {m[1], m[2].split(",").map(&.strip)}
   end
+end
+
+# table => number of columns, for the AST tables and the tables of
+# expanded code, which the dbscheme declares as text.
+private def declared_tables : Hash(String, Int32)
+  tables = CodeqlCr::Dbscheme.ast_tables(CodeqlCr::Ast.classes).to_h { |t| {t.name, t.columns.size} }
+  CodeqlCr::Dbscheme::EXPANSIONS.scan(/^(crystal_[a-z0-9_]+)\(\n(.*?)\n\);/m) do |m|
+    tables[m[1]] = m[2].lines.size
+  end
+  tables
 end
 
 describe CodeqlCr::Qll do
@@ -27,6 +37,28 @@ describe CodeqlCr::Qll do
     path = File.join("ql", "lib", "Ast.qll")
     File.write(path, CodeqlCr::Qll.text) if ENV["CODEQL_CR_RECORD"]? == "1"
     CodeqlCrSpecHelper.first_difference(File.read(path), CodeqlCr::Qll.text).should be_nil
+  end
+
+  it "prints AllAst.qll as the file in ql/lib, byte for byte" do
+    path = File.join("ql", "lib", "AllAst.qll")
+    text = CodeqlCr::Qll.text(all: true)
+    File.write(path, text) if ENV["CODEQL_CR_RECORD"]? == "1"
+    CodeqlCrSpecHelper.first_difference(File.read(path), text).should be_nil
+  end
+
+  it "leaves expanded code out of Ast.qll's nodes, and keeps it in AllAst.qll's" do
+    written = CodeqlCr::Qll.text
+    all = CodeqlCr::Qll.text(all: true)
+    charpred = "  AstNode() { not crystal_expanded_node(this, _) }\n"
+    written.scan(charpred).size.should eq 1
+    all.should_not contain("AstNode() {")
+    written.should_not contain("isExpanded")
+    all.should contain("  predicate isExpanded() { crystal_expanded_node(this, _) }\n")
+    all.should contain("  int getTextStartLine() { crystal_expanded_node_position(this, result, _, _, _) }\n")
+    # Past the root class, the two files are the same classes.
+    rest = ->(text : String) { text[text.index!("\n/** A `Crystal::Alias` node. */")..] }
+    rest.call(all).should eq rest.call(written)
+    written.scan(/^class /m).size.should eq all.scan(/^class /m).size
   end
 
   it "names a member after the field, and a flag as a predicate" do
@@ -51,20 +83,26 @@ describe CodeqlCr::Qll do
   end
 
   it "uses only tables the dbscheme declares, with as many columns" do
-    declared = CodeqlCr::Dbscheme.ast_tables(CodeqlCr::Ast.classes).to_h { |t| {t.name, t.columns.size} }
-    used = atoms
-    used.size.should be > 250
-    wrong = used.reject { |(name, args)| declared[name]? == args.size }
-    wrong.map { |(name, args)| "#{name}/#{args.size}" }.uniq.should eq [] of String
+    declared = declared_tables
+    declared["crystal_expanded_node_position"].should eq 5
+    [false, true].each do |all|
+      used = atoms(all)
+      used.size.should be > 250
+      wrong = used.reject { |(name, args)| declared[name]? == args.size }
+      wrong.map { |(name, args)| "#{name}/#{args.size}" }.uniq.should eq [] of String
+    end
   end
 
   it "has a member for every field of every class" do
     declared = CodeqlCr::Dbscheme.ast_tables(CodeqlCr::Ast.classes).sum { |t| t.name.ends_with?("_def") ? t.columns.size - 1 : 1 }
-    # The two tables of every node are read by AstNode's five atoms. Each
-    # other column or field table is read by one atom, and a field an
-    # abstract class shares is read there for each class under it.
+    # The two tables of every node are read by AstNode's five atoms, and
+    # a sixth leaves expanded code out. Each other column or field table
+    # is read by one atom, and a field an abstract class shares is read
+    # there for each class under it. AllAst.qll has no sixth, and five of
+    # its own for what an expanded node has more.
     fields = CodeqlCr::Ast.classes.sum(&.fields.size)
-    (atoms.size - 5).should eq fields
+    (atoms.size - 6).should eq fields
+    (atoms(all: true).size - 10).should eq fields
     declared.should eq fields + 2
   end
 

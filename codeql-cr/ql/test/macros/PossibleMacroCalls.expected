@@ -1,0 +1,6 @@
+| program.cr | 9 | 3 | getter | 0 |
+| program.cr | 10 | 3 | property? | 0 |
+| program.cr | 16 | 1 | record | 0 |
+| program.cr | 20 | 3 | named | 1 |
+| program.cr | 21 | 3 | named_twice | 1 |
+| program.cr | 25 | 5 | twice | 1 |

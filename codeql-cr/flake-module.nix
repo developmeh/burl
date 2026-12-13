@@ -11,14 +11,18 @@
 #   devShells.codeql-cr            burl's Crystal and the CodeQL CLI, for
 #                                  `just codeql-demo`,
 #                                  `just codeql-ast-query`,
-#                                  `just codeql-security` and
-#                                  `just codeql-dist-try` (Linux only)
+#                                  `just codeql-security`,
+#                                  `just codeql-dist-try`,
+#                                  `just codeql-expanded` and
+#                                  `just codeql-macros` (Linux only)
 #   checks.codeql-cr-spec          the shard's suite, TRAP goldens included;
 #                                  no example may pend
-#   checks.codeql-cr-dbscheme      crystal.dbscheme and Ast.qll are what
-#                                  the extractor generates, and the tables
-#                                  the extractor writes agree with the
-#                                  dbscheme
+#   checks.codeql-cr-dbscheme      crystal.dbscheme, Ast.qll and AllAst.qll
+#                                  are what the extractor generates, and
+#                                  the tables the extractor writes agree
+#                                  with the dbscheme, the macro expansion
+#                                  tables included, which are filled from
+#                                  two recorded runs and nothing else
 #   checks.codeql-cr-ast-control   every node of every file under
 #                                  backend/src and in Crystal's standard
 #                                  library is extracted with a location,
@@ -34,6 +38,11 @@
 #   checks.codeql-cr-dist          dist/README.md names the queries and
 #                                  paths codeql-cr-dist holds, and no
 #                                  others (Linux only)
+#
+# codeql-cr/expanded is not here. It is the tool that asks the compiler
+# what macros expand to, so it links the compiler and LLVM, and it is a
+# recipe (`just codeql-expanded`) like resolved/. The extractor and every
+# check read what it printed earlier, from files, with the parser alone.
 #
 # The CodeQL CLI is unfree and may not be redistributed (its LICENSE.md),
 # so it comes from a package set of its own that allows that one package,
@@ -56,8 +65,10 @@
         fileset = lib.fileset.unions paths;
       };
       extractorSrc = srcOf [ ./shard.yml ./src ];
-      specSrc = srcOf [ ./shard.yml ./src ./spec ./tools ./ql/lib/crystal.dbscheme ./ql/lib/Ast.qll ./fixtures ./demo/app/src ./demo/broken ];
-      dbschemeSrc = srcOf [ ./src ./tools ./ql/lib/crystal.dbscheme ./ql/lib/Ast.qll ./fixtures ./demo/app/src ./demo/broken ];
+      # ql/test/macros is the control program of the macro work and the two
+      # runs recorded for it, which the specs and the dbscheme check load.
+      specSrc = srcOf [ ./shard.yml ./src ./spec ./tools ./ql/lib/crystal.dbscheme ./ql/lib/Ast.qll ./ql/lib/AllAst.qll ./ql/test/macros ./fixtures ./demo/app/src ./demo/broken ];
+      dbschemeSrc = srcOf [ ./src ./tools ./ql/lib/crystal.dbscheme ./ql/lib/Ast.qll ./ql/lib/AllAst.qll ./ql/test/macros ./fixtures ./demo/app/src ./demo/broken ];
       demoAppSrc = srcOf [ ./demo/app ./demo/app-check.sh ];
       # burl's backend is the corpus the plan names (plan 2459, slice 3).
       # Its root is the repository, so a file's path in the TRAP reads
@@ -110,6 +121,7 @@
         install -m755 ${./pack/tools/autobuild.sh} $out/tools/autobuild.sh
         install -m755 ${./pack/tools/index-files.sh} $out/tools/index-files.sh
         install -m755 ${./pack/tools/qltest.sh} $out/tools/qltest.sh
+        install -m755 ${./pack/tools/expansions.sh} $out/tools/expansions.sh
         ln -s ${extractor}/bin/codeql-cr-extractor $out/tools/linux64/codeql-cr-extractor
       '';
 
@@ -140,6 +152,12 @@
         chmod -R u+w $out/ql/src/security $out/ql/test
         rm -rf $out/ql/src/security/code-scanning $out/ql/src/security/code-scanning.qls
         rm -f $out/ql/test/security/*/*Alert.qlref $out/ql/test/security/*/*Alert.expected
+        # The macro queries (ql/src/macros, plan 2459 slice 9) are not in
+        # this pack yet: dist/README.md has no rows for them. Their tests
+        # stay out with them. Macros.qll and AllAst.qll are in ql/lib, and
+        # the extractor pack has the `expansions` option, so a query the
+        # reader writes can use both.
+        rm -rf $out/ql/test/macros
         for q in ${lib.concatStringsSep " " distQueries}; do
           cp ${./ql/src}/$q.ql $out/ql/src/$q.ql
         done
@@ -244,6 +262,18 @@
           find fixtures demo/app/src demo/broken -name '*.cr' | sort > files.txt
           own_pipe ${extractor}/bin/codeql-cr-extractor extract --file-list files.txt \
             --source-archive-dir archive --output-dir trap
+          # The tables of expanded code are written by the `expansions`
+          # command and by nothing else, so it runs here too: on the two
+          # runs recorded for ql/test/macros, and on fixtures/expansions,
+          # an expansion written by hand whose text does not parse, for the
+          # table that holds those. It reads files and runs no compiler.
+          cp -r trap trap-written
+          find "$PWD/ql/test/macros" -name '*.cr' | sort > macro-files.txt
+          own_pipe ${extractor}/bin/codeql-cr-extractor expansions --source-root ql/test/macros \
+            --file-list macro-files.txt --output-dir trap/expansions \
+            ql/test/macros/linux.expansions.jsonl ql/test/macros/darwin.expansions.jsonl
+          own_pipe ${extractor}/bin/codeql-cr-extractor expansions --source-root ql/test/macros \
+            --file-list macro-files.txt --output-dir trap/by-hand fixtures/expansions/unparsed.jsonl
           own_pipe ./dbscheme-check ql/lib/crystal.dbscheme src trap
 
           # The file in the tree is the generator's output, byte for byte.
@@ -288,7 +318,30 @@
           fi
           echo "planted edit of Ast.qll by hand: refused"
 
-          # Four planted faults, each of which must be refused by name.
+          # And for AllAst.qll, the same classes over written and expanded
+          # code together.
+          generated_all() {
+            ${extractor}/bin/codeql-cr-extractor qll-all > generated-all.qll 2> generated.err < /dev/null
+            cmp generated-all.qll "$1"
+          }
+          generated_all ql/lib/AllAst.qll || {
+            echo "codeql-cr-dbscheme: ql/lib/AllAst.qll is not what codeql-cr-extractor qll-all prints; just codeql-cr-generate rewrites it" >&2
+            exit 1
+          }
+          echo "ql/lib/AllAst.qll: $(grep -c '^class ' generated-all.qll) generated classes, equal to codeql-cr-extractor qll-all"
+          sed 's/^  predicate isExpanded() { crystal_expanded_node(this, _) }$/  predicate isExpanded() { none() }/' \
+            ql/lib/AllAst.qll > edited-all.qll
+          ! cmp -s ql/lib/AllAst.qll edited-all.qll || {
+            echo "codeql-cr-dbscheme: the planted edit of AllAst.qll changed nothing" >&2
+            exit 1
+          }
+          if generated_all edited-all.qll > /dev/null 2>&1; then
+            echo "codeql-cr-dbscheme: an AllAst.qll edited by hand compared equal to the generator's" >&2
+            exit 1
+          fi
+          echo "planted edit of AllAst.qll by hand: refused"
+
+          # Five planted faults, each of which must be refused by name.
           refused() {
             local label="$1" name="$2"; shift 2
             if ./dbscheme-check "$@" > /dev/null 2> planted.err < /dev/null; then
@@ -306,6 +359,9 @@
           refused "column dropped from calls" calls short.dbscheme src trap
           { cat ql/lib/crystal.dbscheme; echo 'orphans(unique int id: @orphan);'; } > extra.dbscheme
           refused "table nothing writes" orphans extra.dbscheme src trap
+          refused "TRAP with no expansions loaded" \
+            "crystal_expanded_node is declared in crystal.dbscheme, and nothing writes it" \
+            ql/lib/crystal.dbscheme src trap-written
           cp -r trap ghost && echo 'ghosts(#0)' >> "$(find ghost -name '*.trap' | sort | sed -n 1p)"
           refused "table missing from the dbscheme" ghosts ql/lib/crystal.dbscheme src ghost
           sed 's/^  int origin: int ref$/  string origin: string ref/' ql/lib/crystal.dbscheme > kind.dbscheme
