@@ -1041,3 +1041,81 @@ describe "ending a machine's key from the Identity dialog (F4b)" do
     end
   end
 end
+
+# Plan 2542, ATREST L3's words: a key file others can read is not used, and
+# every place that says why a key cannot sign says so in one sentence, with
+# chmod as the command. Each example has its 0600 control.
+class IdentityAppSpecAgent
+  def idkw_stop : Nil
+    @process.terminate rescue nil
+    @process.wait rescue nil
+  end
+end
+
+private def idkw_key(agent : IdentityAppSpecAgent, name : String, mode : Int32, pass : String = "") : Burl::Identity::Root
+  path = File.join(agent.dir, ".ssh", "#{name}_ed25519")
+  agent.ssh("ssh-keygen", ["-q", "-t", "ed25519", "-N", pass, "-C", name, "-f", path])
+  File.chmod(path, mode)
+  Burl::Identity::Root.from_pub("#{path}.pub", name).not_nil!
+end
+
+private def idkw_settings(app) : Nil
+  app.idapp_step("escape")
+  app.idapp_step("settings")
+  app.idlink_tick
+end
+
+IDKW_SAID = "Others can read ~/.ssh/wide_ed25519, so burl is not allowed to sign with it."
+IDKW_RUN  = "chmod 600 ~/.ssh/wide_ed25519"
+
+describe "a key file others can read (plan 2542, ATREST L3)" do
+  it "says so on the ! with chmod as the command, when ssh-agent does not hold the key" do
+    with_idapp do |app, agent, store, _|
+      root = idkw_key(agent, "wide", 0o644)
+      store.update! { |c| c.global = root }
+      idkw_settings(app)
+      bang = app.identity_bang(:this).not_nil!
+      bang.state.should eq(Burl::Identity::AgentState::NotHolding)
+      app.identity_bang_lines(bang).should eq([IDKW_SAID, "Run: #{IDKW_RUN}", "Click the ! to copy the command."])
+      app.identity_bang_command(bang).should eq(IDKW_RUN)
+
+      File.chmod(root.key_path, 0o600)
+      idkw_settings(app)
+      app.identity_bang(:this).should be_nil
+    end
+  end
+
+  it "says so on the ! with chmod as the command, when no ssh-agent is running" do
+    with_idapp do |app, agent, store, _|
+      root = idkw_key(agent, "wide", 0o644)
+      store.update! { |c| c.global = root }
+      agent.idkw_stop
+      idkw_settings(app)
+      bang = app.identity_bang(:others).not_nil!
+      bang.state.should eq(Burl::Identity::AgentState::NoAgent)
+      app.identity_bang_lines(bang).should eq([IDKW_SAID, "Run: #{IDKW_RUN}", "Click the ! to copy the command."])
+      app.identity_bang_command(bang).should eq(IDKW_RUN)
+    end
+  end
+
+  it "says so under the key in step 1 and in the block under the options, and copies chmod" do
+    with_idapp do |app, agent, _, _|
+      idkw_key(agent, "wide", 0o644)
+      idkw_key(agent, "xlocked", 0o600, pass: "secret")
+      app.idapp_step("settings")
+      app.idapp_step("identity-set-up")
+      app.idapp_step("identity-choose-next")
+      app.idapp_state[1].should start_with("~/.ssh/wide_ed25519")
+      wide = app.identity_options.find! { |o| o.label.starts_with?("~/.ssh/wide_ed25519") }
+      wide.sub.should eq(IDKW_SAID)
+      app.identity_pick_problem_text(app.identity_pick_problem.not_nil!).should eq(IDKW_SAID)
+      RaylibWidgets::Clipboard.reset!
+      app.idapp_step("identity-copy-key-command")
+      RaylibWidgets::Clipboard.read.should eq(IDKW_RUN)
+
+      # The control: a 0600 key with a passphrase still says it has one.
+      locked = app.identity_options.find! { |o| o.label.starts_with?("~/.ssh/xlocked_ed25519") }
+      locked.sub.should eq("has a passphrase: needs ssh-agent, which does not hold it")
+    end
+  end
+end
