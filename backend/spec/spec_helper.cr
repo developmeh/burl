@@ -394,3 +394,30 @@ ENV["XDG_CACHE_HOME"] = (ENV["BURL_SPEC_CACHE"] ||= File.tempname("bc").tap { |c
 def release_note_log!(db : Burl::Database) : Nil
   db.db.exec "UPDATE note_log SET version = NULL"
 end
+
+# Pairing's word check, typed for the person (plan 2583, PF8): the word
+# they would read off home's own screen is the one at `home.position` of
+# home's five.
+def spec_checked(home : Burl::Serve::Client::PairHome) : Burl::Serve::Client::Confirmed
+  home.confirm(Burl::Identity::Words.list(home.fingerprint).not_nil![home.position]).not_nil!
+end
+
+# Meets home with `code`, types its word and sends the request.
+def spec_pair_request(base_url : String, code : String, signer : Burl::Identity::Signs) : Burl::Serve::Client::PairTicket
+  Burl::Serve::Client.pair_request(base_url, signer, spec_checked(Burl::Serve::Client.pair_home(base_url, code)))
+end
+
+# The phone's Pair with the word typed: meets home, then sends.
+def spec_phone_pair_ask(base_url : String, code : String, signer : Burl::Identity::Signs) : Burl::PhoneEngine::PairAsking
+  checking = Burl::PhoneEngine.pair_meet(base_url, code)
+  home = checking.home
+  Burl::PhoneEngine.pair_send(checking, Burl::Identity::Words.list(home.fingerprint).not_nil![home.position], signer).not_nil!
+end
+
+# The request an add's Connect would go on to send, with the word typed;
+# nil when Connect found nothing to check.
+def spec_phone_send(connected : Burl::PhoneEngine::Connected, signer : Burl::Identity::Signs) : Burl::PhoneEngine::PairAsking?
+  checking = connected.checking || return nil
+  home = checking.home
+  Burl::PhoneEngine.pair_send(checking, Burl::Identity::Words.list(home.fingerprint).not_nil![home.position], signer)
+end

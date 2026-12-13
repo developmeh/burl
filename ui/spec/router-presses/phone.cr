@@ -26,7 +26,9 @@ when "ask" # ask NOTEBOOK PHONE_KEY PHONE_NAME: leave a waiting request, then sa
   root = root_of(key, name)
   base = base_for(notebook)
   home = Burl::Serve::Client.pair_home(base, code)
-  ticket = Burl::Serve::Client.pair_request(base, code, signer_store.signer(root), home)
+  # The word a person would read off the router window, typed for them.
+  checked = home.confirm(Burl::Identity::Words.list(home.fingerprint).not_nil![home.position]).not_nil!
+  ticket = Burl::Serve::Client.pair_request(base, signer_store.signer(root), checked)
   puts "asked #{ticket.id}"
   STDOUT.flush
   300.times do

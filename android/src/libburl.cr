@@ -228,6 +228,10 @@ module BurlJni
   # The pairing Engine.connect found this phone keeps for the notebook it
   # is adding (LINK-A, F2): bound to the new notebook once its pull works.
   class_property kept : Burl::PhoneEngine::Paired? = nil
+
+  # The home Engine.connect or Engine.pairAsk met, kept until Engine.pairSend
+  # has the word a person typed.
+  class_property checking : Burl::PhoneEngine::PairChecking? = nil
 end
 
 fun jni_on_load = "JNI_OnLoad"(vm : Void*, reserved : Void*) : Int32
@@ -651,24 +655,28 @@ end
 # Engine.connect(baseUrl, code, appDir, store, dir, key, raw, name): an add's
 # Connect (ONECODE, o1 on REVIEW 1672). Points HOME at `appDir`, as
 # pairAsk does, then reads home's notebook with the code and either finds
-# the pairing this phone keeps for it or sends the pair request now. A
+# the pairing this phone keeps for it or keeps the home to check. A
 # null key (k9) asks nothing. Answers JSON {"home", "words", "notebook",
-# "kept", "asking", "problem", "elsewhere"}; the request, when sent, is polled with
-# Engine.pairPoll, and a kept pairing is bound with Engine.bindKept once
-# the pull has worked.
+# "kept", "asking", "check", "problem", "elsewhere"}. "asking" is always false:
+# no request is sent here. "check" is which of home's words to ask for, 1 to
+# 5, or null; Engine.pairSend sends the request once that word is typed, and
+# it is then polled with Engine.pairPoll. A kept pairing is bound with
+# Engine.bindKept once the pull has worked.
 fun jni_connect = "Java_co_burl_droid_Engine_connect"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, app_dir : Void*, store : Void*, dir : Void*, key : Void*, raw : Void*, name : Void*) : Void*
   BurlJni.answer(env) do
     Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
     BurlJni.asking = nil
     BurlJni.kept = nil
+    BurlJni.checking = nil
     connected = Burl::PhoneEngine.connect(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, code),
       BurlJni.from_jstring(env, store), BurlJni.signer?(env, key, raw, name),
       BurlJni.from_jstring(env, dir))
-    BurlJni.asking = connected.asking
+    BurlJni.checking = connected.checking
     BurlJni.kept = connected.kept
     home = connected.home
     {home: home.try { |h| Burl::Identity::Link.display_name(h.name) }, words: home.try { |h| droidkey_words(h.fingerprint) },
-     notebook: connected.notebook, kept: !connected.kept.nil?, asking: !connected.asking.nil?,
+     notebook: connected.notebook, kept: !connected.kept.nil?, asking: false,
+     check: connected.checking.try { |c| c.home.position + 1 },
      problem: connected.problem,
      elsewhere: connected.elsewhere.try { |e| {name: e.name, fingerprint: e.fingerprint} }}.to_json
   end
@@ -690,16 +698,32 @@ end
 
 # Engine.pairAsk(baseUrl, code, appDir, key, raw, name): k3's Pair. Points
 # HOME at `appDir` first, so home's pin lands in the app's own
-# known_hosts. Answers home's name and words, "<name>\t<words>", for k4.
+# known_hosts. Sends nothing: it meets home and keeps it for Engine.pairSend.
+# Answers home's name, its words, and which word to ask for (1 to 5),
+# "<name>\t<words>\t<n>".
 fun jni_pair_ask = "Java_co_burl_droid_Engine_pairAsk"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, app_dir : Void*, key : Void*, raw : Void*, name : Void*) : Void*
   BurlJni.answer(env) do
     Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
     BurlJni.asking = nil
-    asking = Burl::PhoneEngine.pair_ask(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, code),
-      BurlJni.signer(env, key, raw, name))
+    BurlJni.checking = nil
+    checking = Burl::PhoneEngine.pair_meet(BurlJni.from_jstring(env, base_url), BurlJni.from_jstring(env, code))
+    BurlJni.checking = checking
+    home = checking.home
+    "#{Burl::Identity::Link.display_name(home.name)}\t#{droidkey_words(home.fingerprint)}\t#{home.position + 1}"
+  end
+end
+
+# Engine.pairSend(word, key, raw, name): the word a person typed for the home
+# Engine.connect or Engine.pairAsk met. "sent" when it is that home's word
+# and the request went; empty, with nothing sent, for any other word. The
+# home is forgotten either way.
+fun jni_pair_send = "Java_co_burl_droid_Engine_pairSend"(env : LibJNI::JNIEnv, this : Void*, word : Void*, key : Void*, raw : Void*, name : Void*) : Void*
+  BurlJni.answer(env) do
+    checking = BurlJni.checking || raise Burl::PhoneEngine::Refused.new("no home is waiting to be checked")
+    BurlJni.checking = nil
+    asking = Burl::PhoneEngine.pair_send(checking, BurlJni.from_jstring(env, word), BurlJni.signer(env, key, raw, name))
     BurlJni.asking = asking
-    home = asking.ticket.home
-    "#{Burl::Identity::Link.display_name(home.name)}\t#{droidkey_words(home.fingerprint)}"
+    asking ? "sent" : ""
   end
 end
 

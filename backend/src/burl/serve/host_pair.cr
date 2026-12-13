@@ -1,6 +1,7 @@
 require "json"
 require "base64"
 require "http/server"
+require "./pair_asks"
 
 module Burl
   module Serve
@@ -25,6 +26,17 @@ module Burl
       PAIR_POLL_HEADER = "X-Burl-Pair-Poll"
       # A pair request is a root and a signature; anything longer is not one.
       MAX_PAIR_BYTES = 16 * 1024
+      # `POST /pair` with the token `GET /pair` handed over, in place of a
+      # code (`PairAsks`).
+      PAIR_ASK_HEADER = "X-Burl-Pair-Ask"
+      PAIR_CODE_USED  = "That code is used up. Type the one this machine shows now."
+
+      # Made on first use, so `Host.new` does not name it.
+      @pair_asks : PairAsks? = nil
+
+      private def pair_asks : PairAsks
+        @pair_asks ||= PairAsks.new
+      end
 
       # How a signed request fared (plan 1507, SLICE DROID-KEY, REVIEW 1625
       # Q3). `Stopped` is said only once the signature has verified, so
@@ -361,7 +373,7 @@ module Burl
       end
 
       private def write_root(json : JSON::Builder, root : Identity::Root, notebook : String? = nil,
-                             nonce : String? = nil) : Nil
+                             *, ask : String? = nil, nonce : String? = nil) : Nil
         json.object do
           json.field "fingerprint", root.fingerprint
           json.field "public_key", Base64.strict_encode(root.public_key)
@@ -371,6 +383,13 @@ module Burl
           json.field "notebook", notebook if notebook
           # For a person's request only: the number its proof names, good once (`#person_nonce`).
           json.field "nonce", nonce if nonce
+          # This build shows this machine's words beside its code, so the asker can ask a person
+          # for one of them (`check`), and the token its request then rides on (`PairAsks`).
+          # Absent from an older build, which shows its words nowhere before a request exists.
+          if ask
+            json.field "check", true
+            json.field "ask", ask
+          end
         end
       end
 
@@ -379,11 +398,39 @@ module Burl
         return if pair_refused?(context)
         return if person_refused?(context)
         home = @home_root.call || return refuse(context, 409, PAIR_IDENTITY_OFF)
+        # A machine's asker gets a token to send its request with, once a
+        # person has typed one of this machine's words there. A person's
+        # asker (`kind=person`) sends with the code, as before.
+        ask = unless context.request.query_params["kind"]? == "person"
+          context.request.headers[CODE_HEADER]?.try { |code| pair_asks.mint(code) }
+        end
         context.response.content_type = "application/json"
         context.response.headers["Cache-Control"] = "no-store"
         notebook = Identity::Link.notebook_of(@database.db)
+        # A person's asker gets the number its proof names, and no token.
         nonce = person_nonce if notebook && context.request.query_params["kind"]? == "person"
-        JSON.build(context.response) { |json| write_root(json, home, notebook, nonce) }
+        JSON.build(context.response) { |json| write_root(json, home, notebook, ask: ask, nonce: nonce) }
+      end
+
+      REFUSED_CODE_USED = "code-used"
+
+      # What admitted a `POST /pair`: the code its token was made for, or
+      # the code it carries. Nil once the refusal is written.
+      private def pair_post_code(context : HTTP::Server::Context) : String?
+        if code = pair_asks.code_of(context.request.headers[PAIR_ASK_HEADER]?)
+          unless @pairing
+            refuse(context, 409, PAIR_HEADLESS)
+            return nil
+          end
+          return code
+        end
+        return nil if pair_refused?(context)
+        context.request.headers[CODE_HEADER]?
+      end
+
+      private def refuse_code_used(context : HTTP::Server::Context) : Nil
+        context.response.headers[REFUSAL_HEADER] = REFUSED_CODE_USED
+        refuse(context, 401, PAIR_CODE_USED)
       end
 
       PAIR_IDENTITY_OFF = "identity is off on this machine, so nothing can pair with it"
@@ -404,11 +451,15 @@ module Burl
       # statement for home's root; then the request waits for Accept. 202
       # with its id and poll secret.
       private def serve_pair_request(context : HTTP::Server::Context) : Nil
-        return if pair_refused?(context)
+        code = pair_post_code(context) || return
         home = @home_root.call || return refuse(context, 409, PAIR_IDENTITY_OFF)
         body = context.request.body.try { |io| io.gets(MAX_PAIR_BYTES + 1) } || ""
         return refuse(context, 413, "a pair request over #{MAX_PAIR_BYTES} bytes is refused") if body.bytesize > MAX_PAIR_BYTES
-        return serve_person_request(context, body, home) if person_body?(body)
+        if person_body?(body)
+          # A person's request is admitted by the code it carries, never by a machine's token.
+          return refuse(context, 401, "pairing needs today's code in #{CODE_HEADER}") unless context.request.headers.has_key?(CODE_HEADER)
+          return serve_person_request(context, body, home)
+        end
         root, half = begin
           parsed = JSON.parse(body)
           fingerprint = parsed["root"]["fingerprint"].as_s
@@ -422,6 +473,8 @@ module Burl
           return refuse(context, 400, "that public key does not have that fingerprint")
         end
         return refuse(context, 400, "a machine cannot pair with itself") if root.fingerprint == home.fingerprint
+        # One machine for each code: a second one with the same code types the one showing now.
+        return refuse_code_used(context) if pair_asks.used?(code, root.fingerprint)
         notebook = Identity::Link.notebook_of(@database.db) || return refuse(context, 409, PAIR_NO_NOTEBOOK)
         unless Identity.verify?(root.public_key, Identity::Link.statement(notebook, root.fingerprint, home.fingerprint), half)
           # A half signed before a link named a notebook (v1): say so, in words, instead of "not this key's signature".
@@ -431,6 +484,7 @@ module Burl
         address = context.request.remote_address.try(&.to_s) || ""
         held = @pair_requests.add(root, half, address) || return refuse(context, 429, "too many pair requests are waiting; try again in a few minutes")
         id, secret = held
+        pair_asks.used!(code, root.fingerprint)
         log("202 #{PAIR_ROUTE} from #{address}: #{root.fingerprint}")
         context.response.status_code = 202
         context.response.content_type = "application/json"

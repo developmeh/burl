@@ -79,6 +79,7 @@ object Engine {
     external fun pullKept(baseUrl: String, note: String, path: String, appDir: String, key: PhoneKey, raw: ByteArray, name: String,
                           progress: PullProgress?): String
     external fun pairAsk(baseUrl: String, code: String, appDir: String, key: PhoneKey, raw: ByteArray, name: String): String
+    external fun pairSend(word: String, key: PhoneKey, raw: ByteArray, name: String): String
     external fun pairPoll(store: String, dir: String, key: PhoneKey, raw: ByteArray, name: String): String
     external fun pairCancel(): String
     external fun syncSigned(store: String, dir: String, note: String, progress: PullProgress?, key: PhoneKey, raw: ByteArray, name: String): String

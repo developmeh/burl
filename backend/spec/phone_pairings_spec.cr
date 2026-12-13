@@ -78,7 +78,7 @@ private def plink_add(home : PlinkHome, store : String, dir : String, phone : Bu
   code = home.gate.code
   connected = Burl::PhoneEngine.connect(home.host.base_url, code, store, phone)
   Burl::PhoneEngine.pull_first(home.host.base_url, code, home.active.stable_id, File.join(dir, "phone.burl"))
-  if asking = connected.asking
+  if asking = spec_phone_send(connected, phone)
     home.host.accept_pair!(asking.ticket.id, home.signer)
     Burl::PhoneEngine.pair_poll(store, dir, asking, phone).should eq("accepted")
   end
@@ -108,13 +108,15 @@ describe "Burl::PhoneEngine pairings per (home, notebook id) (plan 1507, LINK-A)
         connected = Burl::PhoneEngine.connect(home.host.base_url, code, app, phone)
         connected.kept.should be_nil
         connected.notebook.should eq(home.notebook)
-        # The request is waiting at home before the pick and the pull.
+        # Nothing waits at home until the word is typed; then the request
+        # is there before the pick and the pull.
+        home.host.pair_requests.should be_empty
+        asking = spec_phone_send(connected, phone).not_nil!
         home.host.pair_requests.size.should eq(1)
         # rule:onecode -- the same code still pulls while the request waits.
         Burl::PhoneEngine.pull_first(home.host.base_url, code, home.active.stable_id, File.join(dir, "phone.burl"))
         File.exists?(File.join(dir, "phone.burl")).should be_true
 
-        asking = connected.asking.not_nil!
         Burl::PhoneEngine.pair_poll(app, dir, asking, phone).should eq("waiting")
         Burl::PhoneEngine.paired(dir, app).should be_nil
         home.host.accept_pair!(asking.ticket.id, home.signer)
@@ -136,7 +138,7 @@ describe "Burl::PhoneEngine pairings per (home, notebook id) (plan 1507, LINK-A)
         phone = plink_signer("Galaxy S24")
         first = File.join(app, "notebooks", "nb1")
         Dir.mkdir_p(first)
-        plink_add(home, app, first, phone).asking.should_not be_nil
+        plink_add(home, app, first, phone).checking.should_not be_nil
         waiting = home.host.pair_requests.size
 
         FileUtils.rm_rf(first) # m6's Remove
@@ -146,7 +148,7 @@ describe "Burl::PhoneEngine pairings per (home, notebook id) (plan 1507, LINK-A)
         Dir.mkdir_p(again)
         connected = Burl::PhoneEngine.connect(home.host.base_url, home.gate.code, app, phone)
         kept = connected.kept.not_nil! # rule:keptreuse
-        connected.asking.should be_nil
+        connected.checking.should be_nil
         home.host.pair_requests.size.should eq(waiting) # no new request: nothing to Accept
         Burl::PhoneEngine.pull_first(home.host.base_url, home.gate.code, home.active.stable_id, File.join(again, "phone.burl"))
         Burl::PhoneEngine.bind!(again, kept)
@@ -178,7 +180,7 @@ describe "Burl::PhoneEngine pairings per (home, notebook id) (plan 1507, LINK-A)
 
         connected = Burl::PhoneEngine.connect(other.host.base_url, other.gate.code, app, phone)
         connected.kept.should be_nil
-        connected.asking.should_not be_nil
+        spec_phone_send(connected, phone).should_not be_nil
         other.host.pair_requests.size.should eq(1)
 
         # And home agrees: notebook A's pairing admits nothing here (LINK-2).
@@ -249,7 +251,7 @@ describe "Burl::PhoneEngine pairings per (home, notebook id) (plan 1507, LINK-A)
       plink_home(plink_signer("nixos"), pairing: false) do |home|
         connected = Burl::PhoneEngine.connect(home.host.base_url, home.gate.code, app, plink_signer("Galaxy S24"))
         connected.home.should be_nil
-        connected.asking.should be_nil
+        connected.checking.should be_nil
         connected.problem.should eq(Burl::Serve::Host::PAIR_HEADLESS)
         # The add goes on: the code still pulls.
         Burl::PhoneEngine.pull_first(home.host.base_url, home.gate.code, home.active.stable_id, File.join(app, "phone.burl"))
@@ -261,7 +263,7 @@ describe "Burl::PhoneEngine pairings per (home, notebook id) (plan 1507, LINK-A)
     plink_env do |app|
       plink_home(plink_signer("nixos")) do |home|
         connected = Burl::PhoneEngine.connect(home.host.base_url, home.gate.code, app, nil)
-        connected.asking.should be_nil
+        connected.checking.should be_nil
         connected.notebook.should eq(home.notebook)
         home.host.pair_requests.should be_empty
       end
@@ -594,7 +596,7 @@ describe "a notebook that came from one home is not taken by another (plan 1967,
         connected = Burl::PhoneEngine.connect(other.host.base_url, other.gate.code, app, phone, dir)
         elsewhere = connected.elsewhere.not_nil!
         elsewhere.name.should eq("nixos")
-        connected.asking.should be_nil
+        connected.checking.should be_nil
         connected.kept.should be_nil
         other.host.pair_requests.size.should eq(0)
       end
@@ -626,7 +628,7 @@ describe "a notebook that came from one home is not taken by another (plan 1967,
 
       other_root = plink_signer("laptop")
       plink_home(other_root, host_key: machine) do |other|
-        asking = Burl::PhoneEngine.connect(other.host.base_url, other.gate.code, app, phone).asking.not_nil!
+        asking = spec_phone_send(Burl::PhoneEngine.connect(other.host.base_url, other.gate.code, app, phone), phone).not_nil!
         other.host.accept_pair!(asking.ticket.id, other.signer)
         error = expect_raises(Burl::PhoneEngine::BoundToOther) { Burl::PhoneEngine.pair_poll(app, dir, asking, phone) }
         error.message.to_s.should contain("nixos")

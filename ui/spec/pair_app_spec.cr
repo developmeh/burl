@@ -136,6 +136,7 @@ describe "Pair in the Serve panel (ID1-PAIR)" do
         db.db.exec("UPDATE notebook_identity SET id = ?", Burl::Identity::Link.notebook_of(home_db.db).not_nil!)
         app.pairapp_fields!(host.base_url, gate.code)
         app.pair_start!
+        pairapp_check!(app)
         app.pairapp_error.should be_nil
         app.pair_stage.should eq("waiting")
         # This machine's half is written at once: home reads as pending.
@@ -175,12 +176,14 @@ describe "Pair in the Serve panel (ID1-PAIR)" do
         db.db.exec("UPDATE notebook_identity SET id = ?", Burl::Identity::Link.notebook_of(home_db.db).not_nil!)
         app.pairapp_fields!(host.base_url, gate.code)
         app.pair_start!
+        pairapp_check!(app)
         host.refuse_pair!(host.pair_requests.first.id)
         app.pairapp_wait_answer!
         app.pairapp_message.should eq("Pairing rejected.")
 
         app.pairapp_fields!(host.base_url, gate.code)
         app.pair_start!
+        pairapp_check!(app)
         app.pair_stage.should eq("waiting")
         app.pair_cancel!
         app.pair_stage.should eq("ask")
@@ -217,8 +220,7 @@ describe "Accept and Stop on home's Serve panel (ID1-PAIR)" do
       Fiber.yield
       app.pairapp_serve!(host)
       begin
-        ticket = Burl::Serve::Client.pair_request(host.base_url, gate.code, store.signer(phone),
-          Burl::Serve::Client.pair_home(host.base_url, gate.code))
+        ticket = spec_pair_request(host.base_url, gate.code, store.signer(phone))
         app.pair_accept_first!
         app.pairapp_error.should be_nil
         Burl::Identity::Link.linked?(db.db, home.fingerprint, phone.fingerprint).should be_true
@@ -264,10 +266,17 @@ describe "Accept and Stop on home's Serve panel (ID1-PAIR)" do
   end
 end
 
+# Types the word a person would read off home's screen for the home Pair met.
+private def pairapp_check!(app) : Nil
+  home = app.pair_checking.not_nil!
+  app.pair_check!(Burl::Identity::Words.list(home.fingerprint).not_nil![home.position])
+end
+
 # Pairs `app` with home through the panel, as the first example does.
 private def pairapp_pair!(app, store, me, home, host, gate) : Nil
   app.pairapp_fields!(host.base_url, gate.code)
   app.pair_start!
+  pairapp_check!(app)
   host.accept_pair!(host.pair_requests.first.id, store.signer(home))
   app.pairapp_wait_answer!
   app.pairapp_message.not_nil!.should start_with("Pairing approved")
@@ -306,8 +315,7 @@ describe "PAIRCHECK on home's Serve panel (REVIEW 1685)" do
       home = pairapp_key(agent, "nixos")
       store.update! { |c| c.global = home }
       phone = pairapp_key(agent, "pauls-pixel")
-      Burl::Serve::Client.pair_request(host.base_url, gate.code, store.signer(phone),
-        Burl::Serve::Client.pair_home(host.base_url, gate.code))
+      spec_pair_request(host.base_url, gate.code, store.signer(phone))
       request = host.pair_requests.first
       app.pair_request_rows(request).should eq([
         {"THE PHONE", Burl::Identity::Words.for(phone.fingerprint).not_nil!},
@@ -330,8 +338,7 @@ describe "PAIRCHECK on home's Serve panel (REVIEW 1685)" do
       home = pairapp_locked_key(agent, "nixos", "correct horse")
       store.update! { |c| c.global = home }
       phone = pairapp_key(agent, "pauls-pixel")
-      Burl::Serve::Client.pair_request(host.base_url, gate.code, store.signer(phone),
-        Burl::Serve::Client.pair_home(host.base_url, gate.code))
+      spec_pair_request(host.base_url, gate.code, store.signer(phone))
       request = host.pair_requests.first
 
       app.pair_key_locked?.should be_true

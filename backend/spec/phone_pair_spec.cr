@@ -85,7 +85,7 @@ end
 private def ppair_paired(home : PairHome, app : String, phone : Burl::Identity::DeviceSigner) : Burl::PhoneEngine
   path = File.join(app, "phone.burl")
   Burl::PhoneEngine.pull_first(home.host.base_url, home.gate.code, home.active.stable_id, path)
-  asking = Burl::PhoneEngine.pair_ask(home.host.base_url, home.gate.code, phone)
+  asking = spec_phone_pair_ask(home.host.base_url, home.gate.code, phone)
   home.host.accept_pair!(asking.ticket.id, home.signer)
   Burl::PhoneEngine.pair_poll(app, app, asking, phone).should eq("accepted")
   # Published, as the app does on open: an answer returns its page.
@@ -101,7 +101,7 @@ describe "Burl::PhoneEngine pairing with home (plan 1507, DROID-KEY)" do
         Burl::PhoneEngine.pull_first(home.host.base_url, home.gate.code, home.active.stable_id, path)
         Burl::PhoneEngine.paired(app, app).should be_nil
 
-        asking = Burl::PhoneEngine.pair_ask(home.host.base_url, home.gate.code, phone)
+        asking = spec_phone_pair_ask(home.host.base_url, home.gate.code, phone)
         asking.ticket.home.fingerprint.should eq(home.signer.root.fingerprint)
         requests = home.host.pair_requests
         requests.size.should eq(1)
@@ -140,7 +140,7 @@ describe "Burl::PhoneEngine pairing with home (plan 1507, DROID-KEY)" do
     ppair_env do |app|
       ppair_home do |home|
         phone = ppair_signer("Galaxy S24")
-        asking = Burl::PhoneEngine.pair_ask(home.host.base_url, home.gate.code, phone)
+        asking = spec_phone_pair_ask(home.host.base_url, home.gate.code, phone)
         home.host.refuse_pair!(asking.ticket.id)
         Burl::PhoneEngine.pair_poll(app, app, asking, phone).should eq("refused")
         Burl::PhoneEngine.paired(app, app).should be_nil
@@ -155,7 +155,7 @@ describe "Burl::PhoneEngine pairing with home (plan 1507, DROID-KEY)" do
         phone = ppair_signer("Galaxy S24")
         wrong = home.gate.code == "000000" ? "111111" : "000000"
         expect_raises(Burl::Serve::Client::Refused) do
-          Burl::PhoneEngine.pair_ask(home.host.base_url, wrong, phone)
+          spec_phone_pair_ask(home.host.base_url, wrong, phone)
         end
         home.host.pair_requests.should be_empty
         Burl::PhoneEngine.paired(app, app).should be_nil

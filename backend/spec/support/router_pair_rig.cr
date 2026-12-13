@@ -87,7 +87,7 @@ class PairRig
   # The phone asks to pair with `name` the way the app does.
   def ask(name : String, root : Burl::Identity::Root = @phone) : Burl::Serve::Client::PairTicket
     home = Burl::Serve::Client.pair_home(url(name), code(name))
-    Burl::Serve::Client.pair_request(url(name), code(name), @agent.store.signer(root), home)
+    Burl::Serve::Client.pair_request(url(name), @agent.store.signer(root), spec_checked(home))
   end
 
   # The phone's signed read of `name`: its status code and its refusal kind.

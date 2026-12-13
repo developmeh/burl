@@ -49,7 +49,7 @@ private def corrupt(&)
 end
 
 private def home_for_pairing : Burl::Serve::Client::PairHome
-  Burl::Serve::Client::PairHome.new(Burl::Identity::Root.new("SHA256:home", Bytes.new(32, 3_u8), "home", ""), nil)
+  Burl::Serve::Client::PairHome.new(Burl::Identity::Root.new(Burl::Identity.fingerprint(Bytes.new(32, 3_u8)), Bytes.new(32, 3_u8), "home", ""), nil, "token")
 end
 
 describe "the client caps every answer it buffers (L3 follow-up)" do
@@ -62,7 +62,7 @@ describe "the client caps every answer it buffers (L3 follow-up)" do
   it "refuses an oversize POST /pair answer, accepted or refused" do
     {200, 403}.each do |status|
       with_oversize_host({"/pair" => status}) do |url|
-        corrupt { Burl::Serve::Client.pair_request(url, "123456", UncappedSigner.new, home_for_pairing) }
+        corrupt { Burl::Serve::Client.pair_request(url, UncappedSigner.new, spec_checked(home_for_pairing)) }
       end
     end
   end

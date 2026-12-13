@@ -1,6 +1,7 @@
 require "json"
 require "base64"
 require "http/client"
+require "random/secure"
 
 module Burl
   module Serve
@@ -19,10 +20,73 @@ module Burl
         notebook : String? = nil
 
       # What `GET /pair` answered: home's root, and the notebook it serves.
-      record PairHome, root : Burl::Identity::Root, notebook : String?, nonce : String? = nil do
+      # `ask` is the token a request to this home rides on, and
+      # `position` which of home's five words (0 to 4) a person is asked
+      # to type first (`Confirmed`). A home that sent no token shows its
+      # words nowhere before a request exists, so nothing can be sent to
+      # it (`#checks?`). `nonce` is the number a person's proof names
+      # (`GET /pair?kind=person`), which a machine's asker is never sent.
+      struct PairHome
+        getter root : Burl::Identity::Root
+        getter notebook : String?
+        getter ask : String?
+        getter position : Int32
+        getter nonce : String?
+
+        def initialize(@root : Burl::Identity::Root, @notebook : String?, @ask : String? = nil,
+                       @position : Int32 = Random::Secure.rand(Burl::Identity::Words::COUNT),
+                       *, @nonce : String? = nil)
+        end
+
         # Home's root as it was before `GET /pair` named a notebook: a caller that wants only the
         # root reads it from here.
         delegate fingerprint, public_key, name, to: root
+
+        # Whether this home shows its words beside its code, so a person
+        # can be asked for one.
+        def checks? : Bool
+          !ask.nil?
+        end
+
+        # The word a person must type: home's own, at `position`. Nil for
+        # a home with no token or a fingerprint that has no words. Private,
+        # so no caller can type it for the person.
+        private def word : String?
+          return nil unless checks?
+          Burl::Identity::Words.list(root.fingerprint).try(&.[position]?)
+        end
+
+        # `typed` as a person might type it: any case, spaces around it.
+        def word?(typed : String) : Bool
+          expected = word || return false
+          typed.strip.downcase == expected
+        end
+
+        # This home, once `typed` is its word; nil for any other word.
+        def confirm(typed : String) : Confirmed?
+          Confirmed.new(self, typed)
+        rescue WordMismatch
+          nil
+        end
+      end
+
+      # The word typed is not the one home shows.
+      class WordMismatch < Error; end
+
+      # A home a person has checked: they read one of its five words off
+      # home's own screen and typed it here. `.pair_request` takes only
+      # this, so nothing is signed for or sent to a machine nobody
+      # checked. A machine that answers in home's place with its own key
+      # has other words.
+      struct Confirmed
+        getter home : PairHome
+
+        def initialize(@home : PairHome, typed : String)
+          # Said with a line home already says when it cannot take a pair
+          # (REVIEW 2584): an older home shows no words to check.
+          raise Error.new(Host::PAIR_HEADLESS) unless @home.checks?
+          raise WordMismatch.new("that is not the word #{Burl::Identity::Link.display_name(@home.name)} shows") unless @home.word?(typed)
+        end
       end
 
       # What a poll read: `status` is waiting, refused or accepted; home's
@@ -37,14 +101,18 @@ module Burl
         root = parse_pair_root(json)
         raise Error.new("#{base_url} answered /pair with a key that does not have its fingerprint") unless root
         notebook = notebook_id(json["notebook"]?.try(&.as_s?))
-        PairHome.new(root, notebook, json["nonce"]?.try(&.as_s?).try { |given| given if given.matches?(/\A[0-9a-f]{32}\z/) })
+        ask = json["ask"]?.try(&.as_s?) if json["check"]?.try(&.as_bool?)
+        nonce = json["nonce"]?.try(&.as_s?).try { |given| given if given.matches?(/\A[0-9a-f]{32}\z/) }
+        PairHome.new(root, notebook, ask, nonce: nonce)
       end
 
-      # Asks home to link with `signer`'s root, for today's code: signs
-      # this machine's half for `home` and sends it. Nothing is written
-      # here until home accepts.
-      def self.pair_request(base_url : String, code : String, signer : Burl::Identity::Signs,
-                            home : PairHome) : PairTicket
+      # Asks home to link with `signer`'s root: signs this machine's half
+      # for the home a person checked and sends it on that home's token,
+      # which outlives the code typed. Nothing is written here until home
+      # accepts.
+      def self.pair_request(base_url : String, signer : Burl::Identity::Signs, checked : Confirmed) : PairTicket
+        home = checked.home
+        ask = home.ask || raise Error.new(Host::PAIR_HEADLESS)
         me = signer.root
         half = begin
           signer.sign(link_statement(home.notebook, me.fingerprint, home.root.fingerprint))
@@ -58,7 +126,7 @@ module Burl
           HTTP::Client.new(uri) do |http|
             http.connect_timeout = CONNECT_TIMEOUT
             Client.bound(http)
-            post_capped(http, at(base_url, Host::PAIR_ROUTE), HTTP::Headers{Host::CODE_HEADER => code, "Content-Type" => "application/json"}, body)
+            post_capped(http, at(base_url, Host::PAIR_ROUTE), HTTP::Headers{Host::PAIR_ASK_HEADER => ask, "Content-Type" => "application/json"}, body)
           end
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
           raise Unreachable.new(unreachable_sentence(base_url))

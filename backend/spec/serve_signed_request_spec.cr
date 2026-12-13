@@ -887,7 +887,7 @@ describe "Serve::Client pairing (ID1-PAIR)" do
       signer = s.agent.store.signer(asker)
       home = Burl::Serve::Client.pair_home(s.host.base_url, s.gate.code)
       home.fingerprint.should eq(s.home.fingerprint)
-      ticket = Burl::Serve::Client.pair_request(s.host.base_url, s.gate.code, signer, home)
+      ticket = Burl::Serve::Client.pair_request(s.host.base_url, signer, spec_checked(home))
       Burl::Serve::Client.pair_poll(s.host.base_url, ticket, asker.fingerprint).status.should eq("waiting")
 
       s.host.accept_pair!(ticket.id, s.agent.store.signer(s.home))
@@ -925,8 +925,7 @@ describe "Serve::Client pairing (ID1-PAIR)" do
   it "reads refused, and writes nothing" do
     with_signed_home do |s|
       signer = s.agent.store.signer(s.stranger)
-      ticket = Burl::Serve::Client.pair_request(s.host.base_url, s.gate.code, signer,
-        Burl::Serve::Client.pair_home(s.host.base_url, s.gate.code))
+      ticket = spec_pair_request(s.host.base_url, s.gate.code, signer)
       s.host.refuse_pair!(ticket.id)
       answer = Burl::Serve::Client.pair_poll(s.host.base_url, ticket, s.stranger.fingerprint)
       answer.status.should eq("refused")
@@ -939,8 +938,7 @@ describe "Pairing's two refusals no other example reaches (ID1-PAIR)" do
   it "refuses an accepted answer whose half is not home's signature for this machine" do
     with_signed_home do |s|
       signer = s.agent.store.signer(s.stranger)
-      ticket = Burl::Serve::Client.pair_request(s.host.base_url, s.gate.code, signer,
-        Burl::Serve::Client.pair_home(s.host.base_url, s.gate.code))
+      ticket = spec_pair_request(s.host.base_url, s.gate.code, signer)
       # A host answering "accepted" with a half another root made -- which
       # a real home now refuses to make (`accept_pair!` checks), so a stub
       # stands in for a hostile one.
@@ -1091,8 +1089,7 @@ end
 describe "Accept on home (ID1-PAIR, burl-support2's Low)" do
   it "refuses a request whose half was made for another root than the one accepting" do
     with_signed_home do |s|
-      ticket = Burl::Serve::Client.pair_request(s.host.base_url, s.gate.code, s.agent.store.signer(s.stranger),
-        Burl::Serve::Client.pair_home(s.host.base_url, s.gate.code))
+      ticket = spec_pair_request(s.host.base_url, s.gate.code, s.agent.store.signer(s.stranger))
       expect_raises(ArgumentError, /another root/) { s.host.accept_pair!(ticket.id, s.agent.store.signer(s.phone)) }
       pair_halves(s, s.phone.fingerprint, s.stranger.fingerprint).should eq(0)
       # Control: the root it asked for accepts it.

@@ -79,14 +79,20 @@ module Burl
     # pinned while asking.
     record PairAsking, ticket : Serve::Client::PairTicket, host_fingerprint : String, address : String
 
+    # A home met and not yet asked: what `GET /pair` answered, and the
+    # host key pinned while meeting it. The request is sent by
+    # `.pair_send`, once a person has typed one of home's words.
+    record PairChecking, home : Serve::Client::PairHome, host_fingerprint : String, address : String
+
     # What Connect learned (ONECODE, o1 on REVIEW 1672): home's root and
     # the notebook it serves, and either the pairing this phone already
-    # keeps for that notebook (`kept`: no request, no Accept) or the
-    # request it just sent with the same code (`asking`). Neither when no
-    # signer was given (a phone with no key, k9), or when this home cannot
-    # pair: then `home` is nil and `problem` is home's own sentence.
+    # keeps for that notebook (`kept`: no request, no Accept) or the home
+    # to check before a request is sent (`checking`). Neither when no
+    # signer was given (a phone with no key, k9), when home shows no words
+    # to check, or when this home cannot pair: then `home` is nil and
+    # `problem` is home's own sentence.
     record Connected, home : Identity::Root?, notebook : String?, host_fingerprint : String,
-      kept : Paired?, asking : PairAsking?, problem : String?, elsewhere : Elsewhere? = nil
+      kept : Paired?, checking : PairChecking?, problem : String?, elsewhere : Elsewhere? = nil
 
     # The notebook a connect named is already on this phone, and came from
     # another home than the one answering: `name` is the home it came from
@@ -207,9 +213,9 @@ module Burl
 
     # Connect, for an add (ONECODE): checks and pins home, reads its root
     # and notebook with `code`, then reuses the pairing this phone keeps
-    # for that notebook, or sends the pair request now, while the code is
-    # good. The pick and the pull follow with the same code; home's
-    # request waits 2 minutes for Accept (`PairRequests::LIFETIME`).
+    # for that notebook, or hands back the home to check (`.pair_send`).
+    # The pick and the pull follow with the same code; home's token for
+    # the request lasts 2 minutes (`PairRequests::LIFETIME`).
     #
     # `dir` is the directory the add pulls into. When it already holds a
     # notebook that came from another home, that is reported in
@@ -229,25 +235,32 @@ module Burl
         return Connected.new(home.root, home.notebook, identity.fingerprint, nil, nil, nil, was)
       end
       kept = pairing(store, Key.new(home.fingerprint, home.notebook))
-      asking = if kept || signer.nil?
-                 nil
-               else
-                 ticket = reach(base_url) { Serve::Client.pair_request(base_url, code, signer, home) }
-                 PairAsking.new(ticket, identity.fingerprint, base_url)
-               end
-      Connected.new(home.root, home.notebook, identity.fingerprint, kept, asking, nil)
+      checking = if kept || signer.nil? || !home.checks?
+                   nil
+                 else
+                   PairChecking.new(home, identity.fingerprint, base_url)
+                 end
+      Connected.new(home.root, home.notebook, identity.fingerprint, kept, checking, nil)
     end
 
-    # Asks home at `base_url` to pair with `signer`'s root, for today's
-    # `code` (k3's Pair, from a sync or This phone). Home is checked and
-    # pinned first, as a pull is, then its root is read and this phone's
-    # half sent. Nothing is paired until home accepts and `.pair_poll`
-    # reads it.
-    def self.pair_ask(base_url : String, code : String, signer : Identity::Signs) : PairAsking
+    # Meets home at `base_url` for today's `code` (k3's Pair, from a sync
+    # or This phone): home is checked and pinned first, as a pull is, then
+    # its root is read. Nothing is sent to it until `.pair_send`.
+    def self.pair_meet(base_url : String, code : String) : PairChecking
       identity, _ = reach(base_url) { Serve::Client.authenticate(base_url, code) }
       home = reach(base_url) { Serve::Client.pair_home(base_url, code) }
-      ticket = reach(base_url) { Serve::Client.pair_request(base_url, code, signer, home) }
-      PairAsking.new(ticket, identity.fingerprint, base_url)
+      PairChecking.new(home, identity.fingerprint, base_url)
+    end
+
+    # Asks the home in `checking` to pair with `signer`'s root, once
+    # `typed` is the word of home's a person was asked for: this phone's
+    # half is signed and sent. Nil, and nothing signed or sent, for any
+    # other word. Nothing is paired until home accepts and `.pair_poll`
+    # reads it.
+    def self.pair_send(checking : PairChecking, typed : String, signer : Identity::Signs) : PairAsking?
+      checked = checking.home.confirm(typed) || return nil
+      ticket = reach(checking.address) { Serve::Client.pair_request(checking.address, signer, checked) }
+      PairAsking.new(ticket, checking.host_fingerprint, checking.address)
     end
 
     # One poll of `asking` (k4): "waiting", "refused" or "accepted". On

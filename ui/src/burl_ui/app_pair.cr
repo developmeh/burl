@@ -33,6 +33,8 @@ module Burl
       @pair_ticket : Burl::Serve::Client::PairTicket? = nil
       @pair_url : String? = nil
       @pair_me : Burl::Identity::Root? = nil
+      # The home Pair met, until a word of its is typed (`#pair_check!`).
+      getter pair_checking : Burl::Serve::Client::PairHome? = nil
       @pair_message : String? = nil
       @pair_error : String? = nil
       # Bumped by every Pair and Cancel, so a poll fiber from an earlier
@@ -180,7 +182,8 @@ module Burl
         @signed_synced << {credential.host_fingerprint, address}
       end
 
-      # Pair: the asking machine's half of pair-client.
+      # Pair: the asking machine's half of pair-client. It meets home and
+      # sends nothing: the request waits for `#pair_check!`.
       def pair_start! : Nil
         return if transfer_running? || @pair_stage == "waiting"
         retire_pull_check!
@@ -203,11 +206,35 @@ module Burl
           # requests after the pairing sign for the key seen now.
           Burl::Serve::Client.authenticate(url, code)
           home = Burl::Serve::Client.pair_home(url, code)
-          ticket = Burl::Serve::Client.pair_request(url, code, identity_store.signer(me), home)
-          Burl::Serve::Client.record_asked!(@db.db, me, ticket)
-          @pair_ticket = ticket
+          # An older home shows no words to check, so nothing is sent to it.
+          raise Burl::Serve::Client::Error.new(Burl::Serve::Host::PAIR_HEADLESS) unless home.checks?
+          @pair_checking = home
           @pair_url = url
           @pair_me = me
+        rescue ex
+          @pair_checking = nil
+          @pair_error = ex.is_a?(Burl::Serve::Client::Error) ? ex.message : "#{ex.class}: #{ex.message}"
+        end
+      end
+
+      # The word a person typed for the home `#pair_start!` met. When it is
+      # that home's word, this machine's half is signed, sent and written
+      # here, and the wait for Allow starts. For any other word nothing is
+      # signed, sent or written.
+      def pair_check!(typed : String) : Nil
+        home = @pair_checking || return
+        @pair_checking = nil
+        url = @pair_url || return
+        me = @pair_me || return
+        checked = home.confirm(typed)
+        unless checked
+          @pair_error = "Pairing stopped. Nothing was sent."
+          return
+        end
+        begin
+          ticket = Burl::Serve::Client.pair_request(url, identity_store.signer(me), checked)
+          Burl::Serve::Client.record_asked!(@db.db, me, ticket)
+          @pair_ticket = ticket
           @pair_stage = "waiting"
           @pair_generation += 1
           spawn_pair_poll(@pair_generation, url, ticket, me.fingerprint)
