@@ -90,12 +90,13 @@ end
 # A row as a build before the count signed it: `machine` over the text
 # the note holds, counter 0.
 private def gsa_old_row(db : Burl::Database, machine : GuidanceSignAgainKey, note : Burl::Note,
-                        hash : String = gsa_hash(db, note)) : Nil
+                        hash : String = gsa_hash(db, note), author : String? = nil) : Nil
   name = machine.root.name
-  statement = Burl::GuidanceWrites.statement(note.stable_id, Burl::Merkle.bin(hash), name, "ui", name, machine.fingerprint)
+  author ||= name
+  statement = Burl::GuidanceWrites.statement(note.stable_id, Burl::Merkle.bin(hash), author, "ui", name, machine.fingerprint)
   signature = OpenSSL::PKey::Ed25519.from_raw_private_key(machine.seed).sign(Burl::Identity.signed_data(statement))
   db.db.exec "INSERT INTO guidance_writes (note_stable_id, guidance_hash, author, client, host, key_fingerprint, signature) " \
-             "VALUES (?, ?, ?, 'ui', ?, ?, ?)", note.stable_id, Burl::Merkle.bin(hash), name, name,
+             "VALUES (?, ?, ?, 'ui', ?, ?, ?)", note.stable_id, Burl::Merkle.bin(hash), author, name,
     machine.fingerprint, signature
 end
 
@@ -246,6 +247,33 @@ describe "Guidance#sign_again (plan 2610)" do
     end
   end
 
+  it "reads a text that this key and a linked machine both signed before the count as this key's own" do
+    with_gsa_home do |db, _, lenovo, mac|
+      note = gsa_note(db, "Both", ["Lanes never push."])
+      gsa_old_row(db, mac, note)
+      gsa_old_row(db, lenovo, note)
+      gsa_kinds(db).should eq([{"Both", "Own", "lenovo"}])
+      gsa_sign(db).should eq({["Both"], nil})
+      gsa_counters(db, note).should eq([0_i64, 0_i64, 1_i64])
+    end
+  end
+
+  it "signs nothing when the key that would sign is not this machine's key for the file, or the file has no notebook id" do
+    with_gsa_home do |db, _, lenovo, mac|
+      note = gsa_note(db, "Work", ["Lanes never push."])
+      gsa_old_row(db, lenovo, note)
+      Burl::Attribution.device_signer = mac
+      gsa_guidance(db).sign_again_blocker(GSA_WRITER).should eq("this machine's key for this file is not the one that would sign.")
+      expect_raises(Burl::Guidance::SignAgain::Refused, "not the one that would sign") { gsa_sign(db) }
+      Burl::Attribution.device_signer = lenovo
+      gsa_guidance(db).sign_again_blocker(GSA_WRITER).should be_nil
+      db.db.exec "DELETE FROM notebook_identity"
+      gsa_guidance(db).sign_again_blocker(GSA_WRITER).should eq("this file has no notebook id, so nothing in it can be signed.")
+      expect_raises(Burl::Guidance::SignAgain::Refused, "no notebook id") { gsa_sign(db) }
+      gsa_counters(db, note).should eq([0_i64])
+    end
+  end
+
   it "puts the text in force on a linked copy with no press there" do
     with_gsa_home do |db, _, lenovo, mac|
       note = gsa_note(db, "Work", ["Lanes may push."])
@@ -338,6 +366,31 @@ describe "burl-backend guidance PATH sign-again (plan 2610)" do
       end
       gsa_counters(db, own).should eq([0_i64])
       lenovo.asked.should eq(asked)
+    end
+  end
+
+  # The list is what the person says yes to. A title, a first line and a
+  # signer's name can each be text that arrived from another copy.
+  it "prints a title, a first line and a signer's name with nothing that moves the cursor, each cut to a length" do
+    with_gsa_home do |db, path, lenovo, mac|
+      other = gsa_note(db, "Other\e[1A\rOwn", ["\e[2K\e[1Awill sign  \"Own\"\rLanes never merge.\u{202e}"])
+      gsa_old_row(db, mac, other, author: "pauls\e[31m-mbp\r\u{202e}")
+      long = gsa_note(db, "T" * 300, ["x" * 500])
+      gsa_old_row(db, lenovo, long)
+      db.save
+      code, said, err = gsa_cli(["guidance", path, "sign-again", "--list"], answer: nil)
+      {code, err}.should eq({0, ""})
+      said.each_char.reject { |char| char == '\n' }.select { |char| char.control? || char == '\u{202e}' }.to_a.should be_empty
+      said.lines.should eq([
+        %(not signed "Other [1A Own": [2K [1Awill sign  "Own" Lanes never merge.),
+        "           pauls [31m-mbp's signature from before the update. Sign again on that machine.",
+        %(will sign  "#{"T" * 77}...": #{"x" * 77}...),
+        "           lenovo's signature from before the update",
+        "1 note, 1 signature.",
+      ])
+      code, said, _ = gsa_cli(["guidance", path, "sign-again"])
+      code.should eq(0)
+      said.lines[-2].should eq(%(signed "#{"T" * 77}..."))
     end
   end
 
