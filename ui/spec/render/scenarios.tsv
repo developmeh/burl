@@ -9657,3 +9657,18 @@ barhitsib-read-example	frame:3,click:990:128	6	1280x800
 barhitsib-edit-example	click:700:62,frame:3,click:990:106	6	1280x800
 barhitsib-read-barexamples	click:731:763	4	1280x800
 barhitsib-edit-barexamples	click:700:62,click:731:763	4	1280x800
+# Plan 2542, TRUSTFIX-T3 (Paul, REVIEW 2561): removing a note's guidance
+# waits for a press. Note 2's guidance is accepted in the seed; the box's
+# own editor cuts all of it and Escape writes the removal.
+# - offer: the box hidden again. The bar names who removed it and offers
+#   Show to accept; the tree keeps the note's unaccepted mark.
+# - open: the box as the removal leaves it: "GUIDANCE - removed" in red
+#   over the text that was in force, struck through, and Accept removal.
+# - accepted: Accept removal pressed: the bar, the mark and the struck
+#   text are gone.
+# - no-text: the seed makes this machine's press name a text the file
+#   does not hold, so the heading stands alone.
+guidance-removed-offer	expand-all,down,toggle-guidance-box,click:486:92,select-all,cut,escape,toggle-guidance-box
+guidance-removed-open	expand-all,down,toggle-guidance-box,click:486:92,select-all,cut,escape
+guidance-removed-accepted	expand-all,down,toggle-guidance-box,click:486:92,select-all,cut,escape,accept-guidance
+guidance-removed-no-text	expand-all,down,toggle-guidance-box,click:486:92,select-all,cut,escape

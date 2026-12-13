@@ -133,6 +133,7 @@ describe "removing a note's guidance" do
       grm_unsigned(db, note, GRM_NONE)
       grm_cascade(db, note).complete?.should be_true
       grm_guidance(db).removed(note.id).should be_nil
+      grm_guidance(db).removals_waiting.should be_empty
       grm_guidance(db).accept_removal!(note.id).should be_false
     end
   end
@@ -143,9 +144,11 @@ describe "removing a note's guidance" do
       grm_unsigned(db, note, GRM_NONE)
       removed = grm_guidance(db).removed(note.id).not_nil!
       removed.lines.should eq(["Lanes never push."])
+      grm_guidance(db).removals_waiting.should eq([note.id])
       grm_guidance(db).accept_removal!(note.id).should be_true
       grm_cascade(db, note).complete?.should be_true
       grm_cascade(db, note).text.should be_nil
+      grm_guidance(db).removals_waiting.should be_empty
       grm_guidance(db).removed(note.id).should be_nil
 
       grm_signed(db, lenovo, note, ["Lanes never merge."])

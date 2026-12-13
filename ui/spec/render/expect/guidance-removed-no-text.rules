@@ -1,0 +1,10 @@
+# The state REVIEW 2561 does not draw: this file no longer holds the
+# text that was in force, so the red heading has nothing under it. The
+# bar and the mark are as in guidance-removed-open.
+rows 6
+selected 1
+mode Tree
+row 1 title Getting started
+region panel.guidance_offer 0 402 800 28
+region_count tree.guidance_mark 2
+region_count body.guidance 1

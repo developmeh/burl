@@ -151,6 +151,35 @@ module Burl
         end
       end
 
+      # The removal the box shows: the selected note's, while guidance is
+      # enabled for the file. With the pin off the heading says disabled and
+      # nothing is offered, as for a text.
+      def guidance_removed : Burl::Guidance::Removed?
+        return nil unless view = guidance_view
+        view.enabled ? view.removed : nil
+      end
+
+      @guidance_removed_memo : {Array(StyledLine), Array(StyledLine)}? = nil
+
+      # The rows under "GUIDANCE - removed": the text that was in force
+      # here, as it read, struck through. No rows when this file no longer
+      # holds that text: the heading stands alone. Memoised on the rows it
+      # strikes, which are memoised themselves.
+      def guidance_removed_rows(removed : Burl::Guidance::Removed) : Array(StyledLine)
+        lines = removed.lines
+        return [] of StyledLine if lines.nil? || lines.empty?
+        _, _, w, _ = guidance_header_bounds
+        rows = guidance_markdown_rows(lines, {w - 2 * GUIDANCE_PAD, 1}.max)
+        if (memo = @guidance_removed_memo) && memo[0].same?(rows)
+          return memo[1]
+        end
+        struck = rows.map do |row|
+          StyledLine.new(row.spans.map { |span| span.copy_with(strike: true) }, row.indent)
+        end
+        @guidance_removed_memo = {rows, struck}
+        struck
+      end
+
       # The read-only rows, drawn from `left`, `top` down: each span at its
       # own face, one after another along the row, in the row's indent.
       # Nothing is recorded as a link, which is what keeps links inert.
@@ -160,6 +189,9 @@ module Burl
           cx = left + line.indent
           line.spans.each do |span|
             draw_text(span.text, cx, y, span.size, span.color, span.face)
+            # A struck run, the note pane's rule: one pixel, just above the
+            # middle of the glyphs.
+            Raylib.draw_rectangle(cx, y + span.size // 2, span_width(span), 1, span.color) if span.strike
             cx += span_width(span)
           end
           y += ROW_HEIGHT

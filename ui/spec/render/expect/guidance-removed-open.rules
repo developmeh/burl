@@ -1,0 +1,9 @@
+# REVIEW 2561, frame 2: the box shows what goes, under the red heading,
+# and the bar offers Accept removal. The editor is closed: Escape wrote.
+rows 6
+selected 1
+mode Tree
+row 1 title Getting started
+region panel.guidance_offer 0 402 800 28
+region_count tree.guidance_mark 2
+region_count body.guidance 1

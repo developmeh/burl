@@ -1,0 +1,10 @@
+# REVIEW 2561, frame 1: the removal waits. The bar is up with the box
+# hidden, and both seeded marks are drawn: note 2's, kept for the
+# removal, and note 5's unaccepted text.
+rows 6
+selected 1
+mode Tree
+row 1 title Getting started
+region panel.guidance_offer 0 402 800 28
+region_count tree.guidance_mark 2
+region_count body.guidance 0

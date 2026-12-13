@@ -55,8 +55,12 @@ module Burl
       # the note's font grid is not its business. The LINES inside it
       # are the document's text and do use the body font.
       GUIDANCE_HEADER_H = 20
-      GUIDANCE_PAD      =  6
-      GUIDANCE_FONT     = 13
+
+      # The box's heading while a removal of the note's guidance waits for a
+      # press here, in red (Paul, REVIEW 2561).
+      GUIDANCE_REMOVED_HEADER = "GUIDANCE - removed"
+      GUIDANCE_PAD            =  6
+      GUIDANCE_FONT           = 13
 
       # Note 203, option B (Paul, 2026-09-26, via the coordinator: "option B,
       # with the wording as drawn and the editor never closing on a
@@ -263,6 +267,9 @@ module Burl
       # silence is not a denial.
       def guidance_reading_rows : Array(StyledLine)
         return [] of StyledLine unless view = guidance_view
+        if removed = guidance_removed
+          return guidance_removed_rows(removed)
+        end
         if view.own.empty?
           return [StyledLine.new([StyledSpan.new("(none of its own)", Palette.muted, @settings.font_size)], 0)]
         end
@@ -406,6 +413,7 @@ module Burl
       # ASCII only, `app_empty_state.cr`'s rule.
       def guidance_header_text : String
         return "" unless view = guidance_view
+        return GUIDANCE_REMOVED_HEADER if guidance_removed
         view.enabled ? "GUIDANCE" : "GUIDANCE - disabled"
       end
 
@@ -440,8 +448,8 @@ module Burl
         # primitive: `checks.burl-gl-primitives` refuses anything whose
         # coverage is decided by a device-space tie-break.
         draw_text(guidance_header_text, x, y + (h - GUIDANCE_FONT) // 2,
-          GUIDANCE_FONT, Palette.muted)
-        draw_hrule(x, y + h - 1, w, Palette.muted)
+          GUIDANCE_FONT, guidance_removed ? Chrome.error : Palette.muted)
+        draw_hrule(x, y + h - 1, w, guidance_removed ? Chrome.error : Palette.muted)
         # Recorded whether open or shut. The rectangle IS the control --
         # a press anywhere in the band toggles -- so the manifest has to
         # carry it for the frame to be checkable, and a region that
@@ -645,7 +653,7 @@ module Burl
       def guidance_offer_visible? : Bool
         return false unless view = guidance_view
         return false unless view.enabled
-        return false if view.own.empty?
+        return false if view.own.empty? && view.removed.nil?
         return false if view.own_accepted
         !@guidance_dismissed.includes?(view.note_id)
       end
@@ -653,6 +661,11 @@ module Burl
       def guidance_offer_message : String
         return "" unless view = guidance_view
         title = @notes.find(view.note_id).try(&.title) || ""
+        if removed = view.removed
+          sid = @notes.find(view.note_id).try(&.stable_id) || ""
+          return Burl::Guidance::Blocked.new(note_stable_id: sid, note_title: title,
+            kind: Burl::Guidance::BlockedKind::Unaccepted, writer: removed.writer, removed: true).reason
+        end
         "this machine has not accepted #{title.inspect}'s guidance"
       end
 
@@ -678,7 +691,8 @@ module Burl
         _, bar_y, bar_w, _ = guidance_offer_bounds
         y = bar_y + (GUIDANCE_OFFER_H - GUIDANCE_OFFER_BTN_H) // 2
         specs = [] of Tuple(String, String)
-        specs << (guidance_shown? ? {"Accept guidance", "accept-guidance"} : {"Show to accept", "show-guidance-box"})
+        accept = guidance_view.try(&.removed) ? "Accept removal" : "Accept guidance"
+        specs << (guidance_shown? ? {accept, "accept-guidance"} : {"Show to accept", "show-guidance-box"})
         specs << {"Not now", "dismiss-guidance-offer"}
         widths = specs.map do |spec|
           measure_text(spec[0], GUIDANCE_OFFER_FONT_SIZE) + 2 * GUIDANCE_OFFER_BTN_PAD
@@ -797,7 +811,11 @@ module Burl
       # looking at, and it returns nil if the object has gone.
       def accept_guidance! : Nil
         return unless id = @tree.selected_row.try(&.item.id)
-        Burl::Guidance.new(@db.db).accept!(id)
+        guidance = Burl::Guidance.new(@db.db)
+        # A removal that waits is what the strip offers on a note with no
+        # guidance ("Accept removal"); it reads the file itself, as
+        # `#accept!` does.
+        guidance.accept!(id) unless guidance.accept_removal!(id)
         @tail_autosaver.edited
         # Re-read rather than patch: the marks, the strip and the
         # CONTEXT links all derive from the database.
@@ -846,6 +864,9 @@ module Burl
         return unless note = @tree.selected_row.try(&.item)
         id = note.id
         return if gesture_refused?("edit guidance")
+        # Nothing is edited while a removal waits (REVIEW 2561, frame note
+        # 2): the box shows what goes, and the press comes first.
+        return if Burl::Guidance.new(@db.db).removed(id)
         # A fork's guidance from home is refused before anything is typed
         # (plan 412, F1b), so the box never shows an edit the file will
         # not keep. Asked of the database, not `@guidance_from_home`,

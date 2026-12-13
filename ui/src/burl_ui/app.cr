@@ -3298,7 +3298,10 @@ module Burl
         own : Array(String),
         own_hash : String?,
         own_accepted : Bool,
-        enabled : Bool
+        enabled : Bool,
+        # A removal of this note's guidance that waits for a press here (Paul,
+        # REVIEW 2561), or nil. Only ever set when `own` is empty.
+        removed : Burl::Guidance::Removed? = nil
 
       # Everything `#refresh_guidance_marks!`'s answer is computed from,
       # read out of live state: `ContextLinksKey`'s rule and its reasons.
@@ -3349,13 +3352,18 @@ module Burl
         @db.db.query("SELECT DISTINCT note_id FROM guidance_blocks") do |rs|
           rs.each { guided << rs.read(Int64) }
         end
+        guidance = Burl::Guidance.new(@db.db)
+        # A note whose guidance was removed keeps its mark until this machine
+        # accepts the removal (REVIEW 2561): it holds no line, so the query
+        # above never names it.
+        waiting = guidance.removals_waiting
+        guided.concat(waiting)
         @guided_notes = guided
         # Unaccepted is the DEFAULT, and the set is built that way round
         # deliberately: a note drops out of it only when a matching
         # acceptance row is found, so a missing row, a row for another
         # device and a row naming an older hash all leave the alert on.
         unaccepted = Set(Int64).new(guided)
-        guidance = Burl::Guidance.new(@db.db)
         guided.each do |note_id|
           object = guidance.object_for(note_id)
           next unless object
@@ -3422,6 +3430,7 @@ module Burl
         return nil unless id
         guidance = Burl::Guidance.new(@db.db)
         own = guidance.of(id).map(&.text)
+        removed = own.empty? ? guidance.removed(id) : nil
         object = guidance.object_for(id)
         sid = @notes.find(id).try(&.stable_id)
         accepted = if (hash = object.try(&.hash)) && sid
@@ -3435,7 +3444,7 @@ module Burl
                      false
                    end
         GuidanceView.new(note_id: id, own: own, own_hash: object.try(&.hash),
-          own_accepted: accepted, enabled: guidance.guidance_enabled?)
+          own_accepted: accepted, enabled: guidance.guidance_enabled?, removed: removed)
       rescue ex : SQLite3::Exception
         # **A database being swapped underneath a layout pass.**
         # `#guidance_section_h` feeds `#body_text_top`, so this runs
@@ -3512,7 +3521,12 @@ module Burl
         found = [] of Tuple(Int64, String, Bool)
         @notes.ancestors(id).each do |note|
           next if note.id == id
-          next if guidance.of(note.id).empty?
+          if guidance.of(note.id).empty?
+            # A removal that waits blocks what is under it, so it is listed
+            # as an unaccepted note is, to go and press there.
+            found << {note.id, note.title, false} if guidance.removal_waiting?(note.stable_id)
+            next
+          end
           object = guidance.object_for(note.id)
           accepted = if hash = object.try(&.hash)
                        guidance.accepted?(note.stable_id, hash)

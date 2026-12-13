@@ -861,6 +861,20 @@ module Burl
       !GuidanceWrites.removal(@db, note_stable_id, press(note_stable_id)).nil?
     end
 
+    # Every note that holds no guidance and whose removal waits for this
+    # machine's press, by id: what the tree marks beside the notes whose
+    # text is unaccepted. Only a note some row names is asked.
+    def removals_waiting : Array(Int64)
+      rows = @db.query_all(<<-SQL, as: {Int64, String})
+        SELECT n.id, n.stable_id FROM notes n
+        WHERE (n.stable_id IN (SELECT note_stable_id FROM guidance_writes)
+               OR n.stable_id IN (SELECT note_stable_id FROM guidance_acceptance))
+          AND NOT EXISTS (SELECT 1 FROM guidance_blocks g WHERE g.note_id = n.id)
+        ORDER BY n.id
+        SQL
+      rows.compact_map { |(id, sid)| id if removal_waiting?(sid) }
+    end
+
     # The waiting removal of `note_id`'s guidance, or nil when the note
     # holds guidance or nothing waits.
     def removed(note_id : Int64) : Removed?
