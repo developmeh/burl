@@ -42,6 +42,16 @@ describe "the remote-create-as script step (plan 280, PREVIEWGAPS)" do
     end
   end
 
+  it "raises and writes nothing when the file already holds a note under the id" do
+    rca_app do |app, notes, _|
+      taken = notes.all.find! { |n| n.title == "Here" }.stable_id
+      expect_raises(ArgumentError, "already holds") do
+        app.run_script("remote-create-as:#{taken}:Held:first")
+      end
+      notes.all.map(&.title).should eq(["Here"])
+    end
+  end
+
   it "shows the note in the tree" do
     rca_app do |app, _, _|
       app.run_script("remote-create-as:#{RCA_ID}:Held:first")

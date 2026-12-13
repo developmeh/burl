@@ -370,6 +370,8 @@ module Burl
       # `#script_remote_create!` does.
       def script_remote_create_as!(stable_id : String, title : String, body : String) : Nil
         flush_body!
+        taken = @db.db.query_one?("SELECT title FROM notes WHERE stable_id = ?", stable_id, as: String)
+        raise ArgumentError.new("remote-create-as: this file already holds #{taken.inspect} under #{stable_id}") if taken
         made = @notes.create(nil, title, body: body)
         @db.db.exec("UPDATE notes SET stable_id = ? WHERE id = ?", stable_id, made.id)
         @db.merkle.rebuild!
