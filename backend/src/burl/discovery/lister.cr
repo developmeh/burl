@@ -201,6 +201,8 @@ module Burl
         @goodbyes = {} of String => Time::Instant
         # The address each row was last announced from on the LAN.
         @heard_from = {} of String => String
+        # The subnets this machine is attached to, for `#announced_address`.
+        @links = OnLink::Cache.new { OnLink.subnets }
         @state = Listing::State::Looking
         @look_started = Time.instant.as(Time::Instant?)
         @looked_at = nil.as(Time?)
@@ -368,11 +370,26 @@ module Burl
         end
       end
 
+      # Where a row connects: the first address the announcement names that
+      # is the one it was sent from, or a host's address on a subnet this
+      # machine is attached to. With none, the address it was sent from.
+      private def announced_address(named : Array(String), from : String) : String
+        named.find { |a| a == from || (Lister.host_address?(a) && OnLink.on_link?(a, @links.subnets)) } || from
+      end
+
+      # Whether `address` can be one machine's on a network: not loopback,
+      # not 0.0.0.0/8, and not multicast, reserved or broadcast.
+      def self.host_address?(address : String) : Bool
+        ip = OnLink.parse(address) || return false
+        first = ip >> 24
+        first != 0 && first != 127 && first < 224
+      end
+
       private def heard_lan(heard : Browser::Heard) : Nil
         advert = heard.advert
         fingerprint = advert.fingerprint
         return if fingerprint && fingerprint == @own_fingerprint
-        address = advert.addresses.first? || heard.from.address
+        address = announced_address(advert.addresses, heard.from.address)
         path = advert.path || ""
         # The path is part of the key: one router is one machine key and
         # one port, and each notebook it serves is its own row.

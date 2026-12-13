@@ -96,6 +96,25 @@ describe "Burl::Discovery::Lister, by where an announcement came from" do
     sdisc_eventually { sdisc_rows(lister, SDISC_FP).empty? }
     first.close
   end
+
+  it "lists a host at the address it announced from" do
+    lister, port = sdisc_lister
+    sender = sdisc_sender("127.0.0.2")
+    sdisc_send(sender, sdisc_advert(SDISC_FP, "127.0.0.9"), port)
+    sdisc_send(sender, sdisc_advert(sdisc_fp(1), "127.0.0.2", "marker"), port)
+    sdisc_eventually { sdisc_rows(lister, sdisc_fp(1)).size == 1 }
+    sender.close
+    lister.snapshot.rows.map(&.address).should_not contain("127.0.0.9")
+  end
+
+  it "lists a host whose A record is the address it sent from" do
+    lister, port = sdisc_lister
+    sender = sdisc_sender("127.0.0.2")
+    sdisc_send(sender, sdisc_advert(SDISC_FP, "127.0.0.2"), port)
+    sdisc_eventually { sdisc_rows(lister, SDISC_FP).size == 1 }
+    sender.close
+    sdisc_rows(lister, SDISC_FP).first.address.should eq("127.0.0.2")
+  end
 end
 
 describe "Burl::Discovery::Lister, by how many rows it holds" do
@@ -117,5 +136,19 @@ describe "Burl::Discovery::Lister, by how many rows it holds" do
     63.times { |i| sdisc_send(sender, sdisc_advert(sdisc_fp(i), "127.0.0.2"), port) }
     sdisc_eventually { lister.snapshot.rows.size == 63 }
     sender.close
+  end
+end
+
+describe "Burl::Discovery::Lister.host_address?" do
+  it "takes no loopback, unspecified, multicast or broadcast address for a host's" do
+    %w[127.0.0.9 0.0.0.0 224.0.0.251 255.255.255.255 not-an-address].each do |address|
+      Burl::Discovery::Lister.host_address?(address).should be_false
+    end
+  end
+
+  it "control: takes a private and a link-local address" do
+    %w[192.168.1.5 10.97.0.2 169.254.3.4].each do |address|
+      Burl::Discovery::Lister.host_address?(address).should be_true
+    end
   end
 end
