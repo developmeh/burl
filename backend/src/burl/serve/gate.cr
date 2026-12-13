@@ -46,6 +46,9 @@ module Burl
         # This step is spent. Right or wrong, the answer is no until the
         # code rotates.
         Throttled
+        # An on-demand gate is showing no code, so a code is refused and
+        # not counted as a guess.
+        NotShowing
       end
 
       # How long a sign-in lasts with no visit (Paul, 2026-12-05, note 2197:
@@ -58,11 +61,21 @@ module Burl
       getter max_attempts : Int32
       getter session_idle : Time::Span
 
-      # `clock` is read for session times only. The code's own times are
-      # the `at` arguments below, as before. A spec passes a clock it can
-      # move.
+      # `clock` is read for session times and for how long a code shows.
+      # The code's own times are the `at` arguments below, as before. A
+      # spec passes a clock it can move.
+      #
+      # `on_demand` is a router notebook's gate: its code is admitted only
+      # while it shows (`#show!`), never just because the process runs.
       def initialize(@secret : Bytes = Totp.secret, @max_attempts : Int32 = MAX_ATTEMPTS,
-                     @session_idle : Time::Span = SESSION_IDLE, @clock : Proc(Time) = -> { Time.utc })
+                     @session_idle : Time::Span = SESSION_IDLE, @clock : Proc(Time) = -> { Time.utc },
+                     @on_demand : Bool = false, @show_for : Time::Span = SHOW_FOR)
+        # While a code shows: since when, until when, and how many requests
+        # it admitted. `@last_ended` is when the last showing ended.
+        @showing_since = nil.as(Time?)
+        @showing_until = nil.as(Time?)
+        @showing_admitted = 0
+        @last_ended = nil.as(Time?)
         @failures = Hash(Int64, Int32).new(0)
         # A live session's nonce => when it was last seen.
         @session_seen = {} of String => Time
@@ -90,6 +103,7 @@ module Burl
 
       def admit(code : String?, at : Time = Time.utc) : Verdict
         step = Totp.counter_at(at)
+        return not_showing! if @on_demand && code && !showing?
         @mutex.synchronize do
           forget_steps_before(step - Totp::SKEW_STEPS - 1)
           return Verdict::Throttled if @failures[step] >= @max_attempts
@@ -102,6 +116,7 @@ module Burl
           return Verdict::Denied unless code
 
           if Totp.valid?(@secret, code, at: at)
+            @showing_admitted += 1
             Verdict::Admitted
           else
             @failures[step] += 1
@@ -219,3 +234,5 @@ module Burl
     end
   end
 end
+
+require "./gate_show"

@@ -60,6 +60,19 @@ module Burl
         raise Refused.new("#{name} is not being served, so it has no code")
       end
 
+      # Whether notebook `name`'s code shows, and starting or ending it (plan 2583, PF1).
+      def code_state(name : String) : CodeState
+        raise Refused.new("#{name} is not being served, so it has no code")
+      end
+
+      def show_code(name : String) : CodeState
+        raise Refused.new("#{name} is not being served, so it has no code")
+      end
+
+      def hide_code(name : String) : CodeState
+        raise Refused.new("#{name} is not being served, so it has no code")
+      end
+
       # Sets or clears `key`'s Stop in notebook `name`; whether it is now stopped.
       def stop_key(name : String, key : String, stop : Bool) : Bool
         raise Refused.new("#{name} is not being served, so its Stop list cannot be changed")
@@ -317,6 +330,9 @@ module Burl
         when "status"      then status.to_json
         when "links"       then links(argument(request, "name")).to_json
         when "code"        then code(argument(request, "name")).to_json
+        when "code-state"  then code_state(argument(request, "name"), :read).to_json
+        when "show-code"   then code_state(argument(request, "name"), :show).to_json
+        when "hide-code"   then code_state(argument(request, "name"), :hide).to_json
         when "stop-key"    then stop_key(argument(request, "name"), argument(request, "key"), true).to_json
         when "start-key"   then stop_key(argument(request, "name"), argument(request, "key"), false).to_json
         when "set-lan"     then set_lan(request["on"]?).to_json
@@ -325,7 +341,7 @@ module Burl
         when "forks"       then forks(argument(request, "name")).to_json
         when "forget-fork" then forget_fork(argument(request, "name"), argument(request, "copy")).to_json
         when "upgrade"     then upgrade(argument(request, "name"), request["backup"]?.try(&.as_s?) != "false").to_json
-        else                    raise Refused.new("#{command.inspect} is not a router command; they are list, attach, detach, pause, resume, compact, pairs, accept, refuse, revoke-key, stop, status, set-lan, links, code, stop-key, start-key and upgrade")
+        else                    raise Refused.new("#{command.inspect} is not a router command; they are list, attach, detach, pause, resume, compact, pairs, accept, refuse, revoke-key, stop, status, set-lan, links, code, code-state, show-code, hide-code, stop-key, start-key and upgrade")
         end
       end
 
@@ -357,6 +373,18 @@ module Burl
         attached!(name)
         code, left = @hosting.code(name)
         {code: code, seconds_left: left}
+      end
+
+      # `code-state` reads whether one notebook's code shows and never starts
+      # it, because the window asks every 2 seconds; `show-code` starts it,
+      # or starts it over, and `hide-code` ends it (plan 2583, PF1).
+      private def code_state(name : String, act : Symbol) : CodeState
+        attached!(name)
+        case act
+        when :show then @hosting.show_code(name)
+        when :hide then @hosting.hide_code(name)
+        else            @hosting.code_state(name)
+        end
       end
 
       # `receiving`, `forks` and `forget-fork`: the window's Receiving section and its Held forks page.

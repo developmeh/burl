@@ -30,6 +30,28 @@ module Burl
       end
     end
 
+    # Whether one notebook's code is showing (plan 2583, PF1), as `code-state`,
+    # `show-code` and `hide-code` answer: the code, the seconds until it
+    # changes and the seconds it goes on showing, all nil when none shows,
+    # and the root the service reads as home for the file, whose words a
+    # window shows beside the code (nil when it reads none).
+    struct CodeState
+      include JSON::Serializable
+
+      getter showing : Bool
+      @[JSON::Field(emit_null: true)]
+      getter code : String?
+      @[JSON::Field(emit_null: true)]
+      getter seconds_left : Int32?
+      @[JSON::Field(emit_null: true)]
+      getter showing_left : Int32?
+      @[JSON::Field(emit_null: true)]
+      getter home : String?
+
+      def initialize(@showing : Bool, @code : String?, @seconds_left : Int32?, @showing_left : Int32?, @home : String?)
+      end
+    end
+
     # One key linked in a notebook, as the window's page lists it (`links`):
     # its fingerprint and name, whether the notebook's Stop list stops it, and
     # when this service last saw it sign in (Unix seconds), nil if it has not

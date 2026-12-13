@@ -22,7 +22,7 @@ when "setup" # setup HOME_KEY: this machine's identity, as the person who runs t
   puts "identity.json: #{root.fingerprint}"
 when "ask" # ask NOTEBOOK PHONE_KEY PHONE_NAME: leave a waiting request, then say how it was answered
   notebook, key, name = ARGV[1], ARGV[2], ARGV[3]
-  code = Burl::Router::Control::Client.new(timeout: 30.seconds).call("code", {"name" => notebook})["code"].as_s
+  code = Burl::Router::Control::Client.new(timeout: 30.seconds).call("show-code", {"name" => notebook})["code"].as_s
   root = root_of(key, name)
   base = base_for(notebook)
   home = Burl::Serve::Client.pair_home(base, code)
@@ -44,7 +44,7 @@ when "roots" # roots NOTEBOOK PHONE_KEY: what the router says to this key's sign
   notebook, key = ARGV[1], ARGV[2]
   root = root_of(key, "phone")
   base = base_for(notebook)
-  code = Burl::Router::Control::Client.new(timeout: 30.seconds).call("code", {"name" => notebook})["code"].as_s
+  code = Burl::Router::Control::Client.new(timeout: 30.seconds).call("show-code", {"name" => notebook})["code"].as_s
   host = Burl::Serve::Client.identify(base, code)
   credential = Burl::Serve::Client::Signed.new(signer_store.signer(root), host.fingerprint)
   begin
@@ -59,13 +59,13 @@ when "roots" # roots NOTEBOOK PHONE_KEY: what the router says to this key's sign
 when "titles" # titles NOTEBOOK: the notes a phone can ask a fork of, as the router lists them (plan 1702: always allowed)
   notebook = ARGV[1]
   base = base_for(notebook)
-  code = Burl::Router::Control::Client.new(timeout: 30.seconds).call("code", {"name" => notebook})["code"].as_s
+  code = Burl::Router::Control::Client.new(timeout: 30.seconds).call("show-code", {"name" => notebook})["code"].as_s
   host = Burl::Serve::Client.identify(base, code)
   puts Burl::Serve::Client.titles(base, code, host).map(&.title).join("|")
 when "fork" # fork NOTEBOOK TITLE: pull a fork of one note, which leaves a held fork at home
   notebook, title = ARGV[1], ARGV[2]
   base = base_for(notebook)
-  code = Burl::Router::Control::Client.new(timeout: 30.seconds).call("code", {"name" => notebook})["code"].as_s
+  code = Burl::Router::Control::Client.new(timeout: 30.seconds).call("show-code", {"name" => notebook})["code"].as_s
   host = Burl::Serve::Client.identify(base, code)
   row = Burl::Serve::Client.titles(base, code, host).find { |each| each.title == title } || (puts "no note titled #{title}"; exit 1)
   path = File.join(Dir.tempdir, "phone-fork-#{Process.pid}.burl")
@@ -91,7 +91,7 @@ when "seed" # seed FILE TITLE: a note in a closed notebook file, so a phone has 
 when "push" # push NOTEBOOK ROOT_TITLE NEW_TITLE: pull a fork of ROOT_TITLE, make a note in it, send it home, as a phone's Sync does
   notebook, root_title, title = ARGV[1], ARGV[2], ARGV[3]
   base = base_for(notebook)
-  code = Burl::Router::Control::Client.new(timeout: 30.seconds).call("code", {"name" => notebook})["code"].as_s
+  code = Burl::Router::Control::Client.new(timeout: 30.seconds).call("show-code", {"name" => notebook})["code"].as_s
   path = File.join(Dir.tempdir, "phone-copy-#{Process.pid}.burl")
   File.delete?(path)
   begin

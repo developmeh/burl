@@ -131,12 +131,22 @@ describe "burl-backend router's code lines" do
     end
   end
 
-  it "prints each notebook's code at a terminal" do
+  # Plan 2583, PF1: a router notebook has no code until one is shown, so
+  # the terminal says so once, prints the code while it shows, and says so
+  # again when it stops.
+  it "prints each notebook's code at a terminal while it shows, and once that none shows" do
     with_code_rig do |dir|
       printed = TerminalOut.new
       router(dir, printed, print_code: false) do
-        wait_for(printed, "code ")
-        printed.to_s.should match(/^code \d{6}  alpha \(\d+s\)$/m)
+        wait_for(printed, "alpha    no code showing")
+        printed.to_s.should_not match(CODE_LINE)
+        control = Burl::Router::Control::Client.new(Burl::Router::SocketPath.default, 2.seconds)
+        control.call("show-code", {"name" => "alpha"})
+        wait_for(printed, "shows 5 min more")
+        printed.to_s.should match(/^code \d{6}  \(\d+s\)  alpha  shows 5 min more$/m)
+        control.call("hide-code", {"name" => "alpha"})
+        sleep 1500.milliseconds
+        printed.to_s.lines.count("alpha    no code showing").should eq(2)
         printed.to_s.should_not contain(OFF_TERMINAL)
       end
     end
@@ -170,12 +180,14 @@ describe "burl-backend router's code lines" do
     end
   end
 
-  it "prints each notebook's code anywhere when asked" do
+  it "prints each notebook's code anywhere when asked, while it shows" do
     with_code_rig do |dir|
       printed = IO::Memory.new
       router(dir, printed, print_code: true) do
-        wait_for(printed, "code ")
-        printed.to_s.should match(/^code \d{6}  alpha \(\d+s\)$/m)
+        wait_for(printed, "alpha    no code showing")
+        Burl::Router::Control::Client.new(Burl::Router::SocketPath.default, 2.seconds).call("show-code", {"name" => "alpha"})
+        wait_for(printed, "shows 5 min more")
+        printed.to_s.should match(/^code \d{6}  \(\d+s\)  alpha  shows 5 min more$/m)
       end
     end
   end

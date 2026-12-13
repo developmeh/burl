@@ -14,6 +14,18 @@ module Burl
       "code #{code}  (#{seconds_left}s)  #{notebook}"
     end
 
+    # A router notebook whose code is not showing (plan 2583, PF1; REVIEW
+    # 2558, f1-terminal-code-today-and-proposed): `recipes    no code showing`.
+    def self.not_showing(notebook : String) : String
+      "#{notebook}    no code showing"
+    end
+
+    # A router notebook's code while it shows, with the whole minutes it
+    # goes on showing, rounded up: `code 551204  (18s)  recipes  shows 5 min more`.
+    def self.showing_line(code : String, seconds_left : Int32, notebook : String, showing_left : Int32) : String
+      "#{line(code, seconds_left, notebook)}  shows #{(showing_left / 60.0).ceil.to_i} min more"
+    end
+
     def self.refused(reason : String) : String
       "refused: #{reason}"
     end

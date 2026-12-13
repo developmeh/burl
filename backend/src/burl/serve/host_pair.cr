@@ -60,6 +60,7 @@ module Burl
         Throttled
         Stopped
         Unlinked
+        NotShowing
       end
 
       # The header that names a refusal's kind, so a client can tell one
@@ -131,6 +132,8 @@ module Burl
           refuse(context, 429, "too many attempts for this code; wait for it to change")
         in Admission::Denied
           refuse(context, 401, "a current code is required in #{CODE_HEADER}, or sign in at /")
+        in Admission::NotShowing
+          refuse_not_showing(context)
         end
         nil
       end
@@ -366,6 +369,9 @@ module Burl
           true
         in Gate::Verdict::Denied
           refuse(context, 401, "pairing needs today's code in #{CODE_HEADER}")
+          true
+        in Gate::Verdict::NotShowing
+          refuse_not_showing(context)
           true
         in Gate::Verdict::Admitted
           false

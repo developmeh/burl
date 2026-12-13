@@ -542,6 +542,8 @@ module Burl
           return refuse_stopped(context)
         in Admission::Unlinked
           return refuse_unlinked(context)
+        in Admission::NotShowing
+          return refuse_not_showing(context)
         in Admission::Throttled
           # 429 rather than 401 so an honest client that mistyped three
           # times is told to wait rather than told its code is wrong. The
@@ -712,9 +714,10 @@ module Burl
           end
         end
         verdict = case @gate.admit(context.request.headers[CODE_HEADER]?)
-                  in Gate::Verdict::Admitted  then Admission::Admitted
-                  in Gate::Verdict::Denied    then Admission::Denied
-                  in Gate::Verdict::Throttled then Admission::Throttled
+                  in Gate::Verdict::Admitted   then Admission::Admitted
+                  in Gate::Verdict::Denied     then Admission::Denied
+                  in Gate::Verdict::Throttled  then Admission::Throttled
+                  in Gate::Verdict::NotShowing then Admission::NotShowing
                   end
         {verdict, nil}
       end
@@ -746,6 +749,9 @@ module Burl
           serve_session_refusal(context, 429, "too many attempts for this code; wait for it to change")
         in Gate::Verdict::Denied
           serve_session_refusal(context, 401, "wrong code")
+        in Gate::Verdict::NotShowing
+          context.response.headers[CODE_STATE_HEADER] = CODE_NOT_SHOWING
+          serve_session_refusal(context, 401, not_showing_sentence)
         in Gate::Verdict::Admitted
           context.response.cookies << session_cookie(@gate.mint_session(passing: @person_pairing))
           context.response.status_code = 303
@@ -993,81 +999,6 @@ module Burl
         value.strip.presence
       end
 
-      # `GET /import-link` (#520): mint one token and send the browser to
-      # `burl://import/<host>:<port>/<token>`, which opens burl on the
-      # clicking device and asks before anything is merged.
-      #
-      # Minted HERE, at the click, rather than when `/` renders -- Paul's
-      # ruling 2, so a token exists only for a link somebody used. The
-      # plain anchor on the home page plus this 302 is what keeps the
-      # page free of JavaScript; both Chromium 149 and Firefox 152 were
-      # measured following a 302 into the handler, after the same
-      # confirmation prompt a direct `burl://` anchor gets (S0).
-      #
-      # The address is the request's own `Host` header: the one address
-      # this browser demonstrably reached this server by. Absent or
-      # malformed, the mint is refused rather than guessed.
-      private def serve_import_link(context : HTTP::Server::Context) : Nil
-        # A `burl://import/` link names a host and port and no path, so
-        # under a mount it would open the router's root, not this notebook.
-        return refuse(context, 404, "a notebook served under #{@mount} has no import link; fetch it with `burl-backend fetch` or Pull in burl-ui") unless @mount.empty?
-        authority = import_authority(context.request.headers["Host"]?)
-        return refuse(context, 400, "no usable Host header, so there is no address to put in a link") unless authority
-        context.response.status_code = 302
-        context.response.headers["Location"] = "burl://import/#{authority}/#{@import_tokens.mint}"
-        context.response.headers["Cache-Control"] = "no-store"
-        log("302 #{Web::IMPORT_LINK_ROUTE} -> token minted (#{@import_tokens.outstanding} outstanding)")
-      end
-
-      # A `Host` header as `host:port`, the port always written out.
-      #
-      # A browser omits the port from `Host` exactly when it is 80, and
-      # `BurlUrl` reads a missing port as "the caller's default", which
-      # for burl is `DEFAULT_PORT` -- so passing the header through
-      # untouched would send a port-80 serve's link to 7373. Anything
-      # outside a host name, an IPv4 address or a bracketed IPv6 address
-      # is refused: this string becomes part of a URL another program
-      # parses.
-      private def import_authority(header : String?) : String?
-        return nil unless header
-        return nil unless header.matches?(/\A(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.\-]+)(:[0-9]{1,5})?\z/)
-        header.matches?(/:[0-9]+\z/) && !header.ends_with?(']') ? header : "#{header}:80"
-      end
-
-      private def serve_home(context : HTTP::Server::Context) : Nil
-        context.response.content_type = "text/html; charset=utf-8"
-        context.response.print(Web.home_page(File.basename(@database.path), @mount))
-        log("200 / (home)")
-      end
-
-      private def serve_roots(context : HTTP::Server::Context) : Nil
-        roots = @database.merkle.roots
-        context.response.content_type = "application/json"
-        context.response.headers[ROOT_HEADER] = @database.merkle.root_hash
-        context.response.headers[RECEIVE_HEADER] = @receive_enabled ? "on" : "off"
-        # A home that drains sends by diff says so, so a sender can say what
-        # it will send before it sends it (the Send panel, plan 247 item 7).
-        context.response.headers[SYNC_UP_HEADER] = "on" if @sync_enabled # rule:syncupheader
-        JSON.build(context.response) do |json|
-          json.object do
-            json.field "live", @database.merkle.root_hash
-            json.field "roots" do
-              json.array do
-                roots.each do |root|
-                  json.object do
-                    json.field "name", root.name
-                    json.field "hash", root.hash
-                    json.field "kind", root.kind
-                    json.field "created_at", root.created_at
-                  end
-                end
-              end
-            end
-          end
-        end
-        log("200 /roots (#{roots.size} roots)")
-      end
-
       # One attachment's original bytes, named by their own SHA-256
       # (ticket #337, ADR-0038).
       #
@@ -1239,3 +1170,5 @@ require "./host_drain"
 require "./host_sync"
 require "./host_sync_up"
 require "./host_call"
+require "./host_code_show"
+require "./host_reads"

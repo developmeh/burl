@@ -1,0 +1,98 @@
+module Burl
+  module Serve
+    # A router notebook's code shows only when someone asks to see it
+    # (plan 2583, PF1; Paul, REVIEW 2558 items 1a and 1b). The gate is
+    # made `on_demand`, and its code is admitted only between `#show!` and
+    # the end of `SHOW_FOR`, or `#hide!`. Showing again starts the span
+    # over. Reading whether it shows never starts it, because the router
+    # window asks every 2 seconds.
+    #
+    # A gate that is not on demand, burl-ui's own Serve, shows its code for
+    # as long as it runs, as before.
+    class Gate
+      # How long a code works once shown (Paul, REVIEW 2558 item 1b: "5
+      # minutes"). A hand-set number, so each showing's end is reported
+      # (`#on_show_ended`) with how long it ran and what it admitted.
+      SHOW_FOR = 5.minutes
+
+      # How a showing ended, how long it ran, and how many requests its
+      # code admitted. `ended_by` is "hidden", "expired" or "shown_again".
+      record ShowEnded, ended_by : String, shown_seconds : Int32, admitted : Int32
+
+      getter? on_demand : Bool
+      getter show_for : Time::Span
+
+      # Told when a showing ends, and when a code arrives while none shows
+      # (with the seconds since the last showing ended, nil if none has).
+      # Called outside the gate's lock.
+      property on_show_ended : Proc(ShowEnded, Nil)? = nil
+      property on_not_showing : Proc(Int32?, Nil)? = nil
+
+      # Starts the code showing for `show_for`, from now.
+      def show! : Nil
+        now = @clock.call
+        ended = @mutex.synchronize do
+          previous = lapse(now) || end_showing(now, "shown_again")
+          @showing_since = now
+          @showing_until = now + @show_for
+          @showing_admitted = 0
+          previous
+        end
+        report(ended)
+      end
+
+      def hide! : Nil
+        now = @clock.call
+        report(@mutex.synchronize { lapse(now) || end_showing(now, "hidden") })
+      end
+
+      # Whether a code is admitted now. Always true for a gate that is not
+      # on demand.
+      def showing? : Bool
+        return true unless @on_demand
+        !showing_seconds_left.nil?
+      end
+
+      # The whole seconds the code goes on showing, or nil when none shows.
+      # nil for a gate that is not on demand, which never stops showing.
+      def showing_seconds_left : Int32?
+        return nil unless @on_demand
+        now = @clock.call
+        left, ended = @mutex.synchronize do
+          expired = lapse(now)
+          {@showing_until.try { |ends| (ends - now).total_seconds.ceil.to_i }, expired}
+        end
+        report(ended)
+        left
+      end
+
+      private def not_showing! : Verdict
+        since = @mutex.synchronize { @last_ended.try { |ended| (@clock.call - ended).total_seconds.to_i } }
+        @on_not_showing.try(&.call(since))
+        Verdict::NotShowing
+      end
+
+      # Ends a showing whose span has run out, as of when it ran out.
+      # Called under the lock.
+      private def lapse(now : Time) : ShowEnded?
+        ends = @showing_until || return nil
+        return nil if now < ends
+        end_showing(ends, "expired")
+      end
+
+      # Called under the lock. Nil when nothing was showing.
+      private def end_showing(at : Time, by : String) : ShowEnded?
+        since = @showing_since || return nil
+        ended = ShowEnded.new(by, (at - since).total_seconds.to_i, @showing_admitted)
+        @showing_since = nil
+        @showing_until = nil
+        @last_ended = at
+        ended
+      end
+
+      private def report(ended : ShowEnded?) : Nil
+        ended.try { |event| @on_show_ended.try(&.call(event)) }
+      end
+    end
+  end
+end

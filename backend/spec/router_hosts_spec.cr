@@ -66,8 +66,9 @@ private class Router
     @hosts.close
   end
 
+  # Shows `name`'s code, as Show a code does (plan 2583, PF1), and reads it.
   def code(name : String) : String
-    @hosts.codes.find! { |(served, _, _)| served == name }[1]
+    @hosts.show_code(name).code.not_nil!
   end
 
   def get(path : String, code : String? = nil) : HTTP::Client::Response
@@ -236,10 +237,13 @@ describe Burl::Router::Run do
         lines.should contain("/n/paused/  paused  paused")
         lines.any?(&.includes?("reachable from the network")).should be_false
 
+        # No code until one is shown (plan 2583, PF1), then its line.
         Burl::Router::Run.print_codes(hosts, printed)
-        code = hosts.codes.find! { |(name, _, _)| name == "alpha" }[1]
-        printed.to_s.should match(/^code #{code}  alpha \(\d+s\)$/m)
-        printed.to_s.should_not contain("paused (")
+        printed.to_s.lines.should contain("alpha    no code showing")
+        code = hosts.show_code("alpha").code.not_nil!
+        Burl::Router::Run.print_codes(hosts, printed)
+        printed.to_s.should match(/^code #{code}  \(\d+s\)  alpha  shows 5 min more$/m)
+        printed.to_s.should_not contain("paused    no code showing")
 
         response = HTTP::Client.get("http://127.0.0.1:#{running.address.port}/n/alpha/roots",
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => code})

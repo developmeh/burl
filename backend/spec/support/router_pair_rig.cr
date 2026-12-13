@@ -80,8 +80,9 @@ class PairRig
     "#{@base}/n/#{name}"
   end
 
+  # Shows `name`'s code, as Show a code does (plan 2583, PF1), and reads it.
   def code(name : String) : String
-    @hosts.codes.find! { |(served, _, _)| served == name }[1]
+    @hosts.show_code(name).code.not_nil!
   end
 
   # The phone asks to pair with `name` the way the app does.

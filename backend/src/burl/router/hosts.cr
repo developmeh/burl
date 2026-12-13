@@ -3,6 +3,8 @@ require "../database"
 require "../identity"
 require "../migrate"
 require "../serve"
+require "../serve/code_show_trace"
+require "../code_words"
 require "./settings"
 require "./service"
 
@@ -71,7 +73,9 @@ module Burl
         database = Database.open(notebook.path)
         begin
           notebook_id = Identity::Link.notebook_of(database.db)
-          gate = Serve::Gate.new
+          # A code here works only while someone has asked to see it (plan 2583, PF1).
+          gate = Serve::Gate.new(on_demand: true)
+          Serve::CodeShowTrace.watch(gate)
           host = Serve::Host.new(database, gate, log: @log, host_key: @host_key,
             # A pair request waits here until `router accept` (or the
             # window) answers it over the control socket, which is where
@@ -173,10 +177,43 @@ module Burl
         stop
       end
 
-      # Notebook `name`'s code and the seconds it has left.
+      # Notebook `name`'s code and the seconds it has left, while one shows;
+      # an empty code and 0 while none shows, and never starting one. A
+      # window from before PF1 reads this first on every reload and gives up
+      # the whole page on a refusal, so it answers rather than refuses, and
+      # that window still lists requests and keys (plan 2583, PF1).
+      # `#code_state` is the answer that says whether a code shows.
       def code(name : String) : {String, Int32}
         entry = @entries[name]? || raise Refused.new("#{name} is not being served, so it has no code")
+        return {"", 0} unless entry.gate.showing?
         {entry.gate.code, entry.gate.seconds_remaining}
+      end
+
+      # Whether notebook `name`'s code shows (plan 2583, PF1). Reading it
+      # never starts one: only `#show_code` does.
+      def code_state(name : String) : CodeState
+        state_of(name, entry!(name, "it has no code"))
+      end
+
+      # Starts `name`'s code showing for `Serve::Gate::SHOW_FOR`, or starts
+      # that span over.
+      def show_code(name : String) : CodeState
+        entry = entry!(name, "it has no code")
+        entry.gate.show!
+        state_of(name, entry)
+      end
+
+      def hide_code(name : String) : CodeState
+        entry = entry!(name, "it has no code")
+        entry.gate.hide!
+        state_of(name, entry)
+      end
+
+      private def state_of(name : String, entry : Entry) : CodeState
+        home = @identity.for_file(entry.database.path).try(&.fingerprint)
+        left = entry.gate.showing_seconds_left
+        return CodeState.new(false, nil, nil, nil, home) unless left
+        CodeState.new(true, entry.gate.code, entry.gate.seconds_remaining, left, home)
       end
 
       # Notebook `name`: whether a phone's changes come back into it, the changes waiting in it for the
@@ -270,10 +307,15 @@ module Burl
         done
       end
 
-      # Today's code for each notebook being served: {name, code, seconds
+      # The code of each notebook whose code shows: {name, code, seconds
       # left}.
       def codes : Array({String, String, Int32})
-        @entries.map { |name, entry| {name, entry.gate.code, entry.gate.seconds_remaining} }
+        @entries.select { |_, entry| entry.gate.showing? }.map { |name, entry| {name, entry.gate.code, entry.gate.seconds_remaining} }
+      end
+
+      # Each notebook being served, with its code state, for the terminal.
+      def code_states : Array({String, CodeState})
+        @entries.map { |name, entry| {name, state_of(name, entry)} }
       end
 
       # One request on the router's port: to the notebook its path names,

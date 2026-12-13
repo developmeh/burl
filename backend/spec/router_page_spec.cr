@@ -71,16 +71,18 @@ describe "router links" do
 end
 
 describe "router code" do
-  it "gives a notebook its own code and the seconds it has left" do
+  it "gives a notebook its own code and the seconds it has left, while one shows" do
     with_pair_rig do |rig|
+      shown = rig.code("a")
       answer = JSON.parse(rig.control.call("code", {"name" => "a"}).to_json)
-      answer["code"].as_s.should eq(rig.code("a"))
+      answer["code"].as_s.should eq(shown)
       answer["code"].as_s.should match(/\A\d{6}\z/)
       answer["seconds_left"].as_i.should be > 0
       answer["seconds_left"].as_i.should be <= 60
 
       # The code for b is b's, not a's: a request signed with a's code is not allowed in b.
-      JSON.parse(rig.control.call("code", {"name" => "b"}).to_json)["code"].as_s.should eq(rig.code("b"))
+      shown_b = rig.code("b")
+      JSON.parse(rig.control.call("code", {"name" => "b"}).to_json)["code"].as_s.should eq(shown_b)
       expect_raises(Burl::Router::Refused, /no notebook is attached as "nope"/) { rig.control.call("code", {"name" => "nope"}) }
     end
   end

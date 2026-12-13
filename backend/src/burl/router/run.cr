@@ -119,8 +119,11 @@ module Burl
         0
       end
 
-      # Each notebook's code, every step, where codes may be printed
-      # (`Serve::CodeLines`); anywhere else, one line saying where to get them.
+      # Where codes may be printed (`Serve::CodeLines`), each notebook's
+      # line whenever it changes: `<name>    no code showing` once each time
+      # it stops showing, and the code line for each new code while one
+      # shows (plan 2583, PF1). Anywhere else, one line saying where to get
+      # them. Asked each second, because a code can be shown at any moment.
       private def self.code_lines(hosts : Hosts, stdout : IO, print_code : Bool, &done : -> Bool) : Nil
         unless Serve::CodeLines.print?(stdout, print_code)
           stdout.puts Serve::CodeLines::OFF_TERMINAL
@@ -128,16 +131,29 @@ module Burl
           return
         end
         spawn do
+          printed = {} of String => String
           until done.call
-            print_codes(hosts, stdout)
-            sleep Math.max(hosts.codes.min_of?(&.[2]) || 30, 1).seconds
+            print_codes(hosts, stdout, printed)
+            sleep 1.second
           end
         end
       end
 
-      def self.print_codes(hosts : Hosts, stdout : IO) : Nil
-        hosts.codes.each do |name, code, left|
-          stdout.puts "code #{code}  #{name} (#{left}s)"
+      # `printed` holds each notebook's last printed code ("" for none
+      # showing); a notebook whose state has not changed prints nothing.
+      def self.print_codes(hosts : Hosts, stdout : IO, printed : Hash(String, String) = {} of String => String) : Nil
+        hosts.code_states.each do |name, state|
+          code = state.code
+          left = state.seconds_left
+          showing_left = state.showing_left
+          key, line = if code && left && showing_left
+                        {code, CodeWords.showing_line(code, left, name, showing_left)}
+                      else
+                        {"", CodeWords.not_showing(name)}
+                      end
+          next if printed[name]? == key
+          printed[name] = key
+          stdout.puts line
         end
         stdout.flush
       end

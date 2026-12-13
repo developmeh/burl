@@ -62,7 +62,7 @@ private def with_router(dir : String, expected_uid : UInt32? = nil, &)
     sleep 10.milliseconds
   end
   begin
-    yield
+    yield hosts
   ensure
     service.expected_uid = Burl::PeerUid.own
     Burl::Router::Control::Client.new(socket, 2.seconds).call("stop")
@@ -92,7 +92,9 @@ describe "burl-backend code" do
 
   it "prints the router's notebooks first, then each serve in port order" do
     with_code_dir do |dir|
-      with_router(dir) do
+      with_router(dir) do |hosts|
+        # A router notebook has a code only while one shows (plan 2583, PF1).
+        hosts.show_code("alpha")
         serve_socket(dir, 9000, "/n/late.burl") do
           serve_socket(dir, 7373, "/n/early.burl") do
             status, printed, _ = code_cli
