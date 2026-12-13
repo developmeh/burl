@@ -1,0 +1,4 @@
+| test.cr | 16 | flagged_table | sql | exec | Row.from_json | 15 |
+| test.cr | 21 | flagged_path | path | File.join | JSON.parse | 20 |
+| test.cr | 27 | flagged_pull | sql | query_all | JSON::PullParser.new | 25 |
+| test.cr | 57 | false_positive | sql | exec | Row.from_json | 54 |
