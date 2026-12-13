@@ -123,6 +123,11 @@ fun main() {
     check("c5: both possible reasons, as banner c7 says them", Notebooks.ADDRESS_OTHER_WHY,
         "It serves another notebook there now, or this pairing was removed there.")
     check("c5: nothing was saved", Notebooks.addressStays(moving), "The address stays 192.168.1.44:7373.")
+    check("REVIEW 2567: the new address says this phone is stopped", Notebooks.addressStoppedTitle(newer),
+        "192.168.1.50:7373 says this phone is stopped")
+    check("REVIEW 2567: the next step names home", Notebooks.addressStoppedNext(moving),
+        "Start this phone on Desk, then change the address again.")
+    check("the engine's stopped answer is its own state", Notebooks.moveOutcome("ok:stopped"), Notebooks.Move.STOPPED)
     check("c6: no answer", Notebooks.addressNoAnswerTitle(newer), "No answer from 192.168.1.50:7373")
     check("c6: nothing changed", Notebooks.addressNoAnswerLine(moving), "Nothing changed. The address stays 192.168.1.44:7373.")
     check("c8: a notebook that is not paired saves without a check", Notebooks.addressUnpaired(moving),

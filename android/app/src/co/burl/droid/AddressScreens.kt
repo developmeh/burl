@@ -14,9 +14,11 @@ import android.widget.TextView
 // REVIEW 1744 (Paul, 2026-11-24, every question: the recommended option):
 // the sheet of c2 "Change home's address", with c3 (checking), c5 (a
 // different home answers), c6 (no answer) and c8 (not paired) as states of
-// the same sheet, worded by Notebooks. The sheet never closes itself on a
-// failure: the likeliest one is a VPN that is off, and the person tries
-// again or cancels. MainActivity drives it and closes it on success.
+// the same sheet, worded by Notebooks; REVIEW 2567 (Paul, 2026-12-13) adds
+// the state for an address that answers stopped. The sheet never closes
+// itself on a failure: the likeliest one is a VPN that is off, and the
+// person tries again or cancels. MainActivity drives it and closes it on
+// success.
 class AddressSheet(private val a: Activity, private val s: Screens, private val book: Notebooks.Notebook,
                    private val paired: Boolean, private val onCancel: () -> Unit, private val onSave: (String) -> Unit) {
     private enum class State { IDLE, CHECKING, RETRY }
@@ -102,6 +104,17 @@ class AddressSheet(private val a: Activity, private val s: Screens, private val 
         headline.text = Notebooks.addressOtherTitle(typed())
         headline.visibility = View.VISIBLE
         note.text = Notebooks.ADDRESS_OTHER_WHY
+        stays.text = Notebooks.addressStays(book)
+        stays.visibility = View.VISIBLE
+    }
+
+    // REVIEW 2567: the new address answered that this phone is stopped;
+    // nothing was saved, and the note names the next step.
+    fun stopped() {
+        idle(keepWords = true)
+        headline.text = Notebooks.addressStoppedTitle(typed())
+        headline.visibility = View.VISIBLE
+        note.text = Notebooks.addressStoppedNext(book)
         stays.text = Notebooks.addressStays(book)
         stays.visibility = View.VISIBLE
     }

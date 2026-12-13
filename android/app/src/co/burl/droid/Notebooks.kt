@@ -171,6 +171,9 @@ object Notebooks {
     // the pairing and says so (c4); another home, or nobody, saves nothing
     // (c5, c6); a notebook that is not paired saves without a check (c8).
     // The No answer banner opens the same sheet (c7, SyncWords).
+    // REVIEW 2567 (Paul, 2026-12-13: "Yes, as drawn"): a new address that
+    // answers that this phone is stopped saves nothing either, and the
+    // sheet names the step that lets the change work.
 
     const val CHANGE_ROW = "Change home's address"
     const val CHECKING = "Checking…"
@@ -193,6 +196,10 @@ object Notebooks {
 
     fun addressStays(n: Notebook): String = "The address stays ${shown(n.address)}."
 
+    fun addressStoppedTitle(typed: String): String = "${shown(typed)} says this phone is stopped"
+
+    fun addressStoppedNext(n: Notebook): String = "Start this phone on ${n.home}, then change the address again."
+
     fun addressNoAnswerTitle(typed: String): String = "No answer from ${shown(typed)}"
 
     fun addressNoAnswerLine(n: Notebook): String = "Nothing changed. ${addressStays(n)}"
@@ -208,14 +215,15 @@ object Notebooks {
     fun canChange(typed: String, n: Notebook): Boolean = typed.isNotBlank() && !same(typed.trim(), n.address)
 
     // What Engine.changeAddress answered: "ok:same" (the same home, the
-    // record's address replaced), "ok:other" (nothing saved), or an error:
-    // the engine's "No answer from <url>: ..." sentence for nobody, or its
-    // own words for anything else.
-    enum class Move { SAME, OTHER, NO_ANSWER, FAILED }
+    // record's address replaced), "ok:other" or "ok:stopped" (nothing
+    // saved), or an error: the engine's "No answer from <url>: ..."
+    // sentence for nobody, or its own words for anything else.
+    enum class Move { SAME, OTHER, STOPPED, NO_ANSWER, FAILED }
 
     fun moveOutcome(answer: String): Move = when {
         answer == "ok:same" -> Move.SAME
         answer == "ok:other" -> Move.OTHER
+        answer == "ok:stopped" -> Move.STOPPED
         answer.startsWith("error:No answer from") -> Move.NO_ANSWER
         else -> Move.FAILED
     }

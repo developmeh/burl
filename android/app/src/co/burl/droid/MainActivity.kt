@@ -1862,6 +1862,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 when (Notebooks.moveOutcome(answer)) {
                     Notebooks.Move.SAME -> done(Notebooks.addressChangedLine(n, typed))
                     Notebooks.Move.OTHER -> shown.other()
+                    Notebooks.Move.STOPPED -> shown.stopped()
                     Notebooks.Move.NO_ANSWER -> shown.noAnswer(null)
                     Notebooks.Move.FAILED -> shown.noAnswer(Notebooks.moveProblem(answer))
                 }
