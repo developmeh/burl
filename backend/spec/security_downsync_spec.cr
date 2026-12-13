@@ -1,9 +1,10 @@
 require "./spec_helper"
 require "../src/burl/phone_pair"
 
-# Which machine a paired phone takes for its home. Homes are real Serve
-# hosts on loopback, as in phone_pairings_spec. Helpers are prefixed
-# `sdown_`, since every backend spec shares one binary.
+# Which machine a paired phone takes for its home, and what a pull leaves
+# behind when it stops halfway. Homes are real Serve hosts on loopback, as
+# in phone_pairings_spec. Helpers are prefixed `sdown_`, since every
+# backend spec shares one binary.
 
 private def sdown_signer(name : String) : Burl::Identity::DeviceSigner
   key = OpenSSL::PKey::Ed25519.generate
@@ -164,6 +165,77 @@ describe "Burl::PhoneEngine#sync, signed, and the host it paired with" do
           Burl::Serve::KnownHosts.fingerprint_for("127.0.0.2").should eq(host_key.fingerprint)
         end
       end
+    end
+  end
+end
+
+private SDOWN_PEER = "SHA256:phone"
+
+# A home with Work > Log, a phone fork of Work, and the payload of a
+# second sync after home edited: the live tree the phone would switch to.
+private def sdown_live(&)
+  with_test_db do |home|
+    notes = Burl::Notes.new(home.db)
+    work = notes.create(nil, "Work", body: "w1")
+    log = notes.create(work.id, "Log", body: "line 1")
+    home.save
+    with_scratch_path do |phone_path|
+      first = Burl::Fork.write!(home, work.id, phone_path)
+      phone = Burl::Database.open(phone_path)
+      begin
+        notes.append_body(log.id, "line 2")
+        home.save
+        with_scratch_path do |fresh_path|
+          result = Burl::Fork.write!(home, work.id, fresh_path)
+          fresh = Burl::Database.open(fresh_path)
+          begin
+            payload = Burl::SyncExchange.down(home, SDOWN_PEER, work.stable_id,
+              held_roots: [first.root], fork: fresh, copy_id: result.copy_id)
+            Burl::SyncExchange.apply!(phone, payload)
+            yield phone, payload.live.not_nil!, first.copy_id, result.copy_id
+          ensure
+            fresh.close
+          end
+        end
+      ensure
+        phone.close
+      end
+    end
+  end
+end
+
+describe "Burl::SyncExchange.switch! that stops before the checkout" do
+  it "leaves the copy the fork it was when a row of the live tree cannot be written" do
+    sdown_live do |phone, live, was, _now|
+      Burl::Copies.own_copy_id(phone.db).should eq(was)
+      bytes = "not a filename".to_slice
+      digest = Burl::Attachments.content_digest(bytes)
+      first = live.notes[0]
+      bad = Burl::SyncExchange::NoteRow.new(first.stable_id, first.created_at, first.updated_at, first.view,
+        [Burl::SyncExchange::AttachmentRow.new("a/b", "text/plain", digest)])
+      crafted = Burl::SyncExchange::Live.new(live.copy_id, live.root, live.objects, [bad] + live.notes[1..],
+        live.retired, live.identity, live.write_conflicts)
+      tree = phone.merkle.root_hash
+      expect_raises(Exception) do
+        Burl::SyncExchange.switch!(phone, crafted) { |_hash| bytes }
+      end
+      # The checkout did not happen: the rows are the old tree.
+      phone.merkle.root_hash.should eq(tree)
+      # So the copy must still say it is the fork it was.
+      Burl::Copies.own_copy_id(phone.db).should eq(was)
+      phone.merkle.root_hash_named("fork:#{was}").should_not be_nil
+      phone.merkle.root_hash_named("fork:#{live.copy_id}").should be_nil
+    end
+  end
+
+  # The control: the same live tree as home sent it switches the copy.
+  it "moves the copy onto the new fork when every row can be written" do
+    sdown_live do |phone, live, was, now|
+      Burl::SyncExchange.switch!(phone, live) { |hash| raise "no bytes asked for, got #{hash}" }
+      now.should_not eq(was)
+      Burl::Copies.own_copy_id(phone.db).should eq(now)
+      phone.merkle.root_hash.should eq(live.root)
+      phone.merkle.root_hash_named("fork:#{now}").should eq(live.root)
     end
   end
 end

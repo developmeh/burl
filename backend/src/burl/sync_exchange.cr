@@ -212,22 +212,39 @@ module Burl
         bytes[hash] = found
       end
       pin = "fork:#{live.copy_id}"
+      # The checkout needs a name for the new root, so the new pin is made
+      # first, beside the old one. Which fork this copy is changes only
+      # inside the checkout's own transaction, below: the old pin goes and
+      # the copy's record is replaced there, so a checkout that stops
+      # leaves both as they were.
+      pinned_before = db.merkle.root_hash_named(pin)
       WriteTransaction.open(db.db) do |conn|
         merkle = Merkle.new(conn)
         live.objects.each do |object|
           merkle.ingest!(object.hash, object.kind, object.body, expand(merkle, object), base: object.base)
         end
-        merkle.drop_pins!("fork:", except: pin)
         merkle.pin!(pin, live.root)
-        Copies.forget_own!(conn)
-        Copies.record!(conn, live.copy_id, live.root, is_copy: true)
       end
-      retained = Checkout.revert!(db, pin, DeviceId.current) do |conn|
-        match_attachments!(conn, live, ->(hash : String) { bytes[hash] })
-        copy_rows!(conn, live)
-        # Only here, the phone's diff pull: `SyncTree.rebuild!` shares
-        # `#copy_rows!` and must keep its snapshot's queue.
-        replace_write_conflicts!(conn, live)
+      retained = begin
+        Checkout.revert!(db, pin, DeviceId.current) do |conn|
+          match_attachments!(conn, live, ->(hash : String) { bytes[hash] })
+          copy_rows!(conn, live)
+          # Only here, the phone's diff pull: `SyncTree.rebuild!` shares
+          # `#copy_rows!` and must keep its snapshot's queue.
+          replace_write_conflicts!(conn, live)
+          Merkle.new(conn).drop_pins!("fork:", except: pin)
+          Copies.forget_own!(conn)
+          Copies.record!(conn, live.copy_id, live.root, is_copy: true)
+        end
+      rescue ex
+        # The new pin is outside the checkout's transaction, so it is put
+        # back by hand: gone, or naming the root it named before.
+        begin
+          pinned_before ? db.merkle.pin!(pin, pinned_before) : db.merkle.unpin!(pin)
+        rescue
+          # The checkout's failure is the one to report.
+        end
+        raise ex
       end
       return retained unless held
       db.merkle.unpin!(retained)
