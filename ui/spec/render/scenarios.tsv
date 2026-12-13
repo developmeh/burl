@@ -9035,6 +9035,9 @@ identity-settings-bang-popup	settings,identity-bang-hover:this	4	1280x800
 # REVIEW 1692 id2-05: the key step says under each key what signs for it, and for the picked key that cannot
 # sign, the problem, the command and Copy command.
 identity-walkthrough-key-file	settings,identity-set-up,identity-choose-next	4	1000x700
+# Plan 2542 ATREST L3: a key file others can read (its .ssh kept as it came, external/identity-key-wide.ssh-wide)
+# is named under the key and in the block under the options, with chmod as the command.
+identity-key-wide	settings,identity-set-up,identity-choose-next	4	1000x700
 # REVIEW 1686: "Copy command" on the agent line puts `ssh-add <key>` on the
 # clipboard (read back through a paste into the body, the only way a
 # clipboard is observable here), in the form the line shows.

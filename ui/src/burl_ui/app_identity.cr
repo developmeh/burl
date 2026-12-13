@@ -649,6 +649,7 @@ module Burl
               j.field "options", identity_options.map(&.label).join(" | ")
               j.field "notes", identity_options.map(&.sub).join(" | ")
               j.field "pick_problem", identity_pick_problem.try { |l| identity_pick_problem_text(l) } || ""
+              j.field "pick_command", identity_pick_problem.try { |l| identity_pick_command(l) } || ""
               j.field "choice", identity_options[@identity_choice]?.try(&.label) || ""
               j.field "go", identity_go_label
               j.field "scope", @identity_scope_file ? "file" : "global"

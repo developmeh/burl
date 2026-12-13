@@ -1,0 +1,13 @@
+# Plan 2542 ATREST L3: a key file others can read is not used, and the key
+# step says so under the key and in the block under the options, with
+# chmod as the command. aws_ed25519 is the passphrase stand-in, left as it
+# came (0644 in the checkout, 0444 in the store) by identity-key-wide.ssh-wide;
+# the mode is checked first, so the passphrase is not mentioned.
+mode Identity
+identity step key
+identity options Make a new key for burl | ~/.ssh/aws_ed25519   SHA256:fz7U...08A | Import a key file...
+identity choice ~/.ssh/aws_ed25519   SHA256:fz7U...08A
+identity notes writes ~/.ssh/burl_ed25519, used for nothing else | Others can read ~/.ssh/aws_ed25519, so burl is not allowed to sign with it. | an Ed25519 SSH key from elsewhere
+identity pick_problem Others can read ~/.ssh/aws_ed25519, so burl is not allowed to sign with it.
+identity pick_command chmod 600 ~/.ssh/aws_ed25519
+region_count panel.identity 1
