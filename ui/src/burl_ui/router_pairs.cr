@@ -7,6 +7,7 @@ require "burl-backend/burl/router/wire"
 require "burl-backend/burl/router/accept"
 require "burl-backend/burl/router/revoke"
 require "./router_state"
+require "./router_sign_ins"
 
 module Burl
   module UI
@@ -243,6 +244,52 @@ module Burl
                        @removing : RevokeKeyDialog? = nil)
           @pending = {} of String => Burl::Router::Pending
           @read_error = !@error.nil?
+          @sign_ins = BrowserSignIns.new(@name)
+        end
+
+        # Plan 2583, PF5: the browsers waiting for Allow on this notebook, and the ones signed in to it.
+        def browser_requests : Array(BrowserRequest)
+          @sign_ins.requests
+        end
+
+        def browsers : Array(SignedInBrowser)
+          @sign_ins.signed
+        end
+
+        # A device's requests and a browser's on one list of cards, the one dropped soonest first.
+        def cards : Array(WaitingRequest | BrowserRequest)
+          all = @requests.map(&.as(WaitingRequest | BrowserRequest)) + browser_requests.map(&.as(WaitingRequest | BrowserRequest))
+          all.sort_by { |card| {card.seconds_left, card.is_a?(WaitingRequest) ? 0 : 1} }
+        end
+
+        def browsers_from_fixture(spec : JSON::Any) : Nil
+          @sign_ins.from_fixture!(spec)
+        end
+
+        # Allow and Reject on a browser's card, and Sign out on a browser signed in. A press the service does not
+        # allow keeps its sentence, and the card or the row.
+        def allow_browser!(id : String, client : Burl::Router::Control::Client) : Bool
+          @sign_ins.allow!(id, client)
+          @error = nil
+          true
+        rescue ex : Burl::Router::Refused | Burl::Router::Control::Down | Burl::Router::Control::Slow
+          fail(ex.message.to_s)
+        end
+
+        def reject_browser!(id : String, client : Burl::Router::Control::Client) : Bool
+          @sign_ins.reject!(id, client)
+          @error = nil
+          true
+        rescue ex : Burl::Router::Refused | Burl::Router::Control::Down | Burl::Router::Control::Slow
+          fail(ex.message.to_s)
+        end
+
+        def sign_out_browser!(id : String, client : Burl::Router::Control::Client) : Bool
+          @sign_ins.sign_out!(id, client)
+          @error = nil
+          true
+        rescue ex : Burl::Router::Refused | Burl::Router::Control::Down | Burl::Router::Control::Slow
+          fail(ex.message.to_s)
         end
 
         # The page a scenario's fixture states: {"notebook", "code", "code_left", "showing_left" (the code shows
@@ -263,6 +310,7 @@ module Burl
             spec["code_left"]?.try(&.as_i?) || 0, requests, keys, spec["error"]?.try(&.as_s?))
           page.code_from_fixture(spec["showing_left"]?.try(&.as_i?), spec["home"]?.try(&.as_s?),
             spec["code_ended"]?.try(&.as_bool?) || false)
+          page.browsers_from_fixture(spec)
           spec["held"]?.try { |held| page.held_from_fixture(held) }
           spec["remove"]?.try(&.as_s?).try { |fingerprint| page.ask_remove(fingerprint, spec["signer"]?.try(&.as_s?) || "this machine") }
           spec["receive"]?.try(&.as_bool?).try { |on| page.receiving_from_fixture(on, spec["waiting_changes"]?.try(&.as_i?) || 0, spec["forks_held"]?.try(&.as_i?) || 0) }
@@ -391,6 +439,7 @@ module Burl
           @receive = receiving.receive
           @waiting_changes = receiving.waiting
           @forks_held = receiving.forks
+          @sign_ins.reload!(client)
           @held.try { |held| held.reload!(client) if held.confirming.nil? }
           @error = nil if @read_error
           @read_error = false

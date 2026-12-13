@@ -40,17 +40,20 @@ module Burl
         def initialize(@keys : Int32, @waiting : Int32, @last_sync : Int64? = nil)
         end
 
-        # One entry per notebook the service is serving, from its `links` and `pairs` answers. A service that
+        # One entry per notebook the service is serving, from its `links`, `pairs` and `sign-in-requests` answers: a
+        # browser waiting for Allow needs the person as a device's request does (plan 2583, PF5). A service that
         # does not answer, or answers with something this cannot read, says nothing: the list then shows no
         # counts rather than wrong ones.
         def self.read(entries : Array(Entry), client : Burl::Router::Control::Client) : Hash(String, Summary)
           summaries = {} of String => Summary
           serving = entries.select { |entry| entry.state == "serving" }
           return summaries if serving.empty?
-          waiting = Array(Burl::Router::Pending).from_json(client.call("pairs").to_json).group_by(&.notebook)
+          waiting = Array(Burl::Router::Pending).from_json(client.call("pairs").to_json).map(&.notebook)
+          waiting += Array(Burl::Router::SignInRequest).from_json(client.call("sign-in-requests").to_json).map(&.notebook)
+          counts = waiting.tally
           serving.each do |entry|
             links = Array(Burl::Router::LinkRow).from_json(client.call("links", {"name" => entry.name}).to_json)
-            summaries[entry.name] = new(links.size, waiting[entry.name]?.try(&.size) || 0, links.compact_map(&.last_synced).max?)
+            summaries[entry.name] = new(links.size, counts[entry.name]? || 0, links.compact_map(&.last_synced).max?)
           end
           summaries
         rescue Burl::Router::Refused | Burl::Router::Control::Down | Burl::Router::Control::Slow | JSON::ParseException | JSON::SerializableError

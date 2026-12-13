@@ -35,12 +35,16 @@ module Burl
         getter stop = [] of {String, Box}
         getter start = [] of {String, Box}
         getter remove = [] of {String, Box}
+        # Plan 2583, PF5: Allow and Reject on a browser's card, and Sign out on a browser signed in, by sign-in id.
+        getter allow_browser = [] of {String, Box}
+        getter reject_browser = [] of {String, Box}
+        getter sign_out = [] of {String, Box}
 
         def clear : Nil
           @back = @detach = @copy_code = @remove_go = @remove_stop = @remove_cancel = {0, 0, 0, 0}
           @receive_tick = @forks_open = @held_back = @held_close = @held_cancel = @held_go = {0, 0, 0, 0}
           @show_code = @hide_code = {0, 0, 0, 0}
-          {@allow, @reject, @stop, @start, @remove, @held_forget}.each(&.clear)
+          {@allow, @reject, @stop, @start, @remove, @held_forget, @allow_browser, @reject_browser, @sign_out}.each(&.clear)
         end
 
         def self.inside?(box : Box, px : Int32, py : Int32) : Bool
@@ -100,7 +104,10 @@ module Burl
             y += WORDS_H
           end
           y = requests(page, y, bottom - (KEY_H + 56), w, faces, hits)
-          keys(page, y, bottom, w, faces, hits, now)
+          # Room under the keys for one row of "Browsers signed in" when any browser is (plan 2583, PF5).
+          browsers_h = page.browsers.empty? ? 0 : 28 + KEY_H + 12
+          y = keys(page, y, bottom - browsers_h, w, faces, hits, now)
+          browsers(page, y, bottom, w, faces, hits, now)
 
           error_lines.each_with_index { |line, i| text(faces.regular, line, MARGIN, bottom + 8 + i * 17, 13, Chrome.error) }
         end
@@ -161,27 +168,33 @@ module Burl
           button(hide, "Hide", faces)
         end
 
-        # The waiting requests, each in its amber box, as many as fit above `limit`; the rest are counted.
+        # The waiting requests, each in its amber box, as many as fit above `limit`; the rest are counted. A device's
+        # asks to pair; a browser's (plan 2583, PF5; frame f2-router-sign-in-request) asks to sign in, with the two words
+        # its own page shows. Both on one list, the one dropped soonest first.
         private def self.requests(page : PairsPage, y : Int32, limit : Int32, w : Int32, faces : Faces, hits : PairsHits) : Int32
           fit = [(limit - y) // (REQUEST_H + 10), 1].max
-          page.requests.first(fit).each do |request|
+          cards = page.cards
+          cards.first(fit).each do |card|
             Raylib.draw_rectangle(MARGIN, y, w, REQUEST_H, Palette.embed_band)
             outline(MARGIN, y, w, REQUEST_H, Palette.remark)
-            text(faces.bold, "#{request.name} asks to pair with #{page.name}", MARGIN + 14, y + 12, 15, Palette.text)
-            where = request.address.empty? ? "" : " from #{request.address}"
+            browser = card.is_a?(BrowserRequest)
+            title = browser ? "A browser asks to sign in to #{page.name}" : "#{card.as(WaitingRequest).name} asks to pair with #{page.name}"
+            text(faces.bold, title, MARGIN + 14, y + 12, 15, Palette.text)
+            where = card.address.empty? ? "" : " from #{card.address}"
             text(faces.regular, "It typed this notebook's code#{where}.", MARGIN + 14, y + 34, 13, Palette.text)
-            text(faces.bold, "Its words:  #{request.words}", MARGIN + 14, y + 56, 13, Palette.text)
-            text(faces.regular, "Allow only if that screen shows these words.", MARGIN + 14, y + 76, 13, Palette.muted)
+            text(faces.bold, "Its words:  #{card.words}", MARGIN + 14, y + 56, 13, Palette.text)
+            check = browser ? "Allow only if that browser shows these words." : "Allow only if that screen shows these words."
+            text(faces.regular, check, MARGIN + 14, y + 76, 13, Palette.muted)
             allow = {MARGIN + 14, y + REQUEST_H - 44, 110, 30}
             reject = {MARGIN + 14 + 110 + 10, y + REQUEST_H - 44, 110, 30}
-            hits.allow << {request.id, allow}
-            hits.reject << {request.id, reject}
+            (browser ? hits.allow_browser : hits.allow) << {card.id, allow}
+            (browser ? hits.reject_browser : hits.reject) << {card.id, reject}
             primary(allow, "Allow", faces)
             button(reject, "Reject", faces)
-            text(faces.regular, "Dropped in #{request.seconds_left} s if not answered.", MARGIN + 14 + 110 + 10 + 110 + 16, y + REQUEST_H - 36, 12, Palette.muted)
+            text(faces.regular, "Dropped in #{card.seconds_left} s if not answered.", MARGIN + 14 + 110 + 10 + 110 + 16, y + REQUEST_H - 36, 12, Palette.muted)
             y += REQUEST_H + 10
           end
-          more = page.requests.size - fit
+          more = cards.size - fit
           if more > 0
             text(faces.regular, "#{more} more waiting: answer one to see the next.", MARGIN, y + 2, 13, Palette.muted)
             y += 24
@@ -215,7 +228,31 @@ module Burl
           end
           more = page.keys.size - shown.size
           text(faces.regular, "and #{more} more", MARGIN, y + shown.size * KEY_H + 6, 13, Palette.muted) if more > 0
-          y + shown.size * KEY_H + 12
+          y + shown.size * KEY_H + (more > 0 ? 30 : 12)
+        end
+
+        # "Browsers signed in" (plan 2583, PF5; frame f2-router-signed-in-list): each browser allowed to read this
+        # notebook, by its address, with when it was allowed and last read, and Sign out; as many as fit, the rest
+        # counted. Nothing at all while none is signed in.
+        private def self.browsers(page : PairsPage, y : Int32, bottom : Int32, w : Int32, faces : Faces, hits : PairsHits,
+                                  now : Time) : Nil
+          return if page.browsers.empty?
+          text(faces.bold, "Browsers signed in", MARGIN, y + 6, 14, Palette.text)
+          y += 28
+          fit = [(bottom - y) // KEY_H, 1].max
+          shown = page.browsers.first(fit)
+          outline(MARGIN, y, w, shown.size * KEY_H, Chrome.border_quiet)
+          shown.each_with_index do |browser, i|
+            top = y + i * KEY_H
+            Raylib.draw_rectangle(MARGIN + 1, top, w - 2, 1, Chrome.border_quiet) if i > 0
+            text(faces.regular, browser.address.empty? ? "a browser" : "browser at #{browser.address}", MARGIN + 14, top + 9, 14, Palette.text)
+            text(faces.regular, browser.detail(now), MARGIN + 14, top + 30, 12, Palette.muted)
+            sign_out = {MARGIN + w - 10 - 130, top + 13, 130, 28}
+            hits.sign_out << {browser.id, sign_out}
+            button(sign_out, "Sign out", faces)
+          end
+          more = page.browsers.size - shown.size
+          text(faces.regular, "and #{more} more", MARGIN, y + shown.size * KEY_H + 6, 13, Palette.muted) if more > 0
         end
 
         # The Held forks page (plan 1702; frames router-9d, router-9e and router-9f): the forks this notebook holds for a
