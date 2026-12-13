@@ -4304,22 +4304,34 @@ proposal-pane-agent	edit-body,select-all,clipboard:hello,paste,escape,down,edit-
 #   proposal-sender-first             a sender's first arrival: "new sender",
 #                                     Name... and Trust... in the header
 #   proposal-sender-naming            Name...: the title is a text box
-#   proposal-sender-settings          Trust...: the settings, grayed until trusted
-#   proposal-sender-settings-trusted  Trust this sender ticked, Sender wins picked
-#   proposal-pane-trusted-policy      trusted with Sender wins, the copy changes
-#                                     the line again: the policy decided it
-#   proposal-policy-partial           two items waited before the policy; the
-#                                     copy changes one again: the policy
-#                                     decides it, the other still waits
-#   proposal-decided-mixed            then a person answers the other: DECIDED,
-#                                     each row saying who, and today's box
+#   proposal-sender-settings          Trust... for a copy: only Guarded, Trust this
+#                                     sender gray (REVIEW 2566 option B)
+#   proposal-sender-settings-trusted  a sender named by a machine key (pinned, as
+#                                     id1-sender-not-trusted is): Trust this
+#                                     sender ticked, Sender wins picked
+#   proposal-pane-trusted-policy      the same steps for a copy, which can only be
+#                                     Guarded: the copy changes the line again,
+#                                     and it waits (REVIEW 2559 item 4)
+#   proposal-policy-partial           two items waited; the copy changes one
+#                                     again: as a copy is always Guarded, both
+#                                     still wait
+#   proposal-decided-mixed            then a person answers both with Mine for
+#                                     the rest: DECIDED, each row saying who
+#   proposal-copy-held-policy         a copy whose row still holds trust and
+#                                     Sender wins (proposal-pin-held-policy, as
+#                                     a file from before holds it): its next
+#                                     arrival waits, tagged "not trusted ·
+#                                     policy: guarded" (REVIEW 2566)
+#   proposal-copy-held-policy-settings  its settings: the amber line
 proposal-sender-first	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,open-proposals	4	1000x700
 proposal-sender-naming	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,open-proposals,proposal-name,type:my laptop	4	1000x700
 proposal-sender-settings	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,open-proposals,proposal-trust	4	1000x700
-proposal-sender-settings-trusted	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,open-proposals,proposal-trust,proposal-settings-trust,proposal-settings-sender-wins	4	1000x700
+proposal-sender-settings-trusted	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,open-proposals,proposal-pin-key-sender,proposal-trust,proposal-settings-trust,proposal-settings-sender-wins	4	1000x700
 proposal-pane-trusted-policy	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,open-proposals,proposal-trust,proposal-settings-trust,proposal-settings-sender-wins,proposal-settings-save,proposal-close,open-database,browse-down,browse-open,edit-body,select-all,clipboard:THEIRS on the late train,paste,escape,open-database,browse-down,browse-down,browse-open,import-copy,browse-down,browse-open,merge-preview-apply,open-proposals	4	1000x700
 proposal-policy-partial	edit-body,select-all,clipboard:hello,paste,escape,down,edit-body,select-all,clipboard:second,paste,escape,up,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,down,edit-body,select-all,clipboard:second on the train,paste,escape,up,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,down,edit-body,select-all,clipboard:second at the desk,paste,escape,up,import-copy,browse-down,browse-open,merge-preview-apply,open-proposals,proposal-trust,proposal-settings-trust,proposal-settings-sender-wins,proposal-settings-save,proposal-close,open-database,browse-down,browse-open,edit-body,select-all,clipboard:THEIRS on the late train,paste,escape,open-database,browse-down,browse-down,browse-open,import-copy,browse-down,browse-open,merge-preview-apply,open-proposals	4	1000x700
 proposal-decided-mixed	edit-body,select-all,clipboard:hello,paste,escape,down,edit-body,select-all,clipboard:second,paste,escape,up,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,down,edit-body,select-all,clipboard:second on the train,paste,escape,up,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,down,edit-body,select-all,clipboard:second at the desk,paste,escape,up,import-copy,browse-down,browse-open,merge-preview-apply,open-proposals,proposal-trust,proposal-settings-trust,proposal-settings-sender-wins,proposal-settings-save,proposal-close,open-database,browse-down,browse-open,edit-body,select-all,clipboard:THEIRS on the late train,paste,escape,open-database,browse-down,browse-down,browse-open,import-copy,browse-down,browse-open,merge-preview-apply,open-proposals,proposal-rest-mine	4	1000x700
+proposal-copy-held-policy	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,open-proposals,proposal-pin-held-policy	4	1000x700
+proposal-copy-held-policy-settings	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,open-proposals,proposal-pin-held-policy,proposal-trust	4	1000x700
 
 # ID1-SENDER (plan 411, note 1108): a copy signed by its machine's key comes
 # home as REVIEW 2383's approved frame (a) draws it: the sender named by the
