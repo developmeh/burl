@@ -8,8 +8,9 @@
 #   1. two attached notebooks answer under /n/<name>/, each gated (401 for
 #      a request without its code) and open with its own code (200);
 #   2. the bare port answers 404, naming no notebook;
-#   3. its host key lands in the scratch home's ~/.config, and a second
-#      start presents the same key (a phone's pin survives a restart);
+#   3. its host key and its key pair land in the scratch home's
+#      ~/.config, the pair at 0600, and a second start presents the same
+#      key and pair (a phone's pin survives a restart);
 #   4. after the restart the same two notebooks serve again, from the
 #      saved list, with no attach;
 #   5. the unit's own command line prints no code into its log, which
@@ -105,12 +106,20 @@ key=$home/.config/burl/serve_host_key
 [ -f "$key" ] || { echo "FAIL: no host key at $key"; ls -R "$home"; exit 1; }
 first=$(sha256sum < "$key")
 echo "ok: host key at ~/.config/burl/serve_host_key"
+pair=$home/.config/burl/serve_host_key_ed25519
+[ -f "$pair" ] || { echo "FAIL: no host key pair at $pair"; ls -R "$home"; exit 1; }
+mode=$(stat -c %a "$pair")
+[ "$mode" = 600 ] || { echo "FAIL: the host key pair at $pair is mode $mode, not 600"; exit 1; }
+first_pair=$(sha256sum < "$pair")
+echo "ok: host key pair at ~/.config/burl/serve_host_key_ed25519, mode 600"
 stop
 
 start
 check_serving
 second=$(sha256sum < "$key")
 [ "$first" = "$second" ] || { echo "FAIL: the host key changed across a restart"; exit 1; }
-echo "ok: the same host key and the same two notebooks after a restart"
+second_pair=$(sha256sum < "$pair")
+[ "$first_pair" = "$second_pair" ] || { echo "FAIL: the host key pair changed across a restart"; exit 1; }
+echo "ok: the same host key, the same key pair and the same two notebooks after a restart"
 stop
 echo "unit: all checks passed"

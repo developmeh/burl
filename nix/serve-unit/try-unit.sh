@@ -5,10 +5,10 @@
 # minimal environment, so "it works in my shell" proves nothing about it:
 # this starts the serve exactly as the unit would, twice, and checks
 #   1. it answers on its port, gated (401 for /host without a code);
-#   2. its host key lands in the scratch home's ~/.config, where an
-#      interactive serve keeps it;
-#   3. a second start presents the same key (the phone's pin survives a
-#      restart);
+#   2. its host key and its key pair land in the scratch home's
+#      ~/.config, where an interactive serve keeps them, the pair at 0600;
+#   3. a second start presents the same key and pair (the phone's pin
+#      survives a restart);
 #   4. it prints no code into its log, which under systemd is the journal,
 #      only the line saying where the code is (N4).
 # Usage: nix/serve-unit/try-unit.sh   (from the repository root)
@@ -62,12 +62,20 @@ key=$home/.config/burl/serve_host_key
 [ -f "$key" ] || { echo "FAIL: no host key at $key"; ls -R "$home"; exit 1; }
 first=$(sha256sum < "$key")
 echo "ok: host key at ~/.config/burl/serve_host_key"
+pair=$home/.config/burl/serve_host_key_ed25519
+[ -f "$pair" ] || { echo "FAIL: no host key pair at $pair"; ls -R "$home"; exit 1; }
+mode=$(stat -c %a "$pair")
+[ "$mode" = 600 ] || { echo "FAIL: the host key pair at $pair is mode $mode, not 600"; exit 1; }
+first_pair=$(sha256sum < "$pair")
+echo "ok: host key pair at ~/.config/burl/serve_host_key_ed25519, mode 600"
 grep -E '^(serving|routes)' "$work/serve.log"
 stop
 
 start
 second=$(sha256sum < "$key")
 [ "$first" = "$second" ] || { echo "FAIL: the host key changed across a restart"; exit 1; }
-echo "ok: the same host key after a restart"
+second_pair=$(sha256sum < "$pair")
+[ "$first_pair" = "$second_pair" ] || { echo "FAIL: the host key pair changed across a restart"; exit 1; }
+echo "ok: the same host key and key pair after a restart"
 stop
 echo "unit: all checks passed"
