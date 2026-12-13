@@ -30,6 +30,9 @@ module Burl
       # The card the last frame drew, for the manifest: a quit stops Serve
       # before the manifest is written, and its requests go with it.
       @person_drawn_card : Burl::Serve::PairRequests::Request? = nil
+      # The second line of each row the last frame listed, for the
+      # manifest: the listing is closed before the manifest is written.
+      @person_drawn_rows_detail = ""
 
       # How tall each box is, as its frame draws it (P2 600, P3 and P4 440).
       def person_box_tall : Int32
@@ -215,6 +218,7 @@ module Burl
         Raylib.draw_rectangle(left, row, text_w, list_h, Palette.background)
         draw_thin_outline(left, row, text_w, list_h, Palette.muted)
         rows = person_rows
+        @person_drawn_rows_detail = rows.first(PERSON_LIST_ROWS).map { |found| person_row_detail(found) }.join(" | ")
         if rows.empty?
           draw_text("Looking for burls on this network...", left + 10, row + 14, TRUST_SMALL_SIZE, Palette.muted)
         end
