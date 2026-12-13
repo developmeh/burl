@@ -105,6 +105,13 @@ Acceptance is also available from the command line, which is how you handle a no
 
 `NOTE` is a note's id or stable id. See [stable ids](notebooks-and-tree.md#stable-ids-and-history). `show` prints every level of the chain, outermost first. The other verbs are `unaccept`, `stop`, `unstop`, `enable` and `disable`. `stop` makes a note the end of the chain, so its descendants inherit nothing from above it.
 
+Guidance you signed before burl began counting signed guidance keeps its old signature until the note is saved again. To sign all of it in one run, on a machine that holds your key:
+
+    burl-backend guidance notes.burl sign-again --list
+    burl-backend guidance notes.burl sign-again
+
+`--list` shows each note that holds guidance and what the run would do. The run signs only notes whose guidance this machine's key already signed, after you type `yes` at the terminal. Notes another machine or person signed are listed and left: the run is made again on the machine that signed them.
+
 ### Turn guidance off for a file
 
 A notebook you received from someone else can carry guidance that wants to instruct your assistant. In Settings (F10 > Settings, or Ctrl/Cmd+,) a row near the middle reads `Guidance in force` or `Guidance not in force`, with a `Turn off` or `Turn on` button. With guidance off, the file's guidance is present but the assistant is not given it. The row reads `No guidance in this file` when there is none to decide about. From the command line, the same switch is `burl-backend guidance notes.burl NOTE disable` and `enable`.

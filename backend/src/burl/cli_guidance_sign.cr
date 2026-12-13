@@ -2,19 +2,70 @@ require "./guidance"
 
 module Burl
   module CLI
-    # `guidance` takes PATH NOTE VERB, or PATH sign-again [--list].
-    private def self.guidance_args?(rest : Array(String)) : Bool
-      rest.size == 3 || (rest.size == 2 && rest[1] == "sign-again")
-    end
-
-    private def self.guidance_dispatch(rest : Array(String), stdout : IO, stderr : IO) : Nil
-      return guidance_verb(rest[0], rest[1], rest[2], stdout, stderr) unless rest[1] == "sign-again"
-      raise BadArgument.new("guidance PATH sign-again takes --list or nothing") unless rest.size == 2 || rest[2] == "--list"
-      guidance_sign_again(rest[0], rest.size == 3, stdout)
-    end
-
     # `burl-backend guidance PATH sign-again [--list]` (plan 2610).
+    #
+    # Prints every note that holds guidance and what the run would do with
+    # it, then waits for `yes` typed at the terminal itself, through the
+    # reader `trust add` uses (`.trust_tty`), never stdin: a signature here
+    # puts text in force on every machine that counts this key, so a script
+    # or a session with no terminal signs nothing. `--list` stops after the
+    # list: it asks nothing, reaches no key and writes no row.
+    #
+    # Every run of this binary writes as a person (`Attribution.person!`),
+    # so the terminal is the only thing here that asks who is typing. It
+    # does not stop a process that makes its own terminal.
     private def self.guidance_sign_again(path : String, list_only : Bool, stdout : IO) : Nil
+      with_guidance_db(path, list_only ? "show" : "sign-again") do |db|
+        guidance = Guidance.new(db.db)
+        entries = guidance.sign_again_list
+        entries.each { |entry| sign_again_lines(entry).each { |line| stdout.puts line } }
+        own = entries.count(&.kind.own?)
+        stdout.puts "#{sign_again_count(own, "note")}, #{sign_again_count(own, "signature")}."
+        next if list_only
+        signed = own.zero? ? 0 : sign_again_run(db, guidance, entries, own, stdout)
+        stdout.puts sign_again_total(signed, entries)
+      end
+    end
+
+    # Asks, signs, and answers how many notes were signed.
+    private def self.sign_again_run(db : Database, guidance : Guidance, entries : Array(Guidance::SignAgain::Entry),
+                                    own : Int32, stdout : IO) : Int32
+      writer = Attribution.process || raise Guidance::SignAgain::Refused.new("only a person signs guidance again.")
+      guidance.sign_again_blocker(writer).try { |why| raise Guidance::SignAgain::Refused.new(why) }
+      stdout.flush
+      answer = trust_tty.call("Type yes to sign: ") ||
+               raise Guidance::SignAgain::Refused.new("sign-again needs a terminal to ask before it signs.")
+      raise Guidance::SignAgain::Refused.new("nothing was signed.") unless answer.strip == "yes" # rule:signagainyes
+      signed = 0
+      stopped = guidance.sign_again!(entries, writer) do |entry, done|
+        signed += 1 if done
+        stdout.puts done ? "signed #{entry.title.inspect}" : "left #{entry.title.inspect}: it changed after it was listed"
+      end
+      db.save
+      return signed unless stopped
+      stdout.puts "Signed #{signed} of #{own}. Run it again to sign the rest."
+      raise Guidance::SignAgain::Refused.new(stopped)
+    end
+
+    private def self.sign_again_lines(entry : Guidance::SignAgain::Entry) : Array(String)
+      why = case entry.kind
+            in .own?        then "#{entry.signer}'s signature from before the update"
+            in .other?      then "#{entry.signer}'s signature from before the update. Sign again on that machine."
+            in .pressed?    then "accepted on this machine, with no signature"
+            in .counted?    then "already signed since the update"
+            in .unaccepted? then "not accepted on this machine"
+            end
+      ["#{entry.kind.own? ? "will sign " : "not signed"} #{entry.title.inspect}: #{entry.first_line}", "           #{why}"]
+    end
+
+    private def self.sign_again_total(signed : Int32, entries : Array(Guidance::SignAgain::Entry)) : String
+      other, pressed = entries.count(&.kind.other?), entries.count(&.kind.pressed?)
+      line = "#{signed} signed. #{other} #{other == 1 ? "waits" : "wait"} for another signer."
+      pressed.zero? ? line : "#{line} #{pressed} accepted on this machine only."
+    end
+
+    private def self.sign_again_count(n : Int32, word : String) : String
+      "#{n} #{word}#{"s" unless n == 1}"
     end
   end
 end

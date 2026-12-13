@@ -18,6 +18,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *senders* _PATH_ (*trust*|*untrust*|*primary*) _SENDER_++
 *burl-backend* *senders* _PATH_ *policy* _SENDER_ (*guarded*|*sender-wins*|*home-wins*|*primary*)++
 *burl-backend* *guidance* _PATH_ _NOTE_ (*show*|*accept*|*unaccept*|*stop*|*unstop*|*enable*|*disable*)++
+*burl-backend* *guidance* _PATH_ *sign-again* [--list]++
 *burl-backend* *trust* _PATH_ (*list*|*add* _KEYFILE_|*-* [--verified] [--name=_NAME_]|*remove* _NAME_)++
 *burl-backend* *copies* _PATH_++
 *burl-backend* *forks* _PATH_++
@@ -470,6 +471,25 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	MCP tools, on purpose: an assistant that could accept or stop
 	guidance could lift its own constraints. An assistant with a shell
 	can still run them, so this is a speed bump and not authorization.
+
+*guidance* _PATH_ *sign-again* [*--list*]
+	Sign, with this machine's key, the guidance each note holds now,
+	for the notes whose only signature is this key's own from before
+	burl counted signed guidance. Until a note has a counted signature,
+	any text one of its old signatures names is in force; after it,
+	only the text signed last is. No guidance text changes.
+	It prints every note that holds guidance and what it would do with
+	it, then signs only after you type *yes* at the terminal. With no
+	terminal it signs nothing. *--list* prints the list and stops: it
+	asks nothing and signs nothing.
+	A note whose guidance another machine or person signed, or that
+	was only accepted on this machine, is listed and not signed: run
+	the command on the machine that signed it. The last line counts
+	both. The key is asked once for each note. If it is locked or a
+	signature is declined, the notes before that one stay signed and
+	a second run signs the rest. Signing puts the text in force on
+	every machine that counts this key, so read the list first. This
+	verb is not an MCP tool.
 
 *trust* _PATH_ (*list*|*add* _KEYFILE_|*-* [*--verified*] [*--name=*_NAME_]|*remove* _NAME_)
 	Trust another person's key in _PATH_, so their signed writes show as

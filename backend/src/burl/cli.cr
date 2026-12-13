@@ -404,10 +404,7 @@ module Burl
         # boundary is that the MCP table offers no way to do it, so an
         # assistant working through the tools cannot; it is not
         # authorisation and must not be read as any.
-      when "guidance"
-        return usage(stderr) unless guidance_args?(rest)
-        guidance_dispatch(rest, stdout, stderr)
-        0
+      when "guidance" then guidance(rest, stdout, stderr)
       else
         rest_verb(command, rest, stdout, stderr)
       end
@@ -2274,6 +2271,22 @@ module Burl
       Upgrade.drive([{path, path}], boolean(flags, "yes") || false, stdout, stderr) do |_, each|
         Upgrade.run(each, backup: backup)
       end
+    end
+
+    # `guidance` takes PATH NOTE VERB, or PATH sign-again [--list]
+    # (`cli_guidance_sign.cr`).
+    private def self.guidance(rest : Array(String), stdout : IO, stderr : IO) : Int32
+      argv = rest.map { |arg| arg == "--list" ? "--list=true" : arg }
+      positional, opts = options(argv, %w[list])
+      list = boolean(opts, "list") == true
+      if positional.size == 2 && positional[1] == "sign-again"
+        guidance_sign_again(positional[0], list, stdout)
+      elsif positional.size == 3 && !list
+        guidance_verb(positional[0], positional[1], positional[2], stdout, stderr)
+      else
+        return usage(stderr)
+      end
+      OK
     end
 
     private def self.trust(rest : Array(String), stdout : IO, stderr : IO) : Int32
