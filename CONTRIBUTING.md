@@ -763,9 +763,10 @@ citing where the decision is recorded. The decisions recorded here:
   `checks.codeql-cr-spec`; `just spec codeql-cr` builds that check. Its
   fixtures and `demo/broken` are kept out of the formatter, because the
   extractor is tested on code that does not parse. Its demo, its
-  read-back of the AST tables and its security queries need the CodeQL
-  CLI, which is unfree, so they are `just codeql-demo`,
-  `just codeql-ast-query` and `just codeql-security` and no check;
+  read-back of the AST tables, its security queries and the commands of
+  its README for others need the CodeQL CLI, which is unfree, so they are
+  `just codeql-demo`, `just codeql-ast-query`, `just codeql-security`
+  and `just codeql-dist-try` and no check;
   `just codeql-cr-no-codeql` fails if a check or package ever needs it.
   `just codeql-resolved` builds the measuring tool of `codeql-cr/resolved`
   and runs its control; it links LLVM, so it is no check either.

@@ -1477,6 +1477,12 @@ codeql-ast-query:
 codeql-security:
     @bash "{{ justfile_directory() }}/codeql-cr/demo/security.sh"
 
+# Needs the CLI, so a recipe and never a check. checks.codeql-cr-dist
+# reads the same README without it and runs none of its commands.
+[doc("codeql-cr's README for others, followed as written with the CodeQL CLI: build codeql-cr-dist, run every command of codeql-cr/dist/README.md in an empty directory outside the repository, compare the files it shows; TRY_WORK=<dir> keeps the log")]
+codeql-dist-try:
+    @bash "{{ justfile_directory() }}/codeql-cr/dist/try.sh"
+
 # A measurement and not a gate: codeql-cr/resolved/README.md says what it
 # found. The tool links LLVM through the compiler's own sources, so it is a
 # recipe and never a check, and LLVM_CONFIG has to say where llvm-config is.

@@ -5,10 +5,14 @@
 #   packages.codeql-cr-extractor   the extractor binary
 #   packages.codeql-cr-pack        the extractor pack the CodeQL CLI loads
 #                                  with --search-path (Linux only)
+#   packages.codeql-cr-dist        the pack for someone with no checkout:
+#                                  the extractor pack, the QL packs, a
+#                                  sample and dist/README.md (Linux only)
 #   devShells.codeql-cr            burl's Crystal and the CodeQL CLI, for
 #                                  `just codeql-demo`,
-#                                  `just codeql-ast-query` and
-#                                  `just codeql-security` (Linux only)
+#                                  `just codeql-ast-query`,
+#                                  `just codeql-security` and
+#                                  `just codeql-dist-try` (Linux only)
 #   checks.codeql-cr-spec          the shard's suite, TRAP goldens included;
 #                                  no example may pend
 #   checks.codeql-cr-dbscheme      crystal.dbscheme and Ast.qll are what
@@ -23,6 +27,9 @@
 #   checks.codeql-cr-demo-app      the demo app builds and behaves as the
 #                                  demo says it does
 #   checks.codeql-cr-no-burl       codeql-cr/src names nothing of burl
+#   checks.codeql-cr-dist          dist/README.md names the queries and
+#                                  paths codeql-cr-dist holds, and no
+#                                  others (Linux only)
 #
 # The CodeQL CLI is unfree and may not be redistributed (its LICENSE.md),
 # so it comes from a package set of its own that allows that one package,
@@ -100,6 +107,69 @@
         install -m755 ${./pack/tools/index-files.sh} $out/tools/index-files.sh
         install -m755 ${./pack/tools/qltest.sh} $out/tools/qltest.sh
         ln -s ${extractor}/bin/codeql-cr-extractor $out/tools/linux64/codeql-cr-extractor
+      '';
+
+      # What someone with no checkout installs (plan 2459, slice 7). They
+      # follow dist/README.md and nothing else, so everything it names is
+      # here: the extractor pack, the three QL packs, and the demo's app
+      # as a sample to try the commands on.
+      #
+      # ql/src goes in without the demo's three queries
+      # (ShellOutInterpolation, SqlInterpolation, UncheckedPath). They
+      # read the calls by name, the queries of ql/src/security replaced
+      # them, and one has the name of the query that replaced it.
+      distQueries = [ "AstNodeCounts" "DefNodes" "ParseErrors" "TopLevelDefs" ];
+      dist = pkgs.runCommand "codeql-cr-dist" { } ''
+        mkdir -p $out/ql/src
+        cp ${./dist/README.md} $out/README.md
+        cp ${../LICENSE} $out/LICENSE
+        cp -r ${pack} $out/extractor
+        cp -r ${./ql/lib} $out/ql/lib
+        cp -r ${./ql/test} $out/ql/test
+        cp ${./ql/src/qlpack.yml} $out/ql/src/qlpack.yml
+        cp -r ${./ql/src/security} $out/ql/src/security
+        for q in ${lib.concatStringsSep " " distQueries}; do
+          cp ${./ql/src}/$q.ql $out/ql/src/$q.ql
+        done
+        cp -r ${./demo/app} $out/sample
+      '';
+
+      # The README is checked against the pack it is shipped in. It runs
+      # no command of the README: those need the CLI, and
+      # `just codeql-dist-try` runs them.
+      distCheck = pkgs.runCommand "codeql-cr-dist-check" { } ''
+        bash ${./dist/readme-check.sh} ${dist}
+
+        # Five planted faults, each of which must be refused by name.
+        plant() {
+          rm -rf planted
+          cp -r ${dist} planted
+          chmod -R u+w planted
+        }
+        refused() {
+          local label="$1" name="$2"
+          if bash ${./dist/readme-check.sh} planted > /dev/null 2> planted.err; then
+            echo "codeql-cr-dist: the planted $label was not refused" >&2
+            exit 1
+          fi
+          grep -qF "$name" planted.err || {
+            echo "codeql-cr-dist: the planted $label was refused without saying: $name" >&2
+            cat planted.err >&2
+            exit 1
+          }
+          echo "planted $label: refused"
+        }
+        plant && rm planted/ql/src/security/LocalTaint.ql
+        refused "query taken out of the pack" 'has a row for LocalTaint, and ql/src has no LocalTaint.ql'
+        plant && cp planted/ql/src/DefNodes.ql planted/ql/src/Unlisted.ql
+        refused "query the README has no row for" 'ql/src has Unlisted.ql, and "The queries" has no row for it'
+        plant && cp planted/ql/src/DefNodes.ql planted/ql/src/security/DefNodes.ql
+        refused "query that is in the pack twice" 'named or shipped more than once: DefNodes'
+        plant && rm -r planted/sample
+        refused "sample taken out of the pack" 'names $pack/sample, which the pack does not hold'
+        plant && rm planted/LICENSE
+        refused "license taken out of the pack" 'lists LICENSE, which the pack does not hold'
+        touch $out
       '';
 
       codeqlPkgs = import inputs.nixpkgs {
@@ -343,6 +413,7 @@
         codeql-cr-extractor = extractor;
       } // lib.optionalAttrs isLinux {
         codeql-cr-pack = pack;
+        codeql-cr-dist = dist;
       };
 
       devShells = lib.optionalAttrs isLinux {
@@ -358,6 +429,8 @@
         codeql-cr-ast-control = astControl;
         codeql-cr-demo-app = demoApp;
         codeql-cr-no-burl = noBurl;
+      } // lib.optionalAttrs isLinux {
+        codeql-cr-dist = distCheck;
       };
     };
 }

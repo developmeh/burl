@@ -125,6 +125,26 @@ leaves `<Query>.actual` in `<dir>/ql/test/security/<Query>/`. Copy that
 file over the `.expected` file only when each row is one the comments in
 `test.cr` call for.
 
+## The pack for others
+
+    nix build .#codeql-cr-dist
+
+builds what someone with no burl checkout installs: the extractor pack,
+the QL packs, the demo's app as a sample, and
+[`dist/README.md`](dist/README.md). That README is written for them and
+is the only document they have. The pack leaves out the demo's three
+queries, which the security queries replaced.
+
+    just codeql-dist-try
+
+follows that README as a person would. It builds the pack, goes to an
+empty directory outside the repository, runs every command the README
+gives, and compares each file the README shows with the file the
+commands wrote. It exits 1 if a command fails or a file differs. With
+`TRY_WORK=<dir>` the log and the files are kept. After a change to a
+query whose rows the README shows, run it and copy the rows it wrote
+into the README's block when they are the rows the change meant.
+
 ## What is here
 
 | Path | What it is |
@@ -147,7 +167,8 @@ file over the `.expected` file only when each row is one the comments in
 | `fixtures/` | Small inputs. `fixtures/ast/every_node.cr` has a node of every class and fills every table; `fixtures/broken/` does not parse, on purpose. |
 | `demo/` | The demo; `ast-query.sh`, which reads the AST tables back with the CLI; and `security.sh`, which runs the security queries. |
 | `resolved/` | A measurement: the security queries' rows on the backend beside what the compiler resolved for the same calls. Its `README.md` has the numbers. Nothing else here uses it. |
-| `flake-module.nix` | The package, the pack, the dev shell and the checks. |
+| `dist/` | `README.md`, for someone with no checkout. `try.sh`, which follows it with the CLI. `readme-check.sh`, which the check `codeql-cr-dist` runs. |
+| `flake-module.nix` | The package, the pack, the pack for others, the dev shell and the checks. |
 
 ## What the database holds
 
@@ -205,7 +226,7 @@ the location row; a block's pointer back to its call; and a cached length.
 
 ## Checks
 
-Five flake checks, in the `shards` component, none of which needs the CLI:
+Six flake checks, in the `shards` component, none of which needs the CLI:
 
 - `codeql-cr-spec`: the specs, including the TRAP goldens. After a change
   meant to alter the TRAP, rerun the specs with `CODEQL_CR_RECORD=1` and
@@ -225,6 +246,10 @@ Five flake checks, in the `shards` component, none of which needs the CLI:
 - `codeql-cr-demo-app`: the demo app builds, and its planted bugs and safe
   variants behave as the demo says.
 - `codeql-cr-no-burl`: `src/` names nothing of burl.
+- `codeql-cr-dist`: `dist/README.md` has a row for every query in the
+  pack for others and for no other, and every path it names is in that
+  pack. It runs none of the README's commands, which need the CLI;
+  `just codeql-dist-try` does. Linux only, as the pack is.
 
 `just spec codeql-cr` builds `codeql-cr-spec`. `just codeql-cr-no-codeql`
 shows that no check or package needs the CLI to build.
@@ -316,7 +341,9 @@ analysis, CI or CD only for such a codebase "hosted and maintained on
 GitHub.com". It may not be redistributed. So the CLI stays out of every
 check and every cache, and comes only from `devShells.codeql-cr`. Whether
 the extractor may run in CI depends on that GitHub clause, which is not
-decided.
+decided. Until it is, the queries' fixtures run with
+`just codeql-security` and `just codeql-dist-try`, and CI runs the six
+checks.
 
 ## References
 
