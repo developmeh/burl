@@ -407,7 +407,7 @@ module Burl
         # person has typed one of this machine's words there. A person's
         # asker (`kind=person`) sends with the code, as before.
         ask = unless context.request.query_params["kind"]? == "person"
-          context.request.headers[CODE_HEADER]?.try { |code| pair_asks.mint(code) }
+          context.request.headers[CODE_HEADER]?.try { |code| pair_asks.mint(code, showing: @gate.showing_now) }
         end
         context.response.content_type = "application/json"
         context.response.headers["Cache-Control"] = "no-store"
@@ -420,9 +420,14 @@ module Burl
       REFUSED_CODE_USED = "code-used"
 
       # What admitted a `POST /pair`: the code its token was made for, or
-      # the code it carries. Nil once the refusal is written.
+      # the code it carries. Nil once the refusal is written. A token is
+      # good only in the showing of the code it was made in: after Hide,
+      # once the code's time runs out, or in a later showing, it is answered
+      # as a code sent while none shows. A gate that is not on demand has one
+      # showing, so its tokens last as long as `PairAsks` keeps them.
       private def pair_post_code(context : HTTP::Server::Context) : String?
-        if code = pair_asks.code_of(context.request.headers[PAIR_ASK_HEADER]?)
+        if held = pair_asks.ask_of(context.request.headers[PAIR_ASK_HEADER]?)
+          code, showing = held
           # A token does not pass `#serve_code_verdict`, so a host that
           # serves nothing but Show a code says so here as well.
           if @pairing_only
@@ -431,6 +436,10 @@ module Burl
           end
           unless @pairing
             refuse(context, 409, PAIR_HEADLESS)
+            return nil
+          end
+          unless (now = @gate.showing_now) && showing == now
+            refuse_not_showing(context)
             return nil
           end
           return code

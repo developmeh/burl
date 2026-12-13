@@ -22,20 +22,21 @@ module Burl
       USED_FOR = PairRequests::LIFETIME + 2.minutes
 
       def initialize
-        # token => {the code it was made for, when}
-        @asks = {} of String => {String, Time}
+        # token => {the code it was made for, when, the gate's showing then}
+        @asks = {} of String => {String, Time, Int32?}
         # A code a request was held for => {the asker's root, when}.
         @used = {} of String => {String, Time}
         @mutex = Mutex.new
       end
 
-      # A token for an asker that `code` admitted.
-      def mint(code : String, at : Time = Time.utc) : String
+      # A token for an asker that `code` admitted, in the gate's showing
+      # `showing` (`Gate#showing_now`; 0 for a gate that is not on demand).
+      def mint(code : String, at : Time = Time.utc, showing : Int32? = 0) : String
         @mutex.synchronize do
           prune(at)
           @asks.shift if @asks.size >= CAP
           token = Random::Secure.hex(16)
-          @asks[token] = {code, at}
+          @asks[token] = {code, at, showing}
           token
         end
       end
@@ -43,10 +44,16 @@ module Burl
       # The code `token` was made for, when it is this store's and
       # unexpired; nil otherwise. Asking spends nothing.
       def code_of(token : String?, at : Time = Time.utc) : String?
+        ask_of(token, at).try(&.[0])
+      end
+
+      # The code `token` was made for and the showing it was made in, when it
+      # is this store's and unexpired; nil otherwise. Asking spends nothing.
+      def ask_of(token : String?, at : Time = Time.utc) : {String, Int32?}?
         return nil unless token
         @mutex.synchronize do
           prune(at)
-          @asks[token]?.try(&.[0])
+          @asks[token]?.try { |held| {held[0], held[2]} }
         end
       end
 

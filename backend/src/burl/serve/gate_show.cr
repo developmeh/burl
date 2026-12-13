@@ -30,11 +30,16 @@ module Burl
       property on_show_ended : Proc(ShowEnded, Nil)? = nil
       property on_not_showing : Proc(Int32?, Nil)? = nil
 
+      # How many showings there have been, so each has its own number
+      # (`#showing_now`).
+      @showings : Int32 = 0
+
       # Starts the code showing for `show_for`, from now.
       def show! : Nil
         now = @clock.call
         ended = @mutex.synchronize do
           previous = lapse(now) || end_showing(now, "shown_again")
+          @showings += 1
           @showing_since = now
           @showing_until = now + @show_for
           @showing_admitted = 0
@@ -53,6 +58,21 @@ module Burl
       def showing? : Bool
         return true unless @on_demand
         !showing_seconds_left.nil?
+      end
+
+      # Which showing the code is in now: a number each `#show!` changes, or
+      # nil when none shows. A pair token is good only in the showing it was
+      # made in (`PairAsks`). A gate that is not on demand is always in its
+      # one showing, 0.
+      def showing_now : Int32?
+        return 0 unless @on_demand
+        now = @clock.call
+        number, ended = @mutex.synchronize do
+          expired = lapse(now)
+          {@showing_since ? @showings : nil, expired}
+        end
+        report(ended)
+        number
       end
 
       # The whole seconds the code goes on showing, or nil when none shows.
