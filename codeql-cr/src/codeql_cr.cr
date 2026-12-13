@@ -346,7 +346,7 @@ module CodeqlCr
     if argv.first == "expansions"
       root = opts["--source-root"]?
       trap_dir = opts["--output-dir"]?
-      unless root && trap_dir && !inputs.empty? && inputs.none?(&.starts_with?("--"))
+      unless root && trap_dir && inputs.present? && inputs.none?(&.starts_with?("--"))
         STDERR.puts "codeql-cr-extractor: expansions needs --source-root, --output-dir and at least one input"
         return 2
       end

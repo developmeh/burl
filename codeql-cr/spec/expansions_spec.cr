@@ -283,6 +283,25 @@ describe CodeqlCr::Expansions do
       FileUtils.rm_rf(dir)
     end
   end
+
+  it "refuses the expansions command without both options and an input, and runs with them" do
+    dir = File.tempname("codeql-cr-expansions-argv")
+    begin
+      root = ROOT.rchop("/")
+      trap = File.join(dir, "trap")
+      run = File.join(ROOT, RUNS[0])
+      CodeqlCr.main(["expansions", "--source-root", root, "--output-dir", trap]).should eq 2
+      CodeqlCr.main(["expansions", "--output-dir", trap, run]).should eq 2
+      CodeqlCr.main(["expansions", "--source-root", root, run]).should eq 2
+      # An option after the first input is read as an input, and refused.
+      CodeqlCr.main(["expansions", "--source-root", root, "--output-dir", trap, run, "--file-list", run]).should eq 2
+      Dir.exists?(trap).should be_false
+      CodeqlCr.main(["expansions", "--source-root", root, "--output-dir", trap, run]).should eq 0
+      Dir.children(trap).should eq ["codeql-cr-expansions.trap"]
+    ensure
+      FileUtils.rm_rf(dir)
+    end
+  end
 end
 
 describe "the extractor without expansions" do
