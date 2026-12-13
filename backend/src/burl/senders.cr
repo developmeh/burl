@@ -124,12 +124,18 @@ module Burl
     # it decides nothing and the item waits. Primary machine takes the
     # sender's side only when the sender is the primary; otherwise the
     # item waits (ADR-0054). None of them goes by time.
+    #
+    # A sender named by a machine key decides nothing once that key is
+    # ended in this notebook, whatever its row says: the row keeps its
+    # trust and its policy, and the items wait for a person. It is asked
+    # here, at each arrival, so an ending takes effect whenever it arrives.
     def self.side_for(session : DB::Database | DB::Connection, token : String) : {String, Bool}?
       row = session.query_one?("SELECT trusted, policy, is_primary FROM senders WHERE token = ?", token,
         as: {Int64, String, Int64})
       return nil unless row
       trusted, policy, primary = row
       return nil unless trusted == 1
+      return nil if Identity::Link.revoked?(session, token)
       case policy
       when "sender_wins" then {policy, true}
       when "home_wins"   then {policy, false}
