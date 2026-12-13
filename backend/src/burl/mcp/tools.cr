@@ -1754,7 +1754,7 @@ module Burl
                        "nothing would conflict) and empty (true when nothing would " \
                        "change). attachment_count, attachment_bytes and " \
                        "settings_count say what the drain would bring. A copy not " \
-                       "moved since it was last drained comes back with " \
+                       "moved since its last drain has " \
                        "nothing_to_do true.\n\n" \
                        "burl_help topic \"tool-details\" has the rest.",
           input_schema: <<-JSON
