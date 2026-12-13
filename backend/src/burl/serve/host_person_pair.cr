@@ -78,16 +78,18 @@ module Burl
       end
 
       # Serve's gate, as every route but the person ones asks it: refused
-      # on a host that is `pairing_only?`, and for a code that is the one
-      # Show a code shows now, which is never Serve's to take. That code is
-      # compared, not admitted, so Serve's traffic spends none of the
-      # person gate's attempts.
+      # on a host that is `pairing_only?`. Serve's gate answers first, and
+      # only a code it admitted is compared with the one Show a code shows
+      # now, which is never Serve's to take, so every other answer is
+      # Serve's gate's own. The code is compared, not admitted, so Serve's
+      # traffic spends none of the person gate's attempts.
       private def serve_code_verdict(code : String?) : Gate::Verdict
         return Gate::Verdict::Denied if @pairing_only
-        if code && (person = @person_gate) && Totp.valid?(person.secret, code)
-          return Gate::Verdict::Denied
-        end
-        @gate.admit(code)
+        verdict = @gate.admit(code)
+        return verdict unless verdict.admitted? && code
+        person = @person_gate
+        return verdict unless person && Totp.valid?(person.secret, code)
+        Gate::Verdict::Denied
       end
 
       # A `pairing_only?` host's refusal of any route but `/pair` and
