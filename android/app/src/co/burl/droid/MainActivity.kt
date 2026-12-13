@@ -828,16 +828,16 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 engine.execute {
                     val answer = Engine.pairSend(word, gate.key, gate.key.publicKey, gate.name)
                     Log.i(TAG, "add pair send $addr: ${answer.take(120)}")
-                    when {
-                        answer == "ok:sent" -> {
+                    when (KeyWords.afterSend(answer)) {
+                        KeyWords.Sent.SENT -> {
                             val p = AddPair(gate.home, gate.homeWords, me(gate.key).second, gate.dir, gate.key, gate.name,
                                 System.currentTimeMillis())
                             addPair = p
                             runOnUiThread { pollAddPair(p); offerPick(addr, code, offered) }
                         }
-                        answer.startsWith("ok:") ->
+                        KeyWords.Sent.WRONG_WORD ->
                             runOnUiThread { connect(Purpose.Offer, KeyWords.checkStopped(gate.home, add = true)) }
-                        else -> {
+                        KeyWords.Sent.FAILED -> {
                             // The word matched and the request did not go:
                             // the add goes on unpaired and says why.
                             addPairProblem = answer.removePrefix("error:")
@@ -2354,10 +2354,10 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         engine.execute {
             val answer = Engine.pairSend(word, key, key.publicKey, name)
             Log.i(TAG, "pair send $addr: ${answer.take(120)}")
-            val problem = when {
-                !answer.startsWith("ok:") -> answer.removePrefix("error:")
-                answer != "ok:sent" -> KeyWords.checkStopped(asked.home, add = false)
-                else -> null
+            val problem = when (KeyWords.afterSend(answer)) {
+                KeyWords.Sent.FAILED -> answer.removePrefix("error:")
+                KeyWords.Sent.WRONG_WORD -> KeyWords.checkStopped(asked.home, add = false)
+                KeyWords.Sent.SENT -> null
             }
             if (problem != null) { runOnUiThread { pairScreen(from, problem) }; return@execute }
             pairStarted = System.currentTimeMillis()

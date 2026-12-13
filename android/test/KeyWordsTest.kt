@@ -175,6 +175,11 @@ fun main() {
             "It asks Recipes to pair."))
     check("add, the steps for an advert with no machine name", KeyWords.addSteps("", "Recipes").first(),
         "Check home’s words.")
+    // PF11b: what Engine.pairSend's answer means, for Pair and the add alike.
+    check("send, the word matched and the request went", KeyWords.afterSend("ok:sent"), KeyWords.Sent.SENT)
+    check("send, a wrong word is not sent", KeyWords.afterSend("ok:"), KeyWords.Sent.WRONG_WORD)
+    check("send, a request that failed after the word matched",
+        KeyWords.afterSend("error:That code is used up. Type the one this machine shows now."), KeyWords.Sent.FAILED)
     check("pairAsk's answer from an engine with no position",
         KeyWords.asked("media-nuc\tw"), KeyWords.Asked("media-nuc", "w", null, null))
 

@@ -165,6 +165,18 @@ object KeyWords {
     const val PAIR_CHECK_NOTE = "Nothing is sent until the word matches."
     const val ADD_CHECK_NOTE = "Nothing is pulled and no pairing is asked for until the word matches."
 
+    // What Engine.pairSend's answer means. "ok:sent": the word matched and
+    // the request went. Any other "ok:": the word was not home's, and nothing
+    // was sent; Pair and the add both stop there. Anything else: the word
+    // matched and the request failed, and the answer says why.
+    enum class Sent { SENT, WRONG_WORD, FAILED }
+
+    fun afterSend(answer: String): Sent = when {
+        answer == "ok:sent" -> Sent.SENT
+        answer.startsWith("ok:") -> Sent.WRONG_WORD
+        else -> Sent.FAILED
+    }
+
     // What an add does once Connect has answered (PF11; REVIEW 2558 item 9,
     // and security-coordinator's ruling on a home that sends no check).
     enum class AddNext { PULL, CHECK, STOP }
