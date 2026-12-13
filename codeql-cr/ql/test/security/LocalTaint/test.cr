@@ -61,7 +61,7 @@ def found_path(root : String, db)
 end
 
 def stopped_path(root : String, db)
-  # Cut to its file name.
+  # A bare basename can still be "..": a row.
   name = db.query_one("SELECT name FROM attachments", as: String)
   File.join(root, File.basename(name))
   # Tested in this method.

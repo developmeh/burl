@@ -2,3 +2,4 @@
 | test.cr:54:10:54:30 | Call | Path joined from an unchecked value (File.join): name. |
 | test.cr:57:13:57:33 | Call | Path joined from an unchecked value (File.join): name. |
 | test.cr:75:13:75:34 | Call | Path joined from an unchecked value (File.join): other. |
+| test.cr:83:13:83:48 | Call | Path joined from an unchecked value (File.join): File.basename(...). |

@@ -380,8 +380,9 @@ private predicate castToNumberOrBool(Ast::AstNode n) {
 /**
  * Holds if a value that passes through `n` can do no harm of kind `kind`
  * after it: a number, a value quoted for the shell, a file name with its
- * directories cut off, a local the method tests, or a name quoted for SQL
- * by a call `sqlIdentifierQuote` names.
+ * directories cut off and literal text on both sides (`isEnclosedBasename`),
+ * a local the method tests, or a name quoted for SQL by a call
+ * `sqlIdentifierQuote` names.
  */
 predicate isBarrier(Ast::AstNode n, string kind) {
   kind = ["shell", "sql", "path"] and
@@ -393,7 +394,7 @@ predicate isBarrier(Ast::AstNode n, string kind) {
   or
   kind = "path" and
   (
-    n.(Ast::Call).getName() = "basename"
+    isEnclosedBasename(n)
     or
     exists(Ast::Var v | v = n | testsVariable(enclosingDef(v), v.getName()))
   )

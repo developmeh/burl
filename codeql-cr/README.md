@@ -104,9 +104,10 @@ name)` hold what `name` held. A call with no receiver, or on `self`, is
 followed into the method of that name in the same class or module, and
 back out through what the method returns. The value stops at a number
 (`to_i`, `.as(Int64)`, `size`), at `Process.quote` for a command, and at
-`File.basename` or a local the method tests for a path. An assignment
-ends what a local held only when it always runs: one inside a branch, a
-loop or a block does not. `ql/lib/LocalFlow.qll` is the whole of it, and
+a `File.basename` pasted between literal text on both sides, or a
+local the method tests, for a path (a bare basename can be `..`). An assignment ends what a
+local held only when it always runs: one inside a branch, a loop or a
+block does not. `ql/lib/LocalFlow.qll` is the whole of it, and
 `ql/test/security/LocalTaint/test.cr` has a planted path through four
 assignments, the same path stopped by a quote, and the cases it gets
 wrong.

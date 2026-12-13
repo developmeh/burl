@@ -23,7 +23,7 @@ end
 def passed_over(root : String, name : String)
   # Nothing but the base and text written in the source.
   File.join(root, "notes.txt")
-  # The file name alone.
+  # A bare basename can still be "..": a row, unlike the rest here.
   File.join(root, File.basename(name))
   # A constant and an instance variable.
   File.join(root, NOTES_DIR)
@@ -73,4 +73,12 @@ def digest_names(root : String, identity : String)
   other = Digest::SHA256.hexdigest(identity)
   other = identity
   File.read(File.join(root, other))
+end
+
+def basenames(root : String, name : String)
+  # A basename between literal text on both sides cannot be "..", "." or
+  # empty: no alert.
+  File.read(File.join(root, ".#{File.basename(name)}.lock"))
+  # A bare basename joined can be "..": an alert.
+  File.read(File.join(root, File.basename(name)))
 end

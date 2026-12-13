@@ -10,10 +10,10 @@
  *              the same variable or with it as an argument, whatever the
  *              test is for. The first part is taken as the base directory
  *              and is not looked at. Neither is a constant, an instance
- *              variable, a `File.basename(...)` (which alone does not make
- *              a part safe: the basename of `a/..` is `..`), or a hex
- *              digest (`hexdigest`, a slice of one, or a local the method
- *              assigns only that).
+ *              variable, a `File.basename(...)` pasted between literal
+ *              text on both sides (a bare one can be `..`: the basename of
+ *              `a/..`), or a hex digest (`hexdigest`, a slice of one, or a
+ *              local the method assigns only that).
  * @kind table
  * @id crystal/security/unchecked-path-join
  */

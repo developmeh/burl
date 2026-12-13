@@ -161,9 +161,23 @@ predicate isPassedOver(Ast::AstNode v) {
   v instanceof Ast::Path or
   v instanceof Ast::InstanceVar or
   v instanceof Ast::ClassVar or
-  v.(Ast::Call).getName() = "basename" or
+  isEnclosedBasename(v) or
   isHexDigest(v) or
   isHexDigestLocal(v)
+}
+
+/**
+ * Holds if `n` is a `basename` call pasted into a string with literal
+ * text right before and right after it: `".#{File.basename(p)}.lock"`.
+ * The part it makes can then never be `..`, `.` or empty. A basename by
+ * itself can: the basename of `a/..` is `..`.
+ */
+predicate isEnclosedBasename(Ast::AstNode n) {
+  n.(Ast::Call).getName() = "basename" and
+  exists(Ast::StringInterpolation s, int i | s.getExpressions(i) = n |
+    s.getExpressions(i - 1).(Ast::StringLiteral).getValue() != "" and
+    s.getExpressions(i + 1).(Ast::StringLiteral).getValue() != ""
+  )
 }
 
 /** Holds if `n` is a hex digest, whose text is only `0-9a-f`: `hexdigest(...)`, or a slice of one (`[0, 32]`). */

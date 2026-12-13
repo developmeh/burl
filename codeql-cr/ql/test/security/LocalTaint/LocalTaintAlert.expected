@@ -3,6 +3,7 @@
 | test.cr:34:3:34:20 | Call | A value from ENV reaches sql (exec). |
 | test.cr:54:5:54:25 | Call | A value from database row reaches path (File.join). |
 | test.cr:60:3:60:42 | Call | A value from STDIN reaches path (File.read with a pasted path). |
+| test.cr:66:3:66:38 | Call | A value from database row reaches path (File.join). |
 | test.cr:76:3:76:17 | Call | A value from ARGV reaches shell (system command, shell). |
 | test.cr:83:13:83:24 | Call | A value from ARGV reaches shell (backticks command, shell). |
 | test.cr:105:3:105:17 | Call | A value from ARGV reaches shell (system command, shell). |

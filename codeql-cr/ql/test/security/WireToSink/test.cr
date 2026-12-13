@@ -41,7 +41,7 @@ end
 
 def checked_basename(root, text)
   parsed = JSON.parse(text)
-  File.join(root, File.basename(parsed["name"].as_s))
+  File.join(root, File.basename(parsed["name"].as_s)) # row: a bare basename can be ".."
 end
 
 def checked_number(db, text)

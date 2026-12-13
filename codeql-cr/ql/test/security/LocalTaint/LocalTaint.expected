@@ -3,6 +3,7 @@
 | test.cr | 34 | found_sql | sql | exec | ENV | 33 | 1 | statement |
 | test.cr | 54 | found_path | path | File.join | database row | 52 | 1 | names |
 | test.cr | 60 | found_path | path | File.read with a pasted path | STDIN | 57 | 2 | first > folder |
+| test.cr | 66 | stopped_path | path | File.join | database row | 65 | 1 | name |
 | test.cr | 76 | found_replaced_late | shell | system command, shell | ARGV | 75 | 1 | command |
 | test.cr | 83 | found_before_replaced | shell | backticks command, shell | ARGV | 82 | 1 | command |
 | test.cr | 105 | found_added | shell | system command, shell | ARGV | 103 | 1 | command |
