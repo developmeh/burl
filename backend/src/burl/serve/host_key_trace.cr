@@ -10,7 +10,10 @@ module Burl
     # when it offers none, the old proof alone is checked, as before.
     #
     # One span per `Client.identify`, `burl.serve.host_key`, naming the
-    # choice, why, and the version offered. No address, key or
+    # choice, why, and the version offered. It is emitted before the
+    # check runs, so it records the choice and not whether the reply
+    # passed: a reply that fails raises `Client::Unverified`, which says
+    # so to the caller. No address, key or
     # fingerprint (ADR-0044 §3). How often askers meet a home that offers
     # no key is how long the old key alone is still being relied on.
     module HostKeyTrace
