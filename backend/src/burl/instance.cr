@@ -1,5 +1,6 @@
 require "socket"
 require "./database"
+require "./peer_uid"
 
 module Burl
   # Reaching the burl that already has a given `.burl` open (#520).
@@ -379,6 +380,12 @@ module Burl
     # seconds is a peer that is not going to answer.
     EXCHANGE_TIMEOUT = 2.seconds
 
+    # The user a socket's listener must run as for a request to be sent to
+    # it: this process's own. A socket another user's process accepted is
+    # answered as nobody being there. A seam so a spec can stand in for
+    # another user.
+    class_property expected_uid : UInt32 = PeerUid.own
+
     # The round trip, against a socket path rather than a database path,
     # because `.bind` has to ask the same question about a socket it is
     # *failing to bind* and there is no database handy to derive it from.
@@ -428,6 +435,7 @@ module Burl
       end
 
       begin
+        return Answer::Absent unless PeerUid.allowed?(socket, expected_uid)
         socket.read_timeout = timeout
         socket.write_timeout = timeout
         socket.puts(request)

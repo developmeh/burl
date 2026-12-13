@@ -68,3 +68,51 @@ describe "ATREST L1: lock files are this user's alone" do
   end
 end
 
+# A stand-in listener in `dir`, answering every line "ok" and recording it.
+private def sal_listener(dir : String, & : Array(String) ->)
+  heard = [] of String
+  server = UNIXServer.new(File.join(dir, "stand-in.sock"))
+  spawn do
+    while client = server.accept?
+      if line = client.gets
+        heard << line
+        client.puts(Burl::Instance::ACK)
+        client.flush
+      end
+      client.close
+    end
+  end
+  Fiber.yield
+  begin
+    yield heard
+  ensure
+    server.close
+  end
+end
+
+describe "ATREST L2: a handoff is sent only to this user's own burl" do
+  it "sends nothing to a socket whose listener runs as another user" do
+    sal_scratch do |dir|
+      sal_listener(dir) do |heard|
+        saved = Burl::Instance.expected_uid
+        Burl::Instance.expected_uid = Burl::PeerUid.own + 1
+        begin
+          Burl::Instance.deliver_to_most_recent("import burl://import/x", dir).should be_false
+        ensure
+          Burl::Instance.expected_uid = saved
+        end
+        heard.should be_empty
+      end
+    end
+  end
+
+  it "sends to a socket of this user's own (control)" do
+    sal_scratch do |dir|
+      sal_listener(dir) do |heard|
+        Burl::Instance.deliver_to_most_recent("import burl://import/x", dir).should be_true
+        heard.should eq(["import burl://import/x"])
+      end
+    end
+  end
+end
+
