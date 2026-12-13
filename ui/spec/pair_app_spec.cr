@@ -124,11 +124,11 @@ private def with_pairapp(&)
 end
 
 # A serving home in its own notebook, with `home` as its root.
-private def with_pair_home(home : Burl::Identity::Root, receive : Bool = false, &)
+private def with_pair_home(home : Burl::Identity::Root, receive : Bool = false,
+                           gate : Burl::Serve::Gate = Burl::Serve::Gate.new, &)
   with_test_db do |db|
     Burl::Notes.new(db.db).create(nil, "Home note", body: "on home")
     db.save
-    gate = Burl::Serve::Gate.new
     host = Burl::Serve::Host.new(db, gate, log: nil, receive_enabled: receive,
       home_root: -> { home.as(Burl::Identity::Root?) })
     host.bind("127.0.0.1", 0)
@@ -570,6 +570,90 @@ describe "The chip's address (burl-support2's Low 2 on 44e9b5f1)" do
       app.sync_address("http://[fe80::1]:7373").should eq("fe80::1:7373")
       app.sync_address("http://192.168.1.40:7373").should eq("192.168.1.40:7373")
       app.sync_address("http://192.168.1.40").should eq("192.168.1.40:80")
+    end
+  end
+end
+
+class Burl::UI::App
+  def pairapp_log!(io : IO) : Nil
+    @refusal_log = io
+  end
+end
+
+# Answers every request with 502 and no body, as a proxy might.
+private def with_pairapp_bare_server(&)
+  server = HTTP::Server.new { |context| context.response.status_code = 502 }
+  address = server.bind_tcp("127.0.0.1", 0)
+  spawn { server.listen }
+  Fiber.yield
+  begin
+    yield "http://127.0.0.1:#{address.port}", "127.0.0.1:#{address.port}"
+  ensure
+    server.close
+  end
+end
+
+# Plan 2542, WORDS: Pair shows the host's own sentence, with no "the host
+# answered N:" before it; the status goes to the log line.
+describe "What Pair says when home answers no (plan 2542, WORDS)" do
+  it "shows a router notebook's not-showing sentence alone, the status in the log line only" do
+    with_pairapp do |app, agent, store, _db|
+      store.update! { |c| c.global = pairapp_key(agent, "pauls-mbp") }
+      home = pairapp_key(agent, "nixos")
+      with_pair_home(home, gate: Burl::Serve::Gate.new(on_demand: true)) do |host, _gate, _home_db|
+        log = IO::Memory.new
+        app.pairapp_log!(log)
+        app.pairapp_fields!(host.base_url, "123456")
+        app.pair_start!
+        app.pairapp_error.should eq(host.not_showing_sentence)
+        log.to_s.should contain("401")
+      end
+    end
+  end
+
+  it "shows the not-showing sentence when the showing ends before the word is typed" do
+    with_pairapp do |app, agent, store, _db|
+      store.update! { |c| c.global = pairapp_key(agent, "pauls-mbp") }
+      home = pairapp_key(agent, "nixos")
+      gate = Burl::Serve::Gate.new(on_demand: true)
+      with_pair_home(home, gate: gate) do |host, _gate, _home_db|
+        app.pairapp_log!(IO::Memory.new)
+        gate.show!
+        app.pairapp_fields!(host.base_url, gate.code)
+        app.pair_start!
+        gate.hide!
+        pairapp_check!(app)
+        app.pairapp_error.should eq(host.not_showing_sentence)
+        host.pair_requests.should be_empty
+      end
+    end
+  end
+
+  it "says a wrong code in plain words" do
+    with_pairapp do |app, agent, store, _db|
+      store.update! { |c| c.global = pairapp_key(agent, "pauls-mbp") }
+      home = pairapp_key(agent, "nixos")
+      with_pair_home(home) do |host, gate, _home_db|
+        app.pairapp_log!(IO::Memory.new)
+        app.pairapp_fields!(host.base_url, gate.code == "000000" ? "111111" : "000000")
+        app.pair_start!
+        app.pairapp_error.should eq(
+          "That code is not the one #{host.base_url.sub("http://", "")} shows. Type the code it shows now.")
+      end
+    end
+  end
+
+  it "says Pairing stopped when the answer has no sentence" do
+    with_pairapp do |app, agent, store, _db|
+      store.update! { |c| c.global = pairapp_key(agent, "pauls-mbp") }
+      with_pairapp_bare_server do |url, host_port|
+        log = IO::Memory.new
+        app.pairapp_log!(log)
+        app.pairapp_fields!(url, "123456")
+        app.pair_start!
+        app.pairapp_error.should eq("Pairing stopped. #{host_port} gave no reason.")
+        log.to_s.should contain("502")
+      end
     end
   end
 end
