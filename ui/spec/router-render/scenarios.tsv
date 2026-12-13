@@ -45,6 +45,12 @@ router-9c-receiving-waiting	840x560
 router-9d-held-forks	840x560
 router-9e-held-forks-forget	840x560
 router-9f-held-forks-empty	840x560
+# Plan 2583 PF3 (frames f1-router-no-code-showing, f1-router-code-ended-request-still-waits and f3-router-code-with-words on
+# REVIEW 2558): a notebook with no code showing; one whose code ran out while a request made then still waits; and a code
+# showing with this router's words under it.
+router-pf3-no-code	840x560
+router-pf3-code-ended	840x560
+router-pf3-code-words	840x560
 # ROUTER-4b-1 (frame router-2): "Choose..." opens the file browser over the attach form, on a folder of
 # notebooks with a file selected. The browse/ folder beside the fixtures is what it lists.
 router-2-choose	840x560

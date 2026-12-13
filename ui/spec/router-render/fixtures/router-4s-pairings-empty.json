@@ -4,4 +4,4 @@
 ],
  "status": {"host": "nixos", "bind": "0.0.0.0", "port": 7374, "all_interfaces": true, "up_seconds": 277200, "notebooks": 2, "serving": 2, "lan_saved": true},
  "selected": "Work",
- "pairs": {"notebook": "Work", "code": "075318", "code_left": 44, "requests": [], "keys": []}}
+ "pairs": {"notebook": "Work", "code": "075318", "code_left": 44, "showing_left": 278, "requests": [], "keys": []}}

@@ -58,13 +58,18 @@ export PORT
 echo "service on 127.0.0.1:$PORT"
 echo 0 > "$t/n"
 shot() { n=$(( $(cat "$t/n") + 1 )); echo $n > "$t/n"; f="$shots/$(printf %02d $n)-$1.png"; sleep 0.4; import -window root -crop "840x560+$wx+$wy" +repage "$f"; echo "$f"; }
-# What ticks on the page, masked out of every comparison: the header's uptime strip, the code box, the request's
-# countdown, and the detail line of each key row. That line says "last synced HH:MM today", and the phone's signed reads
-# move it, so a minute rolling over between two frames changed it (the flake: "Cancel did not restore the page").
-# A key row's detail sits at one of four heights, with or without a waiting request above the keys (measured:
-# 270, 324 with no request, 414, 468 with one), so all four are masked; a key's name, its buttons and its state words on other lines still differ.
-mask() { magick "$1" -fill black -draw "rectangle 270,40 840,64" -draw "rectangle 24,144 384,200" -draw "rectangle 24,0 840,4" -draw "rectangle 280,298 560,324" \
-  -draw "rectangle 36,270 336,292" -draw "rectangle 36,324 336,346" -draw "rectangle 36,414 336,436" -draw "rectangle 36,468 336,490" "$2"; }
+# What ticks on the page, masked out of every comparison: the header's uptime strip, the code box's left part (the
+# code, its step and the time it keeps showing; its buttons on the right are not masked, so Show a code, Copy and Hide
+# still differ), the request's countdown, and the detail line of each key row. That line says "last synced HH:MM
+# today", and the phone's signed reads move it, so a minute rolling over between two frames changed it (the flake:
+# "Cancel did not restore the page"). A key row's detail sits at one of four heights, with or without a waiting request
+# above the keys: 270, 324 with no request, 414, 468 with one, and 30 lower while a code shows with this router's words
+# under it (plan 2583, PF3), so all eight are masked, and the countdown at both of its heights; a key's name, its
+# buttons and its state words on other lines still differ.
+mask() { magick "$1" -fill black -draw "rectangle 270,40 840,64" -draw "rectangle 24,144 282,208" -draw "rectangle 24,0 840,4" \
+  -draw "rectangle 280,298 560,324" -draw "rectangle 280,328 560,358" \
+  -draw "rectangle 36,270 336,292" -draw "rectangle 36,324 336,346" -draw "rectangle 36,414 336,436" -draw "rectangle 36,468 336,490" \
+  -draw "rectangle 36,300 336,322" -draw "rectangle 36,354 336,376" -draw "rectangle 36,444 336,466" -draw "rectangle 36,498 336,520" "$2"; }
 same() { mask "$1" "$t/ma.png"; mask "$2" "$t/mb.png"; [ "$(compare -metric AE -fuzz 0 "$t/ma.png" "$t/mb.png" null: 2>&1 | awk '{print $1}')" = 0 ]; }
 # The window acts on a press it sees in a frame, and a box under load draws a frame in a second or more: a press and release inside
 # one frame is no press. So the button is held 2.5 s, and a step that expects a change re-clicks once every 10 s it sees none
@@ -80,7 +85,8 @@ regions() { # <png> <colour>
     -define connected-components:verbose=true -define connected-components:area-threshold=400 -connected-components 4 null: 2>/dev/null |
     awk '$NF ~ /255,0,0/ { split($2, a, /[x+]/); y = a[4] + a[2] / 2; if (y > 30 && y < 535) printf "%d %d\n", a[3] + a[1] / 2, y }' | sort -n -k2,2 -k1,1
 }
-primary() { regions "$1" "$SKY" | head -1; }                       # Allow, or the dialog's Revoke key
+primary() { regions "$1" "$SKY" | head -1; }                       # Allow, Show a code, or the dialog's Revoke key
+code_hide() { regions "$1" "$GREY" | awk '$1 > 24 && $1 < 384 && $2 > 144 && $2 < 212' | tail -1; }  # Hide: the code box's lower grey
 beside() { # <png> <n>: the n-th grey button to the right of the primary one, on its row (Reject; Stop instead, Cancel)
   local sx sy; read -r sx sy <<<"$(primary "$1")"; [ -n "${sx:-}" ] || return 0
   regions "$1" "$GREY" | awk -v sx="$sx" -v sy="$sy" '$1 > sx && $2 - sy < 6 && sy - $2 < 6' | sort -n -k1,1 | sed -n "${2}p"
@@ -208,12 +214,39 @@ focus_when_viewable || exit 1
 await_boot || { echo "FAIL: the window never drew its list"; window_report "$t/window.log"; exit 1; }
 if [ -n "${PRESSES_TEST_LATEMAP:-}" ]; then echo "test hook: the late-mapped window took the focus and drew its list; stopping here"; exit 0; fi
 
+# What the router service answers about recipes, as one JSON line, read by the phone tool over the control socket.
+ctl() { phone control "$1" recipes 2>&1 | tail -1; }
+ctl_has() { ctl "$1" | grep -qF -- "$2"; }
+expect_ctl() { await ctl_has "$1" "$2" && ok "$3: $1 says $2" || fail "$3: wanted $2 from $1, got \"$(ctl "$1")\""; }
+# A code shows for 5 minutes (plan 2583, PF1). The phone tool's own reads show it again each time; a section that
+# presses for a while with no phone read first starts the 5 minutes over, so the page keeps one layout throughout.
+keep_showing() { ctl show-code >/dev/null; }
+
 click 60 120; click 420 266       # select Recipes, open its page (the two fixed positions)
-p0="$(settle page-empty)"
+c0="$(settle page-no-code)"
 # A test hook, to prove the window report: PRESSES_TEST_KILL=<signal name> sends that signal to the window here, and the run
 # then has to say what happened to it (burl-router-presses-windowdeath). Unset, nothing happens.
 if [ -n "${PRESSES_TEST_KILL:-}" ]; then echo "test hook: sending SIG$PRESSES_TEST_KILL to the window"; kill -"$PRESSES_TEST_KILL" "$wpid"; sleep 1; fi
-# The finder has to be able to say "nothing": a page with no request has no primary button.
+
+# --- Show a code and Hide (plan 2583, PF3) ----------------------------------------------------------------------
+# Opening the page shows no code, and the window's reading every 2 seconds never starts one: only the button does.
+# Each press is judged by what the service then says, not by what was drawn.
+ctl_has code-state '"showing":false' && ok "absence: opening the page shows no code" || fail "a code shows after only opening the page: $(ctl code-state)"
+sleep 5
+ctl_has code-state '"showing":false' && ok "absence: two of the page's readings later, still no code" || fail "the page's readings showed a code: $(ctl code-state)"
+press "Show a code" $(primary "$c0")
+c1="$(moved "$c0" code-showing)"
+same "$c0" "$c1" && fail "Show a code changed nothing on the page" || ok "Show a code changed the page (the code, Copy and Hide)"
+expect_ctl code-state '"showing":true' "after Show a code"
+press "Hide" $(code_hide "$c1")
+c2="$(moved "$c1" after-hide)"
+same "$c1" "$c2" && fail "Hide changed nothing on the page" || ok "Hide changed the page (Show a code again)"
+expect_ctl code-state '"showing":false' "after Hide"
+
+# The rest presses with a code showing, as a person pairing does.
+keep_showing
+p0="$(moved "$c2" page-empty)"
+# The finder has to be able to say "nothing": a page with a code showing and no request has no primary button.
 [ -z "$(primary "$p0")" ] && ok "absence: the empty page has no primary button to find" || fail "the finder found a primary button on the empty page"
 
 # --- Allow ---------------------------------------------------------------------------------------------------
@@ -234,9 +267,9 @@ expect_roots phone1 "200" "after Allow"
 p2="$(settle after-allow-and-read)"
 # The mask has to hide a changed "last synced" line and nothing else: a copy of this frame with that line painted over
 # is the same frame (the minute rolling over), and a copy with the Stop button painted over is not (a real change).
-magick "$p2" -fill white -draw "rectangle 38,272 230,290" "$t/minute.png"
+magick "$p2" -fill white -draw "rectangle 38,302 230,320" "$t/minute.png"
 same "$p2" "$t/minute.png" && ok "control: a changed last-synced line is not a difference" || fail "control: the mask did not hide a changed last-synced line"
-magick "$p2" -fill white -draw "rectangle 566,258 666,280" "$t/button.png"
+magick "$p2" -fill white -draw "rectangle 566,288 666,310" "$t/button.png"
 same "$p2" "$t/button.png" && fail "control: a changed button was not seen as a difference" || ok "control: a changed button is a difference"
 
 # --- Stop and Start ------------------------------------------------------------------------------------------
@@ -297,9 +330,6 @@ expect_roots phone2 "401 unlinked" "after Reject"
 # The tick and the Held forks button are the two controls this section presses; their places are the frame's own
 # (REVIEW 1708), and each press is judged by what the router then does with a phone's push, not by what was drawn.
 # A phone's push pulls a fork first, as a phone's Sync does, so each push leaves one held fork at home.
-ctl() { phone control "$1" recipes 2>&1 | tail -1; }
-ctl_has() { ctl "$1" | grep -qF -- "$2"; }
-expect_ctl() { await ctl_has "$1" "$2" && ok "$3: $1 says $2" || fail "$3: wanted $2 from $1, got \"$(ctl "$1")\""; }
 expect_push() { got="$(phone push recipes Seed "$1" 2>&1 | tail -1)"; [ "$got" = "$2" ] && ok "$3: the router answered the phone's push \"$got\"" || fail "$3: wanted \"$2\" for the push, got \"$got\""; }
 left_of() { # <png> <n>: the n-th grey button to the left of the primary one on its row, nearest first (the question's Cancel)
   local sx sy; read -r sx sy <<<"$(primary "$1")"; [ -n "${sx:-}" ] || return 0
@@ -309,6 +339,7 @@ TICK="420 156"; FORKS_BUTTON="611 73"
 expect_ctl receiving '"receive":false' "by default"
 expect_push "From the phone" "403 receive-off" "absence: Receiving is off until it is ticked"
 expect_ctl receiving '"forks":1' "the push pulled a fork first"
+keep_showing
 r0="$(settle receiving-off)"
 sleep 3; r0b="$(shot receiving-off-after-hold)"
 same "$r0" "$r0b" && ok "absence: the page holds with no press" || fail "the page changed with no press"
@@ -328,6 +359,7 @@ expect_push "Second note" "403 receive-off" "after unticking"
 expect_ctl receiving '"forks":3' "three pushes pulled three forks"
 
 # Held forks: the window counts them, lists them, and Forget frees one.
+keep_showing
 r3="$(settle forks-counted)"
 press "Held forks..." $FORKS_BUTTON
 r4="$(moved "$r3" held-forks)"
