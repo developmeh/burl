@@ -356,7 +356,7 @@ module Burl
           # verdict is kept and drawn rather than discarded, because
           # "new; pinned" and "pinned" are the two states trust-on-first-
           # use exists to let a person tell apart.
-          identity, verdict = Burl::Serve::Client.authenticate(url, code)
+          identity, verdict = Burl::Serve::Client.authenticate(url, code, expect: disc_pull_fingerprint)
           @pull_identity = identity
           @pull_fingerprint = identity.fingerprint
           @pull_verdict = pull_verdict_label(verdict)
@@ -376,6 +376,7 @@ module Burl
           # here too. Anything else is named by class, on
           # `#start_serving!`'s shape.
           @pull_error = ex.is_a?(Burl::Import::Refused) ? ex.message : "#{ex.class}: #{ex.message}"
+          @pull_error = disc_other_host_text("Nothing was fetched.") || @pull_error if ex.is_a?(Burl::Serve::Client::OtherHost)
         end
       end
 

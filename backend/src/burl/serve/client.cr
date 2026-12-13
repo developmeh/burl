@@ -87,6 +87,8 @@ module Burl
       # screen the code was read off.
       class Unverified < Error; end
 
+      class OtherHost < Unverified; end # the key offered is not the one expected
+
       # Nothing answered at all: no server at that address, the machine
       # is off the network, or the connection timed out. Its own class
       # so a caller can tell "the host said no" (`Refused`) from "there
@@ -193,7 +195,7 @@ module Burl
                             known_hosts : String = KnownHosts.path) : {Identity, KnownHosts::Verdict}
         identity = identify(base_url, code)
         if (named = expect || paired_host(code)) && named != identity.fingerprint
-          raise Unverified.new(other_host_sentence(base_url, code, expect, identity.fingerprint, named))
+          raise OtherHost.new(other_host_sentence(base_url, code, expect, identity.fingerprint, named))
         end
         {identity, KnownHosts.check!(base_url, identity.fingerprint, known_hosts)}
       end

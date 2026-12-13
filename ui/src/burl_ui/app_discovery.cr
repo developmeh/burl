@@ -288,6 +288,28 @@ module Burl
         source.snapshot.rows.find { |r| r.base_url == url }.try(&.name)
       end
 
+      # The fingerprint of the listed row the address field names, or nil
+      # when the address was typed or the row carries none. Pull and Send
+      # take only a host that proves this key at that address.
+      def disc_pull_fingerprint : String?
+        return nil unless source = @disc_source
+        url = @pull_url_field.text.strip
+        source.snapshot.rows.find { |r| r.base_url == url }.try(&.fingerprint)
+      end
+
+      # Said when the host at a listed row's address proved a key other
+      # than the one the row showed: the address, the row's name, and what
+      # did not happen.
+      DISC_OTHER_HOST = "%s is not %s. %s"
+
+      # `DISC_OTHER_HOST` for the row the address field names, ending in
+      # `outcome`; nil when the address was typed, so nothing was picked.
+      def disc_other_host_text(outcome : String) : String?
+        return nil unless disc_pull_fingerprint
+        name = disc_pull_name || return nil
+        DISC_OTHER_HOST % {@pull_url_field.text.strip, name, outcome}
+      end
+
       # The release edge of a click inside the band, from `#update_serve`.
       # True when it landed on a row.
       private def disc_click? : Bool

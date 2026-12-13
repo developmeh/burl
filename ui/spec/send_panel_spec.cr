@@ -61,6 +61,20 @@ class Burl::UI::App
     retire_send_check_if_edited!
   end
 
+  def usp_pull_error : String?
+    @pull_error
+  end
+
+  # The Serve panel's list holds one row: `url`'s address, showing
+  # `fingerprint`.
+  def usp_listed!(url : String, fingerprint : String?) : Nil
+    at = URI.parse(url)
+    row = Burl::Discovery::Listing::Row.new("nixos", "nixos", at.host.not_nil!, at.port.not_nil!.to_u16,
+      Burl::Discovery::Listing::Sources::Lan, fingerprint)
+    use_discovery_source!(Burl::Discovery::FakeListing.new(Burl::Discovery::Listing::Snapshot.new(
+      Burl::Discovery::Listing::State::Listed, [row], taken_at: Time.utc)))
+  end
+
   def usp_pull_check! : Nil
     pull_check!
   end
@@ -344,6 +358,38 @@ describe "the Serve panel's Send (plan 412 F3-P2)" do
       # Nothing was asked, so there is no refusal either.
       app.usp_send_error.should be_nil
       app.usp_pull_stage.should eq("fetching")
+    end
+  end
+
+  # A row in the list shows a key. Pull and Send from that row go on only
+  # with a host that proves it.
+  it "stops Pull and Send when the host at a picked row's address proves another key" do
+    usp_home do |home, host, gate, plan|
+      usp_fork_app(home, plan) do |app, _fork, _made|
+        app.usp_fields!(host.base_url, gate.code)
+        app.usp_listed!(host.base_url, Burl::Serve::HostKey.generate.fingerprint)
+        app.usp_pull_check!
+        app.usp_pull_error.should eq("#{host.base_url} is not nixos. Nothing was fetched.")
+        app.usp_pull_stage.should eq("ask")
+        app.send_check!
+        app.usp_send_error.should eq("#{host.base_url} is not nixos. Nothing was sent.")
+        app.usp_send_stage.should eq("ask")
+      end
+    end
+  end
+
+  it "control: goes on when the host at a picked row's address proves the row's key" do
+    usp_home do |home, host, gate, plan|
+      usp_fork_app(home, plan) do |app, _fork, _made|
+        app.usp_fields!(host.base_url, gate.code)
+        app.usp_listed!(host.base_url, host.host_key.fingerprint)
+        app.usp_pull_check!
+        app.usp_pull_error.should be_nil
+        app.usp_pull_stage.should eq("related")
+        app.send_check!
+        app.usp_send_error.should be_nil
+        app.usp_send_stage.should eq("related")
+      end
     end
   end
 end
