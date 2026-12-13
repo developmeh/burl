@@ -257,6 +257,34 @@ describe "the import preview names every change (plan 280, PREVIEWGAPS)" do
       end
     end
 
+    # The mirror: a folder the copy moved back out of the Archive, and the
+    # note under it, are writable again at home after the import.
+    it "rows every note a folder moved out of the Archive makes writable, the folder first" do
+      with_test_db do |home|
+        notes = Burl::Notes.new(home.db)
+        notes.create(nil, "Alpha", body: "alpha one")
+        folder = notes.create(nil, "Folder", body: "folder one")
+        notes.create(folder.id, "Kept", body: "kept one")
+        Burl::Archive.archive!(notes, folder.id)
+        home.save
+        with_scratch_path do |copy_path|
+          home.publish_copy_to(copy_path)
+          ipr_change(copy_path) do |copy, theirs|
+            id = ipr_titled(copy, "Folder").id
+            theirs.atomically do
+              theirs.move(id, nil, theirs.next_sort_key(nil))
+              theirs.set_archived(id, false)
+            end
+          end
+          report = home.import_report(copy_path)
+          report.notes.select { |row| row.kind == "unarchived" }.map(&.title).should eq(["Folder", "Kept"])
+          report.notes.none? { |row| row.kind == "archived" }.should be_true
+          home.import_from!(copy_path).note_count.should eq(report.notes.size)
+          home.db.query_one("SELECT archived FROM notes WHERE title = ?", "Kept", as: Int64).should eq(0)
+        end
+      end
+    end
+
     it "counts those notes in what Apply says it accepted" do
       ipr_copy do |home, copy_path|
         ipr_change(copy_path) do |copy, _|
