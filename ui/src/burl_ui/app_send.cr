@@ -189,7 +189,6 @@ module Burl
         @send_error = nil
         @send_stage = "sending"
         spawn do
-          snapshot = File.tempname("burl-send", ".burl")
           budget = Burl::YieldBudget.new
           progress = ->(so_far : Int64, total : Int64) do
             @send_bytes = so_far
@@ -215,9 +214,12 @@ module Burl
             sent = by_diff ? Burl::Serve::Client.send_up(url, code, db, held, progress: progress) : nil # rule:panelup
             unless sent
               @send_bytes = 0
-              send_snapshot!(exe, db, snapshot)
-              @send_total = File.size(snapshot)
-              sent = Burl::Serve::Client.send(url, code, snapshot, progress: progress)
+              # The snapshot sits in a directory only this user can enter.
+              sent = Burl::PrivateTemp.within(Dir.tempdir, "send.burl", "burl-send") do |snapshot|
+                send_snapshot!(exe, db, snapshot)
+                @send_total = File.size(snapshot)
+                Burl::Serve::Client.send(url, code, snapshot, progress: progress)
+              end
             end
             @send_sent = sent
             Burl::Serve::RecentHosts.record!(url, name)
@@ -227,7 +229,6 @@ module Burl
           rescue ex
             @send_failed = send_failure_text(url, ex, db.path)
           ensure
-            File.delete(snapshot) if File.exists?(snapshot)
             @send_done = true
           end
         end

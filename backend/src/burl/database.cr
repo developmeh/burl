@@ -21,6 +21,7 @@ require "./connection_setup"
 require "./migrate"
 require "./schema_knowledge"
 require "./device_id"
+require "./private_temp"
 # #563, ADR-0044 §1: the `burl.db.*` seams. Requiring it switches
 # nothing on -- `Burl::Trace.tracer` is `Tracer.disabled` until an entry
 # point says otherwise, and its `#span` yields and returns.
@@ -3226,6 +3227,8 @@ module Burl
                                     strip_attachments : Bool = false) : Strip::Report?
       strangers = COPY_ARTIFACTS.map { |suffix| path + suffix }.select { |p| File.exists?(p) }
 
+      # The copy takes this file's permission bits, not the umask's.
+      PrivateTemp.empty_like!(path, @path) unless in_memory? || File.exists?(path)
       @db.exec "VACUUM INTO :path", path
       Database.at_window("copy.after_image")
 

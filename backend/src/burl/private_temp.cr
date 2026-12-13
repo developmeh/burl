@@ -38,6 +38,32 @@ module Burl::PrivateTemp
     FileUtils.rm_rf(path)
   end
 
+  # Yields the path `name` inside a new `.dir` under `parent`, and removes
+  # the directory with whatever is in it when the block returns. For a
+  # whole-notebook snapshot that has to sit in the shared temp directory
+  # while it is sent or served. Answers the block's value.
+  def self.within(parent : String, name : String, prefix : String = "burl-private", &)
+    dir = self.dir(parent, prefix)
+    begin
+      yield File.join(dir, name)
+    ensure
+      remove_dir(dir)
+    end
+  end
+
+  # Makes `target` an empty file with `source`'s permission bits, for a
+  # writer that fills an empty file it is given (`VACUUM INTO`), so a copy
+  # of a notebook is as readable as the notebook and no more. The file is
+  # created at `MODE` and only then given `source`'s bits, so it is never
+  # wider than either while it is empty. Does nothing when `source` is not
+  # a file on disk, such as an in-memory session; the writer then makes
+  # `target` itself, as before.
+  def self.empty_like!(target : String, source : String) : Nil
+    mode = File.info?(source).try(&.permissions.value) || return
+    File.open(target, "wb", perm: MODE) { }
+    File.chmod(target, mode & 0o666)
+  end
+
   # `File.open(path, "wb")` for a file this process creates: the mode a
   # new file gets is `MODE`.
   def self.open_write(path : String, & : File ->)

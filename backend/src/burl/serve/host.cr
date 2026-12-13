@@ -1092,16 +1092,8 @@ module Burl
       end
 
       private def serve_snapshot(context : HTTP::Server::Context) : Nil
-        path = File.join(@spool, "burl-serve-#{Process.pid}-#{Random::Secure.hex(6)}.burl")
-        @database.publish_snapshot_to(path)
-
-        file = File.open(path, "rb")
+        file = open_snapshot
         begin
-          # Unlink while the handle is open: from here the snapshot has a
-          # reader and no name, so nothing has to remember to clean it up
-          # and a crash cannot leave it behind.
-          File.delete(path)
-
           # Two passes over the file, deliberately. The digest has to be
           # in a *header*, and a header is written before the body, so it
           # cannot be computed while streaming. The alternative -- HTTP
@@ -1179,3 +1171,4 @@ require "./host_call"
 require "./host_code_show"
 require "./host_reads"
 require "./host_sign_in"
+require "./host_snapshot"

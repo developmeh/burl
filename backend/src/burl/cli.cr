@@ -2196,14 +2196,10 @@ module Burl
           # whole snapshot, as before.
           held = answer.roots.map(&.hash).uniq!.select { |hash| db.merkle.object_kind(hash) }
           sent = Serve::Client.send_up(url, code, db, held) # rule:deskup
-          sent ||= begin
-            snapshot = File.tempname("burl-send", ".burl")
-            begin
-              db.publish_snapshot_to(snapshot)
-              Serve::Client.send(url, code, snapshot)
-            ensure
-              File.delete(snapshot) if File.exists?(snapshot)
-            end
+          # The snapshot sits in a directory only this user can enter.
+          sent ||= PrivateTemp.within(Dir.tempdir, "send.burl", "burl-send") do |snapshot|
+            db.publish_snapshot_to(snapshot)
+            Serve::Client.send(url, code, snapshot)
           end
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError | Serve::Client::Unreachable
           raise Serve::Client::Unreachable.new(Serve::Client.unreachable_sentence(url, path))

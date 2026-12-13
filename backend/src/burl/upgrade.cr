@@ -162,7 +162,9 @@ module Burl
     # A consistent copy of `path` as it is now, its write-ahead log
     # included, in its own format: `VACUUM INTO` copies the pages a
     # reader sees and keeps the header's user_version.
+    # The backup takes the notebook's permission bits, not the umask's.
     private def self.write_backup(path : String, target : String) : Nil
+      PrivateTemp.empty_like!(target, path)
       raw(path) { |conn| conn.exec "VACUUM INTO ?", target }
     end
 
