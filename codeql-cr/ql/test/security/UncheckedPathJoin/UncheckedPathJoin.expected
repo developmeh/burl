@@ -11,3 +11,5 @@
 | test.cr | 64 | joined_not_used | Path.new | name |
 | test.cr | 75 | digest_names | File.join | other |
 | test.cr | 83 | basenames | File.join | File.basename(...) |
+| test.cr | 92 | temp_names | File.join | Random::Secure.base64(...) |
+| test.cr | 94 | temp_names | File.join | prefix |

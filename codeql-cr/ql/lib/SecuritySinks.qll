@@ -163,7 +163,8 @@ predicate isPassedOver(Ast::AstNode v) {
   v instanceof Ast::ClassVar or
   isEnclosedBasename(v) or
   isHexDigest(v) or
-  isHexDigestLocal(v)
+  isHexDigestLocal(v) or
+  isProcessOrRandomName(v)
 }
 
 /**
@@ -178,6 +179,19 @@ predicate isEnclosedBasename(Ast::AstNode n) {
     s.getExpressions(i - 1).(Ast::StringLiteral).getValue() != "" and
     s.getExpressions(i + 1).(Ast::StringLiteral).getValue() != ""
   )
+}
+
+/**
+ * Holds if `n` is the process id or random text from `Random::Secure`
+ * that holds only letters, digits, `-`, `_` and `=`: `Process.pid`,
+ * `Random::Secure.hex(...)` or `Random::Secure.urlsafe_base64(...)`.
+ * It can never hold a `/` or be `..`. `Random::Secure.base64` can hold a
+ * `/`, so it is not one.
+ */
+predicate isProcessOrRandomName(Ast::AstNode n) {
+  isCallOn(n, "Process", "pid")
+  or
+  isCallOn(n, "Random::Secure", ["hex", "urlsafe_base64"])
 }
 
 /** Holds if `n` is a hex digest, whose text is only `0-9a-f`: `hexdigest(...)`, or a slice of one (`[0, 32]`). */

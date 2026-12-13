@@ -12,8 +12,10 @@
  *              and is not looked at. Neither is a constant, an instance
  *              variable, a `File.basename(...)` pasted between literal
  *              text on both sides (a bare one can be `..`: the basename of
- *              `a/..`), or a hex digest (`hexdigest`, a slice of one, or a
- *              local the method assigns only that).
+ *              `a/..`), a hex digest (`hexdigest`, a slice of one, or a
+ *              local the method assigns only that), or the process id or
+ *              random text that cannot hold a `/` (`Process.pid`,
+ *              `Random::Secure.hex` or `.urlsafe_base64`).
  * @kind table
  * @id crystal/security/unchecked-path-join
  */

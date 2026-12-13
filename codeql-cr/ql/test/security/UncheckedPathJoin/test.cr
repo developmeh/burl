@@ -82,3 +82,14 @@ def basenames(root : String, name : String)
   # A bare basename joined can be "..": an alert.
   File.read(File.join(root, File.basename(name)))
 end
+
+def temp_names(root : String, prefix : String)
+  # The process id and random text from Random::Secure hold no "/" and
+  # cannot be "..": no alert.
+  File.write(File.join(root, "x-#{Process.pid}-#{Random::Secure.hex(6)}.tmp"), "")
+  File.write(File.join(root, "y-#{Random::Secure.urlsafe_base64(9)}"), "")
+  # Base64 can hold "/": an alert.
+  File.write(File.join(root, "z-#{Random::Secure.base64(9)}"), "")
+  # A value beside them is still an alert of its own.
+  File.write(File.join(root, "#{prefix}-#{Process.pid}"), "")
+end

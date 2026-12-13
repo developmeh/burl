@@ -3,3 +3,5 @@
 | test.cr:57:13:57:33 | Call | Path joined from an unchecked value (File.join): name. |
 | test.cr:75:13:75:34 | Call | Path joined from an unchecked value (File.join): other. |
 | test.cr:83:13:83:48 | Call | Path joined from an unchecked value (File.join): File.basename(...). |
+| test.cr:92:14:92:61 | Call | Path joined from an unchecked value (File.join): Random::Secure.base64(...). |
+| test.cr:94:14:94:56 | Call | Path joined from an unchecked value (File.join): prefix. |
