@@ -357,26 +357,6 @@ predicate isSink(Ast::AstNode n, string kind, Ast::Call c, string how) {
   kind = "path" and n = joinedPart(c, how)
 }
 
-/** Holds if `name` is a method that gives back a number or a Bool, whatever it is called on. */
-bindingset[name]
-private predicate givesNumberOrBool(string name) {
-  name.regexpMatch("to_[iuf](8|16|32|64|128)?\\??") or
-  name =
-    [
-      "size", "bytesize", "count", "hash", "ord", "to_unix", "to_unix_ms", "==", "!=", "<", ">",
-      "<=", ">=", "<=>", "=~", "!~", "!", "empty?", "blank?", "nil?", "starts_with?", "ends_with?",
-      "includes?", "matches?", "valid?", "exists?", "file?", "directory?", "in?", "any?", "all?",
-      "none?", "is_a?", "responds_to?"
-    ]
-}
-
-/** Holds if `n` is `value.as(T)` or `value.as?(T)` with a number type or Bool for `T`. */
-private predicate castToNumberOrBool(Ast::AstNode n) {
-  exists(Ast::AstNode to | to = [n.(Ast::Cast).getTo(), n.(Ast::NilableCast).getTo()] |
-    pathName(to).regexpMatch("(::)?(U?Int(8|16|32|64|128)|Float(32|64)|Bool)")
-  )
-}
-
 /**
  * Holds if a value that passes through `n` can do no harm of kind `kind`
  * after it: a number, a value quoted for the shell, a file name with its

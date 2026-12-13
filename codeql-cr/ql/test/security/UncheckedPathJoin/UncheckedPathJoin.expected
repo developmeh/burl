@@ -13,3 +13,5 @@
 | test.cr | 83 | basenames | File.join | File.basename(...) |
 | test.cr | 92 | temp_names | File.join | Random::Secure.base64(...) |
 | test.cr | 94 | temp_names | File.join | prefix |
+| test.cr | 108 | numbered | File.join | name.to_s |
+| test.cr | 111 | numbered | File.join | other |

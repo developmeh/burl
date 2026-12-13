@@ -99,9 +99,172 @@ string lastName(Ast::Path p) { result = p.getNames(max(int i | exists(p.getNames
 
 /** Gets the value a body gives: its last statement, or the body itself when it is one. */
 Ast::AstNode bodyValue(Ast::AstNode body) {
-  result = body.(Ast::Expressions).getExpressions(max(int i | exists(body.(Ast::Expressions).getExpressions(i))))
+  result =
+    body.(Ast::Expressions)
+        .getExpressions(max(int i | exists(body.(Ast::Expressions).getExpressions(i))))
   or
   not body instanceof Ast::Expressions and result = body
+}
+
+// Numbers (plan 2542, N4).
+/** Holds if `name` is a method that gives back a number or a Bool, whatever it is called on. */
+bindingset[name]
+predicate givesNumberOrBool(string name) {
+  name.regexpMatch("to_[iuf](8|16|32|64|128)?\\??") or
+  name =
+    [
+      "size", "bytesize", "count", "hash", "ord", "to_unix", "to_unix_ms", "==", "!=", "<", ">",
+      "<=", ">=", "<=>", "=~", "!~", "!", "empty?", "blank?", "nil?", "starts_with?", "ends_with?",
+      "includes?", "matches?", "valid?", "exists?", "file?", "directory?", "in?", "any?", "all?",
+      "none?", "is_a?", "responds_to?"
+    ]
+}
+
+/** Holds if `n` is `value.as(T)` or `value.as?(T)` with a number type or Bool for `T`. */
+predicate castToNumberOrBool(Ast::AstNode n) {
+  exists(Ast::AstNode to | to = [n.(Ast::Cast).getTo(), n.(Ast::NilableCast).getTo()] |
+    pathName(to).regexpMatch("(::)?(U?Int(8|16|32|64|128)|Float(32|64)|Bool)")
+  )
+}
+
+/**
+ * Holds if `t`, a type as written, is a number type or Bool (`Int64`,
+ * `Int`, `UInt8`, `Float64`, `Bool`), or a union of those and `Nil`
+ * (`Int64?`).
+ */
+predicate isNumberType(Ast::AstNode t) {
+  pathName(t).regexpMatch("(::)?(U?Int(8|16|32|64|128)?|Float(32|64)?|Bool)")
+  or
+  exists(Ast::Union u | u = t |
+    forall(Ast::AstNode m | m = u.getTypes(_) |
+      isNumberType(m) or pathName(m).regexpMatch("(::)?Nil")
+    )
+  )
+}
+
+/** Holds if the method `d` gives the local or parameter `name` a value anywhere, or has a block parameter of that name. */
+private predicate setsInDef(Ast::Def d, string name) {
+  exists(Ast::Assign a | a.getTarget().(Ast::Var).getName() = name and enclosingDef(a) = d)
+  or
+  exists(Ast::OpAssign a | a.getTarget().(Ast::Var).getName() = name and enclosingDef(a) = d)
+  or
+  exists(Ast::MultiAssign m | m.getTargets(_).(Ast::Var).getName() = name and enclosingDef(m) = d)
+  or
+  exists(Ast::Block b | b.getArgs(_).getName() = name and enclosingDef(b) = d)
+}
+
+/**
+ * Holds if `v` reads a parameter with a number type as its restriction
+ * (`pid : Int64`, `own : Int64?`) that its method never gives another value.
+ */
+private predicate isNumberParameter(Ast::Var v) {
+  exists(Ast::Def d, Ast::Arg a | d = enclosingDef(v) and a = d.getArgs(_) |
+    a.getName() = v.getName() and
+    isNumberType(a.getRestriction()) and
+    not setsInDef(d, v.getName())
+  )
+}
+
+/** Holds if `v` reads a local its method declares with a number type: `ms : Int32 = ...`, which the compiler keeps to that type. */
+private predicate isDeclaredNumberLocal(Ast::Var v) {
+  exists(Ast::TypeDeclaration t |
+    enclosingDef(t) = enclosingDef(v) and
+    t.getVar().(Ast::Var).getName() = v.getName() and
+    isNumberType(t.getDeclaredType())
+  )
+}
+
+/** Holds if every constant whose last name is `name` is assigned a number literal, and there is one. */
+private predicate isNumberConstantName(string name) {
+  exists(Ast::Assign a |
+    name = lastName(a.getTarget()) and a.getValue() instanceof Ast::NumberLiteral
+  ) and
+  not exists(Ast::Assign a |
+    name = lastName(a.getTarget()) and not a.getValue() instanceof Ast::NumberLiteral
+  )
+}
+
+/**
+ * Holds if `n` is a number or a Bool whatever the program is given: a
+ * number literal, a call that gives back one (`to_i`, `size`, ...), a
+ * cast to one, a parameter restricted to a number type that its method
+ * never gives another value, a local declared with a number type, a
+ * constant every assignment of which is a number literal, arithmetic on
+ * these, or `to_s` of one of these.
+ */
+predicate isNumber(Ast::AstNode n) {
+  n instanceof Ast::NumberLiteral
+  or
+  givesNumberOrBool(n.(Ast::Call).getName())
+  or
+  castToNumberOrBool(n)
+  or
+  isNumberParameter(n)
+  or
+  isDeclaredNumberLocal(n)
+  or
+  isNumberConstantName(lastName(n))
+  or
+  exists(Ast::Call c | c = n |
+    c.getName() = ["+", "-", "*", "/", "//", "%", "**"] and
+    isNumber(c.getObj()) and
+    (
+      isNumber(c.getArgs(0)) and not exists(c.getArgs(1))
+      or
+      not exists(c.getArgs(_))
+    )
+  )
+  or
+  exists(Ast::Call c | c = n |
+    c.getName() = "to_s" and isNumber(c.getObj()) and not exists(c.getArgs(_))
+  )
+}
+
+/** Gets the value of the `i`th statement (from 0, in source order) of the method `d` that writes the local `name`: `=`, an operator assignment or `<<`. */
+private Ast::AstNode localWriteValue(Ast::Def d, string name, int i) {
+  result =
+    rank[i + 1](Ast::AstNode value, Ast::AstNode w |
+      enclosingDef(w) = d and
+      (
+        w.(Ast::Assign).getTarget().(Ast::Var).getName() = name and
+        value = w.(Ast::Assign).getValue()
+        or
+        w.(Ast::OpAssign).getTarget().(Ast::Var).getName() = name and
+        value = w.(Ast::OpAssign).getValue()
+        or
+        w.(Ast::Call).getName() = "<<" and
+        w.(Ast::Call).getObj().(Ast::Var).getName() = name and
+        value = w.(Ast::Call).getArgs(0)
+      )
+    |
+      value order by w.getLocation().getStartLine(), w.getLocation().getStartColumn()
+    )
+}
+
+/** Holds if every write of the local `name` in `d` from the `i`th on gives fixed text. */
+private predicate fixedWritesFrom(Ast::Def d, string name, int i) {
+  exists(localWriteValue(d, name, _)) and
+  i = count(int j | exists(localWriteValue(d, name, j)))
+  or
+  isFixedTextCandidate(localWriteValue(d, name, i)) and fixedWritesFrom(d, name, i + 1)
+}
+
+/**
+ * Holds if `v` reads a local, not a parameter, that its method assigns,
+ * and every `=`, operator assignment and `<<` of it there gives fixed
+ * text. A local also written by a multiple assignment, or with a block
+ * parameter of its name, is not one.
+ */
+private predicate isFixedTextLocal(Ast::Var v) {
+  exists(Ast::Def d, string name | d = enclosingDef(v) and name = v.getName() |
+    not d.getArgs(_).getName() = name and
+    exists(Ast::Assign a | a.getTarget().(Ast::Var).getName() = name and enclosingDef(a) = d) and
+    not exists(Ast::MultiAssign m |
+      m.getTargets(_).(Ast::Var).getName() = name and enclosingDef(m) = d
+    ) and
+    not exists(Ast::Block b | b.getArgs(_).getName() = name and enclosingDef(b) = d) and
+    fixedWritesFrom(d, name, 0)
+  )
 }
 
 /** Holds if every piece of `s` from `i` on is fixed text. */
@@ -133,6 +296,10 @@ private predicate isFixedTextCandidate(Ast::AstNode n) {
   or
   isFixedValue(n)
   or
+  isNumber(n)
+  or
+  isFixedTextLocal(n)
+  or
   fixedPiecesFrom(n, 0)
   or
   exists(Ast::Call plus | plus = n |
@@ -150,7 +317,9 @@ private predicate isFixedTextCandidate(Ast::AstNode n) {
     isFixedTextCandidate(bodyValue(u.getThen())) and isFixedTextCandidate(bodyValue(u.getElse()))
   )
   or
-  exists(Ast::Case c | c = n | fixedWhensFrom(c, 0) and isFixedTextCandidate(bodyValue(c.getElse())))
+  exists(Ast::Case c | c = n |
+    fixedWhensFrom(c, 0) and isFixedTextCandidate(bodyValue(c.getElse()))
+  )
   or
   fixedTextConstantCandidate(lastName(n))
 }
@@ -162,18 +331,23 @@ private predicate isFixedTextCandidate(Ast::AstNode n) {
  */
 predicate isFixedTextConstantName(string name) {
   fixedTextConstantCandidate(name) and
-  not exists(Ast::Assign a | name = lastName(a.getTarget()) and not isFixedTextCandidate(a.getValue()))
+  not exists(Ast::Assign a |
+    name = lastName(a.getTarget()) and not isFixedTextCandidate(a.getValue())
+  )
 }
 
 /**
  * Holds if `n` is text the source fixes: a string literal (a heredoc with
  * nothing pasted into it is one), a number or other literal, a string
  * whose every pasted piece is fixed text, `+` of two such, an `if`,
- * `unless` or `case` whose every branch gives one, or a constant every
- * assignment of which is one. A call is never fixed text: what a method
- * gives back is not looked at.
+ * `unless` or `case` whose every branch gives one, a constant every
+ * assignment of which is one, a number (`isNumber`), or a local, not a
+ * parameter, every write of which in its method is one. Other calls are
+ * not fixed text: what a method gives back is not looked at.
  */
 predicate isFixedText(Ast::AstNode n) {
   isFixedTextCandidate(n) and
-  forall(Ast::Path p | p = n.getAChild*() | isFixedTextConstantName(lastName(p)) or not isFixedTextCandidate(p))
+  forall(Ast::Path p | p = n.getAChild*() |
+    isFixedTextConstantName(lastName(p)) or not isFixedTextCandidate(p)
+  )
 }

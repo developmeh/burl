@@ -95,3 +95,31 @@ def quoted_names(db, table : String, column : String)
   db.exec("DELETE FROM #{quote_identifier(table)}")
   db.exec("UPDATE notes SET #{Sql.quote_identifier(column)} = 1")
 end
+
+VERSION_NUMBER = 39
+
+def numbers(db, limit : Int32, own : Int64?, text : String, count)
+  # Numbers whatever the program is given: no alert.
+  db.exec("SELECT a FROM t LIMIT #{limit}")
+  db.exec("PRAGMA busy_timeout = #{own}")
+  db.exec("SELECT a FROM t LIMIT #{count.to_i}")
+  db.exec("PRAGMA user_version = #{VERSION_NUMBER - 1}")
+  version = db.scalar("PRAGMA schema_version").as(Int64)
+  db.exec("PRAGMA schema_version = #{version + 1}")
+  ms : Int32 = text.size
+  db.exec("PRAGMA busy_timeout = #{ms}")
+  last = "SELECT id FROM t ORDER BY id DESC LIMIT #{count.to_i}"
+  db.exec("DELETE FROM t WHERE id IN (#{last})")
+  # Not numbers: alerts.
+  db.exec("SELECT a FROM t LIMIT #{text}")
+  db.exec("SELECT a FROM t LIMIT #{count.to_s}")
+  other = "LIMIT #{count.to_i}"
+  other = text
+  db.exec("SELECT a FROM t #{other}")
+end
+
+def renumbered(db, n : Int32, text : String)
+  # A number parameter its method gives other text: an alert.
+  n = text
+  db.exec("SELECT a FROM t LIMIT #{n}")
+end

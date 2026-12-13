@@ -15,7 +15,9 @@
  *              `a/..`), a hex digest (`hexdigest`, a slice of one, or a
  *              local the method assigns only that), or the process id or
  *              random text that cannot hold a `/` (`Process.pid`,
- *              `Random::Secure.hex` or `.urlsafe_base64`).
+ *              `Random::Secure.hex` or `.urlsafe_base64`), a number (`to_i`, a parameter
+ *              restricted to a number type, `to_s` of one, ...), or text the
+ *              source fixes, also through a local assigned only that.
  * @kind table
  * @id crystal/security/unchecked-path-join
  */

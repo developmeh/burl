@@ -164,7 +164,8 @@ predicate isPassedOver(Ast::AstNode v) {
   isEnclosedBasename(v) or
   isHexDigest(v) or
   isHexDigestLocal(v) or
-  isProcessOrRandomName(v)
+  isProcessOrRandomName(v) or
+  isFixedText(v)
 }
 
 /**

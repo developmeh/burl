@@ -23,3 +23,14 @@
 | test.cr | 89 | more_names | exec | db method, SQL text | value |
 | test.cr | 90 | more_names | exec | db method, SQL text | schema |
 | test.cr | 90 | more_names | exec | db method, SQL text | table |
+| test.cr | 103 | numbers | exec | db method, SQL text | limit |
+| test.cr | 104 | numbers | exec | db method, SQL text | own |
+| test.cr | 105 | numbers | exec | db method, SQL text | count.to_i |
+| test.cr | 106 | numbers | exec | db method, SQL text | VERSION_NUMBER.-(...) |
+| test.cr | 108 | numbers | exec | db method, SQL text | version.+(...) |
+| test.cr | 110 | numbers | exec | db method, SQL text | ms |
+| test.cr | 112 | numbers | exec | db method, SQL text | last |
+| test.cr | 114 | numbers | exec | db method, SQL text | text |
+| test.cr | 115 | numbers | exec | db method, SQL text | count.to_s |
+| test.cr | 118 | numbers | exec | db method, SQL text | other |
+| test.cr | 124 | renumbered | exec | db method, SQL text | n |

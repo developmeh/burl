@@ -93,3 +93,20 @@ def temp_names(root : String, prefix : String)
   # A value beside them is still an alert of its own.
   File.write(File.join(root, "#{prefix}-#{Process.pid}"), "")
 end
+
+def numbered(root : String, pid : Int64, name : String)
+  # A number parameter, a counter given only numbers, and a local given
+  # only literal text: no alert.
+  File.read(File.join(root, pid.to_s, "stat"))
+  n = 2
+  n += 1
+  File.read(File.join(root, "notes-#{n}.md"))
+  sub = "notes"
+  File.read(File.join(root, sub))
+  # to_s of a value that is not a number, and a local also given a
+  # parameter: alerts.
+  File.read(File.join(root, name.to_s))
+  other = "notes"
+  other = name
+  File.read(File.join(root, other))
+end

@@ -12,3 +12,7 @@
 | test.cr:88:3:88:57 | Call | SQL built by interpolation (db method, SQL text): name (an identifier), decl (a value) are pasted into a string run as SQL. |
 | test.cr:89:3:89:52 | Call | SQL built by interpolation (db method, SQL text): column (an identifier), value (a value) are pasted into a string run as SQL. |
 | test.cr:90:3:90:43 | Call | SQL built by interpolation (db method, SQL text): schema (an identifier), table (an identifier) are pasted into a string run as SQL. |
+| test.cr:114:3:114:42 | Call | SQL built by interpolation (db method, SQL text): text (a value) is pasted into a string run as SQL. |
+| test.cr:115:3:115:48 | Call | SQL built by interpolation (db method, SQL text): count.to_s (a value) is pasted into a string run as SQL. |
+| test.cr:118:3:118:37 | Call | SQL built by interpolation (db method, SQL text): other (a value) is pasted into a string run as SQL. |
+| test.cr:124:3:124:39 | Call | SQL built by interpolation (db method, SQL text): n (a value) is pasted into a string run as SQL. |
