@@ -212,6 +212,43 @@ describe "the import preview names every change (plan 280, PREVIEWGAPS)" do
       end
     end
 
+    # A remark the copy removed is removed at home by the import
+    # (ADR-0052's amendment, "more acts wins"), so its note has the row
+    # too, and Apply counts it.
+    it "rows a note whose remark the import removes, and counts it with one that arrives" do
+      with_test_db do |home|
+        notes = Burl::Notes.new(home.db)
+        alpha = notes.create(nil, "Alpha", body: "alpha one")
+        beta = notes.create(nil, "Beta", body: "beta one")
+        remarks = Burl::Annotations.new(home.db)
+        on_alpha = remarks.annotate(alpha.id, ipr_first_line(home, alpha.id), "kept at home")
+        on_beta = remarks.annotate(beta.id, ipr_first_line(home, beta.id), "also at home")
+        home.save
+        with_scratch_path do |copy_path|
+          home.publish_copy_to(copy_path)
+          ipr_change(copy_path) do |copy, _|
+            theirs = Burl::Annotations.new(copy.db)
+            theirs.remove(on_alpha.stable_id)
+            theirs.remove(on_beta.stable_id)
+            theirs.annotate(beta.id, ipr_first_line(copy, beta.id), "new on the copy")
+          end
+          report = home.import_report(copy_path)
+          ipr_rows(report).sort_by!(&.[1]).should eq([{"remark", "Alpha", false}, {"remark", "Beta (2)", false}])
+          home.import_from!(copy_path).note_count.should eq(2)
+          remarks.of_note(alpha.stable_id).should be_empty
+        end
+      end
+    end
+
+    it "rows a note whose guidance the copy cleared" do
+      ipr_copy do |home, copy_path|
+        ipr_change(copy_path) do |copy, _|
+          Burl::Guidance.new(copy.db).set(ipr_titled(copy, "Alpha").id, [] of String)
+        end
+        ipr_rows(home.import_report(copy_path)).should eq([{"guidance", "Alpha", false}])
+      end
+    end
+
     it "rows every note an archived folder makes read-only, the folder first" do
       ipr_copy do |home, copy_path|
         ipr_change(copy_path) { |copy, notes| Burl::Archive.archive!(notes, ipr_titled(copy, "Folder").id) }
