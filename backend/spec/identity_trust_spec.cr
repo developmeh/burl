@@ -280,6 +280,29 @@ describe "Burl::Identity::Trust (plan 411, REVIEW 2187)" do
     end
   end
 
+  # A counter is an Int64 any signer may choose. At the highest value the
+  # next record takes the same value, so the tie rule still settles it.
+  it "writes a record at the highest counter when a record already holds it" do
+    with_trust_home do |db, lenovo, mac, dana, _line, _path|
+      notebook = Burl::Identity::Link.notebook_of(db.db).not_nil!
+      statement = Burl::Identity::Trust.statement(notebook, mac.fingerprint, dana.fingerprint, "trusted", Int64::MAX)
+      db.db.exec "INSERT INTO trust_records (signer_fingerprint, subject_fingerprint, level, counter, signature) " \
+                 "VALUES (?, ?, 'trusted', ?, ?)", mac.fingerprint, dana.fingerprint, Int64::MAX, mac.sign(statement)
+      trust_level(db, lenovo, dana).should eq("trusted")
+      Burl::Identity::Trust.record!(db.db, lenovo, dana.fingerprint, "none")
+      trust_level(db, lenovo, dana).should be_nil
+    end
+  end
+
+  it "counts each record one above the last below the highest counter" do
+    with_trust_home do |db, lenovo, mac, dana, _line, _path|
+      Burl::Identity::Trust.record!(db.db, lenovo, dana.fingerprint, "trusted")
+      Burl::Identity::Trust.record!(db.db, mac, dana.fingerprint, "verified")
+      Burl::Identity::Trust.record!(db.db, lenovo, dana.fingerprint, "none")
+      db.db.query_all("SELECT counter FROM trust_records ORDER BY counter", as: Int64).should eq([1_i64, 2_i64, 3_i64])
+    end
+  end
+
   it "refuses this machine's own key and a linked machine's" do
     with_trust_home do |db, lenovo, mac, _dana, _line, _path|
       expect_raises(Burl::Identity::Trust::Refused, "that key is this machine's.") do

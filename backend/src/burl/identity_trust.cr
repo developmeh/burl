@@ -123,7 +123,7 @@ module Burl
         check!(db, home, subject, level, key)
         notebook = Link.notebook_of(db) || raise Refused.new(
           "this file has no notebook id, so a trust record cannot name it; open it with this version of burl first")
-        counter = (winner_counter(db, subject, home.fingerprint) || 0_i64) + 1
+        counter = next_counter(winner_counter(db, subject, home.fingerprint))
         signature = signer.sign(statement(notebook, home.fingerprint, subject, level, counter))
         WriteTransaction.open(db) do |conn|
           Identity.record_root!(conn, home)
@@ -166,6 +166,15 @@ module Burl
       # level, then the lower signer fingerprint so every copy agrees.
       private def self.winner(db : DB::Database | DB::Connection, subject : String, home : String) : {String, Int64, String}?
         counting(db, subject, home).min_by? { |(level, counter, signer)| {-counter, RANK[level]? || 0, signer} }
+      end
+
+      # The counter a new record takes: one above `highest`, the highest that
+      # counts for its subject. A signer chooses its own counter, so `highest`
+      # can be the largest Int64; the new record then takes that value too,
+      # and the tie rule settles it, so a removal still wins there.
+      private def self.next_counter(highest : Int64?) : Int64
+        return 1_i64 unless highest
+        highest == Int64::MAX ? highest : highest + 1
       end
 
       private def self.winner_counter(db : DB::Database | DB::Connection, subject : String, home : String) : Int64?
