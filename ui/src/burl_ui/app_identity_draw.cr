@@ -216,10 +216,19 @@ module Burl
       # `text` as one row when it fits `width`, else wrapped onto the rows it
       # needs, up to three, so a sentence is not cut short (plan 2542: "so
       # burl is not allowed to sign with it" did not fit at 1000 px).
+      #
+      # "- in use" wraps as one unit: "use" alone on a row reads as a
+      # mistake. Its spaces are held as IDENTITY_JOIN while the line is
+      # wrapped, measured as spaces, and are spaces again in every row
+      # returned, so no character the font may lack is ever drawn.
       def identity_fitted(text : String, width : Int32, & : String -> Int32) : Array(String)
         return [text] if yield(text) <= width
-        Footer.wrap(text, width, 3) { |s| yield s }
+        joined = text.gsub(IDENTITY_KEEP_TOGETHER, IDENTITY_KEEP_TOGETHER.gsub(' ', IDENTITY_JOIN))
+        Footer.wrap(joined, width, 3) { |s| yield s.gsub(IDENTITY_JOIN, ' ') }.map(&.gsub(IDENTITY_JOIN, ' '))
       end
+
+      IDENTITY_KEEP_TOGETHER = "- in use"
+      IDENTITY_JOIN          = '\u001f'
 
       # The height of a step-1 option whose grey line takes `rows` rows.
       def identity_option_h(rows : Int32) : Int32

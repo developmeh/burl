@@ -1146,3 +1146,15 @@ describe "a line in step 1 that does not fit (plan 2542, ATREST L3)" do
     end
   end
 end
+
+describe "the key in use, on a line that does not fit (plan 2542, ATREST L3)" do
+  it "wraps with \"- in use\" whole on one row, and every row only spaces" do
+    with_idapp do |app, _, _, _|
+      line = "has a passphrase: needs ssh-agent, which is not running - in use"
+      rows = app.identity_fitted(line, 400) { |s| idkw_measure(s) }
+      rows.should eq(["has a passphrase: needs ssh-agent, which is not running", "- in use"])
+      rows.join(" ").should eq(line)
+      rows.each { |row| row.each_char { |ch| (ch.ascii_control?).should be_false } }
+    end
+  end
+end
