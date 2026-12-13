@@ -30,7 +30,7 @@ module Burl
                     where : String? = nil, args : Array(DB::Any) = [] of DB::Any, schema : String? = nil,
                     & : Array(DB::Any) ->) : Nil
         from = schema ? "#{schema}.#{table}" : table
-        session.query("SELECT #{columns.join(", ")} FROM #{from}#{where ? " WHERE #{where}" : ""} ORDER BY rowid", args: args) do |rs|
+        session.query("SELECT #{columns.map { |c| Sql.quote_identifier(c) }.join(", ")} FROM #{from}#{where ? " WHERE #{where}" : ""} ORDER BY rowid", args: args) do |rs|
           rs.each { yield columns.map { rs.read.as(DB::Any) } }
         end
       end
@@ -51,7 +51,7 @@ module Burl
       def self.texts(session : DB::Database, table : String, where : String?, args : Array(DB::Any)) : Array(String)
         columns = Migrate.carried_columns(session, table)
         return [] of String if columns.empty?
-        texts = columns.map { |c| "quote(#{c})" }.join(" || char(31) || ")
+        texts = columns.map { |c| "quote(#{Sql.quote_identifier(c)})" }.join(" || char(31) || ")
         sql = "SELECT #{texts} FROM #{table}#{where ? " WHERE #{where}" : ""} ORDER BY 1"
         session.query_all(sql, args: args, as: String)
       end

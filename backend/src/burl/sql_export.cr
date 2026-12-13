@@ -136,7 +136,7 @@ module Burl
 
       virtual.each do |object|
         next unless fts5_table?(object.sql)
-        quoted = quote_identifier(object.name)
+        quoted = Sql.quote_identifier(object.name)
         io << "INSERT INTO " << quoted << "(" << quoted << ") VALUES('rebuild');\n"
       end
 
@@ -179,10 +179,10 @@ module Burl
     # enough to turn it round (sql_export_spec.cr). A `WITHOUT ROWID`
     # table has no rowid, and so no arrival order to keep.
     private def self.write_rows(db : DB::Database, table : String, sql : String, io : IO) : Nil
-      quoted = quote_identifier(table)
+      quoted = Sql.quote_identifier(table)
       order = without_rowid?(sql) ? "" : " ORDER BY rowid" # rule:exportrowid
       db.query("SELECT * FROM #{quoted}#{order}") do |rs|
-        columns = (0...rs.column_count).map { |i| quote_identifier(rs.column_name(i)) }.join(", ")
+        columns = (0...rs.column_count).map { |i| Sql.quote_identifier(rs.column_name(i)) }.join(", ")
         rs.each do
           values = (0...rs.column_count).map { literal(rs.read) }.join(", ")
           io << "INSERT INTO " << quoted << " (" << columns << ") VALUES (" << values << ");\n"
@@ -207,13 +207,6 @@ module Burl
 
     private def self.fts5_table?(sql : String) : Bool
       !!sql.match(/\bUSING\s+fts5\b/i)
-    end
-
-    # Double-quoted, with any embedded quote doubled -- SQL's own escape,
-    # and the reason identifiers are never interpolated raw even though
-    # every name in this schema happens to be a plain word today.
-    private def self.quote_identifier(name : String) : String
-      %("#{name.gsub('"', "\"\"")}")
     end
 
     # One SQLite value as a literal.

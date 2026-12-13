@@ -310,7 +310,7 @@ module Burl
           db.query_all("SELECT DISTINCT m.name FROM sqlite_schema m, pragma_foreign_key_list(m.name) f " \
                        "WHERE m.type = 'table' ORDER BY m.name", as: String)
             .reject { |table| except.includes?(table) }
-            .map { |table| %(PRAGMA foreign_key_check("#{table.gsub('"', "\"\"")}")) }
+            .map { |table| "PRAGMA foreign_key_check(#{Sql.quote_identifier(table)})" }
         end
       checks.each do |check|
         db.query(check) do |rs|

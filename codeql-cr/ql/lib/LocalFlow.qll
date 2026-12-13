@@ -371,13 +371,16 @@ private predicate castToNumberOrBool(Ast::AstNode n) {
 /**
  * Holds if a value that passes through `n` can do no harm of kind `kind`
  * after it: a number, a value quoted for the shell, a file name with its
- * directories cut off, or a local the method tests.
+ * directories cut off, a local the method tests, or a name quoted for SQL
+ * by a call `sqlIdentifierQuote` names.
  */
 predicate isBarrier(Ast::AstNode n, string kind) {
   kind = ["shell", "sql", "path"] and
   (givesNumberOrBool(n.(Ast::Call).getName()) or castToNumberOrBool(n))
   or
   kind = "shell" and isQuoted(n)
+  or
+  kind = "sql" and isQuotedSqlName(n)
   or
   kind = "path" and
   (

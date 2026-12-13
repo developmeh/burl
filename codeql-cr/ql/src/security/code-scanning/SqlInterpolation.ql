@@ -42,7 +42,8 @@ string slotKind(Ast::StringInterpolation sql, int index) {
 predicate pastedUnfixed(Ast::Call c, Ast::StringInterpolation sql, int index, Ast::AstNode e) {
   sqlStatement(c, sql, _) and
   e = pastedAt(sql, index) and
-  not isFixedText(e)
+  not isFixedText(e) and
+  not isQuotedSqlName(e)
 }
 
 from Ast::Call c, string why, int n, string pasted, string verb

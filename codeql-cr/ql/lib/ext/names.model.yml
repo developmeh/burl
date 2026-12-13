@@ -38,3 +38,9 @@ extensions:
       pack: burl/crystal-all
       extensible: privateFileType
     data: []
+  - addsTo:
+      pack: burl/crystal-all
+      extensible: sqlIdentifierQuote
+    data:
+      - ["quote_identifier"]
+      - ["quote_ident"]

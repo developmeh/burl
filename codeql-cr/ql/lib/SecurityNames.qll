@@ -1,5 +1,5 @@
 /**
- * The names four security queries match a call, a method or a type by.
+ * The names security queries match a call, a method or a type by.
  * Each is an extensible predicate: `ext/names.model.yml` gives defaults a
  * Crystal server might use, and a project adds its own names in a model
  * pack whose `extensionTargets` names `burl/crystal-all`, passed to the
@@ -46,3 +46,11 @@ extensible predicate yesConstant(string name);
  * passed over (LooseFileMode). No default.
  */
 extensible predicate privateFileType(string name);
+
+/**
+ * Holds if a call named `name` quotes an SQL name (a table, column or
+ * schema) as an identifier, so what it gives back can be pasted into SQL
+ * (SqlInterpolation, LocalTaint). Defaults: `quote_identifier`,
+ * `quote_ident`.
+ */
+extensible predicate sqlIdentifierQuote(string name);

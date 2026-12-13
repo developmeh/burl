@@ -216,3 +216,9 @@ end
 # Outside any method the file is the scope.
 branch = ENV["NOTES_BRANCH"]
 system("git checkout #{branch}")
+
+def quoted_table
+  # A name from outside, quoted as an identifier: no row.
+  table = ENV["NOTES_TABLE"]
+  db.exec("DELETE FROM #{quote_identifier(table)}")
+end

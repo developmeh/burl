@@ -89,3 +89,9 @@ def more_names(db, schema : String, table : String, name : String, decl : String
   db.exec("UPDATE notes SET #{column} = '#{value}'")
   db.exec("DELETE FROM #{schema}.#{table}")
 end
+
+def quoted_names(db, table : String, column : String)
+  # A name quoted as an identifier: no alert, and no row.
+  db.exec("DELETE FROM #{quote_identifier(table)}")
+  db.exec("UPDATE notes SET #{Sql.quote_identifier(column)} = 1")
+end

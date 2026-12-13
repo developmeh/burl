@@ -10,6 +10,7 @@
 
 import Crystal
 import SecuritySyntax
+import SecurityNames
 
 // Starting a program.
 /** Holds if `c` starts a program, and `how` names the way it is written. */
@@ -181,3 +182,6 @@ predicate testsVariable(Ast::Def d, string name) {
     (v = test.getObj() or v = test.getArgs(_))
   )
 }
+
+/** Holds if `n` is a call that quotes an SQL name: see `sqlIdentifierQuote`. */
+predicate isQuotedSqlName(Ast::AstNode n) { sqlIdentifierQuote(n.(Ast::Call).getName()) }

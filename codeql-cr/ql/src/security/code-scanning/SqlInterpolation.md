@@ -2,7 +2,7 @@
 
 A call that runs SQL (a crystal-db method such as `exec` or `query_all` on a receiver, or any call given a string that starts with an SQL keyword in capitals) is given a string with an expression pasted into it with `#{...}`.
 
-A pasted value that is text the source fixes is passed over: a string literal, a heredoc with nothing pasted into it, a constant every assignment of which is such text (also one built only from such constants), `+` of two such, and an `if`, `unless` or `case` whose every branch is one. What a method gives back is never taken as fixed. A constant is matched by its last name.
+A pasted value that is text the source fixes is passed over: a string literal, a heredoc with nothing pasted into it, a constant every assignment of which is such text (also one built only from such constants), `+` of two such, and an `if`, `unless` or `case` whose every branch is one. What a method gives back is never taken as fixed, except a name quoted by `quote_identifier` (or another name the extensible predicate `sqlIdentifierQuote` adds), which is taken as safe to paste. A constant is matched by its last name.
 
 There is one alert per call. Its message lists each pasted expression and says whether it sits where SQL expects a name (an identifier: after `FROM`, `JOIN`, `INTO`, `UPDATE`, `TABLE`, `INDEX`, `VIEW`, `EXISTS`, `COLUMN` or `SET`, right after a `.`, or inside a quote) or a value.
 
