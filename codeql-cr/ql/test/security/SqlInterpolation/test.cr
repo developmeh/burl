@@ -42,3 +42,43 @@ def missed(db, title : String)
   # Built with `+`, not by interpolation.
   db.exec("DELETE FROM notes WHERE title = '" + title + "'")
 end
+
+NOTES_TABLE = "notes"
+SEEN_COLUMN = <<-SQL
+  seen
+  SQL
+LIVE_NOTES = "#{NOTES_TABLE}_live"
+
+def fixed_text(db, newest : Bool, kind : String)
+  # A constant set to a literal, and a heredoc constant with nothing
+  # pasted into it: the alert query passes over both.
+  db.exec("DELETE FROM #{NOTES_TABLE} WHERE #{SEEN_COLUMN} = 1")
+  # A constant built only from constants.
+  db.exec("DELETE FROM #{LIVE_NOTES}")
+  # An if and a case whose every branch is a literal.
+  db.query_all("SELECT id FROM notes ORDER BY id #{newest ? "DESC" : "ASC"}", as: Int64)
+  db.query_all("SELECT id FROM #{case kind
+                                 when "a" then "notes"
+                                 else          "views"
+                                 end}", as: Int64)
+end
+
+def pasted_three(db, table : String, column : String, title : String)
+  # Three values pasted into one statement: one alert, naming two
+  # identifiers and a value.
+  db.exec("UPDATE #{table} SET \"#{column}\" = 1 WHERE title = '#{title}'")
+end
+
+def heredoc_pasted(db, title : String)
+  # A heredoc with a value pasted into it: still an alert.
+  db.exec(<<-SQL)
+    DELETE FROM #{NOTES_TABLE} WHERE title = '#{title}'
+    SQL
+end
+
+def not_fixed(db, kind : String)
+  # What a method gives back is not looked at, and a branch that is not
+  # a literal keeps the alert.
+  db.exec("DELETE FROM #{table_name}")
+  db.exec("DELETE FROM #{kind == "a" ? "notes" : kind}")
+end

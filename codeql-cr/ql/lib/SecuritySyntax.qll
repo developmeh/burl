@@ -92,3 +92,88 @@ string scopeName(Ast::AstNode n) {
   or
   not exists(enclosingDef(n)) and result = "(no def)"
 }
+
+// Text the source fixes (plan 2542, follow-up A).
+/** Gets the last name of the constant or type `p`: `C` for `A::B::C`. */
+string lastName(Ast::Path p) { result = p.getNames(max(int i | exists(p.getNames(i)))) }
+
+/** Gets the value a body gives: its last statement, or the body itself when it is one. */
+Ast::AstNode bodyValue(Ast::AstNode body) {
+  result = body.(Ast::Expressions).getExpressions(max(int i | exists(body.(Ast::Expressions).getExpressions(i))))
+  or
+  not body instanceof Ast::Expressions and result = body
+}
+
+/** Holds if every piece of `s` from `i` on is fixed text. */
+private predicate fixedPiecesFrom(Ast::StringInterpolation s, int i) {
+  i = count(int j | exists(s.getExpressions(j)))
+  or
+  isFixedTextCandidate(s.getExpressions(i)) and fixedPiecesFrom(s, i + 1)
+}
+
+/** Holds if every `when` of `c` from `i` on gives fixed text. */
+private predicate fixedWhensFrom(Ast::Case c, int i) {
+  i = count(int j | exists(c.getWhens(j)))
+  or
+  isFixedTextCandidate(bodyValue(c.getWhens(i).getBody())) and fixedWhensFrom(c, i + 1)
+}
+
+/**
+ * Holds if some constant whose last name is `name` is assigned fixed text.
+ * Only a step toward `isFixedTextConstantName`, which also asks that no
+ * assignment of that name is anything else.
+ */
+private predicate fixedTextConstantCandidate(string name) {
+  exists(Ast::Assign a | name = lastName(a.getTarget()) and isFixedTextCandidate(a.getValue()))
+}
+
+/** Holds if `n` is fixed text, taking a constant at its best assignment. */
+private predicate isFixedTextCandidate(Ast::AstNode n) {
+  n instanceof Ast::StringLiteral
+  or
+  isFixedValue(n)
+  or
+  fixedPiecesFrom(n, 0)
+  or
+  exists(Ast::Call plus | plus = n |
+    plus.getName() = "+" and
+    isFixedTextCandidate(plus.getObj()) and
+    isFixedTextCandidate(plus.getArgs(0)) and
+    not exists(plus.getArgs(1))
+  )
+  or
+  exists(Ast::If i | i = n |
+    isFixedTextCandidate(bodyValue(i.getThen())) and isFixedTextCandidate(bodyValue(i.getElse()))
+  )
+  or
+  exists(Ast::Unless u | u = n |
+    isFixedTextCandidate(bodyValue(u.getThen())) and isFixedTextCandidate(bodyValue(u.getElse()))
+  )
+  or
+  exists(Ast::Case c | c = n | fixedWhensFrom(c, 0) and isFixedTextCandidate(bodyValue(c.getElse())))
+  or
+  fixedTextConstantCandidate(lastName(n))
+}
+
+/**
+ * Holds if every constant whose last name is `name` is assigned fixed
+ * text, and there is one. Constants are matched by their last name only:
+ * `A::TABLE` and `B::TABLE` are one name here.
+ */
+predicate isFixedTextConstantName(string name) {
+  fixedTextConstantCandidate(name) and
+  not exists(Ast::Assign a | name = lastName(a.getTarget()) and not isFixedTextCandidate(a.getValue()))
+}
+
+/**
+ * Holds if `n` is text the source fixes: a string literal (a heredoc with
+ * nothing pasted into it is one), a number or other literal, a string
+ * whose every pasted piece is fixed text, `+` of two such, an `if`,
+ * `unless` or `case` whose every branch gives one, or a constant every
+ * assignment of which is one. A call is never fixed text: what a method
+ * gives back is not looked at.
+ */
+predicate isFixedText(Ast::AstNode n) {
+  isFixedTextCandidate(n) and
+  forall(Ast::Path p | p = n.getAChild*() | isFixedTextConstantName(lastName(p)) or not isFixedTextCandidate(p))
+}

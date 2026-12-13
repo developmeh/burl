@@ -5,3 +5,15 @@
 | test.cr | 14 | flagged | run | SQL text | table |
 | test.cr | 16 | flagged | scalar | db method, SQL text | table |
 | test.cr | 35 | false_positive | raise | SQL text | title |
+| test.cr | 55 | fixed_text | exec | db method, SQL text | NOTES_TABLE |
+| test.cr | 55 | fixed_text | exec | db method, SQL text | SEEN_COLUMN |
+| test.cr | 57 | fixed_text | exec | db method, SQL text | LIVE_NOTES |
+| test.cr | 59 | fixed_text | query_all | db method, SQL text | <If> |
+| test.cr | 60 | fixed_text | query_all | db method, SQL text | <Case> |
+| test.cr | 69 | pasted_three | exec | db method, SQL text | column |
+| test.cr | 69 | pasted_three | exec | db method, SQL text | table |
+| test.cr | 69 | pasted_three | exec | db method, SQL text | title |
+| test.cr | 74 | heredoc_pasted | exec | db method, SQL text | NOTES_TABLE |
+| test.cr | 74 | heredoc_pasted | exec | db method, SQL text | title |
+| test.cr | 82 | not_fixed | exec | db method, SQL text | table_name |
+| test.cr | 83 | not_fixed | exec | db method, SQL text | <If> |
