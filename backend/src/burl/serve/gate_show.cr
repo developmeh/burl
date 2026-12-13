@@ -21,6 +21,8 @@ module Burl
 
       getter? on_demand : Bool
       getter show_for : Time::Span
+      # The clock sessions and showings read; a router's sign-ins read it too.
+      getter clock : Proc(Time)
 
       # Told when a showing ends, and when a code arrives while none shows
       # (with the seconds since the last showing ended, nil if none has).

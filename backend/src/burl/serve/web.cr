@@ -54,6 +54,24 @@ module Burl
         HtmlExport.document("Serve this database", body)
       end
 
+      # A browser's sign-in on a router, waiting for Allow (plan 2583, PF4;
+      # REVIEW 2558, f2-browser-sign-in): its two words, to be matched on the
+      # router's card. It reloads itself every 3 seconds, so it goes on to
+      # the notebook's page once allowed. Browsers honor a refresh `meta`
+      # in the body as in the head.
+      def self.sign_in_waiting_page(notebook : String, host : String, words : String, mount : String = "") : String
+        body = String.build do |io|
+          io << "<meta http-equiv=\"refresh\" content=\"3; url=" << HTML.escape(mount) << "/\">\n"
+          io << "<h1>Waiting for Allow</h1>\n"
+          io << "<p class=\"burl-meta\">" << HTML.escape(notebook) << " on " << HTML.escape(host) << "</p>\n"
+          io << "<p>This browser's words:</p>\n"
+          io << "<p><strong>" << HTML.escape(words) << "</strong></p>\n"
+          io << "<p>Allow on the router only if it shows these words.</p>\n"
+          io << "<p class=\"burl-meta\">This page goes on by itself after Allow.</p>\n"
+        end
+        HtmlExport.document("Waiting for Allow", body)
+      end
+
       # The authenticated `/` (#448): what replaces the browsable index
       # #437 first built. A download link for the snapshot `GET /burl`
       # already streams -- its own `Content-Disposition` filename is

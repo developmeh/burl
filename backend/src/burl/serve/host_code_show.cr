@@ -10,8 +10,7 @@ module Burl
       # The phone's drawn sentence (REVIEW 2558, f1-phone-add-code-not-showing),
       # with the notebook named as its address names it.
       def not_showing_sentence : String
-        name = @mount.empty? ? File.basename(@database.path, ".burl") : @mount.split('/').last
-        "#{name} is not showing a code. Press Show a code on the router, then type the code it shows."
+        "#{mount_name} is not showing a code. Press Show a code on the router, then type the code it shows."
       end
 
       private def refuse_not_showing(context : HTTP::Server::Context) : Nil

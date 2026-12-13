@@ -52,6 +52,37 @@ module Burl
       end
     end
 
+    # A browser's sign-in waiting for Allow in one notebook (plan 2583, PF4),
+    # as `sign-in-requests` lists it: the words its page shows, where it
+    # came from, and the seconds before it expires.
+    struct SignInRequest
+      include JSON::Serializable
+
+      getter notebook : String
+      getter id : String
+      getter address : String
+      getter words : String
+      getter seconds_left : Int32
+
+      def initialize(@notebook : String, @id : String, @address : String, @words : String, @seconds_left : Int32)
+      end
+    end
+
+    # A browser signed in to one notebook, as `sign-ins` lists it: when it
+    # was allowed and when it last read (Unix seconds; nil if it has not).
+    struct SignInRow
+      include JSON::Serializable
+
+      getter id : String
+      getter address : String
+      getter allowed_at : Int64
+      @[JSON::Field(emit_null: true)]
+      getter seen_at : Int64?
+
+      def initialize(@id : String, @address : String, @allowed_at : Int64, @seen_at : Int64?)
+      end
+    end
+
     # One key linked in a notebook, as the window's page lists it (`links`):
     # its fingerprint and name, whether the notebook's Stop list stops it, and
     # when this service last saw it sign in (Unix seconds), nil if it has not

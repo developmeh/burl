@@ -647,7 +647,7 @@ module Burl
         (context.request.headers.get?("Cookie") || [] of String).any? do |header|
           found = nil
           HTTP::Cookie::Parser.parse_cookies(header) do |cookie|
-            found ||= cookie.value if cookie.name == name && @gate.valid_session?(cookie.value)
+            found ||= cookie.value if cookie.name == name && sign_in_allowed?(cookie.value) && @gate.valid_session?(cookie.value)
           end
           found.try { |token| context.response.cookies << session_cookie(token) }
           !found.nil?
@@ -729,6 +729,9 @@ module Burl
       # gets the form that trades a code for one.
       private def serve_root(context : HTTP::Server::Context) : Nil
         return serve_home(context) if session_valid?(context)
+        if state = sign_in_state(context)
+          return serve_sign_in_state(context, state)
+        end
         context.response.content_type = "text/html; charset=utf-8"
         context.response.print(Web.login_page(mount: @mount))
         log("200 / (sign-in)")
@@ -753,6 +756,9 @@ module Burl
           context.response.headers[CODE_STATE_HEADER] = CODE_NOT_SHOWING
           serve_session_refusal(context, 401, not_showing_sentence)
         in Gate::Verdict::Admitted
+          if list = sign_ins
+            return serve_sign_in_wait(context, list)
+          end
           context.response.cookies << session_cookie(@gate.mint_session(passing: @person_pairing))
           context.response.status_code = 303
           context.response.headers["Location"] = "#{@mount}/"
@@ -1172,3 +1178,4 @@ require "./host_sync_up"
 require "./host_call"
 require "./host_code_show"
 require "./host_reads"
+require "./host_sign_in"

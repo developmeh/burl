@@ -73,6 +73,28 @@ module Burl
         raise Refused.new("#{name} is not being served, so it has no code")
       end
 
+      # A browser's sign-ins (plan 2583, PF4). The default serves nothing,
+      # so nothing waits and nothing is signed in.
+      def sign_in_requests : Array(SignInRequest)
+        [] of SignInRequest
+      end
+
+      def allow_sign_in(id : String) : String
+        raise Refused.new("no sign-in #{id} is waiting: this serves no notebook")
+      end
+
+      def reject_sign_in(id : String) : String
+        raise Refused.new("no sign-in #{id} is waiting: this serves no notebook")
+      end
+
+      def sign_ins(name : String) : Array(SignInRow)
+        raise Refused.new("#{name} is not being served, so no browser is signed in to it")
+      end
+
+      def sign_out(name : String, id : String) : Bool
+        raise Refused.new("#{name} is not being served, so no browser is signed in to it")
+      end
+
       # Sets or clears `key`'s Stop in notebook `name`; whether it is now stopped.
       def stop_key(name : String, key : String, stop : Bool) : Bool
         raise Refused.new("#{name} is not being served, so its Stop list cannot be changed")
@@ -316,32 +338,37 @@ module Burl
 
       private def dispatch(command : String, request : Hash(String, JSON::Any)) : String
         case command
-        when "list"        then rows.to_json
-        when "attach"      then attach(argument(request, "path"), request["name"]?.try(&.as_s?)).to_json
-        when "detach"      then detach(argument(request, "name")).to_json
-        when "pause"       then pause(argument(request, "name")).to_json
-        when "resume"      then resume(argument(request, "name")).to_json
-        when "compact"     then compact(request["name"]?.try(&.as_s?), request["force"]?.try(&.as_s?) == "true").to_json
-        when "pairs"       then @hosting.pairs.to_json
-        when "accept"      then accept(argument(request, "id"), argument(request, "half")).to_json
-        when "refuse"      then {notebook: @hosting.refuse_pair(argument(request, "id"))}.to_json
-        when "revoke-key"  then revoke_key(argument(request, "name"), argument(request, "key"), argument(request, "signature")).to_json
-        when "stop"        then stop.to_json
-        when "status"      then status.to_json
-        when "links"       then links(argument(request, "name")).to_json
-        when "code"        then code(argument(request, "name")).to_json
-        when "code-state"  then code_state(argument(request, "name"), :read).to_json
-        when "show-code"   then code_state(argument(request, "name"), :show).to_json
-        when "hide-code"   then code_state(argument(request, "name"), :hide).to_json
-        when "stop-key"    then stop_key(argument(request, "name"), argument(request, "key"), true).to_json
-        when "start-key"   then stop_key(argument(request, "name"), argument(request, "key"), false).to_json
-        when "set-lan"     then set_lan(request["on"]?).to_json
-        when "set-receive" then set_receive(argument(request, "name"), request["on"]?).to_json
-        when "receiving"   then receiving(argument(request, "name")).to_json
-        when "forks"       then forks(argument(request, "name")).to_json
-        when "forget-fork" then forget_fork(argument(request, "name"), argument(request, "copy")).to_json
-        when "upgrade"     then upgrade(argument(request, "name"), request["backup"]?.try(&.as_s?) != "false").to_json
-        else                    raise Refused.new("#{command.inspect} is not a router command; they are list, attach, detach, pause, resume, compact, pairs, accept, refuse, revoke-key, stop, status, set-lan, links, code, code-state, show-code, hide-code, stop-key, start-key and upgrade")
+        when "list"             then rows.to_json
+        when "attach"           then attach(argument(request, "path"), request["name"]?.try(&.as_s?)).to_json
+        when "detach"           then detach(argument(request, "name")).to_json
+        when "pause"            then pause(argument(request, "name")).to_json
+        when "resume"           then resume(argument(request, "name")).to_json
+        when "compact"          then compact(request["name"]?.try(&.as_s?), request["force"]?.try(&.as_s?) == "true").to_json
+        when "pairs"            then @hosting.pairs.to_json
+        when "accept"           then accept(argument(request, "id"), argument(request, "half")).to_json
+        when "refuse"           then {notebook: @hosting.refuse_pair(argument(request, "id"))}.to_json
+        when "revoke-key"       then revoke_key(argument(request, "name"), argument(request, "key"), argument(request, "signature")).to_json
+        when "stop"             then stop.to_json
+        when "status"           then status.to_json
+        when "links"            then links(argument(request, "name")).to_json
+        when "code"             then code(argument(request, "name")).to_json
+        when "code-state"       then code_state(argument(request, "name"), :read).to_json
+        when "show-code"        then code_state(argument(request, "name"), :show).to_json
+        when "hide-code"        then code_state(argument(request, "name"), :hide).to_json
+        when "sign-in-requests" then @hosting.sign_in_requests.to_json
+        when "allow-sign-in"    then {notebook: @hosting.allow_sign_in(argument(request, "id"))}.to_json
+        when "reject-sign-in"   then {notebook: @hosting.reject_sign_in(argument(request, "id"))}.to_json
+        when "sign-ins"         then signed_in(argument(request, "name")).to_json
+        when "sign-out"         then sign_out(argument(request, "name"), argument(request, "id")).to_json
+        when "stop-key"         then stop_key(argument(request, "name"), argument(request, "key"), true).to_json
+        when "start-key"        then stop_key(argument(request, "name"), argument(request, "key"), false).to_json
+        when "set-lan"          then set_lan(request["on"]?).to_json
+        when "set-receive"      then set_receive(argument(request, "name"), request["on"]?).to_json
+        when "receiving"        then receiving(argument(request, "name")).to_json
+        when "forks"            then forks(argument(request, "name")).to_json
+        when "forget-fork"      then forget_fork(argument(request, "name"), argument(request, "copy")).to_json
+        when "upgrade"          then upgrade(argument(request, "name"), request["backup"]?.try(&.as_s?) != "false").to_json
+        else                         raise Refused.new("#{command.inspect} is not a router command; they are list, attach, detach, pause, resume, compact, pairs, accept, refuse, revoke-key, stop, status, set-lan, links, code, code-state, show-code, hide-code, sign-in-requests, allow-sign-in, reject-sign-in, sign-ins, sign-out, stop-key, start-key and upgrade")
         end
       end
 
@@ -385,6 +412,19 @@ module Burl
         when :hide then @hosting.hide_code(name)
         else            @hosting.code_state(name)
         end
+      end
+
+      # `sign-ins`: the browsers signed in to one notebook (plan 2583, PF4).
+      private def signed_in(name : String) : Array(SignInRow)
+        attached!(name)
+        @hosting.sign_ins(name)
+      end
+
+      # `sign-out`: ends one browser's sign-in to one notebook at once (plan 2583, PF4).
+      private def sign_out(name : String, id : String) : {notebook: String, id: String}
+        attached!(name)
+        raise Refused.new("no browser with sign-in #{id} is signed in to #{name}") unless @hosting.sign_out(name, id)
+        {notebook: name, id: id}
       end
 
       # `receiving`, `forks` and `forget-fork`: the window's Receiving section and its Held forks page.

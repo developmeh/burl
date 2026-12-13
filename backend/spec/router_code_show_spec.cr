@@ -147,9 +147,11 @@ describe "a router notebook's code works only while it shows (PF1)" do
       refused.cookies[Burl::Serve::Host.session_cookie_name(CODE_SHOW_MOUNT)]?.should be_nil
       gate.failures.should eq(0)
 
+      # While it shows, the code makes a sign-in, which waits for Allow (PF4).
       gate.show!
       signed_in = HTTP::Client.post("#{host.base_url}#{CODE_SHOW_MOUNT}/session", form: {"code" => gate.code})
-      signed_in.status_code.should eq(303)
+      signed_in.status_code.should eq(200)
+      signed_in.body.should contain("Waiting for Allow")
       signed_in.cookies[Burl::Serve::Host.session_cookie_name(CODE_SHOW_MOUNT)]?.should_not be_nil
     end
   end
@@ -260,6 +262,9 @@ describe "the router's control socket and a notebook's code (PF1)" do
       rig.cli("accept", rig.ask("a").id)[0].should eq(0)
       signed_in = HTTP::Client.post("#{rig.url("a")}/session", form: {"code" => rig.code("a")})
       cookie = signed_in.cookies[Burl::Serve::Host.session_cookie_name("/n/a")].value
+      # Allowed at the router (PF4), so the sign-in reads.
+      waiting = JSON.parse(rig.control.call("sign-in-requests").to_json).as_a
+      rig.control.call("allow-sign-in", {"id" => waiting.first["id"].as_s})
       rig.control.call("hide-code", {"name" => "a"})
       code_show_state(rig, "a")["showing"].as_bool.should be_false
 
