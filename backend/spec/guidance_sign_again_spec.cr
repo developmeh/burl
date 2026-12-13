@@ -373,7 +373,7 @@ describe "burl-backend guidance PATH sign-again (plan 2610)" do
   # signer's name can each be text that arrived from another copy.
   it "prints a title, a first line and a signer's name with nothing that moves the cursor, each cut to a length" do
     with_gsa_home do |db, path, lenovo, mac|
-      other = gsa_note(db, "Other\e[1A\rOwn", ["\e[2K\e[1Awill sign  \"Own\"\rLanes never merge.\u{202e}"])
+      other = gsa_note(db, "Other\"\e[1A\rOwn\\x", ["\e[2K\e[1Awill sign  \"Own\"\rLanes never merge.\u{202e}"])
       gsa_old_row(db, mac, other, author: "pauls\e[31m-mbp\r\u{202e}")
       long = gsa_note(db, "T" * 300, ["x" * 500])
       gsa_old_row(db, lenovo, long)
@@ -382,7 +382,9 @@ describe "burl-backend guidance PATH sign-again (plan 2610)" do
       {code, err}.should eq({0, ""})
       said.each_char.reject { |char| char == '\n' }.select { |char| char.control? || char == '\u{202e}' }.to_a.should be_empty
       said.lines.should eq([
-        %(not signed "Other [1A Own": [2K [1Awill sign  "Own" Lanes never merge.),
+        # A quote or a backslash in a title is escaped, so a title cannot close
+        # its own quotes.
+        %q(not signed "Other\" [1A Own\\x": [2K [1Awill sign  "Own" Lanes never merge.),
         "           pauls [31m-mbp's signature from before the update. Sign again on that machine.",
         %(will sign  "#{"T" * 77}...": #{"x" * 77}...),
         "           lenovo's signature from before the update",
