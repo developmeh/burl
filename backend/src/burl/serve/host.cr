@@ -747,7 +747,7 @@ module Burl
         in Gate::Verdict::Denied
           serve_session_refusal(context, 401, "wrong code")
         in Gate::Verdict::Admitted
-          context.response.cookies << session_cookie(@gate.mint_session)
+          context.response.cookies << session_cookie(@gate.mint_session(passing: @person_pairing))
           context.response.status_code = 303
           context.response.headers["Location"] = "#{@mount}/"
           log("303 /session -> cookie minted")

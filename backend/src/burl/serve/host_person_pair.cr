@@ -49,6 +49,8 @@ module Burl
       def person_pairing=(on : Bool) : Nil
         return if on == @person_pairing
         @person_pairing = on
+        # A sign-in bought with the code while it showed ends with it.
+        @gate.end_passing_sessions! unless on
         return unless advert = @advert
         @advert = advert.with_pairing(on)
         return unless responder = @responder

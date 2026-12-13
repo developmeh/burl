@@ -66,6 +66,8 @@ module Burl
         @failures = Hash(Int64, Int32).new(0)
         # A live session's nonce => when it was last seen.
         @session_seen = {} of String => Time
+        # The nonces of live sessions minted as passing ones (`#mint_session`).
+        @session_passing = Set(String).new
         # `HTTP::Server` runs each connection in its own fiber, and in any
         # execution context with more than one scheduler those are not
         # serialised for us. Today they run in the default context, which
@@ -141,14 +143,30 @@ module Burl
       # (note 2197). Each sign-in costs a correct code, so entries arrive
       # at a person's pace, and each new one drops every entry already
       # past the limit.
-      def mint_session : String
+      #
+      # A `passing` sign-in is one minted while something temporary was
+      # open on the host, Show a code today. It is honored like any other
+      # until `#end_passing_sessions!`, which the host calls when that
+      # closes, so the sign-in does not outlast what it was made under.
+      def mint_session(passing : Bool = false) : String
         nonce = Random::Secure.hex(16)
         now = @clock.call
         @mutex.synchronize do
           @session_seen.reject! { |_, seen| now - seen > @session_idle }
+          @session_passing.select! { |held| @session_seen.has_key?(held) }
           @session_seen[nonce] = now
+          @session_passing << nonce if passing
         end
         "#{nonce}.#{session_mac(nonce)}"
+      end
+
+      # Ends every sign-in minted as a passing one. Their cookies stop
+      # being honored at once; every other sign-in is untouched.
+      def end_passing_sessions! : Nil
+        @mutex.synchronize do
+          @session_passing.each { |nonce| @session_seen.delete(nonce) }
+          @session_passing.clear
+        end
       end
 
       # Whether `token` (a cookie's raw value, or nil for no cookie) was
