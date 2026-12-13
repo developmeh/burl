@@ -4,3 +4,7 @@
 | test.cr | 11 | flagged | File.join | user.handle |
 | test.cr | 13 | flagged | File.join | name |
 | test.cr | 15 | flagged | File.read with a pasted path | name |
+| test.cr | 54 | joined_and_used | File.join | name |
+| test.cr | 57 | joined_and_used | File.join | name |
+| test.cr | 62 | joined_not_used | File.join | name |
+| test.cr | 64 | joined_not_used | Path.new | name |

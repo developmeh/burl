@@ -48,3 +48,18 @@ def missed_again(root : String, name : String)
   [root, name].join("/")
   Path[root] / name
 end
+
+def joined_and_used(root : String, name : String)
+  # The joined path is read later: the alert query reports it.
+  path = File.join(root, name)
+  File.read(path)
+  # Opened where it is joined.
+  File.open(File.join(root, name), "w") { |f| f << "x" }
+end
+
+def joined_not_used(root : String, name : String)
+  # Built and handed on, never opened here: no alert.
+  path = File.join(root, name)
+  log(path)
+  Path.new(root, name).to_s
+end
