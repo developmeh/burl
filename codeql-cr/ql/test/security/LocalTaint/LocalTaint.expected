@@ -1,0 +1,19 @@
+| test.cr | 14 | found_shell | shell | system command, shell | ARGV | 10 | 4 | host > trimmed > target > command |
+| test.cr | 31 | found_sql | sql | query_all | HTTP request | 28 | 3 | title > wanted > where |
+| test.cr | 34 | found_sql | sql | exec | ENV | 33 | 1 | statement |
+| test.cr | 54 | found_path | path | File.join | database row | 52 | 1 | names |
+| test.cr | 60 | found_path | path | File.read with a pasted path | STDIN | 57 | 2 | first > folder |
+| test.cr | 76 | found_replaced_late | shell | system command, shell | ARGV | 75 | 1 | command |
+| test.cr | 83 | found_before_replaced | shell | backticks command, shell | ARGV | 82 | 1 | command |
+| test.cr | 105 | found_added | shell | system command, shell | ARGV | 103 | 1 | command |
+| test.cr | 108 | found_added | shell | system command, shell | ENV | 107 | 1 | listing |
+| test.cr | 111 | found_added | shell | system command, shell | ENV | 110 | 1 | script |
+| test.cr | 119 | found_in_proc | shell | system command, shell | ARGV | 117 | 1 | host |
+| test.cr | 135 | found_in_ping | shell | system command, shell | ENV | 126 | 0 | (no local) |
+| test.cr | 135 | found_in_ping | shell | system command, shell | ARGV | 130 | 0 | (no local) |
+| test.cr | 145 | found_through_a_call | shell | system command, shell | ARGV | 145 | 0 | (no local) |
+| test.cr | 146 | found_through_a_call | shell | system command, shell | STDIN | 146 | 0 | (no local) |
+| test.cr | 191 | false_positive | shell | system command, shell | ARGV | 185 | 1 | command |
+| test.cr | 193 | false_positive | shell | system command, shell | ARGV | 193 | 0 | (no local) |
+| test.cr | 198 | found_in_run | shell | system command, shell | ENV | 203 | 0 | (no local) |
+| test.cr | 218 | (no def) | shell | system command, shell | ENV | 217 | 1 | branch |

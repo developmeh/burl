@@ -8,7 +8,9 @@ CLI loads into a database.
 
 It is built inside burl and moves to its own repository once it is
 promoted. It is syntax only: the database holds every node the parser
-builds, calls are matched by name, and nothing knows types or follows data.
+builds, calls are matched by name, and nothing knows types. One query
+follows a value from statement to statement and between the methods of a
+class; nothing follows one from an object to another.
 
 ## Build the pack
 
@@ -51,7 +53,7 @@ the backend. It exits 1 if anything differs.
 
     just codeql-security
 
-It runs the three queries of `ql/src/security/` twice. First on their own
+It runs the four queries of `ql/src/security/` twice. First on their own
 fixtures, with `codeql test run`: each directory under `ql/test/security/`
 has a `test.cr` and an `.expected` file of the rows the query must give
 for it, and the comments in `test.cr` say which lines must be a row, which
@@ -65,19 +67,57 @@ if a fixture's rows differ from its `.expected` file.
 | `ShellInterpolation` | A value pasted into the command or an argument of backticks, `system`, or `Process.run`, `.new` or `.exec`, unless it goes through `Process.quote`. A column says whether the call hands the command to a shell. |
 | `SqlInterpolation` | A value pasted into a string given to a database method (`exec`, `query_all`, `scalar` and seven more), or into any argument that starts with an SQL keyword in capitals. |
 | `UncheckedPathJoin` | A part after the first of `File.join`, `Path.new` or `Path[...]`, or a value pasted into a path with `/` in it given to `File`, `Dir` or `FileUtils`, unless the method tests that variable. |
+| `LocalTaint` | A value from `ARGV`, `ENV`, `STDIN`, an HTTP request or a database row that reaches one of the places above, in the same method or another of the same class: a command, the text of a statement, or a part of a path. The row names where the value came in and the locals it passed through. |
 
 A row is a place to read, and no more. These queries read the syntax
 tree, so they see a named argument and the parts of an interpolated
 string, and a value written in the source (a string, a number, an
-all-capitals constant) is never a row. They follow no value from one
-statement to the next, so a variable that only ever holds fixed text is a
-row. On 2026-12-12 `SqlInterpolation` had 128 rows at 113 places in the
-two trees, `UncheckedPathJoin` had 83 rows at 63 places, and
-`ShellInterpolation` had none, because every one of the 12 program starts
-it saw passes its arguments as a list. The lane read every place and
+all-capitals constant) is never a row. The first three follow no value
+from one statement to the next, so a variable that only ever holds fixed
+text is a row. On 2026-12-12 `SqlInterpolation` had 128 rows at 113
+places in the two trees, `UncheckedPathJoin` had 83 rows at 63 places,
+and `ShellInterpolation` had none, because every one of the 12 program
+starts it saw passes its arguments as a list. The lane read every place and
 proposed that none of the SQL places is a fault and that 2 of the path
 places are worth changing; plan 2459's notes have the reading of each
 place, and the ruling is not the lane's.
+
+`LocalTaint` asks the opposite question. The first three start at the
+call and report whatever is pasted there. `LocalTaint` starts at a value
+that comes from outside the program and reports it only where it arrives.
+It follows the value through assignments, `+=` and `<<`, pasted strings,
+branches and block parameters. A call is taken to give back what it was
+called on and what it was given, so `name.strip` and `File.join(root,
+name)` hold what `name` held. A call with no receiver, or on `self`, is
+followed into the method of that name in the same class or module, and
+back out through what the method returns. The value stops at a number
+(`to_i`, `.as(Int64)`, `size`), at `Process.quote` for a command, and at
+`File.basename` or a local the method tests for a path. An assignment
+ends what a local held only when it always runs: one inside a branch, a
+loop or a block does not. `ql/lib/LocalFlow.qll` is the whole of it, and
+`ql/test/security/LocalTaint/test.cr` has a planted path through four
+assignments, the same path stopped by a quote, and the cases it gets
+wrong.
+
+On 2026-12-12 it had 1 row in `backend/src` and 2 in `ui/src`. The two
+trees have 679 places where such a value comes in and 1,450 where one
+would do harm, and these are the three pairs it could join. One pastes
+table names, read from the database's own schema and with their quotes
+doubled, into a `PRAGMA`. One is a hook for scenarios that runs a
+statement it is given in an environment variable, which its comment says
+is what it is for. One joins the names of the files in a directory back
+onto that directory, which the environment named. The lane proposes none
+of them as a fault. What that is worth depends on what the query cannot
+see: a value kept in an instance variable, or handed to a method of
+another object, is lost, and many of burl's values travel that way.
+
+The same reading of a method answers a question the first three leave
+open: which of their rows paste only text the source fixes. Counting a
+constant by its name and a local by its assignments, every pasted value
+is fixed at 43 of the 107 SQL places in `backend/src`, at none of the 6 in
+`ui/src`, and in 2 of the 83 path rows, both in `ui/src` (2026-12-12). The lane had read all
+43 and proposed none as a fault. The queries still report them; passing
+them over is a question in plan 2459's notes.
 
 After a change to a query or its `test.cr`, run the recipe with
 `SECURITY_WORK=<dir>`. Where the rows differ it prints the difference and
@@ -96,9 +136,9 @@ file over the `.expected` file only when each row is one the comments in
 | `src/codeql_cr/qll.cr` | Prints `Ast.qll` from those classes. |
 | `src/main.cr` | The `codeql-cr-extractor` command: `extract`, `dbscheme` and `qll`. |
 | `pack/` | `codeql-extractor.yml` and the `tools/` scripts the CLI runs. `tools/qltest.sh` is the one `codeql test run` calls to extract a fixture. |
-| `ql/lib/` | `crystal.dbscheme`, the database's tables. `Crystal.qll`, the classes for calls by name. `Ast.qll`, a class for each node class of the syntax tree. `SecuritySyntax.qll`, what the three security queries share. |
+| `ql/lib/` | `crystal.dbscheme`, the database's tables. `Crystal.qll`, the classes for calls by name. `Ast.qll`, a class for each node class of the syntax tree. `SecuritySyntax.qll`, what the security queries share. `SecuritySinks.qll`, the calls that run a command, run SQL or name a path. `LocalFlow.qll`, where a value goes inside a method and between the methods of a class. |
 | `ql/src/` | The demo's queries, which read the calls by name: `TopLevelDefs`, `ParseErrors`, `ShellOutInterpolation`, `SqlInterpolation`, `UncheckedPath`. Over the AST: `DefNodes` and `AstNodeCounts`. |
-| `ql/src/security/` | The security queries, over the AST: `ShellInterpolation`, `SqlInterpolation`, `UncheckedPathJoin`. |
+| `ql/src/security/` | The security queries, over the AST: `ShellInterpolation`, `SqlInterpolation`, `UncheckedPathJoin`, `LocalTaint`. |
 | `ql/test/` | A fixture and its expected rows for each security query. |
 | `spec/` | The specs, and `spec/golden/`, the TRAP for every fixture and demo file. |
 | `tools/dbscheme_check.cr` | Compares the tables the extractor writes with the dbscheme. |
@@ -214,12 +254,23 @@ day `just codeql-ast-query`, with CodeQL CLI 2.25.6, counted the same
   do not record them, so `Process.run(cmd, shell: true)` and
   `Process.run(cmd)` look the same. The queries of `ql/src/security/` read
   the AST tables, which do (`crystal_call_named_args`).
-- **The security queries follow no value.** Each looks at one call and
+- **Three security queries follow no value.** `ShellInterpolation`,
+  `SqlInterpolation` and `UncheckedPathJoin` each look at one call and
   what is written inside it. Whether a variable pasted there came from a
   request, a file or a constant two lines up is not known to them, and a
   check counts only when it is in the same method and names the same
   variable. Each query's `test.cr` has the cases this gets wrong, under
   `false_positive` and `missed`.
+- **`LocalTaint` follows a value inside one class or module of one file
+  and no further.** A value kept in an instance variable is lost, and so
+  is one handed to a method of another object, because which method that
+  call reaches is not known. Inside the class a call is matched to a
+  method by name alone. Where a value comes in is matched by name too:
+  `request.body` is one because the receiver is written `request`, and a
+  row read with a method the query does not list is not. Any call is
+  taken to give back what it was given, so `checksum(name)` counts as
+  holding `name`. It does not know which branch runs, so a local replaced
+  in both arms of an `if` still counts as holding the earlier value.
 - **A program start inside `{% if %}` is not counted.** This is the macro
   limit above, met in practice: `backend/src` starts a program in 10
   places and the database holds 9, because the tenth is inside

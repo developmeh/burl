@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The security queries of ql/src/security, run with the CodeQL CLI (plan
-# 2459, slice 4): first on their own fixtures, then over burl's
+# 2459, slices 4 and 6): first on their own fixtures, then over burl's
 # backend/src and ui/src.
 #
 #   just codeql-security                 # in a temp dir, deleted at the end
@@ -51,7 +51,7 @@ log=$work/log.txt
 : >"$log"
 
 step() { printf '\n== %s\n' "$*"; }
-queries=(ShellInterpolation SqlInterpolation UncheckedPathJoin)
+queries=(ShellInterpolation SqlInterpolation UncheckedPathJoin LocalTaint)
 
 step "1. build the extractor pack (nix)"
 nix build "${nixq[@]}" "$repo#codeql-cr-pack" --out-link "$work/pack" >>"$log" 2>&1
