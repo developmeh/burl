@@ -1,0 +1,131 @@
+require "base64"
+require "digest/sha256"
+require "openssl_ext/pkey/ed25519"
+require "../identity"
+require "../key_mode"
+require "../paths"
+
+module Burl
+  module Serve
+    # This machine's host key as an Ed25519 pair (plan 2622, HK1). Home
+    # keeps the secret half in `serve_host_key_ed25519`, beside the
+    # 32-byte `HostKey` and for the same reasons, sends only the public
+    # half in `GET /host`, and signs each reply to a request that carries
+    # a nonce (`ReplySignature`). An asker checks that signature with the
+    # public half alone.
+    #
+    # The file holds the 32-byte seed in base64, as an alias key's does
+    # (`Identity::Alias`), and is read only at 0600.
+    class HostKeyPair
+      SEED_BYTES       = 32
+      PUBLIC_KEY_BYTES = 32
+
+      # Hashed with the public key to make the v2 fingerprint, so it can
+      # never equal `HostKey`'s fingerprint of the same 32 bytes.
+      FINGERPRINT_DOMAIN = "burl-host-key-v2\n"
+
+      # The v2 fingerprint's prefix. `HostKey`'s fingerprints start with
+      # "SHA256:", so no reader of those can take one of these for one.
+      FINGERPRINT_PREFIX = "v2:"
+
+      # What `GET /host` says this key is, beside the key itself.
+      VERSION = 2
+
+      # The first string of every reply statement. Burl's other signed
+      # statements (`SignedRequest`, `Identity::RootSign`, link halves,
+      # attributions) each start with a tag of their own, so a reply's
+      # signature can never be read as one of them.
+      REPLY_TAG = "burl host reply v1"
+
+      getter public_key : Bytes
+
+      def initialize(@seed : Bytes)
+        raise ArgumentError.new("a host key pair's seed is #{SEED_BYTES} bytes") unless @seed.size == SEED_BYTES
+        @public_key = OpenSSL::PKey::Ed25519.from_raw_private_key(@seed).raw_public_key
+      end
+
+      def self.from_seed(seed : Bytes) : HostKeyPair
+        new(seed)
+      end
+
+      def self.generate : HostKeyPair
+        new(OpenSSL::PKey::Ed25519.generate.raw_private_key)
+      end
+
+      def fingerprint : String
+        self.class.fingerprint_of(@public_key)
+      end
+
+      def self.fingerprint_of(public_key : Bytes) : String
+        digest = Digest::SHA256.digest(FINGERPRINT_DOMAIN.to_slice + public_key)
+        "#{FINGERPRINT_PREFIX}#{Base64.strict_encode(digest).rstrip('=')}"
+      end
+
+      # What a reply's signature covers: the tag, the request's method,
+      # its path and query as home received them (a router's mount
+      # included), the status sent, and the asker's nonce, as SSH strings.
+      def self.reply_statement(method : String, resource : String, status : Int32, nonce : String) : Bytes
+        SshAgent::Writer.build do |w|
+          w.string(REPLY_TAG)
+          w.string(method.upcase)
+          w.string(resource)
+          w.string(status.to_s)
+          w.string(nonce)
+        end
+      end
+
+      # The reply's signature, in base64, as `Host::HOST_SIGNATURE_HEADER`
+      # carries it. In SSHSIG form under Identity's namespace, as every
+      # statement burl signs is.
+      def sign_reply(method : String, resource : String, status : Int32, nonce : String) : String
+        statement = self.class.reply_statement(method, resource, status, nonce)
+        signature = OpenSSL::PKey::Ed25519.from_raw_private_key(@seed).sign(Identity.signed_data(statement))
+        Base64.strict_encode(signature)
+      end
+
+      # Whether `signature` (base64, as the header carries it) is
+      # `public_key`'s over this reply. False for a missing or unreadable
+      # one.
+      def self.reply_signed?(public_key : Bytes, method : String, resource : String, status : Int32,
+                             nonce : String, signature : String?) : Bool
+        return false unless signature
+        bytes = begin
+          Base64.decode(signature)
+        rescue Base64::Error
+          return false
+        end
+        Identity.verify?(public_key, reply_statement(method, resource, status, nonce), bytes)
+      end
+
+      # `${XDG_CONFIG_HOME:-~/.config}/burl/serve_host_key_ed25519`.
+      def self.path : String
+        File.join(Burl::Paths.config_dir, "serve_host_key_ed25519")
+      end
+
+      # Reads the pair at `path`, minting one when there is none. A file
+      # others can read, or one that holds no seed, is refused and left as
+      # it is, for `HostKey.load`'s reason: a key that changed, or that
+      # someone else holds, is what an impostor looks like.
+      def self.load(path : String = self.path) : HostKeyPair
+        if File.exists?(path)
+          mode = KeyMode.of(path)
+          raise HostKey::Error.new(KeyMode.sentence("the host key", path, mode)) if KeyMode.wide?(mode)
+          seed = begin
+            Base64.decode(File.read(path).strip)
+          rescue Base64::Error
+            raise HostKey::Error.new("the host key #{path} is not a #{SEED_BYTES}-byte Ed25519 seed")
+          end
+          raise HostKey::Error.new("the host key #{path} is not a #{SEED_BYTES}-byte Ed25519 seed") unless seed.size == SEED_BYTES
+          return new(seed)
+        end
+        minted = OpenSSL::PKey::Ed25519.generate
+        Dir.mkdir_p(File.dirname(path))
+        # 0600 at creation, as `HostKey.load` writes its file.
+        File.write(path, Base64.strict_encode(minted.raw_private_key) + "\n", perm: 0o600)
+        new(minted.raw_private_key)
+      rescue ex : File::Error | IO::Error | OpenSSL::Error
+        raise HostKey::Error.new("cannot read or create the host key at #{path}: #{ex.message}")
+      end
+    end
+  end
+end

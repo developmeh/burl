@@ -144,7 +144,7 @@ module Burl
       def self.titles(base_url : String, code : Credential, identity : Identity) : Array(Title)
         nonce = Random::Secure.hex(16)
         response = get(base_url, Host::TITLES_ROUTE, code, nonce)
-        verify_proof!(base_url, response.headers, identity.key, nonce)
+        verify_proof!(base_url, response, identity.key, nonce, identity.public_key, at(base_url, Host::TITLES_ROUTE))
         JSON.parse(response.body)["notes"].as_a.map do |row|
           Title.new(id: row["id"].as_s, parent: row["parent"].as_s?,
             title: row["title"].as_s, count: row["count"].as_i)

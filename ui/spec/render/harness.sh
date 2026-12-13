@@ -1168,6 +1168,11 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
   # The seventh pin, the serve host key (above).
   mkdir -p "$demo_tmp/.config/burl"
   ( umask 077 && printf '%s\n' 2c40a73fd689e157ec90a04b0548fe32637de5e02a5188824ad1f80bc7274340 > "$demo_tmp/.config/burl/serve_host_key" )
+  # And its key pair beside it (plan 2622, HK1), for the same reason:
+  # `HostKey.load` mints one whenever the config dir has none. A base64
+  # Ed25519 seed, at 0600 as `HostKeyPair.load` requires. This fixture's
+  # pair, used by nothing but a scenario serving on loopback.
+  ( umask 077 && printf '%s\n' 0gLe95VYnkdqBPiIQxMMlZvUw8JV+ypijSj6ABvpPTk= > "$demo_tmp/.config/burl/serve_host_key_ed25519" )
   # A start whose GL could not make a font texture exits 75 (ui.cr) and is run again from the
   # scenario's own starting state, up to `texture_tries` times, each said: such a window draws
   # black however often it is read (router-render-black-3). Any other nonzero exit is a failure.

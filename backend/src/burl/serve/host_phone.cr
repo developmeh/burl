@@ -280,6 +280,10 @@ module Burl
           json.object do
             json.field "v", 1
             json.field "key", @host_key.hex
+            # The key pair's public half and its version (plan 2622, HK1). As with the old key, the asker
+            # derives the fingerprint itself. An older asker reads neither field.
+            json.field "host_public_key", Base64.strict_encode(@host_key.pair.public_key)
+            json.field "host_key_version", HostKeyPair::VERSION
             json.field "name", host_name
             # Which notebook this host serves (LINK-2c, ADR-0059): the id a link is signed for, so a phone that
             # kept a pairing can tell, with one signed read and no code, whether it is linked here. It is for

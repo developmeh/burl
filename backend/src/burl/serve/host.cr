@@ -306,6 +306,10 @@ module Burl
       NONCE_HEADER = "X-Burl-Nonce"
       PROOF_HEADER = "X-Burl-Host-Proof"
 
+      # The host key pair's signature over a reply to a request that sent
+      # `NONCE_HEADER` (`ReplySignature`, plan 2622 HK1), beside the proof.
+      HOST_SIGNATURE_HEADER = "X-Burl-Host-Signature"
+
       getter gate : Gate
 
       # The import link's single-use tokens (#520). One per server, keyed
@@ -574,8 +578,11 @@ module Burl
         # header set after the first byte of a body is a header nobody
         # sees. Only when the client asked: a proof nobody challenged for
         # is a value on the wire with no reader.
+        # The signature is made at the reply's first write instead, when
+        # its status is known, over the path as this host received it.
         if nonce = request.headers[NONCE_HEADER]?
           context.response.headers[PROOF_HEADER] = @host_key.proof(nonce)
+          ReplySignature.install(context.response, @host_key.pair, request.method, request.resource, nonce)
         end
 
         case
@@ -1172,3 +1179,4 @@ require "./host_code_show"
 require "./host_reads"
 require "./host_sign_in"
 require "./host_snapshot"
+require "./reply_signature"

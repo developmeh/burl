@@ -3,6 +3,7 @@ require "digest/sha256"
 require "random/secure"
 require "base64"
 require "../key_mode"
+require "./host_key_pair"
 
 module Burl
   module Serve
@@ -32,6 +33,12 @@ module Burl
     # Ed25519. ADR-0034 §5's "zero new dependencies" and ADR-0015's bar
     # for taking one both apply, and hand-writing FFI to a signing API is
     # not a thing to do in passing.
+    #
+    # Ed25519 has been reachable since plan 420 took `openssl_ext`, and
+    # the host now also holds a real pair, `HostKeyPair` (plan 2622, HK1):
+    # `/host` sends its public half, and it signs every reply to a request
+    # that carries a nonce. This key, its fingerprint and its proof are
+    # unchanged beside it.
     #
     # So the key here is 32 secret bytes, the fingerprint is its SHA-256,
     # and the host proves possession by **handing the key over behind the
@@ -89,7 +96,13 @@ module Burl
 
       getter key : Bytes
 
-      def initialize(@key : Bytes)
+      # The Ed25519 pair home serves with beside this key (plan 2622,
+      # HK1): `GET /host` sends its public half, and each reply to a
+      # request with a nonce is signed with it. Made with the key, so one
+      # host never answers with two.
+      getter pair : HostKeyPair
+
+      def initialize(@key : Bytes, @pair : HostKeyPair = HostKeyPair.generate)
         raise ArgumentError.new("a host key is #{KEY_BYTES} bytes") unless @key.size == KEY_BYTES
       end
 
@@ -161,7 +174,14 @@ module Burl
       # A key file others can read is refused too, for the same reason: a
       # host key someone else holds is a host key an impostor can answer
       # with.
-      def self.load(path : String = self.path) : HostKey
+      #
+      # The pair at `pair_path` is read, or minted, the same way, and is
+      # refused on the same terms (`HostKeyPair.load`).
+      def self.load(path : String = self.path, pair_path : String = HostKeyPair.path) : HostKey
+        new(load_key(path).key, HostKeyPair.load(pair_path))
+      end
+
+      private def self.load_key(path : String) : HostKey
         if File.exists?(path)
           mode = KeyMode.of(path)
           raise Error.new(KeyMode.sentence("the host key", path, mode)) if KeyMode.wide?(mode)

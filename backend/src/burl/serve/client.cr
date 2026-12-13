@@ -127,7 +127,13 @@ module Burl
       # sent only to a caller `/host` admits: the code, or a key linked for
       # that notebook. Nil from an older home, which the phone treats as
       # "ask for a code" (o4). Like `name`, the proof does not cover it.
-      record Identity, key : Bytes, fingerprint : String, name : String? = nil, notebook : String? = nil do
+      #
+      # `public_key` is the public half of home's key pair (plan 2622,
+      # HK1), when its `/host` offered one: every proved reply from it is
+      # then checked against it as well as against `key`. Nil from a home
+      # that offers none, which is checked by `key` alone.
+      record Identity, key : Bytes, fingerprint : String, name : String? = nil, notebook : String? = nil,
+        public_key : Bytes? = nil do
       end
 
       # What a completed fetch did. `resumed_from` is zero for a transfer
@@ -176,10 +182,12 @@ module Burl
         rescue ArgumentError
           raise Unverified.new("#{base_url} answered /host with something that is not a host key")
         end
-        verify_proof!(base_url, response.headers, key, nonce)
+        public_key = offered_public_key(base_url, parsed)
+        HostKeyTrace.chose(public_key)
+        verify_proof!(base_url, response, key, nonce, public_key, at(base_url, "/host"))
         name = parsed["name"]?.try(&.as_s?).try(&.strip).presence
         notebook = notebook_id(parsed["notebook"]?.try(&.as_s?))
-        Identity.new(key, HostKey.fingerprint_of(key), name, notebook)
+        Identity.new(key, HostKey.fingerprint_of(key), name, notebook, public_key)
       end
 
       # The whole SSH model in one call: learn who answered, refuse if it
@@ -340,7 +348,7 @@ module Burl
         nonce = identity ? Random::Secure.hex(16) : nil
         response = get(base_url, "/roots", code, nonce)
         if identity && nonce
-          verify_proof!(base_url, response.headers, identity.key, nonce)
+          verify_proof!(base_url, response, identity.key, nonce, identity.public_key, at(base_url, "/roots"))
         end
         parsed = JSON.parse(response.body)
         Roots.new(
@@ -460,7 +468,7 @@ module Burl
             # earlier: a machine that cannot prove which one it is does
             # not get to hand this process any bytes at all.
             if identity && nonce
-              verify_proof!(base_url, response.headers, identity.key, nonce)
+              verify_proof!(base_url, response, identity.key, nonce, identity.public_key, route)
             end
 
             if response.status_code == 404
@@ -673,7 +681,7 @@ module Burl
             # Before a byte is written, so a host that cannot prove
             # itself never gets to put anything on this disk at all.
             if identity && nonce
-              verify_proof!(base_url, response.headers, identity.key, nonce)
+              verify_proof!(base_url, response, identity.key, nonce, identity.public_key, route)
             end
 
             claimed_digest = response.headers[Host::DIGEST_HEADER]?
@@ -944,29 +952,6 @@ module Burl
         raise refusal(response) unless response.success?
         response
       end
-
-      # A missing proof and a wrong proof get **different sentences**, and
-      # the difference is worth the extra line: a host that sent nothing
-      # is probably an older burl or something that is not burl at all,
-      # and a host that sent the wrong thing is a machine holding a
-      # different key. The first is a version problem and the second is
-      # the attack this exists for.
-      private def self.verify_proof!(base_url : String, headers : HTTP::Headers,
-                                     key : Bytes, nonce : String) : Nil
-        offered = headers[Host::PROOF_HEADER]?
-        unless offered
-          raise Unverified.new(
-            "#{base_url} sent no #{Host::PROOF_HEADER}, so it did not prove which machine it is")
-        end
-        expected = HostKey.proof_with(key, nonce)
-        # Constant time for the same reason `Totp.valid?` is: the value
-        # being compared is derived from a secret, and there is no reason
-        # to leak how much of it was right.
-        return if Crypto::Subtle.constant_time_compare(expected, offered)
-        raise Unverified.new(
-          "#{base_url} answered with a host proof that does not match its key; " \
-          "something between you and it is answering")
-      end
     end
   end
 end
@@ -982,3 +967,5 @@ require "./client_keepalive"
 require "./client_tree"
 require "./client_partials"
 require "./client_up"
+require "./host_key_trace"
+require "./client_proof"
