@@ -151,3 +151,30 @@ describe "ATREST L3: a key file others can read is not used" do
   end
 end
 
+describe "ATREST L5: a replaced file's temporary is never wider than the file" do
+  it "makes a new file 0600 when no mode is asked for, and its temporary 0600 throughout" do
+    sal_scratch do |dir|
+      target = File.join(dir, "recent_hosts")
+      seen = nil
+      sal_wide_umask do
+        Burl::AtomicReplace.replace(target, "text", nil, ->(io : IO, text : String) { io << text; nil },
+          ->(temp : String) { seen = sal_mode(temp); nil })
+      end
+      seen.should eq(0o600)
+      sal_mode(target).should eq(0o600)
+    end
+  end
+
+  it "keeps an existing file's 0644 (control)" do
+    sal_scratch do |dir|
+      target = File.join(dir, "settings.json")
+      File.write(target, "{}", perm: 0o644)
+      File.chmod(target, 0o644)
+      sal_wide_umask do
+        Burl::AtomicReplace.replace(target, "{\"a\":1}", nil, ->(io : IO, text : String) { io << text; nil })
+      end
+      sal_mode(target).should eq(0o644)
+      File.read(target).should eq("{\"a\":1}")
+    end
+  end
+end

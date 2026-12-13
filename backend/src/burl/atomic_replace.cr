@@ -108,7 +108,11 @@ module Burl
     end
 
     # `mode` is used for a file that does not exist yet; an existing one
-    # keeps its own.
+    # keeps its own. With neither, the new file is this user's alone.
+    #
+    # The temporary is made 0600 and only then given `mode`, so the text is
+    # never in a file wider than the one it replaces, not even for the
+    # moment between the open and the chmod.
     def self.replace(path : String, text : String, mode : File::Permissions?,
                      write : Proc(IO, String, Nil),
                      before_rename : Proc(String, Nil) = ->(_temp : String) { nil }) : Nil
@@ -121,7 +125,7 @@ module Burl
       temp = File.join(File.dirname(target),
         ".#{File.basename(target)}.#{Process.pid}.#{Random::Secure.hex(4)}.tmp")
       begin
-        File.open(temp, "w") do |file|
+        File.open(temp, "w", perm: Paths::PRIVATE_FILE) do |file|
           File.chmod(temp, mode) if mode
           write.call(file, text)
           # Without it, a power cut after the rename can leave the new
