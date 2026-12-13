@@ -14,6 +14,11 @@ class Burl::UI::App
     @tree.select_item(id)
   end
 
+  # A row under a collapsed parent: `select_item` leaves those alone.
+  def grb_reveal!(id : Int64) : Nil
+    @tree.reveal(id)
+  end
+
   def grb_guided : Set(Int64)
     @guided_notes
   end
@@ -82,7 +87,7 @@ describe "the bar and the box for removed guidance (plan 2542, REVIEW 2561)" do
     with_grb_removed do |app, _db, guided, under|
       app.grb_guided.should eq(Set{guided.id})
       app.grb_unaccepted.should eq(Set{guided.id})
-      app.grb_select!(under.id)
+      app.grb_reveal!(under.id)
       2.times { app.grb_frame! }
       app.guidance_ancestors.should eq([{guided.id, "Guided", false}])
     end
