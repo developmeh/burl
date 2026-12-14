@@ -1812,14 +1812,20 @@ module Burl
     # `(substr(body, 1, ?) = ? OR ...)` over `prefixes`, with its bound
     # values. Exact prefixes rather than `LIKE`, for `#note_object_hashes`'
     # reason: a netstring prefix cannot be forged further along a body.
-    def self.prefix_clause(prefixes : Array(String)) : {String, Array(DB::Any)}
+    #
+    # A caller builds the clause where it runs it, one `PREFIX_TEST` per
+    # prefix: `"(#{Array.new(prefixes.size, PREFIX_TEST).join(" OR ")})"`.
+    PREFIX_TEST = "substr(body, 1, ?) = ?"
+
+    # The values `PREFIX_TEST` binds, two per prefix in order: its length
+    # in bytes, then the prefix.
+    def self.prefix_args(prefixes : Array(String)) : Array(DB::Any)
       args = [] of DB::Any
-      clause = prefixes.map do |prefix|
+      prefixes.each do |prefix|
         args << prefix.bytesize.to_i64
         args << prefix
-        "substr(body, 1, ?) = ?"
-      end.join(" OR ")
-      {"(#{clause})", args}
+      end
+      args
     end
 
     def self.note_prefixes(stable_id : String) : Array(String)
@@ -4718,7 +4724,9 @@ module Burl
     # Built from `NOTE_TAG` rather than spelled out, so the day the tag
     # moves this moves with it.
     def note_object_hashes(stable_id : String) : Array(String)
-      clause, args = Merkle.prefix_clause(Merkle.note_prefixes(stable_id))
+      prefixes = Merkle.note_prefixes(stable_id)
+      clause = "(#{Array.new(prefixes.size, PREFIX_TEST).join(" OR ")})"
+      args = Merkle.prefix_args(prefixes)
       @db.query_all("SELECT hash FROM objects WHERE kind = 'note' AND #{clause}",
         args: args, as: Bytes).map { |bin| Merkle.hex(bin) }
     end
@@ -4777,7 +4785,9 @@ module Burl
     # its whole chain of older versions, which nothing else names: the
     # very versions the squash exists to drop.
     def squash_note!(stable_id : String) : Int64
-      clause, args = Merkle.prefix_clause(Merkle.note_prefixes(stable_id))
+      prefixes = Merkle.note_prefixes(stable_id)
+      clause = "(#{Array.new(prefixes.size, PREFIX_TEST).join(" OR ")})"
+      args = Merkle.prefix_args(prefixes)
       transactional do
         forget_garbage_memo!
         surviving = @db.query_all(<<-SQL, args: args, as: Bytes)
