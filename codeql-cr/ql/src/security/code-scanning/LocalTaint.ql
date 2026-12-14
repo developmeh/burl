@@ -1,12 +1,13 @@
 /**
- * @name A value from outside reaches a shell, a statement or a path
- * @description A value from ARGV, ENV, STDIN, an HTTP request or a database
- *              row that reaches a command, SQL text or a path. Followed
- *              within one class or module; see the table query of the same
- *              name for the full reading.
+ * @name A value from the command line, the environment, standard input or a database row reaches a shell, a statement or a path
+ * @description A value from ARGV, ENV, STDIN or a database row that reaches
+ *              a command, SQL text or a path. These sources are given by
+ *              whoever starts the program or owns its notebook; an HTTP
+ *              request is RemoteTaint's. Followed within one class or
+ *              module; see the table query LocalTaint for the full reading.
  * @kind problem
- * @problem.severity error
- * @security-severity 9.1
+ * @problem.severity warning
+ * @security-severity 5.0
  * @precision low
  * @id crystal/security/local-taint-alert
  * @tags security
@@ -22,6 +23,7 @@ import LocalFlow
 from Ast::AstNode source, string what, Ast::AstNode sink, string kind, Ast::Call c, string how
 where
   isSource(source, what) and
+  what != "HTTP request" and
   isSink(sink, kind, c, how) and
   flowsTo(source, sink, kind)
 select c, "A value from " + what + " reaches " + kind + " (" + how + ")."

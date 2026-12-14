@@ -1,6 +1,8 @@
-# A value from outside reaches a shell, a statement or a path
+# A value from the command line, the environment, standard input or a database row reaches a shell, a statement or a path
 
-A value from `ARGV`, `ENV`, `STDIN`, an HTTP request or a database row that reaches a command, the text of an SQL statement, or a part of a path, in the same method or another method of the same class or module. The alert names the kind of source that reached the place.
+A value from `ARGV`, `ENV`, `STDIN` or a database row that reaches a command, the text of an SQL statement, or a part of a path, in the same method or another method of the same class or module. The alert names the kind of source that reached the place.
+
+These sources are given by whoever starts the program: its command line, its environment and its standard input. A database row is given by whoever wrote that database, which for a notebook is usually its owner. A person who cannot start the program or write its database cannot drive these sources. An HTTP request is reported by the query `RemoteTaint` instead, at a higher severity.
 
 ## Recommendation
 

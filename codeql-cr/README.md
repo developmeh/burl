@@ -170,8 +170,10 @@ in the SARIF reads `backend/src/...` or `ui/src/...`, the path GitHub
 shows the file at. The extractor option `crystal.paths` does the
 narrowing; `pack/codeql-extractor.yml` declares it. Each SARIF names its
 category, `codeql-cr/<tree>`, so one tree's upload does not close the
-other's alerts. The suite is the four security queries as `@kind problem`
-alerts, each with a CWE tag and a security severity, which is what SARIF
+other's alerts. The suite is five security queries as `@kind problem`
+alerts (local taint is split by source kind: `RemoteTaint` for an HTTP
+request, `LocalTaint` for the command line, environment, standard input
+and database rows), each with a CWE tag and a security severity, which is what SARIF
 and GitHub's code scanning need; the `ql/src/security/` queries
 themselves stay `@kind table`, for reading rows. Each alert query has its
 own expected rows beside its table query's, on the same fixture

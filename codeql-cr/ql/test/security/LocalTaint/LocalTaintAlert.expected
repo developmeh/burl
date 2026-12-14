@@ -1,5 +1,4 @@
 | test.cr:14:3:14:17 | Call | A value from ARGV reaches shell (system command, shell). |
-| test.cr:31:3:31:64 | Call | A value from HTTP request reaches sql (query_all). |
 | test.cr:34:3:34:20 | Call | A value from ENV reaches sql (exec). |
 | test.cr:54:5:54:25 | Call | A value from database row reaches path (File.join). |
 | test.cr:60:3:60:42 | Call | A value from STDIN reaches path (File.read with a pasted path). |

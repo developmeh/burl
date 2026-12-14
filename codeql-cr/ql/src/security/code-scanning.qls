@@ -11,3 +11,4 @@
       - crystal/security/unchecked-path-join-alert
       - crystal/security/shell-interpolation-alert
       - crystal/security/local-taint-alert
+      - crystal/security/remote-taint-alert
