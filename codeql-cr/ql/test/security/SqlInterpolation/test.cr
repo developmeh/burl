@@ -204,3 +204,123 @@ def quoted_local(db, table : String, column : String, other : String)
   grown += other
   db.exec("DELETE FROM #{grown}")
 end
+
+class FilledByCallers
+  def run(db, query : String)
+    delete_rows(db, "notes")
+    delete_rows(db, "views")
+    named(db, column: "archived")
+    named(db)
+    passes_on(db, "interactive")
+    passes_on(db, "compacting")
+  end
+
+  # Every call gives the parameter fixed text, by place, by name, by its
+  # default, or as a parameter its own callers fill: no alert.
+  private def delete_rows(db, table : String)
+    db.exec("DELETE FROM #{table}")
+  end
+
+  private def named(db, column : String = "deleted")
+    db.exec("UPDATE notes SET #{column} = 0")
+  end
+
+  private def passes_on(db, kind : String)
+    side(db, kind)
+  end
+
+  private def side(db, kind : String)
+    db.exec("DELETE FROM #{kind}_locks")
+  end
+end
+
+class NotFilled
+  def run(db, query : String, args)
+    mixed(db, "notes")
+    mixed(db, query)
+    open_def(db, "notes")
+    changed(db, "notes")
+    splatted(db)
+    splatted(*args)
+    shared(db, "notes")
+  end
+
+  # 1. One caller passes text that is not fixed: an alert.
+  private def mixed(db, table : String)
+    db.exec("DELETE FROM #{table}")
+  end
+
+  # 2. Not private, so callers can be anywhere: an alert.
+  def open_def(db, table : String)
+    db.exec("DELETE FROM #{table}")
+  end
+
+  # 3. The method gives its parameter another value: an alert.
+  private def changed(db, table : String)
+    table = table.strip
+    db.exec("DELETE FROM #{table}")
+  end
+
+  # 4. A caller passes a splat, which can fill the parameter its default
+  #    would: an alert.
+  private def splatted(db, table : String = "notes")
+    db.exec("DELETE FROM #{table}")
+  end
+
+  # 5. A private def of the same name in another type is called with text
+  #    that is not fixed: both alert.
+  private def shared(db, table : String)
+    db.exec("DELETE FROM #{table}")
+  end
+
+  # 6. A public def of the same name elsewhere can reach a private one by
+  #    super: an alert.
+  private def reached(db, table : String)
+    db.exec("DELETE FROM #{table}")
+  end
+
+  def go(db)
+    reached(db, "notes")
+  end
+end
+
+class OtherShared
+  def run(db, query : String)
+    shared(db, query)
+  end
+
+  private def shared(db, table : String)
+    db.exec("DELETE FROM #{table}")
+  end
+end
+
+class Overrider < NotFilled
+  def reached(db, table : String)
+    super
+  end
+end
+
+class Pointed
+  def run(db)
+    pointed(db, "notes")
+    @handler = ->pointed(DB::Database, String)
+  end
+
+  # 7. A proc pointer names the method, so it can be called with anything:
+  #    an alert.
+  private def pointed(db, table : String)
+    db.exec("DELETE FROM #{table}")
+  end
+end
+
+def limited(db, limit : Int64)
+  # A number stays a number whatever its callers build it from, and a
+  # condition only picks a branch: no alert, even with a constant name
+  # one of whose assignments is not fixed text.
+  db.exec("SELECT a FROM t LIMIT #{limit}")
+end
+
+def calls_limited(db, flag : String)
+  limited(db, MixedA::MIXED_TABLE.size.to_i64)
+  db.exec("SELECT a FROM t ORDER BY a #{flag == MixedA::MIXED_TABLE ? "DESC" : "ASC"}")
+end

@@ -28,3 +28,11 @@
 | test.cr:192:3:192:79 | Call | SQL built by interpolation (db method, SQL text): Array.new(...).join(...) (a value) is pasted into a string run as SQL. |
 | test.cr:202:3:202:32 | Call | SQL built by interpolation (db method, SQL text): name (an identifier) is pasted into a string run as SQL. |
 | test.cr:205:3:205:33 | Call | SQL built by interpolation (db method, SQL text): grown (an identifier) is pasted into a string run as SQL. |
+| test.cr:250:5:250:35 | Call | SQL built by interpolation (db method, SQL text): table (an identifier) is pasted into a string run as SQL. |
+| test.cr:255:5:255:35 | Call | SQL built by interpolation (db method, SQL text): table (an identifier) is pasted into a string run as SQL. |
+| test.cr:261:5:261:35 | Call | SQL built by interpolation (db method, SQL text): table (an identifier) is pasted into a string run as SQL. |
+| test.cr:267:5:267:35 | Call | SQL built by interpolation (db method, SQL text): table (an identifier) is pasted into a string run as SQL. |
+| test.cr:273:5:273:35 | Call | SQL built by interpolation (db method, SQL text): table (an identifier) is pasted into a string run as SQL. |
+| test.cr:279:5:279:35 | Call | SQL built by interpolation (db method, SQL text): table (an identifier) is pasted into a string run as SQL. |
+| test.cr:293:5:293:35 | Call | SQL built by interpolation (db method, SQL text): table (an identifier) is pasted into a string run as SQL. |
+| test.cr:312:5:312:35 | Call | SQL built by interpolation (db method, SQL text): table (an identifier) is pasted into a string run as SQL. |

@@ -50,3 +50,16 @@
 | test.cr | 192 | repeated | exec | db method, SQL text | Array.new(...).join(...) |
 | test.cr | 202 | quoted_local | exec | db method, SQL text | name |
 | test.cr | 205 | quoted_local | exec | db method, SQL text | grown |
+| test.cr | 221 | delete_rows | exec | db method, SQL text | table |
+| test.cr | 225 | named | exec | db method, SQL text | column |
+| test.cr | 233 | side | exec | db method, SQL text | kind |
+| test.cr | 250 | mixed | exec | db method, SQL text | table |
+| test.cr | 255 | open_def | exec | db method, SQL text | table |
+| test.cr | 261 | changed | exec | db method, SQL text | table |
+| test.cr | 267 | splatted | exec | db method, SQL text | table |
+| test.cr | 273 | shared | exec | db method, SQL text | table |
+| test.cr | 279 | reached | exec | db method, SQL text | table |
+| test.cr | 293 | shared | exec | db method, SQL text | table |
+| test.cr | 312 | pointed | exec | db method, SQL text | table |
+| test.cr | 320 | limited | exec | db method, SQL text | limit |
+| test.cr | 325 | calls_limited | exec | db method, SQL text | <If> |

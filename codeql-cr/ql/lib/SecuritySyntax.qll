@@ -342,6 +342,106 @@ private predicate isFixedTextCall(Ast::Call c) {
   defsFixedFrom(c.getName(), 0)
 }
 
+// A private parameter every call fills with fixed text (plan 2542, N3).
+/** Holds if `d` is written `private def`. */
+private predicate isPrivateDef(Ast::Def d) {
+  exists(Ast::VisibilityModifier m | m.getExp() = d and m.getModifier().regexpMatch("(?i)private"))
+}
+
+/**
+ * Holds if there is a def named `name`, and every def of that name in the
+ * database is private and takes no splat or double splat. A public def of
+ * the name, an override in a subclass or a reopened type included, can be
+ * called from anywhere, and can reach a private one through `super` or
+ * `previous_def`.
+ */
+private predicate onlyPrivateDefsNamed(string name) {
+  exists(Ast::Def d | d.getName() = name) and
+  forall(Ast::Def d | d.getName() = name |
+    isPrivateDef(d) and not exists(d.getSplatIndex()) and not exists(d.getDoubleSplat())
+  )
+}
+
+/** Holds if some call named `name` passes a splat or a double splat, or a proc pointer names it. */
+private predicate isCalledOpaquely(string name) {
+  exists(Ast::Call c | c.getName() = name |
+    c.getArgs(_) instanceof Ast::Splat or c.getArgs(_) instanceof Ast::DoubleSplat
+  )
+  or
+  exists(Ast::ProcPointer p | p.getName() = name)
+}
+
+/** Gets the `i`th (from 0) call named `name` in the database, in file and line order. */
+private Ast::Call callNamed(string name, int i) {
+  result =
+    rank[i + 1](Ast::Call c |
+      c.getName() = name
+    |
+      c
+      order by
+        c.getLocation().getFile().getAbsolutePath(), c.getLocation().getStartLine(),
+        c.getLocation().getStartColumn()
+    )
+}
+
+/**
+ * Gets what the call `c` gives the parameter at place `k` of `d`: the
+ * argument at that place, the named argument of its name, or, when `c`
+ * gives neither, the parameter's default.
+ */
+private Ast::AstNode passedFor(Ast::Call c, Ast::Def d, int k) {
+  c.getName() = d.getName() and
+  isN3Param(d, k) and
+  exists(Ast::Arg p | p = d.getArgs(k) |
+    result = c.getArgs(k)
+    or
+    exists(Ast::NamedArgument a | a = c.getNamedArgs(_) and a.getName() = p.getName() |
+      result = a.getValue()
+    )
+    or
+    not exists(c.getArgs(k)) and
+    not exists(Ast::NamedArgument a | a = c.getNamedArgs(_) and a.getName() = p.getName()) and
+    result = p.getDefaultValue()
+  )
+}
+
+/**
+ * Holds if the parameter at place `k` of `d` could be filled only by the
+ * calls this database holds: every def of the name is private, none is
+ * called with a splat or named by a proc pointer, and `d` never gives
+ * the parameter another value. Read before any call is looked at, so the
+ * calls of other methods are never walked.
+ */
+private predicate isN3Param(Ast::Def d, int k) {
+  exists(d.getArgs(k)) and
+  onlyPrivateDefsNamed(d.getName()) and
+  not isCalledOpaquely(d.getName()) and
+  not setsInDef(d, d.getArgs(k).getName())
+}
+
+private predicate callsFillFixedFrom(Ast::Def d, int k, int i) {
+  isN3Param(d, k) and
+  exists(callNamed(d.getName(), _)) and
+  i = count(int j | exists(callNamed(d.getName(), j)))
+  or
+  isN3Param(d, k) and
+  isFixedTextCandidate(passedFor(callNamed(d.getName(), i), d, k)) and
+  callsFillFixedFrom(d, k, i + 1)
+}
+
+/**
+ * Holds if `v` reads a parameter of a private method that the method
+ * never gives another value, when every def of that name is private and
+ * every call of that name in the database gives that parameter fixed
+ * text, by place, by name or by its default. No call may pass a splat,
+ * and no proc pointer may name the method.
+ */
+private predicate isFixedTextParameter(Ast::Var v) {
+  exists(Ast::Def d, int k | d = enclosingDef(v) and d.getArgs(k).getName() = v.getName() |
+    callsFillFixedFrom(d, k, 0)
+  )
+}
+
 // A fixed fragment repeated (plan 2542, N1).
 /**
  * Holds if `n` is a list of copies of one piece of fixed text:
@@ -410,6 +510,8 @@ private predicate isFixedTextCandidate(Ast::AstNode n) {
   or
   isRepeatedFixedText(n)
   or
+  isFixedTextParameter(n)
+  or
   fixedPiecesFrom(n, 0)
   or
   exists(Ast::Call plus | plus = n |
@@ -448,15 +550,34 @@ predicate isFixedTextConstantName(string name) {
 
 /**
  * Holds if `m` is looked at to decide whether `n` is fixed text: a child
- * of `n`, a value written to the local `n` reads, or a value a def of
- * the name `n` calls can give back.
+ * of `n`, a value written to the local `n` reads, a value a def of the
+ * name `n` calls can give back, or what a call gives the parameter `n`
+ * reads. A number is not looked into, since its text is digits whatever it
+ * is built from, and neither is the condition of an `if`, `unless` or
+ * `case`, which picks a branch and is not pasted.
  */
 private predicate fixedTextStep(Ast::AstNode n, Ast::AstNode m) {
-  m = n.getAChild()
-  or
-  exists(Ast::Var v | v = n | m = localWriteValue(enclosingDef(v), v.getName(), _))
-  or
-  exists(Ast::Call c | c = n and isOwnCall(c) | m = defGives(defNamed(c.getName(), _)))
+  not isNumber(n) and
+  (
+    m = n.getAChild() and
+    not m = n.(Ast::If).getCond() and
+    not m = n.(Ast::Unless).getCond() and
+    not m = n.(Ast::Case).getCond() and
+    not m = n.(Ast::When).getConds(_)
+    or
+    exists(Ast::Var v | v = n | m = localWriteValue(enclosingDef(v), v.getName(), _))
+    or
+    exists(Ast::Call c | c = n and isOwnCall(c) | m = defGives(defNamed(c.getName(), _)))
+    or
+    exists(Ast::Var v, Ast::Def d, int k |
+      v = n and
+      d = enclosingDef(v) and
+      d.getArgs(k).getName() = v.getName() and
+      isN3Param(d, k)
+    |
+      m = passedFor(callNamed(d.getName(), _), d, k)
+    )
+  )
 }
 
 /**
@@ -474,7 +595,17 @@ private predicate fixedTextStep(Ast::AstNode n, Ast::AstNode m) {
  */
 predicate isFixedText(Ast::AstNode n) {
   isFixedTextCandidate(n) and
-  forall(Ast::Path p | fixedTextStep*(n, p) |
-    isFixedTextConstantName(lastName(p)) or not isFixedTextCandidate(p)
-  )
+  not reachesUnfixedConstant(n)
+}
+
+/**
+ * Holds if a constant that is fixed text only at its best assignment is
+ * reached from `n` by `fixedTextStep`, `n` itself included. One set of
+ * nodes, found backward from those constants, rather than every pair of
+ * a node and what it reaches.
+ */
+private predicate reachesUnfixedConstant(Ast::AstNode n) {
+  exists(Ast::Path p | p = n | isFixedTextCandidate(p) and not isFixedTextConstantName(lastName(p)))
+  or
+  exists(Ast::AstNode m | fixedTextStep(n, m) and reachesUnfixedConstant(m))
 }
