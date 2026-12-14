@@ -754,7 +754,7 @@ module Burl
     # The connection's own busy timeout, when this window overrides it;
     # nil when there is no override to undo.
     private def self.apply_busy_timeout(conn : DB::Connection) : Int64?
-      ms = @@busy_timeouts_lock.synchronize do
+      ms : Int32 = @@busy_timeouts_lock.synchronize do
         fiber = Fiber.current
         @@busy_timeouts[fiber]?.tap { |set| @@last_scoped_begin = {fiber, set} if set }
       end || return nil
