@@ -20,6 +20,23 @@ private def crash_file(text : String) : String
   path
 end
 
+# A JUnit file whose middle row holds a 21 MB message, as a spec printing
+# a whole `Bytes` diff writes it (rehydrate_spec, 2026-12-14). `tag` is
+# the row's child element; `after` follows its message, as `type` does.
+private def big_junit(dir : String, tag : String, after : String = "") : Nil
+  Dir.mkdir_p(dir)
+  File.open(File.join(dir, "output.xml"), "w") do |f|
+    f << %(<?xml version="1.0"?>\n<testsuite tests="3">\n)
+    f << %(  <testcase file="a_spec.cr" classname="a" name="passes 0" line="1" time="0.0"/>\n)
+    f << %(  <testcase file="a_spec.cr" classname="a" name="prints a whole diff" line="2" time="0.0">\n)
+    f << "    <" << tag << %( message="Expected: Bytes[88,\n)
+    3_000_000.times { f << "  172,\n" }
+    f << %(]"#{after}>x</#{tag}>\n  </testcase>\n)
+    f << %(  <testcase file="a_spec.cr" classname="a" name="passes 1" line="3" time="0.0"/>\n)
+    f << "</testsuite>\n"
+  end
+end
+
 QUIET = "# crashed: exit 1, signal -\n# signal read from: -\n# testcases recorded 0, baseline -\n# signature: none\n"
 LOUD  = "# crashed: exit 139, signal SEGV\n# signal read from: exit status\n# testcases recorded 0, baseline -\n# signature: none\n"
 
@@ -164,19 +181,21 @@ describe "runner" do
 
   it "rows: a failure whose message runs to megabytes is read, and so is every row after it" do
     dir = RunnerSupport.tmp("bigbody")
-    Dir.mkdir_p(dir)
-    File.open(File.join(dir, "output.xml"), "w") do |f|
-      f << %(<?xml version="1.0"?>\n<testsuite tests="3">\n)
-      f << %(  <testcase file="a_spec.cr" classname="a" name="passes 0" line="1" time="0.0"/>\n)
-      f << %(  <testcase file="a_spec.cr" classname="a" name="prints a whole diff" line="2" time="0.0">\n)
-      f << %(    <failure message="Expected: Bytes[88,\n)
-      3_000_000.times { f << "  172,\n" }
-      f << %(]">x</failure>\n  </testcase>\n)
-      f << %(  <testcase file="a_spec.cr" classname="a" name="passes 1" line="3" time="0.0"/>\n)
-      f << "</testsuite>\n"
-    end
+    big_junit(dir, "failure")
     Muta::Runner::Outcome.rows(dir).should eq(
       [{"a.passes 0", false}, {"a.prints a whole diff", true}, {"a.passes 1", false}])
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
+
+  it "oracle: an error whose message runs to megabytes is read, with its type, and so is every row after it" do
+    dir = RunnerSupport.tmp("bigerror")
+    big_junit(dir, "error", %( type="Spec::AssertionFailed"))
+    Muta::Oracle.parse(File.read(File.join(dir, "output.xml"))).should eq([
+      Muta::Oracle::Example.new("a", "passes 0", Muta::Oracle::Outcome::Pass),
+      Muta::Oracle::Example.new("a", "prints a whole diff", Muta::Oracle::Outcome::Error, "Spec::AssertionFailed"),
+      Muta::Oracle::Example.new("a", "passes 1", Muta::Oracle::Outcome::Pass),
+    ])
   ensure
     FileUtils.rm_rf(dir) if dir
   end

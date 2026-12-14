@@ -39,11 +39,10 @@ module Muta
     # ------------------------------------------------------------------
     def self.parse(xml : String) : Array(Example)
       out = [] of Example
-      # Match each <testcase ...>...</testcase> OR a self-closing
-      # <testcase .../>. Grab attributes, then look for a child failure/error.
-      xml.scan(/<testcase\b([^>]*?)(\/>|>(.*?)<\/testcase>)/m) do |m|
-        attrs = m[1]
-        body = m[3]? || ""
+      # Each <testcase ...>...</testcase> OR a self-closing <testcase .../>.
+      # Grab attributes, then look for a child failure/error.
+      each_testcase(xml) do |attrs, body|
+        body ||= ""
         classname = attr(attrs, "classname") || ""
         name = attr(attrs, "name") || ""
         if body =~ /<failure\b/
@@ -56,6 +55,31 @@ module Muta
         end
       end
       out
+    end
+
+    # Each `<testcase` in `xml`, as the rest of its opening tag and its
+    # body, or nil for a self-closing one. It walks by byte offset
+    # rather than by a regex: one failure's message can run to megabytes
+    # (a spec printing a whole `Bytes` diff, 2,500,039 lines on
+    # 2026-12-14), and a lazy `.*?` across it exceeds PCRE's match
+    # limit. Crystal's formatter escapes every message and backtrace, so
+    # a literal `</testcase>` only ever closes a row. It finds the rows
+    # `Runner::Outcome.testcases` counts, `<testcase` for `<testcase`.
+    def self.each_testcase(xml : String, &) : Nil
+      at = 0
+      while start = xml.byte_index("<testcase", at)
+        from = start + "<testcase".bytesize
+        close = xml.byte_index('>', from) || break
+        if xml.byte_at(close - 1) == '/'.ord
+          yield xml.byte_slice(from, close - 1 - from), nil
+          at = close + 1
+        elsif stop = xml.byte_index("</testcase>", close)
+          yield xml.byte_slice(from, close - from), xml.byte_slice(close + 1, stop - close - 1)
+          at = stop + "</testcase>".bytesize
+        else
+          at = close + 1
+        end
+      end
     end
 
     private def self.attr(s : String, key : String) : String?
