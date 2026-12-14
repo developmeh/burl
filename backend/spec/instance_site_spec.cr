@@ -32,8 +32,31 @@ private def with_notebook(&)
 end
 
 describe "the handoff socket's account site (plan 284, #416's flaw)" do
+  # spec_helper's account home sits under TMPDIR. Under a long one, such
+  # as the desk's /home/samuraipanzer/m3/tmp, the account's socket came
+  # to 109 bytes, and `Instance.socket_paths_for` drops a site over
+  # `SOCKET_PATH_MAX` without a word (plan 281, SOCKETPATHTMPDIR). So
+  # these examples get a short home of their own.
+  around_each do |example|
+    home = short_dir
+    previous = Burl::Paths.account_home_override
+    Burl::Paths.account_home_override = home
+    begin
+      example.run
+    ensure
+      Burl::Paths.account_home_override = previous
+      FileUtils.rm_rf(home)
+    end
+  end
+
   it "is found by a burl whose XDG_CACHE_HOME names another cache, which then hands off" do
     with_notebook do |path|
+      with_cache_env(short_dir) do
+        name = File.basename(Burl::Instance.socket_path_for(path))
+        sites = Burl::Instance.socket_dirs.map { |dir| File.join(dir, name) }
+        Burl::Instance.socket_paths_for(path).should eq(sites),
+          "a site was left out for a socket path over #{Burl::Instance::SOCKET_PATH_MAX} bytes: #{sites}"
+      end
       listener = with_cache_env(short_dir) { Burl::Instance.listen(path).not_nil! }
       begin
         with_cache_env(short_dir) do
