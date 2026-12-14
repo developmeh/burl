@@ -26,8 +26,10 @@ module Burl::PrivateTemp
   # A new directory under `parent` that only this user can enter, for files
   # a child process or a library creates with its own mode (a fork's
   # database): what sits inside is as private as the directory. Remove it
-  # with `.remove_dir`.
+  # with `.remove_dir`. The prefix is letters, digits, `_` and `-`, so the
+  # name it starts can never climb out of `parent`; anything else raises.
   def self.dir(parent : String, prefix : String = "burl-private") : String
+    raise ArgumentError.new("a private temp directory's prefix is letters, digits, _ and -: #{prefix.inspect}") unless prefix.matches?(/\A[A-Za-z0-9_-]+\z/)
     path = File.join(parent, "#{prefix}-#{Process.pid}-#{Random::Secure.hex(6)}")
     Dir.mkdir(path, MODE | 0o100)
     path
