@@ -69,14 +69,39 @@ module Muta
       def self.rows(dir : String) : Array({String, Bool})
         found = [] of {String, Bool}
         Dir.glob(File.join(dir, "*.xml")).sort!.each do |f|
-          File.read(f).scan(/<testcase\b([^>]*?)(\/>|>(.*?)<\/testcase>)/m) do |m|
-            classname = m[1][/\bclassname="([^"]*)"/, 1]? || ""
-            name = m[1][/\bname="([^"]*)"/, 1]? || ""
-            failed = (m[3]? || "").matches?(/<(failure|error)\b/)
+          each_testcase(File.read(f)) do |tag, body|
+            classname = tag[/\bclassname="([^"]*)"/, 1]? || ""
+            name = tag[/\bname="([^"]*)"/, 1]? || ""
+            failed = !body.nil? && (body.includes?("<failure") || body.includes?("<error"))
             found << {"#{classname}.#{name}", failed}
           end
         end
         found
+      end
+
+      # Each `<testcase` in `xml`, as the rest of its opening tag and its
+      # body, or nil for a self-closing one. It walks by byte offset
+      # rather than by a regex: one failure's message can run to
+      # megabytes (a spec printing a whole `Bytes` diff, 2,500,039 lines
+      # on 2026-12-14), and a lazy `.*?` across it exceeds PCRE's match
+      # limit. Crystal's formatter escapes every message and backtrace,
+      # so a literal `</testcase>` only ever closes a row. It finds the
+      # rows `testcases` counts, `<testcase` for `<testcase`.
+      private def self.each_testcase(xml : String, &)
+        at = 0
+        while start = xml.byte_index("<testcase", at)
+          from = start + "<testcase".bytesize
+          close = xml.byte_index('>', from) || break
+          if xml.byte_at(close - 1) == '/'.ord
+            yield xml.byte_slice(from, close - 1 - from), nil
+            at = close + 1
+          elsif stop = xml.byte_index("</testcase>", close)
+            yield xml.byte_slice(from, close - from), xml.byte_slice(close + 1, stop - close - 1)
+            at = stop + "</testcase>".bytesize
+          else
+            at = close + 1
+          end
+        end
       end
 
       # Every testcase the baseline recorded, as `classname.name`.

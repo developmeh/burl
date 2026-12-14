@@ -162,6 +162,42 @@ describe "runner" do
     FileUtils.rm_rf(dir) if dir
   end
 
+  it "rows: a failure whose message runs to megabytes is read, and so is every row after it" do
+    dir = RunnerSupport.tmp("bigbody")
+    Dir.mkdir_p(dir)
+    File.open(File.join(dir, "output.xml"), "w") do |f|
+      f << %(<?xml version="1.0"?>\n<testsuite tests="3">\n)
+      f << %(  <testcase file="a_spec.cr" classname="a" name="passes 0" line="1" time="0.0"/>\n)
+      f << %(  <testcase file="a_spec.cr" classname="a" name="prints a whole diff" line="2" time="0.0">\n)
+      f << %(    <failure message="Expected: Bytes[88,\n)
+      3_000_000.times { f << "  172,\n" }
+      f << %(]">x</failure>\n  </testcase>\n)
+      f << %(  <testcase file="a_spec.cr" classname="a" name="passes 1" line="3" time="0.0"/>\n)
+      f << "</testsuite>\n"
+    end
+    Muta::Runner::Outcome.rows(dir).should eq(
+      [{"a.passes 0", false}, {"a.prints a whole diff", true}, {"a.passes 1", false}])
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
+
+  it "rows: an escaped </testcase> in an error message does not end its row" do
+    dir = RunnerSupport.tmp("escbody")
+    Dir.mkdir_p(dir)
+    File.write(File.join(dir, "output.xml"), <<-XML)
+      <?xml version="1.0"?>
+      <testsuite tests="2">
+        <testcase file="a_spec.cr" classname="a" name="quotes a row" line="1" time="0.0">
+          <error message="Expected: &lt;/testcase&gt; and &lt;failure&gt;">x</error>
+        </testcase>
+        <testcase file="a_spec.cr" classname="a" name="passes 0" line="2" time="0.0"/>
+      </testsuite>
+      XML
+    Muta::Runner::Outcome.rows(dir).should eq([{"a.quotes a row", true}, {"a.passes 0", false}])
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
+
   it "floor: a baseline that recorded fewer testcases than the floor refuses with 5" do
     dir = RunnerSupport.tmp("floor")
     RunnerSupport.junit(dir, 3)
