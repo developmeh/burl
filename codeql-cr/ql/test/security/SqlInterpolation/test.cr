@@ -349,7 +349,7 @@ class Clauses
   end
 end
 
-TEMP_TABLES = %w(gc_a gc_b)
+TEMP_TABLES  = %w(gc_a gc_b)
 LIST_COLUMNS = "id, title"
 
 module MixedListA
