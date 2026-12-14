@@ -36,3 +36,9 @@
 | test.cr:279:5:279:35 | Call | SQL built by interpolation (db method, SQL text): table (an identifier) is pasted into a string run as SQL. |
 | test.cr:293:5:293:35 | Call | SQL built by interpolation (db method, SQL text): table (an identifier) is pasted into a string run as SQL. |
 | test.cr:312:5:312:35 | Call | SQL built by interpolation (db method, SQL text): table (an identifier) is pasted into a string run as SQL. |
+| test.cr:338:5:338:78 | Call | SQL built by interpolation (db method, SQL text): "archived".sub(...) (a value) is pasted into a string run as SQL. |
+| test.cr:339:5:339:77 | Call | SQL built by interpolation (db method, SQL text): param.sub(...) (a value) is pasted into a string run as SQL. |
+| test.cr:340:5:340:68 | Call | SQL built by interpolation (db method, SQL text): "x".gsub(...) (a value) is pasted into a string run as SQL. |
+| test.cr:341:5:341:69 | Call | SQL built by interpolation (db method, SQL text): "x".sub(...) (a value) is pasted into a string run as SQL. |
+| test.cr:342:5:342:57 | Call | SQL built by interpolation (db method, SQL text): "%s".%(...) (a value) is pasted into a string run as SQL. |
+| test.cr:343:5:343:66 | Call | SQL built by interpolation (db method, SQL text): "x".sub(...) (a value) is pasted into a string run as SQL. |

@@ -342,6 +342,45 @@ private predicate isFixedTextCall(Ast::Call c) {
   defsFixedFrom(c.getName(), 0)
 }
 
+// A string method on fixed text (plan 2542, S).
+/** Holds if `name` is a String method whose result is built only from its receiver and its arguments. */
+private predicate isTextOnlyStringMethod(string name) {
+  name =
+    [
+      "sub", "gsub", "tr", "delete", "squeeze", "strip", "lstrip", "rstrip", "chomp", "downcase",
+      "upcase", "capitalize", "ljust", "rjust", "center", "[]"
+    ]
+}
+
+/** Holds if `n` is a regex literal with nothing pasted into it. */
+private predicate isFixedRegex(Ast::AstNode n) {
+  n.(Ast::RegexLiteral).getValue() instanceof Ast::StringLiteral
+}
+
+/** Holds if every argument of `c` from the `i`th on is fixed text, a number or a fixed regex. */
+private predicate stringArgsFixedFrom(Ast::Call c, int i) {
+  isTextOnlyStringMethod(c.getName()) and
+  i = count(int j | exists(c.getArgs(j)))
+  or
+  (isFixedTextCandidate(c.getArgs(i)) or isFixedRegex(c.getArgs(i))) and
+  stringArgsFixedFrom(c, i + 1)
+}
+
+/**
+ * Holds if `c` is a String method from a closed list (`sub`, `gsub`, `tr`,
+ * `strip`, `downcase`, `[]` and others) called on fixed text with only
+ * fixed text, numbers or fixed regexes as arguments, and with no block
+ * and no named argument. A hash or named tuple argument is never fixed
+ * text, so a replacement given as a mapping is left out.
+ */
+private predicate isFixedStringMethodCall(Ast::Call c) {
+  isTextOnlyStringMethod(c.getName()) and
+  isFixedTextCandidate(c.getObj()) and
+  not exists(c.getBlock()) and
+  not exists(c.getNamedArgs(_)) and
+  stringArgsFixedFrom(c, 0)
+}
+
 // A private parameter every call fills with fixed text (plan 2542, N3).
 /** Holds if `d` is written `private def`. */
 private predicate isPrivateDef(Ast::Def d) {
@@ -511,6 +550,8 @@ private predicate isFixedTextCandidate(Ast::AstNode n) {
   isRepeatedFixedText(n)
   or
   isFixedTextParameter(n)
+  or
+  isFixedStringMethodCall(n)
   or
   fixedPiecesFrom(n, 0)
   or

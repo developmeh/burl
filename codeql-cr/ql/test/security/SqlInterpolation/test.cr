@@ -324,3 +324,27 @@ def calls_limited(db, flag : String)
   limited(db, MixedA::MIXED_TABLE.size.to_i64)
   db.exec("SELECT a FROM t ORDER BY a #{flag == MixedA::MIXED_TABLE ? "DESC" : "ASC"}")
 end
+
+class Clauses
+  def run(db, live : Bool, param : String)
+    # A clause built by a string method on text every caller fixes: no
+    # alert.
+    db.exec("SELECT id FROM notes WHERE 1 #{live_clause(live, "n.archived")}")
+    db.exec("SELECT id FROM notes WHERE 1 #{live_clause(live)}")
+    db.exec("SELECT id FROM t WHERE c = '#{"ABC".downcase.strip}'")
+    # A replacement that is not fixed, a receiver that is not fixed, a
+    # block, a regex with a value pasted into it, a format, and a mapping:
+    # alerts.
+    db.exec("SELECT id FROM t WHERE #{"archived".sub("archived", param)} = 0")
+    db.exec("SELECT id FROM t WHERE #{param.sub("archived", "deleted")} = 0")
+    db.exec("SELECT id FROM t WHERE #{"x".gsub(/x/) { param }} = 0")
+    db.exec("SELECT id FROM t WHERE #{"x".sub(/#{param}/, "y")} = 0")
+    db.exec("SELECT id FROM t WHERE #{"%s" % param} = 0")
+    db.exec("SELECT id FROM t WHERE #{"x".sub({"x" => "y"})} = 0")
+  end
+
+  private def live_clause(live : Bool, column : String = "archived") : String
+    deleted = column.sub("archived", "deleted")
+    live ? "AND #{deleted} = 0" : "AND #{column} = 0 AND #{deleted} = 0"
+  end
+end

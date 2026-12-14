@@ -63,3 +63,12 @@
 | test.cr | 312 | pointed | exec | db method, SQL text | table |
 | test.cr | 320 | limited | exec | db method, SQL text | limit |
 | test.cr | 325 | calls_limited | exec | db method, SQL text | <If> |
+| test.cr | 332 | run | exec | db method, SQL text | live_clause(...) |
+| test.cr | 333 | run | exec | db method, SQL text | live_clause(...) |
+| test.cr | 334 | run | exec | db method, SQL text | "ABC".downcase.strip |
+| test.cr | 338 | run | exec | db method, SQL text | "archived".sub(...) |
+| test.cr | 339 | run | exec | db method, SQL text | param.sub(...) |
+| test.cr | 340 | run | exec | db method, SQL text | "x".gsub(...) |
+| test.cr | 341 | run | exec | db method, SQL text | "x".sub(...) |
+| test.cr | 342 | run | exec | db method, SQL text | "%s".%(...) |
+| test.cr | 343 | run | exec | db method, SQL text | "x".sub(...) |
