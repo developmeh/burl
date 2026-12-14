@@ -348,3 +348,37 @@ class Clauses
     live ? "AND #{deleted} = 0" : "AND #{column} = 0 AND #{deleted} = 0"
   end
 end
+
+TEMP_TABLES = %w(gc_a gc_b)
+LIST_COLUMNS = "id, title"
+
+module MixedListA
+  MIXED_LIST = %w(a b)
+end
+
+module MixedListB
+  MIXED_LIST = ENV["T"].split(",")
+end
+
+GROWN_LIST = %w(a b)
+GROWN_LIST << ENV["T"]
+
+def over_fixed_lists(db, param : String, params : Array(String))
+  # An element of a %w() constant, of a split of fixed text, and of an
+  # array literal of fixed text: no alert.
+  TEMP_TABLES.each { |t| db.exec("DROP TABLE IF EXISTS temp.#{t}") }
+  db.exec("SELECT #{LIST_COLUMNS.split(", ").map { |c| "n.#{c}" }.join(", ")} FROM notes n")
+  ["a", "b"].each { |t| db.exec("DELETE FROM #{t}") }
+  # A list that is not fixed, a value pasted beside the element, a split
+  # on text that is not fixed, an element given another value, and a
+  # block with two parameters: alerts.
+  params.each { |t| db.exec("DELETE FROM #{t}") }
+  TEMP_TABLES.each { |t| db.exec("DELETE FROM #{t}#{param}") }
+  LIST_COLUMNS.split(param).each { |t| db.exec("DELETE FROM #{t}") }
+  TEMP_TABLES.each { |t| t = param; db.exec("DELETE FROM #{t}") }
+  TEMP_TABLES.each { |t, i| db.exec("DELETE FROM #{t}") }
+  # A constant name another assignment gives text that is not fixed, and
+  # one a << changes: alerts.
+  MixedListA::MIXED_LIST.each { |t| db.exec("DELETE FROM #{t}") }
+  GROWN_LIST.each { |t| db.exec("DELETE FROM #{t}") }
+end

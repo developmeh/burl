@@ -42,3 +42,10 @@
 | test.cr:341:5:341:69 | Call | SQL built by interpolation (db method, SQL text): "x".sub(...) (a value) is pasted into a string run as SQL. |
 | test.cr:342:5:342:57 | Call | SQL built by interpolation (db method, SQL text): "%s".%(...) (a value) is pasted into a string run as SQL. |
 | test.cr:343:5:343:66 | Call | SQL built by interpolation (db method, SQL text): "x".sub(...) (a value) is pasted into a string run as SQL. |
+| test.cr:375:21:375:47 | Call | SQL built by interpolation (db method, SQL text): t (an identifier) is pasted into a string run as SQL. |
+| test.cr:376:26:376:60 | Call | SQL built by interpolation (db method, SQL text): param (a value) is pasted into a string run as SQL. |
+| test.cr:377:40:377:66 | Call | SQL built by interpolation (db method, SQL text): t (an identifier) is pasted into a string run as SQL. |
+| test.cr:378:37:378:63 | Call | SQL built by interpolation (db method, SQL text): t (an identifier) is pasted into a string run as SQL. |
+| test.cr:379:29:379:55 | Call | SQL built by interpolation (db method, SQL text): t (an identifier) is pasted into a string run as SQL. |
+| test.cr:382:37:382:63 | Call | SQL built by interpolation (db method, SQL text): t (an identifier) is pasted into a string run as SQL. |
+| test.cr:383:25:383:51 | Call | SQL built by interpolation (db method, SQL text): t (an identifier) is pasted into a string run as SQL. |

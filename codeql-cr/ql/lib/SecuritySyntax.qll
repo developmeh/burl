@@ -342,6 +342,100 @@ private predicate isFixedTextCall(Ast::Call c) {
   defsFixedFrom(c.getName(), 0)
 }
 
+// A block over a fixed list (plan 2542, M).
+/** Gets element `i` of the array or tuple literal `l`. */
+private Ast::AstNode listElement(Ast::AstNode l, int i) {
+  result = l.(Ast::ArrayLiteral).getElements(i) or result = l.(Ast::TupleLiteral).getElements(i)
+}
+
+/** Holds if every element of the literal `l` from the `i`th on is fixed text. */
+private predicate listElementsFixedFrom(Ast::AstNode l, int i) {
+  (l instanceof Ast::ArrayLiteral or l instanceof Ast::TupleLiteral) and
+  i = count(int j | exists(listElement(l, j)))
+  or
+  isFixedTextCandidate(listElement(l, i)) and listElementsFixedFrom(l, i + 1)
+}
+
+/** Holds if some call anywhere changes a list held by a constant whose last name is `name`: `<<`, `push`, `concat` and the like. */
+private predicate isMutatedConstantName(string name) {
+  exists(Ast::Call c |
+    name = lastName(c.getObj()) and
+    c.getName() =
+      [
+        "<<", "push", "concat", "unshift", "insert", "[]=", "replace", "map!", "fill", "clear",
+        "delete", "delete_at", "pop", "shift", "sort!", "reverse!", "uniq!", "compact!", "select!",
+        "reject!", "shuffle!", "rotate!"
+      ]
+  )
+}
+
+/**
+ * Holds if `n` is a list of fixed text, taking a constant at its best
+ * assignment: an array or tuple literal (`%w()` is one) every element of
+ * which is fixed text, `F.split(G)` with fixed `F` and `G`, or a constant
+ * assigned one of those that no call changes. `reachesUnfixedConstant`
+ * checks the constant's other assignments.
+ */
+private predicate isFixedListCandidate(Ast::AstNode n) {
+  listElementsFixedFrom(n, 0)
+  or
+  exists(Ast::Call s | s = n |
+    s.getName() = "split" and
+    isFixedTextCandidate(s.getObj()) and
+    isFixedTextCandidate(s.getArgs(0)) and
+    not exists(s.getArgs(1)) and
+    not exists(s.getBlock())
+  )
+  or
+  exists(Ast::Assign a |
+    lastName(n) = lastName(a.getTarget()) and isFixedListCandidate(a.getValue())
+  ) and
+  not isMutatedConstantName(lastName(n))
+}
+
+/**
+ * Holds if `name` is the last name of a constant some assignment of
+ * which is a fixed list, but another is not, or which some call changes.
+ */
+private predicate isUnfixedListConstantName(string name) {
+  exists(Ast::Assign a | name = lastName(a.getTarget()) and isFixedListCandidate(a.getValue())) and
+  (
+    exists(Ast::Assign a |
+      name = lastName(a.getTarget()) and not isFixedListCandidate(a.getValue())
+    )
+    or
+    isMutatedConstantName(name)
+  )
+}
+
+/** Holds if `c` is `map`, `each` or `flat_map` with a block of exactly one parameter, on a fixed list. */
+private predicate isBlockOverFixedList(Ast::Call c) {
+  c.getName() = ["map", "each", "flat_map"] and
+  isFixedListCandidate(c.getObj()) and
+  exists(c.getBlock().getArgs(0)) and
+  not exists(c.getBlock().getArgs(1))
+}
+
+/**
+ * Holds if `v` reads the one parameter of a block given to
+ * `isBlockOverFixedList`, which nothing in the block gives another value
+ * and no inner block hides: an element of a fixed list.
+ */
+private predicate isFixedListElement(Ast::Var v, Ast::Call c) {
+  exists(Ast::Block b, string name |
+    isBlockOverFixedList(c) and
+    b = c.getBlock() and
+    name = b.getArgs(0).getName() and
+    v.getName() = name and
+    v = b.getAChild+() and
+    not exists(Ast::Block inner | inner = b.getAChild+() and v = inner.getAChild+() |
+      inner.getArgs(_).getName() = name
+    ) and
+    not exists(Ast::Assign a | a = b.getAChild+() | a.getTarget().(Ast::Var).getName() = name) and
+    not exists(Ast::OpAssign a | a = b.getAChild+() | a.getTarget().(Ast::Var).getName() = name)
+  )
+}
+
 // A string method on fixed text (plan 2542, S).
 /** Holds if `name` is a String method whose result is built only from its receiver and its arguments. */
 private predicate isTextOnlyStringMethod(string name) {
@@ -553,6 +647,8 @@ private predicate isFixedTextCandidate(Ast::AstNode n) {
   or
   isFixedStringMethodCall(n)
   or
+  isFixedListElement(n, _)
+  or
   fixedPiecesFrom(n, 0)
   or
   exists(Ast::Call plus | plus = n |
@@ -618,6 +714,8 @@ private predicate fixedTextStep(Ast::AstNode n, Ast::AstNode m) {
     |
       m = passedFor(callNamed(d.getName(), _), d, k)
     )
+    or
+    exists(Ast::Call c | isFixedListElement(n, c) | m = c.getObj())
   )
 }
 
@@ -647,6 +745,8 @@ predicate isFixedText(Ast::AstNode n) {
  */
 private predicate reachesUnfixedConstant(Ast::AstNode n) {
   exists(Ast::Path p | p = n | isFixedTextCandidate(p) and not isFixedTextConstantName(lastName(p)))
+  or
+  exists(Ast::Path p | p = n | isUnfixedListConstantName(lastName(p)))
   or
   exists(Ast::AstNode m | fixedTextStep(n, m) and reachesUnfixedConstant(m))
 }

@@ -72,3 +72,14 @@
 | test.cr | 341 | run | exec | db method, SQL text | "x".sub(...) |
 | test.cr | 342 | run | exec | db method, SQL text | "%s".%(...) |
 | test.cr | 343 | run | exec | db method, SQL text | "x".sub(...) |
+| test.cr | 369 | over_fixed_lists | exec | db method, SQL text | t |
+| test.cr | 370 | over_fixed_lists | exec | db method, SQL text | LIST_COLUMNS.split(...).map.join(...) |
+| test.cr | 371 | over_fixed_lists | exec | db method, SQL text | t |
+| test.cr | 375 | over_fixed_lists | exec | db method, SQL text | t |
+| test.cr | 376 | over_fixed_lists | exec | db method, SQL text | param |
+| test.cr | 376 | over_fixed_lists | exec | db method, SQL text | t |
+| test.cr | 377 | over_fixed_lists | exec | db method, SQL text | t |
+| test.cr | 378 | over_fixed_lists | exec | db method, SQL text | t |
+| test.cr | 379 | over_fixed_lists | exec | db method, SQL text | t |
+| test.cr | 382 | over_fixed_lists | exec | db method, SQL text | t |
+| test.cr | 383 | over_fixed_lists | exec | db method, SQL text | t |
