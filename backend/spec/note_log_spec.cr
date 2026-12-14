@@ -179,6 +179,22 @@ describe Burl::NoteLog do
     end
   end
 
+  it "clears more than one batch of versions past 30 days, five hundred rows to a statement" do
+    nl_world do |db, _notes, parent, _child, _other|
+      zone = Time::Location.fixed("spec", 0)
+      now = Time.utc(2026, 12, 4, 12, 0, 0)
+      day = Time.utc(2026, 10, 20, 0, 0, 0)
+      502.times do |i|
+        db.db.exec "INSERT INTO note_log (at, note, kind, version) VALUES (?, ?, 'save', ?)",
+          (day + i.seconds).to_s("%Y-%m-%dT%H:%M:%S.%LZ"), parent.stable_id, Bytes.new(32, 1_u8)
+      end
+      Burl::NoteLog.thin!(db.db, now, zone).should eq(501)
+      db.db.scalar("SELECT count(*) FROM note_log WHERE note = ? AND at < '2026-11-01' AND version IS NOT NULL", parent.stable_id).should eq(1)
+      db.db.scalar("SELECT max(seq) FROM note_log WHERE note = ? AND at < '2026-11-01' AND version IS NOT NULL", parent.stable_id)
+        .should eq(db.db.scalar("SELECT max(seq) FROM note_log WHERE note = ? AND at < '2026-11-01'", parent.stable_id))
+    end
+  end
+
   it "keeps no version of a note removed without a purge, such as an undone create (HV1)" do
     nl_world do |db, notes, parent, child, other|
       notes.set_body(parent.id, "saved")

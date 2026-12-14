@@ -140,7 +140,8 @@ module Burl
         end
       end
       older.each_slice(500) do |slice|
-        db.exec "UPDATE note_log SET version = NULL WHERE seq IN (#{slice.join(", ")})"
+        db.exec "UPDATE note_log SET version = NULL WHERE seq IN (#{Array.new(slice.size, "?").join(", ")})",
+          args: slice.map(&.as(DB::Any))
       end
       older.size.to_i64
     end
