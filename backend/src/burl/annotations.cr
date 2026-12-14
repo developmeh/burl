@@ -108,7 +108,7 @@ module Burl
 
     def of_note(note_stable_id : String, include_removed : Bool = false) : Array(Annotation)
       read(<<-SQL, note_stable_id)
-        SELECT #{qualified} FROM annotations a
+        SELECT #{annotation_columns} FROM annotations a
         LEFT JOIN blocks b ON b.stable_id = a.line_stable_id AND a.retired_at IS NULL
         WHERE a.note_stable_id = :sid #{removed_clause(include_removed)}
         ORDER BY a.retired_at IS NOT NULL, b.ordinal, a.at, a.stable_id
@@ -133,7 +133,7 @@ module Burl
     # the caller's business; this is by note rowid), then as `#of`.
     def all(include_removed : Bool = false) : Array(Annotation)
       read(<<-SQL)
-        SELECT #{qualified} FROM annotations a
+        SELECT #{annotation_columns} FROM annotations a
         LEFT JOIN notes n ON n.stable_id = a.note_stable_id
         LEFT JOIN blocks b ON b.stable_id = a.line_stable_id AND a.retired_at IS NULL
         WHERE 1 = 1 #{removed_clause(include_removed)}
@@ -337,7 +337,7 @@ module Burl
       Annotations.write(conn, row)
     end
 
-    private def qualified : String
+    private def annotation_columns : String
       COLUMNS.split(", ").map { |c| "a.#{c}" }.join(", ")
     end
 

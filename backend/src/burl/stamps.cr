@@ -111,7 +111,7 @@ module Burl
     def live(note_stable_id : String) : Array(Stamp)
       rows = [] of Stamp
       @db.query(<<-SQL, note_stable_id) { |rs| rs.each { rows << Stamps.read_row(rs) } }
-        SELECT #{qualified("s")} FROM stamps s
+        SELECT #{stamp_columns("s")} FROM stamps s
         WHERE s.note_stable_id = :sid
           AND s.lineage NOT IN (SELECT lineage FROM stamp_removals)
           AND NOT EXISTS (
@@ -179,7 +179,7 @@ module Burl
       (Time.parse_rfc3339(previous) + 1.millisecond).to_utc.to_s("%Y-%m-%dT%H:%M:%S.%LZ")
     end
 
-    private def qualified(alias_name : String) : String
+    private def stamp_columns(alias_name : String) : String
       COLUMNS.split(", ").map { |c| "#{alias_name}.#{c}" }.join(", ")
     end
   end
