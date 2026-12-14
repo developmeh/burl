@@ -84,6 +84,19 @@ module Muta
         rows(dir).map(&.[0])
       end
 
+      # The rows a reporter of the suite's own adds, as `classname.name`:
+      # the ui leak guard's, under `spec/support/leak_guard.cr`, and the
+      # backend busy guard's, an example's name with ` [busy guard]` after
+      # it. Either can fail under load with nothing wrong in the tree.
+      CONDITIONAL = /(^|\.)support\.leak_guard\.|\[busy guard\]$/
+
+      # The failing rows in `dir`'s JUnit that a reporter of the suite's
+      # own added. A baseline holding one would count it, so every clean
+      # run after it would read as short.
+      def self.conditional_failures(dir : String) : Array(String)
+        rows(dir).compact_map { |id, failed| id if failed && id.matches?(CONDITIONAL) }
+      end
+
       # Whether `dir`'s JUnit holds every row of `baseline`, and past them
       # only failing rows under names the baseline does not use. A name
       # the baseline used, recorded once more, is no extra: a report the

@@ -178,9 +178,27 @@ module Muta
       # mutant is compared against, and the testcase count every
       # whole-suite run must reach. No DID-NOT-FINISH branch: a baseline
       # that hits a limit is the box, and it must stop the run.
+      #
+      # A baseline in which a reporter of the suite's own failed (the leak
+      # guard, a busy guard) is taken once more: such a row is in its count
+      # and in its rows, and every clean run after it would refuse. The
+      # first is kept beside it. If the second fails one too, the run
+      # refuses with 19 and nothing is dropped from the baseline: a row
+      # left out could hide a failure the tree really has.
       private def baseline(root : Root, dest : String) : Nil
         dir = File.join(dest, "baseline-#{root.name}")
         rc = @toolchains[root.name].spec(nil, dir, @supervised)
+        unless (flaky = Outcome.conditional_failures(dir)).empty?
+          kept = "#{dir}-first"
+          FileUtils.rm_rf(kept)
+          FileUtils.mv(dir, kept)
+          @o.stdout.puts "baseline #{root.name}: the suite's own reporter failed (#{flaky.join("; ")}); taking it again, the first kept in #{kept}"
+          rc = @toolchains[root.name].spec(nil, dir, @supervised)
+          unless (again = Outcome.conditional_failures(dir)).empty?
+            raise Refusal.new("the #{root.name} baseline failed the suite's own reporter twice: #{again.join("; ")}. " \
+                              "A baseline holding it would refuse every clean run after it; take it on a quieter machine.", 19)
+          end
+        end
         @base_cases[root.name] = Outcome.assert_ran(dir, "the #{root.name} baseline", @o.floor)
         @base_ids[root.name] = identities(dir)
         @base_rows[root.name] = Outcome.ids(dir)

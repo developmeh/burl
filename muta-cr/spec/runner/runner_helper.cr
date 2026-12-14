@@ -165,6 +165,10 @@ module RunnerSupport
       if [ "$mark" = suite-error ]; then bad suite "stays up" error; else ok suite "stays up"; fi
       if [ "$mark" = suite-report ]; then printf '  <testcase file="spec/support/leak_guard.cr" classname="spec.support.leak_guard" name="the ui suite leaves nothing open or behind" line="96">\n    <failure message="x">x</failure>\n  </testcase>\n' >> "$junit"; fi
       if [ "$mark" = busy-report ]; then bad calc "is less [busy guard]" failure; fi
+      if [ -z "$mark" ] && [ -s "$STUB_DIR/baseline-flaky" ]; then
+        left="$(cat "$STUB_DIR/baseline-flaky")"
+        if [ "$left" -gt 0 ]; then bad calc "is more [busy guard]" failure; echo $((left - 1)) > "$STUB_DIR/baseline-flaky"; fi
+      fi
       bad help "is red in every run" failure
       shut; exit 1 ;;
     esac

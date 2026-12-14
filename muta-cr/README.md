@@ -169,6 +169,14 @@ reporter. The busy guard can fire under load with nothing wrong in the
 mutant, so treat a row like that as a candidate for a recheck, not a
 settled kill.
 
+The same reporters can fail in a baseline. A baseline that holds one
+would count it, and every clean whole-suite run after it would refuse
+as short. So a baseline in which the leak guard or a busy guard failed
+is taken once more, and the first is kept beside it as
+`baseline-<root>-first`. If the second fails one too, the run refuses
+with 19. Nothing is dropped from a baseline's count, because a row left
+out could hide a failure the tree really has.
+
 Every spec run is held to two limits.
 
 - **The deadline** (`--deadline`, 1800 seconds) is counted on the clock.
@@ -205,6 +213,7 @@ refusal has its own exit status.
 | 15 | A root's `prepare` command failed. |
 | 16 | `--out` already holds results and `--resume` was not given, or the results it holds are another sites file's. |
 | 17 | The tree's, the output's or the cache's filesystem has less than `--min-free-mb` free, or its free space cannot be read. |
+| 19 | A baseline's own reporter (the leak guard, a busy guard) failed, and failed again when the baseline was taken once more. |
 
 A root's `toolchain` is entered once per run. `run` keeps the environment
 it gives and starts `crystal` in that environment for every mutant, so a

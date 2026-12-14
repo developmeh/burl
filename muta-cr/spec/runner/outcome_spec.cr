@@ -141,6 +141,27 @@ describe "runner" do
     FileUtils.rm_rf(dir) if dir
   end
 
+  it "conditional: a failing leak guard and a failing busy guard are the suite's own reports, an ordinary failure is not" do
+    dir = RunnerSupport.tmp("cond")
+    RunnerSupport.junit(dir, 3)
+    RunnerSupport.report(dir, RunnerSupport::LEAK_FILE, RunnerSupport::LEAK_CLASS, RunnerSupport::LEAK_NAME)
+    RunnerSupport.report(dir, "a_spec.cr", "a", "passes 1 [busy guard]", line: 1)
+    RunnerSupport.report(dir, "spec/support/old.cr", "spec.support.old", "was red unmutated")
+    Muta::Runner::Outcome.conditional_failures(dir).sort.should eq(
+      ["a.passes 1 [busy guard]", "spec.support.leak_guard.#{RunnerSupport::LEAK_NAME}"])
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
+
+  it "conditional: a passing leak guard is not a failure to retake for" do
+    dir = RunnerSupport.tmp("condpass")
+    RunnerSupport.junit(dir, 3)
+    RunnerSupport.report(dir, RunnerSupport::LEAK_FILE, RunnerSupport::LEAK_CLASS, RunnerSupport::LEAK_NAME, failing: false)
+    Muta::Runner::Outcome.conditional_failures(dir).should be_empty
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
+
   it "floor: a baseline that recorded fewer testcases than the floor refuses with 5" do
     dir = RunnerSupport.tmp("floor")
     RunnerSupport.junit(dir, 3)

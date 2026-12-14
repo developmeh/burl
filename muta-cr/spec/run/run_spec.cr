@@ -179,6 +179,26 @@ describe "run" do
     end
   end
 
+  it "a baseline the suite's own reporter failed is taken again, and a clean retake is the baseline" do
+    RunnerSupport.world do |w|
+      File.write(File.join(w.stub_dir, "baseline-flaky"), "1")
+      w.run([w.site("none")])[0].verdict.should eq("SURVIVED")
+      w.stdout.to_s.should contain("baseline app: the suite's own reporter failed (calc.is more [busy guard]); taking it again")
+      w.stdout.to_s.should contain("baseline app: exit 1, 1 non-passing example(s)")
+      File.read(w.stub_log).scan("spec suite clean").size.should eq(2)
+      Muta::Runner::Outcome.conditional_failures(File.join(w.dest, "baseline-app-first")).should eq(["calc.is more [busy guard]"])
+    end
+  end
+
+  it "a baseline the suite's own reporter fails twice refuses with 19, no mutant run" do
+    RunnerSupport.world do |w|
+      File.write(File.join(w.stub_dir, "baseline-flaky"), "2")
+      refused(w, [w.site("none")]).status.should eq(19)
+      File.read(w.stub_log).scan("spec suite clean").size.should eq(2)
+      File.exists?(File.join(w.dest, "results.tsv")).should be_false
+    end
+  end
+
   it "a baseline that records fewer testcases than the floor refuses with 5" do
     RunnerSupport.world do |w|
       refused(w, [w.site("none")], floor: 7).status.should eq(5)
