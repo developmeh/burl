@@ -290,6 +290,107 @@ predicate isDirectoryEntryName(Ast::Var v) {
   )
 }
 
+// A join checked to stay under its root (plan 2542, N8).
+/** Holds if `e` is `"#{root}/"`: the variable `root` and then exactly `/`, and nothing else. */
+private predicate isRootWithSlash(Ast::AstNode e, string root) {
+  exists(Ast::StringInterpolation s | s = e |
+    s.getExpressions(0).(Ast::Var).getName() = root and
+    s.getExpressions(1).(Ast::StringLiteral).getValue() = "/" and
+    not exists(s.getExpressions(2))
+  )
+}
+
+/** Holds if `test` is `x.starts_with?("#{root}/")`, or `!` of that when `negated` is true. */
+private predicate isUnderRootTest(Ast::AstNode test, string x, string root, boolean negated) {
+  exists(Ast::Call c | c = test |
+    c.getName() = "starts_with?" and
+    c.getObj().(Ast::Var).getName() = x and
+    isRootWithSlash(c.getArgs(0), root) and
+    not exists(c.getArgs(1)) and
+    negated = false
+  )
+  or
+  exists(Ast::Not not_ | not_ = test |
+    isUnderRootTest(not_.getExp(), x, root, false) and negated = true
+  )
+}
+
+/** Holds if statement `i` of `d`'s body is `x = File.expand_path(path)`, with one argument. */
+pragma[nomagic]
+private predicate expandsInto(Ast::Def d, int i, string x, string path) {
+  exists(Ast::Assign a, Ast::Call e |
+    a = d.getBody().(Ast::Expressions).getExpressions(i) and
+    e = a.getValue() and
+    isCallOn(e, "File", "expand_path") and
+    path = e.getArgs(0).(Ast::Var).getName() and
+    not exists(e.getArgs(1)) and
+    x = a.getTarget().(Ast::Var).getName()
+  )
+}
+
+/** Holds if statement `j` of `d`'s body raises unless `x` starts with `"#{root}/"`. */
+pragma[nomagic]
+private predicate raisesUnlessUnder(Ast::Def d, int j, string x, string root) {
+  exists(Ast::AstNode check | check = d.getBody().(Ast::Expressions).getExpressions(j) |
+    isUnderRootTest(check.(Ast::Unless).getCond(), x, root, false) and
+    bodyValue(check.(Ast::Unless).getThen()).(Ast::Call).getName() = "raise"
+    or
+    isUnderRootTest(check.(Ast::If).getCond(), x, root, true) and
+    bodyValue(check.(Ast::If).getThen()).(Ast::Call).getName() = "raise"
+  )
+}
+
+/** Holds if `d` gives the local `name` a value more than once, or with an operator, or at all when `once` is false. */
+bindingset[d, name]
+private predicate setsMoreThan(Ast::Def d, string name, boolean once) {
+  once = true and
+  count(Ast::Assign b | b.getTarget().(Ast::Var).getName() = name and enclosingDef(b) = d) > 1
+  or
+  once = false and
+  exists(Ast::Assign b | b.getTarget().(Ast::Var).getName() = name and enclosingDef(b) = d)
+  or
+  once = [true, false] and
+  exists(Ast::OpAssign o | o.getTarget().(Ast::Var).getName() = name and enclosingDef(o) = d)
+}
+
+private predicate isContainmentDef(Ast::Def d, int p, int r) {
+  exists(string path, string root, string x, int i, int j |
+    expandsInto(d, i, x, path) and
+    raisesUnlessUnder(d, j, x, root) and
+    j > i and
+    bodyValue(d.getBody()).(Ast::Var).getName() = x and
+    path = d.getArgs(p).getName() and
+    root = d.getArgs(r).getName() and
+    p != r and
+    not setsMoreThan(d, x, true) and
+    not setsMoreThan(d, root, false)
+  )
+}
+
+/**
+ * Holds if the join `c` is passed straight to a containment check: as the
+ * place `p` argument of a call, with no receiver or on `self`, to a
+ * method every def of which is `isContainmentDef` with the same places,
+ * and the root given there is not the empty string literal. A root that
+ * is empty at run time is not seen.
+ */
+predicate isContainmentGuardedJoin(Ast::Call c) {
+  exists(Ast::Call g, int p, int r |
+    c = g.getArgs(p) and
+    isOwnCall(g) and
+    exists(Ast::Def d | d.getName() = g.getName()) and
+    forall(Ast::Def d | d.getName() = g.getName() | isContainmentDef(d, p, r)) and
+    exists(Ast::AstNode root |
+      root = g.getArgs(r)
+      or
+      not exists(g.getArgs(r)) and
+      exists(Ast::Def d | d.getName() = g.getName() | root = d.getArgs(r).getDefaultValue())
+    |
+      not root.(Ast::StringLiteral).getValue() = ""
+    )
+  )
+}
+
 /** Holds if `name` is a method this query counts as a test of a path part. */
 predicate isTestName(string name) {
   name =

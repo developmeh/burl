@@ -12,3 +12,10 @@
 | test.cr:136:13:136:53 | Call | Path joined from an unchecked value (File.join): name.gsub(...). |
 | test.cr:137:60:137:81 | Call | Path joined from an unchecked value (File.join): entry. |
 | test.cr:138:48:138:69 | Call | Path joined from an unchecked value (File.join): entry. |
+| test.cr:152:32:152:57 | Call | Path joined from an unchecked value (File.join): name. |
+| test.cr:154:37:154:62 | Call | Path joined from an unchecked value (File.join): name. |
+| test.cr:156:29:156:54 | Call | Path joined from an unchecked value (File.join): name. |
+| test.cr:158:35:158:60 | Call | Path joined from an unchecked value (File.join): name. |
+| test.cr:160:16:160:41 | Call | Path joined from an unchecked value (File.join): name. |
+| test.cr:162:27:162:52 | Call | Path joined from an unchecked value (File.join): name. |
+| test.cr:164:34:164:59 | Call | Path joined from an unchecked value (File.join): name. |

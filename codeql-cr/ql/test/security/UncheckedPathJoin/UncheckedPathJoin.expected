@@ -20,3 +20,10 @@
 | test.cr | 136 | climb_free | File.join | name.gsub(...) |
 | test.cr | 137 | climb_free | File.join | entry |
 | test.cr | 138 | climb_free | File.join | entry |
+| test.cr | 152 | export | File.join | name |
+| test.cr | 154 | export | File.join | name |
+| test.cr | 156 | export | File.join | name |
+| test.cr | 158 | export | File.join | name |
+| test.cr | 160 | export | File.join | name |
+| test.cr | 162 | export | File.join | name |
+| test.cr | 164 | export | File.join | name |

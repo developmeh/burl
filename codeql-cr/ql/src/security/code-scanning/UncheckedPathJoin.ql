@@ -49,5 +49,6 @@ where
   v = valueIn(joinedPart(c, how)) and
   not isPassedOver(v) and
   not testsVariable(enclosingDef(c), v.(Ast::Var).getName()) and
+  not isContainmentGuardedJoin(c) and
   reachesFileSystem(c)
 select c, "Path joined from an unchecked value (" + how + "): " + describe(v) + "."

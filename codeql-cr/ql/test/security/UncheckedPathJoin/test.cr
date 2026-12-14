@@ -137,3 +137,79 @@ def climb_free(root : String, name : String)
   Dir.each_child(root) { |entry| entry = name; File.delete(File.join(root, entry)) }
   Dir.entries(root).each { |entry| File.delete(File.join(root, entry)) }
 end
+
+class Contained
+  def export(directory : String, name : String, root_from_outside : String)
+    root = File.expand_path(directory)
+    # Passed straight to a check that the expanded path stays under root,
+    # and the root is not the empty string: no alert.
+    File.write(inside!(root, File.join(directory, name)), "x")
+    File.write(refused_if!(root, File.join(directory, name)), "x")
+    # A root from outside is passed over too: a root that is empty when
+    # the program runs is not seen.
+    File.write(inside!(root_from_outside, File.join(directory, name)), "x")
+    # 1. A check on the root with no "/" after it: an alert.
+    File.write(no_slash!(root, File.join(directory, name)), "x")
+    # 2. A check on the path before it is expanded: an alert.
+    File.write(before_expand!(root, File.join(directory, name)), "x")
+    # 3. A wrapper that warns and does not raise: an alert.
+    File.write(warns!(root, File.join(directory, name)), "x")
+    # 4. A wrapper that gives back the path it was given: an alert.
+    File.write(gives_input!(root, File.join(directory, name)), "x")
+    # 5. The join used directly as well: an alert for the direct use.
+    File.write(File.join(directory, name), "x")
+    # 6. A root left to its default, the empty string: an alert.
+    File.write(defaulted!(File.join(directory, name)), "x")
+    # 7. A root followed by text other than exactly "/": an alert.
+    File.write(other_tail!(root, File.join(directory, name)), "x")
+  end
+
+  private def inside!(root : String, path : String) : String
+    full = File.expand_path(path)
+    raise ArgumentError.new("outside") unless full.starts_with?("#{root}/")
+    full
+  end
+
+  private def refused_if!(root : String, path : String) : String
+    full = File.expand_path(path)
+    if !full.starts_with?("#{root}/")
+      raise ArgumentError.new("outside")
+    end
+    full
+  end
+
+  private def no_slash!(root : String, path : String) : String
+    full = File.expand_path(path)
+    raise ArgumentError.new("outside") unless full.starts_with?(root)
+    full
+  end
+
+  private def before_expand!(root : String, path : String) : String
+    raise ArgumentError.new("outside") unless path.starts_with?("#{root}/")
+    File.expand_path(path)
+  end
+
+  private def warns!(root : String, path : String) : String
+    full = File.expand_path(path)
+    warn("outside") unless full.starts_with?("#{root}/")
+    full
+  end
+
+  private def gives_input!(root : String, path : String) : String
+    full = File.expand_path(path)
+    raise ArgumentError.new("outside") unless full.starts_with?("#{root}/")
+    path
+  end
+
+  private def defaulted!(path : String, root : String = "") : String
+    full = File.expand_path(path)
+    raise ArgumentError.new("outside") unless full.starts_with?("#{root}/")
+    full
+  end
+
+  private def other_tail!(root : String, path : String) : String
+    full = File.expand_path(path)
+    raise ArgumentError.new("outside") unless full.starts_with?("#{root}/x")
+    full
+  end
+end
