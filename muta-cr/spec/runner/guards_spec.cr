@@ -198,6 +198,13 @@ describe "runner" do
     end
   end
 
+  it "build: raw bytes before the compiler's Error: line are read, and it is STILLBORN" do
+    RunnerSupport.world do |w|
+      File.write(File.join(w.stub_dir, "crystal"), "#!/bin/sh\nprintf 'SQL\\000\\200\\303\\377\\n'\necho 'Error: undefined constant X'\nexit 1\n")
+      toolchain(w).build("spec/__mut_entry.cr", File.join(w.work, "b.log")).stillborn?.should be_true
+    end
+  end
+
   it "build: a failure with no Error: line refuses with 9" do
     RunnerSupport.world do |w|
       File.write(File.join(w.stub_dir, "crystal"), "#!/bin/sh\necho 'error: cannot connect to the daemon'\nexit 1\n")

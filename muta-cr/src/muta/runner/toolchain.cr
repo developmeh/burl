@@ -2,6 +2,7 @@ require "file_utils"
 require "./refusal"
 require "./supervise"
 require "./entry"
+require "./suite_text"
 
 module Muta
   module Runner
@@ -90,11 +91,11 @@ module Muta
             input: Process::Redirect::Close, output: sink, error: sink)
         end
         return Built::Built if status.success?
-        return Built::Stillborn if File.read(log).matches?(/^Error:/m)
+        return Built::Stillborn if SuiteText.read(log).matches?(/^Error:/m)
         raise Refusal.new("the build exited #{status.exit_code? || "by a signal"} with no compiler " \
                           "'Error:' line (#{log}). That is not a mutant the compiler refused; scoring it " \
                           "STILLBORN would drop it from the denominator as one.\n" \
-                          "#{File.read_lines(log).last(5).join("\n")}", 9)
+                          "#{SuiteText.lines(log).last(5).join("\n")}", 9)
       rescue ex : File::Error
         raise Refusal.new("cannot run #{@root.name}'s compiler: #{ex.message}", 9)
       end

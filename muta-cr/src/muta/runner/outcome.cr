@@ -1,4 +1,5 @@
 require "../oracle"
+require "./suite_text"
 require "./refusal"
 require "./supervise"
 
@@ -17,7 +18,7 @@ module Muta
 
       # How many testcases the JUnit files in `dir` record.
       def self.testcases(dir : String) : Int32
-        Dir.glob(File.join(dir, "*.xml")).sum { |f| File.read(f).scan("<testcase").size }
+        Dir.glob(File.join(dir, "*.xml")).sum { |f| SuiteText.read(f).scan("<testcase").size }
       end
 
       # `want` is the baseline's testcase count for a full-suite run, and
@@ -60,7 +61,7 @@ module Muta
           write_crash(dir, rc, n, "-", kernel_log)
           return Kind::Crashed
         end
-        tail = File.exists?(log = File.join(dir, "stdout.log")) ? File.read_lines(log).last(5).join("\n") : ""
+        tail = File.exists?(log = File.join(dir, "stdout.log")) ? SuiteText.lines(log).last(5).join("\n") : ""
         raise Refusal.new("#{what} exited #{rc} and recorded #{n} testcase(s) against a baseline count of #{want}. " \
                           "Neither a finished run, a failing report added to it, nor a crash explains it.\n#{tail}", 5)
       end
@@ -70,7 +71,7 @@ module Muta
       def self.rows(dir : String) : Array({String, Bool})
         found = [] of {String, Bool}
         Dir.glob(File.join(dir, "*.xml")).sort!.each do |f|
-          Oracle.each_testcase(File.read(f)) do |tag, body|
+          Oracle.each_testcase(SuiteText.read(f)) do |tag, body|
             classname = tag[/\bclassname="([^"]*)"/, 1]? || ""
             name = tag[/\bname="([^"]*)"/, 1]? || ""
             failed = !body.nil? && (body.includes?("<failure") || body.includes?("<error"))
@@ -83,6 +84,22 @@ module Muta
       # Every testcase the baseline recorded, as `classname.name`.
       def self.ids(dir : String) : Array(String)
         rows(dir).map(&.[0])
+      end
+
+      # The examples in `dir`'s JUnit files that did not pass, each as its
+      # kind (`failure` for an assertion, `error` for an exception) and
+      # `classname.name`. Identities and never a count: a baseline with
+      # one red example makes a count read every mutant of that root as
+      # killed.
+      def self.identities(dir : String) : Set({String, String})
+        ids = Set({String, String}).new
+        Dir.glob(File.join(dir, "*.xml")).each do |file|
+          Oracle.parse(SuiteText.read(file)).each do |e|
+            next unless e.failing?
+            ids << {e.outcome.failure? ? "failure" : "error", "#{e.classname}.#{e.name}"}
+          end
+        end
+        ids
       end
 
       # The rows a reporter of the suite's own adds, as `classname.name`:
@@ -124,7 +141,7 @@ module Muta
       def self.assert_ran(dir : String, what : String, floor : Int32) : Int32
         n = testcases(dir)
         return n if n >= floor
-        tail = File.exists?(log = File.join(dir, "stdout.log")) ? File.read_lines(log).last(5).join("\n") : ""
+        tail = File.exists?(log = File.join(dir, "stdout.log")) ? SuiteText.lines(log).last(5).join("\n") : ""
         raise Refusal.new("#{what} recorded #{n} testcase(s), fewer than the #{floor} this run must see. " \
                           "An empty or missing JUnit file reads as 'nothing failed', which is the same answer a green run gives.\n#{tail}", 5)
       end
@@ -167,7 +184,7 @@ module Muta
       # spec binary is a child of `crystal spec`'s driver, which reports a
       # signal as a sentence and exits 1.
       def self.write_crash(dir : String, rc : Int32, n : Int32, want : String, kernel_log : KernelLog) : Nil
-        log = File.exists?(path = File.join(dir, "stdout.log")) ? File.read(path) : ""
+        log = File.exists?(path = File.join(dir, "stdout.log")) ? SuiteText.read(path) : ""
         sig = "-"
         from = "-"
         if rc > 128

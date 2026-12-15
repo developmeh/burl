@@ -37,6 +37,27 @@ private def big_junit(dir : String, tag : String, after : String = "") : Nil
   end
 end
 
+# Bytes that are not UTF-8, as a mutant can make a spec print them:
+# mutant 507 (2026-12-15) had the host answer with a whole SQLite file,
+# which a spec quoted in its error message.
+RAW_ANSWER = Bytes[0x53, 0x51, 0x4c, 0x00, 0x10, 0x80, 0xc3, 0xff, 0x0a]
+
+# A JUnit file whose middle row has a raw byte in its name and the raw
+# answer in its error message, as Crystal's JUnit formatter writes them.
+private def raw_junit(dir : String) : Nil
+  File.open(File.join(dir, "output.xml"), "w") do |f|
+    f << %(<?xml version="1.0"?>\n<testsuite tests="3">\n)
+    f << %(  <testcase file="a_spec.cr" classname="a" name="passes 0" line="1" time="0.0"/>\n)
+    f << %(  <testcase file="a_spec.cr" classname="a" name="reads the answer )
+    f.write(Bytes[0xff])
+    f << %(" line="2" time="0.0">\n    <error message="the host answered 200: )
+    f.write(RAW_ANSWER)
+    f << %(" type="Spec::AssertionFailed">x</error>\n  </testcase>\n)
+    f << %(  <testcase file="a_spec.cr" classname="a" name="passes 1" line="3" time="0.0"/>\n)
+    f << "</testsuite>\n"
+  end
+end
+
 QUIET = "# crashed: exit 1, signal -\n# signal read from: -\n# testcases recorded 0, baseline -\n# signature: none\n"
 LOUD  = "# crashed: exit 139, signal SEGV\n# signal read from: exit status\n# testcases recorded 0, baseline -\n# signature: none\n"
 
@@ -217,6 +238,25 @@ describe "runner" do
     FileUtils.rm_rf(dir) if dir
   end
 
+  it "identities: an error whose name and message hold raw bytes is read, and its killer's name is valid text" do
+    dir = RunnerSupport.tmp("rawids")
+    raw_junit(dir)
+    ids = Muta::Runner::Outcome.identities(dir)
+    ids.should eq(Set{ {"error", "a.reads the answer �"} })
+    ids.all? { |_, name| name.valid_encoding? }.should be_true
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
+
+  it "rows: a row whose name and message hold raw bytes is read, and so is every row after it" do
+    dir = RunnerSupport.tmp("rawrows")
+    raw_junit(dir)
+    Muta::Runner::Outcome.rows(dir).should eq(
+      [{"a.passes 0", false}, {"a.reads the answer �", true}, {"a.passes 1", false}])
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
+
   it "floor: a baseline that recorded fewer testcases than the floor refuses with 5" do
     dir = RunnerSupport.tmp("floor")
     RunnerSupport.junit(dir, 3)
@@ -273,6 +313,20 @@ describe "runner" do
     crash.should contain("line 30")
     crash.should contain("line 11")
     crash.should_not contain("line 10")
+  ensure
+    FileUtils.rm_rf(dir) if dir
+  end
+
+  it "crash: a log of raw bytes is read, and so is the driver's sentence after them" do
+    dir = RunnerSupport.tmp("c4raw")
+    File.open(File.join(dir, "stdout.log"), "w") do |f|
+      f.write(RAW_ANSWER)
+      f << "Process terminated abnormally\n"
+    end
+    write_crash(dir, 1)
+    text = File.read(File.join(dir, "crash.txt"))
+    text.valid_encoding?.should be_true
+    text.lines[0].should eq("# crashed: exit 1, signal ABRT|HUP|KILL|QUIT|TERM")
   ensure
     FileUtils.rm_rf(dir) if dir
   end

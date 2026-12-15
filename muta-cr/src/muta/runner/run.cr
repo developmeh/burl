@@ -200,7 +200,7 @@ module Muta
           end
         end
         @base_cases[root.name] = Outcome.assert_ran(dir, "the #{root.name} baseline", @o.floor)
-        @base_ids[root.name] = identities(dir)
+        @base_ids[root.name] = Outcome.identities(dir)
         @base_rows[root.name] = Outcome.ids(dir)
         @o.stdout.puts "baseline #{root.name}: exit #{rc}, #{@base_ids[root.name].size} non-passing example(s)"
       end
@@ -312,25 +312,10 @@ module Muta
           crash = File.join(dir, "crash.txt")
           {"CRASHED", [Gate::Results::Killer.new("readings", crash)], crash}
         in .ran?
-          fresh = (identities(dir) - @base_ids[root.name]).to_a.sort!
+          fresh = (Outcome.identities(dir) - @base_ids[root.name]).to_a.sort!
           killers = fresh.map { |kind, name| Gate::Results::Killer.new(kind, name) }
           {killers.empty? ? survived : killed, killers, nil}
         end
-      end
-
-      # The examples that did not pass, each as its kind (`failure` for an
-      # assertion, `error` for an exception) and `classname.name`.
-      # Identities and never a count: a baseline with one red example
-      # makes a count read every mutant of that root as killed.
-      private def identities(dir : String) : Set(Identity)
-        ids = Set(Identity).new
-        Dir.glob(File.join(dir, "*.xml")).each do |file|
-          Oracle.parse(File.read(file)).each do |e|
-            next unless e.failing?
-            ids << {e.outcome.failure? ? "failure" : "error", "#{e.classname}.#{e.name}"}
-          end
-        end
-        ids
       end
 
       # Applies the site to its file, and answers `yes` when the edit is
