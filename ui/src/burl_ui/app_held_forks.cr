@@ -77,8 +77,7 @@ module Burl
       # home keeps the pin and the row, which is all the panel lists.
       def script_serve_fork!(title : String, drained : Bool) : Nil
         id = @notes.resolve_title(title) || raise "no note titled #{title.inspect}"
-        path = File.tempname("burl-script-fork", ".burl")
-        begin
+        Burl::PrivateTemp.within(Dir.tempdir, "fork.burl", "burl-script-fork") do |path|
           earlier = @db.published_copies.size
           copy = Burl::Fork.write!(@db, id, path, reason: Burl::Fork::SERVED_REASON)
           # A fixed clock, a day apart, so a frame and its rule do not depend
@@ -88,8 +87,6 @@ module Burl
           drained_at = drained ? (served + 28.minutes).to_s("%Y-%m-%dT%H:%M:%S.000Z") : nil
           @db.db.exec("UPDATE published_copies SET created_at = ?, consumed_at = ? WHERE copy_id = ?",
             served.to_s("%Y-%m-%dT%H:%M:%S.000Z"), drained_at, copy.copy_id)
-        ensure
-          File.delete?(path)
         end
       end
 
