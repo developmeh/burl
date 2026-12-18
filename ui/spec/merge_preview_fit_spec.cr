@@ -89,17 +89,31 @@ describe Burl::UI::MergePreviewFit do
       Burl::UI::MergePreviewFit.count_lines(line, line.size * 10) { |s| mpf_ten(s) }.should eq([line])
     end
 
-    it "wraps a line that does not fit at a space, onto a second line, and loses none of it" do
+    it "breaks after a comma, onto a second line, and loses none of it" do
       lines = Burl::UI::MergePreviewFit.count_lines(line, 630) { |s| mpf_ten(s) }
       lines.should eq(["outside the fork: 1 note created, 1 note moved, 3 lines added,", "1 conflict"])
       lines.join(' ').should eq(line)
     end
 
+    it "never parts a number from its noun where the number alone would still fit" do
+      # 640 holds "... 3 lines added, 1" and not "conflict".
+      Burl::UI::MergePreviewFit.count_lines(line, 640) { |s| mpf_ten(s) }
+        .should eq(["outside the fork: 1 note created, 1 note moved, 3 lines added,", "1 conflict"])
+    end
+
     it "takes two lines at most, and cuts the second when two cannot hold it" do
-      lines = Burl::UI::MergePreviewFit.count_lines(line, 300) { |s| mpf_ten(s) }
+      lines = Burl::UI::MergePreviewFit.count_lines(line, 340) { |s| mpf_ten(s) }
+      lines[0].should eq("outside the fork: 1 note created,")
       lines.size.should eq(2)
+      lines[1].should start_with("1 note moved, 3 lines added,")
       lines[1].should end_with("..")
-      lines.all? { |each| mpf_ten(each) <= 300 }.should be_true
+      mpf_ten(lines[1]).should be <= 340
+    end
+
+    it "breaks at a space, cutting nothing, when one part between commas is wider than the line" do
+      short = "outside the fork: 1 note created, 1 note moved"
+      Burl::UI::MergePreviewFit.count_lines(short, 250) { |s| mpf_ten(s) }
+        .should eq(["outside the fork: 1 note", "created, 1 note moved"])
     end
   end
 
