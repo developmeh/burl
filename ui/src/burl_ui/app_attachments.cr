@@ -1008,8 +1008,9 @@ module Burl
       # difference between opening your file and opening some file.
       #
       # `0o700` on the directory because /tmp is world-readable and an
-      # attachment is the user's private document; `File.tempname` picks
-      # the name, so nothing here is racing a predictable path.
+      # attachment is the user's private document; `PrivateTemp.dir` picks
+      # a random name and makes it with a plain mkdir, so nothing here is
+      # racing a predictable path or using a folder someone else made.
       #
       # Nothing ever cleans these up, and that is deliberate rather than
       # forgotten: the handler burl just launched is still holding the
@@ -1029,8 +1030,7 @@ module Burl
       # any directory is made or any byte is written.
       private def extract_attachment(attachment : Attachment) : String
         Burl::Attachments.check_filename!(attachment.filename)
-        dir = File.tempname("burl-attachment", "")
-        Dir.mkdir_p(dir, 0o700)
+        dir = Burl::PrivateTemp.dir(Dir.tempdir, "burl-attachment")
         path = File.join(dir, attachment.filename)
         File.write(path, @attachment_store.open_bytes(attachment))
         path
