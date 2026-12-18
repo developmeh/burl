@@ -660,6 +660,8 @@ class Manifest
   # Each preview line as `<kind>  <text>`, before it is cut to the panel
   # (plan 1009, TABLE-RESOLVE, R1). Empty in a manifest from before it.
   getter merge_preview_lines : Array(String)
+  getter merge_preview_shown : Array(String)
+  getter merge_preview_count : Array(String)
   # The held-forks panel: each row as `title | served | holds`, and the
   # question open over it ("" when none).
   getter held_forks_rows : Array(String)
@@ -1223,6 +1225,8 @@ class Manifest
     @merge_preview_identity = preview.try(&.["identity"]?.try(&.as_s)) || ""
     @merge_preview_decoration = preview.try(&.["decoration"]?.try(&.as_a.map(&.as_s).join(" | "))) || ""
     @merge_preview_lines = preview.try(&.["lines"]?.try(&.as_a.map(&.as_s))) || [] of String
+    @merge_preview_shown = preview.try(&.["shown"]?.try(&.as_a.map(&.as_s))) || [] of String
+    @merge_preview_count = preview.try(&.["count"]?.try(&.as_a.map(&.as_s))) || [] of String
     find = j["find"]?
     @find_query = find.try(&.["query"].as_s) || ""
     @find_scope = find.try(&.["scope"].as_s) || "all"
@@ -6406,6 +6410,19 @@ class Rules
         preview_lines_want = (line.split(' ', 2)[1]? || "").split(" | ").reject(&.empty?)
         check "merge_preview_lines: expected #{preview_lines_want.inspect}, got #{@manifest.merge_preview_lines.inspect}" do
           @manifest.merge_preview_lines == preview_lines_want
+        end
+      when "merge_preview_shown", "merge_preview_count"
+        # `merge_preview_shown <row> | <row> ...`: the rows the panel drew
+        # after its fit, all of them, in drawing order: the heading
+        # "outside the fork", `(blank)` for the blank row under a fork's
+        # outside rows, each change as `<kind>  <text>`, and "... and N
+        # more". `merge_preview_count <line> | <line>`: a fork's count
+        # line as wrapped, and nothing after it for a panel that draws
+        # none (plan 280, PREVIEWGAPS).
+        drawn_want = (line.split(' ', 2)[1]? || "").split(" | ").reject(&.empty?)
+        drawn_got = parts[0] == "merge_preview_shown" ? @manifest.merge_preview_shown : @manifest.merge_preview_count
+        check "#{parts[0]}: expected #{drawn_want.inspect}, got #{drawn_got.inspect}" do
+          drawn_got == drawn_want
         end
       when "merge_preview_declined"
         # `merge_preview_declined <n>` (#376): how many reorders the drain

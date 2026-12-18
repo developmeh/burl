@@ -61,6 +61,8 @@ module Burl
       # A decoration row's indent under its head (frame
       # `forkdecor-preview-both-changed.svg`, plan 1857 FORKDECOR).
       MERGE_PREVIEW_INDENT = 12
+      # A blank row in the manifest's list of the rows drawn.
+      MERGE_PREVIEW_BLANK = "(blank)"
 
       private def merge_preview_border_color : Raylib::Color
         Chrome.border
@@ -82,6 +84,13 @@ module Burl
       # rather than the footer, on `@serve_error`'s own reasoning -- the
       # place a person is looking when the thing happens.
       @merge_preview_note : String? = nil
+      # What the rows list and the count line last drew, as text: the rows
+      # after the fit, a blank row as `MERGE_PREVIEW_BLANK`, and the count
+      # line after its wrap. The manifest reports them, so a render rule
+      # can hold a frame to its heading, its blank row and its "... and N
+      # more" (plan 280, PREVIEWGAPS).
+      @merge_preview_shown : Array(String) = [] of String
+      @merge_preview_count : Array(String) = [] of String
 
       def merge_preview_bounds : Tuple(Int32, Int32, Int32, Int32)
         w = {MERGE_PREVIEW_MAX_W, @window_w - 2 * MERGE_PREVIEW_MARGIN}.min
@@ -513,21 +522,28 @@ module Burl
           fork ? fork_outside_lines(fork, text_w).size : 0, !!fork.try(&.linked_unidentified))
         rows = MergePreviewFit.rows(report) { |change| merge_preview_block_text(change) }
         shown, hidden = MergePreviewFit.shown(rows, fit)
+        drawn = [] of String
         shown.each do |entry|
-          # A blank row draws nothing and takes its line.
           if entry.is_a?(Tuple)
+            drawn << "#{entry[0]}  #{entry[1]}"
             draw_preview_line(merge_preview_row(entry[0], entry[1], text_w), left, row, MENU_FONT_SIZE, Palette.text)
           elsif entry.heading?
+            drawn << Burl::Import::ForkReach::HEADING
             draw_preview_line(Burl::Import::ForkReach::HEADING, left, row, MENU_FONT_SIZE, Palette.muted)
             record_region("panel.merge_preview.outside", left, row, text_w, MERGE_PREVIEW_LINE_H)
+          else
+            # A blank row draws nothing and takes its line.
+            drawn << MERGE_PREVIEW_BLANK
           end
           row += MERGE_PREVIEW_LINE_H
         end
         if hidden > 0
+          drawn << "... and #{hidden} more"
           draw_preview_line("  ... and #{hidden} more", left, row, MENU_FONT_SIZE, Palette.muted)
           record_region("panel.merge_preview.more", left, row, text_w, MERGE_PREVIEW_LINE_H)
           row += MERGE_PREVIEW_LINE_H
         end
+        @merge_preview_shown = drawn
         row
       end
 
@@ -542,8 +558,10 @@ module Burl
       # free row.
       private def draw_merge_preview_tail(report : Burl::Import::Report,
                                           left : Int32, row : Int32, text_w : Int32) : Int32
+        @merge_preview_count = [] of String
         if fork = report.fork
-          fork_outside_lines(fork, text_w).each do |line|
+          @merge_preview_count = fork_outside_lines(fork, text_w)
+          @merge_preview_count.each do |line|
             draw_preview_line(line, left, row, MENU_FONT_SIZE, Palette.muted)
             row += MERGE_PREVIEW_LINE_H
           end

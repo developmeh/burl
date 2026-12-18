@@ -180,6 +180,12 @@ module Burl
                   report.identity_kept.each { |kept| j.string "kept  #{kept.row_text}" }
                 end
               end
+              # The rows as drawn after the fit, in drawing order: the heading
+              # over a fork's rows outside it, a blank row, the changes whole,
+              # and "... and N more"; then a fork's count line as wrapped
+              # (plan 280, PREVIEWGAPS).
+              j.field "shown" { j.array { @merge_preview_shown.each { |line| j.string line } } }
+              j.field "count" { j.array { @merge_preview_count.each { |line| j.string line } } }
             end
           end
         end
