@@ -144,7 +144,7 @@ describe "the import preview names every change (plan 280, PREVIEWGAPS)" do
       end
     end
 
-    it "lists the outside rows under their heading, after the fork's own, in burl-backend report" do
+    it "lists the outside rows first, under their heading, before the fork's own, in burl-backend report" do
       ipr_fork do |home, fork_path|
         ipr_change(fork_path) do |fork, notes|
           notes.rename(ipr_titled(fork, "Project").id, "Project renamed")
@@ -154,8 +154,10 @@ describe "the import preview names every change (plan 280, PREVIEWGAPS)" do
         printed.should contain("outside the fork: 1 note created")
         printed.should_not contain("are not touched")
         heading = printed.index!("\noutside the fork\n")
-        printed.index!("Project renamed").should be < heading
         printed.index!("New top").should be > heading
+        inside = printed.index!("\nnotes\n")
+        printed.index!("New top").should be < inside
+        printed.index!("Project renamed").should be > inside
       end
     end
 
