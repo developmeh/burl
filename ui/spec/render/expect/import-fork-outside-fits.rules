@@ -1,4 +1,13 @@
 # Plan 280 PREVIEWGAPS: the import window, open on what this scenario's
-# copy would bring. The panel's lines are asserted as text once the frame
-# is settled; until then, that the preview is what is up.
+# copy would bring. Its rows are asserted as drawn, in order: a fork's
+# heading, its blank row and "... and N more" among them, and its count
+# line as wrapped.
 mode MergePreview
+merge_preview_title Import from a fork
+merge_preview second-root-note.burl 3 0 0
+merge_preview_shown outside the fork | moved  Moved out | created  Made in the fork | (blank) | guidance  Second root note
+merge_preview_outside outside the fork: 1 note created, 1 note moved
+merge_preview_count outside the fork: 1 note created, 1 note moved
+region_count panel.merge_preview.outside 1
+region_count panel.merge_preview.more 0
+region_above panel.merge_preview.line panel.merge_preview.buttons
