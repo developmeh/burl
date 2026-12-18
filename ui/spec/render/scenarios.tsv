@@ -1371,7 +1371,7 @@ import-fork-link	right-click:120:35,popup-down,popup-down,popup-down,popup-down,
 
 # Plan 280 PREVIEWGAPS, with the fork line (REVIEW 2624): what the import
 # window lists when a fork's import reaches notes outside the fork, and
-# the rows for guidance, remarks and the archived flag. Eight states;
+# the rows for guidance, remarks and the archived flag. Nine states;
 # the first is import-fork-preview above, where nothing outside is
 # touched and the line reads "the N notes outside the fork are not
 # touched".
@@ -1382,14 +1382,19 @@ import-fork-link	right-click:120:35,popup-down,popup-down,popup-down,popup-down,
 # they are listed under "outside the fork" and counted in its line.
 import-fork-outside-made-moved	down,create-child,select-all,clipboard:Moved out,paste,rename-commit,right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,expand-all,create-sibling,select-all,clipboard:Made in the fork,paste,rename-commit,drag:100:35:15:110,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1000x700
 
+# The same with guidance written on the forked note: everything fits, so
+# the outside rows come first under their heading, then a blank row, then
+# the row inside.
+import-fork-outside-fits	down,create-child,select-all,clipboard:Moved out,paste,rename-commit,right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,expand-all,toggle-guidance-box,edit-guidance,type:Always name the ticket. ,toggle-guidance-box,escape,create-sibling,select-all,clipboard:Made in the fork,paste,rename-commit,drag:100:35:15:110,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1000x700
+
 # The fork file also holds Welcome, a note home has outside the
 # fork (remote-create-as, with the demo's id for it), with two more lines
 # and another title: the lines and the title are rows under the heading.
 import-fork-outside-lines	right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,remote-create-as:0de00000000000000000000000000001:Welcome again:Start here.\nfirst line from the fork\nsecond line from the fork,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1000x700
 
 # Both at once, with an edit inside the fork: the count line's order
-# (created, moved, lines added, conflicts) and the inside rows above the
-# heading.
+# (created, moved, lines added, conflicts), wrapped onto a second line,
+# and the outside rows first with the rest under "... and N more".
 import-fork-outside-all	down,create-child,escape,right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,expand-all,edit-body,select-all,clipboard:edited in the fork,paste,escape,create-sibling,escape,drag:100:35:15:110,remote-create-as:0de00000000000000000000000000001:Welcome again:Start here.\nfirst line from the fork\nsecond line from the fork,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1000x700
 
 # A plain copy that changed only a note's guidance and added a remark:
@@ -1401,8 +1406,8 @@ import-copy-guidance-remark	save-as,browse-confirm,expand-all,down,toggle-guidan
 import-copy-archived-folder	save-as,browse-confirm,expand-all,down,down,archive,archive,open-database,browse-down,browse-down,browse-open,import-copy,browse-down,browse-open	4	1000x700
 
 # A fork with guidance written on the forked note and on a note outside
-# it, a remark outside, and a carried note archived: the inside rows, then
-# the outside ones under the heading, counted as notes changed.
+# it, a remark outside, and a carried note archived: the outside rows
+# under the heading first, counted as notes changed, then the inside ones.
 import-fork-outside-asides	down,create-child,escape,right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,open-database,browse-down,browse-down,browse-open,remote-create-as:0de00000000000000000000000000001:Welcome:Start here.,expand-all,toggle-guidance-box,edit-guidance,type:Always name the ticket. ,toggle-guidance-box,click:120:106,toggle-guidance-box,edit-guidance,type:Never widen it. ,toggle-guidance-box,annotate:0:is this still true,click:120:40,archive,archive,open-database,browse-down,browse-open,import-copy,browse-down,browse-down,browse-open	4	1000x700
 
 # A plain copy that moved a folder back out of the Archive: a row for
