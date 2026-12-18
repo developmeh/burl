@@ -103,7 +103,7 @@ module Burl
     # no bytes.
     def self.lacking(db : Database, up : Up, spool : String? = nil) : Array(String)
       wanted = up.notes.flat_map(&.attachments).select { |a| a.kind != "shortcut" && a.present }.compact_map(&.digest).uniq!
-      wanted.reject { |digest| held_bytes?(db, digest) || (spool && File.exists?(File.join(spool, digest))) }
+      wanted.reject { |digest| held_bytes?(db, digest) || (spool && File.info?(File.join(spool, digest), follow_symlinks: false).try(&.file?)) }
     end
 
     # The SHA-256 of no bytes: the one digest a `files` row of size 0 can

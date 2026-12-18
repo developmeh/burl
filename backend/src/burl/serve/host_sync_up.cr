@@ -59,33 +59,55 @@ module Burl
       property up_files_cap : Int32 = UP_BYTES_MAX_FILES
 
       # Where bytes sent ahead of an upload wait, outside the notebook
-      # (M1): `@spool`'s `sync-up-bytes`, one directory per sender, so one
+      # (M1): a folder this host makes under `@spool` the first time bytes
+      # are stored, with a random name and mode 0700, and removes when it
+      # stops (`#close`). One subfolder per sender inside it, so one
       # sender's upload never spends or counts against bytes another sent
-      # (the second re-run, LOW 7).
-      # Made only when bytes are stored there, and removed once empty, so a
-      # host that no one sends bytes to leaves nothing in its spool.
-      private def up_bytes_root : String
-        File.join(@spool, "sync-up-bytes")
+      # (the second re-run, LOW 7). Nil until bytes are stored. Bytes do not
+      # outlive the host: after a restart a sender is told they are lacking
+      # and sends them again.
+      @up_bytes_root : String? = nil
+
+      private def up_bytes_root! : String
+        @up_bytes_root ||= Burl::PrivateTemp.dir(@spool, "burl-sync-up")
       end
 
-      private def up_bytes_dir(holder : String) : String
-        File.join(up_bytes_root, Digest::SHA256.hexdigest(holder)[0, 16]) # rule:upholder
+      # The folder `holder`'s bytes wait in, or nil before any are stored.
+      private def up_bytes_dir(holder : String) : String?
+        @up_bytes_root.try { |root| File.join(root, Digest::SHA256.hexdigest(holder)[0, 16]) } # rule:upholder
+      end
+
+      # Removes the folder bytes sent ahead wait in, with whatever is left.
+      private def remove_up_bytes_root : Nil
+        if root = @up_bytes_root
+          @up_bytes_root = nil
+          Burl::PrivateTemp.remove_dir(root)
+        end
+      end
+
+      # Whether `path` is a directory itself, not a link to one.
+      private def up_real_dir?(path : String) : Bool
+        File.info?(path, follow_symlinks: false).try(&.directory?) || false
       end
 
       # Drops spooled bytes older than `UP_BYTES_MAX_AGE`, which no upload
       # came for, and answers how many files and bytes still wait, in one
-      # pass over the spool. Asked at every `/sync/up` and `/sync/up/file`.
+      # pass over this host's folder. Asked at every `/sync/up` and
+      # `/sync/up/file`. Nothing is followed through a link: a sender's
+      # entry that is not a directory is skipped, and inside one only
+      # regular files are counted or deleted.
       private def sweep_up_bytes : {Int32, Int64}
         cutoff = Time.utc - UP_BYTES_MAX_AGE
         files = 0
         bytes = 0_i64
-        return {files, bytes} unless Dir.exists?(up_bytes_root)
-        Dir.each_child(up_bytes_root) do |holder|
-          dir = File.join(up_bytes_root, holder)
-          next unless File.directory?(dir)
+        root = @up_bytes_root || return {files, bytes}
+        Dir.each_child(root) do |holder|
+          dir = File.join(root, holder)
+          next unless up_real_dir?(dir)
           Dir.each_child(dir) do |name|
             path = File.join(dir, name)
-            info = File.info?(path) || next
+            info = File.info?(path, follow_symlinks: false) || next
+            next unless info.file?
             if info.modification_time < cutoff # rule:upsweep
               File.delete?(path)
             else
@@ -95,12 +117,16 @@ module Burl
           end
           remove_if_empty(dir)
         end
-        remove_if_empty(up_bytes_root)
         {files, bytes}
       end
 
+      # Deletes spent bytes at `path` when it is a regular file.
+      private def spend_up_bytes(path : String) : Nil
+        File.delete?(path) if File.info?(path, follow_symlinks: false).try(&.file?)
+      end
+
       private def remove_if_empty(dir : String) : Nil
-        Dir.delete(dir) if Dir.exists?(dir) && Dir.empty?(dir)
+        Dir.delete(dir) if up_real_dir?(dir) && Dir.empty?(dir)
       rescue File::Error
       end
 
@@ -133,10 +159,11 @@ module Burl
             keeping_alive(context) { drain_up(context, up, up_bytes_dir) }
           ensure
             # The bytes this upload named are spent, whether it committed
-            # or was refused (M1).
-            up.notes.each { |n| n.attachments.each { |a| a.digest.try { |d| File.delete?(File.join(up_bytes_dir, d)) if d.matches?(/\A[0-9a-f]{64}\z/) } } } # rule:upspent
-            remove_if_empty(up_bytes_dir)
-            remove_if_empty(up_bytes_root)
+            # or was refused (M1). Only a regular file is deleted.
+            if dir = up_bytes_dir
+              up.notes.each { |n| n.attachments.each { |a| a.digest.try { |d| spend_up_bytes(File.join(dir, d)) if d.matches?(/\A[0-9a-f]{64}\z/) } } } # rule:upspent
+              remove_if_empty(dir)
+            end
           end
           next unless result
           log("200 #{SYNC_UP_ROUTE} #{up.objects.size} objects (#{result.nothing_to_do ? "nothing to do" : "#{result.conflict_count} conflict(s)"})")
@@ -175,13 +202,12 @@ module Burl
           if waiting_files + 1 > @up_files_cap # rule:upfilescap
             next refuse(context, 413, "files waiting for uploads here would pass #{@up_files_cap}")
           end
-          # 0700 whether made now or by an earlier release that left it 0755
-          # (a directory holding a waiting file survives the sweep).
-          {up_bytes_root, up_bytes_dir(holder)}.each do |dir|
-            Dir.mkdir(dir, Burl::PrivateTemp::MODE | 0o100) unless Dir.exists?(dir)
-            File.chmod(dir, Burl::PrivateTemp::MODE | 0o100)
-          end
-          File.rename(path, File.join(up_bytes_dir(holder), digest))
+          # Inside this host's own 0700 folder, so nothing here was made by
+          # anyone else; a sender's folder is made 0700 by a plain mkdir.
+          up_bytes_root!
+          dir = up_bytes_dir(holder).not_nil!
+          Dir.mkdir(dir, Burl::PrivateTemp::MODE | 0o100) unless up_real_dir?(dir)
+          File.rename(path, File.join(dir, digest))
           context.response.status_code = 204
           log("204 #{SYNC_UP_FILE_ROUTE} #{digest[0, 12]} #{size} bytes")
         end
@@ -189,7 +215,7 @@ module Burl
 
       # Ingests `up` and drains it, then saves: nil once a refusal is
       # written. The pin `ingest_up!` set goes on every path.
-      private def drain_up(context : HTTP::Server::Context, up : SyncExchange::Up, spool : String) : Import::Result?
+      private def drain_up(context : HTTP::Server::Context, up : SyncExchange::Up, spool : String?) : Import::Result?
         pin = begin
           SyncExchange.ingest_up!(@database, up)
         rescue ex : SyncExchange::Error | Merkle::Error

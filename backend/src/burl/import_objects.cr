@@ -216,6 +216,10 @@ module Burl
     class Received < AttachmentBytes
       @modes = {} of {String, String?} => {Int64, Int64}
 
+      # Runs with a spooled file's path between `#chunks_from!`'s check and
+      # its store. Specs change the file there.
+      class_property between_passes : Proc(String, Nil)? = nil
+
       def initialize(up : SyncExchange::Up, @spool : String? = nil)
         up.notes.each do |note|
           note.attachments.each do |a|
@@ -274,46 +278,58 @@ module Burl
       # Writes `file_id`'s chunks from the bytes at `source` (a spooled
       # file's path, or the bytes themselves), one chunk in memory at a
       # time, as `Attachments.store_file` would write them: one codec for
-      # the whole file, deflate only if it helps in total. Two passes, the
-      # first hashing the bytes and sizing them deflated, so the file is
-      # never held whole (the second re-run, LOW 7). Refuses bytes that are
-      # not the digest's.
+      # the whole file, deflate only if it helps in total. Two passes over
+      # one open of the file, the first hashing the bytes and sizing them
+      # deflated, so the file is never held whole (the second re-run, LOW
+      # 7). The second pass hashes what it stores as well, so what is
+      # stored is what was checked. Refuses bytes that are not the
+      # digest's, on either pass.
       private def chunks_from!(conn : DB::Connection, file_id : Int64, source : String | IO, t : AttachmentRow) : Nil
-        digest = OpenSSL::Digest.new("SHA256")
-        raw = 0_i64
-        deflated = 0_i64
-        each_chunk(source) do |chunk|
-          digest.update(chunk)
-          raw += chunk.size
-          deflated += Attachments.deflate(chunk).size
-        end
-        unless digest.final.hexstring == t.digest
-          raise Refused.new("the bytes of #{t.filename} are not #{t.digest}, so nothing was drained")
-        end
-        use_deflate = deflated < raw
-        seq = 0
-        each_chunk(source) do |chunk|
-          Attachments.insert_chunk!(conn, file_id, seq, use_deflate ? Attachments.deflate(chunk) : chunk.dup, chunk.size)
-          seq += 1
-        end
-        Attachments.set_file_sizes!(conn, file_id, raw, use_deflate ? deflated : raw, use_deflate ? "deflate" : "stored")
-      end
-
-      private def each_chunk(source : String | IO, & : Bytes ->) : Nil
-        io = source.is_a?(String) ? File.open(source) : source.tap(&.rewind)
+        io = source.is_a?(String) ? File.open(source) : source
         begin
-          buffer = Bytes.new(Attachments::CHUNK_BYTES)
-          loop do
-            filled = 0
-            while filled < buffer.size && (read = io.read(buffer[filled..])) > 0
-              filled += read
-            end
-            break if filled.zero?
-            yield buffer[0, filled]
-            break if filled < buffer.size
+          digest = OpenSSL::Digest.new("SHA256")
+          raw = 0_i64
+          deflated = 0_i64
+          each_chunk(io) do |chunk|
+            digest.update(chunk)
+            raw += chunk.size
+            deflated += Attachments.deflate(chunk).size
           end
+          unless digest.final.hexstring == t.digest
+            raise Refused.new("the bytes of #{t.filename} are not #{t.digest}, so nothing was drained")
+          end
+          if source.is_a?(String)
+            Received.between_passes.try(&.call(source))
+          end
+          use_deflate = deflated < raw
+          stored = OpenSSL::Digest.new("SHA256")
+          seq = 0
+          each_chunk(io) do |chunk|
+            stored.update(chunk)
+            Attachments.insert_chunk!(conn, file_id, seq, use_deflate ? Attachments.deflate(chunk) : chunk.dup, chunk.size)
+            seq += 1
+          end
+          unless stored.final.hexstring == t.digest
+            raise Refused.new("the bytes of #{t.filename} are not #{t.digest}, so nothing was drained")
+          end
+          Attachments.set_file_sizes!(conn, file_id, raw, use_deflate ? deflated : raw, use_deflate ? "deflate" : "stored")
         ensure
           io.close if source.is_a?(String)
+        end
+      end
+
+      # Each chunk of `io` from its start.
+      private def each_chunk(io : IO, & : Bytes ->) : Nil
+        io.rewind
+        buffer = Bytes.new(Attachments::CHUNK_BYTES)
+        loop do
+          filled = 0
+          while filled < buffer.size && (read = io.read(buffer[filled..])) > 0
+            filled += read
+          end
+          break if filled.zero?
+          yield buffer[0, filled]
+          break if filled < buffer.size
         end
       end
 
@@ -323,7 +339,7 @@ module Burl
         digest = t.digest || return nil
         return nil unless digest.matches?(/\A[0-9a-f]{64}\z/)
         path = File.join(spool, digest)
-        File.file?(path) ? path : nil
+        File.info?(path, follow_symlinks: false).try(&.file?) ? path : nil
       end
 
       # `t`'s bytes whole, for an embedded file: from this store, or the

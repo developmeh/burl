@@ -442,7 +442,8 @@ module Burl
       end
 
       # Sends the goodbye before the HTTP socket closes, so a browser drops
-      # this host a second later rather than when its records expire.
+      # this host a second later rather than when its records expire. Then
+      # removes the folder bytes sent ahead of an upload wait in.
       def close : Nil
         @closed = true
         if responder = @responder
@@ -450,6 +451,7 @@ module Burl
           responder.close
         end
         @server.close
+        remove_up_bytes_root
       end
 
       private def advertise : Nil
