@@ -904,64 +904,77 @@ module Burl
         # write (the failure path below) unwinds past any value
         # `#spool_upload` would otherwise have returned, so a path known
         # only there is a path this rescue could not have cleaned up.
-        spool_path = File.join(@spool, "burl-receive-#{Process.pid}-#{Random::Secure.hex(6)}.burl")
-        aborted = false
-        begin
-          if from_browser
-            found = false
-            HTTP::FormData.parse(context.request) do |part|
-              next unless part.name == "burl"
-              found = true
-              aborted = spool_upload(part.body, spool_path)
-            end
-            return refuse(context, 400, "the form has no \"burl\" file field") unless found
-          else
-            body = context.request.body
-            unless body
-              return refuse(context, 400, "POST #{RECEIVE_ROUTE} takes a .burl as the request body")
-            end
-            aborted = spool_upload(body, spool_path, digest)
-          end
-        rescue ex
-          File.delete(spool_path) if File.exists?(spool_path)
+        # In a 0700 folder of its own: the import opens this file in place
+        # to stamp a copy it drained, and SQLite makes its side files beside
+        # it. The folder goes with whatever is in it when the route returns.
+        receive_dir = begin
+          Burl::PrivateTemp.dir(@spool, "burl-receive")
+        rescue ex : File::Error
           log("error writing #{RECEIVE_ROUTE} spool: #{ex.class}: #{ex.message}")
           return refuse(context, 500, "the host could not write that upload")
         end
+        spool_path = File.join(receive_dir, "upload.burl")
+        begin
+          aborted = false
+          begin
+            if from_browser
+              found = false
+              HTTP::FormData.parse(context.request) do |part|
+                next unless part.name == "burl"
+                found = true
+                aborted = spool_upload(part.body, spool_path)
+              end
+              return refuse(context, 400, "the form has no \"burl\" file field") unless found
+            else
+              body = context.request.body
+              unless body
+                return refuse(context, 400, "POST #{RECEIVE_ROUTE} takes a .burl as the request body")
+              end
+              aborted = spool_upload(body, spool_path, digest)
+            end
+          rescue ex
+            File.delete(spool_path) if File.exists?(spool_path)
+            log("error writing #{RECEIVE_ROUTE} spool: #{ex.class}: #{ex.message}")
+            return refuse(context, 500, "the host could not write that upload")
+          end
 
-        if aborted
-          File.delete(spool_path) if File.exists?(spool_path)
-          return refuse(context, 413, "a .burl over #{@max_receive_bytes} bytes is not allowed")
-        end
+          if aborted
+            File.delete(spool_path) if File.exists?(spool_path)
+            return refuse(context, 413, "a .burl over #{@max_receive_bytes} bytes is not allowed")
+          end
 
-        if digest && (head = signed_as) && !signed_body_admit?(context, head[0], head[1], digest.final.hexstring)
-          File.delete(spool_path) if File.exists?(spool_path)
-          return refuse(context, 401, SIGNED_BODY_REFUSED)
-        end
+          if digest && (head = signed_as) && !signed_body_admit?(context, head[0], head[1], digest.final.hexstring)
+            File.delete(spool_path) if File.exists?(spool_path)
+            return refuse(context, 401, SIGNED_BODY_REFUSED)
+          end
 
-        # The merge is the long part, and runs under the filler when the client
-        # asked for it (`keeping_alive`). A refusal inside it is answered as
-        # always: the head is begun, so the status travels in `X-Burl-Status`.
-        result = keeping_alive(context) { drain_received(context, spool_path) } || return
-        log("200 #{RECEIVE_ROUTE} (#{result.nothing_to_do ? "nothing to do" : result.reply})")
+          # The merge is the long part, and runs under the filler when the client
+          # asked for it (`keeping_alive`). A refusal inside it is answered as
+          # always: the head is begun, so the status travels in `X-Burl-Status`.
+          result = keeping_alive(context) { drain_received(context, spool_path) } || return
+          log("200 #{RECEIVE_ROUTE} (#{result.nothing_to_do ? "nothing to do" : result.reply})")
 
-        if from_browser
-          context.response.content_type = "text/html; charset=utf-8"
-          context.response.print(Web.receive_result_page(result, @mount))
-        else
-          context.response.content_type = "application/json"
-          JSON.build(context.response) do |json|
-            json.object do
-              json.field "nothing_to_do", result.nothing_to_do
-              if result.nothing_to_do
-                json.field "detail", result.detail
-              else
-                json.field "import_id", result.import_id
-                json.field "merged_root", result.merged_root
-                json.field "conflict_count", result.conflict_count
-                json.field "reorders_declined", result.reorders_declined
+          if from_browser
+            context.response.content_type = "text/html; charset=utf-8"
+            context.response.print(Web.receive_result_page(result, @mount))
+          else
+            context.response.content_type = "application/json"
+            JSON.build(context.response) do |json|
+              json.object do
+                json.field "nothing_to_do", result.nothing_to_do
+                if result.nothing_to_do
+                  json.field "detail", result.detail
+                else
+                  json.field "import_id", result.import_id
+                  json.field "merged_root", result.merged_root
+                  json.field "conflict_count", result.conflict_count
+                  json.field "reorders_declined", result.reorders_declined
+                end
               end
             end
           end
+        ensure
+          Burl::PrivateTemp.remove_dir(receive_dir)
         end
       end
 

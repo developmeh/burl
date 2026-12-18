@@ -1398,13 +1398,8 @@ module Burl
             mirror.close
           end
         ensure
-          # `-journal` beside the WAL pair: `VACUUM INTO` writes a database
-          # in SQLite's default rollback-journal mode and `Database.open`
-          # flips it, so both shapes of sidecar can have existed here.
-          {mirror_path, "#{mirror_path}-wal", "#{mirror_path}-shm",
-           "#{mirror_path}-journal"}.each do |leftover|
-            File.delete(leftover) if File.exists?(leftover)
-          end
+          # The mirror's own folder, with every side file SQLite made in it.
+          PrivateTemp.discard(mirror_path)
         end
       end
     end
@@ -1458,7 +1453,7 @@ module Burl
     # person most needs warning about.
     #
     # **Not windowed, deliberately (#341).** `mirror` is a `VACUUM INTO`
-    # of `home` that `.report` mints with `File.tempname`, opens once,
+    # of `home` that `.report` mints with `PrivateTemp.create`, opens once,
     # and closes and deletes in its own `ensure` the instant this
     # returns (see `.report` above) -- nothing else ever has this path
     # open, and `mirror.db`'s pool has made exactly one checkout by the
@@ -1755,9 +1750,7 @@ module Burl
     end
 
     def self.discard_scratch(scratch : String) : Nil
-      {scratch, "#{scratch}-wal", "#{scratch}-shm", "#{scratch}-journal"}.each do |leftover|
-        File.delete(leftover) if File.exists?(leftover)
-      end
+      PrivateTemp.discard(scratch)
     end
 
     # What the attachment step needs to know about the drains before

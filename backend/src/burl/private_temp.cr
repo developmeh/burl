@@ -14,13 +14,30 @@ require "random/secure"
 module Burl::PrivateTemp
   MODE = 0o600
 
-  # A new, empty, owner-only file in `dir` named like `File.tempname`,
-  # for a writer that cannot set a mode itself (`VACUUM INTO` writes into
-  # an empty file it is given as it would into a new one).
+  # A new, empty, owner-only file named `prefix` + `extension`, inside a
+  # new `.dir` folder under `dir`, for a writer that cannot set a mode
+  # itself (`VACUUM INTO` writes into an empty file it is given as it would
+  # into a new one). SQLite makes a database's `-wal`, `-shm` and
+  # `-journal` beside its main file, so they are made in that folder too,
+  # which only this user can enter. Remove it with `.discard`.
   def self.create(prefix : String, extension : String, dir : String = Dir.tempdir) : String
-    path = File.tempname(prefix, extension, dir: dir)
+    path = File.join(self.dir(dir, prefix), "#{prefix}#{extension}")
     File.open(path, "wb", perm: MODE) { }
     path
+  end
+
+  # Removes the folder `.create` made for `path`, with the file and
+  # whatever SQLite left beside it. A path whose folder is not one `.dir`
+  # made for that file's prefix raises `ArgumentError`, and nothing is
+  # removed.
+  def self.discard(path : String) : Nil
+    folder = File.dirname(path)
+    made = File.basename(folder).match(/\A([A-Za-z0-9_-]+)-[0-9]+-[0-9a-f]{12}\z/)
+    unless made && File.basename(path).starts_with?(made[1]) &&
+           File.info?(folder, follow_symlinks: false).try(&.directory?)
+      raise ArgumentError.new("#{path} is not a file PrivateTemp.create made")
+    end
+    remove_dir(folder)
   end
 
   # A new directory under `parent` that only this user can enter, for files
