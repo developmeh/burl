@@ -514,13 +514,12 @@ module Burl
         rows = MergePreviewFit.rows(report) { |change| merge_preview_block_text(change) }
         shown, hidden = MergePreviewFit.shown(rows, fit)
         shown.each do |entry|
-          case entry
-          in Tuple
+          # A blank row draws nothing and takes its line.
+          if entry.is_a?(Tuple)
             draw_preview_line(merge_preview_row(entry[0], entry[1], text_w), left, row, MENU_FONT_SIZE, Palette.text)
-          in MergePreviewFit::Mark::Heading
+          elsif entry.heading?
             draw_preview_line(Burl::Import::ForkReach::HEADING, left, row, MENU_FONT_SIZE, Palette.muted)
             record_region("panel.merge_preview.outside", left, row, text_w, MERGE_PREVIEW_LINE_H)
-          in MergePreviewFit::Mark::Gap
           end
           row += MERGE_PREVIEW_LINE_H
         end
