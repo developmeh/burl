@@ -57,10 +57,22 @@ module Burl
       end
 
       # A fork's count line as drawn: whole on one line when it fits
-      # `width`, else wrapped at a space onto a second, which is cut with
-      # ".." only if two lines cannot hold it.
+      # `width`, else broken after a comma onto a second line, so a number
+      # never parts from its noun; the second line is cut with ".." only
+      # if two lines cannot hold the text. When one part between commas is
+      # itself wider than `width` the break falls at a space instead.
       def self.count_lines(text : String, width : Int32, & : String -> Int32) : Array(String)
-        Footer.wrap(text, width, COUNT_LINES) { |s| yield s }
+        return [text] if yield(text) <= width
+        parts = text.split(", ")
+        parts = parts.map_with_index { |part, index| index < parts.size - 1 ? "#{part}," : part }
+        if parts.any? { |part| yield(part) > width }
+          return Footer.wrap(text, width, COUNT_LINES) { |s| yield s }
+        end
+        taken = 1
+        while taken < parts.size && yield(parts.first(taken + 1).join(' ')) <= width
+          taken += 1
+        end
+        [parts.first(taken).join(' '), Footer.truncate(parts.skip(taken).join(' '), width) { |s| yield s }]
       end
 
       # How many rows fit in `space` pixels over the buttons: what is left
