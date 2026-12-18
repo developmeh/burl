@@ -341,7 +341,8 @@ describe "1990 D6, widened: the other spools" do
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}, body: body)
       end
       response.status_code.should eq(204)
-      root = File.join(spool, "sync-up-bytes")
+      root = host.@up_bytes_root.not_nil!
+      File.dirname(root).should eq(spool)
       dirs = [root] + Dir.children(root).map { |child| File.join(root, child) }
       dirs.size.should eq(2)
       dirs.each { |dir| (File.info(dir).permissions.value & 0o777).should eq(0o700) }
@@ -350,7 +351,7 @@ describe "1990 D6, widened: the other spools" do
 end
 
 describe "1990 D6, widened: a sync-up-bytes directory that already exists" do
-  it "is made 0700 when bytes arrive, not left as it was" do
+  it "is left as it was when bytes arrive: not made 0700, read or swept" do
     sdr_with_host do |host, gate, _note, spool|
       root = File.join(spool, "sync-up-bytes")
       mine = File.join(root, Digest::SHA256.hexdigest(Burl::Fork::CODE_HOLDER)[0, 16])
@@ -364,7 +365,8 @@ describe "1990 D6, widened: a sync-up-bytes directory that already exists" do
           headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}, body: body)
       end
       response.status_code.should eq(204)
-      {root, mine}.each { |dir| (File.info(dir).permissions.value & 0o777).should eq(0o700) }
+      {root, mine}.each { |dir| (File.info(dir).permissions.value & 0o777).should eq(0o755) }
+      Dir.children(mine).should eq(["a" * 64])
     end
   end
 end

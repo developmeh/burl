@@ -24,12 +24,13 @@ private def with_sync_host(receive : Bool = false, &)
   end
 end
 
-# A stale spooled byte file, old enough for the sweep to delete it.
-private def plant_stale_bytes(host : Burl::Serve::Host) : String
-  dir = File.join(host.@spool, "sync-up-bytes", "0123456789abcdef")
-  Dir.mkdir_p(dir)
-  path = File.join(dir, "f" * 64)
-  File.write(path, "stale")
+# A stale spooled byte file, old enough for the sweep to delete it: sent
+# ahead with the code, into the folder the host made, then aged.
+private def plant_stale_bytes(host : Burl::Serve::Host, gate : Burl::Serve::Gate) : String
+  digest = Digest::SHA256.hexdigest("stale")
+  HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::SYNC_UP_FILE_ROUTE}?digest=#{digest}",
+    headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}, body: "stale").status_code.should eq(204)
+  path = File.join(host.@up_bytes_root.not_nil!, Digest::SHA256.hexdigest(Burl::Fork::CODE_HOLDER)[0, 16], digest)
   File.utime(Time.utc - 2.hours, Time.utc - 2.hours, path)
   path
 end
@@ -47,8 +48,8 @@ describe "the sync routes admit before they answer or sweep (L2)" do
   end
 
   it "does not sweep the spool for a code-less POST" do
-    with_sync_host(receive: true) do |host, _gate|
-      stale = plant_stale_bytes(host)
+    with_sync_host(receive: true) do |host, gate|
+      stale = plant_stale_bytes(host, gate)
       ["/sync/up", "/sync/up/file?digest=#{"a" * 64}"].each do |route|
         HTTP::Client.post("#{host.base_url}#{route}", body: "{}").status_code.should eq(401)
         File.exists?(stale).should be_true, "#{route} swept before admitting"
@@ -68,7 +69,7 @@ describe "the sync routes admit before they answer or sweep (L2)" do
 
   it "still sweeps for an admitted caller (control)" do
     with_sync_host(receive: true) do |host, gate|
-      stale = plant_stale_bytes(host)
+      stale = plant_stale_bytes(host, gate)
       coded = HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}
       HTTP::Client.post("#{host.base_url}/sync/up", headers: coded, body: "{}")
       File.exists?(stale).should be_false
