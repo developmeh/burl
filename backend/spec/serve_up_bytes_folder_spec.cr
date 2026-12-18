@@ -14,13 +14,12 @@ private def subf_with_host(spool : String? = nil, &)
   with_test_db do |home|
     Burl::Notes.new(home.db).create(nil, "Home note", body: "one")
     home.save
-    own = spool.nil?
-    spool ||= File.join(Dir.tempdir, "subf-spool-#{Random::Secure.hex(4)}")
-    Dir.mkdir_p(spool)
+    dir = spool || File.join(Dir.tempdir, "subf-spool-#{Random::Secure.hex(4)}")
+    Dir.mkdir_p(dir)
     begin
-      subf_serve(home, spool) { |host, gate| yield host, gate, home, spool }
+      subf_serve(home, dir) { |host, gate| yield host, gate, home, dir }
     ensure
-      FileUtils.rm_rf(spool) if own
+      FileUtils.rm_rf(dir) if spool.nil?
     end
   end
 end
@@ -61,7 +60,7 @@ private def subf_old(path : String) : Nil
 end
 
 private def subf_mode(path : String) : Int32
-  File.info(path).permissions.value & 0o777
+  File.info(path).permissions.value.to_i32 & 0o777
 end
 
 # A folder outside the spool holding an old file, and an old file in a

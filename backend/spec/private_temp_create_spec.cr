@@ -15,7 +15,7 @@ PTC_MADE = [] of {String, Int32}
 module Burl::PrivateTemp
   def self.create(prefix : String, extension : String, dir : String = Dir.tempdir) : String
     path = previous_def
-    PTC_MADE << {path, File.info(File.dirname(path)).permissions.value & 0o777}
+    PTC_MADE << {path, File.info(File.dirname(path)).permissions.value.to_i32 & 0o777}
     path
   end
 end
@@ -25,7 +25,7 @@ PTC_RECEIVED = [] of {String, Int32}
 
 class Burl::Serve::Host
   private def spool_upload(source : IO, path : String, digest : OpenSSL::Digest? = nil) : Bool
-    PTC_RECEIVED << {path, File.info(File.dirname(path)).permissions.value & 0o777}
+    PTC_RECEIVED << {path, File.info(File.dirname(path)).permissions.value.to_i32 & 0o777}
     previous_def
   end
 end
