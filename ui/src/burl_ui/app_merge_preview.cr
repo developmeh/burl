@@ -1,6 +1,7 @@
 require "raylib-cr/raygui"
 require "./app"
 require "./footer"
+require "./merge_preview_fit"
 
 module Burl
   module UI
@@ -506,52 +507,35 @@ module Burl
         # more", and a fork with four changes and a link row drew its base
         # line under Apply and Cancel (plan 412 PREVIEWOVERFLOW). When every
         # row fits they all draw; when not, the last line that fits is the
-        # "and N more" line, so it is always visible.
-        below = MERGE_PREVIEW_LINE_H // 2 + MERGE_PREVIEW_LINE_H +
-                (fork ? MERGE_PREVIEW_LINE_H : 0) +
-                (fork.try(&.linked_unidentified) ? MERGE_PREVIEW_LINE_H : 0)
-        fit = (limit - row - below) // MERGE_PREVIEW_LINE_H
-        # One list in drawing order, and nil for the heading over a fork's
-        # rows outside it, which is one more line of the same budget.
-        rows = merge_preview_rows(report)
-        budget = rows.size <= fit ? rows.size : {fit - 1, 0}.max
-        rows.first(budget).each do |entry|
-          if entry
+        # "and N more" line, so it is always visible. A count line that
+        # wraps takes its second line out of the same space.
+        fit = MergePreviewFit.fit(limit - row, MERGE_PREVIEW_LINE_H,
+          fork ? fork_outside_lines(fork, text_w).size : 0, !!fork.try(&.linked_unidentified))
+        rows = MergePreviewFit.rows(report) { |change| merge_preview_block_text(change) }
+        shown, hidden = MergePreviewFit.shown(rows, fit)
+        shown.each do |entry|
+          case entry
+          in Tuple
             draw_preview_line(merge_preview_row(entry[0], entry[1], text_w), left, row, MENU_FONT_SIZE, Palette.text)
-          else
+          in MergePreviewFit::Mark::Heading
             draw_preview_line(Burl::Import::ForkReach::HEADING, left, row, MENU_FONT_SIZE, Palette.muted)
             record_region("panel.merge_preview.outside", left, row, text_w, MERGE_PREVIEW_LINE_H)
+          in MergePreviewFit::Mark::Gap
           end
           row += MERGE_PREVIEW_LINE_H
         end
-        remaining = rows.skip(budget).compact.size
-        if remaining > 0
-          draw_preview_line("  ... and #{remaining} more", left, row, MENU_FONT_SIZE, Palette.muted)
+        if hidden > 0
+          draw_preview_line("  ... and #{hidden} more", left, row, MENU_FONT_SIZE, Palette.muted)
           record_region("panel.merge_preview.more", left, row, text_w, MERGE_PREVIEW_LINE_H)
           row += MERGE_PREVIEW_LINE_H
         end
         row
       end
 
-      # The preview's rows as kind and text, in drawing order: notes, then
-      # lines, then a link half each (`f4-fork-new-link`, mark 2), a key
-      # revocation each (`f4b-p1`, `f4b-p2`) and a half set aside because
-      # its key is ended (`f4b-p3`). A fork's rows outside it come last,
-      # after a nil that stands for their heading.
-      private def merge_preview_rows(report : Burl::Import::Report) : Array({String, String}?)
-        notes, notes_outside = report.notes.partition { |change| !change.outside }
-        blocks, blocks_outside = report.blocks.partition { |change| !change.outside }
-        rows = [] of {String, String}?
-        notes.each { |change| rows << {change.kind, change.title} }
-        blocks.each { |change| rows << {change.kind, merge_preview_block_text(change)} }
-        report.identity_links.each { |link| rows << {"link", "#{link.name}: #{link.row_text}"} }
-        report.identity_revocations.each { |revocation| rows << {"revoked", revocation.row_text} }
-        report.identity_kept.each { |kept| rows << {"kept", kept.row_text} }
-        return rows if notes_outside.empty? && blocks_outside.empty?
-        rows << nil
-        notes_outside.each { |change| rows << {change.kind, change.title} }
-        blocks_outside.each { |change| rows << {change.kind, merge_preview_block_text(change)} }
-        rows
+      # A fork's count line as the window draws it: one line, or two when
+      # one cannot hold it (`MergePreviewFit.count_lines`).
+      private def fork_outside_lines(fork : Burl::Import::ForkSummary, text_w : Int32) : Array(String)
+        MergePreviewFit.count_lines(fork_outside_line(fork), text_w) { |s| measure_text(s, MENU_FONT_SIZE) }
       end
 
       # The lines under the rows: a fork's two notes about what it left
@@ -560,9 +544,10 @@ module Burl
       private def draw_merge_preview_tail(report : Burl::Import::Report,
                                           left : Int32, row : Int32, text_w : Int32) : Int32
         if fork = report.fork
-          draw_preview_line(Footer.truncate(fork_outside_line(fork), text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
-            left, row, MENU_FONT_SIZE, Palette.muted)
-          row += MERGE_PREVIEW_LINE_H
+          fork_outside_lines(fork, text_w).each do |line|
+            draw_preview_line(line, left, row, MENU_FONT_SIZE, Palette.muted)
+            row += MERGE_PREVIEW_LINE_H
+          end
           if fork.linked_unidentified
             draw_preview_line(Footer.truncate(FORK_LINKED_UNIDENTIFIED, text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
               left, row, MENU_FONT_SIZE, Palette.muted)

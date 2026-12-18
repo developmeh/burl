@@ -741,10 +741,17 @@ module Burl
         return OK
       end
 
-      # A fork's rows outside it go under their own heading, after the
-      # fork's own (`Import::ForkReach::HEADING`).
+      # A fork's rows outside it come first, under their own heading
+      # (`Import::ForkReach::HEADING`), as the window lists them.
       notes, notes_outside = report.notes.partition { |note| !note.outside }
       blocks, blocks_outside = report.blocks.partition { |block| !block.outside }
+      unless notes_outside.empty? && blocks_outside.empty?
+        stdout.puts Import::ForkReach::HEADING
+        notes_outside.each { |note| stdout.puts report_note_row(note) }
+        blocks_outside.each { |block| stdout.puts report_block_row(block) }
+        stdout.puts
+      end
+
       stdout.puts "notes"
       stdout.puts "  (none)" if notes.empty?
       notes.each { |note| stdout.puts report_note_row(note) }
@@ -754,13 +761,6 @@ module Burl
       stdout.puts "  (none)" if blocks.empty?
       blocks.each { |block| stdout.puts report_block_row(block) }
       stdout.puts
-
-      unless notes_outside.empty? && blocks_outside.empty?
-        stdout.puts Import::ForkReach::HEADING
-        notes_outside.each { |note| stdout.puts report_note_row(note) }
-        blocks_outside.each { |block| stdout.puts report_block_row(block) }
-        stdout.puts
-      end
 
       stdout.puts "#{report.notes.size} note change(s), " \
                   "#{report.block_change_count} block change(s), " \
