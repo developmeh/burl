@@ -112,7 +112,7 @@ scripts/
 assets/
   starter.burl              a fresh notebook: Product, Work, Plans, Handoffs, templates;
                             made by make-starter.sh when the skill is built
-  starter.burl.guidance-ids the notes whose guidance bootstrap accepts
+  starter.burl.guidance-ids the notes whose guidance the owner accepts in burl
   templates/                the bodies make-starter.sh puts in the TEMPLATE notes
   claude-mod/               the burl mod, copied from burl's claude-mod/ when the skill is built
 ```

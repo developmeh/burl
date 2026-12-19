@@ -17,9 +17,11 @@
 #                         BURL_FLAKE set, by that flake's publish_mod,
 #                         otherwise copied
 #                      4. with --project: the starter notebook into the
-#                         project (never over an existing file), its guidance
-#                         accepted, and an MCP server named BURL_MCP_SERVER
-#                         registered for the project in .mcp.json
+#                         project (never over an existing file), with a
+#                         line saying its guidance waits for the owner to
+#                         accept it in burl, and an MCP server named
+#                         BURL_MCP_SERVER registered for the project in
+#                         .mcp.json
 #   --install-skill  --install, and the skill itself into
 #                    <data>/burl/claude-skill, linked from
 #                    <claude config>/skills/burl-fleet, the layout burl's
@@ -380,11 +382,9 @@ if [ -n "$project" ]; then
     tmp=$(mktemp -d)
     make_starter "$tmp/starter.burl" || { rm -rf "$tmp"; echo "  the starter notebook could not be made" >&2; exit 1; }
     cp "$tmp/starter.burl" "$nb"
-    # Guidance is inert until a person on this machine accepts it: accept
-    # the starter's texts, so guidance reads come back complete.
-    while read -r id; do
-      if burl-backend guidance "$nb" "$id" accept >/dev/null 2>&1; then ok "guidance on note $id accepted"; else miss "guidance on note $id NOT accepted"; fi
-    done <"$tmp/starter.burl.guidance-ids"
+    # Guidance is inert until a person on this machine accepts it, and
+    # only a person does: this script accepts nothing. It says where.
+    printf '  note     guidance on notes %swaits for you: open %s in burl and press Accept guidance on each\n' "$(tr '\n' ' ' <"$tmp/starter.burl.guidance-ids")" "$nb"
     rm -rf "$tmp"
   fi
   if [ "$mcp_there" = 0 ]; then

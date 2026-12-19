@@ -330,8 +330,9 @@
           touch $out
         '';
 
-      # bootstrap.sh --install in a sandbox HOME: the starter's guidance reads
-      # complete:true afterwards, and the mod is installed through
+      # bootstrap.sh --install in a sandbox HOME: the starter's guidance is in
+      # the project's notebook and not accepted, since only a person accepts
+      # it, and the mod is installed through
       # publish_mod when BURL_FLAKE is set. Also fleet-launch.sh, which needs
       # BURL_MCP_SERVER and passes BURL_OWNER only when it is set.
       checks.claude-skill-bootstrap = pkgs.runCommand "claude-skill-bootstrap"
@@ -365,9 +366,8 @@
               | burl-mcp "$1" 2> /dev/null | jq -r 'select(.id == 2) | .result.content[0].text | fromjson | .complete'
           }
 
-          # The control: the starter as packaged reads complete:false on this
-          # device. Its acceptance was made by the device "starter" at build
-          # time, and must not count anywhere else.
+          # The control: the starter as packaged reads complete:false. Nothing
+          # accepts its guidance when it is built.
           cp skill/assets/starter.burl raw.burl
           chmod u+w raw.burl
           for id in $(cat skill/assets/starter.burl.guidance-ids); do
@@ -388,9 +388,12 @@
 
           nb=$PWD/proj/proj.burl
           for id in $(cat skill/assets/starter.burl.guidance-ids); do
-            [ "$(guidance "$nb" "$id")" = true ] || { cat boot1.log; fail "note $id reads complete:$(guidance "$nb" "$id") after bootstrap"; }
+            [ "$(guidance "$nb" "$id")" = false ] || { cat boot1.log; fail "note $id reads complete:$(guidance "$nb" "$id") after bootstrap, which accepts nothing"; }
+            [ "$(sqlite3 "$nb" "select count(*) from guidance_blocks where note_id = $id")" -gt 0 ] || fail "note $id of the project's notebook holds no guidance"
           done
-          echo "claude-skill-bootstrap: after bootstrap --install, guidance on notes $(tr '\n' ' ' < skill/assets/starter.burl.guidance-ids)reads complete:true"
+          [ "$(sqlite3 "$nb" "select count(*) from guidance_acceptance")" = 0 ] || fail "bootstrap accepted guidance: $(sqlite3 "$nb" "select count(*) from guidance_acceptance") row(s)"
+          grep -q "waits for you: open $nb in burl and press Accept guidance" boot1.log || { cat boot1.log; fail "bootstrap did not say where the guidance is accepted"; }
+          echo "claude-skill-bootstrap: after bootstrap --install, guidance on notes $(tr '\n' ' ' < skill/assets/starter.burl.guidance-ids)is in the notebook, reads complete:false, and bootstrap says where to accept it"
           [ "$(jq -r '.mcpServers["check-burl"].args[0]' proj/.mcp.json)" = "$nb" ] || fail "proj/.mcp.json does not serve $nb: $(cat proj/.mcp.json)"
           echo "claude-skill-bootstrap: proj/.mcp.json serves the notebook as check-burl"
 
@@ -654,13 +657,16 @@
           nb=$PWD/proj/proj.burl
           n=0
           while read -r id; do
-            [ "$(guidance "$nb" "$id")" = true ] || { cat boot1.log; fail "note $id reads complete:$(guidance "$nb" "$id") after bootstrap"; }
+            [ "$(guidance "$nb" "$id")" = false ] || { cat boot1.log; fail "note $id reads complete:$(guidance "$nb" "$id") after bootstrap, which accepts nothing"; }
+            [ "$(sqlite3 "$nb" "select count(*) from guidance_blocks where note_id = $id")" -gt 0 ] || fail "note $id of the project's notebook holds no guidance"
             n=$((n + 1))
           done < "$dest/assets/starter.burl.guidance-ids"
           [ "$n" -ge 3 ] || fail "only $n guidance ids in the built starter"
+          [ "$(sqlite3 "$nb" "select count(*) from guidance_acceptance")" = 0 ] || fail "bootstrap accepted guidance: $(sqlite3 "$nb" "select count(*) from guidance_acceptance") row(s)"
+          grep -q "waits for you: open $nb in burl and press Accept guidance" boot1.log || { cat boot1.log; fail "bootstrap did not say where the guidance is accepted"; }
           [ "$(jq -r '.mcpServers["check-burl"].args[0]' proj/.mcp.json)" = "$nb" ] || fail "proj/.mcp.json does not serve $nb"
           if grep -q 'note     this clone' boot1.log; then cat boot1.log; fail "CONTROL: a clone at the installed burl's version was warned about"; fi
-          echo "claude-skill-nonix: --install-skill --project from a clone, without nix: mod, skill, link, starter, guidance complete:true, .mcp.json"
+          echo "claude-skill-nonix: --install-skill --project from a clone, without nix: mod, skill, link, starter, guidance present and not accepted, .mcp.json"
 
           # nix being absent is not missing: the next --check is all present.
           boot check1.log --check --project proj || { cat check1.log; fail "--check after the install exited non-zero"; }

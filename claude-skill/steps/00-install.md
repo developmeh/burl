@@ -84,7 +84,8 @@ installs zellij, jq, sqlite and burl itself:
    `BURL_FLAKE`, the mod goes in through burl's `publish_mod`, so a later
    `nix run '<burl flake>#publish_mod'` can update it. Then it puts the
    starter notebook at `<your repo>/<repo name>.burl` (never over an
-   existing file), accepts the notebook's guidance on this machine, and
+   existing file), says that its guidance waits for you to accept it in
+   burl, and
    registers the MCP server in `<your repo>/.mcp.json`.
 
    Run from a clone of burl's repository, it takes the mod from the
@@ -116,12 +117,14 @@ for the same reason, and lists every folder as `-`.
 
 ## Guidance acceptance is per machine
 
-The starter's three guidance texts (Product, Work, Plans) are accepted
-for the device that runs bootstrap. On another machine,
-`burl_guidance_read` comes back `complete:false` until the owner accepts
-them there: in the burl app, or
+Bootstrap accepts no guidance: only a person does. Until the owner
+accepts the starter's three guidance texts (Product, Work, Plans) on a
+machine, `burl_guidance_read` comes back `complete:false` there. Open
+the notebook in burl and press Accept guidance on each of the three
+notes, or at a terminal, with identity on, run
 `burl-backend guidance <file> <note id> accept` for each id in
-`assets/starter.burl.guidance-ids`. A session that reads
-`complete:false` stops and says so; it never works without the rules.
+`assets/starter.burl.guidance-ids` and type the word it asks for. A
+session that reads `complete:false` stops and says so; it never works
+without the rules.
 
 Next: `steps/01-coordinator.md`.

@@ -26,7 +26,8 @@ Work                    guidance: how work gets done (sop-work.md)
 ```
 
 The starter notebook (`assets/starter.burl`) has this skeleton, the three
-guidance texts accepted, and one TEMPLATE plan, review and TODO note.
+guidance texts, which wait for the owner to accept them in burl, and one
+TEMPLATE plan, review and TODO note.
 
 ## Guidance: read it, and stop if it is not complete
 
@@ -41,9 +42,10 @@ on a note gives every ancestor's guidance, outermost first.
   accepted, and then no text comes back at all, deliberately: the outer
   levels are where prohibitions live.
 - Guidance is inert until a person on that machine accepts it, and no
-  MCP tool can accept it. The owner accepts it in the burl app, or with
-  `burl-backend guidance <file> <note id> accept`. Copying a notebook to
-  a new machine needs the acceptance again there.
+  MCP tool or script can accept it. The owner accepts it in the burl
+  app, or types `burl-backend guidance <file> <note id> accept` at a
+  terminal, with identity on, and types the word it asks for. Copying a
+  notebook to a new machine needs the acceptance again there.
 
 ## Writing through the MCP server
 

@@ -9,8 +9,8 @@
 #   BURL_HOSTNAME=starter BURL_DEVICE_ID=starter scripts/make-starter.sh assets/starter.burl
 #
 # Needs burl-backend, burl-mcp and jq on PATH. Writes the ids of the notes
-# that carry guidance to <file>.guidance-ids, and accepts that guidance on
-# this machine (another machine accepts it again: bootstrap.sh does).
+# that carry guidance to <file>.guidance-ids. It accepts none of it: guidance
+# is accepted by a person, in burl, on each machine that opens the notebook.
 set -euo pipefail
 out=${1:?usage: make-starter.sh <new-file.burl>}
 [ ! -e "$out" ] || { echo "$out exists; refusing to touch it" >&2; exit 1; }
@@ -76,5 +76,4 @@ create "$slice" "TEMPLATE -- lane-example -- A1: <what it builds> (<YYYY-MM-DD>)
 handoffs=$(create "$work" "Handoffs" "$(body 'One note per ended session, written at merge: what it did, what it left undone and why, and what a successor needs.')")
 create "$handoffs" "TEMPLATE -- HANDOFF <YYYY-MM-DD> -- <session>: <what it did>" "$tpl/handoff.md" >/dev/null
 
-while read -r id; do burl-backend guidance "$out" "$id" accept >/dev/null 2>&1; done <"$out.guidance-ids"
-echo "made $out; guidance on notes $(tr '\n' ' ' <"$out.guidance-ids")accepted"
+echo "made $out; guidance on notes $(tr '\n' ' ' <"$out.guidance-ids")waits for a person to accept it in burl"
