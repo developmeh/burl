@@ -146,6 +146,14 @@ describe "burl_note_move names the guidance a moved note left (plan 2542, REVIEW
     end
   end
 
+  it "lists the carriers above a note without the note itself, outermost first (Guidance#carriers_above)" do
+    with_guided_move do |_, _, guidance, n|
+      guidance.set(n[:task].id, ["rules for the task"])
+      guidance.carriers_above(n[:task].id).map(&.title).should eq(["Rules", "Team"])
+      guidance.carriers_above(n[:rules].id).should be_empty
+    end
+  end
+
   it "leaves guidance_left out when the operator denied guidance, as a read leaves out its guidance field" do
     with_guided_move do |tools, notes, _, n|
       begin
