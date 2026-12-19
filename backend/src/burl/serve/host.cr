@@ -582,10 +582,7 @@ module Burl
         # is a value on the wire with no reader.
         # The signature is made at the reply's first write instead, when
         # its status is known, over the path as this host received it.
-        if nonce = request.headers[NONCE_HEADER]?
-          context.response.headers[PROOF_HEADER] = @host_key.proof(nonce)
-          ReplySignature.install(context.response, @host_key.pair, request.method, request.resource, nonce)
-        end
+        ReplySignature.when_asked(context, @host_key)
 
         case
         when path == "/host"                then serve_host_key(context)
@@ -879,6 +876,7 @@ module Burl
         else
           return unless admitted?(context)
         end
+        ReplySignature.when_asked(context, @host_key)
 
         unless @receive_enabled
           context.response.headers[REFUSAL_HEADER] = REFUSED_RECEIVE_OFF
@@ -958,8 +956,8 @@ module Burl
             context.response.content_type = "text/html; charset=utf-8"
             context.response.print(Web.receive_result_page(result, @mount))
           else
-            context.response.content_type = "application/json"
-            JSON.build(context.response) do |json|
+            # Declared by its SHA-256, so a signed reply covers it (HK3).
+            answer = JSON.build do |json|
               json.object do
                 json.field "nothing_to_do", result.nothing_to_do
                 if result.nothing_to_do
@@ -972,6 +970,9 @@ module Burl
                 end
               end
             end
+            context.response.content_type = "application/json"
+            context.response.headers[DIGEST_HEADER] = Digest::SHA256.hexdigest(answer)
+            context.response.print(answer)
           end
         ensure
           Burl::PrivateTemp.remove_dir(receive_dir)

@@ -51,6 +51,7 @@ module Burl
 
       private def serve_sync_tree(context : HTTP::Server::Context) : Nil
         body = tree_body(context) || return
+        ReplySignature.when_asked(context, @host_key)
         asked = begin
           parsed = JSON.parse(body)
           {parsed["want"].as_a.map(&.as_s), parsed["held"].as_a.map(&.as_s)}
@@ -84,6 +85,7 @@ module Burl
 
       private def serve_sync(context : HTTP::Server::Context) : Nil
         holder = admitted_holder(context) || return
+        ReplySignature.when_asked(context, @host_key)
         return refuse(context, 404, "no route #{SYNC_ROUTE} on this host") unless @sync_enabled
         return refuse(context, 403, "forking is disabled on this host") unless @forks_enabled
         params = context.request.query_params
@@ -198,6 +200,7 @@ module Burl
 
       private def serve_sync_ack(context : HTTP::Server::Context) : Nil
         holder = admitted_holder(context) || return
+        ReplySignature.when_asked(context, @host_key)
         return refuse(context, 404, "no route #{SYNC_ACK_ROUTE} on this host") unless @sync_enabled
         return refuse(context, 403, "forking is disabled on this host") unless @forks_enabled
         params = context.request.query_params

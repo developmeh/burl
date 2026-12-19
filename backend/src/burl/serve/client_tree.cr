@@ -23,13 +23,14 @@ module Burl
       # announced none), every PROGRESS_STEP and once at the end.
       def self.sync_tree(base_url : String, code : Credential, want : Array(String),
                          held : Array(String),
-                         progress : Proc(Int64, Int64?, Nil)? = nil) : TreeAnswer?
+                         progress : Proc(Int64, Int64?, Nil)? = nil, proved : Identity? = nil) : TreeAnswer?
         uri = URI.parse(base_url)
         target = at(base_url, Host::SYNC_TREE_ROUTE)
         body = {want: want, held: held}.to_json
         sha = code.is_a?(Signed) ? SignedRequest.body_sha256(body) : SignedRequest::EMPTY_BODY
         signed = headers(base_url, code, "POST", target, body_sha256: sha, content_length: body.bytesize.to_i64)
         request_headers = ask_keepalive(ask_gzip(signed, true))
+        nonce = ask_proof(request_headers, proved)
         request_headers["Content-Type"] = "application/json"
         answer = silent_is_unreachable(base_url) do
           HTTP::Client.new(uri) do |http|
@@ -41,6 +42,7 @@ module Burl
               unless (200..299).includes?(status)
                 raise refused(status, reason, read_capped(response.body_io).strip, response.headers)
               end
+              check_reply!(base_url, proved, nonce, "POST", target, status, response.headers)
               announced = raw_length(response.headers)
               {read_tree(bounded(base_url, response.body_io, announced, in_memory: true), announced, progress), response.headers[Host::DIGEST_HEADER]?}
             end
@@ -86,7 +88,7 @@ module Burl
           roots = Client.roots(base_url, code, identity) if attempt > 0
           rows = roots.roots.map { |r| SyncExchange::RootRow.new(r.name, r.hash, r.kind, r.created_at) }
           plan = SyncExchange.plan_pull(db, rows)
-          got = sync_tree(base_url, code, plan.want, plan.held, progress: progress) || return nil
+          got = sync_tree(base_url, code, plan.want, plan.held, progress: progress, proved: identity) || return nil
           rebuilding.try &.call(got.bytes)
           begin
             size = SyncExchange.rebuild!(db, got.tree, plan, destination) do |hash|

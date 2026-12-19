@@ -3,6 +3,7 @@ require "http/client"
 require "json"
 require "./host_key"
 require "./host_key_pair"
+require "digest/sha256"
 
 module Burl
   module Serve
@@ -35,6 +36,50 @@ module Burl
       # signature over `GET`, `resource` (the path and query as sent, a
       # mount included), the reply's status and `nonce`, and the same two
       # sentences name that header.
+      # What a person reads when a reply from a home whose host key was
+      # proved does not carry home's signature for that request (plan 2622,
+      # HK3). `<home>` is home's name, or its address when it gives none.
+      UNPROVED_REPLY = "<home> did not answer as itself. Nothing was sent or fetched."
+
+      # A reply was not signed by the host key `/host` proved for it.
+      class ReplyNotProved < Unverified; end
+
+      def self.reply_not_proved(home : String) : String
+        UNPROVED_REPLY.sub("<home>", home)
+      end
+
+      private def self.home_name(base_url : String, proved : Identity) : String
+        proved.name.presence || URI.parse(base_url).host || base_url
+      end
+
+      # Asks for a signed reply when `proved` holds home's host key: a nonce
+      # in `headers`, which is answered. Nil, and nothing added, otherwise.
+      def self.ask_proof(headers : HTTP::Headers, proved : Identity?) : String?
+        return nil unless proved.try(&.public_key)
+        nonce = Random::Secure.hex(16)
+        headers[Host::NONCE_HEADER] = nonce
+        nonce
+      end
+
+      # A 2xx reply from a home whose host key `proved` holds is acted on
+      # only when it carries home's signature for `nonce`, this `method` and
+      # `resource`, the status and the digest it declares; a `body` read
+      # whole must be the bytes that digest names. Raises `ReplyNotProved`
+      # otherwise. A reply that is not a 2xx is the caller's to handle as
+      # before, and an asker with no proved key checks nothing.
+      def self.check_reply!(base_url : String, proved : Identity?, nonce : String?, method : String,
+                            resource : String, status : Int32, headers : HTTP::Headers,
+                            body : String? = nil) : Nil
+        public_key = proved.try(&.public_key) || return
+        return unless (200..299).includes?(status)
+        signature = headers[Host::HOST_SIGNATURE_HEADER]?
+        digest = headers[Host::DIGEST_HEADER]? || ""
+        signed = nonce && HostKeyPair.reply_signed?(public_key, method, resource, status, nonce, signature, digest)
+        whole = body.nil? || (!digest.empty? && Digest::SHA256.hexdigest(body) == digest)
+        return if signed && whole
+        raise ReplyNotProved.new(reply_not_proved(home_name(base_url, proved.not_nil!)))
+      end
+
       private def self.verify_proof!(base_url : String, response : HTTP::Client::Response,
                                      key : Bytes, nonce : String, public_key : Bytes?, resource : String) : Nil
         headers = response.headers
@@ -47,9 +92,9 @@ module Burl
         raise mismatched(base_url) unless Crypto::Subtle.constant_time_compare(expected, offered)
         return unless public_key
         signature = headers[Host::HOST_SIGNATURE_HEADER]?
-        raise unproved(base_url, Host::HOST_SIGNATURE_HEADER) unless signature
-        return if HostKeyPair.reply_signed?(public_key, "GET", resource, response.status_code, nonce, signature)
-        raise mismatched(base_url)
+        digest = headers[Host::DIGEST_HEADER]? || ""
+        return if signature && HostKeyPair.reply_signed?(public_key, "GET", resource, response.status_code, nonce, signature, digest)
+        raise ReplyNotProved.new(reply_not_proved(URI.parse(base_url).host || base_url))
       end
 
       private def self.unproved(base_url : String, header : String) : Unverified

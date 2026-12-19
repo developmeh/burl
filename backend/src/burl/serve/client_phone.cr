@@ -40,7 +40,8 @@ module Burl
       def self.fork(base_url : String, code : Credential, stable_id : String,
                     destination : String, retire : String? = nil,
                     progress : Proc(Int64, Int64, Bool)? = nil, root : String? = nil,
-                    gzip : Bool = false, route : String = Host::FORK_ROUTE, have : String? = nil) : Forked
+                    gzip : Bool = false, route : String = Host::FORK_ROUTE, have : String? = nil,
+                    proved : Identity? = nil) : Forked
         query = URI::Params.build do |params|
           params.add "note", stable_id
           retire.try { |copy_id| params.add "retire", copy_id }
@@ -58,6 +59,7 @@ module Burl
         host = uri.host || raise Error.new("#{base_url} names no host")
         port = uri.port || 80
         request_headers = ask_keepalive(ask_gzip(headers(base_url, code, "POST", target), gzip))
+        nonce = ask_proof(request_headers, proved)
         request_headers["Host"] = "#{host}:#{port}"
         # Written by hand, as `.send` is, so the wait for the build is not
         # bound until the host shows it keeps alive (`limit_after_first_byte`).
@@ -74,6 +76,7 @@ module Burl
               unless (200..299).includes?(status)
                 raise refused(status, reason, read_capped(answer.body_io).strip, answer.headers)
               end
+              check_reply!(base_url, proved, nonce, "POST", target, status, answer.headers)
               announced = raw_length(answer.headers)
               File.open(temp, "wb", perm: PARTIAL_MODE) { |file| receive(bounded(base_url, answer.body_io, announced), file, announced || 0_i64, progress) }
               answer
@@ -128,12 +131,16 @@ module Burl
       # an older one with no such route (404), or one with forks off
       # (403). Either way the phone pulls, as it always did. Any other
       # refusal (unlinked, stopped) is raised, as a pull would raise it.
-      def self.fresh?(base_url : String, code : Credential, stable_id : String, have : String) : Bool
+      def self.fresh?(base_url : String, code : Credential, stable_id : String, have : String,
+                      proved : Identity? = nil) : Bool
         query = URI::Params.build do |params|
           params.add "note", stable_id
           params.add "have", have
         end
-        get(base_url, "#{Host::FRESH_ROUTE}?#{query}", code)
+        path = "#{Host::FRESH_ROUTE}?#{query}"
+        nonce = Random::Secure.hex(16) if proved.try(&.public_key)
+        response = get(base_url, path, code, nonce)
+        check_reply!(base_url, proved, nonce, "GET", at(base_url, path), response.status_code, response.headers)
         true
       rescue ex : Refused
         raise ex unless {403, 404, 412}.includes?(ex.status) # rule:freshunknown
@@ -155,20 +162,24 @@ module Burl
       # (plan 247 slice B, `Host::SYNC_ACK_ROUTE`), so home records what
       # this phone now holds. A refusal is not an error worth stopping for:
       # an unrecorded payload is only sent again.
-      def self.sync_ack(base_url : String, code : Credential, stable_id : String, copy_id : String) : Bool
+      def self.sync_ack(base_url : String, code : Credential, stable_id : String, copy_id : String,
+                        proved : Identity? = nil) : Bool
         query = URI::Params.build do |params|
           params.add "note", stable_id
           params.add "copy", copy_id
         end
         uri = URI.parse(base_url)
         target = "#{at(base_url, Host::SYNC_ACK_ROUTE)}?#{query}"
+        request_headers = headers(base_url, code, "POST", target)
+        nonce = ask_proof(request_headers, proved)
         response = silent_is_unreachable(base_url) do
           HTTP::Client.new(uri) do |http|
             http.connect_timeout = CONNECT_TIMEOUT
             bound(http)
-            http.post(target, headers: headers(base_url, code, "POST", target))
+            http.post(target, headers: request_headers)
           end
         end
+        check_reply!(base_url, proved, nonce, "POST", target, response.status_code, response.headers)
         response.success?
       end
     end

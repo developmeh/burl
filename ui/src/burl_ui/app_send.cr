@@ -46,6 +46,9 @@ module Burl
       @send_note : String? = nil
       # What `#send_check!` learned, cleared when either field changes.
       @send_fingerprint : String? = nil
+      # The host key `/host` proved at the check, which each reply of the
+      # send is held to (plan 2622, HK3). Kept and cleared with the check.
+      @send_identity : Burl::Serve::Client::Identity? = nil
       @send_verdict : String? = nil
       @send_shared : Int32 = 0
       @send_base : String? = nil
@@ -94,6 +97,7 @@ module Burl
         @send_base = nil
         @send_shared = 0
         @send_from_here = false
+        @send_identity = nil
       end
 
       # An edit to either field retires the check, as for Pull: the answer
@@ -127,6 +131,7 @@ module Burl
           answer = Burl::Serve::Client.roots(url, code, identity)
           @send_base = Burl::Import.shared_base(@db, answer.roots.map(&.hash), "Nothing was sent")
           @send_fingerprint = identity.fingerprint
+          @send_identity = identity
           @send_verdict = pull_verdict_label(verdict)
           @send_shared = answer.shared_with(@db.merkle.roots.map(&.hash)).size
           @send_from_here = send_from_here?(answer)
@@ -176,6 +181,7 @@ module Burl
         name = disc_pull_name
         by_diff = @send_by_diff
         held = @send_held
+        proved = @send_identity
         # A child takes the snapshot when burl-backend can be found, so the
         # frame keeps drawing (SENDSNAPSHOT; `Burl::SnapshotChild`).
         exe = fork_exe
@@ -211,14 +217,14 @@ module Burl
             end
             # By diff when the host said it takes one: the counts are the
             # changes'. Nil (a refused drain, say) sends the whole file.
-            sent = by_diff ? Burl::Serve::Client.send_up(url, code, db, held, progress: progress) : nil # rule:panelup
+            sent = by_diff ? Burl::Serve::Client.send_up(url, code, db, held, progress: progress, proved: proved) : nil # rule:panelup
             unless sent
               @send_bytes = 0
               # The snapshot sits in a directory only this user can enter.
               sent = Burl::PrivateTemp.within(Dir.tempdir, "send.burl", "burl-send") do |snapshot|
                 send_snapshot!(exe, db, snapshot)
                 @send_total = File.size(snapshot)
-                Burl::Serve::Client.send(url, code, snapshot, progress: progress)
+                Burl::Serve::Client.send(url, code, snapshot, progress: progress, proved: proved)
               end
             end
             @send_sent = sent

@@ -63,6 +63,7 @@ module Burl
         # admitted the request, and `code` for any other credential -- never
         # the X-Burl-Signer header itself (the break pass on 34d819f14, F2).
         holder = admitted_holder(context) || return
+        ReplySignature.when_asked(context, @host_key)
         return refuse(context, 403, "forking is disabled on this host") unless @forks_enabled
 
         params = context.request.query_params

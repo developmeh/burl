@@ -36,7 +36,7 @@ module Burl
       # statements (`SignedRequest`, `Identity::RootSign`, link halves,
       # attributions) each start with a tag of their own, so a reply's
       # signature can never be read as one of them.
-      REPLY_TAG = "burl host reply v1"
+      REPLY_TAG = "burl host reply v2"
 
       getter public_key : Bytes
 
@@ -64,22 +64,28 @@ module Burl
 
       # What a reply's signature covers: the tag, the request's method,
       # its path and query as home received them (a router's mount
-      # included), the status sent, and the asker's nonce, as SSH strings.
-      def self.reply_statement(method : String, resource : String, status : Int32, nonce : String) : Bytes
+      # included), the status sent, the asker's nonce, and the SHA-256 the
+      # reply declares in `Host::DIGEST_HEADER` (empty when it declares
+      # none), as SSH strings. A streamed body is covered by that digest,
+      # which the asker checks the body against.
+      def self.reply_statement(method : String, resource : String, status : Int32, nonce : String,
+                               digest : String = "") : Bytes
         SshAgent::Writer.build do |w|
           w.string(REPLY_TAG)
           w.string(method.upcase)
           w.string(resource)
           w.string(status.to_s)
           w.string(nonce)
+          w.string(digest)
         end
       end
 
       # The reply's signature, in base64, as `Host::HOST_SIGNATURE_HEADER`
       # carries it. In SSHSIG form under Identity's namespace, as every
       # statement burl signs is.
-      def sign_reply(method : String, resource : String, status : Int32, nonce : String) : String
-        statement = self.class.reply_statement(method, resource, status, nonce)
+      def sign_reply(method : String, resource : String, status : Int32, nonce : String,
+                     digest : String = "") : String
+        statement = self.class.reply_statement(method, resource, status, nonce, digest)
         signature = OpenSSL::PKey::Ed25519.from_raw_private_key(@seed).sign(Identity.signed_data(statement))
         Base64.strict_encode(signature)
       end
@@ -88,14 +94,14 @@ module Burl
       # `public_key`'s over this reply. False for a missing or unreadable
       # one.
       def self.reply_signed?(public_key : Bytes, method : String, resource : String, status : Int32,
-                             nonce : String, signature : String?) : Bool
+                             nonce : String, signature : String?, digest : String = "") : Bool
         return false unless signature
         bytes = begin
           Base64.decode(signature)
         rescue Base64::Error
           return false
         end
-        Identity.verify?(public_key, reply_statement(method, resource, status, nonce), bytes)
+        Identity.verify?(public_key, reply_statement(method, resource, status, nonce, digest), bytes)
       end
 
       # `${XDG_CONFIG_HOME:-~/.config}/burl/serve_host_key_ed25519`.

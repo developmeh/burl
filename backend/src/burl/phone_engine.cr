@@ -291,9 +291,9 @@ module Burl
                         progress : Proc(Int64, Int64, Bool)? = nil) : Serve::Client::Forked
       waiting = pending_at(path)
       raise Waiting.new(waiting) if waiting > 0
-      reach(base_url) { Serve::Client.authenticate(base_url, code) }
+      identity, _ = reach(base_url) { Serve::Client.authenticate(base_url, code) }
       fresh = "#{path}.pulling"
-      forked = Serve::Client.fork(base_url, code, stable_id, fresh, progress: progress, gzip: true)
+      forked = Serve::Client.fork(base_url, code, stable_id, fresh, progress: progress, gzip: true, proved: identity)
       replace!(fresh, path)
       forked
     end
@@ -547,12 +547,12 @@ module Burl
       # never block a pull (REVIEW 1908 item 8), so to a home that takes
       # none they ride the pull instead, carried by `.replace!`.
       send = answers > 0 || (remarks > 0 && asked.receive != false) # rule:remarksend
-      sent = send ? send_answers(base_url, code, path, asked, sending) : nil
+      sent = send ? send_answers(base_url, code, path, asked, sending, identity) : nil
       # F5-B (Paul on 1652: "why can't the home and phone just exchange
       # their hash tables"): with nothing sent, ask whether this copy is
       # still what a fresh fork would be. If it is, keep it: no fork built
       # at home, no download, and nothing to retire.
-      if sent.nil? && (have = Fork::Fresh.of_copy(@db)) && Serve::Client.fresh?(base_url, code, stable_id, have) # rule:freshskip
+      if sent.nil? && (have = Fork::Fresh.of_copy(@db)) && Serve::Client.fresh?(base_url, code, stable_id, have, proved: identity) # rule:freshskip
         return Synced.new(nil, nil, answers, remarks)
       end
       fresh = "#{path}.pulling"
@@ -572,14 +572,14 @@ module Burl
       waiting = PhoneEngine.pending_at(path)
       raise Waiting.new(waiting) if waiting > 0 # rule:pullguard
       carried = PhoneEngine.unsent_remarks(path)
-      if forked = diff_pull(base_url, code, stable_id, previous, held_root, progress)
+      if forked = diff_pull(base_url, code, stable_id, previous, held_root, progress, identity)
         PhoneEngine.replaced!(path, held, held_root)
         PhoneEngine.confirm!(path, PhoneEngine.last_write(path))
         PhoneEngine.confirm_remarks!(path, PhoneEngine.last_remark(path))
         carry_here!(carried) unless carried.empty? # rule:remarkcarry
       else
         forked = Serve::Client.fork(base_url, code, stable_id, fresh,
-          retire: previous.try(&.[0]), root: previous.try(&.[1]), progress: progress, gzip: true) # rule:retireprevious
+          retire: previous.try(&.[0]), root: previous.try(&.[1]), progress: progress, gzip: true, proved: identity) # rule:retireprevious
         @db.close
         begin
           PhoneEngine.replace!(fresh, path)
@@ -675,11 +675,11 @@ module Burl
     # so the caller pulls the whole fork as before.
     private def diff_pull(base_url : String, code : Serve::Client::Credential, stable_id : String,
                           previous : {String, String}?, held_root : String,
-                          progress : Proc(Int64, Int64, Bool)?) : Serve::Client::Forked?
+                          progress : Proc(Int64, Int64, Bool)?, proved : Serve::Client::Identity? = nil) : Serve::Client::Forked?
       payload_path = "#{@db.path}.sync"
       forked = begin
         Serve::Client.fork(base_url, code, stable_id, payload_path,
-          retire: previous.try(&.[0]), root: previous.try(&.[1]), progress: progress, gzip: true,
+          retire: previous.try(&.[0]), root: previous.try(&.[1]), progress: progress, gzip: true, proved: proved,
           route: Serve::Host::SYNC_ROUTE, have: held_root)
       rescue ex : Serve::Client::Refused
         return nil if ex.status == 404 # rule:syncfallback
@@ -695,7 +695,7 @@ module Burl
       SyncExchange.switch!(@db, live) do |hash|
         Serve::Client.blob?(base_url, code, hash) || raise Refused.new("home no longer holds attachment #{hash[0, 12]}...")
       end
-      Serve::Client.sync_ack(base_url, code, stable_id, forked.copy_id)
+      Serve::Client.sync_ack(base_url, code, stable_id, forked.copy_id, proved: proved)
       forked
     end
 
@@ -713,7 +713,8 @@ module Burl
     # before. On success the answers up to `covered` are confirmed; a send
     # that failed raises and they still wait.
     private def send_answers(base_url : String, code : Serve::Client::Credential, path : String,
-                             asked : Serve::Client::Roots, sending : Proc(Int64, Int64, Bool)?) : Serve::Client::Sent
+                             asked : Serve::Client::Roots, sending : Proc(Int64, Int64, Bool)?,
+                             proved : Serve::Client::Identity? = nil) : Serve::Client::Sent
       if asked.receive == false # rule:receiveask
         raise Serve::Client::Refused.new("#{base_url} is not taking changes back, so nothing was sent",
           refusal: Serve::Host::REFUSED_RECEIVE_OFF)
@@ -731,12 +732,12 @@ module Burl
       # file's live tree home's fork for it does not reach. An older home
       # (404) or a refused drain from objects (409) gets the lean copy, as
       # before.
-      sent = Serve::Client.send_up(base_url, code, @db, fork_held, whole_identity: true, progress: watch) # rule:phoneup
+      sent = Serve::Client.send_up(base_url, code, @db, fork_held, whole_identity: true, progress: watch, proved: proved) # rule:phoneup
       sent ||= begin
         lean = "#{path}.lean"
         begin
           PhoneEngine.lean_copy(@db, lean)
-          Serve::Client.send(base_url, code, lean, progress: watch)
+          Serve::Client.send(base_url, code, lean, progress: watch, proved: proved)
         ensure
           {"", "-wal", "-shm"}.each { |suffix| File.delete?("#{lean}#{suffix}") }
         end

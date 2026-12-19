@@ -17,10 +17,11 @@ module Burl
       # before, which answers it as a file is answered. Any other refusal
       # raises, as `.send`'s does.
       def self.send_up(base_url : String, code : Credential, db : Database, held : Array(String),
-                       whole_identity : Bool = false, progress : Proc(Int64, Int64, Nil)? = nil) : Sent?
+                       whole_identity : Bool = false, progress : Proc(Int64, Int64, Nil)? = nil,
+                       proved : Identity? = nil) : Sent?
         body = SyncExchange.up(db, held, whole_identity).to_json
         2.times do |attempt|
-          answer = post_up(base_url, code, body, progress)
+          answer = post_up(base_url, code, body, progress, proved)
           case answer
           in Sent, Nil then return answer
           in Array(String)
@@ -28,7 +29,7 @@ module Burl
             answer.each do |digest|
               bytes = SyncExchange.bytes_of(db, digest) || raise Error.new("home asked for #{digest[0, 12]}..., which this notebook does not hold")
               begin
-                send_up_file(base_url, code, digest, bytes)
+                send_up_file(base_url, code, digest, bytes, proved)
               rescue Refused # rule:upfilerefused
                 # Home would not take them (its spool full, say): the whole
                 # file is the answer, as for any refused drain.
@@ -48,12 +49,13 @@ module Burl
       # (serve_send_spec's 413). Sent again whole after a drain that did
       # land, the file drains to nothing to do.
       private def self.post_up(base_url : String, code : Credential, body : String,
-                               progress : Proc(Int64, Int64, Nil)?) : Sent | Array(String) | Nil
+                               progress : Proc(Int64, Int64, Nil)?, proved : Identity? = nil) : Sent | Array(String) | Nil
         uri = URI.parse(base_url)
         target = at(base_url, Host::SYNC_UP_ROUTE)
         size = body.bytesize.to_i64
         sha = code.is_a?(Signed) ? SignedRequest.body_sha256(body) : SignedRequest::EMPTY_BODY
         request_headers = ask_keepalive(headers(base_url, code, "POST", target, body_sha256: sha, content_length: size))
+        nonce = ask_proof(request_headers, proved)
         request_headers["Content-Type"] = "application/json"
         request_headers["Content-Length"] = size.to_s
         silent_is_unreachable(base_url) do
@@ -77,6 +79,7 @@ module Burl
                 next lacking # nil, a refused drain: the whole file instead
               end
               raise refused(status, reason, text.strip, response.headers) unless (200..299).includes?(status)
+              check_reply!(base_url, proved, nonce, "POST", target, status, response.headers, text)
               parsed = JSON.parse(text)
               Sent.new(
                 bytes: size,
@@ -95,7 +98,8 @@ module Burl
       end
 
       # One attachment's bytes, for the upload that named them.
-      private def self.send_up_file(base_url : String, code : Credential, digest : String, bytes : Bytes) : Nil
+      private def self.send_up_file(base_url : String, code : Credential, digest : String, bytes : Bytes,
+                                    proved : Identity? = nil) : Nil
         uri = URI.parse(base_url)
         target = "#{at(base_url, Host::SYNC_UP_FILE_ROUTE)}?digest=#{digest}"
         size = bytes.size.to_i64
@@ -103,6 +107,7 @@ module Burl
         request_headers = headers(base_url, code, "POST", target, body_sha256: sha, content_length: size)
         request_headers["Content-Type"] = "application/octet-stream"
         request_headers["Content-Length"] = size.to_s
+        nonce = ask_proof(request_headers, proved)
         silent_is_unreachable(base_url) do
           HTTP::Client.new(uri) do |http|
             http.connect_timeout = CONNECT_TIMEOUT
@@ -111,6 +116,7 @@ module Burl
             unless (200..299).includes?(response.status_code)
               raise refused(response.status_code, response.status.description, response.body.strip, response.headers)
             end
+            check_reply!(base_url, proved, nonce, "POST", target, response.status_code, response.headers)
           end
         end
       rescue Socket::ConnectError | Socket::Addrinfo::Error

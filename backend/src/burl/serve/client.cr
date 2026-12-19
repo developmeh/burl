@@ -288,7 +288,7 @@ module Burl
       # "sending n of total" accepts that, and nothing reads it as
       # "received" (plan 412 F3-P2).
       def self.send(base_url : String, code : Credential, file : String,
-                    progress : Proc(Int64, Int64, Nil)? = nil) : Sent
+                    progress : Proc(Int64, Int64, Nil)? = nil, proved : Identity? = nil) : Sent
         size = File.size(file)
         uri = URI.parse(base_url)
         # Two spellings of one host. `hostname` is what a socket connects
@@ -306,6 +306,7 @@ module Burl
         headers["Content-Type"] = "application/octet-stream"
         headers["Content-Length"] = size.to_s
         ask_keepalive(headers)
+        nonce = ask_proof(headers, proved)
 
         # Writes are bound here: a stalled upload is `Interrupted`. The wait
         # for the host's answer is the merge, which has no sane fixed limit,
@@ -336,6 +337,8 @@ module Burl
         end
         raise refusal(response) unless settled_success?(response)
 
+        status, _ = settled(response.status_code, response.status.description, response.headers)
+        check_reply!(base_url, proved, nonce, "POST", target, status, response.headers, response.body)
         parsed = JSON.parse(response.body)
         Sent.new(
           bytes: size,

@@ -167,8 +167,9 @@ module Burl
           end
           next unless result
           log("200 #{SYNC_UP_ROUTE} #{up.objects.size} objects (#{result.nothing_to_do ? "nothing to do" : "#{result.conflict_count} conflict(s)"})")
-          context.response.content_type = "application/json"
-          JSON.build(context.response) do |json|
+          # Built whole and declared by its SHA-256, so a signed reply covers
+          # the counts the sender reports (plan 2622, HK3).
+          answer = JSON.build do |json|
             json.object do
               json.field "nothing_to_do", result.nothing_to_do
               json.field "theirs_root", up.root
@@ -182,6 +183,9 @@ module Burl
               end
             end
           end
+          context.response.content_type = "application/json"
+          context.response.headers[DIGEST_HEADER] = Digest::SHA256.hexdigest(answer)
+          context.response.print(answer)
         end
       end
 
@@ -262,6 +266,7 @@ module Burl
         # After admission, so a caller with no credential learns nothing of
         # the route and spends none of its work (L2). Before the body, so a
         # route that is off reads none of it.
+        ReplySignature.when_asked(context, @host_key)
         return refuse(context, 404, "no route #{route} on this host") unless @sync_enabled # rule:upoff
         return refuse(context, 403, "receiving is disabled on this host") unless @receive_enabled
         # In this host's own folder, created there and nowhere else
