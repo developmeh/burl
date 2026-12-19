@@ -21,8 +21,10 @@ module BurlRecipe
 
       # A call to a verb note, and the plan of the steps it runs. `empty` is
       # set when the call is to a clause for a list and the list is empty,
-      # so the clause for an empty list runs.
-      record Call, step : Step, plan : Array(Node), empty : Bool = false
+      # so the clause for an empty list runs; `label` names the first item
+      # of a list it goes through (a task's text, a row's key).
+      record Call, step : Step, plan : Array(Node), empty : Bool = false, label : String? = nil,
+        word : String = "item"
 
       # A call going through a list (RL8): the call itself, each pass of
       # its clause for a list, one per item, and the call that reached the
@@ -83,6 +85,7 @@ module BurlRecipe
       plan = [] of Plan::Node
       begin
         steps.each do |step|
+          passing(plan) if step.rest
           node = compile_step(step, waiting)
           Plan.writes(node).each { |note| @written[note] = step.line }
           if name = step.bind
@@ -156,8 +159,13 @@ module BurlRecipe
     # (not the call on the rest inside it) is grouped as one `Unrolled`,
     # its passes and the empty clause that ends them named in run order.
     private def compile_call(step : Step) : Plan::Node
-      call = compile_clause(step)
-      return call if step.list.nil? || step.rest
+      return compile_clause(step) if step.list.nil? || step.rest
+      @counting << {step.line, 0}
+      call = begin
+        compile_clause(step)
+      ensure
+        @counting.pop
+      end
       passes = [] of Plan::Call
       at = call
       until at.empty
@@ -177,19 +185,26 @@ module BurlRecipe
       scope = frame_bindings(step)
       steps = step.inner
       empty = false
+      label = nil
+      word = "item"
       if list = step.list
-        empty = list_size(scope[list.slot]?) == 0
+        value = scope[list.slot]?
+        empty = list_size(value) == 0
         steps = empty ? list.empty : list.inner
+        label = first_label(value)
+        word = value.is_a?(Rows) ? "row" : "task"
       end
       outer = @bindings
       @bindings = scope
+      @labels << {label || "", word}
       inner = begin
         compile_steps(steps)
       ensure
         # The recipe's scope comes back however the verb's compile ends.
         @bindings = outer
+        @labels.pop
       end
-      Plan::Call.new(step, inner, empty)
+      Plan::Call.new(step, inner, empty, label, word)
     end
 
     # How many items a list value holds, or nil for a value that is no list.
@@ -225,7 +240,7 @@ module BurlRecipe
       in Plan::Call
         call_sight(node.step, node.plan.map { |inner| sight(inner) })
       in Plan::Unrolled
-        sight(node.call)
+        sight(node.call).copy_with(passes: node.passes.map { |pass| pass_of(pass) }, list_call: true)
       in Plan::Deferred
         reason = node.waits_on.zero? ? "needs a value for #{node.name}" : "known once line #{node.waits_on} has run"
         Foresight.new(node.step, none, nothing, reason)
@@ -287,6 +302,64 @@ module BurlRecipe
       return if node.is_a?(Plan::Call) || node.is_a?(Plan::Unrolled)
       @written = {} of Int64 => Int32
       attach([record], [compile_call(record.step)])
+    end
+  end
+end
+
+module BurlRecipe
+  class Run
+    # What a compile says while it goes through a list call, so a preview
+    # can show the call being counted before the compile ends (RL8, frame
+    # rl8-07): the line of the call, how many items it has counted, the
+    # item just counted and what it is ("task", "row"), and what that
+    # item's steps before the call on the rest would change, each said by
+    # its built-in. Called from the thread that compiles.
+    alias Progress = Proc(Int32, Int32, String, String, Array(Said), Nil)
+
+    property progress : Progress? = nil
+
+    # The list calls being compiled, innermost last, each with its line
+    # and how many items it has counted; and each clause's first item.
+    @counting = [] of {Int32, Int32}
+    @labels = [] of {String, String}
+
+    # One item of the innermost list call counted: its clause has compiled
+    # its steps up to the call on the rest (`plan`).
+    private def passing(plan : Array(Plan::Node)) : Nil
+      line, count = @counting.last? || return
+      count += 1
+      @counting[-1] = {line, count}
+      report = @progress || return
+      label, word = @labels.last? || {"", "item"}
+      report.call(line, count, label, word, plan.flat_map { |node| said(node) })
+    end
+
+    # How a preview names a list's first item: a task's text, a row's key.
+    private def first_label(value : Value?) : String?
+      case value
+      when Tasks then value.items.first?.try(&.text)
+      when Rows  then value.items.first?.try(&.key)
+      end
+    end
+
+    # One pass of a list call, as its preview shows it: the changes of its
+    # steps before the call on the rest, and of those after it.
+    private def pass_of(pass : Plan::Call) : Pass
+      at = pass.plan.index { |node| node.is_a?(Plan::Call) && node.step.rest }
+      before = at ? pass.plan[0...at] : pass.plan
+      after = at ? pass.plan[(at + 1)..] : [] of Plan::Node
+      Pass.new(pass.label || "", pass.word, before.flat_map { |n| said(n) }, after.flat_map { |n| said(n) })
+    end
+
+    # Each built-in step under `node` that would write, with its changes,
+    # in run order.
+    private def said(node : Plan::Node) : Array(Said)
+      case node
+      in Plan::Write                               then node.changes.empty? ? [] of Said : [Said.new(node.step.signature.name, node.changes)]
+      in Plan::Call                                then node.plan.flat_map { |inner| said(inner) }
+      in Plan::Unrolled                            then said(node.call)
+      in Plan::Read, Plan::Deferred, Plan::Refused then [] of Said
+      end
     end
   end
 end

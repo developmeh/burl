@@ -304,3 +304,48 @@ describe "BurlRecipe, the loops a verb may not make" do
       {14, "Cycle: File calls Relay (here), and Relay calls File (Relay, line 5). A verb may call itself only to go on with the rest of a list, and only directly."})
   end
 end
+
+describe "BurlRecipe, the preview of a list call (RL8 unit 3b1)" do
+  # Frame rl8-06: the call previews as one group, a pass per item, each
+  # with its label and what its steps would change.
+  it "previews a list call as one pass per item, labeled, with each item's changes" do
+    host = list_host
+    sight = list_run(host, [LIST_FILE], LIST_RECIPE).preview[1]
+    sight.list_call.should be_true
+    sight.passes.map(&.label).should eq ["Buy stamps +home", "Call plumber +home", "Read a book +fun"]
+    sight.passes.map(&.word).uniq.should eq ["task"]
+    sight.passes.map(&.before.map(&.verb)).should eq [["task.move_one", "row.add_one"]] * 3
+    sight.passes.map(&.before.flat_map(&.changes).map(&.note_id)).should eq [[2_i64, 3_i64]] * 3
+    sight.passes.all?(&.after.empty?).should be_true
+  end
+
+  # AC 4a: steps after the call on the rest are kept apart, so the preview
+  # can list them from the last item back.
+  it "keeps the changes of steps after the call on the rest apart" do
+    host = list_host
+    sight = list_run(host, [LIST_LOG], "Recipe: R\n  Open tasks of [[Inbox]] as new\n  Log new").preview[1]
+    sight.passes.map(&.before.flat_map(&.changes).map(&.note_id)).should eq [[2_i64]] * 3
+    sight.passes.map(&.after.flat_map(&.changes).map(&.note_id)).should eq [[3_i64]] * 3
+  end
+
+  it "previews an empty list as a list call with no passes" do
+    host = list_host([] of String)
+    sight = list_run(host, [LIST_FILE], LIST_RECIPE).preview[1]
+    sight.list_call.should be_true
+    sight.passes.should be_empty
+  end
+
+  # Frame rl8-07: the compile says each item as it counts it, with the
+  # call's line, the count so far, and the item's changes.
+  it "reports each item as the compile counts it" do
+    host = list_host
+    run = list_run(host, [LIST_FILE], LIST_RECIPE)
+    heard = [] of {Int32, Int32, String, Int32}
+    run.progress = ->(line : Int32, count : Int32, label : String, _word : String, said : Array(BurlRecipe::Run::Said)) do
+      heard << {line, count, label, said.flat_map(&.changes).size}
+      nil
+    end
+    run.preview
+    heard.should eq [{3, 1, "Buy stamps +home", 2}, {3, 2, "Call plumber +home", 2}, {3, 3, "Read a book +fun", 2}]
+  end
+end

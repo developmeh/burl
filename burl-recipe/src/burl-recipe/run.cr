@@ -343,7 +343,19 @@ module BurlRecipe
     # and one that would fail names the item it fails at (`failed_item`).
     record Foresight, step : Step, changes : Array(Change), unpredicted : Array(String),
       reason : String? = nil, binds : String? = nil, bound : Value? = nil,
-      items : Array(Item) = [] of Item, failed_item : Int32? = nil
+      items : Array(Item) = [] of Item, failed_item : Int32? = nil,
+      passes : Array(Pass) = [] of Pass, list_call : Bool = false
+
+    # One item a list call goes through, as its preview shows it (RL8,
+    # frame rl8-06): the item's label and what it is (`word`: "task",
+    # "row"), what the steps before the call on the rest would change, and
+    # what the steps after it would, which run once the rest is done, from
+    # the last item back (REVIEW 2468 item 3). Each change is said with the
+    # built-in that would make it, so a preview can word it as that step.
+    record Pass, label : String, word : String, before : Array(Said), after : Array(Said)
+
+    # What one built-in step would change: its registry name and changes.
+    record Said, verb : String, changes : Array(Change)
 
     # Every step's preview, in order, writing nothing (item 9: "Nothing is
     # written until run it"): the plan a compile makes now, drawn. A value
