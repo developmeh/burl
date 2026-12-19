@@ -1,0 +1,6 @@
+# Plan 2542, REBUILDWAY, frame 4: Pull shows the stop and where to go.
+# No button, here or anywhere: the mode stays Serve.
+mode Serve
+import_stop_pull_row To take its lines anyway, get the file from that machine and use File > Import from a copy.
+import_stop_button
+import_stop_row

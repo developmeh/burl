@@ -1,0 +1,8 @@
+# Plan 2542, REBUILDWAY, frame 2: the preview of the copy with its record
+# rebuilt says so in two rows above Apply. The one block is the line
+# changed by hand.
+mode MergePreview
+merge_preview scenario-2.burl 0 1 0
+import_stop_preview This copy's record was rebuilt from its lines. | It is imported as an unsigned copy.
+import_stop_row
+import_stop_button

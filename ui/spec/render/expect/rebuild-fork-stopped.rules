@@ -1,0 +1,6 @@
+# Plan 2542, REBUILDWAY: a fork has no way through. The row says so and
+# no button is drawn.
+mode FileBrowser
+hint could not use second-root-note.burl: This copy does not match its own record of its notes. Nothing was merged.
+import_stop_row A fork's lines cannot be imported this way.
+import_stop_button

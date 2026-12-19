@@ -167,6 +167,19 @@ module Burl
           end
         end
       end
+
+      # --- script steps, for the render scenarios ---------------------
+
+      # "copy-by-hand:<file>": changes a line in `<file>`, beside the open
+      # notebook, on a plain connection, as another program would: the
+      # file's rows then differ from its own record. A step, not an
+      # action, so no keymap row binds it.
+      def script_copy_by_hand!(name : String) : Nil
+        path = File.join(File.dirname(@db.path), name)
+        DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |raw|
+          raw.exec "UPDATE blocks SET text = text || ' (by hand)' WHERE rowid = (SELECT MIN(rowid) FROM blocks)"
+        end
+      end
     end
   end
 end

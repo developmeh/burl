@@ -1,0 +1,8 @@
+# Plan 2542, REBUILDWAY, frame 1: the stop as it was, one more row under
+# it, and the button.
+mode FileBrowser
+hint could not use scenario-2.burl: This copy does not match its own record of its notes. Nothing was merged.
+import_stop_row Its lines can still be imported, as an unsigned copy.
+import_stop_button Import unsigned
+import_stop_pull_row
+import_stop_preview

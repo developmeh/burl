@@ -37,9 +37,9 @@ module Burl
     private def self.rebuilding(copy : String, flag : Bool, stdout : IO, ask : Proc(Nil), plain : Proc(T),
                                 rebuilt : Proc(T)) : T forall T
       plain.call
-    rescue stopped : Import::RecordMismatch
-      raise RebuildRefused.new("#{stopped.message}\n#{REBUILD_FORK}") unless stopped.way_through?
-      raise RebuildRefused.new("#{stopped.message}\n#{REBUILD_HINT}") unless flag # rule:rebuildflag
+    rescue ex : Import::RecordMismatch
+      raise RebuildRefused.new("#{ex.message}\n#{REBUILD_FORK}") unless ex.way_through?
+      raise RebuildRefused.new("#{ex.message}\n#{REBUILD_HINT}") unless flag # rule:rebuildflag
       stdout.puts "#{copy} does not match its own record of its notes."
       stdout.puts REBUILD_WILL
       ask.call

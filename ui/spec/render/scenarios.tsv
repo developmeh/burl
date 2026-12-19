@@ -9793,3 +9793,22 @@ guidance-removed-offer	expand-all,down,toggle-guidance-box,click:486:92,select-a
 guidance-removed-open	expand-all,down,toggle-guidance-box,click:486:92,select-all,cut,escape
 guidance-removed-accepted	expand-all,down,toggle-guidance-box,click:486:92,select-all,cut,escape,accept-guidance
 guidance-removed-no-text	expand-all,down,toggle-guidance-box,click:486:92,select-all,cut,escape
+
+# Plan 2542, REBUILDWAY (DESIGN 2689, frames 1, 2 and 4): a copy whose
+# lines do not match its own record. Each scenario writes the copy with
+# Save as (or the fork with Fork...), goes back to the notebook it came
+# from, and changes one of the copy's lines on a plain connection
+# (`copy-by-hand:`), which is the only way to make such a file.
+#
+# `rebuild-stopped`: Import from a copy shows the stop, the row that
+# says its lines can still be imported, and the Import unsigned button.
+# `rebuild-preview`: the button's preview, with the two rows above Apply.
+# `rebuild-fork-stopped`: a fork gets the row that says it has no way
+# through, and no button.
+# `rebuild-pull-stopped`: the Serve panel's Pull, held at a finished
+# fetch of that copy (`pull-pin-fetched:`), shows the stop and where to
+# go, and no button.
+rebuild-stopped	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,open-database,browse-down,browse-down,browse-open,copy-by-hand:scenario-2.burl,import-copy,browse-down,browse-open	4	1000x700
+rebuild-preview	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,open-database,browse-down,browse-down,browse-open,copy-by-hand:scenario-2.burl,import-copy,browse-down,browse-open,import-unsigned	4	1000x700
+rebuild-fork-stopped	right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,copy-by-hand:second-root-note.burl,import-copy,browse-down,browse-down,browse-open	4	1000x700
+rebuild-pull-stopped	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,open-database,browse-down,browse-down,browse-open,copy-by-hand:scenario-2.burl,file-menu,serve,pull-pin-fetched:scenario-2.burl	4	1000x700

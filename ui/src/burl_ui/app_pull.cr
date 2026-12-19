@@ -314,6 +314,17 @@ module Burl
         @pull_rebuilding = true
       end
 
+      # A fetch that has finished, with `path` on disk as what it fetched,
+      # so the next frame hands it to the preview (`#pull_handoff?`). The
+      # `pull-pin-fetched:` script step (plan 2542, REBUILDWAY).
+      def pin_pull_fetched!(path : String) : Nil
+        @pull_destination = path
+        @pull_stage = "fetching"
+        @pull_done = true
+        @pull_failed = nil
+        @pull_via_link = false
+      end
+
       private def pull_verdict_label(verdict : Burl::Serve::KnownHosts::Verdict) : String
         case verdict
         in Burl::Serve::KnownHosts::Verdict::Matched    then "pinned"
