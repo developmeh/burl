@@ -117,13 +117,14 @@ module BurlRecipe
 
     # One step as written: its note line, the verb or clause the linter
     # chose for it and the tokens filling its slots, and the name it
-    # binds. A step that calls a verb note carries that note's id and
-    # title and the note's own steps, planned the same way (`inner`); a
-    # built-in's step has none. A call to the note's own verb carries the
-    # note's id, and the verb's line as `local_line`.
+    # binds, or the names it splits what it gives into (`split`, when it
+    # names several; RL8). A step that calls a verb note carries that
+    # note's id and title and the note's own steps, planned the same way
+    # (`inner`); a built-in's step has none. A call to the note's own verb
+    # carries the note's id, and the verb's line as `local_line`.
     record Step, line : Int32, signature : Signature, slots : Array({Slot, Token}), bind : String?,
       verb_note : Int64? = nil, verb_title : String = "", inner : Array(Step) = [] of Step,
-      local_line : Int32? = nil
+      local_line : Int32? = nil, split : Array(String) = [] of String
 
     # What one step did: its outcome, the reason when it failed, the
     # changes its preview named, what it could not predict, the
@@ -199,34 +200,44 @@ module BurlRecipe
 
     # Steps from `reads`, each call planned with the steps it runs under
     # it: a private verb's from its own block in the note (`all`), a verb
-    # note's from the clause the linter chose. The linter has already
-    # refused a cycle and a chain deeper than `MAX_DEPTH`, so this ends.
+    # note's from the clause the linter chose. The linter refuses a cycle
+    # and a chain deeper than `MAX_DEPTH`, so a recipe that may run ends
+    # here. Planning stops a level past that limit as well, leaving the
+    # deepest call's steps unplanned, so a verb that goes on with the rest
+    # of a list, read before the compile pass unrolls it (RL8 unit 3a),
+    # cannot plan forever if a mark is ever missed.
     def self.planned(reads : Array(StepRead), all : Array(StepRead), vocabulary : Vocabulary,
-                     own : Int64?) : Array(Step)
+                     own : Int64?, depth : Int32 = 0) : Array(Step)
       reads.map do |read|
         sig = read.signature
-        bind = read.binding.try(&.text)
+        names = read.names.map(&.text)
+        # Destructure always names cells, even one.
+        cells = sig.origin.built_in? && sig.name == TaskSets::DESTRUCTURE
+        bind = names.size == 1 && !cells ? names[0] : nil
+        split = names.size > 1 || cells ? names : [] of String
+        deeper = depth < MAX_DEPTH
         case sig.origin
         in .local?
-          inner = planned(all.select(&.block.== sig.line), all, vocabulary, own)
-          Step.new(read.line, sig, read.slots, bind, own || 0_i64, sig.label, inner, local_line: sig.line)
+          inner = deeper ? planned(all.select(&.block.== sig.line), all, vocabulary, own, depth + 1) : [] of Step
+          Step.new(read.line, sig, read.slots, bind, own || 0_i64, sig.label, inner, local_line: sig.line, split: split)
         in .notebook?
           id = sig.note_id || 0_i64
           title = vocabulary.verb_notes[id]?.try(&.title) || sig.name
-          Step.new(read.line, sig, read.slots, bind, id, title, verb_steps(vocabulary, id, sig.line))
+          inner = deeper ? verb_steps(vocabulary, id, sig.line, depth + 1) : [] of Step
+          Step.new(read.line, sig, read.slots, bind, id, title, inner, split: split)
         in .built_in?
-          Step.new(read.line, sig, read.slots, bind)
+          Step.new(read.line, sig, read.slots, bind, split: split)
         end
       end
     end
 
     # Verb note `id`'s steps: those of the clause written at `block`, or
     # of its first block, each call planned with its own steps under it.
-    def self.verb_steps(vocabulary : Vocabulary, id : Int64, block : Int32? = nil) : Array(Step)
+    def self.verb_steps(vocabulary : Vocabulary, id : Int64, block : Int32? = nil, depth : Int32 = 0) : Array(Step)
       body = vocabulary.body(id) || return [] of Step
       reads = Calls.step_reads(body, vocabulary, id)
       at = block || Parser.note(body).export.try(&.line) || 0
-      planned(reads.select(&.block.== at), reads, vocabulary, id)
+      planned(reads.select(&.block.== at), reads, vocabulary, id, depth)
     end
 
     getter records : Array(Record)
@@ -335,7 +346,12 @@ module BurlRecipe
     private def read_set(step : Step) : Value
       values = {} of String => Value
       step.slots.each { |slot, token| values[slot.name] = slot_value(slot, token) }
+      # Decompose and Destructure give what they are given: the names in
+      # their `as` split it (`#split`).
+      return values["x"] if TaskSets::DECOMPOSE.values.includes?(step.signature.name)
       case step.signature.name
+      when TaskSets::DESTRUCTURE
+        values["r"]
       when TaskSets::OPEN
         TaskSets.open(tasks_of(values["n"]))
       when TaskSets::PROJECT
@@ -525,3 +541,4 @@ require "./compile"
 require "./run_frames"
 require "./run_sets"
 require "./run_gate"
+require "./run_split"

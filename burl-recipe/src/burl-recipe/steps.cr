@@ -58,13 +58,28 @@ module BurlRecipe
         keyword = tokens.shift
       end
       tokens, takes = colon(tokens)
-      binding = nil
-      if tokens.size >= 3 && tokens[-2].kind.word? && tokens[-2].text.downcase == "as" && tokens[-1].kind.word?
-        binding = tokens.pop
-        tokens.pop
-      end
+      names = names(tokens)
+      tokens = tokens[0, tokens.size - (2 * names.size)] unless names.empty?
       json_problems(reader, n, tokens)
-      {Step.new(n, indent, keyword, tokens, binding, nil), takes}
+      {Step.new(n, indent, keyword, tokens, names, nil), takes}
+    end
+
+    # The names a step's line ends with: `as a`, or `as a and b and rest`
+    # (RL8, REVIEW 2468 item 1). Read from the end, so a verb whose own
+    # words hold `and` (`Archive both {a: note} and {b: note}`) keeps them:
+    # the names start at the last `as` that only names and `and`s follow,
+    # and the step keeps at least one word before it.
+    private def self.names(tokens : Array(Token)) : Array(Token)
+      names = [] of Token
+      k = tokens.size - 1
+      while k >= 2 && tokens[k].kind.word? && tokens[k - 1].kind.word?
+        names.unshift(tokens[k])
+        joint = tokens[k - 1].text.downcase
+        return names if joint == "as"
+        break unless joint == "and"
+        k -= 2
+      end
+      [] of Token
     end
 
     # A trailing `:` on the last word marks a step that takes the table or

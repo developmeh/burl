@@ -142,7 +142,7 @@ describe BurlRecipe::Parser do
 
     it "reads the name after as" do
       step = steps(note("Recipe: R", "  Open tasks of [[Inbox]] as inbox").blocks[0]).first
-      step.binding.try(&.text).should eq "inbox"
+      step.names.map(&.text).should eq ["inbox"]
       step.tokens.size.should eq 4
     end
 
@@ -165,7 +165,7 @@ describe BurlRecipe::Parser do
     it "keeps the name after as on a step that takes a table" do
       m = note("Recipe: R", "  Rows of the table as people:", "    | name |", "    | Ana  |")
       step = steps(m.blocks[0]).first
-      step.binding.try(&.text).should eq "people"
+      step.names.map(&.text).should eq ["people"]
       step.attached.should_not be_nil
     end
 

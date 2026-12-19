@@ -259,7 +259,8 @@ module BurlRecipe
       fail(record, ex.message || "refused")
     end
 
-    # A step that reads tasks: it binds what it read and writes nothing.
+    # A step that reads tasks: it binds what it read, or splits it into
+    # the names it gives (`#split`), and writes nothing.
     # A read the run's plan made binds the value read when the run
     # started. One that waited on an earlier step reads now, which is when
     # it is compiled.
@@ -267,10 +268,15 @@ module BurlRecipe
       step = record.step
       node = record.node
       value = node.is_a?(Plan::Read) ? node.value : read_set(step)
+      parts = step.split.empty? ? [] of Part : split(step, value)
       record.outcome = Outcome::Read
       if name = step.bind
         @bindings[name] = value
         step.signature.result.try { |kind| @kinds[name] = kind }
+      end
+      parts.each do |part|
+        @bindings[part.name] = part.value
+        @kinds[part.name] = part.kind
       end
       record.bindings = @bindings.dup
       record.kinds = @kinds.dup

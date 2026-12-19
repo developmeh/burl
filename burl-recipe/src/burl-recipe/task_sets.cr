@@ -38,26 +38,35 @@ module BurlRecipe
     end
   end
 
-  # Reading tasks, and the three steps that read them (plan 430, RL5;
-  # REVIEW 2150 item 1, which Paul answered as written):
+  # Reading tasks, and the steps that read or split them (plan 430, RL5;
+  # REVIEW 2150 item 1, which Paul answered as written; the split steps are
+  # RL8's):
   #
   #     Open tasks of {n: note}
   #     Tasks of {t: tasks} with project {p: text}
   #     Tasks of {t: tasks} not in {n: note}
   #     Tasks of {t: tasks} not in {n: note} by {c: text}
   #     Rows of {n: note}
+  #     Decompose {x: tasks}, and once for each other list kind
+  #     Destructure {r: row}
   #
-  # They write nothing. Each gives tasks to bind with `as`, so a later step
-  # acts on the set.
+  # They write nothing. Each gives tasks, rows or a row to bind with `as`,
+  # so a later step acts on them.
   module TaskSets
-    OPEN     = "tasks.open"
-    PROJECT  = "tasks.with_project"
-    NOT_IN   = "tasks.not_in"
-    NOT_BY   = "tasks.not_in_by"
-    ROWS     = "rows.of"
-    READERS  = {OPEN, PROJECT, NOT_IN, NOT_BY, ROWS}
-    DATE     = /\A\d{4}-\d\d-\d\d\s+/
-    PRIORITY = /\A\([A-Z]\)\s+/
+    OPEN    = "tasks.open"
+    PROJECT = "tasks.with_project"
+    NOT_IN  = "tasks.not_in"
+    NOT_BY  = "tasks.not_in_by"
+    ROWS    = "rows.of"
+    # Splitting a list or a row into names, which reads and writes nothing
+    # (RL8, REVIEW 2468 item 1): `Decompose` once per list kind, chosen by
+    # the kind of the list it is given, and `Destructure` for a row.
+    DECOMPOSE = {Kind::Tasks => "tasks.decompose", Kind::Rows => "rows.decompose",
+                 Kind::Notes => "notes.decompose", Kind::Attachments => "attachments.decompose"}
+    DESTRUCTURE = "row.destructure"
+    READERS     = [OPEN, PROJECT, NOT_IN, NOT_BY, ROWS, DESTRUCTURE] + DECOMPOSE.values
+    DATE        = /\A\d{4}-\d\d-\d\d\s+/
+    PRIORITY    = /\A\([A-Z]\)\s+/
 
     # The steps, as the vocabulary lists them beside the host's built-ins.
     def self.signatures : Array(Signature)
@@ -67,7 +76,8 @@ module BurlRecipe
         Signature.new("Tasks of {t: tasks} not in {n: note}", NOT_IN, Kind::Tasks, Origin::BuiltIn),
         Signature.new("Tasks of {t: tasks} not in {n: note} by {c: text}", NOT_BY, Kind::Tasks, Origin::BuiltIn),
         Signature.new("Rows of {n: note}", ROWS, Kind::Rows, Origin::BuiltIn),
-      ]
+        Signature.new("Destructure {r: row}", DESTRUCTURE, Kind::Row, Origin::BuiltIn),
+      ] + DECOMPOSE.map { |kind, name| Signature.new("Decompose {x: #{kind.to_s.downcase}}", name, kind, Origin::BuiltIn) }
     end
 
     def self.reader?(name : String) : Bool

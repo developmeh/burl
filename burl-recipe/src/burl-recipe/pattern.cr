@@ -49,8 +49,11 @@ module BurlRecipe
     end
   end
 
-  # One typed slot of a pattern: `{title: text}`.
-  record Slot, name : String, kind : Kind
+  # One typed slot of a pattern: `{title: text}`. An `empty` slot is a
+  # list kind written `no <kind>`, `{items: no tasks}`: the slot of a
+  # verb's clause for an empty list (RL8, REVIEW 2468 item 2). Its kind
+  # is the list's.
+  record Slot, name : String, kind : Kind, empty : Bool = false
 
   # A pattern that does not read: a `{` with no `}`, a slot with no
   # `name: kind`, or a kind that is not one of `Kind`'s.
@@ -97,8 +100,14 @@ module BurlRecipe
       if name.starts_with?('_')
         raise BadPattern.new("#{pattern.inspect}: #{match[0]} starts with _, and names starting with _ are burl's")
       end
-      Slot.new(name, Kind.parse?(kind.strip) ||
-                     raise BadPattern.new("#{pattern.inspect}: #{kind.strip.inspect} is not a kind"))
+      kind = kind.strip
+      empty = kind.starts_with?("no ")
+      kind = kind.lchop("no ").strip if empty
+      parsed = Kind.parse?(kind) || raise BadPattern.new("#{pattern.inspect}: #{kind.inspect} is not a kind")
+      if empty && !parsed.set?
+        raise BadPattern.new("#{pattern.inspect}: #{match[0]} says no #{kind}, and only a list can be empty")
+      end
+      Slot.new(name, parsed, empty)
     end
   end
 end

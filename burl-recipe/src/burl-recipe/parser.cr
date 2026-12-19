@@ -71,6 +71,7 @@ module BurlRecipe
           i = line_at(i)
         end
         close
+        @problems.concat(EmptyClause.problems(@blocks, @text, @first)) unless @fence
         NoteModule.new(@blocks, Fix.settle_marks(@problems))
       end
 

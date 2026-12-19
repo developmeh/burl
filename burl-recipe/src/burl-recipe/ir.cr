@@ -24,11 +24,12 @@ module BurlRecipe
   alias Attached = DataTable | DocString
 
   # A step: a verb's pattern with its slots filled. `keyword` is a leading
-  # Given, When, Then or And, which carries no meaning; `binding` is the
-  # name after `as`; `attached` is the table or text under a step whose
-  # line ends in `:`.
+  # Given, When, Then or And, which carries no meaning; `names` are the
+  # names after `as`, joined by `and` when there are several (RL8, REVIEW
+  # 2468 item 1), and empty when it binds nothing; `attached` is the table
+  # or text under a step whose line ends in `:`.
   record Step, line : Int32, indent : Int32, keyword : Token?, tokens : Array(Token),
-    binding : Token?, attached : Attached?
+    names : Array(Token), attached : Attached?
 
   # A meta line under a header, before the first step: `Doc:`, `Schedule:`,
   # `Skip if ...` and `Only if ...` under `Recipe:`, and `Doc:` and one
@@ -73,9 +74,12 @@ module BurlRecipe
     fix : Edit? = nil
 
   # A fix, as text: the note lines from `line` (1-based) on, one for each
-  # of `lines`, become `lines`. It never changes how many lines a note
-  # has, so fixes on other lines stay where they were.
-  record Edit, line : Int32, lines : Array(String)
+  # of `lines`, become `lines`, so fixes on other lines stay where they
+  # were. An `insert` adds `lines` after note line `line` instead: the one
+  # fix that adds lines, which writes a verb's clause for an empty list
+  # (RL8, REVIEW 2468 item 2). `Fix` applies inserts after every other
+  # edit, from the bottom of the note up.
+  record Edit, line : Int32, lines : Array(String), insert : Bool = false
 
   # A recipe note, or one fence, as the parser read it.
   record NoteModule, blocks : Array(Block), problems : Array(Problem) do

@@ -5,25 +5,35 @@ module BurlRecipe
     alias Reading = {Signature, Array({Slot, Token})}
 
     # One step: which verb it calls, each value against its slot, the
-    # calls it makes into other verb notes, and the name it binds.
-    private def step(block : Block, tokens : Array(Token), name : Token?, line : Int32) : Nil
-      readings = @vocabulary.best(tokens, @locals)
+    # calls it makes into other verb notes, and the names it binds.
+    private def step(block : Block, tokens : Array(Token), names : Array(Token), line : Int32) : Nil
+      readings = listed(@vocabulary.best(tokens, @locals))
       if readings.empty?
         return add(line, tokens[0].start, tokens[-1].stop, unknown(tokens))
       end
       reading = choose(readings)
       unless reading
-        names = readings.map { |r| "\"#{r[0].pattern}\"" }.join(" and ")
-        return add(line, tokens[0].start, tokens[-1].stop, "This step reads as #{names}. Say it so only one fits.")
+        patterns = readings.map { |r| "\"#{r[0].pattern}\"" }.join(" and ")
+        return add(line, tokens[0].start, tokens[-1].stop, "This step reads as #{patterns}. Say it so only one fits.")
       end
       sig, slots = reading
-      @reads << StepRead.new(line, sig, words(sig, tokens), block.line, slots, name)
+      @reads << StepRead.new(line, sig, words(sig, tokens), block.line, slots, names)
       @fields = fields(slots)
       slots.each { |slot, token| value(sig, slot, token, line) }
       @fields = [] of String
       calls(block, sig, tokens, line)
       archive_note(sig, tokens, line)
-      bind(sig, name, line) if name
+      bind(sig, names, line) unless names.empty?
+    end
+
+    # The readings a step is linted against: a verb's clause for an empty
+    # list is left out while another clause reads too. Which of a list's
+    # clauses runs, the list's or the empty one's, is chosen by the list's
+    # count when the run is compiled (RL8, *Preview is a compile pass*),
+    # so a list that fits both reads as the list's here.
+    private def listed(readings : Array(Reading)) : Array(Reading)
+      full = readings.reject { |r| r[0].slots.any?(&.empty) }
+      full.empty? ? readings : full
     end
 
     # The gray note on a step that archives, or that calls a verb note
@@ -201,20 +211,56 @@ module BurlRecipe
       text
     end
 
-    private def bind(sig : Signature, name : Token, line : Int32) : Nil
+    # The names after `as`, each bound with its kind. One name binds what
+    # the step gives. Several split it (RL8, REVIEW 2468 item 1): on a list
+    # the names before the last take one item each and the last takes the
+    # rest, as a list; `Destructure` names a row's cells, which are text.
+    # Whether a list is long enough, or a row wide enough, is known only
+    # once it is read, so the run says (`Run#split`).
+    private def bind(sig : Signature, names : Array(Token), line : Int32) : Nil
+      start, stop = names[0].start, names[-1].stop
+      if twice = names.map(&.text).tally.find { |_, n| n > 1 }
+        return add(line, start, stop, "#{twice[0]} is named twice in this as.")
+      end
+      return unless names.all? { |name| bindable?(sig, name, line) }
+      kind = sig.result.not_nil!
+      destructure = sig.origin.built_in? && sig.name == TaskSets::DESTRUCTURE
+      if names.size > 1 && !destructure && !kind.set?
+        return add(line, start, stop, "#{sig.label} gives #{Linter.a(kind)}, so this as takes one name.")
+      end
+      names.each_with_index do |name, k|
+        @bindings[name.text] = Binding.new(name_kind(kind, destructure, k == names.size - 1, names.size), line)
+      end
+    end
+
+    # The kind of one of several names: a row's cell is text; on a list,
+    # the last name is the rest and every other name one item. One name
+    # binds what the step gives, as it always has, unless it names a cell.
+    private def name_kind(kind : Kind, destructure : Bool, last : Bool, count : Int32) : Kind
+      return Kind::Text if destructure
+      return kind if count == 1 || last
+      kind.pair || kind
+    end
+
+    # Whether `name` can be bound by `sig`'s step, marking it when not.
+    private def bindable?(sig : Signature, name : Token, line : Int32) : Bool
       unless name.text.matches?(/\A[A-Za-z_][A-Za-z0-9_]*\z/)
-        return add(line, name.start, name.stop, "\"#{name.text}\" is not a name: letters, digits and _, not starting with a digit.")
+        add(line, name.start, name.stop, "\"#{name.text}\" is not a name: letters, digits and _, not starting with a digit.")
+        return false
       end
       if DATE_WORDS.includes?(name.text)
-        return add(line, name.start, name.stop, "#{name.text} is a date word, which every step reads as the run's day. Bind another name.")
+        add(line, name.start, name.stop, "#{name.text} is a date word, which every step reads as the run's day. Bind another name.")
+        return false
       end
-      unless kind = sig.result
-        return add(line, name.start, name.stop, "\"#{sig.pattern}\" gives nothing to bind, so \"as #{name.text}\" binds nothing.")
+      unless sig.result
+        add(line, name.start, name.stop, "\"#{sig.pattern}\" gives nothing to bind, so \"as #{name.text}\" binds nothing.")
+        return false
       end
       if earlier = @bindings[name.text]?
-        return add(line, name.start, name.stop, "#{name.text} is already bound on line #{earlier.line}. A name is bound once.")
+        add(line, name.start, name.stop, "#{name.text} is already bound on line #{earlier.line}. A name is bound once.")
+        return false
       end
-      @bindings[name.text] = Binding.new(kind, line)
+      true
     end
 
     # "a note", "an attachment", "a date", "text", "a task", "tasks".

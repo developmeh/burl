@@ -83,6 +83,7 @@ module BurlRecipe
           if name = step.bind
             bind_compiled(name, step, node, waiting)
           end
+          split_compiled(step, node, waiting) unless step.split.empty?
           plan << node
         end
         plan
@@ -102,6 +103,17 @@ module BurlRecipe
         waiting[name] = node.waits_on
       else
         waiting[name] = step.line
+      end
+    end
+
+    # The names a step splits its value into (`#split`), as `#bind_compiled`
+    # binds one: each takes its part of a read, and each waits as the read
+    # does when the read cannot be known yet.
+    private def split_compiled(step : Step, node : Plan::Node, waiting : Hash(String, Int32)) : Nil
+      if node.is_a?(Plan::Read)
+        split(step, node.value).each { |part| @bindings[part.name] = part.value }
+      else
+        step.split.each { |name| bind_compiled(name, step, node, waiting) }
       end
     end
 
@@ -127,7 +139,10 @@ module BurlRecipe
     private def compile_read(step : Step) : Plan::Node
       line = slot_notes(step).compact_map { |note| @written[note]? }.max?
       return Plan::Deferred.new(step, line) if line
-      Plan::Read.new(step, read_set(step))
+      value = read_set(step)
+      # A split that cannot be made fails here, so the preview says so.
+      split(step, value) unless step.split.empty?
+      Plan::Read.new(step, value)
     end
 
     # A call: the verb note's own steps, compiled in a scope of its slots.
