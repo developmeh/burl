@@ -9,6 +9,7 @@ require "./device_id"
 require "./attribution"
 require "./write_transaction"
 require "./write_log"
+require "./write_queue"
 require "./force_align"
 require "./blocks"
 require "./merkle"
@@ -788,7 +789,7 @@ module Burl
                format : String = "markdown", extension : String? = nil) : Note
       stable_id = Notes.new_stable_id
       create_as(stable_id, parent_id, title, body, icon, sort_key, format, extension)
-    rescue ex : NewerFileRefused | UnknownSchemaRefused
+    rescue ex : NewerFileRefused | UnknownSchemaRefused | HeldElsewhereRefused | WriteRefused | QueueAhead
       # A newer file: kept in the write log under the id minted here, so
       # the note keeps it when a newer burl replays the entry (WLOG-6).
       raise ex if ex.is_a?(KeptInLog) || stable_id.nil?
@@ -1115,7 +1116,7 @@ module Burl
         end
       end
       title
-    rescue ex : NewerFileRefused | UnknownSchemaRefused
+    rescue ex : NewerFileRefused | UnknownSchemaRefused | HeldElsewhereRefused | WriteRefused | QueueAhead
       # A newer file: kept in the write log, the old title as its base and
       # the new one as its change (WLOG-6). Replay applies it either way.
       raise ex if ex.is_a?(KeptInLog)
@@ -1269,7 +1270,7 @@ module Burl
         # would record the note without its re-mapped spans.
         remap_rich_spans!(id, spans, body)
       end
-    rescue ex : NewerFileRefused | UnknownSchemaRefused
+    rescue ex : NewerFileRefused | UnknownSchemaRefused | HeldElsewhereRefused | WriteRefused | QueueAhead
       # A newer file: kept in the write log, base unknown (WLOG-2).
       keep_save!(id, ex, WriteLog::UNKNOWN_BASE, Blocks.split(body).map { |text| {nil.as(String?), text} })
     end
@@ -1309,7 +1310,7 @@ module Burl
         remap_rich_spans!(id, spans, body)
       end
       written
-    rescue ex : NewerFileRefused | UnknownSchemaRefused
+    rescue ex : NewerFileRefused | UnknownSchemaRefused | HeldElsewhereRefused | WriteRefused | QueueAhead
       # A newer file: kept in the write log, base unknown (WLOG-2). The
       # change is the whole body the append would have left.
       keep_save!(id, ex, WriteLog::UNKNOWN_BASE, appended_lines(id, text))
@@ -1371,17 +1372,7 @@ module Burl
       applied = false
       in_write_window do |conn|
         next unless conn.query_one?("SELECT 1 FROM write_log WHERE seq = ?", entry.seq, as: Int64)
-        applied = NoteLog.replaying(entry.by, entry.at) do
-          case entry.kind
-          when "save"    then replay_save!(conn, entry)
-          when "create"  then replay_create!(conn, entry)
-          when "rename"  then replay_rename!(conn, entry)
-          when "move"    then replay_move!(conn, entry)
-          when "delete"  then replay_delete!(conn, entry)
-          when "restore" then replay_restore!(conn, entry)
-          else                false
-          end
-        end
+        applied = NoteLog.replaying(entry.by, entry.at) { apply_kept!(conn, entry) }
         conn.exec "DELETE FROM write_log WHERE seq = ?", entry.seq if applied
       end
       applied
@@ -1389,6 +1380,44 @@ module Burl
       # A guarded note, or a change that is not the format's JSON: left in
       # the log, never a crash at open.
       false
+    end
+
+    # Lands one batch of the window's queue (ADR-0074 section 3) in ONE
+    # window: each entry through `#replay_kept!`'s writers, then the mark
+    # `key` set to `through`, the batch's last `seq`, in the same commit.
+    # A batch at or below the mark already landed, and lands nothing. So a
+    # crash between this commit and the queue file's deletion lands
+    # nothing twice. Answers how many entries landed.
+    #
+    # History says `via = 'queue'`, with each entry's `by` and `at`. A
+    # writer's refusal raises and rolls the whole batch back, mark
+    # included: `WriteQueue#land!` stops there.
+    def land_queued!(entries : Array(WriteLog::Entry), key : String, through : Int64) : Int32
+      landed = 0
+      in_write_window do |conn|
+        mark = FileSettings.value_on(conn, key).try(&.to_i64?) || 0_i64
+        next if through <= mark
+        entries.each do |entry|
+          next if entry.seq <= mark
+          landed += 1 if NoteLog.replaying(entry.by, entry.at, via: "queue") { apply_kept!(conn, entry) }
+        end
+        FileSettings.put_on!(conn, key, through.to_s, @device_id)
+        @merkle.update_root!
+      end
+      landed
+    end
+
+    # One kept entry through its kind's writer, inside the caller's window.
+    private def apply_kept!(conn : DB::Connection, entry : WriteLog::Entry) : Bool
+      case entry.kind
+      when "save"    then replay_save!(conn, entry)
+      when "create"  then replay_create!(conn, entry)
+      when "rename"  then replay_rename!(conn, entry)
+      when "move"    then replay_move!(conn, entry)
+      when "delete"  then replay_delete!(conn, entry)
+      when "restore" then replay_restore!(conn, entry)
+      else                false
+      end
     end
 
     # A kept `save`, inside `#replay_kept!`'s window (WLOG-4, WLOG-5,
@@ -1657,7 +1686,7 @@ module Burl
         written
       end
       ids
-    rescue ex : NewerFileRefused | UnknownSchemaRefused
+    rescue ex : NewerFileRefused | UnknownSchemaRefused | HeldElsewhereRefused | WriteRefused | QueueAhead
       # A newer file: kept in the write log, base unknown (WLOG-2).
       keep_save!(id, ex, WriteLog::UNKNOWN_BASE, lines)
     end
@@ -1711,7 +1740,7 @@ module Burl
         result
       end
       merged
-    rescue ex : NewerFileRefused | UnknownSchemaRefused
+    rescue ex : NewerFileRefused | UnknownSchemaRefused | HeldElsewhereRefused | WriteRefused | QueueAhead
       # A newer file: kept in the write log with the caller's read as its
       # base, or unknown for a forced write, which read nothing (WLOG-2).
       keep_save!(id, ex, force ? WriteLog::UNKNOWN_BASE : WriteLog.base_of(base), lines)
@@ -1863,7 +1892,7 @@ module Burl
         result
       end
       merged
-    rescue ex : NewerFileRefused | UnknownSchemaRefused
+    rescue ex : NewerFileRefused | UnknownSchemaRefused | HeldElsewhereRefused | WriteRefused | QueueAhead
       # A newer file: kept in the write log with the caller's read as its
       # base (WLOG-2). `lines` is set before the window opens, so a
       # refusal always finds it.
@@ -2367,7 +2396,7 @@ module Burl
     # is false: `Deleted` places a restored note itself and logs `restore`.
     def move(id : Int64, new_parent_id : Int64?, sort_key : String, log : Bool = true) : Nil
       reparent(id, new_parent_id, sort_key, archiving: false, log_move: log)
-    rescue ex : NewerFileRefused | UnknownSchemaRefused
+    rescue ex : NewerFileRefused | UnknownSchemaRefused | HeldElsewhereRefused | WriteRefused | QueueAhead
       # A newer file: kept in the write log, with the old place in the
       # columns `note_log` keeps it in and the new one as its change
       # (WLOG-7).

@@ -256,6 +256,43 @@ module Burl
     end
   end
 
+  # A note write kept in the window's queue file instead of the notebook
+  # (ADR-0074, plan 2623): another process held the write lock, or changes
+  # made before it were still waiting. The window treats it as success,
+  # since the change lands once the lock is free.
+  #
+  # A sibling of every refusal rather than a subclass, so no writer's
+  # `rescue` of a refusal catches it on the way out: one change is never
+  # queued twice.
+  class Queued < SQLite3::Exception
+    # The entry's `seq` in the queue file.
+    getter seq : Int64
+    # The note's `stable_id`, as the entry names it.
+    getter note : String
+    # The refusal the entry stands in for.
+    getter refused : Exception
+
+    def initialize(@seq : Int64, @note : String, @refused : Exception)
+      super()
+      @message = "another process is writing this file, so this change waits " \
+                 "beside it and is added once that process is done."
+    end
+  end
+
+  # A write refused before it began because the window's queue file still
+  # holds changes made earlier (ADR-0074 section 2). Writing now would land
+  # it ahead of them, out of order. A note writer turns it into a queue
+  # entry (`WriteLog.keep!`); any other write is refused, as a held lock
+  # refuses it.
+  class QueueAhead < SQLite3::Exception
+    def initialize
+      @message = "earlier changes are still waiting to be added, so this one " \
+                 "has to wait behind them. Nothing was changed."
+      # Distinct from `HeldElsewhereRefused`'s -2, for the reason it gives.
+      @code = -3
+    end
+  end
+
   # A write refused because another process holds this file's write lock
   # and this one opened it to read while it waits (Open 360, note 257:
   # the relaunch during the previous burl's quit tail).
@@ -580,6 +617,9 @@ module Burl
       return yield session if session.is_a?(DB::Connection)
 
       refuse_unwritable!(session, newer: !log_only)
+      # ADR-0074 section 2: while the window's queue holds changes, a new
+      # write waits behind them rather than landing first.
+      raise QueueAhead.new if WriteQueue.ahead?(session)
 
       conn = session.checkout
       # Before anything else: undo whatever an earlier refusal left

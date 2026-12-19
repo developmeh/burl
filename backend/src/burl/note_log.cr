@@ -23,11 +23,12 @@ module Burl
     class_getter replayed_at : String? = nil
 
     # Runs the block with this process's rows attributed to a write-log
-    # entry: `via` 'log', and the entry's `by` and `at`. Restores the
-    # three on the way out, raise or not.
-    def self.replaying(by : String?, at : String, &)
+    # entry: `via` 'log', or 'queue' for the window's queue (ADR-0074),
+    # and the entry's `by` and `at`. Restores the three on the way out,
+    # raise or not.
+    def self.replaying(by : String?, at : String, via : String = "log", &)
       saved = {@@by, @@via, @@replayed_at}
-      @@by, @@via, @@replayed_at = by, "log", at
+      @@by, @@via, @@replayed_at = by, via, at
       begin
         yield
       ensure

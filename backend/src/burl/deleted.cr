@@ -67,7 +67,7 @@ module Burl
             # ADR-0067: where it was, and its deleted twin, with the delete.
             notes.log!(id, "delete", note.parent_id, note.sort_key)
           end
-        rescue ex : NewerFileRefused | UnknownSchemaRefused
+        rescue ex : NewerFileRefused | UnknownSchemaRefused | HeldElsewhereRefused | WriteRefused | QueueAhead
           # A newer file: kept in the write log, with the place it left
           # (WLOG-7). Around the window, which is refused before anything
           # inside it runs.
@@ -88,7 +88,7 @@ module Burl
         place!(notes, trashed.id, note.archived?, trashed.parent_id, trashed.sort_key)
         notes.log!(trashed.id, "restore")
       end
-    rescue ex : NewerFileRefused | UnknownSchemaRefused
+    rescue ex : NewerFileRefused | UnknownSchemaRefused | HeldElsewhereRefused | WriteRefused | QueueAhead
       # A newer file: kept as a `restore` to the place it left (WLOG-7).
       raise ex if ex.is_a?(KeptInLog)
       keep_restore!(notes, trashed.id, trashed.parent_id, trashed.sort_key, ex)
@@ -125,7 +125,7 @@ module Burl
           place!(notes, id, into_archive, parent_id, sort_key)
           notes.log!(id, "restore")
         end
-      rescue ex : NewerFileRefused | UnknownSchemaRefused
+      rescue ex : NewerFileRefused | UnknownSchemaRefused | HeldElsewhereRefused | WriteRefused | QueueAhead
         # A newer file: kept as a `restore` to the place it would have
         # gone (WLOG-7). Around the window, as `.trash!`'s is.
         raise ex if ex.is_a?(KeptInLog)

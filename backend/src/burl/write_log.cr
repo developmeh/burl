@@ -72,11 +72,21 @@ module Burl
     # `from_parent` (a parent's row id, nil for the top of the tree) and
     # `from_sort_key` are a `move`'s and a `delete`'s old place, in the
     # columns `note_log` keeps them in (ADR-0070 section 1).
+    #
+    # **Or the window's queue takes it** (ADR-0074 section 2): on a
+    # database burl-ui attached a queue to, a write refused by the lock,
+    # or made while earlier changes still wait, becomes a queue entry of
+    # the same shape, and `Queued` is raised instead. Any refusal that is
+    # neither the lock nor a newer file is raised unchanged.
     def self.keep!(session : Merkle::Session, kind : String, note : Int64 | String,
                    base : String?, change : String, refused : Exception,
                    from_parent : Int64? = nil, from_sort_key : String? = nil) : NoReturn
       raise ArgumentError.new("#{kind.inspect} is not a write_log kind") unless KINDS.includes?(kind)
       raise refused unless session.is_a?(DB::Database)
+      if (queue = WriteQueue.for(session)) && !queue.landing? && (WriteQueue.lock?(refused) || queue.waiting?)
+        queue!(queue, session, kind, note, base, change, refused, from_parent, from_sort_key)
+      end
+      raise refused unless refused.is_a?(NewerFileRefused | UnknownSchemaRefused)
       seq, stable_id = WriteTransaction.open(session, log_only: true) do |conn|
         raise refused unless SchemaKnowledge.log_frozen?(conn)
         stable = note.is_a?(String) ? note : conn.query_one?("SELECT stable_id FROM notes WHERE id = ?", note, as: String)
@@ -89,6 +99,19 @@ module Burl
         {conn.scalar("SELECT last_insert_rowid()").as(Int64), stable}
       end
       raise KeptInLog.new(seq, stable_id, refused)
+    end
+
+    # `.keep!`'s queue arm: the entry `.keep!` would have logged, appended
+    # to the window's queue file, then `Queued`. The ids are read without
+    # the lock, which reads do not need.
+    private def self.queue!(queue : WriteQueue, session : DB::Database, kind : String, note : Int64 | String,
+                            base : String?, change : String, refused : Exception,
+                            from_parent : Int64?, from_sort_key : String?) : NoReturn
+      stable = note.is_a?(String) ? note : session.query_one?("SELECT stable_id FROM notes WHERE id = ?", note, as: String)
+      raise refused unless stable
+      parent = from_parent.try { |pid| session.query_one?("SELECT stable_id FROM notes WHERE id = ?", pid, as: String) }
+      seq = queue.append!(kind, stable, base, change, parent, from_sort_key)
+      raise Queued.new(seq, stable, refused)
     end
 
     # A `move`'s and a `restore`'s change (ADR-0070 section 1, shapes named

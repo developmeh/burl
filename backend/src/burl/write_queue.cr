@@ -1,0 +1,365 @@
+require "json"
+require "./write_transaction"
+require "./write_log"
+require "./file_settings"
+require "./identity_link"
+require "./version"
+
+module Burl
+  # The window's write queue (ADR-0074, plan 2623): a file beside the
+  # notebook that keeps the window's note writes while another process
+  # holds the write lock, until the window can add them to the notebook.
+  #
+  # The file is JSON lines. The first line is a header, and every other
+  # line is one entry: a `write_log` row of log format 1 (ADR-0070
+  # section 1), byte for byte in `base` and `change`, plus `group` and
+  # `cancel`. So an entry lands through the writers that replay the log
+  # (`Notes#land_queued!`), merges three ways in the same place, and sends
+  # a clash to the same write-conflict queue.
+  #
+  # **Landing once** needs a mark the notebook commits with each entry,
+  # and the mark is a copy-local `file_settings` key, `queue_applied.<queue
+  # id>` (ADR-0074 section 3), so there is no format change. An entry at
+  # or below the mark has landed. The file is deleted when every entry
+  # has, then the key: a key with no file is harmless, and a file whose
+  # entries are all at or below its key is deleted unread.
+  #
+  # Only burl-ui attaches a queue to its database (`.attach`), and only
+  # for its own notebook. Nothing else ever queues.
+  class WriteQueue
+    # The file's format: the header and the entries' keys and kinds. A new
+    # entry kind, such as a record kind under ADR-0069 R1, is a new number.
+    FORMAT = 1
+
+    # `burl.burl-queue` beside `burl.burl`, as SQLite's `burl.burl-wal`.
+    SUFFIX = "-queue"
+
+    # The mark's key, before the queue id (ADR-0074 section 3).
+    KEY_PREFIX = FileSettings::QUEUE_APPLIED_PREFIX
+
+    # The kinds format 1 carries: write log format 1's six, and `cancel`.
+    KINDS = WriteLog::KINDS + %w[cancel]
+
+    # The queue file is not one this build may land: a format it does not
+    # know, a notebook other than the one at its path, or a line in the
+    # middle that is not an entry. It is left in place.
+    class Unusable < Exception
+    end
+
+    # The file is held by another window (its `flock`), so this one does
+    # not queue.
+    class Taken < Exception
+    end
+
+    struct Header
+      include JSON::Serializable
+
+      getter burl_queue : Int32
+      getter queue : String
+      getter notebook : String
+      getter created : String
+      getter writer : String
+
+      def initialize(@burl_queue, @queue, @notebook, @created, @writer)
+      end
+    end
+
+    # One entry. The first ten keys are `write_log`'s columns.
+    struct Line
+      include JSON::Serializable
+
+      getter seq : Int64
+      getter at : String
+      getter note : String
+      getter kind : String
+      getter base : String?
+      getter change : String
+      getter from_parent : String?
+      getter from_sort_key : String?
+      getter by : String?
+      getter writer : String
+      # Entries of one gesture share a group, and land in one transaction.
+      @[JSON::Field(emit_null: false)]
+      getter group : String?
+      # A `cancel` entry's target: the `seq` of an entry that never lands.
+      @[JSON::Field(emit_null: false)]
+      getter cancel : Int64?
+
+      def initialize(@seq, @at, @note, @kind, @base, @change, @from_parent, @from_sort_key,
+                     @by, @writer, @group = nil, @cancel = nil)
+      end
+
+      # The entry as the write log's replay writers take it.
+      def entry : WriteLog::Entry
+        WriteLog::Entry.new(seq, at, note, kind, base, change, by)
+      end
+    end
+
+    # What `.read` found in a queue file.
+    record Contents, header : Header, lines : Array(Line)
+
+    # What `#land!` did: how many entries landed, and whether the file is
+    # gone. `stuck` is the entry a writer refused, which stays with every
+    # entry after it.
+    record Landed, landed : Int32, emptied : Bool, stuck : Line? = nil
+
+    # The queues attached to databases, by the database's `object_id`.
+    @@attached = {} of UInt64 => WriteQueue
+
+    # Attaches a queue to `session`, the database opened on `notebook`.
+    # A queue file already there (one a crash or a close left) is taken
+    # over when it is this notebook's, and its entries wait to land.
+    # Raises `Taken` when another window holds the file.
+    def self.attach(session : DB::Database, notebook : String) : WriteQueue
+      queue = new(session, notebook)
+      @@attached[session.object_id] = queue
+      queue
+    end
+
+    # The queue attached to `session`, or nil.
+    def self.for(session : DB::Database | DB::Connection) : WriteQueue?
+      session.is_a?(DB::Database) ? @@attached[session.object_id]? : nil
+    end
+
+    # Detaches `session`'s queue and lets go of its file, which stays.
+    def self.detach(session : DB::Database) : Nil
+      @@attached.delete(session.object_id).try(&.release)
+    end
+
+    # Must a write on `session` wait behind the queue? Yes while entries
+    # wait, except inside the queue's own landing.
+    def self.ahead?(session : DB::Database | DB::Connection) : Bool
+      return false if @@attached.empty?
+      queue = self.for(session) || return false
+      queue.waiting? && !queue.landing?
+    end
+
+    # Is `refused` the lock, rather than anything else a write can meet?
+    # Another process's `BEGIN IMMEDIATE` (`SQLITE_BUSY`, `SQLITE_LOCKED`),
+    # a file opened held (`HeldElsewhereRefused` itself, never its damaged
+    # or unwritable subclasses), or this queue's own wait.
+    def self.lock?(refused : Exception) : Bool
+      case refused
+      when QueueAhead           then true
+      when NoFileHeldError      then false
+      when WriteRefused         then {5, 6}.includes?(refused.code & 0xff)
+      when HeldElsewhereRefused then refused.class == HeldElsewhereRefused
+      else                           false
+      end
+    end
+
+    # The queue file beside `notebook`.
+    def self.path_for(notebook : String) : String
+      "#{notebook}#{SUFFIX}"
+    end
+
+    # Reads the queue file at `path`. A last line with no newline, or one
+    # that is not JSON, is a torn append and is dropped; any other line
+    # that is not an entry, or a header this build cannot land, raises
+    # `Unusable`.
+    def self.read(path : String) : Contents
+      text = File.read(path)
+      rows = text.split('\n')
+      # After the last newline: "" when the last append finished, and
+      # otherwise the part of a line a crash cut off. Dropped either way.
+      rows.pop
+      raise Unusable.new("#{path} has no header") if rows.empty?
+      header = parse(Header, rows.shift, path)
+      unless header.burl_queue == FORMAT
+        raise Unusable.new("#{path} is queue format #{header.burl_queue}; this burl reads #{FORMAT}")
+      end
+      lines = rows.map { |row| parse(Line, row, path) }
+      lines.each do |line|
+        raise Unusable.new("#{path} holds a #{line.kind.inspect} entry") unless KINDS.includes?(line.kind)
+      end
+      Contents.new(header, lines)
+    end
+
+    private def self.parse(type : T.class, row : String, path : String) : T forall T
+      T.from_json(row)
+    rescue ex : JSON::ParseException
+      raise Unusable.new("#{path}: a line that is not a queue entry: #{ex.message}")
+    end
+
+    getter path : String
+    getter notebook : String
+    getter queue_id : String
+
+    @session : DB::Database
+    @file : File? = nil
+    @next_seq : Int64 = 1_i64
+    # Entries appended and not yet known to have landed.
+    @waiting : Int32 = 0
+    @landing = false
+
+    private def initialize(@session : DB::Database, @notebook : String)
+      @path = WriteQueue.path_for(@notebook)
+      @queue_id = Notes.new_stable_id
+      if File.exists?(@path)
+        take_file!
+        contents = WriteQueue.read(@path)
+        check_notebook!(contents.header)
+        @queue_id = contents.header.queue
+        @next_seq = (contents.lines.max_of?(&.seq) || 0_i64) + 1
+        @waiting = contents.lines.count { |line| line.seq > mark }
+      end
+    end
+
+    # Do entries wait to land?
+    def waiting? : Bool
+      @waiting > 0
+    end
+
+    # Is this queue landing its entries right now?
+    def landing? : Bool
+      @landing
+    end
+
+    # The mark's key in `file_settings`.
+    def key : String
+      "#{KEY_PREFIX}#{@queue_id}"
+    end
+
+    # The last entry that landed, read off the notebook.
+    def mark : Int64
+      FileSettings.value_on(@session, key).try(&.to_i64?) || 0_i64
+    end
+
+    # Appends one entry and answers its `seq`. One `write` of one line,
+    # flushed to the kernel, so a crash of burl alone loses nothing. The
+    # `fsync` is `#sync!`'s, which the window runs off the frame.
+    def append!(kind : String, note : String, base : String?, change : String,
+                from_parent : String? = nil, from_sort_key : String? = nil,
+                group : String? = nil, cancel : Int64? = nil) : Int64
+      raise ArgumentError.new("#{kind.inspect} is not a queue entry kind") unless KINDS.includes?(kind)
+      file = open_for_append!
+      seq = @next_seq
+      line = Line.new(seq, Time.utc.to_s("%Y-%m-%dT%H:%M:%S.%3NZ"), note, kind, base, change,
+        from_parent, from_sort_key, NoteLog.by, VERSION, group, cancel)
+      file.print(line.to_json, '\n')
+      file.flush
+      @next_seq += 1
+      @waiting += 1
+      seq
+    end
+
+    # Makes every appended line durable: the one `fsync`, off the frame.
+    def sync! : Nil
+      @file.try(&.fsync)
+    end
+
+    # Lands every waiting entry, in order, each group in one write window
+    # with the mark (`Notes#land_queued!`). Stops at the first entry a
+    # writer refuses, or at the lock, which `WriteRefused` reports to the
+    # caller as it would for any write. When every entry has landed, the
+    # file goes, then the key.
+    def land!(notes : Notes) : Landed
+      return Landed.new(0, true) unless File.exists?(@path)
+      contents = WriteQueue.read(@path)
+      check_notebook!(contents.header)
+      cancelled = contents.lines.compact_map(&.cancel).to_set
+      landed = 0
+      @landing = true
+      begin
+        batches(contents.lines).each do |batch|
+          next if batch.last.seq <= mark
+          live = batch.reject { |line| line.kind == "cancel" || cancelled.includes?(line.seq) }
+          begin
+            landed += notes.land_queued!(live.map(&.entry), key, batch.last.seq)
+          rescue ex : ReadOnly::Refused | JSON::ParseException | TypeCastError
+            @waiting = contents.lines.count { |line| line.seq > mark }
+            return Landed.new(landed, false, batch.first)
+          end
+        end
+      ensure
+        @landing = false
+      end
+      empty!
+      Landed.new(landed, true)
+    end
+
+    # Lets go of the file, which stays for the next open.
+    def release : Nil
+      @file.try(&.close)
+      @file = nil
+    end
+
+    # Consecutive entries of one group form one batch; every other entry
+    # is a batch of its own.
+    private def batches(lines : Array(Line)) : Array(Array(Line))
+      batches = [] of Array(Line)
+      lines.each do |line|
+        last = batches.last?
+        if last && (group = line.group) && last.last.group == group
+          last << line
+        else
+          batches << [line]
+        end
+      end
+      batches
+    end
+
+    # Every entry landed: the file goes first, then the key, in a window
+    # of its own, so a crash between the two leaves only a harmless key.
+    private def empty! : Nil
+      release
+      File.delete?(@path)
+      @waiting = 0
+      @next_seq = 1_i64
+      @queue_id = Notes.new_stable_id
+      @landing = true
+      begin
+        # Every queue key, not only this queue's: one window queues for a
+        # notebook, so any other is a key an earlier deletion was refused
+        # for, and goes now.
+        WriteTransaction.open(@session) do |conn|
+          went = conn.exec("DELETE FROM file_settings WHERE key LIKE ? ESCAPE '\\'",
+            "#{KEY_PREFIX.gsub('_', "\\_")}%").rows_affected
+          Merkle.new(conn).update_root! if went > 0
+        end
+      rescue SQLite3::Exception
+        # The lock again. The keys are harmless without their file, and
+        # the next queue that empties removes them.
+      ensure
+        @landing = false
+      end
+    end
+
+    private def open_for_append! : File
+      if file = @file
+        return file
+      end
+      fresh = !File.exists?(@path)
+      take_file!
+      file = @file.not_nil!
+      if fresh || file.size == 0
+        header = Header.new(FORMAT, @queue_id, notebook_id, Time.utc.to_s("%Y-%m-%dT%H:%M:%S.%3NZ"), "burl #{VERSION}")
+        file.print(header.to_json, '\n')
+        file.flush
+      end
+      file
+    end
+
+    # Opens the file to append and takes its `flock`, or raises `Taken`.
+    private def take_file! : Nil
+      return if @file
+      file = File.open(@path, "a")
+      begin
+        file.flock_exclusive(blocking: false)
+      rescue ex : IO::Error
+        file.close
+        raise Taken.new("another burl window holds #{@path}")
+      end
+      @file = file
+    end
+
+    private def check_notebook!(header : Header) : Nil
+      return if header.notebook == notebook_id
+      raise Unusable.new("#{@path} was made for notebook #{header.notebook}, not #{notebook_id}")
+    end
+
+    private def notebook_id : String
+      Identity::Link.notebook_of(@session) || ""
+    end
+  end
+end

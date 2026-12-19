@@ -136,8 +136,16 @@ module Burl
     # nothing into them.
     DECOR_BASE_PREFIX = "decor_base."
 
+    # The window's queue mark (ADR-0074 section 3): `queue_applied.<queue
+    # id>`, the `seq` of the last queued entry that landed, written in the
+    # same commit as that entry (`Notes#land_queued!`). Copy-local, on
+    # `decor_base.`'s precedent: it describes a queue file beside this one
+    # file, so a drain neither carries it nor merges it.
+    QUEUE_APPLIED_PREFIX = "queue_applied."
+
     def self.copy_local?(key : String) : Bool
-      COPY_LOCAL_KEYS.includes?(key) || key.starts_with?(DECOR_BASE_PREFIX)
+      COPY_LOCAL_KEYS.includes?(key) || key.starts_with?(DECOR_BASE_PREFIX) ||
+        key.starts_with?(QUEUE_APPLIED_PREFIX)
     end
 
     def self.decor_base_key(copy_id : String) : String
