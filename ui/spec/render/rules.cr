@@ -5593,6 +5593,14 @@ class Rules
         check "expected STEPS row #{run_step_index} #{run_step_want.inspect}, got #{@manifest.recipe_run_steps[run_step_index]?.inspect}" do
           @manifest.recipe_run_steps[run_step_index]? == run_step_want
         end
+      when "recipe_run_steps"
+        # `recipe_run_steps N`: the STEPS column has exactly N rows, so a
+        # row that must not be drawn under the last step is checked too
+        # (RL8, frame rl8-14: no count-changed line when the count held).
+        run_steps_want = parts[1].to_i
+        check "expected #{run_steps_want} STEPS rows, got #{@manifest.recipe_run_steps.inspect}" do
+          @manifest.recipe_run_steps.size == run_steps_want
+        end
       when "recipe_run_line"
         # One line of the right column, the preview or the accept panel,
         # exactly.

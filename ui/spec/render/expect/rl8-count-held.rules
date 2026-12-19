@@ -1,0 +1,9 @@
+# Plan 430 RL8 unit 3b1 (AC 7, the other side of frame rl8-14): nothing moved
+# between the preview and the run, so the run files the 3 tasks the preview
+# counted and draws no line under its row.
+mode Tree
+row 0 title File the new tasks
+recipe_run_panel steps
+recipe_run_status done
+recipe_run_step 3 ok  line 6  File, 3 tasks  written
+recipe_run_steps 4

@@ -1,0 +1,13 @@
+# Plan 430 RL8 unit 3b1 (frame rl8-06, AC 2 and 3): opened, the row lists the
+# first three tasks, each with the move and the row it would make, then show
+# all 500, then the empty clause, which changes nothing. Nothing is written.
+mode Tree
+row 0 title File the new tasks
+recipe_run_panel preview
+recipe_run_line v File, 500 times   close
+recipe_run_line task 1: Buy stamps +home
+recipe_run_line would move it from Inbox to Today
+recipe_run_line would add a row to Filed:  Buy stamps +home | 2026-08-23
+recipe_run_line task 3: Return the library books +home
+recipe_run_line show all 500
+recipe_run_line no tasks left: changes nothing

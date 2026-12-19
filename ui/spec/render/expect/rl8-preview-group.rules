@@ -1,0 +1,7 @@
+# Plan 430 RL8 unit 3b1 (frame rl8-05, AC 3): File new into [[Today]] goes
+# through 500 tasks, and its preview is one closed row with open after it.
+mode Tree
+row 0 title File the new tasks
+recipe_run_panel preview
+recipe_run_line line 6   File new into [[Today]]
+recipe_run_line > File, 500 times   open

@@ -1,0 +1,10 @@
+# Plan 430 RL8 unit 3b1 (frame rl8-14, AC 7): the preview counted 3 tasks; a
+# fourth was moved into the Inbox before the run, which compiles again when it
+# starts, so it files 4 and says, under its row, that the preview had 3.
+mode Tree
+row 0 title File the new tasks
+recipe_run_panel steps
+recipe_run_status done
+recipe_run_step 3 ok  line 6  File, 4 tasks  written
+recipe_run_step 4     The preview had 3 tasks; 4 ran.
+recipe_run_steps 5

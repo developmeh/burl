@@ -1,0 +1,9 @@
+# Plan 430 RL8 unit 3b1 (frame rl8-07, AC 3): the preview's compile, off the
+# frame, has counted 212 tasks and waits there (a script's hook), so the row
+# reads its count so far and the first task's changes; the window draws.
+mode Tree
+row 0 title File the new tasks
+recipe_run_panel preview
+recipe_run_line v File, counting...  212 so far
+recipe_run_line task 1: Buy stamps +home
+recipe_run_line would move it from Inbox to Today
