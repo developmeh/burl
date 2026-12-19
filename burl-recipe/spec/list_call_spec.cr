@@ -273,6 +273,17 @@ describe "BurlRecipe, a verb that goes through a list" do
 end
 
 describe "BurlRecipe, the loops a verb may not make" do
+  # A note's own File, written after the recipe: its clause for an empty
+  # list differs from its clause for a list only by `no`, which tells the
+  # two apart, so neither is marked as the other's twin.
+  it "does not mark a private verb's clause for an empty list as a twin of its list clause" do
+    host = list_host
+    body = LIST_RECIPE + "\n\n" + LIST_FILE[2]
+    vocabulary = list_vocabulary(host, [] of {Int64, String, String})
+    BurlRecipe::Linter.new(body, vocabulary, BurlRecipe::Graph.new(vocabulary), 1_i64, title: "R").run
+      .reject(&.info).map(&.message).should be_empty
+  end
+
   it "marks a verb that calls itself with its whole list" do
     file = {7_i64, "File", LIST_FILE[2].sub("  File others into dest", "  File items into dest")}
     list_marks(list_host, [file], 7_i64).should contain(

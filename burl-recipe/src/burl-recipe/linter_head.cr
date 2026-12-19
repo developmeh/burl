@@ -62,7 +62,9 @@ module BurlRecipe
       end
       @locals.each do |other|
         next if other.line >= block.line || other.skeleton != sig.skeleton
-        next unless other.slots.map(&.kind) == sig.slots.map(&.kind)
+        # A clause for an empty list (`{items: no tasks}`) is told apart from
+        # the clause for the list by its `no` (RL8).
+        next unless other.slots.map { |s| {s.kind, s.empty} } == sig.slots.map { |s| {s.kind, s.empty} }
         add(block.line, block.head_at, stop, "This verb reads the same as line #{other.line}'s, with the same kinds. Give one of them other words or other kinds.")
       end
     end
