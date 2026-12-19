@@ -404,11 +404,11 @@ describe "searching the verbs (plan 430, slice 0)" do
     # archive sorts first by name. "ret" is inside retitle's name (rank 1);
     # its letters are in order in archive's pattern, "archive {id: note}".
     matches = Burl::Verbs.matching("re")
-    matches.map { |m| {m.verb.verb_spec.name, m.rank} }.should eq([{"attachment.rename", 0}, {"note.retitle", 0}, {"note.from_template", 1}, {"note.archive", 2}, {"rows.add", 2}, {"seen.clear_all", 2}, {"task.move", 2}, {"attachment.move", 3}, {"tasks.move", 3}])
-    Burl::Verbs.matching("ret").map { |m| {m.verb.verb_spec.name, m.rank} }.should eq([{"note.retitle", 1}, {"attachment.rename", 2}, {"note.archive", 2}, {"note.from_template", 2}, {"rows.add", 2}, {"seen.clear_all", 2}, {"task.move", 2}])
+    matches.map { |m| {m.verb.verb_spec.name, m.rank} }.should eq([{"attachment.rename", 0}, {"note.retitle", 0}, {"note.from_template", 1}, {"note.archive", 2}, {"rows.add", 2}, {"rows.add_one", 2}, {"seen.clear_all", 2}, {"task.move", 2}, {"attachment.move", 3}, {"tasks.move", 3}, {"tasks.move_one", 3}])
+    Burl::Verbs.matching("ret").map { |m| {m.verb.verb_spec.name, m.rank} }.should eq([{"note.retitle", 1}, {"attachment.rename", 2}, {"note.archive", 2}, {"note.from_template", 2}, {"rows.add", 2}, {"rows.add_one", 2}, {"seen.clear_all", 2}, {"task.move", 2}])
     Burl::Verbs.matching("rtit").map(&.verb.verb_spec.name).should eq(["attachment.rename", "note.retitle"])
     Burl::Verbs.matching("flag").map { |m| {m.verb.verb_spec.name, m.rank} }.should eq([{"note.archive", 3}])
-    Burl::Verbs.matching("").map(&.verb.verb_spec.name).should eq(["attachment.move", "attachment.rename", "note.archive", "note.from_template", "note.retitle", "rows.add", "seen.clear_all", "task.move", "tasks.move"])
+    Burl::Verbs.matching("").map(&.verb.verb_spec.name).should eq(["attachment.move", "attachment.rename", "note.archive", "note.from_template", "note.retitle", "rows.add", "rows.add_one", "seen.clear_all", "task.move", "tasks.move", "tasks.move_one"])
   end
 
   it "puts this notebook's verbs before built-ins, whatever their rank" do
