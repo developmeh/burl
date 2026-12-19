@@ -302,6 +302,24 @@ describe "burl-backend guidance PATH NOTE accept (GUIDE-CLI)" do
       ggc_guidance(db).removed(note.id).should be_nil
     end
   end
+
+  it "asks the key before it accepts a removal, and accepts nothing with the key locked" do
+    with_ggc_home do |db, path, lenovo|
+      note = ggc_note(db, "Work")
+      ggc_guidance(db).accept!(note.id)
+      mcp = Burl::Attribution::Writer.new("burl-mcp on lenovo", "mcp", "lenovo")
+      Burl::Guidance.new(db.db, writer: mcp).set(note.id, [] of String)
+      db.save
+      # Setup control: a removal waits.
+      ggc_guidance(db).removed(note.id).should_not be_nil
+      lenovo.held = false
+      code, _, err, asked = ggc_cli(["guidance", path, note.id.to_s, "accept"], "accept")
+      {code, err}.should eq({1, "burl-backend: lenovo's key is locked in ssh-agent. Run ssh-add, then retry.\n"})
+      {asked.size, lenovo.asked}.should eq({1, 1})
+      # The removal still waits.
+      ggc_guidance(db).removed(note.id).should_not be_nil
+    end
+  end
 end
 
 describe "burl-backend guidance PATH NOTE unaccept|stop|unstop|enable|disable (GUIDE-CLI)" do
@@ -351,7 +369,7 @@ describe "burl-backend guidance PATH NOTE unaccept|stop|unstop|enable|disable (G
     end
   end
 
-  it "writes nothing for another verb's word, with no terminal or with the key locked; nor, for enable and disable, with identity off" do
+  it "writes nothing for another verb's word, with no terminal or with the key locked, or with identity off" do
     with_ggc_home do |db, path, lenovo|
       note = ggc_note(db, "Work")
       id = note.id.to_s
@@ -370,9 +388,8 @@ describe "burl-backend guidance PATH NOTE unaccept|stop|unstop|enable|disable (G
         lenovo.held = false
         ggc_cli(["guidance", path, id, verb], verb)[2].should eq("burl-backend: lenovo's key is locked in ssh-agent. Run ssh-add, then retry.\n")
         lenovo.held = true
-        # Identity off is ruled for enable and disable (REVIEW 2187, item
-        # 7); for the other three it waits for an answer on note 2664.
-        next if or_app.empty?
+        # Identity off (REVIEW 2187, item 7; Paul on note 2664 for unaccept,
+        # stop and unstop: "Not allowed with identity off, the same as accept").
         saved = Burl::Attribution.identity
         Burl::Attribution.identity = nil
         begin
