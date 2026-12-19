@@ -89,6 +89,24 @@ describe "the one-item built-ins (plan 430, RL8 unit 4a)" do
     end
   end
 
+  # Predicted: the task's line was edited after it was read, so the move
+  # is refused with REVIEW 2150 item 4's sentence, as the list form's is,
+  # and neither note changes.
+  it "refuses a task whose line changed after it was read" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      inbox = notes.create(nil, "Inbox", format: "todotxt", body: "Call plumber +home")
+      today = notes.create(nil, "Today", format: "todotxt", body: "Walk +health")
+      task = oi_task(notes, inbox.id, 0)
+      notes.set_body(inbox.id, "Call the plumber +home")
+      expect_raises(Burl::Verbs::Refused, "Call plumber +home changed in Inbox while the run was going") do
+        oi_verb("tasks.move_one").run(notes, oi_args(task, today.id))
+      end
+      notes.find(inbox.id).not_nil!.body.should eq("Call the plumber +home")
+      notes.find(today.id).not_nil!.body.should eq("Walk +health")
+    end
+  end
+
   # Predicted: one row, the task's text then the run's day, and the undo
   # takes it out.
   it "adds one row for a task, and undoes it" do
