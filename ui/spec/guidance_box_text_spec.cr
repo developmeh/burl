@@ -183,6 +183,41 @@ describe "leaving the guidance editor when the lines are not the stored text (pl
     end
   end
 
+  it "opens the editor on the stored text when the note holds no lines for it" do
+    with_gbx(GBX_NO_LINES) do |app|
+      app.show_guidance_box!
+      shown = app.gbx_row_texts
+      app.enter_guidance_editor!
+      app.gbx_mode.should eq(Burl::UI::App::Mode::EditGuidance)
+      app.gbx_editor_text.should eq(shown.join("\n"))
+      app.gbx_editor_text.should eq(GBX_STORED.join("\n"))
+    end
+  end
+
+  it "leaves that editor with nothing typed by saving the stored text as the note's lines: nothing is removed" do
+    with_gbx(GBX_NO_LINES, accepted: true) do |app, db, guided|
+      guidance = Burl::Guidance.new(db.db)
+      app.show_guidance_box!
+      app.enter_guidance_editor!
+      app.leave_guidance_editor!
+      2.times { app.gbx_frame! }
+
+      app.gbx_mode.should eq(Burl::UI::App::Mode::Tree)
+      guidance.of(guided.id).map(&.text).should eq(GBX_STORED)
+      guidance.accepted_lines(guided.id).should eq(GBX_STORED)
+      app.gbx_row_texts.should eq(GBX_STORED)
+      app.guidance_standing.should eq(Burl::Guidance::Standing::Same)
+      # No removal waits: the note still holds its guidance.
+      guidance.removed(guided.id).should be_nil
+      # The same words in new lines are a new stored text (a line's id
+      # is part of it), so the earlier press does not cover it and the
+      # strip asks again.
+      guidance.cascade(guided.id).complete?.should be_false
+      app.guidance_offer_visible?.should be_true
+      app.guidance_offer_buttons.map(&.label).should eq(["Accept guidance", "Not now"])
+    end
+  end
+
   it "saves lines that had no stored text, and then offers the press" do
     with_gbx(GBX_LINE_ONLY, on: :plain) do |app, db, plain|
       app.show_guidance_box!
