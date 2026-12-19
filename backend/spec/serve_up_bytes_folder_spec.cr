@@ -55,6 +55,13 @@ private def subf_waiting(host : Burl::Serve::Host, body : String | Bytes) : Stri
   File.join(host.@up_bytes_root.not_nil!, Digest::SHA256.hexdigest(Burl::Fork::CODE_HOLDER)[0, 16], Digest::SHA256.hexdigest(body))
 end
 
+# The regular files directly in `host`'s own folder: an upload's body
+# while it is read, and nothing once the request is answered.
+private def subf_body_files(host : Burl::Serve::Host) : Array(String)
+  root = host.@up_bytes_root.not_nil!
+  Dir.children(root).select { |name| File.info?(File.join(root, name), follow_symlinks: false).try(&.file?) }
+end
+
 private def subf_old(path : String) : Nil
   File.utime(Time.utc - 2.hours, Time.utc - 2.hours, path)
 end
@@ -236,6 +243,7 @@ describe "bytes sent ahead of an upload (plan 2638, SP1)" do
               response.status_code.should eq(409)
               JSON.parse(response.body)["lacking"].as_a.map(&.as_s).should eq([Burl::Attachments.content_digest(bytes)])
               Burl::Serve::Client.send_up(second.base_url, second_gate.code, sender, held).not_nil!.nothing_to_do.should be_false
+              subf_body_files(second).should be_empty
             end
           ensure
             sender.close
@@ -306,6 +314,33 @@ describe "a chunked file sent ahead of an upload (plan 2638, SP1)" do
           sender.close
         end
       end
+    end
+  end
+end
+
+describe "the body of an upload (plan 2638, SP1)" do
+  it "is written in the host's own folder, so only that folder sits directly in the spool" do
+    subf_with_host do |host, gate, _home, spool|
+      subf_send_bytes(host, gate, "bytes sent ahead").should eq(204)
+      subf_sweep(host, gate)
+      Dir.children(spool).should eq([File.basename(host.@up_bytes_root.not_nil!)])
+      Dir.children(spool).each do |name|
+        name.should start_with("burl-sync-up-")
+        File.info(File.join(spool, name), follow_symlinks: false).directory?.should be_true
+      end
+    end
+  end
+
+  it "is gone once the request is answered, when it is taken and when it is refused" do
+    subf_with_host do |host, gate, _home, spool|
+      subf_send_bytes(host, gate, "bytes sent ahead").should eq(204)
+      subf_body_files(host).should be_empty
+      HTTP::Client.post("#{host.base_url}#{Burl::Serve::Host::SYNC_UP_FILE_ROUTE}?digest=#{"a" * 64}",
+        headers: HTTP::Headers{Burl::Serve::Host::CODE_HEADER => gate.code}, body: "not those bytes").status_code.should eq(400)
+      subf_body_files(host).should be_empty
+      subf_sweep(host, gate)
+      subf_body_files(host).should be_empty
+      Dir.children(spool).should eq([File.basename(host.@up_bytes_root.not_nil!)])
     end
   end
 end

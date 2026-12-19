@@ -1592,9 +1592,10 @@ describe "POST /sync/up from a paired machine" do
         JSON.parse(response.body)["theirs_root"].as_s.should eq(sender.merkle.root_hash)
         sreq_home_body(s).should contain("sent by diff")
         s.db.db.scalar("SELECT count(*) FROM merkle_roots WHERE name LIKE 'sync-up:%'").as(Int64).should eq(0)
-        # And an upload that sent no bytes makes no folder for them
-        # (burl-ui-spec's leak guard found them on 57e8494e0).
-        s.host.@up_bytes_root.should be_nil
+        # And an upload that sent no bytes leaves nothing in the host's folder
+        # (burl-ui-spec's leak guard found them on 57e8494e0): its body is
+        # gone, and no sender's folder was made.
+        Dir.children(s.host.@up_bytes_root.not_nil!).should be_empty
       end
     end
   end
