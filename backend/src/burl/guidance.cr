@@ -160,9 +160,16 @@ module Burl
         # resolver's, which applies a decision rather than making an edit.
         ReadOnly.check!(conn, note_id, ReadOnly::Write::Guidance)
         current = of(note_id)
-        # Only skips the rehash: the matching below would keep every row
-        # of an unchanged save anyway, and its hash with them.
-        next if current.map(&.text) == lines
+        # Unchanged lines skip the rewrite: the matching below would keep
+        # every row anyway. They skip the rehash too only when the stored
+        # text is already these lines; when it is not (lines written with
+        # no rehash), the save makes it so, and the hash moves with it.
+        if current.map(&.text) == lines
+          next if (accepted_lines(note_id) || [] of String) == lines
+          @merkle.touch!(note_id)
+          record_writer!(conn, note_id)
+          next
+        end
 
         # One slot per new line: the row it keeps, or nil for an insert.
         slots = Array(Line?).new(lines.size, nil)
@@ -876,6 +883,54 @@ module Burl
       waiting = GuidanceWrites.removal(@db, note.stable_id, press(note.stable_id)) || return nil
       Removed.new(GuidanceWrites.writer(@db, note.stable_id, GuidanceWrites::REMOVED),
         waiting.last_hash.try { |hash| lines_of(hash) })
+    end
+
+    # How a note's guidance lines stand against its stored text, the
+    # text `#accept!` names and `#cascade` returns.
+    enum Standing
+      # No lines and no stored text.
+      None
+      # The lines are the stored text: every file burl alone wrote.
+      Same
+      # A stored text, and lines that are not it or no lines at all.
+      LinesDiffer
+      # Lines, and no stored text that names them: nothing a press
+      # can accept.
+      NotInForce
+
+      # Whether the lines and the stored text say the same thing.
+      def agrees? : Bool
+        none? || same?
+      end
+    end
+
+    # What a person reads for a note's guidance before deciding: the
+    # stored text when there is one, else the lines, and how the two
+    # stand.
+    record Reading, lines : Array(String), standing : Standing
+
+    # The reading for `note_id`. The one place that compares a note's
+    # lines with its stored text; the guidance box draws `lines`.
+    def reading(note_id : Int64) : Reading
+      rows = of(note_id).map(&.text)
+      stored = accepted_lines(note_id)
+      if stored.nil? || stored.empty?
+        Reading.new(rows, rows.empty? ? Standing::None : Standing::NotInForce)
+      elsif stored == rows
+        Reading.new(stored, Standing::Same)
+      else
+        Reading.new(stored, Standing::LinesDiffer)
+      end
+    end
+
+    # The lines of the note's stored guidance text, or nil when it has
+    # none this build can read. Reached every frame, as `#object_for`
+    # is, so it does not raise.
+    def accepted_lines(note_id : Int64) : Array(String)?
+      object = object_for(note_id) || return nil
+      object.blocks.compact_map { |hash| @merkle.block_object(hash).text }
+    rescue Merkle::Error
+      nil
     end
 
     # The lines of the guidance object `hash`, or nil when this file does

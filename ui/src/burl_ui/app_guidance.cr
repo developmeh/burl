@@ -270,11 +270,11 @@ module Burl
         if removed = guidance_removed
           return guidance_removed_rows(removed)
         end
-        if view.own.empty?
+        if view.shown.empty?
           return [StyledLine.new([StyledSpan.new("(none of its own)", Palette.muted, @settings.font_size)], 0)]
         end
         _, _, w, _ = guidance_header_bounds
-        guidance_markdown_rows(view.own, {w - 2 * GUIDANCE_PAD, 1}.max)
+        guidance_markdown_rows(view.shown, {w - 2 * GUIDANCE_PAD, 1}.max)
       end
 
       # How many rows the box holds this frame: the source's wrapped rows
@@ -415,6 +415,13 @@ module Burl
         return "" unless view = guidance_view
         return GUIDANCE_REMOVED_HEADER if guidance_removed
         view.enabled ? "GUIDANCE" : "GUIDANCE - disabled"
+      end
+
+      # How the selected note's guidance lines stand against its stored
+      # text (`Burl::Guidance::Standing`): the one answer the box's notice
+      # and the frame's manifest read. `None` with no note selected.
+      def guidance_standing : Burl::Guidance::Standing
+        guidance_view.try(&.standing) || Burl::Guidance::Standing::None
       end
 
       # --- drawing the section ---------------------------------------------
@@ -653,7 +660,10 @@ module Burl
       def guidance_offer_visible? : Bool
         return false unless view = guidance_view
         return false unless view.enabled
-        return false if view.own.empty? && view.removed.nil?
+        return false if view.shown.empty? && view.removed.nil?
+        # Lines no stored text names: there is nothing a press could
+        # accept, and a button that does nothing is not offered.
+        return false if view.standing.not_in_force?
         return false if view.own_accepted
         !@guidance_dismissed.includes?(view.note_id)
       end
@@ -982,7 +992,10 @@ module Burl
         # acceptance would survive without it.
         merkle = @guidance_write_fault_armed ? GuidanceWriteFaultMerkle.new(@db.db) : nil
         guidance = Burl::Guidance.new(@db.db, merkle: merkle)
-        return true if guidance.of(id).map(&.text) == lines
+        # Unless the lines are not the stored text: then leaving saves
+        # them as they are, so the text in force is the text on screen
+        # (`Burl::Guidance#set`; plan 2542, REVIEW 2656).
+        return true if guidance.of(id).map(&.text) == lines && guidance.reading(id).standing.agrees?
         begin
           guidance.set(id, lines)
         rescue Burl::ReadOnly::FromHomeRefused

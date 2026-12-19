@@ -3295,12 +3295,16 @@ module Burl
       # answer per frame rather than asking twice.
       record GuidanceView,
         note_id : Int64,
-        own : Array(String),
         own_hash : String?,
         own_accepted : Bool,
         enabled : Bool,
+        # What the box draws in reading mode, and how the note's lines
+        # stand against its stored text (`Burl::Guidance#reading`; plan
+        # 2542, REVIEW 2656). The editor opens the lines, read again there.
+        shown : Array(String),
+        standing : Burl::Guidance::Standing,
         # A removal of this note's guidance that waits for a press here (Paul,
-        # REVIEW 2561), or nil. Only ever set when `own` is empty.
+        # REVIEW 2561), or nil. Only ever set when the note holds no lines.
         removed : Burl::Guidance::Removed? = nil
 
       # Everything `#refresh_guidance_marks!`'s answer is computed from,
@@ -3443,8 +3447,10 @@ module Burl
                      # accepted, so the strip stays up and says so.
                      false
                    end
-        GuidanceView.new(note_id: id, own: own, own_hash: object.try(&.hash),
-          own_accepted: accepted, enabled: guidance.guidance_enabled?, removed: removed)
+        reading = guidance.reading(id)
+        GuidanceView.new(note_id: id, own_hash: object.try(&.hash),
+          own_accepted: accepted, enabled: guidance.guidance_enabled?,
+          shown: reading.lines, standing: reading.standing, removed: removed)
       rescue ex : SQLite3::Exception
         # **A database being swapped underneath a layout pass.**
         # `#guidance_section_h` feeds `#body_text_top`, so this runs
