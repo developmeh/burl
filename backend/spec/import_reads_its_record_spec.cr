@@ -112,6 +112,20 @@ private def irr_note(copy : Burl::Database, title : String) : Burl::Note
   Burl::Notes.new(copy.db).all.find! { |note| note.title == title }
 end
 
+# Home after such an arrival: Alpha reads `lines`, its second line names
+# no writer, and the one sender is the copy's id, which is not a key, not
+# trusted and guarded.
+private def irr_arrived_as_a_copy(home : Burl::Database, lines : Array(String)) : Nil
+  alpha = Burl::Blocks.new(home.db).of(irr_note(home, "Alpha").id)
+  alpha.map(&.text).should eq(lines)
+  Burl::Attribution.line_author(home.db, alpha[1].stable_id, alpha[1].text, alpha[1].rich_spans).should be_nil
+  copy_id = home.db.query_one("SELECT copy_id FROM published_copies", as: String)
+  senders = Burl::Senders.all(home.db)
+  senders.map(&.token).should eq([copy_id])
+  Burl::Senders.key_named?(home.db, copy_id).should be_false
+  Burl::Senders.in_force(home.db, senders.first).should eq({false, "guarded", false})
+end
+
 # A frozen schema, replayed into a file and opened by this build.
 private def irr_opened_fixture(sql : String, &)
   with_scratch_path do |path|
@@ -247,6 +261,44 @@ describe "an import reads what the copy's record holds (plan 2542)" do
       response.status_code.should eq(409)
       response.body.should contain(IRR_SENTENCE)
       irr_state(home).should eq(before)
+    end
+  end
+
+  # A copy with no `live` row in `merkle_roots` gets its record built from
+  # its rows when the import opens it, the step that lets a copy in an
+  # older format be imported. A write through burl records the note's
+  # rows as they stand. Each such copy is named by its copy id, not
+  # trusted and guarded, and a line no write through burl made names no
+  # writer.
+  #
+  # The fixture changes the second line of Alpha on a plain connection
+  # and removes the copy's `live` row.
+  it "previews and merges a copy that has no live root, as a copy named by its id" do
+    irr_pair("UPDATE blocks SET text = 'changed' WHERE text = 'two'; DELETE FROM merkle_roots WHERE name = 'live'") do |home, copy|
+      home.import_report(copy)
+      home.import_from!(copy).conflict_count.should eq(0)
+      irr_arrived_as_a_copy(home, ["one", "changed", "three"])
+    end
+  end
+
+  it "answers POST /receive with 200 for such a copy and takes it, as a copy named by its id" do
+    irr_pair("UPDATE blocks SET text = 'changed' WHERE text = 'two'; DELETE FROM merkle_roots WHERE name = 'live'") do |home, copy|
+      irr_receive(home, copy).status_code.should eq(200)
+      irr_arrived_as_a_copy(home, ["one", "changed", "three"])
+    end
+  end
+
+  # The fixture changes the second line of Alpha on a plain connection,
+  # then sets the third line of the same note through burl.
+  it "merges a copy once burl has written another line of that note, as a copy named by its id" do
+    irr_pair("UPDATE blocks SET text = 'changed' WHERE text = 'two'") do |home, copy|
+      irr_edit(copy) do |theirs|
+        blocks = Burl::Blocks.new(theirs.db)
+        blocks.set_text(blocks.of(irr_note(theirs, "Alpha").id)[2].stable_id, "three, through burl")
+      end
+      home.import_report(copy)
+      home.import_from!(copy).conflict_count.should eq(0)
+      irr_arrived_as_a_copy(home, ["one", "changed", "three, through burl"])
     end
   end
 
