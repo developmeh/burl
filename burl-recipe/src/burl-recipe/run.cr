@@ -107,12 +107,16 @@ module BurlRecipe
     end
 
     # `Read` is a step that read a set and bound it, writing nothing.
+    # `NotKept` is a step of a list call that wrote, before a later item
+    # failed: the call writes all of its items or none (REVIEW 2468 item 4),
+    # so what it wrote was taken back (SPEC 6, *What a run records*).
     enum Outcome
       Pending
       Read
       Written
       AlreadyDone
       Failed
+      NotKept
     end
 
     # One step as written: its note line, the verb or clause the linter
@@ -121,10 +125,13 @@ module BurlRecipe
     # names several; RL8). A step that calls a verb note carries that
     # note's id and title and the note's own steps, planned the same way
     # (`inner`); a built-in's step has none. A call to the note's own verb
-    # carries the note's id, and the verb's line as `local_line`.
+    # carries the note's id, and the verb's line as `local_line`. A call
+    # to a clause for a list carries both of its clauses as `list`, and the
+    # call on the rest is `rest` (RL8).
     record Step, line : Int32, signature : Signature, slots : Array({Slot, Token}), bind : String?,
       verb_note : Int64? = nil, verb_title : String = "", inner : Array(Step) = [] of Step,
-      local_line : Int32? = nil, split : Array(String) = [] of String
+      local_line : Int32? = nil, split : Array(String) = [] of String,
+      list : ListCall? = nil, rest : Bool = false
 
     # What one step did: its outcome, the reason when it failed, the
     # changes its preview named, what it could not predict, the
@@ -198,16 +205,34 @@ module BurlRecipe
     record Item, index : Int32, label : String, changes : Array(Change),
       unpredicted : Array(String), done : Done? = nil
 
+    # A call to a verb's clause for a list that has a clause for an empty
+    # list beside it (RL8): the list slot's name, the names the clause gives
+    # the rest of its list, and the planned steps of both clauses. The
+    # compile pass picks one by the list's count when it reaches the call
+    # (`Run#compile_call`). The call on the rest is planned no deeper: it
+    # takes the same clauses, so a list of any length plans in one pass.
+    class ListCall
+      getter slot : String
+      getter rests : Array(String)
+      getter line : Int32
+      property inner = [] of Step
+      property empty = [] of Step
+
+      def initialize(@line, @slot, @rests)
+      end
+    end
+
     # Steps from `reads`, each call planned with the steps it runs under
-    # it: a private verb's from its own block in the note (`all`), a verb
-    # note's from the clause the linter chose. The linter refuses a cycle
-    # and a chain deeper than `MAX_DEPTH`, so a recipe that may run ends
-    # here. Planning stops a level past that limit as well, leaving the
-    # deepest call's steps unplanned, so a verb that goes on with the rest
-    # of a list, read before the compile pass unrolls it (RL8 unit 3a),
-    # cannot plan forever if a mark is ever missed.
+    # it: a private verb's from its own block in the note (`all`, whose
+    # text is `body`), a verb note's from the clause the linter chose. The
+    # linter refuses a cycle and a chain deeper than `MAX_DEPTH`, so a
+    # recipe that may run ends here. Planning stops a level past that limit
+    # as well, leaving the deepest call's steps unplanned, so a call that
+    # loops cannot plan forever if a mark is ever missed. `list` is the
+    # call to a clause for a list whose steps these are, if any: in it, the
+    # call on the rest plans no deeper (`ListCall`).
     def self.planned(reads : Array(StepRead), all : Array(StepRead), vocabulary : Vocabulary,
-                     own : Int64?, depth : Int32 = 0) : Array(Step)
+                     own : Int64?, depth : Int32 = 0, body : String? = nil, list : ListCall? = nil) : Array(Step)
       reads.map do |read|
         sig = read.signature
         names = read.names.map(&.text)
@@ -215,20 +240,53 @@ module BurlRecipe
         cells = sig.origin.built_in? && sig.name == TaskSets::DESTRUCTURE
         bind = names.size == 1 && !cells ? names[0] : nil
         split = names.size > 1 || cells ? names : [] of String
-        deeper = depth < MAX_DEPTH
         case sig.origin
         in .local?
-          inner = deeper ? planned(all.select(&.block.== sig.line), all, vocabulary, own, depth + 1) : [] of Step
-          Step.new(read.line, sig, read.slots, bind, own || 0_i64, sig.label, inner, local_line: sig.line, split: split)
+          note = own || 0_i64
+          callee = {all, body, note}
+          planned_call(read, sig, bind, split, note, sig.label, callee, vocabulary, depth, list, sig.line)
         in .notebook?
           id = sig.note_id || 0_i64
           title = vocabulary.verb_notes[id]?.try(&.title) || sig.name
-          inner = deeper ? verb_steps(vocabulary, id, sig.line, depth + 1) : [] of Step
-          Step.new(read.line, sig, read.slots, bind, id, title, inner, split: split)
+          text = vocabulary.body(id)
+          reads_of = text ? Calls.step_reads(text, vocabulary, id) : [] of StepRead
+          planned_call(read, sig, bind, split, id, title, {reads_of, text, id}, vocabulary, depth, list, nil)
         in .built_in?
           Step.new(read.line, sig, read.slots, bind, split: split)
         end
       end
+    end
+
+    # A call to a verb, planned with the steps of the clause it calls.
+    # `callee` is that verb's note: its steps as read, its text and its id.
+    private def self.planned_call(read : StepRead, sig : Signature, bind : String?, split : Array(String),
+                                  note : Int64, title : String, callee : {Array(StepRead), String?, Int64},
+                                  vocabulary : Vocabulary, depth : Int32, list : ListCall?, local : Int32?) : Step
+      all, text, id = callee
+      if list && sig.line == list.line && on_the_rest?(read, list)
+        return Step.new(read.line, sig, read.slots, bind, note, title, local_line: local, split: split, list: list, rest: true)
+      end
+      if depth >= MAX_DEPTH
+        return Step.new(read.line, sig, read.slots, bind, note, title, local_line: local, split: split)
+      end
+      at = sig.line
+      clause_reads = all.select(&.block.== at)
+      found = text.try { |t| EmptyClause.list_clause(Parser.note(t).blocks, at) }
+      unless found
+        inner = planned(clause_reads, all, vocabulary, id, depth + 1, text)
+        return Step.new(read.line, sig, read.slots, bind, note, title, inner, local_line: local, split: split)
+      end
+      empty_at, slot, rests = found
+      call = ListCall.new(at, slot, rests)
+      call.inner = planned(clause_reads, all, vocabulary, id, depth + 1, text, call)
+      call.empty = planned(all.select(&.block.== empty_at), all, vocabulary, id, depth + 1, text)
+      Step.new(read.line, sig, read.slots, bind, note, title, call.inner, local_line: local, split: split, list: call)
+    end
+
+    # Whether `read`, in a clause for a list, gives that clause the rest of
+    # its own list.
+    private def self.on_the_rest?(read : StepRead, list : ListCall) : Bool
+      read.slots.any? { |slot, token| slot.name == list.slot && token.kind.word? && list.rests.includes?(token.text) }
     end
 
     # Verb note `id`'s steps: those of the clause written at `block`, or
@@ -237,7 +295,7 @@ module BurlRecipe
       body = vocabulary.body(id) || return [] of Step
       reads = Calls.step_reads(body, vocabulary, id)
       at = block || Parser.note(body).export.try(&.line) || 0
-      planned(reads.select(&.block.== at), reads, vocabulary, id, depth)
+      planned(reads.select(&.block.== at), reads, vocabulary, id, depth, body)
     end
 
     getter records : Array(Record)

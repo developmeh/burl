@@ -53,7 +53,8 @@ module BurlRecipe
       return false if finished?
       return false unless gate!
       record = @frames.last.next_record || return step!
-      return step! unless record.call?
+      # A list call runs whole, as one write (REVIEW 2468 items 4 and 10).
+      return step! if !record.call? || list_call?(record)
       enter(record)
       settle!
       true
@@ -156,11 +157,48 @@ module BurlRecipe
     end
 
     private def execute(record : Record) : Nil
-      if record.call?
+      if list_call?(record)
+        execute_list(record)
+      elsif record.call?
         enter(record) && (run_frame; leave)
       else
         execute_leaf(record)
       end
+    end
+
+    # Whether `record` is a call that starts going through a list, and not
+    # the call on the rest inside one.
+    private def list_call?(record : Record) : Bool
+      step = record.step
+      !step.list.nil? && !step.rest
+    end
+
+    # Raised inside a list call's write window when an item failed, so
+    # the window takes back everything the call wrote.
+    class ListFailed < Exception
+    end
+
+    # A call going through a list writes all of its items or none (Paul,
+    # REVIEW 2468 item 4: "A list call writes all or none, everywhere"): it
+    # runs whole in one write window, and when any item fails, what the
+    # items before it wrote is taken back and their steps read not kept.
+    # Its record keeps the item's failure, as any call does.
+    private def execute_list(record : Record) : Nil
+      @host.atomically do
+        enter(record) && (run_frame; leave)
+        raise ListFailed.new if record.outcome.failed?
+      end
+    rescue ListFailed
+      not_kept!(record)
+    end
+
+    # Every step under `record` that wrote, now taken back.
+    private def not_kept!(record : Record) : Nil
+      record.children.each { |child| not_kept!(child) }
+      return unless record.outcome.written?
+      record.outcome = Outcome::NotKept
+      record.done = nil
+      record.items = record.items.map(&.copy_with(done: nil))
     end
 
     # Runs the rest of the innermost frame, stopping at a failure.
@@ -178,8 +216,8 @@ module BurlRecipe
     private def enter(record : Record) : Bool
       scope = frame_bindings(record.step)
       kinds = frame_kinds(record.step)
-      @bindings = scope
       compile_entered(record)
+      @bindings = scope
       @frames << Frame.new(record.children, scope, record, kinds)
       @kinds = kinds
       true

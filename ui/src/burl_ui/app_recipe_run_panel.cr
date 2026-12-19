@@ -242,6 +242,7 @@ module Burl
         in .written?      then lines << {"#{pad}ok  #{head}  #{recipe_task_count(record) || "written"}", :ok}
         in .already_done? then lines << {"#{pad}ok  #{head}  #{recipe_task_count(record) || "already done"}", :ok}
         in .failed?       then lines << {"#{pad}X  #{head}  failed", :fail}
+        in .not_kept?     then lines << {"#{pad}    #{head}  not kept", :hint}
         in .pending?
           if record.same?(upcoming)
             lines << {"#{pad}>  #{head}", :next}

@@ -171,7 +171,7 @@ module Burl
                           library : BurlRecipe::Vocabulary, own : Int64?) : Array(Run::Step) | String
         steps = [] of Run::Step
         if background = BurlRecipe::Examples.background(parsed)
-          steps.concat(BurlRecipe::Run.planned(reads.select(&.block.== background.line), reads, library, own))
+          steps.concat(BurlRecipe::Run.planned(reads.select(&.block.== background.line), reads, library, own, body: @body))
         end
         export = parsed.export || return "This note has no recipe to run."
         # A local of its own name: ameba reads `.lines.each` as String#lines.
@@ -179,10 +179,10 @@ module Burl
         written.each do |line|
           case line
           when BurlRecipe::Step
-            steps.concat(BurlRecipe::Run.planned(reads.select(&.line.== line.line), reads, library, own))
+            steps.concat(BurlRecipe::Run.planned(reads.select(&.line.== line.line), reads, library, own, body: @body))
           when BurlRecipe::RunLine
             return "Line #{line.line}: an example of a verb note cannot run yet." if line.call || !export.kind.recipe?
-            steps.concat(BurlRecipe::Run.planned(reads.select(&.block.== export.line), reads, library, own))
+            steps.concat(BurlRecipe::Run.planned(reads.select(&.block.== export.line), reads, library, own, body: @body))
           end
         end
         steps

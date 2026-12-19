@@ -37,7 +37,7 @@ module Burl
         export = BurlRecipe::Parser.note(body).export
         return "A verb note runs when a recipe calls it." if export.try(&.kind.verb?)
         top = export.try(&.line) || 0
-        planned(reads.select(&.block.== top), reads, library, note_id)
+        planned(reads.select(&.block.== top), reads, library, note_id, body: body)
       end
 
       # Verb note `id`'s steps: those of the clause written at `block`, or

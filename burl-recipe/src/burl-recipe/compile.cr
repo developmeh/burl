@@ -19,11 +19,16 @@ module BurlRecipe
       # A step that reads a set and writes nothing, with what it read.
       record Read, step : Step, value : Value
 
-      # A call to a verb note, and the plan of the steps it runs.
-      record Call, step : Step, plan : Array(Node)
+      # A call to a verb note, and the plan of the steps it runs. `empty` is
+      # set when the call is to a clause for a list and the list is empty,
+      # so the clause for an empty list runs.
+      record Call, step : Step, plan : Array(Node), empty : Bool = false
 
-      # A call going through a list: one pass per item, then the empty
-      # clause. Nothing makes one until RL8's list clauses do.
+      # A call going through a list (RL8): the call itself, each pass of
+      # its clause for a list, one per item, and the call that reached the
+      # clause for an empty list, in run order. Each pass holds the next in
+      # its plan, as the call on the rest, so `call` holds them all and is
+      # what runs; `passes` and `done` name them.
       record Unrolled, call : Call, passes : Array(Call), done : Call
 
       # A step that cannot be known before the run reaches it, because it
@@ -46,7 +51,7 @@ module BurlRecipe
         in Write, Deferred, Refused then node.writes
         in Read                     then [] of Int64
         in Call                     then node.plan.flat_map { |inner| writes(inner) }
-        in Unrolled                 then (node.passes + [node.done]).flat_map { |call| writes(call) }
+        in Unrolled                 then writes(node.call)
         end
       end
     end
@@ -146,17 +151,53 @@ module BurlRecipe
     end
 
     # A call: the verb note's own steps, compiled in a scope of its slots.
+    # A call to a clause for a list picks the clause by the list's count
+    # (`#compile_clause`), and the call that starts going through the list
+    # (not the call on the rest inside it) is grouped as one `Unrolled`,
+    # its passes and the empty clause that ends them named in run order.
     private def compile_call(step : Step) : Plan::Node
+      call = compile_clause(step)
+      return call if step.list.nil? || step.rest
+      passes = [] of Plan::Call
+      at = call
+      until at.empty
+        passes << at
+        following = at.plan.find { |node| node.is_a?(Plan::Call) && node.step.rest }
+        break unless following.is_a?(Plan::Call)
+        at = following
+      end
+      Plan::Unrolled.new(call, passes, at)
+    end
+
+    # The steps of the clause `step` calls, compiled in its scope. For a
+    # call to a clause for a list they are the clause for an empty list
+    # when the list it is given is empty, and the clause for a list
+    # otherwise, so the calls on the rest end where the list does.
+    private def compile_clause(step : Step) : Plan::Call
       scope = frame_bindings(step)
+      steps = step.inner
+      empty = false
+      if list = step.list
+        empty = list_size(scope[list.slot]?) == 0
+        steps = empty ? list.empty : list.inner
+      end
       outer = @bindings
       @bindings = scope
       inner = begin
-        compile_steps(step.inner)
+        compile_steps(steps)
       ensure
         # The recipe's scope comes back however the verb's compile ends.
         @bindings = outer
       end
-      Plan::Call.new(step, inner)
+      Plan::Call.new(step, inner, empty)
+    end
+
+    # How many items a list value holds, or nil for a value that is no list.
+    private def list_size(value : Value?) : Int32?
+      case value
+      when Tasks then value.items.size
+      when Rows  then value.items.size
+      end
     end
 
     # The notes `step`'s note slots name, those that can be read now.
@@ -184,8 +225,7 @@ module BurlRecipe
       in Plan::Call
         call_sight(node.step, node.plan.map { |inner| sight(inner) })
       in Plan::Unrolled
-        passes = (node.passes + [node.done]).map { |call| sight(call) }
-        call_sight(node.call.step, passes)
+        sight(node.call)
       in Plan::Deferred
         reason = node.waits_on.zero? ? "needs a value for #{node.name}" : "known once line #{node.waits_on} has run"
         Foresight.new(node.step, none, nothing, reason)
@@ -212,6 +252,8 @@ module BurlRecipe
         record.node = node
         if node.is_a?(Plan::Call)
           attach_call(record, node)
+        elsif node.is_a?(Plan::Unrolled)
+          attach_call(record, node.call)
         elsif record.call?
           record.children = record.step.inner.map { |inner| Record.new(inner) }
         end
@@ -237,12 +279,14 @@ module BurlRecipe
       attach(@records, compile)
     end
 
-    # A call's records, compiled now in the frame it opens, when the run
-    # reaches a call its start could not compile.
+    # A call's records, compiled when the run reaches a call its start
+    # could not compile: against the notebook as it is then, and the names
+    # bound where the call is made.
     private def compile_entered(record : Record) : Nil
-      return if record.node.is_a?(Plan::Call)
-      record.children = record.step.inner.map { |inner| Record.new(inner) }
-      attach(record.children, compile_plan(record.step.inner))
+      node = record.node
+      return if node.is_a?(Plan::Call) || node.is_a?(Plan::Unrolled)
+      @written = {} of Int64 => Int32
+      attach([record], [compile_call(record.step)])
     end
   end
 end
