@@ -78,7 +78,7 @@ module Burl
       # Where a pulled file came from (ADR-0055), handed to the drain for
       # the shortcuts it carries. Nil for a copy picked in the browser.
       @merge_preview_origin : String? = nil
-      # Whether the preview is of the copy with its record rebuilt, on the
+      # Whether the previewed copy's record was rebuilt for the preview, on the
       # person's say (plan 2542; `app_import_unsigned.cr`). Apply says it again.
       @merge_preview_rebuild : Bool = false
 
@@ -121,7 +121,7 @@ module Burl
       # wrong was the colour it was drawn in.
       def preview_copy!(path : String, origin : String? = nil, rebuild : Bool = false) : Nil
         flush_body! if @body_autosaver.dirty?
-        report = @db.import_report(path, rebuild_record: rebuild)
+        report, rebuilt = rebuild ? @db.import_report_rebuilt(path) : {@db.import_report(path), false}
 
         if report.nothing_to_do
           @browse_notice = report.detail || "import successful, no changes"
@@ -131,7 +131,7 @@ module Burl
         @merge_preview = report
         @merge_preview_path = path
         @merge_preview_origin = origin
-        @merge_preview_rebuild = rebuild
+        @merge_preview_rebuild = rebuilt
         @merge_preview_note = nil
         close_file_browser!
         @mode = Mode::MergePreview

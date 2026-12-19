@@ -187,7 +187,7 @@ module Burl::Import
   end
 
   private def self.report_on(mirror : Burl::Database, source_path : String, device : String,
-                             rebuild_record : Bool = false) : Report
+                             rebuild_record : Bool = false) : {Report, Bool}
     SDR_MODES["mirror"] = File.info(mirror.path).permissions.value & 0o777
     previous_def
   end

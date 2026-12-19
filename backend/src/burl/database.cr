@@ -2366,8 +2366,15 @@ module Burl
     # Here beside `#import_from!` for that method's reason: a caller
     # holding a `Database` should not have to know which module
     # implements a verb.
-    def import_report(source_path : String, rebuild_record : Bool = false) : Import::Report
-      Import.report(self, source_path, rebuild_record: rebuild_record)
+    def import_report(source_path : String) : Import::Report
+      Import.report(self, source_path)
+    end
+
+    # `#import_report` on a person's say for a copy that does not match
+    # its own record (plan 2542 REBUILDWAY): the report, and whether the
+    # copy's record was rebuilt for it.
+    def import_report_rebuilt(source_path : String) : {Import::Report, Bool}
+      Import.report_rebuilt(self, source_path)
     end
 
     # The conflict queue a drain left behind, and the two verbs over it

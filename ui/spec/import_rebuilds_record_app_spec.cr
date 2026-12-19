@@ -163,6 +163,14 @@ describe "File > Import from a copy on a copy that does not match its own record
       app.browse_stop_row.should be_nil
     end
   end
+
+  it "previews a copy that matches its record with the say as today: no row says its record was rebuilt" do
+    uirw_world(by_hand: false) do |app, _home, copy_path|
+      app.preview_copy!(copy_path, nil, true)
+      app.uirw_mode.should eq(Burl::UI::App::Mode::MergePreview)
+      app.merge_preview_rebuilt_rows.should be_empty
+    end
+  end
 end
 
 describe "the Serve panel's Pull on a fetched copy that does not match its own record (plan 2542, REBUILDWAY)" do

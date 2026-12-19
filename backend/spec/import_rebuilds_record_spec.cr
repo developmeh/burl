@@ -92,7 +92,7 @@ end
 
 private def irw_stopped(home : Burl::Database, path : String, rebuild : Bool) : Burl::Import::RecordMismatch
   before = irw_state(home)
-  previewed = expect_raises(Burl::Import::RecordMismatch) { home.import_report(path, rebuild_record: rebuild) }
+  previewed = expect_raises(Burl::Import::RecordMismatch) { rebuild ? home.import_report_rebuilt(path)[0] : home.import_report(path) }
   imported = expect_raises(Burl::Import::RecordMismatch) { home.import_from!(path, rebuild_record: rebuild) }
   {previewed.message, imported.message}.should eq({IRW_SENTENCE, IRW_SENTENCE})
   previewed.way_through?.should eq(imported.way_through?)
@@ -155,8 +155,8 @@ describe "an import that rebuilds a copy's record on a person's say (plan 2542, 
 
   it "takes the copy's lines with the say, and the preview and the import both say the record was rebuilt" do
     irw_pair do |home, copy|
-      report = home.import_report(copy, rebuild_record: true)
-      {report.rebuilt, report.copy_id, report.nothing_to_do}.should eq({true, nil, false})
+      report, rebuilt = home.import_report_rebuilt(copy)
+      {rebuilt, report.copy_id, report.nothing_to_do}.should eq({true, nil, false})
       irw_lines(home, "Alpha").should eq(["one", "two", "three"])
       result = home.import_from!(copy, rebuild_record: true)
       {result.rebuilt, result.conflict_count}.should eq({true, 0})
@@ -167,7 +167,7 @@ describe "an import that rebuilds a copy's record on a person's say (plan 2542, 
   it "writes nothing to home at the preview" do
     irw_pair do |home, copy|
       before = irw_state(home)
-      home.import_report(copy, rebuild_record: true)
+      home.import_report_rebuilt(copy)
       irw_state(home).should eq(before)
     end
   end
@@ -193,7 +193,7 @@ describe "an import that rebuilds a copy's record on a person's say (plan 2542, 
   it "does not write to the copy file" do
     irw_pair do |home, copy|
       before = irw_file(copy)
-      home.import_report(copy, rebuild_record: true)
+      home.import_report_rebuilt(copy)
       home.import_from!(copy, rebuild_record: true)
       irw_file(copy).should eq(before)
     end
@@ -201,8 +201,8 @@ describe "an import that rebuilds a copy's record on a person's say (plan 2542, 
 
   it "takes a copy that matches its record as it does today, with the say: stamped, its sender recorded, not rebuilt" do
     irw_pair(raw_sql: nil, edit: ->(copy : Burl::Database) { Burl::Notes.new(copy.db).append_body(irw_note(copy, "Alpha").id, "five"); nil }) do |home, copy|
-      report = home.import_report(copy, rebuild_record: true)
-      {report.rebuilt, report.copy_id.nil?}.should eq({false, false})
+      report, rebuilt = home.import_report_rebuilt(copy)
+      {rebuilt, report.copy_id.nil?}.should eq({false, false})
       result = home.import_from!(copy, rebuild_record: true)
       result.rebuilt.should be_false
       irw_senders(home).should eq(1)
@@ -242,7 +242,7 @@ describe "an import that rebuilds a copy's record on a person's say (plan 2542, 
       irw_titles(home).should eq(["Alpha"])
     end
     irw_pair(edit: drop_beta) do |home, copy|
-      report = home.import_report(copy, rebuild_record: true)
+      report, _ = home.import_report_rebuilt(copy)
       report.notes.map { |note| {note.title, note.kind} }.should contain({"Beta", "deleted"})
       irw_titles(home).should eq(["Alpha", "Beta"])
       home.import_from!(copy, rebuild_record: true)

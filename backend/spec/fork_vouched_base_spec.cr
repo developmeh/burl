@@ -945,7 +945,7 @@ describe "a fork vouched by its base whose lines do not match its record (plan 2
       fork.save
       objects = fv_object_count(b)
       [false, true].each do |say|
-        previewed = expect_raises(Burl::Import::RecordMismatch) { b.import_report(fork_path, rebuild_record: say) }
+        previewed = expect_raises(Burl::Import::RecordMismatch) { say ? b.import_report_rebuilt(fork_path)[0] : b.import_report(fork_path) }
         imported = expect_raises(Burl::Import::RecordMismatch) { b.import_from!(fork_path, rebuild_record: say) }
         {previewed.way_through?, imported.way_through?}.should eq({false, false})
       end

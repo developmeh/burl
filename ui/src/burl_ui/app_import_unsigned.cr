@@ -82,7 +82,7 @@ module Burl
       # The two rows the preview draws above its buttons for a copy whose
       # record was rebuilt, or none.
       def merge_preview_rebuilt_rows : Array(String)
-        @merge_preview.try(&.rebuilt) ? IMPORT_REBUILT_ROWS : [] of String
+        @merge_preview && @merge_preview_rebuild ? IMPORT_REBUILT_ROWS : [] of String
       end
 
       # --- the browser's rows ----------------------------------------

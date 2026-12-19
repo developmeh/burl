@@ -59,7 +59,7 @@ module Burl
 
     private def self.report_import(db : Database, copy : String, flag : Bool, stdout : IO) : Import::Report
       rebuilding(copy, flag, stdout, -> { nil },
-        -> { db.import_report(copy) }, -> { db.import_report(copy, rebuild_record: true) })
+        -> { db.import_report(copy) }, -> { db.import_report_rebuilt(copy)[0] })
     end
   end
 end

@@ -580,10 +580,7 @@ module Burl
       identity_kept : Array(IdentityKept) = [] of IdentityKept,
       # Plan 1857 FORKDECOR: one row of words per decoration change, from
       # `DecorDrain.plan`, the plan `Pass#apply!` applies.
-      decoration : Array(String) = [] of String,
-      # Plan 2542 REBUILDWAY: the copy does not match its own record, and
-      # this is what taking it with that record rebuilt would do.
-      rebuilt : Bool = false do
+      decoration : Array(String) = [] of String do
       # Nothing would queue. Deliberately not "nothing would change":
       # most drains change a great deal and ask nothing, which is the
       # answer somebody hovering over the menu item wants.
@@ -1438,7 +1435,20 @@ module Burl
     # "refused, and here is why" would be the one lie this method exists
     # to prevent.
     def self.report(home : Database, source_path : String,
-                    device : String = DeviceId.current, rebuild_record : Bool = false) : Report
+                    device : String = DeviceId.current) : Report
+      report_and_rebuilt(home, source_path, device, false)[0]
+    end
+
+    # `.report` with the say (plan 2542 REBUILDWAY): what taking the copy
+    # would do, and whether its record was rebuilt for this read. False for
+    # a copy that matches its record, which is read as any copy is.
+    def self.report_rebuilt(home : Database, source_path : String,
+                            device : String = DeviceId.current) : {Report, Bool}
+      report_and_rebuilt(home, source_path, device, true)
+    end
+
+    private def self.report_and_rebuilt(home : Database, source_path : String, device : String,
+                                        rebuild_record : Bool) : {Report, Bool}
       Trace::Db.span("burl.import.report", home) do |span|
         # Asked of the real database before anything is copied. It is the
         # one gate that is about *which file this is*, and the mirror below
@@ -1461,9 +1471,9 @@ module Burl
           home.db.exec "VACUUM INTO :path", mirror_path
           mirror = Database.open(mirror_path)
           begin
-            report = report_on(mirror, source_path, device, rebuild_record)
+            report, rebuilt = report_on(mirror, source_path, device, rebuild_record)
             note_report(span, report)
-            report
+            {report, rebuilt}
           ensure
             mirror.close
           end
@@ -1548,7 +1558,7 @@ module Burl
     # read" for a poisoned statement to pin, because there is no file
     # left to read.
     private def self.report_on(mirror : Database, source_path : String,
-                               device : String, rebuild_record : Bool = false) : Report
+                               device : String, rebuild_record : Bool = false) : {Report, Bool}
       prepared = prepare_file(mirror, source_path, rebuild_record: rebuild_record)
       source = prepared.source
       # Asked of the mirror, which is home's own `merkle_roots` — the
@@ -1561,12 +1571,12 @@ module Burl
         # lacks (plan 430 slice 6), and then it is not nothing to do.
         runs = mirror.db.using_connection { |conn| runs_missing(conn, source.identity) }
         decoration = mirror.db.using_connection { |conn| decoration_plan(conn, source) }.rows
-        return Report.new(source.copy_id, prepared.base, source.theirs_root,
+        report = Report.new(source.copy_id, prepared.base, source.theirs_root,
           nothing_to_do: runs.zero? && decoration.empty?, detail: detail,
           notes: [] of NoteChange, blocks: [] of BlockChange, conflict_count: 0,
           base_name: chosen.try(&.name), base_kind: chosen.try(&.kind),
-          base_created_at: chosen.try(&.created_at), fork: fork, runs: runs, decoration: decoration,
-          rebuilt: prepared.rebuilt)
+          base_created_at: chosen.try(&.created_at), fork: fork, runs: runs, decoration: decoration)
+        return {report, prepared.rebuilt}
       end
 
       notes = [] of NoteChange
@@ -1659,15 +1669,15 @@ module Burl
       # the scalar and the cycle path collapses to one row — but
       # `Result#conflict_count` counts the list, and a report that
       # disagreed with the result it predicts would fail its own test.
-      Report.new(source.copy_id, prepared.base, source.theirs_root,
+      report = Report.new(source.copy_id, prepared.base, source.theirs_root,
         nothing_to_do: false, detail: nil,
         notes: notes, blocks: blocks, conflict_count: conflicts.size,
         base_name: chosen.try(&.name), base_kind: chosen.try(&.kind),
         base_created_at: chosen.try(&.created_at), fork: fork,
         attachment_count: attachment_count, attachment_bytes: attachment_bytes, settings: settings,
         identity_links: identity_links, runs: runs, identity_revocations: identity_revocations,
-        revocations_arrived: revocations_arrived, identity_kept: identity_kept, decoration: decoration,
-        rebuilt: prepared.rebuilt)
+        revocations_arrived: revocations_arrived, identity_kept: identity_kept, decoration: decoration)
+      {report, prepared.rebuilt}
     ensure
       prepared.try { |p| release(p) }
     end
