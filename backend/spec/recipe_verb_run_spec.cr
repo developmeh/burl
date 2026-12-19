@@ -30,7 +30,9 @@ private VR_RECIPE = "Recipe: r\n  Archive both [[X]] and [[Y]]\n  Rename [[Z]] t
 
 describe "Burl::Recipe::Run, calling a verb note" do
   # Predicted: the call plans with the verb note's two steps under it,
-  # numbered by the verb note's own lines (5 and 6).
+  # numbered by the verb note's own lines (5 and 6). The call's records
+  # are made from its node once the run is compiled (plan 430, RL8), so
+  # it has none until then.
   it "plans a call with the verb note's own steps under it" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
@@ -40,6 +42,9 @@ describe "Burl::Recipe::Run, calling a verb note" do
       call.call?.should be_true
       call.step.verb_note.should eq(verb.id)
       call.step.verb_title.should eq("Both")
+      call.step.inner.map(&.line).should eq([5, 6])
+      call.children.should be_empty
+      run.preview
       call.children.map(&.step.line).should eq([5, 6])
       run.records[1].call?.should be_false
     end
