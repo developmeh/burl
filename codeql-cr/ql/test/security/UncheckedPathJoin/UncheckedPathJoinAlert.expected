@@ -33,3 +33,11 @@
 | test.cr:313:13:313:33 | Call | Path joined from an unchecked value (File.join): name. |
 | test.cr:319:13:319:33 | Call | Path joined from an unchecked value (File.join): name. |
 | test.cr:325:13:325:33 | Call | Path joined from an unchecked value (File.join): name. |
+| test.cr:347:14:347:43 | Call | Path joined from an unchecked value (File.join): host. |
+| test.cr:353:14:353:43 | Call | Path joined from an unchecked value (File.join): host. |
+| test.cr:359:14:359:39 | Call | Path joined from an unchecked value (File.join): host. |
+| test.cr:360:14:360:40 | Call | Path joined from an unchecked value (File.join): host. |
+| test.cr:361:14:361:38 | Call | Path joined from an unchecked value (File.join): host. |
+| test.cr:367:14:367:45 | Call | Path joined from an unchecked value (File.join): host. |
+| test.cr:374:14:374:43 | Call | Path joined from an unchecked value (File.join): host. |
+| test.cr:380:14:380:42 | Call | Path joined from an unchecked value (File.join): cut. |

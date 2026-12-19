@@ -41,3 +41,11 @@
 | test.cr | 313 | checked_unlisted | File.join | name |
 | test.cr | 319 | checked_other_type | File.join | name |
 | test.cr | 325 | checked_ignored | File.join | name |
+| test.cr | 347 | slash_kept | File.join | host |
+| test.cr | 353 | slash_replacement | File.join | host |
+| test.cr | 359 | dots_after | File.join | host |
+| test.cr | 360 | dots_after | File.join | host |
+| test.cr | 361 | dots_after | File.join | host |
+| test.cr | 367 | slash_after | File.join | host |
+| test.cr | 374 | given_parameter | File.join | host |
+| test.cr | 380 | cut_unchecked | File.join | cut |

@@ -169,7 +169,87 @@ predicate isPassedOver(Ast::AstNode v) {
   isHexDigestCall(v) or
   isSafeNameGsub(v) or
   isDirectoryEntryName(v) or
-  isCheckedComponent(v)
+  isCheckedComponent(v) or
+  isOneComponentPiece(v)
+}
+
+// A name that cannot hold "/", pasted before fixed text (plan 2542, R4).
+/**
+ * Holds if `c` is `x.gsub(/[^C]/, R)` or `x.gsub(/[^C]+/, R)` where the
+ * class `C` names only letters, digits, `_`, `-` and `.` (one by one or as
+ * ranges) and `R` is a string literal without `/`: a `/` is always
+ * replaced. Unlike `isSafeNameGsub`, `.` may be kept.
+ */
+private predicate isSlashFreeGsub(Ast::Call c) {
+  c.getName() = "gsub" and
+  not exists(c.getArgs(2)) and
+  not exists(c.getBlock()) and
+  c.getArgs(0)
+      .(Ast::RegexLiteral)
+      .getValue()
+      .(Ast::StringLiteral)
+      .getValue()
+      .regexpMatch("\\[\\^[A-Za-z0-9_.-]+\\]\\+?") and
+  not c.getArgs(1).(Ast::StringLiteral).getValue().matches("%/%")
+}
+
+/**
+ * Holds if `n` cannot hold a `/`: a string literal without one, a number,
+ * `isSlashFreeGsub`, a slice `[...]` of such a value, or a local, not a
+ * parameter, every write of which in its method is one of those or a
+ * slice of the local itself.
+ */
+private predicate isSlashFree(Ast::AstNode n) {
+  n instanceof Ast::StringLiteral and
+  not n.(Ast::StringLiteral).getValue().matches("%/%")
+  or
+  isNumber(n)
+  or
+  isSlashFreeGsub(n)
+  or
+  exists(Ast::Call c | c = n | c.getName() = "[]" and isSlashFree(c.getObj()))
+  or
+  exists(Ast::Var v, Ast::Def d | v = n and d = enclosingDef(v) |
+    not d.getArgs(_).getName() = v.getName() and
+    slashFreeWritesFrom(d, v.getName(), 0)
+  )
+}
+
+/**
+ * Holds if every write of the local `name` in `d` from the `i`th on keeps
+ * it free of `/`: its value is `isSlashFree`, or a slice `[...]` of the
+ * local itself.
+ */
+private predicate slashFreeWritesFrom(Ast::Def d, string name, int i) {
+  exists(localWriteValue(d, name, _)) and
+  i = count(int j | exists(localWriteValue(d, name, j)))
+  or
+  exists(Ast::AstNode w | w = localWriteValue(d, name, i) |
+    isSlashFree(w)
+    or
+    w.(Ast::Call).getName() = "[]" and w.(Ast::Call).getObj().(Ast::Var).getName() = name
+  ) and
+  slashFreeWritesFrom(d, name, i + 1)
+}
+
+/**
+ * Holds if `v` is pasted into a string every pasted piece of which is
+ * `isSlashFree`, whose literal pieces hold no `/`, and which ends in a
+ * literal with a character other than `.`: the string is one path
+ * component, never empty, `.` or `..`, as `"#{host}.burl"`.
+ */
+private predicate isOneComponentPiece(Ast::AstNode v) {
+  exists(Ast::StringInterpolation s, int last |
+    v = s.getExpressions(_) and
+    not v instanceof Ast::StringLiteral and
+    last = max(int i | exists(s.getExpressions(i))) and
+    s.getExpressions(last).(Ast::StringLiteral).getValue().regexpMatch(".*[^.].*") and
+    forall(Ast::AstNode p | p = s.getExpressions(_) |
+      p.(Ast::StringLiteral).getValue().regexpMatch("[^/]*")
+      or
+      not p instanceof Ast::StringLiteral and isSlashFree(p)
+    )
+  )
 }
 
 // A join after a listed check that raises (plan 2542, R3).

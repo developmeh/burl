@@ -221,7 +221,7 @@ predicate isNumber(Ast::AstNode n) {
 }
 
 /** Gets the value of the `i`th statement (from 0, in source order) of the method `d` that writes the local `name`: `=`, an operator assignment or `<<`. */
-private Ast::AstNode localWriteValue(Ast::Def d, string name, int i) {
+Ast::AstNode localWriteValue(Ast::Def d, string name, int i) {
   result =
     rank[i + 1](Ast::AstNode value, Ast::AstNode w |
       enclosingDef(w) = d and

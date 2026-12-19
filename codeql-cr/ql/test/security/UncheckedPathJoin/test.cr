@@ -324,3 +324,58 @@ def checked_ignored(root : String, name : String)
   Names.valid_name?(name)
   File.read(File.join(root, name))
 end
+
+# A name with every character but letters, digits, "_", "-" and "."
+# replaced, cut to 40, or a fixed default, pasted before ".burl", with a
+# number beside it: one component, no alert.
+def slash_free_part(dir : String, url : String)
+  host = url.sub(%r{^https?://}, "").gsub(/[^A-Za-z0-9._-]/, "-")
+  host = host[0, 40] if host.size > 40
+  host = "host" if host.empty?
+  candidate = File.join(dir, "#{host}.burl")
+  n = 2
+  while File.exists?(candidate)
+    candidate = File.join(dir, "#{host}-#{n}.burl")
+    n += 1
+  end
+  File.write(candidate, "")
+end
+
+# A class that keeps "/": alert.
+def slash_kept(dir : String, url : String)
+  host = url.gsub(/[^A-Za-z0-9.\/-]/, "-")
+  File.write(File.join(dir, "#{host}.burl"), "")
+end
+
+# A replacement that is "/": alert.
+def slash_replacement(dir : String, url : String)
+  host = url.gsub(/[^a-z.]/, "/")
+  File.write(File.join(dir, "#{host}.burl"), "")
+end
+
+# A part that ends in dots only, or in nothing: alerts.
+def dots_after(dir : String, url : String)
+  host = url.gsub(/[^a-z.]/, "-")
+  File.write(File.join(dir, "#{host}."), "")
+  File.write(File.join(dir, "#{host}.."), "")
+  File.write(File.join(dir, "#{host}"), "")
+end
+
+# A "/" in the literal after it: alert.
+def slash_after(dir : String, url : String)
+  host = url.gsub(/[^a-z.]/, "-")
+  File.write(File.join(dir, "#{host}/x.burl"), "")
+end
+
+# A local also given a parameter: alert.
+def given_parameter(dir : String, url : String, raw : String)
+  host = url.gsub(/[^a-z.]/, "-")
+  host = raw if host.empty?
+  File.write(File.join(dir, "#{host}.burl"), "")
+end
+
+# A slice of a value that can hold "/": alert.
+def cut_unchecked(dir : String, url : String)
+  cut = url[0, 40]
+  File.write(File.join(dir, "#{cut}.burl"), "")
+end
