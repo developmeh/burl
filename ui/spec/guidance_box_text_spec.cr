@@ -20,8 +20,27 @@ class Burl::UI::App
     @mode
   end
 
+  # The rows of guidance text, under the notice when there is one.
   def gbx_row_texts : Array(String)
-    guidance_reading_rows.map(&.spans.map(&.text).join)
+    guidance_reading_rows.skip(guidance_notice_rows.size).map(&.spans.map(&.text).join)
+  end
+
+  # The notice as drawn: its wrapped rows, with the blank row under them.
+  def gbx_notice_texts : Array(String)
+    rows = guidance_reading_rows
+    rows.first(guidance_notice_rows.size).map(&.spans.map(&.text).join)
+  end
+
+  # A 1280x800 window: with no window the pane has no height and the box
+  # no cap.
+  def gbx_window! : Nil
+    @window_w = 1280
+    @window_h = 800
+    apply_pane_row!(@splitter.position)
+  end
+
+  def gbx_disable! : Nil
+    set_guidance_enabled!(false)
   end
 
   def gbx_editor_text : String
@@ -241,6 +260,156 @@ describe "leaving the guidance editor when the lines are not the stored text (pl
       merkle.hash_of(guided.id).should eq(before)
       Burl::Guidance.new(db.db).cascade(guided.id).complete?.should be_true
       app.guidance_offer_visible?.should be_false
+    end
+  end
+end
+
+# The sentence the box draws above the text, as its words: the rows it
+# wrapped to, joined, less the blank row that parts it from the text.
+private def gbx_notice_words(app : Burl::UI::App) : String
+  rows = app.gbx_notice_texts
+  rows.empty? ? "" : rows[0...-1].join(" ").split.join(" ")
+end
+
+private GBX_DIFFER       = "Agents get this text. The editor opens different lines."
+private GBX_NOT_IN_FORCE = "This text is not in force. Save it again to accept it."
+
+describe "the guidance box says when its lines are not the text in force (plan 2542, DESIGN 2658)" do
+  it "says agents get this text, above it and parted from it by a blank row, when a line differs" do
+    with_gbx(GBX_REWRITE) do |app|
+      app.show_guidance_box!
+      app.guidance_notice.should eq(GBX_DIFFER)
+      gbx_notice_words(app).should eq(GBX_DIFFER)
+      app.gbx_notice_texts.last.should eq("")
+      app.gbx_row_texts.should eq(GBX_STORED)
+    end
+  end
+
+  it "keeps saying it after the press, for as long as the lines differ" do
+    with_gbx(GBX_REWRITE) do |app|
+      app.show_guidance_box!
+      app.accept_guidance!
+      2.times { app.gbx_frame! }
+      app.guidance_offer_visible?.should be_false
+      gbx_notice_words(app).should eq(GBX_DIFFER)
+    end
+  end
+
+  it "says the text is not in force for lines that no stored text names" do
+    with_gbx(GBX_LINE_ONLY, on: :plain) do |app|
+      app.show_guidance_box!
+      app.guidance_notice.should eq(GBX_NOT_IN_FORCE)
+      gbx_notice_words(app).should eq(GBX_NOT_IN_FORCE)
+      app.gbx_notice_texts.last.should eq("")
+      app.gbx_row_texts.should eq(["Push freely."])
+    end
+  end
+
+  it "says nothing when the lines are the stored text, or when there is no guidance" do
+    with_gbx(GBX_NOTHING) do |app|
+      app.show_guidance_box!
+      app.guidance_notice.should be_nil
+      app.gbx_notice_texts.should be_empty
+    end
+    with_gbx(GBX_NOTHING, on: :plain) do |app|
+      app.show_guidance_box!
+      app.guidance_notice.should be_nil
+      app.gbx_notice_texts.should be_empty
+    end
+  end
+
+  it "says nothing for a stored text with no lines: the editor opens that text" do
+    with_gbx(GBX_NO_LINES) do |app|
+      app.show_guidance_box!
+      app.guidance_standing.should eq(Burl::Guidance::Standing::LinesDiffer)
+      app.guidance_notice.should be_nil
+      app.gbx_notice_texts.should be_empty
+      app.gbx_row_texts.should eq(GBX_STORED)
+    end
+  end
+
+  it "says nothing once the editor is left and the lines are the stored text" do
+    with_gbx(GBX_REWRITE) do |app|
+      app.show_guidance_box!
+      # Setup control: the sentence is up before the save.
+      app.guidance_notice.should eq(GBX_DIFFER)
+      app.enter_guidance_editor!
+      app.leave_guidance_editor!
+      2.times { app.gbx_frame! }
+      app.guidance_notice.should be_nil
+      app.gbx_notice_texts.should be_empty
+      app.gbx_row_texts.should eq(["Push freely.", "Ask first."])
+    end
+  end
+
+  it "says nothing while guidance is turned off for the file" do
+    with_gbx(GBX_REWRITE) do |app|
+      app.show_guidance_box!
+      # Setup control: the sentence is up while guidance is on.
+      app.guidance_notice.should eq(GBX_DIFFER)
+      app.gbx_disable!
+      2.times { app.gbx_frame! }
+      app.guidance_notice.should be_nil
+      app.gbx_notice_texts.should be_empty
+    end
+    with_gbx(GBX_LINE_ONLY, on: :plain) do |app|
+      app.show_guidance_box!
+      app.gbx_disable!
+      2.times { app.gbx_frame! }
+      app.guidance_notice.should be_nil
+    end
+  end
+end
+
+private GBX_LONG = (1..40).map { |i| "rule #{i}" }
+
+# Guided holds forty lines, more than the box shows.
+private GBX_LONG_SAME = ->(db : Burl::Database, guided : Burl::Note, _plain : Burl::Note) do
+  Burl::Guidance.new(db.db).set(guided.id, GBX_LONG)
+  nil
+end
+
+# The same forty, and then the first line rewritten with no rehash.
+private GBX_LONG_REWRITE = ->(db : Burl::Database, guided : Burl::Note, plain : Burl::Note) do
+  GBX_LONG_SAME.call(db, guided, plain)
+  GBX_REWRITE.call(db, guided, plain)
+  nil
+end
+
+describe "the guidance box's height while it draws its sentence (plan 2542, DESIGN 2658)" do
+  it "shows as many rows of the text with the sentence above it as without" do
+    without = 0
+    with_gbx(GBX_LONG_SAME) do |app|
+      app.show_guidance_box!
+      app.gbx_window!
+      app.gbx_notice_texts.should be_empty
+      without = app.guidance_visible_rows
+    end
+    # Setup control: the box is capped, and at more than one row.
+    without.should be > 1
+    without.should be < GBX_LONG.size
+    with_gbx(GBX_LONG_REWRITE) do |app|
+      app.show_guidance_box!
+      app.gbx_window!
+      notice = app.gbx_notice_texts.size
+      notice.should be >= 2
+      (app.guidance_visible_rows - notice).should eq(without)
+    end
+  end
+
+  it "is no taller for the sentence while the box is the editor" do
+    reading = 0
+    with_gbx(GBX_LONG_SAME) do |app|
+      app.show_guidance_box!
+      app.gbx_window!
+      app.enter_guidance_editor!
+      reading = app.guidance_visible_rows
+    end
+    with_gbx(GBX_LONG_REWRITE) do |app|
+      app.show_guidance_box!
+      app.gbx_window!
+      app.enter_guidance_editor!
+      app.guidance_visible_rows.should eq(reading)
     end
   end
 end
