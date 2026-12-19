@@ -55,7 +55,8 @@ describe Burl::WriteQueue do
       contents.header.burl_queue.should eq(1)
       contents.header.queue.should eq(queue.queue_id)
       contents.header.notebook.should eq(Burl::Identity::Link.notebook_of(db.db) || "")
-      line = contents.lines.single
+      contents.lines.size.should eq(1)
+      line = contents.lines.first
       {line.seq, line.kind, line.note, line.base, line.change}.should eq({1_i64, "rename", note.stable_id, %("Alpha"), %("Beta")})
       queue.waiting?.should be_true
     end
