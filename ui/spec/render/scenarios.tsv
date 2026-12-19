@@ -9630,6 +9630,13 @@ rl5-failed	recipe-accept,recipe-accept-confirm,recipe-run	4	1280x800
 # Today, and line 6, which reads what line 5 binds, both wait on line 4
 # instead of previewing Today as it is before the move.
 rl8-preview-waiting	recipe-preview	4	1280x800
+# Plan 430 RL8 unit 2 (SLICE 2467 AC 6a, frame rl8-04): a verb whose list
+# clause goes on with the rest has no clause for an empty list. Its mark has
+# a fix (rl8-lint-no-empty), fix on the RUN bar writes the clause
+# (rl8-fix-empty-clause), and Ctrl+Z takes it back (rl8-fix-empty-undone).
+rl8-lint-no-empty	-	4	1280x800
+rl8-fix-empty-clause	recipe-fix	4	1280x800
+rl8-fix-empty-undone	recipe-fix,undo	4	1280x800
 
 # Plan 430 RL6: a recipe runs only when its conditions let it (REVIEW
 # 2149, frames rl6-02 to rl6-07 v2). -lint is a condition outside the
