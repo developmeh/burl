@@ -350,7 +350,7 @@ describe "MR-TRUST: burl-backend senders trust, policy and primary (plan 280, no
       end
       said = IO::Memory.new
       Burl::CLI.run(["senders", path, "policy", short, "guarded"], said, IO::Memory.new).should eq(Burl::CLI::OK)
-      said.to_s.should eq("sender #{short}'s policy is guarded\n")
+      said.to_s.should eq("sender #{token[0, 15]}'s policy is guarded\n")
     end
   end
 
@@ -363,9 +363,9 @@ describe "MR-TRUST: burl-backend senders trust, policy and primary (plan 280, no
       home.save
       home.close
       short = token[0, 8]
-      [{["trust", short], "sender #{short} is trusted"},
-       {["policy", short, "sender-wins"], "sender #{short}'s policy is sender-wins"},
-       {["primary", short], "sender #{short} is the primary machine"}].each do |(args, line)|
+      [{["trust", short], "sender #{token[0, 15]} is trusted"},
+       {["policy", short, "sender-wins"], "sender #{token[0, 15]}'s policy is sender-wins"},
+       {["primary", short], "sender #{token[0, 15]} is the primary machine"}].each do |(args, line)|
         said = IO::Memory.new
         Burl::CLI.run(["senders", path] + args, said, IO::Memory.new).should eq(Burl::CLI::OK)
         said.to_s.should eq(line + "\n")
@@ -379,7 +379,7 @@ describe "MR-TRUST: burl-backend senders trust, policy and primary (plan 280, no
       end
       said = IO::Memory.new
       Burl::CLI.run(["senders", path, "untrust", short], said, IO::Memory.new).should eq(Burl::CLI::OK)
-      said.to_s.should eq("sender #{short} is not trusted; its policy is guarded\n")
+      said.to_s.should eq("sender #{token[0, 15]} is not trusted; its policy is guarded\n")
       db = Burl::Database.open(path)
       begin
         s = Burl::Senders.find(db.db, short)

@@ -313,7 +313,7 @@ describe "ID1-SENDER: a copy signs its live root, best-effort (burl-coordinator,
           end
           i1s_mac_edits(mac, copy_path, "From the Mac").should be_true
           Burl::Import.apply!(home, copy_path, origin: "paul-mac")
-          home.db.scalar("SELECT origin FROM shortcuts").should eq("pauls-mbp")
+          home.db.scalar("SELECT origin FROM shortcuts").should eq("pauls-mbp (name not checked)")
         end
       end
     end

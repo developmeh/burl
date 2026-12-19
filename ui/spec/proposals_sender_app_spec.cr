@@ -262,3 +262,84 @@ describe "A sender named by a copy's id in the pane (REVIEW 2566)" do
     end
   end
 end
+
+# Plan 2542, SENDERNAME (REVIEW 2708, DESIGN 2715): a sender named by a
+# machine's key shows its own name with a mark until a person names it,
+# and its key's five words, in the header, the settings and the footer.
+# The list row shows the name alone.
+describe "A key-named sender's name and words in the proposal pane (SENDERNAME, REVIEW 2708)" do
+  it "marks the key's own name in the title, and says its words where the short fingerprint was" do
+    psa_arrived(signed: true) do |app, _home, token|
+      app.psa_step("open-proposals")
+      entry = app.selected_proposal.not_nil!
+      words = Burl::Identity::Words.for(token).not_nil!
+      app.proposal_sender(entry).should eq("pauls-mbp")
+      app.proposal_sender_title(entry).should eq("pauls-mbp (name not checked)")
+      app.proposal_header_sub(entry).should start_with("its words: #{words} · arrived ")
+      app.proposal_header_sub(entry).should contain(" · was copy ")
+      app.proposal_header_sub(entry).should_not contain("signed by")
+      app.proposal_list_sub(entry).should eq("not trusted · 1 waiting")
+    end
+  end
+
+  it "marks the name and says the words in the sender's settings, with the line about checking them" do
+    psa_arrived(signed: true) do |app, _home, token|
+      app.psa_step("open-proposals")
+      app.psa_step("proposal-trust")
+      entry = app.selected_proposal.not_nil!
+      words = Burl::Identity::Words.for(token).not_nil!
+      app.proposal_settings_sub(entry).should eq("its words: #{words} · not named · 1 arrival")
+      app.proposal_trust_notes(token).should eq(["Its policy can then settle contested items when its copies arrive.",
+                                                 "Check its words on that computer's screen before you trust it."])
+    end
+  end
+
+  it "marks the name in the footer" do
+    psa_arrived(signed: true) do |app, _home, _token|
+      app.footer_file_details.should contain("pauls-mbp (name not checked): 0 changes applied, 1 waits for you")
+    end
+  end
+
+  it "drops the mark once a person names the sender, and keeps the words" do
+    psa_arrived(signed: true) do |app, home, token|
+      Burl::WriteTransaction.open(home.db) { |conn| Burl::Senders.name!(conn, token, "studio laptop") }
+      app.psa_step("open-proposals")
+      app.psa_step("proposal-trust")
+      entry = app.selected_proposal.not_nil!
+      words = Burl::Identity::Words.for(token).not_nil!
+      app.proposal_sender_title(entry).should eq("studio laptop")
+      app.proposal_header_sub(entry).should start_with("its words: #{words} · ")
+      app.proposal_settings_sub(entry).should eq("its words: #{words} · named by you · 1 arrival")
+    end
+  end
+
+  it "keeps the mark on a sender a person trusts and has not named" do
+    psa_arrived(policy: "sender_wins", signed: true) do |app, _home, _token|
+      app.psa_step("open-proposals")
+      entry = app.selected_proposal.not_nil!
+      app.proposal_sender_title(entry).should eq("pauls-mbp (name not checked)")
+      app.proposal_trust_tag(entry).should start_with("trusted · policy: ")
+    end
+  end
+
+  it "shows a copy's id as today: no mark, no words, and the line that only a key can be trusted" do
+    psa_arrived do |app, _home, token|
+      app.psa_step("open-proposals")
+      app.psa_step("proposal-trust")
+      entry = app.selected_proposal.not_nil!
+      app.proposal_sender_title(entry).should eq("copy #{token[0, 4]}")
+      app.proposal_header_sub(entry).should_not contain("its words")
+      app.proposal_settings_sub(entry).should eq("not named · 1 arrival")
+      app.proposal_trust_notes(token).should eq(["Only a sender named by a machine's key can be trusted."])
+    end
+  end
+
+  it "says a named copy's id under its name in the settings" do
+    psa_arrived do |app, home, token|
+      Burl::WriteTransaction.open(home.db) { |conn| Burl::Senders.name!(conn, token, "trip laptop") }
+      app.psa_step("open-proposals")
+      app.psa_step("proposal-trust")
+      app.proposal_settings_sub(app.selected_proposal.not_nil!).should eq("copy #{token[0, 4]} · 1 arrival")
+    end
+  end
+end
