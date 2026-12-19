@@ -95,8 +95,8 @@ module Burl
       # scenario could otherwise reach without a host (frame 07).
       # "pull-pin-rebuilding:<bytes>" holds a diff pull's second state:
       # that many bytes received and home's copy being rebuilt here.
-      # "pull-pin-fetched:<file>" holds a fetch that finished with that file
-      # beside the notebook, and "copy-by-hand:<file>" changes a line of one
+      # "pull-pin-fetched:FILE" holds a fetch that finished with that file
+      # beside the notebook, and "copy-by-hand:FILE" changes a line of one
       # behind burl (plan 2542; app_import_unsigned.cr).
       # "send-pin-<state>" does the same for Send's states (`#run_send_pin`).
       private def run_disc_step(step : String) : Bool

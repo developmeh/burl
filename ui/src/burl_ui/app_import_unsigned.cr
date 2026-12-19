@@ -170,7 +170,7 @@ module Burl
 
       # --- script steps, for the render scenarios ---------------------
 
-      # "copy-by-hand:<file>": changes a line in `<file>`, beside the open
+      # "copy-by-hand:FILE": changes a line in FILE, beside the open
       # notebook, on a plain connection, as another program would: the
       # file's rows then differ from its own record. A step, not an
       # action, so no keymap row binds it.
