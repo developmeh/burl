@@ -428,3 +428,19 @@ describe "burl-backend guidance PATH sign-again's list (GUIDE-CLI)" do
     end
   end
 end
+
+describe "burl-backend guidance PATH NOTE accept, for a stored text it cannot read (plan 2542, GUIDEONE)" do
+  it "prints no text, asks nothing and accepts nothing when a line of the stored text cannot be read" do
+    with_ggc_home do |db, path, lenovo|
+      note = ggc_note(db, "Work")
+      line = ggc_guidance(db).object_for(note.id).not_nil!.blocks.first
+      db.db.exec "DELETE FROM objects WHERE hash = ?", Burl::Merkle.bin(line)
+      # Setup control: the stored text is there, and its lines cannot be read.
+      ggc_guidance(db).object_for(note.id).should_not be_nil
+      ggc_guidance(db).stored_lines(note.id).should be_nil
+      code, said, err, asked = ggc_cli(["guidance", path, note.id.to_s, "accept"], "accept")
+      {code, said, err}.should eq({1, "", "burl-backend: Work's guidance is stored in a form this burl cannot read. Nothing was accepted.\n"})
+      {asked.size, lenovo.asked, ggc_presses(db)}.should eq({0, 0, 0_i64})
+    end
+  end
+end

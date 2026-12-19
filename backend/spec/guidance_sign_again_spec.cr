@@ -412,3 +412,29 @@ describe "burl-backend guidance PATH sign-again (plan 2610)" do
     end
   end
 end
+
+describe "burl-backend guidance PATH sign-again, for a stored text it cannot read (plan 2542, GUIDEONE)" do
+  it "names the note as one it cannot read, does not offer to sign it, asks nothing and writes no row" do
+    with_gsa_home do |db, path, lenovo, _|
+      note = gsa_note(db, "Own", ["Lanes never push.", "Second line."])
+      gsa_old_row(db, lenovo, note)
+      db.save
+      # Setup control: a run would sign it.
+      gsa_kinds(db).should eq([{"Own", "Own", "lenovo"}])
+      line = gsa_guidance(db).object_for(note.id).not_nil!.blocks.first
+      db.db.exec "DELETE FROM objects WHERE hash = ?", Burl::Merkle.bin(line)
+      gsa_guidance(db).stored_lines(note.id).should be_nil
+      rows, asked = db.db.scalar("SELECT count(*) FROM guidance_writes"), lenovo.asked
+      code, said, err = gsa_cli(["guidance", path, "sign-again"], answer: "yes")
+      {code, err}.should eq({0, ""})
+      said.should eq(<<-TEXT + "\n")
+        not signed "Own"
+                   its guidance is stored in a form this burl cannot read
+        0 notes, 0 signatures.
+        0 signed. 0 wait for another signer.
+        TEXT
+      db.db.scalar("SELECT count(*) FROM guidance_writes").should eq(rows)
+      lenovo.asked.should eq(asked)
+    end
+  end
+end
