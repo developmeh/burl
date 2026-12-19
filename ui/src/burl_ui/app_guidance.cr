@@ -890,7 +890,12 @@ module Burl
         @guidance_shown_note = id
         @guidance_note_sid = note.stable_id
         @guidance_note_title = note.title
-        own = Burl::Guidance.new(@db.db).of(id).map(&.text)
+        guidance = Burl::Guidance.new(@db.db)
+        own = guidance.of(id).map(&.text)
+        # A stored text with no lines: the editor opens on that text, the
+        # one the box drew, so leaving it saves those lines and removes
+        # nothing (plan 2542, REVIEW 2656).
+        own = guidance.reading(id).lines if own.empty?
         @guidance_opened_text = own.join("\n")
         @guidance_editor = RaylibWidgets::TextEditor.new(@guidance_opened_text)
         @mode = Mode::EditGuidance
