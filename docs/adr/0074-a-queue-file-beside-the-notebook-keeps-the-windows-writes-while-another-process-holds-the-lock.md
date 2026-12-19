@@ -10,6 +10,10 @@
 
 **Amended 2026-12-19** (Paul, REVIEW 2694): a waiting change that cannot be added is set aside in the recovered folder with any rename, move or delete that depended on it, and the changes after it land (item 1, option B; section 3). A queue file burl cannot add stays untouched beside the notebook, and the footer says why (item 2, as drawn; section 5).
 
+**Amended 2026-12-19** (Paul, REVIEW 2685): the footer line at the next open reads `not run after closing:` and names each action that did not run as the File menu names it. It stays until the next change, or until the action is run again (section 5).
+
+**Accepted 2026-12-19** (burl-coordinator, on Paul's rulings): every design question is ruled, by Paul's answers to plan 2623 Q1 to Q6 and REVIEWs 2684, 2685 and 2694.
+
 ## Context and Problem Statement
 
 This record covers what burl's window does with a change while another process holds the notebook's write lock, and how that change reaches the notebook once the lock is free. It is for whoever builds plan 2623's slices, and for anyone changing burl-ui's writes, the write log (ADR-0070) or the held-open window (Open 360) afterward.
@@ -179,7 +183,7 @@ Export, publish, sync, drain and a recipe run are actions. Each needs the notebo
 
 **Only burl-ui lands a queue file.** burl-mcp and the router never read one. An action in it is something a person clicked and waits to see, and only a window can show its result.
 
-**Actions left by a closed window do not run** (Paul, plan 2623 Q5, 2026-12-19). On the next open, the edits in the queue file land and its actions are skipped, and the footer lists each action that did not run. A publish or a sync that ran a day after its click would be a surprise. The cost is that the person runs it again. The wording of that footer line has not been drawn yet. It needs a frame before its slice is built.
+**Actions left by a closed window do not run** (Paul, plan 2623 Q5, 2026-12-19). On the next open, the edits in the queue file land and its actions are skipped, and the footer lists each action that did not run. A publish or a sync that ran a day after its click would be a surprise. The cost is that the person runs it again. The save zone reads, for example, `not run after closing: Export Markdown, Publish HTML`: each action named as the File menu names it, in the order it was clicked. The line stays until the person's next change, or until they run the action again (Paul, REVIEW 2685, frames `q5-1-one-action-not-run` and `q5-2-three-actions-not-run`).
 
 ### 6. The window opens editable while the lock is held
 
