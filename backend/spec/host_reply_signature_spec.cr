@@ -57,7 +57,7 @@ end
 private def hk1r_signed?(key : Burl::Serve::HostKey, response : HTTP::Client::Response, resource : String,
                          nonce : String, status : Int32 = response.status_code) : Bool
   Burl::Serve::HostKeyPair.reply_signed?(key.pair.public_key, "GET", resource, status, nonce,
-    response.headers[Burl::Serve::Host::HOST_SIGNATURE_HEADER]?)
+    response.headers[Burl::Serve::Host::HOST_SIGNATURE_HEADER]?, response.headers[Burl::Serve::Host::DIGEST_HEADER]? || "")
 end
 
 # A host that answers /host with `key`'s old key and proof, offers `offered`

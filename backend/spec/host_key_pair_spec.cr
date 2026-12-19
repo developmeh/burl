@@ -122,15 +122,16 @@ describe "the v2 fingerprint (plan 2622, HK1)" do
 end
 
 describe "what a host reply signs (plan 2622, HK1)" do
-  it "is the tag, the method, the resource, the status and the nonce, as SSH strings" do
+  it "is the tag, the method, the resource, the status, the nonce and the declared digest, as SSH strings" do
     expected = Burl::SshAgent::Writer.build do |w|
-      w.string("burl host reply v1")
+      w.string("burl host reply v2")
       w.string("GET")
       w.string("/n/recipes/burl?gzip=1")
       w.string("206")
       w.string("abc")
+      w.string("d" * 64)
     end
-    Burl::Serve::HostKeyPair.reply_statement("get", "/n/recipes/burl?gzip=1", 206, "abc").should eq(expected)
+    Burl::Serve::HostKeyPair.reply_statement("get", "/n/recipes/burl?gzip=1", 206, "abc", "d" * 64).should eq(expected)
   end
 
   it "verifies for exactly what was signed and nothing else" do
