@@ -2,12 +2,14 @@
 # clause for an empty list directly after the list clause's last line: a
 # blank line, the pattern with "no tasks", "Doc: Nothing is left." and
 # the list clause's two slot lines, with no steps. The empty-clause mark
-# clears; the cycle mark stays until unit 3a, and has no fix.
+# clears. File's two calls to itself stay refused until unit 3a, now as a
+# verb with two problems, and have no fix.
 mode Tree
 selected 0
 row 0 title File
 format recipe
 body_text Verb: File {task: task} into {dest: note}\n  Doc: Renames the note it files into.\n  task: the task to file\n  dest: where it goes\n  Rename dest to "Filed"\n\nVerb: File {items: tasks} into {dest: note}\n  Doc: Files the first task, then goes on with the rest.\n  items: the tasks to file\n  dest: where they go\n  Decompose items as task and others\n  File task into dest\n  File others into dest\n\nVerb: File {items: no tasks} into {dest: note}\n  Doc: Nothing is left.\n  items: the tasks to file\n  dest: where they go
-recipe_lint_count 1
-recipe_lint 12:2-21 Cycle: File calls File (here). A verb may not reach itself.
+recipe_lint_count 2
+recipe_lint 12:2-21 File has 2 problems, so this step cannot run.
+recipe_lint 13:2-23 File has 2 problems, so this step cannot run.
 footer_file 1 line fixed - Ctrl+Z undoes it

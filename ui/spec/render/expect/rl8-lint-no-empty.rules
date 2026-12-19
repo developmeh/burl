@@ -1,15 +1,18 @@
 # Plan 430 RL8 unit 2 (SLICE 2467 AC 6a, frame rl8-04): File's list clause
 # goes on with the rest of its list and has no clause for an empty one,
 # so its header line is marked, with a fix button at the end of the
-# reason (REVIEW 2492 item 1). Until unit 3a the call on the rest keeps
-# today's cycle mark (rl8-00), so the verb has two problems, not rl8-04's
-# one.
+# reason (REVIEW 2492 item 1). Until unit 3a, File's calls to itself stay
+# refused as on master: File has several clauses, so each call reads as
+# more than one and gets no cycle mark, but linting File finds the calls
+# marked, so each is marked as a call to a verb with problems. So File has
+# three problems, not rl8-04's one.
 mode Tree
 selected 0
 row 0 title File
 format recipe
 body_text Verb: File {task: task} into {dest: note}\n  Doc: Renames the note it files into.\n  task: the task to file\n  dest: where it goes\n  Rename dest to "Filed"\n\nVerb: File {items: tasks} into {dest: note}\n  Doc: Files the first task, then goes on with the rest.\n  items: the tasks to file\n  dest: where they go\n  Decompose items as task and others\n  File task into dest\n  File others into dest
-recipe_lint_count 2
+recipe_lint_count 3
 recipe_lint 7:6-43 File goes on with the rest of a list, but has no clause for an empty one.
-recipe_lint 12:2-21 Cycle: File calls File (here). A verb may not reach itself.
+recipe_lint 12:2-21 File has 3 problems, so this step cannot run.
+recipe_lint 13:2-23 File has 3 problems, so this step cannot run.
 recipe_fix_buttons 7

@@ -5,6 +5,6 @@ selected 0
 row 0 title File
 format recipe
 body_text Verb: File {task: task} into {dest: note}\n  Doc: Renames the note it files into.\n  task: the task to file\n  dest: where it goes\n  Rename dest to "Filed"\n\nVerb: File {items: tasks} into {dest: note}\n  Doc: Files the first task, then goes on with the rest.\n  items: the tasks to file\n  dest: where they go\n  Decompose items as task and others\n  File task into dest\n  File others into dest
-recipe_lint_count 2
+recipe_lint_count 3
 recipe_fix_buttons 7
 footer_file fix undone

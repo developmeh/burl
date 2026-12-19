@@ -189,15 +189,20 @@ describe "BurlRecipe, several names in one as" do
 end
 
 describe "BurlRecipe, a verb that goes on with the rest, before RL8 unit 3a" do
-  # Unit 2 reads the syntax and leaves the self-call marked as a cycle,
-  # so the recipe never runs: allowing it waits on the compile pass that
-  # unrolls it (unit 3a). Planning is bounded too, so if the mark is
-  # taken away this example fails on the mark, never by looping.
-  it "keeps the cycle mark on a call on the rest, and plans the call without looping" do
+  # Unit 2 reads the syntax and leaves every call File makes to itself
+  # refused, so no recipe that calls File runs: allowing the call on the
+  # rest waits on the compile pass that unrolls it (unit 3a). The refusal
+  # is master's: File has several clauses, so its call to itself reads as
+  # more than one clause, is no edge of the call graph and gets no cycle
+  # mark; linting File for the call finds the call itself marked, so it
+  # is marked as a verb with problems. Planning is bounded too, so if the
+  # refusal is taken away this example fails on the marks, never by
+  # looping.
+  it "keeps a call on the rest refused, and plans the call without looping" do
     vocabulary = split_vocabulary([SPLIT_FILE])
     marks = BurlRecipe::Linter.new(SPLIT_FILE[2], vocabulary, BurlRecipe::Graph.new(vocabulary), 7_i64, title: "File").run
-      .reject(&.info).map(&.message)
-    marks.should eq ["Cycle: File calls File (here). A verb may not reach itself."]
+      .reject(&.info).map { |p| {p.line, p.message} }
+    marks.should eq [{12, "File has 2 problems, so this step cannot run."}, {13, "File has 2 problems, so this step cannot run."}]
     recipe = "Recipe: R\n  Open tasks of [[Inbox]] as new\n  File new into [[Today]]"
     reads = BurlRecipe::Calls.step_reads(recipe, vocabulary)
     steps = BurlRecipe::Run.planned(reads.select(&.block.== 1), reads, vocabulary, nil)
