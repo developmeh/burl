@@ -4,6 +4,8 @@
 
 **Proposed** (2026-12-19, lane burl-writequeue; plan 2623, todo 2683). Amends ADR-0070 section 5 and Open 360's held-open rule (note 257). Every file and line cited below was read on master `316764b7`. Nothing here is built.
 
+**Revised 2026-12-19** (burl-coordinator): the mark that makes each change land once moved from a new table to a copy-local key in `file_settings`, so the design needs no format change (section 3). The router's sync-up and a real phone drain are named as unmeasured.
+
 ## Context and Problem Statement
 
 This record covers what burl's window does with a change while another process holds the notebook's write lock, and how that change reaches the notebook once the lock is free. It is for whoever builds plan 2623's slices, and for anyone changing burl-ui's writes, the write log (ADR-0070) or the held-open window (Open 360) afterward.
@@ -37,6 +39,8 @@ The desk's load average rose from 4.5 to 16 during the runs, from other jobs.
 | `recipes run-due` with nothing due | 1 | none | |
 
 Two longer holds are already measured elsewhere. A compaction's `VACUUM` alone took 4.9 s on a 654 MB copy (`serve/compaction.cr`), and `compact!` took 3.4 s on a 116 MB copy (note 262).
+
+Two holds were not measured: the router's sync-up when a peer sends changes, and a real drain of a phone's fork. The merge above stands in for the drain, with one changed note. A phone that changed many notes holds the lock longer, by an amount nobody has measured.
 
 So a window meets the lock often, and for a second or two at a time: about a third of a second at every burl-mcp start, seconds through a drain, and several seconds through a compaction. A dozen burl-mcp sessions starting together hold it for about 4 s end to end, at 0.36 s each. That is why the queue has to be the ordinary path, with nothing shown in the first 2 s (Q2), rather than an error path.
 
@@ -118,7 +122,20 @@ The writers do this themselves, as ADR-0070 section 2's writers append to the lo
 
 **A frame spends at most about 8 ms on it.** Entries land in order, each in its own transaction, as `WriteLog.replay!` lands its entries, and the drain stops for the frame once its budget is spent. The lock is released between transactions, so a process waiting for it is not starved, and the rest lands on the next probe.
 
-**Once each, recorded in the notebook.** The notebook gains a table outside the hash, `queue_applied (queue TEXT PRIMARY KEY, through INTEGER NOT NULL)`, in the next format. Each entry's transaction sets `through` to its `seq`, in the same commit as its writes. At replay, an entry at or below `through` is skipped. That is what makes a crash between the notebook's commit and the queue file's truncation harmless. When every entry has landed, the window deletes the queue file, then the row; a row with no file is harmless, and a file whose entries are all at or below its row is deleted unread.
+**Once each, recorded in the notebook, with no new format.** The mark is a key in `file_settings`: `queue_applied.<queue id>`, whose value is the `seq` of the last entry that landed. Each entry's transaction writes it with `FileSettings.put_on!`, on the same connection and in the same commit as the entry's writes, and republishes the settings in the root as that commit's other writes do. At replay, an entry at or below the mark is skipped. That is what makes a crash between the notebook's commit and the queue file's deletion harmless. When every entry has landed, the window deletes the queue file, then the key. A key with no file is harmless, and a file whose entries are all at or below its key is deleted unread.
+
+The key is copy-local, like `decor_base.<copy_id>` (`FileSettings::DECOR_BASE_PREFIX`), the precedent this follows: Paul chose a settings key over a new table for the drain's own progress mark, so there was no format change, and an older burl keeps such a key and reads nothing into it. A drain never merges a copy-local key. Two costs come with it, and both are small:
+
+- **It is in the hash.** `Merkle#settings_blob` hashes every `file_settings` row, so the root moves when the mark moves. The replayed writes in the same commit move it anyway, and the key is gone once the queue is empty.
+- **Sync can carry it.** A peer that syncs while a queue drains receives the key, and its deletion later. It names a queue id that exists only beside this file, so on the peer it is a dead key until the deletion arrives.
+
+**Considered: a table of its own, `queue_applied (queue, through)`, outside the hash.** It is the cleanest home, but it is a new format, and every machine must update before any of them writes the file again. That costs Paul's phone and desk an update for a mark that lives for seconds.
+
+**Considered: `note_log.via`, set to `queue:<queue id>:<seq>` on the replayed write's history row.** It is outside the hash and needs no format change, but only note writes have history rows. A record write or an action would have nowhere to record that it landed.
+
+**Considered: no mark, relying on replay being safe to repeat.** A save with a known base is: replayed twice, its three-way merge finds both sides already equal. A create can check its minted `stable_id`, and a rename, move, delete or restore lands the same twice. A save with an `"unknown"` base asks again about every line it changed, though, and record writes and actions are not safe to repeat. A recipe run would run twice.
+
+**Considered: a "landed" line appended to the queue file after each commit.** The gap between the notebook's commit and that line's `fsync` is the crash this exists to survive, so it moves the problem rather than closing it.
 
 **A clash goes to the write-conflict queue.** A `save` lands through `Blocks#merge_buffer`, with the entry's `base` as the base, its `change` as the incoming side and the note's current lines as the other side. Where another process changed a line the queued save also changed, the three-way merge keeps the current text in the body and queues the queued line in `write_conflicts`, with origin `Submitted` ("sent"), as ADR-0070 section 4 rules for the log. A note that went to Deleted, was archived or was purged meanwhile follows ADR-0070's amended section 4, unchanged. A rename or move whose base no longer matches lands anyway, as a second rename would, and History holds the old state. On a file a newer burl upgraded meanwhile, the same writers append to `write_log` instead (ADR-0070 section 6), so a queued change still reaches that burl.
 
@@ -169,7 +186,7 @@ What a queued change looks like before it lands, in the tree and the note where 
 - Good: a queued change lands once, in order, through the writers a direct write uses, with any clash in the write-conflict queue and its history marked as late.
 - Good: the queue survives a crash of burl, and of the machine but for the last quarter-second.
 - Bad: every writer the window calls has to append to the queue on a refused lock, and Q3 adds one entry type per record kind, as R1 already costs the write log.
-- Bad: the notebook gains a table, `queue_applied`, in the next format.
+- Bad: the mark that makes each change land once is a hashed settings key, so the root moves with it while a queue drains, and a peer that syncs then sees the key. It needs no format change, which a table of its own would.
 - Bad: a window that reads the notebook while its own changes wait shows the notebook as it was, unless Q6's answer draws them in.
 - Neutral: burl-mcp keeps its retry advice; only the window queues.
 
