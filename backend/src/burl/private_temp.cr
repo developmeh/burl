@@ -14,13 +14,25 @@ require "random/secure"
 module Burl::PrivateTemp
   MODE = 0o600
 
+  # A prefix `.dir` and `.create` take: letters, digits, `_` and `-`, so the
+  # name it starts can never climb out of its folder, or be `.` or `..`.
+  PREFIX = /\A[A-Za-z0-9_-]+\z/
+
+  # An extension `.create` takes: none, or a dot and letters or digits.
+  EXTENSION = /\A(\.[A-Za-z0-9]+)?\z/
+
   # A new, empty, owner-only file named `prefix` + `extension`, inside a
   # new `.dir` folder under `dir`, for a writer that cannot set a mode
   # itself (`VACUUM INTO` writes into an empty file it is given as it would
   # into a new one). SQLite makes a database's `-wal`, `-shm` and
   # `-journal` beside its main file, so they are made in that folder too,
-  # which only this user can enter. Remove it with `.discard`.
+  # which only this user can enter. Remove it with `.discard`. A prefix
+  # outside `PREFIX` or an extension outside `EXTENSION` raises
+  # `ArgumentError` before the folder is made.
   def self.create(prefix : String, extension : String, dir : String = Dir.tempdir) : String
+    unless prefix.matches?(PREFIX) && extension.matches?(EXTENSION)
+      raise ArgumentError.new("a private temp file's prefix is letters, digits, _ and -, and its extension is empty or a dot and letters or digits: #{prefix.inspect}, #{extension.inspect}")
+    end
     path = File.join(self.dir(dir, prefix), "#{prefix}#{extension}")
     File.open(path, "wb", perm: MODE) { }
     path
@@ -46,7 +58,7 @@ module Burl::PrivateTemp
   # with `.remove_dir`. The prefix is letters, digits, `_` and `-`, so the
   # name it starts can never climb out of `parent`; anything else raises.
   def self.dir(parent : String, prefix : String = "burl-private") : String
-    raise ArgumentError.new("a private temp directory's prefix is letters, digits, _ and -: #{prefix.inspect}") unless prefix.matches?(/\A[A-Za-z0-9_-]+\z/)
+    raise ArgumentError.new("a private temp directory's prefix is letters, digits, _ and -: #{prefix.inspect}") unless prefix.matches?(PREFIX)
     path = File.join(parent, "#{prefix}-#{Process.pid}-#{Random::Secure.hex(6)}")
     Dir.mkdir(path, MODE | 0o100)
     path
