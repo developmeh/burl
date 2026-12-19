@@ -36,6 +36,8 @@ burl's built-in steps are in the table below. In each pattern, a braced slot suc
 | `Rows of {n: note}` | Reads the rows of a note's first table. | the rows |
 | `Move {t: tasks} to {n: note}` | Moves each task, with the lines indented under it, to the end of a todo.txt note. | nothing |
 | `Add rows to {n: note} from {t: tasks}` | Adds a row for each task to a note's first table: the task in the first column and the run's day in a column named Date. | nothing |
+| `Move {t: task} to {n: note}` | Moves one task, with the lines indented under it, to the end of a todo.txt note. A task already there is left where it is. | nothing |
+| `Add a row to {n: note} from {t: task}` | Adds a row for one task to a note's first table: the task in the first column and the run's day in a column named Date. | nothing |
 
 A value is one of three things. A `[[link]]` names a note. A `"quoted"` value is text, a file name, a date such as `"{today}"`, or a note's path such as `"Journal > {today}"`. A bare name, such as `today_note`, is a name an earlier step gave its result, by ending with `as today_note`. Inside a quoted value, `{today}` and `{yesterday}` are typed as written, braces included, and burl fills in the date.
 

@@ -311,6 +311,8 @@ module Burl
       SeenClearAll.new,
       TasksMove.new,
       RowsAdd.new,
+      TasksMoveOne.new,
+      RowsAddOne.new,
     ] of VerbForward
   end
 end

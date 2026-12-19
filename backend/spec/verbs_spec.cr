@@ -95,7 +95,7 @@ describe "the verb registry (plan 430, slice 0)" do
   it "holds note.retitle and note.archive, each named once, with a doc" do
     # Predicted: green; the two names and tools are unique.
     specs = Burl::Verbs::REGISTRY.map(&.verb_spec)
-    specs.map(&.name).should eq(["note.retitle", "note.archive", "task.move", "attachment.rename", "attachment.move", "note.from_template", "seen.clear_all", "tasks.move", "rows.add"])
+    specs.map(&.name).should eq(["note.retitle", "note.archive", "task.move", "attachment.rename", "attachment.move", "note.from_template", "seen.clear_all", "tasks.move", "rows.add", "tasks.move_one", "rows.add_one"])
     specs.map(&.tool).uniq.size.should eq(specs.size)
     specs.each do |spec|
       {spec.doc.summary, spec.doc.writes, spec.doc.preview, spec.title, spec.description}
@@ -177,9 +177,10 @@ describe "the verb registry (plan 430, slice 0)" do
     Burl::MCP::Tools::MUTATING.includes?(spec.tool).should be_false
     Burl::Verbs.by_tool(spec.tool).should be_nil
     Burl::Verbs.matching("clear all").map(&.verb.verb_spec.name).should contain("seen.clear_all")
-    # The control: every other verb is a tool, but tasks.move and rows.add,
-    # which take a recipe's tasks that no tool can name (plan 430, RL5).
-    (Burl::Verbs::REGISTRY.map(&.verb_spec).reject(&.mcp).map(&.name)).should eq(["seen.clear_all", "tasks.move", "rows.add"])
+    # The control: every other verb is a tool, but tasks.move and rows.add
+    # and their one-item forms, which take a recipe's tasks that no tool
+    # can name (plan 430, RL5 and RL8).
+    (Burl::Verbs::REGISTRY.map(&.verb_spec).reject(&.mcp).map(&.name)).should eq(["seen.clear_all", "tasks.move", "rows.add", "tasks.move_one", "rows.add_one"])
   end
 
   # burl-support2's F2: an agent's verb search must not offer it either,

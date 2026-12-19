@@ -85,7 +85,7 @@ module Burl
       end
 
       private def read(notes : Notes, args : Args) : {BurlRecipe::Task, Int64}
-        item = args.raw["_item"]? || raise Refused.new("Add rows takes its tasks from a recipe step")
+        item = args.raw["t"]? || args.raw["_item"]? || raise Refused.new("Add rows takes its tasks from a recipe step")
         task = BurlRecipe::Task.from_json_any(item) || raise Refused.new("Add rows was given something that is not a task")
         to = args.note(notes, "n")
         note = notes.find(to).not_nil!
@@ -111,6 +111,43 @@ module Burl
 
       private def rows_of(notes : Notes, id : Int64) : Array({String?, String})
         notes.blocks.of(id).map { |b| {b.stable_id.as(String?), b.text} }
+      end
+    end
+  end
+end
+
+module Burl
+  module Verbs
+    # rows.add_one: `Add a row to {n: note} from {t: task}` (plan 430, RL8
+    # unit 4a; Paul, REVIEW 2468 item 5: "As written above"). It adds one
+    # row for one task as rows.add adds a row for each task of a list, with
+    # the same preview and undo. The task comes in its slot `t`.
+    class RowsAddOne < RowsAdd
+      SPEC = Spec.new(
+        name: "rows.add_one",
+        pattern: "Add a row to {n: note} from {t: task}",
+        tool: "burl_rows_add_one",
+        title: "Add a row for a task",
+        description: "Add a row to the end of a markdown note's first table for a task: " \
+                     "its text in the first column and the run's day in a Date column.",
+        params: [
+          Param.new("n", Kind::Note, "The markdown note whose first table gets the row"),
+          Param.new("t", Kind::Task, "The task the row is for"),
+        ],
+        writes: true,
+        result: nil,
+        guards: "n",
+        mcp: false,
+        doc: Doc.new(
+          summary: "Adds a row for a task to the end of a note's first table: the task in the " \
+                   "first column and the run's day in a column named Date. A task already " \
+                   "there is skipped.",
+          writes: "The note's first table, one row longer.",
+          preview: "The note's body with the row added, or nothing for a task already there."),
+      )
+
+      def verb_spec : Spec
+        SPEC
       end
     end
   end
