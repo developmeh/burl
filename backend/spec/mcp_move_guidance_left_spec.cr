@@ -146,6 +146,21 @@ describe "burl_note_move names the guidance a moved note left (plan 2542, REVIEW
     end
   end
 
+  it "leaves guidance_left out when the operator denied guidance, as a read leaves out its guidance field" do
+    with_guided_move do |tools, notes, _, n|
+      begin
+        ENV[Burl::Guidance::Operator::CONSUME_VAR] = "deny"
+        answer = moved(tools, %({"id":#{n[:task].id}}))
+        answer.as_h.has_key?("guidance_left").should be_false
+        answer.as_h.has_key?("guidance").should be_false
+        # The move is made all the same.
+        notes.find(n[:task].id).not_nil!.parent_id.should be_nil
+      ensure
+        ENV.delete(Burl::Guidance::Operator::CONSUME_VAR)
+      end
+    end
+  end
+
   it "says in the tool's description that the answer names the guidance left" do
     move = Burl::MCP::Tools::DEFINITIONS.find { |d| d.name == "burl_note_move" }.not_nil!
     move.description.should contain("guidance_left")

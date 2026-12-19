@@ -61,6 +61,21 @@ describe "Burl::Guidance cascade (#525)" do
     end
   end
 
+  # Two stops on one line of ancestors (plan 2542, MOVETOLD): the span
+  # starts at the outermost one, so the inner stop cuts nothing. This
+  # pins what the cascade does today; no ruling says which was meant.
+  it "starts the span at the outermost of two stops" do
+    with_line do |_, guidance, n|
+      [n[:a], n[:b], n[:c]].each { |note| guidance.accept!(note.id) }
+      guidance.stop!(n[:a].id)
+      guidance.stop!(n[:b].id)
+      result = guidance.cascade(n[:c].id)
+      result.complete?.should be_true
+      result.segments.map(&.note_title).should eq(["A", "B", "C"])
+      result.stopped_at.should eq(n[:a].stable_id)
+    end
+  end
+
   # **Ordering 2: the hole sits INSIDE the span.** The same unaccepted
   # note, the same stop, moved one level — and the verdict flips. This
   # is the case a unified "the walk ended" would have called complete,
