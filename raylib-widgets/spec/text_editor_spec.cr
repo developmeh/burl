@@ -2520,6 +2520,40 @@ describe RaylibWidgets::TextEditor do
     end
   end
 
+  describe "#reshape_lines" do
+    # Burl plan 430, RL8: a recipe fix rewrites one line and adds a
+    # clause after another, and one undo takes the whole fix back.
+    it "rewrites and adds lines as one undo entry, and one undo takes it back" do
+      ed = ided("Verb: File\n   File task\n  File others\nVerb: Log")
+      ed.reshape_lines([{0, "Verb: File"}, {1, "  File task"}, {2, "  File others"}, {nil, ""}, {nil, "Verb: Empty"}, {3, "Verb: Log"}] of {Int32?, String}).should be_true
+      ed.text.should eq("Verb: File\n  File task\n  File others\n\nVerb: Empty\nVerb: Log")
+      ed.line_ids.should eq(["id0", "id1", "id2", nil, nil, "id3"])
+      ed.cursor.should eq(Pos.new(4, 11))
+      ed.undo
+      ed.text.should eq("Verb: File\n   File task\n  File others\nVerb: Log")
+      ed.line_ids.should eq(["id0", "id1", "id2", "id3"])
+      ed.can_undo?.should be_false
+    end
+
+    it "removes a row no line names, keeping the others' ids" do
+      ed = ided("alpha\nnew\nbeta")
+      ed.reshape_lines([{0, "alpha"}, {2, "beta"}] of {Int32?, String}).should be_true
+      ed.text.should eq("alpha\nbeta")
+      ed.line_ids.should eq(["id0", "id2"])
+    end
+
+    it "refuses rows out of order or range, a newline, no lines, or no change, and pushes nothing" do
+      ed = RaylibWidgets::TextEditor.new("alpha\nbeta")
+      ed.reshape_lines([{1, "beta"}, {0, "alpha"}] of {Int32?, String}).should be_false
+      ed.reshape_lines([{0, "alpha"}, {2, "x"}] of {Int32?, String}).should be_false
+      ed.reshape_lines([{0, "two\nlines"}] of {Int32?, String}).should be_false
+      ed.reshape_lines([] of {Int32?, String}).should be_false
+      ed.reshape_lines([{0, "alpha"}, {1, "beta"}] of {Int32?, String}).should be_false
+      ed.text.should eq("alpha\nbeta")
+      ed.can_undo?.should be_false
+    end
+  end
+
   describe "#remove_line" do
     # Plan 1009, TABLE-TOTALS: the last total turned off removes the
     # table's totals comment, one line and one undo entry.

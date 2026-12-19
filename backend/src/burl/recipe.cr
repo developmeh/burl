@@ -41,13 +41,21 @@ module Burl
 
     # `body` with every mark that has a fix fixed, as go fmt rewrites a
     # file (`BurlRecipe::Fix`): a recipe note whole, a markdown note's
-    # ```recipe fences in place, any other format as it is. Only lines
-    # move and indent; no word changes.
+    # ```recipe fences in place, any other format as it is. Lines move and
+    # indent, and no word changes, except where a verb's clause for an
+    # empty list is written in (RL8).
     def self.fixed(body : String, format : String) : String
+      BurlRecipe::Fix.lines(fixed_shape(body, format))
+    end
+
+    # `#fixed`, as its lines, each naming the line of `body` it came from,
+    # or nil for a line a fix added: what an editor writes as one change,
+    # keeping the ids of the lines it keeps.
+    def self.fixed_shape(body : String, format : String) : BurlRecipe::Fix::Shape
       case format
-      when FORMAT     then BurlRecipe::Fix.note(body)
-      when "markdown" then BurlRecipe::Fix.markdown(body)
-      else                 body
+      when FORMAT     then BurlRecipe::Fix.note_shape(body)
+      when "markdown" then BurlRecipe::Fix.markdown_shape(body)
+      else                 BurlRecipe::Fix.origin(body)
       end
     end
 

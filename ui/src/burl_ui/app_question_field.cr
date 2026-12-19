@@ -408,13 +408,44 @@ module Burl
         true
       end
 
+      # A change that adds lines as well as rewriting them, written into
+      # the buffer as one undo entry (`TextEditor#reshape_lines`): each of
+      # `shape`'s lines names the row of `before` it keeps, or nil for a
+      # line it adds. The recipe fix that writes a verb's empty clause is
+      # one (RL8). Refused, writing nothing, when the buffer no longer
+      # holds `before`. As `#write_question_edits!`, `answer: true`
+      # remembers it as the newest answer, so Ctrl+Z in the reading view
+      # takes it back.
+      private def write_reshape!(before : String, shape : Array({Int32?, String}), answer : Bool = false,
+                                 what : String = "answer") : Bool
+        return false unless body_text == before && @body_editor.reshape_lines(shape)
+        sync_rich_spans!(before, body_text)
+        @body_autosaver.edited
+        flush_body_or_defer!
+        id = @body_note_id
+        @last_answer = if answer && id
+                         LastAnswer.new(id, [] of BurlMd::Edit, body_text, @ctl.history_generation, what, shape, before)
+                       end
+        @undone_answer = nil
+        true
+      end
+
+      # The shape that takes `shape`, applied to `before`, back: every row
+      # of `before`, at the line of the result that kept it.
+      private def unshape(before : String, shape : Array({Int32?, String})) : Array({Int32?, String})
+        kept = shape.each_with_index.compact_map { |(row, _), at| row ? {row, at} : nil }.to_h
+        before.split('\n').map_with_index { |line, row| {kept[row]?, line} }
+      end
+
       # The newest answer written from the reading view (plan 285, Q15,
       # ruled in REVIEW 1604 item 15): the note, the rows it changed, the
       # body it left, and the tree controller's history generation at that
       # moment. The body editor's own undo stack holds the answer too, but
-      # only Ctrl+Z inside the editor reaches it.
+      # only Ctrl+Z inside the editor reaches it. An answer that added lines
+      # (`#write_reshape!`) keeps its `shape` and the body before it in
+      # place of `edits`.
       record LastAnswer, note_id : Int64, edits : Array(BurlMd::Edit), after : String, generation : Int32,
-        what : String = "answer"
+        what : String = "answer", shape : Array({Int32?, String})? = nil, before : String = ""
       @last_answer : LastAnswer? = nil
 
       # Ctrl+Z in the reading view: takes back the last answer when it is
@@ -428,9 +459,15 @@ module Burl
       def undo_last_answer! : Bool
         answered = @last_answer
         return false unless answered && answer_still_newest?(answered)
-        reverted = answered.edits.map { |e| BurlMd::Edit.new(e.line, e.after, e.before) }
-        return false unless write_question_edits!(body_text, reverted)
-        @undone_answer = LastAnswer.new(answered.note_id, answered.edits, body_text, answered.generation, answered.what)
+        if shape = answered.shape
+          after = body_text
+          return false unless write_reshape!(after, unshape(answered.before, shape))
+        else
+          reverted = answered.edits.map { |e| BurlMd::Edit.new(e.line, e.after, e.before) }
+          return false unless write_question_edits!(body_text, reverted)
+        end
+        @undone_answer = LastAnswer.new(answered.note_id, answered.edits, body_text, answered.generation, answered.what,
+          answered.shape, answered.before)
         say_status!(undone_status(answered.what))
         true
       end
@@ -460,7 +497,11 @@ module Burl
       def redo_last_answer! : Bool
         undone = @undone_answer
         return false unless undone && answer_still_newest?(undone)
-        return false unless write_question_edits!(body_text, undone.edits, answer: true, what: undone.what)
+        if shape = undone.shape
+          return false unless write_reshape!(body_text, shape, answer: true, what: undone.what)
+        else
+          return false unless write_question_edits!(body_text, undone.edits, answer: true, what: undone.what)
+        end
         say_status!(redone_status(undone.what))
         true
       end

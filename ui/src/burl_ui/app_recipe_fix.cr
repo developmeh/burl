@@ -5,12 +5,13 @@ module Burl
     # Fixing a recipe's lint marks (plan 430, RECIPEFIX; Paul, REVIEW 2151,
     # frames fix-02 to fix-04). A mark with one right answer -- a line to
     # indent, a meta line to move up, the space before a header, a table
-    # to push under its step -- gets a fix button at the end of its
-    # reason, and the RUN bar gets "fix N", which applies them all at
-    # once, as go fmt rewrites a file. There is no preview: the reason
-    # already says what the fix does. A fix is written as one edit, so
-    # Ctrl+Z takes the whole of it back, as it takes back a clicked
-    # answer; and like any edit it un-accepts the recipe (item 4).
+    # to push under its step, a verb's missing clause for an empty list
+    # (RL8) -- gets a fix button at the end of its reason, and the RUN bar
+    # gets "fix N", which applies them all at once, as go fmt rewrites a
+    # file. There is no preview: the reason already says what the fix
+    # does. A fix is written as one edit, so Ctrl+Z takes the whole of it
+    # back, as it takes back a clicked answer; and like any edit it
+    # un-accepts the recipe (item 4).
     class App
       # The space between a reason's last word and its fix button, and
       # the button's padding either side of its word.
@@ -52,7 +53,7 @@ module Burl
         format = @body_format || ""
         lines = Burl::Recipe.fixable_lines(before, format).size
         return if lines.zero?
-        write_recipe_fix!(before, Burl::Recipe.fixed(before, format), lines)
+        write_recipe_fix!(before, Burl::Recipe.fixed_shape(before, format), lines)
       end
 
       # A reason row's fix button: line `row`'s fixes alone.
@@ -61,7 +62,7 @@ module Burl
         edits = (@recipe_lint_all[row]? || return).compact_map(&.fix)
         return if edits.empty?
         before = body_text
-        write_recipe_fix!(before, BurlRecipe::Fix.apply(before, edits), 1)
+        write_recipe_fix!(before, BurlRecipe::Fix.shape(before, edits), 1)
       end
 
       # A click on a fix button as the last frame drew it. True when the
@@ -84,15 +85,21 @@ module Burl
         gesture_refused?("fix a recipe")
       end
 
-      # `after` written over `before` as one edit, row by row: a fix moves
-      # and indents lines and never changes how many there are. Remembered
-      # as the newest answer, so Ctrl+Z in the reading view takes it back.
-      private def write_recipe_fix!(before : String, after : String, lines : Int32) : Nil
+      # A fix's result written over `before` as one edit (`shape`: each of
+      # its lines names the row of `before` it came from, or nil for one the
+      # fix added). A fix that only moves and indents lines is written row
+      # by row; the one that adds a verb's empty clause (RL8) is written
+      # as a reshape. Either way it is remembered as the newest answer, so
+      # Ctrl+Z in the reading view takes it back.
+      private def write_recipe_fix!(before : String, shape : BurlRecipe::Fix::Shape, lines : Int32) : Nil
         old = before.split('\n')
-        new = after.split('\n')
-        return if before == after || old.size != new.size
-        edits = (0...old.size).compact_map { |i| old[i] == new[i] ? nil : BurlMd::Edit.new(i, old[i], new[i]) }
-        return unless write_question_edits!(before, edits, answer: true, what: "fix")
+        return if BurlRecipe::Fix.lines(shape) == before
+        if shape.size == old.size && shape.each_with_index.all? { |(row, _), i| row == i }
+          edits = (0...old.size).compact_map { |i| old[i] == shape[i][1] ? nil : BurlMd::Edit.new(i, old[i], shape[i][1]) }
+          return unless write_question_edits!(before, edits, answer: true, what: "fix")
+        else
+          return unless write_reshape!(before, shape, answer: true, what: "fix")
+        end
         say_status!(Footer.recipe_fixed(lines))
       end
 

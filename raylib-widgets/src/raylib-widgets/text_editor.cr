@@ -1437,6 +1437,42 @@ module RaylibWidgets
       true
     end
 
+    # The buffer rewritten as *lines*, as **one** undo entry (burl plan
+    # 430, RL8: a recipe fix that writes a verb's empty clause adds lines
+    # and rewrites others, and one undo takes the whole fix back). Each
+    # entry names the row it keeps, which keeps its id, or nil for a new
+    # line with none, as `#add_line`'s. A row named by no entry is removed.
+    # Rows must be named in increasing order, so nothing moves.
+    #
+    # All or nothing: refused, with nothing written or pushed, when a row
+    # is out of range or out of order, a line holds a newline, there are
+    # no lines, or nothing would change. The caret lands at the end of
+    # the last line that is new or rewritten.
+    def reshape_lines(lines : Array({Int32?, String})) : Bool
+      return false if lines.empty? || lines.any? { |(_, text)| text.includes?('\n') }
+      rows = lines.compact_map(&.[0])
+      return false unless rows.all? { |row| 0 <= row < @lines.size }
+      return false unless rows.each_cons_pair.all? { |a, b| a < b }
+      changed = lines.size != @lines.size || lines.each_with_index.any? { |(row, text), i| row != i || @lines[i] != text }
+      return false unless changed
+      before = current_snapshot
+      ids = lines.map { |(row, _)| row ? @line_ids[row] : nil }
+      @lines = lines.map(&.[1])
+      @line_ids = ids
+      @undo << before
+      @redo.clear
+      last = (lines.size - 1).downto(0).find { |i| lines[i][0].nil? || before_text?(before, lines[i]) } || lines.size - 1
+      move_to(Pos.new(last, @lines[last].size))
+      true
+    end
+
+    # Whether `line`, naming the row it keeps, says other than that row
+    # said in `before`.
+    private def before_text?(before : Snapshot, line : {Int32?, String}) : Bool
+      row = line[0] || return true
+      before.lines[row]? != line[1]
+    end
+
     # Line *row* taken out, the lines after it moving up, as **one** undo
     # entry (burl plan 1009, TABLE-TOTALS: turning a table's last total off
     # removes its totals comment, and one undo puts it back). *rewrite*'s

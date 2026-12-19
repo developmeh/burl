@@ -56,10 +56,13 @@ module Burl
       end
 
       # A clause's label: the kind its first slot takes, as a person says
-      # it ("one task", "tasks").
+      # it ("one task", "tasks", and "no tasks" for the clause for an empty
+      # list, as frame clause-picker-04 draws it).
       def self.clause_label(clause : BurlRecipe::Signature) : String
-        kind = clause.slots.first?.try(&.kind) || return ""
+        slot = clause.slots.first? || return ""
+        kind = slot.kind
         word = kind.to_s.downcase
+        return "no #{word}" if slot.empty
         kind.set? || kind.text? || kind.date? ? word : "one #{word}"
       end
 
