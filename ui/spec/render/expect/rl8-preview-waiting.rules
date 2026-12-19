@@ -1,0 +1,10 @@
+# Plan 430 RL8 unit 1, frame rl8-08 (SLICE 2467 AC 8): the preview compiles
+# the recipe. Line 4 writes Today, so the read of Today on line 5 and the
+# move of what it binds on line 6 are both known once line 4 has run, and
+# nothing is written. Unaccepted: preview needs no acceptance.
+mode Tree
+row 0 title File the new tasks
+recipe_run_panel preview
+recipe_run_bar preview | run it, step through, close | nothing is written
+recipe_run_line As if run now, Sunday 2026-08-23 14:32. today = 2026-08-23, yesterday = 2026-08-22.
+recipe_run_line known once line 4 has run
