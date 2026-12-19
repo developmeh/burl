@@ -28,14 +28,6 @@ module Burl
       "unstop" => "unstopping", "enable" => "enabling", "disable" => "disabling",
     }
 
-    # Whether `verb` needs identity on for the file. Without it the verb
-    # still asks for its word and signs nothing. `unaccept`, `stop` and
-    # `unstop` have no control in the app, so a file with identity off
-    # could not otherwise do them at all (asked on note 2664).
-    private def self.guidance_needs_identity?(verb : String) : Bool
-      !verb.in?("unaccept", "stop", "unstop") # rule:guidecliidentity
-    end
-
     # Where else a person can do `verb`, as the refusals name it.
     private def self.guidance_app_way(verb : String) : String?
       case verb
@@ -44,11 +36,13 @@ module Burl
       end
     end
 
-    # This machine's root for the file, or nil when identity is off and
-    # `verb` may go on without it.
-    private def self.guidance_root(db : Database, verb : String) : Identity::Root?
-      root = Attribution.identity && Attribution.home_root(db.db)
-      return root if root || !guidance_needs_identity?(verb)
+    # This machine's root for the file. Every one of the six verbs needs
+    # identity on (REVIEW 2187, item 7; Paul on note 2664 for `unaccept`,
+    # `stop` and `unstop`: "Not allowed with identity off, the same as
+    # accept"), so with it off this raises before anything is asked.
+    private def self.guidance_root(db : Database, verb : String) : Identity::Root
+      root = Attribution.home_root(db.db) # rule:guidecliidentity
+      return root if root
       way = guidance_app_way(verb).try { |text| ", or #{text}" }
       raise GuidanceRefused.new("#{GUIDANCE_DOING[verb]} from here needs identity on. Turn it on in Settings > Identity#{way}.")
     end
@@ -65,10 +59,8 @@ module Burl
     end
 
     # Has `root`'s key sign a statement of the act and checks the
-    # signature, and answers the words the result line ends with. With no
-    # root, identity is off and nothing signs.
-    private def self.guidance_prove!(db : Database, root : Identity::Root?, verb : String, subject : String) : String
-      return "" unless root
+    # signature, and answers the words the result line ends with.
+    private def self.guidance_prove!(db : Database, root : Identity::Root, verb : String, subject : String) : String
       statement = SshAgent::Writer.build do |w|
         w.string("burl-guidance-cli-v1")
         w.string(Identity::Link.notebook_of(db.db) || "")
@@ -106,8 +98,8 @@ module Burl
     # signed the text at that level in this file, as frame cli-c2 draws
     # it; nothing for an unsigned writer, one of your own machines or
     # agents, or a key with no standing.
-    private def self.guidance_level(db : Database, root : Identity::Root?, writer : GuidanceWrites::Writer) : String?
-      return nil unless root && (fingerprint = writer.fingerprint)
+    private def self.guidance_level(db : Database, root : Identity::Root, writer : GuidanceWrites::Writer) : String?
+      return nil unless fingerprint = writer.fingerprint
       level = Identity::Trust.level_of(db.db, fingerprint, root.fingerprint)
       " (#{level})" if level.in?("verified", "trusted") # rule:guideclilevel
     end
@@ -139,7 +131,7 @@ module Burl
       end
       stdout.puts "#{title}'s guidance (#{short})#{by}."
       guidance_print_lines(guidance.stored_lines(note.id) || [] of String, stdout)
-      guidance_word!("accept", "Type accept to accept it on #{root.try(&.name) || "this machine"}: ", stdout)
+      guidance_word!("accept", "Type accept to accept it on #{root.name}: ", stdout)
       suffix = guidance_prove!(db, root, "accept", "#{note.stable_id} #{hash}")
       # The text is read again on a new handle: the press records what the
       # note holds now, and that must be what was printed.
@@ -158,7 +150,7 @@ module Burl
       lines = removed.lines
       stdout.puts "#{guidance_clean(note.title)}'s guidance was removed#{by}.#{" It was:" if lines}"
       guidance_print_lines(lines, stdout) if lines
-      guidance_word!("accept", "Type accept to accept the removal on #{root.try(&.name) || "this machine"}: ", stdout)
+      guidance_word!("accept", "Type accept to accept the removal on #{root.name}: ", stdout)
       suffix = guidance_prove!(db, root, "accept", "#{note.stable_id} removed")
       raise GuidanceRefused.new("nothing was accepted.") unless guidance.accept_removal!(note.id)
       db.save
@@ -204,7 +196,7 @@ module Burl
 
     private def self.guidance_change(db : Database, guidance : Guidance, note : Note, verb : String, stdout : IO) : Nil
       root = guidance_root(db, verb)
-      first, prompt = guidance_change_words(verb, guidance_clean(note.title), root.try(&.name) || "this machine")
+      first, prompt = guidance_change_words(verb, guidance_clean(note.title), root.name)
       stdout.puts first
       guidance_word!(verb, prompt, stdout)
       suffix = guidance_prove!(db, root, verb, note.stable_id)
