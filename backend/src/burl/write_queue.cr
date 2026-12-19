@@ -202,7 +202,18 @@ module Burl
 
     getter path : String
     getter notebook : String
-    getter queue_id : String
+
+    # The queue's id: the file's header names it, and the mark's key
+    # carries it. Minted when the file is first written, never at attach:
+    # a window attaches a queue to every notebook it opens, and an id
+    # minted there, for a file that may never exist, is taken from the
+    # stream the render harness seeds (`BURL_STABLE_ID_SEED`) and moves
+    # the id of every note made after it.
+    @queue_id : String? = nil
+
+    def queue_id : String
+      @queue_id ||= Notes.new_stable_id
+    end
 
     @session : DB::Database
     @file : File? = nil
@@ -221,7 +232,6 @@ module Burl
 
     private def initialize(@session : DB::Database, @notebook : String)
       @path = WriteQueue.path_for(@notebook)
-      @queue_id = Notes.new_stable_id
       if File.exists?(@path)
         take_file!
         contents = WriteQueue.read(@path)
@@ -244,11 +254,13 @@ module Burl
 
     # The mark's key in `file_settings`.
     def key : String
-      "#{KEY_PREFIX}#{@queue_id}"
+      "#{KEY_PREFIX}#{queue_id}"
     end
 
-    # The last entry that landed, read off the notebook.
+    # The last entry that landed, read off the notebook. Nothing has
+    # landed from a queue with no id yet, which has never had a file.
     def mark : Int64
+      return 0_i64 unless @queue_id
       FileSettings.value_on(@session, key).try(&.to_i64?) || 0_i64
     end
 
@@ -420,7 +432,7 @@ module Burl
       File.delete?(@path)
       @waiting = 0
       @next_seq = 1_i64
-      @queue_id = Notes.new_stable_id
+      @queue_id = nil
       @landing = true
       begin
         # Every queue key, not only this queue's: one window queues for a
@@ -445,7 +457,7 @@ module Burl
       take_file!
       file = @file.not_nil!
       if fresh || file.size == 0
-        header = Header.new(FORMAT, @queue_id, notebook_id, Time.utc.to_s("%Y-%m-%dT%H:%M:%S.%3NZ"), "burl #{VERSION}")
+        header = Header.new(FORMAT, queue_id, notebook_id, Time.utc.to_s("%Y-%m-%dT%H:%M:%S.%3NZ"), "burl #{VERSION}")
         file.print(header.to_json, '\n')
         file.flush
       end

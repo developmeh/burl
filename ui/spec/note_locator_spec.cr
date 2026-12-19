@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "../src/burl_ui/note_locator"
+require "../src/burl_ui/hold_lock"
 
 # #520: a `burl://note/<stable_id>` link that no running burl took is
 # looked for in the recent notebooks. These are the person's own files,
@@ -224,6 +225,33 @@ describe Burl::UI::NoteLocator do
         db.close
       end
       Burl::UI::NoteLocator.holds?(path, stable_id).should be_true
+    end
+  end
+
+  # ADR-0074 (plan 2623 slice 2a): a window attaches a write queue to
+  # every notebook it opens. The queue goes with the close and leaves
+  # neither a file nor a hold behind, so a notebook the window has left
+  # and another program now writes is still found -- the in-app note
+  # link to a held recent notebook (inapp-note-link-held).
+  it "answers yes for a held notebook once this process's queue on it has closed" do
+    with_notebook do |path, stable_id, _dir|
+      db = Burl::Database.open(path)
+      begin
+        Burl::WriteQueue.attach(db.db, path)
+        Burl::WriteQueue.for(db.db).should_not be_nil
+        Burl::UI::NoteLocator.holds?(path, stable_id).should be_false
+      ensure
+        db.close
+      end
+      Burl::WriteQueue.for(db.db).should be_nil
+      File.exists?(Burl::WriteQueue.path_for(path)).should be_false
+      hold = Burl::UI::HoldLock.new(nil)
+      hold.hold!(path)
+      begin
+        Burl::UI::NoteLocator.holds?(path, stable_id).should be_true
+      ensure
+        hold.release!
+      end
     end
   end
 

@@ -294,4 +294,33 @@ describe Burl::WriteQueue do
       wq_title(notes, note.id).should eq("Gamma")
     end
   end
+
+  # 2a's note-link regression: the window attaches a queue to every
+  # notebook it opens, and an id minted at attach came out of the stream
+  # `BURL_STABLE_ID_SEED` pins, so every note made after an open got
+  # another id and a render scenario's `burl://note/<id>` link named no
+  # note (inapp-note-link-held, inapp-note-link-held-behind).
+  it "mints no id when a queue is attached and has no file" do
+    previous = ENV["BURL_STABLE_ID_SEED"]?
+    ENV["BURL_STABLE_ID_SEED"] = "wq-attach"
+    begin
+      with_scratch_path do |path|
+        db = Burl::Database.create(path)
+        begin
+          Burl::Notes.reset_stable_id_stream!
+          expected = Burl::Notes.new_stable_id
+          Burl::Notes.reset_stable_id_stream!
+          Burl::WriteQueue.attach(db.db, path).mark.should eq(0)
+          Burl::WriteQueue.detach(db.db)
+          File.exists?(Burl::WriteQueue.path_for(path)).should be_false
+          Burl::Notes.new_stable_id.should eq(expected)
+        ensure
+          db.close
+        end
+      end
+    ensure
+      previous ? (ENV["BURL_STABLE_ID_SEED"] = previous) : ENV.delete("BURL_STABLE_ID_SEED")
+      Burl::Notes.reset_stable_id_stream!
+    end
+  end
 end
