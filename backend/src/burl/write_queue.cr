@@ -1,9 +1,4 @@
 require "json"
-require "./write_transaction"
-require "./write_log"
-require "./file_settings"
-require "./identity_link"
-require "./version"
 
 module Burl
   # The window's write queue (ADR-0074, plan 2623): a file beside the
