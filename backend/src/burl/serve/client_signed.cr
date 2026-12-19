@@ -38,8 +38,20 @@ module Burl
         built
       end
 
+      # Whether two addresses name the same host and port.
+      def self.same_address?(a : String, b : String) : Bool
+        one = URI.parse(a)
+        two = URI.parse(b)
+        one.host.try(&.downcase) == two.host.try(&.downcase) && one.port == two.port && one.scheme == two.scheme
+      rescue URI::Error
+        false
+      end
+
       private def self.signed_headers(base_url : String, code : Signed, method : String, path : String,
                                       body_sha256 : String, content_length : Int64?) : HTTP::Headers
+        if (made_for = code.address) && !same_address?(made_for, base_url)
+          raise ArgumentError.new("a credential made for #{made_for} signs nothing for #{base_url}")
+        end
         uri = URI.parse(base_url)
         response = begin
           HTTP::Client.new(uri) do |http|

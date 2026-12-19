@@ -294,6 +294,11 @@ module Burl
             if notebook = Identity::Link.notebook_of(@database.db)
               json.field "notebook", notebook
             end
+            # The statement this host holds for the root it serves (plan 2622, HK4), so an asker that trusts
+            # that root can move to a new key it signed for. None for another root, or before one is held.
+            if (root = @home_root.call) && (statement = statement_for(root))
+              json.field "statement" { HostStatement.write(json, statement) }
+            end
           end
         end
         log("200 /host")

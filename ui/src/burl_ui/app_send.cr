@@ -127,12 +127,12 @@ module Burl
           # Authenticate first, as `pull_check!` and `burl-backend send`
           # do: it pins the host's key, and the verdict is drawn. A host
           # picked from a listed row must prove the key that row showed.
-          identity, verdict = Burl::Serve::Client.authenticate(url, code, expect: disc_pull_fingerprint)
+          identity, verdict = Burl::Serve::Client.authenticate(url, code, expect: disc_pull_fingerprint, root: pair_line_root(url))
           answer = Burl::Serve::Client.roots(url, code, identity)
           @send_base = Burl::Import.shared_base(@db, answer.roots.map(&.hash), "Nothing was sent")
           @send_fingerprint = identity.fingerprint
           @send_identity = identity
-          @send_verdict = pull_verdict_label(verdict)
+          @send_verdict = pull_verdict_label(verdict, identity, url)
           @send_shared = answer.shared_with(@db.merkle.roots.map(&.hash)).size
           @send_from_here = send_from_here?(answer)
           @send_target = disc_send_target(url)
@@ -283,7 +283,7 @@ module Burl
           disc_other_host_text("Nothing was sent.") || "#{ex.class}: #{ex.message}"
         when Burl::Serve::Client::Refused
           send_refusal_text(url, ex)
-        when Burl::Import::Refused, Burl::Serve::Client::Interrupted, Burl::Serve::Client::Dropped
+        when Burl::Import::Refused, Burl::Serve::Client::Interrupted, Burl::Serve::Client::Dropped, Burl::Serve::Client::HomeNeedsUpdate
           ex.message || ex.class.name
         else
           "#{ex.class}: #{ex.message}"

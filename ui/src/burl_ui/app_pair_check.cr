@@ -124,6 +124,22 @@ module Burl
         Burl::Serve::KnownHosts.check!(url, fingerprint)
       end
 
+      # Keeps the new key of the home that accepted, under its root, once
+      # the accepted poll carried that root's statement for it
+      # (`KnownHostKeys.meet!`). A line that already holds another key is
+      # left for the next Pull to meet.
+      private def pair_keep_new_key!(ticket : Burl::Serve::Client::PairTicket, answer : Burl::Serve::Client::PairAnswer) : Nil
+        url = @pair_url || return
+        fingerprint = @pair_host_fingerprint || return
+        key = ticket.host_public_key || return
+        met = Burl::Serve::Client::Identity.new(Bytes.empty, fingerprint, ticket.home.name, ticket.notebook, key,
+          answer.statement || ticket.statement)
+        Burl::Serve::KnownHostKeys.meet!(url, met, ticket.home)
+      rescue Burl::Serve::KnownHosts::Mismatch
+        # The line keeps the key it holds.
+        nil
+      end
+
       # The word typed was not home's. The code is cleared, because the next
       # try needs the one home shows now.
       private def pair_stop_words_differ!(home_name : String) : Nil
@@ -190,6 +206,37 @@ module Burl
           row += PAIR_LINE_H
         end
         detail ? draw_pair_wrapped(detail, left, row + 4, text_w, Palette.text) : row + 4
+      end
+
+      # What Pull and Send sign with when the code field is empty: this
+      # file's root, for the host key this machine pinned at `url`. Nil
+      # with identity off or nothing pinned, and the check then asks for a
+      # code as it always has. Nil too when the root this host's new key
+      # is kept under has its key ended in this file: the line loses that
+      # root (`KnownHostKeys.drop_root!`) and this host is met by code.
+      def pair_signed_credential(url : String) : Burl::Serve::Client::Signed?
+        me = link_home || return nil
+        host = Burl::Serve::KnownHosts.host_of(url) || return nil
+        pinned = Burl::Serve::KnownHosts.fingerprint_for(host) || return nil
+        if entry = Burl::Serve::KnownHostKeys.entry_for(host)
+          return nil if entry.ended
+          if (root = entry.root) && Burl::Identity::Link.revoked?(@db.db, root)
+            Burl::Serve::KnownHostKeys.drop_root!(root)
+            return nil
+          end
+        end
+        Burl::Serve::Client::Signed.new(identity_store.signer(me), pinned)
+      end
+
+      # The root the new key of the host at `url` is kept under, as this
+      # file records it: Pull and Send move that host to another new key
+      # only on this root's statement. Nil with no such line, or when the
+      # root's key is ended here.
+      def pair_line_root(url : String) : Burl::Identity::Root?
+        host = Burl::Serve::KnownHosts.host_of(url) || return nil
+        fingerprint = Burl::Serve::KnownHostKeys.entry_for(host).try(&.root) || return nil
+        return nil if Burl::Identity::Link.revoked?(@db.db, fingerprint)
+        Burl::Identity.root_held(@db.db, fingerprint)
       end
     end
   end

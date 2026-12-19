@@ -97,7 +97,8 @@ module Burl
 
       # What a poll read: `status` is waiting, refused or accepted; home's
       # half comes with accepted.
-      record PairAnswer, status : String, home_half : Bytes?
+      # `statement` is the statement the accepted poll carried, checked.
+      record PairAnswer, status : String, home_half : Bytes?, statement : HostStatement::Sent? = nil
 
       # Home's root, for today's code (`GET /pair`). Its key must have the
       # fingerprint it claims.
@@ -160,13 +161,14 @@ module Burl
         parsed = JSON.parse(response.body)
         status = parsed["status"].as_s
         return PairAnswer.new(status, nil) unless status == "accepted"
-        check_polled_statement!(ticket, HostStatement.from_json(parsed["home"]?.try { |polled| polled["host_statement"]? }))
+        polled = HostStatement.from_json(parsed["home"]?.try { |home| home["host_statement"]? })
+        check_polled_statement!(ticket, polled)
         half = Base64.decode(parsed["half"].as_s)
         statement = link_statement(ticket.notebook, ticket.home.fingerprint, me)
         unless Burl::Identity.verify?(ticket.home.public_key, statement, half)
           raise Error.new("#{base_url} accepted, but its half is not #{ticket.home.fingerprint}'s signature for this machine")
         end
-        PairAnswer.new(status, half)
+        PairAnswer.new(status, half, polled)
       end
 
       # Writes a sent pair request into this machine's file: home's root,

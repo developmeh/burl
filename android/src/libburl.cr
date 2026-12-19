@@ -769,9 +769,9 @@ fun jni_sync_signed = "Java_co_burl_droid_Engine_syncSigned"(env : LibJNI::JNIEn
   BurlJni.answer(env, kinds: true) do
     at, kept = BurlJni.from_jstring(env, dir), BurlJni.from_jstring(env, store)
     paired = Burl::PhoneEngine.paired(at, kept) || raise Burl::PhoneEngine::Refused.new("this phone is not paired with home yet")
-    credential = Burl::PhoneEngine.credential(at, kept, BurlJni.signer(env, key, raw, name))
+    credential = Burl::PhoneEngine.credential(at, kept, BurlJni.signer(env, key, raw, name), paired.address)
     synced = BurlJni.engine.sync(paired.address, credential, BurlJni.from_jstring(env, note), BurlJni.progress(env, listener),
-      BurlJni.progress(env, listener, "onSend"))
+      BurlJni.progress(env, listener, "onSend"), home: paired.home_root)
     [synced.answers, synced.sent.try(&.import_id) || "", synced.sent.try(&.conflict_count) || 0,
      synced.forked.try(&.retired) || "", synced.forked.try(&.copy_id) || ""].join('\t')
   end

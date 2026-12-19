@@ -325,7 +325,13 @@ module Burl
         @pull_via_link = false
       end
 
-      private def pull_verdict_label(verdict : Burl::Serve::KnownHosts::Verdict) : String
+      # How the pin went, or, at a host that matched its pin and showed a
+      # new key it was not known by, the new-key line.
+      private def pull_verdict_label(verdict : Burl::Serve::KnownHosts::Verdict, identity : Burl::Serve::Client::Identity? = nil,
+                                     url : String = "") : String
+        if identity && verdict.matched? && (identity.meeting.try(&.learned?) || identity.meeting.try(&.moved?))
+          return Burl::Serve::Client.new_key_line(identity.name || Burl::Serve::KnownHosts.host_of(url) || url)
+        end
         case verdict
         in Burl::Serve::KnownHosts::Verdict::Matched    then "pinned"
         in Burl::Serve::KnownHosts::Verdict::Pinned     then "new; pinned now"
@@ -369,10 +375,10 @@ module Burl
           # verdict is kept and drawn rather than discarded, because
           # "new; pinned" and "pinned" are the two states trust-on-first-
           # use exists to let a person tell apart.
-          identity, verdict = Burl::Serve::Client.authenticate(url, code, expect: disc_pull_fingerprint)
+          identity, verdict = Burl::Serve::Client.authenticate(url, code, expect: disc_pull_fingerprint, root: pair_line_root(url))
           @pull_identity = identity
           @pull_fingerprint = identity.fingerprint
-          @pull_verdict = pull_verdict_label(verdict)
+          @pull_verdict = pull_verdict_label(verdict, identity, url)
           answer = Burl::Serve::Client.roots(url, code, identity)
           @pull_roots = answer
           @pull_shared = answer.shared_with(@db.merkle.roots.map(&.hash)).size
@@ -390,7 +396,7 @@ module Burl
           # written for a terminal and is the sentence a person needs
           # here too. Anything else is named by class, on
           # `#start_serving!`'s shape.
-          @pull_error = ex.is_a?(Burl::Import::Refused) ? ex.message : "#{ex.class}: #{ex.message}"
+          @pull_error = ex.is_a?(Burl::Import::Refused) || ex.is_a?(Burl::Serve::Client::HomeNeedsUpdate) ? ex.message : "#{ex.class}: #{ex.message}"
           @pull_error = disc_other_host_text("Nothing was fetched.") || @pull_error if ex.is_a?(Burl::Serve::Client::OtherHost)
         end
       end

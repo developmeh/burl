@@ -169,17 +169,6 @@ module Burl
         nil
       end
 
-      # What Pull and Send sign with when the code field is empty: this
-      # file's root, for the host key this machine pinned at `url`. Nil
-      # with identity off or nothing pinned, and the check then asks for a
-      # code as it always has.
-      def pair_signed_credential(url : String) : Burl::Serve::Client::Signed?
-        me = link_home || return nil
-        host = Burl::Serve::KnownHosts.host_of(url) || return nil
-        pinned = Burl::Serve::KnownHosts.fingerprint_for(host) || return nil
-        Burl::Serve::Client::Signed.new(identity_store.signer(me), pinned)
-      end
-
       # What Pull and Send present: the code typed, or, with the field
       # empty, this machine's signature (`#pair_signed_credential`). Nil
       # when there is neither.
@@ -316,6 +305,7 @@ module Burl
         when "accepted"
           begin
             Burl::Serve::Client.record_accepted!(@db.db, me, ticket, answer.home_half.not_nil!)
+            pair_keep_new_key!(ticket, answer)
             @pair_message = "Pairing approved. Pull and Send now sign instead of asking for a code."
           rescue ex
             @pair_error = "Pairing approved, but its half could not be written here: #{ex.message}"

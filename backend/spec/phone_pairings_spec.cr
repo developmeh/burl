@@ -91,7 +91,7 @@ private def plink_sync(home : PlinkHome, store : String, dir : String, phone : B
     engine.publish(File.join(dir, "pages")) # an answer returns its page, as the app opens it
     question = Burl::Notes.new(engine.db.db).all.find { |n| n.title == "Question" }.not_nil!.id
     engine.answer(question, 0, 0, true)
-    engine.sync(home.host.base_url, Burl::PhoneEngine.credential(dir, store, phone), home.active.stable_id).answers
+    engine.sync(home.host.base_url, Burl::PhoneEngine.credential(dir, store, phone, home.host.base_url), home.active.stable_id).answers
   ensure
     engine.close
   end
@@ -222,7 +222,7 @@ describe "Burl::PhoneEngine pairings per (home, notebook id) (plan 1507, LINK-A)
         Burl::PhoneEngine.forget!(app, key)
         Burl::PhoneEngine.pairings(app).should be_empty
         Burl::PhoneEngine.paired(dir, app).should be_nil
-        expect_raises(Burl::PhoneEngine::Refused) { Burl::PhoneEngine.credential(dir, app, phone) }
+        expect_raises(Burl::PhoneEngine::Refused) { Burl::PhoneEngine.credential(dir, app, phone, "http://127.0.0.1:1") }
       end
     end
   end

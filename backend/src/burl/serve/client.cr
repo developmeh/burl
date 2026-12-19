@@ -7,6 +7,7 @@ require "crypto/subtle"
 require "uri"
 require "./host_key"
 require "./known_hosts"
+require "./known_host_keys"
 require "./client_send"
 require "./client_idle"
 
@@ -45,7 +46,13 @@ module Burl
       # machine pinned for the host, so a signature made for it is refused
       # by any other host that answers at the address. `home_name` is what
       # a pairing record calls that home, for `NOT_HOME`; the desk keeps none.
-      record Signed, signer : Burl::Identity::Signs, host_fingerprint : String, home_name : String? = nil
+      # `address` is the address the credential was made for, when it was
+      # made for one: a request signed with it is sent to that address only
+      # (`Client.signed_headers`). `pairing` is the record that keeps the
+      # new key of the home it pairs with, when there is one; without it the
+      # new key is kept in `KnownHostKeys`.
+      record Signed, signer : Burl::Identity::Signs, host_fingerprint : String, home_name : String? = nil,
+        address : String? = nil, pairing : Pairing? = nil
 
       # The host answered, and the answer was no.
       #
@@ -132,8 +139,13 @@ module Burl
       # HK1), when its `/host` offered one: every proved reply from it is
       # then checked against it as well as against `key`. Nil from a home
       # that offers none, which is checked by `key` alone.
+      #
+      # `statement` is the statement `/host` carried for the root it serves
+      # (`HostStatement`), unchecked until a caller checks it for a root it
+      # trusts. `meeting` is what `authenticate` did with the new key.
       record Identity, key : Bytes, fingerprint : String, name : String? = nil, notebook : String? = nil,
-        public_key : Bytes? = nil do
+        public_key : Bytes? = nil, statement : HostStatement::Sent? = nil,
+        meeting : KnownHostKeys::Meeting? = nil do
       end
 
       # What a completed fetch did. `resumed_from` is zero for a transfer
@@ -187,7 +199,8 @@ module Burl
         verify_proof!(base_url, response, key, nonce, public_key, at(base_url, "/host"))
         name = parsed["name"]?.try(&.as_s?).try(&.strip).presence
         notebook = notebook_id(parsed["notebook"]?.try(&.as_s?))
-        Identity.new(key, HostKey.fingerprint_of(key), name, notebook, public_key)
+        statement = HostStatement.from_json(parsed["statement"]?)
+        Identity.new(key, HostKey.fingerprint_of(key), name, notebook, public_key, statement)
       end
 
       # The whole SSH model in one call: learn who answered, refuse if it
@@ -209,14 +222,24 @@ module Burl
       # `pin` false meets a host this machine has not pinned without
       # pinning it yet, for a pair that pins once a word of home's matches
       # (`KnownHosts.check!`); a host already pinned is compared all the same.
+      #
+      # Once the host matches its pin, its new key is met
+      # (`KnownHostKeys.meet!`, or the credential's `pairing`) under `root`,
+      # the root a caller trusts this host under, and a `Signed` caller at a
+      # home that offers no new key stops (`.require_new_key!`). The
+      # identity returned carries the meeting.
       def self.authenticate(base_url : String, code : Credential,
                             expect : String? = nil,
-                            known_hosts : String = KnownHosts.path, *, pin : Bool = true) : {Identity, KnownHosts::Verdict}
+                            known_hosts : String = KnownHosts.path, *, pin : Bool = true,
+                            root : Burl::Identity::Root? = nil,
+                            keys : String = KnownHostKeys.path) : {Identity, KnownHosts::Verdict}
         identity = identify(base_url, code)
         if (named = expect || paired_host(code)) && named != identity.fingerprint
           raise OtherHost.new(other_host_sentence(base_url, code, expect, identity.fingerprint, named))
         end
-        {identity, KnownHosts.check!(base_url, identity.fingerprint, known_hosts, pin: pin)}
+        verdict = KnownHosts.check!(base_url, identity.fingerprint, known_hosts, pin: pin)
+        return {identity, verdict} if verdict.unpinned?
+        {meet_new_key!(base_url, identity, code, root, known_hosts, keys), verdict}
       end
 
       # How long a network verb waits for a connection before treating
@@ -967,6 +990,7 @@ end
 # inherits from Client::Error.
 require "./client_phone"
 require "./client_pair"
+require "./client_new_key"
 require "./client_signed"
 require "./client_refused"
 require "./client_wire"

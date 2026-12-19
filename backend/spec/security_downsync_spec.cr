@@ -126,7 +126,7 @@ private def sdown_sync(store : String, dir : String, phone : Burl::Identity::Dev
   engine = Burl::PhoneEngine.open(File.join(dir, "phone.burl"), "Galaxy S24", store)
   begin
     paired = Burl::PhoneEngine.paired(dir, store).not_nil!
-    engine.sync(paired.address, Burl::PhoneEngine.credential(dir, store, phone), note)
+    engine.sync(paired.address, Burl::PhoneEngine.credential(dir, store, phone, paired.address), note)
   ensure
     engine.close
   end

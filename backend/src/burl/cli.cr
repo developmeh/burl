@@ -2364,6 +2364,9 @@ module Burl
         # `authenticate` pins by default, and this caller asks for nothing else.
         raise "a network verb left #{base_url} unpinned"
       end
+      if verdict.matched? && (identity.meeting.try(&.learned?) || identity.meeting.try(&.moved?))
+        stdout.puts Serve::Client.new_key_line(identity.name || Serve::KnownHosts.host_of(base_url) || base_url)
+      end
       identity
     end
 

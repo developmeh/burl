@@ -532,10 +532,17 @@ module Burl
     # each at home (F8, folded in here). With answers waiting and home
     # saying it takes none (`receive` false), it is refused as
     # `receive-off` before any upload.
+    #
+    # `home` is the root this copy is paired with, when it is: if this
+    # notebook holds a revocation of that root's key, the sync stops with
+    # `KeyEnded` before anything is asked of home.
     def sync(base_url : String, code : Serve::Client::Credential, stable_id : String,
              progress : Proc(Int64, Int64, Bool)? = nil,
-             sending : Proc(Int64, Int64, Bool)? = nil) : Synced
+             sending : Proc(Int64, Int64, Bool)? = nil, *, home : Identity::Root? = nil) : Synced
       held = held_copy_id || raise Refused.new("this copy did not come from home, so it cannot sync")
+      if home && Identity::Link.revoked?(@db.db, home.fingerprint)
+        raise Serve::Client::KeyEnded.new(Serve::Client.key_ended(home.name))
+      end
       identity, _ = reach(base_url) { Serve::Client.authenticate(base_url, code) }
       path = @db.path
       @db.save

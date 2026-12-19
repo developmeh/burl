@@ -457,6 +457,16 @@ module Burl
       rows.find { |(key, _)| key.size == 32 && fingerprint(key) == fingerprint }.try(&.[1])
     end
 
+    # The root `fingerprint` as this file records it (`.root_name`'s rule:
+    # the earliest row whose key really has that fingerprint), or nil.
+    def self.root_held(conn : DB::Connection | DB::Database, fingerprint : String) : Root?
+      rows = conn.query_all(<<-SQL, fingerprint, as: {Bytes, String})
+        SELECT public_key, name FROM identity_keys WHERE fingerprint = ? AND kind = 'root' ORDER BY rowid
+        SQL
+      found = rows.find { |(key, _)| key.size == 32 && fingerprint(key) == fingerprint } || return nil
+      Root.new(fingerprint, found[0], found[1], "")
+    end
+
     # This machine's root, recorded in the file it signs into, so a reader
     # of any copy can verify. A statement, so a second write of it is one row.
     def self.record_root!(conn : DB::Connection, root : Root) : Nil
