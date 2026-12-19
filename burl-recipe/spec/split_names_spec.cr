@@ -188,31 +188,22 @@ describe "BurlRecipe, several names in one as" do
   end
 end
 
-describe "BurlRecipe, a verb that goes on with the rest, before RL8 unit 3a" do
-  # Unit 2 reads the syntax and leaves every call File makes to itself
-  # refused, so no recipe that calls File runs: allowing the call on the
-  # rest waits on the compile pass that unrolls it (unit 3a). The refusal
-  # is master's: File has several clauses, so its call to itself reads as
-  # more than one clause, is no edge of the call graph and gets no cycle
-  # mark; linting File for the call finds the call itself marked, so it
-  # is marked as a verb with problems. Planning is bounded too, so if the
-  # refusal is taken away this example fails on the marks, never by
-  # looping.
-  it "keeps a call on the rest refused, and plans the call without looping" do
+describe "BurlRecipe, a verb that goes on with the rest" do
+  # RL8 unit 3a: the call on the rest is allowed, and planned no deeper,
+  # so a recipe calling File plans in one pass whatever the list's
+  # length: the compile pass unrolls it against the real count.
+  it "allows the call on the rest, and plans it no deeper" do
     vocabulary = split_vocabulary([SPLIT_FILE])
-    marks = BurlRecipe::Linter.new(SPLIT_FILE[2], vocabulary, BurlRecipe::Graph.new(vocabulary), 7_i64, title: "File").run
-      .reject(&.info).map { |p| {p.line, p.message} }
-    marks.should eq [{12, "File has 2 problems, so this step cannot run."}, {13, "File has 2 problems, so this step cannot run."}]
+    BurlRecipe::Linter.new(SPLIT_FILE[2], vocabulary, BurlRecipe::Graph.new(vocabulary), 7_i64, title: "File").run
+      .reject(&.info).should be_empty
     recipe = "Recipe: R\n  Open tasks of [[Inbox]] as new\n  File new into [[Today]]"
     reads = BurlRecipe::Calls.step_reads(recipe, vocabulary)
-    steps = BurlRecipe::Run.planned(reads.select(&.block.== 1), reads, vocabulary, nil)
-    depth = 0
-    step = steps[1]
-    while inner = step.inner.find(&.verb_note)
-      depth += 1
-      step = inner
-    end
-    (depth <= BurlRecipe::MAX_DEPTH).should be_true
+    call = BurlRecipe::Run.planned(reads.select(&.block.== 1), reads, vocabulary, nil)[1]
+    list = call.list.not_nil!
+    rest = list.inner.find!(&.rest)
+    rest.inner.should be_empty
+    rest.list.should be list
+    list.empty.should be_empty
   end
 
   # Predicted: with the empty clause written, the call on the rest still
