@@ -202,8 +202,8 @@ module Burl
           if waiting_files + 1 > @up_files_cap # rule:upfilescap
             next refuse(context, 413, "files waiting for uploads here would pass #{@up_files_cap}")
           end
-          # Inside this host's own 0700 folder, so nothing here was made by
-          # anyone else; a sender's folder is made 0700 by a plain mkdir.
+          # Inside this host's own 0700 folder; a sender's folder is made 0700
+          # by a plain mkdir.
           up_bytes_root!
           dir = up_bytes_dir(holder).not_nil!
           Dir.mkdir(dir, Burl::PrivateTemp::MODE | 0o100) unless up_real_dir?(dir)

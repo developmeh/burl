@@ -1008,9 +1008,8 @@ module Burl
       # difference between opening your file and opening some file.
       #
       # `0o700` on the directory because /tmp is world-readable and an
-      # attachment is the user's private document; `PrivateTemp.dir` picks
-      # a random name and makes it with a plain mkdir, so nothing here is
-      # racing a predictable path or using a folder someone else made.
+      # attachment is the user's private document; `PrivateTemp.dir` makes a
+      # new folder with a random name, with a plain mkdir.
       #
       # Nothing ever cleans these up, and that is deliberate rather than
       # forgotten: the handler burl just launched is still holding the

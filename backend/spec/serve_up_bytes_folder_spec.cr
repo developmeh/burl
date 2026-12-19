@@ -81,7 +81,8 @@ private def subf_mode(path : String) : Int32
 end
 
 # A folder outside the spool holding an old file, and an old file in a
-# subfolder: what a link planted in the spool would point the sweep at.
+# subfolder: the folder an existing sync-up-bytes that is a link, or a
+# link in the host's folder, names.
 private def subf_target(&)
   target = File.join(Dir.tempdir, "subf-target-#{Random::Secure.hex(4)}")
   Dir.mkdir_p(File.join(target, "sub"))
@@ -137,27 +138,27 @@ describe "bytes sent ahead of an upload (plan 2638, SP1)" do
   it "leave a folder named sync-up-bytes in the spool, and what its link reaches, as they are" do
     subf_target do |target|
       subf_with_host do |host, gate, _home, spool|
-        planted = File.join(spool, "sync-up-bytes")
-        Dir.mkdir(planted)
-        File.symlink(target, File.join(planted, "0123456789abcdef"))
+        existing = File.join(spool, "sync-up-bytes")
+        Dir.mkdir(existing)
+        File.symlink(target, File.join(existing, "0123456789abcdef"))
         subf_sweep(host, gate)
         subf_send_bytes(host, gate, "bytes sent ahead").should eq(204)
         subf_target_intact(target)
-        Dir.children(planted).should eq(["0123456789abcdef"])
-        File.symlink?(File.join(planted, "0123456789abcdef")).should be_true
+        Dir.children(existing).should eq(["0123456789abcdef"])
+        File.symlink?(File.join(existing, "0123456789abcdef")).should be_true
       end
     end
   end
 
-  it "leave sync-up-bytes planted as a link, and the folder it names, as they are" do
+  it "leave an existing sync-up-bytes that is a link, and the folder it names, as they are" do
     subf_target do |target|
       subf_with_host do |host, gate, _home, spool|
-        planted = File.join(spool, "sync-up-bytes")
-        File.symlink(target, planted)
+        existing = File.join(spool, "sync-up-bytes")
+        File.symlink(target, existing)
         subf_sweep(host, gate)
         subf_send_bytes(host, gate, "bytes sent ahead").should eq(204)
         subf_target_intact(target)
-        File.symlink?(planted).should be_true
+        File.symlink?(existing).should be_true
       end
     end
   end
