@@ -38,7 +38,7 @@ module BurlRecipe
     # calls itself with no rest, which is not this mark's to say.
     private def self.rest_slot(block : Block, sig : Signature) : Int32?
       steps = block.lines.compact_map(&.as?(Step))
-      rests = steps.compact_map { |step| step.names.size > 1 ? step.names[-1].text : nil }
+      rests = rests(block)
       return nil if rests.empty?
       steps.each do |step|
         filled = sig.read(step.tokens) || next
@@ -48,6 +48,12 @@ module BurlRecipe
         end
       end
       nil
+    end
+
+    # The names a clause binds to the rest of a list: the last name of each
+    # split written in it (`as task and others`).
+    def self.rests(block : Block) : Array(String)
+      block.lines.compact_map { |line| (step = line.as?(Step)) && step.names.size > 1 ? step.names[-1].text : nil }
     end
 
     # Whether `other` is `sig`'s clause for an empty list in slot `k`: the
@@ -93,6 +99,23 @@ module BurlRecipe
         last = first + i unless stripped.empty?
       end
       last
+    end
+  end
+end
+
+module BurlRecipe
+  module EmptyClause
+    # The clause for a list written at `line` in `blocks`, with its clause
+    # for an empty list: the empty clause's line, the list slot's name, and
+    # the names the list clause gives the rest. Nil for a clause that takes
+    # no list, or has no empty clause beside it.
+    def self.list_clause(blocks : Array(Block), line : Int32) : {Int32, String, Array(String)}?
+      verbs = blocks.compact_map { |block| clause(block) }
+      found = verbs.find { |b, _| b.line == line } || return nil
+      block, sig = found
+      k = sig.slots.index { |s| s.kind.set? && !s.empty } || return nil
+      empty = verbs.find { |_, other| empty_of?(other, sig, k) } || return nil
+      {empty[0].line, sig.slots[k].name, rests(block)}
     end
   end
 end

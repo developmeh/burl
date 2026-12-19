@@ -56,15 +56,17 @@ module BurlRecipe
       headless if !@fence && !@parsed.blocks.first?.try { |b| !b.kind.headless? }
       @parsed.blocks.each { |block| block(block) }
       local_cycles
+      self_calls
       @problems.sort_by! { |p| {p.line, p.start} }
     end
 
     # A call to one of this note's private verbs that leads back to the
     # block it is written in, directly or through other private verbs. A
     # verb may not reach itself, here as across notes, and the runner
-    # would otherwise plan it forever.
+    # would otherwise plan it forever. A verb's calls to itself, from one of
+    # its clauses to another, are `#self_calls`'s to check.
     private def local_cycles : Nil
-      calls = @reads.select(&.signature.origin.local?)
+      calls = @reads.select { |read| read.signature.origin.local? && !same_verb?(read) }
       edges = Hash(Int32, Array(Int32)).new { |h, k| h[k] = [] of Int32 }
       calls.each { |read| edges[read.block] << read.signature.line }
       calls.each do |read|
@@ -245,4 +247,5 @@ module BurlRecipe
 end
 
 require "./linter_head"
+require "./linter_self"
 require "./linter_steps"

@@ -6,9 +6,13 @@ module BurlRecipe
     private def calls(block : Block, sig : Signature, tokens : Array(Token), line : Int32) : Nil
       return if sig.origin.local?
       callee = sig.note_id || return
+      # A verb that goes through lists calling itself is one of its clauses
+      # calling another, which `#self_calls` checks clause by clause.
+      return if callee == @note_id && list_verb?(sig.skeleton)
       start, stop = tokens[0].start, tokens[-1].stop
       if (own = @note_id) && (cycle = @graph.cycle(own)) && cycle[0].line == line
-        return add(line, start, stop, "Cycle: #{spell(cycle)}. A verb may not reach itself.")
+        rule = passes_the_rest?(line) ? "#{ONLY_ON_THE_REST[0...-1]}, and only directly." : "A verb may not reach itself."
+        return add(line, start, stop, "Cycle: #{spell(cycle)}. #{rule}")
       end
       if @graph.reaches_cycle?(callee)
         ring = @graph.cycle(callee).try { |c| " (#{c.map { |h| title(h.verb) }.push(title(callee)).join(" -> ")})" }
@@ -23,6 +27,17 @@ module BurlRecipe
       count = @vocabulary.verb_problems(callee)
       return if count.zero?
       add(line, start, stop, "#{title(callee)} has #{count == 1 ? "1 problem" : "#{count} problems"}, so this step cannot run.")
+    end
+
+    # Whether the step on `line`, just read, hands another verb the rest of
+    # a list its clause split: going on with the rest through another verb,
+    # which only a direct call may do (SLICE RL8, *Lint text*).
+    private def passes_the_rest?(line : Int32) : Bool
+      read = @reads.last? || return false
+      return false unless read.line == line
+      block = @parsed.blocks.find(&.line.== read.block) || return false
+      rests = EmptyClause.rests(block)
+      read.slots.any? { |slot, token| slot.kind.set? && token.kind.word? && rests.includes?(token.text) }
     end
 
     private def spell(cycle : Array(Hop)) : String

@@ -49,7 +49,7 @@ module BurlRecipe
       notebook = @verb_notes.values.flat_map(&.clauses).reject { |s| taken.includes?(s.skeleton) }
       @signatures = notebook + built_ins
       @calls = {} of Int64 => Array(Call)
-      @verb_notes.each_value { |verb| @calls[verb.note_id] = calls_in(verb.parsed) }
+      @verb_notes.each_value { |verb| @calls[verb.note_id] = calls_in(verb.parsed, verb.note_id) }
     end
 
     # A verb note's public clauses: its first block, and each later `Verb:`
@@ -96,15 +96,26 @@ module BurlRecipe
       read.select { |entry| entry[0].literal_count == most }
     end
 
-    # Every step of a verb note that reads as exactly one verb note. A
-    # schedule line calls nothing; neither does an example's.
-    def calls_in(parsed : NoteModule) : Array(Call)
+    # Every step of a verb note that reads as one verb note, whichever of
+    # its clauses: a step reads as several clauses of one verb until its
+    # values' kinds are known, and it calls that note either way, so a
+    # call to a verb with several clauses is an edge too (RL8). A call to
+    # the verb note itself (`own`) is left out: a verb's clauses calling
+    # one another, and the call on the rest of a list, are checked clause
+    # by clause in the note's own lint (`Linter#self_calls`), when the
+    # verb goes through lists (one of its clauses takes a list); any other
+    # verb calling itself is an edge, and a cycle. A schedule line calls
+    # nothing; neither does an example's.
+    def calls_in(parsed : NoteModule, own : Int64? = nil) : Array(Call)
+      lists = Vocabulary.list_skeletons(parsed)
       parsed.blocks.reject { |b| b.kind.example? || b.kind.background? }.flat_map do |block|
         block.lines.compact_map do |line|
           step = line.as?(Step) || next
           next if step.tokens.empty? || Vocabulary.schedule_step?(step.tokens)
           matches = best(step.values)
-          next unless matches.size == 1 && (callee = matches[0][0].note_id)
+          callees = matches.compact_map(&.[0].note_id).uniq!
+          next unless callees.size == 1 && (callee = callees[0])
+          next if callee == own && lists.includes?(matches[0][0].skeleton)
           Call.new(step.line, callee)
         end
       end
@@ -118,6 +129,18 @@ module BurlRecipe
 
     def self.verb_body?(body : String) : Bool
       body.lstrip(' ').starts_with?("Verb:")
+    end
+  end
+end
+
+module BurlRecipe
+  class Vocabulary
+    # The words of every verb in `parsed` that has a clause for a list.
+    def self.list_skeletons(parsed : NoteModule) : Set(String)
+      parsed.blocks.select(&.kind.verb?).compact_map do |block|
+        sig = signature(block, "", Origin::Local, nil) || next
+        sig.slots.any? { |s| s.kind.set? && !s.empty } ? sig.skeleton : nil
+      end.to_set
     end
   end
 end
