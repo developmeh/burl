@@ -133,6 +133,19 @@ GL_CASES = {
       Burl::WriteLog.base_of(base), change.to_json, nil)).should be_true
     nil
   },
+  # A batch of the window's queue landed (ADR-0074): its save adds a link
+  # line, and its mark commits with it.
+  "land_queued!" => ->(notes : Burl::Notes) {
+    a, _ = gl_pair(notes)
+    notes.create(nil, "C")
+    base = notes.blocks.of(a)
+    change = gl_lines(notes, a) + [{nil.as(String?), "And [[C]]."}]
+    stable = notes.find(a).not_nil!.stable_id
+    entry = Burl::WriteLog::Entry.new(1_i64, "2026-12-19T15:00:00.000Z", stable, "save",
+      Burl::WriteLog.base_of(base), change.to_json, nil)
+    notes.land_queued!([entry], "queue_applied.spec", 1_i64).should eq(1)
+    nil
+  },
   "force_body_lines" => ->(notes : Burl::Notes) {
     a, _ = gl_pair(notes)
     notes.create(nil, "C")
