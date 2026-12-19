@@ -843,3 +843,98 @@ describe "Pair checks home's statement for the host key that answered (plan 2622
     end
   end
 end
+
+class Burl::UI::App
+  def hk4app_pull_check! : Nil
+    pull_check!
+  end
+
+  def hk4app_pull_verdict : String?
+    @pull_verdict
+  end
+end
+
+# A home as an older build serves it: GET /host proves `key` and offers
+# no new key; no signature is checked, and Pull stops before asking more.
+private def hk4app_older_home(key : Burl::Serve::HostKey, notebook : String, &)
+  server = HTTP::Server.new do |context|
+    request = context.request
+    if nonce = request.headers[Burl::Serve::Host::NONCE_HEADER]?
+      context.response.headers[Burl::Serve::Host::PROOF_HEADER] = key.proof(nonce)
+    end
+    case request.path
+    when Burl::Serve::Host::SIGNED_NONCE_ROUTE
+      context.response.print Random::Secure.hex(16)
+    when "/host"
+      context.response.content_type = "application/json"
+      context.response.print({"v" => 1, "key" => key.hex, "name" => "nixos", "notebook" => notebook}.to_json)
+    else
+      context.response.status_code = 404
+    end
+  end
+  bound = server.bind_tcp("127.0.0.1", 0)
+  spawn { server.listen }
+  Fiber.yield
+  begin
+    yield "http://127.0.0.1:#{bound.port}"
+  ensure
+    server.close
+  end
+end
+
+describe "Pull at a home's new key (plan 2622, HK4)" do
+  it "shows the new-key line when it learns the key of a home it pinned before" do
+    with_pairapp do |app, agent, _store, _db|
+      with_pair_home(pairapp_key(agent, "nixos")) do |host, gate, _home_db|
+        name = Burl::Serve::Client.identify(host.base_url, gate.code).name || fail "no home name"
+        Burl::Serve::KnownHosts.check!(host.base_url, host.host_key.fingerprint)
+        File.delete?(Burl::Serve::KnownHostKeys.path)
+        app.pairapp_fields!(host.base_url, gate.code)
+        app.hk4app_pull_check!
+        app.hk4app_pull_verdict.should eq(Burl::Serve::Client.new_key_line(name))
+      end
+    end
+  end
+
+  it "stops a paired Pull with the update sentence at a home that offers no new key" do
+    with_pairapp do |app, agent, store, _db|
+      me = pairapp_key(agent, "pauls-mbp")
+      store.update! { |c| c.global = me }
+      home = pairapp_key(agent, "nixos")
+      with_pair_home(home) do |host, gate, home_db|
+        pairapp_pair!(app, store, me, home, host, gate)
+        File.delete?(Burl::Serve::KnownHostKeys.path)
+        hk4app_older_home(host.host_key, Burl::Identity::Link.notebook_of(home_db.db).not_nil!) do |older|
+          app.pairapp_fields!(older, "")
+          app.hk4app_pull_check!
+          app.pairapp_pull_error.should eq(Burl::Serve::Client.sync_needs_update("nixos"))
+        end
+      end
+    end
+  end
+
+  it "signs nothing for a home whose key is ended in this file, the key line loses its root, and a second Pull still asks for a code" do
+    with_pairapp do |app, agent, store, db|
+      me = pairapp_key(agent, "pauls-mbp")
+      store.update! { |c| c.global = me }
+      home = pairapp_key(agent, "nixos")
+      with_pair_home(home) do |host, gate, home_db|
+        # One notebook on both machines, so the halves the pairing signed hold in this file.
+        db.db.exec("UPDATE notebook_identity SET id = ?", Burl::Identity::Link.notebook_of(home_db.db).not_nil!)
+        pairapp_pair!(app, store, me, home, host, gate)
+        Burl::Serve::KnownHostKeys.entry_for("127.0.0.1").not_nil!.root.should eq(home.fingerprint)
+        app.serve_credential(host.base_url, "").should be_a(Burl::Serve::Client::Signed)
+        notebook = Burl::Identity::Link.notebook_of(db.db).not_nil!
+        ended = store.signer(me).sign(Burl::Identity::Link.revocation_statement(notebook, me.fingerprint, home.fingerprint))
+        Burl::WriteTransaction.open(db.db) do |conn|
+          Burl::Identity::Link.store_revocation!(conn, me.fingerprint, home.fingerprint, ended)
+        end
+        Burl::Identity::Link.revoked?(db.db, home.fingerprint).should be_true
+        app.serve_credential(host.base_url, "").should be_nil
+        Burl::Serve::KnownHostKeys.entry_for("127.0.0.1").not_nil!.root.should be_nil
+        Burl::Serve::KnownHostKeys.entry_for("127.0.0.1").not_nil!.ended.should eq(home.fingerprint)
+        app.serve_credential(host.base_url, "").should be_nil
+      end
+    end
+  end
+end

@@ -75,8 +75,10 @@ end
 
 # A server on `ip` that answers GET /nonce and GET /host as a home does,
 # proving `key` and naming `notebook`. It checks no signature and has no
-# other route.
-private def sdown_proves(ip : String, key : Burl::Serve::HostKey, notebook : String, &)
+# other route. With `new_key`, /host also offers `key`'s pair and signs
+# its reply with it, as a current home does; without, it is an older
+# home that offers neither.
+private def sdown_proves(ip : String, key : Burl::Serve::HostKey, notebook : String, new_key : Bool = false, &)
   server = HTTP::Server.new do |context|
     request = context.request
     if nonce = request.headers[Burl::Serve::Host::NONCE_HEADER]?
@@ -87,7 +89,13 @@ private def sdown_proves(ip : String, key : Burl::Serve::HostKey, notebook : Str
       context.response.print Random::Secure.hex(16)
     when "/host"
       context.response.content_type = "application/json"
-      context.response.print({"v" => 1, "key" => key.hex, "name" => "nixos", "notebook" => notebook}.to_json)
+      answer = {"v" => 1, "key" => key.hex, "name" => "nixos", "notebook" => notebook}
+      if new_key
+        answer["host_public_key"] = Base64.strict_encode(key.pair.public_key)
+        context.response.headers[Burl::Serve::Host::HOST_SIGNATURE_HEADER] =
+          key.pair.sign_reply("GET", "/host", 200, request.headers[Burl::Serve::Host::NONCE_HEADER]? || "")
+      end
+      context.response.print(answer.to_json)
     else
       context.response.status_code = 404
     end
@@ -146,9 +154,33 @@ describe "Burl::PhoneEngine#sync, signed, and the host it paired with" do
     end
   end
 
-  # The control: a host there that proves the paired key is taken for
-  # home, pinned, and asked for its roots, which this stand-in lacks.
+  # The control: a host there that proves the paired key, and offers a
+  # new key as a current home does, is taken for home, pinned, and asked
+  # for its roots, which this stand-in lacks.
   it "goes on at a never-seen address whose host proves the paired key" do
+    sdown_env do |app|
+      phone = sdown_signer("Galaxy S24")
+      dir = File.join(app, "notebooks", "nb1")
+      Dir.mkdir_p(dir)
+      host_key = Burl::Serve::HostKey.generate
+      sdown_home(sdown_signer("nixos"), host_key) do |home|
+        sdown_add(home, app, dir, phone)
+        sdown_proves("127.0.0.2", host_key, home.notebook, new_key: true) do |elsewhere|
+          sdown_readdress!(app, dir, elsewhere)
+          refused = expect_raises(Burl::Serve::Client::Refused) do
+            sdown_sync(app, dir, phone, home.active.stable_id)
+          end
+          refused.status.should eq(404)
+          Burl::Serve::KnownHosts.fingerprint_for("127.0.0.2").should eq(host_key.fingerprint)
+        end
+      end
+    end
+  end
+
+  # The same address served as an older home serves it, with no new key:
+  # the paired key it proved is pinned, and the sync stops there with the
+  # update sentence before /roots is asked (plan 2622, HK4).
+  it "pins the paired key a never-seen older home proves, then stops with the update sentence" do
     sdown_env do |app|
       phone = sdown_signer("Galaxy S24")
       dir = File.join(app, "notebooks", "nb1")
@@ -158,10 +190,9 @@ describe "Burl::PhoneEngine#sync, signed, and the host it paired with" do
         sdown_add(home, app, dir, phone)
         sdown_proves("127.0.0.2", host_key, home.notebook) do |elsewhere|
           sdown_readdress!(app, dir, elsewhere)
-          refused = expect_raises(Burl::Serve::Client::Refused) do
+          expect_raises(Burl::Serve::Client::HomeNeedsUpdate, Burl::Serve::Client.sync_needs_update("nixos")) do
             sdown_sync(app, dir, phone, home.active.stable_id)
           end
-          refused.status.should eq(404)
           Burl::Serve::KnownHosts.fingerprint_for("127.0.0.2").should eq(host_key.fingerprint)
         end
       end
