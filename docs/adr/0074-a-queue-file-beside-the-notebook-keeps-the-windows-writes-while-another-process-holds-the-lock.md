@@ -6,6 +6,8 @@
 
 **Revised 2026-12-19** (burl-coordinator): the mark that makes each change land once moved from a new table to a copy-local key in `file_settings`, so the design needs no format change (section 3). The router's sync-up and a real phone drain are named as unmeasured.
 
+**Amended 2026-12-19** (Paul, plan 2623 and REVIEW 2684): Q5, actions left by a closed window do not run, and the footer lists them (section 5). Q6, a waiting change shows as made in the tree and the note where it was made, and other panels catch up when it lands (section 6). The Q2 and Q4 frames are approved as drawn. The status stays Proposed until Paul accepts the record.
+
 ## Context and Problem Statement
 
 This record covers what burl's window does with a change while another process holds the notebook's write lock, and how that change reaches the notebook once the lock is free. It is for whoever builds plan 2623's slices, and for anyone changing burl-ui's writes, the write log (ADR-0070) or the held-open window (Open 360) afterward.
@@ -167,7 +169,7 @@ Export, publish, sync, drain and a recipe run are actions. Each needs the notebo
 
 **Only burl-ui lands a queue file.** burl-mcp and the router never read one. An action in it is something a person clicked and waits to see, and only a window can show its result.
 
-**Actions left by a closed window** are an open question for Paul (plan 2623, Q5). The record's position, until he rules: on the next open, edits land and actions do not run; the footer lists each action that did not run.
+**Actions left by a closed window do not run** (Paul, plan 2623 Q5, 2026-12-19). On the next open, the edits in the queue file land and its actions are skipped, and the footer lists each action that did not run. A publish or a sync that ran a day after its click would be a surprise. The cost is that the person runs it again. The wording of that footer line has not been drawn yet. It needs a frame before its slice is built.
 
 ### 6. The window opens editable while the lock is held
 
@@ -178,7 +180,8 @@ This amends **ADR-0070 section 5** and **Open 360's held-open rule** (note 257, 
 - **Open 360's `read-only` chip and `waiting N s`** no longer show for a held lock. The chip stays for what is read-only in fact: an archived note (A1), a file a newer burl owns without this build's log (#563), a file read-only on disk. An editing key on a held file is no longer silently ignored, because it is no longer refused.
 - **The footer count** (Q2) takes the save zone while changes wait: nothing for the first 2 s after the oldest waiting change was made, then `3 changes waiting for burl-mcp`, gone when the last one lands. A change is a gesture: one rename, one new note, one tick, one action; a note's typing counts once however many saves it took. The holder's name comes from `/proc/locks` on Linux, the same read the measurement used; elsewhere, and for a process burl cannot name, the count says `another program`.
 
-What a queued change looks like before it lands, in the tree and the note where it was made, is an open question for Paul (plan 2623, Q6), with frames.
+- **A waiting change shows as made where it was made** (Paul, plan 2623 Q6, 2026-12-19). The tree shows a renamed, new, moved or deleted note at once, and the note shows its text and its ticks. The tree and the note each keep the waiting entries over what they read from the notebook, and drop each one when it lands. A new note is addressed by its minted `stable_id` until then (section 2). Search, backlinks, the task lists and the other panels read the notebook alone, and catch up when the change lands. Since the lock is usually held for under a second, that gap is usually under a second too.
+- **Frames.** The footer count (Q2) and the close message (Q4) were approved as drawn in REVIEW 2684 on 2026-12-19: frames `q2-1-first-2-seconds` to `q2-4-landed`, and `q4-1-closing-wait` to `q4-3-next-open`.
 
 ### Consequences
 
@@ -187,7 +190,7 @@ What a queued change looks like before it lands, in the tree and the note where 
 - Good: the queue survives a crash of burl, and of the machine but for the last quarter-second.
 - Bad: every writer the window calls has to append to the queue on a refused lock, and Q3 adds one entry type per record kind, as R1 already costs the write log.
 - Bad: the mark that makes each change land once is a hashed settings key, so the root moves with it while a queue drains, and a peer that syncs then sees the key. It needs no format change, which a table of its own would.
-- Bad: a window that reads the notebook while its own changes wait shows the notebook as it was, unless Q6's answer draws them in.
+- Bad: the tree and the note keep their own layer of waiting changes, and every other panel shows the notebook as it was until the changes land. For a second or two, search can miss what was just typed.
 - Neutral: burl-mcp keeps its retry advice; only the window queues.
 
 ## References
