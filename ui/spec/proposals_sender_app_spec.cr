@@ -71,7 +71,7 @@ end
 # the sender is the copy's id. When `policy` is given, home trusts a
 # signed sender with it first; for a copy, `policy` is written into its
 # row as a file made before a copy could only be Guarded holds it.
-private def psa_arrived(policy : String? = nil, signed : Bool = false, &)
+private def psa_arrived(policy : String? = nil, signed : Bool = false, again : Bool = false, &)
   previous = ENV["BURL_UI_SETTINGS"]?
   mac = signed ? PsaMachine.new : nil
   with_test_dir do |dir|
@@ -106,6 +106,21 @@ private def psa_arrived(policy : String? = nil, signed : Bool = false, &)
       app = Burl::UI::App.new(Burl::Notes.new(home.db), home)
       app.preview_copy!(copy_path)
       app.apply_merge_preview!
+      # `again`: a second copy arrives the same way, signed by the Mac too.
+      if again
+        second_path = File.join(dir, "second.burl")
+        home.publish_copy_to(second_path)
+        second = Burl::Database.open(second_path)
+        psa_set(second, "Alpha", 1, "two, the copy's")
+        second.save
+        mac.try(&.sign(second))
+        second.save
+        second.close
+        psa_set(home, "Alpha", 1, "two, home's")
+        home.save
+        app.preview_copy!(second_path)
+        app.apply_merge_preview!
+      end
       yield app, home, token
     end
   ensure
@@ -331,6 +346,15 @@ describe "A key-named sender's name and words in the proposal pane (SENDERNAME, 
       app.proposal_header_sub(entry).should_not contain("its words")
       app.proposal_settings_sub(entry).should eq("not named · 1 arrival")
       app.proposal_trust_notes(token).should eq(["Only a sender named by a machine's key can be trusted."])
+    end
+  end
+
+  it "counts a key's arrivals in the settings: two copies it signed read 2 arrivals" do
+    psa_arrived(signed: true, again: true) do |app, _home, token|
+      app.psa_step("open-proposals")
+      app.psa_step("proposal-trust")
+      words = Burl::Identity::Words.for(token).not_nil!
+      app.proposal_settings_sub(app.selected_proposal.not_nil!).should eq("its words: #{words} · not named · 2 arrivals")
     end
   end
 

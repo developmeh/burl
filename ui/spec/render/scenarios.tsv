@@ -4398,8 +4398,12 @@ id1-sender-not-trusted	edit-body,select-all,clipboard:hello,paste,escape,save-as
 #                         the name twice, the header the first key's words
 #   sendername-footer     after Apply, pane closed: the footer says the
 #                         name with the mark
+#   sendername-named      the key's sender named in the pane (Name..., the
+#                         name, Enter): the title says the name with no
+#                         mark, and the words stay
 sendername-two-keys	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,save-as,browse-confirm,edit-body,select-all,clipboard:the phone line,paste,escape,open-database,browse-down,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,import-copy,browse-down,browse-down,browse-open,merge-preview-apply,open-proposals,proposal-pin-two-keys	4	1000x700
 sendername-footer	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,proposal-pin-key-sender	4	1000x700
+sendername-named	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,open-proposals,proposal-pin-key-sender,proposal-pin-key-row,proposal-name,type:studio laptop,proposal-name-save	4	1000x700
 
 merge-editor-open	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,resolve-conflicts,conflict-edit
 

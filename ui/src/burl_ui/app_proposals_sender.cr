@@ -61,6 +61,10 @@ module Burl
         when "proposal-pin-two-keys"
           @proposal_pinned_key = PROPOSAL_FIXTURE_KEY
           @proposal_pinned_two = true
+        when "proposal-pin-key-row"
+          # The pinned key as a sender this file has recorded, as a real
+          # arrival under it leaves one, so Name... has a row to name.
+          Burl::WriteTransaction.open(@db.db) { |conn| Burl::Senders.record!(conn, PROPOSAL_FIXTURE_KEY[0]) }
         when "proposal-pin-held-policy"
           pin_held_policy!
         else
@@ -71,9 +75,10 @@ module Burl
         true
       end
 
-      # The pinned key's name as the footer says it, or nil with no pin.
+      # The pinned key's sender as the footer says it: the name a person
+      # gave it, else its own with the mark; nil with no pin.
       def proposal_pinned_label : String?
-        @proposal_pinned_key.try { |(_, name)| Burl::Senders.unchecked(name) }
+        @proposal_pinned_key.try { |(token, name)| Burl::Senders.alias_of(@db.db, token) || Burl::Senders.unchecked(name) }
       end
 
       # `proposal-pin-held-policy`: each listed arrival's sender row holds
