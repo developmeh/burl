@@ -30,7 +30,7 @@ module Burl
     # the record it arrived with; a base it was vouched for by; or a stamp
     # whose tree, as home recorded it, is a forked note beside its folder.
     private def self.fork_claimed?(conn : DB::Connection, tconn : DB::Connection, claims : Claims) : Bool
-      return true if claims.vouched                                      # rule:rebuildvouched
+      return true if claims.vouched                                             # rule:rebuildvouched
       return true if FORK_PINS.any? { |pin| FileSettings.value_on(tconn, pin) } # rule:rebuildrows
       recorded = Merkle.new(tconn).root_settings(claims.theirs_root).try(&.pairs.to_h) || {} of String => String
       return true if FORK_PINS.any? { |pin| recorded[pin]? } # rule:rebuildrecord

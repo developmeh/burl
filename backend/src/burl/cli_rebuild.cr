@@ -53,13 +53,13 @@ module Burl
     end
 
     private def self.merge_import(db : Database, copy : String, flag : Bool, stdout : IO) : Import::Result
-      rebuilding(copy, flag, stdout, ->{ rebuild_word! },
-        ->{ db.import_from!(copy) }, ->{ db.import_from!(copy, rebuild_record: true) })
+      rebuilding(copy, flag, stdout, -> { rebuild_word! },
+        -> { db.import_from!(copy) }, -> { db.import_from!(copy, rebuild_record: true) })
     end
 
     private def self.report_import(db : Database, copy : String, flag : Bool, stdout : IO) : Import::Report
-      rebuilding(copy, flag, stdout, ->{ nil },
-        ->{ db.import_report(copy) }, ->{ db.import_report(copy, rebuild_record: true) })
+      rebuilding(copy, flag, stdout, -> { nil },
+        -> { db.import_report(copy) }, -> { db.import_report(copy, rebuild_record: true) })
     end
   end
 end
