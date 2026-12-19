@@ -188,11 +188,18 @@ module BurlRecipe
     end
 
     # Gives each record its node, and a call's record a record for each
-    # node of its plan.
+    # node of its plan. A call that cannot be compiled yet, because it
+    # waits on a line, still lists its steps as written, uncompiled, so
+    # step-through can say "a verb note, 2 steps" before it is entered;
+    # entering compiles them (`compile_entered`).
     private def attach(records : Array(Record), plan : Array(Plan::Node)) : Nil
       records.zip(plan) do |record, node|
         record.node = node
-        attach_call(record, node) if node.is_a?(Plan::Call)
+        if node.is_a?(Plan::Call)
+          attach_call(record, node)
+        elsif record.call?
+          record.children = record.step.inner.map { |inner| Record.new(inner) }
+        end
       end
     end
 

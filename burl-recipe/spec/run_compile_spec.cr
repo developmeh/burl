@@ -173,6 +173,24 @@ describe "BurlRecipe::Run, preview as a compile pass" do
     host.lines(2_i64).should eq ["Walk +health", "Buy stamps +home", "Call plumber +home", "Water plants +home"]
   end
 
+  # Predicted: line 5's call waits on line 3, so the run's start cannot
+  # compile it, but it still lists its one step, as step-through says "a
+  # verb note, 1 step" before it. Entered, it is compiled then, and moves
+  # all three of Today's tasks to Week.
+  it "lists the steps of a call that waits, and compiles them when the run enters it" do
+    host = compile_host
+    body = "Recipe: R\n  Open tasks of [[Inbox]] as inbox\n  Move inbox to [[Today]]\n" \
+           "  Open tasks of [[Today]] as today_tasks\n  Carry today_tasks to [[Week]]\n\n" \
+           "Verb: Carry {items: tasks} to {dest: note}\n  Doc: Moves tasks.\n  items: the tasks\n  dest: where\n  Move items to dest"
+    run = compile_run(host, body)
+    run.step!
+    run.records[3].node.should be_a BurlRecipe::Run::Plan::Deferred
+    run.records[3].children.size.should eq 1
+    run.run!
+    run.status.done?.should be_true
+    host.lines(3_i64).should eq ["Walk +health", "Buy stamps +home", "Call plumber +home"]
+  end
+
   # Predicted: step-through follows the plan made when it started. The
   # read on line 2 holds the Inbox as it was then, though a task arrives
   # before step-through reaches it.
