@@ -243,3 +243,84 @@ class Contained
     full
   end
 end
+
+module Names
+  def self.check_name!(name : String) : Nil
+    raise ArgumentError.new("not one name") if name.empty? || name.includes?('/') || name.in?(".", "..")
+  end
+
+  def self.valid_name?(name : String) : Bool
+    !(name.empty? || name.includes?('/') || name.in?(".", ".."))
+  end
+
+  def self.check_other!(name : String) : Nil
+  end
+end
+
+module Other
+  def self.check_name!(name : String) : Nil
+  end
+end
+
+record Upload, filename : String
+
+# A value a listed check that raises was given first, at the top of the
+# method, the local itself or a method read on it: no alert.
+def checked_first(root : String, name : String, upload : Upload)
+  Names.check_name!(name)
+  Names.check_name!(upload.filename)
+  File.read(File.join(root, name))
+  File.write(File.join(root, upload.filename), "")
+end
+
+# The check after the join: alert.
+def checked_after(root : String, name : String)
+  File.read(File.join(root, name))
+  Names.check_name!(name)
+end
+
+# The check on another value: alert.
+def checked_other_value(root : String, name : String, other : String)
+  Names.check_name!(other)
+  File.read(File.join(root, name))
+end
+
+# The local given another value between the check and the join: alert.
+def checked_then_changed(root : String, name : String, input : String)
+  Names.check_name!(name)
+  name = input
+  File.read(File.join(root, name))
+end
+
+# The check inside a branch: alert.
+def checked_in_branch(root : String, name : String, strict : Bool)
+  Names.check_name!(name) if strict
+  File.read(File.join(root, name))
+end
+
+# The check inside a begin whose rescue swallows the raise: alert.
+def checked_and_rescued(root : String, name : String)
+  begin
+    Names.check_name!(name)
+  rescue ArgumentError
+  end
+  File.read(File.join(root, name))
+end
+
+# A method of the same shape that is not listed: alert.
+def checked_unlisted(root : String, name : String)
+  Names.check_other!(name)
+  File.read(File.join(root, name))
+end
+
+# A listed name called on a type that does not list it: alert.
+def checked_other_type(root : String, name : String)
+  Other.check_name!(name)
+  File.read(File.join(root, name))
+end
+
+# A listed method that answers with a Bool, its answer ignored: alert.
+def checked_ignored(root : String, name : String)
+  Names.valid_name?(name)
+  File.read(File.join(root, name))
+end

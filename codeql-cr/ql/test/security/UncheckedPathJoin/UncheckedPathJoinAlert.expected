@@ -25,3 +25,11 @@
 | test.cr:190:16:190:41 | Call | Path joined from an unchecked value (File.join): name. |
 | test.cr:192:27:192:52 | Call | Path joined from an unchecked value (File.join): name. |
 | test.cr:194:34:194:59 | Call | Path joined from an unchecked value (File.join): name. |
+| test.cr:278:13:278:33 | Call | Path joined from an unchecked value (File.join): name. |
+| test.cr:285:13:285:33 | Call | Path joined from an unchecked value (File.join): name. |
+| test.cr:292:13:292:33 | Call | Path joined from an unchecked value (File.join): name. |
+| test.cr:298:13:298:33 | Call | Path joined from an unchecked value (File.join): name. |
+| test.cr:307:13:307:33 | Call | Path joined from an unchecked value (File.join): name. |
+| test.cr:313:13:313:33 | Call | Path joined from an unchecked value (File.join): name. |
+| test.cr:319:13:319:33 | Call | Path joined from an unchecked value (File.join): name. |
+| test.cr:325:13:325:33 | Call | Path joined from an unchecked value (File.join): name. |

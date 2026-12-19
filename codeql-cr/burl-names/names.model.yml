@@ -37,3 +37,8 @@ extensions:
       extensible: privateFileType
     data:
       - ["PrivateTemp"]
+  - addsTo:
+      pack: burl/crystal-all
+      extensible: pathComponentCheck
+    data:
+      - ["Attachments", "check_filename!"]

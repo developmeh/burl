@@ -44,3 +44,7 @@ extensions:
     data:
       - ["quote_identifier"]
       - ["quote_ident"]
+  - addsTo:
+      pack: burl/crystal-all
+      extensible: pathComponentCheck
+    data: []

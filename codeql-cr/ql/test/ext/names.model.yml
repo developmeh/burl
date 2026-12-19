@@ -1,9 +1,16 @@
 # Names the fixtures use beyond SecurityNames.qll's defaults: how a project
 # adds its own. LooseFileMode/test.cr has a type that makes owner-only
-# files, which the defaults do not name.
+# files, which the defaults do not name. UncheckedPathJoin/test.cr has a
+# checking method that raises, and a non-raising one that is not taken.
 extensions:
   - addsTo:
       pack: burl/crystal-all
       extensible: privateFileType
     data:
       - ["SecureDir"]
+  - addsTo:
+      pack: burl/crystal-all
+      extensible: pathComponentCheck
+    data:
+      - ["Names", "check_name!"]
+      - ["Names", "valid_name?"]

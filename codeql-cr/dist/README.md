@@ -144,7 +144,10 @@ Then add `:my-names` to `--additional-packs` and pass
 `--model-packs=me/crystal-names` to `codeql query run`. Your names are
 matched as well as the defaults. `LooseFileMode` passes over calls on a
 type that makes owner-only files once `privateFileType` names it; it has
-no default.
+no default. `UncheckedPathJoin` passes over a part a checking method was
+given first, once `pathComponentCheck` names that method, by the type it
+is called on and a name ending in `!`. It has no default either, and the
+query trusts a listed method to raise on a bad part without reading it.
 
 Four queries that describe a database, in `$pack/ql/src/`:
 

@@ -168,7 +168,71 @@ predicate isPassedOver(Ast::AstNode v) {
   isFixedText(v) or
   isHexDigestCall(v) or
   isSafeNameGsub(v) or
-  isDirectoryEntryName(v)
+  isDirectoryEntryName(v) or
+  isCheckedComponent(v)
+}
+
+// A join after a listed check that raises (plan 2542, R3).
+/**
+ * Holds if `c` calls, with one argument and no block, a method that
+ * `pathComponentCheck` lists on the type `c` is called on, and whose name
+ * ends in `!`: a method that answers with a Bool is not taken.
+ */
+private predicate isComponentCheckCall(Ast::Call c) {
+  exists(string type |
+    pathComponentCheck(type, c.getName()) and
+    c.getName().matches("%!") and
+    lastName(c.getObj()) = type and
+    exists(c.getArgs(0)) and
+    not exists(c.getArgs(1)) and
+    not exists(c.getBlock())
+  )
+}
+
+/**
+ * Holds if `e` reads the local `local` (and `m` is `""`), or calls the
+ * method `m` on it with no argument and no block, as `attachment.filename`.
+ */
+private predicate readsOnLocal(Ast::AstNode e, string local, string m) {
+  e.(Ast::Var).getName() = local and m = ""
+  or
+  exists(Ast::Call c | c = e |
+    c.getObj().(Ast::Var).getName() = local and
+    m = c.getName() and
+    not exists(c.getArgs(_)) and
+    not exists(c.getBlock())
+  )
+}
+
+/** Holds if statement `k` of `body` assigns the local `local`, anywhere inside it. */
+private predicate assignsLocalAt(Ast::Expressions body, int k, string local) {
+  exists(Ast::AstNode a | a = body.getExpressions(k).getAChild*() |
+    a.(Ast::Assign).getTarget().(Ast::Var).getName() = local or
+    a.(Ast::OpAssign).getTarget().(Ast::Var).getName() = local
+  )
+}
+
+/**
+ * Holds if `v` reads, in statement `j` of a def's body, what statement `i`
+ * of that body, `i` before `j`, gave to `isComponentCheckCall` on its own:
+ * not inside a branch, a `begin`/`rescue` or a block. No statement from
+ * the check to the one holding `v` assigns the local, and no block around
+ * `v` names its own parameter as the local.
+ */
+predicate isCheckedComponent(Ast::AstNode v) {
+  exists(Ast::Expressions body, Ast::Call check, int i, int j, string local, string m |
+    body = any(Ast::Def d).getBody() and
+    check = body.getExpressions(i) and
+    isComponentCheckCall(check) and
+    readsOnLocal(check.getArgs(0), local, m) and
+    v = body.getExpressions(j).getAChild+() and
+    j > i and
+    readsOnLocal(v, local, m) and
+    not exists(int k | k in [i + 1 .. j] | assignsLocalAt(body, k, local)) and
+    not exists(Ast::Block b | b = body.getExpressions(j).getAChild*() and v = b.getAChild+() |
+      b.getArgs(_).getName() = local
+    )
+  )
 }
 
 /**

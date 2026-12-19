@@ -33,3 +33,11 @@
 | test.cr | 190 | export | File.join | name |
 | test.cr | 192 | export | File.join | name |
 | test.cr | 194 | export | File.join | name |
+| test.cr | 278 | checked_after | File.join | name |
+| test.cr | 285 | checked_other_value | File.join | name |
+| test.cr | 292 | checked_then_changed | File.join | name |
+| test.cr | 298 | checked_in_branch | File.join | name |
+| test.cr | 307 | checked_and_rescued | File.join | name |
+| test.cr | 313 | checked_unlisted | File.join | name |
+| test.cr | 319 | checked_other_type | File.join | name |
+| test.cr | 325 | checked_ignored | File.join | name |

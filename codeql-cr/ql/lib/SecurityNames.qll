@@ -54,3 +54,12 @@ extensible predicate privateFileType(string name);
  * `quote_ident`.
  */
 extensible predicate sqlIdentifierQuote(string name);
+
+/**
+ * Holds if `method`, called on the type whose last name is `type`, raises
+ * unless its one argument is a single path component: not empty, no `/`
+ * and not `.` or `..` (UncheckedPathJoin). The rule trusts the method to
+ * raise and does not read it; only a name ending in `!` is taken. No
+ * default (plan 2542, R3).
+ */
+extensible predicate pathComponentCheck(string type, string method);
