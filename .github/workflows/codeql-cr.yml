@@ -15,7 +15,8 @@
 #   1. fetch the CodeQL CLI release zip and check its sha256
 #   2. build the extractor pack with nix (.#codeql-cr-pack)
 #   3. codeql-cr/dist/analyze.sh: a database of <tree>/src, with the
-#      repository as its source root, and the code-scanning.qls suite
+#      repository as its source root, and the code-scanning.qls suite,
+#      with burl's own names from the model pack codeql-cr/burl-names,
 #      into <tree>.sarif under category codeql-cr/<tree>
 #   4. upload that SARIF to code scanning, except on a pull request
 # `just codeql-sarif` runs step 3 by hand with the dev shell's CLI.
@@ -110,6 +111,10 @@ jobs:
           SARIF_PACK: ${{ runner.temp }}/pack
           SARIF_DIR: ${{ runner.temp }}/sarif
           TREE: ${{ matrix.tree }}
+          # burl's own names for SecurityNames.qll (codeql-cr/burl-names),
+          # which the pack for others does not hold.
+          SARIF_MODEL_PACK_DIR: codeql-cr/burl-names
+          SARIF_MODEL_PACK: burl/crystal-burl-names
         run: |
           codeql version
           bash codeql-cr/dist/analyze.sh "$TREE" "$SARIF_DIR"

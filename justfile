@@ -1486,11 +1486,14 @@ codeql-dist-try:
 # Needs the CLI, so a recipe and never a check; checks.codeql-cr-sarif
 # keeps the queries, the suite and the workflow in step without it. The
 # GitHub Actions workflow (.github/workflows/codeql-cr.yml) runs this same
-# analyze.sh per tree and uploads each SARIF to code scanning.
+# analyze.sh per tree and uploads each SARIF to code scanning. Both pass
+# burl's own model pack, codeql-cr/burl-names.
 [doc("codeql-cr's security queries as @kind problem over backend/src and ui/src with the CodeQL CLI, writing a SARIF per tree into ./codeql-cr-sarif/ (as the GitHub workflow does); SARIF_OUT=<dir> changes where")]
 codeql-sarif:
     #!/usr/bin/env bash
     set -euo pipefail
+    export SARIF_MODEL_PACK_DIR="{{ justfile_directory() }}/codeql-cr/burl-names"
+    export SARIF_MODEL_PACK=burl/crystal-burl-names
     out="${SARIF_OUT:-{{ justfile_directory() }}/codeql-cr-sarif}"
     for tree in backend ui; do
       bash "{{ justfile_directory() }}/codeql-cr/dist/analyze.sh" "$tree" "$out"

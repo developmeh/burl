@@ -21,6 +21,9 @@
 #   - the workflow runs analyze.sh into one directory and uploads the
 #     <tree>.sarif in that same directory, sets no category of its own,
 #     and does not upload on a pull request;
+#   - analyze.sh passes a model pack when SARIF_MODEL_PACK_DIR and
+#     SARIF_MODEL_PACK are set, and the workflow sets both, to a
+#     directory in REPO whose qlpack.yml has that name;
 #   - every action is pinned by a full commit sha, with its tag in a
 #     comment; security-events: write is held by the job, not the
 #     workflow;
@@ -122,6 +125,17 @@ else
 fi
 grep -qE '^ +category:' "$wf" && refuse "the workflow sets a category; analyze.sh names it in the SARIF"
 
+# burl's own model pack: analyze.sh takes it, and the workflow names one
+# that is there.
+grep -qF -- '--model-packs="$SARIF_MODEL_PACK"' "$az" || refuse "analyze.sh does not pass SARIF_MODEL_PACK as --model-packs"
+model_dir=$(sed -n 's/^ \{1,\}SARIF_MODEL_PACK_DIR: \{1,\}\([^ ]*\)$/\1/p' "$wf")
+model=$(sed -n 's/^ \{1,\}SARIF_MODEL_PACK: \{1,\}\([^ ]*\)$/\1/p' "$wf")
+if [ -z "$model_dir" ] || [ -z "$model" ]; then
+  refuse "the workflow does not set SARIF_MODEL_PACK_DIR and SARIF_MODEL_PACK"
+elif ! grep -qx "name: $model" "$repo/$model_dir/qlpack.yml" 2>/dev/null; then
+  refuse "the workflow names model pack $model in $model_dir, and $model_dir/qlpack.yml is not there or names another pack"
+fi
+
 # Actions pinned by full commit sha, with the tag beside it.
 grep -E '^ *(- )?uses: ' "$wf" | grep -vE 'uses: [A-Za-z0-9._/-]+@[0-9a-f]{40} # v[0-9][0-9.]*$' |
   while IFS= read -r l; do echo "sarif-check: not pinned by a full sha with its tag: $(echo $l)" >&2; done
@@ -149,5 +163,5 @@ grep -qF "authToken: \${{ github.event_name != 'pull_request' && secrets.CACHIX_
 other=$(grep -n 'secrets\.' "$wf" | grep -v 'secrets\.CACHIX_AUTH_TOKEN' || true)
 [ -z "$other" ] || refuse "the workflow reads another secret: $other"
 
-[ "$bad" = 0 ] && echo "sarif-check: ${#qfiles[@]} problem quer$([ ${#qfiles[@]} = 1 ] && echo y || echo ies), each with an id, a severity and the security tag; the suite lists them; the workflow runs analyze.sh, uploads its <tree>.sarif off pull requests, pins its actions, and fetches CodeQL ${ver} by sha256"
+[ "$bad" = 0 ] && echo "sarif-check: ${#qfiles[@]} problem quer$([ ${#qfiles[@]} = 1 ] && echo y || echo ies), each with an id, a severity and the security tag; the suite lists them; the workflow runs analyze.sh with its model pack, uploads its <tree>.sarif off pull requests, pins its actions, and fetches CodeQL ${ver} by sha256"
 exit $bad

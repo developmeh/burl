@@ -25,8 +25,12 @@
 # upload-sarif reads it from the file. One category per tree keeps one
 # tree's upload from closing the other's alerts.
 #
+# SARIF_MODEL_PACK_DIR and SARIF_MODEL_PACK, set together, add a model
+# pack of the project's own names (burl's workflow: codeql-cr/burl-names).
+#
 # Exit 1 if a database cannot be made or a query fails; 2 for a setup
-# problem (unknown files, no dev shell, no CLI, no such tree).
+# problem (unknown files, no dev shell, no CLI, no such tree, no such
+# model pack).
 set -euo pipefail
 
 tree=${1:?usage: analyze.sh TREE OUTDIR}
@@ -37,6 +41,15 @@ repo=$(dirname "$root")
 
 src=$repo/$tree/src
 [ -d "$src" ] || { echo "analyze.sh: no such tree: $src" >&2; exit 2; }
+
+packs=(--additional-packs="$root/ql")
+if [ -n "${SARIF_MODEL_PACK_DIR:-}${SARIF_MODEL_PACK:-}" ]; then
+  grep -qx "name: ${SARIF_MODEL_PACK:-}" "${SARIF_MODEL_PACK_DIR:-}/qlpack.yml" 2>/dev/null || {
+    echo "analyze.sh: no model pack ${SARIF_MODEL_PACK:-} in ${SARIF_MODEL_PACK_DIR:-}/qlpack.yml" >&2
+    exit 2
+  }
+  packs=(--additional-packs="$root/ql:$(cd "$SARIF_MODEL_PACK_DIR" && pwd)" --model-packs="$SARIF_MODEL_PACK")
+fi
 
 mkdir -p "$outdir"
 
@@ -75,7 +88,7 @@ codeql database create "$db" --overwrite --language=crystal --search-path="$pack
 category="codeql-cr/$tree"
 sarif=$outdir/$tree.sarif
 codeql database analyze "$db" "$root/ql/src/security/code-scanning.qls" \
-  --search-path="$pack" --additional-packs="$root/ql" \
+  --search-path="$pack" "${packs[@]}" \
   --format=sarif-latest --sarif-category="$category" \
   --no-group-results --output="$sarif" >"$outdir/analyze-$tree.log" 2>&1 || {
   echo "analyze.sh: analyze failed for $tree (see $outdir/analyze-$tree.log)" >&2

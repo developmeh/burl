@@ -60,6 +60,10 @@ plant "workflow uploading on a pull request" "$wf" \
   "/if: github.event_name != 'pull_request'/d" 'the upload step runs on a pull request'
 plant "workflow naming its own category" "$wf" \
   's#^\( *\)sarif_file: \(.*\)$#\1sarif_file: \2\n\1category: codeql-cr/${{ matrix.tree }}#' 'the workflow sets a category'
+plant "workflow naming a model pack that is not there" "$wf" \
+  's#SARIF_MODEL_PACK_DIR: codeql-cr/burl-names#SARIF_MODEL_PACK_DIR: codeql-cr/no-such-names#' 'and codeql-cr/no-such-names/qlpack.yml is not there'
+plant "analyze.sh dropping the model pack" "$az" \
+  's#--model-packs="$SARIF_MODEL_PACK"#--model-packs=none#' 'analyze.sh does not pass SARIF_MODEL_PACK as --model-packs'
 plant "action pinned by tag" "$wf" \
   's#upload-sarif@[0-9a-f]\{40\} \# v[0-9.]*#upload-sarif@v4#' 'not pinned by a full sha'
 plant "security-events: write on the workflow" "$wf" \

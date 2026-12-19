@@ -165,8 +165,11 @@ into the README's block when they are the rows the change meant.
 builds the pack, then runs `dist/analyze.sh` on `backend` and `ui`. For
 each tree it builds a database whose source root is the top of the
 repository and which holds only that tree's `src/`, runs the
-`code-scanning.qls` suite, and writes `<tree>.sarif`. So every location
-in the SARIF reads `backend/src/...` or `ui/src/...`, the path GitHub
+`code-scanning.qls` suite with burl's own names from `burl-names/`, and
+writes `<tree>.sarif`. `analyze.sh` takes a model pack only when
+`SARIF_MODEL_PACK_DIR` and `SARIF_MODEL_PACK` both name one, and refuses
+one that is not there; the recipe and the workflow set both. So every
+location in the SARIF reads `backend/src/...` or `ui/src/...`, the path GitHub
 shows the file at. The extractor option `crystal.paths` does the
 narrowing; `pack/codeql-extractor.yml` declares it. Each SARIF names its
 category, `codeql-cr/<tree>`, so one tree's upload does not close the
@@ -241,7 +244,7 @@ compiler and LLVM, and the second needs the CLI.
 | `ql/src/` | The demo's queries, which read the calls by name: `TopLevelDefs`, `ParseErrors`, `ShellOutInterpolation`, `SqlInterpolation`, `UncheckedPath`. Over the AST: `DefNodes` and `AstNodeCounts`. |
 | `ql/src/security/` | The security queries, over the AST: `ShellInterpolation`, `SqlInterpolation`, `UncheckedPathJoin`, `LocalTaint`, `UnboundedRead`, `WorkBeforeAdmission`, `SecretCompare`, `SqlBuiltEarlier`, `WireToSink`, `LooseFileMode`, `VerdictDropped`, `RescueAdmits`, `SecretPrinted`, `Listeners`, `SizeFromWire`, `UnescapedHtml`. `code-scanning/` holds the first four as `@kind problem` alerts, and `code-scanning.qls` is the suite that runs them for SARIF. |
 | `ql/test/` | A fixture and its expected rows for each security query. `ext/names.model.yml` names a type the LooseFileMode fixture uses, beyond the defaults. |
-| `burl-names/` | A model pack, `burl/crystal-burl-names`, with burl's own names for `SecurityNames.qll`. Pass `--additional-packs=ql:burl-names --model-packs=burl/crystal-burl-names` to run the four queries that use them on this repository. The pack for others does not hold it. |
+| `burl-names/` | A model pack, `burl/crystal-burl-names`, with burl's own names for `SecurityNames.qll`. Pass `--additional-packs=ql:burl-names --model-packs=burl/crystal-burl-names` to run the queries that use them on this repository; `just codeql-sarif` and the workflow pass it to `dist/analyze.sh` as `SARIF_MODEL_PACK_DIR` and `SARIF_MODEL_PACK`. The pack for others does not hold it. |
 | `spec/` | The specs, and `spec/golden/`, the TRAP for every fixture and demo file. |
 | `tools/dbscheme_check.cr` | Compares the tables the extractor writes with the dbscheme. |
 | `tools/ast_control.cr`, `tools/control_walker.cr` | The control for the AST tables: a second walk of each file, compared with the extractor's TRAP. |

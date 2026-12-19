@@ -213,9 +213,10 @@
       # sarif-plants.sh then plants each fault it must refuse by name.
       sarifCheck = pkgs.runCommand "codeql-cr-sarif-check" { } ''
         root=$(mktemp -d)
-        mkdir -p $root/codeql-cr/ql/src $root/codeql-cr/dist $root/.github/workflows
+        mkdir -p $root/codeql-cr/ql/src $root/codeql-cr/dist $root/codeql-cr/burl-names $root/.github/workflows
         cp -r ${./ql/src}/. $root/codeql-cr/ql/src/
         cp ${./dist/analyze.sh} $root/codeql-cr/dist/analyze.sh
+        cp ${./burl-names/qlpack.yml} $root/codeql-cr/burl-names/qlpack.yml
         cp ${../.github/workflows/codeql-cr.yml} $root/.github/workflows/codeql-cr.yml
         chmod -R u+w $root
         bash ${./dist/sarif-check.sh} $root ${codeqlPkgs.codeql.version}
