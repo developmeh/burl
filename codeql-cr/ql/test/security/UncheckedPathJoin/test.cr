@@ -152,6 +152,22 @@ def fixed_hash(root : String, name : String)
   {"config" => "config"}.each { |key, value| value = name; File.read(File.join(root, value)) }
 end
 
+def filtered_listing(root : String)
+  # A name from Dir.children kept by select or reject, then sorted, and
+  # given to compact_map or each: no alert. The filters' own parameters
+  # have other names, so no test of the joined name is what passes it.
+  Dir.children(root).select(&.ends_with?(".json")).compact_map { |kept| File.read(File.join(root, kept)) }
+  Dir.children(root).reject { |hidden| hidden.starts_with?(".") }.sort.each { |listed| File.delete(File.join(root, listed)) }
+end
+
+def changed_listing(root : String, name : String)
+  # A listing changed by map before the block, Dir.entries filtered, and
+  # a name given another value in the block: alerts.
+  Dir.children(root).map { |child| "#{child}/.." }.each { |climbs| File.read(File.join(root, climbs)) }
+  Dir.entries(root).select(&.ends_with?(".json")).compact_map { |dotted| File.read(File.join(root, dotted)) }
+  Dir.children(root).select(&.ends_with?(".json")).compact_map { |given| given = name; File.read(File.join(root, given)) }
+end
+
 class Contained
   def export(directory : String, name : String, root_from_outside : String)
     root = File.expand_path(directory)

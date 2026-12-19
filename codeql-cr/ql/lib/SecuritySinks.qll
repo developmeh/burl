@@ -253,19 +253,34 @@ predicate isSafeNameGsub(Ast::Call c) {
   c.getArgs(1).(Ast::StringLiteral).getValue().regexpMatch("[A-Za-z0-9_-]*")
 }
 
-/** Holds if `c` lists a directory's entries one name at a time: `Dir.each_child(d)`, or `.each` on `Dir.children(d)` (also sorted first). */
+/**
+ * Holds if `list` is `Dir.children(d)`, then any number of times sorted
+ * (`sort` or `sort!` with no argument and no block) or filtered (`select`,
+ * `select!`, `reject` or `reject!` with a block and no argument): each
+ * keeps only names the directory gave (plan 2542, R2).
+ */
+private predicate isDirectoryNameList(Ast::Call list) {
+  isCallOn(list, "Dir", "children")
+  or
+  isDirectoryNameList(list.getObj()) and
+  not exists(list.getArgs(_)) and
+  (
+    list.getName() = ["sort", "sort!"] and not exists(list.getBlock())
+    or
+    list.getName() = ["select", "select!", "reject", "reject!"] and exists(list.getBlock())
+  )
+}
+
+/**
+ * Holds if `c` lists a directory's entries one name at a time:
+ * `Dir.each_child(d)`, or `each`, `map`, `compact_map`, `flat_map`,
+ * `select` or `reject` on `isDirectoryNameList`.
+ */
 private predicate listsDirectoryNames(Ast::Call c) {
   isCallOn(c, "Dir", "each_child")
   or
-  c.getName() = "each" and
-  exists(Ast::Call list | list = c.getObj() |
-    isCallOn(list, "Dir", "children")
-    or
-    list.getName() = ["sort", "sort!"] and
-    not exists(list.getArgs(_)) and
-    not exists(list.getBlock()) and
-    isCallOn(list.getObj(), "Dir", "children")
-  )
+  c.getName() = ["each", "map", "compact_map", "flat_map", "select", "reject"] and
+  isDirectoryNameList(c.getObj())
 }
 
 /**
