@@ -413,3 +413,28 @@ describe "the guidance box's height while it draws its sentence (plan 2542, DESI
     end
   end
 end
+
+# Guided's stored text still held, one of its line objects gone.
+private GBX_LINE_GONE = ->(db : Burl::Database, guided : Burl::Note, _plain : Burl::Note) do
+  line = Burl::Guidance.new(db.db).object_for(guided.id).not_nil!.blocks.first
+  db.db.exec("DELETE FROM objects WHERE hash = ?", Burl::Merkle.bin(line))
+  nil
+end
+
+describe "the guidance box for a stored text it cannot read (plan 2542, GUIDEONE)" do
+  it "draws the note's lines as not in force and offers no Accept, so no press is recorded" do
+    with_gbx(GBX_LINE_GONE) do |app, db, guided|
+      guidance = Burl::Guidance.new(db.db)
+      # Setup control: the stored text is held, and its lines cannot be read.
+      guidance.object_for(guided.id).should_not be_nil
+      guidance.stored_lines(guided.id).should be_nil
+      app.show_guidance_box!
+      2.times { app.gbx_frame! }
+      app.gbx_row_texts.should eq(GBX_STORED)
+      app.guidance_standing.should eq(Burl::Guidance::Standing::NotInForce)
+      # The strip is the Accept action's only surface.
+      app.guidance_offer_visible?.should be_false
+      db.db.scalar("SELECT count(*) FROM guidance_acceptance").should eq(0)
+    end
+  end
+end
