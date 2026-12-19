@@ -53,7 +53,7 @@ module Burl
     protected def sign_again_entry(id : Int64, stable_id : String, title : String) : SignAgain::Entry?
       hash = object_for(id).try(&.hash) || return nil
       kind, signer = sign_again_kind(stable_id, hash)
-      SignAgain::Entry.new(id, stable_id, title, of(id).first?.try(&.text) || "", hash, kind, signer)
+      SignAgain::Entry.new(id, stable_id, title, stored_lines(id).try(&.first?) || "", hash, kind, signer)
     end
 
     private def sign_again_kind(stable_id : String, hash : String) : {SignAgain::Kind, String?}

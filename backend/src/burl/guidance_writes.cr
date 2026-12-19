@@ -227,7 +227,9 @@ module Burl
 
     # Who wrote a guidance text, and whether a signature that verifies says
     # so. An unsigned name is whatever the row holds.
-    record Writer, name : String, signed : Bool
+    # `fingerprint` is the key whose signature verified, nil for an unsigned
+    # writer: what a caller asks a trust level of (`Identity::Trust.level_of`).
+    record Writer, name : String, signed : Bool, fingerprint : String? = nil
 
     # Who wrote this exact text (or removed the guidance, for `REMOVED`):
     # the latest signed writer whose signature verifies, else the latest
@@ -249,7 +251,7 @@ module Burl
         SQL
       signed = rows.find { |row| !row[5].empty? && verified?(db, notebook, note_stable_id, row) }
       chosen = signed || rows.find { |row| row[5].empty? }
-      chosen.try { |row| Writer.new(Identity::Link.display_name(row[2]), !signed.nil?) }
+      chosen.try { |row| Writer.new(Identity::Link.display_name(row[2]), !signed.nil?, signed.try(&.[5])) }
     end
 
     # An agent is named with its machine, "burl-coordinator (lenovo)"; a

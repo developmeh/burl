@@ -23,6 +23,7 @@ require "./router"
 require "./code_cli"
 require "./cli_trust"
 require "./cli_guidance_sign"
+require "./cli_guidance_guard"
 require "./upgrade_drive"
 require "./cli_senders"
 
@@ -485,7 +486,7 @@ module Burl
       # says "written by a NEWER burl"; before, `pull` printed a backtrace.
 
 
-    rescue e : Import::Error | Fork::Error | Conflicts::Error | Merkle::UnreadableNote | Merkle::FromTheFuture | Merkle::Diff::NoProgress | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | UnknownSchemaRefused | NewerFileRefused | HeldElsewhereRefused | ReplacedRefused | PathEmptyRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Serve::CodeSocket::Taken | Attachments::DigestMismatch | Socket::BindError | Router::Refused | Router::Settings::Unreadable | BadArgument | HotJournal | ReadOnlyFolder | WalWithoutShm | NotANotebook | OlderNotebook | NewerNotebook | RecipeTimer::List::Unreadable | RecipeTimer::List::Declared | Identity::Trust::Refused | Guidance::SignAgain::Refused
+    rescue e : Import::Error | Fork::Error | Conflicts::Error | Merkle::UnreadableNote | Merkle::FromTheFuture | Merkle::Diff::NoProgress | Database::NotFoundError | Database::AlreadyExistsError | Database::CheckpointBusy | Database::OpenBusy | WriteRefused | UnknownSchemaRefused | NewerFileRefused | HeldElsewhereRefused | ReplacedRefused | PathEmptyRefused | Serve::Client::Error | Serve::KnownHosts::Mismatch | Serve::HostKey::Error | Serve::CodeSocket::Taken | Attachments::DigestMismatch | Socket::BindError | Router::Refused | Router::Settings::Unreadable | BadArgument | HotJournal | ReadOnlyFolder | WalWithoutShm | NotANotebook | OlderNotebook | NewerNotebook | RecipeTimer::List::Unreadable | RecipeTimer::List::Declared | Identity::Trust::Refused | Guidance::SignAgain::Refused | GuidanceRefused
       stderr.puts "burl-backend: #{refusal_line(e)}"
       REFUSED
     end
@@ -1249,53 +1250,9 @@ module Burl
         guidance = Guidance.new(db.db)
         case verb
         when "accept"
-          hash = guidance.accept!(note.id)
-          if hash
-            db.save
-            stdout.puts "accepted #{note.title.inspect}'s guidance (#{hash[0, 12]}...)"
-          elsif guidance.accept_removal!(note.id)
-            db.save
-            stdout.puts "accepted the removal of #{note.title.inspect}'s guidance"
-          else
-            stdout.puts "#{note.title.inspect} carries no guidance; nothing to accept"
-          end
-        when "unaccept"
-          guidance.unaccept!(note.id)
-          db.save
-          stdout.puts "withdrew acceptance of #{note.title.inspect}'s guidance"
-        when "stop"
-          guidance.stop!(note.id)
-          db.save
-          stdout.puts "the cascade now stops at #{note.title.inspect}: " \
-                      "its subtree inherits nothing above it"
-        when "enable", "disable"
-          # The `enable` pin (#525), set from the CLI for the same
-          # reason accepting was CLI-only before the UI landed: it is a
-          # decision about whether a notebook may instruct an agent,
-          # and an agent able to make it could turn itself on.
-          #
-          # **`FileSettings#set!` rather than a raw INSERT**, so the
-          # pin goes through the allowlist, moves the merkle root the
-          # way every other pin does, and drains as an ordinary file
-          # setting -- which is what makes a disagreement about it an
-          # ordinary conflict somebody resolves by hand, as Paul
-          # asked.
-          #
-          # The NOTE argument is unused here and is still required, for
-          # the reason this verb sits under `guidance` at all: every
-          # other guidance verb is about a note, and a sibling that
-          # silently ignored its positional argument would be a
-          # different command wearing the same shape. It is read and
-          # discarded, which at least means a typo'd note is refused
-          # rather than acted on.
-          value = verb == "enable" ? "true" : "false"
-          FileSettings.new(db.db, Merkle.new(db.db)).set!("guidance_enable", value)
-          db.save
-          stdout.puts verb == "enable" ? "this file's guidance may instruct an agent" : "this file's guidance is present and will not instruct an agent"
-        when "unstop"
-          guidance.unstop!(note.id)
-          db.save
-          stdout.puts "#{note.title.inspect} no longer stops the cascade"
+          guidance_accept(db, guidance, note, stdout)
+        when "unaccept", "stop", "unstop", "enable", "disable"
+          guidance_change(db, guidance, note, verb, stdout)
         when "show"
           guidance_show(guidance, note, path, stdout)
         else
