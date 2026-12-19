@@ -356,6 +356,14 @@ module Burl
         SQL
     end
 
+    # Deletes every row on `conn` whose key starts with `prefix`, and
+    # answers how many went: the window's queue marks once its queue file
+    # is empty (ADR-0074 section 3). No republish, as `.put_on!`.
+    def self.delete_prefix_on!(conn : DB::Connection, prefix : String) : Int64
+      escaped = prefix.gsub('\\', "\\\\").gsub('%', "\\%").gsub('_', "\\_")
+      conn.exec("DELETE FROM file_settings WHERE key LIKE ? ESCAPE '\\'", "#{escaped}%").rows_affected
+    end
+
     # Replaces every row on `conn` with `pairs`, each stamped `device` and
     # now (ADR-0040 §7, `Checkout.restore_settings`). Known and unknown
     # keys alike, since every row was in the hash. No republish: the

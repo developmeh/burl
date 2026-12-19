@@ -137,7 +137,7 @@ describe Burl::WriteQueue do
     end
   end
 
-  it "rolls a batch's mark back with its writes when a writer refuses, and leaves the entry waiting" do
+  it "rolls a refused batch and its mark back, and leaves it waiting, when the window cannot keep it" do
     wq_file do |path, db, notes, note, queue|
       holding_the_write_lock(path) do
         wq_now { expect_raises(Burl::Queued) { notes.rename(note.id, "Beta") } }
@@ -215,6 +215,69 @@ describe Burl::WriteQueue do
       ensure
         db.close
       end
+    end
+  end
+
+  # REVIEW 2694 item 1, option B: a change a writer refuses is set aside,
+  # with what depended on it, and the rest land.
+
+  it "sets a refused change aside where the window keeps it, and lands the changes after it" do
+    wq_file do |path, db, notes, note, queue|
+      queue.append!("rename", note.stable_id, %("Alpha"), %("Beta"))
+      queue.append!("save", note.stable_id, Burl::WriteLog::UNKNOWN_BASE, "not json")
+      queue.append!("rename", note.stable_id, %("Beta"), %("Gamma"))
+      kept = [] of Int64
+      result = queue.land!(notes, ->(lines : Array(Burl::WriteQueue::Line)) { kept.concat(lines.map(&.seq)); true })
+      {result.landed, result.emptied, result.stuck}.should eq({2, true, nil})
+      result.set_aside.map(&.seq).should eq([2_i64])
+      kept.should eq([2_i64])
+      wq_title(notes, note.id).should eq("Gamma")
+      File.exists?(Burl::WriteQueue.path_for(path)).should be_false
+      wq_keys(db).should be_empty
+    end
+  end
+
+  it "sets a rename, move or delete aside with the create it needed, and brings the note's text back under its own id" do
+    wq_file do |_path, _db, notes, note, queue|
+      orphan = Burl::Notes.new_stable_id
+      queue.append!("create", orphan, nil, "not json")
+      queue.append!("rename", orphan, %("Plumber"), %("Call the plumber"))
+      queue.append!("move", orphan, nil, Burl::WriteLog::Placed.new(note.stable_id, "a").to_json)
+      queue.append!("delete", orphan, nil, "{}")
+      queue.append!("save", orphan, Burl::WriteLog::UNKNOWN_BASE, [{nil.as(String?), "Plumber"}, {nil.as(String?), "at 9"}].to_json)
+      queue.append!("save", orphan, Burl::WriteLog::UNKNOWN_BASE, [{nil.as(String?), "Plumber"}, {nil.as(String?), "at 10"}].to_json)
+      kept = [] of String
+      result = queue.land!(notes, ->(lines : Array(Burl::WriteQueue::Line)) { kept.concat(lines.map(&.kind)); true })
+      kept.should eq(%w[create rename move delete])
+      result.set_aside.map(&.seq).should eq([1_i64, 2_i64, 3_i64, 4_i64])
+      back = notes.find(notes.resolve_stable_id(orphan).not_nil!).not_nil!
+      {back.title, back.parent_id}.should eq({"Plumber", nil})
+      # The second save lands in the same note. Its base is unknown, so, as
+      # a write-log save with no base, it never applies clean: its changed
+      # line is asked about (ADR-0070 section 1, WLOG-2).
+      notes.session.query_one("SELECT body FROM notes WHERE id = ?", back.id, as: String).should eq("Plumber\nat 9")
+      notes.session.query_all("SELECT theirs_text FROM write_conflicts WHERE note_stable_id = ?", orphan, as: String).should eq(["at 10"])
+    end
+  end
+
+  it "titles a note a later save brings back by the queue's rename of it" do
+    wq_file do |_path, _db, notes, _note, queue|
+      gone = Burl::Notes.new_stable_id
+      queue.append!("rename", gone, %("Draft"), %("Renamed"))
+      queue.append!("save", gone, Burl::WriteLog::UNKNOWN_BASE, [{nil.as(String?), "first line"}, {nil.as(String?), "more"}].to_json)
+      result = queue.land!(notes, ->(_lines : Array(Burl::WriteQueue::Line)) { true })
+      result.set_aside.should be_empty
+      notes.find(notes.resolve_stable_id(gone).not_nil!).not_nil!.title.should eq("Renamed")
+    end
+  end
+
+  it "sets aside a rename of a missing note that no later save takes" do
+    wq_file do |_path, _db, notes, _note, queue|
+      gone = Burl::Notes.new_stable_id
+      queue.append!("rename", gone, %("Draft"), %("Renamed"))
+      kept = [] of Int64
+      result = queue.land!(notes, ->(lines : Array(Burl::WriteQueue::Line)) { kept.concat(lines.map(&.seq)); true })
+      {kept, result.set_aside.map(&.seq), result.emptied}.should eq({[1_i64], [1_i64], true})
     end
   end
 end

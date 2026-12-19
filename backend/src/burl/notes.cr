@@ -1391,21 +1391,43 @@ module Burl
     #
     # History says `via = 'queue'`, with each entry's `by` and `at`. A
     # writer's refusal raises and rolls the whole batch back, mark
-    # included: `WriteQueue#land!` stops there.
-    def land_queued!(entries : Array(WriteLog::Entry), key : String, through : Int64) : Int32
+    # included: `WriteQueue#land!` sets the batch aside and moves on.
+    #
+    # `titles` holds the queue's renames of notes that are not there, by
+    # the note's `stable_id`: a later save to such a note comes back as a
+    # new note under that title rather than its first line, and takes it
+    # out of the hash (`#replay_purged_save!`). A rename of a missing note
+    # lands nothing and goes into `unapplied`, for the queue to keep.
+    def land_queued!(entries : Array(WriteLog::Entry), key : String, through : Int64,
+                     titles : Hash(String, String)? = nil,
+                     unapplied : Array(WriteLog::Entry)? = nil) : Int32
       landed = 0
-      in_write_window do |conn|
-        mark = FileSettings.value_on(conn, key).try(&.to_i64?) || 0_i64
-        next if through <= mark
-        entries.each do |entry|
-          next if entry.seq <= mark
-          landed += 1 if NoteLog.replaying(entry.by, entry.at, via: "queue") { apply_kept!(conn, entry) }
+      saved = @queue_titles
+      @queue_titles = titles || {} of String => String
+      begin
+        in_write_window do |conn|
+          mark = FileSettings.value_on(conn, key).try(&.to_i64?) || 0_i64
+          next if through <= mark
+          entries.each do |entry|
+            next if entry.seq <= mark
+            if NoteLog.replaying(entry.by, entry.at, via: "queue") { apply_kept!(conn, entry) }
+              landed += 1
+            else
+              unapplied.try(&.<<(entry))
+            end
+          end
+          FileSettings.put_on!(conn, key, through.to_s, @device_id)
+          @merkle.update_root!
         end
-        FileSettings.put_on!(conn, key, through.to_s, @device_id)
-        @merkle.update_root!
+      ensure
+        @queue_titles = saved
       end
       landed
     end
+
+    # The queue's renames of missing notes while `#land_queued!` runs, or
+    # nil outside it. **Every write to this is in `#land_queued!`.**
+    @queue_titles : Hash(String, String)? = nil
 
     # One kept entry through its kind's writer, inside the caller's window.
     private def apply_kept!(conn : DB::Connection, entry : WriteLog::Entry) : Bool
@@ -1506,8 +1528,14 @@ module Burl
       renamed = conn.query_one?(
         "SELECT change FROM write_log WHERE note = ? AND kind = 'rename' ORDER BY seq DESC LIMIT 1",
         entry.note, as: String)
-      title = renamed ? String.from_json(renamed) : texts.find! { |text| !text.strip.empty? }.strip
-      create_as(Notes.new_stable_id, nil, title, Blocks.join(texts), nil, nil, "markdown", nil)
+      title = @queue_titles.try(&.delete(entry.note)) ||
+              (renamed ? String.from_json(renamed) : texts.find! { |text| !text.strip.empty? }.strip)
+      # Landing the queue, a note this notebook never had (its `create` was
+      # set aside) comes back under its own id, so the queue's later saves
+      # to it land in it rather than each making another note. A note that
+      # was here once, and purged, still gets a new id.
+      fresh = @queue_titles && !NoteLog.any?(conn, entry.note)
+      create_as(fresh ? entry.note : Notes.new_stable_id, nil, title, Blocks.join(texts), nil, nil, "markdown", nil)
       # The renames that named it are spent (`#replay_rename!` left them).
       conn.exec "DELETE FROM write_log WHERE note = ? AND kind = 'rename'", entry.note
       true
@@ -1543,7 +1571,13 @@ module Burl
       id = conn.query_one?("SELECT id FROM notes WHERE stable_id = ?", entry.note, as: Int64)
       # Purged: done, unless a kept save to the note is still in the log,
       # which takes this title and clears it (`#replay_purged_save!`).
-      return !conn.query_one?("SELECT 1 FROM write_log WHERE note = ? AND kind = 'save'", entry.note, as: Int64) unless id
+      # Landing the window's queue, it is never done here: the queue
+      # passes the title to a later save, or keeps the rename (ADR-0074
+      # section 3).
+      unless id
+        return false if @queue_titles
+        return !conn.query_one?("SELECT 1 FROM write_log WHERE note = ? AND kind = 'save'", entry.note, as: Int64)
+      end
       held = Notes.held_at_home?(conn, id)
       (held ? replayer(conn) : self).rename(id, String.from_json(entry.change))
       true

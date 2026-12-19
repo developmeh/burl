@@ -205,6 +205,12 @@ module Burl
     end
 
     # Every row for `stable_id`, oldest first.
+    # Has this machine ever logged a change to the note? A note whose
+    # `create` the window's queue set aside never was (ADR-0074).
+    def self.any?(db : DB::Database | DB::Connection, stable_id : String) : Bool
+      !db.query_one?("SELECT 1 FROM note_log WHERE note = ? LIMIT 1", stable_id, as: Int64).nil?
+    end
+
     def self.entries(db : DB::Database | DB::Connection, stable_id : String) : Array(Entry)
       entries = [] of Entry
       db.query(<<-SQL, stable_id) do |rs|

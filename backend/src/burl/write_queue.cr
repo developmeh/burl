@@ -93,10 +93,21 @@ module Burl
     # What `.read` found in a queue file.
     record Contents, header : Header, lines : Array(Line)
 
-    # What `#land!` did: how many entries landed, and whether the file is
-    # gone. `stuck` is the entry a writer refused, which stays with every
-    # entry after it.
-    record Landed, landed : Int32, emptied : Bool, stuck : Line? = nil
+    # What `#land!` did: how many entries landed, whether the file is gone,
+    # and the entries it set aside (ADR-0074 section 3, REVIEW 2694 item
+    # 1). `stuck` is set only when the window could not keep a set-aside
+    # entry anywhere: that entry stays, with every entry after it.
+    record Landed, landed : Int32, emptied : Bool, set_aside : Array(Line) = [] of Line,
+      stuck : Line? = nil
+
+    # Where the window keeps the entries `#land!` sets aside: burl-ui's
+    # recovered folder. Answers false when it could not write them, and
+    # then they stay in the queue.
+    alias Keeper = Proc(Array(Line), Bool)
+
+    # The kinds that need their note to exist. Set aside with the `create`
+    # they depended on, so no change disappears without a word.
+    DEPENDENT = %w[rename move delete restore]
 
     # The queues attached to databases, by the database's `object_id`.
     @@attached = {} of UInt64 => WriteQueue
@@ -186,6 +197,14 @@ module Burl
     # Entries appended and not yet known to have landed.
     @waiting : Int32 = 0
     @landing = false
+    # Notes whose `create` `#land!` set aside, so the renames, moves and
+    # deletes of them that follow are set aside too. Rebuilt at each
+    # `#land!` from the file, so a reopen after a crash remembers them.
+    @set_aside_notes = Set(String).new
+    # Renames of notes that are not there, waiting for a later save to
+    # bring the note back under that title (`Notes#land_queued!`). In
+    # memory, as above.
+    @titles = {} of String => String
 
     private def initialize(@session : DB::Database, @notebook : String)
       @path = WriteQueue.path_for(@notebook)
@@ -244,39 +263,88 @@ module Burl
     end
 
     # Lands every waiting entry, in order, each group in one write window
-    # with the mark (`Notes#land_queued!`). Stops at the first entry a
-    # writer refuses, or at the lock, which `WriteRefused` reports to the
-    # caller as it would for any write. When every entry has landed, the
-    # file goes, then the key.
-    def land!(notes : Notes) : Landed
+    # with the mark (`Notes#land_queued!`). The lock stops it, and
+    # `WriteRefused` reports that to the caller as it would for any write.
+    # When every entry has landed, the file goes, then the key.
+    #
+    # **A batch a writer refuses is set aside, and the rest go on**
+    # (REVIEW 2694 item 1, option B). `keep` writes it where the person can
+    # find it, and only then does the mark move past it. So does a later
+    # rename, move, delete or restore of a note whose `create` was set
+    # aside, which would otherwise be dropped. A rename of a note that is
+    # simply not there names the note a later save to it brings back; with
+    # no such save it is set aside too. If `keep` cannot write, landing
+    # stops at that batch, which waits with everything after it.
+    def land!(notes : Notes, keep : Keeper = ->(_lines : Array(Line)) { false }) : Landed
       return Landed.new(0, true) unless File.exists?(@path)
       contents = WriteQueue.read(@path)
       check_notebook!(contents.header)
       cancelled = contents.lines.compact_map(&.cancel).to_set
       landed = 0
+      aside = [] of Line
+      remember_set_aside!(notes, contents.lines)
       @landing = true
       begin
         batches(contents.lines).each do |batch|
           next if batch.last.seq <= mark
           live = batch.reject { |line| line.kind == "cancel" || cancelled.includes?(line.seq) }
-          begin
-            landed += notes.land_queued!(live.map(&.entry), key, batch.last.seq)
-          rescue ex : ReadOnly::Refused | JSON::ParseException | TypeCastError
-            @waiting = contents.lines.count { |line| line.seq > mark }
-            return Landed.new(landed, false, batch.first)
+          orphans, live = live.partition { |line| DEPENDENT.includes?(line.kind) && @set_aside_notes.includes?(line.note) }
+          unless orphans.empty? || keep.call(orphans)
+            return stuck!(contents, landed, aside, orphans.first)
           end
+          aside.concat(orphans)
+          unapplied = [] of WriteLog::Entry
+          begin
+            landed += notes.land_queued!(live.map(&.entry), key, batch.last.seq, @titles, unapplied)
+          rescue ex : ReadOnly::Refused | JSON::ParseException | TypeCastError
+            return stuck!(contents, landed, aside, live.first) unless keep.call(live)
+            aside.concat(live)
+            live.each { |line| @set_aside_notes << line.note if line.kind == "create" }
+            notes.land_queued!([] of WriteLog::Entry, key, batch.last.seq)
+            next
+          end
+          unapplied.each do |entry|
+            @titles[entry.note] = String.from_json(entry.change) if entry.kind == "rename"
+          end
+        end
+        # A rename no later save took, of a note that is not there.
+        unless @titles.empty?
+          renames = contents.lines.select { |line| line.kind == "rename" && @titles[line.note]? == String.from_json(line.change) }
+          return stuck!(contents, landed, aside, renames.first) unless renames.empty? || keep.call(renames)
+          aside.concat(renames)
+          @titles.clear
         end
       ensure
         @landing = false
       end
       empty!
-      Landed.new(landed, true)
+      @set_aside_notes.clear
+      Landed.new(landed, true, aside)
+    end
+
+    # The window could not keep `line` anywhere: it waits, with every
+    # entry after it.
+    private def stuck!(contents : Contents, landed : Int32, aside : Array(Line), line : Line) : Landed
+      @waiting = contents.lines.count { |entry| entry.seq > mark }
+      Landed.new(landed, false, aside, line)
     end
 
     # Lets go of the file, which stays for the next open.
     def release : Nil
       @file.try(&.close)
       @file = nil
+    end
+
+    # A `create` already past the mark whose note this notebook never had
+    # was set aside, by this window or by one a crash ended: its renames,
+    # moves and deletes still in the file are set aside with it.
+    private def remember_set_aside!(notes : Notes, entries : Array(Line)) : Nil
+      at = mark
+      entries.each do |line|
+        next unless line.kind == "create" && line.seq <= at
+        next if NoteLog.any?(notes.session, line.note)
+        @set_aside_notes << line.note
+      end
     end
 
     # Consecutive entries of one group form one batch; every other entry
@@ -308,9 +376,7 @@ module Burl
         # notebook, so any other is a key an earlier deletion was refused
         # for, and goes now.
         WriteTransaction.open(@session) do |conn|
-          went = conn.exec("DELETE FROM file_settings WHERE key LIKE ? ESCAPE '\\'",
-            "#{KEY_PREFIX.gsub('_', "\\_")}%").rows_affected
-          Merkle.new(conn).update_root! if went > 0
+          Merkle.new(conn).update_root! if FileSettings.delete_prefix_on!(conn, KEY_PREFIX) > 0
         end
       rescue SQLite3::Exception
         # The lock again. The keys are harmless without their file, and
