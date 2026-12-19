@@ -8,6 +8,8 @@
 
 **Amended 2026-12-19** (Paul, plan 2623 and REVIEW 2684): Q5, actions left by a closed window do not run, and the footer lists them (section 5). Q6, a waiting change shows as made in the tree and the note where it was made, and other panels catch up when it lands (section 6). The Q2 and Q4 frames are approved as drawn. The status stays Proposed until Paul accepts the record.
 
+**Amended 2026-12-19** (Paul, REVIEW 2694): a waiting change that cannot be added is set aside in the recovered folder with any rename, move or delete that depended on it, and the changes after it land (item 1, option B; section 3). A queue file burl cannot add stays untouched beside the notebook, and the footer says why (item 2, as drawn; section 5).
+
 ## Context and Problem Statement
 
 This record covers what burl's window does with a change while another process holds the notebook's write lock, and how that change reaches the notebook once the lock is free. It is for whoever builds plan 2623's slices, and for anyone changing burl-ui's writes, the write log (ADR-0070) or the held-open window (Open 360) afterward.
@@ -141,6 +143,12 @@ The key is copy-local, like `decor_base.<copy_id>` (`FileSettings::DECOR_BASE_PR
 
 **A clash goes to the write-conflict queue.** A `save` lands through `Blocks#merge_buffer`, with the entry's `base` as the base, its `change` as the incoming side and the note's current lines as the other side. Where another process changed a line the queued save also changed, the three-way merge keeps the current text in the body and queues the queued line in `write_conflicts`, with origin `Submitted` ("sent"), as ADR-0070 section 4 rules for the log. A note that went to Deleted, was archived or was purged meanwhile follows ADR-0070's amended section 4, unchanged. A rename or move whose base no longer matches lands anyway, as a second rename would, and History holds the old state. On a file a newer burl upgraded meanwhile, the same writers append to `write_log` instead (ADR-0070 section 6), so a queued change still reaches that burl.
 
+**A change that cannot be added is set aside, and the rest go on** (Paul, REVIEW 2694 item 1, option B). A writer can refuse an entry even once the lock is free: its note is guarded, or the entry does not read. That entry's text goes to burl's recovered folder (`Recovered`, the folder burl already uses for text it cannot save), its batch's mark still advances, and the entries after it land. No change disappears without a word. A rename, move or delete of a note whose creation was set aside, which the writers would otherwise drop, is set aside too, into the same recovered file. The footer names each change set aside and the folder (frame `q7-2-stuck-text-set-aside`). Text for such a note lands as ADR-0070 section 4 lands a save to a purged note: a new note at the top of the tree, titled by its first line. A rename after a set-aside move renames the note where it still is.
+
+One gap is named for the slice that builds this: `Notes#replay_rename!` asks `write_log`, never the queue, whether a save for a missing note is still coming. So through the queue, a new note, then a rename of it, then text for it, lands titled by the text's first line instead of the rename. Plan 2623's slice 2 makes it land under the rename.
+
+**Considered: stop at the change that cannot be added, and let everything after it wait** (REVIEW 2694 item 1, option A, and slice 1 as merged). It keeps the order exact, but a change that can never be added then blocks every later one for good.
+
 **History says it arrived late.** A landed entry's `note_log` row keeps the entry's `by` and `at`, as a replayed log entry does, with `via = 'queue'`. The History tab's label for it is drawn with that slice.
 
 **Considered: coalescing a note's saves before they land.** It saves transactions, but the queue is append-only, and a run of saves to one note merges clean against itself.
@@ -165,7 +173,9 @@ Export, publish, sync, drain and a recipe run are actions. Each needs the notebo
 
 **A crash leaves the queue file**, synced to at most the last quarter-second. Nothing else is needed: the next open finds it.
 
-**The next open lands it.** When burl-ui opens a notebook it can write, it replays `write_log` first (ADR-0070 section 4), then the queue file. The queue's entries were made by this build or an older one, and both readers land them through the same writers. A queue file whose `notebook` does not match, or whose format this build does not know, is left in place, and the footer says why.
+**The next open lands it.** When burl-ui opens a notebook it can write, it replays `write_log` first (ADR-0070 section 4), then the queue file. The queue's entries were made by this build or an older one, and both readers land them through the same writers. A queue file whose `notebook` does not match, whose format this build does not know (a newer burl wrote it), or that has a line in the middle that cannot be read, is left in place, untouched, and the footer says why until the next change (Paul, REVIEW 2694 item 2, frame `q7-3-queue-file-not-added`). A newer burl adds the first kind when it opens the notebook. While such a file is there, this window does not queue, and a change made while another process holds the lock is refused as it is today.
+
+**Considered: moving a file burl cannot add into the recovered folder.** It clears the space beside the notebook, but a newer burl would no longer find its own file, so those changes would never be added.
 
 **Only burl-ui lands a queue file.** burl-mcp and the router never read one. An action in it is something a person clicked and waits to see, and only a window can show its result.
 
