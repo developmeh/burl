@@ -382,3 +382,16 @@ def over_fixed_lists(db, param : String, params : Array(String))
   MixedListA::MIXED_LIST.each { |t| db.exec("DELETE FROM #{t}") }
   GROWN_LIST.each { |t| db.exec("DELETE FROM #{t}") }
 end
+
+def over_fixed_hashes(db, param : String)
+  # The key and the value of a block over a literal hash of fixed text:
+  # no alert.
+  {"notes_idx" => "note_id", "lines_idx" => "line_id"}.each do |name, column|
+    db.exec("CREATE INDEX #{name} ON notes (#{column})")
+  end
+  # A value that is not fixed, a key that is not fixed, and a value
+  # given another value in the block: alerts.
+  {"removed" => param}.each { |name, decl| db.exec("ALTER TABLE notes ADD COLUMN removed #{decl}") }
+  {param => "TEXT"}.each { |name, decl| db.exec("ALTER TABLE notes ADD COLUMN #{name} TEXT") }
+  {"removed" => "TEXT"}.each { |name, decl| decl = param; db.exec("ALTER TABLE notes ADD COLUMN removed #{decl}") }
+end

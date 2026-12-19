@@ -138,6 +138,20 @@ def climb_free(root : String, name : String)
   Dir.entries(root).each { |entry| File.delete(File.join(root, entry)) }
 end
 
+def fixed_hash(root : String, name : String)
+  # The key and the value of a block over a literal hash of fixed text:
+  # no alert.
+  {"XDG_CONFIG_HOME" => "config", "XDG_CACHE_HOME" => "cache"}.each do |var, sub|
+    Dir.mkdir_p(File.join(root, sub))
+    File.read(File.join(root, var))
+  end
+  # A value that is not fixed, a key that is not fixed, and a value
+  # given another value in the block: alerts.
+  {"config" => name}.each { |key, value| File.read(File.join(root, value)) }
+  {name => "config"}.each { |key, value| File.read(File.join(root, key)) }
+  {"config" => "config"}.each { |key, value| value = name; File.read(File.join(root, value)) }
+end
+
 class Contained
   def export(directory : String, name : String, root_from_outside : String)
     root = File.expand_path(directory)

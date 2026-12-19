@@ -83,3 +83,8 @@
 | test.cr | 379 | over_fixed_lists | exec | db method, SQL text | t |
 | test.cr | 382 | over_fixed_lists | exec | db method, SQL text | t |
 | test.cr | 383 | over_fixed_lists | exec | db method, SQL text | t |
+| test.cr | 390 | over_fixed_hashes | exec | db method, SQL text | column |
+| test.cr | 390 | over_fixed_hashes | exec | db method, SQL text | name |
+| test.cr | 394 | over_fixed_hashes | exec | db method, SQL text | decl |
+| test.cr | 395 | over_fixed_hashes | exec | db method, SQL text | name |
+| test.cr | 396 | over_fixed_hashes | exec | db method, SQL text | decl |

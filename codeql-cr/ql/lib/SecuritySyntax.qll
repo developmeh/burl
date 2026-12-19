@@ -416,16 +416,39 @@ private predicate isBlockOverFixedList(Ast::Call c) {
   not exists(c.getBlock().getArgs(1))
 }
 
+// A block over a literal hash of fixed text (plan 2542, R1).
+/** Holds if every key and value of the hash literal `h` from the `i`th entry on is fixed text. */
+private predicate hashEntriesFixedFrom(Ast::HashLiteral h, int i) {
+  i = count(int j | exists(h.getEntriesKey(j)))
+  or
+  isFixedTextCandidate(h.getEntriesKey(i)) and
+  isFixedTextCandidate(h.getEntriesValue(i)) and
+  hashEntriesFixedFrom(h, i + 1)
+}
+
+/** Holds if `c` is `each` with a block of exactly two parameters, a key and a value, on a hash literal of fixed text. */
+private predicate isBlockOverFixedHash(Ast::Call c) {
+  c.getName() = "each" and
+  hashEntriesFixedFrom(c.getObj(), 0) and
+  exists(c.getBlock().getArgs(1)) and
+  not exists(c.getBlock().getArgs(2))
+}
+
 /**
- * Holds if `v` reads the one parameter of a block given to
- * `isBlockOverFixedList`, which nothing in the block gives another value
- * and no inner block hides: an element of a fixed list.
+ * Holds if `v` reads a parameter of a block given to
+ * `isBlockOverFixedList` (its one parameter) or `isBlockOverFixedHash`
+ * (its key or its value), which nothing in the block gives another value
+ * and no inner block hides: an element of a fixed list or hash.
  */
 private predicate isFixedListElement(Ast::Var v, Ast::Call c) {
-  exists(Ast::Block b, string name |
-    isBlockOverFixedList(c) and
+  exists(Ast::Block b, string name, int k |
+    (
+      isBlockOverFixedList(c) and k = 0
+      or
+      isBlockOverFixedHash(c) and k = [0, 1]
+    ) and
     b = c.getBlock() and
-    name = b.getArgs(0).getName() and
+    name = b.getArgs(k).getName() and
     v.getName() = name and
     v = b.getAChild+() and
     not exists(Ast::Block inner | inner = b.getAChild+() and v = inner.getAChild+() |
