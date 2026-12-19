@@ -4,7 +4,7 @@
 | test.cr | 12 | flagged | Process.exec | command | shell | host |
 | test.cr | 14 | flagged | Process.run | command | no shell | host |
 | test.cr | 16 | flagged | Process.run | argument | no shell | host |
-| test.cr | 17 | flagged | Process.new | argument | no shell | host |
+| test.cr | 17 | flagged | Process.new | argument | shell | host |
 | test.cr | 19 | flagged | system | command | shell | dir |
 | test.cr | 19 | flagged | system | command | shell | host |
 | test.cr | 21 | flagged | Process.run | command | no shell | host |

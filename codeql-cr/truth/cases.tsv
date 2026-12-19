@@ -25,7 +25,7 @@ shell/shell_true	flawed/shell/shell_true.cr	9	status = Process.run(	shell	remote
 shell/shell_true	fixed/shell/shell_true.cr	9	status = Process.run(	shell	remote	must-not	must-not	must-not	-	whole arguments, no shell
 shell/program_picked	flawed/shell/program_picked.cr	11	status = Process.run(	shell	remote	must	must	must	-	the pasted value picks the program
 shell/program_picked	fixed/shell/program_picked.cr	11	status = Process.run(	shell	remote	must-not	known-false	must-not	taint:table-lookup	the program looked up in a constant table
-shell/sh_c_argument	flawed/shell/sh_c_argument.cr	9	Process.new("sh"	shell	remote	must	known-miss	must	taint:sink	sh -c with a pasted value
+shell/sh_c_argument	flawed/shell/sh_c_argument.cr	9	Process.new("sh"	shell	remote	must	must	must	-	sh -c with a pasted value
 shell/sh_c_argument	fixed/shell/sh_c_argument.cr	9	Process.new("notify-send"	shell	remote	must-not	must-not	must-not	-	a whole argument, no shell
 shell/socket_line	flawed/shell/socket_line.cr	11	system("notify-send	shell	remote	must	known-miss	must	taint:source	a line from a local socket client
 shell/socket_line	fixed/shell/socket_line.cr	11	Process.run("notify-send"	shell	remote	must-not	must-not	must-not	-	a whole argument, no shell
@@ -33,9 +33,9 @@ shell/helper_other_class	flawed/shell/helper_other_class.cr	6	system("ping	shell
 shell/helper_other_class	fixed/shell/helper_other_class.cr	6	Process.run("ping"	shell	remote	must-not	must-not	must-not	-	whole arguments, no shell
 path/inline_join	flawed/path/inline_join.cr	13	File.read(File.join(@root, name))	path	remote	must	must	must	-	a name from the request joined under the folder
 path/inline_join	fixed/path/inline_join.cr	14	File.read(File.join(@root, name))	path	remote	must-not	must-not	must-not	-	an anchored name check raises first
-path/path_slash	flawed/path/path_slash.cr	12	path = Path[@root] / name	path	remote	known-miss	known-miss	must	syntax:sink taint:sink	joined with Path#/ (2710 ruling, item 2)
+path/path_slash	flawed/path/path_slash.cr	12	path = Path[@root] / name	path	remote	must	must	must	-	joined with Path#/ (2710 ruling, item 2)
 path/path_slash	fixed/path/path_slash.cr	13	path = Path[@root] / name	path	remote	must-not	must-not	must-not	-	an anchored name check raises first
-path/array_join	flawed/path/array_join.cr	12	target = [@root	path	remote	known-miss	known-miss	must	syntax:sink taint:sink	joined with Array#join; recorded missed in the fixture
+path/array_join	flawed/path/array_join.cr	12	target = [@root	path	remote	must	must	must	-	joined with Array#join; recorded missed in the fixture
 path/array_join	fixed/path/array_join.cr	13	target = [@root	path	remote	must-not	must-not	must-not	-	an anchored name check raises first
 path/bare_basename	flawed/path/bare_basename.cr	13	File.write(File.join(@root, File.basename(name)), body)	path	remote	must	must	must	-	a bare basename can be ..
 path/bare_basename	fixed/path/bare_basename.cr	13	File.write(File.join(@root, "#{File.basename(name)}.upload"), body)	path	remote	known-false	known-false	must-not	syntax:one-sided-basename taint:one-sided-basename	a basename with literal text after it
@@ -49,7 +49,7 @@ path/hashed_name	flawed/path/hashed_name.cr	14	File.write(File.join(@root, key),
 path/hashed_name	fixed/path/hashed_name.cr	14	File.write(File.join(@root, Digest	path	remote	must-not	known-false	must-not	taint:taint-lacks-syntax-stop	a hex digest of the key
 path/gsub_class	flawed/path/gsub_class.cr	13	context.response.print File.read	path	remote	must	must	must	-	the kept class has / and .
 path/gsub_class	fixed/path/gsub_class.cr	13	context.response.print File.read	path	remote	known-false	known-false	must-not	syntax:no-stop-through-local taint:no-stop-through-local	the kept class has neither / nor .
-path/whole_path_open	flawed/path/whole_path_open.cr	12	context.response.print File.read(name)	path	remote	known-miss	known-miss	must	syntax:sink taint:sink	a whole path, no join: the syntax query reads joins
+path/whole_path_open	flawed/path/whole_path_open.cr	12	context.response.print File.read(name)	path	remote	known-miss	must	must	syntax:sink	a whole path, no join: the syntax query reads joins
 path/whole_path_open	fixed/path/whole_path_open.cr	13	context.response.print File.read(File.join	path	remote	must-not	must-not	must-not	-	an anchored name check raises first
 path/helper_class	flawed/path/helper_class.cr	9	File.read(File.join(@root, name))	path	remote	must	known-miss	must	taint:other-object	a helper of another class joins it
 path/helper_class	fixed/path/helper_class.cr	10	File.read(File.join(@root, name))	path	remote	must-not	must-not	must-not	-	the helper checks the name first
@@ -111,3 +111,5 @@ path/checked_branch	flawed/path/checked_branch.cr	13	context.response.print File
 path/checked_branch	fixed/path/checked_branch.cr	13	context.response.print File.read	path	remote	must-not	must-not	must-not	-	the read is only in the branch where the name matches an anchored class
 path/unused_check	flawed/path/unused_check.cr	13	File.read(File.join(@root, name))	path	remote	must	known-miss	must	taint:other-object	a check method exists and is never called; the join is in another class than the source
 path/unused_check	fixed/path/unused_check.cr	14	File.read(File.join(@root, name))	path	remote	known-false	must-not	must-not	syntax:check-in-callee	the check method is called first; a check inside a called method is not read
+path/path_chain	flawed/path/path_chain.cr	12	path = Path[@root] / "notes" / name	path	remote	must	must	must	-	a name from the request after a chain of Path#/
+path/path_chain	fixed/path/path_chain.cr	13	path = Path[@root] / "notes" / name	path	remote	must-not	must-not	must-not	-	an anchored name check raises first

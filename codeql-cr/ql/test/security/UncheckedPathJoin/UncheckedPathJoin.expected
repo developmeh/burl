@@ -5,6 +5,8 @@
 | test.cr | 13 | flagged | File.join | name |
 | test.cr | 15 | flagged | File.read with a pasted path | name |
 | test.cr | 27 | passed_over | File.join | File.basename(...) |
+| test.cr | 48 | missed_again | Array#join | name |
+| test.cr | 49 | missed_again | Path#/ | name |
 | test.cr | 54 | joined_and_used | File.join | name |
 | test.cr | 57 | joined_and_used | File.join | name |
 | test.cr | 62 | joined_not_used | File.join | name |

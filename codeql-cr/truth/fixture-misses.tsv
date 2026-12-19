@@ -3,7 +3,7 @@ SqlInterpolation/test.cr	missed	missed	sql/earlier_line sql/plus_concat	built on
 SqlInterpolation/test.cr	false_positive	false_positive	-	a message that starts like SQL; not a statement, so not a flaw shape this set holds
 ShellInterpolation/test.cr	missed	missed	shell/earlier_line shell/plus_concat	built on an earlier line, and built with +
 UncheckedPathJoin/test.cr	missed	missed	path/test_ignored	a test that does not guard the join counts as a check
-UncheckedPathJoin/test.cr	missed_again	missed	path/array_join path/path_slash	Array#join and Path#/
+UncheckedPathJoin/test.cr	missed_again	missed	path/array_join path/path_slash	Array#join and Path#/: read since fix step 3a (table rows; the joins are never used, so no alert)
 LocalTaint/test.cr	missed	missed	sql/field_then_other_method shell/helper_other_class path/helper_class	through an instance variable, and into a method of another object
 LocalTaint/test.cr	false_positive	false_positive	approx/handle_from_path	a call taken to give back what it was given; the both-branches case is fixture only
 WireToSink/test.cr	missed	missed	path/check_after_use	a check written after the use

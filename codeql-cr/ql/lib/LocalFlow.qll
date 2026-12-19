@@ -355,13 +355,16 @@ predicate isSink(Ast::AstNode n, string kind, Ast::Call c, string how) {
   )
   or
   kind = "path" and n = joinedPart(c, how)
+  or
+  kind = "path" and n = wholePath(c, how)
 }
 
 /**
  * Holds if a value that passes through `n` can do no harm of kind `kind`
  * after it: a number, a value quoted for the shell, a file name with its
  * directories cut off and literal text on both sides (`isEnclosedBasename`),
- * a local the method tests, or a name quoted for SQL by a call
+ * a local a test guards at this use (`testGuards`), the path a join gives
+ * back (reported at the join), or a name quoted for SQL by a call
  * `sqlIdentifierQuote` names.
  */
 predicate isBarrier(Ast::AstNode n, string kind) {
@@ -377,6 +380,10 @@ predicate isBarrier(Ast::AstNode n, string kind) {
     isEnclosedBasename(n)
     or
     exists(Ast::Var v | v = n | testGuards(v, v.getName()))
+    or
+    // What a join gives back: the join is where a part from outside is
+    // reported, so the path it makes is not reported again where it is used.
+    exists(joinedPart(n.(Ast::Call), _))
   )
 }
 

@@ -41,3 +41,11 @@ guard-before	lib/SecuritySinks.qll	    branchStops(branchOf(g)) and endsBefore(g
 guard-stop	lib/SecuritySinks.qll	    branchStops(branchOf(g)) and endsBefore(g, use)	    endsBefore(g, use)	path/test_ignored flawed (a test that only picks a log line would count)	-
 guard-branch	lib/SecuritySinks.qll	    use = branchOf(g).getAChild*()	    none()	path/checked_branch fixed (the read inside the matching branch)	-
 guard-same-method	lib/SecuritySinks.qll	    enclosingDef(g) = enclosingDef(use)	    any()	path/unused_check flawed (a check in another method would count)	-
+shell-sh-c	lib/SecuritySinks.qll	    ["sh", "bash", "zsh", "dash", "/bin/sh", "/bin/bash"] and	    ["NOPE"] and	shell/sh_c_argument flawed (taint)	-
+join-array	lib/SecuritySinks.qll	    c.getName() = "join" and	    none() and	path/array_join flawed	-
+join-path-slash	lib/SecuritySinks.qll	  c.getName() = "/" and	  none() and	path/path_slash and path/path_chain flawed	-
+path-value-start	lib/SecuritySinks.qll	  isCallOn(n.(Ast::Call), "Path", ["[]", "new"])	  none()	path/path_slash flawed	-
+path-value-chain	lib/SecuritySinks.qll	  n.(Ast::Call).getName() = "/" and isPathValue(n.(Ast::Call).getObj())	  none()	path/path_chain flawed	-
+sink-whole-path	lib/LocalFlow.qll	  kind = "path" and n = wholePath(c, how)	  none()	path/whole_path_open flawed (taint)	-
+whole-path-not-pasted	lib/SecuritySinks.qll	  not result instanceof Ast::StringInterpolation and	  any() and	LocalTaint fixture (a pasted path read as a whole path too)	-
+barrier-join	lib/LocalFlow.qll	    exists(joinedPart(n.(Ast::Call), _))	    none()	path/url_segment and remote/resource fixed (the later read of a joined path)	-

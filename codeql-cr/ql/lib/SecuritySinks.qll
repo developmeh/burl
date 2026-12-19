@@ -31,6 +31,11 @@ predicate throughShell(Ast::Call c) {
   exists(Ast::NamedArgument shell | shell = c.getNamedArgs(_) and shell.getName() = "shell" |
     not exists(Ast::BoolLiteral no | no = shell.getValue() and not no.isValue())
   )
+  or
+  // The program is a shell and is told to run a command: `Process.run("sh", ["-c", ...])`.
+  c.getArgs(0).(Ast::StringLiteral).getValue() =
+    ["sh", "bash", "zsh", "dash", "/bin/sh", "/bin/bash"] and
+  shellArgument(c, "argument").(Ast::StringLiteral).getValue() = "-c"
 }
 
 /**
@@ -136,6 +141,13 @@ Ast::AstNode pathArgument(Ast::Call c) {
   result = c.getArgs(1)
 }
 
+/** Holds if `n` is a path written with `Path[...]` or `Path.new(...)`, or `/` on one. */
+private predicate isPathValue(Ast::AstNode n) {
+  isCallOn(n.(Ast::Call), "Path", ["[]", "new"])
+  or
+  n.(Ast::Call).getName() = "/" and isPathValue(n.(Ast::Call).getObj())
+}
+
 /**
  * Gets a part of a path that `c` joins after the first part: `how` names
  * the way the path is written.
@@ -147,7 +159,19 @@ Ast::AstNode joinedPart(Ast::Call c, string how) {
     isCallOn(c, "Path", "new") and how = "Path.new" and result = c.getArgs(i)
     or
     isCallOn(c, "Path", "[]") and how = "Path[]" and result = c.getArgs(i)
+    or
+    // `[root, name].join("/")`: an array literal joined with a slash.
+    c.getName() = "join" and
+    c.getArgs(0).(Ast::StringLiteral).getValue() = "/" and
+    how = "Array#join" and
+    result = c.getObj().(Ast::ArrayLiteral).getElements(i)
   )
+  or
+  // `Path[root] / name`: the part after `/` on a path.
+  c.getName() = "/" and
+  isPathValue(c.getObj()) and
+  how = "Path#/" and
+  result = c.getArgs(0)
   or
   exists(Ast::StringInterpolation s, int i |
     pathName(c.getObj()) = ["File", "Dir", "FileUtils"] and
@@ -157,6 +181,26 @@ Ast::AstNode joinedPart(Ast::Call c, string how) {
     i > 0 and
     result = s.getExpressions(i)
   )
+}
+
+/**
+ * Gets a path argument of the `File`, `Dir` or `FileUtils` call `c` that is
+ * a whole path, not a string with values pasted into it (`joinedPart` reads
+ * those): `how` names the call. A program opens whole paths of its own all
+ * the time, so this is a sink only for a value from a source (LocalFlow),
+ * never for the syntax queries.
+ */
+Ast::AstNode wholePath(Ast::Call c, string how) {
+  pathName(c.getObj()) = ["File", "Dir", "FileUtils"] and
+  c.getName() =
+    [
+      "open", "new", "read", "read_lines", "each_line", "write", "append", "delete", "rename",
+      "copy", "link", "symlink", "children", "entries", "mkdir", "mkdir_p", "rm", "rm_r", "rm_rf",
+      "cp", "cp_r", "mv"
+    ] and
+  result = pathArgument(c) and
+  not result instanceof Ast::StringInterpolation and
+  how = pathName(c.getObj()) + "." + c.getName() + " with a whole path"
 }
 
 /** Gets a value inside the joined part `part`: the part, or what is pasted into it. */
