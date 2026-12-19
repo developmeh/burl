@@ -6419,10 +6419,10 @@ class Rules
         # more". `merge_preview_count <line> | <line>`: a fork's count
         # line as wrapped, and nothing after it for a panel that draws
         # none (plan 280, PREVIEWGAPS).
-        drawn_want = (line.split(' ', 2)[1]? || "").split(" | ").reject(&.empty?)
-        drawn_got = parts[0] == "merge_preview_shown" ? @manifest.merge_preview_shown : @manifest.merge_preview_count
-        check "#{parts[0]}: expected #{drawn_want.inspect}, got #{drawn_got.inspect}" do
-          drawn_got == drawn_want
+        preview_rows_want = (line.split(' ', 2)[1]? || "").split(" | ").reject(&.empty?)
+        preview_rows_got = parts[0] == "merge_preview_shown" ? @manifest.merge_preview_shown : @manifest.merge_preview_count
+        check "#{parts[0]}: expected #{preview_rows_want.inspect}, got #{preview_rows_got.inspect}" do
+          preview_rows_got == preview_rows_want
         end
       when "merge_preview_declined"
         # `merge_preview_declined <n>` (#376): how many reorders the drain
