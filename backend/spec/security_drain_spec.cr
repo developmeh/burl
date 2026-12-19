@@ -199,9 +199,9 @@ class Burl::Serve::Host
     result
   end
 
-  private def up_spool(source : IO?, path : String, digest : OpenSSL::Digest, cap : Int64) : Int64?
+  private def up_spool(source : IO?, file : File, digest : OpenSSL::Digest, cap : Int64) : Int64?
     result = previous_def
-    SDR_MODES["up spool"] = File.info(path).permissions.value & 0o777
+    SDR_MODES["up spool"] = File.info(file.path).permissions.value & 0o777
     result
   end
 end
