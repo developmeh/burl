@@ -14,6 +14,10 @@ module Burl
         lines << {0, "As if run now, #{state.started}. today = #{day.to_s("%Y-%m-%d")}, " \
                      "yesterday = #{(day - 1.day).to_s("%Y-%m-%d")}.", :hint}
         return lines if recipe_preview_conditions(state, lines)
+        if counting = state.counting
+          recipe_counting_lines(counting, lines)
+          return lines
+        end
         all_done = true
         schedules = recipe_schedule_lines
         state.foresight.each do |sight|
@@ -24,7 +28,10 @@ module Burl
             lines << {0, "line #{s[0]}   #{s[1]}", :bold}
             lines << {1, "a schedule: a run you start here does not wait for it", :hint}
           end
-          if !sight.items.empty? || sight.failed_item
+          if sight.list_call
+            recipe_list_sight_lines(sight, state, lines)
+            all_done = false
+          elsif !sight.items.empty? || sight.failed_item
             recipe_set_sight_lines(sight, lines)
             all_done = false
           else
@@ -176,7 +183,10 @@ module Burl
 
       private def draw_recipe_preview(state : RecipeRunState, top : Int32) : Nil
         lines = recipe_preview_lines(state)
-        @drawn_run_preview = lines.map(&.[1].gsub('\t', "   "))
+        # A list call's links carry their call's line after a 0x1F, which
+        # the manifest leaves out (RL8).
+        @drawn_run_preview = lines.map(&.[1].sub(/\x1F\d+/, "").gsub('\t', "   "))
+        forget_list_links!
         draw_recipe_lines(lines, @body_pane_x + RUN_PAD, top)
       end
 
@@ -184,6 +194,11 @@ module Burl
       # ends.
       private def draw_recipe_lines(lines : Array({Int32, String, Symbol}), x : Int32, y : Int32) : Nil
         lines.each do |indent, text, ink|
+          if draw_recipe_list_line(text, ink, x, y)
+            y += RUN_DOC_ROW
+            break if y > content_h - RUN_DOC_ROW
+            next
+          end
           room = @body_pane_x + @body_pane_width - RUN_PAD - (x + indent * 36)
           if text.includes?('\t')
             # A head in its ink and a hint after it, on one row (rl4-05).
@@ -231,7 +246,10 @@ module Burl
                                    entered : Array(Burl::Recipe::Run::Record), depth : Int32,
                                    lines : Array({String, Symbol})) : Nil
         pad = "    " * depth
-        head = "#{depth.zero? ? "line" : "its line"} #{record.step.line}  #{record.step.signature.label}"
+        # A list call names its count once it has run (frame rl8-14), and
+        # not while it waits (rl8-09).
+        ran = record.outcome.pending? ? nil : recipe_list_ran(record)
+        head = "#{depth.zero? ? "line" : "its line"} #{record.step.line}  #{ran || record.step.signature.label}"
         if entered.any?(&.same?(record))
           lines << {"#{pad}..  #{head}", :next}
           record.children.each { |child| recipe_step_line(child, upcoming, entered, depth + 1, lines) }
@@ -239,8 +257,8 @@ module Burl
         end
         case record.outcome
         in .read?         then lines << {"#{pad}ok  #{head}  #{recipe_read_count(record)}", :ok}
-        in .written?      then lines << {"#{pad}ok  #{head}  #{recipe_task_count(record) || "written"}", :ok}
-        in .already_done? then lines << {"#{pad}ok  #{head}  #{recipe_task_count(record) || "already done"}", :ok}
+        in .written?      then lines << {"#{pad}ok  #{head}  #{(ran ? nil : recipe_task_count(record)) || "written"}", :ok}
+        in .already_done? then lines << {"#{pad}ok  #{head}  #{(ran ? nil : recipe_task_count(record)) || "already done"}", :ok}
         in .failed?       then lines << {"#{pad}X  #{head}  failed", :fail}
         in .not_kept?     then lines << {"#{pad}    #{head}  not kept", :hint}
         in .pending?
@@ -250,6 +268,11 @@ module Burl
           else
             lines << {"#{pad}    #{head}  not run", :hint}
           end
+        end
+        # A list call that went through a different number than the preview
+        # counted says so under its row (frame rl8-14).
+        if ran && (changed = recipe_count_changed(record))
+          lines << {"#{pad}    #{changed}", :hint}
         end
       end
 

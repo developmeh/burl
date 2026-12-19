@@ -1,6 +1,7 @@
 require "./app"
 require "./app_recipe_lint"
 require "./app_recipe_run_draw"
+require "./app_recipe_run_lists"
 require "./app_recipe_schedule"
 require "./app_recipe_timer"
 require "./app_recipe_examples"
@@ -91,6 +92,16 @@ module Burl
         # A preview's conditions as checked, the one that would skip the
         # run last (slice RL6, frame rl6-05).
         property conditions = [] of Burl::Recipe::Run::Checked
+        # The list calls whose preview group is open, and those showing every
+        # item, by the call's line (RL8, frames rl8-05 and rl8-06).
+        property lists_open = Set(Int32).new
+        property lists_all = Set(Int32).new
+        # A preview being compiled off the frame, while it counts a list
+        # call's items (RL8, frame rl8-07); nil once it has landed.
+        property counting : RecipeCounting? = nil
+        # What the preview counted for each list call, by line, so a run
+        # that goes through a different number can say so (frame rl8-14).
+        property previewed = {} of Int32 => Int32
       end
 
       @recipe_runs = {} of Int64 => RecipeRunState
@@ -227,10 +238,20 @@ module Burl
         recipe_conditions!(run)
         state.run = nil
         state.undone = false
+        state.counting = nil
         state.conditions = run.foresee_conditions
         # A preview whose conditions would skip the run lists no steps:
-        # running it now would change nothing (rl6-05).
-        state.foresight = state.conditions.last?.try(&.stops?) ? [] of Burl::Recipe::Run::Foresight : run.preview
+        # running it now would change nothing (rl6-05). One that goes
+        # through a list compiles off the frame, as long as the list is
+        # (RL8, frame rl8-07); an in-memory notebook has no file for a
+        # second handle, so it compiles here.
+        if state.conditions.last?.try(&.stops?)
+          state.foresight = [] of Burl::Recipe::Run::Foresight
+        elsif recipe_list_plan?(plan) && !@db.in_memory?
+          recipe_preview_off_frame!(state, plan, id)
+        else
+          recipe_previewed!(state, run.preview)
+        end
         state.started = "#{run.today.to_s("%A %Y-%m-%d")} #{recipe_run_clock}"
         state.panel = RecipePanel::Preview
       end
@@ -473,6 +494,9 @@ module Burl
         state.planned = recipe_plan_hash(@body_editor.text)
         state.undo_tag = nil
         state.undone = false
+        # A count still running off the frame is dropped: its landing would
+        # put the preview back over this run (RL8 unit 3b1).
+        state.counting = nil
         state.foresight.clear
         state.started = "#{run.today.to_s("%Y-%m-%d")} #{recipe_run_clock}"
         state.panel = RecipePanel::Steps

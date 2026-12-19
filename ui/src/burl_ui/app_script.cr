@@ -599,6 +599,13 @@ module Burl
           return true
         end
         case step
+        when .starts_with?("recipe-count-pause:")
+          # RL8, frame rl8-07: the next preview's compile stops after
+          # counting this many items, and "recipe-count-paused" waits for it,
+          # so the counting row is the same on every run. Test hooks.
+          recipe_count_pause!(step["recipe-count-pause:".size..].to_i)
+        when "recipe-count-paused"
+          recipe_count_paused!
         when "alt-down", "alt-up"
           # Alt held, or let go: the key a script cannot press, read by
           # `@alt_down`. A step, not an action, so no keymap row binds it

@@ -73,6 +73,10 @@ module Burl
           "recipe-step-out"  => -> { recipe_step_out! },
           # show all and hide on a set step's rows (RL4, frame rl4-03).
           "recipe-rows-toggle" => -> { recipe_rows_toggle! },
+          # open or close, and show all, on the preview's first list call
+          # (RL8, frames rl8-05 and rl8-06).
+          "recipe-list-toggle" => -> { recipe_list_toggle! },
+          "recipe-list-all"    => -> { recipe_list_all! },
           # A verb note's bar and its VALUES fields (plan 430 slice 4b,
           # app_recipe_verb_preview.cr), and its CLAUSES list
           # (app_recipe_verb_clauses.cr), stepped to the next clause.

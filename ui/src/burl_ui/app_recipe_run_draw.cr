@@ -97,6 +97,7 @@ module Burl
           return true
         end
         return true if recipe_set_link_clicked!(px, py)
+        return true if recipe_list_link_clicked!(px, py)
         return true if recipe_binding_link_clicked!(px, py)
         return true if recipe_schedule_status_clicked!(px, py, top)
         return true if recipe_example_note_clicked!(px, py)
