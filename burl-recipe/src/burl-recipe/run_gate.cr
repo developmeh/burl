@@ -31,7 +31,8 @@ module BurlRecipe
     # let the run go on, and the first that does not skips it, named in
     # `#checked`'s last entry (REVIEW 2149: a skipped run writes nothing
     # and offers no override). Step-through calls this first, so it stops
-    # on the conditions before any step runs. True when the run goes on.
+    # on the conditions before any step runs. A run that goes on compiles
+    # its plan here (`compile.cr`). True when the run goes on.
     def gate! : Bool
       return !@status.skipped? if @gated
       @gated = true
@@ -43,6 +44,9 @@ module BurlRecipe
           return false
         end
       end
+      # Going on, so the run compiles its plan against the notebook as it
+      # is now, and follows that plan from here.
+      compile_start!
       # Checked and going on: paused before the first step, as step-through
       # shows it, until a step runs.
       @status = Status::Paused unless @conditions.empty? || @records.empty?

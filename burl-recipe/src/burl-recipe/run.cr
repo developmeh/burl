@@ -130,9 +130,14 @@ module BurlRecipe
     # bindings after it, and the verb's record of how to take it back. A
     # call to a verb note keeps a record per step of the note's
     # (`children`), and its own changes are theirs, in order.
+    #
+    # `node` is the step's node in the plan the run follows, and a call's
+    # children are made from its node's plan when the run compiles it
+    # (`compile.cr`), not from the step's text.
     class Record
       getter step : Step
-      getter children : Array(Record)
+      property children = [] of Record
+      property node : Plan::Node? = nil
       property outcome : Outcome = Outcome::Pending
       property reason : String? = nil
       property changes = [] of Change
@@ -151,8 +156,6 @@ module BurlRecipe
       property failed_item : Int32? = nil
 
       def initialize(@step)
-        @children = [] of Record
-        @step.inner.each { |inner| @children << Record.new(inner) }
       end
 
       def call? : Bool
@@ -274,12 +277,16 @@ module BurlRecipe
       items : Array(Item) = [] of Item, failed_item : Int32? = nil
 
     # Every step's preview, in order, writing nothing (item 9: "Nothing is
-    # written until run it"). A value an earlier step binds is not known
+    # written until run it"): the plan a compile makes now, drawn. A value
+    # an earlier step binds, or a note an earlier step writes, is not known
     # until that step runs, so a step that reads one says which line it
     # waits on rather than guessing. A call to a verb note previews the
-    # note's own steps, in its own scope, and says all they would do.
+    # note's own steps, in its own scope, and says all they would do. The
+    # records keep the plan, though a run compiles its own when it starts.
     def preview : Array(Foresight)
-      foresee_all(@records.map(&.step))
+      plan = compile
+      attach(@records, plan)
+      plan.map { |node| sight(node) }
     end
 
     # The previews of a verb note's steps run on their own, its slots
@@ -297,73 +304,7 @@ module BurlRecipe
           unset << slot.name
         end
       end
-      foresee_all(@records.map(&.step), unset)
-    end
-
-    # Each step's foresight, in order. `unset` names slots no value was
-    # given for: a step that reads one waits on it. Line 0 in `waiting`
-    # stands for "a value you give", never a line of the note.
-    private def foresee_all(steps : Array(Step), unset : Array(String) = [] of String) : Array(Foresight)
-      waiting = {} of String => Int32
-      unset.each { |name| waiting[name] = 0 }
-      # A step that reads tasks writes nothing, so its preview has read
-      # them, and the steps after it preview with them bound (plan 430,
-      # RL5). Those bindings are the preview's alone.
-      outer = @bindings
-      @bindings = @bindings.dup
-      begin
-        steps.map do |step|
-          sight = foresee(step, waiting)
-          if name = step.bind
-            if reader?(step) && sight.reason.nil? && (value = sight.bound)
-              @bindings[name] = value
-            else
-              waiting[name] = step.line
-            end
-          end
-          sight
-        end
-      ensure
-        @bindings = outer
-      end
-    end
-
-    private def foresee(step : Step, waiting : Hash(String, Int32)) : Foresight
-      none = [] of Change
-      if name = waited_name(step, waiting)
-        line = waiting[name]
-        return Foresight.new(step, none, [] of String, "needs a value for #{name}") if line.zero?
-        return Foresight.new(step, none, [] of String, "known once line #{line} has run")
-      end
-      return foresee_call(step) if step.verb_note
-      return foresee_read(step) if reader?(step)
-      verb = verb_of(step) || return Foresight.new(step, none, [] of String, "no verb runs this step")
-      return foresee_set(step, verb) if set_token(step)
-      args = arguments(step) || return Foresight.new(step, none, [] of String, "a value cannot be read")
-      preview = @host.preview(verb, args)
-      Foresight.new(step, preview.changes, preview.unpredicted, nil, *binding_of(step, args))
-    rescue ex : Refused | PathMissing
-      Foresight.new(step, [] of Change, [] of String, "would fail: #{ex.message}")
-    end
-
-    # A call's preview: the verb note's own steps, previewed in a scope
-    # of its slots, their changes in order. The first of them that cannot
-    # be previewed gives the call its reason, naming its line in the
-    # verb note.
-    private def foresee_call(step : Step) : Foresight
-      scope = frame_bindings(step)
-      outer = @bindings
-      @bindings = scope
-      inner = begin
-        foresee_all(step.inner)
-      ensure
-        # The recipe's scope comes back however the verb's preview ends.
-        @bindings = outer
-      end
-      changes = inner.flat_map(&.changes)
-      unpredicted = inner.flat_map(&.unpredicted)
-      reason = inner.find(&.reason).try { |sight| "line #{sight.step.line} of #{step.verb_title}: #{sight.reason}" }
-      Foresight.new(step, changes, unpredicted, reason)
+      compile_plan(@records.map(&.step), unset).map { |node| sight(node) }
     end
 
     # A name `step` reads that an earlier step binds and this preview
@@ -438,12 +379,6 @@ module BurlRecipe
       value.as?(Tasks) || raise PathMissing.new("tasks are needed here")
     end
 
-    # A reading step's preview: it writes nothing, so it reads now and
-    # says what it would bind.
-    private def foresee_read(step : Step) : Foresight
-      Foresight.new(step, [] of Change, [] of String, nil, step.bind, read_set(step))
-    end
-
     # The built-in a step runs, by its registry name, or nil.
     private def verb_of(step : Step) : String?
       sig = step.signature
@@ -474,7 +409,7 @@ module BurlRecipe
     # are for after a run: before it, a verb that creates a note would be
     # given the note it was made under. Frame vn-verb-preview draws the
     # known case as "shot = 2026-08-23.png"; a later step that reads the
-    # name still waits (`foresee_all`).
+    # name still waits (`compile_steps`).
     private def binding_of(step : Step, args : JSON::Any) : {String?, Value?}
       name = step.bind
       return {nil, nil} unless name && step.signature.result
@@ -586,6 +521,7 @@ module BurlRecipe
   end
 end
 
+require "./compile"
 require "./run_frames"
 require "./run_sets"
 require "./run_gate"

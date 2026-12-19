@@ -172,13 +172,15 @@ module BurlRecipe
       end
     end
 
-    # Opens `record`'s verb note as a frame. False, after failing the
-    # call, when a value it is given cannot be read.
+    # Opens `record`'s verb note as a frame, compiling its steps first when
+    # the run's start could not. False, after failing the call, when a
+    # value it is given cannot be read.
     private def enter(record : Record) : Bool
       scope = frame_bindings(record.step)
       kinds = frame_kinds(record.step)
-      @frames << Frame.new(record.children, scope, record, kinds)
       @bindings = scope
+      compile_entered(record)
+      @frames << Frame.new(record.children, scope, record, kinds)
       @kinds = kinds
       true
     rescue ex : Refused | PathMissing
@@ -258,9 +260,13 @@ module BurlRecipe
     end
 
     # A step that reads tasks: it binds what it read and writes nothing.
+    # A read the run's plan made binds the value read when the run
+    # started. One that waited on an earlier step reads now, which is when
+    # it is compiled.
     private def read_leaf(record : Record) : Nil
       step = record.step
-      value = read_set(step)
+      node = record.node
+      value = node.is_a?(Plan::Read) ? node.value : read_set(step)
       record.outcome = Outcome::Read
       if name = step.bind
         @bindings[name] = value

@@ -65,9 +65,9 @@ module BurlRecipe
       JSON::Any.new(hash)
     end
 
-    # Each row's preview, in order, writing nothing. What the verb cannot
-    # predict is said once for the step, not once per row.
-    private def foresee_set(step : Step, verb : String) : Foresight
+    # Each row's preview, in order, writing nothing, as one node. What the
+    # verb cannot predict is said once for the step, not once per row.
+    private def compile_set(step : Step, verb : String) : Plan::Node
       items = [] of Item
       at = 0
       begin
@@ -77,10 +77,10 @@ module BurlRecipe
           items << Item.new(at, item_label(row), preview.changes, preview.unpredicted)
         end
       rescue ex : Refused | PathMissing
-        return Foresight.new(step, [] of Change, [] of String, "would fail: #{ex.message}",
-          items: items, failed_item: at)
+        return Plan::Refused.new(step, "would fail: #{ex.message}", slot_notes(step), items, at)
       end
-      Foresight.new(step, items.flat_map(&.changes), items.flat_map(&.unpredicted).uniq!, items: items)
+      changes = items.flat_map(&.changes)
+      Plan::Write.new(step, changes, items.flat_map(&.unpredicted).uniq!, changes.map(&.note_id).uniq, items)
     end
 
     # Runs every row in one write window. A row that fails rolls back the
@@ -120,7 +120,8 @@ module BurlRecipe
     # step-through shows before a set step runs, its changes under each
     # row (REVIEW 2153, frame rl4-02).
     def preview_step(step : Step) : Foresight
-      foresee(step, {} of String => Int32)
+      @written = {} of Int64 => Int32
+      sight(compile_step(step, {} of String => Int32))
     end
 
     # The rows a set step is given, or nil for a step given none.
