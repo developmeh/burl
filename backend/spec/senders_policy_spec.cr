@@ -390,3 +390,27 @@ describe "MR-TRUST: burl-backend senders trust, policy and primary (plan 280, no
     end
   end
 end
+
+describe "MR-TRUST: a copy taken by rebuilding its record arrives with no sender (plan 2542, REBUILDWAY)" do
+  it "leaves a sender-wins sender's contested line waiting, decides nothing by policy, and names no writer for a line changed by hand" do
+    spo_fork do |home, copy_path|
+      token = spo_policy(home, copy_path, "sender_wins")
+      read = spo_line(home, copy_path)
+      # The copy's second line is changed behind burl, after the Mac signed it.
+      DB.open("sqlite3://#{URI.encode_path(copy_path)}?initial_pool_size=1&max_pool_size=1") do |raw|
+        raw.exec "UPDATE blocks SET text = 'two, by hand' WHERE text = 'two'"
+      end
+      expect_raises(Burl::Import::RecordMismatch) { home.import_from!(copy_path) }
+      result = home.import_from!(copy_path, rebuild_record: true)
+      result.conflict_count.should eq(1)
+      read.call.should eq("one, mine")
+      spo_decided(home).should be_empty
+      spo_lines(home, "Alpha")[1].should eq("two, by hand")
+      Burl::Senders.token_for(home.db, result.import_id.not_nil!).should be_nil
+      # The Mac's row is the one `spo_policy` made; the arrival added none.
+      home.db.query_all("SELECT token FROM senders", as: String).should eq([token])
+      line = Burl::Blocks.new(home.db).of(spo_note(home, "Alpha").id)[1].stable_id
+      Burl::Attribution.line_author(home.db, line, "two, by hand", nil).should be_nil
+    end
+  end
+end

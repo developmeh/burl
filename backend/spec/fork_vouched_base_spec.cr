@@ -929,3 +929,25 @@ describe "HELDFORK break pass 3 (burl-forkbreak)" do
     end
   end
 end
+
+describe "a fork vouched by its base whose lines do not match its record (plan 2542, REBUILDWAY)" do
+  it "stays stopped, with the say or without, and takes nothing" do
+    fv_world do |_, b, fork, fork_path|
+      Burl::Copies.lineage(b.db, fv_copy_id(fork)).should be_nil
+      # Setup control: as written, the fork is taken, vouched by its base.
+      b.import_report(fork_path).conflict_count.should eq(0)
+      # Then its fork_of pin is removed behind burl, which also leaves its
+      # rows unlike its record: only the vouching gives the fork away.
+      fork.db.exec "DELETE FROM file_settings WHERE key = 'fork_of'"
+      fork.save
+      objects = fv_object_count(b)
+      [false, true].each do |say|
+        previewed = expect_raises(Burl::Import::RecordMismatch) { b.import_report(fork_path, rebuild_record: say) }
+        imported = expect_raises(Burl::Import::RecordMismatch) { b.import_from!(fork_path, rebuild_record: say) }
+        {previewed.way_through?, imported.way_through?}.should eq({false, false})
+      end
+      fv_object_count(b).should eq(objects)
+      fv_text(b, "codeql").should eq(["line one", "see [[other]]"])
+    end
+  end
+end
