@@ -69,6 +69,22 @@ Ast::AstNode shellArgument(Ast::Call c, string part) {
 /** Gets the string with pasted values that is `c`'s command or one of its arguments. */
 Ast::StringInterpolation builtString(Ast::Call c, string part) { result = shellArgument(c, part) }
 
+/**
+ * Holds if `n` is an argument `c` hands to a program without a shell, in a
+ * place where the program can read it as an option: an element of a
+ * literal list that is not a string starting with text (a literal has no
+ * source, so it needs no case), with no `"--"` before it in the list.
+ */
+predicate isOptionPlace(Ast::Call c, Ast::AstNode n) {
+  shellOut(c, _) and
+  not throughShell(c) and
+  n = shellArgument(c, "argument") and
+  exists(Ast::ArrayLiteral list, int i | n = list.getElements(i) |
+    not exists(int j | j < i and list.getElements(j).(Ast::StringLiteral).getValue() = "--")
+  ) and
+  not exists(n.(Ast::StringInterpolation).getExpressions(0).(Ast::StringLiteral))
+}
+
 /** Holds if `e` is `Process.quote(...)` or one of its two variants. */
 predicate isQuoted(Ast::AstNode e) {
   isCallOn(e, "Process", ["quote", "quote_posix", "quote_windows"])

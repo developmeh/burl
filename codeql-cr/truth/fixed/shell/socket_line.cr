@@ -8,7 +8,7 @@ class NotifyListener
   def serve : Nil
     while client = @server.accept?
       while line = client.gets
-        Process.run("notify-send", [line])
+        Process.run("notify-send", ["--", line])
       end
       client.close
     end

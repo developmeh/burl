@@ -6,7 +6,7 @@ class FileKind
 
   def call(context : HTTP::Server::Context) : Nil
     path = context.request.query_params["path"]? || ""
-    known = Process.run("file", ["--brief", path]).success?
+    known = Process.run("file", ["--brief", "--", path]).success?
     context.response.print(known ? "known" : "unknown")
   end
 end

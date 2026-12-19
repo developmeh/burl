@@ -6,7 +6,7 @@ class ImageShrink
 
   def call(context : HTTP::Server::Context) : Nil
     source = context.request.query_params["image"]? || ""
-    status = Process.run("convert", [source, "-resize", "50%", "small.png"])
+    status = Process.run("convert", ["-resize", "50%", "--", source, "small.png"])
     context.response.print(status.success? ? "done" : "failed")
   end
 end

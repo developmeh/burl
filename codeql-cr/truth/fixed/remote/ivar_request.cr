@@ -6,6 +6,6 @@ class AnswerBuilder
   end
 
   def log : Nil
-    Process.run("logger", ["-t", "notes", @request.path])
+    Process.run("logger", ["-t", "notes", "--", @request.path])
   end
 end

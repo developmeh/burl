@@ -6,7 +6,7 @@ class Notify
 
   def call(context : HTTP::Server::Context) : Nil
     message = context.request.query_params["message"]? || ""
-    Process.new("notify-send", args: [message]).wait
+    Process.new("notify-send", args: ["--", message]).wait
     context.response.print "shown"
   end
 end

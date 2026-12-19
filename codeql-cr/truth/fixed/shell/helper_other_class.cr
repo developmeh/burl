@@ -3,7 +3,7 @@ require "http/server"
 # Pings a host.
 class Pinger
   def ping(host : String) : Bool
-    Process.run("ping", ["-c", "1", host]).success?
+    Process.run("ping", ["-c", "1", "--", host]).success?
   end
 end
 

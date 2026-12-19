@@ -18,3 +18,5 @@
 | test.cr:198:5:198:19 | Call | A value from ENV reaches shell (system command, shell). |
 | test.cr:218:1:218:32 | Call | A value from ENV reaches shell (system command, shell). |
 | test.cr:232:22:232:36 | Call | A value from ENV reaches sql (query). |
+| test.cr:238:3:238:40 | Call | A value from ARGV reaches shell (Process.run argument, no shell, read as an option). |
+| test.cr:243:3:243:50 | Call | A value from ARGV reaches shell (Process.run argument, shell). |

@@ -346,6 +346,13 @@ predicate isSink(Ast::AstNode n, string kind, Ast::Call c, string how) {
     how = way + " " + part + ", " + shell
   )
   or
+  // A whole argument without a shell is handed over as it is, and can still
+  // be read as an option when nothing marks the end of the options.
+  kind = "shell" and
+  exists(string way | shellOut(c, way) and isOptionPlace(c, n) |
+    how = way + " argument, no shell, read as an option"
+  )
+  or
   kind = "sql" and
   how = c.getName() and
   (

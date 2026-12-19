@@ -6,7 +6,7 @@ class FileTag
 
   def call(context : HTTP::Server::Context) : Nil
     label = context.request.form_params["label"]? || ""
-    tagged = Process.run("tag-file", ["--label", label, "inbox.txt"]).success?
+    tagged = Process.run("tag-file", ["--label=#{label}", "inbox.txt"]).success?
     context.response.print(tagged ? "tagged" : "failed")
   end
 end

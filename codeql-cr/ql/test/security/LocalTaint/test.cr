@@ -176,8 +176,8 @@ def passed_over(db, root : String, name : String)
   File.join(root, name)
   # A source that reaches no sink.
   puts ARGV[0]
-  # Without a shell, an argument is handed over as it is.
-  Process.run("git", ["clone", ARGV[0]])
+  # Without a shell, and after "--", an argument is handed over as it is.
+  Process.run("git", ["clone", "--", ARGV[0]])
 end
 
 def false_positive(flag : Bool)
@@ -230,4 +230,15 @@ def mapped_names
   # The same map without the quoting: a row.
   raw = ENV["NOTES_TABLES"].split(",").map { |t| "PRAGMA foreign_key_check(#{t})" }
   raw.each { |check| db.query(check) }
+end
+
+def found_as_an_option
+  # A whole argument without a shell, with no "--" before it, can be read
+  # as an option.
+  Process.run("git", ["clone", ARGV[0]])
+end
+
+def found_through_a_shell_with_a_list
+  # With a shell, a list argument is a shell argument, not an option.
+  Process.run("tar", ["xf", ARGV[1]], shell: true)
 end
