@@ -936,9 +936,12 @@ describe "a fork vouched by its base whose lines do not match its record (plan 2
       Burl::Copies.lineage(b.db, fv_copy_id(fork)).should be_nil
       # Setup control: as written, the fork is taken, vouched by its base.
       b.import_report(fork_path).conflict_count.should eq(0)
-      # Then its fork_of pin is removed behind burl, which also leaves its
-      # rows unlike its record: only the vouching gives the fork away.
+      # Then its fork_of pin is removed and its record published again, so
+      # only the vouching gives the fork away; and a line is changed behind
+      # burl.
       fork.db.exec "DELETE FROM file_settings WHERE key = 'fork_of'"
+      fork.merkle.update_root!
+      fork.db.exec "UPDATE blocks SET text = 'line one, by hand' WHERE text = 'line one'"
       fork.save
       objects = fv_object_count(b)
       [false, true].each do |say|

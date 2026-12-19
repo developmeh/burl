@@ -101,9 +101,11 @@ private def irw_stopped(home : Burl::Database, path : String, rebuild : Bool) : 
 end
 
 # A home whose Alpha links to Beta when `linked`, and sits under a parent
-# with guidance when `guided`; Alpha forked to a file, and `raw_sql` run
-# on the fork at rest.
-private def irw_fork(raw_sql : String, linked : Bool = false, guided : Bool = false, &)
+# with guidance when `guided`; Alpha forked to a file. `drop` names pins
+# the fork then removes and records the removal of, as burl would, so its
+# record names them no more; `raw_sql` then runs on the fork at rest.
+private def irw_fork(raw_sql : String, linked : Bool = false, guided : Bool = false,
+                     drop : Array(String) = [] of String, &)
   with_test_db do |home|
     notes = Burl::Notes.new(home.db)
     notes.create(nil, "Beta", body: "four")
@@ -116,9 +118,23 @@ private def irw_fork(raw_sql : String, linked : Bool = false, guided : Bool = fa
     home.save
     with_scratch_path do |fork_path|
       Burl::Fork.write!(home, alpha.id, fork_path)
+      irw_unpin(fork_path, drop) unless drop.empty?
       irw_raw(fork_path, raw_sql)
       yield home, fork_path
     end
+  end
+end
+
+# Removes `keys` from the file's settings and publishes its record again,
+# so neither its rows nor its record name them.
+private def irw_unpin(path : String, keys : Array(String)) : Nil
+  file = Burl::Database.open(path)
+  begin
+    keys.each { |key| file.db.exec "DELETE FROM file_settings WHERE key = ?", key }
+    file.merkle.update_root!
+  ensure
+    file.save
+    file.close
   end
 end
 
@@ -245,8 +261,23 @@ describe "a fork whose lines do not match its record has no way through (plan 25
     end
   end
 
+  it "stays stopped for a fork whose fork_of pin was removed from its rows by hand, since its record still names it" do
+    irw_fork("DELETE FROM file_settings WHERE key = 'fork_of'") do |home, fork|
+      irw_settings(fork).should_not contain("fork_of")
+      irw_stopped(home, fork, rebuild: false).way_through?.should be_false
+      irw_stopped(home, fork, rebuild: true).way_through?.should be_false
+    end
+  end
+
+  it "stays stopped for a copy whose rows name a fork_of pin its record does not" do
+    irw_pair(raw_sql: "INSERT INTO file_settings (key, value, device) VALUES ('fork_of', 'by hand', 'd')") do |home, copy|
+      irw_stopped(home, copy, rebuild: false).way_through?.should be_false
+      irw_stopped(home, copy, rebuild: true).way_through?.should be_false
+    end
+  end
+
   it "stays stopped for a fork given away only by its guidance_from_home pin" do
-    irw_fork("DELETE FROM file_settings WHERE key = 'fork_of'", guided: true) do |home, fork|
+    irw_fork(IRW_BY_HAND, guided: true, drop: ["fork_of"]) do |home, fork|
       irw_settings(fork).should contain("guidance_from_home")
       irw_settings(fork).should_not contain("fork_of")
       irw_stopped(home, fork, rebuild: false).way_through?.should be_false
@@ -255,7 +286,7 @@ describe "a fork whose lines do not match its record has no way through (plan 25
   end
 
   it "stays stopped for a fork with no pin that its stamp and its Linked from home folder give away" do
-    irw_fork("DELETE FROM file_settings WHERE key IN ('fork_of', 'guidance_from_home')", linked: true) do |home, fork|
+    irw_fork(IRW_BY_HAND, linked: true, drop: ["fork_of", "guidance_from_home"]) do |home, fork|
       (irw_settings(fork) & ["fork_of", "guidance_from_home"]).should be_empty
       irw_stopped(home, fork, rebuild: false).way_through?.should be_false
       irw_stopped(home, fork, rebuild: true).way_through?.should be_false
@@ -263,11 +294,11 @@ describe "a fork whose lines do not match its record has no way through (plan 25
   end
 
   it "takes a fork nothing gives away as a whole copy, and still deletes no note at home" do
-    # A fork with no pin, no folder and no guidance is not recognized as
-    # one on master either (`Import.fork_shape`), so the way through is
-    # open to it. What it carries is merged, and home keeps the note the
-    # fork never carried.
-    irw_fork("DELETE FROM file_settings WHERE key = 'fork_of'") do |home, fork|
+    # A fork with no pin in its rows or its record, no folder and no
+    # guidance is not recognized as one on master either
+    # (`Import.fork_shape`), so the way through is open to it. What it
+    # carries is merged, and home keeps the note the fork never carried.
+    irw_fork(IRW_BY_HAND, drop: ["fork_of"]) do |home, fork|
       (irw_settings(fork) & ["fork_of", "guidance_from_home"]).should be_empty
       irw_stopped(home, fork, rebuild: false).way_through?.should be_true
       home.import_from!(fork, rebuild_record: true)
@@ -299,13 +330,14 @@ describe "a fork whose lines do not match its record has no way through (plan 25
             Burl::SyncExchange.keep_pulled!(fork, dest)
           end
           irw_titles(fork).should contain("Gamma")
+          {"fork_of", "guidance_from_home"}.each { |key| fork.db.exec "DELETE FROM file_settings WHERE key = ?", key }
+          fork.merkle.update_root!
         ensure
           fork.save
           fork.close
         end
         notes.create(nil, "Delta", body: "six")
         home.save
-        irw_raw(fork_path, "DELETE FROM file_settings WHERE key IN ('fork_of', 'guidance_from_home')")
         irw_raw(fork_path, IRW_BY_HAND)
         (irw_settings(fork_path) & ["fork_of", "guidance_from_home"]).should be_empty
         irw_stopped(home, fork_path, rebuild: false).way_through?.should be_true
