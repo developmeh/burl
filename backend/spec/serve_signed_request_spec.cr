@@ -887,7 +887,8 @@ describe "Serve::Client pairing (ID1-PAIR)" do
       signer = s.agent.store.signer(asker)
       home = Burl::Serve::Client.pair_home(s.host.base_url, s.gate.code)
       home.fingerprint.should eq(s.home.fingerprint)
-      ticket = Burl::Serve::Client.pair_request(s.host.base_url, signer, spec_checked(home))
+      identity, _ = Burl::Serve::Client.authenticate(s.host.base_url, s.gate.code, pin: false)
+      ticket = Burl::Serve::Client.pair_request(s.host.base_url, signer, spec_checked(home), identity.public_key)
       Burl::Serve::Client.pair_poll(s.host.base_url, ticket, asker.fingerprint).status.should eq("waiting")
 
       s.host.accept_pair!(ticket.id, s.agent.store.signer(s.home))

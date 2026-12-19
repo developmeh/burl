@@ -131,7 +131,8 @@ describe "a pair token is good only in the showing it was made in (plan 2542, Hi
     with_token_show_home(gate) do |host, home|
       me = token_show_signer("laptop")
       gate.show!
-      ticket = Burl::Serve::Client.pair_request(host.base_url, me, token_show_checked(host, gate, home))
+      identity, _ = Burl::Serve::Client.authenticate(host.base_url, gate.code, pin: false)
+      ticket = Burl::Serve::Client.pair_request(host.base_url, me, token_show_checked(host, gate, home), identity.public_key)
       gate.hide!
 
       host.pair_requests.map(&.id).should eq([ticket.id])

@@ -802,3 +802,44 @@ describe "Pair keeps home's host key once a word of home's matches (REVIEW 2611 
     end
   end
 end
+
+# Home's root's statement for a host key: made now with `home`'s key in the agent.
+private def pairapp_statement(store, home : Burl::Identity::Root, pair : Burl::Serve::HostKeyPair) : Burl::Serve::HostStatement::Held
+  Burl::Serve::HostStatement::Held.new(home.fingerprint, Burl::Serve::HostStatement.make(store.signer(home), pair, Time.utc.to_unix))
+end
+
+describe "Pair checks home's statement for the host key that answered (plan 2622, HK2)" do
+  it "keeps the host key and asks, once the word matches, at a home whose statement checks" do
+    with_pairapp do |app, agent, store, db|
+      store.update! { |c| c.global = pairapp_key(agent, "pauls-mbp") }
+      home = pairapp_key(agent, "nixos")
+      with_pair_home(home) do |host, gate, home_db|
+        db.db.exec("UPDATE notebook_identity SET id = ?", Burl::Identity::Link.notebook_of(home_db.db).not_nil!)
+        host.host_statement = pairapp_statement(store, home, host.host_key.pair)
+        app.pairapp_fields!(host.base_url, gate.code)
+        app.pair_start!
+        pairapp_check!(app)
+        app.pair_stage.should eq("waiting")
+        host.pair_requests.size.should eq(1)
+        pairapp_pin.should eq(host.host_key.fingerprint)
+      end
+    end
+  end
+
+  it "stops, keeps no host key and asks nothing, when home's statement names another host key" do
+    with_pairapp do |app, agent, store, db|
+      store.update! { |c| c.global = pairapp_key(agent, "pauls-mbp") }
+      home = pairapp_key(agent, "nixos")
+      with_pair_home(home) do |host, gate, home_db|
+        db.db.exec("UPDATE notebook_identity SET id = ?", Burl::Identity::Link.notebook_of(home_db.db).not_nil!)
+        host.host_statement = pairapp_statement(store, home, Burl::Serve::HostKeyPair.generate)
+        app.pairapp_fields!(host.base_url, gate.code)
+        app.pair_start!
+        pairapp_check!(app)
+        app.pairapp_stop.should eq({Burl::Serve::Client.statement_refused(home.name), nil})
+        host.pair_requests.should be_empty
+        pairapp_pin.should be_nil
+      end
+    end
+  end
+end

@@ -190,11 +190,11 @@ describe "pairing asks the person at the asker for one of home's words before it
     pproof_env do |_app|
       pproof_home do |host, gate, home|
         me = pproof_signer("laptop")
-        Burl::Serve::Client.authenticate(host.base_url, gate.code)
+        identity, _ = Burl::Serve::Client.authenticate(host.base_url, gate.code)
         met = Burl::Serve::Client.pair_home(host.base_url, gate.code)
         met.checks?.should be_true
         checked = met.confirm("  #{pproof_word(met, home.root).upcase} ").not_nil!
-        ticket = Burl::Serve::Client.pair_request(host.base_url, me, checked)
+        ticket = Burl::Serve::Client.pair_request(host.base_url, me, checked, identity.public_key)
         Burl::Serve::Client.pair_poll(host.base_url, ticket, me.root.fingerprint).status.should eq("waiting")
         host.accept_pair!(ticket.id, home)
         Burl::Serve::Client.pair_poll(host.base_url, ticket, me.root.fingerprint).status.should eq("accepted")
