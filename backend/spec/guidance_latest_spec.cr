@@ -292,3 +292,22 @@ describe "the latest signed write of a note's guidance" do
     end
   end
 end
+
+describe "a signed save of the lines a note's guidance already holds" do
+  it "adds no signed row and leaves the note's count where it was" do
+    with_glatest_home do |db, lenovo, note|
+      glatest_signed_write(db, lenovo, note, ["Lanes never push.", "Ask first."])
+      counters = glatest_counters(db, note)
+      rows = db.db.scalar("SELECT count(*) FROM guidance_writes").as(Int64)
+      hash = glatest_hash(db, note)
+      counters.size.should eq(1)
+
+      glatest_signed_write(db, lenovo, note, ["Lanes never push.", "Ask first."])
+
+      glatest_counters(db, note).should eq(counters)
+      db.db.scalar("SELECT count(*) FROM guidance_writes").as(Int64).should eq(rows)
+      Burl::GuidanceWrites.top_counter(db.db, note.stable_id).should eq(counters.last)
+      glatest_hash(db, note).should eq(hash)
+    end
+  end
+end
