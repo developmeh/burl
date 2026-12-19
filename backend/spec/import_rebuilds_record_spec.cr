@@ -274,6 +274,46 @@ describe "a fork whose lines do not match its record has no way through (plan 25
       irw_titles(home).should eq(["Alpha", "Beta"])
     end
   end
+
+  it "takes a fork that pulled from home, with nothing left to give it away, and home still holds every note" do
+    # `pull` then `merge` run in the fork, as the CLI verbs run them, bring
+    # home's trees into the fork file. Home's notes: Beta from before the
+    # fork, Gamma made before the pull, Delta made after it.
+    with_test_db do |home|
+      notes = Burl::Notes.new(home.db)
+      notes.create(nil, "Beta", body: "four")
+      alpha = notes.create(nil, "Alpha", body: "one\ntwo\nthree")
+      home.save
+      with_scratch_path do |fork_path|
+        Burl::Fork.write!(home, alpha.id, fork_path)
+        notes.create(nil, "Gamma", body: "five")
+        home.save
+        fork = Burl::Database.open(fork_path)
+        begin
+          with_scratch_path do |dest|
+            rows = home.merkle.roots.map { |r| Burl::SyncExchange::RootRow.new(r.name, r.hash, r.kind, r.created_at) }
+            plan = Burl::SyncExchange.plan_pull(fork, rows)
+            tree = Burl::SyncExchange.tree_down(home, plan.want, plan.held)
+            Burl::SyncExchange.rebuild!(fork, tree, plan, dest) { |hash| raise "fetched #{hash}" }
+            fork.import_from!(dest)
+            Burl::SyncExchange.keep_pulled!(fork, dest)
+          end
+          irw_titles(fork).should contain("Gamma")
+        ensure
+          fork.save
+          fork.close
+        end
+        notes.create(nil, "Delta", body: "six")
+        home.save
+        irw_raw(fork_path, "DELETE FROM file_settings WHERE key IN ('fork_of', 'guidance_from_home')")
+        irw_raw(fork_path, IRW_BY_HAND)
+        (irw_settings(fork_path) & ["fork_of", "guidance_from_home"]).should be_empty
+        irw_stopped(home, fork_path, rebuild: false).way_through?.should be_true
+        home.import_from!(fork_path, rebuild_record: true)
+        irw_titles(home).should eq(["Alpha", "Beta", "Delta", "Gamma"])
+      end
+    end
+  end
 end
 
 # The CLI, with the terminal's answer given: nil is no terminal. Answers
