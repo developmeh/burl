@@ -116,7 +116,7 @@ module BurlRecipe
       args = arguments(step) || return Plan::Refused.new(step, "a value cannot be read")
       preview = @host.preview(verb, args)
       binds, bound = binding_of(step, args)
-      Plan::Write.new(step, preview.changes, preview.unpredicted, preview.changes.map(&.note_id).uniq,
+      Plan::Write.new(step, preview.changes, preview.unpredicted, preview.changes.map(&.note_id).uniq!,
         binds: binds, bound: bound)
     rescue ex : Refused | PathMissing
       Plan::Refused.new(step, "would fail: #{ex.message}", reader?(step) ? [] of Int64 : slot_notes(step))
