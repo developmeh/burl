@@ -435,6 +435,26 @@ private predicate isBlockOverFixedHash(Ast::Call c) {
 }
 
 /**
+ * Holds if `c` reads a value from a constant hash by any key: `[]`, `[]?`
+ * or `fetch` with one argument and no block, on a constant every
+ * assignment of which is a hash literal of fixed text, and that no call
+ * changes. What it gives back is one of those values or nil, whatever the
+ * key is. Constants are matched by their last name, as elsewhere here.
+ */
+predicate isFixedHashLookup(Ast::Call c) {
+  c.getName() = ["[]", "[]?", "fetch"] and
+  not exists(c.getArgs(1)) and
+  not exists(c.getBlock()) and
+  exists(string name | name = lastName(c.getObj()) |
+    exists(Ast::Assign a |
+      name = lastName(a.getTarget()) and a.getValue() instanceof Ast::HashLiteral
+    ) and
+    forall(Ast::Assign a | name = lastName(a.getTarget()) | hashEntriesFixedFrom(a.getValue(), 0)) and
+    not isMutatedConstantName(name)
+  )
+}
+
+/**
  * Holds if `v` reads a parameter of a block given to
  * `isBlockOverFixedList` (its one parameter) or `isBlockOverFixedHash`
  * (its key or its value), which nothing in the block gives another value

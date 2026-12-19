@@ -12,6 +12,7 @@ class UploadSave
     body = context.request.body.try(&.gets_to_end) || ""
     File.write(File.join(@root, File.basename(name)), body)
     File.write(File.join(@root, "up-#{File.basename(name)}.upload"), body)
+    File.write(File.join(@root, "copy-#{File.basename(name)}"), body)
     context.response.print "saved"
   end
 end

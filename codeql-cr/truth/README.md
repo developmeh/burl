@@ -41,6 +41,7 @@ Why a family misses a flaw:
 | `source` | The input is one the model does not have as a source. |
 | `sink` | The use is one the model does not have as a sink. |
 | `test-rule` | A test-named call on the value anywhere in the method counts as a check, whatever is done with its answer. |
+| `stop-too-wide` | A stop passes over a value that can still do harm. |
 
 Why a family reports a safe line:
 

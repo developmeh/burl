@@ -43,7 +43,8 @@ predicate pastedUnfixed(Ast::Call c, Ast::StringInterpolation sql, int index, As
   sqlStatement(c, sql, _) and
   e = pastedAt(sql, index) and
   not isFixedText(e) and
-  not isQuotedSqlName(e)
+  not isQuotedSqlName(e) and
+  not listGuards(e, e.(Ast::Var).getName())
 }
 
 from Ast::Call c, string why, int n, string pasted, string verb

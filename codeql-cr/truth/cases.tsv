@@ -10,7 +10,7 @@ sql/string_build	fixed/sql/string_build.cr	17	ids = @db.query_all(sql	sql	remote
 sql/in_list_join	flawed/sql/in_list_join.cr	13	titles = @db.query_all(	sql	remote	must	must	must	-	the values joined into IN (...)
 sql/in_list_join	fixed/sql/in_list_join.cr	13	titles = @db.query_all(	sql	remote	must-not	must-not	must-not	-	one placeholder per value, values bound
 sql/order_column	flawed/sql/order_column.cr	13	titles = @db.query_all(	sql	remote	must	must	must	-	a column name from the request
-sql/order_column	fixed/sql/order_column.cr	16	titles = @db.query_all(	sql	remote	known-false	known-false	must-not	syntax:no-check-stop taint:no-check-stop	the name checked against a constant list first
+sql/order_column	fixed/sql/order_column.cr	16	titles = @db.query_all(	sql	remote	must-not	must-not	must-not	-	the name checked against a constant list first
 sql/json_body_field	flawed/sql/json_body_field.cr	22	@db.exec("UPDATE notes	sql	remote	must	must	must	-	a field of a JSON body pasted in
 sql/json_body_field	fixed/sql/json_body_field.cr	22	@db.exec("UPDATE notes	sql	remote	must-not	must-not	must-not	-	bound parameters
 sql/field_then_other_method	flawed/sql/field_then_other_method.cr	17	@db.exec("DELETE	sql	remote	must	known-miss	must	taint:other-object	kept in a field, run by another method of another object
@@ -24,7 +24,7 @@ shell/plus_concat	fixed/shell/plus_concat.cr	9	known = Process.run(	shell	remote
 shell/shell_true	flawed/shell/shell_true.cr	9	status = Process.run(	shell	remote	must	must	must	-	shell: true with a pasted value
 shell/shell_true	fixed/shell/shell_true.cr	9	status = Process.run(	shell	remote	must-not	must-not	must-not	-	whole arguments, no shell; the value comes after --, so it cannot be an option
 shell/program_picked	flawed/shell/program_picked.cr	11	status = Process.run(	shell	remote	must	must	must	-	the pasted value picks the program
-shell/program_picked	fixed/shell/program_picked.cr	11	status = Process.run(	shell	remote	must-not	known-false	must-not	taint:table-lookup	the program looked up in a constant table
+shell/program_picked	fixed/shell/program_picked.cr	11	status = Process.run(	shell	remote	must-not	must-not	must-not	-	the program looked up in a constant table
 shell/sh_c_argument	flawed/shell/sh_c_argument.cr	9	Process.new("sh"	shell	remote	must	must	must	-	sh -c with a pasted value
 shell/sh_c_argument	fixed/shell/sh_c_argument.cr	9	Process.new("notify-send"	shell	remote	must-not	must-not	must-not	-	a whole argument, no shell; the value comes after --, so it cannot be an option
 shell/socket_line	flawed/shell/socket_line.cr	11	system("notify-send	shell	remote	must	known-miss	must	taint:source	a line from a local socket client
@@ -38,17 +38,17 @@ path/path_slash	fixed/path/path_slash.cr	13	path = Path[@root] / name	path	remot
 path/array_join	flawed/path/array_join.cr	12	target = [@root	path	remote	must	must	must	-	joined with Array#join; recorded missed in the fixture
 path/array_join	fixed/path/array_join.cr	13	target = [@root	path	remote	must-not	must-not	must-not	-	an anchored name check raises first
 path/bare_basename	flawed/path/bare_basename.cr	13	File.write(File.join(@root, File.basename(name)), body)	path	remote	must	must	must	-	a bare basename can be ..
-path/bare_basename	fixed/path/bare_basename.cr	13	File.write(File.join(@root, "#{File.basename(name)}.upload"), body)	path	remote	known-false	known-false	must-not	syntax:one-sided-basename taint:one-sided-basename	a basename with literal text after it
+path/bare_basename	fixed/path/bare_basename.cr	13	File.write(File.join(@root, "#{File.basename(name)}.upload"), body)	path	remote	must-not	must-not	must-not	-	a basename with literal text after it
 path/test_ignored	flawed/path/test_ignored.cr	13	context.response.print File.read	path	remote	must	must	must	-	the test's answer only picks a log line
 path/test_ignored	fixed/path/test_ignored.cr	13	context.response.print File.read	path	remote	must-not	must-not	must-not	-	the test raises first
 path/check_after_use	flawed/path/check_after_use.cr	12	data = File.read	path	remote	must	must	must	-	the check comes after the read
 path/check_after_use	fixed/path/check_after_use.cr	13	data = File.read	path	remote	must-not	must-not	must-not	-	the check raises first
 path/url_segment	flawed/path/url_segment.cr	13	full = File.expand_path	path	remote	must	must	must	-	a decoded request path joined under the folder
-path/url_segment	fixed/path/url_segment.cr	13	full = File.expand_path	path	remote	known-false	known-false	must-not	syntax:check-on-result taint:check-on-result	the expanded path must stay under the folder, or it raises
+path/url_segment	fixed/path/url_segment.cr	13	full = File.expand_path	path	remote	must-not	must-not	must-not	-	the expanded path must stay under the folder, or it raises
 path/hashed_name	flawed/path/hashed_name.cr	14	File.write(File.join(@root, key), body)	path	remote	must	must	must	-	a key from the request used as a file name
-path/hashed_name	fixed/path/hashed_name.cr	14	File.write(File.join(@root, Digest	path	remote	must-not	known-false	must-not	taint:taint-lacks-syntax-stop	a hex digest of the key
+path/hashed_name	fixed/path/hashed_name.cr	14	File.write(File.join(@root, Digest	path	remote	must-not	must-not	must-not	-	a hex digest of the key
 path/gsub_class	flawed/path/gsub_class.cr	13	context.response.print File.read	path	remote	must	must	must	-	the kept class has / and .
-path/gsub_class	fixed/path/gsub_class.cr	13	context.response.print File.read	path	remote	known-false	known-false	must-not	syntax:no-stop-through-local taint:no-stop-through-local	the kept class has neither / nor .
+path/gsub_class	fixed/path/gsub_class.cr	13	context.response.print File.read	path	remote	must-not	must-not	must-not	-	the kept class has neither / nor .
 path/whole_path_open	flawed/path/whole_path_open.cr	12	context.response.print File.read(name)	path	remote	known-miss	must	must	syntax:sink	a whole path, no join: the syntax query reads joins
 path/whole_path_open	fixed/path/whole_path_open.cr	13	context.response.print File.read(File.join	path	remote	must-not	must-not	must-not	-	an anchored name check raises first
 path/helper_class	flawed/path/helper_class.cr	9	File.read(File.join(@root, name))	path	remote	must	known-miss	must	taint:other-object	a helper of another class joins it
@@ -61,13 +61,13 @@ path/imported_rows	flawed/path/imported_rows.cr	13	File.write(File.join	path	rem
 path/imported_rows	fixed/path/imported_rows.cr	14	File.write(File.join	path	remote	must-not	must-not	must-not	-	an anchored name check raises first
 path/device_record	flawed/path/device_record.cr	17	File.rename(	path	remote	must	known-miss	must	taint:source	a label from a record another device wrote
 path/device_record	flawed/path/device_record.cr	16	record = DeviceRecord.from_json(File.read(File.join(@inbox, entry)))	path	none	must-not	must-not	must-not	-	a name a directory listing gives
-path/device_record	fixed/path/device_record.cr	18	File.rename(	path	remote	known-false	must-not	must-not	syntax:check-on-call	an anchored label check raises first
+path/device_record	fixed/path/device_record.cr	18	File.rename(	path	remote	must-not	must-not	must-not	-	an anchored label check raises first
 path/temp_name_parts	flawed/path/temp_name_parts.cr	7	path = File.join(dir	path	remote	must	known-miss	must	taint:other-object	a prefix and an extension from the request, through a public method
 path/temp_name_parts	fixed/path/temp_name_parts.cr	8	path = File.join(dir	path	remote	must-not	must-not	must-not	-	both checked against anchored classes first; master is quiet here only through testsVariable, which takes any test-named call on the variable, raising or not (path/test_ignored is its flawed twin)
 path/link_argument	flawed/path/link_argument.cr	7	puts File.read	path	remote	must	known-miss	must	taint:source	a path from a link on the command line
 path/link_argument	flawed/path/link_argument.cr	7	puts File.read	path	local	-	known-false	-	taint:wrong-kind	the same line read from ARGV as local input; a link is remote by ruling
-path/link_argument	fixed/path/link_argument.cr	7	puts File.read	path	remote	known-false	must-not	must-not	syntax:check-at-top-level	read only when the name matches an anchored class
-path/link_argument	fixed/path/link_argument.cr	7	puts File.read	path	local	-	known-false	-	taint:wrong-kind	the same line read from ARGV as local input; a link is remote by ruling
+path/link_argument	fixed/path/link_argument.cr	7	puts File.read	path	remote	must-not	must-not	must-not	-	read only when the name matches an anchored class
+path/link_argument	fixed/path/link_argument.cr	7	puts File.read	path	local	-	must-not	-	-	the same line read from ARGV as local input; checked at the top level, so not reported
 remote/headers	flawed/remote/headers.cr	13	@db.exec(	sql	remote	must	must	must	-	a request header
 remote/headers	fixed/remote/headers.cr	13	@db.exec(	sql	remote	must-not	must-not	must-not	-	a bound parameter
 remote/form_params	flawed/remote/form_params.cr	9	tagged = system(	shell	remote	must	must	must	-	a form field
@@ -77,7 +77,7 @@ remote/cookies	fixed/remote/cookies.cr	15	context.response.print File.read	path	
 remote/body_try_gets	flawed/remote/body_try_gets.cr	13	@db.exec(	sql	remote	must	must	must	-	a line of the body, read through a block
 remote/body_try_gets	fixed/remote/body_try_gets.cr	13	@db.exec(	sql	remote	must-not	must-not	must-not	-	a bound parameter
 remote/resource	flawed/remote/resource.cr	12	full = File.expand_path	path	remote	must	must	must	-	the request target
-remote/resource	fixed/remote/resource.cr	12	full = File.expand_path	path	remote	known-false	known-false	must-not	syntax:check-on-result taint:check-on-result	the expanded path must stay under the folder, or it raises
+remote/resource	fixed/remote/resource.cr	12	full = File.expand_path	path	remote	must-not	must-not	must-not	-	the expanded path must stay under the folder, or it raises
 remote/query_string	flawed/remote/query_string.cr	13	@db.exec(	sql	remote	must	must	must	-	the raw query string
 remote/query_string	fixed/remote/query_string.cr	13	@db.exec(	sql	remote	must-not	must-not	must-not	-	a bound parameter
 remote/req_variable	flawed/remote/req_variable.cr	7	system("espeak	shell	remote	must	must	must	-	a request named req
@@ -95,7 +95,7 @@ approx/handle_from_path	flawed/approx/handle_from_path.cr	16	File.open(File.join
 approx/handle_from_path	flawed/approx/handle_from_path.cr	18	system("logger	shell	remote	known-false	must-not	must-not	syntax:by-design-syntax	a length read from the open file, not text from the path
 approx/build_not_sql	flawed/approx/build_not_sql.cr	23	TraceExporter.build(	sql	remote	must-not	must-not	must-not	-	build on something that is not a database
 approx/build_not_sql	flawed/approx/build_not_sql.cr	24	@db.prepare(	sql	remote	must	must	must	-	prepare on a database
-approx/anchored_regex_return	flawed/approx/anchored_regex_return.cr	17	"#{id}.md"	path	remote	known-false	known-false	must-not	syntax:check-in-callee taint:check-in-callee	an id returned only when it matches an anchored class
+approx/anchored_regex_return	flawed/approx/anchored_regex_return.cr	17	"#{id}.md"	path	remote	must-not	must-not	must-not	-	an id returned only when it matches an anchored class
 approx/anchored_regex_return	flawed/approx/anchored_regex_return.cr	19	"#{raw}.md"	path	remote	must	must	must	-	the raw id
 approx/handle_from_path	flawed/approx/handle_from_path.cr	17	text = LineSummary.build(file)	sql	remote	must-not	must-not	must-not	-	a method named build given a file handle; not SQL
 remote/req_whole_argument	flawed/remote/req_whole_argument.cr	7	Process.run("espeak", [text])	shell	remote	known-miss	must	must	syntax:sink	the whole argument is the value, so it can be an option
@@ -113,3 +113,25 @@ path/unused_check	flawed/path/unused_check.cr	13	File.read(File.join(@root, name
 path/unused_check	fixed/path/unused_check.cr	14	File.read(File.join(@root, name))	path	remote	known-false	must-not	must-not	syntax:check-in-callee	the check method is called first; a check inside a called method is not read
 path/path_chain	flawed/path/path_chain.cr	12	path = Path[@root] / "notes" / name	path	remote	must	must	must	-	a name from the request after a chain of Path#/
 path/path_chain	fixed/path/path_chain.cr	13	path = Path[@root] / "notes" / name	path	remote	must-not	must-not	must-not	-	an anchored name check raises first
+path/gsub_rewritten	flawed/path/gsub_rewritten.cr	14	context.response.print File.read	path	remote	must	must	must	-	the cleaned local is given the raw name on another path
+path/gsub_rewritten	fixed/path/gsub_rewritten.cr	13	context.response.print File.read	path	remote	must-not	must-not	must-not	-	every write of the local is a gsub that keeps only letters, digits, _ and -
+path/contained_checks	flawed/path/contained_checks.cr	12	full = File.expand_path(File.join(@root, relative))	path	remote	must	must	must	-	the check has no trailing /, so a sibling folder whose name starts with the root passes
+path/contained_checks	flawed/path/contained_checks.cr	27	full = File.expand_path(File.join(@root, asked))	path	remote	must	must	must	-	the check is against another folder than the one joined
+path/contained_checks	fixed/path/contained_checks.cr	12	full = File.expand_path(File.join(@root, relative))	path	remote	must-not	must-not	must-not	-	the expanded path must start with the joined root and a /, or it raises
+path/contained_checks	fixed/path/contained_checks.cr	27	full = File.expand_path(File.join(@root, asked))	path	remote	must-not	must-not	must-not	-	the expanded path must start with the joined root and a /, or it raises
+path/contained_checks	flawed/path/contained_checks.cr	42	full = File.expand_path(File.join(@root, wanted))	path	remote	must	must	must	-	the checked path is replaced by the value as given before it is read
+path/contained_checks	fixed/path/contained_checks.cr	42	full = File.expand_path(File.join(@root, wanted))	path	remote	must-not	must-not	must-not	-	the checked path is the only value read
+sql/list_check	flawed/sql/list_check.cr	17	titles = @db.query_all(	sql	remote	must	must	must	-	the list the name is checked against comes from the request
+sql/list_check	fixed/sql/list_check.cr	17	titles = @db.query_all(	sql	remote	must-not	must-not	must-not	-	the name must be in a constant list, or it raises
+path/checked_callee	flawed/path/checked_callee.cr	17	"#{key}.html"	path	remote	must	must	must	-	the regex is not anchored, so a key with / and .. around 32 hex digits passes
+path/checked_callee	fixed/path/checked_callee.cr	17	"#{key}.html"	path	remote	must-not	must-not	must-not	-	the method gives the key back only when it is 32 hex digits
+path/checked_callee	flawed/path/checked_callee.cr	35	"#{label}.html"	path	remote	must	must	must	-	the method only logs a label that fails the check, and gives it back anyway
+path/checked_callee	fixed/path/checked_callee.cr	35	"#{label}.html"	path	remote	must-not	must-not	must-not	-	the method raises unless the label is 8 lowercase letters
+path/basename_between_slashes	flawed/path/basename_between_slashes.cr	12	context.response.print File.read	path	remote	must	must	must	-	a basename between two / is a whole component, and .. climbs
+path/basename_between_slashes	fixed/path/basename_between_slashes.cr	12	context.response.print File.read	path	remote	must-not	must-not	must-not	-	a basename between literal text with no / beside it is part of one name
+path/bare_basename	flawed/path/bare_basename.cr	15	"copy-#{File.basename(name)}"	path	remote	must-not	must-not	must-not	-	a basename after literal text that does not end with / is part of one name
+shell/tool_registry	flawed/shell/tool_registry.cr	14	status = Process.run(TOOLS[tool]?	shell	remote	known-miss	must	must	syntax:sink	a request can write the program into the table before it is run
+shell/tool_registry	fixed/shell/tool_registry.cr	11	status = Process.run(TOOLS[tool]?	shell	remote	must-not	must-not	must-not	-	the program comes from a constant table of fixed text that nothing changes
+path/getter_check	flawed/path/getter_check.cr	14	context.response.print File.read	path	remote	must	must	must	-	the path of a link checked only for being empty
+path/getter_check	fixed/path/getter_check.cr	14	context.response.print File.read	path	remote	must-not	must-not	must-not	-	the path of the link is checked against an anchored class before it is read
+path/script_checked	flawed/path/script_checked.cr	5	puts File.read(File.join(notes, note))	path	local	must-not	must-not	must-not	-	a script checks the name at its top level before it reads it

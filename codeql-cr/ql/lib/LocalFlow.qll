@@ -361,7 +361,7 @@ predicate isSink(Ast::AstNode n, string kind, Ast::Call c, string how) {
     sqlStatement(c, n, _)
   )
   or
-  kind = "path" and n = joinedPart(c, how)
+  kind = "path" and n = joinedPart(c, how) and not isInlineContainedJoin(c)
   or
   kind = "path" and n = wholePath(c, how)
 }
@@ -369,8 +369,8 @@ predicate isSink(Ast::AstNode n, string kind, Ast::Call c, string how) {
 /**
  * Holds if a value that passes through `n` can do no harm of kind `kind`
  * after it: a number, a value quoted for the shell, a file name with its
- * directories cut off and literal text on both sides (`isEnclosedBasename`),
- * a local a test guards at this use (`testGuards`), the path a join gives
+ * directories cut off and literal text on both sides (`isEnclosedBasename`), a hex digest,
+ * a local or getter a test guards at this use (`testGuards`), the path a join gives
  * back (reported at the join), or a name quoted for SQL by a call
  * `sqlIdentifierQuote` names.
  */
@@ -378,15 +378,30 @@ predicate isBarrier(Ast::AstNode n, string kind) {
   kind = ["shell", "sql", "path"] and
   (givesNumberOrBool(n.(Ast::Call).getName()) or castToNumberOrBool(n))
   or
+  // A value read from a constant hash of fixed text that nothing changes.
+  kind = ["shell", "sql", "path"] and isFixedHashLookup(n)
+  or
   kind = "shell" and isQuoted(n)
   or
   kind = "sql" and isQuotedSqlName(n)
+  or
+  kind = "sql" and
+  exists(Ast::Var v | v = n | listGuards(v, v.getName()))
   or
   kind = "path" and
   (
     isEnclosedBasename(n)
     or
-    exists(Ast::Var v | v = n | testGuards(v, v.getName()))
+    // A hex digest, or a slice of one, cannot hold "/" or be "..".
+    isHexDigest(n)
+    or
+    // A gsub that keeps only letters, digits, _ and -.
+    isSafeNameGsub(n)
+    or
+    // What a same-file method gives back only after an anchored check of one safe class.
+    isCheckedNameCall(n)
+    or
+    testGuards(n, keyOf(n))
     or
     // What a join gives back: the join is where a part from outside is
     // reported, so the path it makes is not reported again where it is used.

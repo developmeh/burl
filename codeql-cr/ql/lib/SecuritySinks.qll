@@ -239,7 +239,9 @@ predicate isPassedOver(Ast::AstNode v) {
   isProcessOrRandomName(v) or
   isFixedText(v) or
   isHexDigestCall(v) or
+  isCheckedNameLocal(v) or
   isSafeNameGsub(v) or
+  isSafeNameGsubLocal(v) or
   isDirectoryEntryName(v) or
   isCheckedComponent(v) or
   isOneComponentPiece(v)
@@ -389,15 +391,18 @@ predicate isCheckedComponent(Ast::AstNode v) {
 
 /**
  * Holds if `n` is a `basename` call pasted into a string with literal
- * text right before and right after it: `".#{File.basename(p)}.lock"`.
- * The part it makes can then never be `..`, `.` or empty. A basename by
- * itself can: the basename of `a/..` is `..`.
+ * text right beside it, on at least one side, that does not end (before)
+ * or start (after) with `/`: `"#{File.basename(p)}.lock"`. The basename is
+ * then part of a longer name, never a whole `..`, `.` or empty one. A
+ * basename by itself can be any of those (the basename of `a/..` is `..`),
+ * and so can one with only `/` beside it: `"a/#{File.basename(p)}/b"`.
  */
 predicate isEnclosedBasename(Ast::AstNode n) {
   n.(Ast::Call).getName() = "basename" and
   exists(Ast::StringInterpolation s, int i | s.getExpressions(i) = n |
-    s.getExpressions(i - 1).(Ast::StringLiteral).getValue() != "" and
-    s.getExpressions(i + 1).(Ast::StringLiteral).getValue() != ""
+    s.getExpressions(i - 1).(Ast::StringLiteral).getValue().regexpMatch("(?s).*[^/]")
+    or
+    s.getExpressions(i + 1).(Ast::StringLiteral).getValue().regexpMatch("(?s)[^/].*")
   )
 }
 
@@ -451,6 +456,55 @@ predicate isHexDigestCall(Ast::Call c) {
 }
 
 /**
+ * Holds if `d` takes one parameter, first raises unless the parameter
+ * matches an anchored regex of one class of letters, digits, `_` and `-`
+ * repeated (`/\A[0-9a-f]{32}\z/`), and then gives the parameter back. What
+ * such a method gives back holds no `/` and no `.`.
+ */
+private predicate isCheckedNameDef(Ast::Def d) {
+  exists(string p, Ast::Unless check, Ast::Call test |
+    p = d.getArgs(0).getName() and
+    not exists(d.getArgs(1)) and
+    check = d.getBody().(Ast::Expressions).getExpressions(0) and
+    test = check.getCond() and
+    test.getName() = "matches?" and
+    test.getObj().(Ast::Var).getName() = p and
+    test.getArgs(0)
+        .(Ast::RegexLiteral)
+        .getValue()
+        .(Ast::StringLiteral)
+        .getValue()
+        .regexpMatch("\\\\A\\[[A-Za-z0-9_-]+\\](\\{[0-9]+(,[0-9]*)?\\}|\\+)\\\\z") and
+    branchStops(check.getThen()) and
+    bodyValue(d.getBody()).(Ast::Var).getName() = p
+  )
+}
+
+/**
+ * Holds if `c` calls a method that has a def in the file of `c`, and every
+ * def of that name is `isCheckedNameDef`. Matched by name, as the rest of
+ * this file matches methods.
+ */
+predicate isCheckedNameCall(Ast::Call c) {
+  exists(Ast::Def d |
+    d.getName() = c.getName() and d.getLocation().getFile() = c.getLocation().getFile()
+  ) and
+  forall(Ast::Def d | d.getName() = c.getName() | isCheckedNameDef(d))
+}
+
+/** Holds if `v` is a local, not a parameter, that its method sets only with `=` and only to an `isCheckedNameCall`. */
+predicate isCheckedNameLocal(Ast::Var v) {
+  exists(Ast::Def d, string name | d = enclosingDef(v) and name = v.getName() |
+    not d.getArgs(_).getName() = name and
+    exists(Ast::Assign a | a.getTarget().(Ast::Var).getName() = name and enclosingDef(a) = d) and
+    forall(Ast::Assign a | a.getTarget().(Ast::Var).getName() = name and enclosingDef(a) = d |
+      isCheckedNameCall(a.getValue())
+    ) and
+    not exists(Ast::OpAssign o | o.getTarget().(Ast::Var).getName() = name and enclosingDef(o) = d)
+  )
+}
+
+/**
  * Holds if `c` is `x.gsub(/[^C]/, R)` or `x.gsub(/[^C]+/, R)` where the
  * class `C` names only letters, digits, `_` and `-` (one by one or as
  * ranges such as `A-Z`) and `R` is a string literal of those characters:
@@ -467,6 +521,21 @@ predicate isSafeNameGsub(Ast::Call c) {
       .getValue()
       .regexpMatch("\\[\\^[A-Za-z0-9_-]+\\]\\+?") and
   c.getArgs(1).(Ast::StringLiteral).getValue().regexpMatch("[A-Za-z0-9_-]*")
+}
+
+/**
+ * Holds if `v` is a local, not a parameter, that its method sets only with
+ * `=` and only to a `gsub` `isSafeNameGsub` takes.
+ */
+predicate isSafeNameGsubLocal(Ast::Var v) {
+  exists(Ast::Def d, string name | d = enclosingDef(v) and name = v.getName() |
+    not d.getArgs(_).getName() = name and
+    exists(Ast::Assign a | a.getTarget().(Ast::Var).getName() = name and enclosingDef(a) = d) and
+    forall(Ast::Assign a | a.getTarget().(Ast::Var).getName() = name and enclosingDef(a) = d |
+      isSafeNameGsub(a.getValue())
+    ) and
+    not exists(Ast::OpAssign o | o.getTarget().(Ast::Var).getName() = name and enclosingDef(o) = d)
+  )
 }
 
 /**
@@ -522,10 +591,18 @@ predicate isDirectoryEntryName(Ast::Var v) {
 }
 
 // A join checked to stay under its root (plan 2542, N8).
-/** Holds if `e` is `"#{root}/"`: the variable `root` and then exactly `/`, and nothing else. */
+/** Gets the name of `e` when it is a local or an instance variable (`@root`). */
+private string variableName(Ast::AstNode e) {
+  result = e.(Ast::Var).getName() or result = e.(Ast::InstanceVar).getName()
+}
+
+/**
+ * Holds if `e` is `"#{root}/"`: the variable `root` (a local or an instance
+ * variable) and then exactly `/`, and nothing else.
+ */
 private predicate isRootWithSlash(Ast::AstNode e, string root) {
   exists(Ast::StringInterpolation s | s = e |
-    s.getExpressions(0).(Ast::Var).getName() = root and
+    variableName(s.getExpressions(0)) = root and
     s.getExpressions(1).(Ast::StringLiteral).getValue() = "/" and
     not exists(s.getExpressions(2))
   )
@@ -622,6 +699,29 @@ predicate isContainmentGuardedJoin(Ast::Call c) {
   )
 }
 
+/**
+ * Holds if the join `c` is checked in place to stay under its root:
+ * statement `i` of a method is `x = File.expand_path(c)`, `c` is
+ * `File.join(root, ...)` with `root` a local or an instance variable, and a
+ * later statement raises unless `x` starts with `"#{root}/"`. N8's limits
+ * hold: links are not resolved, and a root that is empty or relative at
+ * run time is not seen.
+ */
+predicate isInlineContainedJoin(Ast::Call c) {
+  exists(Ast::Def d, int i, string x, string root, Ast::Assign a, Ast::Call e |
+    a = d.getBody().(Ast::Expressions).getExpressions(i) and
+    e = a.getValue() and
+    isCallOn(e, "File", "expand_path") and
+    c = e.getArgs(0) and
+    not exists(e.getArgs(1)) and
+    isCallOn(c, "File", "join") and
+    root = variableName(c.getArgs(0)) and
+    x = a.getTarget().(Ast::Var).getName() and
+    raisesUnlessUnder(d, _, x, root) and
+    not setsMoreThan(d, x, true)
+  )
+}
+
 /** Holds if `name` is a method this query counts as a test of a path part. */
 predicate isTestName(string name) {
   name =
@@ -631,10 +731,26 @@ predicate isTestName(string name) {
     ]
 }
 
-/** Gets a test of the variable `name`: a call `isTestName` names, on `name` or with it as an argument. */
+/**
+ * Gets the name a test and a later read of `n` share: a local's name, or
+ * `x.m` for a call of `m` with no arguments and no block on the local `x`
+ * (a getter such as `record.label`). A getter whose value changes between
+ * the test and the read is not seen.
+ */
+string keyOf(Ast::AstNode n) {
+  result = n.(Ast::Var).getName()
+  or
+  exists(Ast::Call c | c = n |
+    not exists(c.getArgs(0)) and
+    not exists(c.getBlock()) and
+    result = c.getObj().(Ast::Var).getName() + "." + c.getName()
+  )
+}
+
+/** Gets a test of what `keyOf` names `name`: a call `isTestName` names, on it or with it as an argument. */
 private Ast::Call testOf(string name) {
   isTestName(result.getName()) and
-  exists(Ast::Var v | v.getName() = name | v = result.getObj() or v = result.getArgs(_))
+  exists(Ast::AstNode v | keyOf(v) = name | v = result.getObj() or v = result.getArgs(_))
 }
 
 /** Gets the condition of `g`, an `if` or an `unless`, the modifier forms and `?:` included. */
@@ -661,7 +777,23 @@ private predicate branchStops(Ast::AstNode b) {
   )
 }
 
-/** Holds if `a` ends before `b` starts, in the same file. */
+/**
+ * Holds if `a` and `b` are in the same method, or both outside any method,
+ * as in a script. That they are in one file is left to `endsBefore` and
+ * to a branch holding the use. `a` is bound where it is read, and `b`
+ * is found from it: as a relation of its own, the second arm would pair
+ * every node outside a method with every other.
+ */
+bindingset[a]
+private predicate sameScope(Ast::AstNode a, Ast::AstNode b) {
+  enclosingDef(a) = enclosingDef(b)
+  or
+  not exists(enclosingDef(a)) and
+  not exists(enclosingDef(b))
+}
+
+/** Holds if `a` ends before `b` starts, in the same file. Both are bound where it is read. */
+bindingset[a, b]
 private predicate endsBefore(Ast::AstNode a, Ast::AstNode b) {
   exists(Location la, Location lb |
     la = a.getLocation() and lb = b.getLocation() and la.getFile() = lb.getFile()
@@ -673,24 +805,46 @@ private predicate endsBefore(Ast::AstNode a, Ast::AstNode b) {
 }
 
 /**
- * Holds if a test of the variable `name` guards `use`, in the same method:
- * an `if` or `unless` whose condition holds the test, and one of whose
- * branches raises, returns, nexts or breaks, ends before `use`; or `use` is
- * inside a branch of an `if` or `unless` whose condition holds the test. A
- * test whose answer only picks other work, or that comes after the use,
- * guards nothing. Which way the test points is not read: a branch that
- * stops counts whichever answer it stops on.
+ * Holds if `test` guards `use`, in the same method or script (`sameScope`):
+ * an `if` or `unless`
+ * whose condition holds the test, and one of whose branches raises,
+ * returns, nexts or breaks, ends before `use`; or `use` is inside a branch
+ * of an `if` or `unless` whose condition holds the test. A test whose
+ * answer only picks other work, or that comes after the use, guards
+ * nothing. Which way the test points is not read: a branch that stops
+ * counts whichever answer it stops on.
  */
-predicate testGuards(Ast::AstNode use, string name) {
+private predicate guards(Ast::Call test, Ast::AstNode use) {
   exists(Ast::AstNode g |
-    testOf(name) = conditionOf(g).getAChild*() and
-    enclosingDef(g) = enclosingDef(use)
+    test = conditionOf(g).getAChild*() and
+    sameScope(g, use)
   |
     branchStops(branchOf(g)) and endsBefore(g, use)
     or
     use = branchOf(g).getAChild*()
   )
 }
+
+/** Holds if a test of the variable `name` (`isTestName`) guards `use`, as `guards` reads it. */
+predicate testGuards(Ast::AstNode use, string name) { guards(testOf(name), use) }
+
+/**
+ * Gets a test that the variable `name` is in a constant list:
+ * `LIST.includes?(name)` or `name.in?(LIST)`, `LIST` a constant. What the
+ * constant holds is not read, and a constant a call changes is not seen.
+ */
+private Ast::Call listTestOf(string name) {
+  result.getName() = "includes?" and
+  result.getObj() instanceof Ast::Path and
+  result.getArgs(0).(Ast::Var).getName() = name
+  or
+  result.getName() = "in?" and
+  result.getObj().(Ast::Var).getName() = name and
+  result.getArgs(0) instanceof Ast::Path
+}
+
+/** Holds if a test that the variable `name` is in a constant list guards `use`, as `guards` reads it. */
+predicate listGuards(Ast::AstNode use, string name) { guards(listTestOf(name), use) }
 
 /** Holds if `n` is a call that quotes an SQL name (see `sqlIdentifierQuote`), or a local that holds only one. */
 predicate isQuotedSqlName(Ast::AstNode n) {

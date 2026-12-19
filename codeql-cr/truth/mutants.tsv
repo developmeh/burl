@@ -31,16 +31,16 @@ sink-pasted-path	lib/SecuritySinks.qll	    pathName(c.getObj()) = ["File", "Dir"
 stop-number	lib/LocalFlow.qll	  (givesNumberOrBool(n.(Ast::Call).getName()) or castToNumberOrBool(n))	  none()	LocalTaint fixture (stopped_sql); no truth case yet pastes a number from a request	-
 stop-sql-quoted	lib/LocalFlow.qll	  kind = "sql" and isQuotedSqlName(n)	  none()	LocalTaint fixture (quoted_table)	-
 stop-enclosed-basename	lib/LocalFlow.qll	    isEnclosedBasename(n)	    none()	path/bare_basename fixed (must-not goes red)	-
-stop-tests-variable	lib/LocalFlow.qll	    exists(Ast::Var v | v = n | testGuards(v, v.getName()))	    none()	path/inline_join fixed and the other checked path rows (taint)	-
+stop-tests-variable	lib/LocalFlow.qll	    testGuards(n, keyOf(n))	    none()	path/inline_join fixed and the other checked path rows (taint)	-
 stop-any-call-tests	lib/SecuritySinks.qll	  isTestName(result.getName()) and	  any() and	path/inline_join flawed: name.empty? would count as a test	-
 stop-prepared-receiver	lib/SecuritySinks.qll	  not c.getObj().(Ast::Call).getName() = ["prepare", "build"]	  any()	fixed/sql/prepare_lowercase and fixed/sql/build_value (bound values read as SQL)	-
 runs-needs-receiver	lib/SecuritySinks.qll	  exists(c.getObj()) and	  any() and	SqlInterpolation fixture (exec with no receiver is passed over)	-
-test-arg	lib/SecuritySinks.qll	  exists(Ast::Var v | v.getName() = name | v = result.getObj() or v = result.getArgs(_))	  exists(Ast::Var v | v.getName() = name | v = result.getObj())	remote/cookies fixed: THEMES.includes?(theme) has the value as an argument	-
+test-arg	lib/SecuritySinks.qll	  exists(Ast::AstNode v | keyOf(v) = name | v = result.getObj() or v = result.getArgs(_))	  exists(Ast::AstNode v | keyOf(v) = name | v = result.getObj())	remote/cookies fixed: THEMES.includes?(theme) has the value as an argument	-
 guard-raise	lib/SecuritySinks.qll	    s.(Ast::Call).getName() = "raise" and not exists(s.(Ast::Call).getObj())	    none()	every fixed path twin that raises before its use	-
 guard-before	lib/SecuritySinks.qll	    branchStops(branchOf(g)) and endsBefore(g, use)	    branchStops(branchOf(g))	path/check_after_use flawed (the check after the read would count)	-
 guard-stop	lib/SecuritySinks.qll	    branchStops(branchOf(g)) and endsBefore(g, use)	    endsBefore(g, use)	path/test_ignored flawed (a test that only picks a log line would count)	-
 guard-branch	lib/SecuritySinks.qll	    use = branchOf(g).getAChild*()	    none()	path/checked_branch fixed (the read inside the matching branch)	-
-guard-same-method	lib/SecuritySinks.qll	    enclosingDef(g) = enclosingDef(use)	    any()	path/unused_check flawed (a check in another method would count)	-
+guard-same-method	lib/SecuritySinks.qll	    sameScope(g, use)	    any()	path/unused_check flawed (a check in another method would count)	-
 shell-sh-c	lib/SecuritySinks.qll	    ["sh", "bash", "zsh", "dash", "/bin/sh", "/bin/bash"] and	    ["NOPE"] and	shell/sh_c_argument flawed (taint)	-
 join-array	lib/SecuritySinks.qll	    c.getName() = "join" and	    none() and	path/array_join flawed	-
 join-path-slash	lib/SecuritySinks.qll	  c.getName() = "/" and	  none() and	path/path_slash and path/path_chain flawed	-
@@ -53,3 +53,35 @@ opt-sink	lib/LocalFlow.qll	  exists(string way | shellOut(c, way) and isOptionPl
 opt-dashdash	lib/SecuritySinks.qll	    not exists(int j | j < i and list.getElements(j).(Ast::StringLiteral).getValue() = "--")	    any()	the fixed shell twins with -- (taint)	-
 opt-leading-text	lib/SecuritySinks.qll	  not exists(n.(Ast::StringInterpolation).getExpressions(0).(Ast::StringLiteral))	  any()	remote/form_params and remote/req_variable fixed (taint)	-
 opt-no-shell	lib/SecuritySinks.qll	  not throughShell(c) and	  any() and	LocalTaint fixture found_through_a_shell_with_a_list (a second row)	-
+stop-hex-digest	lib/LocalFlow.qll	    isHexDigest(n)	    none()	path/hashed_name fixed (taint)	-
+stop-safe-gsub-local	lib/SecuritySinks.qll	  isSafeNameGsubLocal(v) or	  none() or	path/gsub_class fixed (syntax)	-
+safe-gsub-every-write	lib/SecuritySinks.qll	      isSafeNameGsub(a.getValue())	      any()	path/gsub_rewritten flawed (syntax)	-
+stop-safe-gsub-barrier	lib/LocalFlow.qll	    isSafeNameGsub(n)	    none()	path/gsub_class fixed (taint)	-
+inline-syntax	src/security/code-scanning/UncheckedPathJoin.ql	  not isInlineContainedJoin(c) and	  any() and	path/url_segment, remote/resource, path/contained_checks fixed (syntax)	-
+inline-taint	lib/LocalFlow.qll	  kind = "path" and n = joinedPart(c, how) and not isInlineContainedJoin(c)	  kind = "path" and n = joinedPart(c, how)	the same fixed twins (taint)	-
+inline-root-same	lib/SecuritySinks.qll	    root = variableName(c.getArgs(0)) and	    exists(c.getArgs(0)) and	path/contained_checks flawed (checked against another folder)	-
+inline-once	lib/SecuritySinks.qll	    not setsMoreThan(d, x, true)	    any()	path/contained_checks flawed (the checked path replaced later)	-
+variable-ivar	lib/SecuritySinks.qll	  result = e.(Ast::Var).getName() or result = e.(Ast::InstanceVar).getName()	  result = e.(Ast::Var).getName()	the fixed twins whose root is @root	-
+list-syntax	src/security/code-scanning/SqlInterpolation.ql	  not listGuards(e, e.(Ast::Var).getName())	  any()	sql/order_column and sql/list_check fixed (syntax)	-
+list-taint	lib/LocalFlow.qll	  exists(Ast::Var v | v = n | listGuards(v, v.getName()))	  none()	sql/order_column and sql/list_check fixed (taint)	-
+list-includes	lib/SecuritySinks.qll	  result.getName() = "includes?" and	  none() and	sql/order_column fixed (CONST.includes?)	-
+list-in	lib/SecuritySinks.qll	  result.getName() = "in?" and	  none() and	sql/list_check fixed (name.in?(CONST))	-
+list-constant	lib/SecuritySinks.qll	  result.getObj() instanceof Ast::Path and	  any() and	sql/list_check flawed (a list from the request)	-
+callee-anchored	lib/SecuritySinks.qll	        .regexpMatch("\\\\A\\[[A-Za-z0-9_-]+\\](\\{[0-9]+(,[0-9]*)?\\}|\\+)\\\\z") and	        .regexpMatch(".*") and	path/checked_callee flawed (an unanchored regex)	-
+callee-raises	lib/SecuritySinks.qll	    branchStops(check.getThen()) and	    any() and	path/checked_callee flawed (a check that only logs)	-
+callee-returns	lib/SecuritySinks.qll	    bodyValue(d.getBody()).(Ast::Var).getName() = p	    any()	none: no realistic flawed shape checks one value and gives back another; kept so such a method is not read as checked	-
+callee-local	lib/SecuritySinks.qll	      isCheckedNameCall(a.getValue())	      any()	path/checked_callee flawed (syntax)	-
+callee-passed-over	lib/SecuritySinks.qll	  isCheckedNameLocal(v) or	  none() or	approx/anchored_regex_return and path/checked_callee fixed (syntax)	-
+callee-barrier	lib/LocalFlow.qll	    isCheckedNameCall(n)	    none()	the same fixed rows (taint)	-
+basename-before	lib/SecuritySinks.qll	    s.getExpressions(i - 1).(Ast::StringLiteral).getValue().regexpMatch("(?s).*[^/]")	    none()	UncheckedPathJoin fixture basenames (".#{...}.lock" has text before)	-
+basename-after	lib/SecuritySinks.qll	    s.getExpressions(i + 1).(Ast::StringLiteral).getValue().regexpMatch("(?s)[^/].*")	    none()	path/bare_basename fixed (text only after)	-
+basename-no-slash	lib/SecuritySinks.qll	    s.getExpressions(i + 1).(Ast::StringLiteral).getValue().regexpMatch("(?s)[^/].*")	    s.getExpressions(i + 1).(Ast::StringLiteral).getValue() != ""	path/basename_between_slashes flawed (a / right after)	-
+hash-lookup-barrier	lib/LocalFlow.qll	  kind = ["shell", "sql", "path"] and isFixedHashLookup(n)	  none()	shell/program_picked and shell/tool_registry fixed (taint)	-
+hash-not-mutated	lib/SecuritySyntax.qll	    not isMutatedConstantName(name)	    any()	shell/tool_registry flawed (a request writes into the table)	-
+hash-every-assignment	lib/SecuritySyntax.qll	    forall(Ast::Assign a | name = lastName(a.getTarget()) | hashEntriesFixedFrom(a.getValue(), 0)) and	    any() and	none: a constant gets a value from a source only through a call that changes it, which hash-not-mutated pins; kept for a hash constant of values that are not fixed text	-
+hash-one-key	lib/SecuritySyntax.qll	  not exists(c.getArgs(1)) and	  any() and	none yet: no case fetches with a default from a source	-
+getter-key	lib/SecuritySinks.qll	    result = c.getObj().(Ast::Var).getName() + "." + c.getName()	    result = c.getObj().(Ast::Var).getName() + "." + c.getName() + "@" + c.getLocation().getStartLine().toString()	path/getter_check and path/device_record fixed (a test on a getter)	-
+getter-key-syntax	src/security/code-scanning/UncheckedPathJoin.ql	  not testGuards(c, keyOf(v)) and	  not testGuards(c, v.(Ast::Var).getName()) and	path/getter_check fixed (syntax)	-
+getter-no-args	lib/SecuritySinks.qll	    not exists(c.getArgs(0)) and	    any() and	none: reading a call with arguments as the same value twice clears nothing the set holds; kept because such a call can give a different value each time	-
+getter-no-block	lib/SecuritySinks.qll	    not exists(c.getBlock()) and	    any() and	none: as getter-no-args, for a call with a block	-
+scope-script	lib/SecuritySinks.qll	  not exists(enclosingDef(a)) and	  none() and	path/script_checked and path/link_argument fixed (a check at the top level)	-

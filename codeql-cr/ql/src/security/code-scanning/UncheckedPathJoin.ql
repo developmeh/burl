@@ -48,7 +48,8 @@ from Ast::Call c, string how, Ast::AstNode v
 where
   v = valueIn(joinedPart(c, how)) and
   not isPassedOver(v) and
-  not testGuards(c, v.(Ast::Var).getName()) and
+  not testGuards(c, keyOf(v)) and
   not isContainmentGuardedJoin(c) and
+  not isInlineContainedJoin(c) and
   reachesFileSystem(c)
 select c, "Path joined from an unchecked value (" + how + "): " + describe(v) + "."
