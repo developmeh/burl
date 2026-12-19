@@ -59,13 +59,13 @@ module Burl
       property up_files_cap : Int32 = UP_BYTES_MAX_FILES
 
       # Where bytes sent ahead of an upload wait, outside the notebook
-      # (M1): a folder this host makes under `@spool` the first time bytes
-      # are stored, with a random name and mode 0700, and removes when it
-      # stops (`#close`). One subfolder per sender inside it, so one
-      # sender's upload never spends or counts against bytes another sent
-      # (the second re-run, LOW 7). Nil until bytes are stored. Bytes do not
-      # outlive the host: after a restart a sender is told they are lacking
-      # and sends them again.
+      # (M1): a folder this host makes under `@spool` when it first admits
+      # an upload, with a random name and mode 0700, and removes when it
+      # stops (`#close`). It holds one subfolder per sender, so one sender's
+      # upload never spends or counts against bytes another sent (the
+      # second re-run, LOW 7), and each upload's body while it is read. Nil
+      # until then. Bytes do not outlive the host: after a restart a sender
+      # is told they are lacking and sends them again.
       @up_bytes_root : String? = nil
 
       private def up_bytes_root! : String
@@ -235,7 +235,8 @@ module Burl
       end
 
       # The body of an admitted `/sync/up` or `/sync/up/file` request,
-      # spooled to a file the block reads, which is deleted after. Admitted
+      # spooled to a file in this host's own folder that the block reads,
+      # which is deleted after. Admitted
       # as `/sync/tree` is (`#tree_body`): a signed request states its
       # length and is refused over the cap on that alone, then passes a
       # push's head check before a byte is read, and its body is checked
@@ -263,10 +264,14 @@ module Burl
         # route that is off reads none of it.
         return refuse(context, 404, "no route #{route} on this host") unless @sync_enabled # rule:upoff
         return refuse(context, 403, "receiving is disabled on this host") unless @receive_enabled
-        path = File.join(@spool, "burl-sync-up-#{Process.pid}-#{Random::Secure.hex(6)}.#{kind}")
+        # In this host's own folder, created there and nowhere else
+        # (`File.tempfile` opens with O_CREAT and O_EXCL, at 0600), so bytes
+        # renamed from it into a sender's folder never leave that folder.
+        file = File.tempfile("body-", ".#{kind}", dir: up_bytes_root!)
+        path = file.path
         begin
           digest = OpenSSL::Digest.new("SHA256")
-          written = up_spool(context.request.body, path, digest, cap) || return up_too_big(context, route, cap)
+          written = up_spool(context.request.body, file, digest, cap) || return up_too_big(context, route, cap)
           if declared && written != declared
             return refuse(context, 400, "the #{route} body ended before its Content-Length")
           end
@@ -280,12 +285,12 @@ module Burl
         end
       end
 
-      # Copies `source` into `path`, hashing it: the bytes written, or nil
-      # past the cap.
-      private def up_spool(source : IO?, path : String, digest : OpenSSL::Digest, cap : Int64) : Int64?
+      # Copies `source` into `file`, hashing it, and closes `file`: the
+      # bytes written, or nil past the cap.
+      private def up_spool(source : IO?, file : File, digest : OpenSSL::Digest, cap : Int64) : Int64?
         written = 0_i64
-        Burl::PrivateTemp.open_write(path) do |file|
-          next unless source
+        begin
+          return written unless source
           buffer = Bytes.new(64 * 1024)
           while (read = source.read(buffer)) > 0
             written += read
@@ -293,6 +298,8 @@ module Burl
             file.write(buffer[0, read])
             digest.update(buffer[0, read])
           end
+        ensure
+          file.close
         end
         written
       end
