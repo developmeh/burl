@@ -34,7 +34,7 @@ module Burl
       return true if FORK_PINS.any? { |pin| FileSettings.value_on(tconn, pin) } # rule:rebuildrows
       recorded = Merkle.new(tconn).root_settings(claims.theirs_root).try(&.pairs.to_h) || {} of String => String
       return true if FORK_PINS.any? { |pin| recorded[pin]? } # rule:rebuildrecord
-      written_as_fork?(conn, claims.copy_id)                 # rule:rebuildstamp
+      written_as_fork?(conn, claims.copy_id)
     rescue Merkle::Error
       # A record or a tree that cannot be read answers nothing, so the
       # copy is not shown to be whole.
@@ -50,7 +50,7 @@ module Burl
       at_home = Notes.all_stable_ids(conn).to_set
       tops = store.root_children(original).map { |hash| store.note_object(hash) }
       folders, others = tops.partition { |n| n.title == Fork::LINKED_FOLDER && !at_home.includes?(n.stable_id) }
-      others.size == 1 && folders.size == 1 && at_home.includes?(others[0].stable_id)
+      others.size == 1 && folders.size == 1 && at_home.includes?(others[0].stable_id) # rule:rebuildstamp
     end
 
     # The working copy read, and whether its record was rebuilt first. A

@@ -348,6 +348,17 @@ describe "a fork whose lines do not match its record has no way through (plan 25
   end
 end
 
+# Home as it stands on disk, read through a handle of its own: the CLI
+# examples close theirs first, as a terminal finds the file.
+private def irw_state_of(path : String) : Array(String)
+  db = Burl::Database.open(path)
+  begin
+    irw_state(db)
+  ensure
+    db.close
+  end
+end
+
 # The CLI, with the terminal's answer given: nil is no terminal. Answers
 # the exit code, stdout, stderr and each prompt the terminal was shown.
 private def irw_cli(args : Array(String), answer : String?) : {Int32, String, String, Array(String)}
@@ -371,25 +382,29 @@ IRW_NOTTY = "merging a rebuilt copy needs a terminal to type into. Import it in 
 describe "burl-backend merge and report --rebuild-record (plan 2542, REBUILDWAY)" do
   it "says under the stop that the flag exists, and asks nothing, with no flag" do
     irw_pair do |home, copy|
-      before = irw_state(home)
-      code, said, err, asked = irw_cli(["merge", home.path, copy], "rebuild")
+      home_path = home.path
+      home.close
+      before = irw_state_of(home_path)
+      code, said, err, asked = irw_cli(["merge", home_path, copy], "rebuild")
       {code, said, err}.should eq({1, "", "burl-backend: #{IRW_SENTENCE}\n#{IRW_HINT}\n"})
       asked.should be_empty
-      irw_state(home).should eq(before)
+      irw_state_of(home_path).should eq(before)
     end
   end
 
   it "says what it will do, asks for the word at the terminal, and merges on rebuild" do
     irw_pair do |home, copy|
-      code, said, err, asked = irw_cli(["merge", home.path, copy, "--rebuild-record"], "rebuild")
+      home_path = home.path
+      home.close
+      code, said, err, asked = irw_cli(["merge", home_path, copy, "--rebuild-record"], "rebuild")
       {code, err}.should eq({0, ""})
       said.lines.first(3).should eq([
         "#{copy} does not match its own record of its notes.",
         IRW_WILL,
-        "merged #{copy} into #{home.path}",
+        "merged #{copy} into #{home_path}",
       ])
       asked.should eq([IRW_ASK])
-      reopened = Burl::Database.open(home.path)
+      reopened = Burl::Database.open(home_path)
       begin
         irw_lines(reopened, "Alpha")[1].should eq("two, by hand")
       ensure
@@ -400,51 +415,59 @@ describe "burl-backend merge and report --rebuild-record (plan 2542, REBUILDWAY)
 
   it "merges nothing with no terminal, and nothing on any other answer" do
     irw_pair do |home, copy|
-      before = irw_state(home)
-      code, _, err, asked = irw_cli(["merge", home.path, copy, "--rebuild-record"], nil)
+      home_path = home.path
+      home.close
+      before = irw_state_of(home_path)
+      code, _, err, asked = irw_cli(["merge", home_path, copy, "--rebuild-record"], nil)
       {code, err, asked.size}.should eq({1, "burl-backend: #{IRW_NOTTY}\n", 1})
-      code, _, err, asked = irw_cli(["merge", home.path, copy, "--rebuild-record"], "yes")
+      code, _, err, asked = irw_cli(["merge", home_path, copy, "--rebuild-record"], "yes")
       {code, err, asked.size}.should eq({1, "burl-backend: nothing was merged.\n", 1})
-      irw_state(home).should eq(before)
+      irw_state_of(home_path).should eq(before)
     end
   end
 
   it "asks nothing and prints no rebuilt line for a copy that matches its record" do
     irw_pair(raw_sql: nil, edit: ->(copy : Burl::Database) { Burl::Notes.new(copy.db).append_body(irw_note(copy, "Alpha").id, "five"); nil }) do |home, copy|
-      code, said, err, asked = irw_cli(["merge", home.path, copy, "--rebuild-record"], nil)
+      home_path = home.path
+      home.close
+      code, said, err, asked = irw_cli(["merge", home_path, copy, "--rebuild-record"], nil)
       {code, err}.should eq({0, ""})
       asked.should be_empty
       said.should_not contain("rebuilt")
-      said.lines.first.should eq("merged #{copy} into #{home.path}")
+      said.lines.first.should eq("merged #{copy} into #{home_path}")
     end
   end
 
   it "previews with the flag: report says the record will be rebuilt, asks nothing and writes nothing" do
     irw_pair do |home, copy|
-      before = irw_state(home)
-      code, said, err, asked = irw_cli(["report", home.path, copy, "--rebuild-record"], nil)
+      home_path = home.path
+      home.close
+      before = irw_state_of(home_path)
+      code, said, err, asked = irw_cli(["report", home_path, copy, "--rebuild-record"], nil)
       {code, err}.should eq({0, ""})
       asked.should be_empty
       said.lines.first(4).should eq([
         "#{copy} does not match its own record of its notes.",
         IRW_WILL,
-        "#{copy} -> #{home.path}",
+        "#{copy} -> #{home_path}",
         "copy (unstamped; base discovered from a shared root)",
       ])
-      irw_state(home).should eq(before)
+      irw_state_of(home_path).should eq(before)
     end
   end
 
   it "says a fork has no way through, and asks nothing, with the flag or without" do
     irw_fork(IRW_BY_HAND) do |home, fork|
-      before = irw_state(home)
-      [["merge", home.path, fork], ["merge", home.path, fork, "--rebuild-record"],
-       ["report", home.path, fork, "--rebuild-record"]].each do |args|
+      home_path = home.path
+      home.close
+      before = irw_state_of(home_path)
+      [["merge", home_path, fork], ["merge", home_path, fork, "--rebuild-record"],
+       ["report", home_path, fork, "--rebuild-record"]].each do |args|
         code, said, err, asked = irw_cli(args, "rebuild")
         {code, said, err}.should eq({1, "", "burl-backend: #{IRW_SENTENCE}\n#{IRW_FORK}\n"})
         asked.should be_empty
       end
-      irw_state(home).should eq(before)
+      irw_state_of(home_path).should eq(before)
     end
   end
 end
