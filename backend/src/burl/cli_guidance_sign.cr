@@ -54,8 +54,11 @@ module Burl
             in .pressed?    then "accepted on this machine, with no signature"
             in .counted?    then "already signed since the update"
             in .unaccepted? then "not accepted on this machine"
+            in .unreadable? then "its guidance is stored in a form this burl cannot read"
             end
-      ["#{entry.kind.own? ? "will sign " : "not signed"} #{sign_again_title(entry)}: #{sign_again_text(entry.first_line)}", "           #{why}"]
+      head = "#{entry.kind.own? ? "will sign " : "not signed"} #{sign_again_title(entry)}"
+      head += ": #{sign_again_text(entry.first_line)}" unless entry.kind.unreadable?
+      [head, "           #{why}"]
     end
 
     SIGN_AGAIN_TEXT_MAX = 80

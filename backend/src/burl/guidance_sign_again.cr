@@ -25,6 +25,7 @@ module Burl
         Pressed    # in force by this machine's press alone
         Counted    # already has a counted signature
         Unaccepted # not in force on this machine
+        Unreadable # holds a stored text whose lines this build cannot read: never signed
       end
 
       # One note that holds guidance: its text's hash when it was listed,
@@ -52,8 +53,12 @@ module Burl
     # window's own connection.
     protected def sign_again_entry(id : Int64, stable_id : String, title : String) : SignAgain::Entry?
       hash = object_for(id).try(&.hash) || return nil
+      # A text this build cannot read is listed and never signed: a
+      # signature would put in force what the list could not show.
+      lines = stored_lines(id) || # rule:signagainunreadable
+              return SignAgain::Entry.new(id, stable_id, title, "", hash, SignAgain::Kind::Unreadable, nil)
       kind, signer = sign_again_kind(stable_id, hash)
-      SignAgain::Entry.new(id, stable_id, title, stored_lines(id).try(&.first?) || "", hash, kind, signer)
+      SignAgain::Entry.new(id, stable_id, title, lines.first? || "", hash, kind, signer)
     end
 
     private def sign_again_kind(stable_id : String, hash : String) : {SignAgain::Kind, String?}

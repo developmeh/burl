@@ -124,13 +124,17 @@ module Burl
 
     private def self.guidance_accept_text(db : Database, guidance : Guidance, note : Note, hash : String, stdout : IO) : Nil
       title = guidance_clean(note.title)
+      # A stored text whose lines cannot be read is not accepted: the press
+      # would record text the terminal could not print.
+      lines = guidance.stored_lines(note.id) || # rule:guidecliunreadable
+              raise GuidanceRefused.new("#{title}'s guidance is stored in a form this burl cannot read. Nothing was accepted.")
       root = guidance_root(db, "accept")
       short = "#{hash[0, 8]}..."
       by = GuidanceWrites.writer(db.db, note.stable_id, hash).try do |w|
         " was last changed by #{guidance_clean(w.name)}#{guidance_level(db, root, w)}"
       end
       stdout.puts "#{title}'s guidance (#{short})#{by}."
-      guidance_print_lines(guidance.stored_lines(note.id) || [] of String, stdout)
+      guidance_print_lines(lines, stdout)
       guidance_word!("accept", "Type accept to accept it on #{root.name}: ", stdout)
       suffix = guidance_prove!(db, root, "accept", "#{note.stable_id} #{hash}")
       # The text is read again on a new handle: the press records what the
