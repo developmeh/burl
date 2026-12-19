@@ -30,6 +30,32 @@ module Burl
     # reads it.
     LEGACY_FILE = "paired.json"
 
+    # What Connect says when the computer that answered is not joined to a
+    # pairing for its notebook: its new key carries no statement by the
+    # paired home's root.
+    NOT_SIGNED = "<computer> is not signed by <home>. Sign its key on <computer>, then connect again."
+
+    # What Connect says when that computer offers no new key at all: an
+    # older build, whose key cannot be signed until it is updated.
+    UPDATE_TO_JOIN = "Update burl on <computer>, then connect again."
+
+    # What a sync says when the computer offers another new key than the
+    # one its pairing record holds, with no statement by home's root that
+    # moves it.
+    KEY_CHANGED = "<home>'s key changed. Nothing was sent or fetched. If this is not the computer you meant, stop; if it is, pair again."
+
+    def self.not_signed(computer : String, home : String) : String
+      NOT_SIGNED.gsub("<computer>", computer).sub("<home>", home)
+    end
+
+    def self.update_to_join(computer : String) : String
+      UPDATE_TO_JOIN.sub("<computer>", computer)
+    end
+
+    def self.key_changed(home : String) : String
+      KEY_CHANGED.sub("<home>", home)
+    end
+
     # This phone's pairing with one notebook on one home.
     # One computer a pairing syncs with: the host key it pinned there, its
     # address, and the new key it met there, with the root that signed for
@@ -128,7 +154,9 @@ module Burl
     # to check before a request is sent (`checking`). Neither when no
     # signer was given (a phone with no key, k9), when home shows no words
     # to check, or when this home cannot pair: then `home` is nil and
-    # `problem` is home's own sentence.
+    # `problem` is home's own sentence. With `kept`, `problem` is
+    # `NOT_SIGNED` or `UPDATE_TO_JOIN` when the computer that answered is
+    # not joined to it (`.join`), and the add pulls unpaired.
     record Connected, home : Identity::Root?, notebook : String?, host_fingerprint : String,
       kept : Paired?, checking : PairChecking?, problem : String?, elsewhere : Elsewhere? = nil
 
@@ -278,30 +306,37 @@ module Burl
         return Connected.new(home.root, home.notebook, identity.fingerprint, nil, nil, nil, was)
       end
       kept = pairing(store, Key.new(home.fingerprint, home.notebook))
-      kept = join(store, kept, base_url, identity) if kept
+      problem = nil
+      kept, problem = join(store, kept, base_url, identity) if kept
       checking = if kept || signer.nil? || !home.checks?
                    nil
                  else
                    PairChecking.new(home, identity.fingerprint, base_url, identity.public_key)
                  end
       Serve::KnownHosts.check!(base_url, identity.fingerprint) unless checking
-      Connected.new(home.root, home.notebook, identity.fingerprint, kept, checking, nil)
+      Connected.new(home.root, home.notebook, identity.fingerprint, kept, checking, problem)
     end
 
     # `kept`, with the computer that answered at `base_url` added when it is
     # another computer under the same root: its `/host` offered a new key
     # and carried a statement by `kept`'s root for that key. Otherwise
-    # `kept` as it was, and a sync at that address has no credential.
-    private def self.join(store : String, kept : Paired, base_url : String, identity : Serve::Client::Identity) : Paired
-      return kept if kept.hosts.any? { |host| host.host_fingerprint == identity.fingerprint }
-      public_key = identity.public_key || return kept
-      statement = identity.statement || return kept
+    # `kept` as it was, with `UPDATE_TO_JOIN` when it offered no new key
+    # and `NOT_SIGNED` otherwise, and a sync at that address has no
+    # credential.
+    private def self.join(store : String, kept : Paired, base_url : String,
+                          identity : Serve::Client::Identity) : {Paired, String?}
+      return {kept, nil.as(String?)} if kept.hosts.any? { |host| host.host_fingerprint == identity.fingerprint }
+      computer = identity.name || URI.parse(base_url).host || base_url
+      older = {kept, update_to_join(computer).as(String?)}
+      public_key = identity.public_key || return older
+      not_joined = {kept, not_signed(computer, kept.home_name).as(String?)}
+      statement = identity.statement || return not_joined
       root = kept.home_root
-      return kept unless Serve::HostStatement.verify?(root, public_key, statement)
+      return not_joined unless Serve::HostStatement.verify?(root, public_key, statement)
       joined = kept.with_hosts(kept.hosts + [PairedHost.new(identity.fingerprint, base_url,
         Serve::HostKeyPair.fingerprint_of(public_key), root.fingerprint, statement.made_at)])
       keep!(store, joined)
-      joined
+      {joined, nil.as(String?)}
     end
 
     # Meets home at `base_url` for today's `code` (k3's Pair, from a sync
@@ -455,9 +490,7 @@ module Burl
           replace!(paired, host, PairedHost.new(host.host_fingerprint, host.address, offered, host.root, signed.made_at))
           return Serve::KnownHostKeys::Meeting::Moved
         end
-        raise Serve::KnownHosts::Mismatch.new(
-          "the host key for #{paired.home_name} changed: kept #{kept}, offered #{offered}. " \
-          "Nothing was fetched. If this is not the machine you meant, stop; if it is, pair again.")
+        raise Serve::KnownHosts::Mismatch.new(PhoneEngine.key_changed(paired.home_name))
       end
 
       private def replace!(paired : Paired, was : PairedHost, now : PairedHost) : Nil
