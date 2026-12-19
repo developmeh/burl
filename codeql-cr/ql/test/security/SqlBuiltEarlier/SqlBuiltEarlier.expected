@@ -3,3 +3,4 @@
 | test.cr | 17 | flagged_through_locals | scalar | 14 | table |
 | test.cr | 21 | flagged_in_another_method | query_all | 25 | table |
 | test.cr | 62 | false_positive | exec | 61 | table |
+| test.cr | 87 | run_by_another_method | query_each | 86 | table |

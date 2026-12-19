@@ -93,7 +93,7 @@ approx/same_arity_overloads	flawed/approx/same_arity_overloads.cr	16	@db.query_a
 approx/same_arity_overloads	flawed/approx/same_arity_overloads.cr	20	@db.query_all(sql, *args, as: String)	sql	remote	must-not	must-not	must-not	-	an overload the call does not reach
 approx/handle_from_path	flawed/approx/handle_from_path.cr	16	File.open(File.join(	path	remote	must	must	must	-	a file name from the request
 approx/handle_from_path	flawed/approx/handle_from_path.cr	18	system("logger	shell	remote	known-false	must-not	must-not	syntax:by-design-syntax	a length read from the open file, not text from the path
-approx/build_not_sql	flawed/approx/build_not_sql.cr	23	TraceExporter.build(	sql	remote	known-false	known-false	must-not	syntax:name-match-build taint:name-match-build	build on something that is not a database
+approx/build_not_sql	flawed/approx/build_not_sql.cr	23	TraceExporter.build(	sql	remote	must-not	must-not	must-not	-	build on something that is not a database
 approx/build_not_sql	flawed/approx/build_not_sql.cr	24	@db.prepare(	sql	remote	must	must	must	-	prepare on a database
 approx/anchored_regex_return	flawed/approx/anchored_regex_return.cr	17	"#{id}.md"	path	remote	known-false	known-false	must-not	syntax:check-in-callee taint:check-in-callee	an id returned only when it matches an anchored class
 approx/anchored_regex_return	flawed/approx/anchored_regex_return.cr	19	"#{raw}.md"	path	remote	must	must	must	-	the raw id
@@ -101,7 +101,9 @@ approx/handle_from_path	flawed/approx/handle_from_path.cr	17	text = LineSummary.
 remote/req_whole_argument	flawed/remote/req_whole_argument.cr	7	Process.run("espeak", [text])	shell	remote	known-miss	known-miss	must	syntax:sink taint:sink	the whole argument is the value, so it can be an option
 remote/req_whole_argument	fixed/remote/req_whole_argument.cr	7	Process.run("espeak", ["--", text])	shell	remote	must-not	must-not	must-not	-	after --, the value cannot be an option
 sql/prepare_lowercase	flawed/sql/prepare_lowercase.cr	13	@db.prepare(	sql	remote	must	must	must	-	a value pasted into a statement that starts with no capital keyword
-sql/prepare_lowercase	fixed/sql/prepare_lowercase.cr	13	@db.prepare(	sql	remote	must-not	known-false	must-not	taint:bound-value-as-sql	a bound parameter; the taint query reads exec on a prepared statement as running its first argument as SQL
+sql/prepare_lowercase	fixed/sql/prepare_lowercase.cr	13	@db.prepare(	sql	remote	must-not	must-not	must-not	-	a bound parameter; the taint query reads exec on a prepared statement as running its first argument as SQL
 sql/query_each_value	flawed/sql/query_each_value.cr	13	@db.query_each(	sql	remote	must	must	must	-	a value pasted into a statement run by query_each
 sql/query_each_value	fixed/sql/query_each_value.cr	13	@db.query_each(	sql	remote	must-not	must-not	must-not	-	a bound parameter
 path/bare_basename	flawed/path/bare_basename.cr	14	"up-#{File.basename(name)}.upload"	path	remote	must-not	must-not	must-not	-	a basename with literal text on both sides cannot be .. or hold /
+sql/build_value	flawed/sql/build_value.cr	13	ids = @db.build(	sql	remote	known-miss	known-miss	must	syntax:sink taint:sink	a value pasted into a statement built with build and run in the same chain; build is not read as a statement method (fix step 1), so this is a counted miss
+sql/build_value	fixed/sql/build_value.cr	13	ids = @db.build(	sql	remote	must-not	must-not	must-not	-	a bound parameter on a built statement

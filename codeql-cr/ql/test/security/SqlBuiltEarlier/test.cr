@@ -74,3 +74,15 @@ def quoted_name(db, table : String)
   sql = "DELETE FROM #{quote_identifier(table)}"
   db.exec(sql)
 end
+
+def built_on_something_else(exporter_class, table : String)
+  # build on something that is not a database: no row.
+  sql = "DELETE FROM #{table}"
+  exporter_class.build(sql)
+end
+
+def run_by_another_method(db, table : String)
+  # Another statement method on a database still counts.
+  sql = "DELETE FROM #{table}"
+  db.query_each(sql) { |rs| rs } # row
+end

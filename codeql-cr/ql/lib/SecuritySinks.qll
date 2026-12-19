@@ -75,8 +75,21 @@ predicate isDbMethod(string name) {
   name =
     [
       "exec", "query", "query_one", "query_one?", "query_all", "query_each", "scalar", "prepare",
-      "build", "fetch_or_build_prepared_statement"
+      "fetch_or_build_prepared_statement"
     ]
+}
+
+/**
+ * Holds if `c` runs a statement it is handed: a method `isDbMethod` names,
+ * called on something that is not itself a statement made by `prepare` or
+ * `build`. The arguments of a call on such a statement are values bound to
+ * it, not its text. `build` is not in `isDbMethod`: the name is common
+ * outside crystal-db, so a statement `build` makes is not read.
+ */
+predicate runsStatement(Ast::Call c) {
+  exists(c.getObj()) and
+  isDbMethod(c.getName()) and
+  not c.getObj().(Ast::Call).getName() = ["prepare", "build"]
 }
 
 /** Gets the text `s` starts with, when it starts with text. */
@@ -101,13 +114,12 @@ Ast::StringInterpolation stringArgument(Ast::Call c) {
  */
 predicate sqlStatement(Ast::Call c, Ast::StringInterpolation sql, string why) {
   sql = c.getArgs(0) and
-  exists(c.getObj()) and
-  isDbMethod(c.getName()) and
+  runsStatement(c) and
   (if startsLikeSql(sql) then why = "db method, SQL text" else why = "db method")
   or
   sql = stringArgument(c) and
   startsLikeSql(sql) and
-  not (sql = c.getArgs(0) and exists(c.getObj()) and isDbMethod(c.getName())) and
+  not (sql = c.getArgs(0) and runsStatement(c)) and
   why = "SQL text"
 }
 

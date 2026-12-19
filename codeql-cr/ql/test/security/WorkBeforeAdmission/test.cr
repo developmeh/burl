@@ -85,3 +85,19 @@ class Handlers
     Dir.children(@spool)
   end
 end
+
+class BuiltHandlers
+  def handle_tracing(context)
+    # build on something that is not a database: not work.
+    exporter = TraceExporter.build("http://localhost:4318")
+    return unless authorize(context)
+    exporter
+  end
+
+  def handle_rows(context)
+    # Another statement method on a database is still work.
+    ids = @db.query_all("SELECT id FROM notes", as: Int64) # row
+    return unless authorize(context)
+    context.response.print(ids.size)
+  end
+end

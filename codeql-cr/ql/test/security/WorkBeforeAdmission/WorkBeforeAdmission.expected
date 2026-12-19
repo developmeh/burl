@@ -3,3 +3,4 @@
 | test.cr | 14 | handle_upload | body read | context.request.body.not_nil!.gets_to_end | 15 |
 | test.cr | 21 | handle_lookup | database | @db.scalar(...) | 22 |
 | test.cr | 72 | handle_false_positive | file system | Dir.children(...) | 73 |
+| test.cr | 99 | handle_rows | database | @db.query_all(...) | 100 |

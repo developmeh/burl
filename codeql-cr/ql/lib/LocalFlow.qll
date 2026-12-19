@@ -349,7 +349,7 @@ predicate isSink(Ast::AstNode n, string kind, Ast::Call c, string how) {
   kind = "sql" and
   how = c.getName() and
   (
-    n = c.getArgs(0) and exists(c.getObj()) and isDbMethod(c.getName())
+    n = c.getArgs(0) and runsStatement(c)
     or
     sqlStatement(c, n, _)
   )
