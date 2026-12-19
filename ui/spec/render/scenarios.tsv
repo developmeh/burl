@@ -7053,6 +7053,18 @@ guidance-accepted-by-press	expand-all,down,down,down,down,accept-guidance
 guidance-scrolled	expand-all,down,toggle-guidance-box,guidance-wheel:450:82:3
 guidance-disabled	expand-all,down,toggle-guidance-box
 
+# Plan 2542, GUIDEBOX (DESIGN 2658): the guidance box draws the text a
+# press accepts. In the first four the seed changes note 5's lines with
+# no rehash, so they are not its stored text: the box open before a
+# press, after it, with the editor open, and with the editor left and
+# nothing typed. `guidance-lines-only` is note 6 with a line no stored
+# text names.
+guidance-differs	expand-all,down,down,down,down,toggle-guidance-box
+guidance-differs-accepted	expand-all,down,down,down,down,toggle-guidance-box,accept-guidance
+guidance-differs-edit	expand-all,down,down,down,down,toggle-guidance-box,edit-guidance
+guidance-differs-saved	expand-all,down,down,down,down,toggle-guidance-box,edit-guidance,escape
+guidance-lines-only	expand-all,down,down,down,down,down,toggle-guidance-box
+
 # #525: the `enable` pin in the settings panel's past-preferences band.
 # `settings-guidance-on` is the demo fixture, which carries guidance on
 # two notes; `settings-guidance-off` is the same panel after the button.

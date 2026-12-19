@@ -1,0 +1,14 @@
+# DESIGN 2658, frame 4: the editor left with nothing typed. Leaving
+# saved what it showed, because the lines were not the stored text. The
+# two now agree, so the sentence is gone, and the text is a new one,
+# so the strip asks for a press.
+rows 6
+selected 4
+mode Tree
+row 4 title Another one
+guidance_standing same
+guidance_notice none
+
+# The box and the strip, as the frame records them.
+region body.guidance 400 54 160 48
+region panel.guidance_offer 0 402 800 28

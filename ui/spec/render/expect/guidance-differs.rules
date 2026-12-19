@@ -1,0 +1,16 @@
+# DESIGN 2658, frame 1: the box open on a note whose lines are not its
+# stored text, before any press. The box draws the stored text, which
+# is the demo's two rules, under the gray sentence. The lines the
+# editor would open read "Keep specs short." (seed/guidance-differs.sql).
+rows 6
+selected 4
+mode Tree
+row 4 title Another one
+guidance_standing lines_differ
+guidance_notice Agents get this text. The editor opens different lines.
+
+# The box and the strip, as the frame records them.
+# The box is capped at a third of the pane plus the sentence's three
+# rows, so the text has the four rows guidance-accept-offer-open gives it.
+region body.guidance 400 54 160 200
+region panel.guidance_offer 0 402 800 28

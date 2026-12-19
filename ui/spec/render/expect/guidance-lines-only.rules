@@ -1,0 +1,15 @@
+# DESIGN 2658, frame 5: a note that holds a guidance line and no stored
+# text for it (seed/guidance-lines-only.sql). The line is drawn under
+# the gray sentence, and no strip is offered: there is nothing for a
+# press to name.
+rows 6
+selected 5
+mode Tree
+row 5 title Second root note
+guidance_standing not_in_force
+guidance_notice This text is not in force. Save it again to accept it.
+
+# The box and the strip, as the frame records them.
+# No strip: there is nothing for a press to name.
+region body.guidance 400 32 160 114
+region_count panel.guidance_offer 0

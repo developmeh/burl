@@ -1,0 +1,17 @@
+# DESIGN 2658, frame 3: the editor open on that note. It opens the
+# note's lines, and the box draws no sentence while it is the editor.
+#
+# No `guidance_standing` rule here. The manifest is written after the
+# app shuts down, and quitting with this editor open saves its text as
+# leaving it does, so by then the lines are the stored text. The frame
+# is drawn before that.
+rows 6
+selected 4
+mode EditGuidance
+row 4 title Another one
+guidance_edit Keep specs short.
+guidance_notice none
+
+# The box and the strip, as the frame records them.
+region body.guidance 400 54 160 48
+region panel.guidance_offer 0 402 800 28
