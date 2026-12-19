@@ -1,0 +1,35 @@
+id	file	before	after	guards	measured_e7b28da1
+src-argv	lib/LocalFlow.qll	  pathName(n) = "ARGV" and what = "ARGV"	  none()	path/link_argument (pending), LocalTaint fixture	-
+src-env	lib/LocalFlow.qll	  pathName(n) = "ENV" and what = "ENV"	  none()	LocalTaint fixture	-
+src-gets	lib/LocalFlow.qll	    not exists(c.getObj()) and c.getName() = ["gets", "read_line"] and what = "STDIN"	    none()	LocalTaint fixture	-
+src-stdin	lib/LocalFlow.qll	    pathName(c.getObj()) = "STDIN" and what = "STDIN"	    none()	LocalTaint fixture	-
+src-request-query_params	lib/LocalFlow.qll	      ["query_params", "form_params", "body", "headers", "cookies", "path", "resource", "query"] and	      ["form_params", "body", "headers", "cookies", "path", "resource", "query"] and	sql/inline_value and most remote rows	red
+src-request-form_params	lib/LocalFlow.qll	      ["query_params", "form_params", "body", "headers", "cookies", "path", "resource", "query"] and	      ["query_params", "body", "headers", "cookies", "path", "resource", "query"] and	remote/form_params	green
+src-request-body	lib/LocalFlow.qll	      ["query_params", "form_params", "body", "headers", "cookies", "path", "resource", "query"] and	      ["query_params", "form_params", "headers", "cookies", "path", "resource", "query"] and	remote/body_try_gets, sql/json_body_field	green
+src-request-headers	lib/LocalFlow.qll	      ["query_params", "form_params", "body", "headers", "cookies", "path", "resource", "query"] and	      ["query_params", "form_params", "body", "cookies", "path", "resource", "query"] and	remote/headers, path/bare_basename	green
+src-request-cookies	lib/LocalFlow.qll	      ["query_params", "form_params", "body", "headers", "cookies", "path", "resource", "query"] and	      ["query_params", "form_params", "body", "headers", "path", "resource", "query"] and	remote/cookies	green (removed as a group of four)
+src-request-path	lib/LocalFlow.qll	      ["query_params", "form_params", "body", "headers", "cookies", "path", "resource", "query"] and	      ["query_params", "form_params", "body", "headers", "cookies", "resource", "query"] and	path/url_segment, remote/ivar_request	green (removed as a group of four)
+src-request-resource	lib/LocalFlow.qll	      ["query_params", "form_params", "body", "headers", "cookies", "path", "resource", "query"] and	      ["query_params", "form_params", "body", "headers", "cookies", "path", "query"] and	remote/resource	green (removed as a group of four)
+src-request-query	lib/LocalFlow.qll	      ["query_params", "form_params", "body", "headers", "cookies", "path", "resource", "query"] and	      ["query_params", "form_params", "body", "headers", "cookies", "path", "resource"] and	remote/query_string	green (removed as a group of four)
+src-db-rows	lib/LocalFlow.qll	    c.getName() = ["query_one", "query_one?", "query_all", "scalar"] and	    c.getName() = ["NOPE"] and	LocalTaint fixture	red
+recv-req	lib/LocalFlow.qll	  n.(Ast::Var).getName() = ["request", "req"] or	  n.(Ast::Var).getName() = "request" or	remote/req_variable	green
+recv-call-request	lib/LocalFlow.qll	  n.(Ast::Call).getName() = "request" or	  none() or	every context.request row	-
+recv-ivar	lib/LocalFlow.qll	  n.(Ast::InstanceVar).getName() = "@request"	  none()	remote/ivar_request	green
+sink-backticks	lib/SecuritySinks.qll	  not exists(c.getObj()) and c.getName() = "`" and how = "backticks"	  none()	shell/backticks_inline	-
+sink-system	lib/SecuritySinks.qll	  not exists(c.getObj()) and c.getName() = "system" and how = "system"	  none()	shell/earlier_line, shell/socket_line	-
+sink-process-new-exec	lib/SecuritySinks.qll	  exists(string name | name = ["run", "new", "exec"] |	  exists(string name | name = ["run"] |	shell/sh_c_argument, ShellInterpolation fixture	red
+sink-shell-true	lib/SecuritySinks.qll	    not exists(Ast::BoolLiteral no | no = shell.getValue() and not no.isValue())	    none()	shell/shell_true	red
+stop-quote	lib/SecuritySinks.qll	  isCallOn(e, "Process", ["quote", "quote_posix", "quote_windows"])	  none()	shell/earlier_line (fixed must-not goes red)	-
+sink-db-prepare	lib/SecuritySinks.qll	      "exec", "query", "query_one", "query_one?", "query_all", "query_each", "scalar", "prepare",	      "exec", "query", "query_one", "query_one?", "query_all", "query_each", "scalar",	approx/build_not_sql (prepare row)	green (removed together)
+sink-db-build	lib/SecuritySinks.qll	      "build", "fetch_or_build_prepared_statement"	      "fetch_or_build_prepared_statement"	none: removing it only clears approx/build_not_sql row 1, a must-not; that is the precision fix, not a loss	green (removed together)
+sink-db-query_each	lib/SecuritySinks.qll	      "exec", "query", "query_one", "query_one?", "query_all", "query_each", "scalar", "prepare",	      "exec", "query", "query_one", "query_one?", "query_all", "scalar", "prepare",	none yet: no case runs SQL text through query_each	green
+sink-sql-insert-replace-with	lib/SecuritySinks.qll	      .regexpMatch("(?s)\\s*(SELECT|INSERT|UPDATE|DELETE|REPLACE|CREATE|DROP|ALTER|PRAGMA|WITH|ATTACH|DETACH|VACUUM|ANALYZE|REINDEX|SAVEPOINT|RELEASE|ROLLBACK|BEGIN|EXPLAIN)\\b.*")	      .regexpMatch("(?s)\\s*(SELECT|UPDATE|DELETE|CREATE|DROP|ALTER|PRAGMA|ATTACH|DETACH|VACUUM|ANALYZE|REINDEX|SAVEPOINT|RELEASE|ROLLBACK|BEGIN|EXPLAIN)\\b.*")	remote/headers, remote/body_try_gets, remote/query_string (INSERT)	red
+sink-file-join	lib/SecuritySinks.qll	    isCallOn(c, "File", "join") and how = "File.join" and result = c.getArgs(i)	    none()	path/inline_join and most path rows	-
+sink-path-new	lib/SecuritySinks.qll	    isCallOn(c, "Path", "new") and how = "Path.new" and result = c.getArgs(i)	    none()	UncheckedPathJoin fixture	-
+sink-path-brackets	lib/SecuritySinks.qll	    isCallOn(c, "Path", "[]") and how = "Path[]" and result = c.getArgs(i)	    none()	UncheckedPathJoin fixture	-
+sink-pasted-path	lib/SecuritySinks.qll	    pathName(c.getObj()) = ["File", "Dir", "FileUtils"] and	    pathName(c.getObj()) = ["NOPE"] and	UncheckedPathJoin fixture	-
+stop-number	lib/LocalFlow.qll	  (givesNumberOrBool(n.(Ast::Call).getName()) or castToNumberOrBool(n))	  none()	LocalTaint fixture (stopped_sql); no truth case yet pastes a number from a request	-
+stop-sql-quoted	lib/LocalFlow.qll	  kind = "sql" and isQuotedSqlName(n)	  none()	LocalTaint fixture (quoted_table)	-
+stop-enclosed-basename	lib/LocalFlow.qll	    isEnclosedBasename(n)	    none()	path/bare_basename fixed (must-not goes red)	-
+stop-tests-variable	lib/LocalFlow.qll	    exists(Ast::Var v | v = n | testsVariable(enclosingDef(v), v.getName()))	    none()	path/inline_join fixed and the other checked path rows	-
+stop-any-call-tests	lib/SecuritySinks.qll	    isTestName(test.getName()) and	    any() and	every path must row: the join call itself would count as a test of its arguments	red

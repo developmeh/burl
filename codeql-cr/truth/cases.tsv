@@ -1,0 +1,107 @@
+case	file	line	anchor	class	source_kind	syntax	taint	engine	cause	reason
+sql/inline_value	flawed/sql/inline_value.cr	13	@db.exec("DELETE	sql	remote	must	must	must	-	a value pasted into a statement
+sql/inline_value	fixed/sql/inline_value.cr	13	@db.exec("DELETE	sql	remote	must-not	must-not	must-not	-	a bound parameter
+sql/earlier_line	flawed/sql/earlier_line.cr	14	count = @db.scalar(sql)	sql	remote	known-miss	must	must	syntax:one-call	built on an earlier line; the syntax query reads one call (2710 ruling, item 2)
+sql/earlier_line	fixed/sql/earlier_line.cr	14	count = @db.scalar(sql, title)	sql	remote	must-not	must-not	must-not	-	a bound parameter
+sql/plus_concat	flawed/sql/plus_concat.cr	14	@db.exec("UPDATE tags	sql	remote	known-miss	must	must	syntax:one-call	built with +; the syntax query reads interpolation (2710 ruling, item 2)
+sql/plus_concat	fixed/sql/plus_concat.cr	14	@db.exec("UPDATE tags	sql	remote	must-not	must-not	must-not	-	bound parameters
+sql/string_build	flawed/sql/string_build.cr	17	ids = @db.query_all(sql	sql	remote	known-miss	known-miss	must	syntax:one-call taint:block	built in a String.build on earlier lines (2710 ruling, item 2)
+sql/string_build	fixed/sql/string_build.cr	17	ids = @db.query_all(sql	sql	remote	must-not	must-not	must-not	-	placeholders, values bound
+sql/in_list_join	flawed/sql/in_list_join.cr	13	titles = @db.query_all(	sql	remote	must	must	must	-	the values joined into IN (...)
+sql/in_list_join	fixed/sql/in_list_join.cr	13	titles = @db.query_all(	sql	remote	must-not	must-not	must-not	-	one placeholder per value, values bound
+sql/order_column	flawed/sql/order_column.cr	13	titles = @db.query_all(	sql	remote	must	must	must	-	a column name from the request
+sql/order_column	fixed/sql/order_column.cr	16	titles = @db.query_all(	sql	remote	known-false	known-false	must-not	syntax:no-check-stop taint:no-check-stop	the name checked against a constant list first
+sql/json_body_field	flawed/sql/json_body_field.cr	22	@db.exec("UPDATE notes	sql	remote	must	must	must	-	a field of a JSON body pasted in
+sql/json_body_field	fixed/sql/json_body_field.cr	22	@db.exec("UPDATE notes	sql	remote	must-not	must-not	must-not	-	bound parameters
+sql/field_then_other_method	flawed/sql/field_then_other_method.cr	17	@db.exec("DELETE	sql	remote	must	known-miss	must	taint:other-object	kept in a field, run by another method of another object
+sql/field_then_other_method	fixed/sql/field_then_other_method.cr	17	@db.exec("DELETE	sql	remote	must-not	must-not	must-not	-	a bound parameter
+shell/backticks_inline	flawed/shell/backticks_inline.cr	9	output = `ping	shell	remote	must	must	must	-	backticks with a pasted value
+shell/backticks_inline	fixed/shell/backticks_inline.cr	9	output = Process.run("ping"	shell	remote	must-not	must-not	must-not	-	whole arguments, no shell
+shell/earlier_line	flawed/shell/earlier_line.cr	10	listed = system(command)	shell	remote	known-miss	must	must	syntax:one-call	built on an earlier line (2710 ruling, item 2)
+shell/earlier_line	fixed/shell/earlier_line.cr	10	listed = system(command)	shell	remote	must-not	must-not	must-not	-	quoted with Process.quote
+shell/plus_concat	flawed/shell/plus_concat.cr	9	known = system(	shell	remote	known-miss	must	must	syntax:one-call	built with + (2710 ruling, item 2)
+shell/plus_concat	fixed/shell/plus_concat.cr	9	known = Process.run(	shell	remote	must-not	must-not	must-not	-	whole arguments, no shell
+shell/shell_true	flawed/shell/shell_true.cr	9	status = Process.run(	shell	remote	must	must	must	-	shell: true with a pasted value
+shell/shell_true	fixed/shell/shell_true.cr	9	status = Process.run(	shell	remote	must-not	must-not	must-not	-	whole arguments, no shell
+shell/program_picked	flawed/shell/program_picked.cr	11	status = Process.run(	shell	remote	must	must	must	-	the pasted value picks the program
+shell/program_picked	fixed/shell/program_picked.cr	11	status = Process.run(	shell	remote	must-not	known-false	must-not	taint:table-lookup	the program looked up in a constant table
+shell/sh_c_argument	flawed/shell/sh_c_argument.cr	9	Process.new("sh"	shell	remote	must	known-miss	must	taint:sink	sh -c with a pasted value
+shell/sh_c_argument	fixed/shell/sh_c_argument.cr	9	Process.new("notify-send"	shell	remote	must-not	must-not	must-not	-	a whole argument, no shell
+shell/socket_line	flawed/shell/socket_line.cr	11	system("notify-send	shell	remote	must	known-miss	must	taint:source	a line from a local socket client
+shell/socket_line	fixed/shell/socket_line.cr	11	Process.run("notify-send"	shell	remote	must-not	must-not	must-not	-	a whole argument, no shell
+shell/helper_other_class	flawed/shell/helper_other_class.cr	6	system("ping	shell	remote	must	known-miss	must	taint:other-object	a helper of another class runs it
+shell/helper_other_class	fixed/shell/helper_other_class.cr	6	Process.run("ping"	shell	remote	must-not	must-not	must-not	-	whole arguments, no shell
+path/inline_join	flawed/path/inline_join.cr	12	File.read(File.join(@root, name))	path	remote	must	must	must	-	a name from the request joined under the folder
+path/inline_join	fixed/path/inline_join.cr	13	File.read(File.join(@root, name))	path	remote	must-not	must-not	must-not	-	an anchored name check raises first
+path/path_slash	flawed/path/path_slash.cr	12	path = Path[@root] / name	path	remote	known-miss	known-miss	must	syntax:sink taint:sink	joined with Path#/ (2710 ruling, item 2)
+path/path_slash	fixed/path/path_slash.cr	13	path = Path[@root] / name	path	remote	must-not	must-not	must-not	-	an anchored name check raises first
+path/array_join	flawed/path/array_join.cr	12	target = [@root	path	remote	known-miss	known-miss	must	syntax:sink taint:sink	joined with Array#join; recorded missed in the fixture
+path/array_join	fixed/path/array_join.cr	13	target = [@root	path	remote	must-not	must-not	must-not	-	an anchored name check raises first
+path/bare_basename	flawed/path/bare_basename.cr	13	File.write(File.join(@root, File.basename(name)), body)	path	remote	must	must	must	-	a bare basename can be ..
+path/bare_basename	fixed/path/bare_basename.cr	13	File.write(File.join(@root, "#{File.basename(name)}.upload"), body)	path	remote	known-false	known-false	must-not	syntax:one-sided-basename taint:one-sided-basename	a basename with literal text after it
+path/test_ignored	flawed/path/test_ignored.cr	13	context.response.print File.read	path	remote	known-miss	known-miss	must	syntax:test-rule taint:test-rule	the test's answer only picks a log line
+path/test_ignored	fixed/path/test_ignored.cr	13	context.response.print File.read	path	remote	must-not	must-not	must-not	-	the test raises first
+path/check_after_use	flawed/path/check_after_use.cr	12	data = File.read	path	remote	known-miss	known-miss	must	syntax:test-rule taint:test-rule	the check comes after the read
+path/check_after_use	fixed/path/check_after_use.cr	13	data = File.read	path	remote	must-not	must-not	must-not	-	the check raises first
+path/url_segment	flawed/path/url_segment.cr	13	full = File.expand_path	path	remote	must	must	must	-	a decoded request path joined under the folder
+path/url_segment	fixed/path/url_segment.cr	13	full = File.expand_path	path	remote	known-false	known-false	must-not	syntax:check-on-result taint:check-on-result	the expanded path must stay under the folder, or it raises
+path/hashed_name	flawed/path/hashed_name.cr	14	File.write(File.join(@root, key), body)	path	remote	must	must	must	-	a key from the request used as a file name
+path/hashed_name	fixed/path/hashed_name.cr	14	File.write(File.join(@root, Digest	path	remote	must-not	known-false	must-not	taint:taint-lacks-syntax-stop	a hex digest of the key
+path/gsub_class	flawed/path/gsub_class.cr	13	context.response.print File.read	path	remote	must	must	must	-	the kept class has / and .
+path/gsub_class	fixed/path/gsub_class.cr	13	context.response.print File.read	path	remote	known-false	known-false	must-not	syntax:no-stop-through-local taint:no-stop-through-local	the kept class has neither / nor .
+path/whole_path_open	flawed/path/whole_path_open.cr	12	context.response.print File.read(name)	path	remote	known-miss	known-miss	must	syntax:sink taint:sink	a whole path, no join: the syntax query reads joins
+path/whole_path_open	fixed/path/whole_path_open.cr	13	context.response.print File.read(File.join	path	remote	must-not	must-not	must-not	-	an anchored name check raises first
+path/helper_class	flawed/path/helper_class.cr	9	File.read(File.join(@root, name))	path	remote	must	known-miss	must	taint:other-object	a helper of another class joins it
+path/helper_class	fixed/path/helper_class.cr	10	File.read(File.join(@root, name))	path	remote	must-not	must-not	must-not	-	the helper checks the name first
+path/json_rpc_arg	flawed/path/json_rpc_arg.cr	12	@output.puts File.read	path	local	must	known-miss	must	taint:source	an argument of a JSON-RPC line
+path/json_rpc_arg	fixed/path/json_rpc_arg.cr	13	@output.puts File.read	path	local	must-not	must-not	must-not	-	an anchored name check raises first
+path/client_response	flawed/path/client_response.cr	11	File.write(File.join	path	remote	must	known-miss	must	taint:source	a name another server's answer gives
+path/client_response	fixed/path/client_response.cr	12	File.write(File.join	path	remote	must-not	must-not	must-not	-	an anchored name check raises first
+path/imported_rows	flawed/path/imported_rows.cr	13	File.write(File.join	path	remote	must	known-miss	must	taint:source	a name from a row of a copy someone else made
+path/imported_rows	fixed/path/imported_rows.cr	14	File.write(File.join	path	remote	must-not	must-not	must-not	-	an anchored name check raises first
+path/device_record	flawed/path/device_record.cr	17	File.rename(	path	remote	must	known-miss	must	taint:source	a label from a record another device wrote
+path/device_record	flawed/path/device_record.cr	16	record = DeviceRecord.from_json(File.read(File.join(@inbox, entry)))	path	none	must-not	must-not	must-not	-	a name a directory listing gives
+path/device_record	fixed/path/device_record.cr	18	File.rename(	path	remote	known-false	must-not	must-not	syntax:check-on-call	an anchored label check raises first
+path/temp_name_parts	flawed/path/temp_name_parts.cr	7	path = File.join(dir	path	remote	must	known-miss	must	taint:other-object	a prefix and an extension from the request, through a public method
+path/temp_name_parts	fixed/path/temp_name_parts.cr	8	path = File.join(dir	path	remote	must-not	must-not	must-not	-	both checked against anchored classes first; master is quiet here only through testsVariable, which takes any test-named call on the variable, raising or not (path/test_ignored is its flawed twin)
+path/link_argument	flawed/path/link_argument.cr	7	puts File.read	path	remote	must	known-miss	must	taint:source	a path from a link on the command line
+path/link_argument	flawed/path/link_argument.cr	7	puts File.read	path	local	-	known-false	-	taint:wrong-kind	the same line read from ARGV as local input; a link is remote by ruling
+path/link_argument	fixed/path/link_argument.cr	7	puts File.read	path	remote	known-false	must-not	must-not	syntax:check-at-top-level	read only when the name matches an anchored class
+path/link_argument	fixed/path/link_argument.cr	7	puts File.read	path	local	-	known-false	-	taint:wrong-kind	the same line read from ARGV as local input; a link is remote by ruling
+remote/headers	flawed/remote/headers.cr	13	@db.exec(	sql	remote	must	must	must	-	a request header
+remote/headers	fixed/remote/headers.cr	13	@db.exec(	sql	remote	must-not	must-not	must-not	-	a bound parameter
+remote/form_params	flawed/remote/form_params.cr	9	tagged = system(	shell	remote	must	must	must	-	a form field
+remote/form_params	fixed/remote/form_params.cr	9	tagged = Process.run(	shell	remote	must-not	must-not	must-not	-	whole arguments, no shell
+remote/cookies	flawed/remote/cookies.cr	14	context.response.print File.read	path	remote	must	must	must	-	a cookie
+remote/cookies	fixed/remote/cookies.cr	15	context.response.print File.read	path	remote	must-not	must-not	must-not	-	the cookie checked against a constant list first
+remote/body_try_gets	flawed/remote/body_try_gets.cr	13	@db.exec(	sql	remote	must	must	must	-	a line of the body, read through a block
+remote/body_try_gets	fixed/remote/body_try_gets.cr	13	@db.exec(	sql	remote	must-not	must-not	must-not	-	a bound parameter
+remote/resource	flawed/remote/resource.cr	12	full = File.expand_path	path	remote	must	must	must	-	the request target
+remote/resource	fixed/remote/resource.cr	12	full = File.expand_path	path	remote	known-false	known-false	must-not	syntax:check-on-result taint:check-on-result	the expanded path must stay under the folder, or it raises
+remote/query_string	flawed/remote/query_string.cr	13	@db.exec(	sql	remote	must	must	must	-	the raw query string
+remote/query_string	fixed/remote/query_string.cr	13	@db.exec(	sql	remote	must-not	must-not	must-not	-	a bound parameter
+remote/req_variable	flawed/remote/req_variable.cr	7	system("espeak	shell	remote	must	must	must	-	a request named req
+remote/req_variable	fixed/remote/req_variable.cr	7	Process.run("espeak"	shell	remote	known-false	must-not	must-not	syntax:by-design-syntax	a whole argument, no shell; text after a literal "hello " in one argument, with no shell, cannot become an option or a second command
+remote/ivar_request	flawed/remote/ivar_request.cr	9	system("logger	shell	remote	must	must	must	-	a request kept as @request
+remote/ivar_request	fixed/remote/ivar_request.cr	9	Process.run("logger"	shell	remote	must-not	must-not	must-not	-	whole arguments, no shell
+remote/record_named_request	fixed/remote/record_named_request.cr	8	File.write(File.join(root, request.path)	path	none	known-false	known-false	must-not	syntax:false-source taint:false-source	a record named request, from a constant list: not HTTP
+approx/two_objects	flawed/approx/two_objects.cr	20	system("ping -c 1 #{asked.host}")	shell	remote	must	must	must	-	the object given the request's host
+approx/two_objects	flawed/approx/two_objects.cr	21	system("ping -c 1 #{local.host}")	shell	remote	known-false	must-not	must-not	syntax:by-design-syntax	another object of the same class, given fixed text
+approx/yield_two_callers	flawed/approx/yield_two_callers.cr	18	@words.each_word(context	shell	remote	must	known-miss	must	taint:block	the caller that yields the request's words
+approx/yield_two_callers	flawed/approx/yield_two_callers.cr	19	@words.each_word("alpha beta")	shell	remote	known-false	must-not	must-not	syntax:by-design-syntax	the same method, another caller, fixed text
+approx/same_arity_overloads	flawed/approx/same_arity_overloads.cr	16	@db.query_all(sql, id, as: String)	sql	remote	must-not	must-not	must-not	-	the overload the call reaches; its statement is fixed text
+approx/same_arity_overloads	flawed/approx/same_arity_overloads.cr	20	@db.query_all(sql, *args, as: String)	sql	remote	must-not	must-not	must-not	-	an overload the call does not reach
+approx/handle_from_path	flawed/approx/handle_from_path.cr	16	File.open(File.join(	path	remote	must	must	must	-	a file name from the request
+approx/handle_from_path	flawed/approx/handle_from_path.cr	18	system("logger	shell	remote	known-false	must-not	must-not	syntax:by-design-syntax	a length read from the open file, not text from the path
+approx/build_not_sql	flawed/approx/build_not_sql.cr	23	TraceExporter.build(	sql	remote	known-false	known-false	must-not	syntax:name-match-build taint:name-match-build	build on something that is not a database
+approx/build_not_sql	flawed/approx/build_not_sql.cr	24	@db.prepare(	sql	remote	must	must	must	-	prepare on a database
+approx/anchored_regex_return	flawed/approx/anchored_regex_return.cr	17	"#{id}.md"	path	remote	known-false	known-false	must-not	syntax:check-in-callee taint:check-in-callee	an id returned only when it matches an anchored class
+approx/anchored_regex_return	flawed/approx/anchored_regex_return.cr	19	"#{raw}.md"	path	remote	must	must	must	-	the raw id
+approx/handle_from_path	flawed/approx/handle_from_path.cr	17	text = LineSummary.build(file)	sql	remote	must-not	must-not	must-not	-	a method named build given a file handle; not SQL
+remote/req_whole_argument	flawed/remote/req_whole_argument.cr	7	Process.run("espeak", [text])	shell	remote	known-miss	known-miss	must	syntax:sink taint:sink	the whole argument is the value, so it can be an option
+remote/req_whole_argument	fixed/remote/req_whole_argument.cr	7	Process.run("espeak", ["--", text])	shell	remote	must-not	must-not	must-not	-	after --, the value cannot be an option
+sql/prepare_lowercase	flawed/sql/prepare_lowercase.cr	13	@db.prepare(	sql	remote	must	must	must	-	a value pasted into a statement that starts with no capital keyword
+sql/prepare_lowercase	fixed/sql/prepare_lowercase.cr	13	@db.prepare(	sql	remote	must-not	known-false	must-not	taint:bound-value-as-sql	a bound parameter; the taint query reads exec on a prepared statement as running its first argument as SQL
+sql/query_each_value	flawed/sql/query_each_value.cr	13	@db.query_each(	sql	remote	must	must	must	-	a value pasted into a statement run by query_each
+sql/query_each_value	fixed/sql/query_each_value.cr	13	@db.query_each(	sql	remote	must-not	must-not	must-not	-	a bound parameter
+path/bare_basename	flawed/path/bare_basename.cr	14	"up-#{File.basename(name)}.upload"	path	remote	must-not	must-not	must-not	-	a basename with literal text on both sides cannot be .. or hold /

@@ -1,0 +1,30 @@
+fixture	method	kind	truth_cases	note
+SqlInterpolation/test.cr	missed	missed	sql/earlier_line sql/plus_concat	built on an earlier line, and built with +
+SqlInterpolation/test.cr	false_positive	false_positive	-	a message that starts like SQL; not a statement, so not a flaw shape this set holds
+ShellInterpolation/test.cr	missed	missed	shell/earlier_line shell/plus_concat	built on an earlier line, and built with +
+UncheckedPathJoin/test.cr	missed	missed	path/test_ignored	a test that does not guard the join counts as a check
+UncheckedPathJoin/test.cr	missed_again	missed	path/array_join path/path_slash	Array#join and Path#/
+LocalTaint/test.cr	missed	missed	sql/field_then_other_method shell/helper_other_class path/helper_class	through an instance variable, and into a method of another object
+LocalTaint/test.cr	false_positive	false_positive	approx/handle_from_path	a call taken to give back what it was given; the both-branches case is fixture only
+WireToSink/test.cr	missed	missed	path/check_after_use	a check written after the use
+WireToSink/test.cr	false_positive	false_positive	-	a test of another spelling of the same value; fixture only
+SqlBuiltEarlier/test.cr	missed	missed	-	outside this set: SqlBuiltEarlier is not an alert query; a later set
+SqlBuiltEarlier/test.cr	false_positive	false_positive	-	outside this set; a later set
+UnescapedHtml/test.cr	missed	missed	-	outside this set's classes (HTML); a later set
+UnescapedHtml/test.cr	false_positive	false_positive	-	outside this set's classes (HTML); a later set
+SizeFromWire/test.cr	missed	missed	-	outside this set's classes (sizes); a later set
+SizeFromWire/test.cr	false_positive	false_positive	-	outside this set's classes (sizes); a later set
+RescueAdmits/test.cr	missed?	missed	-	outside this set's classes (admission); a later set
+LooseFileMode/test.cr	missed	missed	-	outside this set's classes (file modes); a later set
+LooseFileMode/test.cr	false_positive	false_positive	-	outside this set's classes (file modes); a later set
+UnboundedRead/test.cr	missed_limit_unused	missed	-	outside this set's classes (sizes); a later set
+UnboundedRead/test.cr	missed_on_object	missed	-	outside this set's classes (sizes); a later set
+UnboundedRead/test.cr	false_positive	false_positive	-	outside this set's classes (sizes); a later set
+WorkBeforeAdmission/test.cr	missed_unadmitted	missed	-	outside this set's classes (admission); a later set
+WorkBeforeAdmission/test.cr	handle_missed_helper	missed	-	outside this set's classes (admission); a later set
+WorkBeforeAdmission/test.cr	handle_false_positive	false_positive	-	outside this set's classes (admission); a later set
+SecretCompare/test.cr	missed	missed	-	outside this set's classes (secrets); a later set
+SecretCompare/test.cr	false_positive	false_positive	-	outside this set's classes (secrets); a later set
+SecretPrinted/test.cr	missed	missed	-	outside this set's classes (secrets); a later set
+SecretPrinted/test.cr	false_positive	false_positive	-	outside this set's classes (secrets); a later set
+VerdictDropped/test.cr	missed	missed	-	outside this set's classes (verdicts); a later set
