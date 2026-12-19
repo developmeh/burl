@@ -103,7 +103,7 @@ Acceptance is also available from the command line, which is how you handle a no
     burl-backend guidance notes.burl NOTE show
     burl-backend guidance notes.burl NOTE accept
 
-`NOTE` is a note's id or stable id. See [stable ids](notebooks-and-tree.md#stable-ids-and-history). `show` prints every level of the chain, outermost first. `accept` prints the text and who last changed it, then waits for you to type `accept` at the terminal; it needs identity on for the notebook (Settings > Identity) and your key unlocked, and it does nothing when run from a script. The other verbs are `unaccept`, `stop`, `unstop`, `enable` and `disable`, and each asks for its own name the same way. `stop` makes a note the end of the chain, so its descendants inherit nothing from above it.
+`NOTE` is a note's id or stable id. See [stable ids](notebooks-and-tree.md#stable-ids-and-history). `show` prints every level of the chain, outermost first. `accept` prints the text and who last changed it, then waits for you to type `accept` at the terminal; it needs identity on for the notebook (Settings > Identity) and your key unlocked, and it does nothing when run from a script. The other verbs are `unaccept`, `stop`, `unstop`, `enable` and `disable`; each asks for its own name the same way and needs identity on too. Only the command line withdraws an acceptance or sets a stop, so a notebook with identity off turns identity on first. `stop` makes a note the end of the chain, so its descendants inherit nothing from above it.
 
 Guidance you signed before burl began counting signed guidance keeps its old signature until the note is saved again. To sign all of it in one run, on a machine that holds your key:
 

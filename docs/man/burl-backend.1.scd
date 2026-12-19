@@ -480,9 +480,11 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	from standard input: with no terminal, or any other answer, it
 	writes nothing and exits 1. It then asks this machine's key for
 	the file to sign; with the key locked in ssh-agent it writes
-	nothing. *accept*, *enable* and *disable* need identity on for
-	_PATH_ (Settings > Identity); without it, accept in burl and
-	change the setting in burl's Settings. These verbs are not MCP
+	nothing. All six need identity on for _PATH_ (Settings >
+	Identity). Without it, accept in burl and change the setting in
+	burl's Settings; *unaccept*, *stop* and *unstop* have no control
+	in burl, so a notebook with identity off turns identity on
+	first. These verbs are not MCP
 	tools, on purpose: an assistant that could accept or stop
 	guidance could lift its own constraints. The typed word stops a
 	program with no terminal; it does not stop one that makes its
