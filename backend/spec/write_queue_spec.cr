@@ -163,12 +163,11 @@ describe Burl::WriteQueue do
       holding_the_write_lock(path) do
         wq_now { expect_raises(Burl::Queued) { notes.merge_body(note.id, "one\nTWO", read) } }
       end
-      other = Burl::Database.open(path)
-      begin
-        Burl::Notes.new(other.db).merge_body(note.id, "one\nzwei", read)
-      ensure
-        other.close
-      end
+      # The other process's write, made with the queue detached so it
+      # lands directly, as another process's would.
+      Burl::WriteQueue.detach(db.db)
+      notes.merge_body(note.id, "one\nzwei", read)
+      queue = Burl::WriteQueue.attach(db.db, path)
       queue.land!(notes).emptied.should be_true
       db.db.query_one("SELECT body FROM notes WHERE id = ?", note.id, as: String).should eq("one\nzwei")
       db.db.query_all("SELECT theirs_text, origin FROM write_conflicts WHERE note_stable_id = ?",

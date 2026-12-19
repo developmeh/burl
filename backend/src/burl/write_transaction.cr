@@ -273,7 +273,7 @@ module Burl
     getter refused : Exception
 
     def initialize(@seq : Int64, @note : String, @refused : Exception)
-      super()
+      @code = -4
       @message = "another process is writing this file, so this change waits " \
                  "beside it and is added once that process is done."
     end
