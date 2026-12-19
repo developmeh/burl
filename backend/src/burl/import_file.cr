@@ -43,8 +43,14 @@ module Burl
     # or a damaged store is still told so in those words. What the tree
     # does not cover is not judged here: a file setting's time and device
     # (ADR-0040, section 3), shaders and bindings.
-    private def self.record_checks!(tconn : DB::Connection, recorded : String) : Nil
-      raise Refused.new(RECORD_MISMATCH) unless Merkle.new(tconn).compute.root_hash == recorded
+    #
+    # The refusal says whether the person can be offered the rebuild
+    # (`import_rebuild.cr`): a whole copy, on its first read. The fork is
+    # told apart here, on the file as it arrived, stamp and all.
+    private def self.record_checks!(conn : DB::Connection, tconn : DB::Connection, claims : Claims,
+                                    unstamped : Bool) : Nil
+      return if Merkle.new(tconn).compute.root_hash == claims.theirs_root
+      raise RecordMismatch.new(way_through: !unstamped && !fork_claimed?(conn, tconn, claims))
     end
 
     # The copy taken at rest, judged as a file, opened, its lineage proven,
@@ -76,7 +82,8 @@ module Burl
     # schema *after* the probes have repaired everything they know how to
     # repair, and anything still extra is structure this build has never
     # seen. Missing is `Migrate`'s business, extra is this one's.
-    private def self.prepare_file(db : Database, source_path : String, from_network : Bool = false) : Prepared
+    private def self.prepare_file(db : Database, source_path : String, from_network : Bool = false,
+                                  rebuild_record : Bool = false) : Prepared
       scratch = PrivateTemp.create("burl-import", ".burl")
       theirs = nil.as(Database?)
       begin
@@ -87,9 +94,8 @@ module Burl
         # it as that open did: one finding no live root writes one, where
         # the sweep had dropped it (`import_validation_spec.cr`, the block
         # relabelled as settings).
-        opened = Database.open_reader(scratch, read_only: true)
+        opened, source, rebuilt = read_or_rebuild(db, scratch, rebuild_record)
         theirs = opened
-        source = read_file(db, opened)
         base =
           if source.vouched
             # No home record to read yet: the drain writes it.
@@ -111,7 +117,7 @@ module Burl
         # found nothing to move, and the UI draws it as a success
         # (`App#preview_copy!`).
         detail = source.theirs_root == base ? "import successful, no changes" : nil
-        Prepared.new(source, base, detail, scratch, TheirsStore.new(opened), theirs: opened)
+        Prepared.new(source, base, detail, scratch, TheirsStore.new(opened), theirs: opened, rebuilt: rebuilt)
       rescue ex
         theirs.try(&.close)
         discard_scratch(scratch)
@@ -122,10 +128,13 @@ module Burl
     # The copy's lineage proven, its objects checked and adopted, its rows
     # read: on two connections, home's (`conn`) and the copy's own
     # (`tconn`).
-    private def self.read_file(db : Database, theirs : Database) : Source
+    #
+    # `unstamped` reads it as a file burl never stamped, whatever lineage
+    # it claims (`.read_or_rebuild`).
+    private def self.read_file(db : Database, theirs : Database, unstamped : Bool = false) : Source
       db.db.using_connection do |conn|
         theirs.db.using_connection do |tconn|
-          claims = file_claims(conn, tconn)
+          claims = file_claims(conn, tconn, unstamped)
           refuse_bad_ordinals!(tconn, "main") # rule:fileordinals
 
           # `WriteTransaction.open`'s refusals, asked by hand before the
@@ -144,7 +153,7 @@ module Burl
           home = Merkle.new(conn)
           store = Merkle.new(tconn)
           checked = validate_file_objects!(home, store, claims.theirs_root)
-          record_checks!(tconn, claims.theirs_root)
+          record_checks!(conn, tconn, claims, unstamped)
           adopt_file!(conn, home, store, claims.theirs_root, checked)
           # A vouched base is the fork's tree, and this copy lacks its note
           # and root objects, so `.require_base!` would refuse it. It is
@@ -254,7 +263,11 @@ module Burl
     # contributed as a theirs-side deletion and reverts it, silently. That
     # is #224. Named and not merely present in `objects`: a store holds a
     # root for every state it passed *through*.
-    private def self.file_claims(conn : DB::Connection, tconn : DB::Connection) : Claims
+    #
+    # `unstamped` is a copy whose record this import rebuilt
+    # (`import_rebuild.cr`): it claims no lineage and no fork vouches for
+    # it, so its base is discovered or the import stops.
+    private def self.file_claims(conn : DB::Connection, tconn : DB::Connection, unstamped : Bool = false) : Claims
       claims = Copies.own_claims(tconn)
       joined = claims.compact_map do |(id, root)|
         at = Copies.claimed_at(conn, id)
@@ -268,7 +281,10 @@ module Burl
       theirs_root = rows.find { |row| row[0] == "live" }.try(&.[1]) ||
                     raise Refused.new("the source has no live merkle root to drain")
 
-      if id = copy_id
+      if unstamped # rule:rebuildunstamped
+        copy_id = nil
+        claimed = nil
+      elsif id = copy_id
         recorded = recorded_base(conn, id)
         descendant = claims.any? do |(claim, _)|
           !Copies.known?(conn, claim)
@@ -295,6 +311,7 @@ module Burl
         begin
           discovered = discover_base(conn, theirs_root, rows.map { |(name, hash, at, _)| {name, hash, at} })
         rescue ex : NoCommonRoot
+          raise ex if unstamped
           pins = rows.to_h { |row| {row[0], row[1]} }
           vouched = vouched_base(conn, Merkle.new(tconn), theirs_root, claims, pins, ex) # rule:filevouch
           copy_id = vouched.copy_id

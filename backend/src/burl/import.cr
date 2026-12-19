@@ -321,7 +321,10 @@ module Burl
       # Plan 1857 FORKDECOR: the decoration changes the drain made, as
       # `Report#decoration` predicts. A fork that changed only its
       # decoration has an unmoved tree, and is not `nothing_to_do`.
-      decoration_changed : Int32 = 0 do
+      decoration_changed : Int32 = 0,
+      # Plan 2542 REBUILDWAY: the copy did not match its own record, and
+      # was taken with that record rebuilt (`import_rebuild.cr`).
+      rebuilt : Bool = false do
       # What receive and `burl-backend merge` say of a drain (ADR-0054,
       # *No window*): the notes it changed on arrival, the rows waiting,
       # and the proposal they wait in.
@@ -577,7 +580,10 @@ module Burl
       identity_kept : Array(IdentityKept) = [] of IdentityKept,
       # Plan 1857 FORKDECOR: one row of words per decoration change, from
       # `DecorDrain.plan`, the plan `Pass#apply!` applies.
-      decoration : Array(String) = [] of String do
+      decoration : Array(String) = [] of String,
+      # Plan 2542 REBUILDWAY: the copy does not match its own record, and
+      # this is what taking it with that record rebuilt would do.
+      rebuilt : Bool = false do
       # Nothing would queue. Deliberately not "nothing would change":
       # most drains change a great deal and ask nothing, which is the
       # answer somebody hovering over the menu item wants.
@@ -1030,14 +1036,14 @@ module Burl
     # already be at this build's format (`.refuse_unjudged_file!`).
     def self.apply!(db : Database, source_path : String,
                     device : String = DeviceId.current, origin : String? = nil,
-                    from_network : Bool = false) : Result
+                    from_network : Bool = false, rebuild_record : Bool = false) : Result
       # Plan 285 (lane-busywrites; the audit, note 404): several windows
       # that must not be cut off part way, so this waits for the lock even
       # inside a caller's refuse-at-once scope (the UI's frame).
       WriteTransaction.waiting do
         Trace::Db.span("burl.import.apply", db) do |span|
           check_source_file!(db.path, source_path)
-          prepared = prepare_file(db, source_path, from_network)
+          prepared = prepare_file(db, source_path, from_network, rebuild_record)
           # Only a stamped copy gets a consumed record written back into it:
           # there is no row to update in a file burl did not stamp, and
           # minting one would be this database writing its bookkeeping into
@@ -1049,8 +1055,9 @@ module Burl
             end
             nil
           end
-          drain!(db, span, prepared, device, origin || File.basename(source_path, ".burl"), stamp,
+          result = drain!(db, span, prepared, device, origin || File.basename(source_path, ".burl"), stamp,
             source_name: File.basename(source_path))
+          prepared.rebuilt ? result.copy_with(rebuilt: true) : result
         ensure
           prepared.try { |p| release(p) }
         end
@@ -1431,7 +1438,7 @@ module Burl
     # "refused, and here is why" would be the one lie this method exists
     # to prevent.
     def self.report(home : Database, source_path : String,
-                    device : String = DeviceId.current) : Report
+                    device : String = DeviceId.current, rebuild_record : Bool = false) : Report
       Trace::Db.span("burl.import.report", home) do |span|
         # Asked of the real database before anything is copied. It is the
         # one gate that is about *which file this is*, and the mirror below
@@ -1454,7 +1461,7 @@ module Burl
           home.db.exec "VACUUM INTO :path", mirror_path
           mirror = Database.open(mirror_path)
           begin
-            report = report_on(mirror, source_path, device)
+            report = report_on(mirror, source_path, device, rebuild_record)
             note_report(span, report)
             report
           ensure
@@ -1541,8 +1548,8 @@ module Burl
     # read" for a poisoned statement to pin, because there is no file
     # left to read.
     private def self.report_on(mirror : Database, source_path : String,
-                               device : String) : Report
-      prepared = prepare_file(mirror, source_path)
+                               device : String, rebuild_record : Bool = false) : Report
+      prepared = prepare_file(mirror, source_path, rebuild_record: rebuild_record)
       source = prepared.source
       # Asked of the mirror, which is home's own `merkle_roots` — the
       # base was chosen out of these rows, so this is the row that
@@ -1558,7 +1565,8 @@ module Burl
           nothing_to_do: runs.zero? && decoration.empty?, detail: detail,
           notes: [] of NoteChange, blocks: [] of BlockChange, conflict_count: 0,
           base_name: chosen.try(&.name), base_kind: chosen.try(&.kind),
-          base_created_at: chosen.try(&.created_at), fork: fork, runs: runs, decoration: decoration)
+          base_created_at: chosen.try(&.created_at), fork: fork, runs: runs, decoration: decoration,
+          rebuilt: prepared.rebuilt)
       end
 
       notes = [] of NoteChange
@@ -1658,7 +1666,8 @@ module Burl
         base_created_at: chosen.try(&.created_at), fork: fork,
         attachment_count: attachment_count, attachment_bytes: attachment_bytes, settings: settings,
         identity_links: identity_links, runs: runs, identity_revocations: identity_revocations,
-        revocations_arrived: revocations_arrived, identity_kept: identity_kept, decoration: decoration)
+        revocations_arrived: revocations_arrived, identity_kept: identity_kept, decoration: decoration,
+        rebuilt: prepared.rebuilt)
     ensure
       prepared.try { |p| release(p) }
     end
@@ -1799,7 +1808,10 @@ module Burl
       consumed_detail : String?,
       scratch : String?,
       byte_source : AttachmentBytes,
-      theirs : Database? = nil
+      theirs : Database? = nil,
+      # The copy did not match its own record, which was rebuilt on the
+      # scratch before this read (`import_rebuild.cr`).
+      rebuilt : Bool = false
 
     # The source's bytes, copied to `scratch` (made by `PrivateTemp`, so
     # owner-only). Not `File.copy`, which gives the copy the source's mode
@@ -4838,5 +4850,7 @@ end
 require "./import_file"
 # A fork drained into a copy that did not make it (plan 2028, option A).
 require "./import_vouch"
+# A copy that does not match its own record, taken on a person's say (plan 2542).
+require "./import_rebuild"
 # A trusted sender's policy settles what it decides on arrival (MR-TRUST).
 require "./import_policy"

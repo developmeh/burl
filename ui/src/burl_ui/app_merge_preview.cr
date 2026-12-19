@@ -78,6 +78,9 @@ module Burl
       # Where a pulled file came from (ADR-0055), handed to the drain for
       # the shortcuts it carries. Nil for a copy picked in the browser.
       @merge_preview_origin : String? = nil
+      # Whether the preview is of the copy with its record rebuilt, on the
+      # person's say (plan 2542; `app_import_unsigned.cr`). Apply says it again.
+      @merge_preview_rebuild : Bool = false
 
       # What the apply had to say beyond the counts: a divergence from
       # the preview, or a refusal. Drawn in the panel it belongs to
@@ -116,9 +119,9 @@ module Burl
       # reasoning `#browse_hint_error?`'s own comment states. Reported
       # twice as "the feature is broken" when the only thing actually
       # wrong was the colour it was drawn in.
-      def preview_copy!(path : String, origin : String? = nil) : Nil
+      def preview_copy!(path : String, origin : String? = nil, rebuild : Bool = false) : Nil
         flush_body! if @body_autosaver.dirty?
-        report = @db.import_report(path)
+        report = @db.import_report(path, rebuild_record: rebuild)
 
         if report.nothing_to_do
           @browse_notice = report.detail || "import successful, no changes"
@@ -128,6 +131,7 @@ module Burl
         @merge_preview = report
         @merge_preview_path = path
         @merge_preview_origin = origin
+        @merge_preview_rebuild = rebuild
         @merge_preview_note = nil
         close_file_browser!
         @mode = Mode::MergePreview
@@ -141,7 +145,7 @@ module Burl
         # Where you were, taken before the merge writes anything: the note,
         # the tree's expansion and the caret (N3, note 1523).
         place = merge_place
-        result = @db.import_from!(path, origin: @merge_preview_origin)
+        result = @db.import_from!(path, origin: @merge_preview_origin, rebuild_record: @merge_preview_rebuild) # rule:importapplysay
         # A file the Pull panel rebuilt by diff carries home's history,
         # which joins this notebook only once its tree is merged
         # (`SyncExchange.keep_pulled!`); any other copy keeps nothing.
@@ -341,6 +345,7 @@ module Burl
         @merge_preview = nil
         @merge_preview_path = nil
         @merge_preview_origin = nil
+        @merge_preview_rebuild = false
         @merge_preview_note = nil
       end
 
@@ -384,8 +389,8 @@ module Burl
         # where the next one starts" shape the other panels use, so a
         # future section below it has somewhere to begin.
         button_y = y + h - MERGE_PREVIEW_PAD - MERGE_PREVIEW_BUTTON_H
-        draw_merge_preview_body(report, x,
-          y + MERGE_PREVIEW_TITLE_H + MERGE_PREVIEW_PAD, text_w, button_y)
+        draw_merge_preview_body(report, x, y + MERGE_PREVIEW_TITLE_H + MERGE_PREVIEW_PAD, text_w,
+          draw_preview_rebuilt(x + MERGE_PREVIEW_PAD, button_y))
         half = (text_w - MERGE_PREVIEW_PAD) // 2
         apply = Raylib::Rectangle.new(
           x: (x + MERGE_PREVIEW_PAD).to_f32, y: button_y.to_f32,

@@ -959,6 +959,7 @@ module Burl
             row += PULL_LINE_H
           end
         end
+        row = draw_pull_stop(left, row, text_w)
         # Send's lines in the same place, under the fields they read. A
         # check of either gesture clears the other's, so the two never
         # stack (`app_send.cr`).

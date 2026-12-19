@@ -2350,8 +2350,8 @@ module Burl
     # `from_network` is a copy that arrived over the network (`POST
     # /receive`), which is refused unless it is at this build's format.
     def import_from!(source_path : String, origin : String? = nil,
-                     from_network : Bool = false) : Import::Result
-      Import.apply!(self, source_path, origin: origin, from_network: from_network)
+                     from_network : Bool = false, rebuild_record : Bool = false) : Import::Result
+      Import.apply!(self, source_path, origin: origin, from_network: from_network, rebuild_record: rebuild_record)
     end
 
     # What `#import_from!` *would* do, having done none of it (#149).
@@ -2366,8 +2366,8 @@ module Burl
     # Here beside `#import_from!` for that method's reason: a caller
     # holding a `Database` should not have to know which module
     # implements a verb.
-    def import_report(source_path : String) : Import::Report
-      Import.report(self, source_path)
+    def import_report(source_path : String, rebuild_record : Bool = false) : Import::Report
+      Import.report(self, source_path, rebuild_record: rebuild_record)
     end
 
     # The conflict queue a drain left behind, and the two verbs over it

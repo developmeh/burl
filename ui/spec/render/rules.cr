@@ -667,6 +667,9 @@ class Manifest
   getter merge_preview_lines : Array(String)
   getter merge_preview_shown : Array(String)
   getter merge_preview_count : Array(String)
+  # A stop for a copy's record (plan 2542): the browser's row and button,
+  # Pull's row and the preview's rows, each "" when the frame draws none.
+  getter import_stop : Hash(String, String)
   # The held-forks panel: each row as `title | served | holds`, and the
   # question open over it ("" when none).
   getter held_forks_rows : Array(String)
@@ -1234,6 +1237,7 @@ class Manifest
     @merge_preview_lines = preview.try(&.["lines"]?.try(&.as_a.map(&.as_s))) || [] of String
     @merge_preview_shown = preview.try(&.["shown"]?.try(&.as_a.map(&.as_s))) || [] of String
     @merge_preview_count = preview.try(&.["count"]?.try(&.as_a.map(&.as_s))) || [] of String
+    @import_stop = j["import_stop"]?.try(&.as_h.transform_values(&.as_s)) || {} of String => String
     find = j["find"]?
     @find_query = find.try(&.["query"].as_s) || ""
     @find_scope = find.try(&.["scope"].as_s) || "all"
@@ -6463,6 +6467,14 @@ class Rules
         want = parts[1].to_i
         check "merge_preview_declined: expected #{want}, got #{@manifest.merge_preview_declined}" do
           @manifest.merge_preview_declined == want
+        end
+      when "import_stop_row", "import_stop_button", "import_stop_pull_row", "import_stop_preview"
+        # Plan 2542, REBUILDWAY: rest of line, as drawn; nothing after the
+        # word asserts the frame draws none.
+        want = line.split(' ', 2)[1]? || ""
+        got = @manifest.import_stop[parts[0].lchop("import_stop_")]? || ""
+        check "#{parts[0]}: expected #{want.inspect}, got #{got.inspect}" do
+          got == want
         end
       when "merge_preview_base"
         # The sentence #430's fields are rendered into, asserted as text

@@ -127,6 +127,11 @@ module Burl
             open_file_browser!(BrowsePurpose::ImportCopy)
             nil
           },
+          # The button under a stopped copy (plan 2542; `app_import_unsigned.cr`).
+          "import-unsigned" => -> {
+            import_unsigned!
+            nil
+          },
           # The context menu's *Fork...* (plan 412, F1), on the selected
           # note. With these two because a fork is the third kind of copy:
           # Save As writes all of it, Import takes one back, and this

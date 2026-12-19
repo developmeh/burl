@@ -97,6 +97,7 @@ module Burl
           held_forks_manifest(j)
         end
         merge_preview_manifest(j)
+        import_stop_manifest(j)
         j.field "link_picker" do
           j.object do
             j.field "open", link_picker_open?

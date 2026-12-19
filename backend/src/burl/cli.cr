@@ -22,6 +22,7 @@ require "./serve"
 require "./router"
 require "./code_cli"
 require "./cli_trust"
+require "./cli_rebuild"
 require "./cli_guidance_sign"
 require "./cli_guidance_guard"
 require "./upgrade_drive"
@@ -169,7 +170,7 @@ module Burl
 
     USAGE = <<-TEXT
       usage: burl-backend (create|open) PATH
-             burl-backend (report|merge) PATH COPY
+             burl-backend (report|merge) PATH COPY [--rebuild-record]
              burl-backend conflicts PATH
              burl-backend proposals PATH
              burl-backend resolve PATH ID (mine|theirs)
@@ -364,11 +365,11 @@ module Burl
         return usage(stderr) unless rest.size == 1
         count(rest[0], stdout)
       when "report"
-        return usage(stderr) unless rest.size == 2
-        report(rest[0], rest[1], stdout)
+        return usage(stderr) unless rebuild_args?(rest)
+        report(rest[0], rest[1], stdout, rest.size == 3)
       when "merge"
-        return usage(stderr) unless rest.size == 2
-        merge(rest[0], rest[1], stdout)
+        return usage(stderr) unless rebuild_args?(rest)
+        merge(rest[0], rest[1], stdout, rest.size == 3)
       when "proposals"
         return usage(stderr) unless rest.size == 1
         proposals(rest[0], stdout)
@@ -686,9 +687,9 @@ module Burl
     # `Import.report`'s mirror (`VACUUM INTO`) is the only statement run
     # on it. Any write added there breaks this guarantee, and cli_spec's
     # "leaves an older-schema PATH byte-identical" with it.
-    private def self.report(path : String, copy : String, stdout : IO) : Int32
+    private def self.report(path : String, copy : String, stdout : IO, rebuild : Bool = false) : Int32
       {path, copy}.each { |file| require_notebook_file!(file, "compare") }
-      with_source(path) { |db| render_report(db.import_report(copy), path, copy, stdout) }
+      with_source(path) { |db| render_report(report_import(db, copy, rebuild, stdout), path, copy, stdout) }
     end
 
     # Written as a pure function of a `Report` so a spec can hand it one
@@ -798,10 +799,10 @@ module Burl
     end
 
     # Do the drain.
-    private def self.merge(path : String, copy : String, stdout : IO) : Int32
+    private def self.merge(path : String, copy : String, stdout : IO, rebuild : Bool = false) : Int32
       require_notebook_file!(copy)
       with_database(path) do |db|
-        result = db.import_from!(copy)
+        result = merge_import(db, copy, rebuild, stdout)
         # A file `pull` rebuilt carries home's history, which joins PATH
         # only now that its tree is merged (`SyncExchange.keep_pulled!`).
         kept = SyncExchange.keep_pulled!(db, copy)

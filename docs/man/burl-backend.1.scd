@@ -92,12 +92,12 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	Create a new, empty database at _PATH_, or open an existing one.
 	Both fail if the file is not the shape expected.
 
-*report* _PATH_ _COPY_
+*report* _PATH_ _COPY_ [*--rebuild-record*]
 	Ask what merging _COPY_ into _PATH_ would do, without writing
 	anything. Prints the counts of changed notes and blocks, and
 	whether the merge would be clean.
 
-*merge* _PATH_ _COPY_
+*merge* _PATH_ _COPY_ [*--rebuild-record*]
 	Apply the merge *report* described. A block both sides changed in
 	a way that cannot compose is queued rather than blocking the
 	merge; see *conflicts* and *resolve*. Exits *CONFLICTS* (2) when
@@ -105,6 +105,16 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	prints *accepted* _N_*, waiting* _M_ *(proposal* _ID_*)*: the notes the
 	copy changed on arrival, the conflicts that wait, and the proposal
 	they wait in (see *proposals*).
+
+	A copy whose lines do not match its own record of them is stopped:
+	nothing is merged. With *--rebuild-record*, *merge* says so, then
+	waits for the word *rebuild* typed at the terminal; with no
+	terminal, or any other answer, nothing is merged. It then rebuilds
+	the record from the lines, in its own working copy and never in
+	_COPY_, and merges the result as an unsigned copy: no sender is
+	recorded for it. *report* with the flag shows what that merge would
+	do and asks nothing. The flag does nothing for a copy that matches
+	its record, and a fork cannot be merged this way.
 
 *conflicts* _PATH_
 	List the reintegration conflicts a past *merge* left queued: base,

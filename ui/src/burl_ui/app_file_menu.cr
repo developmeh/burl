@@ -1754,7 +1754,7 @@ module Burl
             # with the reason in its hint line, because the next move is
             # almost certainly to pick a different file out of the list
             # already on screen. See `#import_copy!`.
-            preview_copy!(path)
+            import_copy_picked(path)
           in BrowsePurpose::ImportTarget
             import_into!(path)
           in BrowsePurpose::AttachFile
@@ -2000,7 +2000,7 @@ module Burl
       private def file_browser_chrome_h : Int32
         FILE_BROWSER_TITLE_H + browse_header_h + browse_hint_lines.size * FILE_BROWSER_HINT_H +
           FILE_BROWSER_BUTTON_H + 2 * FILE_BROWSER_PAD +
-          (@browse_purpose.destination? ? FILE_BROWSER_NAME_H : 0) + export_links_h + fork_section_h
+          (@browse_purpose.destination? ? FILE_BROWSER_NAME_H : 0) + export_links_h + fork_section_h + import_stop_h
       end
 
       # The filename row's band (#248), between the list and the hint.
@@ -2486,6 +2486,7 @@ module Burl
         draw_file_browser_name
         draw_file_browser_hint
         draw_export_links
+        draw_import_stop
 
         # raygui sizes its own text from a global style property rather
         # than from the font it was handed, and that default is 10px --
@@ -2504,6 +2505,7 @@ module Burl
         confirm_clicked = Raygui.button(file_browser_button_bounds(0), browse_confirm_label) != 0
         Raygui.unlock if fork_refused?
         cancel_clicked = Raygui.button(file_browser_button_bounds(1), "Cancel") != 0
+        unsigned_clicked = import_unsigned_clicked?
 
         # Both buttons dispatch through `@actions`, same as the keyboard
         # and the double-click above: a click here and a scripted
@@ -2512,6 +2514,8 @@ module Burl
           browse_escape!
         elsif confirm_clicked
           @actions[@browse_purpose.destination? ? "browse-confirm" : "browse-open"].call
+        elsif unsigned_clicked
+          @actions["import-unsigned"].call
         end
       end
 
@@ -2614,7 +2618,7 @@ module Burl
         x, y, w, h = file_browser_bounds
         count = browse_hint_lines.size
         {x + FILE_BROWSER_PAD,
-         y + h - FILE_BROWSER_PAD - FILE_BROWSER_BUTTON_H - export_links_h - count * FILE_BROWSER_HINT_H,
+         y + h - FILE_BROWSER_PAD - FILE_BROWSER_BUTTON_H - export_links_h - import_stop_h - count * FILE_BROWSER_HINT_H,
          w - 2 * FILE_BROWSER_PAD,
          count * FILE_BROWSER_HINT_H}
       end

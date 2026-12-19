@@ -756,7 +756,9 @@ module Burl
         begin
           preview_copy!(destination, origin: @pull_origin)
         rescue ex
-          pull_failed_back!(could_not_use_text(destination, ex))
+          error = could_not_use_text(destination, ex)
+          pull_failed_back!(error)
+          pull_stopped!(ex, error)
           return false
         end
         true
