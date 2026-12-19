@@ -571,13 +571,64 @@ predicate isTestName(string name) {
     ]
 }
 
-/** Holds if the method `d` calls a test on the variable `name` or with it as an argument. */
-predicate testsVariable(Ast::Def d, string name) {
-  exists(Ast::Call test, Ast::Var v |
-    enclosingDef(test) = d and
-    isTestName(test.getName()) and
-    v.getName() = name and
-    (v = test.getObj() or v = test.getArgs(_))
+/** Gets a test of the variable `name`: a call `isTestName` names, on `name` or with it as an argument. */
+private Ast::Call testOf(string name) {
+  isTestName(result.getName()) and
+  exists(Ast::Var v | v.getName() = name | v = result.getObj() or v = result.getArgs(_))
+}
+
+/** Gets the condition of `g`, an `if` or an `unless`, the modifier forms and `?:` included. */
+private Ast::AstNode conditionOf(Ast::AstNode g) {
+  result = g.(Ast::If).getCond() or result = g.(Ast::Unless).getCond()
+}
+
+/** Gets a branch of `g`, an `if` or an `unless`. */
+private Ast::AstNode branchOf(Ast::AstNode g) {
+  result = [g.(Ast::If).getThen(), g.(Ast::If).getElse()] or
+  result = [g.(Ast::Unless).getThen(), g.(Ast::Unless).getElse()]
+}
+
+/** Holds if the branch `b` is, or holds as a statement, a `raise`, `return`, `next` or `break`. */
+private predicate branchStops(Ast::AstNode b) {
+  exists(Ast::AstNode s | s = b or s = b.(Ast::Expressions).getExpressions(_) |
+    s.(Ast::Call).getName() = "raise" and not exists(s.(Ast::Call).getObj())
+    or
+    s instanceof Ast::Return
+    or
+    s instanceof Ast::Next
+    or
+    s instanceof Ast::Break
+  )
+}
+
+/** Holds if `a` ends before `b` starts, in the same file. */
+private predicate endsBefore(Ast::AstNode a, Ast::AstNode b) {
+  exists(Location la, Location lb |
+    la = a.getLocation() and lb = b.getLocation() and la.getFile() = lb.getFile()
+  |
+    la.getEndLine() < lb.getStartLine()
+    or
+    la.getEndLine() = lb.getStartLine() and la.getEndColumn() < lb.getStartColumn()
+  )
+}
+
+/**
+ * Holds if a test of the variable `name` guards `use`, in the same method:
+ * an `if` or `unless` whose condition holds the test, and one of whose
+ * branches raises, returns, nexts or breaks, ends before `use`; or `use` is
+ * inside a branch of an `if` or `unless` whose condition holds the test. A
+ * test whose answer only picks other work, or that comes after the use,
+ * guards nothing. Which way the test points is not read: a branch that
+ * stops counts whichever answer it stops on.
+ */
+predicate testGuards(Ast::AstNode use, string name) {
+  exists(Ast::AstNode g |
+    testOf(name) = conditionOf(g).getAChild*() and
+    enclosingDef(g) = enclosingDef(use)
+  |
+    branchStops(branchOf(g)) and endsBefore(g, use)
+    or
+    use = branchOf(g).getAChild*()
   )
 }
 

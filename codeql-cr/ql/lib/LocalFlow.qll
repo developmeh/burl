@@ -376,7 +376,7 @@ predicate isBarrier(Ast::AstNode n, string kind) {
   (
     isEnclosedBasename(n)
     or
-    exists(Ast::Var v | v = n | testsVariable(enclosingDef(v), v.getName()))
+    exists(Ast::Var v | v = n | testGuards(v, v.getName()))
   )
 }
 

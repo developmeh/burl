@@ -30,7 +30,7 @@ from Ast::Call c, string how, Ast::AstNode v, Location l
 where
   v = valueIn(joinedPart(c, how)) and
   not isPassedOver(v) and
-  not testsVariable(enclosingDef(c), v.(Ast::Var).getName()) and
+  not testGuards(c, v.(Ast::Var).getName()) and
   not isContainmentGuardedJoin(c) and
   l = c.getLocation()
 select l.getFile().getRelativePath() as file, l.getStartLine() as line, scopeName(c) as scope, how,

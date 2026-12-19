@@ -31,7 +31,13 @@ sink-pasted-path	lib/SecuritySinks.qll	    pathName(c.getObj()) = ["File", "Dir"
 stop-number	lib/LocalFlow.qll	  (givesNumberOrBool(n.(Ast::Call).getName()) or castToNumberOrBool(n))	  none()	LocalTaint fixture (stopped_sql); no truth case yet pastes a number from a request	-
 stop-sql-quoted	lib/LocalFlow.qll	  kind = "sql" and isQuotedSqlName(n)	  none()	LocalTaint fixture (quoted_table)	-
 stop-enclosed-basename	lib/LocalFlow.qll	    isEnclosedBasename(n)	    none()	path/bare_basename fixed (must-not goes red)	-
-stop-tests-variable	lib/LocalFlow.qll	    exists(Ast::Var v | v = n | testsVariable(enclosingDef(v), v.getName()))	    none()	path/inline_join fixed and the other checked path rows	-
-stop-any-call-tests	lib/SecuritySinks.qll	    isTestName(test.getName()) and	    any() and	every path must row: the join call itself would count as a test of its arguments	red
+stop-tests-variable	lib/LocalFlow.qll	    exists(Ast::Var v | v = n | testGuards(v, v.getName()))	    none()	path/inline_join fixed and the other checked path rows (taint)	-
+stop-any-call-tests	lib/SecuritySinks.qll	  isTestName(result.getName()) and	  any() and	path/inline_join flawed: name.empty? would count as a test	-
 stop-prepared-receiver	lib/SecuritySinks.qll	  not c.getObj().(Ast::Call).getName() = ["prepare", "build"]	  any()	fixed/sql/prepare_lowercase and fixed/sql/build_value (bound values read as SQL)	-
 runs-needs-receiver	lib/SecuritySinks.qll	  exists(c.getObj()) and	  any() and	SqlInterpolation fixture (exec with no receiver is passed over)	-
+test-arg	lib/SecuritySinks.qll	  exists(Ast::Var v | v.getName() = name | v = result.getObj() or v = result.getArgs(_))	  exists(Ast::Var v | v.getName() = name | v = result.getObj())	remote/cookies fixed: THEMES.includes?(theme) has the value as an argument	-
+guard-raise	lib/SecuritySinks.qll	    s.(Ast::Call).getName() = "raise" and not exists(s.(Ast::Call).getObj())	    none()	every fixed path twin that raises before its use	-
+guard-before	lib/SecuritySinks.qll	    branchStops(branchOf(g)) and endsBefore(g, use)	    branchStops(branchOf(g))	path/check_after_use flawed (the check after the read would count)	-
+guard-stop	lib/SecuritySinks.qll	    branchStops(branchOf(g)) and endsBefore(g, use)	    endsBefore(g, use)	path/test_ignored flawed (a test that only picks a log line would count)	-
+guard-branch	lib/SecuritySinks.qll	    use = branchOf(g).getAChild*()	    none()	path/checked_branch fixed (the read inside the matching branch)	-
+guard-same-method	lib/SecuritySinks.qll	    enclosingDef(g) = enclosingDef(use)	    any()	path/unused_check flawed (a check in another method would count)	-

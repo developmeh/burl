@@ -31,17 +31,17 @@ shell/socket_line	flawed/shell/socket_line.cr	11	system("notify-send	shell	remot
 shell/socket_line	fixed/shell/socket_line.cr	11	Process.run("notify-send"	shell	remote	must-not	must-not	must-not	-	a whole argument, no shell
 shell/helper_other_class	flawed/shell/helper_other_class.cr	6	system("ping	shell	remote	must	known-miss	must	taint:other-object	a helper of another class runs it
 shell/helper_other_class	fixed/shell/helper_other_class.cr	6	Process.run("ping"	shell	remote	must-not	must-not	must-not	-	whole arguments, no shell
-path/inline_join	flawed/path/inline_join.cr	12	File.read(File.join(@root, name))	path	remote	must	must	must	-	a name from the request joined under the folder
-path/inline_join	fixed/path/inline_join.cr	13	File.read(File.join(@root, name))	path	remote	must-not	must-not	must-not	-	an anchored name check raises first
+path/inline_join	flawed/path/inline_join.cr	13	File.read(File.join(@root, name))	path	remote	must	must	must	-	a name from the request joined under the folder
+path/inline_join	fixed/path/inline_join.cr	14	File.read(File.join(@root, name))	path	remote	must-not	must-not	must-not	-	an anchored name check raises first
 path/path_slash	flawed/path/path_slash.cr	12	path = Path[@root] / name	path	remote	known-miss	known-miss	must	syntax:sink taint:sink	joined with Path#/ (2710 ruling, item 2)
 path/path_slash	fixed/path/path_slash.cr	13	path = Path[@root] / name	path	remote	must-not	must-not	must-not	-	an anchored name check raises first
 path/array_join	flawed/path/array_join.cr	12	target = [@root	path	remote	known-miss	known-miss	must	syntax:sink taint:sink	joined with Array#join; recorded missed in the fixture
 path/array_join	fixed/path/array_join.cr	13	target = [@root	path	remote	must-not	must-not	must-not	-	an anchored name check raises first
 path/bare_basename	flawed/path/bare_basename.cr	13	File.write(File.join(@root, File.basename(name)), body)	path	remote	must	must	must	-	a bare basename can be ..
 path/bare_basename	fixed/path/bare_basename.cr	13	File.write(File.join(@root, "#{File.basename(name)}.upload"), body)	path	remote	known-false	known-false	must-not	syntax:one-sided-basename taint:one-sided-basename	a basename with literal text after it
-path/test_ignored	flawed/path/test_ignored.cr	13	context.response.print File.read	path	remote	known-miss	known-miss	must	syntax:test-rule taint:test-rule	the test's answer only picks a log line
+path/test_ignored	flawed/path/test_ignored.cr	13	context.response.print File.read	path	remote	must	must	must	-	the test's answer only picks a log line
 path/test_ignored	fixed/path/test_ignored.cr	13	context.response.print File.read	path	remote	must-not	must-not	must-not	-	the test raises first
-path/check_after_use	flawed/path/check_after_use.cr	12	data = File.read	path	remote	known-miss	known-miss	must	syntax:test-rule taint:test-rule	the check comes after the read
+path/check_after_use	flawed/path/check_after_use.cr	12	data = File.read	path	remote	must	must	must	-	the check comes after the read
 path/check_after_use	fixed/path/check_after_use.cr	13	data = File.read	path	remote	must-not	must-not	must-not	-	the check raises first
 path/url_segment	flawed/path/url_segment.cr	13	full = File.expand_path	path	remote	must	must	must	-	a decoded request path joined under the folder
 path/url_segment	fixed/path/url_segment.cr	13	full = File.expand_path	path	remote	known-false	known-false	must-not	syntax:check-on-result taint:check-on-result	the expanded path must stay under the folder, or it raises
@@ -107,3 +107,7 @@ sql/query_each_value	fixed/sql/query_each_value.cr	13	@db.query_each(	sql	remote
 path/bare_basename	flawed/path/bare_basename.cr	14	"up-#{File.basename(name)}.upload"	path	remote	must-not	must-not	must-not	-	a basename with literal text on both sides cannot be .. or hold /
 sql/build_value	flawed/sql/build_value.cr	13	ids = @db.build(	sql	remote	known-miss	known-miss	must	syntax:sink taint:sink	a value pasted into a statement built with build and run in the same chain; build is not read as a statement method (fix step 1), so this is a counted miss
 sql/build_value	fixed/sql/build_value.cr	13	ids = @db.build(	sql	remote	must-not	must-not	must-not	-	a bound parameter on a built statement
+path/checked_branch	flawed/path/checked_branch.cr	13	context.response.print File.read	path	remote	known-miss	known-miss	must	syntax:test-rule taint:test-rule	the read is in the branch a test picks, and the test lets / through; which way a test points is not read
+path/checked_branch	fixed/path/checked_branch.cr	13	context.response.print File.read	path	remote	must-not	must-not	must-not	-	the read is only in the branch where the name matches an anchored class
+path/unused_check	flawed/path/unused_check.cr	13	File.read(File.join(@root, name))	path	remote	must	known-miss	must	taint:other-object	a check method exists and is never called; the join is in another class than the source
+path/unused_check	fixed/path/unused_check.cr	14	File.read(File.join(@root, name))	path	remote	known-false	must-not	must-not	syntax:check-in-callee	the check method is called first; a check inside a called method is not read
