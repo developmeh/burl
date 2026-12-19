@@ -623,11 +623,38 @@ module Burl
             @notes.next_sort_key(parent_id)
           end
 
+        guidance = Guidance.new(@db.db)
+        above = guidance.carriers_above(id)
         # `Notes::CycleError` is raised rather than caught: it reaches the
         # model as an `isError` result, which is precisely the case where
         # it can pick a different parent and try again.
         @notes.move(id, parent_id, sort_key)
-        JSON.build { |json| write_note(json, fetch(id), body: false) }
+        still = guidance.carriers_above(id).map(&.id).to_set
+        JSON.build do |json|
+          json.object do
+            write_note_fields(json, fetch(id), false)
+            write_guidance_left(json, above.reject { |note| still.includes?(note.id) })
+          end
+        end
+      end
+
+      # `guidance_left` on a move's answer (plan 2542, REVIEW 2653): each
+      # note that carried guidance over the moved note before the move and
+      # does not after, outermost first, by title and link. Left out when
+      # there is none, and when the operator denied guidance, as the
+      # `guidance` field is (`#write_guidance_field`).
+      private def write_guidance_left(json : JSON::Builder, left : Array(Note)) : Nil
+        return if left.empty? || Guidance::Operator.denied?
+        json.field "guidance_left" do
+          json.array do
+            left.each do |note|
+              json.object do
+                json.field "title", note.title
+                json.field "link", NoteLink.for(note.stable_id)
+              end
+            end
+          end
+        end
       end
 
       private def note_set_format(args : JSON::Any) : String

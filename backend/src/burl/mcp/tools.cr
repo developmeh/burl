@@ -1445,12 +1445,11 @@ module Burl
         Definition.new(
           name: "burl_note_move",
           title: "Move a note",
-          description: "Reparent a note, with its whole subtree. Omit parent_id to make " \
-                       "it a root note. Without after_id it becomes the last child; with " \
-                       "after_id it is placed directly after that sibling. Moving a note " \
-                       "under its own descendant is rejected, and so is moving one into the " \
-                       "Archive section or under an archived note: burl_note_archive is the " \
-                       "way in.",
+          description: "Reparent a note, with its whole subtree. Omit parent_id for a root " \
+                       "note. Without after_id it is the last child; with it, placed after " \
+                       "that sibling. Rejected: a move under its own descendant, into the " \
+                       "Archive section or under an archived note (burl_note_archive is the " \
+                       "way in). guidance_left in the answer names guidance the note left.",
           input_schema: <<-JSON
             {"type":"object",
              "properties":{

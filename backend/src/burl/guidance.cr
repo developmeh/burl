@@ -560,14 +560,7 @@ module Burl
       # Step 1: the span. A note declaring a stop keeps its own guidance
       # -- "a subtree can be given its own rules" -- so the stop note is
       # the outermost member rather than the first one excluded.
-      stopped_at = nil.as(String?)
-      stops = stop_set(line.map(&.stable_id))
-      line.each_with_index do |note, index|
-        next unless stops.includes?(note.stable_id)
-        stopped_at = note.stable_id
-        line = line[index..]
-        break
-      end
+      line, stopped_at = span(line)
 
       # Step 2: acceptance, inside the span only.
       segments = [] of Segment
@@ -917,6 +910,30 @@ module Burl
                           at_counter = excluded.at_counter,
                           accepted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
           SQL
+      end
+    end
+
+    # `line` (a note's ancestors, outermost first, the note last) from its
+    # stop down, and the stop's stable id, or all of it and nil when no
+    # note on it declares one.
+    private def span(line : Array(Note)) : {Array(Note), String?}
+      stops = stop_set(line.map(&.stable_id))
+      line.each_with_index do |note, index|
+        return {line[index..], note.stable_id} if stops.includes?(note.stable_id)
+      end
+      {line, nil}
+    end
+
+    # The notes above `note_id` whose guidance `#cascade` asks about for
+    # it, outermost first: its ancestors inside the stop span that hold
+    # guidance lines, a guidance text, or a removal that waits for a
+    # press. Whether this machine accepts each is not asked, and the note
+    # itself is never one of them.
+    def carriers_above(note_id : Int64) : Array(Note)
+      line, _ = span(Notes.new(@db).ancestors(note_id))
+      line.select do |note|
+        next false if note.id == note_id
+        !object_for(note.id).nil? || !of(note.id).empty? || removal_waiting?(note.stable_id)
       end
     end
 
