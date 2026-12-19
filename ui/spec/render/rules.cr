@@ -443,6 +443,11 @@ class Manifest
   getter settings_guidance_button : String
   getter settings_recipe_timer_message : String
   getter settings_recipe_timer_button : String
+  # The sentence the guidance box draws above its text, "" for none,
+  # and how the note's lines stand against its stored text. See the
+  # `guidance_notice` and `guidance_standing` rules.
+  getter guidance_notice : String
+  getter guidance_standing : String
   getter guidance_scroll_offset : Int32
   getter guidance_scroll_total : Int32
   getter guidance_scroll_visible : Int32
@@ -1125,6 +1130,8 @@ class Manifest
     rt = j["settings_recipe_timer_row"]?
     @settings_recipe_timer_message = rt.try(&.["message"].as_s) || ""
     @settings_recipe_timer_button = rt.try { |r| r["button"]?.try(&.["label"].as_s) } || ""
+    @guidance_notice = j["guidance_notice"]?.try(&.as_s) || ""
+    @guidance_standing = j["guidance_standing"]?.try(&.as_s) || ""
     gs = j["guidance_scroll"]?
     @guidance_scroll_offset = gs.try(&.["offset"].as_i) || -1
     @guidance_scroll_total = gs.try(&.["total"].as_i) || -1
@@ -5919,6 +5926,22 @@ class Rules
         want_annotation_rows = parts[1].to_i
         check "annotations: expected #{want_annotation_rows} rows, got #{@manifest.annotations.inspect}" do
           @manifest.annotations.size == want_annotation_rows
+        end
+      when "guidance_notice"
+        # `guidance_notice <the sentence>` or `guidance_notice none` -- what
+        # the guidance box draws above its text (DESIGN 2658), whole. `none`
+        # is a box that draws no sentence, and a frame with no box open.
+        want_guidance_notice = line.split(' ', 2)[1]? || ""
+        want_guidance_notice = "" if want_guidance_notice == "none"
+        check "expected guidance_notice #{want_guidance_notice.inspect}, got #{@manifest.guidance_notice.inspect}" do
+          @manifest.guidance_notice == want_guidance_notice
+        end
+      when "guidance_standing"
+        # `guidance_standing none|same|lines_differ|not_in_force` -- how the
+        # selected note's guidance lines stand against its stored text.
+        want_guidance_standing = parts[1]? || ""
+        check "expected guidance_standing #{want_guidance_standing}, got #{@manifest.guidance_standing}" do
+          @manifest.guidance_standing == want_guidance_standing
         end
       when "guidance_row"
         # `guidance_row <i> <row as drawn>` -- one GUIDANCE row, whole,

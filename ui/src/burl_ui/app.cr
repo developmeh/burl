@@ -3303,6 +3303,9 @@ module Burl
         # 2542, REVIEW 2656). The editor opens the lines, read again there.
         shown : Array(String),
         standing : Burl::Guidance::Standing,
+        # Whether the note holds guidance lines of its own: the editor opens
+        # them, and the stored text when it holds none.
+        own_lines : Bool,
         # A removal of this note's guidance that waits for a press here (Paul,
         # REVIEW 2561), or nil. Only ever set when the note holds no lines.
         removed : Burl::Guidance::Removed? = nil
@@ -3450,7 +3453,8 @@ module Burl
         reading = guidance.reading(id)
         GuidanceView.new(note_id: id, own_hash: object.try(&.hash),
           own_accepted: accepted, enabled: guidance.guidance_enabled?,
-          shown: reading.lines, standing: reading.standing, removed: removed)
+          shown: reading.lines, standing: reading.standing,
+          own_lines: !own.empty?, removed: removed)
       rescue ex : SQLite3::Exception
         # **A database being swapped underneath a layout pass.**
         # `#guidance_section_h` feeds `#body_text_top`, so this runs

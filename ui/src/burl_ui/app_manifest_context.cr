@@ -37,6 +37,17 @@ module Burl
         end
       end
 
+      # The guidance box's two answers, written after `guidance_rows`,
+      # where `#manifest_context_pane` calls this. `guidance_standing` is
+      # how the selected note's guidance lines stand against its stored
+      # text: `none`, `same`, `lines_differ` or `not_in_force` (plan 2542,
+      # REVIEW 2656). `guidance_notice` is the sentence the box draws
+      # above its text, "" when it draws none (DESIGN 2658).
+      private def manifest_guidance_box(j : JSON::Builder) : Nil
+        j.field "guidance_standing", guidance_standing.to_s.underscore
+        j.field "guidance_notice", drawn_guidance_notice
+      end
+
       private def manifest_context_pane(j : JSON::Builder) : Nil
         # The footer's three text zones, as `#draw_footer` recorded
         # them at the moment it drew them (the truncated file string,
@@ -177,10 +188,7 @@ module Burl
         j.field "guidance_rows" do
           j.array { @drawn_guidance_rows.each { |t| j.string t } }
         end
-        # How the selected note's guidance lines stand against its stored
-        # text: `none`, `same`, `lines_differ` or `not_in_force` (plan 2542,
-        # REVIEW 2656).
-        j.field "guidance_standing", guidance_standing.to_s.underscore
+        manifest_guidance_box(j)
         # Plan 185 slice 3 (frames A7, C6): the ANNOTATIONS rows as drawn,
         # `| first words 3` and `| (line deleted) snapshot [x]`, and the
         # header button's label, `""` on a frame with none.

@@ -274,7 +274,8 @@ module Burl
           return [StyledLine.new([StyledSpan.new("(none of its own)", Palette.muted, @settings.font_size)], 0)]
         end
         _, _, w, _ = guidance_header_bounds
-        guidance_markdown_rows(view.shown, {w - 2 * GUIDANCE_PAD, 1}.max)
+        width = {w - 2 * GUIDANCE_PAD, 1}.max
+        guidance_under_notice(guidance_notice_rows, guidance_markdown_rows(view.shown, width))
       end
 
       # How many rows the box holds this frame: the source's wrapped rows
@@ -297,7 +298,10 @@ module Burl
         return 0 unless guidance_section_shown?
         want = GUIDANCE_HEADER_H + guidance_row_count * ROW_HEIGHT + GUIDANCE_PAD
         want += guidance_error_lines.size * ROW_HEIGHT
-        {want, guidance_section_max_h}.min
+        # The sentence is not counted against the cap: the text keeps the
+        # rows it has without it, and the box is that much taller while
+        # the sentence is up (DESIGN 2658).
+        {want, guidance_section_max_h + guidance_notice_h}.min
       end
 
       # The cap, in pixels, and never less than the header: a pane too

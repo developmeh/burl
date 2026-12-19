@@ -180,6 +180,77 @@ module Burl
         struck
       end
 
+      # The sentence above the text when a note's lines differ from its
+      # stored text (Paul, DESIGN 2658: "the gray sentence above the
+      # text").
+      GUIDANCE_NOTICE_DIFFER = "Agents get this text. The editor opens different lines."
+      # The sentence above lines that no stored text names.
+      GUIDANCE_NOTICE_NOT_IN_FORCE = "This text is not in force. Save it again to accept it."
+
+      # What the box says above its text, or nil when it has nothing to
+      # say: the lines are the stored text, there is no guidance, or the
+      # file's guidance is turned off and the heading says so. A stored
+      # text with no lines says nothing either, since the editor opens
+      # that text and not different lines.
+      def guidance_notice : String?
+        return nil unless view = guidance_view
+        return nil unless view.enabled
+        if view.standing.not_in_force?
+          GUIDANCE_NOTICE_NOT_IN_FORCE
+        elsif view.standing.lines_differ? && view.own_lines
+          GUIDANCE_NOTICE_DIFFER
+        end
+      end
+
+      # The notice as the frame carries it: the sentence while the box is
+      # open and reading, "" when it is shut, is the editor, or has
+      # nothing to say. The manifest's `guidance_notice`.
+      def drawn_guidance_notice : String
+        return "" unless guidance_shown? && @mode != Mode::EditGuidance
+        guidance_notice || ""
+      end
+
+      @guidance_notice_memo : {String, Int32, Array(StyledLine)}? = nil
+      @guidance_noticed_memo : {Array(StyledLine), Array(StyledLine), Array(StyledLine)}? = nil
+
+      # The notice's rows: the sentence wrapped to the box in the
+      # heading's size, then one blank row, which with the size is what
+      # tells it from the muted text under it. No rows with no notice.
+      # Memoised on the sentence and the width, as the text's rows are.
+      def guidance_notice_rows : Array(StyledLine)
+        notice = guidance_notice || return [] of StyledLine
+        _, _, w, _ = guidance_header_bounds
+        width = {w - 2 * GUIDANCE_PAD, 1}.max
+        if (memo = @guidance_notice_memo) && memo[0].same?(notice) && memo[1] == width
+          return memo[2]
+        end
+        rows = [] of StyledLine
+        guidance_wrap(rows, [StyledSpan.new(notice, Palette.muted, GUIDANCE_FONT)], 0, width)
+        rows << StyledLine.new([] of StyledSpan, 0)
+        @guidance_notice_memo = {notice, width, rows}
+        rows
+      end
+
+      # The height the notice's rows take, in pixels: none while the box
+      # is the editor, which draws no notice.
+      def guidance_notice_h : Int32
+        return 0 if @mode == Mode::EditGuidance
+        guidance_notice_rows.size * ROW_HEIGHT
+      end
+
+      # `text` under `notice`, as one list: the list the height, the
+      # scroll and the drawing all count. `text` itself with no notice.
+      # Memoised on both lists, each of which is memoised.
+      private def guidance_under_notice(notice : Array(StyledLine), text : Array(StyledLine)) : Array(StyledLine)
+        return text if notice.empty?
+        if (memo = @guidance_noticed_memo) && memo[0].same?(notice) && memo[1].same?(text)
+          return memo[2]
+        end
+        rows = notice + text
+        @guidance_noticed_memo = {notice, text, rows}
+        rows
+      end
+
       # The read-only rows, drawn from `left`, `top` down: each span at its
       # own face, one after another along the row, in the row's indent.
       # Nothing is recorded as a link, which is what keeps links inert.
@@ -188,7 +259,10 @@ module Burl
         guidance_scrolled_reading_rows.each do |line|
           cx = left + line.indent
           line.spans.each do |span|
-            draw_text(span.text, cx, y, span.size, span.color, span.face)
+            # A run smaller than the text, the notice, sits in the middle of
+            # its row as the heading does in its band.
+            dy = {(@settings.font_size - span.size) // 2, 0}.max
+            draw_text(span.text, cx, y + dy, span.size, span.color, span.face)
             # A struck run, the note pane's rule: one pixel, just above the
             # middle of the glyphs.
             Raylib.draw_rectangle(cx, y + span.size // 2, span_width(span), 1, span.color) if span.strike
