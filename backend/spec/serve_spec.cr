@@ -2825,7 +2825,7 @@ class Burl::Database
   class_property after_import_for_spec : Proc(Nil)? = nil
 
   def import_from!(source_path : String, origin : String? = nil,
-                   from_network : Bool = false) : Burl::Import::Result
+                   from_network : Bool = false, rebuild_record : Bool = false) : Burl::Import::Result
     result = previous_def
     Burl::Database.after_import_for_spec.try &.call
     result
