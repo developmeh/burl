@@ -96,12 +96,18 @@ module Burl
       # for one meeting is compared with the first.
       @pair_host_fingerprint : String? = nil
 
+      # The public half of that host key, as `/host` proved it, which home's
+      # statement is checked against (plan 2622, HK2). Kept and cleared with
+      # `@pair_host_fingerprint`.
+      @pair_host_public_key : Bytes? = nil
+
       # Meets home for Pair: compares it with a host key already pinned and
       # reads its root. A home with no words to check is pinned here and
       # stops the pair, as before; any other is pinned by `#pair_pin_host!`.
       private def pair_meet_home!(url : String, code : String) : Burl::Serve::Client::PairHome
         identity, _ = Burl::Serve::Client.authenticate(url, code, pin: false)
         @pair_host_fingerprint = identity.fingerprint
+        @pair_host_public_key = identity.public_key
         home = Burl::Serve::Client.pair_home(url, code)
         return home if home.checks?
         pair_pin_host!(url)
@@ -110,9 +116,11 @@ module Burl
       end
 
       # Pins the host key `#pair_meet_home!` met, once a word of home's has
-      # matched and before anything is signed or sent.
-      private def pair_pin_host!(url : String) : Nil
+      # matched and before anything is signed or sent. For a `home` that
+      # sent a statement, only once it names that key (plan 2622, HK2).
+      private def pair_pin_host!(url : String, home : Burl::Serve::Client::PairHome? = nil) : Nil
         fingerprint = @pair_host_fingerprint || raise Burl::Serve::Client::Error.new("Press Pair to start again.")
+        home.try { |met| Burl::Serve::Client.check_statement!(met, @pair_host_public_key) }
         Burl::Serve::KnownHosts.check!(url, fingerprint)
       end
 
@@ -127,6 +135,13 @@ module Burl
       # Another machine asked with this code first. The request went and was
       # refused, so the line names the code alone and never says "Nothing was
       # sent" (security-coordinator, 2026-12-13).
+      # Home's statement did not name the host key that answered. The code is
+      # cleared, as for a word that did not match.
+      private def pair_stop_not_signed!(home_name : String) : Nil
+        @pair_stop = {Burl::Serve::Client.statement_refused(home_name), nil}
+        @pull_code_field.set("")
+      end
+
       private def pair_stop_code_used!(home_name : String) : Nil
         @pair_stop = {"That code is used up. Type the one #{Burl::Identity::Link.display_name(home_name)} shows now.", nil}
         @pull_code_field.set("")

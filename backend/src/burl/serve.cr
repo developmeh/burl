@@ -38,6 +38,7 @@
 # comment used to say was the whole boundary.
 require "./totp"
 require "./serve/host_key"
+require "./serve/host_statement"
 require "./serve/known_hosts"
 require "./serve/gate"
 require "./serve/nonces"

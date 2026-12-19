@@ -17,7 +17,10 @@ module Burl
       record PairTicket, id : String, poll : String, home : Burl::Identity::Root, half : Bytes,
         # The notebook home said it serves (`GET /pair`, ADR-0059): the half is signed for it. nil for
         # a home that names none (an older build), whose half is the v1 statement.
-        notebook : String? = nil
+        notebook : String? = nil,
+        # The host key `/host` proved when home was met, and the statement `GET /pair` carried for it
+        # (plan 2622, HK2): the accepted poll's statement is checked against both.
+        host_public_key : Bytes? = nil, statement : HostStatement::Sent? = nil
 
       # What `GET /pair` answered: home's root, and the notebook it serves.
       # `ask` is the token a request to this home rides on, and
@@ -32,10 +35,13 @@ module Burl
         getter ask : String?
         getter position : Int32
         getter nonce : String?
+        # Home's root saying it serves with the host key that answered (plan 2622, HK2), or nil
+        # from a home that sent none (`Client.check_statement!`).
+        getter statement : HostStatement::Sent?
 
         def initialize(@root : Burl::Identity::Root, @notebook : String?, @ask : String? = nil,
                        @position : Int32 = Random::Secure.rand(Burl::Identity::Words::COUNT),
-                       *, @nonce : String? = nil)
+                       *, @nonce : String? = nil, @statement : HostStatement::Sent? = nil)
         end
 
         # Home's root as it was before `GET /pair` named a notebook: a caller that wants only the
@@ -103,14 +109,15 @@ module Burl
         notebook = notebook_id(json["notebook"]?.try(&.as_s?))
         ask = json["ask"]?.try(&.as_s?) if json["check"]?.try(&.as_bool?)
         nonce = json["nonce"]?.try(&.as_s?).try { |given| given if given.matches?(/\A[0-9a-f]{32}\z/) }
-        PairHome.new(root, notebook, ask, nonce: nonce)
+        PairHome.new(root, notebook, ask, nonce: nonce, statement: HostStatement.from_json(json["host_statement"]?))
       end
 
       # Asks home to link with `signer`'s root: signs this machine's half
       # for the home a person checked and sends it on that home's token,
       # which outlives the code typed. Nothing is written here until home
       # accepts.
-      def self.pair_request(base_url : String, signer : Burl::Identity::Signs, checked : Confirmed) : PairTicket
+      def self.pair_request(base_url : String, signer : Burl::Identity::Signs, checked : Confirmed,
+                            host_public_key : Bytes? = nil) : PairTicket
         home = checked.home
         ask = home.ask || raise Error.new(Host::PAIR_HEADLESS)
         me = signer.root
@@ -133,7 +140,7 @@ module Burl
         end
         raise refusal(response) unless response.success?
         parsed = JSON.parse(response.body)
-        PairTicket.new(parsed["id"].as_s, parsed["poll"].as_s, home.root, half, home.notebook)
+        PairTicket.new(parsed["id"].as_s, parsed["poll"].as_s, home.root, half, home.notebook, host_public_key, home.statement)
       end
 
       # One poll. An accepted answer's half must verify as home's signature
@@ -153,6 +160,7 @@ module Burl
         parsed = JSON.parse(response.body)
         status = parsed["status"].as_s
         return PairAnswer.new(status, nil) unless status == "accepted"
+        check_polled_statement!(ticket, HostStatement.from_json(parsed["home"]?.try { |polled| polled["host_statement"]? }))
         half = Base64.decode(parsed["half"].as_s)
         statement = link_statement(ticket.notebook, ticket.home.fingerprint, me)
         unless Burl::Identity.verify?(ticket.home.public_key, statement, half)
@@ -182,6 +190,39 @@ module Burl
           Burl::Identity.record_root!(conn, ticket.home)
           insert_half(conn, ticket.home.fingerprint, me.fingerprint, home_half)
         end
+      end
+
+      # What a person reads when home's statement does not name the host key
+      # that answered (plan 2622, HK2). `<home>` is home's name.
+      STATEMENT_REFUSED = "Pairing stopped. Nothing was sent. The machine at this address is not one <home> signed for."
+
+      # The statement did not name the host key that answered.
+      class StatementRefused < Error; end
+
+      def self.statement_refused(home_name : String) : String
+        STATEMENT_REFUSED.sub("<home>", Burl::Identity::Link.display_name(home_name))
+      end
+
+      # Raises `StatementRefused` unless the statement `home` sent at
+      # `GET /pair` is its root's for the host key whose public half is
+      # `host_public_key`, the one `/host` proved in the same meeting. A
+      # home that sent none passes, as before.
+      def self.check_statement!(home : PairHome, host_public_key : Bytes?) : Nil
+        sent = home.statement || return
+        return if host_public_key && HostStatement.verify?(home.root, host_public_key, sent)
+        raise StatementRefused.new(statement_refused(home.name))
+      end
+
+      # The accepted poll's statement: when `GET /pair` sent one, it must
+      # be there, be the same root's for the same host key, and be made no
+      # earlier; any statement it carries must verify.
+      private def self.check_polled_statement!(ticket : PairTicket, polled : HostStatement::Sent?) : Nil
+        expected = ticket.statement
+        return if expected.nil? && polled.nil?
+        key = ticket.host_public_key
+        good = polled && key && HostStatement.verify?(ticket.home, key, polled) &&
+               (expected.nil? || polled.made_at >= expected.made_at)
+        raise StatementRefused.new(statement_refused(ticket.home.name)) unless good
       end
 
       # The statement a half signs: for the notebook home named, or, for a home that named none

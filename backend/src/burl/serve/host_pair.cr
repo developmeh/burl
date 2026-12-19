@@ -270,6 +270,18 @@ module Burl
       # as `Link.sign_half!` does.
       def accept_pair!(id : String, signer : Identity::Signs) : Nil
         accept!(id, signer.root) { |statement| signer.sign(statement) }
+        keep_statement(signer)
+      end
+
+      # After an Accept, where the person at home is already asked to sign:
+      # home's root's statement for this host key (plan 2622, HK2), the one
+      # stored when it verifies, or one signed now and stored. A refused
+      # signature leaves the Accept as it is, with the reason logged.
+      private def keep_statement(signer : Identity::Signs) : Nil
+        return if statement_for(signer.root)
+        @host_statement = HostStatement::Held.new(signer.root.fingerprint, HostStatement.load(signer, @host_key.pair))
+      rescue ex : Identity::SignRefused | File::Error | IO::Error
+        log("pair: no host statement for #{signer.root.fingerprint}: #{ex.message}")
       end
 
       # Accept with a half signed elsewhere (plan 1629, ROUTER-3): the router
@@ -378,8 +390,19 @@ module Burl
         end
       end
 
+      # The statement this host holds for `root` (HK2): read at start when one
+      # is stored, or signed at the first Accept; nil before then, or for
+      # another root.
+      property host_statement : HostStatement::Held? = nil
+
+      private def statement_for(root : Identity::Root) : HostStatement::Sent?
+        held = @host_statement || return nil
+        held.root == root.fingerprint ? held.sent : nil
+      end
+
       private def write_root(json : JSON::Builder, root : Identity::Root, notebook : String? = nil,
-                             *, ask : String? = nil, nonce : String? = nil) : Nil
+                             *, ask : String? = nil, nonce : String? = nil,
+                             statement : HostStatement::Sent? = nil) : Nil
         json.object do
           json.field "fingerprint", root.fingerprint
           json.field "public_key", Base64.strict_encode(root.public_key)
@@ -396,6 +419,9 @@ module Burl
             json.field "check", true
             json.field "ask", ask
           end
+          # Home's root saying it serves with this host key (plan 2622, HK2).
+          # Absent from an older build, or before the root has signed it.
+          json.field "host_statement" { HostStatement.write(json, statement) } if statement
         end
       end
 
@@ -414,7 +440,9 @@ module Burl
         notebook = Identity::Link.notebook_of(@database.db)
         # A person's asker gets the number its proof names, and no token.
         nonce = person_nonce if notebook && context.request.query_params["kind"]? == "person"
-        JSON.build(context.response) { |json| write_root(json, home, notebook, ask: ask, nonce: nonce) }
+        JSON.build(context.response) do |json|
+          write_root(json, home, notebook, ask: ask, nonce: nonce, statement: (statement_for(home) unless person_query?(context)))
+        end
       end
 
       REFUSED_CODE_USED = "code-used"
@@ -528,7 +556,7 @@ module Burl
           json.object do
             json.field "status", request.status.to_s.downcase
             if request.status.accepted? && (home = request.home_root) && (half = request.home_half)
-              json.field "home" { write_root(json, home) }
+              json.field "home" { write_root(json, home, statement: statement_for(home)) }
               json.field "half", Base64.strict_encode(half)
             end
           end

@@ -35,6 +35,22 @@ module Burl
         end
       end
 
+      # Writes `content` over the file at `path` whole: a temp file beside
+      # it, 0600 and synced, renamed onto it. For a file whose content is
+      # replaced on purpose, never for a key.
+      def self.replace(path : String, content : String) : Nil
+        temp = File.join(File.dirname(path), ".#{File.basename(path)}.#{Random::Secure.hex(8)}")
+        begin
+          File.open(temp, "w", perm: File::Permissions.new(0o600)) do |file|
+            file.print(content)
+            file.fsync
+          end
+          File.rename(temp, path)
+        ensure
+          File.delete?(temp)
+        end
+      end
+
       private def self.place(temp : String, path : String) : Nil
         File.link(temp, path)
       rescue File::AlreadyExistsError

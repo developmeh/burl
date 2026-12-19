@@ -420,14 +420,26 @@ module Burl
         person_close! if person_listening?
         @serve_error = nil
         begin
-          host = serve_host_for(Burl::Serve::Gate.new, Burl::Serve::HostKey.load)
+          host_key = Burl::Serve::HostKey.load
+          host = serve_host_for(Burl::Serve::Gate.new, host_key)
           bind = @serve_lan ? "0.0.0.0" : Burl::Serve::Host::DEFAULT_BIND
           host.bind(bind, Burl::Serve::Host::DEFAULT_PORT)
           spawn { host.listen }
           @serve_host = host
+          keep_stored_statement(host, host_key.pair)
         rescue ex
           @serve_error = "could not start: #{ex.class}: #{ex.message}"
         end
+      end
+
+      # Home's root's statement that this machine serves with its host key
+      # (plan 2622, HK2), when one is stored and verifies: read only, so
+      # starting Serve asks nobody to sign. One is signed at the first Accept
+      # (`Host#accept_pair!`), where the person at home is asked anyway.
+      private def keep_stored_statement(host : Burl::Serve::Host, pair : Burl::Serve::HostKeyPair) : Nil
+        me = link_home || return
+        sent = Burl::Serve::HostStatement.stored(me, pair) || return
+        host.host_statement = Burl::Serve::HostStatement::Held.new(me.fingerprint, sent)
       end
 
       # The host `#start_serving!` runs, built apart so a spec can build

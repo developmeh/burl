@@ -243,13 +243,15 @@ module Burl
           return
         end
         begin
-          pair_pin_host!(url)
-          ticket = Burl::Serve::Client.pair_request(url, identity_store.signer(me), checked)
+          pair_pin_host!(url, home)
+          ticket = Burl::Serve::Client.pair_request(url, identity_store.signer(me), checked, @pair_host_public_key)
           Burl::Serve::Client.record_asked!(@db.db, me, ticket)
           @pair_ticket = ticket
           @pair_stage = "waiting"
           @pair_generation += 1
           spawn_pair_poll(@pair_generation, url, ticket, me.fingerprint)
+        rescue Burl::Serve::Client::StatementRefused
+          pair_stop_not_signed!(home.name)
         rescue ex : Burl::Serve::Client::Refused
           if ex.refusal == Burl::Serve::Host::REFUSED_CODE_USED
             pair_stop_code_used!(home.name)
