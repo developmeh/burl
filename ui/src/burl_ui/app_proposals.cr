@@ -42,7 +42,7 @@ module Burl
           applied = (notes || 0) + (blocks || 0)
           waiting = Burl::Conflicts.waiting_for(@db.db, id)
           token = Burl::Senders.token_for(@db.db, id)
-          sender = token.try { |t| Burl::Senders.alias_of(@db.db, t) || Burl::Senders.key_name(@db.db, t) } ||
+          sender = proposal_pinned_label || token.try { |t| Burl::Senders.label(@db.db, t) } || # rule:senderfooter
                    copy_id.try { |c| "copy #{c[0, 4]}" } || "a copy"
           "#{sender}: #{applied} #{applied == 1 ? "change" : "changes"} applied, " \
           "#{waiting} #{waiting == 1 ? "waits" : "wait"} for you  #{Footer::PROPOSALS_LINK}"

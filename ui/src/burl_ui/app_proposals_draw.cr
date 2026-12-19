@@ -124,7 +124,7 @@ module Burl
           draw_boxed_line_edit(proposal_name_field, "panel.proposals.name_field", {bx, y - 4, bw, 22},
             bx + 4, y, PROPOSAL_FONT)
         else
-          title = "From #{proposal_sender(entry)}"
+          title = "From #{proposal_sender_title(entry)}"
           draw_text(title, x, y, PROPOSAL_FONT, ink, Fonts::Face::Bold)
           mark_x = x + measure_text(title, PROPOSAL_FONT, Fonts::Face::Bold) + 14
         end
@@ -142,11 +142,12 @@ module Burl
       def proposal_header_sub(entry : Burl::Proposals::Entry) : String
         name, _, _ = Burl::Drains.arrival_of(@db.db, entry.import_id)
         parts = [] of String
-        # A key-named sender (ID1-SENDER; REVIEW 1097's j3 frame): "signed by
-        # SHA256:Hx3e...a9Q · arrived 10:51 · was copy 3f2a".
+        # A key-named sender (ID1-SENDER; REVIEW 2708): "its words: maple .
+        # river . seven . lamp . orbit · arrived 10:51 · was copy 3f2a". The
+        # words are the key; they stand where its short fingerprint did.
         key = proposal_sender_token(entry).try { |t| t if t.starts_with?("SHA256:") }
         if key
-          parts << "signed by #{key[0, 11]}...#{key[-3..]}"
+          parts << "its words: #{link_words(key)}" # rule:senderwords
         else
           name.try { |n| parts << n }
         end

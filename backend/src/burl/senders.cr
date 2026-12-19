@@ -39,9 +39,39 @@ module Burl
     end
 
     # The name a key-named sender's machine gave itself, or nil for a
-    # sender named by its copy's lineage token.
+    # sender named by its copy's lineage token. Read only from a row whose
+    # key has that fingerprint (`Identity.root_name`), so a row under a
+    # fingerprint it does not have names nobody.
     def self.key_name(session : DB::Database | DB::Connection, token : String) : String?
-      Identity::RootSign.machine_name(session, token)
+      return nil unless token.starts_with?(KEY_PREFIX)
+      Identity.root_name(session, token)
+    end
+
+    # The mark on a key's own name (REVIEW 2708): the name is whatever the
+    # copy that carried the key says, until a person names the sender.
+    NOT_CHECKED = "(name not checked)"
+
+    # `name`, a key's own, as it is shown: cleaned as every drawn name is
+    # (`Identity::Link.display_name`) and cut so the mark always fits
+    # inside that limit, then the mark.
+    def self.unchecked(name : String) : String
+      shown = Identity::Link.display_name(name)
+      room = Identity::Link::NAME_MAX - NOT_CHECKED.size - 1
+      shown = shown[0, room - 1] + "…" if shown.size > room
+      "#{shown} #{NOT_CHECKED}"
+    end
+
+    # A key-named sender's five words, which are its key; nil for a copy's
+    # id, and for a fingerprint that has none.
+    def self.words(token : String) : String?
+      Identity::Words.for(token) if token.starts_with?(KEY_PREFIX)
+    end
+
+    # What a sender is called where a person reads it: the name a person
+    # gave it, else its key's own name with the mark, else nil (a copy's
+    # id, which each surface spells its own way).
+    def self.label(session : DB::Database | DB::Connection, token : String) : String?
+      alias_of(session, token) || key_name(session, token).try { |name| unchecked(name) }
     end
 
     # Every sender, oldest first.

@@ -84,13 +84,6 @@ module Burl
         verified_signer(sigs, keys, notebook, root)
       end
 
-      # The name machine root `fingerprint` gave itself ("pauls-mbp"), from
-      # this file's keys, or nil when it holds none under that fingerprint.
-      def self.machine_name(session : DB::Database | DB::Connection, fingerprint : String) : String?
-        session.query_one?("SELECT name FROM identity_keys WHERE fingerprint = ? AND kind = 'root' ORDER BY rowid LIMIT 1",
-          fingerprint, as: String)
-      end
-
       # The name a machine gave its root key, read from a source's carried
       # rows rather than this file: a drain names its sender before those
       # rows are unioned into home (`Import.shortcut_origin`). Nil when the

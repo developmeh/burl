@@ -32,17 +32,22 @@ module Burl
       # key and name instead; id1_sender_spec drives the real path.
       PROPOSAL_FIXTURE_KEY = {"SHA256:1YRW+DEeFmPEssUs7rQDDQJ+FmWh0MrbWjEzJwXI8LM", "pauls-mbp"}
       @proposal_pinned_key : {String, String}? = nil
+      # `proposal-pin-two-keys`: every second arrival is signed by another
+      # key that carries the same name (SENDERNAME, REVIEW 2708).
+      PROPOSAL_FIXTURE_KEY_2 = {"SHA256:a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s", "pauls-mbp"}
+      @proposal_pinned_two = false
 
       private def load_proposal_senders! : Nil
         @proposal_senders = Burl::Senders.all(@db.db).to_h { |s| {s.token, s} }
         @proposal_key_named = {} of String => Bool
         if pinned = @proposal_pinned_key
-          @proposal_sender_tokens = @proposals.to_h { |e| {e.import_id, pinned[0]} }
-          @proposal_key_names = {pinned[0] => pinned[1]}
+          second = @proposal_pinned_two ? PROPOSAL_FIXTURE_KEY_2 : pinned
+          @proposal_sender_tokens = @proposals.map_with_index { |e, i| {e.import_id, i.odd? ? second[0] : pinned[0]} }.to_h
+          @proposal_key_names = {pinned[0] => pinned[1], second[0] => second[1]}
           return
         end
         @proposal_sender_tokens = @proposals.compact_map { |e| Burl::Senders.token_for(@db.db, e.import_id).try { |t| {e.import_id, t} } }.to_h
-        @proposal_key_names = @proposal_sender_tokens.values.uniq!.compact_map { |t| Burl::Senders.key_name(@db.db, t).try { |n| {t, n} } }.to_h
+        @proposal_key_names = @proposal_sender_tokens.values.uniq!.compact_map { |t| Burl::Senders.key_name(@db.db, t).try { |n| {t, Burl::Identity::Link.display_name(n)} } }.to_h
       end
 
       # `proposal-pin-key-sender`: the pane reads every arrival as signed
@@ -53,13 +58,22 @@ module Burl
         case step
         when "proposal-pin-key-sender"
           @proposal_pinned_key = PROPOSAL_FIXTURE_KEY
+        when "proposal-pin-two-keys"
+          @proposal_pinned_key = PROPOSAL_FIXTURE_KEY
+          @proposal_pinned_two = true
         when "proposal-pin-held-policy"
           pin_held_policy!
         else
           return false
         end
         refresh_proposals!
+        refresh_proposal_footer!
         true
+      end
+
+      # The pinned key's name as the footer says it, or nil with no pin.
+      def proposal_pinned_label : String?
+        @proposal_pinned_key.try { |(_, name)| Burl::Senders.unchecked(name) }
       end
 
       # `proposal-pin-held-policy`: each listed arrival's sender row holds
@@ -80,6 +94,41 @@ module Burl
       def proposal_sender(entry : Burl::Proposals::Entry) : String
         proposal_sender_record(entry).try(&.alias_name) || proposal_key_name(entry) ||
           entry.copy_id.try { |id| "copy #{id[0, 4]}" } || "a copy"
+      end
+
+      # The sender as the title and the settings header name it: a key's own
+      # name carries the mark until a person names the sender (REVIEW 2708).
+      # The list row shows `#proposal_sender`, the name alone.
+      def proposal_sender_title(entry : Burl::Proposals::Entry) : String
+        return proposal_sender(entry) if proposal_sender_record(entry).try(&.alias_name)
+        proposal_key_name(entry).try { |name| Burl::Senders.unchecked(name) } || proposal_sender(entry) # rule:sendermark
+      end
+
+      # The line under the settings header: a key's words, whether a person
+      # named the sender, and how many of its arrivals are listed; for a
+      # copy, its id once it has a name.
+      def proposal_settings_sub(entry : Burl::Proposals::Entry) : String
+        token = proposal_sender_token(entry) || return ""
+        named = !@proposal_senders[token]?.try(&.alias_name).nil?
+        parts = [] of String
+        if proposal_key_named?(token)
+          arrivals = @proposal_sender_tokens.count { |_, t| t == token }
+          parts << "its words: #{link_words(token)}" << (named ? "named by you" : "not named") # rule:senderwords
+        else
+          arrivals = Burl::Drains.arrivals_of_copy(@db.db, token)
+          parts << (named ? "copy #{token[0, 4]}" : "not named")
+        end
+        parts << "#{arrivals} #{arrivals == 1 ? "arrival" : "arrivals"}"
+        parts.join(" · ")
+      end
+
+      PROPOSAL_TRUST_SETTLES = "Its policy can then settle contested items when its copies arrive."
+      PROPOSAL_TRUST_CHECK   = "Check its words on that computer's screen before you trust it."
+      PROPOSAL_TRUST_NO_COPY = "Only a sender named by a machine's key can be trusted."
+
+      # The gray lines under Trust this sender.
+      def proposal_trust_notes(token : String) : Array(String)
+        proposal_key_named?(token) ? [PROPOSAL_TRUST_SETTLES, PROPOSAL_TRUST_CHECK] : [PROPOSAL_TRUST_NO_COPY]
       end
 
       # The header's tag: "trusted · policy: sender wins" for a trusted

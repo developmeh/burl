@@ -32,11 +32,8 @@ module Burl
       private def draw_proposal_sender_settings(entry : Burl::Proposals::Entry, x : Int32, y : Int32,
                                                 w : Int32, h : Int32) : Nil
         token, trusted, policy, primary = proposal_settings || return
-        sender = @proposal_senders[token]?
-        draw_text("Sender: #{proposal_sender(entry)}", x, y, PROPOSAL_FONT, Palette.text, Fonts::Face::Bold)
-        arrivals = Burl::Drains.arrivals_of_copy(@db.db, token)
-        named = sender.try(&.alias_name) ? "copy #{token[0, 4]}" : "not named"
-        draw_text("#{named} · #{arrivals} #{arrivals == 1 ? "arrival" : "arrivals"}", x, y + 18, PROPOSAL_SMALL, Chrome.hint)
+        draw_text("Sender: #{proposal_sender_title(entry)}", x, y, PROPOSAL_FONT, Palette.text, Fonts::Face::Bold)
+        draw_text(proposal_settings_sub(entry), x, y + 18, PROPOSAL_SMALL, Chrome.hint)
         draw_hrule(x - 4, y + 34, w + 8, Chrome.rule)
 
         # A copy can only be Guarded (REVIEW 2566): Trust this sender, the
@@ -45,14 +42,8 @@ module Burl
         draw_text("TRUST", x, y + 48, PROPOSAL_TINY, Chrome.hint)
         draw_proposal_check(x, y + 64, trusted, key, "proposal-settings-trust")
         draw_text("Trust this sender", x + 22, y + 65, PROPOSAL_SMALL + 1, key ? Palette.text : Chrome.faint)
-        if key
-          draw_text("Its policy can then settle contested items when its copies arrive.", x + 22, y + 86,
-            PROPOSAL_SMALL, Chrome.hint)
-          draw_text("This is not security: anyone with a copy of this file can send as it.", x + 22, y + 104,
-            PROPOSAL_SMALL, Chrome.hint)
-        else
-          draw_text("Only a sender named by a machine's key can be trusted.", x + 22, y + 86,
-            PROPOSAL_SMALL, Chrome.hint)
+        proposal_trust_notes(token).each_with_index do |line, i|
+          draw_text(line, x + 22, y + 86 + 18 * i, PROPOSAL_SMALL, Chrome.hint)
         end
 
         draw_text("WHEN YOU BOTH CHANGED THE SAME THING", x, y + 140, PROPOSAL_TINY, Chrome.hint)

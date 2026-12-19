@@ -2253,8 +2253,8 @@ module Burl
       copy_id = source.copy_id || return fallback
       signed = Identity::Link.notebook_of(conn).try { |nb| Identity::RootSign.from_rows(source.identity, nb, source.theirs_root) }
       token = signed.try(&.[0]) || copy_id
-      Senders.alias_of(conn, token) || Senders.key_name(conn, token) ||
-        signed.try { Identity::RootSign.name_in_rows(source.identity, token) } || fallback
+      Senders.label(conn, token) ||
+        signed.try { Identity::RootSign.name_in_rows(source.identity, token).try { |name| Senders.unchecked(name) } } || fallback
     end
 
     # What a drain's rebind reads before the drain applies anything: the

@@ -36,7 +36,7 @@ module Burl
 
     # The write `verb` makes, and the sentence that says what it did.
     private def self.senders_set(conn : DB::Connection, verb : String, token : String, arg : String?) : String
-      who = "sender #{token[0, 8]}"
+      who = "sender #{senders_id(token)}"
       case verb
       when "name"
         Senders.name!(conn, token, arg.not_nil!)
@@ -58,14 +58,31 @@ module Burl
       end
     end
 
+    # A sender's id as it is printed and typed back: a copy id's first
+    # eight characters; for a key, "SHA256:" and eight of its fingerprint,
+    # since the first eight of every key are the same seven and one more.
+    private def self.senders_id(token : String) : String
+      token.starts_with?(Senders::KEY_PREFIX) ? token[0, SENDERS_KEY_ID] : token[0, 8]
+    end
+
+    SENDERS_KEY_ID = 15
+
     # One line per sender: its short id, its name, whether it is trusted,
     # its policy and the primary mark, as they apply: a copy reads not
-    # trusted and guarded, whatever its row holds (REVIEW 2566).
+    # trusted and guarded, whatever its row holds (REVIEW 2566). A key's
+    # own name carries the mark until a person names the sender, and its
+    # five words are on the line under it (REVIEW 2708). The columns are
+    # as wide as a key needs only when the list holds one.
     private def self.senders_list(db : Database, stdout : IO) : Int32
-      Senders.all(db.db).each do |s|
+      senders = Senders.all(db.db)
+      keys = senders.any?(&.token.starts_with?(Senders::KEY_PREFIX))
+      id_w, name_w = keys ? {SENDERS_KEY_ID, 28} : {8, 20}
+      senders.each do |s|
         trusted, policy, primary = Senders.in_force(db.db, s)
         trust = trusted ? "trusted" : "not trusted"
-        stdout.puts "%-8s  %-20s  %-11s  %s%s" % {s.token[0, 8], s.alias_name || "-", trust, policy.tr("_", "-"), primary ? "  primary" : ""}
+        stdout.puts "%-#{id_w}s  %-#{name_w}s  %-11s  %s%s" % {senders_id(s.token), Senders.label(db.db, s.token) || "-", trust,
+                                                               policy.tr("_", "-"), primary ? "  primary" : ""}
+        Senders.words(s.token).try { |words| stdout.puts "#{" " * (id_w + 2)}#{words}" }
       end
       OK
     end

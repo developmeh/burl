@@ -4387,6 +4387,20 @@ proposal-copy-held-policy-settings	edit-body,select-all,clipboard:hello,paste,es
 # (`proposal-pin-key-sender`), as no golden can hold a live signature.
 id1-sender-not-trusted	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,open-proposals,proposal-pin-key-sender	4	1000x700
 
+# SENDERNAME (plan 2542, REVIEW 2708, DESIGN 2715): a sender named by a
+# machine key shows its own name with "(name not checked)" until a person
+# names it, and its key's five words where the short fingerprint was.
+# id1-sender-not-trusted and proposal-sender-settings-trusted above are
+# its header and settings frames. The keys are pinned, as there.
+#
+#   sendername-two-keys   two arrivals signed by two keys that carry one
+#                         name (`proposal-pin-two-keys`): the list shows
+#                         the name twice, the header the first key's words
+#   sendername-footer     after Apply, pane closed: the footer says the
+#                         name with the mark
+sendername-two-keys	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,save-as,browse-confirm,edit-body,select-all,clipboard:the phone line,paste,escape,open-database,browse-down,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,import-copy,browse-down,browse-down,browse-open,merge-preview-apply,open-proposals,proposal-pin-two-keys	4	1000x700
+sendername-footer	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,proposal-pin-key-sender	4	1000x700
+
 merge-editor-open	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,edit-body,select-all,clipboard:THEIRS on the train,paste,escape,open-database,browse-down,browse-down,browse-open,edit-body,select-all,clipboard:MINE at the desk,paste,escape,import-copy,browse-down,browse-open,merge-preview-apply,resolve-conflicts,conflict-edit
 
 # #230: the queue is reachable from the menu, and the footer says it is

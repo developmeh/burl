@@ -149,7 +149,10 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 *senders* _PATH_
 	List the copies that have been merged into _PATH_, one line each:
 	the start of the copy's id, its name or *-*, whether it is trusted,
-	its policy, and *primary* for the primary machine. A copy is listed
+	its policy, and *primary* for the primary machine. A sender named by
+	a computer's key is listed by *SHA256:* and eight characters of the
+	key, with the name that key carries, marked *(name not checked)* until
+	you name it, and the key's five words on the next line. A copy is listed
 	from its first *merge* on, not trusted and with the *guarded* policy,
 	so every conflict it brings waits for you. Merging a copy never
 	changes this list's names, trust or policies, and never brings in
