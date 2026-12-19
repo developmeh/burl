@@ -460,17 +460,33 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	reports.
 	*show* prints the guidance that applies to _NOTE_, outermost note
 	first, or says which level is not yet accepted and prints no text.
-	*accept* and *unaccept* record or withdraw your acceptance of the
-	guidance on _NOTE_. An acceptance is recorded for this machine and
-	for the guidance text as it is now: each machine keeps its own, and
-	a change to the text has to be accepted again. *stop* makes the
-	guidance stop at _NOTE_, so
-	its descendants inherit nothing above it; *unstop* undoes that.
+	It asks nothing and writes nothing.
+	*accept* records your acceptance of the guidance on _NOTE_. It
+	prints who last changed the text and every line of it, then
+	accepts only after you type *accept* at the terminal. An
+	acceptance is recorded for this machine and for the guidance text
+	as it is now: each machine keeps its own, and a change to the
+	text has to be accepted again. When the guidance on _NOTE_ was
+	removed and the removal waits for you, *accept* prints the lines
+	that were removed and who removed them, and accepts the removal.
+	*unaccept* withdraws this machine's acceptance.
+	*stop* makes the guidance stop at _NOTE_, so its descendants
+	inherit nothing above it.
+	*unstop* undoes a *stop*.
 	*enable* and *disable* turn the whole file's guidance on or off;
-	_NOTE_ is required but ignored for these two. These verbs are not
-	MCP tools, on purpose: an assistant that could accept or stop
-	guidance could lift its own constraints. An assistant with a shell
-	can still run them, so this is a speed bump and not authorization.
+	_NOTE_ is required but ignored for these two.
+	Each of the six verbs that write says what it will do and then
+	waits for its own name typed at the terminal itself, never read
+	from standard input: with no terminal, or any other answer, it
+	writes nothing and exits 1. It then asks this machine's key for
+	the file to sign; with the key locked in ssh-agent it writes
+	nothing. *accept*, *enable* and *disable* need identity on for
+	_PATH_ (Settings > Identity); without it, accept in burl and
+	change the setting in burl's Settings. These verbs are not MCP
+	tools, on purpose: an assistant that could accept or stop
+	guidance could lift its own constraints. The typed word stops a
+	program with no terminal; it does not stop one that makes its
+	own.
 
 *guidance* _PATH_ *sign-again* [*--list*]
 	Sign, with this machine's key, the guidance each note holds now,
