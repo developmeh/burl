@@ -9637,6 +9637,9 @@ rl8-preview-waiting	recipe-preview	4	1280x800
 rl8-lint-no-empty	-	4	1280x800
 rl8-fix-empty-clause	recipe-fix	4	1280x800
 rl8-fix-empty-undone	recipe-fix,undo	4	1280x800
+# Plan 430 RL8 unit 3a (SLICE 2467 AC 6, frame rl8-02): a list clause that
+# calls itself with its whole list, not the rest, is marked.
+rl8-lint-whole-list	-	4	1280x800
 
 # Plan 430 RL6: a recipe runs only when its conditions let it (REVIEW
 # 2149, frames rl6-02 to rl6-07 v2). -lint is a condition outside the

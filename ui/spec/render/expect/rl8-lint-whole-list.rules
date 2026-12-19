@@ -1,0 +1,11 @@
+# Plan 430 RL8 unit 3a (SLICE 2467 AC 6, frame rl8-02): File calls itself
+# with items, its whole list, so it would never end. The mark says why
+# and names the call on the rest that would end, and the verb has that
+# one problem.
+mode Tree
+selected 0
+row 0 title File
+format recipe
+body_text Verb: File {task: task} into {dest: note}\n  Doc: Renames the note it files into.\n  task: the task to file\n  dest: where it goes\n  Rename dest to "Filed"\n\nVerb: File {items: tasks} into {dest: note}\n  Doc: Files the first task, then goes on with the rest.\n  items: the tasks to file\n  dest: where they go\n  Decompose items as task and others\n  File task into dest\n  File items into dest\n\nVerb: File {items: no tasks} into {dest: note}\n  Doc: Nothing is left.\n  items: the tasks to file\n  dest: where they go
+recipe_lint_count 1
+recipe_lint 13:2-22 File calls itself with items, the same list, so it would never end. Go on with the rest: File others into dest.
