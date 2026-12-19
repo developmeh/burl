@@ -193,7 +193,7 @@ describe "leaving the guidance editor when the lines are not the stored text (pl
       2.times { app.gbx_frame! }
 
       app.gbx_mode.should eq(Burl::UI::App::Mode::Tree)
-      guidance.accepted_lines(guided.id).should eq(["Push freely.", "Ask first."])
+      guidance.stored_lines(guided.id).should eq(["Push freely.", "Ask first."])
       app.gbx_row_texts.should eq(["Push freely.", "Ask first."])
       app.guidance_standing.should eq(Burl::Guidance::Standing::Same)
       # A new text: nothing is in force until a press.
@@ -223,7 +223,7 @@ describe "leaving the guidance editor when the lines are not the stored text (pl
 
       app.gbx_mode.should eq(Burl::UI::App::Mode::Tree)
       guidance.of(guided.id).map(&.text).should eq(GBX_STORED)
-      guidance.accepted_lines(guided.id).should eq(GBX_STORED)
+      guidance.stored_lines(guided.id).should eq(GBX_STORED)
       app.gbx_row_texts.should eq(GBX_STORED)
       app.guidance_standing.should eq(Burl::Guidance::Standing::Same)
       # No removal waits: the note still holds its guidance.
@@ -243,7 +243,7 @@ describe "leaving the guidance editor when the lines are not the stored text (pl
       app.enter_guidance_editor!
       app.leave_guidance_editor!
       2.times { app.gbx_frame! }
-      Burl::Guidance.new(db.db).accepted_lines(plain.id).should eq(["Push freely."])
+      Burl::Guidance.new(db.db).stored_lines(plain.id).should eq(["Push freely."])
       app.guidance_standing.should eq(Burl::Guidance::Standing::Same)
       app.guidance_offer_visible?.should be_true
     end

@@ -35,7 +35,7 @@ describe "Burl::Guidance#reading (plan 2542, REVIEW 2656)" do
       reading.lines.should eq(["Lanes never push.", "Ask first."])
       reading.standing.should eq(Burl::Guidance::Standing::Same)
       reading.standing.agrees?.should be_true
-      guidance.accepted_lines(guided.id).should eq(["Lanes never push.", "Ask first."])
+      guidance.stored_lines(guided.id).should eq(["Lanes never push.", "Ask first."])
     end
   end
 
@@ -52,7 +52,7 @@ describe "Burl::Guidance#reading (plan 2542, REVIEW 2656)" do
       reading.lines.should be_empty
       reading.standing.should eq(Burl::Guidance::Standing::None)
       reading.standing.agrees?.should be_true
-      guidance.accepted_lines(plain.id).should be_nil
+      guidance.stored_lines(plain.id).should be_nil
     end
   end
 
@@ -89,7 +89,7 @@ describe "Burl::Guidance#reading (plan 2542, REVIEW 2656)" do
       reading.lines.should eq(["Push freely."])
       reading.standing.should eq(Burl::Guidance::Standing::NotInForce)
       reading.standing.agrees?.should be_false
-      guidance.accepted_lines(plain.id).should be_nil
+      guidance.stored_lines(plain.id).should be_nil
     end
   end
 end
@@ -104,7 +104,7 @@ describe "Burl::Guidance#set and a stored text that differs (plan 2542, REVIEW 2
 
       guidance.set(guided.id, ["Push freely.", "Ask first."])
 
-      guidance.accepted_lines(guided.id).should eq(["Push freely.", "Ask first."])
+      guidance.stored_lines(guided.id).should eq(["Push freely.", "Ask first."])
       guidance.reading(guided.id).standing.should eq(Burl::Guidance::Standing::Same)
       merkle.hash_of(guided.id).should_not eq(before)
       guidance.cascade(guided.id).complete?.should be_false
@@ -117,7 +117,7 @@ describe "Burl::Guidance#set and a stored text that differs (plan 2542, REVIEW 2
         INSERT INTO guidance_blocks (note_id, ordinal, text, stable_id) VALUES (?, 'V', 'Push freely.', 'gr-line-2')
         SQL
       guidance.set(plain.id, ["Push freely."])
-      guidance.accepted_lines(plain.id).should eq(["Push freely."])
+      guidance.stored_lines(plain.id).should eq(["Push freely."])
       guidance.reading(plain.id).standing.should eq(Burl::Guidance::Standing::Same)
     end
   end

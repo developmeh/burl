@@ -165,7 +165,7 @@ module Burl
         # text is already these lines; when it is not (lines written with
         # no rehash), the save makes it so, and the hash moves with it.
         if current.map(&.text) == lines
-          next if (accepted_lines(note_id) || [] of String) == lines
+          next if (stored_lines(note_id) || [] of String) == lines
           @merkle.touch!(note_id)
           record_writer!(conn, note_id)
           next
@@ -913,7 +913,7 @@ module Burl
     # lines with its stored text; the guidance box draws `lines`.
     def reading(note_id : Int64) : Reading
       rows = of(note_id).map(&.text)
-      stored = accepted_lines(note_id)
+      stored = stored_lines(note_id)
       if stored.nil? || stored.empty?
         Reading.new(rows, rows.empty? ? Standing::None : Standing::NotInForce)
       elsif stored == rows
@@ -923,10 +923,13 @@ module Burl
       end
     end
 
-    # The lines of the note's stored guidance text, or nil when it has
-    # none this build can read. Reached every frame, as `#object_for`
-    # is, so it does not raise.
-    def accepted_lines(note_id : Int64) : Array(String)?
+    # The lines of the note's stored guidance text: what `#accept!`
+    # records and `#cascade` gives an agent, which a file written without
+    # burl can make differ from the note's lines. Nil when the note has
+    # none this build can read. The guidance box reaches it every frame,
+    # as it does `#object_for`, so it does not raise; a terminal prints
+    # these before it asks (`CLI.guidance_accept`).
+    def stored_lines(note_id : Int64) : Array(String)?
       object = object_for(note_id) || return nil
       object.blocks.compact_map { |hash| @merkle.block_object(hash).text }
     rescue Merkle::Error
@@ -1070,4 +1073,3 @@ module Burl
 end
 
 require "./guidance_sign_again"
-require "./guidance_stored"
