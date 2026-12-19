@@ -69,6 +69,7 @@ require "./burl_ui/app_code"
 require "./burl_ui/app_todo_context"
 require "./burl_ui/app_read_only"
 require "./burl_ui/app_held_open"
+require "./burl_ui/app_write_queue"
 require "./burl_ui/app_replaced"
 require "./burl_ui/app_script_other"
 
@@ -1064,6 +1065,10 @@ run_scripted = ->(script : String) do
   # has a window to flash in.
   begin
     app.run_script_guarded(script)
+  rescue ex : Burl::Queued
+    # A change kept in the window's queue while another process holds
+    # the lock (ADR-0074): it lands once the lock is free.
+    app.note_queued!(ex)
   rescue ex : Burl::KeptInLog
     # A new note or a rename kept in the write log (WLOG-8): saved there,
     # and the save zone says so. Ahead of the arm below, whose class it is.
@@ -1081,6 +1086,9 @@ run_scripted = ->(script : String) do
     # footer's chip and its count are the whole explanation. A notebook
     # replaced on disk is ignored the same way, and its footer line
     # explains it (plan 285, A1).
+    # With a queue (ADR-0074) the window is not read-only, so a change
+    # the queue does not keep yet says it was not made (REVIEW 2701).
+    app.note_held_refusal!
   rescue Burl::Notes::TitleFoldsEmptyError
     # Plan 285, BUG NULTITLE: every gesture that names a note folds its
     # title first and keeps the old one when the fold leaves nothing, so
@@ -1298,6 +1306,10 @@ until app.leave_frame_loop?(Raylib.close_window?)
   # footer.
   begin
     app.update_guarded
+  rescue ex : Burl::Queued
+    # A change kept in the window's queue while another process holds
+    # the lock (ADR-0074): it lands once the lock is free.
+    app.note_queued!(ex)
   rescue ex : Burl::KeptInLog
     # A new note or a rename kept in the write log (WLOG-8): saved there,
     # and the save zone says so. Ahead of the arm below, whose class it is.
@@ -1315,6 +1327,9 @@ until app.leave_frame_loop?(Raylib.close_window?)
     # footer's chip and its count are the whole explanation. A notebook
     # replaced on disk is ignored the same way, and its footer line
     # explains it (plan 285, A1).
+    # With a queue (ADR-0074) the window is not read-only, so a change
+    # the queue does not keep yet says it was not made (REVIEW 2701).
+    app.note_held_refusal!
   rescue Burl::Notes::TitleFoldsEmptyError
     # Plan 285, BUG NULTITLE: every gesture that names a note folds its
     # title first and keeps the old one when the fold leaves nothing, so

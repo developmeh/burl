@@ -1,3 +1,7 @@
+# Since ADR-0074 (plan 2623 slice 2a) a notebook another program is
+# writing opens EDITABLE at once, its writes waiting in the window's queue:
+# the ordinary chip and save zone, not the read-only chip and its count.
+#
 # Plan note 284, slice 4 (Paul's P1): File > Open on a notebook another
 # program is writing opens it READ-ONLY at once -- note 257's chip and
 # `waiting N s`, the relaunch's state -- instead of freezing the window
@@ -8,5 +12,5 @@
 # no lock, and differs in exactly the chip and the save zone.
 mode Tree
 footer_file a-other.burl - 480.0 KB - 1 note
-footer_chip read-only
-footer_save waiting 0 s
+footer_chip nav
+footer_save saved 14:32

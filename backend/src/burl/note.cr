@@ -155,6 +155,15 @@ module Burl
                    @extension = nil, @view = nil, @archived = false, @deleted = false)
     end
 
+    # This note under another title, everything else unchanged: how the
+    # window shows a rename that waits in its queue (ADR-0074 section 6,
+    # Q6) before the notebook has it.
+    def with_title(title : String) : Note
+      Note.new(id: @id, parent_id: @parent_id, sort_key: @sort_key, title: title, body: @body, icon: @icon,
+        created_at: @created_at, updated_at: @updated_at, stable_id: @stable_id, format: @format,
+        rich_spans: @rich_spans, extension: @extension, view: @view, archived: @archived, deleted: @deleted)
+    end
+
     # Reads one row in `notes`' own column order (`id, parent_id,
     # sort_key, title, body, icon, created_at, updated_at, format,
     # rich_spans, stable_id, extension, view, archived`) — every

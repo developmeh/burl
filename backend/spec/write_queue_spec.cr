@@ -280,4 +280,18 @@ describe Burl::WriteQueue do
       {kept, result.set_aside.map(&.seq), result.emptied}.should eq({[1_i64], [1_i64], true})
     end
   end
+
+  it "pauses after the batch it is on once the frame's deadline has passed, and goes on from the mark" do
+    wq_file do |_path, _db, notes, note, queue|
+      queue.append!("rename", note.stable_id, %("Alpha"), %("Beta"))
+      queue.append!("rename", note.stable_id, %("Beta"), %("Gamma"))
+      first = queue.land!(notes, deadline: Time.instant)
+      {first.landed, first.emptied}.should eq({1, false})
+      queue.waiting?.should be_true
+      wq_title(notes, note.id).should eq("Beta")
+      second = queue.land!(notes)
+      {second.landed, second.emptied}.should eq({1, true})
+      wq_title(notes, note.id).should eq("Gamma")
+    end
+  end
 end

@@ -294,7 +294,7 @@ module Burl
           note_read_only_refusal!
           true
         else
-          held_elsewhere? || replaced_on_disk? || damaged? || unwritable_on_disk?
+          held_read_only? || replaced_on_disk? || damaged? || unwritable_on_disk?
         end
       end
 
@@ -305,6 +305,7 @@ module Burl
       # and drop already do (`#attach_refused?`): it is the same gesture
       # one step earlier, with the same words.
       private def add_file_refused? : Bool
+        return say_held_record!("File not attached") if held_record_refused?
         return false unless editor_refused?
         say_refusal!(Footer.archived_refused("attach a file", @tree.selected_row.try(&.item.title) || ""))
         true

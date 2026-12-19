@@ -40,7 +40,7 @@ private def hm_window(&)
       created.close
       db = Burl::Database.open_or_hold(path)
       db.held?.should be_false # writable at the open: the lock comes later
-      app = Burl::UI::App.new(Burl::Notes.new(db.db), db)
+      app = Burl::UI::App.new(Burl::Notes.new(db.db), db).spec_without_queue!
       app.action_failure_io = IO::Memory.new
       begin
         yield app, db, path

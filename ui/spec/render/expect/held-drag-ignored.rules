@@ -1,16 +1,18 @@
-# Open 360: a move while another connection holds the file. This is
+# A move while another connection holds the file. This is
 # `archive-unarchived-by-move`'s world and gesture at its geometry, and
 # that scenario is the positive control: unheld, this drag takes
 # "Retired handoff" out of the Archive and the section's count drops to 1.
 #
-# Held, the move reaches `WriteTransaction`, which refuses it with
-# `HeldElsewhereRefused`; `ui.cr`'s script rescue swallows that class and
-# says nothing (note 257, ruling 5). So the tree is the tree before the
-# gesture, and the footer is R1c's -- no flash, no crash.
+# Since ADR-0074 (plan 2623 slice 2a) the held window is editable, and a
+# plain move waits in its queue. This one also takes the note out of the
+# Archive, which is a second write the queue does not keep yet, so it is
+# not made, and the footer says so in Paul's interim shape (REVIEW 2701;
+# slice 7 queues it). The tree is the tree before the gesture. The chip is
+# A1's `read-only`, because the note the drag selected is archived.
 rows 9
 row 6 title Archive
 row 6 count 2
 row 7 title Retired handoff
 row 7 depth 1
 footer_chip read-only
-footer_save waiting 0 s
+footer_file Change not made: another program is writing this notebook

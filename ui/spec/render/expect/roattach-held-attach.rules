@@ -1,9 +1,13 @@
+# Since ADR-0074 (plan 2623 slice 2a) a held window has a write queue and
+# is editable. This change is not one the queue keeps yet (slice 7), so it
+# is not made, in Paul's interim words (REVIEW 2701).
+#
 # **Plan 285.** An attach on a note in a file ANOTHER PROGRAM
 # HOLDS is refused by `#editor_refused?` before anything is tried, with
 # the read-only footer and nothing stored. Measured on master bb356cac:
 # nothing was stored and the footer said nothing at all.
 mode Tree
 selected 1
-footer_chip read-only
-footer_file could not attach "wide-card.png" - "Second root note" is read-only
+footer_chip nav
+footer_file File not attached: another program is writing this notebook
 attachments outline.md (1.2 KB), talk.pdf (link)

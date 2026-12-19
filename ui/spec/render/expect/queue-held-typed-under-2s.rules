@@ -1,0 +1,8 @@
+# ADR-0074, plan 2623 slice 2a, frame q2-1: a notebook opened while
+# another connection holds its write lock (`never`), and a line typed into
+# the open note. The editor opens -- before slice 2a it was declined by
+# the invariant at the end of `App#update` (the retired
+# `held-edit-ignored`) -- and the chip is the ordinary one. The typing
+# waits in the queue; the footer's count is slice 3's.
+mode EditBody
+footer_chip src

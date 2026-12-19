@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "./support/app_helpers"
 # Everything, for `App`, on `app_trace_spec.cr`'s precedent.
 require "../src/burl_ui/*"
 
@@ -126,7 +127,7 @@ private def with_open_note(&)
   with_app do |db, notes|
     note = notes.create(nil, "Typed", "first line", format: "markdown")
     db.save
-    app = Burl::UI::App.new(notes, db)
+    app = Burl::UI::App.new(notes, db).spec_without_queue!
     app.af_select!(note.id)
     app.af_step("edit-body")
     yield app, db, notes, note
@@ -140,7 +141,7 @@ private def with_two_notes(&)
     note = notes.create(nil, "Typed", "first line", format: "markdown")
     other = notes.create(nil, "Other", "other line", format: "markdown")
     db.save
-    app = Burl::UI::App.new(notes, db)
+    app = Burl::UI::App.new(notes, db).spec_without_queue!
     app.af_select!(note.id)
     app.af_step("edit-body")
     yield app, db, notes, note, other
@@ -361,7 +362,7 @@ describe "a Tree-mode edit under a held lock (note 400)" do
       note = notes.create(nil, "Tasks", "- [ ] buy milk", format: "markdown")
       other = notes.create(nil, "Other", "other line", format: "markdown")
       db.save
-      app = Burl::UI::App.new(notes, db)
+      app = Burl::UI::App.new(notes, db).spec_without_queue!
       app.af_select!(note.id)
       app.af_sync!
       holding_lock(db) do

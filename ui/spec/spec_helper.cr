@@ -38,6 +38,9 @@ def with_test_db(&)
   ensure
     db.close
     File.delete(path) if File.exists?(path)
+    # A write a spec made under a held lock waits beside the notebook
+    # (ADR-0074), and the queue file outlives the database by design.
+    File.delete?(Burl::WriteQueue.path_for(path))
   end
 end
 

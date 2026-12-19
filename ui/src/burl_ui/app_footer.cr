@@ -250,7 +250,12 @@ module Burl
         if held_elsewhere? && (reason = held_upgrade_failure)
           return held_failure_text(reason)
         end
-        return Footer.waiting(held_waiting_seconds) if held_elsewhere?
+        return Footer.waiting(held_waiting_seconds) if held_read_only?
+        # ADR-0074 (frames q7-2, q7-3): changes set aside, or a queue file
+        # left beside the notebook, until the next change.
+        if line = queue_line
+          return line
+        end
         # The same drawn state for an autosave another process's lock has
         # refused for TORN_READ_SECONDS_BEFORE_NOTICE (plan 285; the
         # coordinator's ruling (i)): the window keeps drawing and the save
@@ -315,7 +320,8 @@ module Burl
         end
         Footer.save_state(
           writing: saving?,
-          dirty: @body_autosaver.dirty? || @tail_autosaver.dirty?,
+          # A change waiting in the queue is not on disk either (frame q2-1).
+          dirty: @body_autosaver.dirty? || @tail_autosaver.dirty? || queue_waiting?,
           # No file, no size: `#update` leaves this nil for a path that
           # isn't there, which is the one signal the app has for "none of
           # this is on disk".
@@ -756,7 +762,7 @@ module Burl
       # And a notebook replaced on disk, whose line in the save zone says
       # so (plan 285, A1).
       def footer_read_only? : Bool
-        replaced_on_disk? || held_elsewhere? || archived_selection? || read_only?
+        replaced_on_disk? || held_read_only? || archived_selection? || read_only?
       end
 
       # The pair, and the changes view's chip before it while that is

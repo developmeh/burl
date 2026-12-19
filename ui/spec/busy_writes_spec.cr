@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "./support/app_helpers"
 # Everything, for `App`, on `app_trace_spec.cr`'s precedent.
 require "../src/burl_ui/*"
 
@@ -146,7 +147,7 @@ end
 # The app over `notes`, with `selected` selected.
 private def app_on(db : Burl::Database, notes : Burl::Notes, selected : Burl::Note) : Burl::UI::App
   db.save
-  app = Burl::UI::App.new(notes, db)
+  app = Burl::UI::App.new(notes, db).spec_without_queue!
   app.bw_select!(selected.id)
   app.bw_frame_setup!
   app

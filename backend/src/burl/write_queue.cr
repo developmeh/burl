@@ -39,6 +39,19 @@ module Burl
     # know, a notebook other than the one at its path, or a line in the
     # middle that is not an entry. It is left in place.
     class Unusable < Exception
+      # Which of the three it is, for the footer line that names it
+      # (REVIEW 2694 item 2).
+      enum Why
+        Newer
+        OtherNotebook
+        Unreadable
+      end
+
+      getter why : Why
+
+      def initialize(message : String, @why : Why = Why::Unreadable)
+        super(message)
+      end
     end
 
     # The file is held by another window (its `flock`), so this one does
@@ -172,7 +185,7 @@ module Burl
       raise Unusable.new("#{path} has no header") if rows.empty?
       header = parse(Header, rows.shift, path)
       unless header.burl_queue == FORMAT
-        raise Unusable.new("#{path} is queue format #{header.burl_queue}; this burl reads #{FORMAT}")
+        raise Unusable.new("#{path} is queue format #{header.burl_queue}; this burl reads #{FORMAT}", Unusable::Why::Newer)
       end
       lines = rows.map { |row| parse(Line, row, path) }
       lines.each do |line|
@@ -275,18 +288,33 @@ module Burl
     # simply not there names the note a later save to it brings back; with
     # no such save it is set aside too. If `keep` cannot write, landing
     # stops at that batch, which waits with everything after it.
-    def land!(notes : Notes, keep : Keeper = ->(_lines : Array(Line)) { false }) : Landed
+    #
+    # `deadline`, on `Time.instant`'s clock, is the frame's budget: past
+    # it, landing pauses before the next batch, and the next call goes
+    # on from the mark (ADR-0074 section 3, about 8 ms a frame).
+    def land!(notes : Notes, keep : Keeper = ->(_lines : Array(Line)) { false },
+              deadline : Time::Instant? = nil) : Landed
       return Landed.new(0, true) unless File.exists?(@path)
       contents = WriteQueue.read(@path)
       check_notebook!(contents.header)
       cancelled = contents.lines.compact_map(&.cancel).to_set
       landed = 0
       aside = [] of Line
+      paused = false
+      landed_any = false
       remember_set_aside!(notes, contents.lines)
       @landing = true
       begin
         batches(contents.lines).each do |batch|
           next if batch.last.seq <= mark
+          # Past the frame's budget, with at least one batch landed: the rest
+          # wait for the next call. Asked before a batch, never after the
+          # last, so a queue that fits empties in this call.
+          if deadline && landed_any && Time.instant >= deadline
+            paused = true
+            break
+          end
+          landed_any = true
           live = batch.reject { |line| line.kind == "cancel" || cancelled.includes?(line.seq) }
           orphans, live = live.partition { |line| DEPENDENT.includes?(line.kind) && @set_aside_notes.includes?(line.note) }
           unless orphans.empty? || keep.call(orphans)
@@ -307,6 +335,10 @@ module Burl
             @titles[entry.note] = String.from_json(entry.change) if entry.kind == "rename"
           end
         end
+        if paused
+          @waiting = contents.lines.count { |entry| entry.seq > mark }
+          return Landed.new(landed, false, aside)
+        end
         # A rename no later save took, of a note that is not there.
         unless @titles.empty?
           renames = contents.lines.select { |line| line.kind == "rename" && @titles[line.note]? == String.from_json(line.change) }
@@ -320,6 +352,25 @@ module Burl
       empty!
       @set_aside_notes.clear
       Landed.new(landed, true, aside)
+    end
+
+    # The titles of the new notes that wait to be added, newest last: what
+    # the window answers when something names one before it lands
+    # (plan 2623 slice 2a). A create whose change does not read has no
+    # title to give, and is left out.
+    def waiting_titles : Array(String)
+      return [] of String unless File.exists?(@path)
+      at = mark
+      WriteQueue.read(@path).lines.compact_map do |line|
+        next unless line.kind == "create" && line.seq > at
+        begin
+          WriteLog::Created.from_json(line.change).title
+        rescue JSON::ParseException
+          nil
+        end
+      end
+    rescue Unusable
+      [] of String
     end
 
     # The window could not keep `line` anywhere: it waits, with every
@@ -416,7 +467,7 @@ module Burl
 
     private def check_notebook!(header : Header) : Nil
       return if header.notebook == notebook_id
-      raise Unusable.new("#{@path} was made for notebook #{header.notebook}, not #{notebook_id}")
+      raise Unusable.new("#{@path} was made for notebook #{header.notebook}, not #{notebook_id}", Unusable::Why::OtherNotebook)
     end
 
     private def notebook_id : String

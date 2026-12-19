@@ -1181,6 +1181,7 @@ module Burl
           say_refusal!(Footer.attach_open_notebook(File.basename(path)))
           return true
         end
+        return say_held_record!("File not attached") if held_record_refused?
         return false unless editor_refused?
         title = @tree.selected_row.try(&.item.title) || ""
         say_refusal!(Footer.attach_refused(File.basename(path), title))

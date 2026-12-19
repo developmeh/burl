@@ -1,0 +1,228 @@
+require "./app"
+
+module Burl
+  module UI
+    # **The window keeps taking input while another process holds the
+    # write lock, and catches up when it gets it** (ADR-0074, plan 2623
+    # slice 2a).
+    #
+    # The window attaches a `Burl::WriteQueue` to every notebook it opens
+    # from a file. A note write the lock refuses, or one made while
+    # earlier changes wait, goes to the queue file beside the notebook,
+    # and the writer raises `Burl::Queued`, which the window treats as
+    # done. Once a frame, the drain below lands what waits, with
+    # `busy_timeout` 0 and a budget of about 8 ms, so the frame never
+    # waits on the lock.
+    #
+    # What a person sees: the window stays editable while the lock is
+    # held, so the read-only chip and "waiting N s" show only when no
+    # queue could be attached. Typing and a rename show at once (Q6). A
+    # new note appears when it lands (slice 2b shows it at once).
+    class App
+      # How long one frame may spend landing waiting changes (ADR-0074
+      # section 3).
+      QUEUE_FRAME_BUDGET = 8.milliseconds
+
+      # **Every write to these ivars is in this file** (`checks.burl-seams`).
+      #
+      # The queue attached to this notebook, or nil: an in-memory notebook,
+      # a queue file this burl cannot add, or one another window holds.
+      @write_queue : Burl::WriteQueue? = nil
+      # The save zone's line, until the next change: a queue file left
+      # beside the notebook (frame q7-3), or changes set aside (q7-2).
+      @queue_line : String? = nil
+      # When the drain next tries, on `#elapsed`'s clock.
+      @queue_probe_at : Float64 = 0.0
+      # The last queued flush of the open note's body: its note and the
+      # entry's `seq`. A newer flush of the same buffer cancels it, so only
+      # the newest of a run of saves sharing one base lands.
+      @queued_body_flush : {Int64, Int64}? = nil
+      # The tail autosave the drain itself armed after a landing, so its own
+      # write does not read as the person's next change and clear the line.
+      @queue_armed_tail = false
+
+      # Does this window keep its writes in a queue while the lock is held?
+      def queuing? : Bool
+        !@write_queue.nil?
+      end
+
+      # Do changes wait to be added?
+      def queue_waiting? : Bool
+        @write_queue.try(&.waiting?) || false
+      end
+
+      # Held by another process, with no queue to take the writes, or with
+      # an upgrade that failed and so can never land them: the old
+      # read-only window (Open 360). Otherwise a held file is editable.
+      def held_read_only? : Bool
+        held_elsewhere? && (!queuing? || !held_upgrade_failure.nil?)
+      end
+
+      # The save zone's queue line, or nil.
+      def queue_line : String?
+        @queue_line
+      end
+
+      # From `#reset_to!`, for the notebook the window now shows. The old
+      # notebook's queue was detached when it closed.
+      private def attach_queue!(db : Database) : Nil
+        @write_queue = nil
+        @queue_line = nil
+        @queue_probe_at = 0.0
+        @queued_body_flush = nil
+        return unless File.exists?(db.path)
+        @write_queue = Burl::WriteQueue.attach(db.db, db.path)
+      rescue ex : Burl::WriteQueue::Unusable
+        # Left where it is, untouched; the footer says why (REVIEW 2694
+        # item 2). This window then refuses under the lock, as before.
+        @queue_line = Footer.queue_not_added(File.basename(Burl::WriteQueue.path_for(db.path)), ex.why)
+      rescue Burl::WriteQueue::Taken
+        # Another window queues for this notebook.
+      end
+
+      # Before `db` closes: the queue file stays for the next open.
+      private def detach_queue!(db : Database) : Nil
+        Burl::WriteQueue.detach(db.db)
+        @write_queue = nil
+      end
+
+      # A change went to the queue (`Burl::Queued`). It is a change, so
+      # the queue's footer line goes.
+      def note_queued!(queued : Burl::Queued) : Nil
+        @queue_line = nil
+        @tail_autosaver.saved
+      end
+
+      # A flush of the open note's body went to the queue: the buffer is
+      # kept there, and an earlier flush of the same buffer is cancelled,
+      # since this one carries everything it did.
+      private def body_queued!(id : Int64, queued : Burl::Queued) : Nil
+        if (queue = @write_queue) && (last = @queued_body_flush) && last[0] == id
+          queue.append!("cancel", queued.note, nil, "{}", cancel: last[1])
+        end
+        @queued_body_flush = {id, queued.seq}
+        @body_autosaver.saved
+        @queue_line = nil
+      end
+
+      # A rename went to the queue: the tree shows the new title at once
+      # (Q6). The notebook has it once the queue lands.
+      private def rename_queued!(id : Int64, title : String) : Nil
+        note = @tree.items.find { |item| item.id == id } || return
+        @tree.replace_item(note.with_title(title))
+      end
+
+      # Once a frame, from `#update`, after the held probe: lands what
+      # waits, on the probe's cadence, never waiting on the lock.
+      private def drain_queue! : Nil
+        # "Until the next change" (frames q7-2, q7-3): a new edit clears it.
+        # The drain's own tail write is not one, until that save is done.
+        @queue_armed_tail = false unless @tail_autosaver.dirty?
+        if @queue_line && (@body_autosaver.dirty? || (@tail_autosaver.dirty? && !@queue_armed_tail))
+          @queue_line = nil
+        end
+        queue = @write_queue || return
+        return unless queue.waiting?
+        return if held_elsewhere?
+        return if elapsed < @queue_probe_at
+        @queue_probe_at = elapsed + HELD_PROBE_SECONDS
+        open_body = @mode == Mode::EditBody ? @body_note_id : nil
+        # The buffer's newest text goes in first, so what lands is what
+        # the editor holds, and the reload below changes no text.
+        flush_body! if open_body && @body_autosaver.dirty?
+        aside = [] of Burl::WriteQueue::Line
+        keep = ->(lines : Array(Burl::WriteQueue::Line)) { keep_set_aside!(lines).tap { |kept| aside.concat(lines) if kept } }
+        result = Burl::WriteTransaction.with_busy_timeout(0) do
+          queue.land!(@notes, keep, Time.instant + QUEUE_FRAME_BUDGET)
+        end
+        @queued_body_flush = nil if result.emptied
+        return if result.landed == 0 && aside.empty?
+        @queue_line = Footer.set_aside(aside.map { |line| set_aside_what(line) }, Recovered.dir_for_footer) unless aside.empty?
+        # The file's tail takes in what landed, as it does any write.
+        @queue_armed_tail = true unless @tail_autosaver.dirty?
+        @tail_autosaver.edited
+        @tree.replace_items(@notes.all)
+        reload_body_preserving_caret! if open_body && @mode == Mode::EditBody
+      rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
+        # The lock again, between the probe and the landing: the next
+        # probe tries again.
+      end
+
+      # Writes `lines` to the recovered folder, where burl keeps text it
+      # cannot save (REVIEW 2694 item 1, option B). False when it could
+      # not, and then they wait in the queue.
+      private def keep_set_aside!(lines : Array(Burl::WriteQueue::Line)) : Bool
+        entries = lines.map { |line| Recovered::Entry.new(set_aside_label(line), set_aside_text(line)) }
+        !Recovered.write!(@db.path, entries, why: Recovered::Why::NotAdded).nil?
+      end
+
+      # The title a set-aside line is about: its note's, or the one its
+      # `create` named, or "a note" when neither is there to read.
+      private def set_aside_title(line : Burl::WriteQueue::Line) : String
+        if id = @notes.resolve_stable_id(line.note)
+          return @notes.find(id).try(&.title) || "a note"
+        end
+        Burl::WriteLog::Created.from_json(line.change).title
+      rescue JSON::ParseException
+        "a note"
+      end
+
+      # How the footer names one set-aside change (frame q7-2).
+      private def set_aside_what(line : Burl::WriteQueue::Line) : String
+        title = set_aside_title(line)
+        case line.kind
+        when "save"   then "your text to #{title}"
+        when "create" then "the new note #{title}"
+        else               "the #{line.kind} of #{title}"
+        end
+      end
+
+      private def set_aside_label(line : Burl::WriteQueue::Line) : String
+        set_aside_what(line).sub(/\A./) { |first| first.upcase }
+      end
+
+      # The text a set-aside line carries: a save's or a create's lines, a
+      # rename's title, and nothing for a move, a delete or a restore.
+      private def set_aside_text(line : Burl::WriteQueue::Line) : String
+        case line.kind
+        when "save"   then line.entry.lines.map(&.[1]).join('\n')
+        when "create" then Burl::WriteLog::Created.from_json(line.change).lines.join('\n')
+        when "rename" then String.from_json(line.change)
+        else               ""
+        end
+      rescue JSON::ParseException | TypeCastError
+        line.change
+      end
+
+      # Held at open with a queue: the window is editable, and a change the
+      # queue does not keep yet (an attachment, a binding: slice 7's record
+      # kinds) is not done, and says so (REVIEW 2701).
+      private def held_record_refused? : Bool
+        held_elsewhere? && !held_read_only?
+      end
+
+      # The footer's line for such a change, in the refusal's ink. True,
+      # for a caller that answers whether it refused.
+      private def say_held_record!(what : String) : Bool
+        say_refusal!(Footer.not_while_held(what))
+        true
+      end
+
+      # From ui.cr's held arm: a write the queue does not keep, refused
+      # because another program holds the notebook. Silent in the old
+      # read-only window (note 257); said when the window is editable.
+      def note_held_refusal! : Nil
+        say_held_record!("Change not made") if held_record_refused?
+      end
+
+      # Something named a note that waits to be added, before it lands:
+      # say so, rather than nothing (plan 2623 slice 2a's AC).
+      private def waiting_note_named?(title : String) : Bool
+        queue = @write_queue || return false
+        return false unless queue.waiting_titles.includes?(title)
+        say_status!(Footer.note_waiting(title))
+        true
+      end
+    end
+  end
+end

@@ -1508,8 +1508,12 @@ module Burl
         clear_status! unless db.path == @db.path || guidance_kept_this_frame?
         # The kept sentence was about the notebook going (WLOG-8).
         forget_kept!
+        # ADR-0074: the outgoing notebook's queue file stays for its next
+        # open. It closed already, and detaching touches only the file.
+        detach_queue!(@db)
         @notes = notes
         @db = db
+        attach_queue!(db)
         # Plan 247, COMPACTMCP: a burl-mcp elsewhere does not compact a
         # notebook a window has open. Takes a flock, not the file; never raises.
         db.hold_interactive!
@@ -2439,6 +2443,12 @@ module Burl
         # folder, as it did when this window turned read-only.
         return keep_read_only_at_quit! if kept_mode? && @guidance_write_failed
         true
+      rescue ex : Burl::Queued
+        # A rename or a cell commit at quit, kept in the window's queue
+        # (ADR-0074): the queue file holds it for the next open. Waiting
+        # up to 5 s for the lock at close is slice 4's.
+        note_queued!(ex)
+        true
       rescue ex : Burl::KeptInLog
         # A rename or a cell commit at quit, kept in the write log (WLOG-8):
         # it is saved there, so there is nothing to keep in a recovered
@@ -2591,6 +2601,7 @@ module Burl
         # close the socket before the connection under it goes away.
         stop_serving!
         close_discovery!
+        detach_queue!(@db)
         @db.close
       end
 
@@ -3608,6 +3619,11 @@ module Burl
           span.attributes["burl.ui.body_dirty"] = @body_autosaver.dirty?
           write_body!
         end
+      rescue ex : Burl::Queued
+        # Another process holds the lock, and the buffer went to the
+        # window's queue (ADR-0074): that is this flush's save, as the
+        # write log's is below.
+        @body_note_id.try { |id| body_queued!(id, ex) }
       rescue ex : Burl::KeptInLog
         # A newer burl owns the file, and the buffer went to its write log
         # (WLOG-8). That is this flush's save: the buffer is clean, so the
@@ -3695,8 +3711,11 @@ module Burl
             spans_written = write_rich_spans!(id, flushed)
             flushed
           end
-        rescue ex : Burl::NewerFileRefused | Burl::UnknownSchemaRefused
-          raise ex if ex.is_a?(Burl::KeptInLog) || !kept_mode?
+        rescue ex : Burl::NewerFileRefused | Burl::UnknownSchemaRefused | Burl::HeldElsewhereRefused | Burl::WriteRefused | Burl::QueueAhead
+          raise ex if ex.is_a?(Burl::KeptInLog)
+          raise ex unless kept_mode? || (queuing? && (Burl::WriteQueue.lock?(ex) || queue_waiting?))
+          # The same for the lock under a queue (ADR-0074): the save asked
+          # alone goes to the queue, and its writer raises `Burl::Queued`.
           # A newer burl owns the file (WLOG-8): the one window above is
           # refused before the save inside it runs, so the save is asked
           # alone, and its writer keeps it in the write log and raises
@@ -4951,7 +4970,12 @@ module Burl
         # following the link and doing nothing at all -- while
         # `Notes#links_out` went on resolving that same link correctly
         # in the CONTEXT column beside it.
-        return unless id = @notes.resolve_ref(ref)
+        unless id = @notes.resolve_ref(ref)
+          # A new note that waits in the queue is not in the tree yet
+          # (plan 2623 slice 2a): say so, rather than nothing.
+          waiting_note_named?(ref.target)
+          return
+        end
         navigate_to!(id)
       end
 
@@ -5743,6 +5767,9 @@ module Burl
         # freed, and becomes writable here, before this frame reads or
         # dispatches anything -- so the whole frame agrees on which it is.
         poll_held_elsewhere!
+        # ADR-0074: then what waits in the queue lands, on the same cadence,
+        # never waiting on the lock.
+        drain_queue!
         # A notebook replaced on disk is seen here too, for the same reason
         # (`app_replaced.cr`).
         notice_replaced_on_disk!
@@ -5816,10 +5843,11 @@ module Burl
         # step runs between steps, refuses there. Each layer has its own
         # witness: a real Ctrl+E reaches only this line (lane-readonly's
         # real-display probe), and a scripted door reaches only that one
-        # (`archive-edit-refused`, `quit-keeps-nothing-when-held`).
+        # (`archive-edit-refused`).
         #
         # Open 360 joins it on the same line, for the same reason: a file
-        # held by another process is read-only as a whole, and typing into
+        # held by another process, with no write queue to keep its typing
+        # (ADR-0074), is read-only as a whole, and typing into
         # the editor would be an edit in memory that nothing refuses until
         # the flush -- where it would be dropped with the buffer still
         # showing it. Here it simply never starts, which is "silently
@@ -5895,7 +5923,7 @@ module Burl
       # one lets the editor open and refuses each write with a flash, which
       # is its own design.
       private def editor_refused? : Bool
-        archived_selection? || held_elsewhere? || replaced_on_disk? || (unknown_schema? && !kept_mode?) || damaged? || unwritable_on_disk?
+        archived_selection? || held_read_only? || replaced_on_disk? || (unknown_schema? && !kept_mode?) || damaged? || unwritable_on_disk?
       end
 
       # The pane row, laid out by Clay, and the five ivars that are now
@@ -6742,9 +6770,10 @@ module Burl
         # them (ADR-0066).
         return if row.item.read_only?
         # Open 360: and the whole file is, while another process holds its
-        # lock or once it was replaced on disk. Refused here for the archived arm's reason -- the rename
+        # lock with no queue to keep the rename (ADR-0074), or once it was
+        # replaced on disk. Refused here for the archived arm's reason -- the rename
         # would be typed in memory before any write was asked for.
-        return if held_elsewhere? || replaced_on_disk? || damaged? || unwritable_on_disk?
+        return if held_read_only? || replaced_on_disk? || damaged? || unwritable_on_disk?
         # And a schema this build does not know, where every write is
         # refused: the title would be typed and then lost (plan 285,
         # UNKNOWNSCHEMA). It flashes, as `#gesture_refused?` does for it.
@@ -7017,7 +7046,16 @@ module Burl
           # count is measured here rather than returned from the
           # backend.
           before = selected_backlink_count
-          @ctl.rename_selected(title)
+          begin
+            @ctl.rename_selected(title)
+          rescue ex : Burl::Queued
+            # Another process holds the lock (ADR-0074): the rename waits in
+            # the queue, and the tree shows it at once (Q6). Its links bind
+            # when it lands.
+            @tree.selected_row.try { |row| rename_queued!(row.item.id, title) }
+            note_queued!(ex)
+            return
+          end
           announce_new_links!(@tree.selected_row.try(&.item), before)
           # A title that starts or stops existing changes which links
           # point at nothing, in the open note's body and in every note

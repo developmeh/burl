@@ -167,6 +167,42 @@ module Burl
         "waiting #{seconds} s"
       end
 
+      # ADR-0074 section 3, frame q7-2 (Paul, REVIEW 2694 item 1, option
+      # B): waiting changes the notebook would not take, kept in the
+      # recovered folder. One is named by what it was; more are counted.
+      def self.set_aside(what : Array(String), folder : String) : String
+        if what.size == 1
+          "could not add #{what.first}#{SEPARATOR}it is in #{folder}"
+        else
+          "could not add #{what.size} changes#{SEPARATOR}they are in #{folder}"
+        end
+      end
+
+      # Plan 2623 slice 2a, interim until slice 7 queues record kinds: a
+      # change the queue does not keep yet, made while another program
+      # holds the notebook. `what` is the thing and its outcome, "File not
+      # attached". Paul's wording, REVIEW 2701: no closing sentence.
+      def self.not_while_held(what : String) : String
+        "#{what}: another program is writing this notebook"
+      end
+
+      # Plan 2623 slice 2a: something named a new note that waits to be
+      # added, so it is not in the tree yet.
+      def self.note_waiting(title : String) : String
+        %("#{title}" is waiting to be added)
+      end
+
+      # ADR-0074 section 5, frame q7-3 (REVIEW 2694 item 2): a queue file
+      # beside the notebook that this burl cannot add, left where it is.
+      def self.queue_not_added(file : String, why : Burl::WriteQueue::Unusable::Why) : String
+        reason = case why
+                 in .newer?          then "a newer burl wrote it"
+                 in .other_notebook? then "it was made for another notebook"
+                 in .unreadable?     then "a line in it cannot be read"
+                 end
+        "#{file} was not added: #{reason}"
+      end
+
       # The save zone's line for a notebook replaced on disk, until a
       # reopen, and the same line naming the folder the unsaved text went
       # to. Paul approved both words on plan 285's replaced-notebook

@@ -39,7 +39,7 @@ module Burl
         case ex
         # `KeptInLog` is a `NewerFileRefused` and named too, because the
         # frame loop answers it in its own arm (WLOG-8).
-        when Burl::KeptInLog, Burl::NewerFileRefused, Burl::UnknownSchemaRefused, Burl::ReadOnly::Refused,
+        when Burl::Queued, Burl::KeptInLog, Burl::NewerFileRefused, Burl::UnknownSchemaRefused, Burl::ReadOnly::Refused,
              Burl::HeldElsewhereRefused, Burl::ReplacedRefused,
              Burl::Notes::TitleFoldsEmptyError,
              Burl::WriteRefused, Burl::PathEmptyRefused,

@@ -1,0 +1,8 @@
+# ADR-0074, plan 2623 slice 2a, Q6: a rename while another connection
+# holds the lock (`never`). The rename starts -- before slice 2a
+# `#begin_rename!` declined it (the retired `held-rename-ignored`) -- and
+# the tree shows the new title at once, though the notebook does not have
+# it yet: it waits in the queue.
+mode Tree
+row 1 title Groceries
+footer_chip nav

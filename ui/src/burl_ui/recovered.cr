@@ -40,6 +40,7 @@ module Burl
         Newer
         Upgraded
         Unsigned
+        NotAdded
       end
 
       # Overrides the folder, for a test that must not write under the
@@ -170,6 +171,13 @@ module Burl
             io << notebook << ": burl was closed at " << now.to_s("%Y-%m-%d %H:%M:%S")
             io << " while ssh-agent could not sign this text, so it was not written to it. "
             io << "burl kept it here, and wrote it to no note.\n"
+          in Why::NotAdded
+            # ADR-0074 section 3 (REVIEW 2694 item 1, option B): a change that
+            # waited for another process's lock, and that the notebook then
+            # would not take.
+            io << notebook << ": these changes waited while another program was writing to it, and at "
+            io << now.to_s("%Y-%m-%d %H:%M:%S") << " burl could not add them. burl kept them here, and added "
+            io << "the changes made after them.\n"
           in Why::Replaced
             io << notebook << " was replaced on disk by another file at "
             io << now.to_s("%Y-%m-%d %H:%M:%S") << ", before this text was written to it. "

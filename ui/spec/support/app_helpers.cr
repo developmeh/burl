@@ -11,6 +11,15 @@ class Burl::UI::App
     @tree.select_item(id)
   end
 
+  # The window with no write queue (ADR-0074): what a notebook whose queue
+  # file cannot be added, or one another window holds, gets. The specs
+  # written before the queue pin that path: a write under a held lock is
+  # refused and retried, as it was. Returns the app, for `.tap`.
+  def spec_without_queue! : self
+    detach_queue!(@db)
+    self
+  end
+
   # Through `#run_script`, one step at a time, not `#run_script_step`: the
   # former is the script path the render harness takes, and its per-step
   # compare is what marks the saver for a verb's edit. Calling the step

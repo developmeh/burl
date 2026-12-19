@@ -436,6 +436,10 @@ module Burl
           # note 390; the remark writes' fix, plan 185 note 379).
           return unless Burl::WriteTransaction.with_busy_timeout(0) { bind_write(region, shader, reach_row, reach) }
         rescue ex : Burl::NewerFileRefused | Burl::UnknownSchemaRefused | Burl::HeldElsewhereRefused
+          if held_record_refused?
+            say_held_record!("Shader not bound")
+            return
+          end
           say_refusal!("binding not saved: #{ex.message}")
           return
         rescue SQLite3::Exception

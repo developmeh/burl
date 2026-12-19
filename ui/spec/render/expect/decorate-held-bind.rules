@@ -1,8 +1,12 @@
+# Since ADR-0074 (plan 2623 slice 2a) a held window has a write queue and
+# is editable. This change is not one the queue keeps yet (slice 7), so it
+# is not made, in Paul's interim words (REVIEW 2701).
+#
 # burl-ff's D1 (note 390): Bind on a held file is refused, nothing is
 # written, the panel stays open -- and the refusal is SEEN: the footer's
 # mode line yields to the live status for its frames (coordinator,
 # 2026-10-07). Before the fix the mode line was drawn over it.
 mode DecorateBind
 binding divider none
-footer_file binding not saved: another process is writing this file, so it is open read-only until that finishes. Nothing was changed.
+footer_file Shader not bound: another program is writing this notebook
 region_count footer.mode 0

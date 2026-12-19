@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "./support/app_helpers"
 require "../src/burl_ui/*"
 
 # REVIEW note 1024, I7 (plan 280; lane-pullrescue). The Serve panel's Pull
@@ -86,7 +87,7 @@ private def upr_fetched_copy(&)
           copy.save
           copy.close
         end
-        app = Burl::UI::App.new(notes, home)
+        app = Burl::UI::App.new(notes, home).spec_without_queue!
         app.action_failure_io = IO::Memory.new
         yield app, home, copy_path, other.id
       end

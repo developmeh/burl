@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "./support/app_helpers"
 require "../src/burl_ui/*"
 
 # The guidance editor writes to the note it was opened on, never to
@@ -84,7 +85,7 @@ private def with_two_notes(&)
       alpha = notes.create(nil, "Alpha", body: "alpha body")
       beta = notes.create(nil, "Beta", body: "beta body")
       Burl::Guidance.new(db.db).set(beta.id, ["beta rule"])
-      app = Burl::UI::App.new(Burl::Notes.new(db.db), db)
+      app = Burl::UI::App.new(Burl::Notes.new(db.db), db).spec_without_queue!
       app.target_spec_select!(alpha.id)
       yield app, db, alpha.id, beta.id, File.join(dir, "recovered")
     ensure

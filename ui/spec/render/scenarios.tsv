@@ -302,7 +302,7 @@ quit-leaves-merge-queued	edit-body,select-all,clipboard:hello,paste,escape,save-
 # body and the quit keeps nothing; the frame existing is what says the
 # quit raised nothing. (It used to type into the buffer through that
 # click, the door plan 285 closed.)
-quit-keeps-nothing-when-held	hold-other:a-other.burl,file-menu,open-database,browse-down,browse-open,click:486:70,type:Refused text,keep-open-edits	4	1280x800
+quit-keeps-text-when-held	hold-other:a-other.burl,file-menu,open-database,browse-down,browse-open,click:486:70,type:Refused text,keep-open-edits	4	1280x800
 # Moved before the hold: no lift, no drag, however long it is then held,
 # and nothing moves.
 tree-early-move-held	expand-all,tree-press:100:103,tree-move:45:52:0.1,tree-move:100:103:0.5
@@ -7136,26 +7136,39 @@ guidance-click-away-saved-tree	expand-all,down,toggle-guidance-box,edit-guidance
 # back at frame 2. What the app meets is therefore SQLite's own lock, and
 # `Database.open_or_hold`'s probe sees a real `SQLITE_BUSY`.
 #
-#   held-readonly-footer   R1c: one read-only chip, `waiting 0 s` (the
-#                          count runs on the pinned frame clock)
-#   held-edit-ignored      edit-body while held: stays in Tree, silently
-#   held-rename-ignored    rename while held: never starts
+#   held-readonly-footer   since ADR-0074 (plan 2623 slice 2a): held, with
+#                          the window's queue attached, so editable -- the
+#                          ordinary chips and save zone. R1c's read-only
+#                          chip stays for a window with no queue.
 #   held-drag-ignored      archive-unarchived-by-move's world and gesture,
 #                          at its 800x450 so the coordinates are the same:
 #                          unheld that drag moves a row (that scenario is
-#                          the positive control); held, the move reaches
-#                          WriteTransaction and
-#                          is refused there, silently -- no flash, no crash
+#                          the positive control); held, since ADR-0074 the
+#                          move waits in the window's queue, and the tree
+#                          shows it when it lands (slice 2b: at once)
 #   held-writable-now      R2: the lock goes at frame 2, the next probe
 #                          (every 0.25 s, so frame ~16) upgrades the same
 #                          pool in place, photographed at frame 24
 #   archive-readonly-chip  A1: an archived note selected -- the same chip,
 #                          and the save zone left as it is
 held-readonly-footer	down	4	1280x800
-held-edit-ignored	down,edit-body	4	1280x800
-held-rename-ignored	down,rename	4	1280x800
 held-drag-ignored	expand-all,drag:60:186:20:320
 held-writable-now	down	24	1280x800
+#
+# --- ADR-0074, plan 2623 slice 2a: the window keeps taking input while
+# another process holds the lock, and catches up when it gets it -------
+#
+#   queue-held-typed-under-2s  frame q2-1: held at open (`never`), typing
+#                              into the open note; the window is editable,
+#                              and the change waits in the queue
+#   queue-held-rename-shown    a rename while held (`never`) shows in the
+#                              tree at once (Q6), before it lands
+#   queue-held-landed          the same rename, the lock given back at
+#                              frame 8: the probe upgrades, the drain lands
+#                              it, photographed at frame 40
+queue-held-typed-under-2s	down,edit-body,type:Call the plumber @phone	4	1280x800
+queue-held-rename-shown	down,rename,type:Groceries,rename-commit	4	1280x800
+queue-held-landed	down,rename,type:Groceries,rename-commit	40	1280x800
 #
 # Plan 285, HELDRAISE (Paul's answers on note 866, 2026-10-30): an
 # upgrade that raises leaves the window held, and the save zone says
@@ -8554,7 +8567,7 @@ quit-refused-once	down,edit-body,type:unsaved words,recovered-dir-blocked,frame:
 # condition: an embed header and a burl:// line link into an archived
 # note each land with the reading caret on the line.
 bellcaret-below-fold	expand-all,click:1110:790,click:700:724	4	1280x800
-bellcaret-held	expand-all,click:1084:790,click:700:724	4	1280x800
+bellcaret-held	expand-all,click:1110:790,click:700:724	4	1280x800
 bellcaret-line-gone	expand-all,follow-link:burl://note/0de00000000000000000000000000002#0000000000000000000000000000dead	4	1280x800
 transclusion-follow-archived-caret	expand-all,down,embed-follow:0	4	1280x800
 transclusion-follow-archived-burl-link-caret	expand-all,down,follow-link:burl://note/00000000000000000000000000000538#000000000000000000000000000188a1	4	1280x800

@@ -1,8 +1,13 @@
-# BELLCARET: the same click in a file another process holds. It is
-# read-only, and the landing is the same, since the reading view moves no
+# Since ADR-0074 (plan 2623 slice 2a) a held window has a write queue and
+# is editable, so its chip is the ordinary one, not `read-only`.
+#
+# BELLCARET: the same click in a file another process holds. Since
+# slice 2a the bell sits where it does in an ordinary window, so the click is
+# `bellcaret-below-fold`'s (1110, not 1084 beside the read-only chip). The
+# landing is the same, since the reading view moves no
 # text: the reading caret on the heading, painted, with the keys.
 mode Tree
 bell_popup false
-footer_chip read-only
+footer_chip nav
 read_caret before ## Keep the 16 px gutter
 read_focus yes

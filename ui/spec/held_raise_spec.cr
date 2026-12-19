@@ -1,4 +1,5 @@
 require "./spec_helper"
+require "./support/app_helpers"
 # Everything, for `App`, on `app_trace_spec.cr`'s precedent.
 require "../src/burl_ui/*"
 
@@ -87,7 +88,7 @@ private def with_freed_window(&)
         db.held?.should be_true
       end
       begin
-        yield Burl::UI::App.new(Burl::Notes.new(db.db), db), db, path
+        yield Burl::UI::App.new(Burl::Notes.new(db.db), db).spec_without_queue!, db, path
       ensure
         Burl::Migrate.heldraise_inside = nil
         db.close

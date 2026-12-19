@@ -1,8 +1,11 @@
-# The same refusal by the other door, a burl:// link with a line, on the
+# Since ADR-0074 (plan 2623 slice 2a) a held window has a write queue and
+# is editable: the follow lands in the editor, at the followed line, and
+# `type:XYZ` is typed there and waits in the queue (Q6: the note shows
+# it at once). The chip is the editor's `src`.
+#
+# The same follow by the other door, a burl:// link with a line, on the
 # demo fixture (no seed), with the file held for the whole run.
-mode Tree
+mode EditBody
 selected 3
-body_caret none
-footer_chip read-only
-body_text # A nested note\n\nDepth 2, with a **bold** claim, an *italic* aside, and some `inline` code.\nIt also points at [[Getting started]], which is what gives D7 a link to\ndraw, to list and to follow.\n\n- first item\n- second item\n  - a nested one\n\n```crystal\nputs "hello"\n```
-body_drawn A nested note\n\nDepth 2, with a bold claim, an italic aside, and some inline code. It also points at\n[[Getting started]], which is what gives D7 a link to draw, to list and to follow.\n\n- first item\n- second item\n- a nested one\n\ncrystal\nputs "hello"
+footer_chip src
+body_text # A nested note\n\nDepth 2, with a **bold** claim, an *italic* aside, and some `inline` code.\nXYZIt also points at [[Getting started]], which is what gives D7 a link to\ndraw, to list and to follow.\n\n- first item\n- second item\n  - a nested one\n\n```crystal\nputs "hello"\n```

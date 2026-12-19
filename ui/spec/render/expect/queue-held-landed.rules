@@ -1,0 +1,9 @@
+# ADR-0074, plan 2623 slice 2a: `queue-held-rename-shown`'s rename, with
+# the lock given back at frame 8 (`external/queue-held-landed.hold`). The
+# next probe upgrades the pool in place, and the drain on the same frame
+# lands the rename from the queue file. Photographed at frame 40, after
+# the landing re-read the tree from the notebook: the title is the
+# notebook's own now, not the window's.
+mode Tree
+row 1 title Groceries
+footer_chip nav

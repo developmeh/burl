@@ -1,0 +1,15 @@
+# #579 in a held file. Renamed from `quit-keeps-nothing-when-held` with
+# ADR-0074 (plan 2623 slice 2a), because what it pins is the opposite now.
+#
+# A notebook another program is writing opens editable, its writes waiting
+# in the window's queue. The click opens the editor, "Refused text" is
+# typed into the buffer, and the quit's keep flushes it to the queue file
+# beside the notebook, which lands it at the next open. This frame existing
+# is still the assertion that keeping raises nothing on the way out.
+#
+# Before slice 2a the click into a held file's body was refused, the typing
+# reached no buffer, and there was nothing for the quit to keep.
+footer_chip src
+row 0 title Other notebook
+mode EditBody
+body_text Refused text

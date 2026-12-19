@@ -1,18 +1,11 @@
-# Open 360, note 257's R1c: a file whose write lock another connection
-# holds (`external/held-readonly-footer.hold`, `never`), opened read-only
-# at once rather than after `BUSY_TIMEOUT_MS`.
-#
-# Paul's rulings, each asserted: ONE grey `read-only` chip where nav/src
-# sit, with nav/src gone rather than beside it (ruling 8); the save zone's
-# slot counting the wait as `waiting N s` (the count runs on the pinned
-# frame clock, so four frames is 0 s); and no sentence, no strip, and no
-# "not writable" anywhere.
+# A file whose write lock another connection holds
+# (`external/held-readonly-footer.hold`, `never`), opened at once rather
+# than after `BUSY_TIMEOUT_MS`. Since ADR-0074 (plan 2623 slice 2a) the
+# window attaches its write queue, so a held file is editable: the
+# ordinary nav/src chips and save zone, with nothing waiting yet. Open
+# 360's R1c -- one grey `read-only` chip and `waiting N s` -- is now the
+# frame of a held window with no queue, and of one whose upgrade failed
+# (`held-upgrade-failed-*`).
 mode Tree
-footer_chip read-only
-footer_save waiting 0 s
-
-# Measured off this scenario's manifest at 1280x800. The save zone is
-# right-aligned (`FooterSurface`), so `waiting 0 s` ends at 1272 and the
-# chip sits PAD to its left -- where nav/src sit on an ordinary frame.
-region footer.chips 1142 782 62 16
-region footer.save 1212 782 60 16
+footer_chip nav
+footer_save saved 14:32

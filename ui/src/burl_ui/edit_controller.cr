@@ -726,9 +726,18 @@ module Burl
         # back on exactly the notes that had it.
         un_archived = note.archived? && !inside_archive?(new_parent_id)
         flagged = un_archived ? [id] + @notes.subtree(id, Int32::MAX).select(&.archived?).map(&.id) : [] of Int64
-        @notes.atomically do
+        begin
+          @notes.atomically do
+            @notes.move(id, new_parent_id, new_sort_key)
+            flagged.each { |f| @notes.set_archived(f, false) }
+          end
+        rescue ex : Burl::HeldElsewhereRefused | Burl::WriteRefused | Burl::QueueAhead
+          # The window's queue (ADR-0074): the outer window above is refused
+          # by the lock before the move inside it runs, so a plain move is
+          # asked alone, and its writer queues it and raises `Burl::Queued`.
+          # A move that also un-archives is not queued yet: it is refused.
+          raise ex unless flagged.empty? && Burl::WriteQueue.for(@notes.session) && Burl::WriteQueue.lock?(ex)
           @notes.move(id, new_parent_id, new_sort_key)
-          flagged.each { |f| @notes.set_archived(f, false) }
         end
         push_edit(Edit.new(
           -> { @notes.atomically do

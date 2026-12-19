@@ -1116,6 +1116,10 @@ module Burl
     # holding more than the one connection burl's query patterns
     # actually use.
     def close : Nil
+      # ADR-0074: a window's queue goes with its database. Its file stays
+      # beside the notebook; its handle, its `flock` and its place in the
+      # registry, keyed by this pool, do not outlive it.
+      WriteQueue.detach(@db)
       Trace.tracer.span("burl.db.close") do |span|
         # #563: read *before* the handle goes away, because every field
         # below is a question only a live connection can answer and this
