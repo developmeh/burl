@@ -8,6 +8,16 @@ require "../src/burl/serve"
 # entry without following links: only regular files are counted, spent or
 # swept. A chunked file is checked and stored from one open of it.
 
+# Each file an upload's body was written to, as it was written.
+SUBF_BODIES = [] of String
+
+class Burl::Serve::Host
+  private def up_spool(source : IO?, file : File, digest : OpenSSL::Digest, cap : Int64) : Int64?
+    SUBF_BODIES << file.path
+    previous_def
+  end
+end
+
 # A home with one note, served on 127.0.0.1 with receiving on, and a spool
 # folder of the example's own.
 private def subf_with_host(spool : String? = nil, &)
@@ -321,8 +331,12 @@ end
 describe "the body of an upload (plan 2638, SP1)" do
   it "is written in the host's own folder, so only that folder sits directly in the spool" do
     subf_with_host do |host, gate, _home, spool|
+      since = SUBF_BODIES.size
       subf_send_bytes(host, gate, "bytes sent ahead").should eq(204)
       subf_sweep(host, gate)
+      bodies = SUBF_BODIES[since..]
+      bodies.size.should eq(2)
+      bodies.each { |body| File.dirname(body).should eq(host.@up_bytes_root.not_nil!) }
       Dir.children(spool).should eq([File.basename(host.@up_bytes_root.not_nil!)])
       Dir.children(spool).each do |name|
         name.should start_with("burl-sync-up-")
