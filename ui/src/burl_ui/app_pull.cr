@@ -375,7 +375,7 @@ module Burl
           # verdict is kept and drawn rather than discarded, because
           # "new; pinned" and "pinned" are the two states trust-on-first-
           # use exists to let a person tell apart.
-          identity, verdict = Burl::Serve::Client.authenticate(url, code, expect: disc_pull_fingerprint, root: pair_line_root(url))
+          identity, verdict = Burl::Serve::Client.authenticate(url, code, expect: disc_pull_fingerprint, roots: pair_line_roots(url, code))
           @pull_identity = identity
           @pull_fingerprint = identity.fingerprint
           @pull_verdict = pull_verdict_label(verdict, identity, url)

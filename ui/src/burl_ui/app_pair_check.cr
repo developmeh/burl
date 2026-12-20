@@ -228,15 +228,27 @@ module Burl
         Burl::Serve::Client::Signed.new(identity_store.signer(me), pinned)
       end
 
-      # The root the new key of the host at `url` is kept under, as this
-      # file records it: Pull and Send move that host to another new key
-      # only on this root's statement. Nil with no such line, or when the
-      # root's key is ended here.
-      def pair_line_root(url : String) : Burl::Identity::Root?
-        host = Burl::Serve::KnownHosts.host_of(url) || return nil
-        fingerprint = Burl::Serve::KnownHostKeys.entry_for(host).try(&.root) || return nil
-        return nil if Burl::Identity::Link.revoked?(@db.db, fingerprint)
-        Burl::Identity.root_held(@db.db, fingerprint)
+      # The roots Pull and Send trust the host at `url` under, with `code`
+      # (`KnownHostKeys.meet!`). A key line with a root: that root alone,
+      # as this file records it, so the host moves to another new key only
+      # on its statement; none when its key is ended here. Otherwise, for
+      # this machine's signature, every machine this file is linked with,
+      # both halves, whose key is not ended: a home paired before its new
+      # key was kept has no line yet, and keeps one only on a statement by
+      # one of them. A person this file trusts is not linked, so is never
+      # among them. A typed code trusts no root.
+      def pair_line_roots(url : String, code : Burl::Serve::Client::Credential) : Array(Burl::Identity::Root)
+        none = [] of Burl::Identity::Root
+        host = Burl::Serve::KnownHosts.host_of(url) || return none
+        if fingerprint = Burl::Serve::KnownHostKeys.entry_for(host).try(&.root)
+          return none if Burl::Identity::Link.revoked?(@db.db, fingerprint)
+          return Burl::Identity.root_held(@db.db, fingerprint).try { |root| [root] } || none
+        end
+        return none unless code.is_a?(Burl::Serve::Client::Signed)
+        me = link_home || return none
+        Burl::Identity::Link.machines(@db.db, me.fingerprint).select(&.state.linked?).compact_map do |machine|
+          Burl::Identity.root_held(@db.db, machine.fingerprint)
+        end
       end
     end
   end

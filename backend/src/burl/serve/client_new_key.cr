@@ -41,12 +41,12 @@ module Burl
       # `identity`, which matched its pin, with what meeting its new key did:
       # a `Signed` caller at a home offering none stops (`.require_new_key!`),
       # and the key is met through the credential's `pairing` or, without
-      # one, `KnownHostKeys` under `root`.
-      def self.meet_new_key!(base_url : String, identity : Identity, code : Credential, root : Burl::Identity::Root?,
+      # one, `KnownHostKeys` under `roots`.
+      def self.meet_new_key!(base_url : String, identity : Identity, code : Credential, roots : Array(Burl::Identity::Root),
                              known : String, keys : String) : Identity
         require_new_key!(base_url, identity, code, known, keys)
         pairing = code.as?(Signed).try(&.pairing)
-        meeting = pairing ? pairing.meet!(base_url, identity) : KnownHostKeys.meet!(base_url, identity, root, known, keys)
+        meeting = pairing ? pairing.meet!(base_url, identity) : KnownHostKeys.meet!(base_url, identity, roots, known, keys)
         identity.copy_with(meeting: meeting)
       end
 

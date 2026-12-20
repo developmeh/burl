@@ -224,14 +224,14 @@ module Burl
       # (`KnownHosts.check!`); a host already pinned is compared all the same.
       #
       # Once the host matches its pin, its new key is met
-      # (`KnownHostKeys.meet!`, or the credential's `pairing`) under `root`,
-      # the root a caller trusts this host under, and a `Signed` caller at a
+      # (`KnownHostKeys.meet!`, or the credential's `pairing`) under `roots`,
+      # the roots a caller trusts this host under, and a `Signed` caller at a
       # home that offers no new key stops (`.require_new_key!`). The
       # identity returned carries the meeting.
       def self.authenticate(base_url : String, code : Credential,
                             expect : String? = nil,
                             known_hosts : String = KnownHosts.path, *, pin : Bool = true,
-                            root : Burl::Identity::Root? = nil,
+                            roots : Array(Burl::Identity::Root) = [] of Burl::Identity::Root,
                             keys : String = KnownHostKeys.path) : {Identity, KnownHosts::Verdict}
         identity = identify(base_url, code)
         if (named = expect || paired_host(code)) && named != identity.fingerprint
@@ -239,7 +239,7 @@ module Burl
         end
         verdict = KnownHosts.check!(base_url, identity.fingerprint, known_hosts, pin: pin)
         return {identity, verdict} if verdict.unpinned?
-        {meet_new_key!(base_url, identity, code, root, known_hosts, keys), verdict}
+        {meet_new_key!(base_url, identity, code, roots, known_hosts, keys), verdict}
       end
 
       # How long a network verb waits for a connection before treating

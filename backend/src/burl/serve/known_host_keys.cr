@@ -51,14 +51,23 @@ module Burl
         found
       end
 
+      # `.meet!` for an asker that trusts this host under one root, or
+      # under none (`root` nil: an asker with only a code).
+      def self.meet!(base_url : String, identity : Client::Identity, root : Identity::Root?,
+                     known : String = KnownHosts.path, keys : String = self.path) : Meeting
+        meet!(base_url, identity, root ? [root] : [] of Identity::Root, known, keys)
+      end
+
       # What `identity`, which has already matched its pin in `known`,
-      # does to the line for its host. `root` is the root a paired asker
-      # trusts this host under (nil for an asker with only a code); a
-      # statement is believed only when it verifies for that root. Raises
+      # does to the line for its host. `roots` are the roots a paired
+      # asker trusts this host under (none for an asker with only a code);
+      # a statement is believed only when it verifies for one of them, and
+      # a line learned on it is kept under that root. A paired asker with
+      # no line learns nothing until one of them has signed. Raises
       # `KnownHosts::Mismatch` when a kept new key is not the one offered
       # and no statement by the line's root moves it, or when the host
       # offers no new key where one is kept.
-      def self.meet!(base_url : String, identity : Client::Identity, root : Identity::Root?,
+      def self.meet!(base_url : String, identity : Client::Identity, roots : Array(Identity::Root),
                      known : String = KnownHosts.path, keys : String = self.path) : Meeting
         host = KnownHosts.host_of(base_url) || return Meeting::NoNewKey
         return Meeting::NoNewKey unless KnownHosts.fingerprint_for(host, known) == identity.fingerprint
@@ -70,9 +79,10 @@ module Burl
         end
         offered = HostKeyPair.fingerprint_of(public_key)
         statement = identity.statement
-        signed = root && statement && HostStatement.verify?(root, public_key, statement) ? statement : nil
+        root = statement.try { |sent| roots.find { |candidate| HostStatement.verify?(candidate, public_key, sent) } }
+        signed = root && statement
         unless entry
-          return Meeting::OldKeyOnly if root && signed.nil?
+          return Meeting::OldKeyOnly if !roots.empty? && signed.nil?
           append!(keys, Entry.new(host, identity.fingerprint, offered, signed && root.try(&.fingerprint), signed.try(&.made_at)))
           return Meeting::Learned
         end

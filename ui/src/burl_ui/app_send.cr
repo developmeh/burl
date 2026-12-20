@@ -127,7 +127,7 @@ module Burl
           # Authenticate first, as `pull_check!` and `burl-backend send`
           # do: it pins the host's key, and the verdict is drawn. A host
           # picked from a listed row must prove the key that row showed.
-          identity, verdict = Burl::Serve::Client.authenticate(url, code, expect: disc_pull_fingerprint, root: pair_line_root(url))
+          identity, verdict = Burl::Serve::Client.authenticate(url, code, expect: disc_pull_fingerprint, roots: pair_line_roots(url, code))
           answer = Burl::Serve::Client.roots(url, code, identity)
           @send_base = Burl::Import.shared_base(@db, answer.roots.map(&.hash), "Nothing was sent")
           @send_fingerprint = identity.fingerprint
