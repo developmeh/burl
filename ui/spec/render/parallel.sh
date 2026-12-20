@@ -113,7 +113,12 @@ for ((k = 1; k < workers; k++)); do
   done <"$work_dir/share$k.tsv"
 done
 
-echo "rendering $total scenario(s) on $workers workers, one Xvfb each;" \
+# The workers that have a share, which is how many are started below.
+started=0
+for ((k = 0; k < workers; k++)); do
+  if [ -f "$work_dir/share$k.tsv" ]; then started=$((started + 1)); fi
+done
+echo "rendering $total scenario(s) on $started workers, one Xvfb each;" \
   "each worker's log follows as it finishes"
 declare -A worker_of
 for ((k = 0; k < workers; k++)); do

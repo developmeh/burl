@@ -514,9 +514,11 @@ case " $serve_on0" in
   *" p5 "*) echo "FAIL case parallel-serve: p5 has no serve-start step and was sent to worker 0 with them"; failures=$((failures + 1)) ;;
 esac
 # A list of nothing but such scenarios is one worker's, and the displays
-# left over start no worker and fail nothing.
+# left over start no worker and fail nothing. The first line counts the
+# workers started, not the displays.
 run_parallel parallel-serve-only "$work/golden" p1=serve-start p2=serve,serve-start p3=serve-start
-parallel_case parallel-serve-only 0 $? "3 render scenario(s) passed" "--- worker 0 (DISPLAY=:a), exit 0"
+parallel_case parallel-serve-only 0 $? "3 render scenario(s) passed" "--- worker 0 (DISPLAY=:a), exit 0" \
+  "rendering 3 scenario(s) on 1 workers"
 if grep -qE '^--- worker [1-9]' "$work/parallel-serve-only.log"; then
   echo "FAIL case parallel-serve-only: a worker other than 0 was started"; failures=$((failures + 1))
 fi
