@@ -107,9 +107,10 @@ module Burl
     private def self.queue!(queue : WriteQueue, session : DB::Database, kind : String, note : Int64 | String,
                             base : String?, change : String, refused : Exception,
                             from_parent : Int64?, from_sort_key : String?) : NoReturn
-      stable = note.is_a?(String) ? note : session.query_one?("SELECT stable_id FROM notes WHERE id = ?", note, as: String)
+      # A waiting note's id names it in the queue alone (slice 2b).
+      stable = note.is_a?(String) ? note : queue.provisional_stable(note) || session.query_one?("SELECT stable_id FROM notes WHERE id = ?", note, as: String)
       raise refused unless stable
-      parent = from_parent.try { |pid| session.query_one?("SELECT stable_id FROM notes WHERE id = ?", pid, as: String) }
+      parent = from_parent.try { |pid| queue.provisional_stable(pid) || session.query_one?("SELECT stable_id FROM notes WHERE id = ?", pid, as: String) }
       seq = queue.append!(kind, stable, base, change, parent, from_sort_key)
       raise Queued.new(seq, stable, refused)
     end

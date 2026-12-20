@@ -4970,12 +4970,9 @@ module Burl
         # following the link and doing nothing at all -- while
         # `Notes#links_out` went on resolving that same link correctly
         # in the CONTEXT column beside it.
-        unless id = @notes.resolve_ref(ref)
-          # A new note that waits in the queue is not in the tree yet
-          # (plan 2623 slice 2a): say so, rather than nothing.
-          waiting_note_named?(ref.target)
-          return
-        end
+        # A note that waits in the window's queue resolves too, and opens
+        # as any note does (plan 2623 slice 2b).
+        id = @notes.resolve_ref(ref) || return
         navigate_to!(id)
       end
 
@@ -7046,14 +7043,12 @@ module Burl
           # count is measured here rather than returned from the
           # backend.
           before = selected_backlink_count
-          begin
-            @ctl.rename_selected(title)
-          rescue ex : Burl::Queued
+          @ctl.rename_selected(title)
+          if queued = @ctl.take_queued
             # Another process holds the lock (ADR-0074): the rename waits in
-            # the queue, and the tree shows it at once (Q6). Its links bind
-            # when it lands.
-            @tree.selected_row.try { |row| rename_queued!(row.item.id, title) }
-            note_queued!(ex)
+            # the queue, and the tree and the heading show it at once (Q6,
+            # slice 2b). Its links bind when it lands.
+            note_queued!(queued)
             return
           end
           announce_new_links!(@tree.selected_row.try(&.item), before)

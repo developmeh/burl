@@ -665,6 +665,10 @@ module Burl
       max = @db.scalar(<<-SQL, parent_id).as(String?)
         SELECT MAX(sort_key) FROM notes WHERE parent_id IS :parent_id
         SQL
+      # After a note a waiting change puts there too (slice 2b).
+      waiting_children(parent_id).each do |note|
+        max = note.sort_key if note.sort_key > (max || "")
+      end
       SortKey.key_between(max, nil, @device_id)
     end
 
@@ -793,7 +797,10 @@ module Burl
       # A newer file: kept in the write log under the id minted here, so
       # the note keeps it when a newer burl replays the entry (WLOG-6).
       raise ex if ex.is_a?(KeptInLog) || stable_id.nil?
-      parent = parent_id.try { |pid| @db.query_one?("SELECT stable_id FROM notes WHERE id = ?", pid, as: String) }
+      # A waiting parent names its child in the queue alone, and the queue
+      # shows the child in its place at once (slice 2b).
+      parent = parent_id.try { |pid| stable_id_for(pid) }
+      sort_key ||= next_sort_key(parent_id) if waiting_queue
       created = WriteLog::Created.new(Notes.fold_title(title, refuse_empty: true), format, parent,
         sort_key, icon, extension, Blocks.split(body))
       WriteLog.keep!(@db, "create", stable_id, nil, created.to_json, ex)
@@ -1120,7 +1127,7 @@ module Burl
       # A newer file: kept in the write log, the old title as its base and
       # the new one as its change (WLOG-6). Replay applies it either way.
       raise ex if ex.is_a?(KeptInLog)
-      old = @db.query_one?("SELECT title FROM notes WHERE id = ?", id, as: String)
+      old = find(id).try(&.title)
       WriteLog.keep!(@db, "rename", id, old.to_json, Notes.fold_title(title, refuse_empty: refuse_empty).to_json, ex)
     end
 
@@ -1398,11 +1405,19 @@ module Burl
     # new note under that title rather than its first line, and takes it
     # out of the hash (`#replay_purged_save!`). A rename of a missing note
     # lands nothing and goes into `unapplied`, for the queue to keep.
+    #
+    # `made` holds the notes the queue itself makes (its `create`s). A save
+    # to one is that note's whole text as the window last held it, written
+    # with no base and no line ids (`WriteQueue#append!`), and lands as the
+    # text it is: nobody else has had the note to change (slice 2b).
     def land_queued!(entries : Array(WriteLog::Entry), key : String, through : Int64,
                      titles : Hash(String, String)? = nil,
-                     unapplied : Array(WriteLog::Entry)? = nil) : Int32
+                     unapplied : Array(WriteLog::Entry)? = nil,
+                     made : Set(String)? = nil) : Int32
       landed = 0
       saved = @queue_titles
+      saved_made = @queue_made
+      @queue_made = made
       @queue_titles = titles || {} of String => String
       begin
         in_write_window do |conn|
@@ -1421,6 +1436,7 @@ module Burl
         end
       ensure
         @queue_titles = saved
+        @queue_made = saved_made
       end
       landed
     end
@@ -1428,6 +1444,10 @@ module Burl
     # The queue's renames of missing notes while `#land_queued!` runs, or
     # nil outside it. **Every write to this is in `#land_queued!`.**
     @queue_titles : Hash(String, String)? = nil
+
+    # The notes the queue landing now made, or nil. **Every write to this is
+    # in `#land_queued!`.**
+    @queue_made : Set(String)? = nil
 
     # One kept entry through its kind's writer, inside the caller's window.
     private def apply_kept!(conn : DB::Connection, entry : WriteLog::Entry) : Bool
@@ -1454,9 +1474,15 @@ module Burl
     #   line edits nobody's text (coordinator, 2026-12-08, WLOG-7 Q2);
     # - a purged note comes back as a new top-level note with the text
     #   (`#replay_purged_save!`).
+    # - a note the window's queue made takes the whole text a waiting save
+    #   kept of it (`#land_queued!`'s `made`, slice 2b).
     private def replay_save!(conn : DB::Connection, entry : WriteLog::Entry) : Bool
       id = conn.query_one?("SELECT id FROM notes WHERE stable_id = ?", entry.note, as: Int64)
       return replay_purged_save!(conn, entry) unless id
+      if (made = @queue_made) && made.includes?(entry.note) && entry.base == WriteLog::UNKNOWN_BASE
+        (Deleted.deleted?(self, id) ? replayer(conn) : self).set_body_lines(id, entry.lines)
+        return true
+      end
       if Deleted.deleted?(self, id)
         apply_kept_save!(replayer(conn), id, entry)
       elsif conn.query_one?("SELECT archived FROM notes WHERE id = ?", id, as: Bool)
@@ -2332,6 +2358,7 @@ module Burl
     end
 
     def find(id : Int64, on : Merkle::Session = @db) : Note?
+      return waiting_find(id) if WriteQueue.provisional?(id)
       rows("SELECT * FROM notes WHERE id = :id", id, on: on).first?
     end
 
@@ -2397,7 +2424,8 @@ module Burl
     # neighbour. No `including_views` twin, deliberately: nothing needs
     # one, and `#views` already lists them.
     def children(parent_id : Int64?) : Array(Note)
-      rows("SELECT * FROM notes WHERE parent_id IS :parent_id AND #{NOT_A_VIEW} ORDER BY sort_key", parent_id)
+      found = rows("SELECT * FROM notes WHERE parent_id IS :parent_id AND #{NOT_A_VIEW} ORDER BY sort_key", parent_id)
+      children_as_waiting(found, parent_id)
     end
 
     # Reparents and/or reorders `id`. Raises `CycleError` rather than
@@ -2435,8 +2463,8 @@ module Burl
       # columns `note_log` keeps it in and the new one as its change
       # (WLOG-7).
       raise ex if ex.is_a?(KeptInLog)
-      old = @db.query_one?("SELECT parent_id, sort_key FROM notes WHERE id = ?", id, as: {Int64?, String})
-      parent = new_parent_id.try { |pid| @db.query_one?("SELECT stable_id FROM notes WHERE id = ?", pid, as: String) }
+      old = find(id).try { |note| {note.parent_id, note.sort_key} }
+      parent = new_parent_id.try { |pid| stable_id_for(pid) }
       WriteLog.keep!(@db, "move", id, nil, WriteLog::Placed.new(parent, sort_key).to_json, ex,
         old.try(&.[0]), old.try(&.[1]))
     end
@@ -2741,8 +2769,8 @@ module Burl
     # `Tasks#all` selects by format. #180's objection to a row the tree
     # verbs can reach is answered by the row never being handed to them.
     def all(including_views : Bool = false) : Array(Note)
-      return rows("SELECT * FROM notes") if including_views
-      rows("SELECT * FROM notes WHERE #{NOT_A_VIEW}")
+      found = including_views ? rows("SELECT * FROM notes") : rows("SELECT * FROM notes WHERE #{NOT_A_VIEW}")
+      with_waiting(found) { true }
     end
 
     # The smart views alone (#500), for whoever lists or opens them --
@@ -2793,7 +2821,7 @@ module Burl
       # crystal-db binds positionally against that slot count -- so one
       # arg per *distinct* name, in first-occurrence order, not one per
       # occurrence. See the note atop backend/db/queries.sql.
-      rows(<<-SQL, id, depth)
+      found = rows(<<-SQL, id, depth)
         WITH RECURSIVE subtree(id, depth) AS (
             SELECT id, 0 FROM notes WHERE id = :id
             UNION ALL
@@ -2808,10 +2836,12 @@ module Burl
         WHERE s.id <> :id
         ORDER BY s.depth, n.sort_key
         SQL
+      found + waiting_below(id, found, depth)
     end
 
     # Ancestors of `id`, root first (breadcrumbs).
     def ancestors(id : Int64) : Array(Note)
+      return waiting_ancestors(id) if WriteQueue.provisional?(id) || waiting_queue.try(&.changing?)
       rows(<<-SQL, id)
         WITH RECURSIVE ancestors(id, parent_id, depth) AS (
             SELECT id, parent_id, 0 FROM notes WHERE id = :id
@@ -3574,7 +3604,7 @@ module Burl
     # The note carrying `stable_id`, or nil. Indexed for free by the
     # column's own UNIQUE constraint.
     def resolve_stable_id(stable_id : String) : Int64?
-      @db.query_one?("SELECT id FROM notes WHERE stable_id = :stable_id", stable_id, as: Int64)
+      stored_id(stable_id) || waiting_queue.try(&.provisional_id(stable_id))
     end
 
     # The note a `[[target]]` names, or nil when nothing carries that
@@ -3596,7 +3626,7 @@ module Burl
     # once and recorded -- which also means the choice is visible in the
     # body text, where a person can see it and change it.
     def resolve_title(title : String) : Int64?
-      resolve_title_row(title).try(&.[0])
+      resolve_title_row(title).try(&.[0]) || waiting_title(title)
     end
 
     # `#resolve_title`'s answer as a stable id rather than a rowid -- the
@@ -3784,10 +3814,12 @@ module Burl
     # `on` defaults to the pool and is passed a single connection by the
     # one caller that needs its reads to share a snapshot -- see
     # `#find_with_hash`.
+    #
+    # A rename waiting in the window's queue shows at once (slice 2b).
     private def rows(sql : String, *args, on : Merkle::Session = @db) : Array(Note)
       notes = [] of Note
       on.query(sql, *args) { |rs| rs.each { notes << Note.from_result_set(rs) } }
-      notes
+      with_waiting_changes(notes)
     end
 
     # Who this handle's writes are recorded as, or nil when it records
@@ -3820,3 +3852,5 @@ module Burl
     end
   end
 end
+
+require "./notes_waiting"

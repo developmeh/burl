@@ -223,6 +223,11 @@ module Burl
             end
           end
         end
+        # The heading above the text: the open note and its parents, root
+        # first, as `#draw_path_row` names them (`#path_row_titles`). A
+        # golden sees the row change and this says to which titles (plan
+        # 2623 slice 2b: it follows a waiting rename).
+        j.field "path_row", path_row_titles
       end
 
       private def manifest_body_state(j : JSON::Builder) : Nil

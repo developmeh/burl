@@ -43,6 +43,9 @@ module Burl
       # frame that the tree ends before the column (plan 285, TREEOVERFLOW).
       private def note_id_pen_x(row, font_size : Int32) : Float32?
         return nil unless @settings.show_note_ids
+        # A note that waits to be added has no id in the notebook yet, so it
+        # shows none (plan 2623 slice 2b).
+        return nil if Burl::WriteQueue.provisional?(row.item.id)
         edge = PANEL_X + @panel_w
         right = edge.to_f32 - NOTE_ID_RIGHT_INSET
         right - pen_advance(row.item.id.to_s, font_size)

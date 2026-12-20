@@ -57,6 +57,17 @@ module Burl
         parts
       end
 
+      # The heading's titles, root first, for the manifest; none while it
+      # is not shown. The chain the last frame drew, never a query: the
+      # manifest is written after the database has closed
+      # (`ManifestReadError`), and an edit moves `TreeView#revision` past
+      # the cache's, so `#path_row_parts` would read again.
+      private def path_row_titles : Array(String)
+        return [] of String unless path_row_shown?
+        cache = @path_row_cache || return [] of String
+        cache[0] == @body_note_id ? cache[2].map(&.title) : [] of String
+      end
+
       private def path_row_segs : Array(PathRow::Seg)
         measure = @path_row_measure || ->(s : String) { measure_text(s, PATH_ROW_TEXT_SIZE) }
         PathRow.layout(path_row_parts, @body_pane_width - 2 * PATH_ROW_PAD, measure)

@@ -16,8 +16,10 @@ module Burl
     #
     # What a person sees: the window stays editable while the lock is
     # held, so the read-only chip and "waiting N s" show only when no
-    # queue could be attached. Typing and a rename show at once (Q6). A
-    # new note appears when it lands (slice 2b shows it at once).
+    # queue could be attached. Typing and a rename show at once (Q6), and
+    # so does a new note, which can be typed into, renamed, moved, given a
+    # child or deleted before it lands (slice 2b, `WriteQueue::Waiting`).
+    # A gesture the queue keeps is not added to undo until slice 6.
     class App
       # How long one frame may spend landing waiting changes (ADR-0074
       # section 3).
@@ -72,6 +74,8 @@ module Burl
         @queued_body_flush = nil
         return unless File.exists?(db.path)
         @write_queue = Burl::WriteQueue.attach(db.db, db.path)
+        # The tree and the editor show the notes that wait (slice 2b).
+        @notes.show_waiting!
       rescue ex : Burl::WriteQueue::Unusable
         # Left where it is, untouched; the footer says why (REVIEW 2694
         # item 2). This window then refuses under the lock, as before.
@@ -105,16 +109,11 @@ module Burl
         @queue_line = nil
       end
 
-      # A rename went to the queue: the tree shows the new title at once
-      # (Q6). The notebook has it once the queue lands.
-      private def rename_queued!(id : Int64, title : String) : Nil
-        note = @tree.items.find { |item| item.id == id } || return
-        @tree.replace_item(note.with_title(title))
-      end
-
       # Once a frame, from `#update`, after the held probe: lands what
       # waits, on the probe's cadence, never waiting on the lock.
       private def drain_queue! : Nil
+        # A gesture the controller kept in the queue (`EditController#take_queued`).
+        @ctl.take_queued.try { |queued| note_queued!(queued) }
         # "Until the next change" (frames q7-2, q7-3): a new edit clears it.
         # The drain's own tail write is not one, until that save is done.
         @queue_armed_tail = false unless @tail_autosaver.dirty?
@@ -141,11 +140,36 @@ module Burl
         # The file's tail takes in what landed, as it does any write.
         @queue_armed_tail = true unless @tail_autosaver.dirty?
         @tail_autosaver.edited
-        @tree.replace_items(@notes.all)
+        settle_waiting_notes!(queue)
         reload_body_preserving_caret! if open_body && @mode == Mode::EditBody
       rescue Burl::WriteRefused | Burl::Database::CheckpointBusy
         # The lock again, between the probe and the landing: the next
         # probe tries again.
+        @write_queue.try { |held| settle_waiting_notes!(held) }
+      end
+
+      # After a landing, the tree reads the notebook again, and the notes
+      # that waited (slice 2b) settle. One that landed keeps the selection,
+      # its open branch and the caret under the id the notebook gave it, and
+      # the editor takes its line ids, so the next save merges as any note's
+      # does. One set aside leaves the tree: its text is in the recovered
+      # folder, and the footer says so.
+      private def settle_waiting_notes!(queue : Burl::WriteQueue) : Nil
+        settled = queue.take_settled!
+        selected = @tree.selected_row.try(&.item.id)
+        open = @body_note_id
+        landed = {} of Int64 => Int64
+        settled.arrived.each do |waiting, stable_id|
+          real = @notes.resolve_stable_id(stable_id) || next
+          landed[waiting] = real
+          @tree.expand(real) if @tree.expanded?(waiting)
+        end
+        @tree.replace_items(@notes.all)
+        selected.try { |id| landed[id]?.try { |landed_id| @tree.select_item(landed_id) } }
+        return unless open && (landed.has_key?(open) || settled.dropped.includes?(open))
+        cursor = @body_editor.cursor
+        reload_body_from_tree!
+        @body_editor.move_to(cursor) if @body_note_id == landed[open]?
       end
 
       # Writes `lines` to the recovered folder, where burl keeps text it
@@ -213,15 +237,6 @@ module Burl
       # read-only window (note 257); said when the window is editable.
       def note_held_refusal! : Nil
         say_held_record!("Change not made") if held_record_refused?
-      end
-
-      # Something named a note that waits to be added, before it lands:
-      # say so, rather than nothing (plan 2623 slice 2a's AC).
-      private def waiting_note_named?(title : String) : Bool
-        queue = @write_queue || return false
-        return false unless queue.waiting_titles.includes?(title)
-        say_status!(Footer.note_waiting(title))
-        true
       end
     end
   end

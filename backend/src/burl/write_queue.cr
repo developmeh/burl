@@ -225,6 +225,9 @@ module Burl
     # deletes of them that follow are set aside too. Rebuilt at each
     # `#land!` from the file, so a reopen after a crash remembers them.
     @set_aside_notes = Set(String).new
+    # The notes this queue made, so a waiting save of one lands as its whole
+    # text (`Notes#land_queued!`'s `made`, slice 2b).
+    @made_notes = Set(String).new
     # Renames of notes that are not there, waiting for a later save to
     # bring the note back under that title (`Notes#land_queued!`). In
     # memory, as above.
@@ -239,6 +242,7 @@ module Burl
         @queue_id = contents.header.queue
         @next_seq = (contents.lines.max_of?(&.seq) || 0_i64) + 1
         @waiting = contents.lines.count { |line| line.seq > mark }
+        track_file!(contents.lines)
       end
     end
 
@@ -271,6 +275,9 @@ module Burl
                 from_parent : String? = nil, from_sort_key : String? = nil,
                 group : String? = nil, cancel : Int64? = nil) : Int64
       raise ArgumentError.new("#{kind.inspect} is not a queue entry kind") unless KINDS.includes?(kind)
+      waiting = kind == "save" ? waiting_note(note) : nil
+      base, change = waiting_save(change) if waiting
+      superseded = waiting.try(&.save_seq)
       file = open_for_append!
       seq = @next_seq
       line = Line.new(seq, Time.utc.to_s("%Y-%m-%dT%H:%M:%S.%3NZ"), note, kind, base, change,
@@ -279,6 +286,9 @@ module Burl
       file.flush
       @next_seq += 1
       @waiting += 1
+      track!(line)
+      # A waiting note's text lands whole, so only its newest save does.
+      append!("cancel", note, nil, "{}", cancel: superseded) if superseded
       seq
     end
 
@@ -303,9 +313,20 @@ module Burl
     #
     # `deadline`, on `Time.instant`'s clock, is the frame's budget: past
     # it, landing pauses before the next batch, and the next call goes
-    # on from the mark (ADR-0074 section 3, about 8 ms a frame).
+    # on from the mark (ADR-0074 section 3, about 8 ms a frame). It does
+    # not pause between a waiting note's `create` and its last entry, so
+    # the note never arrives without the text the window shows in it.
+    #
+    # Afterward, a waiting note that landed or left is no longer one
+    # (`#take_settled!`), whether landing finished or not.
     def land!(notes : Notes, keep : Keeper = ->(_lines : Array(Line)) { false },
               deadline : Time::Instant? = nil) : Landed
+      land_batches!(notes, keep, deadline)
+    ensure
+      settle_waiting!
+    end
+
+    private def land_batches!(notes : Notes, keep : Keeper, deadline : Time::Instant?) : Landed
       return Landed.new(0, true) unless File.exists?(@path)
       contents = WriteQueue.read(@path)
       check_notebook!(contents.header)
@@ -314,6 +335,7 @@ module Burl
       aside = [] of Line
       paused = false
       landed_any = false
+      through = 0_i64
       remember_set_aside!(notes, contents.lines)
       @landing = true
       begin
@@ -321,12 +343,14 @@ module Burl
           next if batch.last.seq <= mark
           # Past the frame's budget, with at least one batch landed: the rest
           # wait for the next call. Asked before a batch, never after the
-          # last, so a queue that fits empties in this call.
-          if deadline && landed_any && Time.instant >= deadline
+          # last, so a queue that fits empties in this call, and never
+          # inside a waiting note's run (`#waiting_through`).
+          if deadline && landed_any && batch.first.seq > through && Time.instant >= deadline
             paused = true
             break
           end
           landed_any = true
+          through = waiting_through(batch, contents.lines, through)
           live = batch.reject { |line| line.kind == "cancel" || cancelled.includes?(line.seq) }
           orphans, live = live.partition { |line| DEPENDENT.includes?(line.kind) && @set_aside_notes.includes?(line.note) }
           unless orphans.empty? || keep.call(orphans)
@@ -335,7 +359,7 @@ module Burl
           aside.concat(orphans)
           unapplied = [] of WriteLog::Entry
           begin
-            landed += notes.land_queued!(live.map(&.entry), key, batch.last.seq, @titles, unapplied)
+            landed += notes.land_queued!(live.map(&.entry), key, batch.last.seq, @titles, unapplied, @made_notes)
           rescue ex : ReadOnly::Refused | JSON::ParseException | TypeCastError
             return stuck!(contents, landed, aside, live.first) unless keep.call(live)
             aside.concat(live)
@@ -363,26 +387,8 @@ module Burl
       end
       empty!
       @set_aside_notes.clear
+      @made_notes.clear
       Landed.new(landed, true, aside)
-    end
-
-    # The titles of the new notes that wait to be added, newest last: what
-    # the window answers when something names one before it lands
-    # (plan 2623 slice 2a). A create whose change does not read has no
-    # title to give, and is left out.
-    def waiting_titles : Array(String)
-      return [] of String unless File.exists?(@path)
-      at = mark
-      WriteQueue.read(@path).lines.compact_map do |line|
-        next unless line.kind == "create" && line.seq > at
-        begin
-          WriteLog::Created.from_json(line.change).title
-        rescue JSON::ParseException
-          nil
-        end
-      end
-    rescue Unusable
-      [] of String
     end
 
     # The window could not keep `line` anywhere: it waits, with every
@@ -487,3 +493,5 @@ module Burl
     end
   end
 end
+
+require "./write_queue_waiting"

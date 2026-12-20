@@ -186,12 +186,6 @@ module Burl
         "#{what}: another program is writing this notebook"
       end
 
-      # Plan 2623 slice 2a: something named a new note that waits to be
-      # added, so it is not in the tree yet.
-      def self.note_waiting(title : String) : String
-        %("#{title}" is waiting to be added)
-      end
-
       # ADR-0074 section 5, frame q7-3 (REVIEW 2694 item 2): a queue file
       # beside the notebook that this burl cannot add, left where it is.
       def self.queue_not_added(file : String, why : Burl::WriteQueue::Unusable::Why) : String
