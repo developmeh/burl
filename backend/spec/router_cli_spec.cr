@@ -133,6 +133,8 @@ describe Burl::Router::CLI do
 
           router("list")[1].should match(/recipes\s+serving\s+v\d+\s+\/n\/recipes\//)
           router("list")[1].should_not contain("saved list")
+          # A service whose hosting says nothing about the key prints nothing about it (plan 2622, HK5b).
+          router("list")[1].should_not contain("key not signed")
 
           router("pause", "recipes")[1].should contain("paused recipes")
           hosting.served.should be_empty

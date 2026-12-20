@@ -95,7 +95,7 @@ describe Burl::Router::Accept do
       waiting = Array(Burl::Router::Pending).from_json(rig.control.call("pairs").to_json)
       request = waiting.find! { |each| each.id == ticket.id }
 
-      notebook = Burl::Router::Accept.run(request, rig.caller, rig.control)
+      notebook = Burl::Router::Accept.run(request, rig.caller, rig.control).notebook
       notebook.should eq("a")
       rig.signed_roots("a").should eq({200, nil})
     end
@@ -149,7 +149,7 @@ describe Burl::Router::Accept do
       request = Array(Burl::Router::Pending).from_json(rig.control.call("pairs").to_json).find! { |each| each.id == ticket.id }
       no_agent = Burl::Identity::Store.new(Burl::Paths.config_dir, File.join(rig.dir, "no-agent.sock"))
 
-      Burl::Router::Accept.run(request, no_agent, rig.control).should eq("a")
+      Burl::Router::Accept.run(request, no_agent, rig.control).notebook.should eq("a")
       rig.signed_roots("a").should eq({200, nil})
     end
   end
