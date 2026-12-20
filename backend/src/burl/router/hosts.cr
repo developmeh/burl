@@ -162,8 +162,8 @@ module Burl
       # Keeps a statement the caller signed for notebook `name`: checked
       # against the root this service reads for that file and the key pair
       # it serves with, stored, and served by every notebook whose file
-      # reads that root, whose names it returns. Nothing is written when it
-      # does not check, or when the file reads no root.
+      # reads that root, whose names it returns in sorted order. Nothing is
+      # written when it does not check, or when the file reads no root.
       def keep_statement(name : String, made_at : Int64, signature : Bytes) : Array(String)
         entry = entry!(name, "this computer's key cannot be signed for it")
         path = entry.database.path
@@ -180,7 +180,7 @@ module Burl
           next unless @identity.for_file(each.database.path).try(&.fingerprint) == root.fingerprint
           each.host.host_statement = held
           each_name
-        end
+        end.sort!
       end
 
       # The asker names itself and the caller prints or draws the name, so it
