@@ -269,7 +269,7 @@ module Burl
                            else          refusal_line(base, ex, RefusalWords::PULL)
                            end
           rescue ex
-            @pull_failed = "#{ex.class}: #{ex.message}"
+            @pull_failed = pull_says_itself?(ex) ? ex.message : "#{ex.class}: #{ex.message}"
           ensure
             @pull_done = true
           end
@@ -396,9 +396,22 @@ module Burl
           # written for a terminal and is the sentence a person needs
           # here too. Anything else is named by class, on
           # `#start_serving!`'s shape.
-          @pull_error = ex.is_a?(Burl::Import::Refused) || ex.is_a?(Burl::Serve::Client::HomeNeedsUpdate) ? ex.message : "#{ex.class}: #{ex.message}"
+          @pull_error = pull_says_itself?(ex) ? ex.message : "#{ex.class}: #{ex.message}"
           @pull_error = disc_other_host_text("Nothing was fetched.") || @pull_error if ex.is_a?(Burl::Serve::Client::OtherHost)
         end
+      end
+
+      # A refusal whose sentence is written for a person, shown as it is.
+      private def pull_says_itself?(ex : Exception) : Bool
+        ex.is_a?(Burl::Import::Refused) || ex.is_a?(Burl::Serve::Client::HomeNeedsUpdate) ||
+          ex.is_a?(Burl::Serve::Client::OlderHome)
+      end
+
+      # `pull-pin-older:<computer>`: Pull's stop at a computer met for the
+      # first time by code that offers no new key (frame F1), in the words
+      # a real one gets.
+      def pin_pull_older!(computer : String) : Nil
+        @pull_error = Burl::Serve::Client::OlderHome.new(computer).message
       end
 
       # Step two: fetch, on a fiber, with the footer counting.

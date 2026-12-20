@@ -80,7 +80,7 @@ module Burl
       # 411 PAIR's `pair-pin-paired-yesterday` and `pair-pin-paired-older`,
       # and plan 2583 PF9's `pair-pin-check`, `pair-pin-stopped` and
       # `pair-pin-used`, and plan 2542 WORDS' `pair-pin-refused:not-showing` and
-      # `pair-pin-refused:none`. The check asks for nixos's third word, as the frame does.
+      # `pair-pin-refused:none`, and plan 2622 HK6a's `pair-pin-older`. The check asks for nixos's third word, as the frame does.
       private def run_pair_pin(state : String) : Nil
         nixos = pair_fixture_root("SHA256:ULCz3UE/fEp7TGpz4a12G4d2wAGE67wpbU4B1TYBzZI",
           "aa2576b91bdcae039f8e07765485e43e4e66ff963ada4ec39d497f07c7696492", "nixos")
@@ -100,6 +100,8 @@ module Burl
           pair_stop_words_differ!(nixos.name)
         when "used"
           pair_stop_code_used!(nixos.name)
+        when "older"
+          pair_stop_older!(nixos.name)
         when "refused:not-showing", "refused:none"
           @pair_error = pair_pinned_refusal(state == "refused:none")
         when "request"
@@ -211,6 +213,9 @@ module Burl
           pair_begin_check!(home)
           @pair_url = url
           @pair_me = me
+        rescue ex : Burl::Serve::Client::OlderHome
+          pair_end_check!
+          pair_stop_older!(ex.computer)
         rescue ex
           pair_end_check!
           @pair_error = pair_failure_text(url, ex)

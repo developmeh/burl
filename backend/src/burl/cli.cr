@@ -2174,6 +2174,9 @@ module Burl
           end
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError | Serve::Client::Unreachable
           raise Serve::Client::Unreachable.new(Serve::Client.unreachable_sentence(url, path))
+        rescue ex : Serve::Client::OlderHome
+          # Send's own words for it (R3).
+          raise Serve::Client::OlderHome.new(ex.computer, Serve::Client::SEND_NEEDS_UPDATE)
         end
         Serve::RecentHosts.record!(url)
         stdout.puts sent_line(sent)

@@ -285,6 +285,8 @@ module Burl
           send_refusal_text(url, ex)
         when Burl::Import::Refused, Burl::Serve::Client::Interrupted, Burl::Serve::Client::Dropped, Burl::Serve::Client::HomeNeedsUpdate
           ex.message || ex.class.name
+        when Burl::Serve::Client::OlderHome
+          Burl::Serve::Client::OlderHome.new(ex.computer, Burl::Serve::Client::SEND_NEEDS_UPDATE).message || ""
         else
           "#{ex.class}: #{ex.message}"
         end
@@ -409,6 +411,9 @@ module Burl
           pin_send_sending!(bytes.to_i64, total.to_i64)
         when "refused"     then pin_send_refused!(arg.to_i)
         when "unreachable" then pin_send_unreachable!
+        when "older"
+          @send_stage = "ask"
+          @send_error = send_failure_text(@pull_url_field.text.strip, Burl::Serve::Client::OlderHome.new(arg))
         when "sent"
           conflicts, _, bytes = arg.partition(':')
           pin_send_sent!(conflicts.to_i, bytes.empty? ? nil : bytes.to_i64)
@@ -490,6 +495,7 @@ module Burl
             j.field "stage", @send_stage
             j.field "lines" { j.array { @send_drawn.each { |l| j.string l } } }
             j.field "error", @send_error
+            j.field "pull_error", @pull_error
             j.field "note", @send_note
             j.field "buttons" { j.array { @serve_buttons_drawn.each { |b| j.string b } } }
             j.field "paired" { j.array { pair_admitted_drawn.each { |p| j.string p } } }

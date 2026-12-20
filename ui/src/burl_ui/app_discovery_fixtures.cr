@@ -98,6 +98,8 @@ module Burl
       # "pull-pin-fetched:FILE" holds a fetch that finished with that file
       # beside the notebook, and "copy-by-hand:FILE" changes a line of one
       # behind burl (plan 2542; app_import_unsigned.cr).
+      # "pull-pin-older:<computer>" holds Pull's stop at a computer that
+      # offers no new key (plan 2622, HK6a).
       # "send-pin-<state>" does the same for Send's states (`#run_send_pin`).
       # "sign-key-pin-<state>" does it for the Sign button's (`#run_sign_key_pin`).
       private def run_disc_step(step : String) : Bool
@@ -119,6 +121,8 @@ module Burl
           script_copy_by_hand!(step[13..])
         elsif step.starts_with?("pull-pin-rebuilding:")
           pin_pull_rebuilding!(step[20..].to_i64)
+        elsif step.starts_with?("pull-pin-older:")
+          pin_pull_older!(step[15..])
         elsif step.starts_with?("pair-pin-")
           run_pair_pin(step[9..])
         elsif step.starts_with?("send-pin-")

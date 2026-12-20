@@ -38,6 +38,58 @@ module Burl
         NEW_KEY_LINE.sub("<home>", home)
       end
 
+      # Paul's sentences for a computer whose `/host` offers no new key
+      # (plan 2622, HK6a: question 2 for a pull, question 4 for a send and
+      # a pairing).
+      PULL_NEEDS_UPDATE = "Update burl on <computer>, then pull again."
+      SEND_NEEDS_UPDATE = "Update burl on <computer>, then send again."
+      PAIR_NEEDS_UPDATE = "Update burl on <home>, then pair again."
+
+      # A computer that offers no new key, met where it may not be: by a
+      # code or a link for the first time (`.refuse_first_meeting!`), or by
+      # Pair (`.require_offered_key!`). `computer` is its name, or its
+      # address when it gives none. Nothing was pinned or sent.
+      class OlderHome < Error
+        getter computer : String
+
+        def initialize(@computer : String, sentence : String = PULL_NEEDS_UPDATE)
+          shown = Burl::Identity::Link.display_name(@computer)
+          super(sentence.sub(/<computer>|<home>/) { shown })
+        end
+      end
+
+      # A caller with a code or a link, meeting for the first time a
+      # computer whose `/host` offers no new key, stops before anything is
+      # pinned (Paul, question 2). One that pinned that address before goes
+      # on as before, until the old key ends (R1). A `Signed` caller is
+      # `.require_new_key!`'s.
+      def self.refuse_first_meeting!(base_url : String, identity : Identity, code : Credential, known : String) : Nil
+        return if code.is_a?(Signed) || identity.public_key
+        host = KnownHosts.host_of(base_url)
+        return if host && KnownHosts.fingerprint_for(host, known)
+        raise OlderHome.new(computer_name(base_url, identity))
+      end
+
+      # The pin check `.authenticate` makes, once a first meeting that must
+      # stop has stopped (`.refuse_first_meeting!`). With `pin` false
+      # nothing is pinned here, and the caller decides.
+      private def self.check_pin!(base_url : String, identity : Identity, code : Credential, known : String,
+                                  pin : Bool) : KnownHosts::Verdict
+        refuse_first_meeting!(base_url, identity, code, known) if pin
+        KnownHosts.check!(base_url, identity.fingerprint, known, pin: pin)
+      end
+
+      # Pair's stop: a computer whose `/host` offers no new key has not
+      # updated, so nothing is asked of it, pinned or not (question 4).
+      def self.require_offered_key!(base_url : String, identity : Identity) : Nil
+        return if identity.public_key
+        raise OlderHome.new(computer_name(base_url, identity), PAIR_NEEDS_UPDATE)
+      end
+
+      private def self.computer_name(base_url : String, identity : Identity) : String
+        identity.name || KnownHosts.host_of(base_url) || base_url
+      end
+
       # `identity`, which matched its pin, with what meeting its new key did:
       # a `Signed` caller at a home offering none stops (`.require_new_key!`),
       # and the key is met through the credential's `pairing` or, without

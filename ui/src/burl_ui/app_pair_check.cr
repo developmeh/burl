@@ -102,10 +102,13 @@ module Burl
       @pair_host_public_key : Bytes? = nil
 
       # Meets home for Pair: compares it with a host key already pinned and
-      # reads its root. A home with no words to check is pinned here and
-      # stops the pair, as before; any other is pinned by `#pair_pin_host!`.
+      # reads its root. A home that offers no new key stops here, before its
+      # root is asked for, pinned or not (plan 2622, HK6a). A home with no
+      # words to check is pinned here and stops the pair, as before; any
+      # other is pinned by `#pair_pin_host!`.
       private def pair_meet_home!(url : String, code : String) : Burl::Serve::Client::PairHome
         identity, _ = Burl::Serve::Client.authenticate(url, code, pin: false)
+        Burl::Serve::Client.require_offered_key!(url, identity)
         @pair_host_fingerprint = identity.fingerprint
         @pair_host_public_key = identity.public_key
         home = Burl::Serve::Client.pair_home(url, code)
@@ -155,6 +158,14 @@ module Burl
       # cleared, as for a word that did not match.
       private def pair_stop_not_signed!(home_name : String) : Nil
         @pair_stop = {Burl::Serve::Client.statement_refused(home_name), nil}
+        @pull_code_field.set("")
+      end
+
+      # The computer at this address offers no new key: it has not updated,
+      # and nothing was pinned, asked or sent (plan 2622, HK6a, frame F2).
+      # The code is cleared, as for a word that did not match.
+      private def pair_stop_older!(computer : String) : Nil
+        @pair_stop = {PAIR_STOPPED, Burl::Serve::Client::OlderHome.new(computer, Burl::Serve::Client::PAIR_NEEDS_UPDATE).message || ""}
         @pull_code_field.set("")
       end
 
