@@ -78,18 +78,48 @@ if ! HARNESS_STAGE=sweep SWEEP_PRUNE_ONLY=1 bash "$HARNESS"; then
 fi
 
 work_dir="$(mktemp -d "${TMPDIR:-/tmp}/burl-render-workers.XXXXXX")"
+# A scenario whose script has the `serve-start` step binds Serve's own
+# port on loopback, and the workers share one loopback: two of them on
+# two workers at once leave one drawing "could not start". So every
+# such scenario goes to worker 0, which runs its share one at a time,
+# and the rest are dealt round-robin as before.
+binds_port() { # a scenarios.tsv line
+  local rest="${1#*$'\t'}"
+  case ",${rest%%$'\t'*}," in *,serve-start,*) return 0 ;; esac
+  return 1
+}
 i=0
 while IFS= read -r line || [ -n "${line:-}" ]; do
   name="${line%%$'\t'*}"
   case "$name" in ''|'#'*) continue ;; esac
+  if binds_port "$line"; then
+    printf '%s\n' "$line" >>"$work_dir/share0.tsv"
+    continue
+  fi
   printf '%s\n' "$line" >>"$work_dir/share$((i % workers)).tsv"
   i=$((i + 1))
 done <"$SCENARIOS"
+# The dealing above is the only thing keeping two of them apart, so it
+# is checked on what it wrote: a `serve-start` scenario in any share
+# but worker 0's fails the run before anything is drawn.
+for ((k = 1; k < workers; k++)); do
+  [ -f "$work_dir/share$k.tsv" ] || continue
+  while IFS= read -r line; do
+    if binds_port "$line"; then
+      echo "FAIL: ${line%%$'\t'*} starts Serve and was dealt to worker $k;" \
+        "every serve-start scenario must run on worker 0"
+      exit 1
+    fi
+  done <"$work_dir/share$k.tsv"
+done
 
 echo "rendering $total scenario(s) on $workers workers, one Xvfb each;" \
   "each worker's log follows as it finishes"
 declare -A worker_of
 for ((k = 0; k < workers; k++)); do
+  # A share is empty when the scenarios that would have filled it all
+  # went to worker 0: no worker is started for it.
+  [ -f "$work_dir/share$k.tsv" ] || continue
   DISPLAY="${displays[$k]}" HARNESS_STAGE=worker SCENARIOS="$work_dir/share$k.tsv" \
     bash "$HARNESS" >"$work_dir/worker$k.log" 2>&1 &
   pids+=("$!")

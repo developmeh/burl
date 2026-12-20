@@ -440,7 +440,13 @@ COUNT
 run_parallel() { # case, golden dir, scenario names...
   local name="$1" golden="$2"; shift 2
   local s
-  for s in "$@"; do printf '%s\t-\t4\t40x20\n' "$s"; done >"$work/scenarios-$name.tsv"
+  # `name=script` gives a scenario that script; a bare name has none.
+  for s in "$@"; do
+    case "$s" in
+      *=*) printf '%s\t%s\t4\t40x20\n' "${s%%=*}" "${s#*=}" ;;
+      *) printf '%s\t-\t4\t40x20\n' "$s" ;;
+    esac
+  done >"$work/scenarios-$name.tsv"
   : >"$work/region-calls"
   HARNESS="$harness" RENDER_DISPLAYS=":a :b :c :d" \
     BURL_UI="$work/burl-ui" SCENARIOS="$work/scenarios-$name.tsv" \
@@ -485,6 +491,34 @@ parallel_case parallel-die 1 $? "FAIL: worker 2 (DISPLAY=:c) ended with exit 137
   "2 of 7 render scenario(s) unaccounted for"
 if grep -qF "render scenario(s) passed" "$work/parallel-die.log"; then
   echo "FAIL case parallel-die: a run with a dead worker printed a pass line"; failures=$((failures + 1))
+fi
+# Every scenario whose script has the serve-start step runs on worker 0,
+# wherever the list has it: they bind one port on a loopback the
+# workers share. Round-robin alone would put p2, p3 and p6 on workers
+# 1, 2 and 1. The step is matched whole, so p5's serve-start-later is
+# dealt as any other scenario.
+worker_ran() { # log, worker: the scenarios its section says it judged
+  awk -v w="$2" '/^--- worker /{on = ($3 == w)} on && /^ok   /{printf "%s ", $2}' "$1"
+}
+run_parallel parallel-serve "$work/golden" p1 p2=file-menu,serve,serve-start p3=serve-start,frame:1 p4 \
+  p5=serve-start-later p6=hold:x,serve-start p7
+parallel_case parallel-serve 0 $? "7 render scenario(s) passed" "rendering 7 scenario(s) on 4 workers"
+serve_on0="$(worker_ran "$work/parallel-serve.log" 0)"
+for s in p2 p3 p6; do
+  case " $serve_on0" in
+    *" $s "*) ;;
+    *) echo "FAIL case parallel-serve: $s starts Serve and worker 0 judged only [$serve_on0]"; failures=$((failures + 1)) ;;
+  esac
+done
+case " $serve_on0" in
+  *" p5 "*) echo "FAIL case parallel-serve: p5 has no serve-start step and was sent to worker 0 with them"; failures=$((failures + 1)) ;;
+esac
+# A list of nothing but such scenarios is one worker's, and the displays
+# left over start no worker and fail nothing.
+run_parallel parallel-serve-only "$work/golden" p1=serve-start p2=serve,serve-start p3=serve-start
+parallel_case parallel-serve-only 0 $? "3 render scenario(s) passed" "--- worker 0 (DISPLAY=:a), exit 0"
+if grep -qE '^--- worker [1-9]' "$work/parallel-serve-only.log"; then
+  echo "FAIL case parallel-serve-only: a worker other than 0 was started"; failures=$((failures + 1))
 fi
 # A recording goes through parallel.sh too, with one display, and must
 # arrive as a recording: `update-render-golden` once lost its
