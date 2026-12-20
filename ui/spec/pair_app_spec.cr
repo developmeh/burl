@@ -992,10 +992,11 @@ describe "a paired Pull at a home it has no key line for (plan 2622, HK4, line 4
       with_pair_home(home) do |host, gate, home_db|
         db.db.exec("UPDATE notebook_identity SET id = ?", Burl::Identity::Link.notebook_of(home_db.db).not_nil!)
         pairapp_pair!(app, store, me, home, host, gate)
+        name = Burl::Serve::Client.identify(host.base_url, gate.code).name || fail "no home name"
         File.delete(Burl::Serve::KnownHostKeys.path)
         app.pairapp_fields!(host.base_url, "")
         app.hk4app_pull_check!
-        app.hk4app_pull_verdict.should eq(Burl::Serve::Client.new_key_line("nixos"))
+        app.hk4app_pull_verdict.should eq(Burl::Serve::Client.new_key_line(name))
         entry = Burl::Serve::KnownHostKeys.entry_for("127.0.0.1").not_nil!
         entry.root.should eq(home.fingerprint)
         entry.fingerprint.should eq(host.host_key.pair.fingerprint)
@@ -1030,10 +1031,11 @@ describe "a paired Pull at a home it has no key line for (plan 2622, HK4, line 4
       with_pair_home(home) do |host, gate, home_db|
         db.db.exec("UPDATE notebook_identity SET id = ?", Burl::Identity::Link.notebook_of(home_db.db).not_nil!)
         pairapp_pair!(app, store, me, home, host, gate)
+        name = Burl::Serve::Client.identify(host.base_url, gate.code).name || fail "no home name"
         File.delete(Burl::Serve::KnownHostKeys.path)
         app.pairapp_fields!(host.base_url, gate.code)
         app.hk4app_pull_check!
-        app.hk4app_pull_verdict.should eq(Burl::Serve::Client.new_key_line("nixos"))
+        app.hk4app_pull_verdict.should eq(Burl::Serve::Client.new_key_line(name))
         entry = Burl::Serve::KnownHostKeys.entry_for("127.0.0.1").not_nil!
         entry.root.should be_nil
         entry.fingerprint.should eq(host.host_key.pair.fingerprint)
