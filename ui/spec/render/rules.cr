@@ -4659,7 +4659,7 @@ class Rules
            "disc_looking", "disc_rows", "disc_row"
         disc_expectation(parts, line)
       when "send_title", "send_stage", "send_error", "send_note", "send_buttons", "send_lines", "send_line",
-           "send_paired"
+           "send_paired", "pull_error"
         send_expectation(parts, line)
       when "body_drawn"
         # What the read-only structural view actually laid out, one
@@ -6808,6 +6808,7 @@ class Rules
   #   send_title <the panel's title>
   #   send_stage <ask|related|sending>
   #   send_error <the red refusal, whole>
+  #   pull_error <Pull's red line under the fields, whole>
   #   send_note <the host's answer to a send that landed, whole>
   #   send_buttons <label|label|label>   left to right; `!` greyed, `~` a label
   #   send_lines <count>                 Send's wrapped lines under the fields

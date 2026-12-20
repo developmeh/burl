@@ -638,6 +638,11 @@ describe Burl::Serve::Rehydrate do
       with_config do
         with_rehydration do |world|
           with_two_faced_host(compressible_bytes(20_000).tap { |b| b[0] = 255_u8 }) do |liar|
+            # The liar offers no new key, as an older home does, so it is
+            # pinned first: a first meeting by code with it stops before
+            # anything is fetched (plan 2622, HK6a), and a pin made before
+            # goes on as before (R1).
+            Burl::Serve::KnownHosts.check!(liar, Burl::Serve::Client.identify(liar, "000000").fingerprint)
             said = IO::Memory.new
             err = IO::Memory.new
             status = Burl::CLI.run(

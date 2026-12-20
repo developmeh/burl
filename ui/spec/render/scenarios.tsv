@@ -5063,6 +5063,12 @@ send-sending	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,s
 send-merging	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,send-pin-sending:98509:98509	4	1280x800
 send-refused	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,send-pin-refused:403	4	1280x800
 send-refused-code	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,send-pin-refused:401	4	1280x800
+# Plan 2622, HK6a, frames F1 and F3 (FRAMES -- HK6): nixos offers no new
+# key at /host and was never met, so Pull and Send by code stop before
+# anything is pinned (Paul, question 2 and question 4). `pull-pin-older`
+# and `send-pin-older` hold each stop through the words a real one gets.
+pull-older-home	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,pull-pin-older:nixos	4	1280x800
+send-older-home	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,send-pin-older:nixos	4	1280x800
 send-offline	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,send-pin-unreachable	4	1280x800
 send-sent	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,send-pin-sent:2:3679	4	1280x800
 # One transfer at a time: a pull in flight greys Send.
@@ -9085,6 +9091,9 @@ pair-client-check	file-menu,serve,disc:lan,disc-hover:none,pair-pin-check	4	1280
 pair-client-check-typed	file-menu,serve,disc:lan,disc-hover:none,pair-pin-check,type:warrior	4	1280x800
 pair-client-stopped	file-menu,serve,disc:lan,disc-hover:none,pair-pin-stopped	4	1280x800
 pair-client-used	file-menu,serve,disc:lan,disc-hover:none,pair-pin-used	4	1280x800
+# Plan 2622, HK6a, frame F2: nixos offers no new key at /host, so Pair
+# stops before it asks, pinned or not (Paul, question 4).
+pair-client-older-home	file-menu,serve,disc:lan,disc-hover:none,pair-pin-older	4	1280x800
 # Plan 2542, WORDS. pair-client-not-showing: a router notebook is not showing
 # a code, and Pair shows its sentence alone; pair-client-no-reason: the
 # answer had no sentence. Neither shows a status number.

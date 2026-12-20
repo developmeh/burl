@@ -1,0 +1,12 @@
+# Plan 2622, HK6a, frame F3 (FRAMES -- HK6): Send by code to nixos, never
+# met before, whose /host offers no new key. Paul's sentence (question 4)
+# in red under the fields, which stay editable. Nothing was pinned or sent.
+mode Serve
+send_stage ask
+send_buttons Start|Pull|Send|Pair
+send_error Update burl on nixos, then send again.
+send_lines 1
+send_note none
+pull_error none
+disc_address http://192.168.1.40:7373
+region_count panel.serve.caret 1

@@ -1,0 +1,10 @@
+# Plan 2622, HK6a, frame F2 (FRAMES -- HK6): Pair with nixos, whose /host
+# offers no new key. The stop has the words-differ stop's shape: "Pairing
+# stopped. Nothing was sent." in red over Paul's sentence (question 4),
+# the code field cleared, and Pair again. No word is asked.
+mode Serve
+send_buttons Start|Pull|Send|Pair
+region_count panel.serve.pair-stopped 1
+region_count panel.serve.pair-word 0
+region_count panel.serve.pair-continue 0
+region_count panel.serve.pair-request 0

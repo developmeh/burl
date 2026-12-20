@@ -661,12 +661,15 @@ end
 # A home on loopback that proves its host key and answers `GET /pair` with
 # its root (REVIEW 2611 N1). `checks` false answers as a home before the
 # word check, with no "check"; `refuse_first` refuses the first request and
-# takes the next. Counts the requests that reached it.
+# takes the next. `new_key` false answers /host as an older build does,
+# with no new key (plan 2622, HK6a). Counts the requests that reached it.
 private class PairappStandInHome
   getter key = Burl::Serve::HostKey.generate
   getter posts = 0
+  getter meets = 0
 
-  def initialize(@root : Burl::Identity::Root, @checks : Bool = false, @refuse_first : Bool = false)
+  def initialize(@root : Burl::Identity::Root, @checks : Bool = false, @refuse_first : Bool = false,
+                 @new_key : Bool = true)
     @server = HTTP::Server.new { |context| answer(context) }
   end
 
@@ -688,8 +691,15 @@ private class PairappStandInHome
     context.response.content_type = "application/json"
     case {context.request.method, context.request.path}
     when {"GET", "/host"}
-      context.response.print({v: 1, key: @key.hex, name: "nixos"}.to_json)
+      said = {"v" => 1, "key" => @key.hex, "name" => "nixos"}
+      if @new_key
+        said["host_public_key"] = Base64.strict_encode(@key.pair.public_key)
+        nonce = context.request.headers[Burl::Serve::Host::NONCE_HEADER]? || ""
+        context.response.headers[Burl::Serve::Host::HOST_SIGNATURE_HEADER] = @key.pair.sign_reply("GET", "/host", 200, nonce)
+      end
+      context.response.print(said.to_json)
     when {"GET", "/pair"}
+      @meets += 1
       answer = {"fingerprint" => JSON::Any.new(@root.fingerprint), "public_key" => JSON::Any.new(Base64.strict_encode(@root.public_key)),
                 "name" => JSON::Any.new(@root.name), "notebook" => JSON::Any.new("0123456789abcdef0123456789abcdef")}
       if @checks
@@ -856,7 +866,8 @@ end
 
 # A home as an older build serves it: GET /host proves `key` and offers
 # no new key; no signature is checked, and Pull stops before asking more.
-private def hk4app_older_home(key : Burl::Serve::HostKey, notebook : String, &)
+# `name` is the name its /host gives.
+private def hk4app_older_home(key : Burl::Serve::HostKey, notebook : String, name : String = "nixos", &)
   server = HTTP::Server.new do |context|
     request = context.request
     if nonce = request.headers[Burl::Serve::Host::NONCE_HEADER]?
@@ -867,7 +878,7 @@ private def hk4app_older_home(key : Burl::Serve::HostKey, notebook : String, &)
       context.response.print Random::Secure.hex(16)
     when "/host"
       context.response.content_type = "application/json"
-      context.response.print({"v" => 1, "key" => key.hex, "name" => "nixos", "notebook" => notebook}.to_json)
+      context.response.print({"v" => 1, "key" => key.hex, "name" => name, "notebook" => notebook}.to_json)
     else
       context.response.status_code = 404
     end
@@ -945,6 +956,76 @@ private def hk4app_link!(db : Burl::Database, store : Burl::Identity::Store, me 
                          other : Burl::Identity::Root) : Nil
   Burl::Identity::Link.sign_half!(db.db, store.signer(me), other.fingerprint)
   Burl::Identity::Link.sign_half!(db.db, store.signer(other), me.fingerprint)
+end
+
+# Plan 2622, HK6a: a computer that has not updated offers no new key at
+# /host. Pair stops there before it asks, pinned or not (question 4); Pull
+# and Send by code stop at one met for the first time (Paul, question 2;
+# R1, R3). Frames F1 to F3 on FRAMES -- HK6.
+describe "Pair, Pull and Send at a computer that has not updated (plan 2622, HK6a)" do
+  it "stops Pair before it asks: nothing pinned, written or sent, and the code cleared" do
+    with_pairapp do |app, agent, store, db|
+      me = pairapp_key(agent, "pauls-mbp")
+      store.update! { |c| c.global = me }
+      nixos = pairapp_key(agent, "nixos")
+      home = PairappStandInHome.new(nixos, checks: true, new_key: false)
+      home.listen do |url|
+        app.pairapp_fields!(url, "000000")
+        app.pair_start!
+        app.pairapp_stop.should eq({"Pairing stopped. Nothing was sent.", "Update burl on nixos, then pair again."})
+        app.pairapp_error.should be_nil
+        app.pairapp_code.should eq("")
+        app.pair_checking.should be_nil
+        app.pair_stage.should eq("ask")
+        home.meets.should eq(0)
+        home.posts.should eq(0)
+        pairapp_pin.should be_nil
+        Burl::Identity::Link.state(db.db, me.fingerprint, nixos.fingerprint).should eq(Burl::Identity::Link::State::None)
+      end
+    end
+  end
+
+  it "stops Pair the same at a computer pinned before, and keeps the pin" do
+    with_pairapp do |app, agent, store, _db|
+      store.update! { |c| c.global = pairapp_key(agent, "pauls-mbp") }
+      home = PairappStandInHome.new(pairapp_key(agent, "nixos"), checks: true, new_key: false)
+      home.listen do |url|
+        pinned = Burl::Serve::HostKey.fingerprint_of(home.key.key)
+        Burl::Serve::KnownHosts.check!(url, pinned)
+        app.pairapp_fields!(url, "000000")
+        app.pair_start!
+        app.pairapp_stop.should eq({"Pairing stopped. Nothing was sent.", "Update burl on nixos, then pair again."})
+        home.meets.should eq(0)
+        home.posts.should eq(0)
+        pairapp_pin.should eq(pinned)
+      end
+    end
+  end
+
+  it "stops a Pull by code at a computer never met, with nothing pinned" do
+    with_pairapp do |app, _agent, _store, _db|
+      key = Burl::Serve::HostKey.generate
+      hk4app_older_home(key, "0123456789abcdef0123456789abcdef") do |older|
+        app.pairapp_fields!(older, "123456")
+        app.hk4app_pull_check!
+        app.pairapp_pull_error.should eq("Update burl on nixos, then pull again.")
+        app.pairapp_pull_stage.should eq("ask")
+        pairapp_pin.should be_nil
+      end
+    end
+  end
+
+  it "stops a Send by code at a computer never met, its name cleaned as other shown names are" do
+    with_pairapp do |app, _agent, _store, _db|
+      key = Burl::Serve::HostKey.generate
+      hk4app_older_home(key, "0123456789abcdef0123456789abcdef", "nix\u0007os") do |older|
+        app.pairapp_fields!(older, "123456")
+        app.send_check!
+        app.pairapp_send_error.should eq("Update burl on nix os, then send again.")
+        pairapp_pin.should be_nil
+      end
+    end
+  end
 end
 
 describe "a paired Pull at a home it has no key line for (plan 2622, HK4, line 454)" do

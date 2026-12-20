@@ -1,0 +1,12 @@
+# Plan 2622, HK6a, frame F1 (FRAMES -- HK6): Pull by code from nixos,
+# never met before, whose /host offers no new key. Paul's sentence
+# (question 2) in red under the fields, which stay editable. Nothing was
+# pinned or fetched, and Send says nothing.
+mode Serve
+pull_error Update burl on nixos, then pull again.
+send_stage ask
+send_buttons Start|Pull|Send|Pair
+send_lines 0
+send_error none
+disc_address http://192.168.1.40:7373
+region_count panel.serve.caret 1
