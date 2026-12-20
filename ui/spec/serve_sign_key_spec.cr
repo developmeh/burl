@@ -291,21 +291,35 @@ describe "the Serve panel's Sign this computer's key (plan 2622, SIGNBTN)" do
     end
   end
 
-  it "says the key is locked when the agent does not hold it, and did not sign when it holds it and would not" do
+  it "says the key is locked when the agent would not sign and does not hold the key" do
     with_ssk do |app, store, held, db|
       home = ssk_signer("nixos")
-      not_held = Burl::Identity::KeyNotInAgent.new(SSK_KEY_PATH, "ssh-agent would not sign")
-      ssk_identity!(store, home, ssk_counting(home, [0], not_held))
-      host = ssk_serve!(app, db)
-
+      would_not = Burl::Identity::KeyNotInAgent.new(SSK_KEY_PATH, "ssh-agent would not sign")
+      ssk_identity!(store, home, ssk_counting(home, [0], would_not))
       Burl::UI::App.ssk_holds = false
+      host = ssk_serve!(app, db)
       ssk_sign!(app, held)
       app.sign_key_view(host).should eq(ssk_press_view("nixos's key is locked in ssh-agent. Run ssh-add, then retry."))
-
-      Burl::UI::App.ssk_holds = true
-      ssk_sign!(app, held)
-      app.sign_key_view(host).should eq(ssk_press_view(Burl::UI::App::SIGN_KEY_NO))
       host.host_statement.should be_nil
+    end
+  end
+
+  # A confirm the person declined reaches burl as the refusal a key the
+  # agent does not hold gets. Whether the agent holds the key is all that
+  # tells the two apart.
+  it "says the key did not sign when the confirm is declined: the agent would not sign and holds the key" do
+    with_ssk do |app, store, held, db|
+      home = ssk_signer("nixos")
+      count = [0]
+      declined = Burl::Identity::KeyNotInAgent.new(SSK_KEY_PATH, "ssh-agent would not sign")
+      ssk_identity!(store, home, ssk_counting(home, count, declined))
+      Burl::UI::App.ssk_holds = true
+      host = ssk_serve!(app, db)
+      ssk_sign!(app, held)
+      count[0].should eq(1)
+      app.sign_key_view(host).should eq(ssk_press_view("Your key did not sign. Nothing changed."))
+      host.host_statement.should be_nil
+      Burl::Serve::HostStatement.stored(home.root, host.host_key.pair).should be_nil
     end
   end
 
@@ -317,12 +331,13 @@ describe "the Serve panel's Sign this computer's key (plan 2622, SIGNBTN)" do
       no_agent = Burl::Identity::NoAgent.new(SSK_KEY_PATH, "no ssh-agent")
       ssk_identity!(store, home, ssk_counting(home, [0], no_agent))
       ssk_sign!(app, held)
-      app.sign_key_view(host).should eq(ssk_press_view("No ssh-agent is running. Start one, then run ssh-add #{SSK_KEY_PATH}."))
+      app.sign_key_view(host).should eq(ssk_press_view("No ssh-agent is running. Start one and add your key, then press Sign again."))
 
       silent = Burl::Identity::AgentSilent.new("ssh-agent did not answer within 60 s", 60.seconds, Time::Span.zero)
       ssk_identity!(store, home, ssk_counting(home, [0], silent))
       ssk_sign!(app, held)
-      app.sign_key_view(host).should eq(ssk_press_view(Burl::UI::App::SIGN_KEY_SILENT))
+      app.sign_key_view(host).should eq(ssk_press_view(
+        "ssh-agent did not answer. If it is asking for a passphrase, answer it, then press Sign again."))
       host.host_statement.should be_nil
     end
   end
