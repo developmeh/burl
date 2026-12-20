@@ -10,14 +10,14 @@ require "./support/router_pair_rig"
 # it.
 
 # The caller's identity, whose signer counts what it is asked to sign and
-# says no to the signatures named in `refuse` (counted from 1), or holds the
-# key locked.
+# says no to the signatures named in `refuse`, or finds the key locked for
+# those named in `locked` (each counted from 1).
 class RsgCountingStore < Burl::Identity::Store
   getter asked = 0
   getter refuse : Array(Int32)
-  getter locked : Bool
+  getter locked : Array(Int32)
 
-  def initialize(dir : String, socket : String?, @refuse = [] of Int32, @locked = false)
+  def initialize(dir : String, socket : String?, @refuse = [] of Int32, @locked = [] of Int32)
     super(dir, socket)
   end
 
@@ -42,24 +42,13 @@ class RsgCountingSigner
 
   def sign(statement : Bytes) : Bytes
     count = @store.ask!
-    raise Burl::Identity::KeyNotInAgent.new(root.key_path, "ssh-agent does not hold #{root.key_path}") if @store.locked
+    raise Burl::Identity::KeyNotInAgent.new(root.key_path, "ssh-agent does not hold #{root.key_path}") if @store.locked.includes?(count)
     raise Burl::Identity::SignRefused.new("agent refused operation") if @store.refuse.includes?(count)
     @inner.sign(statement)
   end
 end
 
-# A router service from before HK5: every command this spec sends it is
-# answered with that service's unknown-command sentence.
-class RsgOldControl < Burl::Router::Control::Client
-  def call(cmd : String, args : Hash(String, String) = {} of String => String) : JSON::Any
-    if {"statement-ask", "keep-statement"}.includes?(cmd)
-      raise Burl::Router::Refused.new("#{cmd.inspect} is not a router command; they are list, attach, detach, pause, resume")
-    end
-    super
-  end
-end
-
-private def rsg_store(rig : PairRig, refuse = [] of Int32, locked = false, dir : String = Burl::Paths.config_dir) : RsgCountingStore
+private def rsg_store(rig : PairRig, refuse = [] of Int32, locked = [] of Int32, dir : String = Burl::Paths.config_dir) : RsgCountingStore
   RsgCountingStore.new(dir, rig.agent.socket, refuse, locked)
 end
 
@@ -111,26 +100,53 @@ private def rsg_still_waiting?(rig : PairRig, id : String) : Bool
   Array(Burl::Router::Pending).from_json(rig.control.call("pairs").to_json).any? { |each| each.id == id }
 end
 
-# The socket the CLI talks to is a service from before HK5 for the block.
-private def rsg_with_old_router(rig : PairRig, &)
-  path = File.join(rig.dir, "old.sock")
+# The socket the CLI talks to is a front on the rig's service for the block:
+# `answer` is given each request's command, and a line it returns is the
+# answer; nil passes the request on to the service unchanged.
+private def rsg_with_front(rig : PairRig, answer : String -> String?, &)
+  real = ENV["BURL_ROUTER_SOCKET"]
+  path = File.join(rig.dir, "front.sock")
   server = UNIXServer.new(path)
   spawn do
     while client = server.accept?
       line = client.gets || ""
-      command = JSON.parse(line)["cmd"].as_s
-      client.puts({ok: false, error: "#{command.inspect} is not a router command; they are list, attach, detach, pause, resume"}.to_json)
+      client.puts(answer.call(JSON.parse(line)["cmd"].as_s) || rsg_pass(real, line))
       client.close
     end
   end
-  saved = ENV["BURL_ROUTER_SOCKET"]
   ENV["BURL_ROUTER_SOCKET"] = path
   begin
     yield
   ensure
-    ENV["BURL_ROUTER_SOCKET"] = saved
+    ENV["BURL_ROUTER_SOCKET"] = real
     server.close
   end
+end
+
+private def rsg_pass(path : String, line : String) : String
+  UNIXSocket.open(path) do |socket|
+    socket.puts line
+    socket.flush
+    socket.gets || ""
+  end
+end
+
+# A router service from before HK5: it does not know the two statement commands.
+RSG_OLD_ROUTER = ->(command : String) do
+  next nil unless {"statement-ask", "keep-statement"}.includes?(command)
+  {ok: false, error: "#{command.inspect} is not a router command; they are list, attach, detach, pause, resume"}.to_json.as(String?)
+end
+
+# A service that answers statement-ask with `result`, and passes the rest on.
+private def rsg_asked(result : String) : String -> String?
+  ->(command : String) { command == "statement-ask" ? %({"ok":true,"result":#{result}}).as(String?) : nil }
+end
+
+# Accepts request `id` as `store` through the front `answer`: {exit code, stdout lines}.
+private def rsg_accept_at(rig : PairRig, store : Burl::Identity::Store, id : String, answer : String -> String?) : {Int32, Array(String)}
+  code, printed = 1, [] of String
+  rsg_with_front(rig, answer) { code, printed, _ = rsg_cli(store, "accept", id) }
+  {code, printed}
 end
 
 describe "burl-backend router sign-key (plan 2622, HK5b)" do
@@ -290,7 +306,7 @@ describe "burl-backend router sign-key (plan 2622, HK5b)" do
 
   it "says the key is locked in the agent, as accept and revoke-key say it" do
     with_pair_rig do |rig|
-      store = rsg_store(rig, locked: true)
+      store = rsg_store(rig, locked: [1])
       code, _, err = rsg_cli(store, "sign-key", "a")
       code.should eq(1)
       err.should eq("burl-backend: desk's key is locked in ssh-agent. Run ssh-add, then retry.\n")
@@ -318,13 +334,50 @@ describe "burl-backend router sign-key (plan 2622, HK5b)" do
   it "says to restart the router when it runs an older burl-backend, and asks nothing of the agent" do
     with_pair_rig do |rig|
       store = rsg_store(rig)
-      rsg_with_old_router(rig) do
+      rsg_with_front(rig, RSG_OLD_ROUTER) do
         code, _, err = rsg_cli(store, "sign-key", "a")
         code.should eq(1)
         err.should eq("burl-backend: The router is running an older burl-backend. Restart the router, then try again.\n")
       end
       store.asked.should eq(0)
       rsg_files.should be_empty
+    end
+  end
+
+  it "signs for the notebook the service serves by that name, whatever the caller's own router settings hold" do
+    with_pair_rig do |rig|
+      store = rsg_store(rig)
+      # The caller's own router.json is another folder's, which attaches
+      # nothing, as for a caller who is not the user the service runs as.
+      # The service in this process reads the config folder at call time for
+      # the statement file, so this checks what /host serves.
+      saved = ENV["XDG_CONFIG_HOME"]
+      ENV["XDG_CONFIG_HOME"] = File.join(rig.dir, "caller-xdg")
+      begin
+        Burl::Router::Settings.new.find("a").should be_nil
+        code, printed, _ = rsg_cli(store, "sign-key", "a")
+        code.should eq(0)
+        printed.should eq(["Signed this computer's key for a and b."])
+      ensure
+        ENV["XDG_CONFIG_HOME"] = saved
+      end
+      store.asked.should eq(1)
+      identity = Burl::Serve::Client.identify(rig.url("a"), rig.code("a"))
+      Burl::Serve::HostStatement.verify?(rig.home, identity.public_key.not_nil!, identity.statement.not_nil!).should be_true
+    end
+  end
+
+  it "with no name, prints what it signed before it stops at a root it cannot sign" do
+    with_pair_rig(["a", "b", "c"]) do |rig|
+      rsg_pin_other(rig, "c")
+      store = rsg_store(rig, refuse: [2])
+      code, printed, err = rsg_cli(store, "sign-key")
+      code.should eq(1)
+      printed.should eq(["Signed this computer's key for a and b."])
+      err.should eq("burl-backend: Your key did not sign. Nothing changed.\n")
+      store.asked.should eq(2)
+      rsg_files.should eq([rsg_home_file(rig)])
+      rsg_statement(rig, "c").should be_nil
     end
   end
 
@@ -402,12 +455,74 @@ describe "burl-backend router accept, when the notebook serves no statement (pla
     with_pair_rig do |rig|
       ticket = rig.ask("a")
       store = rsg_store(rig)
-      accepted = Burl::Router::Accept.run(rsg_waiting(rig, ticket.id), store,
-        RsgOldControl.new(Burl::Router::SocketPath.default, 2.seconds))
-      accepted.notebook.should eq("a")
-      accepted.key_line.should eq("This computer's key is not signed for a: The router is running an older burl-backend. " \
-                                  "Restart the router, then try again. Run burl-backend router sign-key a to try again.")
+      code, printed = rsg_accept_at(rig, store, ticket.id, RSG_OLD_ROUTER)
+      code.should eq(0)
+      printed.size.should eq(2)
+      printed[0].should end_with(" into a")
+      printed[1].should eq("This computer's key is not signed for a: The router is running an older burl-backend. " \
+                           "Restart the router, then try again. Run burl-backend router sign-key a to try again.")
       store.asked.should eq(1)
+      rig.signed_roots("a").should eq({200, nil})
+      rsg_files.should be_empty
+    end
+  end
+
+  it "keeps the pairing when the key is locked in the agent for the statement" do
+    with_pair_rig do |rig|
+      ticket = rig.ask("a")
+      store = rsg_store(rig, locked: [2])
+      code, printed, _ = rsg_cli(store, "accept", ticket.id)
+      code.should eq(0)
+      printed[0].should end_with(" into a")
+      printed[1].should eq("This computer's key is not signed for a: desk's key is locked in ssh-agent. Run ssh-add, then retry. " \
+                           "Run burl-backend router sign-key a to try again.")
+      store.asked.should eq(2)
+      rig.signed_roots("a").should eq({200, nil})
+    end
+  end
+
+  it "keeps the pairing when the service reads another key for the notebook by the time of the statement" do
+    with_pair_rig do |rig|
+      ticket = rig.ask("a")
+      store = rsg_store(rig)
+      code, printed = rsg_accept_at(rig, store, ticket.id,
+        rsg_asked(%({"root":"SHA256:another","host":"SHA256:host","held":false,"after":null})))
+      code.should eq(0)
+      printed[0].should end_with(" into a")
+      printed[1].should eq("This computer's key is not signed for a: a belongs to key SHA256:another, and yours is " \
+                           "#{rig.home.fingerprint}. Run this as the user the router runs as. " \
+                           "Run burl-backend router sign-key a to try again.")
+      store.asked.should eq(1)
+      rig.signed_roots("a").should eq({200, nil})
+    end
+  end
+
+  it "keeps the pairing when the service reads no owner key for the notebook by the time of the statement" do
+    with_pair_rig do |rig|
+      ticket = rig.ask("a")
+      store = rsg_store(rig)
+      code, printed = rsg_accept_at(rig, store, ticket.id,
+        rsg_asked(%({"root":null,"host":"SHA256:host","held":false,"after":null})))
+      code.should eq(0)
+      printed[1].should eq("This computer's key is not signed for a: The router has no owner key for a. " \
+                           "Set up identity for it as the user the router runs as, then try again. " \
+                           "Run burl-backend router sign-key a to try again.")
+      store.asked.should eq(1)
+    end
+  end
+
+  it "keeps the pairing, prints the accepted line and exits 0 when the answer to keep-statement cannot be read" do
+    with_pair_rig do |rig|
+      ticket = rig.ask("a")
+      store = rsg_store(rig)
+      malformed = ->(command : String) { command == "keep-statement" ? %({"ok":true,"result":{"kept":[]}}).as(String?) : nil }
+      code, printed = rsg_accept_at(rig, store, ticket.id, malformed)
+      code.should eq(0)
+      printed.size.should eq(2)
+      printed[0].should end_with(" into a")
+      printed[1].should eq("This computer's key is not signed for a: The router's answer to keep-statement could not be read. " \
+                           "Run burl-backend router sign-key a to try again.")
+      store.asked.should eq(2)
       rig.signed_roots("a").should eq({200, nil})
       rsg_files.should be_empty
     end
