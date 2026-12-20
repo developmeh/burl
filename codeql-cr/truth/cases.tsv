@@ -62,6 +62,10 @@ path/imported_rows	fixed/path/imported_rows.cr	14	File.write(File.join	path	remo
 path/device_record	flawed/path/device_record.cr	17	File.rename(	path	remote	must	known-miss	must	taint:source	a label from a record another device wrote
 path/device_record	flawed/path/device_record.cr	16	record = DeviceRecord.from_json(File.read(File.join(@inbox, entry)))	path	none	must-not	must-not	must-not	-	a name a directory listing gives
 path/device_record	fixed/path/device_record.cr	18	File.rename(	path	remote	must-not	must-not	must-not	-	an anchored label check raises first
+path/record_folder	flawed/path/record_folder.cr	19	record = ShelfRecord.from_json(File.read(File.join(@records, name)))	path	remote	must	must	must	-	a record name from the request joined under the records folder
+path/record_folder	flawed/path/record_folder.cr	20	Dir.children(File.join(@root, record.folder))	path	none	must	-	-	-	a field of the stored record joined unchecked; taint is reported at the join of the name on line 19, and the path that join gives is not followed into the record
+path/record_folder	fixed/path/record_folder.cr	20	record = ShelfRecord.from_json(File.read(File.join(@records, name)))	path	remote	must-not	must-not	must-not	-	an anchored record name check raises first
+path/record_folder	fixed/path/record_folder.cr	21	Dir.children(File.join(@root, record.folder))	path	none	must	-	-	-	a field of the stored record joined unchecked; only the record name is checked
 path/temp_name_parts	flawed/path/temp_name_parts.cr	7	path = File.join(dir	path	remote	must	known-miss	must	taint:other-object	a prefix and an extension from the request, through a public method
 path/temp_name_parts	fixed/path/temp_name_parts.cr	8	path = File.join(dir	path	remote	must-not	must-not	must-not	-	both checked against anchored classes first; master is quiet here only through testsVariable, which takes any test-named call on the variable, raising or not (path/test_ignored is its flawed twin)
 path/link_argument	flawed/path/link_argument.cr	7	puts File.read	path	remote	must	known-miss	must	taint:source	a path from a link on the command line
