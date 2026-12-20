@@ -31,9 +31,11 @@ module Burl
       SIGN_KEY_WAITING    = "Waiting for your key. If it asks you to confirm, answer it there."
       SIGN_KEY_SIGNED     = "This computer's key is signed."
       SIGN_KEY_NO         = "Your key did not sign. Nothing changed."
-      # The agent answered nothing, so the person said nothing: the agent's
-      # own two reasons, not "did not sign".
-      SIGN_KEY_SILENT = "ssh-agent did not answer. Is a passphrase prompt waiting?"
+      # No agent, or one that answered nothing: the person was asked nothing,
+      # so these say what to do and not "did not sign". Stand-ins until Paul
+      # answers in plan note 2740.
+      SIGN_KEY_NO_AGENT = "No ssh-agent is running. Start one and add your key, then press Sign again."
+      SIGN_KEY_SILENT   = "ssh-agent did not answer. If it is asking for a passphrase, answer it, then press Sign again."
 
       # The saved-failed sentence wraps with any reason in it, so it alone
       # may take a third line.
@@ -55,10 +57,6 @@ module Burl
 
       def self.sign_key_locked(name : String) : String
         "#{name}'s key is locked in ssh-agent. Run ssh-add, then retry."
-      end
-
-      def self.sign_key_no_agent(key : String) : String
-        "No ssh-agent is running. Start one, then run ssh-add #{key}."
       end
 
       def self.sign_key_not_saved(reason : String) : String
@@ -96,10 +94,9 @@ module Burl
         @sign_key_outcome = nil
         pair = host.host_key.pair
         signer = sign_key_signer(me)
-        key = tilde(me.key_path)
         holds = sign_key_agent_holds(me)
         @jobs.submit(SIGN_KEY_JOB) do
-          outcome = App.sign_key_work(signer, pair, key, holds)
+          outcome = App.sign_key_work(signer, pair, holds)
           -> { sign_key_landed!(me, pair, outcome) }
         end
         async_changed!
@@ -112,13 +109,13 @@ module Burl
       # ssh-agent answers a declined confirm and a key it does not hold the
       # same way, so `holds` asks it which this was.
       def self.sign_key_work(signer : Burl::Identity::Signs, pair : Burl::Serve::HostKeyPair,
-                             key : String, holds : Proc(Bool)) : SignKeyOutcome
+                             holds : Proc(Bool)) : SignKeyOutcome
         sent = Burl::Serve::HostStatement.load(signer, pair)
         SignKeyOutcome.new(sent, SIGN_KEY_SIGNED, SERVE_TEXT_MAX_LINES)
       rescue Burl::Identity::KeyNotInAgent
         sign_key_refused(holds.call ? SIGN_KEY_NO : sign_key_locked(signer.root.name))
       rescue Burl::Identity::NoAgent
-        sign_key_refused(sign_key_no_agent(key))
+        sign_key_refused(SIGN_KEY_NO_AGENT)
       rescue Burl::Identity::AgentSilent
         sign_key_refused(SIGN_KEY_SILENT)
       rescue Burl::Identity::SignRefused
