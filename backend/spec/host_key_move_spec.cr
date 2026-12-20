@@ -713,3 +713,68 @@ describe "a phone whose pairing record holds a new key the home no longer offers
     end
   end
 end
+
+describe "a paired asker that may be vouched for by several roots (plan 2622, HK4, line 454)" do
+  it "learns the new key under the one root whose statement names it" do
+    hk4_files do |known, keys|
+      laptop = hk4_signer("laptop")
+      home = hk4_signer("nixos")
+      key = Burl::Serve::HostKey.generate
+      Burl::Serve::KnownHosts.check!(HK4_URL, key.fingerprint, known)
+      statement = Burl::Serve::HostStatement.make(home, key.pair, 1_800_000_000_i64)
+      Burl::Serve::KnownHostKeys.meet!(HK4_URL, hk4_identity(key, statement: statement), [laptop.root, home.root], known, keys)
+        .should eq(Burl::Serve::KnownHostKeys::Meeting::Learned)
+      entry = Burl::Serve::KnownHostKeys.entry_for("192.0.2.7", known, keys).not_nil!
+      entry.root.should eq(home.root.fingerprint)
+      entry.fingerprint.should eq(key.pair.fingerprint)
+    end
+  end
+
+  it "learns nothing when no root it may be vouched for by signed the statement, and goes on by the old key" do
+    hk4_files do |known, keys|
+      laptop = hk4_signer("laptop")
+      home = hk4_signer("nixos")
+      other = hk4_signer("other")
+      key = Burl::Serve::HostKey.generate
+      Burl::Serve::KnownHosts.check!(HK4_URL, key.fingerprint, known)
+      statement = Burl::Serve::HostStatement.make(other, key.pair, 1_800_000_000_i64)
+      Burl::Serve::KnownHostKeys.meet!(HK4_URL, hk4_identity(key, statement: statement), [laptop.root, home.root], known, keys)
+        .should eq(Burl::Serve::KnownHostKeys::Meeting::OldKeyOnly)
+      Burl::Serve::KnownHostKeys.entry_for("192.0.2.7", known, keys).should be_nil
+      Burl::Serve::KnownHostKeys.meet!(HK4_URL, hk4_identity(key), [laptop.root, home.root], known, keys)
+        .should eq(Burl::Serve::KnownHostKeys::Meeting::OldKeyOnly)
+      Burl::Serve::KnownHostKeys.entry_for("192.0.2.7", known, keys).should be_nil
+    end
+  end
+
+  it "gives a line with no root the root whose statement names the key it holds, and keeps that key" do
+    hk4_files do |known, keys|
+      laptop = hk4_signer("laptop")
+      home = hk4_signer("nixos")
+      key = Burl::Serve::HostKey.generate
+      hk4_meet(hk4_identity(key), known, keys).should eq(Burl::Serve::KnownHostKeys::Meeting::Learned)
+      named = Burl::Serve::HostStatement.make(home, key.pair, 1_800_000_000_i64)
+      Burl::Serve::KnownHostKeys.meet!(HK4_URL, hk4_identity(key, statement: named), [laptop.root, home.root], known, keys)
+        .should eq(Burl::Serve::KnownHostKeys::Meeting::Matched)
+      entry = Burl::Serve::KnownHostKeys.entry_for("192.0.2.7", known, keys).not_nil!
+      entry.root.should eq(home.root.fingerprint)
+      entry.fingerprint.should eq(key.pair.fingerprint)
+      entry.made_at.should eq(1_800_000_000_i64)
+    end
+  end
+
+  it "moves a line with a root only on that root's statement, whatever other roots it may be vouched for by" do
+    hk4_files do |known, keys|
+      laptop = hk4_signer("laptop")
+      home = hk4_signer("nixos")
+      key = Burl::Serve::HostKey.generate
+      hk4_meet(hk4_identity(key, statement: Burl::Serve::HostStatement.make(home, key.pair, 1_800_000_000_i64)), known, keys, home.root)
+      moved = Burl::Serve::HostKey.new(key.key, Burl::Serve::HostKeyPair.generate)
+      by_laptop = Burl::Serve::HostStatement.make(laptop, moved.pair, 1_800_000_100_i64)
+      expect_raises(Burl::Serve::KnownHosts::Mismatch) do
+        Burl::Serve::KnownHostKeys.meet!(HK4_URL, hk4_identity(moved, statement: by_laptop), [laptop.root, home.root], known, keys)
+      end
+      Burl::Serve::KnownHostKeys.entry_for("192.0.2.7", known, keys).not_nil!.fingerprint.should eq(key.pair.fingerprint)
+    end
+  end
+end

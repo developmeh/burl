@@ -938,3 +938,109 @@ describe "Pull at a home's new key (plan 2622, HK4)" do
     end
   end
 end
+
+# Both halves of a link between `me` and `other` in this file, as two
+# pairings would leave them.
+private def hk4app_link!(db : Burl::Database, store : Burl::Identity::Store, me : Burl::Identity::Root,
+                         other : Burl::Identity::Root) : Nil
+  Burl::Identity::Link.sign_half!(db.db, store.signer(me), other.fingerprint)
+  Burl::Identity::Link.sign_half!(db.db, store.signer(other), me.fingerprint)
+end
+
+describe "a paired Pull at a home it has no key line for (plan 2622, HK4, line 454)" do
+  it "is vouched for only by the machines linked with this file both ways whose keys are not ended" do
+    with_pairapp do |app, agent, store, db|
+      me = pairapp_key(agent, "pauls-mbp")
+      store.update! { |c| c.global = me }
+      home = pairapp_key(agent, "nixos")
+      laptop = pairapp_key(agent, "laptop")
+      ended = pairapp_key(agent, "old-desk")
+      one_half = pairapp_key(agent, "tablet")
+      person = pairapp_key(agent, "pat")
+      Burl::WriteTransaction.open(db.db) do |conn|
+        [me, home, laptop, ended, one_half, person].each { |root| Burl::Identity.record_root!(conn, root) }
+      end
+      [home, laptop, ended].each { |root| hk4app_link!(db, store, me, root) }
+      Burl::Identity::Link.sign_half!(db.db, store.signer(me), one_half.fingerprint)
+      Burl::Identity::Link.revoke_key!(db.db, store.signer(me), ended.fingerprint)
+      Burl::Identity::Trust.record!(db.db, store.signer(me), person.fingerprint, "trusted")
+      url = "http://192.0.2.7:7373"
+      key = Burl::Serve::HostKey.generate
+      Burl::Serve::KnownHosts.check!(url, key.fingerprint)
+      credential = app.pair_signed_credential(url).not_nil!
+      roots = app.pair_line_roots(url, credential)
+      roots.map(&.fingerprint).sort.should eq([home.fingerprint, laptop.fingerprint].sort)
+      app.pair_line_roots(url, "a typed code").should be_empty
+      {person, ended, one_half}.each do |root|
+        statement = Burl::Serve::HostStatement.make(store.signer(root), key.pair, 1_800_000_000_i64)
+        met = Burl::Serve::Client::Identity.new(key.key, key.fingerprint, "nixos", nil, key.pair.public_key, statement)
+        Burl::Serve::KnownHostKeys.meet!(url, met, roots).should eq(Burl::Serve::KnownHostKeys::Meeting::OldKeyOnly)
+        Burl::Serve::KnownHostKeys.entry_for("192.0.2.7").should be_nil
+      end
+      statement = Burl::Serve::HostStatement.make(store.signer(home), key.pair, 1_800_000_000_i64)
+      met = Burl::Serve::Client::Identity.new(key.key, key.fingerprint, "nixos", nil, key.pair.public_key, statement)
+      Burl::Serve::KnownHostKeys.meet!(url, met, roots).should eq(Burl::Serve::KnownHostKeys::Meeting::Learned)
+      Burl::Serve::KnownHostKeys.entry_for("192.0.2.7").not_nil!.root.should eq(home.fingerprint)
+    end
+  end
+
+  it "keeps home's new key under home's root once home's statement names it, and shows the new-key line" do
+    with_pairapp do |app, agent, store, db|
+      me = pairapp_key(agent, "pauls-mbp")
+      store.update! { |c| c.global = me }
+      home = pairapp_key(agent, "nixos")
+      with_pair_home(home) do |host, gate, home_db|
+        db.db.exec("UPDATE notebook_identity SET id = ?", Burl::Identity::Link.notebook_of(home_db.db).not_nil!)
+        pairapp_pair!(app, store, me, home, host, gate)
+        File.delete(Burl::Serve::KnownHostKeys.path)
+        app.pairapp_fields!(host.base_url, "")
+        app.hk4app_pull_check!
+        app.pairapp_pull_error.should be_nil
+        app.hk4app_pull_verdict.should eq(Burl::Serve::Client.new_key_line("nixos"))
+        entry = Burl::Serve::KnownHostKeys.entry_for("127.0.0.1").not_nil!
+        entry.root.should eq(home.fingerprint)
+        entry.fingerprint.should eq(host.host_key.pair.fingerprint)
+      end
+    end
+  end
+
+  it "keeps nothing at a home that holds no statement, and goes on by the old key" do
+    with_pairapp do |app, agent, store, db|
+      me = pairapp_key(agent, "pauls-mbp")
+      store.update! { |c| c.global = me }
+      home = pairapp_key(agent, "nixos")
+      with_pair_home(home) do |host, gate, home_db|
+        db.db.exec("UPDATE notebook_identity SET id = ?", Burl::Identity::Link.notebook_of(home_db.db).not_nil!)
+        pairapp_pair!(app, store, me, home, host, gate)
+        File.delete(Burl::Serve::KnownHostKeys.path)
+        host.host_statement = nil
+        app.pairapp_fields!(host.base_url, "")
+        app.hk4app_pull_check!
+        app.pairapp_pull_error.should be_nil
+        app.hk4app_pull_verdict.should eq("pinned")
+        Burl::Serve::KnownHostKeys.entry_for("127.0.0.1").should be_nil
+        Burl::Serve::KnownHosts.fingerprint_for("127.0.0.1").should eq(host.host_key.fingerprint)
+      end
+    end
+  end
+
+  it "keeps home's new key with no root when the code is typed, as for any first meeting by code" do
+    with_pairapp do |app, agent, store, db|
+      me = pairapp_key(agent, "pauls-mbp")
+      store.update! { |c| c.global = me }
+      home = pairapp_key(agent, "nixos")
+      with_pair_home(home) do |host, gate, home_db|
+        db.db.exec("UPDATE notebook_identity SET id = ?", Burl::Identity::Link.notebook_of(home_db.db).not_nil!)
+        pairapp_pair!(app, store, me, home, host, gate)
+        File.delete(Burl::Serve::KnownHostKeys.path)
+        app.pairapp_fields!(host.base_url, gate.code)
+        app.hk4app_pull_check!
+        app.pairapp_pull_error.should be_nil
+        app.hk4app_pull_verdict.should eq(Burl::Serve::Client.new_key_line("nixos"))
+        entry = Burl::Serve::KnownHostKeys.entry_for("127.0.0.1").not_nil!
+        entry.root.should be_nil
+        entry.fingerprint.should eq(host.host_key.pair.fingerprint)
+      end
+    end
+  end
+end
