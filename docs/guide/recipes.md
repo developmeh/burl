@@ -25,7 +25,7 @@ burl's built-in steps are in the table below. In each pattern, a braced slot suc
 |---|---|---|
 | `Rename {id: note} to {title: text}` | Gives a note a new title. | the note |
 | `Archive {id: note}` | Archives a note and every note under it. | the note |
-| `Move open tasks of {project: text} from {from: note} to {to: note}` | Moves the open tasks tagged with a project from one note to another. | nothing |
+| `Move open tasks of {project: text} from {from: note} to {to: note}` | Moves the open tasks tagged with a project, each with the lines indented under it, from one todo.txt note to the end of another. It runs `Open tasks of`, `Tasks of ... with project` and `Move` one after another, and **step into** shows those steps. | nothing |
 | `Rename attachment {file: attachment} of {note: note} to {name: text}` | Renames a file attached to a note. | the attachment |
 | `Move attachment {file: attachment} of {note: note} to {to: note}` | Moves a file attached to one note onto another. | the attachment |
 | `Make note {title: text} under {parent: note} from template {template: note}` | Makes a note from a template (see [Use a note as a template](#use-a-note-as-a-template)). Add `with:` and a table to make one for each row (see [Make a note for each row of a table](#make-a-note-for-each-row-of-a-table)). | the new note, or nothing when it makes one for each row |

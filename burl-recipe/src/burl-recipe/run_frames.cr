@@ -23,9 +23,9 @@ module BurlRecipe
     # only after `#step_into!`.
     getter frames : Array(Frame)
 
-    # The list call step into is showing, read-only, before it runs (frame
-    # rl8-10): nothing of it is written until the next step, continue or
-    # step into. Nil at any other time.
+    # The list call, or burl's own step, step into is showing, read-only,
+    # before it runs (frame rl8-10): nothing of it is written until the
+    # next step, continue or step into. Nil at any other time.
     getter looking : Record? = nil
 
     # The index of the recipe's next step to run, or nil when none is
@@ -64,7 +64,10 @@ module BurlRecipe
       # while the panel shows its list clause and each item read-only;
       # the step, continue or step into after that runs it whole (frame
       # rl8-10, RL8 unit 3b2).
-      if list_call?(record)
+      # burl's own step that is no list (`Move open tasks of`, RL8 unit
+      # 4b2) is looked at the same way: its text ships with burl, so it is
+      # shown, not entered.
+      if list_call?(record) || Stdlib.own_step?(record.step.verb_note)
         return step! if @looking.same?(record)
         @looking = record
         settle!
@@ -260,7 +263,8 @@ module BurlRecipe
       call.kinds = @kinds.dup
       if failed = frame.records.find(&.outcome.failed?)
         call.outcome = Outcome::Failed
-        call.reason = "line #{failed.step.line} of #{call.step.verb_title}: #{failed.reason}"
+        # burl's own step fails as one step does, with its step's reason.
+        call.reason = Stdlib.own_step?(call.step.verb_note) ? failed.reason : "line #{failed.step.line} of #{call.step.verb_title}: #{failed.reason}"
       else
         call.outcome = frame.records.any?(&.outcome.written?) ? Outcome::Written : Outcome::AlreadyDone
       end

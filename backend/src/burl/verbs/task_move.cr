@@ -38,6 +38,10 @@ module Burl
         writes: true,
         result: nil,
         guards: "from",
+        # A recipe's `Move open tasks of` is burl's own verb text, which
+        # reads the tasks and calls Move (plan 430, RL8 unit 4b2); the MCP
+        # tool keeps this verb.
+        recipe: false,
         doc: Doc.new(
           summary: "Moves a project's open tasks, with their subtasks, from one todo.txt " \
                    "note to the end of another.",

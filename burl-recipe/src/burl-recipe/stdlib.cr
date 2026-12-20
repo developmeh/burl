@@ -6,7 +6,9 @@ module BurlRecipe
   # clause for a list calls burl's step for one item, which the host keeps
   # (`Move {t: task} to {n: note}` and the others), and then itself on the
   # rest. A recipe keeps its words: `Move new to [[Today]]` reads as before
-  # and now runs the clause for a list here.
+  # and now runs the clause for a list here. `Move open tasks of` is here
+  # too, as the reads and the Move it is (RL8 unit 4b2); the backend's
+  # task.move stays for the MCP tool that moves a project's tasks.
   #
   # This text ships with burl and cannot be edited. It is no note: each verb
   # has a reserved id in `BAND`, below zero, which a step that calls it
@@ -25,6 +27,7 @@ module BurlRecipe
     MOVE      = -1001_i64
     ADD_ROWS  = -1002_i64
     MAKE_NOTE = -1003_i64
+    MOVE_OPEN = -1004_i64
 
     # Each verb's id, title and text, as `Vocabulary` reads a verb note's.
     VERBS = [
@@ -74,11 +77,32 @@ module BurlRecipe
           template: the note to copy
           rows: the rows, one note each
         TEXT
+      {MOVE_OPEN, "Move open tasks of", <<-TEXT},
+        Verb: Move open tasks of {project: text} from {from: note} to {to: note}
+          Doc: Moves a project's open tasks, each with the lines under it, from one todo.txt note to the end of another.
+          project: the project, with or without its +
+          from: the todo.txt note to take the tasks from
+          to: the todo.txt note they go to
+          Open tasks of from as open
+          Tasks of open with project project as mine
+          Move mine to to
+        TEXT
     ]
+
+    # The verbs that go through a list, whose clause for a list calls
+    # itself on the rest. `MOVE_OPEN` is none: it reads, then calls Move.
+    LISTS = [MOVE, ADD_ROWS, MAKE_NOTE]
 
     # Whether `id` is in the band burl's own verbs' ids are taken from.
     def self.own?(id : Int64?) : Bool
       !id.nil? && BAND.includes?(id)
+    end
+
+    # Whether `id` is one of burl's own verbs that is no list step, such as
+    # `MOVE_OPEN`: step into shows its steps read-only, and its preview and
+    # failure read as one step's (plan 430, RL8 unit 4b2).
+    def self.own_step?(id : Int64?) : Bool
+      own?(id) && !LISTS.includes?(id)
     end
 
     # The text of verb `id`, or nil for an id that is not one.

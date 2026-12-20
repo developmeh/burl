@@ -250,9 +250,11 @@ module BurlRecipe
 
     # A call's sight: its steps' changes in order. The first of them that
     # cannot be previewed gives the call its reason, naming its line in the
-    # verb note.
+    # verb note; burl's own step, whose text is no note, gives it as is.
     private def call_sight(step : Step, inner : Array(Foresight)) : Foresight
-      reason = inner.find(&.reason).try { |sight| "line #{sight.step.line} of #{step.verb_title}: #{sight.reason}" }
+      reason = inner.find(&.reason).try do |sight|
+        Stdlib.own_step?(step.verb_note) ? sight.reason : "line #{sight.step.line} of #{step.verb_title}: #{sight.reason}"
+      end
       # Each thing it cannot predict once, though every pass of a list says it.
       Foresight.new(step, inner.flat_map(&.changes), inner.flat_map(&.unpredicted).uniq!, reason)
     end
