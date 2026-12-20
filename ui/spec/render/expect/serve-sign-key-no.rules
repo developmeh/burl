@@ -1,0 +1,17 @@
+# The Serve panel after the key was asked and did not sign (plan 2622,
+# SIGNBTN; frame sign-key-4-did-not-sign.svg on note 2738): the line, and
+# the button back. Pinned, since nobody can answer no in the harness.
+mode Serve
+
+# The tree is still underneath, as in `serve-panel-open`.
+rows 2
+selected 0
+row 0 title Welcome
+row 1 title Second root note
+
+footer_file serving 127.0.0.1:7373 - code ###### (18s)
+
+serve_words this machine's words  guilt . ride . venue . hero . emotion
+
+serve_sign_line Your key did not sign. Nothing changed.
+serve_sign_button Sign this computer's key

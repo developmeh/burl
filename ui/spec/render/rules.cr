@@ -644,6 +644,11 @@ class Manifest
   # (REVIEW 2558 item 5), the words a machine asking to pair checks.
   # Empty while the panel is stopped or closed, and with identity off.
   getter serve_words : String
+  # The line under it about this computer's key, whole as drawn, and its
+  # button's label, `!` before a greyed one (SIGNBTN). Each is empty when
+  # the panel drew none.
+  getter serve_sign_line : String
+  getter serve_sign_button : String
   # #434's merge preview, as the panel states it. A frame with no
   # preview open reads as empty strings and zeroes, which is what those
   # frames mean -- and is why `merge_preview_source` on a frame that
@@ -1216,6 +1221,8 @@ class Manifest
     @serve_intro_full = serve_intro.try(&.["full"].as_s) || ""
     @serve_intro_lines = serve_intro.try(&.["lines"].as_a.map(&.as_s)) || [] of String
     @serve_words = j["serve_words"]?.try(&.as_s?) || ""
+    @serve_sign_line = j["serve_sign_line"]?.try(&.as_s?) || ""
+    @serve_sign_button = j["serve_sign_button"]?.try(&.as_s?) || ""
     held = j["held_forks"]?
     @held_forks_rows = held.try(&.["rows"]?.try(&.as_a.map(&.as_s))) || [] of String
     @held_forks_confirm = held.try(&.["confirm"]?.try(&.as_s?)) || ""
@@ -6407,6 +6414,22 @@ class Rules
         words_want = line.split(' ', 2)[1]? || ""
         check "serve_words: expected #{words_want.inspect}, got #{@manifest.serve_words.inspect}" do
           @manifest.serve_words == words_want
+        end
+      when "serve_sign_line"
+        # The running Serve panel's line about this computer's key, whole
+        # (SIGNBTN). Rest of line, exact: a sentence cut by the wrap reads
+        # shorter than the one asked for, and an empty rest says no line
+        # was drawn.
+        sign_line_want = line.split(' ', 2)[1]? || ""
+        check "serve_sign_line: expected #{sign_line_want.inspect}, got #{@manifest.serve_sign_line.inspect}" do
+          @manifest.serve_sign_line == sign_line_want
+        end
+      when "serve_sign_button"
+        # The button under that line, by its label, `!` before a greyed
+        # one. An empty rest says no button was drawn.
+        sign_button_want = line.split(' ', 2)[1]? || ""
+        check "serve_sign_button: expected #{sign_button_want.inspect}, got #{@manifest.serve_sign_button.inspect}" do
+          @manifest.serve_sign_button == sign_button_want
         end
       when "merge_preview"
         # `merge_preview <source> <notes> <blocks> <conflicts>`, and

@@ -1,0 +1,17 @@
+# The Serve panel while a signed statement is held for this computer's key
+# (plan 2622, SIGNBTN): neither line nor button, the panel as it was
+# before the button. Pinned, for the reason serve-sign-key-signed is.
+mode Serve
+
+# The tree is still underneath, as in `serve-panel-open`.
+rows 2
+selected 0
+row 0 title Welcome
+row 1 title Second root note
+
+footer_file serving 127.0.0.1:7373 - code ###### (18s)
+
+serve_words this machine's words  guilt . ride . venue . hero . emotion
+
+serve_sign_line
+serve_sign_button

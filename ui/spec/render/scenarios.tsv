@@ -4894,6 +4894,18 @@ serve-panel-open	file-menu,serve	4	1000x700
 # port is DEFAULT_PORT on loopback. `serve_code_spec.cr` holds the other
 # half: with the clock unset the real code is drawn.
 serve-panel-running	file-menu,serve,serve-start	4	1000x700
+# "Sign this computer's key" under the words line (plan 2622, SIGNBTN;
+# frames on note 2738). `serve-panel-running` above is the first state:
+# its fixture's root has signed nothing, so it draws the not-signed line
+# and the button. The press is the action the button calls, with the
+# sign-key job held so the frame is the waiting state whatever the job
+# answers. The other three are pinned: the harness's root has no private
+# half, and nobody there can answer no. `held` is the panel as it was
+# before the button, which a statement on the host leaves it as.
+serve-sign-key-signing	hold:sign-key,file-menu,serve,serve-start,serve-sign-key	4	1000x700
+serve-sign-key-signed	file-menu,serve,serve-start,sign-key-pin-signed	4	1000x700
+serve-sign-key-no	file-menu,serve,serve-start,sign-key-pin-no	4	1000x700
+serve-sign-key-held	file-menu,serve,serve-start,sign-key-pin-held	4	1000x700
 # Tab at 1000x700, where both fields are in view, so the one caret's
 # position says which field has the keyboard (plan 285 backlog, W7).
 serve-panel-tab	file-menu,serve,pull-focus-next	4	1000x700

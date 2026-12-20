@@ -1,0 +1,17 @@
+# The Serve panel once the button's signing made the statement (plan 2622,
+# SIGNBTN; frame sign-key-3-signed.svg on note 2738): one line, no button.
+# Pinned, since the fixture's root has no private half to sign with.
+mode Serve
+
+# The tree is still underneath, as in `serve-panel-open`.
+rows 2
+selected 0
+row 0 title Welcome
+row 1 title Second root note
+
+footer_file serving 127.0.0.1:7373 - code ###### (18s)
+
+serve_words this machine's words  guilt . ride . venue . hero . emotion
+
+serve_sign_line This computer's key is signed.
+serve_sign_button
