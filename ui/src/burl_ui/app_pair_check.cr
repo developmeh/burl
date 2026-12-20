@@ -17,6 +17,9 @@ module Burl
       PAIR_WORD_W     = 200
       PAIR_STOPPED    = "Pairing stopped. Nothing was sent."
       PAIR_CHECK_NOTE = "Nothing is sent until the word matches."
+      # The pair poll's answer when home accepted and its statement did not
+      # check (`#spawn_pair_poll`), which no home sends.
+      PAIR_NOT_KEPT = "not-kept"
       # Which of home's five words is asked for, by `PairHome#position`.
       PAIR_ORDINALS = {"first", "second", "third", "fourth", "fifth"}
 
@@ -148,6 +151,14 @@ module Burl
       private def pair_stop_words_differ!(home_name : String) : Nil
         name = Burl::Identity::Link.display_name(home_name)
         @pair_stop = {PAIR_STOPPED, "The words at this address are not #{name}'s. Check the address on #{name}'s screen, then type its code again."}
+        @pull_code_field.set("")
+      end
+
+      # Home approved, but the statement in its answer does not check (plan
+      # 2622, HK6b, frame F4). This machine's half stays, so home reads as
+      # pending here; home's half is not written. The code is cleared.
+      private def pair_stop_not_kept!(home_name : String) : Nil
+        @pair_stop = {Burl::Serve::Client::POLL_REFUSED_HEADING, Burl::Serve::Client.poll_refused(home_name)}
         @pull_code_field.set("")
       end
 

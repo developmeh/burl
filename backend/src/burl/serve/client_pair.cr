@@ -201,6 +201,17 @@ module Burl
       # The statement did not name the host key that answered.
       class StatementRefused < Error; end
 
+      # What a person reads when home accepted, but the statement in its
+      # answer does not name the host key that answered, or is older than
+      # the one `GET /pair` sent (plan 2622, HK6b; Paul, question 4). The
+      # asker kept its own half and nothing of home's.
+      POLL_REFUSED_HEADING = "Pairing stopped. Nothing was kept here."
+      POLL_REFUSED         = "<home> approved it, but the machine at this address is not one <home> signed for."
+
+      def self.poll_refused(home_name : String) : String
+        POLL_REFUSED.gsub("<home>", Burl::Identity::Link.display_name(home_name))
+      end
+
       def self.statement_refused(home_name : String) : String
         STATEMENT_REFUSED.sub("<home>", Burl::Identity::Link.display_name(home_name))
       end

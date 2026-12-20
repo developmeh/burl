@@ -93,6 +93,7 @@ module Burl
           @pair_ticket = Burl::Serve::Client::PairTicket.new("fixture", "fixture", nixos, Bytes.new(64))
           @pair_me = mbp
           @pair_stage = "waiting"
+        when "not-kept" then pair_stop_not_kept!(nixos.name) # plan 2622 HK6b's `pair-pin-not-kept`
         when "check"
           pair_begin_check!(Burl::Serve::Client::PairHome.new(nixos, nil, "fixture", 2))
           @pair_me = mbp
@@ -271,6 +272,10 @@ module Burl
             break unless generation == @pair_generation
             answer = begin
               Burl::Serve::Client.pair_poll(url, ticket, me)
+            rescue Burl::Serve::Client::StatementRefused
+              # Home accepted, and its statement does not check: said at
+              # once, not left to run out as an expiry (plan 2622, HK6b).
+              Burl::Serve::Client::PairAnswer.new(PAIR_NOT_KEPT, nil)
             rescue ex : Burl::Serve::Client::Refused
               # 404: home no longer holds it, which is an expiry.
               Burl::Serve::Client::PairAnswer.new("expired", nil)
@@ -305,6 +310,7 @@ module Burl
           end
         when "refused"
           @pair_message = "Pairing rejected."
+        when PAIR_NOT_KEPT then pair_stop_not_kept!(ticket.home.name)
         else
           @pair_message = "Pairing expired. #{name} reads as pending in the Identity dialog."
         end
