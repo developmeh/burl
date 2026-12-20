@@ -2,6 +2,7 @@ require "./spec_helper"
 require "file_utils"
 require "../src/burl/serve"
 require "../src/burl/cli"
+require "../src/burl/phone_engine"
 
 # Plan 2622, HK6a (Paul, question 2; ruling R1). A caller with a code or a
 # link, meeting for the first time a computer whose /host offers no new
@@ -13,8 +14,9 @@ require "../src/burl/cli"
 
 # A computer on loopback that proves `key` at GET /host and gives `name`.
 # With `new_key` it also offers the key pair's public half and signs its
-# reply, as a current home does; without, it is an older home. Every other
-# path is 404. Each path asked is kept, in order.
+# reply, as a current home does; without, it is an older home. GET /titles
+# answers no notes; every other path is 404. Each path asked is kept, in
+# order.
 private class Hk6aHome
   getter key = Burl::Serve::HostKey.generate
   getter paths = [] of String
@@ -39,6 +41,10 @@ private class Hk6aHome
     @paths << request.path
     nonce = request.headers[Burl::Serve::Host::NONCE_HEADER]?
     context.response.headers[Burl::Serve::Host::PROOF_HEADER] = @key.proof(nonce) if nonce
+    if request.path == Burl::Serve::Host::TITLES_ROUTE
+      context.response.print({notes: [] of String}.to_json)
+      return
+    end
     unless request.path == "/host"
       context.response.status_code = 404
       return
@@ -201,6 +207,25 @@ describe "the command line at a computer met for the first time that offers no n
           File.exists?(Burl::Serve::KnownHosts.path).should be_false
         end
       end
+    end
+  end
+end
+
+# Until HK6c, the phone engine meets a computer that offers no new key as
+# it did before HK6a: the phone's own stop, with Paul's "then add it
+# again.", comes with HK6c, and a phone never shows the pull sentence
+# (security-coordinator's ruling on HK6a). PhoneEngine.offer, pull_first
+# and a sync by code share the one guard.
+describe "the phone engine at a computer that offers no new key, until HK6c (plan 2622, HK6a)" do
+  it "meets it by code for the first time as before: no stop, and its old key pinned" do
+    hk6a_config do
+      home = Hk6aHome.new
+      home.listen do |url|
+        offer = Burl::PhoneEngine.offer(url, "123456")
+        offer.fingerprint.should eq(home.key.fingerprint)
+        Burl::Serve::KnownHosts.fingerprint_for("127.0.0.1").should eq(home.key.fingerprint)
+      end
+      home.paths.should eq(["/host", "/titles"])
     end
   end
 end
