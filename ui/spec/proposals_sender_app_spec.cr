@@ -367,3 +367,64 @@ describe "A key-named sender's name and words in the proposal pane (SENDERNAME, 
     end
   end
 end
+
+# Text as wide as its characters, six pixels each: the examples below read
+# where the header puts its tag, and no font is loaded in a spec.
+private def psa_measure(text : String) : Int32
+  text.size * 6
+end
+
+# Whether two rectangles, each {x, y, w, h}, share any pixel.
+private def psa_meet?(a : Tuple(Int32, Int32, Int32, Int32), b : Tuple(Int32, Int32, Int32, Int32)) : Bool
+  a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
+end
+
+# The detail column of a 1000 pixel window, as `draw_proposals` hands it
+# to the header: left edge, top, width.
+PSA_HEADER = {576, 31, 414}
+
+describe "The header's tag beside a title of any length (SENDERNAME, REVIEW 2708)" do
+  it "draws the tag on a line of its own, under the words, when the title leaves it no room before Name..." do
+    psa_arrived(signed: true) do |app, _home, _token|
+      app.psa_step("open-proposals")
+      entry = app.selected_proposal.not_nil!
+      x, y, w = PSA_HEADER
+      place = app.proposal_tag_place(entry, x, y, w, false) { |text, _, _| psa_measure(text) }
+      tag = {place.x, place.y, place.w, Burl::UI::App::PROPOSAL_SMALL}
+      name, trust = app.proposal_sender_button_bounds(x, y, w)
+      psa_meet?(tag, name).should be_false
+      psa_meet?(tag, trust).should be_false
+      {place.x, place.y}.should eq({x, y + 35})
+      # The rows under the header start one line lower.
+      place.bottom.should eq(y + 54)
+    end
+  end
+
+  it "keeps the tag on the title's line, and the rows under it where they were, when the title is short" do
+    psa_arrived(signed: true) do |app, home, token|
+      Burl::WriteTransaction.open(home.db) { |conn| Burl::Senders.name!(conn, token, "studio laptop") }
+      app.psa_step("open-proposals")
+      entry = app.selected_proposal.not_nil!
+      x, y, w = PSA_HEADER
+      place = app.proposal_tag_place(entry, x, y, w, false) { |text, _, _| psa_measure(text) }
+      tag = {place.x, place.y, place.w, Burl::UI::App::PROPOSAL_SMALL}
+      name, trust = app.proposal_sender_button_bounds(x, y, w)
+      psa_meet?(tag, name).should be_false
+      psa_meet?(tag, trust).should be_false
+      place.x.should eq(x + psa_measure("From studio laptop") + 14)
+      place.y.should eq(y + 2)
+      place.bottom.should eq(y + 38)
+    end
+  end
+
+  it "gives a closed arrival's tag the whole line, since it draws no buttons" do
+    psa_arrived(signed: true) do |app, _home, _token|
+      app.psa_step("open-proposals")
+      entry = app.selected_proposal.not_nil!
+      x, y, w = PSA_HEADER
+      place = app.proposal_tag_place(entry, x, y, w, true) { |text, _, _| psa_measure(text) }
+      place.y.should eq(y + 2)
+      place.bottom.should eq(y + 38)
+    end
+  end
+end
