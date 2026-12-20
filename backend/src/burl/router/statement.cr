@@ -34,7 +34,7 @@ module Burl
       OLD_ROUTER   = "The router is running an older burl-backend. Restart the router, then try again."
       NONE_SERVED  = "No notebook is being served, so there is nothing to sign."
       UNREADABLE   = ->(command : String) { "The router's answer to #{command} could not be read." }
-      NOT_SIGNED   = ->(name : String, why : String) { "This computer's key is not signed for #{name}: #{why} Run burl-backend router sign-key #{name} to try again." }
+      NOT_SIGNED   = ->(name : String) { "This computer's key is not signed for #{name} yet. Run burl-backend router sign-key #{name} to sign it." }
       # What `router list` and the start lines say of a serving notebook whose key is not signed.
       ROW = ->(name : String) { "key not signed: run burl-backend router sign-key #{name}" }
 
@@ -107,7 +107,8 @@ module Burl
       # The line `router accept` prints after the accepted one, for
       # notebook `name` whose half `mine` just signed: nil when it already
       # serves a statement. Never raises: the pairing is done, so a
-      # statement that cannot be signed is a sentence saying how to sign it.
+      # statement that cannot be signed is a sentence saying how to sign it,
+      # the same for every reason (Paul, 2622); `sign-key` says the reason.
       #
       # What reaches here, read off what it calls: `Refused` (the service's
       # own sentence, another user's socket, a socket path too long, an
@@ -119,12 +120,12 @@ module Burl
       def self.after_accept(name : String, mine : Identity::Root, identity : Identity::Store, control : Control::Client,
                             now : Time = Time.utc) : String?
         ask = ask(name, control)
-        root = ask.root || return NOT_SIGNED.call(name, NO_ROOT.call(name))
-        return NOT_SIGNED.call(name, NOT_YOURS.call(name, root, mine.fingerprint)) unless mine.fingerprint == root
+        root = ask.root || return NOT_SIGNED.call(name)
+        return NOT_SIGNED.call(name) unless mine.fingerprint == root
         return nil if ask.held
         sign(name, mine, ask, identity, control, now).line
-      rescue ex : Refused | Control::Slow
-        NOT_SIGNED.call(name, ex.message.to_s)
+      rescue Refused | Control::Slow
+        NOT_SIGNED.call(name)
       end
 
       private def self.sign(name : String, mine : Identity::Root, ask : StatementAsk, identity : Identity::Store,
