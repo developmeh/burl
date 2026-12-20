@@ -116,14 +116,15 @@ describe "the verb registry (plan 430, slice 0)" do
   # Plan 430, RL8 unit 4b1 (was RL4's set pattern). Predicted: the step for
   # one row is note.from_template's pattern with one row slot after it, and
   # the verbs that go through a list are no recipe's: burl's own verb text
-  # reaches them instead.
+  # reaches them instead. task.move is none either since RL8 unit 4b2: a
+  # recipe's Move open tasks of is burl's own text, and the MCP tool keeps it.
   it "gives the step for one row the verb's slots and one row slot after them" do
     base = Burl::Verbs.find("note.from_template").not_nil!.verb_spec
     one = Burl::Verbs.find("note.from_template_one").not_nil!.verb_spec
     one.pattern.starts_with?(base.pattern).should be_true
     one.params[0...-1].map { |p| {p.name, p.kind} }.should eq(base.params.map { |p| {p.name, p.kind} })
     one.params[-1].kind.row?.should be_true
-    Burl::Verbs::REGISTRY.map(&.verb_spec).reject(&.recipe).map(&.name).should eq(["tasks.move", "rows.add"])
+    Burl::Verbs::REGISTRY.map(&.verb_spec).reject(&.recipe).map(&.name).should eq(["task.move", "tasks.move", "rows.add"])
   end
 
   it "refuses a pattern that does not read" do

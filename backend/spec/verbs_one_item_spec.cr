@@ -217,13 +217,15 @@ describe "burl's own list steps (plan 430, RL8 unit 4b1)" do
   # burl-coordinator, 2026-12-19: the completer never offers a verb recipes
   # refuse. Predicted: typing "Move" offers burl's own Move once, after the
   # built-ins and not among this notebook's verbs, and neither tasks.move
-  # nor rows.add; typing "Make" offers no list form of Make note.
+  # nor rows.add; typing "Make" offers no list form of Make note. Since RL8
+  # unit 4b2 "Move" offers burl's own Move open tasks of too, after Move by
+  # name.
   it "offers burl's own Move among the built-ins in the completer, and no verb recipes refuse" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       vocabulary = Burl::Recipe::Vocabulary.of(notes)
       sigs = Burl::Recipe::Complete.steps("Move", vocabulary).map(&.signature)
-      sigs.count(&.burl_own?).should eq(1)
+      sigs.select(&.burl_own?).map(&.note_id).should eq([BurlRecipe::Stdlib::MOVE, BurlRecipe::Stdlib::MOVE_OPEN])
       sigs.find(&.burl_own?).not_nil!.note_id.should eq(BurlRecipe::Stdlib::MOVE)
       sigs.index(&.burl_own?).not_nil!.should be > sigs.rindex(&.origin.built_in?).not_nil!
       sigs.none? { |s| s.name == "tasks.move" || s.name == "rows.add" }.should be_true
@@ -310,4 +312,128 @@ describe "burl's own list steps (plan 430, RL8 unit 4b1)" do
       detail.to_json.includes?("-100").should be_false
     end
   end
+end
+
+# Plan 430, RL8 unit 4b2: a recipe's `Move open tasks of` is burl's own verb
+# text (`BurlRecipe::Stdlib::MOVE_OPEN`), which reads the tasks and calls
+# Move; task.move stays for the MCP tool.
+describe "burl's own Move open tasks of (plan 430, RL8 unit 4b2)" do
+  # Predicted: typing "Move open" offers burl's own Move open tasks of once,
+  # after the built-ins, and task.move not at all.
+  it "offers burl's own Move open tasks of in the completer, not task.move" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      vocabulary = Burl::Recipe::Vocabulary.of(notes)
+      sigs = Burl::Recipe::Complete.steps("Move open", vocabulary).map(&.signature)
+      sigs.select(&.burl_own?).map(&.note_id).should eq([BurlRecipe::Stdlib::MOVE_OPEN])
+      sigs.none?(&.name.== "task.move").should be_true
+      sigs.find(&.burl_own?).not_nil!.label.should eq("Move open tasks of")
+    end
+  end
+
+  # Predicted: the recipe's words run burl's own steps: the open +home task
+  # moves with the line indented under it to the end of Today; the +garden
+  # task and the done +home task stay. No note, write or acceptance carries
+  # its id below zero.
+  it "moves a project's open tasks, each with the lines under it, through burl's own steps" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      inbox = notes.create(nil, "Inbox", format: "todotxt",
+        body: "Buy stamps +home\n  ask for the big ones\nWater plants +garden\nx 2026-12-19 Call plumber +home")
+      today = notes.create(nil, "Today", format: "todotxt", body: "Walk +health")
+      body = "Recipe: R\n  Move open tasks of \"home\" from [[Inbox]] to [[Today]]"
+      recipe = notes.create(nil, "R", body: body, format: "recipe")
+      vocabulary = Burl::Recipe::Vocabulary.of(notes)
+      Burl::Recipe.lint(body, "recipe", vocabulary, recipe.id).reject(&.info).should be_empty
+      steps = Burl::Recipe::Run.plan(body, "recipe", vocabulary, recipe.id).as(Array(Burl::Recipe::Run::Step))
+      steps[0].verb_note.should eq(BurlRecipe::Stdlib::MOVE_OPEN)
+      run = Burl::Recipe::Run.new(notes, steps, vocabulary, Time.utc(2026, 12, 20))
+      run.run!
+      failed = run.records.flat_map(&.leaves).find(&.outcome.failed?)
+      {run.status.to_s, failed.try(&.reason)}.should eq({"Done", nil})
+      notes.find(today.id).not_nil!.body.should eq("Walk +health\nBuy stamps +home\n  ask for the big ones")
+      notes.find(inbox.id).not_nil!.body.should eq("Water plants +garden\nx 2026-12-19 Call plumber +home")
+      db.db.scalar("SELECT count(*) FROM notes WHERE id < 0").as(Int64).should eq(0)
+      run.records.flat_map(&.leaves).flat_map(&.dones).each do |done|
+        done.note.should be > 0
+        done.wrote.keys.all?(&.> 0).should be_true
+      end
+      Burl::Recipe::Acceptance.new(db.db, notes).reach_report(recipe.id).map(&.[0]).none?(&.< 0).should be_true
+    end
+  end
+
+  # Paul, REVIEW 2749 Q1 and Q2 (all as recommended): what changed from
+  # task.move's own plan when the restated text runs Move one task at a
+  # time. Q2's two refusals come back in a later unit that lets verb text
+  # refuse.
+
+  # (a) Predicted: a task whose text the target already has stays in the
+  # source, as Move one leaves it ("already in Today"); the other moves.
+  it "leaves a task the target already has where it is (REVIEW 2749, (a))" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      inbox = notes.create(nil, "Inbox", format: "todotxt", body: "Buy stamps +home\nCall plumber +home")
+      today = notes.create(nil, "Today", format: "todotxt", body: "Walk +health\nBuy stamps +home")
+      run = own_open_run(notes, "Move open tasks of \"home\" from [[Inbox]] to [[Today]]")
+      run.records[0].outcome.written?.should be_true
+      notes.find(today.id).not_nil!.body.should eq("Walk +health\nBuy stamps +home\nCall plumber +home")
+      notes.find(inbox.id).not_nil!.body.should eq("Buy stamps +home")
+    end
+  end
+
+  # (d) Predicted: a task's lines stop at a blank line, as Move one's do:
+  # the indented line after the blank stays in the source.
+  it "stops a task's lines at a blank line (REVIEW 2749, (d))" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      inbox = notes.create(nil, "Inbox", format: "todotxt",
+        body: "Buy stamps +home\n  the big ones\n\n  ask at the counter\nFile taxes +work")
+      today = notes.create(nil, "Today", format: "todotxt", body: "Walk +health")
+      own_open_run(notes, "Move open tasks of \"home\" from [[Inbox]] to [[Today]]")
+      notes.find(today.id).not_nil!.body.should eq("Walk +health\nBuy stamps +home\n  the big ones")
+      notes.find(inbox.id).not_nil!.body.should eq("\n  ask at the counter\nFile taxes +work")
+    end
+  end
+
+  # (b) Predicted: the same note as source and target moves nothing and is
+  # already done, not refused.
+  it "moves nothing, already done, from a note to itself (REVIEW 2749, (b))" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      inbox = notes.create(nil, "Inbox", format: "todotxt", body: "Buy stamps +home")
+      run = own_open_run(notes, "Move open tasks of \"home\" from [[Inbox]] to [[Inbox]]")
+      run.records[0].outcome.already_done?.should be_true
+      notes.find(inbox.id).not_nil!.body.should eq("Buy stamps +home")
+    end
+  end
+
+  # (c) Predicted: a target that is no todo.txt note runs nothing when no
+  # task matches, so nothing refuses; with a task to move, Move refuses it
+  # with its own reason and writes nothing (the control).
+  it "runs nothing on a bad target when nothing matches, and refuses when something does (REVIEW 2749, (c))" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      inbox = notes.create(nil, "Inbox", format: "todotxt", body: "File taxes +work")
+      notes.create(nil, "Journal", format: "markdown", body: "")
+      run = own_open_run(notes, "Move open tasks of \"home\" from [[Inbox]] to [[Journal]]")
+      run.records[0].outcome.already_done?.should be_true
+      notes.find(inbox.id).not_nil!.body.should eq("File taxes +work")
+      failed = own_open_run(notes, "Move open tasks of \"work\" from [[Inbox]] to [[Journal]]", "R2")
+      failed.status.failed?.should be_true
+      failed.records[0].reason.should eq("Journal is not a todo.txt note")
+      notes.find(inbox.id).not_nil!.body.should eq("File taxes +work")
+    end
+  end
+end
+
+# Runs a one-step recipe, in a recipe note titled `title`, through the
+# backend's own run, and gives the run back as it ended.
+private def own_open_run(notes : Burl::Notes, step : String, title = "R") : Burl::Recipe::Run
+  body = "Recipe: #{title}\n  #{step}"
+  recipe = notes.create(nil, title, body: body, format: "recipe")
+  vocabulary = Burl::Recipe::Vocabulary.of(notes)
+  steps = Burl::Recipe::Run.plan(body, "recipe", vocabulary, recipe.id).as(Array(Burl::Recipe::Run::Step))
+  run = Burl::Recipe::Run.new(notes, steps, vocabulary, Time.utc(2026, 12, 20))
+  run.run!
+  run
 end

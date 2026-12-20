@@ -112,7 +112,7 @@ end
 private STDLIB_RECIPE = "Recipe: R\n  Open tasks of [[Inbox]] as new\n  Move new to [[Today]]"
 
 describe "BurlRecipe::Stdlib, burl's own verb text (plan 430, RL8 unit 4b1)" do
-  # Predicted: three verbs, each with its own id, every id in the band kept
+  # Predicted: four verbs, each with its own id, every id in the band kept
   # for them, below zero, so none can name a note, which always has an id
   # above zero; and -1, the backend's "no note", is not one of them, nor
   # an id a waiting write takes, below -1_000_000.
@@ -124,7 +124,7 @@ describe "BurlRecipe::Stdlib, burl's own verb text (plan 430, RL8 unit 4b1)" do
     BurlRecipe::Stdlib::BAND.begin.should be > -1_000_000
     ids.includes?(-1_i64).should be_false
     BurlRecipe::Stdlib.own?(-1_i64).should be_false
-    BurlRecipe::Stdlib::VERBS.map(&.[1]).should eq(["Move", "Add rows", "Make note"])
+    BurlRecipe::Stdlib::VERBS.map(&.[1]).should eq(["Move", "Add rows", "Make note", "Move open tasks of"])
     ids.all? { |id| BurlRecipe::Stdlib.own?(id) }.should be_true
     BurlRecipe::Stdlib.own?(1_i64).should be_false
     BurlRecipe::Stdlib.own?(nil).should be_false
@@ -150,13 +150,14 @@ describe "BurlRecipe::Stdlib, burl's own verb text (plan 430, RL8 unit 4b1)" do
     end
   end
 
-  # Predicted: every vocabulary carries them, each clause marked burl's own,
-  # both the clause for a list and the one for an empty list.
+  # Predicted: every vocabulary carries them, each clause marked burl's own:
+  # each list verb's clause for a list and for an empty list, and the one
+  # clause of Move open tasks of (RL8 unit 4b2).
   it "loads burl's own verbs into every vocabulary" do
     vocabulary = stdlib_vocabulary(stdlib_host)
     own = vocabulary.signatures.select(&.burl_own?)
-    own.compact_map(&.note_id).uniq!.sort!.should eq([-1003_i64, -1002_i64, -1001_i64])
-    own.size.should eq(6)
+    own.compact_map(&.note_id).uniq!.sort!.should eq([-1004_i64, -1003_i64, -1002_i64, -1001_i64])
+    own.size.should eq(7)
   end
 
   # Predicted: a recipe's `Move new to [[Today]]` keeps its words and is now
@@ -248,4 +249,98 @@ private def stdlib_run(host : StdlibHost) : BurlRecipe::Run
   vocabulary = stdlib_vocabulary(host)
   reads = BurlRecipe::Calls.step_reads(STDLIB_RECIPE, vocabulary)
   BurlRecipe::Run.new(host, BurlRecipe::Run.planned(reads.select(&.block.== 1), reads, vocabulary, nil), Time.utc(2026, 12, 19))
+end
+
+# Plan 430, RL8 unit 4b2: `Move open tasks of` is burl's own verb text too,
+# the reads and the Move it is, under its own id. A recipe keeps its words.
+private def open_tasks_recipe(project : String) : String
+  "Recipe: R\n  Move open tasks of \"#{project}\" from [[Inbox]] to [[Today]]"
+end
+
+private def open_tasks_run(host : StdlibHost, project = "home") : BurlRecipe::Run
+  vocabulary = stdlib_vocabulary(host)
+  reads = BurlRecipe::Calls.step_reads(open_tasks_recipe(project), vocabulary)
+  BurlRecipe::Run.new(host, BurlRecipe::Run.planned(reads.select(&.block.== 1), reads, vocabulary, nil), Time.utc(2026, 12, 20))
+end
+
+describe "BurlRecipe::Stdlib, Move open tasks of as burl's own verb text (plan 430, RL8 unit 4b2)" do
+  # Predicted: the recipe lints clean and its step calls burl's own verb by
+  # its id and title; the run moves the project's open tasks, in their
+  # order, to the end of the target, and leaves the rest where they were.
+  it "runs a recipe's Move open tasks of through burl's own steps" do
+    host = stdlib_host
+    vocabulary = stdlib_vocabulary(host)
+    recipe = open_tasks_recipe("home")
+    BurlRecipe::Linter.new(recipe, vocabulary, BurlRecipe::Graph.new(vocabulary), 1_i64, title: "R").run.reject(&.info).should be_empty
+    run = open_tasks_run(host)
+    run.records[0].step.verb_note.should eq(BurlRecipe::Stdlib::MOVE_OPEN)
+    run.records[0].step.verb_title.should eq("Move open tasks of")
+    run.run!
+    run.status.done?.should be_true
+    run.records[0].outcome.written?.should be_true
+    host.lines(1_i64).should eq(["Read a book +fun"])
+    host.lines(2_i64).should eq(["Walk +health", "Buy stamps +home", "Call plumber +home"])
+  end
+
+  # Predicted: a project no open task carries moves nothing, and the step
+  # is already done, not failed (task.move's "Nothing matching is not an
+  # error").
+  it "moves nothing for a project no open task carries" do
+    host = stdlib_host
+    run = open_tasks_run(host, "garden")
+    run.run!
+    run.status.done?.should be_true
+    run.records[0].outcome.already_done?.should be_true
+    host.lines(1_i64).should eq(["Buy stamps +home", "Call plumber +home", "Read a book +fun"])
+    host.lines(2_i64).should eq(["Walk +health"])
+  end
+
+  # Predicted: CALLS lists it among the built-ins by its title, as it did
+  # when it was the backend's task.move, and never as a verb note.
+  it "lists Move open tasks of among the built-ins a recipe calls" do
+    list = BurlRecipe::Calls.call_list(BurlRecipe::Calls.step_reads(open_tasks_recipe("home"), stdlib_vocabulary(stdlib_host)))
+    list.verbs.should be_empty
+    list.built_ins.map(&.name).should eq(["Move open tasks of"])
+  end
+
+  # Predicted (W1): step into shows it, read-only, writing nothing, rather
+  # than entering it; the step into after that runs it whole.
+  it "is shown, not entered, by step into" do
+    host = stdlib_host
+    run = open_tasks_run(host)
+    run.step_into!.should be_true
+    run.looking.should be(run.records[0])
+    run.frames.size.should eq(1)
+    host.lines(2_i64).should eq(["Walk +health"])
+    run.step_into!.should be_true
+    run.looking.should be_nil
+    run.records[0].outcome.written?.should be_true
+    host.lines(2_i64).should eq(["Walk +health", "Buy stamps +home", "Call plumber +home"])
+  end
+
+  # Predicted: its preview is each task's change, in order, and a task
+  # that would fail gives the step the host's reason as is: no line of
+  # burl's text, which no note holds.
+  it "previews each task's change, and a failure with the host's own reason" do
+    sight = open_tasks_run(stdlib_host).preview[0]
+    sight.reason.should be_nil
+    sight.changes.map(&.after).should eq(["Buy stamps +home", "Call plumber +home"])
+    host = StdlibHost.new({"Inbox" => {1_i64, ["Buy stamps +home", "Fix stuck door +home"]},
+                           "Today" => {2_i64, [] of String}})
+    open_tasks_run(host).preview[0].reason.should eq("would fail: Fix stuck door +home cannot move")
+  end
+
+  # Predicted: a run that fails on a task writes none of them, as Move's
+  # list does, and the step's reason is the host's.
+  it "fails on a task with the host's reason, writing none" do
+    host = StdlibHost.new({"Inbox" => {1_i64, ["Buy stamps +home", "Fix stuck door +home"]},
+                           "Today" => {2_i64, ["Walk +health"]}})
+    run = open_tasks_run(host)
+    run.run!
+    run.status.failed?.should be_true
+    run.records[0].outcome.failed?.should be_true
+    run.records[0].reason.should eq("Fix stuck door +home cannot move")
+    host.lines(2_i64).should eq(["Walk +health"])
+    host.lines(1_i64).should eq(["Buy stamps +home", "Fix stuck door +home"])
+  end
 end
