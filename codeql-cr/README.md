@@ -173,7 +173,7 @@ location in the SARIF reads `backend/src/...` or `ui/src/...`, the path GitHub
 shows the file at. The extractor option `crystal.paths` does the
 narrowing; `pack/codeql-extractor.yml` declares it. Each SARIF names its
 category, `codeql-cr/<tree>`, so one tree's upload does not close the
-other's alerts. The suite is five security queries as `@kind problem`
+other's alerts. There are five security queries as `@kind problem`
 alerts (local taint is split by source kind: `RemoteTaint` for an HTTP
 request, `LocalTaint` for the command line, environment, standard input
 and database rows), each with a CWE tag and a security severity, which is what SARIF
@@ -185,6 +185,12 @@ their table query: the SQL alert passes over pasted text the source fixes
 and gives one alert per call, and the path-join alert needs a `File`,
 `Dir` or `FileUtils` call that then uses the path. Each alert query has a
 help page, `<query>.md` beside it, which the SARIF carries.
+`measured.qls` runs all five, and the ground-truth bench (`truth/run.sh`)
+runs it. `code-scanning.qls`, the suite CI runs, lists a query only when it
+is clean on both: no false alert on burl's own code, and no row of
+`truth/cases.tsv` known-false in its family. Today none is, so CI runs an
+empty suite and its SARIF holds no results; the queries are measured on
+the bench and on burl until one earns its place.
 `SARIF_OUT=<dir>` chooses where the files land.
 
 [`.github/workflows/codeql-cr.yml`](../.github/workflows/codeql-cr.yml)
@@ -242,7 +248,7 @@ compiler and LLVM, and the second needs the CLI.
 | `pack/` | `codeql-extractor.yml` and the `tools/` scripts the CLI runs. `tools/qltest.sh` is the one `codeql test run` calls to extract a fixture. |
 | `ql/lib/` | `crystal.dbscheme`, the database's tables. `Crystal.qll`, the classes for calls by name. `Ast.qll`, a class for each node class of the syntax tree. `SecuritySyntax.qll`, what the security queries share. `SecuritySinks.qll`, the calls that run a command, run SQL or name a path. `LocalFlow.qll`, where a value goes inside a method and between the methods of a class. `SecurityNames.qll`, the names four queries match by, as extensible predicates, with defaults in `ext/names.model.yml`. |
 | `ql/src/` | The demo's queries, which read the calls by name: `TopLevelDefs`, `ParseErrors`, `ShellOutInterpolation`, `SqlInterpolation`, `UncheckedPath`. Over the AST: `DefNodes` and `AstNodeCounts`. |
-| `ql/src/security/` | The security queries, over the AST: `ShellInterpolation`, `SqlInterpolation`, `UncheckedPathJoin`, `LocalTaint`, `UnboundedRead`, `WorkBeforeAdmission`, `SecretCompare`, `SqlBuiltEarlier`, `WireToSink`, `LooseFileMode`, `VerdictDropped`, `RescueAdmits`, `SecretPrinted`, `Listeners`, `SizeFromWire`, `UnescapedHtml`. `code-scanning/` holds the first four as `@kind problem` alerts, and `code-scanning.qls` is the suite that runs them for SARIF. |
+| `ql/src/security/` | The security queries, over the AST: `ShellInterpolation`, `SqlInterpolation`, `UncheckedPathJoin`, `LocalTaint`, `UnboundedRead`, `WorkBeforeAdmission`, `SecretCompare`, `SqlBuiltEarlier`, `WireToSink`, `LooseFileMode`, `VerdictDropped`, `RescueAdmits`, `SecretPrinted`, `Listeners`, `SizeFromWire`, `UnescapedHtml`. `code-scanning/` holds the first four as `@kind problem` alerts, local taint split in two; `measured.qls` runs all five, for the bench, and `code-scanning.qls` runs those CI uploads as SARIF. |
 | `ql/test/` | A fixture and its expected rows for each security query. `ext/names.model.yml` names a type the LooseFileMode fixture uses, beyond the defaults. |
 | `burl-names/` | A model pack, `burl/crystal-burl-names`, with burl's own names for `SecurityNames.qll`. Pass `--additional-packs=ql:burl-names --model-packs=burl/crystal-burl-names` to run the queries that use them on this repository; `just codeql-sarif` and the workflow pass it to `dist/analyze.sh` as `SARIF_MODEL_PACK_DIR` and `SARIF_MODEL_PACK`. The pack for others does not hold it. |
 | `spec/` | The specs, and `spec/golden/`, the TRAP for every fixture and demo file. |
@@ -341,12 +347,13 @@ Seven flake checks, in the `shards` component, none of which needs the CLI:
 - `codeql-cr-sarif`: the `code-scanning/` queries are each `@kind problem`
   with an id, a severity, a numeric security severity and the tag
   `security`; their ids are unique and are exactly the ids
-  `code-scanning.qls` lists; `analyze.sh` names the category; and the
+  `measured.qls` lists, and `code-scanning.qls` lists only ids of them
+  with no known-false row in their family in `truth/cases.tsv`, or none; `analyze.sh` names the category; and the
   GitHub workflow uploads the very file `analyze.sh` writes, sets no
   category of its own, uploads nothing on a pull request, pins every
   action by commit sha, holds `security-events: write` on the job alone,
   checks the CLI zip's sha256 at nixpkgs' version, and never lets a pull
-  request write to Cachix. Sixteen planted faults must each be refused by
+  request write to Cachix. Twenty planted faults must each be refused by
   name (`dist/sarif-plants.sh`). It reads the files; it runs no CLI.
 - `codeql-cr-dist`: `dist/README.md` has a row for every query in the
   pack for others and for no other, and every path it names is in that

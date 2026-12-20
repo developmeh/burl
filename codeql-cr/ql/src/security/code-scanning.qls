@@ -1,14 +1,13 @@
-# The security queries as @kind problem, for `codeql database analyze` and
-# a SARIF upload to GitHub code scanning (plan 2459 slice 8). The table
-# queries under ../ stay as they are; these are the same findings in the
-# shape code scanning reads. See codeql-cr/dist/analyze.sh.
+# The alert queries CI runs, as @kind problem, for `codeql database
+# analyze` and a SARIF upload to GitHub code scanning (plan 2459 slice 8).
+# A query is listed here only when it is clean on both: no false alert on
+# burl's own code, and no row of codeql-cr/truth/cases.tsv known-false in
+# its family. None is yet, so the list is empty and CI uploads a SARIF with
+# no results. measured.qls holds every alert query, for the ground-truth
+# bench and the measure of burl. The table queries under ../ stay as they
+# are. See codeql-cr/dist/analyze.sh.
 - queries: .
   from: burl/crystal-queries
 - include:
     kind: problem
-    id:
-      - crystal/security/sql-interpolation-alert
-      - crystal/security/unchecked-path-join-alert
-      - crystal/security/shell-interpolation-alert
-      - crystal/security/local-taint-alert
-      - crystal/security/remote-taint-alert
+    id: []

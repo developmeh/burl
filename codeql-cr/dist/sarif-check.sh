@@ -15,7 +15,9 @@
 #   - each .ql under ql/src/security/code-scanning/ is @kind problem with
 #     an @id, a @problem.severity, a numeric @security-severity, and the
 #     tag `security` in its @tags; its @id is unique across ql/src;
-#   - code-scanning.qls lists exactly those @ids;
+#   - measured.qls lists exactly those @ids; code-scanning.qls, the suite
+#     CI runs, lists only ids of them with no known-false row in their
+#     family in truth/cases.tsv, and may list none;
 #   - analyze.sh runs code-scanning.qls, writes <outdir>/<tree>.sarif and
 #     names its category codeql-cr/<tree>;
 #   - the workflow runs analyze.sh into one directory and uploads the
@@ -38,9 +40,11 @@ repo="${1:-.}"
 nixpkgs_codeql="${2:-}"
 cs="$repo/codeql-cr/ql/src/security/code-scanning"
 qls="$repo/codeql-cr/ql/src/security/code-scanning.qls"
+mqls="$repo/codeql-cr/ql/src/security/measured.qls"
+cases="$repo/codeql-cr/truth/cases.tsv"
 wf="$repo/.github/workflows/codeql-cr.yml"
 az="$repo/codeql-cr/dist/analyze.sh"
-for f in "$qls" "$wf" "$az"; do
+for f in "$qls" "$mqls" "$cases" "$wf" "$az"; do
   [ -f "$f" ] || { echo "sarif-check: missing $f" >&2; exit 2; }
 done
 [ -d "$cs" ] || { echo "sarif-check: missing $cs" >&2; exit 2; }
@@ -79,14 +83,35 @@ done
 dup=$(grep -rhoE '@id [A-Za-z0-9/_-]+' "$repo/codeql-cr/ql/src" | awk '{print $2}' | sort | uniq -d)
 [ -z "$dup" ] || refuse "duplicate @id across ql/src: $(echo $dup)"
 
-# The suite lists exactly the code-scanning @ids.
+# measured.qls lists exactly the code-scanning @ids. code-scanning.qls,
+# the suite CI runs, lists only those of them that the ground-truth bench
+# finds no safe line for: no row of truth/cases.tsv is known-false in the
+# query's family. It may list none.
 want=$(printf '%s' "$ids" | grep -v '^$' | sort -u)
-have=$(grep -oE 'crystal/security/[A-Za-z0-9/_-]+' "$qls" | sort -u)
+have=$(grep -oE 'crystal/security/[A-Za-z0-9/_-]+' "$mqls" | sort -u)
 if [ "$want" != "$have" ]; then
-  refuse "code-scanning.qls does not list exactly the code-scanning query ids"
+  refuse "measured.qls does not list exactly the code-scanning query ids"
   echo "  in queries: $(echo $want)" >&2
   echo "  in suite:   $(echo $have)" >&2
 fi
+ci=$(grep -oE 'crystal/security/[A-Za-z0-9/_-]+' "$qls" | sort -u)
+for id in $ci; do
+  printf '%s\n' "$want" | grep -qx "$id" || refuse "code-scanning.qls lists $id, which no code-scanning query has"
+  # The rows run.sh counts against this query: the syntax column for the
+  # syntax query of the row's class; the taint column for the taint query
+  # of the row's source kind, or for either while the kind is none or
+  # pending.
+  n=$(awk -F'\t' -v id="$id" '
+    function syntax_id(cl) { return cl == "sql" ? "crystal/security/sql-interpolation-alert" : cl == "shell" ? "crystal/security/shell-interpolation-alert" : "crystal/security/unchecked-path-join-alert" }
+    function taint_of(kind) {
+      if (kind == "remote") return id == "crystal/security/remote-taint-alert"
+      if (kind == "local") return id == "crystal/security/local-taint-alert"
+      return id ~ /-taint-alert$/
+    }
+    NR > 1 && (($7 == "known-false" && id == syntax_id($5)) || ($8 == "known-false" && taint_of($6))) { c++ }
+    END { print c + 0 }' "$cases")
+  [ "$n" = 0 ] || refuse "code-scanning.qls lists $id, and truth/cases.tsv has $n known-false row(s) in its family"
+done
 
 # analyze.sh runs the suite, writes <outdir>/<tree>.sarif, and owns the
 # category.
@@ -163,5 +188,5 @@ grep -qF "authToken: \${{ github.event_name != 'pull_request' && secrets.CACHIX_
 other=$(grep -n 'secrets\.' "$wf" | grep -v 'secrets\.CACHIX_AUTH_TOKEN' || true)
 [ -z "$other" ] || refuse "the workflow reads another secret: $other"
 
-[ "$bad" = 0 ] && echo "sarif-check: ${#qfiles[@]} problem quer$([ ${#qfiles[@]} = 1 ] && echo y || echo ies), each with an id, a severity and the security tag; the suite lists them; the workflow runs analyze.sh with its model pack, uploads its <tree>.sarif off pull requests, pins its actions, and fetches CodeQL ${ver} by sha256"
+[ "$bad" = 0 ] && echo "sarif-check: ${#qfiles[@]} problem quer$([ ${#qfiles[@]} = 1 ] && echo y || echo ies), each with an id, a severity and the security tag; measured.qls lists them, and code-scanning.qls lists $(printf "%s\n" "$ci" | grep -c .) of them, none with a known-false row on the bench; the workflow runs analyze.sh with its model pack, uploads its <tree>.sarif off pull requests, pins its actions, and fetches CodeQL ${ver} by sha256"
 exit $bad

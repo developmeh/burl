@@ -144,13 +144,13 @@
         cp -r ${./ql/test} $out/ql/test
         cp ${./ql/src/qlpack.yml} $out/ql/src/qlpack.yml
         # The security queries, as tables. code-scanning/ (the @kind
-        # problem alerts and their suite) stays out: it is driven by
+        # problem alerts and their suites) stays out: it is driven by
         # dist/analyze.sh and CI, not by this pack's README, and its
         # queries share basenames with the table queries. Their tests,
         # the *Alert.qlref files beside each fixture, stay out with them.
         cp -r ${./ql/src/security} $out/ql/src/security
         chmod -R u+w $out/ql/src/security $out/ql/test
-        rm -rf $out/ql/src/security/code-scanning $out/ql/src/security/code-scanning.qls
+        rm -rf $out/ql/src/security/code-scanning $out/ql/src/security/code-scanning.qls $out/ql/src/security/measured.qls
         rm -f $out/ql/test/security/*/*Alert.qlref $out/ql/test/security/*/*Alert.expected
         # The macro queries (ql/src/macros, plan 2459 slice 9) are not in
         # this pack yet: dist/README.md has no rows for them. Their tests
@@ -217,6 +217,8 @@
         cp -r ${./ql/src}/. $root/codeql-cr/ql/src/
         cp ${./dist/analyze.sh} $root/codeql-cr/dist/analyze.sh
         cp ${./burl-names/qlpack.yml} $root/codeql-cr/burl-names/qlpack.yml
+        mkdir -p $root/codeql-cr/truth
+        cp ${./truth/cases.tsv} $root/codeql-cr/truth/cases.tsv
         cp ${../.github/workflows/codeql-cr.yml} $root/.github/workflows/codeql-cr.yml
         chmod -R u+w $root
         bash ${./dist/sarif-check.sh} $root ${codeqlPkgs.codeql.version}

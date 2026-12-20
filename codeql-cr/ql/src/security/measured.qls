@@ -1,0 +1,14 @@
+# Every alert query under code-scanning/, as @kind problem: the suite the
+# ground-truth bench (codeql-cr/truth/run.sh) and the measure of burl's
+# own code run. code-scanning.qls, the suite CI runs, lists only those of
+# these that raise no false alert on burl.
+- queries: .
+  from: burl/crystal-queries
+- include:
+    kind: problem
+    id:
+      - crystal/security/sql-interpolation-alert
+      - crystal/security/unchecked-path-join-alert
+      - crystal/security/shell-interpolation-alert
+      - crystal/security/local-taint-alert
+      - crystal/security/remote-taint-alert

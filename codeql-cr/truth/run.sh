@@ -6,9 +6,9 @@
 # Builds two databases, one of flawed/ and one of fixed/, so that a fixed
 # form never shares a database with the flawed program it mirrors: the
 # rules that match methods by name would otherwise read the two together.
-# Runs the code-scanning suite on each, and the engine's path queries
-# (ql/src/security/paths) when this tree has them. Joins every result with
-# cases.tsv, and prints for each family of queries:
+# Runs the measured suite, every alert query, on each, and the engine's
+# path queries (ql/src/security/paths) when this tree has them. Joins every
+# result with cases.tsv, and prints for each family of queries:
 #
 #   K of N    the must and known-miss rows it reports, and the misses by name
 #   F of M    the must-not and known-false rows it reports, by name
@@ -42,7 +42,7 @@ command -v jq >/dev/null || { echo "run.sh: jq is needed" >&2; exit 2; }
 work=${1:-$(mktemp -d)}
 mkdir -p "$work"
 
-queries=("$ql/src/security/code-scanning.qls")
+queries=("$ql/src/security/measured.qls")
 engine=no
 if [ -d "$ql/src/security/paths" ]; then
   engine=yes

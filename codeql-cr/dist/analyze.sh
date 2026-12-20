@@ -9,7 +9,9 @@
 #
 # It needs the CodeQL CLI, so it is a recipe and the workflow, never a
 # flake check (the CLI stays out of every check). The queries it runs are
-# ql/src/security/code-scanning.qls; the table queries are left alone.
+# ql/src/security/code-scanning.qls, the alert queries clean on burl and
+# on the ground-truth bench, which may be none; measured.qls and the
+# table queries are left alone.
 #
 # Where the CLI comes from:
 #   - SARIF_PACK unset: devShells.codeql-cr gives the CLI, and the flake

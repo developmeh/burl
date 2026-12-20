@@ -48,8 +48,12 @@ plant "query with no security tag" "$q/SqlInterpolation.ql" \
   's/@tags security$/@tags/' 'SqlInterpolation.ql has no security tag in @tags'
 plant "query whose security severity is not a number" "$q/ShellInterpolation.ql" \
   's/@security-severity 9.8/@security-severity high/' 'ShellInterpolation.ql has no numeric @security-severity'
-plant "suite missing a query id" codeql-cr/ql/src/security/code-scanning.qls \
-  '/local-taint-alert/d' 'code-scanning.qls does not list exactly'
+plant "measured suite missing a query id" codeql-cr/ql/src/security/measured.qls \
+  '/local-taint-alert/d' 'measured.qls does not list exactly'
+plant "CI suite naming a query that is not there" codeql-cr/ql/src/security/code-scanning.qls \
+  's#^    id: \[\]$#    id:\n      - crystal/security/no-such-alert#' 'which no code-scanning query has'
+plant "CI suite naming a query the bench finds a safe line for" codeql-cr/ql/src/security/code-scanning.qls \
+  's#^    id: \[\]$#    id:\n      - crystal/security/shell-interpolation-alert#' 'known-false row(s) in its family'
 plant "analyze.sh with another category" "$az" \
   's#^category="codeql-cr/$tree"$#category="codeql-cr/x/$tree"#' 'SARIF category codeql-cr/$tree'
 plant "workflow with no upload-sarif" "$wf" \
