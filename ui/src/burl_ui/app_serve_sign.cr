@@ -45,11 +45,10 @@ module Burl
       # terminal's 60 s, not the window's 10 s (`Identity::UI_SIGN_TIMEOUT`).
       SIGN_KEY_TIMEOUT = 60.seconds
 
-      # The button is "Look again"'s height, with its 13 px either side of
-      # the label, as the frames draw it. "Signing..." keeps the width, so
-      # nothing beside it moves on the press.
-      SIGN_KEY_BUTTON_W = 184
-      SIGN_KEY_BUTTON_H = DISC_BUTTON_H
+      # The button is "Look again"'s height, with 13 px either side of its
+      # label, as the frames draw it (`#sign_key_button_w`).
+      SIGN_KEY_BUTTON_PAD = 13
+      SIGN_KEY_BUTTON_H   = DISC_BUTTON_H
       # From the sentence down to the button, and from the button down to
       # the code line.
       SIGN_KEY_GAP_ABOVE = 2
@@ -212,24 +211,39 @@ module Burl
         row
       end
 
+      # The button's width: its label as raygui will draw it, and the pad
+      # either side. raygui draws a button's label in its own font, size and
+      # letter spacing, which is wider than this panel's own text, so the
+      # width is measured with those, each frame, and a change of font
+      # cannot run the label past the button. "Signing..." keeps the width,
+      # so nothing beside the button moves on the press.
+      private def sign_key_button_w : Int32
+        default = Raygui::Control::Default.value
+        size = Raygui.get_style(default, Raygui::DefaultProperty::TextSize.value)
+        spacing = Raygui.get_style(default, Raygui::DefaultProperty::TextSpacing.value)
+        label = Raylib.measure_text_ex(Raygui.get_font, SIGN_KEY_LABEL, size.to_f32, spacing.to_f32).x
+        label.ceil.to_i + 2 * SIGN_KEY_BUTTON_PAD
+      end
+
       # The button as the manifest names it, or nil when the state has none.
       # While signing it is drawn by hand in "Look again"'s greys, and not
       # as a raygui button in its disabled state, for the reason
       # `#draw_disc_header` gives: it takes no press.
       private def draw_sign_key_button(left : Int32, top : Int32, button : SignKeyButton) : String?
+        button_w = button.none? ? 0 : sign_key_button_w
         case button
         in .none?
           nil
         in .press?
           rect = Raylib::Rectangle.new(x: left.to_f32, y: top.to_f32,
-            width: SIGN_KEY_BUTTON_W.to_f32, height: SIGN_KEY_BUTTON_H.to_f32)
+            width: button_w.to_f32, height: SIGN_KEY_BUTTON_H.to_f32)
           @actions["serve-sign-key"].call if Raygui.button(rect, SIGN_KEY_LABEL) != 0
           SIGN_KEY_LABEL
         in .busy?
-          Raylib.draw_rectangle(left, top, SIGN_KEY_BUTTON_W, SIGN_KEY_BUTTON_H, DISC_GREY_BG)
-          draw_thin_outline(left, top, SIGN_KEY_BUTTON_W, SIGN_KEY_BUTTON_H, DISC_GREY_RULE)
+          Raylib.draw_rectangle(left, top, button_w, SIGN_KEY_BUTTON_H, DISC_GREY_BG)
+          draw_thin_outline(left, top, button_w, SIGN_KEY_BUTTON_H, DISC_GREY_RULE)
           width = measure_text(SIGN_KEY_BUSY_LABEL, MENU_FONT_SIZE)
-          draw_text(SIGN_KEY_BUSY_LABEL, left + (SIGN_KEY_BUTTON_W - width) // 2,
+          draw_text(SIGN_KEY_BUSY_LABEL, left + (button_w - width) // 2,
             top + (SIGN_KEY_BUTTON_H - MENU_FONT_SIZE) // 2, MENU_FONT_SIZE, DISC_DIM)
           "!#{SIGN_KEY_BUSY_LABEL}"
         end
