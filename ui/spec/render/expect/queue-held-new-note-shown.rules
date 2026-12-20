@@ -1,0 +1,11 @@
+# Plan 2623 slice 2b, frame b2-1: another connection holds the lock
+# (`never`). "Second root note" is renamed to Groceries, then a new note,
+# Plumber, is made after it and a line typed into it. The note is not in
+# the notebook yet: it waits in the queue, and the tree, the heading and
+# the editor show it at once, selected and open, with no mark (Q6).
+mode EditBody
+row 1 title Groceries
+row 2 title Plumber
+selected 2
+path_row Plumber
+footer_chip src

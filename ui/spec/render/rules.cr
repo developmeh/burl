@@ -481,6 +481,9 @@ class Manifest
   # The CONTEXT column's backlink rows, as drawn. Empty for a manifest
   # that predates the column, which is what those frames meant.
   getter backlinks : Array(String)
+  # The heading above the text, root first, as drawn. Empty for a
+  # manifest that predates it, or while it is not shown.
+  getter path_row : Array(String)
   # The history panel (plan 285 HV2): the column's side, the HISTORY
   # side's rows as drawn, and the band over an old version.
   getter context_side : String
@@ -1154,6 +1157,7 @@ class Manifest
     @session_file = j["session_file"]?.try(&.as_s) || ""
     @away_keeps = j["away_keeps"]?.try(&.as_i) || 0
     @backlinks = j["backlinks"]?.try(&.as_a.map(&.as_s)) || [] of String
+    @path_row = j["path_row"]?.try(&.as_a.map(&.as_s)) || [] of String
     @context_side = j["context_side"]?.try(&.as_s) || ""
     @history = j["history"]?.try(&.as_a.map(&.as_s)) || [] of String
     @history_band = j["history_band"]?.try(&.as_s) || ""
@@ -2734,6 +2738,7 @@ class Rules
   #   footer_chip nav
   #   session_file untitled.burl in-memory 34 B
   #   backlinks A nested note, Second root note
+  #   path_row Groceries
   #   attachments outline.md (1.2 KB), talk.pdf (link)
   #   links_out Getting started, Stroage engine (new)
   #   citations 1  A nested note, 2  Getting started (line missing)
@@ -5818,6 +5823,16 @@ class Rules
         got_backlinks = @manifest.backlinks.map { |t| t.lchop("<- ") }
         check "backlinks: expected #{expected_backlinks.inspect}, got #{got_backlinks.inspect}" do
           got_backlinks == expected_backlinks
+        end
+      when "path_row"
+        # The heading above the text, its titles comma-separated, root
+        # first: `path_row Groceries`, or `path_row none` while it is not
+        # shown (plan 2623 slice 2b, the heading after a waiting rename).
+        want_path = line.split(' ', 2)[1]? || ""
+        want_path = "" if want_path == "none"
+        expected_path = want_path.split(',').map(&.strip).reject(&.empty?)
+        check "path_row: expected #{expected_path.inspect}, got #{@manifest.path_row.inspect}" do
+          @manifest.path_row == expected_path
         end
       when "context_side"
         # The CONTEXT column's side (plan 285 HV2): `context_side

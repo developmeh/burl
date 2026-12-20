@@ -7173,9 +7173,11 @@ guidance-click-away-saved-tree	expand-all,down,toggle-guidance-box,edit-guidance
 #   held-drag-ignored      archive-unarchived-by-move's world and gesture,
 #                          at its 800x450 so the coordinates are the same:
 #                          unheld that drag moves a row (that scenario is
-#                          the positive control); held, since ADR-0074 the
-#                          move waits in the window's queue, and the tree
-#                          shows it when it lands (slice 2b: at once)
+#                          the positive control); held, that drag would
+#                          also take the note out of the Archive, a write
+#                          the queue does not keep yet (slice 7), so it is
+#                          not made. A plain move held shows at once
+#                          (`queue-held-move-shown`)
 #   held-writable-now      R2: the lock goes at frame 2, the next probe
 #                          (every 0.25 s, so frame ~16) upgrades the same
 #                          pool in place, photographed at frame 24
@@ -7199,6 +7201,31 @@ held-writable-now	down	24	1280x800
 queue-held-typed-under-2s	down,edit-body,type:Call the plumber @phone	4	1280x800
 queue-held-rename-shown	down,rename,type:Groceries,rename-commit	4	1280x800
 queue-held-landed	down,rename,type:Groceries,rename-commit	40	1280x800
+#
+# --- plan 2623 slice 2b: a note made while the lock is held shows at once,
+# and so does a waiting move or delete (Q6) --------------------------------
+#
+#   queue-held-new-note-shown    frame b2-1: held (`never`), the rename of
+#                                queue-held-rename-shown, then a new note,
+#                                Plumber, with a line typed into it: in the
+#                                tree, selected and open before it lands
+#   queue-held-heading-renamed   frame b2-2: the heading above the text
+#                                follows the waiting rename
+#   queue-held-new-note-deleted  frame b2-3: the waiting note deleted goes
+#                                to Deleted at once; this notebook has no
+#                                Deleted section yet, so one shows until the
+#                                delete lands and makes it
+#   queue-held-new-note-landed   the new note with the lock given back at
+#                                frame 8: it lands, and is still selected
+#                                and open under the id the notebook gives
+#                                it; photographed at frame 40
+#   queue-held-move-shown        a plain move of a note the notebook has
+#                                (indent) shows at once
+queue-held-new-note-shown	down,rename,type:Groceries,rename-commit,create-sibling,type:Plumber,rename-commit,edit-body,type:Call about the leak under the sink	4	1280x800
+queue-held-heading-renamed	down,rename,type:Groceries,rename-commit,edit-body	4	1280x800
+queue-held-new-note-deleted	down,rename,type:Groceries,rename-commit,create-sibling,type:Plumber,rename-commit,delete	4	1280x800
+queue-held-new-note-landed	down,create-sibling,type:Plumber,rename-commit,edit-body,type:Call about the leak	40	1280x800
+queue-held-move-shown	down,indent	4	1280x800
 #
 # Plan 285, HELDRAISE (Paul's answers on note 866, 2026-10-30): an
 # upgrade that raises leaves the window held, and the save zone says

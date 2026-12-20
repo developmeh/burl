@@ -30,8 +30,25 @@ class Burl::UI::App
     flush_body!
   end
 
-  def wq_named?(title : String) : Bool
-    waiting_note_named?(title)
+  def wq_selected_id : Int64
+    @tree.selected_row.not_nil!.item.id
+  end
+
+  def wq_selected_title : String
+    @tree.selected_row.not_nil!.item.title
+  end
+
+  # The heading above the text: the open note and its parents.
+  def wq_path_titles : Array(String)
+    path_row_parts.map(&.title)
+  end
+
+  def wq_body_note_id : Int64?
+    @body_note_id
+  end
+
+  def wq_line_ids : Array(String?)
+    (0...@body_editor.line_count).map { |row| @body_editor.line_id(row) }
   end
 
   def wq_editing? : Bool
@@ -107,6 +124,8 @@ describe "the window while another process holds the write lock (ADR-0074, plan 
           wq_frame(window) { window.spec_step("rename,type:Groceries,rename-commit") }
           window.wq_titles.should contain("Groceries")
           wq_frame(window) { window.spec_step("edit-body,type: and more") }
+          # The heading above the text follows the rename too (frame b2-2).
+          window.wq_path_titles.should eq(["Groceries"])
           wq_frame(window) { window.wq_flush_body! }
           window.queue_waiting?.should be_true
           wq_title(opened, id).should eq("Kept")
@@ -149,22 +168,79 @@ describe "the window while another process holds the write lock (ADR-0074, plan 
     end
   end
 
-  it "says a new note that waits is waiting when something names it, and raises nothing" do
+  it "shows a new note made under the lock at once, selected in its title field, and keeps it selected once it lands" do
+    wq_notebook do |path, id|
+      db = Burl::Database.open_or_hold(path)
+      begin
+        notes = Burl::Notes.new(db.db)
+        app = Burl::UI::App.new(notes, db)
+        app.spec_select!(id)
+        wq_hold_lock(path) do
+          wq_frame(app) { app.spec_step("create-sibling,type:Plumber,rename-commit") }
+          app.queue_waiting?.should be_true
+          app.wq_titles.should contain("Plumber")
+          waiting = app.wq_selected_id
+          Burl::WriteQueue.provisional?(waiting).should be_true
+          app.wq_selected_title.should eq("Plumber")
+          # A [[Plumber]] link names it, so following one opens it.
+          notes.resolve_title("Plumber").should eq(waiting)
+        end
+        app.wq_drain_all!
+        landed = app.wq_selected_id
+        Burl::WriteQueue.provisional?(landed).should be_false
+        wq_title(db, landed).should eq("Plumber")
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "lands what was typed into a waiting note once, and the editor takes its line ids" do
     wq_notebook do |path, id|
       db = Burl::Database.open_or_hold(path)
       begin
         app = Burl::UI::App.new(Burl::Notes.new(db.db), db)
         app.spec_select!(id)
         wq_hold_lock(path) do
-          wq_frame(app) { app.spec_step("create-sibling") }
-          app.queue_waiting?.should be_true
-          app.wq_titles.should_not contain("New note")
-          app.wq_named?("New note").should be_true
-          app.spec_status.should eq(%("New note" is waiting to be added))
-          app.wq_named?("Not a note").should be_false
+          wq_frame(app) { app.spec_step("create-sibling,rename-commit,edit-body,type:Call about the leak") }
+          wq_frame(app) { app.wq_flush_body! }
+          Burl::WriteQueue.provisional?(app.wq_body_note_id.not_nil!).should be_true
         end
         app.wq_drain_all!
-        app.wq_titles.should contain("New note")
+        landed = app.wq_body_note_id.not_nil!
+        Burl::WriteQueue.provisional?(landed).should be_false
+        app.wq_line_ids.none?(Nil).should be_true
+        # A save after it lands merges as any note's does: nothing twice.
+        wq_frame(app) { app.spec_step("type: today") }
+        wq_frame(app) { app.wq_flush_body! }
+        wq_body(db, landed).should eq("Call about the leak today")
+      ensure
+        db.close
+      end
+    end
+  end
+
+  it "says nothing to undo right after a change the queue kept, and undoes as usual after the next change" do
+    wq_notebook do |path, id|
+      db = Burl::Database.open_or_hold(path)
+      begin
+        notes = Burl::Notes.new(db.db)
+        other = notes.create(nil, "Other", "", format: "markdown").id
+        app = Burl::UI::App.new(notes, db)
+        app.spec_select!(other)
+        wq_frame(app) { app.spec_step("rename,type:Renamed,rename-commit") }
+        wq_hold_lock(path) do
+          app.spec_select!(id)
+          wq_frame(app) { app.spec_step("create-sibling,rename-commit") }
+          wq_frame(app) { app.spec_step("undo") }
+          app.spec_status.should eq("nothing to undo")
+        end
+        app.wq_drain_all!
+        wq_title(db, other).should eq("Renamed")
+        app.spec_select!(other)
+        wq_frame(app) { app.spec_step("rename,type:Again,rename-commit") }
+        wq_frame(app) { app.spec_step("undo") }
+        wq_title(db, other).should eq("Renamed")
       ensure
         db.close
       end
@@ -243,7 +319,7 @@ describe "the window while another process holds the write lock (ADR-0074, plan 
     end
   end
 
-  it "queues a new note and a move under the lock, and lands them in order" do
+  it "queues a new note and a move under it under the lock, and lands them in order" do
     wq_notebook do |path, id|
       db = Burl::Database.open_or_hold(path)
       begin
@@ -256,14 +332,48 @@ describe "the window while another process holds the write lock (ADR-0074, plan 
           app.spec_select!(other)
           wq_frame(app) { app.spec_step("indent") }
           app.queue_waiting?.should be_true
-          notes.children(nil).map(&.title).should eq(["Kept", "Other"])
+          # The new note shows at once, so Other goes under it, and the move
+          # shows at once too (Q6).
+          notes.children(nil).map(&.title).should eq(["Kept", "New note"])
+          notes.children(notes.resolve_title("New note").not_nil!).map(&.title).should eq(["Other"])
         end
         app.wq_drain_all!
         app.queue_waiting?.should be_false
-        notes.all.map(&.title).should contain("New note")
-        notes.find(other).not_nil!.parent_id.should eq(id)
+        made = notes.resolve_title("New note").not_nil!
+        Burl::WriteQueue.provisional?(made).should be_false
+        notes.find(other).not_nil!.parent_id.should eq(made)
       ensure
         db.close
+      end
+    end
+  end
+
+  it "shows a waiting note again when the notebook opens again under the lock, after a crash" do
+    wq_notebook do |path, id|
+      db = nil.as(Burl::Database?)
+      begin
+        app = nil.as(Burl::UI::App?)
+        wq_hold_lock(path) do
+          first = Burl::Database.open_or_hold(path)
+          window = Burl::UI::App.new(Burl::Notes.new(first.db), first)
+          window.spec_select!(id)
+          wq_frame(window) { window.spec_step("create-sibling,type:Plumber,rename-commit") }
+          # What a kill leaves: the queue file, its lock let go.
+          Burl::WriteQueue.detach(first.db)
+          first.close
+          reopened = Burl::Database.open_or_hold(path)
+          db = reopened
+          again = Burl::UI::App.new(Burl::Notes.new(reopened.db), reopened)
+          app = again
+          again.wq_titles.should contain("Plumber")
+        end
+        window = app.not_nil!
+        window.wq_drain_all!
+        made = Burl::Notes.new(db.not_nil!.db).resolve_title("Plumber").not_nil!
+        Burl::WriteQueue.provisional?(made).should be_false
+        window.wq_titles.should contain("Plumber")
+      ensure
+        db.try(&.close)
       end
     end
   end

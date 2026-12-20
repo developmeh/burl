@@ -1,0 +1,8 @@
+# Plan 2623 slice 2b, frame b2-2: a rename while another connection holds
+# the lock (`never`), then the note opened. The heading above the text
+# reads the new title at once, as the tree does, though the rename waits
+# in the queue (in slice 2a it kept the old one until the rename landed).
+mode EditBody
+row 1 title Groceries
+path_row Groceries
+footer_chip src

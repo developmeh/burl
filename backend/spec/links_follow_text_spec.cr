@@ -284,14 +284,20 @@ GL_READS = %w[all ancestors annotations attachments backlinks blocks blocks_at c
   search_titles_like_totals search_totals session sort_key_between subtree subtree_attachments subtree_blocks subtree_guidance
   tagged_with views would_cycle? write_conflict_lines write_conflict_newest writer]
 
+# Settings of the handle itself, which write no row and no text and answer
+# nothing: `show_waiting!` makes this handle's reads list the notes waiting
+# in the window's queue (plan 2623 slice 2b). Not a read, since it reads
+# nothing, and not a writer, since the file is as it was.
+GL_SETTINGS = %w[show_waiting!]
+
 GL_PUBLIC = {{ Burl::Notes.methods.select { |m| m.visibility == :public }.map(&.name.stringify).uniq }}
 
 describe "the links table follows the text, after every Notes writer (plan 188's audit)" do
   it "classifies every public method of Notes as a writer with a case, a step, or a read" do
-    unclassified = GL_PUBLIC.to_set - GL_CASES.keys.to_set - GL_STEPS.to_set - GL_READS.to_set
+    unclassified = GL_PUBLIC.to_set - GL_CASES.keys.to_set - GL_STEPS.to_set - GL_READS.to_set - GL_SETTINGS.to_set
     unclassified.should be_empty
     # And nothing classified that no longer exists.
-    (GL_CASES.keys.to_set + GL_STEPS.to_set + GL_READS.to_set - GL_PUBLIC.to_set).should be_empty
+    (GL_CASES.keys.to_set + GL_STEPS.to_set + GL_READS.to_set + GL_SETTINGS.to_set - GL_PUBLIC.to_set).should be_empty
   end
 
   GL_CASES.each do |name, run|

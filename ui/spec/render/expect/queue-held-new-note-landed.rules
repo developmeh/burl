@@ -1,0 +1,10 @@
+# Plan 2623 slice 2b: a new note, Plumber, made and typed into while
+# another connection holds the lock, which it gives back at frame 8
+# (`external/queue-held-new-note-landed.hold`). The probe upgrades, the
+# drain lands the note and its text, and the window swaps the waiting note
+# for the notebook's: still selected, still open, the caret where it was.
+# Photographed at frame 40.
+mode EditBody
+row 2 title Plumber
+selected 2
+path_row Plumber

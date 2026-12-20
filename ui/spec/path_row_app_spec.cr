@@ -211,6 +211,38 @@ class Burl::UI::App
   def pra_row_hit?(dx : Int32, y : Int32) : Bool
     path_row_hit?(@body_pane_x + dx, y)
   end
+
+  def pra_manifest_titles : Array(String)
+    path_row_titles
+  end
+
+  def pra_tree_changed(notes : Burl::Notes) : Nil
+    @tree.replace_items(notes.all)
+  end
+end
+
+# The manifest's `path_row` (plan 2623 slice 2b). s28's full render failed
+# 126 typing scenarios with `ManifestReadError` in `manifest_body`: an edit
+# moves the tree's revision past the row's cache, and the manifest, written
+# after the database has closed, asked the notebook again. Predicted: it
+# names the chain the last frame drew, even after the notebook and the
+# tree have changed since.
+describe "Burl::UI::App's path row in the render manifest" do
+  it "names the titles the row last drew, without reading the notebook again" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      a = notes.create(nil, "Work", "")
+      b = notes.create(a.id, "Active", "text")
+      app = Burl::UI::App.new(notes, db)
+      app.pra_open(b.id)
+      app.pra_titles.should eq ["Work", "Active"]
+      notes.rename(a.id, "Home")
+      app.pra_tree_changed(notes)
+      app.pra_manifest_titles.should eq ["Work", "Active"]
+      # The control: the row itself reads the change on its next frame.
+      app.pra_titles.should eq ["Home", "Active"]
+    end
+  end
 end
 
 describe "Burl::UI::App's path row and a real press" do

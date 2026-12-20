@@ -1,0 +1,10 @@
+# Plan 2623 slice 2b, frame b2-3: Plumber, made while another connection
+# holds the lock (`never`), deleted before it lands. It goes to Deleted at
+# once, with the line any delete gives. This notebook has no Deleted
+# section yet, so the tree shows one until the delete lands and makes it.
+mode Tree
+rows 3
+row 1 title Groceries
+row 2 title Deleted
+row 2 count 1
+footer_file "Plumber" moved to Deleted

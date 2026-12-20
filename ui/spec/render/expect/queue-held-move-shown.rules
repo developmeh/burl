@@ -1,0 +1,8 @@
+# Plan 2623 slice 2b: "Second root note" indented under Welcome while
+# another connection holds the lock (`never`). The move waits in the
+# queue, and the tree shows it at once (Q6), Welcome opened to show it.
+mode Tree
+row 0 title Welcome
+row 3 title Second root note
+row 3 depth 1
+selected 3
