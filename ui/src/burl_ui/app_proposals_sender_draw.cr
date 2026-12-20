@@ -23,9 +23,17 @@ module Burl
       # from a sender, open or closed (proposal-sender-first).
       private def draw_proposal_sender_buttons(entry : Burl::Proposals::Entry, x : Int32, y : Int32, w : Int32) : Nil
         return unless proposal_sender_token(entry)
+        name, trust = proposal_sender_button_bounds(x, y, w)
+        @actions["proposal-name"].call if proposal_button(name[0], name[1], name[2], "Name...")
+        @actions["proposal-trust"].call if proposal_button(trust[0], trust[1], trust[2], "Trust...")
+      end
+
+      # Name... and Trust..., each {x, y, w, h}, for a header whose column
+      # starts at `x`, `y` and is `w` wide.
+      def proposal_sender_button_bounds(x : Int32, y : Int32,
+                                        w : Int32) : {Tuple(Int32, Int32, Int32, Int32), Tuple(Int32, Int32, Int32, Int32)}
         trust_x = x + w - 64
-        @actions["proposal-name"].call if proposal_button(trust_x - 64, y - 4, 58, "Name...")
-        @actions["proposal-trust"].call if proposal_button(trust_x, y - 4, 64, "Trust...")
+        { {trust_x - 64, y - 4, 58, PROPOSAL_BUTTON_H}, {trust_x, y - 4, 64, PROPOSAL_BUTTON_H} }
       end
 
       # The sender's settings, in place of the items until Save or Cancel.

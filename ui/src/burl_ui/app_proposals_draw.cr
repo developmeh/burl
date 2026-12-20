@@ -124,17 +124,38 @@ module Burl
           draw_boxed_line_edit(proposal_name_field, "panel.proposals.name_field", {bx, y - 4, bw, 22},
             bx + 4, y, PROPOSAL_FONT)
         else
-          title = "From #{proposal_sender_title(entry)}"
-          draw_text(title, x, y, PROPOSAL_FONT, ink, Fonts::Face::Bold)
-          mark_x = x + measure_text(title, PROPOSAL_FONT, Fonts::Face::Bold) + 14
+          draw_text("From #{proposal_sender_title(entry)}", x, y, PROPOSAL_FONT, ink, Fonts::Face::Bold)
+          place = proposal_tag_place(entry, x, y, w, closed) { |text, size, face| measure_text(text, size, face) }
         end
-        if mark_x
+        if place
           tag_ink = closed ? Chrome.hint : (proposal_trusted?(entry) ? Palette.seen_added : Chrome.error)
-          draw_text(proposal_trust_tag(entry), mark_x, y + 2, PROPOSAL_SMALL, tag_ink)
+          draw_text(proposal_trust_tag(entry), place.x, place.y, PROPOSAL_SMALL, tag_ink)
         end
         draw_proposal_sender_buttons(entry, x, y, w) unless closed
         draw_text(proposal_header_sub(entry), x, y + 19, PROPOSAL_SMALL, Chrome.hint)
-        y + 38
+        place.try(&.bottom) || y + 38
+      end
+
+      # Where the header draws its tag ("new sender · not trusted"), its
+      # width, and where the rows under the header start. The tag follows
+      # the title on its line when it ends before Name..., or before the
+      # column's edge for a closed arrival, which draws no buttons. A
+      # longer title puts the tag on a line of its own under the words,
+      # and the rows start one line lower. The block measures a string at
+      # a size and a face.
+      record ProposalTagPlace, x : Int32, y : Int32, w : Int32, bottom : Int32
+
+      def proposal_tag_place(entry : Burl::Proposals::Entry, x : Int32, y : Int32, w : Int32, closed : Bool,
+                             & : String, Int32, Fonts::Face -> Int32) : ProposalTagPlace
+        beside = x + yield("From #{proposal_sender_title(entry)}", PROPOSAL_FONT, Fonts::Face::Bold) + 14
+        tag_w = yield proposal_trust_tag(entry), PROPOSAL_SMALL, Fonts::Face::Regular
+        buttons = !closed && !proposal_sender_token(entry).nil?
+        limit = buttons ? proposal_sender_button_bounds(x, y, w)[0][0] : x + w
+        if beside + tag_w <= limit # rule:sendertagfits
+          ProposalTagPlace.new(beside, y + 2, tag_w, y + 38)
+        else
+          ProposalTagPlace.new(x, y + 35, tag_w, y + 54)
+        end
       end
 
       # "scenario-2.burl · arrived 10:51 · diffed from a fork point", and a
