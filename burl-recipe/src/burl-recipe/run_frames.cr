@@ -23,6 +23,11 @@ module BurlRecipe
     # only after `#step_into!`.
     getter frames : Array(Frame)
 
+    # The list call step into is showing, read-only, before it runs (frame
+    # rl8-10): nothing of it is written until the next step, continue or
+    # step into. Nil at any other time.
+    getter looking : Record? = nil
+
     # The index of the recipe's next step to run, or nil when none is
     # left.
     def next_index : Int32?
@@ -39,6 +44,7 @@ module BurlRecipe
     def step! : Bool
       return false if finished?
       return false unless gate!
+      @looking = nil
       record = @frames.last.next_record || (settle!; return false)
       execute(record)
       settle!
@@ -53,8 +59,18 @@ module BurlRecipe
       return false if finished?
       return false unless gate!
       record = @frames.last.next_record || return step!
-      # A list call runs whole, as one write (REVIEW 2468 items 4 and 10).
-      return step! if !record.call? || list_call?(record)
+      # A list call is one write, so nothing pauses per item (REVIEW 2468
+      # items 4 and 10). Step into pauses at it instead, writing nothing,
+      # while the panel shows its list clause and each item read-only;
+      # the step, continue or step into after that runs it whole (frame
+      # rl8-10, RL8 unit 3b2).
+      if list_call?(record)
+        return step! if @looking.same?(record)
+        @looking = record
+        settle!
+        return true
+      end
+      return step! unless record.call?
       enter(record)
       settle!
       true
@@ -80,6 +96,7 @@ module BurlRecipe
 
     # Stop: the steps run so far keep what they wrote (item 11).
     def stop! : Nil
+      @looking = nil
       @status = Status::Stopped unless finished?
     end
 
