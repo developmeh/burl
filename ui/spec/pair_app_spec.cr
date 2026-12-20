@@ -1189,3 +1189,122 @@ describe "Accept beside the Sign button's signing (plan 2622, SIGNBTN)" do
     end
   end
 end
+
+# Plan 2622, HK6b (FRAMES -- HK6, F4; Paul, question 4): home accepted, but
+# the statement in its answer does not name the host key that answered, or
+# is older than the one GET /pair sent. The wait ends at once with the stop,
+# where it used to run to "Pairing expired.". This machine keeps its own
+# half, so home reads as pending here; home's half is not written.
+private PAIRAPP_NOT_KEPT = {"Pairing stopped. Nothing was kept here.",
+                            "nixos approved it, but the machine at this address is not one nixos signed for."}
+
+# A home on loopback whose /host offers its new key, that asks for a word,
+# takes the request, and answers its poll with `poll`, as the body is.
+private class PairappPollHome
+  getter key = Burl::Serve::HostKey.generate
+
+  def initialize(@root : Burl::Identity::Root, @poll : String)
+    @server = HTTP::Server.new { |context| answer(context) }
+  end
+
+  def listen(&)
+    address = @server.bind_tcp("127.0.0.1", 0)
+    spawn { @server.listen }
+    Fiber.yield
+    begin
+      yield "http://127.0.0.1:#{address.port}"
+    ensure
+      @server.close
+    end
+  end
+
+  private def answer(context : HTTP::Server::Context) : Nil
+    nonce = context.request.headers[Burl::Serve::Host::NONCE_HEADER]?
+    context.response.headers[Burl::Serve::Host::PROOF_HEADER] = @key.proof(nonce) if nonce
+    context.response.content_type = "application/json"
+    case {context.request.method, context.request.path}
+    when {"GET", "/host"}
+      context.response.headers[Burl::Serve::Host::HOST_SIGNATURE_HEADER] = @key.pair.sign_reply("GET", "/host", 200, nonce || "")
+      context.response.print({v: 1, key: @key.hex, host_public_key: Base64.strict_encode(@key.pair.public_key), name: "nixos"}.to_json)
+    when {"GET", "/pair"}
+      context.response.print({fingerprint: @root.fingerprint, public_key: Base64.strict_encode(@root.public_key),
+                              name: @root.name, notebook: "0123456789abcdef0123456789abcdef", check: true, ask: "token"}.to_json)
+    when {"POST", "/pair"}
+      context.response.status_code = 202
+      context.response.print({id: "1", poll: "p"}.to_json)
+    when {"GET", "/pair/1"}
+      context.response.print(@poll)
+    else
+      context.response.status_code = 404
+    end
+  end
+end
+
+describe "Pair when home's accepted answer carries a statement that does not check (plan 2622, HK6b)" do
+  it "ends the wait at once with the stop when the statement names another key, and writes no home half" do
+    with_pairapp do |app, agent, store, db|
+      me = pairapp_key(agent, "pauls-mbp")
+      store.update! { |c| c.global = me }
+      home = pairapp_key(agent, "nixos")
+      with_pair_home(home) do |host, gate, home_db|
+        db.db.exec("UPDATE notebook_identity SET id = ?", Burl::Identity::Link.notebook_of(home_db.db).not_nil!)
+        app.pairapp_fields!(host.base_url, gate.code)
+        app.pair_start!
+        pairapp_check!(app)
+        app.pair_stage.should eq("waiting")
+        # Home's root signs for another key pair; Accept keeps the statement it holds.
+        host.host_statement = pairapp_statement(store, home, Burl::Serve::HostKeyPair.generate)
+        host.accept_pair!(host.pair_requests.first.id, store.signer(home))
+        app.pairapp_wait_answer!
+        app.pairapp_stop.should eq(PAIRAPP_NOT_KEPT)
+        app.pairapp_message.should be_nil
+        app.pairapp_error.should be_nil
+        app.pair_stage.should eq("ask")
+        app.pairapp_code.should eq("")
+        Burl::Identity::Link.state(db.db, me.fingerprint, home.fingerprint).should eq(Burl::Identity::Link::State::Pending)
+      end
+    end
+  end
+
+  it "ends the same when the statement is older than the one GET /pair sent" do
+    with_pairapp do |app, agent, store, db|
+      me = pairapp_key(agent, "pauls-mbp")
+      store.update! { |c| c.global = me }
+      home = pairapp_key(agent, "nixos")
+      with_pair_home(home) do |host, gate, home_db|
+        db.db.exec("UPDATE notebook_identity SET id = ?", Burl::Identity::Link.notebook_of(home_db.db).not_nil!)
+        host.host_statement = pairapp_statement(store, home, host.host_key.pair)
+        app.pairapp_fields!(host.base_url, gate.code)
+        app.pair_start!
+        pairapp_check!(app)
+        app.pair_stage.should eq("waiting")
+        older = Burl::Serve::HostStatement.make(store.signer(home), host.host_key.pair, Time.utc.to_unix - 3600)
+        host.host_statement = Burl::Serve::HostStatement::Held.new(home.fingerprint, older)
+        host.accept_pair!(host.pair_requests.first.id, store.signer(home))
+        app.pairapp_wait_answer!
+        app.pairapp_stop.should eq(PAIRAPP_NOT_KEPT)
+        Burl::Identity::Link.state(db.db, me.fingerprint, home.fingerprint).should eq(Burl::Identity::Link::State::Pending)
+      end
+    end
+  end
+
+  it "keeps waiting through a poll that fails for any other reason" do
+    with_pairapp do |app, agent, store, _db|
+      store.update! { |c| c.global = pairapp_key(agent, "pauls-mbp") }
+      # Accepted, with a half that is no signature at all.
+      home = PairappPollHome.new(pairapp_key(agent, "nixos"), {status: "accepted", half: "AAAA"}.to_json)
+      home.listen do |url|
+        app.pairapp_fields!(url, "000000")
+        app.pair_start!
+        pairapp_check!(app)
+        app.pair_stage.should eq("waiting")
+        sleep 3.seconds
+        app.update_pair!
+        app.pair_stage.should eq("waiting")
+        app.pairapp_stop.should be_nil
+        app.pairapp_message.should be_nil
+        app.pair_cancel!
+      end
+    end
+  end
+end

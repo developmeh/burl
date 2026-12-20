@@ -9094,6 +9094,9 @@ pair-client-used	file-menu,serve,disc:lan,disc-hover:none,pair-pin-used	4	1280x8
 # Plan 2622, HK6a, frame F2: nixos offers no new key at /host, so Pair
 # stops before it asks, pinned or not (Paul, question 4).
 pair-client-older-home	file-menu,serve,disc:lan,disc-hover:none,pair-pin-older	4	1280x800
+# Plan 2622, HK6b, frame F4: nixos approved, but the statement in its
+# answer does not check, so the wait ends at once (Paul, question 4).
+pair-client-not-kept	file-menu,serve,disc:lan,disc-hover:none,pair-pin-not-kept	4	1280x800
 # Plan 2542, WORDS. pair-client-not-showing: a router notebook is not showing
 # a code, and Pair shows its sentence alone; pair-client-no-reason: the
 # answer had no sentence. Neither shows a status number.

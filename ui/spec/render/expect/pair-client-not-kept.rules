@@ -1,0 +1,11 @@
+# Plan 2622, HK6b, frame F4 (FRAMES -- HK6): nixos approved, but the
+# statement in its answer does not name the host key that answered. The
+# wait ends at once: Paul's heading "Pairing stopped. Nothing was kept
+# here." in red over his detail (question 4), the code field cleared, and
+# Pair again, not Cancel.
+mode Serve
+send_buttons Start|Pull|Send|Pair
+region_count panel.serve.pair-stopped 1
+region_count panel.serve.pair-word 0
+region_count panel.serve.pair-continue 0
+region_count panel.serve.pair-request 0
