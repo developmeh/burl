@@ -495,6 +495,7 @@ module Burl
         return unless host = @serve_host
         host.close
         @serve_host = nil
+        sign_key_forget!
       end
 
       private def update_serve : Nil
@@ -775,6 +776,7 @@ module Burl
 
         row = content_top - off
         @serve_words_drawn = nil
+        sign_key_undrawn!
         row = if host = @serve_host
                 draw_serve_running(x, row, text_w, host)
               else
@@ -1083,6 +1085,9 @@ module Burl
           @serve_words_drawn = words_line
           row += SERVE_LINE_H
         end
+        # Whether those words' key has signed for this computer's key, and
+        # the button that signs (`app_serve_sign.cr`).
+        row = draw_sign_key(x, row, text_w, host)
 
         code_line = serve_code_line(host.gate)
         @serve_code_target = host.gate.code

@@ -321,7 +321,9 @@ module Burl
 
       # Accept on home: home's half through home's agent, then both halves
       # into this file (`Host#accept_pair!`). A refused signature is said
-      # in the panel, as LINK's are, and the request stays.
+      # in the panel, as LINK's are, and the request stays. While the Sign
+      # button's signing runs, this signs its half and no host statement,
+      # so the person is asked for one statement (`app_serve_sign.cr`).
       def pair_accept!(id : String) : Nil
         host = @serve_host || return
         me = link_home
@@ -330,7 +332,7 @@ module Burl
           return
         end
         @pair_error = nil
-        host.accept_pair!(id, identity_store.signer(me))
+        host.accept_pair!(id, identity_store.signer(me), statement: !@jobs.busy?(SIGN_KEY_JOB))
       rescue ex : Burl::Identity::SignRefused | ArgumentError
         @pair_error = ex.message
       end

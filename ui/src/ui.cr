@@ -50,6 +50,7 @@ require "./burl_ui/app_parts"
 # it here. See `app_serve.cr`'s header for what it means and ADR-0034
 # §6's 2026-09-06 amendment for the guarantee it narrows.
 require "./burl_ui/app_serve"
+require "./burl_ui/app_serve_sign"
 require "./burl_ui/app_discovery"
 require "./burl_ui/app_discovery_fixtures"
 

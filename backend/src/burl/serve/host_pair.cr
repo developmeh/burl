@@ -268,9 +268,13 @@ module Burl
       # both sides once it writes them. Raises `ArgumentError` when the
       # request has expired or was answered, and `Identity::SignRefused`
       # as `Link.sign_half!` does.
-      def accept_pair!(id : String, signer : Identity::Signs) : Nil
-        accept!(id, signer.root) { |statement| signer.sign(statement) }
-        keep_statement(signer)
+      #
+      # `statement: false` signs the half and no host statement: the Serve
+      # panel passes it while its own button is signing one (SIGNBTN), so
+      # the person is asked for one statement, not two.
+      def accept_pair!(id : String, signer : Identity::Signs, *, statement : Bool = true) : Nil
+        accept!(id, signer.root) { |half| signer.sign(half) }
+        keep_statement(signer) if statement
       end
 
       # After an Accept, where the person at home is already asked to sign:

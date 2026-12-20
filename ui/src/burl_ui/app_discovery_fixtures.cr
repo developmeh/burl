@@ -99,6 +99,7 @@ module Burl
       # beside the notebook, and "copy-by-hand:FILE" changes a line of one
       # behind burl (plan 2542; app_import_unsigned.cr).
       # "send-pin-<state>" does the same for Send's states (`#run_send_pin`).
+      # "sign-key-pin-<state>" does it for the Sign button's (`#run_sign_key_pin`).
       private def run_disc_step(step : String) : Bool
         if step.starts_with?("disc:")
           snap = DiscFixtures.snapshot(step[5..]) || raise "no discovery fixture #{step[5..].inspect}"
@@ -122,6 +123,8 @@ module Burl
           run_pair_pin(step[9..])
         elsif step.starts_with?("send-pin-")
           run_send_pin(step[9..])
+        elsif step.starts_with?("sign-key-pin-")
+          run_sign_key_pin(step[13..])
         else
           # The proposal pane's `proposal-pin-key-sender`, a fixture of the
           # same kind (app_proposals_sender.cr).

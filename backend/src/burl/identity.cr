@@ -346,9 +346,13 @@ module Burl
       #
       # `file_fallback: false` is the router service's (ROUTER-3: the service holds
       # no key): it signs through an agent or not at all, whatever files exist.
-      def signer(root : Root) : Signs
-        return Signer.new(root, @agent_socket, @sign_timeout) unless @file_fallback
-        AgentOrFileSigner.new(Signer.new(root, @agent_socket, @sign_timeout), FileSigner.new(root))
+      #
+      # `timeout` is how long this signer waits for the agent: the store's
+      # own, unless a caller that does not hold the window gives a longer
+      # one (burl-ui's Sign button, which signs on the jobs thread).
+      def signer(root : Root, timeout : Time::Span = @sign_timeout) : Signs
+        return Signer.new(root, @agent_socket, timeout) unless @file_fallback
+        AgentOrFileSigner.new(Signer.new(root, @agent_socket, timeout), FileSigner.new(root))
       end
     end
 
