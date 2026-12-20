@@ -10,7 +10,9 @@
 # beside them. Still sixteen since RL8 unit 4b1: tasks.move and rows.add left
 # recipes (burl's own Move and Add rows run them as list calls), and
 # note.from_template_one and burl's own Add rows came in; burl's own verbs
-# are offered after the built-ins, so Add rows is the last row.
+# are offered after the built-ins, so Add rows is the last row. Still sixteen
+# since RL8 unit 4b2: task.move left recipes and burl's own Move open tasks of
+# came in, after Add rows by name, so Add rows is row 14 and it is row 15.
 mode EditBody
 recipe_complete_open true
 recipe_complete_rows 16
@@ -19,6 +21,7 @@ recipe_complete_row 4 Review the week {week: date}  verb note  Verbs
 recipe_complete_row 5 Rename attachment {file: attachment} of {note: note} to {name: text}  built-in  attachment.rename
 recipe_complete_row 6 Rename {id: note} to {title: text}  built-in  note.retitle
 recipe_complete_row 10 Add a row to {n: note} from {t: task}  built-in  rows.add_one
-recipe_complete_row 15 Add rows to {n: note} from {t: tasks}  built-in
+recipe_complete_row 14 Add rows to {n: note} from {t: tasks}  built-in
+recipe_complete_row 15 Move open tasks of {project: text} from {from: note} to {to: note}  built-in
 recipe_complete_footer 6 of 16 shown; this notebook's verbs first, then built-ins  .  Up and Down scroll
 footer_save unsaved - autosave in 2s

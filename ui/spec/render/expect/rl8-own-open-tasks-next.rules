@@ -1,0 +1,14 @@
+# Plan 430 RL8 unit 4b2 (W1): paused before burl's own Move open tasks of,
+# NEXT names what it is given and says step runs it and step into shows
+# burl's steps for it, read-only; it does not say step into pauses inside
+# it, as a verb note's call does, nor that it writes a list all or none.
+mode Tree
+row 0 title Tidy the inbox
+recipe_run_panel steps
+recipe_run_status paused
+recipe_run_step 1 >  line 4  Move open tasks of
+recipe_run_steps 2
+recipe_run_line NEXT
+recipe_run_line line 4 calls Move open tasks of with project = home, from = [[Inbox]], to = [[Today]].
+recipe_run_line step runs it; step into shows burl's steps for it, read-only.
+recipe_run_bar step through | step, step into, continue, stop | step 1 of 2  .  real run, paused

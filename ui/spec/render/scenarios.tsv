@@ -9755,6 +9755,13 @@ rl8-own-step-into	recipe-accept,recipe-step,recipe-step,recipe-step,recipe-step-
 # (burl-coordinator, 2026-12-20).
 rl8-own-step-into-rows	recipe-accept,recipe-step,recipe-step-into	4	1280x800
 rl8-own-step-into-add	recipe-accept,recipe-step,recipe-step,recipe-step,recipe-step-into	4	1280x800
+# Plan 430 RL8 unit 4b2: step into on burl's own Move open tasks of, a step
+# that is no list, shows its three steps read-only, named burl's own step,
+# and writes nothing (burl-coordinator, 2026-12-20: W2).
+rl8-own-open-tasks-into	recipe-accept,recipe-step,recipe-step-into	4	1280x800
+# Paused before it (rl8-own-open-tasks-next), NEXT says step runs it and step
+# into shows burl's steps read-only (W1).
+rl8-own-open-tasks-next	recipe-accept,recipe-step	4	1280x800
 
 # Plan 430 RL6: a recipe runs only when its conditions let it (REVIEW
 # 2149, frames rl6-02 to rl6-07 v2). -lint is a condition outside the
