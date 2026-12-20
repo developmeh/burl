@@ -32,8 +32,8 @@ module Burl
       SIGN_KEY_SIGNED     = "This computer's key is signed."
       SIGN_KEY_NO         = "Your key did not sign. Nothing changed."
       # No agent, or one that answered nothing: the person was asked nothing,
-      # so these say what to do and not "did not sign". Stand-ins until Paul
-      # answers in plan note 2740.
+      # so these say what to do and not "did not sign". Both are as Paul
+      # ruled in plan note 2740.
       SIGN_KEY_NO_AGENT = "No ssh-agent is running. Start one and add your key, then press Sign again."
       SIGN_KEY_SILENT   = "ssh-agent did not answer. If it is asking for a passphrase, answer it, then press Sign again."
 
