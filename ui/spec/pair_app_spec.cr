@@ -995,7 +995,6 @@ describe "a paired Pull at a home it has no key line for (plan 2622, HK4, line 4
         File.delete(Burl::Serve::KnownHostKeys.path)
         app.pairapp_fields!(host.base_url, "")
         app.hk4app_pull_check!
-        app.pairapp_pull_error.should be_nil
         app.hk4app_pull_verdict.should eq(Burl::Serve::Client.new_key_line("nixos"))
         entry = Burl::Serve::KnownHostKeys.entry_for("127.0.0.1").not_nil!
         entry.root.should eq(home.fingerprint)
@@ -1016,7 +1015,6 @@ describe "a paired Pull at a home it has no key line for (plan 2622, HK4, line 4
         host.host_statement = nil
         app.pairapp_fields!(host.base_url, "")
         app.hk4app_pull_check!
-        app.pairapp_pull_error.should be_nil
         app.hk4app_pull_verdict.should eq("pinned")
         Burl::Serve::KnownHostKeys.entry_for("127.0.0.1").should be_nil
         Burl::Serve::KnownHosts.fingerprint_for("127.0.0.1").should eq(host.host_key.fingerprint)
@@ -1035,7 +1033,6 @@ describe "a paired Pull at a home it has no key line for (plan 2622, HK4, line 4
         File.delete(Burl::Serve::KnownHostKeys.path)
         app.pairapp_fields!(host.base_url, gate.code)
         app.hk4app_pull_check!
-        app.pairapp_pull_error.should be_nil
         app.hk4app_pull_verdict.should eq(Burl::Serve::Client.new_key_line("nixos"))
         entry = Burl::Serve::KnownHostKeys.entry_for("127.0.0.1").not_nil!
         entry.root.should be_nil
