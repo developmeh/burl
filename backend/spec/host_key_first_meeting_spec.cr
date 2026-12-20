@@ -14,8 +14,9 @@ require "../src/burl/phone_engine"
 
 # A computer on loopback that proves `key` at GET /host and gives `name`.
 # With `new_key` it also offers the key pair's public half and signs its
-# reply, as a current home does; without, it is an older home. GET /titles
-# answers no notes; every other path is 404. Each path asked is kept, in
+# reply, as a current home does; without, it is an older home. GET /nonce
+# answers a nonce for a signed caller and GET /titles no notes; every other
+# path is 404. Each path asked is kept, in
 # order.
 private class Hk6aHome
   getter key = Burl::Serve::HostKey.generate
@@ -41,6 +42,10 @@ private class Hk6aHome
     @paths << request.path
     nonce = request.headers[Burl::Serve::Host::NONCE_HEADER]?
     context.response.headers[Burl::Serve::Host::PROOF_HEADER] = @key.proof(nonce) if nonce
+    if request.path == Burl::Serve::Host::SIGNED_NONCE_ROUTE
+      context.response.print(Random::Secure.hex(16))
+      return
+    end
     if request.path == Burl::Serve::Host::TITLES_ROUTE
       context.response.print({notes: [] of String}.to_json)
       return
@@ -120,6 +125,25 @@ describe "a first meeting by code with a computer that offers no new key (plan 2
         identity, verdict = Burl::Serve::Client.authenticate(url, "123456", known_hosts: known, keys: keys)
         verdict.should eq(Burl::Serve::KnownHosts::Verdict::Pinned)
         identity.public_key.should eq(home.key.pair.public_key)
+        Burl::Serve::KnownHosts.fingerprint_for("127.0.0.1", known).should eq(home.key.fingerprint)
+      end
+    end
+  end
+
+  # A paired caller is require_new_key!'s, on a path with no guard: the
+  # phone engine's sync skips this stop until HK6c, so it cannot show this.
+  it "leaves a paired caller to the update sentence, pinned as before" do
+    hk6a_files do |known, keys|
+      home = Hk6aHome.new
+      home.listen do |url|
+        key = OpenSSL::PKey::Ed25519.generate
+        raw = key.raw_public_key
+        root = Burl::Identity::Root.new(Burl::Identity.fingerprint(raw), raw, "Galaxy S24", "")
+        signer = Burl::Identity::DeviceSigner.new(root, ->(data : Bytes) { key.sign(data) })
+        credential = Burl::Serve::Client::Signed.new(signer, home.key.fingerprint, "nixos")
+        expect_raises(Burl::Serve::Client::HomeNeedsUpdate, Burl::Serve::Client.sync_needs_update("nixos")) do
+          Burl::Serve::Client.authenticate(url, credential, known_hosts: known, keys: keys)
+        end
         Burl::Serve::KnownHosts.fingerprint_for("127.0.0.1", known).should eq(home.key.fingerprint)
       end
     end
