@@ -1,4 +1,5 @@
 require "./app"
+require "./app_queue_count"
 
 module Burl
   module UI
@@ -72,6 +73,7 @@ module Burl
         @queue_line = nil
         @queue_probe_at = 0.0
         @queued_body_flush = nil
+        reset_queue_wait!
         return unless File.exists?(db.path)
         @write_queue = Burl::WriteQueue.attach(db.db, db.path)
         # The tree and the editor show the notes that wait (slice 2b).
@@ -94,6 +96,7 @@ module Burl
       # the queue's footer line goes.
       def note_queued!(queued : Burl::Queued) : Nil
         @queue_line = nil
+        queue_wait_started!
         @tail_autosaver.saved
       end
 
@@ -105,6 +108,7 @@ module Burl
           queue.append!("cancel", queued.note, nil, "{}", cancel: last[1])
         end
         @queued_body_flush = {id, queued.seq}
+        queue_wait_started!
         @body_autosaver.saved
         @queue_line = nil
       end
@@ -114,6 +118,9 @@ module Burl
       private def drain_queue! : Nil
         # A gesture the controller kept in the queue (`EditController#take_queued`).
         @ctl.take_queued.try { |queued| note_queued!(queued) }
+        # The footer's count (slice 3, `app_queue_count.cr`), whatever the
+        # drain does below.
+        watch_queue_wait!(@write_queue)
         # "Until the next change" (frames q7-2, q7-3): a new edit clears it.
         # The drain's own tail write is not one, until that save is done.
         @queue_armed_tail = false unless @tail_autosaver.dirty?
@@ -131,9 +138,7 @@ module Burl
         flush_body! if open_body && @body_autosaver.dirty?
         aside = [] of Burl::WriteQueue::Line
         keep = ->(lines : Array(Burl::WriteQueue::Line)) { keep_set_aside!(lines).tap { |kept| aside.concat(lines) if kept } }
-        result = Burl::WriteTransaction.with_busy_timeout(0) do
-          queue.land!(@notes, keep, Time.instant + QUEUE_FRAME_BUDGET)
-        end
+        result = queue_land_traced!(queue, keep)
         @queued_body_flush = nil if result.emptied
         return if result.landed == 0 && aside.empty?
         @queue_line = Footer.set_aside(aside.map { |line| set_aside_what(line) }, Recovered.dir_for_footer) unless aside.empty?

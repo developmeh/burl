@@ -167,6 +167,13 @@ module Burl
         "waiting #{seconds} s"
       end
 
+      # Plan 2623 slice 3, frames q2-2 and q2-3 (REVIEW 2684 item 1): the
+      # changes waiting for the lock, from 2 s, and who holds it, or
+      # "another program" when burl cannot name it.
+      def self.changes_waiting(count : Int32, holder : String?) : String
+        "#{count} #{count == 1 ? "change" : "changes"} waiting for #{holder || "another program"}"
+      end
+
       # ADR-0074 section 3, frame q7-2 (Paul, REVIEW 2694 item 1, option
       # B): waiting changes the notebook would not take, kept in the
       # recovered folder. One is named by what it was; more are counted.

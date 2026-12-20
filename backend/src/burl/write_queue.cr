@@ -220,6 +220,9 @@ module Burl
     @next_seq : Int64 = 1_i64
     # Entries appended and not yet known to have landed.
     @waiting : Int32 = 0
+    # The changes a person made among them, one key each (`.change_key`):
+    # what `#changes_waiting` counts.
+    @changes = Set(String).new
     @landing = false
     # Notes whose `create` `#land!` set aside, so the renames, moves and
     # deletes of them that follow are set aside too. Rebuilt at each
@@ -241,7 +244,7 @@ module Burl
         check_notebook!(contents.header)
         @queue_id = contents.header.queue
         @next_seq = (contents.lines.max_of?(&.seq) || 0_i64) + 1
-        @waiting = contents.lines.count { |line| line.seq > mark }
+        recount!(contents.lines)
         track_file!(contents.lines)
       end
     end
@@ -249,6 +252,36 @@ module Burl
     # Do entries wait to land?
     def waiting? : Bool
       @waiting > 0
+    end
+
+    # How many entries wait, for the drain's span (slice 3).
+    def waiting_entries : Int32
+      @waiting
+    end
+
+    # How many changes a person made wait (plan 2623 slice 3, frame q2-2):
+    # a note's typing once however many saves it took, a gesture's entries
+    # (one group) once, and every other entry once. A cancel is
+    # bookkeeping, not a change.
+    def changes_waiting : Int32
+      @changes.size
+    end
+
+    # The change `line` is part of, or nil for a cancel.
+    def self.change_key(line : Line) : String?
+      case line.kind
+      when "cancel" then nil
+      when "save"   then "save #{line.note}"
+      else               line.group.try { |group| "group #{group}" } || "entry #{line.seq}"
+      end
+    end
+
+    # `@waiting` and `@changes` from the file's lines past the mark.
+    private def recount!(lines : Array(Line)) : Nil
+      at = mark
+      past = lines.select { |line| line.seq > at }
+      @waiting = past.size
+      @changes = past.compact_map { |line| WriteQueue.change_key(line) }.to_set
     end
 
     # Is this queue landing its entries right now?
@@ -286,6 +319,7 @@ module Burl
       file.flush
       @next_seq += 1
       @waiting += 1
+      WriteQueue.change_key(line).try { |key| @changes << key }
       track!(line)
       # A waiting note's text lands whole, so only its newest save does.
       append!("cancel", note, nil, "{}", cancel: superseded) if superseded
@@ -372,7 +406,7 @@ module Burl
           end
         end
         if paused
-          @waiting = contents.lines.count { |entry| entry.seq > mark }
+          recount!(contents.lines)
           return Landed.new(landed, false, aside)
         end
         # A rename no later save took, of a note that is not there.
@@ -394,7 +428,7 @@ module Burl
     # The window could not keep `line` anywhere: it waits, with every
     # entry after it.
     private def stuck!(contents : Contents, landed : Int32, aside : Array(Line), line : Line) : Landed
-      @waiting = contents.lines.count { |entry| entry.seq > mark }
+      recount!(contents.lines)
       Landed.new(landed, false, aside, line)
     end
 
@@ -437,6 +471,7 @@ module Burl
       release
       File.delete?(@path)
       @waiting = 0
+      @changes.clear
       @next_seq = 1_i64
       @queue_id = nil
       @landing = true

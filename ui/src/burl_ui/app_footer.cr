@@ -256,6 +256,11 @@ module Burl
         if line = queue_line
           return line
         end
+        # Plan 2623 slice 3 (frames q2-2, q2-3): from 2 s, the changes that
+        # wait for the lock, and who holds it.
+        if line = queue_count_line
+          return line
+        end
         # The same drawn state for an autosave another process's lock has
         # refused for TORN_READ_SECONDS_BEFORE_NOTICE (plan 285; the
         # coordinator's ruling (i)): the window keeps drawing and the save

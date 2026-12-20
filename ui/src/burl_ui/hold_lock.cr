@@ -24,6 +24,14 @@ module Burl
     #   BURL_UI_HOLD_LOCK=frame:3   held from before the open until frame 3
     #   BURL_UI_HOLD_LOCK=never     held until the process exits
     #
+    # Either may add ` as:<program>` (plan 2623 slice 3): the holder is
+    # this process, so the lock list names burl-ui, and `as:` says which
+    # program it stands in for there (`Burl::LockHolder.stands_in_for`),
+    # so a scenario photographs the footer naming burl-mcp, or a program
+    # burl does not know, read through the real `/proc/locks`.
+    #
+    #   BURL_UI_HOLD_LOCK=never as:burl-mcp
+    #
     # **A malformed value raises** rather than being ignored the way
     # `ExternalWrite` ignores one. A lock hook that quietly did nothing
     # would photograph an ordinary writable window under a scenario named
@@ -32,19 +40,28 @@ module Burl
       ENV_VAR = "BURL_UI_HOLD_LOCK"
 
       getter release_frame : Int32?
+      getter stands_in_for : String?
       @handle : LibSQLite3::SQLite3? = nil
 
       def self.from_env : HoldLock?
         spec = ENV[ENV_VAR]?.presence
         return nil unless spec
-        return new(nil) if spec == "never"
-        point, _, at = spec.partition(':')
+        malformed = ArgumentError.new("#{ENV_VAR} is #{spec.inspect}: expected frame:<n> or never, then as:<program> or nothing")
+        hold, _, rest = spec.partition(' ')
+        program = nil
+        unless rest.empty?
+          word, _, name = rest.partition(':')
+          raise malformed if word != "as" || name.empty? || name.includes?(' ')
+          program = name
+        end
+        return new(nil, program) if hold == "never"
+        point, _, at = hold.partition(':')
         frame = at.to_i? if point == "frame"
-        raise ArgumentError.new("#{ENV_VAR} is #{spec.inspect}: expected frame:<n> or never") unless frame
-        new(frame)
+        raise malformed unless frame
+        new(frame, program)
       end
 
-      def initialize(@release_frame : Int32?)
+      def initialize(@release_frame : Int32?, @stands_in_for : String? = nil)
       end
 
       # Takes the lock on `path`. Raises if it cannot: a hook that failed to
@@ -55,6 +72,7 @@ module Burl
         @handle = handle
         rc = LibSQLite3.exec(handle, "BEGIN IMMEDIATE", nil, nil, nil)
         raise SQLite3::Exception.new(handle) unless rc == 0
+        Burl::LockHolder.stands_in_for = @stands_in_for
       end
 
       # From the frame loop: give the lock back once `frame` reaches the
@@ -69,6 +87,7 @@ module Burl
       def release! : Nil
         return unless handle = @handle
         @handle = nil
+        Burl::LockHolder.stands_in_for = nil
         LibSQLite3.exec(handle, "ROLLBACK", nil, nil, nil)
         LibSQLite3.close_v2(handle)
       end
