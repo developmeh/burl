@@ -133,8 +133,8 @@ end
 
 # A router service from before HK5: it does not know the two statement commands.
 RSG_OLD_ROUTER = ->(command : String) do
-  next nil unless {"statement-ask", "keep-statement"}.includes?(command)
-  {ok: false, error: "#{command.inspect} is not a router command; they are list, attach, detach, pause, resume"}.to_json.as(String?)
+  old = {"statement-ask", "keep-statement"}.includes?(command)
+  old ? {ok: false, error: "#{command.inspect} is not a router command; they are list, attach, detach, pause, resume"}.to_json.as(String?) : nil
 end
 
 # A service that answers statement-ask with `result`, and passes the rest on.
