@@ -291,7 +291,7 @@ module Burl
                         progress : Proc(Int64, Int64, Bool)? = nil) : Serve::Client::Forked
       waiting = pending_at(path)
       raise Waiting.new(waiting) if waiting > 0
-      identity, _ = reach(base_url) { Serve::Client.authenticate(base_url, code) }
+      identity, _ = reach(base_url) { Serve::Client.authenticate(base_url, code, first_stop: false) }
       fresh = "#{path}.pulling"
       forked = Serve::Client.fork(base_url, code, stable_id, fresh, progress: progress, gzip: true, proved: identity)
       replace!(fresh, path)
@@ -474,8 +474,11 @@ module Burl
       end
     end
 
+    # `first_stop: false` here, in `.pull_first` and in `#sync`: a computer
+    # that offers no new key is met as before, until the phone's own stop
+    # and its own sentence come with plan 2622's HK6c.
     def self.offer(base_url : String, code : Serve::Client::Credential) : Offer
-      identity, _ = reach(base_url) { Serve::Client.authenticate(base_url, code) }
+      identity, _ = reach(base_url) { Serve::Client.authenticate(base_url, code, first_stop: false) }
       Offer.new(identity.fingerprint, Serve::Client.titles(base_url, code, identity), identity.name)
     end
 
@@ -543,7 +546,7 @@ module Burl
       if home && Identity::Link.revoked?(@db.db, home.fingerprint)
         raise Serve::Client::KeyEnded.new(Serve::Client.key_ended(home.name))
       end
-      identity, _ = reach(base_url) { Serve::Client.authenticate(base_url, code) }
+      identity, _ = reach(base_url) { Serve::Client.authenticate(base_url, code, first_stop: false) }
       path = @db.path
       @db.save
       asked = Serve::Client.roots(base_url, code, identity)

@@ -225,7 +225,9 @@ module Burl
       #
       # A code or a link meeting for the first time a host that offers no
       # new key stops before the pin (`.check_pin!`). With `pin` false
-      # nothing is pinned here, and the caller decides.
+      # nothing is pinned here, and the caller decides. `first_stop` false
+      # meets it as before: the phone engine's, until the phone's own stop
+      # (plan 2622, HK6c).
       #
       # Once the host matches its pin, its new key is met
       # (`KnownHostKeys.meet!`, or the credential's `pairing`) under `roots`,
@@ -236,12 +238,12 @@ module Burl
                             expect : String? = nil,
                             known_hosts : String = KnownHosts.path, *, pin : Bool = true,
                             roots : Array(Burl::Identity::Root) = [] of Burl::Identity::Root,
-                            keys : String = KnownHostKeys.path) : {Identity, KnownHosts::Verdict}
+                            keys : String = KnownHostKeys.path, first_stop : Bool = true) : {Identity, KnownHosts::Verdict}
         identity = identify(base_url, code)
         if (named = expect || paired_host(code)) && named != identity.fingerprint
           raise OtherHost.new(other_host_sentence(base_url, code, expect, identity.fingerprint, named))
         end
-        verdict = check_pin!(base_url, identity, code, known_hosts, pin)
+        verdict = check_pin!(base_url, identity, code, known_hosts, pin, first_stop)
         return {identity, verdict} if verdict.unpinned?
         {meet_new_key!(base_url, identity, code, roots, known_hosts, keys), verdict}
       end
