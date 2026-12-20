@@ -33,8 +33,9 @@ end
 
 # A machine that answers at an address and is not the home a person means.
 # It takes any code and answers the pair routes as a home would, with its own
-# key, accepting at once. `checks` false answers as a build before the word
-# check did.
+# key, accepting at once. Its /host offers its new key, as a current build's
+# does: a code meeting one that offers none stops there (plan 2622, HK6a).
+# `checks` false answers as a build before the word check did.
 private class PproofStandIn
   getter signer : Burl::Identity::DeviceSigner
   # How many pair requests reached it.
@@ -67,7 +68,10 @@ private class PproofStandIn
     root = @signer.root
     case {request.method, request.path}
     when {"GET", "/host"}
-      context.response.print({v: 1, key: @key.hex, name: "nixos", notebook: @notebook}.to_json)
+      nonce = request.headers[Burl::Serve::Host::NONCE_HEADER]? || ""
+      context.response.headers[Burl::Serve::Host::HOST_SIGNATURE_HEADER] = @key.pair.sign_reply("GET", "/host", 200, nonce)
+      context.response.print({v: 1, key: @key.hex, host_public_key: Base64.strict_encode(@key.pair.public_key),
+                              name: "nixos", notebook: @notebook}.to_json)
     when {"GET", "/pair"}
       answer = {"fingerprint" => JSON::Any.new(root.fingerprint), "public_key" => JSON::Any.new(Base64.strict_encode(root.public_key)),
                 "name" => JSON::Any.new(root.name), "notebook" => JSON::Any.new(@notebook)}
