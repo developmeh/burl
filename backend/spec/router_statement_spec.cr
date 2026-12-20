@@ -147,6 +147,33 @@ describe "the router and home's statement for its host key (plan 2622, HK5a)" do
     end
   end
 
+  it "serves no statement stored for another key pair, and keeps a new one only when it is later than that one" do
+    with_pair_rig do |rig|
+      host = rst_ask(rig, "a").host
+      # The root's statement for a key pair this computer no longer serves
+      # with, as when the pair file was replaced.
+      replaced = Burl::Serve::HostKeyPair.generate
+      old = Burl::Serve::HostStatement.load(rig.agent.store.signer(rig.home), replaced)
+      rig.control.call("pause", {"name" => "a"})
+      rig.control.call("resume", {"name" => "a"})
+
+      rst_host(rig, "a").statement.should be_nil
+      ask = rst_ask(rig, "a")
+      ask.held.should be_false
+      ask.after.should eq(old.made_at)
+
+      expect_raises(Burl::Router::Refused, /nothing was kept/) do
+        rst_keep(rig, "a", old.made_at, rst_sign(rig, rig.home, host, old.made_at))
+      end
+      rst_host(rig, "a").statement.should be_nil
+
+      later = old.made_at + 1
+      rst_keep(rig, "a", later, rst_sign(rig, rig.home, host, later)).should eq(["a", "b"])
+      rst_host(rig, "a").statement.not_nil!.made_at.should eq(later)
+      Burl::Serve::HostStatement.read(Burl::Serve::HostStatement.path(rig.home.fingerprint)).not_nil!.host.should eq(host)
+    end
+  end
+
   it "serves the stored statement again when a notebook is served again: resumed, attached, or by a new service" do
     with_pair_rig do |rig|
       host = rst_ask(rig, "a").host
