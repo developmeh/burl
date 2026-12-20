@@ -89,7 +89,7 @@ module Burl
         own = record.step.signature.burl_own?
         # burl's own text says whose it is (frame rl8-17).
         lines = [{"#{pad}    #{own ? "burl's own, read-only" : "read-only: nothing here pauses"}", :hint}] of {String, Symbol}
-        node = recipe_unrolled(record) || return lines
+        node = recipe_unrolled(record) || return recipe_own_step_lines(record, pad, lines)
         list = record.step.list || return lines
         word = recipe_list_word(node)
         all = recipe_run_state.try(&.lists_all.includes?(record.step.line)) || false
@@ -115,13 +115,34 @@ module Burl
         lines
       end
 
+      # Under burl's own step that is no list, while step into shows it
+      # (`Move open tasks of`, RL8 unit 4b2): its steps as its text writes
+      # them, read-only, onto `lines`. Nothing goes through a list here; its
+      # Move does, as one write, when it runs.
+      private def recipe_own_step_lines(record : Burl::Recipe::Run::Record, pad : String,
+                                        lines : Array({String, Symbol})) : Array({String, Symbol})
+        return lines unless BurlRecipe::Stdlib.own_step?(record.step.verb_note)
+        body = recipe_verb_body_lines(record.step)
+        record.children.each do |child|
+          text = body.try(&.[child.step.line - 1]?).try(&.strip) || child.step.signature.label
+          lines << {"#{pad}    #{text}", :hint}
+        end
+        lines
+      end
+
       # The right column while step into shows a list call: which verb,
       # its list clause's head, and what step and continue do now.
       private def recipe_looking_detail_lines(record : Burl::Recipe::Run::Record) : Array({String, Symbol})
         node = recipe_unrolled(record)
         word = node.try { |n| recipe_list_word(n) } || "item"
         noun = node.try { |n| recipe_list_noun(n.passes.size, word) } || "its #{word}s"
-        head = record.step.list.try { |list| recipe_verb_body_lines(record.step).try(&.[list.line - 1]?) }
+        body = recipe_verb_body_lines(record.step)
+        head = if list = record.step.list
+                 body.try(&.[list.line - 1]?)
+               elsif BurlRecipe::Stdlib.own_step?(record.step.verb_note)
+                 # burl's own step that is no list: the head of its one clause.
+                 body.try(&.find(&.lstrip.starts_with?("Verb:")))
+               end
         line = record.step.line
         if record.step.signature.burl_own?
           return recipe_own_looking_lines(record, head, noun)
@@ -140,10 +161,14 @@ module Burl
 
       # The same, for burl's own list step (frame rl8-17): whose text it
       # is, that it cannot be edited, and what step does to the whole list.
+      # burl's own step that is no list says the first two only.
       private def recipe_own_looking_lines(record : Burl::Recipe::Run::Record, head : String?,
                                            noun : String) : Array({String, Symbol})
-        lines = [{"INSIDE  #{record.step.verb_title}, burl's own list step", :next}] of {String, Symbol}
+        step = BurlRecipe::Stdlib.own_step?(record.step.verb_note)
+        lines = [{"INSIDE  #{record.step.verb_title}, burl's own #{step ? "step" : "list step"}", :next}] of {String, Symbol}
         lines << {"#{head.strip}, which ships with burl and cannot be edited", :hint} if head
+        # A step that is no list writes as one step does (W2, RL8 unit 4b2).
+        return lines if step
         lines << {"", :ink}
         lines << {"WHAT STEP DOES NOW", :hint}
         does = case record.step.verb_note

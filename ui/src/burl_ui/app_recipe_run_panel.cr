@@ -63,7 +63,9 @@ module Burl
           lines << {1, "nothing to do: it is already done", :ok}
           true
         else
-          recipe_change_texts(sight.changes).each { |text| lines << {1, text, :ink} }
+          # burl's own step reads as the one step it was (RL8 unit 4b2).
+          summed = BurlRecipe::Stdlib.own_step?(sight.step.verb_note)
+          recipe_change_texts(sight.changes, summed).each { |text| lines << {1, text, :ink} }
           false
         end
       end
@@ -73,85 +75,6 @@ module Burl
         @body_editor.text.split('\n').each_with_index.compact_map do |text, i|
           Burl::Recipe::Schedule.line_text?(text).try { |line| {i + 1, line} }
         end.to_a
-      end
-
-      # A step's predicted changes, in words, one line each. A file that
-      # leaves one note and arrives at another is one move, not two
-      # renames: attachment.move predicts it as a pair (plan 430, backlog
-      # (u): it read "rename the attachment X of Inbox to" and then
-      # "rename the attachment  of Screenshots to X").
-      def recipe_change_texts(changes : Array(Burl::Verbs::Change)) : Array(String)
-        arrivals = changes.select { |c| c.field == "attachment" && c.before.nil? }
-        paired = [] of Burl::Verbs::Change
-        texts = [] of String
-        changes.each do |change|
-          next if paired.includes?(change)
-          if change.field == "attachment" && change.after.nil? &&
-             (arrival = arrivals.find { |a| a.after == change.before && !paired.includes?(a) })
-            paired << arrival
-            texts << "would move #{change.before} from #{recipe_note_title(change.note_id)} to #{recipe_note_title(arrival.note_id)}"
-          else
-            texts << recipe_change_text(change)
-          end
-        end
-        texts
-      end
-
-      # One predicted change, in words.
-      def recipe_change_text(change : Burl::Verbs::Change) : String
-        title = recipe_note_title(change.note_id)
-        case change.field
-        when "title"    then "would rename #{change.before || title} to #{change.after}"
-        when "archived" then "would archive #{title}"
-        when "parent"   then "would move #{title} under #{recipe_parent_title(change.after)}"
-        when "attachment"
-          if change.before.nil?
-            "would add #{change.after} to #{title}"
-          elsif change.after.nil?
-            "would remove #{change.before} from #{title}"
-          else
-            "would rename the attachment #{change.before} of #{title} to #{change.after}"
-          end
-        when "body"                          then "would rewrite the body of #{title} (#{recipe_line_delta(change)})"
-        when "line"                          then "would rewrite line #{(change.line || 0) + 1} of #{title}: #{change.before} -> #{change.after}"
-        when "created", "created attachment" then recipe_made_text(change, title)
-        else                                      "would change #{change.field} of #{title}"
-        end
-      end
-
-      private def recipe_note_title(id : Int64) : String
-        @notes.find(id).try(&.title) || "note #{id}"
-      end
-
-      # A note a verb makes, or a file it copies into one: the new note by
-      # its own title, under its parent's path, and the template note it
-      # copies (plan 430, backlog (u)). `title` is the existing note it is
-      # made under; `before` is its path of new titles from there.
-      private def recipe_made_text(change : Burl::Verbs::Change, title : String) : String
-        path = (change.before || "").split(" > ")
-        made = path.last
-        source = change.source.try { |id| recipe_note_title(id) }
-        if change.field == "created attachment"
-          return source ? "would copy #{change.after} from #{source} to #{made}" : "would add #{change.after} to #{made}"
-        end
-        under = ([title] + path[0...-1]).join(" > ")
-        source ? "would make #{made} under #{under}, a copy of #{source}" : "would make #{made} under #{under}"
-      end
-
-      # A parent change's `after`, in words: nil is the top level, an id
-      # its note's title, and anything else is already words. Archive's is
-      # "a new Archive section" when the notebook has none yet, which read
-      # as "the top level" when every non-id did (found on 4b's goldens).
-      private def recipe_parent_title(after : String?) : String
-        return "the top level" if after.nil?
-        id = after.to_i64? || return after
-        @notes.find(id).try(&.title) || "note #{id}"
-      end
-
-      private def recipe_line_delta(change : Burl::Verbs::Change) : String
-        before = (change.before || "").split('\n')
-        after = (change.after || "").split('\n')
-        "+#{(after - before).size} -#{(before - after).size} lines"
       end
 
       # The panel's right column and a preview's lines as
@@ -465,6 +388,13 @@ module Burl
       private def recipe_next_call_lines(run : Burl::Recipe::Run, call : Burl::Recipe::Run::Record) : Array({String, Symbol})
         values = call.step.slots.map { |slot, token| "#{slot.name} = #{token.text}" }.join(", ")
         given = values.empty? ? "" : " with #{values}"
+        # burl's own step that is no list is shown, not entered (W1, RL8
+        # unit 4b2).
+        if BurlRecipe::Stdlib.own_step?(call.step.verb_note)
+          return [{"NEXT", :hint},
+                  {"line #{call.step.line} calls #{call.step.verb_title}#{given}.", :ink},
+                  {"step runs it; step into shows burl's steps for it, read-only.", :hint}]
+        end
         sibling = run.frames.last.records.skip_while { |r| !r.same?(call) }[1]?
         pause = sibling ? "pauses at #{run.frames.size > 1 ? "its " : ""}line #{sibling.step.line}" : "pauses after it"
         [{"NEXT", :hint},
@@ -501,13 +431,17 @@ module Burl
         elsif run.status.stopped? && (index = run.next_index)
           out << {"You stopped the run before line #{run.records[index].step.line}.", :ink}
         elsif focus
-          if focus.call?
+          # burl's own step that is no list reads as the one step it was:
+          # no call, its bodies said once, no bindings of its own (RL8 unit
+          # 4b2).
+          step = BurlRecipe::Stdlib.own_step?(focus.step.verb_note)
+          if focus.call? && !step
             ran = focus.children.count { |r| !r.outcome.pending? }
             out << {"line #{focus.step.line} called #{focus.step.verb_title}, which ran #{recipe_steps_word(ran)}:", :hint}
           end
-          recipe_change_texts(focus.changes).each { |text| out << {"+ #{text.sub("would ", "")}", :ok} }
+          recipe_change_texts(focus.changes, step).each { |text| out << {"+ #{text.sub("would ", "")}", :ok} }
           out << {"nothing to do: it was already done", :ok} if focus.changes.empty?
-          recipe_returned_bindings(focus).try do |own|
+          (step ? nil : recipe_returned_bindings(focus)).try do |own|
             out << {"", :ink}
             out << {"Its own bindings, gone when it returned:", :hint}
             kinds = focus.children.reverse.find { |r| !r.outcome.pending? }.try(&.kinds)
