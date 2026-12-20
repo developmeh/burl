@@ -102,15 +102,18 @@ end
 
 # The socket the CLI talks to is a front on the rig's service for the block:
 # `answer` is given each request's command, and a line it returns is the
-# answer; nil passes the request on to the service unchanged.
-private def rsg_with_front(rig : PairRig, answer : String -> String?, &)
+# answer; nil passes the request on to the service unchanged. Every command
+# it is sent is added to `seen`, in order.
+private def rsg_with_front(rig : PairRig, answer : String -> String?, seen = [] of String, &)
   real = ENV["BURL_ROUTER_SOCKET"]
   path = File.join(rig.dir, "front.sock")
   server = UNIXServer.new(path)
   spawn do
     while client = server.accept?
       line = client.gets || ""
-      client.puts(answer.call(JSON.parse(line)["cmd"].as_s) || rsg_pass(real, line))
+      command = JSON.parse(line)["cmd"].as_s
+      seen << command
+      client.puts(answer.call(command) || rsg_pass(real, line))
       client.close
     end
   end
@@ -131,6 +134,9 @@ private def rsg_pass(path : String, line : String) : String
   end
 end
 
+# What accept prints after the accepted line when the key is not signed for a, whatever the reason (Paul, 2622).
+RSG_NOT_SIGNED_A = "This computer's key is not signed for a yet. Run burl-backend router sign-key a to sign it."
+
 # A router service from before HK5: it does not know the two statement commands.
 RSG_OLD_ROUTER = ->(command : String) do
   old = {"statement-ask", "keep-statement"}.includes?(command)
@@ -142,11 +148,13 @@ private def rsg_asked(result : String) : String -> String?
   ->(command : String) { command == "statement-ask" ? %({"ok":true,"result":#{result}}).as(String?) : nil }
 end
 
-# Accepts request `id` as `store` through the front `answer`: {exit code, stdout lines}.
-private def rsg_accept_at(rig : PairRig, store : Burl::Identity::Store, id : String, answer : String -> String?) : {Int32, Array(String)}
+# Accepts request `id` as `store` through the front `answer`: {exit code, stdout lines, the commands the front saw}.
+private def rsg_accept_at(rig : PairRig, store : Burl::Identity::Store, id : String,
+                          answer : String -> String?) : {Int32, Array(String), Array(String)}
   code, printed = 1, [] of String
-  rsg_with_front(rig, answer) { code, printed, _ = rsg_cli(store, "accept", id) }
-  {code, printed}
+  seen = [] of String
+  rsg_with_front(rig, answer, seen) { code, printed, _ = rsg_cli(store, "accept", id) }
+  {code, printed, seen}
 end
 
 describe "burl-backend router sign-key (plan 2622, HK5b)" do
@@ -423,14 +431,15 @@ describe "burl-backend router accept, when the notebook serves no statement (pla
     end
   end
 
+  # Paul's words (2622): accept's second line names no reason, whatever it was;
+  # each example below tells its reason apart by what was asked, sent and kept.
   it "keeps the pairing when the agent says no to the statement, and says how to sign it" do
     with_pair_rig do |rig|
       ticket = rig.ask("a")
       store = rsg_store(rig, refuse: [2])
       code, printed, _ = rsg_cli(store, "accept", ticket.id)
       code.should eq(0)
-      printed[1].should eq("This computer's key is not signed for a: Your key did not sign. Nothing changed. " \
-                           "Run burl-backend router sign-key a to try again.")
+      printed[1].should eq(RSG_NOT_SIGNED_A)
       store.asked.should eq(2)
       rig.signed_roots("a").should eq({200, nil})
       rsg_files.should be_empty
@@ -455,12 +464,14 @@ describe "burl-backend router accept, when the notebook serves no statement (pla
     with_pair_rig do |rig|
       ticket = rig.ask("a")
       store = rsg_store(rig)
-      code, printed = rsg_accept_at(rig, store, ticket.id, RSG_OLD_ROUTER)
+      code, printed, seen = rsg_accept_at(rig, store, ticket.id, RSG_OLD_ROUTER)
       code.should eq(0)
       printed.size.should eq(2)
       printed[0].should end_with(" into a")
-      printed[1].should eq("This computer's key is not signed for a: The router is running an older burl-backend. " \
-                           "Restart the router, then try again. Run burl-backend router sign-key a to try again.")
+      printed[1].should eq(RSG_NOT_SIGNED_A)
+      # The older service did not know statement-ask, so nothing was signed or sent after it.
+      seen.should contain("statement-ask")
+      seen.should_not contain("keep-statement")
       store.asked.should eq(1)
       rig.signed_roots("a").should eq({200, nil})
       rsg_files.should be_empty
@@ -474,10 +485,12 @@ describe "burl-backend router accept, when the notebook serves no statement (pla
       code, printed, _ = rsg_cli(store, "accept", ticket.id)
       code.should eq(0)
       printed[0].should end_with(" into a")
-      printed[1].should eq("This computer's key is not signed for a: desk's key is locked in ssh-agent. Run ssh-add, then retry. " \
-                           "Run burl-backend router sign-key a to try again.")
+      printed[1].should eq(RSG_NOT_SIGNED_A)
+      # At accept, a locked key and an agent that says no leave the same trace (asked twice, nothing
+      # kept): only the line told them apart. sign-key's own examples keep their two sentences apart.
       store.asked.should eq(2)
       rig.signed_roots("a").should eq({200, nil})
+      rsg_files.should be_empty
     end
   end
 
@@ -485,14 +498,14 @@ describe "burl-backend router accept, when the notebook serves no statement (pla
     with_pair_rig do |rig|
       ticket = rig.ask("a")
       store = rsg_store(rig)
-      code, printed = rsg_accept_at(rig, store, ticket.id,
+      code, printed, seen = rsg_accept_at(rig, store, ticket.id,
         rsg_asked(%({"root":"SHA256:another","host":"SHA256:host","held":false,"after":null})))
       code.should eq(0)
       printed[0].should end_with(" into a")
-      printed[1].should eq("This computer's key is not signed for a: a belongs to key SHA256:another, and yours is " \
-                           "#{rig.home.fingerprint}. Run this as the user the router runs as. " \
-                           "Run burl-backend router sign-key a to try again.")
+      printed[1].should eq(RSG_NOT_SIGNED_A)
+      # Not the caller's key: the agent is not asked for the statement, and nothing is sent to keep.
       store.asked.should eq(1)
+      seen.should_not contain("keep-statement")
       rig.signed_roots("a").should eq({200, nil})
     end
   end
@@ -501,13 +514,13 @@ describe "burl-backend router accept, when the notebook serves no statement (pla
     with_pair_rig do |rig|
       ticket = rig.ask("a")
       store = rsg_store(rig)
-      code, printed = rsg_accept_at(rig, store, ticket.id,
+      code, printed, seen = rsg_accept_at(rig, store, ticket.id,
         rsg_asked(%({"root":null,"host":"SHA256:host","held":false,"after":null})))
       code.should eq(0)
-      printed[1].should eq("This computer's key is not signed for a: The router has no owner key for a. " \
-                           "Set up identity for it as the user the router runs as, then try again. " \
-                           "Run burl-backend router sign-key a to try again.")
+      printed[1].should eq(RSG_NOT_SIGNED_A)
+      # No root to sign for: the agent is not asked for the statement, and nothing is sent to keep.
       store.asked.should eq(1)
+      seen.should_not contain("keep-statement")
     end
   end
 
@@ -516,13 +529,14 @@ describe "burl-backend router accept, when the notebook serves no statement (pla
       ticket = rig.ask("a")
       store = rsg_store(rig)
       malformed = ->(command : String) { command == "keep-statement" ? %({"ok":true,"result":{"kept":[]}}).as(String?) : nil }
-      code, printed = rsg_accept_at(rig, store, ticket.id, malformed)
+      code, printed, seen = rsg_accept_at(rig, store, ticket.id, malformed)
       code.should eq(0)
       printed.size.should eq(2)
       printed[0].should end_with(" into a")
-      printed[1].should eq("This computer's key is not signed for a: The router's answer to keep-statement could not be read. " \
-                           "Run burl-backend router sign-key a to try again.")
+      printed[1].should eq(RSG_NOT_SIGNED_A)
+      # Signed and sent: it is the answer to keep-statement that could not be read.
       store.asked.should eq(2)
+      seen.should contain("keep-statement")
       rig.signed_roots("a").should eq({200, nil})
       rsg_files.should be_empty
     end
