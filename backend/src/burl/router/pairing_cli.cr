@@ -66,7 +66,7 @@ module Burl
         if name = args.first?
           stdout.puts Statement.run(name, identity).line
         else
-          Statement.all(identity).each { |line| stdout.puts line }
+          Statement.all(identity) { |line| stdout.puts line }
         end
         0
       end
