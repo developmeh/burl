@@ -132,7 +132,6 @@ module BurlRecipe
       return compile_call(step) if step.verb_note
       return compile_read(step) if reader?(step)
       verb = verb_of(step) || return Plan::Refused.new(step, "no verb runs this step")
-      return compile_set(step, verb) if set_token(step)
       args = arguments(step) || return Plan::Refused.new(step, "a value cannot be read")
       preview = @host.preview(verb, args)
       binds, bound = binding_of(step, args)

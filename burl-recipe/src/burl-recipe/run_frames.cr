@@ -298,7 +298,6 @@ module BurlRecipe
       step = record.step
       return read_leaf(record) if reader?(step)
       verb = verb_of(step) || return fail(record, "no verb runs this step")
-      return execute_set(record, step, verb) if set_token(step)
       args = arguments(step) || return
       preview = @host.preview(verb, args)
       record.changes = preview.changes

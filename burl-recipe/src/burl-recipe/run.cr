@@ -520,7 +520,8 @@ module BurlRecipe
     private def arguments(step : Step) : JSON::Any?
       hash = {"_run_today" => JSON::Any.new(@today.to_s("%Y-%m-%d"))}
       step.slots.each do |slot, token|
-        # A set is given one item at a time, as `_item` (`#item_args`).
+        # A set reaches a call as the caller holds it (`#frame_bindings`);
+        # no built-in takes one (RL8 unit 4b1).
         next if slot.kind.set?
         hash[slot.name] = value(slot, token)
       end
