@@ -34,6 +34,9 @@ module Burl
         writes: true,
         result: nil,
         guards: "n",
+        # A recipe reaches it through burl's own verb text, which calls
+        # tasks.move_one per task (plan 430, RL8 unit 4b1).
+        recipe: false,
         mcp: false,
         doc: Doc.new(
           summary: "Moves tasks, each with its subtasks, from their todo.txt note to the end " \

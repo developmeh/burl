@@ -112,12 +112,18 @@ end
 private STDLIB_RECIPE = "Recipe: R\n  Open tasks of [[Inbox]] as new\n  Move new to [[Today]]"
 
 describe "BurlRecipe::Stdlib, burl's own verb text (plan 430, RL8 unit 4b1)" do
-  # Predicted: three verbs, each with its own id, every id below zero, so
-  # none can name a note, which always has an id above zero.
-  it "gives each of burl's own verbs an id of its own, below zero" do
+  # Predicted: three verbs, each with its own id, every id in the band kept
+  # for them, below zero, so none can name a note, which always has an id
+  # above zero; and -1, the backend's "no note", is not one of them, nor
+  # an id a waiting write takes, below -1_000_000.
+  it "gives each of burl's own verbs an id of its own, in their band" do
     ids = BurlRecipe::Stdlib::VERBS.map(&.[0])
     ids.uniq.size.should eq(ids.size)
-    ids.all?(&.< 0).should be_true
+    ids.all? { |id| BurlRecipe::Stdlib::BAND.includes?(id) }.should be_true
+    BurlRecipe::Stdlib::BAND.end.should be < 0
+    BurlRecipe::Stdlib::BAND.begin.should be > -1_000_000
+    ids.includes?(-1_i64).should be_false
+    BurlRecipe::Stdlib.own?(-1_i64).should be_false
     BurlRecipe::Stdlib::VERBS.map(&.[1]).should eq(["Move", "Add rows", "Make note"])
     ids.all? { |id| BurlRecipe::Stdlib.own?(id) }.should be_true
     BurlRecipe::Stdlib.own?(1_i64).should be_false
@@ -149,7 +155,7 @@ describe "BurlRecipe::Stdlib, burl's own verb text (plan 430, RL8 unit 4b1)" do
   it "loads burl's own verbs into every vocabulary" do
     vocabulary = stdlib_vocabulary(stdlib_host)
     own = vocabulary.signatures.select(&.burl_own?)
-    own.map(&.note_id).uniq!.sort!.should eq([-3_i64, -2_i64, -1_i64])
+    own.compact_map(&.note_id).uniq!.sort!.should eq([-1003_i64, -1002_i64, -1001_i64])
     own.size.should eq(6)
   end
 

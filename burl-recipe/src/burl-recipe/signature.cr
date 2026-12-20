@@ -28,6 +28,12 @@ module BurlRecipe
       @elements = Pattern.elements(@pattern)
     end
 
+    # Whether this is one of burl's own verbs (`Stdlib`), written as verb
+    # text under a reserved id rather than kept by the host.
+    def burl_own? : Bool
+      Stdlib.own?(@note_id)
+    end
+
     def literal_count : Int32
       @elements.count(&.is_a?(String))
     end

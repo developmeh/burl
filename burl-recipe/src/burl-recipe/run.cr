@@ -554,8 +554,11 @@ module BurlRecipe
       in Attached then JSON::Any.new(bound.filename)
       in Task     then bound.to_json_any
       in Tasks    then JSON::Any.new(bound.items.map(&.to_json_any))
-      in Row      then JSON::Any.new(bound.cells.transform_values { |cell| JSON::Any.new(cell) })
-      in Rows     then JSON::Any.new(bound.items.map { |item| JSON::Any.new(item.cells.transform_values { |cell| JSON::Any.new(cell) }) })
+        # Each cell filled as a quote is, as a row written under a step is
+        # (`{today}` in a cell is the run's day): a row a list call goes
+        # through reaches the step for one row this way (RL8 unit 4b1).
+      in Row  then JSON::Any.new(bound.cells.transform_values { |cell| JSON::Any.new(expand(cell)) })
+      in Rows then JSON::Any.new(bound.items.map { |item| JSON::Any.new(item.cells.transform_values { |cell| JSON::Any.new(cell) }) })
       end
     end
 
@@ -569,7 +572,10 @@ module BurlRecipe
       in TokenKind::Word
         @bindings[token.text]? || raise PathMissing.new("#{token.text} has no value")
       in TokenKind::Json
-        raise PathMissing.new("rows are given here, not a value a name holds")
+        # A table written under the step, given to a slot for rows: burl's
+        # own Make note ... with {rows: rows} (RL8 unit 4b1; RL4's table).
+        raise PathMissing.new("rows are given here, not a value a name holds") unless slot.kind.rows?
+        rows_of(token)
       in TokenKind::Quoted
         text = expand(token.text)
         slot.kind.note? ? resolve_path(text) : text

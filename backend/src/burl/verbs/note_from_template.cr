@@ -27,10 +27,6 @@ module Burl
       SPEC = Spec.new(
         name: "note.from_template",
         pattern: "Make note {title: text} under {parent: note} from template {template: note}",
-        # One note per row, each row's fields filling `{field}` in the
-        # template as `{title}` is filled (plan 430, RL4; ADR-0064's People
-        # example).
-        set_pattern: "Make note {title: text} under {parent: note} from template {template: note} with {rows: rows}",
         tool: "burl_note_from_template",
         title: "Make a note from a template",
         description: "Make a new note titled title as the last child of parent, as a copy of " \
@@ -178,9 +174,13 @@ module Burl
           raise Refused.new("note #{parent} (#{under.title.inspect}) is archived, so it is read-only; nothing was made")
         end
         day = run_day(args)
-        title = Placeholders.fill(args.text("title"), Placeholders.values("", day), false)
+        fields = row_fields(args)
+        # A row's fields fill `{field}` in the title too, as in the
+        # template: `Make note "{name}" ... with {row: row}` (plan 430, RL4;
+        # RL8 unit 4b1). The run's day words win over a field so named.
+        title = Placeholders.fill(args.text("title"), fields.merge(Placeholders.values("", day)), false)
         raise Refused.new("a new note needs a title; nothing was made") if title.strip.empty?
-        values = item(args).merge(Placeholders.values(title, day))
+        values = fields.merge(Placeholders.values(title, day))
         planned = [] of Planned
         walk(notes, template, 0, [title], values, planned, title)
         {parent, title, planned}
@@ -223,23 +223,64 @@ module Burl
         day
       end
 
-      # The row a recipe's set step passes as `_item` (plan 430, RL4): its
-      # fields fill `{field}` in the template. `{today}`, `{yesterday}` and
-      # `{title}` stay the run's and the note's, whatever a row names. A
-      # hidden context argument, as `_run_today` is; a malformed one is
-      # refused.
-      private def item(args : Args) : Hash(String, String)
-        raw = args.raw["_item"]? || return {} of String => String
-        fields = raw.as_h? || raise Refused.new("_item must be an object of fields; nothing was made")
-        fields.to_h do |field, cell|
-          {field, cell.as_s? || raise Refused.new("_item's #{field} must be text; nothing was made")}
-        end
+      # The fields a row gives the copy, which fill `{field}` in its title
+      # and in the template: none here; `NoteFromTemplateOne` reads its
+      # `row` slot. `{today}`, `{yesterday}` and `{title}` stay the run's
+      # and the note's, whatever a row names.
+      protected def row_fields(args : Args) : Hash(String, String)
+        {} of String => String
       end
 
       # Every child a person can select. A smart view under the template is
       # not copied: it is written through its own path, not `Notes#create`.
       private def children_of(notes : Notes, id : Int64) : Array(Note)
         notes.children(id)
+      end
+    end
+
+    # burl's step for one row: one note from the template, with that row's
+    # fields filling `{field}` in its title and in the template (plan 430,
+    # RL8 unit 4b1; REVIEW 2468 item 5, *"As written above"*). A recipe's
+    # `Make note ... with` a table, or with rows a name holds, runs burl's
+    # own clause for a list (`BurlRecipe::Stdlib`), which calls this once
+    # per row. A recipe's only, like the one-task steps: no MCP tool.
+    class NoteFromTemplateOne < NoteFromTemplate
+      SPEC = Spec.new(
+        name: "note.from_template_one",
+        pattern: "Make note {title: text} under {parent: note} from template {template: note} with {row: row}",
+        tool: "burl_note_from_template_one",
+        title: "Make a note from a template for one row",
+        description: "Make a new note under parent as a copy of template, as note.from_template " \
+                     "does, with the row's fields filling {field} in its title and in the template.",
+        params: [
+          Param.new("title", Kind::Text, "The new note's title; it may name a field as {field}"),
+          Param.new("parent", Kind::Note, "The note to make it under"),
+          Param.new("template", Kind::Note, "The note to copy, with every note under it"),
+          Param.new("row", Kind::Row, "The row whose fields fill {field}"),
+        ],
+        writes: true,
+        result: nil,
+        guards: "parent",
+        mcp: false,
+        doc: Doc.new(
+          summary: "Makes one note from a template for one row, the row's fields filling " \
+                   "{field} in its title and in the template.",
+          writes: "One new note under parent, and one under it for each note under the template.",
+          preview: "Each note it would make, by its path under parent, with its body as it " \
+                   "would be written."),
+      )
+
+      def verb_spec : Spec
+        SPEC
+      end
+
+      # The row's cells, each a field. A cell that is not text is refused.
+      protected def row_fields(args : Args) : Hash(String, String)
+        raw = args.raw["row"]? || raise Refused.new("Make note takes its row from a recipe step; nothing was made")
+        fields = raw.as_h? || raise Refused.new("a row must be an object of fields; nothing was made")
+        fields.to_h do |field, cell|
+          {field, cell.as_s? || raise Refused.new("the row's #{field} must be text; nothing was made")}
+        end
       end
     end
   end

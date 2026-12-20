@@ -1,0 +1,89 @@
+module BurlRecipe
+  # burl's own verb text (plan 430, RL8 unit 4b1; ADR-0064 section 9,
+  # *"recipe should land as its own stdlib used by backend"*). burl's steps
+  # that go through a list are written here in form A, as a person writes
+  # their own: a clause for a list and a clause for an empty list. Each
+  # clause for a list calls burl's step for one item, which the host keeps
+  # (`Move {t: task} to {n: note}` and the others), and then itself on the
+  # rest. A recipe keeps its words: `Move new to [[Today]]` reads as before
+  # and now runs the clause for a list here.
+  #
+  # This text ships with burl and cannot be edited. It is no note: each verb
+  # has a reserved id in `BAND`, below zero, which a step that calls it
+  # carries as its verb note, and which never names a note in any notebook.
+  # Nothing that persists may carry one (the undo stack, a run's record,
+  # sync); the library spec `stdlib_spec.cr` and the backend's pin that.
+  module Stdlib
+    # The ids burl's own verbs may take: a band of their own, below zero and
+    # well away from the other negative ids burl uses (-1 is "no note" in
+    # the backend's vocabulary digest, and a write waiting in the window
+    # takes an id below -1_000_000), so the three never meet
+    # (burl-coordinator, 2026-12-19).
+    BAND = -1999_i64..-1000_i64
+
+    # The reserved ids, one per verb, each in `BAND`.
+    MOVE      = -1001_i64
+    ADD_ROWS  = -1002_i64
+    MAKE_NOTE = -1003_i64
+
+    # Each verb's id, title and text, as `Vocabulary` reads a verb note's.
+    VERBS = [
+      {MOVE, "Move", <<-TEXT},
+        Verb: Move {t: tasks} to {n: note}
+          Doc: Moves each task, with the lines under it, to the end of a todo.txt note.
+          t: the tasks to move
+          n: the todo.txt note they go to
+          Decompose t as task and others
+          Move task to n
+          Move others to n
+
+        Verb: Move {t: no tasks} to {n: note}
+          Doc: Nothing is left.
+          t: the tasks to move
+          n: the todo.txt note they go to
+        TEXT
+      {ADD_ROWS, "Add rows", <<-TEXT},
+        Verb: Add rows to {n: note} from {t: tasks}
+          Doc: Adds a row for each task to a note's first table.
+          n: the note whose table gets the rows
+          t: the tasks to add
+          Decompose t as task and others
+          Add a row to n from task
+          Add rows to n from others
+
+        Verb: Add rows to {n: note} from {t: no tasks}
+          Doc: Nothing is left.
+          n: the note whose table gets the rows
+          t: the tasks to add
+        TEXT
+      {MAKE_NOTE, "Make note", <<-TEXT},
+        Verb: Make note {title: text} under {parent: note} from template {template: note} with {rows: rows}
+          Doc: Makes a note from the template for each row, filling its fields from the row.
+          title: the new note's title, which may name a field as {field}
+          parent: the note the new notes go under
+          template: the note to copy
+          rows: the rows, one note each
+          Decompose rows as row and others
+          Make note title under parent from template template with row
+          Make note title under parent from template template with others
+
+        Verb: Make note {title: text} under {parent: note} from template {template: note} with {rows: no rows}
+          Doc: Nothing is left.
+          title: the new note's title, which may name a field as {field}
+          parent: the note the new notes go under
+          template: the note to copy
+          rows: the rows, one note each
+        TEXT
+    ]
+
+    # Whether `id` is in the band burl's own verbs' ids are taken from.
+    def self.own?(id : Int64?) : Bool
+      !id.nil? && BAND.includes?(id)
+    end
+
+    # The text of verb `id`, or nil for an id that is not one.
+    def self.text(id : Int64) : String?
+      VERBS.find { |verb| verb[0] == id }.try(&.[2])
+    end
+  end
+end

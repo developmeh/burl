@@ -277,7 +277,9 @@ module BurlRecipe
       # as it would written in the recipe (plan 430, RL3 backlog; it
       # arrived as its bare file name, which no step could check).
       step.slots.each do |slot, token|
-        next if token.kind.json?
+        # A table under the step reaches a slot for rows as rows (RL8 unit
+        # 4b1: burl's own Make note ... with {rows: rows}).
+        next if token.kind.json? && !slot.kind.rows?
         scope[slot.name] = slot_value(slot, token)
       end
       scope
@@ -307,6 +309,9 @@ module BurlRecipe
         return
       end
       done = @host.run(verb, args)
+      # Under a list call, the item this write was for: what a scheduled
+      # run's record lists as its items (ADR-0064 ruling 9; RL8 unit 4b1).
+      done = done.copy_with(item: list_item) if done.item.nil?
       record.done = done
       record.outcome = Outcome::Written
       bind(record, step, args, done.note)
@@ -356,6 +361,25 @@ module BurlRecipe
       end
       record.bindings = @bindings.dup
       record.kinds = @kinds.dup
+    end
+  end
+end
+
+module BurlRecipe
+  class Run
+    # The label of the item the innermost list call being run is on, or nil
+    # outside one: each pass of a list call is a call whose compiled node
+    # names its first item (`Plan::Call#label`); the call itself holds the
+    # first pass (`Plan::Unrolled#call`).
+    private def list_item : String?
+      @frames.reverse_each do |frame|
+        label = case node = frame.call.try(&.node)
+                when Plan::Call     then node.label
+                when Plan::Unrolled then node.call.label
+                end
+        return label if label
+      end
+      nil
     end
   end
 end

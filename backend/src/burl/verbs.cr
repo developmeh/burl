@@ -93,13 +93,12 @@ module Burl
       # "seen.clear_all is NOT an MCP tool"). It is still a verb: the app,
       # a `verb:` step and the verb search find it.
       mcp : Bool = true,
-      # A second pattern a recipe step can write: this one with a set slot
-      # added, `with {rows: rows}` (plan 430, RL4; ADR-0064, ruling 8). A
-      # step written so runs the verb once per item of the set, every item
-      # in one write, each passed as the hidden argument `_item`. Its slots
-      # are the verb's params and that one set slot (`verbs_spec`). It is a
-      # recipe's only: the MCP tool and the search read `pattern`.
-      set_pattern : String? = nil
+      # Whether a recipe step can name the verb by `pattern`. A verb that
+      # goes through a list is not: a recipe reaches it through burl's own
+      # verb text (`BurlRecipe::Stdlib`), whose clause for a list calls the
+      # verb's step for one item (plan 430, RL8 unit 4b1). Its MCP tool and
+      # the search still read `pattern`.
+      recipe : Bool = true
 
     # A refusal a verb raises, one change a preview predicts, and what
     # running a verb would change: burl-recipe's since RL3c1 (plan 430),
@@ -308,6 +307,7 @@ module Burl
       AttachmentRename.new,
       AttachmentMove.new,
       NoteFromTemplate.new,
+      NoteFromTemplateOne.new,
       SeenClearAll.new,
       TasksMove.new,
       RowsAdd.new,

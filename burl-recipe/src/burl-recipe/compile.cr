@@ -254,7 +254,8 @@ module BurlRecipe
     # verb note.
     private def call_sight(step : Step, inner : Array(Foresight)) : Foresight
       reason = inner.find(&.reason).try { |sight| "line #{sight.step.line} of #{step.verb_title}: #{sight.reason}" }
-      Foresight.new(step, inner.flat_map(&.changes), inner.flat_map(&.unpredicted), reason)
+      # Each thing it cannot predict once, though every pass of a list says it.
+      Foresight.new(step, inner.flat_map(&.changes), inner.flat_map(&.unpredicted).uniq!, reason)
     end
 
     # Gives each record its node, and a call's record a record for each

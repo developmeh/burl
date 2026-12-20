@@ -57,7 +57,8 @@ module BurlRecipe
     # known, so nil: that step's `{word}`s are not checked until it does.
     private def fields(slots : Array({Slot, Token})) : Array(String)?
       slots.each do |slot, token|
-        next unless slot.kind.set? && token.kind.json?
+        # One row as a JSON object names its fields as rows do (RL8 4b1).
+        next unless (slot.kind.set? || slot.kind.row?) && token.kind.json?
         return nil unless token.closed && Sets.parses?(token.text)
         return Sets.fields(token.text)
       end

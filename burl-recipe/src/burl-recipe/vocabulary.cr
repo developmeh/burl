@@ -40,13 +40,19 @@ module BurlRecipe
       built_ins += TaskSets.signatures.reject { |s| built_ins.any?(&.name.== s.name) }
       @verb_notes = {} of Int64 => VerbNote
       @bodies = {} of Int64 => String
-      verb_bodies.each do |id, title, body|
+      # burl's own verbs come first, under their reserved ids (RL8 unit 4b1,
+      # `Stdlib`): every notebook has them, read-only.
+      (Stdlib::VERBS + verb_bodies).each do |id, title, body|
         @bodies[id] = body
         parsed = Parser.note(body)
         @verb_notes[id] = VerbNote.new(id, title, parsed, Vocabulary.public_clauses(parsed, title, id))
       end
       taken = built_ins.map(&.skeleton).to_set
-      notebook = @verb_notes.values.flat_map(&.clauses).reject { |s| taken.includes?(s.skeleton) }
+      # burl's own verbs' words are taken as a built-in's are.
+      taken.concat(@verb_notes.values.select { |verb| Stdlib.own?(verb.note_id) }.flat_map(&.clauses).map(&.skeleton))
+      # burl's own clauses share a built-in's words on purpose: `Move {t:
+      # tasks}` goes on with `Move {t: task}`, the host's step for one task.
+      notebook = @verb_notes.values.flat_map(&.clauses).reject { |s| !s.burl_own? && taken.includes?(s.skeleton) }
       @signatures = notebook + built_ins
       @calls = {} of Int64 => Array(Call)
       @verb_notes.each_value { |verb| @calls[verb.note_id] = calls_in(verb.parsed, verb.note_id) }

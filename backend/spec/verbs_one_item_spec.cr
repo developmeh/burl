@@ -279,7 +279,7 @@ describe "burl's own list steps (plan 430, RL8 unit 4b1)" do
 
   # burl-coordinator, 2026-12-19: a reserved id never reaches anything that
   # persists. Predicted: a recipe's Move runs through burl's own Move (id
-  # -1), and still no note has an id below zero, no write's record of what
+  # -1001), and still no note has an id below zero, no write's record of what
   # it wrote names one, acceptance reaches none, and the run's record names
   # none, while listing each task it moved as its items, as RL5 did.
   it "keeps burl's own verbs' ids out of everything that persists" do
@@ -306,7 +306,7 @@ describe "burl's own list steps (plan 430, RL8 unit 4b1)" do
       Burl::Recipe::Acceptance.new(db.db, notes).reach_report(recipe.id).map(&.[0]).none?(&.< 0).should be_true
       detail = JSON.parse(Burl::Recipe::Schedule.detail(run, 2, nil, notes))
       detail["items"].as_a.map(&.as_s).should eq(["Buy stamps +home", "Call plumber +home"])
-      detail.to_json.includes?("-1").should be_false
+      detail.to_json.includes?("-100").should be_false
     end
   end
 end

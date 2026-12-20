@@ -33,6 +33,9 @@ module Burl
         writes: true,
         result: nil,
         guards: "n",
+        # A recipe reaches it through burl's own verb text, which calls
+        # rows.add_one per task (plan 430, RL8 unit 4b1).
+        recipe: false,
         mcp: false,
         doc: Doc.new(
           summary: "Adds a row for each task to a note's first table, with the task in the " \

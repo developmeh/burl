@@ -25,14 +25,13 @@ module Burl
         @library = BurlRecipe::Vocabulary.new(verb_bodies, @resolve, Vocabulary.signatures(built_ins), places, archived)
       end
 
-      # Each built-in's pattern as a clause, and its set pattern beside it
-      # (RL4). A set step binds nothing: what it makes is a set, which no
-      # `as x` holds yet.
+      # Each built-in a recipe can name, as a clause. A verb that goes through
+      # a list is left out: a recipe reaches it through burl's own verb text
+      # (`BurlRecipe::Stdlib`, plan 430 RL8 unit 4b1), which every vocabulary
+      # carries.
       def self.signatures(built_ins : Array(Verbs::Spec)) : Array(BurlRecipe::Signature)
-        built_ins.flat_map do |spec|
-          own = BurlRecipe::Signature.new(spec.pattern, spec.name, spec.result, BurlRecipe::Origin::BuiltIn)
-          set = spec.set_pattern.try { |p| BurlRecipe::Signature.new(p, spec.name, nil, BurlRecipe::Origin::BuiltIn) }
-          set ? [own, set] : [own]
+        built_ins.select(&.recipe).map do |spec|
+          BurlRecipe::Signature.new(spec.pattern, spec.name, spec.result, BurlRecipe::Origin::BuiltIn)
         end
       end
 

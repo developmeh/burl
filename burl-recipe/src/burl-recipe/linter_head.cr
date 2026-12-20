@@ -37,10 +37,13 @@ module BurlRecipe
     # A note's exported verb reads apart from every other public verb. Its
     # own later clauses share its words on purpose (ADR-0064, ruling 3).
     private def shadow(sig : Signature, block : Block, stop : Int32) : Nil
+      # burl's own verbs go on with the host's step for one item, whose
+      # words they share on purpose (`Stdlib`, RL8 unit 4b1).
+      return if Stdlib.own?(@note_id)
       @vocabulary.signatures.each do |other|
         next unless other.skeleton == sig.skeleton
         next if other.note_id && other.note_id == @note_id
-        if other.origin.built_in?
+        if other.origin.built_in? || other.burl_own?
           add(block.line, block.head_at, stop, "A verb may not take a built-in's name: #{other.pattern} is burl's own (#{other.name}). Rename this verb.")
         else
           add(block.line, block.head_at, stop, "The verb note \"#{other.name}\" reads the same (#{other.pattern}), so a step could not tell them apart.")
@@ -54,7 +57,7 @@ module BurlRecipe
     private def private_twin(sig : Signature, block : Block, stop : Int32) : Nil
       @vocabulary.signatures.each do |other|
         next unless other.skeleton == sig.skeleton
-        if other.origin.built_in?
+        if other.origin.built_in? || other.burl_own?
           add(block.line, block.head_at, stop, "A verb may not take a built-in's name: #{other.pattern} is burl's own (#{other.name}). Rename this verb.")
         elsif other.origin.notebook?
           shadows(sig, other, block, stop)
