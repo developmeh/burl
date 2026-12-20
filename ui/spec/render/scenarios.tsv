@@ -9699,6 +9699,14 @@ rl8-step-into	recipe-accept,recipe-accept-page-down,recipe-accept-page-down,reci
 rl8-step-end	recipe-accept,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-confirm,recipe-step,recipe-step,recipe-step,recipe-step-into,recipe-step	4	1280x800
 rl8-failed-at-item	recipe-accept,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-confirm,recipe-step,recipe-step,recipe-step,external-sql:UPDATE blocks SET text = 'Pay the rent +home due:2026-12-31' WHERE stable_id = '00000000000000000000000000d00025',recipe-continue	4	1280x800
 rl8-undone	recipe-accept,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-confirm,recipe-run,recipe-undo-run	4	1280x800
+# Plan 430 RL8 unit 4b1 (frame rl8-17): step into on burl's own Move shows its
+# clauses read-only, labeled burl's own, and moves the list whole.
+rl8-own-step-into	recipe-accept,recipe-step,recipe-step,recipe-step,recipe-step-into	4	1280x800
+# The same view on burl's own Make note, given rl4's table (rl8-own-step-into-rows),
+# and on burl's own Add rows (rl8-own-step-into-add): text with no frame of its own
+# (burl-coordinator, 2026-12-20).
+rl8-own-step-into-rows	recipe-accept,recipe-step,recipe-step-into	4	1280x800
+rl8-own-step-into-add	recipe-accept,recipe-step,recipe-step,recipe-step,recipe-step-into	4	1280x800
 
 # Plan 430 RL6: a recipe runs only when its conditions let it (REVIEW
 # 2149, frames rl6-02 to rl6-07 v2). -lint is a condition outside the

@@ -201,12 +201,15 @@ module BurlRecipe
     # items before it wrote is taken back and their steps read not kept.
     # Its record keeps the item's failure, as any call does.
     private def execute_list(record : Record) : Nil
-      @host.atomically do
-        enter(record) && (run_frame; leave)
-        raise ListFailed.new if record.outcome.failed?
+      begin
+        @host.atomically do
+          enter(record) && (run_frame; leave)
+          raise ListFailed.new if record.outcome.failed?
+        end
+      rescue ListFailed
+        not_kept!(record)
       end
-    rescue ListFailed
-      not_kept!(record)
+      own_items!(record)
     end
 
     # Every step under `record` that wrote, now taken back.
@@ -379,6 +382,62 @@ module BurlRecipe
         return label if label
       end
       nil
+    end
+  end
+end
+
+module BurlRecipe
+  class Run
+    # burl's own list steps keep the look rl4 and rl5 gave them (Paul,
+    # REVIEW 2727, (a)): each item with its own changes, and the item a
+    # failure stopped at. A list call runs as passes, each a call whose
+    # steps are the item's and then the call on the rest; this reads them
+    # back as `Record#items` and `#failed_item`, and the call's reason as
+    # the item's own, as a set step said it. A person's own list verbs
+    # keep the group look, so theirs are left as they ran.
+    private def own_items!(record : Record) : Nil
+      return unless record.step.signature.burl_own?
+      items = [] of Item
+      at = record
+      while at
+        own = at.children.reject(&.step.rest)
+        break if own.empty?
+        leaves = own.flat_map(&.leaves)
+        if failed = leaves.find(&.outcome.failed?)
+          record.failed_item = items.size + 1
+          record.reason = failed.reason
+          break
+        end
+        items << Item.new(items.size + 1, pass_label(at.node), leaves.flat_map(&.changes),
+          leaves.flat_map(&.unpredicted).uniq!, leaves.compact_map(&.done).first?)
+        at = at.children.find(&.step.rest)
+      end
+      record.items = items
+    end
+
+    private def pass_label(node : Plan::Node?) : String
+      case node
+      when Plan::Call     then node.label || ""
+      when Plan::Unrolled then node.call.label || ""
+      else                     ""
+      end
+    end
+
+    # The same, as a preview says it: each pass's changes before and after
+    # its call on the rest, and the pass that would fail, with its reason.
+    private def own_sight(node : Plan::Unrolled, sight : Foresight) : Foresight
+      return sight unless node.call.step.signature.burl_own?
+      items = [] of Item
+      node.passes.each do |pass|
+        own = pass.plan.reject { |inner| inner.is_a?(Plan::Call) && inner.step.rest }
+        own.each do |inner|
+          next unless inner.is_a?(Plan::Refused)
+          return sight.copy_with(items: items, failed_item: items.size + 1, reason: inner.reason)
+        end
+        sights = own.map { |inner| sight(inner) }
+        items << Item.new(items.size + 1, pass.label || "", sights.flat_map(&.changes), sights.flat_map(&.unpredicted).uniq!)
+      end
+      sight.copy_with(items: items)
     end
   end
 end

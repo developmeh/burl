@@ -6,12 +6,6 @@ module BurlRecipe
     # for one item per item, all in one write. What is left here reads the
     # set a step is given, for the slot that takes rows and for the panel.
 
-    # The token filling `step`'s set slot, or nil for a step given no set.
-    private def set_token(step : Step) : Token?
-      step.slots.each { |slot, token| return token if slot.kind.set? }
-      nil
-    end
-
     # The rows `token` holds. The linter has marked JSON that is not rows,
     # so a run never meets one; this says why if it does.
     private def rows_of(token : Token) : Rows
@@ -26,13 +20,6 @@ module BurlRecipe
     def preview_step(step : Step) : Foresight
       @written = {} of Int64 => Int32
       sight(compile_step(step, {} of String => Int32))
-    end
-
-    # The rows a set step is given, or nil for a step given none.
-    def rows_given(step : Step) : Rows?
-      token = set_token(step) || return nil
-      rows = Sets.from_json(token.text)
-      rows.is_a?(Rows) ? rows : nil
     end
   end
 end

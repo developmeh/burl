@@ -35,6 +35,8 @@ module Burl
       # The verb note's lines, as written, for the list clause's own text.
       private def recipe_verb_body_lines(step : Burl::Recipe::Run::Step) : Array(String)?
         id = step.verb_note || return nil
+        # burl's own verbs are text that ships with burl, not a note.
+        return BurlRecipe::Stdlib.text(id).try(&.split('\n')) if BurlRecipe::Stdlib.own?(id)
         state = recipe_run_state
         if kept = state.try(&.verb_lines[id]?)
           return kept
@@ -69,11 +71,13 @@ module Burl
           "#{slot.name} = #{token.text}#{count}"
         end
         given = values.empty? ? "" : " with #{values.join(", ")}"
+        # burl's own: its clauses are burl's, shown as rl8-17 draws them.
+        clauses = call.step.signature.burl_own? ? "burl's clauses" : "its list clause"
         [{"NEXT", :hint},
          {"line #{call.step.line} calls #{call.step.verb_title}#{given}.", :ink},
          {"It writes all #{recipe_list_noun(node.passes.size, word)} or none.", :hint},
          {"step runs it and pauses after it.", :hint},
-         {"step into shows its list clause and each #{word} first, read-only, then runs it the same way.", :hint}]
+         {"step into shows #{clauses} and each #{word} first, read-only, then runs it the same way.", :hint}]
       end
 
       # --- step into: read-only (frame rl8-10) ------------------------------
@@ -82,7 +86,9 @@ module Burl
       # under the first item, the next item, show all, and the empty
       # clause, all read-only. Nothing here pauses.
       private def recipe_looking_step_lines(record : Burl::Recipe::Run::Record, pad : String) : Array({String, Symbol})
-        lines = [{"#{pad}    read-only: nothing here pauses", :hint}] of {String, Symbol}
+        own = record.step.signature.burl_own?
+        # burl's own text says whose it is (frame rl8-17).
+        lines = [{"#{pad}    #{own ? "burl's own, read-only" : "read-only: nothing here pauses"}", :hint}] of {String, Symbol}
         node = recipe_unrolled(record) || return lines
         list = record.step.list || return lines
         word = recipe_list_word(node)
@@ -97,6 +103,10 @@ module Burl
             # A call to the verb's clause for one item says so; the call on
             # the rest does not, as it goes on with the list.
             one = !inner.verb_note.nil? && inner.list.nil? && !inner.rest && inner.verb_note == record.step.verb_note
+            # burl's own clause calls the host's step for one item
+            # (`Move task to n`), the only step that neither reads (Decompose)
+            # nor is the call on the rest.
+            one ||= own && inner.signature.origin.built_in? && !BurlRecipe::TaskSets.reader?(inner.signature.name)
             lines << {"#{pad}    #{text}#{one ? "  (one #{word})" : ""}", :hint}
           end
         end
@@ -113,6 +123,9 @@ module Burl
         noun = node.try { |n| recipe_list_noun(n.passes.size, word) } || "its #{word}s"
         head = record.step.list.try { |list| recipe_verb_body_lines(record.step).try(&.[list.line - 1]?) }
         line = record.step.line
+        if record.step.signature.burl_own?
+          return recipe_own_looking_lines(record, head, noun)
+        end
         lines = [{"INSIDE  #{record.step.verb_title}, called from line #{line}", :next}] of {String, Symbol}
         if head
           lines << {"its list clause:", :hint}
@@ -125,6 +138,23 @@ module Burl
         lines
       end
 
+      # The same, for burl's own list step (frame rl8-17): whose text it
+      # is, that it cannot be edited, and what step does to the whole list.
+      private def recipe_own_looking_lines(record : Burl::Recipe::Run::Record, head : String?,
+                                           noun : String) : Array({String, Symbol})
+        lines = [{"INSIDE  #{record.step.verb_title}, burl's own list step", :next}] of {String, Symbol}
+        lines << {"#{head.strip}, which ships with burl and cannot be edited", :hint} if head
+        lines << {"", :ink}
+        lines << {"WHAT STEP DOES NOW", :hint}
+        does = case record.step.verb_note
+               when BurlRecipe::Stdlib::MOVE     then "move all #{noun}"
+               when BurlRecipe::Stdlib::ADD_ROWS then "add a row for all #{noun}"
+               else                                   "make a note for all #{noun}"
+               end
+        lines << {"step and continue #{does} as one write.", :ink}
+        lines
+      end
+
       # --- after it: THIS STEP'S CHANGE or CHANGES (rl8-12, rl8-15) ---------
 
       # The right column from its heading down after a list call ran or
@@ -132,6 +162,9 @@ module Burl
       private def recipe_list_detail_lines(state : RecipeRunState, run : Burl::Recipe::Run,
                                            focus : Burl::Recipe::Run::Record) : Array({String, Symbol})?
         node = recipe_unrolled(focus) || return nil
+        # burl's own list steps keep rl4's and rl5's look (Paul, REVIEW
+        # 2727, (a)): app_recipe_run_sets.cr and _tasks.cr draw them.
+        return nil if focus.step.signature.burl_own?
         return recipe_list_failed_lines(run, focus, node) if focus.outcome.failed?
         return nil unless focus.outcome.written? || focus.outcome.already_done?
         word = recipe_list_word(node)
@@ -180,6 +213,8 @@ module Burl
       # STEPS' row for a failed list call: "failed at task 37" (rl8-15).
       private def recipe_list_failed_text(record : Burl::Recipe::Run::Record) : String?
         node = recipe_unrolled(record) || return nil
+        # burl's own list steps keep rl4's "failed" (REVIEW 2727, (a)).
+        return nil if record.step.signature.burl_own?
         "failed at #{recipe_list_word(node)} #{recipe_list_failed_at(record)}"
       end
 
@@ -234,7 +269,8 @@ module Burl
       private def recipe_undone_lists(run : Burl::Recipe::Run) : String
         parts = run.records.compact_map do |record|
           node = recipe_unrolled(record) || next
-          next if node.passes.empty?
+          # burl's own list steps keep rl5's undo line (REVIEW 2727, (a)).
+          next if node.passes.empty? || record.step.signature.burl_own?
           "the #{recipe_list_noun(node.passes.size, recipe_list_word(node))} of line #{record.step.line}"
         end
         parts.empty? ? "" : ", #{parts.join(" and ")} together"

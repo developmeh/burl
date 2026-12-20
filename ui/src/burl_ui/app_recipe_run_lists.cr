@@ -306,7 +306,9 @@ module Burl
         return nil unless node.is_a?(BurlRecipe::Run::Plan::Unrolled)
         n = node.passes.size
         word = node.passes.first?.try(&.word) || "item"
-        "#{record.step.signature.label}, #{n} #{n == 1 ? word : "#{word}s"}"
+        # burl's own by its title, "Add rows", not its words, "Add rows to".
+        name = record.step.signature.burl_own? ? record.step.verb_title : record.step.signature.label
+        "#{name}, #{n} #{n == 1 ? word : "#{word}s"}"
       end
 
       # Under a list call's row: what the preview counted, when the run went

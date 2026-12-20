@@ -53,7 +53,9 @@ module BurlRecipe
           locals << sig if locals.none? { |l| l.line == sig.line }
           next
         end
-        if id = sig.note_id
+        # burl's own verbs are no note to open: CALLS lists them as built-ins
+        # (frame rl8-17, "= Move (built-in)").
+        if (id = sig.note_id) && !sig.burl_own?
           verbs << id unless verbs.includes?(id)
         elsif built_ins.none? { |b| b.name == sig.name }
           built_ins << sig

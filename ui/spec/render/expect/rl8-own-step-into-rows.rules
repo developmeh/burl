@@ -1,0 +1,21 @@
+# Plan 430 RL8 unit 4b1: step into on burl's own Make note, given rl4's table,
+# shows its clauses read-only, labeled burl's own, as frame rl8-17 draws Move;
+# step and continue make both notes as one write.
+mode Tree
+row 0 title Add the team
+recipe_run_panel steps
+recipe_run_status paused
+recipe_run_step 0 ok  line 3  Rename  written
+recipe_run_step 1 ..  line 4  Make note, 2 rows
+recipe_run_step 2     burl's own, read-only
+recipe_run_step 3     row 1: Ana
+recipe_run_step 4     Decompose rows as row and others
+recipe_run_step 5     Make note title under parent from template template with row  (one row)
+recipe_run_step 6     Make note title under parent from template template with others
+recipe_run_step 7     row 2: Ben
+recipe_run_step 8     no rows left: changes nothing
+recipe_run_steps 9
+recipe_run_line INSIDE  Make note, burl's own list step
+recipe_run_line Verb: Make note {title: text} under {parent: note} from template {template: note} with {rows: rows}, which ships with burl and cannot be edited
+recipe_run_line WHAT STEP DOES NOW
+recipe_run_line step and continue make a note for all 2 rows as one write.

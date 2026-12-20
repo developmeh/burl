@@ -169,7 +169,7 @@ module Burl
       private def verb_target(sig : BurlRecipe::Signature) : VerbTarget?
         case sig.origin
         in .local?    then LocalVerb.new(sig.line, sig.label)
-        in .notebook? then sig.note_id
+        in .notebook? then sig.burl_own? ? nil : sig.note_id
         in .built_in? then nil
         end
       end
@@ -247,9 +247,16 @@ module Burl
         list = Burl::Recipe.call_list(own_step_reads)
         titles = list.verbs.map { |id| CALLS_MARKER + verb_title(id) } +
                  list.locals.map { |s| CALLS_MARKER + s.label + LOCAL_SUFFIX } +
-                 list.built_ins.map { |p| BUILT_IN_MARKER + p.label }
+                 list.built_ins.map { |p| BUILT_IN_MARKER + built_in_label(p) }
         suffixes = (list.verbs.size + list.locals.size).times.map { "" }.to_a + list.built_ins.map { BUILT_IN_SUFFIX }
         {titles, suffixes, list.verbs.size + list.locals.size}
+      end
+
+      # A built-in's row in CALLS: its words, "Rename"; burl's own verbs by
+      # their title, "Add rows", not "Add rows to" (frame rl8-17's
+      # "= Move (built-in)").
+      private def built_in_label(sig : BurlRecipe::Signature) : String
+        sig.burl_own? ? sig.name : sig.label
       end
 
       # Where each of CALLS' verb rows leads, in row order.
@@ -310,7 +317,7 @@ module Burl
           targets << id
         end
         list.built_ins.each do |phrase|
-          titles << BUILT_IN_MARKER + phrase.label
+          titles << BUILT_IN_MARKER + built_in_label(phrase)
           suffixes << BUILT_IN_SUFFIX
           targets << nil
         end

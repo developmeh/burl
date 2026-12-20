@@ -28,7 +28,8 @@ module Burl
             lines << {0, "line #{s[0]}   #{s[1]}", :bold}
             lines << {1, "a schedule: a run you start here does not wait for it", :hint}
           end
-          if sight.list_call
+          # burl's own list steps keep rl4's and rl5's preview (REVIEW 2727, (a)).
+          if sight.list_call && !sight.step.signature.burl_own?
             recipe_list_sight_lines(sight, state, lines)
             all_done = false
           elsif !sight.items.empty? || sight.failed_item
@@ -252,6 +253,9 @@ module Burl
         undone = recipe_run_state.try(&.undone) || false
         looking = recipe_run_state.try(&.run).try(&.looking).try(&.same?(record)) || false
         hidden = (record.outcome.pending? && !undone && !looking) || record.outcome.failed?
+        # burl's own list steps keep rl4's and rl5's rows (REVIEW 2727, (a)): they
+        # name a count only while step into shows them (frame rl8-17).
+        hidden ||= record.step.signature.burl_own? && !looking
         ran = hidden ? nil : recipe_list_ran(record)
         head = "#{depth.zero? ? "line" : "its line"} #{record.step.line}  #{ran || record.step.signature.label}"
         if looking
@@ -273,7 +277,7 @@ module Burl
         in .pending?
           if record.same?(upcoming)
             lines << {"#{pad}>  #{head}", :next}
-            if record.call?
+            if record.call? && !record.step.signature.burl_own?
               clauses = recipe_unrolled(record) && recipe_clause_count(record.step)
               shape = clauses ? "#{clauses} clauses" : recipe_steps_word(record.children.size)
               lines << {"#{pad}      #{recipe_call_kind(record.step)}, #{shape}", :hint}
@@ -366,7 +370,8 @@ module Burl
         lines << {heading, :hint}
         recipe_binding_lines(bindings, :ink, kinds).each { |l| lines << l }
         lines << {"", :ink}
-        if upcoming && upcoming.call?
+        # burl's own Make note with rows keeps rl4's ROWS and CHANGES before it.
+        if upcoming && upcoming.call? && !(upcoming.step.signature.burl_own? && set_step?(upcoming.step))
           (recipe_next_list_lines(run, upcoming) || recipe_next_call_lines(run, upcoming)).each { |l| lines << l }
           return lines
         end
@@ -532,8 +537,11 @@ module Burl
             y += RUN_DOC_ROW
             next
           end
-          draw_text(text, x, y, MENU_FONT_SIZE, recipe_ink(ink), ink == :next ? Fonts::Face::Bold : Fonts::Face::Regular)
-          y += RUN_DOC_ROW
+          face = ink == :next ? Fonts::Face::Bold : Fonts::Face::Regular
+          App.step_pieces(text, split - RUN_PAD * 2 - x) { |t| measure_text(t, MENU_FONT_SIZE) }.each do |piece, dx|
+            draw_text(piece, x + dx, y, MENU_FONT_SIZE, recipe_ink(ink), face)
+            y += RUN_DOC_ROW
+          end
         end
         Raylib.draw_rectangle(split - RUN_PAD, top - 4, 1, content_h - top - RUN_PAD, RC_RULE)
         y = top
@@ -563,6 +571,28 @@ module Burl
           end
           break if y > content_h - RUN_DOC_ROW
         end
+      end
+
+      # A STEPS line as drawn, each piece with its x from the column's left,
+      # `measure` giving a text's width. A line that fits in `room` is one
+      # piece at 0, drawn as it always was; a wider one wraps at spaces
+      # under its own indent rather than running into the right column, as
+      # burl's own Make note's clause lines would (rl8-own-step-into-rows;
+      # burl-coordinator, 2026-12-20).
+      def self.step_pieces(text : String, room : Int32, &measure : String -> Int32) : Array({String, Int32})
+        return [{text, 0}] if measure.call(text) <= room
+        body = text.lstrip
+        left = measure.call(text[0, text.size - body.size])
+        lines = [""]
+        body.split(' ').each do |word|
+          trial = lines[-1].empty? ? word : "#{lines[-1]} #{word}"
+          if measure.call(trial) > room - left && !lines[-1].empty?
+            lines << word
+          else
+            lines[-1] = trial
+          end
+        end
+        lines.map { |line| {line, left} }
       end
 
       # `text` broken at spaces into lines no wider than `room`, in the

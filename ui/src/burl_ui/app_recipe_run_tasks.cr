@@ -33,10 +33,15 @@ module Burl
         step.slots.any? { |slot, _| slot.kind.tasks? }
       end
 
-      # The records under `record` that ran a built-in over tasks, in run
-      # order: itself, or a call's steps.
+      # The records under `record` that went through tasks, in run order:
+      # itself, or a call's steps. burl's own Move and Add rows are list
+      # calls whose record lists each task (`Record#items`), so they are
+      # read whole, not through the steps they ran for each task (REVIEW
+      # 2727, (a)).
       private def task_leaves(record : Burl::Recipe::Run::Record) : Array(Burl::Recipe::Run::Record)
-        record.leaves.select { |leaf| task_set_step?(leaf.step) }
+        return [record] if record.step.signature.burl_own? && task_set_step?(record.step)
+        return record.children.flat_map { |child| task_leaves(child) } if record.call?
+        task_set_step?(record.step) ? [record] : [] of Burl::Recipe::Run::Record
       end
 
       # How many tasks `record` acted on, counted once each: "2 tasks".
@@ -83,10 +88,10 @@ module Burl
       private def task_change_words(leaf : Burl::Recipe::Run::Record, item : Burl::Recipe::Run::Item) : String
         return "already in #{task_target_title(leaf)}" if item.changes.empty?
         titles = item.changes.map { |change| @notes.find(change.note_id).try(&.title) || "note #{change.note_id}" }
-        case leaf.step.signature.name
-        when "tasks.move" then "moved from #{titles.first} to #{titles.last}"
-        when "rows.add"   then "added to #{titles.first}"
-        else                   recipe_change_texts(item.changes).first.sub("would ", "")
+        case leaf.step.verb_note
+        when BurlRecipe::Stdlib::MOVE     then "moved from #{titles.first} to #{titles.last}"
+        when BurlRecipe::Stdlib::ADD_ROWS then "added to #{titles.first}"
+        else                                   recipe_change_texts(item.changes).first.sub("would ", "")
         end
       end
 

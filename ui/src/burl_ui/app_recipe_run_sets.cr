@@ -176,7 +176,24 @@ module Burl
           given << {"row #{at}   #{set_label(label, rows)}", :fail_bold}
           given << {"    #{set_reason(reason)}", :fail}
         end
+        if step.signature.burl_own? && !sight[1].failed_item
+          given << {"", :ink}
+          given << {App.own_list_text(sight[1].items.size), :hint}
+        end
         given
+      end
+
+      # Under burl's own list step's CHANGES, paused before it: it is a list
+      # call, which writes all of its rows or none (Paul, REVIEW 2727, (a);
+      # frame rl8-4b-rl4-a).
+      def self.own_list_text(count : Int32) : String
+        rows = case count
+               when 1 then "its row"
+               when 2 then "both rows"
+               else        "all #{count} rows"
+               end
+        "It writes #{rows} or none. step runs it and pauses after it; " \
+        "step into shows burl's clauses and each row first, read-only."
       end
 
       # After a set step ran or failed (frame rl4-04).

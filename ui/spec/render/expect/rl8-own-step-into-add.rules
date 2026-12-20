@@ -1,0 +1,21 @@
+# Plan 430 RL8 unit 4b1: step into on burl's own Add rows shows its clauses
+# read-only, labeled burl's own, as frame rl8-17 draws Move; step and
+# continue add a row for every task as one write.
+mode Tree
+row 0 title File the new tasks
+recipe_run_panel steps
+recipe_run_status paused
+recipe_run_step 3 ..  line 6  Add rows, 500 tasks
+recipe_run_step 4     burl's own, read-only
+recipe_run_step 5     task 1: Buy stamps +home
+recipe_run_step 6     Decompose t as task and others
+recipe_run_step 7     Add a row to n from task  (one task)
+recipe_run_step 8     Add rows to n from others
+recipe_run_step 9     task 2: Call the plumber +home
+recipe_run_step 10     show all 500
+recipe_run_step 11     no tasks left: changes nothing
+recipe_run_steps 12
+recipe_run_line INSIDE  Add rows, burl's own list step
+recipe_run_line Verb: Add rows to {n: note} from {t: tasks}, which ships with burl and cannot be edited
+recipe_run_line WHAT STEP DOES NOW
+recipe_run_line step and continue add a row for all 500 tasks as one write.

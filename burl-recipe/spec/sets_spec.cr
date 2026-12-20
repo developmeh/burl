@@ -2,13 +2,16 @@ require "./spec_helper"
 
 # Plan 430 RL4 (SLICE 2096; ADR-0064 rulings 6, 8 and 10; REVIEW 2153):
 # a step given rows -- a Data Table under it, or JSON on its line or in a
-# text block under it -- runs its verb once per row, as one write.
+# text block under it -- runs its verb once per row, as one write. Since
+# RL8 unit 4b1 the step is burl's own Make note (`Stdlib`), a list call
+# that runs the host's step for one row per row.
 
-# A notebook of notes under parents, and one built-in, Make, which makes a
-# note titled `title` under `parent` and keeps the row it was given. A
-# title that is blank is refused, as note.from_template refuses one. Its
-# write window rolls back what was made in it when the block raises, as
-# the backend's does.
+# A notebook of notes under parents, and the host's step for one row,
+# note.make_one, which makes a note titled `title`, each {field} filled
+# from its row, under `parent`, and keeps the row it was given. A title
+# that is blank is refused, as note.from_template refuses one. Its write
+# window rolls back what was made in it when the block raises, as the
+# backend's does.
 private class RowsHost < BurlRecipe::Run::Host
   getter made = [] of {String, Int64, Hash(String, String)}
   getter windows = 0
@@ -18,11 +21,20 @@ private class RowsHost < BurlRecipe::Run::Host
   end
 
   def verb?(verb : String) : Bool
-    verb == "note.make"
+    verb == "note.make_one"
+  end
+
+  private def row(args : JSON::Any) : Hash(String, String)
+    args["row"]?.try(&.as_h.transform_values(&.as_s)) || {} of String => String
+  end
+
+  private def filled_title(args : JSON::Any) : String
+    cells = row(args)
+    args["title"].as_s.gsub(/\{(\w+)\}/) { cells[$~[1]]? || $~[0] }
   end
 
   def preview(verb : String, args : JSON::Any) : BurlRecipe::Preview
-    title = args["title"].as_s
+    title = filled_title(args)
     raise BurlRecipe::Refused.new("a new note needs a title; nothing was made") if title.blank?
     BurlRecipe::Preview.new([BurlRecipe::Change.new(args["parent"].as_i64, "created", title, "")],
       ["each new note's id"])
@@ -30,9 +42,8 @@ private class RowsHost < BurlRecipe::Run::Host
 
   def run(verb : String, args : JSON::Any) : BurlRecipe::Done
     preview(verb, args)
-    row = args["_item"]?.try(&.as_h.transform_values(&.as_s)) || {} of String => String
-    @made << {args["title"].as_s, args["parent"].as_i64, row}
-    BurlRecipe::Done.new(100_i64 + @made.size, JSON.parse({"wrote" => {"#{100 + @made.size}" => "h"}, "data" => {"title" => args["title"].as_s}}.to_json))
+    @made << {filled_title(args), args["parent"].as_i64, row(args)}
+    BurlRecipe::Done.new(100_i64 + @made.size, JSON.parse({"wrote" => {"#{100 + @made.size}" => "h"}, "data" => {"title" => filled_title(args)}}.to_json))
   end
 
   def undo(verb : String, undo : JSON::Any) : Nil
@@ -96,11 +107,31 @@ private def set_lint(body : String) : Array({Int32, String})
   BurlRecipe::Linter.new(body, vocabulary, BurlRecipe::Graph.new(vocabulary), 1_i64, title: "R").run.map { |p| {p.line, p.message} }
 end
 
-private def set_run(body : String, host : RowsHost) : BurlRecipe::Run
-  reads = BurlRecipe::Calls.step_reads(body, set_vocab)
-  top = BurlRecipe::Parser.note(body).export.not_nil!.line
-  BurlRecipe::Run.new(host, BurlRecipe::Run.planned(reads.select(&.block.== top), reads, set_vocab, nil), Time.utc(2026, 8, 23))
+# The host's step for one row, which burl's own Make note calls per row.
+private def own_vocab : BurlRecipe::Vocabulary
+  built_ins = [
+    BurlRecipe::Signature.new("Make note {title: text} under {parent: note} from template {template: note} with {row: row}",
+      "note.make_one", nil, BurlRecipe::Origin::BuiltIn),
+  ]
+  none = [] of {Int64, String, String}
+  BurlRecipe::Vocabulary.new(none, ->(ref : BurlMd::WikiLinks::Ref) { SET_TITLES[ref.target]? }, built_ins)
 end
+
+private def set_run(body : String, host : RowsHost) : BurlRecipe::Run
+  vocabulary = own_vocab
+  reads = BurlRecipe::Calls.step_reads(body, vocabulary)
+  top = BurlRecipe::Parser.note(body).export.not_nil!.line
+  BurlRecipe::Run.new(host, BurlRecipe::Run.planned(reads.select(&.block.== top), reads, vocabulary, nil), Time.utc(2026, 8, 23))
+end
+
+# PEOPLE as a recipe writes it since RL8 unit 4b1: burl's own Make note.
+private OWN_PEOPLE = <<-RECIPE
+  Recipe: Add the team
+    Make note "{name}" under [[People]] from template [[Person]] with:
+      | name | due        |
+      | Ana  | 2026-12-01 |
+      | Ben  | {today}    |
+  RECIPE
 
 private PEOPLE = <<-RECIPE
   Recipe: Add the team
@@ -200,13 +231,13 @@ describe "the linter on a step given rows (RL4)" do
   end
 end
 
-describe "running a step given rows (RL4)" do
+describe "running a step given rows, through burl's own Make note (RL4; RL8 unit 4b1)" do
   # Predicted (AC 1, 2): one write window, both notes made, each with its
   # row filled as the run reads it -- Ben's {today} is the run's day, not
   # the clock's -- and one Done per row, labeled by the row's first cell.
   it "makes a note per row in one write, filling {today} with the run's day" do
     host = RowsHost.new(SET_TITLES)
-    run = set_run(PEOPLE, host)
+    run = set_run(OWN_PEOPLE, host)
     run.step!.should be_true
     host.windows.should eq 1
     host.made.map { |m| {m[0], m[1]} }.should eq [{"Ana", 5_i64}, {"Ben", 5_i64}]
@@ -222,7 +253,7 @@ describe "running a step given rows (RL4)" do
   # Predicted (AC 1): one undo takes both notes back, the last made first.
   it "takes both notes back in one undo, the last first" do
     host = RowsHost.new(SET_TITLES)
-    run = set_run(PEOPLE, host)
+    run = set_run(OWN_PEOPLE, host)
     run.run!
     run.undo!
     host.undone.should eq ["Ben", "Ana"]
@@ -234,7 +265,7 @@ describe "running a step given rows (RL4)" do
   # record says which row, with row 1 listed as not kept.
   it "writes nothing when the second row fails, and says which row" do
     host = RowsHost.new(SET_TITLES)
-    body = PEOPLE.sub("| Ben  | {today}    |", "|      | {today}    |")
+    body = OWN_PEOPLE.sub("| Ben  | {today}    |", "|      | {today}    |")
     run = set_run(body, host)
     run.run!
     host.made.should be_empty
@@ -251,7 +282,7 @@ describe "running a step given rows (RL4)" do
   # Predicted (REVIEW 2153 item 2): preview lists each row's changes under
   # it, and says what it cannot predict once for the step.
   it "previews each row's changes under the row" do
-    sight = set_run(PEOPLE, RowsHost.new(SET_TITLES)).preview[0]
+    sight = set_run(OWN_PEOPLE, RowsHost.new(SET_TITLES)).preview[0]
     sight.items.map(&.label).should eq ["Ana", "Ben"]
     sight.items.map(&.changes.map(&.before)).should eq [["Ana"], ["Ben"]]
     sight.unpredicted.should eq ["each new note's id"]
@@ -260,7 +291,7 @@ describe "running a step given rows (RL4)" do
 
   # Predicted: a preview whose row 2 would fail says so at row 2.
   it "previews a failing row as the row it fails at" do
-    body = PEOPLE.sub("| Ben  | {today}    |", "|      | {today}    |")
+    body = OWN_PEOPLE.sub("| Ben  | {today}    |", "|      | {today}    |")
     sight = set_run(body, RowsHost.new(SET_TITLES)).preview[0]
     sight.failed_item.should eq 2
     sight.reason.should eq "would fail: a new note needs a title; nothing was made"

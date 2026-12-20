@@ -187,4 +187,65 @@ describe "BurlRecipe::Stdlib, burl's own verb text (plan 430, RL8 unit 4b1)" do
     marks.any?(&.starts_with?("A verb may not take a built-in's name: Move {t: tasks} to {n: note} is burl's own (Move).")).should be_true
     vocabulary.signatures.none? { |s| s.note_id == 9_i64 }.should be_true
   end
+
+  # Predicted (frame rl8-17, "= Move (built-in)"): CALLS lists burl's own
+  # Move among the built-ins, by its title, and never as a verb note to
+  # open, since its id names no note.
+  it "lists burl's own Move among the built-ins a recipe calls, not its verb notes" do
+    list = BurlRecipe::Calls.call_list(BurlRecipe::Calls.step_reads(STDLIB_RECIPE, stdlib_vocabulary(stdlib_host)))
+    list.verbs.should be_empty
+    list.built_ins.map(&.name).should eq(["tasks.open", "Move"])
+  end
+
+  # Predicted (Paul, REVIEW 2727, (a)): burl's own Move keeps rl5's look,
+  # so its record lists each task it went through, in order, with that
+  # task's own change, as the set step it replaces did.
+  it "lists each item burl's own list step went through, with its change" do
+    host = stdlib_host
+    run = stdlib_run(host)
+    run.run!
+    record = run.records[1]
+    record.items.map(&.label).should eq(["Buy stamps +home", "Call plumber +home", "Read a book +fun"])
+    record.items.map(&.index).should eq([1, 2, 3])
+    record.items.map(&.changes.size).should eq([1, 1, 1])
+    record.items.all?(&.done).should be_true
+    record.failed_item.should be_nil
+  end
+
+  # Predicted: when the second task fails, the record names it as the item
+  # it failed at, with the host's own reason, and lists the first, not kept:
+  # nothing was written, as all or none says.
+  it "names the item burl's own list step failed at, and the items before it, not kept" do
+    host = StdlibHost.new({"Inbox" => {1_i64, ["Buy stamps +home", "Fix stuck door +home", "Read a book +fun"]},
+                           "Today" => {2_i64, ["Walk +health"]}})
+    run = stdlib_run(host)
+    run.run!
+    record = run.records[1]
+    record.failed_item.should eq(2)
+    record.reason.should eq("Fix stuck door +home cannot move")
+    record.items.map(&.label).should eq(["Buy stamps +home"])
+    record.items.first.done.should be_nil
+    host.lines(2_i64).should eq(["Walk +health"])
+  end
+
+  # Predicted: a preview says the same before it runs: each task with what
+  # it would change, and, for a list that would fail, the task it fails at.
+  it "previews burl's own list step item by item" do
+    sight = stdlib_run(stdlib_host).preview[1]
+    sight.items.map(&.label).should eq(["Buy stamps +home", "Call plumber +home", "Read a book +fun"])
+    sight.items.map(&.changes.size).should eq([1, 1, 1])
+    sight.failed_item.should be_nil
+    host = StdlibHost.new({"Inbox" => {1_i64, ["Buy stamps +home", "Fix stuck door +home"]},
+                           "Today" => {2_i64, [] of String}})
+    stuck = stdlib_run(host).preview[1]
+    stuck.items.map(&.label).should eq(["Buy stamps +home"])
+    stuck.failed_item.should eq(2)
+    stuck.reason.should eq("would fail: Fix stuck door +home cannot move")
+  end
+end
+
+private def stdlib_run(host : StdlibHost) : BurlRecipe::Run
+  vocabulary = stdlib_vocabulary(host)
+  reads = BurlRecipe::Calls.step_reads(STDLIB_RECIPE, vocabulary)
+  BurlRecipe::Run.new(host, BurlRecipe::Run.planned(reads.select(&.block.== 1), reads, vocabulary, nil), Time.utc(2026, 12, 19))
 end

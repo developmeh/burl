@@ -239,7 +239,7 @@ module BurlRecipe
       in Plan::Call
         call_sight(node.step, node.plan.map { |inner| sight(inner) })
       in Plan::Unrolled
-        sight(node.call).copy_with(passes: node.passes.map { |pass| pass_of(pass) }, list_call: true)
+        own_sight(node, sight(node.call).copy_with(passes: node.passes.map { |pass| pass_of(pass) }, list_call: true))
       in Plan::Deferred
         reason = node.waits_on.zero? ? "needs a value for #{node.name}" : "known once line #{node.waits_on} has run"
         Foresight.new(node.step, none, nothing, reason)

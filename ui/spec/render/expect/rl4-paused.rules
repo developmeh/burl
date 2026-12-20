@@ -1,11 +1,14 @@
 # Plan 430 RL4, frame rl4-02 (REVIEW 2153 items 1, 2 and 4): paused before a
 # template step given a Data Table. The rows show as their count and first
-# cells, with show all; the changes are grouped by row.
+# cells, with show all; the changes are grouped by row. Since RL8 unit 4b1
+# it is burl's own Make note, a list call, so it writes both rows or none
+# (Paul, REVIEW 2727, (a); frame rl8-4b-rl4-a).
 mode Tree
 recipe_run_panel steps
 recipe_run_status paused
 recipe_run_step 0 ok  line 3  Rename  written
 recipe_run_step 1 >  line 4  Make note
+recipe_run_steps 2
 recipe_run_line ROWS FOR LINE 4
 recipe_run_line with   rows   2 rows:  Ana, Ben      show all
 recipe_run_line CHANGES
@@ -13,4 +16,5 @@ recipe_run_line row 1   Ana
 recipe_run_line + make Ana under People, a copy of Person
 recipe_run_line row 2   Ben
 recipe_run_line + make Ben under People, a copy of Person
+recipe_run_line It writes both rows or none. step runs it and pauses after it; step into shows burl's clauses and each row first, read-only.
 recipe_run_marks 3:ok,4:next
