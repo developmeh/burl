@@ -9646,12 +9646,15 @@ rl8-lint-whole-list	-	4	1280x800
 # off the frame; rl8-preview-counting stops its compile at 212 tasks and draws
 # the count so far (rl8-07). rl8-count-changed moves a task into the Inbox
 # after the preview, so the run goes through 4 where the preview had 3 (rl8-14);
-# rl8-count-held runs with nothing moved, and draws no such line.
+# rl8-count-held runs with nothing moved, and draws no such line. Both page the
+# accept panel to its end first, as the File verb note makes it tall. The fourth
+# task moves from Later into the Inbox as another process would write it, so the
+# recipe stays selected with what its preview counted.
 rl8-preview-group	recipe-preview	4	1280x800
 rl8-preview-open	recipe-preview,recipe-list-toggle	4	1280x800
 rl8-preview-counting	hold:recipe-preview,recipe-count-pause:212,recipe-preview,recipe-count-paused	4	1280x800
-rl8-count-changed	recipe-accept,recipe-accept-confirm,recipe-preview,verb:task.move:project=home;from=90045;to=90041;,recipe-run	4	1280x800
-rl8-count-held	recipe-accept,recipe-accept-confirm,recipe-preview,recipe-run	4	1280x800
+rl8-count-changed	recipe-accept,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-confirm,recipe-preview,external-sql:UPDATE blocks SET note_id = 90041 WHERE stable_id = '0000000000000000000000000000c904',recipe-run	4	1280x800
+rl8-count-held	recipe-accept,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-confirm,recipe-preview,recipe-run	4	1280x800
 
 # Plan 430 RL6: a recipe runs only when its conditions let it (REVIEW
 # 2149, frames rl6-02 to rl6-07 v2). -lint is a condition outside the

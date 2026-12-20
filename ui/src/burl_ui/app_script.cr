@@ -606,6 +606,11 @@ module Burl
           recipe_count_pause!(step["recipe-count-pause:".size..].to_i)
         when "recipe-count-paused"
           recipe_count_paused!
+        when .starts_with?("external-sql:")
+          # RL8, frame rl8-14: a write by another process between two steps,
+          # on `ExternalWrite`'s own separate connection, so the selection
+          # and the open recipe's run state stay as they are. A test hook.
+          ExternalWrite.write!(@db.path, step["external-sql:".size..])
         when "alt-down", "alt-up"
           # Alt held, or let go: the key a script cannot press, read by
           # `@alt_down`. A step, not an action, so no keymap row binds it
