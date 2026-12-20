@@ -5,7 +5,7 @@ require "./spec_helper"
 # plan of nodes, the preview draws it, and a run compiles again when it
 # starts and then follows its own plan.
 #
-# The host holds todo.txt notes and one verb, tasks.move, which moves each
+# The host holds todo.txt notes and one verb, tasks.move_one, which moves each
 # task given to it to the end of a note. It counts its reads, so a spec can
 # tell a value read when the run started from one read again later.
 private class CompileHost < BurlRecipe::Run::Host
@@ -24,11 +24,11 @@ private class CompileHost < BurlRecipe::Run::Host
   end
 
   def verb?(verb : String) : Bool
-    verb == "tasks.move"
+    verb == "tasks.move_one"
   end
 
   private def task_and_target(args : JSON::Any) : {BurlRecipe::Task, Int64}
-    {BurlRecipe::Task.from_json_any(args["_item"]).not_nil!, args["n"].as_i64}
+    {BurlRecipe::Task.from_json_any(args["t"]).not_nil!, args["n"].as_i64}
   end
 
   def preview(verb : String, args : JSON::Any) : BurlRecipe::Preview
@@ -92,7 +92,9 @@ end
 
 private def compile_run(host : CompileHost, body : String) : BurlRecipe::Run
   resolve = ->(ref : BurlMd::WikiLinks::Ref) { host.resolve(ref) }
-  built_ins = [BurlRecipe::Signature.new("Move {t: tasks} to {n: note}", "tasks.move", nil, BurlRecipe::Origin::BuiltIn)]
+  # The host's step for one task; burl's own Move (`Stdlib`) goes through
+  # a list with it (plan 430, RL8 unit 4b1).
+  built_ins = [BurlRecipe::Signature.new("Move {t: task} to {n: note}", "tasks.move_one", nil, BurlRecipe::Origin::BuiltIn)]
   vocabulary = BurlRecipe::Vocabulary.new([] of {Int64, String, String}, resolve, built_ins)
   reads = BurlRecipe::Calls.step_reads(body, vocabulary)
   top = BurlRecipe::Parser.note(body).export.not_nil!.line
@@ -133,7 +135,7 @@ describe "BurlRecipe::Run, preview as a compile pass" do
     sights = compile_run(host, body).preview
     sights[2].reason.should be_nil
     sights[2].bound.as(BurlRecipe::Tasks).items.map(&.text).should eq ["Walk +health"]
-    sights[3].items.map(&.label).should eq ["Walk +health"]
+    sights[3].passes.map(&.label).should eq ["Walk +health"]
   end
 
   # The plan is a union of node kinds: a read, a write, and a step that
@@ -141,8 +143,9 @@ describe "BurlRecipe::Run, preview as a compile pass" do
   it "makes a plan of reads, writes and waits" do
     plan = compile_run(compile_host, READ_AFTER_WRITE).compile
     plan[0].should be_a BurlRecipe::Run::Plan::Read
-    plan[1].should be_a BurlRecipe::Run::Plan::Write
-    plan[1].as(BurlRecipe::Run::Plan::Write).writes.should eq [2_i64]
+    # Moving a list is a list call since RL8 unit 4b1 (burl's own Move).
+    plan[1].should be_a BurlRecipe::Run::Plan::Unrolled
+    BurlRecipe::Run::Plan.writes(plan[1]).uniq.should eq [2_i64]
     plan[2].as(BurlRecipe::Run::Plan::Deferred).waits_on.should eq 3
     plan[3].as(BurlRecipe::Run::Plan::Deferred).waits_on.should eq 3
   end
@@ -167,7 +170,7 @@ describe "BurlRecipe::Run, preview as a compile pass" do
     host = compile_host
     body = "Recipe: R\n  Open tasks of [[Inbox]] as inbox\n  Move inbox to [[Today]]"
     run = compile_run(host, body)
-    run.preview[1].items.size.should eq 2
+    run.preview[1].passes.size.should eq 2
     host.lines(1_i64) << "Water plants +home"
     run.run!
     host.lines(2_i64).should eq ["Walk +health", "Buy stamps +home", "Call plumber +home", "Water plants +home"]

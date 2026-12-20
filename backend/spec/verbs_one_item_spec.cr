@@ -210,3 +210,103 @@ private class OiChangingHost < Burl::Recipe::Run::VerbsHost
     super
   end
 end
+
+# Plan 430, RL8 unit 4b1: Make note's step for one row, and burl's own verb
+# text (`BurlRecipe::Stdlib`), which runs a recipe's list steps.
+describe "burl's own list steps (plan 430, RL8 unit 4b1)" do
+  # burl-coordinator, 2026-12-19: the completer never offers a verb recipes
+  # refuse. Predicted: typing "Move" offers burl's own Move once, after the
+  # built-ins and not among this notebook's verbs, and neither tasks.move
+  # nor rows.add; typing "Make" offers no list form of Make note.
+  it "offers burl's own Move among the built-ins in the completer, and no verb recipes refuse" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      vocabulary = Burl::Recipe::Vocabulary.of(notes)
+      sigs = Burl::Recipe::Complete.steps("Move", vocabulary).map(&.signature)
+      sigs.count(&.burl_own?).should eq(1)
+      sigs.find(&.burl_own?).not_nil!.note_id.should eq(BurlRecipe::Stdlib::MOVE)
+      sigs.index(&.burl_own?).not_nil!.should be > sigs.rindex(&.origin.built_in?).not_nil!
+      sigs.none? { |s| s.name == "tasks.move" || s.name == "rows.add" }.should be_true
+      Burl::Recipe::Complete.steps("Make", vocabulary).map(&.signature).none?(&.burl_own?).should be_true
+    end
+  end
+
+  # Predicted: one note, titled from the row's name, with the row's due in
+  # the template's {due}, and {title} filled with the new title.
+  it "makes one note for a row, its fields filling the title and the template" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      people = notes.create(nil, "People")
+      person = notes.create(nil, "Person", body: "# {title}\n\nDue: {due}")
+      args = Burl::Verbs::Args.new(JSON.parse({"title" => "{name}", "parent" => people.id, "template" => person.id,
+                                               "row" => {"name" => "Ana", "due" => "2026-12-01"},
+                                               "_run_today" => "2026-12-19"}.to_json))
+      Burl::Verbs.find("note.from_template_one").not_nil!.run(notes, args)
+      made = notes.children(people.id)
+      made.map(&.title).should eq(["Ana"])
+      made[0].body.should eq("# Ana\n\nDue: 2026-12-01")
+    end
+  end
+
+  # RL4's recipe, unchanged. Predicted: it runs burl's own Make note clause
+  # for a list, which makes one note per row of the table under the step,
+  # Ben's {today} cell being the run's day.
+  it "runs a recipe's Make note with a table through burl's own clause, a note per row" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      people = notes.create(nil, "People")
+      notes.create(nil, "Person", body: "# {title}\n\nDue: {due}")
+      body = "Recipe: Add the team\n" \
+             "  Make note \"{name}\" under [[People]] from template [[Person]] with:\n" \
+             "    | name | due        |\n" \
+             "    | Ana  | 2026-12-01 |\n" \
+             "    | Ben  | {today}    |"
+      recipe = notes.create(nil, "Add the team", body: body, format: "recipe")
+      vocabulary = Burl::Recipe::Vocabulary.of(notes)
+      Burl::Recipe.lint(body, "recipe", vocabulary, recipe.id).reject(&.info).should be_empty
+      steps = Burl::Recipe::Run.plan(body, "recipe", vocabulary, recipe.id).as(Array(Burl::Recipe::Run::Step))
+      steps[0].verb_note.should eq(BurlRecipe::Stdlib::MAKE_NOTE)
+      run = Burl::Recipe::Run.new(notes, steps, vocabulary, Time.utc(2026, 12, 19))
+      run.run!
+      # The failed step's own words, when it fails, so a red run says why.
+      failed = run.records.flat_map(&.leaves).find(&.outcome.failed?)
+      {run.status.to_s, failed.try(&.reason)}.should eq({"Done", nil})
+      made = notes.children(people.id)
+      made.map(&.title).should eq(["Ana", "Ben"])
+      made.map(&.body).should eq(["# Ana\n\nDue: 2026-12-01", "# Ben\n\nDue: 2026-12-19"])
+    end
+  end
+
+  # burl-coordinator, 2026-12-19: a reserved id never reaches anything that
+  # persists. Predicted: a recipe's Move runs through burl's own Move (id
+  # -1), and still no note has an id below zero, no write's record of what
+  # it wrote names one, acceptance reaches none, and the run's record names
+  # none, while listing each task it moved as its items, as RL5 did.
+  it "keeps burl's own verbs' ids out of everything that persists" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Inbox", format: "todotxt", body: "Buy stamps +home\nCall plumber +home")
+      today = notes.create(nil, "Today", format: "todotxt", body: "Walk +health")
+      body = "Recipe: R\n  Open tasks of [[Inbox]] as new\n  Move new to [[Today]]"
+      recipe = notes.create(nil, "R", body: body, format: "recipe")
+      vocabulary = Burl::Recipe::Vocabulary.of(notes)
+      steps = Burl::Recipe::Run.plan(body, "recipe", vocabulary, recipe.id).as(Array(Burl::Recipe::Run::Step))
+      steps[1].verb_note.should eq(BurlRecipe::Stdlib::MOVE)
+      run = Burl::Recipe::Run.new(notes, steps, vocabulary, Time.utc(2026, 12, 19))
+      run.run!
+      run.status.done?.should be_true
+      notes.find(today.id).not_nil!.body.should eq("Walk +health\nBuy stamps +home\nCall plumber +home")
+      db.db.scalar("SELECT count(*) FROM notes WHERE id < 0").as(Int64).should eq(0)
+      dones = run.records.flat_map(&.leaves).flat_map(&.dones)
+      dones.size.should eq(2)
+      dones.each do |done|
+        done.note.should be > 0
+        done.wrote.keys.all?(&.> 0).should be_true
+      end
+      Burl::Recipe::Acceptance.new(db.db, notes).reach_report(recipe.id).map(&.[0]).none?(&.< 0).should be_true
+      detail = JSON.parse(Burl::Recipe::Schedule.detail(run, 2, nil, notes))
+      detail["items"].as_a.map(&.as_s).should eq(["Buy stamps +home", "Call plumber +home"])
+      detail.to_json.includes?("-1").should be_false
+    end
+  end
+end

@@ -43,7 +43,8 @@ describe "a template step given rows (RL4)" do
       made = notes.children(folder).map { |n| {n.title, n.body} }
       made.should eq([{"Ana", "# Ana\n\nDue: 2026-12-01\n\n## Notes"},
                       {"Ben", "# Ben\n\nDue: 2026-08-23\n\n## Notes"}])
-      run.records[0].items.map(&.label).should eq(["Ana", "Ben"])
+      # A list call since RL8 unit 4b1: burl's own Make note, a pass per row.
+      run.records[0].node.as(BurlRecipe::Run::Plan::Unrolled).passes.map(&.label).should eq(["Ana", "Ben"])
     end
   end
 
@@ -83,8 +84,8 @@ describe "a template step given rows (RL4)" do
       run.run!
       notes.children(folder).should be_empty
       run.status.failed?.should be_true
-      run.records[0].failed_item.should eq(2)
-      run.records[0].reason.should eq("a new note needs a title; nothing was made")
+      run.records[0].leaves.find(&.outcome.failed?).not_nil!.reason.should eq("a new note needs a title; nothing was made")
+      run.records[0].leaves.count(&.outcome.not_kept?).should eq(1)
       run.records[1].outcome.pending?.should be_true
       run.wrote?.should be_false
     end
@@ -113,7 +114,7 @@ describe "a template step given rows (RL4)" do
       notes = Burl::Notes.new(db.db)
       folder, _ = people(notes)
       sight = rows_run(notes, PEOPLE_RECIPE).preview[0]
-      sight.items.map { |i| {i.label, i.changes.map(&.before)} }.should eq([{"Ana", ["Ana"]}, {"Ben", ["Ben"]}])
+      sight.passes.map { |p| {p.label, p.before.flat_map(&.changes).map(&.before)} }.should eq([{"Ana", ["Ana"]}, {"Ben", ["Ben"]}])
       sight.unpredicted.size.should eq(1)
       notes.children(folder).should be_empty
     end

@@ -6,6 +6,7 @@ attachment.move	Move attachment {file: attachment} of {note: note} to {to: note}
 attachment.rename	Rename attachment {file: attachment} of {note: note} to {name: text}	burl_attachment_rename	writes	file:attachment note:note name:text
 note.archive	Archive {id: note}	burl_note_archive	writes	id:note
 note.from_template	Make note {title: text} under {parent: note} from template {template: note}	burl_note_from_template	writes	title:text parent:note template:note
+note.from_template_one	Make note {title: text} under {parent: note} from template {template: note} with {row: row}	(no tool)	writes	title:text parent:note template:note row:row
 note.retitle	Rename {id: note} to {title: text}	burl_note_rename	writes	id:note title:text
 rows.add	Add rows to {n: note} from {t: tasks}	(no tool)	writes	n:note t:tasks
 rows.add_one	Add a row to {n: note} from {t: task}	(no tool)	writes	n:note t:task
