@@ -246,10 +246,19 @@ module Burl
                                    entered : Array(Burl::Recipe::Run::Record), depth : Int32,
                                    lines : Array({String, Symbol})) : Nil
         pad = "    " * depth
-        # A list call names its count once it has run (frame rl8-14), and
-        # not while it waits (rl8-09).
-        ran = record.outcome.pending? ? nil : recipe_list_ran(record)
+        # A list call names its count once it has run (frame rl8-14), when
+        # step into shows it (rl8-10) and after an undo (rl8-16); not while
+        # it waits (rl8-09), and not when it failed (rl8-15).
+        undone = recipe_run_state.try(&.undone) || false
+        looking = recipe_run_state.try(&.run).try(&.looking).try(&.same?(record)) || false
+        hidden = (record.outcome.pending? && !undone && !looking) || record.outcome.failed?
+        ran = hidden ? nil : recipe_list_ran(record)
         head = "#{depth.zero? ? "line" : "its line"} #{record.step.line}  #{ran || record.step.signature.label}"
+        if looking
+          lines << {"#{pad}..  #{head}", :next}
+          lines.concat(recipe_looking_step_lines(record, pad))
+          return
+        end
         if entered.any?(&.same?(record))
           lines << {"#{pad}..  #{head}", :next}
           record.children.each { |child| recipe_step_line(child, upcoming, entered, depth + 1, lines) }
@@ -259,12 +268,16 @@ module Burl
         in .read?         then lines << {"#{pad}ok  #{head}  #{recipe_read_count(record)}", :ok}
         in .written?      then lines << {"#{pad}ok  #{head}  #{(ran ? nil : recipe_task_count(record)) || "written"}", :ok}
         in .already_done? then lines << {"#{pad}ok  #{head}  #{(ran ? nil : recipe_task_count(record)) || "already done"}", :ok}
-        in .failed?       then lines << {"#{pad}X  #{head}  failed", :fail}
+        in .failed?       then lines << {"#{pad}X  #{head}  #{recipe_list_failed_text(record) || "failed"}", :fail}
         in .not_kept?     then lines << {"#{pad}    #{head}  not kept", :hint}
         in .pending?
           if record.same?(upcoming)
             lines << {"#{pad}>  #{head}", :next}
-            lines << {"#{pad}      #{recipe_call_kind(record.step)}, #{recipe_steps_word(record.children.size)}", :hint} if record.call?
+            if record.call?
+              clauses = recipe_unrolled(record) && recipe_clause_count(record.step)
+              shape = clauses ? "#{clauses} clauses" : recipe_steps_word(record.children.size)
+              lines << {"#{pad}      #{recipe_call_kind(record.step)}, #{shape}", :hint}
+            end
           else
             lines << {"#{pad}    #{head}  not run", :hint}
           end
@@ -322,6 +335,9 @@ module Burl
         call = run.frames.last.call
         conditions = recipe_condition_details(run)
         return conditions if run.status.skipped?
+        if (looking = run.looking) && run.status.paused?
+          return recipe_looking_detail_lines(looking)
+        end
         if run.at_gate?
           lines << {"BINDINGS before line #{run.records.first?.try(&.step.line)}", :hint}
           recipe_binding_lines(run.bindings, :ink, run.kinds).each { |l| lines << l }
@@ -351,7 +367,11 @@ module Burl
         recipe_binding_lines(bindings, :ink, kinds).each { |l| lines << l }
         lines << {"", :ink}
         if upcoming && upcoming.call?
-          recipe_next_call_lines(run, upcoming).each { |l| lines << l }
+          (recipe_next_list_lines(run, upcoming) || recipe_next_call_lines(run, upcoming)).each { |l| lines << l }
+          return lines
+        end
+        if !state.undone && focus && (list = recipe_list_detail_lines(state, run, focus))
+          lines.concat(list)
           return lines
         end
         if set = recipe_set_detail_lines(state, run, focus, upcoming)
@@ -470,7 +490,7 @@ module Burl
       private def recipe_change_lines(state : RecipeRunState, run : Burl::Recipe::Run,
                                       focus : Burl::Recipe::Run::Record?) : Array({String, Symbol})
         out = [] of {String, Symbol}
-        return [{"This run was undone: everything it wrote was taken back.", :ink}] if state.undone
+        return [{"This run was undone: everything it wrote was taken back#{recipe_undone_lists(run)}.", :ink}] if state.undone
         if focus && (reason = focus.reason)
           out << {"line #{focus.step.line} failed: #{reason}", :fail}
         elsif run.status.stopped? && (index = run.next_index)
@@ -501,9 +521,17 @@ module Burl
         run = state.run || return
         x = @body_pane_x + RUN_PAD
         split = @body_pane_x + @body_pane_width * 43 // 100
+        forget_list_links!
         draw_text("STEPS", x, top, MENU_FONT_SIZE, link_picker_detail_color)
         y = top + RUN_DOC_ROW
         recipe_step_lines(run).each do |text, ink|
+          if ink == :steps_all
+            indent = text.size - text.lstrip.size
+            draw_recipe_list_link(text.lstrip, x + measure_text(text[0, indent], MENU_FONT_SIZE), y, :all,
+              run.looking.try(&.step.line) || 0)
+            y += RUN_DOC_ROW
+            next
+          end
           draw_text(text, x, y, MENU_FONT_SIZE, recipe_ink(ink), ink == :next ? Fonts::Face::Bold : Fonts::Face::Regular)
           y += RUN_DOC_ROW
         end
@@ -515,6 +543,11 @@ module Burl
         right = @body_pane_x + @body_pane_width - RUN_PAD
         detail.each do |text, ink|
           room = @body_pane_x + @body_pane_width - split - RUN_PAD
+          if ink == :changes_all
+            draw_recipe_list_link(text, split, y, :all, recipe_focus(run).try(&.step.line) || 0)
+            y += RUN_DOC_ROW
+            next
+          end
           if ink == :set_binding
             draw_binding_link_line(text, split, y)
             y += RUN_DOC_ROW

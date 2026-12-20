@@ -273,7 +273,11 @@ module Burl
 
       def recipe_list_all! : Nil
         state = recipe_run_state || return
-        line = state.foresight.find(&.list_call).try(&.step.line) || return
+        # The preview's list call; else, in a run, the one step into shows
+        # or the first that ran (frames rl8-10 and rl8-12).
+        line = state.foresight.find(&.list_call).try(&.step.line) ||
+               state.run.try { |run| (run.looking || run.records.find { |r| recipe_unrolled(r) }).try(&.step.line) } ||
+               return
         state.lists_all << line
       end
 

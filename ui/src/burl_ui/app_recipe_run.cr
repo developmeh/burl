@@ -2,6 +2,7 @@ require "./app"
 require "./app_recipe_lint"
 require "./app_recipe_run_draw"
 require "./app_recipe_run_lists"
+require "./app_recipe_run_list_steps"
 require "./app_recipe_schedule"
 require "./app_recipe_timer"
 require "./app_recipe_examples"
@@ -102,6 +103,10 @@ module Burl
         # What the preview counted for each list call, by line, so a run
         # that goes through a different number can say so (frame rl8-14).
         property previewed = {} of Int32 => Int32
+        # The verb notes' lines a list call's rows read, as a draw first read
+        # them (RL8 unit 3b2): the render manifest asks for the same rows after
+        # the database has closed, so it reads these, never the notes.
+        property verb_lines = {} of Int64 => Array(String)
       end
 
       @recipe_runs = {} of Int64 => RecipeRunState

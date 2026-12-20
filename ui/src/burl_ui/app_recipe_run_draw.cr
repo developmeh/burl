@@ -283,7 +283,9 @@ module Burl
       # through.
       private def recipe_paused_buttons(run : Burl::Recipe::Run) : Array({String, String})
         buttons = [{"step", "recipe-step"}]
-        buttons << {"step into", "recipe-step-into"} if run.frames.last.next_record.try(&.call?)
+        # Not while step into shows a list call read-only: step and continue
+        # are what run it now (frame rl8-10).
+        buttons << {"step into", "recipe-step-into"} if run.looking.nil? && run.frames.last.next_record.try(&.call?)
         buttons << {"step out", "recipe-step-out"} if run.frames.size > 1
         buttons + [{"continue", "recipe-continue"}, {"stop", "recipe-stop"}]
       end
