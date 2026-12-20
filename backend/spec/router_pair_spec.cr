@@ -39,7 +39,10 @@ describe "router pairs and accept (ROUTER-3)" do
       # The phone syncs with a, signed, and no longer waits.
       rig.signed_roots("a").should eq({200, nil})
       rig.cli("pairs")[1].should_not contain(ticket.id)
-      Burl::Serve::Client.pair_poll(rig.url("a"), ticket, rig.phone.fingerprint).status.should eq("accepted")
+      answer = Burl::Serve::Client.pair_poll(rig.url("a"), ticket, rig.phone.fingerprint)
+      answer.status.should eq("accepted")
+      # Accept also signed home's root's statement for the router's host key (plan 2622, HK5b), and the poll carries it.
+      Burl::Serve::HostStatement.verify?(rig.home, rig.hosts.host_key.pair.public_key, answer.statement.not_nil!).should be_true
 
       # The same machine, with a's key, against b: no link in b, the one 401.
       rig.signed_roots("b").should eq({401, "unlinked"})

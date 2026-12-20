@@ -85,10 +85,11 @@ class PairRig
     @hosts.show_code(name).code.not_nil!
   end
 
-  # The phone asks to pair with `name` the way the app does.
+  # The phone asks to pair with `name` the way the app does, with the host key
+  # it met there (as phone_pair.cr and ui app_pair.cr pass the key /host proved).
   def ask(name : String, root : Burl::Identity::Root = @phone) : Burl::Serve::Client::PairTicket
     home = Burl::Serve::Client.pair_home(url(name), code(name))
-    Burl::Serve::Client.pair_request(url(name), @agent.store.signer(root), spec_checked(home))
+    Burl::Serve::Client.pair_request(url(name), @agent.store.signer(root), spec_checked(home), @hosts.host_key.pair.public_key)
   end
 
   # The phone's signed read of `name`: its status code and its refusal kind.
