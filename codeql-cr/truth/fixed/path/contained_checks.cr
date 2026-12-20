@@ -44,3 +44,40 @@ class RawOrContainedFiles
     context.response.print File.read(full)
   end
 end
+
+# Serves a file under the root, and checks where the expanded path is.
+class ReadThenCheckedFiles
+  include HTTP::Handler
+
+  def initialize(@root : String)
+  end
+
+  def call(context : HTTP::Server::Context) : Nil
+    sought = context.request.query_params["file"]? || ""
+    full = File.expand_path(File.join(@root, sought))
+    raise ArgumentError.new("outside the folder") unless full.starts_with?("#{@root}/")
+    body = File.read(full)
+    context.response.print body
+  end
+end
+
+# Makes the folder an upload goes in, under the root, and checks where it is.
+class AlbumFolders
+  include HTTP::Handler
+
+  def initialize(@root : String)
+  end
+
+  def call(context : HTTP::Server::Context) : Nil
+    album = context.request.query_params["album"]? || ""
+    folder = prepared_folder!(@root, File.join(@root, album))
+    context.response.print folder
+  end
+
+  private def prepared_folder!(root : String, path : String) : String
+    full = File.expand_path(path)
+    raise ArgumentError.new("outside the folder") unless full.starts_with?("#{root}/")
+    Dir.mkdir_p(full)
+    full
+  end
+end

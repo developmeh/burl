@@ -403,9 +403,36 @@ predicate isBarrier(Ast::AstNode n, string kind) {
     or
     testGuards(n, keyOf(n))
     or
-    // What a join gives back: the join is where a part from outside is
-    // reported, so the path it makes is not reported again where it is used.
+    // What a join gives back: the join is where a part after the first is
+    // reported, so the path it makes is not reported again where it is
+    // used. A first part goes on through `firstPartOf`, in `flowsTo`.
     exists(joinedPart(n.(Ast::Call), _))
+  )
+}
+
+/**
+ * Holds if `mid` is the first part of the join `n`: `File.join(mid, ...)`,
+ * `Path.new(mid, ...)`, `Path[mid, ...]`, `mid / part` on a path, or the
+ * array `mid` joined with a slash. A join reports the parts after its
+ * first, so a value that comes in as the first part goes on in the path
+ * the join makes, to be reported where that path is used.
+ */
+private predicate firstPartOf(Ast::AstNode mid, Ast::Call n) {
+  exists(string how | exists(joinedPart(n, how)) |
+    how = ["File.join", "Path.new", "Path[]"] and mid = n.getArgs(0)
+    or
+    how = ["Path#/", "Array#join"] and mid = n.getObj()
+  )
+}
+
+/**
+ * Holds if `mid` is a part after the first of the array `n` that a join
+ * with a slash is called on: reported at the join, so it does not go on
+ * into the array.
+ */
+private predicate laterArrayPart(Ast::AstNode mid, Ast::ArrayLiteral n) {
+  exists(Ast::Call c, int i |
+    exists(joinedPart(c, "Array#join")) and n = c.getObj() and i > 0 and mid = n.getElements(i)
   )
 }
 
@@ -414,8 +441,16 @@ predicate flowsTo(Ast::AstNode source, Ast::AstNode n, string kind) {
   isSource(source, _) and n = source and kind = ["shell", "sql", "path"]
   or
   exists(Ast::AstNode mid |
-    flowsTo(source, mid, kind) and localStep(mid, n) and not isBarrier(n, kind)
+    flowsTo(source, mid, kind) and
+    localStep(mid, n) and
+    not isBarrier(n, kind) and
+    not (kind = "path" and laterArrayPart(mid, n))
   )
+  or
+  // The path a join makes stops what came in after the first part, and
+  // carries on what came in as the first part.
+  kind = "path" and
+  exists(Ast::AstNode mid | flowsTo(source, mid, kind) and firstPartOf(mid, n))
 }
 
 /** Holds if `n` is on a way from `source` to the sink `sink`. */

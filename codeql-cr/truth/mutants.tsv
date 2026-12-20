@@ -47,7 +47,7 @@ join-path-slash	lib/SecuritySinks.qll	  c.getName() = "/" and	  none() and	path/
 path-value-start	lib/SecuritySinks.qll	  isCallOn(n.(Ast::Call), "Path", ["[]", "new"])	  none()	path/path_slash flawed	-
 path-value-chain	lib/SecuritySinks.qll	  n.(Ast::Call).getName() = "/" and isPathValue(n.(Ast::Call).getObj())	  none()	path/path_chain flawed	-
 sink-whole-path	lib/LocalFlow.qll	  kind = "path" and n = wholePath(c, how)	  none()	path/whole_path_open flawed (taint)	-
-whole-path-not-pasted	lib/SecuritySinks.qll	  not result instanceof Ast::StringInterpolation and	  any() and	LocalTaint fixture (a pasted path read as a whole path too)	-
+whole-path-not-pasted	lib/SecuritySinks.qll	    not result instanceof Ast::StringInterpolation and	    any() and	LocalTaint fixture (a pasted path read as a whole path too)	-
 barrier-join	lib/LocalFlow.qll	    exists(joinedPart(n.(Ast::Call), _))	    none()	path/url_segment and remote/resource fixed (the later read of a joined path)	-
 opt-sink	lib/LocalFlow.qll	  exists(string way | shellOut(c, way) and isOptionPlace(c, n) |	  exists(string way | shellOut(c, way) and none() |	remote/req_whole_argument flawed (taint), LocalTaint fixture found_as_an_option	-
 opt-dashdash	lib/SecuritySinks.qll	    not exists(int j | j < i and list.getElements(j).(Ast::StringLiteral).getValue() = "--")	    any()	the fixed shell twins with -- (taint)	-
@@ -67,7 +67,7 @@ list-taint	lib/LocalFlow.qll	  exists(Ast::Var v | v = n | listGuards(v, v.getNa
 list-includes	lib/SecuritySinks.qll	  result.getName() = "includes?" and	  none() and	sql/order_column fixed (CONST.includes?)	-
 list-in	lib/SecuritySinks.qll	  result.getName() = "in?" and	  none() and	sql/list_check fixed (name.in?(CONST))	-
 list-constant	lib/SecuritySinks.qll	  result.getObj() instanceof Ast::Path and	  any() and	sql/list_check flawed (a list from the request)	-
-callee-anchored	lib/SecuritySinks.qll	        .regexpMatch("\\\\A\\[[A-Za-z0-9_-]+\\](\\{[0-9]+(,[0-9]*)?\\}|\\+)\\\\z") and	        .regexpMatch(".*") and	path/checked_callee flawed (an unanchored regex)	-
+callee-anchored	lib/SecuritySinks.qll	        .regexpMatch("\\\\A\\[([A-Za-z0-9_]|[a-z]-[a-z]|[A-Z]-[A-Z]|[0-9]-[0-9])+-?\\](\\{[0-9]+(,[0-9]*)?\\}|\\+)\\\\z") and	        .regexpMatch(".*") and	path/checked_callee flawed (an unanchored regex)	-
 callee-raises	lib/SecuritySinks.qll	    branchStops(check.getThen()) and	    any() and	path/checked_callee flawed (a check that only logs)	-
 callee-returns	lib/SecuritySinks.qll	    bodyValue(d.getBody()).(Ast::Var).getName() = p	    any()	none: no realistic flawed shape checks one value and gives back another; kept so such a method is not read as checked	-
 callee-local	lib/SecuritySinks.qll	      isCheckedNameCall(a.getValue())	      any()	path/checked_callee flawed (syntax)	-
@@ -85,3 +85,13 @@ getter-key-syntax	src/security/code-scanning/UncheckedPathJoin.ql	  not testGuar
 getter-no-args	lib/SecuritySinks.qll	    not exists(c.getArgs(0)) and	    any() and	none: reading a call with arguments as the same value twice clears nothing the set holds; kept because such a call can give a different value each time	-
 getter-no-block	lib/SecuritySinks.qll	    not exists(c.getBlock()) and	    any() and	none: as getter-no-args, for a call with a block	-
 scope-script	lib/SecuritySinks.qll	  not exists(enclosingDef(a)) and	  none() and	path/script_checked and path/link_argument fixed (a check at the top level)	-
+first-part-carried	lib/LocalFlow.qll	  exists(Ast::AstNode mid | flowsTo(source, mid, kind) and firstPartOf(mid, n))	  none()	path/first_part flawed (taint, all three joins)	-
+first-part-args	lib/LocalFlow.qll	    how = ["File.join", "Path.new", "Path[]"] and mid = n.getArgs(0)	    how = ["File.join", "Path.new", "Path[]"] and mid = n.getArgs(1)	path/first_part flawed (taint, File.join)	-
+first-part-path-only	lib/LocalFlow.qll	    how = ["Path#/", "Array#join"] and mid = n.getObj()	    how = "Path#/" and mid = n.getObj()	path/first_part flawed (taint, Array#join)	-
+later-array-part	lib/LocalFlow.qll	    not (kind = "path" and laterArrayPart(mid, n))	    any()	path/array_join flawed (a later part reported again where the joined path is used)	-
+read-between-inline	lib/SecuritySinks.qll	    not readBetween(d, i, check, x) and	    any() and	path/contained_checks flawed (read before the check, inline)	-
+read-between-helper	lib/SecuritySinks.qll	    not readBetween(d, i, j, x) and	    any() and	path/contained_checks flawed (folder made before the check, syntax)	-
+read-between-after-set	lib/SecuritySinks.qll	    endsBefore(b.getExpressions(i), r) and	    exists(b.getExpressions(i)) and	path/contained_checks fixed (the check's own read counts as before it)	-
+read-between-before-check	lib/SecuritySinks.qll	    endsBefore(r, b.getExpressions(j))	    exists(b.getExpressions(j))	path/contained_checks fixed (the check and the value given back count as between)	-
+class-range-dash	lib/SecuritySinks.qll	        .regexpMatch("\\\\A\\[([A-Za-z0-9_]|[a-z]-[a-z]|[A-Z]-[A-Z]|[0-9]-[0-9])+-?\\](\\{[0-9]+(,[0-9]*)?\\}|\\+)\\\\z") and	        .regexpMatch("\\\\A\\[[A-Za-z0-9_-]+\\](\\{[0-9]+(,[0-9]*)?\\}|\\+)\\\\z") and	path/checked_callee flawed (a class from - to 9)	-
+whole-path-pasted-first	lib/SecuritySinks.qll	    result = arg.(Ast::StringInterpolation).getExpressions(0) and	    none() and	path/first_part flawed (taint, the pasted form)	-

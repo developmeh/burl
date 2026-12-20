@@ -67,7 +67,7 @@ path/temp_name_parts	fixed/path/temp_name_parts.cr	8	path = File.join(dir	path	r
 path/link_argument	flawed/path/link_argument.cr	7	puts File.read	path	remote	must	known-miss	must	taint:source	a path from a link on the command line
 path/link_argument	flawed/path/link_argument.cr	7	puts File.read	path	local	-	known-false	-	taint:wrong-kind	the same line read from ARGV as local input; a link is remote by ruling
 path/link_argument	fixed/path/link_argument.cr	7	puts File.read	path	remote	must-not	must-not	must-not	-	read only when the name matches an anchored class
-path/link_argument	fixed/path/link_argument.cr	7	puts File.read	path	local	-	must-not	-	-	the same line read from ARGV as local input; checked at the top level, so not reported
+path/link_argument	fixed/path/link_argument.cr	7	puts File.read	path	local	-	known-false	-	taint:false-source	the same line read from ARGV as local input; the name is checked at the top level, and the folder from ENV in the first place of the joins is carried to the read
 remote/headers	flawed/remote/headers.cr	13	@db.exec(	sql	remote	must	must	must	-	a request header
 remote/headers	fixed/remote/headers.cr	13	@db.exec(	sql	remote	must-not	must-not	must-not	-	a bound parameter
 remote/form_params	flawed/remote/form_params.cr	9	tagged = system(	shell	remote	must	must	must	-	a form field
@@ -134,4 +134,18 @@ shell/tool_registry	flawed/shell/tool_registry.cr	14	status = Process.run(TOOLS[
 shell/tool_registry	fixed/shell/tool_registry.cr	11	status = Process.run(TOOLS[tool]?	shell	remote	must-not	must-not	must-not	-	the program comes from a constant table of fixed text that nothing changes
 path/getter_check	flawed/path/getter_check.cr	14	context.response.print File.read	path	remote	must	must	must	-	the path of a link checked only for being empty
 path/getter_check	fixed/path/getter_check.cr	14	context.response.print File.read	path	remote	must-not	must-not	must-not	-	the path of the link is checked against an anchored class before it is read
-path/script_checked	flawed/path/script_checked.cr	5	puts File.read(File.join(notes, note))	path	local	must-not	must-not	must-not	-	a script checks the name at its top level before it reads it
+path/script_checked	flawed/path/script_checked.cr	5	puts File.read(File.join(notes, note))	path	local	must-not	known-false	must-not	taint:false-source	a script checks the name at its top level before it reads it; the folder from ENV in the first place of the joins is carried to the read
+path/first_part	flawed/path/first_part.cr	9	File.read(File.join(profile	path	remote	known-miss	must	must	syntax:sink	a folder from the request in the first place of File.join
+path/first_part	fixed/path/first_part.cr	10	File.read(File.join(profile	path	remote	must-not	must-not	must-not	-	the folder is checked against an anchored class first
+path/first_part	flawed/path/first_part.cr	19	File.read(Path[folder]	path	remote	known-miss	must	must	syntax:sink	a folder from the request in the first place of Path#/
+path/first_part	fixed/path/first_part.cr	21	File.read(Path[folder]	path	remote	must-not	must-not	must-not	-	the folder is checked against an anchored class first
+path/first_part	flawed/path/first_part.cr	29	File.read([owner	path	remote	known-miss	must	must	syntax:sink	a folder from the request in the first place of Array#join
+path/first_part	fixed/path/first_part.cr	32	File.read([owner	path	remote	must-not	must-not	must-not	-	the folder is checked against an anchored class first
+path/first_part	flawed/path/first_part.cr	39	File.read("#{account}	path	remote	known-miss	must	must	syntax:sink	a folder from the request pasted first into the path
+path/first_part	fixed/path/first_part.cr	43	File.read("#{account}	path	remote	must-not	must-not	must-not	-	the folder is checked against an anchored class first
+path/contained_checks	flawed/path/contained_checks.cr	58	File.join(@root, sought))	path	remote	must	must	must	-	the expanded path is read before the check that it is under the root
+path/contained_checks	fixed/path/contained_checks.cr	57	File.join(@root, sought))	path	remote	must-not	must-not	must-not	-	the expanded path is checked to be under the root before it is read
+path/contained_checks	flawed/path/contained_checks.cr	74	folder = prepared_folder!(	path	remote	must	must	must	-	the checking method makes the folder before it checks that it is under the root
+path/contained_checks	fixed/path/contained_checks.cr	73	folder = prepared_folder!(	path	remote	must-not	known-false	must-not	taint:check-in-callee	the checking method checks that the folder is under the root before it makes it
+path/checked_callee	flawed/path/checked_callee.cr	53	"#{theme}.css"	path	remote	must	must	must	-	the class is written from - to 9, which holds . and /
+path/checked_callee	fixed/path/checked_callee.cr	53	"#{theme}.css"	path	remote	must-not	must-not	must-not	-	the method gives the name back only when it is digits, lowercase letters and dashes

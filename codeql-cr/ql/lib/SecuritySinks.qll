@@ -204,7 +204,8 @@ Ast::AstNode joinedPart(Ast::Call c, string how) {
  * a whole path, not a string with values pasted into it (`joinedPart` reads
  * those): `how` names the call. A program opens whole paths of its own all
  * the time, so this is a sink only for a value from a source (LocalFlow),
- * never for the syntax queries.
+ * never for the syntax queries. A value pasted first into a path string
+ * (`"#{dir}/settings.json"`) is where that path starts, and is one too.
  */
 Ast::AstNode wholePath(Ast::Call c, string how) {
   pathName(c.getObj()) = ["File", "Dir", "FileUtils"] and
@@ -214,9 +215,15 @@ Ast::AstNode wholePath(Ast::Call c, string how) {
       "copy", "link", "symlink", "children", "entries", "mkdir", "mkdir_p", "rm", "rm_r", "rm_rf",
       "cp", "cp_r", "mv"
     ] and
-  result = pathArgument(c) and
-  not result instanceof Ast::StringInterpolation and
-  how = pathName(c.getObj()) + "." + c.getName() + " with a whole path"
+  exists(Ast::AstNode arg | arg = pathArgument(c) |
+    result = arg and
+    not result instanceof Ast::StringInterpolation and
+    how = pathName(c.getObj()) + "." + c.getName() + " with a whole path"
+    or
+    result = arg.(Ast::StringInterpolation).getExpressions(0) and
+    not result instanceof Ast::StringLiteral and
+    how = pathName(c.getObj()) + "." + c.getName() + " with a pasted first part"
+  )
 }
 
 /** Gets a value inside the joined part `part`: the part, or what is pasted into it. */
@@ -459,7 +466,10 @@ predicate isHexDigestCall(Ast::Call c) {
  * Holds if `d` takes one parameter, first raises unless the parameter
  * matches an anchored regex of one class of letters, digits, `_` and `-`
  * repeated (`/\A[0-9a-f]{32}\z/`), and then gives the parameter back. What
- * such a method gives back holds no `/` and no `.`.
+ * such a method gives back holds no `/` and no `.`. In the class, `-` is
+ * read only as a range between two lowercase letters, two capitals or two
+ * digits, or as the last character: `[--9]` runs from `-` to `9` and holds
+ * `.` and `/`.
  */
 private predicate isCheckedNameDef(Ast::Def d) {
   exists(string p, Ast::Unless check, Ast::Call test |
@@ -474,7 +484,7 @@ private predicate isCheckedNameDef(Ast::Def d) {
         .getValue()
         .(Ast::StringLiteral)
         .getValue()
-        .regexpMatch("\\\\A\\[[A-Za-z0-9_-]+\\](\\{[0-9]+(,[0-9]*)?\\}|\\+)\\\\z") and
+        .regexpMatch("\\\\A\\[([A-Za-z0-9_]|[a-z]-[a-z]|[A-Z]-[A-Z]|[0-9]-[0-9])+-?\\](\\{[0-9]+(,[0-9]*)?\\}|\\+)\\\\z") and
     branchStops(check.getThen()) and
     bodyValue(d.getBody()).(Ast::Var).getName() = p
   )
@@ -648,6 +658,21 @@ private predicate raisesUnlessUnder(Ast::Def d, int j, string x, string root) {
   )
 }
 
+/**
+ * Holds if the local `x` is read in `d` after statement `i` of its body
+ * ends and before statement `j` starts: the path is used before its check.
+ */
+pragma[nomagic]
+private predicate readBetween(Ast::Def d, int i, int j, string x) {
+  exists(Ast::Expressions b, Ast::Var r |
+    b = d.getBody() and
+    r.getName() = x and
+    enclosingDef(r) = d and
+    endsBefore(b.getExpressions(i), r) and
+    endsBefore(r, b.getExpressions(j))
+  )
+}
+
 /** Holds if `d` gives the local `name` a value more than once, or with an operator, or at all when `once` is false. */
 bindingset[d, name]
 private predicate setsMoreThan(Ast::Def d, string name, boolean once) {
@@ -666,6 +691,7 @@ private predicate isContainmentDef(Ast::Def d, int p, int r) {
     expandsInto(d, i, x, path) and
     raisesUnlessUnder(d, j, x, root) and
     j > i and
+    not readBetween(d, i, j, x) and
     bodyValue(d.getBody()).(Ast::Var).getName() = x and
     path = d.getArgs(p).getName() and
     root = d.getArgs(r).getName() and
@@ -703,12 +729,13 @@ predicate isContainmentGuardedJoin(Ast::Call c) {
  * Holds if the join `c` is checked in place to stay under its root:
  * statement `i` of a method is `x = File.expand_path(c)`, `c` is
  * `File.join(root, ...)` with `root` a local or an instance variable, and a
- * later statement raises unless `x` starts with `"#{root}/"`. N8's limits
+ * later statement raises unless `x` starts with `"#{root}/"`, with no read
+ * of `x` between the two (`readBetween`). N8's limits
  * hold: links are not resolved, and a root that is empty or relative at
  * run time is not seen.
  */
 predicate isInlineContainedJoin(Ast::Call c) {
-  exists(Ast::Def d, int i, string x, string root, Ast::Assign a, Ast::Call e |
+  exists(Ast::Def d, int i, int check, string x, string root, Ast::Assign a, Ast::Call e |
     a = d.getBody().(Ast::Expressions).getExpressions(i) and
     e = a.getValue() and
     isCallOn(e, "File", "expand_path") and
@@ -717,7 +744,8 @@ predicate isInlineContainedJoin(Ast::Call c) {
     isCallOn(c, "File", "join") and
     root = variableName(c.getArgs(0)) and
     x = a.getTarget().(Ast::Var).getName() and
-    raisesUnlessUnder(d, _, x, root) and
+    raisesUnlessUnder(d, check, x, root) and
+    not readBetween(d, i, check, x) and
     not setsMoreThan(d, x, true)
   )
 }
