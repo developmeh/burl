@@ -41,7 +41,7 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *router* [--bind=_ADDRESS_] [--port=_N_] [--print-code[=true|false]]++
 *burl-backend* *router* (attach _PATH_[=_NAME_]|detach _NAME_|pause _NAME_|resume _NAME_|receive _NAME_ (on|off)|compact [_NAME_]|list)++
 *burl-backend* *router* upgrade (_NAME_|all)++
-*burl-backend* *router* (pairs|accept _ID_|refuse _ID_|links _NAME_|sign-out _NAME_ _ID_|stop|stop _NAME_ _KEY_|start _NAME_ _KEY_|revoke-key _NAME_ _KEY_)++
+*burl-backend* *router* (pairs|accept _ID_|refuse _ID_|links _NAME_|sign-out _NAME_ _ID_|stop|stop _NAME_ _KEY_|start _NAME_ _KEY_|revoke-key _NAME_ _KEY_|sign-key [_NAME_])++
 *burl-backend* *router* lan (on|off|status)++
 *burl-backend* *router* menu++
 *burl-backend* *code* [_NAME_ [--hide]]++
@@ -654,6 +654,22 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	running router, which holds the notebook open, and refuses a _KEY_ that
 	is not linked there. A key that is not in your ssh-agent is refused with
 	"Run ssh-add, then retry."
+
+*router* *sign-key* [_NAME_]
+	Sign this computer's key for the notebooks the router serves, so phones
+	and desks paired with them keep the key when it changes. It signs a
+	statement with your own ssh-agent key, as *accept* signs a half, and the
+	router keeps it and serves it from every notebook whose file has the same
+	owner key: one signature covers all of them, and it lasts across
+	restarts. With _NAME_ it signs for that notebook's owner key; with no
+	_NAME_, for every owner key among the notebooks being served that is
+	yours, and it skips the others with a line each. A notebook already
+	signed asks nothing of your agent. *router list* says "key not signed"
+	under each serving notebook that still needs it. *accept* signs it too,
+	after the half, when the notebook has none; if that second signature
+	does not happen the pairing still stands, and *accept* says to run
+	*sign-key*. It needs the running router. Run it as the user the router
+	runs as.
 
 *router* *lan* (*on*|*off*|*status*)
 	Whether the router listens on every interface (the LAN) when it starts

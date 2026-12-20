@@ -139,13 +139,21 @@ module Burl
       end
 
       # Whether notebook `name` serves a statement by the root its file reads
-      # for this host key. What a notebook's row would say about it is
-      # Paul's; `Service#row` is where it would be read.
+      # for this host key.
       def statement_held?(name : String) : Bool
         entry = entry!(name, "this computer's key cannot be signed for it")
         root = @identity.for_file(entry.database.path) || return false
         held = entry.host.host_statement || return false
         held.root == root.fingerprint && Serve::HostStatement.verify?(root, @host_key.pair.public_key, held.sent)
+      end
+
+      # What notebook `name`'s row says about this computer's key (plan
+      # 2622, HK5b): `statement_held?`, or nil when it is not being served or
+      # its file reads no root, so there is nothing to sign.
+      def key_signed(name : String) : Bool?
+        entry = @entries[name]? || return nil
+        return nil unless @identity.for_file(entry.database.path)
+        statement_held?(name)
       end
 
       # What a caller needs to sign home's root's statement for notebook

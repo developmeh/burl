@@ -3,6 +3,7 @@ require "../serve"
 require "./settings"
 require "./service"
 require "./hosts"
+require "./statement"
 
 module Burl
   module Router
@@ -163,10 +164,16 @@ module Burl
         unless address.loopback?
           stdout.puts "this is reachable from the network; the transfer is not encrypted"
         end
-        service.rows.each do |row|
-          stdout.puts "#{row.address}  #{row.name}  #{row.state}#{row.detail.try { |why| " (#{why})" }}"
-        end
+        service.rows.each { |row| stdout.puts line(row) }
         stdout.flush
+      end
+
+      # One notebook's start line: its address, name and state, and why in
+      # brackets when there is something to say: the row's detail, or that
+      # this computer's key is not signed for it (plan 2622, HK5b).
+      def self.line(row : Row) : String
+        why = row.detail || (Statement::ROW.call(row.name) if row.key_signed == false)
+        "#{row.address}  #{row.name}  #{row.state}#{why.try { |text| " (#{text})" }}"
       end
     end
   end

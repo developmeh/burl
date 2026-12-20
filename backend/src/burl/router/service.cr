@@ -58,6 +58,13 @@ module Burl
         raise Refused.new("#{name} is not being served, so this computer's key cannot be signed for it")
       end
 
+      # Whether serving notebook `name` serves home's root's statement for
+      # this computer's key (plan 2622, HK5b); nil when there is no root to
+      # sign one. The default says nothing.
+      def key_signed(name : String) : Bool?
+        nil
+      end
+
       # Ends `key`'s key in notebook `name`, signed by home; the rows written.
       def revoke_key(name : String, key : String, signature : Bytes) : Int32
         raise Refused.new("#{name} is not being served, so its keys cannot be ended")
@@ -209,9 +216,14 @@ module Burl
       # when there is no file or it is not a notebook (plan 1723 UPGRADE:
       # `router list` shows it beside the router's own).
       getter format : Int32? = nil
+      # Plan 2622, HK5b: for a serving notebook, whether this computer's key
+      # is signed for it; nil when it is not serving, when its file reads no
+      # root, and from a service that does not say. The terminal prints it;
+      # the router window does not read it until its frames are drawn (HK6).
+      getter key_signed : Bool? = nil
 
       def initialize(@name : String, @path : String, @address : String, @state : String, @detail : String? = nil,
-                     @receive : Bool = false)
+                     @receive : Bool = false, @key_signed : Bool? = nil)
         @format = File.file?(@path) ? Migrate.stamped_version(@path) : nil
       end
     end
@@ -622,7 +634,9 @@ module Burl
         if why = @failed[notebook.name]?
           return Row.new(notebook.name, notebook.path, address, "failed", why, notebook.receive)
         end
-        Row.new(notebook.name, notebook.path, address, @hosting.state(notebook.name) || "attached", nil, notebook.receive)
+        state = @hosting.state(notebook.name) || "attached"
+        signed = state == "serving" ? @hosting.key_signed(notebook.name) : nil
+        Row.new(notebook.name, notebook.path, address, state, nil, notebook.receive, signed)
       end
     end
   end

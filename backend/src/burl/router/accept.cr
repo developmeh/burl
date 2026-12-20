@@ -4,6 +4,7 @@ require "../identity_link"
 require "./settings"
 require "./control"
 require "./wire"
+require "./statement"
 
 module Burl
   module Router
@@ -19,10 +20,18 @@ module Burl
     # identity as (`identity.json` in the same config directory, plan 1629
     # D11): anyone else is told so before the agent is asked.
     module Accept
+      # The notebook a request was accepted into, and the line about this
+      # computer's key (plan 2622, HK5b): nil when the notebook already
+      # served home's root's statement for it.
+      record Accepted, notebook : String, key_line : String?
+
       # Signs home's half of `request` through `identity` and sends it with
-      # `control`; the notebook it was accepted into. Raises `Refused` with
-      # a sentence for each way it cannot, and the request stays waiting.
-      def self.run(request : Pending, identity : Identity::Store, control : Control::Client = Control::Client.new) : String
+      # `control`. Raises `Refused` with a sentence for each way it cannot,
+      # and the request stays waiting. Once the half is accepted, signs
+      # home's root's statement for this computer's key when the notebook
+      # serves none (`Statement.after_accept`), which never raises: the
+      # pairing stands whatever it says.
+      def self.run(request : Pending, identity : Identity::Store, control : Control::Client = Control::Client.new) : Accepted
         home = request.home || raise Refused.new(
           "the router service reads no identity for #{request.path}, so it has no root to accept as; " \
           "set identity up for that file as the user the service runs as, then try again")
@@ -35,10 +44,13 @@ module Burl
           raise Refused.new("the service reads #{home} as home's root for #{request.notebook}, " \
                             "and your key for it is #{mine.fingerprint}; run this as the user the service runs as")
         end
-        half = identity.signer(mine).sign(Identity::Link.statement(notebook, home, request.asker))
-        control.call("accept", {"id" => request.id, "half" => Base64.strict_encode(half)})["notebook"].as_s
-      rescue ex : Identity::SignRefused
-        raise Refused.new(ex.message.to_s)
+        half = begin
+          identity.signer(mine).sign(Identity::Link.statement(notebook, home, request.asker))
+        rescue ex : Identity::SignRefused
+          raise Refused.new(ex.message.to_s)
+        end
+        accepted = control.call("accept", {"id" => request.id, "half" => Base64.strict_encode(half)})["notebook"].as_s
+        Accepted.new(accepted, Statement.after_accept(accepted, mine, identity, control))
       end
     end
   end

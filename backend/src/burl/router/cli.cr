@@ -36,13 +36,14 @@ module Burl
                burl-backend router stop
                burl-backend router stop NAME KEY
                burl-backend router revoke-key NAME KEY
+               burl-backend router sign-key [NAME]
                burl-backend router lan on | off | status
                burl-backend router start NAME KEY
                burl-backend router menu
                burl-backend router list
         TEXT
 
-      # `identity` is what `accept` signs through: the caller's own agent.
+      # `identity` is what `accept`, `revoke-key` and `sign-key` sign through: the caller's own agent.
       def self.run(argv : Array(String), stdout : IO, stderr : IO,
                    identity : Identity::Store = Identity::Store.new) : Int32
         args = argv[1..]? || [] of String
@@ -64,6 +65,7 @@ module Burl
         when "sign-out"   then SignInCLI.sign_out(args, stdout, stderr, show_usage)
         when "stop"       then PairingCLI.stop(false, args, stdout, stderr, show_usage)
         when "revoke-key" then PairingCLI.revoke_key(args, identity, stdout, stderr, show_usage)
+        when "sign-key"   then PairingCLI.sign_key(args, identity, stdout, stderr, show_usage)
         when "lan"        then lan(args, stdout, stderr)
         when "start"      then PairingCLI.stop(true, args, stdout, stderr, show_usage)
         else                   usage(stderr)
@@ -252,6 +254,8 @@ module Burl
                       "#{row.address.ljust(address_width)}  #{row.path}"
           why = row.detail || upgrade_hint(row)
           why.try { |text| stdout.puts "#{" " * name_width}  #{text}" }
+          # Plan 2622, HK5b: only a service that says the key is not signed; nil says nothing.
+          stdout.puts "#{" " * name_width}  #{Statement::ROW.call(row.name)}" if row.key_signed == false
         end
       end
 

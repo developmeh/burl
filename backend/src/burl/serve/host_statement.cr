@@ -2,6 +2,7 @@ require "base64"
 require "digest/sha256"
 require "json"
 require "../identity"
+require "../identity_host_statement"
 require "../paths"
 require "../ssh_agent"
 require "./host_key_file"
@@ -17,7 +18,7 @@ module Burl
     # and the asker checks it against the host key `/host` proved in the
     # same meeting.
     module HostStatement
-      TAG = "burl host statement v1"
+      TAG = Identity::HostStatementText::TAG
 
       # A statement as it is sent: when it was made, and the root's
       # signature. The two fingerprints are the asker's to know.
@@ -35,13 +36,9 @@ module Burl
         end
       end
 
+      # The bytes signed, built in one place for the serve tree and a router's client alike.
       def self.statement(root_fingerprint : String, host_fingerprint : String, made_at : Int64) : Bytes
-        SshAgent::Writer.build do |w|
-          w.string(TAG)
-          w.string(root_fingerprint)
-          w.string(host_fingerprint)
-          w.string(made_at.to_s)
-        end
+        Identity::HostStatementText.statement(root_fingerprint, host_fingerprint, made_at)
       end
 
       # `signer`'s root's statement for `pair`, made at `made_at`. Raises

@@ -47,12 +47,27 @@ module Burl
       end
 
       # A phone's request is signed with your agent; a browser's sign-in is allowed, and signs nothing.
+      # Then, when the notebook serves none, home's root's statement for this computer's key: its line follows.
       def self.accept(args : Array(String), identity : Identity::Store, stdout : IO, stderr : IO, usage : Proc(Int32)) : Int32
         return usage.call unless args.size == 1
         request = find!(args[0])
         return SignInCLI.allow(request, stdout) if request.is_a?(SignInRequest)
-        notebook = Accept.run(request, identity)
-        stdout.puts "accepted #{Identity::Words.for(request.asker) || request.asker} into #{notebook}"
+        accepted = Accept.run(request, identity)
+        stdout.puts "accepted #{Identity::Words.for(request.asker) || request.asker} into #{accepted.notebook}"
+        accepted.key_line.try { |line| stdout.puts line }
+        0
+      end
+
+      # `sign-key [NAME]` (plan 2622, HK5b): home's root's statement for this
+      # computer's key, signed with your agent, for NAME's root, or for every
+      # root among the notebooks being served that your key is.
+      def self.sign_key(args : Array(String), identity : Identity::Store, stdout : IO, stderr : IO, usage : Proc(Int32)) : Int32
+        return usage.call unless args.size <= 1
+        if name = args.first?
+          stdout.puts Statement.run(name, identity).line
+        else
+          Statement.all(identity).each { |line| stdout.puts line }
+        end
         0
       end
 
