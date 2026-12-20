@@ -66,3 +66,14 @@ router-10-five-notebooks	840x560
 router-10-eight-top	840x560
 router-10-eight-end-tall	840x960
 router-10-eight-end	840x560
+# Plan 2745 HK6e (frames F7a and F7b on 2746, approved): "key not signed" on each serving row whose key is not signed;
+# a notebook's page with Sign this computer's key in its four states (not signed, waiting, signed, did not sign), a
+# refusal in the Serve panel's words (no ssh-agent), a refusal long enough to wrap, and the band above a waiting request.
+router-hk6e-list-key-not-signed	840x560
+router-hk6e-sign-not-signed	840x560
+router-hk6e-sign-waiting	840x560
+router-hk6e-sign-signed	840x560
+router-hk6e-sign-did-not-sign	840x560
+router-hk6e-sign-no-agent	840x560
+router-hk6e-sign-long-refusal	840x560
+router-hk6e-sign-with-request	840x560
