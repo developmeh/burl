@@ -744,6 +744,19 @@ module Burl
           end
         end
       end
+
+      # "host:port" for `url`, as a found row's address and port are spelled,
+      # for the row's trusted chip (`#signed_synced?`).
+      def sync_address(url : String) : String?
+        uri = URI.parse(url)
+        host = uri.host.presence || return nil
+        # Bare, as an advert spells an IPv6 address (burl-support2's Low 2 on
+        # 44e9b5f1). A URL typed by name (nixos.local) matches no advert's
+        # address, so that row stays amber after a sync: the safe direction.
+        "#{host.lchop('[').rchop(']')}:#{uri.port || 80}"
+      rescue URI::Error
+        nil
+      end
     end
   end
 end
