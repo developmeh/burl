@@ -144,4 +144,69 @@ describe "the one-item built-ins (plan 430, RL8 unit 4a)" do
                                                                      "| Read a book +fun | 2026-12-19 |"])
     end
   end
+
+  # Frame rl8-15 in run mode (RL8 unit 3b2): the Inbox's 37th task is
+  # rewritten while the run is going, just before its move, as a write
+  # landing mid-run would be. This host is the spec's own, not a product
+  # hook (burl-coordinator, 2026-12-19); the render scenario reaches the
+  # same failure by stepping, with an `external-sql:` step between.
+  #
+  # Predicted: the move refuses at task 37 with its own words, the call
+  # keeps nothing (36 moves and 36 rows read not kept), Today and Filed are
+  # as they were, and the 37th is the item the panel names, counted by the
+  # calls on the rest down to the failure. The rewrite itself is inside
+  # the call's one write window, so it is taken back with the rest and
+  # the Inbox reads as before.
+  it "refuses at task 37 when its line changed mid-run, and keeps none of the call" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      body = (1..40).map { |k| k == 37 ? "Pay the rent +home" : "Task #{k} +home" }.join('\n')
+      inbox = notes.create(nil, "Inbox", format: "todotxt", body: body)
+      today = notes.create(nil, "Today", format: "todotxt", body: "Walk +health")
+      filed = notes.create(nil, "Filed", format: "markdown", body: "| Task | Date |\n| --- | --- |")
+      recipe = notes.create(nil, "File the new tasks", body: OI_RECIPE, format: "recipe")
+      vocabulary = Burl::Recipe::Vocabulary.of(notes)
+      steps = Burl::Recipe::Run.plan(OI_RECIPE, "recipe", vocabulary, recipe.id).as(Array(Burl::Recipe::Run::Step))
+      host = OiChangingHost.new(notes, vocabulary, inbox.id, 37)
+      run = BurlRecipe::Run.new(host, steps, Time.utc(2026, 12, 19))
+      run.run!
+      run.status.failed?.should be_true
+      call = run.records[1]
+      call.leaves.find(&.outcome.failed?).not_nil!.reason
+        .should eq("Pay the rent +home changed in Inbox while the run was going")
+      call.leaves.count(&.outcome.not_kept?).should eq(72)
+      run.wrote?.should be_false
+      notes.find(today.id).not_nil!.body.should eq("Walk +health")
+      notes.find(filed.id).not_nil!.body.should eq("| Task | Date |\n| --- | --- |")
+      notes.find(inbox.id).not_nil!.body.should eq(body)
+      at = 1
+      current = call
+      while (child = current.children.find(&.outcome.failed?)) && child.step.rest
+        at += 1
+        current = child
+      end
+      at.should eq(37)
+    end
+  end
+end
+
+# The host a run asks, which rewrites the Inbox's "Pay the rent" line just
+# before the `at`th one-item move: what another writer landing mid-run
+# would do. Spec-local (see the example above).
+private class OiChangingHost < Burl::Recipe::Run::VerbsHost
+  @moves = 0
+
+  def initialize(notes : Burl::Notes, vocabulary : Burl::Recipe::Vocabulary, @inbox : Int64, @at : Int32)
+    super(notes, vocabulary)
+  end
+
+  def run(verb : String, args : JSON::Any) : BurlRecipe::Done
+    if verb == "tasks.move_one" && (@moves += 1) == @at
+      lines = notes.find(@inbox).not_nil!.body.split('\n')
+      index = lines.index!(&.starts_with?("Pay the rent"))
+      lines[index] = "Pay the rent +home due:2026-12-31"
+      notes.set_body(@inbox, lines.join('\n'))
+    end
+    super
+  end
 end
