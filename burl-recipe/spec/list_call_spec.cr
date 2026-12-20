@@ -260,15 +260,63 @@ describe "BurlRecipe, a verb that goes through a list" do
     host.lines(3_i64).should be_empty
   end
 
-  # REVIEW 2468 items 4 and 10: step into on a list call runs it whole,
-  # as step does, and pauses after it.
-  it "runs a list call whole on step into" do
+  # REVIEW 2468 items 4 and 10, frame rl8-10 (RL8 unit 3b2): step into on a
+  # list call pauses at it, read-only, and writes nothing; it enters no
+  # frame, since nothing pauses per item.
+  it "pauses at a list call on step into, writing nothing" do
+    host = list_host
+    run = list_run(host, [LIST_FILE], LIST_RECIPE)
+    run.step!
+    run.step_into!.should be_true
+    run.looking.should be(run.records[1])
+    run.frames.size.should eq 1
+    run.status.paused?.should be_true
+    run.records[1].outcome.pending?.should be_true
+    host.lines(1_i64).size.should eq 3
+    host.lines(2_i64).should eq ["Walk +health"]
+    host.lines(3_i64).should be_empty
+  end
+
+  # Frame rl8-10's WHAT STEP DOES NOW: step, after step into, runs the
+  # whole list as one write and pauses after the call.
+  it "runs the list call whole on the step after step into" do
     host = list_host
     run = list_run(host, [LIST_FILE], LIST_RECIPE)
     run.step!
     run.step_into!
-    run.frames.size.should eq 1
+    run.step!.should be_true
+    run.looking.should be_nil
+    run.records[1].outcome.written?.should be_true
+    host.lines(1_i64).should be_empty
     host.lines(3_i64).size.should eq 3
+  end
+
+  # ...and so does continue, and a second step into.
+  it "runs the list call whole on continue or a second step into" do
+    {:continue, :step_into}.each do |next_move|
+      host = list_host
+      run = list_run(host, [LIST_FILE], LIST_RECIPE)
+      run.step!
+      run.step_into!
+      next_move == :continue ? run.run! : run.step_into!
+      run.looking.should be_nil
+      host.lines(3_i64).size.should eq 3
+    end
+  end
+
+  # Stop while looking: the list call never ran, so nothing of it is
+  # written.
+  it "writes nothing of a list call stopped while step into shows it" do
+    host = list_host
+    run = list_run(host, [LIST_FILE], LIST_RECIPE)
+    run.step!
+    run.step_into!
+    run.stop!
+    run.looking.should be_nil
+    run.status.stopped?.should be_true
+    run.wrote?.should be_false
+    host.lines(1_i64).size.should eq 3
+    host.lines(3_i64).should be_empty
   end
 end
 
