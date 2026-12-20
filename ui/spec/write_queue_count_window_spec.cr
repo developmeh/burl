@@ -1,0 +1,236 @@
+require "./spec_helper"
+require "../src/burl_ui/*"
+
+# The footer's count while changes wait for the lock (plan 2623 slice 3,
+# REVIEW 2684 item 1, frames q2-1 to q2-4, approved as drawn): nothing for
+# 2 s, then "2 changes waiting for burl-mcp" in the save zone, or "another
+# program" when burl cannot name the holder, gone once the last change
+# lands. Helpers are prefixed `wqcw_`, since every ui spec shares one
+# binary.
+
+class Burl::UI::App
+  # One frame's worth of the queue: the clock moves a probe on, then the
+  # drain runs, as `#update` runs it.
+  def wqcw_probe! : Nil
+    @elapsed += HELD_PROBE_SECONDS
+    drain_queue!
+  end
+
+  # Who holds the lock, as the window will be told, instead of
+  # `Burl::LockHolder.name_of`: a spec's holder is a connection in this
+  # process, whose program name is the spec binary's.
+  def wqcw_holder_is(name : String?) : Nil
+    @queue_holder_lookup = ->(_path : String) { name.as(String?) }
+  end
+
+  # One frame's landing budget. `wqcw_window` lifts it, so a spec about
+  # what a landing does holds on a loaded machine: under load the 8 ms
+  # budget split one probe's landing in two, and s34 went red on it. The
+  # pacing has a spec of its own, below, with a budget of zero.
+  def wqcw_budget(budget : Time::Span) : Nil
+    @queue_frame_budget = budget
+  end
+
+  # A note as the notebook has it.
+  def wqcw_note(id : Int64) : Burl::Note
+    @notes.find(id).not_nil!
+  end
+end
+
+private def wqcw_hold_lock(path : String, &)
+  DB.open("sqlite3://#{URI.encode_path(File.expand_path(path))}") do |holder|
+    holder.using_connection do |conn|
+      conn.exec "BEGIN IMMEDIATE"
+      begin
+        yield
+      ensure
+        conn.exec "ROLLBACK"
+      end
+    end
+  end
+end
+
+# As ui.cr's frame loop runs a gesture, with its `Burl::Queued` arm.
+private def wqcw_frame(app : Burl::UI::App, &) : Nil
+  Burl::WriteTransaction.with_busy_timeout(0) { yield }
+rescue ex : Burl::Queued
+  app.note_queued!(ex)
+end
+
+# A notebook with notes Kept and Other, opened writable in a window of its
+# own, with the window's settings and recovered folder in a scratch
+# directory. Yields the window, the path and the two ids.
+private def wqcw_window(&)
+  previous = {ENV["BURL_UI_SETTINGS"]?, ENV[Burl::UI::Recovered::DIR_ENV]?}
+  with_test_dir do |dir|
+    ENV["BURL_UI_SETTINGS"] = File.join(dir, "settings.json")
+    ENV[Burl::UI::Recovered::DIR_ENV] = File.join(dir, "recovered")
+    path = File.join(dir, "n.burl")
+    db = Burl::Database.create(path)
+    begin
+      notes = Burl::Notes.new(db.db)
+      kept = notes.create(nil, "Kept", "first line", format: "markdown").id
+      other = notes.create(nil, "Other", "second line", format: "markdown").id
+      app = Burl::UI::App.new(notes, db)
+      app.wqcw_budget(1.hour)
+      yield app, path, kept, other
+    ensure
+      db.close
+      previous[0] ? (ENV["BURL_UI_SETTINGS"] = previous[0].not_nil!) : ENV.delete("BURL_UI_SETTINGS")
+      previous[1] ? (ENV[Burl::UI::Recovered::DIR_ENV] = previous[1].not_nil!) : ENV.delete(Burl::UI::Recovered::DIR_ENV)
+    end
+  end
+end
+
+# Two changes, as the goldens make them: a rename of Kept and typing in
+# Other, typed in more than one save.
+private def wqcw_two_changes(app : Burl::UI::App, kept : Int64, other : Int64) : Nil
+  app.spec_select!(kept)
+  wqcw_frame(app) { app.spec_step("rename,type:Groceries,rename-commit") }
+  app.spec_select!(other)
+  wqcw_frame(app) { app.spec_step("edit-body,type:more ,escape") }
+  wqcw_frame(app) { app.spec_step("edit-body,type:and more ,escape") }
+end
+
+describe "the footer while changes wait for the lock (plan 2623 slice 3)" do
+  it "says nothing for 2 s, then counts the changes and names the holder, and goes once they land" do
+    wqcw_window do |app, path, kept, other|
+      app.wqcw_holder_is("burl-mcp")
+      wqcw_hold_lock(path) do
+        wqcw_two_changes(app, kept, other)
+        app.queue_waiting?.should be_true
+        7.times { app.wqcw_probe! }
+        # 1.75 s: q2-1, the save zone reads as for any edit.
+        app.footer_save_state.should_not contain("waiting for")
+        app.wqcw_probe!
+        # 2 s: q2-2. Typing in Other counts once, over two saves.
+        app.footer_save_state.should eq("2 changes waiting for burl-mcp")
+        3.times { app.wqcw_probe! }
+        app.footer_save_state.should eq("2 changes waiting for burl-mcp")
+      end
+      # q2-4: the lock is free, one probe lands both, and the line goes.
+      app.wqcw_probe!
+      app.queue_waiting?.should be_false
+      # Both changes landed: the rename, and the typing, whole.
+      app.wqcw_note(kept).title.should eq("Groceries")
+      body = app.wqcw_note(other).body
+      body.should contain("and more")
+      body.scan("more").size.should eq(2)
+      app.footer_save_state.should_not contain("waiting for")
+    end
+  end
+
+  it "says another program when burl cannot name the holder" do
+    wqcw_window do |app, path, kept, other|
+      app.wqcw_holder_is(nil)
+      wqcw_hold_lock(path) do
+        wqcw_two_changes(app, kept, other)
+        8.times { app.wqcw_probe! }
+        app.footer_save_state.should eq("2 changes waiting for another program")
+      end
+    end
+  end
+
+  # The window's own lookup, unstubbed, in a process burl does not know
+  # (this spec's): another program, read from the real lock list where
+  # there is one, and never an error where there is not.
+  it "says another program for a holder burl does not know, with the window's own lookup" do
+    wqcw_window do |app, path, kept, other|
+      wqcw_hold_lock(path) do
+        wqcw_two_changes(app, kept, other)
+        8.times { app.wqcw_probe! }
+        app.footer_save_state.should eq("2 changes waiting for another program")
+      end
+    end
+  end
+
+  it "counts from the first change that waits, not from when the window opened" do
+    wqcw_window do |app, path, kept, other|
+      app.wqcw_holder_is("burl-mcp")
+      # Time passes with nothing waiting: it starts no count.
+      12.times { app.wqcw_probe! }
+      wqcw_hold_lock(path) do
+        wqcw_two_changes(app, kept, other)
+        app.wqcw_probe!
+        app.footer_save_state.should_not contain("waiting for")
+      end
+    end
+  end
+end
+
+# The frame's budget (ADR-0074 section 3) paces a landing over several
+# probes, which is what a loaded machine sees with the real 8 ms. With a
+# budget of zero each probe lands one batch: the count goes down as they
+# land, the span says the queue did not empty, and later probes land the
+# rest without losing either change.
+describe "the footer while a landing is split over several probes (plan 2623 slice 3)" do
+  it "counts what still waits after a partial landing, and lands the rest on later probes" do
+    collected = [] of Burl::OTel::Span
+    tracer = Burl::OTel::Tracer.new(->(span : Burl::OTel::Span) { collected << span; nil })
+    Burl::Trace.with_tracer(tracer) do
+      wqcw_window do |app, path, kept, other|
+        app.wqcw_holder_is("burl-mcp")
+        wqcw_hold_lock(path) do
+          wqcw_two_changes(app, kept, other)
+          8.times { app.wqcw_probe! }
+        end
+        app.wqcw_budget(Time::Span.zero)
+        app.wqcw_probe!
+        # The rename landed; Other's typing waits for the next probe.
+        app.queue_waiting?.should be_true
+        app.wqcw_note(kept).title.should eq("Groceries")
+        app.footer_save_state.should eq("1 change waiting for burl-mcp")
+        first = collected.reverse_each.find! { |span| span.name == "burl.ui.queue_drain" }
+        first.attributes["burl.queue.emptied"].should be_false
+        first.attributes["burl.queue.landed"].should eq(1_i64)
+        6.times { app.wqcw_probe! if app.queue_waiting? }
+        app.queue_waiting?.should be_false
+        app.wqcw_note(other).body.scan("more").size.should eq(2)
+        app.footer_save_state.should_not contain("waiting for")
+      end
+    end
+    last = collected.reverse_each.find! { |span| span.name == "burl.ui.queue_drain" }
+    last.attributes["burl.queue.emptied"].should be_true
+  end
+end
+
+# The drain's decision span (Work guidance): one per landing, with what
+# the hand-set numbers were set against. Predicted: a drain the lock
+# refuses ends in error and says the count was showing; the one after the
+# lock frees lands both and empties the queue.
+describe "the queue drain's span (plan 2623 slice 3)" do
+  it "reports each landing: what waited, for how long, whether the count showed, and what landed" do
+    collected = [] of Burl::OTel::Span
+    tracer = Burl::OTel::Tracer.new(->(span : Burl::OTel::Span) { collected << span; nil })
+    Burl::Trace.with_tracer(tracer) do
+      wqcw_window do |app, path, kept, other|
+        app.wqcw_holder_is("burl-mcp")
+        wqcw_hold_lock(path) do
+          wqcw_two_changes(app, kept, other)
+          8.times { app.wqcw_probe! }
+        end
+        app.wqcw_probe!
+      end
+    end
+    drains = collected.select { |span| span.name == "burl.ui.queue_drain" }
+    drains.size.should be >= 2
+    refused, landed = drains[-2], drains[-1]
+    refused.status_code.should eq(Burl::OTel::StatusCode::Error)
+    refused.attributes["burl.queue.changes"].should eq(2_i64)
+    refused.attributes["burl.queue.count_shown"].should be_true
+    refused.attributes["burl.queue.holder"].should eq("burl-mcp")
+    # `landed` counts what was applied, so not the cancel or the save it
+    # cancelled among the entries.
+    (landed.attributes["burl.queue.landed"].as(Int64) > 0).should be_true
+    landed.attributes["burl.queue.emptied"].should be_true
+    (landed.attributes["burl.queue.waited_s"].as(Float64) >= 2.0).should be_true
+  end
+end
+
+describe "Burl::UI::Footer.changes_waiting" do
+  it "counts one change or several, and names the holder or another program" do
+    Burl::UI::Footer.changes_waiting(2, "burl-mcp").should eq("2 changes waiting for burl-mcp")
+    Burl::UI::Footer.changes_waiting(1, "the router").should eq("1 change waiting for the router")
+    Burl::UI::Footer.changes_waiting(3, nil).should eq("3 changes waiting for another program")
+  end
+end

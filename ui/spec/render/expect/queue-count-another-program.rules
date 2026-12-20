@@ -1,0 +1,7 @@
+# Plan 2623 slice 3, frame q2-3 (REVIEW 2684 item 1, approved as drawn):
+# the same two changes, the holder standing in for sqlite3, a program
+# burl does not know (`external/queue-count-another-program.hold`), so
+# the save zone names another program.
+mode Tree
+row 1 title Groceries
+footer_save 2 changes waiting for another program

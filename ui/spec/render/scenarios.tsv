@@ -7244,6 +7244,24 @@ queue-held-new-note-deleted	down,rename,type:Groceries,rename-commit,create-sibl
 queue-held-new-note-landed	down,create-sibling,type:Plumber,rename-commit,edit-body,type:Call about the leak	40	1280x800
 queue-held-move-shown	down,indent	4	1280x800
 #
+# --- plan 2623 slice 3: the footer counts the changes that wait, and names
+# who holds the lock (REVIEW 2684 item 1, frames q2-2 and q2-3) ---------------
+#
+#   queue-count-burl-mcp         frame q2-2: held (`never as:burl-mcp`, the
+#                                harness holder standing in for burl-mcp in
+#                                the real lock list), Second root note
+#                                renamed and a line typed into Welcome: two
+#                                changes, shown from 2 s, photographed at
+#                                frame 200 (3.3 s)
+#   queue-count-another-program  frame q2-3: the same, the holder standing
+#                                in for sqlite3, a program burl does not
+#                                know
+# The approved frames make their two changes with typing and the note's
+# Export; exports wait behind the lock only from slice 5, so these make
+# the second change with a rename (burl-coordinator, 2026-12-20).
+queue-count-burl-mcp	down,rename,type:Groceries,rename-commit,up,edit-body,type:Call the plumber,newline,escape	200	1280x800
+queue-count-another-program	down,rename,type:Groceries,rename-commit,up,edit-body,type:Call the plumber,newline,escape	200	1280x800
+#
 # Plan 285, HELDRAISE (Paul's answers on note 866, 2026-10-30): an
 # upgrade that raises leaves the window held, and the save zone says
 # `couldn't become writable - <reason> - reopen to edit` in place of the

@@ -1,0 +1,9 @@
+# Plan 2623 slice 3, frame q2-2 (REVIEW 2684 item 1, approved as drawn):
+# another program holds the lock (`external/queue-count-burl-mcp.hold`,
+# the harness holder standing in for burl-mcp in the real lock list),
+# Second root note is renamed and a line typed into Welcome. From 2 s the
+# save zone counts the two changes and names the holder. Photographed at
+# frame 200, 3.3 s in.
+mode Tree
+row 1 title Groceries
+footer_save 2 changes waiting for burl-mcp
