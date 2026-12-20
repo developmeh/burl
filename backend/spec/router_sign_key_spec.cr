@@ -10,14 +10,18 @@ require "./support/router_pair_rig"
 # it.
 
 # The caller's identity, whose signer counts what it is asked to sign and
-# says no to the signatures named in `refuse`, or finds the key locked for
-# those named in `locked` (each counted from 1).
+# says no to the signatures named in `refuse`, finds the key locked for those
+# named in `locked`, finds no agent for those in `no_agent`, and hears nothing
+# from the agent for those in `silent` (each counted from 1).
 class RsgCountingStore < Burl::Identity::Store
   getter asked = 0
   getter refuse : Array(Int32)
   getter locked : Array(Int32)
+  getter no_agent : Array(Int32)
+  getter silent : Array(Int32)
 
-  def initialize(dir : String, socket : String?, @refuse = [] of Int32, @locked = [] of Int32)
+  def initialize(dir : String, socket : String?, @refuse = [] of Int32, @locked = [] of Int32,
+                 @no_agent = [] of Int32, @silent = [] of Int32)
     super(dir, socket)
   end
 
@@ -43,13 +47,30 @@ class RsgCountingSigner
   def sign(statement : Bytes) : Bytes
     count = @store.ask!
     raise Burl::Identity::KeyNotInAgent.new(root.key_path, "ssh-agent does not hold #{root.key_path}") if @store.locked.includes?(count)
+    raise Burl::Identity::NoAgent.new(root.key_path, "no ssh-agent") if @store.no_agent.includes?(count)
+    if @store.silent.includes?(count)
+      raise Burl::Identity::AgentSilent.new("ssh-agent did not answer within 60 s", 60.seconds, 60.seconds)
+    end
     raise Burl::Identity::SignRefused.new("agent refused operation") if @store.refuse.includes?(count)
     @inner.sign(statement)
   end
 end
 
-private def rsg_store(rig : PairRig, refuse = [] of Int32, locked = [] of Int32, dir : String = Burl::Paths.config_dir) : RsgCountingStore
-  RsgCountingStore.new(dir, rig.agent.socket, refuse, locked)
+private def rsg_store(rig : PairRig, refuse = [] of Int32, locked = [] of Int32, dir : String = Burl::Paths.config_dir,
+                      no_agent = [] of Int32, silent = [] of Int32) : RsgCountingStore
+  RsgCountingStore.new(dir, rig.agent.socket, refuse, locked, no_agent, silent)
+end
+
+# A store whose first signature fails as `kind` says: "no_agent", "silent", "refuse" or "locked".
+private def rsg_store_kind(kind : String) : PairRig -> RsgCountingStore
+  ->(rig : PairRig) do
+    case kind
+    when "no_agent" then rsg_store(rig, no_agent: [1])
+    when "silent"   then rsg_store(rig, silent: [1])
+    when "refuse"   then rsg_store(rig, refuse: [1])
+    else                 rsg_store(rig, locked: [1])
+    end
+  end
 end
 
 # Runs `burl-backend router ARGV` as the caller whose identity is `store`: {exit code, stdout lines, stderr}.
@@ -319,6 +340,39 @@ describe "burl-backend router sign-key (plan 2622, HK5b)" do
       code.should eq(1)
       err.should eq("burl-backend: desk's key is locked in ssh-agent. Run ssh-add, then retry.\n")
       rsg_files.should be_empty
+    end
+  end
+
+  # The terminal's words for these are Paul's (2622) and do not change. The
+  # router window reads the cause instead, for its own sentences (plan 2745,
+  # HK6e; 2740).
+  it "says the key did not sign when there is no agent or it does not answer, and keeps nothing" do
+    {rsg_store_kind("no_agent"), rsg_store_kind("silent")}.each do |kind|
+      with_pair_rig do |rig|
+        store = kind.call(rig)
+        code, printed, err = rsg_cli(store, "sign-key", "a")
+        code.should eq(1)
+        printed.should be_empty
+        err.should eq("burl-backend: Your key did not sign. Nothing changed.\n")
+        store.asked.should eq(1)
+        rsg_files.should be_empty
+      end
+    end
+  end
+
+  it "keeps what the agent said as the refusal's cause, under the terminal's sentence" do
+    {
+      {rsg_store_kind("no_agent"), Burl::Identity::NoAgent, "Your key did not sign. Nothing changed."},
+      {rsg_store_kind("silent"), Burl::Identity::AgentSilent, "Your key did not sign. Nothing changed."},
+      {rsg_store_kind("refuse"), Burl::Identity::SignRefused, "Your key did not sign. Nothing changed."},
+      {rsg_store_kind("locked"), Burl::Identity::KeyNotInAgent, "desk's key is locked in ssh-agent. Run ssh-add, then retry."},
+    }.each do |kind, cause, sentence|
+      with_pair_rig do |rig|
+        refused = expect_raises(Burl::Router::Refused) { Burl::Router::Statement.run("a", kind.call(rig), rig.control) }
+        refused.message.should eq(sentence)
+        refused.cause.class.should eq(cause)
+        rsg_files.should be_empty
+      end
     end
   end
 
