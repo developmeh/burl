@@ -93,3 +93,18 @@ end
 def spec_pair_request(base_url : String, code : String, signer : Burl::Identity::Signs) : Burl::Serve::Client::PairTicket
   Burl::Serve::Client.pair_request(base_url, signer, spec_checked(Burl::Serve::Client.pair_home(base_url, code)))
 end
+
+# A `Jobs` launcher that starts nothing: each submitted job waits in
+# `bodies` until the spec runs it, so an example can look at the app
+# between a press and the job's work.
+class SpecHeldJobs
+  getter bodies = [] of Proc(Nil)
+
+  def launcher : Proc(Proc(Nil), Nil)
+    ->(body : Proc(Nil)) { @bodies << body; nil }
+  end
+
+  def run_next : Nil
+    @bodies.shift.call
+  end
+end

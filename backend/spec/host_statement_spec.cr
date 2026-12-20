@@ -380,6 +380,25 @@ describe "Accept and the statement (plan 2622, HK2)" do
     end
   end
 
+  # SIGNBTN: burl-ui's Serve panel passes `statement: false` while its own
+  # button is signing the statement, so the person is asked for one.
+  it "signs only the half when told to make no statement" do
+    hst_env do |_app|
+      phone = hst_signer("Galaxy S24")
+      home = hst_signer("nixos")
+      hst_with_home(home) do |host, gate, _db|
+        checking = Burl::PhoneEngine.pair_meet(host.base_url, gate.code)
+        asking = Burl::PhoneEngine.pair_send(checking, hst_word(checking.home), phone).not_nil!
+        count = [0]
+        host.accept_pair!(host.pair_requests.first.id, hst_counting(home, count), statement: false)
+        count[0].should eq(1)
+        host.host_statement.should be_nil
+        Burl::Serve::HostStatement.stored(home.root, host.host_key.pair).should be_nil
+        Burl::Serve::Client.pair_poll(host.base_url, asking.ticket, phone.root.fingerprint).status.should eq("accepted")
+      end
+    end
+  end
+
   it "signs only the half when a stored statement verifies" do
     hst_env do |_app|
       phone = hst_signer("Galaxy S24")

@@ -1043,3 +1043,68 @@ describe "a paired Pull at a home it has no key line for (plan 2622, HK4, line 4
     end
   end
 end
+
+class Burl::UI::App
+  def pairapp_jobs=(jobs : Jobs) : Nil
+    @jobs = jobs
+  end
+end
+
+# A serving home in the app's own notebook, with a request from `phone`
+# waiting for Accept.
+private def with_pairapp_request(app, store, db, phone : Burl::Identity::Root, &)
+  gate = Burl::Serve::Gate.new
+  host = Burl::Serve::Host.new(db, gate, log: nil, home_root: -> { app.link_home })
+  host.bind("127.0.0.1", 0)
+  spawn { host.listen }
+  Fiber.yield
+  app.pairapp_serve!(host)
+  begin
+    spec_pair_request(host.base_url, gate.code, store.signer(phone))
+    yield host
+  ensure
+    app.pairapp_serve!(nil)
+    host.close
+  end
+end
+
+# Plan 2622, SIGNBTN: the Serve panel's Sign button signs home's statement
+# for this computer's key as a job. 2731: "An Accept that arrives meanwhile
+# signs its half as today, and does not sign a second statement."
+describe "Accept beside the Sign button's signing (plan 2622, SIGNBTN)" do
+  it "an Accept while the button's signing runs signs its half and no statement" do
+    with_pairapp do |app, agent, store, db|
+      home = pairapp_key(agent, "nixos")
+      phone = pairapp_key(agent, "pauls-pixel")
+      store.update! { |c| c.global = home }
+      held = SpecHeldJobs.new
+      app.pairapp_jobs = Burl::UI::Jobs.new(held.launcher)
+      with_pairapp_request(app, store, db, phone) do |host|
+        app.sign_key!
+        held.bodies.size.should eq(1)
+        app.pair_accept_first!
+        app.pairapp_error.should be_nil
+        Burl::Identity::Link.linked?(db.db, home.fingerprint, phone.fingerprint).should be_true
+        host.host_statement.should be_nil
+        Burl::Serve::HostStatement.stored(home, host.host_key.pair).should be_nil
+      end
+    end
+  end
+
+  it "an Accept with no signing running signs a statement as before, and the line and button leave the panel" do
+    with_pairapp do |app, agent, store, db|
+      home = pairapp_key(agent, "nixos")
+      phone = pairapp_key(agent, "pauls-pixel")
+      store.update! { |c| c.global = home }
+      with_pairapp_request(app, store, db, phone) do |host|
+        app.sign_key_view(host).not_nil!.line.should eq(Burl::UI::App::SIGN_KEY_NOT_SIGNED)
+        app.pair_accept_first!
+        app.pairapp_error.should be_nil
+        kept = host.host_statement.not_nil!
+        kept.root.should eq(home.fingerprint)
+        Burl::Serve::HostStatement.stored(home, host.host_key.pair).should eq(kept.sent)
+        app.sign_key_view(host).should be_nil
+      end
+    end
+  end
+end
