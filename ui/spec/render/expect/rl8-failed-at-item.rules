@@ -1,0 +1,12 @@
+# Plan 430 RL8 unit 3b2 (frame rl8-15; REVIEW 2468 item 4): task 37 was
+# rewritten between two steps, so the call fails at it and writes none of the
+# 500; CHANGES names the task, and that the lines before only read.
+mode Tree
+row 0 title File the new tasks
+recipe_run_panel steps
+recipe_run_status failed
+recipe_run_step 3 X  line 6  File  failed at task 37
+recipe_run_line CHANGES
+recipe_run_line task 37: Pay the rent +home changed in Inbox while the run was going
+recipe_run_line Nothing changed. File writes all 500 tasks or none, so tasks 1 to 36 were not moved either.
+recipe_run_line Lines 3 to 5 wrote nothing; they only read.

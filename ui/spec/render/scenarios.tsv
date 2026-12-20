@@ -9668,6 +9668,19 @@ rl8-preview-open	recipe-preview,recipe-list-toggle	4	1280x800
 rl8-preview-counting	hold:recipe-preview,recipe-count-pause:212,recipe-preview,recipe-count-paused	4	1280x800
 rl8-count-changed	recipe-accept,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-confirm,recipe-preview,external-sql:UPDATE blocks SET note_id = 90041 WHERE stable_id = '0000000000000000000000000000c904',recipe-run	4	1280x800
 rl8-count-held	recipe-accept,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-confirm,recipe-preview,recipe-run	4	1280x800
+# Plan 430 RL8 unit 3b2 (SLICE 2467, REVIEW 2468 items 4, 6 and 10): stepping through
+# a list call. rl8-step-at-call pauses before it (frame rl8-09); rl8-step-into
+# shows its list clause and each task read-only, writing nothing (rl8-10);
+# rl8-step-end runs it as one write and lists its changes (rl8-12). rl8-failed-
+# at-item rewrites task 37 with external-sql: between two steps and continues,
+# so the call fails there and keeps none of the 500 (rl8-15; its bar reads
+# step through where the frame reads run, burl-coordinator 2026-12-19). rl8-
+# undone runs it and undoes the run in one undo (rl8-16).
+rl8-step-at-call	recipe-accept,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-confirm,recipe-step,recipe-step,recipe-step	4	1280x800
+rl8-step-into	recipe-accept,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-confirm,recipe-step,recipe-step,recipe-step,recipe-step-into	4	1280x800
+rl8-step-end	recipe-accept,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-confirm,recipe-step,recipe-step,recipe-step,recipe-step-into,recipe-step	4	1280x800
+rl8-failed-at-item	recipe-accept,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-confirm,recipe-step,recipe-step,recipe-step,external-sql:UPDATE blocks SET text = 'Pay the rent +home due:2026-12-31' WHERE stable_id = '00000000000000000000000000d00025',recipe-continue	4	1280x800
+rl8-undone	recipe-accept,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-page-down,recipe-accept-confirm,recipe-run,recipe-undo-run	4	1280x800
 
 # Plan 430 RL6: a recipe runs only when its conditions let it (REVIEW
 # 2149, frames rl6-02 to rl6-07 v2). -lint is a condition outside the

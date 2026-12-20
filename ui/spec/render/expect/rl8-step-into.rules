@@ -1,0 +1,25 @@
+# Plan 430 RL8 unit 3b2 (frame rl8-10; REVIEW 2468 item 10): step into shows
+# the list clause and each task read-only under line 6, which names its
+# count, and writes nothing; the right column says what step and continue
+# do now. There is no step into on the bar while it shows.
+mode Tree
+row 0 title File the new tasks
+recipe_run_panel steps
+recipe_run_status paused
+recipe_run_step 3 ..  line 6  File, 500 tasks
+recipe_run_step 4     read-only: nothing here pauses
+recipe_run_step 5     task 1: Buy stamps +home
+recipe_run_step 6     Decompose items as task and others
+recipe_run_step 7     File task into dest  (one task)
+recipe_run_step 8     File others into dest
+recipe_run_step 9     task 2: Call the plumber +home
+recipe_run_step 10     show all 500
+recipe_run_step 11     no tasks left: changes nothing
+recipe_run_steps 12
+recipe_run_line INSIDE  File, called from line 6
+recipe_run_line its list clause:
+recipe_run_line Verb: File {items: tasks} into {dest: note}
+recipe_run_line WHAT STEP DOES NOW
+recipe_run_line step and continue run all 500 tasks as one write, then pause after line 6.
+recipe_run_line A failure on any task writes none of them.
+recipe_run_bar step through | step, continue, stop | step 3 of 4  .  real run, paused

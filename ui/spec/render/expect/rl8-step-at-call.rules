@@ -1,0 +1,16 @@
+# Plan 430 RL8 unit 3b2 (frame rl8-09; REVIEW 2468 item 4): paused before the
+# list call, which STEPS says is a verb note of 3 clauses; NEXT gives its
+# values with the list's count, says it writes all 500 tasks or none, and
+# what step and step into would do.
+mode Tree
+row 0 title File the new tasks
+recipe_run_panel steps
+recipe_run_status paused
+recipe_run_step 3 >  line 6  File
+recipe_run_step 4       a verb note, 3 clauses
+recipe_run_line NEXT
+recipe_run_line line 6 calls File with items = new (500 tasks), dest = [[Today]].
+recipe_run_line It writes all 500 tasks or none.
+recipe_run_line step runs it and pauses after it.
+recipe_run_line step into shows its list clause and each task first, read-only, then runs it the same way.
+recipe_run_bar step through | step, step into, continue, stop | step 3 of 4  .  real run, paused

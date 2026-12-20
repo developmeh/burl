@@ -1,0 +1,7 @@
+# Plan 430 RL8 unit 3b2 (frame rl8-16; AC 10): one undo took back the whole
+# run, the 500 tasks of line 6 together; line 6 keeps its count.
+mode Tree
+row 0 title File the new tasks
+recipe_run_panel steps
+recipe_run_step 3     line 6  File, 500 tasks  not run
+recipe_run_line This run was undone: everything it wrote was taken back, the 500 tasks of line 6 together.

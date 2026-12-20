@@ -1,0 +1,15 @@
+# Plan 430 RL8 unit 3b2 (frame rl8-12): the step after step into ran the list
+# call as one write; its changes are listed under THIS STEP'S CHANGE, two
+# tasks' worth, then show all 1000.
+mode Tree
+row 0 title File the new tasks
+recipe_run_panel steps
+recipe_run_status done
+recipe_run_step 3 ok  line 6  File, 500 tasks  written
+recipe_run_line THIS STEP'S CHANGE
+recipe_run_line line 6 called File, which went through 500 tasks in one write:
+recipe_run_line + move Buy stamps +home to Today
+recipe_run_line + add a row to Filed: Buy stamps +home
+recipe_run_line + move Call the plumber +home to Today
+recipe_run_line + add a row to Filed: Call the plumber +home
+recipe_run_line show all 1000 changes
