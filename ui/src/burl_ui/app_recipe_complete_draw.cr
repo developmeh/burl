@@ -42,7 +42,8 @@ module Burl
       # Item 5: at a step only verbs are offered, so a plain note sharing
       # the selected verb note's name is left out, and the doc says so.
       private def recipe_left_out(phrase : BurlRecipe::Signature) : Array({String, String})
-        return [] of {String, String} unless (id = phrase.note_id) && phrase.origin.notebook?
+        return [] of {String, String} if phrase.burl_own? || !phrase.origin.notebook?
+        return [] of {String, String} unless id = phrase.note_id
         others = @tree.items.select { |n| n.id != id && n.title.compare(phrase.name, case_insensitive: true) == 0 }
         others.map do |n|
           where = n.parent_id ? "the note \"#{n.title}\"" : "the top-level note \"#{n.title}\""
@@ -83,6 +84,8 @@ module Burl
         return "this note  line #{offer.local_line}" if offer.local_line
         return "not used in this note" if offer.shadowed
         phrase = offer.signature
+        # burl's own verb text ships with burl, under no note (RL8 unit 4b1).
+        return "built-in" if phrase.burl_own?
         if spec = Burl::Recipe::Complete.spec_of(phrase)
           return "built-in  #{spec.name}"
         end

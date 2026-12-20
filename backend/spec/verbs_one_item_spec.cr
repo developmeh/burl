@@ -227,7 +227,8 @@ describe "burl's own list steps (plan 430, RL8 unit 4b1)" do
       sigs.find(&.burl_own?).not_nil!.note_id.should eq(BurlRecipe::Stdlib::MOVE)
       sigs.index(&.burl_own?).not_nil!.should be > sigs.rindex(&.origin.built_in?).not_nil!
       sigs.none? { |s| s.name == "tasks.move" || s.name == "rows.add" }.should be_true
-      Burl::Recipe::Complete.steps("Make", vocabulary).map(&.signature).none?(&.burl_own?).should be_true
+      # Move may match "make" too, its letters in order (`rank`), as any verb may.
+      Burl::Recipe::Complete.steps("Make", vocabulary).map(&.signature).none?(&.note_id.== BurlRecipe::Stdlib::MAKE_NOTE).should be_true
     end
   end
 

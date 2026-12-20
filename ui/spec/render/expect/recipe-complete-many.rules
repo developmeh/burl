@@ -7,7 +7,10 @@
 # rows.add and tasks.move, which "Re" matches only loosely, so both rank
 # below the rows these rules name. Sixteen since plan 430 RL8 unit 4a
 # added their one-item forms, rows.add_one and tasks.move_one, which rank
-# beside them.
+# beside them. Still sixteen since RL8 unit 4b1: tasks.move and rows.add left
+# recipes (burl's own Move and Add rows run them as list calls), and
+# note.from_template_one and burl's own Add rows came in; burl's own verbs
+# are offered after the built-ins, so Add rows is the last row.
 mode EditBody
 recipe_complete_open true
 recipe_complete_rows 16
@@ -16,6 +19,6 @@ recipe_complete_row 4 Review the week {week: date}  verb note  Verbs
 recipe_complete_row 5 Rename attachment {file: attachment} of {note: note} to {name: text}  built-in  attachment.rename
 recipe_complete_row 6 Rename {id: note} to {title: text}  built-in  note.retitle
 recipe_complete_row 10 Add a row to {n: note} from {t: task}  built-in  rows.add_one
-recipe_complete_row 15 Move {t: task} to {n: note}  built-in  tasks.move_one
+recipe_complete_row 15 Add rows to {n: note} from {t: tasks}  built-in
 recipe_complete_footer 6 of 16 shown; this notebook's verbs first, then built-ins  .  Up and Down scroll
 footer_save unsaved - autosave in 2s

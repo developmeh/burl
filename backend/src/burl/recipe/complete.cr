@@ -33,14 +33,26 @@ module Burl
         library = vocabulary.library
         own = body ? own_offers(body, row, note_id, q) : [] of Offer
         hidden = own.map(&.signature.skeleton).to_set
-        notebook = library.signatures.select(&.origin.notebook?).uniq!(&.note_id)
+        notebook = library.signatures.select { |s| s.origin.notebook? && !s.burl_own? }.uniq!(&.note_id)
           .compact_map { |s| d = doc(s, vocabulary); rank(s, d, q).try { |r| {r, s, d} } }
           .sort_by! { |r, s, _| {r, name_of(s)} }
           .map { |_, s, d| Offer.new(s, d, shadowed: hidden.includes?(s.skeleton)) }
         built = Verbs.matching(query, Verbs::SearchMode::Loose).compact_map do |match|
           library.signatures.find { |s| s.origin.built_in? && s.name == match.verb.verb_spec.name }
         end
-        own + notebook + built.map { |s| Offer.new(s, doc(s, vocabulary)) }
+        own + notebook + built.map { |s| Offer.new(s, doc(s, vocabulary)) } + burl_offers(library, vocabulary, q)
+      end
+
+      # burl's own verbs that go through a list (`BurlRecipe::Stdlib`, RL8
+      # unit 4b1), offered among the built-ins, each once by its clause for a
+      # list. Make note is left out: its list form is `Make note ... with`
+      # a table, which the built-in Make note's row already offers, as RL4's
+      # set pattern was never a row of its own.
+      private def self.burl_offers(library : BurlRecipe::Vocabulary, vocabulary : Vocabulary, q : String) : Array(Offer)
+        library.signatures.select { |s| s.burl_own? && s.note_id != BurlRecipe::Stdlib::MAKE_NOTE }.uniq!(&.note_id)
+          .compact_map { |s| d = doc(s, vocabulary); rank(s, d, q).try { |r| {r, s, d} } }
+          .sort_by! { |r, s, _| {r, name_of(s)} }
+          .map { |_, s, d| Offer.new(s, d) }
       end
 
       # This note's own verbs that fit `q`, ranked as the notebook's are.
@@ -119,7 +131,11 @@ module Burl
         end
         export = sig.note_id.try { |id| vocabulary.verb_notes[id]? }.try(&.parsed.export)
         lines = doc_lines(sig, export)
-        lines << {"Doc from", "the Doc: line of the verb note #{sig.name}."}
+        lines << if sig.burl_own?
+          {"Doc from", "burl's own verb text, which ships with burl and cannot be edited."}
+        else
+          {"Doc from", "the Doc: line of the verb note #{sig.name}."}
+        end
         lines
       end
 
