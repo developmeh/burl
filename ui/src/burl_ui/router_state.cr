@@ -21,9 +21,24 @@ module Burl
         getter address : String
         getter state : String
         getter detail : String?
+        # Whether this computer's key is signed for the notebook (plan 2622,
+        # HK5b): false while its root holds no statement for this host key;
+        # nil when it is not served, its file reads no root, or the service
+        # is older and does not say.
+        getter key_signed : Bool? = nil
+
+        # The list's pill on a row that needs signing (Paul's, question 4 on 2746).
+        KEY_NOT_SIGNED = "key not signed"
 
         def initialize(@name : String, @path : String, @address : String,
-                       @state : String, @detail : String? = nil)
+                       @state : String, @detail : String? = nil, *, @key_signed : Bool? = nil)
+        end
+
+        # Whether the row draws "key not signed" (frame F7a; plan 2745, HK6e),
+        # as `router list` prints its line: only for a serving notebook whose
+        # key is not signed.
+        def needs_signing? : Bool
+          @state == "serving" && @key_signed == false
         end
       end
 

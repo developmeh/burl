@@ -29,6 +29,8 @@ module Burl
         # Plan 2583, PF3: Show a code, while none shows, and Hide, while one does.
         property show_code : Box = {0, 0, 0, 0}
         property hide_code : Box = {0, 0, 0, 0}
+        # Plan 2745, HK6e: "Sign this computer's key", while it takes a press.
+        property sign_key : Box = {0, 0, 0, 0}
         getter held_forget = [] of {String, Box}
         getter allow = [] of {String, Box}
         getter reject = [] of {String, Box}
@@ -43,7 +45,7 @@ module Burl
         def clear : Nil
           @back = @detach = @copy_code = @remove_go = @remove_stop = @remove_cancel = {0, 0, 0, 0}
           @receive_tick = @forks_open = @held_back = @held_close = @held_cancel = @held_go = {0, 0, 0, 0}
-          @show_code = @hide_code = {0, 0, 0, 0}
+          @show_code = @hide_code = @sign_key = {0, 0, 0, 0}
           {@allow, @reject, @stop, @start, @remove, @held_forget, @allow_browser, @reject_browser, @sign_out}.each(&.clear)
         end
 
@@ -68,9 +70,10 @@ module Burl
         REQUEST_H = 134
         KEY_H     =  54
 
-        # The page, in place of the notebook list. `status` says where the service listens, for the address line.
+        # The page, in place of the notebook list. `status` says where the service listens, for the address line, and
+        # `key_signed` is what the notebook's list row says about this computer's key, for the Sign band.
         def self.page(page : PairsPage, status : ServiceStatus?, width : Int32, height : Int32, faces : Faces,
-                      hits : PairsHits, now : Time = Time.local) : Nil
+                      hits : PairsHits, now : Time = Time.local, key_signed : Bool? = nil) : Nil
           hits.clear
           w = width - 2 * MARGIN
           bottom = height - STATUS_H - 8
@@ -91,12 +94,14 @@ module Burl
           address = status.try(&.url_for(page.address)) || page.address
           text(faces.mono, "#{address}    #{page.path}", MARGIN, 96, 12, Palette.muted)
 
-          text(faces.bold, "Code to pair a new device", MARGIN, 124, 14, Palette.text)
-          code_box(page, faces, hits, 144)
+          # Everything from the code down sits under the Sign band, when there is one.
+          band = sign_band(page.sign_key.view(key_signed), w, faces, hits)
+          text(faces.bold, "Code to pair a new device", MARGIN, 124 + band, 14, Palette.text)
+          code_box(page, faces, hits, 144 + band)
 
-          receiving(page, faces, hits)
+          receiving(page, faces, hits, band)
 
-          y = 214
+          y = 214 + band
           # This router's words, under the code while it shows (plan 2583, PF3; frame f3-router-code-with-words).
           if words = page.words
             text(faces.regular, PairsPage::WORDS_LABEL, MARGIN, y + 2, 13, Palette.muted)
@@ -112,29 +117,60 @@ module Burl
           error_lines.each_with_index { |line, i| text(faces.regular, line, MARGIN, bottom + 8 + i * 17, 13, Chrome.error) }
         end
 
+        # The Sign band (plan 2745, HK6e; frame F7b): under the address line, the sentence at 13 px, and under it the
+        # button, in the Serve panel's four states. With a button the band is 60 px, without one 30 px, and every line a
+        # long sentence wraps onto adds a line's 17 px; with no band, nothing. Returns the band's height, which
+        # everything from the code down moves by.
+        SIGN_TOP      = 116
+        SIGN_LINE_H   =  17
+        SIGN_MAX      =   3
+        SIGN_BUTTON_H =  28
+
+        private def self.sign_band(view : KeySign::View?, w : Int32, faces : Faces, hits : PairsHits) : Int32
+          return 0 unless view
+          lines = wrap(view.line, w, faces.regular, 13).first(SIGN_MAX)
+          lines.each_with_index { |line, i| text(faces.regular, line, MARGIN, SIGN_TOP + 4 + i * SIGN_LINE_H, 13, Palette.text) }
+          extra = (lines.size - 1) * SIGN_LINE_H
+          return 30 + extra if view.button.none?
+          # This window's own button, not raygui's: the label at 14 px, spacing 1, and 14 px either side. Signing...
+          # keeps the width, so nothing moves on the press.
+          box = {MARGIN, SIGN_TOP + 24 + extra, width_of(faces.regular, SignKeyWords::LABEL, 14) + 28, SIGN_BUTTON_H}
+          if view.button.press?
+            hits.sign_key = box
+            button(box, SignKeyWords::LABEL, faces)
+          else
+            # Greyed, and it takes no press.
+            x, y, bw, bh = box
+            Raylib.draw_rectangle(x, y, bw, bh, Chrome.control)
+            outline(x, y, bw, bh, Chrome.border_quiet)
+            text(faces.regular, SignKeyWords::BUSY_LABEL, x + 14, y + (bh - 14) // 2, 14, Palette.muted)
+          end
+          60 + extra
+        end
+
         # Receiving (plan 1702; frames router-9a to router-9c): the tick that lets other devices send changes back into
         # this notebook, in the empty space right of the code, and one line on what the choice means. What cannot merge
         # is never decided here: it waits in the notebook until it is opened in burl, and this says how many.
         RECEIVING_X = 410
 
-        private def self.receiving(page : PairsPage, faces : Faces, hits : PairsHits) : Nil
+        private def self.receiving(page : PairsPage, faces : Faces, hits : PairsHits, dy : Int32) : Nil
           x = RECEIVING_X
-          text(faces.bold, "Receiving", x, 124, 14, Palette.text)
-          box = {x, 146, 20, 20}
+          text(faces.bold, "Receiving", x, 124 + dy, 14, Palette.text)
+          box = {x, 146 + dy, 20, 20}
           outline(box[0], box[1], box[2], box[3], Chrome.border)
           Raylib.draw_rectangle(box[0] + 4, box[1] + 4, 12, 12, Chrome.ink) if page.receive
-          text(faces.regular, "Let other devices send changes back", x + 30, 149, 13, Palette.text)
-          hits.receive_tick = {x, 142, 380, 28}
+          text(faces.regular, "Let other devices send changes back", x + 30, 149 + dy, 13, Palette.text)
+          hits.receive_tick = {x, 142 + dy, 380, 28}
           if page.receive
-            text(faces.regular, "other devices can send changes back into this notebook", x, 176, 12, Chrome.error)
+            text(faces.regular, "other devices can send changes back into this notebook", x, 176 + dy, 12, Chrome.error)
           else
-            text(faces.regular, "Off: a phone can fetch #{page.name} but not send to it.", x, 176, 12, Palette.muted)
+            text(faces.regular, "Off: a phone can fetch #{page.name} but not send to it.", x, 176 + dy, 12, Palette.muted)
           end
           if page.waiting_changes > 0
             noun = page.waiting_changes == 1 ? "change waits" : "changes wait"
-            text(faces.regular, "#{page.waiting_changes} #{noun} in #{page.name}: open it in burl to decide.", x, 194, 12, Palette.remark)
+            text(faces.regular, "#{page.waiting_changes} #{noun} in #{page.name}: open it in burl to decide.", x, 194 + dy, 12, Palette.remark)
           elsif page.receive
-            text(faces.regular, "Changes that cannot merge wait in #{page.name} for burl.", x, 194, 12, Palette.muted)
+            text(faces.regular, "Changes that cannot merge wait in #{page.name} for burl.", x, 194 + dy, 12, Palette.muted)
           end
         end
 

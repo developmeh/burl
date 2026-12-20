@@ -242,7 +242,7 @@ module Burl
           panels.dialog = selected.try { |entry| DetachDialog.for(entry) }
         elsif buttons.pairings.enabled? && buttons.pairings.hit?(mx, my)
           selected = state.entries.find { |entry| entry.name == panels.selected }
-          panels.pairs = selected.try { |entry| PairsPage.read(entry, client) }
+          panels.pairs = selected.try { |entry| PairsPage.read(entry, client, panels.jobs) }
         elsif state.status && inside?(buttons.lan_tick, mx, my)
           # The tick: flip the saved choice; the next `status` shows it, and "Restart the service" appears.
           panels.lan_error = LanChoice.for(state.status.not_nil!).submit! { |args| client.call("set-lan", args) }
@@ -280,9 +280,9 @@ module Burl
       # The pairings page (frame router-4s): back to the list, Detach, Show a code, the code's Copy and Hide (plan
       # 2583, PF3), and for each waiting request, a device's or a browser's (PF5), Allow or Reject, for each browser
       # signed in Sign out (PF5), for each key Stop or Start and Remove link, whose confirmation (frame router-7) takes
-      # the clicks while it is open, as the Held forks page does. A press the service does not allow leaves its
-      # sentence on the page. Returns whether the list should be asked for again now, because a link or a request
-      # just changed what it says.
+      # the clicks while it is open, as the Held forks page does, and Sign this computer's key (plan 2745, HK6e), which
+      # only starts its job. A press the service does not allow leaves its sentence on the page. Returns whether the
+      # list should be asked for again now, because a link or a request just changed what it says.
       private def self.interact_pairs(panels : Panels, page : PairsPage, state : State, buttons : Draw::Buttons,
                                       client : Burl::Router::Control::Client, mx : Int32, my : Int32, clicked : Bool) : Bool
         return false unless clicked
@@ -308,6 +308,8 @@ module Burl
           return page.set_receive!(!page.receive, client)
         elsif PairsHits.inside?(hits.forks_open, mx, my)
           page.open_forks!(client)
+        elsif PairsHits.inside?(hits.sign_key, mx, my)
+          page.sign_key!
         elsif id = PairsHits.find(hits.allow, mx, my)
           return page.allow!(id, Burl::Identity::Store.new, client)
         elsif id = PairsHits.find(hits.reject, mx, my)
@@ -455,6 +457,11 @@ module Burl
               panels.escape!
             end
             if interact(panels, state, buttons, client)
+              state = source.state
+              asked = Time.instant
+            end
+            # A signing that landed changed what the list says of the key: ask again now, so the pill goes with it.
+            if panels.jobs.apply_finished > 0
               state = source.state
               asked = Time.instant
             end

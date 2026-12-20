@@ -2,6 +2,7 @@ require "./app"
 require "./app_jobs"
 require "./app_serve"
 require "./app_discovery"
+require "./sign_key_words"
 
 module Burl
   module UI
@@ -22,20 +23,17 @@ module Burl
     # work reads only what the press copied for it, and its result reaches
     # the panel through the proc the frame runs.
     class App
-      SIGN_KEY_JOB        = "sign-key"
-      SIGN_KEY_LABEL      = "Sign this computer's key"
-      SIGN_KEY_BUSY_LABEL = "Signing..."
+      SIGN_KEY_JOB = "sign-key"
 
-      # The four sentences are Paul's (FRAME note 2731's question).
-      SIGN_KEY_NOT_SIGNED = "This computer's key is not signed yet. Paired phones and computers use the old key until it is."
-      SIGN_KEY_WAITING    = "Waiting for your key. If it asks you to confirm, answer it there."
-      SIGN_KEY_SIGNED     = "This computer's key is signed."
-      SIGN_KEY_NO         = "Your key did not sign. Nothing changed."
-      # No agent, or one that answered nothing: the person was asked nothing,
-      # so these say what to do and not "did not sign". Both are as Paul
-      # ruled in plan note 2740.
-      SIGN_KEY_NO_AGENT = "No ssh-agent is running. Start one and add your key, then press Sign again."
-      SIGN_KEY_SILENT   = "ssh-agent did not answer. If it is asking for a passphrase, answer it, then press Sign again."
+      # Paul's words, shared with the router window (`SignKeyWords`).
+      SIGN_KEY_LABEL      = SignKeyWords::LABEL
+      SIGN_KEY_BUSY_LABEL = SignKeyWords::BUSY_LABEL
+      SIGN_KEY_NOT_SIGNED = SignKeyWords::NOT_SIGNED
+      SIGN_KEY_WAITING    = SignKeyWords::WAITING
+      SIGN_KEY_SIGNED     = SignKeyWords::SIGNED
+      SIGN_KEY_NO         = SignKeyWords::NO
+      SIGN_KEY_NO_AGENT   = SignKeyWords::NO_AGENT
+      SIGN_KEY_SILENT     = SignKeyWords::SILENT
 
       # The saved-failed sentence wraps with any reason in it, so it alone
       # may take a third line.

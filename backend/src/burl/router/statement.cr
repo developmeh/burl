@@ -134,12 +134,15 @@ module Burl
         # it. Wrapping, so no stored made-at can raise here: the service's own
         # floor answers one that is not later.
         made_at = {now.to_unix, (ask.after || 0_i64) &+ 1}.max
+        # The terminal prints the sentence. The agent's own error goes with it
+        # as the cause, so the router window can say which of no agent, a
+        # silent agent or a declined confirm it was (plan 2745, HK6e).
         signature = begin
           identity.signer(mine).sign(Identity::HostStatementText.statement(mine.fingerprint, ask.host, made_at))
-        rescue Identity::KeyNotInAgent
-          raise Refused.new(LOCKED.call(mine.name))
-        rescue Identity::SignRefused
-          raise Refused.new(DID_NOT_SIGN)
+        rescue ex : Identity::KeyNotInAgent
+          raise Refused.new(LOCKED.call(mine.name), cause: ex)
+        rescue ex : Identity::SignRefused
+          raise Refused.new(DID_NOT_SIGN, cause: ex)
         end
         answer = call(control, "keep-statement",
           {"name" => name, "made_at" => made_at.to_s, "signature" => Base64.strict_encode(signature)})

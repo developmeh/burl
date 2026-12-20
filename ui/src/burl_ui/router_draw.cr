@@ -213,7 +213,8 @@ module Burl
           if held = page.held
             PairsDraw.held(held, width, height, faces, buttons.pairs_hits)
           else
-            PairsDraw.page(page, state.status, width, height, faces, buttons.pairs_hits)
+            key_signed = state.entries.find { |entry| entry.name == page.name }.try(&.key_signed)
+            PairsDraw.page(page, state.status, width, height, faces, buttons.pairs_hits, key_signed: key_signed)
             if removing = page.removing
               PairsDraw.remove_dialog(removing, page.path, width, height, faces, buttons.pairs_hits)
             end
@@ -318,7 +319,9 @@ module Burl
           text(faces.mono, entry.address, MARGIN + 16, y + 36, 12, Palette.muted)
           text(faces.mono, entry.path, MARGIN + 16, y + 52, 12, Palette.muted)
           pill(entry.state, state_color(entry.state), MARGIN + 330, y + 10, faces)
-          summary_line(summary, entry, MARGIN + 330 + width_of(faces.regular, entry.state, 13) + 20 + 12, y + 10, faces)
+          after = summary_line(summary, entry, MARGIN + 330 + width_of(faces.regular, entry.state, 13) + 20 + 12, y + 10, faces)
+          # Frame F7a (plan 2745, HK6e): this computer's key is not signed for the notebook, in "1 waiting"'s amber.
+          pill(Entry::KEY_NOT_SIGNED, Palette.remark, after, y + 10, faces) if entry.needs_signing?
           if detail = entry.detail
             text(faces.regular, detail, MARGIN + 330, y + 44, 13, Palette.muted)
           end
@@ -327,13 +330,17 @@ module Burl
         end
 
         # Beside the state pill (frame router-3): how many keys are paired, and an amber "N waiting" when requests
-        # wait on the notebook. Nothing for a notebook the service did not report on.
-        private def self.summary_line(summary : Summary?, entry : Entry, x : Int32, y : Int32, faces : Faces) : Nil
-          return unless summary && entry.state == "serving"
+        # wait on the notebook. Nothing for a notebook the service did not report on. Returns where the next pill goes:
+        # 14 px past what it drew, or `x` when it drew nothing.
+        private def self.summary_line(summary : Summary?, entry : Entry, x : Int32, y : Int32, faces : Faces) : Int32
+          return x unless summary && entry.state == "serving"
           label = summary.keys == 0 ? "no key paired yet" : "#{summary.keys} key#{summary.keys == 1 ? "" : "s"} paired"
           text(faces.regular, label, x, y + 4, 13, Palette.muted)
-          return if summary.waiting == 0
-          pill("#{summary.waiting} waiting", Palette.remark, x + width_of(faces.regular, label, 13) + 14, y, faces)
+          after = x + width_of(faces.regular, label, 13) + 14
+          return after if summary.waiting == 0
+          waiting = "#{summary.waiting} waiting"
+          pill(waiting, Palette.remark, after, y, faces)
+          after + width_of(faces.regular, waiting, 13) + 20 + 14
         end
 
         # Frame router-2: the form that attaches a notebook, in the place the

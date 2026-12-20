@@ -29,6 +29,9 @@ module Burl
         getter list = RaylibWidgets::Scrollbar.new
         # The list's bar: a drag on its thumb and a press on its track.
         getter list_bar = PaneScrollbar.new
+        # The window's one `Jobs` (ADR-0051): work that must not hold the frame, today the Sign press (plan 2745, HK6e).
+        # `router.cr`'s loop applies what finished, once a frame.
+        getter jobs = Jobs.new
 
         # A scenario's `"scroll"`: pixels from the top, or "end". Asked for before anything is drawn, so the
         # list's height is not known yet; the first frame's `Scrollbar#update` clamps it.

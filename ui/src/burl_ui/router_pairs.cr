@@ -8,6 +8,7 @@ require "burl-backend/burl/router/accept"
 require "burl-backend/burl/router/revoke"
 require "./router_state"
 require "./router_sign_ins"
+require "./router_sign_key"
 
 module Burl
   module UI
@@ -231,6 +232,9 @@ module Burl
         @showing : Bool = false
         @ran_out : Bool = false
         @code_read_at : Time::Instant = Time.instant
+        # "Sign this computer's key" under the address line (plan 2745, HK6e; frame F7b). One per visit to the page, so a
+        # signing this page saw keeps its sentence until the page is left.
+        getter sign_key : KeySign
 
         NO_CODE      = "No code showing"
         NO_CODE_HINT = "Devices pair only while one shows."
@@ -241,8 +245,10 @@ module Burl
         def initialize(@name : String, @address : String, @path : String, @state : String, @code : String = "",
                        @code_left : Int32 = 0, @requests : Array(WaitingRequest) = [] of WaitingRequest,
                        @keys : Array(PairedKey) = [] of PairedKey, @error : String? = nil,
-                       @removing : RevokeKeyDialog? = nil)
+                       @removing : RevokeKeyDialog? = nil, *, jobs : Jobs = Jobs.new,
+                       sign_work : KeySign::Work = KeySign.default_work)
           @pending = {} of String => Burl::Router::Pending
+          @sign_key = KeySign.new(jobs, sign_work)
           @read_error = !@error.nil?
           @sign_ins = BrowserSignIns.new(@name)
         end
@@ -315,6 +321,7 @@ module Burl
           spec["remove"]?.try(&.as_s?).try { |fingerprint| page.ask_remove(fingerprint, spec["signer"]?.try(&.as_s?) || "this machine") }
           spec["receive"]?.try(&.as_bool?).try { |on| page.receiving_from_fixture(on, spec["waiting_changes"]?.try(&.as_i?) || 0, spec["forks_held"]?.try(&.as_i?) || 0) }
           spec["remove_error"]?.try(&.as_s?).try { |message| page.removing.try(&.fail!(message)) }
+          page.sign_key.pin!(spec["sign"]?.try(&.as_s?), spec["sign_refused"]?.try(&.as_s?))
           page
         end
 
@@ -413,8 +420,8 @@ module Burl
 
         # The page for `entry`, as the service answers it. A service that does not answer gives the page with
         # its sentence and nothing to act on.
-        def self.read(entry : Entry, client : Burl::Router::Control::Client) : PairsPage
-          page = new(entry.name, entry.address, entry.path, entry.state)
+        def self.read(entry : Entry, client : Burl::Router::Control::Client, jobs : Jobs = Jobs.new) : PairsPage
+          page = new(entry.name, entry.address, entry.path, entry.state, jobs: jobs)
           page.reload!(client)
           page
         end
@@ -449,16 +456,25 @@ module Burl
         end
 
         # Allow: signs home's half with the caller's own agent (`Burl::Router::Accept`, which the command
-        # line shares) and sends it. A request that cannot be signed for stays waiting, with the reason.
+        # line shares) and sends it. A request that cannot be signed for stays waiting, with the reason. Accept also
+        # signs this computer's key when the notebook serves no statement; that adds no line, and turns the Sign band
+        # to signed only when it signed (frame F7b).
         def allow!(id : String, identity : Burl::Identity::Store, client : Burl::Router::Control::Client) : Bool
           request = @pending[id]? || return fail("That request is gone: it expired, or was answered.")
-          Burl::Router::Accept.run(request, identity, client)
+          accepted = Burl::Router::Accept.run(request, identity, client)
+          @sign_key.allowed!(accepted.key_line, accepted.notebook)
           @requests = @requests.reject { |each| each.id == id }
           @pending.delete(id)
           @error = nil
           true
         rescue ex : Burl::Router::Refused | Burl::Router::Control::Down | Burl::Router::Control::Slow
           fail(ex.message.to_s)
+        end
+
+        # Sign this computer's key, for this notebook and the file the service serves it from (the page's, from its list
+        # row). Returns at once; the signing runs as a job.
+        def sign_key! : Nil
+          @sign_key.press!(@name, @path)
         end
 
         # Reject: the phone reads "Pairing rejected".
