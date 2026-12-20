@@ -93,6 +93,11 @@ module Burl
             stopped: ->(fingerprint : String) { @stopped.stopped?(fingerprint, notebook_id) },
             mount: "#{PREFIX}#{notebook.name}",
             interfaces: @interfaces, responder_for: @responder_for)
+          # Home's root's statement for this host key, read and never signed:
+          # this service holds no key (plan 2622, HK5). So a restart, a
+          # resume, an attach or an upgrade serves the one stored for the
+          # root this file reads.
+          host.host_statement = stored_statement(database.path)
           @entries[notebook.name] = Entry.new(host, database, gate)
           if bound = @bound
             host.announce(bound)
@@ -116,9 +121,66 @@ module Burl
         Process.find_executable("burl-backend")
       end
 
+      # The host key every notebook is served under.
+      getter host_key : Serve::HostKey
+
       # The fingerprint of the host key every notebook is served under.
       def host_fingerprint : String
         @host_key.fingerprint
+      end
+
+      # The statement stored for the root the file at `path` reads, when it
+      # verifies for this host key; nil for none, or a file that reads no
+      # root.
+      private def stored_statement(path : String) : Serve::HostStatement::Held?
+        root = @identity.for_file(path) || return nil
+        sent = Serve::HostStatement.stored(root, @host_key.pair) || return nil
+        Serve::HostStatement::Held.new(root.fingerprint, sent)
+      end
+
+      # Whether notebook `name` serves a statement by the root its file reads
+      # for this host key. What a notebook's row would say about it is
+      # Paul's; `Service#row` is where it would be read.
+      def statement_held?(name : String) : Bool
+        entry = entry!(name, "this computer's key cannot be signed for it")
+        root = @identity.for_file(entry.database.path) || return false
+        held = entry.host.host_statement || return false
+        held.root == root.fingerprint && Serve::HostStatement.verify?(root, @host_key.pair.public_key, held.sent)
+      end
+
+      # What a caller needs to sign home's root's statement for notebook
+      # `name` (plan 2622, HK5): the root its file reads, this host key's
+      # fingerprint, whether the notebook serves one, and when the stored one
+      # was made. Read only.
+      def statement_ask(name : String) : StatementAsk
+        entry = entry!(name, "this computer's key cannot be signed for it")
+        root = @identity.for_file(entry.database.path)
+        after = root.try { |r| Serve::HostStatement.read(Serve::HostStatement.path(r.fingerprint)).try(&.sent.made_at) }
+        StatementAsk.new(root.try(&.fingerprint), @host_key.pair.fingerprint, statement_held?(name), after)
+      end
+
+      # Keeps a statement the caller signed for notebook `name`: checked
+      # against the root this service reads for that file and the key pair
+      # it serves with, stored, and served by every notebook whose file
+      # reads that root, whose names it returns. Nothing is written when it
+      # does not check, or when the file reads no root.
+      def keep_statement(name : String, made_at : Int64, signature : Bytes) : Array(String)
+        entry = entry!(name, "this computer's key cannot be signed for it")
+        path = entry.database.path
+        root = @identity.for_file(path) || raise Refused.new(
+          "the router service reads no identity for #{path}, so it has no root to keep a statement for; " \
+          "set identity up for that file as the user the service runs as, then try again")
+        kept = begin
+          Serve::HostStatement.keep(root, @host_key.pair, Serve::HostStatement::Sent.new(made_at, signature))
+        rescue ex : ArgumentError
+          raise Refused.new(ex.message.to_s)
+        end
+        held = Serve::HostStatement::Held.new(root.fingerprint, kept)
+        @entries.compact_map do |each_name, each|
+          next unless @identity.for_file(each.database.path).try(&.fingerprint) == root.fingerprint
+          each.host.host_statement = held
+          each_name
+        end
       end
 
       # The asker names itself and the caller prints or draws the name, so it

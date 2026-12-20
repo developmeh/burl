@@ -46,6 +46,18 @@ module Burl
         raise Refused.new("no pair request #{id} is waiting: this serves no notebook")
       end
 
+      # Home's root's statement for this computer's host key (plan 2622,
+      # HK5): what a caller needs to sign one for notebook `name`, and
+      # keeping one it signed, made at `made_at`; the notebooks that then
+      # serve it. The default serves nothing, so it keeps nothing.
+      def statement_ask(name : String) : StatementAsk
+        raise Refused.new("#{name} is not being served, so this computer's key cannot be signed for it")
+      end
+
+      def keep_statement(name : String, made_at : Int64, signature : Bytes) : Array(String)
+        raise Refused.new("#{name} is not being served, so this computer's key cannot be signed for it")
+      end
+
       # Ends `key`'s key in notebook `name`, signed by home; the rows written.
       def revoke_key(name : String, key : String, signature : Bytes) : Int32
         raise Refused.new("#{name} is not being served, so its keys cannot be ended")
@@ -377,7 +389,9 @@ module Burl
         when "reject-sign-in"   then {notebook: @hosting.reject_sign_in(argument(request, "id"))}.to_json
         when "sign-ins"         then signed_in(argument(request, "name")).to_json
         when "sign-out"         then sign_out(argument(request, "name"), argument(request, "id")).to_json
-        else                         raise Refused.new("#{command.inspect} is not a router command; they are list, attach, detach, pause, resume, compact, pairs, accept, refuse, revoke-key, stop, status, set-lan, links, code, code-state, show-code, hide-code, sign-in-requests, allow-sign-in, reject-sign-in, sign-ins, sign-out, stop-key, start-key and upgrade")
+        when "statement-ask"    then statement_ask(argument(request, "name")).to_json
+        when "keep-statement"   then keep_statement(argument(request, "name"), argument(request, "made_at"), argument(request, "signature")).to_json
+        else                         raise Refused.new("#{command.inspect} is not a router command; they are list, attach, detach, pause, resume, compact, pairs, accept, refuse, revoke-key, stop, status, set-lan, links, code, code-state, show-code, hide-code, sign-in-requests, allow-sign-in, reject-sign-in, sign-ins, sign-out, stop-key, start-key, statement-ask, keep-statement and upgrade")
         end
       end
 
@@ -396,6 +410,25 @@ module Burl
           raise Refused.new("the signature is not base64")
         end
         {notebook: name, key: key, revoked: @hosting.revoke_key(name, key, bytes)}
+      end
+
+      # `statement-ask` and `keep-statement` (plan 2622, HK5): home's root's
+      # statement for this computer's host key, signed by the caller's agent,
+      # because this service holds no key and signs nothing.
+      private def statement_ask(name : String) : StatementAsk
+        attached!(name)
+        @hosting.statement_ask(name)
+      end
+
+      private def keep_statement(name : String, made_at : String, signature : String) : {notebooks: Array(String)}
+        attached!(name)
+        at = made_at.to_i64? || raise Refused.new("made_at is whole seconds since the epoch")
+        bytes = begin
+          Base64.decode(signature)
+        rescue Base64::Error
+          raise Refused.new("the signature is not base64")
+        end
+        {notebooks: @hosting.keep_statement(name, at, bytes)}
       end
 
       # `links`: the keys linked in one notebook, for the window's page.

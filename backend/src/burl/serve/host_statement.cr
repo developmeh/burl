@@ -77,13 +77,38 @@ module Burl
           return kept
         end
         made = make(signer, pair, Math.max(now.to_unix, (stored.try(&.sent.made_at) || 0_i64) + 1))
-        content = file_json(root.fingerprint, pair.fingerprint, made)
+        store(path, root, pair, made)
+      end
+
+      # Keeps `sent`, signed elsewhere, as `root`'s statement for `pair`: the
+      # router service holds no key, so the person's own `burl-backend
+      # router` verb signs it and sends it over the control socket (HK5).
+      # Stored only when it verifies for `root` and `pair` and is later than
+      # the one stored at `path`; otherwise `ArgumentError` with a sentence,
+      # and nothing is written. Returns what is then on disk, as `.load`
+      # does.
+      def self.keep(root : Identity::Root, pair : HostKeyPair, sent : Sent, path : String = self.path(root.fingerprint)) : Sent
+        unless verify?(root, pair.public_key, sent)
+          raise ArgumentError.new("that signature is not #{root.fingerprint}'s statement for this computer's key, so nothing was kept")
+        end
+        if (stored = read(path)) && sent.made_at <= stored.sent.made_at
+          raise ArgumentError.new("a statement made at #{stored.sent.made_at} is already kept for #{root.fingerprint}, " \
+                                  "and this one is not later, so nothing was kept")
+        end
+        store(path, root, pair, sent)
+      end
+
+      # Writes `sent` at `path`: created whole when nothing is there, written
+      # over what is. What is answered is what is on disk when it verifies,
+      # so two processes storing at once answer the same.
+      private def self.store(path : String, root : Identity::Root, pair : HostKeyPair, sent : Sent) : Sent
+        content = file_json(root.fingerprint, pair.fingerprint, sent)
         if File.exists?(path) || File.symlink?(path)
           HostKeyFile.replace(path, content)
         else
           HostKeyFile.create(path, content)
         end
-        read(path).try(&.sent_for?(root, pair.public_key)) || made
+        read(path).try(&.sent_for?(root, pair.public_key)) || sent
       end
 
       # The statement stored for `root` when it verifies for `pair`, read and

@@ -52,6 +52,27 @@ module Burl
       end
     end
 
+    # What a caller needs to sign home's root's statement for this
+    # computer's host key for one notebook (plan 2622, HK5), as
+    # `statement-ask` answers: the root the service reads for the file (nil
+    # when it reads none), the v2 fingerprint of the key pair it serves
+    # with, whether that notebook already serves a statement by that root
+    # for that key, and when the one stored for that root was made (nil when
+    # none is stored), which a new one must be later than.
+    struct StatementAsk
+      include JSON::Serializable
+
+      @[JSON::Field(emit_null: true)]
+      getter root : String?
+      getter host : String
+      getter held : Bool
+      @[JSON::Field(emit_null: true)]
+      getter after : Int64?
+
+      def initialize(@root : String?, @host : String, @held : Bool, @after : Int64?)
+      end
+    end
+
     # A browser's sign-in waiting for Allow in one notebook (plan 2583, PF4),
     # as `sign-in-requests` lists it: the words its page shows, where it
     # came from, and the seconds before it expires.
