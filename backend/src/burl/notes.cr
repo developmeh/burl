@@ -461,20 +461,28 @@ module Burl
     # nothing. The link binders come through here too and leave it off:
     # they rewrite ids in a body whose save is already logged.
     private def publishing(id : Int64, save : Bool = false, &)
-      WriteTransaction.open(@db) do |conn|
-        guard!(conn, id, ReadOnly::Write::Body)
-        before = save ? NoteLog.version_of(conn, id) : nil
-        on_connection(conn) do
-          @blocks.on_connection(conn) do
-            @merkle.on_connection(conn) do
-              result = @blocks.deferring_hash(id) { yield }
-              @merkle.touch!(id)
-              NoteLog.append!(conn, id, "save") if save && NoteLog.version_of(conn, id) != before
-              result
+      @publishing_depth += 1
+      result = begin
+        WriteTransaction.open(@db) do |conn|
+          guard!(conn, id, ReadOnly::Write::Body)
+          before = save ? NoteLog.version_of(conn, id) : nil
+          on_connection(conn) do
+            @blocks.on_connection(conn) do
+              @merkle.on_connection(conn) do
+                inner = @blocks.deferring_hash(id) { yield }
+                @merkle.touch!(id)
+                NoteLog.append!(conn, id, "save") if save && NoteLog.version_of(conn, id) != before
+                inner
+              end
             end
           end
         end
+      ensure
+        @publishing_depth -= 1
       end
+      # Once the outermost window has closed (RL9a's tables, `#sync_links!`).
+      resync_tables! if @publishing_depth.zero?
+      result
     end
 
     # Records who wrote the lines the block changes (plan 411, ID1-NAMES).
@@ -2981,6 +2989,9 @@ module Burl
     def sync_links!(id : Int64, body : String) : Nil
       reconcile_links!(id, body)
       resync_embedders!(id)
+      # A table note's recipes, after the write that changed it (RL9b).
+      @tables_to_resync << id if body.includes?(TABLE_MARKER)
+      resync_tables! if @publishing_depth.zero?
     end
 
     # `#sync_links!`'s first half: this note's own edges, and nobody
@@ -3855,3 +3866,4 @@ end
 
 require "./notes_waiting"
 require "./notes_queued_move"
+require "./notes_table_resync"

@@ -33,11 +33,57 @@ module Burl
         refs(body, format, vocabulary, note_id).compact_map do |ref|
           found = notes.find(ref.note) || next
           next unless found.format == "markdown"
-          finding = TableNames.find(TableNames.lines_of(notes, ref.note), ref.text)
+          lines = TableNames.lines_of(notes, ref.note)
+          finding = TableNames.find(lines, ref.text)
           verb = ref.reads ? "reads" : "adds rows to"
-          reason = TableNames.reason(finding, found.title, recipe || "This recipe", verb) || next
+          reason = TableNames.reason(finding, found.title, recipe || "This recipe", verb) || twice(lines, finding, found.title) || next
           Issue.new(ref.line, ref.start, ref.stop, reason)
         end
+      end
+
+      # Two headings carrying a pinned step's name mark it too, though its id
+      # still finds the one it was pinned to, which it reads (AC 2: "Pasting
+      # a second copy ... changes nothing: the id still finds the original.
+      # Two tables with one name in a note are marked"; RL9b).
+      private def self.twice(lines : Array({String?, String}), finding : TableNames::Finding, note : String) : String?
+        heading = finding.heading || return nil
+        same = BurlMd.named_tables(lines.map(&.[1]).join('\n')).count { |t| t.name.compare(heading.name, case_insensitive: true) == 0 }
+        same > 1 ? %(Two tables in #{note} are named "#{finding.name}". Rename one.) : nil
+      end
+
+      # `body` with each step pinned to a heading of note `table_note` kept
+      # in step with that heading (RL9b; slice 2478, Ruled), or nil when
+      # none changes: a pinned id that finds a heading whose name is no
+      # longer the step's takes the heading's text (AC 5a); a pinned id
+      # that finds none, where exactly one heading in the note carries the
+      # step's name, takes that heading's id (AC 2). Anything else is left
+      # as written, and marked (`.marks`).
+      def self.resync(notes : Notes, body : String, table_note : Int64, vocabulary : Vocabulary) : String?
+        table_lines = TableNames.lines_of(notes, table_note)
+        named = BurlMd.named_tables(table_lines.map(&.[1]).join('\n'))
+        lines = body.split('\n')
+        changed = false
+        refs(body, FORMAT, vocabulary).reverse_each do |ref|
+          next unless ref.note == table_note
+          name, pinned = TableNames.split(ref.text)
+          next unless pinned
+          quote = if heading = named.find { |t| table_lines[t.line]?.try(&.[0]) == pinned }
+                    next if heading.name.compare(name, case_insensitive: true) == 0
+                    "#{heading.name}#{TableNames::SEPARATOR}#{pinned}"
+                  else
+                    same = named.select { |t| t.name.compare(name, case_insensitive: true) == 0 }
+                    next unless same.size == 1
+                    id = table_lines[same[0].line]?.try(&.[0]) || next
+                    "#{name}#{TableNames::SEPARATOR}#{id}"
+                  end
+          row = ref.line - 1
+          line = lines[row]? || next
+          # Between the quote's marks: `start` is the opening one, `stop`
+          # one past the closing one.
+          lines[row] = line[0, ref.start + 1] + quote + line[(ref.stop - 1)..]
+          changed = true
+        end
+        changed ? lines.join('\n') : nil
       end
 
       # `body` with each step's unpinned table name pinned to the line id
