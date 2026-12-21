@@ -54,11 +54,13 @@ module Burl
         ReplySignature.when_asked(context, @host_key)
         asked = begin
           parsed = JSON.parse(body)
-          {parsed["want"].as_a.map(&.as_s), parsed["held"].as_a.map(&.as_s)}
+          # `format`, the notebook format the desk writes, said since 1.84;
+          # none, or not a number, is a desk before it (`Migrate.peer_format`).
+          {parsed["want"].as_a.map(&.as_s), parsed["held"].as_a.map(&.as_s), parsed["format"]?.try(&.as_i?)}
         rescue JSON::ParseException | KeyError | TypeCastError
           return refuse(context, 400, "POST #{SYNC_TREE_ROUTE} takes {\"want\": [root names], \"held\": [root hashes]}")
         end
-        want, held = asked
+        want, held, said = asked
         return refuse(context, 400, "held names trees by their 64 hex digits") unless held.all?(&.matches?(/\A[0-9a-f]{64}\z/))
         file, digest = keeping_alive(context) do
           # In a directory of its own that only this user can enter
@@ -66,7 +68,7 @@ module Burl
           private_dir = Burl::PrivateTemp.dir(@spool)
           begin
             stem = File.join(private_dir, "burl-sync-tree-#{Process.pid}-#{Random::Secure.hex(6)}.json")
-            File.write(stem, SyncExchange.tree_down(@database, want, held).to_json)
+            File.write(stem, SyncExchange.tree_down(@database, want, held, Migrate.peer_format(said)).to_json)
             spooled(stem)
           ensure
             Burl::PrivateTemp.remove_dir(private_dir)
@@ -113,7 +115,10 @@ module Burl
                 # far as home holds it too; anything else sends more, never less.
                 have = params["have"]?
                 held = have && have.matches?(/\A[0-9a-f]{64}\z/) && @database.merkle.object_kind(have) ? [have] : [] of String
-                payload = SyncExchange.down(@database, holder, stable_id, held, fork: fork, copy_id: made.copy_id)
+                # `format=`, as /sync/tree's body says it (`Migrate.peer_format`).
+                said = params["format"]?.try(&.to_i?)
+                payload = SyncExchange.down(@database, holder, stable_id, held, fork: fork, copy_id: made.copy_id,
+                  peer_format: Migrate.peer_format(said))
                 SyncExchange.pending!(@database, holder, stable_id, made.copy_id, payload.versions.map(&.name))
                 File.write("#{stem}.json", payload.to_json)
               ensure

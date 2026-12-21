@@ -78,7 +78,8 @@ module Burl
       objects = [] of WireObject
       root = merkle.root_hash
       walk(merkle, root, reached, bases) { |object| objects << object }
-      identity = whole_identity ? identity_rows(db) : tree_identity(db, objects)
+      # Home reads its own format's columns.
+      identity = whole_identity ? identity_rows(db, Migrate::CURRENT_VERSION) : tree_identity(db, objects, Migrate::CURRENT_VERSION)
       settings, skips, drains = db.db.using_connection do |conn|
         {FileSettings.rows_on(conn).values.map { |p| SettingRow.new(p.key, p.value, p.updated_at, p.device) },
          Import.recorded_skips(conn, "main", ""), Import.unsettled_old_drains(conn, "main", "")}

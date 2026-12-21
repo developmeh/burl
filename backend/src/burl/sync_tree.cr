@@ -129,7 +129,12 @@ module Burl
     # the objects of those roots and of the live tree that the roots in
     # `held` do not reach. A held hash home does not hold is ignored, so a
     # wrong list sends more, never less.
-    def self.tree_down(db : Database, want : Array(String), held : Array(String)) : Tree
+    #
+    # `peer_format` is the notebook format the asking desk writes
+    # (`Migrate.peer_format`): an older desk's identity rows leave out what
+    # its file cannot hold (`Migrate.carried_for_peer`).
+    def self.tree_down(db : Database, want : Array(String), held : Array(String),
+                       peer_format : Int32 = Migrate::CURRENT_VERSION) : Tree
       merkle = db.merkle
       wanted = want.to_set
       rows = merkle.roots.select { |r| HISTORY_KINDS.includes?(r.kind) && wanted.includes?(r.name) }
@@ -142,7 +147,7 @@ module Burl
       live = merkle.root_hash
       walk(merkle, live, reached, bases) { |object| objects << object }
       Tree.new(live, rows.map { |r| RootRow.new(r.name, r.hash, r.kind, r.created_at) }, objects,
-        note_rows(db), retired_rows(db), tree_identity(db, objects), shortcut_rows(db), copy_rows(db))
+        note_rows(db), retired_rows(db), tree_identity(db, objects, peer_format), shortcut_rows(db), copy_rows(db))
     end
 
     private def self.shortcut_rows(db : Database) : Array(ShortcutRow)
@@ -159,13 +164,13 @@ module Burl
     # those naming a block sent here, and the writes they name. Sent whole,
     # burl.burl's would be 48,689 rows in 5.3 MB of pages on every pull
     # (measured 2026-11-28 on a `.backup` copy, v37).
-    private def self.tree_identity(db : Database, objects : Array(WireObject)) : Array(IdentityTable)
+    private def self.tree_identity(db : Database, objects : Array(WireObject), peer_format : Int32) : Array(IdentityTable)
       blocks = objects.compact_map { |o| o.hash if o.kind == "block" }.to_set
       writes = Set(String).new
       Identity::Rows::CARRIED.to_a.map do |table|
-        columns = Migrate.carried_columns(db.db, table)
+        columns, kept = Migrate.carried_for_peer(db.db, table, peer_format)
         rows = [] of Array(JSON::Any)
-        Identity::Rows.each(db.db, table, columns) do |cells|
+        Identity::Rows.each(db.db, table, columns, where: kept) do |cells|
           next unless carried_identity?(table, columns, cells, blocks, writes)
           rows << cells.map { |cell| to_json_any(cell) }
         end

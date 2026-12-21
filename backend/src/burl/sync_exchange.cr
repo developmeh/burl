@@ -128,7 +128,8 @@ module Burl
     # the fork's rows outside the tree (see `Live`).
     def self.down(db : Database, peer : String, scope : String,
                   held_roots : Array(String) = [] of String,
-                  fork : Database? = nil, copy_id : String? = nil) : Payload
+                  fork : Database? = nil, copy_id : String? = nil,
+                  peer_format : Int32 = Migrate::CURRENT_VERSION) : Payload
       merkle = db.merkle
       recorded = recorded_roots(db, peer, scope)
       all = versions(db, scope)
@@ -145,7 +146,7 @@ module Burl
         root = fork.merkle.root_hash
         live_objects = [] of WireObject
         walk(fork.merkle, root, held, bases) { |object| live_objects << object }
-        live = Live.new(copy_id, root, live_objects, note_rows(fork), retired_rows(fork), identity_rows(fork),
+        live = Live.new(copy_id, root, live_objects, note_rows(fork), retired_rows(fork), identity_rows(fork, peer_format),
           conflict_rows(fork))
       end
       Payload.new(fresh, objects, live)
@@ -307,11 +308,13 @@ module Burl
       Annotations.retired(fork.db).map { |(sid, at)| RetiredRow.new(sid, at) }
     end
 
-    private def self.identity_rows(fork : Database) : Array(IdentityTable)
+    # An older phone's identity rows leave out what its file cannot hold
+    # (`Migrate.carried_for_peer`, plan 2622's trace).
+    private def self.identity_rows(fork : Database, peer_format : Int32) : Array(IdentityTable)
       Identity::Rows::CARRIED.to_a.map do |table|
-        columns = Migrate.carried_columns(fork.db, table)
+        columns, kept = Migrate.carried_for_peer(fork.db, table, peer_format)
         rows = [] of Array(JSON::Any)
-        Identity::Rows.each(fork.db, table, columns) { |cells| rows << cells.map { |cell| to_json_any(cell) } }
+        Identity::Rows.each(fork.db, table, columns, where: kept) { |cells| rows << cells.map { |cell| to_json_any(cell) } }
         IdentityTable.new(table, columns, rows)
       end
     end

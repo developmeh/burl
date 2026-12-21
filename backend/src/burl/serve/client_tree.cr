@@ -26,7 +26,9 @@ module Burl
                          progress : Proc(Int64, Int64?, Nil)? = nil, proved : Identity? = nil) : TreeAnswer?
         uri = URI.parse(base_url)
         target = at(base_url, Host::SYNC_TREE_ROUTE)
-        body = {want: want, held: held}.to_json
+        # `format`: the notebook format this build writes, so a newer home
+        # sends what it can hold (plan 2622's trace, `Migrate.peer_format`).
+        body = {want: want, held: held, format: Migrate::CURRENT_VERSION}.to_json
         sha = code.is_a?(Signed) ? SignedRequest.body_sha256(body) : SignedRequest::EMPTY_BODY
         signed = headers(base_url, code, "POST", target, body_sha256: sha, content_length: body.bytesize.to_i64)
         request_headers = ask_keepalive(ask_gzip(signed, true))

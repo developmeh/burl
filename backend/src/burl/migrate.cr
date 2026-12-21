@@ -5279,6 +5279,46 @@ module Burl
         .reject { |c| local.includes?(c) }
     end
 
+    # **What each format added to a carried identity table, for a peer that
+    # is older** (plan 2622's trace of a v1.83.0 peer against a v45 home;
+    # Paul, 2026-12-21). A peer before a format gets the table without that
+    # format's columns, and only the rows that can do without them, those
+    # at the column's default: a v43 file's `guidance_writes` has no
+    # `counter`, and a counted row is signed under a statement it cannot
+    # verify, so it would only come back up as a counter-0 row with a v2
+    # signature (security-coordinator). A format that adds a carried column
+    # adds one line here.
+    record PeerOmission, columns : Array(String), rows : String
+
+    PEER_OMISSIONS = {
+      45 => {"guidance_writes" => PeerOmission.new(%w[counter], "counter = 0")},
+    }
+
+    # The format of a peer that says none: every burl before 1.84.
+    PEER_FORMAT_UNSAID = 43
+
+    # The format a sync request says its peer writes, as a payload reads it:
+    # none is `PEER_FORMAT_UNSAID`, one past this build's is this build's.
+    # It decides a payload's columns and rows (`.carried_for_peer`) and
+    # nothing else: no trust, key or refusal reads it.
+    def self.peer_format(said : Int32?) : Int32
+      Math.min(said || PEER_FORMAT_UNSAID, CURRENT_VERSION)
+    end
+
+    # `.carried_columns` for a peer at `peer_format`, and the rows it can
+    # hold as a WHERE clause, nil for all of them.
+    def self.carried_for_peer(db : DB::Database | DB::Connection, table : String, peer_format : Int32) : {Array(String), String?}
+      columns = carried_columns(db, table)
+      rows = [] of String
+      PEER_OMISSIONS.each do |format, tables|
+        next if peer_format >= format
+        omission = tables[table]? || next
+        columns -= omission.columns
+        rows << omission.rows
+      end
+      {columns, rows.empty? ? nil : rows.join(" AND ")}
+    end
+
     # `line_attributions` as every build from v32 to v39 spells it. A drain
     # compares a source's identity DDL with this build's before it opens the
     # source (`Import.refuse_foreign_identity!`), and every released file up

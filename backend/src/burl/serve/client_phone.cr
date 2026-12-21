@@ -47,6 +47,9 @@ module Burl
           retire.try { |copy_id| params.add "retire", copy_id }
           root.try { |hash| params.add "root", hash }
           have.try { |hash| params.add "have", hash }
+          # /sync's payload is built for the format this build writes
+          # (`Migrate.peer_format`); /fork sends a whole file, which has none.
+          params.add "format", Migrate::CURRENT_VERSION.to_s if route == Host::SYNC_ROUTE
         end
         uri = URI.parse(base_url)
         # In a directory of its own beside the destination, as a pull keeps
