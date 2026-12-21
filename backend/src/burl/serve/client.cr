@@ -226,7 +226,7 @@ module Burl
       # A code or a link meeting for the first time a host that offers no
       # new key stops before the pin (`.check_pin!`). With `pin` false
       # nothing is pinned here, and the caller decides. `first_stop` false
-      # meets it as before: the phone engine's, until the phone's own stop
+      # meets it as before; no caller passes it since the phone's own stop
       # (plan 2622, HK6c).
       #
       # Once the host matches its pin, its new key is met

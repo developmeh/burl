@@ -362,6 +362,8 @@ end
 # as home's Serve panel showed them (REVIEW 2026 item 4). `home_words` is
 # home's own words, the ones it shows beside its code (REVIEW 2558 item 5),
 # when the caller has met home's key, or null.
+# `key_fingerprint` is the fingerprint of the new key home's /host offered,
+# or null when it offered none (plan 2622, HK6c, F5d).
 # `name` is what home calls itself, for the chip only.
 fun jni_offer = "Java_co_burl_droid_Engine_offer"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, app_dir : Void*) : Void*
   BurlJni.answer(env) do
@@ -377,6 +379,7 @@ private def droidkey_offer_json(offer : Burl::PhoneEngine::Offer, home_fingerpri
       json.field "name", offer.name
       json.field "words", offer.words
       json.field "home_words", home_fingerprint.try { |f| Burl::Identity::Words.for(f) }
+      json.field "key_fingerprint", offer.key_fingerprint
       json.field "notes" do
         json.array do
           offer.titles.each do |t|
@@ -666,6 +669,9 @@ end
 # 5, or null; Engine.pairSend sends the request once that word is typed, and
 # it is then polled with Engine.pairPoll. A kept pairing is bound with
 # Engine.bindKept once the pull has worked.
+# A computer met for the first time that has not updated is a "stop" too,
+# with a key or without one (plan 2622, HK6c, F5a): nothing is kept or
+# checked, and nothing was pinned.
 fun jni_connect = "Java_co_burl_droid_Engine_connect"(env : LibJNI::JNIEnv, this : Void*, base_url : Void*, code : Void*, app_dir : Void*, store : Void*, dir : Void*, key : Void*, raw : Void*, name : Void*) : Void*
   BurlJni.answer(env) do
     Burl::PhoneEngine.home!(BurlJni.from_jstring(env, app_dir))
@@ -681,8 +687,9 @@ fun jni_connect = "Java_co_burl_droid_Engine_connect"(env : LibJNI::JNIEnv, this
     # A home that pairs but shows no words to check, met by a phone that
     # would ask: the add stops there (REVIEW 2558 item 9). A home that
     # cannot pair at all says why in `problem` and the add pulls unpaired.
-    stop = Burl::Serve::Host::PAIR_HEADLESS if signer && home && connected.kept.nil? && connected.checking.nil? &&
-                                               connected.problem.nil? && connected.elsewhere.nil?
+    stop = connected.stop
+    stop ||= Burl::Serve::Host::PAIR_HEADLESS if signer && home && connected.kept.nil? && connected.checking.nil? &&
+                                                 connected.problem.nil? && connected.elsewhere.nil?
     {home: home.try { |h| Burl::Identity::Link.display_name(h.name) }, words: home.try { |h| droidkey_words(h.fingerprint) },
      notebook: connected.notebook, kept: !connected.kept.nil?, asking: false,
      check: connected.checking.try { |c| c.home.position + 1 },
@@ -739,9 +746,10 @@ fun jni_pair_send = "Java_co_burl_droid_Engine_pairSend"(env : LibJNI::JNIEnv, t
 end
 
 # Engine.pairPoll(store, dir, key, raw, name): one poll of the waiting
-# request, "waiting", "refused" or "accepted" (k4 to k5 or k6). Accepted
-# keeps the pairing in `store` and the notebook in `dir` uses it; refused
-# or accepted forgets the request.
+# request, "waiting", "refused", "accepted" (k4 to k5 or k6) or
+# "not-signed" (home accepted, but its statement does not check; plan
+# 2622, HK6c, F5c). Accepted keeps the pairing in `store` and the
+# notebook in `dir` uses it; any answer but waiting forgets the request.
 fun jni_pair_poll = "Java_co_burl_droid_Engine_pairPoll"(env : LibJNI::JNIEnv, this : Void*, store : Void*, dir : Void*, key : Void*, raw : Void*, name : Void*) : Void*
   BurlJni.answer(env) do
     status = Burl::PhoneEngine.pair_poll(BurlJni.from_jstring(env, store), BurlJni.from_jstring(env, dir),

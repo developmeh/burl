@@ -156,9 +156,13 @@ module Burl
     # to check, or when this home cannot pair: then `home` is nil and
     # `problem` is home's own sentence. With `kept`, `problem` is
     # `NOT_SIGNED` or `UPDATE_TO_JOIN` when the computer that answered is
-    # not joined to it (`.join`), and the add pulls unpaired.
+    # not joined to it (`.join`), and the add pulls unpaired. `stop` is the
+    # sentence that ends the add with nothing pinned or pulled, at a
+    # computer met for the first time that has not updated (plan 2622,
+    # HK6c), and nil otherwise.
     record Connected, home : Identity::Root?, notebook : String?, host_fingerprint : String,
-      kept : Paired?, checking : PairChecking?, problem : String?, elsewhere : Elsewhere? = nil
+      kept : Paired?, checking : PairChecking?, problem : String?, elsewhere : Elsewhere? = nil,
+      stop : String? = nil
 
     # The notebook a connect named is already on this phone, and came from
     # another home than the one answering: `name` is the home it came from
@@ -289,32 +293,74 @@ module Burl
     # `dir` is the directory the add pulls into. When it already holds a
     # notebook that came from another home, that is reported in
     # `elsewhere` and no pair request is sent to this one.
+    #
+    # A computer met for the first time whose `/host` offers no new key
+    # (plan 2622, HK6c, Q5) is answered with `stop` and nothing else, and
+    # nothing is pinned: `UPDATE_TO_JOIN` when this phone keeps a pairing
+    # for the notebook it serves, `ADD_NEEDS_UPDATE` otherwise. GET /pair is
+    # read first, so that pairing is known; it sends nothing `/host` did
+    # not. At one pinned before, a phone with a key asks for no word and
+    # the add goes on unpaired, with Pair's sentence as its `problem` (Q3).
     def self.connect(base_url : String, code : String, store : String, signer : Identity::Signs?,
                      dir : String? = nil) : Connected
       identity, _ = reach(base_url) { Serve::Client.authenticate(base_url, code, pin: false) }
+      older = older_met_first(base_url, identity, code)
       home = begin
         reach(base_url) { Serve::Client.pair_home(base_url, code) }
       rescue ex : Serve::Client::Refused
         # A notebook the router serves cannot pair until ROUTER-3 (409), and
         # a home with identity off never can. The add goes on unpaired.
         raise ex unless ex.status == 409
+        return add_stopped(nil, identity, older, ADD_NEEDS_UPDATE) if older
         Serve::KnownHosts.check!(base_url, identity.fingerprint)
         return Connected.new(nil, nil, identity.fingerprint, nil, nil, ex.detail)
       end
+      kept = pairing(store, Key.new(home.fingerprint, home.notebook))
+      return add_stopped(home, identity, older, kept ? UPDATE_TO_JOIN : ADD_NEEDS_UPDATE) if older
       if dir && (was = bound_home(dir, store)) && was.fingerprint != home.fingerprint
         Serve::KnownHosts.check!(base_url, identity.fingerprint)
         return Connected.new(home.root, home.notebook, identity.fingerprint, nil, nil, nil, was)
       end
-      kept = pairing(store, Key.new(home.fingerprint, home.notebook))
       problem = nil
       kept, problem = join(store, kept, base_url, identity) if kept
       checking = if kept || signer.nil? || !home.checks?
+                   nil
+                 elsif identity.public_key.nil?
+                   problem = older_sentence(computer_name(base_url, identity), Serve::Client::PAIR_NEEDS_UPDATE)
                    nil
                  else
                    PairChecking.new(home, identity.fingerprint, base_url, identity.public_key)
                  end
       Serve::KnownHosts.check!(base_url, identity.fingerprint) unless checking
       Connected.new(home.root, home.notebook, identity.fingerprint, kept, checking, problem)
+    end
+
+    # The computer at `base_url`, by name, when `identity` is a first
+    # meeting by `code` with one whose `/host` offers no new key
+    # (`Serve::Client.refuse_first_meeting!`); nil otherwise.
+    private def self.older_met_first(base_url : String, identity : Serve::Client::Identity, code : String) : String?
+      Serve::Client.refuse_first_meeting!(base_url, identity, code, Serve::KnownHosts.path)
+      nil
+    rescue ex : Serve::Client::OlderHome
+      ex.computer
+    end
+
+    # An add stopped at `computer`, which has not updated, in `sentence`:
+    # nothing kept, checked or pinned.
+    private def self.add_stopped(home : Serve::Client::PairHome?, identity : Serve::Client::Identity,
+                                 computer : String, sentence : String) : Connected
+      Connected.new(home.try(&.root), home.try(&.notebook), identity.fingerprint, nil, nil, nil,
+        stop: older_sentence(computer, sentence))
+    end
+
+    # `sentence` with `computer`'s name in it, cleaned as other shown
+    # names are (`Serve::Client::OlderHome`).
+    private def self.older_sentence(computer : String, sentence : String) : String
+      Serve::Client::OlderHome.new(computer, sentence).message.to_s
+    end
+
+    private def self.computer_name(base_url : String, identity : Serve::Client::Identity) : String
+      identity.name || Serve::KnownHosts.host_of(base_url) || base_url
     end
 
     # `kept`, with the computer that answered at `base_url` added when it is
@@ -343,9 +389,13 @@ module Burl
     # or This phone): home is checked against a host key already pinned,
     # then its root is read. Its host key is pinned once the word matches
     # (`.pair_send`), or here when it shows no word to check. Nothing is
-    # sent to it until `.pair_send`.
+    # sent to it until `.pair_send`. A computer whose `/host` offers no new
+    # key has not updated, so it is asked nothing, pinned or not:
+    # `Serve::Client::OlderHome` with Pair's sentence (plan 2622, HK6c,
+    # F5b).
     def self.pair_meet(base_url : String, code : String) : PairChecking
       identity, _ = reach(base_url) { Serve::Client.authenticate(base_url, code, pin: false) }
+      Serve::Client.require_offered_key!(base_url, identity)
       home = reach(base_url) { Serve::Client.pair_home(base_url, code) }
       Serve::KnownHosts.check!(base_url, identity.fingerprint) unless home.checks?
       PairChecking.new(home, identity.fingerprint, base_url, identity.public_key)
@@ -367,12 +417,23 @@ module Burl
       PairAsking.new(ticket, checking.host_fingerprint, checking.address)
     end
 
+    # What `.pair_poll` answers when home accepted, but the statement in its
+    # answer does not name the host key that answered, or is older than the
+    # one GET /pair sent (plan 2622, HK6c, F5c).
+    POLL_NOT_SIGNED = "not-signed"
+
     # One poll of `asking` (k4): "waiting", "refused" or "accepted". On
     # accepted, home's half has been checked as home's signature for this
     # phone (`Client.pair_poll`); the record is written to the store under
     # the notebook home named, and the notebook in `dir` uses it.
+    # `POLL_NOT_SIGNED` when home's statement does not check, and nothing
+    # is written.
     def self.pair_poll(store : String, dir : String, asking : PairAsking, signer : Identity::Signs) : String
-      answer = reach(asking.address) { Serve::Client.pair_poll(asking.address, asking.ticket, signer.root.fingerprint) }
+      answer = begin
+        reach(asking.address) { Serve::Client.pair_poll(asking.address, asking.ticket, signer.root.fingerprint) }
+      rescue Serve::Client::StatementRefused
+        return POLL_NOT_SIGNED
+      end
       if answer.status == "accepted"
         home = asking.ticket.home
         check_bindable!(dir, home.fingerprint, home.name, store)

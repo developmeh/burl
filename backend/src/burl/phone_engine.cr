@@ -287,11 +287,15 @@ module Burl
     #
     # `progress` is Client.fork's listener: a pull it stops leaves the copy
     # at `path` as it was.
+    #
+    # A computer met by code for the first time whose `/host` offers no new
+    # key stops it before anything is pinned, in `ADD_NEEDS_UPDATE`'s words
+    # (plan 2622, HK6c).
     def self.pull_first(base_url : String, code : Serve::Client::Credential, stable_id : String, path : String,
                         progress : Proc(Int64, Int64, Bool)? = nil) : Serve::Client::Forked
       waiting = pending_at(path)
       raise Waiting.new(waiting) if waiting > 0
-      identity, _ = reach(base_url) { Serve::Client.authenticate(base_url, code, first_stop: false) }
+      identity, _ = reach(base_url) { in_phone_words(ADD_NEEDS_UPDATE) { Serve::Client.authenticate(base_url, code) } }
       fresh = "#{path}.pulling"
       forked = Serve::Client.fork(base_url, code, stable_id, fresh, progress: progress, gzip: true, proved: identity)
       replace!(fresh, path)
@@ -468,18 +472,37 @@ module Burl
     # shows under `host`, so the phone's pick screen can show the same
     # (REVIEW 2026 item 4, Paul: A). Nil for a fingerprint `Words` cannot
     # read, and the phone then shows the shortened fingerprint.
-    record Offer, fingerprint : String, titles : Array(Serve::Client::Title), name : String? = nil do
+    #
+    # `key_fingerprint` is the fingerprint of the new key home's `/host`
+    # offered, or nil when it offered none, for the pick line to show
+    # (plan 2622, HK6c, F5d). `fingerprint` stays the old key's, which the
+    # pin compares.
+    record Offer, fingerprint : String, titles : Array(Serve::Client::Title), name : String? = nil,
+      key_fingerprint : String? = nil do
       def words : String?
         Identity::Words.for(fingerprint)
       end
     end
 
-    # `first_stop: false` here, in `.pull_first` and in `#sync`: a computer
-    # that offers no new key is met as before, until the phone's own stop
-    # and its own sentence come with plan 2622's HK6c.
+    # What the phone says when it meets, by code and for the first time, a
+    # computer whose `/host` offers no new key: an add, an offer or a first
+    # pull (Paul, question 2; plan 2622, HK6c). The desk's "then pull
+    # again." is never the phone's.
+    ADD_NEEDS_UPDATE = "Update burl on <computer>, then add it again."
+
     def self.offer(base_url : String, code : Serve::Client::Credential) : Offer
-      identity, _ = reach(base_url) { Serve::Client.authenticate(base_url, code, first_stop: false) }
-      Offer.new(identity.fingerprint, Serve::Client.titles(base_url, code, identity), identity.name)
+      identity, _ = reach(base_url) { in_phone_words(ADD_NEEDS_UPDATE) { Serve::Client.authenticate(base_url, code) } }
+      Offer.new(identity.fingerprint, Serve::Client.titles(base_url, code, identity), identity.name,
+        identity.public_key.try { |offered| Serve::HostKeyPair.fingerprint_of(offered) })
+    end
+
+    # Runs a meeting with home, and says a stop at a computer that has not
+    # updated (`Serve::Client::OlderHome`) in `sentence`, the phone's
+    # words for what was being done.
+    def self.in_phone_words(sentence : String, &)
+      yield
+    rescue ex : Serve::Client::OlderHome
+      raise Serve::Client::OlderHome.new(ex.computer, sentence)
     end
 
     # Runs a call to home, and turns a socket that could not connect into
@@ -539,6 +562,10 @@ module Burl
     # `home` is the root this copy is paired with, when it is: if this
     # notebook holds a revocation of that root's key, the sync stops with
     # `KeyEnded` before anything is asked of home.
+    #
+    # A code at an address never met, whose `/host` offers no new key, stops
+    # before anything is sent, in `Serve::Client::SYNC_NEEDS_UPDATE`'s
+    # words (plan 2622, HK6c, Q1).
     def sync(base_url : String, code : Serve::Client::Credential, stable_id : String,
              progress : Proc(Int64, Int64, Bool)? = nil,
              sending : Proc(Int64, Int64, Bool)? = nil, *, home : Identity::Root? = nil) : Synced
@@ -546,7 +573,9 @@ module Burl
       if home && Identity::Link.revoked?(@db.db, home.fingerprint)
         raise Serve::Client::KeyEnded.new(Serve::Client.key_ended(home.name))
       end
-      identity, _ = reach(base_url) { Serve::Client.authenticate(base_url, code, first_stop: false) }
+      identity, _ = reach(base_url) do
+        PhoneEngine.in_phone_words(Serve::Client::SYNC_NEEDS_UPDATE) { Serve::Client.authenticate(base_url, code) }
+      end
       path = @db.path
       @db.save
       asked = Serve::Client.roots(base_url, code, identity)
