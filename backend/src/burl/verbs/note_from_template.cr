@@ -64,7 +64,7 @@ module Burl
 
       def run(notes : Notes, args : Args) : Done
         parent, title, planned = plan(notes, args)
-        if made = made_today(notes, args, parent, title)
+        if made = made_today(notes, args, parent, title, planned.first.format)
           return Verbs.done(notes, made, [] of Int64, {"parent" => parent, "made" => nil})
         end
         done = nil.as(Done?)
@@ -139,7 +139,7 @@ module Burl
 
       def preview(notes : Notes, args : Args) : Preview
         parent, title, planned = plan(notes, args)
-        if made = made_today(notes, args, parent, title)
+        if made = made_today(notes, args, parent, title, planned.first.format)
           return Preview.new([] of Change, [] of String, existing: made)
         end
         changes = [] of Change
@@ -158,10 +158,16 @@ module Burl
       # day leaves one note"). A run carries `_run_today`, so a journal
       # recipe run again that day finds the note it made and makes no
       # second one. A call from outside a run makes a note each time, as
-      # it always has: someone asking for a copy by hand gets one.
-      private def made_today(notes : Notes, args : Args, parent : Int64, title : String) : Int64?
+      # it always has: someone asking for a copy by hand gets one. A note
+      # of that title in another format than the template's fails the step
+      # (Paul, REVIEW 2764 Q3), in its words.
+      private def made_today(notes : Notes, args : Args, parent : Int64, title : String, format : String) : Int64?
         return nil unless args.raw["_run_today"]?
-        notes.children(parent).find { |n| n.title == title }.try(&.id)
+        found = notes.children(parent).find { |n| n.title == title } || return nil
+        return found.id if found.format == format
+        under = notes.find(parent).try(&.title) || "note #{parent}"
+        raise Refused.new("#{title} is already under #{under} as a #{Verbs.format_word(found.format)} note; " \
+                          "the template is #{Verbs.format_word(format)}; nothing was made")
       end
 
       # The parent, the new title and every note to write, read whole from
@@ -173,7 +179,7 @@ module Burl
         if under.read_only?
           raise Refused.new("note #{parent} (#{under.title.inspect}) is archived, so it is read-only; nothing was made")
         end
-        day = run_day(args)
+        day = NoteFromTemplate.run_day(args)
         fields = row_fields(args)
         check_title_fields!(args.text("title"), fields)
         # A row's fields fill `{field}` in the title too, as in the
@@ -208,7 +214,7 @@ module Burl
       # can be named with a leading `_` (`Verbs.slots`), so it cannot
       # collide with a value an author wrote. A malformed one is refused,
       # never replaced by today.
-      private def run_day(args : Args) : Time
+      def self.run_day(args : Args) : Time
         raw = args.raw["_run_today"]?
         return NoteFromTemplate.clock.call unless raw
         given = raw.as_s? || raw.to_json

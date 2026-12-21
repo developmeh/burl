@@ -291,6 +291,7 @@ require "./verbs/task_move"
 require "./verbs/attachment_rename"
 require "./verbs/attachment_move"
 require "./verbs/note_from_template"
+require "./verbs/note_make"
 require "./verbs/seen_clear_all"
 require "./verbs/tasks_move"
 require "./verbs/rows_add"
@@ -300,7 +301,8 @@ module Burl
     # Every verb, in one plain list. A verb class not named here is not a
     # verb: nothing offers it. `verbs_spec` fails on an MCP tool or a
     # `verb:` step that names something missing from this list.
-    REGISTRY = [
+    # The `Make <format> note` verbs follow, one per word of FORMAT_WORDS.
+    REGISTRY = ([
       NoteRetitle.new,
       NoteArchive.new,
       TaskMove.new,
@@ -313,6 +315,6 @@ module Burl
       RowsAdd.new,
       TasksMoveOne.new,
       RowsAddOne.new,
-    ] of VerbForward
+    ] of VerbForward) + FORMAT_WORDS.keys.map { |word| NoteMake.new(word).as(VerbForward) }
   end
 end

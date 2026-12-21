@@ -37,11 +37,39 @@ module Burl
           .compact_map { |s| d = doc(s, vocabulary); rank(s, d, q).try { |r| {r, s, d} } }
           .sort_by! { |r, s, _| {r, name_of(s)} }
           .map { |_, s, d| Offer.new(s, d, shadowed: hidden.includes?(s.skeleton)) }
-        built = Verbs.matching(query, Verbs::SearchMode::Loose).compact_map do |match|
-          library.signatures.find { |s| s.origin.built_in? && s.name == match.verb.verb_spec.name }
+        built = one_per_family(Verbs.matching(query, Verbs::SearchMode::Loose)).compact_map do |verb|
+          library.signatures.find { |s| s.origin.built_in? && s.name == verb.verb_spec.name }
         end
-        own + notebook + built.map { |s| Offer.new(s, doc(s, vocabulary)) } + burl_offers(library, vocabulary, q) +
+        own + notebook + built.map { |s| Offer.new(s, family_doc(s, doc(s, vocabulary))) } + burl_offers(library, vocabulary, q) +
           reader_offers(library, q)
+      end
+
+      # The built-ins `matches` found, a family of them once (RL8 unit 6,
+      # burl-coordinator: one row, as Tasks of has one): the five
+      # `Make <format> note` verbs are one row, where its best-ranked one stands,
+      # showing that one, or Make todo.txt note when several rank alike. A
+      # step typed with any of the five words still reads as that verb; only
+      # the list is shorter.
+      private def self.one_per_family(matches : Array(Verbs::Match)) : Array(Verbs::VerbForward)
+        best = {} of String => Verbs::Match
+        order = [] of String
+        matches.each do |match|
+          name = match.verb.verb_spec.name
+          family = Verbs::NoteMake.family?(name) ? Verbs::NoteMake::FAMILY : name
+          if held = best[family]?
+            best[family] = match if match.rank == held.rank && name == Verbs::NoteMake::SHOWN
+          else
+            best[family] = match
+            order << family
+          end
+        end
+        order.map { |family| best[family].verb }
+      end
+
+      # A family's row says every member in its Doc line.
+      private def self.family_doc(sig : BurlRecipe::Signature, lines : Array({String, String})) : Array({String, String})
+        return lines if lines.empty? || !Verbs::NoteMake.family?(sig.name)
+        [{lines[0][0], Verbs::NoteMake::FAMILY_SUMMARY}] + lines[1..]
       end
 
       # burl's own verbs that go through a list (`BurlRecipe::Stdlib`, RL8
