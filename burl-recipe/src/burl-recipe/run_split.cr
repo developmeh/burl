@@ -27,6 +27,10 @@ module BurlRecipe
         short!(step, value.noun, need) if value.items.size < need
         value.items.first(need).each_with_index { |row, k| parts << Part.new(names[k], row, Kind::Row) }
         parts << Part.new(names[-1], Rows.new(value.columns, value.items[need..]), Kind::Rows)
+      when Attachments
+        short!(step, value.noun, need) if value.items.size < need
+        value.items.first(need).each_with_index { |file, k| parts << Part.new(names[k], file, Kind::Attachment) }
+        parts << Part.new(names[-1], Attachments.new(value.items[need..]), Kind::Attachments)
       else
         raise PathMissing.new("#{source(step)} is not a list, so it cannot be split")
       end

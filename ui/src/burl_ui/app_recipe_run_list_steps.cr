@@ -67,7 +67,7 @@ module Burl
         word = recipe_list_word(node)
         values = call.step.slots.map do |slot, token|
           value = run.frames.last.bindings[token.text]?
-          count = value.is_a?(BurlRecipe::Tasks) || value.is_a?(BurlRecipe::Rows) ? " (#{value.noun})" : ""
+          count = value.as?(BurlRecipe::SetValue).try { |set| " (#{set.noun})" } || ""
           "#{slot.name} = #{token.text}#{count}"
         end
         given = values.empty? ? "" : " with #{values.join(", ")}"

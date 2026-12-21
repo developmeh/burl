@@ -145,10 +145,15 @@ module Burl
         # markdown note's first table as rows, for the steps that read them
         # (plan 430, RL5). An archived note can be read. Both are read from
         # the note's lines (`blocks`), the ones tasks.move and rows.add
-        # write, so a task is found where it was read.
+        # write, so a task is found where it was read. A note's attachments
+        # are its files as its attachment list gives them, by name, each
+        # carrying the note (RL8 unit 5).
         def collection(note : Int64, kind : BurlRecipe::Kind) : BurlRecipe::Run::Value
           found = @notes.find(note) || raise Verbs::Refused.new("No note with id #{note}")
           return rows(found) if kind.rows?
+          if kind.attachments?
+            return BurlRecipe::Attachments.new(@notes.attachments.list(note).map { |a| BurlRecipe::Run::Attached.new(note, a.filename) })
+          end
           unless kind.tasks? && found.format == Tasks::FORMAT
             raise Verbs::Refused.new("#{found.title} is not a todo.txt note, so it has no tasks to read")
           end

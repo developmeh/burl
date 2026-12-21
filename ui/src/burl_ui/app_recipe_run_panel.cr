@@ -221,8 +221,8 @@ module Burl
       private def recipe_read_count(record : Burl::Recipe::Run::Record) : String
         name = record.step.bind
         case value = name.try { |n| record.bindings[n]? }
-        when BurlRecipe::Tasks, BurlRecipe::Rows then value.noun
-        else                                          "read"
+        when BurlRecipe::SetValue then value.noun
+        else                           "read"
         end
       end
 
@@ -328,10 +328,11 @@ module Burl
                   in BurlRecipe::Tasks           then "tasks   #{value.noun}"
                   in BurlRecipe::Row             then "row   #{value.key}"
                   in BurlRecipe::Rows            then "rows   #{value.noun}"
+                  in BurlRecipe::Attachments     then "attachments   #{value.noun}"
                   end
           # A set shows its first items under it, and show opens them all,
           # one a line (plan 430 RL5, frame rl5-01 v2).
-          unless value.is_a?(BurlRecipe::Tasks) || value.is_a?(BurlRecipe::Rows)
+          unless value.is_a?(BurlRecipe::SetValue)
             lines << {"#{name.ljust(14)}#{shown}", ink}
             next
           end

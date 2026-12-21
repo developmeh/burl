@@ -191,7 +191,7 @@ module BurlRecipe
         empty = list_size(value) == 0
         steps = empty ? list.empty : list.inner
         label = first_label(value)
-        word = value.is_a?(Rows) ? "row" : "task"
+        word = value.as?(SetValue).try(&.item_word) || "task"
       end
       outer = @bindings
       @bindings = scope
@@ -208,10 +208,7 @@ module BurlRecipe
 
     # How many items a list value holds, or nil for a value that is no list.
     private def list_size(value : Value?) : Int32?
-      case value
-      when Tasks then value.items.size
-      when Rows  then value.items.size
-      end
+      value.as?(SetValue).try(&.count)
     end
 
     # The notes `step`'s note slots name, those that can be read now.
@@ -336,12 +333,10 @@ module BurlRecipe
       report.call(line, count, label, word, plan.flat_map { |node| said(node) })
     end
 
-    # How a preview names a list's first item: a task's text, a row's key.
+    # How a preview names a list's first item: a task's text, a row's key,
+    # a file's name.
     private def first_label(value : Value?) : String?
-      case value
-      when Tasks then value.items.first?.try(&.text)
-      when Rows  then value.items.first?.try(&.key)
-      end
+      value.as?(SetValue).try(&.item_labels.first?)
     end
 
     # One pass of a list call, as its preview shows it: the changes of its

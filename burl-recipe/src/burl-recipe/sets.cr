@@ -27,6 +27,21 @@ module BurlRecipe
     end
   end
 
+  # A note's attached files, in the order the note lists them, each with
+  # the note it is on (`Attachments of {n: note}`, RL8 unit 5). They are
+  # counted in files, as the run panel says them.
+  record Attachments, items : Array(Run::Attached) do
+    include SetValue
+
+    def item_labels : Array(String)
+      items.map(&.filename)
+    end
+
+    def item_word : String
+      "file"
+    end
+  end
+
   # Reading rows from what a step is given (plan 430, RL4).
   module Sets
     BAD_JSON = "Fix this JSON value: check its brackets, quotes and commas"

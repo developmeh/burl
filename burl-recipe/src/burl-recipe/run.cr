@@ -32,8 +32,9 @@ module BurlRecipe
     record Attached, note : Int64, filename : String
 
     # A value a name holds: a note's id, text (a date, a file name), an
-    # attachment with its note, or a task or tasks (plan 430, RL5).
-    alias Value = Int64 | String | Attached | Task | Tasks | Row | Rows
+    # attachment with its note, a note's attachments (RL8 unit 5), or a
+    # task or tasks (plan 430, RL5).
+    alias Value = Int64 | String | Attached | Attachments | Task | Tasks | Row | Rows
 
     # What a run asks of the notebook it runs in. `verb` is a built-in's
     # registry name. `preview` and `run` raise `Refused` for a step that
@@ -428,6 +429,8 @@ module BurlRecipe
         TaskSets.with_project(given_tasks(values["t"]), values["p"].as?(String) || "")
       when TaskSets::ROWS
         rows_of_note(values["n"])
+      when TaskSets::ATTACHMENTS
+        attachments_of(values["n"])
       when TaskSets::NOT_BY
         rows_not_in(given_tasks(values["t"]), values["n"], values["c"].as?(String))
       else
@@ -453,6 +456,13 @@ module BurlRecipe
       id = note.as?(Int64) || raise PathMissing.new("a note is needed here")
       @host.collection(id, Kind::Rows).as?(Rows) ||
         raise Refused.new("#{@host.title(id) || "note #{id}"} has no table")
+    end
+
+    # A note's attached files, in the order the host lists them.
+    private def attachments_of(note : Value) : Attachments
+      id = note.as?(Int64) || raise PathMissing.new("a note is needed here")
+      @host.collection(id, Kind::Attachments).as?(Attachments) ||
+        raise Refused.new("#{@host.title(id) || "note #{id}"} has no attachments to read")
     end
 
     private def tasks_of(note : Value) : Tasks
@@ -550,11 +560,12 @@ module BurlRecipe
         return JSON::Any.new(row.cells.transform_values { |cell| JSON::Any.new(expand(cell)) })
       end
       case bound = slot_value(slot, token)
-      in Int64    then JSON::Any.new(bound)
-      in String   then JSON::Any.new(bound)
-      in Attached then JSON::Any.new(bound.filename)
-      in Task     then bound.to_json_any
-      in Tasks    then JSON::Any.new(bound.items.map(&.to_json_any))
+      in Int64       then JSON::Any.new(bound)
+      in String      then JSON::Any.new(bound)
+      in Attached    then JSON::Any.new(bound.filename)
+      in Attachments then JSON::Any.new(bound.items.map { |file| JSON::Any.new(file.filename) })
+      in Task        then bound.to_json_any
+      in Tasks       then JSON::Any.new(bound.items.map(&.to_json_any))
         # Each cell filled as a quote is, as a row written under a step is
         # (`{today}` in a cell is the run's day): a row a list call goes
         # through reaches the step for one row this way (RL8 unit 4b1).
@@ -588,14 +599,14 @@ module BurlRecipe
     def expand(text : String) : String
       text.gsub(/\{([^{}]*)\}/) do |whole|
         case bound = @bindings[$~[1]]?
-        when Int64    then @host.title(bound) || whole
-        when String   then bound
-        when Attached then bound.filename
-        when Task     then bound.text
-        when Tasks    then bound.item_labels.join(", ")
-        when Row      then bound.key
-        when Rows     then bound.item_labels.join(", ")
-        else               whole
+        when Int64              then @host.title(bound) || whole
+        when String             then bound
+        when Attached           then bound.filename
+        when Task               then bound.text
+        when Tasks, Attachments then bound.item_labels.join(", ")
+        when Row                then bound.key
+        when Rows               then bound.item_labels.join(", ")
+        else                         whole
         end
       end
     end
