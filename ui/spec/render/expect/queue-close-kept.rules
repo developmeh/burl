@@ -1,0 +1,8 @@
+# Plan 2623 slice 4, frame q4-2 (REVIEW 2684 item 2, approved as drawn):
+# `queue-close-waiting`, still held when the 5 s wait ends. The change is
+# kept in the queue file beside the notebook for the next open, and the
+# save zone says so for 2 s before the window closes, at 7 s.
+# Photographed at frame 360, 6 s in.
+mode Tree
+row 1 title Groceries
+footer_save 1 change kept in scenario.burl-queue - added when you next open scenario.burl

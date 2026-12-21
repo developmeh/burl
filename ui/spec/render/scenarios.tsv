@@ -7277,6 +7277,30 @@ queue-count-another-program	down,rename,type:Groceries,rename-commit,up,edit-bod
 queue-count-other-window	down,rename,type:Groceries,rename-commit,up,edit-body,type:Call the plumber,newline,escape	200	1280x800
 queue-not-moved-parent-gone	down,indent	60	1280x800
 #
+# --- plan 2623 slice 4: closing with changes waiting, and the next open
+# (REVIEW 2684 item 2, frames q4-1 to q4-3); slice 6: undo never waits ------
+#
+#   queue-close-waiting       frame q4-1: held (`never as:burl-mcp`), Second
+#                             root note renamed, then Quit; the window waits
+#                             up to 5 s and says so at once; photographed at
+#                             frame 200 (3.3 s)
+#   queue-close-kept          frame q4-2: the same, still held at 5 s; the
+#                             changes are kept for the next open, said for
+#                             2 s before the window closes at 7 s;
+#                             photographed at frame 360 (6 s)
+#   queue-next-open-added     frame q4-3: a close left a rename of Second
+#                             root note in the queue file
+#                             (`external/queue-next-open-added.queue`, written
+#                             through WriteQueue by the seed); the open adds
+#                             it on its first frame and the file zone says so
+#   queue-undo-waiting-rename slice 6's AC: held, the rename, then Ctrl+Z:
+#                             the old title at once, nothing waiting;
+#                             photographed at frame 200, past the count's 2 s
+queue-close-waiting	down,rename,type:Groceries,rename-commit,quit	200	1280x800
+queue-close-kept	down,rename,type:Groceries,rename-commit,quit	360	1280x800
+queue-next-open-added	down	4	1280x800
+queue-undo-waiting-rename	down,rename,type:Groceries,rename-commit,undo	200	1280x800
+#
 # Plan 285, HELDRAISE (Paul's answers on note 866, 2026-10-30): an
 # upgrade that raises leaves the window held, and the save zone says
 # `couldn't become writable - <reason> - reopen to edit` in place of the

@@ -1,0 +1,9 @@
+# Plan 2623 slice 4, frame q4-1 (REVIEW 2684 item 2, approved as drawn):
+# another program holds the lock (`external/queue-close-waiting.hold`, the
+# harness holder standing in for burl-mcp), Second root note is renamed,
+# and Quit is chosen. The window does not close: it waits up to 5 s for
+# the change to land, and says so at once in the save zone, with no 2 s
+# delay. Photographed at frame 200, 3.3 s into the wait.
+mode Tree
+row 1 title Groceries
+footer_save closing - 1 change waiting for burl-mcp - Ctrl+Q again closes now

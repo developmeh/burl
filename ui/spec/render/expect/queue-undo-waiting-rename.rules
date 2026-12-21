@@ -1,0 +1,10 @@
+# Plan 2623 slice 6's AC: "with the lock held, a rename then Ctrl+Z leaves
+# the old title". Another program holds the lock
+# (`external/queue-undo-waiting-rename.hold`), Second root note is renamed
+# to Groceries, which waits in the queue, and Ctrl+Z takes it back out at
+# once: the tree shows the old title. Photographed at frame 200, 3.3 s in,
+# past the count's 2 s: a rename still waiting would show "1 change waiting
+# for burl-mcp" in the save zone (the ui spec
+# write_queue_undo_window_spec.cr holds that control).
+mode Tree
+row 1 title Second root note

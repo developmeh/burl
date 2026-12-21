@@ -1,0 +1,9 @@
+# Plan 2623 slice 4, frame q4-3 (REVIEW 2684 item 2, approved as drawn):
+# a close left a rename of Second root note to Groceries in the queue file
+# (`external/queue-next-open-added.queue`, which the seed writes through
+# `Burl::WriteQueue` so the header names this notebook). The open adds it
+# on its first frame, before that frame is drawn, and the file zone says
+# so. Photographed at frame 4.
+mode Tree
+row 1 title Groceries
+footer_file scenario.burl - 1 change from last time added
