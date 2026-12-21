@@ -59,6 +59,10 @@ module Burl
         if reason = sight.reason
           lines << {1, reason, reason.starts_with?("would fail") ? :fail : :hint}
           false
+        elsif gives = recipe_gives_text(sight)
+          # A reading step writes nothing and says what it gives (RL8 5c, W3).
+          lines << {1, gives, :hint}
+          true
         elsif sight.changes.empty?
           lines << {1, "nothing to do: it is already done", :ok}
           true
@@ -69,6 +73,26 @@ module Burl
           false
         end
       end
+
+      # What a reading step gives, for its preview: "gives 3 tasks: Buy
+      # stamps +home, Call plumber +home, Read a book +fun", "gives 0
+      # files", or a row's first cell. Nil for a step that is no reading
+      # step, which previews by its changes.
+      private def recipe_gives_text(sight : Burl::Recipe::Run::Foresight) : String?
+        sig = sight.step.signature
+        return nil unless sig.origin.built_in? && BurlRecipe::TaskSets.reader?(sig.name)
+        case bound = sight.bound
+        when BurlRecipe::SetValue
+          return "gives #{bound.noun}" if bound.count.zero?
+          more = bound.count > RECIPE_GIVES_SHOWN ? ", ..." : ""
+          "gives #{bound.noun}: #{bound.labels(RECIPE_GIVES_SHOWN).join(", ")}#{more}"
+        when BurlRecipe::Row then "gives a row: #{bound.key}"
+        else                      "reads, writing nothing"
+        end
+      end
+
+      # How many of a reading step's items its preview names.
+      RECIPE_GIVES_SHOWN = 3
 
       # The open recipe's `Schedule:` lines, `{note line, text}`.
       private def recipe_schedule_lines : Array({Int32, String})
