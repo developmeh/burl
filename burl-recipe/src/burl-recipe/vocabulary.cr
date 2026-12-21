@@ -99,8 +99,8 @@ module BurlRecipe
     private def top(signatures : Array(Signature), tokens : Array(Token)) : Array({Signature, Array({Slot, Token})})
       read = signatures.compact_map { |s| s.read(tokens).try { |slots| {s, slots} } }
       return read if read.empty?
-      most = read.max_of(&.[0].literal_count)
-      read.select { |entry| entry[0].literal_count == most }
+      most = read.max_of { |entry| entry[0].matched_literals(tokens) }
+      read.select { |entry| entry[0].matched_literals(tokens) == most }
     end
 
     # Every step of a verb note that reads as one verb note, whichever of

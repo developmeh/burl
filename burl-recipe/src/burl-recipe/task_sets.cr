@@ -59,10 +59,11 @@ module BurlRecipe
   # (RL8 unit 5c; Paul, 2026-12-20, plan 2767). Its filters, `with status
   # "open"`, `with project "home"`, `not in [[Filed]]` and `not in [[Filed]]
   # by "Task"`, are joined by `and`, each written once, in any order; a
-  # later one drops its `with`. The matcher reads fixed patterns, so every
-  # order is one signature of `TASKS`: 114 for each kind. `matching
-  # "<query>"` (RL8 unit 6; REVIEW 2774 Q1) asks the host, which reads the
-  # query in task search's language.
+  # later one drops its `with`. They are read after `Tasks of {x: note}`
+  # by a small grammar (`FilterTail`, RL8 unit 6b), so each kind is one
+  # signature, whatever the filters. `matching "<query>"` (RL8 unit 6;
+  # REVIEW 2774 Q1) asks the host, which reads the query in task search's
+  # language.
   module TaskSets
     TASKS       = "tasks.of"
     STATUSES    = {"open", "done"}
@@ -107,8 +108,8 @@ module BurlRecipe
     end
 
     # Built once, on first use, and shared by every vocabulary: a
-    # signature never changes, Tasks of alone has 228, and a vocabulary is
-    # built again whenever a verb note changes (RL8 unit 6, burl-coordinator's
+    # signature never changes, and a vocabulary is built again whenever a
+    # verb note changes (RL8 unit 6, burl-coordinator's
     # bench). Callers read it and never change it.
     SIGNATURES = build_signatures
 
@@ -122,43 +123,15 @@ module BurlRecipe
       ] + DECOMPOSE.map { |kind, name| Signature.new("Decompose {x: #{kind.to_s.downcase}}", name, kind, Origin::BuiltIn) }
     end
 
-    # Every `Tasks of`: for a note and for a list, with each order of each
-    # set of filters, the base form first.
+    # `Tasks of`, for a note and for a list, its filters read after it
+    # (`FilterTail`; RL8 unit 6b): one signature a kind.
     def self.tasks_of : Array(Signature)
-      {"note", "tasks"}.flat_map do |kind|
-        filter_orders(FILTERS).map do |order|
-          Signature.new((["Tasks of {x: #{kind}}"] + filter_words(order)).join(' '), TASKS, Kind::Tasks, Origin::BuiltIn)
-        end
-      end
+      {"note", "tasks"}.map { |kind| Signature.new("Tasks of {x: #{kind}}", TASKS, Kind::Tasks, Origin::BuiltIn, filters: FILTERS) }.to_a
     end
 
-    # Every `Notes of`: for a note and for a list, with each order of its
-    # filters, the base form first: 5 a kind.
+    # `Notes of`, for a note and for a list, its filters read after it.
     def self.notes_of : Array(Signature)
-      {"note", "notes"}.flat_map do |kind|
-        filter_orders(NOTE_FILTERS).map do |order|
-          Signature.new((["Notes of {x: #{kind}}"] + filter_words(order)).join(' '), NOTES, Kind::Notes, Origin::BuiltIn)
-        end
-      end
-    end
-
-    # An order of filters as written: the first with its `with`, each
-    # later one after `and`.
-    private def self.filter_words(order : Array({String, String})) : Array(String)
-      order.map_with_index { |(first, later), k| k.zero? ? first : later }
-    end
-
-    # Each order of each set of filters, each filter once, the empty order
-    # first: 114 for `FILTERS`.
-    private def self.filter_orders(filters : Array(Array({String, String}))) : Array(Array({String, String}))
-      orders = [[] of {String, String}]
-      (1..filters.size).each do |n|
-        filters.each_permutation(n) do |kinds|
-          choices = kinds.reduce([[] of {String, String}]) { |acc, forms| acc.flat_map { |a| forms.map { |f| a + [f] } } }
-          orders.concat(choices)
-        end
-      end
-      orders
+      {"note", "notes"}.map { |kind| Signature.new("Notes of {x: #{kind}}", NOTES, Kind::Notes, Origin::BuiltIn, filters: NOTE_FILTERS) }.to_a
     end
 
     def self.reader?(name : String) : Bool

@@ -9,6 +9,10 @@ module BurlRecipe
     private def step(block : Block, tokens : Array(Token), names : Array(Token), line : Int32) : Nil
       readings = listed(@vocabulary.best(tokens, @locals))
       if readings.empty?
+        if problem = filter_problem(tokens)
+          message, first, last = problem
+          return add(line, tokens[first].start, tokens[last].stop, message)
+        end
         return add(line, tokens[0].start, tokens[-1].stop, unknown(tokens))
       end
       reading = choose(readings)
@@ -73,9 +77,7 @@ module BurlRecipe
     # rather than the values filling its slots: the words CALLS links and
     # the verb ink draws.
     private def words(sig : Signature, tokens : Array(Token)) : Array({Int32, Int32})
-      sig.elements.each_with_index.compact_map do |element, k|
-        {tokens[k].start, tokens[k].stop} if element.is_a?(String)
-      end.to_a
+      sig.word_indices(tokens).map { |k| {tokens[k].start, tokens[k].stop} }
     end
 
     # The one reading a step means. Readings with the same words are
@@ -139,6 +141,18 @@ module BurlRecipe
 
     private def date?(text : String) : Bool
       !text.match(/\A\{(#{DATE_WORDS.join('|')})\}\z/).nil? || !text.match(/\A\d{4}-\d\d-\d\d\z/).nil?
+    end
+
+    # Why a reading step's filters do not read, when its words start one
+    # (RL8 unit 6b): a filter written twice, one that is no filter, one with
+    # no value, or `and` with nothing after it, with the tokens it is about.
+    private def filter_problem(tokens : Array(Token)) : {String, Int32, Int32}?
+      @vocabulary.signatures.each do |sig|
+        next if sig.filters.empty?
+        read = sig.tail(tokens) || next
+        return read.problem if read.problem
+      end
+      nil
     end
 
     private def unknown(tokens : Array(Token)) : String

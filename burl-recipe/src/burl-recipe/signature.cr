@@ -22,9 +22,15 @@ module BurlRecipe
     getter origin : Origin
     getter note_id : Int64?
     getter line : Int32
+    # A reading step's filters (RL8 unit 6b), each a filter's forms as
+    # written first and after `and`; empty for every other step. A step with
+    # filters reads its pattern as a prefix and its filters after it
+    # (`FilterTail`).
+    getter filters : Array(Array({String, String}))
 
     # Raises `BadPattern` when `pattern` does not read.
-    def initialize(@pattern, @name, @result, @origin, @note_id = nil, @line = 1)
+    def initialize(@pattern, @name, @result, @origin, @note_id = nil, @line = 1,
+                   @filters = [] of Array({String, String}))
       @elements = Pattern.elements(@pattern)
     end
 
@@ -56,8 +62,10 @@ module BurlRecipe
 
     # Each slot with the token that fills it, when `tokens` read as this
     # pattern: as many tokens as elements, and every word matching its
-    # token's text, case aside. Nil when they do not.
+    # token's text, case aside. Nil when they do not. A step with filters
+    # reads its pattern as a prefix, then its filters (`FilterTail`).
     def read(tokens : Array(Token)) : Array({Slot, Token})?
+      return tail(tokens).try(&.slots) unless @filters.empty?
       return nil unless tokens.size == @elements.size
       filled = [] of {Slot, Token}
       @elements.each_with_index do |element, i|
@@ -70,6 +78,26 @@ module BurlRecipe
         end
       end
       filled
+    end
+
+    # The indices of `tokens` that are this pattern's own words, the ones
+    # the verb ink draws, when `tokens` read as it.
+    def word_indices(tokens : Array(Token)) : Array(Int32)
+      return tail(tokens).try(&.words) || [] of Int32 unless @filters.empty?
+      @elements.each_index.select { |k| @elements[k].is_a?(String) }.to_a
+    end
+
+    # How many of the step's words this pattern spells out, when `tokens`
+    # read as it: the more, the better it fits (`Vocabulary#best`).
+    def matched_literals(tokens : Array(Token)) : Int32
+      @filters.empty? ? literal_count : word_indices(tokens).size
+    end
+
+    # The filters after this pattern, read: nil when `tokens` do not start
+    # with the pattern, and a `FilterTail::Read` that says what went wrong
+    # when the filters do not read.
+    def tail(tokens : Array(Token)) : FilterTail::Read?
+      FilterTail.read(self, tokens)
     end
   end
 end
