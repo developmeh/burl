@@ -19,7 +19,7 @@ private def reader_offer?(offer : Burl::Recipe::Complete::Offer) : Bool
 end
 
 describe "the step list's reading steps (plan 430, RL8 unit 5c)" do
-  # Predicted: one row for Tasks of, its base form for a note, though 228
+  # Predicted: one row for Tasks of, its base form for a note, though 2
   # signatures read it; its Doc line names the filters. Decompose's tasks
   # clause answers too, ranked as every built-in is: its registry name,
   # tasks.decompose, starts with the query, and it sorts first by its words.

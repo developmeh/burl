@@ -184,10 +184,10 @@ describe "Tasks of, for a note or a list (RL8 unit 5c)" do
       .should eq [{2, %(status is "open" or "done".)}]
   end
 
-  # Predicted: a filter is given once; twice reads as no step.
-  it "reads a filter written twice as no step" do
-    marks = tasks_of_lint(%(Recipe: R\n  Tasks of [[Inbox]] with project "a" and project "b" as got))
-    marks.map(&.[1]).first.should start_with "No verb reads this step."
+  # Predicted (RL8 unit 6b): a filter is given once; twice is marked, naming it.
+  it "marks a filter written twice" do
+    tasks_of_lint(%(Recipe: R\n  Tasks of [[Inbox]] with project "a" and project "b" as got))
+      .should eq [{2, "project is written twice; write each filter once."}]
   end
 
   # Predicted: one task where a list or a note belongs is marked, as

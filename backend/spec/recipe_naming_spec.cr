@@ -28,11 +28,24 @@ private def naming_steps : Array(NamedStep)
   registry = Burl::Verbs::REGISTRY.map(&.verb_spec).select(&.recipe).map do |spec|
     NamedStep.new(spec.pattern, spec.writes, spec.result)
   end
-  language = BurlRecipe::TaskSets.signatures.map { |sig| NamedStep.new(sig.pattern, false, sig.result) }
+  language = BurlRecipe::TaskSets.signatures.flat_map { |sig| [NamedStep.new(sig.pattern, false, sig.result)] + filter_steps(sig) }
   own = BurlRecipe::Stdlib::VERBS.flat_map do |_, _, text|
     BurlRecipe::Parser.note(text).blocks.map { |block| NamedStep.new(block.head, true, nil) }
   end
   registry + language + own
+end
+
+# A reader's filters, as steps the rules read (RL8 unit 6b): each form as
+# the first filter after the base, and after another filter's first form
+# with its `and`, as a step would write them.
+private def filter_steps(sig : BurlRecipe::Signature) : Array(NamedStep)
+  sig.filters.each_with_index.flat_map do |forms, k|
+    other = sig.filters[(k + 1) % sig.filters.size][0][0]
+    forms.flat_map do |(first, later)|
+      [NamedStep.new("#{sig.pattern} #{first}", false, sig.result),
+       NamedStep.new("#{sig.pattern} #{other} #{later}", false, sig.result)]
+    end
+  end.to_a
 end
 
 private def shape?(step : NamedStep) : Bool
@@ -123,11 +136,13 @@ private def n5(steps : Array(NamedStep)) : Array(String)
 end
 
 describe "the names of burl's own steps (plan 430, RL8 unit 5c, Q5)" do
-  it "finds the steps it checks: actions, readers, splitters and burl's own verbs" do
+  it "finds the steps it checks: actions, readers and their filters, splitters and burl's own verbs" do
     steps = naming_steps
     steps.count(&.writes).should be > 5
     steps.count { |s| reader?(s) }.should be > 4
     steps.count { |s| shape?(s) }.should be > 1
+    # The filters are read off the table, not the patterns (RL8 unit 6b).
+    steps.count { |s| reader?(s) && s.words.includes?("matching") }.should be > 1
   end
 
   it "names every reader for the list it gives (N1)" do

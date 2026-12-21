@@ -184,11 +184,12 @@ private class TasksOnlyHost < BurlRecipe::Run::Host
 end
 
 describe "the reading steps' signatures (plan 430, RL8 unit 6)" do
-  # Predicted (burl-coordinator's bench, 2026-12-21): 228 signatures for
-  # Tasks of alone are built once per process, not once per vocabulary;
-  # every vocabulary shares them, and they are never changed in place.
+  # Predicted (burl-coordinator's bench, 2026-12-21): the reading steps'
+  # signatures are built once per process, not once per vocabulary; every
+  # vocabulary shares them, and they are never changed in place. Since RL8
+  # unit 6b Tasks of has one per kind, its filters read by a grammar.
   it "are built once and shared" do
     BurlRecipe::TaskSets.signatures.should be(BurlRecipe::TaskSets.signatures)
-    BurlRecipe::TaskSets.signatures.count(&.name.== BurlRecipe::TaskSets::TASKS).should eq 228
+    BurlRecipe::TaskSets.signatures.count(&.name.== BurlRecipe::TaskSets::TASKS).should eq 2
   end
 end
