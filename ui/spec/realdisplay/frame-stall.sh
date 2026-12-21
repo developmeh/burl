@@ -51,17 +51,20 @@
 #            export    -- NOTEBOOK opened with no script; 3 s in, three held
 #                         clicks (the footer's menu, "Export SQL...", the
 #                         panel's Export button) export it as SQL (plan 196
-#                         S3). The geometry is the 1280x800 window's, read
-#                         off a render of the open menu and panel. The run
-#                         fails unless the .sql file appears, so a gesture
-#                         that missed cannot read as "no stall".
+#                         S3), or as FRAME_STALL_EXPORT says. The menu row is
+#                         found by its label (lib.sh's menu probe, a second
+#                         launch before this one). The two buttons are at the
+#                         1280x800 window's places, read off a render. The run
+#                         fails unless that kind's own file appears, so a
+#                         gesture that missed cannot read as "no stall".
 #   EXPECT   stall | none   -- the exit status says whether it held.
 #            Whatever EXPECT says, a frame drawn off the main thread fails
 #            the run as MIGRATED (the log's fourth column, #569): on
 #            Crystal 1.21 such a frame has no GL context and fails fast,
 #            so its interval reads as a healthy 16.7 ms.
 #
-# Needs on PATH: Xvfb, xdpyinfo, xdotool, socat (resolver only). Needs in
+# Needs on PATH: Xvfb, xdpyinfo, xdotool, socat (resolver only), and perl,
+# import and magick (export only). Needs in
 # the environment: BURL_UI (the built binary) and, for `resolver`,
 # BURL_SLOW_RESOLVER_SO (the built shim).
 #
@@ -104,6 +107,10 @@ if { [ "$control" = fork ] || [ "$control" = send ]; } && [ -z "${FRAME_STALL_NE
 fi
 
 die() { echo "FAIL: $*" >&2; exit 2; }
+
+# For the menu probe. Its refusals are this script's: exit 2, no verdict.
+. "$here/lib.sh"
+rd_die() { die "$@"; }
 
 [ -n "${BURL_UI:-}" ] && [ -x "$BURL_UI" ] || die "set BURL_UI to the built binary"
 case "$expect" in stall|none) ;; *) die "EXPECT must be stall or none" ;; esac
@@ -148,6 +155,21 @@ db="$work/run.burl"
 if [ -n "$notebook" ]; then
   [ -f "$notebook" ] || die "no notebook at $notebook"
   cp "$notebook" "$db"
+fi
+
+if [ "$control" = export ]; then
+  case "$export_kind" in
+    sql) row_label="Export SQL..." ;;
+    markdown) row_label="Export Markdown..." ;;
+    html) row_label="Publish HTML..." ;;
+    stripped) row_label="Without attachments..." ;;
+  esac
+  # On copies, and gone before the app starts: a large notebook's copy is
+  # large too.
+  RD_WORK="$work" RD_DB="$db" RD_DISP="$disp" RD_WINDOW=1280x800 RD_MENU_PROBE_TIMEOUT=120
+  rd_probe_file_menu
+  rm -rf "$work/menu-probe"
+  rd_file_menu_point "$row_label"
 fi
 
 env_extra=()
@@ -244,12 +266,11 @@ if [ "$control" = export ]; then
     fi
   }
   sleep 3
-  # The file menu grows up from the footer's top edge, and a strip above
-  # the footer (an unaccepted-guidance offer, say) lifts that edge -- by 28
-  # px on this repo's own notebook, where the fixed y=658 then hit "Export
-  # Markdown...". So the strip is measured, not assumed: one column of
-  # pixels above the footer, and the lowest row of the plain background
-  # (245,245,245) above it is where the menu's bottom now sits.
+  # A strip above the footer (an unaccepted-guidance offer, say) takes
+  # height from the panel -- 28 px on this repo's own notebook. It is
+  # measured, not assumed: one column of pixels above the footer, and the
+  # lowest row of the plain background (245,245,245) above it is where the
+  # strip starts. The menu row's own place already has it, from the probe.
   command -v import >/dev/null && command -v magick >/dev/null \
     || die "the export control needs ImageMagick's import and magick on PATH"
   DISPLAY="$disp" import -window "$win" "$work/before-export.png" 2>/dev/null
@@ -257,15 +278,8 @@ if [ "$control" = export ]; then
     | awk -F'[,:]' '/\(245,245,245/ { top = $2 } END { print (top == "" ? -1 : 779 - (700 + top)) }')"
   [ "$lift" -ge 0 ] 2>/dev/null || die "could not find the background above the footer -- refusing to click blind"
   echo "menu_lift_px: $lift"
-  # The menu's export rows, 22 px apart (the open menu's render).
-  case "$export_kind" in
-    sql) row=658 ;;
-    markdown) row=680 ;;
-    html) row=702 ;;
-    stripped) row=724 ;;
-  esac
   held_click 30 790               # the footer's menu
-  held_click 45 $((row - lift))   # Export <kind>...
+  held_click "$RD_X" "$RD_Y"      # the row labelled $row_label
   # The panel is centred in the height the strip leaves, so its Export
   # button moves by half the lift (measured: rows 504-532 with no strip,
   # 490-517 under the 28 px one). The HTML panel is taller by its links

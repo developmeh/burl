@@ -313,7 +313,8 @@ rd_chord() { # modifier, key
 }
 
 # Reads the File menu's rows, as the app about to launch will draw them,
-# into `$RD_FILE_MENU`, one label a line. `rd_start` calls it under
+# into `$RD_FILE_MENU`, one label a line, and the menu's rectangle into
+# `$RD_FILE_MENU_BOX` as "x y w h". `rd_start` calls it under
 # `RD_MENU_PROBE=1`, after `$RD_DB` is ready and before the app opens it.
 #
 # The rows a notebook shows depend on its state: Open recent, Proposals,
@@ -349,7 +350,7 @@ rd_probe_file_menu() {
   env "${named[@]}" XDG_CONFIG_HOME="$dir/config" XDG_CACHE_HOME="$dir/cache" \
     BURL_UI_SCRIPT=file-menu BURL_UI_SCREENSHOT="$dir/menu.png" BURL_UI_MANIFEST="$dir/manifest.json" \
     BURL_UI_WINDOW="${RD_WINDOW:-800x450}" DISPLAY="$RD_DISP" \
-    timeout 60 ${RD_RUN_IN:-} "$BURL_UI" "$db" >"$dir/app.log" 2>&1
+    timeout "${RD_MENU_PROBE_TIMEOUT:-60}" ${RD_RUN_IN:-} "$BURL_UI" "$db" >"$dir/app.log" 2>&1
   rc=$?
   [ "$rc" -eq 0 ] || rd_die "the menu probe exited $rc: $(tail -5 "$dir/app.log")"
   [ -s "$dir/manifest.json" ] || rd_die "the menu probe wrote no manifest"
@@ -362,7 +363,38 @@ rd_probe_file_menu() {
     print map { "$_\n" } @{ $j->{menu} };
   ' "$dir/manifest.json")" || rd_die "could not read the File menu off the probe's manifest"
   [ -n "$RD_FILE_MENU" ] || rd_die "the probe's File menu has no rows"
+  RD_FILE_MENU_BOX="$(perl -MJSON::PP -e '
+    local $/; open my $f, "<", $ARGV[0] or die "$ARGV[0]: $!\n";
+    my @m = grep { $_->{name} eq "menu" } @{ decode_json(<$f>)->{regions} };
+    @m == 1 or die scalar(@m) . " regions named menu, not one\n";
+    print join " ", @{ $m[0]{bbox} };
+  ' "$dir/manifest.json")" || rd_die "could not read where the File menu is off the probe's manifest"
   rd_note "File menu: $(paste -sd '|' <<<"$RD_FILE_MENU")"
+}
+
+# Sets `$RD_ROW` to the position, from 1, of the File menu row labelled $1.
+# The label must be there exactly once. A variable, not output: inside
+# `$(...)` a refusal would end only the subshell.
+rd_file_menu_row() { # label
+  local hits
+  [ -n "${RD_FILE_MENU:-}" ] || rd_die "no File menu rows to count -- start the app with RD_MENU_PROBE=1"
+  hits="$(grep -cxF -- "$1" <<<"$RD_FILE_MENU")"
+  [ "$hits" = 1 ] || rd_die "the File menu has $hits rows labelled '$1', not one: $(paste -sd '|' <<<"$RD_FILE_MENU")"
+  RD_ROW="$(grep -nxF -- "$1" <<<"$RD_FILE_MENU" | cut -d: -f1)"
+  rd_note "File > $1 is row $RD_ROW"
+}
+
+# Sets `$RD_X` and `$RD_Y` to the middle of the File menu row labelled $1,
+# for a case that clicks it. Every row is the same height, so the
+# rectangle the probe's manifest gives, split by the number of rows, is
+# where each one is drawn.
+rd_file_menu_point() { # label
+  local x y w h rows
+  rd_file_menu_row "$1"
+  rows="$(grep -c '' <<<"$RD_FILE_MENU")"
+  read -r x y w h <<<"$RD_FILE_MENU_BOX"
+  RD_X=$((x + w / 2))
+  RD_Y=$((y + h * (2 * RD_ROW - 1) / (2 * rows)))
 }
 
 # Opens the File menu row labelled $1 with real keys: F10, a Down per row
@@ -372,14 +404,9 @@ rd_probe_file_menu() {
 # there exactly once. A row the probe saw that the app does not draw
 # still lands on the wrong row, so a caller asserts the mode it opened.
 rd_file_menu() { # label
-  local n hits
-  [ -n "${RD_FILE_MENU:-}" ] || rd_die "no File menu rows to count -- start the app with RD_MENU_PROBE=1"
-  hits="$(grep -cxF -- "$1" <<<"$RD_FILE_MENU")"
-  [ "$hits" = 1 ] || rd_die "the File menu has $hits rows labelled '$1', not one: $(paste -sd '|' <<<"$RD_FILE_MENU")"
-  n="$(grep -nxF -- "$1" <<<"$RD_FILE_MENU" | cut -d: -f1)"
-  rd_note "File > $1 is row $n"
+  rd_file_menu_row "$1"
   rd_key F10
-  for _ in $(seq 1 "$n"); do rd_key Down; done
+  for _ in $(seq 1 "$RD_ROW"); do rd_key Down; done
   rd_key Return
 }
 
