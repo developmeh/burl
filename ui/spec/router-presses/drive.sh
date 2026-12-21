@@ -228,6 +228,42 @@ c0="$(settle page-no-code)"
 # then has to say what happened to it (burl-router-presses-windowdeath). Unset, nothing happens.
 if [ -n "${PRESSES_TEST_KILL:-}" ]; then echo "test hook: sending SIG$PRESSES_TEST_KILL to the window"; kill -"$PRESSES_TEST_KILL" "$wpid"; sleep 1; fi
 
+# --- Sign this computer's key (plan 2745, HK6e; frame F7b) --------------------------------------------------------
+# The service reads home's root for recipes and holds no statement for its host key yet, so the page opens with the
+# Sign band under the address line, and everything below it 60 px lower. The press signs with home's key file (no
+# agent here), off the window's frame, through the call `router sign-key` makes, and is judged by what the service
+# then says. The page is then left and opened again: a notebook that holds a statement draws no band, so every step
+# after this one runs at the layout the masks above were measured on, and that is asserted by name first.
+sign_button() { regions "$1" "$GREY" | awk '$1 < 230 && $2 > 146 && $2 < 162' | head -1; }   # the band's button, 24,140 188x28
+key_down() { xdotool keydown "$1"; sleep 2.5; xdotool keyup "$1"; sleep 0.5; }   # held for the reason click holds the mouse
+listed_not_signed() { burl-backend router list 2>&1 | grep -qF "key not signed"; }
+ctl_has statement-ask '"held":false' && ok "absence: opening the page signed nothing: statement-ask says held:false" \
+  || fail "the key was signed before any press: $(ctl statement-ask)"
+listed_not_signed && ok "before Sign: router list says the key is not signed" || fail "router list did not say the key is not signed"
+[ -n "$(sign_button "$c0")" ] && ok "the page draws Sign this computer's key" || fail "no Sign button where the band draws it"
+sleep 5
+ctl_has statement-ask '"held":false' && ok "absence: two of the page's readings later, still held:false" \
+  || fail "the page's readings signed the key: $(ctl statement-ask)"
+press "Sign this computer's key" $(sign_button "$c0")
+g1="$(moved "$c0" sign-signed)"
+same "$c0" "$g1" && fail "Sign changed nothing on the page" || ok "Sign changed the page"
+expect_ctl statement-ask '"held":true' "after Sign"
+# The press can settle on "Signing..." when the key is slow; the frame that counts is the one drawn once it is held.
+g1="$(settle sign-signed-held)"
+await bash -c '! burl-backend router list 2>&1 | grep -qF "key not signed"' \
+  && ok "after Sign: router list no longer says the key is not signed" || fail "router list still says the key is not signed"
+[ -z "$(sign_button "$g1")" ] && ok "after Sign: the band has no button" || fail "after Sign the band still draws its button"
+key_down Escape
+g2="$(moved "$g1" list-after-sign)"
+click 420 266                     # open Recipes' page again (the second fixed position; Recipes is still selected)
+c0="$(moved "$g2" page-reopened)"
+# No band: Show a code, the page's one sky-blue button, sits where it did before the band (code box at 144, button
+# centre 176), not 60 or 30 px lower, and there is no Sign button. A drift fails here by name.
+read -r _ show_y <<<"$(primary "$c0")"
+[ -n "${show_y:-}" ] && [ "$show_y" -ge 170 ] && [ "$show_y" -le 182 ] && [ -z "$(sign_button "$c0")" ] \
+  && ok "reopened with a statement held: no band, Show a code at y $show_y" \
+  || { fail "the reopened page still draws a band (Show a code at y ${show_y:-none}); the masks below would drift"; }
+
 # --- Show a code and Hide (plan 2583, PF3) ----------------------------------------------------------------------
 # Opening the page shows no code, and the window's reading every 2 seconds never starts one: only the button does.
 # Each press is judged by what the service then says, not by what was drawn.
