@@ -690,9 +690,12 @@ The network side lives in `backend/src/burl/serve/` and is driven by
   uploaded `.burl` through the same `Database#import_from!` that `merge`
   uses. Without the flag the route answers 403
   ([the upload opt-in][adr-0034-13]).
-- The host key and the client's pins live outside the database, as
-  `serve_host_key` and `known_hosts` in the config directory, because
-  anything written into a `.burl` is inherited by every copy of it.
+- The host keys, the statements that vouch for the newer one, and the
+  client's pins live outside the database, as `serve_host_key`,
+  `serve_host_key_ed25519`, `serve_host_statement_...`, `known_hosts`
+  and `known_host_keys` in the config directory, because anything
+  written into a `.burl` is inherited by every copy of it
+  ([the host key pair][adr-0075]).
 
 `snapshot --without-attachments=true` writes a copy that keeps each
 attachment's handle (filename, mime type, size, SHA-256) and drops its
@@ -1049,3 +1052,4 @@ commit `2233524d`, one cold `just check <component>` each, in plan 281.
 [adr-0034-13]: docs/adr/0034-a-burl-serves-a-snapshot-and-relatedness-is-a-shared-root.md#13-a-device-sends-a-burl-back-behind-its-own-opt-in
 [adr-0037]: docs/adr/0037-a-stripped-export-keeps-the-handle-and-leaves-the-bytes.md
 [adr-0038]: docs/adr/0038-re-hydration-is-a-fetch-by-content-hash.md
+[adr-0075]: docs/adr/0075-the-host-key-is-a-key-pair-vouched-for-by-homes-root.md

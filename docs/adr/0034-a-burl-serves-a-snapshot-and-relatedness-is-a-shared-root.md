@@ -130,6 +130,8 @@ ask for a gzip body, and only the phone does by default.** The opt-in is
 today's bytes with a `Content-Length`. §7, the gate and every signature
 are unchanged.
 
+**Amended 2026-12-21** (plan 2622, HK6f): section 10 is superseded by [ADR-0075](0075-the-host-key-is-a-key-pair-vouched-for-by-homes-root.md).
+
 ## Context
 
 [#323](https://todo.sr.ht/~ninjapanzer/burl/323) asks for a host that
@@ -717,6 +719,8 @@ surfaces later as missing pages or a tail no `unzip` can find. "The
 transfer did not report an error" is not a check.
 
 ### 10. Host authentication: a fingerprint, with a symmetric key behind it
+
+Superseded by [ADR-0075](0075-the-host-key-is-a-key-pair-vouched-for-by-homes-root.md) (2026-12-21). This section's text stays as history.
 
 *Added 2026-09-05. Closes the first § Security bullet; does not close the
 second.*
