@@ -108,3 +108,20 @@ describe "Notes of, in a notebook (plan 430, RL8 unit 5c)" do
     end
   end
 end
+
+describe "Notes of by title, in a notebook (plan 430, RL8 unit 6c)" do
+  # Predicted (Paul's Finish Day, REVIEW 2774 Q2): every note under the
+  # project but Finish Day and the ones titled like a date.
+  it "reads Finish Day's notes" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      project = notes.create(nil, "tutabridge", format: "markdown", body: "")
+      ["2026-12-20", "Finish Day", "Bridge notes", "2026-12-21", "Week 51 plan"].each do |title|
+        notes.create(project.id, title, format: "markdown", body: title)
+      end
+      no_got(notes, %(Recipe: R\n  Notes of [[tutabridge]] without title "Finish Day" and without title like "????-??-??" as got))
+        .should eq [{"Bridge notes", false}, {"Week 51 plan", false}]
+      no_got(notes, %(Recipe: R\n  Notes of [[tutabridge]] with title matching "week.*" as got)).should eq [{"Week 51 plan", false}]
+    end
+  end
+end

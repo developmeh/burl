@@ -35,10 +35,10 @@ end
 # Tasks of's filters, each as written first and after `and`, with the
 # words it spells and the slots it fills.
 # The word before a filter: `and` after the first; `with` before a field
-# written first; nothing before a first `not in` or `matching`.
+# written first; nothing before a first `not in`, `matching` or `without`.
 private def ft_lead(word : String, k : Int32) : Array(String)
   return ["and"] unless k.zero?
-  {"not", "matching"}.includes?(word) ? [] of String : ["with"]
+  {"not", "matching", "without"}.includes?(word) ? [] of String : ["with"]
 end
 
 private FT_TASK_FILTERS = [
@@ -46,6 +46,8 @@ private FT_TASK_FILTERS = [
   {first: %(with project "home"), later: %(and project "home"), words: %w[project], slots: {"p" => "home"}},
   {first: %(not in [[Filed]] by "Task"), later: %(and not in [[Filed]] by "Task"), words: %w[not in by], slots: {"n" => "[[Filed]]", "c" => "Task"}},
   {first: %(matching "+home"), later: %(and matching "+home"), words: %w[matching], slots: {"m" => "+home"}},
+  {first: %(without status "done"), later: %(and without status "done"), words: %w[without status], slots: {"xs" => "done"}},
+  {first: %(without project "fun"), later: %(and without project "fun"), words: %w[without project], slots: {"xp" => "fun"}},
 ]
 
 describe "Tasks of and Notes of read their filters (RL8 unit 6b)" do
@@ -60,7 +62,7 @@ describe "Tasks of and Notes of read their filters (RL8 unit 6b)" do
   # reading, for a note and for a list, with the slots the filters fill and
   # the same words drawn as the enumerated signatures drew.
   it "reads every order of Tasks of's filters, drawing the same words" do
-    (1..4).each do |n|
+    (1..FT_TASK_FILTERS.size).each do |n|
       FT_TASK_FILTERS.each_permutation(n) do |order|
         written = order.map_with_index { |f, k| k.zero? ? f[:first] : f[:later] }.join(' ')
         words = ["Tasks", "of"] + order.each_with_index.flat_map { |f, k| ft_lead(f[:words][0], k) + f[:words] }.to_a
@@ -91,9 +93,9 @@ describe "Tasks of and Notes of read their filters (RL8 unit 6b)" do
     ft_lint(%(Recipe: R\n  Tasks of [[Inbox]] with status "open" and status "done" as got))
       .should eq [{2, "status is written twice; write each filter once."}]
     ft_lint(%(Recipe: R\n  Tasks of [[Inbox]] with color "red" as got))
-      .should eq [{2, "color is no filter of Tasks of; its filters are with status, with project, not in, matching."}]
+      .should eq [{2, "color is no filter of Tasks of; its filters are with status, with project, not in, matching, without status, without project."}]
     ft_lint(%(Recipe: R\n  Notes of [[Projects]] with color "red" as got))
-      .should eq [{2, "color is no filter of Notes of; its filters are with status, with title."}]
+      .should eq [{2, "color is no filter of Notes of; its filters are with status, with title, with title like, with title matching, without status, without title, without title like, without title matching."}]
     ft_lint(%(Recipe: R\n  Tasks of [[Inbox]] with status as got))
       .should eq [{2, %(with status needs a value, as with status "open".)}]
     ft_lint(%(Recipe: R\n  Tasks of [[Inbox]] with status "open" and as got))

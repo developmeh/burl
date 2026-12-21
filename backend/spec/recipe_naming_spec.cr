@@ -81,13 +81,24 @@ end
 
 # N3: a reader's words after its first slot are filters only: the first
 # `with <field> {}` or `not in {}` (with `by {}`), each later one starting
-# `and`, with or without its `with`.
+# `and`, with or without its `with`. A field may be followed by
+# `like` or `matching`, and `without` stands where `with` does (RL8 unit
+# 6c). Since unit 6b the filters are read off each reader's table.
 private def n3(steps : Array(NamedStep)) : Array(String)
   steps.select { |s| reader?(s) }.compact_map do |s|
     rest = s.words.skip_while(&.!=("{}")).skip(1)
     bad = filters_bad(rest)
     "N3: #{s.pattern}: #{bad}" if bad
   end
+end
+
+# How many words a field and its value take at the start of `rest`: a
+# field, `like` or `matching` after it if written (RL8 unit 6c), then its
+# value; nil when `rest` does not start with one.
+private def field_words(rest : Array(String)) : Int32?
+  return nil unless NAMING_FIELDS.includes?(rest[0]?)
+  return 3 if {"like", "matching"}.includes?(rest[1]?) && rest[2]? == "{}"
+  rest[1]? == "{}" ? 2 : nil
 end
 
 # Why `rest`, a reader's words after its first slot, is not filters only.
@@ -103,10 +114,10 @@ private def filters_bad(rest : Array(String)) : String?
       rest = rest.skip(2) if rest[0, 2] == ["by", "{}"]
     elsif rest[0, 2] == ["matching", "{}"]
       rest = rest.skip(2)
-    elsif rest[0]? == "with" && NAMING_FIELDS.includes?(rest[1]?) && rest[2]? == "{}"
-      rest = rest.skip(3)
-    elsif !first && NAMING_FIELDS.includes?(rest[0]?) && rest[1]? == "{}"
-      rest = rest.skip(2)
+    elsif {"with", "without"}.includes?(rest[0]?) && (n = field_words(rest.skip(1)))
+      rest = rest.skip(1 + n)
+    elsif !first && (n = field_words(rest))
+      rest = rest.skip(n)
     else
       return "\"#{rest.join(' ')}\" is no filter"
     end
@@ -143,6 +154,7 @@ describe "the names of burl's own steps (plan 430, RL8 unit 5c, Q5)" do
     steps.count { |s| shape?(s) }.should be > 1
     # The filters are read off the table, not the patterns (RL8 unit 6b).
     steps.count { |s| reader?(s) && s.words.includes?("matching") }.should be > 1
+    steps.count { |s| reader?(s) && s.words.includes?("without") }.should be > 1
   end
 
   it "names every reader for the list it gives (N1)" do
