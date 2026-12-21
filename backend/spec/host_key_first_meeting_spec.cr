@@ -130,8 +130,8 @@ describe "a first meeting by code with a computer that offers no new key (plan 2
     end
   end
 
-  # A paired caller is require_new_key!'s, on a path with no guard: the
-  # phone engine's sync skips this stop until HK6c, so it cannot show this.
+  # A paired caller is require_new_key!'s. security_downsync_spec's phone
+  # sync shows the same; this example holds it on the client itself.
   it "leaves a paired caller to the update sentence, pinned as before" do
     hk6a_files do |known, keys|
       home = Hk6aHome.new
@@ -235,21 +235,20 @@ describe "the command line at a computer met for the first time that offers no n
   end
 end
 
-# Until HK6c, the phone engine meets a computer that offers no new key as
-# it did before HK6a: the phone's own stop, with Paul's "then add it
-# again.", comes with HK6c, and a phone never shows the pull sentence
-# (security-coordinator's ruling on HK6a). PhoneEngine.offer, pull_first
-# and a sync by code share the one guard.
-describe "the phone engine at a computer that offers no new key, until HK6c (plan 2622, HK6a)" do
-  it "meets it by code for the first time as before: no stop, and its old key pinned" do
+# The phone engine stops at the same first meeting in its own words, Paul's
+# "then add it again.", and never shows the pull sentence (plan 2622, HK6c;
+# phone_older_home_spec has the rest).
+describe "the phone engine at a computer that offers no new key (plan 2622, HK6c)" do
+  it "stops a first meeting by code with the phone's sentence, and pins and fetches nothing" do
     hk6a_config do
       home = Hk6aHome.new
       home.listen do |url|
-        offer = Burl::PhoneEngine.offer(url, "123456")
-        offer.fingerprint.should eq(home.key.fingerprint)
-        Burl::Serve::KnownHosts.fingerprint_for("127.0.0.1").should eq(home.key.fingerprint)
+        expect_raises(Burl::Serve::Client::OlderHome, "Update burl on nixos, then add it again.") do
+          Burl::PhoneEngine.offer(url, "123456")
+        end
       end
-      home.paths.should eq(["/host", "/titles"])
+      home.paths.should eq(["/host"])
+      File.exists?(Burl::Serve::KnownHosts.path).should be_false
     end
   end
 end

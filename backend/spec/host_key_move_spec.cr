@@ -554,7 +554,10 @@ describe "a phone's second computer under the root it paired (plan 2622, HK4, qu
     end
   end
 
-  it "does not join a second computer that offers no new key, and says to update burl there" do
+  # The add stops there, and pins and pulls nothing (plan 2622, HK6c, Q5):
+  # a computer met for the first time that offers no new key is never
+  # pinned by code, and this one's sentence is HK4's.
+  it "does not join a second computer that offers no new key, and stops the add with update burl there" do
     hk4_env do |app|
       phone = hk4_signer("Galaxy S24")
       home = hk4_signer("nixos")
@@ -567,8 +570,12 @@ describe "a phone's second computer under the root it paired (plan 2622, HK4, qu
             older = Burl::Serve::Client.identify(front, laptop_gate.code)
             older.public_key.should be_nil
             name = older.name || fail "no computer name"
+            kept = {Burl::Serve::KnownHosts.path, Burl::Serve::KnownHostKeys.path}.map { |f| File.exists?(f) ? File.read(f) : nil }
             connected = Burl::PhoneEngine.connect(front, laptop_gate.code, app, phone, app)
-            connected.problem.should eq(Burl::PhoneEngine.update_to_join(name))
+            connected.stop.should eq(Burl::PhoneEngine.update_to_join(name))
+            connected.problem.should be_nil
+            Burl::Serve::KnownHosts.fingerprint_for("127.0.0.2").should be_nil
+            {Burl::Serve::KnownHosts.path, Burl::Serve::KnownHostKeys.path}.map { |f| File.exists?(f) ? File.read(f) : nil }.should eq(kept)
             hk4_record(app, app).hosts.map(&.host_fingerprint).should eq([host.host_key.fingerprint])
           end
         end

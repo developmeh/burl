@@ -44,6 +44,16 @@ fun main() {
     check("an error past 2 minutes is the expiry", KeyWords.afterPoll("error:the host answered 404: no such request", late), Next.EXPIRED)
     check("an error in time is a problem to show", KeyWords.afterPoll("error:No answer from …", inTime), Next.PROBLEM)
     check("k4 says home's lifetime", KeyWords.LIFETIME_WORDS, "2 minutes")
+    // Plan 2622, HK6c (F5c): home accepted, but its statement does not name
+    // the machine that answered. The engine says so at once, and it is
+    // never read as a problem to poll through or as an expiry.
+    check("not signed, in time", KeyWords.afterPoll("ok:not-signed", inTime), Next.NOT_SIGNED)
+    check("not signed, past 2 minutes is still not signed", KeyWords.afterPoll("ok:not-signed", late), Next.NOT_SIGNED)
+    check("F5c, the strip's title", KeyWords.NOT_SIGNED_TITLE, "Pairing stopped · Pair again")
+    check("F5c, the strip's line", KeyWords.notSignedLine("nixos"), "Not the machine nixos signed for. Nothing was kept.")
+    check("F5c, This phone > Pair says F4's two sentences",
+        KeyWords.pollRefused("nixos"),
+        "Pairing stopped. Nothing was kept here. nixos approved it, but the machine at this address is not one nixos signed for.")
 
     // LINK-A's strip (o2, o3) and kept pairings (o7), REVIEW 1672.
     // PAIRCHECK (REVIEW 1685, C1 = A): the strip carries this phone's own
@@ -116,6 +126,13 @@ fun main() {
         listOf("Home is nixos, pinned. Its words:", "maple . river . quartz . lantern . fig"))
     check("pick, no words falls back to the shortened fingerprint",
         KeyWords.pinnedLines("nixos", null, hostFp), listOf("Home is nixos · SHA256:wYod…y6Ak, pinned"))
+    // Plan 2622, HK6c (F5d): the new key's fingerprint, when the computer
+    // offers one, cut the same way.
+    val newFp = "v2:Q8rT1mZkPq3sWx7Yb2Nc5Dv9Fg4Hj6Kl8Mn0pnB2E"
+    check("pick, the fallback with the new key",
+        KeyWords.pinnedLines("nixos", null, newFp), listOf("Home is nixos · v2:Q8rT1mZk…nB2E, pinned"))
+    // Q4: Pair's check lead and the pick line cut a fingerprint alike.
+    check("one shortening for both", KeyWords.shortFingerprint(hostFp), "SHA256:wYod…y6Ak")
 
     // PF10 (plan 2583; REVIEW 2558 item 4, B): Pair asks for one of home's
     // words before anything is sent. Frame f3-phone-today-and-check.
@@ -124,10 +141,10 @@ fun main() {
     check("check, title", KeyWords.checkTitleFor("media-nuc"), "Check media-nuc’s words")
     check("check, Pair's lead names home's key and the router window",
         KeyWords.checkLead("media-nuc", routerAt, homeFp),
-        "media-nuc (SHA256:ZW56...VgE) answered at this address. Its router window shows its words beside the code.")
+        "media-nuc (SHA256:ZW56…gVgE) answered at this address. Its router window shows its words beside the code.")
     check("check, a Serve home's lead names the Serve panel",
         KeyWords.checkLead("nixos", "http://192.168.1.42:7373", homeFp),
-        "nixos (SHA256:ZW56...VgE) answered at this address. Its Serve panel shows its words beside the code.")
+        "nixos (SHA256:ZW56…gVgE) answered at this address. Its Serve panel shows its words beside the code.")
     check("check, the add's lead names no key",
         KeyWords.checkLead("media-nuc", routerAt),
         "media-nuc answered at this address. Its router window shows its words beside the code.")
@@ -164,6 +181,16 @@ fun main() {
         KeyWords.addNext(kept = false, hasKey = true, check = null, problem = null, stop = null), KeyWords.AddNext.STOP)
     check("add, a position out of range stops",
         KeyWords.addNext(kept = false, hasKey = true, check = 0, problem = null, stop = null), KeyWords.AddNext.STOP)
+    // Plan 2622, HK6c (F5a): a computer met for the first time that has not
+    // updated stops the add whatever else the answer says, with no key too.
+    val older = "Update burl on nixos, then add it again."
+    check("add, an older computer stops a phone with no key",
+        KeyWords.addNext(kept = false, hasKey = false, check = null, problem = null, stop = older), KeyWords.AddNext.STOP)
+    check("add, an older computer stops a phone with a key",
+        KeyWords.addNext(kept = false, hasKey = true, check = null, problem = null, stop = older), KeyWords.AddNext.STOP)
+    check("add, an older second computer stops a kept pairing's add",
+        KeyWords.addNext(kept = true, hasKey = true, check = null, problem = null,
+            stop = "Update burl on laptop, then connect again."), KeyWords.AddNext.STOP)
     // REVIEW 2611 N1b: titles wait for the word when there is one to check.
     check("add, titles are read at Connect when no word is asked for", KeyWords.titlesAtConnect(KeyWords.AddNext.PULL), true)
     check("add, titles wait for the word", KeyWords.titlesAtConnect(KeyWords.AddNext.CHECK), false)
@@ -188,6 +215,12 @@ fun main() {
     check("pair keeps its address once the word matched", KeyWords.keepsAddress(KeyWords.Sent.SENT), true)
     check("pair keeps no address after a wrong word", KeyWords.keepsAddress(KeyWords.Sent.WRONG_WORD), false)
     check("pair keeps no address when the request failed", KeyWords.keepsAddress(KeyWords.Sent.FAILED), false)
+    // Plan 2622, HK6c (Q2): the add goes on to the pick only once the word
+    // matched and the request went. A request that failed stops the add, so
+    // nothing is pinned or pulled from that machine.
+    check("add goes on once the request went", KeyWords.addGoesOn(KeyWords.Sent.SENT), true)
+    check("add stops after a wrong word", KeyWords.addGoesOn(KeyWords.Sent.WRONG_WORD), false)
+    check("add stops when the request failed", KeyWords.addGoesOn(KeyWords.Sent.FAILED), false)
     check("pairAsk's answer from an engine with no position",
         KeyWords.asked("media-nuc\tw"), KeyWords.Asked("media-nuc", "w", null, null))
 
