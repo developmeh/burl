@@ -53,11 +53,16 @@ data class Title(val id: String, val parent: String?, val title: String, val cou
 // fingerprint cannot be read as words or from an engine that sends none.
 // `homeWords` is home's own five words, the ones it shows beside its code
 // and the pick line shows (REVIEW 2558 item 5), null when the phone has
-// not met home's key.
+// not met home's key. `keyFingerprint` is the fingerprint of the new key home
+// offered, null when it offered none (plan 2622, HK6c, F5d).
 class Offer(val fingerprint: String, val titles: List<Title>, val name: String? = null,
-            val words: String? = null, val homeWords: String? = null) {
+            val words: String? = null, val homeWords: String? = null, val keyFingerprint: String? = null) {
     // The same offer, with home's own words where the engine sent none.
-    fun withHomeWords(w: String?): Offer = Offer(fingerprint, titles, name, words, homeWords ?: w)
+    fun withHomeWords(w: String?): Offer = Offer(fingerprint, titles, name, words, homeWords ?: w, keyFingerprint)
+
+    // The fingerprint the pick line shows: the new key's when home offered
+    // one, and otherwise the old key's.
+    val shownFingerprint: String get() = keyFingerprint ?: fingerprint
 
     val byId = titles.associateBy { it.id }
     val children: Map<String?, List<Title>> = titles.groupBy { it.parent }
@@ -90,7 +95,8 @@ class Offer(val fingerprint: String, val titles: List<Title>, val name: String? 
             return Offer(o.getString("fingerprint"), titles,
                 if (o.isNull("name")) null else o.optString("name").ifBlank { null },
                 if (o.isNull("words")) null else o.optString("words").ifBlank { null },
-                if (o.isNull("home_words")) null else o.optString("home_words").ifBlank { null })
+                if (o.isNull("home_words")) null else o.optString("home_words").ifBlank { null },
+                if (o.isNull("key_fingerprint")) null else o.optString("key_fingerprint").ifBlank { null })
         }
     }
 }
@@ -406,7 +412,7 @@ class Screens(private val a: Activity) {
         val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(12), 0, dp(12)) }
         // The second line, when there is one, is home's own words, the ones
         // it shows beside its code, so it reads in ink and bold, as drawn.
-        KeyWords.pinnedLines(home, offer.homeWords, offer.fingerprint).forEachIndexed { i, line ->
+        KeyWords.pinnedLines(home, offer.homeWords, offer.shownFingerprint).forEachIndexed { i, line ->
             body.addView(if (i == 0) text(line, 12f, Palette.MUTED) else text(line, 13f, bold = true),
                 lp(top = if (i == 0) 0 else 2))
         }

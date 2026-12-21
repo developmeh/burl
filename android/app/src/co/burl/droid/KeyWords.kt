@@ -14,7 +14,7 @@ object KeyWords {
     enum class Tone { OK, OFF, WARN }
 
     // What a pair poll leads to (k4 to k5 or k6).
-    enum class Next { WAIT, ACCEPTED, REFUSED, EXPIRED, PROBLEM }
+    enum class Next { WAIT, ACCEPTED, REFUSED, EXPIRED, PROBLEM, NOT_SIGNED }
 
     // Home forgets a pair request after 2 minutes (PairRequests::LIFETIME,
     // pair_requests.cr:23), so a poll still waiting by then will never be
@@ -61,6 +61,18 @@ object KeyWords {
     // to finish.
     fun neverAddedLine(home: String): String = "Pull did not finish · Add it again from $home"
 
+    // F5c (plan 2622, HK6c; Paul, question 4): home accepted, but its
+    // statement does not name the machine that answered. The strip is one
+    // line, so its words are F4's, shortened; This phone > Pair says F4's two
+    // sentences, the desk's POLL_REFUSED_HEADING and POLL_REFUSED
+    // (client_pair.cr), one after the other.
+    const val NOT_SIGNED_TITLE = "Pairing stopped · Pair again"
+
+    fun notSignedLine(home: String): String = "Not the machine $home signed for. Nothing was kept."
+
+    fun pollRefused(home: String): String =
+        "Pairing stopped. Nothing was kept here. $home approved it, but the machine at this address is not one $home signed for."
+
     // o7: what a kept pairing is for, by the notebooks on this phone that
     // use it. Only one nothing uses can be forgotten, so Forget never
     // breaks a notebook.
@@ -105,6 +117,9 @@ object KeyWords {
         return when (answer) {
             "ok:accepted" -> Next.ACCEPTED
             "ok:refused" -> Next.REFUSED
+            // Home accepted, but its statement does not name the machine that
+            // answered (plan 2622, HK6c, F5c): said at once, never as an expiry.
+            "ok:not-signed" -> Next.NOT_SIGNED
             "ok:waiting" -> if (late) Next.EXPIRED else Next.WAIT
             else -> if (late) Next.EXPIRED else Next.PROBLEM
         }
@@ -182,6 +197,12 @@ object KeyWords {
     // home's host key is kept then and not before.
     fun keepsAddress(sent: Sent): Boolean = sent == Sent.SENT
 
+    // Whether an add goes on to the pick once the word was typed: only when
+    // it matched and the request went. A request that failed stops the add
+    // with its own sentence, so nothing is pinned or pulled from that
+    // machine (plan 2622, HK6c, Q2).
+    fun addGoesOn(sent: Sent): Boolean = sent == Sent.SENT
+
     // What an add does once Connect has answered (PF11; REVIEW 2558 item 9,
     // and security-coordinator's ruling on a home that sends no check).
     enum class AddNext { PULL, CHECK, STOP }
@@ -190,12 +211,15 @@ object KeyWords {
     // the notebook home serves, and nothing is asked. `hasKey` false: the
     // phone cannot sign, and nothing is asked. `problem`: home cannot pair
     // at all (identity off), and the add pulls unpaired, as before. `stop`:
-    // home pairs but shows no words to check, and nothing is pulled.
+    // home pairs but shows no words to check, or a computer met for the
+    // first time has not updated (plan 2622, HK6c, F5a): nothing is pulled,
+    // whatever else the answer says, with no key too.
     // Otherwise the word in `check` is asked for, and with none the add
     // stops too, so no home is pulled from by leaving the check out.
     fun addNext(kept: Boolean, hasKey: Boolean, check: Int?, problem: String?, stop: String?): AddNext = when {
+        stop != null -> AddNext.STOP
         kept || !hasKey || problem != null -> AddNext.PULL
-        stop == null && check != null && check in 1..5 -> AddNext.CHECK
+        check != null && check in 1..5 -> AddNext.CHECK
         else -> AddNext.STOP
     }
 
@@ -219,9 +243,11 @@ object KeyWords {
         (if (add) "Add stopped. Nothing was pulled." else "Pairing stopped. Nothing was sent.") +
             " The words at this address are not $home’s. Check the address on $home’s screen, then type its code again."
 
-    // "SHA256:ZW56...VgE", as the frames shorten a fingerprint.
+    // "SHA256:ZW56…gVgE" or "v2:Q8rT1mZk…nB2E", as the frames shorten a
+    // fingerprint, the same in Pair's check lead and the pick line (plan
+    // 2622, HK6c, Q4).
     fun shortFingerprint(fingerprint: String): String =
-        if (fingerprint.length > 20) fingerprint.take(11) + "..." + fingerprint.takeLast(3) else fingerprint
+        if (fingerprint.length > 20) fingerprint.take(11) + "…" + fingerprint.takeLast(4) else fingerprint
 
     // Engine.pairAsk's answer, "<name>\t<words>\t<n>\t<fingerprint>":
     // home's name, its words, which word to ask for, and its key.
@@ -237,12 +263,12 @@ object KeyWords {
     // five words, the ones it shows beside its code (REVIEW 2558 item 5,
     // Paul: "Home's own words, in place of host words"). `words` is null
     // when the phone never met home's key (a home that cannot pair), and
-    // then the line is the shortened fingerprint of the host key the pull
-    // pinned, as before REVIEW 2026.
+    // then the line is `fingerprint`, shortened: the new key's when the
+    // computer offered one, and otherwise the old key's, which the pull
+    // pinned (plan 2622, HK6c, F5d).
     fun pinnedLines(home: String, words: String?, fingerprint: String): List<String> {
-        val short = if (fingerprint.length > 20) fingerprint.take(11) + "…" + fingerprint.takeLast(4) else fingerprint
         return if (words != null) listOf("Home is $home, pinned. Its words:", words)
-        else listOf("Home is $home · $short, pinned")
+        else listOf("Home is $home · ${shortFingerprint(fingerprint)}, pinned")
     }
 
     // Under the pair screen's code boxes: where home shows the code, by the address typed so far. With nothing typed

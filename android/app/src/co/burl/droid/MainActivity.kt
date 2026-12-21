@@ -369,6 +369,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                           val key: PhoneKey, val name: String, val started: Long) {
         @Volatile var state = MobileViews.PairTone.WAITING
         @Volatile var refused = false
+        // Home accepted, but its statement does not name the machine that
+        // answered (plan 2622, HK6c, F5c).
+        @Volatile var notSigned = false
         @Volatile var pulled = false
     }
     @Volatile private var addPair: AddPair? = null
@@ -846,22 +849,20 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                 engine.execute {
                     val answer = Engine.pairSend(word, gate.key, gate.key.publicKey, gate.name)
                     Log.i(TAG, "add pair send $addr: ${answer.take(120)}")
-                    when (KeyWords.afterSend(answer)) {
-                        KeyWords.Sent.SENT -> {
-                            val p = AddPair(gate.home, gate.homeWords, me(gate.key).second, gate.dir, gate.key, gate.name,
-                                System.currentTimeMillis())
-                            addPair = p
-                            runOnUiThread { pollAddPair(p); titlesAfterCheck(addr, code) }
-                        }
-                        KeyWords.Sent.WRONG_WORD ->
-                            runOnUiThread { connect(Purpose.Offer, KeyWords.checkStopped(gate.home, add = true)) }
-                        KeyWords.Sent.FAILED -> {
-                            // The word matched and the request did not go:
-                            // the add goes on unpaired and says why.
-                            addPairProblem = answer.removePrefix("error:")
-                            runOnUiThread { titlesAfterCheck(addr, code) }
-                        }
+                    val sent = KeyWords.afterSend(answer)
+                    if (!KeyWords.addGoesOn(sent)) {
+                        // A wrong word, or a request that did not go: the add
+                        // stops on the code screen with nothing pinned or
+                        // pulled, and says why (plan 2622, HK6c, Q2).
+                        val said = if (sent == KeyWords.Sent.WRONG_WORD) KeyWords.checkStopped(gate.home, add = true)
+                            else answer.removePrefix("error:")
+                        runOnUiThread { connect(Purpose.Offer, said) }
+                        return@execute
                     }
+                    val p = AddPair(gate.home, gate.homeWords, me(gate.key).second, gate.dir, gate.key, gate.name,
+                        System.currentTimeMillis())
+                    addPair = p
+                    runOnUiThread { pollAddPair(p); titlesAfterCheck(addr, code) }
                 }
             })) { connect(Purpose.Offer, null) }
     }
@@ -894,6 +895,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                     }
                     KeyWords.Next.REFUSED -> { p.state = MobileViews.PairTone.ENDED; p.refused = true }
                     KeyWords.Next.EXPIRED -> p.state = MobileViews.PairTone.ENDED
+                    KeyWords.Next.NOT_SIGNED -> { p.state = MobileViews.PairTone.ENDED; p.notSigned = true }
                 }
                 runOnUiThread {
                     paintAddPair()
@@ -915,7 +917,9 @@ class MainActivity : Activity(), SyncRunner.Viewer {
         val (title, line) = when (p.state) {
             MobileViews.PairTone.WAITING -> KeyWords.waitingTitle(p.home) to KeyWords.waitingLine(p.myWords)
             MobileViews.PairTone.ACCEPTED -> KeyWords.APPROVED to KeyWords.ACCEPTED_SUB
-            MobileViews.PairTone.ENDED -> KeyWords.notAccepted(p.refused) to "Pairing needs a fresh code now"
+            MobileViews.PairTone.ENDED ->
+                if (p.notSigned) KeyWords.NOT_SIGNED_TITLE to KeyWords.notSignedLine(p.home)
+                else KeyWords.notAccepted(p.refused) to "Pairing needs a fresh code now"
         }
         return views.pairStrip(title, line, p.state) { tapAddPair(p) }
     }
@@ -2424,6 +2428,7 @@ class MainActivity : Activity(), SyncRunner.Viewer {
                             showScreen(keyScreens.refused(addr, home, next == KeyWords.Next.EXPIRED,
                                 onAgain = { pairScreen(from, null) }, back = { backFrom(from) })) { backFrom(from) }
                         KeyWords.Next.PROBLEM -> pairScreen(from, answer.removePrefix("error:"))
+                        KeyWords.Next.NOT_SIGNED -> pairScreen(from, KeyWords.pollRefused(home))
                     }
                 }
             }
