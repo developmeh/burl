@@ -25,14 +25,12 @@ burl's built-in steps are in the table below. In each pattern, a braced slot suc
 |---|---|---|
 | `Rename {id: note} to {title: text}` | Gives a note a new title. | the note |
 | `Archive {id: note}` | Archives a note and every note under it. | the note |
-| `Move open tasks of {project: text} from {from: note} to {to: note}` | Moves the open tasks tagged with a project, each with the lines indented under it, from one todo.txt note to the end of another. It runs `Open tasks of`, `Tasks of ... with project` and `Move` one after another, and **step into** shows those steps. | nothing |
+| `Move open tasks of {project: text} from {from: note} to {to: note}` | Moves the open tasks tagged with a project, each with the lines indented under it, from one todo.txt note to the end of another. It runs `Tasks of ... with status "open" and project ...` and then `Move`, and **step into** shows those two steps. | nothing |
 | `Rename attachment {file: attachment} of {note: note} to {name: text}` | Renames a file attached to a note. | the attachment |
 | `Move attachment {file: attachment} of {note: note} to {to: note}` | Moves a file attached to one note onto another. | the attachment |
 | `Make note {title: text} under {parent: note} from template {template: note}` | Makes a note from a template (see [Use a note as a template](#use-a-note-as-a-template)). Add `with:` and a table to make one for each row (see [Make a note for each row of a table](#make-a-note-for-each-row-of-a-table)). | the new note, or nothing when it makes one for each row |
 | `Clear all {list: text}` | Marks everything a list shows as new as seen, on this computer only: `"changes"` for notes changed since you looked, `"remarks"` for remarks new to you, or `"both"`. No note's text changes. | nothing |
-| `Open tasks of {n: note}` | Reads the open tasks of a todo.txt note, each with the lines indented under it. Writes nothing (see [Work on a list of tasks](#work-on-a-list-of-tasks)). | the tasks |
-| `Tasks of {t: tasks} with project {p: text}` | Keeps the tasks tagged with a project. | the tasks |
-| `Tasks of {t: tasks} not in {n: note}` | Keeps the tasks a note does not have yet: a todo.txt note's tasks, or the first column of a note's table. Add `by "Column"` to look in that column instead. | the tasks |
+| `Tasks of {x: note}` or `Tasks of {x: tasks}`, then its filters | Gives the tasks at the top level of a todo.txt note, open and done, each with the lines indented under it, or the tasks of a list. Filters keep some of them: `with status "open"` or `with status "done"`, `with project "home"`, `not in [[Filed]]` for the tasks a note does not have yet (a todo.txt note's tasks, or the first column of a note's table), and `not in [[Filed]] by "Column"` to look in that column instead. Join several with `and`, as in `with status "open" and project "home"`: every one must hold. Writes nothing (see [Work on a list of tasks](#work-on-a-list-of-tasks)). | the tasks |
 | `Rows of {n: note}` | Reads the rows of a note's first table. | the rows |
 | `Attachments of {n: note}` | Gives a note's attached files as a list, in the order the note lists them. Writes nothing. | the files |
 | `Decompose {x: tasks}`, `Decompose {x: rows}` or `Decompose {x: attachments}` | Splits a list into names: `Decompose items as task and others` names the first task `task` and the rest `others`. Rows and files split the same way. Writes nothing. | the names after `as` |
@@ -137,8 +135,7 @@ A verb you write can act on each item of a list in turn. This recipe files each 
 
     Recipe: File the new tasks
       Doc: Moves each open task from the Inbox to Today, once, and logs it in Filed.
-      Open tasks of [[Inbox]] as inbox
-      Tasks of inbox not in [[Filed]] as new
+      Tasks of [[Inbox]] with status "open" and not in [[Filed]] as new
       File new into [[Today]]
 
 The verb note File has three clauses, one for a single task, one for a list of tasks and one for an empty list:
@@ -234,9 +231,8 @@ A recipe can take the tasks of a todo.txt note as a list, keep the ones it wants
 
     Recipe: Move home tasks to Today
       Doc: Moves each open +home task from the Inbox to today's note, once.
-      Open tasks of [[Inbox]] as inbox
-      Tasks of inbox with project "home" as home
-      Tasks of home not in [[Moved]] as new
+      Tasks of [[Inbox]] with status "open" as inbox
+      Tasks of inbox with project "home" and not in [[Moved]] as new
       Move and log new to [[Today]]
 
     Verb: Move and log {items: tasks} to {dest: note}
@@ -246,7 +242,7 @@ A recipe can take the tasks of a todo.txt note as a list, keep the ones it wants
       Move items to dest
       Add rows to [[Moved]] from items
 
-`inbox`, `home` and `new` each hold a list of tasks. The first three steps only read. `Open tasks of` takes the open tasks at the top level of Inbox, each with the lines indented under it, and `with project "home"` keeps the ones tagged `+home`. `not in [[Moved]]` leaves out every task Moved already lists, so each task moves once, however often the recipe runs. Moved is a note with a table whose first column is Task.
+`inbox` and `new` each hold a list of tasks. The first two steps only read. `Tasks of [[Inbox]]` takes the tasks at the top level of Inbox, open and done, each with the lines indented under it, and `with status "open"` keeps the open ones. `Tasks of inbox` filters that list the way a note is filtered: `with project "home"` keeps the ones tagged `+home`, and `and not in [[Moved]]` leaves out every task Moved already lists, so each task moves once, however often the recipe runs. Filters joined by `and` must all hold, in any order, so the two steps could be one: `Tasks of [[Inbox]] with status "open" and project "home" and not in [[Moved]] as new`. Moved is a note with a table whose first column is Task.
 
 Two tasks are the same when their text is. burl ignores the `x` and date of a done task, a priority such as `(A)`, the date a task was added, and extra spaces, so `x 2026-12-04 (A) Buy stamps +home` counts as `Buy stamps +home`.
 

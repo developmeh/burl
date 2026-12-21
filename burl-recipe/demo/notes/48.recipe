@@ -1,5 +1,4 @@
 Recipe: File the new tasks
   Doc: Moves each open task from Requests to Today, once, and logs it in Filed.
-  Open tasks of [[Requests]] as requests
-  Tasks of requests not in [[Filed]] as new
+  Tasks of [[Requests]] with status "open" and not in [[Filed]] as new
   File new into [[Today]]
