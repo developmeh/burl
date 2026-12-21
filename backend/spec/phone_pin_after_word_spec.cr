@@ -35,7 +35,10 @@ private def pinaft_pin : String?
 end
 
 # A home at an address: its own host key and root, accepting a request at
-# once. `checks` false answers as a build before the word check did;
+# once. It offers its new key and signs /host and /titles, as a current
+# home does: what it stands in for is when a host key is pinned, not an
+# older build, which the phone now stops at (plan 2622, HK6c). `checks`
+# false answers as a build before the word check did;
 # `pairing` false answers `GET /pair` with the 409 a home with identity off
 # gives. Counts what reached it, and how often today's code came with it.
 private class PinaftHome
@@ -79,7 +82,9 @@ private class PinaftHome
     root = @signer.root
     case {request.method, request.path}
     when {"GET", "/host"}
-      context.response.print({v: 1, key: @key.hex, name: "nixos", notebook: @notebook}.to_json)
+      sign(context, "GET", "/host", 200)
+      context.response.print({v: 1, key: @key.hex, host_public_key: Base64.strict_encode(@key.pair.public_key),
+                              name: "nixos", notebook: @notebook}.to_json)
     when {"GET", "/pair"}
       unless @pairing
         context.response.status_code = 409
@@ -101,6 +106,7 @@ private class PinaftHome
         context.response.print(said)
         return
       end
+      sign(context, "GET", "/titles", 200)
       context.response.print({notes: [{id: "n1", parent: nil, title: "Start", count: 1}]}.to_json)
     when {"POST", "/pair"}
       @posts += 1
@@ -113,6 +119,13 @@ private class PinaftHome
     else
       context.response.status_code = 404
     end
+  end
+
+  # Signs the reply with the key pair's private half, as a current home
+  # signs each reply to a request with a nonce.
+  private def sign(context : HTTP::Server::Context, method : String, resource : String, status : Int32) : Nil
+    nonce = context.request.headers[Burl::Serve::Host::NONCE_HEADER]? || ""
+    context.response.headers[Burl::Serve::Host::HOST_SIGNATURE_HEADER] = @key.pair.sign_reply(method, resource, status, nonce)
   end
 end
 
