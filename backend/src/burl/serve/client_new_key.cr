@@ -87,11 +87,10 @@ module Burl
 
       # The pin check `.authenticate` makes, once a first meeting that must
       # stop has stopped (`.refuse_first_meeting!`). With `pin` false
-      # nothing is pinned here, and the caller decides; with `first_stop`
-      # false a first meeting goes on as before.
+      # nothing is pinned here, and the caller decides.
       private def self.check_pin!(base_url : String, identity : Identity, code : Credential, known : String,
-                                  keys : String, pin : Bool, first_stop : Bool) : KnownHosts::Verdict
-        refuse_first_meeting!(base_url, identity, code, known) if pin && first_stop
+                                  keys : String, pin : Bool) : KnownHosts::Verdict
+        refuse_first_meeting!(base_url, identity, code, known) if pin
         KnownHosts.check!(base_url, identity.fingerprint, known, pin: pin,
           shown: changed_new_keys(base_url, identity, known, keys))
       end
