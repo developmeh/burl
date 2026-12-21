@@ -132,4 +132,42 @@ describe "burl-mcp on a notebook a newer burl upgraded (WLOG-3)" do
       end
     end
   end
+
+  # WLOG-7 on burl-mcp's side (Paul, REVIEW 2781 item 1; burl-coordinator,
+  # 2026-12-21): a kept move replayed by a tool call's outside-change
+  # replay (`Tools#replay_outside_entries!`) follows the same rules as the
+  # window's: not made under a parent deleted since, and the entry leaves
+  # the log. burl-mcp has no footer: the tool answers as usual, and nothing
+  # raises.
+  it "does not make a move it kept under a parent archived since, when a tool call replays it" do
+    mkl_newer do |tools, _notes, db, note, todo|
+      mkl_call(tools, "burl_note_move", %({"id":#{note.id},"parent_id":#{todo.id}}))
+      mkl_entries(db).should eq(1)
+      # A server replays only on a file this build may write, opened as such:
+      # within the open that found it newer it does not (as the rename
+      # example above reopens it).
+      path = db.path
+      db.close
+      DB.open("sqlite3://#{URI.encode_path(path)}") { |raw| raw.exec "DROP TABLE from_a_newer_burl" }
+      reopened = Burl::Database.open(path)
+      begin
+        notes = Burl::Notes.new(reopened.db)
+        server = Burl::MCP::Tools.new(notes, reopened)
+        # Another program archives Todo: an outside commit, which the next
+        # tool call replays after (`Tools#replay_outside_entries!`).
+        elsewhere = Burl::Database.open(path)
+        begin
+          Burl::Archive.archive!(Burl::Notes.new(elsewhere.db), todo.id)
+        ensure
+          elsewhere.close
+        end
+        result = mkl_call(server, "burl_tree", %({}))
+        result["isError"].as_bool.should be_false
+        mkl_entries(reopened).should eq(0)
+        notes.find(note.id).not_nil!.parent_id.should be_nil
+      ensure
+        reopened.close
+      end
+    end
+  end
 end

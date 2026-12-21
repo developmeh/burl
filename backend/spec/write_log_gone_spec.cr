@@ -81,15 +81,19 @@ describe "a move, a delete, a restore, and a note gone or archived since (WLOG-7
       end
     end
 
-    it "puts a moved note at the top of the tree when its new parent was deleted meanwhile" do
-      wlg_file do |path, folder, _alpha, beta|
+    # Paul, REVIEW 2781 item 1: a kept move whose new parent was deleted
+    # meanwhile is not made, as a waiting move is not; it used to put the
+    # note at the top of the tree. write_log_not_moved_spec.cr has the rest.
+    it "leaves a moved note where it was when its new parent was deleted meanwhile" do
+      wlg_file do |path, folder, alpha, beta|
         wlg_on_newer(path) do |_db, notes|
-          expect_raises(Burl::KeptInLog) { notes.move(beta.id, folder.id, "zz") }
+          expect_raises(Burl::KeptInLog) { notes.move(alpha.id, beta.id, "zz") }
         end
         wlg_open(path) do |db, notes|
-          Burl::Deleted.trash!(notes, folder.id)
+          Burl::Deleted.trash!(notes, beta.id)
           Burl::WriteLog.replay!(db.db).should eq(1)
-          notes.find(beta.id).not_nil!.parent_id.should be_nil
+          notes.find(alpha.id).not_nil!.parent_id.should eq(folder.id)
+          wlg_kinds(path).should be_empty
         end
       end
     end
@@ -98,8 +102,8 @@ describe "a move, a delete, a restore, and a note gone or archived since (WLOG-7
     # since put under the moved one would be a cycle. It raised out of the
     # replay, so every open of the file crashed, before the first frame.
     # The move is not made, the note stays where it is, and the entry
-    # leaves the log. Nothing is said yet: REVIEW 2781 item 2 decides the
-    # words.
+    # leaves the log. The window says why, word for word as for a waiting
+    # move (Paul, REVIEW 2781 item 2; write_log_not_moved_spec.cr).
     it "does not make a kept move under a note since put under the moved one, and empties the log" do
       wlg_file do |path, folder, _alpha, beta|
         wlg_on_newer(path) do |_db, notes|
