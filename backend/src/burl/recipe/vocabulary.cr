@@ -15,6 +15,11 @@ module Burl
       # completer, the runner and acceptance all read through it.
       getter library : BurlRecipe::Vocabulary
 
+      # The notebook it was read from, when it was (`.of`): the lint reads
+      # the tables a step names through it (RL9a, `TableRefs.marks`). A
+      # vocabulary built from plain data has none, and reads no table.
+      getter notes : Notes? = nil
+
       # `verb_bodies` is each verb note as (id, title, body).
       # `places` is each verb note's parent title, which a mark naming the
       # note says it is under. `archived` is every archived note's id, which
@@ -65,7 +70,12 @@ module Burl
         places = {} of Int64 => String
         all.each { |n| n.parent_id.try { |p| titles[p]?.try { |t| places[n.id] = t } } }
         archived = all.select(&.archived?).map(&.id).to_set
-        new(bodies, ->(ref : WikiLinks::Ref) { notes.resolve_ref(ref) }, places: places, archived: archived)
+        vocabulary = new(bodies, ->(ref : WikiLinks::Ref) { notes.resolve_ref(ref) }, places: places, archived: archived)
+        vocabulary.read_from(notes)
+        vocabulary
+      end
+
+      protected def read_from(@notes : Notes) : Nil
       end
 
       # A digest of everything a lint against `.of(notes, {except, ...})`
@@ -88,7 +98,8 @@ module Burl
         digest = Digest::SHA256.new
         notes.session.query(<<-SQL, FORMAT, except || -1_i64) do |rs|
           SELECT id, stable_id, title, format, archived, parent_id,
-                 CASE WHEN format = :recipe AND id != :except THEN body END
+                 CASE WHEN format = :recipe AND id != :except THEN body
+                      WHEN format = 'markdown' AND instr(body, '{table}') > 0 THEN body END
           FROM notes ORDER BY id
           SQL
           rs.each do

@@ -94,7 +94,12 @@ module Burl
                  when "markdown" then fences(body).flat_map { |doc| fence_problems(doc, library, graph, note_id) }
                  else                 [] of BurlRecipe::Problem
                  end
-      problems.map { |p| Issue.new(p.line, p.start, p.stop, p.message, p.info, p.fix) }
+      issues = problems.map { |p| Issue.new(p.line, p.start, p.stop, p.message, p.info, p.fix) }
+      # The tables its steps name, where the notebook can be read (RL9a).
+      if notes = vocabulary.notes
+        issues += TableRefs.marks(notes, body, format, vocabulary, note_id)
+      end
+      issues
     end
 
     # Every ```recipe fence in a markdown body, its lines numbered as the
@@ -117,6 +122,7 @@ require "./recipe/schedule_runs"
 require "./recipe/schedule_table"
 require "./recipe/todo_schedule"
 require "./recipe/vocabulary"
+require "./recipe/table_refs"
 require "./recipe/calls"
 require "./recipe/complete"
 require "./recipe/run"

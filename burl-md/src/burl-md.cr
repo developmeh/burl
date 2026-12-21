@@ -8,6 +8,7 @@ require "./burl-md/table_source"
 require "./burl-md/table"
 require "./burl-md/totals"
 require "./burl-md/board"
+require "./burl-md/named_table"
 require "./burl-md/board_lanes"
 require "./burl-md/wiki_links"
 

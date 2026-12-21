@@ -68,6 +68,14 @@ module BurlRecipe
         raise Refused.new("#{title(note) || "note #{note}"} cannot be read as #{Linter.a(kind)} here")
       end
 
+      # The rows of the table under note `note`'s `{table}` heading that
+      # `table` names, as a step wrote it (RL9a): its name, or its name and
+      # the heading's line id after `::`. Raises `Refused` with the reason
+      # when it finds no table; a host that reads no tables refuses every one.
+      def table_rows(note : Int64, table : String) : Value
+        raise Refused.new("this notebook cannot name a table")
+      end
+
       # The tasks of `tasks` that `query` matches, read in task search's
       # language; `today` is the run's day (RL8 unit 6; REVIEW 2774 Q1).
       # Raises `Refused` for a query that is no search. A host that cannot
@@ -438,7 +446,7 @@ module BurlRecipe
       when TaskSets::NOTES
         notes_filtered(values)
       when TaskSets::ROWS
-        rows_of_note(values["n"])
+        (tb = values["tb"]?) ? rows_of_table(values["n"], tb.as?(String) || "") : rows_of_note(values["n"])
       when TaskSets::ATTACHMENTS
         attachments_of(values["n"])
       else
@@ -518,6 +526,15 @@ module BurlRecipe
       id = note.as?(Int64) || raise PathMissing.new("a note is needed here")
       @host.collection(id, Kind::Rows).as?(Rows) ||
         raise Refused.new("#{@host.title(id) || "note #{id}"} has no table")
+    end
+
+    # The rows of the table a `{table}` heading names in a note, by the
+    # host, as written in the step: a name, or a name and the heading's
+    # line id (RL9a).
+    private def rows_of_table(note : Value, table : String) : Rows
+      id = note.as?(Int64) || raise PathMissing.new("a note is needed here")
+      @host.table_rows(id, table).as?(Rows) ||
+        raise Refused.new("#{@host.title(id) || "note #{id}"} has no table named #{table}")
     end
 
     # A note's attached files, in the order the host lists them.

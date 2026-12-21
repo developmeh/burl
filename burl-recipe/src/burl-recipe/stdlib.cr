@@ -33,6 +33,9 @@ module BurlRecipe
     # 1); the step list shows them as one row (`Complete`'s families).
     MOVE_FROM     = -1005_i64
     MOVE_MATCHING = -1006_i64
+    # `Add rows to ... with table` (RL9a; Paul, REVIEW 2792 Q6): Add rows,
+    # to the table under a `{table}` heading, one step-list row with it.
+    ADD_ROWS_IN = -1007_i64
 
     # Each verb's id, title and text, as `Vocabulary` reads a verb note's.
     VERBS = [
@@ -108,11 +111,27 @@ module BurlRecipe
           Tasks of from matching q as mine
           Move mine to to
         TEXT
+      {ADD_ROWS_IN, "Add rows with table", <<-TEXT},
+        Verb: Add rows to {n: note} with table {tb: text} from {t: tasks}
+          Doc: Adds a row for each task to the table under a note's heading of that name.
+          n: the note whose table gets the rows
+          tb: the table's name, its heading's text
+          t: the tasks to add
+          Decompose t as task and others
+          Add a row to n with table tb from task
+          Add rows to n with table tb from others
+
+        Verb: Add rows to {n: note} with table {tb: text} from {t: no tasks}
+          Doc: Nothing is left.
+          n: the note whose table gets the rows
+          tb: the table's name, its heading's text
+          t: the tasks to add
+        TEXT
     ]
 
     # The verbs that go through a list, whose clause for a list calls
     # itself on the rest. `MOVE_OPEN` is none: it reads, then calls Move.
-    LISTS = [MOVE, ADD_ROWS, MAKE_NOTE]
+    LISTS = [MOVE, ADD_ROWS, MAKE_NOTE, ADD_ROWS_IN]
 
     # Whether `id` is in the band burl's own verbs' ids are taken from.
     def self.own?(id : Int64?) : Bool

@@ -315,6 +315,7 @@ module Burl
       RowsAdd.new,
       TasksMoveOne.new,
       RowsAddOne.new,
+      RowsAddOneIn.new,
     ] of VerbForward) + FORMAT_WORDS.keys.map { |word| NoteMake.new(word).as(VerbForward) }
   end
 end

@@ -1,4 +1,5 @@
 require "../table_rows"
+require "../table_names"
 
 module Burl
   module Verbs
@@ -52,7 +53,7 @@ module Burl
         done = nil.as(Done?)
         notes.atomically do
           task, to = read(notes, args)
-          lines = plan(notes, task, to, day(args))
+          lines = plan(notes, task, to, day(args), which(notes, to, args))
           if lines.nil?
             done = Verbs.done(notes, to, [] of Int64, {"note" => to, "rows" => nil})
           else
@@ -77,7 +78,7 @@ module Burl
 
       def preview(notes : Notes, args : Args) : Preview
         task, to = read(notes, args)
-        lines = plan(notes, task, to, day(args))
+        lines = plan(notes, task, to, day(args), which(notes, to, args))
         title = notes.find(to).not_nil!.title
         return Preview.new([] of Change, [] of String, ["#{task.text}: already in #{title}"]) unless lines
         Preview.new([Change.new(to, "body", notes.find(to).try(&.body), Blocks.join(lines.map(&.[1])))], [] of String)
@@ -99,15 +100,20 @@ module Burl
 
       # The note's lines with the task's row added, or nil when the first
       # column has the task already.
-      private def plan(notes : Notes, task : BurlRecipe::Task, to : Int64, day : String) : Array({String?, String})?
+      # Which of the note's tables gets the row: its first (RL5).
+      protected def which(notes : Notes, to : Int64, args : Args) : Int32
+        0
+      end
+
+      private def plan(notes : Notes, task : BurlRecipe::Task, to : Int64, day : String, which : Int32) : Array({String?, String})?
         lines = rows_of(notes, to)
-        table = TableRows.table(lines, 0) || raise Refused.new("#{notes.find(to).try(&.title)} has no table")
+        table = TableRows.table(lines, which) || raise Refused.new("#{notes.find(to).try(&.title)} has no table")
         return nil if table.rows.any? { |row| BurlRecipe::TaskSets.text(row.cell(0) || "") == task.text }
         cells = table.header.map_with_index do |name, i|
           next task.text if i.zero?
           name.compare("date", case_insensitive: true) == 0 ? day : ""
         end
-        TableRows.add(lines, 0, cells).lines
+        TableRows.add(lines, which, cells).lines
       rescue ex : BurlMd::Error
         raise Refused.new(ex.message || "the row could not be written")
       end
@@ -151,6 +157,53 @@ module Burl
 
       def verb_spec : Spec
         SPEC
+      end
+    end
+  end
+end
+
+module Burl
+  module Verbs
+    # rows.add_one_in: `Add a row to {n: note} with table {tb: text} from
+    # {t: task}` (plan 430, RL9a; Paul, 2026-12-21, REVIEW 2792 Q6: "Yes:
+    # both take with table \"...\" in RL9a, as Rows of does"). rows.add_one,
+    # to the table under the `{table}` heading `tb` names (`TableNames`).
+    # One step-list row with rows.add_one (`Recipe::Complete.family`).
+    class RowsAddOneIn < RowsAdd
+      SPEC = Spec.new(
+        name: "rows.add_one_in",
+        pattern: "Add a row to {n: note} with table {tb: text} from {t: task}",
+        tool: "burl_rows_add_one_in",
+        title: "Add a row for a task to a named table",
+        description: "Add a row for a task to the end of the table under a markdown note's heading " \
+                     "of that name, marked {table}: its text in the first column and the run's day in a Date column.",
+        params: [
+          Param.new("n", Kind::Note, "The markdown note whose table gets the row"),
+          Param.new("tb", Kind::Text, "The table's name, its heading's text"),
+          Param.new("t", Kind::Task, "The task the row is for"),
+        ],
+        writes: true,
+        result: nil,
+        guards: "n",
+        mcp: false,
+        doc: Doc.new(
+          summary: "Adds a row for a task to the end of the table under a note's heading of that " \
+                   "name: the task in the first column and the run's day in a column named Date. " \
+                   "A task already there is skipped.",
+          writes: "That table, one row longer.",
+          preview: "The note's body with the row added, or nothing for a task already there."),
+      )
+
+      def verb_spec : Spec
+        SPEC
+      end
+
+      protected def which(notes : Notes, to : Int64, args : Args) : Int32
+        ref = args.raw["tb"]?.try(&.as_s?) || raise Refused.new("Add a row to ... with table needs a table's name")
+        finding = TableNames.find(TableNames.lines_of(notes, to), ref)
+        reason = TableNames.reason(finding, notes.find(to).try(&.title) || "note #{to}")
+        raise Refused.new(reason) if reason
+        finding.index
       end
     end
   end

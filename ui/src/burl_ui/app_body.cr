@@ -9,6 +9,7 @@ require "./body_tokens"
 require "./app_recipe_lint"
 require "./app_verb_links"
 require "./app_recipe_complete"
+require "./app_table_pins"
 require "./app_recipe_run"
 require "./app_body_repeat_press"
 

@@ -1380,6 +1380,19 @@ module RaylibWidgets
     # raised, for the same reason -- the answer to "could this happen"
     # is a `false` the caller can read, and this class has no raise
     # anywhere else.
+    # Row `row` as `text`, with no undo step of its own and the redo stack
+    # kept: for a rewrite the person did not make, which they cannot see
+    # (plan 430, RL9a: burl pinning a recipe's table name to its heading
+    # as the body is saved, the id hidden as a bound link's is). Their next
+    # undo undoes what they typed. False, and nothing changed, for a row
+    # out of range, a newline, or the text the row has.
+    def rewrite_line(row : Int32, text : String) : Bool
+      return false unless 0 <= row < @lines.size
+      return false if text.includes?('\n') || @lines[row] == text
+      write_line(row, text)
+      true
+    end
+
     def replace_line(row : Int32, text : String) : Bool
       return false unless 0 <= row < @lines.size
       return false if text.includes?('\n')

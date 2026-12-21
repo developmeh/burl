@@ -1,5 +1,6 @@
 require "json"
 require "../smart_view"
+require "../table_names"
 
 module Burl
   module Recipe
@@ -190,12 +191,27 @@ module Burl
           BurlRecipe::Tasks.new(@notes.blocks.of(note).map(&.text).compact_map { |raw| BurlRecipe::TaskSets.task(note, raw) })
         end
 
+        # The table under note `note`'s `{table}` heading that `table`
+        # names (RL9a, `TableNames`): its rows, or the reason there are none.
+        def table_rows(note : Int64, table : String) : BurlRecipe::Run::Value
+          found = @notes.find(note) || raise Verbs::Refused.new("No note with id #{note}")
+          raise Verbs::Refused.new("#{found.title} has no table") unless found.format == "markdown"
+          lines = TableNames.lines_of(@notes, note)
+          finding = TableNames.find(lines, table)
+          TableNames.reason(finding, found.title).try { |reason| raise Verbs::Refused.new(reason) }
+          table_as_rows(BurlMd.tables(lines.map(&.[1]).join('\n'))[finding.index])
+        end
+
         # The first table of a markdown note: its header as the columns,
         # each row's cells by column. Table grammar is markdown's, so a
         # note of another format has none.
         private def rows(found : Note) : BurlRecipe::Rows
           table = (found.format == "markdown" ? BurlMd.tables(@notes.blocks.text_of(found.id)).first? : nil) ||
                   raise Verbs::Refused.new("#{found.title} has no table")
+          table_as_rows(table)
+        end
+
+        private def table_as_rows(table : BurlMd::Table) : BurlRecipe::Rows
           items = table.rows.map do |row|
             BurlRecipe::Row.new(table.header.each_with_index.to_h { |name, i| {name, row.cell(i) || ""} })
           end

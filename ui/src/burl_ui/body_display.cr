@@ -73,14 +73,24 @@ module Burl
       # Only *bound* links contribute: `Ref#id_size` is 0 for an unbound
       # one, so this is the whole of "is there anything to hide".
       def self.runs(line : String) : Array(Run)
-        return NONE unless line.includes?(Burl::WikiLinks::OPEN)
         found = nil.as(Array(Run)?)
-        Burl::WikiLinks.extract(line).each do |ref|
-          next unless ref.bound?
-          (found ||= [] of Run) << {ref.id_at, ref.id_size}
+        if line.includes?(Burl::WikiLinks::OPEN)
+          Burl::WikiLinks.extract(line).each do |ref|
+            next unless ref.bound?
+            (found ||= [] of Run) << {ref.id_at, ref.id_size}
+          end
+        end
+        # A recipe step's pinned table name, `with table "Filed::<id>"`, hides
+        # its id as a bound link does (RL9a; Paul, REVIEW 2792 Q3).
+        if line.includes?(TABLE_WORDS)
+          line.scan(PINNED_TABLE) { |m| (found ||= [] of Run) << {m.begin(1), m[1].size} }
+          found.try(&.sort_by!(&.[0]))
         end
         found || NONE
       end
+
+      TABLE_WORDS  = "with table \""
+      PINNED_TABLE = /with table "[^"]*?(::[0-9a-f]{32})"/i
 
       # `line[from...to]` with every hidden column dropped.
       #

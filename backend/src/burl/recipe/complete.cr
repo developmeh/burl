@@ -55,12 +55,19 @@ module Burl
       # burl's own Move tasks from, without and with matching.
       MOVE_FROM = Family.new("move_tasks_from", "Move tasks from")
 
+      # Add a row and Add rows, and the same to a named table (RL9a).
+      ADD_ROW  = Family.new("add_row", "rows.add_one")
+      ADD_ROWS = Family.new("add_rows", "Add rows")
+
       # The family `sig` belongs to: the five `Make <format> note` built-ins,
-      # named by their registry names, and burl's own two `Move tasks from`,
-      # by their ids; nil for any other step.
+      # named by their registry names; burl's own two `Move tasks from`, by
+      # their ids; and Add a row and Add rows with their `with table` forms
+      # (RL9a); nil for any other step.
       def self.family(sig : BurlRecipe::Signature) : Family?
         return Family.new(Verbs::NoteMake::FAMILY, Verbs::NoteMake::SHOWN) if sig.origin.built_in? && Verbs::NoteMake.family?(sig.name)
-        MOVE_FROM if {BurlRecipe::Stdlib::MOVE_FROM, BurlRecipe::Stdlib::MOVE_MATCHING}.includes?(sig.note_id)
+        return MOVE_FROM if {BurlRecipe::Stdlib::MOVE_FROM, BurlRecipe::Stdlib::MOVE_MATCHING}.includes?(sig.note_id)
+        return ADD_ROWS if {BurlRecipe::Stdlib::ADD_ROWS, BurlRecipe::Stdlib::ADD_ROWS_IN}.includes?(sig.note_id)
+        ADD_ROW if sig.origin.built_in? && {"rows.add_one", "rows.add_one_in"}.includes?(sig.name)
       end
 
       # Ranked steps, best first, with each family's members made one row,
