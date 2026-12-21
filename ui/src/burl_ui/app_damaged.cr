@@ -63,10 +63,22 @@ module Burl
     # process holds a lock, not that the file is damaged, so "damaged"
     # would be untrue: they keep today's behavior and reach the crash
     # report (burl-coordinator, 2026-12-01; left on plan 1967's backlog).
-    # `#detect_external_change!` keeps its own rescue, which retries and
-    # never latches.
+    # `#detect_external_change!` keeps its own rescue, which retries the
+    # reload every frame, and counts each failure that found the file
+    # damaged (`DAMAGED_READ_CODES`) here too, so a reload that goes on
+    # failing latches as any read does (Paul, REVIEW 2791 item 1).
+    # Any frame with no failed read starts the two seconds again (item 2,
+    # "A: Any clean frame, as today").
     class App
       NOT_DAMAGE_CODES = {5, 6, 9}
+
+      # The codes that say a read found the file damaged: CORRUPT and NOTADB.
+      # `#detect_external_change!`'s rescue counts only these, because it
+      # covers writes too -- the write log's replay and the flush before
+      # adopting -- and a disk that is full, read only or refusing (13, 8, 3,
+      # 10, 14, 19) is not a damaged file (security-coordinator's review of
+      # REVIEW 2791 item 1).
+      DAMAGED_READ_CODES = {11, 26}
 
       # Is this notebook marked damaged? Read off the pool, so opening
       # another file leaves it behind (`Database#damaged`).

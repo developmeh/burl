@@ -4055,6 +4055,15 @@ module Burl
         # `@db.data_version` above can raise for the identical reason,
         # and one rescue covering both is what the paragraph headed "Why
         # the version is consumed *after* the reload" already argues for.
+        #
+        # A run of them counts toward the latch as any failed read does (Paul,
+        # REVIEW 2791 item 1): a real save tears a read for a frame or two,
+        # never two seconds, and a file only this reload finds broken is
+        # called damaged. Only a read that found the file damaged counts
+        # (`DAMAGED_READ_CODES`): this rescue covers the log's replay and the
+        # flush, whose disk-full or permission errors are no damage, and a
+        # lock or a refusal is a torn read as before.
+        survive_damage?(ex) if DAMAGED_READ_CODES.includes?(ex.code & 0xff)
         note_torn_read!
       end
 
