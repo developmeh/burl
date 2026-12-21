@@ -60,12 +60,16 @@ answer to the same override:
 | `settings.json` | always | the preferences below |
 | `device_id` | always | this machine's stable identity, used where a decision needs to tell one writer from another |
 | `shader_trust.json` | always | which `.burl` files you've agreed to run embedded shaders from (see below) |
-| `serve_host_key` | first serve, from the Serve panel's **Start** or `burl-backend serve` | this host's long-lived key; its fingerprint is what a client pins |
+| `serve_host_key` | first serve, from the Serve panel's **Start** or `burl-backend serve` | this host's older key, still checked by burls that have not updated |
+| `serve_host_key_ed25519` | first serve, as `serve_host_key` | this host's key pair; its `v2:` fingerprint is the one burl shows |
+| `serve_host_statement_...` | **Sign this computer's key**, `burl-backend router sign-key`, or an accepted pairing | one owner key's signed statement that this host's key pair is its own, one file per owner key |
 | `known_hosts` | first successful `fetch`/`pull`/`rehydrate` | the fingerprints you've pinned, one per host you've fetched from |
+| `known_host_keys` | the first fetch, pull or sync from a host that offers a key pair | the key pair each pinned host offered, beside its `known_hosts` line, and the owner key that vouches for it |
 | `recent_hosts` | each finished fetch or pull | the hosts you've pulled from, one line each with its port, the time of the pull and its name; the Serve panel's "On this network" list tries each one |
 | `router.json` | the first time a notebook is attached to the router, or the LAN choice is saved | the notebooks the router serves (their paths and names) and whether it listens on the LAN; the router window and `burl-backend router` write it. Notebooks are never touched by it |
 
-`serve_host_key`, `known_hosts` and `recent_hosts` don't exist on a
+`serve_host_key`, `serve_host_key_ed25519`, `serve_host_statement_...`,
+`known_hosts`, `known_host_keys` and `recent_hosts` don't exist on a
 machine that has never served or fetched over the network — they're
 created on first use, not present by default.
 Delete `recent_hosts` to make the list forget the hosts you've pulled
@@ -85,7 +89,8 @@ network can then see:
 - the notebook's file name and this machine's host name, as
   "notes on nixos";
 - the address and port it serves on;
-- the fingerprint of this machine's `serve_host_key`.
+- the fingerprint of this machine's `serve_host_key_ed25519`, and of its
+  `serve_host_key` for burls that have not updated.
 
 The announcement never carries the notes or the code. Routers do not
 forward it, and burl answers a question for it only from a machine on
@@ -196,7 +201,7 @@ dictionary, tracing and the XDG directories.
 
 | variable | shape | behavior |
 |---|---|---|
-| `BURL_UI_SETTINGS` | a path | overrides where `settings.json` alone is read from and written to. **It does not touch `device_id`, `shader_trust.json`, `serve_host_key`, `known_hosts` or `recent_hosts`** — those still resolve under the real `~/.config/burl/`. A test or script that needs full isolation must set `XDG_CONFIG_HOME` instead, or it will read and write your real device id and (once it touches the network) write a real host key into your real home directory |
+| `BURL_UI_SETTINGS` | a path | overrides where `settings.json` alone is read from and written to. **It does not touch `device_id`, `shader_trust.json`, `serve_host_key`, `serve_host_key_ed25519`, `serve_host_statement_...`, `known_hosts`, `known_host_keys` or `recent_hosts`** — those still resolve under the real `~/.config/burl/`. A test or script that needs full isolation must set `XDG_CONFIG_HOME` instead, or it will read and write your real device id and (once it touches the network) write a real host key into your real home directory |
 | `BURL_UI_COMPOSITE` | `0`/`1`/unset | overrides `composite_frames` **in both directions**: `1` forces "Slow when idle" on, `0` forces it off, unset reads the file. `=0` is the way to rule it out when a frame looks stale |
 | `BURL_UI_IDLE_FPS` | a number | overrides `idle_fps` as a value — the number given wins over the file, clamped to at least 1 |
 | `BURL_UI_WINDOW` | `WIDTHxHEIGHT`, or present-but-empty | gates on **presence, not value**. Setting it at all — even to `""` — switches off the *entire* stored-window-size path, both reading and writing #331's remembered size. The render harness sets it on every scenario for exactly this reason — since #460 to an explicit `800x450` rather than to the empty string: a stored size must never leak into a golden. A person who sets this is silently opting out of "reopen at the size I left it" |
