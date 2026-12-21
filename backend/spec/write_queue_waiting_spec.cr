@@ -47,6 +47,37 @@ private def wqw_body(notes : Burl::Notes, stable_id : String) : String
   notes.session.query_one("SELECT body FROM notes WHERE stable_id = ?", stable_id, as: String)
 end
 
+# A note's title as the notebook has it, not as the window shows it.
+private def wqw_title(notes : Burl::Notes, id : Int64) : String
+  notes.session.query_one("SELECT title FROM notes WHERE id = ?", id, as: String)
+end
+
+# A window's `Notes` whose landing the lock refuses from its `refuse_from`th
+# window that lands anything, as another process taking the lock between
+# two of a landing's write windows does. Counts those windows.
+class WqwRefusingNotes < Burl::Notes
+  getter windows = 0
+  property refuse_from : Int32? = nil
+
+  def land_queued!(entries : Array(Burl::WriteLog::Entry), key : String, through : Int64,
+                   titles : Hash(String, String)? = nil,
+                   unapplied : Array(Burl::WriteLog::Entry)? = nil,
+                   made : Set(String)? = nil,
+                   not_moved : Hash(String, Burl::WriteQueue::NotMoved)? = nil) : Int32
+    unless entries.empty?
+      @windows += 1
+      if (from = @refuse_from) && @windows >= from
+        begin
+          session.exec "SELECT * FROM wqw_refusing_no_such_table"
+        rescue ex : SQLite3::Exception
+          raise Burl::WriteRefused.new(ex)
+        end
+      end
+    end
+    super
+  end
+end
+
 describe "Burl::WriteQueue's waiting notes" do
   it "shows a note made under the lock at once, under a waiting id, by id, place, stable id and title" do
     wqw_file do |path, _db, notes, _note, queue|
@@ -175,6 +206,57 @@ describe "Burl::WriteQueue's waiting notes" do
       queue.take_settled!.arrived.should eq({id => queued.note})
       queue.land!(notes).emptied.should be_true
       notes.find(note.id).not_nil!.title.should eq("Beta")
+    end
+  end
+
+  # Plan 2623 slice 4's named item: a waiting note's create and its text
+  # landed in two write windows, so another process taking the lock
+  # between them left the note in the notebook with no text, which an edit
+  # typed meanwhile merged against. Predicted: the create, Gamma's rename
+  # typed between, and the text land in one window; the lock refuses the
+  # next, Alpha's rename, which waits.
+  it "lands a waiting note's create through its text in one write window, so a refusal after it leaves the note whole" do
+    wqw_file do |path, db, notes, note, queue|
+      gamma = notes.create(nil, "Gamma").id
+      queued = wqw_queued(path) { notes.create(nil, "Plumber") }
+      id = wqw_made(queue, queued)
+      wqw_queued(path) { notes.rename(gamma, "Delta") }
+      typed = [{nil.as(String?), "Call about the leak"}]
+      none = [] of Burl::Blocks::Block
+      wqw_queued(path) { notes.merge_body_lines(id, typed, none, Burl::Blocks::Side::Mine) }
+      wqw_queued(path) { notes.rename(note.id, "Beta") }
+      refusing = WqwRefusingNotes.new(db.db)
+      refusing.refuse_from = 2
+      expect_raises(Burl::WriteRefused) { queue.land!(refusing) }
+      refusing.windows.should eq(2)
+      wqw_body(notes, queued.note).should eq("Call about the leak")
+      wqw_title(notes, gamma).should eq("Delta")
+      wqw_title(notes, note.id).should eq("Alpha")
+      queue.land!(notes).emptied.should be_true
+      wqw_title(notes, note.id).should eq("Beta")
+    end
+  end
+
+  # The same window, refused by the notebook rather than the lock: it
+  # lands batch by batch instead, so what is set aside is the waiting
+  # note's own entries, and Gamma's rename typed between them lands.
+  it "sets aside only a refused waiting note's own entries from its window, and lands the rest" do
+    wqw_file do |path, _db, notes, note, queue|
+      gamma = notes.create(nil, "Gamma").id
+      queued = wqw_queued(path) { notes.create(note.id, "Plumber") }
+      wqw_queued(path) { notes.rename(gamma, "Delta") }
+      wqw_queued(path) { notes.rename(wqw_made(queue, queued), "Call the plumber") }
+      other = Burl::Database.open(path)
+      begin
+        Burl::Archive.archive!(Burl::Notes.new(other.db), note.id)
+      ensure
+        other.close
+      end
+      result = queue.land!(notes, ->(_lines : Array(Burl::WriteQueue::Line)) { true })
+      result.emptied.should be_true
+      result.set_aside.map(&.kind).should eq(["create", "rename"])
+      result.set_aside.map(&.note).uniq.should eq([queued.note])
+      wqw_title(notes, gamma).should eq("Delta")
     end
   end
 
