@@ -49,3 +49,7 @@ id	parent	format	file	title
 48	13	recipe	48.recipe	File the new tasks
 49	-	markdown	49.md	Downloads
 50	13	recipe	50.recipe	Clear the downloads
+51	-	markdown	51.md	Projects
+52	51	markdown	52.md	Garden
+53	51	markdown	53.md	Study move
+54	13	recipe	54.recipe	Archive each project

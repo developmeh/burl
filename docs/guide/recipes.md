@@ -33,8 +33,9 @@ burl's built-in steps are in the table below. In each pattern, a braced slot suc
 | `Tasks of {x: note}` or `Tasks of {x: tasks}`, then its filters | Gives the tasks at the top level of a todo.txt note, open and done, each with the lines indented under it, or the tasks of a list. Filters keep some of them: `with status "open"` or `with status "done"`, `with project "home"`, `not in [[Filed]]` for the tasks a note does not have yet (a todo.txt note's tasks, or the first column of a note's table), and `not in [[Filed]] by "Column"` to look in that column instead. Join several with `and`, as in `with status "open" and project "home"`: every one must hold. Writes nothing (see [Work on a list of tasks](#work-on-a-list-of-tasks)). | the tasks |
 | `Rows of {n: note}` | Reads the rows of a note's first table. | the rows |
 | `Attachments of {n: note}` | Gives a note's attached files as a list, in the order the note lists them. Writes nothing. | the files |
-| `Decompose {x: tasks}`, `Decompose {x: rows}` or `Decompose {x: attachments}` | Splits a list into names: `Decompose items as task and others` names the first task `task` and the rest `others`. Rows and files split the same way. Writes nothing. | the names after `as` |
-| `Destructure {r: row}` | Names a row's cells in column order: `Destructure person as name and due`. Fewer names take the first columns. Writes nothing. | the names after `as` |
+| `Notes of {x: note}` or `Notes of {x: notes}`, then its filters | Gives the notes directly under a note, in tree order, or the notes of a list. Archived notes are included: under an archived note, or under the Archive section, every note is archived. Filters keep some of them: `with status "archived"` or `with status "live"`, and `with title "Alpha"`, which ignores case. Join both with `and`. Writes nothing (see [Go through a list one item at a time](#go-through-a-list-one-item-at-a-time)). | the notes |
+| `Decompose {x: tasks}`, `Decompose {x: rows}`, `Decompose {x: attachments}` or `Decompose {x: notes}` | Splits a list into names: `Decompose items as task and others` names the first task `task` and the rest `others`. Rows, files and notes split the same way. Writes nothing. | the names after `as` |
+| `Destructure {r: row}` or `Destructure {t: task}` | Names a row's cells in column order: `Destructure person as name and due`. Fewer names take the first columns. A task's parts are named by name instead, in any order: `Destructure task as words and due`. Its parts are `text`, `words` (the text without `+project`, `@context` and `key:value`), `project` and `context` (the first one), `projects` and `contexts` (all of them, joined by commas), `due`, `priority`, `status` (`"open"` or `"done"`), `created` and `completed`. `due`, `created` and `completed` are dates. A part the task does not have is empty. Writes nothing. | the names after `as` |
 | `Move {t: tasks} to {n: note}` | Moves each task, with the lines indented under it, to the end of a todo.txt note. | nothing |
 | `Add rows to {n: note} from {t: tasks}` | Adds a row for each task to a note's first table: the task in the first column and the run's day in a column named Date. | nothing |
 | `Move {t: task} to {n: note}` | Moves one task, with the lines indented under it, to the end of a todo.txt note. A task already there is left where it is. | nothing |
@@ -160,7 +161,7 @@ The verb note File has three clauses, one for a single task, one for a list of t
       items: the empty list
       dest: where they would have gone
 
-`File new into [[Today]]` runs the clause for a list, because `new` holds tasks. That clause splits the list: `task` is the first task and `others` is the rest. `File task into dest` runs the clause for one task, and `File others into dest` goes on with the rest. When no task is left, the clause for an empty list runs and the call ends. The kinds `no tasks`, `no rows` and `no attachments` mark a clause for an empty list.
+`File new into [[Today]]` runs the clause for a list, because `new` holds tasks. That clause splits the list: `task` is the first task and `others` is the rest. `File task into dest` runs the clause for one task, and `File others into dest` goes on with the rest. When no task is left, the clause for an empty list runs and the call ends. The kinds `no tasks`, `no rows`, `no attachments` and `no notes` mark a clause for an empty list.
 
 A verb may call itself only to go on with the rest of its own list. burl marks every other call of a verb to itself, and marks a verb that goes on with the rest but has no clause for an empty list; that mark's **fix** writes the missing clause. A list with fewer items than the names before the rest fails the step: `items has 2 tasks; this needs at least 3`. Steps written after the call on the rest run once for each item after the rest is done, from the last item back to the first.
 
@@ -192,6 +193,30 @@ The same three clauses go through a table's rows or a note's files. `Rows of [[T
       dest: unused
 
 Each file carries the note it is on, and `Move attachment` still names that note, so the clause for one file writes `[[Inbox]]`. A file that is on another note fails the step, which says where the file is.
+
+`Notes of [[Projects]]` gives the notes directly under Projects, so the same three clauses go through them:
+
+    Recipe: Archive each project
+      Notes of [[Projects]] as projects
+      Archive each of projects
+
+    Verb: Archive each of {project: note}
+      Doc: Archives one project.
+      project: the project
+      Archive project
+
+    Verb: Archive each of {projects: notes}
+      Doc: Archives the first project, then goes on with the rest.
+      projects: the projects left
+      Decompose projects as project and others
+      Archive each of project
+      Archive each of others
+
+    Verb: Archive each of {projects: no notes}
+      Doc: No project is left.
+      projects: the empty list
+
+Each note goes to a note slot, so any step that takes a note can act on it. To go deeper than one level, call `Notes of` on each note in the clause for one note.
 
 ## Make a note for each row of a table
 
@@ -372,6 +397,8 @@ The `Make note ... from template ...` step is how a recipe uses a template. An [
 - How do I move each task only once?
 - How do I make a verb go through a list one item at a time?
 - How do I move every file attached to a note?
+- How do I act on each note under a note?
+- How do I read a task's due date or project in a recipe?
 - How do I run recipes while burl is closed?
 - How do I skip a run when there is nothing to do?
 - Can burl fix a marked recipe line for me?

@@ -1,0 +1,20 @@
+Recipe: Archive each project
+  Doc: Archives every note directly under Projects, one at a time.
+  Notes of [[Projects]] as projects
+  Archive each of projects
+
+Verb: Archive each of {project: note}
+  Doc: Archives one project.
+  project: the project
+  Archive project
+
+Verb: Archive each of {projects: notes}
+  Doc: Archives the first project, then goes on with the rest.
+  projects: the projects left
+  Decompose projects as project and others
+  Archive each of project
+  Archive each of others
+
+Verb: Archive each of {projects: no notes}
+  Doc: No project is left.
+  projects: the empty list
