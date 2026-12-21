@@ -182,6 +182,19 @@ private def with_damaged_app(&)
 end
 
 describe "a notebook whose reads raise a SQLite error, in the window" do
+  # DAMAGEDREPAINTLOAD (plan 281): the two seconds a run lasts are
+  # counted on `#elapsed`, and these examples drive it a frame at a time.
+  # `#update` adds its own frame step too, read off the real clock, so
+  # before the clock was pinned a loaded machine latched the run before
+  # the 1.9 s an example waits, and the repaint it asserts had stopped.
+  it "counts only the frames it drives on the clock a run is timed by" do
+    with_damaged_app do |app, _db, _notes, _note, _crashes, _root|
+      start = app.elapsed
+      dn_frames!(app, 1.0)
+      (app.elapsed - start).should be_close(60 * FRAME, 1e-9)
+    end
+  end
+
   it "shows a note that cannot be read with an empty body, and says damaged - read only once it has gone on failing" do
     with_damaged_app do |app, db, _notes, _note, crashes, _root|
       app.run_script_guarded("down")
