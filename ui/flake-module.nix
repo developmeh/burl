@@ -2628,6 +2628,11 @@
           cp -r ${./spec/render/expect} expect
           cp -r ${./spec/render/golden} golden
           cp ${./spec/render/scenarios.tsv} scenarios.tsv
+          # And `external/`, so its orphan check runs here as it does locally:
+          # without it, census.sh's `if [ -d external ]` found no folder and
+          # an external file no scenario uses passed (plan 281,
+          # CENSUSEXTERNAL). Read only for its names.
+          cp -r ${./spec/render/external} external
           cp ${./spec/render/census.sh} census.sh
           bash census.sh
           touch $out
