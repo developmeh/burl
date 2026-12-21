@@ -859,6 +859,16 @@ module Burl
     # shape as a task with no vocabulary: a `?open` chip fails it, so
     # `?open` narrows the whole result, task hits included (Paul,
     # 2026-10-11).
+    # Whether one todo.txt line answers `query` as a task row does: its
+    # chips pass, read off the line, and its text matches when the query
+    # has any (RL8 unit 6: a recipe's `Tasks of ... matching`, so a step and
+    # search agree on what a query keeps).
+    def self.task_line_matches?(query : Query, raw : String) : Bool
+      return false unless chips_pass?(query, Todotxt.parse_line(raw), nil)
+      matcher = Matcher.build(query)
+      matcher.nil? || matcher.matches?(raw)
+    end
+
     private def self.chips_pass?(query : Query, vocabulary : Todotxt::TodoLine?, asked : QuestionState?) : Bool
       query.groups.all? { |group| group_passes?(group, vocabulary, asked) }
     end

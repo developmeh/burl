@@ -1,4 +1,5 @@
 require "json"
+require "../smart_view"
 
 module Burl
   module Recipe
@@ -139,6 +140,31 @@ module Burl
 
         def attachment_slots(verb : String) : {String, String}?
           ATTACHMENT_SLOTS[verb]?
+        end
+
+        # The tasks `query` matches, read as search reads a saved view's
+        # tokens (`SmartView.term_of`): `+project`, `@context`, `(A)`,
+        # `key:value`, `due_before:` and `due_after:` with a day, a leading
+        # `-` to leave one out; the other words are text, matched as one
+        # phrase as search's text mode does (RL8 unit 6; REVIEW 2774 Q1). A
+        # due bound that is no day fails the step, naming `today`, the run's
+        # day, as one to write.
+        def matching(tasks : BurlRecipe::Tasks, query : String, today : String) : BurlRecipe::Tasks
+          terms = [] of Search::Term
+          words = [] of String
+          query.split.each do |token|
+            if term = SmartView.term_of(token)
+              terms << term
+              next
+            end
+            key = token.lchop('-').partition(':')[0]
+            if Search::DueSide.of_word?(key)
+              raise Verbs::Refused.new("#{token} is no filter: a due bound is a day, as #{key}:#{today}.")
+            end
+            words << token
+          end
+          search = Search::Query.new(text: words.join(' '), tags: terms)
+          BurlRecipe::Tasks.new(tasks.items.select { |task| Search.task_line_matches?(search, task.line) })
         end
 
         # A todo.txt note's tasks, every line of it that is one, or a

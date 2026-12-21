@@ -60,7 +60,9 @@ module BurlRecipe
   # "open"`, `with project "home"`, `not in [[Filed]]` and `not in [[Filed]]
   # by "Task"`, are joined by `and`, each written once, in any order; a
   # later one drops its `with`. The matcher reads fixed patterns, so every
-  # order is one signature of `TASKS`: 27 for each kind.
+  # order is one signature of `TASKS`: 114 for each kind. `matching
+  # "<query>"` (RL8 unit 6; REVIEW 2774 Q1) asks the host, which reads the
+  # query in task search's language.
   module TaskSets
     TASKS       = "tasks.of"
     STATUSES    = {"open", "done"}
@@ -87,6 +89,7 @@ module BurlRecipe
       [{"with project {p: text}", "and project {p: text}"}],
       [{"not in {n: note}", "and not in {n: note}"},
        {"not in {n: note} by {c: text}", "and not in {n: note} by {c: text}"}],
+      [{"matching {m: text}", "and matching {m: text}"}],
     ]
 
     # `Notes of`'s filters, as `FILTERS` are (RL8 unit 5c): with status
@@ -136,7 +139,7 @@ module BurlRecipe
     end
 
     # Each order of each set of filters, each filter once, the empty order
-    # first: 27 for `FILTERS`.
+    # first: 114 for `FILTERS`.
     private def self.filter_orders(filters : Array(Array({String, String}))) : Array(Array({String, String}))
       orders = [[] of {String, String}]
       (1..filters.size).each do |n|
@@ -158,7 +161,7 @@ module BurlRecipe
     DOCS = {
       TASKS => %(Gives the tasks at the top level of a todo.txt note, open and done, or the tasks of a list. ) +
                %(Filters: with status "open" or "done", with project, not in [[note]], ) +
-               %(not in [[note]] by "column"; join several with and.),
+               %(not in [[note]] by "column", matching "+home due:{today}"; join several with and.),
       ROWS        => "Gives the rows of a note's first table.",
       ATTACHMENTS => "Gives a note's attached files as a list, in the order the note lists them.",
       NOTES       => %(Gives the notes directly under a note, in tree order, archived ones included, or the notes of a list. ) +

@@ -68,6 +68,14 @@ module BurlRecipe
         raise Refused.new("#{title(note) || "note #{note}"} cannot be read as #{Linter.a(kind)} here")
       end
 
+      # The tasks of `tasks` that `query` matches, read in task search's
+      # language; `today` is the run's day (RL8 unit 6; REVIEW 2774 Q1).
+      # Raises `Refused` for a query that is no search. A host that cannot
+      # search refuses every query.
+      def matching(tasks : Tasks, query : String, today : String) : Tasks
+        raise Refused.new("this notebook cannot search tasks")
+      end
+
       # Read-only lookups a condition or an `Expect` line checks (slice
       # RL6). Each has a body, so a host that runs no conditions need not
       # answer them; it reads as a notebook with nothing in it.
@@ -445,6 +453,7 @@ module BurlRecipe
       if note = values["n"]?
         tasks = tasks_not_in(tasks, note, values["c"]?.try(&.as?(String)), values.has_key?("c"))
       end
+      values["m"]?.try { |m| tasks = @host.matching(tasks, m.as?(String) || "", @today.to_s("%Y-%m-%d")) }
       tasks
     end
 
