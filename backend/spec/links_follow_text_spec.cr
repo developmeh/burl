@@ -282,7 +282,7 @@ GL_READS = %w[all ancestors annotations attachments backlinks blocks blocks_at c
   ref_links rename_preview rename_referrers resolve_embed resolve_ref resolve_stable_id
   resolve_title search search_like search_regexp search_regexp_totals search_titles_like
   search_titles_like_totals search_totals session sort_key_between subtree subtree_attachments subtree_blocks subtree_guidance
-  tagged_with views would_cycle? write_conflict_lines write_conflict_newest writer]
+  table_resync_queries tagged_with views would_cycle? write_conflict_lines write_conflict_newest writer]
 
 # Settings of the handle itself, which write no row and no text and answer
 # nothing: `show_waiting!` makes this handle's reads list the notes waiting

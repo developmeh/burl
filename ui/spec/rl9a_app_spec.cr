@@ -33,6 +33,12 @@ class Burl::UI::App
     @body_editor.text
   end
 
+  # Row `row` of the buffer as `text`, as an edit of that line would.
+  def r9_set_line!(row : Int32, text : String) : Nil
+    @body_editor.replace_line(row, text)
+    @body_autosaver.edited
+  end
+
   # Text added at the end of the buffer, as typing there would.
   def r9_append!(text : String) : Nil
     last = @body_editor.line_count - 1
@@ -134,6 +140,31 @@ describe "RL9a: pinning a table name is no undo step (REVIEW 2792 Q3)" do
       app.r9_buffer.should eq "Recipe: Calls this week"
       app.r9_flush!
       notes.find(recipe.id).not_nil!.body.should eq "Recipe: Calls this week"
+    end
+  end
+end
+
+describe "RL9b: a renamed heading reaches the recipe it pins (slice 2478, AC 5a)" do
+  # Predicted: renaming the Filed calls heading in Calls log's editor and
+  # saving rewrites the pinned recipe; opening the recipe then shows the
+  # new name in its buffer, with the id kept.
+  it "shows the new name in the recipe's buffer after the heading is renamed and saved" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      log = notes.create(nil, "Calls log", format: "markdown", body: R9_LOG)
+      heading = notes.blocks.of(log.id).first.stable_id
+      recipe = notes.create(nil, "Calls this week", format: "recipe",
+        body: %(Recipe: Calls this week\n  Rows of [[Calls log]] with table "Filed calls::#{heading}" as filed))
+      db.save
+      app = Burl::UI::App.new(notes, db)
+      app.r9_window!
+      app.r9_select!(log.id)
+      app.run_script("edit-body")
+      app.r9_set_line!(0, "## Calls filed {table}")
+      app.r9_flush!
+      app.run_script("escape")
+      app.r9_select!(recipe.id)
+      app.r9_buffer.should contain %(with table "Calls filed::#{heading}")
     end
   end
 end
