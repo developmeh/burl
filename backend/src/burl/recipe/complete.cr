@@ -40,7 +40,8 @@ module Burl
         built = Verbs.matching(query, Verbs::SearchMode::Loose).compact_map do |match|
           library.signatures.find { |s| s.origin.built_in? && s.name == match.verb.verb_spec.name }
         end
-        own + notebook + built.map { |s| Offer.new(s, doc(s, vocabulary)) } + burl_offers(library, vocabulary, q)
+        own + notebook + built.map { |s| Offer.new(s, doc(s, vocabulary)) } + burl_offers(library, vocabulary, q) +
+          reader_offers(library, q)
       end
 
       # burl's own verbs that go through a list (`BurlRecipe::Stdlib`, RL8
@@ -53,6 +54,25 @@ module Burl
           .compact_map { |s| d = doc(s, vocabulary); rank(s, d, q).try { |r| {r, s, d} } }
           .sort_by! { |r, s, _| {r, name_of(s)} }
           .map { |_, s, d| Offer.new(s, d) }
+      end
+
+      # The reading steps (`BurlRecipe::TaskSets`), after every step that
+      # changes notes, each once by its first signature: `Tasks of {x:
+      # note}` for its 54, `Decompose {x: tasks}` for its four (RL8 unit
+      # 5c, which 5b's step list joined).
+      private def self.reader_offers(library : BurlRecipe::Vocabulary, q : String) : Array(Offer)
+        library.signatures.select { |s| s.origin.built_in? && BurlRecipe::TaskSets.reader?(s.name) }.uniq!(&.label)
+          .compact_map { |s| d = reader_doc(s); rank(s, d, q).try { |r| {r, s, d} } }
+          .sort_by! { |r, s, _| {r, s.label} }
+          .map { |_, s, d| Offer.new(s, d) }
+      end
+
+      # A reading step's lines: what it gives, each slot's kind, and that it
+      # writes nothing.
+      def self.reader_doc(sig : BurlRecipe::Signature) : Array({String, String})
+        lines = [{"", BurlRecipe::TaskSets.doc(sig.name) || ""}]
+        sig.slots.each { |slot| lines << {slot.name, "#{slot.kind.to_s.downcase}."} }
+        lines << {"Writes", "nothing"}
       end
 
       # This note's own verbs that fit `q`, ranked as the notebook's are.
@@ -129,6 +149,7 @@ module Burl
           lines << {"Preview", spec.doc.preview}
           return lines
         end
+        return reader_doc(sig) if sig.origin.built_in? && BurlRecipe::TaskSets.reader?(sig.name)
         export = sig.note_id.try { |id| vocabulary.verb_notes[id]? }.try(&.parsed.export)
         lines = doc_lines(sig, export)
         lines << if sig.burl_own?

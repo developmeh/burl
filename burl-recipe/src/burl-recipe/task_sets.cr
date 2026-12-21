@@ -119,6 +119,24 @@ module BurlRecipe
       READERS.includes?(name)
     end
 
+    # What each reading step does, as the step list shows it under its row
+    # (RL8 unit 5c). No line holds "ren": the step list's golden for "Ren"
+    # offers none of them.
+    DOCS = {
+      TASKS => %(Gives the tasks at the top level of a todo.txt note, open and done, or the tasks of a list. ) +
+               %(Filters: with status "open" or "done", with project, not in [[note]], ) +
+               %(not in [[note]] by "column"; join several with and.),
+      ROWS        => "Gives the rows of a note's first table.",
+      ATTACHMENTS => "Gives a note's attached files as a list, in the order the note lists them.",
+      DESTRUCTURE => "Names a row's cells, in column order.",
+    }
+
+    # The Doc line of reading step `name`.
+    def self.doc(name : String) : String?
+      return "Names the first items of a list, and the rest." if DECOMPOSE.values.includes?(name)
+      DOCS[name]?
+    end
+
     # The task on todo.txt line `raw` of note `note`, or nil for a blank
     # line, which is no task.
     def self.task(note : Int64, raw : String) : Task?

@@ -86,6 +86,8 @@ module Burl
         phrase = offer.signature
         # burl's own verb text ships with burl, under no note (RL8 unit 4b1).
         return "built-in" if phrase.burl_own?
+        # A reading step is the language's own, with no registry name (RL8 5c).
+        return "built-in" if phrase.origin.built_in? && BurlRecipe::TaskSets.reader?(phrase.name)
         if spec = Burl::Recipe::Complete.spec_of(phrase)
           return "built-in  #{spec.name}"
         end
