@@ -2609,6 +2609,31 @@ describe RaylibWidgets::TextEditor do
     end
   end
 
+  describe "#rewrite_line" do
+    # Plan 430, RL9a: a rewrite the person did not make -- burl pinning a
+    # recipe's table name to its heading as the body is saved, hidden as a
+    # link's id is -- is no undo step, so their next undo undoes what they
+    # typed, and the redo stack is kept.
+    it "rewrites a row with no undo step of its own, so one undo undoes the typing before it" do
+      ed = RaylibWidgets::TextEditor.new("alpha\nbeta")
+      ed.move_to(RaylibWidgets::TextEditor::Pos.new(1, 4))
+      ed.insert_text("!")
+      ed.rewrite_line(1, "beta!::pinned").should be_true
+      ed.text.should eq "alpha\nbeta!::pinned"
+      ed.undo
+      ed.text.should eq "alpha\nbeta"
+      ed.can_undo?.should be_false
+    end
+
+    it "leaves a row as it is, and says so, for the same text or a newline" do
+      ed = RaylibWidgets::TextEditor.new("alpha")
+      ed.rewrite_line(0, "alpha").should be_false
+      ed.rewrite_line(0, "a\nb").should be_false
+      ed.rewrite_line(3, "x").should be_false
+      ed.text.should eq "alpha"
+    end
+  end
+
   describe "#replace_line" do
     # Ticket #79. The loop this replaces -- `move_to`, N `delete_backward`,
     # `insert_text` -- is TWO undo entries, and the first undo lands on the

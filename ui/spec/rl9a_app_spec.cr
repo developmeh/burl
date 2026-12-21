@@ -1,0 +1,139 @@
+require "./spec_helper"
+# Everything, for `App`, on `app_trace_spec.cr`'s precedent.
+require "../src/burl_ui/*"
+
+# Plan 430, RL9a (slice 2478; Paul, 2026-12-21, REVIEW 2792): a recipe step's
+# table name is pinned to its heading's line id when the recipe is saved,
+# and the editor hides the id as it hides a link's (Q3); a `{table}`
+# heading's marker is hidden in the reading view and kept in the source
+# (Q5), and a heading with no table under it says so there (Q2). Helpers
+# are prefixed `r9_`, because every UI spec file shares one binary.
+class Burl::UI::App
+  def r9_select!(id : Int64) : Nil
+    @tree.replace_items(@notes.all)
+    @tree.select_item(id)
+    sync_body_to_selection!
+  end
+
+  def r9_window! : Nil
+    @window_w = 1280
+    @window_h = 800
+    apply_pane_row!(@splitter.position)
+  end
+
+  def r9_drawn : Array(String)
+    (structured_body_lines || [] of StyledLine).map { |line| line.spans.map(&.text).join }
+  end
+
+  def r9_flush! : Nil
+    flush_body!
+  end
+
+  def r9_buffer : String
+    @body_editor.text
+  end
+
+  # Text added at the end of the buffer, as typing there would.
+  def r9_append!(text : String) : Nil
+    last = @body_editor.line_count - 1
+    @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(last, @body_editor.line(last).size))
+    @body_editor.insert_text(text)
+    @body_autosaver.edited
+  end
+end
+
+private R9_LOG = "## Filed calls {table}\n| Task | Date |\n|---|---|\n| Call the bank | 2026-12-08 |\n\n" \
+                 "## Empty {table}\nNothing yet."
+
+describe "RL9a: a table's id hidden in a step (REVIEW 2792 Q3)" do
+  id = "0123456789abcdef0123456789abcdef"
+
+  # Predicted: a pinned table name's id is a hidden run, as a bound link's
+  # is, from its `::` to the end of the id.
+  it "hides the id of a pinned table name" do
+    line = %(  Rows of [[Calls log]] with table "Filed calls::#{id}" as filed)
+    runs = Burl::UI::BodyDisplay.runs(line)
+    runs.size.should eq 1
+    at, size = runs[0]
+    line[at, size].should eq "::#{id}"
+  end
+
+  # Predicted: with a bound link on the line too, both ids are hidden, in
+  # order; an unpinned name and a quote that is no table name hide nothing.
+  it "hides a link's and a table name's ids together, and nothing unpinned" do
+    line = %(  Rows of [[Calls log::#{id}]] with table "Filed::#{id}" as filed)
+    Burl::UI::BodyDisplay.runs(line).map { |(at, size)| line[at, size] }.should eq ["::#{id}", "::#{id}"]
+    Burl::UI::BodyDisplay.runs(%(  Rows of [[Calls log]] with table "Filed calls" as f)).should be_empty
+    Burl::UI::BodyDisplay.runs(%(  Rename [[Calls log]] to "Filed::#{id}")).should be_empty
+  end
+end
+
+describe "RL9a: a {table} heading in the reading view (REVIEW 2792 Q2, Q5)" do
+  # Predicted: the marker is hidden in the reading view; a heading with no
+  # table under it is followed by its sentence; the source keeps the text.
+  it "hides the marker, and says when a heading has no table" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      log = notes.create(nil, "Calls log", format: "markdown", body: R9_LOG)
+      db.save
+      app = Burl::UI::App.new(notes, db)
+      app.r9_window!
+      app.r9_select!(log.id)
+      drawn = app.r9_drawn
+      drawn.should contain "Filed calls"
+      drawn.should contain "Empty"
+      drawn.none?(&.includes?("{table}")).should be_true
+      drawn.should contain "Empty has no table under it."
+      drawn.should_not contain "Filed calls has no table under it."
+      notes.find(log.id).not_nil!.body.should contain "## Filed calls {table}"
+    end
+  end
+end
+
+describe "RL9a: a recipe's table name pinned when it is saved" do
+  # Predicted: saving the recipe in the editor writes the heading's id into
+  # the step and into the buffer, so the two agree, and the line as drawn
+  # is as typed.
+  it "pins the name on save, in the store and the buffer alike" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      log = notes.create(nil, "Calls log", format: "markdown", body: R9_LOG)
+      recipe = notes.create(nil, "Calls this week", format: "recipe", body: "Recipe: Calls this week")
+      db.save
+      app = Burl::UI::App.new(notes, db)
+      app.r9_window!
+      app.r9_select!(recipe.id)
+      app.run_script("edit-body")
+      app.r9_append!(%(\n  Rows of [[Calls log]] with table "Filed calls" as filed))
+      app.r9_flush!
+      heading = notes.blocks.of(log.id).find!(&.text.== "## Filed calls {table}").stable_id
+      stored = notes.find(recipe.id).not_nil!.body
+      stored.should contain %(with table "Filed calls::#{heading}")
+      app.r9_buffer.should eq stored
+    end
+  end
+end
+
+describe "RL9a: pinning a table name is no undo step (REVIEW 2792 Q3)" do
+  # Predicted: type a step, save, press Ctrl+Z once: the typed step is gone,
+  # id and all, and the next save puts nothing back.
+  it "undoes the typed step with one undo after the save that pinned it" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Calls log", format: "markdown", body: R9_LOG)
+      recipe = notes.create(nil, "Calls this week", format: "recipe", body: "Recipe: Calls this week")
+      db.save
+      app = Burl::UI::App.new(notes, db)
+      app.r9_window!
+      app.r9_select!(recipe.id)
+      app.run_script("edit-body")
+      app.r9_append!(%(\n  Rows of [[Calls log]] with table "Filed calls" as filed))
+      app.r9_flush!
+      app.r9_buffer.should contain "::"
+      app.run_script("editor-undo")
+      app.r9_buffer.should eq "Recipe: Calls this week"
+      app.r9_flush!
+      notes.find(recipe.id).not_nil!.body.should eq "Recipe: Calls this week"
+    end
+  end
+end

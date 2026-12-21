@@ -21,7 +21,7 @@ end
 private NAMING_LISTS  = [BurlRecipe::Kind::Tasks, BurlRecipe::Kind::Rows, BurlRecipe::Kind::Attachments, BurlRecipe::Kind::Notes]
 private NAMING_ACTION = %w[move make rename archive add clear]
 private NAMING_SHAPE  = %w[decompose destructure]
-private NAMING_FIELDS = %w[status project context priority due title]
+private NAMING_FIELDS = %w[status project context priority due title table]
 
 # Every step a recipe can name.
 private def naming_steps : Array(NamedStep)
