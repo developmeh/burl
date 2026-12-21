@@ -291,9 +291,7 @@ describe "the accepted poll's statement (plan 2622, HK2)" do
         asking = Burl::PhoneEngine.pair_send(checking, hst_word(checking.home), phone).not_nil!
         host.accept_pair!(host.pair_requests.first.id, home)
         host.host_statement = hst_held(home, Burl::Serve::HostKeyPair.generate)
-        expect_raises(Burl::Serve::Client::StatementRefused) do
-          Burl::PhoneEngine.pair_poll(app, app, asking, phone)
-        end
+        Burl::PhoneEngine.pair_poll(app, app, asking, phone).should eq("not-signed")
         Burl::PhoneEngine.paired(app, app).should be_nil
       end
     end
@@ -439,9 +437,7 @@ describe "Accept and the statement (plan 2622, HK2)" do
         asking = Burl::PhoneEngine.pair_send(checking, hst_word(checking.home), phone).not_nil!
         host.accept_pair!(host.pair_requests.first.id, home)
         host.host_statement = hst_held(home, Burl::Serve::HostKeyPair.generate)
-        expect_raises(Burl::Serve::Client::StatementRefused) do
-          Burl::PhoneEngine.pair_poll(app, app, asking, phone)
-        end
+        Burl::PhoneEngine.pair_poll(app, app, asking, phone).should eq("not-signed")
         Burl::PhoneEngine.paired(app, app).should be_nil
       end
     end
