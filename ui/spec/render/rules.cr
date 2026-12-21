@@ -871,6 +871,10 @@ class Manifest
   getter recipe_complete_rows : Array(String)
   getter recipe_complete_doc : Array(String)
   getter recipe_complete_footer : String
+  getter recipe_hover_row : Int32
+  getter recipe_hover_lines : Array(String)
+  getter recipe_hover_line_row : Int32
+  getter recipe_hover_below_row : Int32
   # The key bindings view's selected row, `"<mode> <actions>"`, or "" with
   # no row selected or the view not open (app_key_bindings.cr).
   getter kb_selected : String
@@ -1402,6 +1406,11 @@ class Manifest
     @recipe_complete_rows = complete.try(&.["rows"].as_a.map(&.as_s)) || [] of String
     @recipe_complete_doc = complete.try(&.["doc"].as_a.map(&.as_s)) || [] of String
     @recipe_complete_footer = complete.try(&.["footer"].as_s) || ""
+    hover = recipe.try(&.["hover"]?)
+    @recipe_hover_row = hover.try(&.["row"].as_i) || -1
+    @recipe_hover_lines = hover.try(&.["lines"].as_a.map(&.as_s)) || [] of String
+    @recipe_hover_line_row = hover.try(&.["line_row"]?.try(&.as_i)) || -1
+    @recipe_hover_below_row = hover.try(&.["below_row"]?.try(&.as_i)) || -1
     kbj = j["key_bindings"]?
     kb_mode = kbj.try(&.["selected_mode"].as_s) || ""
     kb_actions = kbj.try(&.["selected"].as_s) || ""
@@ -5554,6 +5563,25 @@ class Rules
         rc_footer_want = line.split(' ', 2)[1]? || ""
         check "expected recipe completer footer #{rc_footer_want.inspect}, got #{@manifest.recipe_complete_footer.inspect}" do
           @manifest.recipe_complete_footer == rc_footer_want
+        end
+      when "recipe_hover_row"
+        # The row a step card is shown for (RL8 unit 7), 0-based; -1 for none.
+        rh_want = (line.split(' ', 2)[1]? || "").to_i
+        check "expected a step card on row #{rh_want}, got #{@manifest.recipe_hover_row}" do
+          @manifest.recipe_hover_row == rh_want
+        end
+      when "recipe_hover_below_row"
+        # The body's visual row the step card opens under (frame u7-04): the
+        # last of the rows drawn under its line, its mark's reason among them.
+        rhb_want = (line.split(' ', 2)[1]? || "").to_i
+        check "expected the step card under visual row #{rhb_want}, got #{@manifest.recipe_hover_below_row} (its line ends on row #{@manifest.recipe_hover_line_row})" do
+          @manifest.recipe_hover_below_row == rhb_want
+        end
+      when "recipe_hover_line"
+        # One line of the step card, as `recipe_hover_lines` gives it.
+        rh_line = line.split(' ', 2)[1]? || ""
+        check "expected step card line #{rh_line.inspect} among #{@manifest.recipe_hover_lines.inspect}" do
+          @manifest.recipe_hover_lines.includes?(rh_line)
         end
       when "kb_selected"
         # The key bindings view's selected row by keymap mode and action

@@ -9957,6 +9957,15 @@ barhitsib-edit-barexamples	click:700:62,click:731:763	4	1280x800
 # The press in src that acts is BARHIT's -edit- scenarios, now in nav after it.
 rl6-src-03	click:700:106,click:654:763	4	1280x800
 rl6-match-01	recipe-preview	4	1280x800
+
+# RL8 unit 7 (plan 2765; REVIEW 2793): Ctrl+Space reopens the step list on a
+# written line (u7-01), and a rest of a second on a step line shows its card
+# (u7-02 to u7-05), in the reading view, the pointer pinned on each line.
+u7-01-reopen	edit-body,click:486:62,recipe-complete-open	4	1280x800
+u7-02-hover-builtin	pointer:450:62,wait:1	4	1280x800
+u7-03-hover-verb	pointer:460:84,wait:1	4	1280x800
+u7-04-hover-marked	pointer:440:106,wait:1	4	1280x800
+u7-05-hover-two	pointer:440:150,wait:1	4	1280x800
 # Plan 2542, TRUSTFIX-T3 (Paul, REVIEW 2561): removing a note's guidance
 # waits for a press. Note 2's guidance is accepted in the seed; the box's
 # own editor cuts all of it and Escape writes the removal.

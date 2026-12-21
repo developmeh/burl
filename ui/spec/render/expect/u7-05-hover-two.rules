@@ -1,0 +1,12 @@
+# Plan 430 RL8 unit 7, frame u7-05 (REVIEW 2793 Q5, Paul 2026-12-21: "Both
+# readings, one Doc line each"). Predicted: at rest on line 5, which the
+# verb notes Use as picture and Use as file both read, the card shows
+# both, each with its Doc line, and says Ctrl+Space lists them.
+mode Tree
+row 0 title Tidy the inbox
+recipe_hover_row 4
+recipe_hover_line Use {a: text} and {b: attachment}  verb note  Verbs
+recipe_hover_line Posts a with b as its picture.
+recipe_hover_line Use {a: attachment} and {b: text}  verb note  Verbs
+recipe_hover_line Files a under the note named b.
+recipe_hover_line Both fit this line. Ctrl+Space lists them to choose one.

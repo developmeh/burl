@@ -1,0 +1,12 @@
+# Plan 430 RL8 unit 7, frame u7-04 (REVIEW 2793 Q4, Paul 2026-12-21: "The
+# doc of the step the mark suggests, headed \"Nearest step:\""). Predicted:
+# at rest on line 4, Clear [[Old]], which no verb reads and whose mark
+# suggests Clear all, the card shows Clear all under "Nearest step:".
+mode Tree
+row 0 title Tidy the inbox
+recipe_hover_row 3
+recipe_hover_line Nearest step: Clear all {list: text}  built-in  seen.clear_all
+recipe_hover_line Ctrl+Space on this line lists the steps that could take its place.
+# The card opens under line 4's mark, not over it (frame u7-04): line 4 is
+# visual row 3, and its reason is the one row drawn under it, row 4.
+recipe_hover_below_row 4

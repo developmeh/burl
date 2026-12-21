@@ -1,0 +1,11 @@
+# Plan 430 RL8 unit 7, frame u7-03. Predicted: at rest on line 3, which
+# calls the verb note Archive both, the card shows that note's Doc: and
+# slot lines, where they come from, and a line that opens the note.
+mode Tree
+row 0 title Tidy the inbox
+recipe_hover_row 2
+recipe_hover_line Archive both {a: note} and {b: note}  verb note  Verbs
+recipe_hover_line Archives two notes.
+recipe_hover_line a note. The first.
+recipe_hover_line Doc from the Doc: line of the verb note Archive both.
+recipe_hover_line open Archive both

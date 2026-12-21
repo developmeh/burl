@@ -1,0 +1,14 @@
+# Plan 430 RL8 unit 7, frame u7-02 (REVIEW 2793 Q3, Paul 2026-12-21: "1
+# second, as the tree tooltip waits"). Predicted: in the reading view, the
+# pointer at rest on line 2 for a second opens its card: the built-in's
+# pattern and registry name, the doc the step list shows, and the line
+# that says Ctrl+Space lists what could take its place.
+mode Tree
+row 0 title Tidy the inbox
+recipe_hover_row 1
+recipe_hover_line Rename {id: note} to {title: text}  built-in  note.retitle
+recipe_hover_line Changes a note's title. A title that folds to nothing is rejected.
+recipe_hover_line Ctrl+Space on this line lists the steps that could take its place.
+# The control: line 2 has no mark, so the card opens straight under it,
+# visual row 1.
+recipe_hover_below_row 1

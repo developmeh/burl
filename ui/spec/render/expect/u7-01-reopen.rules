@@ -1,0 +1,10 @@
+# Plan 430 RL8 unit 7, frame u7-01 (REVIEW 2793 Q1, Paul 2026-12-21:
+# "Ctrl+Space"). Predicted: in the editor, the caret after "Rename" on
+# line 2, Ctrl+Space opens the step list for that line, filtered by
+# "Rename", with the step the line reads first, marked "this line", then
+# Rename attachment; the line's own step is not listed twice.
+mode EditBody
+recipe_complete_open true
+recipe_complete_stage step
+recipe_complete_row 0 Rename {id: note} to {title: text}  this line  built-in  note.retitle
+recipe_complete_row 1 Rename attachment {file: attachment} of {note: note} to {name: text}  built-in  attachment.rename
