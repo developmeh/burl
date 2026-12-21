@@ -225,6 +225,8 @@ KM_INVENTORY = [
   {"edit", "accel+Enter", "follow-link"}, {"edit", "accel+D", "editor-select-next"},
   {"edit", "accel+S", "save"},
   {"edit", "accel+RightBracket", "next-action"}, {"edit", "accel+LeftBracket", "prev-action"},
+  # RL8 unit 7 (Paul, REVIEW 2793 Q1, "Ctrl+Space"): the step list reopened.
+  {"edit", "accel+Space", "recipe-complete-open"},
 ]
 
 # The editors' other keys (plan 1501 slice 2c1), each in the state that
