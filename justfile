@@ -2471,7 +2471,7 @@ frame-stall control expect notebook="":
       export BURL_BACKEND="$backend/bin/burl-backend"
     fi
     nix shell nixpkgs#xdotool nixpkgs#xorg.xdpyinfo nixpkgs#xorg.xorgserver nixpkgs#socat \
-      nixpkgs#xclip nixpkgs#curl nixpkgs#iproute2 \
+      nixpkgs#xclip nixpkgs#curl nixpkgs#iproute2 nixpkgs#imagemagick \
       -c bash ui/spec/realdisplay/frame-stall.sh "{{ control }}" "{{ expect }}" "{{ notebook }}"
     status=$?
     echo "frame-stall {{ control }} {{ expect }}: exit $status"
