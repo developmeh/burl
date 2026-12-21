@@ -31,6 +31,16 @@ class Burl::UI::App
     @queue_frame_budget = budget
   end
 
+  # Another program archives note `id` while nothing holds the lock.
+  def wqcw_archive_elsewhere!(path : String, id : Int64) : Nil
+    other = Burl::Database.open(path)
+    begin
+      Burl::Archive.archive!(Burl::Notes.new(other.db), id)
+    ensure
+      other.close
+    end
+  end
+
   # A note as the notebook has it.
   def wqcw_note(id : Int64) : Burl::Note
     @notes.find(id).not_nil!
@@ -219,11 +229,41 @@ describe "the queue drain's span (plan 2623 slice 3)" do
     refused.attributes["burl.queue.changes"].should eq(2_i64)
     refused.attributes["burl.queue.count_shown"].should be_true
     refused.attributes["burl.queue.holder"].should eq("burl-mcp")
-    # `landed` counts what was applied, so not the cancel or the save it
-    # cancelled among the entries.
-    (landed.attributes["burl.queue.landed"].as(Int64) > 0).should be_true
+    # `landed` counts changes as the footer does (`#changes_waiting`): the
+    # rename and Other's typing are two, whatever entries carried them.
+    # Slice 3 reported entries applied, which read 1 here and undercounted
+    # (REVIEW 2754's unit, burl-coordinator).
+    landed.attributes["burl.queue.landed"].should eq(2_i64)
+    landed.attributes["burl.queue.set_aside"].should eq(0_i64)
     landed.attributes["burl.queue.emptied"].should be_true
     (landed.attributes["burl.queue.waited_s"].as(Float64) >= 2.0).should be_true
+  end
+end
+
+# A change set aside left the queue but did not land: the span counts it
+# apart, so `landed` never claims it. Predicted: Other renamed, then moved
+# under Kept, which the other program archives meanwhile; the rename
+# lands, and the move into an archived note is refused and set aside.
+describe "the queue drain's span, when a change is set aside" do
+  it "counts the change set aside apart from the ones that landed" do
+    collected = [] of Burl::OTel::Span
+    tracer = Burl::OTel::Tracer.new(->(span : Burl::OTel::Span) { collected << span; nil })
+    Burl::Trace.with_tracer(tracer) do
+      wqcw_window do |app, path, kept, other|
+        wqcw_hold_lock(path) do
+          app.spec_select!(other)
+          wqcw_frame(app) { app.spec_step("rename,type:Shopping,rename-commit") }
+          wqcw_frame(app) { app.spec_step("indent") }
+          app.wqcw_probe!
+        end
+        app.wqcw_archive_elsewhere!(path, kept)
+        app.wqcw_probe!
+        app.wqcw_note(other).title.should eq("Shopping")
+      end
+    end
+    drain = collected.reverse_each.find! { |span| span.name == "burl.ui.queue_drain" }
+    drain.attributes["burl.queue.landed"].should eq(1_i64)
+    drain.attributes["burl.queue.set_aside"].should eq(1_i64)
   end
 end
 
