@@ -211,9 +211,15 @@ module BurlRecipe
     end
 
     # `Tasks of ... with status` takes "open" or "done", and `Notes of ...
-    # with status` "archived" or "live" (RL8 unit 5c).
+    # with status` "archived" or "live" (RL8 unit 5c), with or without
+    # (unit 6c). `with title matching` takes a regular expression that reads.
     private def status(sig : Signature, slot : Slot, token : Token, line : Int32) : Nil
-      return unless sig.origin.built_in? && slot.name == "s" && token.closed
+      return unless sig.origin.built_in? && token.closed
+      if sig.name == TaskSets::NOTES && {"r", "xr"}.includes?(slot.name)
+        TaskSets.regex_problem(token.text).try { |problem| add(line, token.start, token.stop, problem) }
+        return
+      end
+      return unless {"s", "xs"}.includes?(slot.name)
       case sig.name
       when TaskSets::TASKS
         add(line, token.start, token.stop, TaskSets::STATUS_WORDS) unless TaskSets::STATUSES.includes?(token.text)

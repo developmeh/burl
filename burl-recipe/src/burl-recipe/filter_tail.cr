@@ -103,7 +103,7 @@ module BurlRecipe
     # A filter's name, as its marks say it: its words before its first
     # value, without `with` or `and` ("status", "not in", "matching").
     private def self.name(elements : Array(String | Slot)) : String
-      elements.take_while(&.is_a?(String)).map(&.as(String)).reject { |w| {"with", "and"}.includes?(w) }.join(' ')
+      elements.take_while(&.is_a?(String)).map(&.as(String)).reject { |w| {"with", "and", "without"}.includes?(w) }.join(' ')
     end
 
     # "with status needs a value, as with status "open"."
@@ -117,7 +117,7 @@ module BurlRecipe
     # project, not in, matching." The word named is the one after `with`
     # when the step wrote `with`, else the word where a filter belongs.
     private def self.unknown(sig : Signature, tokens : Array(Token), at : Int32) : {String, Int32, Int32}
-      word = (word?(tokens[at], "with") || word?(tokens[at], "and")) && tokens[at + 1]? ? at + 1 : at
+      word = {"with", "and", "without"}.any? { |w| word?(tokens[at], w) } && tokens[at + 1]? ? at + 1 : at
       list = sig.filters.map { |forms| name_with(Pattern.elements(forms[0][0])) }.join(", ")
       {"#{tokens[word].text} is no filter of #{sig.label}; its filters are #{list}.", at, word}
     end

@@ -91,6 +91,8 @@ module BurlRecipe
       [{"not in {n: note}", "and not in {n: note}"},
        {"not in {n: note} by {c: text}", "and not in {n: note} by {c: text}"}],
       [{"matching {m: text}", "and matching {m: text}"}],
+      [{"without status {xs: text}", "and without status {xs: text}"}],
+      [{"without project {xp: text}", "and without project {xp: text}"}],
     ]
 
     # `Notes of`'s filters, as `FILTERS` are (RL8 unit 5c): with status
@@ -98,6 +100,12 @@ module BurlRecipe
     NOTE_FILTERS = [
       [{"with status {s: text}", "and status {s: text}"}],
       [{"with title {t: text}", "and title {t: text}"}],
+      [{"with title like {l: text}", "and title like {l: text}"}],
+      [{"with title matching {r: text}", "and title matching {r: text}"}],
+      [{"without status {xs: text}", "and without status {xs: text}"}],
+      [{"without title {xt: text}", "and without title {xt: text}"}],
+      [{"without title like {xl: text}", "and without title like {xl: text}"}],
+      [{"without title matching {xr: text}", "and without title matching {xr: text}"}],
     ]
 
     # The steps, as the vocabulary lists them beside the host's built-ins.
@@ -144,11 +152,13 @@ module BurlRecipe
     DOCS = {
       TASKS => %(Gives the tasks at the top level of a todo.txt note, open and done, or the tasks of a list. ) +
                %(Filters: with status "open" or "done", with project, not in [[note]], ) +
-               %(not in [[note]] by "column", matching "+home due:{today}"; join several with and.),
+               %(not in [[note]] by "column", matching "+home due:{today}"; without in place of with ) +
+               %(leaves them out, as without status "done"; join several with and.),
       ROWS        => "Gives the rows of a note's first table.",
       ATTACHMENTS => "Gives a note's attached files as a list, in the order the note lists them.",
       NOTES       => %(Gives the notes directly under a note, in tree order, archived ones included, or the notes of a list. ) +
-               %(Filters: with title, with status "archived" or "live"; join them with and.),
+               %(Filters: with title, with title like "2026-??-??", with title matching "Week [0-9]+", ) +
+               %(with status "archived" or "live"; without in place of with leaves them out; join them with and.),
       DESTRUCTURE => "Names a row's cells, in column order, or a task's parts by name: #{PARTS.join(", ")}.",
     }
 
@@ -230,6 +240,49 @@ module BurlRecipe
     def self.notes_with_status(notes : Notes, status : String) : Notes
       raise Refused.new(NOTE_STATUS_WORDS) unless NOTE_STATUSES.includes?(status)
       Notes.new(notes.items.select { |n| n.archived == (status == "archived") })
+    end
+
+    # The tasks of `tasks` that `kept` does not keep, in their order: what
+    # `without` gives where `with` gives `kept` (RL8 unit 6c).
+    def self.without(tasks : Tasks, kept : Tasks) : Tasks
+      Tasks.new(tasks.items - kept.items)
+    end
+
+    # The notes of `notes` that `kept` does not keep, in their order.
+    def self.without(notes : Notes, kept : Notes) : Notes
+      Notes.new(notes.items - kept.items)
+    end
+
+    # The notes whose whole title the pattern matches, ignoring case: `?` is
+    # one character and `*` any run (REVIEW 2488 Q5; RL8 unit 6c).
+    def self.notes_with_title_like(notes : Notes, glob : String) : Notes
+      pattern = glob.chars.map { |c| c == '?' ? "." : c == '*' ? ".*" : Regex.escape(c.to_s) }.join
+      whole = Regex.new("\\A(?:#{pattern})\\z", Regex::Options::IGNORE_CASE)
+      Notes.new(notes.items.select { |n| whole.matches?(n.title) })
+    end
+
+    # The notes whose whole title the regular expression matches, ignoring
+    # case (REVIEW 2488 Q8). Raises `Refused` for one that does not read,
+    # which lint marks first.
+    def self.notes_with_title_matching(notes : Notes, source : String) : Notes
+      whole = Regex.new("\\A(?:#{source})\\z", Regex::Options::IGNORE_CASE)
+      Notes.new(notes.items.select { |n| whole.matches?(n.title) })
+    rescue ex : ArgumentError
+      raise Refused.new(no_regex(source, ex))
+    end
+
+    # ""[a" is no regular expression: missing terminating ] ...".
+    def self.no_regex(source : String, ex : Exception) : String
+      %("#{source}" is no regular expression: #{ex.message}.)
+    end
+
+    # Whether `source` reads as a regular expression; nil when it does,
+    # else why not.
+    def self.regex_problem(source : String) : String?
+      Regex.new(source)
+      nil
+    rescue ex : ArgumentError
+      no_regex(source, ex)
     end
 
     # The notes titled `title`, ignoring case, as a link matches a title.

@@ -454,6 +454,8 @@ module BurlRecipe
         tasks = tasks_not_in(tasks, note, values["c"]?.try(&.as?(String)), values.has_key?("c"))
       end
       values["m"]?.try { |m| tasks = @host.matching(tasks, m.as?(String) || "", @today.to_s("%Y-%m-%d")) }
+      values["xs"]?.try { |s| tasks = TaskSets.without(tasks, TaskSets.with_status(tasks, s.as?(String) || "")) }
+      values["xp"]?.try { |p| tasks = TaskSets.without(tasks, TaskSets.with_project(tasks, p.as?(String) || "")) }
       tasks
     end
 
@@ -464,6 +466,12 @@ module BurlRecipe
       notes = x.is_a?(Int64) ? notes_of(x) : (x.as?(Notes) || raise PathMissing.new("notes are needed here"))
       values["s"]?.try { |s| notes = TaskSets.notes_with_status(notes, s.as?(String) || "") }
       values["t"]?.try { |t| notes = TaskSets.notes_with_title(notes, t.as?(String) || "") }
+      values["l"]?.try { |l| notes = TaskSets.notes_with_title_like(notes, l.as?(String) || "") }
+      values["r"]?.try { |r| notes = TaskSets.notes_with_title_matching(notes, r.as?(String) || "") }
+      values["xs"]?.try { |s| notes = TaskSets.without(notes, TaskSets.notes_with_status(notes, s.as?(String) || "")) }
+      values["xt"]?.try { |t| notes = TaskSets.without(notes, TaskSets.notes_with_title(notes, t.as?(String) || "")) }
+      values["xl"]?.try { |l| notes = TaskSets.without(notes, TaskSets.notes_with_title_like(notes, l.as?(String) || "")) }
+      values["xr"]?.try { |r| notes = TaskSets.without(notes, TaskSets.notes_with_title_matching(notes, r.as?(String) || "")) }
       notes
     end
 
