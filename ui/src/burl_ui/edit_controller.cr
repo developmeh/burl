@@ -26,8 +26,16 @@ module Burl
       # proc because a redo replaces what a step captured, so the answer is
       # read at the moment it is needed. A step with no `touches` cannot
       # say what it reaches, and any delete for good drops it.
+      #
+      # `queued` is a gesture the window's queue kept, while it waits
+      # (`EditController::QueuedGesture`, plan 2623 slice 6). `undo_steps`
+      # and `do_steps` are `undo_it` and `do_it` as single writes, for a
+      # step the queue can hold: under the lock each waits in the queue,
+      # in one group (`#replay`). A step without them is one the queue
+      # cannot hold yet.
       record Edit, do_it : Proc(Nil), undo_it : Proc(Nil), reselect_on_undo : Int64? = nil, tag : String? = nil,
-        touches : Proc(Array(Int64))? = nil
+        touches : Proc(Array(Int64))? = nil, queued : QueuedGesture? = nil,
+        undo_steps : Array(Proc(Nil))? = nil, do_steps : Array(Proc(Nil))? = nil
 
       getter tree : RaylibWidgets::TreeView(Note)
 
@@ -55,17 +63,6 @@ module Burl
       # Nil-able on `#on_notes_changed`'s terms and for its reason: a
       # spec, or anything with no footer, pays nothing.
       property on_archive_undone : Proc(String, Nil)?
-
-      # The last gesture the window's queue kept rather than the notebook
-      # (`Burl::Queued`, ADR-0074), until the window takes it
-      # (`#take_queued`). Such a gesture shows at once, a waiting note
-      # included (plan 2623 slice 2b), and is not added to undo.
-      @queued : Burl::Queued? = nil
-      # Set by a gesture the queue kept, cleared by the next one undo
-      # takes: until slice 6, Ctrl+Z right after a kept gesture says
-      # "nothing to undo" rather than undo an older change under it (Q1
-      # on REVIEW 2725, Paul 2026-12-20).
-      @undo_after_queued = false
 
       def initialize(@notes : Notes, @tree : RaylibWidgets::TreeView(Note))
         @undo = [] of Edit
@@ -152,11 +149,11 @@ module Burl
       # the caller, whose rescue (ui.cr's backstop) says so. A raise is
       # neither answer: false still means only "the stack was empty".
       def undo : Bool
-        return false if @undo_after_queued
         edit = @undo.pop?
         return false unless edit
         @history_generation += 1
-        replay(edit, edit.undo_it, back_to: @undo)
+        # A gesture still waiting in the queue leaves it (slice 6).
+        take_back_waiting!(edit) || replay(edit, edit.undo_it, edit.undo_steps, back_to: @undo)
         # An undone create puts the selection back on the row it was on
         # before the create (Paul, 2026-10-14, plan 285). `#refresh` keeps
         # the selection's index, which after the undo is the next note
@@ -172,7 +169,7 @@ module Burl
         edit = @redo.pop?
         return false unless edit
         @history_generation += 1
-        replay(edit, edit.do_it, back_to: @redo)
+        put_back_waiting!(edit) || replay(edit, edit.do_it, edit.do_steps, back_to: @redo)
         @undo << edit
         true
       end
@@ -181,15 +178,26 @@ module Burl
       # lane-busywrites; the audit in note 404): an undo can be several
       # windows -- a delete's undo restores note by note, a rename's
       # rebinds -- and a refusal part way would leave half of it applied.
-      private def replay(edit : Edit, step : Proc(Nil), back_to stack : Array(Edit)) : Nil
+      #
+      # **Never with the window's queue** (plan 2623 slice 6, undo and redo
+      # never wait): `steps` the queue can hold run each refusing at once,
+      # and one the lock refuses waits in the queue, in one group with the
+      # rest. A step it cannot hold yet begins at once or not at all
+      # (`WriteTransaction.starting_at_once`), and once begun, finishes.
+      private def replay(edit : Edit, step : Proc(Nil), steps : Array(Proc(Nil))?, back_to stack : Array(Edit)) : Bool
         begin
-          waiting { step.call }
+          if queue = Burl::WriteQueue.for(@notes.session)
+            steps ? replay_into!(queue, steps) : Burl::WriteTransaction.starting_at_once { step.call }
+          else
+            waiting { step.call }
+          end
         rescue ex
           stack << edit
           refresh
           raise ex
         end
         refresh
+        true
       end
 
       # `block` under the connection's own busy_timeout, overriding a
@@ -272,12 +280,16 @@ module Burl
         bound = begin
           @notes.recording_bindings { @notes.rename(id, new_title) }[1]
         rescue ex : Burl::Queued
-          return kept_in_queue!(ex)
+          return kept_in_queue!(ex, queued_rename(ex, old_title, new_title))
         end
+        redo_it = -> { bound.replace(@notes.recording_bindings { @notes.rename(id, new_title, refuse_empty: false) }[1]); nil }
         push_edit(Edit.new(
-          -> { bound.replace(@notes.recording_bindings { @notes.rename(id, new_title, refuse_empty: false) }[1]); nil },
+          redo_it,
           -> { @notes.rename(id, old_title, refuse_empty: false); @notes.unbind!(bound); nil },
           touches: -> { [id] + bound.map(&.note_id) },
+          # One write each, so under the lock each waits in the queue.
+          undo_steps: [-> { @notes.rename(id, old_title, refuse_empty: false); nil }, -> { unbind_each!(bound) }],
+          do_steps: [redo_it],
         ))
       end
 
@@ -482,16 +494,21 @@ module Burl
         trashed = begin
           Burl::Deleted.trash!(@notes, id)
         rescue ex : Burl::Queued
-          kept_in_queue!(ex)
+          kept_in_queue!(ex, queued_trash(ex))
           @tree.move_selection(-1) if @tree.selected_row.try { |r| Burl::Deleted.section?(r.item) }
           return
         end
+        redo_it = -> { trashed = Burl::Deleted.trash!(@notes, id); nil }
+        undo_it = -> { Burl::Deleted.untrash!(@notes, trashed); nil }
         push_edit(Edit.new(
-          -> { trashed = Burl::Deleted.trash!(@notes, id); nil },
-          -> { Burl::Deleted.untrash!(@notes, trashed); nil },
+          redo_it,
+          undo_it,
           # The old parent too: the undo moves the note back under it, and
           # it may since have been deleted and purged itself.
           touches: -> { [id, trashed.parent_id].compact + trashed.flagged },
+          # Each one write, kept as a `delete` or a `restore` under the lock.
+          undo_steps: [undo_it],
+          do_steps: [redo_it],
         ))
         # The row slides up into the deleted one's place, as before, but
         # never onto the Deleted section: a second Delete there would ask
@@ -766,7 +783,7 @@ module Burl
           begin
             @notes.move(id, new_parent_id, new_sort_key)
           rescue error : Burl::Queued
-            kept_in_queue!(error)
+            kept_in_queue!(error, queued_move(error, old_parent_id, old_sort_key, new_parent_id, new_sort_key))
             return true
           end
         end
@@ -789,6 +806,10 @@ module Burl
           end
           nil },
           touches: -> { [id, old_parent_id, new_parent_id].compact + flagged },
+          # A plain move is one write, kept as a `move` under the lock; one
+          # that un-archived is not queued yet (slice 7).
+          undo_steps: flagged.empty? ? [-> { @notes.move(id, old_parent_id, old_sort_key); nil }] : nil,
+          do_steps: flagged.empty? ? [-> { @notes.move(id, new_parent_id, new_sort_key); nil }] : nil,
         ))
         true
       end
@@ -901,7 +922,6 @@ module Burl
 
       private def push_edit(edit : Edit) : Nil
         @history_generation += 1
-        @undo_after_queued = false
         @undo << edit
         @history_dropped = false
         @redo.clear
@@ -938,30 +958,8 @@ module Burl
         @tree.replace_items(@notes.all)
         @on_notes_changed.try(&.call)
       end
-
-      # The gesture the queue last kept, once (`@queued`).
-      def take_queued : Burl::Queued?
-        queued = @queued
-        @queued = nil
-        queued
-      end
-
-      # A gesture the window's queue kept: the tree shows it at once, from
-      # `Notes`, which lists waiting notes and renames (slice 2b), and
-      # nothing goes on the undo stack (Q1 on REVIEW 2725).
-      private def kept_in_queue!(queued : Burl::Queued) : Nil
-        @queued = queued
-        @undo_after_queued = true
-        refresh
-      end
-
-      # A new note the queue kept: the waiting note, which the tree now
-      # shows and the caller selects.
-      private def waiting_made!(queued : Burl::Queued) : Note
-        kept_in_queue!(queued)
-        id = @notes.resolve_stable_id(queued.note) || raise queued
-        @notes.find(id) || raise queued
-      end
     end
   end
 end
+
+require "./edit_controller_queue"

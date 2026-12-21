@@ -636,6 +636,7 @@ module Burl
       begin
         @@windows_begun.add(1, :relaxed)
         conn.exec "BEGIN IMMEDIATE"
+        started!(Fiber.current)
       rescue ex : SQLite3::Exception
         # Nothing ran, so nothing has to be undone -- but the refused
         # `BEGIN IMMEDIATE` is itself a statement left active, and a
@@ -756,6 +757,31 @@ module Burl
     # is in note 404.
     def self.waiting(&)
       with_busy_timeout(Database::BUSY_TIMEOUT_MS) { yield }
+    end
+
+    # Plan 2623 slice 6, undo and redo never wait: `block`'s first window
+    # refuses at once on a held lock, so a path that cannot begin writes
+    # nothing and the frame never waits on it. Once that window has
+    # begun, the rest of the path waits as `.waiting` does, so a path of
+    # several windows that started is not cut off part way, the reason
+    # `.waiting` exists (note 404).
+    @@starting_at_once = Set(Fiber).new
+
+    def self.starting_at_once(&)
+      fiber = Fiber.current
+      outer = @@busy_timeouts_lock.synchronize { !@@starting_at_once.add?(fiber) }
+      begin
+        with_busy_timeout(0) { yield }
+      ensure
+        @@busy_timeouts_lock.synchronize { @@starting_at_once.delete(fiber) } unless outer
+      end
+    end
+
+    # After a window of `.starting_at_once`'s began: the windows after it wait.
+    private def self.started!(fiber : Fiber) : Nil
+      @@busy_timeouts_lock.synchronize do
+        @@busy_timeouts[fiber] = Database::BUSY_TIMEOUT_MS if @@starting_at_once.delete(fiber)
+      end
     end
 
     # **The specs' witness for "refused at once"** (plan 281 LOADBOUNDS):

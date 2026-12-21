@@ -283,7 +283,9 @@ module Burl
       at = mark
       past = lines.select { |line| line.seq > at }
       @waiting = past.size
-      @changes = past.compact_map { |line| WriteQueue.change_key(line) }.to_set
+      # A cancelled entry is no change a person still has waiting (slice 6).
+      cancelled = past.compact_map(&.cancel).to_set
+      @changes = past.reject { |line| cancelled.includes?(line.seq) }.compact_map { |line| WriteQueue.change_key(line) }.to_set
     end
 
     # Is this queue landing its entries right now?
@@ -321,7 +323,7 @@ module Burl
       file = open_for_append!
       seq = @next_seq
       line = Line.new(seq, Time.utc.to_s("%Y-%m-%dT%H:%M:%S.%3NZ"), note, kind, base, change,
-        from_parent, from_sort_key, NoteLog.by, VERSION, group, cancel)
+        from_parent, from_sort_key, NoteLog.by, VERSION, group || @group, cancel)
       file.print(line.to_json, '\n')
       file.flush
       @unsynced = true
@@ -572,3 +574,4 @@ end
 require "./write_queue_waiting"
 require "./write_queue_not_moved"
 require "./write_queue_sync"
+require "./write_queue_undo"

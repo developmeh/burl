@@ -90,6 +90,9 @@ module Burl
     # (Q6; the coordinator, 2026-12-20). One that does not land leaves
     # here with the mark, and the note shows where the notebook has it.
     @placed = {} of String => Placement
+    # Every waiting id minted, by `stable_id`, kept when its note stops
+    # waiting so an undone `create` redone shows under the same id.
+    @minted = {} of String => Int64
 
     # The waiting note `stable_id` names, or nil.
     def waiting_note(stable_id : String) : Waiting?
@@ -141,6 +144,18 @@ module Burl
       settled
     end
 
+    # What the window shows, read again from the file, and the count with
+    # it: after a cancel (slice 6), which takes back what `#track!` added.
+    private def retrack! : Nil
+      lines = WriteQueue.read(@path).lines
+      @waiting_notes.clear
+      @waiting_ids.clear
+      @renamed.clear
+      @placed.clear
+      track_file!(lines)
+      recount!(lines)
+    end
+
     # Builds the waiting notes from the file's entries past the mark, at
     # attach: a reopen after a crash shows them again.
     private def track_file!(lines : Array(Line)) : Nil
@@ -158,8 +173,10 @@ module Burl
       if line.kind == "create"
         return if @waiting_notes.has_key?(line.note) || in_notebook?(line.note)
         made = WriteLog::Created.from_json(line.change)
-        @next_provisional -= 1
-        waiting = Waiting.new(@next_provisional, line.note, line.seq, line.at, made)
+        # The id it had, if a cancel took it out and a redo brings it back
+        # (slice 6): the tree, the selection and an open editor name it so.
+        id = @minted[line.note] ||= (@next_provisional -= 1)
+        waiting = Waiting.new(id, line.note, line.seq, line.at, made)
         @waiting_notes[line.note] = waiting
         @waiting_ids[waiting.id] = line.note
         @made_notes << line.note

@@ -260,6 +260,19 @@ module Burl
       def note_held_refusal! : Nil
         say_held_record!("Change not made") if held_record_refused?
       end
+
+      # Undo and redo never wait (plan 2623 slice 6): one the queue cannot
+      # hold yet, refused at once because another program holds the
+      # notebook or changes made before it still wait, is not done, and
+      # stays to undo later. The footer says so in the shape Paul ruled for
+      # every change slice 7 has not queued yet (REVIEW 2701, 2026-12-19).
+      # Without a queue, the refusal goes on as before.
+      private def not_while_written(what : String, &) : Nil
+        yield
+      rescue ex : Burl::WriteRefused | Burl::QueueAhead | Burl::HeldElsewhereRefused
+        raise ex unless @write_queue
+        say_held_record!(what)
+      end
     end
   end
 end
