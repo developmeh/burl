@@ -10021,3 +10021,24 @@ rebuild-pull-stopped	edit-body,select-all,clipboard:hello,paste,escape,save-as,b
 #                             A nested note stays under Examples, and the save
 #                             zone says why, as a waiting move's line does
 wlog-kept-move-not-moved	down,delete,delete-confirm	10	1280x800
+#
+# --- plan 2623 slice 5a: an export waits behind the edits before it, and a
+# close leaves it not run (REVIEW 2685, frames q2-4, q5-1, q5-2) -----------
+#
+#   queue-export-after-edits     frame q2-4: held until frame 8 (`frame:8
+#                                as:burl-mcp`), Second root note renamed, then
+#                                Export Markdown confirmed: it waits in the
+#                                queue behind the rename, which lands when
+#                                the lock frees, and the export runs after
+#                                it; photographed at frame 40
+#   queue-actions-not-run-one    frame q5-1: a close left the rename and an
+#                                Export Markdown in the queue file
+#                                (`external/queue-actions-not-run-one.queue`);
+#                                the open adds the rename and does not run
+#                                the export, and the save zone says so
+#   queue-actions-not-run-three  frame q5-2, with three exports: Import from
+#                                a copy, the frame's third, is slice 5b's and
+#                                re-records this golden there
+queue-export-after-edits	down,rename,type:Groceries,rename-commit,export-markdown,browse-confirm	40	1280x800
+queue-actions-not-run-one	down	4	1280x800
+queue-actions-not-run-three	down	4	1280x800

@@ -1,0 +1,8 @@
+# Plan 2623 slice 5a, frame q5-2 with three exports (REVIEW 2685): a close
+# left a rename and Export Markdown, Publish HTML and Export SQL, in that
+# order. The open adds the rename, runs none of them, and names them in
+# the order they were clicked. The frame's third action, Import from a
+# copy, is slice 5b's, which re-records this golden to it.
+mode Tree
+row 1 title Groceries
+footer_save not run after closing: Export Markdown, Publish HTML, Export SQL

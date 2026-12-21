@@ -1,0 +1,9 @@
+# Plan 2623 slice 5a, frame q2-4 (ADR-0074 section 4): another program
+# holds the lock until frame 8 (`external/queue-export-after-edits.hold`),
+# Second root note is renamed, then Export Markdown is confirmed. The
+# export waits in the queue behind the rename: when the lock frees the
+# rename lands, then the export runs, and the save zone says it ran, as an
+# export's does. Photographed at frame 40.
+mode Tree
+row 1 title Groceries
+footer_save exported scenario-markdown

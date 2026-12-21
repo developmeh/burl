@@ -1,0 +1,9 @@
+# Plan 2623 slice 5a, frame q5-1 (Paul, REVIEW 2685 items 1 and 2): a
+# close left a rename and an Export Markdown in the queue file
+# (`external/queue-actions-not-run-one.queue`, which the seed writes
+# through `Burl::WriteQueue`). The open adds the rename and does not run
+# the export: the save zone names it, as the File menu does, until the
+# next change or until it is run again. Photographed at frame 4.
+mode Tree
+row 1 title Groceries
+footer_save not run after closing: Export Markdown
