@@ -1620,28 +1620,18 @@ module Burl
       true
     end
 
-    # A kept `move` (WLOG-7), applied whatever the note's place is now, as
-    # a second move would be (ADR-0070 section 4). A parent gone or in
-    # Deleted puts it at the top of the tree; a sort key taken there gets
-    # the next one. **A note deleted or archived since is left where it
-    # is**, and the entry is done: the later change wins (coordinator,
-    # 2026-12-08, WLOG-7 Q1). A note gone is done too.
-    #
-    # **A parent since put under the note is not taken either**: the move
-    # would be a cycle, which `#reparent` raises, and raised out of the
-    # replay it ended every open of the file before the first frame. The
-    # note stays where it is and the entry is done (plan 2623,
-    # burl-coordinator, 2026-12-21). Nothing is said yet: REVIEW 2781
-    # item 2 decides the words.
+    # A kept `move` (WLOG-7), or a waiting one of the window's queue: one
+    # the notebook cannot take is not made, the note stays where the
+    # notebook has it, and the entry is done, with why kept for the window
+    # to say (`#replay_queued_move!`, notes_queued_move.cr). The note, then
+    # the parent, gone, in Deleted or in the Archive since, or the parent
+    # now under the note. A kept move used to put the note at the top of
+    # the tree when its parent was gone or deleted, and to wait in the log
+    # for good under a parent archived since (Paul, REVIEW 2781 item 1,
+    # 2026-12-21: "As a waiting move does since REVIEW 2768").
     private def replay_move!(conn : DB::Connection, entry : WriteLog::Entry) : Bool
-      @queue_not_moved.try { |not_moved| return replay_queued_move!(conn, entry, not_moved) }
-      id = conn.query_one?("SELECT id FROM notes WHERE stable_id = ?", entry.note, as: Int64) || return true
-      return true if Notes.held_at_home?(conn, id)
-      placed = WriteLog::Placed.from_json(entry.change)
-      parent_id, key = replay_place(conn, placed)
-      return true if parent_id && would_cycle?(conn, id, parent_id)
-      move(id, parent_id, key || next_sort_key(parent_id))
-      true
+      not_moved = @queue_not_moved || @kept_not_moved || {} of String => WriteQueue::NotMoved
+      replay_queued_move!(conn, entry, not_moved)
     end
 
     # A kept `delete` (WLOG-7): the note goes to Deleted, unless it is
@@ -1662,16 +1652,6 @@ module Burl
       return true unless section && conn.query_one?("SELECT parent_id FROM notes WHERE id = ?", id, as: Int64?) == section
       Deleted.restore!(replayer(conn), id)
       true
-    end
-
-    # Where a kept move or restore puts a note: the entry's parent, or the
-    # top of the tree when that parent is gone or in Deleted; and its sort
-    # key, or nil when another note holds it there.
-    private def replay_place(conn : DB::Connection, placed : WriteLog::Placed) : {Int64?, String?}
-      parent_id = placed.parent.try { |sid| conn.query_one?("SELECT id FROM notes WHERE stable_id = ?", sid, as: Int64) }
-      parent_id = nil if parent_id && Deleted.deleted?(self, parent_id)
-      taken = conn.query_one?("SELECT 1 FROM notes WHERE parent_id IS ? AND sort_key = ?", parent_id, placed.sort_key, as: Int64)
-      {parent_id, taken ? nil : placed.sort_key}
     end
 
     # An entry's base pairs as the blocks `#merge_body_lines` takes. A line

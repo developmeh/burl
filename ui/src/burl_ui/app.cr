@@ -4039,6 +4039,7 @@ module Burl
         # A file this build may not write is left alone, and an empty log
         # costs one query.
         Burl::WriteLog.replay!(@db.db)
+        say_kept_not_moved_after_change!
         adopt_external_change!(version)
       rescue ex : SQLite3::Exception
         # Adopting flushed first, and the flush was refused for want of a

@@ -73,6 +73,8 @@ module Burl
       private def attach_queue!(db : Database) : Nil
         @write_queue = nil
         @queue_line = nil
+        # What the open's replay of the write log could not move (WLOG-7).
+        say_kept_not_moved!(db)
         @queue_probe_at = 0.0
         @queued_body_flush = nil
         reset_queue_wait!
@@ -89,6 +91,24 @@ module Burl
         @queue_line = Footer.queue_not_added(File.basename(Burl::WriteQueue.path_for(db.path)), ex.why)
       rescue Burl::WriteQueue::Taken
         # Another window queues for this notebook.
+      end
+
+      # A move an older burl kept in the write log that the notebook could
+      # not take when it was replayed, said as a waiting move's is, word for
+      # word, until the next change (Paul, REVIEW 2781 item 2,
+      # `Burl::WriteLog.take_not_moved`). True when there was one.
+      private def say_kept_not_moved!(db : Database) : Bool
+        moves = Burl::WriteLog.take_not_moved(db.db)
+        return false if moves.empty?
+        @queue_line = Footer.not_moved(moves)
+        true
+      end
+
+      # The same after another program's change brought the kept move: a
+      # change of the window's own not yet saved is not the next one, so it
+      # does not take the line away (the drain's own tail rule).
+      private def say_kept_not_moved_after_change! : Nil
+        @queue_armed_tail = @tail_autosaver.dirty? if say_kept_not_moved!(@db)
       end
 
       # Before `db` closes: the queue file stays for the next open, synced

@@ -1,5 +1,23 @@
 module Burl
   class Notes
+    # A move the write log kept (WLOG-7), replayed when the notebook opens,
+    # takes these rules too (Paul, REVIEW 2781 item 1, "As a waiting move
+    # does since REVIEW 2768"), with what it could not move kept here
+    # while `WriteLog.replay!` runs (`#replaying_kept_moves`).
+    @kept_not_moved : Hash(String, WriteQueue::NotMoved)? = nil
+
+    # Runs `block` with the kept moves it replays reporting what they could
+    # not move into `not_moved`, by the note's `stable_id`.
+    def replaying_kept_moves(not_moved : Hash(String, WriteQueue::NotMoved), &)
+      saved = @kept_not_moved
+      @kept_not_moved = not_moved
+      begin
+        yield
+      ensure
+        @kept_not_moved = saved
+      end
+    end
+
     # A waiting move of the window's queue, inside `#land_queued!`'s window
     # (plan 2623, REVIEW 2768). One the notebook cannot take is not made:
     # the note stays where the notebook has it, and `not_moved` says why,

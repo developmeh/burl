@@ -196,12 +196,19 @@ module Burl
       end
       return 0 if SchemaKnowledge.refused_while_open?(session)
       return 0 unless any?(session)
-      entries = session.query_all(<<-SQL, as: {Int64, String, String, String, String?, String, String?})
-        SELECT seq, at, note, kind, base, change, by FROM write_log ORDER BY at, seq
+      entries = session.query_all(<<-SQL, as: {Int64, String, String, String, String?, String, String?, String?})
+        SELECT seq, at, note, kind, base, change, by, from_parent FROM write_log ORDER BY at, seq
         SQL
       return 0 if entries.empty?
       notes = Notes.new(session)
-      entries.count { |row| notes.replay_kept!(Entry.new(*row)) }
+      # A kept move the notebook cannot take is not made, and why is kept
+      # for the window to say once (WLOG-7, `.take_not_moved`).
+      not_moved = {} of String => WriteQueue::NotMoved
+      replayed = notes.replaying_kept_moves(not_moved) do
+        entries.count { |row| notes.replay_kept!(Entry.new(*row)) }
+      end
+      not_moved!(session, not_moved.values)
+      replayed
     end
 
     # Does `write_log` hold a row? One query. A file without the table (a
@@ -226,3 +233,5 @@ module Burl
     end
   end
 end
+
+require "./write_log_not_moved"
