@@ -88,6 +88,8 @@ private def filters_bad(rest : Array(String)) : String?
     if rest[0, 3] == ["not", "in", "{}"]
       rest = rest.skip(3)
       rest = rest.skip(2) if rest[0, 2] == ["by", "{}"]
+    elsif rest[0, 2] == ["matching", "{}"]
+      rest = rest.skip(2)
     elsif rest[0]? == "with" && NAMING_FIELDS.includes?(rest[1]?) && rest[2]? == "{}"
       rest = rest.skip(3)
     elsif !first && NAMING_FIELDS.includes?(rest[0]?) && rest[1]? == "{}"
