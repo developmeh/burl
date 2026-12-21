@@ -128,6 +128,15 @@ module Burl
         raise HostKey::Error.new("cannot read or create the host key at #{path}: #{ex.message}")
       end
 
+      # The fingerprint of the pair at `path`, or nil when there is none
+      # yet. Never mints one, as `HostKey.fingerprint_at` never does.
+      def self.fingerprint_at(path : String = self.path) : String?
+        return nil unless File.exists?(path)
+        read(path).fingerprint
+      rescue ex : File::Error | IO::Error | OpenSSL::Error
+        raise HostKey::Error.new("cannot read the host key at #{path}: #{ex.message}")
+      end
+
       private def self.read(path : String) : HostKeyPair
         mode = KeyMode.of(path)
         raise HostKey::Error.new(KeyMode.sentence("the host key", path, mode)) if KeyMode.wide?(mode)

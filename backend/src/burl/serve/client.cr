@@ -143,6 +143,7 @@ module Burl
       # `statement` is the statement `/host` carried for the root it serves
       # (`HostStatement`), unchecked until a caller checks it for a root it
       # trusts. `meeting` is what `authenticate` did with the new key.
+      # `#shown_fingerprint` is the one to show (client_new_key.cr).
       record Identity, key : Bytes, fingerprint : String, name : String? = nil, notebook : String? = nil,
         public_key : Bytes? = nil, statement : HostStatement::Sent? = nil,
         meeting : KnownHostKeys::Meeting? = nil do
@@ -207,8 +208,10 @@ module Burl
       # is not who the caller named, refuse if it is not who this machine
       # pinned last time, and pin it if this is the first time.
       #
-      # `expect` is a fingerprint somebody read off the host's screen. It
-      # is checked **before** the pin store, so a first use with a
+      # `expect` is a fingerprint somebody read off the host's screen, in
+      # either spelling: one that starts "v2:" is compared with the new
+      # key the host offers, and any other with its old key (`.offered_as`).
+      # It is checked **before** the pin store, so a first use with a
       # fingerprint in hand is protected even though `known_hosts` is
       # empty -- which is precisely the case SSH's own trust-on-first-use
       # cannot cover and burl's can, because burl's out-of-band channel
@@ -240,10 +243,8 @@ module Burl
                             roots : Array(Burl::Identity::Root) = [] of Burl::Identity::Root,
                             keys : String = KnownHostKeys.path, first_stop : Bool = true) : {Identity, KnownHosts::Verdict}
         identity = identify(base_url, code)
-        if (named = expect || paired_host(code)) && named != identity.fingerprint
-          raise OtherHost.new(other_host_sentence(base_url, code, expect, identity.fingerprint, named))
-        end
-        verdict = check_pin!(base_url, identity, code, known_hosts, pin, first_stop)
+        check_named!(base_url, code, expect, identity)
+        verdict = check_pin!(base_url, identity, code, known_hosts, keys, pin, first_stop)
         return {identity, verdict} if verdict.unpinned?
         {meet_new_key!(base_url, identity, code, roots, known_hosts, keys), verdict}
       end

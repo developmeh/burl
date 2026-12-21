@@ -4,6 +4,21 @@ require "./known_host_keys"
 module Burl
   module Serve
     module Client
+      struct Identity
+        # The fingerprint of the new key `/host` offered, or nil when it
+        # offered none.
+        def new_fingerprint : String?
+          public_key.try { |offered| HostKeyPair.fingerprint_of(offered) }
+        end
+
+        # The fingerprint to show for this host: its new key's when it
+        # offered one, else its old key's (plan 2622, HK6d). The pin and a
+        # paired credential still compare `fingerprint`.
+        def shown_fingerprint : String
+          new_fingerprint || fingerprint
+        end
+      end
+
       # Where a pairing keeps the new key of the computer at an address, and
       # how it meets one (`PhoneEngine::RecordPins`).
       abstract class Pairing
@@ -75,9 +90,23 @@ module Burl
       # nothing is pinned here, and the caller decides; with `first_stop`
       # false a first meeting goes on as before.
       private def self.check_pin!(base_url : String, identity : Identity, code : Credential, known : String,
-                                  pin : Bool, first_stop : Bool) : KnownHosts::Verdict
+                                  keys : String, pin : Bool, first_stop : Bool) : KnownHosts::Verdict
         refuse_first_meeting!(base_url, identity, code, known) if pin && first_stop
-        KnownHosts.check!(base_url, identity.fingerprint, known, pin: pin)
+        KnownHosts.check!(base_url, identity.fingerprint, known, pin: pin,
+          shown: changed_new_keys(base_url, identity, known, keys))
+      end
+
+      # The new key kept for the host at `base_url` and the other one
+      # `identity` offers, as `{kept, offered}`: what a changed old key's
+      # sentence names, because those are the fingerprints both screens
+      # show (Paul, 2026-12-20). Nil when either side has no new key, or
+      # when the two are the same key.
+      private def self.changed_new_keys(base_url : String, identity : Identity, known : String,
+                                        keys : String) : {String, String}?
+        offered = identity.new_fingerprint || return nil
+        host = KnownHosts.host_of(base_url) || return nil
+        kept = KnownHostKeys.entry_for(host, known, keys).try(&.fingerprint) || return nil
+        kept == offered ? nil : {kept, offered}
       end
 
       # Pair's stop: a computer whose `/host` offers no new key has not

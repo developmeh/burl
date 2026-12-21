@@ -45,13 +45,13 @@ burl-backend - headless CLI against a .burl notes database
 *burl-backend* *router* lan (on|off|status)++
 *burl-backend* *router* menu++
 *burl-backend* *code* [_NAME_ [--hide]]++
-*burl-backend* *roots* _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
-*burl-backend* *fetch* _URL_ _DESTINATION_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._] [--resume=true|false]++
-*burl-backend* *related* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
-*burl-backend* *pull* _PATH_ _URL_ _DESTINATION_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._] [--resume=true|false]++
-*burl-backend* *send* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._]++
+*burl-backend* *roots* _URL_ --code=_NNNNNN_ [--fingerprint=_v2:..._]++
+*burl-backend* *fetch* _URL_ _DESTINATION_ --code=_NNNNNN_ [--fingerprint=_v2:..._] [--resume=true|false]++
+*burl-backend* *related* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_v2:..._]++
+*burl-backend* *pull* _PATH_ _URL_ _DESTINATION_ --code=_NNNNNN_ [--fingerprint=_v2:..._] [--resume=true|false]++
+*burl-backend* *send* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_v2:..._]++
 *burl-backend* *absent* _PATH_++
-*burl-backend* *rehydrate* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_SHA256:..._] [--resume=true|false]++
+*burl-backend* *rehydrate* _PATH_ _URL_ --code=_NNNNNN_ [--fingerprint=_v2:..._] [--resume=true|false]++
 *burl-backend* (*--version*|*-v*)
 
 # DESCRIPTION
@@ -761,11 +761,11 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	gives "refused: this serve runs as another user", or "refused: this
 	router runs as another user".
 
-*roots* _URL_ *--code=*_NNNNNN_ [*--fingerprint=*_SHA256:..._]
+*roots* _URL_ *--code=*_NNNNNN_ [*--fingerprint=*_v2:..._]
 	Ask a running *serve* what it is related to, without downloading
 	anything.
 
-*fetch* _URL_ _DESTINATION_ *--code=*_NNNNNN_ [*--fingerprint=*_SHA256:..._] [*--resume=*(*true*|*false*)]
+*fetch* _URL_ _DESTINATION_ *--code=*_NNNNNN_ [*--fingerprint=*_v2:..._] [*--resume=*(*true*|*false*)]
 	Download a full copy from a running *serve* to _DESTINATION_.
 	An interrupted transfer is kept beside _DESTINATION_, as a hidden
 	file named *.*_DESTINATION_*.part*, and resumed from there unless
@@ -776,16 +776,16 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	It is off by default, and a gzipped transfer that is interrupted
 	cannot be resumed from its first attempt.
 
-*related* _PATH_ _URL_ *--code=*_NNNNNN_ [*--fingerprint=*_SHA256:..._]
+*related* _PATH_ _URL_ *--code=*_NNNNNN_ [*--fingerprint=*_v2:..._]
 	Ask whether the host at _URL_ is reintegrable with _PATH_.
 	Downloads nothing.
 
-*pull* _PATH_ _URL_ _DESTINATION_ *--code=*_NNNNNN_ [*--fingerprint=*_SHA256:..._] [*--resume=*(*true*|*false*)]
+*pull* _PATH_ _URL_ _DESTINATION_ *--code=*_NNNNNN_ [*--fingerprint=*_v2:..._] [*--resume=*(*true*|*false*)]
 	Fetch from _URL_ to _DESTINATION_ and report what a merge would
 	do. Never applies one; that is *merge* _PATH_ _DESTINATION_, a
 	verb that takes a local file and knows nothing about a network.
 
-*send* _PATH_ _URL_ *--code=*_NNNNNN_ [*--fingerprint=*_SHA256:..._]
+*send* _PATH_ _URL_ *--code=*_NNNNNN_ [*--fingerprint=*_v2:..._]
 	Send _PATH_ to the host at _URL_, which merges it into its own
 	notebook. The host must be serving with *--receive=true*, or with
 	"Let other devices send changes back" ticked in *burl-ui*(1).
@@ -797,7 +797,7 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	List the attachments a stripped export (*snapshot*
 	*--without-attachments=true*) left handles for. Contacts nothing.
 
-*rehydrate* _PATH_ _URL_ *--code=*_NNNNNN_ [*--fingerprint=*_SHA256:..._] [*--resume=*(*true*|*false*)]
+*rehydrate* _PATH_ _URL_ *--code=*_NNNNNN_ [*--fingerprint=*_v2:..._] [*--resume=*(*true*|*false*)]
 	Ask the host at _URL_ for each hash *absent* would list, and write
 	back only bytes that hash to the handle already in _PATH_
 	(ADR-0038). Needs no shared root, deletes nothing, and leaves any

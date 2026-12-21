@@ -86,7 +86,11 @@ module Burl
       KEY_VERSION     = "v"
       KEY_NAME        = "name"
       KEY_FINGERPRINT = "fp"
-      KEY_PATH        = "path"
+      # The fingerprint of the key pair the host serves with, beside `fp`
+      # (plan 2622, HK6d). A reader takes fields by name, so a burl that
+      # does not know this one reads `fp` and nothing changes for it.
+      KEY_NEW_FINGERPRINT = "fp2"
+      KEY_PATH            = "path"
       # Present, as `pair=person`, only while the burl shows a code to add a
       # person (plan 411, PAIR-PERSON, frame trust-p3-type-code mark 1):
       # the picker marks that row "code on" and lets only it be picked.
@@ -108,6 +112,9 @@ module Burl
       # spelling, which is OpenSSH's.
       FINGERPRINT = /\ASHA256:[A-Za-z0-9+\/]{43}\z/
 
+      # `v2:` and 43 unpadded base64 characters: `HostKeyPair`'s spelling.
+      NEW_FINGERPRINT = /\Av2:[A-Za-z0-9+\/]{43}\z/
+
       # A mount with its closing slash: lowercase labels, nothing that
       # could climb out of the port (`..`) or name another host (`//`).
       PATH = /\A(\/[a-z0-9][a-z0-9-]*)+\/\z/
@@ -118,6 +125,9 @@ module Burl
       getter addresses : Array(String)
       getter display_name : String
       getter fingerprint : String?
+      # The fingerprint of the host's key pair, `v2:...`, or nil from a
+      # host that announces none.
+      getter new_fingerprint : String?
       # Where on the port this notebook answers, such as `/n/recipes/`,
       # for a notebook a router serves (plan 1629, ROUTER-6); nil for a
       # `serve`, which owns the whole port.
@@ -133,7 +143,8 @@ module Burl
                      @fingerprint : String? = nil,
                      @path : String? = nil,
                      @ttl : UInt32 = Responder::TTL,
-                     @pairing : Bool = false)
+                     @pairing : Bool = false,
+                     @new_fingerprint : String? = nil)
         @display_name = self.class.legible!(display_name || @instance)
         raise Refused.new("an advert has no port") if @port.zero?
         if path = @path
@@ -141,6 +152,9 @@ module Burl
         end
         if fp = @fingerprint
           raise Refused.new("#{fp.inspect} is not a SHA256 fingerprint") unless fp.matches?(FINGERPRINT)
+        end
+        if fp2 = @new_fingerprint
+          raise Refused.new("#{fp2.inspect} is not a v2 fingerprint") unless fp2.matches?(NEW_FINGERPRINT)
         end
       end
 
@@ -165,12 +179,12 @@ module Burl
       # each interface, which names that interface's own address (RFC 6762
       # §15).
       def at(address : String) : Advert
-        Advert.new(@instance, @host, @port, [address], @display_name, @fingerprint, @path, @ttl, @pairing)
+        Advert.new(@instance, @host, @port, [address], @display_name, @fingerprint, @path, @ttl, @pairing, @new_fingerprint)
       end
 
       # The same advert, showing a code to add a person or not.
       def with_pairing(on : Bool) : Advert
-        Advert.new(@instance, @host, @port, @addresses, @display_name, @fingerprint, @path, @ttl, on)
+        Advert.new(@instance, @host, @port, @addresses, @display_name, @fingerprint, @path, @ttl, on, @new_fingerprint)
       end
 
       # What a served notebook publishes. The instance is
@@ -181,7 +195,8 @@ module Burl
       # (plan 411 D1b, gap E). The display name leaves the suffix out,
       # because the list draws it from the fingerprint (frame 04).
       def self.serving(notebook : String, hostname : String, fingerprint : String,
-                       port : UInt16, address : String, path : String? = nil) : Advert
+                       port : UInt16, address : String, path : String? = nil,
+                       new_fingerprint : String? = nil) : Advert
         suffix = Listing.suffix(fingerprint)
         raise Refused.new("#{fingerprint.inspect} is not a SHA256 fingerprint") unless suffix && fingerprint.matches?(FINGERPRINT)
         machine = Machine.name(hostname) || raise Refused.new("#{hostname.inspect} has no first label to advertise")
@@ -195,6 +210,7 @@ module Burl
           display_name: fit(label, MAX_NAME_BYTES),
           fingerprint: fingerprint,
           path: path,
+          new_fingerprint: new_fingerprint,
         )
       end
 
@@ -232,6 +248,9 @@ module Burl
         ]
         if fp = @fingerprint
           out << "#{KEY_FINGERPRINT}=#{fp}".to_slice
+        end
+        if fp2 = @new_fingerprint
+          out << "#{KEY_NEW_FINGERPRINT}=#{fp2}".to_slice
         end
         if path = @path
           out << "#{KEY_PATH}=#{path}".to_slice
@@ -290,6 +309,7 @@ module Burl
           path: pairs[KEY_PATH]?,
           ttl: ptr.ttl,
           pairing: pairs[KEY_PAIR]? == PAIR_PERSON,
+          new_fingerprint: pairs[KEY_NEW_FINGERPRINT]?,
         )
       end
 

@@ -17,6 +17,11 @@ module Burl
         "SHA256:#{prefix}#{"x" * 39}"
       end
 
+      # A new key's fingerprint, for a row whose computer announces one.
+      private def self.fp2(prefix : String) : String
+        "v2:#{prefix}#{"x" * 39}"
+      end
+
       MAC  = L::Row.new("burl on pauls-mbp", "pauls-mbp", "192.168.1.23", 7373_u16, L::Sources::Lan, fp("Qm9u"), last_answered: AT)
       AB12 = L::Row.new("notes on nixos", "nixos", "192.168.1.40", 7373_u16, L::Sources::Lan, fp("ab12"), last_answered: AT)
       C7E0 = L::Row.new("notes on nixos", "nixos", "192.168.1.57", 7373_u16, L::Sources::Lan, fp("c7E0"), last_answered: AT)
@@ -76,6 +81,17 @@ module Burl
             L::Row.new("notes on nixos", "nixos", "192.168.1.57", 7373_u16, L::Sources::Lan, fp("ab12"), last_answered: AT),
             L::Row.new("notes on jo-laptop", "jo-laptop", "192.168.1.62", 7373_u16, L::Sources::Lan, fp("c7E0"), last_answered: AT),
           ], looked_at: looked, taken_at: AT)
+        when "new-key"
+          # Plan 2622, HK6d, frame F6d: two computers announce a new key
+          # and show its four characters; the third is on an older burl
+          # and shows its old key's.
+          L::Snapshot.new(L::State::Listed, [
+            L::Row.new("burl on pauls-mbp", "pauls-mbp", "192.168.1.23", 7373_u16, L::Sources::Lan, fp("Qm9u"),
+              last_answered: AT, new_fingerprint: fp2("T4kW")),
+            L::Row.new("notes on nixos", "nixos", "192.168.1.40", 7373_u16, L::Sources::Lan, fp("ab12"),
+              last_answered: AT, new_fingerprint: fp2("y3TY")),
+            C7E0,
+          ], looked_at: looked, taken_at: AT)
         when "reasking"
           L::Snapshot.new(L::State::Listed, [MAC, AB12, C7E0], look_progress: 0.4, looked_at: AT - 15.seconds, taken_at: AT)
         end
@@ -100,6 +116,8 @@ module Burl
       # behind burl (plan 2542; app_import_unsigned.cr).
       # "pull-pin-older:<computer>" holds Pull's stop at a computer that
       # offers no new key (plan 2622, HK6a).
+      # "pull-pin-related:<met|wide>" holds Pull's answer from a
+      # computer that offers one (plan 2622, HK6d).
       # "send-pin-<state>" does the same for Send's states (`#run_send_pin`).
       # "sign-key-pin-<state>" does it for the Sign button's (`#run_sign_key_pin`).
       private def run_disc_step(step : String) : Bool
@@ -123,6 +141,8 @@ module Burl
           pin_pull_rebuilding!(step[20..].to_i64)
         elsif step.starts_with?("pull-pin-older:")
           pin_pull_older!(step[15..])
+        elsif step.starts_with?("pull-pin-related:")
+          pin_pull_related!(step[17..])
         elsif step.starts_with?("pair-pin-")
           run_pair_pin(step[9..])
         elsif step.starts_with?("send-pin-")

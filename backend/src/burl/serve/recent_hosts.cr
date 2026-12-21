@@ -1,5 +1,6 @@
 require "../discovery"
 require "./known_hosts"
+require "./known_host_keys"
 require "../atomic_replace"
 
 module Burl
@@ -136,25 +137,30 @@ module Burl
       TRY_LOCK = ->(lock : File) { lock.flock_exclusive(blocking: false); nil }
 
       # The live list for the Serve panel. Pass the serving host's
-      # fingerprint while this session serves, so its own row is hidden.
-      # `launch` has no default: the panel runs on the frame's thread, and
-      # a probe's lookup must not (`Lister::Launch`).
+      # fingerprints, its old key's and its key pair's, so its own row is
+      # hidden. `launch` has no default: the panel runs on the frame's
+      # thread, and a probe's lookup must not (`Lister::Launch`).
       def self.listing(own_fingerprint : String?, log : IO? = nil,
                        path : String = self.path,
                        known_hosts : String = KnownHosts.path,
                        mdns : Bool = true, *,
-                       launch : Discovery::Lister::Launch) : Discovery::Lister
-        Discovery::Lister.new(recent(path, known_hosts), own_fingerprint, log,
-          mdns: mdns, launch: launch)
+                       launch : Discovery::Lister::Launch,
+                       own_new_fingerprint : String? = nil,
+                       keys : String = KnownHostKeys.path) : Discovery::Lister
+        Discovery::Lister.new(recent(path, known_hosts, keys), own_fingerprint, log,
+          mdns: mdns, launch: launch, own_new_fingerprint: own_new_fingerprint)
       end
 
-      # Each entry with the fingerprint pinned for its host, if any, which
-      # is where a recent row's suffix comes from (frame 05).
+      # Each entry with the fingerprint pinned for its host, if any, and
+      # the new key kept for it, if any. A recent row's suffix comes from
+      # the new key when one is kept, else from the pin (frame 05).
       def self.recent(path : String = self.path,
-                      known_hosts : String = KnownHosts.path) : Array(Discovery::Lister::Recent)
+                      known_hosts : String = KnownHosts.path,
+                      keys : String = KnownHostKeys.path) : Array(Discovery::Lister::Recent)
         entries(path).map do |entry|
           Discovery::Lister::Recent.new(entry.host, entry.port, entry.name, entry.pulled_at,
-            KnownHosts.fingerprint_for(entry.host, known_hosts))
+            KnownHosts.fingerprint_for(entry.host, known_hosts),
+            KnownHostKeys.entry_for(entry.host, known_hosts, keys).try(&.fingerprint))
         end
       end
     end

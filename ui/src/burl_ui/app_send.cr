@@ -130,7 +130,7 @@ module Burl
           identity, verdict = Burl::Serve::Client.authenticate(url, code, expect: disc_pull_fingerprint, roots: pair_line_roots(url, code))
           answer = Burl::Serve::Client.roots(url, code, identity)
           @send_base = Burl::Import.shared_base(@db, answer.roots.map(&.hash), "Nothing was sent")
-          @send_fingerprint = identity.fingerprint
+          @send_fingerprint = identity.shown_fingerprint
           @send_identity = identity
           @send_verdict = pull_verdict_label(verdict, identity, url)
           @send_shared = answer.shared_with(@db.merkle.roots.map(&.hash)).size
@@ -430,7 +430,7 @@ module Burl
         @send_shared = 1
         @send_base = "9f3c1a7be20d44"
         @send_from_here = fork
-        @send_fingerprint = "SHA256:q2Vb3sX0nYk8cF1mR7tLwZp4hJ6dUe9AiGoK5vNs2Hc"
+        @send_fingerprint = "v2:q2Vb3sX0nYk8cF1mR7tLwZp4hJ6dUe9AiGoK5vNs2Hc"
         @send_verdict = "pinned"
         @send_target = disc_send_target(@pull_url_field.text.strip)
         @send_size = File.size(@db.path)
@@ -496,6 +496,7 @@ module Burl
             j.field "lines" { j.array { @send_drawn.each { |l| j.string l } } }
             j.field "error", @send_error
             j.field "pull_error", @pull_error
+            j.field "pull_host" { j.array { @pull_host_drawn.each { |l| j.string l } } }
             j.field "note", @send_note
             j.field "buttons" { j.array { @serve_buttons_drawn.each { |b| j.string b } } }
             j.field "paired" { j.array { pair_admitted_drawn.each { |p| j.string p } } }

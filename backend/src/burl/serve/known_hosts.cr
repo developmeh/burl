@@ -101,9 +101,12 @@ module Burl
       # Pin on first use, refuse on a change. The whole model, in one
       # method, so that every caller gets the same answer and the same
       # sentence. `pin` false still refuses a change against a pin already
-      # kept; it only leaves a first use unpinned.
+      # kept; it only leaves a first use unpinned. `shown` is the new key
+      # kept for the host and the one it offers now, when it has both: a
+      # refusal then names those two, as "kept" and "offered".
       def self.check!(base_url : String, fingerprint : String,
-                      path : String = self.path, *, pin : Bool = true) : Verdict
+                      path : String = self.path, *, pin : Bool = true,
+                      shown : {String, String}? = nil) : Verdict
         host = host_of(base_url)
         return Verdict::Unpinnable unless host
 
@@ -128,8 +131,9 @@ module Burl
         # hand the host to the next, silently.
         spellings = pins.map(&.[0])
         remove = spellings.size == 1 ? "the #{spellings[0]} line" : "all #{spellings.size} lines for it (#{spellings.join(", ")})"
+        both = shown ? "kept #{shown[0]}, offered #{shown[1]}" : "pinned #{known}, offered #{fingerprint}"
         raise Mismatch.new(
-          "the host key for #{host} changed: pinned #{known}, offered #{fingerprint}. " \
+          "the host key for #{host} changed: #{both}. " \
           "Nothing was fetched. If this is not the machine you meant, stop; if it is, " \
           "remove #{remove} from #{path}")
       end

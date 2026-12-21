@@ -1070,7 +1070,7 @@ module Burl
         end
         row += SERVE_PANEL_PAD // 2
 
-        draw_text(Footer.truncate("host #{host.host_key.fingerprint}",
+        draw_text(Footer.truncate("host #{host.host_key.shown_fingerprint}",
           text_w) { |s| measure_text(s, MENU_FONT_SIZE) },
           x + SERVE_PANEL_PAD, row, MENU_FONT_SIZE, Palette.muted)
         row += SERVE_LINE_H

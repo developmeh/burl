@@ -79,6 +79,22 @@ module Burl
         code.host_fingerprint if code.is_a?(Signed)
       end
 
+      # Refuses the host that answered unless it is the one named: by
+      # `expect`, or with none by a paired credential.
+      private def self.check_named!(base_url : String, code : Credential, expect : String?, identity : Identity) : Nil
+        named = expect || paired_host(code) || return
+        offered = offered_as(identity, named)
+        raise OtherHost.new(other_host_sentence(base_url, code, expect, offered, named)) unless named == offered
+      end
+
+      # What `identity` offered, in the spelling of the fingerprint
+      # `named`: its new key's for a name that starts "v2:", and "none"
+      # there when `/host` offered no new key; else its old key's.
+      private def self.offered_as(identity : Identity, named : String) : String
+        return identity.fingerprint unless named.starts_with?(HostKeyPair::FINGERPRINT_PREFIX)
+        identity.new_fingerprint || "none"
+      end
+
       # Said by a paired machine that knows home's name, when another
       # machine answers at home's address: the address, then the name.
       NOT_HOME = "%s is not %s. Nothing was fetched."

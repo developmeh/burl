@@ -222,20 +222,20 @@ module Burl
              burl-backend router pairs | accept ID | refuse ID
              burl-backend router links NAME | sign-out NAME ID
              burl-backend router stop | stop NAME KEY | start NAME KEY
-             burl-backend roots URL --code=NNNNNN [--fingerprint=SHA256:...]
+             burl-backend roots URL --code=NNNNNN [--fingerprint=v2:...]
              burl-backend fetch URL DESTINATION --code=NNNNNN
-                                                [--fingerprint=SHA256:...]
+                                                [--fingerprint=v2:...]
                                                 [--resume=true|false]
              burl-backend related PATH URL --code=NNNNNN
-                                           [--fingerprint=SHA256:...]
+                                           [--fingerprint=v2:...]
              burl-backend pull PATH URL DESTINATION --code=NNNNNN
-                                                    [--fingerprint=SHA256:...]
+                                                    [--fingerprint=v2:...]
                                                     [--resume=true|false]
              burl-backend send PATH URL --code=NNNNNN
-                                        [--fingerprint=SHA256:...]
+                                        [--fingerprint=v2:...]
              burl-backend absent PATH
              burl-backend rehydrate PATH URL --code=NNNNNN
-                                             [--fingerprint=SHA256:...]
+                                             [--fingerprint=v2:...]
                                              [--resume=true|false]
              burl-backend --version
 
@@ -1873,7 +1873,7 @@ module Burl
         # six that do change. A client compares it on first use and pins
         # it; after that a change is the client's refusal, not this
         # screen's.
-        stdout.puts "host #{host_key.fingerprint}"
+        stdout.puts "host #{host_key.shown_fingerprint}"
         Serve::CodeLines.forever(gate, stdout, print_code)
       end
       OK
@@ -2353,16 +2353,21 @@ module Burl
                                    flags : Hash(String, String),
                                    stdout : IO) : Serve::Client::Identity
       identity, verdict = Serve::Client.authenticate(base_url, code, flags["fingerprint"]?)
+      # The host's new key when it offers one, as its own screen shows.
+      shown = identity.shown_fingerprint
       case verdict
       in Serve::KnownHosts::Verdict::Matched
-        stdout.puts "host #{identity.fingerprint} (pinned)"
+        stdout.puts "host #{shown} (pinned)"
       in Serve::KnownHosts::Verdict::Pinned
-        stdout.puts "host #{identity.fingerprint} (new; pinned in #{Serve::KnownHosts.path})"
+        # A new key is kept in known_host_keys, beside the old key's pin
+        # in known_hosts, so its line names the folder both are in.
+        where = identity.public_key ? Burl::Paths.config_dir : Serve::KnownHosts.path
+        stdout.puts "host #{shown} (new; pinned in #{where})"
       in Serve::KnownHosts::Verdict::Unpinnable
         # A URL with no host to key on. Rare, and named rather than
         # silently skipped: "not pinned" is a weaker guarantee than the
         # line above it and the reader should be able to tell.
-        stdout.puts "host #{identity.fingerprint} (not pinned: #{base_url} names no host)"
+        stdout.puts "host #{shown} (not pinned: #{base_url} names no host)"
       in Serve::KnownHosts::Verdict::Unpinned
         # `authenticate` pins by default, and this caller asks for nothing else.
         raise "a network verb left #{base_url} unpinned"

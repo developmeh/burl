@@ -61,6 +61,10 @@ module Burl
         # `SHA256:` and 43 characters, or nil when the advert carried none
         # and nothing is pinned for the host.
         getter fingerprint : String?
+        # The host's new key, `v2:` and 43 characters: the one its advert
+        # carried, or the one kept for a recent host. Nil for a host known
+        # only by its old key.
+        getter new_fingerprint : String?
         # When this host last answered a look; nil if it never has during
         # this listing's life.
         getter last_answered : Time?
@@ -86,7 +90,14 @@ module Burl
                        @fingerprint : String? = nil,
                        @last_answered : Time? = nil, @misses : Int32 = 0,
                        @name_recorded_at : Time? = nil, @path : String = "", @pairing : Bool = false,
-                       @moved_from : String? = nil)
+                       @moved_from : String? = nil,
+                       @new_fingerprint : String? = nil)
+        end
+
+        # The fingerprint this row shows and a click on it expects: the
+        # new key's when the row has one, else the old key's.
+        def shown_fingerprint : String?
+          @new_fingerprint || @fingerprint
         end
 
         # What the Pull field is filled with when the row is clicked.
@@ -95,10 +106,10 @@ module Burl
         end
 
         # The `(ab12)` after the name: the first four characters after
-        # `SHA256:`, which is also the start of the fingerprint Pull later
-        # shows as pinned (frame 04).
+        # the prefix of the fingerprint the row shows, which is also the
+        # start of the fingerprint Pull later shows as pinned (frame 04).
         def suffix : String?
-          Listing.suffix(@fingerprint)
+          Listing.suffix(shown_fingerprint)
         end
 
         def answering? : Bool
@@ -140,7 +151,7 @@ module Burl
 
       def self.suffix(fingerprint : String?) : String?
         return nil unless fingerprint
-        body = fingerprint.lchop("SHA256:")
+        body = fingerprint.starts_with?("v2:") ? fingerprint.lchop("v2:") : fingerprint.lchop("SHA256:")
         body.size >= 4 ? body[0, 4] : nil
       end
 

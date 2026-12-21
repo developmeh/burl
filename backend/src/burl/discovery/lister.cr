@@ -21,14 +21,16 @@ module Burl
     # about a second after its goodbye (`GOODBYE_GRACE`) rather than after
     # two misses.
     #
-    # A row is keyed on its fingerprint when there is one, else on its
-    # address and port, so a host found both on the LAN and by its recent
-    # address is one row with both tags (frame 05).
+    # A row is keyed on its new fingerprint when it has one, else on its
+    # old one, else on its address and port, so a host found both on the
+    # LAN and by its recent address is one row with both tags (frame 05,
+    # `#row_key`).
     class Lister < Listing::Source
       # One line of `recent_hosts`, plus the fingerprint pinned for its
-      # host in `known_hosts`, if any.
+      # host in `known_hosts`, if any, and the new key kept for it in
+      # `known_host_keys`, if any.
       record Recent, host : String, port : UInt16, name : String,
-        recorded_at : Time, fingerprint : String? = nil do
+        recorded_at : Time, fingerprint : String? = nil, new_fingerprint : String? = nil do
         # Reads `recent_hosts`, which `Serve::RecentHosts` writes: one line
         # per host, `<host> <port> <pulled-at> <name>`, the name last
         # because it may hold spaces. Here rather than in the serve tree so
@@ -196,7 +198,8 @@ module Burl
       # exists for specs run outside a namespace, which must not send a
       # question on the LAN of whoever runs them. `browser` is for specs
       # too: an already open one on loopback runs the whole listing in a
-      # sandbox with no multicast route.
+      # sandbox with no multicast route. `own_new_fingerprint` is this
+      # machine's key pair's: its own row is hidden by either key.
       def initialize(@recent : Array(Recent), @own_fingerprint : String? = nil,
                      @log : IO? = nil, *, @mdns : Bool = true,
                      @port : Int32 = PORT,
@@ -205,9 +208,13 @@ module Burl
                      @probe : Probe = ->Lister.http_probe(Recent, Time::Span),
                      @resolve : Resolve = ->Lister.resolve(Recent),
                      launch : Launch = SPAWN,
-                     browser : Browser? = nil)
+                     browser : Browser? = nil,
+                     @own_new_fingerprint : String? = nil)
         @mutex = Mutex.new
         @rows = {} of String => Listing::Row
+        # For a row listed under its new fingerprint: the key its old
+        # fingerprint alone would give, and the row's key (`#row_key`).
+        @old_keys = {} of String => String
         # Where each row's answers come from: the address a LAN row's
         # announcements were sent from, or a recent host's recorded host
         # (`Recent.key`). An answer for a row's key from anywhere else is
@@ -430,15 +437,14 @@ module Burl
 
       private def heard_lan(heard : Browser::Heard) : Nil
         advert = heard.advert
-        fingerprint = advert.fingerprint
-        return if fingerprint && fingerprint == @own_fingerprint
+        return if own?(advert.fingerprint, advert.new_fingerprint)
         source = heard.from.address
         address = announced_address(advert.addresses, source)
         path = advert.path || ""
-        # The path is part of the key: one router is one machine key and
-        # one port, and each notebook it serves is its own row.
-        key = "#{fingerprint || "#{address}:#{advert.port}"}#{path}"
         @mutex.synchronize do
+          # The path is part of the key: one router is one machine key and
+          # one port, and each notebook it serves is its own row.
+          key = row_key(advert.fingerprint, advert.new_fingerprint, "#{address}:#{advert.port}", path)
           existing = @rows[key]?
           if existing && !same_machine?(key, existing, source, address)
             # Another machine announces this row's key (REVIEW 2582, C).
@@ -468,12 +474,16 @@ module Burl
           # A full list takes no new row: the earliest heard stay.
           return if existing.nil? && @rows.size >= MAX_ROWS
           sources = existing ? existing.sources | Listing::Sources::Lan : Listing::Sources::Lan
-          take(key, source, lan_row(advert, address, path, sources, existing.try(&.moved_from)))
+          take(key, source, lan_row(advert, address, path, sources, existing.try(&.moved_from),
+            existing.try(&.new_fingerprint)))
         end
       end
 
+      # `kept` is the new key the row already had, for an announcement
+      # from the same machine that carries none.
       private def lan_row(advert : Advert, address : String, path : String,
-                          sources : Listing::Sources, moved_from : String?) : Listing::Row
+                          sources : Listing::Sources, moved_from : String?,
+                          kept : String? = nil) : Listing::Row
         Listing::Row.new(
           name: advert.display_name,
           host: advert.host.rchop(".#{DOMAIN}"),
@@ -485,6 +495,7 @@ module Burl
           path: path,
           pairing: advert.pairing?,
           moved_from: moved_from,
+          new_fingerprint: advert.new_fingerprint || kept,
         )
       end
 
@@ -496,6 +507,49 @@ module Burl
         @origins[key] = origin
         @rows[key] = row
         @answered << key
+      end
+
+      # Whether these are this machine's own keys: its server's row is
+      # hidden by either.
+      private def own?(old : String?, new : String?) : Bool
+        (!old.nil? && old == @own_fingerprint) || (!new.nil? && new == @own_new_fingerprint)
+      end
+
+      # The key an answer's row is listed under: its new fingerprint when
+      # it has one, else its old one, else `fallback`, each followed by
+      # `path`.
+      #
+      # One computer can answer with both fingerprints, as an updated burl
+      # announces, and with the old one alone, as a recent host does whose
+      # new key is not kept yet. So a row listed under its old fingerprint
+      # moves under the new one when an answer carries both, and an answer
+      # with the old one alone then finds it there (`@old_keys`). The first
+      # row to list under an old fingerprint keeps it, as the first heard
+      # keeps a key (`#heard_lan`). Called with `@mutex` held.
+      private def row_key(old : String?, new : String?, fallback : String, path : String) : String
+        old_key = old.try { |fingerprint| "#{fingerprint}#{path}" }
+        unless new
+          return "#{fallback}#{path}" unless old_key
+          return @old_keys[old_key]? || old_key
+        end
+        key = "#{new}#{path}"
+        return key unless old_key
+        listed = @old_keys[old_key]?
+        return key if listed && listed != key && @rows.has_key?(listed)
+        rekey(old_key, key) if @rows.has_key?(old_key) && !@rows.has_key?(key)
+        @old_keys[old_key] = key
+        key
+      end
+
+      # Moves everything kept under the key `from` to `to`. Called with
+      # `@mutex` held.
+      private def rekey(from : String, to : String) : Nil
+        @rows.delete(from).try { |row| @rows[to] = row }
+        @origins.delete(from).try { |origin| @origins[to] = origin }
+        @claims.delete(from).try { |claim| @claims[to] = claim }
+        @resolved.delete(from).try { |resolved| @resolved[to] = resolved }
+        @goodbyes.delete(from).try { |at| @goodbyes[to] = at }
+        @answered << to if @answered.delete(from)
       end
 
       # Whether an answer for `key` from `source`, naming `address`, comes
@@ -535,6 +589,7 @@ module Burl
             @rows.delete(key)
             @origins.delete(key)
             @resolved.delete(key)
+            @old_keys.reject! { |_, listed| listed == key }
           end
           true
         end
@@ -542,10 +597,10 @@ module Burl
 
       # `addresses`: what the recorded host resolved to, when it is a name.
       private def heard_recent(recent : Recent, addresses : Array(String)? = nil) : Nil
-        return if (fingerprint = recent.fingerprint) && fingerprint == @own_fingerprint
-        key = recent.fingerprint || "#{recent.host}:#{recent.port}"
+        return if own?(recent.fingerprint, recent.new_fingerprint)
         origin = Recent.key(recent.host)
         @mutex.synchronize do
+          key = row_key(recent.fingerprint, recent.new_fingerprint, "#{recent.host}:#{recent.port}", "")
           @resolved[key] = {origin, addresses} if addresses
           existing = @rows[key]?
           if existing && !same_machine?(key, existing, origin, recent.host)
@@ -561,7 +616,8 @@ module Burl
           take(key, origin,
             if existing && existing.sources.lan?
               copy(existing, sources: existing.sources | Listing::Sources::Recent,
-                last_answered: Time.utc, misses: 0)
+                last_answered: Time.utc, misses: 0,
+                new_fingerprint: existing.new_fingerprint || recent.new_fingerprint)
             else
               recent_row(recent, existing.try(&.moved_from))
             end)
@@ -579,15 +635,17 @@ module Burl
           last_answered: Time.utc,
           name_recorded_at: recent.recorded_at,
           moved_from: moved_from,
+          new_fingerprint: recent.new_fingerprint,
         )
       end
 
       private def copy(row : Listing::Row, *, sources : Listing::Sources = row.sources,
                        last_answered : Time? = row.last_answered,
-                       misses : Int32 = row.misses) : Listing::Row
+                       misses : Int32 = row.misses,
+                       new_fingerprint : String? = row.new_fingerprint) : Listing::Row
         Listing::Row.new(row.name, row.host, row.address, row.port, sources,
           row.fingerprint, last_answered, misses, row.name_recorded_at, row.path, row.pairing?,
-          row.moved_from)
+          row.moved_from, new_fingerprint)
       end
 
       private def log(line : String) : Nil

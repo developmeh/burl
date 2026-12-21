@@ -98,6 +98,10 @@ module Burl
       PULL_BUTTON_H       = 28
       PULL_ERROR          = Raylib::RED
       PULL_TEXT_MAX_LINES = 2
+      # The host line's limit, the one Send's has. "host", the fingerprint
+      # and the verdict take three lines at most, so the verdict is never
+      # the part cut off.
+      PULL_HOST_MAX_LINES = 6
       # Where a pulled snapshot lands, beside the notebook.
       #
       # A directory rather than a sibling file, and named per host and
@@ -248,7 +252,7 @@ module Burl
           begin
             identity, verdict = Burl::Serve::Client.authenticate(base, bearer)
             @pull_identity = identity
-            @pull_fingerprint = identity.fingerprint
+            @pull_fingerprint = identity.shown_fingerprint
             @pull_verdict = pull_verdict_label(verdict)
             budget = Burl::YieldBudget.new
             Burl::Serve::Client.fetch(base, bearer, destination,
@@ -377,7 +381,7 @@ module Burl
           # use exists to let a person tell apart.
           identity, verdict = Burl::Serve::Client.authenticate(url, code, expect: disc_pull_fingerprint, roots: pair_line_roots(url, code))
           @pull_identity = identity
-          @pull_fingerprint = identity.fingerprint
+          @pull_fingerprint = identity.shown_fingerprint
           @pull_verdict = pull_verdict_label(verdict, identity, url)
           answer = Burl::Serve::Client.roots(url, code, identity)
           @pull_roots = answer
@@ -412,6 +416,30 @@ module Burl
       # a real one gets.
       def pin_pull_older!(computer : String) : Nil
         @pull_error = Burl::Serve::Client::OlderHome.new(computer).message
+      end
+
+      # The fingerprints `pull-pin-related` shows. "host" and the first
+      # share a line at the panel's width; the second is wider than most
+      # and takes a line to itself.
+      PULL_PIN_KEY  = "v2:q2Vb3sX0nYk8cF1mR7tLwZp4hJ6dUe9AiGoK5vNs2Hc"
+      PULL_PIN_WIDE = "v2:NegEOwPkbBz3CmMAewHznHqmK1Mq0w7gFbdMFpByIfM"
+
+      # `pull-pin-related:<met|wide>`: Pull's answer from a computer that
+      # offers a new key and was pinned before, with no computer behind it
+      # (plan 2622, HK6d, frame F6c). `wide` has the wider fingerprint.
+      def pin_pull_related!(which : String) : Nil
+        retire_send_check!
+        @pull_via_link = false
+        @pull_error = nil
+        @pull_fingerprint = which == "wide" ? PULL_PIN_WIDE : PULL_PIN_KEY
+        @pull_verdict = pull_verdict_label(Burl::Serve::KnownHosts::Verdict::Matched)
+        @pull_shared = 1
+        @pull_base = "9f3c1a7be20d44"
+        @pull_checked_url = @pull_url_field.text
+        @pull_checked_code = @pull_code_field.text
+        @pull_checked_db = @db.path
+        @pull_destination = pull_destination_for(@pull_url_field.text.strip)
+        @pull_stage = "related"
       end
 
       # Step two: fetch, on a fiber, with the footer counting.
@@ -557,6 +585,7 @@ module Burl
       end
 
       private def draw_pull_ask(left : Int32, row : Int32, text_w : Int32) : Int32
+        @pull_host_drawn.clear
         @pull_focused_field_y = nil
         @pull_url_label_y = nil
         @pull_url_rect = nil
@@ -598,7 +627,7 @@ module Burl
           row += PULL_LINE_H
         end
         if fingerprint = @pull_fingerprint
-          row = draw_pull_wrapped("host #{fingerprint} (#{@pull_verdict})", left, row, text_w)
+          row = draw_pull_host(fingerprint, left, row, text_w)
         end
         row
       end
@@ -691,8 +720,7 @@ module Burl
         # render suite's 800x450 both ran off the panel's right edge and
         # over the CONTEXT column.
         if fingerprint = @pull_fingerprint
-          row = draw_pull_wrapped("host #{fingerprint} (#{@pull_verdict})",
-            left, row, text_w)
+          row = draw_pull_host(fingerprint, left, row, text_w)
         end
         row += PULL_LINE_H // 2
         # Where the bytes are going, before the button rather than after
@@ -716,6 +744,24 @@ module Burl
       private def pull_relative(path : String) : String
         base = File.dirname(@db.path)
         path.starts_with?("#{base}/") ? path[(base.size + 1)..] : path
+      end
+
+      # The host line as drawn at `text_w`: which host answered and how
+      # its pin went, wrapped where `measure` says a line is full.
+      def pull_host_lines(fingerprint : String, text_w : Int32, & : String -> Int32) : Array(String)
+        Footer.wrap("host #{fingerprint} (#{@pull_verdict})", text_w, PULL_HOST_MAX_LINES) { |s| yield s }
+      end
+
+      # The host line's lines drawn this frame, for the manifest.
+      @pull_host_drawn = [] of String
+
+      private def draw_pull_host(fingerprint : String, left : Int32, row : Int32, text_w : Int32) : Int32
+        pull_host_lines(fingerprint, text_w) { |s| measure_text(s, MENU_FONT_SIZE) }.each do |line|
+          draw_text(line, left, row, MENU_FONT_SIZE, Palette.muted)
+          @pull_host_drawn << line
+          row += PULL_LINE_H
+        end
+        row
       end
 
       private def draw_pull_wrapped(text : String, left : Int32, row : Int32,

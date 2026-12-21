@@ -156,7 +156,8 @@ module Burl
         if build = @disc_live_listing
           return build.call(own)
         end
-        Burl::Serve::RecentHosts.listing(own, launch: Network.launcher("discovery"))
+        Burl::Serve::RecentHosts.listing(own, launch: Network.launcher("discovery"),
+          own_new_fingerprint: own_new_host_fingerprint)
       end
 
       private def first_look_fake : Burl::Discovery::Listing::Source
@@ -171,6 +172,14 @@ module Burl
       # nothing rather than keep the panel from opening.
       private def own_host_fingerprint : String?
         Burl::Serve::HostKey.fingerprint_at
+      rescue ArgumentError | Burl::Serve::HostKey::Error
+        nil
+      end
+
+      # The key pair's fingerprint, read the same way: this machine's row
+      # is hidden by either key.
+      private def own_new_host_fingerprint : String?
+        Burl::Serve::HostKeyPair.fingerprint_at
       rescue ArgumentError | Burl::Serve::HostKey::Error
         nil
       end
@@ -288,13 +297,14 @@ module Burl
         source.snapshot.rows.find { |r| r.base_url == url }.try(&.name)
       end
 
-      # The fingerprint of the listed row the address field names, or nil
-      # when the address was typed or the row carries none. Pull and Send
-      # take only a host that proves this key at that address.
+      # The fingerprint the listed row at the address field's address
+      # shows, its new key's when it has one, or nil when the address was
+      # typed or the row carries none. Pull and Send take only a host that
+      # proves this key at that address.
       def disc_pull_fingerprint : String?
         return nil unless source = @disc_source
         url = @pull_url_field.text.strip
-        source.snapshot.rows.find { |r| r.base_url == url }.try(&.fingerprint)
+        source.snapshot.rows.find { |r| r.base_url == url }.try(&.shown_fingerprint)
       end
 
       # Said when the host at a listed row's address proved a key other

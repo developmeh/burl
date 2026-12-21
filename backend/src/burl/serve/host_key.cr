@@ -120,6 +120,13 @@ module Burl
         "SHA256:#{Base64.strict_encode(digest).rstrip('=')}"
       end
 
+      # The fingerprint this machine shows for itself: its key pair's
+      # (plan 2622, HK6d). A pin and a paired credential still compare
+      # `fingerprint`.
+      def shown_fingerprint : String
+        @pair.fingerprint
+      end
+
       # What the host answers when a client asks it to prove that the key
       # it just handed over is being held by the machine answering *this*
       # request.

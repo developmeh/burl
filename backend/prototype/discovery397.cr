@@ -289,7 +289,9 @@ module Burl::Discovery::Prototype
       end
     end
     seconds = rest[0]?.try(&.to_f?) || 10.0
-    lister = Lister.new(recent, own, stderr)
+    # `--own` in either spelling: a serve prints its key pair's, `v2:...`.
+    own_new = own.try { |fp| fp.starts_with?("v2:") ? fp : nil }
+    lister = Lister.new(recent, own_new ? nil : own, stderr, own_new_fingerprint: own_new)
     last = ""
     started = Time.instant
     # So a script can place its own `date +%s.%N` on this run's `t=` axis
