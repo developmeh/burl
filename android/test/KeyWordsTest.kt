@@ -122,15 +122,19 @@ fun main() {
     // words, the shortened fingerprint the screen showed before.
     val hostFp = "SHA256:wYod2nshfFPrQm1RfatsNJz4Yh03zk81lmPCFT1y6Ak"
     check("pick, home's words under the pin line",
-        KeyWords.pinnedLines("nixos", "maple . river . quartz . lantern . fig", hostFp),
+        KeyWords.pinnedLines("nixos", "maple . river . quartz . lantern . fig", hostFp, null),
         listOf("Home is nixos, pinned. Its words:", "maple . river . quartz . lantern . fig"))
     check("pick, no words falls back to the shortened fingerprint",
-        KeyWords.pinnedLines("nixos", null, hostFp), listOf("Home is nixos · SHA256:wYod…y6Ak, pinned"))
-    // Plan 2622, HK6c (F5d): the new key's fingerprint, when the computer
-    // offers one, cut the same way.
+        KeyWords.pinnedLines("nixos", null, hostFp, null), listOf("Home is nixos · SHA256:wYod…y6Ak, pinned"))
+    // Plan 2622, HK6c (F5d): the fallback names the new key when the
+    // computer offered one, cut the same way, and the old key otherwise.
+    // The choice is made here, so the pick screen only passes both.
     val newFp = "v2:Q8rT1mZkPq3sWx7Yb2Nc5Dv9Fg4Hj6Kl8Mn0pnB2E"
     check("pick, the fallback with the new key",
-        KeyWords.pinnedLines("nixos", null, newFp), listOf("Home is nixos · v2:Q8rT1mZk…nB2E, pinned"))
+        KeyWords.pinnedLines("nixos", null, hostFp, newFp), listOf("Home is nixos · v2:Q8rT1mZk…nB2E, pinned"))
+    check("pick, home's words still win over the new key",
+        KeyWords.pinnedLines("nixos", "maple . river . quartz . lantern . fig", hostFp, newFp).first(),
+        "Home is nixos, pinned. Its words:")
     // Q4: Pair's check lead and the pick line cut a fingerprint alike.
     check("one shortening for both", KeyWords.shortFingerprint(hostFp), "SHA256:wYod…y6Ak")
 
