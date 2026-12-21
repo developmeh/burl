@@ -2,7 +2,9 @@
 # the dimmed public one to the built-in Archive, whose doc shows.
 # Since RL8 unit 5c the reading step Notes of follows the built-ins: its
 # Doc line says "archived ones included", so "Arch" finds it.
+# Since RL8 unit 6 it also finds Make rich text note, a-r-c-h in its words,
+# just before Notes of.
 mode EditBody
 recipe_complete_open true
-recipe_complete_rows 4
+recipe_complete_rows 5
 recipe_complete_doc id note. The note to archive
