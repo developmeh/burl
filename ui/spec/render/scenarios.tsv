@@ -9991,3 +9991,17 @@ rebuild-stopped	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse
 rebuild-preview	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,open-database,browse-down,browse-down,browse-open,copy-by-hand:scenario-2.burl,import-copy,browse-down,browse-open,import-unsigned	4	1000x700
 rebuild-fork-stopped	right-click:120:35,popup-down,popup-down,popup-down,popup-down,popup-down,popup-down,popup-enter,browse-confirm,copy-by-hand:second-root-note.burl,import-copy,browse-down,browse-down,browse-open	4	1000x700
 rebuild-pull-stopped	edit-body,select-all,clipboard:hello,paste,escape,save-as,browse-confirm,open-database,browse-down,browse-down,browse-open,copy-by-hand:scenario-2.burl,file-menu,serve,pull-pin-fetched:scenario-2.burl	4	1000x700
+#
+# --- WLOG-7 (plan 2623, Paul's REVIEW 2781): a move an older burl kept in
+# the write log, which the notebook can no longer take ---------------------
+#
+#   wlog-kept-move-not-moved  frame k1: Second root note is deleted (it has
+#                             attachments, so Delete asks and the script
+#                             answers), then
+#                             another program's write leaves a kept move of
+#                             A nested note under it in the write log
+#                             (`external/wlog-kept-move-not-moved.write`, at
+#                             frame 3); the window's replay does not make it,
+#                             A nested note stays under Examples, and the save
+#                             zone says why, as a waiting move's line does
+wlog-kept-move-not-moved	down,delete,delete-confirm	10	1280x800

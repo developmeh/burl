@@ -1,0 +1,1 @@
+frame:3:INSERT INTO write_log (at, note, kind, base, change, from_parent, from_sort_key, by, writer) VALUES ('2026-12-20T10:00:00.000Z', (SELECT stable_id FROM notes WHERE id = 4), 'move', NULL, '{"parent":"' || (SELECT stable_id FROM notes WHERE id = 6) || '","sort_key":"zz"}', (SELECT stable_id FROM notes WHERE id = 3), NULL, 'ui', 'burl 1.0')

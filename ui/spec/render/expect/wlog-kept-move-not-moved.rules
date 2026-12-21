@@ -1,0 +1,10 @@
+# WLOG-7, frame k1 (Paul, REVIEW 2781 items 1 and 2, 2026-12-21): Second
+# root note is deleted, then at frame 3 another program's write leaves a
+# move an older burl kept, A nested note under Second root note, in the
+# write log (`external/wlog-kept-move-not-moved.write`). The window's
+# replay of another program's change does not make it: A nested note stays
+# under Examples, the entry leaves the log, and the save zone says why,
+# word for word as a waiting move's line, until the next change.
+# Photographed at frame 10.
+mode Tree
+footer_save A nested note was not moved: Second root note was deleted meanwhile
