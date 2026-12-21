@@ -7,4 +7,8 @@ send_line 0 1 shared root(s)
 send_line 1 a merge would use 9f3c1a7be20d
 send_error none
 disc_address http://192.168.1.40:7373
-send_line 5 sends scenario.burl's changes to "notes on nixos (ab12)"
+send_line 4 sends scenario.burl's changes to "notes on nixos (ab12)"
+# Plan 2622, HK6d: the host line shows the new key, and "host" shares its
+# line, so the verdict is the line after.
+send_line 2 host v2:q2Vb3sX0nYk8cF1mR7tLwZp4hJ6dUe9AiGoK5vNs2Hc
+send_line 3 (pinned)

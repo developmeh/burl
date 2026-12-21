@@ -4659,7 +4659,7 @@ class Rules
            "disc_looking", "disc_rows", "disc_row"
         disc_expectation(parts, line)
       when "send_title", "send_stage", "send_error", "send_note", "send_buttons", "send_lines", "send_line",
-           "send_paired", "pull_error"
+           "send_paired", "pull_error", "pull_host_lines", "pull_host_line"
         send_expectation(parts, line)
       when "body_drawn"
         # What the read-only structural view actually laid out, one
@@ -6809,6 +6809,8 @@ class Rules
   #   send_stage <ask|related|sending>
   #   send_error <the red refusal, whole>
   #   pull_error <Pull's red line under the fields, whole>
+  #   pull_host_lines <count>            Pull's host line, as wrapped
+  #   pull_host_line <i> <text>
   #   send_note <the host's answer to a send that landed, whole>
   #   send_buttons <label|label|label>   left to right; `!` greyed, `~` a label
   #   send_lines <count>                 Send's wrapped lines under the fields
@@ -6833,6 +6835,15 @@ class Rules
       want = line.split(' ', 3)[2]? || ""
       got = lines[parts[1].to_i]? || "no line #{parts[1]}"
       check "send_line #{parts[1]}: expected #{want.inspect}, got #{got.inspect}" { got == want }
+    when "pull_host_lines", "pull_host_line"
+      host = send["pull_host"]?.try(&.as_a.map(&.as_s)) || [] of String
+      if parts[0] == "pull_host_lines"
+        check "pull_host_lines: expected #{parts[1]}, got #{host.size} (#{host.inspect})" { host.size == parts[1].to_i }
+      else
+        want = line.split(' ', 3)[2]? || ""
+        got = host[parts[1].to_i]? || "no line #{parts[1]}"
+        check "pull_host_line #{parts[1]}: expected #{want.inspect}, got #{got.inspect}" { got == want }
+      end
     when "send_paired"
       want = line.split(' ', 3)[2]? || ""
       paired = send["paired"]?.try(&.as_a.map(&.as_s)) || [] of String

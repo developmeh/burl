@@ -1,0 +1,13 @@
+# Plan 2622, HK6d, frame F6c, ruling 10: a new key whose fingerprint is
+# wider than the column takes a line to itself, and the verdict still
+# shows, on a third line.
+mode Serve
+pull_error none
+pull_host_lines 3
+pull_host_line 0 host
+pull_host_line 1 v2:NegEOwPkbBz3CmMAewHznHqmK1Mq0w7gFbdMFpByIfM
+pull_host_line 2 (pinned)
+send_stage ask
+send_lines 0
+send_error none
+disc_address http://192.168.1.40:7373
