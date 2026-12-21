@@ -1,0 +1,23 @@
+Recipe: Clear the downloads
+  Doc: Moves every file attached to Downloads to Screenshots.
+  Attachments of [[Downloads]] as files
+  Move each of files to [[Screenshots]]
+
+Verb: Move each of {file: attachment} to {dest: note}
+  Doc: Moves one file to a note.
+  file: the file, with the note it is on
+  dest: where it goes
+  Move attachment file of [[Downloads]] to dest
+
+Verb: Move each of {files: attachments} to {dest: note}
+  Doc: Moves the first file, then goes on with the rest.
+  files: the files left
+  dest: where they go
+  Decompose files as file and others
+  Move each of file to dest
+  Move each of others to dest
+
+Verb: Move each of {files: no attachments} to {dest: note}
+  Doc: No file is left.
+  files: the empty list
+  dest: unused

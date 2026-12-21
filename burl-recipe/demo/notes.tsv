@@ -44,3 +44,8 @@ id	parent	format	file	title
 43	-	todotxt	43.txt	Today
 44	-	markdown	44.md	Moved
 45	13	recipe	45.recipe	Move home tasks to Today
+46	-	markdown	46.md	Filed
+47	-	todotxt	47.txt	Requests
+48	13	recipe	48.recipe	File the new tasks
+49	-	markdown	49.md	Downloads
+50	13	recipe	50.recipe	Clear the downloads

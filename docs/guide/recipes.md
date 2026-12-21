@@ -34,6 +34,9 @@ burl's built-in steps are in the table below. In each pattern, a braced slot suc
 | `Tasks of {t: tasks} with project {p: text}` | Keeps the tasks tagged with a project. | the tasks |
 | `Tasks of {t: tasks} not in {n: note}` | Keeps the tasks a note does not have yet: a todo.txt note's tasks, or the first column of a note's table. Add `by "Column"` to look in that column instead. | the tasks |
 | `Rows of {n: note}` | Reads the rows of a note's first table. | the rows |
+| `Attachments of {n: note}` | Gives a note's attached files as a list, in the order the note lists them. Writes nothing. | the files |
+| `Decompose {x: tasks}`, `Decompose {x: rows}` or `Decompose {x: attachments}` | Splits a list into names: `Decompose items as task and others` names the first task `task` and the rest `others`. Rows and files split the same way. Writes nothing. | the names after `as` |
+| `Destructure {r: row}` | Names a row's cells in column order: `Destructure person as name and due`. Fewer names take the first columns. Writes nothing. | the names after `as` |
 | `Move {t: tasks} to {n: note}` | Moves each task, with the lines indented under it, to the end of a todo.txt note. | nothing |
 | `Add rows to {n: note} from {t: tasks}` | Adds a row for each task to a note's first table: the task in the first column and the run's day in a column named Date. | nothing |
 | `Move {t: task} to {n: note}` | Moves one task, with the lines indented under it, to the end of a todo.txt note. A task already there is left where it is. | nothing |
@@ -128,6 +131,71 @@ Two `Verb:` blocks in one note with the same words and different kinds are claus
 
 `File [[Inbox]] into [[Box]]` runs the first clause, and `File "Hello" into [[Box]]` runs the second. A value's kind comes from how it is written: a `[[link]]` is a note; a quoted date such as `"{today}"` or `"2026-12-03"` is a date; a quoted path such as `"Journal > {today}"` is a note; any other quote is text, and fills an attachment slot only when no clause takes text; a name has the kind it was bound with. A step that two clauses still fit equally well is marked `This step reads as "..." and "...". Say it so only one fits.`
 
+## Go through a list one item at a time
+
+A verb you write can act on each item of a list in turn. This recipe files each new task in the Inbox:
+
+    Recipe: File the new tasks
+      Doc: Moves each open task from the Inbox to Today, once, and logs it in Filed.
+      Open tasks of [[Inbox]] as inbox
+      Tasks of inbox not in [[Filed]] as new
+      File new into [[Today]]
+
+The verb note File has three clauses, one for a single task, one for a list of tasks and one for an empty list:
+
+    Verb: File {task: task} into {dest: note}
+      Doc: Moves one task into a note and logs it in Filed.
+      task: the task to move
+      dest: where it goes
+      Move task to dest
+      Add a row to [[Filed]] from task
+
+    Verb: File {items: tasks} into {dest: note}
+      Doc: Files the first task, then goes on with the rest.
+      items: the tasks to file
+      dest: where they go
+      Decompose items as task and others
+      File task into dest
+      File others into dest
+
+    Verb: File {items: no tasks} into {dest: note}
+      Doc: Nothing is left to file.
+      items: the empty list
+      dest: where they would have gone
+
+`File new into [[Today]]` runs the clause for a list, because `new` holds tasks. That clause splits the list: `task` is the first task and `others` is the rest. `File task into dest` runs the clause for one task, and `File others into dest` goes on with the rest. When no task is left, the clause for an empty list runs and the call ends. The kinds `no tasks`, `no rows` and `no attachments` mark a clause for an empty list.
+
+A verb may call itself only to go on with the rest of its own list. burl marks every other call of a verb to itself, and marks a verb that goes on with the rest but has no clause for an empty list; that mark's **fix** writes the missing clause. A list with fewer items than the names before the rest fails the step: `items has 2 tasks; this needs at least 3`. Steps written after the call on the rest run once for each item after the rest is done, from the last item back to the first.
+
+The call writes all of its items or none. If one item fails, nothing of the call is written, and the run panel names the item. One undo takes the whole call back. **preview** shows the call as one group, `File, 3 times`, which opens to list each task with what it would change, then the clause for an empty list. Steps after the call on the rest are listed under `then, from the last task back:`. In **step through**, **step** runs the whole call and pauses after it. **step into** first shows each item's steps, read-only, and writes nothing until you step or continue.
+
+The same three clauses go through a table's rows or a note's files. `Rows of [[Team]]` gives rows, and `Attachments of [[Inbox]]` gives the files attached to Inbox:
+
+    Recipe: Clear the inbox files
+      Attachments of [[Inbox]] as files
+      Move each of files to [[Screenshots]]
+
+    Verb: Move each of {file: attachment} to {dest: note}
+      Doc: Moves one file to a note.
+      file: the file, with the note it is on
+      dest: where it goes
+      Move attachment file of [[Inbox]] to dest
+
+    Verb: Move each of {files: attachments} to {dest: note}
+      Doc: Moves the first file, then goes on with the rest.
+      files: the files left
+      dest: where they go
+      Decompose files as file and others
+      Move each of file to dest
+      Move each of others to dest
+
+    Verb: Move each of {files: no attachments} to {dest: note}
+      Doc: No file is left.
+      files: the empty list
+      dest: unused
+
+Each file carries the note it is on, and `Move attachment` still names that note, so the clause for one file writes `[[Inbox]]`. A file that is on another note fails the step, which says where the file is.
+
 ## Make a note for each row of a table
 
 Add `with:` to a template step and put a table under it. The step makes one note for each row, and each row's fields fill the template's `{field}` placeholders:
@@ -156,7 +224,7 @@ or in a `"""json` text block under it:
 
 A single object makes one note, and a list of objects makes a note for each. A number, `true`, `false` or `null` in a field is used as written.
 
-The step makes all its notes or none. If one row fails, for example because a row has no name for the title, the step makes no notes and the run stops there. The run panel says which row failed. One undo removes every note the step made. **step through** shows the rows the step is given, with **show all** to see them filled in, and lists each row's change under it.
+The step makes all its notes or none. If one row fails, for example because a row has no name for the title, the step makes no notes and the run stops there. The run panel says which row failed. One undo removes every note the step made. **step through** shows the rows the step is given, with **show all** to see them filled in, and lists each row's change under it. The step is burl's own verb, with a clause for one row and a clause for a list of rows, as in [Go through a list one item at a time](#go-through-a-list-one-item-at-a-time). **step into** on it shows burl's clauses and each row, read-only, and labeled burl's own.
 
 burl marks a row with the wrong number of cells, and JSON that does not parse or is not rows, saying what to fix.
 
@@ -184,7 +252,7 @@ Two tasks are the same when their text is. burl ignores the `x` and date of a do
 
 A step given tasks acts on each one. `Move` moves each task to the end of Today, and `Add rows to` adds a row for each to Moved, with the task in the first column and the run's day in its Date column. A task that is already there is left where it is.
 
-The step does all of it or none of it. If one task cannot be moved, for example because its line changed while the recipe ran, nothing changes and the run stops there. **step through** shows each list's count with its first tasks, and after the step, CHANGES lists each task with what happened to it. One undo takes every task back.
+The step does all of it or none of it. If one task cannot be moved, for example because its line changed while the recipe ran, nothing changes and the run stops there. **step through** shows each list's count with its first tasks, and after the step, CHANGES lists each task with what happened to it. One undo takes every task back. `Move` and `Add rows to` are burl's own verbs, each with a clause for one task and a clause for a list, as in [Go through a list one item at a time](#go-through-a-list-one-item-at-a-time). **step into** on one shows burl's clauses and each task, read-only, and labeled burl's own.
 
 burl marks a step given one task where it takes several, or several where it takes one: `Pin takes one task, but new is several (line 3)`.
 
@@ -306,6 +374,8 @@ The `Make note ... from template ...` step is how a recipe uses a template. An [
 - How do I make a note from a template?
 - How do I make a note for each row of a table?
 - How do I move each task only once?
+- How do I make a verb go through a list one item at a time?
+- How do I move every file attached to a note?
 - How do I run recipes while burl is closed?
 - How do I skip a run when there is nothing to do?
 - Can burl fix a marked recipe line for me?

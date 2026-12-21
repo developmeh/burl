@@ -9,3 +9,23 @@ Verb: File {x: text} into {to: note}
   x: the new title
   to: the note to rename
   Rename to to x
+
+Verb: File {task: task} into {dest: note}
+  Doc: Moves one task into a note and logs it in Filed.
+  task: the task to move
+  dest: where it goes
+  Move task to dest
+  Add a row to [[Filed]] from task
+
+Verb: File {items: tasks} into {dest: note}
+  Doc: Files the first task, then goes on with the rest.
+  items: the tasks to file
+  dest: where they go
+  Decompose items as task and others
+  File task into dest
+  File others into dest
+
+Verb: File {items: no tasks} into {dest: note}
+  Doc: Nothing is left to file.
+  items: the empty list
+  dest: where they would have gone
