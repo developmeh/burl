@@ -329,18 +329,24 @@ rd_chord() { # modifier, key
 # app will start with and an empty cache, so the app's own files are
 # untouched.
 rd_probe_file_menu() {
-  local dir="$RD_WORK/menu-probe" db rc
+  local dir="$RD_WORK/menu-probe" db rc v named=()
   [ -z "${RD_NO_PATH:-}" ] || rd_die "RD_MENU_PROBE needs a notebook path, and RD_NO_PATH gives none"
   command -v perl >/dev/null || rd_die "perl not on PATH -- the menu probe reads its manifest with JSON::PP"
   mkdir -p "$dir/config" "$dir/cache" || rd_die "could not make $dir"
   if [ -n "${XDG_CONFIG_HOME:-}" ] && [ -d "$XDG_CONFIG_HOME" ]; then
     cp -a "$XDG_CONFIG_HOME/." "$dir/config/" || rd_die "could not copy $XDG_CONFIG_HOME for the menu probe"
   fi
+  # A case may name these two files itself, outside the config directory.
+  for v in BURL_UI_SETTINGS BURL_UI_SHADER_TRUST; do
+    [ -n "${!v:-}" ] || continue
+    if [ -e "${!v}" ]; then cp "${!v}" "$dir/$v.json" || rd_die "could not copy ${!v} for the menu probe"; fi
+    named+=("$v=$dir/$v.json")
+  done
   # A path that does not exist yet seeds the demo, as it will for the app.
   db="$dir/$(basename "$RD_DB")"
   if [ -e "$RD_DB" ]; then cp "$RD_DB" "$db" || rd_die "could not copy $RD_DB for the menu probe"; fi
   # shellcheck disable=SC2086 # RD_RUN_IN is a command prefix, split on purpose
-  XDG_CONFIG_HOME="$dir/config" XDG_CACHE_HOME="$dir/cache" \
+  env "${named[@]}" XDG_CONFIG_HOME="$dir/config" XDG_CACHE_HOME="$dir/cache" \
     BURL_UI_SCRIPT=file-menu BURL_UI_SCREENSHOT="$dir/menu.png" BURL_UI_MANIFEST="$dir/manifest.json" \
     BURL_UI_WINDOW="${RD_WINDOW:-800x450}" DISPLAY="$RD_DISP" \
     timeout 60 ${RD_RUN_IN:-} "$BURL_UI" "$db" >"$dir/app.log" 2>&1

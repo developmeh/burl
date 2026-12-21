@@ -21,8 +21,9 @@
 #
 # 0. Controls: no input moves nothing; a known key does. Nothing is held
 #    before the fork exists (the panel would be empty).
-# 1. Menu F10, eleven Downs (the first selects the first row), Enter: the panel is up (the screen differs from
-#    the one before), and opening wrote nothing: one fork still recorded.
+# 1. File > "Held forks...", reached by its label (`rd_file_menu`): the
+#    screen differs from the tree, and opening wrote nothing: one fork
+#    still recorded.
 # 2. A real click on the card's Forget: the question is up over the list,
 #    and still nothing is forgotten.
 # 3. Escape: the question closes and the panel stays (the screen is not
@@ -30,7 +31,9 @@
 # 4. Escape: the panel closes (the screen matches the tree again).
 # 5. Reopen, click Forget, click the question's Forget: home records no
 #    fork, and the panel now says nothing is held.
-# 6. The app is alive.
+# 6. The app is alive, and Ctrl+Q with the panel up leaves a manifest
+#    whose mode is HeldForks with no rows. The pixel checks above pass on
+#    any panel, so this is what names the one the row opened.
 #
 # Coordinates at 800x450, from the panel's own geometry in
 # `app_held_forks.cr`: the panel is 440x370 at (180,30); its card starts at
@@ -45,8 +48,9 @@ cfg=$(mktemp -d)
 export XDG_CONFIG_HOME=$cfg BURL_UI_SETTINGS=$cfg/settings.json BURL_UI_SHADER_TRUST=$cfg/trust.json
 export BURL_UI_CLOCK=14:32 BURL_UI_TODAY=2026-08-23 BURL_DEVICE_ID=burl-demo-fixture
 export BURL_UI_SCRIPT=expand-all,down,down,down
+export BURL_UI_MANIFEST=$cfg/manifest.json
 
-rd_start
+RD_MENU_PROBE=1 rd_start
 rd_assert_hold_margin
 rd_control_idle
 rd_control_input
@@ -72,16 +76,11 @@ rd_shot h0-tree
 rd_shot h0-tree-again
 rd_check "no input: the screen did not move on its own" no "$(px h0-tree h0-tree-again)"
 
-# 1. File menu, then its row.
-rd_key F10
-rd_shot h1-menu
-for _ in $(seq 1 11); do rd_key Down; done
-rd_shot h1-menu-row
-rd_key Return
+# 1. The File menu's row.
+rd_file_menu "Held forks..."
 sleep 0.5
 rd_shot h1-panel
-rd_check "F10 opened the menu" yes "$(px h0-tree h1-menu)"
-rd_check "Held forks... opened the panel over the menu" yes "$(px h1-menu-row h1-panel)"
+rd_check "Held forks... opened a panel over the tree" yes "$(px h0-tree h1-panel)"
 rd_check_eq "opening the panel forgot nothing" 1 "$(forks)"
 
 # 2. A real click on Forget asks.
@@ -107,11 +106,7 @@ rd_check_eq "the second Escape closed the panel (the tree again, within the foot
 rd_check_eq "closing the panel forgot nothing" 1 "$(forks)"
 
 # 5. Reopen, ask, confirm.
-rd_key F10
-rd_shot h5-menu
-for _ in $(seq 1 11); do rd_key Down; done
-rd_shot h5-menu-row
-rd_key Return
+rd_file_menu "Held forks..."
 sleep 0.5
 rd_shot h5-reopened
 rd_check "the panel reopened" yes "$(px h4-closed h5-reopened)"
@@ -125,6 +120,17 @@ rd_check "the panel changed to say nothing is held" yes "$(px h5-question h5-for
 
 alive=no; [ -e "/proc/$RD_APP_PID" ] && alive=yes
 rd_check_eq "the app is alive after the gestures" yes "$alive"
+
+# 6. Which panel that was. Ctrl+Q quits from every mode, and the key-ups
+# land after the window has gone, which xdotool reports as BadWindow: the
+# quit working, so stderr is dropped here only.
+rd_chord ctrl q 2>/dev/null
+for _ in $(seq 1 60); do [ -e "/proc/$RD_APP_PID" ] || break; sleep 0.25; done
+[ -e "/proc/$RD_APP_PID" ] && rd_die "the app outlived Ctrl+Q by 15 s"
+[ -s "$BURL_UI_MANIFEST" ] || rd_die "no manifest at $BURL_UI_MANIFEST -- the mode check would read nothing"
+mf() { perl -MJSON::PP -e 'local $/; open my $f, "<", $ARGV[0] or die; my $j = decode_json(<$f>); my $v = eval $ARGV[1]; print defined $v ? $v : "<absent>"' "$BURL_UI_MANIFEST" "$1"; }
+rd_check_eq "the panel the row opened is Held forks" HeldForks "$(mf '$j->{mode}')"
+rd_check_eq "it lists no fork after Forget" 0 "$(mf '$j->{held_forks} ? scalar @{ $j->{held_forks}{rows} } : undef')"
 
 mkdir -p "${RD_EVIDENCE:-/tmp/held-forks-evidence}" && cp "$RD_WORK"/h*.png "${RD_EVIDENCE:-/tmp/held-forks-evidence}/" 2>/dev/null
 rm -rf "$cfg"
