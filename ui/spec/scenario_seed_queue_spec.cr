@@ -1,5 +1,5 @@
 require "./spec_helper"
-require "../src/burl_ui/scenario_seed"
+require "../src/burl_ui/*"
 
 # The render harness's queue seed (plan 2623 slice 4, frame q4-3):
 # `external/<name>.queue` reaches burl-ui as `BURL_UI_SEED_QUEUE`, and the
@@ -59,11 +59,23 @@ describe "the render harness's queue seed (plan 2623 slice 4)" do
     end
   end
 
+  it "writes an export a close left, after the rename before it, as the window keeps one" do
+    ssq_notebook do |db, _stable|
+      Burl::UI::ScenarioSeed.queue!(db, "rename:Kept:Groceries\naction:export-markdown:n-markdown")
+      lines = Burl::WriteQueue.read(ssq_queue_path(db)).lines
+      lines.map(&.kind).should eq(["rename", "action"])
+      export = Burl::UI::App::QueuedExport.from_json(lines.last.change)
+      {export.action, export.path}.should eq({"export-markdown", File.join(File.dirname(db.path), "n-markdown")})
+    end
+  end
+
   it "writes nothing for a line that is not a rename, or a title no note has" do
     ssq_notebook do |db, _stable|
       Burl::UI::ScenarioSeed.queue!(db, "rename:Kept:Groceries\nmove:Kept:Elsewhere")
       File.exists?(ssq_queue_path(db)).should be_false
       Burl::UI::ScenarioSeed.queue!(db, "rename:Nobody:Groceries")
+      File.exists?(ssq_queue_path(db)).should be_false
+      Burl::UI::ScenarioSeed.queue!(db, "action:import-copy:n.burl")
       File.exists?(ssq_queue_path(db)).should be_false
     end
   end
