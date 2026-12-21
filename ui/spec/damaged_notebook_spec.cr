@@ -91,6 +91,25 @@ private class DnBusy < SQLite3::Exception
   end
 end
 
+# What a damaged `notes` table raises from the tree's reload, and only
+# there: `#all` is the external-change reload's one read of every frame
+# (`App#adopt_database_rows!`), so arming it fails that reload alone.
+private class DnReadError < SQLite3::Exception
+  def initialize(@message : String, @code : Int32)
+  end
+end
+
+private class DnTornNotes < Burl::Notes
+  property? torn = false
+  # SQLite's CORRUPT, as a damaged `notes` table gives; or another code.
+  property error : {String, Int32} = {"database disk image is malformed", 11}
+
+  def all(including_views : Bool = false) : Array(Burl::Note)
+    raise DnReadError.new(*error) if torn?
+    super
+  end
+end
+
 private class DnBusySurface
   include RaylibCompose::Surface
 
@@ -150,7 +169,7 @@ private def dn_frames!(app : Burl::UI::App, seconds : Float64) : Nil
   (seconds / FRAME).round.to_i.times { dn_frame!(app) }
 end
 
-private def with_damaged_app(&)
+private def with_damaged_app(torn : Bool = false, &)
   keys = {"BURL_UI_SETTINGS", Burl::UI::CrashReport::DIR_ENV}
   previous = keys.map { |key| ENV[key]? }
   with_test_dir do |dir|
@@ -161,7 +180,7 @@ private def with_damaged_app(&)
     begin
       with_test_db do |db|
         path = db.path
-        notes = Burl::Notes.new(db.db)
+        notes = torn ? DnTornNotes.new(db.db) : Burl::Notes.new(db.db)
         notes.create(nil, "Read first", "first text", format: "markdown")
         note = notes.create(nil, "Unreadable", "a line", format: "markdown")
         db.save
@@ -349,6 +368,66 @@ describe "a notebook whose reads raise a SQLite error, in the window" do
       db.damaged.should be_nil
       app.damage_suspect?.should be_false
       app.footer_save_state.should_not contain("damaged")
+    end
+  end
+
+  # DAMAGEDREPAINTLOAD (b), Paul's REVIEW 2791 item 1, "Yes: it counts like
+  # any other failed read": a read that fails in the external-change reload
+  # (`#detect_external_change!`) still retries every frame, and a run of
+  # them two seconds long latches the notebook damaged.
+  it "latches a reload of another writer's change that goes on failing for two seconds" do
+    with_damaged_app(torn: true) do |app, db, notes, _note, crashes, root|
+      # The body reads again; only the tree's reload fails from here.
+      dn_repair_blocks!(db.path, root)
+      notes.as(DnTornNotes).torn = true
+      dn_frames!(app, 1.9)
+      app.damage_suspect?.should be_true
+      app.damaged?.should be_false
+      dn_frames!(app, 0.2)
+      app.damaged?.should be_true
+      app.footer_save_state.should eq("damaged - read only: #{MALFORMED}")
+      dn_reports(crashes).size.should eq(1)
+    end
+  end
+
+  # security-coordinator's review of REVIEW 2791 item 1: that rescue covers
+  # the write log's replay and the flush too, so only a read that found the
+  # file damaged counts. A full disk for two seconds is no damaged file.
+  it "does not latch a reload that goes on failing because the disk is full" do
+    with_damaged_app(torn: true) do |app, db, notes, _note, crashes, root|
+      dn_repair_blocks!(db.path, root)
+      torn = notes.as(DnTornNotes)
+      torn.error = {"database or disk is full", 13}
+      torn.torn = true
+      dn_frames!(app, 2.1)
+      app.damage_suspect?.should be_false
+      app.damaged?.should be_false
+      app.footer_save_state.should_not contain("damaged")
+      dn_reports(crashes).should be_empty
+    end
+  end
+
+  # DAMAGEDREPAINTLOAD (c), security-coordinator's, ruled by Paul in REVIEW
+  # 2791 item 2, "A: Any clean frame, as today": a file that fails a read on
+  # every other frame never latches. Each failure finds the last one two
+  # frames back and starts the two seconds again, so the window stays
+  # writable. It stays suspect on every frame -- a clean frame right after a
+  # failed one is still part of the run -- so it repaints and reads again the
+  # whole time, as the review said A would: "redraws every frame while it is
+  # unsure, which costs CPU".
+  it "never latches a read that fails on every other frame" do
+    with_damaged_app do |app, db, _notes, _note, crashes, root|
+      app.run_script_guarded("down")
+      suspect = [] of Bool
+      180.times do |frame|
+        frame.even? ? dn_repair_blocks!(db.path, root) : dn_damage_blocks!(db.path)
+        dn_frame!(app)
+        suspect << app.damage_suspect?
+      end
+      suspect.all?.should be_true
+      app.damaged?.should be_false
+      app.footer_save_state.should_not contain("damaged")
+      dn_reports(crashes).should be_empty
     end
   end
 end
