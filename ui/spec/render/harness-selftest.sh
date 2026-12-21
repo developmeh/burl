@@ -172,6 +172,12 @@ case "$name" in
     draw drawn ;;
   fixnodir|fixnofile|fixdots|fixslash) echo "stub: ran on a fixture the harness should have refused"; exit 7 ;;
   untitledseed) echo "stub: ran an untitled launch the harness should have refused"; exit 7 ;;
+  untitledqueue) echo "stub: ran an untitled launch the harness should have refused"; exit 7 ;;
+  # Plan 2623 slice 4: `external/<name>.queue` arrives whole, as the seed
+  # burl-ui writes through `Burl::WriteQueue` before it attaches its queue.
+  queueseed)
+    [ "${BURL_UI_SEED_QUEUE:-}" = "rename:Alpha:Beta" ] || { echo "stub: queue seed wrong: ${BURL_UI_SEED_QUEUE:-}"; exit 6; }
+    draw drawn ;;
   # #137: the shader log is the scenario's own, not under HOME (the
   # directory the file browser lists).
   shaderlog)
@@ -198,7 +204,7 @@ printf '#!%s\nexit 0\n' "$BASH" >"$work/region-drawn-check.sh"
 chmod +x "$work/render-rules" "$work/region-drawn-check.sh"
 : >"$work/regions.cr"
 
-for name in texturelost texturewrote textureall ok dropped noshot nonzero blank nomanifest wrongsize wrongmanifest wrongshot nowindow goldensize stale shaderlog bigseed bigseed-under mbseed mbseed-under untitledseed misaimed rulesred pixelmoved pixelplain fixdir fixflat fixnodir fixnofile fixdots fixbracket fixstar fixslash fixdirstar p1 p2 p3 p4 p5 p6 p7 pdie gate-record gate-exact gate-foreign gate-list gate-list-first gate-none2 gate-refuse gate-refuse-late gate-keep gate-dedup gate-crlf gate-spaces gate-twice gate-fused; do
+for name in texturelost texturewrote textureall ok dropped noshot nonzero blank nomanifest wrongsize wrongmanifest wrongshot nowindow goldensize stale shaderlog bigseed bigseed-under mbseed mbseed-under untitledseed untitledqueue queueseed misaimed rulesred pixelmoved pixelplain fixdir fixflat fixnodir fixnofile fixdots fixbracket fixstar fixslash fixdirstar p1 p2 p3 p4 p5 p6 p7 pdie gate-record gate-exact gate-foreign gate-list gate-list-first gate-none2 gate-refuse gate-refuse-late gate-keep gate-dedup gate-crlf gate-spaces gate-twice gate-fused; do
   : >"$work/expect/$name.rules"
   cp "$fix/drawn.png" "$work/golden/$name.png"
 done
@@ -235,6 +241,11 @@ fi
 # An untitled launch opens no file, so a seed beside it is refused.
 : >"$work/external/untitledseed.untitled"
 echo "select 1;" >"$work/seed/untitledseed.sql"
+# Nor a queue file, which needs a notebook to be added to.
+: >"$work/external/untitledqueue.untitled"
+echo "rename:Alpha:Beta" >"$work/external/untitledqueue.queue"
+# A queue seed reaches burl-ui as it is written.
+echo "rename:Alpha:Beta" >"$work/external/queueseed.queue"
 
 # One harness run over one scenario. Prints the harness's output to
 # "$work/<case>.log" and returns its exit status. A missing script is
@@ -317,6 +328,8 @@ expect mbseed-under 0 "1 render scenario(s) passed"
 run_lc=""
 expect noscript 1 "FAIL noscript: no script column" ""
 expect untitledseed 1 "FAIL untitledseed: .untitled launches with no file, so it cannot be combined with: untitledseed.sql"
+expect untitledqueue 1 "FAIL untitledqueue: .untitled launches with no file, so it cannot be combined with: untitledqueue.queue"
+expect queueseed 0 "1 render scenario(s) passed"
 expect shaderlog 0 "1 render scenario(s) passed"
 # `x.diff.png` is scenario x's diff image, so the name is refused, and
 # the refusal must leave that image alone while clearing x.diff's own

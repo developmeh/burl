@@ -30,6 +30,12 @@ class Burl::UI::App
   def wqun_titles : Array(String)
     @tree.items.map(&.title)
   end
+
+  # Probes for `seconds` of the frame clock, as frames under the lock
+  # would, landing nothing.
+  def wqun_wait!(seconds : Float64) : Nil
+    (seconds / HELD_PROBE_SECONDS).ceil.to_i.times { wqun_probe! }
+  end
 end
 
 private def wqun_hold_lock(path : String, &)
@@ -269,6 +275,24 @@ describe "undo and redo while another process holds the write lock (plan 2623 sl
       app.queue_waiting?.should be_false
       wqun_frame(app) { app.spec_step("undo") }
       db.db.query_one?("SELECT 1 FROM notes WHERE id = ?", made, as: Int64).should be_nil
+    end
+  end
+
+  # The control for golden `queue-undo-waiting-rename` (burl-coordinator,
+  # 2026-12-21): its rules cannot say "nothing is waiting", so this does.
+  # Past the count's 2 s, a rename still waiting is counted in the save
+  # zone, and the same rename undone is not.
+  it "counts a waiting rename in the save zone after 2 s, and nothing once Ctrl+Z took it back" do
+    wqun_window do |path, _db, _notes, app, kept, _other|
+      app.spec_select!(kept)
+      wqun_hold_lock(path) do
+        wqun_frame(app) { app.spec_step("rename,type:Groceries,rename-commit") }
+        app.wqun_wait!(3.3)
+        app.queue_count_line.not_nil!.should start_with("1 change waiting for ")
+        wqun_frame(app) { app.spec_step("undo") }
+        app.wqun_wait!(3.3)
+        app.queue_count_line.should be_nil
+      end
     end
   end
 end
