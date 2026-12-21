@@ -104,9 +104,9 @@ end
 
 # Line 3 writes Today, and line 4 reads it (AC 8).
 private READ_AFTER_WRITE = "Recipe: R\n" \
-                           "  Open tasks of [[Inbox]] as inbox\n" \
+                           "  Tasks of [[Inbox]] with status \"open\" as inbox\n" \
                            "  Move inbox to [[Today]]\n" \
-                           "  Open tasks of [[Today]] as today_tasks\n" \
+                           "  Tasks of [[Today]] with status \"open\" as today_tasks\n" \
                            "  Move today_tasks to [[Week]]"
 
 describe "BurlRecipe::Run, preview as a compile pass" do
@@ -130,8 +130,8 @@ describe "BurlRecipe::Run, preview as a compile pass" do
   # in the preview, and the step after it previews with its value.
   it "reads a note no earlier step writes" do
     host = compile_host
-    body = "Recipe: R\n  Open tasks of [[Inbox]] as inbox\n  Move inbox to [[Week]]\n" \
-           "  Open tasks of [[Today]] as today_tasks\n  Move today_tasks to [[Week]]"
+    body = "Recipe: R\n  Tasks of [[Inbox]] with status \"open\" as inbox\n  Move inbox to [[Week]]\n" \
+           "  Tasks of [[Today]] with status \"open\" as today_tasks\n  Move today_tasks to [[Week]]"
     sights = compile_run(host, body).preview
     sights[2].reason.should be_nil
     sights[2].bound.as(BurlRecipe::Tasks).items.map(&.text).should eq ["Walk +health"]
@@ -168,7 +168,7 @@ describe "BurlRecipe::Run, preview as a compile pass" do
   # starts rather than following the preview's plan.
   it "compiles again when the run starts" do
     host = compile_host
-    body = "Recipe: R\n  Open tasks of [[Inbox]] as inbox\n  Move inbox to [[Today]]"
+    body = "Recipe: R\n  Tasks of [[Inbox]] with status \"open\" as inbox\n  Move inbox to [[Today]]"
     run = compile_run(host, body)
     run.preview[1].passes.size.should eq 2
     host.lines(1_i64) << "Water plants +home"
@@ -182,8 +182,8 @@ describe "BurlRecipe::Run, preview as a compile pass" do
   # all three of Today's tasks to Week.
   it "lists the steps of a call that waits, and compiles them when the run enters it" do
     host = compile_host
-    body = "Recipe: R\n  Open tasks of [[Inbox]] as inbox\n  Move inbox to [[Today]]\n" \
-           "  Open tasks of [[Today]] as today_tasks\n  Carry today_tasks to [[Week]]\n\n" \
+    body = "Recipe: R\n  Tasks of [[Inbox]] with status \"open\" as inbox\n  Move inbox to [[Today]]\n" \
+           "  Tasks of [[Today]] with status \"open\" as today_tasks\n  Carry today_tasks to [[Week]]\n\n" \
            "Verb: Carry {items: tasks} to {dest: note}\n  Doc: Moves tasks.\n  items: the tasks\n  dest: where\n  Move items to dest"
     run = compile_run(host, body)
     run.step!
@@ -199,7 +199,7 @@ describe "BurlRecipe::Run, preview as a compile pass" do
   # before step-through reaches it.
   it "steps through the plan made when the run started" do
     host = compile_host
-    body = "Recipe: R\n  Open tasks of [[Today]] as today_tasks\n  Open tasks of [[Inbox]] as inbox"
+    body = "Recipe: R\n  Tasks of [[Today]] with status \"open\" as today_tasks\n  Tasks of [[Inbox]] with status \"open\" as inbox"
     run = compile_run(host, body)
     run.step!
     host.lines(1_i64) << "Water plants +home"

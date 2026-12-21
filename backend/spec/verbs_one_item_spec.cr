@@ -26,7 +26,7 @@ end
 # Form A's File, written in the recipe's own note: each clause for one
 # task moves it and logs it, with burl's one-item steps.
 private OI_RECIPE = "Recipe: File the new tasks\n" \
-                    "  Open tasks of [[Inbox]] as new\n" \
+                    "  Tasks of [[Inbox]] with status \"open\" as new\n" \
                     "  File new into [[Today]]\n\n" \
                     "Verb: File {task: task} into {dest: note}\n" \
                     "  Doc: Moves one task and logs it in Filed.\n" \
@@ -290,7 +290,7 @@ describe "burl's own list steps (plan 430, RL8 unit 4b1)" do
       notes = Burl::Notes.new(db.db)
       notes.create(nil, "Inbox", format: "todotxt", body: "Buy stamps +home\nCall plumber +home")
       today = notes.create(nil, "Today", format: "todotxt", body: "Walk +health")
-      body = "Recipe: R\n  Open tasks of [[Inbox]] as new\n  Move new to [[Today]]"
+      body = "Recipe: R\n  Tasks of [[Inbox]] with status \"open\" as new\n  Move new to [[Today]]"
       recipe = notes.create(nil, "R", body: body, format: "recipe")
       vocabulary = Burl::Recipe::Vocabulary.of(notes)
       steps = Burl::Recipe::Run.plan(body, "recipe", vocabulary, recipe.id).as(Array(Burl::Recipe::Run::Step))

@@ -101,7 +101,7 @@ private def tasks_lint(body : String) : Array({Int32, String})
 end
 
 private READ_BODY = "Recipe: R\n" \
-                    "  Open tasks of [[Inbox]] as inbox\n" \
+                    "  Tasks of [[Inbox]] with status \"open\" as inbox\n" \
                     "  Tasks of inbox with project \"home\" as home\n" \
                     "  Tasks of home not in [[Moved]] as new"
 
@@ -185,7 +185,7 @@ describe "BurlRecipe::Linter, one task or several" do
 
   # REVIEW 2150 item 4's two marks, frame rl5-05 v2.
   it "marks several tasks passed where one belongs, naming the line that bound them" do
-    body = "Recipe: R\n  Open tasks of [[Inbox]] as inbox\n  Tasks of inbox with project \"home\" as new\n  Pin new\n\n" \
+    body = "Recipe: R\n  Tasks of [[Inbox]] with status \"open\" as inbox\n  Tasks of inbox with project \"home\" as new\n  Pin new\n\n" \
            "Verb: Pin {t: task}\n  Doc: Pins a task.\n  t: the task\n  Tasks of t with project \"home\" as x"
     marks = tasks_lint(body)
     marks.should contain({4, "Pin takes one task, but new is several (line 3)"})

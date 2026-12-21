@@ -9,7 +9,7 @@ require "./spec_helper"
 
 private RI_RECIPE = "Recipe: Move home tasks to Today\n" \
                     "  Schedule: every day at 07:00\n" \
-                    "  Open tasks of [[Inbox]] as inbox\n" \
+                    "  Tasks of [[Inbox]] with status \"open\" as inbox\n" \
                     "  Tasks of inbox with project \"home\" as home\n" \
                     "  Tasks of home not in [[Moved]] as new\n" \
                     "  Move and log new to [[Today]]\n\n" \

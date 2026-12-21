@@ -100,7 +100,7 @@ describe "BurlRecipe::Run, reading rows" do
   # two +home tasks only Call plumber is not in it.
   it "takes out the tasks a table note's first column has" do
     host = rows_host
-    run = rows_run(host, "Recipe: R\n  Open tasks of [[Inbox]] as inbox\n  Tasks of inbox not in [[Moved]] as new")
+    run = rows_run(host, "Recipe: R\n  Tasks of [[Inbox]] with status \"open\" as inbox\n  Tasks of inbox not in [[Moved]] as new")
     run.run!
     run.bindings["new"].as(BurlRecipe::Tasks).item_labels.should eq ["Call plumber +home", "Read a book +fun"]
   end
@@ -109,7 +109,7 @@ describe "BurlRecipe::Run, reading rows" do
   # and Read a book are new.
   it "takes out the tasks a named column has" do
     host = rows_host
-    run = rows_run(host, "Recipe: R\n  Open tasks of [[Inbox]] as inbox\n  Tasks of inbox not in [[Moved]] by \"Date\" as new")
+    run = rows_run(host, "Recipe: R\n  Tasks of [[Inbox]] with status \"open\" as inbox\n  Tasks of inbox not in [[Moved]] by \"Date\" as new")
     run.run!
     run.bindings["new"].as(BurlRecipe::Tasks).item_labels.should eq ["Buy stamps +home", "Read a book +fun"]
   end
@@ -118,7 +118,7 @@ describe "BurlRecipe::Run, reading rows" do
   # step, rather than comparing blanks.
   it "fails on a column the table has not got" do
     host = rows_host
-    run = rows_run(host, "Recipe: R\n  Open tasks of [[Inbox]] as inbox\n  Tasks of inbox not in [[Moved]] by \"Who\" as new")
+    run = rows_run(host, "Recipe: R\n  Tasks of [[Inbox]] with status \"open\" as inbox\n  Tasks of inbox not in [[Moved]] by \"Who\" as new")
     run.run!
     run.status.failed?.should be_true
     run.records[1].reason.should eq "Moved has no column Who; its columns are Task, Date"

@@ -117,11 +117,11 @@ describe "BurlRecipe, several names in one as" do
   # Predicted: on a list, the names before the last are items and the
   # last is the rest, as a list.
   it "binds the first items and the rest of a list" do
-    kinds = split_kinds("Recipe: R\n  Open tasks of [[Inbox]] as first and second and rest")
+    kinds = split_kinds("Recipe: R\n  Tasks of [[Inbox]] with status \"open\" as first and second and rest")
     kinds["first"].should eq BurlRecipe::Kind::Task
     kinds["second"].should eq BurlRecipe::Kind::Task
     kinds["rest"].should eq BurlRecipe::Kind::Tasks
-    split_lint("Recipe: R\n  Open tasks of [[Inbox]] as first and second and rest").should be_empty
+    split_lint("Recipe: R\n  Tasks of [[Inbox]] with status \"open\" as first and second and rest").should be_empty
   end
 
   # Predicted: Decompose reads one list and binds as the step above does,
@@ -137,7 +137,7 @@ describe "BurlRecipe, several names in one as" do
   end
 
   it "marks a name given twice in one as" do
-    split_lint("Recipe: R\n  Open tasks of [[Inbox]] as task and task")
+    split_lint("Recipe: R\n  Tasks of [[Inbox]] with status \"open\" as task and task")
       .should eq [{2, "task is named twice in this as."}]
   end
 
@@ -148,7 +148,7 @@ describe "BurlRecipe, several names in one as" do
 
   # Predicted: the run binds the first task and the rest.
   it "splits a list when the run reads it" do
-    run = split_run("Recipe: R\n  Open tasks of [[Inbox]] as first and rest")
+    run = split_run("Recipe: R\n  Tasks of [[Inbox]] with status \"open\" as first and rest")
     run.run!
     run.status.done?.should be_true
     run.records[0].bindings["first"].as(BurlRecipe::Task).text.should eq "Buy stamps +home"
@@ -157,7 +157,7 @@ describe "BurlRecipe, several names in one as" do
 
   # REVIEW 2468 item 7, (a): the step fails, in the preview first.
   it "fails a split that needs more items than the list has, in the preview first" do
-    body = "Recipe: R\n  Open tasks of [[Inbox]] as inbox\n  Decompose inbox as a and b and c and rest"
+    body = "Recipe: R\n  Tasks of [[Inbox]] with status \"open\" as inbox\n  Decompose inbox as a and b and c and rest"
     run = split_run(body)
     run.preview[1].reason.should eq "would fail: inbox has 2 tasks; this needs at least 3"
     run.run!
@@ -196,7 +196,7 @@ describe "BurlRecipe, a verb that goes on with the rest" do
     vocabulary = split_vocabulary([SPLIT_FILE])
     BurlRecipe::Linter.new(SPLIT_FILE[2], vocabulary, BurlRecipe::Graph.new(vocabulary), 7_i64, title: "File").run
       .reject(&.info).should be_empty
-    recipe = "Recipe: R\n  Open tasks of [[Inbox]] as new\n  File new into [[Today]]"
+    recipe = "Recipe: R\n  Tasks of [[Inbox]] with status \"open\" as new\n  File new into [[Today]]"
     reads = BurlRecipe::Calls.step_reads(recipe, vocabulary)
     call = BurlRecipe::Run.planned(reads.select(&.block.== 1), reads, vocabulary, nil)[1]
     list = call.list.not_nil!
@@ -211,7 +211,7 @@ describe "BurlRecipe, a verb that goes on with the rest" do
   # one reading.
   it "chooses the list clause, not the empty one, for a list" do
     vocabulary = split_vocabulary([SPLIT_FILE])
-    reads = BurlRecipe::Calls.step_reads("Recipe: R\n  Open tasks of [[Inbox]] as new\n  File new into [[Today]]", vocabulary)
+    reads = BurlRecipe::Calls.step_reads("Recipe: R\n  Tasks of [[Inbox]] with status \"open\" as new\n  File new into [[Today]]", vocabulary)
     reads.find!(&.line.== 3).signature.pattern.should eq "File {items: tasks} into {dest: note}"
   end
 end

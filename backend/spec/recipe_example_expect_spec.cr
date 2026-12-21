@@ -9,7 +9,7 @@ require "./spec_helper"
 private EE_DAY = Time.utc(2026, 12, 4)
 
 private EE_RECIPE = "Recipe: File home tasks\n" \
-                    "  Open tasks of [[Inbox]] as inbox\n" \
+                    "  Tasks of [[Inbox]] with status \"open\" as inbox\n" \
                     "  Tasks of inbox not in [[Filed]] as fresh\n" \
                     "  File fresh into [[Today]]\n\n" \
                     "Verb: File {items: tasks} into {dest: note}\n" \
@@ -77,7 +77,7 @@ describe "an example's Expect lines" do
   # Predicted: line 3 reads a column Filed has not got, so the run fails
   # there, and an example that says so passes.
   it "passes a run that fails where it said it would" do
-    body = "Recipe: R\n  Open tasks of [[Inbox]] as inbox\n  Tasks of inbox not in [[Filed]] by \"Who\" as fresh\n\n" \
+    body = "Recipe: R\n  Tasks of [[Inbox]] with status \"open\" as inbox\n  Tasks of inbox not in [[Filed]] by \"Who\" as fresh\n\n" \
            "Example: fails on a missing column\n" + EE_SAMPLES +
            "  Expect the run fails at line 3\n  Expect the run fails at line 2"
     result = ee_run(body)

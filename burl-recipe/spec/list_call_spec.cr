@@ -172,7 +172,7 @@ private LIST_LOG = {
   "  ts: the tasks",
 }
 
-private LIST_RECIPE = "Recipe: File the new tasks\n  Open tasks of [[Inbox]] as new\n  File new into [[Today]]"
+private LIST_RECIPE = "Recipe: File the new tasks\n  Tasks of [[Inbox]] with status \"open\" as new\n  File new into [[Today]]"
 
 describe "BurlRecipe, a verb that goes through a list" do
   # AC 6: the call on the rest is not marked, nor is the recipe.
@@ -228,7 +228,7 @@ describe "BurlRecipe, a verb that goes through a list" do
   # AC 4a: steps after the call on the rest run from the last task back.
   it "runs the steps after the call on the rest from the last item back" do
     host = list_host
-    run = list_run(host, [LIST_LOG], "Recipe: R\n  Open tasks of [[Inbox]] as new\n  Log new")
+    run = list_run(host, [LIST_LOG], "Recipe: R\n  Tasks of [[Inbox]] with status \"open\" as new\n  Log new")
     run.run!
     run.status.done?.should be_true
     host.lines(3_i64).should eq ["Read a book +fun", "Call plumber +home", "Buy stamps +home"]
@@ -339,7 +339,7 @@ describe "BurlRecipe, the loops a verb may not make" do
   end
 
   it "marks a verb whose one-task clause calls its list clause" do
-    file = {7_i64, "File", LIST_FILE[2].sub("  Add a row to [[Filed]] from task", "  Open tasks of dest as more\n  File more into dest")}
+    file = {7_i64, "File", LIST_FILE[2].sub("  Add a row to [[Filed]] from task", "  Tasks of dest with status \"open\" as more\n  File more into dest")}
     list_marks(list_host, [file], 7_i64).should contain(
       {7, "Cycle: File (one task) calls File (tasks) here, and File (tasks) calls File (one task) (line 14). A verb may call itself only to go on with the rest of a list."})
   end
@@ -371,7 +371,7 @@ describe "BurlRecipe, the preview of a list call (RL8 unit 3b1)" do
   # can list them from the last item back.
   it "keeps the changes of steps after the call on the rest apart" do
     host = list_host
-    sight = list_run(host, [LIST_LOG], "Recipe: R\n  Open tasks of [[Inbox]] as new\n  Log new").preview[1]
+    sight = list_run(host, [LIST_LOG], "Recipe: R\n  Tasks of [[Inbox]] with status \"open\" as new\n  Log new").preview[1]
     sight.passes.map(&.before.flat_map(&.changes).map(&.note_id)).should eq [[2_i64]] * 3
     sight.passes.map(&.after.flat_map(&.changes).map(&.note_id)).should eq [[3_i64]] * 3
   end

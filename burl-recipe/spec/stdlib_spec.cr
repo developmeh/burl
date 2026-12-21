@@ -109,7 +109,7 @@ private def stdlib_vocabulary(host : StdlibHost, verbs = [] of {Int64, String, S
   BurlRecipe::Vocabulary.new(verbs, ->(ref : BurlMd::WikiLinks::Ref) { host.resolve(ref) }, stdlib_built_ins)
 end
 
-private STDLIB_RECIPE = "Recipe: R\n  Open tasks of [[Inbox]] as new\n  Move new to [[Today]]"
+private STDLIB_RECIPE = "Recipe: R\n  Tasks of [[Inbox]] with status \"open\" as new\n  Move new to [[Today]]"
 
 describe "BurlRecipe::Stdlib, burl's own verb text (plan 430, RL8 unit 4b1)" do
   # Predicted: four verbs, each with its own id, every id in the band kept
@@ -195,7 +195,7 @@ describe "BurlRecipe::Stdlib, burl's own verb text (plan 430, RL8 unit 4b1)" do
   it "lists burl's own Move among the built-ins a recipe calls, not its verb notes" do
     list = BurlRecipe::Calls.call_list(BurlRecipe::Calls.step_reads(STDLIB_RECIPE, stdlib_vocabulary(stdlib_host)))
     list.verbs.should be_empty
-    list.built_ins.map(&.name).should eq(["tasks.open", "Move"])
+    list.built_ins.map(&.name).should eq(["tasks.of", "Move"])
   end
 
   # Predicted (Paul, REVIEW 2727, (a)): burl's own Move keeps rl5's look,
@@ -293,6 +293,15 @@ describe "BurlRecipe::Stdlib, Move open tasks of as burl's own verb text (plan 4
     run.records[0].outcome.already_done?.should be_true
     host.lines(1_i64).should eq(["Buy stamps +home", "Call plumber +home", "Read a book +fun"])
     host.lines(2_i64).should eq(["Walk +health"])
+  end
+
+  # Predicted (RL8 unit 5c): burl's own text reads the project's open
+  # tasks in one step, with Tasks of and its joined filters, then moves
+  # them; Open tasks of, which 5c removes, is nowhere in it.
+  it "reads the open tasks of the project in one step of its text" do
+    text = BurlRecipe::Stdlib::VERBS.find! { |v| v[0] == BurlRecipe::Stdlib::MOVE_OPEN }[2]
+    steps = text.lines.map(&.strip).reject { |l| l.empty? || l.includes?(':') }
+    steps.should eq([%(Tasks of from with status "open" and project project as mine), "Move mine to to"])
   end
 
   # Predicted: CALLS lists it among the built-ins by its title, as it did

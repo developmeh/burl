@@ -119,7 +119,7 @@ private def move_run(host : MoveHost, body : String) : BurlRecipe::Run
 end
 
 private MOVE_BODY = "Recipe: R\n" \
-                    "  Open tasks of [[Inbox]] as inbox\n" \
+                    "  Tasks of [[Inbox]] with status \"open\" as inbox\n" \
                     "  Tasks of inbox with project \"home\" as home\n" \
                     "  Tasks of home not in [[Today]] as new\n" \
                     "  Move new to [[Today]]"
@@ -148,7 +148,7 @@ describe "BurlRecipe::Run, moving tasks as a set" do
   # Predicted: a task Today already has is left; the other moves.
   it "leaves a task the note already has and moves the rest" do
     host = move_host
-    run = move_run(host, "Recipe: R\n  Open tasks of [[Inbox]] as inbox\n  Move inbox to [[Today]]")
+    run = move_run(host, "Recipe: R\n  Tasks of [[Inbox]] with status \"open\" as inbox\n  Move inbox to [[Today]]")
     host.lines(2_i64) << "x 2026-12-01 Call plumber +home"
     run.run!
     run.records[1].leaves.flat_map(&.dones).map(&.item).should eq ["Buy stamps +home", "Read a book +fun"]
@@ -185,7 +185,7 @@ describe "BurlRecipe::Run, moving tasks as a set" do
   # step runs over them, as ADR-0064's example does.
   it "passes tasks to a verb of the note's own, which moves them" do
     host = move_host
-    body = "Recipe: R\n  Open tasks of [[Inbox]] as inbox\n  Tasks of inbox with project \"home\" as new\n  Carry new to [[Today]]\n\n" \
+    body = "Recipe: R\n  Tasks of [[Inbox]] with status \"open\" as inbox\n  Tasks of inbox with project \"home\" as new\n  Carry new to [[Today]]\n\n" \
            "Verb: Carry {items: tasks} to {dest: note}\n  Doc: Moves tasks.\n  items: the tasks\n  dest: where\n  Move items to dest"
     run = move_run(host, body)
     run.run!

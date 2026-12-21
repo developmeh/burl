@@ -191,7 +191,7 @@ end
 
 private LE_FILE_RECIPE = "Recipe: File the new tasks\n" \
                          "  Schedule: every day at 07:00\n" \
-                         "  Open tasks of [[Inbox]] as inbox\n" \
+                         "  Tasks of [[Inbox]] with status \"open\" as inbox\n" \
                          "  Tasks of inbox not in [[Filed]] as new\n" \
                          "  File new into [[Today]]"
 
