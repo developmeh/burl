@@ -13,12 +13,16 @@ private def own_vocab(verbs = [] of {Int64, String, String}) : Burl::Recipe::Voc
   Burl::Recipe::Vocabulary.new(verbs, ->(_ref : Burl::WikiLinks::Ref) { nil.as(Int64?) })
 end
 
+# Since RL8 unit 5c the reading steps follow the built-ins: "Arch" finds
+# Notes of through its Doc line, "archived ones included", ranked as
+# every built-in is.
 describe "Burl::Recipe::Complete.steps with the note's own verbs" do
   it "offers the note's own verb first, with its line, its Doc and slot lines, then the built-ins" do
     offers = Burl::Recipe::Complete.steps("Arch", own_vocab, OWN_BODY, 2, 7_i64)
     offers.map { |o| {o.signature.pattern, o.local_line, o.shadowed} }.should eq [
       {"Archive both {a: note} and {b: note}", 5, false},
       {"Archive {id: note}", nil, false},
+      {"Notes of {x: note}", nil, false},
     ]
     offers[0].doc.should eq [
       {"", "Archives two notes."},
@@ -31,7 +35,7 @@ describe "Burl::Recipe::Complete.steps with the note's own verbs" do
   it "does not offer a verb inside its own block, where the call would loop" do
     body = OWN_BODY + "\n  Arch"
     offers = Burl::Recipe::Complete.steps("Arch", own_vocab, body, 10, 7_i64)
-    offers.map(&.local_line).should eq [nil]
+    offers.map(&.local_line).should eq [nil, nil]
   end
 
   it "keeps a shadowed public verb note, after the note's own and marked so it is not picked" do
@@ -40,12 +44,13 @@ describe "Burl::Recipe::Complete.steps with the note's own verbs" do
       {5, 7_i64, false},
       {nil, 20_i64, true},
       {nil, nil, false},
+      {nil, nil, false},
     ]
   end
 
   it "offers as before when given no note text: a fence, or a caller that has none" do
     offers = Burl::Recipe::Complete.steps("Arch", own_vocab([PUBLIC_BOTH]))
-    offers.map { |o| {o.signature.note_id, o.shadowed} }.should eq [{20_i64, false}, {nil, false}]
+    offers.map { |o| {o.signature.note_id, o.shadowed} }.should eq [{20_i64, false}, {nil, false}, {nil, false}]
   end
 end
 

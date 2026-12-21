@@ -34,7 +34,7 @@ describe "the step list's reading steps (plan 430, RL8 unit 5c)" do
   # that changes notes. Others may answer beside it, by the one ranking
   # rule: "Rows" finds Destructure through row.destructure's letters.
   it "offers each reading step by its name, after the steps that change notes" do
-    {"Rows" => "Rows of {n: note}", "Attachments" => "Attachments of {n: note}",
+    {"Rows" => "Rows of {n: note}", "Attachments" => "Attachments of {n: note}", "Notes" => "Notes of {x: note}",
      "Decompose" => "Decompose {x: tasks}", "Destructure" => "Destructure {r: row}"}.each do |query, pattern|
       offers = readers_offered(query)
       readers = offers.select { |o| reader_offer?(o) }
@@ -43,6 +43,21 @@ describe "the step list's reading steps (plan 430, RL8 unit 5c)" do
       first = offers.index! { |o| reader_offer?(o) }
       offers[first..].all? { |o| reader_offer?(o) }.should be_true
     end
+  end
+
+  # Predicted (REVIEW 2772 Q3): Notes of's Doc line says archived
+  # children are included, and names its filters.
+  it "says Notes of includes archived notes" do
+    doc = readers_offered("Notes").find { |o| reader_offer?(o) }.not_nil!.doc[0][1]
+    doc.should contain("archived ones included")
+    doc.should contain(%(with status "archived" or "live"))
+  end
+
+  # Predicted (Q1): Destructure's Doc line names a task's parts beside a
+  # row's cells; one row is offered for both clauses.
+  it "says Destructure names a task's parts" do
+    readers_offered("Destructure").find { |o| reader_offer?(o) }.not_nil!.doc[0][1]
+      .should contain("a task's parts by name: text, words, project, projects, context, contexts, due, priority, status, created, completed")
   end
 
   # Predicted: "Ren" (recipe-complete-name) still offers no reading step,

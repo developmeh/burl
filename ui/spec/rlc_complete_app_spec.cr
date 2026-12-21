@@ -65,8 +65,9 @@ private def rlc_app(db) : Burl::UI::App
 end
 
 describe "RLC: the step list and a note's own verbs" do
-  # Predicted: three rows -- the note's own verb (line 5), the public one
-  # shadowed, then the built-in Archive -- with the first selected.
+  # Predicted: four rows -- the note's own verb (line 5), the public one
+  # shadowed, the built-in Archive, then Notes of, whose Doc line says
+  # "archived" (RL8 unit 5c) -- with the first selected.
   it "lists the note's own verb first and the shadowed public one dimmed under it" do
     with_test_db do |db|
       app = rlc_app(db)
@@ -77,6 +78,7 @@ describe "RLC: the step list and a note's own verbs" do
         {5, false, "Archive both {a: note} and {b: note}"},
         {nil, true, "Archive both {a: note} and {b: note}"},
         {nil, false, "Archive {id: note}"},
+        {nil, false, "Notes of {x: note}"},
       ]
       app.rlc_selected.should eq 0
     end
