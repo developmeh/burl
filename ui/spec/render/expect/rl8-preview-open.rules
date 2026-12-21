@@ -1,9 +1,11 @@
 # Plan 430 RL8 unit 3b1 (frame rl8-06, AC 2 and 3): opened, the row lists the
 # first three tasks, each with the move and the row it would make, then show
 # all 500, then the empty clause, which changes nothing. Nothing is written.
+# Since RL8 unit 5c each reading step says what it gives (W3).
 mode Tree
 row 0 title File the new tasks
 recipe_run_panel preview
+recipe_run_line gives 500 tasks: Buy stamps +home, Call the plumber +home, Return the library books +home, ...
 recipe_run_line v File, 500 times   close
 recipe_run_line task 1: Buy stamps +home
 recipe_run_line would move it from Inbox to Today

@@ -1,0 +1,11 @@
+# Plan 430 RL8 unit 5c (absorbing 5b): typing "Destructure" offers the one
+# reading step that answers it, labeled built-in like burl's own verbs, with
+# its Doc line, its slot's kind and that it writes nothing.
+mode EditBody
+recipe_complete_open true
+recipe_complete_stage step
+recipe_complete_rows 1
+recipe_complete_row 0 Destructure {r: row}  built-in
+recipe_complete_doc Names a row's cells, in column order.
+recipe_complete_doc r row.
+recipe_complete_doc Writes nothing

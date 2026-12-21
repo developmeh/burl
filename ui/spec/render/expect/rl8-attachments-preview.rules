@@ -1,10 +1,12 @@
 # Plan 430 RL8 unit 5 (slice example 3, AC 11): Attachments of reads Inbox's
 # two files as a list, and preview shows the person's own Move each of as one
 # group, opened: each file by its name with the move it would make, then the
-# empty clause, which changes nothing. Nothing is written.
+# empty clause, which changes nothing. Nothing is written. Since RL8 unit 5c
+# line 2 says what it gives (W3).
 mode Tree
 row 0 title Clear the inbox files
 recipe_run_panel preview
+recipe_run_line gives 2 files: packing list.txt, scones recipe.txt
 recipe_run_line v Move each of, 2 times   close
 recipe_run_line file 1: packing list.txt
 recipe_run_line would move packing list.txt from Inbox to Screenshots

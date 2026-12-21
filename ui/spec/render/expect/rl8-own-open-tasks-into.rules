@@ -1,6 +1,7 @@
 # Plan 430 RL8 unit 4b2 (W2): step into on burl's own Move open tasks of, a
 # step that is no list, shows its steps as burl's text writes them, read-only,
 # under line 4, and writes nothing: the +home tasks are still in the Inbox.
+# Since RL8 unit 5c its text reads the tasks with one Tasks of.
 # The right column names it burl's own step and its text as shipping with
 # burl, and says nothing of a list, which only its Move goes through.
 mode Tree
@@ -9,10 +10,9 @@ recipe_run_panel steps
 recipe_run_status paused
 recipe_run_step 1 ..  line 4  Move open tasks of
 recipe_run_step 2     burl's own, read-only
-recipe_run_step 3     Open tasks of from as open
-recipe_run_step 4     Tasks of open with project project as mine
-recipe_run_step 5     Move mine to to
-recipe_run_steps 6
+recipe_run_step 3     Tasks of from with status "open" and project project as mine
+recipe_run_step 4     Move mine to to
+recipe_run_steps 5
 recipe_run_line INSIDE  Move open tasks of, burl's own step
 recipe_run_line Verb: Move open tasks of {project: text} from {from: note} to {to: note}, which ships with burl and cannot be edited
 recipe_run_bar step through | step, continue, stop | step 1 of 2  .  real run, paused

@@ -13,9 +13,12 @@
 # are offered after the built-ins, so Add rows is the last row. Still sixteen
 # since RL8 unit 4b2: task.move left recipes and burl's own Move open tasks of
 # came in, after Add rows by name, so Add rows is row 14 and it is row 15.
+# Nineteen since RL8 unit 5c offered the reading steps after every step that
+# changes notes: "Re" is in Destructure (rank 1), in order in Rows of (rank
+# 2) and in Decompose's doc, "the rest" (rank 3), so they are rows 16 to 18.
 mode EditBody
 recipe_complete_open true
-recipe_complete_rows 16
+recipe_complete_rows 19
 recipe_complete_row 0 Record weekly numbers {week: date}  verb note  Verbs
 recipe_complete_row 4 Review the week {week: date}  verb note  Verbs
 recipe_complete_row 5 Rename attachment {file: attachment} of {note: note} to {name: text}  built-in  attachment.rename
@@ -23,5 +26,8 @@ recipe_complete_row 6 Rename {id: note} to {title: text}  built-in  note.retitle
 recipe_complete_row 10 Add a row to {n: note} from {t: task}  built-in  rows.add_one
 recipe_complete_row 14 Add rows to {n: note} from {t: tasks}  built-in
 recipe_complete_row 15 Move open tasks of {project: text} from {from: note} to {to: note}  built-in
-recipe_complete_footer 6 of 16 shown; this notebook's verbs first, then built-ins  .  Up and Down scroll
+recipe_complete_row 16 Destructure {r: row}  built-in
+recipe_complete_row 17 Rows of {n: note}  built-in
+recipe_complete_row 18 Decompose {x: tasks}  built-in
+recipe_complete_footer 6 of 19 shown; this notebook's verbs first, then built-ins  .  Up and Down scroll
 footer_save unsaved - autosave in 2s
