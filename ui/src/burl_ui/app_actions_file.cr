@@ -326,6 +326,7 @@ module Burl
           # same amount.
           "quit" => -> {
             @file_menu.close
+            file_menu_keys_to_tree!
             # Again while the close waits for the lock: close now (slice 4).
             queue_quit_again!
             @quit_requested = true

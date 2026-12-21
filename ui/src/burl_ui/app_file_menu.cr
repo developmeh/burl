@@ -1320,9 +1320,15 @@ module Burl
         # does the same for rows that open nothing); Esc lands on the tree.
         @mode = Mode::Tree if action == "decorate" && @mode == Mode::FileMenu
         act.call
-        # A row that opens no mode and no menu of its own ("Save", "Show
-        # note ids") would leave the keys with a menu that is no longer
-        # drawn, so they go back to the tree (#354).
+        file_menu_keys_to_tree!
+      end
+
+      # A row that opens no mode and no menu of its own ("Save", "Show
+      # note ids") would leave the keys with a menu that is no longer
+      # drawn, so they go back to the tree (#354). Ctrl+Q calls this too:
+      # it runs "quit" without the dispatch above, and the window stays up
+      # while the close waits for the lock or for an export.
+      private def file_menu_keys_to_tree! : Nil
         @mode = Mode::Tree if @mode == Mode::FileMenu && !@file_menu.open?
       end
 
