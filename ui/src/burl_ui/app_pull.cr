@@ -424,15 +424,17 @@ module Burl
       PULL_PIN_KEY  = "v2:q2Vb3sX0nYk8cF1mR7tLwZp4hJ6dUe9AiGoK5vNs2Hc"
       PULL_PIN_WIDE = "v2:NegEOwPkbBz3CmMAewHznHqmK1Mq0w7gFbdMFpByIfM"
 
-      # `pull-pin-related:<met|wide>`: Pull's answer from a computer that
-      # offers a new key and was pinned before, with no computer behind it
-      # (plan 2622, HK6d, frame F6c). `wide` has the wider fingerprint.
+      # `pull-pin-related:<met|first|wide>`: Pull's answer from a computer
+      # that offers a new key, with no computer behind it (plan 2622,
+      # HK6d, frame F6c). `met` was pinned before, `first` is pinned now,
+      # and `wide` was pinned before and has the wider fingerprint.
       def pin_pull_related!(which : String) : Nil
         retire_send_check!
         @pull_via_link = false
         @pull_error = nil
         @pull_fingerprint = which == "wide" ? PULL_PIN_WIDE : PULL_PIN_KEY
-        @pull_verdict = pull_verdict_label(Burl::Serve::KnownHosts::Verdict::Matched)
+        @pull_verdict = pull_verdict_label(
+          which == "first" ? Burl::Serve::KnownHosts::Verdict::Pinned : Burl::Serve::KnownHosts::Verdict::Matched)
         @pull_shared = 1
         @pull_base = "9f3c1a7be20d44"
         @pull_checked_url = @pull_url_field.text

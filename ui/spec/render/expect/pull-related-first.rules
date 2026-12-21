@@ -1,0 +1,13 @@
+# Plan 2622, HK6d, frame F6c (FRAMES -- HK6, Paul 2026-12-20): a first
+# pull from nixos, which offers a new key. The host line shows that key
+# and, on the line after it, that it was pinned now. Before, the verdict
+# was cut after two lines and never read.
+mode Serve
+pull_error none
+pull_host_lines 2
+pull_host_line 0 host v2:q2Vb3sX0nYk8cF1mR7tLwZp4hJ6dUe9AiGoK5vNs2Hc
+pull_host_line 1 (new; pinned now)
+send_stage ask
+send_lines 0
+send_error none
+disc_address http://192.168.1.40:7373

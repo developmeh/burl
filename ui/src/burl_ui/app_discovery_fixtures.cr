@@ -116,7 +116,7 @@ module Burl
       # behind burl (plan 2542; app_import_unsigned.cr).
       # "pull-pin-older:<computer>" holds Pull's stop at a computer that
       # offers no new key (plan 2622, HK6a).
-      # "pull-pin-related:<met|wide>" holds Pull's answer from a
+      # "pull-pin-related:<met|first|wide>" holds Pull's answer from a
       # computer that offers one (plan 2622, HK6d).
       # "send-pin-<state>" does the same for Send's states (`#run_send_pin`).
       # "sign-key-pin-<state>" does it for the Sign button's (`#run_sign_key_pin`).

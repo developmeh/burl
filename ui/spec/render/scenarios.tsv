@@ -5078,6 +5078,8 @@ send-older-home	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:48291
 # for a fingerprint wider than the column. `pull-pin-related` holds each.
 pull-related	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,pull-pin-related:met	4	1280x800
 pull-related-wide	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,pull-pin-related:wide	4	1280x800
+# A first pull: the verdict reads "new; pinned now", whole.
+pull-related-first	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,pull-pin-related:first	4	1280x800
 send-offline	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,send-pin-unreachable	4	1280x800
 send-sent	file-menu,serve,disc:lan,disc-hover:none,disc-click:1,type:482913,send-pin-sent:2:3679	4	1280x800
 # One transfer at a time: a pull in flight greys Send.
