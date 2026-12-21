@@ -51,14 +51,16 @@ end
 # `new_key` it offers its key pair's public half and signs /host and
 # /titles, as a current build does; without, it answers as an older one.
 # `pairing` false answers GET /pair with the 409 of a home with identity
-# off. Each request is kept as "<method> <path>", and POST /pair is
-# counted.
+# off, and `post_refused` answers POST /pair with a 401, as a home that
+# stopped showing its code does. Each request is kept as "<method>
+# <path>", and POST /pair is counted.
 private class Hk6cStandIn
   getter key = Burl::Serve::HostKey.generate
   getter paths = [] of String
   getter posts = 0
 
-  def initialize(@root : Burl::Identity::Root, @new_key : Bool = false, @pairing : Bool = true, @ip : String = "127.0.0.1")
+  def initialize(@root : Burl::Identity::Root, @new_key : Bool = false, @pairing : Bool = true, @ip : String = "127.0.0.1",
+                 @post_refused : Bool = false)
     @notebook = "0123456789abcdef0123456789abcdef"
     @server = HTTP::Server.new { |context| answer(context) }
   end
@@ -101,6 +103,12 @@ private class Hk6cStandIn
                               name: @root.name, notebook: @notebook, check: true, ask: "token"}.to_json)
     when {"POST", "/pair"}
       @posts += 1
+      if @post_refused
+        context.response.status_code = 401
+        context.response.content_type = "text/plain"
+        context.response.print("nixos is not showing a code. Press Show a code on the router, then type the code it shows.")
+        return
+      end
       context.response.status_code = 202
       context.response.print({id: "1", poll: "p"}.to_json)
     when {"GET", "/titles"}
@@ -337,6 +345,35 @@ describe "the phone's poll when home accepts but its statement does not check (p
         Burl::PhoneEngine.pair_poll(app, app, asking, phone).should eq("accepted")
         Burl::PhoneEngine.paired(app, app).should_not be_nil
       end
+    end
+  end
+end
+
+describe "a pair request that does not go (plan 2622, HK6c, Q2)" do
+  it "pins nothing when home answers POST /pair with a refusal, after the word matched" do
+    hk6c_env do |app|
+      home = Hk6cStandIn.new(hk6c_signer("nixos").root, new_key: true, post_refused: true)
+      home.listen do |url|
+        phone = hk6c_signer("Galaxy S24")
+        connected = Burl::PhoneEngine.connect(url, HK6C_CODE, app, phone, app)
+        expect_raises(Burl::Serve::Client::Refused) { spec_phone_send(connected, phone) }
+      end
+      home.posts.should eq(1)
+      hk6c_pin.should be_nil
+    end
+  end
+
+  it "still compares a pin already kept before it sends, and sends nothing to a machine that does not match it" do
+    hk6c_env do |app|
+      home = Hk6cStandIn.new(hk6c_signer("nixos").root, new_key: true)
+      home.listen do |url|
+        phone = hk6c_signer("Galaxy S24")
+        connected = Burl::PhoneEngine.connect(url, HK6C_CODE, app, phone, app)
+        Burl::Serve::KnownHosts.check!(url, "SHA256:somebodyelse")
+        expect_raises(Burl::Serve::KnownHosts::Mismatch) { spec_phone_send(connected, phone) }
+      end
+      home.posts.should eq(0)
+      hk6c_pin.should eq("SHA256:somebodyelse")
     end
   end
 end
