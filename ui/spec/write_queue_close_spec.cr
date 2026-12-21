@@ -1,5 +1,6 @@
 require "./spec_helper"
 require "../src/burl_ui/*"
+require "./support/key_input_stub"
 
 # Closing with changes waiting, and the next open (plan 2623 slice 4;
 # REVIEW 2684 item 2, frames q4-1 to q4-3, approved as drawn).
@@ -47,6 +48,22 @@ class Burl::UI::App
 
   def wqcl_note(id : Int64) : Burl::Note
     @notes.find(id).not_nil!
+  end
+
+  # Ctrl+Q as a frame reads it: the `Everywhere` rows, run ahead of any
+  # mode's own keys.
+  def wqcl_ctrl_q! : Nil
+    keys, held = km_chord("accel+Q")
+    @key_input = KmStubInput.new(keys, held)
+    dispatch_keys(Keys::Chain::Everywhere) { |row| fire!(row); true }
+  end
+
+  def wqcl_mode : Mode
+    @mode
+  end
+
+  def wqcl_file_menu_open? : Bool
+    @file_menu.open?
   end
 end
 
@@ -271,6 +288,44 @@ describe "closing with changes waiting (plan 2623 slice 4, frames q4-1 and q4-2)
           app.wqcl_frame!(close_pressed: true).should be_false
           wqcl_quit(app)
           app.wqcl_frame!.should be_true
+        end
+      end
+    end
+  end
+
+  # Ctrl+Q runs the "quit" action without the File menu's own dispatch,
+  # which is what gives the keys back to the tree after a row. The window
+  # stays up while the close waits, so a mode left at `FileMenu` sent the
+  # arrows to a menu no longer drawn.
+  it "gives the keys back to the tree when Ctrl+Q closes an open File menu and the close waits" do
+    wqcl_notebook do |_dir, path, kept, other|
+      wqcl_window(path) do |app|
+        wqcl_hold_lock(path) do
+          wqcl_two_changes(app, kept, other)
+          app.spec_step("file-menu")
+          app.wqcl_mode.should eq(Burl::UI::App::Mode::FileMenu)
+          app.wqcl_file_menu_open?.should be_true
+          wqcl_gesture(app) { app.wqcl_ctrl_q! }
+          app.wqcl_frame!.should be_false
+          app.footer_save_state.should eq(WQCL_CLOSING_TWO)
+          app.wqcl_file_menu_open?.should be_false
+          app.wqcl_mode.should eq(Burl::UI::App::Mode::Tree)
+        end
+      end
+    end
+  end
+
+  # Only the menu's mode is given up: a person still typing when the close
+  # waits goes on typing.
+  it "leaves the note's editor open when Ctrl+Q is pressed in it and the close waits" do
+    wqcl_notebook do |_dir, path, kept, other|
+      wqcl_window(path) do |app|
+        wqcl_hold_lock(path) do
+          wqcl_two_changes(app, kept, other)
+          wqcl_gesture(app) { app.spec_step("edit-body") }
+          wqcl_gesture(app) { app.wqcl_ctrl_q! }
+          app.wqcl_frame!.should be_false
+          app.wqcl_mode.should eq(Burl::UI::App::Mode::EditBody)
         end
       end
     end
