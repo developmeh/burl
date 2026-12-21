@@ -262,16 +262,22 @@ module Burl
     # entry in `lines`, with the entries of other notes between them kept in
     # order, or else one batch. A refusal or a kill between the two then
     # cannot leave the note in the notebook without its text.
+    #
+    # **An action ends a window** (plan 2623 slice 5a): it runs once the
+    # entries before it landed, so a waiting note's run stops before it,
+    # and what was typed after the click lands after the action.
     private def windows(lines : Array(Line)) : Array(Array(Array(Line)))
       all = batches(lines)
       windows = [] of Array(Array(Line))
       first = 0
       while first < all.size
         last = at = first
+        stop = (first + 1...all.size).find { |i| all[i].any? { |line| line.kind == "action" } }
         while at <= last
           all[at].each do |line|
             next unless line.kind == "create" && @waiting_notes.has_key?(line.note)
             last = Math.max(last, all.rindex { |batch| batch.any? { |entry| entry.note == line.note } } || last)
+            last = Math.min(last, stop - 1) if stop
           end
           at += 1
         end

@@ -185,6 +185,13 @@ module Burl
         "#{count} #{count == 1 ? "change" : "changes"} kept in #{queue_file}#{SEPARATOR}added when you next open #{notebook}"
       end
 
+      # Plan 2623 slice 5a, frames q5-1 and q5-2 (Paul, REVIEW 2685 item 1):
+      # the actions a close left, not run, each as the File menu names it,
+      # in the order they were clicked.
+      def self.not_run_after_closing(names : Array(String)) : String
+        "not run after closing: #{names.join(", ")}"
+      end
+
       # Frame q4-3, in the file zone: what a close left, added.
       def self.queue_from_last_time(notebook : String, count : Int32) : String
         "#{notebook}#{SEPARATOR}#{count} #{count == 1 ? "change" : "changes"} from last time added"

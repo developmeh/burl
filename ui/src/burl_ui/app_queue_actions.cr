@@ -1,0 +1,109 @@
+require "./app"
+
+module Burl
+  module UI
+    class App
+      # **An export waits behind the edits before it** (plan 2623 slice 5a,
+      # ADR-0074 section 4, frame q2-4). Clicked while changes wait in the
+      # window's queue, it is an `action` entry there, and runs, as its
+      # click would, once the edits before it have landed; the edits made
+      # after it wait until it has run. A close leaves it not run: the next
+      # open names it in the save zone (section 5, REVIEW 2685).
+
+      # Each action as the File menu names it, without the "...": the
+      # not-run line's words (Paul, REVIEW 2685 item 1). The stripped
+      # export's row is "Without attachments..." (decided in the lane).
+      QUEUE_ACTION_NAMES = {
+        "export-sql"      => "Export SQL",
+        "export-markdown" => "Export Markdown",
+        "export-html"     => "Publish HTML",
+        "export-stripped" => "Without attachments",
+      }
+
+      # An export's request, as the queue keeps it.
+      struct QueuedExport
+        include JSON::Serializable
+
+        getter action : String
+        getter path : String
+        getter absolute : Bool
+        getter base_url : String?
+        getter was_bytes : Int64?
+
+        def initialize(@action, @path, @absolute, @base_url, @was_bytes)
+        end
+      end
+
+      # An action the queue handed back runs; the queue lands nothing more
+      # until it has.
+      @queue_action_running = false
+      # The names on the save zone's not-run line, so running one of them
+      # again takes it away.
+      @queue_not_run = [] of String
+
+      # Keeps `request` in the queue when changes wait there, and answers
+      # true; false, and the export runs at once, when nothing waits.
+      private def queue_export!(request : ExportRequest) : Bool
+        queue = @write_queue || return false
+        return false unless queue.waiting?
+        export = QueuedExport.new(queue_action_verb(request.purpose), request.path, request.absolute,
+          request.base_url, request.was_bytes)
+        queue.append!("action", "", nil, export.to_json)
+        queue_wait_started!
+        true
+      end
+
+      private def queue_action_running? : Bool
+        @queue_action_running
+      end
+
+      # The action a landing stopped before: its mark first, so it runs at
+      # most once, then the export, as its click would have run it.
+      private def run_queue_action!(queue : Burl::WriteQueue, action : Burl::WriteQueue::Line) : Nil
+        queue.start_action!(@notes, action)
+        export = QueuedExport.from_json(action.change)
+        purpose = queue_action_purpose(export.action) || return
+        @queue_action_running = true
+        run_export!(ExportRequest.new(purpose, export.path, @db.path, export.absolute, export.base_url, export.was_bytes))
+      rescue JSON::ParseException | TypeCastError
+        # An action this build cannot read runs nothing; the mark is past it.
+      end
+
+      # From `#export_landed!`: the queue lands on once no export it started
+      # is still running.
+      private def queue_action_landed! : Nil
+        @queue_action_running = false unless exports_pending?
+      end
+
+      # The File menu's name of a kept action, or nil for one this build
+      # does not know.
+      private def queue_action_name(line : Burl::WriteQueue::Line) : String?
+        QUEUE_ACTION_NAMES[QueuedExport.from_json(line.change).action]?
+      rescue JSON::ParseException | TypeCastError
+        nil
+      end
+
+      private def queue_not_run!(names : Array(String)) : Nil
+        @queue_not_run = names
+      end
+
+      private def queue_action_verb(purpose : BrowsePurpose) : String
+        case purpose
+        when .export_sql?      then "export-sql"
+        when .export_markdown? then "export-markdown"
+        when .export_html?     then "export-html"
+        else                        "export-stripped"
+        end
+      end
+
+      private def queue_action_purpose(verb : String) : BrowsePurpose?
+        case verb
+        when "export-sql"      then BrowsePurpose::ExportSql
+        when "export-markdown" then BrowsePurpose::ExportMarkdown
+        when "export-html"     then BrowsePurpose::ExportHtml
+        when "export-stripped" then BrowsePurpose::ExportStripped
+        end
+      end
+    end
+  end
+end

@@ -33,7 +33,7 @@ module Burl
     KEY_PREFIX = FileSettings::QUEUE_APPLIED_PREFIX
 
     # The kinds format 1 carries: write log format 1's six, and `cancel`.
-    KINDS = WriteLog::KINDS + %w[cancel]
+    KINDS = WriteLog::KINDS + %w[cancel action]
 
     # The queue file is not one this build may land: a format it does not
     # know, a notebook other than the one at its path, or a line in the
@@ -112,8 +112,13 @@ module Burl
     # entry anywhere: that entry stays, with every entry after it.
     # `not_moved` is the moves the notebook did not take, which count as
     # landed (`NotMoved`, REVIEW 2768).
+    #
+    # `action` is an action the landing stopped before (plan 2623 slice 5a):
+    # the window runs it, `#start_action!` first, and lands on after it.
+    # `skipped_actions` are the actions an open's landing did not run.
     record Landed, landed : Int32, emptied : Bool, set_aside : Array(Line) = [] of Line,
-      stuck : Line? = nil, not_moved : Array(NotMoved) = [] of NotMoved
+      stuck : Line? = nil, not_moved : Array(NotMoved) = [] of NotMoved,
+      action : Line? = nil, skipped_actions : Array(Line) = [] of Line
 
     # Where the window keeps the entries `#land!` sets aside: burl-ui's
     # recovered folder. Answers false when it could not write them, and
@@ -360,20 +365,27 @@ module Burl
     #
     # Afterward, a waiting note that landed or left is no longer one
     # (`#take_settled!`), whether landing finished or not.
+    #
+    # **An action stops it** (plan 2623 slice 5a, ADR-0074 section 4): the
+    # edits before it land, and it is answered (`Landed#action`) for the
+    # window to run; nothing after it lands until `#start_action!` moves
+    # the mark past it. With `skip_actions`, the next open's landing, an
+    # action is not run: the mark moves past it and it is named
+    # (`Landed#skipped_actions`, section 5).
     def land!(notes : Notes, keep : Keeper = ->(_lines : Array(Line)) { false },
-              deadline : Time::Instant? = nil) : Landed
-      land_batches!(notes, keep, deadline)
+              deadline : Time::Instant? = nil, skip_actions : Bool = false) : Landed
+      land_batches!(notes, keep, deadline, skip_actions)
     ensure
       settle_waiting!
     end
 
-    private def land_batches!(notes : Notes, keep : Keeper, deadline : Time::Instant?) : Landed
+    private def land_batches!(notes : Notes, keep : Keeper, deadline : Time::Instant?, skip_actions : Bool) : Landed
       return Landed.new(0, true) unless File.exists?(@path)
       contents = WriteQueue.read(@path)
       check_notebook!(contents.header)
       cancelled = contents.lines.compact_map(&.cancel).to_set
       landed = 0
-      aside = [] of Line
+      aside, skipped = [] of Line, [] of Line
       paused = false
       landed_any = false
       through = 0_i64
@@ -393,9 +405,12 @@ module Burl
             paused = true
             break
           end
+          if action = batch.find { |line| line.kind == "action" && !cancelled.includes?(line.seq) }
+            skip_actions ? skipped << action : (return stopped_at!(contents, landed, aside, action))
+          end
           landed_any = true
           through = waiting_through(batch, contents.lines, through)
-          live = batch.reject { |line| line.kind == "cancel" || cancelled.includes?(line.seq) }
+          live = batch.reject { |line| line.kind.in?("cancel", "action") || cancelled.includes?(line.seq) }
           orphans, live = live.partition { |line| DEPENDENT.includes?(line.kind) && @set_aside_notes.includes?(line.note) }
           unless orphans.empty? || keep.call(orphans)
             return stuck!(contents, landed, aside, orphans.first)
@@ -422,27 +437,36 @@ module Burl
             @titles[entry.note] = String.from_json(entry.change) if entry.kind == "rename"
           end
         end
-        if paused
-          recount!(contents.lines)
-          return Landed.new(landed, false, aside, not_moved: titled(@not_moved.values))
-        end
+        return paused_at!(contents, landed, aside, skipped) if paused
         unkept = set_aside_renames!(contents, keep, aside)
         return stuck!(contents, landed, aside, unkept) if unkept
       ensure
         @landing = false
       end
-      landed_all!(landed, aside)
+      landed_all!(landed, aside, skipped)
+    end
+
+    # A landing the frame's budget paused: the rest wait for the next call.
+    private def paused_at!(contents : Contents, landed : Int32, aside : Array(Line), skipped : Array(Line)) : Landed
+      recount!(contents.lines)
+      Landed.new(landed, false, aside, not_moved: titled(@not_moved.values), skipped_actions: skipped)
+    end
+
+    # A landing stopped before `action`, which the window runs (slice 5a).
+    private def stopped_at!(contents : Contents, landed : Int32, aside : Array(Line), action : Line) : Landed
+      recount!(contents.lines)
+      Landed.new(landed, false, aside, not_moved: titled(@not_moved.values), action: action)
     end
 
     # Every entry landed or was set aside: the file goes, and what this
     # landing remembered with it.
-    private def landed_all!(landed : Int32, aside : Array(Line)) : Landed
+    private def landed_all!(landed : Int32, aside : Array(Line), skipped : Array(Line) = [] of Line) : Landed
       unmoved = titled(@not_moved.values)
       empty!
       @set_aside_notes.clear
       @made_notes.clear
       @move_titles.clear
-      Landed.new(landed, true, aside, not_moved: unmoved)
+      Landed.new(landed, true, aside, not_moved: unmoved, skipped_actions: skipped)
     end
 
     # A rename no later save took, of a note that is not there, set aside
@@ -575,3 +599,4 @@ require "./write_queue_waiting"
 require "./write_queue_not_moved"
 require "./write_queue_sync"
 require "./write_queue_undo"
+require "./write_queue_action"

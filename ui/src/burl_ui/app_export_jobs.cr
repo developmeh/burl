@@ -39,6 +39,9 @@ module Burl
       # open, so it exports on the frame exactly as before -- the named
       # exception to AC 1 on note 196.
       private def start_export!(purpose : BrowsePurpose, path : String) : Nil
+        # Running a named action again takes away the next open's line
+        # naming it (REVIEW 2685 item 2).
+        queue_action_ran!(purpose)
         if @db.in_memory?
           export_on_frame!(purpose, path)
           return
@@ -46,6 +49,14 @@ module Burl
         request = ExportRequest.new(purpose, path, @db.path, @export_links_absolute,
           @export_base_field.text.strip.presence,
           purpose.export_stripped? ? (refresh_db_file_size; @db_file_size) : nil)
+        # While changes wait in the window's queue, it waits behind them
+        # (plan 2623 slice 5a, app_queue_actions.cr).
+        return if queue_export!(request)
+        run_export!(request)
+      end
+
+      # Runs `request` now, or after the export already running.
+      private def run_export!(request : ExportRequest) : Nil
         if @export_running
           @export_queue << request
         else
@@ -147,6 +158,8 @@ module Burl
           @export_failed = nil
           switch_after_exports!
         end
+        # An export the queue started lets it land on (slice 5a).
+        queue_action_landed!
       end
 
       # A notebook switch asked for while exports run, waiting for the

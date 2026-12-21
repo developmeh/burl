@@ -734,11 +734,11 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
 
   # Plan 2623 slice 4 (frame q4-3): `external/<name>.queue` is what a close
   # left in the queue file beside the notebook, one `rename:<title>:<new
-  # title>` per line. burl-ui writes it through `Burl::WriteQueue` before
-  # the window attaches its queue (`ScenarioSeed`), so the file's header
-  # names this notebook, whose id is minted when it is made and cannot be
-  # known here. Absent, the open finds no queue file, and the rules
-  # waiting on the line it adds go red.
+  # title>` or (slice 5a) `action:<verb>:<file>` per line. burl-ui writes
+  # it through `Burl::WriteQueue` before the window attaches its queue
+  # (`ScenarioSeed`), so the file's header names this notebook, whose id
+  # is minted when it is made and cannot be known here. Absent, the open
+  # finds no queue file, and the rules waiting on the line it adds go red.
   seed_queue=""
   if [ -n "${EXTERNAL_DIR:-}" ] && [ -f "$EXTERNAL_DIR/$name.queue" ]; then
     seed_queue="$(cat "$EXTERNAL_DIR/$name.queue")"
