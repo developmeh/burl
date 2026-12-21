@@ -1626,12 +1626,20 @@ module Burl
     # the next one. **A note deleted or archived since is left where it
     # is**, and the entry is done: the later change wins (coordinator,
     # 2026-12-08, WLOG-7 Q1). A note gone is done too.
+    #
+    # **A parent since put under the note is not taken either**: the move
+    # would be a cycle, which `#reparent` raises, and raised out of the
+    # replay it ended every open of the file before the first frame. The
+    # note stays where it is and the entry is done (plan 2623,
+    # burl-coordinator, 2026-12-21). Nothing is said yet: REVIEW 2781
+    # item 2 decides the words.
     private def replay_move!(conn : DB::Connection, entry : WriteLog::Entry) : Bool
       @queue_not_moved.try { |not_moved| return replay_queued_move!(conn, entry, not_moved) }
       id = conn.query_one?("SELECT id FROM notes WHERE stable_id = ?", entry.note, as: Int64) || return true
       return true if Notes.held_at_home?(conn, id)
       placed = WriteLog::Placed.from_json(entry.change)
       parent_id, key = replay_place(conn, placed)
+      return true if parent_id && would_cycle?(conn, id, parent_id)
       move(id, parent_id, key || next_sort_key(parent_id))
       true
     end
