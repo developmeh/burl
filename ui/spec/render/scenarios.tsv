@@ -9950,6 +9950,13 @@ barhitsib-read-example	frame:3,click:990:128	6	1280x800
 barhitsib-edit-example	click:700:62,frame:3,click:990:106	6	1280x800
 barhitsib-read-barexamples	click:731:763	4	1280x800
 barhitsib-edit-barexamples	click:700:62,click:731:763	4	1280x800
+
+# RL8 unit 6 (plan 2763; REVIEW 2786): a dimmed run pressed in the editor
+# leaves src and opens read and accept (rl6-src-03), and a preview shows a
+# matching query with its date words made the run's days (rl6-match-01).
+# The press in src that acts is BARHIT's -edit- scenarios, now in nav after it.
+rl6-src-03	click:700:106,click:654:763	4	1280x800
+rl6-match-01	recipe-preview	4	1280x800
 # Plan 2542, TRUSTFIX-T3 (Paul, REVIEW 2561): removing a note's guidance
 # waits for a press. Note 2's guidance is accepted in the seed; the box's
 # own editor cuts all of it and Escape writes the removal.

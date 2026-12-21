@@ -4,7 +4,10 @@
 # Doc line says "archived ones included", so "Arch" finds it.
 # Since RL8 unit 6 it also finds Make rich text note, a-r-c-h in its words,
 # just before Notes of.
+# Since the rest of RL8 unit 6 it also finds burl's own Move tasks from, by
+# its form with matching (a-r-c-h in "tasks from ... matching"), after the
+# built-ins and before Notes of.
 mode EditBody
 recipe_complete_open true
-recipe_complete_rows 5
+recipe_complete_rows 6
 recipe_complete_doc id note. The note to archive

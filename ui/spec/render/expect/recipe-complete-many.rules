@@ -21,9 +21,13 @@
 # Twenty-one since RL8 unit 6's Make <format> note family came in as one
 # row: "Re" is in "{parent: note}" (rank 1), so it follows Make note with a
 # row, below the six shown; the rows after it move down one.
+# Twenty-two since the rest of RL8 unit 6: burl's own Move tasks from,
+# its two forms one row, "Re" in its words in order (rank 2), sorts after
+# Move open tasks of by name, so it is row 17 and the reading steps move
+# down one.
 mode EditBody
 recipe_complete_open true
-recipe_complete_rows 21
+recipe_complete_rows 22
 recipe_complete_row 0 Record weekly numbers {week: date}  verb note  Verbs
 recipe_complete_row 4 Review the week {week: date}  verb note  Verbs
 recipe_complete_row 5 Rename attachment {file: attachment} of {note: note} to {name: text}  built-in  attachment.rename
@@ -32,9 +36,10 @@ recipe_complete_row 9 Make todo.txt note {title: text} under {parent: note}  bui
 recipe_complete_row 11 Add a row to {n: note} from {t: task}  built-in  rows.add_one
 recipe_complete_row 15 Add rows to {n: note} from {t: tasks}  built-in
 recipe_complete_row 16 Move open tasks of {project: text} from {from: note} to {to: note}  built-in
-recipe_complete_row 17 Destructure {r: row}  built-in
-recipe_complete_row 18 Rows of {n: note}  built-in
-recipe_complete_row 19 Decompose {x: tasks}  built-in
-recipe_complete_row 20 Notes of {x: note}  built-in
-recipe_complete_footer 6 of 21 shown; this notebook's verbs first, then built-ins  .  Up and Down scroll
+recipe_complete_row 17 Move tasks from {from: note} to {to: note}  built-in
+recipe_complete_row 18 Destructure {r: row}  built-in
+recipe_complete_row 19 Rows of {n: note}  built-in
+recipe_complete_row 20 Decompose {x: tasks}  built-in
+recipe_complete_row 21 Notes of {x: note}  built-in
+recipe_complete_footer 6 of 22 shown; this notebook's verbs first, then built-ins  .  Up and Down scroll
 footer_save unsaved - autosave in 2s

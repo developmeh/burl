@@ -1,5 +1,8 @@
 # BARHIT: read and accept, pressed at its drawn center in the editor, after a click into the text, accepts
 # a recipe that calls no verb note.
-mode EditBody
+# Since RL8 unit 6 (plan 2763 item 6, Paul 2026-12-20: "they should just
+# force it out of src once I click any"), the press on the bar leaves src
+# first, as Esc does, and the editor is in nav after it.
+mode Tree
 recipe_run_panel none
 recipe_run_bar  | preview, step through, run | next Mon 07:00 - not run yet

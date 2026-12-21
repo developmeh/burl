@@ -1,0 +1,13 @@
+# Plan 430 RL8 unit 6, frame rl6-src-03 (REVIEW 2786 Q2, Paul 2026-12-21:
+# "Leave src, and open read and accept, the step that lets it run").
+# Predicted: run, dimmed on a recipe never accepted and pressed at its
+# drawn center in the editor, leaves src and opens read and accept on the
+# recipe and the verb note it reaches; nothing runs and nothing is
+# accepted.
+mode Tree
+row 0 title Tidy the inbox
+recipe_run_panel accept
+recipe_run_bar read and accept | accept, close | this recipe and 1 verb note
+recipe_run_line VERB NOTES IT REACHES
+recipe_run_line Archive both   (Verbs > Archive both)
+recipe_run_status 

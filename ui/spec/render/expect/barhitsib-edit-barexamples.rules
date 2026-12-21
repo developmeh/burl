@@ -1,5 +1,8 @@
 # BARHIT-SIBLINGS: the bar's "examples (2)", pressed at its drawn center in
 # the editor, after a click into the text, runs both examples and opens the panel.
-mode EditBody
+# Since RL8 unit 6 (plan 2763 item 6, Paul 2026-12-20: "they should just
+# force it out of src once I click any"), the press on the bar leaves src
+# first, as Esc does, and the editor is in nav after it.
+mode Tree
 recipe_run_panel examples
 recipe_run_bar examples | run again, close | 1 of 2 failed  .  14:32

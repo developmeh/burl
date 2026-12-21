@@ -2,6 +2,8 @@
 # ```recipe fence of a markdown note.
 # Since RL8 unit 6 "Arch" also finds Make rich text note (a-r-c-h in its
 # words), the Make <format> note family's one row, after Archive.
+# Since the rest of RL8 unit 6 it also finds burl's own Move tasks from by
+# its form with matching, after the built-ins: the list is one row longer.
 mode EditBody
 format markdown
 recipe_complete_open true

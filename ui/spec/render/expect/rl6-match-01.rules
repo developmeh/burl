@@ -1,0 +1,16 @@
+# Plan 430 RL8 unit 6, frame rl6-match-01 (REVIEW 2786 Q3, Paul 2026-12-21:
+# "The run's day: today, tomorrow and yesterday after due:, due_before: and
+# due_after: are dates, shown resolved in the preview"). Predicted: the
+# preview of line 2 shows its query as it runs, due:today made the
+# harness's day, 2026-08-23, above what it gives: the one +home task due
+# that day. Line 3's query has no date word, so it shows no such line. The
+# recipe never writes tomorrow, so the first line is as before.
+mode Tree
+row 0 title Plan the day
+recipe_run_panel preview
+recipe_run_line As if run now, Sunday 2026-08-23 14:32. today = 2026-08-23, yesterday = 2026-08-22.
+recipe_run_line line 2   Tasks of
+recipe_run_line matching "+home due:2026-08-23"
+recipe_run_line gives 1 task: Buy stamps +home due:2026-08-23
+recipe_run_line line 3   Tasks of
+recipe_run_line gives 1 task: Read a book +fun

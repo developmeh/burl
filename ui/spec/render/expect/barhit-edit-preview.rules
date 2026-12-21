@@ -1,4 +1,7 @@
 # BARHIT: preview, pressed at its drawn center in the editor, after a click into the text, opens the preview.
-mode EditBody
+# Since RL8 unit 6 (plan 2763 item 6, Paul 2026-12-20: "they should just
+# force it out of src once I click any"), the press on the bar leaves src
+# first, as Esc does, and the editor is in nav after it.
+mode Tree
 recipe_run_panel preview
 recipe_run_bar preview | run it, step through, close | nothing is written
