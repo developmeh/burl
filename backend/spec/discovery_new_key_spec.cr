@@ -218,6 +218,20 @@ describe "Burl::Discovery::Lister, one row for one computer (plan 2622, HK6d, ru
     dnk_rows(lister).compact_map(&.suffix).sort!.should eq(["T4kW", "y3TY"])
   end
 
+  # A computer whose old key file was replaced announces the same key
+  # pair beside another old key. Its row is keyed by the key pair.
+  it "keeps one row for a computer that announces one new key beside another old key" do
+    lister, port = dnk_lister
+    sender = dnk_sender("127.0.0.2")
+    dnk_send(sender, dnk_advert(DNK_OLD, "127.0.0.2", DNK_NEW), port)
+    dnk_flush(lister, sender, port, 1)
+    dnk_rows(lister).map(&.fingerprint).should eq([DNK_OLD])
+    dnk_send(sender, dnk_advert(dnk_old(6), "127.0.0.2", DNK_NEW), port)
+    dnk_flush(lister, sender, port, 2)
+    dnk_rows(lister).map(&.new_fingerprint).should eq([DNK_NEW])
+    dnk_rows(lister).map(&.fingerprint).should eq([dnk_old(6)])
+  end
+
   it "hides this machine's own announcement by its old key or by its key pair" do
     lister, port = dnk_lister(own: DNK_OLD, own_new: DNK_NEW)
     sender = dnk_sender("127.0.0.2")
