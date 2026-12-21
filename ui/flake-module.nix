@@ -643,13 +643,16 @@
       '';
 
       # A window whose Allow does nothing: the same source with the call that
-      # signs and sends home's half taken out. `--replace-fail` makes the
-      # mutant fail to build, not quietly be the real window, if that line moves.
+      # signs and sends home's half taken out, and the line that reads its
+      # result (the Sign band's, plan 2622 HK6e) with it, so the mutant still
+      # compiles. `--replace-fail` makes the mutant fail to build, not quietly
+      # be the real window, if either line moves.
       routerWindowAllowNoop = config.legacyPackages.plain-burl-ui.overrideAttrs (old: {
         pname = "burl-ui-allow-noop";
         postPatch = (old.postPatch or "") + ''
           substituteInPlace src/burl_ui/router_pairs.cr \
-            --replace-fail 'Burl::Router::Accept.run(request, identity, client)' 'nil'
+            --replace-fail 'Burl::Router::Accept.run(request, identity, client)' 'nil' \
+            --replace-fail '@sign_key.allowed!(accepted.key_line, accepted.notebook)' 'nil'
         '';
       });
 
