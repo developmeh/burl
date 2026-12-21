@@ -79,6 +79,7 @@ module Burl
         @queue_probe_at = 0.0
         @queued_body_flush = nil
         reset_queue_wait!
+        reset_due_pass!
         queue_opened!(nil)
         return unless File.exists?(db.path)
         @write_queue = Burl::WriteQueue.attach(db.db, db.path)

@@ -77,13 +77,14 @@ module Burl
     # database burl-ui attached a queue to, a write refused by the lock,
     # or made while earlier changes still wait, becomes a queue entry of
     # the same shape, and `Queued` is raised instead. Any refusal that is
-    # neither the lock nor a newer file is raised unchanged.
+    # neither the lock nor a newer file is raised unchanged, and so is any
+    # inside `WriteQueue#refusing`.
     def self.keep!(session : Merkle::Session, kind : String, note : Int64 | String,
                    base : String?, change : String, refused : Exception,
                    from_parent : Int64? = nil, from_sort_key : String? = nil) : NoReturn
       raise ArgumentError.new("#{kind.inspect} is not a write_log kind") unless KINDS.includes?(kind)
       raise refused unless session.is_a?(DB::Database)
-      if (queue = WriteQueue.for(session)) && !queue.landing? && (WriteQueue.lock?(refused) || queue.waiting?)
+      if (queue = WriteQueue.for(session)) && !queue.landing? && !queue.refusing? && (WriteQueue.lock?(refused) || queue.waiting?)
         queue!(queue, session, kind, note, base, change, refused, from_parent, from_sort_key)
       end
       raise refused unless refused.is_a?(NewerFileRefused | UnknownSchemaRefused)

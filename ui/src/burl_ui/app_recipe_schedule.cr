@@ -24,25 +24,57 @@ module Burl
           clock.try(&.hour) || local.hour, clock.try(&.minute) || local.minute)
       end
 
+      # The due-check's work, kept between frames: a run the write lock
+      # stopped part way is finished from here (plan 2623 slice 5b, R7).
+      @due_pass = Burl::Recipe::Schedule::Pass.new
+      # After a held lock, when to look again, on `#elapsed`'s clock.
+      @due_retry_at = 0.0
+
+      # From `#attach_queue!`: the pass is of the notebook being closed.
+      private def reset_due_pass! : Nil
+        @due_pass = Burl::Recipe::Schedule::Pass.new
+        @due_retry_at = 0.0
+      end
+
       # Once a frame: run what is due, at most once a minute. It waits for a
       # frame with nothing half done: not while the notebook cannot be
       # written, and not while a note is being typed in, so a run never
       # writes under an open editor. A frame that waits tries again next
       # frame.
+      #
+      # It waits too, and says nothing, while changes wait for the lock or
+      # another process holds it (plan 2623 slice 5b, R7): nobody clicked
+      # it, and what is due is found again. A lock taken after a run began
+      # stops that run before its next step, and none of its steps goes to
+      # the queue; the run finishes once the lock frees.
       private def run_due_recipes! : Nil
         return if read_only? || held_elsewhere? || damaged? || editing_body? || @body_autosaver.dirty?
+        return if queue_waiting? || elapsed < @due_retry_at
         now = schedule_now
         stamp = Burl::Recipe::Schedule.stamp(now)
-        return if stamp == @schedule_checked
+        return if stamp == @schedule_checked && @due_pass.started.nil?
         @schedule_checked = stamp
         refusing("run due recipes") do
-          acceptance = Burl::Recipe::Acceptance.new(@db.db, @notes)
-          done = Burl::Recipe::TodoSchedule.run_all!(@notes, acceptance, Burl::Recipe::Schedule::TableRunLog.new(@db.db), now)
+          done = run_due_unqueued(now) || next
           next if done.empty?
           reload_from_disk!
           say_status!(recipe_timer_ran_message(done) ||
                       (done.size == 1 ? "Ran #{done[0].title} (#{done[0].scheduled_for[11, 5]})" : "Ran #{done.size} scheduled recipes"))
         end
+      end
+
+      # What ran, or nil when the lock is held: then this minute is looked at
+      # again on the probe's cadence.
+      private def run_due_unqueued(now : Time) : Array(Burl::Recipe::Schedule::Done)?
+        acceptance = Burl::Recipe::Acceptance.new(@db.db, @notes)
+        log = Burl::Recipe::Schedule::TableRunLog.new(@db.db)
+        run = -> { Burl::Recipe::TodoSchedule.run_all!(@notes, acceptance, log, now, pass: @due_pass) }
+        (queue = @write_queue) ? queue.refusing { run.call } : run.call
+      rescue ex : Burl::WriteRefused
+        raise ex unless Burl::WriteQueue.lock?(ex)
+        @schedule_checked = nil
+        @due_retry_at = elapsed + HELD_PROBE_SECONDS
+        nil
       end
 
       # What the RUN bar says for the open recipe's schedule, or nil when it

@@ -94,11 +94,11 @@ module Burl
       # or a step that fails, is recorded as failed, keeping what it wrote,
       # and is not retried: its occurrence has a record.
       def self.run_due(notes : Notes, acceptance : Acceptance, log : TableRunLog, now : Time,
-                       device : String = DeviceId.current) : Array(Done)
+                       device : String = DeviceId.current, pass : Pass = Pass.new) : Array(Done)
         done = [] of Done
         pending(notes, acceptance, log, now).each do |p|
           ran = run_occurrence(notes, acceptance, log, p.note, p.due.scheduled_for, stamp(now), device,
-            p.due.action.skip?, p.due.late)
+            p.due.action.skip?, p.due.late, pass)
           done << ran if ran
         end
         done
@@ -175,37 +175,31 @@ module Burl
       # had 0 open tasks, not 1"), and the occurrence is not tried again:
       # skipped is final for it, as skip if missed is (REVIEW 2149 item 4).
       # `late` is what `missed` reads.
+      #
+      # `pass` keeps the run if the write lock stops it part way (`Pass`).
       def self.run_occurrence(notes : Notes, acceptance : Acceptance, log : TableRunLog, note : Note,
                               scheduled : String, ran_at : String, device : String, skip : Bool,
-                              late : Bool = false) : Done?
+                              late : Bool = false, pass : Pass = Pass.new) : Done?
         hash = acceptance.hash_of(note.body)
         if skip
           log.record!(RunRecord.new(note.stable_id, scheduled, device, "skipped", ran_at, %({"reason": "skip if missed"})), hash)
-          return Done.new(note.title, scheduled, "skipped", 0, "skip if missed")
+          return Done.new(note.title, scheduled, "skipped", 0, "skip if missed").tap { |d| pass.done << d }
+        end
+        vocabulary = Vocabulary.of(notes)
+        plan = Run.plan(note.body, FORMAT, vocabulary, note.id)
+        # Nothing to run, so nothing to claim: one write records it, unless
+        # another runner on this computer has the occurrence.
+        if plan.is_a?(String)
+          recorded = log.record!(RunRecord.new(note.stable_id, scheduled, device, "failed", ran_at, {reason: plan, written: 0}.to_json), hash)
+          return recorded ? Done.new(note.title, scheduled, "failed", 0, plan).tap { |d| pass.done << d } : nil
         end
         # Another runner on this computer has it (backlog (T1-a)): run nothing.
         return nil unless log.claim!(note.stable_id, scheduled, device, ran_at, hash)
-        vocabulary = Vocabulary.of(notes)
-        plan = Run.plan(note.body, FORMAT, vocabulary, note.id)
-        if plan.is_a?(String)
-          log.record!(RunRecord.new(note.stable_id, scheduled, device, "failed", ran_at, {reason: plan, written: 0}.to_json), hash)
-          return Done.new(note.title, scheduled, "failed", 0, plan)
-        end
         day = parse_now(scheduled).not_nil!
         run = Run.new(notes, plan, vocabulary, Time.utc(day.year, day.month, day.day))
         run.conditions = Run.conditions(BurlRecipe::Parser.note(note.body))
         run.late = late
-        run.run!
-        if by = run.skipped_by
-          log.record!(RunRecord.new(note.stable_id, scheduled, device, "skipped", ran_at, {reason: by.verdict.past}.to_json), hash)
-          return Done.new(note.title, scheduled, "skipped", 0, by.verdict.past)
-        end
-        written = run.records.count(&.outcome.written?)
-        failed = run.records.find(&.outcome.failed?)
-        outcome = failed ? "failed" : "ran"
-        reason = failed.try { |r| "line #{r.step.line}: #{r.reason}" }
-        log.record!(RunRecord.new(note.stable_id, scheduled, device, outcome, ran_at, detail(run, written, reason, notes)), hash)
-        Done.new(note.title, scheduled, outcome, written, reason)
+        pass.finish!(notes, log, Started.new(note, scheduled, device, ran_at, hash, run))
       end
     end
   end

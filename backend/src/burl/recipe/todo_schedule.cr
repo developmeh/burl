@@ -108,36 +108,67 @@ module Burl
         end
       end
 
+      # How many more times a caller with no `pass` of its own goes back to a
+      # run the write lock stopped part way, each waiting out the busy
+      # timeout: about a minute, for the timer and `recipes run-due`.
+      LOCK_TRIES = 12
+
       # Everything due, both forms: the `Schedule:` lines and the todo.txt lines.
+      #
+      # A run the write lock stops after its occurrence was claimed is
+      # finished here, from the step it stopped at (`Schedule::Pass`). The
+      # window passes the `pass` it keeps between frames, so the refusal
+      # leaves here and its next call goes on.
       def self.run_all!(notes : Notes, acceptance : Acceptance, log : Schedule::TableRunLog, now : Time,
-                        device : String = DeviceId.current) : Array(Schedule::Done)
-        Schedule.run_due(notes, acceptance, log, now, device) + run_due!(notes, acceptance, log, now, device)
+                        device : String = DeviceId.current, pass : Schedule::Pass? = nil) : Array(Schedule::Done)
+        tries = pass ? 0 : LOCK_TRIES
+        pass ||= Schedule::Pass.new
+        loop do
+          begin
+            pass.resume!(notes, acceptance, log)
+            Schedule.run_due(notes, acceptance, log, now, device, pass)
+            run_due!(notes, acceptance, log, now, device, pass)
+            return pass.take_done!
+          rescue ex
+            # Any other error ends the run, and its claim stays as it is.
+            pass.started = nil unless WriteQueue.lock?(ex)
+            raise ex if pass.started.nil? || tries.zero?
+            tries -= 1
+          end
+        end
       end
 
       # Runs what is due and keeps the lines: for each entry, the recipe for
       # its date (unless a record of that date exists, by any machine), the
       # line ticked, and the next line written. `now` is the wall clock.
       def self.run_due!(notes : Notes, acceptance : Acceptance, log : Schedule::TableRunLog, now : Time,
-                        device : String = DeviceId.current) : Array(Schedule::Done)
+                        device : String = DeviceId.current, pass : Schedule::Pass = Schedule::Pass.new) : Array(Schedule::Done)
         today = now.to_s("%F")
-        writer = TaskWrite.new(notes)
         done = [] of Schedule::Done
         entries(notes, acceptance, today).each do |entry|
           unless log.recorded_on?(entry.recipe.stable_id, entry.due)
             ran = Schedule.run_occurrence(notes, acceptance, log, entry.recipe, "#{entry.due}T00:00",
-              Schedule.stamp(now), device, false)
+              Schedule.stamp(now), device, false, pass: pass)
             done << ran if ran
           end
-          ticked = writer.complete(LineAddress.new(entry.note.id, entry.line, entry.text), true, today)
-          next unless ticked.status.written?
-          due = next_due(entry.text, entry.due, today) || next
-          current = notes.find(entry.note.id) || next
-          next if line_for?(notes, current, entry.recipe, due)
-          source = notes.blocks.of(entry.note.id)[entry.line]?.try(&.stable_id) || "#{entry.note.stable_id}:#{entry.text}"
-          writer.append(entry.note.id, entry.text.sub(DUE) { |m| m.sub(entry.due, due) },
-            next_line_id(entry.recipe, entry.due, source))
+          # Both lines or neither: a ticked line is no entry, so a next line
+          # the lock refused after the tick would never be written.
+          notes.atomically { tick!(notes, entry, today) }
         end
         done
+      end
+
+      # Ticks the entry's line and writes the next one.
+      private def self.tick!(notes : Notes, entry : Entry, today : String) : Nil
+        writer = TaskWrite.new(notes)
+        ticked = writer.complete(LineAddress.new(entry.note.id, entry.line, entry.text), true, today)
+        return unless ticked.status.written?
+        due = next_due(entry.text, entry.due, today) || return
+        current = notes.find(entry.note.id) || return
+        return if line_for?(notes, current, entry.recipe, due)
+        source = notes.blocks.of(entry.note.id)[entry.line]?.try(&.stable_id) || "#{entry.note.stable_id}:#{entry.text}"
+        writer.append(entry.note.id, entry.text.sub(DUE) { |m| m.sub(entry.due, due) },
+          next_line_id(entry.recipe, entry.due, source))
       end
     end
   end

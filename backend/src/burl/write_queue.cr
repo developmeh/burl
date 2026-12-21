@@ -299,6 +299,21 @@ module Burl
       @landing
     end
 
+    # `block`'s writes are refused by a held lock, as they are with no queue
+    # attached, and none becomes an entry (plan 2623 slice 5b, R7): for a
+    # scheduled run, which keeps its place and finishes once the lock frees.
+    def refusing(&)
+      outer, @refusing = @refusing, true
+      begin
+        yield
+      ensure
+        @refusing = outer
+      end
+    end
+
+    # Is this inside `#refusing`?
+    getter? refusing = false
+
     # The mark's key in `file_settings`.
     def key : String
       "#{KEY_PREFIX}#{queue_id}"
