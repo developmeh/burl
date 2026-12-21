@@ -85,6 +85,12 @@ private class StdlibHost < BurlRecipe::Run::Host
     nil
   end
 
+  # A task whose line holds every word of the query (RL8 unit 6).
+  def matching(tasks : BurlRecipe::Tasks, query : String, today : String) : BurlRecipe::Tasks
+    words = query.split
+    BurlRecipe::Tasks.new(tasks.items.select { |t| words.all? { |w| t.line.split.includes?(w) } })
+  end
+
   def scratch(name : String, samples : Array(BurlRecipe::SampleNote)) : BurlRecipe::Run::Host
     raise "no throwaway notebook here"
   end
@@ -112,7 +118,7 @@ end
 private STDLIB_RECIPE = "Recipe: R\n  Tasks of [[Inbox]] with status \"open\" as new\n  Move new to [[Today]]"
 
 describe "BurlRecipe::Stdlib, burl's own verb text (plan 430, RL8 unit 4b1)" do
-  # Predicted: four verbs, each with its own id, every id in the band kept
+  # Predicted: six verbs, each with its own id, every id in the band kept
   # for them, below zero, so none can name a note, which always has an id
   # above zero; and -1, the backend's "no note", is not one of them, nor
   # an id a waiting write takes, below -1_000_000.
@@ -124,7 +130,7 @@ describe "BurlRecipe::Stdlib, burl's own verb text (plan 430, RL8 unit 4b1)" do
     BurlRecipe::Stdlib::BAND.begin.should be > -1_000_000
     ids.includes?(-1_i64).should be_false
     BurlRecipe::Stdlib.own?(-1_i64).should be_false
-    BurlRecipe::Stdlib::VERBS.map(&.[1]).should eq(["Move", "Add rows", "Make note", "Move open tasks of"])
+    BurlRecipe::Stdlib::VERBS.map(&.[1]).should eq(["Move", "Add rows", "Make note", "Move open tasks of", "Move tasks from", "Move tasks from matching"])
     ids.all? { |id| BurlRecipe::Stdlib.own?(id) }.should be_true
     BurlRecipe::Stdlib.own?(1_i64).should be_false
     BurlRecipe::Stdlib.own?(nil).should be_false
@@ -152,12 +158,13 @@ describe "BurlRecipe::Stdlib, burl's own verb text (plan 430, RL8 unit 4b1)" do
 
   # Predicted: every vocabulary carries them, each clause marked burl's own:
   # each list verb's clause for a list and for an empty list, and the one
-  # clause of Move open tasks of (RL8 unit 4b2).
+  # clause of Move open tasks of (RL8 unit 4b2) and of each Move tasks from
+  # (RL8 unit 6).
   it "loads burl's own verbs into every vocabulary" do
     vocabulary = stdlib_vocabulary(stdlib_host)
     own = vocabulary.signatures.select(&.burl_own?)
-    own.compact_map(&.note_id).uniq!.sort!.should eq([-1004_i64, -1003_i64, -1002_i64, -1001_i64])
-    own.size.should eq(7)
+    own.compact_map(&.note_id).uniq!.sort!.should eq([-1006_i64, -1005_i64, -1004_i64, -1003_i64, -1002_i64, -1001_i64])
+    own.size.should eq(9)
   end
 
   # Predicted: a recipe's `Move new to [[Today]]` keeps its words and is now
@@ -351,5 +358,79 @@ describe "BurlRecipe::Stdlib, Move open tasks of as burl's own verb text (plan 4
     run.records[0].reason.should eq("Fix stuck door +home cannot move")
     host.lines(2_i64).should eq(["Walk +health"])
     host.lines(1_i64).should eq(["Buy stamps +home", "Fix stuck door +home"])
+  end
+end
+
+# Plan 430, RL8 unit 6 (Paul, REVIEW 2774 Q1, "Both"; REVIEW 2786 Q1, 2026-12-21:
+# "Open and done: Move tasks from means Tasks of [[Inbox]] then Move, nothing
+# hidden"): `Move tasks from` is burl's own verb text, its two forms, with
+# and without `matching`, each under its own id: one verb note keeps one
+# public wording (ADR-0064 section 1), and burl's own text follows it.
+# The step list shows the two as one row (burl-coordinator, 2026-12-21).
+private def tasks_from_host : StdlibHost
+  StdlibHost.new({"Inbox" => {1_i64, ["Buy stamps +home", "x 2026-12-20 Water plants +home", "Read a book +fun"]},
+                  "Today" => {2_i64, ["Walk +health"]}})
+end
+
+private def tasks_from_run(host : StdlibHost, step : String) : BurlRecipe::Run
+  vocabulary = stdlib_vocabulary(host)
+  reads = BurlRecipe::Calls.step_reads("Recipe: R\n  #{step}", vocabulary)
+  BurlRecipe::Run.new(host, BurlRecipe::Run.planned(reads.select(&.block.== 1), reads, vocabulary, nil), Time.utc(2026, 12, 21))
+end
+
+describe "BurlRecipe::Stdlib, Move tasks from (plan 430, RL8 unit 6)" do
+  # Predicted (ADR-0064 section 1, as it stands): a verb note's second
+  # Verb: block worded otherwise than its first is private to that note,
+  # which is why the two forms take two ids rather than one.
+  it "keeps a verb note's differently worded second verb private" do
+    text = "Verb: Move tasks from {from: note} to {to: note}\n  Move from to to\n\n" \
+           "Verb: Move tasks from {from: note} matching {q: text} to {to: note}\n  Move from to to"
+    parsed = BurlRecipe::Parser.note(text)
+    BurlRecipe::Vocabulary.public_clauses(parsed, "Move tasks from", 7_i64).map(&.pattern)
+      .should eq(["Move tasks from {from: note} to {to: note}"])
+    BurlRecipe::Vocabulary.private_clauses(parsed, "Move tasks from", 7_i64).map(&.pattern)
+      .should eq(["Move tasks from {from: note} matching {q: text} to {to: note}"])
+  end
+
+  # Predicted: each form lints clean, and its step calls that form's id.
+  it "lints both forms clean and calls burl's own verb" do
+    host = tasks_from_host
+    vocabulary = stdlib_vocabulary(host)
+    [%(Move tasks from [[Inbox]] to [[Today]]), %(Move tasks from [[Inbox]] matching "+home" to [[Today]])].each do |step|
+      recipe = "Recipe: R\n  #{step}"
+      BurlRecipe::Linter.new(recipe, vocabulary, BurlRecipe::Graph.new(vocabulary), 1_i64, title: "R").run.reject(&.info).should be_empty
+      tasks_from_run(host, step).records[0].step.verb_note.should eq(step.includes?("matching") ? BurlRecipe::Stdlib::MOVE_MATCHING : BurlRecipe::Stdlib::MOVE_FROM)
+    end
+  end
+
+  # Predicted: with no filter it moves every top-level task, the done one
+  # too, in order: Tasks of then Move, nothing hidden.
+  it "moves every task, open and done" do
+    host = tasks_from_host
+    run = tasks_from_run(host, %(Move tasks from [[Inbox]] to [[Today]]))
+    run.run!
+    run.status.done?.should be_true
+    host.lines(1_i64).should be_empty
+    host.lines(2_i64).should eq(["Walk +health", "Buy stamps +home", "x 2026-12-20 Water plants +home", "Read a book +fun"])
+  end
+
+  # Predicted: with matching it moves the tasks the query matches, done
+  # ones included, and leaves the rest.
+  it "moves the tasks a query matches, open and done" do
+    host = tasks_from_host
+    run = tasks_from_run(host, %(Move tasks from [[Inbox]] matching "+home" to [[Today]]))
+    run.run!
+    run.status.done?.should be_true
+    host.lines(1_i64).should eq(["Read a book +fun"])
+    host.lines(2_i64).should eq(["Walk +health", "Buy stamps +home", "x 2026-12-20 Water plants +home"])
+  end
+
+  # Predicted: its text is Tasks of then Move, with no status filter, in
+  # each form.
+  it "reads the tasks with no hidden filter, then moves them" do
+    {BurlRecipe::Stdlib::MOVE_FROM => "Tasks of from as mine", BurlRecipe::Stdlib::MOVE_MATCHING => "Tasks of from matching q as mine"}.each do |id, read|
+      text = BurlRecipe::Stdlib::VERBS.find! { |v| v[0] == id }[2]
+      text.lines.map(&.strip).reject { |l| l.empty? || l.includes?(':') }.should eq([read, "Move mine to to"])
+    end
   end
 end

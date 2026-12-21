@@ -113,6 +113,35 @@ describe "Tasks of ... matching (plan 430, RL8 unit 6)" do
     run.bindings["got"].as(BurlRecipe::Tasks).item_labels.should eq ["Buy stamps +home due:2026-12-21"]
   end
 
+  # Predicted (Paul, 2026-12-21, REVIEW 2786 Q3: "The run's day: today,
+  # tomorrow and yesterday after due:, due_before: and due_after: are
+  # dates"): the host is asked with each such word made a date, a leading
+  # - kept; the same words elsewhere, and any other value after those
+  # keys, reach the host as written.
+  it "asks the host with today, tomorrow and yesterday after a due key made dates" do
+    host = MatchingHost.new
+    run = matching_run(host, %(  Tasks of [[Inbox]] matching "+home due:today" as a\n) +
+                             %(  Tasks of [[Inbox]] matching "due_before:tomorrow -due_after:yesterday" as b\n) +
+                             %(  Tasks of [[Inbox]] matching "today due:someday +tomorrow" as c))
+    run.status.done?.should be_true
+    host.asked.map(&.[0]).should eq ["+home due:2026-12-21",
+                                     "due_before:2026-12-22 -due_after:2026-12-20",
+                                     "today due:someday +tomorrow"]
+    run.bindings["a"].as(BurlRecipe::Tasks).item_labels.should eq ["Buy stamps +home due:2026-12-21"]
+  end
+
+  # Predicted (burl-coordinator, 2026-12-21, frame rl6-match-01): the
+  # preview of a step whose query held a date word carries the query as it
+  # runs, which the panel shows under the step; a query with none carries
+  # nothing, and the panel adds no line.
+  it "gives the preview the query as it runs when a date word was made a date" do
+    body = "Recipe: R\n  Tasks of [[Inbox]] matching \"+home due:today\" as a\n  Tasks of [[Inbox]] matching \"+home\" as b"
+    vocabulary = matching_vocab(MatchingHost.new)
+    reads = BurlRecipe::Calls.step_reads(body, vocabulary)
+    run = BurlRecipe::Run.new(MatchingHost.new, BurlRecipe::Run.planned(reads.select(&.block.== 1), reads, vocabulary, nil), Time.utc(2026, 12, 21))
+    run.preview.map(&.query).should eq ["+home due:2026-12-21", nil]
+  end
+
   # Predicted: every filter holds; matching narrows what status kept.
   it "holds with every other filter" do
     host = MatchingHost.new

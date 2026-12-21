@@ -225,7 +225,7 @@ describe "burl's own list steps (plan 430, RL8 unit 4b1)" do
       notes = Burl::Notes.new(db.db)
       vocabulary = Burl::Recipe::Vocabulary.of(notes)
       sigs = Burl::Recipe::Complete.steps("Move", vocabulary).map(&.signature)
-      sigs.select(&.burl_own?).map(&.note_id).should eq([BurlRecipe::Stdlib::MOVE, BurlRecipe::Stdlib::MOVE_OPEN])
+      sigs.select(&.burl_own?).map(&.note_id).should eq([BurlRecipe::Stdlib::MOVE, BurlRecipe::Stdlib::MOVE_OPEN, BurlRecipe::Stdlib::MOVE_FROM])
       sigs.find(&.burl_own?).not_nil!.note_id.should eq(BurlRecipe::Stdlib::MOVE)
       sigs.index(&.burl_own?).not_nil!.should be > sigs.rindex(&.origin.built_in?).not_nil!
       sigs.none? { |s| s.name == "tasks.move" || s.name == "rows.add" }.should be_true
@@ -319,15 +319,36 @@ end
 # Move; task.move stays for the MCP tool.
 describe "burl's own Move open tasks of (plan 430, RL8 unit 4b2)" do
   # Predicted: typing "Move open" offers burl's own Move open tasks of once,
-  # after the built-ins, and task.move not at all.
+  # after the built-ins, and task.move not at all. Since the rest of RL8
+  # unit 6 it also offers burl's own Move tasks from: "move" and "open" are
+  # both in its Doc line, "Moves every task, open and done" (rank 3).
   it "offers burl's own Move open tasks of in the completer, not task.move" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       vocabulary = Burl::Recipe::Vocabulary.of(notes)
       sigs = Burl::Recipe::Complete.steps("Move open", vocabulary).map(&.signature)
-      sigs.select(&.burl_own?).map(&.note_id).should eq([BurlRecipe::Stdlib::MOVE_OPEN])
+      sigs.select(&.burl_own?).map(&.note_id).should eq([BurlRecipe::Stdlib::MOVE_OPEN, BurlRecipe::Stdlib::MOVE_FROM])
       sigs.none?(&.name.== "task.move").should be_true
       sigs.find(&.burl_own?).not_nil!.label.should eq("Move open tasks of")
+    end
+  end
+
+  # Predicted (RL8 unit 6, burl-coordinator 2026-12-21): burl's own Move
+  # tasks from, with and without matching, is one row, a family as Make
+  # note's five are, showing the form the typed words match: the one
+  # without matching when both do, the one with it when only it does.
+  it "offers Move tasks from as one row, showing the form the words match" do
+    with_test_db do |db|
+      vocabulary = Burl::Recipe::Vocabulary.of(Burl::Notes.new(db.db))
+      family = ->(q : String) do
+        Burl::Recipe::Complete.steps(q, vocabulary).map(&.signature)
+          .select { |s| {BurlRecipe::Stdlib::MOVE_FROM, BurlRecipe::Stdlib::MOVE_MATCHING}.includes?(s.note_id) }
+          .map(&.pattern)
+      end
+      family.call("Move tasks").should eq(["Move tasks from {from: note} to {to: note}"])
+      family.call("Move tasks from matching").should eq(["Move tasks from {from: note} matching {q: text} to {to: note}"])
+      family.call("Arch").should eq(["Move tasks from {from: note} matching {q: text} to {to: note}"])
+      family.call("Frob").should be_empty
     end
   end
 

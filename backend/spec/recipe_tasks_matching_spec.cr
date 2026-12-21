@@ -54,14 +54,26 @@ describe "Tasks of ... matching, in a notebook (plan 430, RL8 unit 6)" do
     tm_got(%(matching "-+home")).should eq ["Read a book +fun @couch due:2026-12-21"]
   end
 
+  # Predicted (Paul, 2026-12-21, REVIEW 2786 Q3: "The run's day: today,
+  # tomorrow and yesterday after due:, due_before: and due_after: are
+  # dates"): the date words are the run's day and the days either side.
+  it "reads today, tomorrow and yesterday after a due key as the run's days" do
+    tm_got(%(matching "+home due:today"))
+      .should eq ["Buy stamps +home due:2026-12-21", "Water plants +home due:2026-12-21"]
+    tm_got(%(matching "due:tomorrow")).should eq ["Call plumber +home due:2026-12-22"]
+    tm_got(%(matching "due_after:today")).should eq ["Call plumber +home due:2026-12-22"]
+    tm_got(%(matching "+home due_before:tomorrow -due:yesterday"))
+      .should eq ["Buy stamps +home due:2026-12-21", "Water plants +home due:2026-12-21"]
+  end
+
   # Predicted (burl-coordinator, 2026-12-21): a due bound that is no day
   # fails the step, in the preview first, naming a day to write instead.
   it "fails a due bound that is no day" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       notes.create(nil, "Inbox", format: "todotxt", body: TM_INBOX)
-      body = %(Recipe: R\n  Tasks of [[Inbox]] matching "due_before:tomorrow" as got)
-      text = "due_before:tomorrow is no filter: a due bound is a day, as due_before:2026-12-21."
+      body = %(Recipe: R\n  Tasks of [[Inbox]] matching "due_before:someday" as got)
+      text = "due_before:someday is no filter: a due bound is a day, as due_before:2026-12-21."
       tm_run(notes, body).preview[0].reason.should eq("would fail: #{text}")
       run = tm_run(notes, body)
       run.run!
