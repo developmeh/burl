@@ -171,10 +171,19 @@ module Burl
 
       # Reads a body that failed again, once a frame, until it reads or
       # the notebook is latched. A torn read's note comes back whole.
+      #
+      # The flag is left to `#readable_body_blocks`, which clears it when the
+      # text reads and sets it again when it does not, so a reload cut short
+      # before it reaches the text is tried again on the next frame. Nothing
+      # in `#reload_body_from_tree!` reads the notebook before the text
+      # today; this keeps the retry from depending on that.
       private def retry_unread_body! : Nil
         return unless @body_unread
-        @body_unread = false
-        reload_body_from_tree! unless damaged?
+        if damaged?
+          @body_unread = false
+        else
+          reload_body_from_tree!
+        end
       end
     end
   end
