@@ -175,6 +175,7 @@ module Burl
         end
         day = run_day(args)
         fields = row_fields(args)
+        check_title_fields!(args.text("title"), fields)
         # A row's fields fill `{field}` in the title too, as in the
         # template: `Make note "{name}" ... with {row: row}` (plan 430, RL4;
         # RL8 unit 4b1). The run's day words win over a field so named.
@@ -231,6 +232,11 @@ module Burl
         {} of String => String
       end
 
+      # A title's `{field}` that the row has not got: nothing here, where
+      # no row is given; `NoteFromTemplateOne` checks its row.
+      protected def check_title_fields!(title : String, fields : Hash(String, String)) : Nil
+      end
+
       # Every child a person can select. A smart view under the template is
       # not copied: it is written through its own path, not `Notes#create`.
       private def children_of(notes : Notes, id : Int64) : Array(Note)
@@ -280,6 +286,18 @@ module Burl
         fields = raw.as_h? || raise Refused.new("a row must be an object of fields; nothing was made")
         fields.to_h do |field, cell|
           {field, cell.as_s? || raise Refused.new("the row's #{field} must be text; nothing was made")}
+        end
+      end
+
+      # A title naming a column the row has not got fails, naming it, rather
+      # than making a note titled `{nom}`. Lint checks this when the step
+      # writes its table; a row a name holds is checked here, once it is read
+      # (RL8 unit 5).
+      protected def check_title_fields!(title : String, fields : Hash(String, String)) : Nil
+        title.scan(/\{([^{}]*)\}/) do |m|
+          name = m[1]
+          next if fields.has_key?(name) || Placeholders::NAMES.includes?(name)
+          raise Refused.new("the row has no column #{name}; its columns are #{fields.keys.join(", ")}; nothing was made")
         end
       end
     end

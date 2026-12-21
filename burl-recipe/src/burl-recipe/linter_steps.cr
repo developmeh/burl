@@ -57,6 +57,10 @@ module BurlRecipe
     # known, so nil: that step's `{word}`s are not checked until it does.
     private def fields(slots : Array({Slot, Token})) : Array(String)?
       slots.each do |slot, token|
+        # A row or rows a name holds has its columns known only once it is
+        # read, so its fields are left to the run, which fills them or
+        # fails naming the column (RL8 unit 5, slice example 2).
+        return nil if (slot.kind.rows? || slot.kind.row?) && token.kind.word?
         # One row as a JSON object names its fields as rows do (RL8 4b1).
         next unless (slot.kind.set? || slot.kind.row?) && token.kind.json?
         return nil unless token.closed && Sets.parses?(token.text)
