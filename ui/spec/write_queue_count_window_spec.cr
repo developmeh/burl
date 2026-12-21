@@ -41,6 +41,16 @@ class Burl::UI::App
     end
   end
 
+  # Another program deletes note `id` while nothing holds the lock.
+  def wqcw_delete_elsewhere!(path : String, id : Int64) : Nil
+    other = Burl::Database.open(path)
+    begin
+      Burl::Deleted.trash!(Burl::Notes.new(other.db), id)
+    ensure
+      other.close
+    end
+  end
+
   # A note as the notebook has it.
   def wqcw_note(id : Int64) : Burl::Note
     @notes.find(id).not_nil!
@@ -241,9 +251,11 @@ describe "the queue drain's span (plan 2623 slice 3)" do
 end
 
 # A change set aside left the queue but did not land: the span counts it
-# apart, so `landed` never claims it. Predicted: Other renamed, then moved
-# under Kept, which the other program archives meanwhile; the rename
-# lands, and the move into an archived note is refused and set aside.
+# apart, so `landed` never claims it. Predicted: Other renamed, and a new
+# note made under Kept, which the other program archives meanwhile; the
+# rename lands, and the new note, which an archived note does not take,
+# is set aside. (A move into an archived note is no longer set aside but
+# not made: REVIEW 2768, below.)
 describe "the queue drain's span, when a change is set aside" do
   it "counts the change set aside apart from the ones that landed" do
     collected = [] of Burl::OTel::Span
@@ -253,7 +265,8 @@ describe "the queue drain's span, when a change is set aside" do
         wqcw_hold_lock(path) do
           app.spec_select!(other)
           wqcw_frame(app) { app.spec_step("rename,type:Shopping,rename-commit") }
-          wqcw_frame(app) { app.spec_step("indent") }
+          app.spec_select!(kept)
+          wqcw_frame(app) { app.spec_step("create-child,escape") }
           app.wqcw_probe!
         end
         app.wqcw_archive_elsewhere!(path, kept)
@@ -264,6 +277,121 @@ describe "the queue drain's span, when a change is set aside" do
     drain = collected.reverse_each.find! { |span| span.name == "burl.ui.queue_drain" }
     drain.attributes["burl.queue.landed"].should eq(1_i64)
     drain.attributes["burl.queue.set_aside"].should eq(1_i64)
+  end
+end
+
+# A waiting move the notebook does not take is not made, and the save
+# zone says why until the next change (plan 2623, REVIEW 2768, Paul's
+# answers: items 1 and 2 as drawn). Other is indented under Kept while the
+# lock is held, and the other program changes Kept meanwhile.
+describe "the footer when a waiting move does not land (REVIEW 2768)" do
+  # Frame w4-parent-archived: no longer set aside, so nothing goes to the
+  # recovered folder.
+  it "says the note was not moved because its new parent was archived, and keeps nothing aside" do
+    collected = [] of Burl::OTel::Span
+    tracer = Burl::OTel::Tracer.new(->(span : Burl::OTel::Span) { collected << span; nil })
+    Burl::Trace.with_tracer(tracer) do
+      wqcw_window do |app, path, kept, other|
+        wqcw_hold_lock(path) do
+          app.spec_select!(other)
+          wqcw_frame(app) { app.spec_step("indent") }
+          app.wqcw_probe!
+        end
+        app.wqcw_archive_elsewhere!(path, kept)
+        app.wqcw_probe!
+        app.queue_waiting?.should be_false
+        app.footer_save_state.should eq("Other was not moved: Kept was archived meanwhile")
+        app.wqcw_note(other).parent_id.should be_nil
+        Dir.exists?(ENV[Burl::UI::Recovered::DIR_ENV]).should be_false
+        # Until the next change: typing leaves the body unsaved, and the
+        # next frame's drain clears the line, as it does q7-2's.
+        app.spec_select!(other)
+        wqcw_frame(app) { app.spec_step("edit-body,type: more") }
+        app.wqcw_probe!
+        app.footer_save_state.should_not contain("was not moved")
+      end
+    end
+    # The span counts it apart: not landed, and not set aside.
+    drain = collected.reverse_each.find! { |span| span.name == "burl.ui.queue_drain" && span.attributes["burl.queue.not_moved"]? }
+    drain.attributes["burl.queue.not_moved"].should eq(1_i64)
+    drain.attributes["burl.queue.landed"].should eq(0_i64)
+    drain.attributes["burl.queue.set_aside"].should eq(0_i64)
+  end
+
+  # The real window's order (burl-coordinator, 2026-12-21): typing spans
+  # frames, so a drain runs between the typing and the Escape that saves
+  # it. Type-then-Escape is a change, and the line is gone after it.
+  it "clears the line when a person types and then presses Escape" do
+    wqcw_window do |app, path, kept, other|
+      wqcw_hold_lock(path) do
+        app.spec_select!(other)
+        wqcw_frame(app) { app.spec_step("indent") }
+        app.wqcw_probe!
+      end
+      app.wqcw_archive_elsewhere!(path, kept)
+      app.wqcw_probe!
+      app.footer_save_state.should eq("Other was not moved: Kept was archived meanwhile")
+      app.spec_select!(other)
+      wqcw_frame(app) { app.spec_step("edit-body,type: more") }
+      app.wqcw_probe!
+      wqcw_frame(app) { app.spec_step("escape") }
+      app.footer_save_state.should_not contain("was not moved")
+      app.wqcw_note(other).body.should contain("more")
+    end
+  end
+
+  # Item 2, frame w3b-parent-deleted-not-moved: where the notebook has it,
+  # not the top of the tree.
+  it "says the note was not moved because its new parent was deleted, and leaves it where it was" do
+    wqcw_window do |app, path, kept, other|
+      wqcw_hold_lock(path) do
+        app.spec_select!(other)
+        wqcw_frame(app) { app.spec_step("indent") }
+        app.wqcw_probe!
+      end
+      app.wqcw_delete_elsewhere!(path, kept)
+      app.wqcw_probe!
+      app.footer_save_state.should eq("Other was not moved: Kept was deleted meanwhile")
+      app.wqcw_note(other).parent_id.should be_nil
+    end
+  end
+end
+
+# Why a waiting move was not made, as the backend says it.
+alias WqcwWhy = Burl::WriteQueue::NotMoved::Why
+
+describe "Burl::UI::Footer.not_moved" do
+  it "says why one note was not moved, for each reason" do
+    line = ->(nm : Burl::WriteQueue::NotMoved) { Burl::UI::Footer.not_moved([nm]) }
+    line.call(Burl::WriteQueue::NotMoved.new("n", WqcwWhy::Archived, title: "Second root note"))
+      .should eq("Second root note was not moved: it was archived meanwhile")
+    line.call(Burl::WriteQueue::NotMoved.new("n", WqcwWhy::Deleted, title: "Second root note"))
+      .should eq("Second root note was not moved: it was deleted meanwhile")
+    line.call(Burl::WriteQueue::NotMoved.new("n", WqcwWhy::Gone, title: "Second root note"))
+      .should eq("Second root note was not moved: it is gone")
+    line.call(Burl::WriteQueue::NotMoved.new("n", WqcwWhy::ParentArchived, "p", "Second root note", "Welcome"))
+      .should eq("Second root note was not moved: Welcome was archived meanwhile")
+    line.call(Burl::WriteQueue::NotMoved.new("n", WqcwWhy::ParentDeleted, "p", "A nested note", "Second root note"))
+      .should eq("A nested note was not moved: Second root note was deleted meanwhile")
+    line.call(Burl::WriteQueue::NotMoved.new("n", WqcwWhy::ParentGone, "p", "A nested note", "Second root note"))
+      .should eq("A nested note was not moved: Second root note is gone")
+    line.call(Burl::WriteQueue::NotMoved.new("n", WqcwWhy::ParentUnder, "p", "Examples", "Welcome"))
+      .should eq("Examples was not moved: Welcome is now under it")
+  end
+
+  # A window reopened after a crash never saw the titles of notes gone
+  # before it landed.
+  it "says a note, or the note it was moved under, when a title is not known" do
+    Burl::UI::Footer.not_moved([Burl::WriteQueue::NotMoved.new("n", WqcwWhy::Gone)])
+      .should eq("A note was not moved: it is gone")
+    Burl::UI::Footer.not_moved([Burl::WriteQueue::NotMoved.new("n", WqcwWhy::ParentGone, "p", "Other")])
+      .should eq("Other was not moved: the note it was moved under is gone")
+  end
+
+  # Item 1: several in one landing, one counted line.
+  it "counts several in one line" do
+    moves = %w[a b c].map { |sid| Burl::WriteQueue::NotMoved.new(sid, WqcwWhy::Archived, title: sid) }
+    Burl::UI::Footer.not_moved(moves).should eq("3 moves did not land: the notes changed meanwhile")
   end
 end
 

@@ -7262,6 +7262,21 @@ queue-held-move-shown	down,indent	4	1280x800
 queue-count-burl-mcp	down,rename,type:Groceries,rename-commit,up,edit-body,type:Call the plumber,newline,escape	200	1280x800
 queue-count-another-program	down,rename,type:Groceries,rename-commit,up,edit-body,type:Call the plumber,newline,escape	200	1280x800
 #
+# --- plan 2623, REVIEW 2768 (Paul's answers): your other burl window, and
+# a waiting move the notebook does not take ---------------------------------
+#
+#   queue-count-other-window      frame h1: the count's two changes, the
+#                                 holder standing in for a burl window this
+#                                 user runs (`never as:burl-ui`)
+#   queue-not-moved-parent-gone   frame w3b's rule: Second root note
+#                                 indented under Welcome while held; the
+#                                 lock comes back at frame 20 with Welcome
+#                                 deleted for good, so the move is not made
+#                                 and the save zone says why; photographed
+#                                 at frame 60
+queue-count-other-window	down,rename,type:Groceries,rename-commit,up,edit-body,type:Call the plumber,newline,escape	200	1280x800
+queue-not-moved-parent-gone	down,indent	60	1280x800
+#
 # Plan 285, HELDRAISE (Paul's answers on note 866, 2026-10-30): an
 # upgrade that raises leaves the window held, and the save zone says
 # `couldn't become writable - <reason> - reopen to edit` in place of the

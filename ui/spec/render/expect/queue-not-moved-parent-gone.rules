@@ -1,0 +1,14 @@
+# Plan 2623, REVIEW 2768 items 1 and 2 (frame w3b, Paul: the move is not
+# made): "Second root note" indented under Welcome while another program
+# holds the lock; that program gives the lock back at frame 20 having
+# deleted Welcome and everything under it for good
+# (`external/queue-not-moved-parent-gone.write`). The move is not made,
+# so the note stays at the top of the tree, where the notebook has it,
+# and the save zone says why, naming Welcome by the title it had when
+# the move was made. Before REVIEW 2768 the tree read the same (a move
+# under a parent gone landed at the top) and the save zone said nothing. Photographed at
+# frame 60, after the landing re-read the tree.
+mode Tree
+row 0 title Second root note
+row 0 depth 0
+footer_save Second root note was not moved: Welcome is gone

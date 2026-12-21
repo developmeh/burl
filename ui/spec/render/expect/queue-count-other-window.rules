@@ -1,0 +1,7 @@
+# Plan 2623, REVIEW 2768 item 3 (frame h1, Paul: yes): the same two
+# changes as `queue-count-burl-mcp`, the holder standing in for a burl
+# window this user runs (`external/queue-count-other-window.hold`), so the
+# save zone names your other burl window.
+mode Tree
+row 1 title Groceries
+footer_save 2 changes waiting for your other burl window

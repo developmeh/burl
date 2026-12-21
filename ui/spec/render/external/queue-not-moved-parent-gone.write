@@ -1,0 +1,1 @@
+frame:20:DELETE FROM notes WHERE id IN (1, 2, 3, 4, 5)

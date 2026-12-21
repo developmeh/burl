@@ -17,8 +17,10 @@ private def lh_dir(&)
 end
 
 # A fake `/proc` with one process in it.
-private def lh_proc(dir : String, pid : Int32, comm : String?, cmdline : Array(String)? = nil) : Nil
+# `uid`, when given, is the real uid its `status` lists.
+private def lh_proc(dir : String, pid : Int32, comm : String?, cmdline : Array(String)? = nil, uid : UInt32? = nil) : Nil
   Dir.mkdir_p(File.join(dir, pid.to_s))
+  uid.try { |real| File.write(File.join(dir, pid.to_s, "status"), "Name:\t#{comm}\nUmask:\t0022\nUid:\t#{real}\t#{real}\t#{real}\t#{real}\nGid:\t100\t100\t100\t100\n") }
   comm.try { |name| File.write(File.join(dir, pid.to_s, "comm"), "#{name}\n") }
   cmdline.try { |args| File.write(File.join(dir, pid.to_s, "cmdline"), args.join('\0') + '\0') }
 end
@@ -100,6 +102,29 @@ describe Burl::LockHolder do
         ensure
           Burl::LockHolder.stands_in_for = nil
         end
+      end
+    end
+
+    # REVIEW 2768 item 3 (frame h1): a burl window run by this user, by
+    # either name it gives: `burl-ui`, or nix's wrapper, `comm` cut to 15
+    # characters.
+    it "names a burl window this user runs as your other burl window" do
+      lh_dir do |root|
+        me = LibC.getuid.to_u32
+        lh_proc(root, 46, "burl-ui", ["burl-ui", "/home/someone/secret plans.burl"], uid: me)
+        Burl::LockHolder.name_of_pid(46, root).should eq("your other burl window")
+        lh_proc(root, 47, ".burl-ui-wrappe", ["/nix/store/x/bin/.burl-ui-wrapped"], uid: me)
+        Burl::LockHolder.name_of_pid(47, root).should eq("your other burl window")
+      end
+    end
+
+    # Another user's window still reads as "another program".
+    it "names nothing for another user's burl window, or a window whose user cannot be read" do
+      lh_dir do |root|
+        lh_proc(root, 48, "burl-ui", ["burl-ui"], uid: LibC.getuid.to_u32 &+ 1)
+        Burl::LockHolder.name_of_pid(48, root).should be_nil
+        lh_proc(root, 49, ".burl-ui-wrappe", ["burl-ui"])
+        Burl::LockHolder.name_of_pid(49, root).should be_nil
       end
     end
 
