@@ -4,6 +4,8 @@
 
 **Proposed** (2026-12-21, sec-hostkey; plan 2622, HK6f). Supersedes ADR-0034 section 10, "Host authentication: a fingerprint, with a symmetric key behind it". Records decisions Paul made on plan 2622 between 2026-12-13 and 2026-12-20. Read at master `55bdf479`.
 
+**Accepted 2026-12-21** (Paul, plan 2622): the guide, man page, CONTRIBUTING and ADR changes of HK6f are approved as written, and this record with them.
+
 ## Context and Problem Statement
 
 This record covers how a phone or a desk knows that the computer answering at an address is the computer it paired with, or pulled from before. It is for anyone changing `serve/`, the phone's pairing, the router's pairing, or the files burl keeps in its config folder.
