@@ -229,6 +229,21 @@ describe "the linter on a step given rows (RL4)" do
     set_lint(%(Recipe: R\n  Make {"name": "Ana"} under [[People]]))
       .should eq [{2, "Make's {title} is text; a JSON value is rows."}]
   end
+
+  # Predicted (RL8 unit 5, slice example 2): a row a name holds has its
+  # columns known only once it is read, so `{name}` in the title is left
+  # to the run, which fills it from the row or fails naming the column.
+  it "leaves a row's fields to the run when a name holds the row" do
+    vocabulary = own_vocab
+    body = "Recipe: Add the team\n  Rows of [[People]] as team\n  Make pages for team under [[People]]\n\n" \
+           "Verb: Make pages for {person: row} under {parent: note}\n  Doc: One page.\n  person: the row\n  parent: where it goes\n" \
+           "  Make note \"{name}\" under parent from template [[Person]] with person\n\n" \
+           "Verb: Make pages for {team: rows} under {parent: note}\n  Doc: The first, then the rest.\n  team: the rows\n  parent: where they go\n" \
+           "  Decompose team as person and others\n  Make pages for person under parent\n  Make pages for others under parent\n\n" \
+           "Verb: Make pages for {team: no rows} under {parent: note}\n  Doc: No one is left.\n  team: the rows\n  parent: unused"
+    BurlRecipe::Linter.new(body, vocabulary, BurlRecipe::Graph.new(vocabulary), 1_i64, title: "R").run
+      .reject(&.info).map { |p| {p.line, p.message} }.should be_empty
+  end
 end
 
 describe "running a step given rows, through burl's own Make note (RL4; RL8 unit 4b1)" do
