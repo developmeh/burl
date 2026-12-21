@@ -389,10 +389,12 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	names something else -- reaching the LAN is a second,
 	explicit decision. Serves read-only unless *--receive=true*, which
 	also lets other devices post a *.burl* back (one holding the code,
-	or one paired with this host), to be merged into _PATH_. The host's key lives in *serve_host_key* (see
-	FILES) and outlives the session; its fingerprint is what a client
-	pins on first use. A client holding the code also learns this
-	machine's name, which it shows and never trusts.
+	or one paired with this host), to be merged into _PATH_. The host's
+	keys live in *serve_host_key* and *serve_host_key_ed25519* (see
+	FILES) and outlive the session. *serve* prints the key pair's
+	fingerprint, *v2:...*, and a client pins both keys on first use. A
+	client holding the code also learns this machine's name, which it
+	shows and never trusts.
 
 	The code changes every 30 seconds, and *serve* prints each new one
 	only when its output is a terminal. Anywhere else, such as a
@@ -433,7 +435,7 @@ assistant: *burl-mcp*(1) offers no tool that merges or resolves.
 	- the notebook's file name and this machine's host name, as
 	  "notes on nixos";
 	- the address and port;
-	- the fingerprint of *serve_host_key*.
+	- the fingerprints of *serve_host_key_ed25519* and *serve_host_key*.
 
 	It never carries the notes or the code. Routers do not forward it,
 	and *serve* answers a question for it only from a link-local or
@@ -814,6 +816,13 @@ pins the serving host's fingerprint the first time it is used, in
 own screen -- the only check that covers a first use, before a
 fingerprint has been pinned.
 
+A host on an older burl offers no key pair. The first time a network
+verb meets one, it stops with "Update burl on <computer>, then pull
+again." (*send*: "then send again."), exits 1 and writes nothing; a
+host pinned before goes on with its old key. *--fingerprint* takes
+either spelling, *v2:...* or *SHA256:...*, and a host that offers a key
+pair is pinned in *known_host_keys* as well.
+
 # EXIT STATUS
 
 *0*
@@ -854,13 +863,22 @@ These files live in *~/.config/burl/* on Linux and
 set, wins on both: the directory is then *$XDG_CONFIG_HOME/burl/*.
 
 *serve_host_key*
-	This host's long-lived key, written on first *serve*.
+	This host's older key, written on first *serve*, still checked by
+	burls that have not updated.
 *serve_host_key_ed25519*
 	This host's Ed25519 key pair, written beside *serve_host_key* on
 	first *serve*, mode 0600.
+*serve_host_statement_*...
+	One owner key's signed statement that this host's key pair is its
+	own, written by *router sign-key*, *router accept* or the Serve
+	panel's Sign button.
 *known_hosts*
 	Fingerprints pinned the first time a network verb reaches a host,
 	one per host.
+*known_host_keys*
+	The key pair each pinned host offered, one line per host beside its
+	*known_hosts* line, with the owner key whose statement vouches for
+	it.
 *recent_hosts*
 	The hosts this machine has pulled from or sent to, one line each
 	with its port, the time and its name, rewritten after each finished
