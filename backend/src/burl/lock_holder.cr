@@ -10,7 +10,9 @@ module Burl
   # of the WRITE lock over that byte of that file.
   #
   # **It names only programs burl knows, by the name the process gives**
-  # (its `comm`): burl-mcp, and burl-backend's router. Anything else is
+  # (its `comm`): burl-mcp, burl-backend's router, and a burl window this
+  # user runs (REVIEW 2768 item 3), by its real uid in `status`; another
+  # user's window is not named. Anything else is
   # nil, which the footer says as "another program", so neither a program
   # name nor any part of a command line it was started with reaches the
   # footer. The one argument read is burl-backend's first, to tell the
@@ -24,6 +26,10 @@ module Burl
     # The byte of `-shm` SQLite's WAL write lock covers.
     WRITE_LOCK_BYTE = 120_i64
     ROUTER          = "the router"
+    OTHER_WINDOW    = "your other burl window"
+    # The names a burl window gives: `burl-ui`, and nix's wrapper,
+    # `.burl-ui-wrapped`, which `comm` cuts to 15 characters.
+    WINDOWS = {"burl-ui", ".burl-ui-wrappe"}
 
     # The `-shm` file as `/proc/locks` names it: `MAJOR:MINOR:INODE`, the
     # device numbers in hex.
@@ -66,23 +72,36 @@ module Burl
     end
 
     # A program burl knows, by its `comm` and, for burl-backend, its first
-    # argument; nil for every other.
-    def self.name(comm : String, first_argument : String?) : String?
+    # argument, and for a burl window, whether this user runs it; nil for
+    # every other.
+    def self.name(comm : String, first_argument : String?, own : Bool = false) : String?
       case comm
       when "burl-mcp"     then "burl-mcp"
       when "burl-backend" then first_argument == "router" ? ROUTER : nil
+      when .in?(WINDOWS)  then own ? OTHER_WINDOW : nil
       end
     end
 
     # `pid`'s name, read from `proc_root`, or nil.
     def self.name_of_pid(pid : Int32, proc_root : String = PROC) : String?
       if pid == Process.pid && (standing_in = stands_in_for)
-        return name(standing_in, nil)
+        return name(standing_in, nil, own: true)
       end
       comm = File.read(File.join(proc_root, pid.to_s, "comm")).chomp
-      name(comm, comm == "burl-backend" ? first_argument(pid, proc_root) : nil)
+      name(comm, comm == "burl-backend" ? first_argument(pid, proc_root) : nil,
+        own: WINDOWS.includes?(comm) && own?(pid, proc_root))
     rescue File::Error | IO::Error
       nil
+    end
+
+    # Does this user run `pid`? Its real uid, the first of `status`'s
+    # `Uid:` line, against ours.
+    private def self.own?(pid : Int32, proc_root : String) : Bool
+      File.each_line(File.join(proc_root, pid.to_s, "status")) do |line|
+        next unless line.starts_with?("Uid:")
+        return line.split[1]?.try(&.to_u32?) == LibC.getuid.to_u32
+      end
+      false
     end
 
     private def self.first_argument(pid : Int32, proc_root : String) : String?

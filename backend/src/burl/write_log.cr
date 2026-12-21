@@ -148,9 +148,11 @@ module Burl
       end
     end
 
-    # One row of the log, as replay reads it.
+    # One row of the log, as replay reads it. `from_parent`, the note's
+    # parent when the change was made, is read only by the window's queue
+    # (`Notes#replay_queued_move!`).
     record Entry, seq : Int64, at : String, note : String, kind : String,
-      base : String?, change : String, by : String? do
+      base : String?, change : String, by : String?, from_parent : String? = nil do
       # The base's `[stable_id, text]` pairs, or nil when there is none to
       # trust: `"unknown"`, NULL, or anything that is not that JSON.
       def known_base : Array({String, String})?

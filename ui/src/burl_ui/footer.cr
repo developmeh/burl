@@ -185,6 +185,25 @@ module Burl
         end
       end
 
+      # Plan 2623, REVIEW 2768 items 1 and 2 (frames w1 to w4, w3b): a
+      # waiting move the notebook did not take, and why. One is named;
+      # several in one landing are counted.
+      def self.not_moved(moves : Array(Burl::WriteQueue::NotMoved)) : String
+        return "#{moves.size} moves did not land: the notes changed meanwhile" unless moves.size == 1
+        move = moves.first
+        parent = move.parent_title || "the note it was moved under"
+        why = case move.why
+              in .archived?        then "it was archived meanwhile"
+              in .deleted?         then "it was deleted meanwhile"
+              in .gone?            then "it is gone"
+              in .parent_archived? then "#{parent} was archived meanwhile"
+              in .parent_deleted?  then "#{parent} was deleted meanwhile"
+              in .parent_gone?     then "#{parent} is gone"
+              in .parent_under?    then "#{parent} is now under it"
+              end
+        "#{move.title || "A note"} was not moved: #{why}"
+      end
+
       # Plan 2623 slice 2a, interim until slice 7 queues record kinds: a
       # change the queue does not keep yet, made while another program
       # holds the notebook. `what` is the thing and its outcome, "File not

@@ -1241,10 +1241,14 @@ until app.leave_frame_loop?(Raylib.close_window?)
   # which refresh these surfaces themselves and so witness nothing. See
   # `external_write.cr` for why it takes SQL rather than a verb, and why
   # it must open its own connection.
-  Burl::UI::ExternalWrite.apply_if_due!(app.db.path, app.frame)
-  # Open 360's render hook: the held lock is given back at its named
-  # frame, before `app.update`, for `ExternalWrite`'s reason above.
+  #
+  # Open 360's render hook goes first: the held lock is given back at its
+  # named frame, before `app.update`, for the same reason, and before the
+  # write, so a write named for the release frame is the other program
+  # changing the notebook the moment it lets go, before the window's
+  # queue lands (plan 2623, REVIEW 2768). Until then no scenario had both.
   hold_lock.try(&.tick(app.frame))
+  Burl::UI::ExternalWrite.apply_if_due!(app.db.path, app.frame)
   # A script's `frame:<n>` segment, here for the same reason: before
   # `app.update`, after n frames have drawn. After the write above, so a
   # segment and a write named for one frame run in that order.

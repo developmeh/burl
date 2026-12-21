@@ -1410,14 +1410,20 @@ module Burl
     # to one is that note's whole text as the window last held it, written
     # with no base and no line ids (`WriteQueue#append!`), and lands as the
     # text it is: nobody else has had the note to change (slice 2b).
+    #
+    # `not_moved` gathers the queue's moves the notebook does not take,
+    # by the note's `stable_id` (`#replay_queued_move!`, REVIEW 2768).
     def land_queued!(entries : Array(WriteLog::Entry), key : String, through : Int64,
                      titles : Hash(String, String)? = nil,
                      unapplied : Array(WriteLog::Entry)? = nil,
-                     made : Set(String)? = nil) : Int32
+                     made : Set(String)? = nil,
+                     not_moved : Hash(String, WriteQueue::NotMoved)? = nil) : Int32
       landed = 0
       saved = @queue_titles
       saved_made = @queue_made
+      saved_not_moved = @queue_not_moved
       @queue_made = made
+      @queue_not_moved = not_moved
       @queue_titles = titles || {} of String => String
       begin
         in_write_window do |conn|
@@ -1437,6 +1443,7 @@ module Burl
       ensure
         @queue_titles = saved
         @queue_made = saved_made
+        @queue_not_moved = saved_not_moved
       end
       landed
     end
@@ -1448,6 +1455,10 @@ module Burl
     # The notes the queue landing now made, or nil. **Every write to this is
     # in `#land_queued!`.**
     @queue_made : Set(String)? = nil
+
+    # The moves the queue landing now did not make, or nil. **Every write
+    # to this is in `#land_queued!`.**
+    @queue_not_moved : Hash(String, WriteQueue::NotMoved)? = nil
 
     # One kept entry through its kind's writer, inside the caller's window.
     private def apply_kept!(conn : DB::Connection, entry : WriteLog::Entry) : Bool
@@ -1616,6 +1627,7 @@ module Burl
     # is**, and the entry is done: the later change wins (coordinator,
     # 2026-12-08, WLOG-7 Q1). A note gone is done too.
     private def replay_move!(conn : DB::Connection, entry : WriteLog::Entry) : Bool
+      @queue_not_moved.try { |not_moved| return replay_queued_move!(conn, entry, not_moved) }
       id = conn.query_one?("SELECT id FROM notes WHERE stable_id = ?", entry.note, as: Int64) || return true
       return true if Notes.held_at_home?(conn, id)
       placed = WriteLog::Placed.from_json(entry.change)
@@ -3854,3 +3866,4 @@ module Burl
 end
 
 require "./notes_waiting"
+require "./notes_queued_move"

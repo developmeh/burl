@@ -99,7 +99,7 @@ module Burl
 
       # The entry as the write log's replay writers take it.
       def entry : WriteLog::Entry
-        WriteLog::Entry.new(seq, at, note, kind, base, change, by)
+        WriteLog::Entry.new(seq, at, note, kind, base, change, by, from_parent)
       end
     end
 
@@ -110,8 +110,10 @@ module Burl
     # and the entries it set aside (ADR-0074 section 3, REVIEW 2694 item
     # 1). `stuck` is set only when the window could not keep a set-aside
     # entry anywhere: that entry stays, with every entry after it.
+    # `not_moved` is the moves the notebook did not take, which count as
+    # landed (`NotMoved`, REVIEW 2768).
     record Landed, landed : Int32, emptied : Bool, set_aside : Array(Line) = [] of Line,
-      stuck : Line? = nil
+      stuck : Line? = nil, not_moved : Array(NotMoved) = [] of NotMoved
 
     # Where the window keeps the entries `#land!` sets aside: burl-ui's
     # recovered folder. Answers false when it could not write them, and
@@ -320,6 +322,7 @@ module Burl
       @next_seq += 1
       @waiting += 1
       WriteQueue.change_key(line).try { |key| @changes << key }
+      remember_move_titles!(note, change) if kind == "move"
       track!(line)
       # A waiting note's text lands whole, so only its newest save does.
       append!("cancel", note, nil, "{}", cancel: superseded) if superseded
@@ -370,6 +373,7 @@ module Burl
       paused = false
       landed_any = false
       through = 0_i64
+      @not_moved.clear
       remember_set_aside!(notes, contents.lines)
       @landing = true
       begin
@@ -392,8 +396,12 @@ module Burl
           end
           aside.concat(orphans)
           unapplied = [] of WriteLog::Entry
+          # A batch the notebook refuses rolls back, and its moves with it.
+          batch_not_moved = @not_moved.dup
           begin
-            landed += notes.land_queued!(live.map(&.entry), key, batch.last.seq, @titles, unapplied, @made_notes)
+            landed += notes.land_queued!(live.map(&.entry), key, batch.last.seq, @titles, unapplied, @made_notes,
+              batch_not_moved)
+            @not_moved = batch_not_moved
           rescue ex : ReadOnly::Refused | JSON::ParseException | TypeCastError
             return stuck!(contents, landed, aside, live.first) unless keep.call(live)
             aside.concat(live)
@@ -407,7 +415,7 @@ module Burl
         end
         if paused
           recount!(contents.lines)
-          return Landed.new(landed, false, aside)
+          return Landed.new(landed, false, aside, not_moved: titled(@not_moved.values))
         end
         # A rename no later save took, of a note that is not there.
         unless @titles.empty?
@@ -419,17 +427,25 @@ module Burl
       ensure
         @landing = false
       end
+      landed_all!(landed, aside)
+    end
+
+    # Every entry landed or was set aside: the file goes, and what this
+    # landing remembered with it.
+    private def landed_all!(landed : Int32, aside : Array(Line)) : Landed
+      unmoved = titled(@not_moved.values)
       empty!
       @set_aside_notes.clear
       @made_notes.clear
-      Landed.new(landed, true, aside)
+      @move_titles.clear
+      Landed.new(landed, true, aside, not_moved: unmoved)
     end
 
     # The window could not keep `line` anywhere: it waits, with every
     # entry after it.
     private def stuck!(contents : Contents, landed : Int32, aside : Array(Line), line : Line) : Landed
       recount!(contents.lines)
-      Landed.new(landed, false, aside, line)
+      Landed.new(landed, false, aside, line, titled(@not_moved.values))
     end
 
     # Lets go of the file, which stays for the next open.
@@ -530,3 +546,4 @@ module Burl
 end
 
 require "./write_queue_waiting"
+require "./write_queue_not_moved"

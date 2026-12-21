@@ -69,7 +69,8 @@ module Burl
       # 8 ms budget and the 0.25 s probe are hand-set, so each drain says
       # what they were set against: how much waited and for how long,
       # whether the count was showing, who held the lock at the last look,
-      # how many changes landed and how many were set aside, and how long
+      # how many changes landed, how many were set aside, how many moves
+      # were not made (REVIEW 2768), and how long
       # the landing took. A drain the lock still refuses ends the span with
       # `WriteRefused` as its error.
       private def queue_land_traced!(queue : Burl::WriteQueue, keep : Burl::WriteQueue::Keeper) : Burl::WriteQueue::Landed
@@ -89,11 +90,13 @@ module Burl
             queue.land!(@notes, keep, started + @queue_frame_budget)
           end
           # Changes, as the footer counts them: those that left the queue,
-          # less those set aside. `Landed#landed` is entries applied, which
+          # less those set aside and the moves not made. `Landed#landed` is entries applied, which
           # undercounts a note's typing over several saves.
           aside = result.set_aside.compact_map { |line| Burl::WriteQueue.change_key(line) }.uniq!.size
-          span.attributes["burl.queue.landed"] = Math.max(before - queue.changes_waiting - aside, 0)
+          not_moved = result.not_moved.size
+          span.attributes["burl.queue.landed"] = Math.max(before - queue.changes_waiting - aside - not_moved, 0)
           span.attributes["burl.queue.set_aside"] = aside
+          span.attributes["burl.queue.not_moved"] = not_moved
           span.attributes["burl.queue.entries_landed"] = result.landed
           span.attributes["burl.queue.emptied"] = result.emptied
           span.attributes["burl.queue.land_ms"] = (Time.instant - started).total_milliseconds

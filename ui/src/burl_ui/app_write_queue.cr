@@ -141,7 +141,14 @@ module Burl
         result = queue_land_traced!(queue, keep)
         @queued_body_flush = nil if result.emptied
         return if result.landed == 0 && aside.empty?
-        @queue_line = Footer.set_aside(aside.map { |line| set_aside_what(line) }, Recovered.dir_for_footer) unless aside.empty?
+        # A change set aside says so first: its text is in the recovered
+        # folder. Otherwise a move the notebook did not take says why
+        # (REVIEW 2768).
+        if !aside.empty?
+          @queue_line = Footer.set_aside(aside.map { |line| set_aside_what(line) }, Recovered.dir_for_footer)
+        elsif !result.not_moved.empty?
+          @queue_line = Footer.not_moved(result.not_moved)
+        end
         # The file's tail takes in what landed, as it does any write.
         @queue_armed_tail = true unless @tail_autosaver.dirty?
         @tail_autosaver.edited
