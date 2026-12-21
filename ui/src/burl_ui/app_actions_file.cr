@@ -326,6 +326,8 @@ module Burl
           # same amount.
           "quit" => -> {
             @file_menu.close
+            # Again while the close waits for the lock: close now (slice 4).
+            queue_quit_again!
             @quit_requested = true
             nil
           },

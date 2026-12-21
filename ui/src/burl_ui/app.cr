@@ -588,7 +588,9 @@ module Burl
         @window_closed = true if close_pressed
         # Plan 196 S3-5 (P3b): a quit waits for every export, running and
         # queued, and the save zone says "finishing ..., then quitting".
-        (@quit_requested || @window_closed) && !exports_pending? && !held_after_exports? && ready_to_quit?
+        (@quit_requested || @window_closed) && !exports_pending? && !held_after_exports? && ready_to_quit? &&
+          # Plan 2623 slice 4: up to 5 s for changes waiting on the lock.
+          queue_lets_close?(close_pressed)
       end
 
       @window_closed = false

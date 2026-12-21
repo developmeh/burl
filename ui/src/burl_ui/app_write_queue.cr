@@ -1,6 +1,7 @@
 require "./app"
 require "./app_queue_count"
 require "./app_queue_sync"
+require "./app_queue_close"
 
 module Burl
   module UI
@@ -75,8 +76,11 @@ module Burl
         @queue_probe_at = 0.0
         @queued_body_flush = nil
         reset_queue_wait!
+        queue_opened!(nil)
         return unless File.exists?(db.path)
         @write_queue = Burl::WriteQueue.attach(db.db, db.path)
+        # What a close, a crash or a kill left lands on the first frame (slice 4).
+        queue_opened!(@write_queue)
         # The tree and the editor show the notes that wait (slice 2b).
         @notes.show_waiting!
       rescue ex : Burl::WriteQueue::Unusable
@@ -144,6 +148,7 @@ module Burl
         aside = [] of Burl::WriteQueue::Line
         keep = ->(lines : Array(Burl::WriteQueue::Line)) { keep_set_aside!(lines).tap { |kept| aside.concat(lines) if kept } }
         result = queue_land_traced!(queue, keep)
+        queue_last_time_landed!(queue)
         @queued_body_flush = nil if result.emptied
         return if result.landed == 0 && aside.empty?
         # A change set aside says so first: its text is in the recovered

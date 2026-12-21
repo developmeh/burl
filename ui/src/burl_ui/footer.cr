@@ -174,6 +174,22 @@ module Burl
         "#{count} #{count == 1 ? "change" : "changes"} waiting for #{holder || "another program"}"
       end
 
+      # Plan 2623 slice 4, frame q4-1 (REVIEW 2684 item 2): closing while
+      # changes wait, at once, with no 2 s delay.
+      def self.queue_closing(count : Int32, holder : String?) : String
+        "closing#{SEPARATOR}#{changes_waiting(count, holder)}#{SEPARATOR}Ctrl+Q again closes now"
+      end
+
+      # Frame q4-2: still held at 5 s, for 2 s before the window closes.
+      def self.queue_kept(count : Int32, queue_file : String, notebook : String) : String
+        "#{count} #{count == 1 ? "change" : "changes"} kept in #{queue_file}#{SEPARATOR}added when you next open #{notebook}"
+      end
+
+      # Frame q4-3, in the file zone: what a close left, added.
+      def self.queue_from_last_time(notebook : String, count : Int32) : String
+        "#{notebook}#{SEPARATOR}#{count} #{count == 1 ? "change" : "changes"} from last time added"
+      end
+
       # ADR-0074 section 3, frame q7-2 (Paul, REVIEW 2694 item 1, option
       # B): waiting changes the notebook would not take, kept in the
       # recovered folder. One is named by what it was; more are counted.

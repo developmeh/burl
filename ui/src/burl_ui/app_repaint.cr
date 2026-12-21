@@ -73,6 +73,7 @@ module Burl
         return true if @body_autosaver.dirty?
         return true if @tail_autosaver.dirty?
         return true if held_repaint_hint?
+        return true if queue_close_repaint_hint?
         return true if replaced_repaint_hint? || damaged_repaint_hint?
         return true if away_repaint_hint?
         return true if tree_tooltip_repaint_hint?

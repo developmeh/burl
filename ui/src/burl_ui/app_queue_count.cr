@@ -51,6 +51,13 @@ module Burl
         @queue_holder = @queue_holder_lookup.call(@db.path)
       end
 
+      # From `#queue_lets_close?`: the close names the holder at once, not
+      # after 2 s (frame q4-1).
+      private def look_up_queue_holder_now! : Nil
+        @queue_holder_at = elapsed + HELD_PROBE_SECONDS
+        @queue_holder = @queue_holder_lookup.call(@db.path)
+      end
+
       # From `#attach_queue!`: the count describes the notebook being closed.
       private def reset_queue_wait! : Nil
         @queue_waiting_since = nil
@@ -83,11 +90,16 @@ module Burl
           span.attributes["burl.queue.count_shown"] = waited >= QUEUE_COUNT_AFTER_SECONDS
           span.attributes["burl.queue.holder"] = @queue_holder || "another program"
           span.attributes["burl.queue.count_after_s"] = QUEUE_COUNT_AFTER_SECONDS
-          span.attributes["burl.queue.budget_ms"] = @queue_frame_budget.total_milliseconds
+          # The first landing after an open is unpaced (slice 4): said, so a
+          # large queue from last time reads as that, not as a slow start.
+          unpaced = @queue_open_landing
+          budget = queue_landing_budget
+          span.attributes["burl.queue.unpaced"] = unpaced
+          span.attributes["burl.queue.budget_ms"] = budget.total_milliseconds
           span.attributes["burl.queue.probe_s"] = HELD_PROBE_SECONDS
           started = Time.instant
           result = Burl::WriteTransaction.with_busy_timeout(0) do
-            queue.land!(@notes, keep, started + @queue_frame_budget)
+            queue.land!(@notes, keep, started + budget)
           end
           # Changes, as the footer counts them: those that left the queue,
           # less those set aside and the moves not made. `Landed#landed` is entries applied, which

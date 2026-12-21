@@ -296,6 +296,11 @@ module Burl
       "#{KEY_PREFIX}#{queue_id}"
     end
 
+    # The last entry appended, landed or not; 0 for none.
+    def last_seq : Int64
+      @next_seq - 1
+    end
+
     # The last entry that landed, read off the notebook. Nothing has
     # landed from a queue with no id yet, which has never had a file.
     def mark : Int64
