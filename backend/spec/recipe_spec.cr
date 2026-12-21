@@ -446,11 +446,15 @@ end
 describe Burl::Recipe::Complete do
   # Predicted: "Re" offers the notebook's verb first, then the built-ins
   # in Verbs.matching's order (item 4's ruled order, auto-many-ruled).
+  # The reading steps are no registry verbs: since RL8 unit 5c they come
+  # after every built-in that is.
   it "offers this notebook's verbs first, then built-ins in the registry search's order" do
     verbs = [{40_i64, "Review the week", "Verb: Review the week {week: date}\n  Doc: Reviews.\n  week: Any day."}]
     offers = Burl::Recipe::Complete.steps("Re", recipe_vocab(verbs))
     offers.first.signature.name.should eq("Review the week")
-    built = offers.select(&.signature.origin.built_in?).map(&.signature.name)
+    all = offers.select(&.signature.origin.built_in?).map(&.signature.name)
+    built = all.reject { |n| BurlRecipe::TaskSets.reader?(n) }
+    all.first(built.size).should eq(built)
     built.should eq(Burl::Verbs.matching("Re").map(&.verb.verb_spec.name).select { |n| built.includes?(n) })
     built.should contain("note.retitle")
   end

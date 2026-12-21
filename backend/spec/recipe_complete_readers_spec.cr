@@ -1,0 +1,53 @@
+require "./spec_helper"
+
+# Plan 430, RL8 unit 5c (absorbing 5b; plan 2767): the step list offers
+# the reading steps, labeled built-in, after the steps that change notes,
+# each once by its base form, with its Doc line. Each example says what
+# was predicted.
+
+private def readers_offered(query : String) : Array(Burl::Recipe::Complete::Offer)
+  offers = [] of Burl::Recipe::Complete::Offer
+  with_test_db do |db|
+    vocabulary = Burl::Recipe::Vocabulary.of(Burl::Notes.new(db.db))
+    offers = Burl::Recipe::Complete.steps(query, vocabulary)
+  end
+  offers
+end
+
+private def reader_offer?(offer : Burl::Recipe::Complete::Offer) : Bool
+  offer.signature.origin.built_in? && BurlRecipe::TaskSets.reader?(offer.signature.name)
+end
+
+describe "the step list's reading steps (plan 430, RL8 unit 5c)" do
+  # Predicted: one row for Tasks of, its base form for a note, though 54
+  # signatures read it; its Doc line names the filters. Decompose's tasks
+  # clause answers too, ranked as every built-in is: its registry name,
+  # tasks.decompose, starts with the query, and it sorts first by its words.
+  it "offers Tasks of once, by its base form, with its filters in its Doc line" do
+    offers = readers_offered("Tasks").select { |o| reader_offer?(o) }
+    offers.map(&.signature.pattern).should eq(["Decompose {x: tasks}", "Tasks of {x: note}"])
+    offers[1].doc[0][1].should contain(%(with status "open" or "done"))
+    offers[1].doc.last.should eq({"Writes", "nothing"})
+  end
+
+  # Predicted: each reading step answers its own name, after every step
+  # that changes notes. Others may answer beside it, by the one ranking
+  # rule: "Rows" finds Destructure through row.destructure's letters.
+  it "offers each reading step by its name, after the steps that change notes" do
+    {"Rows" => "Rows of {n: note}", "Attachments" => "Attachments of {n: note}",
+     "Decompose" => "Decompose {x: tasks}", "Destructure" => "Destructure {r: row}"}.each do |query, pattern|
+      offers = readers_offered(query)
+      readers = offers.select { |o| reader_offer?(o) }
+      readers.map(&.signature.pattern).should contain(pattern)
+      readers.count(&.signature.pattern.==(pattern)).should eq(1)
+      first = offers.index! { |o| reader_offer?(o) }
+      offers[first..].all? { |o| reader_offer?(o) }.should be_true
+    end
+  end
+
+  # Predicted: "Ren" (recipe-complete-name) still offers no reading step,
+  # so that golden stays put.
+  it "offers no reading step for Ren" do
+    readers_offered("Ren").none? { |o| reader_offer?(o) }.should be_true
+  end
+end
