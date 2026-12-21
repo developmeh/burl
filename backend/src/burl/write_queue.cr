@@ -335,7 +335,8 @@ module Burl
     end
 
     # Lands every waiting entry, in order, each group in one write window
-    # with the mark (`Notes#land_queued!`). The lock stops it, and
+    # with the mark (`Notes#land_queued!`), and a waiting note's `create`
+    # through its text in one too (`#windows`). The lock stops it, and
     # `WriteRefused` reports that to the caller as it would for any write.
     # When every entry has landed, the file goes, then the key.
     #
@@ -377,7 +378,9 @@ module Burl
       remember_set_aside!(notes, contents.lines)
       @landing = true
       begin
-        batches(contents.lines).each do |batch|
+        pending = windows(contents.lines)
+        while window = pending.shift?
+          batch = window.flatten
           next if batch.last.seq <= mark
           # Past the frame's budget, with at least one batch landed: the rest
           # wait for the next call. Asked before a batch, never after the
@@ -403,11 +406,14 @@ module Burl
               batch_not_moved)
             @not_moved = batch_not_moved
           rescue ex : ReadOnly::Refused | JSON::ParseException | TypeCastError
-            return stuck!(contents, landed, aside, live.first) unless keep.call(live)
-            aside.concat(live)
-            live.each { |line| @set_aside_notes << line.note if line.kind == "create" }
-            notes.land_queued!([] of WriteLog::Entry, key, batch.last.seq)
-            next
+            # A waiting note's window the notebook refuses lands batch by
+            # batch instead, so only what is refused is set aside.
+            if window.size > 1
+              pending = split(window, orphans) + pending
+              next
+            end
+            next if set_aside_window!(notes, keep, live, aside, batch.last.seq)
+            return stuck!(contents, landed, aside, live.first)
           end
           unapplied.each do |entry|
             @titles[entry.note] = String.from_json(entry.change) if entry.kind == "rename"
@@ -417,13 +423,8 @@ module Burl
           recount!(contents.lines)
           return Landed.new(landed, false, aside, not_moved: titled(@not_moved.values))
         end
-        # A rename no later save took, of a note that is not there.
-        unless @titles.empty?
-          renames = contents.lines.select { |line| line.kind == "rename" && @titles[line.note]? == String.from_json(line.change) }
-          return stuck!(contents, landed, aside, renames.first) unless renames.empty? || keep.call(renames)
-          aside.concat(renames)
-          @titles.clear
-        end
+        unkept = set_aside_renames!(contents, keep, aside)
+        return stuck!(contents, landed, aside, unkept) if unkept
       ensure
         @landing = false
       end
@@ -439,6 +440,28 @@ module Burl
       @made_notes.clear
       @move_titles.clear
       Landed.new(landed, true, aside, not_moved: unmoved)
+    end
+
+    # A rename no later save took, of a note that is not there, set aside
+    # through `keep`. Answers the first such rename when `keep` could not
+    # write them, which then wait.
+    private def set_aside_renames!(contents : Contents, keep : Keeper, aside : Array(Line)) : Line?
+      return nil if @titles.empty?
+      renames = contents.lines.select { |line| line.kind == "rename" && @titles[line.note]? == String.from_json(line.change) }
+      return renames.first unless renames.empty? || keep.call(renames)
+      aside.concat(renames)
+      @titles.clear
+      nil
+    end
+
+    # Sets aside a window the notebook refused, through `keep`, and moves
+    # the mark past it. False when `keep` could not write it.
+    private def set_aside_window!(notes : Notes, keep : Keeper, live : Array(Line), aside : Array(Line), seq : Int64) : Bool
+      return false unless keep.call(live)
+      aside.concat(live)
+      live.each { |line| @set_aside_notes << line.note if line.kind == "create" }
+      notes.land_queued!([] of WriteLog::Entry, key, seq)
+      true
     end
 
     # The window could not keep `line` anywhere: it waits, with every

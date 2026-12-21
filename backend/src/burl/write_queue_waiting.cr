@@ -240,6 +240,36 @@ module Burl
       lines.reduce(through) { |at, line| made.includes?(line.note) ? Math.max(at, line.seq) : at }
     end
 
+    # The batches `#land!` lands, each in one write window (plan 2623
+    # slice 4's named item): a waiting note's `create` through its last
+    # entry in `lines`, with the entries of other notes between them kept in
+    # order, or else one batch. A refusal or a kill between the two then
+    # cannot leave the note in the notebook without its text.
+    private def windows(lines : Array(Line)) : Array(Array(Array(Line)))
+      all = batches(lines)
+      windows = [] of Array(Array(Line))
+      first = 0
+      while first < all.size
+        last = at = first
+        while at <= last
+          all[at].each do |line|
+            next unless line.kind == "create" && @waiting_notes.has_key?(line.note)
+            last = Math.max(last, all.rindex { |batch| batch.any? { |entry| entry.note == line.note } } || last)
+          end
+          at += 1
+        end
+        windows << all[first..last]
+        first = last + 1
+      end
+      windows
+    end
+
+    # A refused window's batches, each a window of its own, less the
+    # entries already set aside with a `create` they needed.
+    private def split(window : Array(Array(Line)), orphans : Array(Line)) : Array(Array(Array(Line)))
+      window.compact_map { |batch| (rest = batch - orphans).empty? ? nil : [rest] }
+    end
+
     private def in_notebook?(stable_id : String) : Bool
       !@session.query_one?("SELECT 1 FROM notes WHERE stable_id = ?", stable_id, as: Int64).nil?
     end
