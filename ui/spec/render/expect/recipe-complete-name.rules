@@ -18,20 +18,25 @@
 # Nine since the rest of RL8 unit 6: burl's own Move tasks from, its two
 # forms one row, "Ren" in its words in order (rank 2), sorts after Move
 # open tasks of by name, so it is row 8.
+# Ten since RL9a: rows.add_one_in, Add a row to ... with table, has "Ren"
+# in order in its registry name (row, onE, iN; rank 2), so its family row
+# shows that member, at row 6, after Archive; plain rows.add_one has no n
+# after its e and does not match (burl-coordinator, 2026-12-21).
 mode EditBody
 body_text Recipe: Start my day\n  Schedule: every weekday at 07:00\n  Rename [[Second root note]] to "Done" as today_note\n  Ren
 recipe_complete_open true
 recipe_complete_stage step
-recipe_complete_rows 9
+recipe_complete_rows 10
 recipe_complete_row 0 Rename attachment {file: attachment} of {note: note} to {name: text}  built-in  attachment.rename
 recipe_complete_row 1 Rename {id: note} to {title: text}  built-in  note.retitle
 recipe_complete_row 2 Make note {title: text} under {parent: note} from template {template: note}  built-in  note.from_template
 recipe_complete_row 3 Make note {title: text} under {parent: note} from template {template: note} with {row: row}  built-in  note.from_template_one
 recipe_complete_row 4 Make todo.txt note {title: text} under {parent: note}  built-in  note.make_todotxt
 recipe_complete_row 5 Archive {id: note}  built-in  note.archive
-recipe_complete_row 7 Move open tasks of {project: text} from {from: note} to {to: note}  built-in
-recipe_complete_row 8 Move tasks from {from: note} to {to: note}  built-in
+recipe_complete_row 6 Add a row to {n: note} with table {tb: text} from {t: task}  built-in  rows.add_one_in
+recipe_complete_row 8 Move open tasks of {project: text} from {from: note} to {to: note}  built-in
+recipe_complete_row 9 Move tasks from {from: note} to {to: note}  built-in
 recipe_complete_doc Renames one attachment of a note, keeping its bytes, and the body's references to it; a large file other notes share is renamed for each.
 recipe_complete_doc file attachment. Filename exactly as burl_attachment_list reports it
-recipe_complete_footer 6 of 9 shown; this notebook's verbs first, then built-ins  .  Up and Down scroll
+recipe_complete_footer 6 of 10 shown; this notebook's verbs first, then built-ins  .  Up and Down scroll
 footer_save unsaved - autosave in 2s
