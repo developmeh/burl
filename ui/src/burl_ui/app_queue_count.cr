@@ -69,13 +69,15 @@ module Burl
       # 8 ms budget and the 0.25 s probe are hand-set, so each drain says
       # what they were set against: how much waited and for how long,
       # whether the count was showing, who held the lock at the last look,
-      # how much landed, and how long the landing took. A drain the lock
-      # still refuses ends the span with `WriteRefused` as its error.
+      # how many changes landed and how many were set aside, and how long
+      # the landing took. A drain the lock still refuses ends the span with
+      # `WriteRefused` as its error.
       private def queue_land_traced!(queue : Burl::WriteQueue, keep : Burl::WriteQueue::Keeper) : Burl::WriteQueue::Landed
         Burl::Trace.tracer.span("burl.ui.queue_drain") do |span|
           waited = @queue_waiting_since.try { |since| elapsed - since } || 0.0
           span.attributes["burl.queue.entries"] = queue.waiting_entries
-          span.attributes["burl.queue.changes"] = queue.changes_waiting
+          before = queue.changes_waiting
+          span.attributes["burl.queue.changes"] = before
           span.attributes["burl.queue.waited_s"] = waited
           span.attributes["burl.queue.count_shown"] = waited >= QUEUE_COUNT_AFTER_SECONDS
           span.attributes["burl.queue.holder"] = @queue_holder || "another program"
@@ -86,7 +88,13 @@ module Burl
           result = Burl::WriteTransaction.with_busy_timeout(0) do
             queue.land!(@notes, keep, started + @queue_frame_budget)
           end
-          span.attributes["burl.queue.landed"] = result.landed
+          # Changes, as the footer counts them: those that left the queue,
+          # less those set aside. `Landed#landed` is entries applied, which
+          # undercounts a note's typing over several saves.
+          aside = result.set_aside.compact_map { |line| Burl::WriteQueue.change_key(line) }.uniq!.size
+          span.attributes["burl.queue.landed"] = Math.max(before - queue.changes_waiting - aside, 0)
+          span.attributes["burl.queue.set_aside"] = aside
+          span.attributes["burl.queue.entries_landed"] = result.landed
           span.attributes["burl.queue.emptied"] = result.emptied
           span.attributes["burl.queue.land_ms"] = (Time.instant - started).total_milliseconds
           result
