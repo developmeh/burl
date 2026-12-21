@@ -51,6 +51,8 @@ While you type, burl marks every line that would not run, with its reason: a nam
 
 A ```` ```recipe ```` fence in a markdown note holds steps too. burl marks its lines the same way, but only a recipe note has the run bar.
 
+To see what a step already written does, rest the pointer on its line for a second. A card opens under it with the step's pattern, where it comes from, and the same description the list of steps shows. For a step that calls one of your verb notes, the card has a link that opens the note. On a line no step reads, the card shows the step burl's mark suggests, and on a line two verbs read, it shows both. To swap a written step for another, put the caret on its line and press Ctrl+Space, on macOS too: the list of steps opens with the line's own step first, and Enter puts the one you choose in its place. Ctrl+Z brings the old line back.
+
 A notebook can add steps of its own, written as verb notes (next section).
 
 ## Write your own step (a verb note)

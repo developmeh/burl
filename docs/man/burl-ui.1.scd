@@ -194,6 +194,10 @@ Editing keys:
 	In a remark box, adds the remark.
 *Ctrl/Cmd+S*
 	Saves now. In the guidance box, saves the guidance and stays in it.
+*Ctrl/Cmd+Space*
+	In a recipe note or a recipe fence, opens the step list for the step
+	on the caret's line, with that step first. On macOS press Ctrl+Space,
+	since Cmd+Space opens Spotlight.
 
 Links:
 
