@@ -42,6 +42,25 @@ module BurlRecipe
     end
   end
 
+  # One note of a list `Notes of` gives: its id, which a note slot takes,
+  # its title, by which the run panel labels it and `with title` keeps it,
+  # and whether it is archived, which `with status` reads (RL8 unit 5c).
+  record NoteItem, id : Int64, title : String, archived : Bool
+
+  # The notes directly under a note, in tree order, archived ones
+  # included (`Notes of {x: note}`; REVIEW 2772 Q3), or a list of them.
+  record Notes, items : Array(NoteItem) do
+    include SetValue
+
+    def item_labels : Array(String)
+      items.map(&.title)
+    end
+
+    def item_word : String
+      "note"
+    end
+  end
+
   # Reading rows from what a step is given (plan 430, RL4).
   module Sets
     BAD_JSON = "Fix this JSON value: check its brackets, quotes and commas"

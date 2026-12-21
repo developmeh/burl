@@ -1,4 +1,5 @@
 require "json"
+require "todotxt"
 require "./set_value"
 
 module BurlRecipe
@@ -45,12 +46,14 @@ module BurlRecipe
   #     Tasks of {x: note}, or {x: tasks}, then its filters
   #     Rows of {n: note}
   #     Attachments of {n: note}
+  #     Notes of {x: note}, or {x: notes}, then its filters
   #     Decompose {x: tasks}, and once for each other list kind
-  #     Destructure {r: row}
+  #     Destructure {r: row}, or {t: task}
   #
-  # They write nothing. Each gives tasks, rows, files or a row to bind
-  # with `as`, so a later step acts on them. `Attachments of` is RL8 unit
-  # 5's, in the words Paul approved (REVIEW 2468 item 5).
+  # They write nothing. Each gives tasks, rows, files, notes, a row or a
+  # task's parts to bind with `as`, so a later step acts on them.
+  # `Attachments of` is RL8 unit 5's, in the words Paul approved (REVIEW
+  # 2468 item 5); `Notes of` and a task's parts are 5c's (REVIEW 2772).
   #
   # `Tasks of` is one step for a note or a list, its clause chosen by kind
   # (RL8 unit 5c; Paul, 2026-12-20, plan 2767). Its filters, `with status
@@ -68,10 +71,14 @@ module BurlRecipe
     # the kind of the list it is given, and `Destructure` for a row.
     DECOMPOSE = {Kind::Tasks => "tasks.decompose", Kind::Rows => "rows.decompose",
                  Kind::Notes => "notes.decompose", Kind::Attachments => "attachments.decompose"}
-    DESTRUCTURE = "row.destructure"
-    READERS     = [TASKS, ROWS, ATTACHMENTS, DESTRUCTURE] + DECOMPOSE.values
-    DATE        = /\A\d{4}-\d\d-\d\d\s+/
-    PRIORITY    = /\A\([A-Z]\)\s+/
+    DESTRUCTURE      = "row.destructure"
+    DESTRUCTURE_TASK = "task.destructure"
+    DESTRUCTURES     = {DESTRUCTURE, DESTRUCTURE_TASK}
+    NOTES            = "notes.of"
+    NOTE_STATUSES    = {"archived", "live"}
+    READERS          = [TASKS, ROWS, ATTACHMENTS, NOTES, DESTRUCTURE, DESTRUCTURE_TASK] + DECOMPOSE.values
+    DATE             = /\A\d{4}-\d\d-\d\d\s+/
+    PRIORITY         = /\A\([A-Z]\)\s+/
 
     # `Tasks of`'s filters, each as written first and as written after
     # `and`. The two `not in` forms are one filter: a step takes one.
@@ -82,12 +89,23 @@ module BurlRecipe
        {"not in {n: note} by {c: text}", "and not in {n: note} by {c: text}"}],
     ]
 
+    # `Notes of`'s filters, as `FILTERS` are (RL8 unit 5c): with status
+    # "archived" or "live", and with title.
+    NOTE_FILTERS = [
+      [{"with status {s: text}", "and status {s: text}"}],
+      [{"with title {t: text}", "and title {t: text}"}],
+    ]
+
     # The steps, as the vocabulary lists them beside the host's built-ins.
+    # Destructure's row clause comes before its task clause, so the step
+    # list, which offers a step once by its words, shows the row's.
     def self.signatures : Array(Signature)
       tasks_of + [
         Signature.new("Rows of {n: note}", ROWS, Kind::Rows, Origin::BuiltIn),
         Signature.new("Attachments of {n: note}", ATTACHMENTS, Kind::Attachments, Origin::BuiltIn),
+      ] + notes_of + [
         Signature.new("Destructure {r: row}", DESTRUCTURE, Kind::Row, Origin::BuiltIn),
+        Signature.new("Destructure {t: task}", DESTRUCTURE_TASK, Kind::Task, Origin::BuiltIn),
       ] + DECOMPOSE.map { |kind, name| Signature.new("Decompose {x: #{kind.to_s.downcase}}", name, kind, Origin::BuiltIn) }
     end
 
@@ -95,19 +113,34 @@ module BurlRecipe
     # set of filters, the base form first.
     def self.tasks_of : Array(Signature)
       {"note", "tasks"}.flat_map do |kind|
-        filter_orders.map do |order|
-          words = order.map_with_index { |(first, later), k| k.zero? ? first : later }
-          Signature.new((["Tasks of {x: #{kind}}"] + words).join(' '), TASKS, Kind::Tasks, Origin::BuiltIn)
+        filter_orders(FILTERS).map do |order|
+          Signature.new((["Tasks of {x: #{kind}}"] + filter_words(order)).join(' '), TASKS, Kind::Tasks, Origin::BuiltIn)
         end
       end
     end
 
+    # Every `Notes of`: for a note and for a list, with each order of its
+    # filters, the base form first: 5 a kind.
+    def self.notes_of : Array(Signature)
+      {"note", "notes"}.flat_map do |kind|
+        filter_orders(NOTE_FILTERS).map do |order|
+          Signature.new((["Notes of {x: #{kind}}"] + filter_words(order)).join(' '), NOTES, Kind::Notes, Origin::BuiltIn)
+        end
+      end
+    end
+
+    # An order of filters as written: the first with its `with`, each
+    # later one after `and`.
+    private def self.filter_words(order : Array({String, String})) : Array(String)
+      order.map_with_index { |(first, later), k| k.zero? ? first : later }
+    end
+
     # Each order of each set of filters, each filter once, the empty order
-    # first: 27.
-    private def self.filter_orders : Array(Array({String, String}))
+    # first: 27 for `FILTERS`.
+    private def self.filter_orders(filters : Array(Array({String, String}))) : Array(Array({String, String}))
       orders = [[] of {String, String}]
-      (1..FILTERS.size).each do |n|
-        FILTERS.each_permutation(n) do |kinds|
+      (1..filters.size).each do |n|
+        filters.each_permutation(n) do |kinds|
           choices = kinds.reduce([[] of {String, String}]) { |acc, forms| acc.flat_map { |a| forms.map { |f| a + [f] } } }
           orders.concat(choices)
         end
@@ -128,11 +161,14 @@ module BurlRecipe
                %(not in [[note]] by "column"; join several with and.),
       ROWS        => "Gives the rows of a note's first table.",
       ATTACHMENTS => "Gives a note's attached files as a list, in the order the note lists them.",
-      DESTRUCTURE => "Names a row's cells, in column order.",
+      NOTES       => %(Gives the notes directly under a note, in tree order, archived ones included, or the notes of a list. ) +
+               %(Filters: with title, with status "archived" or "live"; join them with and.),
+      DESTRUCTURE => "Names a row's cells, in column order, or a task's parts by name: #{PARTS.join(", ")}.",
     }
 
     # The Doc line of reading step `name`.
     def self.doc(name : String) : String?
+      name = DESTRUCTURE if name == DESTRUCTURE_TASK
       return "Names the first items of a list, and the rest." if DECOMPOSE.values.includes?(name)
       DOCS[name]?
     end
@@ -199,6 +235,66 @@ module BurlRecipe
       end
       seen = rows.items.map { |row| TaskSets.text(row.key(column)) }.to_set
       Tasks.new(tasks.items.reject { |t| seen.includes?(t.text) })
+    end
+
+    NOTE_STATUS_WORDS = %(status is "archived" or "live".)
+
+    # The notes whose status is `status`, "archived" or "live". Raises
+    # `Refused` for any other word, which lint marks first.
+    def self.notes_with_status(notes : Notes, status : String) : Notes
+      raise Refused.new(NOTE_STATUS_WORDS) unless NOTE_STATUSES.includes?(status)
+      Notes.new(notes.items.select { |n| n.archived == (status == "archived") })
+    end
+
+    # The notes titled `title`, ignoring case, as a link matches a title.
+    def self.notes_with_title(notes : Notes, title : String) : Notes
+      Notes.new(notes.items.select { |n| n.title.compare(title, case_insensitive: true) == 0 })
+    end
+
+    # A task's parts, by the names `Destructure` takes (RL8 unit 5c;
+    # REVIEW 2772 Q1), in the order its Doc line lists them.
+    PARTS = %w[text words project projects context contexts due priority status created completed]
+
+    # The parts that are dates, which bind as dates; the rest are text.
+    DATE_PARTS = {"due", "created", "completed"}
+
+    # The kind a part binds as, or nil for a name that is no part.
+    def self.part_kind(name : String) : Kind?
+      return nil unless PARTS.includes?(name)
+      DATE_PARTS.includes?(name) ? Kind::Date : Kind::Text
+    end
+
+    # "colour is no part of a task; its parts are text, words, ...".
+    def self.no_part(name : String) : String
+      "#{name} is no part of a task; its parts are #{PARTS.join(", ")}."
+    end
+
+    # Task `task`'s part `name`, read from its line by todotxt's parser:
+    # empty when the task has not got it (Q2). `words` is its text without
+    # +project, @context and key:value; `project` and `context` are the
+    # first, `projects` and `contexts` all of them, joined by ", ".
+    def self.part(task : Task, name : String) : String
+      line = Todotxt.parse_line(task.line)
+      case name
+      when "text"      then task.text
+      when "words"     then words(line.text)
+      when "project"   then line.projects.first? || ""
+      when "projects"  then line.projects.join(", ")
+      when "context"   then line.contexts.first? || ""
+      when "contexts"  then line.contexts.join(", ")
+      when "due"       then line.due || ""
+      when "priority"  then line.priority.try(&.to_s) || ""
+      when "status"    then task.done ? "done" : "open"
+      when "created"   then line.creation_date || ""
+      when "completed" then line.completion_date || ""
+      else                  raise Refused.new(no_part(name))
+      end
+    end
+
+    private def self.words(text : String) : String
+      rest = Todotxt.remove_matching(text, Todotxt::PROJECT)
+      rest = Todotxt.remove_matching(rest, Todotxt::CONTEXT)
+      Todotxt.remove_matching(rest, Todotxt::KEY_VALUE_NOT_URI).split.join(' ')
     end
   end
 end

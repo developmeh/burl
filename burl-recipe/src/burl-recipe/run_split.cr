@@ -7,7 +7,8 @@ module BurlRecipe
     # step read (RL8, REVIEW 2468 item 1). On a list, the names before the
     # last take one item each, in order, and the last takes the rest, as
     # a list. `Destructure` names a row's cells in its columns' order, as
-    # text, and fewer names take the first columns (item 8).
+    # text, and fewer names take the first columns (item 8); on a task it
+    # names its parts by name (RL8 unit 5c).
     #
     # Raises `Refused` for a list with fewer items than the names before
     # the rest (item 7) or a row with fewer columns than the names, so a
@@ -15,7 +16,9 @@ module BurlRecipe
     # length and a table's columns are known only once they are read.
     def split(step : Step, value : Value) : Array(Part)
       names = step.split
-      return cells(step, names, value) if step.signature.origin.built_in? && step.signature.name == TaskSets::DESTRUCTURE
+      if step.signature.origin.built_in? && TaskSets::DESTRUCTURES.includes?(step.signature.name)
+        return value.is_a?(Task) ? parts(names, value) : cells(step, names, value)
+      end
       need = names.size - 1
       parts = [] of Part
       case value
@@ -31,10 +34,20 @@ module BurlRecipe
         short!(step, value.noun, need) if value.items.size < need
         value.items.first(need).each_with_index { |file, k| parts << Part.new(names[k], file, Kind::Attachment) }
         parts << Part.new(names[-1], Attachments.new(value.items[need..]), Kind::Attachments)
+      when Notes
+        short!(step, value.noun, need) if value.items.size < need
+        value.items.first(need).each_with_index { |note, k| parts << Part.new(names[k], note.id, Kind::Note) }
+        parts << Part.new(names[-1], Notes.new(value.items[need..]), Kind::Notes)
       else
         raise PathMissing.new("#{source(step)} is not a list, so it cannot be split")
       end
       parts
+    end
+
+    # A task's parts, each by its name (REVIEW 2772 Q1): a date part as a
+    # date, the rest as text, and a part the task has not got empty (Q2).
+    private def parts(names : Array(String), task : Task) : Array(Part)
+      names.map { |name| Part.new(name, TaskSets.part(task, name), TaskSets.part_kind(name) || Kind::Text) }
     end
 
     private def cells(step : Step, names : Array(String), value : Value) : Array(Part)

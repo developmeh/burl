@@ -25,5 +25,10 @@ homepage: https://sr.ht/~ninjapanzer/burl
 dependencies:
   burl-md:
     path: ../burl-md
+  # todotxt reads a task's line into its parts for `Destructure {t: task}`
+  # (RL8 unit 5c), so a recipe and a todo.txt note share one parser. It
+  # has no dependencies of its own.
+  todotxt:
+    path: ../todotxt
 
 crystal: ">= 1.14.0"

@@ -86,8 +86,9 @@ module Burl
           return "gives #{bound.noun}" if bound.count.zero?
           more = bound.count > RECIPE_GIVES_SHOWN ? ", ..." : ""
           "gives #{bound.noun}: #{bound.labels(RECIPE_GIVES_SHOWN).join(", ")}#{more}"
-        when BurlRecipe::Row then "gives a row: #{bound.key}"
-        else                      "reads, writing nothing"
+        when BurlRecipe::Row  then "gives a row: #{bound.key}"
+        when BurlRecipe::Task then "gives a task: #{bound.text}"
+        else                       "reads, writing nothing"
         end
       end
 
@@ -353,6 +354,7 @@ module Burl
                   in BurlRecipe::Row             then "row   #{value.key}"
                   in BurlRecipe::Rows            then "rows   #{value.noun}"
                   in BurlRecipe::Attachments     then "attachments   #{value.noun}"
+                  in BurlRecipe::Notes           then "notes   #{value.noun}"
                   end
           # A set shows its first items under it, and show opens them all,
           # one a line (plan 430 RL5, frame rl5-01 v2).

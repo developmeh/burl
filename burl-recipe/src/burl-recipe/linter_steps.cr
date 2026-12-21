@@ -196,10 +196,16 @@ module BurlRecipe
       names(token.text, token, line, @fields)
     end
 
-    # `Tasks of ... with status` takes "open" or "done" (RL8 unit 5c).
+    # `Tasks of ... with status` takes "open" or "done", and `Notes of ...
+    # with status` "archived" or "live" (RL8 unit 5c).
     private def status(sig : Signature, slot : Slot, token : Token, line : Int32) : Nil
-      return unless sig.name == TaskSets::TASKS && slot.name == "s" && token.closed
-      add(line, token.start, token.stop, TaskSets::STATUS_WORDS) unless TaskSets::STATUSES.includes?(token.text)
+      return unless sig.origin.built_in? && slot.name == "s" && token.closed
+      case sig.name
+      when TaskSets::TASKS
+        add(line, token.start, token.stop, TaskSets::STATUS_WORDS) unless TaskSets::STATUSES.includes?(token.text)
+      when TaskSets::NOTES
+        add(line, token.start, token.stop, TaskSets::NOTE_STATUS_WORDS) unless TaskSets::NOTE_STATUSES.includes?(token.text)
+      end
     end
 
     # Each `{word}` in `text` that is no date word, bound name or one of
@@ -248,13 +254,24 @@ module BurlRecipe
       end
       return unless names.all? { |name| bindable?(sig, name, line) }
       kind = sig.result.not_nil!
-      destructure = sig.origin.built_in? && sig.name == TaskSets::DESTRUCTURE
+      destructure = sig.origin.built_in? && TaskSets::DESTRUCTURES.includes?(sig.name)
+      return unless parts?(sig, names, line)
       if names.size > 1 && !destructure && !kind.set?
         return add(line, start, stop, "#{sig.label} gives #{Linter.a(kind)}, so this as takes one name.")
       end
       names.each_with_index do |name, k|
-        @bindings[name.text] = Binding.new(name_kind(kind, destructure, k == names.size - 1, names.size), line)
+        found = sig.name == TaskSets::DESTRUCTURE_TASK ? TaskSets.part_kind(name.text) : nil
+        @bindings[name.text] = Binding.new(found || name_kind(kind, destructure, k == names.size - 1, names.size), line)
       end
+    end
+
+    # Whether each name `Destructure {t: task}` gives is a task's part,
+    # marking each that is not (RL8 unit 5c). Any other step's names are.
+    private def parts?(sig : Signature, names : Array(Token), line : Int32) : Bool
+      return true unless sig.origin.built_in? && sig.name == TaskSets::DESTRUCTURE_TASK
+      unknown = names.reject { |name| TaskSets.part_kind(name.text) }
+      unknown.each { |name| add(line, name.start, name.stop, TaskSets.no_part(name.text)) }
+      unknown.empty?
     end
 
     # The kind of one of several names: a row's cell is text; on a list,

@@ -1,7 +1,8 @@
 # burl-recipe: burl's recipe language as a library (ADR-0064, plan 430).
-# Its one dependency is burl-md, for the `[[link]]` grammar, and through
-# it cr-cmark-gfm. That binding's postinstall git-clones and cmake-builds
-# cmark-gfm, so, as for burl-md, this shard's specs cannot run as a bare
+# Its dependencies are burl-md, for the `[[link]]` grammar, and through
+# it cr-cmark-gfm, whose binding's postinstall git-clones and
+# cmake-builds cmark-gfm; and todotxt, for a task's parts (RL8 unit 5c).
+# So, as for burl-md, this shard's specs cannot run as a bare
 # `crystal spec` in the checkout; this check is where they run, and
 # `just spec burl-recipe` builds it. It links no SQLite: the library
 # reaches a notebook only through the host interface the backend
@@ -29,6 +30,11 @@
         root = ../burl-md;
         fileset = lib.fileset.unions [ ../burl-md/src ../burl-md/shard.yml ];
       };
+      # todotxt, for a task's parts (RL8 unit 5c); it has no dependencies.
+      todotxtSrc = lib.fileset.toSource {
+        root = ../todotxt;
+        fileset = lib.fileset.unions [ ../todotxt/src ../todotxt/shard.yml ];
+      };
     in
     {
       devShells.burl-recipe = pkgs.mkShell {
@@ -44,9 +50,10 @@
         buildPhase = ''
           export HOME=$TMPDIR
           cd burl-recipe
-          mkdir -p lib/cmark lib/burl-md
+          mkdir -p lib/cmark lib/burl-md lib/todotxt
           cp -r ${cmark.src}/. lib/cmark/
           cp -r ${burlMdSrc}/. lib/burl-md/
+          cp -r ${todotxtSrc}/. lib/todotxt/
         '' + cmark.archives + ''
           crystal spec --no-color
         '';

@@ -147,10 +147,14 @@ module Burl
         # the note's lines (`blocks`), the ones tasks.move and rows.add
         # write, so a task is found where it was read. A note's attachments
         # are its files as its attachment list gives them, by name, each
-        # carrying the note (RL8 unit 5).
+        # carrying the note (RL8 unit 5). Its notes are its children, in
+        # tree order, archived ones included (RL8 unit 5c; REVIEW 2772 Q3).
         def collection(note : Int64, kind : BurlRecipe::Kind) : BurlRecipe::Run::Value
           found = @notes.find(note) || raise Verbs::Refused.new("No note with id #{note}")
           return rows(found) if kind.rows?
+          if kind.notes?
+            return BurlRecipe::Notes.new(@notes.children(note).map { |n| BurlRecipe::NoteItem.new(n.id, n.title, n.archived?) })
+          end
           if kind.attachments?
             return BurlRecipe::Attachments.new(@notes.attachments.list(note).map { |a| BurlRecipe::Run::Attached.new(note, a.filename) })
           end

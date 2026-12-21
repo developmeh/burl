@@ -32,9 +32,9 @@ module BurlRecipe
     record Attached, note : Int64, filename : String
 
     # A value a name holds: a note's id, text (a date, a file name), an
-    # attachment with its note, a note's attachments (RL8 unit 5), or a
-    # task or tasks (plan 430, RL5).
-    alias Value = Int64 | String | Attached | Attachments | Task | Tasks | Row | Rows
+    # attachment with its note, a note's attachments (RL8 unit 5), the
+    # notes under a note (RL8 unit 5c), or a task or tasks (plan 430, RL5).
+    alias Value = Int64 | String | Attached | Attachments | Notes | Task | Tasks | Row | Rows
 
     # What a run asks of the notebook it runs in. `verb` is a built-in's
     # registry name. `preview` and `run` raise `Refused` for a step that
@@ -237,8 +237,8 @@ module BurlRecipe
       reads.map do |read|
         sig = read.signature
         names = read.names.map(&.text)
-        # Destructure always names cells, even one.
-        cells = sig.origin.built_in? && sig.name == TaskSets::DESTRUCTURE
+        # Destructure always names cells or parts, even one.
+        cells = sig.origin.built_in? && TaskSets::DESTRUCTURES.includes?(sig.name)
         bind = names.size == 1 && !cells ? names[0] : nil
         split = names.size > 1 || cells ? names : [] of String
         case sig.origin
@@ -422,6 +422,10 @@ module BurlRecipe
       case step.signature.name
       when TaskSets::DESTRUCTURE
         values["r"]
+      when TaskSets::DESTRUCTURE_TASK
+        values["t"]
+      when TaskSets::NOTES
+        notes_filtered(values)
       when TaskSets::ROWS
         rows_of_note(values["n"])
       when TaskSets::ATTACHMENTS
@@ -442,6 +446,22 @@ module BurlRecipe
         tasks = tasks_not_in(tasks, note, values["c"]?.try(&.as?(String)), values.has_key?("c"))
       end
       tasks
+    end
+
+    # `Notes of`: a note's children, archived ones included, or the list it
+    # is given, then each filter the step wrote, every one holding.
+    private def notes_filtered(values : Hash(String, Value)) : Notes
+      x = values["x"]
+      notes = x.is_a?(Int64) ? notes_of(x) : (x.as?(Notes) || raise PathMissing.new("notes are needed here"))
+      values["s"]?.try { |s| notes = TaskSets.notes_with_status(notes, s.as?(String) || "") }
+      values["t"]?.try { |t| notes = TaskSets.notes_with_title(notes, t.as?(String) || "") }
+      notes
+    end
+
+    # The notes directly under note `id`, in tree order, by the host.
+    private def notes_of(id : Int64) : Notes
+      @host.collection(id, Kind::Notes).as?(Notes) ||
+        raise Refused.new("#{@host.title(id) || "note #{id}"} has no notes to read")
     end
 
     # The tasks `note` has not got: a todo.txt note's tasks, or the first
@@ -576,6 +596,7 @@ module BurlRecipe
       in String      then JSON::Any.new(bound)
       in Attached    then JSON::Any.new(bound.filename)
       in Attachments then JSON::Any.new(bound.items.map { |file| JSON::Any.new(file.filename) })
+      in Notes       then JSON::Any.new(bound.items.map { |note| JSON::Any.new(note.id) })
       in Task        then bound.to_json_any
       in Tasks       then JSON::Any.new(bound.items.map(&.to_json_any))
         # Each cell filled as a quote is, as a row written under a step is
@@ -611,14 +632,14 @@ module BurlRecipe
     def expand(text : String) : String
       text.gsub(/\{([^{}]*)\}/) do |whole|
         case bound = @bindings[$~[1]]?
-        when Int64              then @host.title(bound) || whole
-        when String             then bound
-        when Attached           then bound.filename
-        when Task               then bound.text
-        when Tasks, Attachments then bound.item_labels.join(", ")
-        when Row                then bound.key
-        when Rows               then bound.item_labels.join(", ")
-        else                         whole
+        when Int64                     then @host.title(bound) || whole
+        when String                    then bound
+        when Attached                  then bound.filename
+        when Task                      then bound.text
+        when Tasks, Attachments, Notes then bound.item_labels.join(", ")
+        when Row                       then bound.key
+        when Rows                      then bound.item_labels.join(", ")
+        else                                whole
         end
       end
     end
