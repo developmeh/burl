@@ -1,0 +1,9 @@
+# Plan 430 RL9a, frame rl9-quote-01 (REVIEW 2792 Q3, Paul 2026-12-21:
+# "Hidden, as a link's id is: the step reads as typed"). Predicted: in the
+# editor the step reads as typed, its pinned heading id hidden as a bound
+# link's is, though the text holds it; no mark, since the id finds the
+# Filed calls table.
+mode EditBody
+row 0 title Calls this week
+body_text Recipe: Calls this week\n  Rows of [[Calls log]] with table "Filed calls::00000000000000000000000000c9a106" as filed
+recipe_lint_count 0

@@ -4700,6 +4700,21 @@ class Rules
         check "expected drawn body #{drawn_want.inspect}, got #{@manifest.body_drawn.inspect}" do
           @manifest.body_drawn == drawn_want
         end
+      when "body_drawn_has", "body_drawn_lacks"
+        # One laid-out line of the reading view, whole (`body_drawn_has`),
+        # or text no laid-out line holds (`body_drawn_lacks`), for a
+        # rendering too long to pin whole (RL9a).
+        bd_want = line.split(' ', 2)[1]? || ""
+        bd_lines = @manifest.body_drawn.split('\n')
+        if parts[0] == "body_drawn_has"
+          check "expected a drawn body line #{bd_want.inspect} among #{bd_lines.inspect}" do
+            bd_lines.includes?(bd_want)
+          end
+        else
+          check "expected no drawn body line to hold #{bd_want.inspect}, got #{bd_lines.inspect}" do
+            bd_lines.none?(&.includes?(bd_want))
+          end
+        end
       when "body_lines"
         # How many wrapped lines the body pane laid the note out as.
         #
