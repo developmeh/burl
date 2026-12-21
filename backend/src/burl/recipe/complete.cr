@@ -10,8 +10,10 @@ module Burl
       # note's own verbs; `shadowed` marks a public verb note one of them
       # shadows, which is listed but never inserted (REVIEW 2127, frames
       # rc-02 and rc-04).
+      # `this_line` marks the step a written line already reads, first in a
+      # list reopened on that line (RL8 unit 7, frame u7-01).
       record Offer, signature : BurlRecipe::Signature, doc : Array({String, String}), local_line : Int32? = nil,
-        shadowed : Bool = false
+        shadowed : Bool = false, this_line : Bool = false
 
       # The verbs a step starting with `query` can be, in the order the
       # completer lists them: this note's own verbs first, then this
@@ -243,6 +245,58 @@ module Burl
         step = BurlRecipe::Parser.fence([typed], 1).blocks.first?.try(&.lines.first?.as?(BurlRecipe::Step))
         return false if step.nil? || step.tokens.empty?
         !vocabulary.library.best(step.tokens).empty?
+      end
+
+      # Every reading of one written step, `step` (its words, after any
+      # Given/When/Then/And), each as the step list offers it, once (RL8
+      # unit 7): the step list reopened on a line puts it first, and a rest
+      # on the line shows its doc. With `body`, the note's text, this note's
+      # own verbs read too, with their lines. A line that reads two ways
+      # gives both, as its lint mark names both.
+      def self.readings(step : String, vocabulary : Vocabulary, body : String? = nil,
+                        note_id : Int64? = nil) : Array(Offer)
+        tokens = step_tokens(step) || return [] of Offer
+        locals, parsed = own_locals(body, note_id)
+        vocabulary.library.best(tokens, locals).map(&.[0]).uniq! { |s| {s.note_id, s.name, s.line, s.skeleton} }
+          .uniq!(&.pattern).map { |sig| offer_of(sig, vocabulary, parsed) }
+      end
+
+      # The step a line no verb reads is nearest: the one its lint mark
+      # suggests, `Did you mean "..."?`, by its first word as the linter
+      # finds it (`Linter#unknown`); nil when no step starts with that word.
+      def self.near(step : String, vocabulary : Vocabulary, body : String? = nil, note_id : Int64? = nil) : Offer?
+        tokens = step_tokens(step) || return nil
+        locals, parsed = own_locals(body, note_id)
+        first = tokens[0].text.downcase
+        sig = (locals + vocabulary.library.signatures).find { |s| s.elements.first?.as?(String).try(&.downcase) == first }
+        sig.try { |s| offer_of(s, vocabulary, parsed) }
+      end
+
+      private def self.step_tokens(step : String) : Array(BurlRecipe::Token)?
+        read = BurlRecipe::Parser.fence([step], 1).blocks.first?.try(&.lines.first?.as?(BurlRecipe::Step))
+        return nil if read.nil? || read.tokens.empty?
+        read.tokens
+      end
+
+      private def self.own_locals(body : String?, note_id : Int64?) : {Array(BurlRecipe::Signature), BurlRecipe::NoteModule?}
+        return {[] of BurlRecipe::Signature, nil} unless body
+        parsed = BurlRecipe::Parser.note(body)
+        {BurlRecipe::Vocabulary.private_clauses(parsed, "", note_id), parsed}
+      end
+
+      # One step as the step list offers it, for a written line read as it
+      # (RL8 unit 7): its doc lines, and for one of this note's own verbs,
+      # given the note's text, its line.
+      def self.offer(sig : BurlRecipe::Signature, vocabulary : Vocabulary, body : String? = nil) : Offer
+        offer_of(sig, vocabulary, body.try { |b| BurlRecipe::Parser.note(b) })
+      end
+
+      private def self.offer_of(sig : BurlRecipe::Signature, vocabulary : Vocabulary, parsed : BurlRecipe::NoteModule?) : Offer
+        if sig.origin.local? && (block = parsed.try(&.blocks.find(&.line.== sig.line)))
+          return Offer.new(sig, own_doc(sig, block), local_line: sig.line)
+        end
+        return Offer.new(sig, reader_doc(sig)) if sig.origin.built_in? && BurlRecipe::TaskSets.reader?(sig.name)
+        Offer.new(sig, doc(sig, vocabulary))
       end
     end
   end

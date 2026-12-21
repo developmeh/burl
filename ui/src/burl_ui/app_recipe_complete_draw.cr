@@ -81,6 +81,9 @@ module Burl
       # verb note's parent, or this note and the line of its own verb. A
       # verb note this note shadows says it is not used here (REVIEW 2127).
       private def recipe_detail(offer : Burl::Recipe::Complete::Offer) : String
+        # The step a written line already reads, first in a list reopened on
+        # it (RL8 unit 7, frame u7-01).
+        return "this line  #{recipe_detail(offer.copy_with(this_line: false))}" if offer.this_line
         return "this note  line #{offer.local_line}" if offer.local_line
         return "not used in this note" if offer.shadowed
         phrase = offer.signature

@@ -1258,6 +1258,8 @@ module Burl
           wait_tree_bar(seconds)
           # ...and the author card's, for a `pointer:` one.
           wait_author_card(seconds)
+          # ...and a recipe step card's (RL8 unit 7).
+          wait_recipe_hover(seconds)
           return
         end
         unless action = @actions[step]?

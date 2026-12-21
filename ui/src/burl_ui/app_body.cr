@@ -1216,6 +1216,9 @@ module Burl
         # URL opens it rather than adding a caret. See there for the
         # trade that buys, and for why a `[[wikilink]]` does not take
         # the same gesture.
+        # The step card's "open" line, in either view (RL8 unit 7, frame
+        # u7-03): the card is drawn over the text, so it is asked first.
+        return true if recipe_hover_open_at?(px, py)
         return false if editing_body?
         # A verb's words follow to its note, as a link does (plan 430,
         # VERBLINKS item 2, app_verb_links.cr).
@@ -2331,6 +2334,7 @@ module Burl
         # (app_author_card.cr), ticked before any arm below returns, as
         # `#update_tree` ticks it in the reading view.
         tick_author_card # rule:sourcecardtick
+        tick_recipe_hover
 
         # Where this frame's mouse press goes, asked once (#235).
         #
@@ -2876,7 +2880,7 @@ module Burl
         if key_input.mods.accel?
           dispatch_keys(Keys::Chain::EditorChords) do |row|
             case row.action
-            when "note-find", "next-action", "prev-action"
+            when "note-find", "next-action", "prev-action", "recipe-complete-open"
               # Only the body finds in its note (plan 410 slice 2, frame F2)
               # and has open items (plan 1501, NEXTACTION). In a guidance or
               # remark editor the row is not taken, so the chain goes on.

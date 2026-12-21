@@ -1,6 +1,7 @@
 require "./app"
 require "./app_recipe_lint"
 require "./app_recipe_complete_draw"
+require "./app_recipe_hover"
 
 module Burl
   module UI
@@ -53,6 +54,10 @@ module Burl
       @rc_slot : Int32 = 0
       # `{row, start}` Escape dismissed, so typing on does not reopen it.
       @rc_dismissed : {Int32, Int32}? = nil
+      # The list was opened on a written line by Ctrl+Space (RL8 unit 7): it
+      # stays while the caret stays on that line, and Enter replaces the
+      # line's step rather than the words typed.
+      @rc_reopened : Bool = false
       # The note the list was opened on. Its rows and its anchor are rows
       # of that note's text.
       @rc_note : Int64? = nil
@@ -100,6 +105,10 @@ module Burl
       end
 
       private def sync_recipe_step(id : Int64, format : String, cursor : RaylibWidgets::TextEditor::Pos) : Nil
+        if @rc_reopened
+          return refresh_reopened!(id, format, cursor) if @rc_open && @rc_stage.step? && cursor.row == @rc_row
+          close_recipe_complete!
+        end
         line = @body_editor.line(cursor.row)
         text = @body_editor.text
         before = line[0, cursor.col]
@@ -177,6 +186,7 @@ module Burl
 
       private def close_recipe_complete! : Nil
         @rc_open = false
+        @rc_reopened = false
         @rc_phrase = nil
         @rc_offers = [] of Burl::Recipe::Complete::Offer
         @rc_values = [] of RecipeValueRow
@@ -317,6 +327,7 @@ module Burl
         if @rc_stage.step?
           offer = @rc_offers[@rc_selected]? || return close_and_newline!
           return if offer.shadowed
+          return replace_reopened_step!(offer.signature) if @rc_reopened
           replace_recipe_text!(@rc_start, offer.signature.elements.take_while(&.is_a?(String)).join(" "))
           enter_recipe_slot!(offer.signature, 0)
         else
@@ -356,11 +367,11 @@ module Burl
         @body_autosaver.edited
       end
 
-      private def enter_recipe_slot!(phrase : BurlRecipe::Signature, slot : Int32) : Nil
+      private def enter_recipe_slot!(phrase : BurlRecipe::Signature, slot : Int32, space : Bool = true) : Nil
         if phrase.slots.empty?
           return close_recipe_complete!
         end
-        insert_recipe_text!(" ")
+        insert_recipe_text!(" ") if space
         @rc_open = true
         @rc_note = @body_note_id
         @rc_stage = RecipeCompleteStage::Slot
@@ -409,6 +420,100 @@ module Burl
 
       private def insert_recipe_text!(text : String) : Nil
         replace_recipe_text!(@body_editor.cursor.col, text)
+      end
+
+      # --- reopened on a written line (RL8 unit 7) -------------------------
+      #
+      # The step list reopened on a written line (plan 430, RL8 unit 7; Paul,
+      # 2026-12-20: "we should have some way to re-enter the autocomplete
+      # while typing"). Ctrl+Space (REVIEW 2793 Q1) opens it for the line the
+      # caret is on, filtered by the words before the caret, with the step
+      # the whole line reads first, marked "this line" (frame u7-01). Enter
+      # or Tab puts the chosen step in place of the line's, its slots empty
+      # to fill, as one edit one undo takes back (Q2).
+
+      def reopen_recipe_complete! : Nil
+        id = @body_note_id || return
+        format = @body_format || ""
+        return unless @mode == Mode::EditBody
+        return unless format == Burl::Recipe::FORMAT || format == "markdown"
+        return if @body_editor.cursors.size != 1 || @body_editor.selecting?
+        cursor = @body_editor.cursor
+        return unless Burl::Recipe::Complete.step_line?(@body_editor.text, format, cursor.row)
+        line = @body_editor.line(cursor.row)
+        start = reopened_step_start(line)
+        return if line[start..].starts_with?(Burl::Recipe::Schedule::WORD)
+        @rc_open = true
+        @rc_note = id
+        @rc_stage = RecipeCompleteStage::Step
+        @rc_row, @rc_start, @rc_step = cursor.row, start, start
+        @rc_query = reopened_query(line, start, cursor.col)
+        @rc_reopened = true
+        @rc_dismissed = nil
+        @rc_offers = reopened_offers(id, format, line[start..], @rc_query)
+        reset_recipe_selection!
+      end
+
+      # Where the step starts on `line`: after its indent and any Given,
+      # When, Then or And, which are no part of it (plan 430, 2026-11-28).
+      private def reopened_step_start(line : String) : Int32
+        rest = line.lstrip
+        start = line.size - rest.size
+        keyword = BurlRecipe::Steps.keyword_prefix(rest)
+        keyword ? start + keyword : start
+      end
+
+      private def reopened_query(line : String, start : Int32, col : Int32) : String
+        col > start ? line[start...col] : ""
+      end
+
+      # While the caret stays on the line: the list follows what is typed
+      # before it.
+      private def refresh_reopened!(id : Int64, format : String, cursor : RaylibWidgets::TextEditor::Pos) : Nil
+        line = @body_editor.line(cursor.row)
+        query = reopened_query(line, @rc_start, cursor.col)
+        return if query == @rc_query
+        @rc_query = query
+        @rc_offers = reopened_offers(id, format, line[{@rc_start, line.size}.min..], query)
+        reset_recipe_selection!
+      end
+
+      # The step list for `query`, with the step `step` reads first when it
+      # reads as one, marked, and not listed again under it.
+      private def reopened_offers(id : Int64, format : String, step : String, query : String) : Array(Burl::Recipe::Complete::Offer)
+        text = @body_editor.text
+        vocabulary = recipe_vocabulary(id, text)
+        own = format == Burl::Recipe::FORMAT
+        listed = own ? Burl::Recipe::Complete.steps(query, vocabulary, text, @rc_row, id) : Burl::Recipe::Complete.steps(query, vocabulary)
+        reads = own ? Burl::Recipe::Complete.readings(step, vocabulary, text, id) : Burl::Recipe::Complete.readings(step, vocabulary)
+        return listed unless reads.size == 1
+        mine = reads[0]
+        [mine.copy_with(this_line: true)] + listed.reject { |o| same_step?(o, mine) }
+      end
+
+      private def same_step?(a : Burl::Recipe::Complete::Offer, b : Burl::Recipe::Complete::Offer) : Bool
+        {a.signature.note_id, a.signature.name, a.signature.pattern} == {b.signature.note_id, b.signature.name, b.signature.pattern}
+      end
+
+      # Enter on a reopened list: the line's step, from where it starts to
+      # the line's end, becomes the chosen step's words up to its first slot
+      # and that slot, in one edit, so one undo brings the line back.
+      private def replace_reopened_step!(phrase : BurlRecipe::Signature) : Nil
+        @rc_reopened = false
+        return close_recipe_complete! unless recipe_complete_row_in_range?
+        line = @body_editor.line(@rc_row)
+        words = phrase.elements.take_while(&.is_a?(String)).join(" ")
+        words += " " unless phrase.slots.empty?
+        before = body_text
+        @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(@rc_row, @rc_start))
+        @body_editor.move_to(RaylibWidgets::TextEditor::Pos.new(@rc_row, line.size), extending: true)
+        @body_editor.insert_text(words)
+        after = body_text
+        unless after == before
+          sync_rich_spans!(before, after)
+          @body_autosaver.edited
+        end
+        enter_recipe_slot!(phrase, 0, space: false)
       end
     end
   end

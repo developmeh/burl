@@ -52,6 +52,23 @@ module Burl
                 j.field "footer", recipe_complete_open? ? recipe_complete_footer : ""
               end
             end
+            # A step's card on a rest (RL8 unit 7): the row it is for (-1 for
+            # none), and its lines as drawn, each section's phrase line as
+            # `heading phrase  detail`, then its doc as `label text`, then
+            # the open line and the muted lines.
+            j.field "hover" do
+              card = recipe_hover_shown.try { |r| recipe_hover_card_for(r) }
+              j.object do
+                j.field "row", card ? recipe_hover_shown : -1
+                # The visual row its line ends on and the one it opens under.
+                rows = card ? recipe_hover_rows : nil
+                j.field "line_row", rows.try(&.[0]) || -1
+                j.field "below_row", rows.try(&.[1]) || -1
+                j.field "lines" do
+                  j.array { (card ? recipe_hover_lines(card) : [] of String).each { |l| j.string(l) } }
+                end
+              end
+            end
           end
         end
       end

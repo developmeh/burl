@@ -638,6 +638,8 @@ module Burl
           # The recipe completer floats where the picker does, and the two
           # are never open together (app_recipe_complete.cr).
           draw_recipe_complete
+          # A step's card on a rest (RL8 unit 7) floats there too.
+          draw_recipe_hover
         in .tree_pane?
           # A reaching edge band's part in the column, behind its text
           # (REVIEW 1947 B, app_edge_band.cr); nothing unless a bound shader

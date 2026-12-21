@@ -348,6 +348,9 @@ module Burl
         "tracing-focus-next"           => "Next field",
         "view-query-commit"            => "Run the query",
         "view-query-cancel"            => "Close the query",
+        # RL8 unit 7: last, so it is the last row of its group and no row
+        # above it moves in the bindings view.
+        "recipe-complete-open" => "Open the step list on this line",
       }
 
       # Words a row also answers to in the filter, beyond its label, its

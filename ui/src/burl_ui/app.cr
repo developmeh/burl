@@ -6479,6 +6479,7 @@ module Burl
         # view's author card with it (app_author_card.cr).
         settle_tree_tooltip
         settle_author_card
+        settle_recipe_hover
 
         # After the mode dispatch, because it describes what a click
         # *would* do and the mode is what decides that (ticket #17):
@@ -7361,6 +7362,7 @@ module Burl
         tick_tree_autoscroll
         tick_tree_tooltip
         tick_author_card
+        tick_recipe_hover
         tick_updates(frame_seconds)
 
         # Wheel over the body pane scrolls it in `Tree` mode too: it is a

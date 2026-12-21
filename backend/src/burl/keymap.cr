@@ -577,6 +577,9 @@ module Burl
         row rows, c, 0, Key::S, "save", A, S | L
         row rows, c, 0, Key::RightBracket, "next-action", A, S | L
         row rows, c, 0, Key::LeftBracket, "prev-action", A, S | L
+        # RL8 unit 7 (Paul, REVIEW 2793 Q1, "Ctrl+Space"): the step list,
+        # reopened on the line the caret is on.
+        row rows, c, 0, Key::Space, "recipe-complete-open", A, S | L
       end
 
       # The editors' other keys, each polled before the motions and chords.

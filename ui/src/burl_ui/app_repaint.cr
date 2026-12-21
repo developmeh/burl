@@ -79,6 +79,7 @@ module Burl
         return true if tree_tooltip_repaint_hint?
         return true if @tree_bar_reveal.holding? || @body_bar_reveal.holding? || @context_bar_reveal.holding?
         return true if author_card_repaint_hint?
+        return true if recipe_hover_repaint_hint?
         return true if svg_repaint_hint?
         return true if async_repaint_hint?
         false
