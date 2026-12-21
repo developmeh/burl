@@ -404,16 +404,19 @@ module Burl
     # Asks the home in `checking` to pair with `signer`'s root, once
     # `typed` is the word of home's a person was asked for: home's statement,
     # when it sent one, is checked against the host key `/host` proved (plan
-    # 2622, HK2), home's host key is pinned, then this phone's half is signed
-    # and sent. Nil, and nothing pinned, signed or sent, for any other word;
-    # `Serve::Client::StatementRefused`, and nothing pinned, signed or sent,
-    # for a statement that does not name that key. Nothing is paired until
-    # home accepts and `.pair_poll` reads it.
+    # 2622, HK2), home's host key is compared with any pin kept for the
+    # address, then this phone's half is signed and sent, and home's host key
+    # is pinned once the request went. Nil, and nothing pinned, signed or
+    # sent, for any other word; `Serve::Client::StatementRefused`, and
+    # nothing pinned, signed or sent, for a statement that does not name that
+    # key. A request that does not go pins nothing (plan 2622, HK6c, Q2).
+    # Nothing is paired until home accepts and `.pair_poll` reads it.
     def self.pair_send(checking : PairChecking, typed : String, signer : Identity::Signs) : PairAsking?
       checked = checking.home.confirm(typed) || return nil
       Serve::Client.check_statement!(checking.home, checking.host_public_key)
-      Serve::KnownHosts.check!(checking.address, checking.host_fingerprint)
+      Serve::KnownHosts.check!(checking.address, checking.host_fingerprint, pin: false)
       ticket = reach(checking.address) { Serve::Client.pair_request(checking.address, signer, checked, checking.host_public_key) }
+      Serve::KnownHosts.check!(checking.address, checking.host_fingerprint)
       PairAsking.new(ticket, checking.host_fingerprint, checking.address)
     end
 
