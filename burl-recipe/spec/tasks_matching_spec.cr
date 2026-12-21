@@ -182,3 +182,13 @@ private class TasksOnlyHost < BurlRecipe::Run::Host
     raise "no throwaway notebook here"
   end
 end
+
+describe "the reading steps' signatures (plan 430, RL8 unit 6)" do
+  # Predicted (burl-coordinator's bench, 2026-12-21): 228 signatures for
+  # Tasks of alone are built once per process, not once per vocabulary;
+  # every vocabulary shares them, and they are never changed in place.
+  it "are built once and shared" do
+    BurlRecipe::TaskSets.signatures.should be(BurlRecipe::TaskSets.signatures)
+    BurlRecipe::TaskSets.signatures.count(&.name.== BurlRecipe::TaskSets::TASKS).should eq 228
+  end
+end
