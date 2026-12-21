@@ -258,7 +258,7 @@ compiler and LLVM, and the second needs the CLI.
 | `fixtures/` | Small inputs. `fixtures/ast/every_node.cr` has a node of every class and fills every table; `fixtures/broken/` does not parse, on purpose. |
 | `demo/` | The demo; `ast-query.sh`, which reads the AST tables back with the CLI; and `security.sh`, which runs the security queries. |
 | `resolved/` | A measurement: the security queries' rows on the backend beside what the compiler resolved for the same calls. Its `README.md` has the numbers. Nothing else here uses it. |
-| `dist/` | `README.md`, for someone with no checkout. `try.sh`, which follows it with the CLI. `readme-check.sh`, which the check `codeql-cr-dist` runs. `analyze.sh`, which builds a tree's database and writes its SARIF for code scanning. `sarif-check.sh` and its planted faults, `sarif-plants.sh`, which the check `codeql-cr-sarif` runs with no CLI. |
+| `dist/` | `README.md`, for someone with no checkout. `try.sh`, which follows it with the CLI. `readme-check.sh`, which the check `codeql-cr-dist` runs. `analyze.sh`, which builds a tree's database and writes its SARIF for code scanning. `sarif-check.sh` and its planted faults, `sarif-plants.sh`, and `analyze-check.sh`, which runs `analyze.sh` with a stand-in for the CLI; the check `codeql-cr-sarif` runs all three with no CLI. |
 | `flake-module.nix` | The package, the pack, the pack for others, the dev shell and the checks. |
 
 ## What the database holds
@@ -354,7 +354,10 @@ Seven flake checks, in the `shards` component, none of which needs the CLI:
   action by commit sha, holds `security-events: write` on the job alone,
   checks the CLI zip's sha256 at nixpkgs' version, and never lets a pull
   request write to Cachix. Twenty planted faults must each be refused by
-  name (`dist/sarif-plants.sh`). It reads the files; it runs no CLI.
+  name (`dist/sarif-plants.sh`). Then `dist/analyze-check.sh` runs
+  `analyze.sh` with a stand-in for the CLI, on a SARIF of 0 results and
+  one of 2, and both runs must finish and print their count. It runs no
+  CLI.
 - `codeql-cr-dist`: `dist/README.md` has a row for every query in the
   pack for others and for no other, and every path it names is in that
   pack. It runs none of the README's commands, which need the CLI;

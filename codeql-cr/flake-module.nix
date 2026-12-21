@@ -211,7 +211,9 @@
       # version as a string, which puts nothing of the CLI in its closure,
       # so the workflow's release zip stays the CLI the dev shell runs.
       # sarif-plants.sh then plants each fault it must refuse by name.
-      sarifCheck = pkgs.runCommand "codeql-cr-sarif-check" { } ''
+      # analyze-check.sh runs analyze.sh itself, with a stand-in for the
+      # CLI, so a script that fails after the CLI succeeds is caught here.
+      sarifCheck = pkgs.runCommand "codeql-cr-sarif-check" { nativeBuildInputs = [ pkgs.git ]; } ''
         root=$(mktemp -d)
         mkdir -p $root/codeql-cr/ql/src $root/codeql-cr/dist $root/codeql-cr/burl-names $root/.github/workflows
         cp -r ${./ql/src}/. $root/codeql-cr/ql/src/
@@ -223,6 +225,7 @@
         chmod -R u+w $root
         bash ${./dist/sarif-check.sh} $root ${codeqlPkgs.codeql.version}
         bash ${./dist/sarif-plants.sh} ${./dist/sarif-check.sh} $root ${codeqlPkgs.codeql.version}
+        bash ${./dist/analyze-check.sh} ${./dist/analyze.sh}
         touch $out
       '';
 

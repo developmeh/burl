@@ -97,5 +97,7 @@ codeql database analyze "$db" "$root/ql/src/security/code-scanning.qls" \
   exit 1
 }
 
-n=$(grep -o '"ruleId"' "$sarif" | wc -l | tr -d ' ')
+# A SARIF with no results is a clean run, and grep exits 1 on it; only
+# grep's 2, an unreadable file, stops the script.
+n=$( { grep -o '"ruleId"' "$sarif" || [ $? = 1 ]; } | wc -l | tr -d ' ')
 echo "analyze.sh: $tree -> $sarif ($n result line(s), category $category)"
