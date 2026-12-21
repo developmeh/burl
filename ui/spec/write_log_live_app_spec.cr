@@ -55,4 +55,38 @@ describe "the write log replayed by an open window (WLOG-9)" do
       end
     end
   end
+
+  # Plan 2623 (burl-coordinator, 2026-12-21): a kept move under a note
+  # since put under the moved one raised out of the replay and ended the
+  # window. Now the move is not made, the entry leaves the log, and the
+  # window carries on, saying nothing yet (REVIEW 2781 item 2).
+  it "does not make an older window's kept move that would be a cycle, and carries on" do
+    with_test_dir do |dir|
+      path = File.join(dir, "cycle.burl")
+      seed = Burl::Database.create(path)
+      seeded = Burl::Notes.new(seed.db)
+      folder = seeded.create(nil, "Folder", body: "a folder")
+      inner = seeded.create(folder.id, "Inner", body: "inside")
+      seed.save
+      seed.close
+      db = Burl::Database.open(path)
+      begin
+        wla_app(db) do |app|
+          DB.open("sqlite3://#{URI.encode_path(path)}") do |raw|
+            raw.exec "INSERT INTO write_log (at, note, kind, base, change, from_parent, from_sort_key, writer) " \
+                     "VALUES (?, ?, 'move', NULL, ?, NULL, ?, 'older')",
+              "2026-12-21T09:00:00.000Z", folder.stable_id,
+              Burl::WriteLog::Placed.new(inner.stable_id, "zz").to_json, folder.sort_key
+          end
+          app.spec_detect_external_change!
+          notes = Burl::Notes.new(db.db)
+          notes.find(folder.id).not_nil!.parent_id.should be_nil
+          notes.find(inner.id).not_nil!.parent_id.should eq(folder.id)
+          db.db.scalar("SELECT COUNT(*) FROM write_log").as(Int64).should eq(0)
+        end
+      ensure
+        db.close
+      end
+    end
+  end
 end

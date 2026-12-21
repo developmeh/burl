@@ -94,6 +94,27 @@ describe "a move, a delete, a restore, and a note gone or archived since (WLOG-7
       end
     end
 
+    # Plan 2623 (burl-coordinator, 2026-12-21): a kept move under a note
+    # since put under the moved one would be a cycle. It raised out of the
+    # replay, so every open of the file crashed, before the first frame.
+    # The move is not made, the note stays where it is, and the entry
+    # leaves the log. Nothing is said yet: REVIEW 2781 item 2 decides the
+    # words.
+    it "does not make a kept move under a note since put under the moved one, and empties the log" do
+      wlg_file do |path, folder, _alpha, beta|
+        wlg_on_newer(path) do |_db, notes|
+          expect_raises(Burl::KeptInLog) { notes.move(folder.id, beta.id, "zz") }
+        end
+        wlg_open(path) do |db, notes|
+          notes.move(beta.id, folder.id, notes.next_sort_key(folder.id))
+          Burl::WriteLog.replay!(db.db).should eq(1)
+          notes.find(folder.id).not_nil!.parent_id.should be_nil
+          notes.find(beta.id).not_nil!.parent_id.should eq(folder.id)
+          wlg_kinds(path).should be_empty
+        end
+      end
+    end
+
     it "drops a kept move of a note deleted since: the later deletion wins" do
       wlg_file do |path, _folder, alpha, _beta|
         wlg_on_newer(path) do |_db, notes|
