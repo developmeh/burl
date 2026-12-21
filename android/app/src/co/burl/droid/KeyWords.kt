@@ -263,12 +263,12 @@ object KeyWords {
     // five words, the ones it shows beside its code (REVIEW 2558 item 5,
     // Paul: "Home's own words, in place of host words"). `words` is null
     // when the phone never met home's key (a home that cannot pair), and
-    // then the line is `fingerprint`, shortened: the new key's when the
-    // computer offered one, and otherwise the old key's, which the pull
-    // pinned (plan 2622, HK6c, F5d).
-    fun pinnedLines(home: String, words: String?, fingerprint: String): List<String> {
+    // then the line is a fingerprint, shortened: `keyFingerprint`, the new
+    // key's, when the computer offered one, and otherwise `fingerprint`, the
+    // old key's, which the pull pinned (plan 2622, HK6c, F5d).
+    fun pinnedLines(home: String, words: String?, fingerprint: String, keyFingerprint: String?): List<String> {
         return if (words != null) listOf("Home is $home, pinned. Its words:", words)
-        else listOf("Home is $home · ${shortFingerprint(fingerprint)}, pinned")
+        else listOf("Home is $home · ${shortFingerprint(keyFingerprint ?: fingerprint)}, pinned")
     }
 
     // Under the pair screen's code boxes: where home shows the code, by the address typed so far. With nothing typed

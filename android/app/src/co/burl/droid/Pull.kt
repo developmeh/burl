@@ -60,10 +60,6 @@ class Offer(val fingerprint: String, val titles: List<Title>, val name: String? 
     // The same offer, with home's own words where the engine sent none.
     fun withHomeWords(w: String?): Offer = Offer(fingerprint, titles, name, words, homeWords ?: w, keyFingerprint)
 
-    // The fingerprint the pick line shows: the new key's when home offered
-    // one, and otherwise the old key's.
-    val shownFingerprint: String get() = keyFingerprint ?: fingerprint
-
     val byId = titles.associateBy { it.id }
     val children: Map<String?, List<Title>> = titles.groupBy { it.parent }
 
@@ -412,7 +408,7 @@ class Screens(private val a: Activity) {
         val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(12), 0, dp(12)) }
         // The second line, when there is one, is home's own words, the ones
         // it shows beside its code, so it reads in ink and bold, as drawn.
-        KeyWords.pinnedLines(home, offer.homeWords, offer.shownFingerprint).forEachIndexed { i, line ->
+        KeyWords.pinnedLines(home, offer.homeWords, offer.fingerprint, offer.keyFingerprint).forEachIndexed { i, line ->
             body.addView(if (i == 0) text(line, 12f, Palette.MUTED) else text(line, 13f, bold = true),
                 lp(top = if (i == 0) 0 else 2))
         }
