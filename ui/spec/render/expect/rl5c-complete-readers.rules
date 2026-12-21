@@ -6,6 +6,6 @@ recipe_complete_open true
 recipe_complete_stage step
 recipe_complete_rows 1
 recipe_complete_row 0 Destructure {r: row}  built-in
-recipe_complete_doc Names a row's cells, in column order.
+recipe_complete_doc Names a row's cells, in column order, or a task's parts by name: text, words, project, projects, context, contexts, due, priority, status, created, completed.
 recipe_complete_doc r row.
 recipe_complete_doc Writes nothing

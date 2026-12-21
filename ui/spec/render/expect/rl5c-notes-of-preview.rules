@@ -1,0 +1,12 @@
+# Plan 430 RL8 unit 5c (REVIEW 2772 Q3): Notes of reads the notes directly
+# under Projects as a list, and preview says what it gives, then shows the
+# person's own Archive each of as one group, opened: each note by its title,
+# then the empty clause, which changes nothing. Nothing is written.
+mode Tree
+row 0 title Archive each project
+recipe_run_panel preview
+recipe_run_line gives 2 notes: Garden, Study move
+recipe_run_line v Archive each of, 2 times   close
+recipe_run_line note 1: Garden
+recipe_run_line note 2: Study move
+recipe_run_line no notes left: changes nothing
