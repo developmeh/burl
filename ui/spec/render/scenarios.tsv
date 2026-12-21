@@ -9765,6 +9765,9 @@ rl8-own-open-tasks-into	recipe-accept,recipe-step,recipe-step-into	4	1280x800
 # Paused before it (rl8-own-open-tasks-next), NEXT says step runs it and step
 # into shows burl's steps read-only (W1).
 rl8-own-open-tasks-next	recipe-accept,recipe-step	4	1280x800
+# Plan 430 RL8 unit 5: Attachments of gives Inbox's two files, and preview
+# opens the person's own Move each of to show each file by its name.
+rl8-attachments-preview	recipe-preview,recipe-list-toggle	4	1280x800
 
 # Plan 430 RL6: a recipe runs only when its conditions let it (REVIEW
 # 2149, frames rl6-02 to rl6-07 v2). -lint is a condition outside the
