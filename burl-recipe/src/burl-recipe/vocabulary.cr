@@ -37,7 +37,8 @@ module BurlRecipe
                    @places = {} of Int64 => String, @archived = Set(Int64).new)
       # The steps that read tasks are the language's own, so every host has
       # them (plan 430, RL5).
-      built_ins += TaskSets.signatures.reject { |s| built_ins.any?(&.name.== s.name) }
+      named = built_ins.map(&.name).to_set
+      built_ins += TaskSets.signatures.reject { |s| named.includes?(s.name) }
       @verb_notes = {} of Int64 => VerbNote
       @bodies = {} of Int64 => String
       # burl's own verbs come first, under their reserved ids (RL8 unit 4b1,

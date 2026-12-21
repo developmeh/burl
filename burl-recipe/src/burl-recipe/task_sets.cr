@@ -103,6 +103,16 @@ module BurlRecipe
     # Destructure's row clause comes before its task clause, so the step
     # list, which offers a step once by its words, shows the row's.
     def self.signatures : Array(Signature)
+      SIGNATURES
+    end
+
+    # Built once, on first use, and shared by every vocabulary: a
+    # signature never changes, Tasks of alone has 228, and a vocabulary is
+    # built again whenever a verb note changes (RL8 unit 6, burl-coordinator's
+    # bench). Callers read it and never change it.
+    SIGNATURES = build_signatures
+
+    private def self.build_signatures : Array(Signature)
       tasks_of + [
         Signature.new("Rows of {n: note}", ROWS, Kind::Rows, Origin::BuiltIn),
         Signature.new("Attachments of {n: note}", ATTACHMENTS, Kind::Attachments, Origin::BuiltIn),
