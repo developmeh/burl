@@ -411,9 +411,8 @@ module BurlRecipe
       step.signature.origin.built_in? && TaskSets.reader?(step.signature.name)
     end
 
-    # What a step that reads tasks gives: the open top-level tasks of a
-    # note, those of a set with a project, or those of a set that a note
-    # has not got (ADR-0064, rulings 6 and 7).
+    # What a reading step gives: a note's rows or files, or the tasks of
+    # `Tasks of` (ADR-0064, rulings 6 and 7; RL8 unit 5c).
     private def read_set(step : Step) : Value
       values = {} of String => Value
       step.slots.each { |slot, token| values[slot.name] = slot_value(slot, token) }
@@ -423,25 +422,38 @@ module BurlRecipe
       case step.signature.name
       when TaskSets::DESTRUCTURE
         values["r"]
-      when TaskSets::OPEN
-        TaskSets.open(tasks_of(values["n"]))
-      when TaskSets::PROJECT
-        TaskSets.with_project(given_tasks(values["t"]), values["p"].as?(String) || "")
       when TaskSets::ROWS
         rows_of_note(values["n"])
       when TaskSets::ATTACHMENTS
         attachments_of(values["n"])
-      when TaskSets::NOT_BY
-        rows_not_in(given_tasks(values["t"]), values["n"], values["c"].as?(String))
       else
-        tasks = given_tasks(values["t"])
-        other = begin
-          tasks_of(values["n"])
-        rescue Refused
-          nil
-        end
-        other ? TaskSets.not_in(tasks, other) : rows_not_in(tasks, values["n"], nil)
+        tasks_filtered(values)
       end
+    end
+
+    # `Tasks of`: a note's top-level tasks, open and done, or the list it
+    # is given, then each filter the step wrote, every one holding.
+    private def tasks_filtered(values : Hash(String, Value)) : Tasks
+      x = values["x"]
+      tasks = x.is_a?(Int64) ? TaskSets.top(tasks_of(x)) : given_tasks(x)
+      values["s"]?.try { |s| tasks = TaskSets.with_status(tasks, s.as?(String) || "") }
+      values["p"]?.try { |p| tasks = TaskSets.with_project(tasks, p.as?(String) || "") }
+      if note = values["n"]?
+        tasks = tasks_not_in(tasks, note, values["c"]?.try(&.as?(String)), values.has_key?("c"))
+      end
+      tasks
+    end
+
+    # The tasks `note` has not got: a todo.txt note's tasks, or the first
+    # column of its table, or the column `column` when `by` named one.
+    private def tasks_not_in(tasks : Tasks, note : Value, column : String?, by : Bool) : Tasks
+      return rows_not_in(tasks, note, column) if by
+      other = begin
+        tasks_of(note)
+      rescue Refused
+        nil
+      end
+      other ? TaskSets.not_in(tasks, other) : rows_not_in(tasks, note, nil)
     end
 
     # The tasks of `tasks` that table note `note` has not got in `column`,

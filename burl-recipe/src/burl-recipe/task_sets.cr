@@ -42,10 +42,7 @@ module BurlRecipe
   # REVIEW 2150 item 1, which Paul answered as written; the split steps are
   # RL8's):
   #
-  #     Open tasks of {n: note}
-  #     Tasks of {t: tasks} with project {p: text}
-  #     Tasks of {t: tasks} not in {n: note}
-  #     Tasks of {t: tasks} not in {n: note} by {c: text}
+  #     Tasks of {x: note}, or {x: tasks}, then its filters
   #     Rows of {n: note}
   #     Attachments of {n: note}
   #     Decompose {x: tasks}, and once for each other list kind
@@ -54,11 +51,16 @@ module BurlRecipe
   # They write nothing. Each gives tasks, rows, files or a row to bind
   # with `as`, so a later step acts on them. `Attachments of` is RL8 unit
   # 5's, in the words Paul approved (REVIEW 2468 item 5).
+  #
+  # `Tasks of` is one step for a note or a list, its clause chosen by kind
+  # (RL8 unit 5c; Paul, 2026-12-20, plan 2767). Its filters, `with status
+  # "open"`, `with project "home"`, `not in [[Filed]]` and `not in [[Filed]]
+  # by "Task"`, are joined by `and`, each written once, in any order; a
+  # later one drops its `with`. The matcher reads fixed patterns, so every
+  # order is one signature of `TASKS`: 27 for each kind.
   module TaskSets
-    OPEN        = "tasks.open"
-    PROJECT     = "tasks.with_project"
-    NOT_IN      = "tasks.not_in"
-    NOT_BY      = "tasks.not_in_by"
+    TASKS       = "tasks.of"
+    STATUSES    = {"open", "done"}
     ROWS        = "rows.of"
     ATTACHMENTS = "attachments.of"
     # Splitting a list or a row into names, which reads and writes nothing
@@ -67,21 +69,50 @@ module BurlRecipe
     DECOMPOSE = {Kind::Tasks => "tasks.decompose", Kind::Rows => "rows.decompose",
                  Kind::Notes => "notes.decompose", Kind::Attachments => "attachments.decompose"}
     DESTRUCTURE = "row.destructure"
-    READERS     = [OPEN, PROJECT, NOT_IN, NOT_BY, ROWS, ATTACHMENTS, DESTRUCTURE] + DECOMPOSE.values
+    READERS     = [TASKS, ROWS, ATTACHMENTS, DESTRUCTURE] + DECOMPOSE.values
     DATE        = /\A\d{4}-\d\d-\d\d\s+/
     PRIORITY    = /\A\([A-Z]\)\s+/
 
+    # `Tasks of`'s filters, each as written first and as written after
+    # `and`. The two `not in` forms are one filter: a step takes one.
+    FILTERS = [
+      [{"with status {s: text}", "and status {s: text}"}],
+      [{"with project {p: text}", "and project {p: text}"}],
+      [{"not in {n: note}", "and not in {n: note}"},
+       {"not in {n: note} by {c: text}", "and not in {n: note} by {c: text}"}],
+    ]
+
     # The steps, as the vocabulary lists them beside the host's built-ins.
     def self.signatures : Array(Signature)
-      [
-        Signature.new("Open tasks of {n: note}", OPEN, Kind::Tasks, Origin::BuiltIn),
-        Signature.new("Tasks of {t: tasks} with project {p: text}", PROJECT, Kind::Tasks, Origin::BuiltIn),
-        Signature.new("Tasks of {t: tasks} not in {n: note}", NOT_IN, Kind::Tasks, Origin::BuiltIn),
-        Signature.new("Tasks of {t: tasks} not in {n: note} by {c: text}", NOT_BY, Kind::Tasks, Origin::BuiltIn),
+      tasks_of + [
         Signature.new("Rows of {n: note}", ROWS, Kind::Rows, Origin::BuiltIn),
         Signature.new("Attachments of {n: note}", ATTACHMENTS, Kind::Attachments, Origin::BuiltIn),
         Signature.new("Destructure {r: row}", DESTRUCTURE, Kind::Row, Origin::BuiltIn),
       ] + DECOMPOSE.map { |kind, name| Signature.new("Decompose {x: #{kind.to_s.downcase}}", name, kind, Origin::BuiltIn) }
+    end
+
+    # Every `Tasks of`: for a note and for a list, with each order of each
+    # set of filters, the base form first.
+    def self.tasks_of : Array(Signature)
+      {"note", "tasks"}.flat_map do |kind|
+        filter_orders.map do |order|
+          words = order.map_with_index { |(first, later), k| k.zero? ? first : later }
+          Signature.new((["Tasks of {x: #{kind}}"] + words).join(' '), TASKS, Kind::Tasks, Origin::BuiltIn)
+        end
+      end
+    end
+
+    # Each order of each set of filters, each filter once, the empty order
+    # first: 27.
+    private def self.filter_orders : Array(Array({String, String}))
+      orders = [[] of {String, String}]
+      (1..FILTERS.size).each do |n|
+        FILTERS.each_permutation(n) do |kinds|
+          choices = kinds.reduce([[] of {String, String}]) { |acc, forms| acc.flat_map { |a| forms.map { |f| a + [f] } } }
+          orders.concat(choices)
+        end
+      end
+      orders
     end
 
     def self.reader?(name : String) : Bool
@@ -112,11 +143,21 @@ module BurlRecipe
       rest.split.join(' ')
     end
 
-    # The top-level open tasks of `all`, a note's tasks, each standing for
-    # the lines indented under it.
-    def self.open(all : Tasks) : Tasks
-      Tasks.new(all.items.select { |t| t.depth.zero? && !t.done })
+    # The top-level tasks of `all`, a note's tasks, open and done, each
+    # standing for the lines indented under it (RL8 unit 5c, as Open tasks
+    # of read a note).
+    def self.top(all : Tasks) : Tasks
+      Tasks.new(all.items.select(&.depth.zero?))
     end
+
+    # The tasks whose status is `status`, "open" or "done". Raises
+    # `Refused` for any other word, which lint marks first.
+    def self.with_status(tasks : Tasks, status : String) : Tasks
+      raise Refused.new(STATUS_WORDS) unless STATUSES.includes?(status)
+      Tasks.new(tasks.items.select { |t| t.done == (status == "done") })
+    end
+
+    STATUS_WORDS = %(status is "open" or "done".)
 
     # The tasks carrying `+project`, named with or without its +.
     def self.with_project(tasks : Tasks, project : String) : Tasks

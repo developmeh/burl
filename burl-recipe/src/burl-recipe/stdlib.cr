@@ -83,8 +83,7 @@ module BurlRecipe
           project: the project, with or without its +
           from: the todo.txt note to take the tasks from
           to: the todo.txt note they go to
-          Open tasks of from as open
-          Tasks of open with project project as mine
+          Tasks of from with status "open" and project project as mine
           Move mine to to
         TEXT
     ]

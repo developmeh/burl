@@ -32,7 +32,7 @@ require "./burl-recipe/fences"
 #
 # ```
 # Recipe: File home tasks
-#   Open tasks of [[Inbox]] as inbox
+#   Tasks of [[Inbox]] with status "open" as inbox
 #   Tasks of inbox not in [[Filed]] as fresh
 #   File fresh into [[Today]]
 # ```

@@ -88,11 +88,22 @@ module BurlRecipe
       return nil unless readings.map(&.[0].skeleton).uniq!.size == 1
       fitting = readings.select { |r| r[1].all? { |slot, token| fits?(slot.kind, token) } }
       return fitting[0] if fitting.size == 1
-      return nil if fitting.empty?
+      return near_fit(readings) if fitting.empty?
       scored = fitting.map { |r| {r, r[1].count { |slot, token| form_kind(token) == slot.kind }} }
       best = scored.max_of(&.[1])
       top = scored.select { |s| s[1] == best }
       top.size == 1 ? top[0][0] : nil
+    end
+
+    # When no clause fits, the one clause every value fits but for one
+    # item given where several belong, or several where one does, so the
+    # step is marked for that (`Linter.one_or_several`) rather than as two
+    # readings: `Tasks of t` with `t` one task (RL8 unit 5c).
+    private def near_fit(readings : Array(Reading)) : Reading?
+      near = readings.select do |r|
+        r[1].all? { |slot, token| fits?(slot.kind, token) || @bindings[token.text]?.try(&.kind.pair) == slot.kind }
+      end
+      near.size == 1 ? near[0] : nil
     end
 
     # Whether a value can fill a slot of `kind` at all: a link fills a note
@@ -139,10 +150,12 @@ module BurlRecipe
 
     private def value(sig : Signature, slot : Slot, token : Token, line : Int32) : Nil
       case token.kind
-      in TokenKind::Link   then link(sig, slot, token, line)
-      in TokenKind::Quoted then quoted(slot, token, line)
-      in TokenKind::Word   then name(sig, slot, token, line)
-      in TokenKind::Json   then json(sig, slot, token, line)
+      in TokenKind::Link then link(sig, slot, token, line)
+      in TokenKind::Quoted
+        quoted(slot, token, line)
+        status(sig, slot, token, line)
+      in TokenKind::Word then name(sig, slot, token, line)
+      in TokenKind::Json then json(sig, slot, token, line)
       end
     end
 
@@ -181,6 +194,12 @@ module BurlRecipe
         return add(line, token.start, token.stop, "A date is \"{today}\", \"{yesterday}\", \"{tomorrow}\" or \"2026-11-18\".")
       end
       names(token.text, token, line, @fields)
+    end
+
+    # `Tasks of ... with status` takes "open" or "done" (RL8 unit 5c).
+    private def status(sig : Signature, slot : Slot, token : Token, line : Int32) : Nil
+      return unless sig.name == TaskSets::TASKS && slot.name == "s" && token.closed
+      add(line, token.start, token.stop, TaskSets::STATUS_WORDS) unless TaskSets::STATUSES.includes?(token.text)
     end
 
     # Each `{word}` in `text` that is no date word, bound name or one of
