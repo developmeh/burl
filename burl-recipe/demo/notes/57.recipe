@@ -1,0 +1,4 @@
+Recipe: Start a party list
+  Doc: Makes an empty todo.txt note for the party under Lists, and moves the open +party tasks of Shopping into it.
+  Make todo.txt note "Party" under [[Lists]] as party
+  Move open tasks of "party" from [[Shopping]] to party

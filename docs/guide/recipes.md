@@ -28,9 +28,10 @@ burl's built-in steps are in the table below. In each pattern, a braced slot suc
 | `Move open tasks of {project: text} from {from: note} to {to: note}` | Moves the open tasks tagged with a project, each with the lines indented under it, from one todo.txt note to the end of another. It runs `Tasks of ... with status "open" and project ...` and then `Move`, and **step into** shows those two steps. | nothing |
 | `Rename attachment {file: attachment} of {note: note} to {name: text}` | Renames a file attached to a note. | the attachment |
 | `Move attachment {file: attachment} of {note: note} to {to: note}` | Moves a file attached to one note onto another. | the attachment |
-| `Make note {title: text} under {parent: note} from template {template: note}` | Makes a note from a template (see [Use a note as a template](#use-a-note-as-a-template)). Add `with:` and a table to make one for each row (see [Make a note for each row of a table](#make-a-note-for-each-row-of-a-table)). | the new note, or nothing when it makes one for each row |
+| `Make note {title: text} under {parent: note} from template {template: note}` | Makes a note from a template (see [Use a note as a template](#use-a-note-as-a-template)). The new note and every note under it keep the template's formats. A note with that title already under the parent counts as made, unless its format is not the template's: then the step fails and nothing is made. Add `with:` and a table to make one for each row (see [Make a note for each row of a table](#make-a-note-for-each-row-of-a-table)). | the new note, or nothing when it makes one for each row |
+| `Make todo.txt note {title: text} under {parent: note}`, and the same with `markdown`, `plain`, `rich text` or `code` in place of `todo.txt` | Makes an empty note of that format, the words the New note menu uses. A note with that title already under the parent counts as made, unless it has another format: then the step fails and nothing is made. | the new note |
 | `Clear all {list: text}` | Marks everything a list shows as new as seen, on this computer only: `"changes"` for notes changed since you looked, `"remarks"` for remarks new to you, or `"both"`. No note's text changes. | nothing |
-| `Tasks of {x: note}` or `Tasks of {x: tasks}`, then its filters | Gives the tasks at the top level of a todo.txt note, open and done, each with the lines indented under it, or the tasks of a list. Filters keep some of them: `with status "open"` or `with status "done"`, `with project "home"`, `not in [[Filed]]` for the tasks a note does not have yet (a todo.txt note's tasks, or the first column of a note's table), and `not in [[Filed]] by "Column"` to look in that column instead. Join several with `and`, as in `with status "open" and project "home"`: every one must hold. Writes nothing (see [Work on a list of tasks](#work-on-a-list-of-tasks)). | the tasks |
+| `Tasks of {x: note}` or `Tasks of {x: tasks}`, then its filters | Gives the tasks at the top level of a todo.txt note, open and done, each with the lines indented under it, or the tasks of a list. Filters keep some of them: `with status "open"` or `with status "done"`, `with project "home"`, `not in [[Filed]]` for the tasks a note does not have yet (a todo.txt note's tasks, or the first column of a note's table), and `not in [[Filed]] by "Column"` to look in that column instead, and `matching "+home due:{today}"` for the tasks a search query matches, written as in search: `+project`, `@context`, `(A)`, `key:value`, `due_before:` or `due_after:` with a day, `-` before one to leave it out, and other words as text. Join several with `and`, as in `with status "open" and project "home"`: every one must hold. Writes nothing (see [Work on a list of tasks](#work-on-a-list-of-tasks)). | the tasks |
 | `Rows of {n: note}` | Reads the rows of a note's first table. | the rows |
 | `Attachments of {n: note}` | Gives a note's attached files as a list, in the order the note lists them. Writes nothing. | the files |
 | `Notes of {x: note}` or `Notes of {x: notes}`, then its filters | Gives the notes directly under a note, in tree order, or the notes of a list. Archived notes are included: under an archived note, or under the Archive section, every note is archived. Filters keep some of them: `with status "archived"` or `with status "live"`, and `with title "Alpha"`, which ignores case. Join both with `and`. Writes nothing (see [Go through a list one item at a time](#go-through-a-list-one-item-at-a-time)). | the notes |
@@ -277,6 +278,16 @@ The step does all of it or none of it. If one task cannot be moved, for example 
 
 burl marks a step given one task where it takes several, or several where it takes one: `Pin takes one task, but new is several (line 3)`.
 
+To move tasks into a note the recipe makes, make it empty in the format it needs, and name it with `as`:
+
+    Recipe: Move home tasks to a new list
+      Make todo.txt note "Errands" under [[Lists]] as list
+      Move open tasks of "home" from [[Inbox]] to list
+
+The new Errands note takes Inbox's open `+home` tasks, and Inbox keeps the rest. A note made from a template already holds the template's tasks, so moving the same tasks into it leaves them where they are.
+
+`matching` reads a query the way search does: `Tasks of [[Inbox]] with status "open" and matching "+home due:{today}" as today` keeps the open `+home` tasks due on the run's day. `{today}` is filled in before the query is read, as in any quoted value.
+
 ## Run a recipe
 
 A note whose format is recipe has a run bar under it.
@@ -393,6 +404,8 @@ The `Make note ... from template ...` step is how a recipe uses a template. An [
 - Can I see what a recipe will do before it runs?
 - How do I undo a recipe run?
 - How do I make a note from a template?
+- How do I make an empty todo.txt note and move tasks into it?
+- How do I keep the tasks a search query matches?
 - How do I make a note for each row of a table?
 - How do I move each task only once?
 - How do I make a verb go through a list one item at a time?
