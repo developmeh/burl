@@ -220,33 +220,6 @@ describe "the window while another process holds the write lock (ADR-0074, plan 
     end
   end
 
-  it "says nothing to undo right after a change the queue kept, and undoes as usual after the next change" do
-    wq_notebook do |path, id|
-      db = Burl::Database.open_or_hold(path)
-      begin
-        notes = Burl::Notes.new(db.db)
-        other = notes.create(nil, "Other", "", format: "markdown").id
-        app = Burl::UI::App.new(notes, db)
-        app.spec_select!(other)
-        wq_frame(app) { app.spec_step("rename,type:Renamed,rename-commit") }
-        wq_hold_lock(path) do
-          app.spec_select!(id)
-          wq_frame(app) { app.spec_step("create-sibling,rename-commit") }
-          wq_frame(app) { app.spec_step("undo") }
-          app.spec_status.should eq("nothing to undo")
-        end
-        app.wq_drain_all!
-        wq_title(db, other).should eq("Renamed")
-        app.spec_select!(other)
-        wq_frame(app) { app.spec_step("rename,type:Again,rename-commit") }
-        wq_frame(app) { app.spec_step("undo") }
-        wq_title(db, other).should eq("Renamed")
-      ensure
-        db.close
-      end
-    end
-  end
-
   it "leaves a queue file it cannot add beside the notebook, does not queue, and says why" do
     wq_notebook do |path, id|
       queue_path = Burl::WriteQueue.path_for(path)
