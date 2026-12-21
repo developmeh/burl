@@ -37,33 +37,46 @@ module Burl
           .compact_map { |s| d = doc(s, vocabulary); rank(s, d, q).try { |r| {r, s, d} } }
           .sort_by! { |r, s, _| {r, name_of(s)} }
           .map { |_, s, d| Offer.new(s, d, shadowed: hidden.includes?(s.skeleton)) }
-        built = one_per_family(Verbs.matching(query, Verbs::SearchMode::Loose)).compact_map do |verb|
-          library.signatures.find { |s| s.origin.built_in? && s.name == verb.verb_spec.name }
+        built = Verbs.matching(query, Verbs::SearchMode::Loose).compact_map do |match|
+          library.signatures.find { |s| s.origin.built_in? && s.name == match.verb.verb_spec.name }.try { |s| {match.rank, s} }
         end
-        own + notebook + built.map { |s| Offer.new(s, family_doc(s, doc(s, vocabulary))) } + burl_offers(library, vocabulary, q) +
-          reader_offers(library, q)
+        own + notebook + one_per_family(built).map { |s| Offer.new(s, family_doc(s, doc(s, vocabulary))) } +
+          burl_offers(library, vocabulary, q) + reader_offers(library, q)
       end
 
-      # The built-ins `matches` found, a family of them once (RL8 unit 6,
-      # burl-coordinator: one row, as Tasks of has one): the five
-      # `Make <format> note` verbs are one row, where its best-ranked one stands,
-      # showing that one, or Make todo.txt note when several rank alike. A
-      # step typed with any of the five words still reads as that verb; only
-      # the list is shorter.
-      private def self.one_per_family(matches : Array(Verbs::Match)) : Array(Verbs::VerbForward)
-        best = {} of String => Verbs::Match
+      # A family: steps the list shows as one row (RL8 unit 6,
+      # burl-coordinator), where its best-ranked member stands, showing that
+      # member, or `shown` when several rank alike. A step typed with any
+      # member's words still reads as that member; only the list is shorter.
+      record Family, key : String, shown : String
+
+      # burl's own Move tasks from, without and with matching.
+      MOVE_FROM = Family.new("move_tasks_from", "Move tasks from")
+
+      # The family `sig` belongs to: the five `Make <format> note` built-ins,
+      # named by their registry names, and burl's own two `Move tasks from`,
+      # by their ids; nil for any other step.
+      def self.family(sig : BurlRecipe::Signature) : Family?
+        return Family.new(Verbs::NoteMake::FAMILY, Verbs::NoteMake::SHOWN) if sig.origin.built_in? && Verbs::NoteMake.family?(sig.name)
+        MOVE_FROM if {BurlRecipe::Stdlib::MOVE_FROM, BurlRecipe::Stdlib::MOVE_MATCHING}.includes?(sig.note_id)
+      end
+
+      # Ranked steps, best first, with each family's members made one row,
+      # in the place its best-ranked member has.
+      private def self.one_per_family(ranked : Array({Int32, BurlRecipe::Signature})) : Array(BurlRecipe::Signature)
+        best = {} of String => {Int32, BurlRecipe::Signature}
         order = [] of String
-        matches.each do |match|
-          name = match.verb.verb_spec.name
-          family = Verbs::NoteMake.family?(name) ? Verbs::NoteMake::FAMILY : name
-          if held = best[family]?
-            best[family] = match if match.rank == held.rank && name == Verbs::NoteMake::SHOWN
+        ranked.each do |rank, sig|
+          group = family(sig)
+          key = group.try(&.key) || "#{sig.note_id}:#{sig.name}:#{sig.pattern}"
+          if held = best[key]?
+            best[key] = {rank, sig} if rank < held[0] || (rank == held[0] && group && sig.name == group.shown)
           else
-            best[family] = match
-            order << family
+            best[key] = {rank, sig}
+            order << key
           end
         end
-        order.map { |family| best[family].verb }
+        order.map { |key| best[key][1] }
       end
 
       # A family's row says every member in its Doc line.
@@ -76,12 +89,13 @@ module Burl
       # unit 4b1), offered among the built-ins, each once by its clause for a
       # list. Make note is left out: its list form is `Make note ... with`
       # a table, which the built-in Make note's row already offers, as RL4's
-      # set pattern was never a row of its own.
+      # set pattern was never a row of its own. Move tasks from's two forms
+      # are one row, a family.
       private def self.burl_offers(library : BurlRecipe::Vocabulary, vocabulary : Vocabulary, q : String) : Array(Offer)
-        library.signatures.select { |s| s.burl_own? && s.note_id != BurlRecipe::Stdlib::MAKE_NOTE }.uniq!(&.note_id)
-          .compact_map { |s| d = doc(s, vocabulary); rank(s, d, q).try { |r| {r, s, d} } }
-          .sort_by! { |r, s, _| {r, name_of(s)} }
-          .map { |_, s, d| Offer.new(s, d) }
+        ranked = library.signatures.select { |s| s.burl_own? && s.note_id != BurlRecipe::Stdlib::MAKE_NOTE }.uniq!(&.note_id)
+          .compact_map { |s| rank(s, doc(s, vocabulary), q).try { |r| {r, s} } }
+          .sort_by! { |r, s| {r, name_of(s)} }
+        one_per_family(ranked).map { |s| Offer.new(s, doc(s, vocabulary)) }
       end
 
       # The reading steps (`BurlRecipe::TaskSets`), after every step that

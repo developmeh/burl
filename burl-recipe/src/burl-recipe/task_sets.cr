@@ -242,6 +242,17 @@ module BurlRecipe
       Notes.new(notes.items.select { |n| n.archived == (status == "archived") })
     end
 
+    # A matching query with each date word after a due key made that day:
+    # `due:today`, `due_before:tomorrow`, `-due_after:yesterday` (Paul,
+    # 2026-12-21, REVIEW 2786 Q3: "The run's day: today, tomorrow and
+    # yesterday after due:, due_before: and due_after: are dates"). `days`
+    # is the run's date words. Any other token is left as written.
+    DATED = /(?:\A|(?<=\s))(-?(?:due|due_before|due_after)):(today|tomorrow|yesterday)(?=\s|\z)/
+
+    def self.dated(query : String, days : Hash(String, String)) : String
+      query.gsub(DATED) { "#{$1}:#{days[$2]}" }
+    end
+
     # The tasks of `tasks` that `kept` does not keep, in their order: what
     # `without` gives where `with` gives `kept` (RL8 unit 6c).
     def self.without(tasks : Tasks, kept : Tasks) : Tasks

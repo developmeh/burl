@@ -93,7 +93,7 @@ module Burl
         top = recipe_run_top || return false
         hit = recipe_run_buttons(top).find { |x, y, w, h, _, _| px >= x && px < x + w && py >= y && py < y + h }
         if hit
-          @actions[hit[5]].call
+          recipe_bar_act!(hit[5])
           return true
         end
         return true if recipe_set_link_clicked!(px, py)
@@ -103,6 +103,18 @@ module Burl
         return true if recipe_example_note_clicked!(px, py)
         recipe_verb_clicked!(px, py)
         true
+      end
+
+      # A run bar button pressed: in src, leave it first, as Esc does,
+      # keeping the text as typed, then do what the button says (plan 2763
+      # item 6, Paul 2026-12-20: "they should just force it out of src once
+      # I click any"). A leave refused under a held lock keeps the editor
+      # and does nothing, as Esc would. The buttons in the recipe's text
+      # (a lint row's fix, an Example line's run) are not the bar's and
+      # stay in src (burl-coordinator, 2026-12-21).
+      def recipe_bar_act!(action : String) : Nil
+        return if @mode == Mode::EditBody && !leave_body_editor!
+        @actions[action].call
       end
 
       # --- the recipe's lines ---------------------------------------------

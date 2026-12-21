@@ -232,7 +232,7 @@ module BurlRecipe
       in Plan::Write
         Foresight.new(node.step, node.changes, node.unpredicted, nil, node.binds, node.bound, items: node.items)
       in Plan::Read
-        Foresight.new(node.step, none, nothing, nil, node.step.bind, node.value)
+        Foresight.new(node.step, none, nothing, nil, node.step.bind, node.value, query: dated_query(node.step))
       in Plan::Call
         call_sight(node.step, node.plan.map { |inner| sight(inner) })
       in Plan::Unrolled

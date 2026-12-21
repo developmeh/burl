@@ -14,7 +14,9 @@ module Burl
       def recipe_accept_bar : {String, Array({String, String}), String}
         count = recipe_accept_report.size
         noun = count == 1 ? "1 verb note" : "#{count} verb notes"
-        right = recipe_accept_end_seen? ? "this recipe and #{noun}" : "read to the end to accept"
+        # A recipe that reaches none names only itself (frame rl6-accept-02).
+        accepts = count.zero? ? "this recipe" : "this recipe and #{noun}"
+        right = recipe_accept_end_seen? ? accepts : "read to the end to accept"
         {"read and accept", [{"accept", "recipe-accept-confirm"}, {"close", "recipe-close"}], right}
       end
 
@@ -195,8 +197,11 @@ module Burl
         lines << {0, "THIS RECIPE", :hint}
         title = @body_note_id.try { |id| @notes.find(id).try(&.title) } || ""
         lines << {0, "#{title}   #{@body_editor.line_count} lines, shown above", :ink}
-        lines << {0, "VERB NOTES IT REACHES", :hint}
-        recipe_accept_report.each { |verb, depth, changed| recipe_accept_verb_lines(lines, verb, depth, changed) }
+        report = recipe_accept_report
+        # Says so when there are none, rather than a heading over nothing
+        # (frame rl6-accept-02).
+        lines << {0, report.empty? ? "VERB NOTES IT REACHES   none" : "VERB NOTES IT REACHES", :hint}
+        report.each { |verb, depth, changed| recipe_accept_verb_lines(lines, verb, depth, changed) }
         lines << {0, "BUILT-INS IT CALLS   part of burl, so nothing to accept", :hint}
         lines << {0, recipe_built_ins.join("   .   "), :hint}
         lines

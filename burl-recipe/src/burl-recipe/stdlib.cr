@@ -28,6 +28,11 @@ module BurlRecipe
     ADD_ROWS  = -1002_i64
     MAKE_NOTE = -1003_i64
     MOVE_OPEN = -1004_i64
+    # `Move tasks from`, without and with `matching` (RL8 unit 6): two
+    # verbs, since a verb note keeps one public wording (ADR-0064 section
+    # 1); the step list shows them as one row (`Complete`'s families).
+    MOVE_FROM     = -1005_i64
+    MOVE_MATCHING = -1006_i64
 
     # Each verb's id, title and text, as `Vocabulary` reads a verb note's.
     VERBS = [
@@ -84,6 +89,23 @@ module BurlRecipe
           from: the todo.txt note to take the tasks from
           to: the todo.txt note they go to
           Tasks of from with status "open" and project project as mine
+          Move mine to to
+        TEXT
+      {MOVE_FROM, "Move tasks from", <<-TEXT},
+        Verb: Move tasks from {from: note} to {to: note}
+          Doc: Moves every task, open and done, each with the lines under it, from one todo.txt note to the end of another. With matching "..." it moves only the tasks the query matches.
+          from: the todo.txt note to take the tasks from
+          to: the todo.txt note they go to
+          Tasks of from as mine
+          Move mine to to
+        TEXT
+      {MOVE_MATCHING, "Move tasks from matching", <<-TEXT},
+        Verb: Move tasks from {from: note} matching {q: text} to {to: note}
+          Doc: Moves the tasks a search query matches, open and done, each with the lines under it, from one todo.txt note to the end of another.
+          from: the todo.txt note to take the tasks from
+          q: the search query
+          to: the todo.txt note they go to
+          Tasks of from matching q as mine
           Move mine to to
         TEXT
     ]

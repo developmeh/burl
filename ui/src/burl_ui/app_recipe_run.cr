@@ -402,6 +402,16 @@ module Burl
         if Burl::Recipe::Acceptance.new(@db.db, @notes).reach_report(id).empty?
           return recipe_accept_confirm!
         end
+        recipe_accept_open!
+      end
+
+      # Opens the read and accept panel, whatever the recipe reaches: what a
+      # dimmed step through or run opens (Paul, 2026-12-21, REVIEW 2786 Q2:
+      # "Leave src, and open read and accept, the step that lets it run"),
+      # where only the panel's accept accepts, even for a recipe that
+      # reaches no verb note (burl-coordinator, ruling 3 (a)).
+      private def recipe_accept_open! : Nil
+        flush_body! if @body_autosaver.dirty?
         state = recipe_state!
         return say_status!("A run is paused: continue or stop it first.") if recipe_paused?(state)
         state.panel = RecipePanel::Accept
@@ -480,7 +490,7 @@ module Burl
       private def recipe_runnable_state : RecipeRunState?
         return nil unless recipe_run_bar? && recipe_ready_to_read?
         unless recipe_accepted?
-          say_status!("Not accepted on this machine: read the recipe and accept it to run it.")
+          recipe_accept_open!
           return nil
         end
         flush_body! if @body_autosaver.dirty?

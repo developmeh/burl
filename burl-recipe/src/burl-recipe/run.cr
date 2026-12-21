@@ -350,10 +350,13 @@ module BurlRecipe
     #
     # A set step's foresight lists each item's changes under it (`items`),
     # and one that would fail names the item it fails at (`failed_item`).
+    # A `Tasks of` whose matching query held a date word carries the query
+    # as it runs (`query`), which the preview shows under the step (frame
+    # rl6-match-01).
     record Foresight, step : Step, changes : Array(Change), unpredicted : Array(String),
       reason : String? = nil, binds : String? = nil, bound : Value? = nil,
       items : Array(Item) = [] of Item, failed_item : Int32? = nil,
-      passes : Array(Pass) = [] of Pass, list_call : Bool = false
+      passes : Array(Pass) = [] of Pass, list_call : Bool = false, query : String? = nil
 
     # One item a list call goes through, as its preview shows it (RL8,
     # frame rl8-06): the item's label and what it is (`word`: "task",
@@ -443,6 +446,16 @@ module BurlRecipe
       end
     end
 
+    # The matching query a `Tasks of` step runs with, when a date word in it
+    # was made a date; nil for any other step or query.
+    def dated_query(step : Step) : String?
+      return nil unless step.signature.name == TaskSets::TASKS
+      slot, token = step.slots.find { |s, _| s.name == "m" } || return nil
+      written = slot_value(slot, token).as?(String) || return nil
+      dated = TaskSets.dated(written, date_words)
+      dated == written ? nil : dated
+    end
+
     # `Tasks of`: a note's top-level tasks, open and done, or the list it
     # is given, then each filter the step wrote, every one holding.
     private def tasks_filtered(values : Hash(String, Value)) : Tasks
@@ -453,7 +466,7 @@ module BurlRecipe
       if note = values["n"]?
         tasks = tasks_not_in(tasks, note, values["c"]?.try(&.as?(String)), values.has_key?("c"))
       end
-      values["m"]?.try { |m| tasks = @host.matching(tasks, m.as?(String) || "", @today.to_s("%Y-%m-%d")) }
+      values["m"]?.try { |m| tasks = @host.matching(tasks, TaskSets.dated(m.as?(String) || "", date_words), @today.to_s("%Y-%m-%d")) }
       values["xs"]?.try { |s| tasks = TaskSets.without(tasks, TaskSets.with_status(tasks, s.as?(String) || "")) }
       values["xp"]?.try { |p| tasks = TaskSets.without(tasks, TaskSets.with_project(tasks, p.as?(String) || "")) }
       tasks

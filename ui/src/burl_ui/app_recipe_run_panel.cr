@@ -11,8 +11,10 @@ module Burl
       def recipe_preview_lines(state : RecipeRunState) : Array({Int32, String, Symbol})
         lines = [] of {Int32, String, Symbol}
         day = recipe_run_day
+        # tomorrow only when a step uses it (REVIEW 2786 Q3; frame rl6-match-01).
+        tomorrow = recipe_uses_tomorrow? ? ", tomorrow = #{(day + 1.day).to_s("%Y-%m-%d")}" : ""
         lines << {0, "As if run now, #{state.started}. today = #{day.to_s("%Y-%m-%d")}, " \
-                     "yesterday = #{(day - 1.day).to_s("%Y-%m-%d")}.", :hint}
+                     "yesterday = #{(day - 1.day).to_s("%Y-%m-%d")}#{tomorrow}.", :hint}
         return lines if recipe_preview_conditions(state, lines)
         if counting = state.counting
           recipe_counting_lines(counting, lines)
@@ -50,12 +52,20 @@ module Burl
         lines
       end
 
+      # Whether the open recipe writes tomorrow, as `{tomorrow}` or after a
+      # due key in a matching query, so the preview's first line names it.
+      private def recipe_uses_tomorrow? : Bool
+        @body_editor.text.matches?(/\{tomorrow\}|(?:due|due_before|due_after):tomorrow\b/)
+      end
+
       # One step's preview lines, onto `lines`: its line and label, then
       # why it cannot be told, or each change it would make. True when the
       # step has nothing to do.
       private def recipe_sight_lines(sight : Burl::Recipe::Run::Foresight,
                                      lines : Array({Int32, String, Symbol})) : Bool
         lines << {0, "line #{sight.step.line}   #{sight.step.signature.label}", :bold}
+        # A matching query that held a date word, as it runs (frame rl6-match-01).
+        sight.query.try { |query| lines << {1, %(matching "#{query}"), :hint} }
         if reason = sight.reason
           lines << {1, reason, reason.starts_with?("would fail") ? :fail : :hint}
           false
