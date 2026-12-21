@@ -123,6 +123,10 @@ rd_start() {
   if [ -n "${RD_SEED:-}" ]; then
     cp "$RD_SEED" "$RD_DB" || rd_die "could not copy RD_SEED=$RD_SEED"
   fi
+  # `RD_MENU_PROBE=1` reads the File menu's rows before the app starts,
+  # for `rd_file_menu`: see `rd_probe_file_menu`.
+  RD_FILE_MENU=""
+  [ -n "${RD_MENU_PROBE:-}" ] && rd_probe_file_menu
   if [ -n "${RD_NO_PATH:-}" ]; then
     (cd "$RD_WORK" && BURL_UI_WINDOW="${RD_WINDOW:-800x450}" DISPLAY="$RD_DISP" exec "$BURL_UI") >"$RD_WORK/app.log" 2>&1 &
   else
@@ -306,6 +310,71 @@ rd_chord() { # modifier, key
   sleep 0.1
   DISPLAY="$RD_DISP" "$RD_XDOTOOL" keyup --window "$RD_WIN" "$1"
   sleep 0.5
+}
+
+# Reads the File menu's rows, as the app about to launch will draw them,
+# into `$RD_FILE_MENU`, one label a line. `rd_start` calls it under
+# `RD_MENU_PROBE=1`, after `$RD_DB` is ready and before the app opens it.
+#
+# The rows a notebook shows depend on its state: Open recent, Proposals,
+# Tasks and Dictionary come and go, so a fixed count of Downs goes stale
+# (`file_menu_entries`, app_file_menu.cr). The labels come from a run
+# that opens the menu through F10's own action, `file-menu`, and leaves
+# through `BURL_UI_SCREENSHOT`, which ends the frame loop with the menu
+# still open. Ctrl+Q cannot be used: its `quit` action closes the menu,
+# and the frame drawn after it is the one the manifest reports, so
+# `menu` reads [] (app_actions_file.cr's "quit").
+#
+# The run opens a copy of the notebook, with a copy of the config the
+# app will start with and an empty cache, so the app's own files are
+# untouched.
+rd_probe_file_menu() {
+  local dir="$RD_WORK/menu-probe" db rc
+  [ -z "${RD_NO_PATH:-}" ] || rd_die "RD_MENU_PROBE needs a notebook path, and RD_NO_PATH gives none"
+  command -v perl >/dev/null || rd_die "perl not on PATH -- the menu probe reads its manifest with JSON::PP"
+  mkdir -p "$dir/config" "$dir/cache" || rd_die "could not make $dir"
+  if [ -n "${XDG_CONFIG_HOME:-}" ] && [ -d "$XDG_CONFIG_HOME" ]; then
+    cp -a "$XDG_CONFIG_HOME/." "$dir/config/" || rd_die "could not copy $XDG_CONFIG_HOME for the menu probe"
+  fi
+  # A path that does not exist yet seeds the demo, as it will for the app.
+  db="$dir/$(basename "$RD_DB")"
+  if [ -e "$RD_DB" ]; then cp "$RD_DB" "$db" || rd_die "could not copy $RD_DB for the menu probe"; fi
+  # shellcheck disable=SC2086 # RD_RUN_IN is a command prefix, split on purpose
+  XDG_CONFIG_HOME="$dir/config" XDG_CACHE_HOME="$dir/cache" \
+    BURL_UI_SCRIPT=file-menu BURL_UI_SCREENSHOT="$dir/menu.png" BURL_UI_MANIFEST="$dir/manifest.json" \
+    BURL_UI_WINDOW="${RD_WINDOW:-800x450}" DISPLAY="$RD_DISP" \
+    timeout 60 ${RD_RUN_IN:-} "$BURL_UI" "$db" >"$dir/app.log" 2>&1
+  rc=$?
+  [ "$rc" -eq 0 ] || rd_die "the menu probe exited $rc: $(tail -5 "$dir/app.log")"
+  [ -s "$dir/manifest.json" ] || rd_die "the menu probe wrote no manifest"
+  # `mode` is the presence control: an empty list from a menu that never
+  # opened would otherwise read as a menu with no rows.
+  RD_FILE_MENU="$(perl -MJSON::PP -e '
+    local $/; open my $f, "<", $ARGV[0] or die "$ARGV[0]: $!\n";
+    my $j = decode_json(<$f>);
+    $j->{mode} eq "FileMenu" or die "the probe quit in mode $j->{mode}, not FileMenu\n";
+    print map { "$_\n" } @{ $j->{menu} };
+  ' "$dir/manifest.json")" || rd_die "could not read the File menu off the probe's manifest"
+  [ -n "$RD_FILE_MENU" ] || rd_die "the probe's File menu has no rows"
+  rd_note "File menu: $(paste -sd '|' <<<"$RD_FILE_MENU")"
+}
+
+# Opens the File menu row labelled $1 with real keys: F10, a Down per row
+# down to it, Return. F10 highlights no row, and the first Down lands on
+# the first row. The File menu has no headings for Down to pass over, so
+# the row's position in `$RD_FILE_MENU` is its count. The label must be
+# there exactly once. A row the probe saw that the app does not draw
+# still lands on the wrong row, so a caller asserts the mode it opened.
+rd_file_menu() { # label
+  local n hits
+  [ -n "${RD_FILE_MENU:-}" ] || rd_die "no File menu rows to count -- start the app with RD_MENU_PROBE=1"
+  hits="$(grep -cxF -- "$1" <<<"$RD_FILE_MENU")"
+  [ "$hits" = 1 ] || rd_die "the File menu has $hits rows labelled '$1', not one: $(paste -sd '|' <<<"$RD_FILE_MENU")"
+  n="$(grep -nxF -- "$1" <<<"$RD_FILE_MENU" | cut -d: -f1)"
+  rd_note "File > $1 is row $n"
+  rd_key F10
+  for _ in $(seq 1 "$n"); do rd_key Down; done
+  rd_key Return
 }
 
 # Poll a scalar query until it reaches an expected value, or give up.

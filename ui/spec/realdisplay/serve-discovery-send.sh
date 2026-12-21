@@ -122,18 +122,19 @@ launch() { # name
   export XDG_CONFIG_HOME="$OUT/$1/config" XDG_CACHE_HOME="$OUT/$1/cache"
   export BURL_UI_MANIFEST="$OUT/$1/manifest.json"
   if [ "$1" = hold ]; then
-    RD_WINDOW=1280x800 rd_start
+    RD_MENU_PROBE=1 RD_WINDOW=1280x800 rd_start
   else
-    RD_SEED="$OUT/seed.burl" RD_WINDOW=1280x800 rd_start
+    RD_MENU_PROBE=1 RD_SEED="$OUT/seed.burl" RD_WINDOW=1280x800 rd_start
   fi
   trap final_cleanup EXIT
   APP_CFG="$OUT/$1/config"
   MANIFEST="$OUT/$1/manifest.json"
 }
 
-# F10 opens the File menu with no row highlighted, and the tenth Down is
-# "Serve" (serve-discovery-socket.sh counts the same rows). Every manifest
-# below asserts `mode` is Serve, so a miscount fails by name.
+# File > Serve, reached by its label: `rd_file_menu` counts the Downs to
+# the row named Serve in the rows `RD_MENU_PROBE` read for this launch.
+# Every manifest below asserts `mode` is Serve, so a wrong row fails by
+# name.
 #
 # The pointer is parked first, away from the panel: Xvfb starts it in
 # the middle of the screen, which is over the first row, and the first
@@ -141,9 +142,7 @@ launch() { # name
 open_serve() {
   DISPLAY="$RD_DISP" "$RD_XDOTOOL" mousemove --sync --window "$RD_WIN" 5 5
   sleep 0.3
-  rd_key F10
-  for _ in 1 2 3 4 5 6 7 8 9 10; do rd_key Down; done
-  rd_key Return
+  rd_file_menu Serve
 }
 
 # Ctrl+Q quits from every mode (#579), and the manifest is written on the

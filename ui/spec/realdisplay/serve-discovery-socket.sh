@@ -15,7 +15,7 @@
 # settings are neither read nor written.
 RD_CFG="$(mktemp -d)"
 export XDG_CONFIG_HOME="$RD_CFG"
-RD_WINDOW=1280x800 rd_start
+RD_MENU_PROBE=1 RD_WINDOW=1280x800 rd_start
 trap 'rd_cleanup; rm -rf "$RD_CFG"' EXIT
 rd_assert_hold_margin
 
@@ -50,13 +50,10 @@ sleep 3
 rd_check_eq "none after a 3 s hold with no input" 0 "$(app_5353)"
 
 rd_shot before_menu
-# F10 opens the File menu with no row highlighted; the first Down lands
-# on the first row, so ten reach "Serve", the tenth on a fresh notebook,
-# and Return opens it. A wrong count opens another row, and the presence
+# File > Serve, reached by its label in the rows `RD_MENU_PROBE` read
+# (`rd_file_menu`). A wrong row opens something else, and the presence
 # check below fails rather than passing on nothing.
-rd_key F10
-for _ in 1 2 3 4 5 6 7 8 9 10; do rd_key Down; done
-rd_key Return
+rd_file_menu Serve
 sleep 1
 rd_shot panel_open
 rd_note "panel opened: $(rd_diff before_menu panel_open) px changed (saved as panel_open.png)"
