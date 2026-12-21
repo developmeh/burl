@@ -2601,7 +2601,7 @@ module Burl
         # close the socket before the connection under it goes away.
         stop_serving!
         close_discovery!
-        detach_queue!(@db)
+        detach_queue!(@db, now: true)
         @db.close
       end
 

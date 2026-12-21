@@ -1,5 +1,6 @@
 require "./app"
 require "./app_queue_count"
+require "./app_queue_sync"
 
 module Burl
   module UI
@@ -86,8 +87,10 @@ module Burl
         # Another window queues for this notebook.
       end
 
-      # Before `db` closes: the queue file stays for the next open.
-      private def detach_queue!(db : Database) : Nil
+      # Before `db` closes: the queue file stays for the next open, synced
+      # to disk, at once with `now` (the window is closing), else on a job.
+      private def detach_queue!(db : Database, now : Bool = false) : Nil
+        Burl::WriteQueue.for(db.db).try { |queue| sync_queue_on_detach!(queue, now) }
         Burl::WriteQueue.detach(db.db)
         @write_queue = nil
       end
@@ -121,6 +124,8 @@ module Burl
         # The footer's count (slice 3, `app_queue_count.cr`), whatever the
         # drain does below.
         watch_queue_wait!(@write_queue)
+        # The queue file to disk, off the frame, whatever the drain does below.
+        @write_queue.try { |queue| sync_queue_off_frame!(queue) }
         # "Until the next change" (frames q7-2, q7-3): a new edit clears it.
         # The drain's own tail write is not one, until that save is done.
         @queue_armed_tail = false unless @tail_autosaver.dirty?

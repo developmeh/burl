@@ -305,7 +305,7 @@ module Burl
 
     # Appends one entry and answers its `seq`. One `write` of one line,
     # flushed to the kernel, so a crash of burl alone loses nothing. The
-    # `fsync` is `#sync!`'s, which the window runs off the frame.
+    # `fsync` runs off the frame, on a descriptor `#take_sync` hands out.
     def append!(kind : String, note : String, base : String?, change : String,
                 from_parent : String? = nil, from_sort_key : String? = nil,
                 group : String? = nil, cancel : Int64? = nil) : Int64
@@ -319,6 +319,7 @@ module Burl
         from_parent, from_sort_key, NoteLog.by, VERSION, group, cancel)
       file.print(line.to_json, '\n')
       file.flush
+      @unsynced = true
       @next_seq += 1
       @waiting += 1
       WriteQueue.change_key(line).try { |key| @changes << key }
@@ -327,11 +328,6 @@ module Burl
       # A waiting note's text lands whole, so only its newest save does.
       append!("cancel", note, nil, "{}", cancel: superseded) if superseded
       seq
-    end
-
-    # Makes every appended line durable: the one `fsync`, off the frame.
-    def sync! : Nil
-      @file.try(&.fsync)
     end
 
     # Lands every waiting entry, in order, each group in one write window
@@ -570,3 +566,4 @@ end
 
 require "./write_queue_waiting"
 require "./write_queue_not_moved"
+require "./write_queue_sync"
