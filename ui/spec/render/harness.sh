@@ -732,6 +732,18 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
     hold_lock="$(cat "$EXTERNAL_DIR/$name.hold")"
   fi
 
+  # Plan 2623 slice 4 (frame q4-3): `external/<name>.queue` is what a close
+  # left in the queue file beside the notebook, one `rename:<title>:<new
+  # title>` per line. burl-ui writes it through `Burl::WriteQueue` before
+  # the window attaches its queue (`ScenarioSeed`), so the file's header
+  # names this notebook, whose id is minted when it is made and cannot be
+  # known here. Absent, the open finds no queue file, and the rules
+  # waiting on the line it adds go red.
+  seed_queue=""
+  if [ -n "${EXTERNAL_DIR:-}" ] && [ -f "$EXTERNAL_DIR/$name.queue" ]; then
+    seed_queue="$(cat "$EXTERNAL_DIR/$name.queue")"
+  fi
+
   # The untitled launch (plan 285, BUG UNTITLEDHARNESS), beside the hold
   # because it is the same kind of thing: how the app is started, not
   # what it is asked to do. `external/<name>.untitled` launches burl-ui
@@ -882,6 +894,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
     untitled_with=""
     [ -f "$EXTERNAL_DIR/$name.write" ] && untitled_with="$untitled_with $name.write"
     [ -f "$EXTERNAL_DIR/$name.hold" ] && untitled_with="$untitled_with $name.hold"
+    [ -f "$EXTERNAL_DIR/$name.queue" ] && untitled_with="$untitled_with $name.queue"
     [ -n "${SEED_DIR:-}" ] && [ -f "$SEED_DIR/$name.sql" ] && untitled_with="$untitled_with $name.sql"
     if [ -n "$untitled_with" ]; then
       echo "FAIL $name: .untitled launches with no file, so it cannot be combined with:$untitled_with"
@@ -1197,6 +1210,7 @@ while IFS=$'\t' read -r name script frames window || [ -n "${name:-}" ]; do
        BURL_UI_RECIPE_TIMER="$recipe_timer" \
        BURL_RECIPE_TIMER_PROGRAM="$recipe_timer_program" \
        BURL_UI_SEED_SQL="$seed_sql" \
+       BURL_UI_SEED_QUEUE="$seed_queue" \
        BURL_UI_SCREENSHOT_FRAMES="${frames:-4}" \
        BURL_UI_WINDOW="${window:-$HARNESS_WINDOW}" \
        "$BURL_UI" "${launch_args[@]}") >"$OUT_DIR/$name.log" 2>&1

@@ -84,7 +84,8 @@ if [ -d external ]; then
   # and `<name>.recipe-timer-checks` (the timer's last-check file), the same.
   # Its `<name>.recipe-timer-program` (the program the timer would run), the same.
   # T4's `<name>.recipe-timer-list` (its list of notebooks), the same.
-  ls external | sed -E 's/\.(write|hold|untitled|identity|ssh|ssh-wide|agent|recipe-timer|recipe-timer-checks|recipe-timer-program|recipe-timer-list)$//' | sort -u > "$tmp/externals"
+  # Plan 2623 slice 4's `<name>.queue` (a queue file the seed writes), the same.
+  ls external | sed -E 's/\.(write|hold|untitled|identity|ssh|ssh-wide|agent|recipe-timer|recipe-timer-checks|recipe-timer-program|recipe-timer-list|queue)$//' | sort -u > "$tmp/externals"
 else
   : > "$tmp/externals"
 fi
@@ -157,7 +158,7 @@ if [ -n "$orphan_goldens" ]; then
 fi
 orphan_externals="$(comm -13 "$tmp/scenarios" "$tmp/externals")"
 if [ -n "$orphan_externals" ]; then
-  echo "  external/*.write, *.hold, *.untitled, *.identity, *.ssh, *.ssh-wide, *.agent, *.recipe-timer, *.recipe-timer-checks, *.recipe-timer-program or *.recipe-timer-list with no scenario -- nothing will ever run these:" >&2
+  echo "  external/*.write, *.hold, *.untitled, *.identity, *.ssh, *.ssh-wide, *.agent, *.recipe-timer, *.recipe-timer-checks, *.recipe-timer-program, *.recipe-timer-list or *.queue with no scenario -- nothing will ever run these:" >&2
   printf '    %s\n' $orphan_externals >&2
   rc=1
 fi

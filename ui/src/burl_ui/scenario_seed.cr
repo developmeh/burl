@@ -108,6 +108,9 @@ module Burl
       # app down before `InitWindow` and reach the harness as "burl-ui
       # exited nonzero", a long way from a bad line of SQL.
       def self.apply!(database : Burl::Database, spec : String? = ENV[ENV_VAR]?) : Nil
+        # Plan 2623 slice 4: a queue file a close left, before the window
+        # attaches its queue (`.queue!`, scenario_seed_queue.cr).
+        queue!(database)
         statements = parse(spec)
         return if statements.empty?
 
@@ -170,3 +173,5 @@ module Burl
     end
   end
 end
+
+require "./scenario_seed_queue"
