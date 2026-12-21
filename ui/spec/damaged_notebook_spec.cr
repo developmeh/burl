@@ -166,6 +166,11 @@ private def with_damaged_app(&)
         note = notes.create(nil, "Unreadable", "a line", format: "markdown")
         db.save
         app = Burl::UI::App.new(notes, db)
+        # The frames below are the only clock: `#update` adds its own frame
+        # step, and left on the real clock it adds the frames' wall time,
+        # which latched a run early on a loaded machine (DAMAGEDREPAINTLOAD).
+        still = Time.instant
+        app.frame_clock = Burl::UI::FrameClock.new(-> { still })
         # The first note is shown before the damage, so a body left over
         # from it cannot pass for the empty one.
         app.run_script("down")
