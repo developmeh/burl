@@ -47,7 +47,7 @@ private def serve(dir : String, stdout : IO::Memory, flags : Array(String) = [] 
   path = File.join(dir, "n#{Random.rand(1_000_000)}.burl")
   Burl::Database.create(path).close
   spawn { Burl::CLI.run(["serve", path, "--port=0"] + flags, stdout, IO::Memory.new) }
-  wait_for(stdout, "host SHA256:")
+  wait_for(stdout, "host v2:")
 end
 
 private def router(dir : String, stdout : IO::Memory, print_code : Bool, &) : Nil
@@ -76,6 +76,18 @@ end
 CODE_LINE = /^code \d{6}  /m
 
 describe "burl-backend serve's code lines" do
+  # Plan 2622, HK6d: the fingerprint beside the code is the key pair's,
+  # the one this machine's Serve panel and its announcement show.
+  it "prints the fingerprint of the key pair it serves with above them" do
+    with_code_rig do |dir|
+      printed = IO::Memory.new
+      serve(dir, printed)
+      shown = Burl::Serve::HostKeyPair.fingerprint_at.should_not be_nil
+      printed.to_s.lines.should contain("host #{shown}")
+      printed.to_s.should_not contain("host SHA256:")
+    end
+  end
+
   it "prints one line at start and no codes when stdout is not a terminal" do
     with_code_rig do |dir|
       printed = IO::Memory.new

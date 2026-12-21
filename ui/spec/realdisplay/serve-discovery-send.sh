@@ -82,7 +82,7 @@ start_b() {
     "$BURL_BACKEND" serve "$OUT/b/notes.burl" --print-code --bind=0.0.0.0 --receive=true >"$OUT/b/serve.log" 2>&1 &
   serve_pid=$!
   for _ in $(seq 1 100); do grep -q '^code ' "$OUT/b/serve.log" 2>/dev/null && break; sleep 0.1; done
-  fp_b="$(sed -n 's/^host \(SHA256:[^ ]*\).*/\1/p' "$OUT/b/serve.log")"
+  fp_b="$(sed -n 's/^host \(v2:[^ ]*\).*/\1/p' "$OUT/b/serve.log")"
   [ -n "$fp_b" ] || die "B never printed its host line: $(cat "$OUT/b/serve.log")"
   rd_note "B serves $URL as $fp_b"
 }

@@ -913,6 +913,26 @@ describe "a serve on all interfaces follows its address" do
     end
   end
 
+  # Plan 2622, HK6d: the announcement names the key pair too, so a list
+  # shows the fingerprint this machine's own panel shows.
+  it "announces its key pair's fingerprint beside its old key's, at each address" do
+    with_test_db do |db|
+      source = "10.0.0.1".as(String?)
+      host = following_host(db, Array(String).new, -> { source })
+      host.bind("0.0.0.0", 0)
+      first = host.advert.should_not be_nil
+      first.fingerprint.should eq(host.host_key.fingerprint)
+      first.new_fingerprint.should eq(host.host_key.pair.fingerprint)
+
+      source = "10.0.0.2"
+      host.follow_address!
+      moved = host.advert.should_not be_nil
+      moved.addresses.should eq(["10.0.0.2"])
+      moved.new_fingerprint.should eq(host.host_key.pair.fingerprint)
+      host.close
+    end
+  end
+
   # A goodbye withdraws the instance, and a browser keys its row on the
   # instance's fingerprint. Sent on a move, a goodbye that reached a
   # browser after the new announcement would remove the row that the

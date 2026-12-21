@@ -2186,7 +2186,7 @@ describe Burl::Serve do
             Burl::CLI.run(["fetch", host.base_url, path, "--code=#{gate.code}"], stdout, stderr)
               .should eq(Burl::CLI::OK)
             stdout.to_s.should contain("sha256 verified")
-            stdout.to_s.should contain("host #{host.host_key.fingerprint} (new; pinned")
+            stdout.to_s.should contain("host #{host.host_key.pair.fingerprint} (new; pinned")
             stderr.to_s.should be_empty
             File.exists?(path).should be_true
 
@@ -2350,7 +2350,7 @@ describe Burl::Serve do
             .should eq(Burl::CLI::OK)
           stdout.to_s.should contain(db.merkle.root_hash[0, 12])
           stdout.to_s.should contain("root(s)")
-          stdout.to_s.should contain("host SHA256:")
+          stdout.to_s.should contain("host v2:")
         end
       end
     end

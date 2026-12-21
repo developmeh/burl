@@ -142,7 +142,8 @@ stop() {
   echo "netns-serve: pid $1 outlived INT, TERM and KILL" >&2
   return 1
 }
-fp_of() { sed -n 's/^host \(SHA256:[^ ]*\).*/\1/p' "$1"; }
+# The fingerprint a serve printed: its key pair's, "v2:...".
+fp_of() { sed -n 's/^host \(v2:[^ ]*\).*/\1/p' "$1"; }
 
 echo "netns-serve: A 10.97.0.1 <-- veth --> 10.97.0.2 B"
 
@@ -186,7 +187,7 @@ check "3 A hides itself" bash -c "! grep -q 'http://10.97.0.1:' '$OUT/3-a.txt'"
 watch_a 4 >"$OUT/3-a-noown.txt"
 check "3 control: without --own, A lists itself" grep -q 'http://10.97.0.1:7373 sources=Lan' "$OUT/3-a-noown.txt"
 check "3 B hides itself" bash -c "! grep -q 'http://10.97.0.2:' '$OUT/3-b.txt'"
-check "3 the name carries the suffix of B's fingerprint" grep -q " on .* (${fp_b:7:4}) http://10.97.0.2" "$OUT/3-a.txt"
+check "3 the name carries the suffix of B's fingerprint" grep -q " on .* (${fp_b:3:4}) http://10.97.0.2" "$OUT/3-a.txt"
 
 # 4. B stops; its goodbye withdraws it from A's running list about a
 # second later (`Lister::GOODBYE_GRACE`, RFC 6762 §10.1).
@@ -262,7 +263,9 @@ check "6 and the LAN half says Filtered above it" grep -q 'state=Filtered rows=1
 iptables -A INPUT -p udp --dport 5353 -j ACCEPT
 watch_a 4 --recent-file="$OUT/a/config/burl/recent_hosts" \
   --known-hosts="$OUT/a/config/burl/known_hosts" >"$OUT/6b-a.txt"
-check "6b setup: the fetch pinned B in A's known_hosts" grep -q "^10.97.0.2 $(fp_of "$OUT/6-b-serve.log")" "$OUT/a/config/burl/known_hosts"
+# The pin is B's old key; the key B printed is kept beside it.
+check "6b setup: the fetch pinned B in A's known_hosts, and kept the key B printed" bash -c \
+  "grep -q '^10.97.0.2 SHA256:' '$OUT/a/config/burl/known_hosts' && grep -q '^10.97.0.2 SHA256:[^ ]* $(fp_of "$OUT/6-b-serve.log") ' '$OUT/a/config/burl/known_host_keys'"
 check "6b B is one row, found both ways" grep -q 'http://10.97.0.2:7374 sources=Lan|Recent ' "$OUT/6b-a.txt"
 check "6b and never two rows" bash -c "! grep -q 'rows=[2-9]' '$OUT/6b-a.txt'"
 stop "$b_pid"

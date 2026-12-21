@@ -98,7 +98,7 @@ start_b() {
     "$BURL_BACKEND" serve "$OUT/b/notes.burl" --print-code --bind=0.0.0.0 >"$OUT/b/serve.log" 2>&1 &
   serve_pid=$!
   for _ in $(seq 1 100); do grep -q '^code ' "$OUT/b/serve.log" 2>/dev/null && break; sleep 0.1; done
-  fp_b="$(sed -n 's/^host \(SHA256:[^ ]*\).*/\1/p' "$OUT/b/serve.log")"
+  fp_b="$(sed -n 's/^host \(v2:[^ ]*\).*/\1/p' "$OUT/b/serve.log")"
   [ -n "$fp_b" ] || die "B never printed its host line: $(cat "$OUT/b/serve.log")"
   rd_note "B serves $URL as $fp_b"
 }
@@ -193,7 +193,7 @@ quit_app
 rd_check_eq "1 the panel was open (mode)" Serve "$(mf '$j->{mode}')"
 rd_check_eq "1 one row, for B" 1 "$(row_count)"
 rd_check_eq "1 the row names B's address" "10.97.0.2:7373" "$(mf '$j->{discovery}{rows}[0]{detail}')"
-rd_check_eq "1 the row carries B's fingerprint suffix" "(${fp_b:7:4})" "$(mf '($j->{discovery}{rows}[0]{name} =~ /(\(\S+\))$/)[0]')"
+rd_check_eq "1 the row carries B's fingerprint suffix" "(${fp_b:3:4})" "$(mf '($j->{discovery}{rows}[0]{name} =~ /(\(\S+\))$/)[0]')"
 rd_check_eq "1 with no input, nothing is filled" "" "$(mf '$j->{discovery}{address}')"
 rd_check_eq "1 and the row is drawn plain" plain "$(mf '$j->{discovery}{rows}[0]{look}')"
 ROW="$(region panel.serve.disc.row)"
@@ -278,8 +278,9 @@ rd_click "$PULL_X" "$PULL_Y"
 sleep 2
 rd_shot after_right
 rd_check "4 B's code: the refusal is gone" no "$(rd_count_red after_right)"
-rd_check_eq "4 Pull answered, and pinned B's key" "10.97.0.2 $fp_b" \
-  "$(awk '{ print $1, $2 }' "$APP_CFG/burl/known_hosts" 2>/dev/null | head -1)"
+# B printed its key pair's fingerprint, which is kept beside the pin.
+rd_check_eq "4 Pull answered, and kept B's key" "10.97.0.2 $fp_b" \
+  "$(awk '{ print $1, $3 }' "$APP_CFG/burl/known_host_keys" 2>/dev/null | head -1)"
 # The same button is Fetch now.
 rd_click "$PULL_X" "$PULL_Y"
 pulled=""
