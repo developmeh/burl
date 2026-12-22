@@ -14,7 +14,12 @@ module Burl
       # The runs of lines that turn `before` into `after`. A line that keeps
       # its id, its text and its order with the others that do is in none.
       def self.between(before : Array(Line), after : Array(Line)) : Array(LineRun)
-        parts(before, after).map { |b, went, _, came| LineRun.new(b, went.map(&.[1]), came.map(&.[1])) }
+        parts(shown(before), shown(after)).map { |b, went, _, came| LineRun.new(b, went.map(&.[1]), came.map(&.[1])) }
+      end
+
+      # An empty note is stored as one empty line, and shows none.
+      private def self.shown(lines : Array(Line)) : Array(Line)
+        lines.size == 1 && lines[0][1].empty? ? [] of Line : lines
       end
 
       # A preview's change to the body of note `id`.
