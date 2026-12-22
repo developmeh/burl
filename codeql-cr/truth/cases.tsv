@@ -256,3 +256,11 @@ remote/check_then_written_later	flawed/remote/check_then_written_later.cr	10	Fil
 path/contained_checks	flawed/path/contained_checks.cr	45	File.read(full) # the value as given	path	remote	-	must	-	-	the read of the path that replaced the checked one: the check is of the value before the write
 path/check_then_rewritten_in_block	flawed/path/check_then_rewritten_in_block.cr	16	context.response.print File.read	path	remote	must	must	-	-	the name is checked, then given another value inside a block of the same method, then joined
 path/check_then_rewritten_in_proc	flawed/path/check_then_rewritten_in_proc.cr	15	File.read(File.join(@root, name)) # after the proc	path	remote	must	must	-	-	the name is checked, then given another value inside a proc literal of the same method, then joined
+path/helper_picks	flawed/path/helper_picks.cr	9	File.read(File.join("/srv/pages", page_file(name)))	path	remote	must	must	must	-	a helper of the class pastes any other name into the file name
+path/helper_picks	fixed/path/helper_picks.cr	9	File.read(File.join("/srv/pages", page_file(name)))	path	remote	must-not	known-false	must-not	taint:taint-lacks-syntax-stop	every value the helper gives back is fixed text
+path/helper_digest	flawed/path/helper_digest.cr	10	File.read(File.join("/srv/copies", copy_name(address)))	path	remote	must	must	must	-	a helper of the class pastes the address into the file name
+path/helper_digest	fixed/path/helper_digest.cr	10	File.read(File.join("/srv/copies", copy_name(address)))	path	remote	known-false	known-false	must-not	syntax:by-design-syntax taint:call-keeps-argument	the helper pastes only a hex digest of the address
+sql/helper_picks	flawed/sql/helper_picks.cr	13	titles = @db.query_all(	sql	remote	must	must	must	-	a helper of the class pastes any other name into the order
+sql/helper_picks	fixed/sql/helper_picks.cr	13	titles = @db.query_all(	sql	remote	must-not	known-false	must-not	taint:taint-lacks-syntax-stop	every value the helper gives back is fixed text
+sql/helper_filter	flawed/sql/helper_filter.cr	13	titles = @db.query_all(	sql	remote	must	must	must	-	a helper of the class pastes the text into the condition
+sql/helper_filter	fixed/sql/helper_filter.cr	13	titles = @db.query_all(	sql	remote	must-not	known-false	must-not	taint:taint-lacks-syntax-stop	the helper gives back fixed text, and the text is a bound parameter

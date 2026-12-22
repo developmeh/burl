@@ -68,6 +68,7 @@ Why a family reports a safe line:
 | `taint-lacks-syntax-stop` | The syntax query has a stop the taint query lacks. |
 | `wrong-kind` | The right line, reported as the wrong kind of input. |
 | `same-name-constant` | A hash of fixed text shares its last name with a constant that is not fixed text: constants are matched by last name over the whole database. |
+| `call-keeps-argument` | What a call gives back is taken to hold what the call was given, though the method it reaches puts that where it does no harm. |
 - `fixture-misses.tsv`: every `missed` and `false_positive` method of the
   fixtures, with the cases that hold its shape here, or why none does.
 - `mutants.tsv`: one line of the library per row, each a source, sink,
