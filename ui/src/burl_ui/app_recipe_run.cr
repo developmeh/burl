@@ -171,6 +171,31 @@ module Burl
         Burl::Recipe::Acceptance.new(@db.db, @notes).accepted?(id)
       end
 
+      # Whether an acceptance still decides something for the open recipe:
+      # every run while the gate is on (`Acceptance.gates_runs?`), and only
+      # its schedule while it is off. A recipe is scheduled by its
+      # `Schedule:` line or by a todo.txt line that links it; one in Archive
+      # or Deleted never runs on either. Asked on every draw, so it is kept
+      # as `#recipe_changed_verb` is.
+      def recipe_acceptance_counts? : Bool
+        return true if Burl::Recipe::Acceptance.gates_runs?
+        id = @body_note_id || return false
+        key = recipe_memo_key(id)
+        if (memo = @recipe_scheduled_memo) && memo[0] == key
+          return memo[1]
+        end
+        live = @notes.find(id).try { |note| !note.read_only? } || false
+        found = live && (!BurlRecipe::Schedule.rule_of(BurlRecipe::Parser.note(@body_editor.text)).nil? ||
+                         Burl::Recipe::TodoSchedule.scheduled?(@notes, id))
+        @recipe_scheduled_memo = {key, found}
+        found
+      rescue Burl::PathEmptyRefused
+        memo = @recipe_scheduled_memo
+        memo && recipe_kept_for_open_note?(memo[0]) ? memo[1] : false
+      end
+
+      @recipe_scheduled_memo : {String, Bool}? = nil
+
       # When the open recipe is unaccepted only because a verb note it
       # reaches changed, that verb's id and the recipe line that reaches it
       # (REVIEW 1528 item 1).
@@ -489,7 +514,7 @@ module Burl
 
       private def recipe_runnable_state : RecipeRunState?
         return nil unless recipe_run_bar? && recipe_ready_to_read?
-        unless recipe_accepted?
+        if Burl::Recipe::Acceptance.gates_runs? && !recipe_accepted?
           recipe_accept_open!
           return nil
         end

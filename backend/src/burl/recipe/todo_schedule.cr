@@ -51,6 +51,18 @@ module Burl
         nil
       end
 
+      # Whether an unticked todo.txt line schedules recipe `id` (`TodoLint`),
+      # accepted or not.
+      def self.scheduled?(notes : Notes, id : Int64) : Bool
+        notes.backlinks(id).any? do |note|
+          next false if note.format != "todotxt" || note.read_only?
+          note.body.each_line.any? do |text|
+            !text.starts_with?("x ") && text.matches?(TodoLint::SCHEDULED) &&
+              WikiLinks.extract(text).any? { |ref| notes.resolve_ref(ref) == id }
+          end
+        end
+      end
+
       # The next due date for a line that carries `rec:`, or nil: `+N` counts
       # from the due date, plain `N` from the day it was done (`today`).
       # d, b (business days), w, m and y, as todo.txt writes them.

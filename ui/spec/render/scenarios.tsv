@@ -9936,10 +9936,10 @@ barhit-edit-step	recipe-accept,click:700:106,click:578:763	4	1280x800
 barhit-edit-run	recipe-accept,click:700:106,click:654:763	4	1280x800
 barhit-edit-accept	click:700:106,click:742:763	4	1280x800
 barhit-edit-below	click:700:106,click:742:785	4	1280x800
-barhit-panel-read-accept	click:742:763,click:613:345	4	1280x800
-barhit-panel-read-close	click:742:763,click:675:345	4	1280x800
-barhit-panel-edit-accept	click:700:106,click:742:763,click:613:345	4	1280x800
-barhit-panel-edit-close	click:700:106,click:742:763,click:675:345	4	1280x800
+barhit-panel-read-accept	recipe-accept,click:613:345	4	1280x800
+barhit-panel-read-close	recipe-accept,click:675:345	4	1280x800
+barhit-panel-edit-accept	click:700:106,recipe-accept,click:613:345	4	1280x800
+barhit-panel-edit-close	click:700:106,recipe-accept,click:675:345	4	1280x800
 
 # BARHIT-SIBLINGS (plan 430 backlog): the other buttons a recipe draws, each
 # pressed at its drawn center in the reading view and in the editor after a
@@ -9959,7 +9959,7 @@ barhitsib-read-barexamples	click:731:763	4	1280x800
 barhitsib-edit-barexamples	click:700:62,click:731:763	4	1280x800
 
 # RL8 unit 6 (plan 2763; REVIEW 2786): a dimmed run pressed in the editor
-# leaves src and opens read and accept (rl6-src-03), and a preview shows a
+# leaves src and, since ACCEPTOFF, runs (rl6-src-03), and a preview shows a
 # matching query with its date words made the run's days (rl6-match-01).
 # The press in src that acts is BARHIT's -edit- scenarios, now in nav after it.
 rl6-src-03	click:700:106,click:654:763	4	1280x800

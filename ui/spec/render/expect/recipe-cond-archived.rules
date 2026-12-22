@@ -7,4 +7,4 @@ row 0 title Date the inbox
 recipe_lint_count 1
 recipe_lint 2:10-23 Old inbox is archived.
 recipe_reason_rows 1
-recipe_run_bar  | preview, step through (dimmed), run (dimmed), read and accept | not accepted
+recipe_run_bar  | preview, step through, run |

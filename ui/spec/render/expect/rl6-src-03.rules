@@ -1,13 +1,9 @@
-# Plan 430 RL8 unit 6, frame rl6-src-03 (REVIEW 2786 Q2, Paul 2026-12-21:
-# "Leave src, and open read and accept, the step that lets it run").
-# Predicted: run, dimmed on a recipe never accepted and pressed at its
-# drawn center in the editor, leaves src and opens read and accept on the
-# recipe and the verb note it reaches; nothing runs and nothing is
-# accepted.
+# Plan 430, ACCEPTOFF (Paul, 2026-12-21: "Lets disable it for now"): run,
+# pressed at its drawn center in the editor on a recipe never accepted,
+# leaves src and runs. Until then it opened read and accept (REVIEW 2786 Q2).
+# Predicted: line 2 renames Inbox, line 3's verb renames it and Old to Done.
 mode Tree
 row 0 title Tidy the inbox
-recipe_run_panel accept
-recipe_run_bar read and accept | accept, close | this recipe and 1 verb note
-recipe_run_line VERB NOTES IT REACHES
-recipe_run_line Archive both   (Verbs > Archive both)
-recipe_run_status 
+recipe_run_panel steps
+recipe_run_status done
+recipe_run_marks 2:ok,3:ok

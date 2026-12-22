@@ -17,7 +17,7 @@ A `Doc:` line under `Recipe:` says what the recipe does. It is not a step: burl 
 
 Indentation says which header a line belongs to. Every line under `Recipe:` sits indented by the same amount, with the `Doc:` and schedule lines first and the steps after them. burl marks a line that is not indented under its header, one indented deeper or less deep than the lines around it, and a `Doc:` or `Schedule:` line that comes after a step; each mark says how to fix the line. A recipe with any mark does not run until the line is fixed.
 
-When a mark has only one right fix, burl can make it for you: its reason ends in a **fix** button, and the run bar's **fix** button fixes every such line at once. A fix indents a line to match the others, moves a `Doc:` or `Schedule:` line up above the first step, removes the space before a header, or indents a table or `"""` block under the step whose `:` it follows. These fixes move and indent lines and never change a word. One fix adds lines: when a verb goes on with the rest of a list but has no clause for an empty list, the fix writes that clause after the clause for the list. Ctrl+Z takes any fix back. A mark that could be fixed more than one way, such as a step ending in `:` with nothing under it, has no fix button. Like any edit, a fix means you read and accept the recipe again before it runs.
+When a mark has only one right fix, burl can make it for you: its reason ends in a **fix** button, and the run bar's **fix** button fixes every such line at once. A fix indents a line to match the others, moves a `Doc:` or `Schedule:` line up above the first step, removes the space before a header, or indents a table or `"""` block under the step whose `:` it follows. These fixes move and indent lines and never change a word. One fix adds lines: when a verb goes on with the rest of a list but has no clause for an empty list, the fix writes that clause after the clause for the list. Ctrl+Z takes any fix back. A mark that could be fixed more than one way, such as a step ending in `:` with nothing under it, has no fix button. Like any edit, a fix to a recipe that runs on a schedule means you read and accept it again before its schedule runs.
 
 burl's built-in steps are in the table below. In each pattern, a braced slot such as `{id: note}` is a value you fill in, and the word after the colon is the kind of value it takes. The last column is what a name after `as` holds when the step ends with one.
 
@@ -75,7 +75,7 @@ A recipe then uses it like a built-in step: `Tidy [[Old projects]] for "home"`.
 - **Slots are names.** Inside the verb note, each slot is a name the steps can use bare, as `folder` and `project` are used above.
 - **Calling another verb.** A step in a verb note can be a built-in or another verb note, so verbs build on each other, up to 16 deep. A call to a verb note gives nothing to name with `as`.
 - **Preview.** A verb note never runs on its own. It runs when a recipe calls it. Its bar reads VERB, says which recipes call it, and has only **preview**: VALUES asks for a value for each slot, and below them burl lists what the steps would do with those values, writing nothing. A verb with [several clauses](#one-verb-several-clauses) lists them first under CLAUSES, each labeled by the kind it takes, such as `one note` or `text`. Click one, and VALUES asks for that clause's slots and burl previews only its steps.
-- **Accepting.** Read and accept on a recipe shows the recipe and every verb note it reaches, and accepting it accepts them for that recipe. Editing a verb note un-accepts every recipe that reaches it: each one's bar reads `a verb it calls changed` until you read and accept it again.
+- **Accepting.** Read and accept, on a recipe with a schedule, shows the recipe and every verb note it reaches, and accepting it accepts them for that recipe. Editing a verb note un-accepts every scheduled recipe that reaches it: each one's bar reads `schedule not accepted` until you read and accept it again.
 
 burl marks the `Verb:` line of a verb note that breaks a rule:
 
@@ -312,8 +312,8 @@ To move tasks without reading them first, one line does both:
 
 A note whose format is recipe has a run bar under it.
 
-- **preview** lists what a run would change and writes nothing. It works before you accept the recipe.
-- **read and accept** has to be pressed before the first run. A recipe runs only after you accept it on this computer, and editing it asks again. Accepting covers what runs: the recipe, the verbs written in its note, and the verb notes they call. An `Example:` block runs only on its own sample notes, so editing one does not ask again.
+- **preview** lists what a run would change and writes nothing.
+- **read and accept** is on the bar of a recipe that runs on a schedule, while the bar reads `schedule not accepted`. The schedule runs only after you accept the recipe on this computer, and editing it asks again. Pressing **run** or **step through** needs no accepting. Accepting covers what runs: the recipe, the verbs written in its note, and the verb notes they call. An `Example:` block runs only on its own sample notes, so editing one does not ask again.
 - **step through** is a real run that pauses after each step and shows every name it has set.
 - **run** runs every step.
 
@@ -357,7 +357,7 @@ burl marks an `Expect` line it cannot check, and lists these forms in the mark.
 
 **examples (N)** on the run bar runs every example in the note. **run example** on an `Example:` line runs that one. The EXAMPLES panel lists each example as passed or failed. Select one to see each `Expect` line, and under a failed one what burl found: `Filed has 2 rows, not 3`. The `Example:` line and each `Expect` line get a green or red mark in the margin.
 
-An example runs in a notebook of its own, holding its samples, the recipe and the verb notes the recipe calls. Your notebook is not changed, nothing is recorded, and the recipe does not need to be accepted. The panel lists the notes the example left; click one to read it. They stay until that example runs again. Examples run only when you press the button, so after you edit the recipe the panel says its results are from before your last edit.
+An example runs in a notebook of its own, holding its samples, the recipe and the verb notes the recipe calls. Your notebook is not changed and nothing is recorded. The panel lists the notes the example left; click one to read it. They stay until that example runs again. Examples run only when you press the button, so after you edit the recipe the panel says its results are from before your last edit.
 
 ## Run a recipe on a schedule
 
@@ -371,11 +371,11 @@ The line takes `Schedule: a day starts`, `Schedule: every <day>` with an optiona
 
 A schedule written as a `When` line, such as `When every day at 07:30`, schedules nothing. burl marks it with the line to write instead: `Write this schedule as "Schedule: every day at 07:30".`
 
-burl runs the recipe by itself, with one condition: you have accepted it on this computer. burl-ui looks when it opens and once a minute, and runs each occurrence that is due and not yet recorded. An occurrence that was missed runs once, late, unless the recipe says `Skip if missed`. burl-ui never runs one while an editor is open or in a notebook it cannot write. To run them while burl is closed too, see [Run recipes while burl is closed](#run-recipes-while-burl-is-closed). From a terminal, `burl-backend recipes due PATH` lists what is due and writes nothing, and `burl-backend recipes run-due PATH` runs it.
+burl runs the recipe by itself, with one condition: you have accepted it on this computer. A recipe in Archive or Deleted never runs on its schedule. burl-ui looks when it opens and once a minute, and runs each occurrence that is due and not yet recorded. An occurrence that was missed runs once, late, unless the recipe says `Skip if missed`. burl-ui never runs one while an editor is open or in a notebook it cannot write. To run them while burl is closed too, see [Run recipes while burl is closed](#run-recipes-while-burl-is-closed). From a terminal, `burl-backend recipes due PATH` lists what is due and writes nothing, and `burl-backend recipes run-due PATH` runs it.
 
 The run bar's right-hand side says where the schedule stands: `next Wed 07:00 - not run yet`, `due 07:00 - not run yet`, `ran 07:00 - next Thu 07:00`, `ran 09:12, due 07:00 - next Thu 07:00` for a run more than five minutes late, `missed 07:00, skipped - next Thu 07:00`, or `failed 07:00 - see history`. Click it to open the schedule panel, which shows the `Schedule:` line and every run, newest first. Each run is a record in the notebook, so when two computers ran the same occurrence the panel lists both.
 
-A todo.txt line can be a schedule too. An unticked line with a `due:` date that links a recipe you have accepted runs that recipe when the date comes, then ticks the line. If the line also has `rec:`, burl adds the next line. A line that links a recipe you have not accepted gets a mark saying the recipe "is not accepted on this machine, so this line will not run".
+A todo.txt line can be a schedule too. An unticked line with a `due:` date that links a recipe you have accepted runs that recipe when the date comes, then ticks the line. If the line also has `rec:`, burl adds the next line. A line that links a recipe you have not accepted gets a mark saying the recipe "is not accepted on this machine, so this line will not run", and a line that links a recipe in Archive or Deleted gets one that says so.
 
 ## Run recipes while burl is closed
 

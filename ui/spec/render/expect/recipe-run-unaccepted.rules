@@ -1,16 +1,14 @@
-# Plan 430 slice 3: an unaccepted recipe (Paul, 2026-10-11) offers read and
-# accept on its bar. Since RL8 unit 6 (REVIEW 2786 Q2, Paul 2026-12-21:
-# "Leave src, and open read and accept, the step that lets it run"), step
-# through, dimmed and pressed, opens read and accept instead of only saying
-# why in the footer: nothing runs, Inbox keeps its title, and nothing is
-# accepted. The recipe reaches no verb note, so the panel says none and the
-# bar names only the recipe (frame rl6-accept-02).
+# Plan 430, ACCEPTOFF (Paul, 2026-12-21: "Lets disable it for now"): step
+# through on a recipe never accepted starts, as it does on an accepted one.
+# Predicted: the same frame as recipe-run-step-1, whose seed this is.
 mode Tree
-row 0 title Tidy the inbox
-body_text Recipe: Tidy the inbox\n  Schedule: every weekday at 07:00\n  Rename [[Inbox]] to "Inbox {today}" as box\n  Rename box to "Done"\n  Rename "Old > {yesterday}" to "Done"
-recipe_run_panel accept
-recipe_run_bar read and accept | accept, close | this recipe
-recipe_run_line VERB NOTES IT REACHES   none
-recipe_run_line BUILT-INS IT CALLS   part of burl, so nothing to accept
-recipe_run_status 
-row 1 title Inbox
+recipe_run_panel steps
+recipe_run_status paused
+recipe_run_bar step through | step, continue, stop | step 1 of 3  .  real run, paused
+recipe_run_step 0 ok  line 3  Rename  written
+recipe_run_step 1 >  line 4  Rename
+recipe_run_step 2     line 5  Rename  not run
+recipe_run_line BINDINGS after line 3
+row 1 title Inbox 2026-08-23
+recipe_run_marks 3:ok,4:next
+recipe_run_line + rename Inbox to Inbox 2026-08-23

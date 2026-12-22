@@ -25,6 +25,14 @@ module Burl
     # accepting one recipe accepts nothing for another that calls the
     # same verb.
     class Acceptance
+      # Whether run and step through wait until the recipe is accepted. Off
+      # for now (Paul, 2026-12-21: "Lets disable it for now"; plan 430,
+      # ACCEPTOFF). Everything else here stays as it was, and a schedule
+      # still runs only an accepted recipe. Turning this on again brings
+      # back a stop on every rename of a table's heading, which changes the
+      # hash (slice 2478, AC 5a): branch lane-rl9-accept-parked has the fix.
+      class_property? gates_runs : Bool = false
+
       def initialize(@db : Merkle::Session, @notes : Notes, @device_id : String = DeviceId.current)
       end
 

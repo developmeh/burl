@@ -1,4 +1,5 @@
-# BARHIT: read and accept opens the accept panel (the recipe calls a verb
+# BARHIT: the accept panel, opened by its action since ACCEPTOFF took the
+# button off a recipe with no schedule (the recipe calls a verb
 # note), and its close, pressed at its drawn center in the editor, after a click into the text, closes it
 # with nothing accepted.
 # Since RL8 unit 6 (plan 2763 item 6, Paul 2026-12-20: "they should just
@@ -6,4 +7,4 @@
 # first, as Esc does, and the editor is in nav after it.
 mode Tree
 recipe_run_panel none
-recipe_run_bar  | preview, step through (dimmed), run (dimmed), read and accept | not accepted
+recipe_run_bar  | preview, step through, run |

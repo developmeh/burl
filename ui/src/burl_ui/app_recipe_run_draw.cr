@@ -33,6 +33,10 @@ module Burl
       RUN_CHANGED      = Raylib::Color.new(r: 0xB2_u8, g: 0x6A_u8, b: 0x00_u8, a: 255_u8)
       RUN_VERB_CHANGED = "a verb it calls changed"
 
+      # The bar's status while only a schedule waits for an acceptance
+      # (plan 430, ACCEPTOFF): the recipe runs by hand, its schedule not.
+      SCHEDULE_UNACCEPTED = "schedule not accepted"
+
       # Where the bar (or the panel, with the bar as its header) starts, or
       # nil when the open note shows none. Computed from the layout, not
       # remembered from a draw, so a click resolves the same with or
@@ -149,6 +153,7 @@ module Burl
       # the recipe was accepted gets an amber bar (REVIEW 1528 item 1,
       # vn-unaccepted-by-verb).
       private def recipe_changed_mark(line : Int32) : {Raylib::Color, Raylib::Color?}?
+        return nil unless recipe_acceptance_counts?
         _, at = recipe_changed_verb || return nil
         at == line ? {RUN_CHANGED, nil} : nil
       end
@@ -156,7 +161,7 @@ module Burl
       # The bar's right-hand words when "read and accept" belongs beside
       # them.
       def recipe_unaccepted_status?(right : String) : Bool
-        right == "not accepted" || right == RUN_VERB_CHANGED
+        right == "not accepted" || right == RUN_VERB_CHANGED || right == SCHEDULE_UNACCEPTED
       end
 
       # Whether the bar draws button `action` dimmed while it says
@@ -169,7 +174,7 @@ module Burl
       # action refuses in the footer, saying why.
       def recipe_run_dimmed?(action : String, right : String) : Bool
         case action
-        when "recipe-step", "recipe-run" then recipe_unaccepted_status?(right)
+        when "recipe-step", "recipe-run" then Burl::Recipe::Acceptance.gates_runs? && recipe_unaccepted_status?(right)
         when "recipe-accept-confirm"     then !recipe_accept_end_seen?
         else                                  false
         end
@@ -332,14 +337,14 @@ module Burl
       # manifest once asked for after the database closed (v1.74.0's KNOWN
       # crash; it now reports `@drawn_run_bar`). Kept for the day a read
       # does need a new connection while the notebook is away: the last
-      # status this note had stands ("not accepted" when it had none), and
+      # status this note had stands (none when it had none), and
       # it is asked again once the notebook is back.
       private def recipe_bar_status : String
         id = @body_note_id || return ""
         @recipe_status_kept[id] = recipe_bar_status_now(id)
       rescue Burl::PathEmptyRefused
         id = @body_note_id
-        id ? @recipe_status_kept.fetch(id, "not accepted") : ""
+        id ? @recipe_status_kept.fetch(id, Burl::Recipe::Acceptance.gates_runs? ? "not accepted" : "") : ""
       end
 
       # The last status `#recipe_bar_status` read for each recipe note.
@@ -349,9 +354,12 @@ module Burl
         text = @body_editor.text
         count = Burl::Recipe.lint(text, @body_format || "", recipe_vocabulary(id, text), id).size
         return Burl::Recipe::Run.problems(count) if count > 0
+        return "" unless recipe_acceptance_counts?
+        gated = Burl::Recipe::Acceptance.gates_runs?
         if recipe_accepted?
-          return recipe_schedule_status || "accepted on this machine"
+          return recipe_schedule_status || (gated ? "accepted on this machine" : "")
         end
+        return SCHEDULE_UNACCEPTED unless gated
         recipe_changed_verb ? RUN_VERB_CHANGED : "not accepted"
       end
 
