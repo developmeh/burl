@@ -53,6 +53,20 @@ if [ -d "$ql/src/security/paths" ]; then
   done
 fi
 
+# The Kemal names (codeql-cr/kemal-names) are passed unless
+# TRUTH_KEMAL_NAMES=off: the rows under remote/kemal_* measure the rule
+# they switch on. Off, those rows read as the pack for others reads them,
+# and the run is red on them by design.
+packs=(--additional-packs="$ql")
+if [ "${TRUTH_KEMAL_NAMES:-on}" != off ]; then
+  kemal=$root/kemal-names
+  grep -qx "name: burl/crystal-kemal-names" "$kemal/qlpack.yml" 2>/dev/null || {
+    echo "run.sh: the Kemal names are on, and $kemal is not the model pack burl/crystal-kemal-names (TRUTH_KEMAL_NAMES=off runs without it)" >&2
+    exit 2
+  }
+  packs=(--additional-packs="$ql:$kemal" --model-packs=burl/crystal-kemal-names)
+fi
+
 : >"$work/results.tsv"
 for side in flawed fixed; do
   db=$work/db-$side
@@ -60,7 +74,7 @@ for side in flawed fixed; do
     --source-root="$truth" --extractor-option="crystal.paths=$side" \
     >"$work/create-$side.log" 2>&1 || { echo "run.sh: database create failed ($work/create-$side.log)" >&2; exit 2; }
   "$codeql" database analyze "$db" "${queries[@]}" \
-    --search-path="$pack" --additional-packs="$ql" \
+    --search-path="$pack" "${packs[@]}" \
     --format=sarif-latest --no-group-results --output="$work/$side.sarif" \
     >"$work/analyze-$side.log" 2>&1 || { echo "run.sh: analyze failed ($work/analyze-$side.log)" >&2; exit 2; }
   jq -r '.runs[].results[] | [.ruleId, .locations[0].physicalLocation.artifactLocation.uri, .locations[0].physicalLocation.region.startLine] | @tsv' \

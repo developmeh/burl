@@ -32,7 +32,7 @@ while IFS=$'\t' read -r id file before after guards measured; do
   d=$work/$id
   rm -rf "$d"
   mkdir -p "$d/codeql-cr"
-  cp -r "$root/ql" "$truth" "$d/codeql-cr/"
+  cp -r "$root/ql" "$truth" "$root/kemal-names" "$d/codeql-cr/"
   target=$d/codeql-cr/ql/$file
   matches=$(grep -cxF -- "$before" "$target" || true)
   [ "$matches" = 1 ] || { echo "mutants.sh: $id: the line is on $matches lines of $file, not one" >&2; exit 2; }

@@ -99,3 +99,12 @@ narrow-steps	lib/NarrowSteps.qll	  localStep(src, to) and not givenToCall(src, t
 tls-tap	src/security/code-scanning/TlsValidationOff.ql	  to.(Ast::Call).getName() = "tap" and src = to.(Ast::Call).getObj()	  none()	TlsValidationOff fixture	-
 tls-idle	src/security/code-scanning/TlsValidationOff.ql	  not exists(Ast::Call made | madeAs(made, c.getObj()) and isIdle(made))	  any()	tls/unused_context	-
 hash-plus	src/security/code-scanning/WeakSecretHash.ql	    c.getName() = "+" and src = [c.getObj(), c.getArgs(0)]	    none()	hash/salted flawed	-
+kemal-part	lib/LocalFlow.qll	    requestParamsPart(c.getName()) and	    exists(c.getName()) and	remote/kemal_not_request fixed (stored)	-
+kemal-context	lib/LocalFlow.qll	    isRequestContext(c.getObj().(Ast::Call).getObj()) and	    exists(c.getObj().(Ast::Call).getObj()) and	remote/kemal_not_env, remote/kemal_local_env fixed	-
+kemal-params-name	lib/LocalFlow.qll	    c.getObj().(Ast::Call).getName() = "params" and	    exists(c.getObj().(Ast::Call).getName()) and	remote/kemal_not_request fixed (defaults)	-
+kemal-route-name	lib/LocalFlow.qll	    requestBlockCall(route.getName(), position) and	    requestBlockCall(_, position) and	remote/kemal_block_env fixed	-
+kemal-position	lib/LocalFlow.qll	    b.getArgs(position).getName() = read.getName() and	    b.getArgs(_).getName() = read.getName() and	remote/kemal_not_request fixed (ws)	-
+kemal-nearer-block	lib/LocalFlow.qll	      nearer.getArgs(_).getName() = read.getName()	      none()	remote/kemal_not_request fixed (stages)	-
+kemal-untyped	lib/LocalFlow.qll	    typeEnding = "-" and not exists(param.getRestriction())	    typeEnding = "-"	remote/kemal_typed_env fixed	-
+kemal-param-name	lib/LocalFlow.qll	    (name = param.getName() or name = "*")	    exists(name)	remote/kemal_not_request fixed (deploy)	-
+kemal-type-ending	lib/LocalFlow.qll	      type.getNames(last).matches("%" + typeEnding)	      exists(type.getNames(last))	remote/kemal_typed_env fixed	-

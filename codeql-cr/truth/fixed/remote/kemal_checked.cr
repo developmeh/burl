@@ -1,0 +1,28 @@
+require "http/server"
+
+# Serves a page of a small site, after checking the name the query gives.
+#
+# The first lines are a stand-in for Kemal, so that this file compiles with
+# the standard library alone. They are not Kemal's code.
+class ParamsStandIn
+  def query : HTTP::Params
+    HTTP::Params.new
+  end
+end
+
+class HTTP::Server::Context
+  def params : ParamsStandIn
+    ParamsStandIn.new
+  end
+end
+
+def get(path : String, &block : HTTP::Server::Context -> _) : Nil
+end
+
+ROOT = "/srv/site/pages"
+
+get "/page" do |env|
+  name = env.params.query["name"]
+  next "no" unless name.matches?(/\A[a-z]+\z/)
+  File.read(File.join(ROOT, name))
+end
