@@ -3,9 +3,9 @@ require "./spec_helper"
 # Plan 430 slice 6 (ADR-0061): a todo.txt line with due: that links an
 # accepted recipe. Each example says what was predicted.
 
-private def ts_setup(&)
+private def ts_setup(writer : Burl::Attribution::Writer? = nil, &)
   with_test_db do |db|
-    notes = Burl::Notes.new(db.db)
+    notes = Burl::Notes.new(db.db, writer: writer)
     recipe = notes.create(nil, "Tidy", body: "Recipe: r\n  Archive [[Inbox]]", format: "recipe")
     inbox = notes.create(nil, "Inbox")
     acceptance = Burl::Recipe::Acceptance.new(db.db, notes, "device-a")
@@ -39,6 +39,21 @@ describe Burl::Recipe::TodoSchedule do
       before = ts_body(notes, todo)
       Burl::Recipe::TodoSchedule.run_due!(notes, acceptance, log, Time.utc(2099, 1, 5, 9, 1), "device-a").should be_empty
       ts_body(notes, todo).should eq(before)
+    end
+  end
+
+  # Predicted (epic RECIPES 2): the tick and the next line are the recipe's
+  # writes, as its steps are, and not the person's whose window it is.
+  it "ticks the line and writes the next one in the recipe's name" do
+    person = Burl::Attribution::Writer.new("paul", "ui", Burl::Attribution.host)
+    ts_setup(person) do |notes, _, _, acceptance, log, db|
+      todo = notes.create(nil, "Todo", body: "Run [[Tidy]] due:2099-01-05 rec:1d", format: "todotxt")
+      spec_typed!(notes, acceptance, todo.id)
+      before = Burl::Attribution.last_write(db)
+      Burl::Recipe::TodoSchedule.run_due!(notes, acceptance, log, Time.utc(2099, 1, 5, 9, 0), "device-a")
+      ts_body(notes, todo).split('\n').size.should eq(2)
+      db.query_all("SELECT author, client FROM attribution_writes WHERE rowid > ?", before, as: {String, String}).uniq!.should eq([{"recipe Tidy", "mcp"}])
+      notes.writer.should eq(person)
     end
   end
 

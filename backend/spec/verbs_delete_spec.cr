@@ -84,6 +84,13 @@ describe "Delete" do
     de_plan("  Tasks of [[Plan]] as all\n  Delete all", "Call\n  Find the number\nPay", "todotxt").should eq ""
   end
 
+  # Predicted: the list is found by its lines' ids, though the step before
+  # changed their words.
+  it "deletes the tasks of a list an earlier step changed" do
+    de_plan("  Tasks of [[Plan]] with status \"open\" as late\n  Set due of late to \"2026-12-24\"\n  Delete late",
+      "Call Ana\nBuy milk\nx Old", "todotxt").should eq "x Old"
+  end
+
   # Predicted: one step and one write, however long the list is. One item at a
   # time, it stopped past 1,000.
   it "deletes a long list in one step" do
