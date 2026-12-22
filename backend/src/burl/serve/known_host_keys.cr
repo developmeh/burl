@@ -139,14 +139,7 @@ module Burl
       private def self.rewrite!(keys : String, known : String, lines : Array(Entry)) : Nil
         kept = lines.select { |entry| KnownHosts.fingerprint_for(entry.host, known) == entry.old_fingerprint }
         Dir.mkdir_p(File.dirname(keys))
-        temp = "#{keys}.#{Random::Secure.hex(8)}.new"
-        begin
-          File.open(temp, "w") { |file| kept.each { |entry| file.puts(line(entry)) } }
-          File.rename(temp, keys)
-        rescue ex
-          File.delete?(temp)
-          raise ex
-        end
+        HostKeyFile.replace(keys, kept.join { |entry| "#{line(entry)}\n" })
       end
 
       private def self.entries(keys : String) : Array(Entry)

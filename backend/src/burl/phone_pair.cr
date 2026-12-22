@@ -313,7 +313,7 @@ module Burl
     def self.bind!(dir : String, paired : Paired, store : String? = nil) : Nil
       check_bindable!(dir, paired.home_fingerprint, paired.home_name, store)
       Dir.mkdir_p(dir)
-      write_atomic(File.join(dir, REF_FILE), paired.key.to_json)
+      Serve::HostKeyFile.replace(File.join(dir, REF_FILE), paired.key.to_json)
     end
 
     # Connect, for an add (ONECODE): checks home against a host key already
@@ -602,14 +602,17 @@ module Burl
     end
 
     # Keeps `paired` in the store, over any record with its key.
-    def self.keep_record!(store : String, paired : Paired) : Nil
-      keep!(store, paired)
+    # `before_rename` is `HostKeyFile.replace`'s, for the specs.
+    def self.keep_record!(store : String, paired : Paired, before_rename : Proc(Nil)? = nil) : Nil
+      keep!(store, paired, before_rename)
     end
 
-    private def self.keep!(store : String, paired : Paired) : Nil
+    # A record is whole or is the one before it, also when the phone loses
+    # power partway: nothing else on the phone says what it is paired with.
+    private def self.keep!(store : String, paired : Paired, before_rename : Proc(Nil)? = nil) : Nil
       dir = File.join(store, PAIRINGS_DIR)
       Dir.mkdir_p(dir)
-      write_atomic(File.join(dir, paired.key.file_name), paired.to_json)
+      Serve::HostKeyFile.replace(File.join(dir, paired.key.file_name), paired.to_json, before_rename)
     end
 
     # A record from before LINK-A: the whole record in the notebook's own
@@ -627,11 +630,6 @@ module Burl
         # Not a record this app wrote: it reads as unpaired, as it did.
       end
       File.delete(legacy)
-    end
-
-    private def self.write_atomic(path : String, text : String) : Nil
-      File.write("#{path}.part", text)
-      File.rename("#{path}.part", path)
     end
   end
 end

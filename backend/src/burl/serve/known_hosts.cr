@@ -1,3 +1,5 @@
+require "./host_key_file"
+
 module Burl
   module Serve
     # The client's half of the SSH model: which fingerprint each host
@@ -91,14 +93,7 @@ module Burl
           name = line.strip.partition(' ').first
           !name.empty? && !name.starts_with?('#') && Discovery::Lister::Recent.key(name) == key
         end
-        temp = "#{path}.#{Random::Secure.hex(8)}.new"
-        begin
-          File.open(temp, "w") { |file| kept.each { |line| file.puts(line) } }
-          File.rename(temp, path)
-        rescue ex
-          File.delete?(temp)
-          raise ex
-        end
+        HostKeyFile.replace(path, kept.join { |line| "#{line}\n" })
       end
 
       # What a first-time or a repeat connection did. The caller prints

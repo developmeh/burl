@@ -37,14 +37,17 @@ module Burl
 
       # Writes `content` over the file at `path` whole: a temp file beside
       # it, 0600 and synced, renamed onto it. For a file whose content is
-      # replaced on purpose, never for a key.
-      def self.replace(path : String, content : String) : Nil
+      # replaced on purpose, never for a key: the signed statement, the pins
+      # and a phone's pairing records. `before_rename` runs once the temp
+      # file is written. Specs stop there, or write the same file again.
+      def self.replace(path : String, content : String, before_rename : Proc(Nil)? = nil) : Nil
         temp = File.join(File.dirname(path), ".#{File.basename(path)}.#{Random::Secure.hex(8)}")
         begin
           File.open(temp, "w", perm: File::Permissions.new(0o600)) do |file|
             file.print(content)
             file.fsync
           end
+          before_rename.try(&.call)
           File.rename(temp, path)
         ensure
           File.delete?(temp)
