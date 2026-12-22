@@ -285,13 +285,13 @@ if argument
     # because a link that silently opened an empty untitled database
     # would look exactly like a link that worked.
     if !File.exists?(candidate)
-      STDERR.puts "burl: #{argument}"
-      STDERR.puts "  no such file: #{candidate}"
+      STDERR.puts "burl: #{argument.inspect}"
+      STDERR.puts "  no such file: #{candidate.inspect}"
       STDERR.puts "  burl://open/ opens a database that is already there; it never creates one."
       exit 1
     elsif !Burl::Database.database_file?(candidate)
-      STDERR.puts "burl: #{argument}"
-      STDERR.puts "  not a burl database: #{candidate}"
+      STDERR.puts "burl: #{argument.inspect}"
+      STDERR.puts "  not a burl database: #{candidate.inspect}"
       STDERR.puts "  Checked by reading its header, so the file has not been touched."
       exit 1
     end
@@ -325,7 +325,7 @@ if argument
         Burl::UI::NoteLinkRefusal.report!(argument, request.target.note_id.to_s, outcome,
           delivery.busy, nil, Burl::UI::Settings.load)
       else
-        STDERR.puts "burl: #{argument}"
+        STDERR.puts "burl: #{argument.inspect}"
         STDERR.puts "  burl://note/<number> names no notebook, and no burl is running to resolve it in."
       end
       exit 1
@@ -362,7 +362,7 @@ if argument
     # path (#520 S2): expanded, it named a file under a directory called
     # `burl:` that does not exist, and `Database.create` crashed on it.
     if argument.starts_with?(Burl::UI::BurlUrl::SCHEME)
-      STDERR.puts "burl: #{argument}"
+      STDERR.puts "burl: #{argument.inspect}"
       STDERR.puts "  #{Burl::UI::App::PULL_UNREADABLE_LINK}"
       exit 1
     end
@@ -386,7 +386,7 @@ if argument
     end
     path = File.expand_path(Burl::UI::BurlUrl.strip_file_scheme(argument))
     if File.directory?(path)
-      STDERR.puts "burl: #{path} is a directory, so it names no file to open."
+      STDERR.puts "burl: #{path.inspect} is a directory, so it names no file to open."
       STDERR.puts "  Pass a .burl path inside it, or no argument for an untitled notebook."
       exit 1
     end

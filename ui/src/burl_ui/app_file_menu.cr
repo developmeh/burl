@@ -1143,7 +1143,7 @@ module Burl
             # On screen as well as on stderr (plan note 284, slice 4): the
             # window this link arrived in is the only place a desktop
             # launch's person is looking.
-            STDERR.puts "burl: #{url}: #{ex.class}: #{ex.message}"
+            @open_log.puts "burl: #{url.inspect}: #{ex.class}: #{ex.message}"
             say_status!(open_failure_text(found, ex))
             return
           end
@@ -1152,7 +1152,7 @@ module Burl
           arrive_unheld_note_link!(url)
         end
       rescue ex
-        STDERR.puts "burl: #{url}: #{ex.class}: #{ex.message}"
+        @open_log.puts "burl: #{url.inspect}: #{ex.class}: #{ex.message}"
       end
 
       # Is this failed open only a file somebody else is writing, which a
@@ -1201,14 +1201,14 @@ module Burl
                end
         unless path && File.exists?(path) && Burl::Database.database_file?(path)
           reason = entry.starts_with?(BurlUrl::SCHEME) ? PULL_UNREADABLE_LINK : "not a burl database, so it was not opened"
-          STDERR.puts "burl: #{entry}: #{reason}"
+          @open_log.puts "burl: #{entry.inspect}: #{reason}"
           say_status!(path ? "#{File.basename(path)}#{Footer::SEPARATOR}#{reason}" : reason)
           return
         end
         begin
           open_database!(path)
         rescue ex
-          STDERR.puts "burl: could not open #{path}: #{ex.class}: #{ex.message}"
+          @open_log.puts "burl: could not open #{path.inspect}: #{ex.class}: #{ex.message}"
           say_status!(open_failure_text(path, ex))
         end
       end
@@ -2690,6 +2690,9 @@ module Burl
       # The link being placed, from arrival until it is handed to
       # `#start_link_pull!` or cancelled.
       @import_link : String? = nil
+      # Where a link or a file the desktop handed over is reported, the link
+      # and its path as `inspect` shows them.
+      property open_log : IO = STDERR
       # What the footer says about a link this session did not use.
       @link_notice : String? = nil
       # The recent notebooks as they were when the picker opened, so a
@@ -2704,8 +2707,8 @@ module Burl
       # A `burl://note/` link nothing held (#520): the empty window's footer
       # says so, until a notebook is opened.
       def arrive_unheld_note_link!(url : String) : Nil
-        STDERR.puts "burl: #{url}"
-        STDERR.puts "  #{NOTE_LINK_UNHELD}"
+        @open_log.puts "burl: #{url.inspect}"
+        @open_log.puts "  #{NOTE_LINK_UNHELD}"
         @link_notice = NOTE_LINK_UNHELD
       end
 
@@ -2726,8 +2729,8 @@ module Burl
         @import_pick_error = nil
         return unless source = BurlUrl.import_source(url)
         if BurlUrl::SELF_HOSTS.includes?(source.host) || LocalAddress.this_machine?(source.host)
-          STDERR.puts "burl: #{url}"
-          STDERR.puts "  #{PULL_SAME_MACHINE}"
+          @open_log.puts "burl: #{url.inspect}"
+          @open_log.puts "  #{PULL_SAME_MACHINE}"
           @link_notice = IMPORT_LINK_REFUSED
           return
         end

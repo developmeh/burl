@@ -64,6 +64,16 @@ module Burl
         refused(code, reason, response.body?.try(&.strip) || "", response.headers)
       end
 
+      # The most characters of a host's sentence that a refusal keeps.
+      MAX_SAID = 1000
+
+      # `text` as one line of at most `MAX_SAID` characters: a run of
+      # control characters, line breaks included, is one space.
+      private def self.said_line(text : String) : String
+        line = text.scrub.gsub(/[\p{Cc}\p{Zl}\p{Zp}]+/, " ").strip
+        line.size > MAX_SAID ? "#{line[0, MAX_SAID]}..." : line
+      end
+
       # The host's own sentence, not a status code translated back into
       # one. `Host#refuse` writes plain text for exactly this reason: the
       # message a person needs ("wait for it to change") is a thing only
@@ -72,7 +82,8 @@ module Burl
       # the sentence.
       private def self.refused(status_code : Int32, description : String?, detail : String,
                                headers : HTTP::Headers? = nil) : Refused
-        said = detail.empty? ? (description || "") : detail
+        detail = said_line(detail)
+        said = detail.empty? ? said_line(description || "") : detail
         message = "the host answered #{status_code}: #{said}"
         kind = headers.try(&.[Host::REFUSAL_HEADER]?)
         return Stopped.new(message, status_code, said, kind) if kind == Host::REFUSED_STOPPED
