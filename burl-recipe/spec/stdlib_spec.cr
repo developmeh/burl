@@ -106,7 +106,7 @@ private def stdlib_built_ins : Array(BurlRecipe::Signature)
   [
     BurlRecipe::Signature.new("Move {t: task} to {n: note}", "task.move_one", nil, BurlRecipe::Origin::BuiltIn),
     BurlRecipe::Signature.new("Add a row to {n: note} from {t: task}", "row.add_one", nil, BurlRecipe::Origin::BuiltIn),
-    BurlRecipe::Signature.new("Add a row to {n: note} with table {tb: text} from {t: task}", "row.add_one_in", nil, BurlRecipe::Origin::BuiltIn),
+    BurlRecipe::Signature.new("Add a row to table named {tb: text} in {n: note} from {t: task}", "row.add_one_in", nil, BurlRecipe::Origin::BuiltIn),
     BurlRecipe::Signature.new("Make note {title: text} under {parent: note} from template {template: note} with {row: row}",
       "note.make_one", nil, BurlRecipe::Origin::BuiltIn),
   ]
@@ -131,7 +131,7 @@ describe "BurlRecipe::Stdlib, burl's own verb text (plan 430, RL8 unit 4b1)" do
     BurlRecipe::Stdlib::BAND.begin.should be > -1_000_000
     ids.includes?(-1_i64).should be_false
     BurlRecipe::Stdlib.own?(-1_i64).should be_false
-    BurlRecipe::Stdlib::VERBS.map(&.[1]).should eq(["Move", "Add rows", "Make note", "Move open tasks of", "Move tasks from", "Move tasks from matching", "Add rows with table"])
+    BurlRecipe::Stdlib::VERBS.map(&.[1]).should eq(["Move", "Add rows", "Make note", "Move open tasks of", "Move tasks from", "Move tasks from matching", "Add rows to table named"])
     ids.all? { |id| BurlRecipe::Stdlib.own?(id) }.should be_true
     BurlRecipe::Stdlib.own?(1_i64).should be_false
     BurlRecipe::Stdlib.own?(nil).should be_false

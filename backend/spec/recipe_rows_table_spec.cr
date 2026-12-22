@@ -29,15 +29,15 @@ private def rt_notes(db) : {Burl::Notes, Burl::Note}
   {notes, log}
 end
 
-describe "Rows of ... with table, in a notebook (plan 430, RL9a)" do
+describe "Find table named, in a notebook (plan 430, RL9a)" do
   # Predicted (AC 1): the second of the note's two tables is read by its
   # heading's name, ignoring case (Q4), and Rows of with no clause still
   # reads the first.
-  it "reads the named table, and the first with no clause" do
+  it "reads the named table, and Rows of the first" do
     with_test_db do |db|
       notes, _ = rt_notes(db)
       recipe = notes.create(nil, "Calls this week", format: "recipe",
-        body: %(Recipe: Calls this week\n  Rows of [[Calls log]] with table "filed CALLS" as filed\n  Rows of [[Calls log]] as first))
+        body: %(Recipe: Calls this week\n  Find table named "filed CALLS" in [[Calls log]] as filed\n  Rows of [[Calls log]] as first))
       rt_marks(notes, recipe).should be_empty
       run = rt_run(notes, recipe)
       run.run!
@@ -52,7 +52,7 @@ describe "Rows of ... with table, in a notebook (plan 430, RL9a)" do
     with_test_db do |db|
       notes, _ = rt_notes(db)
       recipe = notes.create(nil, "Calls this week", format: "recipe",
-        body: %(Recipe: Calls this week\n  Rows of [[Calls log]] with table "Filed calls" as filed\n) +
+        body: %(Recipe: Calls this week\n  Find table named "Filed calls" in [[Calls log]] as filed\n) +
               %(  Decompose filed as first and others\n  Destructure first as task and date))
       run = rt_run(notes, recipe)
       run.run!
@@ -70,11 +70,11 @@ describe "Rows of ... with table, in a notebook (plan 430, RL9a)" do
     with_test_db do |db|
       notes, log = rt_notes(db)
       recipe = notes.create(nil, "Calls this week", format: "recipe",
-        body: %(Recipe: Calls this week\n  Rows of [[Calls log]] with table "Empty" as e))
+        body: %(Recipe: Calls this week\n  Find table named "Empty" in [[Calls log]] as e))
       rt_marks(notes, recipe).should eq ["Empty has no table under it."]
       body = notes.find(recipe.id).not_nil!.body
       Burl::Recipe::Run.plan(body, "recipe", Burl::Recipe::Vocabulary.of(notes), recipe.id).should eq "1 problem"
-      notes.set_body(recipe.id, %(Recipe: Calls this week\n  Rows of [[Calls log]] with table "Filed calls" as f))
+      notes.set_body(recipe.id, %(Recipe: Calls this week\n  Find table named "Filed calls" in [[Calls log]] as f))
       run = rt_run(notes, recipe)
       notes.set_body(log.id, "## Filed calls\nNone now.")
       run.run!
@@ -89,7 +89,7 @@ describe "Rows of ... with table, in a notebook (plan 430, RL9a)" do
     with_test_db do |db|
       notes, _ = rt_notes(db)
       recipe = notes.create(nil, "Calls this week", format: "recipe",
-        body: %(Recipe: Calls this week\n  Rows of [[Calls log]] with table "Filed" as f))
+        body: %(Recipe: Calls this week\n  Find table named "Filed" in [[Calls log]] as f))
       rt_marks(notes, recipe).should eq ["Calls this week reads the table Filed in Calls log, which is gone."]
     end
   end
@@ -100,7 +100,7 @@ describe "Rows of ... with table, in a notebook (plan 430, RL9a)" do
       notes, log = rt_notes(db)
       notes.set_body(log.id, RT_LOG + "\n\n## filed calls\n| Task | Date |\n|---|---|\n| x | y |")
       recipe = notes.create(nil, "Calls this week", format: "recipe",
-        body: %(Recipe: Calls this week\n  Rows of [[Calls log]] with table "Filed calls" as f))
+        body: %(Recipe: Calls this week\n  Find table named "Filed calls" in [[Calls log]] as f))
       rt_marks(notes, recipe).should eq [%(Two tables in Calls log are named "Filed calls". Rename one.)]
     end
   end
@@ -112,7 +112,7 @@ describe "Rows of ... with table, in a notebook (plan 430, RL9a)" do
   it "counts only headings over a table, and one table once" do
     with_test_db do |db|
       notes, log = rt_notes(db)
-      body = %(Recipe: R\n  Rows of [[Calls log]] with table "Filed calls" as f)
+      body = %(Recipe: R\n  Find table named "Filed calls" in [[Calls log]] as f)
       recipe = notes.create(nil, "R", format: "recipe", body: body)
       notes.set_body(log.id, "## Filed calls\nNone yet.\n\n" + RT_LOG)
       rt_marks(notes, recipe).should be_empty
@@ -132,7 +132,7 @@ describe "Rows of ... with table, in a notebook (plan 430, RL9a)" do
     with_test_db do |db|
       notes, log = rt_notes(db)
       recipe = notes.create(nil, "File calls", format: "recipe",
-        body: %(Recipe: File calls\n  Tasks of [[Inbox]] as t\n  Add rows to [[Calls log]] with table "Filed calls" from t))
+        body: %(Recipe: File calls\n  Tasks of [[Inbox]] as t\n  Add rows to table named "Filed calls" in [[Calls log]] from t))
       rt_marks(notes, recipe).should be_empty
       run = rt_run(notes, recipe)
       run.run!
@@ -155,10 +155,10 @@ describe "Burl::Recipe::TableRefs.bind, a recipe's table names pinned (plan 430,
   it "pins the name to the heading's line id, and the run finds the table by it" do
     with_test_db do |db|
       notes, log = rt_notes(db)
-      body = %(Recipe: Calls this week\n  Rows of [[Calls log]] with table "Filed calls" as filed)
+      body = %(Recipe: Calls this week\n  Find table named "Filed calls" in [[Calls log]] as filed)
       bound = Burl::Recipe::TableRefs.bind(notes, body).not_nil!
       heading = notes.blocks.of(log.id).find!(&.text.== "## Filed calls")
-      bound.should eq %(Recipe: Calls this week\n  Rows of [[Calls log]] with table "Filed calls::#{heading.stable_id}" as filed)
+      bound.should eq %(Recipe: Calls this week\n  Find table named "Filed calls::#{heading.stable_id}" in [[Calls log]] as filed)
       Burl::Recipe::TableRefs.bind(notes, bound).should be_nil
       recipe = notes.create(nil, "Calls this week", format: "recipe", body: bound)
       notes.set_body_lines(log.id, notes.blocks.of(log.id).map { |b| {b.stable_id.as(String?), b.text == "## Filed calls" ? "## Archive" : b.text} })
@@ -172,9 +172,9 @@ describe "Burl::Recipe::TableRefs.bind, a recipe's table names pinned (plan 430,
   it "leaves a name unbound when it finds no table or two" do
     with_test_db do |db|
       notes, log = rt_notes(db)
-      Burl::Recipe::TableRefs.bind(notes, %(Recipe: R\n  Rows of [[Calls log]] with table "Missing" as m)).should be_nil
+      Burl::Recipe::TableRefs.bind(notes, %(Recipe: R\n  Find table named "Missing" in [[Calls log]] as m)).should be_nil
       notes.set_body(log.id, RT_LOG + "\n\n## filed calls\n| Task | Date |\n|---|---|\n| x | y |")
-      Burl::Recipe::TableRefs.bind(notes, %(Recipe: R\n  Rows of [[Calls log]] with table "Filed calls" as f)).should be_nil
+      Burl::Recipe::TableRefs.bind(notes, %(Recipe: R\n  Find table named "Filed calls" in [[Calls log]] as f)).should be_nil
     end
   end
 
@@ -187,7 +187,7 @@ describe "Burl::Recipe::TableRefs.bind, a recipe's table names pinned (plan 430,
       notes, log = rt_notes(db)
       filed = notes.blocks.of(log.id).find!(&.text.== "## Filed calls").stable_id
       empty = notes.blocks.of(log.id).find!(&.text.== "## Empty").stable_id
-      step = ->(quote : String) { %(Recipe: R\n  Rows of [[Calls log]] with table "#{quote}" as f) }
+      step = ->(quote : String) { %(Recipe: R\n  Find table named "#{quote}" in [[Calls log]] as f) }
       saved = step.call("Filed calls::#{filed}")
       Burl::Recipe::TableRefs.bind(notes, step.call("empty::#{filed}"), saved: saved).should eq step.call("empty::#{empty}")
       Burl::Recipe::TableRefs.bind(notes, step.call("Filed ca::#{filed}"), saved: saved).should eq step.call("Filed ca")
@@ -203,10 +203,10 @@ describe "Burl::Recipe::TableRefs.bind, a recipe's table names pinned (plan 430,
     with_test_db do |db|
       notes, log = rt_notes(db)
       filed = notes.blocks.of(log.id).find!(&.text.== "## Filed calls").stable_id
-      old = %(Recipe: R\n  Rows of [[Calls log]] with table "Old name::#{filed}" as f)
+      old = %(Recipe: R\n  Find table named "Old name::#{filed}" in [[Calls log]] as f)
       Burl::Recipe::TableRefs.bind(notes, old, saved: old).should be_nil
       Burl::Recipe::TableRefs.bind(notes, old).should be_nil
-      gone = %(Recipe: R\n  Rows of [[Calls log]] with table "Old name::#{"0" * 32}" as f)
+      gone = %(Recipe: R\n  Find table named "Old name::#{"0" * 32}" in [[Calls log]] as f)
       Burl::Recipe::TableRefs.bind(notes, gone, saved: "Recipe: R").should be_nil
     end
   end

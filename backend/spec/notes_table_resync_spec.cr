@@ -14,7 +14,7 @@ private def rs_setup(db) : {Burl::Notes, Burl::Note, Burl::Note, String}
   log = notes.create(nil, "Calls log", format: "markdown", body: RS_LOG)
   heading = notes.blocks.of(log.id).first.stable_id
   recipe = notes.create(nil, "Calls this week", format: "recipe",
-    body: %(Recipe: Calls this week\n  Rows of [[Calls log]] with table "Filed calls::#{heading}" as filed))
+    body: %(Recipe: Calls this week\n  Find table named "Filed calls::#{heading}" in [[Calls log]] as filed))
   {notes, log, recipe, heading}
 end
 
@@ -47,7 +47,7 @@ describe "a recipe's pinned table following its heading (plan 430, RL9b)" do
       notes, log, recipe, heading = rs_setup(db)
       updated = notes.find(recipe.id).not_nil!.updated_at
       rs_rename(notes, log, "Calls filed")
-      notes.find(recipe.id).not_nil!.body.should contain %(with table "Calls filed::#{heading}")
+      notes.find(recipe.id).not_nil!.body.should contain %(table named "Calls filed::#{heading}")
       notes.find(recipe.id).not_nil!.updated_at.should eq updated
       rs_reads(notes, recipe).should eq ["Call the bank @calls"]
       rs_marks(notes, recipe).should be_empty
@@ -64,7 +64,7 @@ describe "a recipe's pinned table following its heading (plan 430, RL9b)" do
       base = JSON.parse(tools.call("burl_note_read", JSON.parse(%({"id":#{log.id}}))))["hash"].as_s
       tools.call("burl_note_set_line", JSON.parse(%({"id":#{log.id},"stable_id":#{heading.to_json},"text":"## Calls filed","base":#{base.to_json}})))
       notes.blocks.of(log.id).first.stable_id.should eq heading
-      notes.find(recipe.id).not_nil!.body.should contain %(with table "Calls filed::#{heading}")
+      notes.find(recipe.id).not_nil!.body.should contain %(table named "Calls filed::#{heading}")
       rs_reads(notes, recipe).should eq ["Call the bank @calls"]
     end
   end
@@ -75,7 +75,7 @@ describe "a recipe's pinned table following its heading (plan 430, RL9b)" do
     with_test_db do |db|
       notes, log, recipe, heading = rs_setup(db)
       notes.set_body(log.id, RS_LOG.sub("Filed calls", "Calls filed"))
-      notes.find(recipe.id).not_nil!.body.should contain %(with table "Filed calls::#{heading}")
+      notes.find(recipe.id).not_nil!.body.should contain %(table named "Filed calls::#{heading}")
       rs_marks(notes, recipe).should eq ["Calls this week reads the table Filed calls in Calls log, which is gone."]
     end
   end
@@ -89,7 +89,7 @@ describe "a recipe's pinned table following its heading (plan 430, RL9b)" do
       notes.set_body_lines(log.id, lines)
       fresh = notes.blocks.of(log.id).first.stable_id
       fresh.should_not eq heading
-      notes.find(recipe.id).not_nil!.body.should contain %(with table "Filed calls::#{fresh}")
+      notes.find(recipe.id).not_nil!.body.should contain %(table named "Filed calls::#{fresh}")
       rs_reads(notes, recipe).should eq ["Call the bank @calls"]
     end
   end
@@ -103,7 +103,7 @@ describe "a recipe's pinned table following its heading (plan 430, RL9b)" do
       lines = notes.blocks.of(log.id).map { |b| {b.stable_id.as(String?), b.text} }
       lines += [{nil.as(String?), ""}] + RS_LOG.sub("Call the bank", "Call the shop").split('\n').map { |t| {nil.as(String?), t} }
       notes.set_body_lines(log.id, lines)
-      notes.find(recipe.id).not_nil!.body.should contain %(with table "Filed calls::#{heading}")
+      notes.find(recipe.id).not_nil!.body.should contain %(table named "Filed calls::#{heading}")
       # A marked step runs nothing (item 8), so what it reads is what its
       # pinned id finds: the original, the first of the note's tables.
       found = Burl::TableNames.find(Burl::TableNames.lines_of(notes, log.id), "Filed calls::#{heading}")
@@ -119,7 +119,7 @@ describe "a recipe's pinned table following its heading (plan 430, RL9b)" do
   it "rewrites a step in a recipe fence, in another note and in the table's own" do
     with_test_db do |db|
       notes, log, _, heading = rs_setup(db)
-      fence = %(```recipe\nRecipe: Read the calls\n  Rows of [[Calls log]] with table "Filed calls::#{heading}" as filed\n```)
+      fence = %(```recipe\nRecipe: Read the calls\n  Find table named "Filed calls::#{heading}" in [[Calls log]] as filed\n```)
       other = notes.create(nil, "How we file", format: "markdown", body: "Some words.\n\n#{fence}\n\nMore words.")
       before = notes.find(other.id).not_nil!
       lines = notes.blocks.of(log.id).map { |b| {b.stable_id.as(String?), b.text} }
@@ -129,7 +129,7 @@ describe "a recipe's pinned table following its heading (plan 430, RL9b)" do
       after.body.should eq before.body.sub("Filed calls::", "Calls filed::")
       after.updated_at.should eq before.updated_at
       own = notes.find(log.id).not_nil!.body
-      own.should contain %(with table "Calls filed::#{heading}")
+      own.should contain %(table named "Calls filed::#{heading}")
       own.should start_with "## Calls filed"
     end
   end
@@ -138,7 +138,7 @@ describe "a recipe's pinned table following its heading (plan 430, RL9b)" do
   it "leaves a step written as plain text in a markdown note" do
     with_test_db do |db|
       notes, log, _, heading = rs_setup(db)
-      text = %(  Rows of [[Calls log]] with table "Filed calls::#{heading}" as filed)
+      text = %(  Find table named "Filed calls::#{heading}" in [[Calls log]] as filed)
       other = notes.create(nil, "How we file", format: "markdown", body: "Some words.\n#{text}")
       rs_rename(notes, log, "Calls filed")
       notes.find(other.id).not_nil!.body.should contain text
@@ -181,7 +181,7 @@ describe "a recipe's pinned table following its heading (plan 430, RL9b)" do
       notes, log, recipe, heading = rs_setup(db)
       [%(The "late" calls), "Calls {today}", "Calls of [[Ana]]"].each do |name|
         rs_rename(notes, log, name)
-        notes.find(recipe.id).not_nil!.body.should contain %(with table "Filed calls::#{heading}")
+        notes.find(recipe.id).not_nil!.body.should contain %(table named "Filed calls::#{heading}")
         rs_reads(notes, recipe).should eq ["Call the bank @calls"]
         rs_marks(notes, recipe).should be_empty
       end
@@ -197,7 +197,7 @@ describe "a recipe's pinned table following its heading (plan 430, RL9b)" do
       notes.set_body(recipe.id, notes.find(recipe.id).not_nil!.body.sub("::#{heading}", "::#{unknown}::#{heading}"))
       rs_reads(notes, recipe).should eq ["Call the bank @calls"]
       rs_rename(notes, log, "Calls filed")
-      notes.find(recipe.id).not_nil!.body.should contain %(with table "Calls filed::#{unknown}::#{heading}")
+      notes.find(recipe.id).not_nil!.body.should contain %(table named "Calls filed::#{unknown}::#{heading}")
       rs_reads(notes, recipe).should eq ["Call the bank @calls"]
     end
   end

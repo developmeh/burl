@@ -81,7 +81,7 @@ describe "RL9a: a table's id hidden in a step (REVIEW 2792 Q3)" do
   # Predicted: a pinned table name's id is a hidden run, as a bound link's
   # is, from its `::` to the end of the id.
   it "hides the id of a pinned table name" do
-    line = %(  Rows of [[Calls log]] with table "Filed calls::#{id}" as filed)
+    line = %(  Find table named "Filed calls::#{id}" in [[Calls log]] as filed)
     runs = Burl::UI::BodyDisplay.runs(line)
     runs.size.should eq 1
     at, size = runs[0]
@@ -91,11 +91,11 @@ describe "RL9a: a table's id hidden in a step (REVIEW 2792 Q3)" do
   # Predicted: with a bound link on the line too, both ids are hidden, in
   # order; an unpinned name and a quote that is no table name hide nothing.
   it "hides a link's and a table name's ids together, and nothing unpinned" do
-    line = %(  Rows of [[Calls log::#{id}]] with table "Filed::#{id}" as filed)
+    line = %(  Find table named "Filed::#{id}" in [[Calls log::#{id}]] as filed)
     Burl::UI::BodyDisplay.runs(line).map { |(at, size)| line[at, size] }.should eq ["::#{id}", "::#{id}"]
-    Burl::UI::BodyDisplay.runs(%(  Rows of [[Calls log]] with table "Filed calls" as f)).should be_empty
+    Burl::UI::BodyDisplay.runs(%(  Find table named "Filed calls" in [[Calls log]] as f)).should be_empty
     # An id this burl does not know, before the heading's, is hidden too.
-    two = %(  Rows of [[Calls log]] with table "Filed::#{id}::#{id}" as f)
+    two = %(  Find table named "Filed::#{id}::#{id}" in [[Calls log]] as f)
     Burl::UI::BodyDisplay.runs(two).map { |(at, size)| two[at, size] }.should eq ["::#{id}::#{id}"]
     Burl::UI::BodyDisplay.runs(%(  Rename [[Calls log]] to "Filed::#{id}")).should be_empty
   end
@@ -115,11 +115,11 @@ describe "RL9a: a recipe's table name pinned when it is saved" do
       app.r9_window!
       app.r9_select!(recipe.id)
       app.run_script("edit-body")
-      app.r9_append!(%(\n  Rows of [[Calls log]] with table "Filed calls" as filed))
+      app.r9_append!(%(\n  Find table named "Filed calls" in [[Calls log]] as filed))
       app.r9_flush!
       heading = notes.blocks.of(log.id).find!(&.text.== "## Filed calls").stable_id
       stored = notes.find(recipe.id).not_nil!.body
-      stored.should contain %(with table "Filed calls::#{heading}")
+      stored.should contain %(table named "Filed calls::#{heading}")
       app.r9_buffer.should eq stored
     end
   end
@@ -138,7 +138,7 @@ describe "RL9a: pinning a table name is no undo step (REVIEW 2792 Q3)" do
       app.r9_window!
       app.r9_select!(recipe.id)
       app.run_script("edit-body")
-      app.r9_append!(%(\n  Rows of [[Calls log]] with table "Filed calls" as filed))
+      app.r9_append!(%(\n  Find table named "Filed calls" in [[Calls log]] as filed))
       app.r9_flush!
       app.r9_buffer.should contain "::"
       app.run_script("editor-undo")
@@ -157,7 +157,7 @@ private def r9_editing(&) : Nil
     log = notes.create(nil, "Calls log", format: "markdown", body: R9_LOG)
     heading = notes.blocks.of(log.id).first.stable_id
     recipe = notes.create(nil, "Calls this week", format: "recipe",
-      body: %(Recipe: Calls this week\n  Rows of [[Calls log]] with table "Filed calls::#{heading}" as filed))
+      body: %(Recipe: Calls this week\n  Find table named "Filed calls::#{heading}" in [[Calls log]] as filed))
     db.save
     app = Burl::UI::App.new(notes, db)
     app.r9_window!
@@ -179,9 +179,9 @@ describe "RL9a: a pinned table name edited in the step (plan 430, for 1.85)" do
       app.r9_type!("s")
       line = app.r9_buffer.lines[1]
       line.should contain %("Filed callss::#{id}")
-      Burl::UI::BodyDisplay.visible(line, Burl::UI::BodyDisplay.runs(line)).should contain %("Filed callss" as)
+      Burl::UI::BodyDisplay.visible(line, Burl::UI::BodyDisplay.runs(line)).should contain %("Filed callss" in)
       app.r9_flush!
-      notes.find(recipe.id).not_nil!.body.should contain %(with table "Filed callss" as filed)
+      notes.find(recipe.id).not_nil!.body.should contain %(table named "Filed callss" in filed)
       app.r9_buffer.should eq notes.find(recipe.id).not_nil!.body
     end
   end
@@ -194,10 +194,10 @@ describe "RL9a: a pinned table name edited in the step (plan 430, for 1.85)" do
       app.run_script("editor-delete-backward")
       app.r9_buffer.lines[1].should contain %("Filed call::#{id}")
       app.r9_flush!
-      app.r9_buffer.lines[1].should contain %("Filed call" as)
+      app.r9_buffer.lines[1].should contain %("Filed call" in)
       app.r9_type!("s")
       app.r9_flush!
-      notes.find(recipe.id).not_nil!.body.should contain %(with table "Filed calls::#{id}")
+      notes.find(recipe.id).not_nil!.body.should contain %(table named "Filed calls::#{id}")
     end
   end
 
@@ -213,7 +213,7 @@ describe "RL9a: a pinned table name edited in the step (plan 430, for 1.85)" do
       app.r9_col.should eq at
       app.r9_arrow!(1)
       app.run_script("editor-delete-backward")
-      app.r9_buffer.lines[1].should contain %(with table "Filed calls as filed)
+      app.r9_buffer.lines[1].should contain %(table named "Filed calls in [[Calls log]] as filed)
     end
   end
 end
@@ -226,7 +226,7 @@ describe "RL9: a step in a note's own fence (plan 430, for 1.85)" do
     with_test_db do |db|
       notes = Burl::Notes.new(db.db)
       log = notes.create(nil, "Calls log", format: "markdown",
-        body: %(## Archive\n| Task | Date |\n|---|---|\n| x | y |\n\n```recipe\nRows of [[Calls log]] with table "Filed calls" as f\n```\n))
+        body: %(## Archive\n| Task | Date |\n|---|---|\n| x | y |\n\n```recipe\nFind table named "Filed calls" in [[Calls log]] as f\n```\n))
       db.save
       app = Burl::UI::App.new(notes, db)
       app.r9_window!
@@ -251,7 +251,7 @@ describe "RL9b: a renamed heading reaches the recipe it pins (slice 2478, AC 5a)
       log = notes.create(nil, "Calls log", format: "markdown", body: R9_LOG)
       heading = notes.blocks.of(log.id).first.stable_id
       recipe = notes.create(nil, "Calls this week", format: "recipe",
-        body: %(Recipe: Calls this week\n  Rows of [[Calls log]] with table "Filed calls::#{heading}" as filed))
+        body: %(Recipe: Calls this week\n  Find table named "Filed calls::#{heading}" in [[Calls log]] as filed))
       db.save
       app = Burl::UI::App.new(notes, db)
       app.r9_window!
@@ -261,7 +261,7 @@ describe "RL9b: a renamed heading reaches the recipe it pins (slice 2478, AC 5a)
       app.r9_flush!
       app.run_script("escape")
       app.r9_select!(recipe.id)
-      app.r9_buffer.should contain %(with table "Calls filed::#{heading}")
+      app.r9_buffer.should contain %(table named "Calls filed::#{heading}")
     end
   end
 end

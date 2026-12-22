@@ -1,5 +1,5 @@
 -- Plan 430 RL9a (REVIEW 2792 Q3): the recipe Calls this week reads the Filed calls table of Calls log, its name pinned to the heading's line id, and Calls log with two headings, Filed calls over a table and Empty over none. All new notes; the markdown note holds one block per line.
-INSERT INTO notes (id, parent_id, sort_key, title, stable_id, format, body) VALUES (90100, NULL, 'A0', 'Calls this week', '0000000000000000000000000000c9a0', 'recipe', 'Recipe: Calls this week' || char(10) || '  Rows of [[Calls log]] with table "Filed calls::00000000000000000000000000c9a106" as filed')
+INSERT INTO notes (id, parent_id, sort_key, title, stable_id, format, body) VALUES (90100, NULL, 'A0', 'Calls this week', '0000000000000000000000000000c9a0', 'recipe', 'Recipe: Calls this week' || char(10) || '  Find table named "Filed calls::00000000000000000000000000c9a106" in [[Calls log]] as filed')
 INSERT INTO notes (id, parent_id, sort_key, title, stable_id, format, body) VALUES (90101, NULL, 'A1', 'Calls log', '0000000000000000000000000000c9a1', 'markdown', '')
 INSERT INTO blocks (note_id, ordinal, text, stable_id) VALUES (90101, 'b01', '## This week', '00000000000000000000000000c9a101')
 INSERT INTO blocks (note_id, ordinal, text, stable_id) VALUES (90101, 'b02', '| Task | Date |', '00000000000000000000000000c9a102')

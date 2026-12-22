@@ -6,4 +6,4 @@
 mode Tree
 row 0 title Calls this week
 recipe_lint_count 1
-recipe_lint 2:35-42 Calls this week reads the table Filed in Calls log, which is gone.
+recipe_lint 2:19-26 Calls this week reads the table Filed in Calls log, which is gone.

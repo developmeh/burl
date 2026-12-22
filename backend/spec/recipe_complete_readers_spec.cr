@@ -35,6 +35,7 @@ describe "the step list's reading steps (plan 430, RL8 unit 5c)" do
   # rule: "Rows" finds Destructure through row.destructure's letters.
   it "offers each reading step by its name, after the steps that change notes" do
     {"Rows" => "Rows of {n: note}", "Attachments" => "Attachments of {n: note}", "Notes" => "Notes of {x: note}",
+     "Find" => "Find table named {tb: text} in {n: note}",
      "Decompose" => "Decompose {x: tasks}", "Destructure" => "Destructure {r: row}"}.each do |query, pattern|
       offers = readers_offered(query)
       readers = offers.select { |o| reader_offer?(o) }
@@ -61,8 +62,9 @@ describe "the step list's reading steps (plan 430, RL8 unit 5c)" do
   end
 
   # Predicted: "Ren" (recipe-complete-name) still offers no reading step,
-  # so that golden stays put.
+  # so that golden stays put; "Re" (recipe-complete-many) offers no Find.
   it "offers no reading step for Ren" do
     readers_offered("Ren").none? { |o| reader_offer?(o) }.should be_true
+    readers_offered("Re").none?(&.signature.pattern.starts_with?("Find")).should be_true
   end
 end

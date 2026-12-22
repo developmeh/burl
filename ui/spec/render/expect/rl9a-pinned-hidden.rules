@@ -5,5 +5,5 @@
 # Filed calls table.
 mode EditBody
 row 0 title Calls this week
-body_text Recipe: Calls this week\n  Rows of [[Calls log]] with table "Filed calls::00000000000000000000000000c9a106" as filed
+body_text Recipe: Calls this week\n  Find table named "Filed calls::00000000000000000000000000c9a106" in [[Calls log]] as filed
 recipe_lint_count 0

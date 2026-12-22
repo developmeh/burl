@@ -1,8 +1,9 @@
 require "./spec_helper"
 
-# Plan 430, RL9a (Paul, 2026-12-20, note 2478 *Wording changed*: "Rows of
-# [[Calls log]] with table \"Filed calls\" as filed"; 2026-12-21, REVIEW 2792
-# Q6: "Yes: both take with table \"...\" in RL9a, as Rows of does"). The
+# Plan 430, RL9: `Find table named "..." in [[note]]` (Paul, 2026-12-21:
+# "since we do know our types we can Find specific things if they are by
+# name", then "so stick with find"), and the adding steps to a named table
+# (REVIEW 2792 Q6). The
 # library cannot read a note's tables, so it asks the host
 # (`Run::Host#table_rows`), given the quote as written; the backend's host
 # finds the table (`recipe_rows_table_spec`). Each example says what was
@@ -74,7 +75,7 @@ end
 private def table_built_ins : Array(BurlRecipe::Signature)
   [
     BurlRecipe::Signature.new("Add a row to {n: note} from {t: task}", "rows.add_one", nil, BurlRecipe::Origin::BuiltIn),
-    BurlRecipe::Signature.new("Add a row to {n: note} with table {tb: text} from {t: task}", "rows.add_one_in", nil, BurlRecipe::Origin::BuiltIn),
+    BurlRecipe::Signature.new("Add a row to table named {tb: text} in {n: note} from {t: task}", "rows.add_one_in", nil, BurlRecipe::Origin::BuiltIn),
   ]
 end
 
@@ -96,14 +97,13 @@ private def table_lint(host : TableHost, steps : String) : Array(String)
     .reject(&.info).map(&.message)
 end
 
-describe "Rows of ... with table, and the adding steps' with table (plan 430, RL9a)" do
-  # Predicted: Rows of with table reads clean and asks the host for that
-  # table by the quote as written; with no clause it reads the first
-  # table, as before.
-  it "asks the host for the named table, and reads the first with no clause" do
+describe "Find table named, and the adding steps to a named table (plan 430, RL9)" do
+  # Predicted: Find table named reads clean and asks the host for that
+  # table by the quote as written; Rows of reads the first, as before.
+  it "asks the host for the named table, and Rows of for the first" do
     host = TableHost.new
-    table_lint(host, %(  Rows of [[Calls log]] with table "Filed calls" as filed)).should be_empty
-    run = table_run(host, %(  Rows of [[Calls log]] with table "Filed calls" as filed\n  Rows of [[Calls log]] as first))
+    table_lint(host, %(  Find table named "Filed calls" in [[Calls log]] as filed)).should be_empty
+    run = table_run(host, %(  Find table named "Filed calls" in [[Calls log]] as filed\n  Rows of [[Calls log]] as first))
     run.run!
     run.status.done?.should be_true
     host.asked.should eq [{1_i64, "Filed calls"}, {1_i64, nil}]
@@ -111,22 +111,24 @@ describe "Rows of ... with table, and the adding steps' with table (plan 430, RL
     run.bindings["first"].as(BurlRecipe::Rows).items.first.cells["Task"].should eq "first table"
   end
 
-  # Predicted: a filter Rows of does not have is marked, naming its one
-  # filter.
-  it "marks a filter Rows of does not have" do
-    marks = table_lint(TableHost.new, %(  Rows of [[Calls log]] with status "open" as r))
-    marks.size.should eq 1
-    marks[0].should contain "table"
+  # Predicted: Rows of has no filter, so words after its note read as no
+  # step, the form it had before Find among them; and Find first, which is
+  # for later, reads as none yet.
+  it "marks words after Rows of, and Find first" do
+    [%(Rows of [[Calls log]] with status "open" as r), %(Rows of [[Calls log]] with table "Filed calls" as r),
+     %(Find first table named "Filed calls" in [[Calls log]] as r)].each do |step|
+      table_lint(TableHost.new, "  #{step}").size.should eq 1
+    end
   end
 
-  # Predicted: the one-row form with table calls the host's rows.add_one_in
-  # with the quote; burl's own Add rows with table goes through its list a
+  # Predicted: the one-row form calls the host's rows.add_one_in with the
+  # quote; burl's own Add rows to table named goes through its list a
   # task at a time with that form, the table passed on.
   it "adds a row, and rows, to the named table" do
     host = TableHost.new
     steps = %(  Tasks of [[Inbox]] as t\n  Decompose t as first and others\n) +
-            %(  Add a row to [[Calls log]] with table "Filed calls" from first\n) +
-            %(  Add rows to [[Calls log]] with table "Filed calls" from t)
+            %(  Add a row to table named "Filed calls" in [[Calls log]] from first\n) +
+            %(  Add rows to table named "Filed calls" in [[Calls log]] from t)
     table_lint(host, steps).should be_empty
     run = table_run(host, steps)
     run.run!

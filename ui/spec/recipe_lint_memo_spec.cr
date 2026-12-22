@@ -218,7 +218,7 @@ describe "Plan 430 recipe-lint perf, a note's own autosave" do
       table = "\n| Task | Date |\n|---|---|\n| x | y |"
       log = notes.create(nil, "Log", "## Filed#{table}", format: "markdown")
       plain = notes.create(nil, "Plain", "nothing", format: "plain")
-      recipe = notes.create(nil, "Lint memo", %(Recipe: R\n  Rows of [[Log]] with table "Filed" as f), format: "recipe")
+      recipe = notes.create(nil, "Lint memo", %(Recipe: R\n  Find table named "Filed" in [[Log]] as f), format: "recipe")
       db.save
       app = Burl::UI::App.new(notes, db)
       app.lp_load!(recipe.id)
