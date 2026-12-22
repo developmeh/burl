@@ -17,6 +17,7 @@ rows.add	Add rows to {n: note} from {t: tasks}	(no tool)	writes	n:note t:tasks
 rows.add_one	Add a row to {n: note} from {t: task}	(no tool)	writes	n:note t:task
 rows.add_one_in	Add a row to table named {tb: text} in {n: note} from {t: task}	(no tool)	writes	tb:text n:note t:task
 seen.clear_all	Clear all {list: text}	(no tool)	writes	list:text
+table.add	Add table {name: text} to {n: note} with columns {c: text}	(no tool)	writes	name:text n:note c:text
 task.move	Move open tasks of {project: text} from {from: note} to {to: note}	burl_task_move_to_note	writes	project:text from:note to:note
 tasks.move	Move {t: tasks} to {n: note}	(no tool)	writes	t:tasks n:note
 tasks.move_one	Move {t: task} to {n: note}	(no tool)	writes	t:task n:note
