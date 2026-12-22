@@ -59,13 +59,17 @@ module Burl
       ADD_ROW  = Family.new("add_row", "rows.add_one")
       ADD_ROWS = Family.new("add_rows", "Add rows")
 
+      # Every wording of Add text.
+      ADD_TEXT = Family.new(Verbs::TextAdd::FAMILY, Verbs::TextAdd::SHOWN)
+
       # The family `sig` belongs to: the five `Make <format> note` built-ins,
-      # named by their registry names; burl's own two `Move tasks from`, by
-      # their ids; and Add a row and Add rows to a named table
-      # (RL9a); nil for any other step.
+      # named by their registry names; the wordings of `Add text`; burl's own
+      # two `Move tasks from`, by their ids; and Add a row and Add rows to a
+      # named table (RL9a); nil for any other step.
       def self.family(sig : BurlRecipe::Signature) : Family?
         return Family.new(Verbs::NoteMake::FAMILY, Verbs::NoteMake::SHOWN) if sig.origin.built_in? && Verbs::NoteMake.family?(sig.name)
         return MOVE_FROM if {BurlRecipe::Stdlib::MOVE_FROM, BurlRecipe::Stdlib::MOVE_MATCHING}.includes?(sig.note_id)
+        return ADD_TEXT if sig.origin.built_in? && Verbs::TextAdd.family?(sig.name)
         return ADD_ROWS if {BurlRecipe::Stdlib::ADD_ROWS, BurlRecipe::Stdlib::ADD_ROWS_IN}.includes?(sig.note_id)
         ADD_ROW if sig.origin.built_in? && {"rows.add_one", "rows.add_one_in"}.includes?(sig.name)
       end
@@ -88,10 +92,16 @@ module Burl
         order.map { |key| best[key][1] }
       end
 
-      # A family's row says every member in its Doc line.
+      # A family's row says every member in its Doc line, when the family has
+      # one summary for them all.
       private def self.family_doc(sig : BurlRecipe::Signature, lines : Array({String, String})) : Array({String, String})
-        return lines if lines.empty? || !Verbs::NoteMake.family?(sig.name)
-        [{lines[0][0], Verbs::NoteMake::FAMILY_SUMMARY}] + lines[1..]
+        summary = if Verbs::NoteMake.family?(sig.name)
+                    Verbs::NoteMake::FAMILY_SUMMARY
+                  elsif Verbs::TextAdd.family?(sig.name)
+                    Verbs::TextAdd::FAMILY_SUMMARY
+                  end
+        return lines if lines.empty? || summary.nil?
+        [{lines[0][0], summary}] + lines[1..]
       end
 
       # burl's own verbs that go through a list (`BurlRecipe::Stdlib`, RL8

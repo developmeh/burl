@@ -45,6 +45,7 @@ burl's built-in steps are in the table below. In each pattern, a braced slot suc
 | `Add rows to {n: note} from {t: tasks}`, or `Add rows to table named {tb: text} in {n: note} from {t: tasks}` | Adds a row for each task to a note's first table, or to the named one: the task in the first column and the run's day in a column named Date. | nothing |
 | `Move {t: task} to {n: note}` | Moves one task, with the lines indented under it, to the end of a todo.txt note. A task already there is left where it is. | nothing |
 | `Add a row to {n: note} from {t: task}`, or `Add a row to table named {tb: text} in {n: note} from {t: task}` | Adds a row for one task to a note's first table, or to the named one: the task in the first column and the run's day in a column named Date. | nothing |
+| `Add text {t: text} to {n: note}`, or `to`, `before` or `after` a place in a note | Adds text to the end of a note, or to a place in it, every time it runs (see [Add text to a note](#add-text-to-a-note)). | nothing |
 
 To read a table other than a note's first, name it by the heading above it: `Find table named "Filed calls" in [[Calls log]] as filed`, in any mix of capitals. The heading needs no mark. The table is the first one between that heading and the next heading of its level or higher. When the recipe is saved, burl ties the step to that heading, so the step keeps finding the table after you change the heading's words, and burl writes the new words into the step. A table cut and pasted elsewhere in the same note is found again, and so is one you delete and make again under the same name. A step is marked when its name finds no heading, when two headings with that name each have a table, or when the heading has no table, and the recipe does not run until that is fixed.
 
@@ -311,6 +312,29 @@ To move tasks without reading them first, one line does both:
 
 `Move tasks from` moves every task, open and done, each with the lines under it; with `matching` it moves only the tasks the query matches. It is `Tasks of` and then `Move`, nothing hidden.
 
+## Add text to a note
+
+`Add text` puts a line, or a block of lines, into a note:
+
+    Recipe: Log the day
+      Add text "{today}: started" to [[Log]]
+      Add text to heading named "Notes" in [[Plan]]:
+        """
+        ### {today}
+        - what I did
+        """
+      Add text to [[Install]]:
+        ```sh
+        echo "{not filled}"
+        ```
+
+- **Where it goes.** `to` a note adds at its end, and `to` a heading at the end of that heading's section, subheadings included. `to` a code block adds inside it. `before` and `after` a heading, a line, a task or a code block add beside it; `after` a heading is directly under it, and `after` a task is below the lines indented under it. When the place is not there, or two things fit it, the step stops and says so.
+- **What is filled in.** Names, fields and date words in braces are filled in a quote and in a `"""` block. A code fence is copied exactly, fence lines included, and nothing in it is filled in. In a code note, or inside a code block, only the lines between the fences are added. To keep the braces in a quote or a block, end the step with `with literal`: `Add text "{today}" to [[Log]] with literal`, or `Add text to [[Log]] with literal:` over a block.
+- **Every time.** The step adds its text each time the recipe runs, so a second run adds it again.
+- **Which notes.** Text goes into markdown, todo.txt, plain and code notes. In a todo.txt note each line is a task. The step stops at a note of another format, and at one that is archived or in Deleted.
+
+In a markdown note, burl puts a blank line around a block where it would otherwise run into the text beside it. A quote is one more line. One undo takes the run's text back out.
+
 ## Run a recipe
 
 A note whose format is recipe has a run bar under it.
@@ -434,6 +458,7 @@ The `Make note ... from template ...` step is how a recipe uses a template. An [
 - How do I undo a recipe run?
 - How do I make a note from a template?
 - How do I make an empty todo.txt note and move tasks into it?
+- How do I add text to a note, or under a heading?
 - How do I keep the tasks a search query matches?
 - How do I make a note for each row of a table?
 - How do I move each task only once?
