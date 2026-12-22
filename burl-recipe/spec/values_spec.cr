@@ -160,6 +160,20 @@ describe "A value is only ever text" do
     host.given.last["id"].as_i64.should eq 6_i64
   end
 
+  # Predicted: only " > " parts a path. A title's own > stays in it, typed
+  # or filled in, and spaces beyond the one do not count.
+  it "splits a path only at a > with a space on each side" do
+    host = ValuesHost.new
+    host.inbox = ["Q->A"]
+    host.children = {"Journal" => 5_i64, "A->B" => 6_i64, "Q->A" => 7_i64, ">90 days" => 8_i64}
+    values_run(host, FIRST + %(  Rename "Journal > A->B" to "x"))
+    host.given.last["id"].as_i64.should eq 6_i64
+    values_run(host, FIRST + %(  Rename "Journal  >  {late}" to "x"))
+    host.given.last["id"].as_i64.should eq 7_i64
+    values_run(host, FIRST + %(  Rename "Journal > >90 days" to "x"))
+    host.given.last["id"].as_i64.should eq 8_i64
+  end
+
   # Predicted: the host is asked with what was typed; the value's words are
   # looked for as words, so its +project keeps the task that says it.
   it "looks for a value's words in a task query" do
