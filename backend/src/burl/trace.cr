@@ -1,4 +1,5 @@
 require "burl-otel"
+require "./terminal_text"
 
 module Burl
   # The one place a burl process keeps its tracer (#563, ADR-0044).
@@ -185,7 +186,7 @@ module Burl
     # line corrupts a session for the rest of its life; the `io`
     # parameter exists so a spec can read the string back, and is not an
     # invitation to point it somewhere else.
-    def self.transition_sink(program : String, io : IO = STDERR) : Burl::OTel::TransitionSink
+    def self.transition_sink(program : String, io : IO = TerminalText::ERROR) : Burl::OTel::TransitionSink
       ->(health : Burl::OTel::Health) do
         io.puts transition_line(program, health)
         nil

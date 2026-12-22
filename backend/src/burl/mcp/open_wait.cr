@@ -1,3 +1,5 @@
+require "../terminal_text"
+
 module Burl::MCP
   # How long burl-mcp keeps starting `Database.open` attempts at startup
   # while another process holds the file's write lock (plan 281,
@@ -32,7 +34,7 @@ module Burl::MCP
   # caller to report by name. Any other failure is raised at once.
   #
   # `opener` is `Database.open` itself, replaceable for a spec.
-  def self.open_waiting(path : String, budget : Time::Span = open_wait_budget, log : IO = STDERR,
+  def self.open_waiting(path : String, budget : Time::Span = open_wait_budget, log : IO = Burl::TerminalText::ERROR,
                         opener : Proc(String, Database) = ->(p : String) { Database.open(p) }) : Database
     started = Time.instant
     pause = 0.25.seconds

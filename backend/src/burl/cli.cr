@@ -170,6 +170,12 @@ module Burl
     # repair-guidance found a doubled guidance, and wrote nothing.
     DOUBLED = 3
 
+    # The commands that print a notebook's own text as JSON, for a program
+    # to read. Off a terminal their output is exactly those bytes. Every
+    # other line this module prints, on either output and wherever it goes,
+    # shows a control character as its escape (`TerminalText::Output`).
+    DATA_COMMANDS = {"absent", "export", "fork", "snapshot", "stats", "tasks"}
+
     USAGE = <<-TEXT
       usage: burl-backend (create|open) PATH
              burl-backend (report|merge) PATH COPY [--rebuild-record]
@@ -354,8 +360,10 @@ module Burl
     # The whole program, minus the process. `argv` is `ARGV` — without
     # the program name, as Crystal already hands it over — and the two
     # `IO`s are the split this module's comment describes.
-    def self.run(argv : Array(String), stdout : IO = STDOUT, stderr : IO = STDERR) : Int32
+    def self.run(argv : Array(String), stdout : IO = STDOUT, stderr : IO = TerminalText::ERROR) : Int32
       command = argv[0]?
+      stdout = TerminalText::Output.over(stdout) if stdout.tty? || !DATA_COMMANDS.includes?(command)
+      stderr = TerminalText::Output.over(stderr)
       # Guarded rather than `argv[1..]`: on an empty `ARGV` that range
       # starts one past the end, which is an `IndexError` and not the
       # empty slice the shape of this dispatch wants.
@@ -547,7 +555,7 @@ module Burl
     # lane-busywrites). A method rather than a second rescue arm, which
     # took `.run` past `checks.burl-shape`'s 60 code lines.
     private def self.refusal_line(e : Exception) : String
-      return TerminalText.message(e.message.to_s) unless e.is_a?(WriteRefused)
+      return e.message.to_s unless e.is_a?(WriteRefused)
       "another program is writing to this file, so nothing was written; try again"
     end
 
@@ -1142,7 +1150,7 @@ module Burl
       rows = text.lines
       rows = [""] if rows.empty?
       rows.each_with_index do |line, index|
-        stdout.puts "  #{(index.zero? ? name : "").ljust(6)} | #{TerminalText.message(line)}"
+        stdout.puts "  #{(index.zero? ? name : "").ljust(6)} | #{line}"
       end
     end
 
@@ -1366,7 +1374,7 @@ module Burl
           notes = Notes.new(db.db)
           done = Recipe::TodoSchedule.run_all!(notes, Recipe::Acceptance.new(db.db, notes), Recipe::Schedule::TableRunLog.new(db.db), now)
           db.save
-          stdout.print TerminalText.message(Recipe::Schedule.render_done(done))
+          stdout.print Recipe::Schedule.render_done(done)
         end
       end
       OK

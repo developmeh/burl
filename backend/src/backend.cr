@@ -66,17 +66,22 @@ if trace_resolved.enabled
     )
     Burl::Trace.tracer = Burl::OTel::TraceExporter.tracer(trace_exporter)
   rescue exception : Burl::OTel::ConfigurationError
-    STDERR.puts Burl::Trace.line("burl-backend", :not_enabled, exception.message)
+    Burl::TerminalText::ERROR.puts Burl::Trace.line("burl-backend", :not_enabled, exception.message)
   end
 elsif refusal = trace_resolved.refusal
-  STDERR.puts Burl::Trace.line("burl-backend", :not_enabled, refusal)
+  Burl::TerminalText::ERROR.puts Burl::Trace.line("burl-backend", :not_enabled, refusal)
 end
 
 # Plan 411, ID1-NAMES and ID1-ROOT: process state, for this header's reason,
 # so it is set here and not in `.run`.
 Burl::Attribution.person!("cli")
 
-status = Burl::CLI.run(ARGV)
+status = begin
+  Burl::CLI.run(ARGV)
+rescue exception
+  Burl::TerminalText.crash(exception)
+  1
+end
 
 # `Exporter#shutdown` is flush-then-stop, and it is the whole reason
 # `#flush` exists: a CLI verb that emits three spans and exits is
@@ -91,7 +96,7 @@ status = Burl::CLI.run(ARGV)
 begin
   trace_exporter.try(&.shutdown)
 rescue exception
-  STDERR.puts Burl::Trace.line("burl-backend", :not_flushed, "#{exception.class}")
+  Burl::TerminalText::ERROR.puts Burl::Trace.line("burl-backend", :not_flushed, "#{exception.class}")
 end
 
 exit status

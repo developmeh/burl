@@ -12,6 +12,7 @@ require "./file_settings"
 require "./attachments"
 require "./import"
 require "./hard_links"
+require "./terminal_text"
 
 module Burl
   # Fork a note: write a new `.burl` holding one note, the notes chosen
@@ -625,7 +626,7 @@ module Burl
       # failure is already in flight, and a leftover row and pin are a
       # leak a later forget can retire, never a half state. Said on
       # stderr so the leftover can be found.
-      STDERR.puts "burl: fork #{copy_id} was not written, and its record here could not be undone: #{ex.message}"
+      TerminalText::ERROR.puts "burl: fork #{copy_id} was not written, and its record here could not be undone: #{ex.message}"
     end
   end
 end

@@ -1,4 +1,5 @@
 require "../database"
+require "../terminal_text"
 
 module Burl
   module MCP
@@ -22,7 +23,7 @@ module Burl
     class ReplacementWatch
       INTERVAL = 1.second
 
-      def initialize(@db : Database, @interval : Time::Span = INTERVAL, @log : IO = STDERR)
+      def initialize(@db : Database, @interval : Time::Span = INTERVAL, @log : IO = TerminalText::ERROR)
       end
 
       @failure_logged = false

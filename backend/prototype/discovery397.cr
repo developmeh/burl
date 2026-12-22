@@ -199,7 +199,7 @@ module Burl::Discovery::Prototype
       display_name: name,
       fingerprint: fingerprint,
     )
-    responder = Responder.new(advert)
+    responder = Responder.new(advert, STDERR)
     responder.open
     stdout.puts("advertising #{advert.service_instance} -> #{advert.base_url}")
     stdout.puts("  fingerprint: #{fingerprint || "(none -- see advert.cr on why it is opt-in)"}")

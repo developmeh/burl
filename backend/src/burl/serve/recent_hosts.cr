@@ -2,6 +2,7 @@ require "../discovery"
 require "./known_hosts"
 require "./known_host_keys"
 require "../atomic_replace"
+require "../terminal_text"
 
 module Burl
   module Serve
@@ -43,7 +44,7 @@ module Burl
       # failures here that are not a plain unwritable file.
       def self.record!(base_url : String, name : String? = nil,
                        at : Time = Time.utc, path : String = self.path, *,
-                       log : IO = STDERR, try_lock : TryLock = TRY_LOCK) : Nil
+                       log : IO = TerminalText::ERROR, try_lock : TryLock = TRY_LOCK) : Nil
         uri = URI.parse(base_url)
         host = uri.host.presence
         return unless host

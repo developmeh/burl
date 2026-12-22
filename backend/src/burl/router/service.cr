@@ -8,6 +8,7 @@ require "./wire"
 require "../peer_uid"
 require "../code_words"
 require "../upgrade"
+require "../terminal_text"
 
 module Burl
   module Router
@@ -254,7 +255,7 @@ module Burl
       property expected_uid : UInt32 = PeerUid.own
 
       def initialize(@settings : Settings, @hosting : Hosting = NullHosting.new,
-                     @socket_path : String = SocketPath.default, @log : IO? = STDERR)
+                     @socket_path : String = SocketPath.default, @log : IO? = TerminalText::ERROR)
         @failed = {} of String => String
         @stop_requested = false
         @started = nil.as(Time::Instant?)

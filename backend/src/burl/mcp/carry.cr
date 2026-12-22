@@ -1,6 +1,7 @@
 require "json"
 require "base64"
 require "random/secure"
+require "../terminal_text"
 
 module Burl
   module MCP
@@ -70,7 +71,7 @@ module Burl
       # and the variable unset, so a later exec cannot read it again. Nil
       # when there is none, or when it is not this account's, not this
       # format, or unreadable; that reason goes to `log`.
-      def self.take(log : IO = STDERR) : Carry?
+      def self.take(log : IO = TerminalText::ERROR) : Carry?
         path = ENV.delete(ENV_VAR) || return nil
         begin
           info = File.info(path)

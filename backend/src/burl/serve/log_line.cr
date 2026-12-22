@@ -1,3 +1,5 @@
+require "../terminal_text"
+
 module Burl
   module Serve
     # What a host's log prints. A request's path and what else it names go
@@ -14,9 +16,7 @@ module Burl
       # U+FFFD.
       def self.of(text : String, max : Int32 = MAX) : String
         kept = text.size > max ? "#{text[0, max]}..." : text
-        String.build do |io|
-          kept.each_char { |char| char.control? ? io << char.to_s.inspect_unquoted : io << char }
-        end
+        TerminalText.line(kept)
       end
 
       def self.path(path : String) : String

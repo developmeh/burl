@@ -15,6 +15,7 @@ require "./import_token"
 require "./log_line"
 require "./web"
 require "../discovery"
+require "../terminal_text"
 
 module Burl
   module Serve
@@ -362,7 +363,7 @@ module Burl
       def initialize(@database : Database,
                      @gate : Gate = Gate.new,
                      @spool : String = Dir.tempdir,
-                     @log : IO? = STDERR,
+                     @log : IO? = TerminalText::ERROR,
                      @host_key : HostKey = HostKey.generate,
                      @receive_enabled : Bool = false,
                      @forks_enabled : Bool = false,

@@ -1,6 +1,7 @@
 require "json"
 require "../trace"
 require "digest/sha256"
+require "../terminal_text"
 
 module Burl
   # A Model Context Protocol server over the burl data library, so an
@@ -169,7 +170,7 @@ module Burl
           # dropping the connection over it would take the whole
           # conversation's other work with it. Answer the one request and
           # keep reading.
-          STDERR.puts "burl-mcp: #{e.class}: #{e.message}"
+          TerminalText::ERROR.puts "burl-mcp: #{e.class}: #{e.message}"
           error_response(request.as_h?.try(&.["id"]?) || JSON::Any.new(nil),
             INTERNAL_ERROR, "#{e.class}: #{e.message}")
         end

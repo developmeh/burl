@@ -1,5 +1,6 @@
 require "db"
 require "./sort_key"
+require "./terminal_text"
 # #563, ADR-0044 §1: `burl.db.migrate` and its per-step children.
 require "./trace"
 require "./device_id"
@@ -1264,10 +1265,10 @@ module Burl
       # on a file from the future, is the file. Running it here would
       # delete the live tree it just declined to rewrite.
       if Merkle.new(conn).live_tree_from_the_future?(known_tags)
-        STDERR.puts "burl: this file was written by a NEWER burl than this one. " \
-                    "Opening it read-only -- nothing here will modify it."
-        STDERR.puts "burl: upgrade burl, or restart a long-running burl-mcp so it " \
-                    "picks up the current build, then reopen this file."
+        TerminalText::ERROR.puts "burl: this file was written by a NEWER burl than this one. " \
+                                 "Opening it read-only -- nothing here will modify it."
+        TerminalText::ERROR.puts "burl: upgrade burl, or restart a long-running burl-mcp so it " \
+                                 "picks up the current build, then reopen this file."
         return false
       end
 
@@ -1372,7 +1373,7 @@ module Burl
     end
 
     # Where the drop's notices go: stderr, or a spec's buffer.
-    class_property notices : IO = STDERR
+    class_property notices : IO = TerminalText::ERROR
 
     # Called each time `#live_tree_current?` walks the live tree, so a
     # spec can count the walks an open makes. Nil outside specs.
@@ -3434,8 +3435,8 @@ module Burl
       # owed a decision they will now never be asked for.
       discarded = conn.scalar("SELECT COUNT(*) FROM merge_conflicts WHERE resolved_at IS NULL").as(Int64)
       if discarded > 0
-        STDERR.puts "burl: migration 21 discarded #{discarded} unresolved merge conflict(s): " \
-                    "their queued versions lived in the object store, which this migration rebuilds"
+        TerminalText::ERROR.puts "burl: migration 21 discarded #{discarded} unresolved merge conflict(s): " \
+                                 "their queued versions lived in the object store, which this migration rebuilds"
       end
 
       # Child before parent, so no foreign key is left pointing at a

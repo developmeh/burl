@@ -3,6 +3,7 @@ require "socket"
 require "burl-md"
 require "./session_socket"
 require "./carry"
+require "../terminal_text"
 
 module Burl
   module MCP
@@ -106,7 +107,7 @@ module Burl
                      @interval : Time::Span = INTERVAL,
                      @backstop : Time::Span = BACKSTOP,
                      @clock : Clock = -> { Time.instant },
-                     @log : IO = STDERR)
+                     @log : IO = TerminalText::ERROR)
         @asks = {} of {Int64, String} => Ask
         @polling = false
         @seen_version = nil.as(Int64?)

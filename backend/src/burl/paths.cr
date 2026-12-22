@@ -1,4 +1,5 @@
 require "system/user"
+require "./terminal_text"
 
 module Burl
   # Where burl's per-user files live, for every base directory it uses
@@ -225,7 +226,7 @@ module Burl
 
     # Where `.warn_account_site_once` writes: stderr, never stdout, which
     # is burl-mcp's protocol stream. A spec swaps it.
-    class_property account_site_warning_io : IO = STDERR
+    class_property account_site_warning_io : IO = TerminalText::ERROR
     class_property? account_site_warned : Bool = false
 
     # Says once per process that the account's lock site (#416) is not

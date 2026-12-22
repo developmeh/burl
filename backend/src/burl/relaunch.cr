@@ -1,5 +1,6 @@
 require "./build_version"
 require "./version"
+require "./terminal_text"
 
 module Burl
   # Swapping a stale process for the build its launch path now points at
@@ -101,12 +102,12 @@ module Burl
     # it says so and returns, so the caller can carry on as the build it
     # already is rather than dying of the repair.
     def self.exec!(path : String, args : Array(String)) : Nil
-      STDERR.puts "burl: handing this session over to #{path}, which is what " \
-                  "this process was launched through and is now a newer build."
+      TerminalText::ERROR.puts "burl: handing this session over to #{path}, which is what " \
+                               "this process was launched through and is now a newer build."
       Process.exec(path, args)
     rescue exception
-      STDERR.puts "burl: could not hand over to #{path} (#{exception.class}); " \
-                  "carrying on as this build."
+      TerminalText::ERROR.puts "burl: could not hand over to #{path} (#{exception.class}); " \
+                               "carrying on as this build."
     end
   end
 end

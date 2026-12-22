@@ -1,3 +1,5 @@
+require "./terminal_text"
+
 module Burl
   # Who wrote each guidance text, and whether a signature puts it in force
   # without a press (plan 411, REVIEW 2187, GUIDE-SIGN).
@@ -131,7 +133,7 @@ module Burl
     private def self.sign(signer : Identity::Signs, bytes : Bytes) : Bytes
       signer.sign(bytes)
     rescue ex : Identity::SignRefused
-      STDERR.puts "burl: not saved: #{ex.message}"
+      TerminalText::ERROR.puts "burl: not saved: #{ex.message}"
       raise ex
     end
 

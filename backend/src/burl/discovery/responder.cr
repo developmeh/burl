@@ -77,7 +77,7 @@ module Burl
       # Where the group is joined and announced; set before `#open`.
       property interfaces : Array(Interface) = [] of Interface
 
-      def initialize(@advert : Advert, @log : IO? = STDERR)
+      def initialize(@advert : Advert, @log : IO? = nil)
         @socket = nil.as(UDPSocket?)
         @running = false
       end

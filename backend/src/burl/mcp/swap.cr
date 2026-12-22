@@ -5,6 +5,7 @@ require "./carry"
 require "./protocol"
 require "./tools"
 require "./idle_compactor"
+require "../terminal_text"
 
 module Burl
   module MCP
@@ -48,7 +49,7 @@ module Burl
                      @prober : Prober = ->(path : String) { BuildVersion.of_binary(path) },
                      @execer : Execer = ->(path : String, args : Array(String)) { Process.exec(path, args); nil },
                      @flush : Proc(Nil) = -> { },
-                     @log : IO = STDERR)
+                     @log : IO = TerminalText::ERROR)
         @versions = {} of String => String?
         @last_launch = @launch_path.call
         @seen_data_version = nil.as(Int64?)

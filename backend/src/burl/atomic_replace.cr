@@ -1,5 +1,6 @@
 require "random/secure"
 require "./paths"
+require "./terminal_text"
 
 module Burl
   # The one way burl replaces a small file of its own beside the person's
@@ -81,7 +82,7 @@ module Burl
         File.open(lock_path, "a", perm: Paths::PRIVATE_FILE).tap { |opened| Paths.narrow_lock(opened) }
       rescue error : File::Error
         if File::Info.writable?(File.dirname(lock_path))
-          STDERR.puts "burl: could not open #{lock_path} (#{error.os_error || error.message}), saving #{what} without it"
+          TerminalText::ERROR.puts "burl: could not open #{lock_path} (#{error.os_error || error.message}), saving #{what} without it"
         end
         return yield
       end
@@ -93,7 +94,7 @@ module Burl
         rescue error : IO::Error
           errno = error.os_error
           unless errno.in?(Errno::EAGAIN, Errno::EWOULDBLOCK)
-            STDERR.puts "burl: flock refused on #{lock_path} (#{errno || error.message}), saving #{what} without it"
+            TerminalText::ERROR.puts "burl: flock refused on #{lock_path} (#{errno || error.message}), saving #{what} without it"
             break
           end
           if Time.instant > deadline

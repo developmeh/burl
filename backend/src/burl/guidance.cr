@@ -3,6 +3,7 @@ require "./seen"
 require "./sort_key"
 require "./device_id"
 require "./write_transaction"
+require "./terminal_text"
 
 module Burl
   # A note's guidance for a model (#525).
@@ -798,7 +799,7 @@ module Burl
     # damaged notes are two things to repair.
     @@warned_unreadable = Set(String).new
 
-    def self.warn_unreadable_once(hash : String, reason : String, io : IO = STDERR) : Bool
+    def self.warn_unreadable_once(hash : String, reason : String, io : IO = TerminalText::ERROR) : Bool
       return false unless @@warned_unreadable.add?(hash)
       io.puts "burl: note object #{hash[0, 12]}... cannot be read, so its guidance is not shown: #{reason}"
       true
@@ -820,10 +821,10 @@ module Burl
     def self.warn_superseded_once(hash : String) : Nil
       return if @@warned_superseded
       @@warned_superseded = true
-      STDERR.puts "burl: note #{hash[0, 12]}... is recorded against an object written in an " \
-                  "older serialisation, so its guidance is not shown."
-      STDERR.puts "burl: this usually means an older burl or burl-mcp still has this file open. " \
-                  "Restart it, then reopen this file."
+      TerminalText::ERROR.puts "burl: note #{hash[0, 12]}... is recorded against an object written in an " \
+                               "older serialisation, so its guidance is not shown."
+      TerminalText::ERROR.puts "burl: this usually means an older burl or burl-mcp still has this file open. " \
+                               "Restart it, then reopen this file."
     end
 
     # **Unknown is NOT accepted.** A missing row, a row for another

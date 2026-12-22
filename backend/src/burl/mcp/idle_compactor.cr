@@ -1,5 +1,6 @@
 require "../database"
 require "../serve/compaction"
+require "../terminal_text"
 
 module Burl
   module MCP
@@ -44,7 +45,7 @@ module Burl
       @last_said : String? = nil
 
       def initialize(@db : Database, @lock : Mutex, @tick : Time::Span = TICK,
-                     @idle : Time::Span = IDLE, @log : IO = STDERR,
+                     @idle : Time::Span = IDLE, @log : IO = TerminalText::ERROR,
                      @clock : Proc(Time::Instant) = -> { Time.instant })
         @last_activity = @clock.call
         @saves_asked = @db.saves_issued

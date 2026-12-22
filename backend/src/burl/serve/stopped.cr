@@ -1,4 +1,5 @@
 require "json"
+require "../terminal_text"
 
 module Burl
   module Serve
@@ -186,7 +187,7 @@ module Burl
           @read = load(path)
           @stamp = stamp
           if @read.nil? && !@said_unreadable
-            STDERR.puts "burl: #{path} could not be read; every machine is stopped until it is fixed or removed"
+            TerminalText::ERROR.puts "burl: #{path} could not be read; every machine is stopped until it is fixed or removed"
             @said_unreadable = true
           end
           @said_unreadable = false if @read

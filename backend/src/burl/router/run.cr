@@ -4,6 +4,7 @@ require "./settings"
 require "./service"
 require "./hosts"
 require "./statement"
+require "../terminal_text"
 
 module Burl
   module Router
@@ -89,7 +90,7 @@ module Burl
       # way, the listeners, the control socket and each notebook closed
       # and compacted where needed, and both return 0: a stop somebody asked
       # for is not a crash, and launchd restarts an agent only after one.
-      def self.serve(bind : String?, port : Int32, stdout : IO, hosts : Hosts, service : Service, log : IO? = STDERR,
+      def self.serve(bind : String?, port : Int32, stdout : IO, hosts : Hosts, service : Service, log : IO? = TerminalText::ERROR,
                      signals : Bool = true, print_code : Bool = false) : Int32
         # An explicit bind wins; with none, the saved LAN choice picks every
         # interface, and the default is loopback (ADR-0034 §6).

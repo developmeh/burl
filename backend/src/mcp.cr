@@ -41,20 +41,20 @@ Burl::Runtime.assert_default_context_has_one_scheduler!
 # no output anywhere, stdout or stderr, which is indistinguishable from
 # "nothing happened to log" until something needs that source's output.
 Log.setup do |c|
-  stderr = Log::IOBackend.new(STDERR)
+  stderr = Log::IOBackend.new(Burl::TerminalText::ERROR)
   c.bind "*", :info, stderr
   c.bind "burl-otel.*", :warn, stderr
 end
 
 def usage
-  STDERR.puts "usage: burl-mcp PATH.burl [--as NAME] [--attach-root DIR]..."
-  STDERR.puts "       burl-mcp --version"
-  STDERR.puts
-  STDERR.puts "Serves the Model Context Protocol over stdin/stdout against"
-  STDERR.puts "an existing burl database. Launched by an MCP client, not by hand."
-  STDERR.puts "--as names this agent's writes and remarks; without it they are \"burl-mcp on <host>\"."
-  STDERR.puts "A name of 32 hex characters is not allowed: that is how a person's device id reads."
-  STDERR.puts "--attach-root DIR lets burl_merge_report and burl_database_create use notebooks under DIR; repeatable. By default only the notebook's own folder. burl_attachment_add needs no DIR: it takes a file from any folder."
+  Burl::TerminalText::ERROR.puts "usage: burl-mcp PATH.burl [--as NAME] [--attach-root DIR]..."
+  Burl::TerminalText::ERROR.puts "       burl-mcp --version"
+  Burl::TerminalText::ERROR.puts
+  Burl::TerminalText::ERROR.puts "Serves the Model Context Protocol over stdin/stdout against"
+  Burl::TerminalText::ERROR.puts "an existing burl database. Launched by an MCP client, not by hand."
+  Burl::TerminalText::ERROR.puts "--as names this agent's writes and remarks; without it they are \"burl-mcp on <host>\"."
+  Burl::TerminalText::ERROR.puts "A name of 32 hex characters is not allowed: that is how a person's device id reads."
+  Burl::TerminalText::ERROR.puts "--attach-root DIR lets burl_merge_report and burl_database_create use notebooks under DIR; repeatable. By default only the notebook's own folder. burl_attachment_add needs no DIR: it takes a file from any folder."
   exit 1
 end
 
@@ -89,8 +89,8 @@ Burl::Attribution.process = Burl::Attribution.agent(as_name)
 Burl::Attribution.identity = Burl::Identity::Store.new
 
 unless File.exists?(path)
-  STDERR.puts "burl-mcp: no such database: #{path}"
-  STDERR.puts "Create one with burl itself, or `burl-backend create #{path}`."
+  Burl::TerminalText::ERROR.puts "burl-mcp: no such database: #{path}"
+  Burl::TerminalText::ERROR.puts "Create one with burl itself, or `burl-backend create #{path}`."
   exit 1
 end
 
@@ -140,10 +140,10 @@ if resolved.enabled
     # to fail to latch on, so the honest rendering here is the one
     # line it has -- stderr -- and tracing stays off, i.e.
     # `Burl::Trace.tracer` is left at `Tracer.disabled`.
-    STDERR.puts Burl::Trace.line("burl-mcp", :not_enabled, exception.message)
+    Burl::TerminalText::ERROR.puts Burl::Trace.line("burl-mcp", :not_enabled, exception.message)
   end
 elsif refusal = resolved.refusal
-  STDERR.puts Burl::Trace.line("burl-mcp", :not_enabled, refusal)
+  Burl::TerminalText::ERROR.puts Burl::Trace.line("burl-mcp", :not_enabled, refusal)
 end
 
 # Absolute now, while the working directory exists: a client may delete
@@ -157,8 +157,12 @@ open_wait_started = Time.instant
 database = begin
   Burl::MCP.open_waiting(File.expand_path(path))
 rescue error : Burl::Database::OpenBusy
-  STDERR.puts "burl-mcp: #{error.message}, still, after waiting " \
-              "#{Burl::MCP.open_wait_budget.total_seconds.round(1)} s; not started"
+  Burl::TerminalText::ERROR.puts "burl-mcp: #{error.message}, still, after waiting " \
+                                 "#{Burl::MCP.open_wait_budget.total_seconds.round(1)} s; not started"
+  exporter.try(&.shutdown)
+  exit 1
+rescue error
+  Burl::TerminalText.crash(error)
   exporter.try(&.shutdown)
   exit 1
 end
@@ -190,10 +194,10 @@ if Burl::SchemaKnowledge.from_the_future?(database.db)
     ENV["BURL_MCP_OPEN_WAIT_S"] = {left.total_seconds, 0.0}.max.round(2).to_s
     Burl::Relaunch.exec!(newer, ARGV)
   end
-  STDERR.puts "burl-mcp: this file was written by a NEWER burl than this build. " \
-              "Serving it READ-ONLY; no write will be allowed."
-  STDERR.puts "burl-mcp: upgrade burl, or restart this server so it picks up the " \
-              "current build."
+  Burl::TerminalText::ERROR.puts "burl-mcp: this file was written by a NEWER burl than this build. " \
+                                 "Serving it READ-ONLY; no write will be allowed."
+  Burl::TerminalText::ERROR.puts "burl-mcp: upgrade burl, or restart this server so it picks up the " \
+                                 "current build."
 end
 
 # Plan 309, slice 1: the cc-uds socket of the Claude session that
@@ -202,8 +206,9 @@ end
 # answered questions there; this line is how a person sees which session
 # that would be, or that it would be none. After the relaunch above, so a
 # superseding build reports for itself.
-STDERR.puts "burl-mcp: session socket: #{Burl::MCP::SessionSocket.resolve.describe}"
+Burl::TerminalText::ERROR.puts "burl-mcp: session socket: #{Burl::MCP::SessionSocket.resolve.describe}"
 
+crashed = false
 begin
   # ADR-0067: this process's `note_log` rows say an agent made them.
   # `initialize` adds the client's name.
@@ -242,9 +247,9 @@ begin
       "burl-mcp #{Burl::VERSION} took over this session from #{carry.from_version}.")
     pending = carry.pending_bytes
     list_changed = !carry.tools_digest.nil? && carry.tools_digest != protocol.tools_digest
-    STDERR.puts "burl-mcp: took over this session from #{carry.from_version} (#{carry.trigger}): " \
-                "#{carry.asks.size} question(s) carried, #{pending.size} byte(s) of input pending" \
-                "#{list_changed ? ", tool list changed" : ""}"
+    Burl::TerminalText::ERROR.puts "burl-mcp: took over this session from #{carry.from_version} (#{carry.trigger}): " \
+                                   "#{carry.asks.size} question(s) carried, #{pending.size} byte(s) of input pending" \
+                                   "#{list_changed ? ", tool list changed" : ""}"
   end
   Burl::MCP::Server.new(protocol, lock: request_lock, compactor: compactor, swap: swap,
     pending: pending, list_changed: list_changed).run
@@ -253,6 +258,9 @@ begin
   # promptly, and a kill inside `#compact!`'s tail rewrite leaves the file
   # without its lean tail. The idle tick has had every quiet stretch of
   # the session to run.
+rescue exception
+  Burl::TerminalText.crash(exception)
+  crashed = true
 ensure
   # A live exporter is flushed before the process exits. Without this a
   # short session -- list some tools, exit -- can close before its
@@ -267,7 +275,7 @@ ensure
   begin
     exporter.try(&.shutdown)
   rescue exception
-    STDERR.puts Burl::Trace.line("burl-mcp", :not_flushed, "#{exception.class}: #{exception.message}")
+    Burl::TerminalText::ERROR.puts Burl::Trace.line("burl-mcp", :not_flushed, "#{exception.class}: #{exception.message}")
   ensure
     # Reached on EOF, which is the ordinary end of a session rather than an
     # exceptional one. Closing here matters more than it looks: with WAL
@@ -278,3 +286,5 @@ ensure
     database.close
   end
 end
+
+exit 1 if crashed

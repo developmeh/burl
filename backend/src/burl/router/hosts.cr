@@ -7,6 +7,7 @@ require "../serve/code_show_trace"
 require "../code_words"
 require "./settings"
 require "./service"
+require "../terminal_text"
 
 module Burl
   module Router
@@ -36,7 +37,7 @@ module Burl
       # rewriting somebody's real `~/.config/burl` (`Serve::Host`'s own
       # reason for its unsaved default key).
       def initialize(@host_key : Serve::HostKey, @identity : Identity::Store, @stopped : Serve::Stopped,
-                     @log : IO? = STDERR,
+                     @log : IO? = TerminalText::ERROR,
                      # How each notebook finds the address it advertises,
                      # and builds its responder: `Serve::Host`'s own two
                      # seams, which a spec replaces.

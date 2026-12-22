@@ -2,6 +2,7 @@ require "sqlite3"
 require "db"
 require "uri"
 require "./database"
+require "./terminal_text"
 
 module Burl
   # **Opening a `.burl` whose write lock another process holds: read it
@@ -308,7 +309,7 @@ module Burl
             #
             # Said once (E1), because swallowing it would hide a save that
             # fails the same way every time.
-            STDERR.puts "burl: #{database.path} migrated, but its tail was not refreshed: #{ex.class}: #{ex.message}"
+            TerminalText::ERROR.puts "burl: #{database.path} migrated, but its tail was not refreshed: #{ex.class}: #{ex.message}"
           end
         end
         true

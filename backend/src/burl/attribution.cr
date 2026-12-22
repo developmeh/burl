@@ -4,6 +4,7 @@ require "./drains"
 require "./senders"
 require "./blocks"
 require "./device_id"
+require "./terminal_text"
 
 module Burl
   # Who wrote a line (plan 411, ID1-NAMES): one `attribution_writes` row
@@ -156,7 +157,7 @@ module Burl
         rescue ex : Identity::SignRefused
           # The client's own words go to stderr, where they are approved
           # (1105); burl-ui reads its footer line off the exception itself.
-          STDERR.puts "burl: not saved: #{ex.message}"
+          TerminalText::ERROR.puts "burl: not saved: #{ex.message}"
           raise ex
         end
         Identity.record_root!(conn, root)
@@ -172,7 +173,7 @@ module Burl
         signature = begin
           alias_signer.sign(statement(write_id, writer.author, writer.client, writer.host, fingerprint, rows))
         rescue ex : Identity::SignRefused
-          STDERR.puts "burl: not saved: #{ex.message}"
+          TerminalText::ERROR.puts "burl: not saved: #{ex.message}"
           raise ex
         end
         conn.exec(<<-SQL, write_id, writer.author, writer.client, writer.host, fingerprint, signature)
@@ -195,7 +196,7 @@ module Burl
     def self.alias_signer(conn : DB::Connection, store : Identity::Store, writer : Writer) : Identity::Signs?
       Identity::Alias.prepare!(conn, store, file_of(conn), writer.author)
     rescue ex : Identity::SignRefused
-      STDERR.puts "burl: not saved: #{ex.message}"
+      TerminalText::ERROR.puts "burl: not saved: #{ex.message}"
       raise ex
     end
 

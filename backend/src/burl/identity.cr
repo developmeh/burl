@@ -7,6 +7,7 @@ require "./paths"
 require "./ssh_agent"
 require "./write_transaction"
 require "./key_mode"
+require "./terminal_text"
 
 module Burl
   # Turning identity on (plan 411, SLICE ID1-ROOT, note 1105): which SSH
@@ -178,7 +179,7 @@ module Burl
       end
 
       private def self.unreadable!(path : String) : Config
-        STDERR.puts "burl: #{path} could not be read; identity is off until it is set up again"
+        TerminalText::ERROR.puts "burl: #{path} could not be read; identity is off until it is set up again"
         new(unreadable: path)
       end
 
@@ -326,7 +327,7 @@ module Burl
             # refuses here, as `.replace` would refuse writing it.
             path = AtomicReplace.resolve(unreadable)
             if moved = Identity.keep_aside!(path)
-              STDERR.puts "burl: #{path} could not be read; kept as #{moved}"
+              TerminalText::ERROR.puts "burl: #{path} could not be read; kept as #{moved}"
             end
             current = Config.new
           end
