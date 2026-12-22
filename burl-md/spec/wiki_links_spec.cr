@@ -484,4 +484,16 @@ describe BurlMd::WikiLinks do
       BurlMd::WikiLinks.extract("[[C:\\]]").first.target.should eq("C:\\")
     end
   end
+
+  # Predicted: only the id goes; the label, an embed's mark and the words
+  # around a link stay, and so does a "::" that is no link's.
+  it "says a text with each link as it reads" do
+    id = "0123456789abcdef0123456789abcdef"
+    {"See [[Plan::#{id}]] and [[Plan::#{id}|the plan]]" => "See [[Plan]] and [[Plan|the plan]]",
+     "![[Plan::#{id}]]"                                 => "![[Plan]]",
+     "a::b [[Plan]] c"                                  => "a::b [[Plan]] c",
+     ""                                                 => ""}.each do |text, read|
+      BurlMd::WikiLinks.as_read(text).should eq read
+    end
+  end
 end
