@@ -9,6 +9,7 @@
 #   ui.sh pickup  NOTEBOOK N
 #   ui.sh frames  NOTEBOOK N SCROLL_NOTE [OPEN_NOTE...]   (stable ids; an
 #                 OPEN_NOTE written LABEL=SID is also open.frame.LABEL)
+#                 SCROLL_NOTE: plain text at 820,300; a table there takes Enter
 #
 # startup  N launches, alternating cold and warm. A launch is timed from
 #          just before exec to the first line of the app's frame log
@@ -127,21 +128,17 @@ chmod 700 "$XDG_RUNTIME_DIR"
 export BURL_UI_SETTINGS="$XDG_CONFIG_HOME/burl-settings.json"
 export BURL_TRACE=0
 
-disp=""
-for d in $(seq 90 99); do
-  [ -e "/tmp/.X${d}-lock" ] && continue
-  disp=":$d"; break
-done
-[ -n "$disp" ] || die "no free display between :90 and :99"
+# On a display its own Xvfb owns (xvfb.sh): on somebody else's, every number
+# below would be a wrong one, and nothing would fail. Settled here, before
+# the first launch. Notes go to stderr, because stdout is the samples.
+. "$here/../ui/spec/realdisplay/xvfb.sh"
+rd_die() { die "$@"; }
+rd_note() { echo "$*" >&2; }
+RD_WORK="$work"
 # -r: autorepeat off, so a key held until the app acts (hold.sh) is one
 # press, not a press and a stream of repeats.
-Xvfb "$disp" -screen 0 1280x800x24 +extension GLX +iglx -r >"$work/xvfb.log" 2>&1 &
-xvfb_pid=$!
-for _ in $(seq 1 50); do
-  DISPLAY="$disp" xdpyinfo >"$work/xdpy.txt" 2>&1 && break
-  kill -0 "$xvfb_pid" 2>/dev/null || die "Xvfb died: $(cat "$work/xvfb.log")"
-  sleep 0.1
-done
+rd_start_xvfb 1280x800x24 +iglx -r
+disp="$RD_DISP" xvfb_pid="$RD_XVFB_PID"
 grep -q "^    GLX$" "$work/xdpy.txt" || die "Xvfb came up without GLX"
 
 db="$work/run.burl"

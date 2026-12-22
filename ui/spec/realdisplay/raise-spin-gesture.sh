@@ -60,11 +60,9 @@ W=$(mktemp -d)
 cleanup() { kill "${POKER:-}" "${APP:-}" "${WM:-}" "${XV:-}" 2>/dev/null; sleep 0.5; rm -rf "$W"; }
 trap cleanup EXIT
 
-for d in $(seq 80 89); do [ -e "/tmp/.X$d-lock" ] || { DISP=:$d; break; }; done
-[ -n "${DISP:-}" ] || rd_die "no free display between :80 and :89"
-Xvfb "$DISP" -screen 0 1280x800x24 +extension GLX >"$W/xvfb.log" 2>&1 &
-XV=$!
-for _ in $(seq 50); do DISPLAY=$DISP xdpyinfo >/dev/null 2>&1 && break; sleep 0.1; done
+RD_WORK="$W"
+rd_start_xvfb 1280x800x24
+DISP="$RD_DISP" XV="$RD_XVFB_PID"
 
 export DISPLAY=$DISP HOME=$W XDG_CONFIG_HOME=$W/cfg XDG_CACHE_HOME=$W/cache XDG_DATA_HOME=$W/data GSETTINGS_BACKEND=memory
 export BURL_UI_SETTINGS=$W/cfg/settings.json BURL_UI_SHADER_TRUST=$W/cfg/trust.json

@@ -60,7 +60,7 @@
           root = ../.;
           fileset = lib.fileset.unions [
             ./run.sh ./ui.sh ./hold.sh ./hoststat.sh ./mcp-latency.pl ./pickup-match.pl ./summarize.sh
-            ../ui/spec/realdisplay/collector.sh
+            ../ui/spec/realdisplay/collector.sh ../ui/spec/realdisplay/xvfb.sh
           ];
         }} $out
         chmod -R u+w $out

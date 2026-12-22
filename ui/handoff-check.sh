@@ -54,7 +54,6 @@ set -uo pipefail
 
 BURL="${BURL:?set BURL to the burl-ui binary, e.g. \$PWD/result-ui/bin/burl-ui}"
 WORK="$(mktemp -d)"
-DISPLAY_NUM="${DISPLAY_NUM:-:77}"
 FAIL=0
 
 say()  { printf '\n=== %s\n' "$*"; }
@@ -70,7 +69,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-for tool in Xvfb xdotool xwininfo xdpyinfo import compare; do
+for tool in Xvfb xdotool xwininfo xdpyinfo import compare perl; do
   command -v "$tool" >/dev/null 2>&1 || {
     echo "missing: $tool -- see the invocation in this file's header" >&2
     exit 2
@@ -78,11 +77,14 @@ for tool in Xvfb xdotool xwininfo xdpyinfo import compare; do
 done
 
 # ---------------------------------------------------------------- display
-Xvfb "$DISPLAY_NUM" -screen 0 1280x1024x24 >"$WORK/xvfb.log" 2>&1 &
-XVFB_PID=$!
-sleep 2
-export DISPLAY="$DISPLAY_NUM"
-xdpyinfo >/dev/null 2>&1 || { echo "Xvfb did not come up on $DISPLAY_NUM" >&2; exit 2; }
+# One this script's own Xvfb owns, or none (xvfb.sh).
+. "$(dirname "$0")/spec/realdisplay/xvfb.sh"
+rd_die() { echo "$*" >&2; exit 2; }
+rd_note() { note "$*"; }
+RD_WORK="$WORK"
+rd_start_xvfb 1280x1024x24
+XVFB_PID="$RD_XVFB_PID"
+export DISPLAY="$RD_DISP"
 
 # The socket lives under `XDG_CACHE_HOME`, so isolating that is the whole
 # of the isolation -- this run cannot find, raise or clobber a real

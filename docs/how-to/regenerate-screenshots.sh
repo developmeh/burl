@@ -51,10 +51,12 @@ shot() { # name  script  [database]
   # depends on how busy the machine was. These images are committed, so
   # that is a spurious diff every time somebody regenerates them on a
   # different day. See App::FRAME_TIME_OVERRIDE.
+  # -d has Xvfb pick the display itself; -a trusts the lock files, and can
+  # shoot on a server that has none.
   BURL_UI_CLOCK="14:32" BURL_UI_TODAY="2026-08-23" BURL_UI_NO_LAUNCH=1 \
   BURL_UI_FRAME_TIME="0.0166667" \
   BURL_UI_SCREENSHOT_FRAMES=6 \
-    xvfb-run -a "$BIN" "$dir/$db" >"$WORK/$name.log" 2>&1 \
+    xvfb-run -d "$BIN" "$dir/$db" >"$WORK/$name.log" 2>&1 \
     && echo "ok   merge-$name.png" || { echo "FAIL $name"; tail -5 "$WORK/$name.log"; }
 }
 
