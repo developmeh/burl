@@ -126,6 +126,12 @@ private DEPTH_INSIDE = "\n\nVerb: Nest each of {t: task}\n  Doc: Logs every task
                        "Verb: Nest each of {ts: tasks}\n  Doc: The first, then the rest.\n  ts: the tasks\n  Decompose ts as t and others\n  Nest each of t\n  Nest each of others\n\n" \
                        "Verb: Nest each of {ts: no tasks}\n  Doc: Nothing is left.\n  ts: the tasks" + DEPTH_LAST
 
+# A verb for a list that hands the whole of it to another, and does not
+# call itself on the rest.
+private DEPTH_HANDS = "\n\nVerb: Nest each of {t: task}\n  Doc: Logs one.\n  t: the task\n  Log each of t\n\n" \
+                      "Verb: Nest each of {ts: tasks}\n  Doc: Logs them all.\n  ts: the tasks\n  Log each of ts\n\n" \
+                      "Verb: Nest each of {ts: no tasks}\n  Doc: Nothing is left.\n  ts: the tasks" + DEPTH_LAST
+
 private DEPTH_AGAIN = DEPTH_LAST + "\n  Tasks of [[Inbox]] as more\n  Log each of more"
 
 private DEPTH_STEPS = {
@@ -447,6 +453,15 @@ describe "a list that needs more memory than there is" do
     run.run!
     run.records[1].reason.should eq BurlRecipe::Run::NO_ROOM
     host.wrote.should be_empty
+  end
+
+  # Predicted: the outer list asks for no room itself, so only the inner one
+  # finds none. The recipe's own line says why, not a line of the verb.
+  it "stops the outermost list in the preview too" do
+    run = depth_run(DepthHost.new(3), "Nest each of new", DEPTH_HANDS)
+    depth_room(run, 1)
+    sight = run.preview[1]
+    {sight.reason, sight.passes.size, sight.changes.size}.should eq({"would fail: #{BurlRecipe::Run::NO_ROOM}", 0, 0})
   end
 end
 
