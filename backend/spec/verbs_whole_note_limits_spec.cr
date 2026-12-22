@@ -16,7 +16,7 @@ private def wl_run(notes : Burl::Notes, steps : String, scheduled : Bool = false
   vocabulary = Burl::Recipe::Vocabulary.of(notes)
   Burl::Recipe.lint(body, "recipe", vocabulary, recipe.id).map(&.message).should be_empty
   plan = Burl::Recipe::Run.plan(body, "recipe", vocabulary, recipe.id).as(Array(Burl::Recipe::Run::Step))
-  Burl::Recipe::Run.new(notes, plan, vocabulary, Time.utc(2026, 12, 22), scheduled: scheduled)
+  Burl::Recipe::Run.new(notes, plan, vocabulary, Time.utc(2026, 12, 22), pressed: !scheduled)
 end
 
 private def wl_reasons(run : Burl::Recipe::Run) : Array(String)
@@ -137,7 +137,7 @@ describe "Delete and Archive called with a recipe run's arguments" do
         plan = notes.create(nil, "Plan", format: "markdown", body: WL_ASKS).id
         Burl::Guidance.new(db.db).set(rules, ["Ask first."])
         verb = Burl::Verbs.find(name).not_nil!
-        args = ->(id : Int64) { Burl::Verbs::Args.new(JSON.parse(%({"#{slot}":#{id},"_run_today":"2026-12-22","_run_scheduled":true}))) }
+        args = ->(id : Int64) { Burl::Verbs::Args.new(JSON.parse(%({"#{slot}":#{id},"_run_today":"2026-12-22"}))) }
         expect_raises(Burl::Verbs::Refused, "Rules has guidance") { verb.run(notes, args.call(rules)) }
         expect_raises(Burl::Verbs::Refused, "Plan has 1 open question") { verb.run(notes, args.call(plan)) }
         {rules, plan}.each { |id| wl_gone?(notes, id).should be_false }
@@ -166,10 +166,27 @@ describe "A recipe a due todo.txt line runs" do
     end
   end
 
+  # Predicted: a run whose maker says nothing is one nobody watches, so a
+  # runner added later gets the stricter rules until it says otherwise
+  # (security-coordinator, 2026-12-22).
+  it "is what a run is that does not say a person pressed it" do
+    with_test_db do |db|
+      notes = Burl::Notes.new(db.db)
+      notes.create(nil, "Plan", format: "markdown", body: WL_ASKS)
+      body = "Recipe: R\n  Archive [[Plan]]"
+      recipe = notes.create(nil, "R", body: body, format: "recipe")
+      vocabulary = Burl::Recipe::Vocabulary.of(notes)
+      plan = Burl::Recipe::Run.plan(body, "recipe", vocabulary, recipe.id).as(Array(Burl::Recipe::Run::Step))
+      run = Burl::Recipe::Run.new(notes, plan, vocabulary, Time.utc(2026, 12, 22))
+      run.run!
+      wl_reasons(run).size.should eq 1
+    end
+  end
+
   # Predicted: neither hidden argument can be a verb's own slot, so no
   # recipe's words set one.
   it "has hidden arguments no verb can name" do
-    {"_run_today", "_run_scheduled"}.each do |name|
+    {"_run_today", "_run_pressed"}.each do |name|
       expect_raises(BurlRecipe::BadPattern, "names starting with _ are burl's") { BurlRecipe::Pattern.slots("Log {#{name}: text}") }
     end
   end
