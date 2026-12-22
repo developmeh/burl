@@ -154,14 +154,16 @@ module Burl
       # ones the run renamed it for (burl-support's P1): a rename back
       # renames it for every note sharing it now, so a note that began
       # sharing it since would be renamed too, with its links left alone,
-      # and one that stopped would keep the new name.
+      # and one that stopped would keep the new name. One that stopped has
+      # changed itself, so `Verbs.check!` names it before this is asked.
       private def refuse_sharers_changed!(notes : Notes, renamed : Attachment, data : JSON::Any) : Nil
         was = data["sharers"].as_a.map(&.as_i64)
         now = notes.attachments.sharers(renamed).sort
         return if now == was
-        names = ->(ids : Array(Int64)) { ids.map { |id| Verbs.title_for_undo(notes, id) }.join(", ").presence || "no other note" }
-        raise Refused.new("#{renamed.filename.inspect} is shared with #{names.call(now)} now, not with " \
-                          "#{names.call(was)} as when it was renamed, and renaming it back would rename it there too")
+        file = renamed.filename.inspect
+        added = (now - was).map { |id| Verbs.title_for_undo(notes, id) }
+        raise Refused.new("#{file} is shared by other notes now than when it was renamed") if added.empty?
+        raise Refused.new("#{file} is now shared with #{added.join(", ")} too, so renaming it back would rename it there")
       end
 
       # Refuses the rename when the rewrite found a link it cannot rewrite

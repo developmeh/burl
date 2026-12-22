@@ -134,8 +134,7 @@ describe "a verb's undo (plan 430, slice 3)" do
       notes.attachments.add_chunked(album.id, "keynote.pdf", "pdf".to_slice)
       after = vu_state(db, notes)
       error = expect_raises(Burl::Verbs::Refused) { verb.undo(notes, JSON.parse(done.undo.to_json)) }
-      error.message.should eq("\"keynote.pdf\" is shared with \"Talk notes\", \"Album\" now, not with \"Talk notes\" " \
-                              "as when it was renamed, and renaming it back would rename it there too")
+      error.message.should eq("\"keynote.pdf\" is now shared with \"Album\" too, so renaming it back would rename it there")
       vu_state(db, notes).should eq(after)
     end
   end
