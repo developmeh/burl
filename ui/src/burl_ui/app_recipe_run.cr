@@ -177,8 +177,13 @@ module Burl
       # `Schedule:` line or by a todo.txt line that links it; one in Archive
       # or Deleted never runs on either. Asked on every draw, so it is kept
       # as `#recipe_changed_verb` is.
+      #
+      # No for a note with no RUN bar, before anything is read: every row of
+      # every note asks, and a long note must not be read as a recipe after
+      # each keystroke, nor hashed for each row (BUG GUTTERREAD).
       def recipe_acceptance_counts? : Bool
         return true if Burl::Recipe::Acceptance.gates_runs?
+        return false unless recipe_run_bar?
         id = @body_note_id || return false
         key = recipe_memo_key(id)
         if (memo = @recipe_scheduled_memo) && memo[0] == key
