@@ -49,7 +49,8 @@ module Desk
   def self.pair(file : String, url : String, code : String, key : String) : String
     identity, _ = Client.authenticate(url, code, pin: false)
     Client.require_offered_key!(url, identity)
-    home = Client.pair_home(url, code)
+    # 1.84's takes no computer that was met before.
+    home = {% if Burl::Serve::Client.has_constant?("Expected") %} Client.pair_home(url, code, met: identity) {% else %} Client.pair_home(url, code) {% end %}
     checked = home.confirm(word_of(home)).not_nil!
     Client.check_statement!(home, identity.public_key)
     Burl::Serve::KnownHosts.check!(url, identity.fingerprint)

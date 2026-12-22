@@ -20,9 +20,10 @@ module Burl
       # The other burl's root, for today's code (`GET /pair?kind=person`),
       # with its notebook and the number it gave for one request. A burl
       # that is not showing a code to add a person refuses with
-      # `Host::REFUSED_NOT_SHOWING`.
+      # `Host::REFUSED_NOT_SHOWING`. This is a first meeting by code: with no
+      # key kept for the address, whoever answers there gets it.
       def self.person_home(base_url : String, code : String) : PairHome
-        pair_home(base_url, code, "#{Host::PAIR_ROUTE}?kind=person")
+        read_pair_home(base_url, code, "#{Host::PAIR_ROUTE}?kind=person", expected_at(base_url, code, proved: nil))
       rescue ex : OlderHome
         raise OlderHome.new(ex.computer, PAIR_NEEDS_UPDATE)
       end
@@ -58,12 +59,6 @@ module Burl
         PersonTicket.new(parsed["id"].as_s, parsed["poll"].as_s, home.root, home.answered_by)
       end
 
-      # The same, for a home known only by its root: it gave no number.
-      def self.person_request(base_url : String, code : String, signer : Burl::Identity::Signs,
-                              home : Burl::Identity::Root) : PersonTicket
-        person_request(base_url, code, signer, PairHome.new(home, nil))
-      end
-
       # One poll: "waiting", "accepted" (the other side allowed) or
       # "refused" (it rejected). A request that expired raises `Refused`
       # with status 404.
@@ -83,7 +78,7 @@ module Burl
                                    answered_by : Bytes?, name : String) : HTTP::Client::Response
         headers["Content-Type"] = "application/json"
         response = begin
-          connected(base_url, answered_by.try { |key| Expected.of(key, name) }) do |http|
+          connected(base_url, met_under(base_url, answered_by, name)) do |http|
             post_capped(http, at(base_url, route), headers, body)
           end
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
@@ -95,7 +90,7 @@ module Burl
 
       private def self.person_get(base_url : String, route : String, headers : HTTP::Headers, ticket : PersonTicket) : HTTP::Client::Response
         response = begin
-          connected(base_url, ticket.answered_by.try { |key| Expected.of(key, ticket.home.name) }) do |http|
+          connected(base_url, met_under(base_url, ticket.answered_by, ticket.home.name)) do |http|
             get_capped(http, at(base_url, route), headers)
           end
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError

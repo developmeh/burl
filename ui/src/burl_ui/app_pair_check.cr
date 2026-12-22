@@ -74,9 +74,7 @@ module Burl
       # The word field takes the keyboard, and the address and code fields
       # draw with no caret until the check ends.
       private def pair_begin_check!(home : Burl::Serve::Client::PairHome) : Nil
-        if pin = @pair_word_pin
-          home = Burl::Serve::Client::PairHome.new(home.root, home.notebook, home.ask, pin)
-        end
+        @pair_word_pin.try { |position| home = home.asking(position) }
         @pair_checking = home
         @pair_word_field.set("")
         pull_focus_word!

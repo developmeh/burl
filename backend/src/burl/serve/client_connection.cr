@@ -137,6 +137,16 @@ module Burl
         raise ArgumentError.new("a signed request to #{base_url} before its host was identified") # rule:provedfirst
       end
 
+      # The key a request of a pairing under way must meet: `answered_by`,
+      # the one the computer called `name` was met under. Without one it is
+      # not sent, except to an `https://` address, where no handshake shows
+      # the host's key.
+      private def self.met_under(base_url : String, answered_by : Bytes?, name : String) : Expected?
+        return Expected.of(answered_by, name) if answered_by
+        return nil if https?(base_url)
+        raise ArgumentError.new("a pairing request to #{base_url} before its host was met") # rule:pairmet
+      end
+
       # The key the first request to a host must meet, `GET /host`. A code
       # or a link is sent to no other key than the one kept for the address
       # (`rule:codekept`), and with none kept a link's own key counts. A

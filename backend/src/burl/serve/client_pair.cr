@@ -50,6 +50,11 @@ module Burl
                        @answered_by : Bytes? = nil)
         end
 
+        # This home, with the word at `position` asked for.
+        def asking(position : Int32) : PairHome
+          PairHome.new(root, notebook, ask, position, nonce: nonce, statement: statement, answered_by: answered_by)
+        end
+
         # Home's root as it was before `GET /pair` named a notebook: a caller that wants only the
         # root reads it from here.
         delegate fingerprint, public_key, name, to: root
@@ -109,8 +114,12 @@ module Burl
       # Home's root, for today's code (`GET /pair`). Its key must have the
       # fingerprint it claims. `met` is the host `/host` proved just before,
       # which must answer this too.
-      def self.pair_home(base_url : String, code : String, route : String = Host::PAIR_ROUTE, *, met : Identity? = nil) : PairHome
-        response, answered_by = asked(base_url, route, code, expected_at(base_url, code, met))
+      def self.pair_home(base_url : String, code : String, *, met : Identity) : PairHome
+        read_pair_home(base_url, code, Host::PAIR_ROUTE, met_under(base_url, met.public_key, home_name(base_url, met)))
+      end
+
+      private def self.read_pair_home(base_url : String, code : String, route : String, expected : Expected?) : PairHome
+        response, answered_by = asked(base_url, route, code, expected)
         json = JSON.parse(response.body)
         root = parse_pair_root(json)
         raise Error.new("#{base_url} answered /pair with a key that does not have its fingerprint") unless root
@@ -138,7 +147,7 @@ module Burl
         body = {root: {fingerprint: me.fingerprint, public_key: Base64.strict_encode(me.public_key), name: me.name},
                 half: Base64.strict_encode(half)}.to_json
         response = begin
-          connected(base_url, home.answered_by.try { |key| Expected.of(key, home.name) }) do |http|
+          connected(base_url, met_under(base_url, home.answered_by, home.name)) do |http|
             post_capped(http, at(base_url, Host::PAIR_ROUTE), HTTP::Headers{Host::PAIR_ASK_HEADER => ask, "Content-Type" => "application/json"}, body)
           end
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
@@ -154,7 +163,7 @@ module Burl
       # for this machine, or the answer is refused here.
       def self.pair_poll(base_url : String, ticket : PairTicket, me : String) : PairAnswer
         response = begin
-          connected(base_url, ticket.answered_by.try { |key| Expected.of(key, ticket.home.name) }) do |http|
+          connected(base_url, met_under(base_url, ticket.answered_by, ticket.home.name)) do |http|
             get_capped(http, at(base_url, "#{Host::PAIR_PREFIX}#{ticket.id}"), HTTP::Headers{Host::PAIR_POLL_HEADER => ticket.poll})
           end
         rescue Socket::ConnectError | Socket::Addrinfo::Error | IO::TimeoutError
